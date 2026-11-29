@@ -348,6 +348,7 @@ import {
   getCloudMembers, addCloudMember, lookupCloudMember, getOfficialCloud, removeCloudMember, changeCloudMemberRole,
   reconnectOfficialCloud, unbindCloudProject,
 } from '@/services/api.js'
+import { showPulled } from '@/utils/pullNotice.js'
 import { roleLabel, ASSIGNABLE_ROLES } from '@/config/memberRoles.js'
 import {
   shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage, rebindProjectToLibrary,
@@ -729,7 +730,7 @@ export default {
         const res = await updateFromCloud(this.projectId)
         const d = (res && res.data) || {}
         if (d.status === 'UPDATED') {
-          uni.showToast({ title: this.$t('version.pulledLatest'), icon: 'none' })
+          showPulled(this.$t.bind(this), d)
           this.$emit('reload-files', d.affectedFileIds || [])
         } else if (d.status === 'CONFLICT') {
           this.close()
