@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "वॉलेट बैलेंस",
   "walletCardTitle": "वॉलेट और सदस्यता",
   "walletCardSubtitle": "क्रेडिट बैलेंस, सदस्यता स्तर और ग्रोथ पॉइंट। रिचार्ज पर प्रति युआन 10 अंक मिलते हैं; खर्च करने पर 5 मिलते हैं",
+  "walletCardSubtitleUsd": "क्रेडिट बैलेंस, सदस्यता स्तर और ग्रोथ पॉइंट। रिचार्ज पर प्रति अमेरिकी डॉलर 10 अंक मिलते हैं; खर्च करने पर 5 मिलते हैं",
   "rechargeButton": "रिचार्ज करें",
   "growthPointsLabel": "{points} ग्रोथ पॉइंट",
   "nextTierHint": "{name} तक पहुँचने के लिए {points} अंक शेष",

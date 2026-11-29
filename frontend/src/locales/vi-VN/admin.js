@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Số dư Ví",
   "walletCardTitle": "Ví & Thành viên",
   "walletCardSubtitle": "Số dư tín dụng, cấp thành viên và điểm phát triển. Nạp tiền được 10 điểm mỗi yuan; chi tiêu được 5 điểm",
+  "walletCardSubtitleUsd": "Số dư tín dụng, cấp thành viên và điểm phát triển. Nạp tiền được 10 điểm mỗi đô la Mỹ; chi tiêu được 5 điểm",
   "rechargeButton": "Nạp điểm",
   "growthPointsLabel": "{points} điểm tăng trưởng",
   "nextTierHint": "Còn {points} điểm nữa để đạt {name}",

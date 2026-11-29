@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "錢包餘額",
   "walletCardTitle": "錢包與會員",
   "walletCardSubtitle": "Credits 餘額、會員等級與成長值。儲值 1 元記 10 點成長值，消費 1 元記 5 點",
+  "walletCardSubtitleUsd": "Credits 餘額、會員等級與成長值。儲值 1 美元記 10 點成長值，消費 1 美元記 5 點",
   "rechargeButton": "儲值",
   "growthPointsLabel": "成長值 {points}",
   "nextTierHint": "距「{name}」還差 {points} 點",
