@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "رصيد المحفظة",
   "walletCardTitle": "المحفظة والعضوية",
   "walletCardSubtitle": "رصيد Credits ومستوى العضوية ونقاط النمو. تمنحك عمليات الشحن 10 نقاط لكل يوان؛ ويمنحك الإنفاق 5 نقاط",
+  "walletCardSubtitleUsd": "رصيد Credits ومستوى العضوية ونقاط النمو. تمنحك عمليات الشحن 10 نقاط لكل دولار أمريكي؛ ويمنحك الإنفاق 5 نقاط",
   "rechargeButton": "شحن الرصيد",
   "growthPointsLabel": "{points} نقطة نمو",
   "nextTierHint": "{points} نقطة للوصول إلى {name}",

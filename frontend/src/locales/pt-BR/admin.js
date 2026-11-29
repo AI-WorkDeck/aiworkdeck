@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Saldo da carteira",
   "walletCardTitle": "Carteira e associação",
   "walletCardSubtitle": "Saldo de créditos, nível de associação e pontos de crescimento. Recargas rendem 10 pontos por yuan; gastos rendem 5",
+  "walletCardSubtitleUsd": "Saldo de créditos, nível de associação e pontos de crescimento. Recargas rendem 10 pontos por dólar americano; gastos rendem 5",
   "rechargeButton": "Recarregar",
   "growthPointsLabel": "{points} pontos de crescimento",
   "nextTierHint": "Faltam {points} pontos para alcançar {name}",

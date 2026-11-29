@@ -481,8 +481,10 @@ export default {
   },
   mounted() {
     loadSiteLinks()
-    this.bootstrapSite()
-    this.setupCaptchaWidget()
+    // D37: the captcha config is read from the backend's current site. A first-run preselect may switch
+    // cn → intl (and switchSite mounts the widget itself), so mount only after it has landed; otherwise
+    // the first read went to the mainland host while the sheet was saving International.
+    this.bootstrapSite().catch(() => {}).finally(() => { if (!this.captchaGen) this.setupCaptchaWidget() })
     if (this.variant === 'dialog') {
       // 焦点进弹层：Esc 才进得来，工作台的快捷键也不会被这次输入误触
       this.$nextTick(() => {
