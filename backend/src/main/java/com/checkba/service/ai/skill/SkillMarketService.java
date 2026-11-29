@@ -153,6 +153,7 @@ public class SkillMarketService {
                 view.setName(com.checkba.service.ai.RegistryZhHant.text(view.getI18n(), "name", view.getName()));
                 view.setDescription(com.checkba.service.ai.RegistryZhHant.text(view.getI18n(), "description", view.getDescription()));
                 view.setTriggers(com.checkba.service.ai.RegistryZhHant.list(view.getI18n(), "triggers", view.getTriggers()));
+                view.setAuthorDisplayName(com.checkba.service.ai.RegistryZhHant.text(view.getI18n(), "authorDisplayName", view.getAuthorDisplayName()));
             }
             view.setPurchased(view.getPriceCents() > 0 && view.getId() != null
                     && purchaseGate.purchased(MarketPurchaseGate.skillFeature(view.getId())));

@@ -210,6 +210,7 @@ class SkillMarketServiceTest {
         assertEquals("法务运营组", cn.get(0).getAuthorDisplayName());
         List<SkillMarketService.MarketSkillView> tw = com.checkba.service.AppLanguageScope.call("zh-TW", service::listMarket);
         assertEquals("離婚協議書起草", tw.get(0).getName(), "zh-TW ignores i18n.en");
+        assertEquals("法務運營組", tw.get(0).getAuthorDisplayName(), "zh-TW converts the curator name (Q, #1851)");
     }
 
     @Test
