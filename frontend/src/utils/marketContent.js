@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// POLISH Q1: registry skills and plugins are written in Chinese and the registry has no
+// English yet. Outside a Chinese UI, say so instead of leaving the user to guess
+// (zh-TW gets converted text, so it is not tagged).
+export function isChineseOnly(item, locale) {
+  const loc = String(locale || 'zh-CN')
+  if (loc.startsWith('zh')) return false
+  return /[\u4e00-\u9fff]/.test(`${(item && item.name) || ''}${(item && item.description) || ''}`)
+}
