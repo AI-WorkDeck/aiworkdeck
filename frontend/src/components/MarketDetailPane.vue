@@ -22,7 +22,7 @@
             <text v-if="display.author" class="mdp-byline-item mdp-author">{{ display.author }}</text>
             <text v-if="display.version" class="mdp-byline-item">{{ installedInfo ? $t('market.installedVersion') + ' ' : '' }}v{{ display.version }}</text>
             <text v-if="pluginUpdateAvailable" class="mdp-byline-item mdp-update-note">{{ $t('market.updateToVersion', { version: marketInfo.version }) }}</text>
-            <text v-if="display.downloads" class="mdp-byline-item">{{ $t('market.downloadsCount', { count: display.downloads }) }}</text>
+            <text v-if="display.downloads" class="mdp-byline-item">{{ $t('market.downloadsCount', { count: display.downloads }, display.downloadsRaw) }}</text>
             <text v-if="display.categoryLabel" class="mdp-byline-item">{{ display.categoryLabel }}</text>
           </view>
           <!-- 性质说明：Skill 与插件是两种东西，用户不该靠猜 -->
@@ -355,6 +355,7 @@ import { publishState } from '@/utils/authoredSkills.mjs'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
+import { formatDownloads } from '@/utils/marketContent.js'
 
 const CATEGORY_GLYPHS = {
   contract: ICONS.catContract,
@@ -549,7 +550,8 @@ export default {
         license: m.license || i.license || '',
         // credits（第三方引擎署名）目前只有本机 skill 会带；官网 registry 契约暂未收录该字段
         credits: i.credits || m.credits || [],
-        downloads: downloads ? (downloads >= 10000 ? (downloads / 10000).toFixed(1) + 'w' : downloads >= 1000 ? (downloads / 1000).toFixed(1) + 'k' : String(downloads)) : '',
+        downloads: formatDownloads(downloads, this.$i18n && this.$i18n.locale),
+        downloadsRaw: Number(downloads) || 0,
         categoryLabel: this.spec.kind === 'skill' && cat ? (CATEGORY_LABELS[cat] || this.$t('market.catOther')) : '',
         updatedAt: m.updatedAt ? String(m.updatedAt).slice(0, 10) : '',
         homepage: m.homepage || i.homepage || '',

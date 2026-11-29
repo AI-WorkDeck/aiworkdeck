@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "تلقائي",
   "activationStateManual": "يدوي",
   "fromPluginTag": "من الإضافة",
-  "downloadsSuffix": " تنزيلات",
   "openedPurchasePage": "تم فتح صفحة المنتج في متصفحك — بعد الشراء، عد إلى تبويب التفاصيل وانقر على \"لقد اشتريت، تحديث\"",
   "installedNoExecuteHint": "تم التثبيت — لن يُنفَّذ أي كود للإضافة حتى تفعيلها",
   "free": "مجاني",

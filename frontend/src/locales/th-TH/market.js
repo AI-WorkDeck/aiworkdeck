@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "อัตโนมัติ",
   "activationStateManual": "ด้วยตนเอง",
   "fromPluginTag": "จากปลั๊กอิน",
-  "downloadsSuffix": " ดาวน์โหลด",
   "openedPurchasePage": "เปิดหน้าผลิตภัณฑ์ในเบราว์เซอร์ของคุณแล้ว — หลังจากชำระเงินแล้ว กลับมาที่แท็บรายละเอียดและคลิก \"ฉันชำระเงินแล้ว, รีเฟรช\"",
   "installedNoExecuteHint": "ติดตั้งแล้ว — จะไม่มีการเรียกใช้โค้ดของปลั๊กอินจนกว่าจะเปิดใช้งาน",
   "free": "ฟรี",
