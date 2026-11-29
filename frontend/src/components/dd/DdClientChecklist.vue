@@ -149,7 +149,7 @@
 import { ddClientRead, ddClientWrite, ddClientUpload, ddClientDownload } from '@/services/ddClient.js'
 export default {
   name: 'DdClientChecklist',
-  emits: ['busy-change'],
+  emits: ['busy-change', 'access-revoked'],
   props: { requestId: { type: [String, Number], required: true }, projectId: { type: [String, Number], required: true }, connectionId: { type: String, default: '' }, focusItemId: { type: [String, Number], default: null } },
   data: () => ({ request: null, items: [], submissions: {}, rejectReasons: {}, selectedId: null, showDetails: false, operationGeneration: 0, history: [], loading: false, historyLoading: false, error: '', notice: '', filter: 'all', query: '', pendingFiles: [], aiConsent: false, busy: false, uploadProgress: null, formMode: '', explanationType: 'UNAVAILABLE', reason: '', uploadKey: '', reasonKey: '', reasonFingerprint: '', drafts: {}, generation: 0, historyGeneration: 0, poll: null, filters: [{ id: 'all', labelKey: 'ddWorkflow.client.filters.all' }, { id: 'todo', labelKey: 'ddWorkflow.client.filters.todo' }, { id: 'review', labelKey: 'ddWorkflow.client.filters.review' }, { id: 'done', labelKey: 'ddWorkflow.client.filters.done' }] }),
   computed: {
@@ -200,7 +200,12 @@ export default {
     async load(quiet = false) {
       const generation = ++this.generation; if (!quiet) { this.loading = true; this.error = '' }
       try { const data = await ddClientRead(this.scope, `/requests/${this.requestId}`); if (generation !== this.generation) return; this.request = data.request; this.items = data.items || []; this.submissions = data.submissionsByItem || {}; this.rejectReasons = data.rejectReasons || {}; this.focusRequestedItem(); if (this.selectedId == null && this.items.length) this.selectItem(this.items.find(i => this.statusClass(i) === 'todo') || this.items[0], false) }
-      catch (e) { if (generation === this.generation) this.error = e.message }
+      catch (e) {
+        if (generation !== this.generation) return
+        this.error = e.message
+        // C47: tell the workspace at once, so the project is marked 已收回 without waiting for the sidebar reload
+        if (e?.reason === 'ACCESS_REVOKED') this.$emit('access-revoked', e)
+      }
       finally { if (generation === this.generation) this.loading = false }
     },
     async selectItem(item, open = true) {

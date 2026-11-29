@@ -47,3 +47,36 @@ test('C47: both strings exist in every locale', async () => {
     assert.match(src, /"?accessRevokedTag"?\s*:/, locale)
   }
 })
+
+// C47 follow-ups (real-UI check 11-29): after the refusal the desktop still showed the loaded checklist with its upload
+// area, the portal chat's message box stayed usable, and 「（已收回）」 was cut off in the narrow project selector.
+test('C47: a revoked answer for the selected project clears its checklist and offers only 移除本机连接', () => {
+  const fail = method(workspace, 'fail')
+  const vm = { $t: (k) => k, error: '', errorRevoked: false, revokedIds: [], selectedId: 'c1', requests: [{ id: 5 }], requestId: 5 }
+  fail.call(vm, Object.assign(new Error('x'), { reason: 'ACCESS_REVOKED' }), 'c1')
+  assert.deepEqual(vm.requests, [])
+  assert.equal(vm.requestId, null)
+  const other = { ...vm, revokedIds: [], requests: [{ id: 7 }], requestId: 7, selectedId: 'c2' }
+  fail.call(other, Object.assign(new Error('x'), { reason: 'ACCESS_REVOKED' }), 'c1')
+  assert.equal(other.requestId, 7, 'another project keeps its checklist')
+  assert.match(workspace, /selectedRevoked\(\) \{ return this\.revokedIds\.includes\(this\.selectedId\) \}/)
+  // the main pane shows the message and the remove button before any checklist / chat branch
+  assert.match(workspace, /<div v-if="selectedRevoked" class="empty detail-empty revoked-detail" role="alert">[\s\S]{0,400}@click="leave"[\s\S]{0,200}<ClientPortalChat v-else-if=/)
+  assert.match(workspace, /class="main-tabs"/)
+  assert.match(workspace, /v-if="portalChatEnabled && !selectedRevoked" class="main-tabs"/)
+})
+
+test('C47: the revoked state is visible next to the project selector without opening it', () => {
+  assert.match(workspace, /<span v-if="selectedRevoked" class="revoked-tag">\{\{ \$t\('ddWorkflow\.client\.accessRevokedTag'\) \}\}<\/span>/)
+})
+
+test('C47: checklist and chat report ACCESS_REVOKED to the workspace at once; chat hides its composer', () => {
+  const checklist = read('components/dd/DdClientChecklist.vue')
+  assert.match(checklist, /emits: \['busy-change', 'access-revoked'\]/)
+  assert.match(checklist, /if \(e\?\.reason === 'ACCESS_REVOKED'\) this\.\$emit\('access-revoked', e\)/)
+  assert.match(chat, /emits: \['access-revoked'\]/)
+  assert.match(chat, /if \(e\?\.reason === 'ACCESS_REVOKED'\) this\.\$emit\('access-revoked', e\)/)
+  assert.match(chat, /<form v-if="conversationId && !stopped" class="chat-compose"/)
+  assert.match(workspace, /@access-revoked="\(e\) => fail\(e, selected\.id\)"[\s\S]{0,40}/)
+  assert.equal((workspace.match(/@access-revoked="\(e\) => fail\(e, selected\.id\)"/g) || []).length, 2, 'chat and checklist both wired')
+})

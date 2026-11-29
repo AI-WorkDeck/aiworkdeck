@@ -33,7 +33,8 @@
     </div>
 
     <!-- uni-app compiles <button> to uni-button, which never submits a form: send is an explicit click (QA D1, B4) -->
-    <form v-if="conversationId" class="chat-compose" @submit.prevent="send">
+    <!-- C47: once the server refuses (revoked or expired), the composer goes away; uni's buttons don't look disabled -->
+    <form v-if="conversationId && !stopped" class="chat-compose" @submit.prevent="send">
       <textarea
         v-model="draft"
         class="chat-input"
@@ -66,6 +67,7 @@ const REFUSALS = new Set(['CODE_INACTIVE', 'ACCESS_REVOKED', 'GENERIC_CODE', 'OU
 
 export default {
   name: 'ClientPortalChat',
+  emits: ['access-revoked'],
   props: {
     connectionId: { type: String, required: true },
     projectId: { type: Number, required: true },
@@ -102,6 +104,7 @@ export default {
       // the upload quota), 5xx and network failures are shown and polling goes on.
       const refused = REFUSALS.has(e?.reason) || e?.code === 4010 || e?.status === 401 || e?.status === 403
       if (refused) { this.stopped = true; clearInterval(this.timer) }
+      if (e?.reason === 'ACCESS_REVOKED') this.$emit('access-revoked', e)
     },
     async poll() {
       if (this.stopped || !this.conversationId) return

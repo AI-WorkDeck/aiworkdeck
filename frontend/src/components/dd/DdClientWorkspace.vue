@@ -36,7 +36,8 @@
       </button>
     </div>
 
-    <p v-if="error" class="error-banner" role="alert">
+    <!-- C47: when the selected project was revoked, the main pane says so; no second copy of the same sentence up here -->
+    <p v-if="error && !(errorRevoked && selectedRevoked)" class="error-banner" role="alert">
       <span>{{ error }}</span>
       <button v-if="!errorRevoked" type="button" class="text-button" @click="load">{{ $t('ddWorkflow.retry') }}</button>
     </p>
@@ -122,6 +123,8 @@
             </select>
             <svg class="select-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
           </div>
+          <!-- C47: the selector is too narrow for 「（已收回）」 after the name; say it beside it -->
+          <span v-if="selectedRevoked" class="revoked-tag">{{ $t('ddWorkflow.client.accessRevokedTag') }}</span>
         </div>
 
         <div class="sidebar-group sidebar-checklists">
@@ -130,7 +133,7 @@
             <button type="button" class="text-button" :disabled="submissionBusy || requestsLoading" @click="loadRequests">{{ $t('ddWorkflow.refresh') }}</button>
           </div>
           <p v-if="requestsLoading" class="empty">{{ $t('ddWorkflow.client.loadingChecklist') }}</p>
-          <p v-else-if="!requests.length" class="empty">{{ $t('ddWorkflow.client.awaitingPublication') }}</p>
+          <p v-else-if="!requests.length && !selectedRevoked" class="empty">{{ $t('ddWorkflow.client.awaitingPublication') }}</p>
           <div v-else class="request-picker">
             <select :value="requestId" :disabled="submissionBusy" :aria-label="$t('ddWorkflow.client.publishedChecklists')" @change="selectRequest($event.target.value)">
               <option v-for="request in requests" :key="request.id" :value="request.id">{{ request.name }}</option>
@@ -157,11 +160,16 @@
       </aside>
 
       <div class="workspace-main">
-        <div v-if="portalChatEnabled" class="main-tabs" role="tablist">
+        <div v-if="portalChatEnabled && !selectedRevoked" class="main-tabs" role="tablist">
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'checklist' }" :aria-selected="view === 'checklist'" @click="view = 'checklist'">{{ $t('ddWorkflow.client.chat.tabChecklist') }}</button>
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'chat' }" :aria-selected="view === 'chat'" :disabled="submissionBusy" @click="view = 'chat'">{{ $t('ddWorkflow.client.chat.title') }}</button>
         </div>
-        <ClientPortalChat v-if="portalChatEnabled && view === 'chat'" :key="selected.id" :connection-id="selected.id" :project-id="selected.projectId" />
+        <!-- C47: access withdrawn: no checklist, no upload area, no chat; only the reason and the way to remove the link -->
+        <div v-if="selectedRevoked" class="empty detail-empty revoked-detail" role="alert">
+          <p>{{ $t('ddWorkflow.client.errors.accessRevoked') }}</p>
+          <button type="button" class="text-button remove" :disabled="submissionBusy" @click="leave">{{ $t('ddWorkflow.client.removeConnection') }}</button>
+        </div>
+        <ClientPortalChat v-else-if="portalChatEnabled && view === 'chat'" :key="selected.id" :connection-id="selected.id" :project-id="selected.projectId" @access-revoked="(e) => fail(e, selected.id)" />
         <DdClientChecklist
           v-else-if="requestId && selected"
           :key="`${selected.id}:${requestId}`"
@@ -170,6 +178,7 @@
           :connection-id="selected.id"
           :focus-item-id="focusItemId"
           @busy-change="setSubmissionBusy"
+          @access-revoked="(e) => fail(e, selected.id)"
         />
         <div v-else class="empty detail-empty">{{ $t('ddWorkflow.client.chooseChecklist') }}</div>
       </div>
@@ -189,6 +198,7 @@ export default {
   data: () => ({ view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
   computed: {
     selected() { return this.connections.find(c => c.id === this.selectedId) },
+    selectedRevoked() { return this.revokedIds.includes(this.selectedId) },
     // Project chat lives in the browser portal; desktop client connections use the message center instead.
     portalChatEnabled() { return isClientPortalBuild() && !!this.selected && String(this.selected.id).startsWith('portal-') },
   },
@@ -231,6 +241,8 @@ export default {
       this.error = revoked ? this.$t('ddWorkflow.client.errors.accessRevoked') : e?.message
       this.errorRevoked = revoked
       if (revoked && connectionId && !this.revokedIds.includes(connectionId)) this.revokedIds.push(connectionId)
+      // the loaded checklist (with its upload area) can't be used any more: drop it for that project
+      if (revoked && connectionId && connectionId === this.selectedId) { this.requests = []; this.requestId = null }
     },
     async load() {
       const generation = ++this.generation; this.loading = true; this.error = ''; this.errorRevoked = false
@@ -815,6 +827,23 @@ p {
 .detail-empty {
   padding: var(--awd-space-8);
   text-align: center;
+}
+
+/* C47 */
+.revoked-tag {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: var(--awd-space-2);
+  padding: 1px var(--awd-space-2);
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-danger-soft);
+  color: var(--awd-danger-text);
+  font-size: var(--awd-panel-fs-sec);
+}
+
+.revoked-detail p {
+  margin: 0 0 var(--awd-space-3);
+  color: var(--awd-danger-text);
 }
 
 .error-banner {
