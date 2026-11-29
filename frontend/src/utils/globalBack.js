@@ -30,6 +30,8 @@ const SELF_NAV_ROUTES = new Set([
   'pages/calendar/calendar',
   // 登录页顶栏左侧已内联渲染返回按钮，避免与 body 级全局浮层返回键重叠
   'pages/login/login',
+  // 插件市场整页的 hero 自带「返回」（POLISH Q8：两个返回键）
+  'pages/plugin-market/plugin-market',
 ])
 
 let el = null

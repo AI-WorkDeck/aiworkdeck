@@ -938,11 +938,12 @@ $gray-light: var(--awd-surface-3);
   --awd-font-size-kpi: 22px;
   --awd-font-size-card-title: 19px;
   --awd-font-size-section: 17px;
-  --awd-hero-watermark-color: var(--awd-hero-watermark-color);
-  --awd-hero-sep-color: var(--awd-hero-sep-color);
-  --awd-hero-ghost-border: var(--awd-hero-ghost-border);
-  --awd-hero-ghost-hover-border: var(--awd-hero-ghost-hover-border);
-  --awd-hero-ghost-hover-bg: var(--awd-hero-ghost-hover-bg);
+  /* Q8: these referred to themselves (invalid), so the watermark rendered as a solid dark "E"; values from before f654e058b */
+  --awd-hero-watermark-color: rgba(255, 255, 255, 0.035);
+  --awd-hero-sep-color: rgba(255, 255, 255, 0.15);
+  --awd-hero-ghost-border: rgba(255, 255, 255, 0.22);
+  --awd-hero-ghost-hover-border: rgba(255, 255, 255, 0.45);
+  --awd-hero-ghost-hover-bg: rgba(255, 255, 255, 0.06);
   height: 100%;
   min-height: 0;
   background: var(--awd-bg);
@@ -1026,7 +1027,8 @@ $gray-light: var(--awd-surface-3);
   font-size: var(--awd-panel-fs-sec);
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: var(--awd-accent-text);
+  /* Q8: accent-text was dark green on the dark-green hero (invisible); mint measured 3.83:1 light / 1.66:1 dark */
+  color: var(--awd-text-on-accent);
 }
 
 .hero-title {
@@ -1252,7 +1254,9 @@ $gray-light: var(--awd-surface-3);
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  width: 240px;
+  /* Q8: 240px cut off the placeholder; 420px fits the longest locale (fr, 58 chars) */
+  width: 420px;
+  max-width: 100%;
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
   border-radius: var(--awd-radius-md);
