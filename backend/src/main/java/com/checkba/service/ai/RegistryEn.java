@@ -37,6 +37,13 @@ public final class RegistryEn {
         return value instanceof String s && !s.isBlank() ? s : fallback;
     }
 
+    /** The canonical Simplified text {@code i18n['zh'][field]}, or {@code fallback} when the registry has none. */
+    public static String zhText(Map<String, Object> i18n, String field, String fallback) {
+        Object zh = i18n == null ? null : i18n.get("zh");
+        Object value = zh instanceof Map<?, ?> map ? map.get(field) : null;
+        return value instanceof String s && !s.isBlank() ? s : fallback;
+    }
+
     /** The en list for {@code field}, or {@code fallback} when the registry has none. */
     public static List<String> list(Map<String, Object> i18n, String field, List<String> fallback) {
         Object value = entry(i18n).get(field);

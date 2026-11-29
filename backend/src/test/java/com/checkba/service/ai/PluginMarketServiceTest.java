@@ -224,6 +224,26 @@ class PluginMarketServiceTest {
     }
 
     @Test
+    void chineseListingUsesRegistryZhWhenIntlBaseIsEnglish() {
+        PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"pitch-materials\",\"name\":\"Bids and Proposals\",\"description\":\"Draft bids\","
+                        + "\"i18n\":{\"zh\":{\"name\":\"投标与提案\",\"description\":\"起草投标书\"}}},"
+                        + "{\"id\":\"event-portal\",\"name\":\"Event Lead Portal\",\"description\":\"QR leads\"}]";
+            }
+        };
+        var cn = com.checkba.service.AppLanguageScope.call("zh-CN", svc::listMarket);
+        assertEquals("投标与提案", cn.get(0).getName());
+        assertEquals("起草投标书", cn.get(0).getDescription());
+        assertEquals("Event Lead Portal", cn.get(1).getName(), "no i18n.zh: base kept");
+        var tw = com.checkba.service.AppLanguageScope.call("zh-TW", svc::listMarket);
+        assertEquals("投標與提案", tw.get(0).getName(), "zh-TW converts the canonical Simplified");
+        var en = com.checkba.service.AppLanguageScope.call("en-US", svc::listMarket);
+        assertEquals("Bids and Proposals", en.get(0).getName());
+    }
+
+    @Test
     @DisplayName("W39：注册表 minHostVersion 高于本机时标 requiresHostVersion；达标、dev 态、未声明一律不标；远端同名字段不采信")
     void listMarketMarksVersionsThisAppIsTooOldFor() {
         PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
