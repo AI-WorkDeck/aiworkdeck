@@ -2114,14 +2114,15 @@ public class WorkSessionService {
      * 包内可见（Task 9）：CloudSyncService 的云端更新冲突裁决（ours=本地/theirs=云端）
      * 直接复用这份落地逻辑，只是 draftTip/draftName 传的是云端侧的 tip 与「云端」标签。
      */
-    void applyResolution(long projectId, String path, Resolution choice,
+    /** @return for BOTH, the path of the side-by-side copy (C40: the cloud pull names it in its title); else null */
+    String applyResolution(long projectId, String path, Resolution choice,
                                  String mainTip, String draftTip, String draftName) {
         String rel = safeRepoPath(path);
         Path work = repoService.workTree(projectId);
         // 逐处合并的结果早就由 resolve-file 写在工作区那个路径上了（还留了待决记录，
         // 见 requireMergedHasPendingRecord）。这一档一个字节都不许再写：写 = 用合并前
         // 某一侧的原文把律师刚裁完的成果覆盖掉，而他不会收到任何提示。
-        if (choice == Resolution.MERGED) return;
+        if (choice == Resolution.MERGED) return null;
         if (choice != Resolution.DRAFT) repoService.requireObjectsAt(projectId, mainTip);
         if (choice != Resolution.MAIN) repoService.requireObjectsAt(projectId, draftTip);
         switch (choice) {
@@ -2135,9 +2136,11 @@ public class WorkSessionService {
                     String copyRel = sideBySideRelPath(projectId, rel, draftName);
                     repoService.copyBlobAtCommit(projectId, draftTip, rel, work.resolve(copyRel));
                     createSideBySideRow(projectId, rel, copyRel, draftSize);
+                    return copyRel;
                 }
             }
         }
+        return null;
     }
 
     /**
