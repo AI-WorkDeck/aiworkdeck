@@ -136,5 +136,18 @@ class CloudRoleStatusTest {
         assertEquals("MEMBER", st.get("myRole"));
         assertEquals("沈砚", st.get("ownerName"));
     }
+
+    /**
+     * C38 (D2 audit 11-29): the library marks its case owner with owner=true and role ADMIN (#1825), so the owner's
+     * own myRole came back as ADMIN. 协作 → 案件参与人 then treated the owner as a 案件管理员: 移出 on their own row and
+     * no way to make a colleague 案件管理员. The owner's own role is OWNER.
+     */
+    @Test void myOwnRowMarkedOwnerReportsOwner() {
+        members = "{\"code\":0,\"data\":[{\"username\":\"lu\",\"displayName\":\"陆知微\",\"role\":\"ADMIN\",\"owner\":true},"
+                + "{\"username\":\"gu\",\"displayName\":\"顾衡\",\"role\":\"PARTICIPANT\",\"owner\":false}]}";
+        Map<String, Object> st = cloud.checkCloud(7L);
+        assertEquals("OWNER", st.get("myRole"));
+        assertEquals("陆知微", st.get("ownerName"));
+    }
 }
 
