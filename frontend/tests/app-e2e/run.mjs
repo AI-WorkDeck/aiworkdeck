@@ -2628,14 +2628,30 @@ try {
       )
     })
 
-    await step('文件树同时出现原文件与「（来自：团队案件库）」副本', async () => {
-      await mouseClickSel('[title="资源管理器"]')
+    // C40: the copy is named for whose text it holds (the colleague), and a dialog says which file holds whose text
+    let keptBothCopy = null
+    await step('两份都留后弹窗说清哪份文件是谁的稿，副本以同事命名', async () => {
       await page.waitForFunction(() => {
+        const m = document.querySelector('.uni-modal')
+        return !!m && m.getClientRects().length > 0 && (m.innerText || '').includes('两份都留：qa-J11协作文件.txt 是')
+      }, { timeout: 20000 })
+      const text = await page.evaluate(() => document.querySelector('.uni-modal').innerText)
+      const m = /另存为《(qa-J11协作文件（来自：[^）]+）\.txt)》/.exec(text)
+      if (!m || m[1].includes('团队案件库')) throw new Error('弹窗没有按同事命名副本: ' + text)
+      keptBothCopy = m[1]
+      await mouseClickSel('.uni-modal__btn_primary')
+      await page.waitForFunction(() => !document.querySelector('.uni-modal') || document.querySelector('.uni-modal').getClientRects().length === 0,
+        { timeout: 10000 })
+    })
+
+    await step('文件树同时出现原文件与以同事命名的副本', async () => {
+      await mouseClickSel('[title="资源管理器"]')
+      await page.waitForFunction((copy) => {
         const t = document.querySelector('.file-tree')
         return !!t
           && t.innerText.includes('qa-J11协作文件.txt')
-          && t.innerText.includes('qa-J11协作文件（来自：团队案件库）.txt')
-      }, { timeout: 15000 })
+          && !!copy && t.innerText.includes(copy)
+      }, { timeout: 15000 }, keptBothCopy)
     })
 
     await step('时间线出现「取回最新稿」节点', async () => {
@@ -2655,7 +2671,7 @@ try {
       if (!ok) throw new Error('等待超时：S 的时间线没有出现裁决后的「取回最新稿」节点')
       const files = await sApi('/api/projects/' + remoteProjectId + '/files')
       const names = (Array.isArray(files) ? files : []).map((f) => f.name)
-      if (!names.includes('qa-J11协作文件.txt') || !names.includes('qa-J11协作文件（来自：团队案件库）.txt')) {
+      if (!names.includes('qa-J11协作文件.txt') || !names.includes(keptBothCopy)) {
         throw new Error('S 上文件列表没有同步裁决结果: ' + JSON.stringify(names))
       }
     })
