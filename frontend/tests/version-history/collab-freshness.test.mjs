@@ -123,3 +123,53 @@ test('C5 retest (CEO): the poll pauses when hidden or inactive and backs off whi
   tick(); assert.equal(calls.length, 3)
   v._collabPollFailures = 0; tick(); assert.equal(calls.length, 4, 'a success resets the back-off')
 })
+
+// C37 (D2 audit 11-29, shipped in 0.91.2): after the first 交稿 the header sat on 「正在与团队核对…」 for 7+ min
+// and never checked again. A cached read that started while an online check was running changed the sequence
+// number, so the online check's finally never cleared collabChecking, and the 30 s poll and the focus re-check
+// both skip while it is set. The flag belongs to the online check that set it.
+function collabHarness() {
+  const pending = []
+  const deps = {
+    checkCloud: () => new Promise((resolve) => pending.push(resolve)),
+    getCloudStatus: async () => ({ data: { linked: true } }),
+    getSessionId: () => 's1', getCloudAccountGeneration: () => 1, Date, console,
+  }
+  const v = { _collabDisposed: false, projectInfoLoaded: true, hasNamedProject: true, projectId: 7, collabChecking: false,
+    collabCloud: null, $refs: {}, _membersMissingCloud: false }
+  v.fetchCollabState = fn('fetchCollabState', deps)
+  v.stopCollabPolling = fn('stopCollabPolling')
+  return { v, pending }
+}
+
+test('C37: a cached read during an online check does not leave the header stuck on checking', async () => {
+  const { v, pending } = collabHarness()
+  const online = v.fetchCollabState({ online: true })
+  assert.equal(v.collabChecking, true)
+  await v.fetchCollabState()                     // e.g. onVersionPanelStatusChanged after 交稿
+  pending[0]({ data: { linked: true } })
+  await online
+  assert.equal(v.collabChecking, false, 'the online check that set the flag clears it')
+  assert.ok(v.collabCheckedAt > 0, 'the network observation still counts')
+})
+
+test('C37: an online check cut short by a stop does not leave the flag set for the next start', async () => {
+  const { v, pending } = collabHarness()
+  const online = v.fetchCollabState({ online: true })
+  v.stopCollabPolling()                          // page hidden / project switched mid-check
+  pending[0]({ data: { linked: true } })
+  await online
+  assert.equal(v.collabChecking, false)
+})
+
+test('C37: an older online check finishing late does not clear a newer one', async () => {
+  const { v, pending } = collabHarness()
+  const first = v.fetchCollabState({ online: true })
+  const second = v.fetchCollabState({ online: true })
+  pending[0]({ data: { linked: true } })
+  await first
+  assert.equal(v.collabChecking, true, 'the newer check is still running')
+  pending[1]({ data: { linked: true } })
+  await second
+  assert.equal(v.collabChecking, false)
+})
