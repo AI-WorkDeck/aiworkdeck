@@ -128,6 +128,8 @@ public class PluginMarketService {
         private List<Map<String, Object>> tools = new ArrayList<>();
         /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description */
         private Map<String, Object> i18n;
+        /** W40：插件内容（提示词/模板）只有中文时注册表给 "zh"，英文界面标「仅中文内容」 */
+        private String contentLanguage;
         private Long size;
         private Integer downloads;
         private String publishedAt;

@@ -228,7 +228,7 @@ class PluginMarketServiceTest {
         PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
                 pluginsDir.toString(), pluginService, gate) {
             @Override protected String httpGet(String url) {
-                return "[{\"id\":\"pitch-materials\",\"name\":\"Bids and Proposals\",\"description\":\"Draft bids\","
+                return "[{\"id\":\"pitch-materials\",\"name\":\"Bids and Proposals\",\"description\":\"Draft bids\",\"contentLanguage\":\"zh\","
                         + "\"i18n\":{\"zh\":{\"name\":\"投标与提案\",\"description\":\"起草投标书\"}}},"
                         + "{\"id\":\"event-portal\",\"name\":\"Event Lead Portal\",\"description\":\"QR leads\"}]";
             }
@@ -241,6 +241,7 @@ class PluginMarketServiceTest {
         assertEquals("投標與提案", tw.get(0).getName(), "zh-TW converts the canonical Simplified");
         var en = com.checkba.service.AppLanguageScope.call("en-US", svc::listMarket);
         assertEquals("Bids and Proposals", en.get(0).getName());
+        assertEquals("zh", en.get(0).getContentLanguage(), "plugin contentLanguage passes through for the In Chinese tag");
     }
 
     @Test
