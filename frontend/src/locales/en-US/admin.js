@@ -169,6 +169,7 @@ export default {
   // Membership wallet card (dev-board#183)
   walletCardTitle: 'Wallet & Membership',
   walletCardSubtitle: 'Credits balance, membership tier and growth points. Top-ups earn 10 points per yuan; spending earns 5',
+  walletCardSubtitleUsd: 'Credits balance, membership tier and growth points. Top-ups earn 10 points per US dollar; spending earns 5',
   rechargeButton: 'Top Up',
   growthPointsLabel: '{points} growth points',
   nextTierHint: '{points} points to reach {name}',

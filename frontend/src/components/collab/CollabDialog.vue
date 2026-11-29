@@ -712,7 +712,9 @@ export default {
         this.$emit('changed', d.status === 'UPLOADED' ? { submitted: true } : undefined)
       } catch (e) {
         if (needsCloudReconnect(e)) this.reconnectMessage = reconnectRequiredMessage(e, this.reconnectAttempted, (k) => this.$t(k))
-        else if (showLargeFileBackupBlock(e, (k) => this.$t(k))) { /* lasting dialog shown */ }
+        // 0.91.3: close 协作 when the lasting dialog takes over (as SubmitDraftGuide does); otherwise its
+        // 「开启文件云端备份」 opens the consent overlay (z-index 2200) behind this dialog (9999) and seems to do nothing
+        else if (showLargeFileBackupBlock(e, (k) => this.$t(k))) this.close()
         else if (await submitFailedOffline(this.projectId, checkCloud, e)) {
           this.$emit('queued')
           uni.showToast({ title: this.$t('version.submitQueuedOffline'), icon: 'none' })
@@ -767,7 +769,8 @@ export default {
       this.membersLoading = true
       try {
         const res = await getCloudMembers(this.projectId)
-        this.members = (res && res.data && res.data.members) || []
+        // C38: the library marks its case owner with owner=true and role ADMIN; here that row is the 负责人
+        this.members = ((res && res.data && res.data.members) || []).map(m => (m && m.owner === true ? { ...m, role: 'OWNER' } : m))
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('version.loadMembersFailed')), icon: 'none' })
       } finally {

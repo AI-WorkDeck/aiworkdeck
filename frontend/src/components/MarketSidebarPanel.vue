@@ -125,7 +125,7 @@
             <text class="msb-builtin-action" @tap.stop="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
           </view>
           <view v-if="marketLoading" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
-          <AwdInlineError v-else-if="marketError" class="msb-inline-error" :error="marketError" :context="{ area: 'marketplace' }" @refresh="loadMarketSkills" @retry="loadMarketSkills" />
+          <AwdInlineError v-else-if="marketError" class="msb-inline-error" :error="marketError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="loadMarketSkills" @retry="loadMarketSkills" />
           <view v-else-if="!skillRows.length" class="msb-empty">
             <text>{{ searchText ? $t('market.noMatchingSkill') : $t('market.marketEmptySkillShort') }}</text>
           </view>
@@ -165,7 +165,7 @@
 
         <template v-else>
           <view v-if="marketPluginLoading" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
-          <AwdInlineError v-else-if="marketPluginError" class="msb-inline-error" :error="marketPluginError" :context="{ area: 'marketplace' }" @refresh="checkForUpdates" @retry="checkForUpdates" />
+          <AwdInlineError v-else-if="marketPluginError" class="msb-inline-error" :error="marketPluginError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="checkForUpdates" @retry="checkForUpdates" />
           <view v-else-if="!pluginRows.length" class="msb-empty">
             <text>{{ searchText ? $t('market.noMatchingPlugin') : $t('market.marketEmptyPlugin') }}</text>
           </view>
@@ -228,7 +228,7 @@ import { getCurrentUser } from '@/utils/auth.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { isNewlyAuthored } from '@/utils/authoredSkills.mjs'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { isChineseOnly } from '@/utils/marketContent.js'
+import { formatDownloads, isChineseOnly } from '@/utils/marketContent.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -275,13 +275,6 @@ const ACTIVATION_STATE = {
   auto: 'market.activationStateAuto',
   manual: 'market.activationStateManual',
   disabled: 'market.activationDisabled',
-}
-
-function fmtDownloads(n) {
-  if (!n) return ''
-  if (n >= 10000) return (n / 10000).toFixed(1) + 'w'
-  if (n >= 1000) return (n / 1000).toFixed(1) + 'k'
-  return String(n)
 }
 
 export default {
@@ -414,8 +407,9 @@ export default {
         if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
         if (m.version) metaParts.push('v' + m.version)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
-        const dl = fmtDownloads(m.downloads)
-        if (dl) metaParts.push(dl + this.$t('market.downloadsSuffix'))
+        // X53: plural-aware count ("1 download"), compact number in the UI language
+        const dl = formatDownloads(m.downloads, this.$i18n && this.$i18n.locale)
+        if (dl) metaParts.push(this.$t('market.downloadsCount', { count: dl }, Number(m.downloads)))
         metaParts.push(this.$t(CATEGORY_KEYS[cat] || 'market.catOther'))
         metaParts.push(priceLabel(m))
         const state = paidState(m, this.accountConnected)

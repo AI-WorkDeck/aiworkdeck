@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "自動",
   "activationStateManual": "手動",
   "fromPluginTag": "來自外掛",
-  "downloadsSuffix": " 下載",
   "openedPurchasePage": "已在瀏覽器開啟商品頁，購買後回到詳情頁點「我已購買，重新整理」",
   "installedNoExecuteHint": "已安裝，啟用前不會執行任何外掛程式碼",
   "free": "免費",

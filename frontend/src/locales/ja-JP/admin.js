@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "ウォレット残高",
   "walletCardTitle": "ウォレットとメンバーシップ",
   "walletCardSubtitle": "クレジット残高、メンバーシップ階層、成長ポイント。チャージで 1 元につき 10 ポイント、消費で 5 ポイント獲得",
+  "walletCardSubtitleUsd": "クレジット残高、メンバーシップ階層、成長ポイント。チャージで 1 米ドルにつき 10 ポイント、消費で 5 ポイント獲得",
   "rechargeButton": "チャージ",
   "growthPointsLabel": "{points} 成長ポイント",
   "nextTierHint": "{name} まであと {points} ポイント",

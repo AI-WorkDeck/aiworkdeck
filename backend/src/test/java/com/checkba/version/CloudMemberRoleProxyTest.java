@@ -51,7 +51,18 @@ class CloudMemberRoleProxyTest {
         assertTrue(puts.get(0)[1].contains("\"role\":\"READ_ONLY\""), puts.get(0)[1]);
         assertEquals("synthetic", puts.get(0)[2]);
         cloud.checkCloud(7L);
-        assertEquals(2, memberReads, "the role cache is dropped, so the next check reads the members again");
+        assertEquals(2, memberReads, "the members are read again once after the change, not on every check");
+    }
+
+    /**
+     * C39 (D2 audit 11-29): after the owner demoted a colleague, the local status had no myRole (the cache was
+     * dropped and only the next online check refilled it), so 协作 → 案件参与人 lost the owner's role picker until
+     * 「刷新状态」. The viewer's own role doesn't change when they change someone else's, so it stays known.
+     */
+    @Test void changingAColleaguesRoleKeepsMyOwnRoleInTheLocalStatus() {
+        cloud.checkCloud(7L);
+        cloud.proxyMemberRole(7L, 31L, "READ_ONLY");
+        assertEquals("OWNER", cloud.cloudStatus(7L, 42L).get("myRole"));
     }
 
     @Test void aRefusalFromTheCaseLibraryReachesTheLawyer() {
