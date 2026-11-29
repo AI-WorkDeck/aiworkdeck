@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "स्वचालित",
   "activationStateManual": "मैनुअल",
   "fromPluginTag": "प्लगइन से",
-  "downloadsSuffix": " डाउनलोड",
   "openedPurchasePage": "उत्पाद पृष्ठ आपके ब्राउज़र में खोला गया है — खरीदने के बाद, विवरण टैब पर वापस आएं और \"मैंने खरीद लिया, रिफ्रेश करें\" पर क्लिक करें",
   "installedNoExecuteHint": "इंस्टॉल हो गया — सक्षम करने तक कोई प्लगइन कोड नहीं चलेगा",
   "free": "मुफ़्त",

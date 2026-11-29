@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Automatik",
   "activationStateManual": "Secara manual",
   "fromPluginTag": "Dari plugin",
-  "downloadsSuffix": " muat turun",
   "openedPurchasePage": "Halaman produk telah dibuka dalam pelayar anda — selepas pembelian, kembali ke tab butiran dan klik \"Saya Telah Membeli, Muat Semula\"",
   "installedNoExecuteHint": "Dipasang — tiada kod pemalam akan dijalankan sehingga didayakan",
   "free": "Percuma",

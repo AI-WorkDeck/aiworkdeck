@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "自動",
   "activationStateManual": "手動",
   "fromPluginTag": "プラグインから",
-  "downloadsSuffix": " ダウンロード",
   "openedPurchasePage": "製品ページをブラウザで開きました — 購入後、詳細タブに戻って「購入済み、更新」をクリックしてください",
   "installedNoExecuteHint": "遅延モード有効：契約審査・証拠整理・ファイル整理・法律意見書審査はコアワークフローに統合されており、チャット内で自動的に起動します（手動でのインストールや切り替えは不要です）。",
   "free": "無料",

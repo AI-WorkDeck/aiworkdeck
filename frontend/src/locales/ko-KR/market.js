@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "자동",
   "activationStateManual": "수동",
   "fromPluginTag": "플러그인에서",
-  "downloadsSuffix": " 다운로드",
   "openedPurchasePage": "브라우저에서 제품 페이지를 열었습니다 — 구매 후 상세 탭으로 돌아와 \"구매 완료, 새로고침\"을 클릭하세요",
   "installedNoExecuteHint": "설치됨 — 활성화하기 전까지는 플러그인 코드가 실행되지 않습니다",
   "free": "무료",

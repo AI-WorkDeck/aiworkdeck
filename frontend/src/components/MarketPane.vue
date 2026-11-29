@@ -18,12 +18,12 @@
           <text class="hero-sub">{{ $t('market.heroSub') }}</text>
           <view class="hero-stats">
             <view class="stat">
-              <text class="stat-num">{{ marketSkills.length }}</text>
+              <text class="stat-num">{{ marketError ? '–' : marketSkills.length }}</text>
               <text class="stat-label">{{ $t('market.statOnlineSkills') }}</text>
             </view>
             <text class="stat-sep"></text>
             <view class="stat">
-              <text class="stat-num">{{ marketPlugins.length }}</text>
+              <text class="stat-num">{{ marketPluginError ? '–' : marketPlugins.length }}</text>
               <text class="stat-label">{{ $t('market.statOnlinePlugins') }}</text>
             </view>
             <text class="stat-sep"></text>
@@ -82,7 +82,7 @@
                 @tap="activeCategory = c.id"
               >
                 <text>{{ c.label }}</text>
-                <text class="cat-num">{{ c.count }}</text>
+                <text v-if="!marketError" class="cat-num">{{ c.count }}</text>
               </view>
             </view>
             <view class="search-box">
@@ -103,7 +103,7 @@
               <path v-for="(d, i) in ICONS.offline" :key="i" :d="d" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <text class="empty-title">{{ $t('market.marketUnavailableTitle') }}</text>
-            <AwdInlineError class="market-inline-error" :error="marketError" :context="{ area: 'marketplace' }" @refresh="loadMarket" @retry="loadMarket" />
+            <AwdInlineError class="market-inline-error" :error="marketError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="loadMarket" @retry="loadMarket" />
           </view>
           <view v-else-if="filteredMarketSkills.length === 0" class="empty">
             <svg class="empty-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -167,13 +167,13 @@
 
         <!-- ============ 插件广场：经平台审核并签名，安装时验签，见 docs/PLUGIN_DISTRIBUTION.md ============ -->
         <template v-else-if="activeTab === 'plugin'">
-          <AwdInlineError v-if="marketPluginError && marketPlugins.length" class="market-inline-error" :error="marketPluginError" :context="{ area: 'marketplace' }" @refresh="loadPluginMarket" @retry="loadPluginMarket" />
+          <AwdInlineError v-if="marketPluginError && marketPlugins.length" class="market-inline-error" :error="marketPluginError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="loadPluginMarket" @retry="loadPluginMarket" />
           <view v-if="marketPluginError && !marketPlugins.length" class="empty">
             <svg class="empty-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, i) in ICONS.offline" :key="i" :d="d" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
             <text class="empty-title">{{ $t('market.pluginMarketUnavailableTitle') }}</text>
-            <AwdInlineError class="market-inline-error" :error="marketPluginError" :context="{ area: 'marketplace' }" @refresh="loadPluginMarket" @retry="loadPluginMarket" />
+            <AwdInlineError class="market-inline-error" :error="marketPluginError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="loadPluginMarket" @retry="loadPluginMarket" />
           </view>
           <view v-else-if="marketPlugins.length === 0" class="empty">
             <svg class="empty-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -541,7 +541,8 @@ export default {
       return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()])
     },
     tabCount(key) {
-      if (key === 'skill') return this.marketSkills.length
+      // X57: an unreachable catalogue has no count; the plugin tab still lists the bundled plugins it shows
+      if (key === 'skill') return this.marketError ? '–' : this.marketSkills.length
       if (key === 'plugin') return this.marketPlugins.length
       return this.installedCount
     },
