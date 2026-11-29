@@ -60,7 +60,7 @@ class VersionDisableTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new ProjectStorageResolver(props, null));
-        repoSvc.init(PROJECT_ID, "韩泽伟", "hzw@example.com");
+        repoSvc.init(PROJECT_ID, "陆知微", "lawyer@example.test");
 
         ProjectFileRepository fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(PROJECT_ID)).thenReturn(new ArrayList<>());
@@ -100,9 +100,9 @@ class VersionDisableTest {
 
     @Test
     void disableDeletesHistoryAndSessionRowsButLeavesUserFilesUntouched() throws Exception {
-        svc.onChangeSignal(PROJECT_ID, 1L, "韩泽伟");
+        svc.onChangeSignal(PROJECT_ID, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(PROJECT_ID, 1L, "韩泽伟", "改了");
+        svc.commitNow(PROJECT_ID, 1L, "陆知微", "改了");
         assertTrue(repoSvc.isInitialized(PROJECT_ID));
         assertFalse(sessions.isEmpty(), "前提：有一段进行中的工作");
 
@@ -119,7 +119,7 @@ class VersionDisableTest {
 
     @Test
     void disableCancelsPendingAutosaveAndIdleTimers() throws Exception {
-        svc.onChangeSignal(PROJECT_ID, 1L, "韩泽伟");
+        svc.onChangeSignal(PROJECT_ID, 1L, "陆知微");
         assertNotNull(mapField("pending").get(PROJECT_ID), "前提：防抖存档已排上");
         assertNotNull(mapField("idleTimers").get(PROJECT_ID), "前提：空闲定时器已武装");
 

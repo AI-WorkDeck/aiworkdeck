@@ -18,7 +18,7 @@ import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { makeReviewVm } from '../_lib/review-panel-vm.mjs'
 
-const ME = '韩律师'
+const ME = '陆律师'
 // 0,2,4 是 AI 的；1,3 是我的；5 是别人的。每条都在不同段落，不会被合并成一张卡。
 const AUTHORS = ['AI WorkDeck', ME, 'AI WorkDeck', ME, 'AI WorkDeck', '律师乙']
 

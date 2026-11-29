@@ -71,8 +71,8 @@ class ProjectMemberAvatarSourceTest {
     private static User owner() {
         User u = new User();
         u.setId(OWNER);
-        u.setUsername("hanzewei");
-        u.setDisplayName("韩泽伟");
+        u.setUsername("luzhiwei");
+        u.setDisplayName("陆知微");
         return u;
     }
 

@@ -48,7 +48,7 @@ class TencentMeetingRecordRepositoryTest {
         record.setStartTime(LocalDateTime.of(2026, 10, 2, 10, 0));
         record.setEndTime(LocalDateTime.of(2026, 10, 2, 11, 0));
         record.setDuration("01:00:00");
-        record.setSpeakersJson("[\"张律师\",\"韩律师\"]");
+        record.setSpeakersJson("[\"张律师\",\"陆律师\"]");
         record.setTranscriptJson("[{\"startTime\":\"00:01\",\"speaker\":{\"user_name\":\"张律师\"},\"text\":\"开始开会\"}]");
         record.setSmartMinutesText("## 会议摘要\n讨论了本周诉讼进展。");
         record.setStatus(TencentMeetingRecord.STATUS_SYNCED);

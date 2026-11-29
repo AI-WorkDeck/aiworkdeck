@@ -95,7 +95,7 @@ class TextFileEditToolsTest {
         com.checkba.model.entity.User u = new com.checkba.model.entity.User();
         u.setId(3L);
         u.setUsername("admin");
-        u.setDisplayName("韩律师");
+        u.setDisplayName("陆律师");
         when(users.getUserById(3L)).thenReturn(u);
         StorageServiceFactory factory = Mockito.mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
@@ -107,7 +107,7 @@ class TextFileEditToolsTest {
 
         signed.text_find_replace(12L, "甲方", "乙方", true);
 
-        verify(workSessions).onChangeSignal(7L, 3L, "韩律师");
+        verify(workSessions).onChangeSignal(7L, 3L, "陆律师");
     }
 
     @Test

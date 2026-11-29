@@ -59,7 +59,7 @@ class DraftLifecycleTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         db = new HashMap<>();
         nextFileId = 100L;
@@ -141,16 +141,16 @@ class DraftLifecycleTest {
 
         db.put(501L, file(501L, projectId, "projects/" + projectId + "/合同.txt", "合同.txt"));
 
-        svc.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        svc.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
         String v1Sha = repoSvc.log(projectId, "HEAD", 1).get(0).sha();
 
-        svc.onChangeSignal(projectId, 1L, "韩泽伟");
+        svc.onChangeSignal(projectId, 1L, "陆知微");
         db.get(501L).setName("合同-改名.txt");
         Files.writeString(root.resolve("projects/" + projectId + "/合同.txt"), "v2 内容");
         Files.writeString(root.resolve("projects/" + projectId + "/备忘.txt"), "备忘内容");
         db.put(502L, file(502L, projectId, "projects/" + projectId + "/备忘.txt", "备忘.txt"));
-        svc.commitNow(projectId, 1L, "韩泽伟", "改名+新增");
-        svc.endSession(projectId, 1L, "韩泽伟", "v2 工作");
+        svc.commitNow(projectId, 1L, "陆知微", "改名+新增");
+        svc.endSession(projectId, 1L, "陆知微", "v2 工作");
 
         assertEquals("合同-改名.txt", db.get(501L).getName(), "测试前置条件：v2 时名字确已改过");
         assertFalse(db.get(502L).getIsDeleted());
@@ -169,7 +169,7 @@ class DraftLifecycleTest {
             return p;
         });
 
-        svc.createDraft(projectId, v1Sha, "旧版试验稿", 1L, "韩泽伟");
+        svc.createDraft(projectId, v1Sha, "旧版试验稿", 1L, "陆知微");
 
         verify(fileRepo, atLeastOnce()).save(any(ProjectFile.class));
         assertEquals("合同.txt", db.get(501L).getName(), "DB 树应该回到 v1 的样子：名字改回去");
@@ -181,7 +181,7 @@ class DraftLifecycleTest {
     @Test
     void createDraftSwitchesToDraftBranch() {
         WorkSessionService.DraftCreateResult result =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
 
         assertTrue(repoSvc.currentBranch(7L).startsWith("draft/"),
                 "开稿后当前分支应该是 draft/*");
@@ -195,7 +195,7 @@ class DraftLifecycleTest {
     @Test
     void createDraftRejectsBlankName() {
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.createDraft(7L, null, "  ", 1L, "韩泽伟"));
+                () -> svc.createDraft(7L, null, "  ", 1L, "陆知微"));
         assertTrue(e.isUserFacing());
     }
 
@@ -203,7 +203,7 @@ class DraftLifecycleTest {
     void createDraftRejectsNameLongerThan64() {
         String tooLong = "字".repeat(65);
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.createDraft(7L, null, tooLong, 1L, "韩泽伟"));
+                () -> svc.createDraft(7L, null, tooLong, 1L, "陆知微"));
         assertTrue(e.isUserFacing());
     }
 
@@ -211,9 +211,9 @@ class DraftLifecycleTest {
 
     @Test
     void listDraftsOnlyReturnsActiveDraftsInDescendingOrder() {
-        WorkSession d1 = svc.createDraft(7L, null, "稿一", 1L, "韩泽伟").draft();
-        svc.switchToMainline(7L, 1L, "韩泽伟");
-        WorkSession d2 = svc.createDraft(7L, null, "稿二", 1L, "韩泽伟").draft();
+        WorkSession d1 = svc.createDraft(7L, null, "稿一", 1L, "陆知微").draft();
+        svc.switchToMainline(7L, 1L, "陆知微");
+        WorkSession d2 = svc.createDraft(7L, null, "稿二", 1L, "陆知微").draft();
 
         d1.setStartedAt(LocalDateTime.now().minusMinutes(10));
         d2.setStartedAt(LocalDateTime.now());
@@ -229,9 +229,9 @@ class DraftLifecycleTest {
 
     @Test
     void listDraftsOrdersActiveDraftsByStartedAtDescending() {
-        WorkSession d1 = svc.createDraft(7L, null, "稿一", 1L, "韩泽伟").draft();
-        svc.switchToMainline(7L, 1L, "韩泽伟");
-        WorkSession d2 = svc.createDraft(7L, null, "稿二", 1L, "韩泽伟").draft();
+        WorkSession d1 = svc.createDraft(7L, null, "稿一", 1L, "陆知微").draft();
+        svc.switchToMainline(7L, 1L, "陆知微");
+        WorkSession d2 = svc.createDraft(7L, null, "稿二", 1L, "陆知微").draft();
 
         d1.setStartedAt(LocalDateTime.now().minusMinutes(10));
         d2.setStartedAt(LocalDateTime.now());
@@ -247,19 +247,19 @@ class DraftLifecycleTest {
     @Test
     void switchingBetweenLinesKeepsEachLineIntact() throws Exception {
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         String draftBranch = created.draft().getBranchName();
         long draftId = created.draft().getId();
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿上的改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
         assertEquals("初稿", Files.readString(root.resolve("projects/7/合同.txt")),
                 "反证：回到主线应该看到主线内容，不能被稿的改动污染");
 
-        svc.switchToDraft(7L, draftId, 1L, "韩泽伟");
+        svc.switchToDraft(7L, draftId, 1L, "陆知微");
         assertEquals(draftBranch, repoSvc.currentBranch(7L));
         assertEquals("稿上的改动", Files.readString(root.resolve("projects/7/合同.txt")),
                 "正证：切回稿应该看到稿上的改动");
@@ -268,10 +268,10 @@ class DraftLifecycleTest {
     @Test
     void switchToDraftIsIdempotentWhenAlreadyOnIt() {
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
 
         WorkSessionService.LineSwitchResult result =
-                svc.switchToDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.switchToDraft(7L, created.draft().getId(), 1L, "陆知微");
 
         assertEquals(created.draft().getBranchName(), result.branch());
         assertTrue(result.affectedFileIds().isEmpty(), "已经在这一稿上，切换应幂等返回空 affected");
@@ -280,7 +280,7 @@ class DraftLifecycleTest {
     @Test
     void switchToDraftRejectsUnknownOrNonActiveDraft() {
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.switchToDraft(7L, 99999L, 1L, "韩泽伟"));
+                () -> svc.switchToDraft(7L, 99999L, 1L, "陆知微"));
         assertTrue(e.isUserFacing());
     }
 
@@ -288,17 +288,17 @@ class DraftLifecycleTest {
 
     @Test
     void switchToMainlineTargetsActiveWorkSessionBranchWhenPresent() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         String workBranch = svc.activeSession(7L).orElseThrow().getBranchName();
         Files.writeString(root.resolve("projects/7/合同.txt"), "工作中的改动");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         assertTrue(repoSvc.currentBranch(7L).startsWith("draft/"));
         assertTrue(svc.activeSession(7L).isPresent(), "开稿不应该结束既有工作段");
         assertEquals(workBranch, svc.activeSession(7L).orElseThrow().getBranchName());
 
-        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "韩泽伟");
+        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "陆知微");
 
         assertEquals(workBranch, result.branch(), "应该回到 ACTIVE 工作段自己的分支，而不是 master");
         assertEquals(workBranch, repoSvc.currentBranch(7L));
@@ -311,10 +311,10 @@ class DraftLifecycleTest {
     @Test
     void switchToMainlineTargetsMasterWhenNoActiveWorkSession() {
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         assertTrue(svc.activeSession(7L).isEmpty(), "本场景没有既有工作段，这是测试前提");
 
-        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "韩泽伟");
+        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "陆知微");
 
         assertEquals(repoSvc.mainBranch(), result.branch());
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
@@ -327,16 +327,16 @@ class DraftLifecycleTest {
         db.put(501L, file(501L, 7L, "projects/7/合同.txt", "合同.txt"));
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿上改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "韩泽伟");
+        WorkSessionService.LineSwitchResult result = svc.switchToMainline(7L, 1L, "陆知微");
 
         assertEquals(List.of(501L), result.affectedFileIds(), "应该命中这次切换改动过的文件");
 
         WorkSessionService.LineSwitchResult back =
-                svc.switchToDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.switchToDraft(7L, created.draft().getId(), 1L, "陆知微");
         assertEquals(List.of(501L), back.affectedFileIds(), "切回去同一份差异也应该被命中");
     }
 
@@ -351,12 +351,12 @@ class DraftLifecycleTest {
      */
     @Test
     void idleTimeoutWhileOnDraftDoesNotStealUserAwayOrDamageEitherLine() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         WorkSession work = svc.activeSession(7L).orElseThrow();
         Files.writeString(root.resolve("projects/7/合同.txt"), "工作中的改动");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         String draftBranch = created.draft().getBranchName();
         assertEquals(draftBranch, repoSvc.currentBranch(7L), "测试前提：现在已经在稿上");
         // 稿是从当前 HEAD（也就是刚停靠的"工作中的改动"）开出来的，稿上初始内容
@@ -421,7 +421,7 @@ class DraftLifecycleTest {
         // 稿目标定成 v1——跟当前脏工作区、跟当前 HEAD(v2) 都不同，checkout 真的需要
         // 改写这个文件，这是撞上 CheckoutConflictException 的必要条件。
         WorkSessionService.DraftCreateResult result =
-                svc.createDraft(7L, v1Sha, "旧版试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, v1Sha, "旧版试验稿", 1L, "陆知微");
 
         assertNotNull(result, "开稿应该成功，不应该撞 checkout 冲突");
         assertTrue(repoSvc.currentBranch(7L).startsWith("draft/"), "稿应该正常建立并切过去");
@@ -458,11 +458,11 @@ class DraftLifecycleTest {
         assertTrue(repoSvc.repositoryMerging(7L), "测试前提：仓库应该已经停在 MERGING 态");
 
         assertTrue(assertThrows(VersionException.class,
-                () -> svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟")).isUserFacing());
+                () -> svc.createDraft(7L, null, "试验稿", 1L, "陆知微")).isUserFacing());
         assertTrue(assertThrows(VersionException.class,
-                () -> svc.switchToDraft(7L, 1L, 1L, "韩泽伟")).isUserFacing());
+                () -> svc.switchToDraft(7L, 1L, 1L, "陆知微")).isUserFacing());
         assertTrue(assertThrows(VersionException.class,
-                () -> svc.switchToMainline(7L, 1L, "韩泽伟")).isUserFacing());
+                () -> svc.switchToMainline(7L, 1L, "陆知微")).isUserFacing());
     }
 
     // ---- 稿上也能「结束本次工作」并命名（真机反馈 B2）-----------------------
@@ -478,18 +478,18 @@ class DraftLifecycleTest {
     @Test
     void endSessionOnADraftNamesAVersionOnTheDraftAndLeavesMainlineAlone() throws Exception {
         // 真实顺序：律师先在主线上改了点东西（隐式开了一段工作），才想到另起一稿。
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "主线改了一句");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.commitNow(7L, 1L, "陆知微", null);
         long workSessionId = svc.activeSession(7L).orElseThrow().getId();
         String mainTipBefore = repoSvc.resolveRef(7L, repoSvc.mainBranch());
 
-        svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+        svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         String draftBranch = repoSvc.currentBranch(7L);
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿上把第九条改了");
 
         WorkSessionService.SessionEndResult r =
-                svc.endSession(7L, 1L, "韩泽伟", "第九条培训天数改为 5 个工作日");
+                svc.endSession(7L, 1L, "陆知微", "第九条培训天数改为 5 个工作日");
 
         assertNotNull(r.sha(), "稿上结束工作要真的落一版");
         assertNull(r.notice());
@@ -514,12 +514,12 @@ class DraftLifecycleTest {
     /** 稿上没有任何改动时与主线同口径：不产生空提交，用返回值报信而不是抛异常。 */
     @Test
     void endSessionOnACleanDraftReportsNoChangesInsteadOfCommitting() throws Exception {
-        svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+        svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿上改了一句");
-        assertNotNull(svc.endSession(7L, 1L, "韩泽伟", "第一版").sha(), "前置条件：第一次要真的落版");
+        assertNotNull(svc.endSession(7L, 1L, "陆知微", "第一版").sha(), "前置条件：第一次要真的落版");
         String tipBefore = repoSvc.resolveRef(7L, "HEAD");
 
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "再来一次");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "再来一次");
 
         assertNull(r.sha());
         assertNotNull(r.notice());

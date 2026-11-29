@@ -229,12 +229,12 @@ class ProjectTaskServiceTest {
     @Test
     @DisplayName("#895 创建：新字段全量落库，DTO 输出 type/priority/notes/assignee/remindBefore/files/fileId=首个")
     void createWithAllNewFields() {
-        User lawyer = saveUser("lawyer-a", "韩泽伟");
+        User lawyer = saveUser("lawyer-a", "陆知微");
         when(memberService.hasReadPermission(1L, lawyer.getId())).thenReturn(true);
         ProjectFile a = saveFile(1L, "起诉状.docx", false);
         ProjectFile b = saveFile(1L, "证据清单.xlsx", false);
 
-        ProjectTask t = service.createTask(1L, draft("开庭", "hearing", "HIGH", "带原件 @韩泽伟",
+        ProjectTask t = service.createTask(1L, draft("开庭", "hearing", "HIGH", "带原件 @陆知微",
                 lawyer.getId(), 1440, List.of(a.getId(), b.getId(), a.getId())), 10L);
 
         assertEquals("HEARING", t.getType(), "大小写不敏感，落库规整为大写");
@@ -242,9 +242,9 @@ class ProjectTaskServiceTest {
         Map<String, Object> dto = service.toResponseMap(t);
         assertEquals("HEARING", dto.get("type"));
         assertEquals("HIGH", dto.get("priority"));
-        assertEquals("带原件 @韩泽伟", dto.get("notes"));
+        assertEquals("带原件 @陆知微", dto.get("notes"));
         assertEquals(lawyer.getId(), dto.get("assigneeId"));
-        assertEquals("韩泽伟", dto.get("assigneeName"));
+        assertEquals("陆知微", dto.get("assigneeName"));
         assertEquals(1440, dto.get("remindBefore"));
         assertEquals("起诉状.docx", dto.get("fileName"));
         @SuppressWarnings("unchecked")

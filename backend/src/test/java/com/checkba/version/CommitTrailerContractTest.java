@@ -65,7 +65,7 @@ class CommitTrailerContractTest {
     void initialCommitCarriesKindTrailer(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("projects/7"));
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 7L);
         assertTrue(msg.contains(KIND_TRAILER + "session"),
@@ -77,12 +77,12 @@ class CommitTrailerContractTest {
     void commitAllCarriesKindNoteAndRecoverableObjectFormat(@TempDir Path root) throws Exception {
         Files.createDirectories(root.resolve("projects/9"));
         ProjectRepoService s = svc(root);
-        s.init(9L, "韩泽伟", "hzw@example.com");
+        s.init(9L, "陆知微", "lawyer@example.test");
         // 阈值调到 8 字节，用一个 64 字节的小文件触发对象分流，不必真造 50MB
         s.setMaxTrackedFileSizeBytesForTest(8L);
         Files.write(root.resolve("projects/9/大附件.bin"), new byte[64]);
 
-        s.commitAll(9L, "第一次存档", "session", "开庭前定稿", "韩泽伟", "hzw@example.com");
+        s.commitAll(9L, "第一次存档", "session", "开庭前定稿", "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 9L);
         assertTrue(msg.contains(KIND_TRAILER + "session"),
@@ -114,21 +114,21 @@ class CommitTrailerContractTest {
         Files.writeString(work.resolve(tricky), "初稿");
         Files.writeString(work.resolve("附件.txt"), "初稿");
         ProjectRepoService s = svc(root);
-        s.init(11L, "韩泽伟", "hzw@example.com");
+        s.init(11L, "陆知微", "lawyer@example.test");
 
         // 一条分叉：work/1 与 master 改同两份文件 → 两份都冲突
         s.createBranch(11L, "work/1", "master");
         s.checkoutBranch(11L, "work/1");
         Files.writeString(work.resolve(tricky), "我这边");
         Files.writeString(work.resolve("附件.txt"), "我这边");
-        s.commitAll(11L, "我这边的工作", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(11L, "我这边的工作", "auto", null, "陆知微", "lawyer@example.test");
         s.checkoutBranch(11L, "master");
         Files.writeString(work.resolve(tricky), "同事那边");
         Files.writeString(work.resolve("附件.txt"), "同事那边");
         s.commitAll(11L, "同事的工作", "auto", null, "同事", "peer@example.com");
 
         MergeOutcome outcome = s.mergeNoCommit(11L, "work/1", "撞车的工作",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
         assertTrue(!outcome.success(), "这一步必须真的撞出冲突，否则后面测的不是裁决提交");
         assertTrue(s.repositoryMerging(11L));
 
@@ -136,7 +136,7 @@ class CommitTrailerContractTest {
         Files.writeString(work.resolve(tricky), "同事那边");
         Files.writeString(work.resolve("附件.txt"), "我这边");
         String sha = s.commitMergeResolution(11L, "撞车的工作",
-                Map.of(tricky, "MAIN", "附件.txt", "DRAFT"), "韩泽伟", "hzw@example.com");
+                Map.of(tricky, "MAIN", "附件.txt", "DRAFT"), "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 11L);
         assertTrue(msg.contains(RESOLUTIONS_TRAILER),
@@ -160,18 +160,18 @@ class CommitTrailerContractTest {
         Files.createDirectories(work);
         Files.writeString(work.resolve("合同.txt"), "初稿");
         ProjectRepoService s = svc(root);
-        s.init(12L, "韩泽伟", "hzw@example.com");
+        s.init(12L, "陆知微", "lawyer@example.test");
         s.createBranch(12L, "work/1", "master");
         s.checkoutBranch(12L, "work/1");
         Files.writeString(work.resolve("我的.txt"), "我这边");
-        s.commitAll(12L, "我这边的工作", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(12L, "我这边的工作", "auto", null, "陆知微", "lawyer@example.test");
         s.checkoutBranch(12L, "master");
         Files.writeString(work.resolve("同事的.txt"), "同事那边");
         s.commitAll(12L, "同事的工作", "auto", null, "同事", "peer@example.com");
 
-        s.mergeNoCommit(12L, "work/1", "两不相干", "韩泽伟", "hzw@example.com");
+        s.mergeNoCommit(12L, "work/1", "两不相干", "陆知微", "lawyer@example.test");
         String sha = s.commitMergeResolution(12L, "两不相干", Map.of(),
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
 
         assertTrue(!headMessage(s, 12L).contains(RESOLUTIONS_TRAILER));
         assertTrue(s.log(12L, sha, 1).get(0).resolutions().isEmpty());
@@ -190,16 +190,16 @@ class CommitTrailerContractTest {
         Files.createDirectories(work);
         for (String f : files) Files.writeString(work.resolve(f), "初稿");
         ProjectRepoService s = svc(root);
-        s.init(projectId, "韩泽伟", "hzw@example.com");
+        s.init(projectId, "陆知微", "lawyer@example.test");
         s.createBranch(projectId, "work/1", "master");
         s.checkoutBranch(projectId, "work/1");
         for (String f : files) Files.writeString(work.resolve(f), "我这边");
-        s.commitAll(projectId, "我这边的工作", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(projectId, "我这边的工作", "auto", null, "陆知微", "lawyer@example.test");
         s.checkoutBranch(projectId, "master");
         for (String f : files) Files.writeString(work.resolve(f), "同事那边");
         s.commitAll(projectId, "同事的工作", "auto", null, "同事", "peer@example.com");
         MergeOutcome outcome = s.mergeNoCommit(projectId, "work/1", "撞车的工作",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
         assertTrue(!outcome.success(), "这一步必须真的撞出冲突，否则后面测的不是裁决提交");
         assertTrue(s.repositoryMerging(projectId));
         return s;
@@ -230,7 +230,7 @@ class CommitTrailerContractTest {
 
         String sha = s.commitMergeResolution(21L, "撞车的工作",
                 Map.of("起诉状.docx", "MERGED", tricky, "MERGED"),
-                merges, "adopt", "韩泽伟", "hzw@example.com");
+                merges, "adopt", "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 21L);
         assertTrue(msg.contains(MERGES_TRAILER), "缺 \"" + MERGES_TRAILER + "\"，实际：\n" + msg);
@@ -265,7 +265,7 @@ class CommitTrailerContractTest {
         String sha = s.commitMergeResolution(22L, "取回最新稿",
                 Map.of("合同.docx", "MERGED"),
                 List.of(new MergeRecord("合同.docx", "auto", List.of(), 3, 4)),
-                "cloud", "韩泽伟", "hzw@example.com");
+                "cloud", "陆知微", "lawyer@example.test");
 
         assertTrue(headMessage(s, 22L).contains("合同.docx=auto:M3,T4"),
                 "自动合并写两边各几处，实际：\n" + headMessage(s, 22L));
@@ -292,7 +292,7 @@ class CommitTrailerContractTest {
         String sha = s.commitMergeResolution(23L, "撞车的工作",
                 Map.of("长文书.docx", "MERGED"),
                 List.of(new MergeRecord("长文书.docx", "manual", many, 0, 0)),
-                "session-end", "韩泽伟", "hzw@example.com");
+                "session-end", "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 23L);
         assertTrue(msg.contains("p499MA,+7"),
@@ -315,7 +315,7 @@ class CommitTrailerContractTest {
 
         String sha = s.commitMergeResolution(24L, "结束工作",
                 Map.of("证据目录.pdf", "MAIN"), null, "session-end",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
 
         String msg = headMessage(s, 24L);
         assertTrue(msg.contains(MERGE_CONTEXT_TRAILER + "session-end"),

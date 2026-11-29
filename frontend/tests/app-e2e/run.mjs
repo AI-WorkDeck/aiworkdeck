@@ -2271,8 +2271,8 @@ try {
     fs.writeFileSync(j11Base, 'QA J11 云端协作基线文件\n')
 
     // A 在案件库那一侧的账号名 = 'awd_' + A 的本机 username（dev-board#625）。
-    // 这不是随手取的名字，而是真实的桥接形状：同一个官网账户在本机叫 hanzewei、
-    // 在案件库那边叫 awd_hanzewei，成员去重的第三把键（mergeMembers.sameMember）认的
+    // 这不是随手取的名字，而是真实的桥接形状：同一个官网账户在本机叫 luzhiwei、
+    // 在案件库那边叫 awd_luzhiwei，成员去重的第三把键（mergeMembers.sameMember）认的
     // 正是这个前缀。写死一个 lawyer_a 的话本机那条与云端那条永远对不上，
     // 参与人会一直显示成 3 人，「同一个人不算两遍」这条就永远测不到。
     const meA = await api('/api/auth/me')

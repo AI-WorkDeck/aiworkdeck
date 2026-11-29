@@ -36,7 +36,7 @@ const { i18n } = await import('../../src/i18n/index.js')
 // 个位数蒙混过去。类型/作者逐条交替，避免 groupRevisions 把相邻条目并成一张卡
 // （否则「revisions.length」与卡片数对不上，不影响本次验证但会让 12 张卡片数字失真）。
 const TYPES = ['Insert', 'Delete', 'Format', 'ParagraphFormat']
-const AUTHORS = ['AI WorkDeck', '韩泽伟', '合伙人张律师']
+const AUTHORS = ['AI WorkDeck', '陆知微', '合伙人张律师']
 const revisions = Array.from({ length: 13 }, (_, i) => ({
   index: i,
   identifier: 'r' + i,
@@ -86,7 +86,7 @@ const app = createApp({
     h(ReviewPanel, {
       ref: panel,
       executor: null,
-      selfAuthor: '韩泽伟',
+      selfAuthor: '陆知微',
       projectId: 1,
       docFileId: 1,
       provenance,

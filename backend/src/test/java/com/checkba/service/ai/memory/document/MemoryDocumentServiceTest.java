@@ -328,7 +328,7 @@ class MemoryDocumentServiceTest {
                 .scope(MemoryEntry.MemoryScope.USER)
                 .memoryType(MemoryEntry.MemoryType.PREFERENCE)
                 .memoryKey("称谓")
-                .memoryValue("使用韩律师")
+                .memoryValue("使用陆律师")
                 .build();
         legacy.setUid(UUID.randomUUID().toString());
         legacy = legacyEntries.saveAndFlush(legacy);
@@ -347,7 +347,7 @@ class MemoryDocumentServiceTest {
         MemoryEntry legacy = MemoryEntry.builder()
                 .userId(6L).scope(MemoryEntry.MemoryScope.USER)
                 .memoryType(MemoryEntry.MemoryType.PREFERENCE)
-                .memoryKey("称谓").memoryValue("使用韩律师").build();
+                .memoryKey("称谓").memoryValue("使用陆律师").build();
         legacy.setUid(UUID.randomUUID().toString());
         legacy = legacyEntries.saveAndFlush(legacy);
         MemoryFileView migrated = service.migrateLegacyEntry(legacy);

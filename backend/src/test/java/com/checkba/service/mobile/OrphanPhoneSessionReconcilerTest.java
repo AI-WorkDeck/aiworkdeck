@@ -46,7 +46,7 @@ class OrphanPhoneSessionReconcilerTest {
         UserSessionService sessions = mock(UserSessionService.class);
         // 现场那一对：user 3 拿着号码，user 4 是被转走号码后的孤儿
         when(repo.findAll()).thenReturn(List.of(
-                user(3L, "awd_hanzewei", "韩泽伟", "18610211590"),
+                user(3L, "awd_luzhiwei", "陆知微", "18610211590"),
                 user(4L, "uspe8yzah", "186****1590", null)));
         when(sessions.revokeAllForUser(4L)).thenReturn(3L);
 
@@ -76,7 +76,7 @@ class OrphanPhoneSessionReconcilerTest {
         UserSessionService sessions = mock(UserSessionService.class);
         when(repo.findAll()).thenReturn(List.of(
                 user(1L, "admin", "管理员", null),
-                user(3L, "awd_hanzewei", "韩泽伟", null)));
+                user(3L, "awd_luzhiwei", "陆知微", null)));
 
         assertEquals(0L, reconciler(repo, sessions).reconcile());
         verify(sessions, never()).revokeAllForUser(anyLong());

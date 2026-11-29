@@ -53,7 +53,7 @@ class DraftAdoptTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         db = new HashMap<>();
         nextFileId = 100L;
@@ -135,8 +135,8 @@ class DraftAdoptTest {
 
     /** 主线上完整走一段工作：隐式开段 → 收尾提交 → 合并回主线（结束后没有 ACTIVE 工作段）。 */
     private void mainlineWork(String title) {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.endSession(7L, 1L, "韩泽伟", title);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.endSession(7L, 1L, "陆知微", title);
     }
 
     /**
@@ -155,22 +155,22 @@ class DraftAdoptTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         for (String n : names) write(n, "稿：" + n);
         write("稿新增.txt", "只有稿有");
         db.put(601L, file(601L, "稿新增.txt"));
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         for (String n : names) write(n, "主线：" + n);
         write("主线新增.txt", "只有主线有");
         db.put(602L, file(602L, "主线新增.txt"));
         mainlineWork("主线的工作");
 
-        svc.switchToDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+        svc.switchToDraft(7L, created.draft().getId(), 1L, "陆知微");
         String mainTipBeforeAdopt = repoSvc.resolveRef(7L, repoSvc.mainBranch());
         WorkSessionService.AdoptOutcome r =
-                svc.adoptDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.adoptDraft(7L, created.draft().getId(), 1L, "陆知微");
         assertFalse(r.success(), "前置：这一步应该造出一个采纳冲突");
         assertTrue(repoSvc.repositoryMerging(7L), "前置：应该停在待裁决状态");
         return new ConflictScene(created.draft().getId(), created.draft().getBranchName(),
@@ -188,27 +188,27 @@ class DraftAdoptTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
         String draftBranch = created.draft().getBranchName();
 
         // 稿上新增一份文件（磁盘 + db 行）
         write("附件.txt", "稿上新增");
         db.put(502L, file(502L, "附件.txt"));
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上新增");
+        svc.commitNow(7L, 1L, "陆知微", "稿上新增");
 
         // 主线上改另一份文件，走完整一段工作（结束后没有 ACTIVE 工作段）
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         assertTrue(db.get(502L).getIsDeleted(),
                 "前置：回到主线后，稿新增文件的行应被清单同步判为回收站状态");
         write("合同.txt", "主线改动");
         mainlineWork("主线的工作");
 
         // 律师站在稿上按「采纳这一稿」
-        svc.switchToDraft(7L, draftId, 1L, "韩泽伟");
+        svc.switchToDraft(7L, draftId, 1L, "陆知微");
         String mainTipBefore = repoSvc.resolveRef(7L, repoSvc.mainBranch());
 
-        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "陆知微");
 
         assertTrue(r.success());
         assertTrue(r.conflictingPaths().isEmpty());
@@ -254,13 +254,13 @@ class DraftAdoptTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
         write("合同.txt", "稿上改动");
         db.get(502L).setIsDeleted(true);   // 稿上把《附件》删进回收站（软删除不动磁盘）
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "陆知微");
 
         assertTrue(r.success(), "单边改动必须一次干净采纳成功");
         assertTrue(r.conflictingPaths().isEmpty());
@@ -302,20 +302,20 @@ class DraftAdoptTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
         write("附件.txt", "稿改了附件");   // 稿只动另一份文件，不碰改名的那份
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
         // 主线把《合同》改名，磁盘与数据库一起改
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         Files.move(root.resolve("projects/7/合同.txt"),
                 root.resolve("projects/7/合同（终稿）.txt"));
         db.get(501L).setName("合同（终稿）.txt");
         db.get(501L).setFilePath("projects/7/合同（终稿）.txt");
         mainlineWork("主线改了名");
 
-        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "陆知微");
 
         assertTrue(r.success());
         assertTrue(Files.exists(root.resolve("projects/7/合同（终稿）.txt")),
@@ -372,10 +372,10 @@ class DraftAdoptTest {
 
         // 从第一笔（旧版本）另起一稿，一笔都不改
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, oldCommit, "旧版本的稿", 1L, "韩泽伟");
+                svc.createDraft(7L, oldCommit, "旧版本的稿", 1L, "陆知微");
 
         WorkSessionService.AdoptOutcome r =
-                svc.adoptDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.adoptDraft(7L, created.draft().getId(), 1L, "陆知微");
 
         assertTrue(r.success());
         assertEquals(5, db.get(501L).getSortOrder(),
@@ -399,15 +399,15 @@ class DraftAdoptTest {
     @Test
     void adoptRejectedWhileAnotherWorkSessionIsActive() throws Exception {
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
+        svc.switchToMainline(7L, 1L, "陆知微");
 
         write("合同.txt", "主线在改");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertTrue(svc.activeSession(7L).isPresent(), "前置：存在一段进行中的工作");
 
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.adoptDraft(7L, created.draft().getId(), 1L, "韩泽伟"));
+                () -> svc.adoptDraft(7L, created.draft().getId(), 1L, "陆知微"));
 
         assertTrue(e.isUserFacing());
         assertEquals("请先结束或丢弃当前工作，再采纳这一稿", e.getMessage());
@@ -462,7 +462,7 @@ class DraftAdoptTest {
 
         VersionException e = assertThrows(VersionException.class,
                 () -> svc.resolveAdopt(7L, scene.draftId(),
-                        Map.of("甲.txt", WorkSessionService.Resolution.MAIN), 1L, "韩泽伟"));
+                        Map.of("甲.txt", WorkSessionService.Resolution.MAIN), 1L, "陆知微"));
 
         assertTrue(e.isUserFacing());
         assertEquals("还有文件没选留哪一份", e.getMessage());
@@ -484,7 +484,7 @@ class DraftAdoptTest {
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, draftId, Map.of(
                 "甲.txt", WorkSessionService.Resolution.MAIN,
                 "乙.txt", WorkSessionService.Resolution.DRAFT,
-                "合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                "合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
 
         assertTrue(r.success());
         assertEquals("主线：甲.txt", read("甲.txt"), "选「用主线的」应该落主线字节");
@@ -531,7 +531,7 @@ class DraftAdoptTest {
         write("合同（来自：试验稿）.txt", "早先另存过的一份");
 
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, scene.draftId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
 
         assertTrue(r.success());
         assertEquals("早先另存过的一份", read("合同（来自：试验稿）.txt"),
@@ -567,7 +567,7 @@ class DraftAdoptTest {
 
         VersionException e = assertThrows(VersionException.class,
                 () -> svc.resolveAdopt(7L, scene.draftId(),
-                        Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "韩泽伟"));
+                        Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "陆知微"));
 
         assertFalse(e.isUserFacing(), "这是内部不变式被破坏，不该粉饰成业务提示");
         assertTrue(e.getMessage().contains("冲突记录已丢失"));
@@ -587,14 +587,14 @@ class DraftAdoptTest {
         String draftBranch = scene.draftBranch();
 
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, draftId,
-                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "陆知微");
 
         assertTrue(r.success());
         VersionEntry head = repoSvc.log(7L, "HEAD", 1).get(0);
         assertEquals(2, head.parents().size(), "裁决提交必须是双亲合并节点");
         assertEquals("session", head.kind());
         assertEquals("采纳：试验稿", head.message());
-        assertEquals("韩泽伟", head.authorName());
+        assertEquals("陆知微", head.authorName());
         assertEquals(r.sha(), head.sha());
 
         assertFalse(repoSvc.repositoryMerging(7L), "裁决提交后不再是待裁决状态");
@@ -671,7 +671,7 @@ class DraftAdoptTest {
         assertEquals(WorkSession.Status.ACTIVE, sessions.get(scene.draftId()).getStatus());
 
         // 中止之后仓库必须是健康的：窗口期的编辑能正常落进后续版本。
-        String sha = svc.commitNow(7L, 1L, "韩泽伟", "窗口期的编辑");
+        String sha = svc.commitNow(7L, 1L, "陆知微", "窗口期的编辑");
         assertNotNull(sha, "中止后仓库要能正常提交，索引不能留着冲突残渣");
         assertEquals("窗口期改了几个小时的内容",
                 new String(repoSvc.readBlobAtCommit(7L, sha, "无关.txt"),
@@ -695,19 +695,19 @@ class DraftAdoptTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         write("合同.txt", "稿：合同");
         write("稿改的.txt", "只有稿改过的内容");
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
         // 回主线并只改冲突文件——《稿改的.txt》主线一动不动，合并时是干净检出。
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         write("合同.txt", "主线：合同");
         mainlineWork("主线的工作");
 
         // 律师就站在主线上按「采纳这一稿」：内部那次停靠不产生任何差异。
         WorkSessionService.AdoptOutcome r =
-                svc.adoptDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.adoptDraft(7L, created.draft().getId(), 1L, "陆知微");
 
         assertFalse(r.success(), "前置：这一步应该造出一个采纳冲突");
         assertEquals(List.of("合同.txt"), r.conflictingPaths());
@@ -729,7 +729,7 @@ class DraftAdoptTest {
         ConflictScene scene = stageAdoptConflict("合同.txt");
 
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, scene.draftId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "陆知微");
 
         assertTrue(r.success());
         assertTrue(r.affectedFileIds().contains(501L),
@@ -748,8 +748,8 @@ class DraftAdoptTest {
     void autoSaveDuringAdoptDecisionNeverCommits() throws Exception {
         ConflictScene scene = stageAdoptConflict("合同.txt");
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        assertNull(svc.commitNow(7L, 1L, "韩泽伟", null), "裁决期间不能落自动存档");
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        assertNull(svc.commitNow(7L, 1L, "陆知微", null), "裁决期间不能落自动存档");
         assertNull(svc.commitAiRound(7L, 1L, false), "裁决期间 AI 轮次也不能落版");
 
         assertTrue(svc.activeSession(7L).isEmpty(), "裁决期间不能凭空开出一段工作");
@@ -759,7 +759,7 @@ class DraftAdoptTest {
 
         // 守卫之后正常裁决仍然走得通
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, scene.draftId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "陆知微");
         assertTrue(r.success());
         assertEquals("主线：合同.txt", read("合同.txt"));
     }
@@ -793,7 +793,7 @@ class DraftAdoptTest {
 
         // 刷新之后三选一仍然真实生效
         WorkSessionService.AdoptOutcome r = svc.resolveAdopt(7L, scene.draftId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "陆知微");
 
         assertTrue(r.success());
         assertEquals("主线：合同.txt", read("合同.txt"), "裁决必须真的执行，不能空转");
@@ -835,15 +835,15 @@ class DraftAdoptTest {
         db.put(501L, file(501L, "合同.txt"));
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
         String draftBranch = created.draft().getBranchName();
 
         write("合同.txt", "稿上污染");
         write("只在稿上.txt", "稿上新增");
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        WorkSessionService.LineSwitchResult result = svc.abandonDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.LineSwitchResult result = svc.abandonDraft(7L, draftId, 1L, "陆知微");
 
         assertEquals(repoSvc.mainBranch(), result.branch());
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L), "应该切回主线");
@@ -861,11 +861,11 @@ class DraftAdoptTest {
     @Test
     void abandonDraftFromMainlineLeavesCurrentLineUntouched() throws Exception {
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
 
-        WorkSessionService.LineSwitchResult result = svc.abandonDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.LineSwitchResult result = svc.abandonDraft(7L, draftId, 1L, "陆知微");
 
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
         assertTrue(result.affectedFileIds().isEmpty(), "不在这一稿上时没有文件被改写");
@@ -876,7 +876,7 @@ class DraftAdoptTest {
     @Test
     void abandonRejectsUnknownDraft() {
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.abandonDraft(7L, 99999L, 1L, "韩泽伟"));
+                () -> svc.abandonDraft(7L, 99999L, 1L, "陆知微"));
         assertTrue(e.isUserFacing());
     }
 
@@ -890,7 +890,7 @@ class DraftAdoptTest {
         assertTrue(repoSvc.repositoryMerging(7L), "前置：应该停在待裁决状态");
 
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.endSession(7L, 1L, "韩泽伟", "应该被拒绝"));
+                () -> svc.endSession(7L, 1L, "陆知微", "应该被拒绝"));
 
         assertTrue(e.isUserFacing());
         assertEquals("请先处理正在进行的采纳", e.getMessage());
@@ -942,7 +942,7 @@ class DraftAdoptTest {
         assertTrue(repoSvc.repositoryMerging(7L), "前置：应该停在待裁决状态");
 
         VersionException e = assertThrows(VersionException.class,
-                () -> svc.revertTo(7L, mainTipBefore, 1L, "韩泽伟"));
+                () -> svc.revertTo(7L, mainTipBefore, 1L, "陆知微"));
 
         assertTrue(e.isUserFacing());
         assertEquals("请先处理正在进行的采纳", e.getMessage());
@@ -957,7 +957,7 @@ class DraftAdoptTest {
         var outcome = svc.resolveAdopt(7L, draftId, Map.of(
                 "甲.mp4", WorkSessionService.Resolution.MAIN,
                 "乙.mp3", WorkSessionService.Resolution.DRAFT,
-                "证据.mov", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                "证据.mov", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
         assertTrue(outcome.success());
         assertEquals("主线：甲.mp4", read("甲.mp4"));
         assertEquals("稿：乙.mp3", read("乙.mp3"));

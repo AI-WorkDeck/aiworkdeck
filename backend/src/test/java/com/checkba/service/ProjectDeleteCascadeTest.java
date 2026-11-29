@@ -181,7 +181,7 @@ class ProjectDeleteCascadeTest {
         MemoryRemote remote = new MemoryRemote();
         remote.setRepoKey(repoKey);
         remote.setUrl("https://example.invalid/git/" + repoKey + ".git");
-        remote.setUsername("hzw");
+        remote.setUsername("lzw");
         remote.setSecret("awdt_xxx");
         remote.setPendingUpload(false);
         remote.setCreatedAt(LocalDateTime.now());

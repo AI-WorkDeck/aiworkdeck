@@ -128,12 +128,12 @@ class AuthControllerCurrentUserLocalizationTest {
         LangText.register(en);
 
         UserService userService = mock(UserService.class);
-        when(userService.getUserById(2L)).thenReturn(user(2L, "hanzewei", "韩泽伟"));
+        when(userService.getUserById(2L)).thenReturn(user(2L, "luzhiwei", "陆知微"));
 
         Map<String, Object> result = controller(userService, true).getCurrentUser(null);
 
         @SuppressWarnings("unchecked")
         Map<String, Object> data = (Map<String, Object>) result.get("data");
-        assertEquals("韩泽伟", data.get("displayName"));
+        assertEquals("陆知微", data.get("displayName"));
     }
 }

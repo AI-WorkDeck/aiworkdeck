@@ -26,7 +26,7 @@ import java.util.Optional;
  * <h3>为什么要改</h3>
  * PR-A 的规则是「local 优先，否则回落 admin」，前提是「老安装的数据都挂在 admin 名下」。
  * 这条前提是错的：真机（~/.aiworkdeck/local.mv.db）实测 admin 名下只有 1 个项目 0 个文件，
- * 用户 6 个项目 21 个文件全在 username=hanzewei 名下。回落 admin 会让老用户解锁后
+ * 用户 6 个项目 21 个文件全在 username=luzhiwei 名下。回落 admin 会让老用户解锁后
  * 看到一个近乎空的工作区——数据没丢，但全部不可见。
  *
  * <h3>解析顺序</h3>
@@ -83,7 +83,7 @@ public class LocalIdentityService {
     /**
      * 测试账号用户名前缀。刻意保守——只排除测试脚手架自己造的、名字里带明确标记的账号，
      * 宁可多留一个候选让用户在选择页里自己排除，也绝不能误排真实账号
-     * （真机上就有 hanzewei / hanzewei1 / newuser 这类名字，一条都不许命中）。
+     * （真机上就有 luzhiwei / luzhiwei1 / newuser 这类名字，一条都不许命中）。
      */
     private static final List<String> TEST_ACCOUNT_PREFIXES = List.of(
             "qa_bot_",        // frontend/tests/app-e2e：qa_bot_<时间戳>
@@ -244,7 +244,7 @@ public class LocalIdentityService {
     private Resolution commit(User user) {
         User target = user;
         // 只对 username=admin 改名：那是 DataInitializer 播的系统默认账号，
-        // 「管理员」不是用户自己起的名字。真实账号（hanzewei 等）的 displayName 一个字都不能动。
+        // 「管理员」不是用户自己起的名字。真实账号（luzhiwei 等）的 displayName 一个字都不能动。
         if ("admin".equalsIgnoreCase(target.getUsername())
                 && !LOCAL_DISPLAY_NAME.equals(target.getDisplayName())) {
             target.setDisplayName(LOCAL_DISPLAY_NAME);

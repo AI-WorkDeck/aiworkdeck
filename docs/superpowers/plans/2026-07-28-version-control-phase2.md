@@ -591,7 +591,7 @@ emits 数组加 `'compare-file'`；样式 `.change-compare-btn { flex-shrink: 0;
 ```java
     @Test
     void commitAiRoundAttributesToAiWorkdeck() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "AI 改的");
         String sha = svc.commitAiRound(7L, 1L);
 
@@ -603,8 +603,8 @@ emits 数组加 `'compare-file'`；样式 `.change-compare-btn { flex-shrink: 0;
 
     @Test
     void commitAiRoundWithNoChangesReturnsNull() {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        String first = svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        String first = svc.commitNow(7L, 1L, "陆知微", null);
         assertNull(svc.commitAiRound(7L, 1L));
     }
 ```
@@ -695,7 +695,7 @@ class MilestoneTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(props);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
@@ -873,9 +873,9 @@ export function markVersionMilestone(projectId, sha, name) {
     void logForPathReturnsOnlyCommitsTouchingThatFile(@TempDir Path root) throws Exception {
         ProjectRepoService s = seeded(root);
         Files.writeString(root.resolve("projects/7/别的.txt"), "x");
-        s.commitAll(7L, "改了别的", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了别的", "auto", null, "陆知微", "lawyer@example.test");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了合同", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了合同", "auto", null, "陆知微", "lawyer@example.test");
 
         List<VersionEntry> all = s.log(7L, "HEAD", 100);
         List<VersionEntry> only = s.logForPath(7L, "HEAD", "合同.txt", 100);

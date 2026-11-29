@@ -77,12 +77,12 @@ class TreeManifestCaptureTest {
                 new ProjectTreeManifestService(repo, repoSvc, new ObjectMapper(),
                         mock(UserRepository.class), mock(ProjectRepository.class));
 
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         TreeManifest m = svc.capture(7L);
         svc.writeToWorkTree(7L, m);
         String sha = repoSvc.commitAll(7L, "记录文件树", "session", null,
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
         assertNotNull(sha, "写入了清单文件，提交不应为空提交");
 
         TreeManifest back = svc.readAtRef(7L, "HEAD");
@@ -101,7 +101,7 @@ class TreeManifestCaptureTest {
                         mock(UserRepository.class), mock(ProjectRepository.class));
 
         // init() 落一笔初始版本，此时工作区里还没有 .awd/tree.json
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         TreeManifest back = svc.readAtRef(7L, "HEAD");
         assertNull(back, "该版没有清单时必须返回 null，而不是抛异常或空对象");

@@ -18,11 +18,11 @@ const read = (p) => readFileSync(resolve(root, p), 'utf8')
 
 test('列出每条连接的服务器、是否官方、我的身份、连接时间（用现有字段，不带令牌）', () => {
   const rows = describeLibraryConnections([
-    { id: 7, serverUrl: 'https://case.aiworkdeck.com', username: 'awd_x', displayName: '韩律师', connectedAt: '2026-10-01T09:30:12.123' },
+    { id: 7, serverUrl: 'https://case.aiworkdeck.com', username: 'awd_x', displayName: '陆律师', connectedAt: '2026-10-01T09:30:12.123' },
     { id: 8, serverUrl: 'https://case.workdeck.ai', username: 'awd_y', displayName: null, connectedAt: null },
   ], 'https://case.aiworkdeck.com')
   assert.deepEqual(rows, [
-    { id: 7, server: 'case.aiworkdeck.com', official: true, who: '韩律师', connectedAt: '2026-10-01 09:30' },
+    { id: 7, server: 'case.aiworkdeck.com', official: true, who: '陆律师', connectedAt: '2026-10-01 09:30' },
     { id: 8, server: 'case.workdeck.ai', official: false, who: 'awd_y', connectedAt: '' },
   ])
 })

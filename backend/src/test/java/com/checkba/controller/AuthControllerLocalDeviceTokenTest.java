@@ -75,7 +75,7 @@ class AuthControllerLocalDeviceTokenTest {
         AuthController.registerLocalIdentityService(identity);
 
         UserService userService = mock(UserService.class);
-        when(userService.getUserById(42L)).thenReturn(user(42L, "hanzewei", "韩泽伟"));
+        when(userService.getUserById(42L)).thenReturn(user(42L, "luzhiwei", "陆知微"));
         DeviceTokenService deviceTokenService = mock(DeviceTokenService.class);
         when(deviceTokenService.issue(anyLong(), any()))
                 .thenReturn(new DeviceTokenService.IssuedToken(7L, "awdt_plaintext"));
@@ -89,8 +89,8 @@ class AuthControllerLocalDeviceTokenTest {
         assertEquals(7L, data.get("tokenId"));
         assertEquals("awdt_plaintext", data.get("token"));
         assertEquals(42L, data.get("userId"));
-        assertEquals("hanzewei", data.get("username"));
-        assertEquals("韩泽伟", data.get("displayName"));
+        assertEquals("luzhiwei", data.get("username"));
+        assertEquals("陆知微", data.get("displayName"));
         verify(deviceTokenService).issue(42L, "Word 插件");
     }
 

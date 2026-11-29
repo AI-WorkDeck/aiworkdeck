@@ -8,7 +8,7 @@ import { extractMentionQuery, applyMention, matchMembers, memberName } from '../
 test('extractMentionQuery：行首或空白后的 @ 开始收集，光标前的查询词', () => {
   assert.deepEqual(extractMentionQuery('@', 1), { query: '', start: 0 })
   assert.deepEqual(extractMentionQuery('提交 @起诉', 6), { query: '起诉', start: 3 })
-  assert.deepEqual(extractMentionQuery('a\n@韩', 4), { query: '韩', start: 2 })
+  assert.deepEqual(extractMentionQuery('a\n@陆', 4), { query: '陆', start: 2 })
   // 光标在中间：只看光标前
   assert.deepEqual(extractMentionQuery('见 @证据清单 附件', 5), { query: '证据', start: 2 })
 })
@@ -23,18 +23,18 @@ test('extractMentionQuery：邮箱、@ 后有空白、光标不在查询里 → 
 
 test('applyMention：替换成 @名字 + 空格，光标落在空格后，不重复补空格', () => {
   assert.deepEqual(applyMention('提交 @起', 3, 5, '起诉状.docx'), { text: '提交 @起诉状.docx ', caret: 13 })
-  assert.deepEqual(applyMention('@韩 明天', 0, 2, '韩泽伟'), { text: '@韩泽伟 明天', caret: 5 })
+  assert.deepEqual(applyMention('@韩 明天', 0, 2, '陆知微'), { text: '@陆知微 明天', caret: 5 })
 })
 
 test('matchMembers：displayName / username 前缀，忽略大小写；空查询全给', () => {
   const ms = [
-    { userId: 1, displayName: '韩泽伟', username: 'zewei' },
+    { userId: 1, displayName: '陆知微', username: 'zhiwei' },
     { userId: 2, displayName: '张三', username: 'Zhang' },
     { userId: 3, displayName: '', username: 'lisi' },
   ]
   assert.deepEqual(matchMembers(ms, '').map((m) => m.userId), [1, 2, 3])
-  assert.deepEqual(matchMembers(ms, '韩').map((m) => m.userId), [1])
+  assert.deepEqual(matchMembers(ms, '陆').map((m) => m.userId), [1])
   assert.deepEqual(matchMembers(ms, 'z').map((m) => m.userId), [1, 2])
-  assert.deepEqual(matchMembers(ms, '泽').map((m) => m.userId), [], '只认前缀')
+  assert.deepEqual(matchMembers(ms, '知').map((m) => m.userId), [], '只认前缀')
   assert.equal(memberName(ms[2]), 'lisi')
 })

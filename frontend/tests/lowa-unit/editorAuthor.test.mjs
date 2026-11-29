@@ -12,9 +12,9 @@ import assert from 'node:assert/strict'
 import { pickAuthorName, createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
 
 test('pickAuthorName 只认展示字段，且不回落 username（Spec §6）', () => {
-  assert.equal(pickAuthorName({ displayName: '韩泽伟' }), '韩泽伟')
+  assert.equal(pickAuthorName({ displayName: '陆知微' }), '陆知微')
   assert.equal(pickAuthorName({ nickname: '小韩' }), '小韩')
-  assert.equal(pickAuthorName({ name: '老韩' }), '老韩')
+  assert.equal(pickAuthorName({ name: '老陆' }), '老陆')
   // username 是 `u`+随机串，落进修订就是永久的——宁可空着让引擎兜底
   assert.equal(pickAuthorName({ username: 'u8f3a91' }), '')
   assert.equal(pickAuthorName({ displayName: '   ' }), '')
@@ -27,11 +27,11 @@ test('pickAuthorName 只认展示字段，且不回落 username（Spec §6）', 
 test('缓存里有名字：一次远端请求都不发', async () => {
   let fetched = 0
   const r = createAuthorNameResolver({
-    readCached: () => ({ displayName: '韩泽伟' }),
+    readCached: () => ({ displayName: '陆知微' }),
     fetchRemote: async () => { fetched++; return { displayName: '远端' } },
   })
-  assert.equal(r.current(), '韩泽伟')
-  assert.equal(await r.resolve(), '韩泽伟')
+  assert.equal(r.current(), '陆知微')
+  assert.equal(await r.resolve(), '陆知微')
   assert.equal(fetched, 0)
 })
 
@@ -76,19 +76,19 @@ test('后端读不到（未登录 / 老后端 / 网络错）不抛、不重试�
 
 test('「修订与批注署名」设了就优先于昵称；清空回落昵称；refresh 后重新问后端', async () => {
   let override = ''
-  let remoteName = '韩泽伟'
+  let remoteName = '陆知微'
   let fetched = 0
   const r = createAuthorNameResolver({
     readCached: () => null,
     fetchRemote: async () => { fetched++; return { displayName: remoteName } },
     readOverride: () => override,
   })
-  assert.equal(await r.resolve(), '韩泽伟')
+  assert.equal(await r.resolve(), '陆知微')
   override = '  承办律师  '
   assert.equal(r.current(), '承办律师')
   assert.equal(await r.resolve(), '承办律师')
   override = ''
-  assert.equal(r.current(), '韩泽伟')
+  assert.equal(r.current(), '陆知微')
   // 改了昵称：refresh 丢掉旧的远端值，下一次 resolve 重新问
   remoteName = '周律师'
   r.refresh()

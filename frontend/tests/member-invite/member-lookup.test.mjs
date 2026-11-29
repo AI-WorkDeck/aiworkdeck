@@ -41,7 +41,7 @@ test('11 位手机号才查，含 +86 与空格的写法要能认出来', () => 
 })
 
 test('账号名兜底：长度 ≥ 2 才查，空与单字符不查', () => {
-  assert.equal(isWorthLooking('hanzewei'), true)
+  assert.equal(isWorthLooking('luzhiwei'), true)
   assert.equal(isWorthLooking('张三'), true)
   assert.equal(isWorthLooking('张'), false)
   assert.equal(isWorthLooking('a'), false)
@@ -64,7 +64,7 @@ test('手机号归一去掉国家码与分隔符，邮箱一个字不动', () =>
 test('lookupIdentifier：手机号发归一后的，其余原样去空白', () => {
   assert.equal(lookupIdentifier('+86 138 0000 0000'), '13800000000')
   assert.equal(lookupIdentifier('  zhang@example.com '), 'zhang@example.com')
-  assert.equal(lookupIdentifier(' hanzewei '), 'hanzewei')
+  assert.equal(lookupIdentifier(' luzhiwei '), 'luzhiwei')
 })
 
 test('isPhoneLike / isEmailLike 的边界', () => {

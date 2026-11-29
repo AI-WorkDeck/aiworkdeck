@@ -59,9 +59,9 @@ class VersionAutoEnableAuthorTest {
 
     @Test
     void initialVersionIsSignedWithTheDisplayName() {
-        owner("admin", "韩律师");
+        owner("admin", "陆律师");
         lifecycle.autoEnableNow(PROJECT, null, null);
-        verify(sessionService).enableVersionRecording(eq(PROJECT), eq("韩律师"), anyString());
+        verify(sessionService).enableVersionRecording(eq(PROJECT), eq("陆律师"), anyString());
     }
 
     @Test

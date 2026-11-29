@@ -21,7 +21,7 @@ class ProjectRepoRemoteTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         try (var r = s.open(7L)) {
             BareHub.quiesceAutoGc(r); // 本地仓库后面要做 fetch，见 BareHub 类注释
         }
@@ -65,7 +65,7 @@ class ProjectRepoRemoteTest {
 
         // 本地也前进一步 → 推送分叉，应被拒而非抛异常
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        s.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         ProjectRepoService.PushOutcome out = s.pushMainlineToOrigin(7L, "u", "t");
         assertFalse(out.pushed());
         assertTrue(out.rejected());

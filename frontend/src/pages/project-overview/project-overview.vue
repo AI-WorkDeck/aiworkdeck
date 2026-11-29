@@ -7110,7 +7110,7 @@ export default {
      *
      * 合并纪律（实现与单测在 utils/mergeMembers.js，dev-board#625）：
      * · 去重键按可靠度试三把：accountId → username → 云端 `awd_` + 本机 username。
-     *   只比 username 的老写法会让同一个官网账户（本机 hanzewei / 案件库 awd_hanzewei）
+     *   只比 username 的老写法会让同一个官网账户（本机 luzhiwei / 案件库 awd_luzhiwei）
      *   显示成两个人；
      * · 合并后保留本机条目（它带得动本机 userId 与权限语义），role/joinedAt 以案件库为准；
      * · 云端独有条目的 id 加前缀，避免与本机 id 撞 :key；

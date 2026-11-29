@@ -82,7 +82,7 @@ class VersionAutoEnableTest {
         Files.writeString(root.resolve("合同.txt"), "初稿");
         assertFalse(repoService.isInitialized(projectId), "前提：这个项目还没开过版本记录");
 
-        sessionService.onChangeSignal(projectId, 9100L, "韩泽伟");
+        sessionService.onChangeSignal(projectId, 9100L, "陆知微");
 
         assertTrue(awaitInitialized(projectId), "存量项目的第一个变更信号应惰性开启版本记录");
     }
@@ -98,9 +98,9 @@ class VersionAutoEnableTest {
         Files.writeString(root.resolve("合同.txt"), "初稿");
 
         // 触发点 (b)：变更信号
-        sessionService.onChangeSignal(projectId, 9100L, "韩泽伟");
+        sessionService.onChangeSignal(projectId, 9100L, "陆知微");
         // 触发点 (a)：建项目事件（同一个 projectId 直接调监听器入口，省掉再建一个项目）
-        lifecycleService.autoEnableNow(projectId, 9100L, "韩泽伟");
+        lifecycleService.autoEnableNow(projectId, 9100L, "陆知微");
 
         assertFalse(awaitInitialized(projectId),
                 "律师关掉过版本记录，两个自动触发点都不许再把它开回来");
@@ -117,14 +117,14 @@ class VersionAutoEnableTest {
 
         lifecycleService.setGuardrailForTest(100L, 20000);
         try {
-            lifecycleService.autoEnableNow(projectId, 9100L, "韩泽伟");
+            lifecycleService.autoEnableNow(projectId, 9100L, "陆知微");
             assertFalse(repoService.isInitialized(projectId),
                     "工作区超过护栏阈值时不许自动开启");
 
             // 被拒过一次之后就记在进程里了：即便阈值放开，也不再重估（避免反复遍历几十 G）
             lifecycleService.setGuardrailForTest(Long.MAX_VALUE, Integer.MAX_VALUE);
             lifecycleService.onAutoEnableRequest(
-                    new WorkSessionService.AutoEnableRequest(projectId, 9100L, "韩泽伟"));
+                    new WorkSessionService.AutoEnableRequest(projectId, 9100L, "陆知微"));
             assertFalse(awaitInitializedShort(projectId), "被护栏拒过的项目本进程内不再重估");
         } finally {
             lifecycleService.setGuardrailForTest(2L * 1024 * 1024 * 1024, 20000);
@@ -179,7 +179,7 @@ class VersionAutoEnableTest {
         Path root = storageResolver.projectRoot(projectId);
         Files.createDirectories(root);
         Files.writeString(root.resolve("合同.txt"), "初稿");
-        sessionService.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        sessionService.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
 
         assertFalse(sessionService.resetToReceiveReadyIfNeverUsed(projectId),
                 "有真实内容的仓库绝不许被 prepare-remote 抹掉");

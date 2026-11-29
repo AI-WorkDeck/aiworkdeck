@@ -42,7 +42,7 @@ class CloudCloneDedupeTest {
         conn.setId(1L);
         conn.setUserId(42L);
         conn.setServerUrl("https://case.aiworkdeck.com");
-        conn.setUsername("awd_hanzewei");
+        conn.setUsername("awd_luzhiwei");
         conn.setDeviceToken("awdt_x");
         conn.setCreatedAt(LocalDateTime.now());
         connections.put(1L, conn);

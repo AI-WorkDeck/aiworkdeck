@@ -135,13 +135,13 @@ test('到期徽标 kind：逾期 / 今天（带时间）/ 之后；已完成统�
 
 test('重要小旗、提醒铃、负责人首字、compact 密度', async () => {
   const html = await render({
-    task: { id: 1, title: 't', priority: 'HIGH', remindBefore: 1440, assigneeName: '韩泽伟', dueDate: dayKey(5), status: 'OPEN' },
+    task: { id: 1, title: 't', priority: 'HIGH', remindBefore: 1440, assigneeName: '陆知微', dueDate: dayKey(5), status: 'OPEN' },
     density: 'compact',
   })
   assert.ok(hasEl(html, 'task-row', 'is-compact', 'is-high'))
   assert.match(html, /class="tr-flag"/)
   assert.match(html, /class="tr-bell"/)
-  assert.match(html, /class="tr-avatar">韩</)
+  assert.match(html, /class="tr-avatar">陆</)
   const plain = await render({ task: { id: 1, title: 't', dueDate: dayKey(5), status: 'OPEN', remindBefore: null } })
   assert.ok(!plain.includes('tr-bell'))
   assert.ok(!plain.includes('tr-flag'))

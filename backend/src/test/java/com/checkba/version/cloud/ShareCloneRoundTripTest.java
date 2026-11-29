@@ -259,7 +259,7 @@ class ShareCloneRoundTripTest {
         localProject.setUserId(1L);
         a.projectRepo.save(localProject);
 
-        a.sessionSvc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
+        a.sessionSvc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
 
         CloudConnection conn = a.cloud.connect(serverUrl(), "userA", "pw123456", "测试机", 1L);
         Map<String, Object> shared = a.cloud.shareToCloud(7L, conn.getId(), 1L);
@@ -312,7 +312,7 @@ class ShareCloneRoundTripTest {
         localProject.setName("买卖合同纠纷");
         localProject.setUserId(1L);
         a.projectRepo.save(localProject);
-        a.sessionSvc.enableVersionRecording(8L, "韩泽伟", "hzw@example.com");
+        a.sessionSvc.enableVersionRecording(8L, "陆知微", "lawyer@example.test");
         CloudConnection conn = a.cloud.connect(serverUrl(), "userC", "pw123456", "测试机", 1L);
         long rid = ((Number) a.cloud.shareToCloud(8L, conn.getId(), 1L).get("remoteProjectId")).longValue();
 
@@ -358,7 +358,7 @@ class ShareCloneRoundTripTest {
 
         Files.createDirectories(root1.resolve("projects/" + projectId));
         Files.writeString(root1.resolve("projects/" + projectId + "/合同.txt"), "初稿");
-        sessionService.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        sessionService.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
 
         // 服务器上把 HEAD 清单硬改回 v1 再提交，模拟"v1 时代"补开云端协作的老项目
         ObjectMapper om = new ObjectMapper();

@@ -47,7 +47,7 @@ class HistoryTypeClassifierContractTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(tmp.toAbsolutePath().toString());
         ProjectRepoService repo = new ProjectRepoService(new ProjectStorageResolver(props, null));
-        repo.init(7L, "韩泽伟", "awd_x@collab.aiworkdeck.local");
+        repo.init(7L, "陆知微", "awd_x@collab.aiworkdeck.local");
 
         VersionEntry initial = repo.log(7L, "HEAD", 1).get(0);
 

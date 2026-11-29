@@ -79,7 +79,7 @@ class CloudSyncUpdateTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
         try (var r = repoSvc.open(7L)) {
             BareHub.quiesceAutoGc(r); // 本地仓库后面要做多次 fetch，见 BareHub 类注释
         }
@@ -218,8 +218,8 @@ class CloudSyncUpdateTest {
 
         CloudConnection conn = new CloudConnection();
         conn.setServerUrl("http://server:9696");
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setDeviceToken("awdt_test");
         conn.setCreatedAt(LocalDateTime.now());
         conn = cloudConnRepo.save(conn);
@@ -256,8 +256,8 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerRewriting("合同.txt", "云端的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.CONFLICT, r.status());
         assertTrue(repoSvc.repositoryMerging(7L));
         // C28: while the lawyer chooses, the file keeps their own content, never git's conflict markers.
@@ -317,7 +317,7 @@ class CloudSyncUpdateTest {
         linkToBareRemote(7L);
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事新增.txt", "内容");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
         assertEquals("内容", Files.readString(root.resolve("projects/7/同事新增.txt")));
         assertTrue(dbRowsOf(7L).stream().anyMatch(f -> "同事新增.txt".equals(f.getName())));
@@ -356,8 +356,8 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
         // 双亲合并 + 两侧都在 + 已自动重推（远端 tip == 本地 tip）
         assertEquals(2, repoSvc.log(7L, "master", 5).get(0).parents().size());
@@ -371,13 +371,13 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerRewriting("合同.txt", "云端的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.CONFLICT, r.status());
         assertTrue(repoSvc.repositoryMerging(7L));
 
         CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status());
         assertFalse(repoSvc.repositoryMerging(7L));
         assertEquals("我的第二稿", Files.readString(root.resolve("projects/7/合同.txt"))); // MAIN=ours 缺省内容
@@ -411,7 +411,7 @@ class CloudSyncUpdateTest {
                 0, 0));
 
         CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.MERGED), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.MERGED), 1L, "陆知微");
 
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status());
         assertEquals("两边都收进来的第三稿", Files.readString(root.resolve("projects/7/合同.txt")),
@@ -433,7 +433,7 @@ class CloudSyncUpdateTest {
         openConflictWindow();
 
         VersionException e = assertThrows(VersionException.class, () -> cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.MERGED), 1L, "韩泽伟"));
+                Map.of("合同.txt", WorkSessionService.Resolution.MERGED), 1L, "陆知微"));
 
         assertTrue(e.isUserFacing());
         assertTrue(repoSvc.repositoryMerging(7L), "被拒之后窗口仍开着，两边分毫无损");
@@ -464,7 +464,7 @@ class CloudSyncUpdateTest {
         String lastSyncBefore = remoteRowOf(7L).getLastSyncSha();
 
         CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.MAIN), 1L, "陆知微");
 
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status()); // 合并本身落地了
         assertNotEquals(repoSvc.resolveRef(7L, "master"), remoteMasterShaOfBare(),
@@ -482,12 +482,12 @@ class CloudSyncUpdateTest {
     void fetchDuringConflictWindowDoesNotOrphanIt() throws Exception {
         openConflictWindow();
         advancePeerRewriting("合同.txt", "云端的第三稿");
-        repoSvc.fetchFromOrigin(7L, "韩泽伟", "awdt_test"); // origin/master 前移
+        repoSvc.fetchFromOrigin(7L, "陆知微", "awdt_test"); // origin/master 前移
         assertNotEquals(repoSvc.originMasterSha(7L), repoSvc.mergeHeadRef(7L),
                 "前置：fetch 后 MERGE_HEAD 与 origin/master 已不相等");
 
         CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.DRAFT), 1L, "陆知微");
 
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status());
         assertFalse(repoSvc.repositoryMerging(7L));
@@ -518,8 +518,8 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerRewriting("合同.txt", "云端的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        cloud.updateFromCloud(7L, 1L, "陆知微");
         assertTrue(repoSvc.repositoryMerging(7L));
 
         String notice = cloud.abortCloudMerge(7L);
@@ -534,10 +534,10 @@ class CloudSyncUpdateTest {
         linkToBareRemote(7L);
         // A session with real lawyer work blocks a pull (C27: an empty / manifest-only session no longer does).
         Files.writeString(root.resolve("projects/7/律师在改.txt"), "还没交稿的改动");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.commitNow(7L, 1L, "陆知微", null);
         VersionException e = assertThrows(VersionException.class,
-                () -> cloud.updateFromCloud(7L, 1L, "韩泽伟"));
+                () -> cloud.updateFromCloud(7L, 1L, "陆知微"));
         assertTrue(e.isUserFacing());
         assertTrue(svc.activeSession(7L).isPresent(), "real work is never discarded");
     }
@@ -578,7 +578,7 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, false);
         assertEquals(CloudSyncService.UploadStatus.UPLOADED, r.status()); // 合并后重推成功
         assertEquals(repoSvc.resolveRef(7L, "master"), remoteMasterShaOfBare());
@@ -600,9 +600,9 @@ class CloudSyncUpdateTest {
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
         appendPeerManifestNode(root.resolve("projects/7"), "我的.txt");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
 
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
         assertFalse(repoSvc.repositoryMerging(7L), "只有内部清单冲突，不该停在待裁决窗口");
         assertEquals("同事内容", Files.readString(root.resolve("projects/7/同事的.txt")));
@@ -619,9 +619,9 @@ class CloudSyncUpdateTest {
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com"); // 本地 master 分叉
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test"); // 本地 master 分叉
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟"); // 开一段 ACTIVE 工作段，拦住 canAutoIntegrate
+        svc.onChangeSignal(7L, 1L, "陆知微"); // 开一段 ACTIVE 工作段，拦住 canAutoIntegrate
 
         CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, false);
         assertEquals(CloudSyncService.UploadStatus.REMOTE_AHEAD, r.status());
@@ -636,22 +636,22 @@ class CloudSyncUpdateTest {
      */
     @Test
     void abortCloudMergeRefusesForeignMergeWindow() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.endSession(7L, 1L, "韩泽伟", "起点");
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.endSession(7L, 1L, "陆知微", "起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿：合同");
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上存档");
+        svc.commitNow(7L, 1L, "陆知微", "稿上存档");
 
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "主线：合同");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.endSession(7L, 1L, "韩泽伟", "主线的工作");
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.endSession(7L, 1L, "陆知微", "主线的工作");
 
-        svc.switchToDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+        svc.switchToDraft(7L, created.draft().getId(), 1L, "陆知微");
         WorkSessionService.AdoptOutcome outcome =
-                svc.adoptDraft(7L, created.draft().getId(), 1L, "韩泽伟");
+                svc.adoptDraft(7L, created.draft().getId(), 1L, "陆知微");
         assertFalse(outcome.success(), "前置：这一步应该造出一个采纳冲突窗口");
         assertTrue(repoSvc.repositoryMerging(7L), "前置：应该停在待裁决状态");
         String mergeHeadBefore = repoSvc.mergeHeadRef(7L);
@@ -707,8 +707,8 @@ class CloudSyncUpdateTest {
         CloudConnection conn = new CloudConnection();
         conn.setUserId(1L);
         conn.setServerUrl("file://" + cloudRoot.toAbsolutePath());
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setDeviceToken("awdt_test");
         conn.setCreatedAt(LocalDateTime.now());
         conn = cloudConnRepo.save(conn);
@@ -752,8 +752,8 @@ class CloudSyncUpdateTest {
         CloudConnection conn = new CloudConnection();
         conn.setUserId(1L);
         conn.setServerUrl("file://" + cloudRoot.toAbsolutePath());
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setDeviceToken("awdt_test");
         conn.setCreatedAt(LocalDateTime.now());
         conn = cloudConnRepo.save(conn);

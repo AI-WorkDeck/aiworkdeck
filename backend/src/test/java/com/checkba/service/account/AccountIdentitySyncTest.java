@@ -51,7 +51,7 @@ class AccountIdentitySyncTest {
 
         localUser = new User();
         localUser.setId(LOCAL_USER);
-        localUser.setUsername("hanzewei");
+        localUser.setUsername("luzhiwei");
         localUser.setDisplayName("本机用户");
 
         lenient().when(localIdentityService.isLocalMode()).thenReturn(true);
@@ -73,12 +73,12 @@ class AccountIdentitySyncTest {
     @DisplayName("已连接：官网的展示名与头像一起刷到本机行，视图原样返回")
     void refreshWritesBothFields() {
         when(accountService.profileIdentity())
-                .thenReturn(view("韩泽伟", "https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1"));
+                .thenReturn(view("陆知微", "https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1"));
 
         Map<String, Object> got = sync.refresh();
 
-        assertEquals("韩泽伟", got.get("displayName"));
-        verify(userService).refreshDisplayNameFromWebsite(localUser, "韩泽伟");
+        assertEquals("陆知微", got.get("displayName"));
+        verify(userService).refreshDisplayNameFromWebsite(localUser, "陆知微");
         verify(userService).updateAvatar(LOCAL_USER, "https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1");
     }
 
@@ -86,7 +86,7 @@ class AccountIdentitySyncTest {
     @DisplayName("官网没有头像：本机那份也清掉——官网是唯一权威源")
     void refreshClearsAvatarWhenTheWebsiteHasNone() {
         localUser.setAvatarUrl("http://127.0.0.1:5269/api/users/avatar/42_1.png");
-        when(accountService.profileIdentity()).thenReturn(view("韩泽伟", null));
+        when(accountService.profileIdentity()).thenReturn(view("陆知微", null));
 
         sync.refresh();
 
@@ -98,7 +98,7 @@ class AccountIdentitySyncTest {
     void unchangedAvatarIsNotRewritten() {
         localUser.setAvatarUrl("https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1");
         when(accountService.profileIdentity())
-                .thenReturn(view("韩泽伟", "https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1"));
+                .thenReturn(view("陆知微", "https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1"));
 
         sync.refresh();
 
@@ -131,7 +131,7 @@ class AccountIdentitySyncTest {
     @DisplayName("非 local-mode（团队案件库/插件云）：账户是机器级状态，绝不按它改某个租户的行")
     void serverModeNeverTouchesAnyRow() {
         when(localIdentityService.isLocalMode()).thenReturn(false);
-        when(accountService.profileIdentity()).thenReturn(view("韩泽伟", null));
+        when(accountService.profileIdentity()).thenReturn(view("陆知微", null));
 
         assertNotNull(sync.refresh(), "视图照常返回，只是不落到本机行");
         assertNull(sync.refreshQuietly(), "status 那条路直接短路，连出站都不发");
@@ -143,20 +143,20 @@ class AccountIdentitySyncTest {
     @Test
     @DisplayName("改完昵称：只刷展示名，不碰头像")
     void applyDisplayNameOnlyTouchesTheName() {
-        sync.applyDisplayName("韩律师");
+        sync.applyDisplayName("陆律师");
 
-        verify(userService).refreshDisplayNameFromWebsite(localUser, "韩律师");
+        verify(userService).refreshDisplayNameFromWebsite(localUser, "陆律师");
         verify(userService, never()).updateAvatar(anyLong(), any());
     }
 
     @Test
     @DisplayName("同步到了展示名：发事件，让案件库连接跟着刷新（v0.38.2 走查）")
     void syncedDisplayNameIsPublishedForTheCaseLibrary() {
-        when(accountService.profileIdentity()).thenReturn(view("韩律师", null));
+        when(accountService.profileIdentity()).thenReturn(view("陆律师", null));
 
         sync.refresh();
 
-        verify(events).publishEvent(new AccountIdentitySync.DisplayNameSynced(LOCAL_USER, "韩律师"));
+        verify(events).publishEvent(new AccountIdentitySync.DisplayNameSynced(LOCAL_USER, "陆律师"));
     }
 
     @Test
@@ -182,7 +182,7 @@ class AccountIdentitySyncTest {
     @Test
     @DisplayName("断开账户：本机行回到哨兵名「本机用户」、头像清空——不再顶着上一个账户的名字与头像")
     void resetToLocalRevertsNameAndAvatar() {
-        localUser.setDisplayName("韩律师");
+        localUser.setDisplayName("陆律师");
         localUser.setAvatarUrl("https://www.aiworkdeck.com/api/avatar/acc_9f3a?v=1");
 
         sync.resetToLocal();

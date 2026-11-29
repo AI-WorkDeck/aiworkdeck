@@ -31,7 +31,7 @@ import static org.mockito.Mockito.*;
 /**
  * 参与人列表要带官网账户 id（spec 2026-09-14 §2.6，dev-board#625）。
  *
- * <p>病根：本机成员表里的 {@code hanzewei} 与案件库成员表里的 {@code awd_hanzewei}
+ * <p>病根：本机成员表里的 {@code luzhiwei} 与案件库成员表里的 {@code awd_luzhiwei}
  * 是同一个官网账户（头像 URL 里是同一个 accountId），前端按用户名字符串去重，
  * 于是同一个人在「案件参与人」里出现两次、显示成「2 人」。
  * 账户 id 是两边唯一对得上的键——两侧的 members 都带上它，去重才有依据。
@@ -67,7 +67,7 @@ class ProjectMemberAccountIdTest {
         project.setId(PROJECT);
         project.setUserId(OWNER);
         when(projectRepository.findById(PROJECT)).thenReturn(Optional.of(project));
-        when(userRepository.findById(OWNER)).thenReturn(Optional.of(user(OWNER, "hanzewei", "韩泽伟")));
+        when(userRepository.findById(OWNER)).thenReturn(Optional.of(user(OWNER, "luzhiwei", "陆知微")));
         when(bindingRepository.findByUserId(any())).thenReturn(Optional.empty());
         when(accountService.currentAccountIdOrNull()).thenReturn(null);
     }

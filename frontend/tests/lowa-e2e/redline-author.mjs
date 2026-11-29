@@ -20,7 +20,7 @@ import { groupRevisions, countByAuthorKind } from '../../src/utils/reviewGroupin
 // 引擎自己的空作者兜底串（SwModule::GetRedlineAuthor → STR_REDLINE_UNKNOWN_AUTHOR），
 // 本引擎固定在 24.2.8-zhcn-r5。引擎换了这条会红——那正是提醒，用户看到的就是这四个字。
 const ENGINE_FALLBACK = '未知作者'
-const USER = '韩泽伟'
+const USER = '陆知微'
 
 preflight()
 const puppeteer = await loadPuppeteer()

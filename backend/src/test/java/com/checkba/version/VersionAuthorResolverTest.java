@@ -45,7 +45,7 @@ class VersionAuthorResolverTest {
         connections = mock(CloudConnectionRepository.class);
         users = mock(UserRepository.class);
         when(remotes.findByProjectId(anyLong())).thenReturn(Optional.empty());
-        when(users.findById(ME)).thenReturn(Optional.of(user(ME, "hanzewei", "韩泽伟")));
+        when(users.findById(ME)).thenReturn(Optional.of(user(ME, "luzhiwei", "陆知微")));
         resolver = new VersionAuthorResolver(remotes, connections, users);
     }
 
@@ -80,16 +80,16 @@ class VersionAuthorResolverTest {
     void unlinkedProjectUsesLocalDomain() {
         VersionAuthorResolver.AuthorIdent id = resolver.resolve(PROJECT, ME);
 
-        assertEquals("韩泽伟", id.name(), "名字仍是 signatureName（展示名优先）");
-        assertEquals("hanzewei@local.aiworkdeck.local", id.email());
+        assertEquals("陆知微", id.name(), "名字仍是 signatureName（展示名优先）");
+        assertEquals("luzhiwei@local.aiworkdeck.local", id.email());
     }
 
     @Test
     @DisplayName("已绑案件库：连接的 awd_ 账号名 + collab 域（跨机器稳定、跨人唯一）")
     void linkedProjectUsesCollabDomain() {
-        linkToLibrary("awd_hanzewei");
+        linkToLibrary("awd_luzhiwei");
 
-        assertEquals("awd_hanzewei@collab.aiworkdeck.local", resolver.resolve(PROJECT, ME).email());
+        assertEquals("awd_luzhiwei@collab.aiworkdeck.local", resolver.resolve(PROJECT, ME).email());
     }
 
     @Test
@@ -119,26 +119,26 @@ class VersionAuthorResolverTest {
     @Test
     @DisplayName("新提交比邮箱：同一账户在另一台电脑上交的稿判为本人")
     void newCommitsAreMatchedByEmail() {
-        linkToLibrary("awd_hanzewei");
+        linkToLibrary("awd_luzhiwei");
 
         // 另一台电脑上的本机 userId 完全不同、展示名恰好也被改过，只有邮箱对得上
-        assertTrue(resolver.isSelf(entry("韩律师", "awd_hanzewei@collab.aiworkdeck.local"),
+        assertTrue(resolver.isSelf(entry("陆律师", "awd_luzhiwei@collab.aiworkdeck.local"),
                 PROJECT, ME));
     }
 
     @Test
     @DisplayName("新提交比邮箱：同名的另一个人不算本人")
     void sameNameDifferentAccountIsNotSelf() {
-        linkToLibrary("awd_hanzewei");
+        linkToLibrary("awd_luzhiwei");
 
-        assertFalse(resolver.isSelf(entry("韩泽伟", "awd_lisi@collab.aiworkdeck.local"),
+        assertFalse(resolver.isSelf(entry("陆知微", "awd_lisi@collab.aiworkdeck.local"),
                 PROJECT, ME));
     }
 
     @Test
     @DisplayName("存量历史（旧公式邮箱）：回落比展示名，不能一律判否")
     void legacyCommitsFallBackToDisplayName() {
-        assertTrue(resolver.isSelf(entry("韩泽伟", "user-1@aiworkdeck.local"), PROJECT, ME),
+        assertTrue(resolver.isSelf(entry("陆知微", "user-1@aiworkdeck.local"), PROJECT, ME),
                 "旧公式邮箱不可信，只剩展示名这一条线索");
         assertFalse(resolver.isSelf(entry("李思", "user-1@aiworkdeck.local"), PROJECT, ME));
     }
@@ -146,7 +146,7 @@ class VersionAuthorResolverTest {
     @Test
     @DisplayName("邮箱整个缺失（外部 git 客户端提交）：同样回落比展示名，不炸")
     void missingEmailFallsBackToDisplayName() {
-        assertTrue(resolver.isSelf(entry("韩泽伟", null), PROJECT, ME));
+        assertTrue(resolver.isSelf(entry("陆知微", null), PROJECT, ME));
         assertFalse(resolver.isSelf(null, PROJECT, ME));
     }
 
@@ -155,7 +155,7 @@ class VersionAuthorResolverTest {
     void lookupFailureDegradesInsteadOfThrowing() {
         when(remotes.findByProjectId(PROJECT)).thenThrow(new RuntimeException("db down"));
 
-        String email = resolver.email(PROJECT, ME, "韩泽伟");
+        String email = resolver.email(PROJECT, ME, "陆知微");
         assertTrue(email.endsWith("@" + VersionAuthorResolver.LOCAL_DOMAIN),
                 "查库炸了也得给出一个本机域的邮箱，不能把落版一起拖垮：" + email);
     }
@@ -163,50 +163,50 @@ class VersionAuthorResolverTest {
     // ---------- 本人历史上用过的那些署名（dev-board#647） ----------
     //
     // 真机现象：案件库领先的 6 版全是本人在另一台电脑上交的，但 9 月 10 日及更早那几版的
-    // 署名是「hanzewei」（那阵子 signatureName 还取用户名、邮箱还是旧公式），9 月 11 日起
-    // 才是「韩泽伟」。旧的回落只比当前展示名，于是同一个人的几个旧署名被当成几个同事，
-    // 顶栏说「韩泽伟等 3 人交了新稿」。放宽只作用在**旧域邮箱**这一侧。
+    // 署名是「luzhiwei」（那阵子 signatureName 还取用户名、邮箱还是旧公式），9 月 11 日起
+    // 才是「陆知微」。旧的回落只比当前展示名，于是同一个人的几个旧署名被当成几个同事，
+    // 顶栏说「陆知微等 3 人交了新稿」。放宽只作用在**旧域邮箱**这一侧。
 
     @Test
     @DisplayName("存量署名是本机 username（那阵子 signatureName 还取用户名）：仍然是我")
     void legacySignatureWithLocalUsernameIsSelf() {
-        assertTrue(resolver.isSelf(entry("hanzewei", "hanzewei@aiworkdeck.local"), PROJECT, ME),
-                "「hanzewei」是我自己的用户名，不是另一个同事");
+        assertTrue(resolver.isSelf(entry("luzhiwei", "luzhiwei@aiworkdeck.local"), PROJECT, ME),
+                "「luzhiwei」是我自己的用户名，不是另一个同事");
     }
 
     @Test
     @DisplayName("存量署名是案件库账号名（awd_xxx）：仍然是我")
     void legacySignatureWithLibraryAccountIsSelf() {
-        linkToLibrary("awd_hanzewei");
+        linkToLibrary("awd_luzhiwei");
 
-        assertTrue(resolver.isSelf(entry("awd_hanzewei", "user-1@aiworkdeck.local"), PROJECT, ME));
+        assertTrue(resolver.isSelf(entry("awd_luzhiwei", "user-1@aiworkdeck.local"), PROJECT, ME));
     }
 
     @Test
     @DisplayName("存量署名是官网账户的展示名（本机展示名后来改过）：仍然是我")
     void legacySignatureWithWebsiteDisplayNameIsSelf() {
         AccountService account = mock(AccountService.class);
-        when(account.currentDisplayNameOrNull()).thenReturn("韩律师");
+        when(account.currentDisplayNameOrNull()).thenReturn("陆律师");
         resolver.setAccountServiceForTest(account);
 
-        assertTrue(resolver.isSelf(entry("韩律师", "user-1@aiworkdeck.local"), PROJECT, ME));
+        assertTrue(resolver.isSelf(entry("陆律师", "user-1@aiworkdeck.local"), PROJECT, ME));
     }
 
     @Test
     @DisplayName("署名早就改掉了，但旧邮箱的名字部分对得上：仍然是我")
     void legacyEmailLocalPartIsAnAliasToo() {
-        assertTrue(resolver.isSelf(entry("某个早就改掉的名字", "hanzewei@aiworkdeck.local"),
+        assertTrue(resolver.isSelf(entry("某个早就改掉的名字", "luzhiwei@aiworkdeck.local"),
                 PROJECT, ME));
     }
 
     @Test
     @DisplayName("放宽只作用于旧域：新域邮箱仍然只按邮箱判，同名同事不会被认成我")
     void widenedAliasesNeverLeakIntoTheNewDomain() {
-        linkToLibrary("awd_hanzewei");
+        linkToLibrary("awd_luzhiwei");
 
-        assertFalse(resolver.isSelf(entry("hanzewei", "awd_lisi@collab.aiworkdeck.local"),
+        assertFalse(resolver.isSelf(entry("luzhiwei", "awd_lisi@collab.aiworkdeck.local"),
                 PROJECT, ME), "别名放宽绝不能让同名的另一个账户变成本人");
-        assertFalse(resolver.isSelf(entry("韩泽伟", "awd_lisi@collab.aiworkdeck.local"),
+        assertFalse(resolver.isSelf(entry("陆知微", "awd_lisi@collab.aiworkdeck.local"),
                 PROJECT, ME));
     }
 
@@ -214,7 +214,7 @@ class VersionAuthorResolverTest {
     @DisplayName("旧公式里的 user-{本机id} 不算别名：那串正是「两个人都叫 user-1」的病根")
     void machineScopedLegacyLocalPartIsNotAnAlias() {
         // 极端假设：本机 username 恰好就叫 user-1。它仍然不许把别人机器上的 user-1 认成我
-        when(users.findById(ME)).thenReturn(Optional.of(user(ME, "user-1", "韩泽伟")));
+        when(users.findById(ME)).thenReturn(Optional.of(user(ME, "user-1", "陆知微")));
 
         assertFalse(resolver.isSelf(entry("李思", "user-1@aiworkdeck.local"), PROJECT, ME));
     }
@@ -222,6 +222,6 @@ class VersionAuthorResolverTest {
     @Test
     @DisplayName("快照里的当前署名（出参侧要用它顶掉旧署名）：展示名优先，与 signatureName 同口径")
     void selfIdentityCarriesTheCurrentSignatureName() {
-        assertEquals("韩泽伟", resolver.selfIdentity(PROJECT, ME).displayName());
+        assertEquals("陆知微", resolver.selfIdentity(PROJECT, ME).displayName());
     }
 }

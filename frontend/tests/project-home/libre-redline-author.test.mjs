@@ -60,10 +60,10 @@ test('缓存里没有展示名：问一次后端，补发署名并更新「我�
 })
 
 test('缓存里已有展示名：不问后端、不补发（loadDocument 自己会带上同一个名字）', async () => {
-  const { vm, sent } = makeVm({ cached: { displayName: '韩泽伟' }, remote: { displayName: '不该用到' } })
-  assert.equal(vm.selfAuthor, '韩泽伟')
+  const { vm, sent } = makeVm({ cached: { displayName: '陆知微' }, remote: { displayName: '不该用到' } })
+  assert.equal(vm.selfAuthor, '陆知微')
   await vm.resolveRedlineAuthor()
-  assert.equal(vm.selfAuthor, '韩泽伟')
+  assert.equal(vm.selfAuthor, '陆知微')
   assert.deepEqual(sent, [], '名字没变就不该多发一条命令')
 })
 
@@ -102,12 +102,12 @@ function blankDocVm(opts) {
 }
 
 test('新建文档（后端 0 字节）：空白分支也要把署名下发给引擎', async () => {
-  const { vm, sent } = blankDocVm({ cached: { displayName: '韩泽伟' } })
+  const { vm, sent } = blankDocVm({ cached: { displayName: '陆知微' } })
   const loaded = await vm.loadDocument()
   assert.equal(loaded, false, '0 字节仍按新建空白文档处理，不换文档')
-  assert.deepEqual(sent, [['load_document', { bytes: new Uint8Array(0), name: 'newdocument.docx', authorName: '韩泽伟' }]],
+  assert.deepEqual(sent, [['load_document', { bytes: new Uint8Array(0), name: 'newdocument.docx', authorName: '陆知微' }]],
     '显式空字节可初始化空白文档，已有空白模型保持不变且署名更新')
-  assert.equal(vm.selfAuthor, '韩泽伟', '引擎署名与审阅面板「我」这一桶必须同串')
+  assert.equal(vm.selfAuthor, '陆知微', '引擎署名与审阅面板「我」这一桶必须同串')
 })
 
 test('新建文档且名字要问后端：mounted 的解析先完成时，空白分支用解析到的名字', async () => {
@@ -126,7 +126,7 @@ test('新建文档、拿不到名字：仍明确初始化空白文档，署名�
 })
 
 test('新建文档、署名下发失败：不把空白文档判成装载失败', async () => {
-  const { vm } = blankDocVm({ cached: { displayName: '韩泽伟' } })
+  const { vm } = blankDocVm({ cached: { displayName: '陆知微' } })
   vm.executor = { executeCommand: async () => { throw new Error('relay timeout') } }
   assert.equal(await vm.loadDocument(), false)
 })

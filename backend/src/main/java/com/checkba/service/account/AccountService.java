@@ -1724,7 +1724,7 @@ public class AccountService {
         return value == null ? null : String.valueOf(value);
     }
 
-    /** 登录换 Key 时上报的设备名，官网账户页「已连接的设备」按它显示，形如「Zeweis-MacBook-Pro (Mac)」。 */
+    /** 登录换 Key 时上报的设备名，官网账户页「已连接的设备」按它显示，形如「Zhiweis-MacBook-Pro (Mac)」。 */
     static String deviceName() {
         String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
         String osLabel = os.contains("mac") ? "Mac" : os.contains("win") ? "Windows" : os.contains("linux") ? "Linux" : "Desktop";

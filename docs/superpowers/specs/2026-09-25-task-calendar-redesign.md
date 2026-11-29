@@ -59,7 +59,7 @@
 { "id":1, "uid":"…", "projectId":242, "projectName":"…（仅 /api/calendar 带）",
   "title":"…", "type":"HEARING", "priority":"HIGH", "notes":"…",
   "dueDate":"2026-10-12", "dueTime":"09:30", "status":"OPEN", "source":"user",
-  "assigneeId":2, "assigneeName":"韩泽伟", "remindBefore":1440,
+  "assigneeId":2, "assigneeName":"陆知微", "remindBefore":1440,
   "fileId":2391, "fileName":"起诉状.docx",
   "files":[{"fileId":2391,"fileName":"起诉状.docx"},{"fileId":2400,"fileName":"证据清单.xlsx"}],
   "createdAt":"…", "updatedAt":"…" }

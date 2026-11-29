@@ -46,7 +46,7 @@ class CloudStatusAuthorsTest {
     private static final long PROJECT = 7L;
     private static final long ME = 1L;
     /** 我在案件库里的账号名（awdk 桥自动生成的那串），两台电脑上都是它。 */
-    private static final String MY_LIBRARY_ACCOUNT = "awd_hanzewei";
+    private static final String MY_LIBRARY_ACCOUNT = "awd_luzhiwei";
 
     private Path root;
     private ProjectRepoService repoSvc;
@@ -68,7 +68,7 @@ class CloudStatusAuthorsTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(PROJECT, "韩泽伟", MY_LIBRARY_ACCOUNT + "@collab.aiworkdeck.local");
+        repoSvc.init(PROJECT, "陆知微", MY_LIBRARY_ACCOUNT + "@collab.aiworkdeck.local");
         try (var r = repoSvc.open(PROJECT)) {
             BareHub.quiesceAutoGc(r); // 本地仓库后面要做多次 fetch，见 BareHub 类注释
         }
@@ -93,8 +93,8 @@ class CloudStatusAuthorsTest {
 
         User me = new User();
         me.setId(ME);
-        me.setUsername("hanzewei");
-        me.setDisplayName("韩泽伟");
+        me.setUsername("luzhiwei");
+        me.setDisplayName("陆知微");
         UserRepository users = mock(UserRepository.class);
         when(users.findById(ME)).thenReturn(Optional.of(me));
 
@@ -150,10 +150,10 @@ class CloudStatusAuthorsTest {
     @Test
     @DisplayName("全是我自己在另一台电脑上交的：bySelf=true（这正是 #623 报的那句错话）")
     void allBySelf() throws Exception {
-        someoneSubmits("韩泽伟", MY_LIBRARY_ACCOUNT, "办公室里改的第二稿");
+        someoneSubmits("陆知微", MY_LIBRARY_ACCOUNT, "办公室里改的第二稿");
         // 那台电脑上交第三稿之前把展示名改了——同一个账户，名字对不上，
         // 只有邮箱这条账户级线索还能认出是本人（比展示名的老办法在这里就会判错）
-        someoneSubmits("韩律师", MY_LIBRARY_ACCOUNT, "办公室里改的第三稿");
+        someoneSubmits("陆律师", MY_LIBRARY_ACCOUNT, "办公室里改的第三稿");
 
         Map<String, Object> st = status();
 
@@ -162,38 +162,38 @@ class CloudStatusAuthorsTest {
         assertEquals(Boolean.TRUE, st.get("remoteAheadBySelf"));
         // 两版都是我，作者名单里只该有一个「本人」，且用我现在的署名
         // （dev-board#647：旧的实现按 git 署名去重，把同一个人的两个旧名字当成两个同事）
-        assertEquals(List.of("韩泽伟"), st.get("remoteAheadAuthors"));
+        assertEquals(List.of("陆知微"), st.get("remoteAheadAuthors"));
         assertEquals(1, st.get("remoteAheadAuthorCount"));
     }
 
     /**
      * dev-board#647 报的那句错话：案件库领先的几版全是本人在另一台电脑上交的，但署名跨了
      * 三个年代（用户名时代 / 旧公式邮箱 / 账户级邮箱），旧实现按 git 署名去重之后得出
-     * 「韩泽伟等 3 人交了新稿」。
+     * 「陆知微等 3 人交了新稿」。
      */
     @Test
     @DisplayName("同一个人的几个旧署名归并成一个「本人」：bySelf=true，名单里不留旧名字")
     void myOldSignaturesAreMergedIntoOne() throws Exception {
         // 那阵子 signatureName 还取用户名，邮箱是 {用户名}@aiworkdeck.local
-        submits("hanzewei", "hanzewei@aiworkdeck.local", "九月十日改的");
+        submits("luzhiwei", "luzhiwei@aiworkdeck.local", "九月十日改的");
         // 再早一点：邮箱是 user-{本机userId}，另一台电脑上的 id 跟这台不是同一个
-        submits("韩泽伟", "user-9@aiworkdeck.local", "九月十一日改的");
+        submits("陆知微", "user-9@aiworkdeck.local", "九月十一日改的");
         // 现在：账户级邮箱，署名是那台电脑上的本机展示名
-        submits("韩律师", MY_LIBRARY_ACCOUNT + "@collab.aiworkdeck.local", "今天改的");
+        submits("陆律师", MY_LIBRARY_ACCOUNT + "@collab.aiworkdeck.local", "今天改的");
 
         Map<String, Object> st = status();
 
         assertEquals(3, st.get("remoteAheadCount"));
         assertEquals(Boolean.TRUE, st.get("remoteAheadBySelf"), "三版都是我自己交的");
-        assertEquals(List.of("韩泽伟"), st.get("remoteAheadAuthors"));
+        assertEquals(List.of("陆知微"), st.get("remoteAheadAuthors"));
         assertEquals(1, st.get("remoteAheadAuthorCount"), "一个人，不是三个人");
     }
 
     @Test
     @DisplayName("同事恰好与我同名：不许被并进「本人」那一格，还是两个人")
     void aColleagueWhoHappensToShareMyNameIsStillSomeoneElse() throws Exception {
-        someoneSubmits("韩泽伟", MY_LIBRARY_ACCOUNT, "我改的一版");
-        someoneSubmits("韩泽伟", "awd_another", "同名的同事改的一版");
+        someoneSubmits("陆知微", MY_LIBRARY_ACCOUNT, "我改的一版");
+        someoneSubmits("陆知微", "awd_another", "同名的同事改的一版");
 
         Map<String, Object> st = status();
 
@@ -218,7 +218,7 @@ class CloudStatusAuthorsTest {
     @Test
     @DisplayName("多人交的（含我自己一版）：bySelf 必须是 false，作者去重、最多 3 个")
     void severalPeopleIncludingMe() throws Exception {
-        someoneSubmits("韩泽伟", MY_LIBRARY_ACCOUNT, "我改的一版");
+        someoneSubmits("陆知微", MY_LIBRARY_ACCOUNT, "我改的一版");
         someoneSubmits("李思", "awd_lisi", "李思改的一版");
         someoneSubmits("李思", "awd_lisi", "李思又改的一版");
         someoneSubmits("王五", "awd_wangwu", "王五改的一版");
@@ -240,7 +240,7 @@ class CloudStatusAuthorsTest {
     @Test
     @DisplayName("userId 未知（单参重载）：退化成原来那份纯 ref 快照，不谎称是本人")
     void withoutUserIdItDegradesInsteadOfGuessing() throws Exception {
-        someoneSubmits("韩泽伟", MY_LIBRARY_ACCOUNT, "我改的一版");
+        someoneSubmits("陆知微", MY_LIBRARY_ACCOUNT, "我改的一版");
 
         Map<String, Object> st = cloud.cloudStatus(PROJECT);
 

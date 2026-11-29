@@ -57,7 +57,7 @@ class CloudMemberProxyJsonTest {
         conn = new CloudConnection();
         conn.setId(3L);
         conn.setServerUrl("https://case.example.com");
-        conn.setUsername("awd_hanzewei");
+        conn.setUsername("awd_luzhiwei");
         conn.setDeviceToken("awdt_x");
         conn.setTokenId(41L);
         conn.setRemoteUserId(88L);
@@ -174,7 +174,7 @@ class CloudMemberProxyJsonTest {
         localAccount("acct-han");
         cannedMembers = "{\"code\":0,\"data\":["
                 + "{\"userId\":5,\"username\":\"awd_lisi\",\"accountId\":\"acct-lisi\"},"
-                + "{\"userId\":88,\"username\":\"awd_hanzewei\",\"accountId\":\"acct-han\"}]}";
+                + "{\"userId\":88,\"username\":\"awd_luzhiwei\",\"accountId\":\"acct-han\"}]}";
         canned = EVENTS_OK;
 
         Map<String, Object> data = cloud.proxyCollabEvents(7L, 100, null);

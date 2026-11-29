@@ -31,8 +31,8 @@ class ProvenanceServiceTest {
 
     private static final long PID = 7L;
     private static final long UID = 1L;
-    private static final String NAME = "韩泽伟";
-    private static final String EMAIL = "hanzewei@local.aiworkdeck.local";
+    private static final String NAME = "陆知微";
+    private static final String EMAIL = "luzhiwei@local.aiworkdeck.local";
 
     // ------------------------------------------------------------------ 用例
 

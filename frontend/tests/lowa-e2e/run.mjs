@@ -2416,7 +2416,7 @@ try {
     await exec('collapse_selection', { to: 'end' })
     await exec('insert_at_cursor', { text: '\n乙方应在验收后交付全部成果。' })
     check('准备：两段正文', (await doc()) === '甲方应于三十日内向乙方支付服务费。|乙方应在验收后交付全部成果。', await doc())
-    await exec('load_document', { authorName: '韩律师' })      // 只注入作者名
+    await exec('load_document', { authorName: '陆律师' })      // 只注入作者名
     await exec('debug_set_record_changes', { on: true })
 
     // (1) 作者：AI 的改动署 AI WorkDeck，用户自己的署当前用户名——面板的作者
@@ -2426,7 +2426,7 @@ try {
     let lr = await exec('list_revisions')
     const authors = new Set((lr.revisions || []).map((r) => r.author))
     check('list_revisions 同时带回 AI 与用户两个作者',
-      authors.has('AI WorkDeck') && authors.has('韩律师'), JSON.stringify([...authors]))
+      authors.has('AI WorkDeck') && authors.has('陆律师'), JSON.stringify([...authors]))
 
     // (2) 坐标：每条修订都能定位到正文段落（paraKey >= 0）且带区间偏移；
     //     两段里的修订必须落在不同的 paraKey，否则关联判定形同虚设。
@@ -2434,7 +2434,7 @@ try {
       (lr.revisions || []).length >= 2 && lr.revisions.every((r) => r.paraKey >= 0 && Number.isFinite(r.start) && Number.isFinite(r.end)),
       JSON.stringify(lr.revisions.map((r) => ({ t: r.type, k: r.paraKey, s: r.start, e: r.end }))))
     const aiParas = new Set(lr.revisions.filter((r) => r.author === 'AI WorkDeck').map((r) => r.paraKey))
-    const myParas = new Set(lr.revisions.filter((r) => r.author === '韩律师').map((r) => r.paraKey))
+    const myParas = new Set(lr.revisions.filter((r) => r.author === '陆律师').map((r) => r.paraKey))
     check('两段的修订落在不同段落键上',
       aiParas.size === 1 && myParas.size === 1 && [...aiParas][0] !== [...myParas][0],
       JSON.stringify({ ai: [...aiParas], me: [...myParas] }))
@@ -2472,7 +2472,7 @@ try {
     check('理由批注挂到了第一段的 AI 修订上',
       hit.length >= 1 && hit.every((r) => r.author === 'AI WorkDeck'),
       JSON.stringify({ hit: hit.map((r) => ({ t: r.type, a: r.author, k: r.paraKey })), all: lr.revisions.map((r) => ({ t: r.type, a: r.author, k: r.paraKey, s: r.start, e: r.end })), cmt: { k: cmt.paraKey, s: cmt.start, e: cmt.end } }))
-    const mine = lr.revisions.filter((r) => r.author === '韩律师')
+    const mine = lr.revisions.filter((r) => r.author === '陆律师')
     check('第二段（用户自己改的）没有被误挂上这条理由',
       mine.length >= 1 && mine.every((r) => !reasons.has(r.index)),
       JSON.stringify(mine.map((r) => ({ t: r.type, k: r.paraKey, s: r.start, e: r.end }))))
@@ -2494,7 +2494,7 @@ try {
     // plan/baseUnits 就是后端 ThreeWayAnalyzer 本该算出来的那一份——生成脚本知道
     // 自己造了哪些编辑，所以坐标与新文本是已知量，不必在测试里再算一遍。
     const fx = generateMergeFixtures()
-    const MAIN_AUTHOR = '韩律师'
+    const MAIN_AUTHOR = '陆律师'
     const OTHER_AUTHOR = '律师乙'
     const bytesOf = (buf) => Array.from(buf)
     const mergeArgs = (over = {}) => Object.assign({

@@ -5,9 +5,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeMembers, sameMember } from '../../src/utils/mergeMembers.js'
 
-test('本案例：本机 hanzewei 与案件库 awd_hanzewei 同一个 accountId → 1 个人', () => {
-  const local = [{ id: 7, userId: 7, username: 'hanzewei', displayName: '韩泽伟', accountId: 'acc-1', role: 'OWNER' }]
-  const cloud = [{ id: 31, username: 'awd_hanzewei', displayName: '韩泽伟', accountId: 'acc-1', role: 'ADMIN', joinedAt: '2026-09-01T00:00:00Z' }]
+test('本案例：本机 luzhiwei 与案件库 awd_luzhiwei 同一个 accountId → 1 个人', () => {
+  const local = [{ id: 7, userId: 7, username: 'luzhiwei', displayName: '陆知微', accountId: 'acc-1', role: 'OWNER' }]
+  const cloud = [{ id: 31, username: 'awd_luzhiwei', displayName: '陆知微', accountId: 'acc-1', role: 'ADMIN', joinedAt: '2026-09-01T00:00:00Z' }]
   const out = mergeMembers(local, cloud)
   assert.equal(out.length, 1, '同一个官网账户不能显示成两个人')
   assert.equal(out[0].userId, 7, '保留本机条目（权限判定靠它）')
@@ -16,8 +16,8 @@ test('本案例：本机 hanzewei 与案件库 awd_hanzewei 同一个 accountId 
 })
 
 test('accountId 两边都没有时，靠 awd_ 前缀认出同一个人', () => {
-  const local = [{ id: 7, userId: 7, username: 'hanzewei', displayName: '韩泽伟' }]
-  const cloud = [{ id: 31, username: 'awd_hanzewei', displayName: '韩泽伟', role: 'ADMIN' }]
+  const local = [{ id: 7, userId: 7, username: 'luzhiwei', displayName: '陆知微' }]
+  const cloud = [{ id: 31, username: 'awd_luzhiwei', displayName: '陆知微', role: 'ADMIN' }]
   const out = mergeMembers(local, cloud)
   assert.equal(out.length, 1)
   assert.equal(out[0].userId, 7)
@@ -33,9 +33,9 @@ test('自建多用户服务器：两边就是同一张用户表，username 字�
 })
 
 test('真正的两个人不合并，云端那条带 fromCloud 且 userId 抹成 null', () => {
-  const local = [{ id: 7, userId: 7, username: 'hanzewei', displayName: '韩泽伟', accountId: 'acc-1' }]
+  const local = [{ id: 7, userId: 7, username: 'luzhiwei', displayName: '陆知微', accountId: 'acc-1' }]
   const cloud = [
-    { id: 31, username: 'awd_hanzewei', displayName: '韩泽伟', accountId: 'acc-1' },
+    { id: 31, username: 'awd_luzhiwei', displayName: '陆知微', accountId: 'acc-1' },
     { id: 7, username: 'awd_zhangsan', displayName: '张三', accountId: 'acc-9', role: 'PARTICIPANT' },
   ]
   const out = mergeMembers(local, cloud)
@@ -48,8 +48,8 @@ test('真正的两个人不合并，云端那条带 fromCloud 且 userId 抹成 
 })
 
 test('accountId 不同就是两个人，哪怕 username 撞上 awd_ 前缀', () => {
-  const local = [{ id: 7, userId: 7, username: 'hanzewei', accountId: 'acc-1', displayName: '韩泽伟' }]
-  const cloud = [{ id: 31, username: 'awd_hanzewei', accountId: 'acc-2', displayName: '另一个韩泽伟' }]
+  const local = [{ id: 7, userId: 7, username: 'luzhiwei', accountId: 'acc-1', displayName: '陆知微' }]
+  const cloud = [{ id: 31, username: 'awd_luzhiwei', accountId: 'acc-2', displayName: '另一个陆知微' }]
   assert.equal(sameMember(local[0], cloud[0]), false)
   assert.equal(mergeMembers(local, cloud).length, 2)
 })

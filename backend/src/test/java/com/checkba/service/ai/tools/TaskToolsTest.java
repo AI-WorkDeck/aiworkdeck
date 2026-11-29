@@ -319,7 +319,7 @@ class TaskToolsTest {
         row.put("dueDate", LocalDate.of(2026, 10, 12));
         row.put("dueTime", LocalTime.of(9, 30));
         row.put("status", "OPEN");
-        row.put("assigneeName", "韩泽伟");
+        row.put("assigneeName", "陆知微");
         row.put("fileName", "起诉状.docx");
         row.put("files", List.of(
                 Map.of("fileId", 1L, "fileName", "起诉状.docx"),
@@ -337,7 +337,7 @@ class TaskToolsTest {
         assertTrue(out.contains("开庭"), out);
         assertTrue(out.contains("重要"), out);
         assertTrue(out.contains("2026-10-12 周一 09:30"), out);
-        assertTrue(out.contains("负责人：韩泽伟"), out);
+        assertTrue(out.contains("负责人：陆知微"), out);
         assertTrue(out.contains("起诉状.docx、证据清单.xlsx"), out);
         assertTrue(out.contains("截止日"), "type 缺省按截止日展示：" + out);
     }

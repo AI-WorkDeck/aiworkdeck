@@ -32,14 +32,14 @@ class ProjectRepoHistoryTest {
         Files.createDirectories(root.resolve("projects/7"));
         Files.writeString(root.resolve("projects/7/合同.txt"), "初稿");
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
     @Test
     void commitAllReturnsNullWhenNothingChanged(@TempDir Path root) throws Exception {
         ProjectRepoService s = seeded(root);
-        assertNull(s.commitAll(7L, "无变更", "auto", null, "韩泽伟", "hzw@example.com"));
+        assertNull(s.commitAll(7L, "无变更", "auto", null, "陆知微", "lawyer@example.test"));
     }
 
     @Test
@@ -48,7 +48,7 @@ class ProjectRepoHistoryTest {
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
 
         String sha = s.commitAll(7L, "修改了《合同》", "session", "发客户第一稿",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
         assertNotNull(sha);
 
         List<VersionEntry> log = s.log(7L, "HEAD", 10);
@@ -57,7 +57,7 @@ class ProjectRepoHistoryTest {
         assertEquals("修改了《合同》", head.message());
         assertEquals("session", head.kind());
         assertEquals("发客户第一稿", head.note());
-        assertEquals("韩泽伟", head.authorName());
+        assertEquals("陆知微", head.authorName());
     }
 
     @Test
@@ -65,7 +65,7 @@ class ProjectRepoHistoryTest {
         ProjectRepoService s = seeded(root);
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
         Files.writeString(root.resolve("projects/7/新增.txt"), "新文件");
-        String sha = s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        String sha = s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         List<FileChange> changes = s.diffNameStatus(7L, sha + "^", sha);
         assertEquals(2, changes.size());
@@ -104,7 +104,7 @@ class ProjectRepoHistoryTest {
         ProjectRepoService s = seeded(root);
         // 补一个已提交文件，专门用来被磁盘删除——seeded() 只落了 合同.txt。
         Files.writeString(root.resolve("projects/7/待删除.txt"), "占位");
-        assertNotNull(s.commitAll(7L, "补一个待删除文件", "auto", null, "韩泽伟", "hzw@example.com"));
+        assertNotNull(s.commitAll(7L, "补一个待删除文件", "auto", null, "陆知微", "lawyer@example.test"));
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿"); // MODIFY
         Files.writeString(root.resolve("projects/7/新增.txt"), "新文件"); // ADD
@@ -170,9 +170,9 @@ class ProjectRepoHistoryTest {
     void logForPathReturnsOnlyCommitsTouchingThatFile(@TempDir Path root) throws Exception {
         ProjectRepoService s = seeded(root);
         Files.writeString(root.resolve("projects/7/别的.txt"), "x");
-        s.commitAll(7L, "改了别的", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了别的", "auto", null, "陆知微", "lawyer@example.test");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了合同", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了合同", "auto", null, "陆知微", "lawyer@example.test");
 
         List<VersionEntry> all = s.log(7L, "HEAD", 100);
         List<VersionEntry> only = s.logForPath(7L, "HEAD", "合同.txt", 100);
@@ -197,9 +197,9 @@ class ProjectRepoHistoryTest {
         s.createBranch(7L, "work/1", "HEAD");
         s.checkoutBranch(7L, "work/1");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        assertNotNull(s.commitAll(7L, "修改了《合同》", "auto", null, "韩泽伟", "hzw@example.com"));
+        assertNotNull(s.commitAll(7L, "修改了《合同》", "auto", null, "陆知微", "lawyer@example.test"));
         s.checkoutBranch(7L, s.mainBranch());
-        MergeOutcome outcome = s.merge(7L, "work/1", "发客户第一稿", "韩泽伟", "hzw@example.com");
+        MergeOutcome outcome = s.merge(7L, "work/1", "发客户第一稿", "陆知微", "lawyer@example.test");
         assertTrue(outcome.success());
         assertNotNull(outcome.mergeSha(), "前提：NO_FF 合并必须产生一个真实的合并提交");
 
@@ -218,7 +218,7 @@ class ProjectRepoHistoryTest {
         String first = s.log(7L, "HEAD", 1).get(0).sha();
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         byte[] old = s.readBlobAtCommit(7L, first, "合同.txt");
         assertEquals("初稿", new String(old, StandardCharsets.UTF_8));
@@ -264,9 +264,9 @@ class ProjectRepoHistoryTest {
 
     @Test
     void realAuthorNameIsNeverTouchedEvenInEnglishUi(@TempDir Path root) throws Exception {
-        ProjectRepoService s = seeded(root);   // 作者是真实姓名「韩泽伟」
+        ProjectRepoService s = seeded(root);   // 作者是真实姓名「陆知微」
         useEnglish();
-        assertEquals("韩泽伟", s.log(7L, "HEAD", 1).get(0).authorName(),
+        assertEquals("陆知微", s.log(7L, "HEAD", 1).get(0).authorName(),
                 "云端协作方的真实署名在英文界面下也一个字都不能动");
     }
 }

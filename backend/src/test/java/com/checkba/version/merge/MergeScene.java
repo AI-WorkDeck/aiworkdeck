@@ -75,7 +75,7 @@ final class MergeScene implements AutoCloseable {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(PROJECT_ID, "韩泽伟", "hzw@example.com");
+        repoSvc.init(PROJECT_ID, "陆知微", "lawyer@example.test");
 
         ProjectFileRepository fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(any())).thenAnswer(i -> {
@@ -161,8 +161,8 @@ final class MergeScene implements AutoCloseable {
 
     /** 主线上完整走一段工作：隐式开段 → 收尾提交 → 合并回主线。 */
     void mainlineWork(String title) {
-        sessionSvc.onChangeSignal(PROJECT_ID, USER_ID, "韩泽伟");
-        sessionSvc.endSession(PROJECT_ID, USER_ID, "韩泽伟", title);
+        sessionSvc.onChangeSignal(PROJECT_ID, USER_ID, "陆知微");
+        sessionSvc.endSession(PROJECT_ID, USER_ID, "陆知微", title);
     }
 
     // ---- 夹具文档 ----------------------------------------------------------
@@ -200,17 +200,17 @@ final class MergeScene implements AutoCloseable {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                sessionSvc.createDraft(PROJECT_ID, null, "试验稿", USER_ID, "韩泽伟");
+                sessionSvc.createDraft(PROJECT_ID, null, "试验稿", USER_ID, "陆知微");
         write(path, otherSide);
-        sessionSvc.commitNow(PROJECT_ID, USER_ID, "韩泽伟", "稿上存档");
+        sessionSvc.commitNow(PROJECT_ID, USER_ID, "陆知微", "稿上存档");
 
-        sessionSvc.switchToMainline(PROJECT_ID, USER_ID, "韩泽伟");
+        sessionSvc.switchToMainline(PROJECT_ID, USER_ID, "陆知微");
         write(path, mainSide);
         mainlineWork("主线的工作");
 
-        sessionSvc.switchToDraft(PROJECT_ID, created.draft().getId(), USER_ID, "韩泽伟");
+        sessionSvc.switchToDraft(PROJECT_ID, created.draft().getId(), USER_ID, "陆知微");
         WorkSessionService.AdoptOutcome r =
-                sessionSvc.adoptDraft(PROJECT_ID, created.draft().getId(), USER_ID, "韩泽伟");
+                sessionSvc.adoptDraft(PROJECT_ID, created.draft().getId(), USER_ID, "陆知微");
         if (r.success() || !repoSvc.repositoryMerging(PROJECT_ID)) {
             throw new AssertionError("前置：这一步应该造出一个采纳冲突");
         }
@@ -228,9 +228,9 @@ final class MergeScene implements AutoCloseable {
         mainlineWork("起点");
 
         // 手头这段工作：开段 → 落一笔存档（此时 HEAD 在工作段分支上）
-        sessionSvc.onChangeSignal(PROJECT_ID, USER_ID, "韩泽伟");
+        sessionSvc.onChangeSignal(PROJECT_ID, USER_ID, "陆知微");
         write(path, docxWith(4, "第五条 交付（我改的）"));
-        sessionSvc.commitNow(PROJECT_ID, USER_ID, "韩泽伟", "存档");
+        sessionSvc.commitNow(PROJECT_ID, USER_ID, "陆知微", "存档");
         long sessionId = sessionSvc.activeSession(PROJECT_ID).orElseThrow().getId();
 
         // 同事推进主线：直接在主线分支上落一版（模拟取回后的主线前移）
@@ -241,7 +241,7 @@ final class MergeScene implements AutoCloseable {
         repoSvc.checkoutBranch(PROJECT_ID, sessionBranch);
 
         WorkSessionService.SessionEndResult r =
-                sessionSvc.endSession(PROJECT_ID, USER_ID, "韩泽伟", "我的一段工作");
+                sessionSvc.endSession(PROJECT_ID, USER_ID, "陆知微", "我的一段工作");
         if (r.conflict() == null || !repoSvc.repositoryMerging(PROJECT_ID)) {
             throw new AssertionError("前置：这一步应该造出一个结束工作撞车");
         }

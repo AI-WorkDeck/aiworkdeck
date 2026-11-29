@@ -58,7 +58,7 @@ class SessionEndConflictTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
         try (var r = repoSvc.open(7L)) {
             BareHub.quiesceAutoGc(r); // peer 直推本地仓库，见 BareHub 类注释
         }
@@ -121,14 +121,14 @@ class SessionEndConflictTest {
     /** 写盘 + 手动落一笔存档。 */
     private void writeAndCommit(String relPath, String content) throws Exception {
         write(relPath, content);
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.commitNow(7L, 1L, "陆知微", null);
     }
 
     /** enable + 隐式开段 + 落一笔存档，让工作段真正处于 ACTIVE。 */
     private void enableAndStartSession() {
-        svc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.commitNow(7L, 1L, "陆知微", null);
     }
 
     private WorkSession sessionOf(long id) {
@@ -157,7 +157,7 @@ class SessionEndConflictTest {
         writeAndCommit("我的文件.txt", "我的内容");      // 工作段里改不相干的文件
         advanceMasterFromPeer(peer, "同事的第二稿");
         WorkSessionService.SessionEndResult r =
-                svc.endSession(7L, 1L, "韩泽伟", "两不相干");
+                svc.endSession(7L, 1L, "陆知微", "两不相干");
         assertNull(r.conflict());
         assertNotNull(r.sha());
         // 双亲合并提交、两侧内容都在、清单同提交（地雷 #21 口径）
@@ -175,7 +175,7 @@ class SessionEndConflictTest {
         writeAndCommit("合同.txt", "我这边的第二稿");     // 与同事改同一文件 → 冲突
         advanceMasterFromPeer(peer, "同事的第二稿");
         WorkSessionService.SessionEndResult r =
-                svc.endSession(7L, 1L, "韩泽伟", "撞车的工作");
+                svc.endSession(7L, 1L, "陆知微", "撞车的工作");
         assertNull(r.sha());
         assertNotNull(r.conflict());
         assertTrue(r.conflict().conflictingPaths().contains("合同.txt"));
@@ -184,7 +184,7 @@ class SessionEndConflictTest {
 
         WorkSessionService.SessionEndResult done = svc.resolveSessionEnd(7L,
                 r.conflict().sessionId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
         assertNotNull(done.sha());
         assertFalse(repoSvc.repositoryMerging(7L));
         assertEquals(WorkSession.Status.MERGED, sessionOf(r.conflict().sessionId()).getStatus());
@@ -203,7 +203,7 @@ class SessionEndConflictTest {
         enableAndStartSession();
         writeAndCommit("合同.txt", "我这边的第二稿");
         advanceMasterFromPeer(peer, "同事的第二稿");
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "撞车的工作");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "撞车的工作");
         assertNotNull(r.conflict());
 
         String notice = svc.abortSessionEnd(7L);
