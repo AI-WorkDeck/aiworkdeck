@@ -169,6 +169,7 @@ export default {
   // 会员钱包卡（dev-board#183）
   walletCardTitle: '钱包与会员',
   walletCardSubtitle: 'Credits 余额、会员等级与成长值。充值 1 元记 10 点成长值，消费 1 元记 5 点',
+  walletCardSubtitleUsd: 'Credits 余额、会员等级与成长值。充值 1 美元记 10 点成长值，消费 1 美元记 5 点',
   rechargeButton: '充值',
   growthPointsLabel: '成长值 {points}',
   nextTierHint: '距“{name}”还差 {points} 点',

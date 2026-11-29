@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "지갑 잔액",
   "walletCardTitle": "지갑 및 멤버십",
   "walletCardSubtitle": "Credits 잔액, 멤버십 등급 및 성장 포인트. 충전 시 1위안당 10포인트, 사용 시 5포인트 적립",
+  "walletCardSubtitleUsd": "Credits 잔액, 멤버십 등급 및 성장 포인트. 충전 시 1미국 달러당 10포인트, 사용 시 5포인트 적립",
   "rechargeButton": "충전하기",
   "growthPointsLabel": "{points} 성장 포인트",
   "nextTierHint": "{name}까지 {points}포인트 남음",
