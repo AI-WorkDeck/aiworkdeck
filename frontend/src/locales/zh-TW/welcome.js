@@ -33,7 +33,7 @@ export default {
   "portalHint": "案卷在瀏覽器中開啟，無需登入本應用。",
   "portalUnavailable": "暫時取不到案件庫地址，請檢查網路後重試。",
   "signIn": "登入",
-  "signInTitle": "登入帳戶（使用 AI、廣場付費內容與團隊案件庫時需要）",
+  "signInTitle": "登入帳戶（使用 AI、外掛市集付費內容與團隊案件庫時需要）",
   "noProjectTitle": "開啟一個專案開始工作",
   "noProjectHint": "點左上角「全部專案」選擇一個專案，或在歡迎頁新建",
   "startupDisabledHint": "啟動時不再自動顯示歡迎頁。",
