@@ -115,7 +115,7 @@ class LocalIdentityServiceTest {
     @Test
     void persistedSelectionWinsOverEverything() {
         user(1L, "admin", "管理员");
-        User picked = user(2L, "hanzewei", "韩泽伟");
+        User picked = user(2L, "luzhiwei", "陆知微");
         user(3L, "local", LocalIdentityService.LOCAL_DISPLAY_NAME);
         data(2L, 6, 21);
         persistSelection(picked.getId());
@@ -159,7 +159,7 @@ class LocalIdentityServiceTest {
     void singleCandidateWithDataIsSelectedAndPersisted() {
         // 老安装的典型形态：admin 是空壳，数据全在真实账号名下
         user(1L, "admin", "管理员");
-        user(2L, "hanzewei", "韩泽伟");
+        user(2L, "luzhiwei", "陆知微");
         user(4L, "newuser", "新用户");
         data(2L, 6, 21);
 
@@ -172,7 +172,7 @@ class LocalIdentityServiceTest {
     @Test
     void multipleCandidatesWithDataNeedSelectionAndAreNotPersisted() {
         user(1L, "admin", "管理员");
-        user(2L, "hanzewei", "韩泽伟");
+        user(2L, "luzhiwei", "陆知微");
         data(1L, 1, 0);
         data(2L, 6, 21);
 
@@ -213,11 +213,11 @@ class LocalIdentityServiceTest {
     @Test
     void realAccountDisplayNameIsNeverRewritten() {
         // 改名只针对系统默认的 admin；用户自己的账号名一个字都不能动
-        User real = user(2L, "hanzewei", "韩泽伟");
+        User real = user(2L, "luzhiwei", "陆知微");
         data(2L, 6, 21);
 
         service(false).localUserId();
-        assertEquals("韩泽伟", real.getDisplayName());
+        assertEquals("陆知微", real.getDisplayName());
     }
 
     // ==================== 测试账号排除 ====================
@@ -225,8 +225,8 @@ class LocalIdentityServiceTest {
     @Test
     void testAccountsAreExcludedButRealAccountsAreNot() {
         user(1L, "admin", "管理员");
-        user(2L, "hanzewei", "韩泽伟");
-        user(3L, "hanzewei1", "韩泽伟1");
+        user(2L, "luzhiwei", "陆知微");
+        user(3L, "luzhiwei1", "陆知微1");
         user(4L, "newuser", "新用户");
         user(5L, "qa_bot_1754300000", "QA");
         user(6L, "claude-e2e", "E2E");
@@ -239,9 +239,9 @@ class LocalIdentityServiceTest {
         LocalIdentityService svc = service(false);
         List<String> names = svc.candidates().stream()
                 .map(LocalIdentityService.Candidate::username).toList();
-        assertEquals(List.of("hanzewei", "admin", "hanzewei1", "newuser"), names,
-                "测试账号出局；名字像但不是测试脚手架造的（hanzewei1 / newuser）必须留在候选里");
-        assertFalse(svc.needsSelection(), "排除测试账号后只剩 hanzewei 有数据，可以直接选定");
+        assertEquals(List.of("luzhiwei", "admin", "luzhiwei1", "newuser"), names,
+                "测试账号出局；名字像但不是测试脚手架造的（luzhiwei1 / newuser）必须留在候选里");
+        assertFalse(svc.needsSelection(), "排除测试账号后只剩 luzhiwei 有数据，可以直接选定");
         assertEquals(2L, svc.localUserId());
     }
 
@@ -254,7 +254,7 @@ class LocalIdentityServiceTest {
         // 只按前缀匹配，不做子串匹配——真实用户名里出现这些词不该被吃掉
         assertFalse(LocalIdentityService.isTestAccount("qa_bot"), "少了下划线就不是脚手架格式");
         assertFalse(LocalIdentityService.isTestAccount("my_qa_bot_helper"));
-        assertFalse(LocalIdentityService.isTestAccount("hanzewei"));
+        assertFalse(LocalIdentityService.isTestAccount("luzhiwei"));
         assertFalse(LocalIdentityService.isTestAccount(null));
     }
 
@@ -263,7 +263,7 @@ class LocalIdentityServiceTest {
     @Test
     void selectPersistsAndClearsPendingState() {
         user(1L, "admin", "管理员");
-        user(2L, "hanzewei", "韩泽伟");
+        user(2L, "luzhiwei", "陆知微");
         data(1L, 1, 0);
         data(2L, 6, 21);
 
@@ -278,7 +278,7 @@ class LocalIdentityServiceTest {
 
     @Test
     void selectRejectsUnknownNullAndTestAccounts() {
-        user(2L, "hanzewei", "韩泽伟");
+        user(2L, "luzhiwei", "陆知微");
         user(5L, "qa_bot_1754300000", "QA");
         data(2L, 6, 21);
 
@@ -355,7 +355,7 @@ class LocalIdentityServiceTest {
     void pendingSelectionStillResolvesSessionsInsteadOf500() {
         // 待选定不能让全站 500：getUserIdFromSession 仍然拿得到一个 userId
         user(1L, "admin", "管理员");
-        user(2L, "hanzewei", "韩泽伟");
+        user(2L, "luzhiwei", "陆知微");
         data(1L, 1, 0);
         data(2L, 6, 21);
 
@@ -403,7 +403,7 @@ class LocalIdentityServiceTest {
         AppLanguageService en = mock(AppLanguageService.class);
         when(en.isEnglish()).thenReturn(true);
         LangText.register(en);
-        assertEquals("韩泽伟", LocalIdentityService.displayNameOf("韩泽伟"));
+        assertEquals("陆知微", LocalIdentityService.displayNameOf("陆知微"));
     }
 
     @Test

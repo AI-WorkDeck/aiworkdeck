@@ -267,7 +267,7 @@ class ProjectRepoServiceTest {
         ProjectRepoService s = svc(root);
         assertFalse(s.isInitialized(7L));
 
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         assertTrue(s.isInitialized(7L));
         assertTrue(Files.isDirectory(root.resolve("repos/project-7.git")));
@@ -502,14 +502,14 @@ class ProjectRepoHistoryTest {
         Files.createDirectories(root.resolve("projects/7"));
         Files.writeString(root.resolve("projects/7/合同.txt"), "初稿");
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
     @Test
     void commitAllReturnsNullWhenNothingChanged(@TempDir Path root) throws Exception {
         ProjectRepoService s = seeded(root);
-        assertNull(s.commitAll(7L, "无变更", "auto", null, "韩泽伟", "hzw@example.com"));
+        assertNull(s.commitAll(7L, "无变更", "auto", null, "陆知微", "lawyer@example.test"));
     }
 
     @Test
@@ -518,7 +518,7 @@ class ProjectRepoHistoryTest {
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
 
         String sha = s.commitAll(7L, "修改了《合同》", "session", "发客户第一稿",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
         assertNotNull(sha);
 
         List<VersionEntry> log = s.log(7L, "HEAD", 10);
@@ -527,7 +527,7 @@ class ProjectRepoHistoryTest {
         assertEquals("修改了《合同》", head.message());
         assertEquals("session", head.kind());
         assertEquals("发客户第一稿", head.note());
-        assertEquals("韩泽伟", head.authorName());
+        assertEquals("陆知微", head.authorName());
     }
 
     @Test
@@ -535,7 +535,7 @@ class ProjectRepoHistoryTest {
         ProjectRepoService s = seeded(root);
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
         Files.writeString(root.resolve("projects/7/新增.txt"), "新文件");
-        String sha = s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        String sha = s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         List<FileChange> changes = s.diffNameStatus(7L, sha + "^", sha);
         assertEquals(2, changes.size());
@@ -551,7 +551,7 @@ class ProjectRepoHistoryTest {
         String first = s.log(7L, "HEAD", 1).get(0).sha();
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         byte[] old = s.readBlobAtCommit(7L, first, "合同.txt");
         assertEquals("初稿", new String(old, StandardCharsets.UTF_8));
@@ -786,7 +786,7 @@ class ProjectRepoBranchTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(props);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
@@ -809,11 +809,11 @@ class ProjectRepoBranchTest {
         s.checkoutBranch(7L, "work/1001");
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
         MergeOutcome r = s.merge(7L, "work/1001", "7 月 28 日下午的工作",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
 
         assertTrue(r.success());
         assertTrue(r.fastForward());
@@ -828,15 +828,15 @@ class ProjectRepoBranchTest {
 
         // 主线先动
         Files.writeString(root.resolve("projects/7/合同.txt"), "主线改动");
-        s.commitAll(7L, "主线改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "主线改了", "auto", null, "陆知微", "lawyer@example.test");
 
         // 稿件在旧起点上改同一文件
         s.checkoutBranch(7L, "work/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿件改动");
-        s.commitAll(7L, "稿件改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "稿件改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
-        MergeOutcome r = s.merge(7L, "work/1001", "采纳", "韩泽伟", "hzw@example.com");
+        MergeOutcome r = s.merge(7L, "work/1001", "采纳", "陆知微", "lawyer@example.test");
 
         assertFalse(r.success());
         assertTrue(r.conflictingPaths().contains("合同.txt"));
@@ -850,7 +850,7 @@ class ProjectRepoBranchTest {
         s.createBranch(7L, "work/1001", "HEAD");
         s.checkoutBranch(7L, "work/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "废弃改动");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
         s.deleteBranch(7L, "work/1001", true);
@@ -1760,7 +1760,7 @@ class WorkSessionServiceTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(props);
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         ProjectFileRepository fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(7L)).thenReturn(new ArrayList<>());
@@ -1793,7 +1793,7 @@ class WorkSessionServiceTest {
     void firstChangeSignalStartsSessionImplicitly() {
         assertTrue(svc.activeSession(7L).isEmpty());
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
 
         var s = svc.activeSession(7L);
         assertTrue(s.isPresent());
@@ -1804,19 +1804,19 @@ class WorkSessionServiceTest {
 
     @Test
     void secondSignalReusesTheSameSession() {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         String branch = svc.activeSession(7L).orElseThrow().getBranchName();
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertEquals(branch, svc.activeSession(7L).orElseThrow().getBranchName());
     }
 
     @Test
     void endSessionMergesBackToMainAndClosesSession() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
-        String sha = svc.endSession(7L, 1L, "韩泽伟", "发客户第一稿");
+        String sha = svc.endSession(7L, 1L, "陆知微", "发客户第一稿");
 
         assertNotNull(sha);
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
@@ -1828,11 +1828,11 @@ class WorkSessionServiceTest {
 
     @Test
     void endSessionGeneratesTitleWhenNotProvided() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
-        svc.endSession(7L, 1L, "韩泽伟", null);
+        svc.endSession(7L, 1L, "陆知微", null);
 
         String title = sessions.values().iterator().next().getTitle();
         assertNotNull(title);
@@ -1841,9 +1841,9 @@ class WorkSessionServiceTest {
 
     @Test
     void discardSessionThrowsAwayTheWholeBranch() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "不要的改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
         svc.discardSession(7L, 1L);
 
@@ -1859,13 +1859,13 @@ class WorkSessionServiceTest {
     void revertCreatesNewVersionRatherThanRewritingHistory() throws Exception {
         String firstSha = repoSvc.log(7L, "HEAD", 1).get(0).sha();
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "第一次工作");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "第一次工作");
 
         int before = repoSvc.log(7L, "HEAD", 100).size();
-        String revertSha = svc.revertTo(7L, firstSha, 1L, "韩泽伟");
+        String revertSha = svc.revertTo(7L, firstSha, 1L, "陆知微");
         int after = repoSvc.log(7L, "HEAD", 100).size();
 
         assertNotNull(revertSha);
@@ -2325,11 +2325,11 @@ class RepoMaintenanceTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(props);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         for (int i = 1; i <= 5; i++) {
             Files.writeString(root.resolve("projects/7/合同.txt"), "第 " + i + " 稿");
-            s.commitAll(7L, "改了 " + i, "auto", null, "韩泽伟", "hzw@example.com");
+            s.commitAll(7L, "改了 " + i, "auto", null, "陆知微", "lawyer@example.test");
         }
 
         List<VersionEntry> before = s.log(7L, "HEAD", 100);

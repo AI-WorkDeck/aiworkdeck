@@ -48,7 +48,7 @@ class AwdkLoginServiceTest {
 
     private static final String KEY = "awdk_" + "BridgeKeyMaterial0123456789abcdefghijkl";
     private static final String ME_OK =
-            "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\","
+            "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"陆知微\","
                     + "\"balanceCents\":1980,\"plan\":\"paid\"}";
 
     /** 可编排的出站桩（与 AccountServiceTest 同款）。 */
@@ -207,11 +207,11 @@ class AwdkLoginServiceTest {
         assertEquals(session.userId(), deviceTokenService.resolveUserId(session.token()));
 
         // 用户：awd_ 前缀、无密码（哨兵），密码登录被拒
-        assertEquals("awd_hanzewei", session.username());
-        User created = usersByName.get("awd_hanzewei");
+        assertEquals("awd_luzhiwei", session.username());
+        User created = usersByName.get("awd_luzhiwei");
         assertTrue(created.getPassword().startsWith(UserService.EXTERNAL_ACCOUNT_MARK));
         assertThrows(IllegalArgumentException.class,
-                () -> userService.login("awd_hanzewei", created.getPassword()));
+                () -> userService.login("awd_luzhiwei", created.getPassword()));
 
         // 绑定：键是 accountId；awdk_ 明文不落库
         AccountBinding binding = bindingsByAccountId.get("acc_9f3a");
@@ -237,14 +237,14 @@ class AwdkLoginServiceTest {
     @Test
     @DisplayName("官网用户名与本服务器既有账号撞名：新建带哈希后缀的用户，绝不绑到既有账号")
     void usernameCollisionNeverHijacksExistingAccount() {
-        // 本服务器已有一个人工注册的 awd_hanzewei
-        User incumbent = userService.register("awd_hanzewei", "pw123456", "本地同名用户");
+        // 本服务器已有一个人工注册的 awd_luzhiwei
+        User incumbent = userService.register("awd_luzhiwei", "pw123456", "本地同名用户");
         transport.enqueue(200, ME_OK);
 
         AwdkLoginService.BridgeSession session = service(true).login(KEY);
 
         assertNotEquals(incumbent.getId(), session.userId(), "撞名绝不能接管既有账号");
-        assertTrue(session.username().startsWith("awd_hanzewei_"), session.username());
+        assertTrue(session.username().startsWith("awd_luzhiwei_"), session.username());
     }
 
     @Test
@@ -273,7 +273,7 @@ class AwdkLoginServiceTest {
     @Test
     @DisplayName("官网响应缺 accountId（官网侧尚未实施）：MALFORMED 拒绝，不回落 username 做映射键")
     void missingAccountIdRejected() {
-        transport.enqueue(200, "{\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\"}");
+        transport.enqueue(200, "{\"username\":\"luzhiwei\",\"displayName\":\"陆知微\"}");
 
         AccountException e = assertThrows(AccountException.class, () -> service(true).login(KEY));
 
@@ -314,18 +314,18 @@ class AwdkLoginServiceTest {
     @DisplayName("再次桥接：官网改过的展示名刷到本机行，username 不动")
     void repeatLoginRefreshesDisplayNameFromWebsite() {
         transport.enqueue(200, ME_OK)
-                .enqueue(200, "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"韩律师\"}");
+                .enqueue(200, "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"陆律师\"}");
         AwdkLoginService svc = service(true);
 
         AwdkLoginService.BridgeSession first = svc.login(KEY);
-        assertEquals("韩泽伟", usersById.get(first.userId()).getDisplayName());
+        assertEquals("陆知微", usersById.get(first.userId()).getDisplayName());
 
         AwdkLoginService.BridgeSession second = svc.login(KEY);
 
         assertEquals(first.userId(), second.userId(), "还是同一行，不许因为改名另建一个人");
-        assertEquals("韩律师", usersById.get(second.userId()).getDisplayName());
-        assertEquals("韩律师", second.displayName(), "回包里也得是新名字");
-        assertEquals("awd_hanzewei", usersById.get(second.userId()).getUsername(),
+        assertEquals("陆律师", usersById.get(second.userId()).getDisplayName());
+        assertEquals("陆律师", second.displayName(), "回包里也得是新名字");
+        assertEquals("awd_luzhiwei", usersById.get(second.userId()).getUsername(),
                 "username 是内部标识，改名会断 /u/用户名 与 Skill 归属链接");
     }
 
@@ -333,14 +333,14 @@ class AwdkLoginServiceTest {
     @DisplayName("官网展示名为空：保留本机已有的那份，不清成空白")
     void blankWebsiteDisplayNameNeverClobbersLocal() {
         transport.enqueue(200, ME_OK)
-                .enqueue(200, "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"  \"}");
+                .enqueue(200, "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"  \"}");
         AwdkLoginService svc = service(true);
 
         AwdkLoginService.BridgeSession first = svc.login(KEY);
         AwdkLoginService.BridgeSession second = svc.login(KEY);
 
         assertEquals(first.userId(), second.userId());
-        assertEquals("韩泽伟", usersById.get(second.userId()).getDisplayName());
+        assertEquals("陆知微", usersById.get(second.userId()).getDisplayName());
     }
 
     @Test
@@ -350,10 +350,10 @@ class AwdkLoginServiceTest {
         AwdkLoginService svc = service(true);
         AwdkLoginService.BridgeSession first = svc.login(KEY);
 
-        User again = svc.ensureBridgedUser("acc_9f3a", "hanzewei", "韩律师", null);
+        User again = svc.ensureBridgedUser("acc_9f3a", "luzhiwei", "陆律师", null);
 
         assertEquals(first.userId(), again.getId());
-        assertEquals("韩律师", usersById.get(first.userId()).getDisplayName());
+        assertEquals("陆律师", usersById.get(first.userId()).getDisplayName());
     }
 
     // ==================== per-user 平台 AI key（2026-08-07） ====================
@@ -396,7 +396,7 @@ class AwdkLoginServiceTest {
 
         assertTrue(session.token().startsWith(DeviceTokenService.TOKEN_PREFIX));
         assertEquals(session.userId(), deviceTokenService.resolveUserId(session.token()));
-        assertEquals("awd_hanzewei", session.username());
+        assertEquals("awd_luzhiwei", session.username());
         assertNotNull(bindingsByAccountId.get("acc_9f3a"));
     }
 
@@ -607,7 +607,7 @@ class AwdkLoginServiceTest {
     // ==================== 桥接认领手机号（手机端账号归一，dev-board#30） ====================
 
     private static final String ME_WITH_PHONE =
-            "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\","
+            "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"陆知微\","
                     + "\"phone\":\"18610211590\",\"balanceCents\":1980,\"plan\":\"paid\"}";
 
     @Test

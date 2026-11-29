@@ -90,7 +90,7 @@ server.listen(PORT, async () => {
       startTime: '2026-10-02T14:30:00',
       duration: '45分钟',
       status: 'SYNCED',
-      speakersJson: '["韩泽伟", "张工", "李工"]',
+      speakersJson: '["陆知微", "张工", "李工"]',
       smartMinutesText: `### 核心议题
 - 腾讯会议官方 CLI 插件架构与接入落地
 - 逐字稿时间轴交互与 AI ToDo 提取方案
@@ -100,14 +100,14 @@ server.listen(PORT, async () => {
 2. AI 编排集成支持一键提炼专业五段式会议纪要与自动落入项目日程
 
 ### 行动项 (ToDo)
-- [ ] 韩泽伟：完成插件前端验收与 PR 合并
+- [ ] 陆知微：完成插件前端验收与 PR 合并
 - [ ] 张工：跟进长录音分片同步与异常重试优化
 - [ ] 李工：丰富会议日程多维度标签`,
       transcriptJson: JSON.stringify([
-        { startTime: '00:05', speakerName: '韩泽伟', text: '各位下午好，今天我们讨论 AI WorkDeck 的腾讯会议官方插件研发进展。目前 tmeet CLI 的封装已经就绪。' },
+        { startTime: '00:05', speakerName: '陆知微', text: '各位下午好，今天我们讨论 AI WorkDeck 的腾讯会议官方插件研发进展。目前 tmeet CLI 的封装已经就绪。' },
         { startTime: '00:35', speakerName: '张工', text: '是的，CLI 的 auth status、sync、transcript-get 接口已经完成后端 Service 和 Controller 封装，单测已全部通过。' },
         { startTime: '01:10', speakerName: '李工', text: '前端部分在左侧边栏提供了独立的腾讯会议面板，支持查看当前账号连接状态、配置自动同步频率，以及一键立即同步。' },
-        { startTime: '02:05', speakerName: '韩泽伟', text: '非常棒。在中栏工作台打开逐字稿标签后，用户可以直接查看说话人分离的时间轴，并且可以通过系统自带的 AI 一键生成会议纪要和提取 ToDo List 到日程。' },
+        { startTime: '02:05', speakerName: '陆知微', text: '非常棒。在中栏工作台打开逐字稿标签后，用户可以直接查看说话人分离的时间轴，并且可以通过系统自带的 AI 一键生成会议纪要和提取 ToDo List 到日程。' },
         { startTime: '02:45', speakerName: '张工', text: '这个商业化体验非常流畅，律师和企业团队开完会几秒钟就能把待办落进系统日程，价值非常直接。' }
       ])
     }
@@ -121,7 +121,7 @@ server.listen(PORT, async () => {
         startTime: '2026-10-02T14:30:00',
         duration: '45分钟',
         status: 'SYNCED',
-        speakersJson: '["韩泽伟", "张工", "李工"]'
+        speakersJson: '["陆知微", "张工", "李工"]'
       },
       {
         id: 2,
@@ -131,7 +131,7 @@ server.listen(PORT, async () => {
         startTime: '2026-10-01T10:00:00',
         duration: '60分钟',
         status: 'SYNCED',
-        speakersJson: '["韩泽伟", "王律师"]'
+        speakersJson: '["陆知微", "王律师"]'
       }
     ]
 
@@ -140,7 +140,7 @@ server.listen(PORT, async () => {
 
     await page.evaluateOnNewDocument(() => {
       localStorage.setItem('checkba_session_id', 'mock-session-123')
-      localStorage.setItem('checkba_user', JSON.stringify({ id: 1, username: 'zewei', role: 'ADMIN', name: '韩泽伟' }))
+      localStorage.setItem('checkba_user', JSON.stringify({ id: 1, username: 'zhiwei', role: 'ADMIN', name: '陆知微' }))
     })
 
     page.on('request', (req) => {
@@ -176,14 +176,14 @@ server.listen(PORT, async () => {
         }
 
         if (url.includes('/api/auth/me')) {
-          respond({ id: 1, username: 'zewei', role: 'ADMIN', name: '韩泽伟' })
+          respond({ id: 1, username: 'zhiwei', role: 'ADMIN', name: '陆知微' })
         } else if (url.includes('/api/skills/list')) {
           respond([
             { id: 'tencent-meeting', name: '腾讯会议', enabled: true },
             { id: 'voice', name: '语音', enabled: true }
           ])
         } else if (url.includes('/api/tmeet/auth/status')) {
-          respond({ authorized: true, accountName: '韩泽伟@晴天' })
+          respond({ authorized: true, accountName: '陆知微@晴天' })
         } else if (url.includes('/api/tmeet/config')) {
           respond({ autoSync: true, syncIntervalMinutes: 30, excludeKeywords: '' })
         } else if (url.includes('/api/tmeet/meetings/1')) {

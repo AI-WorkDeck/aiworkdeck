@@ -77,8 +77,8 @@ class ProjectVariableViewTest {
     void realCreatorNamePassesThroughEvenInEnglishUi() {
         useEnglish();
         ProjectVariable v = localUserVariable();
-        v.setCreatorName("韩泽伟");
-        assertEquals("韩泽伟", ProjectVariableController.VariableView.of(v).creatorName());
+        v.setCreatorName("陆知微");
+        assertEquals("陆知微", ProjectVariableController.VariableView.of(v).creatorName());
     }
 
     @Test

@@ -9,14 +9,14 @@ test('企查查形态的 JSON 渲染成键值文本：无括号引号、空字�
   const raw = JSON.stringify({
     QccCode: 'QCN7VUF3P6',
     Partners: [{
-      StockName: '韩泽伟', StockType: '自然人股东', StockPercent: '56.00%',
+      StockName: '陆知微', StockType: '自然人股东', StockPercent: '56.00%',
       InvestType: '', RealCapi: '', PaidUpCapital: '', CapiDate: '',
       TagsList: ['大股东', '实际控制人'],
     }],
     Address: '',
   })
   const out = humanizeToolOutput(raw)
-  assert.ok(out.includes('StockName：韩泽伟'))
+  assert.ok(out.includes('StockName：陆知微'))
   assert.ok(out.includes('- 大股东'))
   assert.ok(!out.includes('{') && !out.includes('"'), '不许残留 JSON 语法噪音')
   assert.ok(!out.includes('InvestType') && !out.includes('Address'), '空字段该剥掉')

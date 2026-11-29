@@ -47,7 +47,7 @@ class HistoryEndpointTest {
 
     private static final long PROJECT = 7L;
     private static final long ME = 1L;
-    private static final String MY_EMAIL = "awd_hanzewei@collab.aiworkdeck.local";
+    private static final String MY_EMAIL = "awd_luzhiwei@collab.aiworkdeck.local";
 
     private Path root;
     private ProjectRepoService repoSvc;
@@ -66,7 +66,7 @@ class HistoryEndpointTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new ProjectStorageResolver(props, null));
-        repoSvc.init(PROJECT, "韩泽伟", MY_EMAIL);
+        repoSvc.init(PROJECT, "陆知微", MY_EMAIL);
         try (var r = repoSvc.open(PROJECT)) {
             BareHub.quiesceAutoGc(r); // 本地仓库后面要做多次 fetch，见 BareHub 类注释
         }
@@ -103,7 +103,7 @@ class HistoryEndpointTest {
     /** 在工作区改一份文件再落一笔提交，返回 sha。 */
     private String commit(String file, String content, String message, String kind) throws Exception {
         Files.writeString(root.resolve("projects/7").resolve(file), content);
-        String sha = repoSvc.commitAll(PROJECT, message, kind, null, "韩泽伟", MY_EMAIL);
+        String sha = repoSvc.commitAll(PROJECT, message, kind, null, "陆知微", MY_EMAIL);
         assertNotNull(sha, "这一笔应该真的产生了版本：" + message);
         return sha;
     }
@@ -154,8 +154,8 @@ class HistoryEndpointTest {
     private void linkCaseLibrary() throws Exception {
         Path bare = Files.createTempDirectory("case-library");
         repoSvc.setRemoteOrigin(PROJECT, BareHub.init(bare));
-        assertTrue(repoSvc.pushMainlineToOrigin(PROJECT, "awd_hanzewei", "awdt_test").pushed());
-        repoSvc.fetchFromOrigin(PROJECT, "awd_hanzewei", "awdt_test");
+        assertTrue(repoSvc.pushMainlineToOrigin(PROJECT, "awd_luzhiwei", "awdt_test").pushed());
+        repoSvc.fetchFromOrigin(PROJECT, "awd_luzhiwei", "awdt_test");
     }
 
     /** 同事在案件库上交了一版，本机随后 fetch 一次（本机主线并没有前进）。 */
@@ -171,13 +171,13 @@ class HistoryEndpointTest {
                     .setAuthor("律师乙", "awd_lawyer_b@collab.aiworkdeck.local").call().getName();
             peer.push().setRefSpecs(new RefSpec("refs/heads/master:refs/heads/master")).call();
         }
-        repoSvc.fetchFromOrigin(PROJECT, "awd_hanzewei", "awdt_test");
+        repoSvc.fetchFromOrigin(PROJECT, "awd_luzhiwei", "awdt_test");
         return sha;
     }
 
     /**
      * 真的 {@link VersionAuthorResolver}（不是 mock）：{@code self} 那一位是本设计的核心判定，
-     * 用 mock 顶着等于把它整条测没了。本机账户在案件库那边叫 {@code awd_hanzewei}，
+     * 用 mock 顶着等于把它整条测没了。本机账户在案件库那边叫 {@code awd_luzhiwei}，
      * 展示名刻意用单机模式的哨兵「本机用户」——真实 e2e 里每个人都叫这个名字，
      * 只有邮箱能把人区分开，这正是最容易判错的场景。
      */
@@ -190,7 +190,7 @@ class HistoryEndpointTest {
         com.checkba.model.entity.CloudConnection conn = new com.checkba.model.entity.CloudConnection();
         conn.setId(3L);
         conn.setServerUrl("https://case.aiworkdeck.com");
-        conn.setUsername("awd_hanzewei");
+        conn.setUsername("awd_luzhiwei");
         conn.setDeviceToken("awdt_test");
         com.checkba.repository.CloudConnectionRepository connRepo =
                 mock(com.checkba.repository.CloudConnectionRepository.class);
@@ -229,7 +229,7 @@ class HistoryEndpointTest {
                     .setAuthor(displayName, email).call().getName();
             peer.push().setRefSpecs(new RefSpec("refs/heads/master:refs/heads/master")).call();
         }
-        repoSvc.fetchFromOrigin(PROJECT, "awd_hanzewei", "awdt_test");
+        repoSvc.fetchFromOrigin(PROJECT, "awd_luzhiwei", "awdt_test");
         return sha;
     }
 
@@ -388,11 +388,11 @@ class HistoryEndpointTest {
         // 同一个官网账户的第二台电脑（案件库账号名一模一样）推两版上来，本机只 fetch 不快进
         someoneSubmits("另一台.txt", "自动存档", "修改了《另一台》",
                 com.checkba.service.LocalIdentityService.LOCAL_DISPLAY_NAME,
-                "awd_hanzewei@collab.aiworkdeck.local");
+                "awd_luzhiwei@collab.aiworkdeck.local");
         String mineElsewhere = someoneSubmits("另一台.txt", "甲在另一台电脑上的修改",
                 "甲在另一台电脑上的修改",
                 com.checkba.service.LocalIdentityService.LOCAL_DISPLAY_NAME,
-                "awd_hanzewei@collab.aiworkdeck.local");
+                "awd_luzhiwei@collab.aiworkdeck.local");
 
         Map<String, Object> data = history();
         assertEquals(Boolean.FALSE, row(data, theirs).get("self"),
@@ -421,11 +421,11 @@ class HistoryEndpointTest {
         String offline = commitAs("附件.txt", "还没进案件库时落的",
                 "整理附件", local, "someone@local.aiworkdeck.local");
         when(cloudSyncService.remoteDisplayNames(PROJECT, false)).thenReturn(Map.of(
-                "awd_hanzewei", "韩泽伟", "lawyer_b", "律师乙"));
+                "awd_luzhiwei", "陆知微", "lawyer_b", "律师乙"));
 
         Map<String, Object> data = history();
 
-        assertEquals("韩泽伟", row(data, mine).get("authorName"), "本人那一行也走同一条映射");
+        assertEquals("陆知微", row(data, mine).get("authorName"), "本人那一行也走同一条映射");
         assertEquals(Boolean.TRUE, row(data, mine).get("self"), "换名字不该影响「是不是我」");
         assertEquals("律师乙", row(data, theirs).get("authorName"));
         assertEquals(Boolean.FALSE, row(data, theirs).get("self"));
@@ -444,15 +444,15 @@ class HistoryEndpointTest {
     @DisplayName("我自己的旧署名：self=true，且显示成我现在的名字，不是当年那串用户名")
     void myOldSignatureIsStillMeAndShowsMyCurrentName() throws Exception {
         ReflectionTestUtils.setField(controller, "authorResolver",
-                realAuthorResolver("hanzewei", "韩泽伟"));
+                realAuthorResolver("luzhiwei", "陆知微"));
         String old = commitAs("合同.txt", "我改的", "九月十日的工作",
-                "hanzewei", "hanzewei@aiworkdeck.local");
+                "luzhiwei", "luzhiwei@aiworkdeck.local");
 
         Map<String, Object> data = history();
 
         assertEquals(Boolean.TRUE, row(data, old).get("self"), "那是我自己交的稿");
-        assertEquals("韩泽伟", row(data, old).get("authorName"), "界面上要说我现在的名字");
-        assertEquals("hanzewei@aiworkdeck.local", row(data, old).get("authorEmail"),
+        assertEquals("陆知微", row(data, old).get("authorName"), "界面上要说我现在的名字");
+        assertEquals("luzhiwei@aiworkdeck.local", row(data, old).get("authorEmail"),
                 "历史永不重写：邮箱原样回，只有展示名在出参侧翻了一道");
     }
 
@@ -691,7 +691,7 @@ class HistoryEndpointTest {
     void countsChangesPerRow() throws Exception {
         Files.writeString(root.resolve("projects/7/意见书.txt"), "新文件");
         Files.writeString(root.resolve("projects/7/合同.txt"), "改过的合同");
-        String sha = repoSvc.commitAll(PROJECT, "核对注册资本", "session", null, "韩泽伟", MY_EMAIL);
+        String sha = repoSvc.commitAll(PROJECT, "核对注册资本", "session", null, "陆知微", MY_EMAIL);
 
         @SuppressWarnings("unchecked")
         Map<String, Object> counts = (Map<String, Object>) row(history(), sha).get("changes");
@@ -841,17 +841,17 @@ class HistoryEndpointTest {
     void historyExposesMergesAndContext() throws Exception {
         Path work = root.resolve("projects/7");
         Files.writeString(work.resolve("合同.docx"), "初稿");
-        String plainSha = repoSvc.commitAll(PROJECT, "上传合同", "session", null, "韩泽伟", MY_EMAIL);
+        String plainSha = repoSvc.commitAll(PROJECT, "上传合同", "session", null, "陆知微", MY_EMAIL);
         repoSvc.createBranch(PROJECT, "work/1", "master");
         repoSvc.checkoutBranch(PROJECT, "work/1");
         Files.writeString(work.resolve("合同.docx"), "我这边");
-        repoSvc.commitAll(PROJECT, "我这边的工作", "auto", null, "韩泽伟", MY_EMAIL);
+        repoSvc.commitAll(PROJECT, "我这边的工作", "auto", null, "陆知微", MY_EMAIL);
         repoSvc.checkoutBranch(PROJECT, "master");
         Files.writeString(work.resolve("合同.docx"), "同事那边");
         repoSvc.commitAll(PROJECT, "同事的工作", "auto", null, "律师乙",
                 "awd_lawyer_b@collab.aiworkdeck.local");
         assertFalse(repoSvc.mergeNoCommit(PROJECT, "work/1", "采纳：试验稿",
-                "韩泽伟", MY_EMAIL).success(), "这一步必须真的撞出冲突");
+                "陆知微", MY_EMAIL).success(), "这一步必须真的撞出冲突");
         Files.writeString(work.resolve("合同.docx"), "裁决后的合同");
 
         String sha = repoSvc.commitMergeResolution(PROJECT, "采纳：试验稿",
@@ -860,7 +860,7 @@ class HistoryEndpointTest {
                         List.of(new com.checkba.version.merge.Decision("p3", "M", "A"),
                                 new com.checkba.version.merge.Decision("p12", "T", "R")),
                         0, 0)),
-                "adopt", "韩泽伟", MY_EMAIL);
+                "adopt", "陆知微", MY_EMAIL);
 
         Map<String, Object> r = row(history(), sha);
         assertEquals("adopt", r.get("mergeContext"));

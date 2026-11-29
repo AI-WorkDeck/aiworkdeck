@@ -78,7 +78,7 @@ test('dayKeyOf 按本地时区算（用 UTC 算会让跨零点的版本串到前
 const ctx = { selfUserId: 7, selfTokenId: 'tok-this' }
 
 test('本人 + 本机这枚令牌 = 「你」', () => {
-  const e = ev(1, 'PUSH', { actor: { userId: 7, displayName: '韩泽伟' }, device: { tokenId: 'tok-this', name: 'MacBook Pro' } })
+  const e = ev(1, 'PUSH', { actor: { userId: 7, displayName: '陆知微' }, device: { tokenId: 'tok-this', name: 'MacBook Pro' } })
   assert.equal(actorKind(e, ctx), 'self')
   const out = eventRowText(t, { ...e, commitCount: 2 }, ctx)
   assert.ok(out.startsWith('version.eventPushedWithCount('), out)
@@ -87,7 +87,7 @@ test('本人 + 本机这枚令牌 = 「你」', () => {
 })
 
 test('本人 + 别的设备 = 「你（设备名）」，这正是 #623 那个被报成「同事」的场景', () => {
-  const e = ev(1, 'PUSH', { actor: { userId: 7, displayName: '韩泽伟' }, device: { tokenId: 'tok-other', name: '办公室台式机' } })
+  const e = ev(1, 'PUSH', { actor: { userId: 7, displayName: '陆知微' }, device: { tokenId: 'tok-other', name: '办公室台式机' } })
   assert.equal(actorKind(e, ctx), 'selfOtherDevice')
   const out = eventRowText(t, e, ctx)
   assert.ok(out.includes('version.actorYouOnDevice'), out)
@@ -95,7 +95,7 @@ test('本人 + 别的设备 = 「你（设备名）」，这正是 #623 那个�
 })
 
 test('本人 + 别的设备但没有设备名 = 「你（另一台电脑）」', () => {
-  const e = ev(1, 'CHECKOUT', { actor: { userId: 7, displayName: '韩泽伟' }, device: { tokenId: 'tok-other' } })
+  const e = ev(1, 'CHECKOUT', { actor: { userId: 7, displayName: '陆知微' }, device: { tokenId: 'tok-other' } })
   const out = eventRowText(t, e, ctx)
   assert.ok(out.startsWith('version.eventCheckedOut('), out)
   assert.ok(out.includes('version.actorYouOtherDevice'), out)

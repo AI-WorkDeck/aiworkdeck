@@ -49,7 +49,7 @@ class DraftSessionGuardTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(7L)).thenReturn(new ArrayList<>());
@@ -85,7 +85,7 @@ class DraftSessionGuardTest {
         repoSvc.createBranch(7L, "draft/1001", "HEAD");
         repoSvc.checkoutBranch(7L, "draft/1001");
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
 
         assertTrue(svc.activeSession(7L).isEmpty(), "稿上改动不得隐式开工作段");
         assertEquals("draft/1001", repoSvc.currentBranch(7L), "不得被切走");
@@ -97,7 +97,7 @@ class DraftSessionGuardTest {
         repoSvc.checkoutBranch(7L, "draft/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿上改动");
 
-        String sha = svc.commitNow(7L, 1L, "韩泽伟", null);
+        String sha = svc.commitNow(7L, 1L, "陆知微", null);
 
         assertNotNull(sha, "稿上防抖存档必须照常工作");
         assertEquals("auto", repoSvc.log(7L, "HEAD", 1).get(0).kind());
@@ -109,7 +109,7 @@ class DraftSessionGuardTest {
     void idleTimerNotArmedOnDraft() throws Exception {
         repoSvc.createBranch(7L, "draft/1001", "HEAD");
         repoSvc.checkoutBranch(7L, "draft/1001");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         // 反射读 idleTimers（模式照 WorkSessionServiceTest 既有写法）
         var f = WorkSessionService.class.getDeclaredField("idleTimers");
         f.setAccessible(true);

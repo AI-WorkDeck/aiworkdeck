@@ -40,7 +40,7 @@ class AwdkLoginDeviceNameTest {
 
     private static final String KEY = "awdk_" + "BridgeKeyMaterial0123456789abcdefghijkl";
     private static final String ME_OK =
-            "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\"}";
+            "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"陆知微\"}";
 
     static class StubTransport implements AccountTransport {
         final List<String> calls = new ArrayList<>();
@@ -118,13 +118,13 @@ class AwdkLoginDeviceNameTest {
     @Test
     @DisplayName("带 deviceName：设备名落在令牌上，事件行据此说出是哪一台电脑")
     void deviceNameLandsOnTheToken() {
-        AwdkLoginService.BridgeSession session = service.login(KEY, "韩泽伟的 MacBook Pro");
+        AwdkLoginService.BridgeSession session = service.login(KEY, "陆知微的 MacBook Pro");
 
-        assertEquals("韩泽伟的 MacBook Pro", nameOfIssuedToken(session));
+        assertEquals("陆知微的 MacBook Pro", nameOfIssuedToken(session));
         // 回包五个分量一个不少（桌面端要靠 tokenId 撤令牌、靠 userId 判「这条是我干的」）
         assertNotNull(session.token());
         assertNotNull(session.userId());
-        assertEquals("韩泽伟", session.displayName());
+        assertEquals("陆知微", session.displayName());
         assertNotNull(session.tokenId());
         assertNotNull(session.username());
         // 同一枚令牌解析回同一个人与同一台设备

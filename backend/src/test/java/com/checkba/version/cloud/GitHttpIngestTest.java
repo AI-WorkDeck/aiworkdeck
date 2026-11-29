@@ -135,7 +135,7 @@ class GitHttpIngestTest {
         f.setIsDeleted(false);
         f.setCreatedAt(LocalDateTime.now());
         fileRepository.save(f);
-        sessionService.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        sessionService.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
         return token;
     }
 

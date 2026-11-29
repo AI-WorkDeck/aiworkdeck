@@ -60,7 +60,7 @@ class SessionEndMergeFailureResidueTest {
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService real = new ProjectRepoService(
                 new com.checkba.storage.ProjectStorageResolver(props, null));
-        real.init(7L, "韩泽伟", "hzw@example.com");
+        real.init(7L, "陆知微", "lawyer@example.test");
         repo = spy(real);
 
         db = new HashMap<>();
@@ -125,10 +125,10 @@ class SessionEndMergeFailureResidueTest {
 
     @Test
     void autosaveAfterFailedEndSessionMustNotLandOnMainline() throws Exception {
-        svc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         write("合同.txt", "工作段里的修改");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.commitNow(7L, 1L, "陆知微", null);
 
         WorkSession active = activeSession();
         String sessionBranch = active.getBranchName();
@@ -139,7 +139,7 @@ class SessionEndMergeFailureResidueTest {
                 .when(repo).merge(anyLong(), anyString(), anyString(), anyString(), anyString());
 
         assertThrows(VersionException.class,
-                () -> svc.endSession(7L, 1L, "韩泽伟", "这段工作"));
+                () -> svc.endSession(7L, 1L, "陆知微", "这段工作"));
 
         // 段没结成，仍然 ACTIVE——这条本来就该如此，不是病灶。
         assertEquals(WorkSession.Status.ACTIVE, sessions.get(active.getId()).getStatus(),
@@ -153,8 +153,8 @@ class SessionEndMergeFailureResidueTest {
         // 用户可见后果：脱节之后律师继续敲字，自动存档会顺着当前 HEAD 直接落进主线，
         // 绕开整个工作段隔离（历史永不重写，落进去就永久污染）。
         write("合同.txt", "残局之后又敲了一段");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.commitNow(7L, 1L, "陆知微", null);
 
         assertEquals(mainTipBefore, repo.resolveRef(7L, repo.mainBranch()),
                 "残局之后的自动存档直接落在主线上：工作段隔离被绕开了");

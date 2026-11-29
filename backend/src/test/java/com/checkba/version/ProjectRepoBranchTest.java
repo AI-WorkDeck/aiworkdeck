@@ -21,7 +21,7 @@ class ProjectRepoBranchTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
@@ -51,11 +51,11 @@ class ProjectRepoBranchTest {
         s.checkoutBranch(7L, "work/1001");
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
         MergeOutcome r = s.merge(7L, "work/1001", "7 月 28 日下午的工作",
-                "韩泽伟", "hzw@example.com");
+                "陆知微", "lawyer@example.test");
 
         assertTrue(r.success());
         assertFalse(r.fastForward(), "即使可以快进也必须被禁用，否则工作段的命名节点会丢失");
@@ -79,15 +79,15 @@ class ProjectRepoBranchTest {
 
         // 主线先动
         Files.writeString(root.resolve("projects/7/合同.txt"), "主线改动");
-        s.commitAll(7L, "主线改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "主线改了", "auto", null, "陆知微", "lawyer@example.test");
 
         // 稿件在旧起点上改同一文件
         s.checkoutBranch(7L, "work/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "稿件改动");
-        s.commitAll(7L, "稿件改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "稿件改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
-        MergeOutcome r = s.merge(7L, "work/1001", "采纳", "韩泽伟", "hzw@example.com");
+        MergeOutcome r = s.merge(7L, "work/1001", "采纳", "陆知微", "lawyer@example.test");
 
         assertFalse(r.success());
         assertTrue(r.conflictingPaths().contains("合同.txt"));
@@ -110,10 +110,10 @@ class ProjectRepoBranchTest {
         // 稿件分支改另一个文件——两边可以干净合并，必然产生真正的合并提交
         s.checkoutBranch(7L, "work/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        s.commitAll(7L, "稿件改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "稿件改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
-        MergeOutcome r = s.merge(7L, "work/1001", "采纳这一稿", "韩泽伟", "hzw@example.com");
+        MergeOutcome r = s.merge(7L, "work/1001", "采纳这一稿", "陆知微", "lawyer@example.test");
 
         assertTrue(r.success());
         assertFalse(r.fastForward());
@@ -124,7 +124,7 @@ class ProjectRepoBranchTest {
         VersionEntry mergeEntry = log.get(0);
         assertEquals(r.mergeSha(), mergeEntry.sha());
         assertEquals(2, mergeEntry.parents().size(), "合并提交必须有两个父提交");
-        assertEquals("韩泽伟", mergeEntry.authorName(),
+        assertEquals("陆知微", mergeEntry.authorName(),
                 "合并提交署名必须是传入的 authorName，不能退化成进程用户");
         assertEquals("session", mergeEntry.kind());
     }
@@ -135,7 +135,7 @@ class ProjectRepoBranchTest {
         s.createBranch(7L, "work/1001", "HEAD");
         s.checkoutBranch(7L, "work/1001");
         Files.writeString(root.resolve("projects/7/合同.txt"), "废弃改动");
-        s.commitAll(7L, "改了", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "改了", "auto", null, "陆知微", "lawyer@example.test");
 
         s.checkoutBranch(7L, s.mainBranch());
         s.deleteBranch(7L, "work/1001", true);

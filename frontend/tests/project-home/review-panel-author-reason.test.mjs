@@ -18,7 +18,7 @@ function makeEngine() {
     { index: 1, type: 'Delete', author: 'AI WorkDeck', date: '2026-09-02 10:00', text: '十日', paraKey: 2, start: 10, end: 10, contiguous: true },
     { index: 2, type: 'Insert', author: 'AI WorkDeck', date: '2026-09-02 10:00', text: '六十日', paraKey: 2, start: 10, end: 13, contiguous: true },
     // 我自己改的一处格式
-    { index: 3, type: 'Format', author: '韩泽伟', date: '2026-09-02 11:00', text: '违约金', description: '属性已更改', paraKey: 4, start: 0, end: 3, contiguous: false },
+    { index: 3, type: 'Format', author: '陆知微', date: '2026-09-02 11:00', text: '违约金', description: '属性已更改', paraKey: 4, start: 0, end: 3, contiguous: false },
     // 别人的一处插入
     { index: 4, type: 'Insert', author: '王律师', date: '2026-09-02 12:00', text: '并加收滞纳金', paraKey: 6, start: 5, end: 11, contiguous: false },
   ]
@@ -57,7 +57,7 @@ function makeEngine() {
 
 test('作者维度：每张卡带 authorKind，四个桶的计数按未筛选全量算', async () => {
   const engine = makeEngine()
-  const vm = makeReviewVm(engine, { selfAuthor: '韩泽伟' })
+  const vm = makeReviewVm(engine, { selfAuthor: '陆知微' })
   await vm.reload()
   const groups = vm.allGroups
   assert.equal(groups.length, 3, '两条连续删除并成一组，再与相接的插入配成一张替换卡')
@@ -75,9 +75,9 @@ test('作者维度：每张卡带 authorKind，四个桶的计数按未筛选全
 
 test('类型标注：格式类修订不再显示成「插入」，并带上引擎给的说明', async () => {
   const engine = makeEngine()
-  const vm = makeReviewVm(engine, { selfAuthor: '韩泽伟' })
+  const vm = makeReviewVm(engine, { selfAuthor: '陆知微' })
   await vm.reload()
-  const fmt = vm.allGroups.find((g) => g.author === '韩泽伟')
+  const fmt = vm.allGroups.find((g) => g.author === '陆知微')
   assert.equal(fmt.typeKey, 'format')
   assert.equal(vm.typeLabel(fmt), 'editor.review.typeFormat')
   assert.equal(fmt.description, '属性已更改')
@@ -89,7 +89,7 @@ test('类型标注：格式类修订不再显示成「插入」，并带上引�
 
 test('理由：位置重叠的批注挂进修订卡，批注列表里也标出已挂载', async () => {
   const engine = makeEngine()
-  const vm = makeReviewVm(engine, { selfAuthor: '韩泽伟' })
+  const vm = makeReviewVm(engine, { selfAuthor: '陆知微' })
   await vm.reload()
   const aiCards = vm.allGroups.filter((g) => g.authorKind === 'ai')
   assert.equal(aiCards.length, 1)
@@ -104,7 +104,7 @@ test('理由：位置重叠的批注挂进修订卡，批注列表里也标出�
 
 test('处置联动：接受一张卡之后，它的理由批注被标记为已解决（不删除）', async () => {
   const engine = makeEngine()
-  const vm = makeReviewVm(engine, { selfAuthor: '韩泽伟' })
+  const vm = makeReviewVm(engine, { selfAuthor: '陆知微' })
   await vm.reload()
   const ai = vm.allGroups.find((g) => g.typeKey === 'replace')
   engine.calls.length = 0
@@ -125,7 +125,7 @@ test('处置联动：接受一张卡之后，它的理由批注被标记为已�
 
 test('处置联动：引擎一条都没命中时不去动批注', async () => {
   const engine = makeEngine()
-  const vm = makeReviewVm(engine, { selfAuthor: '韩泽伟' })
+  const vm = makeReviewVm(engine, { selfAuthor: '陆知微' })
   await vm.reload()
   const ai = vm.allGroups.find((g) => g.typeKey === 'replace')
   const orig = engine.executeCommand.bind(engine)

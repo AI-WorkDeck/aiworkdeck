@@ -52,8 +52,8 @@ class CloudSyncUploadRepushTest {
 
         CloudConnection conn = new CloudConnection();
         conn.setId(1L);
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setDeviceToken("awdt_test");
         when(connections.findById(1L)).thenReturn(Optional.of(conn));
 
@@ -96,7 +96,7 @@ class CloudSyncUploadRepushTest {
         assertEquals(CloudSyncService.UploadStatus.OFFLINE_PENDING, result.status());
         assertTrue(remoteRow.getPendingUpload());
         assertEquals("已同步到这里", remoteRow.getLastSyncSha());
-        verify(repo).fetchFromOrigin(PROJECT, "韩泽伟", "awdt_test");
+        verify(repo).fetchFromOrigin(PROJECT, "陆知微", "awdt_test");
         verify(repo, never()).mergeNoCommit(anyLong(), any(), any(), any(), any());
         verify(repo, times(1)).pushMainlineToOrigin(anyLong(), any(), any());
     }

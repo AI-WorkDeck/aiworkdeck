@@ -30,7 +30,7 @@ function createDemoState() {
   return {
     self: {
       id: 101,
-      displayName: '韩泽伟律师',
+      displayName: '陆知微律师',
       departmentName: '资本市场与并购部',
       role: '管理合伙人 · 利冲委员会主任'
     },
@@ -41,7 +41,7 @@ function createDemoState() {
         title: '澜曜微电子科创板IPO专项法律服务',
         practiceArea: 'CAPITAL_MARKET',
         departmentName: '资本市场与并购部',
-        leadLawyerName: '韩泽伟律师',
+        leadLawyerName: '陆知微律师',
         clientName: '澜曜微电子股份有限公司',
         clientCreditCode: '91110108MA001111XX',
         counterpartyName: '无',
@@ -79,7 +79,7 @@ function createDemoState() {
         intakeId: 2,
         intakeNo: 'LF-2026-0002',
         targetUserId: 101,
-        targetUserName: '韩泽伟律师',
+        targetUserName: '陆知微律师',
         matchedProjectId: 11,
         matchedMatterTitle: '澜曜微电子科创板IPO专项法律服务',
         matchedPartyName: '澜曜微电子股份有限公司',
@@ -149,7 +149,7 @@ function createDemoState() {
       departments: [
         {
           departmentName: '资本市场与并购部',
-          headLawyerName: '韩泽伟律师',
+          headLawyerName: '陆知微律师',
           unitCount: 3,
           activeMatterCount: 5,
           avgWorkloadIndex: 78,
@@ -178,7 +178,7 @@ function createDemoState() {
       ],
       teamLeads: [
         {
-          leadLawyerName: '韩泽伟律师',
+          leadLawyerName: '陆知微律师',
           departmentName: '资本市场与并购部',
           teamSize: 3,
           leadMatterCount: 4,
@@ -193,7 +193,7 @@ function createDemoState() {
       ],
       units: [
         {
-          userName: '韩泽伟律师',
+          userName: '陆知微律师',
           role: '管理合伙人',
           departmentName: '资本市场与并购部',
           leadMatterCount: 4,
@@ -292,7 +292,7 @@ async function mountPanel(options = {}) {
                 result = {
                   riskLevel: params.practiceArea === 'CRIMINAL' && params.feeMode === 'CONTINGENCY' ? 'RED' : 'YELLOW',
                   primaryRuleCode: 'Y1_EXISTING_CLIENT_OTHER_MATTER',
-                  summary: '【YELLOW · Y1_EXISTING_CLIENT_OTHER_MATTER】共命中 1 项利益冲突记录（关联主办：韩泽伟律师）。法规依据：《中华人民共和国律师法》第三十九条、全国律协《律师执业行为规范》第五十一条',
+                  summary: '【YELLOW · Y1_EXISTING_CLIENT_OTHER_MATTER】共命中 1 项利益冲突记录（关联主办：陆知微律师）。法规依据：《中华人民共和国律师法》第三十九条、全国律协《律师执业行为规范》第五十一条',
                   hits: [
                     {
                       ruleCode: 'Y1_EXISTING_CLIENT_OTHER_MATTER',
@@ -301,7 +301,7 @@ async function mountPanel(options = {}) {
                       statutoryCitation: '《律师法》第39条 / 《全国律协执业行为规范》第51条',
                       matchedMatterTitle: '澜曜微电子科创板IPO专项法律服务',
                       matchedPartyName: params.counterpartyName || '澜曜微电子股份有限公司',
-                      handlerUserName: '韩泽伟律师'
+                      handlerUserName: '陆知微律师'
                     }
                   ],
                   feeComplianceWarning: params.feeMode === 'CONTINGENCY' && params.practiceArea === 'CRIMINAL'
@@ -506,7 +506,7 @@ test('1. Handshake init, theme token injection (light & dark), SDK lawfirm helpe
   assert.equal(p.dom.window.document.documentElement.style.getPropertyValue('--awd-accent'), '#9cbe9d');
 
   // Verify self badge and initial overview rendered
-  assert.match(p.$('self-badge').textContent, /韩泽伟律师.*资本市场与并购部/);
+  assert.match(p.$('self-badge').textContent, /陆知微律师.*资本市场与并购部/);
   assert.match(p.$('intake-list').textContent, /LF-2026-0001/);
   assert.match(p.$('intake-list').textContent, /LF-2026-0002/);
   assert.doesNotMatch(p.$('intake-list').textContent, /G0_CLEAR|[A-Z]\d_[A-Z_]+/, 'rule codes stay internal');
@@ -701,12 +701,12 @@ test('5. Rendering the Decision-Maker Dashboard (departments, team leads, units 
   assert.match(deptText, /85\.0% \/ 56\.7%/);
 
   const leadText = p.$('lead-table').textContent;
-  assert.match(leadText, /韩泽伟律师/);
+  assert.match(leadText, /陆知微律师/);
   assert.match(leadText, /95\.0%/);
   assert.match(leadText, /2\.4 小时/);
 
   const unitText = p.$('unit-table').textContent;
-  assert.match(unitText, /韩泽伟律师.*饱和 · 高负荷/);
+  assert.match(unitText, /陆知微律师.*饱和 · 高负荷/);
   assert.match(unitText, /陈静知律师.*超负荷 · 预警分流/);
   assert.match(unitText, /周予安律师.*空闲 · 可优先派案/);
 });

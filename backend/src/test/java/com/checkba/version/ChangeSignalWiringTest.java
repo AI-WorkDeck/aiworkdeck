@@ -56,13 +56,13 @@ class ChangeSignalWiringTest {
     void changeSignalCarriesRealUserNameInsteadOfPlaceholder() {
         User user = new User();
         user.setId(1L);
-        user.setUsername("韩泽伟");
+        user.setUsername("陆知微");
         when(userService.getUserById(1L)).thenReturn(user);
 
         ProjectFile folder = projectFileService.createFolder(7L, null, "新建文件夹二", 1L);
 
         verify(workSessionService, atLeastOnce())
-                .onChangeSignal(eq(7L), eq(1L), eq("韩泽伟"));
+                .onChangeSignal(eq(7L), eq(1L), eq("陆知微"));
         projectFileService.permDelete(folder.getId(), 1L);
     }
 
@@ -75,13 +75,13 @@ class ChangeSignalWiringTest {
         User user = new User();
         user.setId(1L);
         user.setUsername("admin");
-        user.setDisplayName("韩律师");
+        user.setDisplayName("陆律师");
         when(userService.getUserById(1L)).thenReturn(user);
 
         ProjectFile folder = projectFileService.createFolder(7L, null, "新建文件夹四", 1L);
 
         verify(workSessionService, atLeastOnce())
-                .onChangeSignal(eq(7L), eq(1L), eq("韩律师"));
+                .onChangeSignal(eq(7L), eq(1L), eq("陆律师"));
         projectFileService.permDelete(folder.getId(), 1L);
     }
 

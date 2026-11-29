@@ -101,7 +101,7 @@ class MailRouterTest {
     @Test
     @DisplayName("日志脱敏不泄露完整地址")
     void masksAddressForLogging() {
-        assertEquals("h***@gmail.com", SmtpMailGateway.mask("hanzewei@gmail.com"));
+        assertEquals("l***@gmail.com", SmtpMailGateway.mask("luzhiwei@gmail.com"));
         assertEquals("***@qq.com", SmtpMailGateway.mask("a@qq.com"));
         assertEquals("", SmtpMailGateway.mask(null));
     }

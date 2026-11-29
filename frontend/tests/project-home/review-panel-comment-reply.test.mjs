@@ -74,9 +74,9 @@ test('空回复不发命令', async () => {
 
 test('引擎署名：asUser 按登录用户署名；AI 工具面（不带 asUser 或带 __agent）仍署 AI WorkDeck', () => {
   const { replyCommentAuthor } = loadWorkerFunctions(['replyCommentAuthor'])
-  assert.equal(replyCommentAuthor({ asUser: true }, '韩律师', 'AI WorkDeck'), '韩律师')
-  assert.equal(replyCommentAuthor({}, '韩律师', 'AI WorkDeck'), 'AI WorkDeck')
-  assert.equal(replyCommentAuthor({ asUser: true, __agent: true }, '韩律师', 'AI WorkDeck'), 'AI WorkDeck')
+  assert.equal(replyCommentAuthor({ asUser: true }, '陆律师', 'AI WorkDeck'), '陆律师')
+  assert.equal(replyCommentAuthor({}, '陆律师', 'AI WorkDeck'), 'AI WorkDeck')
+  assert.equal(replyCommentAuthor({ asUser: true, __agent: true }, '陆律师', 'AI WorkDeck'), 'AI WorkDeck')
 })
 
 test('zh-CN / en-US 都有回复相关文案', async () => {

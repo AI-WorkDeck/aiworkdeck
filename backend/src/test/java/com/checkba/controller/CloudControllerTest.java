@@ -327,7 +327,7 @@ class CloudControllerTest {
             when(projectMemberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
             var user = new com.checkba.model.entity.User();
             user.setUsername("awd_upoxwcdtg");
-            user.setDisplayName("韩律师");
+            user.setDisplayName("陆律师");
             when(userService.getUserById(USER_ID)).thenReturn(user);
             when(cloudSyncService.updateFromCloud(anyLong(), any(), any()))
                     .thenReturn(new CloudSyncService.UpdateResult(
@@ -335,7 +335,7 @@ class CloudControllerTest {
 
             controller.update(PROJECT_ID, "sess");
 
-            verify(cloudSyncService).updateFromCloud(PROJECT_ID, USER_ID, "韩律师");
+            verify(cloudSyncService).updateFromCloud(PROJECT_ID, USER_ID, "陆律师");
         }
     }
 
@@ -579,7 +579,7 @@ class CloudControllerTest {
             CloudConnection conn = new CloudConnection();
             conn.setId(3L);
             conn.setServerUrl("https://case.aiworkdeck.com");
-            conn.setUsername("awd_hanzewei");
+            conn.setUsername("awd_luzhiwei");
             conn.setDeviceToken("awdt_secret");
             when(officialCloudService.connectOfficial(USER_ID)).thenReturn(conn);
 

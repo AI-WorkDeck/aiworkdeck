@@ -184,7 +184,7 @@ class ProjectRepoServiceTest {
         ProjectRepoService s = svc(root);
         assertFalse(s.isInitialized(7L));
 
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         assertTrue(s.isInitialized(7L));
         assertTrue(Files.isDirectory(root.resolve("repos/project-7.git")));
@@ -215,12 +215,12 @@ class ProjectRepoServiceTest {
         Files.writeString(root.resolve("projects/7/说明.txt"), "占位");
 
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         s.setMaxTrackedFileSizeBytesForTest(Long.MAX_VALUE);
 
         // 51MB，超过体积闸（50MB）——量级对应会议录音/手机端现场影像视频这类文件
         Files.write(root.resolve("projects/7/现场影像.mp4"), new byte[51 * 1024 * 1024]);
-        String sha = s.commitAll(7L, "上传现场影像", "auto", null, "韩泽伟", "hzw@example.com");
+        String sha = s.commitAll(7L, "上传现场影像", "auto", null, "陆知微", "lawyer@example.test");
         assertNotNull(sha);
 
         VersionException e = assertThrows(VersionException.class,
@@ -246,7 +246,7 @@ class ProjectRepoServiceTest {
         Files.writeString(root.resolve("projects/7/合同.txt"), "初稿");
 
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         Path lockFile = s.gitDir(7L).resolve("index.lock");
         Files.createFile(lockFile);
@@ -254,7 +254,7 @@ class ProjectRepoServiceTest {
                 FileTime.from(Instant.now().minus(Duration.ofMinutes(10))));
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        String sha = s.commitAll(7L, "改到二稿", "auto", null, "韩泽伟", "hzw@example.com");
+        String sha = s.commitAll(7L, "改到二稿", "auto", null, "陆知微", "lawyer@example.test");
 
         assertNotNull(sha, "陈旧锁应被识别并清理，提交应该正常成功而不是抛 VersionException");
         assertFalse(Files.exists(lockFile), "陈旧锁清理后不该再留在磁盘上");
@@ -273,7 +273,7 @@ class ProjectRepoServiceTest {
         Files.writeString(root.resolve("projects/7/~$合同.docx"), "word lock");
 
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         java.util.List<String> paths = s.listPaths(7L, "HEAD");
         assertTrue(paths.contains("合同.docx"), "基准：普通文档必须被收录: " + paths);
@@ -283,7 +283,7 @@ class ProjectRepoServiceTest {
 
         // 增量路径：init 之后新出现的锁文件同样不该触发一笔提交
         Files.writeString(root.resolve("projects/7/~$备忘录.docx"), "word lock 2");
-        assertNull(s.commitAll(7L, "自动存档", "auto", null, "韩泽伟", "hzw@example.com"),
+        assertNull(s.commitAll(7L, "自动存档", "auto", null, "陆知微", "lawyer@example.test"),
                 "只有 Office 锁文件变化时不该产生新版本");
     }
 
@@ -299,7 +299,7 @@ class ProjectRepoServiceTest {
         Files.writeString(root.resolve("projects/7/合同.docx"), "正文");
 
         ProjectRepoService s = svc(root);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         Path exclude = s.gitDir(7L).resolve("info").resolve("exclude");
         assertTrue(Files.readString(exclude).contains("~$*"), "init 后应有排除规则");
@@ -321,7 +321,7 @@ class ProjectRepoServiceTest {
 
         // 老仓库补上规则后，锁文件同样不再进历史
         Files.writeString(root.resolve("projects/7/~$合同.docx"), "word lock");
-        assertNull(s.commitAll(7L, "自动存档", "auto", null, "韩泽伟", "hzw@example.com"),
+        assertNull(s.commitAll(7L, "自动存档", "auto", null, "陆知微", "lawyer@example.test"),
                 "补上规则后 Office 锁文件不该产生新版本");
     }
 

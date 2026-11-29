@@ -342,7 +342,7 @@ AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/�
 PR#797 当时只改了 `VersionController`，自动存档（`ProjectFileService.resolveUserName`）、
 自动开启的「初始版本」（`VersionLifecycleService.authorName`）、AI 改纯文本
 （`TextFileEditTools.resolveUserName`）、云端整合/裁决（`CloudController.userName`）四处仍取 username，
-时间线上一半「韩律师」一半 `admin`。**新增任何往版本库写作者名的入口都走这个方法，不要再手写一份。**
+时间线上一半「陆律师」一半 `admin`。**新增任何往版本库写作者名的入口都走这个方法，不要再手写一份。**
 护栏：`ChangeSignalWiringTest`、`VersionAutoEnableAuthorTest`、`TextFileEditToolsTest`、`CloudControllerTest` 各一条。
 **改动信号查不到人时退到项目负责人**（v0.49.0 BUG-59）：诉讼可视化等 AI 路径落盘带占位 userId 10001
 （`AGENT_USER_ID`，库里没有这一行），`ProjectFileService.signalChange` 以前回落泛称「用户」，这一笔成了工作段
@@ -395,8 +395,8 @@ PR#797 当时只改了 `VersionController`，自动存档（`ProjectFileService.
 （dev-board#647，`SelfIdentity.aliases`）：当前展示名、本机 username（那阵子 `signatureName`
 还取用户名）、案件库账号名 `awd_xxx`、官网账户展示名（`AccountService.currentDisplayNameOrNull`，
 字段注入、缺席就少一条别名），外加旧公式邮箱 `{name}@aiworkdeck.local` 的 name 部分。
-理由是真机上同一个人的 6 版新稿跨了三个年代的署名（9 月 10 日前是 `hanzewei`，11 日起是
-「韩泽伟」），只比当前展示名就会把自己的旧署名数成几个同事，顶栏说「韩泽伟等 3 人交了新稿」。
+理由是真机上同一个人的 6 版新稿跨了三个年代的署名（9 月 10 日前是 `luzhiwei`，11 日起是
+「陆知微」），只比当前展示名就会把自己的旧署名数成几个同事，顶栏说「陆知微等 3 人交了新稿」。
 **放宽只作用在「是本人」这一侧**：新域邮箱那一支直接 return，同名的另一个账户不会因为别名多了
 就被认成我；`user-{本机userId}@aiworkdeck.local` 的本地部分**绝不当别名**——「两个不同的人都叫
 `user-1`」正是这套邮箱当初被换掉的病根。「我是谁」是一份 `SelfIdentity` 快照，
@@ -537,7 +537,7 @@ userId，本机 userId 与它毫无关系，所以 `proxyCollabEvents` 外层补
 不值得为它把整个「提交历史」标签页打不开。
 
 **成员的 `accountId` 与前端三级去重**：参与人「2 人」的病根是同一个官网账户在两张表里叫两个名字
-（本机 `hanzewei`，案件库 `awd_hanzewei`），旧去重只比 username 字符串。
+（本机 `luzhiwei`，案件库 `awd_luzhiwei`），旧去重只比 username 字符串。
 两侧 members 现在都带 `accountId`（`ProjectMemberService.accountIdFor(user, callerId)`：
 先查 `account_binding`，查不到且问的就是调用者自己时用本机连着的官网账户——桌面 local-mode 下
 本机用户从不桥接、库里没有他的绑定行）。前端 `frontend/src/utils/mergeMembers.js` 的

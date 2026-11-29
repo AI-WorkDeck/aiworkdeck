@@ -267,7 +267,7 @@ class MergeResolveFileTest {
             VersionException e = assertThrows(VersionException.class, () ->
                     s.sessionSvc.resolveAdopt(MergeScene.PROJECT_ID, draftId,
                             Map.of(DOC, WorkSessionService.Resolution.MERGED),
-                            MergeScene.USER_ID, "韩泽伟"));
+                            MergeScene.USER_ID, "陆知微"));
             assertTrue(e.isUserFacing());
             assertTrue(s.repoSvc.repositoryMerging(MergeScene.PROJECT_ID),
                     "被拒之后仓库必须仍停在待裁决状态，两边分毫无损");
@@ -284,7 +284,7 @@ class MergeResolveFileTest {
                     "adopt", null, null, upload(merged), MergeScene.SESSION);
 
             WorkSessionService.AdoptOutcome r = s.sessionSvc.resolveAdopt(MergeScene.PROJECT_ID, draftId,
-                    Map.of(DOC, WorkSessionService.Resolution.MERGED), MergeScene.USER_ID, "韩泽伟");
+                    Map.of(DOC, WorkSessionService.Resolution.MERGED), MergeScene.USER_ID, "陆知微");
 
             assertTrue(r.success());
             VersionEntry head = s.repoSvc.log(MergeScene.PROJECT_ID, "HEAD", 1).get(0);
@@ -307,7 +307,7 @@ class MergeResolveFileTest {
                     "session-end", null, null, upload(merged), MergeScene.SESSION);
 
             s.sessionSvc.resolveSessionEnd(MergeScene.PROJECT_ID, sessionId,
-                    Map.of(DOC, WorkSessionService.Resolution.MERGED), MergeScene.USER_ID, "韩泽伟");
+                    Map.of(DOC, WorkSessionService.Resolution.MERGED), MergeScene.USER_ID, "陆知微");
 
             VersionEntry head = s.repoSvc.log(MergeScene.PROJECT_ID, "HEAD", 1).get(0);
             assertEquals("session-end", head.mergeContext());

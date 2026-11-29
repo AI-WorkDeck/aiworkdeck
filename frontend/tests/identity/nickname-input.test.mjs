@@ -17,16 +17,16 @@ const PANEL = readFileSync(
   path.resolve(HERE, '../../src/components/userprofile/PersonalSettingsPanel.vue'), 'utf8')
 
 test('事件带了值就用事件的值（v-model 节流期内它才是最新的）', () => {
-  assert.equal(submittedInputValue({ detail: { value: '韩律师二' } }, '韩律师'), '韩律师二')
+  assert.equal(submittedInputValue({ detail: { value: '陆律师二' } }, '陆律师'), '陆律师二')
   // 用户把框清空后回车：空串也是事件的真值，不能回落成旧值
-  assert.equal(submittedInputValue({ detail: { value: '' } }, '韩律师'), '')
+  assert.equal(submittedInputValue({ detail: { value: '' } }, '陆律师'), '')
 })
 
 test('没有事件或事件不带字符串值 → 回落 v-model 的值', () => {
-  assert.equal(submittedInputValue(undefined, '韩律师'), '韩律师')
-  assert.equal(submittedInputValue({}, '韩律师'), '韩律师')
-  assert.equal(submittedInputValue({ detail: {} }, '韩律师'), '韩律师')
-  assert.equal(submittedInputValue({ detail: { value: 3 } }, '韩律师'), '韩律师')
+  assert.equal(submittedInputValue(undefined, '陆律师'), '陆律师')
+  assert.equal(submittedInputValue({}, '陆律师'), '陆律师')
+  assert.equal(submittedInputValue({ detail: {} }, '陆律师'), '陆律师')
+  assert.equal(submittedInputValue({ detail: { value: 3 } }, '陆律师'), '陆律师')
 })
 
 function methodBody(src, marker) {

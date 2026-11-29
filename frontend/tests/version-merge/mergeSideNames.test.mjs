@@ -22,8 +22,8 @@ import { resolveMergeSideNames } from '../../src/utils/mergeSideNames.js'
 const t = (key, params) => (params === undefined ? key : `${key}(${JSON.stringify(params)})`)
 
 const bothMe = {
-  main: { authorName: '韩泽伟', self: true },
-  other: { authorName: '韩泽伟', self: true },
+  main: { authorName: '陆知微', self: true },
+  other: { authorName: '陆知微', self: true },
 }
 
 test('采纳语境两侧是同一个人：称呼退到主线与稿名，不再两边都叫「你」', () => {
@@ -50,13 +50,13 @@ test('没有稿名时退回这一稿的通称，仍然与主线分得开', () =>
 
 test('两个人时一个字都不变：本人说「你」、对方说展示名，署名仍是真名', () => {
   const n = resolveMergeSideNames(t, {
-    main: { authorName: '韩泽伟', self: true },
+    main: { authorName: '陆知微', self: true },
     other: { authorName: '律师乙', self: false },
   }, { mode: 'adopt', draftName: '试验稿' })
   assert.equal(n.main, 'version.actorYou')
   assert.equal(n.other, '律师乙')
   assert.equal(n.byPerson, true)
-  assert.equal(n.mainKey, '韩泽伟', '引擎署名必须还是真名，否则修订作者归类跟着变')
+  assert.equal(n.mainKey, '陆知微', '引擎署名必须还是真名，否则修订作者归类跟着变')
   assert.equal(n.otherKey, '律师乙')
 })
 

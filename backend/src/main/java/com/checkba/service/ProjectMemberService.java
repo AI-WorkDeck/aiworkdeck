@@ -410,8 +410,8 @@ public class ProjectMemberService {
     /**
      * 这个人的官网账户 id（spec 2026-09-14 §2.6）；不知道就回 null。
      *
-     * <p>参与人「2 人」的病根：本机成员表里的 {@code hanzewei} 与案件库成员表里的
-     * {@code awd_hanzewei} 是同一个官网账户，前端按用户名字符串去重所以显示两次。
+     * <p>参与人「2 人」的病根：本机成员表里的 {@code luzhiwei} 与案件库成员表里的
+     * {@code awd_luzhiwei} 是同一个官网账户，前端按用户名字符串去重所以显示两次。
      * 账户 id 是两边唯一对得上的键，两侧的 members 都带上它，去重才有依据。
      *
      * <p>取法两级：{@code account_binding}（案件库侧每个人都桥接过，本机侧的同事也是

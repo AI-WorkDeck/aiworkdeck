@@ -89,7 +89,7 @@ class GitHttpProtocolTest {
     private void seedProject(long projectId) throws Exception {
         Files.createDirectories(root.resolve("projects/" + projectId));
         Files.writeString(root.resolve("projects/" + projectId + "/合同.txt"), "初稿");
-        repoService.init(projectId, "韩泽伟", "hzw@example.com");
+        repoService.init(projectId, "陆知微", "lawyer@example.test");
         seedMembership(projectId);
     }
 

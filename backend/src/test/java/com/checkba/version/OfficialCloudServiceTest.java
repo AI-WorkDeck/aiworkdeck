@@ -99,7 +99,7 @@ class OfficialCloudServiceTest {
         lastBody = null;
         httpCalls = 0;
         canned = "{\"code\":0,\"data\":{\"token\":\"awdt_first\",\"userId\":9,"
-                + "\"username\":\"awd_hanzewei\",\"displayName\":\"韩泽伟\",\"tokenId\":31}}";
+                + "\"username\":\"awd_luzhiwei\",\"displayName\":\"陆知微\",\"tokenId\":31}}";
     }
 
     private OfficialCloudService service(String configured, String accountBaseUrl) {
@@ -158,7 +158,7 @@ class OfficialCloudServiceTest {
         assertTrue(lastBody.contains("awdk_abc"), "桥接必须把本机 Key 带上去: " + lastBody);
         assertEquals(OFFICIAL, conn.getServerUrl());
         assertEquals(ME, conn.getUserId());
-        assertEquals("awd_hanzewei", conn.getUsername());
+        assertEquals("awd_luzhiwei", conn.getUsername());
         assertEquals("awdt_first", conn.getDeviceToken());
         assertEquals(31L, conn.getTokenId());
         assertEquals("fp-1", conn.getAccountFingerprint());
@@ -209,7 +209,7 @@ class OfficialCloudServiceTest {
         OfficialCloudService svc = mainland();
         CloudConnection first = svc.connectOfficial(ME);
         canned = "{\"code\":0,\"data\":{\"token\":\"awdt_second\",\"userId\":9,"
-                + "\"username\":\"awd_hanzewei\",\"displayName\":\"韩泽伟\",\"tokenId\":32}}";
+                + "\"username\":\"awd_luzhiwei\",\"displayName\":\"陆知微\",\"tokenId\":32}}";
 
         CloudConnection again = svc.reconnectOfficial(ME);
 
@@ -325,7 +325,7 @@ class OfficialCloudServiceTest {
 
         Map<String, Object> after = svc.status(ME);
         assertEquals(Boolean.TRUE, after.get("connected"));
-        assertEquals("awd_hanzewei", after.get("username"));
+        assertEquals("awd_luzhiwei", after.get("username"));
     }
 
     /** status 绝不能把设备令牌带出去（同 CloudController.connectionListItem 的纪律）。 */
@@ -415,7 +415,7 @@ class OfficialCloudServiceTest {
 
     private void renamedOnCase(String displayName) {
         canned = "{\"code\":0,\"data\":{\"token\":\"awdt_second\",\"userId\":9,"
-                + "\"username\":\"awd_hanzewei\",\"displayName\":\"" + displayName + "\",\"tokenId\":32}}";
+                + "\"username\":\"awd_luzhiwei\",\"displayName\":\"" + displayName + "\",\"tokenId\":32}}";
     }
 
     @Test
@@ -423,14 +423,14 @@ class OfficialCloudServiceTest {
         connectedAccount("awdk_abc", "fp-1");
         OfficialCloudService svc = mainland();
         CloudConnection conn = svc.connectOfficial(ME);
-        renamedOnCase("韩律师");
+        renamedOnCase("陆律师");
 
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        svc.refreshDisplayName(ME, "韩律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        svc.refreshDisplayName(ME, "陆律师");
 
         assertEquals(2, httpCalls, "展示名变了要重桥一次，案件库那边才会刷新");
         assertEquals(1, rows.size(), "就地重桥，不留第二条连接");
-        assertEquals("韩律师", conn.getDisplayName());
+        assertEquals("陆律师", conn.getDisplayName());
         // 问题 126：改名不换令牌——令牌参与已入库案卷的 awdCloudScope 指纹，换了就全卡在「请明确重新连接」。
         // 案件库那边的展示名靠这次桥接刷新，新换出的那枚令牌用不上，当场撤掉。
         assertEquals("awdt_first", conn.getDeviceToken());
@@ -466,14 +466,14 @@ class OfficialCloudServiceTest {
                 reconnected.setTokenId(77L);
                 rows.put(conn.getId(), reconnected);
                 return "{\"code\":0,\"data\":{\"token\":\"awdt_second\",\"userId\":9,"
-                        + "\"username\":\"awd_hanzewei\",\"displayName\":\"韩律师\",\"tokenId\":32}}";
+                        + "\"username\":\"awd_luzhiwei\",\"displayName\":\"陆律师\",\"tokenId\":32}}";
             }
         };
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        svc.refreshDisplayName(ME, "韩律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        svc.refreshDisplayName(ME, "陆律师");
 
         CloudConnection after = rows.get(conn.getId());
-        assertEquals("韩律师", after.getDisplayName());
+        assertEquals("陆律师", after.getDisplayName());
         assertEquals("awdt_reconnected", after.getDeviceToken(), "改名刷新不能把重连换出的新令牌改回旧令牌");
         assertEquals(77L, after.getTokenId());
     }
@@ -484,8 +484,8 @@ class OfficialCloudServiceTest {
         OfficialCloudService svc = mainland();
         svc.connectOfficial(ME);
 
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩泽伟");
-        svc.refreshDisplayName(ME, "韩泽伟");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆知微");
+        svc.refreshDisplayName(ME, "陆知微");
 
         assertEquals(1, httpCalls);
         verify(cloudSyncService, never()).revokeRemoteToken(any(), any(), any());
@@ -497,21 +497,21 @@ class OfficialCloudServiceTest {
         connectedAccount("awdk_abc", "fp-1");
         OfficialCloudService svc = mainland();
         CloudConnection conn = svc.connectOfficial(ME);
-        renamedOnCase("韩泽伟");
+        renamedOnCase("陆知微");
 
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        svc.refreshDisplayName(ME, "韩律师");
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        svc.refreshDisplayName(ME, "韩律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        svc.refreshDisplayName(ME, "陆律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        svc.refreshDisplayName(ME, "陆律师");
 
         assertEquals(2, httpCalls);
-        assertEquals("韩律师", conn.getDisplayName(), "本机合并署名以官网为准");
+        assertEquals("陆律师", conn.getDisplayName(), "本机合并署名以官网为准");
     }
 
     @Test
     void withoutAnOfficialConnectionThereIsNothingToRefresh() {
         connectedAccount("awdk_abc", "fp-1");
-        mainland().refreshDisplayName(ME, "韩律师");
+        mainland().refreshDisplayName(ME, "陆律师");
         assertEquals(0, httpCalls);
     }
 
@@ -522,10 +522,10 @@ class OfficialCloudServiceTest {
         CloudConnection conn = svc.connectOfficial(ME);
         canned = "{\"code\":1,\"message\":\"限速\"}";
 
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        assertDoesNotThrow(() -> svc.refreshDisplayName(ME, "韩律师"));
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        assertDoesNotThrow(() -> svc.refreshDisplayName(ME, "陆律师"));
         assertEquals("awdt_first", conn.getDeviceToken());
-        assertEquals("韩泽伟", conn.getDisplayName());
+        assertEquals("陆知微", conn.getDisplayName());
         verify(cloudSyncService, never()).revokeRemoteToken(any(), any(), any());
     }
 
@@ -534,11 +534,11 @@ class OfficialCloudServiceTest {
         connectedAccount("awdk_abc", "fp-1");
         OfficialCloudService svc = mainland();
         svc.connectOfficial(ME);
-        renamedOnCase("韩律师");
+        renamedOnCase("陆律师");
 
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
         svc.onDisplayNameSynced(
-                new com.checkba.service.account.AccountIdentitySync.DisplayNameSynced(ME, "韩律师"));
+                new com.checkba.service.account.AccountIdentitySync.DisplayNameSynced(ME, "陆律师"));
 
         assertEquals(2, httpCalls);
     }
@@ -559,12 +559,12 @@ class OfficialCloudServiceTest {
         var config = new org.eclipse.jgit.storage.file.FileBasedConfig(temp.resolve("config").toFile(), org.eclipse.jgit.util.FS.DETECTED);
         fence.bindConfig(config, repo, conn.getUsername(), conn.getDeviceToken());
 
-        renamedOnCase("韩律师");
-        when(accountService.currentDisplayNameOrNull()).thenReturn("韩律师");
-        svc.refreshDisplayName(ME, "韩律师");
+        renamedOnCase("陆律师");
+        when(accountService.currentDisplayNameOrNull()).thenReturn("陆律师");
+        svc.refreshDisplayName(ME, "陆律师");
 
         CloudConnection after = rows.get(conn.getId());
-        assertEquals("韩律师", after.getDisplayName());
+        assertEquals("陆律师", after.getDisplayName());
         assertEquals("4", fence.verifyConfig(config, repo, after.getUsername(), after.getDeviceToken()).get("X-Cloud-Epoch"),
                 "同一账户改个名，已入库案卷的后台同步不能被写门禁拦下");
 

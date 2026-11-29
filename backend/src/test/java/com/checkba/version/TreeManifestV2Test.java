@@ -76,13 +76,13 @@ class TreeManifestV2Test {
         });
 
         UserRepository userRepo = mock(UserRepository.class);
-        User zewei = new User();
-        zewei.setId(1L);
-        zewei.setUsername("hanzewei");
+        User zhiwei = new User();
+        zhiwei.setId(1L);
+        zhiwei.setUsername("luzhiwei");
         when(userRepo.findByUsername(anyString())).thenAnswer(inv ->
-                "hanzewei".equals(inv.getArgument(0)) ? Optional.of(zewei) : Optional.empty());
+                "luzhiwei".equals(inv.getArgument(0)) ? Optional.of(zhiwei) : Optional.empty());
         when(userRepo.findById(anyLong())).thenAnswer(inv ->
-                Long.valueOf(1L).equals(inv.getArgument(0)) ? Optional.of(zewei) : Optional.empty());
+                Long.valueOf(1L).equals(inv.getArgument(0)) ? Optional.of(zhiwei) : Optional.empty());
 
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         Project p9 = new Project();
@@ -129,7 +129,7 @@ class TreeManifestV2Test {
         assertEquals("合同/股权协议.docx", child.relPath());   // 前缀已剥
         assertNull(child.id());                                 // 本地 id 不出仓
         assertNull(child.filePath());
-        assertEquals("hanzewei", child.author());
+        assertEquals("luzhiwei", child.author());
         TreeManifest.Node parent = m.nodes().stream()
                 .filter(TreeManifest.Node::isFolder).findFirst().orElseThrow();
         assertEquals(parent.uid(), child.parentUid());

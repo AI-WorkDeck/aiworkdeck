@@ -85,14 +85,14 @@ class AccountControllerProfileTest {
     @Test
     @DisplayName("PUT /profile：出站改昵称，成功后把新名字同步到本机行")
     void putProfileForwardsAndSyncs() {
-        when(accountService.updateDisplayName("韩泽伟"))
-                .thenReturn(Map.of("displayName", "韩泽伟"));
+        when(accountService.updateDisplayName("陆知微"))
+                .thenReturn(Map.of("displayName", "陆知微"));
 
-        Map<String, Object> data = data(controller.updateProfile(Map.of("displayName", "韩泽伟"), null));
+        Map<String, Object> data = data(controller.updateProfile(Map.of("displayName", "陆知微"), null));
 
-        assertEquals("韩泽伟", data.get("displayName"));
-        verify(accountService).updateDisplayName("韩泽伟");
-        verify(identitySync).applyDisplayName("韩泽伟");
+        assertEquals("陆知微", data.get("displayName"));
+        verify(accountService).updateDisplayName("陆知微");
+        verify(identitySync).applyDisplayName("陆知微");
     }
 
     @Test

@@ -144,7 +144,7 @@ class GitHttpProtocolTest {
     private void seedProject(long projectId) throws Exception {
         Files.createDirectories(root.resolve("projects/" + projectId));
         Files.writeString(root.resolve("projects/" + projectId + "/合同.txt"), "初稿");
-        repoService.init(projectId, "韩泽伟", "hzw@example.com");
+        repoService.init(projectId, "陆知微", "lawyer@example.test");
     }
 
     @Test
@@ -989,13 +989,13 @@ class TreeManifestV2Test {
         });
 
         UserRepository userRepo = mock(UserRepository.class);
-        User zewei = new User();
-        zewei.setId(1L);
-        zewei.setUsername("hanzewei");
+        User zhiwei = new User();
+        zhiwei.setId(1L);
+        zhiwei.setUsername("luzhiwei");
         when(userRepo.findByUsername(anyString())).thenAnswer(inv ->
-                "hanzewei".equals(inv.getArgument(0)) ? Optional.of(zewei) : Optional.empty());
+                "luzhiwei".equals(inv.getArgument(0)) ? Optional.of(zhiwei) : Optional.empty());
         when(userRepo.findById(anyLong())).thenAnswer(inv ->
-                Long.valueOf(1L).equals(inv.getArgument(0)) ? Optional.of(zewei) : Optional.empty());
+                Long.valueOf(1L).equals(inv.getArgument(0)) ? Optional.of(zhiwei) : Optional.empty());
 
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         Project p9 = new Project();
@@ -1042,7 +1042,7 @@ class TreeManifestV2Test {
         assertEquals("合同/股权协议.docx", child.relPath());   // 前缀已剥
         assertNull(child.id());                                 // 本地 id 不出仓
         assertNull(child.filePath());
-        assertEquals("hanzewei", child.author());
+        assertEquals("luzhiwei", child.author());
         TreeManifest.Node parent = m.nodes().stream()
                 .filter(TreeManifest.Node::isFolder).findFirst().orElseThrow();
         assertEquals(parent.uid(), child.parentUid());
@@ -1345,7 +1345,7 @@ class ProjectRepoRemoteTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(props);
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
         return s;
     }
 
@@ -1387,7 +1387,7 @@ class ProjectRepoRemoteTest {
 
         // 本地也前进一步 → 推送分叉，应被拒而非抛异常
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        s.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        s.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         ProjectRepoService.PushOutcome out = s.pushMainlineToOrigin(7L, "u", "t");
         assertFalse(out.pushed());
         assertTrue(out.rejected());
@@ -1588,7 +1588,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         f.setIsDeleted(false);
         f.setCreatedAt(LocalDateTime.now());
         fileRepository.save(f);
-        sessionService.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        sessionService.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
         return token;
     }
 
@@ -1852,7 +1852,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         writeAndCommit("我的文件.txt", "我的内容");      // 工作段里改不相干的文件
         advanceMasterFromPeer(peer, "同事的第二稿");
         WorkSessionService.SessionEndResult r =
-                svc.endSession(7L, 1L, "韩泽伟", "两不相干");
+                svc.endSession(7L, 1L, "陆知微", "两不相干");
         assertNull(r.conflict());
         assertNotNull(r.sha());
         // 双亲合并提交、两侧内容都在、清单同提交（地雷 #21 口径）
@@ -1870,7 +1870,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         writeAndCommit("合同.txt", "我这边的第二稿");     // 与同事改同一文件 → 冲突
         advanceMasterFromPeer(peer, "同事的第二稿");
         WorkSessionService.SessionEndResult r =
-                svc.endSession(7L, 1L, "韩泽伟", "撞车的工作");
+                svc.endSession(7L, 1L, "陆知微", "撞车的工作");
         assertNull(r.sha());
         assertNotNull(r.conflict());
         assertTrue(r.conflict().conflictingPaths().contains("合同.txt"));
@@ -1879,7 +1879,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 
         WorkSessionService.SessionEndResult done = svc.resolveSessionEnd(7L,
                 r.conflict().sessionId(),
-                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
         assertNotNull(done.sha());
         assertFalse(repoSvc.repositoryMerging(7L));
         assertEquals(WorkSession.Status.MERGED, sessionOf(r.conflict().sessionId()).getStatus());
@@ -1895,7 +1895,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         enableAndStartSession();
         writeAndCommit("合同.txt", "我这边的第二稿");
         advanceMasterFromPeer(peer, "同事的第二稿");
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "撞车的工作");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "撞车的工作");
         assertNotNull(r.conflict());
 
         String notice = svc.abortSessionEnd(7L);
@@ -1909,7 +1909,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
     }
 ```
 
-（helper：`enableAndStartSession()` = `svc.enableVersionRecording(7L,...)` + `svc.onChangeSignal(7L, 1L, "韩泽伟")` + `svc.commitNow(...)`；`writeAndCommit` = 写盘 + `commitNow`；`sessionOf(id)` 从桩 sessionRepo 的 HashMap 里取。）
+（helper：`enableAndStartSession()` = `svc.enableVersionRecording(7L,...)` + `svc.onChangeSignal(7L, 1L, "陆知微")` + `svc.commitNow(...)`；`writeAndCommit` = 写盘 + `commitNow`；`sessionOf(id)` 从桩 sessionRepo 的 HashMap 里取。）
 
 - [ ] **Step 2: 跑测试确认失败**
 
@@ -2185,9 +2185,9 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
     void connectStoresTokenFromServerResponse() {
         cannedResponse = """
                 {"code":0,"data":{"tokenId":1,"token":"awdt_abc","userId":5,
-                "username":"hanzewei","displayName":"韩泽伟"}}
+                "username":"luzhiwei","displayName":"陆知微"}}
                 """;
-        CloudConnection conn = cloud.connect("http://server:9696", "hanzewei", "pw", "MacBook");
+        CloudConnection conn = cloud.connect("http://server:9696", "luzhiwei", "pw", "MacBook");
         assertEquals("awdt_abc", conn.getDeviceToken());
         assertTrue(lastHttpUrl.endsWith("/api/auth/device-token"));
     }
@@ -2207,7 +2207,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         cloud.uploadToCloud(7L, false);
         advanceBareRemoteFromPeer("同事的第二稿");   // helper 同 ProjectRepoRemoteTest
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, false);
         assertEquals(CloudSyncService.UploadStatus.REMOTE_AHEAD, r.status());
         assertTrue(remoteRowOf(7L).getPendingUpload());
@@ -2225,11 +2225,11 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
 
     @Test
     void endSessionPublishesMainlineMergedEvent() throws Exception {
-        svc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "改一笔");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
-        svc.endSession(7L, 1L, "韩泽伟", "一段工作");
+        svc.commitNow(7L, 1L, "陆知微", null);
+        svc.endSession(7L, 1L, "陆知微", "一段工作");
         assertTrue(publishedEvents.stream().anyMatch(e ->
                 e instanceof WorkSessionService.MainlineMergedEvent m && m.projectId() == 7L));
     }
@@ -2476,7 +2476,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         linkToBareRemote(7L);
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事新增.txt", "内容");   // peer：加文件 + tree.json 添 v2 节点 + push
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
         assertEquals("内容", Files.readString(root.resolve("projects/7/同事新增.txt")));
         assertTrue(dbRowsOf(7L).stream().anyMatch(f -> "同事新增.txt".equals(f.getName())));
@@ -2489,8 +2489,8 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
         // 双亲合并 + 两侧都在 + 已自动重推（远端 tip == 本地 tip）
         assertEquals(2, repoSvc.log(7L, "master", 5).get(0).parents().size());
@@ -2504,13 +2504,13 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         cloud.uploadToCloud(7L, false);
         advancePeerRewriting("合同.txt", "云端的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
-        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "韩泽伟");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.CONFLICT, r.status());
         assertTrue(repoSvc.repositoryMerging(7L));
 
         CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
-                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "韩泽伟");
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status());
         assertFalse(repoSvc.repositoryMerging(7L));
         assertEquals("我的第二稿", Files.readString(root.resolve("projects/7/合同.txt"))); // MAIN=ours 缺省内容
@@ -2533,10 +2533,10 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
     @Test
     void updateIsRefusedDuringActiveSession() throws Exception {
         linkToBareRemote(7L);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.commitNow(7L, 1L, "陆知微", null);
         VersionException e = assertThrows(VersionException.class,
-                () -> cloud.updateFromCloud(7L, 1L, "韩泽伟"));
+                () -> cloud.updateFromCloud(7L, 1L, "陆知微"));
         assertTrue(e.isUserFacing());
     }
 
@@ -2546,7 +2546,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
         cloud.uploadToCloud(7L, false);
         advancePeerWithNewFile("同事的.txt", "同事内容");
         Files.writeString(root.resolve("projects/7/我的.txt"), "我的内容");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, false);
         assertEquals(CloudSyncService.UploadStatus.UPLOADED, r.status()); // 合并后重推成功
         assertEquals(repoSvc.resolveRef(7L, "master"), remoteMasterShaOfBare());

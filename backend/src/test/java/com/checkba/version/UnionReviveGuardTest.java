@@ -62,7 +62,7 @@ class UnionReviveGuardTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
         try (var r = repoSvc.open(7L)) {
             BareHub.quiesceAutoGc(r); // peer 直推本地仓库，见 BareHub 类注释
         }
@@ -138,8 +138,8 @@ class UnionReviveGuardTest {
 
     /** 主线上完整走一段工作：隐式开段 → 收尾提交 → 合并回主线（结束后没有 ACTIVE 工作段）。 */
     private void mainlineWork(String title) {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        svc.endSession(7L, 1L, "韩泽伟", title);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        svc.endSession(7L, 1L, "陆知微", title);
     }
 
     /** 工作段开着的时候，用 peer 仓库把服务端 master 推进一步——只碰不相干的文件。 */
@@ -175,15 +175,15 @@ class UnionReviveGuardTest {
         db.put(501L, file(501L, "合同.txt"));
         mainlineWork("起点"); // 建一个带清单的「起点」提交，充当后面真三方合并的基线
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟"); // 开一段新工作，从「起点」分叉
+        svc.onChangeSignal(7L, 1L, "陆知微"); // 开一段新工作，从「起点」分叉
         db.get(501L).setIsDeleted(true);      // 亲手把《合同》软删进回收站
-        assertNotNull(svc.commitNow(7L, 1L, "韩泽伟", null), "前置：软删除要真的落一笔存档");
+        assertNotNull(svc.commitNow(7L, 1L, "陆知微", null), "前置：软删除要真的落一笔存档");
 
         // peer 在这期间推进了 master，但只碰不相干的文件——从基线到 peer tip，
         // 《合同》的清单状态原封不动，一直是 active（peer 根本没有「救回」它这个动作）。
         advanceMasterFromPeer(peer, "不相干.txt", "同事的工作");
 
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "软删的这段工作");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "软删的这段工作");
 
         assertNull(r.conflict(), "前置：不该有内容冲突（两边没有碰同一份用户文件）");
         assertNotNull(r.sha(), "前置：真合并必须成功落一笔");
@@ -231,18 +231,18 @@ class UnionReviveGuardTest {
         mainlineWork("起点");
 
         WorkSessionService.DraftCreateResult created =
-                svc.createDraft(7L, null, "试验稿", 1L, "韩泽伟");
+                svc.createDraft(7L, null, "试验稿", 1L, "陆知微");
         long draftId = created.draft().getId();
 
         write("附件.txt", "稿上新增");
         db.put(502L, file(502L, "附件.txt"));
-        svc.commitNow(7L, 1L, "韩泽伟", "稿上新增");
+        svc.commitNow(7L, 1L, "陆知微", "稿上新增");
 
-        svc.switchToMainline(7L, 1L, "韩泽伟");
+        svc.switchToMainline(7L, 1L, "陆知微");
         assertTrue(db.get(502L).getIsDeleted(),
                 "前置：回到主线后，稿新增文件的行被清单同步机械判成回收站状态");
 
-        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "韩泽伟");
+        WorkSessionService.AdoptOutcome r = svc.adoptDraft(7L, draftId, 1L, "陆知微");
 
         assertTrue(r.success());
         assertTrue(r.conflictingPaths().isEmpty());

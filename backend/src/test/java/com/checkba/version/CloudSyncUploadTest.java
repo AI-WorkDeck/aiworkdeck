@@ -75,7 +75,7 @@ class CloudSyncUploadTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
         try (var r = repoSvc.open(7L)) {
             BareHub.quiesceAutoGc(r); // 本地仓库后面要做多次 fetch/push，见 BareHub 类注释
         }
@@ -195,8 +195,8 @@ class CloudSyncUploadTest {
         repoSvc.setRemoteOrigin(projectId, url);
         CloudConnection conn = new CloudConnection();
         conn.setServerUrl("http://server:9696");
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setDeviceToken("awdt_test");
         conn.setCreatedAt(LocalDateTime.now());
         conn = cloudConnRepo.save(conn);
@@ -241,9 +241,9 @@ class CloudSyncUploadTest {
     void connectStoresTokenFromServerResponse() {
         cannedResponse = """
                 {"code":0,"data":{"tokenId":1,"token":"awdt_abc","userId":5,
-                "username":"hanzewei","displayName":"韩泽伟"}}
+                "username":"luzhiwei","displayName":"陆知微"}}
                 """;
-        CloudConnection conn = cloud.connect("http://server:9696", "hanzewei", "pw", "MacBook", 1L);
+        CloudConnection conn = cloud.connect("http://server:9696", "luzhiwei", "pw", "MacBook", 1L);
         assertEquals("awdt_abc", conn.getDeviceToken());
         assertTrue(lastHttpUrl.endsWith("/api/auth/device-token"));
     }
@@ -277,10 +277,10 @@ class CloudSyncUploadTest {
 
     /** 造一段没收尾的活：改动落在工作段分支上，主线一动没动。 */
     private void openWorkSessionWithUncommittedVersion() throws Exception {
-        svc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "还没结束工作的改动");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.commitNow(7L, 1L, "陆知微", null);
         assertTrue(svc.activeSession(7L).isPresent(), "前提不成立：此刻应当有一段没收尾的活");
     }
 
@@ -375,7 +375,7 @@ class CloudSyncUploadTest {
         cloud.uploadToCloud(7L, false);
         advanceBareRemoteFromPeer("同事的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, false);
         assertEquals(CloudSyncService.UploadStatus.CONFLICT, r.status());
         assertTrue(repoSvc.repositoryMerging(7L));
@@ -394,7 +394,7 @@ class CloudSyncUploadTest {
         cloud.uploadToCloud(7L, false);
         advanceBareRemoteFromPeer("同事的第二稿");
         Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
-        repoSvc.commitAll(7L, "我的修改", "auto", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
         String masterBefore = repoSvc.resolveRef(7L, "master");
         String originBefore = repoSvc.originMasterSha(7L);
         String headBefore = repoSvc.resolveRef(7L, "HEAD");
@@ -427,9 +427,9 @@ class CloudSyncUploadTest {
     void disconnectRevokesRemoteTokenWithRealIdAndAuthHeader() {
         cannedResponse = """
                 {"code":0,"data":{"tokenId":42,"token":"awdt_xyz","userId":5,
-                "username":"hanzewei","displayName":"韩泽伟"}}
+                "username":"luzhiwei","displayName":"陆知微"}}
                 """;
-        CloudConnection conn = cloud.connect("http://server:9696", "hanzewei", "pw", "MacBook", 1L);
+        CloudConnection conn = cloud.connect("http://server:9696", "luzhiwei", "pw", "MacBook", 1L);
 
         ProjectRemote remote = new ProjectRemote();
         remote.setProjectId(7L);
@@ -453,8 +453,8 @@ class CloudSyncUploadTest {
     void disconnectWithoutTokenIdSkipsRemoteRevokeButDeletesLocally() {
         CloudConnection conn = new CloudConnection();
         conn.setServerUrl("http://server:9696");
-        conn.setUsername("韩泽伟");
-        conn.setDisplayName("韩泽伟");
+        conn.setUsername("陆知微");
+        conn.setDisplayName("陆知微");
         conn.setUserId(1L);
         conn.setDeviceToken("awdt_notoken");
         conn.setTokenId(null);
@@ -478,11 +478,11 @@ class CloudSyncUploadTest {
 
     @Test
     void endSessionPublishesMainlineMergedEvent() throws Exception {
-        svc.enableVersionRecording(7L, "韩泽伟", "hzw@example.com");
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.enableVersionRecording(7L, "陆知微", "lawyer@example.test");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "改一笔");
-        svc.commitNow(7L, 1L, "韩泽伟", null);
-        svc.endSession(7L, 1L, "韩泽伟", "一段工作");
+        svc.commitNow(7L, 1L, "陆知微", null);
+        svc.endSession(7L, 1L, "陆知微", "一段工作");
         assertTrue(publishedEvents.stream().anyMatch(e ->
                 e instanceof WorkSessionService.MainlineMergedEvent m && m.projectId() == 7L));
     }

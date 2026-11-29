@@ -111,7 +111,7 @@ class InternalRefControllerTest {
         Path file = root.resolve("projects").resolve(String.valueOf(projectId)).resolve(relPath);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
-        repo.init(projectId, "韩泽伟", "hzw@example.com");
+        repo.init(projectId, "陆知微", "lawyer@example.test");
     }
 
     private void boundTo(String externalAccountId, Long userId) {

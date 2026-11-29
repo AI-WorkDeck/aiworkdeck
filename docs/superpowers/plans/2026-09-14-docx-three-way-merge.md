@@ -216,7 +216,7 @@ Modify `LibreOfficeEditor.vue`（光标条 + 数据拉取）、`ReviewPanel.vue`
 **Produces（纯函数，不 import）:**
 ```js
 alignProvenance(units, engineParagraphs) -> Map<engineIndex, unit|null>       // units 用 textHash（sha256 hex of norm，前端同样归一后哈希）与引擎段落 norm 做 LCS
-provenanceLabel(t, unit, {selfLabel}) -> '韩泽伟 · 9 月 13 日 · 核对注册资本' | '你 · …' | '自动存档 · …' | '本机未保存的改动' | '更早的版本'
+provenanceLabel(t, unit, {selfLabel}) -> '陆知微 · 9 月 13 日 · 核对注册资本' | '你 · …' | '自动存档 · …' | '本机未保存的改动' | '更早的版本'
 historyMergeLines(t, entry, names) -> [{text, more}]   // 按 mergeContext 翻译 M/T：cloud→你/案件库那边；session-end→同事/你；adopt→主线/这一稿；缺席用旧文案
 ```
 光标条：`sel_changed` + 既有聚焦轮询 → `get_review_context` → 映射 → 显示；点击 `openCommitHistoryTab({focusSha})`；保存落版后重拉。

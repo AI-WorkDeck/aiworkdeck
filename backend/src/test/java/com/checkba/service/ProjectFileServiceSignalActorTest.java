@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * BUG-59（v0.49.0 真机）：版本时间线上有一段工作署名「用户」，其余都是「韩泽伟（你）」。
+ * BUG-59（v0.49.0 真机）：版本时间线上有一段工作署名「用户」，其余都是「陆知微（你）」。
  * 病根：诉讼可视化等 AI 路径落盘时带的是占位 userId 10001（AGENT_USER_ID，库里没有这一行），
  * 改动信号的署名解析查不到人就回落泛称「用户」；这一笔成了工作段的最后一个操作者，
  * 30 分钟空闲自动结束时整段就署成了「用户」。修法：查不到人时退到项目负责人（本机就是当前用户），
@@ -81,7 +81,7 @@ class ProjectFileServiceSignalActorTest {
         User owner = new User();
         owner.setId(OWNER_ID);
         owner.setUsername("admin");
-        owner.setDisplayName("韩泽伟");
+        owner.setDisplayName("陆知微");
         when(userService.getUserById(OWNER_ID)).thenReturn(owner);
         when(userService.getUserById(AGENT_USER_ID))
                 .thenThrow(new IllegalArgumentException("用户不存在: " + AGENT_USER_ID));
@@ -91,7 +91,7 @@ class ProjectFileServiceSignalActorTest {
     void agentPlaceholderUserIsSignedAsTheProjectOwnerNotGenericUser() {
         service.rename(FILE_ID, "summary", AGENT_USER_ID);
 
-        verify(workSessionService).onChangeSignal(eq(PROJECT_ID), eq(OWNER_ID), eq("韩泽伟"));
+        verify(workSessionService).onChangeSignal(eq(PROJECT_ID), eq(OWNER_ID), eq("陆知微"));
     }
 
     @Test

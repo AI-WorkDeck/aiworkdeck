@@ -94,12 +94,12 @@
   },
   {
    "id": "x02-insert-col",
-   "text": "在「案由」后面插入一列「承办律师」，每个案件都填「韩律师」",
+   "text": "在「案由」后面插入一列「承办律师」，每个案件都填「陆律师」",
    "hostState": "xlsx:case-ledger",
    "expect": {
-    "_note": "D1=承办律师、D2:D9 全为韩律师；标的额整体右移到 E 列",
+    "_note": "D1=承办律师、D2:D9 全为陆律师；标的额整体右移到 E 列",
     "maxRounds": 10,
-    "outcomeCheck": "const buf = await ctx.hostBytes('案件台账.xlsx'); if (!buf) return false; const wb = ctx.xlsx(buf); const L = wb.sheet('台账'); if (!L) return false; const c = r => L.cells[r]?.v; if (c('D1') !== '承办律师' || c('E1') !== '标的额(元)' || c('C1') !== '案由') return false; for (let r = 2; r <= 9; r++) if (c('D' + r) !== '韩律师') return false; return c('E2') === 1280000 && c('G9') === '已结案' && c('D10') == null;"
+    "outcomeCheck": "const buf = await ctx.hostBytes('案件台账.xlsx'); if (!buf) return false; const wb = ctx.xlsx(buf); const L = wb.sheet('台账'); if (!L) return false; const c = r => L.cells[r]?.v; if (c('D1') !== '承办律师' || c('E1') !== '标的额(元)' || c('C1') !== '案由') return false; for (let r = 2; r <= 9; r++) if (c('D' + r) !== '陆律师') return false; return c('E2') === 1280000 && c('G9') === '已结案' && c('D10') == null;"
    }
   },
   {

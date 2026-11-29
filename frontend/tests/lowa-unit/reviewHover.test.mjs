@@ -44,13 +44,13 @@ test('metrics 无效（无 view/视口）时命中测试安全返回 null', () =
 })
 
 test('revisionHoverCard：本人带「（我）」，AI WorkDeck 不带；文本超 80 字截断', () => {
-  const mine = revisionHoverCard({ kind: 'revision', data: { author: '韩泽伟', date: '2026-10-02 10:00', type: 'Insert', text: '新增' } }, '韩泽伟')
-  assert.equal(mine.author, '韩泽伟（我）')
+  const mine = revisionHoverCard({ kind: 'revision', data: { author: '陆知微', date: '2026-10-02 10:00', type: 'Insert', text: '新增' } }, '陆知微')
+  assert.equal(mine.author, '陆知微（我）')
   assert.equal(mine.type, '插入')
   const ai = revisionHoverCard({ kind: 'revision', data: { author: 'AI WorkDeck', type: 'Delete', text: '旧文' } }, 'AI WorkDeck')
   assert.equal(ai.author, 'AI WorkDeck')
   assert.equal(ai.type, '删除')
-  const other = revisionHoverCard({ kind: 'revision', data: { author: '张三', type: 'Format' } }, '韩泽伟')
+  const other = revisionHoverCard({ kind: 'revision', data: { author: '张三', type: 'Format' } }, '陆知微')
   assert.equal(other.author, '张三')
   assert.equal(other.type, '格式')
   const long = revisionHoverCard({ kind: 'revision', data: { author: '张三', type: 'Insert', text: '长'.repeat(90) } }, '')

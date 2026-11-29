@@ -55,7 +55,7 @@ class WorkSessionServiceTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         fileRepo = mock(ProjectFileRepository.class);
         when(fileRepo.findByProjectId(7L)).thenReturn(new ArrayList<>());
@@ -173,7 +173,7 @@ class WorkSessionServiceTest {
     void firstChangeSignalStartsSessionImplicitly() {
         assertTrue(svc.activeSession(7L).isEmpty());
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
 
         var s = svc.activeSession(7L);
         assertTrue(s.isPresent());
@@ -193,34 +193,34 @@ class WorkSessionServiceTest {
     void diskScanAfterEndSessionDoesNotStartAPhantomSession() throws Exception {
         // QA D10: ending a session checks out main and merges; the folder scan then reports the rewritten
         // file (same content, newer mtime). That must not open a new session.
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "第一轮");
-        svc.onDiskScanSignal(7L, 1L, "韩泽伟");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "第一轮");
+        svc.onDiskScanSignal(7L, 1L, "陆知微");
         assertTrue(svc.activeSession(7L).isEmpty());
         assertEquals(repoSvc.mainBranch(), repoSvc.currentBranch(7L));
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "三稿");
-        svc.onDiskScanSignal(7L, 1L, "韩泽伟");
+        svc.onDiskScanSignal(7L, 1L, "陆知微");
         assertTrue(svc.activeSession(7L).isPresent(), "a real edit found by the scan still starts a session");
     }
 
     @Test
     void secondSignalReusesTheSameSession() {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         String branch = svc.activeSession(7L).orElseThrow().getBranchName();
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertEquals(branch, svc.activeSession(7L).orElseThrow().getBranchName());
     }
 
     @Test
     void endSessionMergesBackToMainAndClosesSession() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "发客户第一稿");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "发客户第一稿");
 
         assertNotNull(r.sha());
         assertNull(r.notice(), "正常结束不带附加提示");
@@ -238,7 +238,7 @@ class WorkSessionServiceTest {
         assertNull(repoSvc.resolveRef(7L, "HEAD"));
         Files.writeString(root.resolve("projects/7/合同.txt"), "首次提交保留当前文件");
 
-        var result = svc.endSession(7L, 1L, "韩泽伟", "首次提交");
+        var result = svc.endSession(7L, 1L, "陆知微", "首次提交");
 
         String head = repoSvc.resolveRef(7L, "HEAD");
         assertNotNull(head);
@@ -262,7 +262,7 @@ class WorkSessionServiceTest {
             return call.callRealMethod();
         }).when(observedRepo).pendingChanges(7L);
 
-        var result = svc.endSession(7L, 1L, "韩泽伟", "提交插件与 AI 修改");
+        var result = svc.endSession(7L, 1L, "陆知微", "提交插件与 AI 修改");
 
         assertNotNull(result.sha());
         assertNull(result.notice());
@@ -286,7 +286,7 @@ class WorkSessionServiceTest {
         assertTrue(repoSvc.pendingChanges(7L).isEmpty());
 
         VersionException error = assertThrows(VersionException.class,
-                () -> svc.endSession(7L, 1L, "韩泽伟", "不应生成版本"));
+                () -> svc.endSession(7L, 1L, "陆知微", "不应生成版本"));
 
         assertTrue(error.isUserFacing());
         assertEquals("当前没有进行中的工作", error.getMessage());
@@ -315,9 +315,9 @@ class WorkSessionServiceTest {
         Files.writeString(childMetadata, "current child manifest");
         Files.writeString(root.resolve("projects/7/合同.txt"), "修改正文");
 
-        assertNotNull(svc.commitNow(7L, 1L, "韩泽伟", "自动存档"));
+        assertNotNull(svc.commitNow(7L, 1L, "陆知微", "自动存档"));
         assertEquals(1, sessions.size(), "Migration must not leave orphan work sessions");
-        assertNotNull(svc.endSession(7L, 1L, "韩泽伟", "完成修改").sha());
+        assertNotNull(svc.endSession(7L, 1L, "陆知微", "完成修改").sha());
         assertTrue(svc.activeSession(7L).isEmpty());
         assertEquals(List.of(repoSvc.mainBranch()), repoSvc.listBranches(7L));
         assertEquals("修改正文", Files.readString(root.resolve("projects/7/合同.txt")));
@@ -328,7 +328,7 @@ class WorkSessionServiceTest {
 
     @Test
     void existingLegacyActiveSessionCanReturnToOldMasterAndEnd() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         String legacy = addLegacyNestedMetadata();
         // Both branches were already present in the old application; only the session branch
         // will lose nested metadata in commitNow, leaving an old master to return to.
@@ -341,8 +341,8 @@ class WorkSessionServiceTest {
         Files.writeString(childMetadata, "current child manifest");
         Files.writeString(root.resolve("projects/7/合同.txt"), "旧工作段的新修改");
 
-        assertNotNull(svc.commitNow(7L, 1L, "韩泽伟", "自动存档"));
-        var ended = svc.endSession(7L, 1L, "韩泽伟", "结束旧工作段");
+        assertNotNull(svc.commitNow(7L, 1L, "陆知微", "自动存档"));
+        var ended = svc.endSession(7L, 1L, "陆知微", "结束旧工作段");
         assertNotNull(ended.sha());
         assertTrue(svc.activeSession(7L).isEmpty());
         assertEquals(List.of(repoSvc.mainBranch()), repoSvc.listBranches(7L));
@@ -365,12 +365,12 @@ class WorkSessionServiceTest {
      */
     @Test
     void endSessionDeletesTheMergedWorkBranchWithoutLosingHistory() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         String branch = svc.activeSession(7L).orElseThrow().getBranchName();
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
-        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "韩泽伟", "发客户第一稿");
+        WorkSessionService.SessionEndResult r = svc.endSession(7L, 1L, "陆知微", "发客户第一稿");
 
         assertFalse(repoSvc.listBranches(7L).contains(branch),
                 "已并进主线的工作分支必须被删除，不能残留: " + repoSvc.listBranches(7L));
@@ -388,11 +388,11 @@ class WorkSessionServiceTest {
 
     @Test
     void endSessionGeneratesTitleWhenNotProvided() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
-        svc.endSession(7L, 1L, "韩泽伟", null);
+        svc.endSession(7L, 1L, "陆知微", null);
 
         String title = sessions.values().iterator().next().getTitle();
         assertNotNull(title);
@@ -401,9 +401,9 @@ class WorkSessionServiceTest {
 
     @Test
     void discardSessionThrowsAwayTheWholeBranch() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "不要的改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
         svc.discardSession(7L, 1L);
 
@@ -423,9 +423,9 @@ class WorkSessionServiceTest {
      */
     @Test
     void discardSessionHandlesDirtyEditAfterLastAutoSave() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "已存档的版本");
-        svc.commitNow(7L, 1L, "韩泽伟", "自动存档");
+        svc.commitNow(7L, 1L, "陆知微", "自动存档");
 
         // 存档之后又编辑了同一文件，但没有再提交——此时工作区是脏的
         Files.writeString(root.resolve("projects/7/合同.txt"), "存档之后又改了但没保存");
@@ -449,9 +449,9 @@ class WorkSessionServiceTest {
         when(fileRepo.findByProjectId(7L)).thenReturn(
                 List.of(projectFile(7L, "projects/7/合同.txt", "合同.txt", 42L)));
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "不要的改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
         List<Long> affected = svc.discardSession(7L, 1L);
 
@@ -468,9 +468,9 @@ class WorkSessionServiceTest {
      */
     @Test
     void discardSessionRemovesUntrackedFileCreatedAfterLastAutoSave() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "已存档的版本");
-        svc.commitNow(7L, 1L, "韩泽伟", "自动存档");
+        svc.commitNow(7L, 1L, "陆知微", "自动存档");
 
         Path newFile = root.resolve("projects/7/新建草稿.txt");
         Files.writeString(newFile, "存档之后新建的文件，从未提交过");
@@ -486,13 +486,13 @@ class WorkSessionServiceTest {
     void revertCreatesNewVersionRatherThanRewritingHistory() throws Exception {
         String firstSha = repoSvc.log(7L, "HEAD", 1).get(0).sha();
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "第一次工作");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "第一次工作");
 
         int before = repoSvc.log(7L, "HEAD", 100).size();
-        WorkSessionService.RevertResult result = svc.revertTo(7L, firstSha, 1L, "韩泽伟");
+        WorkSessionService.RevertResult result = svc.revertTo(7L, firstSha, 1L, "陆知微");
         int after = repoSvc.log(7L, "HEAD", 100).size();
 
         assertNotNull(result.sha());
@@ -511,11 +511,11 @@ class WorkSessionServiceTest {
      */
     @Test
     void revertToCancelsThePendingAutoSaveTimer() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertTrue(pendingContains(svc, 7L),
                 "onChangeSignal 之后应该已经武装了防抖定时器，这是本测试的前提");
 
-        svc.revertTo(7L, "HEAD", 1L, "韩泽伟");
+        svc.revertTo(7L, "HEAD", 1L, "陆知微");
 
         assertFalse(pendingContains(svc, 7L),
                 "revertTo 必须像 endSession/discardSession 一样调用 cancelPending，"
@@ -537,9 +537,9 @@ class WorkSessionServiceTest {
     @Test
     void idleTimeoutAutoEndsSessionWhenNoFurtherActivity() throws Exception {
         svc.setIdleEndMillis(200);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline && svc.activeSession(7L).isPresent()) {
@@ -556,9 +556,9 @@ class WorkSessionServiceTest {
     @Test
     void idleAutoEndMarksSessionAndKeepsLastActivityTime() throws Exception {
         svc.setIdleEndMillis(200);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline
                 && !sessions.values().iterator().next().isIdleEnded()) {
@@ -575,12 +575,12 @@ class WorkSessionServiceTest {
     @Test
     void manualEndSessionCancelsTheIdleTimer() throws Exception {
         svc.setIdleEndMillis(60_000);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertTrue(idleTimerArmed(svc, 7L), "onChangeSignal 之后应已武装空闲定时器，这是本测试的前提");
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "手动结束");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "手动结束");
 
         assertFalse(idleTimerArmed(svc, 7L), "手动结束后空闲定时器必须被取消，否则之后还会被空跑一次");
     }
@@ -595,13 +595,13 @@ class WorkSessionServiceTest {
     @Test
     void revertInsideAnActiveSessionRearmsTheIdleTimer() throws Exception {
         svc.setIdleEndMillis(60_000);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         assertTrue(idleTimerArmed(svc, 7L), "前提：onChangeSignal 之后空闲定时器已武装");
         String branch = svc.activeSession(7L).orElseThrow().getBranchName();
 
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.revertTo(7L, "HEAD^", 1L, "韩泽伟");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.revertTo(7L, "HEAD^", 1L, "陆知微");
 
         assertEquals(branch, svc.activeSession(7L).orElseThrow().getBranchName(),
                 "退回不该结束当前这段工作");
@@ -631,7 +631,7 @@ class WorkSessionServiceTest {
      */
     @Test
     void repoMutatingCallsForSameProjectAreMutuallyExclusive() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "线程 A 的改动");
 
         ProjectRepoService spyRepo = spy(repoSvc);
@@ -658,7 +658,7 @@ class WorkSessionServiceTest {
 
         Thread a = new Thread(() -> {
             try {
-                lockedSvc.commitNow(7L, 1L, "韩泽伟", "A 的自动存档");
+                lockedSvc.commitNow(7L, 1L, "陆知微", "A 的自动存档");
             } catch (Throwable t) {
                 errors.add(t);
             }
@@ -670,7 +670,7 @@ class WorkSessionServiceTest {
 
         Thread b = new Thread(() -> {
             try {
-                lockedSvc.commitNow(7L, 1L, "韩泽伟", "B 的自动存档");
+                lockedSvc.commitNow(7L, 1L, "陆知微", "B 的自动存档");
             } catch (Throwable t) {
                 errors.add(t);
             }
@@ -708,15 +708,15 @@ class WorkSessionServiceTest {
     void revertToArmsIdleTimerForImplicitlyOpenedSession() throws Exception {
         String firstSha = repoSvc.log(7L, "HEAD", 1).get(0).sha();
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "第一次工作");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "第一次工作");
 
         assertFalse(idleTimerArmed(svc, 7L),
                 "结束工作后不应该还有武装的空闲定时器，这是本测试的前提");
 
-        svc.revertTo(7L, firstSha, 1L, "韩泽伟");
+        svc.revertTo(7L, firstSha, 1L, "陆知微");
 
         assertTrue(idleTimerArmed(svc, 7L),
                 "revertTo 隐式开启的新工作段必须重新武装空闲定时器，否则这段工作永远不会被空闲自动结束覆盖到");
@@ -732,9 +732,9 @@ class WorkSessionServiceTest {
      */
     @Test
     void discardSessionDoesNotLeakACommitOntoMasterWhenHeadIsAlreadyThere() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "半途改动");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
 
         // 模拟 endSession 在 checkout master 之后、merge 抛异常前退出的残局：
         // session 仍 ACTIVE，但 HEAD 已经在 master 上。
@@ -764,7 +764,7 @@ class WorkSessionServiceTest {
      */
     @Test
     void autoEndIfIdleIgnoresATimerArmedForADifferentSession() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         WorkSession real = svc.activeSession(7L).orElseThrow();
         long staleSessionId = real.getId() + 999L;
 
@@ -789,8 +789,8 @@ class WorkSessionServiceTest {
         Files.createDirectories(root.resolve("projects/8"));
         Files.writeString(root.resolve("projects/8/合同.txt"), "初稿");
 
-        svc.enableVersionRecording(8L, "韩泽伟", "hzw@example.com");
-        assertDoesNotThrow(() -> svc.enableVersionRecording(8L, "韩泽伟", "hzw@example.com"),
+        svc.enableVersionRecording(8L, "陆知微", "lawyer@example.test");
+        assertDoesNotThrow(() -> svc.enableVersionRecording(8L, "陆知微", "lawyer@example.test"),
                 "重复开启版本记录不应该抛异常");
 
         List<VersionEntry> log = repoSvc.log(8L, "HEAD", 100);
@@ -806,7 +806,7 @@ class WorkSessionServiceTest {
      */
     @Test
     void gcLockedIsMutuallyExclusiveWithCommitNow() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "线程 A 的改动");
 
         ProjectRepoService spyRepo = spy(repoSvc);
@@ -840,7 +840,7 @@ class WorkSessionServiceTest {
 
         Thread commitThread = new Thread(() -> {
             try {
-                lockedSvc.commitNow(7L, 1L, "韩泽伟", "并发提交");
+                lockedSvc.commitNow(7L, 1L, "陆知微", "并发提交");
             } catch (Throwable t) {
                 errors.add(t);
             }
@@ -869,7 +869,7 @@ class WorkSessionServiceTest {
     /** AI 轮次结束落版：署名必须是 AI WorkDeck，kind 是 auto。 */
     @Test
     void commitAiRoundAttributesToAiWorkdeck() throws Exception {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "AI 改的");
         String sha = svc.commitAiRound(7L, 1L, false);
 
@@ -882,8 +882,8 @@ class WorkSessionServiceTest {
     /** 没有变更时 commitAiRound 不应该产生空提交。 */
     @Test
     void commitAiRoundWithNoChangesReturnsNull() {
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
-        String first = svc.commitNow(7L, 1L, "韩泽伟", null);
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        String first = svc.commitNow(7L, 1L, "陆知微", null);
         assertNull(svc.commitAiRound(7L, 1L, false));
     }
 
@@ -945,7 +945,7 @@ class WorkSessionServiceTest {
      */
     private void primeManifestIntoHistory() {
         manifestSvc.writeToWorkTree(7L, manifestSvc.capture(7L));
-        repoSvc.commitAll(7L, "初始版本", "session", null, "韩泽伟", "hzw@example.com");
+        repoSvc.commitAll(7L, "初始版本", "session", null, "陆知微", "lawyer@example.test");
     }
 
     /**
@@ -965,12 +965,12 @@ class WorkSessionServiceTest {
 
         String firstSha = repoSvc.log(7L, "HEAD", 1).get(0).sha();
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        svc.commitNow(7L, 1L, "韩泽伟", "改了");
-        svc.endSession(7L, 1L, "韩泽伟", "第一次工作");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", "第一次工作");
 
-        WorkSessionService.RevertResult result = svc.revertTo(7L, firstSha, 1L, "韩泽伟");
+        WorkSessionService.RevertResult result = svc.revertTo(7L, firstSha, 1L, "陆知微");
 
         assertNotNull(result.sha());
         assertEquals(List.of(42L), result.affectedFileIds());
@@ -996,12 +996,12 @@ class WorkSessionServiceTest {
 
         String firstSha = repoSvc.log(7L, "HEAD", 1).get(0).sha();
 
-        throwingSvc.onChangeSignal(7L, 1L, "韩泽伟");
+        throwingSvc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
-        throwingSvc.commitNow(7L, 1L, "韩泽伟", "改了");
-        throwingSvc.endSession(7L, 1L, "韩泽伟", "第一次工作");
+        throwingSvc.commitNow(7L, 1L, "陆知微", "改了");
+        throwingSvc.endSession(7L, 1L, "陆知微", "第一次工作");
 
-        WorkSessionService.RevertResult result = throwingSvc.revertTo(7L, firstSha, 1L, "韩泽伟");
+        WorkSessionService.RevertResult result = throwingSvc.revertTo(7L, firstSha, 1L, "陆知微");
 
         assertNotNull(result.sha(), "匹配受影响文件失败不应该让退回本身失败");
         assertTrue(result.affectedFileIds().isEmpty());
@@ -1027,13 +1027,13 @@ class WorkSessionServiceTest {
         // 「真正零提交」这个场景。
         long projectId = 9L;
         when(fileRepo.findByProjectId(projectId)).thenReturn(new ArrayList<>());
-        svc.enableVersionRecording(projectId, "韩泽伟", "hzw@example.com");
+        svc.enableVersionRecording(projectId, "陆知微", "lawyer@example.test");
 
-        svc.onChangeSignal(projectId, 1L, "韩泽伟");
+        svc.onChangeSignal(projectId, 1L, "陆知微");
         int masterLogBefore = repoSvc.log(projectId, repoSvc.mainBranch(), 100).size();
 
         WorkSessionService.SessionEndResult r =
-                svc.endSession(projectId, 1L, "韩泽伟", "空工作");
+                svc.endSession(projectId, 1L, "陆知微", "空工作");
 
         assertNull(r.sha(), "空工作段没有生成任何版本");
         assertNotNull(r.notice(), "必须带一句给律师的说明，而不是抛异常");
@@ -1101,14 +1101,14 @@ class WorkSessionServiceTest {
     void repeatedAutosaveFailuresAreCountedForEscalation() throws Exception {
         svc.setDebounceMillis(30);
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         awaitDebounceSettled();
 
         Path lockFile = repoSvc.gitDir(7L).resolve("index.lock");
         Files.createFile(lockFile);
 
         for (int i = 1; i <= 3; i++) {
-            svc.onChangeSignal(7L, 1L, "韩泽伟");
+            svc.onChangeSignal(7L, 1L, "陆知微");
             Files.writeString(root.resolve("projects/7/合同.txt"), "第" + i + "次改动");
             awaitStreakAtLeast(svc, 7L, i);
         }
@@ -1122,18 +1122,18 @@ class WorkSessionServiceTest {
     void autosaveFailureStreakResetsAfterASuccessfulRun() throws Exception {
         svc.setDebounceMillis(30);
 
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         awaitDebounceSettled();
 
         Path lockFile = repoSvc.gitDir(7L).resolve("index.lock");
         Files.createFile(lockFile);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "撞锁的一次改动");
         awaitStreakAtLeast(svc, 7L, 1);
         assertEquals(1, autosaveFailureStreak(svc, 7L));
 
         Files.delete(lockFile);
-        svc.onChangeSignal(7L, 1L, "韩泽伟");
+        svc.onChangeSignal(7L, 1L, "陆知微");
         Files.writeString(root.resolve("projects/7/合同.txt"), "锁已经不在了");
         awaitDebounceSettled();
 

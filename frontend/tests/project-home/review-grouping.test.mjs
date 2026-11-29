@@ -11,10 +11,10 @@ import {
 } from '../../src/utils/reviewGrouping.js'
 
 test('authorKind：AI / 我 / 其他人三分，空用户名不许被当成「我」', () => {
-  assert.equal(authorKind(AI_AUTHOR, '韩泽伟'), 'ai')
-  assert.equal(authorKind('韩泽伟', '韩泽伟'), 'me')
-  assert.equal(authorKind(' 韩泽伟 ', '韩泽伟'), 'me', '两端空白不该让人变成「其他人」')
-  assert.equal(authorKind('王律师', '韩泽伟'), 'other')
+  assert.equal(authorKind(AI_AUTHOR, '陆知微'), 'ai')
+  assert.equal(authorKind('陆知微', '陆知微'), 'me')
+  assert.equal(authorKind(' 陆知微 ', '陆知微'), 'me', '两端空白不该让人变成「其他人」')
+  assert.equal(authorKind('王律师', '陆知微'), 'other')
   // 用户未登录 / 拿不到用户名时：未署名的修订不能算到自己头上
   assert.equal(authorKind('', ''), 'other')
   assert.equal(authorKind(null, ''), 'other')
@@ -85,7 +85,7 @@ test('groupRevisions：不同作者绝不合并，理由不进合并判据但整
     // 位置上相接、类型/时间也一样，但作者不同：必须另起一张卡
     { index: 3, type: 'Delete', author: '王律师', date: 'd1', text: '整', contiguous: true },
   ]
-  const groups = groupRevisions(revisions, { reasons, selfAuthor: '韩泽伟' })
+  const groups = groupRevisions(revisions, { reasons, selfAuthor: '陆知微' })
   assert.equal(groups.length, 2)
   assert.deepEqual(groups[0].items.map((r) => r.index), [0, 1, 2])
   assert.equal(groups[0].text, '三十日')
@@ -111,11 +111,11 @@ test('groupRevisions：类型不同不合并（格式修订不会被并进相邻
 test('countByAuthorKind / filterByAuthorKind：计数按全量算，筛选只挑桶', () => {
   const revisions = [
     { index: 0, type: 'Insert', author: 'AI WorkDeck', date: 'd' },
-    { index: 1, type: 'Insert', author: '韩泽伟', date: 'd' },
+    { index: 1, type: 'Insert', author: '陆知微', date: 'd' },
     { index: 2, type: 'Insert', author: '王律师', date: 'd' },
     { index: 3, type: 'Insert', author: 'AI WorkDeck', date: 'd' },
   ]
-  const groups = groupRevisions(revisions, { selfAuthor: '韩泽伟' })
+  const groups = groupRevisions(revisions, { selfAuthor: '陆知微' })
   const counts = countByAuthorKind(groups)
   assert.deepEqual(counts, { all: 4, ai: 2, me: 1, other: 1 })
   assert.equal(filterByAuthorKind(groups, 'ai').length, 2)

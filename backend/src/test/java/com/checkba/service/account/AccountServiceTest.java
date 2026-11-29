@@ -107,7 +107,7 @@ class AccountServiceTest {
 
     private AccountService connected() {
         transport = new StubTransport().enqueue(200,
-                "{\"accountId\":\"acc_9f3a\",\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\","
+                "{\"accountId\":\"acc_9f3a\",\"username\":\"luzhiwei\",\"displayName\":\"陆知微\","
                         + "\"balanceCents\":1980,\"plan\":\"paid\"}");
         AccountService service = service();
         service.connect(KEY);
@@ -116,7 +116,7 @@ class AccountServiceTest {
 
     // ==================== 账户登录（手机号/邮箱直登） ====================
 
-    private static final String ME = "{\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\"}";
+    private static final String ME = "{\"username\":\"luzhiwei\",\"displayName\":\"陆知微\"}";
 
     @Test
     void verifiedCodeRequiresPasswordWithoutConnecting() {
@@ -228,7 +228,7 @@ class AccountServiceTest {
                 "换到 Key 之后必须复用 connect 去校验，而不是直接落盘");
         assertEquals(true, result.get("connected"));
         assertEquals(true, result.get("isNewUser"));
-        assertEquals("hanzewei", result.get("username"));
+        assertEquals("luzhiwei", result.get("username"));
         assertFalse(result.toString().contains(KEY), "返回体不允许出现 Key 明文: " + result);
         assertTrue(Files.exists(tempDir.resolve("account.json")));
         assertTrue(service.isConnected());
@@ -261,9 +261,9 @@ class AccountServiceTest {
         transport = new StubTransport()
                 .enqueue(200, "{\"key\":\"" + KEY + "\",\"isNewUser\":false}")
                 .enqueue(200, ME);
-        Map<String, Object> result = service().loginWithPassword("hanzewei", "pw12345678");
+        Map<String, Object> result = service().loginWithPassword("luzhiwei", "pw12345678");
         assertEquals("POST https://www.aiworkdeck.com/api/auth/exchange-key", transport.calls.get(0));
-        assertTrue(transport.bodies.get(0).contains("hanzewei"));
+        assertTrue(transport.bodies.get(0).contains("luzhiwei"));
         assertFalse(transport.bodies.get(0).contains("13800138000"));
         assertEquals(true, result.get("connected"));
         assertEquals(false, result.get("isNewUser"));
@@ -289,7 +289,7 @@ class AccountServiceTest {
     void loginFailureFallsBackByErrorCode() {
         transport = new StubTransport().enqueue(401, "{\"error\":\"invalid_credentials\"}");
         AccountException e = assertThrows(AccountException.class,
-                () -> service().loginWithPassword("hanzewei", "wrong"));
+                () -> service().loginWithPassword("luzhiwei", "wrong"));
         assertTrue(e.getMessage().contains("账号或密码"), e.getMessage());
     }
 
@@ -337,8 +337,8 @@ class AccountServiceTest {
 
         Map<String, Object> status = service.status();
         assertEquals(true, status.get("connected"));
-        assertEquals("hanzewei", status.get("username"));
-        assertEquals("韩泽伟", status.get("displayName"));
+        assertEquals("luzhiwei", status.get("username"));
+        assertEquals("陆知微", status.get("displayName"));
         assertNotNull(status.get("connectedAt"));
         assertFalse(status.toString().contains(KEY), "status 不允许出现 Key 明文: " + status);
         assertTrue(String.valueOf(status.get("keyMasked")).startsWith("awdk_****"));
@@ -1101,7 +1101,7 @@ class AccountServiceTest {
     @DisplayName("没传过头像：avatarUpdatedAt 为 null → avatarUrl 为 null，不拼一个必然 404 的地址")
     void profileIdentityWithoutAvatar() {
         AccountService service = connected();
-        transport.enqueue(200, "{\"accountId\":\"acc_9f3a\",\"displayName\":\"韩泽伟\",\"avatarUpdatedAt\":null}");
+        transport.enqueue(200, "{\"accountId\":\"acc_9f3a\",\"displayName\":\"陆知微\",\"avatarUpdatedAt\":null}");
 
         Map<String, Object> view = service.profileIdentity();
 
@@ -1113,15 +1113,15 @@ class AccountServiceTest {
     @DisplayName("改昵称：本机 PUT，出站到官网必须是 PATCH /api/account/profile（uni.request 没有 PATCH）")
     void updateDisplayNameOutboundShape() {
         AccountService service = connected();
-        transport.enqueue(200, "{\"displayName\":\"韩泽伟\",\"bio\":null}");
+        transport.enqueue(200, "{\"displayName\":\"陆知微\",\"bio\":null}");
 
-        Map<String, Object> res = service.updateDisplayName("  韩泽伟  ");
+        Map<String, Object> res = service.updateDisplayName("  陆知微  ");
 
         assertEquals("PATCH https://www.aiworkdeck.com/api/account/profile", transport.calls.get(1));
-        assertTrue(transport.bodies.get(1).contains("韩泽伟"), transport.bodies.get(1));
-        assertFalse(transport.bodies.get(1).contains("  韩泽伟"), "首尾空白要去掉");
-        assertEquals("韩泽伟", res.get("displayName"));
-        assertEquals("韩泽伟", service.status().get("displayName"), "account.json 里那份也要跟着刷新");
+        assertTrue(transport.bodies.get(1).contains("陆知微"), transport.bodies.get(1));
+        assertFalse(transport.bodies.get(1).contains("  陆知微"), "首尾空白要去掉");
+        assertEquals("陆知微", res.get("displayName"));
+        assertEquals("陆知微", service.status().get("displayName"), "account.json 里那份也要跟着刷新");
     }
 
     @Test
@@ -1162,7 +1162,7 @@ class AccountServiceTest {
     void uploadAvatarKeepsProfileCacheFresh() {
         AccountService service = connected();
         // ① 上传前打开一次设置页：把「这个账户还没传过头像」那一份烤进 60 秒缓存
-        transport.enqueue(200, "{\"accountId\":\"acc_9f3a\",\"displayName\":\"韩泽伟\",\"avatarUpdatedAt\":null}");
+        transport.enqueue(200, "{\"accountId\":\"acc_9f3a\",\"displayName\":\"陆知微\",\"avatarUpdatedAt\":null}");
         assertNull(service.profileIdentity().get("avatarUrl"));
 
         // ② 传头像成功，官网回了新的版本号
@@ -1207,7 +1207,7 @@ class AccountServiceTest {
     @DisplayName("老 account.json 里没有 accountId：补拉一次 /me，不把头像地址拼成半截")
     void uploadAvatarBackfillsAccountIdForLegacyState() {
         // 本次改造之前落的盘只有 key/username/displayName
-        transport = new StubTransport().enqueue(200, "{\"username\":\"hanzewei\",\"displayName\":\"韩泽伟\"}");
+        transport = new StubTransport().enqueue(200, "{\"username\":\"luzhiwei\",\"displayName\":\"陆知微\"}");
         AccountService service = service();
         service.connect(KEY);
         transport.enqueue(200, "{\"avatarUpdatedAt\":\"2026-09-10T09:00:00.000Z\"}")

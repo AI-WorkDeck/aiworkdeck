@@ -27,13 +27,13 @@ import static org.junit.jupiter.api.Assertions.*;
  *
  * <pre>
  *   id=1 admin      1 个项目 / 0 个文件   ← PR-A 的规则会选中它（用户看到空工作区）
- *   id=2 hanzewei   6 个项目 / 21 个文件  ← 用户的全部真实数据
- *   id=3 hanzewei1  0 / 0
+ *   id=2 luzhiwei   6 个项目 / 21 个文件  ← 用户的全部真实数据
+ *   id=3 luzhiwei1  0 / 0
  *   id=4 newuser    0 / 0
  *   + 一批 qa_bot_* / claude-e2e / e2e_keepalive 测试账号（部分有数据）
  * </pre>
  *
- * 断言：解析结果是「待选定」而不是任何一个静默选择，候选排序里 hanzewei 排第一。
+ * 断言：解析结果是「待选定」而不是任何一个静默选择，候选排序里 luzhiwei 排第一。
  *
  * 数据源约定同 WorkSessionRepositoryTest（内存 H2 + MODE=PostgreSQL + NON_KEYWORDS=VALUE）。
  */
@@ -55,7 +55,7 @@ class LocalIdentityRealShapeIntegrationTest {
     @Autowired private SystemSettingRepository systemSettingRepository;
 
     private Long adminId;
-    private Long hanzeweiId;
+    private Long luzhiweiId;
 
     private LocalIdentityService service() {
         // localMode=false：本测试只验解析规则，不想污染 AuthController 的静态注册点
@@ -104,15 +104,15 @@ class LocalIdentityRealShapeIntegrationTest {
     @BeforeEach
     void seedRealShape() {
         adminId = createUser("admin", "管理员");
-        hanzeweiId = createUser("hanzewei", "韩泽伟");
-        createUser("hanzewei1", "韩泽伟1");
+        luzhiweiId = createUser("luzhiwei", "陆知微");
+        createUser("luzhiwei1", "陆知微1");
         createUser("newuser", "新用户");
         createUser("qa_bot_1754300001", "QA 机器人");
         createUser("claude-e2e", "E2E");
         createUser("e2e_keepalive", "保活探针");
 
         createProjectsAndFiles(adminId, 1, 0);
-        createProjectsAndFiles(hanzeweiId, 6, 21);
+        createProjectsAndFiles(luzhiweiId, 6, 21);
         // 测试账号也留了数据——排除逻辑必须在数据量之前生效
         createProjectsAndFiles(userRepository.findByUsername("qa_bot_1754300001").orElseThrow().getId(), 4, 12);
     }
@@ -122,9 +122,9 @@ class LocalIdentityRealShapeIntegrationTest {
         LocalIdentityService svc = service();
 
         assertTrue(svc.needsSelection(),
-                "admin 与 hanzewei 都有数据，必须待用户选定，不能像 PR-A 那样静默选 admin");
-        assertEquals(hanzeweiId, svc.localUserId(),
-                "待选定期间的临时落点应是数据量最大的 hanzewei，而不是空壳 admin");
+                "admin 与 luzhiwei 都有数据，必须待用户选定，不能像 PR-A 那样静默选 admin");
+        assertEquals(luzhiweiId, svc.localUserId(),
+                "待选定期间的临时落点应是数据量最大的 luzhiwei，而不是空壳 admin");
         assertTrue(systemSettingRepository.findByKey(LocalIdentityService.SELECTED_KEY).isEmpty(),
                 "待选定不得写持久化");
     }
@@ -133,7 +133,7 @@ class LocalIdentityRealShapeIntegrationTest {
     void candidatesAreRankedByDataAndExcludeTestAccounts() {
         List<LocalIdentityService.Candidate> candidates = service().candidates();
 
-        assertEquals(List.of("hanzewei", "admin", "hanzewei1", "newuser"),
+        assertEquals(List.of("luzhiwei", "admin", "luzhiwei1", "newuser"),
                 candidates.stream().map(LocalIdentityService.Candidate::username).toList(),
                 "按数据量降序；qa_bot_* / claude-e2e / e2e_keepalive 即便有数据也不进候选");
 
@@ -147,17 +147,17 @@ class LocalIdentityRealShapeIntegrationTest {
     }
 
     @Test
-    void selectingHanzeweiPersistsAndSurvivesRestart() {
+    void selectingLuzhiweiPersistsAndSurvivesRestart() {
         LocalIdentityService svc = service();
-        svc.select(hanzeweiId);
+        svc.select(luzhiweiId);
 
         assertFalse(svc.needsSelection());
-        assertEquals(hanzeweiId, svc.localUserId());
+        assertEquals(luzhiweiId, svc.localUserId());
 
         // 「重启」：换一个新实例重新解析，必须直接命中持久化的选择
         LocalIdentityService restarted = service();
         assertFalse(restarted.needsSelection(), "选过一次就不该再问");
-        assertEquals(hanzeweiId, restarted.localUserId());
+        assertEquals(luzhiweiId, restarted.localUserId());
     }
 
     @Test

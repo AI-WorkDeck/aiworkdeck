@@ -10,7 +10,7 @@ const t = (key, params) => `${key}(${JSON.stringify(params || {})})`
 
 test('全部是本人在另一台电脑交的：说「你」，不说「同事」', () => {
   const out = remoteAheadText(t, {
-    remoteAhead: true, remoteAheadCount: 2, remoteAheadBySelf: true, remoteAheadAuthors: ['韩泽伟'],
+    remoteAhead: true, remoteAheadCount: 2, remoteAheadBySelf: true, remoteAheadAuthors: ['陆知微'],
   })
   assert.equal(out, 'version.remoteAheadSelf({"count":2})')
 })
@@ -78,14 +78,14 @@ test('没领先时也给得出一句话（调用方一律在 remoteAhead 分支�
 
 test('bySelf 优先于作者名单：本人的另一台电脑不说成「同事」', () => {
   const out = remoteAheadText(t, {
-    remoteAhead: true, remoteAheadCount: 4, remoteAheadBySelf: true, remoteAheadAuthors: ['韩泽伟', '韩泽伟'],
+    remoteAhead: true, remoteAheadCount: 4, remoteAheadBySelf: true, remoteAheadAuthors: ['陆知微', '陆知微'],
   })
   assert.equal(out, 'version.remoteAheadSelf({"count":4})')
 })
 
 // ---- 交稿引导第 ② 步那一句（dev-board#645）：与上面同一套分支规则 ----
 test('引导第②步：本人在另一台电脑交的，说「你」', () => {
-  const out = pullStepText(t, { remoteAheadCount: 6, remoteAheadBySelf: true, remoteAheadAuthors: ['韩泽伟'] })
+  const out = pullStepText(t, { remoteAheadCount: 6, remoteAheadBySelf: true, remoteAheadAuthors: ['陆知微'] })
   assert.equal(out, 'version.submitGuidePullSelf({"count":6})')
 })
 

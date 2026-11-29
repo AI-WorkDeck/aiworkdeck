@@ -229,7 +229,7 @@ test('两侧是同一个人时喂给引擎的两个署名仍然分得开', async
   const merge = useDocumentMerge(deps)
   await merge.onConflictStatus(conflictOf([docxRow()], {
     draftName: '对方第三版回稿',
-    sides: { main: { authorName: '韩泽伟', self: true }, other: { authorName: '韩泽伟', self: true } },
+    sides: { main: { authorName: '陆知微', self: true }, other: { authorName: '陆知微', self: true } },
   }), 'adopt')
 
   assert.equal(calls.build.length, 1)
@@ -254,7 +254,7 @@ test('引擎按作者分桶的那两个数不许写到行上——「处数」�
   })
   const merge = useDocumentMerge(deps)
   await merge.onConflictStatus(conflictOf([docxRow({ mainChanges: 2, otherChanges: 5 })], {
-    sides: { main: { authorName: '韩泽伟', self: true }, other: { authorName: '韩泽伟', self: true } },
+    sides: { main: { authorName: '陆知微', self: true }, other: { authorName: '陆知微', self: true } },
   }), 'adopt')
 
   const row = merge.state.rows[0]

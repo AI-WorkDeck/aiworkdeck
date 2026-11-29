@@ -111,10 +111,10 @@ test('别人改的：名字 · 日期 · 那一版的标题；**永远不显示 
 })
 
 test('本人改的说「你」，不说自己的名字', () => {
-  const [u] = units(['第一条'], { 0: { self: true, authorName: '韩泽伟' } })
+  const [u] = units(['第一条'], { 0: { self: true, authorName: '陆知微' } })
   const out = provenanceLabel(t, u)
   assert.ok(out.includes('version.actorYou'), out)
-  assert.ok(!out.includes('韩泽伟'), out)
+  assert.ok(!out.includes('陆知微'), out)
 })
 
 test('本人的自动存档：「你」仍在最前，标题位置补「自动存档」', () => {
@@ -155,7 +155,7 @@ test('没有展示名的同事用占位词，不退回 username', () => {
 test('摘要行按人合计：本人一档、每个同事一档、未对上与更早各一档', () => {
   const u = units(['一', '二', '三'])
   const rows = [
-    { unit: { ...u[0], self: true, authorName: '韩泽伟' } },
+    { unit: { ...u[0], self: true, authorName: '陆知微' } },
     { unit: u[1] },
     { unit: u[2] },
     { unit: null },

@@ -286,7 +286,7 @@ class MailAuthServiceTest {
     @Test
     @DisplayName("脱敏：单字符本地部分不泄露原字符")
     void masksEmail() {
-        assertEquals("h***@gmail.com", MailAuthService.maskEmail("hanzewei@gmail.com"));
+        assertEquals("l***@gmail.com", MailAuthService.maskEmail("luzhiwei@gmail.com"));
         assertEquals("***@qq.com", MailAuthService.maskEmail("a@qq.com"));
         assertEquals("", MailAuthService.maskEmail(null));
         assertEquals("", MailAuthService.maskEmail("no-at-sign"));

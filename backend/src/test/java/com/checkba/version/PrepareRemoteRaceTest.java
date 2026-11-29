@@ -82,7 +82,7 @@ class PrepareRemoteRaceTest {
         });
         UserRepository userRepo = mock(UserRepository.class);
         User u = new User();
-        u.setUsername("韩泽伟");
+        u.setUsername("陆知微");
         when(userRepo.findById(any())).thenReturn(Optional.of(u));
 
         ProjectTreeManifestService manifestSvc = new ProjectTreeManifestService(
@@ -116,7 +116,7 @@ class PrepareRemoteRaceTest {
             Thread autoEnable = new Thread(() -> {
                 await(start);
                 try {
-                    lifecycle.autoEnableNow(projectId, 9100L, "韩泽伟");
+                    lifecycle.autoEnableNow(projectId, 9100L, "陆知微");
                 } catch (RuntimeException e) {
                     failures.add("自动开启抛出异常: project=" + projectId + " " + e);
                 } finally {
@@ -126,7 +126,7 @@ class PrepareRemoteRaceTest {
             Thread prepare = new Thread(() -> {
                 await(start);
                 try {
-                    sessionSvc.prepareRemoteRepository(projectId, 9100L, "韩泽伟");
+                    sessionSvc.prepareRemoteRepository(projectId, 9100L, "陆知微");
                 } catch (RuntimeException e) {
                     failures.add("prepare-remote 抛出异常: project=" + projectId + " " + e);
                 } finally {
@@ -173,17 +173,17 @@ class PrepareRemoteRaceTest {
     void eitherOrderEndsInTheSameState() throws Exception {
         long a = 2001L;
         Files.createDirectories(repoSvc.workTree(a));
-        lifecycle.autoEnableNow(a, 9100L, "韩泽伟");
+        lifecycle.autoEnableNow(a, 9100L, "陆知微");
         assertFalse(repoSvc.log(a, "HEAD", 10).isEmpty(), "前提：自动开启落了「初始版本」");
-        assertTrue(sessionSvc.prepareRemoteRepository(a, 9100L, "韩泽伟"),
+        assertTrue(sessionSvc.prepareRemoteRepository(a, 9100L, "陆知微"),
                 "自动开启在前时，prepare-remote 要把它换成等待首推的空仓");
         assertTrue(repoSvc.log(a, "HEAD", 10).isEmpty(), "换过之后不该还有任何提交");
         assertFalse(Files.exists(repoSvc.workTree(a).resolve(".awd")), "工作区里的 .awd/ 也要清掉");
 
         long b = 2002L;
         Files.createDirectories(repoSvc.workTree(b));
-        assertTrue(sessionSvc.prepareRemoteRepository(b, 9100L, "韩泽伟"));
-        lifecycle.autoEnableNow(b, 9100L, "韩泽伟");
+        assertTrue(sessionSvc.prepareRemoteRepository(b, 9100L, "陆知微"));
+        lifecycle.autoEnableNow(b, 9100L, "陆知微");
         assertTrue(repoSvc.isInitialized(b));
         assertTrue(repoSvc.log(b, "HEAD", 10).isEmpty(),
                 "prepare-remote 在前时，自动开启必须看见「已初始化」直接放手，不许再落初始版本");

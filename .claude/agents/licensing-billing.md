@@ -833,7 +833,7 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
    属潜伏逃生门——排查「闸门为什么没触发」时先看它。
    `POST /api/license/deactivate`、`POST /api/local-identity/select` 这类匿名 POST 全靠它兜着。
 4. **身份解析在多候选时不猜，交给用户选**。老安装的库里常有多个历史账号，且 `admin` 往往是空壳
-   （真机实测：admin 1 项目 0 文件，用户数据 6 项目 21 文件在 `hanzewei` 名下）。回落 admin 会让老用户
+   （真机实测：admin 1 项目 0 文件，用户数据 6 项目 21 文件在 `luzhiwei` 名下）。回落 admin 会让老用户
    解锁后看到一个近乎空的工作区——**数据没丢，只是全部不可见**，比报错更难排查。
    `localUserId()` 恒返回非 null（90 余处调用方，返回 null 等于全站 500），待选定时临时落在数据量最大的候选上
    但**不写持久化**；真正的门在前端 launch 页读 `needsSelection` 分流到选择页。

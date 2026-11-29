@@ -165,7 +165,7 @@ class AuthControllerHardeningTest {
     void awdkLoginSuccessEnvelope() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         when(awdkLoginService.login(anyString(), any()))
-                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_hanzewei", "韩泽伟", 31L));
+                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_luzhiwei", "陆知微", 31L));
         AuthController controller = new AuthController(
                 null, null, null, null, serverGuard("open"), awdkLoginService, null, null, null, sessions(), false, null,
                 mock(com.checkba.service.account.AccountDeletionService.class), null);
@@ -177,11 +177,11 @@ class AuthControllerHardeningTest {
         Map<String, Object> data = (Map<String, Object>) result.get("data");
         assertEquals("awdt_x", data.get("token"));
         assertEquals(7L, data.get("userId"));
-        assertEquals("awd_hanzewei", data.get("username"));
+        assertEquals("awd_luzhiwei", data.get("username"));
         // 桌面端把这条桥的结果存成一条团队案件库连接：没有 tokenId 就撤不掉远端那枚
         // 长期设备令牌，「退出这个案件库」只会做成本地断开，凭据留在服务器上继续有效。
         assertEquals(31L, data.get("tokenId"));
-        assertEquals("韩泽伟", data.get("displayName"));
+        assertEquals("陆知微", data.get("displayName"));
     }
 
     /** tokenId 缺失时**整个键不下发**——回落成 0 会让调用方存下一个不存在的令牌行 id。 */
@@ -190,7 +190,7 @@ class AuthControllerHardeningTest {
     void awdkLoginOmitsTokenIdWhenAbsent() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         when(awdkLoginService.login(anyString(), any()))
-                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_hanzewei", null, null));
+                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_luzhiwei", null, null));
         AuthController controller = new AuthController(
                 null, null, null, null, serverGuard("open"), awdkLoginService, null, null, null, sessions(), false, null,
                 mock(com.checkba.service.account.AccountDeletionService.class), null);
@@ -200,7 +200,7 @@ class AuthControllerHardeningTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> data = (Map<String, Object>) result.get("data");
         assertFalse(data.containsKey("tokenId"));
-        assertEquals("awd_hanzewei", data.get("displayName"), "displayName 缺失时回落用户名");
+        assertEquals("awd_luzhiwei", data.get("displayName"), "displayName 缺失时回落用户名");
     }
 
     @Test
@@ -273,7 +273,7 @@ class AuthControllerHardeningTest {
     void accountLoginPhoneSuccessEnvelope() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         when(awdkLoginService.loginWithPhone("13800138000", "123456"))
-                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_hanzewei", "韩泽伟", 31L));
+                .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_luzhiwei", "陆知微", 31L));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
         Map<String, Object> result = controller.accountLogin(
@@ -286,7 +286,7 @@ class AuthControllerHardeningTest {
         assertEquals("awdt_x", data.get("sessionId"));
         assertEquals(7L, ((Map<?, ?>) data.get("user")).get("id"));
         assertEquals(7L, data.get("userId"));
-        assertEquals("awd_hanzewei", data.get("username"));
+        assertEquals("awd_luzhiwei", data.get("username"));
         verify(awdkLoginService, never()).loginWithPassword(any(), any());
     }
 

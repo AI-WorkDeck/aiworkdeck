@@ -64,7 +64,7 @@ test('缺省当桌面端：opts 不传时不许把 docx 行判成「只能在桌
 
 test('文案：正在合并 / 已合并带两边处数', () => {
   assert.equal(mergeRowText(t, docx(), {}), 'version.mergeAutoRunning')
-  const sides = { main: { authorName: '韩泽伟', self: true }, other: { authorName: '李律师' } }
+  const sides = { main: { authorName: '陆知微', self: true }, other: { authorName: '李律师' } }
   assert.equal(
     mergeRowText(t, docx({ state: 'MERGED', mainCount: 3, otherCount: 4 }), sides),
     'version.mergeRowMerged({"main":"version.actorYou","mainCount":3,"other":"李律师","otherCount":4})'
@@ -85,7 +85,7 @@ test('文案：已合并没拿到实际处数时退回分析给的改动数，�
  * 本函数照用，不再自己按 self/authorName 推。
  */
 test('文案：宿主给了两侧称呼就照用（同一个人时才分得出主线与这一稿）', () => {
-  const sides = { main: { authorName: '韩泽伟', self: true }, other: { authorName: '韩泽伟', self: true } }
+  const sides = { main: { authorName: '陆知微', self: true }, other: { authorName: '陆知微', self: true } }
   assert.equal(
     mergeRowText(t, docx({ state: 'MERGED', mainCount: 2, otherCount: 5 }), sides, {
       sideNames: { main: '主线', other: '稿《对方第三版回稿》' },

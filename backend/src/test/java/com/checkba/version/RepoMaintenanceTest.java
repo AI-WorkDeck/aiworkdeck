@@ -34,11 +34,11 @@ class RepoMaintenanceTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService s = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        s.init(7L, "韩泽伟", "hzw@example.com");
+        s.init(7L, "陆知微", "lawyer@example.test");
 
         for (int i = 1; i <= 5; i++) {
             Files.writeString(root.resolve("projects/7/合同.txt"), "第 " + i + " 稿");
-            s.commitAll(7L, "改了 " + i, "auto", null, "韩泽伟", "hzw@example.com");
+            s.commitAll(7L, "改了 " + i, "auto", null, "陆知微", "lawyer@example.test");
         }
 
         List<VersionEntry> before = s.log(7L, "HEAD", 100);
@@ -79,16 +79,16 @@ class RepoMaintenanceTest {
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         ProjectRepoService repo = new ProjectRepoService(
                 new com.checkba.storage.ProjectStorageResolver(props, null));
-        repo.init(7L, "韩泽伟", "hzw@example.com");
+        repo.init(7L, "陆知微", "lawyer@example.test");
 
         // A：在自己的分支上改了东西，再 NO_FF 合并回主线（结束一段工作的真实形状）
         repo.createBranch(7L, "work/a", "HEAD");
         repo.checkoutBranch(7L, "work/a");
         Files.writeString(root.resolve("projects/7/合同.txt"), "A 的改动");
-        repo.commitAll(7L, "A 的改动", "auto", null, "韩泽伟", "hzw@example.com");
+        repo.commitAll(7L, "A 的改动", "auto", null, "陆知微", "lawyer@example.test");
         String aTip = repo.resolveRef(7L, "work/a");
         repo.checkoutBranch(7L, "master");
-        assertTrue(repo.merge(7L, "work/a", "第一段工作", "韩泽伟", "hzw@example.com").success());
+        assertTrue(repo.merge(7L, "work/a", "第一段工作", "陆知微", "lawyer@example.test").success());
 
         // B/C/D：从主线当前 tip 开出来、一笔未改，tip 天然已是主线的祖先
         repo.createBranch(7L, "work/b", "HEAD");
@@ -102,7 +102,7 @@ class RepoMaintenanceTest {
         repo.createBranch(7L, "work/e", "HEAD");
         repo.checkoutBranch(7L, "work/e");
         Files.writeString(root.resolve("projects/7/未合并.txt"), "E 的改动");
-        repo.commitAll(7L, "E 的改动", "auto", null, "韩泽伟", "hzw@example.com");
+        repo.commitAll(7L, "E 的改动", "auto", null, "陆知微", "lawyer@example.test");
         String eTip = repo.resolveRef(7L, "work/e");
         repo.checkoutBranch(7L, "master");
         assertFalse(repo.isAncestor(7L, "work/e", "master"), "work/e 不该是主线祖先");

@@ -61,7 +61,7 @@ class SessionTitleSuggesterTest {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toAbsolutePath().toString());
         repoSvc = new ProjectRepoService(new com.checkba.storage.ProjectStorageResolver(props, null));
-        repoSvc.init(7L, "韩泽伟", "hzw@example.com");
+        repoSvc.init(7L, "陆知微", "lawyer@example.test");
 
         db = new HashMap<>();
         nextFileId = 100L;
@@ -131,11 +131,11 @@ class SessionTitleSuggesterTest {
         Files.createDirectories(project(pid));
         Files.writeString(project(pid).resolve("合同.txt"), "第一条 定义\n第二条 付款期限三十日\n第三条 争议解决");
         Files.writeString(project(pid).resolve("备忘.txt"), "不变");
-        svc.enableVersionRecording(pid, "韩泽伟", "hzw@example.com");
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
 
-        svc.onChangeSignal(pid, 1L, "韩泽伟");
+        svc.onChangeSignal(pid, 1L, "陆知微");
         Files.writeString(project(pid).resolve("合同.txt"), "第一条 定义\n第二条 付款期限六十日\n第三条 争议解决");
-        svc.commitNow(pid, 1L, "韩泽伟", null); // 已自动存档进工作段：HEAD 里有，工作区相对 HEAD 已干净
+        svc.commitNow(pid, 1L, "陆知微", null); // 已自动存档进工作段：HEAD 里有，工作区相对 HEAD 已干净
         Files.writeString(project(pid).resolve("附件.txt"), "新增的授权委托书"); // 还没存档
 
         String digest = suggester().digest(pid);
@@ -151,7 +151,7 @@ class SessionTitleSuggesterTest {
         long pid = 31L;
         Files.createDirectories(project(pid));
         Files.writeString(project(pid).resolve("合同.txt"), "初稿");
-        svc.enableVersionRecording(pid, "韩泽伟", "hzw@example.com");
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
         SessionTitleSuggester s = suggester();
 
         VersionException none = assertThrows(VersionException.class, () -> s.suggest(pid, 1L));
@@ -173,7 +173,7 @@ class SessionTitleSuggesterTest {
         Files.createDirectories(project(pid));
         Path original = Path.of("../fixtures/evidence-demo-1076/01-购销合同.docx");
         Files.copy(original, project(pid).resolve("合同.docx"));
-        svc.enableVersionRecording(pid, "韩泽伟", "hzw@example.com");
+        svc.enableVersionRecording(pid, "陆知微", "lawyer@example.test");
 
         Files.write(project(pid).resolve("合同.docx"), editDocx(Files.readAllBytes(original)));
         String digest = suggester().digest(pid);

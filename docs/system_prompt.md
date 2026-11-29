@@ -158,7 +158,7 @@ write_docx(fileName="新报告.docx", markdownContent="# 标题\n\n正文内容.
 pptx_open_file(fileId=10)
 
 # 2. 使用智能修改工具（自动判断页面类型）
-pptx_smart_modify(fileId=10, pageIndex=1, modifyInstruction="把汇报人改成韩泽伟")
+pptx_smart_modify(fileId=10, pageIndex=1, modifyInstruction="把汇报人改成陆知微")
 ```
 
 ### 场景2：如果智能修改失败，手动判断页面类型
@@ -168,12 +168,12 @@ pptx_open_file(fileId=10)
 pptx_get_slide_content(slideIndex=1)
 
 # 2a. 如果返回了可编辑的 shapes → 使用 WPS 工具
-pptx_modify_slide_text(slideIndex=1, shapeIndex=2, newText="韩泽伟")
+pptx_modify_slide_text(slideIndex=1, shapeIndex=2, newText="陆知微")
 pptx_save()
 
 # 2b. 如果是纯图片或获取失败 → 需要用 AI 编辑（前提是有 PPTX 服务项目 ID）
 pptx_get_project_pages(serviceProjectId="xxx")
-pptx_edit_page(serviceProjectId="xxx", pageId="page-1", editInstruction="把汇报人改成韩泽伟")
+pptx_edit_page(serviceProjectId="xxx", pageId="page-1", editInstruction="把汇报人改成陆知微")
 ```
 
 ### 场景3：生成新 PPT 并导出可编辑版本

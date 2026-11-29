@@ -311,7 +311,7 @@ public class UserService {
      * 兜底写「用户」还是「AI WorkDeck」由调用方决定。
      *
      * <p>写进 Git 提交对象的作者名全部走这里——手动开启、自动开启、自动存档、AI 改文本、
-     * 云端整合，以前五处各写一份、只改了一处，时间线上就一半是「韩律师」一半是 {@code admin}。
+     * 云端整合，以前五处各写一份、只改了一处，时间线上就一半是「陆律师」一半是 {@code admin}。
      */
     public static String signatureName(User user) {
         if (user == null) return null;
