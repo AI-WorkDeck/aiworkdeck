@@ -20,13 +20,13 @@
           <label class="project-filter"><span class="visually-hidden">{{ $t('messageCenter.projectFilter') }}</span><select v-model="projectKey" @change="changeProject"><option value="">{{ $t('messageCenter.allProjects') }}</option><option v-for="project in projects" :key="project.key" :value="project.key">{{ project.name }}</option></select></label>
           <div class="search-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg><input v-model="search" class="center-search" type="search" :placeholder="$t('messageCenter.search')" :aria-label="$t('messageCenter.search')" /></div>
         </div>
-        <div v-if="category === 'conversations'" class="list-actions"><button v-if="currentProjectId" :disabled="creating" @click="openProjectGroup">{{ $t('messageCenter.projectGroup') }}</button><button @click="form = 'create'">{{ $t('messageCenter.newChat') }}</button><button @click="form = 'join'">{{ $t('messageCenter.joinChat') }}</button></div>
+        <div v-if="category === 'conversations' && !clientWithoutIm" class="list-actions"><button v-if="currentProjectId" :disabled="creating" @click="openProjectGroup">{{ $t('messageCenter.projectGroup') }}</button><button @click="form = 'create'">{{ $t('messageCenter.newChat') }}</button><button @click="form = 'join'">{{ $t('messageCenter.joinChat') }}</button></div>
         <form v-if="form" class="create-form"><select v-if="form === 'create'" v-model="formType" :aria-label="$t('messageCenter.chatType')"><option value="DIRECT">{{ $t('messageCenter.direct') }}</option><option value="GROUP">{{ $t('messageCenter.group') }}</option></select><input v-model="formValue" :aria-label="$t(form === 'create' ? 'messageCenter.titleLabel' : 'messageCenter.inviteLabel')" :placeholder="$t(form === 'create' ? 'messageCenter.titleLabel' : 'messageCenter.inviteLabel')" maxlength="120" required @confirm="createConversation" /><button type="button" :disabled="creating || !formValue.trim()" @click="createConversation">{{ $t(form === 'create' ? 'messageCenter.create' : 'messageCenter.join') }}</button><button type="button" @click="form = ''">{{ $t('messageCenter.cancel') }}</button></form>
         <p v-if="loading && !items.length" class="list-loading" role="status">{{ $t('messageCenter.loading') }}</p>
         <div class="list-scroll">
           <template v-if="category === 'conversations'">
             <div v-if="availableAgents.length" class="scope-agents"><small>{{ $t('messageCenter.assistants') }}</small><button v-for="agent in availableAgents" :key="agent.scopeKey" :disabled="creating" @click="openAgent(agent)"><svg class="agent-avatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3m-6 0h12a3 3 0 0 1 3 3v9H3V9a3 3 0 0 1 3-3Zm2 5h.01M16 11h.01M8 15h8M1 11v4m22-4v4" /></svg><span>{{ agent.title || agent.name }}</span><small>{{ $t('messageCenter.' + agent.scope) }}</small></button></div>
-            <p v-if="projectReason && projectReason !== error" class="center-hint">{{ projectReason }}</p>
+            <p v-if="projectReason && projectReason !== error && !clientWithoutIm" class="center-hint">{{ projectReason }}</p>
           </template>
           <button v-for="item in items" :key="itemKey(item)" class="inbox-row" :class="{ selected: selection === itemKey(item), unread: category === 'conversations' ? item.unreadCount > 0 : !isNoticeRead(item) }" :aria-current="selection === itemKey(item) ? 'true' : undefined" @click="selectItem(item)">
             <span class="row-icon" :class="{ 'is-pending': item.actionState === 'pending' }" aria-hidden="true"><svg viewBox="0 0 24 24"><path v-if="item.agent" d="M12 3v3m-6 0h12a3 3 0 0 1 3 3v9H3V9a3 3 0 0 1 3-3Zm2 5h.01M16 11h.01M8 15h8M1 11v4m22-4v4" /><path v-else-if="category === 'conversations'" d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-3 3V11.5a9 9 0 1 1 18 0Z" /><path v-else-if="item.actionState === 'pending'" d="M8 4H5v17h14V4h-3M8 2h8v5H8zM8 14l3 3 5-6" /><path v-else d="M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 12h8M8 16h6" /></svg></span>
@@ -91,8 +91,11 @@ const historyState = () => ({ messages: [], pending: [], draft: '', failures: {}
 export default {
   components: { MessageConversationPane },
   props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null } },
-  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
+  data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, opening: false, invite: null, epoch: 0, listSerial: 0 }),
   computed: {
+    // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
+    // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
+    clientWithoutIm() { return this.imUnavailable && (isClientUser() || this.conversations.some(row => row.sourceId === 'dd-client')) },
     availableAgents() { return this.agents.filter(agent => !this.conversations.some(row => row.agent && (row.agent.scopeKey === agent.scopeKey || (agent.scope === 'project' && row.agent.scopeKey === agent.legacyScopeKey)) && row.agent.scope === agent.scope && !!(row.agent.private || row.type === 'AGENT_DIRECT') === (agent.scope === 'project'))) },
     categories() { return [{ key: 'conversations', count: this.counts.unreadMessages }, { key: 'notifications', count: this.counts.unreadNotifications }, { key: 'pending', count: this.counts.pending }] },
     items() { const list = this.category === 'conversations' ? this.conversations : this.notifications.filter(row => this.category !== 'pending' || row.actionState === 'pending'); const query = this.search.trim().toLowerCase(); return query ? list.filter(row => `${row.title || ''} ${row.body || ''} ${row.projectName || ''}`.toLowerCase().includes(query)) : list },
@@ -131,7 +134,7 @@ export default {
     },
     itemKey(item) { return this.category === 'conversations' ? conversationKey(item) : item.id },
     state(conversation) { const key = conversationKey(conversation); if (!this.histories[key]) this.histories[key] = historyState(); return this.histories[key] },
-    resetAccount() { this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
+    resetAccount() { this.epoch++; this.listSerial++; this.selection = ''; this.conversations = []; this.notifications = []; this.projects = []; this.counts = {}; this.agents = []; this.histories = {}; this.selfId = null; this.projectKey = ''; this.projectReason = ''; this.unavailableSources = []; this.invite = null; this.form = ''; this.formType = 'DIRECT'; this.formValue = ''; this.error = ''; this.noticeError = ''; this.identityLoaded = false; this.imUnavailable = false; this.loading = false; this.creating = false; this.opening = false; this.refresh(true) },
     async connectAccount() { if (await requireAccount()) this.resetAccount() },
     async refresh(initial = false) {
       const ticket = this.ticket(), serial = ++this.listSerial
@@ -156,6 +159,7 @@ export default {
       if (!this.valid(ticket)) return
       this.identityLoaded = true
       if (identity.status === 'fulfilled') this.selfId = identity.value.id
+      this.imUnavailable = scopes.status !== 'fulfilled'
       if (scopes.status === 'fulfilled') { this.agents = scopes.value.agents || []; this.projectReason = scopes.value.projectReason || ''; this.conversations = this.conversations.map(row => this.withProjectContext(row)) }
       else this.projectReason = scopes.reason?.message || this.$t('messageCenter.serviceFailed')
     },
