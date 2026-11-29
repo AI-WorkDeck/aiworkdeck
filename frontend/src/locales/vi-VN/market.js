@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Tự động",
   "activationStateManual": "Thủ công",
   "fromPluginTag": "Từ plugin",
-  "downloadsSuffix": " lượt tải",
   "openedPurchasePage": "Đã mở trang sản phẩm trong trình duyệt — sau khi mua, hãy quay lại tab chi tiết và nhấn \"Tôi đã mua, làm mới\"",
   "installedNoExecuteHint": "Đã cài đặt — mã plugin sẽ không chạy cho đến khi được bật",
   "free": "Miễn phí",

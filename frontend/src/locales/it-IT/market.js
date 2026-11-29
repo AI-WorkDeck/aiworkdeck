@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Automatico",
   "activationStateManual": "Manuale",
   "fromPluginTag": "Da plugin",
-  "downloadsSuffix": " download",
   "openedPurchasePage": "Pagina del prodotto aperta nel browser — dopo l'acquisto, tornare alla scheda dei dettagli e fare clic su \"Ho acquistato, Aggiorna\"",
   "installedNoExecuteHint": "Installato: nessun codice del plugin verrà eseguito finché non lo attivi",
   "free": "Gratuito",

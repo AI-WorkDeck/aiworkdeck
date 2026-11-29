@@ -227,7 +227,6 @@ export default {
   activationStateAuto: '自动',
   activationStateManual: '手动',
   fromPluginTag: '来自插件',
-  downloadsSuffix: ' 下载',
   openedPurchasePage: '已在浏览器打开商品页，购买后回到详情页点“我已购买，刷新”',
   installedNoExecuteHint: '已安装，启用前不会执行任何插件代码',
 

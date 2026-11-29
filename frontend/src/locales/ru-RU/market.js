@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Автоматически",
   "activationStateManual": "Вручную",
   "fromPluginTag": "Из плагина",
-  "downloadsSuffix": " загрузок",
   "openedPurchasePage": "Страница продукта открыта в вашем браузере — после покупки вернитесь на вкладку с деталями и нажмите «Я купил, обновить»",
   "installedNoExecuteHint": "Установлено — код плагина не будет выполняться, пока вы его не включите",
   "free": "Бесплатно",

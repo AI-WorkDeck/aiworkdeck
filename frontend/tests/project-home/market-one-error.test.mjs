@@ -25,10 +25,10 @@ test('sidebar: one error per tab, the status line only says "checking", no count
   assert.match(sidebar, /<view v-if="marketPluginLoading" class="msb-update-status"/)
   assert.match(sidebar, /<text v-if="!marketError" class="msb-tab-count">\{\{ skillRows\.length \}\}/)
   assert.match(sidebar, /<text v-if="!marketPluginError" class="msb-tab-count">\{\{ pluginRows\.length \}\}/)
-  assert.equal((sidebar.match(/<AwdInlineError [^>]*:context="\{ area: 'marketplace' \}"/g) || []).length, 2)
+  assert.equal((sidebar.match(/<AwdInlineError [^>]*:context="\{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' \}"/g) || []).length, 2)
 })
 
 test('full Marketplace pane: no raw {error} interpolation left', () => {
   assert.doesNotMatch(pane, /marketErrorHint|pluginMarketErrorHint/)
-  assert.equal((pane.match(/<AwdInlineError [^>]*:context="\{ area: 'marketplace' \}"/g) || []).length, 3)
+  assert.equal((pane.match(/<AwdInlineError [^>]*:context="\{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' \}"/g) || []).length, 3)
 })

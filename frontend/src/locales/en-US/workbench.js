@@ -464,9 +464,9 @@ export default {
   welcome: {
     quickChatPlaceholder: 'Ask a question and press Enter to start a scratch chat…',
     quickChatPlaceholderInProject: "Ask a question and press Enter to start a new chat in this project…",
-    enterChatMode: 'Start scratch chat',
+    enterChatMode: 'Start Scratch Chat',
     newChatInProject: "New Chat in This Project",
-    quickNewDocx: 'New blank document',
+    quickNewDocx: 'New Blank Document',
     quickNewMd: 'New Markdown',
     quickChatSend: 'Send',
   },
