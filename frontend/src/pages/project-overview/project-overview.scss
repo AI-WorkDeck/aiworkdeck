@@ -156,9 +156,11 @@ $color-accent: var(--awd-mint); // Mint Green
 /* 协作状态 chip（顶栏；只在案卷已放进团队案件库时渲染） */
 .collab-chip {
   display: flex;
-  /* C43 follow-up: the chip shrinks long before the case name does */
+  /* C43 follow-up: the chip shrinks long before the case name does, but keeps a readable floor (≈6–7 characters
+     + …) while 上市公司 / 创建时间 give way; fitHeaderChip lifts the floor (inline min-width: 0) only when the lead's
+     「负责人：」 label would otherwise drop */
   flex: 0 30 auto;
-  min-width: 0;
+  min-width: 120px;
   max-width: 220px;
   align-items: center;
   gap: 6px;

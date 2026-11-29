@@ -3307,6 +3307,10 @@ export default {
       return JSON.stringify(this.currentTabSnapshot())
     },
     // 单人本机项目（dev-board#1026 C22）：负责人只能是本机用户自己，那一行不显示
+    headerFitKey() {
+      return [this.collabLinked, this.collabStateText, this.leadParts.full, this.project && this.project.listedCompanyName,
+        this.project && this.project.createdAt, this.isCompactLayout, this.soloLocalProject].join('|')
+    },
     // C43 follow-up: 「负责人：{name}」 split around the name, so the label can give way before the name does
     leadParts() {
       const name = this.projectLeadName || this.$t('workbench.me')
@@ -4922,6 +4926,8 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    // C43 follow-up 2: header content changed (sync state, lead, meta): refit the chip floor
+    headerFitKey() { this.$nextTick(() => this.fitHeaderChip()) },
     // 证据标签默认组跟着项目类型走（教程反馈 77）。
     'project.projectType': { immediate: true, handler(type) { setEvidenceProjectType(type) } },
     // AI 面板「历史」下拉：开着时 Esc 收起（与点遮罩同效）
@@ -6677,8 +6683,52 @@ export default {
       const total = (this.LEFT_SIDEBAR_PLUGINS || []).length
       this.railFitCount = fit >= total ? Infinity : Math.max(1, fit)
     },
+    // C43 follow-up 2: give-way steps for the header, each measured in turn (inline styles: Vue never patches them):
+    // 1. the collab chip at its CSS floor (readable sync state), 上市公司 / 创建时间 shrink into the rest;
+    // 2. if the lead's 「负责人：」 label still drops, those two (and the dividers) go;
+    // 3. if it still drops, the chip gives up its floor, only as far as needed (the meta doesn't shrink);
+    // 4. only if the row then overflows does the meta shrink again: the label wraps away, then the name ellipsises.
+    // Every call starts from step 1, so widening the window brings things back.
+    fitHeaderChip() {
+      const info = this.$el && this.$el.querySelector && this.$el.querySelector('.project-info')
+      if (!info) return
+      const row = info.querySelector('.project-title-row')
+      const chip = info.querySelector('.collab-chip')
+      const meta = info.querySelector('.project-meta')
+      const lead = meta && meta.querySelector('.meta-lead')
+      const label = lead && lead.querySelector('.meta-lead-label')
+      const others = meta ? Array.from(meta.querySelectorAll('.meta-item:not(.meta-lead), .meta-divider')) : []
+      if (chip) chip.style.minWidth = ''
+      if (row) row.style.minWidth = ''
+      if (meta) meta.style.flexShrink = ''
+      others.forEach((e) => { e.style.display = '' })
+      // Chromium counts the chip's content-box floor without its padding/border in the row's minimum, so the row
+      // shrank 22 px under the chip and the chip covered 「负」 of 「负责人」: pin the row's floor explicitly
+      if (row && chip) {
+        const cs = getComputedStyle(chip)
+        const px = (v) => parseFloat(v) || 0
+        const chipFloor = px(cs.minWidth) + px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
+        const kids = Array.from(row.children).filter((k) => k.getClientRects().length && getComputedStyle(k).position !== 'absolute')
+        const sum = kids.reduce((w, k) => w + (k === chip ? chipFloor : k.getBoundingClientRect().width), 0)
+        row.style.minWidth = Math.ceil(sum + px(getComputedStyle(row).columnGap) * Math.max(0, kids.length - 1)) + 'px'
+      }
+      if (!label || !lead.offsetParent) return // no lead shown, or compact mode (meta hidden)
+      const dropped = () => {
+        const box = lead.getBoundingClientRect()
+        const at = label.getBoundingClientRect()
+        return at.width === 0 || at.top >= box.bottom - 1
+      }
+      if (!dropped()) return
+      others.forEach((e) => { e.style.display = 'none' })
+      if (!dropped() || !chip) return
+      chip.style.minWidth = '0px'
+      if (row) row.style.minWidth = ''
+      meta.style.flexShrink = '0'
+      if (info.scrollWidth > info.clientWidth + 1) meta.style.flexShrink = ''
+    },
     handleResponsiveResize() {
       if (typeof window === 'undefined') return
+      this.$nextTick(() => this.fitHeaderChip())
       const viewportWidth = window.innerWidth || 1920
       const compact = viewportWidth <= 1360
       this.isCompactLayout = compact

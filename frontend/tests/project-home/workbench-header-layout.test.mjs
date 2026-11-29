@@ -72,7 +72,8 @@ test('dev-board#1370: non-Windows .header-left bounds width before centered bran
 test('dev-board#1370: collaboration chip and project meta shrink and ellipsize on 1440px English layout', () => {
   const scss = fs.readFileSync(SCSS_PATH, 'utf8')
   const chipBlock = getTopLevelBlock(scss, '.collab-chip')
-  assert.match(chipBlock, /min-width:\s*0/)
+  // C43 follow-up 2: a readable floor; fitHeaderChip lifts it (inline 0) only when the lead label would drop
+  assert.match(chipBlock, /min-width:\s*120px/)
   assert.match(chipBlock, /max-width:\s*220px/)
   assert.doesNotMatch(chipBlock, /flex-shrink:\s*0/)
 

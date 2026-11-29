@@ -61,3 +61,46 @@ test('C43 follow-up: the label comes from workbench.managerLabel, split around t
   assert.deepEqual({ ...fn.call({ projectLeadName: '顾衡晴', $t: t(zh) }) }, { label: '负责人：', name: '顾衡晴', full: '负责人：顾衡晴' })
   assert.deepEqual({ ...fn.call({ projectLeadName: '', $t: t(en) }) }, { label: 'Lead: ', name: 'Me', full: 'Lead: Me' })
 })
+
+// C43 follow-up 2 (coordinator 11-29): at 1400 px the chip had collapsed to a dot, so the lawyer lost the team-sync
+// state at a normal width. The chip keeps a readable floor (≈6–7 characters + …) while 上市公司 / 创建时间 shrink;
+// it goes below the floor to its dot only when the lead's 「负责人：」 label would otherwise drop.
+test('C43 follow-up 2: the chip keeps a readable floor until the lead label would drop', () => {
+  const chip = /\n\.collab-chip \{([^}]*)\}/.exec(scss)
+  assert.ok(chip && /min-width: 120px;/.test(chip[1]), 'chip floor ≈ 7 CJK characters + dot + padding')
+  const start = page.search(/^    fitHeaderChip\(\) \{/m)
+  assert.ok(start > 0, 'fitHeaderChip')
+  const body = page.slice(start, page.indexOf('\n    },', start) + 6)
+  const styles = new Map()
+  const getComputedStyle = (el) => styles.get(el) || { position: 'static', columnGap: '8px', minWidth: '120px', paddingLeft: '10px', paddingRight: '10px', borderLeftWidth: '1px', borderRightWidth: '1px' }
+  const fit = require('node:vm').runInNewContext(`({${body}}).fitHeaderChip`, { getComputedStyle })
+  // fake header: the label drops when the space it needs (given the current inline styles) exceeds `room`
+  const mk = (room, overflowAtDot = false) => {
+    const chipEl = { style: { minWidth: 'stale' }, getClientRects: () => [1] }
+    const nameEl = { getClientRects: () => [1], getBoundingClientRect: () => ({ width: 144 }) }
+    const rowEl = { style: { minWidth: 'stale' }, children: [nameEl, chipEl] }
+    const metaEl = { style: { flexShrink: 'stale' } }
+    const others = [{ style: { display: 'stale' } }, { style: { display: 'stale' } }]
+    const need = () => (others[0].style.display === 'none' ? 0 : 120) + (chipEl.style.minWidth === '0px' ? 0 : 60) + 100
+    const label = { getBoundingClientRect: () => ({ top: need() > room ? 28 : 10, width: 48 }) }
+    const lead = { offsetParent: {}, getBoundingClientRect: () => ({ top: 10, bottom: 28 }), querySelector: () => label }
+    metaEl.querySelector = () => lead
+    metaEl.querySelectorAll = () => others
+    const info = {
+      querySelector: (s) => (s === '.collab-chip' ? chipEl : s === '.project-meta' ? metaEl : s === '.project-title-row' ? rowEl : null),
+      get scrollWidth() { return overflowAtDot && chipEl.style.minWidth === '0px' ? 500 : 400 },
+      clientWidth: 400,
+    }
+    return { chipEl, rowEl, metaEl, others, vm: { $el: { querySelector: (s) => (s === '.project-info' ? info : null) } } }
+  }
+  const roomy = mk(300); fit.call(roomy.vm)
+  assert.deepEqual([roomy.chipEl.style.minWidth, roomy.others[0].style.display, roomy.metaEl.style.flexShrink], ['', '', ''], 'step 1: chip at its floor, everything shown')
+  assert.equal(roomy.rowEl.style.minWidth, (144 + 142 + 8) + 'px', 'the row floor counts the chip floor with padding and border (no overlap)')
+  const s2 = mk(200); fit.call(s2.vm)
+  assert.deepEqual([s2.chipEl.style.minWidth, s2.others[0].style.display], ['', 'none'], 'step 2: 上市公司/创建时间 go, the chip keeps its floor')
+  const s3 = mk(120); fit.call(s3.vm)
+  assert.deepEqual([s3.chipEl.style.minWidth, s3.metaEl.style.flexShrink, s3.rowEl.style.minWidth], ['0px', '0', ''], 'step 3: the chip below its floor, the lead untouched')
+  const s4 = mk(50, true); fit.call(s4.vm)
+  assert.deepEqual([s4.chipEl.style.minWidth, s4.metaEl.style.flexShrink], ['0px', ''], 'step 4: no room even at the dot: the lead gives way')
+  assert.match(page, /handleResponsiveResize\(\) \{[\s\S]{0,200}this\.\$nextTick\(\(\) => this\.fitHeaderChip\(\)\)/, 'refit on window resize')
+})
