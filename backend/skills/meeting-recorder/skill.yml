@@ -7,7 +7,7 @@ id: meeting-recorder
 name: 会议录音
 description: 开会一键录音，自动转写并区分说话人，AI 生成结构化会议纪要（议题、讨论要点、决议、待办、风险提示）落进项目文件。转写走阿里云通义听悟，需在设置中配置凭证。
 
-author: AI Workdeck
+author: AI WorkDeck
 author_url: https://www.aiworkdeck.com
 version: 1.0.0
 license: MIT
