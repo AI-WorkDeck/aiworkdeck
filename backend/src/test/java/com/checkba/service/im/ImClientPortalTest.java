@@ -47,6 +47,7 @@ import static org.mockito.Mockito.mock;
 class ImClientPortalTest {
     @Autowired ImService service;
     @Autowired ClientInvitationService codes;
+    @Autowired com.checkba.service.ProjectMemberService memberService;
     @Autowired UserRepository users;
     @Autowired ProjectRepository projects;
     @Autowired ProjectMemberRepository projectMembers;
@@ -158,7 +159,8 @@ class ImClientPortalTest {
 
         code.setExpiresAt(LocalDateTime.now().plusDays(1)); code.setRevokedAt(LocalDateTime.now());
         invitationRows.saveAndFlush(code);
-        assertCodeInactive(() -> messages(client, group));
+        // C47: a revoked code says the lawyer withdrew access, not 「访问码已失效」
+        assertReason(ImService.DENIED_ACCESS_REVOKED, () -> messages(client, group));
 
         code.setRevokedAt(null);
         invitationRows.saveAndFlush(code);
@@ -169,6 +171,20 @@ class ImClientPortalTest {
         assertCodeInactive(() -> messages(client, group));
         assertEquals(1, audit.stream().filter(a -> a.startsWith("denied:" + client + ":") && a.endsWith(ImService.DENIED_CODE_INACTIVE)).count(),
                 "a polling client produces one denial record per window, not one per poll");
+    }
+
+    /** C47: only a client whose invitation for this project was revoked (and who is no longer a member) counts as revoked. */
+    @Test
+    void clientAccessRevokedOnlyForARevokedInvitationToThatProject() {
+        var issued = codes.issueClientCode(projectId, lawyer, "合成客户", false);
+        Long client = issued.clientUserId();
+        assertFalse(memberService.clientAccessRevoked(projectId, client), "a current client");
+        assertFalse(memberService.clientAccessRevoked(projectId, colleague), "a member who was never invited");
+        assertFalse(memberService.clientAccessRevoked(otherProjectId, client), "another project");
+        memberService.removeMember(projectId, client, lawyer);
+        assertTrue(memberService.clientAccessRevoked(projectId, client), "revoked by the lawyer");
+        assertFalse(memberService.clientAccessRevoked(otherProjectId, client));
+        assertReason(ImService.DENIED_ACCESS_REVOKED, () -> call(client, "projectGroup", Map.of("projectId", projectId)));
     }
 
     @Test
@@ -250,7 +266,7 @@ class ImClientPortalTest {
         assertEquals(true, call(lawyer, "removeMember", Map.of("conversationId", group, "userId", client, "revokeCode", true)).get("codeRevoked"));
         assertNotNull(invitationRows.findByAccessCode(issued.code()).orElseThrow().getRevokedAt());
         assertTrue(memberRows.findByConversationIdAndUserId(group, client).isEmpty());
-        assertCodeInactive(() -> call(client, "projectGroup", Map.of("projectId", projectId)));
+        assertReason(ImService.DENIED_ACCESS_REVOKED, () -> call(client, "projectGroup", Map.of("projectId", projectId))); // C47
     }
 
     @Test
@@ -423,7 +439,8 @@ class ImClientPortalTest {
         }
         assertEquals(Boolean.TRUE, ((Map<String, Object>) ReflectionTestUtils.getField(events.get(0), "detail")).get("shareHistory"));
         assertEquals("SUCCESS", ReflectionTestUtils.getField(events.get(0), "outcome"));
-        assertEquals(List.of(ImService.DENIED_ACTION, ImService.DENIED_OUT_OF_SCOPE, ImService.DENIED_CODE_INACTIVE),
+        // C47: a revoked code is filed as ACCESS_REVOKED (an expired one stays CODE_INACTIVE)
+        assertEquals(List.of(ImService.DENIED_ACTION, ImService.DENIED_OUT_OF_SCOPE, ImService.DENIED_ACCESS_REVOKED),
                 events.subList(1, 4).stream().map(e -> ((Map<String, Object>) ReflectionTestUtils.getField(e, "detail")).get("reason")).toList());
         for (var e : events.subList(1, 4)) assertEquals("FAILURE", ReflectionTestUtils.getField(e, "outcome"));
         org.mockito.Mockito.verify(firm, org.mockito.Mockito.times(1)).record(org.mockito.ArgumentMatchers.any());

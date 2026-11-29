@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "資料のチェック結果、弁護士の承認、修正依頼をリアルタイムで確認できます。",
     "loadingProjects": "招待されたプロジェクトを読み込み中…",
     "invitedProjects": "招待されたプロジェクト",
+    "accessRevokedTag": "（アクセス取り消し済み）",
     "publishedChecklists": "公開済みチェックリスト",
     "loadingChecklist": "チェックリストを読み込み中…",
     "awaitingPublication": "担当弁護士が確認して公開すると、ここにチェックリストが表示されます。",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "接続が中断されました。選択したファイルは保持されています。再試行してください。",
       "uploadTimeout": "アップロードがタイムアウトしました。選択したファイルは保持されています。同じファイルで再試行してください（二重提出にはなりません）。",
       "uploadCanceled": "アップロードをキャンセルしました。選択したファイルは保持されています。",
-      "downloadFailed": "現在このファイルをダウンロードできません。"
+      "downloadFailed": "現在このファイルをダウンロードできません。",
+      "accessRevoked": "弁護士がこの案件ファイルへのアクセスを取り消しました。続ける必要がある場合は弁護士にご連絡ください。"
     },
     "notifications": {
       "published": "担当弁護士からデューデリジェンス・チェックリストが届きました：{name}",

@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Ikuti keputusan semakan dokumen, pengesahan peguam dan permintaan perubahan dalam masa nyata.",
     "loadingProjects": "Sedang memuatkan projek jemputan…",
     "invitedProjects": "Projek jemputan",
+    "accessRevokedTag": "(akses ditarik balik)",
     "publishedChecklists": "Senarai semak yang diterbitkan",
     "loadingChecklist": "Sedang memuatkan senarai semak…",
     "awaitingPublication": "Senarai semak akan dipaparkan di sini selepas peguam anda mengesahkan dan menerbitkannya.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "Sambungan terputus. Fail pilihan anda dikekalkan. Sila cuba lagi.",
       "uploadTimeout": "Muat naik tamat masa. Fail pilihan anda dikekalkan. Cuba lagi dengan fail yang sama; ia tidak akan diserahkan dua kali.",
       "uploadCanceled": "Muat naik dibatalkan. Fail pilihan anda dikekalkan.",
-      "downloadFailed": "Fail tidak dapat dimuat turun buat masa ini."
+      "downloadFailed": "Fail tidak dapat dimuat turun buat masa ini.",
+      "accessRevoked": "Peguam telah menarik balik akses anda kepada fail kes ini. Sila hubungi peguam anda jika perlu meneruskan."
     },
     "notifications": {
       "published": "Peguam anda menghantar senarai semak usaha wajar: {name}",

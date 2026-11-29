@@ -52,6 +52,8 @@ public class ImService {
     public static final String CHAT_INVITE_FOR_ACCOUNTS = "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。";
     public static final String DENIED_GENERIC_CODE = "GENERIC_CODE";
     public static final String DENIED_CODE_INACTIVE = "CODE_INACTIVE", DENIED_OUT_OF_SCOPE = "OUT_OF_SCOPE", DENIED_ACTION = "ACTION_NOT_ALLOWED";
+    /** C47: the lawyer revoked this client (same reason as {@link com.checkba.service.ClientAccessRevokedException}). */
+    public static final String DENIED_ACCESS_REVOKED = com.checkba.service.ClientAccessRevokedException.REASON;
     /** One denial record per client per window: a cut-off portal keeps polling every few seconds. */
     private static final long DENIAL_AUDIT_WINDOW_MS = 10 * 60 * 1000L;
     private final Map<String, Long> deniedAudited = new java.util.concurrent.ConcurrentHashMap<>();
@@ -131,7 +133,11 @@ public class ImService {
         com.checkba.model.entity.ProjectInvitation portalCode = null;
         if ("CLIENT".equals(caller.getRole())) {
             portalCode = clientInvitations == null ? null : clientInvitations.activeInvitationFor(caller).orElse(null);
-            if (portalCode == null) throw portalDenied(userId, clientInvitations == null ? null : clientInvitations.invitedProjectOf(caller).orElse(null), DENIED_CODE_INACTIVE);
+            if (portalCode == null) {
+                Long invited = clientInvitations == null ? null : clientInvitations.invitedProjectOf(caller).orElse(null);
+                boolean revoked = projectPermissions != null && projectPermissions.clientInvitationRevoked(invited, userId);
+                throw portalDenied(userId, invited, revoked ? DENIED_ACCESS_REVOKED : DENIED_CODE_INACTIVE);
+            }
             portalProjectId = portalCode.getProjectId();
             // A generic code is one identity shared by everyone holding it (and a typed name picks anyone's login):
             // chat needs a code issued to one named client.
@@ -504,6 +510,8 @@ public class ImService {
                 catch (RuntimeException ignored) { /* Audit never blocks the answer. */ }
             }
         }
+        if (DENIED_ACCESS_REVOKED.equals(reason))
+            return new ImAccessDeniedException(reason, new com.checkba.service.ClientAccessRevokedException().getMessage());
         if (DENIED_CODE_INACTIVE.equals(reason))
             return new ImAccessDeniedException(reason, com.checkba.service.LangText.of("访问码已失效或已过期，请联系律师", "Your access code is no longer valid or has expired; please contact your lawyer"));
         if (DENIED_GENERIC_CODE.equals(reason))

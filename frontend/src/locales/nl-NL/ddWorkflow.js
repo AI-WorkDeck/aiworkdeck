@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Volg realtime de resultaten van documentcontroles, bevestigingen van de advocaat en wijzigingsverzoeken.",
     "loadingProjects": "Uitgenodigde projecten laden…",
     "invitedProjects": "Uitgenodigde projecten",
+    "accessRevokedTag": "(toegang ingetrokken)",
     "publishedChecklists": "Gepubliceerde checklists",
     "loadingChecklist": "Checklist laden…",
     "awaitingPublication": "Checklists verschijnen hier zodra uw advocaat ze heeft bevestigd en gepubliceerd.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "De verbinding is onderbroken. Uw geselecteerde bestanden zijn bewaard. Probeer het opnieuw.",
       "uploadTimeout": "Het uploaden is verlopen (time-out). Uw geselecteerde bestanden zijn bewaard. Probeer het opnieuw met dezelfde bestanden; ze worden niet tweemaal ingediend.",
       "uploadCanceled": "Uploaden geannuleerd. Uw geselecteerde bestanden zijn bewaard.",
-      "downloadFailed": "Het bestand kan momenteel niet worden gedownload."
+      "downloadFailed": "Het bestand kan momenteel niet worden gedownload.",
+      "accessRevoked": "De advocaat heeft uw toegang tot dit dossier ingetrokken. Neem contact op met uw advocaat als u verder wilt."
     },
     "notifications": {
       "published": "Uw advocaat heeft een due diligence-checklist gestuurd: {name}",

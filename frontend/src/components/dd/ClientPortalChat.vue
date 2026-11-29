@@ -61,7 +61,8 @@ const POLL_MS = 3000
 // Until the server says otherwise (older case servers do not send uploadLimits): the long-standing 8 MiB.
 const DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
 const mb = bytes => Math.floor(bytes / (1024 * 1024))
-const REFUSALS = new Set(['CODE_INACTIVE', 'GENERIC_CODE', 'OUT_OF_SCOPE', 'ACTION_NOT_ALLOWED'])
+// C47: ACCESS_REVOKED = the lawyer revoked this client's access (a code that merely expired stays CODE_INACTIVE)
+const REFUSALS = new Set(['CODE_INACTIVE', 'ACCESS_REVOKED', 'GENERIC_CODE', 'OUT_OF_SCOPE', 'ACTION_NOT_ALLOWED'])
 
 export default {
   name: 'ClientPortalChat',
@@ -175,6 +176,7 @@ export default {
     },
     // Upload limits are said in the reader's language: one file too large, or the client's total used up.
     describe(e) {
+      if (e?.reason === 'ACCESS_REVOKED') return this.$t('ddWorkflow.client.errors.accessRevoked')
       if (e?.reason === 'FILE_TOO_LARGE') return this.$t('ddWorkflow.client.chat.fileTooLarge', { size: mb(e.limitBytes || this.maxFileBytes) })
       if (e?.reason === 'UPLOAD_QUOTA_FULL') return this.$t('ddWorkflow.client.chat.quotaFull', { size: mb(e.limitBytes || 0) })
       // C17：客户不该看到「Failed to fetch」这类原始报错——走统一错误目录（X7）；业务提示原样给

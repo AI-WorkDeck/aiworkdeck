@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "實時檢視材料核驗進度、律師確認結論及退回補充意見，支援線上補充或申請複核。",
     "loadingProjects": "正在讀取受邀專案…",
     "invitedProjects": "受邀專案",
+    "accessRevokedTag": "（已收回）",
     "publishedChecklists": "律師已發布的清單",
     "loadingChecklist": "正在讀取清單…",
     "awaitingPublication": "律師確認並發布後，清單會顯示在這裡。",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "網路連線中斷，已保留所選檔案，請重試",
       "uploadTimeout": "上傳超時，已保留所選檔案，請重試；相同材料不會重複提交",
       "uploadCanceled": "上傳已取消，已保留所選檔案",
-      "downloadFailed": "檔案暫時無法下載"
+      "downloadFailed": "檔案暫時無法下載",
+      "accessRevoked": "律師已收回你對這份案卷的存取權。如需繼續，請聯絡律師。"
     },
     "notifications": {
       "published": "律師已傳送盡調清單：{name}",

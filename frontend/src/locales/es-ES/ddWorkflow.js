@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Siga en tiempo real los resultados de las comprobaciones, las confirmaciones del abogado y las solicitudes de cambios.",
     "loadingProjects": "Cargando proyectos invitados…",
     "invitedProjects": "Proyectos invitados",
+    "accessRevokedTag": "(acceso retirado)",
     "publishedChecklists": "Listas de comprobación publicadas",
     "loadingChecklist": "Cargando lista de comprobación…",
     "awaitingPublication": "Las listas de comprobación aparecerán aquí después de que su abogado las confirme y publique.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "Se interrumpió la conexión. Sus archivos seleccionados se conservan. Reinténtelo.",
       "uploadTimeout": "Se agotó el tiempo de espera de la subida. Sus archivos seleccionados se conservan. Reinténtelo con los mismos archivos; no se enviarán dos veces.",
       "uploadCanceled": "Subida cancelada. Sus archivos seleccionados se conservan.",
-      "downloadFailed": "No se puede descargar el archivo en este momento."
+      "downloadFailed": "No se puede descargar el archivo en este momento.",
+      "accessRevoked": "El abogado ha retirado su acceso a este expediente. Póngase en contacto con su abogado si necesita continuar."
     },
     "notifications": {
       "published": "Su abogado envió una lista de comprobación de due diligence: {name}",

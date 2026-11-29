@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Segui in tempo reale gli esiti dei controlli sui documenti, le conferme dell'avvocato e le richieste di modifica.",
     "loadingProjects": "Caricamento dei progetti invitati…",
     "invitedProjects": "Progetti invitati",
+    "accessRevokedTag": "(accesso revocato)",
     "publishedChecklists": "Checklist pubblicate",
     "loadingChecklist": "Caricamento della checklist…",
     "awaitingPublication": "Le checklist appariranno qui dopo che il tuo avvocato le avrà confermate e pubblicate.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "La connessione è stata interrotta. I file selezionati sono stati mantenuti. Riprova.",
       "uploadTimeout": "Il caricamento è scaduto. I file selezionati sono stati mantenuti. Riprova con gli stessi file; non verranno inviati due volte.",
       "uploadCanceled": "Caricamento annullato. I file selezionati sono stati mantenuti.",
-      "downloadFailed": "Impossibile scaricare il file in questo momento."
+      "downloadFailed": "Impossibile scaricare il file in questo momento.",
+      "accessRevoked": "L'avvocato ha revocato il tuo accesso a questo fascicolo. Contatta il tuo avvocato se devi continuare."
     },
     "notifications": {
       "published": "Il tuo avvocato ha inviato una checklist di due diligence: {name}",

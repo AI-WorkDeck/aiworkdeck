@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Belge kontrol sonuçlarını, avukat onaylarını ve değişiklik taleplerini gerçek zamanlı olarak takip edin.",
     "loadingProjects": "Davet edilen projeler yükleniyor…",
     "invitedProjects": "Davet edilen projeler",
+    "accessRevokedTag": "(erişim geri alındı)",
     "publishedChecklists": "Yayınlanan kontrol listeleri",
     "loadingChecklist": "Kontrol listesi yükleniyor…",
     "awaitingPublication": "Avukatınız kontrol listelerini onaylayıp yayınladıktan sonra burada görünecektir.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "Bağlantı kesildi. Seçilen dosyalarınız korundu. Lütfen tekrar deneyin.",
       "uploadTimeout": "Yükleme zaman aşımına uğradı. Seçilen dosyalarınız korundu. Aynı dosyalarla tekrar deneyin; iki kez gönderilmeyecektir.",
       "uploadCanceled": "Yükleme iptal edildi. Seçilen dosyalarınız korundu.",
-      "downloadFailed": "Dosya şu anda indirilemiyor."
+      "downloadFailed": "Dosya şu anda indirilemiyor.",
+      "accessRevoked": "Avukat bu dava dosyasına erişiminizi geri aldı. Devam etmeniz gerekiyorsa lütfen avukatınızla iletişime geçin."
     },
     "notifications": {
       "published": "Avukatınız bir hukuki inceleme kontrol listesi gönderdi: {name}",

@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Follow document check results, lawyer confirmations and change requests in real time.",
     "loadingProjects": "Loading invited projects…",
     "invitedProjects": "Invited projects",
+    "accessRevokedTag": "(access withdrawn)",
     "publishedChecklists": "Published checklists",
     "loadingChecklist": "Loading checklist…",
     "awaitingPublication": "Checklists will appear here after your lawyer confirms and publishes them.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "The connection was interrupted. Your selected files are retained. Please retry.",
       "uploadTimeout": "The upload timed out. Your selected files are retained. Retry with the same files; they will not be submitted twice.",
       "uploadCanceled": "Upload canceled. Your selected files are retained.",
-      "downloadFailed": "The file cannot be downloaded right now."
+      "downloadFailed": "The file cannot be downloaded right now.",
+      "accessRevoked": "The lawyer has withdrawn your access to this case file. Please contact your lawyer if you need to continue."
     },
     "notifications": {
       "published": "Your lawyer sent a due diligence checklist: {name}",

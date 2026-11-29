@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "Theo dõi kết quả kiểm tra tài liệu, xác nhận của luật sư và các yêu cầu bổ sung theo thời gian thực.",
     "loadingProjects": "Đang tải các dự án được mời…",
     "invitedProjects": "Dự án được mời",
+    "accessRevokedTag": "(đã thu hồi quyền truy cập)",
     "publishedChecklists": "Danh mục đã phát hành",
     "loadingChecklist": "Đang tải danh mục…",
     "awaitingPublication": "Danh mục sẽ hiển thị tại đây sau khi luật sư của bạn xác nhận và phát hành.",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "Kết nối mạng bị gián đoạn. Các tệp bạn đã chọn vẫn được giữ lại. Vui lòng thử lại.",
       "uploadTimeout": "Quá thời gian tải lên. Các tệp bạn đã chọn vẫn được giữ lại. Hãy thử lại với cùng các tệp đó; hệ thống sẽ không nộp trùng lặp.",
       "uploadCanceled": "Đã hủy tải lên. Các tệp bạn đã chọn vẫn được giữ lại.",
-      "downloadFailed": "Hiện không thể tải tệp này xuống."
+      "downloadFailed": "Hiện không thể tải tệp này xuống.",
+      "accessRevoked": "Luật sư đã thu hồi quyền truy cập của bạn vào hồ sơ vụ việc này. Vui lòng liên hệ luật sư nếu bạn cần tiếp tục."
     },
     "notifications": {
       "published": "Luật sư của bạn đã gửi danh mục thẩm định: {name}",

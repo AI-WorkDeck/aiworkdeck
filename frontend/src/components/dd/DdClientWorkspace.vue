@@ -38,7 +38,7 @@
 
     <p v-if="error" class="error-banner" role="alert">
       <span>{{ error }}</span>
-      <button type="button" class="text-button" @click="load">{{ $t('ddWorkflow.retry') }}</button>
+      <button v-if="!errorRevoked" type="button" class="text-button" @click="load">{{ $t('ddWorkflow.retry') }}</button>
     </p>
 
     <p v-if="chatInviteNotice" class="chat-invite-notice" role="status">
@@ -118,7 +118,7 @@
           <label for="dd-project" class="sidebar-label">{{ $t('ddWorkflow.client.invitedProjects') }}</label>
           <div class="select-wrap">
             <select id="dd-project" :disabled="submissionBusy" :value="selectedId" @change="selectConnection($event.target.value)">
-              <option v-for="c in connections" :key="c.id" :value="c.id">{{ c.name }}</option>
+              <option v-for="c in connections" :key="c.id" :value="c.id">{{ c.name + (revokedIds.includes(c.id) ? ' ' + $t('ddWorkflow.client.accessRevokedTag') : '') }}</option>
             </select>
             <svg class="select-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
           </div>
@@ -186,7 +186,7 @@ export default {
   name: 'DdClientWorkspace', components: { DdClientChecklist, ClientPortalChat },
   props: { navigationTarget: { type: Object, default: null } },
   watch: { navigationTarget() { this.applyNavigationTarget() } },
-  data: () => ({ view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
+  data: () => ({ view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
   computed: {
     selected() { return this.connections.find(c => c.id === this.selectedId) },
     // Project chat lives in the browser portal; desktop client connections use the message center instead.
@@ -225,10 +225,17 @@ export default {
       if (this.requests.some(r => r.id === n.requestId)) this.requestId = n.requestId
       try { await ddClientWrite({ connectionId: n.connectionId, projectId: this.selected?.projectId }, `/notifications/${n.id}/read`, {}); await this.refreshNotifications() } catch (e) { this.error = e.message }
     },
+    // C47: the lawyer revoked this client: say so, mark the project 已收回 and drop 重试 (retrying can't help)
+    fail(e, connectionId) {
+      const revoked = e?.reason === 'ACCESS_REVOKED'
+      this.error = revoked ? this.$t('ddWorkflow.client.errors.accessRevoked') : e?.message
+      this.errorRevoked = revoked
+      if (revoked && connectionId && !this.revokedIds.includes(connectionId)) this.revokedIds.push(connectionId)
+    },
     async load() {
-      const generation = ++this.generation; this.loading = true; this.error = ''
+      const generation = ++this.generation; this.loading = true; this.error = ''; this.errorRevoked = false
       try { const rows = await listDdClientConnections(); if (generation !== this.generation) return; this.connections = rows; if (!rows.some(c => c.id === this.selectedId)) this.selectedId = rows[0]?.id || ''; await this.loadRequests(); if (generation === this.generation) await this.applyNavigationTarget() }
-      catch (e) { if (generation === this.generation) this.error = e.message }
+      catch (e) { if (generation === this.generation) this.fail(e, this.selectedId) }
       finally { if (generation === this.generation) this.loading = false }
     },
     async join() {
@@ -246,9 +253,9 @@ export default {
     async loadRequests() {
       if (this.submissionBusy) return
       const selected = this.selected; if (!selected) return
-      const id = selected.id; this.requestsLoading = true; this.error = ''
+      const id = selected.id; this.requestsLoading = true; this.error = ''; this.errorRevoked = false
       try { const rows = await ddClientRead({ connectionId: id, projectId: selected.projectId }, '/projects'); if (id !== this.selectedId || this.submissionBusy) return; this.requests = rows; if (!rows.some(r => r.id === this.requestId)) this.requestId = rows[0]?.id || null }
-      catch (e) { if (id === this.selectedId) this.error = e.message }
+      catch (e) { if (id === this.selectedId) this.fail(e, id) }
       finally { if (id === this.selectedId) this.requestsLoading = false }
     },
     async leave() {

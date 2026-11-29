@@ -190,6 +190,7 @@ export default {
     "stepTrackDesc": "Suivez en temps réel les résultats de vérification des documents, les confirmations de l'avocat et les demandes de modification.",
     "loadingProjects": "Chargement des projets invités…",
     "invitedProjects": "Projets invités",
+    "accessRevokedTag": "(accès retiré)",
     "publishedChecklists": "Listes de contrôle publiées",
     "loadingChecklist": "Chargement de la liste de contrôle…",
     "awaitingPublication": "Les listes de contrôle apparaîtront ici après confirmation et publication par votre avocat.",
@@ -267,7 +268,8 @@ export default {
       "networkInterrupted": "La connexion a été interrompue. Vos fichiers sélectionnés sont conservés. Veuillez réessayer.",
       "uploadTimeout": "Le délai de téléversement a expiré. Vos fichiers sélectionnés sont conservés. Réessayez avec les mêmes fichiers ; ils ne seront pas soumis deux fois.",
       "uploadCanceled": "Téléversement annulé. Vos fichiers sélectionnés sont conservés.",
-      "downloadFailed": "Le fichier ne peut pas être téléchargé pour le moment."
+      "downloadFailed": "Le fichier ne peut pas être téléchargé pour le moment.",
+      "accessRevoked": "L'avocat a retiré votre accès à ce dossier. Contactez votre avocat si vous devez continuer."
     },
     "notifications": {
       "published": "Votre avocat a envoyé une liste de contrôle de due diligence : {name}",
