@@ -383,7 +383,7 @@ export default {
   // conflict：撞上了要逐份选择的情况，页面把人送到裁决现场。
   // submit-guide / collab-help：都由页面那一个 SubmitDraftGuide 实例接手（三处交稿入口
   // 共用一个实例，各自判断必然走散）。
-  emits: ['update:visible', 'changed', 'reload-files', 'conflict', 'open-history', 'submit-guide', 'collab-help', 'queued'],
+  emits: ['update:visible', 'changed', 'reload-files', 'conflict', 'open-history', 'submit-guide', 'collab-help', 'queued', 'members-changed'],
   // 工作台 provide 的离开出口（先落盘再 reLaunch）与设置标签入口；宿主不是工作台时为 null
   inject: { leaveWorkbench: { default: null }, openSettingsTab: { default: null } },
   data() {
@@ -524,6 +524,7 @@ export default {
             await removeCloudMember(this.projectId, m.userId)
             uni.showToast({ title: this.$t('version.clientAccessRevoked'), icon: 'none' })
             this.loadMembers()
+            this.$emit('members-changed') // C45: the page's 「这份案卷的客户（N）」 rail count
           } catch (e) {
             uni.showToast({ title: errorText(e, this.$t('version.revokeFailed')), icon: 'none' })
           }
@@ -818,6 +819,7 @@ export default {
             await removeCloudMember(this.projectId, m.userId)
             uni.showToast({ title: this.$t('version.removedFromCaseFile'), icon: 'none' })
             this.loadMembers()
+            this.$emit('members-changed')
           } catch (e) {
             uni.showToast({ title: errorText(e, this.$t('version.revokeFailed')), icon: 'none' })
           }

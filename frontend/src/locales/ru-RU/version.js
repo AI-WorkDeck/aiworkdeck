@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "Вы (другой компьютер)",
   "eventPushed": "{who} отправил(а) вариант",
   "eventPushedWithCount": "{who} отправил(а) вариант · версий: {count}",
-  "eventCheckedOut": "{who} получил(а) копию",
+  "eventCheckedOut": "{who} получил(а) копию на свой компьютер",
   "eventPulled": "{who} получил(а) свежий вариант",
   "eventShared": "{who} добавил(а) дело в библиотеку дел",
   "eventMemberAdded": "{who} добавил(а) {name} в дело",

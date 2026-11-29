@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "أنت (كمبيوتر آخر)",
   "eventPushed": "سلّم {who} مسودة",
   "eventPushedWithCount": "سلّم {who} مسودة · {count} إصدار",
-  "eventCheckedOut": "استخرج {who} نسخة",
+  "eventCheckedOut": "أخذ {who} نسخة إلى حاسوبه",
   "eventPulled": "سحب {who} أحدث مسودة",
   "eventShared": "أضاف {who} ملف القضية إلى مكتبة القضايا",
   "eventMemberAdded": "أضاف {who} {name} إلى ملف القضية",

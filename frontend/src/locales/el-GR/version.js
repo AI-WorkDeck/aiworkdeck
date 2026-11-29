@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "Εσείς (άλλος υπολογιστής)",
   "eventPushed": "Ο/Η {who} υπέβαλε προσχέδιο",
   "eventPushedWithCount": "Ο/Η {who} υπέβαλε προσχέδιο · {count} εκδόσεις",
-  "eventCheckedOut": "Ο/Η {who} έλαβε αντίγραφο",
+  "eventCheckedOut": "Ο/Η {who} πήρε ένα αντίγραφο στον υπολογιστή του/της",
   "eventPulled": "Ο/Η {who} ανέκτησε το πιο πρόσφατο προσχέδιο",
   "eventShared": "Ο/Η {who} πρόσθεσε τη δικογραφία στη βιβλιοθήκη υποθέσεων",
   "eventMemberAdded": "Ο/Η {who} πρόσθεσε τον/την {name} στη δικογραφία",

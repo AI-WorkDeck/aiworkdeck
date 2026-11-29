@@ -341,11 +341,17 @@ public class OfficialCloudService {
         return resp.getJSONObject("data");
     }
 
+    /** C45: the mDNS 「.local」 suffix is noise in 「你（…）交了稿」; strip it as AccountService.deviceName does. */
+    static String deviceLabel(String host) {
+        if (host == null) return null;
+        String name = host.trim().replaceAll("(?i)\\.local$", "").trim();
+        return name.isEmpty() ? null : name;
+    }
+
     /** 本机主机名，取不到回 null（无网/无 DNS 的机器上 getLocalHost 会抛）。 */
     private static String localHostName() {
         try {
-            String name = java.net.InetAddress.getLocalHost().getHostName();
-            return name == null || name.isBlank() ? null : name.trim();
+            return deviceLabel(java.net.InetAddress.getLocalHost().getHostName());
         } catch (Exception e) {
             return null;
         }

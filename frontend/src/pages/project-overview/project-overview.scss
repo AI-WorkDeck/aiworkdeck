@@ -416,8 +416,11 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .meta-item {
+  /* C43: uni's <text> sets its own white-space, so the parent's nowrap didn't reach it and 「负责人：顾/衡」 wrapped */
+  display: block;
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 

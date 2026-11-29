@@ -641,5 +641,14 @@ class OfficialCloudServiceTest {
         c.setId(id); c.setUserId(ME); c.setServerUrl(OFFICIAL); c.setUsername(username);
         return c;
     }
+
+    /** C45: the device label sent to the case library drops the mDNS 「.local」 suffix. */
+    @org.junit.jupiter.api.Test
+    void deviceLabelDropsTheLocalSuffix() {
+        org.junit.jupiter.api.Assertions.assertEquals("Demo-MacBook-Pro", OfficialCloudService.deviceLabel("Demo-MacBook-Pro.local"));
+        org.junit.jupiter.api.Assertions.assertEquals("Demo-PC", OfficialCloudService.deviceLabel(" Demo-PC "));
+        org.junit.jupiter.api.Assertions.assertNull(OfficialCloudService.deviceLabel(".local"));
+        org.junit.jupiter.api.Assertions.assertNull(OfficialCloudService.deviceLabel(null));
+    }
 }
 

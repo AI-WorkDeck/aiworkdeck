@@ -3072,14 +3072,14 @@ try {
       await shot('J11-history-event-self-device')
     })
 
-    await step('J11-历史：签出/放进案件库/加人三类事件行各出现一次（CHECKOUT 按设备去重）', async () => {
+    await step('J11-历史：取了一份/放进案件库/加人三类事件行各出现一次（CHECKOUT 按设备去重）', async () => {
       const list = await cloudEventTexts()
       const expectOnce = [
         '你 把案卷放进了案件库',      // SHARED：A 建的远端项目，只该有一条
         '你 把 律师乙 加进了案卷',     // MEMBER_ADDED
-        '你 签出了一份',              // CHECKOUT：A 这台机器的令牌，日常 fetch 不该重复记
-        '律师乙 签出了一份',           // CHECKOUT：B 那台机器
-        '你（律师甲的另一台电脑） 签出了一份', // CHECKOUT：C 那台机器
+        '你 取了一份到本机',              // CHECKOUT：A 这台机器的令牌，日常 fetch 不该重复记
+        '律师乙 取了一份到本机',           // CHECKOUT：B 那台机器
+        '你（律师甲的另一台电脑） 取了一份到本机', // CHECKOUT：C 那台机器
       ]
       const wrong = expectOnce
         .map((t) => ({ t, n: countEventText(list, t) }))

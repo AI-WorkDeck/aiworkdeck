@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "あなた（別のコンピューター）",
   "eventPushed": "{who}がドラフトを提出しました",
   "eventPushedWithCount": "{who}がドラフトを提出しました · {count} 版",
-  "eventCheckedOut": "{who}がコピーをチェックアウトしました",
+  "eventCheckedOut": "{who}がコピーを自分のパソコンに取り込みました",
   "eventPulled": "{who}が最新のドラフトを取得しました",
   "eventShared": "{who}が案件ファイルを案件ライブラリに追加しました",
   "eventMemberAdded": "{who}が {name} を案件ファイルに追加しました",

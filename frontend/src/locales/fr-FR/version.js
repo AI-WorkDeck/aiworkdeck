@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "Vous (un autre ordinateur)",
   "eventPushed": "{who} a envoyé un brouillon",
   "eventPushedWithCount": "{who} a envoyé un brouillon · {count} version(s)",
-  "eventCheckedOut": "{who} a extrait une copie",
+  "eventCheckedOut": "{who} a récupéré une copie sur son ordinateur",
   "eventPulled": "{who} a récupéré le dernier brouillon",
   "eventShared": "{who} a ajouté le dossier à la bibliothèque de dossiers",
   "eventMemberAdded": "{who} a ajouté {name} au dossier",

@@ -97,16 +97,16 @@
             </view>
           </view>
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
-            <text v-if="!soloLocalProject" class="meta-item">{{ $t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') }) }}</text>
+            <text v-if="!soloLocalProject" class="meta-item" :title="$t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') })">{{ $t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') }) }}</text>
 
             <block v-if="project.listedCompanyName && project.listedCompanyName !== '-'">
                 <text class="meta-divider">|</text>
-                <text class="meta-item">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
+                <text class="meta-item" :title="$t('workbench.listedCompanyLabel', { name: project.listedCompanyName })">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
             </block>
 
             <block v-if="project.createdAt">
                 <text class="meta-divider">|</text>
-                <text class="meta-item">{{ $t('workbench.createdAtLabel', { time: formatTime(project.createdAt) }) }}</text>
+                <text class="meta-item" :title="$t('workbench.createdAtLabel', { time: formatTime(project.createdAt) })">{{ $t('workbench.createdAtLabel', { time: formatTime(project.createdAt) }) }}</text>
             </block>
           </view>
         </view>
@@ -573,6 +573,8 @@
         :cloud="collabCloud"
         :project-name="project.name || ''"
         :inviter-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
+        :initial-tab="inviteInitialTab"
+        @update:visible="(v) => { if (!v) inviteInitialTab = 'MEMBER' }"
         @success="onInviteMemberSuccess"
       />
 
@@ -593,6 +595,7 @@
         @submit-guide="openSubmitGuide"
         @queued="onSubmitQueuedOffline"
         @collab-help="openCollabHelp"
+        @members-changed="loadProjectMembers"
       />
 
       <!-- 交稿引导（dev-board#645）：三处交稿入口共用这一个实例。三份各自判断必然
@@ -788,7 +791,8 @@
             </component>
             <text class="dd-client-nav-hint">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
             <!-- C16：在自己的案卷里，这里还要能看到并管理这份案卷的客户（上面那一项是「我作为客户受邀的项目」） -->
-            <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="openCollab('people')">
+            <!-- C45: with no client yet, 案件参与人 has nowhere to issue a code; open the invite dialog on 客户 instead -->
+            <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="projectClientCount ? openCollab('people') : openInviteClient()">
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.thisCaseClients', { count: projectClientCount }) }}</text>
               <text aria-hidden="true">›</text>
             </component>
@@ -1329,7 +1333,7 @@
                       :can-write="canWriteProject"
                       @changed="onDdRequestChanged"
                       @deleted="onDdRequestDeleted"
-                      @invite-client="showInviteModal = true"
+                      @invite-client="openInviteClient"
                       @reload-files="onVersionReloadFiles"
                       @open-file="openFile"
                     />
@@ -1620,7 +1624,7 @@
                       :can-write="canWriteProject"
                       @changed="onDdRequestChanged"
                       @deleted="onDdRequestDeleted"
-                      @invite-client="showInviteModal = true"
+                      @invite-client="openInviteClient"
                       @reload-files="onVersionReloadFiles"
                       @open-file="openFile"
                     />
@@ -3072,6 +3076,7 @@ export default {
 
       // Invite Modal (Refactored)
       showInviteModal: false,
+      inviteInitialTab: 'MEMBER', // C45: 'CLIENT' when opened from 「邀请客户」
       messageCenterUnread: null,
       messageCenterBadgePartial: false,
       ddClientUnread: 0,
@@ -5791,6 +5796,11 @@ export default {
       this._collabStateSeq = (this._collabStateSeq || 0) + 1
       if (this._collabPollTimer) { clearInterval(this._collabPollTimer); this._collabPollTimer = null }
       if (typeof this.stopCollabFreshness === 'function') this.stopCollabFreshness()
+    },
+    // C45: 「邀请客户」 and an empty 「这份案卷的客户（0）」 land on the invite dialog's 客户 tab
+    openInviteClient() {
+      this.inviteInitialTab = 'CLIENT'
+      this.showInviteModal = true
     },
     openCollab(tab) {
       this.collabInitialTab = typeof tab === 'string' ? tab : 'casefile'

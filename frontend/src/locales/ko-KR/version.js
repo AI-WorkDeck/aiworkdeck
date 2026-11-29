@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "나 (다른 컴퓨터)",
   "eventPushed": "{who} 초안 제출",
   "eventPushedWithCount": "{who} 초안 제출 · {count}개 버전",
-  "eventCheckedOut": "{who} 사본 체크아웃",
+  "eventCheckedOut": "{who} 님이 사본을 자기 컴퓨터로 가져감",
   "eventPulled": "{who} 최신 초안 가져옴",
   "eventShared": "{who} 사건 파일을 사건 라이브러리에 추가함",
   "eventMemberAdded": "{who} 사건 파일에 {name}님을 추가함",

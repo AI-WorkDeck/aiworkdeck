@@ -500,7 +500,7 @@ export default {
   "actorYouOtherDevice": "Bạn (máy tính khác)",
   "eventPushed": "{who} đã nộp bản thảo",
   "eventPushedWithCount": "{who} đã nộp bản thảo · {count} phiên bản",
-  "eventCheckedOut": "{who} đã lấy một bản sao",
+  "eventCheckedOut": "{who} đã lấy một bản sao về máy của mình",
   "eventPulled": "{who} đã kéo bản thảo mới nhất",
   "eventShared": "{who} đã thêm hồ sơ vụ việc vào thư viện vụ việc",
   "eventMemberAdded": "{who} đã thêm {name} vào hồ sơ vụ việc",
