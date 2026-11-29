@@ -2631,16 +2631,17 @@ try {
     // C40: the copy is named for whose text it holds (the colleague), and a dialog says which file holds whose text
     let keptBothCopy = null
     await step('两份都留后弹窗说清哪份文件是谁的稿，副本以同事命名', async () => {
+      // uni.showModal is bridged to the app's own AwdDialog (.awd-dlg) in H5 (main.js installUniDialogBridge)
       await page.waitForFunction(() => {
-        const m = document.querySelector('.uni-modal')
+        const m = document.querySelector('.awd-dlg')
         return !!m && m.getClientRects().length > 0 && (m.innerText || '').includes('两份都留：qa-J11协作文件.txt 是')
       }, { timeout: 20000 })
-      const text = await page.evaluate(() => document.querySelector('.uni-modal').innerText)
+      const text = await page.evaluate(() => document.querySelector('.awd-dlg').innerText)
       const m = /另存为《(qa-J11协作文件（来自：[^）]+）\.txt)》/.exec(text)
       if (!m || m[1].includes('团队案件库')) throw new Error('弹窗没有按同事命名副本: ' + text)
       keptBothCopy = m[1]
-      await mouseClickSel('.uni-modal__btn_primary')
-      await page.waitForFunction(() => !document.querySelector('.uni-modal') || document.querySelector('.uni-modal').getClientRects().length === 0,
+      await mouseClickSel('.awd-dlg .awd-dlg__confirm')
+      await page.waitForFunction(() => !document.querySelector('.awd-dlg') || document.querySelector('.awd-dlg').getClientRects().length === 0,
         { timeout: 10000 })
     })
 
