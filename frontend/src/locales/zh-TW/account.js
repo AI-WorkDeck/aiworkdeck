@@ -305,8 +305,8 @@ export default {
       "meeting": "雲端轉寫需要登入 AI WorkDeck 帳戶。",
       "gateway": "這項服務由 AI WorkDeck 平台提供，需要登入帳戶。",
       "dictation": "語音聽寫需要登入 AI WorkDeck 帳戶。",
-      "settings": "登入後可使用 AI、廣場付費內容與團隊協作。",
-      "account": "登入 AI WorkDeck 帳戶，可使用 AI、廣場付費內容、團隊案件庫與手機端同步。"
+      "settings": "登入後可使用 AI、外掛市集付費內容與團隊協作。",
+      "account": "登入 AI WorkDeck 帳戶，可使用 AI、外掛市集付費內容、團隊案件庫與手機端同步。"
     },
     "cancel": "暫不登入",
     "close": "關閉",

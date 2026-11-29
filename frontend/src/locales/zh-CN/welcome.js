@@ -35,7 +35,7 @@ export default {
   portalHint: '案卷在浏览器中打开，无需登录本应用。',
   portalUnavailable: '暂时取不到案件库地址，请检查网络后重试。',
   signIn: '登录',
-  signInTitle: '登录账户（使用 AI、广场付费内容与团队案件库时需要）',
+  signInTitle: '登录账户（使用 AI、插件市场付费内容与团队案件库时需要）',
   noProjectTitle: '打开一个项目开始工作',
   noProjectHint: '点左上角“全部项目”选择一个项目，或在欢迎页新建',
   startupDisabledHint: '启动时不再自动显示欢迎页。',

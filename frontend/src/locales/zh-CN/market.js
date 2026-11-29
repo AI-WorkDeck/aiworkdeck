@@ -8,7 +8,7 @@ export default {
   heroWatermark: '技',
   heroEyebrow: 'EXTENSIONS · 能力扩展',
   heroTitle: '插件市场',
-  heroSub: '官网广场的公开技能与经人工审核、平台签名的插件，一键装到本机',
+  heroSub: '官网插件市场的公开技能与经人工审核、平台签名的插件，一键装到本机',
   statOnlineSkills: '在线技能',
   statOnlinePlugins: '在线插件',
   statInstalledLocal: '本机已安装',
@@ -37,10 +37,10 @@ export default {
 
   // ---- Skill 广场 ----
   searchSkillPlaceholder: '搜索名称、描述或触发词',
-  marketUnavailableTitle: '在线广场暂不可用',
-  loadingMarket: '正在载入广场',
+  marketUnavailableTitle: '插件市场暂不可用',
+  loadingMarket: '正在载入插件市场',
   noMatchingSkill: '没有匹配的技能',
-  marketEmptySkill: '广场暂时空着',
+  marketEmptySkill: '插件市场暂时空着',
   tryOtherKeyword: '换个关键词或分类试试',
   submitFirstSkill: '去官网插件市场提交你的第一个技能',
 
@@ -194,10 +194,10 @@ export default {
   kvCredits: '鸣谢',
   loadingEllipsis: '加载中…',
   loadFailedPrefix: '加载失败：{error}',
-  itemNotFound: '没有找到这一项（可能已从广场下架或本机已卸载）',
+  itemNotFound: '没有找到这一项（可能已从插件市场下架或本机已卸载）',
 
   sourceBuiltinPlugin: '插件内置（{id}）',
-  sourceOfficialMarket: '官网广场（平台签名分发）',
+  sourceOfficialMarket: '官网插件市场（平台签名分发）',
   sourceLocal: '本机',
 
   domainDoc: '文档读写',
@@ -212,7 +212,7 @@ export default {
   domainGeneral: '通用对话',
   toolSummaryText: '{domains} 等 {count} 项（限定范围，仅在本技能生效时可用）',
 
-  marketUnavailableShort: '在线广场不可用',
+  marketUnavailableShort: '插件市场不可用',
   purchaseNotFoundHint: '还没查到这一项的购买记录，请确认已在官网完成支付',
   installedUsableHint: '已安装，请启用后使用',
 
@@ -222,8 +222,8 @@ export default {
   noInstalledYet: '还没有安装任何技能或插件',
   installedShort: '已装',
   noMatchingPlugin: '没有匹配的插件',
-  marketEmptyPlugin: '广场暂无插件',
-  marketEmptySkillShort: '广场暂无技能',
+  marketEmptyPlugin: '插件市场暂无插件',
+  marketEmptySkillShort: '插件市场暂无技能',
   activationStateAuto: '自动',
   activationStateManual: '手动',
   fromPluginTag: '来自插件',
