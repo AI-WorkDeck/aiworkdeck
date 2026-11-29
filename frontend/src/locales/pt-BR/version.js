@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Acesso revogado; a pessoa não pode mais abrir este arquivo de caso",
   "removeColleagueConfirm": "Remover {name} deste arquivo de caso? A cópia no computador dela permanece, mas ela não poderá mais buscar nem enviar.",
   "largeFilesNeedBackupTitle": "Ative o backup de arquivos na nuvem para enviar",
+  "largeFilesNeedBackupShareTitle": "Ative o backup de arquivos na nuvem para adicionar à Biblioteca de Casos da Equipe",
   "largeFilesNeedBackupBody": "Esta pasta do caso contém arquivos grandes ou de áudio/vídeo. Ative o backup de arquivos na nuvem antes de enviar. Excluir o arquivo não resolve: as versões salvas ainda o contêm.",
   "largeFilesEnableBackup": "Ativar o backup de arquivos na nuvem",
   "removedFromCaseFileBy": "Você não é mais membro deste arquivo de caso (responsável: {owner})",

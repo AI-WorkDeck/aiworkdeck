@@ -9,8 +9,14 @@
 export const LARGE_FILES_NEED_BACKUP = 'LARGE_FILES_NEED_BACKUP'
 export const OPEN_BACKUP_CONSENT_EVENT = 'awd:open-backup-consent'
 
-/** @returns {boolean} true when the error was the large-file case and the dialog is shown */
-export function showLargeFileBackupBlock(err, t, ui = null) {
+/**
+ * @param {object} [opts]
+ * @param {boolean} [opts.share] C41: refused while 放进团队案件库, not 交稿 (title says so)
+ * @param {Function} [opts.beforeOpen] C41: close the dialog that showed this first. The backup consent overlay
+ *   (z-index 2200) opens behind the collab / invite dialogs (9999), so the button seemed to do nothing.
+ * @returns {boolean} true when the error was the large-file case and the dialog is shown
+ */
+export function showLargeFileBackupBlock(err, t, ui = null, { share = false, beforeOpen = null } = {}) {
   const kind = err && (err.kind || (err.data && err.data.kind))
   if (kind !== LARGE_FILES_NEED_BACKUP) return false
   if (!ui) {
@@ -18,11 +24,15 @@ export function showLargeFileBackupBlock(err, t, ui = null) {
     ui = { showModal: (o) => uni.showModal(o), $emit: (e) => uni.$emit(e) }
   }
   ui.showModal({
-    title: t('version.largeFilesNeedBackupTitle'),
+    title: t(share ? 'version.largeFilesNeedBackupShareTitle' : 'version.largeFilesNeedBackupTitle'),
     content: String((err && err.message) || t('version.largeFilesNeedBackupBody')),
     confirmText: t('version.largeFilesEnableBackup'),
     cancelText: t('common.cancel'),
-    success: (r) => { if (r && r.confirm) ui.$emit(OPEN_BACKUP_CONSENT_EVENT) },
+    success: (r) => {
+      if (!(r && r.confirm)) return
+      if (typeof beforeOpen === 'function') beforeOpen()
+      ui.$emit(OPEN_BACKUP_CONSENT_EVENT)
+    },
   })
   return true
 }
