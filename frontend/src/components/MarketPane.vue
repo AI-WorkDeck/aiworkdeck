@@ -369,6 +369,7 @@ import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApprov
 import AwdInlineError from './AwdInlineError.vue'
 import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivation, rescanSkills, getSkillMarket, installMarketSkill, uninstallMarketSkill, getPluginMarket, installMarketPlugin, uninstallMarketPlugin, getBundledPlugins, installBundledPlugin } from '@/services/api.js'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
+import { isChineseOnly } from '@/utils/marketContent.js'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -557,12 +558,9 @@ export default {
       return parts.join(' · ')
     },
     /** 触发词按官网排版收成一行「引号」，超出折为 +N */
-    // Q1: registry skills are written in Chinese and the registry has no English yet. Outside a
-    // Chinese UI, say so on the card instead of leaving the user to guess (zh-TW gets converted text).
+    // Q1: Chinese-only registry entries are tagged outside a Chinese UI (utils/marketContent.js).
     chineseOnly(m) {
-      const loc = String((this.$i18n && this.$i18n.locale) || 'zh-CN')
-      if (loc.startsWith('zh')) return false
-      return /[\u4e00-\u9fff]/.test(`${m.name || ''}${m.description || ''}`)
+      return isChineseOnly(m, this.$i18n && this.$i18n.locale)
     },
     triggerLine(triggers) {
       const list = triggers || []

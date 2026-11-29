@@ -228,6 +228,7 @@ import { getCurrentUser } from '@/utils/auth.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { isNewlyAuthored } from '@/utils/authoredSkills.mjs'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
+import { isChineseOnly } from '@/utils/marketContent.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -409,6 +410,8 @@ export default {
       const rows = this.marketSkills.filter(m => isAiWorkflowSkill(m)).map(m => {
         const cat = m.category || 'other'
         const metaParts = []
+        // Q1 follow-up: same "In Chinese" tag as the full Marketplace page, first so truncation keeps it
+        if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
         if (m.version) metaParts.push('v' + m.version)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         const dl = fmtDownloads(m.downloads)
@@ -441,6 +444,7 @@ export default {
       const installedIds = new Set(this.plugins.map(p => p.id))
       const rows = this.marketPlugins.map(m => {
         const metaParts = []
+        if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
         if (m.version) metaParts.push('v' + m.version)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         const author = m.authorDisplayName || m.author

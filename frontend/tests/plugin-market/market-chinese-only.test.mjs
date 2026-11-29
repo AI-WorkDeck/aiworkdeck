@@ -7,7 +7,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
+import { isChineseOnly } from '../../src/utils/marketContent.js'
+
 const src = readFileSync(new URL('../../src/components/MarketPane.vue', import.meta.url), 'utf8')
+const side = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
 
 test('skill card: no slug under the title', () => {
   assert.match(src, /<text class="card-id">v\{\{ m\.version \|\| '1\.0\.0' \}\} · \{\{ priceTag\(m\) \}\}<\/text>/)
@@ -16,12 +19,26 @@ test('skill card: no slug under the title', () => {
 
 test('skill and plugin cards tag Chinese-only entries outside a Chinese UI', () => {
   assert.equal((src.match(/v-if="chineseOnly\(m\)"/g) || []).length, 2)
-  const body = src.slice(src.indexOf('chineseOnly(m) {'))
-  const fn = new Function('m', 'locale', body.slice(body.indexOf('{') + 1, body.indexOf('\n    },')).replace('this.$i18n && this.$i18n.locale', 'locale'))
-  assert.equal(fn({ name: '离婚协议书起草' }, 'en-US'), true)
-  assert.equal(fn({ name: 'Startup drafter', description: 'Drafts a one-page agreement' }, 'en-US'), false)
-  assert.equal(fn({ name: '離婚協議書起草' }, 'zh-TW'), false)
-  assert.equal(fn({ name: '离婚协议书起草' }, 'zh-CN'), false)
+  assert.match(src, /chineseOnly\(m\) \{\s*return isChineseOnly\(m, this\.\$i18n && this\.\$i18n\.locale\)/)
+})
+
+test('isChineseOnly: Chinese name or description, outside zh UIs only', () => {
+  assert.equal(isChineseOnly({ name: '离婚协议书起草' }, 'en-US'), true)
+  assert.equal(isChineseOnly({ name: 'Drafter', description: '帮婚姻家事律师起草' }, 'de-DE'), true)
+  assert.equal(isChineseOnly({ name: 'Startup drafter', description: 'Drafts a one-page agreement' }, 'en-US'), false)
+  assert.equal(isChineseOnly({ name: '離婚協議書起草' }, 'zh-TW'), false)
+  assert.equal(isChineseOnly({ name: '离婚协议书起草' }, 'zh-CN'), false)
+})
+
+// Q1 follow-up (RC 0.91.2, Q): the Marketplace side pane's Available list showed Chinese
+// skills with no tag. Both Available row builders put the tag first in the meta line.
+test('side pane Available skills and plugins carry the tag first in the meta line', () => {
+  for (const builder of ['skillRows() {', 'pluginRows() {']) {
+    const body = side.slice(side.indexOf(builder), side.indexOf('return kw', side.indexOf(builder)))
+    const tag = body.indexOf("if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))")
+    assert.ok(tag > 0, builder)
+    assert.ok(tag < body.indexOf("metaParts.push('v' + m.version)"), builder)
+  }
 })
 
 test('no CSS text leaks into the template (shipped in 0.91.0 via #1703)', () => {
