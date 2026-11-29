@@ -201,6 +201,29 @@ class PluginMarketServiceTest {
     }
 
     @Test
+    void englishListingUsesRegistryEnOnlyWhereTextIsStillChinese() {
+        PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"due-diligence\",\"name\":\"尽调报告\",\"description\":\"尽调底稿入库整理\","
+                        + "\"i18n\":{\"en\":{\"name\":\"Due Diligence Report\",\"description\":\"Files diligence workpapers\"}}},"
+                        + "{\"id\":\"other-plugin\",\"name\":\"其他\",\"description\":\"说明\"},"
+                        + "{\"id\":\"english-plugin\",\"name\":\"Event Lead Portal\",\"description\":\"QR leads\","
+                        + "\"i18n\":{\"en\":{\"name\":\"Should not replace English\"}}}]";
+            }
+        };
+        var en = com.checkba.service.AppLanguageScope.call("en-US", svc::listMarket);
+        assertEquals("Due Diligence Report", en.get(0).getName());
+        assertEquals("Files diligence workpapers", en.get(0).getDescription());
+        assertEquals("其他", en.get(1).getName(), "no en entry: registry text kept");
+        assertEquals("Event Lead Portal", en.get(2).getName(), "already English: i18n.en does not override");
+        var de = com.checkba.service.AppLanguageScope.call("de-DE", svc::listMarket);
+        assertEquals("Due Diligence Report", de.get(0).getName(), "any non-Chinese UI prefers English over Chinese");
+        var cn = com.checkba.service.AppLanguageScope.call("zh-CN", svc::listMarket);
+        assertEquals("尽调报告", cn.get(0).getName());
+    }
+
+    @Test
     @DisplayName("W39：注册表 minHostVersion 高于本机时标 requiresHostVersion；达标、dev 态、未声明一律不标；远端同名字段不采信")
     void listMarketMarksVersionsThisAppIsTooOldFor() {
         PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,

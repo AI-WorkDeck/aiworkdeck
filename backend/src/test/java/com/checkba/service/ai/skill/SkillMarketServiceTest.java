@@ -188,6 +188,31 @@ class SkillMarketServiceTest {
     }
 
     @Test
+    void englishListingPrefersRegistryEnAndPassesContentLanguage() {
+        StubMarketService service = newService(tempDir.resolve("skills"), new PluginService());
+        service.responses.put(REGISTRY_URL, """
+                [{ "id": "divorce", "name": "离婚协议书起草", "description": "起草离婚协议书", "triggers": ["离婚协议"],
+                   "authorDisplayName": "法务运营组", "contentLanguage": "zh",
+                   "i18n": { "en": { "name": "Divorce Agreement Drafter", "description": "Drafts a divorce agreement under PRC law",
+                                     "triggers": ["Draft a divorce agreement"], "authorDisplayName": "Legal Ops" } } },
+                 { "id": "plain", "name": "合同审查", "description": "审查合同条款", "triggers": ["合同审查"] }]""");
+
+        List<SkillMarketService.MarketSkillView> en = com.checkba.service.AppLanguageScope.call("en-US", service::listMarket);
+        assertEquals("Divorce Agreement Drafter", en.get(0).getName());
+        assertEquals("Drafts a divorce agreement under PRC law", en.get(0).getDescription());
+        assertEquals(List.of("Draft a divorce agreement"), en.get(0).getTriggers());
+        assertEquals("Legal Ops", en.get(0).getAuthorDisplayName());
+        assertEquals("zh", en.get(0).getContentLanguage(), "content language passes through for the In Chinese tag");
+        assertEquals("合同审查", en.get(1).getName(), "no en entry: registry text kept");
+
+        List<SkillMarketService.MarketSkillView> cn = com.checkba.service.AppLanguageScope.call("zh-CN", service::listMarket);
+        assertEquals("离婚协议书起草", cn.get(0).getName());
+        assertEquals("法务运营组", cn.get(0).getAuthorDisplayName());
+        List<SkillMarketService.MarketSkillView> tw = com.checkba.service.AppLanguageScope.call("zh-TW", service::listMarket);
+        assertEquals("離婚協議書起草", tw.get(0).getName(), "zh-TW ignores i18n.en");
+    }
+
+    @Test
     @DisplayName("listMarket：注册表不可达/返回非数组时抛 IllegalStateException")
     void listMarketFailsCleanly() {
         StubMarketService service = newService(tempDir.resolve("skills"), new PluginService());

@@ -73,8 +73,10 @@ public class SkillMarketService {
         private String authorDisplayName;
         private List<String> triggers = new ArrayList<>();
         private List<String> allowedTools = new ArrayList<>();
-        /** 注册表多语言块（X47）：目前只用 i18n['zh-hant'] 的 name/description/triggers */
+        /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description/triggers */
         private java.util.Map<String, Object> i18n;
+        /** W40：技能正文（prompt）的语言；"zh" = 中文写成，英文界面照样标「仅中文内容」 */
+        private String contentLanguage;
         /** 官网 SKILL_CATEGORIES 分类 id；旧注册表可能缺失，前端按"其他"兜底 */
         private String category;
         private Integer downloads;
@@ -140,6 +142,12 @@ public class SkillMarketService {
                 if (view.getDescriptionEn() != null && !view.getDescriptionEn().isBlank()) {
                     view.setDescription(view.getDescriptionEn());
                 }
+            }
+            if (com.checkba.service.ai.RegistryEn.active()) {
+                view.setName(com.checkba.service.ai.RegistryEn.text(view.getI18n(), "name", view.getName()));
+                view.setDescription(com.checkba.service.ai.RegistryEn.text(view.getI18n(), "description", view.getDescription()));
+                view.setTriggers(com.checkba.service.ai.RegistryEn.list(view.getI18n(), "triggers", view.getTriggers()));
+                view.setAuthorDisplayName(com.checkba.service.ai.RegistryEn.text(view.getI18n(), "authorDisplayName", view.getAuthorDisplayName()));
             }
             if (com.checkba.service.ai.RegistryZhHant.active()) {
                 view.setName(com.checkba.service.ai.RegistryZhHant.text(view.getI18n(), "name", view.getName()));

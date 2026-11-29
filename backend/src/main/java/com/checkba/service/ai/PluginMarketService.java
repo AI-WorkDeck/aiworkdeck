@@ -126,7 +126,7 @@ public class PluginMarketService {
         private String authorDisplayName;
         private List<String> permissions = new ArrayList<>();
         private List<Map<String, Object>> tools = new ArrayList<>();
-        /** 注册表多语言块（X47）：目前只用 i18n['zh-hant'] 的 name/description */
+        /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description */
         private Map<String, Object> i18n;
         private Long size;
         private Integer downloads;
@@ -177,6 +177,11 @@ public class PluginMarketService {
             if (view.getId() != null) {
                 view.setName(pluginService.localizeListing(view.getId(), view.getName(), view.getId()));
                 view.setDescription(pluginService.localizeListing(view.getId(), view.getDescription(), ""));
+                // W40: registry English only where the plugin's own l10n left Chinese text
+                if (RegistryEn.active()) {
+                    if (RegistryEn.hasChinese(view.getName())) view.setName(RegistryEn.text(view.getI18n(), "name", view.getName()));
+                    if (RegistryEn.hasChinese(view.getDescription())) view.setDescription(RegistryEn.text(view.getI18n(), "description", view.getDescription()));
+                }
                 if (RegistryZhHant.active()) {
                     view.setName(RegistryZhHant.text(view.getI18n(), "name", view.getName()));
                     view.setDescription(RegistryZhHant.text(view.getI18n(), "description", view.getDescription()));
