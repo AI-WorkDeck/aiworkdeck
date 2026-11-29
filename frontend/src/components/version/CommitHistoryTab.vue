@@ -299,6 +299,7 @@ import {
   getVersionHistory, getVersionCompare, getVersionChanges, getCloudEvents,
   getProjectFiles, uploadToCloud, updateFromCloud, checkCloud, enableVersionControl, getVersionStatus,
 } from '@/services/api.js'
+import { showPulled } from '@/utils/pullNotice.js'
 import { layoutGraph, laneCountOf } from '@/utils/historyGraph.js'
 import { mergeHistoryRows, groupRowsByDay, eventRowText, comparePaneState } from '@/utils/historyRows.js'
 import { historyMergeLines, resolutionLine } from '@/utils/historyMerges.js'
@@ -1012,7 +1013,7 @@ export default {
         const res = await updateFromCloud(this.projectId)
         const d = (res && res.data) || {}
         if (d.status === 'UPDATED') {
-          uni.showToast({ title: this.$t('version.pulledLatest'), icon: 'none' })
+          showPulled(this.$t.bind(this), d)
           this.$emit('reload-files', d.affectedFileIds || [])
         } else if (d.status === 'CONFLICT') {
           this.$emit('conflict')

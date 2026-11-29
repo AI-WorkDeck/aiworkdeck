@@ -381,12 +381,54 @@ class CloudSyncUpdateTest {
         assertEquals(CloudSyncService.UpdateStatus.UPDATED, done.status());
         assertFalse(repoSvc.repositoryMerging(7L));
         assertEquals("我的第二稿", Files.readString(root.resolve("projects/7/合同.txt"))); // MAIN=ours 缺省内容
-        assertTrue(Files.list(root.resolve("projects/7")).map(p -> p.getFileName().toString())
-                .anyMatch(n -> n.contains("来自：团队案件库")));
+        // C40: the copy is named for whose text it holds (the colleague who wrote it), not 「团队案件库」 —
+        // on that colleague's computer it is their own text
+        assertTrue(Files.exists(root.resolve("projects/7/合同（来自：同事）.txt")));
+        assertEquals("云端的第二稿", Files.readString(root.resolve("projects/7/合同（来自：同事）.txt")));
         assertEquals(repoSvc.resolveRef(7L, "master"), remoteMasterShaOfBare()); // 裁决后重推
         // 裁决结果落进提交尾注（spec 2026-09-14 §2.2）
         assertEquals(java.util.List.of(new VersionEntry.Resolution("合同.txt", "BOTH")),
                 repoSvc.log(7L, "master", 1).get(0).resolutions());
+    }
+
+    /**
+     * C40 (D2 audit 11-29): after 「两份都留着」 the library's version said only 「取回最新稿」, and the colleague's
+     * next pull said only 「已取回最新稿」 while their file now held the other lawyer's text. The version title says
+     * which file holds whose text, and that sentence reaches the result of the pull.
+     */
+    @Test
+    void keepBothSaysWhichFileHoldsWhoseTextInTheVersionTitleAndTheResult() throws Exception {
+        linkToBareRemote(7L);
+        cloud.uploadToCloud(7L, false);
+        advancePeerRewriting("合同.txt", "云端的第二稿");
+        Files.writeString(root.resolve("projects/7/合同.txt"), "我的第二稿");
+        repoSvc.commitAll(7L, "我的修改", "auto", null, "陆知微", "lawyer@example.test");
+        assertEquals(CloudSyncService.UpdateStatus.CONFLICT, cloud.updateFromCloud(7L, 1L, "陆知微").status());
+        CloudSyncService.UpdateResult done = cloud.resolveCloudMerge(7L,
+                Map.of("合同.txt", WorkSessionService.Resolution.BOTH), 1L, "陆知微");
+        String title = repoSvc.log(7L, "master", 1).get(0).message();
+        String said = "两份都留：合同.txt 是陆知微的稿，同事的稿另存为《合同（来自：同事）.txt》";
+        assertEquals("取回最新稿 · " + said, title);
+        assertEquals(List.of(said), done.notes());
+        assertEquals(HistoryTypeClassifier.PULL, HistoryTypeClassifier.classify(title, "session"));
+    }
+
+    @Test
+    void aColleaguesKeepBothReachesMyPullResult() throws Exception {
+        linkToBareRemote(7L);
+        cloud.uploadToCloud(7L, false);
+        String said = "两份都留：合同.txt 是同事的稿，陆知微的稿另存为《合同（来自：陆知微）.txt》";
+        advancePeerRewriting("合同.txt", "同事的稿");
+        Path peerDir = Files.createTempDirectory("cloud-peer-both");
+        try (Git peer = Git.cloneRepository().setURI(repoSvc.remoteOriginUrl(7L)).setDirectory(peerDir.toFile()).call()) {
+            Files.writeString(peerDir.resolve("合同（来自：陆知微）.txt"), "初稿");
+            peer.add().addFilepattern(".").call();
+            peer.commit().setMessage("取回最新稿 · " + said + "\n\nX-AWD-Kind: session").setAuthor("同事", "p@example.com").call();
+            peer.push().call();
+        }
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
+        assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
+        assertEquals(List.of(said), r.notes());
     }
 
     /**

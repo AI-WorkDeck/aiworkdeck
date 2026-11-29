@@ -396,6 +396,7 @@ public class CloudController {
         m.put("status", r.status().name());
         m.put("affectedFileIds", r.affectedFileIds() == null ? List.of() : r.affectedFileIds());
         m.put("conflict", r.conflict());
+        m.put("notes", r.notes() == null ? List.of() : r.notes()); // C40: 「两份都留」 — which file holds whose text
         return m;
     }
 
