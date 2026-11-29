@@ -98,6 +98,7 @@
           <div class="step-card">
             <strong class="step-title">{{ $t('ddWorkflow.client.stepConnectTitle') }}</strong>
             <p v-if="!portal" class="step-desc">{{ $t('ddWorkflow.client.stepConnectDesc') }}</p>
+            <p v-else class="step-desc">{{ $t('ddWorkflow.client.stepConnectDescPortal') }}</p>
           </div>
           <div class="step-card">
             <strong class="step-title">{{ $t('ddWorkflow.client.stepSubmitTitle') }}</strong>

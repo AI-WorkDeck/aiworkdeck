@@ -16,3 +16,20 @@ test('C45: the portal hides the desktop-only lines of the client workspace', () 
   assert.match(ws, /<p v-if="!portal" class="step-desc">\{\{ \$t\('ddWorkflow\.client\.stepConnectDesc'\) \}\}<\/p>/)
   assert.match(ws, /portal: \{ type: Boolean, default: false \}/)
 })
+
+// C45 follow-up (CEO 11-29): with the desktop line hidden, step 1 had no description while steps 2–3 did. The portal
+// shows its own step-1 line.
+test('C45 follow-up: portal step 1 has its own description, in every locale', async () => {
+  const ws = read('components/dd/DdClientWorkspace.vue')
+  assert.match(ws, /<p v-else class="step-desc">\{\{ \$t\('ddWorkflow\.client\.stepConnectDescPortal'\) \}\}<\/p>/)
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(locales.length, 20)
+  for (const l of locales) {
+    const mod = (await import(new URL(l + '/ddWorkflow.js', dir))).default
+    const v = mod.client && mod.client.stepConnectDescPortal
+    assert.ok(typeof v === 'string' && v.length > 10, l)
+    assert.doesNotMatch(v, /workbench|工作台|工作檯|local files|本地/i, l + ': no desktop wording')
+  }
+})

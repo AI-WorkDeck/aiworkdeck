@@ -62,7 +62,10 @@ test('dev-board#1370: non-Windows .header-left bounds width before centered bran
   assert.doesNotMatch(infoBlock, /overflow\s*:\s*hidden/, '.project-info must not clip .switcher-menu dropdown')
 
   const titleRowBlock = getTopLevelBlock(scss, '.project-title-row')
-  assert.match(titleRowBlock, /min-width:\s*0/)
+  // C43 follow-up: above compact width the row gives way only by its chip (min-content = case name + badge + one
+  // chip character); in compact mode (no meta) it shrinks freely as before
+  assert.doesNotMatch(titleRowBlock, /min-width:\s*0/)
+  assert.match(scss, /\.compact-mode \.project-title-row \{ min-width: 0; \}/)
   assert.doesNotMatch(titleRowBlock, /overflow\s*:\s*hidden/, '.project-title-row must not clip .switcher-menu dropdown')
 })
 
@@ -75,7 +78,9 @@ test('dev-board#1370: collaboration chip and project meta shrink and ellipsize o
 
   const chipTextBlock = getTopLevelBlock(scss, '.collab-chip-text')
   assert.match(chipTextBlock, /min-width:\s*0/)
-  assert.match(chipTextBlock, /@include\s+text-ellipsis/)
+  // C43 follow-up: one-line clamp (still ends in …) whose min-content is one character
+  assert.match(chipTextBlock, /-webkit-line-clamp:\s*1/)
+  assert.match(chipTextBlock, /overflow:\s*hidden/)
 
   const metaBlock = getTopLevelBlock(scss, '.project-meta')
   assert.match(metaBlock, /min-width:\s*0/)

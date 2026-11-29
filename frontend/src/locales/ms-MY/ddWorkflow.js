@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Projek yang disertai kekal dalam tab ini. Anda boleh terus menggunakan fungsi AI WorkDeck yang lain.",
     "stepConnectTitle": "1. Sambung dengan kod akses",
     "stepConnectDesc": "Gunakan kod peguam anda untuk menyambungkan projek jemputan tanpa mengubah akaun utama atau fail tempatan anda.",
+    "stepConnectDescPortal": "Masukkan kod akses daripada peguam anda untuk melihat senarai dokumen yang perlu disediakan.",
     "stepSubmitTitle": "2. Muat naik mengikut senarai semak & contoh",
     "stepSubmitDesc": "Semak setiap keperluan dan contoh rujukan, kemudian muat naik fail, ambil foto atau serahkan penjelasan.",
     "stepTrackTitle": "3. Jejaki semakan & maklum balas peguam",

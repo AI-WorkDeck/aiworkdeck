@@ -97,7 +97,12 @@
             </view>
           </view>
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
-            <text v-if="!soloLocalProject" class="meta-item" :title="$t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') })">{{ $t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') }) }}</text>
+            <!-- C43 follow-up: name first in the DOM, laid out row-reverse + wrap in a one-line box, so when room runs out
+                 the 「负责人：」 label wraps onto the hidden line and the name stays (never 「负责人：…」) -->
+            <view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts.full">
+              <text class="meta-lead-name">{{ leadParts.name }}</text>
+              <text class="meta-lead-label">{{ leadParts.label }}</text>
+            </view>
 
             <block v-if="project.listedCompanyName && project.listedCompanyName !== '-'">
                 <text class="meta-divider">|</text>
@@ -3302,6 +3307,15 @@ export default {
       return JSON.stringify(this.currentTabSnapshot())
     },
     // 单人本机项目（dev-board#1026 C22）：负责人只能是本机用户自己，那一行不显示
+    // C43 follow-up: 「负责人：{name}」 split around the name, so the label can give way before the name does
+    leadParts() {
+      const name = this.projectLeadName || this.$t('workbench.me')
+      const mark = '\u2063'
+      const tpl = this.$t('workbench.managerLabel', { name: mark })
+      const at = tpl.indexOf(mark)
+      if (at < 0) return { label: '', name, full: this.$t('workbench.managerLabel', { name }) }
+      return { label: tpl.slice(0, at), name: name + tpl.slice(at + mark.length), full: tpl.replace(mark, name) }
+    },
     soloLocalProject() {
       return isSoloLocalProject({
         localMode: this.localMode,

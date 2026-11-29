@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Joined projects stay in this tab. You can continue using the rest of AI WorkDeck.",
     "stepConnectTitle": "1. Connect with an access code",
     "stepConnectDesc": "Use your lawyer’s code to connect the invited project without changing your main account or local files.",
+    "stepConnectDescPortal": "Enter the access code from your lawyer to see the checklist of materials to prepare.",
     "stepSubmitTitle": "2. Upload against checklist & examples",
     "stepSubmitDesc": "Review each requirement and reference example, then upload files, take photos or submit an explanation.",
     "stepTrackTitle": "3. Track checks & lawyer feedback",
