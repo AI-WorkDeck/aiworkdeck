@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Cüzdan Bakiyesi",
   "walletCardTitle": "Cüzdan ve Üyelik",
   "walletCardSubtitle": "Kredi bakiyesi, üyelik seviyesi ve büyüme puanları. Her yüan yükleme 10 puan kazandırır; harcamalar 5 kazandırır",
+  "walletCardSubtitleUsd": "Kredi bakiyesi, üyelik seviyesi ve büyüme puanları. Her ABD doları yükleme 10 puan kazandırır; harcamalar 5 kazandırır",
   "rechargeButton": "Bakiye Yükle",
   "growthPointsLabel": "{points} büyüme puanı",
   "nextTierHint": "{name} seviyesine ulaşmak için {points} puan kaldı",

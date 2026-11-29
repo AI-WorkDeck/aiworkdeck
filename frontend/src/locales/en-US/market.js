@@ -38,9 +38,9 @@ export default {
   marketUnavailableTitle: 'The Marketplace is temporarily unavailable',
   loadingMarket: 'Loading the marketplace',
   noMatchingSkill: 'No matching Skills',
-  marketEmptySkill: 'The marketplace is empty for now',
+  marketEmptySkill: 'The Marketplace is empty for now',
   tryOtherKeyword: 'Try a different keyword or category',
-  submitFirstSkill: 'Submit your first Skill on the official Skill marketplace',
+  submitFirstSkill: 'Submit your first skill to the official Marketplace',
 
   installedTag: 'Installed',
 

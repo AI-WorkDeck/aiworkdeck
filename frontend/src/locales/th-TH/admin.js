@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "ยอดเงินในกระเป๋าสตางค์",
   "walletCardTitle": "กระเป๋าสตางค์และสมาชิกภาพ",
   "walletCardSubtitle": "ยอดเครดิต ระดับสมาชิก และคะแนนสะสม เติมเงินทุก 1 หยวนได้ 10 คะแนน การใช้จ่ายได้ 5 คะแนน",
+  "walletCardSubtitleUsd": "ยอดเครดิต ระดับสมาชิก และคะแนนสะสม เติมเงินทุก 1 ดอลลาร์สหรัฐได้ 10 คะแนน การใช้จ่ายได้ 5 คะแนน",
   "rechargeButton": "เติมเงิน",
   "growthPointsLabel": "{points} แต้มสะสมการเติบโต",
   "nextTierHint": "อีก {points} แต้มจะถึงระดับ {name}",

@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Portefeuillesaldo",
   "walletCardTitle": "Portemonnee & lidmaatschap",
   "walletCardSubtitle": "Creditsaldo, lidmaatschapsniveau en groeipunten. Opwaarderingen leveren 10 punten per yuan op; uitgaven leveren 5 op",
+  "walletCardSubtitleUsd": "Creditsaldo, lidmaatschapsniveau en groeipunten. Opwaarderingen leveren 10 punten per Amerikaanse dollar op; uitgaven leveren 5 op",
   "rechargeButton": "Opwaarderen",
   "growthPointsLabel": "{points} groeipunten",
   "nextTierHint": "Nog {points} punten om {name} te bereiken",

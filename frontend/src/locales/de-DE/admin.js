@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Wallet-Guthaben",
   "walletCardTitle": "Wallet & Mitgliedschaft",
   "walletCardSubtitle": "Credits-Guthaben, Mitgliedschaftsstufe und Wachstumspunkte. Aufladungen bringen 10 Punkte pro Yuan; Ausgaben bringen 5",
+  "walletCardSubtitleUsd": "Credits-Guthaben, Mitgliedschaftsstufe und Wachstumspunkte. Aufladungen bringen 10 Punkte pro US-Dollar; Ausgaben bringen 5",
   "rechargeButton": "Aufladen",
   "growthPointsLabel": "{points} Wachstumspunkte",
   "nextTierHint": "Noch {points} Punkte bis {name}",
