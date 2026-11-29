@@ -1113,7 +1113,9 @@ public class CloudSyncService {
                     for (Object o : rows) {
                         if (!(o instanceof JSONObject row)) continue;
                         String r = row.getStr("role");
-                        if (conn.getUsername() != null && conn.getUsername().equals(row.getStr("username"))) mine = r;
+                        // C38: the library marks its owner with owner=true and role ADMIN; to this lawyer that is OWNER
+                        if (conn.getUsername() != null && conn.getUsername().equals(row.getStr("username")))
+                            mine = row.getBool("owner", false) ? "OWNER" : r;
                         // C6: the library marks its case owner with owner=true (role is ADMIN); older libraries never did
                         if ((row.getBool("owner", false) || "OWNER".equals(r)) && owner == null) owner = row.getStr("displayName");
                     }
@@ -1365,6 +1367,9 @@ public class CloudSyncService {
                     "Couldn't change the role: " + resp.getStr("message", "please try again")));
         }
         remoteRoleCache.remove(projectId);
+        // C39: re-read at once. Left empty, the local status had no myRole until the next online check, and the
+        // owner's role picker in 协作 → 案件参与人 disappeared until 「刷新状态」.
+        describeMyRole(projectId, remote, conn, new HashMap<>());
     }
 
     /**

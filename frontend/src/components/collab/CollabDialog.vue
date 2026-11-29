@@ -768,7 +768,8 @@ export default {
       this.membersLoading = true
       try {
         const res = await getCloudMembers(this.projectId)
-        this.members = (res && res.data && res.data.members) || []
+        // C38: the library marks its case owner with owner=true and role ADMIN; here that row is the 负责人
+        this.members = ((res && res.data && res.data.members) || []).map(m => (m && m.owner === true ? { ...m, role: 'OWNER' } : m))
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('version.loadMembersFailed')), icon: 'none' })
       } finally {
