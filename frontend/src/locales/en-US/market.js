@@ -35,7 +35,7 @@ export default {
 
   // ---- Skill Marketplace ----
   searchSkillPlaceholder: 'Search by name, description, or trigger phrase',
-  marketUnavailableTitle: 'Online marketplace is temporarily unavailable',
+  marketUnavailableTitle: 'The Marketplace is temporarily unavailable',
   loadingMarket: 'Loading the marketplace',
   noMatchingSkill: 'No matching Skills',
   marketEmptySkill: 'The marketplace is empty for now',

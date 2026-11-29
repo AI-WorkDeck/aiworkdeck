@@ -31,11 +31,13 @@ test('X53: "1 download" singular, used with the raw count as the plural selector
 
 test('X56: side pane failures fall back to the Marketplace message, not the generic one', () => {
   assert.equal((side.match(/fallbackKey: 'marketplaceUnavailable'/g) || []).length, 2)
+  assert.equal((pane.match(/fallbackKey: 'marketplaceUnavailable'/g) || []).length, 3)
 })
 
 test('X57: no fake zero in the hero or category counts while the catalogue is unreachable', () => {
   assert.match(pane, /\{\{ marketError \? '–' : marketSkills\.length \}\}/)
-  assert.match(pane, /\{\{ marketPluginError && !marketPlugins\.length \? '–' : marketPlugins\.length \}\}/)
+  assert.match(pane, /\{\{ marketPluginError \? '–' : marketPlugins\.length \}\}/)
+  assert.match(pane, /if \(key === 'skill'\) return this\.marketError \? '–' : this\.marketSkills\.length/)
   assert.match(pane, /<text v-if="!marketError" class="cat-num">/)
 })
 
