@@ -5672,6 +5672,10 @@ export default {
       const sessionId = getSessionId()
       const accountGeneration = getCloudAccountGeneration()
       const lifecycle = this._collabStateLifecycle || 0
+      // C37: the 「核对中」 flag belongs to the online check that set it. A cached read (or a stop) bumps
+      // _collabStateSeq; keying the clear on that left the flag on for good, and the 30 s poll and the focus
+      // re-check both skip while it is set, so the header never checked again after the first 交稿.
+      const checkSeq = online ? (this._collabCheckSeq = (this._collabCheckSeq || 0) + 1) : 0
       if (online) this.collabChecking = true
       try {
         const res = online ? await checkCloud(projectId) : await getCloudStatus(projectId)
@@ -5680,7 +5684,11 @@ export default {
         if (seq !== this._collabStateSeq) {
           // A newer cached read cannot erase a completed network observation.
           // Reproject it once; this local read never starts another online check.
-          if (online) await this.fetchCollabState()
+          if (online) {
+            await this.fetchCollabState()
+            // C37: the network check still happened; the header's 「x 秒前核对」 counts it
+            this.collabCheckedAt = Date.now(); this.collabNow = this.collabCheckedAt
+          }
           return
         }
         this.collabCloud = (res && res.data) || null
@@ -5697,7 +5705,7 @@ export default {
         if (!e.aborted) console.warn('[Collab] 读取协作状态失败', e)
         if (online && !e.aborted) this._collabPollFailures = (this._collabPollFailures || 0) + 1
       } finally {
-        if (online && seq === this._collabStateSeq) this.collabChecking = false
+        if (online && checkSeq === this._collabCheckSeq) this.collabChecking = false
       }
     },
     // C5：核对已经过时（> 15 秒）时立刻联网再核对一次。触发点：窗口回到前台、打开一份文件、
