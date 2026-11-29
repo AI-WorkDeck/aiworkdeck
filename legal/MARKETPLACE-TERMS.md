@@ -1,5 +1,7 @@
 # Marketplace Revenue Sharing Terms
 
+> **Superseded draft — not the binding terms.** This document is an earlier draft and is kept for the record only. The binding marketplace terms, including the creator revenue share and how it is settled, are the published Terms of Service, section 6: [China site](https://www.aiworkdeck.com/en/legal/terms#marketplace) · [international site](https://www.workdeck.ai/en/legal/terms#marketplace). Where this draft differs from the Terms of Service (for example on the revenue split), the Terms of Service govern. Any future change is published there, not here.
+
 *Version 1.0, 2026-08-28; operator identification revised 2026-11-16. These terms cover Skills and plugins published through the AI WorkDeck marketplaces ([aiworkdeck.com](https://www.aiworkdeck.com/zh/skills) and [workdeck.ai](https://www.workdeck.ai/en/skills)). Both the China marketplace (aiworkdeck.com) and the international marketplace (workdeck.ai) are operated by 北京公富信息技术有限公司 (BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED). "Platform" below means this operator. These terms may be revised prospectively; revisions never apply retroactively to revenue already earned.*
 
 ## 1. What you keep

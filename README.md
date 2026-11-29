@@ -64,7 +64,7 @@ Just a quick question? Switch to chat mode. For the longer argument, read [our t
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/readme/feature-market.webp" alt="The in-app marketplace listing Skills, plugins and MCP servers">
-      <p><strong>Extended by the community.</strong> Install Skills, plugins and MCP servers in one click — or publish your own; authors keep 85% of net receipts on paid listings.</p>
+      <p><strong>Extended by the community.</strong> Install Skills, plugins and MCP servers in one click — or publish your own; paid listings earn their authors 70% of the sale as Credits (<a href="https://www.aiworkdeck.com/en/legal/terms#marketplace">Terms of Service, section 6</a>).</p>
     </td>
   </tr>
 </table>

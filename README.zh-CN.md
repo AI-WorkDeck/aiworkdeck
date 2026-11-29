@@ -64,7 +64,7 @@
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/readme/feature-market.webp" alt="应用内插件广场：Skill、插件与 MCP 列表和详情页">
-      <p><strong>和社区一起扩展。</strong>Skill、插件、MCP 一键安装；也可以上架自己的作品，付费作品作者分得净收入的 85%。</p>
+      <p><strong>和社区一起扩展。</strong>Skill、插件、MCP 一键安装；也可以上架自己的作品，付费作品成交后，作者按成交金额的 70% 获得 Credits（<a href="https://www.aiworkdeck.com/zh/legal/terms#marketplace">服务条款第六条</a>）。</p>
     </td>
   </tr>
 </table>
