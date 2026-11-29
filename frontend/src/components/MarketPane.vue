@@ -1254,8 +1254,8 @@ $gray-light: var(--awd-surface-3);
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  /* Q8: 240px cut off "Search by name, description, or trigger phrase" */
-  width: 340px;
+  /* Q8: 240px cut off the placeholder; 420px fits the longest locale (fr, 58 chars) */
+  width: 420px;
   max-width: 100%;
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);

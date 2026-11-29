@@ -22,7 +22,7 @@ test('Q8: the eyebrow is readable on the hero, the search box fits its placehold
   const eyebrow = pane.slice(pane.indexOf('.eyebrow-text {'), pane.indexOf('}', pane.indexOf('.eyebrow-text {')))
   assert.match(eyebrow, /color: var\(--awd-text-on-accent\)/)
   const box = pane.slice(pane.indexOf('.search-box {'), pane.indexOf('}', pane.indexOf('.search-box {')))
-  assert.match(box, /width: 340px/)
+  assert.match(box, /width: 420px/)
 })
 
 test('Q8: the full Marketplace page has its own Back, so the global back pill stays off', () => {
