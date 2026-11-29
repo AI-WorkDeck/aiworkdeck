@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Otomatik",
   "activationStateManual": "Manuel",
   "fromPluginTag": "Eklentiden",
-  "downloadsSuffix": " indirme",
   "openedPurchasePage": "Ürün sayfası tarayıcınızda açıldı — satın aldıktan sonra ayrıntılar sekmesine dönün ve \"Satın Aldım, Yenile\" düğmesine tıklayın",
   "installedNoExecuteHint": "Yüklendi — etkinleştirilene kadar hiçbir eklenti kodu çalışmaz",
   "free": "Ücretsiz",

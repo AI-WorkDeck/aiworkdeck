@@ -160,7 +160,7 @@ export default {
 
   // ---- MarketDetailPane ----
   kindBadgeSkill: 'Skill',
-  downloadsCount: '{count} downloads',
+  downloadsCount: '{count} download | {count} downloads',
   kindNotePlugin: "Plugins add views, tools or services to the workbench. Check their source and declared capabilities before enabling.",
   kindNoteSkill: 'A Skill is a prompt workflow: it teaches the AI assistant to follow a set of business methods — plain text, no executable code.',
   buyWithPrice: 'Buy {price}',
@@ -225,7 +225,6 @@ export default {
   activationStateAuto: 'Auto',
   activationStateManual: 'Manual',
   fromPluginTag: 'From plugin',
-  downloadsSuffix: ' downloads',
   openedPurchasePage: 'Opened the product page in your browser — after purchasing, come back to the detail tab and click "I\'ve Purchased, Refresh"',
   installedNoExecuteHint: 'Installed — no plugin code will run until enabled',
 

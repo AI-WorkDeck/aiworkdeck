@@ -18,12 +18,12 @@
           <text class="hero-sub">{{ $t('market.heroSub') }}</text>
           <view class="hero-stats">
             <view class="stat">
-              <text class="stat-num">{{ marketSkills.length }}</text>
+              <text class="stat-num">{{ marketError ? '–' : marketSkills.length }}</text>
               <text class="stat-label">{{ $t('market.statOnlineSkills') }}</text>
             </view>
             <text class="stat-sep"></text>
             <view class="stat">
-              <text class="stat-num">{{ marketPlugins.length }}</text>
+              <text class="stat-num">{{ marketPluginError && !marketPlugins.length ? '–' : marketPlugins.length }}</text>
               <text class="stat-label">{{ $t('market.statOnlinePlugins') }}</text>
             </view>
             <text class="stat-sep"></text>
@@ -82,7 +82,7 @@
                 @tap="activeCategory = c.id"
               >
                 <text>{{ c.label }}</text>
-                <text class="cat-num">{{ c.count }}</text>
+                <text v-if="!marketError" class="cat-num">{{ c.count }}</text>
               </view>
             </view>
             <view class="search-box">
