@@ -25,6 +25,9 @@ public class ProjectObjectController {
     private ProjectObjectPlanService plans;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.UserRepository users;
+    /** C54: official case server — paid (non-free) uploads need the uploader's account consent; off = no check. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private ObjectConsentGate consent;
 
     private final GitAccessService access;
     private final ProjectRepoService repos;
@@ -80,10 +83,24 @@ public class ProjectObjectController {
                                   @RequestHeader("X-AWD-Part-Sha256") String partSha,
                                   @RequestHeader(value = "X-AWD-Object-Plan", required = false) String plan,
                                   HttpServletRequest request) throws IOException {
-        authorize(request, projectId, true);
+        var who = access.authorize(request, projectId, true);
+        Long uploader = who == null ? null : who.userId();
+        if (!repos.isInitialized(projectId)) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.NOT_FOUND);
         ObjectRef object = new ObjectRef(sha256, size);
         // W review: free if this request says so OR the object already has a free reservation (parts 2..n)
         boolean free = plans != null && ("free".equalsIgnoreCase(plan) || plans.isFreePlan(projectId, object));
+        // C54: a paid part is refused before any byte is stored unless the uploader's account consented (the free
+        // allowance never asks; the free plan itself enforces its limits)
+        if (!free && consent != null) {
+            try { consent.require(uploader == null ? -1L : uploader); } // unknown uploader: no account, refused
+            catch (ObjectConsentGate.ConsentRefused refused) {
+                // Read (and drop) the part before answering: refused before its body is read, Tomcat cuts the
+                // connection after 2 MB and the client sees a broken pipe instead of this 409 (C54 live check).
+                drain(request, ProjectObjectTransferService.partSize(object, part));
+                throw refused;
+            }
+        }
         Runnable freeReservation = free ? () -> plans.reserveFree(projectId, object) : null;
         if (request.getContentLengthLong() != ProjectObjectTransferService.partSize(object, part))
             throw new IllegalArgumentException("Invalid part length");
@@ -139,6 +156,19 @@ public class ProjectObjectController {
         return Map.of("ok", true);
     }
 
+    private static void drain(HttpServletRequest request, long limit) {
+        try (InputStream in = request.getInputStream()) {
+            if (in == null) return;
+            byte[] buffer = new byte[64 * 1024];
+            long left = Math.max(0, Math.min(limit, request.getContentLengthLong()));
+            while (left > 0) {
+                int n = in.read(buffer, 0, (int) Math.min(buffer.length, left));
+                if (n < 0) break;
+                left -= n;
+            }
+        } catch (IOException ignored) { /* the 409 still goes out when it can */ }
+    }
+
     @FunctionalInterface private interface IoAction { void run() throws IOException; }
     private void locked(long projectId, IoAction action) throws IOException {
         try { sessions.runLocked(projectId, () -> {
@@ -188,6 +218,13 @@ public class ProjectObjectController {
     public void denied(GitAccessDeniedException error, HttpServletResponse response) throws IOException {
         if (error.statusCode() == 401) response.setHeader("WWW-Authenticate", "Basic realm=\"AIWorkdeck Git\"");
         response.sendError(error.statusCode());
+    }
+
+    /** C54: paid upload without consent (CONSENT_REQUIRED) or consent not checkable now (CONSENT_CHECK_UNAVAILABLE) → 409. */
+    @ExceptionHandler(ObjectConsentGate.ConsentRefused.class)
+    public org.springframework.http.ResponseEntity<Map<String, Object>> consentRefused(ObjectConsentGate.ConsentRefused e) {
+        return org.springframework.http.ResponseEntity.status(409).body(Map.of("code", e.code(), "message", e.getMessage(),
+                "retryable", "CONSENT_CHECK_UNAVAILABLE".equals(e.code())));
     }
 
     /** C12: over the free allowance → 409 with the numbers; the desktop then declares the file local-only. */
