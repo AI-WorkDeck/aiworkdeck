@@ -68,3 +68,39 @@ test('background re-checks never open the dialog by themselves', async (t) => {
   await f.answer()
   assert.equal(f.vm.open, false)
 })
+
+// C53 (lane C, 0.91.3 RC2 on the Neo): with the cloud service unreachable, 「开启文件云端备份」 opened nothing at all. The
+// overlay rendered only with state.available, and a failed request left it unset. Opened on purpose, it now shows why
+// it can't open, with 重试 and 关闭. Consent is never implied.
+test('opened from the large-file dialog while the cloud is unreachable, it says so with 重试 and 关闭', async (t) => {
+  const handlers = new Map()
+  let fail = true
+  const uni = { $on(name, fn) { handlers.set(name, fn) }, $off(name) { handlers.delete(name) } }
+  const getConsent = async () => { if (fail) throw new Error('暂时连不上云端服务'); return { available: true, decided: false, enabled: false, accountScope: 'acct-a', consentVersion: 'v' } }
+  const options = new Function('getMobileBackupConsent', 'setMobileBackupConsent', 'ACCOUNT_CHANGED_EVENT', 'accountPageUrl', 'openExternalUrl', 'uni', 'OPEN_BACKUP_CONSENT_EVENT', script)(
+    getConsent, async () => ({ decided: true }), 'awd:account-changed', () => '', () => {}, uni, 'awd:open-backup-consent')
+  globalThis.uni = uni
+  const host = document.createElement('div'); document.body.append(host)
+  let vm
+  const app = Vue.createApp({ render: () => Vue.h({ ...options, template: sfc.template.content }, { ref: (v) => { vm = v } }) })
+  app.config.globalProperties.$t = (key) => key
+  app.config.warnHandler = () => {}
+  app.config.compilerOptions.isCustomElement = (tag) => tag === 'view'
+  app.mount(host)
+  t.after(() => { app.unmount(); host.remove(); clearTimeout(vm?.timer) })
+  await tick(); clearTimeout(vm.timer)
+  assert.equal(document.querySelector('.backup-overlay'), null, 'a background check that fails stays silent')
+  handlers.get('awd:open-backup-consent')()
+  await tick(); clearTimeout(vm.timer)
+  const overlay = document.querySelector('.backup-overlay')
+  assert.ok(overlay, 'the button opens something')
+  assert.match(overlay.textContent, /mobileBackup\.unreachable/)
+  const retry = [...overlay.querySelectorAll('button')].find((b) => /common\.retry/.test(b.textContent))
+  assert.ok(retry, '重试')
+  assert.ok([...overlay.querySelectorAll('button')].some((b) => /mobileBackup\.close/.test(b.textContent)), '关闭')
+  fail = false
+  retry.click()
+  await tick(); await tick(); clearTimeout(vm.timer)
+  assert.doesNotMatch(document.querySelector('.backup-overlay').textContent, /mobileBackup\.unreachable/, 'a successful retry shows the real consent dialog')
+  assert.match(document.querySelector('.backup-overlay').textContent, /mobileBackup\.inactiveIntro/, 'the real consent dialog')
+})
