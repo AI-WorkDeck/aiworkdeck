@@ -60,7 +60,8 @@
             </span>
             <div class="join-head-copy">
               <label for="dd-invite" class="join-title">{{ $t('ddWorkflow.client.invitationLabel') }}</label>
-              <p class="join-subtitle">{{ $t('ddWorkflow.client.personalWorkspaceHint') }}</p>
+              <!-- C45: desktop-only lines (the workbench tab); the web portal's client has no workbench -->
+              <p v-if="!portal" class="join-subtitle">{{ $t('ddWorkflow.client.personalWorkspaceHint') }}</p>
             </div>
           </div>
 
@@ -96,7 +97,8 @@
         <div v-if="!connections.length" class="join-steps">
           <div class="step-card">
             <strong class="step-title">{{ $t('ddWorkflow.client.stepConnectTitle') }}</strong>
-            <p class="step-desc">{{ $t('ddWorkflow.client.stepConnectDesc') }}</p>
+            <p v-if="!portal" class="step-desc">{{ $t('ddWorkflow.client.stepConnectDesc') }}</p>
+            <p v-else class="step-desc">{{ $t('ddWorkflow.client.stepConnectDescPortal') }}</p>
           </div>
           <div class="step-card">
             <strong class="step-title">{{ $t('ddWorkflow.client.stepSubmitTitle') }}</strong>
@@ -184,7 +186,7 @@ import { isClientPortalBuild } from '@/utils/clientPortal.js'
 import { connectDdClient, listDdClientConnections, removeDdClientConnection, ddClientRead, ddClientWrite, ddClientIdentity, pollDdClientNotifications, ddNotificationPermission, enableDdNotifications } from '@/services/ddClient.js'
 export default {
   name: 'DdClientWorkspace', components: { DdClientChecklist, ClientPortalChat },
-  props: { navigationTarget: { type: Object, default: null } },
+  props: { navigationTarget: { type: Object, default: null }, portal: { type: Boolean, default: false } },
   watch: { navigationTarget() { this.applyNavigationTarget() } },
   data: () => ({ view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
   computed: {

@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Você (outro computador)",
   "eventPushed": "{who} enviou um rascunho",
   "eventPushedWithCount": "{who} enviou um rascunho · {count} versão(ões)",
-  "eventCheckedOut": "{who} fez checkout de uma cópia",
+  "eventCheckedOut": "{who} pegou uma cópia no próprio computador",
   "eventPulled": "{who} baixou o rascunho mais recente",
   "eventShared": "{who} adicionou o arquivo de caso à biblioteca de casos",
   "eventMemberAdded": "{who} adicionou {name} ao arquivo de caso",

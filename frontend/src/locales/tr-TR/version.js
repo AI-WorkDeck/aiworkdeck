@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Siz (başka bir bilgisayar)",
   "eventPushed": "{who} bir taslak gönderdi",
   "eventPushedWithCount": "{who} bir taslak gönderdi · {count} sürüm",
-  "eventCheckedOut": "{who} bir kopya aldı",
+  "eventCheckedOut": "{who} bir kopyayı kendi bilgisayarına aldı",
   "eventPulled": "{who} en son taslağı çekti",
   "eventShared": "{who} dava dosyasını dava kitaplığına ekledi",
   "eventMemberAdded": "{who}, {name} adlı kişiyi dava dosyasına ekledi",

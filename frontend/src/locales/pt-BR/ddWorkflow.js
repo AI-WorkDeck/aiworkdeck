@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Os projetos conectados permanecem nesta aba. Você pode continuar usando o restante do AI WorkDeck.",
     "stepConnectTitle": "1. Conecte-se com um código de acesso",
     "stepConnectDesc": "Use o código do seu advogado para conectar o projeto convidado sem alterar sua conta principal ou seus arquivos locais.",
+    "stepConnectDescPortal": "Digite o código de acesso do seu advogado para ver a lista de documentos a preparar.",
     "stepSubmitTitle": "2. Envie conforme o checklist e os exemplos",
     "stepSubmitDesc": "Revise cada requisito e exemplo de referência e, em seguida, envie arquivos, tire fotos ou apresente uma justificativa.",
     "stepTrackTitle": "3. Acompanhe verificações e retornos do advogado",

@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "आप (दूसरा कंप्यूटर)",
   "eventPushed": "{who} ने ड्राफ़्ट सबमिट किया",
   "eventPushedWithCount": "{who} ने ड्राफ़्ट सबमिट किया · {count} संस्करण",
-  "eventCheckedOut": "{who} ने एक प्रति चेक आउट की",
+  "eventCheckedOut": "{who} ने एक प्रति अपने कंप्यूटर पर ली",
   "eventPulled": "{who} ने नवीनतम ड्राफ़्ट खींचा",
   "eventShared": "{who} ने केस फ़ाइल को केस लाइब्रेरी में जोड़ा",
   "eventMemberAdded": "{who} ने केस फ़ाइल में {name} जोड़ा",

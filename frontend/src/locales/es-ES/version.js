@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Usted (otro ordenador)",
   "eventPushed": "{who} envió un borrador",
   "eventPushedWithCount": "{who} envió un borrador · {count} versión(es)",
-  "eventCheckedOut": "{who} extrajo una copia",
+  "eventCheckedOut": "{who} se llevó una copia a su ordenador",
   "eventPulled": "{who} descargó el último borrador",
   "eventShared": "{who} añadió el expediente a la biblioteca de expedientes",
   "eventMemberAdded": "{who} añadió a {name} al expediente",

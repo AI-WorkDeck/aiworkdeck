@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "U (een andere computer)",
   "eventPushed": "{who} heeft een concept ingediend",
   "eventPushedWithCount": "{who} heeft een concept ingediend · {count} versie(s)",
-  "eventCheckedOut": "{who} heeft een exemplaar uitgecheckt",
+  "eventCheckedOut": "{who} heeft een exemplaar naar de eigen computer gehaald",
   "eventPulled": "{who} heeft het nieuwste concept opgehaald",
   "eventShared": "{who} heeft het dossier toegevoegd aan de dossierbibliotheek",
   "eventMemberAdded": "{who} heeft {name} toegevoegd aan het dossier",

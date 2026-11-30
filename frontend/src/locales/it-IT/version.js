@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Tu (un altro computer)",
   "eventPushed": "{who} ha inviato una bozza",
   "eventPushedWithCount": "{who} ha inviato una bozza · {count} versione/i",
-  "eventCheckedOut": "{who} ha scaricato una copia di lavoro",
+  "eventCheckedOut": "{who} ha preso una copia sul proprio computer",
   "eventPulled": "{who} ha scaricato l'ultima bozza",
   "eventShared": "{who} ha aggiunto il fascicolo alla raccolta fascicoli",
   "eventMemberAdded": "{who} ha aggiunto {name} al fascicolo",

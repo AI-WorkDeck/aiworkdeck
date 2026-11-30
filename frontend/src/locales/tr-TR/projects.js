@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "Hesabınızdaki projeler",
   "catalogRefresh": "Yenile",
-  "catalogAllLocal": "Hesap projeleri bu cihazda. Diğer cihazlarla eşitlemek için hesabınızı bağlayın.",
+  "catalogAllLocal": "Hesabınızdaki tüm projeler bu cihazda. Diğer bilgisayarlarınızdaki projeler burada otomatik olarak görünür.",
   "otherDevicesSignIn": "Giriş yap",
   "otherDevicesSignedOut": "Diğer bilgisayarlarınızdaki ve telefonunuzdaki projeleri görmek için giriş yapın.",
   "otherDevicesTitle": "Diğer Cihazlarınızdaki Projeler",

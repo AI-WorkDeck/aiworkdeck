@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "Proyek di akun Anda",
   "catalogRefresh": "Segarkan",
-  "catalogAllLocal": "Proyek akun berada di perangkat ini. Hubungkan akun Anda untuk menyinkronkan perangkat lain.",
+  "catalogAllLocal": "Semua proyek akun Anda ada di perangkat ini. Proyek di komputer Anda yang lain akan muncul di sini secara otomatis.",
   "otherDevicesSignIn": "Masuk",
   "otherDevicesSignedOut": "Masuk untuk melihat proyek dari komputer dan ponsel Anda yang lain.",
   "otherDevicesTitle": "Proyek di Perangkat Anda yang Lain",

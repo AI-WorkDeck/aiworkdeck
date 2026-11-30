@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Katıldığınız projeler bu sekmede kalır. AI WorkDeck'in geri kalanını kullanmaya devam edebilirsiniz.",
     "stepConnectTitle": "1. Erişim koduyla bağlanın",
     "stepConnectDesc": "Ana hesabınızı veya yerel dosyalarınızı değiştirmeden davet edilen projeye bağlanmak için avukatınızın kodunu kullanın.",
+    "stepConnectDescPortal": "Hazırlamanız gereken belgelerin listesini görmek için avukatınızdan gelen erişim kodunu girin.",
     "stepSubmitTitle": "2. Kontrol listesine ve örneklere göre yükleyin",
     "stepSubmitDesc": "Her gereksinimi ve referans örneği inceleyin, ardından dosya yükleyin, fotoğraf çekin veya açıklama gönderin.",
     "stepTrackTitle": "3. Kontrolleri ve avukat geri bildirimlerini takip edin",

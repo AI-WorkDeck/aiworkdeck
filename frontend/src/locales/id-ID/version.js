@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Anda (komputer lain)",
   "eventPushed": "{who} mengirimkan draf",
   "eventPushedWithCount": "{who} mengirimkan draf · {count} versi",
-  "eventCheckedOut": "{who} mengambil salinan",
+  "eventCheckedOut": "{who} mengambil salinan ke komputernya",
   "eventPulled": "{who} menarik draf terbaru",
   "eventShared": "{who} menambahkan berkas perkara ke pustaka perkara",
   "eventMemberAdded": "{who} menambahkan {name} ke berkas perkara",

@@ -125,8 +125,9 @@ $color-accent: var(--awd-mint); // Mint Green
 
 .project-title-row {
   display: flex;
-  flex: 0 1 auto;
-  min-width: 0;
+  /* C43 follow-up: when the header runs short the title row gives way before the meta, but only by its status chip:
+     no min-width: 0 here, so the row never shrinks below the case name + badge (the name holds its own width) */
+  flex: 0 30 auto;
   align-items: center;
   gap: 8px;
   position: relative; /* 最近项目切换器下拉的定位基准 */
@@ -134,7 +135,9 @@ $color-accent: var(--awd-mint); // Mint Green
 
 .project-name {
   display: block;
-  flex: 0 1 auto;
+  /* C43 follow-up: the case name keeps its width (capped) while the chip and the meta give way */
+  flex: 0 0 auto;
+  max-width: 12em;
   min-width: 0;
   @include text-ellipsis;
   /* D16：衬线只留给品牌字标与欢迎页大标题；顶栏项目名 / 全部项目用界面无衬线 */
@@ -153,8 +156,11 @@ $color-accent: var(--awd-mint); // Mint Green
 /* 协作状态 chip（顶栏；只在案卷已放进团队案件库时渲染） */
 .collab-chip {
   display: flex;
-  flex: 0 2 auto;
-  min-width: 0;
+  /* C43 follow-up: the chip shrinks long before the case name does, but keeps a readable floor (≈6–7 characters
+     + …) while 上市公司 / 创建时间 give way; fitHeaderChip lifts the floor (inline min-width: 0) only when the lead's
+     「负责人：」 label would otherwise drop */
+  flex: 0 30 auto;
+  min-width: 120px;
   max-width: 220px;
   align-items: center;
   gap: 6px;
@@ -195,9 +201,16 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .collab-chip-text {
-  display: block;
+  /* C43 follow-up: a one-line clamp with break-all instead of nowrap + ellipsis. Its min-content is one character,
+     so the title row can give way by the chip (「暂时连不上…」) before the meta; nowrap made the chip's full text the
+     row's minimum and the meta collapsed first. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
   min-width: 0;
-  @include text-ellipsis;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-all;
   font-size: 12px;
 }
 
@@ -403,7 +416,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
 .project-meta {
   display: flex;
-  flex: 0 4 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -416,14 +429,64 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .meta-item {
+  /* C43: uni's <text> sets its own white-space, so the parent's nowrap didn't reach it and 「负责人：顾/衡」 wrapped */
+  display: block;
+  /* C43 follow-up: 创建时间 / 上市公司 give way before the lead */
+  flex: 0 50 auto;
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+
+/* C43 follow-up: the lead's name is first in the DOM; row-reverse puts the label back in front of it. In this
+   one-line, height-clipped wrap box the label drops onto the hidden second line once both don't fit, so the name
+   stays whole (never 「负责人：…」); only when the name alone doesn't fit does it ellipsise. */
+.meta-lead {
+  display: flex;
+  /* never shrinks while 创建时间 / 上市公司 can still give way; capped at the meta's width, where the wrap below
+     takes over (label first, then the name's ellipsis) */
+  flex: 0 0 auto;
+  max-width: 100%;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  height: 1.5em;
+  line-height: 1.5em;
+  overflow: hidden;
+}
+
+.meta-lead-name {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.meta-lead-label {
+  display: block;
+  flex: 0 0 auto;
+  white-space: pre;
 }
 
 .compact-mode .project-meta {
   display: none;
 }
+
+/* C43 follow-up: above 1360 px the case name holds its width so the meta (and the lead's name) give way in order;
+   on a cramped header (≤1500 px, or the Windows menu bar) it is capped shorter. In compact mode there is no meta,
+   so the name shrinks as before and a narrow window never overflows. */
+@media (max-width: 1500px) {
+  .project-name { max-width: 9em; }
+}
+
+.compact-mode .project-title-row { min-width: 0; }
+.compact-mode .project-name { flex-shrink: 1; }
 
 .meta-divider {
   flex-shrink: 0;

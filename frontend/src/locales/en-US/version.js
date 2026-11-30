@@ -550,7 +550,7 @@ export default {
   actorYouOtherDevice: 'You (another computer)',
   eventPushed: '{who} submitted a draft',
   eventPushedWithCount: '{who} submitted a draft · {count} version(s)',
-  eventCheckedOut: '{who} checked out a copy',
+  eventCheckedOut: '{who} got a copy on their computer',
   eventPulled: '{who} pulled the latest draft',
   eventShared: '{who} added the case file to the case library',
   eventMemberAdded: '{who} added {name} to the case file',

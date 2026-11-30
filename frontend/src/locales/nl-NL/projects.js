@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "Projecten in uw account",
   "catalogRefresh": "Vernieuwen",
-  "catalogAllLocal": "Accountprojecten bevinden zich op dit apparaat. Verbind uw account om andere apparaten te synchroniseren.",
+  "catalogAllLocal": "Alle projecten van uw account staan op dit apparaat. Projecten op uw andere computers verschijnen hier automatisch.",
   "otherDevicesSignIn": "Inloggen",
   "otherDevicesSignedOut": "Log in om projecten van je andere computers en telefoon te zien.",
   "otherDevicesTitle": "Projecten op je andere apparaten",
