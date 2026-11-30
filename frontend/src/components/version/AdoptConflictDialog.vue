@@ -115,6 +115,7 @@ import {
   resolveSessionEnd, abortSessionEnd,
   getMergeAnalysis, postMergeResolveStructured,
 } from '@/services/api.js'
+import { showKeepBothNotes } from '@/utils/pullNotice.js'
 import { isDesktopHost } from '@/services/host.js'
 import { mergeRowState, mergeRowText } from '@/utils/mergeRows.js'
 import { resolveMergeSideNames } from '@/utils/mergeSideNames.js'
@@ -232,9 +233,14 @@ export default {
       ]
     },
     // 「两份都留着」另存出来的副本名里那个「来自」是谁，与后端 sideBySideRelPath 的
-    // 「原名（来自：{增量侧名字}）扩展名」一致：cloud 传常量、其余传稿名/工作标题。
+    // 「原名（来自：{增量侧名字}）扩展名」一致。cloud（C40）：案件库那一侧最新一版的作者（与后端
+    // CloudSyncService.cloudSideName 同一条规则）——在那位同事的电脑上，那份副本装的是他自己的稿；
+    // 认不出作者才退回「团队案件库」。其余传稿名/工作标题。
     bothCopySide() {
-      if (this.mode === 'cloud') return this.$t('version.teamCaseLibrary')
+      if (this.mode === 'cloud') {
+        const other = this.sides && this.sides.other
+        return (other && other.authorName) || this.$t('version.teamCaseLibrary')
+      }
       return this.draftName || this.$t('version.anotherCopy')
     },
     compareLabels() {
@@ -468,6 +474,8 @@ export default {
         }
         const data = (res && res.data) || {}
         if (data.notice) uni.showToast({ title: data.notice, icon: 'none' })
+        // C40: 两份都留 says which file now holds whose text
+        if (this.mode === 'cloud') showKeepBothNotes(this.$t.bind(this), data)
         this.$emit('resolved', data.affectedFileIds || [])
       } catch (e) {
         const fallback = this.mode === 'cloud' ? this.$t('version.resolveFailedCloud')

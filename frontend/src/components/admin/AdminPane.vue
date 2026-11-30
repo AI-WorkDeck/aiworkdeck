@@ -304,7 +304,7 @@
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
                  原「余额」小指标行（account-metrics）已收进本卡，别再加回去。 -->
-            <SettingsSection :title="$t('admin.walletCardTitle')" :description="$t('admin.walletCardSubtitle')">
+            <SettingsSection :title="$t('admin.walletCardTitle')" :description="$t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd')">
                 <view class="provider-card">
                   <view class="wallet-main">
                     <view class="wallet-left">

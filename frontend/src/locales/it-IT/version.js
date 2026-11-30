@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Accesso revocato; non può più aprire questo fascicolo",
   "removeColleagueConfirm": "Rimuovere {name} da questo fascicolo? La sua copia sul computer resta, ma non potrà più scaricare né inviare.",
   "largeFilesNeedBackupTitle": "Attiva il backup dei file nel cloud per inviare",
+  "largeFilesNeedBackupShareTitle": "Attiva il backup dei file nel cloud per aggiungerlo alla Raccolta fascicoli del team",
   "largeFilesNeedBackupBody": "Questo fascicolo contiene file di grandi dimensioni o audio/video. Attiva il backup dei file nel cloud prima di inviare. Eliminare il file non serve: le versioni salvate lo contengono ancora.",
   "largeFilesEnableBackup": "Attiva il backup dei file nel cloud",
   "removedFromCaseFileBy": "Non sei più un membro di questo fascicolo (proprietario: {owner})",

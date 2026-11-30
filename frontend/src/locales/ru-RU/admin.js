@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Баланс кошелька",
   "walletCardTitle": "Кошелёк и подписка",
   "walletCardSubtitle": "Баланс кредитов, уровень подписки и очки роста. Пополнение приносит 10 очков за юань; траты приносят 5",
+  "walletCardSubtitleUsd": "Баланс кредитов, уровень подписки и очки роста. Пополнение приносит 10 очков за доллар США; траты приносят 5",
   "rechargeButton": "Пополнить",
   "growthPointsLabel": "{points} очков роста",
   "nextTierHint": "Ещё {points} очков до {name}",

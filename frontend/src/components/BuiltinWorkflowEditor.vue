@@ -456,6 +456,9 @@ watch([() => props.request, () => props.projectId], async ([request, projectId])
   background: var(--awd-accent-soft);
 }
 .bw-workflow-tab-title {
+  /* Q7: the workflow title gives way, not the version badge ("System Def…") */
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--awd-panel-fs-meta);
   font-weight: 600;
   color: var(--awd-text);
@@ -472,7 +475,8 @@ watch([() => props.request, () => props.projectId], async ([request, projectId])
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 72px;
+  flex-shrink: 0;
+  max-width: 60%;
 }
 .bw-workflow-tab-ver.custom {
   color: var(--awd-accent-text);
@@ -644,6 +648,9 @@ watch([() => props.request, () => props.projectId], async ([request, projectId])
   border-radius: var(--awd-radius-md);
 }
 .bw-textarea {
+  /* Q7: uni-textarea defaults to word-break: break-all ("contract/ag reement"); wrap at word boundaries */
+  word-break: normal;
+  overflow-wrap: anywhere;
   width: 100%;
   padding: 8px 10px;
   font-size: var(--awd-panel-fs-meta);

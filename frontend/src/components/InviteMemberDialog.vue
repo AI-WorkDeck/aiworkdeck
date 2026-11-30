@@ -291,6 +291,7 @@ import { getInitial } from '@/utils/textInitial.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage } from '@/utils/cloudShare.js'
+import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 import { requireAccount, accountLoginOpen } from '@/utils/requireAccount.js'
 import { readLocalMode } from '@/services/accountProfile.js'
 import LibraryConnectionList from '@/components/collab/LibraryConnectionList.vue'
@@ -586,6 +587,8 @@ export default {
         await this.resolveTrackState({ forceFetch: true })
       } catch (e) {
         this.reconnectNeeded = needsCloudReconnect(e)
+        // C41: large/AV files with backup off: the lasting dialog with the switch (this dialog closes first)
+        if (!this.reconnectNeeded && showLargeFileBackupBlock(e, (k) => this.$t(k), null, { share: true, beforeOpen: () => this.close() })) return
         this.errorMessage = this.reconnectNeeded
           ? reconnectRequiredMessage(e, this.reconnectAttempted, (k) => this.$t(k))
           : (e && e.message) || this.$t('version.shareToLibraryFailed')

@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "アクセスを取り消しました。このクライアントは事件ファイルを開けなくなります",
   "removeColleagueConfirm": "{name}をこの事件ファイルから削除しますか？本人のパソコン上のコピーは残りますが、取得や提出はできなくなります。",
   "largeFilesNeedBackupTitle": "提出するにはクラウドファイルバックアップをオンにしてください",
+  "largeFilesNeedBackupShareTitle": "チームケースライブラリに追加するにはクラウドファイルバックアップをオンにしてください",
   "largeFilesNeedBackupBody": "この案件ファイルには大きなファイルまたは音声・動画が含まれています。提出する前にクラウドファイルバックアップをオンにしてください。ファイルを削除しても解決しません。保存済みのバージョンにまだ含まれているためです。",
   "largeFilesEnableBackup": "クラウドファイルバックアップをオンにする",
   "removedFromCaseFileBy": "あなたはこのケースファイルのメンバーではなくなりました(オーナー: {owner})",

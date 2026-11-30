@@ -82,7 +82,10 @@ test('one network blip does not end a transfer; a busy (non-network) answer neve
 
 test('交稿, 取回 and 取到本机 wait 30 minutes and pass the abort signal; the probe itself times out fast', () => {
   const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
-  for (const [fn, url] of [['uploadToCloud', '/upload`'], ['updateFromCloud', '/update`'], ['acceptCloudProject', "'/api/cloud/accept'"]]) {
+  // C42 (D2 audit 11-29): 放进团队案件库 uploads the case's large files too. On the 60 s default it said
+  // 「没能放进案件库…请稍后再试」 while the backend was still uploading, and finished by itself 2.5 min later.
+  for (const [fn, url] of [['uploadToCloud', '/upload`'], ['updateFromCloud', '/update`'], ['acceptCloudProject', "'/api/cloud/accept'"],
+    ['shareProjectToCloud', '/share`']]) {
     const body = api.slice(api.indexOf(`export function ${fn}(`), api.indexOf('\n}\n', api.indexOf(`export function ${fn}(`)))
     assert.match(body, /withTransferProgress\(/, `${fn} runs under the liveness probe`)
     assert.match(body, /\(signal\) =>/, `${fn} receives the abort signal`)

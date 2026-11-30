@@ -81,8 +81,9 @@ test('actual dialog method only announces alreadyLatest for UP_TO_DATE', async (
   const method = vue.slice(start, vue.indexOf('    async onRefresh()', start)).trim().replace(/,$/, '')
   for (const status of ['OFFLINE', 'NOT_LINKED', 'NEW_STATUS', undefined, 'UP_TO_DATE', 'UPDATED', 'CONFLICT']) {
     const messages = [], events = []
-    const methodFn = new Function('updateFromCloud', 'uni', `return ({${method}}).onUpdate`)(
-      () => response({ status }), { showToast: msg => messages.push(msg.title) })
+    const uni = { showToast: msg => messages.push(msg.title) }
+    const methodFn = new Function('updateFromCloud', 'uni', 'showPulled', `return ({${method}}).onUpdate`)(
+      () => response({ status }), uni, (t) => uni.showToast({ title: t('version.pulledLatest') }))
     await methodFn.call({ busy: false, projectId: 5, $t: key => key, $emit: (...args) => events.push(args), close() {} })
     assert.equal(messages.includes('version.alreadyLatest'), status === 'UP_TO_DATE', String(status))
     assert.ok(events.some(([event]) => event === 'changed'))

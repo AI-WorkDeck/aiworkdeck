@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Zugriff widerrufen; die Akte kann nicht mehr geöffnet werden",
   "removeColleagueConfirm": "{name} aus dieser Akte entfernen? Die Kopie auf dem Computer der Person bleibt bestehen, aber sie kann nichts mehr abrufen oder einreichen.",
   "largeFilesNeedBackupTitle": "Zum Einreichen die Cloud-Dateisicherung aktivieren",
+  "largeFilesNeedBackupShareTitle": "Vor dem Hinzufügen zur Team-Fallbibliothek die Cloud-Dateisicherung aktivieren",
   "largeFilesNeedBackupBody": "Diese Fallakte enthält große Dateien oder Audio-/Videodateien. Aktivieren Sie die Cloud-Dateisicherung, bevor Sie einreichen. Das Löschen der Datei hilft nicht: Gespeicherte Versionen enthalten sie weiterhin.",
   "largeFilesEnableBackup": "Cloud-Dateisicherung aktivieren",
   "removedFromCaseFileBy": "Sie sind kein Mitglied dieser Akte mehr (Eigentümer: {owner})",
