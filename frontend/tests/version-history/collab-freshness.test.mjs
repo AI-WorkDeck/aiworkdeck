@@ -231,3 +231,22 @@ test('C52: input anywhere in the window marks the lawyer active for the poll', (
   assert.match(src, /addEventListener\('keydown', this\._collabOnActivity/)
   assert.match(src, /removeEventListener\('pointerdown', this\._collabOnActivity/)
 })
+
+// C52 follow-up: lawyers mostly type in the editor, whose input never reaches the host window's key events, and
+// 'awd:doc-interaction' fires only once per opened file. The editor also reports ongoing activity (throttled), and
+// the page counts it as the lawyer being at the window, without a network re-check.
+test('C52: ongoing editor activity counts as the lawyer being at the window', () => {
+  const handlers = {}
+  const uni = { $on: (e, f) => { handlers[e] = f }, $off: () => {} }
+  const now = { t: 1_000_000 }
+  const v = { _collabClockTimer: null, recheckCollabIfStale() { this.rechecks = (this.rechecks || 0) + 1 } }
+  fn('startCollabFreshness', { uni, setInterval: () => 1, window: { addEventListener() {} }, Date: { now: () => now.t } }).call(v)
+  assert.equal(typeof handlers['awd:doc-activity'], 'function', 'the page listens for editor activity')
+  now.t += 20 * 60 * 1000
+  handlers['awd:doc-activity']({ fileId: 7 })
+  assert.equal(v._collabLastActive, now.t)
+  assert.equal(v.rechecks || 0, 0, 'activity alone does not hit the network')
+  const editor = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+  assert.match(editor, /uni\.\$emit\('awd:doc-activity'/, 'the editor reports ongoing activity')
+  assert.match(page, /uni\.\$off\('awd:doc-activity', this\._collabOnActivity\)/)
+})

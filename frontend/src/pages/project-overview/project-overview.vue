@@ -5819,12 +5819,14 @@ export default {
       // C11：网络恢复时也核对一次（排着队的交稿据此自动交）
       if (typeof window !== 'undefined') window.addEventListener('online', this._collabOnFocus)
       uni.$on('awd:doc-interaction', this._collabOnDocInteraction)
+      uni.$on('awd:doc-activity', this._collabOnActivity) // C52: typing in the editor counts as input
     },
     stopCollabFreshness() {
       if (this._collabClockTimer) { clearInterval(this._collabClockTimer); this._collabClockTimer = null }
       if (this._collabOnFocus && typeof window !== 'undefined') window.removeEventListener('focus', this._collabOnFocus)
       if (this._collabOnFocus && typeof window !== 'undefined') window.removeEventListener('online', this._collabOnFocus)
       if (this._collabOnDocInteraction) uni.$off('awd:doc-interaction', this._collabOnDocInteraction)
+      if (this._collabOnActivity) uni.$off('awd:doc-activity', this._collabOnActivity)
       if (this._collabOnActivity && typeof window !== 'undefined') {
         window.removeEventListener('pointerdown', this._collabOnActivity, { capture: true })
         window.removeEventListener('keydown', this._collabOnActivity, { capture: true })
