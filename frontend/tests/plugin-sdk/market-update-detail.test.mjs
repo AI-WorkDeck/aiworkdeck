@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '../../src/utils/marketUpdates.js'
+import { formatDownloads, isChineseOnly } from '../../src/utils/marketContent.js'
 import { APP_LANGUAGE_EVENT } from '../../src/utils/appLanguage.js'
 import { APP_THEME_EVENT } from '../../src/utils/appTheme.js'
 
@@ -28,7 +29,7 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
   const calls = [], toasts = [], confirmations = [], events = []
   const translate = (key, vars = {}) => key + (Object.keys(vars).length ? JSON.stringify(vars) : '')
   const deps = {
-    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall,
+    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly,
     refreshEntitlements: async () => { if (state.purchaseOnRefresh) state.remote.purchased = true },
     requireAccount: async () => { state.accountConnected = true; return true },
     errorText: (e, fallback) => fallback, console: quiet, PERMISSION_LABELS: { im: 'Chat', file_write: 'Write files' }, CATEGORY_LABELS: {},
@@ -345,7 +346,7 @@ test('verified market install retains source offline and catalogue downloads onl
   const h = harness('detail', { local: localPlugin({ installationSource: 'market' }), remote: remotePlugin({ downloads: 1234 }) })
   await h.reload()
   assert.equal(h.vm.sourceText, 'market.sourceOfficialMarket')
-  assert.equal(h.vm.display.downloads, '1.2k')
+  assert.equal(h.vm.display.downloads, '1234') // X53: zh-CN (harness default) keeps 4 digits; en would read 1.2K
   h.vm.marketInfo = null
   assert.equal(h.vm.sourceText, 'market.sourceOfficialMarket')
   assert.equal(h.vm.display.downloads, '')
@@ -354,7 +355,7 @@ test('verified market install retains source offline and catalogue downloads onl
 test('uninstalled catalogue entries retain downloads and bundled entries retain their own source', () => {
   const h = harness('detail', { local: null, remote: remotePlugin({ downloads: 1234 }) })
   assert.equal(h.vm.sourceText, 'market.sourceOfficialMarket')
-  assert.equal(h.vm.display.downloads, '1.2k')
+  assert.equal(h.vm.display.downloads, '1234') // X53: zh-CN (harness default) keeps 4 digits; en would read 1.2K
   h.vm.installedInfo = localPlugin({ installationSource: 'bundled' })
   assert.equal(h.vm.sourceText, 'pluginPlatform.bundled')
   assert.equal(h.vm.display.downloads, '')

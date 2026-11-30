@@ -195,7 +195,6 @@ export default {
   "activationStateAuto": "Automatisch",
   "activationStateManual": "Handmatig",
   "fromPluginTag": "Vanuit plug-in",
-  "downloadsSuffix": " keer gedownload",
   "openedPurchasePage": "De productpagina is geopend in uw browser — ga na de aankoop terug naar het detailtabblad en klik op \"Ik heb al gekocht, vernieuwen\"",
   "installedNoExecuteHint": "Geïnstalleerd — er wordt geen plug-incodе uitgevoerd totdat het is ingeschakeld",
   "free": "Gratis",

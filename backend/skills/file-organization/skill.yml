@@ -9,7 +9,7 @@ name_en: File Organization
 builtin_workflow: true
 description: 梳理当前项目中的文件与目录结构，按案件阶段、交易主体或底稿类别归纳分类，支持先给出结构化归档方案或直接通过批量移动与重命名整理项目文件树。
 
-author: AI Workdeck
+author: AI WorkDeck
 author_url: https://www.aiworkdeck.com
 version: 1.0.0
 license: AGPL-3.0-or-later

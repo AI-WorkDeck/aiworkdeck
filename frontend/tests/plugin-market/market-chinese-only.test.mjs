@@ -28,6 +28,9 @@ test('isChineseOnly: Chinese name or description, outside zh UIs only', () => {
   assert.equal(isChineseOnly({ name: 'Startup drafter', description: 'Drafts a one-page agreement' }, 'en-US'), false)
   assert.equal(isChineseOnly({ name: '離婚協議書起草' }, 'zh-TW'), false)
   assert.equal(isChineseOnly({ name: '离婚协议书起草' }, 'zh-CN'), false)
+  // W40: English registry name, Chinese content -> still tagged outside zh UIs
+  assert.equal(isChineseOnly({ name: 'Divorce Agreement Drafter', description: 'Drafts…', contentLanguage: 'zh' }, 'en-US'), true)
+  assert.equal(isChineseOnly({ name: 'Divorce Agreement Drafter', contentLanguage: 'zh' }, 'zh-TW'), false)
 })
 
 // Q1 follow-up (RC 0.91.2, Q): the Marketplace side pane's Available list showed Chinese

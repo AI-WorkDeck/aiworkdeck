@@ -7,5 +7,18 @@
 export function isChineseOnly(item, locale) {
   const loc = String(locale || 'zh-CN')
   if (loc.startsWith('zh')) return false
+  // W40: the registry now shows English names; the skill itself still works in Chinese
+  if (item && item.contentLanguage === 'zh') return true
   return /[\u4e00-\u9fff]/.test(`${(item && item.name) || ''}${(item && item.description) || ''}`)
+}
+
+// POLISH X53: download counts in the UI language (1.2K / 1.2万), not a hard-coded 'w' / 'k'.
+export function formatDownloads(n, locale) {
+  const num = Number(n) || 0
+  if (!num) return ''
+  try {
+    return new Intl.NumberFormat(String(locale || 'zh-CN'), { notation: 'compact', maximumFractionDigits: 1 }).format(num)
+  } catch {
+    return String(num)
+  }
 }

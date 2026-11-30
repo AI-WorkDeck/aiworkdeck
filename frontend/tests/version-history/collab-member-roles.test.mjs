@@ -73,3 +73,22 @@ test('C11: offline guide says it cannot know about new drafts; a failed offline 
   assert.match(guide, /this\.\$emit\('queued'\)/)
   assert.match(page, /@queued="onSubmitQueuedOffline"/)
 })
+
+// C38 (D2 audit 11-29): the library marks its case owner with owner=true and role ADMIN (#1825). The dialog only
+// knew role 'OWNER', so the owner's own row read 案件管理员 with 移出 (the library then refused), and the role
+// picker never offered 案件管理员. The dialog reads the owner flag as the 负责人 role.
+test('C38: the owner row (owner=true, role ADMIN) is 负责人: no 移出, no picker', async () => {
+  const rows = [
+    { userId: 1, displayName: '顾衡', role: 'ADMIN', owner: true },
+    { userId: 2, displayName: '林檀', role: 'PARTICIPANT', owner: false },
+  ]
+  const load = fn(dialog, 'loadMembers', { getCloudMembers: async () => ({ data: { members: rows } }), uni: {}, errorText: String })
+  const v = { projectId: 7, members: [] }
+  await load.call(v)
+  assert.equal(v.members[0].role, 'OWNER')
+  assert.equal(v.members[1].role, 'PARTICIPANT')
+  const options = fn(dialog, 'roleOptionsFor', { isClientRole: (r) => r === 'CLIENT' })
+  assert.deepEqual([...options.call({ viewerRole: 'OWNER' }, v.members[0])], [], 'nobody changes the owner')
+  assert.deepEqual([...options.call({ viewerRole: 'OWNER' }, v.members[1])], ['PARTICIPANT', 'READ_ONLY', 'ADMIN'], 'the owner can make a 案件管理员')
+  assert.match(dialog, /v-if="m\.role !== 'OWNER' && m\.userId != null"[\s\S]{0,80}onRemoveMember/, 'no 移出 on the owner row')
+})

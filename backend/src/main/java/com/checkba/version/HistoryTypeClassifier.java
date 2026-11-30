@@ -75,6 +75,7 @@ public final class HistoryTypeClassifier {
         if (matches(title, UPGRADE_MESSAGES)) return UPGRADE;
         if (matches(title, REVERT_MESSAGES)) return REVERT;
         if (matches(title, PULL_MESSAGES)) return PULL;
+        if (startsWithAny(title, CloudSyncService.KEEP_BOTH_TITLE_PREFIXES)) return PULL; // C40
         if (startsWithAny(title, ADOPT_PREFIXES)) return ADOPT;
         if (CLIENT_SUBMISSION.equals(kind)) return CLIENT_SUBMISSION;
         return AUTO.equals(kind) ? AUTO : SESSION;
