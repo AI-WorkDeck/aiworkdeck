@@ -199,3 +199,35 @@ test('C48: a changed member list on the team check re-reads members once; an unc
   await v.fetchCollabState()
   assert.equal(reloads, 1)
 })
+
+// C52 (D2 audit 2, 11-30): after the case library came back, the header said 「暂时连不上案件库」 for 50–70 s.
+// The failure back-off (30 s, 1, 2, 4 … 16 min) is there for an app left open and unattended while the server is
+// down; while the lawyer is actually in front of the window (focused, recent input) it re-checks every 30 s, so a
+// reconnect shows within one interval. The OS 'online' event already re-checks at once.
+test('C52: no back-off while the window is focused and the lawyer is active; unattended keeps backing off', () => {
+  let tick = null, focused = true
+  const calls = []
+  const now = { t: 10 * 60 * 1000 }
+  const v = { _collabDisposed: false, _collabPollTimer: null, collabCloud: { linked: true }, collabLinked: true, collabChecking: false,
+    isActiveOverviewInstance: () => true, fetchCollabState: (o) => calls.push(o), startCollabFreshness: () => {} }
+  const doc = { hidden: false, hasFocus: () => focused }
+  fn('startCollabPolling', { setInterval: (f) => { tick = f; return 1 }, document: doc, Date: { now: () => now.t } }).call(v)
+  v._collabPollFailures = 5                        // a long outage: normally every 16th tick (8 min)
+  v._collabLastActive = now.t - 60 * 1000          // the lawyer clicked a minute ago
+  for (let i = 0; i < 3; i++) tick()
+  assert.equal(calls.length, 3, 'focused and active: every 30 s tick re-checks')
+  v._collabLastActive = now.t - 11 * 60 * 1000     // no input for 11 min: treated as unattended
+  calls.length = 0; v._collabPollSkipped = 0
+  for (let i = 0; i < 15; i++) tick()
+  assert.equal(calls.length, 0, 'unattended: the back-off holds')
+  focused = false; v._collabLastActive = now.t
+  for (let i = 0; i < 15; i++) tick()
+  assert.equal(calls.length, 1, 'not focused: the back-off holds (16th tick)')
+})
+
+test('C52: input anywhere in the window marks the lawyer active for the poll', () => {
+  const src = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(src, /addEventListener\('pointerdown', this\._collabOnActivity/)
+  assert.match(src, /addEventListener\('keydown', this\._collabOnActivity/)
+  assert.match(src, /removeEventListener\('pointerdown', this\._collabOnActivity/)
+})

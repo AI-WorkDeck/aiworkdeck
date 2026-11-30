@@ -5789,7 +5789,11 @@ export default {
         // Back off while the library is unreachable: after the first failure retry at once (30 s), then 1, 2, 4 …
         // up to 16 min between checks, so an app left open overnight with the server down does not keep knocking.
         // One success resets it.
-        const failures = this._collabPollFailures || 0
+        // C52: the back-off is for an app left unattended. While the lawyer is in front of the window (focused, input
+        // in the last 10 min) every tick re-checks, so a library that comes back shows within one interval.
+        const attended = typeof document !== 'undefined' && typeof document.hasFocus === 'function' && document.hasFocus()
+          && (Date.now() - (this._collabLastActive || 0)) < 10 * 60 * 1000
+        const failures = attended ? 0 : (this._collabPollFailures || 0)
         this._collabPollSkipped = (this._collabPollSkipped || 0) + 1
         if (this._collabPollSkipped < Math.min(2 ** Math.max(failures - 1, 0), 32)) return
         this._collabPollSkipped = 0
@@ -5802,8 +5806,15 @@ export default {
       if (this._collabClockTimer) return
       // 时钟：只推进 collabNow，不打网络
       this._collabClockTimer = setInterval(() => { this.collabNow = Date.now() }, 5000)
-      this._collabOnFocus = () => this.recheckCollabIfStale()
-      this._collabOnDocInteraction = () => this.recheckCollabIfStale()
+      this._collabOnFocus = () => { this._collabLastActive = Date.now(); this.recheckCollabIfStale() }
+      this._collabOnDocInteraction = () => { this._collabLastActive = Date.now(); this.recheckCollabIfStale() }
+      // C52: recent input = the lawyer is here (the poll skips its failure back-off)
+      this._collabLastActive = Date.now()
+      this._collabOnActivity = () => { this._collabLastActive = Date.now() }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('pointerdown', this._collabOnActivity, { passive: true, capture: true })
+        window.addEventListener('keydown', this._collabOnActivity, { passive: true, capture: true })
+      }
       if (typeof window !== 'undefined') window.addEventListener('focus', this._collabOnFocus)
       // C11：网络恢复时也核对一次（排着队的交稿据此自动交）
       if (typeof window !== 'undefined') window.addEventListener('online', this._collabOnFocus)
@@ -5814,6 +5825,11 @@ export default {
       if (this._collabOnFocus && typeof window !== 'undefined') window.removeEventListener('focus', this._collabOnFocus)
       if (this._collabOnFocus && typeof window !== 'undefined') window.removeEventListener('online', this._collabOnFocus)
       if (this._collabOnDocInteraction) uni.$off('awd:doc-interaction', this._collabOnDocInteraction)
+      if (this._collabOnActivity && typeof window !== 'undefined') {
+        window.removeEventListener('pointerdown', this._collabOnActivity, { capture: true })
+        window.removeEventListener('keydown', this._collabOnActivity, { capture: true })
+      }
+      this._collabOnActivity = null
       this._collabOnFocus = null
       this._collabOnDocInteraction = null
     },
