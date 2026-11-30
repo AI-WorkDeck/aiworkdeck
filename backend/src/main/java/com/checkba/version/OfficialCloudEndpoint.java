@@ -85,7 +85,10 @@ public final class OfficialCloudEndpoint {
     public static boolean isOfficialCaseUrl(String url, String configuredBaseUrl) {
         String origin = origin(url);
         if (origin == null) return true;
-        if (origin.equals(origin(CN_OFFICIAL_BASE_URL)) || origin.equals(origin(INTL_OFFICIAL_BASE_URL))) return true;
+        // CEO guard (C49): our own case hosts are official whatever the scheme or port, so http:// or another port
+        // can't turn them into a "custom" library that skips AWD consent. Exact host match only (no suffix match).
+        String host = URI.create(url.trim()).getHost().toLowerCase(Locale.ROOT);
+        if (host.equals(URI.create(CN_OFFICIAL_BASE_URL).getHost()) || host.equals(URI.create(INTL_OFFICIAL_BASE_URL).getHost())) return true;
         String configured = configuredBaseUrl == null || configuredBaseUrl.isBlank() ? null : origin(configuredBaseUrl);
         return origin.equals(configured);
     }

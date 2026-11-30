@@ -72,8 +72,11 @@ class OfficialCloudEndpointTest {
                 "another port is another server");
         org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("https://case.aiworkdeck.com.evil.test/git/5.git", null),
                 "a look-alike host is custom");
-        org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("http://case.aiworkdeck.com/git/5.git", null),
-                "plain http is not the official endpoint");
+        // CEO guard (no billing bypass): our hosts are official whatever the scheme or port
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("http://case.aiworkdeck.com/git/5.git", null),
+                "plain http to our host is still official");
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("https://case.workdeck.ai:8443/git/5.git", null),
+                "another port on our host is still official");
         org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("http://127.0.0.1:19880/git/1.git", null), "a firm's own server");
         org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl(null, null), "unknown URL: treated as official (keeps consent)");
         org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("not a url", null), "unparsable: treated as official");
