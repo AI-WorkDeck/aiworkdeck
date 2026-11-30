@@ -80,3 +80,43 @@ test('C47: checklist and chat report ACCESS_REVOKED to the workspace at once; ch
   assert.match(workspace, /@access-revoked="\(e\) => fail\(e, selected\.id\)"[\s\S]{0,40}/)
   assert.equal((workspace.match(/@access-revoked="\(e\) => fail\(e, selected\.id\)"/g) || []).length, 2, 'chat and checklist both wired')
 })
+
+// C51 (D2 audit 2, 11-30): an open portal page ignored a revoke its own notification poll had already seen. The poll
+// got ACCESS_REVOKED 3 s and 18 s after the revoke, but the checklist with 选择文件 / 拍照上传 stayed until the client
+// clicked 项目沟通. A revoked answer from the poll now switches the page to the revoked state at once.
+test('C51: the notification poll reports which connections were revoked and skips them afterwards', async () => {
+  const src = read('services/ddClient.js')
+  const start = src.indexOf('export function pollDdClientNotifications(')
+  const body = src.slice(start + 7, src.indexOf('\n}\n', start) + 2)
+  const reads = []
+  const revoked = Object.assign(new Error('x'), { reason: 'ACCESS_REVOKED' })
+  const deps = {
+    polling: null, notificationScope: 'me', notified: new Set(),
+    ddClientIdentity: () => 'me',
+    listDdClientConnections: async () => [{ id: 'c1', projectId: 1 }, { id: 'c2', projectId: 2 }],
+    ddClientRead: async ({ connectionId }) => { reads.push(connectionId); if (connectionId === 'c1') throw revoked; return [] },
+    ddClientNotificationText: () => '', ddNotificationPermission: () => 'default', t: (k) => k, window: {},
+  }
+  const poll = new Function(...Object.keys(deps), `return (${body})`)(...Object.values(deps))
+  const first = await poll({ skip: [] })
+  assert.deepEqual([...first.revoked], ['c1'])
+  reads.length = 0
+  const second = await poll({ skip: ['c1'] })
+  assert.deepEqual(reads, ['c2'], 'a revoked project is not polled again')
+  assert.deepEqual([...second.revoked], [])
+})
+
+test('C51: the workspace turns a revoked poll answer into the revoked state (selected: full; others: marked)', async () => {
+  const refresh = method(workspace, 'refreshNotifications')
+  const fail = method(workspace, 'fail')
+  const vm = { $t: (k) => k, error: '', errorRevoked: false, revokedIds: [], selectedId: 'c1', requests: [{ id: 5 }], requestId: 5, notifications: [], fail }
+  globalThis.pollDdClientNotifications = async ({ skip }) => { vm.skipped = skip; return { notifications: [], revoked: ['c1', 'c2'] } }
+  globalThis.ddNotificationPermission = () => 'default'
+  try {
+    await refresh.call(vm)
+  } finally { delete globalThis.pollDdClientNotifications; delete globalThis.ddNotificationPermission }
+  assert.deepEqual(vm.skipped, [], 'nothing was known revoked before this poll')
+  assert.deepEqual([...vm.revokedIds].sort(), ['c1', 'c2'])
+  assert.deepEqual(vm.requests, [], 'the selected project drops its checklist and upload area')
+  assert.equal(vm.errorRevoked, true)
+})

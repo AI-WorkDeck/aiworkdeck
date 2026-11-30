@@ -228,7 +228,18 @@ export default {
       if (!request) { this.error = this.$t('ddWorkflow.client.messageUnavailable'); return }
       this.requestId = request.id; this.focusItemId = target.itemId || null
     },
-    async refreshNotifications() { try { const result = await pollDdClientNotifications({ onOpen: n => this.openNotification(n) }); this.notifications = result.notifications; this.notificationPermission = ddNotificationPermission() } catch {} },
+    async refreshNotifications() {
+      try {
+        const result = await pollDdClientNotifications({ onOpen: n => this.openNotification(n), skip: [...this.revokedIds] })
+        this.notifications = result.notifications; this.notificationPermission = ddNotificationPermission()
+        // C51: the poll saw the lawyer revoke access: switch at once, don't wait for the client's next click
+        const refusal = { reason: 'ACCESS_REVOKED' }
+        for (const id of result.revoked || []) {
+          if (id === this.selectedId) this.fail(refusal, id)
+          else if (!this.revokedIds.includes(id)) this.revokedIds.push(id)
+        }
+      } catch {}
+    },
     async enableNotifications() { this.notificationPermission = await enableDdNotifications(); await this.refreshNotifications() },
     async openNotification(n) {
       if (this.submissionBusy) return

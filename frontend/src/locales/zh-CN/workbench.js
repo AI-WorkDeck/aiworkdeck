@@ -70,6 +70,7 @@ export default {
     "pending": "已同意备份；文件须在桌面端完成上传后才可离线调取。",
     "error": "云备份设置暂不可用，请重试。",
     "close": "关闭",
+    "unreachable": "暂时连不上云端服务，文件云端备份现在打不开。请稍后重试；本机文件不受影响。",
     "awaitingSync": "待同步",
     "syncing": "同步中",
     "objectPending": "大文件版本尚未完成云端备份，本地文件和版本仍保留。",
