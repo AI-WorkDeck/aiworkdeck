@@ -8,6 +8,7 @@
 // and logs). Catalogue and wording: readiness/qa/X7-error-catalog/CATALOG.md.
 //
 // Pure module (no uni / vue imports) so node --test can run it.
+import { isCreditsRequired } from './requireAccountCore.js'
 
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
@@ -22,6 +23,8 @@ const ACTION = {
   sessionExpired: 'signIn', modelKeyInvalid: 'signIn', rateLimited: 'retry', modelUnavailable: 'retry',
   streamInterrupted: 'retry', serverError: 'retry', conflict: 'refresh', notFound: 'refresh',
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
+  // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
+  balanceLow: 'topUp',
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
@@ -87,7 +90,9 @@ export function toUserMessage(err, ctx = {}) {
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
-  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|余额不足|额度不足/i.test(text)) return done('balanceLow')
+  // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
+  if (isCreditsRequired(err)) return done('balanceLow')
+  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|credits balance is insufficient|no credits balance|余额不足|余额为空|额度不足|额度已用完/i.test(text)) return done('balanceLow')
   if (status === 429 || code === 4290 || /rate.?limit|too many requests|限流/i.test(text)) return done('rateLimited')
   if (KEY_INVALID.test(text)) return done('modelKeyInvalid')
   if (MODEL_UNAVAILABLE.test(text)) return done('modelUnavailable')
