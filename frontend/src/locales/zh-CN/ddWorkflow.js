@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "实时查看材料核验进度、律师确认结论及退回补充意见，支持在线补充或申请复核。",
     "loadingProjects": "正在读取受邀项目…",
     "invitedProjects": "受邀项目",
+    "accessRevokedTag": "（已收回）",
     "publishedChecklists": "律师已发布的清单",
     "loadingChecklist": "正在读取清单…",
     "awaitingPublication": "律师确认并发布后，清单会显示在这里。",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "网络连接中断，已保留所选文件，请重试",
       "uploadTimeout": "上传超时，已保留所选文件，请重试；相同材料不会重复提交",
       "uploadCanceled": "上传已取消，已保留所选文件",
-      "downloadFailed": "文件暂时无法下载"
+      "downloadFailed": "文件暂时无法下载",
+      "accessRevoked": "律师已收回你对这份案卷的访问。如需继续，请联系律师。"
     },
     "notifications": {
       "published": "律师已发送尽调清单：{name}",

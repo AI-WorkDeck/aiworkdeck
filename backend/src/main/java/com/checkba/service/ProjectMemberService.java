@@ -579,6 +579,24 @@ public class ProjectMemberService {
         }
     }
 
+    /**
+     * C47: this user was a client of the project and the lawyer revoked them (removeMember stamps the invitation's
+     * revokedAt), and they are not a member now. Only this case may say 「律师已收回访问」; anyone else is refused with the
+     * generic answer, so a stranger can't learn whether a project exists.
+     */
+    public boolean clientAccessRevoked(Long projectId, Long userId) {
+        if (projectId == null || userId == null) return false;
+        if (projectMemberRepository.findByProjectIdAndUserId(projectId, userId).isPresent()) return false;
+        return clientInvitationRevoked(projectId, userId);
+    }
+
+    /** C47: this user's access code for the project was revoked (the IM path re-checks the code itself). */
+    public boolean clientInvitationRevoked(Long projectId, Long userId) {
+        if (projectId == null || userId == null) return false;
+        return invitationRepository.findByProjectIdAndRelatedUserId(projectId, userId)
+                .map(invitation -> invitation.getRevokedAt() != null).orElse(false);
+    }
+
     private String getMemberRole(Long projectId, Long userId) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));

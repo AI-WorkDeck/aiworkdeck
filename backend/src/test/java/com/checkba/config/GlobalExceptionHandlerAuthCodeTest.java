@@ -60,4 +60,13 @@ class GlobalExceptionHandlerAuthCodeTest {
         assertEquals(1, body.get("code"));
         assertEquals("请先结束当前工作段", body.get("message"));
     }
+
+    @Test
+    @DisplayName("C47: a revoked client gets code=1 with reason ACCESS_REVOKED")
+    void revokedClientCarriesItsReason() {
+        Map<String, Object> body = handler.handleClientAccessRevoked(new com.checkba.service.ClientAccessRevokedException()).getBody();
+        assertEquals(1, body.get("code"));
+        assertEquals("ACCESS_REVOKED", body.get("reason"));
+        assertEquals(new com.checkba.service.ClientAccessRevokedException().getMessage(), body.get("message"));
+    }
 }

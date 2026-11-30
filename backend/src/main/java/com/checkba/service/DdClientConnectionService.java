@@ -134,12 +134,14 @@ public class DdClientConnectionService {
         if (path.equals("/projects")) path = "/projects/" + connection.projectId();
         else if (path.startsWith("/requests/")) {
             Map<String, Object> detail = object(send(connection.serverUrl(), connection.session(), "GET", "/api/dd" + path, null));
+            if (revoked(detail)) return new Reply(200, "application/json", null, bytes(detail));
             requireProject(detail, connection.projectId());
             requireConnected(userId, owner, id);
             return new Reply(200, "application/json", null, bytes(detail));
         } else if (path.startsWith("/items/")) {
             if (requestId == null) throw denied();
             Map<String, Object> detail = object(send(connection.serverUrl(), connection.session(), "GET", "/api/dd/requests/" + requestId, null));
+            if (revoked(detail)) return new Reply(200, "application/json", null, bytes(detail));
             requireProject(detail, connection.projectId());
             long itemId = Long.parseLong(path.split("/")[2]);
             Object items = detail.get("items");
@@ -209,6 +211,11 @@ public class DdClientConnectionService {
     private static void requireProject(Map<String, Object> detail, long projectId) {
         if (number(map(detail.get("request")).get("projectId")) != projectId) throw denied();
     }
+    /** C47: the case library says the lawyer revoked this client: hand that answer (with its reason) to the client as-is. */
+    private static boolean revoked(Map<String, Object> answer) {
+        return ClientAccessRevokedException.REASON.equals(answer.get("reason"));
+    }
+
     static Map<String, Object> object(Reply response) {
         if (response.status() < 200 || response.status() >= 300) throw bad(LangText.of("案件库未能完成请求，请稍后重试", "Case library could not complete the request; please try again later"));
         try { return JSON.readValue(response.body(), new TypeReference<Map<String, Object>>() {}); }

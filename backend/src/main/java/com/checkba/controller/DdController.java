@@ -41,6 +41,8 @@ public class DdController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
         if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)) {
+            // C47: a client the lawyer revoked is told so; everyone else keeps the generic answer
+            if (projectMemberService.clientAccessRevoked(projectId, userId)) throw new com.checkba.service.ClientAccessRevokedException();
             throw new IllegalArgumentException(LangText.of("无权访问该资源", "You don't have permission to access this resource"));
         }
         return userId;

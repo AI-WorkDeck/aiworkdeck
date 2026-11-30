@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "Verfolgen Sie Dokumentenprüfungen, Bestätigungen Ihres Anwalts und Änderungsanforderungen in Echtzeit.",
     "loadingProjects": "Eingeladene Projekte werden geladen…",
     "invitedProjects": "Eingeladene Projekte",
+    "accessRevokedTag": "(Zugriff entzogen)",
     "publishedChecklists": "Veröffentlichte Checklisten",
     "loadingChecklist": "Checkliste wird geladen…",
     "awaitingPublication": "Checklisten werden hier angezeigt, sobald Ihr Anwalt sie bestätigt und veröffentlicht hat.",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "Die Verbindung wurde unterbrochen. Ihre ausgewählten Dateien bleiben erhalten. Bitte versuchen Sie es erneut.",
       "uploadTimeout": "Zeitüberschreitung beim Hochladen. Ihre ausgewählten Dateien bleiben erhalten. Versuchen Sie es mit denselben Dateien erneut; sie werden nicht doppelt eingereicht.",
       "uploadCanceled": "Hochladen abgebrochen. Ihre ausgewählten Dateien bleiben erhalten.",
-      "downloadFailed": "Die Datei kann derzeit nicht heruntergeladen werden."
+      "downloadFailed": "Die Datei kann derzeit nicht heruntergeladen werden.",
+      "accessRevoked": "Der Anwalt hat Ihren Zugriff auf diese Fallakte entzogen. Bitte wenden Sie sich an Ihren Anwalt, wenn Sie fortfahren möchten."
     },
     "notifications": {
       "published": "Ihr Anwalt hat eine Due-Diligence-Checkliste gesendet: {name}",

@@ -178,6 +178,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** C47: a client whose access the lawyer revoked: the usual shape plus reason ACCESS_REVOKED (no 「重试」 on clients). */
+    @ExceptionHandler(com.checkba.service.ClientAccessRevokedException.class)
+    public ResponseEntity<Map<String, Object>> handleClientAccessRevoked(com.checkba.service.ClientAccessRevokedException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", e.getReason());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** Project-chat refusal for an access-code client: the usual shape plus a machine reason (B4). */
     @ExceptionHandler(com.checkba.service.im.ImAccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleImAccessDenied(com.checkba.service.im.ImAccessDeniedException e) {
