@@ -69,6 +69,7 @@ export default {
     "pending": "Yedekleme onayı kaydedildi. Dosyalar, masaüstünüz yüklemeyi tamamladıktan sonra çevrimdışı erişilebilir olur.",
     "error": "Bulut yedekleme ayarları kullanılamıyor. Lütfen tekrar deneyin.",
     "close": "Kapat",
+    "unreachable": "Bulut hizmetine şu anda ulaşılamıyor, bu yüzden bulut dosya yedeklemesi açılamıyor. Lütfen daha sonra tekrar deneyin; yerel dosyalarınız etkilenmez.",
     "awaitingSync": "Eşitleme bekliyor",
     "syncing": "Eşitleniyor",
     "objectPending": "Büyük dosya sürümlerinin yedeklemesi henüz tamamlanmadı. Yerel dosyalar ve sürümler korunmuştur.",

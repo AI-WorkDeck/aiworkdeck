@@ -162,17 +162,21 @@ export async function enableDdNotifications() {
   if (ddNotificationPermission() === 'default') await window.Notification.requestPermission()
   return ddNotificationPermission()
 }
-export function pollDdClientNotifications({ onOpen } = {}) {
+// C51: `skip` = connections already known to be revoked (not polled again); the result's `revoked` lists the ones
+// the case library just answered ACCESS_REVOKED for, so the open page can switch to the revoked state at once.
+export function pollDdClientNotifications({ onOpen, skip = [] } = {}) {
   if (polling) return polling
   polling = (async () => {
     const identity = ddClientIdentity()
     if (notificationScope !== identity) { notificationScope = identity; notified.clear() }
     const connections = await listDdClientConnections()
     const notifications = []
+    const revoked = []
     for (const connection of connections) {
+      if (skip.includes(connection.id)) continue
       try {
         const rows = await ddClientRead({ connectionId: connection.id, projectId: connection.projectId }, '/notifications')
-        if (identity !== ddClientIdentity()) return { unread: 0, notifications: [] }
+        if (identity !== ddClientIdentity()) return { unread: 0, notifications: [], revoked: [] }
         for (const row of rows) {
           if (row.readAt) continue
           const title = ddClientNotificationText(row)
@@ -186,9 +190,12 @@ export function pollDdClientNotifications({ onOpen } = {}) {
             } catch { /* The unread inbox remains available when the OS blocks notifications. */ }
           }
         }
-      } catch { /* An expired invitation must not stop notifications from other projects. */ }
+      } catch (e) {
+        // An expired invitation must not stop notifications from other projects; a revoked one is reported.
+        if (e?.reason === 'ACCESS_REVOKED') revoked.push(connection.id)
+      }
     }
-    return { unread: notifications.length, notifications }
+    return { unread: notifications.length, notifications, revoked }
   })().finally(() => { polling = null })
   return polling
 }

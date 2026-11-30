@@ -70,6 +70,7 @@ export default {
     "pending": "Backup consent saved. Files become available offline after your desktop finishes uploading them.",
     "error": "Cloud backup settings are unavailable. Please try again.",
     "close": "Close",
+    "unreachable": "Can't reach the cloud service right now, so cloud file backup can't open. Please try again later; your local files are unaffected.",
     "awaitingSync": "Pending sync",
     "syncing": "Syncing",
     "objectPending": "Large-file versions have not finished backing up. Local files and versions are preserved.",

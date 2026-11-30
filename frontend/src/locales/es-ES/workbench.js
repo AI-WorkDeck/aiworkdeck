@@ -69,6 +69,7 @@ export default {
     "pending": "Consentimiento de copia de seguridad guardado. Los archivos estarán disponibles sin conexión cuando su equipo de escritorio termine de subirlos.",
     "error": "La configuración de la copia de seguridad en la nube no está disponible. Inténtelo de nuevo.",
     "close": "Cerrar",
+    "unreachable": "No se puede conectar con el servicio en la nube en este momento, así que la copia de seguridad en la nube no se puede abrir. Inténtelo de nuevo más tarde; sus archivos locales no se ven afectados.",
     "awaitingSync": "Sincronización pendiente",
     "syncing": "Sincronizando",
     "objectPending": "Las versiones de archivos grandes no han terminado de hacer copia de seguridad. Los archivos y versiones locales se conservan.",
