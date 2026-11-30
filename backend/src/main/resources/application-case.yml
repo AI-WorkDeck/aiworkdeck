@@ -148,3 +148,18 @@ audit:
   ingest:
     serve: true
     secret: ${AWD_AUDIT_INGEST_SECRET:}
+
+# C54（D2，CEO 11-30）：官方案件库自己核对大文件备份同意。超出免费额度的（非 free）大文件上传，
+# 先经 127.0.0.1 问同机插件云后端（cloud profile，/api/internal/object-consent）：上传者的官网账户
+# 开了文件云端备份、且云端可写，才收；否则 409 CONSENT_REQUIRED（桌面端弹备份对话框）。
+# 云端不可达 / 密钥或地址未配：一律拒收（409 CONSENT_CHECK_UNAVAILABLE，「请稍后再试」），启动时记一条配置错误。
+# 免费额度内的上传永不经过这里。自建 / KW 案件库若也用本 profile 且没有同机云后端，
+# 须在 env 里设 OBJECTS_REQUIRE_ACCOUNT_CONSENT=false（否则超额大文件一律被拒）。
+# 密钥只在部署时生成（openssl rand -base64 32），写进本机 /opt/aiworkdeck/case/env 与
+# /opt/aiworkdeck/cloud/env 两份 EnvironmentFile（root，0600），两边逐字相同；仓库里只有键名。
+objects:
+  require-account-consent: ${OBJECTS_REQUIRE_ACCOUNT_CONSENT:true}
+  consent:
+    cloud-base-url: ${OBJECTS_CONSENT_CLOUD_BASE_URL:http://127.0.0.1:9696}
+    internal:
+      secret: ${OBJECTS_CONSENT_INTERNAL_SECRET:}

@@ -124,6 +124,12 @@ public class ProjectObjectSyncService {
     /** C12: the library refused a free upload (409 FREE_LIMIT); the object is declared local-only instead. */
     static final class FreeLimitReached extends IOException { FreeLimitReached() { super("FREE_LIMIT"); } }
 
+    /** C54: the official library refused a paid part itself (409 CONSENT_REQUIRED / CONSENT_CHECK_UNAVAILABLE). */
+    static final class ConsentRefusedByLibrary extends IOException {
+        final String code;
+        ConsentRefusedByLibrary(String code, String message) { super(message); this.code = code; }
+    }
+
     private void uploadExclusive(long project, String remoteUrl, String username, String token) {
         Set<ObjectRef> refs = pushedObjects(project);
         if (refs.isEmpty()) return;
@@ -183,6 +189,12 @@ public class ProjectObjectSyncService {
                 } catch (FreeLimitReached raced) {
                     // a colleague used the allowance meanwhile: this file stays local, the submit goes on
                     declareLocalOnly(project, ref, base, username, token, frozenEpoch);
+                } catch (ConsentRefusedByLibrary refused) {
+                    // C54: the library checks consent itself now — no consent is the lasting backup dialog; a check it
+                    // couldn't make right now is its own retry message, not a generic sync error
+                    VersionException cause = VersionException.userFacing(refused.getMessage());
+                    if ("CONSENT_REQUIRED".equals(refused.code)) throw largeFilesNeedBackup(project, cause, new LinkedHashSet<>(missing));
+                    throw cause;
                 }
             }
         } catch (IOException | InterruptedException e) {
@@ -513,6 +525,10 @@ public class ProjectObjectSyncService {
             if (response.statusCode() == 409) {
                 JsonNode body = payload.length == 0 ? null : json.readTree(payload);
                 if (body != null && "FREE_LIMIT".equals(body.path("code").asText())) throw new FreeLimitReached();
+                String code = body == null ? "" : body.path("code").asText();
+                if ("CONSENT_REQUIRED".equals(code) || "CONSENT_CHECK_UNAVAILABLE".equals(code))
+                    throw new ConsentRefusedByLibrary(code, body.path("message").asText(LangText.of(
+                            "暂时无法确认你的文件云端备份状态，请稍后再试", "Can't confirm your cloud file backup status right now. Please try again later")));
             }
             if (response.statusCode() != 200) throw new IOException("Object endpoint status " + response.statusCode());
             JsonNode result = json.readTree(payload);
