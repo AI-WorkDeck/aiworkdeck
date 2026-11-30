@@ -125,7 +125,7 @@
             </select>
             <svg class="select-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
           </div>
-          <!-- C47: the selector is too narrow for 「（已收回）」 after the name; say it beside it -->
+          <!-- C47: the selector is too narrow for the revoked marker after the name; say it beside it -->
           <span v-if="selectedRevoked" class="revoked-tag">{{ $t('ddWorkflow.client.accessRevokedTag') }}</span>
         </div>
 
