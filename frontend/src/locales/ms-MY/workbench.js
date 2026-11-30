@@ -69,6 +69,7 @@ export default {
     "pending": "Persetujuan sandaran disimpan. Fail menjadi tersedia luar talian selepas desktop anda selesai memuat naiknya.",
     "error": "Tetapan sandaran awan tidak tersedia. Sila cuba lagi.",
     "close": "Tutup",
+    "unreachable": "Perkhidmatan awan tidak dapat dicapai sekarang, jadi sandaran fail awan tidak dapat dibuka. Sila cuba lagi kemudian; fail tempatan anda tidak terjejas.",
     "awaitingSync": "Menunggu penyegerakan",
     "syncing": "Menyegerak",
     "objectPending": "Versi fail besar belum selesai disandarkan. Fail dan versi setempat dikekalkan.",

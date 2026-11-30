@@ -69,6 +69,7 @@ export default {
     "pending": "Consentement à la sauvegarde enregistré. Les fichiers deviennent disponibles hors ligne une fois le téléversement terminé par votre ordinateur de bureau.",
     "error": "Les paramètres de sauvegarde cloud sont indisponibles. Veuillez réessayer.",
     "close": "Fermer",
+    "unreachable": "Le service cloud est injoignable pour le moment, la sauvegarde cloud des fichiers ne peut donc pas s'ouvrir. Réessayez plus tard ; vos fichiers locaux ne sont pas affectés.",
     "awaitingSync": "Synchronisation en attente",
     "syncing": "Synchronisation",
     "objectPending": "Les versions des fichiers volumineux ne sont pas encore terminées d'être sauvegardées. Les fichiers et versions locaux sont conservés.",

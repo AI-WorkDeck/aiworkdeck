@@ -36,6 +36,18 @@
           </div>
         </section>
       </div>
+      <!-- C53: opened on purpose (e.g. from the large-file dialog) but the cloud service can't be reached: say so
+           instead of opening nothing. No consent is implied; 重试 re-reads the state. -->
+      <div v-else-if="open && unreachable" class="backup-overlay" @keydown.esc.prevent="closeUnreachable">
+        <section class="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-title-unreachable" tabindex="-1">
+          <h2 id="backup-title-unreachable">{{ $t('workbench.mobileBackup.title') }}</h2>
+          <p role="alert" class="backup-error">{{ $t('workbench.mobileBackup.unreachable') }}</p>
+          <div class="backup-actions">
+            <button role="button" @click="closeUnreachable">{{ $t('workbench.mobileBackup.close') }}</button>
+            <button class="backup-btn-primary" role="button" @click="refresh({ explicit: true })">{{ $t('common.retry') }}</button>
+          </div>
+        </section>
+      </div>
     </Teleport>
   </view>
 </template>
@@ -46,7 +58,7 @@ import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 export default {
-  data: () => ({ state: null, open: false, saving: false, error: '', dismissedScope: '', epoch: 0, requestId: 0, stopped: false, timer: null, lastInputAt: 0 }),
+  data: () => ({ state: null, open: false, unreachable: false, saving: false, error: '', dismissedScope: '', epoch: 0, requestId: 0, stopped: false, timer: null, lastInputAt: 0 }),
   computed: {
     canWrite() {
       if (this.state?.cloudAccess != null) return this.state.cloudAccess.canWrite === true
@@ -65,7 +77,7 @@ export default {
     // Account changes are broadcast on the uni event bus (requireAccount.broadcastAccountChanged), not on window.
     uni.$on(ACCOUNT_CHANGED_EVENT, this.accountChanged)
     // C12：交稿被大文件挡住时，说明里的「开启文件云端备份」直接打开这里
-    this._openFromElsewhere = () => { this.open = true; this.refresh() }
+    this._openFromElsewhere = () => { this.open = true; this.refresh({ explicit: true }) }
     uni.$on(OPEN_BACKUP_CONSENT_EVENT, this._openFromElsewhere)
     document.addEventListener('pointerdown', this.noteInput, true)
     document.addEventListener('keydown', this.noteInput, true)
@@ -103,7 +115,7 @@ export default {
      * if the user has not started doing something meanwhile. Background re-checks never pop the
      * dialog over work in progress; an open decision stays visible as 「待选择」 in the status bar.
      */
-    async refresh({ prompt = false } = {}) {
+    async refresh({ prompt = false, explicit = false } = {}) {
       clearTimeout(this.timer)
       if (this.saving) return
       const startedAt = Date.now()
@@ -114,11 +126,17 @@ export default {
         if (this.stopped || epoch !== this.epoch || requestId !== this.requestId) return
         if (this.state?.accountScope && this.state.accountScope !== state.accountScope) { this.open = false; this.error = '' }
         this.state = state
+        if (state.available) this.unreachable = false
         if (prompt && state.available && !state.decided && this.dismissedScope !== state.accountScope && this.lastInputAt < startedAt) this.open = true
-        if (!state.available) this.open = false
-      } catch (_) { /* Unavailable cloud must never block local work or imply consent. */ }
+        // C53: opened on purpose → say it can't open now; a background check stays silent
+        if (!state.available) { if (explicit) this.unreachable = true; else if (!this.unreachable) this.open = false }
+      } catch (_) {
+        // Unavailable cloud must never block local work or imply consent. Opened on purpose: say so (C53).
+        if (explicit && !this.stopped && epoch === this.epoch && requestId === this.requestId) this.unreachable = true
+      }
       finally { if (!this.stopped && epoch === this.epoch) this.timer = setTimeout(() => this.refresh(), 60000) }
     },
+    closeUnreachable() { this.open = false; this.unreachable = false },
     async close() {
       if (this.saving) return
       if (this.error) { this.dismissedScope = this.state.accountScope; this.open = false; return }

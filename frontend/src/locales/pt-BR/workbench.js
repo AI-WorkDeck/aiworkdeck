@@ -69,6 +69,7 @@ export default {
     "pending": "Consentimento de backup salvo. Os arquivos ficam disponíveis offline após o desktop concluir o upload deles.",
     "error": "As configurações de backup na nuvem estão indisponíveis. Tente novamente.",
     "close": "Fechar",
+    "unreachable": "Não foi possível acessar o serviço de nuvem agora, então o backup de arquivos na nuvem não pode ser aberto. Tente novamente mais tarde; seus arquivos locais não são afetados.",
     "awaitingSync": "Sincronização pendente",
     "syncing": "Sincronizando",
     "objectPending": "As versões de arquivos grandes ainda não terminaram o backup. Os arquivos e versões locais estão preservados.",
