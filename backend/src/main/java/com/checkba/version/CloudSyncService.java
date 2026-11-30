@@ -180,16 +180,62 @@ public class CloudSyncService {
      * ProjectRemote.pendingUpload 的历史值反推，会把本就同步的项目误判成失败。
      */
     public record UpdateResult(UpdateStatus status, List<Long> affectedFileIds,
-                               Map<String, Object> conflict, boolean landedOnCloud) {
+                               Map<String, Object> conflict, boolean landedOnCloud, List<String> notes) {
         public UpdateResult(UpdateStatus status, List<Long> affectedFileIds,
                             Map<String, Object> conflict) {
             this(status, affectedFileIds, conflict, true);
+        }
+        public UpdateResult(UpdateStatus status, List<Long> affectedFileIds,
+                            Map<String, Object> conflict, boolean landedOnCloud) {
+            this(status, affectedFileIds, conflict, landedOnCloud, List.of());
         }
     }
 
     private static final String ORIGIN_MASTER = "refs/remotes/origin/master";
     private static String cloudMergeTitle() {
         return LangText.of("取回最新稿", "Pull Latest");
+    }
+
+    /**
+     * C40 (D2 audit 11-29): a pull where the lawyer chose 「两份都留着」 is titled 「取回最新稿 · 两份都留：…」 and says
+     * which file holds whose text. The same sentence is shown to whoever pulls that version later — on their computer
+     * their own text has just moved into the copy. {@link HistoryTypeClassifier} still files it under 取回.
+     */
+    static final List<String> KEEP_BOTH_TITLE_PREFIXES = List.of("取回最新稿 · ", "Pull Latest · ");
+
+    /** Whose text the library side holds: the author of the library's tip, by the case-library display name. */
+    private String cloudSideName(long projectId, String cloudTip) {
+        try {
+            List<VersionEntry> tip = repoService.log(projectId, cloudTip, 1);
+            if (!tip.isEmpty()) {
+                String name = VersionAuthorResolver.preferredAuthorName(tip.get(0), remoteDisplayNames(projectId, false));
+                if (name != null && !name.isBlank()) return name;
+            }
+        } catch (Exception e) {
+            log.debug("读取案件库一侧的作者失败，副本名退回「团队案件库」: project={}", projectId, e);
+        }
+        return cloudSideLabel();
+    }
+
+    private static String keptBothSentence(String path, String copy, String me, String side) {
+        return LangText.of(path + " 是" + me + "的稿，" + side + "的稿另存为《" + copy + "》",
+                path + " is " + me + "'s text; " + side + "'s text was saved as \u201c" + copy + "\u201d");
+    }
+
+    /** The 「两份都留」 sentences of every version that arrives with this pull (the lawyer's own included). */
+    private List<String> keepBothNotes(long projectId, String tipBefore) {
+        List<String> out = new ArrayList<>();
+        try {
+            for (VersionEntry e : repoService.commitsBetween(projectId, tipBefore, "HEAD", 50)) {
+                String title = e.message() == null ? "" : e.message().trim();
+                for (String prefix : KEEP_BOTH_TITLE_PREFIXES) {
+                    if (title.startsWith(prefix)) { out.add(title.substring(prefix.length())); break; }
+                }
+            }
+        } catch (Exception e) {
+            log.debug("读取取回的版本标题失败（不影响取回）: project={}", projectId, e);
+        }
+        return out;
     }
 
     private static String cloudSideLabel() {
@@ -1553,7 +1599,8 @@ public class CloudSyncService {
             if (manifest != null) manifestService.applyToDatabase(projectId, manifest);
             manifestService.indexTrackedFilesMissingFromTree(projectId, "HEAD"); // C33
             reportPulled(projectId, conn);
-            return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null);
+            return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null, true,
+                    keepBothNotes(projectId, tipBefore));
         }
         // 真合并：两条已分叉的线
         MergeOutcome outcome = repoService.mergeNoCommit(projectId, ORIGIN_MASTER,
@@ -1602,14 +1649,21 @@ public class CloudSyncService {
                 if (choices.get(path) == null) throw VersionException.userFacing(LangText.of("还有文件没选留哪一份", "There are still files where you haven't picked which version to keep"));
             }
             requireMergedHasPendingRecord(projectId, choices, conflicts);
+            // C40: the 「两份都留」 copy is named for whose text it holds, and the version title says so
+            String side = cloudSideName(projectId, cloudTip);
+            String me = userName == null || userName.isBlank() ? LangText.of("取回的人", "the lawyer who pulled") : userName;
+            List<String> kept = new ArrayList<>();
             for (String path : conflicts) {
-                sessionService.applyResolution(projectId, path, choices.get(path),
-                        mainTip, cloudTip, cloudSideLabel());
+                String copy = sessionService.applyResolution(projectId, path, choices.get(path),
+                        mainTip, cloudTip, side);
+                if (copy != null) kept.add(keptBothSentence(path, copy, me, side));
             }
+            String title = kept.isEmpty() ? cloudMergeTitle()
+                    : LangText.of("取回最新稿 · 两份都留：", "Pull Latest · Kept both: ") + String.join(LangText.of("；", "; "), kept);
             var remote = remoteRepository.findByProjectId(projectId).orElseThrow();
             return completeCloudMerge(projectId, mainTip, cloudTip,
                     connectionOf(remote), userId, userName,
-                    WorkSessionService.resolutionNames(choices, conflicts));
+                    WorkSessionService.resolutionNames(choices, conflicts), title);
         } finally {
             lock.unlock();
         }
@@ -1649,6 +1703,12 @@ public class CloudSyncService {
     private UpdateResult completeCloudMerge(long projectId, String tipBefore, String cloudTip,
                                             CloudConnection conn, Long userId, String userName,
                                             Map<String, String> resolutions) {
+        return completeCloudMerge(projectId, tipBefore, cloudTip, conn, userId, userName, resolutions, cloudMergeTitle());
+    }
+
+    private UpdateResult completeCloudMerge(long projectId, String tipBefore, String cloudTip,
+                                            CloudConnection conn, Long userId, String userName,
+                                            Map<String, String> resolutions, String title) {
         var cloudManifest = manifestService.readAtRef(projectId, cloudTip);
         String baseSha = repoService.mergeBase(projectId, tipBefore, cloudTip);
         TreeManifest base = baseSha == null ? null : manifestService.readAtRef(projectId, baseSha);
@@ -1656,7 +1716,7 @@ public class CloudSyncService {
         // C33：云端那一侧漏登的文件补成行，这一笔合并提交的清单也就带上了它们
         manifestService.indexTrackedFilesMissingFromTree(projectId, cloudTip);
         manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-        repoService.commitMergeResolution(projectId, cloudMergeTitle(), resolutions,
+        repoService.commitMergeResolution(projectId, title, resolutions,
                 pendingMergeStore == null ? List.of() : pendingMergeStore.all(projectId),
                 ProjectRepoService.MERGE_CONTEXT_CLOUD,
                 userName, authorEmail(projectId, userId, userName));
@@ -1691,7 +1751,8 @@ public class CloudSyncService {
             });
         }
         reportPulled(projectId, conn);
-        return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null, landed);
+        return new UpdateResult(UpdateStatus.UPDATED, affectedSince(projectId, tipBefore), null, landed,
+                keepBothNotes(projectId, tipBefore));
     }
 
     /** 受影响文件 id：口径同 revertTo，动作前后的 HEAD 差异反向传给 diffNameStatus。 */
