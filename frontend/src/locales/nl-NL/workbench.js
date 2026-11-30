@@ -69,6 +69,7 @@ export default {
     "pending": "Toestemming voor back-up opgeslagen. Bestanden worden offline beschikbaar zodra uw desktop klaar is met uploaden.",
     "error": "De instellingen voor cloudback-up zijn niet beschikbaar. Probeer het opnieuw.",
     "close": "Sluiten",
+    "unreachable": "De clouddienst is nu niet bereikbaar, dus de cloudback-up van bestanden kan niet worden geopend. Probeer het later opnieuw; uw lokale bestanden blijven ongewijzigd.",
     "awaitingSync": "Synchronisatie in behandeling",
     "syncing": "Synchroniseren",
     "objectPending": "De back-up van grote bestandsversies is nog niet voltooid. Lokale bestanden en versies blijven behouden.",

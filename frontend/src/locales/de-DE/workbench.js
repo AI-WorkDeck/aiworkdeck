@@ -69,6 +69,7 @@ export default {
     "pending": "Einwilligung zur Sicherung gespeichert. Dateien werden offline verfügbar, sobald Ihr Desktop den Upload abgeschlossen hat.",
     "error": "Die Cloud-Sicherungseinstellungen sind nicht verfügbar. Bitte versuchen Sie es erneut.",
     "close": "Schließen",
+    "unreachable": "Der Cloud-Dienst ist gerade nicht erreichbar, daher lässt sich die Cloud-Dateisicherung nicht öffnen. Bitte später erneut versuchen; Ihre lokalen Dateien sind nicht betroffen.",
     "awaitingSync": "Synchronisierung ausstehend",
     "syncing": "Synchronisierung",
     "objectPending": "Die Sicherung der Versionen großer Dateien ist noch nicht abgeschlossen. Lokale Dateien und Versionen bleiben erhalten.",

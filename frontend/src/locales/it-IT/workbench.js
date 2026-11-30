@@ -69,6 +69,7 @@ export default {
     "pending": "Consenso al backup salvato. I file diventano disponibili offline al termine del caricamento da parte del desktop.",
     "error": "Le impostazioni del backup nel cloud non sono disponibili. Riprova.",
     "close": "Chiudi",
+    "unreachable": "Al momento il servizio cloud non è raggiungibile, quindi il backup dei file nel cloud non si apre. Riprova più tardi; i file locali non sono interessati.",
     "awaitingSync": "Sincronizzazione in sospeso",
     "syncing": "Sincronizzazione",
     "objectPending": "Il backup delle versioni dei file di grandi dimensioni non è stato completato. I file e le versioni locali sono conservati.",

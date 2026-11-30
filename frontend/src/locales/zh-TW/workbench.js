@@ -69,6 +69,7 @@ export default {
     "pending": "已同意備份；檔案須在桌面端完成上傳後才可離線調取。",
     "error": "雲備份設定暫不可用，請重試。",
     "close": "關閉",
+    "unreachable": "暫時連不上雲端服務，檔案雲端備份現在打不開。請稍後重試；本機檔案不受影響。",
     "awaitingSync": "待同步",
     "syncing": "同步中",
     "objectPending": "大檔案版本尚未完成雲端備份，本地檔案和版本仍保留。",

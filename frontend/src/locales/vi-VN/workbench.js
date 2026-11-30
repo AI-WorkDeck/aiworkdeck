@@ -69,6 +69,7 @@ export default {
     "pending": "Đã lưu sự đồng ý sao lưu. Tệp sẽ khả dụng ngoại tuyến sau khi máy tính để bàn của bạn tải lên xong.",
     "error": "Không thể truy cập cài đặt sao lưu đám mây. Vui lòng thử lại.",
     "close": "Đóng",
+    "unreachable": "Hiện không thể kết nối dịch vụ đám mây nên không mở được sao lưu tệp lên đám mây. Vui lòng thử lại sau; tệp trên máy của bạn không bị ảnh hưởng.",
     "awaitingSync": "Đang chờ đồng bộ",
     "syncing": "Đang đồng bộ hóa",
     "objectPending": "Các phiên bản tệp lớn chưa sao lưu xong. Tệp cục bộ và các phiên bản vẫn được giữ nguyên.",

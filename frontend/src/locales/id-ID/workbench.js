@@ -69,6 +69,7 @@ export default {
     "pending": "Persetujuan pencadangan tersimpan. File akan tersedia offline setelah desktop Anda selesai mengunggahnya.",
     "error": "Pengaturan pencadangan cloud tidak tersedia. Silakan coba lagi.",
     "close": "Tutup",
+    "unreachable": "Layanan cloud sedang tidak dapat dijangkau, sehingga cadangan file cloud tidak dapat dibuka. Silakan coba lagi nanti; file lokal Anda tidak terpengaruh.",
     "awaitingSync": "Menunggu sinkronisasi",
     "syncing": "Menyinkronkan",
     "objectPending": "Versi file besar belum selesai dicadangkan. File lokal dan versi tetap dipertahankan.",
