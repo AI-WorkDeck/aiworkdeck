@@ -377,6 +377,8 @@ export default {
     conflictPending: { type: Boolean, default: false },
     // 本机手头还有没收尾的活（/version/status 的 working），用来避免状态条报假绿灯。
     working: { type: Boolean, default: false },
+    // C50: a 交稿 is queued and will be submitted by itself once the library is reachable again
+    queued: { type: Boolean, default: false },
     initialTab: { type: String, default: 'casefile' },
     inviterName: { type: String, default: '' },
   },
@@ -463,18 +465,21 @@ export default {
           ? this.$t('version.removedFromCaseFileBy', { owner: this.cloud.ownerName })
           : this.$t('version.removedFromCaseFileSelf')
       }
-      if (this.cloud.offline) return this.$t('version.libraryUnreachable')
+      // C50: same wording as the header chip while a queued 交稿 waits for the network
+      if (this.cloud.offline) return this.$t(this.queued ? 'workbench.collabQueuedOffline' : 'version.libraryUnreachable')
       if (this.cloud.myRole === 'READ_ONLY' && !this.cloud.remoteAhead) return this.$t('version.readOnlyMemberState')
       // 「同事交了新稿」四处同源（utils/collabWording.js）
       if (this.cloud.remoteAhead) {
         return remoteAheadText((k, p) => this.$t(k, p), this.cloud, { fallbackKey: 'version.colleagueSubmittedNew' })
       }
+      if (this.queued && this.cloud.pendingUpload) return this.$t('workbench.collabQueuedOffline')
       if (this.cloud.pendingUpload || this.working) return this.$t('version.hasUnsubmittedChanges')
       return this.$t('version.inSyncWithTeam')
     },
     stateClass() {
       if (this.conflictPending) return 'collab-dot-amber'
       if (!this.cloud) return ''
+      if (!this.cloud.removed && this.queued && (this.cloud.offline || this.cloud.pendingUpload)) return 'collab-dot-blue'
       if (this.cloud.removed || this.cloud.offline) return 'collab-dot-amber'
       if (this.cloud.remoteAhead || this.cloud.pendingUpload || this.working) return 'collab-dot-blue'
       return 'collab-dot-green'
