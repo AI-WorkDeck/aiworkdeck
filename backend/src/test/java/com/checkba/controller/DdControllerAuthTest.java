@@ -54,6 +54,29 @@ class DdControllerAuthTest {
         }
     }
 
+    /**
+     * C47 (lane C 0.91.2 retest): a client whose access the lawyer revoked got the generic 「无权访问该资源」 and called
+     * the lawyer confused. Only a user with a revoked invitation for this very project hears that access was withdrawn;
+     * everyone else keeps the generic answer (it doesn't reveal whether a project exists).
+     */
+    @Test
+    void aRevokedClientIsToldAccessWasWithdrawnOthersGetTheGenericAnswer() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(false);
+            when(projectMemberService.clientAccessRevoked(42L, 7L)).thenReturn(true);
+            com.checkba.service.ClientAccessRevokedException revoked = assertThrows(
+                    com.checkba.service.ClientAccessRevokedException.class, () -> controller.getRequests(42L, "sess"));
+            org.junit.jupiter.api.Assertions.assertEquals("ACCESS_REVOKED", revoked.getReason());
+            org.junit.jupiter.api.Assertions.assertTrue(revoked.getMessage().contains("律师已收回"), revoked.getMessage());
+
+            when(projectMemberService.clientAccessRevoked(42L, 7L)).thenReturn(false);
+            IllegalArgumentException generic = assertThrows(IllegalArgumentException.class, () -> controller.getRequests(42L, "sess"));
+            org.junit.jupiter.api.Assertions.assertFalse(generic instanceof com.checkba.service.ClientAccessRevokedException);
+            org.junit.jupiter.api.Assertions.assertEquals("无权访问该资源", generic.getMessage());
+        }
+    }
+
     @Test
     void getRequestsAllowsMember() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

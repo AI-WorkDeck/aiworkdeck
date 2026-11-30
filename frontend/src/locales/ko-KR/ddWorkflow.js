@@ -192,6 +192,7 @@ export default {
     "stepTrackDesc": "자료 검증 결과, 변호사 확인 및 보완 요청을 실시간으로 확인하고 온라인으로 보완하거나 재검토를 요청할 수 있습니다.",
     "loadingProjects": "초대받은 프로젝트 불러오는 중…",
     "invitedProjects": "초대받은 프로젝트",
+    "accessRevokedTag": "(접근 회수됨)",
     "publishedChecklists": "게시된 체크리스트",
     "loadingChecklist": "체크리스트 불러오는 중…",
     "awaitingPublication": "변호사가 확인 후 게시하면 체크리스트가 여기에 표시됩니다.",
@@ -269,7 +270,8 @@ export default {
       "networkInterrupted": "네트워크 연결이 중단되었습니다. 선택한 파일은 유지됩니다. 다시 시도해 주세요.",
       "uploadTimeout": "업로드 시간이 초과되었습니다. 선택한 파일은 유지됩니다. 동일한 파일로 다시 시도하세요(중복 제출되지 않습니다).",
       "uploadCanceled": "업로드가 취소되었습니다. 선택한 파일은 유지됩니다.",
-      "downloadFailed": "현재 파일을 다운로드할 수 없습니다."
+      "downloadFailed": "현재 파일을 다운로드할 수 없습니다.",
+      "accessRevoked": "변호사가 이 사건 파일에 대한 접근 권한을 회수했습니다. 계속하려면 변호사에게 문의하세요."
     },
     "notifications": {
       "published": "변호사가 실사 체크리스트를 보냈습니다: {name}",

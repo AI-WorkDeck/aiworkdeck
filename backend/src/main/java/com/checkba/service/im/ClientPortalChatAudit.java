@@ -13,7 +13,8 @@ public interface ClientPortalChatAudit {
 
     /**
      * A client's chat request was refused. {@code reason} is one of {@link ImService#DENIED_CODE_INACTIVE},
-     * {@link ImService#DENIED_OUT_OF_SCOPE}, {@link ImService#DENIED_ACTION}.
+     * {@link ImService#DENIED_ACCESS_REVOKED} (C47: the lawyer revoked the code), {@link ImService#DENIED_OUT_OF_SCOPE},
+     * {@link ImService#DENIED_ACTION}.
      */
     void denied(Long clientUserId, Long projectId, String reason);
 }

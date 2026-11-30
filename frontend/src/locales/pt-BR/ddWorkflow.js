@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "Acompanhe em tempo real os resultados das verificações de documentos, confirmações do advogado e solicitações de alteração.",
     "loadingProjects": "Carregando projetos convidados…",
     "invitedProjects": "Projetos convidados",
+    "accessRevokedTag": "(acesso retirado)",
     "publishedChecklists": "Checklists publicados",
     "loadingChecklist": "Carregando checklist…",
     "awaitingPublication": "Os checklists aparecerão aqui depois que seu advogado os confirmar e publicar.",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "A conexão foi interrompida. Os arquivos selecionados foram mantidos. Tente novamente.",
       "uploadTimeout": "O tempo limite do envio esgotou. Os arquivos selecionados foram mantidos. Tente novamente com os mesmos arquivos; eles não serão enviados duas vezes.",
       "uploadCanceled": "Envio cancelado. Os arquivos selecionados foram mantidos.",
-      "downloadFailed": "Não é possível baixar o arquivo no momento."
+      "downloadFailed": "Não é possível baixar o arquivo no momento.",
+      "accessRevoked": "O advogado retirou seu acesso a este processo. Entre em contato com seu advogado se precisar continuar."
     },
     "notifications": {
       "published": "Seu advogado enviou um checklist de due diligence: {name}",

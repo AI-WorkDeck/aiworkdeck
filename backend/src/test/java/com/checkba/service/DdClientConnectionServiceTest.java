@@ -132,4 +132,13 @@ class DdClientConnectionServiceTest {
         assertThrows(ResponseStatusException.class,()->service.im(1L,id,"messages",Map.of()));
         assertEquals(1,imRequests.size());
     }
+    /** C47: the case library's 「access withdrawn」 answer reaches the desktop client as-is (reason included). */
+    @Test void aRevokedAnswerPassesThroughTheDetailChecks() {
+        String id = connect();
+        detail = "{\"code\":1,\"reason\":\"ACCESS_REVOKED\",\"message\":\"律师已收回你对这份案卷的访问。\"}";
+        for (String path : List.of("/requests/8", "/items/7/comments")) {
+            DdClientConnectionService.Reply reply = service.proxy(1L, id, "GET", path, 8L, null);
+            assertTrue(new String(reply.body(), StandardCharsets.UTF_8).contains("ACCESS_REVOKED"), path);
+        }
+    }
 }

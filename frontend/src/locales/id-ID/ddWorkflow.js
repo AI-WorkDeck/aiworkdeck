@@ -191,6 +191,7 @@ export default {
     "stepTrackDesc": "Ikuti hasil pemeriksaan dokumen, konfirmasi pengacara, dan permintaan perubahan secara langsung.",
     "loadingProjects": "Memuat proyek undangan…",
     "invitedProjects": "Proyek undangan",
+    "accessRevokedTag": "(akses dicabut)",
     "publishedChecklists": "Daftar periksa yang diterbitkan",
     "loadingChecklist": "Memuat daftar periksa…",
     "awaitingPublication": "Daftar periksa akan muncul di sini setelah pengacara Anda mengonfirmasi dan menerbitkannya.",
@@ -268,7 +269,8 @@ export default {
       "networkInterrupted": "Koneksi terputus. Berkas pilihan Anda tetap tersimpan. Silakan coba lagi.",
       "uploadTimeout": "Waktu pengunggahan habis. Berkas pilihan Anda tetap tersimpan. Coba lagi dengan berkas yang sama; berkas tidak akan dikirim dua kali.",
       "uploadCanceled": "Pengunggahan dibatalkan. Berkas pilihan Anda tetap tersimpan.",
-      "downloadFailed": "Berkas tidak dapat diunduh saat ini."
+      "downloadFailed": "Berkas tidak dapat diunduh saat ini.",
+      "accessRevoked": "Pengacara telah mencabut akses Anda ke berkas perkara ini. Hubungi pengacara Anda jika perlu melanjutkan."
     },
     "notifications": {
       "published": "Pengacara Anda mengirimkan daftar periksa uji tuntas: {name}",
