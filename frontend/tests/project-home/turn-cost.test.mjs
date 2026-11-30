@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS } from '../../src/utils/turnCost.js'
+import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS, INTL_TAIL_DELAYS, INTL_LATE_DELAYS } from '../../src/utils/turnCost.js'
 
 const noSleep = { sleep: async () => {} }
 
@@ -73,4 +73,50 @@ test('Q24 rev 3 (#1858): an intl turn the backend reports unavailable never show
   const intlRaw = { available: false, currency: 'USD', micros: 1200, cents: 0, pending: 0, calls: 1 }
   assert.equal(formatTurnCost(intlRaw), null)
   assert.equal(await pollTurnCost(async () => intlRaw, noSleep), null)
+})
+
+test('D36 intl: below $0.10 four decimals, above two; a rejected id means no figure', () => {
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }).amount, '$0.0043')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 99990, cents: 10, pending: 0 }).amount, '$0.1000')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 123456, cents: 12, pending: 0 }).amount, '$0.12')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0, rejected: 1 }), null)
+})
+
+test('D36 intl: still settling at 15 s → reads at ~35 s and ~75 s, then the figure or 查看用量', async () => {
+  const waits = []
+  let n = 0
+  const settling = { available: true, currency: 'USD', micros: 0, cents: 0, pending: 1 }
+  const shown = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length + 1 ? settling : { available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }),
+    { sleep: async ms => { waits.push(ms) } })
+  assert.deepEqual(shown, { amount: '$0.0043', source: '' })
+  assert.deepEqual(waits, [...TURN_COST_DELAYS, ...INTL_TAIL_DELAYS])
+  assert.equal([...waits].reduce((a, b) => a + b, 0), 75000, 'covers the site retry at 60 s after the first report (W, 11-30)')
+  assert.equal(await pollTurnCost(async () => settling, noSleep), null, 'still settling after the tail → 查看用量')
+  // cn keeps the old schedule: no tail
+  const cnWaits = []
+  await pollTurnCost(async () => ({ available: true, currency: 'CNY', cents: 1, pending: 1 }), { sleep: async ms => { cnWaits.push(ms) } })
+  assert.deepEqual(cnWaits, TURN_COST_DELAYS)
+})
+
+test('D36 intl: after 查看用量, quiet late reads (~3 / ~6 min) swap in the charged amount while the turn is still on screen', async () => {
+  const settling = { available: true, currency: 'USD', micros: 0, cents: 0, pending: 5 }
+  const settled = { available: true, currency: 'USD', micros: 4264, cents: 0, pending: 0 }
+  let n = 0, late = null
+  const waits = []
+  const sleep = async ms => { waits.push(ms) }
+  const first = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length + INTL_TAIL_DELAYS.length + 1 ? settling : settled),
+    { sleep, onLate: shown => { late = shown } })
+  assert.equal(first, null, 'footer shows 查看用量 after the 75 s tail')
+  await new Promise(r => setTimeout(r, 0))
+  assert.deepEqual(late, { amount: '$0.0043', source: '' }, 'W 11-30: OpenRouter settled ~4 min after the turn')
+  assert.deepEqual(waits.slice(-2), INTL_LATE_DELAYS)
+  // superseded (another turn / conversation): no late update
+  let stale = null, current = true
+  await pollTurnCost(async () => { current = false; return settling }, { sleep: async () => {}, stillCurrent: () => current, onLate: s => { stale = s } })
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(stale, null)
+  // cn: no late reads at all
+  const cnWaits = []
+  await pollTurnCost(async () => ({ available: true, currency: 'CNY', cents: 1, pending: 1 }), { sleep: async ms => { cnWaits.push(ms) }, onLate: () => assert.fail('cn has no late reads') })
+  assert.deepEqual(cnWaits, TURN_COST_DELAYS)
 })
