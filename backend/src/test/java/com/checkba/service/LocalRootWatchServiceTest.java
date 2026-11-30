@@ -175,7 +175,9 @@ class LocalRootWatchServiceTest {
         try {
             assertTrue(svc.ensureWatch(7L, dir.toString()));
             Files.writeString(dir.resolve("note.txt"), "changed");
-            verify(sessions, timeout(2000)).markSessionChanged(7L);
+            // One write can arrive as CREATE + MODIFY (two events, both mark the session), so wait
+            // for at least one instead of exactly one (Q34: TooManyActualInvocations on CI).
+            verify(sessions, timeout(2000).atLeastOnce()).markSessionChanged(7L);
         } finally {
             svc.shutdown();
         }
