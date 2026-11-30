@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test'
+import { modelsSignedOut } from '../../src/utils/modelsEmptyState.js'
 import { needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -32,12 +33,12 @@ test('passive chat catalogue preload cannot open login; a later catalogue refres
   const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   const loadSource = chat.slice(chat.indexOf('    const loadModelCatalog ='), chat.indexOf('    // Agent Mode Selection'))
   const h = harness()
-  const currentModelId = { value: 'auto' }, availableModels = { value: [] }
+  const currentModelId = { value: 'auto' }, availableModels = { value: [] }, modelsState = { value: 'loading' }
   const deps = {
     fetchAiModels: h.fetchAiModels, aiRefreshGeneration: 0, aiRefreshDisposed: false,
     currentModelId, availableModels, defaultModelId: { value: '' }, networkRegionBasis: { value: '' }, modelPriceDisplay: { value: null },
     readPersistedModelId: () => currentModelId.value, applyModelSelection: id => { currentModelId.value = id },
-    console,
+    console, modelsState, modelsSignedOut,
   }
   const load = new Function(...Object.keys(deps), loadSource + '\nreturn loadModelCatalog')(...Object.values(deps))
   const preload = load(0)
@@ -45,12 +46,14 @@ test('passive chat catalogue preload cannot open login; a later catalogue refres
   await preload
   assert.deepEqual(h.calls, [], 'Opening a local document must not trigger the account UI')
   assert.equal(currentModelId.value, 'auto')
+  assert.equal(modelsState.value, 'signin', 'D38: a signed-out preload keeps the Sign in prompt')
   h.login()
   const refresh = load(0)
   const models = [{ id: 'synthetic-model', name: 'Synthetic model' }]
   await h.reply({ models, defaultModel: 'synthetic-model' })
   await refresh
   assert.deepEqual(availableModels.value, models)
+  assert.equal(modelsState.value, 'signin')
   assert.deepEqual(h.calls, [])
 })
 test('explicit catalogue requests retain account prompting and reject the unexecuted request', async () => {

@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "Không hỗ trợ đầu vào ảnh",
   "modelNoVisionToast": "Mô hình này không thể đọc ảnh trực tiếp. Ảnh sẽ được xử lý dưới dạng văn bản nhận dạng (OCR).",
   "noModels": "Chưa có mô hình nào. Hãy đăng nhập tài khoản AI WorkDeck để dùng AI.",
+  "modelsLoading": "Đang tải mô hình…",
+  "modelsLoadFailed": "Không tải được danh sách mô hình. Hãy kiểm tra kết nối rồi thử lại.",
   "networkBasis": "Kiểm tra mạng: {basis}",
   "modelPriceUnitCny": "Đơn vị: CNY trên 1 triệu token, đầu vào / đầu ra",
   "modelPriceUnitUsd": "Đơn vị: USD mỗi 1M token, đầu vào / đầu ra",

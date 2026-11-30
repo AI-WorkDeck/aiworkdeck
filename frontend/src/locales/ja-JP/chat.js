@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "画像入力非対応",
   "modelNoVisionToast": "このモデルは画像を直接読み取ることができません。画像は認識されたテキスト（OCR）として処理されます。",
   "noModels": "まだモデルがありません。AI を使うには AI WorkDeck アカウントにサインインしてください。",
+  "modelsLoading": "モデルを読み込んでいます…",
+  "modelsLoadFailed": "モデル一覧を読み込めませんでした。接続を確認して再試行してください。",
   "networkBasis": "ネットワーク確認: {basis}",
   "modelPriceUnitCny": "単位: 100 万トークンあたり CNY、入力 / 出力",
   "modelPriceUnitUsd": "単位: 100万トークンあたりの米ドル、入力 / 出力",

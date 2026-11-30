@@ -11,7 +11,7 @@ const dropdown = read('../../src/components/ModelSelectorDropdown.vue')
 
 test('the empty model list offers Sign in through the account gate', () => {
   const empty = dropdown.slice(dropdown.indexOf('v-if="!groups.length" class="model-empty"'), dropdown.indexOf('class="model-footnote"'))
-  assert.match(empty, /\$t\('chat\.noModels'\)/)
+  assert.match(empty, /'chat\.noModels'/)   // signed out: still the Sign in text (D38 picks it via emptyState)
   assert.match(empty, /@tap\.stop="signIn"/)
   assert.match(empty, /\$t\('welcome\.signIn'\)/)
   assert.match(dropdown, /signIn\(\) \{\s*return requireAccount\(\{ reason: 'ai' \}\)/)
@@ -32,5 +32,43 @@ test('backend "not connected" messages point at Sign in, not a removed settings 
     '../../../backend/src/main/java/com/checkba/service/account/AccountService.java']) {
     const java = read(rel)
     assert.doesNotMatch(java, /paste your account key|Account & Usage|粘贴账户 Key/, rel)
+  }
+})
+
+// D38 (lane D D23 pass, 11-29): signed in, the menu said "No models yet. Sign in…" while the list was loading
+// (intl first catalogue fetch ~11 s) or after a failed load, and the Welcome list never reloaded on sign-in.
+import { modelsSignedOut } from '../../src/utils/modelsEmptyState.js'
+
+test('D38: only an account failure means "sign in"; loading and other failures say so, with Retry', () => {
+  assert.equal(modelsSignedOut({ accountRequired: true }), true)
+  assert.equal(modelsSignedOut({ code: 4011 }), true)
+  assert.equal(modelsSignedOut({ statusCode: 401 }), true)
+  assert.equal(modelsSignedOut(new Error('Failed to fetch')), false)
+  assert.equal(modelsSignedOut({ code: 1, kind: 'NETWORK' }), false)
+  assert.equal(modelsSignedOut(null), false)
+  const empty = dropdown.slice(dropdown.indexOf('v-if="!groups.length" class="model-empty"'), dropdown.indexOf('class="model-footnote"'))
+  assert.match(empty, /emptyState === 'loading' \? 'chat\.modelsLoading' : emptyState === 'failed' \? 'chat\.modelsLoadFailed' : 'chat\.noModels'/)
+  assert.match(empty, /v-if="emptyState === 'signin'"[^>]*@tap\.stop="signIn"/)
+  assert.match(empty, /v-else-if="emptyState === 'failed'"[^>]*\$emit\('retry'\)/)
+})
+
+test('D38: the Welcome list reloads on sign-in/out and both menus pass their state', () => {
+  const welcome = read('../../src/components/welcome/WelcomePane.vue')
+  assert.match(welcome, /uni\.\$on\(ACCOUNT_CHANGED_EVENT, this\._onAccountChanged\)/)
+  assert.match(welcome, /uni\.\$off\(ACCOUNT_CHANGED_EVENT, this\._onAccountChanged\)/)
+  assert.match(welcome, /this\.modelsState = modelsSignedOut\(error\) \? 'signin' : 'failed'/)
+  assert.match(welcome, /:empty-state="modelsState"[^>]*@retry="loadModels\(false\)"/)
+  const chat = read('../../src/components/ChatInterface.vue')
+  assert.equal((chat.match(/:empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState"/g) || []).length, 2)
+  assert.match(chat, /modelsState\.value = modelsSignedOut\(e\) \? 'signin' : 'failed'/)
+})
+
+test('D38: every locale has the loading and load-failed texts, and neither asks to sign in', () => {
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const locale of fs.readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    const src = fs.readFileSync(new URL(locale + '/chat.js', dir), 'utf8').replace(/^\s*export\s+default\s*/m, 'return ')
+    const t = new Function(src)()
+    assert.ok(t.modelsLoading && t.modelsLoadFailed, locale)
+    assert.doesNotMatch(t.modelsLoading + t.modelsLoadFailed, /AI WorkDeck|sign in|登录|登入/i, locale)
   }
 })

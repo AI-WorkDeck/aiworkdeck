@@ -80,7 +80,7 @@
       <ModelSelectorDropdown v-if="showModelDropdown" class="welcome-model-dropdown" placement="down"
         :groups="modelGroups" :current-model-id="selectedModel?.id || ''"
         :price-display="modelCatalog.priceDisplay" :network-region-basis="modelCatalog.networkRegionBasis || ''"
-        @select="selectWelcomeModel" />
+        :empty-state="modelsState" @select="selectWelcomeModel" @retry="loadModels(false)" />
 
       <view class="welcome-columns">
         <view class="welcome-col welcome-col-main">
@@ -211,6 +211,8 @@ import { uniStorage } from '@/utils/uniStorage.js'
 import FolderCatalog from './FolderCatalog.vue'
 import AccountProjectCatalog from '@/components/project-list/AccountProjectCatalog.vue'
 import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
+import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
 
 let overlaySeq = 0
@@ -243,6 +245,8 @@ export default {
       selectedModel: null,
       explicitModel: null,
       modelCatalog: { models: [] },
+      // D38：清单为空时是哪种情况（'signin' / 'loading' / 'failed'）
+      modelsState: 'loading',
       allProjects: [],
       showAllFolders: this.catalogRequest > 0,
       recentProjects: [],
@@ -309,18 +313,24 @@ export default {
     this.loadRecent()
     this.loadTelemetryState()
     this.loadModels(false)
+    // D38：登录/退出后清单要跟着换，不能等用户再开一次菜单才拉
+    this._onAccountChanged = () => this.loadModels(false)
+    try { uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged) } catch (e) { /* no event bus in tests */ }
   },
   beforeUnmount() {
+    try { uni.$off(ACCOUNT_CHANGED_EVENT, this._onAccountChanged) } catch (e) { /* ignore */ }
     this._modelLoadGeneration = (this._modelLoadGeneration || 0) + 1
     setGlobalOverlay(false, this._overlayHolder)
   },
   methods: {
     async loadModels(accountPrompt) {
       const generation = this._modelLoadGeneration = (this._modelLoadGeneration || 0) + 1
+      if (!(this.modelCatalog.models || []).length) this.modelsState = 'loading'
       try {
         const catalog = await fetchAiModels({ accountPrompt })
         if (generation !== this._modelLoadGeneration) return
         this.modelCatalog = catalog || { models: [] }
+        this.modelsState = (this.modelCatalog.models || []).length ? 'signin' : 'failed'
         const models = this.modelCatalog.models || []
         const saved = this.explicitModel?.id || uni.getStorageSync('ai_selected_model')
         const selected = models.find(model => model.id === saved || model.aliases?.includes(saved))
@@ -331,6 +341,8 @@ export default {
       } catch (error) {
         if (generation !== this._modelLoadGeneration) return
         this.modelCatalog = { models: [] }
+        // D38：没登录才说「请登录」；已登录却拿不到（网络、目录暂不可用）就给「重试」
+        this.modelsState = modelsSignedOut(error) ? 'signin' : 'failed'
         this.explicitModel = null
         this.selectedModel = null
         console.warn('[WelcomePane] Model catalog unavailable', error)

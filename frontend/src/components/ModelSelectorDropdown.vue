@@ -55,10 +55,12 @@
         </view>
       </view>
     </view>
-    <view v-if="!groups.length" class="model-empty">
-      <text>{{ $t('chat.noModels') }}</text>
+    <view v-if="!groups.length" class="model-empty" :role="emptyState === 'loading' ? 'status' : null">
+      <!-- D38：已登录时清单还在加载 / 加载失败，不能再说「请登录」 -->
+      <text>{{ $t(emptyState === 'loading' ? 'chat.modelsLoading' : emptyState === 'failed' ? 'chat.modelsLoadFailed' : 'chat.noModels') }}</text>
       <!-- D5：没登录时模型列表为空，给出路而不是一句死胡同（已登录时 requireAccount 直接放行，不弹层） -->
-      <view class="model-empty-action" role="button" tabindex="0" @tap.stop="signIn" @keydown.enter.prevent="signIn">{{ $t('welcome.signIn') }}</view>
+      <view v-if="emptyState === 'signin'" class="model-empty-action" role="button" tabindex="0" @tap.stop="signIn" @keydown.enter.prevent="signIn">{{ $t('welcome.signIn') }}</view>
+      <view v-else-if="emptyState === 'failed'" class="model-empty-action" role="button" tabindex="0" @tap.stop="$emit('retry')" @keydown.enter.prevent="$emit('retry')">{{ $t('common.retry') }}</view>
     </view>
     <view class="model-footnote">
       <template v-if="groups.length">
@@ -92,8 +94,10 @@ export default {
     networkRegionBasis: { type: String, default: '' },
     // 'down'：新对话页（输入框在上方）；'up'：对话中（输入框在底部）
     placement: { type: String, default: 'up' },
+    // D38：清单为空时说哪种情况——'signin' 没登录 / 'loading' 加载中 / 'failed' 已登录但拿不到
+    emptyState: { type: String, default: 'signin' },
   },
-  emits: ['select'],
+  emits: ['select', 'retry'],
   data() {
     return { levelCount: PRICE_LEVEL_COUNT }
   },

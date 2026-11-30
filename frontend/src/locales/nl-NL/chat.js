@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "Geen beeldinvoer",
   "modelNoVisionToast": "Dit model kan afbeeldingen niet direct lezen. Afbeeldingen worden verwerkt als herkende tekst (OCR).",
   "noModels": "Nog geen modellen. Meld u aan bij uw AI WorkDeck-account om AI te gebruiken.",
+  "modelsLoading": "Modellen laden…",
+  "modelsLoadFailed": "De modellenlijst kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
   "networkBasis": "Netwerkcontrole: {basis}",
   "modelPriceUnitCny": "Eenheid: CNY per 1 mln. tokens, invoer / uitvoer",
   "modelPriceUnitUsd": "Eenheid: USD per 1M tokens, invoer / uitvoer",
