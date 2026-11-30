@@ -26,7 +26,8 @@ import java.util.Map;
  *
  * <p>本轮每次网关请求都带了 {@code X-AWD-Turn}（{@link InstallIdentityService#turnTag}），官网按标记汇总
  * 已结算请求的金额。这里用同一把账户运行凭据（awdai_）去问，渲染层既拿不到凭据也拿不到标记。
- * 国际平台通道暂不给数（不显示厂商价，D36 接入官网按次结算后再给）。查不全或不可用一律回 {@code available:false}，前端保留「查看用量」。
+ * 国际平台通道（D36）：把本轮 OpenRouter 生成 id 报给官网，再取官网按次结算的实扣金额；从不显示厂商价。
+ * 查不全或不可用一律回 {@code available:false}，前端保留「查看用量」。
  */
 @Service
 @Slf4j
@@ -56,9 +57,8 @@ public class TurnCostService {
         if (resolved == null || resolved.apiKey() == null || resolved.apiKey().isBlank()) return unavailable();
         String tag = installIdentity.turnTag(conversationId, runId);
         if (tag == null) return unavailable();
-        // Intl: never the provider price (OpenRouter total_cost has no margin; Q24 rev 3). The footer shows the
-        // site's charged amount once W21-post per-request settlement is wired in (D36); until then 「查看用量」.
-        if (!resolved.bailian()) return unavailable();
+        // Intl (D36): only the site's charged amount (W21-post), never the provider price (Q24 rev 3).
+        if (!resolved.bailian()) return intlCharged(tag);
         if (!resolved.apiKey().startsWith("awdai_")) return unavailable();
         String base = accountService.platformAiBaseUrl();
         if (base == null || !base.endsWith("/v1")) return unavailable();
@@ -94,6 +94,80 @@ public class TurnCostService {
             log.debug("[TurnCost] lookup failed: {}", e.toString());
             return unavailable();
         }
+    }
+
+    /** D36: ids already accepted by the site, per turn tag (bounded; a lost entry only means one idempotent re-post). */
+    private final Map<String, java.util.Set<String>> reported = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, java.util.Set<String>> eldest) { return size() > 1000; }
+            });
+    static final int REPORT_BATCH = 50;
+
+    /**
+     * D36 intl: report this turn's OpenRouter generation ids to the site (POST /api/account/ai/v1/generations, ≤50 per
+     * request, idempotent; account key as Bearer, ids and tag never reach the renderer), then read the site's charge
+     * (GET /api/account/ai/turn-cost). Shown only when every id we hold is settled: pending 0, rejected 0, calls equal.
+     * Reporting happens on each footer poll so post-turn calls (suggestion, memory summary) are included; anything
+     * never reported is charged by the site's aggregate backstop. 404 = per-request settlement off → 「查看用量」.
+     */
+    private Map<String, Object> intlCharged(String tag) {
+        java.util.List<String> ids = TurnGenerations.idsFor(tag);
+        if (ids.isEmpty() || TurnGenerations.incomplete(tag)) return unavailable();
+        AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
+        if (conn == null || conn.key() == null || conn.key().isBlank() || conn.baseUrl() == null) return unavailable();
+        String root = conn.baseUrl().replaceAll("/+$", "");
+        try {
+            java.util.Set<String> done = reported.computeIfAbsent(tag, k -> java.util.Collections.synchronizedSet(new java.util.HashSet<>()));
+            java.util.List<String> todo = ids.stream().filter(id -> !done.contains(id)).toList();
+            for (int i = 0; i < todo.size(); i += REPORT_BATCH) {
+                java.util.List<String> batch = todo.subList(i, Math.min(todo.size(), i + REPORT_BATCH));
+                String payload = json.writeValueAsString(Map.of("turnTag", tag, "ids", batch));
+                HttpRequest request = HttpRequest.newBuilder(URI.create(root + "/api/account/ai/v1/generations"))
+                        .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + conn.key())
+                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+                int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+                if (status == 404) return unavailable();
+                if (status == 202 || status == 200) { done.addAll(batch); continue; }
+                if (status == 429 || status >= 500) return settling(ids.size(), tag);   // try again on the next poll
+                return unavailable();
+            }
+            HttpRequest request = HttpRequest.newBuilder(URI.create(root + "/api/account/ai/turn-cost?tag="
+                            + URLEncoder.encode(tag, StandardCharsets.UTF_8)))
+                    .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + conn.key())
+                    .header("Accept", "application/json").GET().build();
+            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            byte[] body;
+            try (InputStream in = response.body()) { body = in.readNBytes(16 * 1024); }
+            if (response.statusCode() != 200) return unavailable();
+            JsonNode node = json.readTree(body);
+            JsonNode data = node == null ? null : node.path("data");
+            if (node == null || node.path("code").asInt(-1) != 0 || data == null || !data.isObject()
+                    || !"USD".equals(data.path("currency").asText()) || !data.path("micros").canConvertToLong()) return unavailable();
+            int calls = data.path("calls").asInt(-1);
+            if (data.path("rejected").asInt(0) > 0 || calls < 0 || calls > ids.size()) return unavailable();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("available", true);
+            out.put("currency", "USD");
+            out.put("micros", data.path("micros").asLong());
+            out.put("cents", data.path("cents").asLong(0));
+            out.put("calls", calls);
+            out.put("pending", data.path("pending").asInt(0) + (ids.size() - calls) + PlatformTurnScope.openWork(tag));
+            out.put("subscriptionCents", data.path("subscriptionCents").asLong(0));
+            out.put("walletCents", data.path("walletCents").asLong(0));
+            out.put("excludesPresentation", PlatformTurnScope.hadUntaggedSpend(tag));
+            return out;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return unavailable();
+        } catch (Exception e) {
+            log.debug("[TurnCost] intl lookup failed: {}", e.toString());
+            return unavailable();
+        }
+    }
+
+    private static Map<String, Object> settling(int calls, String tag) {
+        return Map.of("available", true, "currency", "USD", "micros", 0L, "cents", 0L, "calls", 0,
+                "pending", calls + PlatformTurnScope.openWork(tag));
     }
 
     private static Map<String, Object> unavailable() {

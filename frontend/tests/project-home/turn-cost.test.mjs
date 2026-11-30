@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS } from '../../src/utils/turnCost.js'
+import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS, INTL_TAIL_DELAY } from '../../src/utils/turnCost.js'
 
 const noSleep = { sleep: async () => {} }
 
@@ -73,4 +73,27 @@ test('Q24 rev 3 (#1858): an intl turn the backend reports unavailable never show
   const intlRaw = { available: false, currency: 'USD', micros: 1200, cents: 0, pending: 0, calls: 1 }
   assert.equal(formatTurnCost(intlRaw), null)
   assert.equal(await pollTurnCost(async () => intlRaw, noSleep), null)
+})
+
+test('D36 intl: below $0.10 four decimals, above two; a rejected id means no figure', () => {
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }).amount, '$0.0043')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 99990, cents: 10, pending: 0 }).amount, '$0.1000')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 123456, cents: 12, pending: 0 }).amount, '$0.12')
+  assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0, rejected: 1 }), null)
+})
+
+test('D36 intl: still settling at 15 s → one more read at ~35 s, then the figure or 查看用量', async () => {
+  const waits = []
+  let n = 0
+  const settling = { available: true, currency: 'USD', micros: 0, cents: 0, pending: 1 }
+  const shown = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length ? settling : { available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }),
+    { sleep: async ms => { waits.push(ms) } })
+  assert.deepEqual(shown, { amount: '$0.0043', source: '' })
+  assert.deepEqual(waits, [...TURN_COST_DELAYS, INTL_TAIL_DELAY])
+  assert.equal([...waits].reduce((a, b) => a + b, 0), 35000)
+  assert.equal(await pollTurnCost(async () => settling, noSleep), null, 'still settling after the tail → 查看用量')
+  // cn keeps the old schedule: no tail
+  const cnWaits = []
+  await pollTurnCost(async () => ({ available: true, currency: 'CNY', cents: 1, pending: 1 }), { sleep: async ms => { cnWaits.push(ms) } })
+  assert.deepEqual(cnWaits, TURN_COST_DELAYS)
 })

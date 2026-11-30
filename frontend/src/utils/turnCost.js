@@ -7,17 +7,21 @@
 /** 每次查询前的等待（毫秒），从轮次结束算起的相对间隔。 */
 export const TURN_COST_DELAYS = [500, 1000, 2500, 11000]
 
+/** D36：国际站按次结算要等 OpenRouter 记录就绪（约 6 s）再由官网 5/10/20 s 重试，15 s 时还在结算就再等一次（约 35 s）。 */
+export const INTL_TAIL_DELAY = 20000
+
 /** 金额文案参数：只认分为整数、币种 CNY/USD。 */
 export function formatTurnCost(data) {
   if (!data || data.available !== true || data.pending !== 0) return null
+  // D36：官网拒收了本轮某个 id（落到汇总兜底），这一轮没有精确数
+  if (Number(data.rejected) > 0) return null
   const cents = Number(data.cents)
   if (!Number.isInteger(cents) || cents < 0) return null
   let amount
   if (data.currency === 'USD' && Number.isInteger(data.micros) && data.micros >= 0) {
-    // 国际通道按 OpenRouter 的实扣金额（百万分之一美元）：常常不到一美分，显示到有效位，最少两位小数
-    const fixed = (data.micros / 1e6).toFixed(6).replace(/0+$/, '')
-    const [whole, frac = ''] = fixed.split('.')
-    amount = '$' + whole + '.' + frac.padEnd(2, '0')
+    // 国际站：官网按次结算的实扣金额（百万分之一美元，从不是厂商价）。CEO：不到 $0.10 显示 4 位小数，其余 2 位
+    const usd = data.micros / 1e6
+    amount = '$' + (data.micros === 0 ? '0.00' : usd < 0.1 ? usd.toFixed(4) : usd.toFixed(2))
   } else {
     amount = (data.currency === 'USD' ? '$' : '¥') + (cents / 100).toFixed(2)
   }
@@ -33,6 +37,7 @@ export function formatTurnCost(data) {
  * 返回 { amount, source } 或 null（回退「查看用量」）。stillCurrent() 为假时立刻放弃。
  */
 export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setTimeout(r, ms)), stillCurrent = () => true } = {}) {
+  let last = null
   for (const delay of TURN_COST_DELAYS) {
     await sleep(delay)
     if (!stillCurrent()) return null
@@ -42,6 +47,16 @@ export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setT
     if (!data || data.available !== true) return null
     const shown = formatTurnCost(data)
     if (shown) return shown
+    last = data
+  }
+  // D36：国际站还在结算（ids 尚未就绪）就再看一次，然后才回落「查看用量」
+  if (last && last.currency === 'USD' && last.available === true && last.pending > 0) {
+    await sleep(INTL_TAIL_DELAY)
+    if (!stillCurrent()) return null
+    let data
+    try { data = await lookup() } catch (e) { return null }
+    if (!stillCurrent()) return null
+    return formatTurnCost(data)
   }
   return null
 }
