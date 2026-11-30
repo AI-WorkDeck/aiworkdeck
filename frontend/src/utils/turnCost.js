@@ -7,8 +7,11 @@
 /** 每次查询前的等待（毫秒），从轮次结束算起的相对间隔。 */
 export const TURN_COST_DELAYS = [500, 1000, 2500, 11000]
 
-/** D36：国际站按次结算要等 OpenRouter 记录就绪（约 6 s）再由官网 5/10/20 s 重试，15 s 时还在结算就再等一次（约 35 s）。 */
-export const INTL_TAIL_DELAY = 20000
+/**
+ * D36：国际站按次结算要等 OpenRouter 记录就绪（实测 6 s 到约 60 s），官网在上报后 5/15/30/60 s 重试。
+ * 15 s 时还在结算就在约 35 s、约 75 s 各再看一次（盖住 60 s 那次重试和它的查询），然后才回落。
+ */
+export const INTL_TAIL_DELAYS = [20000, 40000]
 
 /** 金额文案参数：只认分为整数、币种 CNY/USD。 */
 export function formatTurnCost(data) {
@@ -51,12 +54,16 @@ export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setT
   }
   // D36：国际站还在结算（ids 尚未就绪）就再看一次，然后才回落「查看用量」
   if (last && last.currency === 'USD' && last.available === true && last.pending > 0) {
-    await sleep(INTL_TAIL_DELAY)
-    if (!stillCurrent()) return null
-    let data
-    try { data = await lookup() } catch (e) { return null }
-    if (!stillCurrent()) return null
-    return formatTurnCost(data)
+    for (const delay of INTL_TAIL_DELAYS) {
+      await sleep(delay)
+      if (!stillCurrent()) return null
+      let data
+      try { data = await lookup() } catch (e) { return null }
+      if (!stillCurrent()) return null
+      if (!data || data.available !== true) return null
+      const shown = formatTurnCost(data)
+      if (shown) return shown
+    }
   }
   return null
 }

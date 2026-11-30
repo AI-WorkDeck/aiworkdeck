@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS, INTL_TAIL_DELAY } from '../../src/utils/turnCost.js'
+import { formatTurnCost, pollTurnCost, TURN_COST_DELAYS, INTL_TAIL_DELAYS } from '../../src/utils/turnCost.js'
 
 const noSleep = { sleep: async () => {} }
 
@@ -82,15 +82,15 @@ test('D36 intl: below $0.10 four decimals, above two; a rejected id means no fig
   assert.equal(formatTurnCost({ available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0, rejected: 1 }), null)
 })
 
-test('D36 intl: still settling at 15 s → one more read at ~35 s, then the figure or 查看用量', async () => {
+test('D36 intl: still settling at 15 s → reads at ~35 s and ~75 s, then the figure or 查看用量', async () => {
   const waits = []
   let n = 0
   const settling = { available: true, currency: 'USD', micros: 0, cents: 0, pending: 1 }
-  const shown = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length ? settling : { available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }),
+  const shown = await pollTurnCost(async () => (++n <= TURN_COST_DELAYS.length + 1 ? settling : { available: true, currency: 'USD', micros: 4250, cents: 0, pending: 0 }),
     { sleep: async ms => { waits.push(ms) } })
   assert.deepEqual(shown, { amount: '$0.0043', source: '' })
-  assert.deepEqual(waits, [...TURN_COST_DELAYS, INTL_TAIL_DELAY])
-  assert.equal([...waits].reduce((a, b) => a + b, 0), 35000)
+  assert.deepEqual(waits, [...TURN_COST_DELAYS, ...INTL_TAIL_DELAYS])
+  assert.equal([...waits].reduce((a, b) => a + b, 0), 75000, 'covers the site retry at 60 s after the first report (W, 11-30)')
   assert.equal(await pollTurnCost(async () => settling, noSleep), null, 'still settling after the tail → 查看用量')
   // cn keeps the old schedule: no tail
   const cnWaits = []
