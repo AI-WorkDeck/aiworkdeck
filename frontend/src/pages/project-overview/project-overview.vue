@@ -591,6 +591,7 @@
         :cloud="collabCloud"
         :conflict-pending="adoptConflictPending"
         :working="versionUnsaved"
+        :queued="collabRetryQueued"
         :initial-tab="collabInitialTab"
         :inviter-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
         @changed="onCollabChanged"
@@ -3550,7 +3551,7 @@ export default {
       return versionEntryState((key, params, plural) => (plural === undefined ? this.$t(key, params) : this.$t(key, params, plural)), {
         status: this.versionWorkStatus, cloud: this.collabCloud,
         conflict: this.adoptConflictPending, unavailable: this.versionStatusError,
-        review: this.mergeNeighborUnseen,
+        review: this.mergeNeighborUnseen, queued: this.collabRetryQueued,
       })
     },
     isClientView() {
@@ -3651,7 +3652,9 @@ export default {
       if (this.adoptConflictPending) return this.$t('workbench.adoptPendingText')
       const c = this.collabCloud || {}
       if (c.removed) return this.$t('workbench.collabRemoved')
-      if (c.offline) return this.$t('workbench.collabOffline')
+      if (c.offline) return this.$t(this.collabRetryQueued ? 'workbench.collabQueuedOffline' : 'workbench.collabOffline')
+      // C50 (above): a 交稿 queued while offline lands by itself on reconnect; say so for as long as it waits, instead
+      // of switching to 「暂时连不上案件库」 once the offline check comes back (the lawyer thought it was lost)
       // C8 gate：只读成员的待上传记录永远交不上去——身份排在「有改动还没交稿」之前，与协作弹窗同序
       if (c.myRole === 'READ_ONLY' && !c.remoteAhead) return this.$t('version.readOnlyMemberState')
       if (this.collabRetryQueued && c.pendingUpload) return this.$t('workbench.collabQueuedOffline')
@@ -3679,6 +3682,7 @@ export default {
       if (this.documentMergeState.running) return 'blue'
       if (this.adoptConflictPending) return 'amber'
       const c = this.collabCloud || {}
+      if (!c.removed && this.collabRetryQueued && (c.offline || c.pendingUpload)) return 'blue' // C50: queued, not a warning
       if (c.removed || c.offline) return 'amber'
       if (c.remoteAhead || c.pendingUpload || this.versionUnsaved) return 'blue'
       // 核对过时不亮绿灯（C5）
