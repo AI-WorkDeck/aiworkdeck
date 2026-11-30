@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "已撤銷，對方無法再進入這份案卷",
   "removeColleagueConfirm": "把 {name} 移出這份案卷？對方電腦上的副本保留，但無法再取回或交稿。",
   "largeFilesNeedBackupTitle": "交稿前要先開啟檔案雲端備份",
+  "largeFilesNeedBackupShareTitle": "放進團隊案件庫前要先開啟檔案雲端備份",
   "largeFilesNeedBackupBody": "這份案卷裡有大型檔案或影音，要先開啟「檔案雲端備份」才能交稿。刪掉這個檔案也不行：已經儲存的版本裡還有它。",
   "largeFilesEnableBackup": "開啟檔案雲端備份",
   "removedFromCaseFileBy": "你已不在這份案卷的參與人裡（負責人：{owner}）",

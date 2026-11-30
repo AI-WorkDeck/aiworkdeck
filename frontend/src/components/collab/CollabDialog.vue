@@ -591,6 +591,8 @@ export default {
         }
       } catch (e) {
         if (needsCloudReconnect(e)) this.reconnectMessage = reconnectRequiredMessage(e, this.reconnectAttempted, (k) => this.$t(k))
+        // C41: large/AV files with backup off: the lasting dialog with the switch, not red text over a 「稍后再试」 hint
+        else if (showLargeFileBackupBlock(e, (k) => this.$t(k), null, { share: true, beforeOpen: () => this.close() })) { /* dialog shown */ }
         else this.shareError = (e && e.message) || this.$t('version.shareToLibraryFailed')
       } finally {
         this.busy = false
@@ -652,6 +654,7 @@ export default {
         // 拆完绑定、放进去失败：案卷已回到「未放进案件库」，让页面重拉状态，律师可以再点「放进团队案件库」
         this.$emit('changed')
         if (needsCloudReconnect(e)) this.reconnectMessage = reconnectRequiredMessage(e, this.reconnectAttempted, (k) => this.$t(k))
+        else if (showLargeFileBackupBlock(e, (k) => this.$t(k), null, { share: true, beforeOpen: () => this.close() })) { /* C41 */ }
         else this.shareError = (e && e.message) || this.$t('version.shareToLibraryFailed')
       } finally {
         this.busy = false
