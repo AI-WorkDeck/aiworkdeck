@@ -25,7 +25,6 @@ import static org.mockito.Mockito.*;
 class TurnCostServiceTest {
 
     private HttpServer server;
-    private String openRouterBase = "https://openrouter.invalid/api/v1";
     private final List<String> seen = new CopyOnWriteArrayList<>();
 
     @AfterEach
@@ -49,9 +48,7 @@ class TurnCostServiceTest {
         when(channel.resolveFor(7L)).thenReturn(resolved);
         AccountService account = mock(AccountService.class);
         when(account.platformAiBaseUrl()).thenReturn(base);
-        com.checkba.config.AiModelProperties props = new com.checkba.config.AiModelProperties();
-        props.getOpenRouter().setBaseUrl(openRouterBase);
-        return new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper(), props);
+        return new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
     }
 
     private static PlatformAiKeyService.Resolved bailian() {
@@ -90,42 +87,24 @@ class TurnCostServiceTest {
         assertEquals(1, seen.size(), "only the platform-channel lookup reached the site");
     }
 
+    /** Q24 rev 3: the intl footer never shows OpenRouter's total_cost (provider price, no margin); D36 wires the site's charge. */
     @Test
-    void internationalTurnSumsOpenRouterGenerations(@TempDir Path dir) throws Exception {
+    void internationalTurnNeverShowsTheProviderPrice(@TempDir Path dir) throws Exception {
         String run = "1b6c2f1e-1111-4222-8333-944455556666";
         String tag = new InstallIdentityService(dir.toString()).turnTag("conv-intl", run);
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/api/v1/generation", ex -> {
-            String q = ex.getRequestURI().getQuery();
-            seen.add(q + " " + ex.getRequestHeaders().getFirst("Authorization"));
-            String body = q.endsWith("gen-a") ? "{\"data\":{\"id\":\"gen-a\",\"total_cost\":0.0012}}"
-                    : q.endsWith("gen-b") ? "{\"data\":{\"id\":\"gen-b\",\"total_cost\":0.0101}}" : "{}";
-            int status = q.endsWith("gen-c") ? 404 : 200;
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            ex.sendResponseHeaders(status, bytes.length);
+            seen.add(ex.getRequestURI().getQuery());
+            byte[] bytes = "{\"data\":{\"id\":\"gen-a\",\"total_cost\":0.0012}}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
             ex.getResponseBody().write(bytes);
             ex.close();
         });
         server.start();
-        openRouterBase = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
         PlatformAiKeyService.Resolved intl = new PlatformAiKeyService.Resolved("sk-or-synthetic", "fp", null);
         TurnGenerations.record(tag, "gen-a");
-        TurnGenerations.record(tag, "gen-b");
-        TurnGenerations.record(tag, "gen-a");          // duplicates count once
         Map<String, Object> out = service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run);
-        assertEquals(true, out.get("available"));
-        assertEquals("USD", out.get("currency"));
-        assertEquals(11300L, out.get("micros"));
-        assertEquals(0, out.get("pending"));
-        assertEquals(2, out.get("calls"));
-        assertTrue(seen.stream().allMatch(x -> x.endsWith("Bearer sk-or-synthetic")));
-        TurnGenerations.record(tag, "gen-c");          // not yet available at OpenRouter
-        assertEquals(1, service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run).get("pending"));
-        PlatformTurnScope.run(tag, () -> TurnGenerations.NON_STREAMED.onResponse(   // an aux call without a generation id
-                new dev.langchain4j.model.chat.listener.ChatModelResponseContext(
-                        new dev.langchain4j.model.chat.listener.ChatModelResponse(null, "m", null, null, null),
-                        new dev.langchain4j.model.chat.listener.ChatModelRequest("m", null, null, null, java.util.List.of(), null),
-                        Map.of())));
-        assertEquals(false, service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run).get("available"));
+        assertEquals(false, out.get("available"), "every generation readable, still no provider price");
+        assertTrue(seen.isEmpty(), "the provider is not asked for prices");
     }
 }
