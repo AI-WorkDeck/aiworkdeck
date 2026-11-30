@@ -13,6 +13,12 @@ export const TURN_COST_DELAYS = [500, 1000, 2500, 11000]
  */
 export const INTL_TAIL_DELAYS = [20000, 40000]
 
+/**
+ * D36：OpenRouter 偶尔要几分钟才出账（W 实测约 4 分钟）。75 s 仍在结算就先回落「查看用量」，
+ * 只要这段对话还在屏幕上，约 3 分钟、6 分钟各静默再查一次，结清了就换成实扣金额。
+ */
+export const INTL_LATE_DELAYS = [105000, 180000]
+
 /** 金额文案参数：只认分为整数、币种 CNY/USD。 */
 export function formatTurnCost(data) {
   if (!data || data.available !== true || data.pending !== 0) return null
@@ -39,7 +45,7 @@ export function formatTurnCost(data) {
  * 依次查询直到有确定结果。lookup() 返回接口 data；sleep 可注入以便测试。
  * 返回 { amount, source } 或 null（回退「查看用量」）。stillCurrent() 为假时立刻放弃。
  */
-export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setTimeout(r, ms)), stillCurrent = () => true } = {}) {
+export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setTimeout(r, ms)), stillCurrent = () => true, onLate = null } = {}) {
   let last = null
   for (const delay of TURN_COST_DELAYS) {
     await sleep(delay)
@@ -63,7 +69,22 @@ export async function pollTurnCost(lookup, { sleep = ms => new Promise(r => setT
       if (!data || data.available !== true) return null
       const shown = formatTurnCost(data)
       if (shown) return shown
+      last = data
     }
+    if (onLate && last && last.available === true && last.pending > 0) lateReads(lookup, { sleep, stillCurrent, onLate })
   }
   return null
+}
+
+/** D36：回落「查看用量」之后的静默补查（不阻塞调用方）；查到确定金额就交给 onLate，之后不再查。 */
+async function lateReads(lookup, { sleep, stillCurrent, onLate }) {
+  for (const delay of INTL_LATE_DELAYS) {
+    await sleep(delay)
+    if (!stillCurrent()) return
+    let data
+    try { data = await lookup() } catch (e) { return }
+    if (!stillCurrent() || !data || data.available !== true) return
+    const shown = formatTurnCost(data)
+    if (shown) { onLate(shown); return }
+  }
 }

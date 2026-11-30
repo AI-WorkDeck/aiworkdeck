@@ -3765,7 +3765,7 @@ export default {
         const res = await getTurnCost(conversationId, runId)
         const data = res && res.data
         return data && typeof data === 'object' && 'available' in data ? data : null
-      }, { stillCurrent: () => seq === turnCostSeq }).then(shown => {
+      }, { stillCurrent: () => seq === turnCostSeq, onLate: shown => { if (seq === turnCostSeq) turnCost.value = shown } }).then(shown => {
         if (seq === turnCostSeq) turnCost.value = shown
       })
     })
