@@ -144,6 +144,34 @@ class LargeFileSharingDesktopTest {
     }
 
     /**
+     * C49 (CEO 11-30): on a library the firm runs itself (not an official AI WorkDeck host), large files are the
+     * firm's own storage. With no AWD account and backup consent off, every object still uploads (no free split,
+     * nothing declared local-only) and AWD consent is never asked.
+     */
+    @Test
+    void aCustomLibraryTakesEveryObjectWithoutAwdConsent(@TempDir Path machines) throws Exception {
+        long remote = 12249L;
+        String token = token(remote);
+        String url = "http://localhost:" + port + "/git/" + remote + ".git";
+
+        ProjectRepoService sender = machine(machines.resolve("sender"));
+        doReturn(Map.of()).when(sender).cloudWriteHeaders(anyLong(), anyString(), any(), any());
+        Files.createDirectories(sender.workTree(1));
+        media(sender.workTree(1).resolve("a.mp4"), 300, 1);
+        media(sender.workTree(1).resolve("庭审录像.mp4"), 1200, 3);
+        sender.init(1, "Synthetic", "s@example.test");
+        List<ObjectRef> objects = sender.objects().list(1);
+
+        ProjectObjectPlanService senderPlans = mock(ProjectObjectPlanService.class);
+        ProjectObjectSyncService sync = sync(sender, senderPlans);
+        sync.setOfficialCaseBaseUrl("https://case.aiworkdeck.com");
+        sync.upload(1, url, "u", token);
+
+        for (ObjectRef o : objects) library.objects().verify(remote, o); // all uploaded, the 1200-byte one too
+        verify(senderPlans, never()).recordLocalOnly(anyLong(), any(), any(), any(), anyBoolean());
+    }
+
+    /**
      * C12 step 2 (lane C, case-b): the colleague already had the case; the new version adds a local-only recording.
      * 取回 fast-forwards the mainline, which used to smudge every pointer, failed on the absent local-only object
      * (「Version object is unavailable」) and left the worktree half-applied. It must land, with no file (and no

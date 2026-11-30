@@ -102,6 +102,19 @@ public class ProjectObjectSyncService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.beans.factory.ObjectProvider<ProjectObjectPlanService> objectPlans;
 
+    /**
+     * C49: only AI WorkDeck's own case servers bill large files to the AWD account, so only they need its backup
+     * consent. A library the firm runs itself is the firm's storage (its own server quota still applies): no AWD
+     * consent, every object uploads. Decided by the library URL ({@link com.checkba.version.OfficialCloudEndpoint
+     * #isOfficialCaseUrl}). Unset (hand-built in tests) = official, the consent path.
+     */
+    private java.util.function.Predicate<String> officialLibrary = url -> true;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOfficialCaseBaseUrl(@org.springframework.beans.factory.annotation.Value("${cloud.collab.base-url:}") String configured) {
+        this.officialLibrary = url -> com.checkba.version.OfficialCloudEndpoint.isOfficialCaseUrl(url, configured);
+    }
+
     private ProjectObjectPlanService plans() { return objectPlans == null ? null : objectPlans.getIfAvailable(); }
 
     /** W note 5: the case server's declaration rows hold the declaring user's id; name the sharer from it. */
@@ -122,6 +135,8 @@ public class ProjectObjectSyncService {
         if (refs.isEmpty()) return;
         MobileRelayClientService client = relay.getIfAvailable();
         String accountScope = client == null ? null : client.catalogAccountScope();
+        // C49: a firm-run library is the firm's storage, so its uploads need no AWD backup consent
+        boolean official = officialLibrary.test(remoteUrl);
         // C12b：先问案件库哪些对象已经在了。同事早先传好的大文件，再次交稿时只是被历史引用，
         // 不产生新的上传，因此不需要本人开启文件云端备份；只有真要上传的对象才走同意检查。
         Map<String,String> frozenEpoch=null;
@@ -139,13 +154,13 @@ public class ProjectObjectSyncService {
                     // C12 step 3 (lane C): once file backup is on, a recording kept on this computer goes up on the
                     // next submit; a colleague's local-only object (not held here) is never ours to upload.
                     if (!looksPresent(project, ref)) continue; // a colleague's: its placeholder comes from the pull
-                    if (consentNow == null) consentNow = client != null && hasConsent(client, accountScope);
+                    if (consentNow == null) consentNow = !official || (client != null && hasConsent(client, accountScope));
                     if (!consentNow) { recordMine(project, ref); continue; }
                 }
                 missing.add(ref); states.put(ref, state);
             }
             if (missing.isEmpty()) return;
-            boolean consent = consentNow != null ? consentNow : client != null && hasConsent(client, accountScope);
+            boolean consent = consentNow != null ? consentNow : !official || (client != null && hasConsent(client, accountScope));
             // C12: new library (free allowance fields) and no backup consent: free when it fits, else local-only
             boolean freeCapable = caps.has("freePerFileBytes") && caps.has("freePerProjectBytes") && caps.has("projectFreeUsedBytes");
             if (!consent && !freeCapable) {
@@ -154,6 +169,9 @@ public class ProjectObjectSyncService {
                         "大文件已保存在本机，请开启文件云端备份后再交稿", "Large files are saved locally. Enable cloud file backup before submitting them."));
                 try { requireConsent(client, accountScope); }
                 catch (VersionException e) { throw largeFilesNeedBackup(project, e, new LinkedHashSet<>(missing)); }
+                // C49 safety net: no account behind the connection (the catalogue scope throws 「账户已变化，请刷新项目
+                // 目录」) is still "backup is off" to the lawyer: the backup dialog, never the catalogue message
+                catch (RuntimeException e) { throw largeFilesNeedBackup(project, null, new LinkedHashSet<>(missing)); }
             }
             // Smallest first, so as many files as possible fit the free allowance.
             missing.sort(java.util.Comparator.comparingLong(ObjectRef::size));
@@ -167,7 +185,7 @@ public class ProjectObjectSyncService {
                 if (frozenEpoch == null) frozenEpoch=repos.cloudWriteHeaders(project,remoteUrl,username,token);
                 try {
                     uploadObject(project, ref, base, username, token, frozenEpoch, states.get(ref), plan, transfer,
-                            consent ? () -> requireConsent(client, accountScope) : () -> { });
+                            consent && official ? () -> requireConsent(client, accountScope) : () -> { });
                 } catch (FreeLimitReached raced) {
                     // a colleague used the allowance meanwhile: this file stays local, the submit goes on
                     declareLocalOnly(project, ref, base, username, token, frozenEpoch);
@@ -394,6 +412,7 @@ public class ProjectObjectSyncService {
     public List<String> largeFilesBlockingSubmit(long project, String remoteUrl, String username, String token) {
         Set<ObjectRef> refs = pushedObjects(project);
         if (refs.isEmpty()) return List.of();
+        if (!officialLibrary.test(remoteUrl)) return List.of(); // C49: a firm-run library never blocks on AWD backup
         MobileRelayClientService client = relay.getIfAvailable();
         try {
             if (client == null) throw new IllegalStateException("no relay");

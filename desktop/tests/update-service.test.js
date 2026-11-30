@@ -576,3 +576,51 @@ test('update checks wait for a site choice and intl skips the mainland mirror', 
     if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved
   }
 })
+
+// D40（Q，0.91.3 Neo 实测）：国际站清单只有 GitHub 一个地址，首查网络超时后要等 6 小时下一轮。
+// 清单网络失败后应在几分钟内自己再查（最多两次）；验签失败不重试（换个时间也不会变成真的）。
+test('D40：清单网络失败后自动短间隔重试，成功即停', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const ctx = { packaged: true, dataDir: root, appVersion: '0.11.0' }
+  const good = signedManifestRoutes({ schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } })
+  let hits = 0
+  const routes = { ...good, '/manifest.json': () => { hits++; if (hits === 1) throw new Error('simulated stall'); return good['/manifest.json'] } }
+  const s = http.createServer((req, res) => {
+    const body = routes[req.url]
+    if (!body) { res.writeHead(404).end(); return }
+    try { const b = typeof body === 'function' ? body() : body; res.writeHead(200); res.end(b) } catch (e) { req.socket.destroy() }
+  })
+  await new Promise(r => s.listen(0, '127.0.0.1', r))
+  t.after(() => s.close())
+  testEnv(t, `http://127.0.0.1:${s.address().port}`, pubPem)
+
+  const events = []
+  const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [30, 30], onEvent: (e) => events.push(e.type) })
+  t.after(() => svc.stop())
+  const first = await svc.check()
+  assert.strictEqual(first.phase, 'error', 'first manifest fetch fails')
+  await new Promise(r => setTimeout(r, 400))
+  assert.strictEqual(hits, 2, 'retried once by itself, then stopped after success')
+  assert.ok(events.includes('up-to-date'), events.join(','))
+})
+
+test('D40：验签失败不触发短间隔重试', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const ctx = { packaged: true, dataDir: root, appVersion: '0.11.0' }
+  const evil = crypto.generateKeyPairSync('ed25519')
+  let hits = 0
+  const routes = signedManifestRoutes({ schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.9', components: [] } } }, {}, evil.privateKey)
+  const bytes = routes['/manifest.json']
+  routes['/manifest.json'] = () => { hits++; return bytes }
+  const { server, origin } = await serve(routes)
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [30, 30] })
+  t.after(() => svc.stop())
+  const state = await svc.check()
+  assert.match(state.error, /验签失败/)
+  await new Promise(r => setTimeout(r, 300))
+  assert.strictEqual(hits, 1, 'a bad signature is not retried early')
+})
