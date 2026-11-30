@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "Tiada input imej",
   "modelNoVisionToast": "Model ini tidak dapat membaca imej secara terus. Imej akan diproses sebagai teks yang dikenal pasti (OCR).",
   "noModels": "Belum ada model. Log masuk ke akaun AI WorkDeck anda untuk menggunakan AI.",
+  "modelsLoading": "Memuatkan model…",
+  "modelsLoadFailed": "Senarai model tidak dapat dimuatkan. Semak sambungan anda dan cuba lagi.",
   "networkBasis": "Semakan rangkaian: {basis}",
   "modelPriceUnitCny": "Unit: CNY setiap 1M token, input / output",
   "modelPriceUnitUsd": "Unit: USD setiap 1M token, input / output",

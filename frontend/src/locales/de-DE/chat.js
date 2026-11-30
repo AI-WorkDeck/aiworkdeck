@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "Keine Bildeingabe",
   "modelNoVisionToast": "Dieses Modell kann Bilder nicht direkt lesen. Bilder werden als erkannter Text (OCR) verarbeitet.",
   "noModels": "Noch keine Modelle. Melden Sie sich bei Ihrem AI WorkDeck-Konto an, um KI zu nutzen.",
+  "modelsLoading": "Modelle werden geladen…",
+  "modelsLoadFailed": "Die Modellliste konnte nicht geladen werden. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "networkBasis": "Netzwerkprüfung: {basis}",
   "modelPriceUnitCny": "Einheit: CNY pro 1 Mio. Tokens, Eingabe / Ausgabe",
   "modelPriceUnitUsd": "Einheit: USD pro 1 Mio. Token, Eingabe / Ausgabe",

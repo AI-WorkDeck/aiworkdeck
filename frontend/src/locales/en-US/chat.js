@@ -157,6 +157,8 @@ export default {
   noVisionTag: 'No image input',
   modelNoVisionToast: 'This model cannot read images directly. Images will be processed as recognized text (OCR).',
   noModels: 'No models yet. Sign in to your AI WorkDeck account to use AI.',
+  modelsLoading: 'Loading models…',
+  modelsLoadFailed: 'Couldn\'t load the model list. Check your connection and try again.',
   networkBasis: 'Network check: {basis}',
   // Pricing (dev-board#853): two numbers per row; unit, basis and tier meaning live in the footnote
   modelPriceUnitCny: 'Unit: CNY per 1M tokens, input / output',

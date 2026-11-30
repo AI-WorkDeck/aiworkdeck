@@ -143,6 +143,8 @@ export default {
   "noVisionTag": "Görüntü girişi yok",
   "modelNoVisionToast": "Bu model görüntüleri doğrudan okuyamaz. Görüntüler tanınan metin (OCR) olarak işlenecek.",
   "noModels": "Henüz model yok. Yapay zekâyı kullanmak için AI WorkDeck hesabınızda oturum açın.",
+  "modelsLoading": "Modeller yükleniyor…",
+  "modelsLoadFailed": "Model listesi yüklenemedi. Bağlantınızı kontrol edip yeniden deneyin.",
   "networkBasis": "Ağ kontrolü: {basis}",
   "modelPriceUnitCny": "Birim: 1M token başına CNY, giriş / çıkış",
   "modelPriceUnitUsd": "Birim: 1 milyon token başına ABD doları, giriş / çıkış",

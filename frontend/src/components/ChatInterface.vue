@@ -562,7 +562,7 @@
                        <ModelSelectorDropdown v-if="showModelDropdown" placement="down"
                           :groups="modelGroups" :current-model-id="currentModelId"
                           :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                          @select="selectModel" />
+                          :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                     <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
@@ -899,7 +899,7 @@
                    <ModelSelectorDropdown v-if="showModelDropdown" placement="up"
                       :groups="modelGroups" :current-model-id="currentModelId"
                       :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                      @select="selectModel" />
+                      :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
                 </view>
                 <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                 <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
@@ -1103,6 +1103,7 @@ import { errorText } from '@/utils/errorToast.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
+import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
 import ChatTurnRail from './AgentMessage/ChatTurnRail.vue'
@@ -1775,6 +1776,8 @@ export default {
     // 这里曾经硬编码过 8 条，是「三份互不同步的事实来源」之一：前端写的 id 一旦
     // 不在白名单里，工厂会静默回落成默认模型——用户以为在用贵模型，实际不是。
     const availableModels = ref([])
+    // D38：清单为空时是哪种情况（'signin' / 'loading' / 'failed'），由 ModelSelectorDropdown 说清楚
+    const modelsState = ref('loading')
     const defaultModelId = ref('')
     // 网络区域判定依据（后端本机 JVM 信号判的，不是官网回传、也不是 navigator.language）：
     // 境内清单里不含国际档模型，这句人读的判据用来解释「国际模型为什么不见了」
@@ -1902,11 +1905,13 @@ export default {
     let aiRefreshDisposed = false
 
     const loadModelCatalog = async (generation) => {
+      if (!availableModels.value.length) modelsState.value = 'loading'
       try {
         // Mount/account/settings refreshes are passive; only an explicit AI action asks for login.
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
+        modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
         networkRegionBasis.value = res?.networkRegionBasis || ''
@@ -1960,6 +1965,8 @@ export default {
         // 拉不到目录不该让面板不可用：保留上次选择（可能为空），由发送时的后端校验兜底
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         console.warn('[ChatInterface] 加载模型目录失败:', e)
+        // D38：没登录才说「请登录」，已登录却拿不到就给「重试」
+        modelsState.value = modelsSignedOut(e) ? 'signin' : 'failed'
         const saved = readPersistedModelId()
         if (saved && !currentModelId.value) applyModelSelection(saved)
       }
@@ -5095,6 +5102,8 @@ export default {
        selectModel,
        showModelDropdown,
        modelGroups,
+       modelsState,
+       refreshChangedAiState,
        modelPriceDisplay,
        networkRegionBasis,
        currentModelVision,
