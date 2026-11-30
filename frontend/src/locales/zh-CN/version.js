@@ -274,6 +274,7 @@ export default {
   clientAccessRevoked: '已撤销，对方不能再进入这份案卷',
   removeColleagueConfirm: '把 {name} 移出这份案卷？对方这台电脑上的副本保留，但不能再取回或交稿。',
   largeFilesNeedBackupTitle: '交稿前要先开启文件云端备份',
+  largeFilesNeedBackupShareTitle: '放进团队案件库前要先开启文件云端备份',
   largeFilesNeedBackupBody: '这份案卷里有大文件或音视频，要先开启“文件云端备份”才能交稿。删掉这个文件也不行：已经保存的版本里还有它。',
   largeFilesEnableBackup: '开启文件云端备份',
   removedFromCaseFileBy: '你已不在这份案卷的参与人里（负责人：{owner}）',

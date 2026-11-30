@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Akses dibatalkan; mereka tidak lagi boleh membuka fail kes ini",
   "removeColleagueConfirm": "Keluarkan {name} daripada fail kes ini? Salinan pada komputer mereka kekal, tetapi mereka tidak lagi boleh menarik atau menghantar.",
   "largeFilesNeedBackupTitle": "Hidupkan sandaran fail awan untuk menghantar",
+  "largeFilesNeedBackupShareTitle": "Hidupkan sandaran fail awan untuk menambahkannya ke Perpustakaan Kes Pasukan",
   "largeFilesNeedBackupBody": "Fail kes ini mengandungi fail besar atau fail audio/video. Hidupkan sandaran fail awan sebelum menghantar. Memadam fail tidak membantu: versi yang disimpan masih mengandunginya.",
   "largeFilesEnableBackup": "Hidupkan sandaran fail awan",
   "removedFromCaseFileBy": "Anda bukan lagi ahli fail kes ini (pemilik: {owner})",

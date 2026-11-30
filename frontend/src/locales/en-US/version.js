@@ -273,6 +273,7 @@ export default {
   clientAccessRevoked: 'Access revoked; they can no longer open this case file',
   removeColleagueConfirm: 'Remove {name} from this case file? Their copy on their computer stays, but they can no longer pull or submit.',
   largeFilesNeedBackupTitle: 'Turn on cloud file backup to submit',
+  largeFilesNeedBackupShareTitle: 'Turn on cloud file backup to add this to the Team Case Library',
   largeFilesNeedBackupBody: 'This case file contains large or audio/video files. Turn on cloud file backup before submitting. Deleting the file won\'t help: saved versions still contain it.',
   largeFilesEnableBackup: 'Turn on cloud file backup',
   removedFromCaseFileBy: 'You\'re no longer a member of this case file (owner: {owner})',
