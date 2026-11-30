@@ -72,4 +72,40 @@ public final class OfficialCloudEndpoint {
             return false;
         }
     }
+
+    /**
+     * C49 (CEO 2026-11-30): is this library one of AI WorkDeck's own case servers (where large files are billed to
+     * the AWD account and need its backup consent)? Decided by the library URL alone (scheme, host, port), against
+     * the two official hosts and the configured {@code cloud.collab.base-url} (staging and private deployments point
+     * "official" there), whatever kind of connection reached it: a username/password connection to
+     * case.aiworkdeck.com is still official, so a "custom library" is never a billing bypass. Hosts are compared
+     * exactly (no suffix match: case.aiworkdeck.com.evil.test is custom). An unknown or unparsable URL counts as
+     * official, so doubt keeps the consent path.
+     */
+    public static boolean isOfficialCaseUrl(String url, String configuredBaseUrl) {
+        String origin = origin(url);
+        if (origin == null) return true;
+        // CEO guard (C49): our own case hosts are official whatever the scheme or port, so http:// or another port
+        // can't turn them into a "custom" library that skips AWD consent. Exact host match only (no suffix match).
+        String host = URI.create(url.trim()).getHost().toLowerCase(Locale.ROOT);
+        if (host.equals(URI.create(CN_OFFICIAL_BASE_URL).getHost()) || host.equals(URI.create(INTL_OFFICIAL_BASE_URL).getHost())) return true;
+        String configured = configuredBaseUrl == null || configuredBaseUrl.isBlank() ? null : origin(configuredBaseUrl);
+        return origin.equals(configured);
+    }
+
+    /** scheme://host:port, lower-cased, default port filled in; null when it isn't an absolute http(s) URL. */
+    private static String origin(String url) {
+        if (url == null || url.isBlank()) return null;
+        try {
+            URI u = URI.create(url.trim());
+            String scheme = u.getScheme(), host = u.getHost();
+            if (scheme == null || host == null) return null;
+            scheme = scheme.toLowerCase(Locale.ROOT);
+            if (!scheme.equals("https") && !scheme.equals("http")) return null;
+            int port = u.getPort() != -1 ? u.getPort() : scheme.equals("https") ? 443 : 80;
+            return scheme + "://" + host.toLowerCase(Locale.ROOT) + ":" + port;
+        } catch (Exception e) {
+            return null;
+        }
+    }
 }
