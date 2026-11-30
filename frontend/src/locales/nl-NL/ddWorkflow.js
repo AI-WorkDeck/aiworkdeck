@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Projecten waaraan u deelneemt blijven op dit tabblad staan. U kunt de rest van AI WorkDeck gewoon blijven gebruiken.",
     "stepConnectTitle": "1. Verbinden met een toegangscode",
     "stepConnectDesc": "Gebruik de code van uw advocaat om verbinding te maken met het uitgenodigde project zonder uw hoofdaccount of lokale bestanden te wijzigen.",
+    "stepConnectDescPortal": "Voer de toegangscode van uw advocaat in om de lijst met voor te bereiden stukken te zien.",
     "stepSubmitTitle": "2. Uploaden aan de hand van checklist & voorbeelden",
     "stepSubmitDesc": "Bekijk elke vereiste en elk referentievoorbeeld en upload vervolgens bestanden, maak foto's of dien een toelichting in.",
     "stepTrackTitle": "3. Controles & feedback van advocaat volgen",

@@ -291,6 +291,7 @@ import { getInitial } from '@/utils/textInitial.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage } from '@/utils/cloudShare.js'
+import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 import { requireAccount, accountLoginOpen } from '@/utils/requireAccount.js'
 import { readLocalMode } from '@/services/accountProfile.js'
 import LibraryConnectionList from '@/components/collab/LibraryConnectionList.vue'
@@ -327,6 +328,11 @@ export default {
     inviterName: {
       type: String,
       default: ''
+    },
+    // C45: 「邀请客户」 opens on the 客户 tab ('CLIENT'); everything else on 所里同事
+    initialTab: {
+      type: String,
+      default: 'MEMBER'
     }
   },
   emits: ['update:visible', 'close', 'success'],
@@ -439,10 +445,16 @@ export default {
     }
   },
   watch: {
+    showClientTab(val) {
+      if (val && this._wantClientTab) { this.activeTab = 'CLIENT'; this._wantClientTab = false }
+    },
     visible(val) {
       if (val) {
         // Reset state on open
         this.activeTab = 'MEMBER'
+        // C45: the 客户 tab only exists once the track is known; switch to it then (see the showClientTab watcher)
+        this._wantClientTab = this.initialTab === 'CLIENT'
+        if (this._wantClientTab && this.showClientTab) { this.activeTab = 'CLIENT'; this._wantClientTab = false }
         this.identifier = ''
         this.role = 'PARTICIPANT'
         this.clientName = ''
@@ -575,6 +587,8 @@ export default {
         await this.resolveTrackState({ forceFetch: true })
       } catch (e) {
         this.reconnectNeeded = needsCloudReconnect(e)
+        // C41: large/AV files with backup off: the lasting dialog with the switch (this dialog closes first)
+        if (!this.reconnectNeeded && showLargeFileBackupBlock(e, (k) => this.$t(k), null, { share: true, beforeOpen: () => this.close() })) return
         this.errorMessage = this.reconnectNeeded
           ? reconnectRequiredMessage(e, this.reconnectAttempted, (k) => this.$t(k))
           : (e && e.message) || this.$t('version.shareToLibraryFailed')

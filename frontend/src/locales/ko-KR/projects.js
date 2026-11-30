@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "계정의 프로젝트",
   "catalogRefresh": "새로고침",
-  "catalogAllLocal": "계정 프로젝트가 이 기기에 있습니다. 다른 기기와 동기화하려면 계정을 연결하세요.",
+  "catalogAllLocal": "계정의 모든 프로젝트가 이 기기에 있습니다. 다른 컴퓨터에 있는 프로젝트는 여기에 자동으로 표시됩니다.",
   "otherDevicesSignIn": "로그인",
   "otherDevicesSignedOut": "로그인하면 다른 컴퓨터와 휴대폰의 프로젝트를 볼 수 있습니다.",
   "otherDevicesTitle": "다른 기기의 프로젝트",

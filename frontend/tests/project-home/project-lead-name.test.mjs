@@ -13,7 +13,9 @@ const end = page.indexOf('\n    },', start)
 const projectLeadName = new Function('return {' + page.slice(start, end + 6) + '}')().projectLeadName
 
 test('C6: header names the case owner, not the local user who pulled it', () => {
-  assert.match(page, /\$t\('workbench\.managerLabel', \{ name: projectLeadName \|\| \$t\('workbench\.me'\) \}\)/)
+  // C43 follow-up: the header renders leadParts (label and name split from workbench.managerLabel)
+  assert.match(page, /const name = this\.projectLeadName \|\| this\.\$t\('workbench\.me'\)/)
+  assert.match(page, /this\.\$t\('workbench\.managerLabel', \{ name: mark \}\)/)
   // colleague's machine: locally the clone made them OWNER; the team library says the partner owns it
   const local = [{ id: 1, username: 'lu', displayName: '陆知微', role: 'OWNER', accountId: 'acc-lu' }]
   const cloud = [{ id: 7, username: 'shen', displayName: '沈律师', role: 'OWNER', accountId: 'acc-shen' },

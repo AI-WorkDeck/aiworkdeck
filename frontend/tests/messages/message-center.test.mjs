@@ -105,7 +105,9 @@ test('late target response after account change cannot navigate into old busines
  const late=deferred(),notice={id:'notice:one',title:'旧账号通知',actionState:'pending',target:{kind:'im',conversationId:'c1'}};const f=await mount(t,{notices:[notice],override:a=>a==='target'?late.promise:undefined});f.vm.changeCategory('notifications');await f.vm.selectItem(f.vm.notifications[0]);const opening=f.vm.openNotice();f.state.notices=[];f.accountChanged();await tick();late.resolve(notice.target);await opening;assert.equal(f.targets.length,0)
 })
 test('unavailable cloud account can still display real invited-source conversations and actionable status',async t=>{
- const f=await mount(t,{override:(a,p)=>a==='list'?{conversations:[conv({sourceId:'dd-client',connectionId:'connection'})],notifications:[],cloudStatus:'unavailable',cloudError:'请连接云端账号'}:p.action==='self'||p.action==='agentScopes'?Promise.reject(new Error('请连接云端账号')):undefined});assert.match(f.host.textContent,/测试项目群/);assert.match(f.host.textContent,/请连接云端账号/)
+ const f=await mount(t,{override:(a,p)=>a==='list'?{conversations:[conv({sourceId:'dd-client',connectionId:'connection'})],notifications:[],cloudStatus:'unavailable',cloudError:'请连接云端账号'}:p.action==='self'||p.action==='agentScopes'?Promise.reject(new Error('请连接云端账号')):undefined});assert.match(f.host.textContent,/测试项目群/)
+ // C17-4: a client (only invited-source conversations, IM refused) is not asked to connect an account it doesn't have
+ assert.doesNotMatch(f.host.textContent,/请连接云端账号/)
 })
 test('targets discard arbitrary scripts and keep DD remote identifiers separate from local navigation',()=>{
  assert.equal(normalizeMessageTarget({kind:'plugin',pluginId:'evil',view:'inbox',recordId:'1',url:'javascript:evil()'}),null)

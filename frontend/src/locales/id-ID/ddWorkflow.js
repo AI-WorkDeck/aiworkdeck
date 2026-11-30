@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "Proyek yang diikuti tetap berada di tab ini. Anda dapat terus menggunakan fitur AI WorkDeck lainnya.",
     "stepConnectTitle": "1. Hubungkan dengan kode akses",
     "stepConnectDesc": "Gunakan kode dari pengacara Anda untuk menghubungkan proyek undangan tanpa mengubah akun utama atau berkas lokal Anda.",
+    "stepConnectDescPortal": "Masukkan kode akses dari pengacara Anda untuk melihat daftar dokumen yang perlu disiapkan.",
     "stepSubmitTitle": "2. Unggah sesuai daftar periksa & contoh",
     "stepSubmitDesc": "Tinjau setiap persyaratan dan contoh referensi, lalu unggah berkas, ambil foto, atau kirimkan penjelasan.",
     "stepTrackTitle": "3. Pantau pemeriksaan & umpan balik pengacara",

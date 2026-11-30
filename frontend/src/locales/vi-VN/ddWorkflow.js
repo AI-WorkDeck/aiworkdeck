@@ -185,6 +185,7 @@ export default {
     "personalWorkspaceHint": "Các dự án đã tham gia sẽ được giữ trong thẻ này. Bạn vẫn có thể tiếp tục sử dụng các tính năng khác của AI WorkDeck.",
     "stepConnectTitle": "1. Kết nối bằng mã truy cập",
     "stepConnectDesc": "Sử dụng mã từ luật sư để kết nối dự án được mời mà không làm thay đổi tài khoản chính hay các tệp cục bộ của bạn.",
+    "stepConnectDescPortal": "Nhập mã truy cập từ luật sư của bạn để xem danh sách tài liệu cần chuẩn bị.",
     "stepSubmitTitle": "2. Tải lên theo danh mục & mẫu tham khảo",
     "stepSubmitDesc": "Xem từng yêu cầu và mẫu tham khảo, sau đó tải tệp lên, chụp ảnh hoặc gửi giải trình.",
     "stepTrackTitle": "3. Theo dõi kiểm tra & phản hồi từ luật sư",

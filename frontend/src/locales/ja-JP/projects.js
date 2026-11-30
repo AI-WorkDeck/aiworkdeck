@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "アカウント内のプロジェクト",
   "catalogRefresh": "更新",
-  "catalogAllLocal": "アカウントのプロジェクトはこのデバイス上にあります。アカウントを接続すると他のデバイスと同期できます。",
+  "catalogAllLocal": "アカウントのプロジェクトはすべてこのデバイスにあります。ほかのパソコンにあるプロジェクトはここに自動的に表示されます。",
   "otherDevicesSignIn": "サインイン",
   "otherDevicesSignedOut": "サインインすると、他のパソコンやスマートフォンのプロジェクトを表示できます。",
   "otherDevicesTitle": "他のデバイスのプロジェクト",

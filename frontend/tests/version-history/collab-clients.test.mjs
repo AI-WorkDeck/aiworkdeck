@@ -54,7 +54,8 @@ test('C16: the list is re-read every time the tab opens, and revoke removes the 
 test('C16: the overview counts the shared list (lawyers + clients); the client pane links to this case\'s clients', () => {
   assert.match(page, /:shared-member-count="collabLinked && projectMembers && projectMembers\.length \? projectMembers\.length : null"/)
   assert.match(home, /statsShown\(\) \{\s*return this\.sharedMemberCount == null \? this\.stats : \{ \.\.\.this\.stats, memberCount: this\.sharedMemberCount \}/)
-  assert.match(page, /@click\.stop="openCollab\('people'\)"/)
+  // C45: with no client yet it opens the invite dialog on 客户 (案件参与人 can't issue a code)
+  assert.match(page, /@click\.stop="projectClientCount \? openCollab\('people'\) : openInviteClient\(\)"/)
   const count = fn(page, 'projectClientCount')
   assert.equal(count.call({ projectMembers: members }), 2)
 })

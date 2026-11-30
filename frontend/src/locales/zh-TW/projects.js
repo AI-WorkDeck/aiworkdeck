@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "帳戶中的專案",
   "catalogRefresh": "重新整理",
-  "catalogAllLocal": "帳戶專案已在本機，連線帳戶後自動同步其他裝置目錄。",
+  "catalogAllLocal": "帳戶裡的專案都已在本機；你在其他電腦上的專案會自動出現在這裡。",
   "otherDevicesSignIn": "登入",
   "otherDevicesSignedOut": "登入後可查看你在其他電腦和手機上的專案。",
   "otherDevicesTitle": "其他裝置上的專案",

@@ -25,7 +25,6 @@ import static org.mockito.Mockito.*;
 class TurnCostServiceTest {
 
     private HttpServer server;
-    private String openRouterBase = "https://openrouter.invalid/api/v1";
     private final List<String> seen = new CopyOnWriteArrayList<>();
 
     @AfterEach
@@ -49,9 +48,7 @@ class TurnCostServiceTest {
         when(channel.resolveFor(7L)).thenReturn(resolved);
         AccountService account = mock(AccountService.class);
         when(account.platformAiBaseUrl()).thenReturn(base);
-        com.checkba.config.AiModelProperties props = new com.checkba.config.AiModelProperties();
-        props.getOpenRouter().setBaseUrl(openRouterBase);
-        return new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper(), props);
+        return new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
     }
 
     private static PlatformAiKeyService.Resolved bailian() {
@@ -90,42 +87,119 @@ class TurnCostServiceTest {
         assertEquals(1, seen.size(), "only the platform-channel lookup reached the site");
     }
 
+    /** Q24 rev 3: the intl footer never shows OpenRouter's total_cost (provider price, no margin); D36 wires the site's charge. */
     @Test
-    void internationalTurnSumsOpenRouterGenerations(@TempDir Path dir) throws Exception {
+    void internationalTurnNeverShowsTheProviderPrice(@TempDir Path dir) throws Exception {
         String run = "1b6c2f1e-1111-4222-8333-944455556666";
         String tag = new InstallIdentityService(dir.toString()).turnTag("conv-intl", run);
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/api/v1/generation", ex -> {
-            String q = ex.getRequestURI().getQuery();
-            seen.add(q + " " + ex.getRequestHeaders().getFirst("Authorization"));
-            String body = q.endsWith("gen-a") ? "{\"data\":{\"id\":\"gen-a\",\"total_cost\":0.0012}}"
-                    : q.endsWith("gen-b") ? "{\"data\":{\"id\":\"gen-b\",\"total_cost\":0.0101}}" : "{}";
-            int status = q.endsWith("gen-c") ? 404 : 200;
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            ex.sendResponseHeaders(status, bytes.length);
+            seen.add(ex.getRequestURI().getQuery());
+            byte[] bytes = "{\"data\":{\"id\":\"gen-a\",\"total_cost\":0.0012}}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
             ex.getResponseBody().write(bytes);
             ex.close();
         });
         server.start();
-        openRouterBase = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
         PlatformAiKeyService.Resolved intl = new PlatformAiKeyService.Resolved("sk-or-synthetic", "fp", null);
         TurnGenerations.record(tag, "gen-a");
-        TurnGenerations.record(tag, "gen-b");
-        TurnGenerations.record(tag, "gen-a");          // duplicates count once
         Map<String, Object> out = service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run);
+        assertEquals(false, out.get("available"), "every generation readable, still no provider price");
+        assertTrue(seen.isEmpty(), "the provider is not asked for prices");
+    }
+
+    // ==================== D36: intl charged amount via the site (W21-post) ====================
+
+    /** Fake site: POST /api/account/ai/v1/generations (status per call) + GET /api/account/ai/turn-cost (fixed body). */
+    private String site(java.util.function.IntSupplier postStatus, String turnCostBody, List<String> posts) throws Exception {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/api/account/ai/v1/generations", ex -> {
+            posts.add(ex.getRequestHeaders().getFirst("Authorization") + " " + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            ex.sendResponseHeaders(postStatus.getAsInt(), -1);
+            ex.close();
+        });
+        server.createContext("/api/account/ai/turn-cost", ex -> {
+            seen.add(ex.getRequestURI().getQuery() + " " + ex.getRequestHeaders().getFirst("Authorization"));
+            byte[] bytes = turnCostBody.getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+        return "http://127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    private TurnCostService intlService(String siteBase, Path dir) {
+        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        when(channel.resolveFor(7L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-synthetic", "fp", null));
+        AccountService account = mock(AccountService.class);
+        when(account.connectionSnapshot()).thenReturn(new AccountService.ConnectionSnapshot(siteBase, "awdk_synthetic", "fp", 1));
+        return new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
+    }
+
+    private static final String RUN = "2c7d3f2a-2222-4333-8444-a55566667777";
+
+    @Test
+    void intlReportsIdsInBatchesWithTheAccountKeyThenShowsTheSiteCharge(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36", RUN);
+        for (int i = 0; i < 60; i++) TurnGenerations.record(tag, "gen-d36-" + i);
+        List<String> posts = new CopyOnWriteArrayList<>();
+        String base = site(() -> 202, "{\"code\":0,\"data\":{\"micros\":4250,\"cents\":0,\"currency\":\"USD\",\"calls\":60,\"pending\":0,\"rejected\":0}}", posts);
+        TurnCostService svc = intlService(base, dir);
+        Map<String, Object> out = svc.turnCost(7L, "conv-d36", RUN);
         assertEquals(true, out.get("available"));
-        assertEquals("USD", out.get("currency"));
-        assertEquals(11300L, out.get("micros"));
+        assertEquals(4250L, out.get("micros"), "the site's charged micros, not a provider price");
         assertEquals(0, out.get("pending"));
-        assertEquals(2, out.get("calls"));
-        assertTrue(seen.stream().allMatch(x -> x.endsWith("Bearer sk-or-synthetic")));
-        TurnGenerations.record(tag, "gen-c");          // not yet available at OpenRouter
-        assertEquals(1, service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run).get("pending"));
-        PlatformTurnScope.run(tag, () -> TurnGenerations.NON_STREAMED.onResponse(   // an aux call without a generation id
+        assertEquals(2, posts.size(), "60 ids → batches of 50 + 10");
+        assertTrue(posts.stream().allMatch(p -> p.startsWith("Bearer awdk_synthetic ") && p.contains("\"turnTag\":\"" + tag + "\"")));
+        assertTrue(seen.stream().allMatch(x -> x.equals("tag=" + tag + " Bearer awdk_synthetic")));
+        svc.turnCost(7L, "conv-d36", RUN);
+        assertEquals(2, posts.size(), "accepted ids are not re-posted on the next poll");
+    }
+
+    @Test
+    void intlFlagOffRejectedOrMismatchedCountsNeverShowAFigure(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36b", RUN);
+        TurnGenerations.record(tag, "gen-b1");
+        TurnGenerations.record(tag, "gen-b2");
+        List<String> posts = new CopyOnWriteArrayList<>();
+        assertEquals(false, intlService(site(() -> 404, "{}", posts), dir).turnCost(7L, "conv-d36b", RUN).get("available"), "404 = settlement off");
+        stop();
+        assertEquals(false, intlService(site(() -> 202, "{\"code\":0,\"data\":{\"micros\":100,\"currency\":\"USD\",\"calls\":2,\"pending\":0,\"rejected\":1}}", posts), dir)
+                .turnCost(7L, "conv-d36b", RUN).get("available"), "a rejected id → no figure");
+        stop();
+        Map<String, Object> fewer = intlService(site(() -> 202, "{\"code\":0,\"data\":{\"micros\":100,\"currency\":\"USD\",\"calls\":1,\"pending\":0,\"rejected\":0}}", posts), dir)
+                .turnCost(7L, "conv-d36b", RUN);
+        assertEquals(1, fewer.get("pending"), "the site has fewer calls than we hold → still settling");
+    }
+
+    @Test
+    void intlBusySiteKeepsSettlingAndRetriesOnTheNextPoll(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36c", RUN);
+        TurnGenerations.record(tag, "gen-c1");
+        List<String> posts = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger n = new java.util.concurrent.atomic.AtomicInteger();
+        String base = site(() -> n.getAndIncrement() == 0 ? 429 : 202,
+                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":1,\"pending\":0,\"rejected\":0}}", posts);
+        TurnCostService svc = intlService(base, dir);
+        Map<String, Object> first = svc.turnCost(7L, "conv-d36c", RUN);
+        assertEquals(true, first.get("available"));
+        assertEquals(1, first.get("pending"));
+        assertEquals(900L, svc.turnCost(7L, "conv-d36c", RUN).get("micros"));
+        assertEquals(2, posts.size());
+    }
+
+    @Test
+    void intlTurnWithAnIdlessCallIsNotReported(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36d", RUN);
+        TurnGenerations.record(tag, "gen-d1");
+        PlatformTurnScope.run(tag, () -> TurnGenerations.NON_STREAMED.onResponse(
                 new dev.langchain4j.model.chat.listener.ChatModelResponseContext(
                         new dev.langchain4j.model.chat.listener.ChatModelResponse(null, "m", null, null, null),
                         new dev.langchain4j.model.chat.listener.ChatModelRequest("m", null, null, null, java.util.List.of(), null),
                         Map.of())));
-        assertEquals(false, service("http://unused/api/account/ai/v1", intl, dir).turnCost(7L, "conv-intl", run).get("available"));
+        List<String> posts = new CopyOnWriteArrayList<>();
+        assertEquals(false, intlService(site(() -> 202, "{}", posts), dir).turnCost(7L, "conv-d36d", RUN).get("available"));
+        assertTrue(posts.isEmpty(), "an incomplete turn reports nothing (no partial report)");
     }
 }

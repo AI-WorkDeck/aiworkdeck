@@ -4,7 +4,7 @@
 export default {
   accountCatalog: "账户中的项目",
   catalogRefresh: '刷新',
-  catalogAllLocal: '账户项目已在本机，连接账户后自动同步其他设备目录。',
+  catalogAllLocal: '账户里的项目都已在本机；你在其他电脑上的项目会自动出现在这里。',
   otherDevicesSignIn: "登录",
   otherDevicesSignedOut: "登录后可查看你在其他电脑和手机上的项目。",
   otherDevicesTitle: "其他设备上的项目",

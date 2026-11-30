@@ -68,11 +68,17 @@ function targetText(t, event) {
  * @param {Object} event 一条 collab event
  * @param {Object} ctx   { selfUserId, selfTokenId, roleLabel }
  */
+// C44: the share's first upload lands on an empty library (fromSha all zeros). It is part of 放进案件库, not a 交稿.
+function isFirstUpload(event) {
+  return s(event && event.kind).toUpperCase() === 'PUSH' && /^0+$/.test(s(event && event.fromSha))
+}
+
 export function eventRowText(t, event, ctx = {}) {
   const who = actorText(t, event, ctx)
   const kind = s(event && event.kind).toUpperCase()
   switch (kind) {
     case 'PUSH': {
+      if (isFirstUpload(event)) return t('version.eventShared', { who })
       const n = Number(event.commitCount) || 0
       return n > 0
         ? t('version.eventPushedWithCount', { who, count: n })
@@ -105,8 +111,12 @@ export function mergeHistoryRows(entries, events) {
     if (!e || !e.sha) continue
     rows.push({ kind: 'version', key: e.sha, at: timeOf(e.when), entry: e })
   }
-  for (const ev of Array.isArray(events) ? events : []) {
+  const list = Array.isArray(events) ? events : []
+  // C44: beside a SHARED row the share's first upload would read 「你 交了稿 · 1 版」 though nobody pressed 交稿
+  const shared = list.some((ev) => ev && s(ev.kind).toUpperCase() === 'SHARED')
+  for (const ev of list) {
     if (!ev || ev.id == null) continue
+    if (shared && isFirstUpload(ev)) continue
     rows.push({ kind: 'event', key: `ev-${ev.id}`, at: timeOf(ev.createdAt), event: ev })
   }
   // 同一时刻时版本行排在事件行前面：事件（「交了稿 · 2 版」）是对刚刚那几版的旁白，

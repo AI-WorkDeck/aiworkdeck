@@ -185,6 +185,7 @@ export default {
     "personalWorkspaceHint": "專案加入後保留在這個標籤頁，您仍可使用 AI WorkDeck 的其他功能。",
     "stepConnectTitle": "1. 輸入存取碼連線",
     "stepConnectDesc": "使用律師傳送的存取碼建立受邀專案連線，不影響目前工作台帳號與本地資料。",
+    "stepConnectDescPortal": "輸入律師傳送的存取碼，即可查看需要準備的材料清單。",
     "stepSubmitTitle": "2. 對照清單與示例上傳",
     "stepSubmitDesc": "逐項檢視材料要求與參考示例，支援拖曳上傳多份檔案、拍照或填寫無法提供說明。",
     "stepTrackTitle": "3. 跟進核驗與複核回饋",

@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "Dự án trong tài khoản của bạn",
   "catalogRefresh": "Làm mới",
-  "catalogAllLocal": "Dự án tài khoản nằm trên thiết bị này. Kết nối tài khoản để đồng bộ với các thiết bị khác.",
+  "catalogAllLocal": "Mọi dự án trong tài khoản của bạn đều đã ở trên thiết bị này. Dự án trên các máy tính khác của bạn sẽ tự động xuất hiện tại đây.",
   "otherDevicesSignIn": "Đăng nhập",
   "otherDevicesSignedOut": "Đăng nhập để xem các dự án từ máy tính khác và điện thoại của bạn.",
   "otherDevicesTitle": "Dự án trên các thiết bị khác của bạn",

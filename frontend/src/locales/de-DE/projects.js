@@ -4,7 +4,7 @@
 export default {
   "accountCatalog": "Projekte in Ihrem Konto",
   "catalogRefresh": "Aktualisieren",
-  "catalogAllLocal": "Kontoprojekte befinden sich auf diesem Gerät. Verbinden Sie Ihr Konto, um andere Geräte zu synchronisieren.",
+  "catalogAllLocal": "Alle Projekte Ihres Kontos sind auf diesem Gerät. Projekte auf Ihren anderen Computern erscheinen hier automatisch.",
   "otherDevicesSignIn": "Anmelden",
   "otherDevicesSignedOut": "Melden Sie sich an, um Projekte von Ihren anderen Computern und Ihrem Smartphone zu sehen.",
   "otherDevicesTitle": "Projekte auf Ihren anderen Geräten",

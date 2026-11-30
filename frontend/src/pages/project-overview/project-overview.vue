@@ -97,16 +97,21 @@
             </view>
           </view>
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
-            <text v-if="!soloLocalProject" class="meta-item">{{ $t('workbench.managerLabel', { name: projectLeadName || $t('workbench.me') }) }}</text>
+            <!-- C43 follow-up: name first in the DOM, laid out row-reverse + wrap in a one-line box, so when room runs out
+                 the 「负责人：」 label wraps onto the hidden line and the name stays (never 「负责人：…」) -->
+            <view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts.full">
+              <text class="meta-lead-name">{{ leadParts.name }}</text>
+              <text class="meta-lead-label">{{ leadParts.label }}</text>
+            </view>
 
             <block v-if="project.listedCompanyName && project.listedCompanyName !== '-'">
                 <text class="meta-divider">|</text>
-                <text class="meta-item">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
+                <text class="meta-item" :title="$t('workbench.listedCompanyLabel', { name: project.listedCompanyName })">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
             </block>
 
             <block v-if="project.createdAt">
                 <text class="meta-divider">|</text>
-                <text class="meta-item">{{ $t('workbench.createdAtLabel', { time: formatTime(project.createdAt) }) }}</text>
+                <text class="meta-item" :title="$t('workbench.createdAtLabel', { time: formatTime(project.createdAt) })">{{ $t('workbench.createdAtLabel', { time: formatTime(project.createdAt) }) }}</text>
             </block>
           </view>
         </view>
@@ -573,6 +578,8 @@
         :cloud="collabCloud"
         :project-name="project.name || ''"
         :inviter-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
+        :initial-tab="inviteInitialTab"
+        @update:visible="(v) => { if (!v) inviteInitialTab = 'MEMBER' }"
         @success="onInviteMemberSuccess"
       />
 
@@ -593,6 +600,7 @@
         @submit-guide="openSubmitGuide"
         @queued="onSubmitQueuedOffline"
         @collab-help="openCollabHelp"
+        @members-changed="loadProjectMembers"
       />
 
       <!-- 交稿引导（dev-board#645）：三处交稿入口共用这一个实例。三份各自判断必然
@@ -788,7 +796,8 @@
             </component>
             <text class="dd-client-nav-hint">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
             <!-- C16：在自己的案卷里，这里还要能看到并管理这份案卷的客户（上面那一项是「我作为客户受邀的项目」） -->
-            <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="openCollab('people')">
+            <!-- C45: with no client yet, 案件参与人 has nowhere to issue a code; open the invite dialog on 客户 instead -->
+            <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="projectClientCount ? openCollab('people') : openInviteClient()">
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.thisCaseClients', { count: projectClientCount }) }}</text>
               <text aria-hidden="true">›</text>
             </component>
@@ -1329,7 +1338,7 @@
                       :can-write="canWriteProject"
                       @changed="onDdRequestChanged"
                       @deleted="onDdRequestDeleted"
-                      @invite-client="showInviteModal = true"
+                      @invite-client="openInviteClient"
                       @reload-files="onVersionReloadFiles"
                       @open-file="openFile"
                     />
@@ -1620,7 +1629,7 @@
                       :can-write="canWriteProject"
                       @changed="onDdRequestChanged"
                       @deleted="onDdRequestDeleted"
-                      @invite-client="showInviteModal = true"
+                      @invite-client="openInviteClient"
                       @reload-files="onVersionReloadFiles"
                       @open-file="openFile"
                     />
@@ -3072,6 +3081,7 @@ export default {
 
       // Invite Modal (Refactored)
       showInviteModal: false,
+      inviteInitialTab: 'MEMBER', // C45: 'CLIENT' when opened from 「邀请客户」
       messageCenterUnread: null,
       messageCenterBadgePartial: false,
       ddClientUnread: 0,
@@ -3297,6 +3307,19 @@ export default {
       return JSON.stringify(this.currentTabSnapshot())
     },
     // 单人本机项目（dev-board#1026 C22）：负责人只能是本机用户自己，那一行不显示
+    headerFitKey() {
+      return [this.collabLinked, this.collabStateText, this.leadParts.full, this.project && this.project.listedCompanyName,
+        this.project && this.project.createdAt, this.isCompactLayout, this.soloLocalProject].join('|')
+    },
+    // C43 follow-up: 「负责人：{name}」 split around the name, so the label can give way before the name does
+    leadParts() {
+      const name = this.projectLeadName || this.$t('workbench.me')
+      const mark = '\u2063'
+      const tpl = this.$t('workbench.managerLabel', { name: mark })
+      const at = tpl.indexOf(mark)
+      if (at < 0) return { label: '', name, full: this.$t('workbench.managerLabel', { name }) }
+      return { label: tpl.slice(0, at), name: name + tpl.slice(at + mark.length), full: tpl.replace(mark, name) }
+    },
     soloLocalProject() {
       return isSoloLocalProject({
         localMode: this.localMode,
@@ -4903,6 +4926,8 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    // C43 follow-up 2: header content changed (sync state, lead, meta): refit the chip floor
+    headerFitKey() { this.$nextTick(() => this.fitHeaderChip()) },
     // 证据标签默认组跟着项目类型走（教程反馈 77）。
     'project.projectType': { immediate: true, handler(type) { setEvidenceProjectType(type) } },
     // AI 面板「历史」下拉：开着时 Esc 收起（与点遮罩同效）
@@ -5792,6 +5817,11 @@ export default {
       if (this._collabPollTimer) { clearInterval(this._collabPollTimer); this._collabPollTimer = null }
       if (typeof this.stopCollabFreshness === 'function') this.stopCollabFreshness()
     },
+    // C45: 「邀请客户」 and an empty 「这份案卷的客户（0）」 land on the invite dialog's 客户 tab
+    openInviteClient() {
+      this.inviteInitialTab = 'CLIENT'
+      this.showInviteModal = true
+    },
     openCollab(tab) {
       this.collabInitialTab = typeof tab === 'string' ? tab : 'casefile'
       this.collabDialogVisible = true
@@ -6653,8 +6683,52 @@ export default {
       const total = (this.LEFT_SIDEBAR_PLUGINS || []).length
       this.railFitCount = fit >= total ? Infinity : Math.max(1, fit)
     },
+    // C43 follow-up 2: give-way steps for the header, each measured in turn (inline styles: Vue never patches them):
+    // 1. the collab chip at its CSS floor (readable sync state), 上市公司 / 创建时间 shrink into the rest;
+    // 2. if the lead's 「负责人：」 label still drops, those two (and the dividers) go;
+    // 3. if it still drops, the chip gives up its floor, only as far as needed (the meta doesn't shrink);
+    // 4. only if the row then overflows does the meta shrink again: the label wraps away, then the name ellipsises.
+    // Every call starts from step 1, so widening the window brings things back.
+    fitHeaderChip() {
+      const info = this.$el && this.$el.querySelector && this.$el.querySelector('.project-info')
+      if (!info) return
+      const row = info.querySelector('.project-title-row')
+      const chip = info.querySelector('.collab-chip')
+      const meta = info.querySelector('.project-meta')
+      const lead = meta && meta.querySelector('.meta-lead')
+      const label = lead && lead.querySelector('.meta-lead-label')
+      const others = meta ? Array.from(meta.querySelectorAll('.meta-item:not(.meta-lead), .meta-divider')) : []
+      if (chip) chip.style.minWidth = ''
+      if (row) row.style.minWidth = ''
+      if (meta) meta.style.flexShrink = ''
+      others.forEach((e) => { e.style.display = '' })
+      // Chromium counts the chip's content-box floor without its padding/border in the row's minimum, so the row
+      // shrank 22 px under the chip and the chip covered 「负」 of 「负责人」: pin the row's floor explicitly
+      if (row && chip) {
+        const cs = getComputedStyle(chip)
+        const px = (v) => parseFloat(v) || 0
+        const chipFloor = px(cs.minWidth) + px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth)
+        const kids = Array.from(row.children).filter((k) => k.getClientRects().length && getComputedStyle(k).position !== 'absolute')
+        const sum = kids.reduce((w, k) => w + (k === chip ? chipFloor : k.getBoundingClientRect().width), 0)
+        row.style.minWidth = Math.ceil(sum + px(getComputedStyle(row).columnGap) * Math.max(0, kids.length - 1)) + 'px'
+      }
+      if (!label || !lead.offsetParent) return // no lead shown, or compact mode (meta hidden)
+      const dropped = () => {
+        const box = lead.getBoundingClientRect()
+        const at = label.getBoundingClientRect()
+        return at.width === 0 || at.top >= box.bottom - 1
+      }
+      if (!dropped()) return
+      others.forEach((e) => { e.style.display = 'none' })
+      if (!dropped() || !chip) return
+      chip.style.minWidth = '0px'
+      if (row) row.style.minWidth = ''
+      meta.style.flexShrink = '0'
+      if (info.scrollWidth > info.clientWidth + 1) meta.style.flexShrink = ''
+    },
     handleResponsiveResize() {
       if (typeof window === 'undefined') return
+      this.$nextTick(() => this.fitHeaderChip())
       const viewportWidth = window.innerWidth || 1920
       const compact = viewportWidth <= 1360
       this.isCompactLayout = compact
