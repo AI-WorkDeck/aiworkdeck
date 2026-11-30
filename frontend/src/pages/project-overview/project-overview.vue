@@ -5745,6 +5745,13 @@ export default {
         // 成员名单只在已知「放进了案件库」时才并入云端参与人；协作状态落地前跑完的那次只拿到
         // 本机名单，这里得知已关联时补读一次，否则要等下次重载才看得到同事（J11）
         if (this._membersMissingCloud && this.collabCloud && this.collabCloud.linked) this.loadProjectMembers()
+        // C48: the library's member list changed (e.g. a client joined through the portal): re-read it so
+        // 「这份案卷的客户（N）」 follows. Only on a change, so the 30 s check costs no extra request.
+        const membersVersion = this.collabCloud && this.collabCloud.membersVersion
+        if (membersVersion) {
+          if (this._collabMembersVersion && membersVersion !== this._collabMembersVersion) this.loadProjectMembers()
+          this._collabMembersVersion = membersVersion
+        }
         if (online) { this.collabCheckedAt = Date.now(); this.collabNow = this.collabCheckedAt }
         // C5: unreachable library -> the 30 s poll backs off (see startCollabPolling)
         if (online) this._collabPollFailures = this.collabCloud && this.collabCloud.offline ? (this._collabPollFailures || 0) + 1 : 0
