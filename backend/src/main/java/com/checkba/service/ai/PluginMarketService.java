@@ -126,8 +126,10 @@ public class PluginMarketService {
         private String authorDisplayName;
         private List<String> permissions = new ArrayList<>();
         private List<Map<String, Object>> tools = new ArrayList<>();
-        /** 注册表多语言块（X47）：目前只用 i18n['zh-hant'] 的 name/description */
+        /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description */
         private Map<String, Object> i18n;
+        /** W40：插件内容（提示词/模板）只有中文时注册表给 "zh"，英文界面标「仅中文内容」 */
+        private String contentLanguage;
         private Long size;
         private Integer downloads;
         private String publishedAt;
@@ -177,6 +179,17 @@ public class PluginMarketService {
             if (view.getId() != null) {
                 view.setName(pluginService.localizeListing(view.getId(), view.getName(), view.getId()));
                 view.setDescription(pluginService.localizeListing(view.getId(), view.getDescription(), ""));
+                // W40: registry English only where the plugin's own l10n left Chinese text
+                if (RegistryEn.active()) {
+                    if (RegistryEn.hasChinese(view.getName())) view.setName(RegistryEn.text(view.getI18n(), "name", view.getName()));
+                    if (RegistryEn.hasChinese(view.getDescription())) view.setDescription(RegistryEn.text(view.getI18n(), "description", view.getDescription()));
+                }
+                // W40 (b): on intl the base fields follow the site default (English); a Chinese UI takes
+                // the registry's canonical Simplified i18n.zh where the text is still not Chinese
+                if (!RegistryEn.active()) {
+                    if (!RegistryEn.hasChinese(view.getName())) view.setName(RegistryEn.zhText(view.getI18n(), "name", view.getName()));
+                    if (!RegistryEn.hasChinese(view.getDescription())) view.setDescription(RegistryEn.zhText(view.getI18n(), "description", view.getDescription()));
+                }
                 if (RegistryZhHant.active()) {
                     view.setName(RegistryZhHant.text(view.getI18n(), "name", view.getName()));
                     view.setDescription(RegistryZhHant.text(view.getI18n(), "description", view.getDescription()));

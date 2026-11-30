@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Baki Dompet",
   "walletCardTitle": "Dompet & Keahlian",
   "walletCardSubtitle": "Baki kredit, tahap keahlian dan mata pertumbuhan. Tambah nilai memperoleh 10 mata setiap yuan; perbelanjaan memperoleh 5",
+  "walletCardSubtitleUsd": "Baki kredit, tahap keahlian dan mata pertumbuhan. Tambah nilai memperoleh 10 mata setiap dolar AS; perbelanjaan memperoleh 5",
   "rechargeButton": "Tambah Nilai",
   "growthPointsLabel": "{points} mata pertumbuhan",
   "nextTierHint": "{points} mata lagi untuk mencapai {name}",

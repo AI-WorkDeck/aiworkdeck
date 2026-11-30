@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Saldo Dompet",
   "walletCardTitle": "Dompet & Keanggotaan",
   "walletCardSubtitle": "Saldo kredit, tingkat keanggotaan dan poin pertumbuhan. Top-up menghasilkan 10 poin per yuan; pengeluaran menghasilkan 5",
+  "walletCardSubtitleUsd": "Saldo kredit, tingkat keanggotaan dan poin pertumbuhan. Top-up menghasilkan 10 poin per dolar AS; pengeluaran menghasilkan 5",
   "rechargeButton": "Isi Ulang",
   "growthPointsLabel": "{points} poin pertumbuhan",
   "nextTierHint": "{points} poin lagi untuk mencapai {name}",

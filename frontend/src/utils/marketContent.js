@@ -7,6 +7,8 @@
 export function isChineseOnly(item, locale) {
   const loc = String(locale || 'zh-CN')
   if (loc.startsWith('zh')) return false
+  // W40: the registry now shows English names; the skill itself still works in Chinese
+  if (item && item.contentLanguage === 'zh') return true
   return /[\u4e00-\u9fff]/.test(`${(item && item.name) || ''}${(item && item.description) || ''}`)
 }
 

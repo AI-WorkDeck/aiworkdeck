@@ -87,6 +87,18 @@ class LargeFilesNeedBackupTest {
         assertTrue(e.getMessage().contains("删掉这个文件也不行") || e.getMessage().contains("Deleting the file won't help"), e.getMessage());
     }
 
+    /**
+     * C41 (D2 audit 11-29): the same refusal reaches 放进团队案件库, where 「开启后再点交稿即可」 sent the lawyer to a
+     * button that isn't there. The text fits both: no 交稿 instruction, just 「再试一次」.
+     */
+    @Test
+    void theRefusalReadsRightForAShareAsWellAsASubmit() {
+        doThrow(VersionException.userFacing("generic")).when(relay).requireVersionObjectCloudConsent();
+        String m = assertThrows(VersionException.class, () -> sync.upload(7L, remote, "u", "t")).getMessage();
+        assertFalse(m.contains("交稿") || m.toLowerCase().contains("submit"), m);
+        assertTrue(m.contains("开启后再试一次") || m.contains("After turning it on, try again"), m);
+    }
+
     @Test
     void statusWarnsBeforeSubmitOnlyWhenBlocked() {
         doThrow(VersionException.userFacing("generic")).when(relay).requireVersionObjectCloudConsent();

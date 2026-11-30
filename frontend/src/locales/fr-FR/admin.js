@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Solde du portefeuille",
   "walletCardTitle": "Portefeuille et adhésion",
   "walletCardSubtitle": "Solde de crédits, niveau d'adhésion et points de progression. Chaque rechargement rapporte 10 points par yuan ; chaque dépense en rapporte 5",
+  "walletCardSubtitleUsd": "Solde de crédits, niveau d'adhésion et points de progression. Chaque rechargement rapporte 10 points par dollar américain ; chaque dépense en rapporte 5",
   "rechargeButton": "Recharger",
   "growthPointsLabel": "{points} points de croissance",
   "nextTierHint": "Encore {points} points pour atteindre {name}",

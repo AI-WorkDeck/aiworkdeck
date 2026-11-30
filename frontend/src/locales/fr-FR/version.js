@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Accès révoqué ; cette personne ne peut plus ouvrir ce dossier",
   "removeColleagueConfirm": "Retirer {name} de ce dossier ? Sa copie sur son ordinateur est conservée, mais elle ne pourra plus récupérer ni envoyer de versions.",
   "largeFilesNeedBackupTitle": "Activez la sauvegarde cloud des fichiers pour envoyer",
+  "largeFilesNeedBackupShareTitle": "Activez la sauvegarde cloud des fichiers pour l'ajouter à la Bibliothèque de dossiers d'équipe",
   "largeFilesNeedBackupBody": "Ce dossier contient des fichiers volumineux ou audio/vidéo. Activez la sauvegarde cloud des fichiers avant d'envoyer. Supprimer le fichier ne suffit pas : les versions enregistrées le contiennent toujours.",
   "largeFilesEnableBackup": "Activer la sauvegarde cloud des fichiers",
   "removedFromCaseFileBy": "Vous n'êtes plus membre de ce dossier (propriétaire : {owner})",

@@ -151,6 +151,7 @@ export default {
   "walletBalanceLabel": "Saldo del portafoglio",
   "walletCardTitle": "Portafoglio e abbonamento",
   "walletCardSubtitle": "Saldo crediti, livello di abbonamento e punti di crescita. Le ricariche fruttano 10 punti per yuan; le spese ne fruttano 5",
+  "walletCardSubtitleUsd": "Saldo crediti, livello di abbonamento e punti di crescita. Le ricariche fruttano 10 punti per dollaro USA; le spese ne fruttano 5",
   "rechargeButton": "Ricarica",
   "growthPointsLabel": "{points} punti di crescita",
   "nextTierHint": "Mancano {points} punti per raggiungere {name}",

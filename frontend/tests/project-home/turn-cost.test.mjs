@@ -66,3 +66,11 @@ test('Q24: the post-turn suggestion is billed to the turn and the footer waits f
   const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')
   assert.match(api, /requestChatSuggestion\(conversationId, modelId, runId = null\)/)
 })
+
+test('Q24 rev 3 (#1858): an intl turn the backend reports unavailable never shows a provider-price figure; footer stays 查看用量', async () => {
+  // Until the site's charged amount is wired in (D36), the backend answers available:false for the intl channel.
+  // Even if a raw provider number rode along, nothing may be formatted from it.
+  const intlRaw = { available: false, currency: 'USD', micros: 1200, cents: 0, pending: 0, calls: 1 }
+  assert.equal(formatTurnCost(intlRaw), null)
+  assert.equal(await pollTurnCost(async () => intlRaw, noSleep), null)
+})

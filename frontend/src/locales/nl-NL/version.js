@@ -248,6 +248,7 @@ export default {
   "clientAccessRevoked": "Toegang ingetrokken; dit dossier kan niet meer worden geopend",
   "removeColleagueConfirm": "{name} verwijderen uit dit dossier? De kopie op de computer blijft bestaan, maar ophalen en indienen is niet meer mogelijk.",
   "largeFilesNeedBackupTitle": "Schakel de cloudback-up van bestanden in om in te dienen",
+  "largeFilesNeedBackupShareTitle": "Schakel de cloudback-up van bestanden in om toe te voegen aan de Teamdossierbibliotheek",
   "largeFilesNeedBackupBody": "Dit dossier bevat grote bestanden of audio-/videobestanden. Schakel de cloudback-up van bestanden in voordat u indient. Het bestand verwijderen helpt niet: opgeslagen versies bevatten het nog steeds.",
   "largeFilesEnableBackup": "Cloudback-up van bestanden inschakelen",
   "removedFromCaseFileBy": "U bent geen lid meer van dit dossier (eigenaar: {owner})",

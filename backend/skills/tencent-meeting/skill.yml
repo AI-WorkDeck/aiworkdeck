@@ -9,7 +9,7 @@ name_en: Tencent Meeting
 description: 接入腾讯会议官方 CLI（tmeet），自动/手动同步会议逐字稿与智能纪要。支持 AI 一键提炼会议纪要、生成项目日程待办（ToDo List）并归档至项目。
 description_en: Connect to official Tencent Meeting CLI (tmeet) to sync transcripts and smart minutes. Use AI to generate meeting minutes, extract project action items (ToDo List), and archive into project files.
 
-author: AI Workdeck
+author: AI WorkDeck
 author_url: https://www.aiworkdeck.com
 version: 1.0.0
 license: AGPL-3.0-or-later

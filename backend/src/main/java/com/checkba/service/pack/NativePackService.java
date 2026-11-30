@@ -1047,7 +1047,7 @@ public class NativePackService {
 
     private List<String> sourceUrls(String packId, String version, Component c) {
         List<String> urls = new ArrayList<>();
-        for (String base : props.getBaseUrls()) {
+        for (String base : packBaseUrls()) {
             if (base == null || base.isBlank()) continue;
             urls.add(trimSlash(base) + "/" + packId + "/" + version + "/" + c.archive());
         }
@@ -1084,7 +1084,7 @@ public class NativePackService {
                     "Registry public key not configured (ai.plugins.registry-public-key); pack installation refused"));
         }
         String lastError = null;
-        for (String base : props.getBaseUrls()) {
+        for (String base : packBaseUrls()) {
             if (base == null || base.isBlank()) continue;
             String manifestUrl = trimSlash(base) + "/" + packId + "/manifest.json";
             byte[] raw;
@@ -1458,7 +1458,7 @@ public class NativePackService {
     List<RevokedPack> fetchRevoked() {
         byte[] body;
         try {
-            body = httpGetBytes(props.getRevokedUrl());
+            body = httpGetBytes(packsRevokedUrl());
         } catch (Exception e) {
             throw new IllegalStateException("revocation list unreachable: " + e.getMessage());
         }
@@ -1751,6 +1751,50 @@ public class NativePackService {
     private void requireSiteChosen(String url) throws IOException {
         if (siteProfileService != null && !siteProfileService.mayContact(url)) {
             throw new IOException("site not chosen yet");
+        }
+    }
+
+    /**
+     * D37：ai.packs.base-urls / revoked-url 在启动期按 site.json 解析一次。全新安装启动时还没选站（按 cn 解析），
+     * 用户在登录弹层里选了国际站之后，进程里拿的仍是大陆地址——一直到重启前，国际站用户的组件清单都先连 www.aiworkdeck.com。
+     * 这里按「当前站」现排：与当前站同域的源排前面，其余保留作兜底（与启动期注入的顺序语义一致）。
+     */
+    List<String> packBaseUrls() {
+        List<String> configured = props.getBaseUrls();
+        String siteDomain = siteProfileService == null ? null : registrableDomain(siteProfileService.baseUrl());
+        if (siteDomain == null || configured == null) return configured;
+        List<String> own = new ArrayList<>();
+        List<String> rest = new ArrayList<>();
+        for (String base : configured) {
+            (siteDomain.equals(registrableDomain(base)) ? own : rest).add(base);
+        }
+        own.addAll(rest);
+        return own;
+    }
+
+    /** D37：封禁表若是某个站点的默认地址，跟当前站走；自定义地址原样用。 */
+    String packsRevokedUrl() {
+        String configured = props.getRevokedUrl();
+        if (siteProfileService == null || configured == null) return configured;
+        for (com.checkba.service.site.SiteProfile site : siteProfileService.availableSites()) {
+            String registry = site.registryBaseUrl();
+            if (registry != null && !registry.isBlank() && configured.equals(trimSlash(registry) + "/packs/revoked")) {
+                String current = siteProfileService.profile().registryBaseUrl();
+                return current == null || current.isBlank() ? configured : trimSlash(current) + "/packs/revoked";
+            }
+        }
+        return configured;
+    }
+
+    /** 取主机的最后两段（www.workdeck.ai → workdeck.ai），只用于把源按站点归类。 */
+    private static String registrableDomain(String url) {
+        try {
+            String host = url == null ? null : URI.create(url.trim()).getHost();
+            if (host == null) return null;
+            String[] labels = host.toLowerCase(java.util.Locale.ROOT).split("\\.");
+            return labels.length < 2 ? host : labels[labels.length - 2] + "." + labels[labels.length - 1];
+        } catch (Exception e) {
+            return null;
         }
     }
 

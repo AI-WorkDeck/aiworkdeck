@@ -425,12 +425,13 @@ public class ProjectObjectSyncService {
         String names = String.join("、", paths.stream().limit(3).map(p -> p.contains("/") ? p.substring(p.lastIndexOf('/') + 1) : p).toList())
                 + (paths.size() > 3 ? LangText.of(" 等", " and more") : "");
         String which = names.isBlank() ? "" : LangText.of("（" + names + "）", " (" + names.replace("、", ", ") + ")");
+        // C41: the same refusal reaches 交稿 and 放进团队案件库, so the text names neither button
         return VersionException.largeFilesNeedBackup(LangText.of(
-                "这份案卷里有大文件或音视频" + which + "，要先开启“文件云端备份”才能交稿。"
-                        + "删掉这个文件也不行：已经保存的版本里还有它。开启后再点交稿即可，本机文件不受影响。",
+                "这份案卷里有大文件或音视频" + which + "，要先开启“文件云端备份”才能送进团队案件库。"
+                        + "删掉这个文件也不行：已经保存的版本里还有它。开启后再试一次即可，本机文件不受影响。",
                 "This case file contains large or audio/video files" + which + ". Turn on cloud file backup before "
-                        + "submitting. Deleting the file won't help: saved versions still contain it. "
-                        + "After turning it on, submit again; your local files are unaffected."));
+                        + "they can go to the Team Case Library. Deleting the file won't help: saved versions still "
+                        + "contain it. After turning it on, try again; your local files are unaffected."));
     }
 
     private void requireConsent(MobileRelayClientService client, String scope) {
