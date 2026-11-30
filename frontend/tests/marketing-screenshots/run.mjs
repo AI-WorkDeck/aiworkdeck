@@ -72,8 +72,10 @@ async function api(ep, opts = {}) {
 }
 
 // ---------- 演示数据：虚构项目 + 4 份虚构 docx（fixtures/evidence-demo-1076） ----------
+let demoCreatedAt = 0 // when the demo project was created (this machine's clock = the backend's)
 async function seedDemoProject() {
   const proj = await api('/api/projects', { method: 'POST', body: { name: DEMO_PROJECT, projectType: 'BLANK' } })
+  demoCreatedAt = Date.now()
   if (!proj || !proj.id) throw new Error('建演示项目失败: ' + JSON.stringify(proj).slice(0, 200))
   const files = fs.readdirSync(DEMO_DIR).filter((n) => n.endsWith('.docx')).sort()
   for (const name of files) {
@@ -386,6 +388,9 @@ const SHOTS = [
 const server = await startServer()
 const base = 'http://127.0.0.1:' + PORT
 const projectId = await seedDemoProject()
+// Page clock anchor (see evaluateOnNewDocument below): the moment the demo project was created. The version
+// settle wait inside seedDemoProject can take minutes, so this is not "now".
+const CLOCK_ANCHOR = demoCreatedAt
 if (SHOTS.some((s) => s.dir === 'ui' && (!ONLY.length || ONLY.includes(s.id)))) await seedUiFixtures()
 console.log('演示项目 #' + projectId + '，H5 ' + base + '，模式 ' + MODE)
 const browser = await puppeteer.launch({
@@ -404,7 +409,27 @@ try {
     if (shot.viewport) await page.setViewport(shot.viewport)
     const errors = []
     page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)))
-    await page.evaluateOnNewDocument((apiBase) => {
+    await page.evaluateOnNewDocument((apiBase, clockAnchor) => {
+      // Time-independent shots (CEO 11-30, after ui-client-collab flaked at 0.238%):
+      // 1. The page clock starts a few seconds after the demo project was created, however long the run has taken,
+      //    so relative times render as 「刚刚」 from the first paint. normalizeTimes rewrote them only after layout,
+      //    while the header's fit-to-width logic (C43) had already measured the longer 「N 分钟前」 text.
+      //    The clock still runs at real speed, so timers, debounces and polling behave normally.
+      const RealDate = Date
+      const offset = clockAnchor + 5000 - RealDate.now()
+      window.Date = new Proxy(RealDate, {
+        construct(target, args) { return args.length ? new target(...args) : new target(target.now() + offset) },
+        apply(target) { return new target(target.now() + offset).toString() },
+        get(target, prop) { return prop === 'now' ? () => target.now() + offset : Reflect.get(target, prop) },
+      })
+      // 2. Headless Chrome reports Notification.permission as 'default' or 'denied' from run to run, which
+      //    switches the client-collab pill between 「开启系统提醒」 and 「系统提醒未开启，仍可在这里查收」.
+      try {
+        if (window.Notification) {
+          Object.defineProperty(window.Notification, 'permission', { get: () => 'denied', configurable: true })
+          window.Notification.requestPermission = () => Promise.resolve('denied')
+        }
+      } catch (e) { /* ignore */ }
       // 桌面桩：带 fs.showOpenDialog 时欢迎页等按桌面版渲染（判据见 app-e2e J1），截图不会调用它
       window.checkbaDesktop = {
         apiBaseUrl: apiBase,
@@ -416,7 +441,7 @@ try {
         localStorage.setItem('app_language_manual', '1')
         localStorage.setItem('awd_site_preselected', '1')
       } catch (e) { /* ignore */ }
-    }, BACKEND)
+    }, BACKEND, CLOCK_ANCHOR)
     // 浏览器侧不出站：只放行本机前后端（远端字体、头像等一律拦掉，免得网络抖动进截图）
     await page.setRequestInterception(true)
     page.on('request', (req) => {
