@@ -724,6 +724,14 @@ export default {
     this.executor = null
   },
   methods: {
+    // C52: typing in the editor never reaches the workbench window's key events; tell the page (at most once a
+    // minute) that the lawyer is working, so its team check doesn't treat the window as unattended.
+    announceDocActivity() {
+      const now = Date.now()
+      if (this._docActivityAnnouncedAt && now - this._docActivityAnnouncedAt < 60000) return
+      this._docActivityAnnouncedAt = now
+      uni.$emit('awd:doc-activity', { fileId: this.file && this.file.id })
+    },
     async watchBackendHealth() {
       const api = host.backend
       if (typeof api?.getHealth !== 'function' || typeof api?.onHealthChanged !== 'function') return
@@ -1518,6 +1526,7 @@ export default {
           }, 1000)
         } else if (msg.type === 'interaction') {
           this._lastInteractionAt = Date.now()
+          this.announceDocActivity()
           // C5：律师第一次点进这份文档（通常紧接着就要改字）——让工作台趁这一刻联网核对一次
           // 团队案件库，别让他在过时的稿子上动手。每次打开一份文件只发一次。
           if (!this._interactionAnnounced) {
@@ -1527,6 +1536,7 @@ export default {
         } else if (msg.type === 'input-error') {
           this.inputError = String(msg.message || '')
         } else if (msg.type === 'modified') {
+          this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'structure-changed') {
           if (this.ready && this.docKind === 'impress' && msg.documentSeq != null
