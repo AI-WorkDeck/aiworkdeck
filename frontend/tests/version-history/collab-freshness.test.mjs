@@ -173,3 +173,29 @@ test('C37: an older online check finishing late does not clear a newer one', asy
   await second
   assert.equal(v.collabChecking, false)
 })
+
+// C48 (lane C retest 0.91.2): 「这份案卷的客户（N）」 stayed 0 after a client joined until a reload. The status carries
+// membersVersion (a fingerprint of the library's member list from the members read the backend already makes); the page
+// re-reads the member list only when it changes, so the 30 s check costs no extra request.
+test('C48: a changed member list on the team check re-reads members once; an unchanged one does not', async () => {
+  let version = 'v1'
+  const deps = {
+    checkCloud: async () => ({ data: { linked: true, membersVersion: version } }),
+    getCloudStatus: async () => ({ data: { linked: true, membersVersion: version } }),
+    getSessionId: () => 's1', getCloudAccountGeneration: () => 1, Date, console,
+  }
+  let reloads = 0
+  const v = { _collabDisposed: false, projectInfoLoaded: true, hasNamedProject: true, projectId: 7, collabChecking: false,
+    collabCloud: null, $refs: {}, _membersMissingCloud: false, loadProjectMembers() { reloads++ } }
+  v.fetchCollabState = fn('fetchCollabState', deps)
+  await v.fetchCollabState({ online: true })
+  assert.equal(reloads, 0, 'first observation: the list loaded with the page is current')
+  await v.fetchCollabState({ online: true })
+  await v.fetchCollabState()
+  assert.equal(reloads, 0, 'unchanged: no extra request')
+  version = 'v2'                                   // a client joined through the portal
+  await v.fetchCollabState({ online: true })
+  assert.equal(reloads, 1, 'changed: the member list is re-read, so the client count follows')
+  await v.fetchCollabState()
+  assert.equal(reloads, 1)
+})

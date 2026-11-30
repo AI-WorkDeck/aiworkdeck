@@ -149,5 +149,20 @@ class CloudRoleStatusTest {
         assertEquals("OWNER", st.get("myRole"));
         assertEquals("陆知微", st.get("ownerName"));
     }
+
+    /**
+     * C48 (lane C retest 0.91.2): 「这份案卷的客户（N）」 stayed 0 after a client joined until a reload. The status
+     * carries a fingerprint of the library's member list (from the members read it already makes), so the page re-reads
+     * the list only when it changed. The same list gives the same value; a join changes it; the local status carries it.
+     */
+    @Test void statusCarriesAMembersVersionThatChangesWhenSomeoneJoins() {
+        Object before = cloud.checkCloud(7L).get("membersVersion");
+        assertNotNull(before);
+        assertEquals(before, cloud.checkCloud(7L, null, true).get("membersVersion"), "same list, same value");
+        members = members.replace("]}", ",{\"username\":\"client-1\",\"displayName\":\"王经理\",\"role\":\"CLIENT\"}]}");
+        Object after = cloud.checkCloud(7L, null, true).get("membersVersion");
+        assertNotEquals(before, after, "a client joined");
+        assertEquals(after, cloud.cloudStatus(7L, 42L).get("membersVersion"), "the local status carries it too");
+    }
 }
 

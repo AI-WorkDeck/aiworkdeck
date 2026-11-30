@@ -883,6 +883,7 @@ public class CloudSyncService {
             RemoteRole role = remoteRoleCache.get(projectId);
             if (role != null && role.myRole() != null) m.put("myRole", role.myRole());
             if (role != null && role.ownerName() != null) m.put("ownerName", role.ownerName());
+            if (role != null && role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
         }
         return m;
     }
@@ -1138,7 +1139,8 @@ public class CloudSyncService {
      * 只读成员据此在桌面端打开只读、不给交稿——服务端照旧拒绝写入，这里只是别让律师白改一场。
      * 取不到就不填字段，绝不因此把云端状态打成错误。
      */
-    record RemoteRole(String myRole, String ownerName, long expiresAt) {}
+    /** membersVersion (C48): a fingerprint of the member list (username + role), so the page re-reads members only on a change. */
+    record RemoteRole(String myRole, String ownerName, long expiresAt, String membersVersion) {}
 
     static final long REMOTE_ROLE_TTL_MS = 60_000L;
 
@@ -1155,10 +1157,12 @@ public class CloudSyncService {
                 JSONArray rows = resp.getJSONArray("data");
                 cacheRemoteDisplayNames(projectId, rows);
                 String mine = null, owner = null;
+                java.util.TreeSet<String> who = new java.util.TreeSet<>();
                 if (rows != null) {
                     for (Object o : rows) {
                         if (!(o instanceof JSONObject row)) continue;
                         String r = row.getStr("role");
+                        who.add(row.getStr("username") + "\u0000" + r);
                         // C38: the library marks its owner with owner=true and role ADMIN; to this lawyer that is OWNER
                         if (conn.getUsername() != null && conn.getUsername().equals(row.getStr("username")))
                             mine = row.getBool("owner", false) ? "OWNER" : r;
@@ -1166,11 +1170,13 @@ public class CloudSyncService {
                         if ((row.getBool("owner", false) || "OWNER".equals(r)) && owner == null) owner = row.getStr("displayName");
                     }
                 }
-                role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS);
+                role = new RemoteRole(mine, owner, System.currentTimeMillis() + REMOTE_ROLE_TTL_MS,
+                        Integer.toHexString(String.join("\n", who).hashCode()));
                 remoteRoleCache.put(projectId, role);
             }
             if (role.myRole() != null) m.put("myRole", role.myRole());
             if (role.ownerName() != null) m.put("ownerName", role.ownerName());
+            if (role.membersVersion() != null) m.put("membersVersion", role.membersVersion());
         } catch (Exception e) {
             log.warn("读取我在案件库里的角色失败（状态照常给）: project={}", projectId, e);
         }
