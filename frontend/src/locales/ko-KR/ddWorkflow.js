@@ -185,6 +185,7 @@ export default {
     "personalWorkspaceHint": "참여한 프로젝트는 이 탭에 유지되며 AI WorkDeck의 다른 기능도 계속 사용할 수 있습니다.",
     "stepConnectTitle": "1. 접근 코드로 연결",
     "stepConnectDesc": "변호사의 접근 코드를 사용하여 기본 계정이나 로컬 파일을 변경하지 않고 초대받은 프로젝트에 연결합니다.",
+    "stepConnectDescPortal": "변호사가 보낸 접근 코드를 입력하면 준비할 자료 목록을 볼 수 있습니다.",
     "stepSubmitTitle": "2. 체크리스트 및 예시 대조 업로드",
     "stepSubmitDesc": "각 요구사항과 참고 예시를 확인한 후 파일을 업로드하거나 사진을 촬영하거나 사유 설명을 제출하세요.",
     "stepTrackTitle": "3. 검증 및 변호사 피드백 추적",

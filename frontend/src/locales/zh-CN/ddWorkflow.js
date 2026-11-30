@@ -184,6 +184,7 @@ export default {
     "personalWorkspaceHint": "项目加入后保留在这个标签页，您仍可使用 AI WorkDeck 的其他功能。",
     "stepConnectTitle": "1. 输入访问码连接",
     "stepConnectDesc": "使用律师发送的访问码建立受邀项目连接，不影响当前工作台账号与本地资料。",
+    "stepConnectDescPortal": "输入律师发送的访问码，即可查看需要准备的材料清单。",
     "stepSubmitTitle": "2. 对照清单与示例上传",
     "stepSubmitDesc": "逐项查看材料要求与参考示例，支持拖拽上传多份文件、拍照或填写无法提供说明。",
     "stepTrackTitle": "3. 跟进核验与复核反馈",

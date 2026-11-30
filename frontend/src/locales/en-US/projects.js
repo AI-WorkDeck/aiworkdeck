@@ -4,7 +4,7 @@
 export default {
   accountCatalog: "Projects in your account",
   catalogRefresh: 'Refresh',
-  catalogAllLocal: 'Account projects are on this device. Connect your account to sync other devices.',
+  catalogAllLocal: 'All your account projects are on this device. Projects on your other computers will appear here automatically.',
   otherDevicesSignIn: "Sign In",
   otherDevicesSignedOut: "Sign in to see projects from your other computers and phone.",
   otherDevicesTitle: "Projects on Your Other Devices",

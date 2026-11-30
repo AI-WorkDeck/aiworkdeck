@@ -164,3 +164,20 @@ test('认不出的 kind 返回空串（老/新服务端各自多出来的类型�
   assert.equal(eventRowText(t, ev(1, 'SOMETHING_NEW', { actor: { userId: 9, displayName: '张三' } }), ctx), '')
   assert.equal(eventRowText(t, {}, ctx), '')
 })
+
+// C44 (D2 audit 11-29): right after 放进案件库 the history said 「你 交了稿 · 1 版」 although nobody pressed 交稿.
+// The share's first upload is a PUSH onto an empty library (fromSha all zeros) beside the SHARED event that already
+// says it. That first upload isn't a separate row; without a SHARED event (older libraries) it reads as the share.
+const ZERO = '0000000000000000000000000000000000000000'
+test('C44: the share\'s first upload is not a 交稿 row', () => {
+  const rows = mergeHistoryRows([], [
+    ev(1, 'SHARED', { createdAt: '2026-09-14T08:00:00Z' }),
+    ev(2, 'PUSH', { createdAt: '2026-09-14T08:00:01Z', fromSha: ZERO, toSha: 'abc', commitCount: 1 }),
+    ev(3, 'PUSH', { createdAt: '2026-09-14T09:00:00Z', fromSha: 'abc', toSha: 'def', commitCount: 2 }),
+  ])
+  assert.deepEqual(rows.map((r) => r.key), ['ev-3', 'ev-1'])
+  const lone = eventRowText(t, ev(9, 'PUSH', { fromSha: ZERO, commitCount: 1, actor: { userId: 1 } }), { selfUserId: 1 })
+  assert.match(lone, /^version\.eventShared\(/)
+  const normal = eventRowText(t, ev(8, 'PUSH', { fromSha: 'abc', commitCount: 1, actor: { userId: 1 } }), { selfUserId: 1 })
+  assert.match(normal, /^version\.eventPushedWithCount\(/)
+})

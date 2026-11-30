@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "คุณ (คอมพิวเตอร์อีกเครื่อง)",
   "eventPushed": "{who} ส่งฉบับร่างแล้ว",
   "eventPushedWithCount": "{who} ส่งฉบับร่างแล้ว · {count} เวอร์ชัน",
-  "eventCheckedOut": "{who} เบิกสำเนาออกไป",
+  "eventCheckedOut": "{who} นำสำเนาไปไว้ในคอมพิวเตอร์ของตน",
   "eventPulled": "{who} ดึงฉบับร่างล่าสุดแล้ว",
   "eventShared": "{who} เพิ่มแฟ้มคดีลงในคลังคดีแล้ว",
   "eventMemberAdded": "{who} เพิ่ม {name} เข้าในแฟ้มคดี",

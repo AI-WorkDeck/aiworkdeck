@@ -185,6 +185,7 @@ export default {
     "personalWorkspaceHint": "参加したプロジェクトはこのタブに保持されます。AI WorkDeck の他の機能も引き続き利用できます。",
     "stepConnectTitle": "1. アクセスコードで接続",
     "stepConnectDesc": "担当弁護士のコードを使って、メインアカウントやローカルファイルを変更せずに招待プロジェクトへ接続します。",
+    "stepConnectDescPortal": "弁護士から届いたアクセスコードを入力すると、準備する資料のチェックリストが表示されます。",
     "stepSubmitTitle": "2. チェックリストとサンプルに沿ってアップロード",
     "stepSubmitDesc": "各要件と参考サンプルを確認し、ファイルのアップロード、写真撮影、または説明の提出を行います。",
     "stepTrackTitle": "3. チェック結果と弁護士フィードバックを追跡",

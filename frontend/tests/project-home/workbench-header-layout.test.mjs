@@ -62,20 +62,26 @@ test('dev-board#1370: non-Windows .header-left bounds width before centered bran
   assert.doesNotMatch(infoBlock, /overflow\s*:\s*hidden/, '.project-info must not clip .switcher-menu dropdown')
 
   const titleRowBlock = getTopLevelBlock(scss, '.project-title-row')
-  assert.match(titleRowBlock, /min-width:\s*0/)
+  // C43 follow-up: above compact width the row gives way only by its chip (min-content = case name + badge + one
+  // chip character); in compact mode (no meta) it shrinks freely as before
+  assert.doesNotMatch(titleRowBlock, /min-width:\s*0/)
+  assert.match(scss, /\.compact-mode \.project-title-row \{ min-width: 0; \}/)
   assert.doesNotMatch(titleRowBlock, /overflow\s*:\s*hidden/, '.project-title-row must not clip .switcher-menu dropdown')
 })
 
 test('dev-board#1370: collaboration chip and project meta shrink and ellipsize on 1440px English layout', () => {
   const scss = fs.readFileSync(SCSS_PATH, 'utf8')
   const chipBlock = getTopLevelBlock(scss, '.collab-chip')
-  assert.match(chipBlock, /min-width:\s*0/)
+  // C43 follow-up 2: a readable floor; fitHeaderChip lifts it (inline 0) only when the lead label would drop
+  assert.match(chipBlock, /min-width:\s*120px/)
   assert.match(chipBlock, /max-width:\s*220px/)
   assert.doesNotMatch(chipBlock, /flex-shrink:\s*0/)
 
   const chipTextBlock = getTopLevelBlock(scss, '.collab-chip-text')
   assert.match(chipTextBlock, /min-width:\s*0/)
-  assert.match(chipTextBlock, /@include\s+text-ellipsis/)
+  // C43 follow-up: one-line clamp (still ends in …) whose min-content is one character
+  assert.match(chipTextBlock, /-webkit-line-clamp:\s*1/)
+  assert.match(chipTextBlock, /overflow:\s*hidden/)
 
   const metaBlock = getTopLevelBlock(scss, '.project-meta')
   assert.match(metaBlock, /min-width:\s*0/)

@@ -4559,7 +4559,10 @@ export function listRemoteProjects(connectionId) {
 export function shareProjectToCloud(projectId, connectionId) {
   const data = {}
   if (connectionId !== undefined && connectionId !== null) data.connectionId = connectionId
-  return request({ url: `/api/cloud/projects/${projectId}/share`, method: 'POST', data })
+  // C42: sharing uploads the case's large files as 交稿 does. On the 60 s default the lawyer was told it failed
+  // while the backend was still uploading; same 30-min wait, progress line and dead-service probe as uploadToCloud
+  return withTransferProgress(projectId, (signal) =>
+    request({ url: `/api/cloud/projects/${projectId}/share`, method: 'POST', data, timeout: 1800000, signal }), transferProgressUi)
 }
 
 // 官方团队案件库：{available, connected, serverUrl, username}。界面只读 available 这一位

@@ -328,6 +328,11 @@ export default {
     inviterName: {
       type: String,
       default: ''
+    },
+    // C45: 「邀请客户」 opens on the 客户 tab ('CLIENT'); everything else on 所里同事
+    initialTab: {
+      type: String,
+      default: 'MEMBER'
     }
   },
   emits: ['update:visible', 'close', 'success'],
@@ -440,10 +445,16 @@ export default {
     }
   },
   watch: {
+    showClientTab(val) {
+      if (val && this._wantClientTab) { this.activeTab = 'CLIENT'; this._wantClientTab = false }
+    },
     visible(val) {
       if (val) {
         // Reset state on open
         this.activeTab = 'MEMBER'
+        // C45: the 客户 tab only exists once the track is known; switch to it then (see the showClientTab watcher)
+        this._wantClientTab = this.initialTab === 'CLIENT'
+        if (this._wantClientTab && this.showClientTab) { this.activeTab = 'CLIENT'; this._wantClientTab = false }
         this.identifier = ''
         this.role = 'PARTICIPANT'
         this.clientName = ''

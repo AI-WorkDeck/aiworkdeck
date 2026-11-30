@@ -501,7 +501,7 @@ export default {
   "actorYouOtherDevice": "Sie (anderer Computer)",
   "eventPushed": "{who} hat einen Entwurf eingereicht",
   "eventPushedWithCount": "{who} hat einen Entwurf eingereicht · {count} Version(en)",
-  "eventCheckedOut": "{who} hat eine Kopie ausgecheckt",
+  "eventCheckedOut": "{who} hat eine Kopie auf den eigenen Computer geholt",
   "eventPulled": "{who} hat den neuesten Entwurf abgerufen",
   "eventShared": "{who} hat die Akte zur Aktenbibliothek hinzugefügt",
   "eventMemberAdded": "{who} hat {name} zur Akte hinzugefügt",
