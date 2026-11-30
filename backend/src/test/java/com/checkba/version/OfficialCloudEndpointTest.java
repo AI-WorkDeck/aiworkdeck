@@ -54,4 +54,28 @@ class OfficialCloudEndpointTest {
         assertEquals("http://localhost:9696",
                 OfficialCloudEndpoint.resolve("http://localhost:9696", "https://www.aiworkdeck.com"));
     }
+
+    /**
+     * C49 (CEO 11-30): only AI WorkDeck's own case servers carry AWD billing, so only they need the account's backup
+     * consent. "Official" is decided by the library URL (scheme, host, port) against the official hosts and the
+     * configured cloud.collab.base-url, whatever kind of connection reached it: a username/password connection to
+     * case.aiworkdeck.com is still official, so "custom library" is never a billing bypass.
+     */
+    @org.junit.jupiter.api.Test
+    void officialCaseUrlMatchesTheOfficialHostsAndTheConfiguredOneOnly() {
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("https://case.aiworkdeck.com/git/5.git", null));
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("HTTPS://Case.AIWorkDeck.com:443/", ""));
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("https://case.workdeck.ai/git/9.git", null));
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("https://localhost:18045/git/3.git", "https://localhost:18045/"),
+                "the configured official (staging) counts");
+        org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("https://localhost:18046/git/3.git", "https://localhost:18045"),
+                "another port is another server");
+        org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("https://case.aiworkdeck.com.evil.test/git/5.git", null),
+                "a look-alike host is custom");
+        org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("http://case.aiworkdeck.com/git/5.git", null),
+                "plain http is not the official endpoint");
+        org.junit.jupiter.api.Assertions.assertFalse(OfficialCloudEndpoint.isOfficialCaseUrl("http://127.0.0.1:19880/git/1.git", null), "a firm's own server");
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl(null, null), "unknown URL: treated as official (keeps consent)");
+        org.junit.jupiter.api.Assertions.assertTrue(OfficialCloudEndpoint.isOfficialCaseUrl("not a url", null), "unparsable: treated as official");
+    }
 }

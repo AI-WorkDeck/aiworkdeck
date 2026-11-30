@@ -142,4 +142,28 @@ class LargeFilesNeedBackupTest {
         assertTrue(e.getMessage().contains("证据6-现场录像.mp4"), e.getMessage());
         assertFalse(e.getMessage().contains("证据3"), "a colleague's file already in the library is not to blame: " + e.getMessage());
     }
+
+    /**
+     * C49 safety net: on the official path, a consent check that fails because there is no account behind the
+     * connection (requireCatalogAccountScope throws IllegalArgumentException 「账户已变化，请刷新项目目录」) is the
+     * backup dialog, never that catalogue message.
+     */
+    @Test
+    void noAccountBehindTheOfficialLibraryIsTheBackupDialogNotTheCatalogueMessage() {
+        sync.setOfficialCaseBaseUrl(remote.replaceAll("/git/.*$", ""));
+        doThrow(new IllegalArgumentException("账户已变化，请刷新项目目录")).when(relay).requireCatalogAccountScope(any());
+        VersionException e = assertThrows(VersionException.class, () -> sync.upload(7L, remote, "u", "t"));
+        assertEquals(VersionException.LARGE_FILES_NEED_BACKUP, e.getKind());
+        assertFalse(e.getMessage().contains("账户已变化"), e.getMessage());
+    }
+
+    /** C49: a custom (firm-run) library is the firm's storage: no AWD consent asked, nothing blocks or warns. */
+    @Test
+    void aCustomLibraryNeverAsksForAwdBackupConsent() {
+        sync.setOfficialCaseBaseUrl("https://case.aiworkdeck.com");
+        doThrow(VersionException.userFacing("generic")).when(relay).requireVersionObjectCloudConsent();
+        assertEquals(List.of(), sync.largeFilesBlockingSubmit(7L, remote, "u", "t"), "custom library: no warning");
+        verify(relay, never()).requireVersionObjectCloudConsent();
+        verify(relay, never()).requireCatalogAccountScope(any());
+    }
 }
