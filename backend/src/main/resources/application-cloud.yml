@@ -113,3 +113,12 @@ version:
   # 每个影子项目都会在 /opt/aiworkdeck/cloud/data/repos 下长出一个 git 仓库（40G 系统盘）。
   # 官方案件库在 application-case.yml 单独一台实例。
   auto-enable: false
+
+# C54（D2，CEO 11-30）：给同机官方案件库（case profile）答「这个官网账户开没开文件云端备份、能不能写」，
+# 端点 POST /api/internal/object-consent。只在本 profile 提供；密钥为空 / 头不符 / 非回环来源一律裸 404。
+# 密钥与 case 实例那份逐字相同，只存在 /opt/aiworkdeck/cloud/env（root，0600），仓库里只有键名。
+objects:
+  consent:
+    internal:
+      serve: true
+      secret: ${OBJECTS_CONSENT_INTERNAL_SECRET:}

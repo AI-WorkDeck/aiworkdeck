@@ -36,6 +36,9 @@ const DEFAULT_MANIFEST_URLS = [
 
 const CHECK_DELAY_MS = 10 * 1000            // 启动后 10s 自动首查，尽早后台拉取更新包
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
+// D40：清单网络失败（国际站只有 GitHub 一个地址，慢链路首查常超时）后几分钟内再查，最多两次，
+// 否则要等 6 小时下一轮；验签/格式错误不重试（换个时间也不会变成真的）。
+const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 const MAX_INSTALLER_BYTES = 4 * 1024 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30000
@@ -201,16 +204,28 @@ function createUpdateService(ctx, hooks = {}) {
         const s = await fetchUrl(url + '.sig', { maxBytes: 4096 })
         const sig = Buffer.from(s.bytes.toString('utf8').trim(), 'base64')
         if (!crypto.verify(null, m.bytes, publicKey(), sig)) {
-          throw new Error(`manifest 验签失败: ${url}`)
+          throw Object.assign(new Error(`manifest 验签失败: ${url}`), { manifestRejected: true })
         }
         const parsed = JSON.parse(m.bytes.toString('utf8'))
-        if (parsed.schema !== 1) throw new Error(`未知 manifest schema: ${parsed.schema}`)
+        if (parsed.schema !== 1) throw Object.assign(new Error(`未知 manifest schema: ${parsed.schema}`), { manifestRejected: true })
         return parsed
       } catch (e) {
         lastErr = e
       }
     }
-    throw lastErr || new Error('manifest 不可达')
+    throw Object.assign(lastErr || new Error('manifest 不可达'), { manifestFailed: true })
+  }
+
+  // D40：清单网络失败后的短间隔重试（一次性定时器，不叠加；成功一次就清零）
+  const retryDelays = Array.isArray(hooks.retryDelaysMs) ? hooks.retryDelaysMs : MANIFEST_RETRY_DELAYS_MS
+  let retryTimer = null
+  let retryCount = 0
+  function scheduleManifestRetry() {
+    if (retryTimer || retryCount >= retryDelays.length) return
+    const delay = retryDelays[retryCount++]
+    logEvent('retry-scheduled', { inMs: delay, attempt: retryCount })
+    retryTimer = setTimeout(() => { retryTimer = null; check().catch(() => {}) }, delay)
+    if (retryTimer.unref) retryTimer.unref()
   }
 
   async function downloadPatch(channel) {
@@ -312,6 +327,7 @@ function createUpdateService(ctx, hooks = {}) {
       emit('checking')
       try {
         const manifest = await fetchManifest()
+        retryCount = 0
         telemetryUrl = manifest.telemetryUrl || null
         state.checkedAt = new Date().toISOString()
         const myMajor = overlay.majorOf(ctx.appVersion)
@@ -359,6 +375,7 @@ function createUpdateService(ctx, hooks = {}) {
         state.progress = null
         logEvent('error', { message: state.error })
         emit('error', { message: state.error })
+        if (e && e.manifestFailed && !e.manifestRejected) scheduleManifestRetry()
         return snapshot()
       } finally {
         checking = null
@@ -381,6 +398,8 @@ function createUpdateService(ctx, hooks = {}) {
     firstTimer = null
     if (timer) clearInterval(timer)
     timer = null
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
   }
 
   return { start, stop, check, getState: snapshot, logEvent }
