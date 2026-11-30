@@ -39,7 +39,9 @@ public class TurnCostService {
     private final AccountService accountService;
     private final InstallIdentityService installIdentity;
     private final ObjectMapper json;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+    // HTTP/1.1 like HttpAccountTransport: the JDK default HTTP_2 sends an h2c upgrade to plain-http sites, which a
+    // Node/Next server answers with no bytes ("header parser received no bytes"), so local site stacks always failed.
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER).build();
 
     public TurnCostService(PlatformAiChannel channel, AccountService accountService,
