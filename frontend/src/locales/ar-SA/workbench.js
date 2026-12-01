@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "تم نسخ الملف. انتقل إلى WeChat، واختر محادثة واضغط Ctrl+V للإرسال",
   "recordingStarted": "بدأ تسجيل النشاط",
   "recordingStopped": "توقف تسجيل النشاط",
+  "recordingDefaultOnTitle": "سجل النشاط مفعّل افتراضيًا",
+  "recordingDefaultOnBody": "يُسجَّل الآن الوقت الذي تقضيه في الملفات وصفحات الويب لكل مشروع تلقائيًا، وهو جاهز للاستيراد كساعات عمل في نهاية الشهر. لإيقافه، انقر على «سجل النشاط» في الشريط العلوي (في قائمة ⋯ عندما تكون النافذة ضيقة).",
   "insertedToDoc": "تم الإدراج في المستند",
   "insertFailed": "فشل الإدراج",
   "imageDownloadFailed": "فشل تنزيل الصورة",

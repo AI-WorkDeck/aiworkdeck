@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "파일이 복사되었습니다. WeChat으로 전환하여 채팅을 선택하고 Ctrl+V를 눌러 보내세요",
   "recordingStarted": "활동 기록을 시작했습니다",
   "recordingStopped": "활동 기록을 중지했습니다",
+  "recordingDefaultOnTitle": "활동 로그가 기본으로 켜져 있습니다",
+  "recordingDefaultOnBody": "파일과 웹 페이지에서 보낸 시간이 이제 프로젝트별로 자동 기록되며, 월말에 근무 시간으로 바로 가져올 수 있습니다. 중지하려면 상단 바의 「활동 로그」을 클릭하세요(창이 좁으면 ⋯ 메뉴 안에 있습니다).",
   "insertedToDoc": "문서에 삽입되었습니다",
   "insertFailed": "삽입 실패",
   "imageDownloadFailed": "이미지 다운로드 실패",

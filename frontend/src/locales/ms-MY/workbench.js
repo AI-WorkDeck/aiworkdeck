@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Fail disalin. Tukar ke WeChat, pilih sembang dan tekan Ctrl+V untuk menghantar",
   "recordingStarted": "Log aktiviti dimulakan",
   "recordingStopped": "Log aktiviti dihentikan",
+  "recordingDefaultOnTitle": "Log aktiviti dihidupkan secara lalai",
+  "recordingDefaultOnBody": "Masa dalam fail dan halaman web kini direkodkan secara automatik mengikut projek, sedia untuk diimport sebagai entri masa pada akhir bulan. Untuk menghentikannya, klik Log Aktiviti di bar atas (dalam menu ⋯ jika tetingkap sempit).",
   "insertedToDoc": "Dimasukkan ke dalam dokumen",
   "insertFailed": "Gagal memasukkan",
   "imageDownloadFailed": "Muat turun imej gagal",

@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Arquivo copiado. Alterne para o WeChat, escolha uma conversa e pressione Ctrl+V para enviar",
   "recordingStarted": "Registro de atividades iniciado",
   "recordingStopped": "Registro de atividades interrompido",
+  "recordingDefaultOnTitle": "O registro de atividades está ativado por padrão",
+  "recordingDefaultOnBody": "O tempo gasto em arquivos e páginas da web agora é registrado automaticamente por projeto, pronto para importar como horas no fim do mês. Para parar, clique em Registro de atividades na barra superior (no menu ⋯ em janelas estreitas).",
   "insertedToDoc": "Inserido no documento",
   "insertFailed": "Falha ao inserir",
   "imageDownloadFailed": "Falha ao baixar a imagem",

@@ -147,3 +147,44 @@ test('窗口不在前台时，鼠标从窗口上划过不算动作（真机复�
   assert.match(calls[0][4], /IdleSegments: /)
   assert.equal(calls[0][3], MIN, `后台 7 分钟应整段扣掉，只剩回到前台后的 1 分钟，实际 ${calls[0][3]}ms`)
 })
+
+// 默认开启（dev-board#1890）：从没选过 = 开且只告知一次；明确关过的保持关、不打扰
+test('从没选过：默认开启，并且只告知一次', () => {
+  const t = makeTracker()
+  assert.equal(t.getRecordingState(), true)
+  assert.equal(store.get(mod.RECORDING_STORAGE_KEY), true, '默认值要落盘，下次启动不再走迁移')
+  assert.equal(t.takeDefaultOnNotice(), true)
+  assert.equal(t.takeDefaultOnNotice(), false)
+  assert.equal(makeTracker().takeDefaultOnNotice(), false, '重启后不再告知')
+  t.setRecording(false)
+})
+
+test('明确关过的用户升级后保持关闭，也不弹告知', () => {
+  store.set(mod.RECORDING_STORAGE_KEY, false)
+  const t = makeTracker()
+  assert.equal(t.getRecordingState(), false)
+  assert.equal(t.takeDefaultOnNotice(), false)
+  assert.equal(store.get(mod.RECORDING_STORAGE_KEY), false)
+})
+
+test('早已手动开启的用户不弹告知', () => {
+  store.set(mod.RECORDING_STORAGE_KEY, true)
+  const t = makeTracker()
+  assert.equal(t.getRecordingState(), true)
+  assert.equal(t.takeDefaultOnNotice(), false)
+  t.setRecording(false)
+})
+
+test('默认开启后关掉，重启仍是关', () => {
+  makeTracker().setRecording(false)
+  const t = makeTracker()
+  assert.equal(t.getRecordingState(), false)
+})
+
+test('工作台进项目时取一次告知，文案走令牌', () => {
+  const vue = fs.readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const body = vue.slice(vue.indexOf('startActivityTracking() {'), vue.indexOf('stopActivityTracking() {'))
+  assert.match(body, /activityTracker\.takeDefaultOnNotice\(\)/)
+  assert.match(body, /\$t\('workbench\.recordingDefaultOnTitle'\)/)
+  assert.match(body, /\$t\('workbench\.recordingDefaultOnBody'\)/)
+})

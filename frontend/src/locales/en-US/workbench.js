@@ -381,6 +381,8 @@ export default {
   shareClipboardHint: 'File copied. Switch to WeChat, pick a chat and press Ctrl+V to send',
   recordingStarted: 'Logging started',
   recordingStopped: 'Logging stopped',
+  recordingDefaultOnTitle: 'Activity Log is on by default',
+  recordingDefaultOnBody: 'Time spent in files and web pages is now logged per project automatically, ready to import as time entries at month end. To stop, click Activity Log on the top bar (in the ⋯ menu on narrow windows).',
   insertedToDoc: 'Inserted into document',
   insertFailed: 'Insert failed',
   imageDownloadFailed: 'Image download failed',

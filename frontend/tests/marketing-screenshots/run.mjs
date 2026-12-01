@@ -440,6 +440,11 @@ try {
         localStorage.setItem('app_language', 'zh-CN')
         localStorage.setItem('app_language_manual', '1')
         localStorage.setItem('awd_site_preselected', '1')
+        // 工作记录默认开启（dev-board#1890）：全新上下文会被当成「从没选过」，第一次进项目弹一次告知，
+        // 盖住画面、挡住后续点击；录制按钮也会变成亮态，与基线不符。这里按「已经选过、关着」的用户起步。
+        // 值要按 uni-h5 的存储格式写：裸 'false' 读回来是字符串，会被当成开。
+        localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: false }))
+        localStorage.setItem('awd_work_log_recording_notice', 'shown')
       } catch (e) { /* ignore */ }
     }, BACKEND, CLOCK_ANCHOR)
     // 浏览器侧不出站：只放行本机前后端（远端字体、头像等一律拦掉，免得网络抖动进截图）

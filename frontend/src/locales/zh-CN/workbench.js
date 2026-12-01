@@ -379,6 +379,8 @@ export default {
   shareClipboardHint: '文件已复制，切到微信选好对话后按 Ctrl+V 即可发送',
   recordingStarted: '已开始记录',
   recordingStopped: '已停止记录',
+  recordingDefaultOnTitle: '工作记录已默认开启',
+  recordingDefaultOnBody: '打开文件和网页的时长会按项目自动记进工作记录，月底可直接导入工时。不想记录时，点顶栏的“工作记录”按钮（窗口较窄时在“⋯”菜单里）即可关闭。',
   insertedToDoc: '已插入文档',
   insertFailed: '插入失败',
   imageDownloadFailed: '图片下载失败',

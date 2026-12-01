@@ -6914,6 +6914,15 @@ export default {
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
+        // 默认开启后第一次进项目：告知一次已在记录、在哪里关（dev-board#1890）
+        if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
+            uni.showModal({
+                title: this.$t('workbench.recordingDefaultOnTitle'),
+                content: this.$t('workbench.recordingDefaultOnBody'),
+                showCancel: false,
+                confirmText: this.$t('common.confirm')
+            })
+        }
     },
 
     stopActivityTracking() {

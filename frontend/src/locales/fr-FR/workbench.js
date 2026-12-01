@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Fichier copié. Passez à WeChat, choisissez une conversation et appuyez sur Ctrl+V pour envoyer",
   "recordingStarted": "Journalisation démarrée",
   "recordingStopped": "Journalisation arrêtée",
+  "recordingDefaultOnTitle": "Le journal d'activité est activé par défaut",
+  "recordingDefaultOnBody": "Le temps passé dans les fichiers et pages web est désormais journalisé automatiquement par projet, prêt à être importé en temps passé en fin de mois. Pour l'arrêter, cliquez sur « Journal d'activité » dans la barre supérieure (dans le menu ⋯ si la fenêtre est étroite).",
   "insertedToDoc": "Inséré dans le document",
   "insertFailed": "Échec de l'insertion",
   "imageDownloadFailed": "Échec du téléchargement de l'image",

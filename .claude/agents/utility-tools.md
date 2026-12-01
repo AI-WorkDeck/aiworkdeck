@@ -81,6 +81,8 @@ title-updated，把同一条消息里的 url 扔了）。
   只记激活标签。
 
 **工作记录（`utils/activityTracker.js`，dev-board#1713）**：录制开关全局持久化（uni storage `awd_work_log_recording`）；
+**默认开启**（dev-board#1890）：键不存在（uni 回 `''`）= 从没选过 → 落盘 true 并置 `awd_work_log_recording_notice=pending`，
+工作台 `startActivityTracking` 经 `takeDefaultOnNotice()` 弹一次说明（在哪里关）；关过的存 false，升级后保持关、不弹。
 只上报 OPEN_FILE / OPEN_URL 会话（旧的 WORK 整段计时已删）。空闲：连续 5 分钟无动作算空闲，整段从 duration 扣掉，
 metaInfo 追加 `IdleSegments: <开始毫秒>-<结束毫秒>;...`，`PersonalWorkLogPanel` 解析展示并把空闲加回开始时间。
 动作信号 = 宿主 DOM 键鼠事件 + 桌面端每 30 秒 `host.app.getPresence()`（IPC `checkba:app-presence`：主窗口
