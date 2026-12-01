@@ -175,6 +175,10 @@
 
       <!-- 插件访问令牌（桌面端）：Office 插件等外部客户端连接本机后端的凭据 -->
       <SettingsSection v-if="isDesktop" :title="$t('account.deviceTokenGroupTitle')" :description="$t('account.deviceTokenTip')">
+        <!-- 安装包按当前站点与系统区分（dev-board#1904） -->
+        <SettingsRow :label="$t('account.officeAddinDownloadLabel')">
+          <text class="bind-link" @tap="openOfficeAddinDownload">{{ $t('account.officeAddinDownloadAction') }}</text>
+        </SettingsRow>
         <SettingsRow :label="$t('account.tokenNameLabel')">
           <input class="bind-input" v-model="tokenNameInput" maxlength="30" :placeholder="$t('account.tokenNamePlaceholder')" />
           <button class="btn-send-code" :disabled="tokenIssuing" @tap="handleIssueToken">{{ $t('account.issueTokenBtn') }}</button>
@@ -219,7 +223,10 @@ import AwdSwitch from '@/components/AwdSwitch.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
-import { isDesktopHost } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
+import { loadSiteLinks } from '@/utils/siteLinks.js'
+import { openExternalUrl } from '@/utils/externalLink.js'
+import { officeAddinDownloadUrl } from '@/utils/officeAddinDownload.js'
 import { getCurrentUser, setSessionUser } from '@/utils/auth.js'
 import { signOut } from '@/utils/signOut.js'
 import { getAppLanguage, setAppLanguage, getLocaleEntry, LOCALE_REGISTRY } from '@/utils/appLanguage.js'
@@ -503,6 +510,12 @@ export default {
         // 旧后端没有该端点：当作没有令牌，不打扰用户
         this.deviceTokens = []
       }
+    },
+    async openOfficeAddinDownload() {
+      const { current } = await loadSiteLinks()
+      const platform = (host.chrome && host.chrome.platform)
+        || (typeof navigator !== 'undefined' && /^win/i.test(navigator.platform || '') ? 'win32' : '')
+      openExternalUrl(officeAddinDownloadUrl(current, platform))
     },
     async handleIssueToken() {
       if (this.tokenIssuing) return

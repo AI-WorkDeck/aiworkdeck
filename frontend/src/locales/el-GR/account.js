@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Η απενεργοποίηση απέτυχε",
   "deviceTokenGroupTitle": "Τokens πρόσβασης πρόσθετων",
   "deviceTokenTip": "Για εξωτερικά προγράμματα-πελάτες, όπως πρόσθετα του Microsoft Office, για σύνδεση σε αυτή τη μηχανή. Ένα token αντιστοιχεί στην ταυτότητα πρόσβασής σας — φυλάξτε το με ασφάλεια.",
+  "officeAddinDownloadLabel": "Πρόσθετο Office",
+  "officeAddinDownloadAction": "Λήψη προγράμματος εγκατάστασης",
   "tokenNameLabel": "Ετικέτα",
   "tokenNamePlaceholder": "π.χ. Πρόσθετο Word (προαιρετικό)",
   "issueTokenBtn": "Δημιουργία token",

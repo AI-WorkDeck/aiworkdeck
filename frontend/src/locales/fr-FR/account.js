@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Échec de la désactivation",
   "deviceTokenGroupTitle": "Jetons d'accès des plugins",
   "deviceTokenTip": "Permettent aux clients externes, comme les modules complémentaires Microsoft Office, de se connecter à cette machine. Un jeton équivaut à votre identité d'accès — conservez-le en lieu sûr.",
+  "officeAddinDownloadLabel": "Complément Office",
+  "officeAddinDownloadAction": "Télécharger le programme d’installation",
   "tokenNameLabel": "Libellé",
   "tokenNamePlaceholder": "ex. module Word (facultatif)",
   "issueTokenBtn": "Générer un jeton",

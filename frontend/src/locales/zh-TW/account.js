@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "解除授權失敗",
   "deviceTokenGroupTitle": "外掛訪問令牌",
   "deviceTokenTip": "供 Microsoft Office 外掛等外部客戶端連線本機使用。令牌等同於你的訪問身份，請妥善保管。",
+  "officeAddinDownloadLabel": "Office 外掛",
+  "officeAddinDownloadAction": "下載安裝程式",
   "tokenNameLabel": "備註名",
   "tokenNamePlaceholder": "例如：Word 外掛（可留空）",
   "issueTokenBtn": "生成令牌",

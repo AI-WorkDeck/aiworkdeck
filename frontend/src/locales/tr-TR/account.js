@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Devre dışı bırakma başarısız oldu",
   "deviceTokenGroupTitle": "Eklenti Erişim Anahtarları",
   "deviceTokenTip": "Microsoft Office eklentileri gibi harici istemcilerin bu makineye bağlanması içindir. Bir anahtar, erişim kimliğinize eşdeğerdir — güvenli bir şekilde saklayın.",
+  "officeAddinDownloadLabel": "Office eklentisi",
+  "officeAddinDownloadAction": "Yükleyiciyi indir",
   "tokenNameLabel": "Etiket",
   "tokenNamePlaceholder": "örn. Word Eklentisi (isteğe bağlı)",
   "issueTokenBtn": "Anahtar Oluştur",
