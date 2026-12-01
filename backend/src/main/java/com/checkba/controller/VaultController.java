@@ -101,6 +101,15 @@ public class VaultController {
         return ResponseEntity.status(status).body(body);
     }
 
+    /** 请求里的数字字段：格式不对回 400 invalid_request，而不是落进 500。 */
+    static Long parseLong(String raw) {
+        try {
+            return Long.valueOf(raw == null ? "" : raw.trim());
+        } catch (NumberFormatException e) {
+            throw new VaultService.VaultException("invalid_request", "bad number");
+        }
+    }
+
     private static String str(Map<String, Object> body, String key) {
         Object v = body == null ? null : body.get(key);
         return v == null ? null : String.valueOf(v);
@@ -134,7 +143,7 @@ public class VaultController {
                                                      @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
             Object rev = body.get("expectedRevision");
-            Long expected = rev == null ? null : Long.valueOf(String.valueOf(rev));
+            Long expected = rev == null ? null : parseLong(String.valueOf(rev));
             return Map.of("revision", vault.write(str(body, "path"), str(body, "content"), expected));
         });
     }
@@ -211,7 +220,7 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> importFile(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                           @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
-            Long fileId = Long.valueOf(str(body, "fileId"));
+            Long fileId = parseLong(str(body, "fileId"));
             ProjectFile file = files.findById(fileId).orElse(null);
             if (file == null || !fileAccess.canRead(file, u)) {
                 throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
