@@ -247,7 +247,7 @@ public class ToolDisclosurePolicy {
                 "name:create_folder", "name:move_files", "name:move_to_trash",
                 "name:list_files", "name:read_file", "name:write_file",
                 "name:rename_project_file", "text_",
-                "name:copy_files"));
+                "name:copy_files", "name:generate_documents_batch"));
         // doc_* 里剩下的全是版式与排版：字符格式、段落格式、页面、页眉页脚、目录、脚注、图片、超链接……
         CATEGORIES.put("format", List.of("doc_"));
         CATEGORIES.put("spreadsheet", List.of("sheet_"));
@@ -450,6 +450,9 @@ public class ToolDisclosurePolicy {
         TOOL_KEYWORDS.put("move_files", List.of("移动", "移到", "归档", "放进", "放入", "分类", "分好类", "归类", "放到", "挪到",
                 "放「", "放“", "move files",
                 "move", "moved", "moving", "archive", "archived", "archiving", "relocate", "put", "file them into"));
+        // 批量文书（dev-board#1889）：「100 张签字页」这类说法要在起跑时把它放回，不让模型逐份调 write_docx
+        TOOL_KEYWORDS.put("generate_documents_batch", List.of("签字页", "签署页", "批量生成", "逐份生成", "邮件合并",
+                "signature page", "signature pages", "mail merge", "batch generate"));
         TOOL_KEYWORDS.put("doc_table_insert", TABLE_INSERT_ZH_EN);
         TOOL_KEYWORDS.put("doc_table_delete", TABLE_DELETE_ZH_EN);
         TOOL_KEYWORDS.put("office_table_insert", TABLE_INSERT_ZH_EN);

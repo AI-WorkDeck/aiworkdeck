@@ -759,14 +759,18 @@ public class FileTools implements AgentToolComponent {
         return GeneratedFileLocation.createdId(out);
     }
 
-    private String writeDocxDispatch(String fileName, String markdownContent, Long projectId,
+    /** 新建文档名里带这些词 = 模型想另建「修订版」副本，一律拒绝（generate_documents_batch 预检同口径）。 */
+    static final String REVISION_LIKE_NAME = ".*(revise|revision|update|modify|change|修改|修订|更新|变动).*";
+
+    /** 与 write_docx 同一条建文件路径（文件夹 / 根目录、文件名闸、路径围栏、登记）；generate_documents_batch 也走它。 */
+    String writeDocxDispatch(String fileName, String markdownContent, Long projectId,
                                      Long parentFolderId, String styleProfileJson) {
         if (parentFolderId != null) {
             // 指定目标文件夹时走 AiDocxExportService（正确的路径构建 + StorageService 落盘 + RAG 刷新）
             log.info("Tool: write_docx (folder={}) called for {}", parentFolderId, fileName);
             if (fileName == null || fileName.isBlank()) return "Error: fileName is required.";
             if (!fileName.endsWith(".docx")) fileName += ".docx";
-            if (fileName.matches(".*(revise|revision|update|modify|change|修改|修订|更新|变动).*")) {
+            if (fileName.matches(REVISION_LIKE_NAME)) {
                 return "Error: Creation of files with 'revise/update/modify' in the name is FORBIDDEN. Use doc_open_file to edit the original instead.";
             }
             // 画像解析放在文件名校验之后：被拒的调用不该白读项目画像/系统配置
@@ -798,7 +802,7 @@ public class FileTools implements AgentToolComponent {
         if (!fileName.endsWith(".docx")) fileName += ".docx";
 
         // Block suspicious filenames that suggest revision
-        if (fileName.matches(".*(revise|revision|update|modify|change|修改|修订|更新|变动).*")) {
+        if (fileName.matches(REVISION_LIKE_NAME)) {
             return "Error: Creation of files with 'revise/update/modify' in the name is FORBIDDEN. You MUST use 'doc_open_file' to open the original file and use editing tools (doc_find_replace, doc_modify_paragraph, etc.) to apply changes. DO NOT create a new file.";
         }
         com.checkba.util.style.StyleProfile profile = resolveProfile(projectId, styleProfileJson);
@@ -821,8 +825,9 @@ public class FileTools implements AgentToolComponent {
             Parser parser = Parser.builder(options).build();
             // XML 1.0 不允许的控制字符原样进 document.xml 会让整份 docx 打不开（dev-board#1018）
             com.vladsch.flexmark.util.ast.Node document = parser.parse(
-                    com.checkba.service.ai.AiDocxExportService.stripXmlInvalidChars(
-                            markdownContent == null ? "" : markdownContent));
+                    com.checkba.service.ai.AiDocxExportService.markPageBreaks(
+                            com.checkba.service.ai.AiDocxExportService.stripXmlInvalidChars(
+                                    markdownContent == null ? "" : markdownContent)));
 
             // Flexmark docx-converter usage pattern:
             File file = targetPath.toFile();
@@ -834,6 +839,7 @@ public class FileTools implements AgentToolComponent {
             renderer.render(document, wordDoc);
             // 样式画像：显式 styleProfileJson / 项目画像 / 系统默认 / house-default（律所标准格式）
             com.checkba.util.DocxStyleHelper.applyProfile(wordDoc, profile);
+            com.checkba.service.ai.AiDocxExportService.applyPageBreaks(wordDoc);
             wordDoc.save(file);
             
             // Register with AGENT_USER_ID

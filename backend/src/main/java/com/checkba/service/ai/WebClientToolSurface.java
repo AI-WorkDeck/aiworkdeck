@@ -78,7 +78,7 @@ public final class WebClientToolSurface {
             "ask_user", "list_tools", "use_skill", "dispatch_subtask", "todo_write", "list_attached_files",
             // 项目文件
             "read_file", "extract_file_text", "list_files", "search_project_files", "search_project_content",
-            "write_docx", "write_file", "create_folder", "copy_files", "move_files", "rename_project_file",
+            "write_docx", "generate_documents_batch", "write_file", "create_folder", "copy_files", "move_files", "rename_project_file",
             "move_to_trash", "update_project_info", "create_file_from_template", "list_contributed_templates",
             "docx_inspect_template", "compare_docx_summary", "web_verify_import", "dd_export",
             // PDF（纯后端读与产出新文件；改原文件的 pdf_* 声明了 LOWA，在拒绝表里）

@@ -185,6 +185,7 @@ public class ToolRegistry {
             Map.entry("create_file_from_template", "Create file from template"),
             Map.entry("write_file", "Write file"),
             Map.entry("write_docx", "Create Word doc"),
+            Map.entry("generate_documents_batch", "Batch-generate Word docs"),
             Map.entry("docx_inspect_template", "Learn template style"),
             Map.entry("text_write_file", "Write text file"),
             Map.entry("text_find_replace", "Text find and replace"),

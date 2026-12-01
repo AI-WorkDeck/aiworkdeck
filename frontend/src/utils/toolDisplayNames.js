@@ -104,6 +104,7 @@ const NAMES = {
   create_file_from_template: { zh: '从模板新建文件', en: 'Create file from template' },
   write_file: { zh: '写入文件', en: 'Write file' },
   write_docx: { zh: '生成Word文档', en: 'Create Word doc' },
+  generate_documents_batch: { zh: '批量生成Word文档', en: 'Batch-generate Word docs' },
   // 模板画像（TemplateTools，dev-board#110）
   docx_inspect_template: { zh: '学习模板格式', en: 'Learn template style' },
   // 纯文本直读直写（TextFileEditTools，dev-board#37）
