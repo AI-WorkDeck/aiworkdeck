@@ -9,6 +9,21 @@
         <view class="vault-icon-btn" role="button" :title="$t('vault.newFolder')" @tap="newFolder('')">⊞</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.refresh')" @tap="reloadAll">↻</view>
       </view>
+      <view v-if="syncShown" class="vault-sync">
+        <view class="vault-sync-dot" :class="'s-' + (syncStatus.state || 'off')"></view>
+        <text class="vault-sync-text" :title="syncTitle">{{ $t(syncKey) }}</text>
+        <view v-if="syncOn" class="vault-icon-btn" role="button" :title="$t('vault.syncNow')" @tap="onSyncNow">⇅</view>
+        <view v-if="syncOn" class="vault-icon-btn" role="button"
+          :title="syncStatus.paused ? $t('vault.syncResume') : $t('vault.syncPause')" @tap="onTogglePause">{{ syncStatus.paused ? '▶' : '❚❚' }}</view>
+      </view>
+      <view v-if="syncOn && (syncStatus.conflicts.length || syncStatus.problems.length)" class="vault-sync-issues">
+        <view v-for="c in syncStatus.conflicts" :key="'c:' + c" class="vault-sync-issue" @tap="openNote(c)">
+          <text>{{ $t('vault.conflictCopy', { name: c }) }}</text>
+        </view>
+        <view v-for="p in syncStatus.problems" :key="'p:' + p.path" class="vault-sync-issue warn">
+          <text>{{ $t(problemKey(p.reason), { name: p.path }) }}</text>
+        </view>
+      </view>
       <input
         v-model="query"
         class="vault-search"
@@ -39,7 +54,11 @@
           >
             <text class="vault-row-icon">{{ row.dir ? (collapsed[row.path] ? '▸' : '▾') : (isNote(row.path) ? '·' : '▫') }}</text>
             <text class="vault-row-name">{{ displayName(row) }}</text>
+            <view v-if="rowLocked(row)" class="vault-row-lock" :title="$t('vault.lockedHint')"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></view>
             <view class="vault-row-actions">
+              <view v-if="row.dir && isAdmin" class="vault-row-act" role="button"
+                :title="folderLocked(row.path) ? $t('vault.unlockFolder') : $t('vault.lockFolder')"
+                @tap.stop="toggleLock(row.path)"><template v-if="folderLocked(row.path)"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg></template><template v-else><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></template></view>
               <view v-if="row.dir" class="vault-row-act" role="button" :title="$t('vault.newNote')" @tap.stop="newNote(row.path)">＋</view>
               <view class="vault-row-act" role="button" :title="$t('vault.rename')" @tap.stop="renameEntry(row)">✎</view>
               <view class="vault-row-act" role="button" :title="$t('vault.delete')" @tap.stop="deleteEntry(row)">✕</view>
@@ -62,7 +81,7 @@
         <view class="vault-link-btn" role="button" @tap="keepMine">{{ $t('vault.keepMine') }}</view>
       </view>
       <view v-if="readOnlyReason" class="vault-banner">
-        <text>{{ $t('vault.readOnlyNotUtf8') }}</text>
+        <text>{{ readOnlyReason === 'folder_locked' ? $t('vault.readOnlyLocked') : $t('vault.readOnlyNotUtf8') }}</text>
       </view>
       <PlainTextEditor
         v-if="openPath && noteAdapter"
@@ -79,6 +98,21 @@
     </view>
 
     <view class="vault-aside">
+      <view v-if="syncOn" class="vault-aside-tabs">
+        <view class="vault-aside-tab" :class="{ active: asideTab === 'links' }" role="button" @tap="asideTab = 'links'">{{ $t('vault.backlinks') }}</view>
+        <view class="vault-aside-tab" :class="{ active: asideTab === 'history' }" role="button" @tap="showHistory">{{ $t('vault.history') }}</view>
+      </view>
+      <template v-if="asideTab === 'history' && syncOn">
+        <view v-if="!openPath" class="vault-empty">{{ $t('vault.noNoteOpen') }}</view>
+        <view v-else-if="historyLoading" class="vault-empty">{{ $t('vault.searching') }}</view>
+        <view v-else-if="!history.length" class="vault-empty">{{ $t('vault.noHistory') }}</view>
+        <view v-for="h in history" :key="h.id" class="vault-hit">
+          <text class="vault-hit-name">{{ $t(h.opKey) }} · {{ h.author }}</text>
+          <text class="vault-hit-snip">{{ formatTime(h.time) }}</text>
+          <view v-if="h.restorable" class="vault-link-btn" role="button" @tap="restore(h)">{{ $t('vault.restoreVersion') }}</view>
+        </view>
+      </template>
+      <template v-else>
       <text class="vault-aside-title">{{ $t('vault.backlinks') }}</text>
       <view v-if="!openPath" class="vault-empty">{{ $t('vault.noNoteOpen') }}</view>
       <view v-else-if="!backlinks.length" class="vault-empty">{{ $t('vault.noBacklinks') }}</view>
@@ -91,6 +125,7 @@
         <view v-for="t in unresolvedHere" :key="t" class="vault-hit" :title="$t('vault.createFromLink')" @tap="openLink(t)">
           <text class="vault-hit-name unresolved">{{ t }}</text>
         </view>
+      </template>
       </template>
       <text class="vault-aside-hint">{{ $t('vault.linkHint') }}</text>
     </view>
@@ -106,10 +141,12 @@ import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
 import {
   getVaultInfo, getVaultTree, readVaultNote, writeVaultNote, createVaultEntry, renameVaultEntry,
   deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
-  subscribeVaultEvents,
+  subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
+  setVaultFolderLock,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
+import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
 
 export default {
   name: 'VaultWorkspace',
@@ -134,6 +171,10 @@ export default {
       editorKey: 0,
       noteAdapter: null,
       readOnlyReason: null,
+      syncStatus: { state: 'off', conflicts: [], problems: [], locks: [], paused: false },
+      asideTab: 'links',
+      history: [],
+      historyLoading: false,
       noteLinks: [],
       backlinks: [],
       banner: '',
@@ -149,6 +190,22 @@ export default {
     },
     editorFile() {
       return { id: null, name: this.openPath, fileType: 'md' }
+    },
+    syncOn() {
+      return syncActive(this.syncStatus)
+    },
+    syncShown() {
+      return !!this.info && this.info.scope !== 'personal'
+    },
+    syncKey() {
+      return syncStateKey(this.syncStatus)
+    },
+    syncTitle() {
+      const t = this.syncStatus.lastSyncAt
+      return t ? this.$t('vault.lastSynced', { time: this.formatTime(t) }) : ''
+    },
+    isAdmin() {
+      return this.syncStatus.role === 'admin'
     },
     unresolvedHere() {
       return [...new Set(this.noteLinks.filter((l) => !l.resolved).map((l) => l.target))]
@@ -182,6 +239,7 @@ export default {
   },
   async mounted() {
     await this.reloadAll(true)
+    this.loadSyncStatus()
     this._unsubscribe = subscribeVaultEvents((event, data) => this.onVaultEvent(event, data))
     if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
   },
@@ -267,6 +325,7 @@ export default {
       this.noteAdapter = this.makeAdapter(path)
       this.editorKey++
       this.loadBacklinks()
+      if (this.asideTab === 'history') this.loadHistory()
     },
 
     async loadTheirs() {
@@ -344,7 +403,76 @@ export default {
       return vaultRawUrl(target)
     },
 
+    async loadSyncStatus() {
+      try {
+        const s = await getVaultSyncStatus()
+        this.syncStatus = { conflicts: [], problems: [], locks: [], ...s }
+      } catch (_) { /* 同步不可用时保持 off */ }
+    },
+    async onSyncNow() {
+      try { this.syncStatus = { conflicts: [], problems: [], locks: [], ...(await syncVaultNow()) } } catch (e) { this.toast(e) }
+    },
+    async onTogglePause() {
+      try { this.syncStatus = { conflicts: [], problems: [], locks: [], ...(await setVaultSyncPaused(!this.syncStatus.paused)) } } catch (e) { this.toast(e) }
+    },
+    problemKey(reason) {
+      const keys = { folder_locked: 'vault.problemLocked', file_too_large: 'vault.problemTooLarge', invalid_name: 'vault.problemInvalidName', quota_exceeded: 'vault.problemQuota' }
+      return keys[reason] || 'vault.problemOther'
+    },
+    rowLocked(row) {
+      return !!lockedFolderOf(row.path, this.syncStatus.locks)
+    },
+    folderLocked(folder) {
+      return isFolderLocked(folder, this.syncStatus.locks)
+    },
+    async toggleLock(folder) {
+      try {
+        await setVaultFolderLock(folder, !this.folderLocked(folder))
+        await this.onSyncNow()
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+    formatTime(t) {
+      const d = new Date(t)
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+    },
+    async showHistory() {
+      this.asideTab = 'history'
+      await this.loadHistory()
+    },
+    async loadHistory() {
+      const path = this.openPath
+      if (!path) { this.history = []; return }
+      this.historyLoading = true
+      try {
+        const page = await getVaultHistory(path)
+        if (path === this.openPath) this.history = historyRows(page && page.revisions)
+      } catch (_) {
+        this.history = []
+      } finally {
+        this.historyLoading = false
+      }
+    },
+    async restore(h) {
+      const r = await showDialog({ title: this.$t('vault.restoreVersion'), content: this.$t('vault.restoreConfirm', { time: this.formatTime(h.time) }) })
+      if (!r || !r.confirm) return
+      try {
+        const editor = this._editor
+        if (editor && editor.flushSave) await editor.flushSave()
+        this.syncStatus = { conflicts: [], problems: [], locks: [], ...(await revertVaultFile(this.openPath, h.id)) }
+        this.showNote(this.openPath) // 重新载入回退后的内容
+        await this.loadHistory()
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
     async onVaultEvent(event, data) {
+      if (event === 'vault_sync') {
+        this.loadSyncStatus()
+        return
+      }
       if (event === 'vault_reset') {
         this.openPath = ''
         this.noteAdapter = null
@@ -492,6 +620,20 @@ export default {
 .vault-row:hover .vault-row-actions { display: flex; }
 .vault-row-act { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 11px; color: var(--awd-text-3); }
 .vault-foot { padding: 6px 8px; border-top: 1px solid var(--awd-border-subtle); }
+.vault-sync { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; font-size: 11px; color: var(--awd-text-2); }
+.vault-sync-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--awd-text-3); flex-shrink: 0; }
+.vault-sync-dot.s-idle { background: var(--awd-accent); }
+.vault-sync-dot.s-syncing { background: var(--awd-info-text); }
+.vault-sync-dot.s-offline, .vault-sync-dot.s-paused { background: var(--awd-warning-text); }
+.vault-sync-dot.s-error, .vault-sync-dot.s-no_access { background: var(--awd-danger-text); }
+.vault-sync-issues { margin: 0 8px 6px; display: flex; flex-direction: column; gap: 2px; }
+.vault-sync-issue { font-size: 11px; color: var(--awd-text-2); cursor: pointer; word-break: break-all; }
+.vault-sync-issue.warn { color: var(--awd-warning-text); cursor: default; }
+.vault-row-lock { display: flex; color: var(--awd-text-3); }
+.vault-aside-tabs { display: flex; gap: 10px; margin-bottom: 4px; }
+.vault-aside-tab { font-size: 12px; color: var(--awd-text-3); cursor: pointer; padding-bottom: 2px; }
+.vault-aside-tab.active { color: var(--awd-text); border-bottom: 2px solid var(--awd-accent); }
 .vault-warn { color: var(--awd-warning-text); font-size: 11px; }
 .vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
