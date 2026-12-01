@@ -62,8 +62,8 @@ public final class VaultSyncEngine {
     private final Path root;
     private final VaultSyncState state;
     private final Clock clock;
-    private boolean admin;
-    private List<VaultSyncApi.Lock> locks = List.of();
+    private volatile boolean admin;
+    private volatile List<VaultSyncApi.Lock> locks = List.of();
 
     private int pulled;
     private int pushed;

@@ -11,6 +11,8 @@ import com.checkba.service.vault.VaultDocumentConverter;
 import com.checkba.service.vault.VaultEventService;
 import com.checkba.service.vault.VaultPaths;
 import com.checkba.service.vault.VaultService;
+import com.checkba.service.vault.sync.VaultSyncApi;
+import com.checkba.service.vault.sync.VaultSyncService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.HttpHeaders;
@@ -45,17 +47,19 @@ public class VaultController {
     private final VaultDocumentConverter converter;
     private final ProjectFileRepository files;
     private final ProjectFileAccessService fileAccess;
+    private final VaultSyncService sync;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
 
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
-                           ProjectFileRepository files, ProjectFileAccessService fileAccess) {
+                           ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync) {
         this.vault = vault;
         this.events = events;
         this.converter = converter;
         this.files = files;
         this.fileAccess = fileAccess;
+        this.sync = sync;
     }
 
     @FunctionalInterface
@@ -86,6 +90,14 @@ public class VaultController {
                 default -> HttpStatus.BAD_REQUEST;
             };
             return error(status, e.code(), e.getMessage());
+        } catch (VaultSyncApi.ApiException e) {
+            HttpStatus status = HttpStatus.resolve(e.status());
+            ResponseEntity<Map<String, Object>> r = error(status == null ? HttpStatus.BAD_GATEWAY : status,
+                    e.code(), LangText.of("同步服务拒绝了请求", "The sync service rejected the request"));
+            if (e.folder() != null) r.getBody().put("folder", e.folder());
+            return r;
+        } catch (VaultSyncApi.OfflineException e) {
+            return error(HttpStatus.SERVICE_UNAVAILABLE, "offline", LangText.of("暂时连不上同步服务", "The sync service is unreachable"));
         } catch (VaultPaths.InvalidPathException e) {
             return error(HttpStatus.BAD_REQUEST, "invalid_path", LangText.of("路径不合法", "Invalid path"));
         } catch (Exception e) {
@@ -227,6 +239,45 @@ public class VaultController {
             String markdown = converter.toMarkdown(file);
             return vault.createUnique(str(body, "folder"), str(body, "name"), markdown);
         });
+    }
+
+    // ---------------------------------------------------------------- 团队同步（A2）
+
+    @GetMapping("/sync/status")
+    public ResponseEntity<Map<String, Object>> syncStatus(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> sync.status());
+    }
+
+    @PostMapping("/sync/now")
+    public ResponseEntity<Map<String, Object>> syncNow(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> sync.syncNow());
+    }
+
+    @PostMapping("/sync/pause")
+    public ResponseEntity<Map<String, Object>> syncPause(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                         @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> sync.setPaused(Boolean.TRUE.equals(body.get("paused"))));
+    }
+
+    @GetMapping("/sync/history")
+    public ResponseEntity<Map<String, Object>> history(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                       @RequestParam("path") String path,
+                                                       @RequestParam(value = "before", required = false) String before,
+                                                       @RequestParam(value = "limit", defaultValue = "50") int limit) {
+        return handle(sid, u -> sync.history(path, before == null || before.isBlank() ? null : parseLong(before), limit));
+    }
+
+    @PostMapping("/sync/revert")
+    public ResponseEntity<Map<String, Object>> revert(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                      @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> sync.revert(str(body, "path"), parseLong(str(body, "revision"))));
+    }
+
+    /** 管理员锁定/解锁文件夹（服务器按角色裁决，非管理员回 403）。 */
+    @PostMapping("/sync/lock")
+    public ResponseEntity<Map<String, Object>> lockFolder(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                          @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> sync.lockFolder(str(body, "folder"), !Boolean.FALSE.equals(body.get("locked"))));
     }
 
     /** 附件原始字节（图片嵌入预览）。 */

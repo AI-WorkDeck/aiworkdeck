@@ -123,6 +123,8 @@ public class VaultService {
     private boolean pendingRebuild;
     private ScheduledFuture<?> pendingFlush;
     private int maxFiles = MAX_FILES;
+    /** 同步层设置：路径 → 锁定它的文件夹（对当前成员只读）；null 表示可写。 */
+    private volatile java.util.function.Function<String, String> lockGuard = p -> null;
     private boolean truncated;
     private List<Entry> treeCache;
 
@@ -144,6 +146,29 @@ public class VaultService {
     }
 
     // ---------------------------------------------------------------- 位置
+
+    public void setLockGuard(java.util.function.Function<String, String> guard) {
+        this.lockGuard = guard == null ? p -> null : guard;
+    }
+
+    private void checkLock(String rel) {
+        String folder = lockGuard.apply(rel);
+        if (folder != null) throw new VaultException("folder_locked", folder);
+    }
+
+    /** 当前 vault 根（realpath）与所属范围（team:&lt;id&gt; / personal），供同步层使用。 */
+    public Path root() throws IOException {
+        synchronized (lock) {
+            return ensureOpen();
+        }
+    }
+
+    public String scope() {
+        synchronized (lock) {
+            if (scopeKey == null) loadScope();
+            return scopeKey;
+        }
+    }
 
     /** 当前 vault 的位置与概况；refreshTeam 时先经账户接口刷新所属团队（失败沿用上次缓存）。 */
     public Info info(boolean refreshTeam) throws IOException {
@@ -339,8 +364,10 @@ public class VaultService {
             for (VaultLinks.WikiLink l : VaultLinks.parseLinks(content)) {
                 links.add(new LinkState(l.target(), index.resolve(l.target(), rel)));
             }
+            String locked = lockGuard.apply(rel);
+            boolean ro = !u.valid() || locked != null;
             return new NoteView(rel, content, hash(bytes), VaultLinks.parseTags(content), links,
-                    !u.valid(), u.valid() ? null : "not_utf8");
+                    ro, !u.valid() ? "not_utf8" : locked != null ? "folder_locked" : null);
         }
     }
 
@@ -363,6 +390,7 @@ public class VaultService {
             String rel = canonical(VaultPaths.nfc(rel0));
             Path abs = VaultPaths.resolve(r, rel, false);
             requireNote(rel);
+            checkLock(rel);
             if (Files.isDirectory(abs, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("not_note", "is a folder");
             boolean exists = Files.exists(abs, LinkOption.NOFOLLOW_LINKS);
             byte[] old = exists ? Files.readAllBytes(abs) : null;
@@ -391,6 +419,7 @@ public class VaultService {
             Path r = ensureOpen();
             Path abs = VaultPaths.resolve(r, rel, false);
             if (!VaultPaths.isValidName(VaultLinkIndex.baseName(rel))) throw new VaultException("invalid_name", "bad name");
+            checkLock(rel);
             // 大小写不敏感：Acme.md 已在时新建 acme.md 等于覆盖它
             if (Files.exists(abs, LinkOption.NOFOLLOW_LINKS) || index.caseVariant(rel) != null || caseVariantOnDisk(abs) != null) {
                 throw new VaultException("exists", "already exists");
@@ -443,6 +472,8 @@ public class VaultService {
             Path r = ensureOpen();
             Path src = VaultPaths.resolve(r, from, false);
             Path dst = VaultPaths.resolve(r, to, false);
+            checkLock(from);
+            checkLock(to);
             if (!Files.exists(src, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("not_found", "not found");
             if (!VaultPaths.isValidName(VaultLinkIndex.baseName(to))) throw new VaultException("invalid_name", "bad name");
             boolean caseOnly = !from.equals(to) && from.equalsIgnoreCase(to);
@@ -506,6 +537,7 @@ public class VaultService {
             Path r = ensureOpen();
             Path src = VaultPaths.resolve(r, rel, false);
             if (!Files.exists(src, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("not_found", "not found");
+            checkLock(rel);
             Path trash = r.resolve(TRASH);
             if (Files.isSymbolicLink(trash) || isSystemTrash(trash)) throw new VaultException("invalid_path", "unsafe trash location");
             treeCache = null;
