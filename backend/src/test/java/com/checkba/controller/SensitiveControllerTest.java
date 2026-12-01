@@ -106,8 +106,11 @@ class SensitiveControllerTest {
             String body = json.writeValueAsString(Map.of("fileId", 1, "strategies", List.of("PHONE"), "mode", "TOKEN", "password", "1"));
             String output = mvc().perform(post("/api/sensitive/desensitize").header("X-Session-Id", "s").contentType("application/json").content(body))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-            assertEquals(2, registered.size());
-            var kit = registered.get(0); var redacted = registered.get(1);
+            // dev-board#1897: the project mapping is registered first, then the per-file kit and the copy.
+            assertEquals(3, registered.size());
+            var mapping = registered.get(0); var kit = registered.get(1); var redacted = registered.get(2);
+            assertTrue(Files.readString(dir.resolve(mapping.getName())).startsWith("AWD-MAPPING-1:"));
+            assertFalse(Files.readString(dir.resolve(mapping.getName())).contains("13800001111"));
             assertEquals(redacted.getFilePath() + ".awd-recovery", kit.getFilePath());
             String encrypted = Files.readString(dir.resolve(kit.getName()));
             assertEquals(json.readTree(output).get("recoveryKit").asText(), encrypted);
@@ -157,7 +160,83 @@ class SensitiveControllerTest {
                     .andExpect(status().isInternalServerError());
             verify(files).permDelete(3L, 9L);
             verify(files, never()).delete(anyLong(), anyLong());
-            try (var paths = Files.list(dir)) { assertEquals(List.of("input.txt"), paths.map(path -> path.getFileName().toString()).toList()); }
+            // The project mapping is saved before outputs are registered and deliberately survives a failed
+            // registration: a code once handed out must never be handed out again (dev-board#1897).
+            try (var paths = Files.list(dir)) { assertEquals(Set.of("input.txt", "脱敏映射表（勿删）.awd-recovery"), paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet())); }
+        }
+    }
+
+    /**
+     * dev-board#1897 end to end through the controller: an earlier per-file kit is folded into a new
+     * project mapping, the list is password-gated and refuses dropping tokens, the next round reuses
+     * the old code, and a counterparty copy without its own kit restores from the mapping.
+     */
+    @Test void projectMappingImportsOldKitsReusesCodesAndRestoresCounterpartyCopies() throws Exception {
+        file(); when(members.hasReadPermission(2L, 9L)).thenReturn(true); when(members.hasWritePermission(2L, 9L)).thenReturn(true);
+        when(fileAccess.canRead(any(), eq(9L))).thenReturn(true);
+        String oldToken = "[[电话1_0123456789ab]]";
+        Files.writeString(dir.resolve("old.awd-recovery"), com.checkba.service.sensitive.SensitiveRecoveryKit.encrypt(Map.of(oldToken, "13800001111"), "pw"));
+        var oldKit = new ProjectFile(); oldKit.setId(50L); oldKit.setProjectId(2L); oldKit.setName("old.awd-recovery"); oldKit.setFileType("awd-recovery"); oldKit.setFilePath("projects/2/old.awd-recovery");
+        List<ProjectFile> tree = new ArrayList<>(List.of(files.getFile(1L), oldKit));
+        files.getFile(1L).setName("input.txt");
+        when(files.getFileTree(2L)).thenAnswer(call -> List.copyOf(tree));
+        when(files.createFile(eq(2L), nullable(Long.class), anyString(), anyString(), anyLong(), anyString(), anyString(), eq(9L)))
+                .thenAnswer(call -> {
+                    var f = new ProjectFile(); f.setId(100L + tree.size()); f.setProjectId(2L);
+                    f.setName(call.getArgument(2)); f.setFileType(call.getArgument(3)); f.setFilePath(call.getArgument(5));
+                    tree.add(f); when(files.getFile(f.getId())).thenReturn(f); when(files.findFile(f.getId())).thenReturn(Optional.of(f));
+                    return f;
+                });
+        when(files.overwriteTextContent(eq(2L), anyLong(), anyString(), eq(9L))).thenAnswer(call -> {
+            var f = tree.stream().filter(x -> x.getId().equals(call.getArgument(1))).findFirst().orElseThrow();
+            Files.writeString(dir.resolve(f.getName()), (String) call.getArgument(2));
+            return f;
+        });
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(9L);
+            auth.when(() -> AuthController.getUserIdFromSession("viewer")).thenReturn(8L);
+            when(members.hasReadPermission(2L, 8L)).thenReturn(true);
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(false));
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "viewer").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
+                    .andExpect(status().isForbidden());
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
+                    .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                    .andExpect(jsonPath("$.importedKits").value(1)).andExpect(jsonPath("$.entries[0].token").value(oldToken));
+            ProjectFile mappingFile = tree.get(tree.size() - 1);
+            assertEquals("脱敏映射表（勿删）.awd-recovery", mappingFile.getName());
+            String sealed = Files.readString(dir.resolve(mappingFile.getName()));
+            assertTrue(sealed.startsWith("AWD-MAPPING-1:")); assertFalse(sealed.contains("13800001111"));
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(true)).andExpect(jsonPath("$.entries").doesNotExist());
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"bad\"}"))
+                    .andExpect(status().isBadRequest());
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
+                    .andExpect(status().isBadRequest()); // would drop a used token
+            String add = json.writeValueAsString(Map.of("fileId", 1, "password", "pw", "entries", List.of(
+                    Map.of("token", oldToken, "value", "13800001111", "type", "PHONE"), Map.of("token", "", "value", "星河", "type", "CUSTOM"))));
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content(add))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.entries.length()").value(2));
+
+            // Next round: the old phone code is reused, the manual term is applied without being typed again.
+            Files.writeString(dir.resolve("input.txt"), "星河的电话13800001111");
+            String body = json.writeValueAsString(Map.of("fileId", 1, "strategies", List.of("PHONE"), "mode", "TOKEN", "password", "pw"));
+            mvc().perform(post("/api/sensitive/desensitize").header("X-Session-Id", "s").contentType("application/json").content(body)).andExpect(status().isOk());
+            ProjectFile redacted = tree.get(tree.size() - 1);
+            String masked = Files.readString(dir.resolve(redacted.getName()));
+            assertTrue(masked.contains(oldToken), masked);
+            assertFalse(masked.contains("星河") || masked.contains("13800001111"), masked);
+            assertEquals(1, tree.stream().filter(f -> f.getName().startsWith("脱敏映射表")).count(), "no second mapping");
+
+            // The counterparty's copy: a new file with no kit of its own.
+            Files.writeString(dir.resolve("returned.txt"), "对方：" + masked);
+            var returned = new ProjectFile(); returned.setId(77L); returned.setProjectId(2L); returned.setName("returned.txt"); returned.setFilePath("projects/2/returned.txt");
+            when(files.getFile(77L)).thenReturn(returned); tree.add(returned);
+            mvc().perform(post("/api/sensitive/recovery").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":77}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.recoveryKit").value("")).andExpect(jsonPath("$.projectMapping").value(true));
+            mvc().perform(post("/api/sensitive/restore").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":77,\"password\":\"pw\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.unresolved.length()").value(0));
+            assertEquals("对方：星河的电话13800001111", Files.readString(dir.resolve(tree.get(tree.size() - 1).getName())));
         }
     }
 
@@ -269,7 +348,8 @@ class SensitiveControllerTest {
             mvc().perform(post("/api/sensitive/desensitize").header("X-Session-Id", "s").contentType("application/json")
                     .content(json.writeValueAsString(Map.of("fileId", 1, "strategies", List.of("PHONE"), "mode", "TOKEN", "password", "1"))))
                     .andExpect(status().isOk());
-            var kit = registered.get(0); var document = registered.get(1);
+            var kit = registered.get(1); var document = registered.get(2);
+            assertTrue(Files.readString(managed.resolve(registered.get(0).getName())).startsWith("AWD-MAPPING-1:"));
             String encrypted = Files.readString(managed.resolve(kit.getName()));
             assertTrue(encrypted.startsWith("AWD-RECOVERY-1:"));
             assertFalse(Files.readString(managed.resolve(document.getName())).contains("13800001111"));
@@ -277,7 +357,7 @@ class SensitiveControllerTest {
             mvc().perform(post("/api/sensitive/restore").header("X-Session-Id", "s").contentType("application/json")
                     .content(json.writeValueAsString(Map.of("fileId", document.getId(), "password", "wrong"))))
                     .andExpect(status().isBadRequest());
-            assertEquals(2, registered.size());
+            assertEquals(3, registered.size());
             for (var body : List.of(Map.of("fileId", document.getId(), "password", "1"),
                     Map.of("fileId", document.getId(), "password", "1", "recoveryKit", encrypted))) {
                 mvc().perform(post("/api/sensitive/restore").header("X-Session-Id", "s").contentType("application/json")
@@ -318,7 +398,9 @@ class SensitiveControllerTest {
                     .content(json.writeValueAsString(Map.of("fileId", 1, "strategies", List.of("PHONE"), "mode", "TOKEN", "password", "1"))))
                     .andExpect(status().isInternalServerError());
             assertEquals(1, failure.getSuppressed().length);
-            try (var paths = Files.list(dir)) { assertEquals(List.of("input.txt"), paths.map(path -> path.getFileName().toString()).toList()); }
+            // The project mapping is saved before outputs are registered and deliberately survives a failed
+            // registration: a code once handed out must never be handed out again (dev-board#1897).
+            try (var paths = Files.list(dir)) { assertEquals(Set.of("input.txt", "脱敏映射表（勿删）.awd-recovery"), paths.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet())); }
         }
     }
 

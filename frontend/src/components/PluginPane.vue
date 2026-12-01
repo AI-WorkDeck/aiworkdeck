@@ -59,7 +59,7 @@ import {
   requestPluginLawFirm,
   createEvidenceLink, addEvidenceTargets, getEvidenceLink, listEvidenceLinks,
   getTeam, getProjectMembers, getCurrentUser, searchProjectContent, getProjectTags, getProjectWorklogSummary,
-  getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery,
+  getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
   getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall
 } from '@/services/api.js'
 import { host } from '@/services/host.js'
@@ -513,7 +513,7 @@ export default {
               const res = await getProjectWorklogSummary(this.projectId)
               return res && res.data !== undefined ? res.data : res
             } },
-          api: { searchProjectContent, getProjectTags, getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery,
+          api: { searchProjectContent, getProjectTags, getSensitiveOptions, previewSensitiveFile, desensitizeFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping,
             getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall },
           projectId: () => this.projectId,
           permissions: () => this.effectivePermissions(),

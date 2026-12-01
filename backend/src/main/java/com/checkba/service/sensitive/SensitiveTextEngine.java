@@ -25,16 +25,30 @@ public final class SensitiveTextEngine {
     private final Map<String, String> suspectValues = new LinkedHashMap<>();
     private final boolean reversible;
     private String scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    /** Project mapping (dev-board#1897): reuse its placeholders, append new entities to it. */
+    private final SensitiveMapping mapping;
+    private final Set<String> documentTokens = new HashSet<>();
 
     public SensitiveTextEngine(List<String> strategies, boolean reversible, List<String> custom, List<String> excluded) {
+        this(strategies, reversible, custom, excluded, null);
+    }
+
+    public SensitiveTextEngine(List<String> strategies, boolean reversible, List<String> custom, List<String> excluded,
+                               SensitiveMapping mapping) {
         this.strategies = new HashSet<>(strategies);
         this.reversible = reversible;
         this.excluded = new HashSet<>(excluded);
+        this.mapping = reversible ? mapping : null;
         custom.forEach(value -> known.put(value, "CUSTOM"));
+        // Every entity an earlier round redacted is redacted again, even when this round's
+        // strategies would not detect it on their own (e.g. a name without context).
+        if (this.mapping != null) this.mapping.knownValues().forEach(known::putIfAbsent);
     }
 
     public void learn(String fullText) {
-        while (fullText.contains("_" + scope + "]]")) {
+        Matcher existing = TOKEN.matcher(fullText);
+        while (existing.find()) documentTokens.add(existing.group());
+        while (mapping == null && fullText.contains("_" + scope + "]]")) {
             scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
         for (Hit hit : detect(fullText, new ArrayList<>())) {
@@ -181,9 +195,15 @@ public final class SensitiveTextEngine {
         List<Edit> edits = new ArrayList<>();
         for (Hit hit : accepted) {
             SensitiveType type = SensitiveType.fromCode(hit.code);
-            String label = type == null ? "自定义" : type == SensitiveType.ADDRESS ? type.mask(hit.value) : type.getLabel();
+            String label = label(hit.code, hit.value);
             String replacement;
-            if (reversible) {
+            if (mapping != null) {
+                replacement = valueTokens.computeIfAbsent(hit.value, value -> {
+                    String key = mapping.tokenFor(value).orElseGet(() -> mapping.add(value, hit.code, label, documentTokens));
+                    recovery.put(key, mapping.originalOf(key));
+                    return key;
+                });
+            } else if (reversible) {
                 replacement = valueTokens.computeIfAbsent(hit.value, value -> {
                     String key = "[[" + label + (valueTokens.size() + 1) + "_" + scope + "]]";
                     recovery.put(key, value);
@@ -196,6 +216,12 @@ public final class SensitiveTextEngine {
             counts.merge(hit.code, 1, Integer::sum);
         }
         return edits;
+    }
+
+    /** Placeholder label: type label, the kept administrative levels for addresses, 「自定义」 otherwise. */
+    static String label(String code, String value) {
+        SensitiveType type = SensitiveType.fromCode(code);
+        return type == null ? "自定义" : type == SensitiveType.ADDRESS ? type.mask(value) : type.getLabel();
     }
 
     public boolean accepts(String code, String value) { return strategies.contains(code) && !excluded.contains(value); }
