@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} se procesó como texto reconocido (OCR): como máximo {max} imágenes se envían directamente por ronda.",
   "contextNoticeImageTooLarge": "{name} se procesó como texto reconocido (OCR): la imagen supera el límite de tamaño.",
   "contextNoticeUnreadable": "{name} no tiene texto extraíble, por lo que la IA no puede leer su contenido.",
+  "contextNoticeSensitiveMappingNotApplied": "Los términos personalizados de la lista de correspondencias del proyecto requieren la contraseña de recuperación, por lo que la anonimización con IA no los aplicó. Gestiónelos en el panel de desidentificación.",
   "contextNoticeBudgetExhausted": "El contenido de {name} no entró en esta ronda: el contenido de los adjuntos está limitado a {max} caracteres en total (la IA aún puede abrirlo a petición).",
   "contextNoticeOverflow": "Esta ronda supera la ventana de contexto del modelo y no puede comprimirse más. Quite algunos adjuntos o inicie una nueva conversación e inténtelo de nuevo.",
   "contextNoticeGeneric": "{name} fue degradado en esta ronda.",

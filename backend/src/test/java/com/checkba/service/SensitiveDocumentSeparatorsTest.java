@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
-import com.checkba.service.sensitive.SensitiveDocx;
+import com.checkba.service.sensitive.SensitiveOoxml;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -66,7 +66,7 @@ class SensitiveDocumentSeparatorsTest {
         var result = service.processFile(source.toString(), mask);
         assertEquals(Map.of("CHINESE_NAME", 1, "ADDRESS", 1), preview.counts());
         assertEquals(preview.counts(), result.counts());
-        assertEquals(preview.text(), String.join("\n", new SensitiveDocx(Path.of(result.path())).texts()));
+        assertEquals(preview.text(), String.join("\n", new SensitiveOoxml(Path.of(result.path())).texts()));
         assertFalse(preview.text().contains("徐文清"));
         assertFalse(preview.text().contains("星河路"));
         assertTrue(preview.text().contains("请求判令支付款项"));
@@ -97,7 +97,7 @@ class SensitiveDocumentSeparatorsTest {
         var result = service.processFile(source.toString(), opts);
         assertEquals(2, result.counts().get("CHINESE_NAME"));
         assertEquals(preview.counts(), result.counts());
-        assertEquals(preview.text(), String.join("\n", new SensitiveDocx(Path.of(result.path())).texts()));
+        assertEquals(preview.text(), String.join("\n", new SensitiveOoxml(Path.of(result.path())).texts()));
         assertTrue(preview.text().endsWith("的证言。普通正文保持原样。"));
     }
 

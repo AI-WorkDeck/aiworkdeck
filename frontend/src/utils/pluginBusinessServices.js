@@ -3,7 +3,7 @@
 
 // Public, named operations only. A plugin never supplies an HTTP path, credentials,
 // or the project whose data it wants: the mounted host context owns that scope.
-export function createPluginBusinessServices({ api, projectId, permissions, isCurrent, listFiles, openFile, actions = {}, delegates = {} }) {
+export function createPluginBusinessServices({ api, projectId, permissions, isCurrent, listFiles, openFile, actions = {}, delegates = {}, pluginId = () => '' }) {
   const requests = new Map()
   let disposed = false
   const fail = (code, message) => { throw Object.assign(new Error(message), { code }) }
@@ -33,9 +33,11 @@ export function createPluginBusinessServices({ api, projectId, permissions, isCu
       }
       const operations = service === 'search' ? ['query', 'tags', 'open'] : service === 'litigation'
         ? ['status', 'list', 'scope', 'kickoff', 'restyle', 'packStatus', 'packInstall', 'open', 'generate', 'generation', 'answer', 'message', 'stop', 'continue']
-        : ['options', 'choose', 'active', 'prepare', 'preview', 'redact', 'restore', 'recovery', 'open', 'download']
+        : ['options', 'choose', 'active', 'prepare', 'preview', 'redact', 'restore', 'recovery', 'open', 'download', 'mapping', 'saveMapping']
       if (!delegate && !operations.includes(operation)) fail('unknown_operation', 'Unknown service operation')
-      if (service === 'sensitive' && !['options', 'choose', 'active', 'open', 'recovery'].includes(operation) && !permissions().includes('file_write')) fail('permission_denied', 'file_write is required')
+      if (service === 'sensitive' && !['options', 'choose', 'active', 'open', 'recovery', 'mapping'].includes(operation) && !permissions().includes('file_write')) fail('permission_denied', 'file_write is required')
+      // The project mapping holds originals: only the official de-identification panel may open or change it.
+      if (service === 'sensitive' && ['mapping', 'saveMapping'].includes(operation) && pluginId() !== 'desensitize') fail('permission_denied', 'Only the desensitize plugin can use the mapping list')
       if (service === 'litigation' && ['restyle', 'packInstall'].includes(operation) && !permissions().includes('file_write')) fail('permission_denied', 'file_write is required')
       if (service === 'litigation' && ['generate', 'generation', 'answer', 'message', 'stop', 'continue'].includes(operation)
           && !['file_write', 'ai'].every(permission => permissions().includes(permission))) fail('permission_denied', 'panels.litTaskDisabled')
@@ -109,8 +111,26 @@ export function createPluginBusinessServices({ api, projectId, permissions, isCu
             const file = (await listFiles()).find(file => String(file.id) === String(params.fileId))
             if (controller.signal.aborted || !isCurrent()) fail('cancelled', 'Request cancelled')
             if (!file) fail('not_found', 'File not found in this project')
-            if (operation !== 'recovery' && !actions.prepareFile) fail('unavailable', 'Document save service unavailable')
+            if (!['recovery', 'mapping', 'saveMapping'].includes(operation) && !actions.prepareFile) fail('unavailable', 'Document save service unavailable')
             if (operation === 'recovery') result = await api.getSensitiveRecovery({ fileId: file.id }, { signal: controller.signal })
+            // Project mapping list (dev-board#1897): the file only anchors the project; originals come back
+            // to this panel and never to a model. Entries are passed through as plain objects.
+            else if (operation === 'mapping') result = await api.getSensitiveMapping({ fileId: file.id, password: typeof params.password === 'string' ? params.password : '' }, { signal: controller.signal })
+            else if (operation === 'saveMapping') {
+              const strings = value => Array.isArray(value) ? value.filter(item => typeof item === 'string').slice(0, 500) : []
+              const payload = { fileId: file.id }
+              if (params.reset === true) payload.reset = true
+              else {
+                payload.password = typeof params.password === 'string' ? params.password : ''
+                if (params.add !== undefined) payload.add = strings(params.add)
+                if (params.merge !== undefined) {
+                  if (!Array.isArray(params.merge) || params.merge.length > 500) fail('invalid_params', 'Invalid merge')
+                  payload.merge = params.merge.map(op => ({ keep: String(op?.keep || ''), absorb: strings(op?.absorb) }))
+                }
+                if (typeof params.newPassword === 'string' && params.newPassword) payload.newPassword = params.newPassword
+              }
+              result = await api.saveSensitiveMapping(payload, { signal: controller.signal })
+            }
             else if (operation === 'prepare') result = await actions.prepareFile(file.id)
             else {
               // Recheck the latest editor state even when a plugin skips its UI's

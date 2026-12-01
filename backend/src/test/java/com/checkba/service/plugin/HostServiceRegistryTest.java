@@ -171,6 +171,29 @@ class HostServiceRegistryTest {
         assertTrue(captor.getValue().strategies() == null || captor.getValue().strategies().isEmpty());
     }
 
+    /**
+     * CEO re-review #1880: the project mapping's terms stay encrypted, so an AI redaction (no password)
+     * cannot apply them. The result must carry a chat notice for the user and say so in plain words.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void sensitiveResultWithoutMappingPasswordCarriesAUserNotice() {
+        var controller = mock(com.checkba.controller.SensitiveController.class);
+        doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of(), "warnings", List.of(), "mappingTermsNotApplied", true)))
+                .when(controller).executeAs(any(), eq(7L), any());
+        var reg = withSensitive(controller);
+        for (String op : List.of("redact", "preview")) {
+            String out = reg.invoke("sensitive", op, 7L, null, Map.of("fileId", 3));
+            assertTrue(out.contains("\"userNotice\":\"sensitive_mapping_not_applied\""), op + ": " + out);
+            assertTrue(out.contains("mappingNotice"), op);
+            assertFalse(out.contains("mappingTermsNotApplied"), op + ": internal flag is replaced by the notice");
+            assertEquals("sensitive_mapping_not_applied", com.checkba.service.ai.ToolRegistryNoticeAccess.userNoticeOf(out));
+        }
+        doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of(), "warnings", List.of())))
+                .when(controller).executeAs(any(), eq(7L), any());
+        assertNull(com.checkba.service.ai.ToolRegistryNoticeAccess.userNoticeOf(reg.invoke("sensitive", "redact", 7L, null, Map.of("fileId", 3))));
+    }
+
     @Test
     void sensitiveFailureIsMarkedNotRetryable() {
         var controller = mock(com.checkba.controller.SensitiveController.class);

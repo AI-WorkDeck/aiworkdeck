@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} wurde als erkannter Text (OCR) verarbeitet: maximal {max} Bilder werden pro Runde direkt gesendet.",
   "contextNoticeImageTooLarge": "{name} wurde als erkannter Text (OCR) verarbeitet: das Bild überschreitet das Größenlimit.",
   "contextNoticeUnreadable": "{name} enthält keinen extrahierbaren Text, daher kann die KI den Inhalt nicht lesen.",
+  "contextNoticeSensitiveMappingNotApplied": "Benutzerdefinierte Begriffe in der Zuordnungsliste des Projekts erfordern das Wiederherstellungspasswort, daher wurden sie beim Schwärzen durch die KI nicht angewendet. Bearbeiten Sie sie im Panel zur De-Identifizierung.",
   "contextNoticeBudgetExhausted": "Der Inhalt von {name} wurde in dieser Runde nicht berücksichtigt: Anhangsinhalte sind auf insgesamt {max} Zeichen begrenzt (die KI kann es bei Bedarf weiterhin öffnen).",
   "contextNoticeOverflow": "Diese Runde überschreitet das Kontextfenster des Modells und kann nicht weiter komprimiert werden. Entfernen Sie einige Anhänge oder starten Sie eine neue Unterhaltung und versuchen Sie es erneut.",
   "contextNoticeGeneric": "{name} wurde in dieser Runde herabgestuft.",

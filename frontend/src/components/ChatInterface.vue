@@ -1766,6 +1766,8 @@ export default {
         // 整轮的处境而不是某一份材料：上下文超出模型窗口且压不动了（K32 ⑥）。
         // 它不带 name，所以文案里不出现文件名。
         case 'overflow': return t('chat.contextNoticeOverflow')
+        // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
+        case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
         default: return t('chat.contextNoticeGeneric', { name })
       }
     }

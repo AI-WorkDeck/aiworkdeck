@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} a été traité comme du texte reconnu (OCR) : au maximum {max} images sont envoyées directement par tour.",
   "contextNoticeImageTooLarge": "{name} a été traité comme du texte reconnu (OCR) : l'image dépasse la taille limite.",
   "contextNoticeUnreadable": "{name} ne contient pas de texte extractible ; l'IA ne peut donc pas lire son contenu.",
+  "contextNoticeSensitiveMappingNotApplied": "Les termes personnalisés de la table de correspondance du projet nécessitent le mot de passe de récupération ; l'anonymisation par l'IA ne les a donc pas appliqués. Traitez-les dans le panneau de désidentification.",
   "contextNoticeBudgetExhausted": "Le contenu de {name} n'a pas été inclus dans ce tour : le contenu des pièces jointes est limité à {max} caractères au total (l'IA peut toujours l'ouvrir à la demande).",
   "contextNoticeOverflow": "Ce tour dépasse la fenêtre de contexte du modèle et ne peut plus être compacté. Retirez certaines pièces jointes ou démarrez une nouvelle conversation, puis réessayez.",
   "contextNoticeGeneric": "{name} a été dégradé ce tour.",

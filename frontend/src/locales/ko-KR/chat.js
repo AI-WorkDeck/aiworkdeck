@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name}이(가) 인식된 텍스트(OCR)로 처리되었습니다: 턴당 최대 {max}개의 이미지만 직접 전송됩니다.",
   "contextNoticeImageTooLarge": "{name}이(가) 인식된 텍스트(OCR)로 처리되었습니다: 이미지가 크기 제한을 초과합니다.",
   "contextNoticeUnreadable": "{name}에서 텍스트를 추출할 수 없어 AI가 내용을 읽을 수 없습니다.",
+  "contextNoticeSensitiveMappingNotApplied": "프로젝트 매핑 목록의 사용자 지정 용어에는 복구 암호가 필요하여 AI 가리기(레닥션)에서 적용되지 않았습니다. 비식별화 패널에서 처리해 주세요.",
   "contextNoticeBudgetExhausted": "{name}의 본문은 이번 턴에 포함되지 않았습니다: 첨부 파일 본문은 총 {max}자로 제한됩니다(AI가 필요 시 직접 열어볼 수는 있습니다).",
   "contextNoticeOverflow": "이번 턴이 모델의 컨텍스트 창을 초과하여 더 이상 압축할 수 없습니다. 첨부 파일 일부를 제거하거나 새 대화를 시작한 후 다시 시도해 주세요.",
   "contextNoticeGeneric": "{name}이(가) 이번 턴에서 강등되었습니다.",

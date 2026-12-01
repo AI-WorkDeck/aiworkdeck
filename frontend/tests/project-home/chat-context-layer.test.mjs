@@ -244,3 +244,9 @@ test('createUserBubble 预声明 contextNotices（运行时才挂的字段 Vue �
   const block = UAS.slice(UAS.indexOf('const createUserBubble'), UAS.indexOf('const resetInboxState'))
   assert.ok(/contextNotices\s*:\s*\[\]/.test(block))
 })
+
+test('AI 脱敏读不到加密的项目映射表时，聊天里用人话提示（dev-board#1897，CEO re-review #1880）', () => {
+  assert.ok(CI.includes("case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')"))
+  const zh = readFileSync(new URL('../../src/locales/zh-CN/chat.js', import.meta.url), 'utf8')
+  assert.match(zh, /contextNoticeSensitiveMappingNotApplied: "项目映射中的自定义词条需要映射密码，AI 脱敏未应用这些词条，请在脱敏面板中处理"/)
+})

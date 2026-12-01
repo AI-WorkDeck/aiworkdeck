@@ -345,6 +345,7 @@ export default {
   contextNoticeImageLimit: '{name} 按文字识别（OCR）处理：本轮最多直送 {max} 张图',
   contextNoticeImageTooLarge: '{name} 按文字识别（OCR）处理：这张图超过体积上限',
   contextNoticeUnreadable: '{name} 没有可提取的文字，AI 读不到它的内容',
+  contextNoticeSensitiveMappingNotApplied: "项目映射中的自定义词条需要映射密码，AI 脱敏未应用这些词条，请在脱敏面板中处理",
   contextNoticeBudgetExhausted: '{name} 的正文没有进入本轮：材料正文合计已达 {max} 字上限（AI 仍可按需打开它）',
   // 不提某一份材料：这条说的是整轮装不下了。必须给出可执行的下一步——
   // 「又失败了」没有出路，而唯一的出路就是少带几份材料。

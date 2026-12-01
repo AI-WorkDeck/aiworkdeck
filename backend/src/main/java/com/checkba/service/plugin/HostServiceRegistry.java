@@ -297,7 +297,15 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(String.valueOf(error == null ? "Sensitive operation failed" : error)
                     + " [Not retryable with the same arguments; do not retry, tell the user what failed.]");
         }
-        if ("preview".equals(action) || !(body instanceof Map<?, ?> map)) return body;
+        if (!(body instanceof Map<?, ?> map)) return body;
+        boolean termsSkipped = Boolean.TRUE.equals(map.get("mappingTermsNotApplied"));
+        if ("preview".equals(action)) {
+            if (!termsSkipped) return body;
+            Map<String, Object> preview = new LinkedHashMap<>();
+            map.forEach((k, v) -> preview.put(String.valueOf(k), v));
+            noteMappingTermsSkipped(preview);
+            return preview;
+        }
         Map<String, Object> safe = new LinkedHashMap<>();
         Object file = map.get("file");
         if (file instanceof com.checkba.model.entity.ProjectFile f) {
@@ -305,7 +313,21 @@ public class HostServiceRegistry {
         }
         for (String key : List.of("counts", "suspects", "warnings")) safe.put(key, map.get(key));
         safe.put("recoveryKitSaved", map.get("recoveryKit") instanceof String k && !k.isEmpty());
+        if (termsSkipped) noteMappingTermsSkipped(safe);
         return safe;
+    }
+
+    /**
+     * The project has a password-protected mapping whose terms an AI redaction cannot read (CEO
+     * re-review #1880: terms stay only inside the encrypted mapping). The chat shows the user a
+     * notice ({@code userNotice} → context_notice) and the model gets the same fact in plain words.
+     */
+    private static void noteMappingTermsSkipped(Map<String, Object> result) {
+        result.remove("mappingTermsNotApplied");
+        result.put("userNotice", "sensitive_mapping_not_applied");
+        result.put("mappingNotice", LangText.of(
+                "项目映射中的自定义词条需要映射密码，AI 脱敏未应用这些词条，请在脱敏面板中处理。",
+                "Custom terms in the project mapping need the mapping password; this AI redaction did not apply them. Handle them in the de-identification panel."));
     }
 
     // ---- lawfirm（只读；与 PluginLawFirmController 同一入口 LawFirmManagementService.execute。

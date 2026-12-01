@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} telah diproses sebagai teks yang dikenali (OCR): maksimum {max} imej dihantar secara langsung bagi setiap giliran.",
   "contextNoticeImageTooLarge": "{name} telah diproses sebagai teks yang dikenali (OCR): imej melebihi had saiz.",
   "contextNoticeUnreadable": "{name} tidak mempunyai teks yang boleh diekstrak, jadi AI tidak dapat membaca kandungannya.",
+  "contextNoticeSensitiveMappingNotApplied": "Istilah tersuai dalam senarai pemetaan projek memerlukan kata laluan pemulihan, jadi redak AI tidak menggunakannya. Uruskannya di panel nyahpengenalan.",
   "contextNoticeBudgetExhausted": "Kandungan {name} tidak dimasukkan dalam giliran ini: jumlah kandungan lampiran dihadkan kepada {max} aksara (AI masih boleh membukanya apabila diperlukan).",
   "contextNoticeOverflow": "Giliran ini melebihi tetingkap konteks model dan tidak boleh dipadatkan lagi. Buang beberapa lampiran, atau mulakan perbualan baharu, dan cuba lagi.",
   "contextNoticeGeneric": "{name} telah diturunkan taraf dalam giliran ini.",

@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} đã được xử lý dưới dạng văn bản nhận dạng (OCR): tối đa {max} hình ảnh được gửi trực tiếp mỗi lượt.",
   "contextNoticeImageTooLarge": "{name} đã được xử lý dưới dạng văn bản nhận dạng (OCR): hình ảnh vượt quá giới hạn kích thước.",
   "contextNoticeUnreadable": "{name} không có văn bản có thể trích xuất, nên AI không thể đọc nội dung của nó.",
+  "contextNoticeSensitiveMappingNotApplied": "Các cụm từ tùy chỉnh trong danh sách ánh xạ của dự án cần mật khẩu khôi phục nên AI che giấu thông tin chưa áp dụng chúng. Hãy xử lý trong bảng gỡ định danh.",
   "contextNoticeBudgetExhausted": "Nội dung của {name} không được đưa vào lượt này: nội dung tệp đính kèm bị giới hạn tổng cộng {max} ký tự (AI vẫn có thể mở khi cần).",
   "contextNoticeOverflow": "Lượt này vượt quá cửa sổ ngữ cảnh của mô hình và không thể nén thêm. Hãy xóa bớt tệp đính kèm hoặc bắt đầu cuộc trò chuyện mới rồi thử lại.",
   "contextNoticeGeneric": "{name} đã bị hạ cấp trong lượt này.",
