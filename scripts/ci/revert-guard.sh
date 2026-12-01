@@ -31,6 +31,10 @@ while IFS= read -r f; do
   commits=($(git log --first-parent -n "$N" --format=%H "$BASE" -- "$f"))
   hit=-1
   for i in "${!commits[@]}"; do
+    # Shallow clone (CI fetches depth 200): the boundary commit's parent is missing, so the
+    # file's earlier state is unknown, not "absent". Without this every deletion of an older
+    # file is reported as reverting whichever commit happens to sit at the boundary.
+    git rev-parse -q --verify "${commits[$i]}^" >/dev/null || continue
     [ "$hb" = "$(blob "${commits[$i]}^" "$f")" ] && hit=$i
   done
   note=""; if [ -z "$hb" ]; then note=" (deleted)"; fi

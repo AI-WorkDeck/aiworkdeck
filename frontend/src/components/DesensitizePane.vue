@@ -577,8 +577,8 @@ button:focus-visible, .path-display:focus-visible, .strategy-item:focus-visible,
 .mapping-item { display: flex; align-items: flex-start; gap: var(--awd-panel-gap); padding: var(--awd-space-1) var(--awd-space-2); border: 1px solid var(--awd-panel-border); border-radius: var(--awd-panel-radius); background: var(--awd-surface); }
 .mapping-item .checkbox { margin-top: var(--awd-space-1); margin-inline-end: 0; }
 .mapping-body { display: flex; flex-direction: column; gap: var(--awd-space-1); flex: 1; min-width: 0; }
-.mapping-code { font-family: var(--awd-font-mono, monospace); font-size: var(--awd-font-size-caption, 12px); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; user-select: text; }
-.mapping-value { width: 100%; box-sizing: border-box; }
+.mapping-code { font-family: var(--awd-font-mono, monospace); font-size: var(--awd-panel-fs-meta); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; user-select: text; }
+.mapping-value-text { font-size: var(--awd-font-size-body); overflow-wrap: anywhere; user-select: text; }
 .line-input { min-height: var(--awd-control-height); height: var(--awd-control-height); }
 .mapping-add { align-items: center; margin-bottom: var(--awd-panel-gap); }
 .mapping-add .text-input { flex: 1; min-width: 0; }
