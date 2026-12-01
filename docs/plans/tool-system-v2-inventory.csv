@@ -85,6 +85,7 @@ qichacha_ipr,builtin,qichacha,ALL,read,N,Y,2,186,103,en,mixed,keep+rewrite-desc,
 tushare_query,builtin,enterprise-data,ALL,read,N,Y,3,215,57,en,en,keep+rewrite-desc,tushare_query,research,N,N,N,N,N,N,N,N,Y,first line en
 retrieve_evidence,builtin,evidence,ALL,read,N,Y,2,147,9,zh,zh,keep,retrieve_evidence,evidence,N,N,N,N,N,N,N,N,Y,clarify vs query_memory and doc_list_evidence
 evidence_verify,builtin,evidence,ALL,read,N,Y,3,372,116,zh,mixed,keep+rewrite-desc,evidence_verify,evidence,N,N,N,N,N,N,N,N,Y,first line 116 chars; body mixed
+casefile_crosscheck,builtin,evidence,ALL,read,N,Y,1,0,0,zh,zh,new,casefile_crosscheck,evidence,N,N,N,N,N,N,N,N,Y,dev-board#1891: deterministic cross-check of the active document against project evidence files (dates/amounts/parties/USCC/accounts); OCR via the cached ProjectFileTextExtractor; put back by TOOL_KEYWORDS
 search_project_files,builtin,search,ALL,read,Y,Y,3,268,40,zh,en,keep,search_project_files,files,Y,Y,Y,Y,Y,Y,Y,Y,Y,V4: absorbs merged tools (see shim rows); description rewritten to the A5 template
 read_file,builtin,files,ALL,read,N,Y,1,200,70,en,en,keep+rewrite-desc,read_file,files,N,N,N,N,N,N,N,N,Y,first line en
 list_files,builtin,files,ALL,read,N,Y,1,203,142,en,en,keep+rewrite-desc,list_files,files,N,N,N,N,N,N,N,N,Y,first line 142 chars; first line en
