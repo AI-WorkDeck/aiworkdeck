@@ -10,12 +10,12 @@
 id: desensitize
 name: 文件脱敏
 name_en: File Redaction
-description: 本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；支持 Word、Excel、PPT；同一项目多轮共用加密映射表（同一主体同一编号），任一轮及对方改回的版本凭密码复敏。引擎随桌面端更新，不调用大模型。
-description_en: "Local rule-based redaction: automatically identifies company names, Chinese personal names, registered and body addresses, unified social credit codes, and lawyer license numbers; retains only administrative levels for addresses; supports custom terms, preview, and numbered replacement; handles Word, Excel and PowerPoint; every round in a project shares one encrypted mapping list (same entity, same token), and any round, including versions returned by the other side, restores with the password, without calling an LLM."
+description: 本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；支持 Word、Excel、PPT；同一项目多轮共用加密映射表（同一主体同一编号），任一轮及对方改回的版本凭密码复敏；PDF 默认不可逆黑框，也可按文字层转为 DOCX 后可复敏。引擎随桌面端更新，不调用大模型。
+description_en: "Local rule-based redaction: automatically identifies company names, Chinese personal names, registered and body addresses, unified social credit codes, and lawyer license numbers; retains only administrative levels for addresses; supports custom terms, preview, and numbered replacement; handles Word, Excel and PowerPoint; every round in a project shares one encrypted mapping list (same entity, same token), and any round, including versions returned by the other side, restores with the password; PDFs default to irreversible black boxes or can be converted from their text layer to a restorable DOCX; no LLM is called."
 
 author: AI WorkDeck
 author_url: https://www.aiworkdeck.com
-version: 2.5.0
+version: 2.6.0
 license: MIT
 
 # 默认不安装：随包分发但默认关闭，用户在插件广场手动启用（= 安装）后才在左栏出现，

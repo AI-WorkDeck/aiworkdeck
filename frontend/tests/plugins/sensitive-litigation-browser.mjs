@@ -143,6 +143,18 @@ try {
     await frame.waitForFunction(name => document.querySelector('.path-display')?.textContent === name, {}, ['合成材料.txt','合成材料.pdf','合成材料.md','合成材料.docx'][id - 1])
   }
   checks.push('active PDF/Markdown/DOCX/text import with no LOWA executor')
+  // dev-board#1897: a PDF starts on black boxes; "convert to DOCX" is an explicit, restorable opt-in.
+  await page.evaluate(() => { workspace.activeFileLeft = files.find(f => f.id === 2) })
+  await clickText(frame, 'uni-button', '导入当前')
+  await frame.waitForFunction(() => document.querySelector('.path-display')?.textContent === '合成材料.pdf')
+  assert.equal(await frame.$eval('.mode-options uni-button[aria-pressed="true"]', el => el.textContent.trim()), '黑框（默认，不可复敏）')
+  await clickText(frame, 'uni-button', '转为 DOCX（可复敏）')
+  await frame.waitForFunction(() => document.querySelector('.desensitize-pane')?.innerText.includes('按 PDF 文字层生成仅含文字的 DOCX'))
+  await (await page.$('#plugin')).screenshot({ path: resolve(out, 'sensitive-pdf-docx-mode.png') })
+  await page.evaluate(() => { workspace.activeFileLeft = files.find(f => f.id === 1) })
+  await clickText(frame, 'uni-button', '导入当前')
+  await frame.waitForFunction(() => document.querySelector('.path-display')?.textContent === '合成材料.txt')
+  checks.push('PDF defaults to black boxes; DOCX conversion is an explicit opt-in')
   console.log('Passed active document import')
   await clickText(frame, 'uni-button', '浏览')
   await page.waitForFunction(() => workspace.showFilePicker === true)

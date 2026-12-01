@@ -53,11 +53,12 @@
       </view>
       <view class="section">
         <view class="section-title">{{ $t('panels.deModeTitle') }}</view>
-        <view v-if="!isPdf" class="actions-row mode-options">
-          <button class="mini-btn" :class="{ active: mode === 'TOKEN' }" :aria-pressed="mode === 'TOKEN'" :title="$t('panels.deTokenNotice')" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => setMode('TOKEN'), processing)" @tap="setMode('TOKEN')">{{ $t('panels.deTokenMode') }}</button>
-          <button class="mini-btn" :class="{ active: mode === 'MASK' }" :aria-pressed="mode === 'MASK'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => setMode('MASK'), processing)" @tap="setMode('MASK')">{{ $t('panels.deMaskMode') }}</button>
+        <!-- PDF: black boxes stay the default on every selection; "convert to DOCX" is the restorable opt-in (dev-board#1897) -->
+        <view class="actions-row mode-options">
+          <button class="mini-btn" :class="{ active: effectiveMode === 'TOKEN' }" :aria-pressed="effectiveMode === 'TOKEN'" :title="$t(isPdf ? 'panels.dePdfDocxNotice' : 'panels.deTokenNotice')" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => setMode('TOKEN'), processing)" @tap="setMode('TOKEN')">{{ $t(isPdf ? 'panels.dePdfDocxMode' : 'panels.deTokenMode') }}</button>
+          <button class="mini-btn" :class="{ active: effectiveMode === 'MASK' }" :aria-pressed="effectiveMode === 'MASK'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => setMode('MASK'), processing)" @tap="setMode('MASK')">{{ $t(isPdf ? 'panels.dePdfMaskMode' : 'panels.deMaskMode') }}</button>
         </view>
-        <text v-if="isPdf || effectiveMode === 'MASK' || preview" class="help-text">{{ $t(isPdf ? 'panels.dePdfNotice' : effectiveMode === 'TOKEN' ? 'panels.deTokenNotice' : 'panels.deMaskNotice') }}</text>
+        <text v-if="isPdf || effectiveMode === 'MASK' || preview" class="help-text">{{ $t(isPdf ? (effectiveMode === 'TOKEN' ? 'panels.dePdfDocxNotice' : 'panels.dePdfNotice') : effectiveMode === 'TOKEN' ? 'panels.deTokenNotice' : 'panels.deMaskNotice') }}</text>
         <text v-if="effectiveMode === 'TOKEN'" class="help-text">{{ $t('panels.deProjectMappingNotice') }}</text>
       </view>
       <view class="section">
@@ -164,7 +165,7 @@
       <text v-for="(warning, i) in (result?.warnings || preview?.warnings || [])" :key="i" class="help-text">{{ warning }}</text>
     </view>
     <view v-if="result?.file && operation === 'redact'" class="section">
-      <text v-if="isPdf || effectiveMode === 'MASK' || preview" class="help-text">{{ $t(isPdf ? 'panels.dePdfResult' : 'panels.deResultEditing') }}</text>
+      <text v-if="isPdf || effectiveMode === 'MASK' || preview" class="help-text">{{ $t(isPdf && effectiveMode === 'MASK' ? 'panels.dePdfResult' : 'panels.deResultEditing') }}</text>
       <button v-if="exportedKit" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, restoreLastResult, processing)" @tap="restoreLastResult">{{ $t('panels.deRestoreResult') }}</button>
       <text class="help-text">{{ $t('panels.deAiWorkflowNotice') }}</text>
     </view>
@@ -186,7 +187,7 @@ export default {
   },
   data() {
     return {
-      operation: 'redact', mode: 'TOKEN', filePath: '', fileName: '', fileId: null,
+      operation: 'redact', mode: 'TOKEN', pdfMode: 'MASK', filePath: '', fileName: '', fileId: null,
       availableStrategies: [], selectedStrategies: [], customTerms: '', excludedTerms: '',
       password: '', recoveryKit: '', exportedKit: '', processing: false,
       loadingKit: false, kitLoadSequence: 0, preview: null, result: null, error: '', lastRedaction: null, settingsOpen: false, customWordsOpen: false,
@@ -205,7 +206,7 @@ export default {
       return ''
     },
     isPdf() { return this.fileName.toLowerCase().endsWith('.pdf') },
-    effectiveMode() { return this.isPdf ? 'MASK' : this.mode },
+    effectiveMode() { return this.isPdf ? this.pdfMode : this.mode },
     requestSignature() {
       return JSON.stringify([this.fileId, this.selectedStrategies, this.customTerms, this.excludedTerms, this.effectiveMode])
     },
@@ -242,7 +243,11 @@ export default {
       event.preventDefault()
       if (!disabled && !event.repeat) action.call(this)
     },
-    setMode(mode) { if (!this.processing) this.mode = mode },
+    setMode(mode) {
+      if (this.processing) return
+      if (this.isPdf) this.pdfMode = mode
+      else this.mode = mode
+    },
     toggleCustomWords() { if (!this.processing) this.customWordsOpen = !this.customWordsOpen },
     toggleSettings() { if (!this.processing) this.settingsOpen = !this.settingsOpen },
     strategyLabel(value) {
@@ -385,7 +390,7 @@ export default {
       }
       this.preview = null; this.result = null; this.error = ''
       this.filePath = file.filePath || file.path; this.fileName = file.name; this.fileId = file.id
-      this.recoveryKit = ''; this.projectMapping = false
+      this.recoveryKit = ''; this.projectMapping = false; this.pdfMode = 'MASK'
       if (this.operation === 'restore') this.loadRecovery()
       if (this.operation === 'mapping' && !this.mappingEntries) this.loadMappingStatus()
       else if (this.operation === 'redact') this.loadMappingStatus(true)
