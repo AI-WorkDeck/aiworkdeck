@@ -204,7 +204,7 @@ public class FileTools implements AgentToolComponent {
             + "'unregistered', or a file you just wrote with write_file. "
             + "**When you have a fileId (from doc_list_project_files), use extract_file_text instead**: "
             + "same extraction and same truncation, but it also accepts a FOLDER id and lists its children. "
-            + "Images and scanned PDFs are OCR'd automatically in the cloud (no local setup, no Docker, no script). "
+            + "Images and scanned PDFs are OCR'd in the cloud when the user's scan-recognition setting allows it; otherwise a Warning says why (relay it). "
             + "Max 10MB; very long text is truncated.")
     public String read_file(
             @P("文件路径：项目根目录下的相对路径（如 '卷宗/证据清单.txt'），或本项目目录内的绝对路径") String filePath) {
@@ -327,7 +327,7 @@ public class FileTools implements AgentToolComponent {
             + "每次最多 "
             + ToolFileGuard.MAX_TOOL_TEXT_CHARS
             + " 字符：回执说「还有 N 字符未读」（nextStart=N）时用 offset=N 续读，不要从头重读。文件夹 ID 返回直接子项的分页清单（id、名称、类型），不含正文：offset 是子项序号，按 nextOffset 翻页，再逐个读需要的文件。\n"
-            + "图片和扫描 PDF 自动云端 OCR；失败时回执写明真实原因（如积分不足），原样转告用户，不要自行推测。\n"
+            + "图片和扫描 PDF 按用户的扫描件识别设置走云端 OCR（未允许时回 Warning 说明）；失败或未识别时回执写明真实原因（如积分不足），原样转告用户，不要自行推测。\n"
             + "Word 待处理修订按接受后的文本显示并内联标记：15⟦原:7⟧ 表示 7 改为 15，⟦删:X⟧ 删除 X，⟦增:X⟧ 新增 X；标记不是正文，修订尚未接受。")
     public String extract_file_text(
             @P("项目文件 ID（来自 doc_list_project_files 或材料清单）；也可以是文件夹 ID，返回其子项清单") Long fileId,
@@ -369,6 +369,8 @@ public class FileTools implements AgentToolComponent {
                     .AudioNotTranscribedException e) {
                 // 音频要先转写（dev-board#814）：已转写的抽取器直接给转写稿，
                 // 没转写的这里回一句可行动的下一步，而不是一句指向 OCR 的误导。
+                return "Warning: " + e.getMessage();
+            } catch (com.checkba.service.file.ProjectFileTextExtractor.OcrConsentRequiredException e) {
                 return "Warning: " + e.getMessage();
             } catch (com.checkba.service.file.ProjectFileTextExtractor.OcrFailedException e) {
                 return "Error: " + e.getMessage();

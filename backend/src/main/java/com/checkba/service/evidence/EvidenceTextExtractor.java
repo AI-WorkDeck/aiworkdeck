@@ -7,6 +7,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.OcrService;
 import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ocr.OcrCloudConsent;
 import com.checkba.service.ocr.OcrResult;
 import com.checkba.storage.StorageServiceFactory;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +46,8 @@ public class EvidenceTextExtractor {
     private final DocumentTextService documentTextService;
     private final OcrService ocrService;
     private final StorageServiceFactory storageServiceFactory;
+    /** 扫描件识别同意闸（dev-board#1901）：只有用户选了云端识别才上传图片。 */
+    private final OcrCloudConsent ocrConsent;
 
     /** 取不到返回 null（文件夹、已删、无路径、格式不支持、抽取失败、抽出来是空白）。 */
     public String textOf(ProjectFile file, long userId) {
@@ -69,6 +72,11 @@ public class EvidenceTextExtractor {
     }
 
     private String ocr(ProjectFile file, long userId) throws Exception {
+        String blocked = ocrConsent.blockedReason(userId, file.getName());
+        if (blocked != null) {
+            log.info("勾稽核查跳过图片 fileId={}：用户未选择云端识别（dev-board#1901）", file.getId());
+            return null;
+        }
         byte[] bytes;
         try (InputStream in = storageServiceFactory.getStorageService().load(file.getFilePath()).getInputStream()) {
             bytes = in.readAllBytes();

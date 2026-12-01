@@ -121,10 +121,12 @@ public class ProjectFileTextExtractor {
 
     /**
      * 与 extract_file_text 完全相同的路由，不设大小闸（该工具一直没有 50MB 上限，维持原行为）。
-     * 这条是<b>工具</b>入口，OCR 照走照扣——用户是显式让 AI 去识别这份文件的。
+     * 这条是<b>工具</b>入口：只有用户的「扫描件识别」为「允许云端识别并计费」时才走云端 OCR，
+     * 否则抛 {@link OcrConsentRequiredException}（dev-board#1901）。
      *
      * @return 抽出的文字，可能为空串
      * @throws OcrFailedException OCR 分支失败（含底层原因）
+     * @throws OcrConsentRequiredException 需要云端 OCR 但用户没有同意
      * @throws IOException        文字层抽取失败
      */
     public String extractText(ProjectFile pf) throws IOException {
@@ -174,6 +176,11 @@ public class ProjectFileTextExtractor {
         if (!usable && ocrSupported) {
             if (!allowOcr) {
                 throw new IOException(NEEDS_OCR);
+            }
+            // 用户的「扫描件识别」不是「允许云端识别并计费」时不上传（dev-board#1901）；不写缓存，改了设置再读就会识别
+            String blocked = fileContentExtractorService.cloudOcrBlockedReason(name);
+            if (blocked != null) {
+                throw new OcrConsentRequiredException(blocked);
             }
             text = ocrProjectFile(pf);
             source = ProjectFileTextCache.SOURCE_OCR;
@@ -439,6 +446,16 @@ public class ProjectFileTextExtractor {
      * OCR 分支的失败：message 保持 extract_file_text 一直以来的英文措辞（该工具前面拼 "Error: " 即原样），
      * 底层原因（Credits 不足、OCR 未开放、上游报错）原样带出，模型才能转述真实原因。
      */
+    /**
+     * 需要云端 OCR、但用户没有选「允许云端识别并计费」（dev-board#1901）：没识别、没上传、没计费。
+     * message 是交给模型转述给用户的说明，调用方按 Warning 处理，不是故障。
+     */
+    public static class OcrConsentRequiredException extends IOException {
+        public OcrConsentRequiredException(String message) {
+            super(message);
+        }
+    }
+
     public static class OcrFailedException extends IOException {
         public OcrFailedException(String message, Throwable cause) {
             super(message, cause);

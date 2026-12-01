@@ -1497,6 +1497,14 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
     触发上限时正文末尾明写「这是扫描件、以上由文字识别得到、共 N 页仅识别前 M 页、不要当作全文」。
   - **扣费点全仓只有 `OcrService.recognizeGeneral`（按次，PDF 每页一次）**，所以
     `verify(ocr, never()).recognizeGeneral(...)` 就是「这份文件没花钱」的断言。文本型 PDF 零调用。
+  - **扫描件识别同意闸（dev-board#1901）**：AI 读文件的所有云端 OCR 入口（`ProjectFileTextExtractor`
+    → extract_file_text / read_document / casefile_crosscheck / 诉讼时间轴；`FileContentExtractorService.extractTextWithOcr`
+    → read_file / 对话上下文文件；`EvidenceTextExtractor` → 勾稽核查 / 尽调；插件 `host.text().ocr`）在真正上传前问
+    `service/ocr/OcrCloudConsent`：只有用户「扫描件识别」=「允许云端识别并计费」且同意的是当前说明版本才识别；
+    「每次询问」「准备本地引擎」与没有用户上下文一律不上传，回一句说明（`OcrConsentRequiredException` → Warning；
+    交叉核对每份只记短原因、完整说明放回执 `ocrConsentNote` 一次），不写缓存。文字层可用的 PDF 不受影响。
+    批量读取不能逐份弹窗，所以这里不发 `ocr_route_required`；资源管理器右键 OCR 与 pdf_to_word 的确认流程不变。
+    新增 AI 读图/读扫描件入口必须过这道闸，回归 `AiPathOcrConsentTest`。
   - **抽取结果落库缓存**：表 `project_file_text_cache`（实体 `ProjectFileTextCache`，ddl-auto 建表），
     键 fileId，**失效判据是物理文件的 mtime+size**（不是 project_file.updatedAt——编辑器保存、
     版本回退、插件写回都可能只动磁盘不动那一行），配置 `ai.context.text-cache.*`
