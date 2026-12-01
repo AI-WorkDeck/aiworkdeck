@@ -95,7 +95,7 @@ public class OptimizerMailer implements OptimizerNotifier {
         for (String to : props.getMail().getTo().split(",")) {
             String trimmed = to.trim();
             if (trimmed.isEmpty()) continue;
-            String key = fb.getId() + ":" + trimmed;
+            String key = FeedbackRef.key(fb) + ":" + trimmed;
             if (!mailed.add(key)) continue; // 这条反馈已经成功发给过这个收件人，跳过
             try {
                 mailRouter.send(trimmed, subject, body);
@@ -117,14 +117,14 @@ public class OptimizerMailer implements OptimizerNotifier {
             default -> "需要你拍板";
         };
         String title = (triage.title() == null || triage.title().isBlank())
-                ? "用户反馈 #" + fb.getId() : triage.title().trim();
+                ? "用户反馈 " + FeedbackRef.label(fb) : triage.title().trim();
         return props.getMail().getSubjectPrefix() + " " + head + "：" + title;
     }
 
     String body(UserFeedback fb, FeedbackTriageService.TriageResult triage,
                 List<FeedbackAttachment> attachments, OptimizerFeedbackSource source, String extraNote) {
         StringBuilder sb = new StringBuilder();
-        sb.append("反馈 #").append(fb.getId())
+        sb.append("反馈 ").append(FeedbackRef.label(fb))
                 .append("（").append(UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
                 .append("，").append(fb.getCreatedAt()).append("）\n\n");
 

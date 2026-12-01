@@ -650,6 +650,14 @@ optimizer:
     # 留空 = 云端反馈控制台；官网 admin 并入反馈看板后可指到
     # https://www.aiworkdeck.com/zh/admin?tab=feedback&fb={id}
     console-url: ${OPTIMIZER_REMOTE_CONSOLE_URL:}
+  # 其余云端收件箱（dev-board#1914）：国际站反馈存在新加坡 addin.workdeck.ai，token 是那台的
+  # FEEDBACK_OPTIMIZER_TOKEN（与国内站不同）。url 与 token 都空 = 不读；只配一半拒绝启动。
+  # 国际站反馈在通知与分支里编号为 intl#12 / feedback-intl-12，与国内站的 #12 不冲突。
+  extra-remotes:
+    - name: intl
+      base-url: ${OPTIMIZER_REMOTE_INTL_URL:}
+      token: ${OPTIMIZER_REMOTE_INTL_TOKEN:}
+      console-url: ${OPTIMIZER_REMOTE_INTL_CONSOLE_URL:}
   repo:
     # 仓库工作副本的绝对路径（维护者机器上的一份 clone）
     path: ${OPTIMIZER_REPO_PATH:}

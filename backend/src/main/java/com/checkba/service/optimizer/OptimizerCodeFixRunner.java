@@ -60,7 +60,8 @@ public class OptimizerCodeFixRunner {
 
         String base = props.getRepo().getBaseBranch();
         String prefix = props.getRepo().getBranchPrefix();
-        String branch = prefix + fb.getId();
+        // 两个收件箱的 id 会重复：国际站的分支键带收件箱名（feedback-intl-12，dev-board#1914）
+        String branch = prefix + FeedbackRef.key(fb);
         // 红线 2：宁可整轮失败，也不能让一次拼串错误把改动推到 master
         if (branch.equals(base) || !branch.startsWith(prefix) || prefix.isBlank()) {
             return new FixOutcome(Status.FAILED, branch, "", "工作分支名非法（不能等于基线分支）: " + branch);
@@ -237,14 +238,14 @@ public class OptimizerCodeFixRunner {
     String commitMessage(UserFeedback fb, FeedbackTriageService.TriageResult triage) {
         String title = triage.title() == null || triage.title().isBlank()
                 ? "修复用户反馈的问题" : triage.title().trim();
-        return "fix: " + title + "（用户反馈 #" + fb.getId() + "）\n\n"
+        return "fix: " + title + "（用户反馈 " + FeedbackRef.label(fb) + "）\n\n"
                 + "由 AI WorkDeck 优化者根据一条用户反馈自动生成，未经人工审阅，不要直接合并。\n";
     }
 
     String prTitle(UserFeedback fb, FeedbackTriageService.TriageResult triage) {
         String title = triage.title() == null || triage.title().isBlank()
                 ? "修复用户反馈的问题" : triage.title().trim();
-        return "fix: " + title + "（用户反馈 #" + fb.getId() + "）";
+        return "fix: " + title + "（用户反馈 " + FeedbackRef.label(fb) + "）";
     }
 
     String prBody(UserFeedback fb, FeedbackTriageService.TriageResult triage, String changedFiles) {
@@ -252,7 +253,7 @@ public class OptimizerCodeFixRunner {
                 > 本 PR 由**优化者（Optimizer Agent）**根据一条用户反馈自动生成，**未经人工审阅**。
                 > 请先看「怎么复现」再看改动；不合适直接关掉即可，不要凭标题合并。
 
-                ## 用户原话（反馈 #%d）
+                ## 用户原话（反馈 %s）
 
                 %s
 
@@ -281,7 +282,7 @@ public class OptimizerCodeFixRunner {
                 - [ ] 相关领域文档（`.claude/agents/`）无需同步更新
                 - [ ] 已在本机跑过对应验证命令
                 """.formatted(
-                fb.getId(),
+                FeedbackRef.label(fb),
                 quote(userSuppliedBlock(fb)),
                 triage.verdict(), triage.confidence(), nz(triage.severity()),
                 nz(fb.getPage()), nz(fb.getAppVersion()), nz(fb.getPlatform()),

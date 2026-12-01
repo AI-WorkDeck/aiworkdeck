@@ -53,7 +53,8 @@ public class OptimizerAgentService {
     private volatile RunReport lastReport;
     private volatile LocalDateTime lastRunAt;
     /** 外部动作（PR/通知）已成功、但回执（source.save）还没落地的反馈：下一轮只补回执，不重复动作。仅进程内，重启后丢失可接受。 */
-    private final Map<Long, UnackedAction> unacked = new ConcurrentHashMap<>();
+    /** 键是 {@link FeedbackRef#key}：两个收件箱的 id 会重复（dev-board#1914）。 */
+    private final Map<String, UnackedAction> unacked = new ConcurrentHashMap<>();
 
     private record UnackedAction(String status, String prUrl, LocalDateTime handledAt, ItemResult result) {
     }
@@ -140,14 +141,14 @@ public class OptimizerAgentService {
     }
 
     private ItemResult processOne(UserFeedback fb) {
-        UnackedAction pendingAck = unacked.get(fb.getId());
+        UnackedAction pendingAck = unacked.get(FeedbackRef.key(fb));
         if (pendingAck != null) {
             fb.setStatus(pendingAck.status());
             fb.setPrUrl(pendingAck.prUrl());
             fb.setLastError(null);
             fb.setHandledAt(pendingAck.handledAt());
             source.save(fb);
-            unacked.remove(fb.getId());
+            unacked.remove(FeedbackRef.key(fb));
             return pendingAck.result();
         }
         List<FeedbackAttachment> attachments = source.attachmentsOf(fb);
@@ -253,9 +254,9 @@ public class OptimizerAgentService {
 
     /** 外部动作已发生后回写状态：先记账再 save，save 抛了账还在，下一轮只补回执。 */
     private ItemResult saveAfterExternalAction(UserFeedback fb, ItemResult result) {
-        unacked.put(fb.getId(), new UnackedAction(fb.getStatus(), fb.getPrUrl(), fb.getHandledAt(), result));
+        unacked.put(FeedbackRef.key(fb), new UnackedAction(fb.getStatus(), fb.getPrUrl(), fb.getHandledAt(), result));
         source.save(fb);
-        unacked.remove(fb.getId());
+        unacked.remove(FeedbackRef.key(fb));
         return result;
     }
 
