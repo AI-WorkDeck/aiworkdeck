@@ -57,6 +57,18 @@ public class InsightProperties {
     /** 相邻块的重叠字符数，防止实体正好被切在块边界上。 */
     private int chunkOverlap = 500;
 
+    /**
+     * 深入审校同时在途的辅助模型调用上限（dev-board#1903）。首块总是单独先跑（探账户、配置与冷启动），
+     * 其余块按这个并发度分发。设 1 即逐块顺序执行。
+     */
+    private int deepConcurrency = 6;
+
+    /**
+     * 全服务器同时在途的深入审校模型调用上限（所有用户、所有文档共用）。单轮并发度管一份文档，
+     * 这一项管服务器模式下多人同时点「深入审校」的总量。辅助模型走本机 Ollama 时单轮总是逐块顺序。
+     */
+    private int deepMaxConcurrentCalls = 12;
+
     /** 全文上限：超出部分不解析，并在 run.phase 里写明截断。 */
     private int maxChars = 200000;
 

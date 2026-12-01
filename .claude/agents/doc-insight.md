@@ -484,6 +484,16 @@ cd frontend && npm run build:h5 && npm run build:zetaoffice   # 改 editor-main.
   为了让「超时」这一类真的能重试，第一次尝试只拿 `剩余预算 - DEEP_RETRY_RESERVE_NANOS`(35 秒)——
   不留的话一个挂死的调用吃光 105 秒总预算、一条发现都不返回（正是 D4 现场：首轮 0 条、二轮 4 条）。
   **105 秒总预算不能抬**：前端那条 HTTP 只等 120 秒，抬了就从「部分结果」变成「整条请求失败」。
+  **长文档靠并发而不是抬预算**（dev-board#1903）：300 页合同切 19 块、每块 15–20 秒，逐块顺序在 105 秒里只跑得完前 5 块
+  （真机日志 `chunk=6/19 DEEP_BUDGET`）。现在首块单独先跑（探账户/配置/冷启动，首块不可重试地失败就一次都不多发），
+  其余块按 `insight.deep-concurrency`（默认 6，设 1 = 逐块顺序）分发到每轮自建、用完即关的线程池；`DeepRun` 同步、
+  重试名额用 `tryRetry()` 原子领取；任一块要求停（不可重试的传输失败、预算耗尽）后不再开始新块，在途块收尾保留结果；
+  账户/配置错在工作线程里接住后原样抛给调用方；claims/issues 按块序合并。工作线程用 `PlatformAiUserScope.wrap`
+  重放计费身份与本轮标记；提示语言（可能来自请求作用域）在分发前取一次传进去。三个时间常量合成 `DeepBudget`，
+  测试按比例缩小后用真实时间验证（`deepReviewOfALongContract*`）。顺序契约的旧用例显式设并发 1。
+  两道闸（PR#1892 审查）：辅助模型解析到本机 Ollama 通道时单轮不并发（`auxModelIsLocal()`，本机一次只跑一个请求，排队的会在预算内超时）；
+  全服务器共用一个公平 `Semaphore`（`insight.deep-max-concurrent-calls`，默认 12），每次模型调用在剩余预算内 `tryAcquire`，等不到按 `DEEP_BUDGET` 停。
+  分发线程被中断或工作线程抛 Error 时 `run.fail(DEEP_FAILED)`——没审完的块绝不报 `deepComplete=true`。
   重试是第二次真实的收费调用（客户端超时不代表远端没算），所以上限只有 1 次；本地不重复记账，
   `recordUsage` 只在拿到响应时才记。
 - scope 仅为 Writer 正文；表格、页眉页脚等当前拿不到可靠段落的内容，继续由保存文件后的专门核验覆盖。
