@@ -90,6 +90,7 @@ public final class WebClientToolSurface {
             // 记忆与证据
             "memory_list", "memory_read", "memory_search", "memory_write", "memory_edit", "memory_delete",
             "save_memory", "query_memory", "retrieve_evidence", "evidence_verify",
+            "casefile_crosscheck",
             // 事务
             "deadline_compute", "tag_file", "tag_list", "tag_remove_from_file", "task_create", "task_list",
             "task_update");

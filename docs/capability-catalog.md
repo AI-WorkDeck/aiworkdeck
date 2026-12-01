@@ -290,6 +290,7 @@
 | 工具 | 访问 | 权限范围 | 类目 | 宿主 | 下发给模型 | MCP |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ask_user` | read | awd:project.read | planning | NONE | 是 | — |
+| `casefile_crosscheck` | write | awd:project.write | document | NONE | 是 | — |
 | `compare_docx_summary` | read | awd:project.read | document | NONE | 是 | — |
 | `copy_files` | write | awd:project.write | file | NONE | 是 | — |
 | `create_file_from_template` | write | awd:project.write | - | NONE | 是 | — |

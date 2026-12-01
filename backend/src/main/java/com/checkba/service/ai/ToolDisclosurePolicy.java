@@ -222,7 +222,7 @@ public class ToolDisclosurePolicy {
                 "name:doc_delete_comment"));
         CATEGORIES.put("evidence", List.of(
                 "name:doc_link_evidence", "name:doc_list_evidence",
-                "name:evidence_verify", "name:retrieve_evidence",
+                "name:evidence_verify", "name:retrieve_evidence", "name:casefile_crosscheck",
                 // 尽调底稿导出与核验导入都是「证据」这条链上的动作（T-19），不是文件整理、也不是企业数据
                 "name:dd_export", "name:web_verify_import"));
         CATEGORIES.put("template", List.of(
@@ -474,6 +474,11 @@ public class ToolDisclosurePolicy {
         TOOL_KEYWORDS.put("sheet_set_row_col", List.of("列宽", "行高", "调宽", "调高", "加宽", "自适应宽", "显示不全", "显示不完整", "看不全", "###",
                 "column width", "row height", "autofit", "cut off", "truncated"));
         TOOL_KEYWORDS.put("sheet_set_autofilter", List.of("筛选", "过滤", "filter", "autofilter"));
+        // 对照卷宗核对（dev-board#1891）：律师的原话是「对照卷宗核对」「和证据核对一下」，只放这一个工具
+        TOOL_KEYWORDS.put("casefile_crosscheck", List.of("对照卷宗", "核对卷宗", "卷宗核对", "对照证据", "与证据核对",
+                "和证据核对", "跟证据核对", "对照材料核对", "核对证据", "与卷宗核对", "和卷宗核对",
+                "cross-check the case file", "cross-check against the case file", "check against the case file",
+                "check against the evidence", "cross-check against the evidence", "cross-check the evidence"));
         TOOL_KEYWORDS.put("memory_search", List.of("记得", "之前说过", "上次说", "之前提过", "之前聊过",
                 "do you remember", "you remember", "did i tell you", "did i say", "did i mention", "what did i say",
                 "what did i tell", "i told you", "i mentioned", "last time", "we discussed", "we talked about",
