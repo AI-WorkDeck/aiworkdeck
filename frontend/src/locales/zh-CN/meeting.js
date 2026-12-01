@@ -33,7 +33,7 @@ export default {
   autoInterviewLabel: '录音自动转写并生成笔录',
   autoInterviewDesc: '开启后，本项目新增的录音（手机传回的现场录音、在这里结束的录音）会自动转写并生成访谈笔录；未完成时在消息中心提醒。',
   autoInterviewConfirmTitle: '开启录音自动转写并生成笔录？',
-  autoInterviewConfirmBody: '开启后，本项目之后新增的录音——手机传回的现场录音和在这里结束的录音——都会自动提交转写，不再逐次确认；转写完成后由 AI 整理成「访谈笔录-标题.docx」保存到录音文件夹。平台转写按录音时长扣 Credits，生成笔录消耗 AI 额度；本机转写不出本机，但生成笔录仍会调用 AI 模型。每份录音最多自动处理一次，已有录音不会补跑；转写或生成未完成时会在消息中心提醒。可随时关闭。',
+  autoInterviewConfirmBody: '开启后，本项目之后新增的录音——手机传回的现场录音和在这里结束的录音——都会自动提交转写，不再逐次确认；转写完成后由 AI 整理成“访谈笔录-标题.docx”保存到录音文件夹。平台转写按录音时长扣 Credits，生成笔录消耗 AI 额度；本机转写不出本机，但生成笔录仍会调用 AI 模型。每份录音最多自动处理一次，已有录音不会补跑；转写或生成未完成时会在消息中心提醒。可随时关闭。',
   autoInterviewConfirmCheck: '我已了解上述费用与处理方式',
   autoInterviewConfirmOk: '开启',
   localSwitchNoteOn: '音频不上传，转写在本机完成；比云端慢，且没有说话人分离。',

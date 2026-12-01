@@ -324,7 +324,6 @@ import {
   getPlatformServices, setPlatformServiceProvider,
   getMeetingAsrNotice, acknowledgeMeetingAsrNotice, setMeetingAutoInterview
 } from '@/services/api.js'
-import { showDialog } from '@/utils/dialog.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import {
   recorderState, startRecording, stopRecording, pauseRecording, resumeRecording,
@@ -628,28 +627,19 @@ export default {
      * 用户取消不提示；确认失败不改本地状态：让告知块留在原地，比让用户以为确认过了要好。
      */
     /**
-     * 「录音自动转写并生成笔录」（dev-board#1888）。打开时就地说明会自动提交哪些录音、怎么计费，
-     * 勾选确认后才写开关——这是唯一一次确认，之后结束录音不再逐次弹付费确认。
-     * 平台档还欠转写告知时先走同一个告知弹窗，否则手机录音到了也只会落一条「未就绪」通知。
+     * 「录音自动转写并生成笔录」（dev-board#1888）。平台档还欠转写告知时先走同一个告知弹窗，
+     * 否则手机录音到了也只会落一条「未就绪」通知。费用说明与勾选确认在宿主可信弹窗里
+     * （pluginVoiceServices 的 setAutoInterview），这是唯一一次确认，之后结束录音不再逐次弹付费确认。
      */
     async onToggleAutoInterview(on) {
       if (this.autoInterviewBusy) return
-      if (on) {
-        if (!(await this.ensureAsrNotice())) return
-        const res = await showDialog({
-          title: this.$t('meeting.autoInterviewConfirmTitle'),
-          content: this.$t('meeting.autoInterviewConfirmBody'),
-          checkLabel: this.$t('meeting.autoInterviewConfirmCheck'),
-          confirmText: this.$t('meeting.autoInterviewConfirmOk'),
-        })
-        if (!res || !res.confirm) return
-      }
+      if (on && !(await this.ensureAsrNotice())) return
       this.autoInterviewBusy = true
       try {
         const res = await setMeetingAutoInterview(this.projectId, on)
         this.autoInterview = !!(res && res.autoInterview)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('meeting.switchFailed')), icon: 'none' })
+        if (!e || e.code !== 'cancelled') uni.showToast({ title: errorText(e, this.$t('meeting.switchFailed')), icon: 'none' })
       } finally {
         this.autoInterviewBusy = false
       }

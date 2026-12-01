@@ -10,6 +10,7 @@ import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
 import { confirmAsrNotice } from '@/utils/asrNoticeDialog.js'
 import { readPcmWav } from '@/utils/ttsWav.js'
 import { getAuthHeaders } from '@/utils/auth.js'
+import { t } from '@/i18n'
 
 const PACKS = ['kokoro-runtime', 'asr-runtime']
 const MODELS = ['kokoro-models', 'asr-models']
@@ -144,6 +145,23 @@ export function createPluginVoiceServices({ projectId, permissions, isCurrent, a
         return devices.map(({ deviceId, label, kind, groupId }) => ({ deviceId, label, kind, groupId }))
       }
       if (operation === 'list') return api.getMeetingRecordings(projectId())
+      if (operation === 'setAutoInterview') {
+        // 「录音自动转写并生成笔录」（dev-board#1888）：开启前在宿主可信弹窗里说明费用并勾选确认，仅此一次
+        allowed('file_write')
+        if (typeof params.enabled !== 'boolean') error('invalid_params', 'enabled must be a boolean')
+        if (params.enabled) {
+          allowed('network')
+          const result = await showDialog({
+            title: t('meeting.autoInterviewConfirmTitle'),
+            content: t('meeting.autoInterviewConfirmBody'),
+            checkLabel: t('meeting.autoInterviewConfirmCheck'),
+            confirmText: t('meeting.autoInterviewConfirmOk'),
+          })
+          check(signal)
+          if (!result.confirm) error('cancelled', 'Cancelled')
+        }
+        return api.setMeetingAutoInterview(projectId(), params.enabled)
+      }
       if (operation === 'start') {
         allowed('file_write'); await cloudGate(signal)
         await confirm(isEn() ? 'Start recording and save to the current project? Recording will continue when switching panels until you stop it.' : '开始录音并保存到当前项目？录音会在切换面板后继续，直到你停止。', signal)

@@ -18,7 +18,7 @@ function voiceFixture(overrides = {}) {
     ...overrides.api,
   }
   const recorder = { recorderState: { projectId: 12, status: 'recording' }, isRecordingActive: () => true, listAudioInputDevices: async () => [], pauseRecording: () => calls.push(['pause']), startRecording: (...args) => calls.push(['start', ...args]), ...overrides.recorder }
-  const create = factory('pluginVoiceServices.js', 'createPluginVoiceServices', { api, host: {}, recorder, componentDownloads: {}, showDialog: overrides.showDialog || (async () => ({ confirm: true })), requireAccount: async () => true, confirmPaidTranscription: overrides.paid || (async () => true), readPcmWav: () => { throw new Error('invalid wav') }, getAuthHeaders: () => ({}) })
+  const create = factory('pluginVoiceServices.js', 'createPluginVoiceServices', { api, host: {}, recorder, componentDownloads: {}, showDialog: overrides.showDialog || (async () => ({ confirm: true })), requireAccount: async () => true, confirmPaidTranscription: overrides.paid || (async () => true), readPcmWav: () => { throw new Error('invalid wav') }, getAuthHeaders: () => ({}), t: key => key })
   let current = true
   const options = { projectId: () => 12, permissions: () => ['speech', 'file_read', 'file_write', 'editor', 'network'], isCurrent: () => current, actions: {}, ...overrides.options }
   const voice = create(options)
@@ -80,6 +80,26 @@ test('transcription verifies project membership and enforces host paid confirmat
   await assert.rejects(f.wrapper.request('voice', 'transcribe', { id: 9 }), { code: 'not_found' })
   await assert.rejects(f.wrapper.request('voice', 'transcribe', { id: 8 }), { code: 'cancelled' })
   assert.deepEqual(f.calls, [])
+})
+test('auto transcription switch: host shows the one-time cost consent, uses the host project, and cancel writes nothing (dev-board#1888)', async () => {
+  const dialogs = []
+  let answer = { confirm: false }
+  const f = voiceFixture({
+    showDialog: async opts => { dialogs.push(opts); return answer },
+    api: { setMeetingAutoInterview: async (projectId, enabled) => { f.calls.push(['set', projectId, enabled]); return { autoInterview: enabled } } },
+  })
+  await assert.rejects(f.wrapper.request('voice', 'setAutoInterview', { enabled: true, projectId: 99 }), { code: 'cancelled' })
+  assert.deepEqual(f.calls, [], 'cancelled consent must not write the switch')
+  assert.equal(dialogs[0].checkLabel, 'meeting.autoInterviewConfirmCheck', 'consent needs the explicit checkbox')
+  assert.equal(dialogs[0].content, 'meeting.autoInterviewConfirmBody')
+  answer = { confirm: true }
+  assert.deepEqual(await f.wrapper.request('voice', 'setAutoInterview', { enabled: true, projectId: 99 }), { autoInterview: true })
+  assert.deepEqual(await f.wrapper.request('voice', 'setAutoInterview', { enabled: false }), { autoInterview: false })
+  assert.equal(dialogs.length, 2, 'turning it off asks nothing')
+  assert.deepEqual(f.calls, [['set', 12, true], ['set', 12, false]], 'project comes from the host, never from the panel')
+  await assert.rejects(f.wrapper.request('voice', 'setAutoInterview', { enabled: 'yes' }), { code: 'invalid_params' })
+  const readOnly = voiceFixture({ options: { permissions: () => ['speech', 'file_read'] } })
+  await assert.rejects(readOnly.wrapper.request('voice', 'setAutoInterview', { enabled: false }), { code: 'permission_denied' })
 })
 test('malformed audio download never reaches the host download action', async () => {
   let downloaded = false
