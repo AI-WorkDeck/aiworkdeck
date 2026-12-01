@@ -74,6 +74,20 @@ public class FileOcrService {
     private final StorageServiceFactory storageFactory;
     private final AiDocxExportService docxExport;
     private final OcrExportService exports;
+    /**
+     * The AI text cache (dev-board#1901): a recognised scan is stored under the source file id so AI reads
+     * (extract_file_text, cross-check …) hit it instead of asking for cloud OCR again. Null in unit tests.
+     */
+    private com.checkba.service.file.ProjectFileTextCacheService textCache;
+    private com.checkba.service.DocumentTextService documentText;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTextCache(com.checkba.service.file.ProjectFileTextCacheService textCache,
+                      com.checkba.service.DocumentTextService documentText) {
+        this.textCache = textCache;
+        this.documentText = documentText;
+    }
+
     /** key = userId + ":" + jobId, so one user's cancel never stops another user's batch. */
     private final Map<String, Instant> cancelled = new ConcurrentHashMap<>();
 
@@ -231,6 +245,7 @@ public class FileOcrService {
         List<String> nonEmpty = new ArrayList<>();
         for (String page : pages) if (page != null && !page.isBlank()) nonEmpty.add(page.strip());
         String text = String.join("\n\n", nonEmpty);
+        rememberForAi(file, source, text);
         ProjectFile created = null;
         if (output == Output.TXT) {
             created = saveTxt(file, userId, outputName(file.getName(), request.name(), ".txt"), text);
@@ -239,6 +254,19 @@ public class FileOcrService {
                     suffixedName != null ? suffixedName : outputName(file.getName(), request.name(), ".docx"), toMarkdown(text));
         }
         return new Outcome("done", output == Output.TEXT ? text : null, created, source, pages.size(), null, null);
+    }
+
+    /** Recognised text (cloud or local) feeds the AI text cache under the source file; a text layer is cached by AI reads themselves. */
+    private void rememberForAi(ProjectFile file, String source, String text) {
+        if (textCache == null || documentText == null || file.getId() == null || text == null || text.isBlank()) return;
+        if (!"ocr".equals(source) && !"local".equals(source)) return;
+        try {
+            textCache.store(file.getId(), documentText.stampOf(file),
+                    com.checkba.model.entity.ProjectFileTextCache.SOURCE_OCR, text);
+        } catch (RuntimeException e) {
+            // The OCR result itself is still delivered; only the AI shortcut is lost.
+            org.slf4j.LoggerFactory.getLogger(FileOcrService.class).warn("OCR text cache store failed fileId={}: {}", file.getId(), e.toString());
+        }
     }
 
     interface FileBuilder { byte[] build() throws Exception; }

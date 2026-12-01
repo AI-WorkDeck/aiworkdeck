@@ -1499,12 +1499,16 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
     `verify(ocr, never()).recognizeGeneral(...)` 就是「这份文件没花钱」的断言。文本型 PDF 零调用。
   - **扫描件识别同意闸（dev-board#1901）**：AI 读文件的所有云端 OCR 入口（`ProjectFileTextExtractor`
     → extract_file_text / read_document / casefile_crosscheck / 诉讼时间轴；`FileContentExtractorService.extractTextWithOcr`
-    → read_file / 对话上下文文件；`EvidenceTextExtractor` → 勾稽核查 / 尽调；插件 `host.text().ocr`）在真正上传前问
-    `service/ocr/OcrCloudConsent`：只有用户「扫描件识别」=「允许云端识别并计费」且同意的是当前说明版本才识别；
-    「每次询问」「准备本地引擎」与没有用户上下文一律不上传，回一句说明（`OcrConsentRequiredException` → Warning；
-    交叉核对每份只记短原因、完整说明放回执 `ocrConsentNote` 一次），不写缓存。文字层可用的 PDF 不受影响。
-    批量读取不能逐份弹窗，所以这里不发 `ocr_route_required`；资源管理器右键 OCR 与 pdf_to_word 的确认流程不变。
-    新增 AI 读图/读扫描件入口必须过这道闸，回归 `AiPathOcrConsentTest`。
+    → read_file；`EvidenceTextExtractor` → 勾稽核查 / 尽调；插件 `host.text().ocr`）在真正上传前问
+    `service/ocr/OcrCloudConsent`。「允许云端识别并计费」（当前说明版本）直接识别；**「每次询问」在对话里真的问**：
+    一轮 AI 里按 fileId 读到的图片/扫描件记进待确认，工具返回后编排器 `requestOcrConsentIfPending` 把整批变成一张
+    `ocr_consent_required` 卡（`OcrConsentCard.vue`：允许本次 / 始终允许云端识别 / 跳过），本轮按「等组件」收尾；
+    选择经 `POST /api/ocr/consent/choice`（`OcrConsentController`，「始终」同时存偏好并校验说明版本），
+    前端复用 `useOcrRouting` 的续跑在本轮结束后重发原消息，工具据授权重读（30 分钟、限本会话这批文件）或带「已跳过」说明继续。
+    只有工作台对话（LOWA / WEB）弹卡；Office/WPS 任务窗格与纯对话客户端、「准备本地引擎」、无用户上下文一律不停轮，回说明。
+    资源管理器右键「识别文字」的结果按源文件 ID 写进 `project_file_text_cache`，AI 再读、勾稽核查都直接命中缓存。
+    勾稽核查与尽调读不到被挡的图片时说明原因与放行办法（`EvidenceTextExtractor.ocrConsentNote`）。
+    新增 AI 读图/读扫描件入口必须过这道闸，回归 `AiPathOcrConsentTest`、`tests/chat-presentation-ui/ocr-consent.mjs`。
   - **抽取结果落库缓存**：表 `project_file_text_cache`（实体 `ProjectFileTextCache`，ddl-auto 建表），
     键 fileId，**失效判据是物理文件的 mtime+size**（不是 project_file.updatedAt——编辑器保存、
     版本回退、插件写回都可能只动磁盘不动那一行），配置 `ai.context.text-cache.*`

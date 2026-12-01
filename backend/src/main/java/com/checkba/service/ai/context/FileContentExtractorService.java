@@ -59,7 +59,12 @@ public class FileContentExtractorService {
      * @return null 即可以识别；否则是一句要原样交给模型的说明（未识别、未上传、未计费）
      */
     public String cloudOcrBlockedReason(String fileName) {
-        return ocrConsent == null ? null : ocrConsent.blockedReason(PlatformAiUserScope.current(), fileName);
+        return cloudOcrBlockedReason(null, fileName);
+    }
+
+    /** 带项目文件 ID 的读取：AI 一轮里会记下这份文件，工具返回后在对话里统一请用户确认（dev-board#1901）。 */
+    public String cloudOcrBlockedReason(Long fileId, String fileName) {
+        return ocrConsent == null ? null : ocrConsent.blockedReason(PlatformAiUserScope.current(), fileId, fileName);
     }
 
     private long maxFileSize() {
@@ -136,6 +141,14 @@ public class FileContentExtractorService {
 
     /** @param displayName 给用户看的文件名（临时文件的名字不能出现在同意说明里） */
     public String extractTextWithOcr(File file, String displayName) {
+        return extractTextWithOcr(file, displayName, null);
+    }
+
+    /**
+     * @param fileId 项目文件 ID：同意闸据此认对话里「允许本次」的授权，并把未授权的文件记进本轮确认卡
+     *               （dev-board#1901）；按路径读取时为 null
+     */
+    public String extractTextWithOcr(File file, String displayName, Long fileId) {
         if (file == null || !file.exists() || file.isDirectory()) {
             return "";
         }
@@ -157,12 +170,12 @@ public class FileContentExtractorService {
             if ("pdf".equals(ext)) {
                 // PDF：先 PDFBox 抽文字层，抽不出才逐页渲染 + OCR
                 log.info("Extracting PDF text for file: {} (size={} bytes)", fileName, file.length());
-                String result = extractTextFromPdfWithOcr(file, displayName);
+                String result = extractTextFromPdfWithOcr(file, displayName, fileId);
                 log.info("Completed PDF extraction for file: {}. Result length: {}", fileName, result.length());
                 return result;
             } else {
                 // Image: 直接 OCR
-                String blocked = cloudOcrBlockedReason(displayName);
+                String blocked = cloudOcrBlockedReason(fileId, displayName);
                 if (blocked != null) {
                     return "[System: " + blocked + "]";
                 }
@@ -190,7 +203,7 @@ public class FileContentExtractorService {
      * <p>文字层与 OCR 共用同一次 {@code Loader.loadPDF}：扫描件上多跑一次 PDFTextStripper
      * 的代价是毫秒级（没有文字层可抽），换掉的是整条 OCR 链路。
      */
-    private String extractTextFromPdfWithOcr(File pdfFile, String displayName) throws Exception {
+    private String extractTextFromPdfWithOcr(File pdfFile, String displayName, Long fileId) throws Exception {
         StringBuilder allText = new StringBuilder();
 
         try (org.apache.pdfbox.pdmodel.PDDocument document = org.apache.pdfbox.Loader.loadPDF(pdfFile)) {
@@ -201,7 +214,7 @@ public class FileContentExtractorService {
                 return textLayer;
             }
             // 文字层不可用才需要云端 OCR；带文字层的 PDF 不受同意设置影响（不上传、不计费）
-            String blocked = cloudOcrBlockedReason(displayName);
+            String blocked = cloudOcrBlockedReason(fileId, displayName);
             if (blocked != null) {
                 return "[System: " + blocked + "]";
             }

@@ -596,6 +596,9 @@ public class AgentOrchestrator {
     private volatile AgentInboxService inboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ClientCapabilityService clientCapabilities;
+    /** AI 读取遇到要用户同意云端识别的文件（dev-board#1901）；手工装配的测试里为 null，不提示。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ocr.OcrCloudConsent ocrCloudConsent;
     /** Q24：本轮计费标记的盐（本机 install-secret）；手工装配的测试里为 null，不带标记。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.telemetry.InstallIdentityService installIdentity;
@@ -3266,6 +3269,7 @@ public class AgentOrchestrator {
                         result = applyHarnessAdaptationIfDiagnosed(
                                 guard, conversationId, req.name(), req.arguments(), result);
                     }
+                    requestOcrConsentIfPending(conversationId, userId);
                     // 工具刚请用户下载组件（dev-board#1016）：本轮到此为止，等用户装好后自动重发
                     boolean awaitingComponent = editorBridgeService.consumeComponentWait(conversationId);
 
@@ -3458,6 +3462,7 @@ public class AgentOrchestrator {
                         result = applyHarnessAdaptationIfDiagnosed(
                                 guard, conversationId, call.toolName(), call.argsJson(), result);
                     }
+                    requestOcrConsentIfPending(conversationId, userId);
                     boolean xmlAwaitingComponent = editorBridgeService.consumeComponentWait(conversationId);
 
                     // Add Result to History
@@ -5643,7 +5648,25 @@ public class AgentOrchestrator {
      * <p>刻意复用 AWAITING_INPUT 而不新增状态：新增状态要同步四处（见 ai-chat.md），
      * 而这里的语义（后台没东西在跑、在等用户操作）与反问完全相同。
      */
+    /**
+     * 这次工具调用里有图片/扫描件等用户同意云端识别（dev-board#1901）：把整批文件变成一张对话内的确认卡，
+     * 本轮按「等组件」收尾（{@link #stopForComponent}），用户选完由前端重发原消息。
+     */
+    private void requestOcrConsentIfPending(String conversationId, Long userId) {
+        if (ocrCloudConsent == null) return;
+        Map<String, Object> fields = ocrCloudConsent.drainPending(userId, conversationId);
+        if (fields != null) editorBridgeService.sendOcrConsentRequiredAction(conversationId, fields);
+    }
+
     private void stopForComponent(RunGuard guard, String projectId, Long userId, String persistedPrefix) {
+        if (editorBridgeService.consumeOcrConsentWait(guard.conversationId)) {
+            editorBridgeService.consumeOcrRouteWait(guard.conversationId);
+            stopForComponentWith(guard, projectId, userId, persistedPrefix, LangText.of(
+                    "\n\n> 有图片或扫描件需要云端识别，已在对话里列出，请选择允许本次、始终允许或跳过。选择后会继续原任务。",
+                    "\n\n> Some images or scans need cloud OCR; they are listed in the chat. Choose allow once, always allow, or skip. "
+                            + "The original task continues after your choice."));
+            return;
+        }
         boolean ocrChoice = editorBridgeService.consumeOcrRouteWait(guard.conversationId);
         String notice = ocrChoice ? LangText.of(
                 "\n\n> 已显示扫描件识别方式，请选择云端识别或本地处理。确认后会继续原任务。",
@@ -5651,6 +5674,10 @@ public class AgentOrchestrator {
                 "\n\n> 这一步需要先安装本机组件，已在界面上请你确认下载。装好后会自动继续这一步。",
                 "\n\n> This step needs a local component first; you have been asked to confirm the download. "
                         + "It will continue automatically once the component is installed.");
+        stopForComponentWith(guard, projectId, userId, persistedPrefix, notice);
+    }
+
+    private void stopForComponentWith(RunGuard guard, String projectId, Long userId, String persistedPrefix, String notice) {
         sendTextDelta(guard, notice);
         log.info("component_required for {}: ending the turn and waiting for the download", guard.conversationId);
         saveAssistantMessage(guard, projectId, userId, persistedPrefix + notice);

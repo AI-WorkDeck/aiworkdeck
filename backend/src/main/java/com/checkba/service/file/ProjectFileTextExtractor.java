@@ -178,7 +178,7 @@ public class ProjectFileTextExtractor {
                 throw new IOException(NEEDS_OCR);
             }
             // 用户的「扫描件识别」不是「允许云端识别并计费」时不上传（dev-board#1901）；不写缓存，改了设置再读就会识别
-            String blocked = fileContentExtractorService.cloudOcrBlockedReason(name);
+            String blocked = fileContentExtractorService.cloudOcrBlockedReason(pf.getId(), name);
             if (blocked != null) {
                 throw new OcrConsentRequiredException(blocked);
             }
@@ -274,19 +274,19 @@ public class ProjectFileTextExtractor {
         if (bytes == null || bytes.length == 0) {
             throw new OcrFailedException("file '" + pf.getName() + "' is empty on disk, nothing to recognise.", null);
         }
-        return ocr(pf.getName(), ocrTempSuffix(pf), bytes, "fileId=" + pf.getId());
+        return ocr(pf.getName(), pf.getId(), ocrTempSuffix(pf), bytes, "fileId=" + pf.getId());
     }
 
     /**
      * 走与 {@code read_file} 相同的 OCR 分支（extractTextWithOcr → OcrService）。
      * 临时文件必须保留原扩展名：extractTextWithOcr 按文件名判断走图片还是 PDF 分支。
      */
-    private String ocr(String name, String suffix, byte[] bytes, String logKey) throws OcrFailedException {
+    private String ocr(String name, Long fileId, String suffix, byte[] bytes, String logKey) throws OcrFailedException {
         Path tempPath = null;
         try {
             tempPath = Files.createTempFile("checkba_ocr_", suffix);
             Files.write(tempPath, bytes);
-            String result = fileContentExtractorService.extractTextWithOcr(tempPath.toFile());
+            String result = fileContentExtractorService.extractTextWithOcr(tempPath.toFile(), name, fileId);
             // extractTextWithOcr 的失败以 "[System: ...]" 形态返回（非空、无 Error 前缀），
             // 直接透传会被判成成功并当作正文喂给模型
             if (result != null && result.startsWith("[System:")) {

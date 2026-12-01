@@ -56,6 +56,7 @@ class AiPathOcrConsentTest {
     private final ProjectFileRepository files = mock(ProjectFileRepository.class);
     private final ProjectMemberService members = mock(ProjectMemberService.class);
     private FileContentExtractorService extractorService;
+    private OcrCloudConsent consent;
     private CaseFileCrossCheckTools crossCheck;
 
     @TempDir
@@ -67,8 +68,8 @@ class AiPathOcrConsentTest {
                 .thenAnswer(inv -> prefs.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
         when(ocrService.recognizeGeneral(anyString()))
                 .thenReturn(new OcrResult("2026-03-15 转账 50,000.00 张三", ""));
-        extractorService = new FileContentExtractorService(ocrService, new AiContextProperties(),
-                new OcrCloudConsent(settings));
+        consent = new OcrCloudConsent(settings);
+        extractorService = new FileContentExtractorService(ocrService, new AiContextProperties(), consent);
 
         ProjectContextHolder.setProjectId("1");
         ProjectContextHolder.setUserId(USER);
@@ -86,6 +87,18 @@ class AiPathOcrConsentTest {
     @AfterEach
     void tearDown() {
         ProjectContextHolder.clear();
+        com.checkba.service.ai.tools.ToolContextHolder.clear();
+    }
+
+    /** 在一轮 AI 对话里（有会话 ID）执行，与编排器分发工具时一致。 */
+    private void inRun(String conversation) {
+        com.checkba.service.ai.tools.ToolContextHolder.set(
+                new com.checkba.service.ai.tools.ToolContext(1L, conversation, USER, null));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> filesOf(Map<String, Object> prompt) {
+        return (List<Map<String, Object>>) prompt.get("files");
     }
 
     private void choose(String choice, String version) {
@@ -174,6 +187,84 @@ class AiPathOcrConsentTest {
     }
 
     @Test
+    @DisplayName("对话里的每次询问：跳过的文件攒成一张确认卡；选「允许本次」后重跑即识别并参与核对")
+    void askInAChatRunPromptsThenAllowOnceReadsTheFile() throws Exception {
+        inRun("c1");
+        JsonNode first = om.readTree(crossCheck.casefile_crosscheck(10L));
+        verify(ocrService, never()).recognizeGeneral(anyString());
+        assertEquals(0, first.get("checkedFiles").size());
+        assertTrue(first.path("ocrConsentNote").asText().contains("已在对话里请用户确认"), first.toString());
+
+        Map<String, Object> prompt = consent.drainPending(USER, "c1");
+        assertNotNull(prompt, "工具返回后应有一张确认卡");
+        assertEquals("银行流水.jpg", filesOf(prompt).get(0).get("name"));
+        assertEquals(11L, filesOf(prompt).get(0).get("id"));
+        assertEquals(OcrRoutingService.VERSION, prompt.get("version"));
+        assertNull(consent.drainPending(USER, "c1"), "同一批只提示一次");
+
+        consent.choose(USER, "c1", (String) prompt.get("decisionId"), OcrCloudConsent.CHOICE_ONCE);
+        JsonNode again = om.readTree(crossCheck.casefile_crosscheck(10L));
+        verify(ocrService, times(1)).recognizeGeneral(anyString());
+        assertEquals("银行流水.jpg", again.at("/checkedFiles/0").asText(), again.toString());
+        assertNull(consent.drainPending(USER, "c1"));
+    }
+
+    @Test
+    @DisplayName("选「跳过」：重跑不再识别、也不再弹卡，告诉模型这份没参与")
+    void skipIsRememberedForTheConversation() throws Exception {
+        inRun("c1");
+        crossCheck.casefile_crosscheck(10L);
+        Map<String, Object> prompt = consent.drainPending(USER, "c1");
+        consent.choose(USER, "c1", (String) prompt.get("decisionId"), OcrCloudConsent.CHOICE_SKIP);
+
+        JsonNode again = om.readTree(crossCheck.casefile_crosscheck(10L));
+        verify(ocrService, never()).recognizeGeneral(anyString());
+        assertTrue(again.path("ocrConsentNote").asText().contains("跳过"), again.toString());
+        assertNull(consent.drainPending(USER, "c1"), "跳过的文件不再提示");
+        // 另一个会话不继承这次跳过
+        inRun("c2");
+        crossCheck.casefile_crosscheck(10L);
+        assertNotNull(consent.drainPending(USER, "c2"));
+    }
+
+    @Test
+    @DisplayName("选择只认本人、本会话、未过期的那张卡")
+    void choicesAreBoundToTheirDecision() {
+        inRun("c1");
+        crossCheck.casefile_crosscheck(10L);
+        String id = (String) consent.drainPending(USER, "c1").get("decisionId");
+        assertThrows(IllegalArgumentException.class, () -> consent.choose(USER + 1, "c1", id, OcrCloudConsent.CHOICE_ONCE));
+        assertThrows(IllegalArgumentException.class, () -> consent.choose(USER, "other", id, OcrCloudConsent.CHOICE_ONCE));
+        assertThrows(IllegalArgumentException.class, () -> consent.choose(USER, "c1", id, "cloud"));
+        consent.choose(USER, "c1", id, OcrCloudConsent.CHOICE_ALWAYS);
+        assertThrows(IllegalArgumentException.class, () -> consent.choose(USER, "c1", id, OcrCloudConsent.CHOICE_ONCE),
+                "一张卡只能答一次");
+    }
+
+    @Test
+    @DisplayName("Office/WPS 任务窗格等画不出确认卡的客户端：不停轮、不攒卡，回原来的说明")
+    void clientsWithoutTheCardGetTheAdviceNote() throws Exception {
+        var clients = new com.checkba.service.ai.ClientCapabilityService();
+        clients.record("c-office", "office");
+        consent.setClientCapabilities(clients);
+        inRun("c-office");
+        JsonNode j = om.readTree(crossCheck.casefile_crosscheck(10L));
+        assertNull(consent.drainPending(USER, "c-office"));
+        assertTrue(j.path("ocrConsentNote").asText().contains("识别文字"), j.toString());
+        verify(ocrService, never()).recognizeGeneral(anyString());
+    }
+
+    @Test
+    @DisplayName("准备本地引擎：对话里也不弹云端确认卡")
+    void localPreferenceNeverPrompts() {
+        choose("local", OcrRoutingService.VERSION);
+        inRun("c1");
+        crossCheck.casefile_crosscheck(10L);
+        assertNull(consent.drainPending(USER, "c1"));
+        verify(ocrService, never()).recognizeGeneral(anyString());
+    }
+
+    @Test
     @DisplayName("勾稽核查 / 尽调取底稿：每次询问下图片取不到（null），不上传")
     void evidenceExtractorIsGated() throws Exception {
         StorageServiceFactory storageFactory = mock(StorageServiceFactory.class);
@@ -185,6 +276,9 @@ class AiPathOcrConsentTest {
 
         assertNull(evidence.textOf(file(11L, "银行流水.jpg", "jpg"), USER));
         verify(ocrService, never()).recognizeGeneral(anyString());
+        String note = evidence.ocrConsentNote(file(11L, "银行流水.jpg", "jpg"), USER);
+        assertTrue(note != null && note.contains("每次询问") && note.contains("识别文字"), "核查结果要说清原因与怎么放行：" + note);
+        assertNull(evidence.ocrConsentNote(file(10L, "起诉状.docx", "docx"), USER), "非图片不是这个原因");
 
         choose("cloud", OcrRoutingService.VERSION);
         assertNotNull(evidence.textOf(file(11L, "银行流水.jpg", "jpg"), USER));

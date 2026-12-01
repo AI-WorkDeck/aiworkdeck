@@ -154,15 +154,21 @@ public class DdMaterialService {
                         "[To Verify] No lawyer-approved files are available for analyzing this item yet; missing or unconfirmed materials do not imply the absence of this matter."), title, null, List.of())); continue;
             }
             jobs.stage(job, LangText.of("依据底稿起草：", "Drafting from working papers: ") + title);
-            Map<Long, String> texts = new LinkedHashMap<>(); int total = 0;
+            Map<Long, String> texts = new LinkedHashMap<>(); int total = 0; List<String> ocrNotes = new ArrayList<>();
             for (Material m : accepted) {
                 sourceHashes.put(m.file().getId(), hash(readFile(m.file())));
                 String text = extractor.textOf(m.file(), job.getUserId());
                 if (text != null && !text.isBlank()) { total += text.length(); texts.put(m.file().getId(), text); }
+                else {
+                    // 扫描件识别设置挡下的图片：说清原因与怎么放行（dev-board#1901）
+                    String note = extractor.ocrConsentNote(m.file(), job.getUserId());
+                    if (note != null) ocrNotes.add(note);
+                }
             }
             if (texts.size() != accepted.size() || total > 160_000) {
                 paragraphs.add(new Paragraph(LangText.of("【待核实】已归档本事项材料，但尚未完整读取全部内容，需要律师进一步核查。",
-                        "[To Verify] Materials for this item have been archived, but their full contents could not be read completely; further lawyer review is required."), title, null, List.of())); continue;
+                        "[To Verify] Materials for this item have been archived, but their full contents could not be read completely; further lawyer review is required.")
+                        + (ocrNotes.isEmpty() ? "" : "\n" + String.join("\n", ocrNotes)), title, null, List.of())); continue;
             }
             JsonNode response = ai.structured(job.getProjectId(), job.getUserId(), """
                 根据本项提交要求与底稿撰写尽调报告初稿的事实分析段落，不是收件总结。仅依据所给文件，不编造法条、日期、主体、核验过程或最终合规结论。

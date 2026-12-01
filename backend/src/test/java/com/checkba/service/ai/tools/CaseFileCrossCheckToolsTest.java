@@ -58,7 +58,7 @@ class CaseFileCrossCheckToolsTest {
                 "原告诉称：\n原告于3月5日通过银行转账向被告张三支付借款人民币50,000元。");
         when(ocr.isOcrSupported("银行流水.jpg")).thenReturn(true);
         when(fileService.getFileBytes(11L)).thenReturn(new byte[]{1, 2, 3});
-        when(ocr.extractTextWithOcr(any(File.class))).thenReturn(
+        when(ocr.extractTextWithOcr(any(File.class), any(), any())).thenReturn(
                 "交易日期 摘要 金额 对方户名\n2026-03-15 转账 50,000.00 张三\n");
 
         ProjectFileTextCacheRepository repo = mock(ProjectFileTextCacheRepository.class);
@@ -123,7 +123,7 @@ class CaseFileCrossCheckToolsTest {
         String second = tools.casefile_crosscheck(10L);
 
         assertEquals(first, second);
-        verify(ocr, times(1)).extractTextWithOcr(any(File.class));
+        verify(ocr, times(1)).extractTextWithOcr(any(File.class), any(), any());
         assertTrue(rows.stream().anyMatch(r -> r.getFileId().equals(11L)
                 && ProjectFileTextCache.SOURCE_OCR.equals(r.getSource())));
     }

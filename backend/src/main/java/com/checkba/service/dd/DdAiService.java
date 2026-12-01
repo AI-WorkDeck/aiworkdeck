@@ -200,12 +200,17 @@ public class DdAiService {
         if (!submission.isAiConsent() || !"FILES".equals(submission.getType())) throw new DdProcessingException(LangText.of("本次提交未启用AI核验", "AI verification is not enabled for this submission"));
         submissions.updateAssessment(submission.getId(), "RUNNING", null);
         stage(job, LangText.of("读取提交材料", "Reading submitted materials"));
-        Map<Long, String> texts = new LinkedHashMap<>(); List<String> unreadable = new ArrayList<>();
+        Map<Long, String> texts = new LinkedHashMap<>(); List<String> unreadable = new ArrayList<>(); List<String> ocrNotes = new ArrayList<>();
         int total = 0;
         for (Long id : submission.getFileIds()) {
             ProjectFile file = files.findById(id).filter(f -> job.getProjectId().equals(f.getProjectId())).orElseThrow();
             String text = extractor.textOf(file, job.getUserId());
-            if (text == null || text.isBlank()) unreadable.add(file.getName());
+            if (text == null || text.isBlank()) {
+                unreadable.add(file.getName());
+                // 扫描件识别设置挡下的图片：说清原因与怎么放行（dev-board#1901）
+                String note = extractor.ocrConsentNote(file, job.getUserId());
+                if (note != null) ocrNotes.add(note);
+            }
             else { total += text.length(); texts.put(id, text); }
         }
         JsonNode result;
@@ -214,7 +219,8 @@ public class DdAiService {
                     total > 160_000
                             ? LangText.of("材料较长，需要律师完整复核；已保留全部文件。", "Materials are lengthy and require full lawyer review; all files have been preserved.")
                             : LangText.of("以下材料无法完整读取：" + String.join("、", unreadable) + "。可上传清晰的图片或可读取的PDF，也可提交说明请律师复核。",
-                                    "The following materials could not be fully read: " + String.join(", ", unreadable) + ". You may upload clearer images or readable PDFs, or submit an explanation for lawyer review."),
+                                    "The following materials could not be fully read: " + String.join(", ", unreadable) + ". You may upload clearer images or readable PDFs, or submit an explanation for lawyer review.")
+                                    + (ocrNotes.isEmpty() ? "" : "\n" + String.join("\n", ocrNotes)),
                     "checks", List.of()));
         } else {
             stage(job, LangText.of("逐项比对材料要求", "Comparing against checklist requirements"));
