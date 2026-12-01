@@ -43,9 +43,9 @@ class BatchDocumentToolsTest {
 
     private static final String TEMPLATE = "# {{文件}}签字页\n\n本页为《{{文件}}》之签字页，无正文。\n\n{{signature_block}}\n";
     private static final String BLOCKS = """
-            {"natural_person": "股东（签字）：__________ \\n\\n姓名：{{名称}}",
-             "company": "股东（盖章）：{{名称}}\\n\\n法定代表人或授权代表（签字）：__________",
-             "partnership": "股东（盖章）：{{名称}}\\n\\n执行事务合伙人或委派代表（签字）：__________"}""";
+            {"natural_person": "股东（签字）：__________ \\n\\n姓名：{{partyName}}",
+             "company": "股东（盖章）：{{partyName}}\\n\\n法定代表人或授权代表（签字）：__________",
+             "partnership": "股东（盖章）：{{partyName}}\\n\\n执行事务合伙人或委派代表（签字）：__________"}""";
 
     private static BatchDocumentTools tools(Path root) {
         ProjectFileService files = mock(ProjectFileService.class);
@@ -72,7 +72,7 @@ class BatchDocumentToolsTest {
             String type = i <= 4 ? "natural_person" : i <= 7 ? "company" : "partnership";
             String name = i <= 4 ? "自然人" + i : i <= 7 ? "公司_" + i + "*有限公司" : "合伙" + i + "（有限合伙）";
             if (i > 1) sb.append(',');
-            sb.append("{\"名称\":\"").append(name).append("\",\"partyType\":\"").append(type).append("\"}");
+            sb.append("{\"partyName\":\"").append(name).append("\",\"partyType\":\"").append(type).append("\"}");
         }
         return sb.append(']').toString();
     }
@@ -148,7 +148,7 @@ class BatchDocumentToolsTest {
     @Test
     @DisplayName("per_record：10 × 10 → 100 个独立 docx，文件名逐条替换")
     void tenByTenPerRecordIsOneHundredFiles(@TempDir Path root) throws Exception {
-        String out = tools(root).generate_documents_batch("{{文件}}-{{名称}}-签字页", TEMPLATE, shareholders(), documents(),
+        String out = tools(root).generate_documents_batch("{{文件}}-{{partyName}}-签字页", TEMPLATE, shareholders(), documents(),
                 BLOCKS, "per_record", PROJECT_ID, null, null);
 
         JsonNode r = JSON.readTree(out);
@@ -167,16 +167,92 @@ class BatchDocumentToolsTest {
     @DisplayName("落款变体按 partyType 选：自然人签字、公司盖章；没有对应变体或缺 partyType 整批拒绝")
     void partyTypeSelectsTheSignatureBlock() {
         var plan = BatchDocumentTools.plan("x.docx", "{{signature_block}}",
-                "[{\"名称\":\"张三\",\"partyType\":\"natural_person\"},{\"名称\":\"甲公司\",\"partyType\":\"company\"}]",
+                "[{\"partyName\":\"张三\",\"partyType\":\"natural_person\"},{\"partyName\":\"甲公司\",\"partyType\":\"company\"}]",
                 null, BLOCKS, false);
         assertTrue(plan.problems().isEmpty(), plan.problems().toString());
         assertTrue(plan.sections().get(0).contains("姓名：张三") && !plan.sections().get(0).contains("盖章"));
         assertTrue(plan.sections().get(1).contains("股东（盖章）：甲公司") && plan.sections().get(1).contains("法定代表人"));
 
         var bad = BatchDocumentTools.plan("x.docx", "{{signature_block}}",
-                "[{\"名称\":\"乙\",\"partyType\":\"trust\"},{\"名称\":\"丙\"}]", null, BLOCKS, false);
+                "[{\"partyName\":\"乙\",\"partyType\":\"trust\"},{\"partyName\":\"丙\"}]", null, BLOCKS, false);
         assertEquals(2, bad.problems().size(), bad.problems().toString());
         assertTrue(bad.problems().get(0).contains("trust"), bad.problems().toString());
+    }
+
+    /** 0.92.0 真机 QA F4（dev-board#1900）的原样调用：自然人落款只有「签字：____ 日期：____」，法定代表人姓名不打印。 */
+    private static final String QA_RECORDS = """
+            [{"partyName":"张三","partyType":"natural_person"},
+             {"partyName":"李四","partyType":"natural_person"},
+             {"partyName":"北京青禾科技有限公司","法定代表人":"王五","partyType":"company"},
+             {"partyName":"上海示例投资有限公司","法定代表人":"赵六","partyType":"company"},
+             {"partyName":"深圳示例创投合伙企业（有限合伙）","委派代表":"钱七","partyType":"partnership"}]""";
+
+    @Test
+    @DisplayName("dev-board#1900：落款变体不印 {{partyName}} → 整批拒绝，指明哪一类缺名称")
+    void signatureBlockWithoutPartyNameIsRejected(@TempDir Path root) throws Exception {
+        String blocks = """
+                {"natural_person": "签字：__________ 日期：__________",
+                 "company": "{{partyName}}（盖章）\\n\\n法定代表人：{{法定代表人}}（签字）\\n\\n日期：__________",
+                 "partnership": "{{partyName}}（盖章）\\n\\n委派代表：{{委派代表}}（签字）\\n\\n日期：__________"}""";
+        String out = tools(root).generate_documents_batch("签字页汇总.docx", TEMPLATE, QA_RECORDS,
+                "[{\"文件\":\"股东会决议\"},{\"文件\":\"股权转让协议\"}]", blocks, null, PROJECT_ID, null, null);
+        assertTrue(out.startsWith("Error:"), out);
+        assertTrue(out.contains("natural_person") && out.contains("{{partyName}}"), out);
+        try (Stream<Path> s = Files.list(root)) {
+            assertEquals(0, s.count());
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#1900：用了 {{signature_block}} 的记录必须带 partyName")
+    void recordWithoutPartyNameIsRejected() {
+        var plan = BatchDocumentTools.plan("x.docx", "{{signature_block}}",
+                "[{\"姓名\":\"张三\",\"partyType\":\"natural_person\"}]", null,
+                "{\"natural_person\":\"签字：____ {{partyName}}\"}", false);
+        assertEquals(1, plan.problems().size(), plan.problems().toString());
+        assertTrue(plan.problems().get(0).contains("partyName"), plan.problems().toString());
+    }
+
+    @Test
+    @DisplayName("dev-board#1900：记录给了法定代表人 / 委派代表姓名，而这条用到的模板与落款都不印它 → 整批拒绝")
+    void givenRepresentativeThatIsNotPrintedIsRejected() {
+        String blocks = """
+                {"natural_person": "{{partyName}}（签字）：__________",
+                 "company": "{{partyName}}（盖章）\\n\\n法定代表人或授权代表（签字）：__________",
+                 "partnership": "{{partyName}}（盖章）\\n\\n委派代表：{{委派代表}}（签字）：__________"}""";
+        var plan = BatchDocumentTools.plan("x.docx", TEMPLATE, QA_RECORDS, "[{\"文件\":\"股东会决议\"}]", blocks, false);
+        assertEquals(2, plan.problems().size(), plan.problems().toString());
+        assertTrue(plan.problems().stream().allMatch(p -> p.contains("法定代表人")), plan.problems().toString());
+        assertTrue(plan.problems().get(0).contains("王五") && plan.problems().get(1).contains("赵六"), plan.problems().toString());
+    }
+
+    @Test
+    @DisplayName("dev-board#1900：5 位股东 × 2 份文件，每一页都印主体名称与代表人姓名，没有两页落款相同")
+    void everyPageNamesItsParty(@TempDir Path root) throws Exception {
+        String blocks = """
+                {"natural_person": "股东（签字）：__________\\n\\n姓名：{{partyName}}\\n\\n日期：__________",
+                 "company": "股东（盖章）：{{partyName}}\\n\\n法定代表人：{{法定代表人}}（签字）\\n\\n日期：__________",
+                 "partnership": "股东（盖章）：{{partyName}}\\n\\n委派代表：{{委派代表}}（签字）\\n\\n日期：__________"}""";
+        String out = tools(root).generate_documents_batch("签字页汇总.docx", TEMPLATE, QA_RECORDS,
+                "[{\"文件\":\"股东会决议\"},{\"文件\":\"股权转让协议\"}]", blocks, null, PROJECT_ID, null, null);
+        assertEquals("success", JSON.readTree(out).path("status").asText(), out);
+
+        List<P> ps = paragraphs(root.resolve("签字页汇总.docx"));
+        List<List<String>> pages = new ArrayList<>();
+        for (P p : ps) {
+            if (pages.isEmpty() || startsNewPage(p)) pages.add(new ArrayList<>());
+            pages.get(pages.size() - 1).add(text(p));
+        }
+        assertEquals(10, pages.size());
+        String[] names = {"张三", "李四", "北京青禾科技有限公司", "上海示例投资有限公司", "深圳示例创投合伙企业（有限合伙）"};
+        String[] reps = {null, null, "法定代表人：王五（签字）", "法定代表人：赵六（签字）", "委派代表：钱七（签字）"};
+        for (int i = 0; i < 10; i++) {
+            List<String> page = pages.get(i);
+            String name = names[i % 5];
+            assertTrue(page.stream().anyMatch(t -> t.contains(name)), "page " + (i + 1) + " " + page);
+            if (reps[i % 5] != null) assertTrue(page.contains(reps[i % 5]), "page " + (i + 1) + " " + page);
+        }
+        assertEquals(10, pages.stream().map(Object::toString).distinct().count());
     }
 
     @Test

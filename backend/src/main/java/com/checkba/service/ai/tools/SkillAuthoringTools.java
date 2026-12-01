@@ -48,8 +48,10 @@ public class SkillAuthoringTools implements AgentToolComponent {
             + "when the user asked for a skill; never to store ordinary notes. For skills that produce many "
             + "same-format documents (e.g. signature pages for every shareholder on every document), the "
             + "instructions must call generate_documents_batch with a {{field}} template, one record per "
-            + "signatory with a partyType (natural_person / company / partnership / other) and one "
-            + "signature-block variant per party type, then check the returned section count before finishing.")
+            + "signatory with a partyType (natural_person / company / partnership / other) and a partyName, "
+            + "one signature-block variant per party type that prints {{partyName}} (and the legal "
+            + "representative / delegate / agent name fields when given), then check the returned section "
+            + "count before finishing.")
     public String create_skill(
             @P("Stable id: 2-50 chars, lowercase ASCII letters, digits and hyphens, e.g. \"shareholder-signature-pages\".") String id,
             @P("Short display name in the user's language, at most 60 chars, e.g. \"股东会签字页\".") String name,
