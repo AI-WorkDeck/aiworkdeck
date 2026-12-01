@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Error al desactivar",
   "deviceTokenGroupTitle": "Tokens de acceso para plugins",
   "deviceTokenTip": "Para que clientes externos como complementos de Microsoft Office puedan conectarse a esta máquina. Un token equivale a su identidad de acceso: guárdelo en un lugar seguro.",
+  "officeAddinDownloadLabel": "Complemento de Office",
+  "officeAddinDownloadAction": "Descargar instalador",
   "tokenNameLabel": "Etiqueta",
   "tokenNamePlaceholder": "p. ej., complemento de Word (opcional)",
   "issueTokenBtn": "Generar token",

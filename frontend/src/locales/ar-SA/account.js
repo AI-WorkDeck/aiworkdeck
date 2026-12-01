@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "فشل إلغاء التفعيل",
   "deviceTokenGroupTitle": "رموز وصول المكونات الإضافية",
   "deviceTokenTip": "لربط العملاء الخارجيين مثل إضافات Microsoft Office بهذا الجهاز. الرمز يعادل هوية وصولك — احتفظ به في مكان آمن.",
+  "officeAddinDownloadLabel": "إضافة Office",
+  "officeAddinDownloadAction": "تنزيل برنامج التثبيت",
   "tokenNameLabel": "التسمية",
   "tokenNamePlaceholder": "مثال: إضافة Word (اختياري)",
   "issueTokenBtn": "إنشاء رمز",

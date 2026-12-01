@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Deaktivierung fehlgeschlagen",
   "deviceTokenGroupTitle": "Plugin-Zugriffstoken",
   "deviceTokenTip": "Damit externe Clients wie Microsoft Office-Add-ins eine Verbindung zu diesem Rechner herstellen können. Ein Token entspricht Ihrer Zugriffsberechtigung – bewahren Sie es sicher auf.",
+  "officeAddinDownloadLabel": "Office-Add-in",
+  "officeAddinDownloadAction": "Installationsprogramm herunterladen",
   "tokenNameLabel": "Bezeichnung",
   "tokenNamePlaceholder": "z. B. Word-Add-in (optional)",
   "issueTokenBtn": "Token generieren",

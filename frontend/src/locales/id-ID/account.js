@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Deaktivasi gagal",
   "deviceTokenGroupTitle": "Token Akses Plugin",
   "deviceTokenTip": "Untuk klien eksternal seperti add-in Microsoft Office agar dapat terhubung ke mesin ini. Token setara dengan identitas akses Anda — jaga keamanannya.",
+  "officeAddinDownloadLabel": "Add-in Office",
+  "officeAddinDownloadAction": "Unduh penginstal",
   "tokenNameLabel": "Nama Catatan",
   "tokenNamePlaceholder": "mis. Add-in Word (opsional)",
   "issueTokenBtn": "Buat Token",

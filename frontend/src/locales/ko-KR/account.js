@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "비활성화 실패",
   "deviceTokenGroupTitle": "플러그인 액세스 토큰",
   "deviceTokenTip": "Microsoft Office 추가 기능과 같은 외부 클라이언트가 이 머신에 연결하기 위한 것입니다. 토큰은 귀하의 액세스 신원과 동일하므로 안전하게 보관하세요.",
+  "officeAddinDownloadLabel": "Office 추가 기능",
+  "officeAddinDownloadAction": "설치 프로그램 다운로드",
   "tokenNameLabel": "레이블",
   "tokenNamePlaceholder": "예: Word 추가 기능(선택 사항)",
   "issueTokenBtn": "토큰 생성",
