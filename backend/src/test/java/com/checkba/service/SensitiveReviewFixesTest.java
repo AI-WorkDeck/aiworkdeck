@@ -183,4 +183,71 @@ class SensitiveReviewFixesTest {
         var error = assertThrows(IllegalArgumentException.class, () -> service.processFile(outer.toString(), options("MASK"), null, null));
         assertTrue(error.getMessage().contains("嵌入") || error.getMessage().contains("embedded"), error.getMessage());
     }
+
+    /**
+     * CEO verify #1880 (review-1880c): a number-origin placeholder ({@code [[…#_scope]]}) must restore
+     * wherever it ends up — inside cell text the counterparty typed around it, and pasted into Word.
+     */
+    @Test
+    void markedPlaceholderRestoresInsideTextAndInWord() throws Exception {
+        Path book = dir.resolve("tel.xlsx");
+        try (XSSFWorkbook wb = new XSSFWorkbook(); OutputStream out = Files.newOutputStream(book)) {
+            wb.createSheet("S").createRow(0).createCell(0).setCellValue(13800001111d);
+            wb.write(out);
+        }
+        SensitiveMapping mapping = SensitiveMapping.create();
+        var redacted = service.processFile(book.toString(), options("TOKEN"), null, mapping);
+        String marked;
+        try (XSSFWorkbook wb = new XSSFWorkbook(Files.newInputStream(Path.of(redacted.path())))) {
+            marked = wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue();
+        }
+        assertTrue(marked.contains("#_"), "fixture: number cell got the marked placeholder " + marked);
+
+        // Counterparty types around it in Excel (a new text cell; A1 stays the bare placeholder).
+        Path edited = dir.resolve("tel-edited.xlsx");
+        try (XSSFWorkbook wb = new XSSFWorkbook(Files.newInputStream(Path.of(redacted.path()))); OutputStream out = Files.newOutputStream(edited)) {
+            wb.getSheetAt(0).createRow(1).createCell(0).setCellValue("Tel " + marked + " (office)");
+            wb.write(out);
+        }
+        var restored = service.restoreFile(edited.toString(), mapping.restoreMap(), null);
+        assertTrue(restored.unresolved().isEmpty(), restored.unresolved().toString());
+        try (XSSFWorkbook wb = new XSSFWorkbook(Files.newInputStream(Path.of(restored.path())))) {
+            assertEquals(CellType.NUMERIC, wb.getSheetAt(0).getRow(0).getCell(0).getCellType(), "the former number cell");
+            var cell = wb.getSheetAt(0).getRow(1).getCell(0);
+            assertEquals(CellType.STRING, cell.getCellType(), "text the counterparty typed stays text");
+            assertEquals("Tel 13800001111 (office)", cell.getStringCellValue());
+        }
+
+        // The same placeholder pasted into a Word paragraph.
+        Path docx = dir.resolve("memo.docx");
+        writeZip(docx, Map.of("[Content_Types].xml", TYPES, "_rels/.rels", RELS, "word/document.xml",
+                "<w:document " + W + "><w:body><w:p><w:r><w:t>请拨打" + marked + "联系。</w:t></w:r></w:p></w:body></w:document>"));
+        var word = service.restoreFile(docx.toString(), mapping.restoreMap(), null);
+        assertTrue(read(Path.of(word.path()), "word/document.xml").contains("请拨打13800001111联系。"));
+        assertTrue(word.unresolved().isEmpty(), word.unresolved().toString());
+
+        // … and into a slide.
+        Path pptx = dir.resolve("deck.pptx");
+        try (var show = new org.apache.poi.xslf.usermodel.XMLSlideShow(); OutputStream out = Files.newOutputStream(pptx)) {
+            var box = show.createSlide().createTextBox();
+            box.setAnchor(new java.awt.Rectangle(20, 20, 400, 60));
+            box.setText("热线 " + marked);
+            show.write(out);
+        }
+        var slides = service.restoreFile(pptx.toString(), mapping.restoreMap(), null);
+        assertTrue(slides.unresolved().isEmpty(), slides.unresolved().toString());
+        try (var show = new org.apache.poi.xslf.usermodel.XMLSlideShow(Files.newInputStream(Path.of(slides.path())))) {
+            assertEquals("热线 13800001111", ((org.apache.poi.xslf.usermodel.XSLFTextShape) show.getSlides().get(0).getShapes().get(0)).getText());
+        }
+
+        // A broken marked placeholder is reported as one damaged piece, without reaching into text.
+        Path broken = dir.resolve("broken.docx");
+        writeZip(broken, Map.of("[Content_Types].xml", TYPES, "_rels/.rels", RELS, "word/document.xml",
+                "<w:document " + W + "><w:body><w:p><w:r><w:t>请拨打" + marked + "联系。</w:t></w:r></w:p>"
+                        + "<w:p><w:r><w:t>备用号码" + marked.substring(2) + "</w:t></w:r></w:p></w:body></w:document>"));
+        var partly = service.restoreFile(broken.toString(), mapping.restoreMap(), null);
+        assertEquals(1, partly.unresolved().size(), partly.unresolved().toString());
+        assertEquals("damaged", partly.unresolved().get(0).get("reason"));
+        assertEquals(marked.substring(2), partly.unresolved().get(0).get("placeholder"));
+    }
 }

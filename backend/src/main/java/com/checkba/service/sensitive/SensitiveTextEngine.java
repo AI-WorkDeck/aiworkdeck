@@ -245,11 +245,21 @@ public final class SensitiveTextEngine {
     }
 
     /** One pass prevents replacing an original value that happens to contain another token. */
+    /**
+     * The mapping key of a placeholder: a number-origin placeholder ({@code [[手机号2#_scope]]}, see
+     * SensitiveOoxml) is the same placeholder with a '#' before the scope. Every lookup goes through
+     * here, so the marked form restores wherever it ends up (inside text, in Word, in PPT).
+     */
+    public static String canonical(String token) {
+        int cut = token.length() - 15;
+        return cut > 2 && token.charAt(cut - 1) == '#' ? token.substring(0, cut - 1) + token.substring(cut) : token;
+    }
+
     public static List<Edit> restoreEdits(String text, Map<String, String> recovery) {
         List<Edit> edits = new ArrayList<>();
         Matcher matcher = TOKEN.matcher(text);
         while (matcher.find()) {
-            String original = recovery.get(matcher.group());
+            String original = recovery.get(canonical(matcher.group()));
             if (original != null) edits.add(new Edit(matcher.start(), matcher.end(), original));
         }
         return edits;

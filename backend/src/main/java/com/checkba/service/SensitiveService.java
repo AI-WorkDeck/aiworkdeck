@@ -281,11 +281,11 @@ public class SensitiveService {
         if (!scopes.isEmpty()) {
             String labels = SensitiveMapping.labels(recovery.keySet()).stream().map(java.util.regex.Pattern::quote)
                     .reduce((a, b) -> a + "|" + b).orElse("(?!)");
-            String number = "\\d{1,6}(?:-\\d{1,4})?";
+            String number = "\\d{1,6}(?:-\\d{1,4})?#?"; // '#': number-origin marker
             String scope = "(?:" + String.join("|", scopes) + ")";
             damaged = java.util.regex.Pattern.compile(
                     "\\[{0,2}(?:(?:" + labels + ")" + number + "|" + number + ")?_" + scope + "\\]{0,2}"
-                    + "|\\[\\[(?:" + labels + ")" + number + "(?:_[0-9a-f]{0,11})?(?![0-9a-f\\]_])"
+                    + "|\\[\\[(?:" + labels + ")" + number + "(?:_[0-9a-f]{0,11})?(?![0-9a-f\\]_#])"
                     + "|\\[\\[(?:" + labels + ")(?!\\d)");
         }
         Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
@@ -299,7 +299,7 @@ public class SensitiveService {
             while (token.find()) {
                 String found = token.group();
                 String scope = found.substring(found.length() - 14, found.length() - 2);
-                if (recovery.containsKey(found)) {
+                if (recovery.containsKey(SensitiveTextEngine.canonical(found))) {
                     covered.set(token.start(), token.end());
                     int edge = edges.nextSetBit(token.start() + 1);
                     if (edge >= 0 && edge < token.end()) addUnresolved(rows, found, "split", paragraph.part());
