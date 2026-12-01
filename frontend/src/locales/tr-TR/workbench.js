@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Dosya kopyalandı. WeChat'e geçin, bir sohbet seçin ve göndermek için Ctrl+V tuşlarına basın",
   "recordingStarted": "Günlük kaydı başlatıldı",
   "recordingStopped": "Günlük kaydı durduruldu",
+  "recordingDefaultOnTitle": "Etkinlik günlüğü varsayılan olarak açık",
+  "recordingDefaultOnBody": "Dosyalarda ve web sayfalarında geçen süre artık proje bazında otomatik olarak kaydediliyor ve ay sonunda zaman kaydı olarak içe aktarılabiliyor. Durdurmak için üst çubuktaki Etkinlik Günlüğü düğmesine tıklayın (dar pencerelerde ⋯ menüsünde).",
   "insertedToDoc": "Belgeye eklendi",
   "insertFailed": "Ekleme başarısız oldu",
   "imageDownloadFailed": "Görsel indirilemedi",

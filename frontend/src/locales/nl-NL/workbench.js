@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Bestand gekopieerd. Ga naar WeChat, kies een chat en druk op Ctrl+V om te verzenden",
   "recordingStarted": "Loggen gestart",
   "recordingStopped": "Loggen gestopt",
+  "recordingDefaultOnTitle": "Activiteitenlogboek staat standaard aan",
+  "recordingDefaultOnBody": "De tijd in bestanden en webpagina’s wordt nu automatisch per project gelogd, klaar om aan het eind van de maand als tijdregistratie te importeren. Klik om te stoppen op Activiteitenlogboek in de bovenbalk (in het ⋯-menu bij smalle vensters).",
   "insertedToDoc": "In het document ingevoegd",
   "insertFailed": "Invoegen mislukt",
   "imageDownloadFailed": "Downloaden van afbeelding mislukt",

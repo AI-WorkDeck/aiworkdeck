@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Berkas disalin. Beralih ke WeChat, pilih obrolan dan tekan Ctrl+V untuk mengirim",
   "recordingStarted": "Pencatatan log dimulai",
   "recordingStopped": "Pencatatan log dihentikan",
+  "recordingDefaultOnTitle": "Log aktivitas aktif secara default",
+  "recordingDefaultOnBody": "Waktu di file dan halaman web kini dicatat otomatis per proyek, siap diimpor sebagai entri waktu di akhir bulan. Untuk menghentikannya, klik Log Aktivitas di bilah atas (di menu ⋯ pada jendela sempit).",
   "insertedToDoc": "Dimasukkan ke dalam dokumen",
   "insertFailed": "Gagal menyisipkan",
   "imageDownloadFailed": "Gagal mengunduh gambar",

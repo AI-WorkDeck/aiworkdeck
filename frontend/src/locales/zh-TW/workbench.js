@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "檔案已複製，切到微信選好對話後按 Ctrl+V 即可傳送",
   "recordingStarted": "已開始記錄",
   "recordingStopped": "已停止記錄",
+  "recordingDefaultOnTitle": "工作記錄已預設開啟",
+  "recordingDefaultOnBody": "開啟檔案和網頁的時長會按專案自動記入工作記錄，月底可直接匯入工時。不想記錄時，點頂欄的「工作記錄」按鈕（視窗較窄時在「⋯」選單裡）即可關閉。",
   "insertedToDoc": "已插入文件",
   "insertFailed": "插入失敗",
   "imageDownloadFailed": "圖片下載失敗",

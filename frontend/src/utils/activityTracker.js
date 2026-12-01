@@ -11,10 +11,22 @@ export const IDLE_THRESHOLD_MS = 5 * 60 * 1000
 const PRESENCE_POLL_MS = 30 * 1000
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']
 
+// 默认开启后的一次性告知（dev-board#1890）：'pending' = 待告知，'shown' = 已告知
+export const RECORDING_NOTICE_KEY = 'awd_work_log_recording_notice'
+
 // 直接写 uni.getStorageSync / uni.setStorageSync：uni-h5 构建会把这两个成员访问替换成导入，
 // 但 typeof uni 不会被替换、打包后恒为 undefined（真机复测发现录制状态存不上）
+// 从没选过（键不存在，uni 返回 ''）= 默认开启，并记下待告知；用户关过的会存 false，保持关闭（dev-board#1890）
 function readRecording() {
-    try { return !!uni.getStorageSync(RECORDING_STORAGE_KEY) } catch (e) { return false }
+    try {
+        const stored = uni.getStorageSync(RECORDING_STORAGE_KEY)
+        if (stored === '' || stored === undefined || stored === null) {
+            uni.setStorageSync(RECORDING_STORAGE_KEY, true)
+            uni.setStorageSync(RECORDING_NOTICE_KEY, 'pending')
+            return true
+        }
+        return !!stored
+    } catch (e) { return false }
 }
 function writeRecording(value) {
     try { uni.setStorageSync(RECORDING_STORAGE_KEY, value) } catch (e) { /* ignore */ }
@@ -66,6 +78,15 @@ export class ActivityTracker {
 
     getRecordingState() {
         return this.isRecording
+    }
+
+    // 默认开启后只告知一次：返回 true 时由页面弹出说明（已开启、记在本机、在哪里关），随即记为已告知
+    takeDefaultOnNotice() {
+        try {
+            if (uni.getStorageSync(RECORDING_NOTICE_KEY) !== 'pending') return false
+            uni.setStorageSync(RECORDING_NOTICE_KEY, 'shown')
+            return true
+        } catch (e) { return false }
     }
 
     // 页面级挂起 / 恢复：离开工作台、无项目工作区时停止计时，但不改用户的录制开关

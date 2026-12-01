@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "ファイルをコピーしました。WeChatに切り替えて、チャットを選択し、Ctrl+Vを押して送信してください",
   "recordingStarted": "アクティビティの記録を開始しました",
   "recordingStopped": "アクティビティの記録を停止しました",
+  "recordingDefaultOnTitle": "アクティビティログはデフォルトでオンです",
+  "recordingDefaultOnBody": "ファイルや Web ページで費やした時間がプロジェクトごとに自動で記録され、月末にそのまま工数として取り込めます。止めるには、上部バーの「アクティビティログ」をクリックしてください（ウィンドウが狭いときは「⋯」メニュー内）。",
   "insertedToDoc": "ドキュメントに挿入しました",
   "insertFailed": "挿入に失敗しました",
   "imageDownloadFailed": "画像のダウンロードに失敗しました",

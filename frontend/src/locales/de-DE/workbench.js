@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Datei kopiert. Wechseln Sie zu WeChat, wählen Sie einen Chat aus und drücken Sie Strg+V zum Senden",
   "recordingStarted": "Protokollierung gestartet",
   "recordingStopped": "Protokollierung gestoppt",
+  "recordingDefaultOnTitle": "Aktivitätsprotokoll ist standardmäßig aktiv",
+  "recordingDefaultOnBody": "Die Zeit in Dateien und Webseiten wird jetzt automatisch pro Projekt protokolliert und kann am Monatsende als Zeiteinträge importiert werden. Zum Beenden in der oberen Leiste auf „Aktivitätsprotokoll“ klicken (bei schmalen Fenstern im Menü ⋯).",
   "insertedToDoc": "In das Dokument eingefügt",
   "insertFailed": "Einfügen fehlgeschlagen",
   "imageDownloadFailed": "Bild-Download fehlgeschlagen",

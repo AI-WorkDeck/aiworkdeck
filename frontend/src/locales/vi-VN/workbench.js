@@ -351,6 +351,8 @@ export default {
   "shareClipboardHint": "Đã sao chép tệp. Chuyển sang WeChat, chọn cuộc trò chuyện và nhấn Ctrl+V để gửi",
   "recordingStarted": "Đã bắt đầu ghi nhật ký",
   "recordingStopped": "Đã dừng ghi nhật ký",
+  "recordingDefaultOnTitle": "Nhật ký hoạt động được bật theo mặc định",
+  "recordingDefaultOnBody": "Thời gian làm việc trên tệp và trang web giờ được ghi tự động theo dự án, sẵn sàng nhập thành giờ làm vào cuối tháng. Để dừng, nhấp vào Nhật ký hoạt động trên thanh trên cùng (trong menu ⋯ khi cửa sổ hẹp).",
   "insertedToDoc": "Đã chèn vào tài liệu",
   "insertFailed": "Chèn không thành công",
   "imageDownloadFailed": "Tải xuống hình ảnh không thành công",
