@@ -491,6 +491,17 @@ try {
     try { localStorage.setItem('app_language', 'zh-CN') } catch (e) {}
     try { localStorage.setItem('app_language_manual', '1') } catch (e) {}
     try { localStorage.setItem('awd_site_preselected', '1') } catch (e) {}
+    // 工作记录默认开启（dev-board#1890）：从没选过的用户第一次进项目会弹一次告知，挡住整条旅程。
+    // 这里按「默认开启、告知已看过」起步（保留新默认值，只去掉弹窗）。只在键不存在时写，不覆盖旅程中途的状态；
+    // 布尔值要按 uni-h5 的存储格式写，裸 'true' / 'false' 读回来都是字符串。
+    try {
+      if (localStorage.getItem('awd_work_log_recording') === null) {
+        localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
+      }
+      if (localStorage.getItem('awd_work_log_recording_notice') === null) {
+        localStorage.setItem('awd_work_log_recording_notice', 'shown')
+      }
+    } catch (e) {}
   `
   await page.evaluateOnNewDocument((apiBase) => {
     window.checkbaDesktop = {
