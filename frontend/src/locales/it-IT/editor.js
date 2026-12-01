@@ -335,6 +335,7 @@ export default {
     "readFailed": "Impossibile leggere il file ({status})",
     "fileEmpty": "Il file è vuoto",
     "saveFailed": "Salvataggio non riuscito",
+    "unmountSaveFailed": "Non è stato possibile salvare le modifiche non salvate di {name}. Riaprilo per controllare.",
     "installHint": "Il componente dell'editor di diagrammi non è ancora installato. Installalo per continuare a modificare questo diagramma.",
     "installPack": "Installa componente editor di diagrammi",
     "installPackDownloading": "Installazione in corso…",

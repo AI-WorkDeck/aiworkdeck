@@ -693,6 +693,27 @@ export const fileOpenTabsMethods = {
     },
 
     /**
+     * 版本操作改写了磁盘上的 .drawio 后，让正在显示它的 draw.io 实例以后端为准重载（丢弃画布上的未保存改动）。
+     * 不重载的话，切走标签时 DrawioEditor 的卸载兜底会把退回前的画布写回去（dev-board#992 复核 1）。
+     * fileIds 为空 = 不知道动了哪些文件（整项目版本操作），所有打开中的 draw.io 实例都重载。
+     */
+    async reloadDrawioInstances(fileIds) {
+      const only = Array.isArray(fileIds) && fileIds.length ? new Set(fileIds.map(String)) : null
+      let ok = true
+      for (const inst of Object.values(this._drawioRefs || {})) {
+        if (!inst || !inst.file || typeof inst.reloadFromBackend !== 'function') continue
+        if (only && !only.has(String(inst.file.id))) continue
+        try {
+          if (await inst.reloadFromBackend() === false) ok = false
+        } catch (e) {
+          console.warn('[ProjectOverview] draw.io reload failed:', e)
+          ok = false
+        }
+      }
+      return ok
+    },
+
+    /**
      * 让正在显示 fileId 的文本编辑器实例就地重载（版本退回 / AI text_* 直改后调用）。
      * 未激活的文本标签没有组件实例（v-if 单实例，切走即销毁），下次激活时挂载
      * 自然拉取新内容，无需处理。返回是否全部成功（没有命中的实例也算成功）。
@@ -1179,7 +1200,8 @@ export const fileOpenTabsMethods = {
         const restored = await this._projectVersionReload()
         const ids = Array.isArray(affectedFileIds) ? affectedFileIds : [...new Set(Object.values(this._pdfPreviewRefs || {}).map(inst => inst.file?.id).filter(id => id != null))]
         const pdfResults = await Promise.all(ids.map(id => this.reloadPdfInstances(id)))
-        return restored && pdfResults.every(ok => ok !== false)
+        const drawioOk = (await this.reloadDrawioInstances?.(affectedFileIds)) !== false
+        return restored && pdfResults.every(ok => ok !== false) && drawioOk
       }
       // 文件树切栏后仍保留挂载，版本操作须主动刷新清单；不等待请求，避免延迟编辑器换入新内容。
       this.$refs?.fileTree?.loadFiles()
@@ -1218,6 +1240,7 @@ export const fileOpenTabsMethods = {
         if (await this.reloadPlainTextInstances(fileId) === false) textOk = false
         if (await this.reloadPdfInstances?.(fileId) === false) pdfOk = false
       }
-      return ok === openIds.size && textOk && pdfOk
+      const drawioOk = (await this.reloadDrawioInstances?.([...idSet])) !== false
+      return ok === openIds.size && textOk && pdfOk && drawioOk
     },
 }

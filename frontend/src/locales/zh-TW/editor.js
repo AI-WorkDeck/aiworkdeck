@@ -335,6 +335,7 @@ export default {
     "readFailed": "讀取檔案失敗（{status}）",
     "fileEmpty": "檔案是空的",
     "saveFailed": "儲存失敗",
+    "unmountSaveFailed": "「{name}」中未儲存的變更未能寫入，請重新開啟檢查",
     "installHint": "圖形編輯器元件還沒裝，裝好後可以繼續編輯這份圖。",
     "installPack": "安裝圖形編輯器元件",
     "installPackDownloading": "正在安裝…",

@@ -335,6 +335,7 @@ export default {
     "readFailed": "Échec de la lecture du fichier ({status})",
     "fileEmpty": "Le fichier est vide",
     "saveFailed": "Échec de l’enregistrement",
+    "unmountSaveFailed": "Les modifications non enregistrées de {name} n’ont pas pu être enregistrées. Rouvrez-le pour vérifier.",
     "installHint": "Le composant d’édition de diagrammes n’est pas encore installé. Installez-le pour continuer à modifier ce diagramme.",
     "installPack": "Installer le composant d’édition de diagrammes",
     "installPackDownloading": "Installation…",

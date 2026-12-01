@@ -335,6 +335,7 @@ export default {
     "readFailed": "파일 읽기 실패 ({status})",
     "fileEmpty": "파일이 비어 있습니다",
     "saveFailed": "저장 실패",
+    "unmountSaveFailed": "{name}의 저장되지 않은 변경 사항을 저장하지 못했습니다. 다시 열어 확인하세요.",
     "installHint": "다이어그램 편집기 구성 요소가 아직 설치되지 않았습니다. 설치한 후 이 다이어그램을 계속 편집할 수 있습니다.",
     "installPack": "다이어그램 편집기 구성 요소 설치",
     "installPackDownloading": "설치 중…",

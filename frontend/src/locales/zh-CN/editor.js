@@ -342,6 +342,7 @@ export default {
     readFailed: '读取文件失败（{status}）',
     fileEmpty: '文件是空的',
     saveFailed: '保存失败',
+    unmountSaveFailed: '“{name}”里未保存的改动没能写入，请重新打开检查',
     installHint: '图形编辑器组件还没装，装好后可以继续编辑这份图。',
     installPack: '安装图形编辑器组件',
     installPackDownloading: '正在安装…',

@@ -72,6 +72,11 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
   关闭 / 离开工作台时没点保存的改动静默丢失。现在：`liveXml` 跟踪画布、`flushSave()`（PlainTextEditor 同款契约）
   接进 closeFile / `flushTabBeforePaneMove` / `flushDirtyEditors`（实例登记在 `_drawioRefs[pane]`）；切标签走
   `beforeUnmount` 兜底，只把 xml 直写 `.drawio`（iframe 已拆、导不出 SVG，`.svg/.png` 等下次保存刷新）。
+  判脏基线是 draw.io 自己序列化的那份（`load` 事件后发 `export{format:'xml', requestId:'awd-drawio-baseline'}`，
+  回包 `getFileData(true)` 与 autosave 同口径）——**不能拿磁盘原文比**，litviz 写的文件与 draw.io 序列化永远不等。
+  卸载保存同走 `_persistQueue`，失败 toast `editor.drawio.unmountSaveFailed`。版本退回 / 开稿等改写 .drawio 后
+  `onVersionReloadFiles` 两条路都调 `reloadDrawioInstances` → `DrawioEditor.reloadFromBackend()`：`saveGeneration++`
+  让排队未开始的旧画布保存作废、等在飞的那次结束、以磁盘为准重读——否则卸载兜底会把退回冲掉（review-1897 ①）。
   护栏 `tests/litigation-visual/drawio-flush.test.mjs`。
 - `backend/.../LitigationVisualPanelService.saveDrawio` — 一次同步三份产物。
 

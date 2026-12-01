@@ -335,6 +335,7 @@ export default {
     "readFailed": "ファイルの読み取りに失敗しました（{status}）",
     "fileEmpty": "ファイルが空です",
     "saveFailed": "保存に失敗しました",
+    "unmountSaveFailed": "{name} の未保存の変更を保存できませんでした。開き直して確認してください。",
     "installHint": "図形エディタコンポーネントがまだインストールされていません。インストールするとこの図の編集を続けられます。",
     "installPack": "図形エディタコンポーネントをインストール",
     "installPackDownloading": "インストール中…",

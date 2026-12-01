@@ -338,6 +338,7 @@ export default {
     readFailed: 'Failed to read the file ({status})',
     fileEmpty: 'The file is empty',
     saveFailed: 'Failed to save',
+    unmountSaveFailed: 'Unsaved changes to {name} could not be saved. Reopen it to check.',
     installHint: 'The diagram editor component isn\'t installed yet. Install it to keep editing this diagram.',
     installPack: 'Install Diagram Editor Component',
     installPackDownloading: 'Installing…',

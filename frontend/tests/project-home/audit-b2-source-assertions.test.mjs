@@ -252,8 +252,9 @@ test('persist 通过 _persistQueue 串行化，不再是裸的并发调用', () 
 
   const start = src.indexOf('persist(xml) {')
   assert.ok(start > 0, '找不到 persist')
-  const body = src.slice(start, start + 200)
-  assert.match(body, /this\._persistQueue\(\(\) => this\.persistNow\(xml\)\)/)
+  const body = src.slice(start, start + 400)
+  // dev-board#992 复核：任务前加了版本代际判断（退回后排队的旧保存作废），仍必须经 _persistQueue 调 persistNow
+  assert.match(body, /this\._persistQueue\(\(\) =>[^\n]{0,80}this\.persistNow\(xml\)/)
 })
 
 test('save 事件的分发仍然调用 persist（对外接口没变，call site 不用跟着改）', () => {
