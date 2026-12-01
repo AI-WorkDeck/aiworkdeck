@@ -596,6 +596,8 @@ public interface PluginHost {
     Files files(); Text text(); Tags tags(); Evidence evidence();
     Jobs jobs(); Docs docs(); Settings settings(); Llm llm();
     default PluginSessions sessions(); // 1.3.0；旧实现默认抛 UnsupportedOperationException
+    default Background background();   // dev-board#1888；旧宿主默认抛 UnsupportedOperationException
+    default Tasks tasks();             // dev-board#1888；需 manifest 声明 tasks 权限
 }
 public record ToolCall(Long projectId, String conversationId, Long userId, String modelId) {}
 ```
@@ -604,6 +606,12 @@ public record ToolCall(Long projectId, String conversationId, Long userId, Strin
   分发后清除；后台任务体内由宿主按 `Jobs.start` 时的快照重新绑定。模型传进工具参数里的 projectId /
   userId 一律不可信，以 `call()` 为准。
 - 两种线程之外（插件自己起的线程、静态初始化）调用宿主 → `IllegalStateException`。
+- `background().schedule(tool, argsJson, enabled)`：为当前 `call()` 的用户/项目登记一项宿主周期调用（约每 5 分钟），
+  宿主以登记身份经 `ToolRegistry.execute(..., "plugin-background")` 调本插件 manifest 声明的工具——与面板直调同一条链路，
+  面板关着也运行。工具自己负责节流和「开关已关」时的空操作；插件停用时跳过、失去项目写权限或不再声明该工具时删除登记。
+  参数为不超过 2 KB 的 JSON 对象；登记存宿主 `system_setting`（`plugin-background.registrations`）。
+- `tasks().create(projectId, title, notes, dueDate, fileIds)`：以当前用户建项目事项，走宿主服务表 `calendar.create`
+  的同一套成员/写权限/CLIENT/SCRATCH 规则；未声明 `tasks` 权限即拒绝。
 - **鉴权**：每个方法先校 `call().userId()` 对 projectId 的读/写权限（项目成员表），非成员抛
   `IllegalArgumentException`；fileId 必须属于该 projectId（IDOR 防护）。
 - **配额**：每插件每分钟宿主调用上限（滑动窗口）——工具调用线程 60 次，后台任务线程（`JobContext` 绑定期间）1200 次，两者分开计数；超限抛 `HostQuotaException`。这是防 runaway，

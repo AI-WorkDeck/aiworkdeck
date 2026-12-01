@@ -29,6 +29,8 @@ public class TencentMeetingTools implements HostAware {
     static final Duration AUTO_INTERVAL = Duration.ofMinutes(5);
     private final Map<String, Instant> autoStarted = new ConcurrentHashMap<>();
     private final Map<String, String> autoJobs = new ConcurrentHashMap<>();
+    /** Last background registration state pushed to the host per user/project (avoids rewriting it on every tick). */
+    private final Map<String, String> backgroundRegistered = new ConcurrentHashMap<>();
     Clock clock = Clock.systemUTC();
     private PluginHost host;
 
@@ -96,7 +98,7 @@ public class TencentMeetingTools implements HostAware {
                         case "sync" -> sync(snapshot, state, ctx, state.path("config").path("lookbackDays").asInt(30), false, new HashSet<>());
                         case "autosync" -> autoRun(snapshot, state, ctx, args.path("language").asText("zh"));
                         case "detail" -> detail(state, args.path("key").asText(), ctx);
-                        default -> export(snapshot, state, args.path("key").asText(), ctx);
+                        default -> export(snapshot, state, args.path("key").asText(), ctx, args.path("language").asText("zh"));
                     };
                 }
                 ctx.result(ok(result).toString());
@@ -178,6 +180,7 @@ public class TencentMeetingTools implements HostAware {
         if (args.has("autoSync")) {
             if (!args.get("autoSync").isBoolean()) throw new Failure("自动同步开关参数无效");
             config.put("autoSync", args.get("autoSync").asBoolean());
+            background(call, args.get("autoSync").asBoolean(), args.path("language").asText(""), true);
         }
         if (args.has("lookbackDays") || args.has("excludeKeywords") || args.has("autoSync")) writeState(call, state);
         if (!config.has("autoSync")) config.put("autoSync", false);
@@ -326,14 +329,14 @@ public class TencentMeetingTools implements HostAware {
             if (!seen.add(pid)) throw new Failure("逐字稿分页重复，请稍后重试");
         }
     }
-    private Object export(ToolCall call, ObjectNode state, String key, JobContext ctx) throws Exception {
-        Archive archive = archive(call, state, key, ctx);
+    private Object export(ToolCall call, ObjectNode state, String key, JobContext ctx, String language) throws Exception {
+        Archive archive = archive(call, state, key, ctx, language);
         FileInfo result = archive.file();
-        return Map.of("fileId", result.id(), "fileName", result.name(), "path", result.path());
+        return Map.of("fileId", result.id(), "fileName", result.name(), "path", result.path(), "tasks", archive.tasks());
     }
-    private record Archive(FileInfo file, String markdown, String baseName) {}
+    private record Archive(FileInfo file, String markdown, String baseName, int tasks) {}
     /** Shared by the manual export and auto sync: write the archive once, then remember it on the meeting entry. */
-    private Archive archive(ToolCall call, ObjectNode state, String key, JobContext ctx) throws Exception {
+    private Archive archive(ToolCall call, ObjectNode state, String key, JobContext ctx, String language) throws Exception {
         ObjectNode value = detail(state, key, ctx);
         if (!value.path("complete").asBoolean()) throw new Failure("逐字稿或纪要未完整读取，暂未归档；请重试");
         String subject = value.path("subject").asText("腾讯会议");
@@ -358,10 +361,14 @@ public class TencentMeetingTools implements HostAware {
         if (name.length() > 80) name = name.substring(0, 80);
         FileInfo result = host.files().write(call.projectId(), folder.id(), name + "-逐字稿.md",
             new ByteArrayInputStream(md.toString().getBytes(StandardCharsets.UTF_8)), ConflictPolicy.RENAME);
-        ObjectNode mark = entry(state, key).putObject("archived");
-        mark.put("fileId", result.id()); mark.put("at", Instant.now(clock).toString());
+        ObjectNode entry = entry(state, key);
+        JsonNode previousTasks = entry.path("archived").path("tasks");
+        ArrayNode taskKeys = previousTasks.isArray() ? previousTasks.deepCopy() : JSON.createArrayNode();
+        int tasks = createTasks(call, entry.path("meetingId").asText(), value, result, taskKeys, "en".equals(language));
+        ObjectNode mark = entry.putObject("archived");
+        mark.put("fileId", result.id()); mark.put("at", Instant.now(clock).toString()); mark.set("tasks", taskKeys);
         writeState(call, state);
-        return new Archive(result, md.toString(), name);
+        return new Archive(result, md.toString(), name, tasks);
     }
     private Object autosync(ToolCall call, JsonNode args) throws Exception {
         String scope = scope(call);
@@ -370,6 +377,7 @@ public class TencentMeetingTools implements HostAware {
         Map<String, Object> out = new LinkedHashMap<>();
         boolean enabled = state.path("config").path("autoSync").asBoolean(false);
         out.put("enabled", enabled);
+        out.put("background", background(call, enabled, args.path("language").asText(""), false));
         if (state.has("auto")) out.put("last", state.get("auto"));
         if (!enabled) return out;
         String running = autoJobs.get(scope);
@@ -412,7 +420,7 @@ public class TencentMeetingTools implements HostAware {
         Set<String> touched = new HashSet<>();
         Map<String, Object> synced = sync(call, state, ctx, 1, true, touched);
         boolean complete = Boolean.TRUE.equals(synced.get("complete"));
-        int archived = 0, aiFailed = 0, pending = 0;
+        int archived = 0, aiFailed = 0, pending = 0, tasks = 0;
         List<String> keys = new ArrayList<>();
         for (JsonNode entry : state.path("meetings"))
             if (touched.contains(entry.path("meetingId").asText()) && !entry.has("archived") && !entry.path("recordFiles").isEmpty())
@@ -421,12 +429,12 @@ public class TencentMeetingTools implements HostAware {
             ctx.checkCancelled();
             Archive archive;
             // Recording or smart minutes not ready yet: leave it unarchived and retry next round.
-            try { archive = archive(call, state, key, ctx); } catch (Failure e) { pending++; continue; }
-            archived++;
+            try { archive = archive(call, state, key, ctx, language); } catch (Failure e) { pending++; continue; }
+            archived++; tasks += archive.tasks();
             if (!draft(call, archive, language)) aiFailed++;
         }
         auto.put("result", complete && pending == 0 ? "ok" : "partial");
-        auto.put("archived", archived); auto.put("aiFailed", aiFailed);
+        auto.put("archived", archived); auto.put("aiFailed", aiFailed); auto.put("tasks", tasks);
         state.set("auto", auto); writeState(call, state);
         return auto;
     }
@@ -450,6 +458,69 @@ public class TencentMeetingTools implements HostAware {
             } catch (RuntimeException e) { ok = false; }
         }
         return ok;
+    }
+    /**
+     * Keep the host's background schedule in step with the auto-sync switch so it also runs with the panel closed.
+     * Hosts older than plugin-api background() keep the previous panel-driven behaviour. Returns whether the host runs it.
+     */
+    private boolean background(ToolCall call, boolean enabled, String language, boolean force) {
+        String scope = scope(call);
+        String previous = backgroundRegistered.get(scope);
+        // The background caller itself sends no language: keep whatever the panel registered last.
+        String lang = "en".equals(language) || "zh".equals(language) ? language
+            : previous != null && previous.startsWith("on:") ? previous.substring(3) : "zh";
+        String wanted = enabled ? "on:" + lang : "off";
+        if (!force && wanted.equals(previous)) return enabled;
+        if (!force && "unsupported".equals(previous)) return false;
+        try {
+            String inner = JSON.createObjectNode().put("language", lang).toString();
+            String toolArgs = JSON.createObjectNode().put("action", "autosync").put("json", inner).toString();
+            host.background().schedule("tencent_meeting_action", toolArgs, enabled);
+            backgroundRegistered.put(scope, wanted);
+            return enabled;
+        } catch (UnsupportedOperationException e) {
+            backgroundRegistered.put(scope, "unsupported");
+            return false;
+        }
+    }
+    static final int MAX_TASKS_PER_MEETING = 50;
+    /**
+     * Smart-minutes action items become project tasks. Each item is keyed by meeting + content + owners and the key is
+     * kept on the archive mark, so a manual re-export or a later auto round never creates the same task twice.
+     * Task failures (old host, SCRATCH project, no write access) never fail the archive; they are retried on re-export.
+     */
+    private int createTasks(ToolCall call, String meetingId, JsonNode value, FileInfo archive, ArrayNode taskKeys, boolean en) {
+        Set<String> done = new HashSet<>();
+        for (JsonNode k : taskKeys) done.add(k.asText());
+        LocalDate due = LocalDate.now(clock.withZone(ZoneId.of("Asia/Shanghai")));
+        String subject = value.path("subject").asText("");
+        int created = 0, seen = 0;
+        for (JsonNode todo : value.path("todos")) {
+            String content = todo.path("content").asText("").trim();
+            if (content.isEmpty()) continue;
+            if (++seen > MAX_TASKS_PER_MEETING) break;
+            List<String> names = new ArrayList<>();
+            for (JsonNode name : todo.path("executors")) if (!name.asText().isBlank()) names.add(name.asText().trim());
+            String taskKey = taskKey(meetingId, content, names);
+            if (done.contains(taskKey)) continue;
+            String title = content.length() > 200 ? content.substring(0, 200) : content;
+            String notes = (en ? "From Tencent Meeting \"" + subject + "\" (" + value.path("startTime").asText("") + ")."
+                               : "来源：腾讯会议「" + subject + "」（" + value.path("startTime").asText("") + "）。")
+                + (names.isEmpty() ? "" : (en ? "\nOwner: " + String.join(", ", names) : "\n负责人：" + String.join("、", names)))
+                + (en ? "\nThe meeting did not state a deadline; please confirm it." : "\n会议未明确期限，请确认。");
+            try {
+                host.tasks().create(call.projectId(), title, notes, due, List.of(archive.id()));
+                taskKeys.add(taskKey); done.add(taskKey); created++;
+            } catch (RuntimeException e) { break; } // same cause would fail the rest; retried on the next export
+        }
+        return created;
+    }
+    static String taskKey(String meetingId, String content, List<String> owners) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest((meetingId + "\n" + content + "\n" + String.join("\u0001", owners)).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
     private static void validateKey(String key) {
         if (!key.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) throw new Failure("会议标识无效，请重新同步后选择会议");

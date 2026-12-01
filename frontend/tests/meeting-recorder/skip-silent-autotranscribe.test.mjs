@@ -107,6 +107,32 @@ test('自动转写前先经付费确认：取消则不提交，并留下 decline
   }
 })
 
+// dev-board#1888：项目开了「录音自动转写并生成笔录」，开启时已一次性确认费用——结束录音不再逐次问，直接提交
+test('已开启自动转写并生成笔录：不再逐次确认，照常提交转写', async () => {
+  stubs.setCreatedAutoInterview('PENDING')
+  stubs.setPaidConfirmResult(false) // 即便逐次确认会被取消，也不该再问
+  try {
+    const before = stubs.paidConfirmArgs().length
+    const { rec, args } = await recordAndStop('auto-interview', { amplitude: 40, seconds: 7 })
+    assert.equal(stubs.paidConfirmArgs().length, before, '开启时已确认过，结束录音不应再问')
+    assert.notEqual(args.transcribe, false, '应照常自动提交转写，实际参数 ' + JSON.stringify(args))
+    assert.equal(rec.recorderState.autoInterview, false, '收尾后复位')
+  } finally {
+    stubs.setCreatedAutoInterview(null)
+    stubs.setPaidConfirmResult(true)
+  }
+})
+
+test('已开启也不为静音录音提交（不白扣费）', async () => {
+  stubs.setCreatedAutoInterview('PENDING')
+  try {
+    const { args } = await recordAndStop('auto-interview-silent', { amplitude: 0, seconds: 7 })
+    assert.equal(args.transcribe, false)
+  } finally {
+    stubs.setCreatedAutoInterview(null)
+  }
+})
+
 test('过短 / 静音本来就不自动提交，不必再问', async () => {
   const before = stubs.paidConfirmArgs().length
   await recordAndStop('silent-noask', { amplitude: 0, seconds: 7 })

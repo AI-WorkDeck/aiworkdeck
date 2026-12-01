@@ -22,6 +22,14 @@ public interface PluginHost {
     default Notifications notifications() {
         throw new UnsupportedOperationException("Message center notifications are unavailable on this host");
     }
+    /** 宿主驱动的周期调用（面板关着也运行）；旧宿主默认抛 UnsupportedOperationException。 */
+    default Background background() {
+        throw new UnsupportedOperationException("Background scheduling is unavailable on this host");
+    }
+    /** 项目事项；旧宿主默认抛 UnsupportedOperationException。 */
+    default Tasks tasks() {
+        throw new UnsupportedOperationException("Project tasks are unavailable on this host");
+    }
     /** Available on hosts supporting native plugin Agent sessions. */
     default PluginSessions sessions() {
         throw new UnsupportedOperationException("Native Agent sessions are unavailable on this host");

@@ -15,7 +15,7 @@
   "view.account.name": "Tencent Meeting",
   "view.meetings.name": "Tencent Meeting",
   "panel.autoSync": "会議終了後にこのプロジェクトへ自動同期",
-  "panel.autoSyncHint": "オンにすると、このパネルを開いている間、プラグインが 5 分ごとにローカルの tmeet を実行し、直近 24 時間に終了した会議を確認することを許可します。録画または議事録のある新しい会議はこのプロジェクトの「Tencent Meeting」フォルダーに保存され、AI が議事録と ToDo を作成します（AI クレジットを消費）。プログラムはインストールしません。tmeet が未インストールまたは未認可の場合はスキップします。",
+  "panel.autoSyncHint": "オンにすると、AI WorkDeck の実行中（このパネルを閉じていても）、プラグインが 5 分ごとにローカルの tmeet を実行し、直近 24 時間に終了した会議を確認することを許可します。録画または議事録のある新しい会議はこのプロジェクトの「Tencent Meeting」フォルダーに保存され、AI が議事録と ToDo を作成します（AI クレジットを消費）。スマート議事録の ToDo はプロジェクトのタスクとしても登録されます。プログラムはインストールしません。tmeet が未インストールまたは未認可の場合はスキップします。",
   "panel.autoWaiting": "自動同期はオンです。まもなく確認します。",
   "panel.autoRunning": "自動同期中…",
   "panel.autoOk": "自動同期：{time} に確認、新たに {count} 件の会議を保存しました。",
@@ -23,6 +23,8 @@
   "panel.autoCliMissing": "自動同期をスキップ：tmeet CLI が見つかりません。",
   "panel.autoNotLoggedIn": "自動同期をスキップ：Tencent Meeting が未認可です。",
   "panel.autoAiFailed": "うち {count} 件は AI 議事録または ToDo を作成できませんでした。会議を開いて手動で作成できます。",
+  "panel.autoTasks": "ToDo から {count} 件のプロジェクトタスクを作成しました。",
+  "panel.autoPanelOnly": "この AI WorkDeck のバージョンでは、このパネルを開いている間のみ自動同期します。",
   "panel.autoOn": "自動同期をオンにしました。",
   "panel.autoOff": "自動同期をオフにしました。"
 }

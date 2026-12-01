@@ -45,7 +45,8 @@
   };
   let context = {}, language = 'zh', locale = 'zh-CN', epoch = 0, busy = false, status = null, meetings = [], selected = null;
   let loginTimer = null, loginAttempts = 0, loginEpoch = 0, statusRequest = null;
-  // Opt-in auto sync: the plugin SDK has no host scheduler, so an open panel drives it; the backend throttles to 5 minutes.
+  // Opt-in auto sync: hosts with plugin background scheduling keep it running with the panel closed; an open panel
+  // still drives it (older hosts rely on that alone). The backend throttles to 5 minutes.
   let autoTimer = null, autoEnabled = false, autoChecked = null;
   const AUTO_TICK_MS = 60000;
   const t = (key) => window.AWD_TMEET_L10N[locale]?.['panel.' + key] ?? window.AWD_TMEET_L10N['en-US']?.['panel.' + key] ?? copy[language][key];
@@ -186,8 +187,10 @@
     else if (last.result === 'cliMissing' || last.result === 'notLoggedIn') line.textContent = t(last.result === 'cliMissing' ? 'autoCliMissing' : 'autoNotLoggedIn');
     else {
       line.textContent = t(last.result === 'partial' ? 'autoPartial' : 'autoOk').replace('{time}', dateLabel(last.checkedAt)).replace('{count}', count(last.archived))
-        + (Number(last.aiFailed) > 0 ? ' ' + t('autoAiFailed').replace('{count}', count(last.aiFailed)) : '');
+        + (Number(last.aiFailed) > 0 ? ' ' + t('autoAiFailed').replace('{count}', count(last.aiFailed)) : '')
+        + (Number(last.tasks) > 0 ? ' ' + t('autoTasks').replace('{count}', count(last.tasks)) : '');
     }
+    if (data.background === false) line.textContent += ' ' + t('autoPanelOnly');
     if (!last || last.checkedAt === autoChecked) return;
     const fresh = autoChecked !== null && Number(last.archived) > 0;
     autoChecked = last.checkedAt;
@@ -312,12 +315,13 @@
     });
   }
   async function exportMeeting(current) {
-    const result = await invoke('export', { key: selected.key }, current);
+    const result = await invoke('export', { key: selected.key, language }, current);
     if (!result?.fileId || !value(result.fileName)) throw new Error('badExport');
     return result;
   }
   $('export').addEventListener('click', () => run(async (current) => {
-    const result = await exportMeeting(current); feedback(t('exported') + value(result.fileName));
+    const result = await exportMeeting(current);
+    feedback(t('exported') + value(result.fileName) + (Number(result.tasks) > 0 ? ' ' + t('autoTasks').replace('{count}', String(Number(result.tasks))) : ''));
   }, 'exporting'));
   for (const kind of ['minutes', 'todos']) {
     $('draft-' + kind).addEventListener('click', () => run(async (current) => {

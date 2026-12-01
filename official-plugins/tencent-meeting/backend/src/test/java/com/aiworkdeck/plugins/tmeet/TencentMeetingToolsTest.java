@@ -293,6 +293,52 @@ class TencentMeetingToolsTest {
         assertEquals(1, last.path("archived").asInt()); assertEquals(1, last.path("aiFailed").asInt());
         assertEquals(List.of("测试会议-逐字稿.md"), host.names);
     }
+    // ---------- background schedule + action items as project tasks (dev-board#1888) ----------
+    @Test void backgroundScheduleFollowsTheSwitchAndOldHostsKeepPanelDrivenSync() throws Exception {
+        loggedInFixture(); call("config", "{\"autoSync\":true}");
+        assertFalse(autosync().path("background").asBoolean(), "Hosts without background() fall back to the open panel");
+        host.modern = true; plugin = new TencentMeetingTools(cli, directory); plugin.setHost(host);
+        assertTrue(call("config", "{\"autoSync\":true}").path("success").asBoolean());
+        assertEquals(1, host.schedules.size());
+        assertTrue(host.schedules.get(0).startsWith("on tencent_meeting_action "), host.schedules.toString());
+        JsonNode args = JSON.readTree(host.schedules.get(0).substring("on tencent_meeting_action ".length()));
+        assertEquals("autosync", args.path("action").asText());
+        assertEquals("zh", JSON.readTree(args.path("json").asText()).path("language").asText());
+        assertTrue(call("autosync", "{\"language\":\"en\"}").path("data").path("background").asBoolean());
+        assertEquals(2, host.schedules.size(), "The panel language is carried into the background call");
+        assertTrue(host.schedules.get(1).contains("\\\"en\\\""), host.schedules.toString());
+        call("autosync", "{}"); call("autosync", "{\"language\":\"en\"}");
+        assertEquals(2, host.schedules.size(), "Unchanged registration is not rewritten on every tick");
+        assertTrue(call("config", "{\"autoSync\":false}").path("success").asBoolean());
+        assertEquals(3, host.schedules.size()); assertTrue(host.schedules.get(2).startsWith("off "));
+    }
+    @Test void archivedActionItemsBecomeProjectTasksOnlyOnce() throws Exception {
+        host.modern = true; loggedInFixture(); finished("sync", "{}"); String key = key();
+        JsonNode exported = finished("export", "{\"key\":\"" + key + "\"}").path("data");
+        assertEquals(1, exported.path("tasks").asInt());
+        assertEquals(1, host.tasks.size());
+        String task = host.tasks.get(0);
+        assertTrue(task.startsWith("9|跟进事项|"), task);
+        assertTrue(task.contains("测试会议") && task.contains("负责人：讲者") && task.contains("请确认"), task);
+        assertTrue(task.endsWith("|[99]"), "Linked to the archived transcript: " + task);
+        assertFalse(task.contains("hidden-user"));
+        assertEquals(0, finished("export", "{\"key\":\"" + key + "\"}").path("data").path("tasks").asInt());
+        call("config", "{\"autoSync\":true}"); autosync();
+        assertEquals(1, host.tasks.size(), "Manual re-export and auto sync never duplicate a task");
+    }
+    @Test void autoSyncCreatesTasksAndReportsTheCount() throws Exception {
+        host.modern = true; loggedInFixture(); call("config", "{\"autoSync\":true}");
+        assertEquals(1, autosync().path("last").path("tasks").asInt());
+        assertEquals(1, host.tasks.size());
+    }
+    @Test void taskFailureNeverFailsTheArchiveAndIsRetriedOnReExport() throws Exception {
+        loggedInFixture(); finished("sync", "{}"); String key = key();
+        JsonNode exported = finished("export", "{\"key\":\"" + key + "\"}");
+        assertTrue(exported.path("success").asBoolean()); assertEquals(0, exported.path("data").path("tasks").asInt());
+        host.modern = true;
+        assertEquals(1, finished("export", "{\"key\":\"" + key + "\"}").path("data").path("tasks").asInt());
+        assertEquals(1, host.tasks.size());
+    }
     static class FakeCli implements TmeetCli.Runner {
         List<List<String>> calls = new ArrayList<>(); boolean cancelled, pending; String url = "https://meeting.tencent.com/authorize?code=fixture";
         Function<List<String>, TmeetCli.Result> answer = args -> new TmeetCli.Result(0, "ok");
@@ -305,6 +351,16 @@ class TencentMeetingToolsTest {
         ToolCall context = new ToolCall(9L, null, 1L, null); boolean allowProject = true; String written; long writeProject;
         List<String> names = new ArrayList<>(); List<String> prompts = new ArrayList<>(); Llm llm = null;
         Map<String, JobStatus> statuses = new HashMap<>();
+        /** false = a host older than background()/tasks() (default methods throw). */
+        boolean modern; List<String> schedules = new ArrayList<>(); List<String> tasks = new ArrayList<>();
+        public Background background() {
+            if (!modern) return PluginHost.super.background();
+            return (tool, args, enabled) -> schedules.add((enabled ? "on " : "off ") + tool + " " + args);
+        }
+        public Tasks tasks() {
+            if (!modern) return PluginHost.super.tasks();
+            return (projectId, title, notes, due, fileIds) -> { tasks.add(projectId + "|" + title + "|" + notes + "|" + due + "|" + fileIds); return tasks.size(); };
+        }
         public String pluginId() { return "tencent-meeting"; }
         public ToolCall call() { return context; }
         public com.checkba.plugin.api.Files files() {

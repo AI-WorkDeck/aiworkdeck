@@ -25,4 +25,7 @@ public interface MeetingRecordingRepository extends JpaRepository<MeetingRecordi
      * 幂等是在服务层做的、早期版本没有）就会有两行，取最新的那行。
      */
     List<MeetingRecording> findByProjectIdAndAudioFileIdOrderByCreatedAtDesc(Long projectId, Long audioFileId);
+
+    /** 自动笔录流水线的待办行（PENDING / GENERATING），由 MeetingAutoInterviewService 定时推进。 */
+    List<MeetingRecording> findByAutoInterviewIn(java.util.Collection<String> states);
 }

@@ -614,6 +614,9 @@ public class MobileRelayClientService {
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
+    /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
+    @Autowired(required=false) @org.springframework.context.annotation.Lazy
+    private com.checkba.service.meeting.MeetingAutoInterviewService autoInterview;
     private final StorageServiceFactory storageServiceFactory;
     private final com.checkba.service.ProjectAiMessageService projectAiMessageService;
     private final DesktopRefHandler desktopRefHandler;
@@ -1209,6 +1212,15 @@ public class MobileRelayClientService {
                     .filter(f->!Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst().orElseThrow();
             captureOrganization.attach(userId,projectId,archived.getId(),mapper.convertValue(item.path("organization"),
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));
+        }
+        // 录音落盘后按项目开关自动提交转写（幂等：同一文件只注册一条记录、只自动提交一次；不抛异常）
+        // 只认「现场录音」（mediaType=audio）：手机视频不在开关范围内，不能顺手转写计费
+        if (autoInterview != null && "audio".equals(mediaType)
+                && com.checkba.service.meeting.MeetingRecordingService.isAudioFileName(landedName)
+                && autoInterview.isEnabled(projectId)) {
+            projectFileService.getFilesByParent(projectId, day.getId()).stream()
+                    .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName())).findFirst()
+                    .ifPresent(f -> autoInterview.onAudioLanded(projectId, f.getId(), userId));
         }
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");

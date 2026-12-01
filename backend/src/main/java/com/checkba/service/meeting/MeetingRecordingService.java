@@ -425,6 +425,40 @@ public class MeetingRecordingService {
         return sb.toString();
     }
 
+    /**
+     * 自动笔录落盘（dev-board#1888）：标题、时间、说话人与结尾核对语 / 签字栏由这里固定写出，
+     * 模型只整理问答正文。文件名与手动「生成访谈笔录」一致，存到录音文件夹，同名自动加序号。
+     */
+    @Transactional
+    public ProjectFile saveInterviewDocx(MeetingRecording meeting, Long userId, String body) {
+        Map<String, String> names = speakerDisplayNames(meeting);
+        java.util.Set<String> speakerIds = new java.util.TreeSet<>();
+        readSegments(meeting).forEach(s -> speakerIds.add(s.speaker()));
+        List<String> lines = new java.util.ArrayList<>();
+        if (meeting.getCreatedAt() != null) {
+            lines.add(LangText.of("时间：", "Time: ") + meeting.getCreatedAt().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")));
+        }
+        if (!speakerIds.isEmpty()) {
+            lines.add(LangText.of("说话人：", "Speakers: ") + String.join(LangText.of("、", ", "),
+                    speakerIds.stream().map(id -> displaySpeaker(names, id)).toList()));
+        }
+        lines.add("");
+        lines.addAll(List.of(body.split("\n")));
+        lines.add("");
+        lines.add(LangText.of("以上笔录经被访谈人核对无误。", "The interviewee has checked the above record and confirms it is accurate."));
+        lines.add(LangText.of("被访谈人（签字）：", "Interviewee (signature): "));
+        lines.add(LangText.of("访谈人（签字）：", "Interviewer (signature): "));
+        lines.add(LangText.of("日期：", "Date: "));
+        String title = LangText.of("访谈笔录", "Interview Record") + " - " + meeting.getTitle();
+        byte[] docx = buildDocx(title, String.join("\n", lines));
+        ProjectFile folder = ensureFolder(meeting.getProjectId(), userId);
+        String name = LangText.of("访谈笔录-", "Interview Record-") + sanitize(meeting.getTitle()) + ".docx";
+        ProjectFile file = projectFileService.createFile(meeting.getProjectId(), folder.getId(),
+                name, "docx", (long) docx.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
+        storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(docx));
+        return file;
+    }
+
     public String buildTodosKickoffPrompt(MeetingRecording meeting, Map<Long, String> members) {
         String instructions = LangText.of(
                 "会议录音待办任务。先用 meeting_get_transcript 读取完整转写，meetingId=",
@@ -482,10 +516,14 @@ public class MeetingRecordingService {
     }
 
     private byte[] buildTranscriptDocx(String title, String text) {
+        return buildDocx(title + LangText.of(" 转写稿", " - Transcript"), text);
+    }
+
+    private byte[] buildDocx(String heading, String text) {
         try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             XWPFParagraph titleP = doc.createParagraph();
             XWPFRun titleRun = titleP.createRun();
-            titleRun.setText(title + LangText.of(" 转写稿", " - Transcript"));
+            titleRun.setText(heading);
             titleRun.setBold(true);
             titleRun.setFontSize(16);
             for (String line : text.split("\n")) {
