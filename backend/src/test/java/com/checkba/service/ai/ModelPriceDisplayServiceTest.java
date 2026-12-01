@@ -184,4 +184,44 @@ class ModelPriceDisplayServiceTest {
         assertEquals("CNY", r.currency());
         verify(account, times(1)).fetchAiUsage();
     }
+
+    /**
+     * dev-board#1484, made deterministic: a caller reads the (empty) cache, the background fetch
+     * then completes and fills it, and only afterwards does the caller enter startFetch. Holding the
+     * service monitor parks the caller exactly in that window (it reads {@code cached} lock-free, then
+     * blocks on the synchronized startFetch). It must reuse the fresh result, not fetch again.
+     */
+    @Test
+    void callerThatSawEmptyCacheReusesAFetchThatCompletedBeforeItEnteredStartFetch() throws Exception {
+        AccountService account = connected("acct-1");
+        CountDownLatch release = new CountDownLatch(1);
+        when(account.fetchAiUsage()).thenAnswer(inv -> {
+            release.await(10, TimeUnit.SECONDS);
+            return usage(7.1, 1.2, "CNY");
+        });
+        ModelPriceDisplayService svc = new ModelPriceDisplayService(account, 5_000);
+        Thread first = new Thread(svc::currentRate, "first-caller");
+        first.start();
+        verify(account, org.mockito.Mockito.timeout(5_000)).fetchAiUsage(); // fetch #1 started, parked on the latch
+
+        java.util.concurrent.atomic.AtomicReference<ModelPriceDisplayService.ChargedRate> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread second;
+        synchronized (svc) {
+            second = new Thread(() -> seen.set(svc.currentRate()), "second-caller");
+            second.start();
+            // second has read cached == null and now waits for the monitor we hold
+            long deadline = System.currentTimeMillis() + 5_000;
+            while (second.getState() != Thread.State.BLOCKED) {
+                assertTrue(System.currentTimeMillis() < deadline, "second caller never reached startFetch");
+                Thread.onSpinWait();
+            }
+            release.countDown();
+            first.join(5_000); // fetch #1 completed and wrote the cache (the async body needs no monitor)
+            assertNotNull(svc.currentRate(), "cache filled while second caller is still parked");
+        }
+        second.join(5_000);
+        assertNotNull(seen.get());
+        assertEquals("CNY", seen.get().currency());
+        verify(account, times(1)).fetchAiUsage();
+    }
 }
