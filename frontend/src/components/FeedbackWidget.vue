@@ -26,7 +26,7 @@
 -->
 <template>
   <div class="awdfb">
-    <div v-if="open" class="awdfb-mask">
+    <div v-if="open" class="awdfb-mask" @click.self="dismissOutside">
       <div
         class="awdfb-panel"
         :class="{ 'is-dragging': dragging }"
@@ -177,6 +177,7 @@ import { getLastProjectId } from '@/utils/recentProjects.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { t as t$ } from '@/i18n'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
+import { canDismissFeedback } from '@/utils/feedbackDismiss.js'
 
 const MAX_IMAGES = 10
 const MAX_RECORD_SECONDS = 120
@@ -282,10 +283,12 @@ export default {
     // 入口方够不到组件实例，只能走事件——统一出口是 utils/feedbackWidget.js 的
     // openFeedbackWidget()，别各写各的 uni.$emit。
     this._openFromMenu = () => { if (!this.open) this.openPanel() }
+    this._onKeydown = (e) => { if (e.key === 'Escape') this.dismissOutside() }
     try { uni.$on('awd:open-feedback', this._openFromMenu) } catch (e) { /* ignore */ }
   },
   beforeUnmount() {
     try { uni.$off('awd:open-feedback', this._openFromMenu) } catch (e) { /* ignore */ }
+    window.removeEventListener('keydown', this._onKeydown)
     this.stopRecording(true)
     this.stopPlay()
     this.revokeAll()
@@ -298,6 +301,7 @@ export default {
       this.status = ''
       this.statusIsError = false
       setGlobalOverlay(true)
+      window.addEventListener('keydown', this._onKeydown)
       this.$nextTick(() => {
         if (this.$refs.textarea && this.$refs.textarea.focus) this.$refs.textarea.focus()
       })
@@ -308,6 +312,11 @@ export default {
       this.stopPlay()
       this.open = false
       setGlobalOverlay(false)
+      window.removeEventListener('keydown', this._onKeydown)
+    },
+    // 结果页 / 我的反馈：Esc 与点遮罩关闭；草稿保持模态（dev-board#1907）
+    dismissOutside() {
+      if (canDismissFeedback(this.view, this.submitting)) this.closePanel()
     },
     backToForm() {
       this.view = 'form'
