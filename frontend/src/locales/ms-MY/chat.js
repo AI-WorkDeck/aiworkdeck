@@ -194,7 +194,7 @@ export default {
   "builtinWorkflowsCustomCount": "{count} disesuaikan",
   "composerAdvancedSettings": "Tetapan lanjutan",
   "builtinWorkflowsAdvancedBtn": "Edit peraturan",
-  "builtinWorkflowsSub": "Semakan kontrak, penyusunan bukti, penyusunan fail, dan pengesahan pendapat undang-undang adalah terbina dalam dan diaktifkan secara automatik daripada permintaan anda.",
+  "builtinWorkflowsSub": "Semakan kontrak, penyusunan bukti, penyusunan fail dan pengesahan pendapat undang-undang terbina dalam dan diaktifkan secara automatik (klik kanan atau klik ⋯ untuk menukar versi atau menyesuaikan peraturan).",
   "builtinWorkflowBadge": "Terbina Dalam",
   "builtinWorkflowAutoToast": "Aliran kerja terbina dalam diaktifkan secara automatik: {name}",
   "builtinWorkflowChipPrefix": "Terbina Dalam · {name}",

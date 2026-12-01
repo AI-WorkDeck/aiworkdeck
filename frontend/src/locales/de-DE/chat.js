@@ -194,7 +194,7 @@ export default {
   "builtinWorkflowsCustomCount": "{count} angepasst",
   "composerAdvancedSettings": "Erweiterte Einstellungen",
   "builtinWorkflowsAdvancedBtn": "Regeln bearbeiten",
-  "builtinWorkflowsSub": "Vertragsprüfung, Beweismittelsortierung, Dateiorganisation und Prüfung von Rechtsgutachten sind integriert und werden automatisch auf Grundlage Ihrer Anfrage aktiviert.",
+  "builtinWorkflowsSub": "Vertragsprüfung, Beweismittelsortierung, Dateiorganisation und Prüfung von Rechtsgutachten sind integriert und werden automatisch aktiviert (Rechtsklick oder ⋯, um die Version zu wechseln oder Regeln anzupassen).",
   "builtinWorkflowBadge": "Integriert",
   "builtinWorkflowAutoToast": "Integrierter Workflow automatisch aktiviert: {name}",
   "builtinWorkflowChipPrefix": "Integriert · {name}",
