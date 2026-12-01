@@ -102,41 +102,39 @@ class SensitiveMultiRoundTest {
     }
 
     @Test
-    void listEditsMergeAddAndNeverDropAToken() throws Exception {
+    void mergeSteersFutureRoundsButEveryTokenRestoresItsOwnText() throws Exception {
+        // CEO review #1880 item 3: a token always restores to exactly the text it replaced.
         SensitiveMapping mapping = SensitiveMapping.create();
-        String full = mapping.add("深圳华晟科技有限公司", "COMPANY", "公司", Set.of());
-        String shortName = mapping.add("华晟公司", "CUSTOM", "自定义", Set.of());
+        Path round1 = dir.resolve("r1.txt");
+        Files.writeString(round1, "深圳华晟科技有限公司（下称华晟公司）承担责任。");
+        var first = service.processFile(round1.toString(), options("华晟公司"), null, mapping);
+        String full = mapping.tokenFor("深圳华晟科技有限公司").orElseThrow();
+        String shortName = mapping.tokenFor("华晟公司").orElseThrow();
 
-        // Merge: the short form becomes an alias, its old token keeps restoring.
-        var kept = entry(full, "深圳华晟科技有限公司", "COMPANY", List.of("华晟公司"), List.of(shortName));
-        var added = entry("", "李四", "CUSTOM", List.of(), List.of());
-        mapping.replaceEntries(List.of(kept, added));
-        assertEquals(2, mapping.entries.size());
-        assertEquals(Optional.of(full), mapping.tokenFor("华晟公司"));
-        assertEquals("深圳华晟科技有限公司", mapping.restoreMap().get(shortName));
-        String li = mapping.tokenFor("李四").orElseThrow();
-        assertTrue(li.startsWith("[[自定义3_"), li);
+        mapping.merge(full, List.of(shortName));
+        assertEquals(1, mapping.entries.size());
+        String variant = mapping.tokenFor("华晟公司").orElseThrow();
+        assertNotEquals(shortName, variant);
+        assertTrue(variant.startsWith(full.substring(0, full.length() - 15) + "-2_"), "variant of the kept entity: " + variant);
 
-        // Dropping a used token, inventing one, or two entries for one original is refused.
-        assertThrows(IllegalArgumentException.class, () -> mapping.replaceEntries(List.of(
-                entry(full, "深圳华晟科技有限公司", "COMPANY", List.of(), List.of()))));
-        assertThrows(IllegalArgumentException.class, () -> mapping.replaceEntries(List.of(
-                entry(full, "深圳华晟科技有限公司", "COMPANY", List.of(), List.of(shortName)),
-                entry(li, "李四", "CUSTOM", List.of(), List.of()),
-                entry("[[公司9_" + mapping.scope + "]]", "王五", "CUSTOM", List.of(), List.of()))));
-        assertThrows(IllegalArgumentException.class, () -> mapping.replaceEntries(List.of(
-                entry(full, "深圳华晟科技有限公司", "COMPANY", List.of(), List.of(shortName)),
-                entry(li, "深圳华晟科技有限公司", "CUSTOM", List.of(), List.of()))));
+        // Round 2: the short name now shows as a variant of the kept entity …
+        Path round2 = dir.resolve("r2.txt");
+        Files.writeString(round2, "华晟公司同意，深圳华晟科技有限公司盖章。");
+        var second = service.processFile(round2.toString(), options(), null, mapping);
+        assertEquals(variant + "同意，" + full + "盖章。", Files.readString(Path.of(second.path())));
+        // … and every round restores to its own exact text, before and after the merge.
+        assertEquals(Files.readString(round1), Files.readString(Path.of(service.restoreFile(first.path(), mapping.restoreMap(), null).path())));
+        assertEquals(Files.readString(round2), Files.readString(Path.of(service.restoreFile(second.path(), mapping.restoreMap(), null).path())));
+        for (var e : mapping.restoreMap().entrySet()) {
+            assertTrue(Files.readString(round1).contains(e.getValue()) || Files.readString(round2).contains(e.getValue()), e.toString());
+        }
 
-        // Editing an original changes what restores; the next round redacts the manual term.
-        mapping.replaceEntries(List.of(entry(full, "深圳华晟科技股份有限公司", "COMPANY", List.of("华晟公司"), List.of(shortName)),
-                entry(li, "李四", "CUSTOM", List.of(), List.of())));
-        Path round = dir.resolve("r3.txt");
-        Files.writeString(round, "华晟公司委托李四办理。");
-        var result = service.processFile(round.toString(), options(), null, mapping);
-        assertEquals("[[公司1_" + mapping.scope + "]]委托" + li + "办理。", Files.readString(Path.of(result.path())));
-        assertEquals("深圳华晟科技股份有限公司委托李四办理。",
-                Files.readString(Path.of(service.restoreFile(result.path(), mapping.restoreMap(), null).path())));
+        String li = mapping.addTerm(" 李四 ");
+        assertEquals("李四", mapping.originalOf(li));
+        assertThrows(IllegalArgumentException.class, () -> mapping.addTerm("华晟公司"), "already redacted");
+        assertThrows(IllegalArgumentException.class, () -> mapping.addTerm("含" + full), "no placeholder inside a term");
+        assertThrows(IllegalArgumentException.class, () -> mapping.merge(full, List.of(full)));
+        assertThrows(IllegalArgumentException.class, () -> mapping.merge(full, List.of("[[公司9_" + mapping.scope + "]]")));
     }
 
     @Test
@@ -240,13 +238,6 @@ class SensitiveMultiRoundTest {
                         + "<w:ins w:id=\"1\" w:author=\"C\"><w:r><w:t>1111</w:t></w:r></w:ins></w:p></w:body></w:document>"));
         var result = service.processFile(source.toString(), options(), null, SensitiveMapping.create());
         assertFalse(String.join("", new SensitiveOoxml(Path.of(result.path())).texts()).contains("1380000"));
-    }
-
-    static SensitiveMapping.Entry entry(String token, String value, String type, List<String> aliases, List<String> merged) {
-        var entry = new SensitiveMapping.Entry();
-        entry.token = token; entry.value = value; entry.type = type;
-        entry.aliases = new ArrayList<>(aliases); entry.mergedTokens = new ArrayList<>(merged);
-        return entry;
     }
 
     static void writeZip(Path target, Map<String, String> parts) throws Exception {

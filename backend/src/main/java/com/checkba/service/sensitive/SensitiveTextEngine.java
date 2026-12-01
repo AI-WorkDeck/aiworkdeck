@@ -38,17 +38,17 @@ public final class SensitiveTextEngine {
         this.strategies = new HashSet<>(strategies);
         this.reversible = reversible;
         this.excluded = new HashSet<>(excluded);
-        this.mapping = reversible ? mapping : null;
+        this.mapping = mapping;
         custom.forEach(value -> known.put(value, "CUSTOM"));
-        // Every entity an earlier round redacted is redacted again, even when this round's
-        // strategies would not detect it on their own (e.g. a name without context).
-        if (this.mapping != null) this.mapping.knownValues().forEach(known::putIfAbsent);
+        // Every text the project mapping knows is redacted again in every mode (tokens, masks, PDF
+        // black boxes), even when this round's strategies would not detect it on their own.
+        if (mapping != null) mapping.knownValues().forEach(known::putIfAbsent);
     }
 
     public void learn(String fullText) {
         Matcher existing = TOKEN.matcher(fullText);
         while (existing.find()) documentTokens.add(existing.group());
-        while (mapping == null && fullText.contains("_" + scope + "]]")) {
+        while ((mapping == null || !reversible) && fullText.contains("_" + scope + "]]")) {
             scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
         for (Hit hit : detect(fullText, new ArrayList<>())) {
@@ -197,10 +197,11 @@ public final class SensitiveTextEngine {
             SensitiveType type = SensitiveType.fromCode(hit.code);
             String label = label(hit.code, hit.value);
             String replacement;
-            if (mapping != null) {
+            if (reversible && mapping != null) {
+                // tokenFor is exact: a token always restores to precisely the text it replaced.
                 replacement = valueTokens.computeIfAbsent(hit.value, value -> {
                     String key = mapping.tokenFor(value).orElseGet(() -> mapping.add(value, hit.code, label, documentTokens));
-                    recovery.put(key, mapping.originalOf(key));
+                    recovery.put(key, value);
                     return key;
                 });
             } else if (reversible) {

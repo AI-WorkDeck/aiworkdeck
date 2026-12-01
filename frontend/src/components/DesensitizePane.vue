@@ -61,11 +61,17 @@
         <text v-if="effectiveMode === 'TOKEN'" class="help-text">{{ $t('panels.deProjectMappingNotice') }}</text>
       </view>
       <view class="section">
+        <!-- 本项目有映射表：先填映射表密码，预览和生成在任何方式下都套用已登记词条（CEO review #1880 item 5） -->
+        <template v-if="mappingExists">
+          <view class="section-title">{{ $t('panels.dePassword') }}</view>
+          <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.deMappingPasswordForTerms')" />
+          <text class="help-text">{{ $t('panels.deMappingPasswordForTerms') }}</text>
+        </template>
         <button class="workdeck-btn full-width" :class="{ 'workdeck-btn-primary': !preview }" :disabled="previewDisabled" role="button" :tabindex="previewDisabled ? -1 : 0" :aria-disabled="previewDisabled || null" @keydown="onActionKey($event, handlePreview, previewDisabled)" @tap="handlePreview">{{ $t('panels.dePreview') }}</button>
         <view v-if="preview" class="preview-text">{{ preview.text }}</view>
         <template v-if="preview">
         <text class="help-text">{{ $t('panels.deReviewNotice') }}</text>
-        <template v-if="effectiveMode === 'TOKEN'">
+        <template v-if="effectiveMode === 'TOKEN' && !mappingExists">
           <view class="section-title">{{ $t('panels.dePassword') }}</view>
           <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
         </template>
@@ -78,23 +84,26 @@
       <text class="help-text">{{ $t('panels.deMappingIntro') }}</text>
       <text v-if="!fileId" class="help-text" role="status">{{ $t('panels.deMappingNeedFile') }}</text>
       <text v-else-if="mappingExists === false && !mappingEntries" class="help-text" role="status">{{ $t('panels.deMappingNone') }}</text>
+      <text v-if="mappingNotice" class="help-text" role="status">{{ mappingNotice }}</text>
       <template v-if="fileId && !mappingEntries">
         <view class="section-title">{{ $t('panels.dePassword') }}</view>
         <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
         <button class="workdeck-btn workdeck-btn-primary full-width" :disabled="mappingOpenDisabled" role="button" :tabindex="mappingOpenDisabled ? -1 : 0" :aria-disabled="mappingOpenDisabled || null" @keydown="onActionKey($event, openMapping, mappingOpenDisabled)" @tap="openMapping">{{ $t(mappingExists === false ? 'panels.deMappingCreate' : 'panels.deMappingOpen') }}</button>
+        <!-- 忘记密码：停用当前映射表，下一轮按编号生成时新建（旧文件保留，不删除）-->
+        <button v-if="mappingExists" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, resetMapping, processing)" @tap="resetMapping">{{ $t(mappingResetArmed ? 'panels.deMappingResetConfirm' : 'panels.deMappingReset') }}</button>
+        <text v-if="mappingExists" class="help-text">{{ $t('panels.deMappingResetHint') }}</text>
       </template>
       <template v-if="mappingEntries">
-        <text v-if="mappingNotice" class="help-text" role="status">{{ mappingNotice }}</text>
         <input v-model="mappingFilter" class="text-input line-input" :placeholder="$t('panels.deMappingFilter')" />
         <view class="mapping-list">
-          <view v-for="item in visibleMappingEntries" :key="item.key" class="mapping-item">
-            <view class="checkbox" role="checkbox" :aria-checked="mappingSelected.includes(item.key)" :aria-label="$t('panels.deMappingSelect', { code: item.entry.token || $t('panels.deMappingNewCode') })"
-              :tabindex="processing ? -1 : 0" :class="{ checked: mappingSelected.includes(item.key) }" @tap="toggleMappingSelection(item.key)" @keydown="onActionKey($event, () => toggleMappingSelection(item.key), processing)"><text v-if="mappingSelected.includes(item.key)" class="check-mark">✓</text></view>
+          <view v-for="entry in visibleMappingEntries" :key="entry.token" class="mapping-item">
+            <view class="checkbox" role="checkbox" :aria-checked="mappingSelected.includes(entry.token)" :aria-label="$t('panels.deMappingSelect', { code: entry.token })"
+              :tabindex="processing ? -1 : 0" :class="{ checked: mappingSelected.includes(entry.token) }" @tap="toggleMappingSelection(entry.token)" @keydown="onActionKey($event, () => toggleMappingSelection(entry.token), processing)"><text v-if="mappingSelected.includes(entry.token)" class="check-mark">✓</text></view>
             <view class="mapping-body">
-              <text class="mapping-code">{{ item.entry.token || $t('panels.deMappingNewCode') }}</text>
-              <input v-model="item.entry.value" :disabled="processing" class="text-input line-input mapping-value" :maxlength="200" :aria-label="$t('panels.deMappingValue')" @input="mappingDirty = true" />
-              <text v-if="item.entry.aliases.length" class="help-text">{{ $t('panels.deMappingAliases', { terms: item.entry.aliases.join('、') }) }}</text>
-              <text v-if="item.entry.mergedTokens.length" class="help-text mapping-code">{{ $t('panels.deMappingMergedCodes', { codes: item.entry.mergedTokens.join(' ') }) }}</text>
+              <text class="mapping-code">{{ entry.token }}</text>
+              <text class="mapping-value-text">{{ entry.value }}</text>
+              <text v-for="variant in entry.variants" :key="variant.token" class="help-text">{{ variant.value }} → <text class="mapping-code">{{ variant.token }}</text></text>
+              <text v-if="entry.legacy.length" class="help-text">{{ $t('panels.deMappingLegacy', { count: entry.legacy.length }) }}</text>
             </view>
           </view>
         </view>
@@ -104,7 +113,11 @@
         </view>
         <button class="workdeck-btn full-width" :disabled="processing || mappingSelected.length < 2" role="button" :tabindex="processing || mappingSelected.length < 2 ? -1 : 0" :aria-disabled="processing || mappingSelected.length < 2 || null" @keydown="onActionKey($event, mergeSelectedMapping, processing || mappingSelected.length < 2)" @tap="mergeSelectedMapping">{{ $t('panels.deMappingMerge', { count: mappingSelected.length }) }}</button>
         <text class="help-text">{{ $t('panels.deMappingMergeHint') }}</text>
-        <button class="workdeck-btn workdeck-btn-primary full-width" :disabled="processing || !mappingDirty" role="button" :tabindex="processing || !mappingDirty ? -1 : 0" :aria-disabled="processing || !mappingDirty || null" @keydown="onActionKey($event, saveMapping, processing || !mappingDirty)" @tap="saveMapping">{{ $t('panels.deMappingSave') }}</button>
+        <view class="section-title">{{ $t('panels.deMappingNewPassword') }}</view>
+        <view class="actions-row mapping-add">
+          <input v-model="mappingNewPassword" :disabled="processing" class="text-input line-input" password :maxlength="1024" :placeholder="$t('panels.deMappingNewPassword')" />
+          <button class="mini-btn" :disabled="processing || !mappingNewPassword.trim()" role="button" :tabindex="processing || !mappingNewPassword.trim() ? -1 : 0" :aria-disabled="processing || !mappingNewPassword.trim() || null" @keydown="onActionKey($event, changeMappingPassword, processing || !mappingNewPassword.trim())" @tap="changeMappingPassword">{{ $t('panels.deMappingChangePassword') }}</button>
+        </view>
         <button class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, closeMapping, processing)" @tap="closeMapping">{{ $t('panels.deMappingClose') }}</button>
       </template>
     </view>
@@ -178,8 +191,8 @@ export default {
       password: '', recoveryKit: '', exportedKit: '', processing: false,
       loadingKit: false, kitLoadSequence: 0, preview: null, result: null, error: '', lastRedaction: null, settingsOpen: false, customWordsOpen: false,
       // 项目映射表（dev-board#1897）：原文只在本面板内存里，关闭/切项目即清空
-      projectMapping: false, mappingExists: null, mappingEntries: null, mappingSelected: [], mappingDirty: false,
-      mappingFilter: '', mappingNewTerm: '', mappingNotice: '', mappingKeySeq: 0,
+      projectMapping: false, mappingExists: null, mappingEntries: null, mappingSelected: [],
+      mappingFilter: '', mappingNewTerm: '', mappingNotice: '', mappingNewPassword: '', mappingResetArmed: false,
     }
   },
   computed: {
@@ -203,7 +216,7 @@ export default {
     mappingOpenDisabled() { return this.processing || !this.fileId || !this.password.trim() },
     visibleMappingEntries() {
       const filter = this.mappingFilter.trim()
-      return (this.mappingEntries || []).filter(item => !filter || [item.entry.token, item.entry.value, ...item.entry.aliases].some(v => String(v).includes(filter)))
+      return (this.mappingEntries || []).filter(entry => !filter || [entry.token, entry.value, ...entry.variants.flatMap(v => [v.token, v.value])].some(v => String(v).includes(filter)))
     },
     unresolvedItems() { return this.operation === 'restore' && Array.isArray(this.result?.unresolved) ? this.result.unresolved : [] },
     suspectItems() { return this.operation === 'redact' && !this.result && Array.isArray(this.preview?.suspectItems) ? this.preview.suspectItems : [] },
@@ -263,26 +276,27 @@ export default {
       if (operation === 'mapping') this.loadMappingStatus()
     },
     // ---- 项目映射表 ----
-    async loadMappingStatus() {
+    async loadMappingStatus(quiet = false) {
       const fileId = this.fileId
       this.mappingExists = null
       if (!fileId) return
       try {
         const res = await getSensitiveMapping({ fileId, password: '' })
         if (fileId === this.fileId) this.mappingExists = !!res?.exists
-      } catch (e) { if (fileId === this.fileId) this.error = e.message }
+      } catch (e) { if (fileId === this.fileId && !quiet) this.error = e.message }
     },
-    wrapMapping(entries) {
-      return (Array.isArray(entries) ? entries : []).map(entry => ({ key: ++this.mappingKeySeq, entry: {
-        token: entry.token || '', value: entry.value || '', type: entry.type || 'CUSTOM',
-        aliases: Array.isArray(entry.aliases) ? [...entry.aliases] : [], mergedTokens: Array.isArray(entry.mergedTokens) ? [...entry.mergedTokens] : [] } }))
+    normalizeMapping(entries) {
+      const pairs = list => (Array.isArray(list) ? list : []).map(v => ({ token: String(v?.token || ''), value: String(v?.value || '') }))
+      return (Array.isArray(entries) ? entries : []).map(entry => ({ token: String(entry.token || ''), value: String(entry.value || ''),
+        type: entry.type || 'CUSTOM', variants: pairs(entry.variants), legacy: pairs(entry.legacy) }))
     },
-    showMapping(res) {
-      this.mappingEntries = this.wrapMapping(res?.entries)
-      this.mappingExists = true; this.mappingSelected = []; this.mappingDirty = false
+    showMapping(res, notice = '') {
+      this.mappingEntries = this.normalizeMapping(res?.entries)
+      this.mappingExists = true; this.mappingSelected = []; this.mappingResetArmed = false
       const notes = []
       if (res?.importedKits) notes.push(this.$t('panels.deMappingImported', { count: res.importedKits }))
       if (res?.skippedKits) notes.push(this.$t('panels.deMappingSkipped', { count: res.skippedKits }))
+      if (notice) notes.push(notice)
       this.mappingNotice = notes.join(' ')
     },
     async openMapping() {
@@ -291,7 +305,7 @@ export default {
       try {
         // 还没有映射表时，「新建」= 用这个密码保存一张空表（并导入同密码的旧恢复材料）
         const res = this.mappingExists === false
-          ? await saveSensitiveMapping({ fileId: this.fileId, password: this.password, entries: [] })
+          ? await saveSensitiveMapping({ fileId: this.fileId, password: this.password })
           : await getSensitiveMapping({ fileId: this.fileId, password: this.password })
         if (!res?.exists) { this.mappingExists = false; return }
         this.showMapping(res)
@@ -299,48 +313,55 @@ export default {
       finally { this.processing = false }
     },
     closeMapping() {
-      this.mappingEntries = null; this.mappingSelected = []; this.mappingDirty = false
-      this.mappingFilter = ''; this.mappingNewTerm = ''; this.mappingNotice = ''; this.password = ''
+      this.mappingEntries = null; this.mappingSelected = []; this.mappingResetArmed = false
+      this.mappingFilter = ''; this.mappingNewTerm = ''; this.mappingNotice = ''; this.mappingNewPassword = ''; this.password = ''
     },
-    toggleMappingSelection(key) {
+    toggleMappingSelection(token) {
       if (this.processing) return
-      this.mappingSelected = this.mappingSelected.includes(key) ? this.mappingSelected.filter(k => k !== key) : [...this.mappingSelected, key]
+      this.mappingSelected = this.mappingSelected.includes(token) ? this.mappingSelected.filter(k => k !== token) : [...this.mappingSelected, token]
     },
-    addMappingTerm() {
-      const value = this.mappingNewTerm.trim()
-      if (this.processing || !value || !this.mappingEntries) return
-      if (this.mappingEntries.some(item => item.entry.value === value || item.entry.aliases.includes(value))) {
-        this.error = this.$t('panels.deMappingDuplicate', { term: value }); return
-      }
-      this.mappingEntries.push(...this.wrapMapping([{ value, type: 'CUSTOM' }]))
-      this.mappingNewTerm = ''; this.mappingDirty = true; this.error = ''
-    },
-    // 合并：保留第一个被选项的编号与原文，其余原文变别名、其余编号进 mergedTokens（旧版本仍可还原）
-    mergeSelectedMapping() {
-      if (this.processing || this.mappingSelected.length < 2 || !this.mappingEntries) return
-      const chosen = this.mappingSelected.map(key => this.mappingEntries.find(item => item.key === key)).filter(Boolean)
-      const keep = chosen.find(item => item.entry.token) || chosen[0]
-      for (const item of chosen) {
-        if (item === keep) continue
-        for (const value of [item.entry.value, ...item.entry.aliases]) {
-          if (value && value !== keep.entry.value && !keep.entry.aliases.includes(value)) keep.entry.aliases.push(value)
-        }
-        for (const token of [item.entry.token, ...item.entry.mergedTokens]) {
-          if (token && token !== keep.entry.token && !keep.entry.mergedTokens.includes(token)) keep.entry.mergedTokens.push(token)
-        }
-      }
-      this.mappingEntries = this.mappingEntries.filter(item => item === keep || !chosen.includes(item))
-      this.mappingSelected = []; this.mappingDirty = true
-    },
-    async saveMapping() {
-      if (this.processing || !this.mappingDirty || !this.mappingEntries) return
+    // 每个操作直接提交后端：原文一经编号不可改，只能加词、合并（只影响以后各轮）、改密码
+    async mappingAction(payload, notice) {
       this.processing = true; this.error = ''
       try {
-        const res = await saveSensitiveMapping({ fileId: this.fileId, password: this.password, entries: this.mappingEntries.map(item => item.entry) })
-        this.showMapping(res)
-        this.mappingNotice = this.$t('panels.deMappingSaved')
-      } catch (e) { this.error = e.message }
+        const res = await saveSensitiveMapping({ fileId: this.fileId, password: this.password, ...payload })
+        this.showMapping(res, notice)
+        return true
+      } catch (e) { this.error = e.message; return false }
       finally { this.processing = false }
+    },
+    async addMappingTerm() {
+      const value = this.mappingNewTerm.trim()
+      if (this.processing || !value || !this.mappingEntries) return
+      if (this.mappingEntries.some(entry => entry.value === value || entry.variants.some(v => v.value === value))) {
+        this.error = this.$t('panels.deMappingDuplicate', { term: value }); return
+      }
+      if (await this.mappingAction({ add: [value] }, this.$t('panels.deMappingSaved'))) this.mappingNewTerm = ''
+    },
+    // 合并：第一个被选项保留；其余写法以后各轮用保留项编号的变体，旧编号仍还原为各自原文
+    async mergeSelectedMapping() {
+      if (this.processing || this.mappingSelected.length < 2 || !this.mappingEntries) return
+      const [keep, ...absorb] = this.mappingSelected
+      await this.mappingAction({ merge: [{ keep, absorb }] }, this.$t('panels.deMappingSaved'))
+    },
+    async changeMappingPassword() {
+      const newPassword = this.mappingNewPassword
+      if (this.processing || !newPassword.trim() || !this.mappingEntries) return
+      if (await this.mappingAction({ newPassword }, this.$t('panels.deMappingPasswordChanged'))) {
+        this.password = newPassword; this.mappingNewPassword = ''
+      }
+    },
+    // 忘记密码：两步确认后停用当前映射表（不需要密码；旧文件保留）
+    async resetMapping() {
+      if (this.processing || !this.fileId) return
+      if (!this.mappingResetArmed) { this.mappingResetArmed = true; return }
+      this.processing = true; this.error = ''
+      try {
+        await saveSensitiveMapping({ fileId: this.fileId, reset: true })
+        this.closeMapping(); this.mappingExists = false
+        this.mappingNotice = this.$t('panels.deMappingResetDone')
+      } catch (e) { this.error = e.message }
+      finally { this.processing = false; this.mappingResetArmed = false }
     },
     unresolvedReasonKey(reason) {
       return { split: 'panels.deUnresolvedSplit', damaged: 'panels.deUnresolvedDamaged' }[reason] || 'panels.deUnresolvedUnknown'
@@ -367,6 +388,7 @@ export default {
       this.recoveryKit = ''; this.projectMapping = false
       if (this.operation === 'restore') this.loadRecovery()
       if (this.operation === 'mapping' && !this.mappingEntries) this.loadMappingStatus()
+      else if (this.operation === 'redact') this.loadMappingStatus(true)
     },
     // 「浏览」自己没有文件树，要工作台把项目文件选择器打开。工作台必须**同步**
     // 回执一次（第二个参数），否则这一步就是断的：真机上表现为点了「浏览」毫无
@@ -383,8 +405,11 @@ export default {
     },
     payload() {
       const lines = value => value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
-      return { fileId: this.fileId, strategies: this.selectedStrategies, mode: this.effectiveMode,
+      const payload = { fileId: this.fileId, strategies: this.selectedStrategies, mode: this.effectiveMode,
         customTerms: lines(this.customTerms), excludedTerms: lines(this.excludedTerms) }
+      // The mapping password only travels when the project has a mapping whose terms it unlocks.
+      if (this.mappingExists && this.password) payload.password = this.password
+      return payload
     },
     async handlePreview() {
       if (this.processing || !this.fileId) return

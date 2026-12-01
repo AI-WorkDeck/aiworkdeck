@@ -22,9 +22,9 @@ function pane(api = {}) {
 }
 
 const entries = () => [
-  { token: '[[公司1_0123456789ab]]', value: '深圳华晟科技有限公司', type: 'COMPANY', aliases: [], mergedTokens: [] },
-  { token: '[[自定义2_0123456789ab]]', value: '华晟公司', type: 'CUSTOM', aliases: ['华晟'], mergedTokens: [] },
-  { token: '[[电话3_0123456789ab]]', value: '13800001111', type: 'PHONE', aliases: [], mergedTokens: [] },
+  { token: '[[公司名称1_0123456789ab]]', value: '深圳华晟科技有限公司', type: 'COMPANY', variants: [], legacy: [] },
+  { token: '[[自定义2_0123456789ab]]', value: '华晟公司', type: 'CUSTOM', variants: [], legacy: [] },
+  { token: '[[手机号3_0123456789ab]]', value: '13800001111', type: 'PHONE', variants: [], legacy: [] },
 ]
 
 test('mapping tab asks only whether a mapping exists until a password is given', async () => {
@@ -33,37 +33,57 @@ test('mapping tab asks only whether a mapping exists until a password is given',
   state.selectFile({ id: 7, name: 'a.docx', filePath: 'a.docx' })
   state.chooseOperation('mapping')
   await new Promise(resolve => setTimeout(resolve, 0))
-  assert.equal(JSON.stringify(calls), JSON.stringify([{ fileId: 7, password: '' }]))
+  assert.equal(JSON.stringify(calls.slice(-1)), JSON.stringify([{ fileId: 7, password: '' }]))
   assert.equal(state.mappingExists, true)
   assert.equal(state.mappingOpenDisabled, true, 'needs a password')
 })
 
-test('open, merge, add and save send whole entries; merged tokens and aliases are kept', async () => {
-  let saved
+test('add, merge and password change are server operations; originals are never edited client-side', async () => {
+  const saves = []
   const { state } = pane({
     getSensitiveMapping: async () => ({ exists: true, entries: entries() }),
-    saveSensitiveMapping: async payload => { saved = payload; return { exists: true, entries: payload.entries.map(e => ({ ...e, token: e.token || '[[自定义4_0123456789ab]]' })) } },
+    saveSensitiveMapping: async payload => { saves.push(JSON.parse(JSON.stringify(payload))); return { exists: true, entries: entries() } },
   })
   state.operation = 'mapping'; state.fileId = 7; state.mappingExists = true; state.password = 'pw'
   await state.openMapping()
   assert.equal(state.mappingEntries.length, 3)
-  const [full, short] = state.mappingEntries
-  state.toggleMappingSelection(full.key); state.toggleMappingSelection(short.key)
-  state.mergeSelectedMapping()
-  assert.equal(state.mappingEntries.length, 2)
-  assert.deepEqual(Array.from(full.entry.aliases), ['华晟公司', '华晟'])
-  assert.deepEqual(Array.from(full.entry.mergedTokens), ['[[自定义2_0123456789ab]]'])
-  state.mappingNewTerm = ' 李四 '; state.addMappingTerm()
-  state.mappingNewTerm = '华晟'; state.addMappingTerm()
+  assert.doesNotMatch(sfc, /v-model="(?:item\.)?entry\.value"/, 'no editable original')
+  state.mappingNewTerm = ' 李四 '; await state.addMappingTerm()
+  assert.deepEqual(saves[0], { fileId: 7, password: 'pw', add: ['李四'] })
+  assert.equal(state.mappingNewTerm, '')
+  state.mappingNewTerm = '华晟公司'; await state.addMappingTerm()
   assert.match(state.error, /deMappingDuplicate/)
-  assert.equal(state.mappingEntries.length, 3)
-  await state.saveMapping()
-  assert.equal(saved.password, 'pw')
-  assert.equal(saved.fileId, 7)
-  assert.deepEqual(saved.entries.map(e => e.value), ['深圳华晟科技有限公司', '13800001111', '李四'])
-  assert.equal(saved.entries[2].token, '')
-  assert.equal(state.mappingDirty, false)
-  assert.equal(state.mappingNotice, 'panels.deMappingSaved')
+  assert.equal(saves.length, 1)
+  state.toggleMappingSelection('[[公司名称1_0123456789ab]]'); state.toggleMappingSelection('[[自定义2_0123456789ab]]')
+  await state.mergeSelectedMapping()
+  assert.deepEqual(saves[1], { fileId: 7, password: 'pw', merge: [{ keep: '[[公司名称1_0123456789ab]]', absorb: ['[[自定义2_0123456789ab]]'] }] })
+  state.mappingNewPassword = 'pw2'; await state.changeMappingPassword()
+  assert.deepEqual(saves[2], { fileId: 7, password: 'pw', newPassword: 'pw2' })
+  assert.equal(state.password, 'pw2')
+})
+
+test('reset needs a second click and no password', async () => {
+  const saves = []
+  const { state } = pane({ saveSensitiveMapping: async payload => { saves.push(JSON.parse(JSON.stringify(payload))); return { exists: false, reset: true } } })
+  state.operation = 'mapping'; state.fileId = 7; state.mappingExists = true
+  await state.resetMapping()
+  assert.equal(saves.length, 0); assert.equal(state.mappingResetArmed, true)
+  await state.resetMapping()
+  assert.deepEqual(saves, [{ fileId: 7, reset: true }])
+  assert.equal(state.mappingExists, false)
+})
+
+test('with a project mapping, preview and generation carry the mapping password in every mode', async () => {
+  const payloads = []
+  const { state } = pane({ previewSensitiveFile: async payload => { payloads.push(JSON.parse(JSON.stringify(payload))); return { text: '', counts: {} } } })
+  state.selectFile({ id: 1, name: 'a.pdf', filePath: 'a.pdf' })
+  state.selectedStrategies = ['COMPANY']; state.password = 'pw'
+  await state.handlePreview()
+  assert.equal(payloads[0].password, undefined, 'no mapping, no password')
+  state.mappingExists = true
+  await state.handlePreview()
+  assert.equal(payloads[1].mode, 'MASK')
+  assert.equal(payloads[1].password, 'pw')
 })
 
 test('leaving the mapping tab drops originals and the password from memory', async () => {
@@ -95,20 +115,26 @@ test('a counterparty copy without its own kit restores through the project mappi
   assert.equal(state.unresolvedReasonKey('other'), 'panels.deUnresolvedUnknown')
 })
 
-test('host broker: reading the mapping needs file_read only, saving needs file_write, entries are sanitised', async () => {
+test('host broker: only the desensitize plugin may use the mapping; read needs file_read, save file_write; payload sanitised', async () => {
   const seen = []
   const api = {
     getSensitiveMapping: async payload => { seen.push(['get', payload]); return { exists: false } },
     saveSensitiveMapping: async payload => { seen.push(['save', payload]); return { exists: true, entries: [] } },
   }
-  const make = permissions => createPluginBusinessServices({ api, projectId: () => 1, permissions: () => permissions, isCurrent: () => true,
-    listFiles: async () => [{ id: 7, name: 'a.docx' }], openFile: () => {} })
+  const make = (permissions, id = 'desensitize') => createPluginBusinessServices({ api, projectId: () => 1, permissions: () => permissions, isCurrent: () => true,
+    listFiles: async () => [{ id: 7, name: 'a.docx' }], openFile: () => {}, pluginId: () => id })
+  const other = make(['file_read', 'file_write'], 'some-other-plugin')
+  await assert.rejects(other.request('sensitive', 'mapping', { fileId: 7, password: 'pw' }), /desensitize/)
+  await assert.rejects(other.request('sensitive', 'saveMapping', { fileId: 7, password: 'pw', add: ['x'] }), /desensitize/)
+  assert.equal(seen.length, 0)
   const reader = make(['file_read'])
   await reader.request('sensitive', 'mapping', { fileId: 7, password: 'pw' })
-  await assert.rejects(reader.request('sensitive', 'saveMapping', { fileId: 7, password: 'pw', entries: [] }), /file_write/)
+  await assert.rejects(reader.request('sensitive', 'saveMapping', { fileId: 7, password: 'pw', add: [] }), /file_write/)
   const writer = make(['file_read', 'file_write'])
-  await writer.request('sensitive', 'saveMapping', { fileId: 7, password: 'pw', entries: [{ value: '李四', extra: 'x', aliases: ['a', 3] }] })
-  assert.deepEqual(seen[1], ['save', { fileId: 7, password: 'pw', entries: [{ token: '', value: '李四', type: 'CUSTOM', aliases: ['a'], mergedTokens: [] }] }])
+  await writer.request('sensitive', 'saveMapping', { fileId: 7, password: 'pw', add: ['李四', 3], merge: [{ keep: 'k', absorb: ['a', {}], extra: 1 }], newPassword: 'n', entries: [{ value: 'x' }] })
+  assert.deepEqual(seen[1], ['save', { fileId: 7, password: 'pw', add: ['李四'], merge: [{ keep: 'k', absorb: ['a'] }], newPassword: 'n' }])
+  await writer.request('sensitive', 'saveMapping', { fileId: 7, reset: true, password: 'ignored' })
+  assert.deepEqual(seen[2], ['save', { fileId: 7, reset: true }])
   await assert.rejects(writer.request('sensitive', 'mapping', { fileId: 99, password: 'pw' }), /not found/i)
 })
 

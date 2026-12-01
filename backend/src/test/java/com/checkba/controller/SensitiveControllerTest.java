@@ -168,8 +168,9 @@ class SensitiveControllerTest {
 
     /**
      * dev-board#1897 end to end through the controller: an earlier per-file kit is folded into a new
-     * project mapping, the list is password-gated and refuses dropping tokens, the next round reuses
-     * the old code, and a counterparty copy without its own kit restores from the mapping.
+     * project mapping, the list is password-gated, a planted look-alike file is ignored, the next round
+     * reuses the old code, a counterparty copy without its own kit restores from the mapping, the
+     * password can be changed with the old one, and a reset starts a new mapping.
      */
     @Test void projectMappingImportsOldKitsReusesCodesAndRestoresCounterpartyCopies() throws Exception {
         file(); when(members.hasReadPermission(2L, 9L)).thenReturn(true); when(members.hasWritePermission(2L, 9L)).thenReturn(true);
@@ -177,7 +178,12 @@ class SensitiveControllerTest {
         String oldToken = "[[电话1_0123456789ab]]";
         Files.writeString(dir.resolve("old.awd-recovery"), com.checkba.service.sensitive.SensitiveRecoveryKit.encrypt(Map.of(oldToken, "13800001111"), "pw"));
         var oldKit = new ProjectFile(); oldKit.setId(50L); oldKit.setProjectId(2L); oldKit.setName("old.awd-recovery"); oldKit.setFileType("awd-recovery"); oldKit.setFilePath("projects/2/old.awd-recovery");
-        List<ProjectFile> tree = new ArrayList<>(List.of(files.getFile(1L), oldKit));
+        // CEO review #1880 item 7: content alone never makes a mapping; only the server-set flag does.
+        Files.writeString(dir.resolve("planted.awd-recovery"), "AWD-MAPPING-1:AAAA");
+        var planted = new ProjectFile(); planted.setId(51L); planted.setProjectId(2L); planted.setName("planted.awd-recovery"); planted.setFileType("awd-recovery"); planted.setFilePath("projects/2/planted.awd-recovery");
+        List<ProjectFile> tree = new ArrayList<>(List.of(files.getFile(1L), oldKit, planted));
+        doAnswer(call -> { ((ProjectFile) call.getArgument(0)).setSensitiveMapping((Boolean) call.getArgument(1) ? true : null); return null; })
+                .when(files).markSensitiveMapping(any(), anyBoolean());
         files.getFile(1L).setName("input.txt");
         when(files.getFileTree(2L)).thenAnswer(call -> List.copyOf(tree));
         when(files.createFile(eq(2L), nullable(Long.class), anyString(), anyString(), anyLong(), anyString(), anyString(), eq(9L)))
@@ -198,9 +204,9 @@ class SensitiveControllerTest {
             when(members.hasReadPermission(2L, 8L)).thenReturn(true);
             mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(false));
-            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "viewer").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "viewer").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\"}"))
                     .andExpect(status().isForbidden());
-            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\"}"))
                     .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                     .andExpect(jsonPath("$.importedKits").value(1)).andExpect(jsonPath("$.entries[0].token").value(oldToken));
             ProjectFile mappingFile = tree.get(tree.size() - 1);
@@ -211,10 +217,11 @@ class SensitiveControllerTest {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(true)).andExpect(jsonPath("$.entries").doesNotExist());
             mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"bad\"}"))
                     .andExpect(status().isBadRequest());
-            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"entries\":[]}"))
-                    .andExpect(status().isBadRequest()); // would drop a used token
-            String add = json.writeValueAsString(Map.of("fileId", 1, "password", "pw", "entries", List.of(
-                    Map.of("token", oldToken, "value", "13800001111", "type", "PHONE"), Map.of("token", "", "value", "星河", "type", "CUSTOM"))));
+            assertEquals(Boolean.TRUE, mappingFile.getSensitiveMapping());
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json")
+                    .content("{\"fileId\":1,\"password\":\"pw\",\"merge\":[{\"keep\":\"" + oldToken.replace("\"", "") + "\",\"absorb\":[\"[[x1_0123456789ac]]\"]}]}"))
+                    .andExpect(status().isBadRequest()); // unknown token
+            String add = json.writeValueAsString(Map.of("fileId", 1, "password", "pw", "add", List.of("星河")));
             mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content(add))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.entries.length()").value(2));
 
@@ -237,6 +244,24 @@ class SensitiveControllerTest {
             mvc().perform(post("/api/sensitive/restore").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":77,\"password\":\"pw\"}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.unresolved.length()").value(0));
             assertEquals("对方：星河的电话13800001111", Files.readString(dir.resolve(tree.get(tree.size() - 1).getName())));
+
+            // Password change needs the current password; afterwards only the new one opens the list.
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"bad\",\"newPassword\":\"pw2\"}"))
+                    .andExpect(status().isBadRequest());
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\",\"newPassword\":\"pw2\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.passwordChanged").value(true));
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw\"}"))
+                    .andExpect(status().isBadRequest());
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"password\":\"pw2\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.entries.length()").value(2));
+            // Lost password: a writer can stop using the mapping without it; the next round starts a new one.
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "viewer").contentType("application/json").content("{\"fileId\":1,\"reset\":true}"))
+                    .andExpect(status().isForbidden());
+            mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1,\"reset\":true}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.exists").value(false));
+            assertNull(mappingFile.getSensitiveMapping());
+            mvc().perform(post("/api/sensitive/mapping").header("X-Session-Id", "s").contentType("application/json").content("{\"fileId\":1}"))
+                    .andExpect(jsonPath("$.exists").value(false));
         }
     }
 

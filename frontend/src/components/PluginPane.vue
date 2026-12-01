@@ -517,6 +517,7 @@ export default {
             getLitigationVisualStatus, getLitigationDiagrams, getLitigationKickoffPrompt, restyleLitigationDiagram, packStatus, packInstall },
           projectId: () => this.projectId,
           permissions: () => this.effectivePermissions(),
+          pluginId: () => this.pluginId,
           isCurrent: () => generation === this.sessionGeneration,
           listFiles: () => this.listProjectFiles(),
           openFile: file => uni.$emit('awd:open-evidence-target', { fileId: file.id, locator: null, linkKey: null }),

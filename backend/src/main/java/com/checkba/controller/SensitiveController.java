@@ -38,7 +38,14 @@ public class SensitiveController {
     }
 
     /** Panel-only mapping list (dev-board#1897). Never registered as a host service: originals must not reach a model. */
-    public record MappingRequest(Long fileId, String password, List<SensitiveMapping.Entry> entries) {}
+    public record MergeOp(String keep, List<String> absorb) {}
+    /**
+     * save: {@code add} terms, {@code merge} entries (future rounds only; every token keeps restoring to
+     * its own text), {@code newPassword} re-encrypts (needs the current password), {@code reset} stops
+     * using the current mapping so the next round starts a new one ("lost password"; no password needed).
+     */
+    public record MappingRequest(Long fileId, String password, List<String> add, List<MergeOp> merge,
+                                 String newPassword, Boolean reset) {}
 
     /** One read-modify-write of a project's mapping at a time (redaction rounds and list edits). */
     private static final java.util.concurrent.ConcurrentHashMap<Long, Object> MAPPING_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -105,6 +112,12 @@ public class SensitiveController {
             }
             synchronized (MAPPING_LOCKS.computeIfAbsent(projectId, k -> new Object())) {
                 ProjectFile file = findMapping(projectId, userId);
+                if (save && Boolean.TRUE.equals(request.reset())) {
+                    // The old file stays (its tokens restore with its old password via per-file kits
+                    // or if the password turns up); it just stops being this project's mapping.
+                    if (file != null) projectFileService.markSensitiveMapping(file, false);
+                    return response(200, Map.of("exists", false, "reset", true));
+                }
                 if (!save && (request.password() == null || request.password().isEmpty())) {
                     return response(200, file == null ? Map.of("exists", false) : Map.of("exists", true, "name", file.getName()));
                 }
@@ -115,10 +128,21 @@ public class SensitiveController {
                 else if (!save) return response(200, Map.of("exists", false));
                 else mapping = createMapping(projectId, request.password(), userId, body);
                 if (save) {
-                    // Creating from the panel sends an empty list: keep whatever was just imported from older kits.
-                    boolean created = file == null;
-                    if (!(created && (request.entries() == null || request.entries().isEmpty()))) mapping.replaceEntries(request.entries());
-                    file = writeMapping(anchor, file, mapping, request.password(), userId);
+                    if (request.add() != null) {
+                        if (request.add().size() > 500) throw new IllegalArgumentException(LangText.of("词表最多500项", "Up to 500 terms allowed"));
+                        for (String term : request.add()) mapping.addTerm(term);
+                    }
+                    if (request.merge() != null) for (MergeOp op : request.merge()) {
+                        if (op == null) throw new IllegalArgumentException(LangText.of("请求无效", "Invalid request"));
+                        mapping.merge(op.keep(), op.absorb());
+                    }
+                    String password = request.password();
+                    if (request.newPassword() != null && !request.newPassword().isEmpty()) {
+                        SensitiveRecoveryKit.validatePassword(request.newPassword());
+                        password = request.newPassword();
+                        body.put("passwordChanged", true);
+                    }
+                    file = writeMapping(anchor, file, mapping, password, userId);
                 }
                 body.put("exists", true);
                 body.put("name", file.getName());
@@ -135,12 +159,16 @@ public class SensitiveController {
         }
     }
 
-    /** The project's mapping file: the oldest readable, non-deleted file whose content has the mapping envelope. */
+    /**
+     * The project's mapping file: the oldest readable, non-deleted file the server registered as the
+     * mapping (flag set on creation). Content is never trusted on its own: a planted file carrying the
+     * envelope prefix is not the mapping (CEO review #1880 item 7).
+     */
     private ProjectFile findMapping(Long projectId, Long userId) throws Exception {
         var storage = storageServiceFactory.getStorageService();
         for (ProjectFile candidate : projectFileService.getFileTree(projectId).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && !Boolean.TRUE.equals(f.getIsFolder())
-                        && SensitiveRecoveryKit.isRecoveryFile(f.getName()))
+                .filter(f -> Boolean.TRUE.equals(f.getSensitiveMapping()) && !Boolean.TRUE.equals(f.getIsDeleted())
+                        && !Boolean.TRUE.equals(f.getIsFolder()) && SensitiveRecoveryKit.isRecoveryFile(f.getName()))
                 .sorted(Comparator.comparing(ProjectFile::getId)).toList()) {
             if (!fileAccess.canRead(candidate, userId) || !storage.exists(candidate.getFilePath())) continue;
             try (var stream = storage.load(candidate.getFilePath()).getInputStream()) {
@@ -195,12 +223,20 @@ public class SensitiveController {
             cleanup(e, () -> Files.deleteIfExists(temp));
             throw e;
         }
+        ProjectFile saved;
         try {
-            return register(anchor, named, userId);
+            saved = register(anchor, named, userId);
         } catch (Exception e) {
             cleanup(e, () -> Files.deleteIfExists(named));
             throw e;
         }
+        try {
+            projectFileService.markSensitiveMapping(saved, true);
+        } catch (Exception e) {
+            cleanup(e, () -> projectFileService.permDelete(saved.getId(), userId));
+            throw e;
+        }
+        return saved;
     }
 
     private ResponseEntity<?> execute(Request request, String sessionId, String action) {
@@ -226,7 +262,26 @@ public class SensitiveController {
                 return response(200, Map.of("recoveryKit", content, "name", content.isEmpty() ? "" : kit.getName(), "projectMapping", projectMapping));
             }
             File file = storageServiceFactory.getStorageService().load(source.getFilePath()).getFile();
-            if (action.equals("preview")) return response(200, sensitiveService.previewFile(file.getAbsolutePath(), request.options()));
+            // Mapping terms apply in every mode (CEO review #1880 item 5). Outside a token round the mapping
+            // is read-only and needs its password; without one the response says the terms were not applied.
+            boolean tokenRound = !action.equals("restore") && !action.equals("preview") && "TOKEN".equals(request.options().mode());
+            List<String> extraWarnings = new ArrayList<>();
+            SensitiveMapping readOnly = null;
+            if (!action.equals("restore") && !tokenRound) {
+                if (request.password() != null && !request.password().isEmpty()) {
+                    LoadedMapping loaded = loadMapping(source.getProjectId(), request.password(), userId);
+                    if (loaded != null) readOnly = loaded.mapping();
+                } else if (findMapping(source.getProjectId(), userId) != null) {
+                    extraWarnings.add(LangText.of("本项目有脱敏映射表，但未输入映射表密码：其中登记的词条本次未套用，请核查预览。",
+                            "This project has a mapping list, but no mapping password was entered: its terms were not applied this time. Check the preview."));
+                }
+            }
+            if (action.equals("preview")) {
+                var preview = sensitiveService.previewFile(file.getAbsolutePath(), request.options(), readOnly);
+                List<String> warnings = new ArrayList<>(extraWarnings);
+                warnings.addAll(preview.warnings());
+                return response(200, new SensitiveService.Preview(preview.text(), preview.counts(), preview.suspects(), warnings, preview.suspectItems()));
+            }
             SensitiveService.Result result;
             if (action.equals("restore")) {
                 result = sensitiveService.restoreFile(file.getAbsolutePath(), recoveryForRestore(source, request, userId), source.getName());
@@ -251,7 +306,7 @@ public class SensitiveController {
                     result = processed;
                 }
             } else {
-                result = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName());
+                result = sensitiveService.processFile(file.getAbsolutePath(), request.options(), source.getName(), readOnly);
             }
             ProjectFile saved = null;
             Path neutral = Path.of(result.path()), renamed;
@@ -284,8 +339,10 @@ public class SensitiveController {
             }
             // Preserve the original endpoint contract for clients which do not yet send a mode.
             if (action.equals("desensitize") && request.mode() == null) return response(200, saved);
+            List<String> warnings = new ArrayList<>(extraWarnings);
+            warnings.addAll(result.warnings());
             return response(200, Map.of("file", saved, "recoveryKit", result.recoveryKit(),
-                    "counts", result.counts(), "suspects", result.suspects(), "warnings", result.warnings(),
+                    "counts", result.counts(), "suspects", result.suspects(), "warnings", warnings,
                     "unresolved", result.unresolved()));
         } catch (ProjectFileAccessService.FileAccessDeniedException e) {
             return response(403, Map.of("error", e.getMessage()));

@@ -42,9 +42,18 @@ public final class SensitiveOoxml {
     private static final Pattern EMBEDDED = Pattern.compile("^(?:ppt|xl)/embeddings/[^/]+\\.(docx|xlsx|pptx)$", Pattern.CASE_INSENSITIVE);
 
     /** One recognition unit; {@code paragraph} groups fragments split by separators or revision marks. */
-    private record Fragment(List<Node> nodes, String part, int paragraph) {}
-    /** Full paragraph text after transformation, for reporting leftovers. */
+    private record Fragment(List<Node> nodes, String part, int paragraph, boolean inlineCell) {}
+    /** Full paragraph text, for reporting leftovers. */
     public record Located(String part, String text) {}
+    /** A paragraph as the fragments the transform sees (tokens crossing a fragment edge are not restored). */
+    public record ParagraphFragments(String part, List<String> fragments) {}
+
+    /** Unpacked bytes and embedded packages are budgeted across the whole file, nesting included. */
+    static long maxUnpackedBytes = 128L * 1024 * 1024;
+    static int maxEmbedded = 16;
+    private static final class Budget { long remaining = maxUnpackedBytes; int embedded; }
+    private static final class TooLarge extends IllegalArgumentException { TooLarge(String m) { super(m); } }
+    private static final Pattern PLAIN_NUMBER = Pattern.compile("-?(?:0|[1-9]\\d{0,14})(?:\\.\\d{1,10})?");
 
     private final String kind;
     private final boolean splitRevisions;
@@ -54,13 +63,15 @@ public final class SensitiveOoxml {
     private final List<String> skippedEmbeddings = new ArrayList<>();
     private final List<Fragment> fragments = new ArrayList<>();
     private final Set<Node> numericCells = new HashSet<>();
+    private boolean formulaCacheDropped;
+    private final Set<Node> restoredWholeCell = new HashSet<>();
     private int paragraphCount;
 
     public SensitiveOoxml(Path source) throws Exception { this(source, false); }
 
     /** @param splitRevisions end fragments where Word tracked-change marks begin/end (restore keeps marks intact) */
     public SensitiveOoxml(Path source, boolean splitRevisions) throws Exception {
-        this(Files.readAllBytes(source), extension(source), splitRevisions, 0);
+        this(Files.readAllBytes(source), extension(source), splitRevisions, 0, new Budget());
     }
 
     private static String extension(Path source) {
@@ -68,7 +79,7 @@ public final class SensitiveOoxml {
         return name.endsWith(".xlsx") ? "xlsx" : name.endsWith(".pptx") ? "pptx" : "docx";
     }
 
-    private SensitiveOoxml(byte[] zipBytes, String kind, boolean splitRevisions, int depth) throws Exception {
+    private SensitiveOoxml(byte[] zipBytes, String kind, boolean splitRevisions, int depth, Budget budget) throws Exception {
         this.kind = kind;
         this.splitRevisions = splitRevisions;
         var factory = DocumentBuilderFactory.newDefaultInstance();
@@ -76,14 +87,13 @@ public final class SensitiveOoxml {
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        long total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
             ZipEntry entry;
             while ((entry = zip.getNextEntry()) != null) {
-                byte[] bytes = zip.readNBytes(32 * 1024 * 1024 + 1);
-                total += bytes.length;
-                if (bytes.length > 32 * 1024 * 1024 || total > 128 * 1024 * 1024) {
-                    throw new IllegalArgumentException(LangText.of("Office 文件解压后过大，请拆分处理", "Office file is too large after decompression; please split it before processing"));
+                byte[] bytes = zip.readNBytes((int) Math.min(32L * 1024 * 1024, Math.max(0, budget.remaining)) + 1);
+                budget.remaining -= bytes.length;
+                if (bytes.length > 32 * 1024 * 1024 || budget.remaining < 0) {
+                    throw new TooLarge(LangText.of("Office 文件解压后过大，请拆分处理", "Office file is too large after decompression; please split it before processing"));
                 }
                 String name = entry.getName();
                 if (entries.putIfAbsent(name, bytes) != null) throw new IllegalArgumentException(LangText.of("Office 文件存在重复条目", "Office file contains duplicate entries"));
@@ -92,15 +102,24 @@ public final class SensitiveOoxml {
                     documents.put(name, document);
                     walk(document.getDocumentElement(), name);
                 } else if (depth == 0 && EMBEDDED.matcher(name).matches()) {
+                    if (++budget.embedded > maxEmbedded) throw new TooLarge(LangText.of(
+                            "嵌入的 Office 对象超过" + maxEmbedded + "个，请拆分处理", "More than " + maxEmbedded + " embedded Office objects; please split the file"));
                     String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
                     try {
-                        SensitiveOoxml inner = new SensitiveOoxml(bytes, ext, splitRevisions, depth + 1);
+                        SensitiveOoxml inner = new SensitiveOoxml(bytes, ext, splitRevisions, depth + 1, budget);
                         nested.put(name, inner);
+                    } catch (TooLarge e) {
+                        throw e;
                     } catch (Exception e) {
                         skippedEmbeddings.add(name);
                     }
                 }
             }
+        }
+        if (formulaCacheDropped && entries.containsKey("xl/workbook.xml")) {
+            Document workbook = factory.newDocumentBuilder().parse(new ByteArrayInputStream(entries.get("xl/workbook.xml")));
+            recalculateOnLoad(workbook.getDocumentElement());
+            documents.put("xl/workbook.xml", workbook);
         }
         String main = switch (kind) { case "xlsx" -> "xl/workbook.xml"; case "pptx" -> "ppt/presentation.xml"; default -> "word/document.xml"; };
         if (!entries.containsKey(main)) throw new IllegalArgumentException(LangText.of(
@@ -175,13 +194,12 @@ public final class SensitiveOoxml {
     private boolean cellValue(Element v) {
         if (!(v.getParentNode() instanceof Element cell) || !"c".equals(cell.getLocalName())) return false;
         String type = cell.getAttribute("t");
-        if (type.equals("str")) return true;
         if (!(type.isEmpty() || type.equals("n"))) return false;
         for (Node n = cell.getFirstChild(); n != null; n = n.getNextSibling()) if ("f".equals(n.getLocalName())) return false;
-        // Some writers store 13800001111 as 1.3800001111E10; the same integer in plain digits is what
-        // the rules see. Only exact integers below 1e15 are rewritten (identical numeric value).
+        // Some writers store 13800001111 as 1.3800001111E10 and 500 as 500.0; the same integer in plain
+        // digits is what the rules see. Only exact integers below 1e15 are rewritten (identical value).
         String raw = v.getTextContent().trim();
-        if (raw.matches("[-+]?\\d+(?:\\.\\d+)?[eE][-+]?\\d+")) {
+        if (raw.matches("[-+]?\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?") && !raw.matches("-?\\d+")) {
             try {
                 var number = new java.math.BigDecimal(raw);
                 if (number.abs().compareTo(java.math.BigDecimal.valueOf(1_000_000_000_000_000L)) < 0 && number.stripTrailingZeros().scale() <= 0) {
@@ -197,11 +215,46 @@ public final class SensitiveOoxml {
 
     private void walk(Element element, String part) {
         if (S.equals(element.getNamespaceURI()) && "rPh".equals(element.getLocalName())) return; // phonetic guide
+        if (S.equals(element.getNamespaceURI()) && "c".equals(element.getLocalName())) dropFormulaCache(element);
         if (isParagraph(element)) addParagraph(element, part);
         if (!kind.equals("docx")) attributes(element, part);
         for (Node child = element.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (child instanceof Element e) walk(e, part);
         }
+    }
+
+    /**
+     * A formula's cached result can repeat a sensitive input (=A1 caches 13800001111). Drop every
+     * cached value of a formula cell; the workbook is flagged to recalculate on open.
+     */
+    private void dropFormulaCache(Element cell) {
+        boolean formula = false;
+        for (Node n = cell.getFirstChild(); n != null; n = n.getNextSibling()) if ("f".equals(n.getLocalName())) formula = true;
+        if (!formula) return;
+        for (Node n = cell.getFirstChild(); n != null; ) {
+            Node next = n.getNextSibling();
+            if ("v".equals(n.getLocalName()) || "is".equals(n.getLocalName())) { cell.removeChild(n); formulaCacheDropped = true; }
+            n = next;
+        }
+    }
+
+    private static final List<String> AFTER_CALC_PR = List.of("oleSize", "customWorkbookViews", "pivotCaches", "smartTagPr",
+            "smartTagTypes", "webPublishing", "fileRecoveryPr", "webPublishObjects", "extLst");
+
+    private static void recalculateOnLoad(Element workbook) {
+        Element calcPr = null;
+        Node before = null;
+        for (Node n = workbook.getFirstChild(); n != null; n = n.getNextSibling()) {
+            if (!(n instanceof Element e)) continue;
+            if ("calcPr".equals(e.getLocalName())) calcPr = e;
+            if (before == null && AFTER_CALC_PR.contains(e.getLocalName())) before = e;
+        }
+        if (calcPr == null) {
+            String prefix = workbook.getPrefix();
+            calcPr = workbook.getOwnerDocument().createElementNS(S, prefix == null ? "calcPr" : prefix + ":calcPr");
+            workbook.insertBefore(calcPr, before);
+        }
+        calcPr.setAttribute("fullCalcOnLoad", "1");
     }
 
     /** Alt text ({@code cNvPr@descr/@title}) and Excel table column names (must keep matching their header cells). */
@@ -210,7 +263,7 @@ public final class SensitiveOoxml {
                 : S.equals(element.getNamespaceURI()) && "tableColumn".equals(element.getLocalName()) ? List.of("name") : List.of();
         for (String name : names) {
             Attr attr = element.getAttributeNode(name);
-            if (attr != null && !attr.getValue().isEmpty()) fragments.add(new Fragment(List.of(attr), part, paragraphCount++));
+            if (attr != null && !attr.getValue().isEmpty()) fragments.add(new Fragment(List.of(attr), part, paragraphCount++, false));
         }
     }
 
@@ -219,25 +272,26 @@ public final class SensitiveOoxml {
         if (selfText(paragraph)) texts.add(paragraph);
         else collect(paragraph, texts, true);
         int id = paragraphCount++;
+        boolean inlineCell = S.equals(paragraph.getNamespaceURI()) && "is".equals(paragraph.getLocalName());
         // Separators are layout nodes, not text runs. Keep them in the XML and end the
         // recognition fragment at each boundary; with splitRevisions also at tracked-change edges.
         List<Node> fragment = new ArrayList<>();
         String revision = null;
         for (Node node : texts) {
             if (isSeparator(node)) {
-                if (!fragment.isEmpty()) fragments.add(new Fragment(fragment, part, id));
+                if (!fragment.isEmpty()) fragments.add(new Fragment(fragment, part, id, inlineCell));
                 fragment = new ArrayList<>();
                 continue;
             }
             String current = splitRevisions ? revision(node, paragraph) : "";
             if (!fragment.isEmpty() && !current.equals(revision)) {
-                fragments.add(new Fragment(fragment, part, id));
+                fragments.add(new Fragment(fragment, part, id, inlineCell));
                 fragment = new ArrayList<>();
             }
             revision = current;
             fragment.add(node);
         }
-        if (!fragment.isEmpty()) fragments.add(new Fragment(fragment, part, id));
+        if (!fragment.isEmpty()) fragments.add(new Fragment(fragment, part, id, inlineCell));
     }
 
     private void collect(Node node, List<Node> texts, boolean root) {
@@ -255,6 +309,15 @@ public final class SensitiveOoxml {
             if (W.equals(n.getNamespaceURI()) && REVISIONS.contains(n.getLocalName())) return n.getLocalName();
         }
         return "";
+    }
+
+    /** Paragraphs as transform fragments, nested packages prefixed with their entry name. */
+    public List<ParagraphFragments> paragraphFragments() {
+        Map<Integer, ParagraphFragments> grouped = new LinkedHashMap<>();
+        for (Fragment f : fragments) grouped.computeIfAbsent(f.paragraph, k -> new ParagraphFragments(f.part, new ArrayList<>())).fragments().add(text(f.nodes));
+        List<ParagraphFragments> result = new ArrayList<>(grouped.values());
+        nested.forEach((name, inner) -> inner.paragraphFragments().forEach(p -> result.add(new ParagraphFragments(name + "!" + p.part(), p.fragments()))));
+        return result;
     }
 
     public List<String> texts() {
@@ -291,6 +354,14 @@ public final class SensitiveOoxml {
             List<Node> nodes = fragment.nodes;
             String text = text(nodes);
             List<SensitiveTextEngine.Edit> edits = transform.apply(text);
+            // A number cell is one value: a term may only replace all of it (「500」 must not cut 15000).
+            if (nodes.size() == 1 && numericCells.contains(nodes.get(0))) {
+                edits = edits.stream().filter(e -> e.start() == 0 && e.end() == text.length()).toList();
+            }
+            if (fragment.inlineCell && nodes.size() == 1 && SensitiveTextEngine.TOKEN.matcher(text).matches()
+                    && edits.size() == 1 && edits.get(0).start() == 0 && edits.get(0).end() == text.length()) {
+                restoredWholeCell.add(nodes.get(0));
+            }
             int[] starts = new int[nodes.size()];
             int length = 0;
             for (int i = 0; i < nodes.size(); i++) {
@@ -316,6 +387,14 @@ public final class SensitiveOoxml {
             }
         }
         for (Node v : numericCells) toInlineString((Element) v);
+        // Restore: an inline cell that was exactly one placeholder and is now a plain number was a
+        // number cell before redaction (Excel itself stores text as shared strings) → number again.
+        for (Fragment fragment : fragments) {
+            if (!fragment.inlineCell || fragment.nodes.size() != 1) continue;
+            Node t = fragment.nodes.get(0);
+            String value = t.getTextContent();
+            if (restoredWholeCell.contains(t) && PLAIN_NUMBER.matcher(value).matches()) toNumber((Element) t);
+        }
         nested.values().forEach(inner -> inner.transform(transform));
     }
 
@@ -333,6 +412,17 @@ public final class SensitiveOoxml {
         is.appendChild(t);
         cell.replaceChild(is, v);
         cell.setAttribute("t", "inlineStr");
+    }
+
+    /** {@code <c t="inlineStr"><is><t>123</t></is></c>} → {@code <c><v>123</v></c>}. */
+    private static void toNumber(Element t) {
+        if (!(t.getParentNode() instanceof Element is) || !(is.getParentNode() instanceof Element cell)) return;
+        Document doc = cell.getOwnerDocument();
+        String prefix = cell.getPrefix();
+        Element v = doc.createElementNS(S, prefix == null ? "v" : prefix + ":v");
+        v.setTextContent(t.getTextContent());
+        cell.replaceChild(v, is);
+        cell.removeAttribute("t");
     }
 
     public void write(Path destination) throws Exception {

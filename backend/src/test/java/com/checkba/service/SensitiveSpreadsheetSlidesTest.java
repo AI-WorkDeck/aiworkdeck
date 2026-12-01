@@ -85,7 +85,8 @@ class SensitiveSpreadsheetSlidesTest {
         try (XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(Path.of(restored.path())))) {
             XSSFSheet sheet = book.getSheetAt(0);
             assertEquals("北京星河科技有限公司", sheet.getRow(1).getCell(0).getStringCellValue());
-            assertEquals("13800001111", sheet.getRow(1).getCell(1).getStringCellValue(), "restored as text (documented)");
+            assertEquals(CellType.NUMERIC, sheet.getRow(1).getCell(1).getCellType(), "a number again after restore (CEO review #1880 item 6)");
+            assertEquals(13800001111d, sheet.getRow(1).getCell(1).getNumericCellValue());
             assertEquals("zhang.san@example.com", sheet.getRow(1).getCell(2).getStringCellValue());
             assertEquals("备注：13800001111 已确认", sheet.getRow(3).getCell(0).getStringCellValue());
             assertEquals("北京星河科技有限公司 内部资料", sheet.getHeader().getCenter());

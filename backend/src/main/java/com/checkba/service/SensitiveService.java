@@ -156,12 +156,12 @@ public class SensitiveService {
             preview = String.join("\n", fragments.stream().map(engine::apply).toList());
         } else if (ext.equals("pdf")) {
             try (PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(source.toFile())) {
-                engine = engine(options, pdfText(pdf));
+                engine = engine(options, pdfText(pdf), mapping);
                 preview = scanPdf(pdf, engine).previewText.toString();
             }
         } else {
             String text = Files.readString(source, StandardCharsets.UTF_8);
-            engine = engine(options, text);
+            engine = engine(options, text, mapping);
             preview = engine.apply(text);
         }
         var messages = new ArrayList<>(warnings(ext));
@@ -236,15 +236,12 @@ public class SensitiveService {
             return edits;
         };
         String result = null;
-        List<SensitiveOoxml.Located> after;
-        if (doc == null) {
-            result = SensitiveTextEngine.apply(text, transform.apply(text));
-            after = List.of(new SensitiveOoxml.Located("", result));
-        } else {
-            doc.transform(transform);
-            after = doc.paragraphs();
-        }
-        List<Map<String, Object>> unresolved = unresolved(after, recovery);
+        // Report from the text BEFORE restore: it holds no restored originals, so nothing in the
+        // report can echo one back (CEO review #1880 item 1).
+        List<Map<String, Object>> unresolved = unresolved(doc == null
+                ? List.of(new SensitiveOoxml.ParagraphFragments("", List.of(text))) : doc.paragraphFragments(), recovery);
+        if (doc == null) result = SensitiveTextEngine.apply(text, transform.apply(text));
+        else doc.transform(transform);
         if (restored[0] == 0) throw new IllegalArgumentException(LangText.of("没有找到与该复敏文件匹配的编号；请核对文件，星号、黑框及被改写的编号无法还原", "No matching tokens found for this recovery kit; asterisk masks, black boxes, and modified tokens cannot be restored"));
         Path dest = outputPath(source, ext, LangText.of("已复敏", "Restored"));
         try {
@@ -271,33 +268,53 @@ public class SensitiveService {
     }
 
     /**
-     * Placeholders left after a restore: {@code unknown} (not in the mapping), {@code split} (known but
-     * broken across tracked-change marks or edited inside), {@code damaged} (a fragment of one of our
-     * placeholders). At most 100 rows, grouped by placeholder + location.
+     * Placeholders a restore leaves behind, computed on the pre-restore text: {@code split} (a known
+     * token that crosses a run/revision fragment edge), {@code unknown} (another project's token),
+     * {@code damaged} (a piece of one of this project's tokens). Damaged pieces are matched only as
+     * "[[" + known label + number + "_" + scope + "]]" fragments, never by reaching into nearby text.
+     * At most 100 rows, grouped by placeholder + location.
      */
-    static List<Map<String, Object>> unresolved(List<SensitiveOoxml.Located> paragraphs, Map<String, String> recovery) {
+    static List<Map<String, Object>> unresolved(List<SensitiveOoxml.ParagraphFragments> paragraphs, Map<String, String> recovery) {
         Set<String> scopes = new HashSet<>();
         for (String token : recovery.keySet()) scopes.add(token.substring(token.length() - 14, token.length() - 2));
-        java.util.regex.Pattern damaged = scopes.isEmpty() ? null : java.util.regex.Pattern.compile(
-                "\\[{0,2}[^\\[\\]\\s]{0,40}_(?:" + String.join("|", scopes) + ")\\]{0,2}|\\[\\[[^\\[\\]\\s]{1,40}_[0-9a-f]{0,11}(?![0-9a-f\\]])");
+        java.util.regex.Pattern damaged = null;
+        if (!scopes.isEmpty()) {
+            String labels = SensitiveMapping.labels(recovery.keySet()).stream().map(java.util.regex.Pattern::quote)
+                    .reduce((a, b) -> a + "|" + b).orElse("(?!)");
+            String number = "\\d{1,6}(?:-\\d{1,4})?";
+            String scope = "(?:" + String.join("|", scopes) + ")";
+            damaged = java.util.regex.Pattern.compile(
+                    "\\[{0,2}(?:(?:" + labels + ")" + number + "|" + number + ")?_" + scope + "\\]{0,2}"
+                    + "|\\[\\[(?:" + labels + ")" + number + "(?:_[0-9a-f]{0,11})?(?![0-9a-f\\]_])"
+                    + "|\\[\\[(?:" + labels + ")(?!\\d)");
+        }
         Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
         for (var paragraph : paragraphs) {
-            String text = paragraph.text();
-            BitSet whole = new BitSet();
+            String text = String.join("", paragraph.fragments());
+            BitSet edges = new BitSet();
+            int at = 0;
+            for (String fragment : paragraph.fragments()) { at += fragment.length(); edges.set(at); }
+            BitSet covered = new BitSet();
             var token = SensitiveTextEngine.TOKEN.matcher(text);
             while (token.find()) {
-                whole.set(token.start(), token.end());
                 String found = token.group();
-                String reason = recovery.containsKey(found) ? "split"
-                        : scopes.contains(found.substring(found.length() - 14, found.length() - 2)) ? "damaged" : "unknown";
-                addUnresolved(rows, found, reason, paragraph.part());
+                String scope = found.substring(found.length() - 14, found.length() - 2);
+                if (recovery.containsKey(found)) {
+                    covered.set(token.start(), token.end());
+                    int edge = edges.nextSetBit(token.start() + 1);
+                    if (edge >= 0 && edge < token.end()) addUnresolved(rows, found, "split", paragraph.part());
+                } else if (!scopes.contains(scope)) {
+                    covered.set(token.start(), token.end());
+                    addUnresolved(rows, found, "unknown", paragraph.part());
+                }
             }
             if (damaged == null) continue;
-            var fragment = damaged.matcher(text);
-            while (fragment.find()) {
-                int next = whole.nextSetBit(fragment.start());
-                if (next >= 0 && next < fragment.end()) continue;
-                addUnresolved(rows, fragment.group(), "damaged", paragraph.part());
+            var piece = damaged.matcher(text);
+            while (piece.find()) {
+                if (piece.group().isEmpty()) continue;
+                int next = covered.nextSetBit(piece.start());
+                if (next >= 0 && next < piece.end()) continue;
+                addUnresolved(rows, piece.group(), "damaged", paragraph.part());
             }
         }
         return rows.values().stream().limit(100).toList();
