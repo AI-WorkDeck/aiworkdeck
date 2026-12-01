@@ -100,9 +100,9 @@ export default {
 .vsd-folder { padding: 5px 10px; font-size: 13px; cursor: pointer; }
 .vsd-folder:hover { background: var(--awd-accent-wash); }
 .vsd-folder.active { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
-.vsd-error { color: var(--awd-danger-text, #c0392b); font-size: 12px; }
+.vsd-error { color: var(--awd-danger-text); font-size: 12px; }
 .vsd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .vsd-btn { padding: 6px 14px; border-radius: 4px; font-size: 13px; cursor: pointer; border: 1px solid var(--awd-border-subtle); }
-.vsd-btn.primary { background: var(--awd-accent); color: var(--awd-on-accent, #fff); border-color: transparent; }
+.vsd-btn.primary { background: var(--awd-accent); color: var(--awd-text-on-accent); border-color: transparent; }
 .vsd-btn.disabled { opacity: 0.5; pointer-events: none; }
 </style>

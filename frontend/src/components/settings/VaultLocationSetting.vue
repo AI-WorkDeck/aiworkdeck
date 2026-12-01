@@ -11,8 +11,8 @@
     </SettingsRow>
     <text v-if="info && !info.custom" class="vault-setting-note">{{ $t('vault.settingsDefaultNote') }}</text>
     <view class="vault-setting-actions">
-      <button class="comp-btn" :disabled="busy" @tap="onChange">{{ $t('vault.settingsChange') }}</button>
-      <button v-if="info && info.custom" class="comp-btn" :disabled="busy" @tap="onReset">{{ $t('vault.settingsReset') }}</button>
+      <button class="vault-setting-btn" :disabled="busy" @tap="onChange">{{ $t('vault.settingsChange') }}</button>
+      <button v-if="info && info.custom" class="vault-setting-btn" :disabled="busy" @tap="onReset">{{ $t('vault.settingsReset') }}</button>
     </view>
   </SettingsSection>
 </template>
@@ -71,4 +71,5 @@ export default {
 .vault-setting-path { font-size: 12px; color: var(--awd-text-2); word-break: break-all; direction: ltr; unicode-bidi: isolate; }
 .vault-setting-note { display: block; font-size: 12px; color: var(--awd-text-3); margin-top: 4px; }
 .vault-setting-actions { display: flex; gap: 8px; margin-top: 8px; }
+.vault-setting-btn { display: inline-block; margin: 0; height: 28px; line-height: 26px; font-size: var(--awd-panel-fs); padding: 0 12px; border-radius: var(--awd-radius-md); border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); }
 </style>

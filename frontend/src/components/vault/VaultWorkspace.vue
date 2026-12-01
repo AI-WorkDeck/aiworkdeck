@@ -467,7 +467,7 @@ export default {
 .vault-foot { padding: 6px 8px; border-top: 1px solid var(--awd-border-subtle); }
 .vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-wash, var(--awd-accent-wash)); color: var(--awd-warning-text, var(--awd-text)); }
+.vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
 .vault-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--awd-text-2); padding: 24px; text-align: center; }
 .vault-placeholder-title { font-size: 16px; font-weight: 600; color: var(--awd-text); }
 .vault-placeholder-text { font-size: 13px; max-width: 420px; }
