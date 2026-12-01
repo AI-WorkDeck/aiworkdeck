@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "團隊被移出律師事務所",
     "FIRM_CREATED": "律師事務所已建立",
     "FIRM_JOIN_CODE_REGENERATED": "律師事務所加入碼已重設",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "工作量看板開關",
     "WEBSITE_LOGIN_FAILED": "官網登入",
     "ACCOUNT_API_KEY_CREATED": "帳號金鑰已核發",
     "ACCOUNT_API_KEY_REVOKED": "帳號金鑰已撤銷"

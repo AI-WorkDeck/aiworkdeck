@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Ekip bürodan çıkarıldı",
     "FIRM_CREATED": "Büro oluşturuldu",
     "FIRM_JOIN_CODE_REGENERATED": "Büro katılım kodu sıfırlandı",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "İş yükü panosu açıldı/kapatıldı",
     "WEBSITE_LOGIN_FAILED": "Web sitesi oturum açma",
     "ACCOUNT_API_KEY_CREATED": "Hesap anahtarı verildi",
     "ACCOUNT_API_KEY_REVOKED": "Hesap anahtarı iptal edildi"

@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "تمت إزالة فريق من المكتب",
     "FIRM_CREATED": "تم إنشاء المكتب",
     "FIRM_JOIN_CODE_REGENERATED": "تمت إعادة تعيين رمز الانضمام إلى المكتب",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "تبديل لوحة عبء العمل",
     "WEBSITE_LOGIN_FAILED": "تسجيل الدخول إلى الموقع الإلكتروني",
     "ACCOUNT_API_KEY_CREATED": "تم إصدار مفتاح الحساب",
     "ACCOUNT_API_KEY_REVOKED": "تم إلغاء مفتاح الحساب"

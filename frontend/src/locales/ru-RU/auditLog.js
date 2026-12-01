@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Команда удалена из фирмы",
     "FIRM_CREATED": "Фирма создана",
     "FIRM_JOIN_CODE_REGENERATED": "Код присоединения к фирме сброшен",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Панель загрузки включена/выключена",
     "WEBSITE_LOGIN_FAILED": "Вход на сайт",
     "ACCOUNT_API_KEY_CREATED": "Ключ учётной записи выпущен",
     "ACCOUNT_API_KEY_REVOKED": "Ключ учётной записи отозван"

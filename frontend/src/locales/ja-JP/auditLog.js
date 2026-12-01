@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "チームを事務所から削除",
     "FIRM_CREATED": "事務所の作成",
     "FIRM_JOIN_CODE_REGENERATED": "事務所の参加コードをリセット",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "業務量ボードの切り替え",
     "WEBSITE_LOGIN_FAILED": "公式サイトへのサインイン",
     "ACCOUNT_API_KEY_CREATED": "アカウントキーの発行",
     "ACCOUNT_API_KEY_REVOKED": "アカウントキーの失効"

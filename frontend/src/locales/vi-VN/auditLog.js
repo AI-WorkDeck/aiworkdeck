@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Nhóm bị xóa khỏi văn phòng luật",
     "FIRM_CREATED": "Văn phòng luật được tạo",
     "FIRM_JOIN_CODE_REGENERATED": "Mã tham gia văn phòng luật được đặt lại",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Bật/tắt bảng khối lượng công việc",
     "WEBSITE_LOGIN_FAILED": "Đăng nhập trang web",
     "ACCOUNT_API_KEY_CREATED": "Khóa tài khoản được cấp",
     "ACCOUNT_API_KEY_REVOKED": "Khóa tài khoản bị thu hồi"

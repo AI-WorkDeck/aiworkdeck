@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "팀이 로펌에서 제외됨",
     "FIRM_CREATED": "로펌 생성",
     "FIRM_JOIN_CODE_REGENERATED": "로펌 가입 코드 재설정",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "업무량 보드 전환",
     "WEBSITE_LOGIN_FAILED": "웹사이트 로그인",
     "ACCOUNT_API_KEY_CREATED": "계정 키 발급",
     "ACCOUNT_API_KEY_REVOKED": "계정 키 폐기"

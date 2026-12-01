@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Equipe removida do escritório",
     "FIRM_CREATED": "Escritório criado",
     "FIRM_JOIN_CODE_REGENERATED": "Código de entrada do escritório redefinido",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Painel de carga de trabalho ativado/desativado",
     "WEBSITE_LOGIN_FAILED": "Login no site",
     "ACCOUNT_API_KEY_CREATED": "Chave de conta emitida",
     "ACCOUNT_API_KEY_REVOKED": "Chave de conta revogada"
