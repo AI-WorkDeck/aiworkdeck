@@ -2784,7 +2784,7 @@ export default {
   provide() {
     return {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
-      leaveWorkbench: (url) => this.leaveWorkbench(url),
+      leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),
       openWorkflowEditorTab: (request) => this.openWorkflowEditorTab(request),

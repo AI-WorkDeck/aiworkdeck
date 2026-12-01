@@ -39,7 +39,8 @@ test('应用菜单「账户与余额…」落到 account 分区', () => {
 test('整页设置（非 embedded）带「返回工作台」，reLaunch 到工作台', () => {
   const src = read('components/admin/AdminPane.vue')
   assert.match(src, /v-if="!embedded"[^>]*class="nav-back"[^>]*@tap="goBackToWorkbench"/)
-  assert.match(src, /goBackToWorkbench\(\) \{\s*uni\.reLaunch\(\{ url: '\/pages\/project-overview\/project-overview' \}\)/)
+  // 整页形态没有工作台注入，直接 reLaunch 回工作台；有注入时先经 leaveWorkbench 落盘（dev-board#576）
+  assert.match(src, /goBackToWorkbench\(\) \{\s*const url = '\/pages\/project-overview\/project-overview'[\s\S]{0,200}if \(this\.leaveWorkbench\) return this\.leaveWorkbench\(url\)\s*uni\.reLaunch\(\{ url \}\)/)
 })
 
 test('插件市场返回：没有历史栈或 navigateBack 失败时回工作台，不再落到 admin', () => {
