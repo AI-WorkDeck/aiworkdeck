@@ -153,6 +153,22 @@ class InternalFirmAuditControllerTest {
     }
 
     @Test
+    void theWebsiteWorkloadBoardSwitchIsASettingsEventThatKeepsItsState() {
+        Map<String, Object> b = body(UUID.randomUUID().toString(), "FIRM_WORKLOAD_BOARD_CHANGED");
+        b.put("targetType", "FIRM");
+        b.put("targetId", firm);
+        b.put("targetLabel", "甲律所");
+        b.put("detail", Map.of("enabled", true));
+        assertEquals(200, controller.ingest(b, SECRET, from("127.0.0.1")).getStatusCode().value(), "accepted, not 400 action");
+
+        Map<String, Object> r = rows().get(0);
+        assertEquals("FIRM_WORKLOAD_BOARD_CHANGED", r.get("action"));
+        assertEquals("SETTINGS", r.get("category"));
+        assertEquals(Map.of("enabled", true, "actorAccountId", "website-only-account"), r.get("detail"),
+                "enabled is on the allow-list, so on/off survives ingest");
+    }
+
+    @Test
     void anEventWithoutASourceAddressDoesNotTakeTheWebsitesLoopbackAddress() {
         Map<String, Object> b = body(UUID.randomUUID().toString(), "FIRM_MEMBER_JOINED");
         b.remove("sourceIp");

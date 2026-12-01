@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "टीम को फर्म से हटाया गया",
     "FIRM_CREATED": "फर्म बनाई गई",
     "FIRM_JOIN_CODE_REGENERATED": "फर्म जॉइन कोड रीसेट किया गया",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "वर्कलोड बोर्ड चालू/बंद किया गया",
     "WEBSITE_LOGIN_FAILED": "वेबसाइट साइन-इन",
     "ACCOUNT_API_KEY_CREATED": "खाता कुंजी जारी की गई",
     "ACCOUNT_API_KEY_REVOKED": "खाता कुंजी रद्द की गई"

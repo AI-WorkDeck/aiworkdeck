@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Équipe retirée du cabinet",
     "FIRM_CREATED": "Cabinet créé",
     "FIRM_JOIN_CODE_REGENERATED": "Code d'adhésion au cabinet réinitialisé",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Tableau de charge activé/désactivé",
     "WEBSITE_LOGIN_FAILED": "Connexion au site web",
     "ACCOUNT_API_KEY_CREATED": "Clé de compte émise",
     "ACCOUNT_API_KEY_REVOKED": "Clé de compte révoquée"

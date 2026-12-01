@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Team aus der Kanzlei entfernt",
     "FIRM_CREATED": "Kanzlei erstellt",
     "FIRM_JOIN_CODE_REGENERATED": "Beitrittscode der Kanzlei zurückgesetzt",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Arbeitslast-Board umgeschaltet",
     "WEBSITE_LOGIN_FAILED": "Website-Anmeldung",
     "ACCOUNT_API_KEY_CREATED": "Konto-Schlüssel ausgestellt",
     "ACCOUNT_API_KEY_REVOKED": "Konto-Schlüssel widerrufen"

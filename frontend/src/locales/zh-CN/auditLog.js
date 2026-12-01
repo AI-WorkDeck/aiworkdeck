@@ -84,6 +84,7 @@ export default {
     FIRM_TEAM_REMOVED: '团队被移出律所',
     FIRM_CREATED: '创建律所',
     FIRM_JOIN_CODE_REGENERATED: '重置律所邀请码',
+    FIRM_WORKLOAD_BOARD_CHANGED: '工作量看板开关',
     WEBSITE_LOGIN_FAILED: '官网登录',
     ACCOUNT_API_KEY_CREATED: '签发账户 Key',
     ACCOUNT_API_KEY_REVOKED: '吊销账户 Key',
