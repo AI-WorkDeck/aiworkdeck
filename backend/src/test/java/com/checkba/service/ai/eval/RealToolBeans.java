@@ -10,6 +10,7 @@ import com.checkba.service.ai.tools.DocCompareTools;
 import com.checkba.service.ai.tools.DocumentAuditTools;
 import com.checkba.service.ai.tools.DocumentEditTools;
 import com.checkba.service.ai.tools.EvidenceTools;
+import com.checkba.service.ai.tools.BatchDocumentTools;
 import com.checkba.service.ai.tools.FileTools;
 import com.checkba.service.ai.tools.EnterpriseDataTools;
 import com.checkba.service.ai.tools.LegalTools;
@@ -117,6 +118,7 @@ final class RealToolBeans {
                 EnterpriseDataTools.class,
                 EvidenceTools.class,
                 FileTools.class,
+                BatchDocumentTools.class,
                 com.checkba.service.ai.tools.AttachmentTools.class,
                 LegalTools.class,
                 LitigationTimelineTools.class,

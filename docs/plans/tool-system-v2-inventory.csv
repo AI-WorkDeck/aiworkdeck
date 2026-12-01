@@ -91,6 +91,7 @@ list_files,builtin,files,ALL,read,N,Y,1,203,142,en,en,keep+rewrite-desc,list_fil
 extract_file_text,builtin,files,ALL,read,Y,Y,3,322,65,zh,en,keep,extract_file_text,files,Y,Y,Y,Y,Y,Y,Y,Y,Y,V1: description rewritten to the A5 template
 write_file,builtin,files,ALL,write,N,Y,5,362,34,zh,en,keep,write_file,files,N,N,N,N,N,N,N,N,W,V4: absorbs merged tools (see shim rows); description rewritten to the A5 template
 write_docx,builtin,files,ALL,write,Y,Y,4,232,32,zh,en,keep,write_docx,files,Y,Y,Y,Y,Y,Y,Y,Y,W,V1: description rewritten to the A5 template
+generate_documents_batch,builtin,files,ALL,write,N,Y,9,600,70,zh,zh,new,generate_documents_batch,files,N,N,N,N,N,N,N,N,N,dev-board#1889: deterministic mail-merge batch docx (signature pages); keyword pre-disclosure
 move_to_trash,builtin,files,ALL,destructive,N,Y,1,214,61,zh,en,keep,move_to_trash,files,N,N,N,N,N,N,N,N,N,V1: description rewritten to the A5 template
 create_folder,builtin,files,ALL,write,N,Y,2,118,25,zh,en,keep,create_folder,files,N,N,N,N,N,N,N,N,W,V1: description rewritten to the A5 template
 rename_project_file,builtin,files,ALL,write,N,Y,2,96,68,en,en,keep+rewrite-desc,rename_project_file,files,N,N,N,N,N,N,N,N,W,first line en

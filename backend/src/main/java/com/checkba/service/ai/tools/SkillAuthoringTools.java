@@ -45,7 +45,11 @@ public class SkillAuthoringTools implements AgentToolComponent {
             + "conversation: concrete input, decision rules and output, in the user's language. The skill "
             + "becomes usable immediately: the user can pick it in the chat (type @ and its name) or say one "
             + "of its triggers. Re-calling with the same id updates a skill you created earlier. Only call it "
-            + "when the user asked for a skill; never to store ordinary notes.")
+            + "when the user asked for a skill; never to store ordinary notes. For skills that produce many "
+            + "same-format documents (e.g. signature pages for every shareholder on every document), the "
+            + "instructions must call generate_documents_batch with a {{field}} template, one record per "
+            + "signatory with a partyType (natural_person / company / partnership / other) and one "
+            + "signature-block variant per party type, then check the returned section count before finishing.")
     public String create_skill(
             @P("Stable id: 2-50 chars, lowercase ASCII letters, digits and hyphens, e.g. \"shareholder-signature-pages\".") String id,
             @P("Short display name in the user's language, at most 60 chars, e.g. \"股东会签字页\".") String name,

@@ -50,6 +50,66 @@ public class AiDocxExportService {
     }
 
     /**
+     * Markdown 分页符：独占一行的 {@code <!-- pagebreak -->}（不分大小写）。flexmark 的 docx 渲染器
+     * 不认分页，所以渲染前把它换成一段哨兵文字，渲染后由 {@link #applyPageBreaks} 换成真分页
+     *（generate_documents_batch 合并模式靠它把每条记录各放一页，dev-board#1889）。
+     */
+    public static final String PAGE_BREAK_MARKER = "<!-- pagebreak -->";
+    private static final java.util.regex.Pattern PAGE_BREAK_LINE =
+            java.util.regex.Pattern.compile("(?im)^[ \\t]*<!--\\s*pagebreak\\s*-->[ \\t]*$");
+    private static final String PAGE_BREAK_SENTINEL = "\uE000AWDPAGEBREAK\uE000";
+
+    /** 渲染前：分页标记行 → 独立成段的哨兵。没有标记时原样返回。 */
+    public static String markPageBreaks(String markdown) {
+        if (markdown == null || !markdown.contains("<!--")) return markdown;
+        return PAGE_BREAK_LINE.matcher(markdown).replaceAll("\n\n" + PAGE_BREAK_SENTINEL + "\n\n");
+    }
+
+    /**
+     * 渲染后：哨兵段删掉，下一段设「段前分页」；下一项不是段落（表格）或已到末尾时，
+     * 哨兵段原地换成一个分页符。返回插入的分页数。
+     */
+    public static int applyPageBreaks(WordprocessingMLPackage pkg) {
+        java.util.List<Object> body = pkg.getMainDocumentPart().getContent();
+        org.docx4j.wml.ObjectFactory f = new org.docx4j.wml.ObjectFactory();
+        int breaks = 0;
+        for (int i = 0; i < body.size(); i++) {
+            if (!(org.docx4j.XmlUtils.unwrap(body.get(i)) instanceof org.docx4j.wml.P p)
+                    || !PAGE_BREAK_SENTINEL.equals(plainText(p).trim())) continue;
+            // flexmark 把标题书签（bookmarkStart/End）放在标题段之前的 body 层，跳过它们找下一段
+            int j = i + 1;
+            while (j < body.size() && org.docx4j.XmlUtils.unwrap(body.get(j)) instanceof org.docx4j.wml.CTMarkupRange) j++;
+            Object next = j < body.size() ? org.docx4j.XmlUtils.unwrap(body.get(j)) : null;
+            if (next instanceof org.docx4j.wml.P np && !PAGE_BREAK_SENTINEL.equals(plainText(np).trim())) {
+                if (np.getPPr() == null) np.setPPr(f.createPPr());
+                np.getPPr().setPageBreakBefore(new org.docx4j.wml.BooleanDefaultTrue());
+                body.remove(i--);
+            } else {
+                p.getContent().clear();
+                org.docx4j.wml.R r = f.createR();
+                org.docx4j.wml.Br br = f.createBr();
+                br.setType(org.docx4j.wml.STBrType.PAGE);
+                r.getContent().add(br);
+                p.getContent().add(r);
+            }
+            breaks++;
+        }
+        return breaks;
+    }
+
+    private static String plainText(org.docx4j.wml.P p) {
+        StringBuilder sb = new StringBuilder();
+        for (Object o : p.getContent()) {
+            if (org.docx4j.XmlUtils.unwrap(o) instanceof org.docx4j.wml.R r) {
+                for (Object c : r.getContent()) {
+                    if (org.docx4j.XmlUtils.unwrap(c) instanceof org.docx4j.wml.Text t) sb.append(t.getValue());
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * 剔除 XML 1.0 不允许的字符（dev-board#1016/#1018）：C0 控制字符（保留 \t \n \r）、
      * 孤立代理项、U+FFFE / U+FFFF。
      *
@@ -200,7 +260,7 @@ public class AiDocxExportService {
         Parser parser = Parser.builder(options).build();
         DocxRenderer renderer = DocxRenderer.builder(options).build();
 
-        Document mdDocument = parser.parse(markdownContent);
+        Document mdDocument = parser.parse(markPageBreaks(markdownContent));
 
         // 渲染为 docx 到内存中的 WordprocessingMLPackage
         WordprocessingMLPackage wordMLPackage = WordprocessingMLPackage.createPackage();
@@ -210,6 +270,7 @@ public class AiDocxExportService {
         // 样式画像：缺省 = 项目画像 / 系统默认 / house-default（律所标准格式）
         StyleProfile effective = profile != null ? profile : styleProfileResolver.resolve(projectId, null);
         com.checkba.util.DocxStyleHelper.applyProfile(wordMLPackage, effective);
+        applyPageBreaks(wordMLPackage);
 
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         wordMLPackage.save(bos);
