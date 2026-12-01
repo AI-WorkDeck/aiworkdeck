@@ -179,7 +179,14 @@ class MeetingTranscriptionServiceTest {
         });
         b.start();
 
-        Thread.sleep(300); // 有锁的话 B 这时候应该还卡在方法入口，等 A 彻底做完
+        // 确定性地等到 B 停在会议锁上（ReentrantLock.lock() 里 park = WAITING），而不是
+        // sleep 一段时间再赌它到了（dev-board#272：负载高的 runner 上 300ms 不够）。
+        long deadline = System.currentTimeMillis() + 5000;
+        while (b.getState() != Thread.State.WAITING) {
+            assertTrue(System.currentTimeMillis() < deadline, "线程 B 应该停在会议锁上");
+            assertTrue(b.isAlive(), "线程 B 不该在 A 放锁前就跑完");
+            Thread.onSpinWait();
+        }
         verify(lastResolver, never()).resolve(anyString());
 
         releaseA.countDown();
@@ -190,6 +197,33 @@ class MeetingTranscriptionServiceTest {
         verify(lastResolver, times(1)).resolve(anyString());
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, bStatus.get());
         releaseBackground.countDown();
+    }
+
+    /**
+     * dev-board#272 的判定，确定性复现 2026-08-29 CI 上那次「resolve 被调两次」：A 的后台续程
+     * （桩里没有音频 → failMeeting）先把状态写成 FAILED，B 之后才拿到锁。B 看到的是一次
+     * **已失败**的转写，重新提交是产品允许的「失败后重试」，不是同一次转写被提交两次
+     * （那条路被会议锁 + 锁内落库挡住，见上一个用例）。所以那次红是测试时序，不是重复计费。
+     */
+    @Test
+    void retryAfterTheBackgroundFailureLandsIsALegitimateSecondSubmit() throws Exception {
+        MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
+        when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
+        CountDownLatch failedSaved = new CountDownLatch(1);
+        when(meetingRepository.save(any())).thenAnswer(inv -> {
+            MeetingRecording saved = inv.getArgument(0);
+            if (MeetingRecording.STATUS_FAILED.equals(saved.getStatus())) failedSaved.countDown();
+            return saved;
+        });
+        MeetingTranscriptionService svc = service(true);
+
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        assertTrue(failedSaved.await(5, TimeUnit.SECONDS), "A 的后台续程应该落 FAILED（桩里没有音频）");
+        verify(lastResolver, times(1)).resolve(anyString());
+
+        // B 在 FAILED 落库之后才进来：这正是 CI 上那次的交错
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        verify(lastResolver, times(2)).resolve(anyString());
     }
 
     @Test
