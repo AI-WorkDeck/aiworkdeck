@@ -541,4 +541,37 @@ class MobileAssistantServiceTest {
         } finally {pool.shutdownNow();}
     }
 
+
+    // dev-board#1898: the platform call timed out in production (InterruptedIOException wrapped twice by the SDK)
+    // and fell through to the catch-all handler as an ERROR. It must surface as a localized, retryable business error.
+    @Test void modelTimeoutBecomesLocalizedRetryableErrorAndKeepsNoPartialSummary() {
+        enable();
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException(new RuntimeException(new java.io.InterruptedIOException("timeout"))));
+        var zh=assertThrows(IllegalArgumentException.class,()->service.snapshot(user,snapshot("资料")));
+        assertTrue(zh.getMessage().contains("超时"),zh.getMessage());
+        AppLanguageScope.run("en-US",()-> {
+            var en=assertThrows(IllegalArgumentException.class,()->service.snapshot(user,snapshot("资料")));
+            assertTrue(en.getMessage().contains("timed out"),en.getMessage());
+        });
+        assertTrue(summaries.findByUserIdOrderByUpdatedAtDesc(user).isEmpty());
+        doReturn(Response.from(AiMessage.from("重试成功的摘要"))).when(model).generate(any(ChatMessage[].class));
+        assertEquals("重试成功的摘要",service.snapshot(user,snapshot("资料")).get("summary"));
+    }
+    @Test void nonTimeoutModelFailureIsNotRelabelledAsTimeout() {
+        enable();
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new IllegalStateException("synthetic provider failure"));
+        assertThrows(IllegalStateException.class,()->service.snapshot(user,snapshot("资料")));
+    }
+    @Test void summaryBudgetFitsLargeMaterialAndStaysInsideDesktopRequestDeadline() throws Exception {
+        enable();
+        for(int i=0;i<20;i++) source("案卷材料"+i+"：".concat("事实".repeat(6000)));
+        var budget=org.mockito.ArgumentCaptor.forClass(Duration.class);
+        service.snapshot(user,snapshot("待办".repeat(11000)));
+        verify(models).getPlatformChatModel(budget.capture(),eq(2200));
+        var captured=org.mockito.ArgumentCaptor.forClass(ChatMessage[].class);verify(model).generate(captured.capture());
+        int prompt=((UserMessage)captured.getValue()[1]).singleText().length();
+        assertTrue(prompt<=80_000,"prompt chars "+prompt);
+        // Desktop sync waits 3 minutes per PUT (MobileRelayClientService.workspaceJson); leave headroom for DB work.
+        assertTrue(budget.getValue().compareTo(Duration.ofSeconds(90))>=0 && budget.getValue().compareTo(Duration.ofSeconds(150))<=0,budget.getValue().toString());
+    }
 }
