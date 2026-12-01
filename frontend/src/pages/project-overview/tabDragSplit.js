@@ -121,6 +121,15 @@ export const tabDragSplitMethods = {
             return false
           }
         }
+      } else if (this.isDrawioFile(file)) {
+        // draw.io（dev-board#992）：移动会卸掉源侧实例、iframe 随之销毁，搬走之前先完整保存
+        const inst = (this._drawioRefs || {})[fromPane]
+        if (inst && inst.file && inst.file.id === fileId && (inst.dirty || inst.saving)) {
+          try { return (await inst.flushSave()) !== false } catch (e) {
+            console.warn('[ProjectOverview] move flush-save (drawio) failed:', e)
+            return false
+          }
+        }
       }
       return true
     },

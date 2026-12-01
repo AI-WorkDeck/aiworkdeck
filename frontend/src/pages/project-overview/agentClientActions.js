@@ -92,7 +92,7 @@ export const agentClientActionMethods = {
                     }
                 },
                 progress: stage => uni.showLoading({ title: this.$t('version.' + ({ saving: 'aiSaving', executing: 'aiExecuting', merging: 'aiMerging', reloading: 'aiReloading' }[stage])), mask: true }),
-                save: async () => !(await flushDirtyEditors(this._libreRefs, this._plainTextRefs, { timeoutMs: 0 })).failed,
+                save: async () => !(await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })).failed,
                 protect: async (command, current) => {
                     const captured = instances(), owner = identity()
                     let pendingStepId = null

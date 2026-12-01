@@ -486,6 +486,20 @@ export const fileOpenTabsMethods = {
         idx = list.findIndex(f => f.id === fileId)
         if (idx === -1) return
       }
+      // draw.io 标签（dev-board#992）：同文本标签，关闭前趁 iframe 还活着做一次完整保存；落不下来就不关
+      else if (file && this.isDrawioFile(file)) {
+        const inst = (this._drawioRefs || {})[pane]
+        if (inst && inst.file && inst.file.id === fileId && (inst.dirty || inst.saving)) {
+          let saved = false
+          try { saved = (await inst.flushSave()) !== false } catch (e) { console.warn('[ProjectOverview] close flush-save (drawio) failed:', e) }
+          if (!saved) {
+            uni.showToast({ title: this.$t('editor.drawio.saveFailed'), icon: 'none' })
+            return
+          }
+        }
+        idx = list.findIndex(f => f.id === fileId)
+        if (idx === -1) return
+      }
       // 浏览器标签：BrowserPane 卸载时只把 BrowserView 摘下（保活，为的是切标签
       // 不丢网页内容），真正销毁只发生在标签关闭——也就是这里，以及页面卸载。
       // 按住 Alt/Option 跨窗格拖拽是「在另一侧也打开同一个标签」（同 id 双开，
@@ -668,6 +682,14 @@ export const fileOpenTabsMethods = {
       if (!this._plainTextRefs) this._plainTextRefs = {}
       if (el) this._plainTextRefs[pane] = el
       else delete this._plainTextRefs[pane]
+    },
+
+    // DrawioEditor 实例登记（dev-board#992）：同 PlainTextEditor，v-if 单实例、每窗格至多一个、非响应式。
+    // 关闭标签 / 跨窗格移动 / 离开工作台都从这里取实例先 flushSave()。
+    setDrawioRef(pane, el) {
+      if (!this._drawioRefs) this._drawioRefs = {}
+      if (el) this._drawioRefs[pane] = el
+      else delete this._drawioRefs[pane]
     },
 
     /**

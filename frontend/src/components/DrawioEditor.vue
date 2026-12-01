@@ -62,7 +62,8 @@ import { errorText } from '@/utils/errorToast.js'
 //
 // 协议：draw.io 的 embed + proto=json（postMessage）。
 //   iframe -> init            编辑器就绪，此时才能喂内容
-//   host   -> load{xml}       载入图形
+//   host   -> load{xml, autosave:1}  载入图形；autosave:1 让 draw.io 每次改动回报 autosave{xml}
+//   iframe -> autosave{xml}   画布当前内容（只是回报，不落盘；dev-board#992）
 //   iframe -> save{xml}       用户点了保存
 //   host   -> export{svg}     要一份 SVG（客户端渲染，离线可用）
 //   iframe -> export{data}    data: URI 形式的 SVG
@@ -97,7 +98,12 @@ export default {
       savedTip: '',
       pendingExport: null,    // 保存链路里等 SVG 的那个 {id, resolve}
       exportSeq: 0,           // 导出请求序号：回包按 requestId 对号，超时后迟到的旧回包不串给下一次
-      changeSeq: 0,           // change 事件计数：保存期间又有改动就不清 dirty
+      changeSeq: 0,           // 改动计数：保存期间又有改动就不清 dirty
+      // 画布当前 xml（draw.io 的 autosave 回报，dev-board#992）。draw.io 的 embed 协议没有 change 事件，
+      // 只有 load 带 autosave:1 时才回报改动；以前 autosave:0 + 监听 change，dirty 永远是 false，
+      // 切标签 / 跨窗格移动 / 关闭 / 离开工作台时没点「保存」的改动全部静默丢失。
+      liveXml: '',
+      saving: false,
       // 桌面态资源包引导安装：packId 只在 getEditor() 明确回答"资源不在场"时才有值，
       // 见 boot() 里的判定。与 LitigationVisualPanel.vue 的 native pack 状态条同一套
       // 契约（packStatus/packInstall + 轮询），docs/NATIVE_PACK_DISTRIBUTION.md §5/§7.1。
@@ -145,6 +151,13 @@ export default {
     this.boot()
   },
   beforeUnmount() {
+    // 组件只为活动标签挂载，切走标签即卸载（关闭 / 移动 / 离开工作台已先 flushSave）。仍脏就把画布当前
+    // xml 直接写回 .drawio：iframe 正在拆，导不出 SVG，后端收到空 svg 只写 .drawio、不动 .svg/.png，
+    // 那两份等下次在编辑器里保存时再刷新——母版晚一步，改动不丢。
+    if (this.dirty && this.liveXml && this.file && this.file.id != null && !this.restylePending) {
+      saveDrawioDiagram(this.projectId, this.file.id, { xml: this.liveXml, svg: '' })
+        .catch(e => console.warn('[DrawioEditor] unmount save failed:', e))
+    }
     window.removeEventListener('message', this.onMessage)
     uni.$off('awd:litviz-restyling', this.onRestyling)
     uni.$off('awd:litviz-restyled', this.onRestyled)
@@ -153,6 +166,7 @@ export default {
   watch: {
     'file.id'() {
       this.dirty = false
+      this.liveXml = ''
       this.savedTip = ''
       this.boot()
     }
@@ -286,16 +300,19 @@ export default {
       if (msg.event === 'init') {
         // fit：载入后按编辑区宽度缩放一次（maxFitScale 1＝只缩不放，小图保持 100%），
         // 宽时间轴一打开就能看全，不用先手动点「适应」
+        this.liveXml = this.xml
         this.post({
-          action: 'load', autosave: 0, xml: this.xml, title: (this.file && this.file.name) || '',
+          action: 'load', autosave: 1, xml: this.xml, title: (this.file && this.file.name) || '',
           fit: 1, border: 16, maxFitScale: 1
         })
         return
       }
-      if (msg.event === 'change') {
-        this.dirty = true
+      if (msg.event === 'autosave') {
+        if (typeof msg.xml !== 'string' || !msg.xml) return
+        this.liveXml = msg.xml
         this.changeSeq++
-        this.savedTip = ''
+        this.dirty = msg.xml !== this.xml
+        if (this.dirty) this.savedTip = ''
         return
       }
       if (msg.event === 'save') {
@@ -348,10 +365,18 @@ export default {
       if (this.restylePending) return Promise.resolve()
       return this._persistQueue(() => this.persistNow(xml))
     },
+    // 工作台在关闭标签 / 跨窗格移动 / 离开工作台前调用（dev-board#992，同 PlainTextEditor.flushSave 的契约）：
+    // 有未保存改动就趁 iframe 还活着做一次完整保存（.drawio + .svg + .png）。返回是否已干净。
+    async flushSave() {
+      if (this.restylePending) return !this.dirty
+      if (this.dirty && this.liveXml) await this.persist(this.liveXml)
+      return !this.dirty && !this.saving
+    },
     async persistNow(eventXml) {
       if (!eventXml) return
       this.savedTip = this.$t('editor.drawio.saving')
       const changeSeq = this.changeSeq
+      this.saving = true
       try {
         // .drawio 与 .svg 取自同一次导出的快照；导出失败时退回 save 事件带来的 xml
         const exported = await this.exportSvg()
@@ -377,6 +402,8 @@ export default {
       } catch (e) {
         this.savedTip = ''
         uni.showToast({ title: errorText(e, this.$t('editor.drawio.saveFailed')), icon: 'none' })
+      } finally {
+        this.saving = false
       }
     },
 

@@ -262,7 +262,7 @@ function makeWorkbench() {
     leftFiles: [{ id: '1', name: 'a.docx' }, { id: '2', name: 'b.xlsx' }], rightFiles: [],
     activeFileIdLeft: '1', activeFileIdRight: null,
     lastActiveIdsByMode: { left: {}, right: {} }, _libreRefs: {}, _plainTextRefs: {},
-    saveActiveIdsByMode() {}, useLibreEditor: () => false, isPlainTextFile: () => false,
+    saveActiveIdsByMode() {}, useLibreEditor: () => false, isPlainTextFile: () => false, isDrawioFile: () => false,
     triggerWorkbenchResize() { window.dispatchEvent(new dom.window.Event('resize')) },
     $t: (k) => k, $nextTick(fn) { fn && fn() },
     get activeFileRight() { return this.rightFiles.find(f => f.id === this.activeFileIdRight) || null },

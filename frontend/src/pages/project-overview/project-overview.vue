@@ -1444,6 +1444,7 @@
                     <DrawioEditor
                       v-else-if="isDrawioFile(activeFileLeft)"
                       :key="'drawio-' + activeFileLeft.id"
+                      :ref="el => setDrawioRef('left', el)"
                       :file="activeFileLeft"
                       :project-id="projectId"
                     />
@@ -1728,6 +1729,7 @@
                     <DrawioEditor
                       v-else-if="isDrawioFile(activeFileRight)"
                       :key="'drawio-' + activeFileRight.id"
+                      :ref="el => setDrawioRef('right', el)"
                       :file="activeFileRight"
                       :project-id="projectId"
                     />
@@ -4572,7 +4574,7 @@ export default {
     this.pollDdClientInbox()
     registerQuitSave(this, async () => {
       if (this._projectVersionBusy) return { failed: 1 }
-      const result = await flushDirtyEditors(this._libreRefs, this._plainTextRefs, { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
       this.flushTabSnapshot()
       return result
     })
@@ -5408,7 +5410,7 @@ export default {
       if (this.flushTabSnapshot) this.flushTabSnapshot()
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), this._plainTextRefs || (this._plainTextRefs = {}))
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -5576,7 +5578,7 @@ export default {
       this.checkAdoptConflict()
     },
     async prepareVersionCommit() {
-      const result = await flushDirtyEditors(this._libreRefs, this._plainTextRefs, { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
       if (result.failed) {
         uni.showToast({ title: this.$t('version.saveBeforeCommitFailed'), icon: 'none', duration: 4000 })
         return false
@@ -6534,7 +6536,7 @@ export default {
       // 用户「退出登录」等于顺手丢掉最后几秒的修改。
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), this._plainTextRefs || (this._plainTextRefs = {}))
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -7390,7 +7392,7 @@ export default {
     async flushBeforeLeaving() {
       try {
         const result = await flushDirtyEditors(
-          this._libreRefs || (this._libreRefs = {}), this._plainTextRefs || (this._plainTextRefs = {}))
+          this._libreRefs || (this._libreRefs = {}), [this._plainTextRefs, this._drawioRefs])
         if (result.failed > 0) {
           uni.showToast({ title: this.$t('editor.saveBeforeLeaving'), icon: 'none', duration: 4000 })
           return false
@@ -9456,7 +9458,7 @@ export default {
 
     async prepareScratchCopy() {
       const projectId = this.projectId
-      const result = await flushDirtyEditors(this._libreRefs, this._plainTextRefs, { timeoutMs: 0 })
+      const result = await flushDirtyEditors(this._libreRefs, [this._plainTextRefs, this._drawioRefs], { timeoutMs: 0 })
       if (result.failed || String(projectId) !== String(this.projectId) || !this.isScratchWorkspace) {
         throw new Error(this.$t('version.saveBeforeCommitFailed'))
       }

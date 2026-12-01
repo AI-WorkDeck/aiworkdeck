@@ -17,15 +17,18 @@
  * 判据与 closeFile 保持一致：
  * - Office 文档（LibreOfficeEditor）要求 ready 且非 docLoadFailed——加载失败的实例画布是
  *   空白原型，保存会拿空白覆盖真文件（同 evictLibreInstance 的取舍）；
- * - 纯文本（PlainTextEditor）只要求有 file。
+ * - 纯文本（PlainTextEditor）与 draw.io（DrawioEditor，dev-board#992）只要求有 file——两者同一个
+ *   flushSave()/dirty/saving 契约，第二个参数可以传一组实例表（[_plainTextRefs, _drawioRefs]）。
  *
  * 单个实例保存失败不许拖累其它实例：逐个 try/catch，全部尝试完才返回。
  *
  * @param {object} libreRefs      形如 { 'left:123': inst }，来自 project-overview 的 _libreRefs
- * @param {object} plainTextRefs  形如 { left: inst, right: inst }，来自 _plainTextRefs
+ * @param {object|object[]} plainTextRefs  形如 { left: inst, right: inst }，来自 _plainTextRefs；
+ *                                       也可以是这类表的数组（加上 _drawioRefs）
  * @returns {Promise<{flushed: number, failed: number}>}
  */
 export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000 } = {}) {
+  const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
   const failed = new Set()
 
@@ -47,7 +50,7 @@ export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 
     }
   }
 
-  for (const inst of Object.values(plainTextRefs || {})) {
+  for (const inst of textLike()) {
     if (inst && inst.file && (inst.dirty || inst.saving) && typeof inst.flushSave === 'function') {
       await attempt(inst)
     }
@@ -58,7 +61,7 @@ export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 
   for (const inst of Object.values(libreRefs || {})) {
     if (inst && inst.ready && !inst.docLoadFailed && inst.file && (inst.dirty || inst.saving)) failed.add(inst)
   }
-  for (const inst of Object.values(plainTextRefs || {})) {
+  for (const inst of textLike()) {
     if (inst && inst.file && (inst.dirty || inst.saving)) failed.add(inst)
   }
   return { flushed, failed: failed.size }

@@ -44,6 +44,7 @@ function makeVm(left, right, opts = {}) {
     triggerWorkbenchResize() {},
     useLibreEditor: (f) => /\.(docx|xlsx)$/.test(f.name || ''),
     isPlainTextFile: () => false,
+    isDrawioFile: () => false,
     $t: (k) => k,
     $nextTick(fn) { fn && fn() },
   }
