@@ -1570,7 +1570,9 @@ try {
       await page.waitForSelector('.chat-input-rich', { timeout: 10000 })
       await mouseClickSel('.chat-input-rich')
       await page.keyboard.type(J65_PROMPT, { delay: 10 })
-      await mouseClickSel('.send-btn')
+      // 与 J12 同一个命中校验：发送键中心被别的元素盖住（v0.37 的反馈浮钮，dev-board#522）时
+      // 直接判红，而不是点在遮挡物上、再等 120 秒误报成「模型没回」
+      await clickVisibleSend()
       // 旧写法 waitText('测试通过', 90000) 是空断言：这四个字就在提问原文里，模型一个字
       // 不回也立刻命中（eng-infra 红线①，与 J12 的恒 skip 同形态）。改成等这一轮真的
       // 落定——发送键退出停止态，或后端已把助手消息写进历史（SSE 断流时 DOM 可能不动）。
