@@ -31,7 +31,8 @@ test('markdown-it plugin renders links, aliases and image embeds safely', () => 
   const html = md.render('A [[Note#Sec|shown]] and ![[img/logo.png]] and [[<script>]]')
   assert.match(html, /<a class="vault-link" href="#" data-vault-target="Note">shown<\/a>/)
   assert.match(html, /<img class="vault-embed" src="http:\/\/localhost:9696\/api\/vault\/raw\?path=img%2Flogo\.png"/)
-  assert.doesNotMatch(html, /<script>/)
+  assert.ok(!html.toLowerCase().includes('<script'), 'raw tags must be escaped')
+  assert.ok(html.includes('&lt;script&gt;'))
   assert.ok(isImageTarget('a.JPG') && !isImageTarget('note'))
 })
 
