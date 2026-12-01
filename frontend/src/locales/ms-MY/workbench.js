@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" tidak dipautkan",
     "retryHint": "; seret ke teks yang sama lagi untuk mencuba semula",
     "selfLink": "Dokumen tidak boleh dipautkan kepada dirinya sendiri",
+    "dropAnchor": "[Bukti: {name}]",
     "bookmarkFailed": "Tidak dapat mencipta penanda halaman, pilih semula teks dan cuba lagi",
     "linked": "Dipautkan ke \"{name}\"",
     "tags": {

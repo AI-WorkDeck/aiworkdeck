@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" wurde nicht verlinkt",
     "retryHint": "; ziehen Sie erneut auf denselben Text, um es erneut zu versuchen",
     "selfLink": "Ein Dokument kann nicht mit sich selbst verlinkt werden",
+    "dropAnchor": "[Beweis: {name}]",
     "bookmarkFailed": "Das Lesezeichen konnte nicht erstellt werden. Wählen Sie den Text erneut aus und versuchen Sie es noch einmal",
     "linked": "Verlinkt mit \"{name}\"",
     "tags": {

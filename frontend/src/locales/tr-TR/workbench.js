@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" bağlanamadı",
     "retryHint": "; tekrar denemek için aynı metnin üzerine yeniden sürükleyin",
     "selfLink": "Bir belge kendisine bağlanamaz",
+    "dropAnchor": "[Delil: {name}]",
     "bookmarkFailed": "Yer işareti oluşturulamadı, metni yeniden seçip tekrar deneyin",
     "linked": "\"{name}\" ile bağlandı",
     "tags": {

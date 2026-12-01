@@ -68,6 +68,7 @@
     "test:semantic-writing": "node tests/lowa-e2e/semantic-writing.mjs",
     "test:writing-caret": "node tests/lowa-e2e/writing-caret.mjs",
     "test:lowa-link-preview": "node tests/lowa-e2e/link-preview.mjs",
+    "test:lowa-evidence-drop": "node tests/lowa-e2e/evidence-drop-click.mjs",
     "test:writing-desktop": "node tests/desktop-e2e/writing.mjs",
     "test:lowa-completion": "node tests/lowa-e2e/completion.mjs",
     "test:lowa-unit": "node --test tests/lowa-unit/*.test.mjs",

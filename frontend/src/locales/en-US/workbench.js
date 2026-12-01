@@ -477,6 +477,7 @@ export default {
     failedTitle: '"{name}" was not linked',
     retryHint: '; drag onto the same text again to retry',
     selfLink: 'A document cannot be linked to itself',
+    dropAnchor: '[Evidence: {name}]',
     bookmarkFailed: 'Could not create the bookmark, reselect the text and try again',
     linked: 'Linked to "{name}"',
     tags: {

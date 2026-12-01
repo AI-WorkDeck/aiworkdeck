@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" is niet gekoppeld",
     "retryHint": "; sleep opnieuw naar dezelfde tekst om het opnieuw te proberen",
     "selfLink": "Een document kan niet aan zichzelf worden gekoppeld",
+    "dropAnchor": "[Bewijs: {name}]",
     "bookmarkFailed": "Kan de bladwijzer niet aanmaken, selecteer de tekst opnieuw en probeer het opnieuw",
     "linked": "Gekoppeld aan \"{name}\"",
     "tags": {

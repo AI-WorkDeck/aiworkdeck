@@ -445,6 +445,7 @@ export default {
     "failedTitle": "《{name}》未關聯上",
     "retryHint": "；重新拖曳到同一段文字即可重試",
     "selfLink": "不能把文件關聯到自己",
+    "dropAnchor": "【證據：{name}】",
     "bookmarkFailed": "建立書籤失敗，請重新選中文字後再試",
     "linked": "已關聯《{name}》",
     "tags": {

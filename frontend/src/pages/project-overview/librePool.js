@@ -577,6 +577,7 @@ export const librePoolMethods = {
     },
 
     // 正文 Cmd/Ctrl 点击统一预览；由用户在浮窗中明确选择分屏查看。
+    // 例外：普通单击证据链接（meta.plainClick）且只有一个底稿时直接分屏打开（dev-board#1887）。
     onLibreOpenUrl(payload) {
       this.openDocumentLinkPreview(payload)
     },
