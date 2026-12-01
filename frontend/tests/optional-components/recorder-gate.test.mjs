@@ -97,3 +97,10 @@ test('platformServices 的注释把四态写全（读它的人才知道不能合
     assert.ok(cfg.includes(s), 'platformServices.js 没提到 ' + s)
   }
 })
+
+test('dev-board#1899：组件下载失败的原因留在面板上（不只是一闪而过的 toast）', () => {
+  const start = source.indexOf('class="mr-tier-gate"')
+  const gate = source.slice(start, source.indexOf('class="mr-tier-gate-actions"', start))
+  assert.match(gate, /asrItem\.phase === 'failed'/)
+  assert.match(gate, /components\.stateFailed/)
+})

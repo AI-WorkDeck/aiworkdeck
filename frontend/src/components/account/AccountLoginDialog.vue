@@ -1022,7 +1022,12 @@ export default {
       return (site && site.displayName) || ''
     },
     onSiteSegTap(site) {
-      if (!site || site.id === this.siteStatus.current) return
+      if (!site) return
+      // 点当前站 = 确认这个站点：后端只在还没选过站时记下（dev-board#1899），不清任何东西
+      if (site.id === this.siteStatus.current) {
+        if (!this.siteStatus.pinned) selectSite(site.id).catch(() => {})
+        return
+      }
       if (this.siteStatus.pinned || this.siteBusy || this.rescueBusy || this.submitBusy || this.sendingCode) return
       if (this.needsSwitchConfirm) this.confirmSwitchSite(site)
       else this.switchSite(site)

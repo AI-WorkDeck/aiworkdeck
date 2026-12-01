@@ -157,4 +157,52 @@ class SiteSwitchServiceTest {
 
         assertEquals("open-router", result.get("aiProviderFallback"));
     }
+
+    @Test
+    @DisplayName("dev-board#1899：全新安装确认当前站点 → 写下 site.json（changed 仍为 false，什么都不清）")
+    void confirmingCurrentSiteOnFreshInstallRecordsTheChoice() {
+        Fixture f = fixture(true, true);
+        assertFalse(f.profiles().siteChosen());
+
+        Map<String, Object> result = f.service().switchTo("cn");
+
+        assertEquals(false, result.get("changed"));
+        assertTrue(f.profiles().siteChosen(), "site.json must exist after the user confirms cn");
+        assertEquals("cn", SiteStateFile.read(tempDir).site());
+        verifyNoInteractions(f.license(), f.entitlements(), f.channel(), f.accountant(), f.models());
+        verify(f.account(), never()).disconnect();
+    }
+
+    @Test
+    @DisplayName("dev-board#1899：启动时已登录、Key 属于当前站 → 补记 site.json")
+    void signedInInstallWithoutSiteFileIsRecordedAtStartup() {
+        Fixture f = fixture(true, false);
+        when(f.account().keyBelongsToCurrentSite()).thenReturn(true);
+
+        f.service().recordSignedInSite();
+
+        assertEquals("cn", SiteStateFile.read(tempDir).site());
+        assertEquals("account", SiteStateFile.read(tempDir).chosenBy());
+        assertEquals("cn", f.profiles().currentSite());
+    }
+
+    @Test
+    @DisplayName("dev-board#1899：启动补记不碰未登录、Key 属于别的站、或已选过站的安装")
+    void startupRecordLeavesOtherInstallsAlone() throws Exception {
+        Fixture notSignedIn = fixture(false, false);
+        when(notSignedIn.account().keyBelongsToCurrentSite()).thenReturn(true);
+        notSignedIn.service().recordSignedInSite();
+        assertNull(SiteStateFile.read(tempDir).site(), "not signed in: nothing is a choice");
+
+        Fixture otherSite = fixture(true, false);
+        when(otherSite.account().keyBelongsToCurrentSite()).thenReturn(false);
+        otherSite.service().recordSignedInSite();
+        assertNull(SiteStateFile.read(tempDir).site(), "key from another site: never pick a site for them");
+
+        SiteStateFile.write(tempDir, new SiteStateFile.State("intl", "2026-11-26T00:00:00Z", "user"));
+        Fixture chosen = fixture(true, false);
+        when(chosen.account().keyBelongsToCurrentSite()).thenReturn(true);
+        chosen.service().recordSignedInSite();
+        assertEquals("intl", SiteStateFile.read(tempDir).site(), "an existing choice is never overwritten");
+    }
 }

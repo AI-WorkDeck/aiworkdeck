@@ -427,6 +427,12 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   刻意不进数据库——`local.identity.selectedUserId` 进数据库是因为它是指向库内 user 表的外键必须同生共死，
   站点描述的是「这台机器面向哪个商业实体」，还原旧库不该把站点还原掉。
 - `service/site/SiteSwitchService.java` — 切站编排，**是 `persistSelection` 的唯一合法调用方**。
+  「记下当前站点」另有 `SiteProfileService.recordCurrentIfUnchosen`（dev-board#1899）：只在没有 site.json 时写、
+  不改指向、不清凭据；调用点是 `switchTo` 同站分支、`AccountService.connect()`（所有登录方式的汇合点）、
+  启动后（ApplicationReadyEvent）已连接且 Key 属于当前站的账户。0.91.0–0.92.0 中文首装因「预选站 == 默认站」从不写
+  site.json，组件包/封禁表/广场/统计全被拦，桌面壳 `update-service.js` 的更新检查（含手动）也因此不跑。
+  **地雷**：容器启动期起的线程（如 `NativePackService` 的 `native-pack-revocation-init`）里不能调 `LangText.of`——
+  它经 `AppLanguageService` 读库，会与主线程的单例锁死锁，后端永远起不来（#1899 实测 3/3）。
 - `controller/SiteController.java` — `GET /api/site`、`POST /api/site/select`，**匿名端点**
   （选站发生在解锁之前），靠 `LocalModeAccessFilter` 兜着，做法同 `POST /api/license/deactivate`。
 - `ai.account.sites.*`（application.yml）— 站点表；**`intl.enabled` 自 2026-09-23 起为 true**

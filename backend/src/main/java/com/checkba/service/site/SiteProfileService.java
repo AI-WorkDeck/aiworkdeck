@@ -256,6 +256,32 @@ public class SiteProfileService {
         log.info("站点已切换到: {}", siteId);
     }
 
+    /**
+     * 把「当前站点」记为已选（dev-board#1899）：只在还没有 site.json 时写，<b>不改当前指向</b>，
+     * 所以不需要像 {@link #persistSelection} 那样连带清凭据，账户登录与启动补记可以直接调。
+     *
+     * <p>0.91.0–0.92.0 的漏洞：中文首装的预选站点恰好等于默认站点，切站接口对「切到当前站」直接返回，
+     * site.json 从没写过，于是 {@link #siteChosen()} 一直为 false，组件包、封禁表、广场、统计与桌面更新检查全被拦。
+     * 写盘失败只记日志：结果等于维持原状，不能因此让登录或启动失败。
+     *
+     * @return 这次是否写了 site.json
+     */
+    public synchronized boolean recordCurrentIfUnchosen(String chosenBy) {
+        if (pinned || !localMode) return false;
+        String existing = SiteStateFile.read(stateDir).site();
+        if (existing != null && !existing.isBlank()) return false;
+        SiteProperties.Site site = properties.getSites().get(currentSiteId);
+        if (site == null || !site.isEnabled() || site.getBaseUrl() == null || site.getBaseUrl().isBlank()) return false;
+        try {
+            SiteStateFile.write(stateDir, new SiteStateFile.State(currentSiteId, Instant.now().toString(), chosenBy));
+        } catch (Exception e) {
+            log.warn("站点选择补记失败（{}）: {}", currentSiteId, e.getMessage());
+            return false;
+        }
+        log.info("站点选择已记录: {}（{}）", currentSiteId, chosenBy);
+        return true;
+    }
+
     // ==================== 内部 ====================
 
     private String resolveStartupSite(String resolvedSite) {

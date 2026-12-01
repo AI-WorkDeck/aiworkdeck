@@ -997,6 +997,28 @@ class AccountServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#1899：在默认站点上登录成功 = 选了这个站点，写下 site.json（组件包/广场/更新检查才放行）")
+    void connectRecordsTheSiteChoice() {
+        com.checkba.service.site.SiteProperties props = new com.checkba.service.site.SiteProperties();
+        props.setDefaultSite("cn");
+        for (String[] row : new String[][]{{"cn", "https://www.aiworkdeck.com"}, {"intl", "https://www.workdeck.ai"}}) {
+            com.checkba.service.site.SiteProperties.Site s = new com.checkba.service.site.SiteProperties.Site();
+            s.setEnabled(true);
+            s.setBaseUrl(row[1]);
+            props.getSites().put(row[0], s);
+        }
+        com.checkba.service.site.SiteProfileService sites = new com.checkba.service.site.SiteProfileService(
+                true, "https://www.aiworkdeck.com", "cn", tempDir.toString(), props);
+        assertFalse(sites.siteChosen());
+
+        transport = new StubTransport().enqueue(200, ME);
+        new AccountService(sites, tempDir.toString(), transport, null).connect(KEY);
+
+        assertTrue(sites.siteChosen());
+        assertEquals("cn", com.checkba.service.site.SiteStateFile.read(tempDir).site());
+    }
+
+    @Test
     @DisplayName("连上账户必须一并落解锁票据——不落的话「登录成功」但 launch 页会把人原地弹回解锁页")
     void connectAlsoMarksLicenseUnlocked() {
         java.util.concurrent.atomic.AtomicReference<String> marked = new java.util.concurrent.atomic.AtomicReference<>();
