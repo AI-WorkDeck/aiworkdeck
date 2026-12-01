@@ -7,6 +7,12 @@ export const VAULT_TAB_ID = 'vault'
 export const VAULT_TAB_TYPE = 'vault'
 
 export const vaultTabMethods = {
+  /** VaultWorkspace 内的编辑器实例（null = 卸载）。登记后由 flushDirtyEditors 在离开/退出前落盘。 */
+  registerVaultEditor(inst) {
+    const refs = this._plainTextRefs || (this._plainTextRefs = {})
+    if (inst) refs.vault = inst
+    else delete refs.vault
+  },
   openVaultTab(target) {
     const navigation = target && target.path
       ? { path: target.path, token: (this._vaultNavigationToken = (this._vaultNavigationToken || 0) + 1) }

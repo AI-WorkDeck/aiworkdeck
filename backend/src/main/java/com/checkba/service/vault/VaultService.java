@@ -68,20 +68,27 @@ public class VaultService {
     static final int MAX_FILES = 50_000;
     static final long DEBOUNCE_MILLIS = 300;
 
+    /** truncated：文件数超过上限，只索引了前 maxFiles 个——前端据此提示「知识库过大」。 */
     public record Info(String path, String defaultPath, boolean custom, String scope, String scopeName,
-                       int notes, int files, boolean watching) {}
+                       int notes, int files, boolean watching, boolean truncated) {}
 
-    public record Entry(String path, String name, boolean dir, long size, long revision) {}
+    public record Entry(String path, String name, boolean dir, long size, long modified) {}
 
     public record LinkState(String target, String resolved) {}
 
-    public record NoteView(String path, String content, long revision, List<String> tags, List<LinkState> links) {}
+    /**
+     * revision = 文件字节的 SHA-256（不用 mtime：exFAT/SMB 只有 2 秒精度，同一秒内两次写会撞）。
+     * readOnly：文件不是合法 UTF-8（例如 GBK 写的笔记），只能看不能改——按 UTF-8 写回会把它改坏。
+     */
+    public record NoteView(String path, String content, String revision, List<String> tags, List<LinkState> links,
+                           boolean readOnly, String readOnlyReason) {}
 
     public record SearchHit(String path, String snippet, boolean nameMatch) {}
 
     public record Suggestion(String path, String linkText) {}
 
-    public record RenameResult(String path, List<String> updated) {}
+    /** skipped：链到被改名文件、但不是合法 UTF-8 而没有改写的笔记（链接需手动更新）。 */
+    public record RenameResult(String path, List<String> updated, List<String> skipped) {}
 
     public static class VaultException extends RuntimeException {
         private final String code;
@@ -93,12 +100,13 @@ public class VaultService {
     }
 
     public static final class ConflictException extends VaultException {
-        private final long currentRevision;
-        public ConflictException(long currentRevision) {
+        private final String currentRevision;
+        /** currentRevision 为 null 表示文件已不存在。 */
+        public ConflictException(String currentRevision) {
             super("conflict", "file changed on disk");
             this.currentRevision = currentRevision;
         }
-        public long currentRevision() { return currentRevision; }
+        public String currentRevision() { return currentRevision; }
     }
 
     private final SystemSettingService settings;
@@ -114,6 +122,9 @@ public class VaultService {
     private final Set<String> pending = new LinkedHashSet<>();
     private boolean pendingRebuild;
     private ScheduledFuture<?> pendingFlush;
+    private int maxFiles = MAX_FILES;
+    private boolean truncated;
+    private List<Entry> treeCache;
 
     private final ExecutorService watchExecutor = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "vault-watch");
@@ -141,12 +152,20 @@ public class VaultService {
             Path r = ensureOpen();
             String custom = settings.get(PATH_KEY_PREFIX + scopeKey, "");
             return new Info(r.toString(), defaultPath().toString(), !custom.isBlank(), scopeKey, scopeName,
-                    index.notePaths().size(), index.allPaths().size(), watcher != null);
+                    index.notePaths().size(), index.size(), watcher != null, truncated);
         }
     }
 
-    /** 改 vault 位置；path 为空表示恢复默认。已有文件夹原样接管（例如一个现成的 Obsidian vault）。 */
+    /**
+     * 改 vault 位置；path 为空表示恢复默认。已有文件夹原样接管（例如一个现成的 Obsidian vault），
+     * 但非空文件夹要 confirmed=true（前端先让用户确认），否则回 confirm_non_empty。
+     * 拒绝文件系统根、主目录本身及其上级、系统/资源库/废纸篓与本应用数据目录。
+     */
     public Info setLocation(String path) throws IOException {
+        return setLocation(path, true);
+    }
+
+    public Info setLocation(String path, boolean confirmed) throws IOException {
         synchronized (lock) {
             if (scopeKey == null) loadScope();
             if (path == null || path.isBlank()) {
@@ -155,12 +174,64 @@ public class VaultService {
                 Path p = Path.of(path.trim());
                 if (!p.isAbsolute()) throw new VaultException("invalid_path", "vault path must be absolute");
                 if (Files.exists(p) && !Files.isDirectory(p)) throw new VaultException("not_directory", "not a directory");
+                Path real = realish(p);
+                if (forbiddenLocation(real)) throw new VaultException("forbidden_location", "location not allowed");
+                if (!confirmed && Files.isDirectory(real) && hasVisibleEntries(real)) {
+                    throw new VaultException("confirm_non_empty", "folder is not empty");
+                }
                 settings.set(PATH_KEY_PREFIX + scopeKey, p.normalize().toString());
             }
             closeRoot();
         }
         events.reset();
         return info(false);
+    }
+
+    /** 不能当 vault 的位置（大小写不敏感比较：APFS/NTFS 默认不分大小写）。 */
+    static boolean forbiddenLocation(Path real) {
+        if (real.getNameCount() == 0 || real.getParent() == null) return true; // 文件系统根 / 盘符根
+        String p = lower(real);
+        Path homePath;
+        try {
+            homePath = Path.of(System.getProperty("user.home")).toRealPath();
+        } catch (IOException e) {
+            homePath = Path.of(System.getProperty("user.home")).toAbsolutePath().normalize();
+        }
+        String home = lower(homePath);
+        if (home.equals(p) || home.startsWith(p + "/")) return true; // 主目录本身或其上级（/Users）
+        for (String inHome : new String[]{"Library", ".Trash", ".aiworkdeck", "AppData"}) {
+            if (within(p, home + "/" + inHome.toLowerCase(Locale.ROOT))) return true;
+        }
+        for (String sys : new String[]{"/System", "/Library", "/Applications", "/bin", "/sbin", "/usr",
+                "/etc", "/private/etc", "/dev", "/Volumes", "c:/windows", "c:/program files",
+                "c:/program files (x86)", "c:/programdata"}) {
+            String sl = sys.toLowerCase(Locale.ROOT);
+            if ("/volumes".equals(sl) ? p.equals(sl) : within(p, sl)) return true;
+        }
+        return false;
+    }
+
+    /** 存在就取 realpath；不存在就取最深的已存在上级的 realpath 再接上其余部分（/var → /private/var 之类）。 */
+    static Path realish(Path p) throws IOException {
+        Path n = p.toAbsolutePath().normalize();
+        Path existing = n;
+        while (existing != null && !Files.exists(existing)) existing = existing.getParent();
+        if (existing == null) return n;
+        return existing.toRealPath().resolve(existing.relativize(n));
+    }
+
+    private static String lower(Path path) {
+        return path.toString().replace('\\', '/').toLowerCase(Locale.ROOT).replaceAll("/+$", "");
+    }
+
+    private static boolean within(String p, String dir) {
+        return p.equals(dir) || p.startsWith(dir + "/");
+    }
+
+    private static boolean hasVisibleEntries(Path dir) throws IOException {
+        try (var s = Files.list(dir)) {
+            return s.anyMatch(c -> !c.getFileName().toString().startsWith("."));
+        }
     }
 
     void refreshScope() {
@@ -238,35 +309,43 @@ public class VaultService {
 
     // ---------------------------------------------------------------- 列表与读写
 
+    /** 文件树；结果缓存到下一次变化（watcher 事件或本服务的写操作），连续刷新不再反复走磁盘。 */
     public List<Entry> tree() throws IOException {
         synchronized (lock) {
             Path r = ensureOpen();
-            List<Entry> out = new ArrayList<>();
-            walk(r, r, (rel, attrs) -> out.add(new Entry(rel, VaultLinkIndex.baseName(rel), attrs.isDirectory(),
-                    attrs.isDirectory() ? 0 : attrs.size(), attrs.lastModifiedTime().toMillis())), true);
-            out.sort(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER));
-            return out;
+            if (treeCache == null) {
+                List<Entry> out = new ArrayList<>();
+                walk(r, r, (rel, attrs) -> out.add(new Entry(rel, VaultLinkIndex.baseName(rel), attrs.isDirectory(),
+                        attrs.isDirectory() ? 0 : attrs.size(), attrs.lastModifiedTime().toMillis())), true, maxFiles);
+                out.sort(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER));
+                treeCache = List.copyOf(out);
+            }
+            return treeCache;
         }
     }
 
-    public NoteView read(String rel) throws IOException {
+    public NoteView read(String rel0) throws IOException {
+        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
             Path abs = existingFile(rel);
             if (!VaultLinkIndex.isNote(rel)) throw new VaultException("not_note", "not a markdown note");
             if (Files.size(abs) > MAX_NOTE_BYTES) throw new VaultException("too_large", "note too large");
-            String content = readText(abs);
+            byte[] bytes = Files.readAllBytes(abs);
+            Utf8 u = Utf8.decode(bytes);
+            String content = u.valid() ? u.text() : FileContentExtractorService.decodeText(bytes);
             List<LinkState> links = new ArrayList<>();
             for (VaultLinks.WikiLink l : VaultLinks.parseLinks(content)) {
                 links.add(new LinkState(l.target(), index.resolve(l.target(), rel)));
             }
-            return new NoteView(rel, content, revision(abs), VaultLinks.parseTags(content), links);
+            return new NoteView(rel, content, hash(bytes), VaultLinks.parseTags(content), links,
+                    !u.valid(), u.valid() ? null : "not_utf8");
         }
     }
 
     /** 附件原始字节的磁盘路径（供嵌入预览），调用方负责流式输出。 */
     public Path raw(String rel) throws IOException {
         synchronized (lock) {
-            Path abs = existingFile(rel);
+            Path abs = existingFile(VaultPaths.nfc(rel));
             if (Files.size(abs) > MAX_RAW_BYTES) throw new VaultException("too_large", "file too large");
             return abs;
         }
@@ -276,41 +355,56 @@ public class VaultService {
      * 保存笔记。expectedRevision 非空时必须与磁盘上的 mtime 一致，否则抛 {@link ConflictException}
      * （说明 Obsidian 或别的程序在此期间改过/删过它）。返回新版本号。
      */
-    public long write(String rel, String content, Long expectedRevision) throws IOException {
+    public String write(String rel0, String content, String expectedRevision) throws IOException {
         synchronized (lock) {
             Path r = ensureOpen();
+            String rel = canonical(VaultPaths.nfc(rel0));
             Path abs = VaultPaths.resolve(r, rel, false);
             requireNote(rel);
             if (Files.isDirectory(abs, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("not_note", "is a folder");
             boolean exists = Files.exists(abs, LinkOption.NOFOLLOW_LINKS);
-            if (expectedRevision != null) {
-                long current = exists ? revision(abs) : 0L;
-                if (current != expectedRevision) throw new ConflictException(current);
+            byte[] old = exists ? Files.readAllBytes(abs) : null;
+            // 已存在的文件必须带上次读到的版本才能写：不带等于盲写，会覆盖 Obsidian 刚存的内容
+            String current = old == null ? null : hash(old);
+            if (exists ? !current.equals(expectedRevision) : expectedRevision != null) throw new ConflictException(current);
+            boolean bom = false;
+            if (old != null) {
+                Utf8 u = Utf8.decode(old);
+                if (!u.valid()) throw new VaultException("not_utf8", "note is not UTF-8; refusing to re-encode it");
+                bom = u.bom();
             }
             String text = content == null ? "" : content;
-            atomicWrite(abs, text);
+            byte[] bytes = Utf8.encode(text, bom);
+            atomicWrite(abs, bytes);
             index.put(rel, text);
-            return revision(abs);
+            treeCache = null;
+            return hash(bytes);
         }
     }
 
     /** 新建笔记或文件夹；已存在时报 exists。 */
-    public Entry create(String rel, String content, boolean dir) throws IOException {
+    public Entry create(String rel0, String content, boolean dir) throws IOException {
+        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
             Path r = ensureOpen();
             Path abs = VaultPaths.resolve(r, rel, false);
             if (!VaultPaths.isValidName(VaultLinkIndex.baseName(rel))) throw new VaultException("invalid_name", "bad name");
-            if (Files.exists(abs, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("exists", "already exists");
+            // 大小写不敏感：Acme.md 已在时新建 acme.md 等于覆盖它
+            if (Files.exists(abs, LinkOption.NOFOLLOW_LINKS) || index.caseVariant(rel) != null || caseVariantOnDisk(abs) != null) {
+                throw new VaultException("exists", "already exists");
+            }
+            treeCache = null;
             if (dir) {
                 Files.createDirectories(abs);
-                return new Entry(rel, VaultLinkIndex.baseName(rel), true, 0, revision(abs));
+                return new Entry(rel, VaultLinkIndex.baseName(rel), true, 0, mtime(abs));
             }
             requireNote(rel);
             Files.createDirectories(abs.getParent());
             String text = content == null ? "" : content;
+            if (text.getBytes(StandardCharsets.UTF_8).length > MAX_NOTE_BYTES) throw new VaultException("too_large", "note too large");
             Files.writeString(abs, text, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
             index.put(rel, text);
-            return new Entry(rel, VaultLinkIndex.baseName(rel), false, Files.size(abs), revision(abs));
+            return new Entry(rel, VaultLinkIndex.baseName(rel), false, Files.size(abs), mtime(abs));
         }
     }
 
@@ -325,7 +419,9 @@ public class VaultService {
             for (int i = 0; i < 1000; i++) {
                 String fileName = (i == 0 ? base : base + " " + i) + ".md";
                 String rel = dir.isEmpty() ? fileName : dir + "/" + fileName;
-                if (!Files.exists(VaultPaths.resolve(r, rel, false), LinkOption.NOFOLLOW_LINKS)) {
+                Path candidate = VaultPaths.resolve(r, rel, false);
+                if (!Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) && index.caseVariant(rel) == null
+                        && caseVariantOnDisk(candidate) == null) {
                     return create(rel, content, false);
                 }
             }
@@ -337,8 +433,11 @@ public class VaultService {
      * 重命名/移动文件或文件夹。updateLinks 时像 Obsidian 一样把其他笔记里指向它的 [[链接]] 改成新名字
      * （#标题、|别名、! 嵌入保留）。
      */
-    public RenameResult rename(String from, String to, boolean updateLinks) throws IOException {
+    public RenameResult rename(String from0, String to0, boolean updateLinks) throws IOException {
+        String from = VaultPaths.nfc(from0);
+        String to = VaultPaths.nfc(to0);
         synchronized (lock) {
+            treeCache = null;
             Path r = ensureOpen();
             Path src = VaultPaths.resolve(r, from, false);
             Path dst = VaultPaths.resolve(r, to, false);
@@ -353,9 +452,7 @@ public class VaultService {
 
             Map<String, String> moves = new LinkedHashMap<>();
             if (isDir) {
-                for (String p : index.allPaths()) {
-                    if (p.startsWith(from + "/")) moves.put(p, to + p.substring(from.length()));
-                }
+                for (String p : index.under(from)) moves.put(p, to + p.substring(from.length()));
             } else {
                 moves.put(from, to);
             }
@@ -372,14 +469,20 @@ public class VaultService {
             }
 
             List<String> updated = new ArrayList<>();
+            List<String> skipped = new ArrayList<>();
             Map<String, String> rewritten = new LinkedHashMap<>();
             for (String note : affected) {
                 String loc = moves.getOrDefault(note, note);
                 Path abs = r.resolve(loc);
-                String content = readText(abs);
-                String next = VaultLinkIndex.rewriteForMoves(content, note, index, after, moves);
-                if (!next.equals(content)) {
-                    atomicWrite(abs, next);
+                Utf8 u = Utf8.decode(Files.readAllBytes(abs));
+                if (!u.valid()) {
+                    // 非 UTF-8 的笔记不改写：按 UTF-8 写回会把整篇改坏，链接留给用户手动改
+                    skipped.add(loc);
+                    continue;
+                }
+                String next = VaultLinkIndex.rewriteForMoves(u.text(), note, index, after, moves);
+                if (!next.equals(u.text())) {
+                    atomicWrite(abs, Utf8.encode(next, u.bom()));
                     updated.add(loc);
                     rewritten.put(loc, next);
                 }
@@ -390,18 +493,20 @@ public class VaultService {
                 index.put(np, VaultLinkIndex.isNote(np) ? readTextQuiet(r.resolve(np)) : null);
             }
             rewritten.forEach(index::put);
-            return new RenameResult(to, updated);
+            return new RenameResult(to, updated, skipped);
         }
     }
 
     /** 删除 = 移进 vault 的 .trash/（与 Obsidian「移到 Obsidian 回收站」同一位置），重名加序号。 */
-    public String delete(String rel) throws IOException {
+    public String delete(String rel0) throws IOException {
+        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
             Path r = ensureOpen();
             Path src = VaultPaths.resolve(r, rel, false);
             if (!Files.exists(src, LinkOption.NOFOLLOW_LINKS)) throw new VaultException("not_found", "not found");
             Path trash = r.resolve(TRASH);
-            if (Files.isSymbolicLink(trash)) throw new VaultException("invalid_path", "trash is a symlink");
+            if (Files.isSymbolicLink(trash) || isSystemTrash(trash)) throw new VaultException("invalid_path", "unsafe trash location");
+            treeCache = null;
             Files.createDirectories(trash);
             String name = src.getFileName().toString();
             Path target = trash.resolve(name);
@@ -419,7 +524,8 @@ public class VaultService {
 
     // ---------------------------------------------------------------- 链接与搜索
 
-    public List<VaultLinkIndex.Backlink> backlinks(String rel) throws IOException {
+    public List<VaultLinkIndex.Backlink> backlinks(String rel0) throws IOException {
+        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
             Path r = ensureOpen();
             VaultPaths.resolve(r, rel, false);
@@ -517,12 +623,19 @@ public class VaultService {
 
     private void rebuildIndex() throws IOException {
         index.clear();
+        treeCache = null;
         Path r = root;
-        walk(r, r, (rel, attrs) -> {
+        truncated = walk(r, r, (rel, attrs) -> {
             if (attrs.isDirectory()) return;
             boolean note = VaultLinkIndex.isNote(rel) && attrs.size() <= MAX_NOTE_BYTES;
             index.put(rel, note ? readTextQuiet(r.resolve(rel)) : null);
-        }, false);
+        }, false, maxFiles);
+        if (truncated) log.warn("vault: more than {} files; indexing stopped", maxFiles);
+    }
+
+    /** 测试用：调小文件数上限。 */
+    void setMaxFilesForTest(int max) {
+        this.maxFiles = max;
     }
 
     private void startWatch(Path r) {
@@ -571,6 +684,7 @@ public class VaultService {
         List<String> changed;
         synchronized (lock) {
             if (root == null) return;
+            treeCache = null;
             if (pendingRebuild) {
                 pendingRebuild = false;
                 pending.clear();
@@ -600,11 +714,11 @@ public class VaultService {
             } else if (Files.isDirectory(abs, LinkOption.NOFOLLOW_LINKS)) {
                 // 整个文件夹拖进来/改名：把它下面的文件补登记，旧前缀交给各自的删除事件
                 walk(root, abs, (child, attrs) -> {
-                    if (!attrs.isDirectory() && !index.contains(child)) {
+                    if (!attrs.isDirectory() && !index.contains(child) && index.size() < maxFiles) {
                         boolean note = VaultLinkIndex.isNote(child) && attrs.size() <= MAX_NOTE_BYTES;
                         index.put(child, note ? readTextQuiet(root.resolve(child)) : null);
                     }
-                }, false);
+                }, false, maxFiles);
             } else {
                 removeUnder(rel);
             }
@@ -614,16 +728,15 @@ public class VaultService {
     }
 
     private void removeUnder(String rel) {
-        for (String p : index.allPaths()) {
-            if (p.equals(rel) || p.startsWith(rel + "/")) index.remove(p);
-        }
+        index.removeUnder(rel);
     }
 
     // ---------------------------------------------------------------- 小工具
 
     /** 遍历 from 之下（不跟随符号链接，跳过隐藏条目），回调相对 r 的路径。 */
-    private static void walk(Path r, Path from, BiConsumer<String, BasicFileAttributes> visit, boolean includeDirs)
-            throws IOException {
+    /** @return true 表示超过 max 个条目而提前停下 */
+    private static boolean walk(Path r, Path from, BiConsumer<String, BasicFileAttributes> visit, boolean includeDirs,
+                                int max) throws IOException {
         int[] count = {0};
         Files.walkFileTree(from, new SimpleFileVisitor<>() {
             @Override
@@ -632,7 +745,7 @@ public class VaultService {
                 String rel = VaultPaths.relativize(r, dir);
                 if (rel == null || attrs.isSymbolicLink()) return FileVisitResult.SKIP_SUBTREE;
                 if (includeDirs && !dir.equals(from)) visit.accept(rel, attrs);
-                return ++count[0] > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                return ++count[0] >= max ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
             }
 
             @Override
@@ -640,7 +753,7 @@ public class VaultService {
                 if (attrs.isSymbolicLink() || !attrs.isRegularFile()) return FileVisitResult.CONTINUE;
                 String rel = VaultPaths.relativize(r, file);
                 if (rel != null) visit.accept(rel, attrs);
-                return ++count[0] > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                return ++count[0] >= max ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
             }
 
             @Override
@@ -648,6 +761,7 @@ public class VaultService {
                 return FileVisitResult.CONTINUE;
             }
         });
+        return count[0] >= max;
     }
 
     private Path existingFile(String rel) throws IOException {
@@ -660,20 +774,87 @@ public class VaultService {
         if (!VaultLinkIndex.isNote(rel)) throw new VaultException("not_note", "only .md notes can be written");
     }
 
-    private static void atomicWrite(Path abs, String content) throws IOException {
+    private static void atomicWrite(Path abs, byte[] content) throws IOException {
         Files.createDirectories(abs.getParent());
         // 临时文件以 . 开头：监听与列表都忽略它
         Path tmp = abs.resolveSibling("." + abs.getFileName() + ".awd-" + UUID.randomUUID() + ".tmp");
         try {
-            Files.writeString(tmp, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
+            Files.write(tmp, content, StandardOpenOption.CREATE_NEW);
             Files.move(tmp, abs, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(tmp);
         }
     }
 
-    private static long revision(Path abs) throws IOException {
+    private static long mtime(Path abs) throws IOException {
         return Files.getLastModifiedTime(abs, LinkOption.NOFOLLOW_LINKS).toMillis();
+    }
+
+    /** 内容版本：字节的 SHA-256。 */
+    static String hash(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** 严格 UTF-8 解码（记下 BOM）；不是合法 UTF-8 时 valid=false。 */
+    record Utf8(String text, boolean bom, boolean valid) {
+        private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+        static Utf8 decode(byte[] bytes) {
+            boolean bom = bytes.length >= 3 && bytes[0] == BOM[0] && bytes[1] == BOM[1] && bytes[2] == BOM[2];
+            try {
+                String t = StandardCharsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                        .decode(java.nio.ByteBuffer.wrap(bytes, bom ? 3 : 0, bytes.length - (bom ? 3 : 0))).toString();
+                return new Utf8(t, bom, true);
+            } catch (java.nio.charset.CharacterCodingException e) {
+                return new Utf8(null, false, false);
+            }
+        }
+
+        static byte[] encode(String text, boolean bom) {
+            byte[] body = text.getBytes(StandardCharsets.UTF_8);
+            if (!bom) return body;
+            byte[] out = new byte[body.length + 3];
+            System.arraycopy(BOM, 0, out, 0, 3);
+            System.arraycopy(body, 0, out, 3, body.length);
+            return out;
+        }
+    }
+
+    /** 索引里已有只差大小写的文件时，用它的真实名字（大小写不敏感的文件系统上是同一个文件）。 */
+    private String canonical(String rel) {
+        String v = index.caseVariant(rel);
+        return v != null ? v : rel;
+    }
+
+    /** 同一文件夹里只差大小写的已有条目（索引之外的兜底：大小写敏感的卷上它们是两个文件）。 */
+    private static Path caseVariantOnDisk(Path abs) throws IOException {
+        Path dir = abs.getParent();
+        if (dir == null || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return null;
+        String name = abs.getFileName().toString();
+        try (var s = Files.list(dir)) {
+            return s.filter(c -> {
+                String n = c.getFileName().toString();
+                return !n.equals(name) && n.equalsIgnoreCase(name);
+            }).findFirst().orElse(null);
+        }
+    }
+
+    /** vault 的 .trash 绝不能就是系统废纸篓（APFS 不分大小写：~/.trash == ~/.Trash）。 */
+    static boolean isSystemTrash(Path trash) {
+        Path sys = Path.of(System.getProperty("user.home"), ".Trash");
+        String a = lower(trash.toAbsolutePath().normalize());
+        if (a.equals(lower(sys.toAbsolutePath().normalize()))) return true;
+        try {
+            return Files.exists(trash) && Files.exists(sys) && Files.isSameFile(trash, sys);
+        } catch (IOException e) {
+            return true;
+        }
     }
 
     private static String readText(Path abs) throws IOException {

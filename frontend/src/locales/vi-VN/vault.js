@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Bạn không có quyền truy cập tệp này',
   errUnavailable: 'Cơ sở tri thức chỉ khả dụng trong ứng dụng máy tính',
   errGeneric: 'Đã xảy ra lỗi. Vui lòng thử lại.',
+  readOnlyNotUtf8: 'Ghi chú này không được mã hóa UTF-8 nên chỉ có thể đọc. Hãy lưu lại dưới dạng UTF-8 để chỉnh sửa tại đây.',
+  tooLarge: 'Cơ sở tri thức có quá nhiều tệp. Chỉ 50.000 tệp đầu tiên được lập chỉ mục.',
+  linksSkipped: 'Liên kết trong {count} ghi chú chưa được cập nhật vì chúng không được mã hóa UTF-8',
+  confirmAdoptFolder: '"{path}" đã có sẵn tệp. Cơ sở tri thức sẽ dùng nguyên các tệp này và không di chuyển hay thay đổi chúng. Tiếp tục?',
+  errNotUtf8: 'Ghi chú này không được mã hóa UTF-8 nên không thể lưu thay đổi',
+  errForbiddenLocation: 'Không thể đặt cơ sở tri thức trong thư mục hệ thống, thư mục chính của bạn hoặc Thùng rác',
 }

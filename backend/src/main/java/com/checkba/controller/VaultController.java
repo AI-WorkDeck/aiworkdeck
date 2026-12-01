@@ -76,11 +76,12 @@ public class VaultController {
             ResponseEntity<Map<String, Object>> r = error(HttpStatus.CONFLICT, e.code(),
                     LangText.of("文件已在别处被修改", "The file was changed elsewhere"));
             r.getBody().put("revision", e.currentRevision());
+            r.getBody().put("exists", e.currentRevision() != null);
             return r;
         } catch (VaultService.VaultException e) {
             HttpStatus status = switch (e.code()) {
                 case "not_found" -> HttpStatus.NOT_FOUND;
-                case "exists" -> HttpStatus.CONFLICT;
+                case "exists", "confirm_non_empty" -> HttpStatus.CONFLICT;
                 case "forbidden" -> HttpStatus.FORBIDDEN;
                 default -> HttpStatus.BAD_REQUEST;
             };
@@ -124,7 +125,7 @@ public class VaultController {
     @PutMapping("/location")
     public ResponseEntity<Map<String, Object>> location(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                         @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> vault.setLocation(str(body, "path")));
+        return handle(sid, u -> vault.setLocation(str(body, "path"), Boolean.TRUE.equals(body.get("confirmed"))));
     }
 
     @GetMapping("/tree")
@@ -142,9 +143,7 @@ public class VaultController {
     public ResponseEntity<Map<String, Object>> write(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                      @RequestBody Map<String, Object> body) {
         return handle(sid, u -> {
-            Object rev = body.get("expectedRevision");
-            Long expected = rev == null ? null : parseLong(String.valueOf(rev));
-            return Map.of("revision", vault.write(str(body, "path"), str(body, "content"), expected));
+            return Map.of("revision", vault.write(str(body, "path"), str(body, "content"), str(body, "expectedRevision")));
         });
     }
 

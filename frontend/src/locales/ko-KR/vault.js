@@ -61,4 +61,10 @@ export default {
   errForbidden: '이 파일에 접근할 권한이 없습니다',
   errUnavailable: '지식 베이스는 데스크톱 앱에서만 사용할 수 있습니다',
   errGeneric: '문제가 발생했습니다. 다시 시도해 주세요.',
+  readOnlyNotUtf8: '이 노트는 UTF-8 인코딩이 아니어서 읽기 전용입니다. 여기서 편집하려면 UTF-8로 저장하세요.',
+  tooLarge: '지식 베이스에 파일이 너무 많습니다. 처음 50,000개만 색인됩니다.',
+  linksSkipped: 'UTF-8 인코딩이 아니어서 노트 {count}개의 링크가 업데이트되지 않았습니다',
+  confirmAdoptFolder: '"{path}"에 이미 파일이 있습니다. 지식 베이스는 해당 파일을 그대로 사용하며 이동하거나 변경하지 않습니다. 계속할까요?',
+  errNotUtf8: '이 노트는 UTF-8 인코딩이 아니어서 변경 사항을 저장할 수 없습니다',
+  errForbiddenLocation: '지식 베이스는 시스템 폴더, 홈 폴더 또는 휴지통에 둘 수 없습니다',
 }

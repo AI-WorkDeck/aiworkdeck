@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Bu dosyaya erişiminiz yok',
   errUnavailable: 'Bilgi bankası yalnızca masaüstü uygulamasında kullanılabilir',
   errGeneric: 'Bir şeyler ters gitti. Lütfen tekrar deneyin.',
+  readOnlyNotUtf8: 'Bu not UTF-8 olarak kodlanmadığı için salt okunurdur. Burada düzenlemek için UTF-8 olarak kaydedin.',
+  tooLarge: 'Bilgi bankasında çok fazla dosya var. Yalnızca ilk 50.000 dosya dizine eklenir.',
+  linksSkipped: '{count} notun bağlantıları UTF-8 olarak kodlanmadıkları için güncellenmedi',
+  confirmAdoptFolder: '"{path}" zaten dosya içeriyor. Bilgi bankası bunları olduğu gibi kullanacak; taşımayacak veya değiştirmeyecek. Devam edilsin mi?',
+  errNotUtf8: 'Bu not UTF-8 olarak kodlanmadığı için değişiklikler kaydedilemez',
+  errForbiddenLocation: 'Bilgi bankası bir sistem klasörüne, ana klasörünüze veya Çöp Sepeti\'ne yerleştirilemez',
 }

@@ -5163,7 +5163,7 @@ function vaultCall(url, method = 'GET', data) {
 }
 const vq = (path) => `path=${encodeURIComponent(path)}`;
 export const getVaultInfo = (refresh = false) => vaultCall(`/info?refresh=${refresh ? 'true' : 'false'}`);
-export const setVaultLocation = (path) => vaultCall('/location', 'PUT', { path: path || '' });
+export const setVaultLocation = (path, confirmed = false) => vaultCall('/location', 'PUT', { path: path || '', confirmed });
 export const getVaultTree = () => vaultCall('/tree');
 export const readVaultNote = (path) => vaultCall(`/note?${vq(path)}`);
 export const writeVaultNote = (path, content, expectedRevision) =>

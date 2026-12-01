@@ -33,16 +33,35 @@ public final class VaultLinkIndex {
     private final Map<String, Note> notes = new HashMap<>();
     /** 小写文件名（含扩展名）→ 所有同名文件路径。 */
     private final Map<String, List<String>> byName = new HashMap<>();
+    /** 全部路径有序：文件夹整体删除/改名时按前缀取区间，O(k log N)，不必扫全表。 */
+    private final java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
 
     public void clear() {
         notes.clear();
         byName.clear();
+        sorted.clear();
+    }
+
+    /** 删掉 prefix 本身及其下的全部文件。 */
+    public void removeUnder(String prefix) {
+        remove(prefix);
+        for (String p : new ArrayList<>(sorted.subSet(prefix + "/", prefix + "/\uffff"))) remove(p);
+    }
+
+    /** prefix 文件夹下的全部文件（有序）。 */
+    public List<String> under(String prefix) {
+        return new ArrayList<>(sorted.subSet(prefix + "/", prefix + "/\uffff"));
+    }
+
+    public int size() {
+        return sorted.size();
     }
 
     /** 登记一个文件；.md 需同时给出正文用于解析链接，其余附件 content 传 null。 */
     public void put(String path, String content) {
         remove(path);
         byName.computeIfAbsent(baseName(path).toLowerCase(Locale.ROOT), k -> new ArrayList<>()).add(path);
+        sorted.add(path);
         if (isNote(path)) {
             String text = content == null ? "" : content;
             notes.put(path, new Note(VaultLinks.parseLinks(text), VaultLinks.parseTags(text)));
@@ -57,11 +76,19 @@ public final class VaultLinkIndex {
             if (same.isEmpty()) byName.remove(key);
         }
         notes.remove(path);
+        sorted.remove(path);
     }
 
     public boolean contains(String path) {
+        return sorted.contains(path);
+    }
+
+    /** 与 path 只差大小写的已登记文件（大小写不敏感的文件系统上它们是同一个文件）；没有返回 null。 */
+    public String caseVariant(String path) {
         List<String> same = byName.get(baseName(path).toLowerCase(Locale.ROOT));
-        return same != null && same.contains(path);
+        if (same == null) return null;
+        for (String p : same) if (!p.equals(path) && p.equalsIgnoreCase(path)) return p;
+        return null;
     }
 
     public Note note(String path) {
@@ -74,9 +101,7 @@ public final class VaultLinkIndex {
 
     /** 所有已登记文件（笔记+附件）。 */
     public List<String> allPaths() {
-        List<String> out = new ArrayList<>();
-        byName.values().forEach(out::addAll);
-        return out;
+        return new ArrayList<>(sorted);
     }
 
     /** 把链接目标解析成文件路径；解析不到返回 null。 */

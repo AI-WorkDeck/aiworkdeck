@@ -23,6 +23,7 @@ import { host, isDesktopHost } from '@/services/host.js'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { vaultErrorText } from '@/components/vault/vaultTree.js'
+import { showDialog } from '@/utils/dialog.js'
 
 export default {
   name: 'VaultLocationSetting',
@@ -52,12 +53,19 @@ export default {
     onReset() {
       return this.apply('')
     },
-    async apply(path) {
+    async apply(path, confirmed = false) {
       this.busy = true
       try {
-        this.info = await setVaultLocation(path)
+        this.info = await setVaultLocation(path, confirmed)
         uni.showToast({ title: this.$t('vault.settingsSaved'), icon: 'none' })
       } catch (e) {
+        if (e && e.data && e.data.error === 'confirm_non_empty' && !confirmed) {
+          // 已有内容的文件夹（例如现成的 Obsidian vault）：原样接管，不移动文件，但先让用户确认
+          this.busy = false
+          const r = await showDialog({ title: this.$t('vault.settingsTitle'), content: this.$t('vault.confirmAdoptFolder', { path }) })
+          if (r && r.confirm) await this.apply(path, true)
+          return
+        }
         uni.showToast({ title: vaultErrorText(e, this.$t), icon: 'none' })
       } finally {
         this.busy = false

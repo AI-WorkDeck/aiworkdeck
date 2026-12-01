@@ -61,4 +61,10 @@ export default {
   errForbidden: 'U hebt geen toegang tot dit bestand',
   errUnavailable: 'De kennisbank is alleen beschikbaar in de desktop-app',
   errGeneric: 'Er is iets misgegaan. Probeer het opnieuw.',
+  readOnlyNotUtf8: 'Deze notitie is niet UTF-8-gecodeerd en is daarom alleen-lezen. Sla haar op als UTF-8 om haar hier te bewerken.',
+  tooLarge: 'De kennisbank bevat te veel bestanden. Alleen de eerste 50.000 worden geïndexeerd.',
+  linksSkipped: 'De links in {count} notities zijn niet bijgewerkt omdat ze niet UTF-8-gecodeerd zijn',
+  confirmAdoptFolder: '"{path}" bevat al bestanden. De kennisbank gebruikt ze zoals ze zijn en verplaatst of wijzigt ze niet. Doorgaan?',
+  errNotUtf8: 'Deze notitie is niet UTF-8-gecodeerd, dus wijzigingen kunnen niet worden opgeslagen',
+  errForbiddenLocation: 'De kennisbank kan niet in een systeemmap, je persoonlijke map of de prullenbak worden geplaatst',
 }

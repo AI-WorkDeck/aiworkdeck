@@ -41,6 +41,9 @@ const ERROR_KEYS = {
   not_directory: 'vault.errNotDirectory',
   forbidden: 'vault.errForbidden',
   unavailable: 'vault.errUnavailable',
+  not_utf8: 'vault.errNotUtf8',
+  forbidden_location: 'vault.errForbiddenLocation',
+  invalid_request: 'vault.errGeneric',
 }
 
 /** 后端机器码 → 本地化文案；未知码回落到通用失败。 */

@@ -61,4 +61,10 @@ export default {
   errForbidden: '沒有權限讀取這個檔案',
   errUnavailable: '知識庫只在桌面版可用',
   errGeneric: '操作失敗，請重試',
+  readOnlyNotUtf8: '這篇筆記不是 UTF-8 編碼，只能檢視。以 UTF-8 另存後即可在這裡編輯。',
+  tooLarge: '知識庫檔案過多，只索引了前 50000 個檔案。',
+  linksSkipped: '有 {count} 篇筆記不是 UTF-8 編碼，其中的連結未自動更新',
+  confirmAdoptFolder: '「{path}」裡已有檔案。知識庫會直接使用這些檔案，不會移動或修改它們。繼續？',
+  errNotUtf8: '這篇筆記不是 UTF-8 編碼，無法儲存修改',
+  errForbiddenLocation: '不能把知識庫放在系統資料夾、主資料夾或資源回收筒',
 }

@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Sie haben keinen Zugriff auf diese Datei',
   errUnavailable: 'Die Wissensdatenbank ist nur in der Desktop-App verfügbar',
   errGeneric: 'Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.',
+  readOnlyNotUtf8: 'Diese Notiz ist nicht UTF-8-codiert und daher schreibgeschützt. Speichern Sie sie als UTF-8, um sie hier zu bearbeiten.',
+  tooLarge: 'Die Wissensdatenbank enthält zu viele Dateien. Nur die ersten 50.000 werden indiziert.',
+  linksSkipped: 'Die Links in {count} Notizen wurden nicht aktualisiert, da sie nicht UTF-8-codiert sind',
+  confirmAdoptFolder: '„{path}“ enthält bereits Dateien. Die Wissensdatenbank verwendet sie unverändert und verschiebt oder ändert sie nicht. Fortfahren?',
+  errNotUtf8: 'Diese Notiz ist nicht UTF-8-codiert, daher können Änderungen nicht gespeichert werden',
+  errForbiddenLocation: 'Die Wissensdatenbank kann nicht in einem Systemordner, Ihrem Benutzerordner oder dem Papierkorb abgelegt werden',
 }

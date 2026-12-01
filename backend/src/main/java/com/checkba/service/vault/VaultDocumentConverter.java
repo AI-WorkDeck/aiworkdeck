@@ -5,6 +5,7 @@ package com.checkba.service.vault;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.DocumentTextService;
+import com.checkba.service.DocxPendingRevisionText;
 import com.checkba.service.ai.PdfEditService;
 import com.checkba.service.ai.context.FileContentExtractorService;
 import com.checkba.storage.StorageServiceFactory;
@@ -49,7 +50,7 @@ public class VaultDocumentConverter {
             documentText.extractText(file); // 同一道恢复包/敏感件闸门：不允许时这里抛出
             Resource res = storage.getStorageService().load(file.getFilePath());
             try (InputStream in = res.getInputStream()) {
-                return docxToMarkdown(in);
+                return docxToMarkdown(in.readAllBytes());
             }
         }
         if (name.endsWith(".pdf")) {
@@ -68,9 +69,14 @@ public class VaultDocumentConverter {
         return documentText.extractText(file);
     }
 
-    static String docxToMarkdown(InputStream in) throws IOException {
+    /**
+     * docx → Markdown。待处理修订先经 {@link DocxPendingRevisionText#render} 改写成标记、再按「接受修订后」取文
+     * （否则「7 → 15」会被读成「715」），与 AI 读文档同一口径。
+     */
+    static String docxToMarkdown(byte[] docx) throws IOException {
         StringBuilder md = new StringBuilder();
-        try (XWPFDocument doc = new XWPFDocument(in)) {
+        byte[] rendered = DocxPendingRevisionText.render(docx);
+        try (XWPFDocument doc = new XWPFDocument(new java.io.ByteArrayInputStream(rendered))) {
             for (IBodyElement el : doc.getBodyElements()) {
                 if (el instanceof XWPFParagraph p) {
                     appendParagraph(md, p);
@@ -79,7 +85,7 @@ public class VaultDocumentConverter {
                 }
             }
         }
-        return md.toString().replaceAll("\n{3,}", "\n\n").trim() + "\n";
+        return DocxPendingRevisionText.stripMarkers(md.toString()).replaceAll("\n{3,}", "\n\n").trim() + "\n";
     }
 
     private static void appendParagraph(StringBuilder md, XWPFParagraph p) {
@@ -90,7 +96,7 @@ public class VaultDocumentConverter {
         }
         int level = headingLevel(p);
         if (level > 0) {
-            md.append("#".repeat(level)).append(' ').append(text.replaceAll("\\*\\*|\\*", "")).append("\n\n");
+            md.append("#".repeat(level)).append(' ').append(escapeInline(plain(p.getRuns()).trim())).append("\n\n");
             return;
         }
         if (p.getNumID() != null) {
@@ -100,7 +106,36 @@ public class VaultDocumentConverter {
             md.append("  ".repeat(Math.max(0, ilvl))).append(marker).append(' ').append(text).append('\n');
             return;
         }
-        md.append(text).append("\n\n");
+        md.append(escapeLineStart(text)).append("\n\n");
+    }
+
+    private static final String INLINE_SPECIALS = "\\`*_[]<>|";
+
+    /** 正文里会被当成 Markdown 语法的字符加反斜杠：文书里的 [[、*、_ 不能变成链接或强调。 */
+    static String escapeInline(String t) {
+        StringBuilder sb = new StringBuilder(t.length() + 8);
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (INLINE_SPECIALS.indexOf(c) >= 0) sb.append('\\');
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    /** 行首会变成标题/引用/列表的写法（# > - + 1.）前加反斜杠。 */
+    static String escapeLineStart(String t) {
+        if (t.matches("(?s)^(#{1,6}\\s|>|[-+]\\s|\\d+[.)]\\s).*")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)([.)])").matcher(t);
+            if (m.find()) return m.group(1) + "\\" + t.substring(m.group(1).length());
+            return "\\" + t;
+        }
+        return t;
+    }
+
+    private static String plain(List<XWPFRun> runs) {
+        StringBuilder sb = new StringBuilder();
+        for (XWPFRun r : runs) if (r.text() != null) sb.append(r.text());
+        return sb.toString().replace("\t", " ");
     }
 
     /** 标题级别：Heading N / 标题 N 样式，或段落大纲级别。 */
@@ -154,11 +189,11 @@ public class VaultDocumentConverter {
         group.setLength(0);
         String core = t.strip();
         if (mark.isEmpty() || core.isEmpty()) {
-            sb.append(t);
+            sb.append(escapeInline(t));
             return;
         }
         int at = t.indexOf(core);
-        sb.append(t, 0, at).append(mark).append(core).append(mark).append(t.substring(at + core.length()));
+        sb.append(t, 0, at).append(mark).append(escapeInline(core)).append(mark).append(t.substring(at + core.length()));
     }
 
     private static void appendTable(StringBuilder md, XWPFTable t) {
@@ -173,7 +208,7 @@ public class VaultDocumentConverter {
             md.append('|');
             for (int c = 0; c < cols; c++) {
                 String text = c < cells.size() ? cells.get(c).getText() : "";
-                md.append(' ').append(text.replace("|", "\\|").replaceAll("\\s*\\n\\s*", "<br>").trim()).append(" |");
+                md.append(' ').append(escapeInline(text).replaceAll("\\s*\\n\\s*", "<br>").trim()).append(" |");
             }
             md.append('\n');
             if (i == 0) md.append("|").append(" --- |".repeat(cols)).append('\n');

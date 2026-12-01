@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Você não tem acesso a este arquivo',
   errUnavailable: 'A base de conhecimento está disponível apenas no aplicativo para desktop',
   errGeneric: 'Algo deu errado. Tente novamente.',
+  readOnlyNotUtf8: 'Esta nota não está codificada em UTF-8, por isso é somente leitura. Salve-a como UTF-8 para editá-la aqui.',
+  tooLarge: 'A base de conhecimento tem arquivos demais. Apenas os primeiros 50.000 são indexados.',
+  linksSkipped: 'Os links de {count} notas não foram atualizados porque elas não estão codificadas em UTF-8',
+  confirmAdoptFolder: '"{path}" já contém arquivos. A base de conhecimento vai usá-los como estão e não vai movê-los nem alterá-los. Continuar?',
+  errNotUtf8: 'Esta nota não está codificada em UTF-8, portanto não é possível salvar as alterações',
+  errForbiddenLocation: 'A base de conhecimento não pode ficar em uma pasta do sistema, na sua pasta pessoal ou na Lixeira',
 }

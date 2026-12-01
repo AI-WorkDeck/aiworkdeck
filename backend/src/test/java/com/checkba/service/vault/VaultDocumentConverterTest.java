@@ -9,7 +9,6 @@ import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -38,9 +37,35 @@ class VaultDocumentConverterTest {
             t.getRow(1).getCell(1).setText("800");
             doc.write(out);
         }
-        String md = VaultDocumentConverter.docxToMarkdown(new ByteArrayInputStream(out.toByteArray()));
+        String md = VaultDocumentConverter.docxToMarkdown(out.toByteArray());
         assertTrue(md.startsWith("## 第二条 交付\n"), md);
         assertTrue(md.contains("应于 **2026 年 3 月** 前交付。"), md);
         assertTrue(md.contains("| 项目 | 金额 |\n| --- | --- |\n| 货款\\|尾款 | 800 |"), md);
+    }
+
+    @Test
+    void trackedChangesUseAcceptedTextAndMarkdownSpecialsAreEscaped() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XWPFDocument doc = new XWPFDocument()) {
+            XWPFParagraph p = doc.createParagraph();
+            p.createRun().setText("验收期限 ");
+            var del = p.getCTP().addNewDel();
+            del.setId(java.math.BigInteger.ONE);
+            del.setAuthor("A");
+            del.addNewR().addNewDelText().setStringValue("7");
+            var ins = p.getCTP().addNewIns();
+            ins.setId(java.math.BigInteger.TWO);
+            ins.setAuthor("A");
+            ins.addNewR().addNewT().setStringValue("15");
+            p.getCTP().addNewR().addNewT().setStringValue(" 日");
+            doc.createParagraph().createRun().setText("# 不是标题，见 [[附件]] 与 *注*");
+            doc.createParagraph().createRun().setText("1. 不是列表");
+            doc.write(out);
+        }
+        String md = VaultDocumentConverter.docxToMarkdown(out.toByteArray());
+        assertTrue(md.contains("验收期限 15 日"), md);
+        assertFalse(md.contains("715"), md);
+        assertTrue(md.contains("\\# 不是标题，见 \\[\\[附件\\]\\] 与 \\*注\\*"), md);
+        assertTrue(md.contains("1\\. 不是列表"), md);
     }
 }

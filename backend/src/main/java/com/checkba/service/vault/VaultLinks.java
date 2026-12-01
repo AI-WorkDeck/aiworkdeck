@@ -22,15 +22,18 @@ public final class VaultLinks {
 
     private VaultLinks() {}
 
-    /** 一条 wiki 链接在原文中的位置与组成。target 不含 #heading / |alias。 */
-    public record WikiLink(int start, int end, boolean embed, String target, String heading, String alias) {
-        /** 改写成指向 newTarget 的同形链接（保留 !、#标题、|别名）。 */
+    /**
+     * 一条 wiki 链接在原文中的位置与组成。target 不含 #heading / |alias。
+     * aliasSep 是原文里的别名分隔符：表格里 Obsidian 写成 {@code \|}（转义竖线），改写时原样保留。
+     */
+    public record WikiLink(int start, int end, boolean embed, String target, String heading, String alias, String aliasSep) {
+        /** 改写成指向 newTarget 的同形链接（保留 !、#标题、|别名及其分隔符）。 */
         String withTarget(String newTarget) {
             StringBuilder sb = new StringBuilder();
             if (embed) sb.append('!');
             sb.append("[[").append(newTarget);
             if (heading != null) sb.append('#').append(heading);
-            if (alias != null) sb.append('|').append(alias);
+            if (alias != null) sb.append(aliasSep).append(alias);
             return sb.append("]]").toString();
         }
     }
@@ -39,19 +42,28 @@ public final class VaultLinks {
     // Obsidian 标签：# 前是行首或空白；字符为字母/数字/_/-//；不能全是数字。
     private static final Pattern TAG = Pattern.compile("(?<![^\\s(])#([\\p{L}\\p{N}_/\\-]+)");
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})");
+    private static final Pattern LIST_ITEM = Pattern.compile("^\\s*([-*+]|\\d+[.)])\\s");
 
-    /** 解析正文中的 wiki 链接（跳过 front-matter 与代码）。 */
+    /**
+     * 解析 wiki 链接：正文与 front-matter 属性里的都算（Obsidian 1.4+ 的属性链接，如 {@code related: "[[Note]]"}），
+     * 围栏代码、缩进代码块、行内代码里的不算。
+     */
     public static List<WikiLink> parseLinks(String text) {
         List<WikiLink> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
-        String masked = maskNonProse(text);
+        String masked = maskNonProse(text, false);
         Matcher m = WIKI.matcher(masked);
         while (m.find()) {
             String inner = text.substring(m.start(2), m.end(2));
             String alias = null;
+            String sep = "|";
             int bar = inner.indexOf('|');
             if (bar >= 0) {
                 alias = inner.substring(bar + 1);
+                if (bar > 0 && inner.charAt(bar - 1) == '\\') {
+                    sep = "\\|";
+                    bar--;
+                }
                 inner = inner.substring(0, bar);
             }
             String heading = null;
@@ -63,7 +75,7 @@ public final class VaultLinks {
             String target = inner.trim();
             // [[#标题]] 是本页内链接，不指向别的文件。
             if (target.isEmpty()) continue;
-            out.add(new WikiLink(m.start(), m.end(), !m.group(1).isEmpty(), target, heading, alias));
+            out.add(new WikiLink(m.start(), m.end(), !m.group(1).isEmpty(), target, heading, alias, sep));
         }
         return out;
     }
@@ -73,7 +85,7 @@ public final class VaultLinks {
         Set<String> tags = new LinkedHashSet<>();
         if (text == null || text.isEmpty()) return new ArrayList<>();
         tags.addAll(frontMatterTags(text));
-        Matcher m = TAG.matcher(maskNonProse(text));
+        Matcher m = TAG.matcher(maskNonProse(text, true));
         while (m.find()) {
             String t = m.group(1);
             if (t.chars().allMatch(Character::isDigit)) continue;
@@ -152,23 +164,36 @@ public final class VaultLinks {
      * 把 front-matter、围栏代码块与行内代码替换成等长空格，保证偏移量不变。
      * 换行保留，便于行级规则（标签、围栏）继续工作。
      */
-    static String maskNonProse(String text) {
+    static String maskNonProse(String text, boolean maskFrontMatter) {
         char[] c = text.toCharArray();
         int fm = frontMatterLength(text);
-        blank(c, 0, fm);
+        if (maskFrontMatter) blank(c, 0, fm);
         int pos = fm;
         String fence = null;
         int fenceStart = -1;
+        boolean prevBlank = true;
+        boolean inIndentedCode = false;
+        boolean inList = false;
         while (pos < text.length()) {
             int nl = text.indexOf('\n', pos);
             int lineEnd = nl < 0 ? text.length() : nl;
             String line = text.substring(pos, lineEnd);
             Matcher fm2 = FENCE.matcher(line);
+            boolean blankLine = line.isBlank();
             if (fence == null) {
-                if (fm2.find()) {
+                // CommonMark 缩进代码块：4 个空格或制表符开头、前面是空行（不能打断段落），列表里的缩进是列表内容
+                boolean indented = line.startsWith("    ") || line.startsWith("\t");
+                if (!blankLine && indented && !inList && (prevBlank || inIndentedCode)) {
+                    inIndentedCode = true;
+                    blank(c, pos, lineEnd);
+                } else if (fm2.find()) {
+                    inIndentedCode = false;
                     fence = fm2.group(1);
                     fenceStart = pos;
                 } else {
+                    if (!blankLine) inIndentedCode = false;
+                    if (LIST_ITEM.matcher(line).find()) inList = true;
+                    else if (!blankLine && !indented) inList = false;
                     maskInlineCode(c, pos, lineEnd);
                 }
             } else if (fm2.find() && fm2.group(1).charAt(0) == fence.charAt(0)
@@ -176,6 +201,7 @@ public final class VaultLinks {
                 blank(c, fenceStart, lineEnd);
                 fence = null;
             }
+            prevBlank = blankLine;
             if (nl < 0) break;
             pos = nl + 1;
         }

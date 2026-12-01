@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Vous n’avez pas accès à ce fichier',
   errUnavailable: 'La base de connaissances n’est disponible que dans l’application de bureau',
   errGeneric: 'Une erreur s’est produite. Veuillez réessayer.',
+  readOnlyNotUtf8: 'Cette note n’est pas encodée en UTF-8 ; elle est donc en lecture seule. Enregistrez-la en UTF-8 pour la modifier ici.',
+  tooLarge: 'La base de connaissances contient trop de fichiers. Seuls les 50 000 premiers sont indexés.',
+  linksSkipped: 'Les liens de {count} notes n’ont pas été mis à jour car elles ne sont pas encodées en UTF-8',
+  confirmAdoptFolder: '« {path} » contient déjà des fichiers. La base de connaissances les utilisera tels quels, sans les déplacer ni les modifier. Continuer ?',
+  errNotUtf8: 'Cette note n’est pas encodée en UTF-8 ; les modifications ne peuvent donc pas être enregistrées',
+  errForbiddenLocation: 'La base de connaissances ne peut pas être placée dans un dossier système, votre dossier personnel ou la corbeille',
 }

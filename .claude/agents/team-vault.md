@@ -26,9 +26,14 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 ## 契约
 
 - **位置**：`SystemSettingService` 键 `vault.path.<scope>`（空=默认）；`vault.scope` 缓存 `<scopeKey>\n<团队名>`。scope 为 `team:<id>` 或 `personal`，只在 `GET /api/vault/info?refresh=true` 经既有 `AccountService.fetchTeam()` 刷新，失败沿用缓存。默认 `${user.home}/AI WorkDeck Vault/<团队名|Personal>`——桌面端给后端 `-Duser.home=<AWD_HOME>`，隔离自动成立。
-- **版本号** = 文件 mtime 毫秒。`PUT /note` 带 `expectedRevision`，不一致回 409 `conflict`（含当前 `revision`；文件已删时为 0），前端给「载入磁盘版本 / 保留我的修改」。
+- **版本号** = 文件字节的 SHA-256（不用 mtime：exFAT/SMB 只有 2 秒精度）。已存在的文件必须带 `expectedRevision` 才能写（不带 = 409，禁止盲写）；大小写不同的同名文件视为同一个（`caseVariant`）。冲突回 409 `conflict`（`revision`，文件已删时 `exists:false`），前端给「载入磁盘版本 / 保留我的修改」。
+- **前端适配器**：每篇笔记一个 `vaultNoteAdapter`，路径与版本在创建时绑定；`PlainTextEditor` 在 mounted 里把 `vault` prop 存成 `_vault`。卸载兜底保存因此永远写回它自己那篇；「载入磁盘版本」先 `discard()` 旧适配器。编辑器经 `registerVaultEditor` 登记到 `_plainTextRefs.vault`，切项目/退出登录/退出应用随 `flushDirtyEditors` 落盘。
+- **编码**：只改写严格 UTF-8 的笔记（保留 BOM）；GBK 等非 UTF-8 笔记只读（`readOnly`/`not_utf8`），重命名改链接时跳过并在 `skipped` 里报告。
+- **位置护栏**：拒绝文件系统根、主目录本身及其上级、`~/Library`、`~/.Trash`、`~/.aiworkdeck`、`/System`、`/Library` 等（按 realpath、大小写不敏感比较）；非空文件夹要 `confirmed:true`（前端先确认）；vault 的 `.trash` 不得解析到系统废纸篓。
+- **大 vault**：索引按有序集合做前缀删除；`tree()` 结果缓存到下次变化；超过上限 `Info.truncated=true`，前端提示。
 - **不碰 Obsidian 配置**：`.obsidian/`、`.trash/`、`.git/` 及任何 `.` 开头条目不列出、不读写、不触发事件；自身临时文件也以 `.` 开头。
 - **文件名**：拒绝 `# ^ [ ] |`（会打断 Obsidian 链接）；自动命名（存入知识库）把它们换成空格，重名加「 1」「 2」。
+- **链接**：正文与 front-matter 属性里的都算（Obsidian 1.4+ properties），围栏/缩进代码块/行内代码里的不算；表格里的 `[[A\\|别名]]` 改写时保留转义竖线。键一律 NFC。
 - **链接解析**（对齐 Obsidian）：大小写不敏感；无扩展名补 `.md`；含 `/` 按路径后缀；多处同名依次取 根相对路径完全一致 → 与源同文件夹 → 层级最浅 → 字典序。生成链接用最短唯一形式。
 - **监听**：`io.methvin` DirectoryWatcher + `FileHasher.LAST_MODIFIED_TIME`（不读穿 iCloud 占位文件，同 `LocalRootWatchService`），300 ms 防抖，按路径增量更新索引；OVERFLOW 全量重建。vault 首次被访问时才打开（不在启动时为没用过的人建文件夹）。
 - 无出站请求；无 AI 工具（A3）；无同步（A2）。

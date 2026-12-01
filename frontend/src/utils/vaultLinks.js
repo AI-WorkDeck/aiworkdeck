@@ -14,7 +14,11 @@ export function parseWikiInner(inner) {
   let rest = String(inner || '')
   let alias = null
   const bar = rest.indexOf('|')
-  if (bar >= 0) { alias = rest.slice(bar + 1); rest = rest.slice(0, bar) }
+  if (bar >= 0) {
+    alias = rest.slice(bar + 1)
+    // 表格里 Obsidian 把别名分隔符写成 \|（转义竖线）
+    rest = rest.slice(0, bar > 0 && rest[bar - 1] === '\\' ? bar - 1 : bar)
+  }
   let heading = null
   const hash = rest.indexOf('#')
   if (hash >= 0) { heading = rest.slice(hash + 1); rest = rest.slice(0, hash) }

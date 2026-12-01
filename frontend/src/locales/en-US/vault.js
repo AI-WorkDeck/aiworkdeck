@@ -61,4 +61,10 @@ export default {
   errForbidden: 'You do not have access to this file',
   errUnavailable: 'The vault is only available in the desktop app',
   errGeneric: 'Something went wrong. Please try again.',
+  readOnlyNotUtf8: 'This note is not UTF-8 encoded, so it is read-only. Save it as UTF-8 to edit it here.',
+  tooLarge: 'The vault has too many files. Only the first 50,000 are indexed.',
+  linksSkipped: 'Links in {count} notes were not updated because they are not UTF-8 encoded',
+  confirmAdoptFolder: '"{path}" already contains files. The vault will use them as they are and will not move or change them. Continue?',
+  errNotUtf8: 'This note is not UTF-8 encoded, so changes cannot be saved',
+  errForbiddenLocation: 'The vault cannot be placed in a system folder, your home folder, or the Trash',
 }

@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Non hai accesso a questo file',
   errUnavailable: 'La base di conoscenza è disponibile solo nell’app desktop',
   errGeneric: 'Qualcosa è andato storto. Riprova.',
+  readOnlyNotUtf8: 'Questa nota non è codificata in UTF-8, quindi è di sola lettura. Salvala come UTF-8 per modificarla qui.',
+  tooLarge: 'La base di conoscenza contiene troppi file. Vengono indicizzati solo i primi 50.000.',
+  linksSkipped: 'I link in {count} note non sono stati aggiornati perché non sono codificate in UTF-8',
+  confirmAdoptFolder: '"{path}" contiene già dei file. La base di conoscenza li userà così come sono e non li sposterà né li modificherà. Continuare?',
+  errNotUtf8: 'Questa nota non è codificata in UTF-8, quindi non è possibile salvare le modifiche',
+  errForbiddenLocation: 'La base di conoscenza non può essere collocata in una cartella di sistema, nella cartella Home o nel Cestino',
 }

@@ -47,6 +47,9 @@
           </view>
         </template>
       </scroll-view>
+      <view v-if="info && info.truncated" class="vault-foot vault-warn">
+        <text>{{ $t('vault.tooLarge') }}</text>
+      </view>
       <view v-if="info" class="vault-foot" :title="info.path">
         <text class="vault-foot-path">{{ info.path }}</text>
       </view>
@@ -58,12 +61,15 @@
         <view class="vault-link-btn" role="button" @tap="loadTheirs">{{ $t('vault.loadDisk') }}</view>
         <view class="vault-link-btn" role="button" @tap="keepMine">{{ $t('vault.keepMine') }}</view>
       </view>
+      <view v-if="readOnlyReason" class="vault-banner">
+        <text>{{ $t('vault.readOnlyNotUtf8') }}</text>
+      </view>
       <PlainTextEditor
-        v-if="openPath"
+        v-if="openPath && noteAdapter"
         :key="editorKey"
-        ref="editor"
+        :ref="setEditorRef"
         :file="editorFile"
-        :vault="adapter"
+        :vault="noteAdapter"
       />
       <view v-else class="vault-placeholder">
         <text class="vault-placeholder-title">{{ $t('vault.placeholderTitle') }}</text>
@@ -103,10 +109,13 @@ import {
   subscribeVaultEvents,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
+import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 
 export default {
   name: 'VaultWorkspace',
   components: { PlainTextEditor },
+  // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
+  inject: { registerVaultEditor: { default: null } },
   props: {
     // 从外部（存入 vault 后「打开」）要求打开的笔记；变化即打开
     navigationTarget: { type: Object, default: null },
@@ -123,7 +132,8 @@ export default {
       searchHits: [],
       openPath: '',
       editorKey: 0,
-      revision: null,
+      noteAdapter: null,
+      readOnlyReason: null,
       noteLinks: [],
       backlinks: [],
       banner: '',
@@ -150,13 +160,12 @@ export default {
     },
   },
   created() {
-    // 适配器只建一次：PlainTextEditor 通过它存取，不碰项目文件接口
+    // 每篇笔记一个适配器（makeAdapter），这里只建共用的编辑器扩展与预览渲染
     const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
     md.use(wikiLinkPlugin, { rawUrl: (target) => this.embedUrl(target) })
     this._embedCache = {}
-    this.adapter = {
-      load: () => this.loadOpenNote(),
-      save: (text) => this.saveOpenNote(text),
+    this._editor = null
+    this._extras = {
       extensions: vaultEditorExtensions({
         suggest: (q) => suggestVaultLinks(q),
         open: (target) => this.openLink(target),
@@ -177,6 +186,7 @@ export default {
     if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
   },
   beforeUnmount() {
+    if (this.registerVaultEditor) this.registerVaultEditor(null)
     if (this._unsubscribe) this._unsubscribe()
     clearTimeout(this._searchTimer)
     clearTimeout(this._treeTimer)
@@ -217,50 +227,55 @@ export default {
       }
     },
 
+    setEditorRef(el) {
+      this._editor = el || null
+      if (this.registerVaultEditor) this.registerVaultEditor(this._editor)
+    },
+
+    makeAdapter(path) {
+      return createVaultNoteAdapter(path, {
+        read: readVaultNote,
+        write: writeVaultNote,
+        onLoaded: (p, note) => {
+          if (p !== this.openPath) return
+          this.noteLinks = note.links || []
+          this.readOnlyReason = note.readOnlyReason || null
+        },
+        onConflict: (p, e) => {
+          if (p === this.openPath) this.banner = e.data && e.data.exists === false ? 'deleted' : 'conflict'
+        },
+      }, this._extras)
+    },
+
     async openNote(path) {
       if (!path) return
       if (path === this.openPath) return
-      const editor = this.$refs.editor
+      // 先让当前编辑器把它自己那篇存完（适配器绑定了自己的路径与版本，不会写进下一篇）
+      const editor = this._editor
       if (editor && editor.flushSave) await editor.flushSave()
+      this.showNote(path)
+    },
+
+    showNote(path) {
       this.openPath = path
       this.banner = ''
+      this.readOnlyReason = null
+      this.noteAdapter = this.makeAdapter(path)
       this.editorKey++
       this.loadBacklinks()
     },
 
-    async loadOpenNote() {
-      const note = await readVaultNote(this.openPath)
-      this.revision = note.revision
-      this.noteLinks = note.links || []
-      return note.content
-    },
-
-    async saveOpenNote(text) {
-      const path = this.openPath
-      try {
-        const r = await writeVaultNote(path, text, this.revision)
-        if (path === this.openPath) this.revision = r.revision
-      } catch (e) {
-        if (e && e.data && e.data.error === 'conflict') {
-          this.banner = e.data.revision ? 'conflict' : 'deleted'
-          const err = new Error('conflict')
-          err.conflict = true
-          throw err
-        }
-        throw e
-      }
-    },
-
     async loadTheirs() {
-      this.banner = ''
-      this.editorKey++
+      // 放弃本地修改：旧适配器作废，卸载兜底保存不会把旧内容写回去
+      if (this.noteAdapter) this.noteAdapter.discard()
+      this.showNote(this.openPath)
     },
     async keepMine() {
-      const editor = this.$refs.editor
-      if (!editor) return
+      const editor = this._editor
+      if (!editor || !this.noteAdapter) return
       try {
         const note = await readVaultNote(this.openPath).catch(() => null)
-        this.revision = note ? note.revision : null
+        this.noteAdapter.revision = note ? note.revision : null
         this.banner = ''
         await editor.save()
       } catch (e) {
@@ -317,7 +332,7 @@ export default {
         resolveVaultLink(target, this.openPath).then((r) => {
           if (r && r.path) {
             this._embedCache[target] = r.path
-            const editor = this.$refs.editor
+            const editor = this._editor
             if (editor && editor.previewMode) editor.renderPreview()
           }
         }).catch(() => {})
@@ -328,6 +343,7 @@ export default {
     async onVaultEvent(event, data) {
       if (event === 'vault_reset') {
         this.openPath = ''
+        this.noteAdapter = null
         this._embedCache = {}
         await this.reloadAll()
         return
@@ -335,17 +351,19 @@ export default {
       if (event !== 'vault_changed') return
       // 树防抖刷新；当前笔记被外部（Obsidian）改了：本地无未保存内容就就地换新，有则提示
       clearTimeout(this._treeTimer)
-      this._treeTimer = setTimeout(() => this.refreshTree(), 150)
+      this._treeTimer = setTimeout(() => this.refreshTree(), 400)
       this._embedCache = {}
       const paths = (data && data.paths) || []
       if (this.openPath && (paths.length === 0 || paths.includes(this.openPath))) {
-        const editor = this.$refs.editor
+        const editor = this._editor
+        const adapter = this.noteAdapter
         const note = await this.refreshOpenNoteLinks()
+        if (!adapter || adapter.path !== this.openPath) return
         if (!note) {
           if (!this.entries.some((e) => e.path === this.openPath)) this.banner = 'deleted'
-        } else if (note.revision !== this.revision) {
+        } else if (note.revision !== adapter.revision) {
           if (editor && !editor.dirty && !editor.saving) {
-            this.revision = note.revision
+            adapter.revision = note.revision
             editor.applyRemoteText(note.content)
           } else {
             this.banner = 'conflict'
@@ -411,19 +429,20 @@ export default {
       const newName = row.dir || !this.isNote(row.path) ? name : noteFileName(name)
       const to = parent + newName
       try {
-        const editor = this.$refs.editor
+        const editor = this._editor
         if (editor && editor.flushSave) await editor.flushSave()
         const r = await renameVaultEntry(row.path, to, true)
         const updated = (r && r.updated) || []
         if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) {
-          this.openPath = to + this.openPath.slice(row.path.length)
-          this.editorKey++
+          this.showNote(to + this.openPath.slice(row.path.length))
         } else if (updated.includes(this.openPath)) {
-          this.editorKey++
+          this.showNote(this.openPath)
         }
         await this.refreshTree()
         this.loadBacklinks()
-        if (updated.length) uni.showToast({ title: this.$t('vault.linksUpdated', { count: updated.length }), icon: 'none' })
+        const skipped = (r && r.skipped) || []
+        if (skipped.length) uni.showToast({ title: this.$t('vault.linksSkipped', { count: skipped.length }), icon: 'none' })
+        else if (updated.length) uni.showToast({ title: this.$t('vault.linksUpdated', { count: updated.length }), icon: 'none' })
       } catch (e) {
         this.toast(e)
       }
@@ -437,7 +456,11 @@ export default {
       if (!r || !r.confirm) return
       try {
         await deleteVaultEntry(row.path)
-        if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) this.openPath = ''
+        if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) {
+          if (this.noteAdapter) this.noteAdapter.discard()
+          this.openPath = ''
+          this.noteAdapter = null
+        }
         await this.refreshTree()
       } catch (e) {
         this.toast(e)
@@ -465,6 +488,7 @@ export default {
 .vault-row:hover .vault-row-actions { display: flex; }
 .vault-row-act { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 11px; color: var(--awd-text-3); }
 .vault-foot { padding: 6px 8px; border-top: 1px solid var(--awd-border-subtle); }
+.vault-warn { color: var(--awd-warning-text); font-size: 11px; }
 .vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
 .vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-soft); color: var(--awd-warning-text); }

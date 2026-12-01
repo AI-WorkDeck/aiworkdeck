@@ -39,7 +39,26 @@ class VaultLinksTest {
                 + "~~~md\n[[Tilde]]\n~~~\n"
                 + "after [[B]]";
         List<String> targets = VaultLinks.parseLinks(text).stream().map(VaultLinks.WikiLink::target).toList();
-        assertEquals(List.of("A", "B"), targets);
+        // front-matter 属性里的链接算（Obsidian 1.4+），代码里的不算
+        assertEquals(List.of("FromYaml", "A", "B"), targets);
+    }
+
+    @Test
+    void indentedCodeBlocksAreNotLinksButListContinuationsAre() {
+        String text = "Para\n\n    [[InIndentedCode]]\n\tand [[TabCode]]\n\nText [[Real]]\n"
+                + "- item\n    continued [[InList]]\n";
+        List<String> targets = VaultLinks.parseLinks(text).stream().map(VaultLinks.WikiLink::target).toList();
+        assertEquals(List.of("Real", "InList"), targets);
+    }
+
+    @Test
+    void escapedPipeAliasInTablesKeepsItsEscape() {
+        String text = "| Client | Note |\n|---|---|\n| [[Acme\\|Acme Ltd]] | x |";
+        VaultLinks.WikiLink l = VaultLinks.parseLinks(text).get(0);
+        assertEquals("Acme", l.target());
+        assertEquals("Acme Ltd", l.alias());
+        assertEquals("| Client | Note |\n|---|---|\n| [[Acme Group\\|Acme Ltd]] | x |",
+                VaultLinks.rewrite(text, List.of(l), List.of("Acme Group")));
     }
 
     @Test
@@ -161,6 +180,19 @@ class VaultLinksTest {
     }
 
     @Test
+    void renameRewritesFrontMatterPropertiesTablesButNotIndentedCode() {
+        VaultLinkIndex before = new VaultLinkIndex();
+        before.put("Acme.md", "");
+        String src = "---\nclient: \"[[Acme]]\"\nrelated:\n  - \"[[Acme]]\"\n---\n"
+                + "| a | [[Acme\\|Acme Ltd]] |\n\n    [[Acme]] in code\n";
+        before.put("Src.md", src);
+        Map<String, String> moves = Map.of("Acme.md", "Acme Group.md");
+        String out = VaultLinkIndex.rewriteForMoves(src, "Src.md", before, before.withMoves(moves), moves);
+        assertEquals("---\nclient: \"[[Acme Group]]\"\nrelated:\n  - \"[[Acme Group]]\"\n---\n"
+                + "| a | [[Acme Group\\|Acme Ltd]] |\n\n    [[Acme]] in code\n", out);
+    }
+
+    @Test
     void renameWithoutInboundLinksLeavesTextUntouched() {
         VaultLinkIndex before = index("A.md", "B.md");
         Map<String, String> moves = Map.of("A.md", "A2.md");
@@ -172,5 +204,17 @@ class VaultLinksTest {
     void suggestPrefersNamePrefix() {
         VaultLinkIndex idx = index("Contracts/Lease.md", "Release notes.md", "img/lease.png");
         assertEquals(List.of("Contracts/Lease.md", "img/lease.png", "Release notes.md"), idx.suggest("lea", 10));
+    }
+
+    @Test
+    void folderRemovalIsProportionalToTheFolderNotTheVault() {
+        VaultLinkIndex idx = new VaultLinkIndex();
+        for (int i = 0; i < 50_000; i++) idx.put("big/f" + i + ".png", null);
+        for (int i = 0; i < 2_000; i++) idx.put("small" + i + "/x.png", null);
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 2_000; i++) idx.removeUnder("small" + i);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        assertEquals(50_000, idx.size());
+        assertTrue(ms < 1_000, "2000 folder removals in a 52k-file vault took " + ms + " ms");
     }
 }

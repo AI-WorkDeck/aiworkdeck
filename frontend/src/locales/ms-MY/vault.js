@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Anda tidak mempunyai akses kepada fail ini',
   errUnavailable: 'Pangkalan pengetahuan hanya tersedia dalam aplikasi desktop',
   errGeneric: 'Sesuatu telah berlaku. Sila cuba lagi.',
+  readOnlyNotUtf8: 'Nota ini tidak dikodkan dalam UTF-8, jadi ia hanya boleh dibaca. Simpan sebagai UTF-8 untuk mengeditnya di sini.',
+  tooLarge: 'Pangkalan pengetahuan mempunyai terlalu banyak fail. Hanya 50,000 fail pertama diindeks.',
+  linksSkipped: 'Pautan dalam {count} nota tidak dikemas kini kerana tidak dikodkan dalam UTF-8',
+  confirmAdoptFolder: '"{path}" sudah mengandungi fail. Pangkalan pengetahuan akan menggunakannya seperti sedia ada dan tidak akan mengalih atau mengubahnya. Teruskan?',
+  errNotUtf8: 'Nota ini tidak dikodkan dalam UTF-8, jadi perubahan tidak dapat disimpan',
+  errForbiddenLocation: 'Pangkalan pengetahuan tidak boleh diletakkan dalam folder sistem, folder utama anda atau Tong Sampah',
 }

@@ -61,4 +61,10 @@ export default {
   errForbidden: 'Anda tidak memiliki akses ke file ini',
   errUnavailable: 'Basis pengetahuan hanya tersedia di aplikasi desktop',
   errGeneric: 'Terjadi kesalahan. Silakan coba lagi.',
+  readOnlyNotUtf8: 'Catatan ini tidak berenkode UTF-8, jadi hanya bisa dibaca. Simpan sebagai UTF-8 untuk mengeditnya di sini.',
+  tooLarge: 'Basis pengetahuan memiliki terlalu banyak file. Hanya 50.000 file pertama yang diindeks.',
+  linksSkipped: 'Tautan di {count} catatan tidak diperbarui karena tidak berenkode UTF-8',
+  confirmAdoptFolder: '"{path}" sudah berisi file. Basis pengetahuan akan menggunakannya apa adanya dan tidak akan memindahkan atau mengubahnya. Lanjutkan?',
+  errNotUtf8: 'Catatan ini tidak berenkode UTF-8, sehingga perubahan tidak dapat disimpan',
+  errForbiddenLocation: 'Basis pengetahuan tidak dapat ditempatkan di folder sistem, folder beranda Anda, atau Tempat Sampah',
 }

@@ -68,6 +68,11 @@ public final class VaultPaths {
         return p;
     }
 
+    /** API 传进来的相对路径统一成 NFC，与索引键一致。 */
+    public static String nfc(String rel) {
+        return rel == null ? null : java.text.Normalizer.normalize(rel, java.text.Normalizer.Form.NFC);
+    }
+
     /** 磁盘路径 → vault 相对路径（/ 分隔）；不在根下或含隐藏段返回 null。 */
     public static String relativize(Path rootReal, Path abs) {
         if (abs == null) return null;
@@ -80,7 +85,8 @@ public final class VaultPaths {
             if (sb.length() > 0) sb.append('/');
             sb.append(s);
         }
-        return sb.toString();
+        // macOS 上别的程序可能用 NFD 写文件名（é = e + ◌́）；索引键一律 NFC，链接 [[é]] 才对得上
+        return java.text.Normalizer.normalize(sb.toString(), java.text.Normalizer.Form.NFC);
     }
 
     /** Obsidian 链接里有特殊含义、不能出现在文件名里的字符（# 标题、^ 块、[ ] 链接、| 别名）。 */

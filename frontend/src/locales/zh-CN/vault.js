@@ -62,4 +62,10 @@ export default {
   errForbidden: '没有权限读取这个文件',
   errUnavailable: '知识库只在桌面端可用',
   errGeneric: '操作失败，请重试',
+  readOnlyNotUtf8: '这篇笔记不是 UTF-8 编码，只能查看。用 UTF-8 另存后即可在这里编辑。',
+  tooLarge: '知识库文件过多，只索引了前 50000 个文件。',
+  linksSkipped: '有 {count} 篇笔记不是 UTF-8 编码，其中的链接未自动更新',
+  confirmAdoptFolder: '“{path}”里已有文件。知识库会直接使用这些文件，不会移动或修改它们。继续？',
+  errNotUtf8: '这篇笔记不是 UTF-8 编码，无法保存修改',
+  errForbiddenLocation: '不能把知识库放在系统文件夹、主文件夹或废纸篓',
 }

@@ -93,20 +93,128 @@ class VaultServiceTest {
     }
 
     @Test
-    void writeChecksExpectedRevision() throws Exception {
+    void writeChecksExpectedContentRevision() throws Exception {
         Path r = root();
         service.create("Note.md", "v1", false);
         VaultService.NoteView v = service.read("Note.md");
-        long rev = service.write("Note.md", "v2", v.revision());
+        String rev = service.write("Note.md", "v2", v.revision());
         assertEquals("v2", Files.readString(r.resolve("Note.md")));
-
-        // Obsidian 在此期间改了文件
+        // Obsidian 在同一秒内改了文件、mtime 不变（exFAT/SMB 2 秒精度）：按内容哈希仍能发现
+        java.nio.file.attribute.FileTime t = Files.getLastModifiedTime(r.resolve("Note.md"));
         Files.writeString(r.resolve("Note.md"), "from obsidian");
-        Files.setLastModifiedTime(r.resolve("Note.md"), java.nio.file.attribute.FileTime.fromMillis(rev + 5000));
+        Files.setLastModifiedTime(r.resolve("Note.md"), t);
         VaultService.ConflictException c = assertThrows(VaultService.ConflictException.class,
                 () -> service.write("Note.md", "v3", rev));
-        assertEquals(rev + 5000, c.currentRevision());
+        assertEquals(VaultService.hash("from obsidian".getBytes()), c.currentRevision());
         assertEquals("from obsidian", Files.readString(r.resolve("Note.md")));
+    }
+
+    @Test
+    void writeWithoutRevisionNeverOverwritesAnExistingFile() throws Exception {
+        Path r = root();
+        service.create("Acme.md", "original", false);
+        assertThrows(VaultService.ConflictException.class, () -> service.write("Acme.md", "blind", null));
+        // 大小写不敏感：acme.md 就是 Acme.md
+        assertThrows(VaultService.ConflictException.class, () -> service.write("acme.md", "blind", null));
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> service.create("acme.md", "x", false));
+        assertEquals("exists", e.code());
+        assertEquals("original", Files.readString(r.resolve("Acme.md")));
+        assertEquals(List.of("Acme.md"), service.tree().stream().map(VaultService.Entry::path).toList());
+        // 不存在的文件：不带版本即新建；带版本说明它曾存在、已被别处删掉 → 冲突
+        service.write("New.md", "fresh", null);
+        assertThrows(VaultService.ConflictException.class, () -> service.write("Gone.md", "x", "abc"));
+    }
+
+    @Test
+    void nonUtf8NotesAreReadOnlyAndNeverReencoded() throws Exception {
+        Path r = root();
+        byte[] gbk = "客户[[Acme]]备注".getBytes(java.nio.charset.Charset.forName("GBK"));
+        Files.write(r.resolve("Legacy.md"), gbk);
+        service.create("Acme.md", "", false);
+        waitLinked("Acme.md", "Legacy.md");
+        VaultService.NoteView v = service.read("Legacy.md");
+        assertTrue(v.readOnly());
+        assertEquals("not_utf8", v.readOnlyReason());
+        assertEquals("客户[[Acme]]备注", v.content());
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class,
+                () -> service.write("Legacy.md", "x", v.revision()));
+        assertEquals("not_utf8", e.code());
+        VaultService.RenameResult res = service.rename("Acme.md", "Acme Group.md", true);
+        assertEquals(List.of("Legacy.md"), res.skipped());
+        assertArrayEquals(gbk, Files.readAllBytes(r.resolve("Legacy.md")));
+    }
+
+    @Test
+    void bomIsPreservedOnSaveAndRename() throws Exception {
+        Path r = root();
+        service.create("Acme.md", "", false);
+        byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        Files.write(r.resolve("Ref.md"), concat(bom, "See [[Acme]]".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        waitLinked("Acme.md", "Ref.md");
+        service.rename("Acme.md", "Acme Group.md", true);
+        assertArrayEquals(concat(bom, "See [[Acme Group]]".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                Files.readAllBytes(r.resolve("Ref.md")));
+        VaultService.NoteView v = service.read("Ref.md");
+        assertFalse(v.content().startsWith("\uFEFF"));
+        service.write("Ref.md", "edited", v.revision());
+        assertArrayEquals(concat(bom, "edited".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                Files.readAllBytes(r.resolve("Ref.md")));
+    }
+
+    @Test
+    void dangerousLocationsAreRefusedAndNonEmptyNeedsConfirmation() throws Exception {
+        Path home = Path.of(System.getProperty("user.home"));
+        Files.createDirectories(home);
+        for (String bad : new String[]{"/", home.toString(), home.getParent().toString(), home.resolve("Library").toString(),
+                home.resolve("Library/Mobile Documents").toString(), home.resolve(".Trash").toString(), "/System/x", "/Library/x"}) {
+            VaultService.VaultException e = assertThrows(VaultService.VaultException.class, () -> service.setLocation(bad, true), bad);
+            assertEquals("forbidden_location", e.code(), bad);
+        }
+        Path existing = Files.createDirectories(tmp.resolve("Existing"));
+        Files.writeString(existing.resolve("a.md"), "x");
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class,
+                () -> service.setLocation(existing.toString(), false));
+        assertEquals("confirm_non_empty", e.code());
+        assertTrue(service.setLocation(existing.toString(), true).custom());
+        assertTrue(VaultService.isSystemTrash(home.resolve(".trash")));
+        assertFalse(VaultService.isSystemTrash(existing.resolve(".trash")));
+    }
+
+    @Test
+    void nfdFileNamesAreIndexedAsNfc() throws Exception {
+        Path r = root();
+        String nfd = java.text.Normalizer.normalize("Café.md", java.text.Normalizer.Form.NFD);
+        Files.writeString(r.resolve(nfd), "x");
+        Files.writeString(r.resolve("Ref.md"), "[[Café]]");
+        service.setLocation(r.toString(), true); // 重新打开 → 全量重建索引
+        assertEquals("Café.md", service.resolve("Café", "Ref.md"));
+        assertEquals(1, service.backlinks("Café.md").size());
+    }
+
+    @Test
+    void oversizedVaultIsReportedNotSilentlyTruncated() throws Exception {
+        Path r = root();
+        for (int i = 0; i < 5; i++) Files.writeString(r.resolve("n" + i + ".md"), "x");
+        service.setMaxFilesForTest(3);
+        service.setLocation(r.toString(), true);
+        assertTrue(service.info(false).truncated());
+    }
+
+    /** 等外部写入的 source 经监听进入链接索引（反向链接里出现）。 */
+    private void waitLinked(String target, String source) throws Exception {
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline) {
+            if (service.backlinks(target).stream().anyMatch(b -> b.source().equals(source))) return;
+            Thread.sleep(100);
+        }
+        fail("not indexed: " + source);
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] out = new byte[a.length + b.length];
+        System.arraycopy(a, 0, out, 0, a.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
     }
 
     @Test

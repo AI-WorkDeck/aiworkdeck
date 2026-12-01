@@ -223,6 +223,8 @@ export default {
     this._applyingRemote = false
     this._loadOk = false
     this._md = null
+    // vault 适配器在挂载时绑定：之后宿主换了 prop（切到别的笔记）也不影响本实例的保存目标
+    this._vault = this.vault
     this._reviewCompartment = null
     this._review = null        // createReviewExtensions 的返回（extensions + refresh）
     this._statsTimer = null
@@ -237,9 +239,9 @@ export default {
     // closeFile 的显式 flushSave 分支是主路径，这里兜住"切到别的标签"这种不经
     // closeFile 的卸载——v-if 单实例意味着切标签就是销毁。
     // 放弃修改在途时不兜底上传：服务端正在把文件写回基线，此时上传会把放弃静默撤销
-    if (this.vault && this.dirty && this._loadOk && this._view) {
+    if (this._vault && this.dirty && this._loadOk && this._view) {
       const content = this._view.state.doc.toString()
-      const vault = this.vault
+      const vault = this._vault
       const pending = this._inflight || Promise.resolve()
       pending.catch(() => {}).then(() => vault.save(content)).catch((e) => console.warn('[PlainTextEditor] vault unmount flush failed:', e))
     } else if (this.dirty && this._loadOk && this._view && !this._discarding) {
@@ -263,7 +265,7 @@ export default {
     // 按扩展名选语言包（dev-board#61 插件开发形态：js/json/html/css 补高亮）。
     // yml/yaml/txt 没有对应语言包，走纯文本，仍有行号/撤销/查找替换等通用能力。
     languageExtension() {
-      if (this.vault) return markdown()
+      if (this._vault) return markdown()
       const t = this.file && this.file.fileType ? String(this.file.fileType).toLowerCase() : ''
       if (t === 'md' || t === 'markdown') return markdown()
       if (t === 'js' || t === 'mjs') return javascript()
@@ -289,7 +291,7 @@ export default {
       clearTimeout(this._saveTimer)
       clearTimeout(this._retryTimer)
       if (this._view) { this._view.destroy(); this._view = null }
-      if (this.vault) return this.bootVault()
+      if (this._vault) return this.bootVault()
       try {
         if (!await reconcileCheckpointSaveBarrier(this.projectId, this.fileRef(), null, this)) throw new Error(this.$t('version.aiActionUnknown'))
         const text = await this.download()
@@ -309,7 +311,7 @@ export default {
 
     async bootVault() {
       try {
-        const text = await this.vault.load()
+        const text = await this._vault.load()
         this._loadOk = true
         this.phase = 'ready'
         await this.$nextTick()
@@ -343,7 +345,7 @@ export default {
       const content = this._view.state.doc.toString()
       this.saving = true
       try {
-        this._inflight = this.vault.save(content)
+        this._inflight = this._vault.save(content)
         await this._inflight
         this.saveFailed = false
         if (this._seq === seq) this.dirty = false
@@ -415,7 +417,9 @@ export default {
       ]
       const lang = this.languageExtension()
       if (lang) extensions.push(lang)
-      if (this.vault && this.vault.extensions) extensions.push(...this.vault.extensions)
+      if (this._vault && this._vault.extensions) extensions.push(...this._vault.extensions)
+      // vault 里非 UTF-8 的笔记、或锁定文件夹里的笔记：只读（按 UTF-8 写回会把它改坏）
+      if (this._vault && this._vault.readOnly) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false))
       // 审阅扩展单独装在 Compartment 里：进出审阅态只 reconfigure 这一格，撤销栈与光标不动
       this._reviewCompartment = new Compartment()
       this._review = this.reviewActive ? this.makeReviewExtensions() : null
@@ -449,7 +453,7 @@ export default {
     },
 
     async save() {
-      if (this.vault) return this.saveVault()
+      if (this._vault) return this.saveVault()
       if (!this._loadOk || this.phase !== 'ready' || !this._view) return false
       if (checkpointSaveBarrier(this.projectId, this.fileRef()) || this._checkpointRestoreId) return false
       // 放弃修改在途：服务端正在把文件写回基线，此时再上传会把修订内容写回去
@@ -836,13 +840,13 @@ export default {
         // html:false —— 渲染结果直接进 v-html，放行原始 HTML 等于存储型 XSS（同 MarkdownPreview）
         this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
       }
-      this.previewHtml = this.vault && this.vault.renderPreview
-        ? this.vault.renderPreview(this.getText())
+      this.previewHtml = this._vault && this._vault.renderPreview
+        ? this._vault.renderPreview(this.getText())
         : this._md.render(this.getText())
     },
 
     onPreviewClick(event) {
-      if (this.vault && this.vault.onPreviewClick && this.vault.onPreviewClick(event)) return
+      if (this._vault && this._vault.onPreviewClick && this._vault.onPreviewClick(event)) return
       handleRenderedLinkClick(event)
     }
   }

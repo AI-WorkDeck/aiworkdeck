@@ -2798,6 +2798,8 @@ export default {
   provide() {
     return {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
+      // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
+      registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),
