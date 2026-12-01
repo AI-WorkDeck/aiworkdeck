@@ -130,22 +130,35 @@ public class VaultDocumentConverter {
         return 0;
     }
 
+    /** 相邻同格式的 run 先合并再加粗斜体标记：Word 常把一段粗体拆成很多 run，逐个包会得到「**2026** **年**」。 */
     private static String runs(List<XWPFRun> runs) {
         StringBuilder sb = new StringBuilder();
+        StringBuilder group = new StringBuilder();
+        String groupMark = "";
         for (XWPFRun r : runs) {
             String t = r.text();
             if (t == null || t.isEmpty()) continue;
-            String core = t.strip();
-            if (core.isEmpty() || !(r.isBold() || r.isItalic())) {
-                sb.append(t);
-                continue;
+            String mark = r.isBold() && r.isItalic() ? "***" : r.isBold() ? "**" : r.isItalic() ? "*" : "";
+            if (!mark.equals(groupMark)) {
+                flush(sb, group, groupMark);
+                groupMark = mark;
             }
-            String lead = t.substring(0, t.indexOf(core));
-            String trail = t.substring(t.indexOf(core) + core.length());
-            String mark = r.isBold() && r.isItalic() ? "***" : r.isBold() ? "**" : "*";
-            sb.append(lead).append(mark).append(core).append(mark).append(trail);
+            group.append(t);
         }
+        flush(sb, group, groupMark);
         return sb.toString().replace("\t", " ");
+    }
+
+    private static void flush(StringBuilder sb, StringBuilder group, String mark) {
+        String t = group.toString();
+        group.setLength(0);
+        String core = t.strip();
+        if (mark.isEmpty() || core.isEmpty()) {
+            sb.append(t);
+            return;
+        }
+        int at = t.indexOf(core);
+        sb.append(t, 0, at).append(mark).append(core).append(mark).append(t.substring(at + core.length()));
     }
 
     private static void appendTable(StringBuilder md, XWPFTable t) {

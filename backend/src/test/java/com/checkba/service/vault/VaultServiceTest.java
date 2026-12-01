@@ -65,7 +65,7 @@ class VaultServiceTest {
         when(account.fetchTeam()).thenReturn(Map.of("team", Map.of("id", 7, "name", "Acme/Legal")));
         VaultService.Info team = service.info(true);
         assertEquals("team:7", team.scope());
-        assertTrue(team.path().endsWith("AI WorkDeck Vault/Acme_Legal"), team.path());
+        assertTrue(team.path().endsWith("AI WorkDeck Vault/Acme Legal"), team.path());
         verify(events).reset();
 
         // 离线：沿用上次知道的团队

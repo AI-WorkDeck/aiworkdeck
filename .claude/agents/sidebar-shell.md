@@ -13,6 +13,10 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 这轮只调整入口与列表承载，不迁移文件、记忆或项目 ID。项目切换继续经过原保存出口；当前项目选择不重建工作台。回归入口：`folder-entry-shell.test.mjs`、`welcome-tab.test.mjs`、`loose-files-workspace.test.mjs` 与 `check:nav:full`；下方旧日期实测记录保留为历史证据，旧 projects 面板描述以本节为准。
 
+## 团队知识库标签（dev-board#1895）
+
+`tabType:'vault'` 是全局单例（id `'vault'`），开在聚焦栏，`vaultTab.js` 零依赖方法组；已登记 `NON_FILE_TAB_TYPES`、`SINGLETON_TAB_TYPES`、`SERIALIZERS`、`LOCALIZED_NAME_KEYS`、图标 `GLYPHS.bookSearch`，左右两栏各一条 `<VaultWorkspace v-else-if>`。rail 键 `vault` 是**启动器**：`toggleLeftPane('vault')` 在无项目闸之后直接 `openVaultTab()` 并返回，不改左栏面板；因而进了 `NO_PROJECT_PANE_KEYS`。另有命令 `go.vault`（`wb:goVault`）与深链 `?tab=vault`。领域细节见 `team-vault.md`。
+
 ## 资源管理器内的搜索（dev-board#1471）
 
 搜索入口在资源管理器标题栏、新建之前；`plugin-search` 仍是搜索态的面板 key，旧 `search` 别名和菜单调用继续走原路。`isExplorerPane` 将 files / plugin-search 统一为资源管理器标题与 rail 高亮，顶部按钮可返回文件目录。FileTree 继续用 v-show 保活，搜索期间不重建树；`syncFileTreeSelectionWithActiveTab` 在搜索态跳过隐藏树定位，打开结果不改变返回目录的位置。搜索本体仍为原 PluginPane + search 插件，启停、全文、标签、打开文件及取消请求契约不变；SearchPanel 挂载时聚焦输入框。

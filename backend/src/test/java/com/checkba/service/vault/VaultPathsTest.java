@@ -81,8 +81,17 @@ class VaultPathsTest {
     }
 
     @Test
+    void namesThatWouldBreakObsidianLinksAreRejected() {
+        assertTrue(VaultPaths.isValidName("Lease memo (v2).md"));
+        for (String bad : new String[]{"a#b.md", "a^b.md", "a[b].md", "a|b.md", "a/b.md", ".hidden.md", " "}) {
+            assertFalse(VaultPaths.isValidName(bad), bad);
+        }
+    }
+
+    @Test
     void folderNameIsSafe() {
-        assertEquals("Acme_ Legal", VaultPaths.folderName("Acme/ Legal", "Team"));
+        assertEquals("Acme Legal", VaultPaths.folderName("Acme/ Legal", "Team"));
+        assertEquals("AI answer lease risks", VaultPaths.folderName("## AI answer: lease [[risks]]", "Team"));
         assertEquals("Team", VaultPaths.folderName(" .. ", "Team"));
         assertEquals("北京团队", VaultPaths.folderName("北京团队", "Team"));
     }

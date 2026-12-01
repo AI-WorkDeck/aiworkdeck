@@ -83,18 +83,22 @@ public final class VaultPaths {
         return sb.toString();
     }
 
-    /** 文件/文件夹名是否合法：非空、不以 . 开头、不含 / \ 与控制字符。 */
+    /** Obsidian 链接里有特殊含义、不能出现在文件名里的字符（# 标题、^ 块、[ ] 链接、| 别名）。 */
+    static final String LINK_BREAKING = "#^[]|";
+
+    /** 文件/文件夹名是否合法：非空、不以 . 开头、不含 / \ 控制字符与会打断 [[链接]] 的字符。 */
     public static boolean isValidName(String name) {
         if (name == null || name.isBlank() || name.startsWith(".") || name.length() > 200) return false;
         for (char c : name.toCharArray()) {
-            if (c == '/' || c == '\\' || c < 0x20) return false;
+            if (c == '/' || c == '\\' || c < 0x20 || LINK_BREAKING.indexOf(c) >= 0) return false;
         }
         return true;
     }
 
     /** 团队名做文件夹名：去掉各平台不允许的字符，首尾空格/点去掉，空了用 fallback。 */
     public static String folderName(String name, String fallback) {
-        String s = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
+        String s = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|#^\\[\\]\\p{Cntrl}]", " ")
+                .replaceAll("\\s+", " ").trim();
         s = s.replaceAll("^[.\\s]+|[.\\s]+$", "");
         if (s.length() > 80) s = s.substring(0, 80).trim();
         return s.isEmpty() ? fallback : s;
