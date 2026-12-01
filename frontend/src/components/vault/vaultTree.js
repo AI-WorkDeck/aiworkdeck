@@ -48,3 +48,10 @@ export function vaultErrorText(err, t) {
   const code = err && err.data && err.data.error
   return t(ERROR_KEYS[code] || 'vault.errGeneric')
 }
+
+/** AI 回答存为笔记时的默认名：第一行非空文字（去掉 Markdown 标记），截到 40 字。 */
+export function vaultNoteNameFromMarkdown(markdown) {
+  const line = String(markdown || '').split('\n').map((l) => l.trim()).find((l) => l && !/^(```|---|\|)/.test(l)) || ''
+  const plain = line.replace(/^#+\s*/, '').replace(/[*_`>#\[\]]/g, '').replace(/[\\/:*?"<>|]/g, ' ').trim()
+  return plain.length > 40 ? plain.slice(0, 40).trim() : plain
+}

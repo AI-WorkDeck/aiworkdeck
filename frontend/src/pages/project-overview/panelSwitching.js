@@ -21,6 +21,8 @@ export const panelSwitchingMethods = {
       // projectId=null 空转会打出 /api/projects/null/... 请求。菜单 / 命令面板 / 旧存量值
       // 都可能把一个项目面板的 key 送进来，这里是唯一的闸。
       if ((!this.hasProject || this.isLooseWorkspace) && !isPaneAllowedWithoutProject(key) && !isGlobalPlugin(this.dynamicPlugins.find(p => p.key === key))) return
+      // 团队 vault 是启动器：打开（或聚焦）vault 标签，左栏保持原样
+      if (key === 'vault') return this.openVaultTab()
       const plugin = this.dynamicPlugins.find(p => p.key === key)
       if (key?.startsWith('plugin-') && !hasPluginNavigation(plugin)) return
       // Workspace-only plugins leave the current panel and its inputs untouched.

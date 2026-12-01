@@ -779,6 +779,7 @@
             @file-history="onFileHistory"
             @reveal-file="onRevealFile"
             @share-file="onShareFile"
+            @save-to-vault="onSaveFileToVault"
             @add-to-ai="onAddFileToAiContext"
             @add-task="onFileTreeAddTask"
             @view-tasks="onFileTreeViewTasks"
@@ -1328,6 +1329,7 @@
                     />
                     <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
+                    <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileLeft)"
                       :key="activeFileLeft.id"
@@ -1619,6 +1621,7 @@
                     />
                     <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
+                    <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileRight)"
                       :key="activeFileRight.id"
@@ -2039,6 +2042,13 @@
       </view>
 
       <!-- AI 导出为 Word 对话框 -->
+      <VaultSaveDialog
+        :visible="vaultSave.visible"
+        :default-name="vaultSave.name"
+        :source="vaultSave.source"
+        @close="vaultSave = { visible: false, name: '', source: null }"
+        @saved="onVaultSaved"
+      />
       <view v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
@@ -2695,6 +2705,10 @@ import ShareholderMeetingPanel from '@/components/ShareholderMeetingPanel.vue'
 import DdRequestEditor from '@/components/DdRequestEditor.vue'
 import DdClientWorkspace from '@/components/dd/DdClientWorkspace.vue'
 import { ddClientTabMethods } from './ddClientTab.js'
+import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
+import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
+import { vaultTabMethods } from './vaultTab.js'
+import { vaultNoteNameFromMarkdown } from '@/components/vault/vaultTree.js'
 import MessageCenterPane from '@/components/messages/MessageCenterPane.vue'
 import { messageCenterTabMethods } from './messageCenterTab.js'
 import { pollDdClientNotifications } from '@/services/ddClient'
@@ -2822,6 +2836,8 @@ export default {
     ShareholderMeetingPanel,
     DdRequestEditor,
     DdClientWorkspace,
+    VaultWorkspace,
+    VaultSaveDialog,
     MessageCenterPane,
     InviteMemberDialog,
     CollabDialog,
@@ -3053,6 +3069,8 @@ export default {
       selectedContextNode: null, // Picker 中临时选中的节点
       // AI 导出 Word 相关（后端生成 docx）
       showExportDialog: false,
+      // 「存入 vault」对话框（dev-board#1895）：source = { markdown } | { fileId }
+      vaultSave: { visible: false, name: '', source: null },
       exportTargetParentId: null,
       exportFolderTree: [], // [{id, name, level, parentId}]
       exportFileName: '',
@@ -4421,6 +4439,7 @@ export default {
       if (query?.tab === 'messages') this.openMessageCenterTab()
       if (query?.messageId) this.resolveMessageTarget(query.messageId)
       // 日历薄壳页 / 提醒通知转进来时带 ?tab=calendar&focus=&group=（dev-board#1048）
+      if (query && query.tab === 'vault') this.openVaultTab()
       if (query && query.tab === 'calendar') {
         this.openCalendarTab({ focus: query.focus || '', group: query.group || '' })
       }
@@ -5197,6 +5216,7 @@ export default {
     ...legalReferenceTabMethods,
     ...welcomeTabMethods,
     ...ddClientTabMethods,
+    ...vaultTabMethods,
     ...messageCenterTabMethods,
     ...calendarTabMethods,
     ...pluginWorkspaceTabMethods,
@@ -8000,7 +8020,23 @@ export default {
         this.applyAiMessageToSelection(msg)
       } else if (type === 'export') {
         this.openExportDialog(msg)
+      } else if (type === 'save-vault') {
+        this.openVaultSave({ markdown: (msg && msg.content) || '' }, vaultNoteNameFromMarkdown(msg && msg.content))
       }
+    },
+
+    // 「存入 vault」：AI 回答（现成 Markdown）或项目文档（后端转 Markdown）
+    openVaultSave(source, name) {
+      this.vaultSave = { visible: true, name: name || '', source }
+    },
+    onSaveFileToVault(file) {
+      if (!file || file.id == null || file.isFolder || file.type === 'folder') return
+      this.openVaultSave({ fileId: file.id }, String(file.name || '').replace(/\.[^.]+$/, ''))
+    },
+    onVaultSaved(entry) {
+      this.vaultSave = { visible: false, name: '', source: null }
+      uni.showToast({ title: this.$t('vault.savedToast'), icon: 'none' })
+      if (entry && entry.path) this.openVaultTab({ path: entry.path })
     },
 
     // Handle artifact open-tab event from ChatInterface

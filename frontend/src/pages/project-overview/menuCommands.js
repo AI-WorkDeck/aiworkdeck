@@ -188,6 +188,7 @@ export const menuCommandsMethods = {
       case 'goAllProjects': this.goAllProjects(); break
       case 'openWelcome': this.openWelcomeTab(); break
       case 'goCalendar': this.goCalendar(); break
+      case 'goVault': this.openVaultTab(); break
       case 'newTask': this.openTaskDialog({ mode: 'create' }); break
 
       // —— 工具
