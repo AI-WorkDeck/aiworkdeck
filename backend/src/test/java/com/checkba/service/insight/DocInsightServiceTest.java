@@ -57,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -1474,6 +1475,87 @@ class DocInsightServiceTest {
         assertEquals(0, wrongScope.get(), "每个工作线程里都必须是发起用户的平台计费身份");
         assertTrue(maxInFlight.get() > 1 && maxInFlight.get() <= props.getDeepConcurrency(),
                 "并发度应受 deep-concurrency 约束：实测同时在途 " + maxInFlight.get());
+    }
+
+    /** 记同时在途的模型调用数；每次调用睡 sleepMs。 */
+    private java.util.concurrent.atomic.AtomicInteger stubConcurrentModel(long sleepMs,
+            java.util.concurrent.atomic.AtomicInteger calls) {
+        var inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        var maxInFlight = new java.util.concurrent.atomic.AtomicInteger();
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            calls.incrementAndGet();
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try { Thread.sleep(sleepMs); } finally { inFlight.decrementAndGet(); }
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        return maxInFlight;
+    }
+
+    @Test
+    @DisplayName("辅助模型走本机 Ollama：逐块顺序，不并发（本机一次只跑一个请求，排队的会超时）")
+    void deepReviewOnLocalOllamaRunsChunksOneAtATime() {
+        // 本地模型按次慢得多：放宽到 6 秒预算，只看并发度
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "deepBudget",
+                new DocInsightService.DeepBudget(java.time.Duration.ofMillis(6000).toNanos(),
+                        java.time.Duration.ofMillis(1000).toNanos(), java.time.Duration.ofMillis(150).toNanos()));
+        List<ParagraphInput> inputs = longContract();
+        when(chatModelFactory.resolveTarget(anyString(), anyBoolean())).thenReturn(
+                new com.checkba.service.ai.ChatModelFactory.ResolvedTarget(
+                        com.checkba.config.AiModelProperties.Provider.OLLAMA, "qwen3:8b"));
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var maxInFlight = stubConcurrentModel(100, calls);
+        ReviewResult result = svc.review(UID, PID, DOC, inputs, true, false);
+        assertEquals(1, maxInFlight.get(), "本机模型不许并发");
+        assertEquals(19, calls.get());
+        assertEquals(true, result.summary().get("deepComplete"), result.summary().toString());
+    }
+
+    @Test
+    @DisplayName("全服务器共用的在途调用上限：单轮并发度再高也不超过它")
+    void deepReviewRespectsTheServerWideCallCap() {
+        scaleDeepBudget();
+        props.setDeepMaxConcurrentCalls(3);
+        List<ParagraphInput> inputs = longContract();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var maxInFlight = stubConcurrentModel(200, calls);
+        ReviewResult result = svc.review(UID, PID, DOC, inputs, true, false);
+        assertTrue(maxInFlight.get() <= 3, "全局上限 3，实测同时在途 " + maxInFlight.get());
+        assertEquals(19, calls.get());
+        assertEquals(true, result.summary().get("deepComplete"), result.summary().toString());
+    }
+
+    @Test
+    @DisplayName("全局名额在预算内等不到：按预算耗尽报，不冒充完整")
+    void deepReviewReportsBudgetWhenNoServerSlotFreesInTime() throws Exception {
+        scaleDeepBudget();
+        props.setDeepMaxConcurrentCalls(1);
+        java.util.concurrent.Semaphore slots = (java.util.concurrent.Semaphore)
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(svc, "deepCallSlots");
+        slots.acquire();   // 别的审校占着唯一的名额
+        try {
+            ReviewResult result = svc.review(UID, PID, DOC, longContract(), true, false);
+            assertEquals(false, result.summary().get("deepComplete"));
+            assertEquals("DEEP_BUDGET", result.summary().get("deepReason"));
+            verify(model, never()).generate(anyList());
+        } finally {
+            slots.release();
+        }
+    }
+
+    @Test
+    @DisplayName("分发线程被中断：未审的块不能报完整")
+    void deepReviewInterruptedIsNotComplete() throws Exception {
+        scaleDeepBudget();
+        List<ParagraphInput> inputs = longContract();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        stubConcurrentModel(400, calls);
+        var holder = new java.util.concurrent.atomic.AtomicReference<ReviewResult>();
+        Thread caller = new Thread(() -> holder.set(svc.review(UID, PID, DOC, inputs, true, false)));
+        caller.start();
+        Thread.sleep(600);   // 首块已过，分发进行中
+        caller.interrupt();
+        caller.join(10000);
+        assertEquals(false, holder.get().summary().get("deepComplete"), holder.get().summary().toString());
     }
 
     @Test

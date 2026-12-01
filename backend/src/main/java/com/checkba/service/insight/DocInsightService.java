@@ -202,6 +202,32 @@ public class DocInsightService {
 
     private DeepBudget deepBudget = new DeepBudget(DEEP_REVIEW_BUDGET_NANOS, DEEP_RETRY_RESERVE_NANOS, DEEP_MIN_ATTEMPT_NANOS);
 
+    /** 全服务器共用的深入审校在途调用名额（insight.deep-max-concurrent-calls），首次用到时按配置建。 */
+    private volatile java.util.concurrent.Semaphore deepCallSlots;
+
+    private java.util.concurrent.Semaphore deepCallSlots() {
+        java.util.concurrent.Semaphore slots = deepCallSlots;
+        if (slots == null) {
+            synchronized (this) {
+                if (deepCallSlots == null) deepCallSlots = new java.util.concurrent.Semaphore(
+                        Math.max(1, props.getDeepMaxConcurrentCalls()), true);
+                slots = deepCallSlots;
+            }
+        }
+        return slots;
+    }
+
+    /** 辅助模型是否走本机 Ollama：本机一次只跑一个请求，并发只会让排队的那些超时。 */
+    private boolean auxModelIsLocal() {
+        try {
+            com.checkba.service.ai.ChatModelFactory.ResolvedTarget target =
+                    chatModelFactory.resolveTarget(auxModelResolver.auxModelId(), false);
+            return target != null && target.channel() == com.checkba.config.AiModelProperties.Provider.OLLAMA;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /**
      * 深入审校未完整完成的原因码。进 {@code summary.deepReason}，前端按码换本地化文案
      * （{@code zetaOfficeInlineReview.js} 的 {@code deepReasons}）。
@@ -358,7 +384,8 @@ public class DocInsightService {
                     }
                 }
             });
-            int workers = Math.min(Math.max(1, props.getDeepConcurrency()), total - 1);
+            int concurrency = auxModelIsLocal() ? 1 : props.getDeepConcurrency();
+            int workers = Math.min(Math.max(1, concurrency), total - 1);
             if (workers == 1) {
                 worker.run();
             } else {
@@ -369,11 +396,14 @@ public class DocInsightService {
                     for (int w = 0; w < workers; w++) futures.add(executor.submit(worker));
                     for (java.util.concurrent.Future<?> f : futures) f.get();
                 } catch (InterruptedException e) {
+                    // 没审完的块不能报完整
                     stop.set(true);
+                    run.fail(DEEP_REASON_FAILED);
                     Thread.currentThread().interrupt();
                 } catch (java.util.concurrent.ExecutionException e) {
                     // worker 自己接住了 RuntimeException；走到这里只可能是 Error
                     stop.set(true);
+                    run.fail(DEEP_REASON_FAILED);
                     throw new IllegalStateException(e.getCause());
                 } finally {
                     executor.shutdownNow();
@@ -405,6 +435,31 @@ public class DocInsightService {
             }
             // 留出重试预算：不留的话一个挂死的调用吃光 105 秒、一条发现都不返回
             long attempt = run.canRetry() && remaining > deepBudget.retryReserveNanos() * 2
+                    ? remaining - deepBudget.retryReserveNanos() : remaining;
+            // 全服务器名额：在剩余预算内等不到就按预算耗尽停（不冒充完整，也不再发新块）
+            java.util.concurrent.Semaphore slots = deepCallSlots();
+            boolean acquired;
+            try {
+                acquired = slots.tryAcquire(Math.max(0L, remaining - deepBudget.minAttemptNanos()),
+                        java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                run.fail(DEEP_REASON_FAILED);
+                return false;
+            }
+            if (!acquired) {
+                run.fail(DEEP_REASON_BUDGET);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                return false;
+            }
+            try {
+            remaining = deadline - nanoTime.getAsLong();
+            if (remaining < deepBudget.minAttemptNanos()) {
+                run.fail(DEEP_REASON_BUDGET);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                return false;
+            }
+            attempt = run.canRetry() && remaining > deepBudget.retryReserveNanos() * 2
                     ? remaining - deepBudget.retryReserveNanos() : remaining;
             long startedAt = nanoTime.getAsLong();
             // 建连耗时单独计：第一次调用要先探账户余额、provision 平台 key（各 5 秒 HTTP）
@@ -454,6 +509,9 @@ public class DocInsightService {
                 if (retrying) continue;
                 // Transport/account failures are not chunk-specific; do not pay for more doomed calls.
                 return false;
+            }
+            } finally {
+                slots.release();
             }
         }
     }

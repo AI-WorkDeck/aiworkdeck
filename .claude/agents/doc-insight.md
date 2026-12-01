@@ -491,6 +491,9 @@ cd frontend && npm run build:h5 && npm run build:zetaoffice   # 改 editor-main.
   账户/配置错在工作线程里接住后原样抛给调用方；claims/issues 按块序合并。工作线程用 `PlatformAiUserScope.wrap`
   重放计费身份与本轮标记；提示语言（可能来自请求作用域）在分发前取一次传进去。三个时间常量合成 `DeepBudget`，
   测试按比例缩小后用真实时间验证（`deepReviewOfALongContract*`）。顺序契约的旧用例显式设并发 1。
+  两道闸（PR#1892 审查）：辅助模型解析到本机 Ollama 通道时单轮不并发（`auxModelIsLocal()`，本机一次只跑一个请求，排队的会在预算内超时）；
+  全服务器共用一个公平 `Semaphore`（`insight.deep-max-concurrent-calls`，默认 12），每次模型调用在剩余预算内 `tryAcquire`，等不到按 `DEEP_BUDGET` 停。
+  分发线程被中断或工作线程抛 Error 时 `run.fail(DEEP_FAILED)`——没审完的块绝不报 `deepComplete=true`。
   重试是第二次真实的收费调用（客户端超时不代表远端没算），所以上限只有 1 次；本地不重复记账，
   `recordUsage` 只在拿到响应时才记。
 - scope 仅为 Writer 正文；表格、页眉页脚等当前拿不到可靠段落的内容，继续由保存文件后的专门核验覆盖。

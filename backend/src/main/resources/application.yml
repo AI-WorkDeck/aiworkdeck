@@ -199,6 +199,9 @@ insight:
   # 深入审校并发：首块单独先跑，其余块最多这么多个同时在途（dev-board#1903：300 页合同 19 块，
   # 逐块顺序在 105 秒预算里只跑得完前 5 块）。设 1 = 逐块顺序。
   deep-concurrency: 6
+  # 全服务器同时在途的深入审校模型调用上限（服务器模式下多人同时审校时的总闸）。
+  # 辅助模型走本机 Ollama 时单轮不并发（本机一次只跑一个请求，排队的会超时）。
+  deep-max-concurrent-calls: 12
   max-chars: 200000
   cache-days: 7
   max-entities: 200

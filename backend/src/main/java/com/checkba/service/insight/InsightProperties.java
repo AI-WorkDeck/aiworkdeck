@@ -63,6 +63,12 @@ public class InsightProperties {
      */
     private int deepConcurrency = 6;
 
+    /**
+     * 全服务器同时在途的深入审校模型调用上限（所有用户、所有文档共用）。单轮并发度管一份文档，
+     * 这一项管服务器模式下多人同时点「深入审校」的总量。辅助模型走本机 Ollama 时单轮总是逐块顺序。
+     */
+    private int deepMaxConcurrentCalls = 12;
+
     /** 全文上限：超出部分不解析，并在 run.phase 里写明截断。 */
     private int maxChars = 200000;
 
