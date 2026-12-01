@@ -115,6 +115,7 @@ public final class VaultSyncEngine {
         boolean offline = false;
         try {
             if (!state.data().initialized) initialSync();
+            else detectLocalRenames(scan()); // 先认出本地改名，拉下来的修改才会落到新名字上
             pull();
             push();
         } catch (VaultSyncApi.OfflineException e) {
@@ -253,28 +254,39 @@ public final class VaultSyncEngine {
 
     // ================================================================ 推
 
-    void push() throws IOException {
-        Map<String, BasicFileAttributes> local = scan();
+    /**
+     * 本地不见了的已同步文件，若有同内容的新文件，就当作在 Finder / Obsidian 里改了名：
+     * 记录换到新路径（serverPath 不变），push 时发 rename，历史得以延续。
+     */
+    void detectLocalRenames(Map<String, BasicFileAttributes> local) throws IOException {
         Map<String, VaultSyncState.Entry> files = state.files();
-
-        // 1. 本地不见了的已同步文件：先找同内容的新文件当作改名（Finder / Obsidian 里改的名）
-        List<String> missing = new ArrayList<>();
-        for (String p : files.keySet()) if (!local.containsKey(p)) missing.add(p);
         Set<String> fresh = new LinkedHashSet<>();
         for (String p : local.keySet()) if (!files.containsKey(p)) fresh.add(p);
-        for (String m : new ArrayList<>(missing)) {
+        if (fresh.isEmpty()) return;
+        for (String m : new ArrayList<>(files.keySet())) {
+            if (local.containsKey(m)) continue;
             VaultSyncState.Entry e = files.get(m);
             for (String f : fresh) {
-                if (isText(f) != isText(m) || local.get(f).size() != e.size() && e.size() >= 0) continue;
+                if (isText(f) != isText(m) || (e.size() >= 0 && local.get(f).size() != e.size())) continue;
                 if (e.hash().equals(localHash(f))) {
                     files.remove(m);
                     files.put(f, e);
                     fresh.remove(f);
-                    missing.remove(m);
                     break;
                 }
             }
         }
+    }
+
+    void push() throws IOException {
+        Map<String, BasicFileAttributes> local = scan();
+        Map<String, VaultSyncState.Entry> files = state.files();
+        usedKeys.clear();
+
+        // 1. 本地改名识别
+        detectLocalRenames(local);
+        List<String> missing = new ArrayList<>();
+        for (String p : files.keySet()) if (!local.containsKey(p)) missing.add(p);
 
         // 2. 改名（本地路径 ≠ 服务器路径）
         for (String p : new ArrayList<>(files.keySet())) {
@@ -283,7 +295,7 @@ public final class VaultSyncEngine {
             if (!pushable(p) || !pushable(e.serverPath())) continue;
             String sig = "rename:" + e.serverPath() + ":" + p + ":" + e.revId();
             try {
-                VaultSyncApi.Rev head = api.rename(vaultId, e.serverPath(), p, e.revId(), state.idempotencyKey(sig));
+                VaultSyncApi.Rev head = api.rename(vaultId, e.serverPath(), p, e.revId(), key(sig));
                 state.clearKey(sig);
                 files.put(p, new VaultSyncState.Entry(head.fileId(), head.id(), head.hash(), head.kind(), e.size(), e.mtime(), head.path()));
                 pushed++;
@@ -324,7 +336,7 @@ public final class VaultSyncEngine {
             }
             String sig = "delete:" + e.serverPath() + ":" + e.revId();
             try {
-                api.delete(vaultId, e.serverPath(), e.revId(), state.idempotencyKey(sig));
+                api.delete(vaultId, e.serverPath(), e.revId(), key(sig));
                 state.clearKey(sig);
                 files.remove(m);
                 pushed++;
@@ -341,6 +353,16 @@ public final class VaultSyncEngine {
                 }
             }
         }
+        // 一轮推送完整跑完（没有离线中断）：没再用到的键对应的操作已不需要（比如回包丢失的写已被拉回认领）
+        state.data().idempotency.keySet().retainAll(usedKeys);
+    }
+
+    /** 本轮用到的幂等键签名：一轮完整推送结束后，不再需要的旧键（操作已不必再发）一并清掉。 */
+    private final Set<String> usedKeys = new LinkedHashSet<>();
+
+    private String key(String sig) throws IOException {
+        usedKeys.add(sig);
+        return state.idempotencyKey(sig);
     }
 
     /** 推一个本地文件；revision_conflict 时合并后最多重试一次。 */
@@ -351,9 +373,9 @@ public final class VaultSyncEngine {
             String text = null;
             if (isText(p)) {
                 text = readText(p);
-                w = api.putFile(vaultId, p, text, base, state.idempotencyKey(sig));
+                w = api.putFile(vaultId, p, text, base, key(sig));
             } else {
-                w = api.putAttachment(vaultId, p, Files.readAllBytes(abs(p)), base, state.idempotencyKey(sig));
+                w = api.putAttachment(vaultId, p, Files.readAllBytes(abs(p)), base, key(sig));
             }
             state.clearKey(sig);
             VaultSyncApi.Rev head = w.head();
@@ -428,7 +450,7 @@ public final class VaultSyncEngine {
         if (e == null) throw new VaultSyncApi.ApiException(404, "file_not_found", null, null);
         if (lockedForMe(e.serverPath())) throw new VaultSyncApi.ApiException(423, "folder_locked", null, lockedFolder(e.serverPath()));
         String sig = "revert:" + e.fileId() + ":" + revisionId + ":" + e.revId();
-        api.revert(vaultId, e.fileId(), revisionId, e.revId(), state.idempotencyKey(sig));
+        api.revert(vaultId, e.fileId(), revisionId, e.revId(), key(sig));
         state.clearKey(sig);
         return sync();
     }
