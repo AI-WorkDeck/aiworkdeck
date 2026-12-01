@@ -311,4 +311,48 @@ class TeamUsageUploadServiceTest {
         }
         return payload;
     }
+
+    // ==================== 律所级同意（dev-board#1890） ====================
+
+    @Test
+    @DisplayName("律所闸生效且本所没开工作量看板：不上报，原因 firm_not_opted_in")
+    void firmNotOptedInUploadsNothing() {
+        service.setFirmOptInRequired(true);
+        when(teamSettingsCache.workloadBoardEnabled()).thenReturn(false);
+
+        Map<String, Object> result = service.uploadNow();
+
+        assertEquals(true, result.get("skipped"));
+        assertEquals("firm_not_opted_in", result.get("reason"));
+        verify(accountService, never()).uploadTeamUsage(anyString());
+        verifyNoInteractions(rollupService);
+    }
+
+    @Test
+    @DisplayName("律所闸生效且本所已开启：照常上报；判定前先用官网的 team 刷新了缓存")
+    void firmOptedInUploads() {
+        service.setFirmOptInRequired(true);
+        when(teamSettingsCache.workloadBoardEnabled()).thenReturn(true);
+        when(projectNameNotice.granted()).thenReturn(true);
+
+        Map<String, Object> result = service.uploadNow();
+
+        assertEquals(false, result.get("skipped"));
+        assertTrue(((Number) result.get("uploaded")).intValue() > 0);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(teamSettingsCache);
+        order.verify(teamSettingsCache).remember(any());
+        order.verify(teamSettingsCache).workloadBoardEnabled();
+    }
+
+    @Test
+    @DisplayName("律所闸未生效（默认）：不看本所开关，行为与之前一致")
+    void firmGateOffByDefault() {
+        when(teamSettingsCache.workloadBoardEnabled()).thenReturn(false);
+        when(projectNameNotice.granted()).thenReturn(true);
+
+        Map<String, Object> result = service.uploadNow();
+
+        assertEquals(false, result.get("skipped"));
+        assertEquals(Map.of("required", false, "enabled", false), service.firmOptInStatus());
+    }
 }

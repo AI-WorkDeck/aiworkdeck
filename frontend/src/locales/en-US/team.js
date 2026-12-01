@@ -154,6 +154,11 @@ export default {
   skipNotConnected: 'This machine has no account connected',
   skipNoTeam: 'You are not in a team yet',
   skipProjectNamesPending: 'Project names are not confirmed yet, so the stats stay on this machine',
+  workloadBoardLabel: 'Turn on the workload board',
+  workloadBoardFirmHint: 'Applies to the whole firm. Once on, members who choose to share upload daily hours and counts, never files or content. Turn it off and members stop uploading.',
+  workloadBoardTeamHint: 'Applies to this team. Once on, members who choose to share upload daily hours and counts, never files or content. Turn it off and members stop uploading.',
+  workloadBoardOffNote: 'Your firm has not turned on the workload board yet. Until it does, your stats stay on this machine.',
+  skipFirmNotOptedIn: 'Your firm has not turned on the workload board, so the stats stay on this machine',
 
   projectNamesTitle: 'These project names will be uploaded with the stats',
   projectNamesConfirm: 'Allow the names',

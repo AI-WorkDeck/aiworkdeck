@@ -213,6 +213,8 @@
 
 **默认关闭。** 每台机器要由使用者本人在「设置 - 团队 - 向团队共享我的使用统计」里显式打开，管理者无法代为打开。关闭状态下这条通道零外发请求。
 
+**律所工作量看板开关（逐步开放）。** 启用这项能力的版本里，还需要律所管理者（入所团队为总部团队的负责人或管理员；未入所团队为本团队的负责人或管理员）在「设置 - 团队」里开启工作量看板，成员的上报才会发出：两个开关都开着才上报，任何一个关着都不上报。开关状态随应用读取团队信息时从账户服务一并取回，不另发请求；管理者改开关时，应用把这一个开/关值发到同一账户服务的律所或团队设置。
+
 打开后，应用每天上报**一条**记录，内容全部是计数、日期与不可逆编号：
 
 - 当日投入时长（分钟）、应用打开次数
@@ -351,6 +353,8 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 A firm can form a team inside the app so that whoever runs it can see firm-wide usage. This is a **separate channel**, fully split from the anonymous statistics of Part 2: different switch, different endpoint, different storage, no link between the two. The random install identifier of Part 2 remains unrelated to any account; nothing here changes that.
 
 **Off by default.** Each machine's own user must turn it on explicitly under Settings - Team - "Share my usage stats with the team"; a manager cannot turn it on for someone else. While it is off this channel makes zero outbound requests.
+
+**Firm switch for the workload board (rolling out).** In versions that enable it, a manager must also turn on the workload board under Settings - Team (for a team in a firm, an owner or admin of the head team; for a team not in a firm, an owner or admin of that team) before any member's stats are uploaded: both switches must be on, and if either is off nothing is uploaded. The app reads the switch together with the team information it already fetches from the account service, with no extra request; when a manager changes it, the app sends only that on/off value to the same account service's firm or team settings.
 
 When on, the app uploads **one record a day**, made entirely of counts, a date, and irreversible codes: minutes invested and app launches; AI turns, tool calls, AI edit actions, manual edit actions, projects created; token totals split by billing source; and per-project minutes and AI usage where each project appears as an **irreversible anonymous code**.
 

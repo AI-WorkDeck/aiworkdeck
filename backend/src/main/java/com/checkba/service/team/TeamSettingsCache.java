@@ -9,8 +9,8 @@ import org.springframework.stereotype.Service;
 import java.util.Map;
 
 /**
- * 团队设置在本机的只读缓存（dev-board#496）。当前只缓存一件事：
- * 团队是否开了「共享项目名」。
+ * 团队设置在本机的只读缓存（dev-board#496）。缓存两件事：
+ * 团队是否开了「共享项目名」，以及本所是否开启了工作量看板（dev-board#1890）。
  *
  * <p>为什么要缓存：日聚合跑在后台线程里，它要据此决定项目行带不带项目名。
  * 让它临时打一次官网，等于把「能不能上报」和「官网此刻通不通」绑在一起，
@@ -27,6 +27,13 @@ public class TeamSettingsCache {
     /** 团队是否允许项目名随日聚合上云。默认 true（管理者可关）。 */
     public static final String KEY_SHARE_PROJECT_NAMES = "team.shareProjectNames";
 
+    /**
+     * 本所是否开启了工作量看板（dev-board#1890，律所级同意）。官网按「入所看律所、未入所看本团队」
+     * 算好放在 team 对象上，本机只照抄。<b>缺字段一律按 false</b>：旧官网不下发这个字段，
+     * 开启 {@code team.usage.firm-opt-in.enabled} 后宁可不上报，也不替律所做主。
+     */
+    public static final String KEY_WORKLOAD_BOARD = "team.workloadBoardEnabled";
+
     private final SystemSettingService settings;
 
     public TeamSettingsCache(SystemSettingService settings) {
@@ -37,14 +44,24 @@ public class TeamSettingsCache {
         return Boolean.parseBoolean(settings.get(KEY_SHARE_PROJECT_NAMES, "true"));
     }
 
-    /** 从官网返回的 team 对象里记下需要缓存的字段。字段缺失时按 true 落，不保留旧值。 */
+    public boolean workloadBoardEnabled() {
+        return Boolean.parseBoolean(settings.get(KEY_WORKLOAD_BOARD, "false"));
+    }
+
+    /**
+     * 从官网返回的 team 对象里记下需要缓存的字段，不保留旧值。
+     * 「共享项目名」缺失时按 true；「工作量看板」缺失时按 false。
+     */
     public void remember(Map<?, ?> team) {
         boolean share = team == null || !Boolean.FALSE.equals(team.get("shareProjectNames"));
         settings.set(KEY_SHARE_PROJECT_NAMES, Boolean.toString(share));
+        boolean board = team != null && Boolean.TRUE.equals(team.get("workloadBoardEnabled"));
+        settings.set(KEY_WORKLOAD_BOARD, Boolean.toString(board));
     }
 
     /** 断开账户 / 退出团队后清回默认值。 */
     public void clear() {
         settings.set(KEY_SHARE_PROJECT_NAMES, "true");
+        settings.set(KEY_WORKLOAD_BOARD, "false");
     }
 }
