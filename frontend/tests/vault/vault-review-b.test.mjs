@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 // 与 tests/version-history/versionReloadPool.test.mjs 同法：剥掉 import 后取出纯函数真跑
 const actions = read('../../src/pages/project-overview/agentClientActions.js')
-const fnSrc = actions.match(/export function versionEditorInstances[\s\S]*?\n}\n/)[0].replace('export ', '')
+const fnSrc = actions.match(/\nfunction versionEditorInstances[\s\S]*?\n}\n/)[0]
 // eslint-disable-next-line no-new-func
 const versionEditorInstances = new Function(`${fnSrc}; return versionEditorInstances`)()
 

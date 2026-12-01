@@ -47,7 +47,7 @@ export function shouldFlushDocStream(targetFileId, currentFileId) {
  * 团队知识库编辑器（PlainTextEditor 带 vault 适配器）登记在 _plainTextRefs.vault 只为了退出/切项目时落盘，
  * 它没有项目文件 id，被当成项目文件重载会失败并把所有编辑器拖进错误态（#1879 review b-1）。
  */
-export function versionEditorInstances(libreRefs, plainTextRefs) {
+function versionEditorInstances(libreRefs, plainTextRefs) {
     return [...new Set([...Object.values(libreRefs || {}), ...Object.values(plainTextRefs || {})]
         .filter(inst => inst?.file && !inst._vault))]
 }
