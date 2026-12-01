@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+// LibreOfficeEditor 的纯函数依赖一并注入（ownBlankDraft：dev-board#1910 自己的空白稿不开修订）
+import * as ownBlankDraft from '../../src/utils/ownBlankDraft.js'
+const barriers = { ...checkpointBarriers, ...ownBlankDraft }
 // dev-board#460：Agent 在文档里写完内容后，编辑器工具条上的「修订 / 批注 / 底稿」
 // 计数不立即刷新，切一次标签页才更新。
 //

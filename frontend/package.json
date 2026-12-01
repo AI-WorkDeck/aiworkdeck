@@ -75,6 +75,7 @@
     "test:lowa-unit": "node --test tests/lowa-unit/*.test.mjs",
     "test:lowa-comparison-contract": "node tests/lowa-e2e/comparison-contract-versions.mjs",
     "test:lowa-e2e": "node tests/lowa-e2e/run.mjs",
+    "test:lowa-own-draft": "node tests/lowa-e2e/own-draft-record-changes.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",

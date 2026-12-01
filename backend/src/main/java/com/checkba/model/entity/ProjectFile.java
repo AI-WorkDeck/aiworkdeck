@@ -161,7 +161,10 @@ public class ProjectFile {
     public String getUid() { return uid; }
     public void setUid(String uid) { this.uid = uid; }
 
-    /** 来源元数据（JSON）：网核截图 {sourceUrl, capturedAt, provider}；P1 起 {docketNo}。无则 null。 */
+    /** 用户在工作台里新建的空白 Word（dev-board#1910）：编辑器据此对创建者本人不开修订记录。 */
+    public static final String BLANK_DRAFT_META = "{\"origin\":\"blank\"}";
+
+    /** 来源元数据（JSON）：网核截图 {sourceUrl, capturedAt, provider}；P1 起 {docketNo}；空白新建稿 {origin:"blank"}。无则 null。 */
     @Column(name = "meta_json", columnDefinition = "TEXT")
     private String metaJson;
 

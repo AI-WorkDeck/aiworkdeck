@@ -391,7 +391,7 @@ public class ProjectFileController {
         // 存储键一律由服务端按 projectId + 目录结构生成：请求体里的 filePath 曾被原样落库，
         // 可指向他人项目的文件，再借这条记录下载/覆盖对方的文档。
         // wpsFileId 同理由服务端生成（dev-board#1035）：客户端传的一律忽略，免得撞号或冒用会话文件夹的标记
-        return projectFileService.createFile(
+        ProjectFile created = projectFileService.createFile(
                 projectId,
                 request.getParentId(),
                 request.getName(),
@@ -401,6 +401,12 @@ public class ProjectFileController {
                 projectFileService.generateWpsFileId(projectId),
                 userId
         );
+        // 不带文件大小 = 工作台里的「新建空白」（上传 / 导入 / 截图都带大小）：记下来源，
+        // 编辑器对创建者本人不开修订记录（dev-board#1910）。只认 Word，表格与演示没有修订之争。
+        if (created != null && request.getFileSize() == null && "docx".equalsIgnoreCase(request.getFileType())) {
+            projectFileService.markBlankDraft(created);
+        }
+        return created;
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */

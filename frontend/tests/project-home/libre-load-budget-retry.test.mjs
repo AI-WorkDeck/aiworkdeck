@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+// LibreOfficeEditor 的纯函数依赖一并注入（ownBlankDraft：dev-board#1910 自己的空白稿不开修订）
+import * as ownBlankDraft from '../../src/utils/ownBlankDraft.js'
+const barriers = { ...checkpointBarriers, ...ownBlankDraft }
 // dev-board#1018：AI 生成 docx 后自动开新标签，加载页停在 95%「正在打开文档」几分钟。
 //
 // 三处病灶，逐条锁住：

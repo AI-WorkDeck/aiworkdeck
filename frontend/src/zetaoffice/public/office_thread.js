@@ -7575,6 +7575,10 @@ const EXEC = {
   load_document(p) {
     // 宿主随文档带来当前登录用户名：用户本人编辑的修订署名（AI 的署 AI WorkDeck）
     if (p && p.authorName != null) humanAuthor = String(p.authorName);
+    // 修订默认开（AI_EDITOR_PRIMITIVES §2 原则 4），例外只有一种：宿主判定这是用户自己从空白新建的稿
+    // （recordChanges:false，dev-board#1910）——作者本人起草不记修订。AI 写入不靠这个默认，
+    // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
+    const recordOnLoad = !(p && p.recordChanges === false);
     const name = String(p && p.name || 'document.docx');
     const m = name.match(/\.([A-Za-z0-9]+)$/);
     const ext = (m ? m[1] : 'docx').toLowerCase();
@@ -7595,6 +7599,7 @@ const EXEC = {
     if (!u8 && !blank) return { success: true, empty: true, name: name, kind: docKindOf() };
     if (u8 && u8.length === 0) {
       if (!xModel) bootDoc();
+      if (isWriterDoc()) { try { xModel.setPropertyValue('RecordChanges', recordOnLoad); } catch (e) {} }
       return { success: true, empty: true, name: name, kind: docKindOf() };
     }
     if(slideShowViewState) {
@@ -7622,8 +7627,9 @@ const EXEC = {
         // anchorRange() 于是解析到上一次那处，find 对了、set_selection 落别处。
         // 换文档后上一份文档的 anchorId 本来就全部失效，没人能合法引用它们。
         try { dropAiAnchors(); } catch (e) {}
-        // Revisions default ON for the real document too (same as bootDoc).
-        try { xModel.setPropertyValue('RecordChanges', true); } catch (e) {}
+        // Revisions default ON for the real document too (same as bootDoc) — except the author's own
+        // blank draft (recordChanges:false from the host, dev-board#1910).
+        try { xModel.setPropertyValue('RecordChanges', recordOnLoad); } catch (e) {}
         resetRevisionView();
       }
       // 装载期的规范化（修订开关、显示模式、锚点清场；Calc/Impress 装载同样会置位）
@@ -13454,6 +13460,27 @@ const EXEC = {
   },
 };
 
+// AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
+const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
+
+// 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
+// 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）。
+function runTracked(run) {
+  return function () {
+    if (!isWriterDoc()) return run();
+    let was = true;
+    try { was = !!xModel.getPropertyValue('RecordChanges'); } catch (e) { return run(); }
+    if (was) return run();
+    try { xModel.setPropertyValue('RecordChanges', true); } catch (e) { return run(); }
+    const restore = function () { try { xModel.setPropertyValue('RecordChanges', false); } catch (e) {} };
+    let r;
+    try { r = run(); } catch (e) { restore(); throw e; }
+    if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
+    restore();
+    return r;
+  };
+}
+
 // AI 工具面（宿主打 __agent 标记的命令）与即时审校 / 写作补全的只读取文命令
 // （FINAL_TEXT_ACTIONS）一律按**最终文本语义**执行。
 // WHY：AI 多轮改稿依赖「正文 = 改后的样子」——get_document_text / get_paragraph 读到的
@@ -13648,10 +13675,16 @@ function execCommand(reqId, action, params) {
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       return fn(p);
     };
+    // AI 写入一律留痕（dev-board#1910）：不再依赖装载时全局开着的 RecordChanges——作者自己的空白稿、
+    // 或用户在工具栏关了修订时，AI 的写命令照样记成修订，做完恢复用户原来的关态。已经开着时什么都不动。
+    // 读命令、修订开关本身、装载/导出/修订处置不包。
+    const tracked = fn && p.__agent && !AGENT_UNTRACKED_ACTIONS.has(action) && !FINAL_TEXT_READ_ACTIONS.has(action)
+      && !RESOLVE_REVISION_ACTIONS.has(action) && !/^(get_|list_|find_text|export_|load_)/.test(action)
+      ? runTracked(run) : null;
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, run) : run())
+      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, tracked || run) : run())
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

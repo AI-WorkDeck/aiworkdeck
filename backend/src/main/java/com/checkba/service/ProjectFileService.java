@@ -402,6 +402,17 @@ public class ProjectFileService {
         return savedFile;
     }
 
+    /**
+     * 记下「这是用户自己新建的空白稿」（dev-board#1910）。只在 metaJson 为空时写：别的来源元数据不覆盖。
+     * 编辑器拿 {@code origin=blank} 且创建者是当前用户时，对作者本人不开修订记录；AI 改稿照常留痕。
+     */
+    @Transactional
+    public void markBlankDraft(ProjectFile file) {
+        if (file == null || file.getId() == null || StringUtils.hasText(file.getMetaJson())) return;
+        file.setMetaJson(ProjectFile.BLANK_DRAFT_META);
+        projectFileRepository.save(file);
+    }
+
     /** 比对基于下载时的两份快照；保存前发生变化必须重新比对。 */
     public static class ComparisonSourceChangedException extends IllegalArgumentException {
         public ComparisonSourceChangedException() {
