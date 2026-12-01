@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 团队 vault 树与报错的纯函数（无 Vue 依赖，node --test 可直接跑）。
+
+/** 扁平条目（后端 /api/vault/tree，按路径排序）→ 可见行：文件夹在前、折叠的子孙隐藏。 */
+export function buildVaultRows(entries, collapsed = {}) {
+  const list = Array.isArray(entries) ? entries : []
+  const children = new Map()
+  for (const e of list) {
+    const parent = e.path.includes('/') ? e.path.slice(0, e.path.lastIndexOf('/')) : ''
+    if (!children.has(parent)) children.set(parent, [])
+    children.get(parent).push(e)
+  }
+  const rows = []
+  const visit = (parent, depth) => {
+    const kids = (children.get(parent) || []).slice().sort((a, b) =>
+      (a.dir === b.dir ? 0 : a.dir ? -1 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
+    for (const k of kids) {
+      rows.push({ ...k, depth })
+      if (k.dir && !collapsed[k.path]) visit(k.path, depth + 1)
+    }
+  }
+  visit('', 0)
+  return rows
+}
+
+/** 用户输入的笔记名 → 文件名：补 .md，去掉路径分隔符。 */
+export function noteFileName(name) {
+  const base = String(name || '').trim().replace(/[\\/]/g, '-')
+  return /\.md$/i.test(base) ? base : `${base}.md`
+}
+
+const ERROR_KEYS = {
+  conflict: 'vault.errConflict',
+  exists: 'vault.errExists',
+  not_found: 'vault.errNotFound',
+  invalid_path: 'vault.errInvalidPath',
+  invalid_name: 'vault.errInvalidName',
+  not_note: 'vault.errNotNote',
+  too_large: 'vault.errTooLarge',
+  not_directory: 'vault.errNotDirectory',
+  forbidden: 'vault.errForbidden',
+  unavailable: 'vault.errUnavailable',
+}
+
+/** 后端机器码 → 本地化文案；未知码回落到通用失败。 */
+export function vaultErrorText(err, t) {
+  const code = err && err.data && err.data.error
+  return t(ERROR_KEYS[code] || 'vault.errGeneric')
+}

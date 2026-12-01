@@ -5155,3 +5155,37 @@ export const getTurnCost = (conversationId, runId) => request({
   url: `/api/agent/turn-cost/${encodeURIComponent(conversationId)}/${encodeURIComponent(runId)}`,
   method: 'GET'
 })
+
+// ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
+// 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。
+function vaultCall(url, method = 'GET', data) {
+  return request({ url: `/api/vault${url}`, method, data, accountPrompt: false }).then(unwrapEnvelope);
+}
+const vq = (path) => `path=${encodeURIComponent(path)}`;
+export const getVaultInfo = (refresh = false) => vaultCall(`/info?refresh=${refresh ? 'true' : 'false'}`);
+export const setVaultLocation = (path) => vaultCall('/location', 'PUT', { path: path || '' });
+export const getVaultTree = () => vaultCall('/tree');
+export const readVaultNote = (path) => vaultCall(`/note?${vq(path)}`);
+export const writeVaultNote = (path, content, expectedRevision) =>
+  vaultCall('/note', 'PUT', { path, content, expectedRevision });
+export const createVaultEntry = (path, { content = '', dir = false } = {}) =>
+  vaultCall('/create', 'POST', { path, content, dir });
+export const renameVaultEntry = (from, to, updateLinks = true) =>
+  vaultCall('/rename', 'POST', { from, to, updateLinks });
+export const deleteVaultEntry = (path) => vaultCall('/delete', 'POST', { path });
+export const getVaultBacklinks = (path) => vaultCall(`/backlinks?${vq(path)}`);
+export const getVaultUnresolved = () => vaultCall('/unresolved');
+export const resolveVaultLink = (target, from) =>
+  vaultCall(`/resolve?target=${encodeURIComponent(target)}&from=${encodeURIComponent(from || '')}`);
+export const suggestVaultLinks = (q) => vaultCall(`/suggest?q=${encodeURIComponent(q || '')}`);
+export const searchVault = (q) => vaultCall(`/search?q=${encodeURIComponent(q || '')}`);
+export const saveMarkdownToVault = (folder, name, markdown) => vaultCall('/save', 'POST', { folder, name, markdown });
+export const importFileToVault = (fileId, folder, name) => vaultCall('/import-file', 'POST', { fileId, folder, name });
+export const vaultRawUrl = (path) => `${getApiBaseUrl()}/api/vault/raw?${vq(path)}`;
+export function subscribeVaultEvents(onEvent) {
+  return subscribeProjectFileChanges('vault', {
+    url: `${getApiBaseUrl()}/api/vault/events`,
+    getHeaders: getAuthHeaders,
+    onEvent,
+  });
+}

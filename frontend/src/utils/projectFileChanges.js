@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // 对账完成后按需重读文件树；心跳只检查连接，不轮询文件。
-export function subscribeProjectFileChanges(projectId, { url, getHeaders, onChange, fetchImpl = globalThis.fetch }) {
+// onEvent(event, data)：给出时收全部具名事件（团队 vault 复用本连接逻辑），不再按 projectId 过滤。
+export function subscribeProjectFileChanges(projectId, { url, getHeaders, onChange, onEvent, fetchImpl = globalThis.fetch }) {
   let stopped = false
   let controller = null
   let retryTimer = null
@@ -47,7 +48,11 @@ export function subscribeProjectFileChanges(projectId, { url, getHeaders, onChan
           else if (line.startsWith('data:')) data += line.slice(5).trim()
           else if (!line) {
             keepAlive()
-            if (event === 'ready' || event === 'files_changed') {
+            if (onEvent && event && event !== 'ping') {
+              try {
+                Promise.resolve(onEvent(event, data ? JSON.parse(data) : {})).catch(() => {})
+              } catch (_) { /* 损坏的一条通知不影响后续 */ }
+            } else if (!onEvent && (event === 'ready' || event === 'files_changed')) {
               try {
                 if (String(JSON.parse(data).projectId) === String(projectId)) {
                   Promise.resolve(onChange()).catch(() => {})

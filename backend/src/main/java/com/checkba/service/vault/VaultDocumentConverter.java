@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.vault;
+
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.service.DocumentTextService;
+import com.checkba.service.ai.PdfEditService;
+import com.checkba.service.ai.context.FileContentExtractorService;
+import com.checkba.storage.StorageServiceFactory;
+import org.apache.poi.xwpf.usermodel.IBodyElement;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Service;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 「存入 vault」把项目里的文档转成 Markdown：
+ * md/txt 等纯文本原样；docx 按段落样式出标题/列表/表格/粗斜体；PDF 走既有的
+ * {@link PdfEditService#extractMarkdown}；其余格式（doc/xlsx/pptx…）退回既有纯文本抽取。
+ */
+@Service
+public class VaultDocumentConverter {
+
+    private final StorageServiceFactory storage;
+    private final DocumentTextService documentText;
+    private final PdfEditService pdf;
+
+    public VaultDocumentConverter(StorageServiceFactory storage, DocumentTextService documentText, PdfEditService pdf) {
+        this.storage = storage;
+        this.documentText = documentText;
+        this.pdf = pdf;
+    }
+
+    public String toMarkdown(ProjectFile file) throws Exception {
+        String name = file.getName() == null ? "" : file.getName().toLowerCase(Locale.ROOT);
+        if (FileContentExtractorService.isPlainTextName(name)) return documentText.extractPlainText(file);
+        if (name.endsWith(".docx")) {
+            documentText.extractText(file); // 同一道恢复包/敏感件闸门：不允许时这里抛出
+            Resource res = storage.getStorageService().load(file.getFilePath());
+            try (InputStream in = res.getInputStream()) {
+                return docxToMarkdown(in);
+            }
+        }
+        if (name.endsWith(".pdf")) {
+            Resource res = storage.getStorageService().load(file.getFilePath());
+            File f = null;
+            try {
+                f = res.getFile();
+            } catch (IOException ignored) {
+                // 非本地存储：退回纯文本
+            }
+            if (f != null) {
+                PdfEditService.ExtractedText t = pdf.extractMarkdown(f.toPath());
+                if (t != null && t.markdown() != null && !t.markdown().isBlank()) return t.markdown();
+            }
+        }
+        return documentText.extractText(file);
+    }
+
+    static String docxToMarkdown(InputStream in) throws IOException {
+        StringBuilder md = new StringBuilder();
+        try (XWPFDocument doc = new XWPFDocument(in)) {
+            for (IBodyElement el : doc.getBodyElements()) {
+                if (el instanceof XWPFParagraph p) {
+                    appendParagraph(md, p);
+                } else if (el instanceof XWPFTable t) {
+                    appendTable(md, t);
+                }
+            }
+        }
+        return md.toString().replaceAll("\n{3,}", "\n\n").trim() + "\n";
+    }
+
+    private static void appendParagraph(StringBuilder md, XWPFParagraph p) {
+        String text = runs(p.getRuns()).trim();
+        if (text.isEmpty()) {
+            md.append('\n');
+            return;
+        }
+        int level = headingLevel(p);
+        if (level > 0) {
+            md.append("#".repeat(level)).append(' ').append(text.replaceAll("\\*\\*|\\*", "")).append("\n\n");
+            return;
+        }
+        if (p.getNumID() != null) {
+            int ilvl = p.getNumIlvl() == null ? 0 : p.getNumIlvl().intValue();
+            String fmt = p.getNumFmt();
+            String marker = fmt != null && !"bullet".equals(fmt) ? "1." : "-";
+            md.append("  ".repeat(Math.max(0, ilvl))).append(marker).append(' ').append(text).append('\n');
+            return;
+        }
+        md.append(text).append("\n\n");
+    }
+
+    /** 标题级别：Heading N / 标题 N 样式，或段落大纲级别。 */
+    static int headingLevel(XWPFParagraph p) {
+        String style = p.getStyle();
+        String styleName = null;
+        if (style != null && p.getDocument() != null && p.getDocument().getStyles() != null
+                && p.getDocument().getStyles().getStyle(style) != null) {
+            styleName = p.getDocument().getStyles().getStyle(style).getName();
+        }
+        for (String s : new String[]{styleName, style}) {
+            if (s == null) continue;
+            String l = s.toLowerCase(Locale.ROOT).replace(" ", "");
+            if (l.equals("title")) return 1;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(heading|标题)([1-6])$").matcher(l);
+            if (m.find()) return Integer.parseInt(m.group(2));
+        }
+        try {
+            var ppr = p.getCTP().getPPr();
+            if (ppr != null && ppr.getOutlineLvl() != null) {
+                int lvl = ppr.getOutlineLvl().getVal().intValue();
+                if (lvl >= 0 && lvl < 6) return lvl + 1;
+            }
+        } catch (Exception ignored) {
+            // 大纲级别读不到就当正文
+        }
+        return 0;
+    }
+
+    private static String runs(List<XWPFRun> runs) {
+        StringBuilder sb = new StringBuilder();
+        for (XWPFRun r : runs) {
+            String t = r.text();
+            if (t == null || t.isEmpty()) continue;
+            String core = t.strip();
+            if (core.isEmpty() || !(r.isBold() || r.isItalic())) {
+                sb.append(t);
+                continue;
+            }
+            String lead = t.substring(0, t.indexOf(core));
+            String trail = t.substring(t.indexOf(core) + core.length());
+            String mark = r.isBold() && r.isItalic() ? "***" : r.isBold() ? "**" : "*";
+            sb.append(lead).append(mark).append(core).append(mark).append(trail);
+        }
+        return sb.toString().replace("\t", " ");
+    }
+
+    private static void appendTable(StringBuilder md, XWPFTable t) {
+        List<XWPFTableRow> rows = t.getRows();
+        if (rows.isEmpty()) return;
+        int cols = 0;
+        for (XWPFTableRow r : rows) cols = Math.max(cols, r.getTableCells().size());
+        if (cols == 0) return;
+        md.append('\n');
+        for (int i = 0; i < rows.size(); i++) {
+            List<XWPFTableCell> cells = rows.get(i).getTableCells();
+            md.append('|');
+            for (int c = 0; c < cols; c++) {
+                String text = c < cells.size() ? cells.get(c).getText() : "";
+                md.append(' ').append(text.replace("|", "\\|").replaceAll("\\s*\\n\\s*", "<br>").trim()).append(" |");
+            }
+            md.append('\n');
+            if (i == 0) md.append("|").append(" --- |".repeat(cols)).append('\n');
+        }
+        md.append('\n');
+    }
+}
