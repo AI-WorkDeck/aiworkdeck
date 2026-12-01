@@ -45,8 +45,9 @@ try {
   const first = await ok('get_review_layout', { fresh: true })
   assert.equal(first.available, true, 'get_review_layout 不可用（需要 r5 引擎）: ' + JSON.stringify(first))
   // 防空断言：必须确实有修订还没拿到几何（否则 pending 本来就不会被算错）。
-  assert.ok(first.truncated, '前提：读第一遍时应当还有修订没排版（truncated 为真）')
   assert.ok(first.items.length < revisions, '前提：第一遍拿到几何的条目应少于修订总数 ' + revisions + '，实测 ' + first.items.length)
+  // 同一条规则也管「部分审阅条目暂未显示」：内联视图不缺卡片，truncated 必须为假（dev-board#1903）
+  assert.equal(first.truncated, false, '内联视图下未排版的修订不算缺卡片：truncated=' + first.truncated)
   assert.equal(first.pending, 0,
     '内联视图一张卡片都不画，未排版的修订不该计入 pending（dev-board#725）：pending=' + first.pending)
 

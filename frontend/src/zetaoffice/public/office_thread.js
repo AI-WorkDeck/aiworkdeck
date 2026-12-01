@@ -5281,7 +5281,7 @@ function reviewLayout(p) {
     nativeComments.set(id, nativeComments.has(id) ? null : c);
   });
   const items = [];
-  let missing = false, pending = 0, unread = 0;
+  let pending = 0, unread = 0;
   function add(kind, data, native, key) {
     if (!native?.anchor || native.available === false || native.page == null) {
       // Laid-out-later pages still hold cards: the host keeps their gutter.
@@ -5292,7 +5292,11 @@ function reviewLayout(p) {
       // a not-yet-laid-out page reserved the 280px gutter, and releasing it
       // once Writer finished laying out reflowed the whole page sideways
       // (dev-board#725 — 300 段夹具实测 pending 100 → 44 → 0).
-      missing = true;
+      // The same rule decides `truncated` (「部分审阅条目暂未显示」): an inline
+      // revision on a far page is not a missing card. Counting it kept that
+      // notice up on long contracts with redlines while every card was shown,
+      // and nothing re-polled because pending stayed 0 (dev-board#1903). Same
+      // as the native path (desktop/main/native/editor-session.js).
       if (kind === 'comment' || (revisionCards && data && data.type !== 'Insert')) pending++;
       return;
     }
@@ -5302,13 +5306,13 @@ function reviewLayout(p) {
   geometry.revisions.forEach(g => {
     if (!revisionCards) { add('revision', { index: g.index }, g, 'r' + g.index); return; }
     const meta = cache.revisions.get(g.id);
-    if (!meta) { missing = true; unread++; return; }
+    if (!meta) { unread++; return; }
     add('revision', Object.assign({}, meta, { index: g.index }), g, 'r' + g.index);
   });
   cache.comments.forEach(c => add('comment', c, nativeComments.get(String(c.id)), 'c' + c.id));
-  nativeComments.forEach((c, id) => { if (c && !cache.comments.has(id)) { missing = true; unread++; } });
+  nativeComments.forEach((c, id) => { if (c && !cache.comments.has(id)) unread++; });
   return { success: true, available: true, items: items, pages: geometry.pages,
-    truncated: cache.truncated || missing, pending: pending, unread: unread,
+    truncated: cache.truncated || pending > 0 || unread > 0, pending: pending, unread: unread,
     stale: cache.revisionAtRead !== currentReviewRevision(),
     sidebarWidth: Number(ctrl.getPropertyValue('AwdReviewSidebarWidth')),
     revision: currentReviewRevision(), documentSeq: docSeq, writable: isReviewWritable(), selfAuthor: typeof humanAuthor !== 'undefined' ? humanAuthor : '', view: { left: v[3], top: v[4], right: v[5], bottom: v[6],
