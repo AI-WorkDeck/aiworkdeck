@@ -65,6 +65,16 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
   // metadata is re-read once the document has been quiet for FRESH_DELAY.
   const EDIT_DELAY = 250, FRESH_DELAY = 900
   let wantFresh = true, freshTimer = null, refreshAfterSuspend = false, pendingPolls = 0
+  // A failed layout read is usually transient: the office thread was busy with a
+  // long AI command on a big document and the read timed out behind it. Nothing
+  // else re-reads until the next edit or scroll, so 「审阅更新失败」 used to stay
+  // up indefinitely (dev-board#1903). Retry a few times with backoff instead.
+  const FAIL_RETRY_DELAYS = [1000, 2000, 4000, 8000]
+  let failStreak = 0
+  function readFailed() {
+    showNotice(labels.failed)
+    if (failStreak < FAIL_RETRY_DELAYS.length) schedule(FAIL_RETRY_DELAYS[failStreak++])
+  }
   let enabled = false, cards = [], focusKey = '', busy = false, editingKey = '', pointerDown = false
   // 引擎回过 available:false（非 Writer 文档 / 无几何契约）：本文档内不再逐键问，换文档时复位（office-tier1 O8）
   let unsupported = false
@@ -302,7 +312,8 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
       const data = await execute('get_review_layout', { fresh })
       if (disposed || suspended || capturedGeneration !== generation) return
       if (pointerDown) { again = true; return }
-      if (!data?.success) { showNotice(labels.failed); return }
+      if (!data?.success) { readFailed(); return }
+      failStreak = 0
       if (data.available === false) {
         unsupported = true
         root.hidden = true; snapshot = null
@@ -346,7 +357,7 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
       reconcile(data, items)
       root.hidden = !enabled
       if (enabled) place(data)
-    } catch { if (!disposed && !suspended && capturedGeneration === generation) showNotice(labels.failed) }
+    } catch { if (!disposed && !suspended && capturedGeneration === generation) readFailed() }
     finally { inFlight = false; if (again && !suspended && !pointerDown && (!busy || editingKey)) { again = false; schedule(0) } }
   }
   function schedule(delay = 80) { if (disposed) return; clearTimeout(timer); timer = setTimeout(refresh, delay) }
@@ -356,8 +367,8 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
     freshTimer = setTimeout(() => { freshTimer = null; wantFresh = true; schedule(0) }, FRESH_DELAY)
   }
   // After a card action the content itself changed: read it back at once.
-  function refreshNow() { wantFresh = true; schedule(0) }
-  const edited = () => { if (unsupported) return; schedule(EDIT_DELAY); armFresh() }
+  function refreshNow() { failStreak = 0; wantFresh = true; schedule(0) }
+  const edited = () => { if (unsupported) return; failStreak = 0; schedule(EDIT_DELAY); armFresh() }
   const scheduleViewport = () => {
     // Nothing is shown: a scroll or resize has nothing to move.
     if (disposed || viewportTimer || !enabled) return
