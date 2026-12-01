@@ -234,6 +234,9 @@ function startAppBundleDrag(sender, deps = {}) {
   if (!icon || (typeof icon.isEmpty === 'function' && icon.isEmpty())) {
     return { ok: false, reason: 'no-icon' };
   }
+  // 左键已抬起时开会话会卡住拖拽徽标、吞掉点击直到按 Esc（dev-board#916，见 file-service.trackPointerButtons）
+  const released = deps.pointerReleased || require('./file-service').pointerReleased;
+  if (released(sender)) return { ok: false, reason: 'released' };
   try {
     sender.startDrag({ file: bundlePath, icon });
     return { ok: true, path: bundlePath };

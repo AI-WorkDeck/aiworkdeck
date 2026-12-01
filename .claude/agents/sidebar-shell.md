@@ -1586,6 +1586,8 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 原生拖拽开始前登记清理，全部路径解析成功后，必须在同步 `dragstart` 内先对捕获的原生事件 `preventDefault()`，再调用 `fs.startDrag`；否则浏览器默认拖拽和系统拖拽同时启动，可能令宿主吞掉点击，清除 Vue 蒙层也不能修复（#1307 复测追修）。文件树与暂存区都传 `nativeEv`，保留全局文件身份供原生内部 drop 消费。非桌面、文件夹和路径解析失败不取消 HTML 拖拽；取消默认后原生启动失败则清理并提示，不能再宣称恢复了已经取消的 HTML 会话。两个组件均消费异步启动结果，成功回执不提前清理。
 
+**左键已抬起就不开原生会话（dev-board#916）**：极小距离误拖时 dragstart 只需移动几像素，用户随即松手；startDrag 经一次 IPC 才到主进程，到那时左键已抬起，macOS 照样开会话、等一个永远不来的 mouseUp——拖拽徽标卡在光标上、吞掉所有点击，直到按 Esc。主进程 `file-service.trackPointerButtons` 在每个 webContents（`web-contents-created` + 启动时已有的）上听 `input-event` 的左键 mouseDown/mouseUp（鼠标事件先进主进程，IPC 到达时一定已见过那次抬起；Electron 45 实测会报），`startFileDrag` 与权限引导的 `startAppBundleDrag` 见「本次按下后已抬起」即回 `{ok:false, reason:'released'}` 不开会话；一次按键都没见过（未知）不拦。渲染层对 `released` 与 `unsupported` 一样不弹「拖出失败」，照常清理。回归 `desktop/tests/file-drag.test.js`、`tests/permissions-service.test.js`、`frontend/tests/project-home/external-drag-released.test.mjs`。
+
 除 DOM dragend/drop 外，宿主回焦、松开鼠标/pointer、Esc 也撤销拖拽状态并发 `file-drag-end`，解除编辑器 `evidenceDropArmed` 透明层。暂存区即使全局身份已被消费者清空也必须广播结束；新拖拽替换旧清理器时将旧闭包标为完成，防止旧 IPC 迟到失败清掉新会话。不要在 blur 时立即清理，鼠标可能仍按住跨窗拖动；焦点监听只处理窗口本身，不能把内部控件 focus 当拖拽结束。
 
 回归：`file-tree-keyboard.test.mjs`、`file-tree-external-drop.test.mjs`、`staging-drop-external-files.test.mjs`、桌面 `file-drag.test.js`。2026-10-19 隔离 Electron 30.5.1 原生鼠标对照：无取消默认时拖后宿主按钮不响应，取消默认后按钮响应；该最小窗口未完成真实文件接收，不能代表完整工作台/微信端到端通过。微信接收端与正式安装版本需要分别验收，不把原生 API 桩和浏览器合成环境称为真实微信投放。
