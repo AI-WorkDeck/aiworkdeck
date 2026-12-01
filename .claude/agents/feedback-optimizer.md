@@ -29,7 +29,7 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `controller/FeedbackIngestController` — `/api/feedback/ingest`（公开+配额）、
   `/pending`、`/{id}/resolution`、`/inbox/status`（`X-Optimizer-Token`）
 - `service/feedback/FeedbackIngestGuard` — 配额与体积闸；`FeedbackService.ingest` — 幂等收件
-- `service/feedback/FeedbackUploadService` — 桌面端异步补传（本地先落库，永不删）；启动补传与处理状态同步在 `ApplicationReadyEvent` 后启动，避免在 Bean 构造时争抢 JPA 初始化；提交后触发与半小时重试保留
+- `service/feedback/FeedbackUploadService` — 桌面端异步补传（本地先落库，永不删）；**收件箱地址随当前站点**（`ai.account.sites.<id>.feedback-ingest-url`：cn → addin.aiworkdeck.com，intl → addin.workdeck.ai；`feedback.upload.url`/`FEEDBACK_UPLOAD_URL` 只做联调钉址，默认空；站点未选定不上传；`FeedbackResolutionSyncService` 共用同一解析，dev-board#1905）；启动补传与处理状态同步在 `ApplicationReadyEvent` 后启动，避免在 Bean 构造时争抢 JPA 初始化；提交后触发与半小时重试保留
 
 **优化者（后端 `service/optimizer/`）**
 - `OptimizerProperties`（前缀 `optimizer`，默认 enabled=false，source=local）
@@ -94,7 +94,7 @@ optimizer.*」——普通用户永远 enabled=false，只看得到下面的「�
 8. **`feedback.optimizer-token` 没配 = 取件与回执整组 403**，不留「未配置即放行」。
    `optimizer.source=remote` 缺 url/token **直接拒绝启动**，不静默退回 local
    （退回的表现是「天天跑、天天零条」，比起不来更难发现）。
-9. **上传只置标记不删本地行**；`429` 不算上传成功（标了这条就永远消失了）。
+9. **上传只置标记不删本地行**；`429` 不算上传成功（标了这条就永远消失了）。**只有成功信封（JSON、`code`=0、`data.id` 有值）才算收下**：CDN/WAF 的 HTML 页、空体、无 id 一律留待下轮（dev-board#1905；云端幂等，重传不会变两条）。
    云端幂等键是 `installId + clientRef`。
 
 ## 已知地雷

@@ -6,11 +6,13 @@ package com.checkba.service.feedback;
 import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.repository.UserFeedbackRepository;
+import com.checkba.service.site.SiteProfileService;
 import com.checkba.service.telemetry.InstallIdentityService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
@@ -29,6 +31,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * 把本机的反馈送到云端收件箱。
@@ -50,7 +53,8 @@ public class FeedbackUploadService {
     private final UserFeedbackRepository feedbackRepository;
     private final FeedbackService feedbackService;
     private final InstallIdentityService identity;
-    private final String uploadUrl;
+    /** 每次上传时现取：跟随当前站点（切站后不用重启），dev-board#1905。 */
+    private final Supplier<String> uploadUrl;
     private final boolean enabled;
     private final Transport transport;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -69,22 +73,49 @@ public class FeedbackUploadService {
                                  FeedbackService feedbackService,
                                  InstallIdentityService identity,
                                  @Value("${feedback.upload.enabled:true}") boolean enabled,
-                                 @Value("${feedback.upload.url:}") String uploadUrl) {
-        this(feedbackRepository, feedbackService, identity, enabled, uploadUrl, null);
+                                 @Value("${feedback.upload.url:}") String uploadUrl,
+                                 ObjectProvider<SiteProfileService> sites) {
+        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, sites.getIfAvailable()), null);
     }
 
+    /** 测试用：钉死一个地址。 */
     FeedbackUploadService(UserFeedbackRepository feedbackRepository,
                           FeedbackService feedbackService,
                           InstallIdentityService identity,
                           boolean enabled,
                           String uploadUrl,
                           Transport transport) {
+        this(feedbackRepository, feedbackService, identity, enabled, ingestUrlSource(uploadUrl, null), transport);
+    }
+
+    FeedbackUploadService(UserFeedbackRepository feedbackRepository,
+                          FeedbackService feedbackService,
+                          InstallIdentityService identity,
+                          boolean enabled,
+                          Supplier<String> uploadUrl,
+                          Transport transport) {
         this.feedbackRepository = feedbackRepository;
         this.feedbackService = feedbackService;
         this.identity = identity;
         this.enabled = enabled;
-        this.uploadUrl = uploadUrl == null ? "" : uploadUrl.trim();
+        this.uploadUrl = uploadUrl;
         this.transport = transport != null ? transport : defaultTransport();
+    }
+
+    /**
+     * 反馈收件箱地址（上传与回执同步共用）：显式配置的 {@code feedback.upload.url} 优先（联调/测试钉地址）；
+     * 留空则跟随<b>当前站点</b>的 {@code feedback-ingest-url}——国际站用户的反馈进新加坡、不再固定送北京。
+     * 站点还没选定时 {@link SiteProfileService#mayContact} 不放行，按「暂不上传」处理，下轮再试。
+     */
+    static Supplier<String> ingestUrlSource(String override, SiteProfileService sites) {
+        String pinned = override == null ? "" : override.trim();
+        return () -> {
+            if (!pinned.isEmpty()) return pinned;
+            if (sites == null) return "";
+            String url = sites.profile().feedbackIngestUrl();
+            if (url == null || url.isBlank() || !sites.mayContact(url)) return "";
+            return url.trim();
+        };
     }
 
     private static Transport defaultTransport() {
@@ -102,7 +133,7 @@ public class FeedbackUploadService {
     }
 
     public boolean isConfigured() {
-        return enabled && !uploadUrl.isEmpty();
+        return enabled && !uploadUrl.get().isEmpty();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -129,13 +160,15 @@ public class FeedbackUploadService {
 
     /** 全程静默失败：上传不成功只是留着下轮补传，绝不影响用户提交。 */
     public void flush() {
-        if (!isConfigured()) return;
+        if (!enabled) return;
+        String url = uploadUrl.get();
+        if (url.isEmpty()) return;
         try {
             List<UserFeedback> pending = feedbackRepository.findByUploadedFalseAndSourceOrderByIdAsc(
                     UserFeedback.SOURCE_LOCAL, PageRequest.of(0, BATCH));
             for (UserFeedback fb : pending) {
                 try {
-                    if (upload(fb)) feedbackService.markUploaded(fb);
+                    if (upload(fb, url)) feedbackService.markUploaded(fb);
                 } catch (Exception e) {
                     log.debug("反馈 #{} 上传失败（下轮补传）: {}", fb.getId(), e.toString());
                 }
@@ -145,7 +178,7 @@ public class FeedbackUploadService {
         }
     }
 
-    private boolean upload(UserFeedback fb) throws Exception {
+    private boolean upload(UserFeedback fb, String uploadUrl) throws Exception {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("installId", identity.installId());
         payload.put("clientRef", String.valueOf(fb.getId()));
@@ -189,20 +222,28 @@ public class FeedbackUploadService {
         // ResponseEntity.ok(error(...))，例如附件读不到导致正文与附件全空时的「空反馈」）。
         // 只看状态码就把「云端拒收」读成「已收下」，markUploaded 永久置位——
         // 这条反馈既不会重传也进不了优化者队列，而用户的「我的反馈」显示已送达。
-        if (isRejectedEnvelope(resp.body())) {
-            log.debug("反馈 #{} 被云端拒收（信封 code 非 0），留待下轮: {}", fb.getId(), abbreviate(resp.body()));
+        if (!isAcceptedEnvelope(resp.body())) {
+            log.debug("反馈 #{} 未被云端确认收下（需 code=0 且带云端 id），留待下轮: {}", fb.getId(), abbreviate(resp.body()));
             return false;
         }
         return true;
     }
 
-    /** 信封里 code 非 0 即视为未收下。解析不出来的按「收下了」处理，别让格式变化把正常上传卡死。 */
-    private boolean isRejectedEnvelope(String body) {
+    /**
+     * 只有收件箱的成功信封才算收下：JSON 对象、{@code code} 为数字 0、{@code data.id} 有值（云端行 id）。
+     * 解析不出来的 200（CDN/WAF 的 HTML 页、代理错误页、空体）一律<b>不算</b>收下——dev-board#1905：
+     * 从前按「收下了」处理，这条反馈被永久标成已上传、再也不重传。上传幂等（installId + clientRef），
+     * 多传一次不会在云端变成两条，所以宁可重试也不吞。
+     */
+    static boolean isAcceptedEnvelope(String body) {
         if (body == null || body.isBlank()) return false;
         try {
-            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(body);
+            com.fasterxml.jackson.databind.JsonNode node = new ObjectMapper().readTree(body);
+            if (node == null || !node.isObject()) return false;
             com.fasterxml.jackson.databind.JsonNode code = node.get("code");
-            return code != null && code.isNumber() && code.asInt() != 0;
+            if (code == null || !code.isNumber() || code.asInt() != 0) return false;
+            com.fasterxml.jackson.databind.JsonNode id = node.path("data").get("id");
+            return id != null && (id.isNumber() || (id.isTextual() && !id.asText().isBlank()));
         } catch (Exception e) {
             return false;
         }

@@ -7,6 +7,10 @@ import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.repository.FeedbackAttachmentRepository;
 import com.checkba.repository.UserFeedbackRepository;
+import com.checkba.service.site.SiteProfile;
+import com.checkba.service.site.SiteProfileService;
+import com.checkba.service.site.SiteProperties;
+import com.checkba.service.site.SiteStateFile;
 import com.checkba.service.telemetry.InstallIdentityService;
 import com.checkba.storage.ProjectStorageResolver;
 import org.junit.jupiter.api.BeforeEach;
@@ -271,6 +275,97 @@ class FeedbackCloudInboxTest {
     }
 
     /** 收件端成功时的信封。 */
+    // ---------- dev-board#1905：只有成功信封才算收下 ----------
+
+    @Test
+    void unparseableOkBodyIsNotTreatedAsDelivered() {
+        for (String body : List.of("<html><body>Access denied (WAF)</body></html>", "", "   ", "null", "[]",
+                "{\"code\":\"0\",\"data\":{\"id\":1}}", "{\"code\":0}", "{\"code\":0,\"data\":{}}",
+                "{\"code\":0,\"data\":{\"id\":\" \"}}", "{\"code\":0,\"data\":{\"id\":null}}")) {
+            UserFeedback row = localRow(31L, "WAF 页");
+            when(repo.findByUploadedFalseAndSourceOrderByIdAsc(eqLocal(), any(Pageable.class))).thenReturn(List.of(row));
+            uploader((url, ct, bytes) -> resp(200, body), true, "https://cloud/api/feedback/ingest").flush();
+            assertFalse(row.isUploaded(), "200 without a success envelope must stay pending: " + body);
+        }
+    }
+
+    @Test
+    void successEnvelopeWithServerIdIsDelivered() {
+        for (String body : List.of("{\"code\":0,\"message\":\"OK\",\"data\":{\"id\":42}}", "{\"code\":0,\"data\":{\"id\":\"fb-42\"}}")) {
+            UserFeedback row = localRow(32L, "正常");
+            when(repo.findByUploadedFalseAndSourceOrderByIdAsc(eqLocal(), any(Pageable.class))).thenReturn(List.of(row));
+            uploader((url, ct, bytes) -> resp(200, body), true, "https://cloud/api/feedback/ingest").flush();
+            assertTrue(row.isUploaded(), body);
+        }
+    }
+
+    // ---------- dev-board#1905：上传地址随站点 ----------
+
+    private static final String CN_INGEST = "https://addin.aiworkdeck.com/api/feedback/ingest";
+    private static final String INTL_INGEST = "https://addin.workdeck.ai/api/feedback/ingest";
+
+    private static SiteProperties siteTable() {
+        SiteProperties p = new SiteProperties();
+        p.setDefaultSite("cn");
+        SiteProperties.Site cn = new SiteProperties.Site();
+        cn.setBaseUrl("https://www.aiworkdeck.com");
+        cn.setFeedbackIngestUrl(CN_INGEST);
+        SiteProperties.Site intl = new SiteProperties.Site();
+        intl.setBaseUrl("https://www.workdeck.ai");
+        intl.setFeedbackIngestUrl(INTL_INGEST);
+        p.getSites().put("cn", cn);
+        p.getSites().put("intl", intl);
+        return p;
+    }
+
+    private SiteProfileService site(String id, boolean chosen) throws Exception {
+        Path dir = Files.createTempDirectory(root, "site-" + id);
+        if (chosen) SiteStateFile.write(dir, new SiteStateFile.State(id, "2026-12-02T00:00:00Z", "user"));
+        String base = "cn".equals(id) ? "https://www.aiworkdeck.com" : "https://www.workdeck.ai";
+        return new SiteProfileService(true, base, id, dir.toString(), siteTable());
+    }
+
+    private String uploadedTo(SiteProfileService sites, String override) {
+        UserFeedback row = localRow(33L, "随站点");
+        when(repo.findByUploadedFalseAndSourceOrderByIdAsc(eqLocal(), any(Pageable.class))).thenReturn(List.of(row));
+        List<String> urls = new ArrayList<>();
+        InstallIdentityService identity = mock(InstallIdentityService.class);
+        when(identity.installId()).thenReturn("install-me");
+        new FeedbackUploadService(repo, service, identity, true, FeedbackUploadService.ingestUrlSource(override, sites),
+                (url, ct, bytes) -> { urls.add(url); return ok(); }).flush();
+        return urls.isEmpty() ? null : urls.get(0);
+    }
+
+    @Test
+    void uploadUrlFollowsTheSelectedSite() throws Exception {
+        assertEquals(CN_INGEST, uploadedTo(site("cn", true), ""), "cn users -> Beijing inbox");
+        assertEquals(INTL_INGEST, uploadedTo(site("intl", true), ""), "intl users -> Singapore inbox, not Beijing");
+        assertEquals("http://127.0.0.1:9/pinned", uploadedTo(site("intl", true), "http://127.0.0.1:9/pinned"),
+                "explicit FEEDBACK_UPLOAD_URL still pins the address (dev/tests)");
+    }
+
+    @Test
+    void nothingIsUploadedBeforeASiteIsChosenOrWhenTheSiteHasNoInbox() throws Exception {
+        assertNull(uploadedTo(site("intl", false), ""), "site not chosen yet: wait, do not guess Beijing");
+        SiteProperties noInbox = siteTable();
+        noInbox.getSites().get("intl").setFeedbackIngestUrl("");
+        Path dir = Files.createTempDirectory(root, "noinbox");
+        SiteStateFile.write(dir, new SiteStateFile.State("intl", "2026-12-02T00:00:00Z", "user"));
+        assertNull(uploadedTo(new SiteProfileService(true, "https://www.workdeck.ai", "intl", dir.toString(), noInbox), ""));
+    }
+
+    @Test
+    void addressIsResolvedPerRoundSoASiteSwitchNeedsNoRestart() {
+        SiteProfileService sites = mock(SiteProfileService.class);
+        SiteProfile cn = new SiteProfile("cn", "", "", "", "", "", CN_INGEST);
+        SiteProfile intl = new SiteProfile("intl", "", "", "", "", "", INTL_INGEST);
+        when(sites.profile()).thenReturn(cn, intl);
+        when(sites.mayContact(anyString())).thenReturn(true);
+        var url = FeedbackUploadService.ingestUrlSource("", sites);
+        assertEquals(CN_INGEST, url.get());
+        assertEquals(INTL_INGEST, url.get());
+    }
+
     private static FeedbackUploadService.Transport.Response ok() {
         return resp(200, "{\"code\":0,\"data\":{\"id\":1}}");
     }
