@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} è stato elaborato come testo riconosciuto (OCR): al massimo {max} immagini vengono inviate direttamente per turno.",
   "contextNoticeImageTooLarge": "{name} è stato elaborato come testo riconosciuto (OCR): l'immagine supera il limite di dimensione.",
   "contextNoticeUnreadable": "{name} non contiene testo estraibile, quindi l'IA non può leggerne il contenuto.",
+  "contextNoticeSensitiveMappingNotApplied": "I termini personalizzati nell'elenco di corrispondenze del progetto richiedono la password di ripristino, quindi l'oscuramento con IA non li ha applicati. Gestiscili nel pannello di de-identificazione.",
   "contextNoticeBudgetExhausted": "Il contenuto di {name} non è stato incluso in questo turno: i corpi degli allegati sono limitati a {max} caratteri in totale (l'IA può comunque aprirlo su richiesta).",
   "contextNoticeOverflow": "Questo turno supera la finestra di contesto del modello e non può essere ulteriormente compattato. Rimuovi alcuni allegati o avvia una nuova conversazione e riprova.",
   "contextNoticeGeneric": "{name} è stato degradato in questo turno.",

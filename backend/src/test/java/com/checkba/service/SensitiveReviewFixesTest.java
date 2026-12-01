@@ -113,7 +113,9 @@ class SensitiveReviewFixesTest {
             Row row = book.getSheetAt(0).getRow(0);
             assertEquals(CellType.NUMERIC, row.getCell(3).getCellType(), "15000 untouched");
             assertEquals(15000d, row.getCell(3).getNumericCellValue());
-            assertEquals(mapping.tokenFor("500").orElseThrow(), row.getCell(4).getStringCellValue(), "whole-cell 500 redacted");
+            String token = mapping.tokenFor("500").orElseThrow();
+            assertEquals(token.substring(0, token.length() - 15) + "#" + token.substring(token.length() - 15),
+                    row.getCell(4).getStringCellValue(), "whole-cell 500 redacted, marked as a former number");
         }
         var restored = service.restoreFile(redacted.path(), mapping.restoreMap(), null);
         try (XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(Path.of(restored.path())))) {

@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} is verwerkt als herkende tekst (OCR): maximaal {max} afbeeldingen worden per beurt rechtstreeks verzonden.",
   "contextNoticeImageTooLarge": "{name} is verwerkt als herkende tekst (OCR): de afbeelding overschrijdt de groottelimiet.",
   "contextNoticeUnreadable": "{name} bevat geen extraheerbare tekst, dus de AI kan de inhoud niet lezen.",
+  "contextNoticeSensitiveMappingNotApplied": "Aangepaste termen in de koppellijst van het project vereisen het herstelwachtwoord, dus de AI-anonimisering heeft ze niet toegepast. Verwerk ze in het de-identificatiepaneel.",
   "contextNoticeBudgetExhausted": "De inhoud van {name} is niet in deze beurt opgenomen: de inhoud van bijlagen is beperkt tot in totaal {max} tekens (de AI kan het desgewenst nog steeds openen).",
   "contextNoticeOverflow": "Deze beurt overschrijdt het contextvenster van het model en kan niet verder worden gecomprimeerd. Verwijder enkele bijlagen of start een nieuw gesprek en probeer het opnieuw.",
   "contextNoticeGeneric": "{name} is deze beurt gedowngrade.",

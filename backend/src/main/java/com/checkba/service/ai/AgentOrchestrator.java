@@ -1640,6 +1640,9 @@ public class AgentOrchestrator {
         noteToolCategoryExpansion(guard, toolName, argsJson, result, disclosedCategories);
         recordToolTelemetry(toolName, result, conversationId, System.currentTimeMillis() - toolStartMs);
         applyToolSideEffects(result, toolName, argsJson, conversationId, guard, projectId);
+        // A host service said something the user must see verbatim (e.g. project mapping terms were
+        // not applied by an AI redaction): show it in the chat, not only in the model's context.
+        if (guard != null && result.userNotice() != null) sendContextNotice(guard, result.userNotice());
 
         // 模型仍去列文件时，把活跃文档钉在结果里，让它下一轮自己纠回来（不阻断跨文档场景）
         if (guard != null && guard.activeFileId != null

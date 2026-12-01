@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} は認識されたテキスト（OCR）として処理されました: 1ターンあたり最大 {max} 枚の画像が直接送信されます。",
   "contextNoticeImageTooLarge": "{name} は認識されたテキスト（OCR）として処理されました: 画像がサイズ上限を超えています。",
   "contextNoticeUnreadable": "{name} には抽出可能なテキストがないため、AIは内容を読み取れません。",
+  "contextNoticeSensitiveMappingNotApplied": "プロジェクトの対応表にあるカスタム語句にはリカバリーパスワードが必要なため、AIによるマスキングでは適用されませんでした。非識別化パネルで処理してください。",
   "contextNoticeBudgetExhausted": "{name} の本文はこのターンに含まれませんでした: 添付ファイルの本文は合計 {max} 文字までに制限されています（AIは必要に応じて開くことができます）。",
   "contextNoticeOverflow": "このターンはモデルのコンテキストウィンドウを超えており、これ以上圧縮できません。添付ファイルをいくつか削除するか、新しい会話を開始してから、もう一度お試しください。",
   "contextNoticeGeneric": "{name} はこのターンでダウングレードされました。",

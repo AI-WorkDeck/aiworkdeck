@@ -266,12 +266,16 @@ public class SensitiveController {
             // is read-only and needs its password; without one the response says the terms were not applied.
             boolean tokenRound = !action.equals("restore") && !action.equals("preview") && "TOKEN".equals(request.options().mode());
             List<String> extraWarnings = new ArrayList<>();
+            boolean mappingTermsNotApplied = false;
             SensitiveMapping readOnly = null;
             if (!action.equals("restore") && !tokenRound) {
                 if (request.password() != null && !request.password().isEmpty()) {
                     LoadedMapping loaded = loadMapping(source.getProjectId(), request.password(), userId);
                     if (loaded != null) readOnly = loaded.mapping();
                 } else if (findMapping(source.getProjectId(), userId) != null) {
+                    // Decision (CEO re-review #1880): terms stay only inside the encrypted mapping; a
+                    // password-less round (incl. the AI tool) reports it instead of reading them.
+                    mappingTermsNotApplied = true;
                     extraWarnings.add(LangText.of("本项目有脱敏映射表，但未输入映射表密码：其中登记的词条本次未套用，请核查预览。",
                             "This project has a mapping list, but no mapping password was entered: its terms were not applied this time. Check the preview."));
                 }
@@ -280,7 +284,14 @@ public class SensitiveController {
                 var preview = sensitiveService.previewFile(file.getAbsolutePath(), request.options(), readOnly);
                 List<String> warnings = new ArrayList<>(extraWarnings);
                 warnings.addAll(preview.warnings());
-                return response(200, new SensitiveService.Preview(preview.text(), preview.counts(), preview.suspects(), warnings, preview.suspectItems()));
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("text", preview.text());
+                body.put("counts", preview.counts());
+                body.put("suspects", preview.suspects());
+                body.put("warnings", warnings);
+                body.put("suspectItems", preview.suspectItems());
+                if (mappingTermsNotApplied) body.put("mappingTermsNotApplied", true);
+                return response(200, body);
             }
             SensitiveService.Result result;
             if (action.equals("restore")) {
@@ -341,9 +352,11 @@ public class SensitiveController {
             if (action.equals("desensitize") && request.mode() == null) return response(200, saved);
             List<String> warnings = new ArrayList<>(extraWarnings);
             warnings.addAll(result.warnings());
-            return response(200, Map.of("file", saved, "recoveryKit", result.recoveryKit(),
+            Map<String, Object> body = new LinkedHashMap<>(Map.of("file", saved, "recoveryKit", result.recoveryKit(),
                     "counts", result.counts(), "suspects", result.suspects(), "warnings", warnings,
                     "unresolved", result.unresolved()));
+            if (mappingTermsNotApplied) body.put("mappingTermsNotApplied", true);
+            return response(200, body);
         } catch (ProjectFileAccessService.FileAccessDeniedException e) {
             return response(403, Map.of("error", e.getMessage()));
         } catch (IllegalArgumentException e) {

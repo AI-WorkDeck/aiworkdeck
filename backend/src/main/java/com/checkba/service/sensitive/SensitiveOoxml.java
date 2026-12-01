@@ -14,6 +14,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.*;
 
@@ -64,7 +65,16 @@ public final class SensitiveOoxml {
     private final List<Fragment> fragments = new ArrayList<>();
     private final Set<Node> numericCells = new HashSet<>();
     private boolean formulaCacheDropped;
-    private final Set<Node> restoredWholeCell = new HashSet<>();
+    /**
+     * Placeholders that replaced a whole NUMBER cell carry a '#' before the scope
+     * ({@code [[手机号3#_scope]]}). The marker is plain text, so it survives the counterparty re-saving
+     * the file (Excel even moves it into shared strings). On reading it is stripped so everything sees
+     * the ordinary token; after a restore those cells (and only those) become numbers again.
+     */
+    private static final Pattern NUMERIC_MARK = Pattern.compile("^(\\[\\[[^\\[\\]\\r\\n]+?)#(_[0-9a-f]{12}]])$");
+    private final Set<Node> numericOriginInline = new HashSet<>();
+    private final Map<Integer, Node> numericOriginShared = new HashMap<>();
+    private int sharedIndex;
     private int paragraphCount;
 
     public SensitiveOoxml(Path source) throws Exception { this(source, false); }
@@ -87,10 +97,25 @@ public final class SensitiveOoxml {
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
-            ZipEntry entry;
-            while ((entry = zip.getNextEntry()) != null) {
-                byte[] bytes = zip.readNBytes((int) Math.min(32L * 1024 * 1024, Math.max(0, budget.remaining)) + 1);
+        // Central-directory reader: local-header sizes are not trusted (POI SXSSF writes data-descriptor
+        // entries whose local header says size 0, which java.util.zip.ZipInputStream rejects). Each entry
+        // is still read through the shared budget, never by its declared size.
+        org.apache.commons.compress.archivers.zip.ZipFile zip;
+        try {
+            zip = org.apache.commons.compress.archivers.zip.ZipFile.builder()
+                    .setSeekableByteChannel(new org.apache.commons.compress.utils.SeekableInMemoryByteChannel(zipBytes)).get();
+        } catch (IOException e) {
+            throw unreadable();
+        }
+        try (zip) {
+            for (var entry : Collections.list(zip.getEntries())) {
+                if (!zip.canReadEntryData(entry)) throw unreadable();
+                byte[] bytes;
+                try (InputStream in = zip.getInputStream(entry)) {
+                    bytes = in.readNBytes((int) Math.min(32L * 1024 * 1024, Math.max(0, budget.remaining)) + 1);
+                } catch (IOException e) {
+                    throw unreadable();
+                }
                 budget.remaining -= bytes.length;
                 if (bytes.length > 32 * 1024 * 1024 || budget.remaining < 0) {
                     throw new TooLarge(LangText.of("Office 文件解压后过大，请拆分处理", "Office file is too large after decompression; please split it before processing"));
@@ -124,6 +149,11 @@ public final class SensitiveOoxml {
         String main = switch (kind) { case "xlsx" -> "xl/workbook.xml"; case "pptx" -> "ppt/presentation.xml"; default -> "word/document.xml"; };
         if (!entries.containsKey(main)) throw new IllegalArgumentException(LangText.of(
                 "不是有效的 " + kind.toUpperCase(Locale.ROOT) + " 文件", "Not a valid " + kind.toUpperCase(Locale.ROOT) + " file"));
+    }
+
+    private static IllegalArgumentException unreadable() {
+        return new IllegalArgumentException(LangText.of("无法读取该 Office 文件：压缩包已损坏或使用了不支持的压缩方式",
+                "Cannot read this Office file: the archive is damaged or uses an unsupported compression method"));
     }
 
     private boolean textPart(String name) {
@@ -273,6 +303,16 @@ public final class SensitiveOoxml {
         else collect(paragraph, texts, true);
         int id = paragraphCount++;
         boolean inlineCell = S.equals(paragraph.getNamespaceURI()) && "is".equals(paragraph.getLocalName());
+        boolean sharedString = S.equals(paragraph.getNamespaceURI()) && "si".equals(paragraph.getLocalName());
+        int si = sharedString ? sharedIndex++ : -1;
+        if ((inlineCell || sharedString) && texts.size() == 1) {
+            Matcher mark = NUMERIC_MARK.matcher(texts.get(0).getTextContent());
+            if (mark.matches()) {
+                texts.get(0).setTextContent(mark.group(1) + mark.group(2));
+                if (inlineCell) numericOriginInline.add(texts.get(0));
+                else numericOriginShared.put(si, texts.get(0));
+            }
+        }
         // Separators are layout nodes, not text runs. Keep them in the XML and end the
         // recognition fragment at each boundary; with splitRevisions also at tracked-change edges.
         List<Node> fragment = new ArrayList<>();
@@ -358,10 +398,6 @@ public final class SensitiveOoxml {
             if (nodes.size() == 1 && numericCells.contains(nodes.get(0))) {
                 edits = edits.stream().filter(e -> e.start() == 0 && e.end() == text.length()).toList();
             }
-            if (fragment.inlineCell && nodes.size() == 1 && SensitiveTextEngine.TOKEN.matcher(text).matches()
-                    && edits.size() == 1 && edits.get(0).start() == 0 && edits.get(0).end() == text.length()) {
-                restoredWholeCell.add(nodes.get(0));
-            }
             int[] starts = new int[nodes.size()];
             int length = 0;
             for (int i = 0; i < nodes.size(); i++) {
@@ -387,21 +423,58 @@ public final class SensitiveOoxml {
             }
         }
         for (Node v : numericCells) toInlineString((Element) v);
-        // Restore: an inline cell that was exactly one placeholder and is now a plain number was a
-        // number cell before redaction (Excel itself stores text as shared strings) → number again.
-        for (Fragment fragment : fragments) {
-            if (!fragment.inlineCell || fragment.nodes.size() != 1) continue;
-            Node t = fragment.nodes.get(0);
+        // Cells that were numbers before redaction: a plain number again after restore; still a
+        // placeholder (not restored / another round) → keep the marker so a later restore knows.
+        for (Node t : numericOriginInline) {
             String value = t.getTextContent();
-            if (restoredWholeCell.contains(t) && PLAIN_NUMBER.matcher(value).matches()) toNumber((Element) t);
+            if (PLAIN_NUMBER.matcher(value).matches()) toNumber((Element) t);
+            else mark(t);
+        }
+        if (!numericOriginShared.isEmpty()) {
+            Set<Integer> numbers = new HashSet<>();
+            numericOriginShared.forEach((index, t) -> {
+                if (PLAIN_NUMBER.matcher(t.getTextContent()).matches()) numbers.add(index);
+                else mark(t);
+            });
+            if (!numbers.isEmpty()) sharedCellsToNumbers(numbers);
         }
         nested.values().forEach(inner -> inner.transform(transform));
     }
 
     /** A plain number cell whose value was replaced becomes an inline string cell. */
+    /** Re-adds the number-origin marker to a cell that still holds exactly one placeholder. */
+    private static void mark(Node t) {
+        String value = t.getTextContent();
+        if (SensitiveTextEngine.TOKEN.matcher(value).matches()) t.setTextContent(value.substring(0, value.length() - 15) + "#" + value.substring(value.length() - 15));
+    }
+
+    /** Worksheet cells {@code t="s"} pointing at a restored number-origin shared string become numbers. */
+    private void sharedCellsToNumbers(Set<Integer> indexes) {
+        Map<Integer, String> values = new HashMap<>();
+        numericOriginShared.forEach((index, t) -> { if (indexes.contains(index)) values.put(index, t.getTextContent()); });
+        documents.forEach((name, document) -> {
+            if (!name.startsWith("xl/worksheets/")) return;
+            NodeList cells = document.getElementsByTagNameNS(S, "c");
+            for (int i = 0; i < cells.getLength(); i++) {
+                Element cell = (Element) cells.item(i);
+                if (!"s".equals(cell.getAttribute("t"))) continue;
+                for (Node n = cell.getFirstChild(); n != null; n = n.getNextSibling()) {
+                    if (!"v".equals(n.getLocalName())) continue;
+                    try {
+                        String number = values.get(Integer.parseInt(n.getTextContent().trim()));
+                        if (number != null) { n.setTextContent(number); cell.removeAttribute("t"); }
+                    } catch (NumberFormatException ignored) {
+                        // not a shared-string index; leave the cell alone
+                    }
+                }
+            }
+        });
+    }
+
     private static void toInlineString(Element v) {
         String value = v.getTextContent();
         if (value.matches("[-+]?\\d*\\.?\\d+(?:[eE][-+]?\\d+)?")) return;
+        if (SensitiveTextEngine.TOKEN.matcher(value).matches()) value = value.substring(0, value.length() - 15) + "#" + value.substring(value.length() - 15);
         Element cell = (Element) v.getParentNode();
         Document doc = cell.getOwnerDocument();
         String prefix = cell.getPrefix();

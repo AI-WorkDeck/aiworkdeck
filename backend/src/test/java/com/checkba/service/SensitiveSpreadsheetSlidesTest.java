@@ -69,7 +69,9 @@ class SensitiveSpreadsheetSlidesTest {
             Sheet sheet = book.getSheetAt(0);
             assertEquals(mapping.tokenFor("北京星河科技有限公司").orElseThrow(), sheet.getRow(1).getCell(0).getStringCellValue());
             assertEquals(CellType.STRING, sheet.getRow(1).getCell(1).getCellType(), "replaced number became text");
-            assertEquals(phoneCode, sheet.getRow(1).getCell(1).getStringCellValue());
+            // A former number cell carries the number-origin marker ('#') so restore can make it a number again.
+            assertEquals(phoneCode.substring(0, phoneCode.length() - 15) + "#" + phoneCode.substring(phoneCode.length() - 15),
+                    sheet.getRow(1).getCell(1).getStringCellValue());
             assertEquals(12345d, sheet.getRow(2).getCell(1).getNumericCellValue());
             assertEquals("客户", sheet.getSheetName(), "sheet names are not touched");
         }
@@ -198,5 +200,76 @@ class SensitiveSpreadsheetSlidesTest {
         for (String secret : SECRETS) assertFalse(xml.contains(secret), "embedded leaked " + secret);
         var restored = service.restoreFile(redacted.path(), mapping.restoreMap(), null);
         assertTrue(restored.counts().get("RESTORED") > 0);
+    }
+
+    /** CEO re-review #1880: workbooks streamed by POI SXSSF (data-descriptor zip entries) must open. */
+    @Test
+    void streamedSxssfWorkbookRoundTrips() throws Exception {
+        Path file = dir.resolve("streamed.xlsx");
+        try (var book = new org.apache.poi.xssf.streaming.SXSSFWorkbook(); OutputStream out = Files.newOutputStream(file)) {
+            Row row = book.createSheet("S").createRow(0);
+            row.createCell(0).setCellValue("北京星河科技有限公司");
+            row.createCell(1).setCellValue("13800001111");
+            book.write(out);
+        }
+        SensitiveMapping mapping = SensitiveMapping.create();
+        var redacted = service.processFile(file.toString(), options(), "streamed.xlsx", mapping);
+        String xml = allXml(Path.of(redacted.path()));
+        assertFalse(xml.contains("星河") || xml.contains("13800001111"));
+        var restored = service.restoreFile(redacted.path(), mapping.restoreMap(), null);
+        try (XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(Path.of(restored.path())))) {
+            assertEquals("北京星河科技有限公司", book.getSheetAt(0).getRow(0).getCell(0).getStringCellValue());
+        }
+    }
+
+    /**
+     * CEO re-review #1880: only a cell that was a NUMBER before redaction becomes a number again.
+     * An inline-text cell holding the same digits stays text, even after the counterparty re-saves.
+     */
+    @Test
+    void onlyOriginallyNumericCellsComeBackAsNumbers() throws Exception {
+        Path file = dir.resolve("mixed.xlsx");
+        try (XSSFWorkbook book = new XSSFWorkbook(); OutputStream out = Files.newOutputStream(file)) {
+            Row row = book.createSheet("S").createRow(0);
+            row.createCell(0).setCellValue(13800001111d);          // number
+            row.createCell(1).setCellValue("13800001111");         // text (shared string)
+            book.write(out);
+        }
+        // Make B1 an inline string, as some writers do.
+        Path inline = dir.resolve("mixed-inline.xlsx");
+        rewriteSheet(file, inline, xml -> xml.replaceFirst("<c r=\"B1\" t=\"s\"([^>]*)><v>\\d+</v></c>",
+                "<c r=\"B1\" t=\"inlineStr\"$1><is><t>13800001111</t></is></c>"));
+        assertTrue(SensitiveMultiRoundTest.read(inline, "xl/worksheets/sheet1.xml").contains("inlineStr"), "fixture has an inline text cell");
+
+        SensitiveMapping mapping = SensitiveMapping.create();
+        var redacted = service.processFile(inline.toString(), options(), null, mapping);
+        // Counterparty opens and re-saves the file (markers must survive an ordinary editor round trip).
+        Path resaved = dir.resolve("resaved.xlsx");
+        try (XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(Path.of(redacted.path()))); OutputStream out = Files.newOutputStream(resaved)) {
+            book.write(out);
+        }
+        var restored = service.restoreFile(resaved.toString(), mapping.restoreMap(), null);
+        assertTrue(restored.unresolved().isEmpty(), restored.unresolved().toString());
+        try (XSSFWorkbook book = new XSSFWorkbook(Files.newInputStream(Path.of(restored.path())))) {
+            Row row = book.getSheetAt(0).getRow(0);
+            assertEquals(CellType.NUMERIC, row.getCell(0).getCellType(), "was a number");
+            assertEquals(13800001111d, row.getCell(0).getNumericCellValue());
+            assertEquals(CellType.STRING, row.getCell(1).getCellType(), "was text: stays text");
+            assertEquals("13800001111", row.getCell(1).getStringCellValue());
+        }
+    }
+
+    private static void rewriteSheet(Path in, Path out, java.util.function.UnaryOperator<String> edit) throws Exception {
+        try (var zin = new java.util.zip.ZipInputStream(Files.newInputStream(in));
+             var zout = new java.util.zip.ZipOutputStream(Files.newOutputStream(out))) {
+            java.util.zip.ZipEntry e;
+            while ((e = zin.getNextEntry()) != null) {
+                byte[] bytes = zin.readAllBytes();
+                if (e.getName().equals("xl/worksheets/sheet1.xml")) bytes = edit.apply(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                zout.putNextEntry(new java.util.zip.ZipEntry(e.getName()));
+                zout.write(bytes);
+                zout.closeEntry();
+            }
+        }
     }
 }

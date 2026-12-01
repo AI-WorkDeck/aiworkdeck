@@ -225,6 +225,18 @@ class SensitiveControllerTest {
             mvc().perform(post("/api/sensitive/mapping/save").header("X-Session-Id", "s").contentType("application/json").content(add))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.entries.length()").value(2));
 
+            // MASK / preview (and the AI tool, which has no password): terms are applied only with the mapping
+            // password; without it the response says so (CEO re-review #1880).
+            Files.writeString(dir.resolve("input.txt"), "星河的电话13800001111");
+            mvc().perform(post("/api/sensitive/preview").header("X-Session-Id", "s").contentType("application/json")
+                            .content("{\"fileId\":1,\"strategies\":[\"PHONE\"],\"mode\":\"MASK\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.mappingTermsNotApplied").value(true))
+                    .andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.containsString("星河")));
+            mvc().perform(post("/api/sensitive/preview").header("X-Session-Id", "s").contentType("application/json")
+                            .content("{\"fileId\":1,\"strategies\":[\"PHONE\"],\"mode\":\"MASK\",\"password\":\"pw\"}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.mappingTermsNotApplied").doesNotExist())
+                    .andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("星河"))));
+
             // Next round: the old phone code is reused, the manual term is applied without being typed again.
             Files.writeString(dir.resolve("input.txt"), "星河的电话13800001111");
             String body = json.writeValueAsString(Map.of("fileId", 1, "strategies", List.of("PHONE"), "mode", "TOKEN", "password", "pw"));

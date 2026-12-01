@@ -320,6 +320,7 @@ export default {
   "contextNoticeImageLimit": "{name} 按文字識別（OCR）處理：本輪最多直送 {max} 張圖",
   "contextNoticeImageTooLarge": "{name} 按文字識別（OCR）處理：這張圖超過體積上限",
   "contextNoticeUnreadable": "{name} 沒有可提取的文字，AI 讀不到它的內容",
+  "contextNoticeSensitiveMappingNotApplied": "專案對應表中的自訂詞條需要復敏密碼，AI 去識別化未套用這些詞條，請在去識別化面板中處理",
   "contextNoticeBudgetExhausted": "{name} 的正文沒有進入本輪：材料正文合計已達 {max} 字上限（AI 仍可按需開啟它）",
   "contextNoticeOverflow": "本輪內容超出模型的上下文視窗，已無法再壓縮。請移除部分附件或另起一個對話後重試。",
   "contextNoticeGeneric": "{name} 在本輪做了降級處理",
