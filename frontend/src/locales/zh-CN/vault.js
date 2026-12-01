@@ -13,7 +13,7 @@ export default {
   refresh: '刷新',
   rename: '重命名',
   delete: '删除',
-  deleteConfirm: '把「{name}」移到知识库的 .trash 文件夹？',
+  deleteConfirm: '把“{name}”移到知识库的 .trash 文件夹？',
   retry: '重试',
   searchPlaceholder: '搜索笔记（#标签 按标签搜）',
   searching: '正在搜索…',
