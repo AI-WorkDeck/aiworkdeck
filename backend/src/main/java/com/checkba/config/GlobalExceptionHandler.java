@@ -271,6 +271,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleException(Exception e) {
+        // 客户端已断开（dev-board#1898）：不是服务器故障，也写不出响应体。发版门禁按 ERROR 行计数，
+        // 这里只记 DEBUG。判定用 Spring 自带的 DisconnectedClientHelper：它排除了我们自己作为
+        // 客户端（RestClient/WebClient/数据库）的 broken pipe，那些仍走下面的 ERROR。
+        if (org.springframework.web.util.DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            log.debug("Client disconnected before the response was written: {}", e.toString());
+            return null;
+        }
         log.error("GlobalExceptionHandler caught Exception: ", e);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 1);

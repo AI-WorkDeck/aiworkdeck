@@ -156,6 +156,10 @@ public class MobileRelayStoreService {
         requireCloudPublication(userId);
         requireDeviceId(deviceId);
         if (projects == null) projects = List.of();
+        // 同一账户的整批替换串行化（dev-board#1898）：桌面端 pushDirectory 与助理同步会重叠推送，
+        // 两个「删后重插」交错时撞 (user_id, device_id, project_key) 唯一键或删到对方已删的行。
+        // 锁的是后付费路径已在用的同一把用户行锁，先于读取目录行取得，锁序与其他路径一致。
+        if (cloudUsers != null) cloudUsers.lockStorageOwner(userId);
 
         // 空清单防顶掉守卫（dev-board#75 后续实测的系统性风险）：同一台机器上多个后端实例
         // （e2e/dev/优化者）会共享同一份 ~/.aiworkdeck/mobile-relay.json 的 relay 身份，测试

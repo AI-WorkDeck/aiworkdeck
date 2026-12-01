@@ -5,6 +5,11 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 
 # 手机端同步（项目目录镜像 + 现场影像/录音云中转）
 
+## 云端真实报错修复（dev-board#1898，2026-12-01）
+
+- `replaceDirectory` 先取 `UserRepository.lockStorageOwner` 用户行锁再读/删/插目录行：桌面 `pushDirectory` 与 `syncMobileAssistant` 内的目录推送会重叠，旧实现「删后重插」交错时撞 `mobile_project_dir` 唯一键或抛 `ObjectOptimisticLockingFailureException`。回归 `MobileRelayDirectoryConcurrencyTest`（真线程、真事务）。
+- 助理摘要模型超时与材料上限见 `ai-chat.md` 个人助理段；`GlobalExceptionHandler` 对客户端断开（`DisconnectedClientHelper` 判定）只记 DEBUG、不写响应体，回归 `GlobalExceptionHandlerClientDisconnectTest`。
+
 ## 可选采集整理（dev-board#1630，2026-10-30）
 
 - `POST /api/mobile/media` 新增可选 multipart `organize=true`，缺省关闭；仅照片、视频、录音参与。`document` 插件镜像协议完全不变。手机必须在用户明确开启后发送，提示按账户额度计费、录音仅抽样预读。
