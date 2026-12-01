@@ -32,6 +32,10 @@ import java.util.regex.Pattern;
  * 在调用方给出的命名变体里选（自然人 / 公司 / 合伙企业 / 其他……），不让模型逐份去猜；任何一条缺字段、
  * 类型对不上或留下未替换的 {@code {{…}}}，整批一份都不写，回执逐条列出问题。
  *
+ * <p>每一页都要认得出是谁的（dev-board#1900）：用了落款时每条记录必须带 {@code partyName}，每类落款都必须含
+ * {@code {{partyName}}}；记录里给了的字段（法定代表人、委派代表、受托人……）这条用到的模板与落款必须印出来，
+ * 不许数据给了、页面上却没有。
+ *
  * <p>落盘复用 write_docx 的同一条路径（{@link FileTools#writeDocxDispatch}）：文件名闸、项目目录围栏、
  * 文件夹归属校验、登记与样式画像都与 write_docx 一致。
  */
@@ -46,6 +50,8 @@ public class BatchDocumentTools implements AgentToolComponent {
     static final int MAX_FILES = 100;
     static final String SIGNATURE_BLOCK = "signature_block";
     static final String PARTY_TYPE = "partyType";
+    /** 签署主体名称（自然人姓名 / 单位全称）：每类落款都必须印它，否则批量签字页逐页无法区分（dev-board#1900）。 */
+    static final String PARTY_NAME = "partyName";
     private static final int MAX_LISTED_PROBLEMS = 20;
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([^{}\\r\\n]+?)\\s*\\}\\}");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -61,14 +67,17 @@ public class BatchDocumentTools implements AgentToolComponent {
             + "何时用：签字页、通知、授权委托书等同一格式要按多个主体 / 多份文件逐份生成时，不要逐份调 write_docx。\n"
             + "落款按主体类型确定：模板落款处写 {{signature_block}}，signatureBlocksJson 给出各类型的落款写法"
             + "（如 natural_person / company / partnership / other），每条记录用 partyType 指定类型，不要自己判断。\n"
+            + "每页必须认得出是谁的：每条记录用 partyName 给出签署主体名称（自然人姓名 / 单位全称），每类落款都必须含 {{partyName}}"
+            + "（自然人也一样，如「签字：____ 姓名：{{partyName}}」）；法定代表人、授权代表、委派代表、受托人等有姓名就放进记录"
+            + "（如 \"法定代表人\":\"王五\"）并在该类落款里用 {{法定代表人}} 印出。记录里给了却没有任何地方印出的字段会被拒绝。\n"
             + "documentsJson 可选：给了就按「每份文件 × 每条记录」展开（如 10 份文件 × 10 位股东 = 100 页）。\n"
             + "任何一条缺字段、类型对不上或留有未替换的 {{…}}，整批不写并逐条列出问题；成功回执带节数与文件清单，交付前按它核对数量。")
     public String generate_documents_batch(
             @P("combined：输出文件名，如 '股东会签字页.docx'；per_record：文件名模板，须含 {{字段}}，如 '{{文件}}-{{姓名}}-签字页.docx'") String fileName,
             @P("Markdown 模板，用 {{字段}} 占位，落款处写 {{signature_block}}；模板内独占一行的 <!-- pagebreak --> 可再分页") String templateMarkdown,
-            @P("JSON 数组，每条一个主体的字段对象，如 [{\"姓名\":\"张三\",\"partyType\":\"natural_person\"}]") String recordsJson,
+            @P("JSON 数组，每条一个主体的字段对象，如 [{\"partyName\":\"张三\",\"partyType\":\"natural_person\"},{\"partyName\":\"甲公司\",\"法定代表人\":\"王五\",\"partyType\":\"company\"}]；用落款时 partyName 必填，给了的字段都必须被模板或落款印出") String recordsJson,
             @P(value = "可选。JSON 数组，每份文件的字段对象，如 [{\"文件\":\"股东会决议\"}]；字段名不能与 recordsJson 重复", required = false) String documentsJson,
-            @P(value = "可选。JSON 对象：主体类型 → 落款 Markdown（可含 {{字段}}），模板用了 {{signature_block}} 时必填", required = false) String signatureBlocksJson,
+            @P(value = "可选。JSON 对象：主体类型 → 落款 Markdown，每类都必须含 {{partyName}}，可含其他 {{字段}}（如 {{法定代表人}}）；模板用了 {{signature_block}} 时必填", required = false) String signatureBlocksJson,
             @P(value = "combined（缺省，一个文件、每条一页）/ per_record（每条一个文件）", required = false) String mode,
             @P("项目ID") Long projectId,
             @P(value = "目标文件夹 ID（可选；省略沿用本轮打开文档所在目录，传 0 放根目录）", required = false) Long parentFolderId,
@@ -182,6 +191,18 @@ public class BatchDocumentTools implements AgentToolComponent {
         if (usesBlock && blocks.isEmpty()) {
             throw bad("模板用了 {{signature_block}}，但没有给 signatureBlocksJson", "the template uses {{signature_block}} but signatureBlocksJson is missing");
         }
+        if (usesBlock) {
+            List<String> nameless = blocks.entrySet().stream()
+                    .filter(e -> !placeholders(e.getValue()).contains(PARTY_NAME)).map(Map.Entry::getKey).toList();
+            if (!nameless.isEmpty()) {
+                throw bad("signatureBlocksJson 的 " + String.join(", ", nameless) + " 落款没有 {{partyName}}：每类落款都必须印出签署主体名称"
+                                + "（自然人姓名 / 单位全称），否则各页无法区分。请改成如「签字：__________ 姓名：{{partyName}}」，"
+                                + "记录里用 partyName 给出名称",
+                        "signatureBlocksJson " + String.join(", ", nameless) + " has no {{partyName}}: every signature block must print "
+                                + "the signing party's name, otherwise the pages cannot be told apart. Use e.g. \"Signature: ______ Name: "
+                                + "{{partyName}}\" and give partyName in each record");
+            }
+        }
         if (perRecord) {
             rejectMalformed(fileName, "fileName");
             if (total > 1 && placeholders(fileName).isEmpty()) {
@@ -211,9 +232,10 @@ public class BatchDocumentTools implements AgentToolComponent {
                     fields.put(e.getKey(), e.getValue());
                 }
                 String body = template;
+                String block = null;
                 if (usesBlock) {
                     String type = fields.get(PARTY_TYPE);
-                    String block = type == null ? null : blocks.get(type.trim());
+                    block = type == null ? null : blocks.get(type.trim());
                     if (block == null) {
                         problems.add(where + LangText.of(
                                 type == null || type.isBlank() ? "：缺 partyType" : "：partyType「" + type + "」没有对应的落款写法",
@@ -221,10 +243,18 @@ public class BatchDocumentTools implements AgentToolComponent {
                                 + LangText.of("（可用：", " (available: ") + String.join(", ", blocks.keySet()) + ")");
                         continue;
                     }
+                    String name = fields.get(PARTY_NAME);
+                    if (name == null || name.isBlank()) {
+                        problems.add(where + LangText.of("：缺 partyName（签署主体名称，落款要印出来）",
+                                ": partyName is missing (the signing party's name, printed in the signature block)"));
+                        continue;
+                    }
                     counts.merge(type.trim(), 1, Integer::sum);
+                    String chosen = block;
                     body = PLACEHOLDER.matcher(body).replaceAll(m -> SIGNATURE_BLOCK.equals(m.group(1).trim())
-                            ? Matcher.quoteReplacement(block) : Matcher.quoteReplacement(m.group()));
+                            ? Matcher.quoteReplacement(chosen) : Matcher.quoteReplacement(m.group()));
                 }
+                if (d == 0) unprinted(records.get(r), body, perRecord ? fileName : null, block, r, problems);
                 List<String> missing = new ArrayList<>();
                 sections.add(fill(body, fields, missing, true));
                 if (perRecord) {
@@ -242,6 +272,28 @@ public class BatchDocumentTools implements AgentToolComponent {
             }
         }
         return new Plan(sections, names, problems, records.size(), documents.size(), counts);
+    }
+
+    /**
+     * 记录里给了值、但这条实际用到的模板（含已选落款）与文件名都不引用的字段：数据给了页面上却没有，
+     * 正是「法定代表人王五没印出来」那类错（dev-board#1900）。每条记录只报一次。
+     */
+    private static void unprinted(Map<String, String> record, String body, String fileName, String block, int r,
+                                  List<String> problems) {
+        Set<String> used = placeholders(body);
+        if (fileName != null) used.addAll(placeholders(fileName));
+        for (var e : record.entrySet()) {
+            String key = e.getKey();
+            if (PARTY_TYPE.equals(key) || used.contains(key) || e.getValue() == null || e.getValue().isBlank()) continue;
+            String where = LangText.of("记录 " + (r + 1), "record " + (r + 1));
+            String in = block == null ? LangText.of("模板", "the template")
+                    : LangText.of("模板与 " + record.get(PARTY_TYPE).trim() + " 落款", "the template and the "
+                    + record.get(PARTY_TYPE).trim() + " signature block");
+            problems.add(where + LangText.of(
+                    "：给了「" + key + "」=「" + e.getValue().trim() + "」，但" + in + "都不印它；在落款里加 {{" + key + "}}，或从记录里删掉",
+                    ": \"" + key + "\" = \"" + e.getValue().trim() + "\" is given but " + in + " never print it; add {{" + key
+                            + "}} to the block or drop the field"));
+        }
     }
 
     /** 单次替换（值里的 {{…}} 不会再被展开）；缺的字段记进 missing、原样留着占位。 */

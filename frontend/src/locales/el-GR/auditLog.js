@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Ομάδα αφαιρέθηκε από το γραφείο",
     "FIRM_CREATED": "Δημιουργία γραφείου",
     "FIRM_JOIN_CODE_REGENERATED": "Επαναφορά κωδικού ένταξης στο γραφείο",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Εναλλαγή πίνακα φόρτου εργασίας",
     "WEBSITE_LOGIN_FAILED": "Σύνδεση στον ιστότοπο",
     "ACCOUNT_API_KEY_CREATED": "Εκδόθηκε κλειδί λογαριασμού",
     "ACCOUNT_API_KEY_REVOKED": "Ανακλήθηκε κλειδί λογαριασμού"

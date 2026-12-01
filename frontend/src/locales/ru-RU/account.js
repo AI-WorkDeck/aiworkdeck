@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "Не удалось деактивировать",
   "deviceTokenGroupTitle": "Токены доступа плагинов",
   "deviceTokenTip": "Для подключения внешних клиентов, таких как надстройки Microsoft Office, к этому компьютеру. Токен эквивалентен вашей учётной записи доступа — храните его в безопасности.",
+  "officeAddinDownloadLabel": "Надстройка Office",
+  "officeAddinDownloadAction": "Скачать установщик",
   "tokenNameLabel": "Название",
   "tokenNamePlaceholder": "например, Надстройка Word (необязательно)",
   "issueTokenBtn": "Создать токен",

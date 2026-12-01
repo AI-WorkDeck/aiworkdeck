@@ -192,6 +192,8 @@ export default {
   "deactivateFailed": "非アクティブ化に失敗しました",
   "deviceTokenGroupTitle": "プラグインアクセストークン",
   "deviceTokenTip": "Microsoft Office アドインなどの外部クライアントをこのマシンに接続するためのものです。トークンはあなたのアクセス識別情報に相当します — 安全に保管してください。",
+  "officeAddinDownloadLabel": "Office アドイン",
+  "officeAddinDownloadAction": "インストーラーをダウンロード",
   "tokenNameLabel": "ラベル",
   "tokenNamePlaceholder": "例: Word アドイン(任意)",
   "issueTokenBtn": "トークンを生成",

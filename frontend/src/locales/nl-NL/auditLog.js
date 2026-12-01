@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Team verwijderd uit het kantoor",
     "FIRM_CREATED": "Kantoor aangemaakt",
     "FIRM_JOIN_CODE_REGENERATED": "Toetredingscode van het kantoor opnieuw ingesteld",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Werklastbord aan/uit gezet",
     "WEBSITE_LOGIN_FAILED": "Website-aanmelding",
     "ACCOUNT_API_KEY_CREATED": "Accountsleutel uitgegeven",
     "ACCOUNT_API_KEY_REVOKED": "Accountsleutel ingetrokken"

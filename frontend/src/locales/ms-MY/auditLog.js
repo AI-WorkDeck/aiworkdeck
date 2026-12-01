@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Pasukan dikeluarkan daripada firma",
     "FIRM_CREATED": "Firma dicipta",
     "FIRM_JOIN_CODE_REGENERATED": "Kod penyertaan firma ditetapkan semula",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Papan beban kerja ditukar",
     "WEBSITE_LOGIN_FAILED": "Log masuk laman web",
     "ACCOUNT_API_KEY_CREATED": "Kunci akaun dikeluarkan",
     "ACCOUNT_API_KEY_REVOKED": "Kunci akaun dibatalkan"

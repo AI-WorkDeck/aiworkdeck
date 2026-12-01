@@ -52,12 +52,14 @@ public class InternalFirmAuditController {
             Map.entry("FIRM_TEAM_REMOVED", "MEMBERSHIP"),
             Map.entry("FIRM_CREATED", "SETTINGS"),
             Map.entry("FIRM_JOIN_CODE_REGENERATED", "SETTINGS"),
+            // 官网工作量看板开关（dev-board#1890），detail.enabled = 开/关
+            Map.entry("FIRM_WORKLOAD_BOARD_CHANGED", "SETTINGS"),
             Map.entry("WEBSITE_LOGIN_FAILED", "AUTH"),
             Map.entry("ACCOUNT_API_KEY_CREATED", "DEVICES"),
             Map.entry("ACCOUNT_API_KEY_REVOKED", "DEVICES"));
 
     static final Set<String> DETAIL_KEYS = Set.of("via", "role", "fromRole", "toRole", "firmAdmin", "teamId", "teamName",
-            "memberCount", "keyPrefix", "label", "reason", "removedBy");
+            "memberCount", "keyPrefix", "label", "reason", "removedBy", "enabled");
 
     private static final Pattern EVENT_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
     private static final Pattern FIRM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");

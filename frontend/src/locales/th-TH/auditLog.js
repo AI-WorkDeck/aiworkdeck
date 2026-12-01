@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "ทีมถูกนำออกจากสำนักงาน",
     "FIRM_CREATED": "สร้างสำนักงาน",
     "FIRM_JOIN_CODE_REGENERATED": "รีเซ็ตรหัสเข้าร่วมสำนักงาน",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "สลับบอร์ดปริมาณงาน",
     "WEBSITE_LOGIN_FAILED": "เข้าสู่ระบบเว็บไซต์",
     "ACCOUNT_API_KEY_CREATED": "ออกคีย์บัญชี",
     "ACCOUNT_API_KEY_REVOKED": "เพิกถอนคีย์บัญชี"

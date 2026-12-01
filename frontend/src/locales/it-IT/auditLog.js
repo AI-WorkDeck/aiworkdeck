@@ -84,6 +84,7 @@ export default {
     "FIRM_TEAM_REMOVED": "Team rimosso dallo studio",
     "FIRM_CREATED": "Studio creato",
     "FIRM_JOIN_CODE_REGENERATED": "Codice di adesione allo studio reimpostato",
+    "FIRM_WORKLOAD_BOARD_CHANGED": "Bacheca del carico di lavoro attivata/disattivata",
     "WEBSITE_LOGIN_FAILED": "Accesso al sito web",
     "ACCOUNT_API_KEY_CREATED": "Chiave dell'account emessa",
     "ACCOUNT_API_KEY_REVOKED": "Chiave dell'account revocata"

@@ -84,6 +84,7 @@ export default {
     FIRM_TEAM_REMOVED: 'Team removed from the firm',
     FIRM_CREATED: 'Firm created',
     FIRM_JOIN_CODE_REGENERATED: 'Firm join code reset',
+    FIRM_WORKLOAD_BOARD_CHANGED: 'Workload board switched',
     WEBSITE_LOGIN_FAILED: 'Website sign-in',
     ACCOUNT_API_KEY_CREATED: 'Account key issued',
     ACCOUNT_API_KEY_REVOKED: 'Account key revoked',
