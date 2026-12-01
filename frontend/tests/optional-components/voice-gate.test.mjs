@@ -64,3 +64,9 @@ test('下载按钮走 useOptionalComponents 的编排，不再直接调 host.mod
   assert.ok(!/host\.model\.download\(TTS_MODEL_ID\)/.test(script),
     '直接下模型会跳过运行时，模型下载器本身就跑在运行时的 venv 里')
 })
+
+test('dev-board#1899：组件下载失败的原因留在面板上（不只是一闪而过的 toast）', () => {
+  const gate = source.slice(source.indexOf('class="ev-gate"'), source.indexOf('class="ev-gate-actions"'))
+  assert.match(gate, /componentItem\.phase === 'failed'/)
+  assert.match(gate, /components\.stateFailed/)
+})

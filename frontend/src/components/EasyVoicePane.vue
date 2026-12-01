@@ -24,6 +24,8 @@
       <view class="section-header"><text class="section-title">{{ $t('panels.evVoiceSettingsTitle') }}</text></view>
       <view class="ev-gate" v-if="engineGateVisible" role="status">
         <text class="ev-gate-msg">{{ gateMessage }}</text>
+        <!-- 下载失败的原因留在面板上，不只是一闪而过的 toast（dev-board#1899） -->
+        <text class="ev-gate-msg" v-if="!installing && componentItem && componentItem.phase === 'failed'">{{ $t('components.stateFailed', { msg: componentItem.error || '' }) }}</text>
         <view class="ev-gate-actions">
           <template v-if="modelDownloading">
             <text class="ev-gate-hint">{{ $t('panels.evModelDownloading', { percent: installPercent }) }}</text>

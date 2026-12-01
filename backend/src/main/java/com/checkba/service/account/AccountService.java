@@ -125,6 +125,8 @@ public class AccountService {
         state.lastSyncAt = state.connectedAt;
         state.site = siteProfileService.currentSite();
         saveState(state);
+        // 在这个站点上登录成功 = 选了这个站点（dev-board#1899）；所有登录方式都经过这里
+        siteProfileService.recordCurrentIfUnchosen("user");
         connectionVersion++;
         clearBalanceCache();
         // 账户连上了就要一并落解锁票据：解锁状态的唯一数据源是 LicenseService 的票据，

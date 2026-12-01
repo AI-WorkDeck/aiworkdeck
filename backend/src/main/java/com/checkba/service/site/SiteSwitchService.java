@@ -10,6 +10,8 @@ import com.checkba.service.ai.PlatformAiChannel;
 import com.checkba.service.ai.PlatformUsageAccountant;
 import com.checkba.service.entitlement.EntitlementService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -65,7 +67,22 @@ public class SiteSwitchService {
     }
 
     /**
-     * 切到目标站点。目标 == 当前时**幂等**：什么都不清，直接返回。
+     * 0.91.0–0.92.0 留下的安装（dev-board#1899）：已登录、Key 属于当前站点，却没有 site.json。
+     * 登录本身就是用户在这个站点上做的选择，启动时补记一次，不改任何人的站点。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recordSignedInSite() {
+        try {
+            if (accountService.isConnected() && accountService.keyBelongsToCurrentSite()) {
+                siteProfileService.recordCurrentIfUnchosen("account");
+            }
+        } catch (Exception e) {
+            log.warn("启动时补记站点选择失败: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 切到目标站点。目标 == 当前时**幂等**：什么都不清；还没选过站时把这次确认记下来（dev-board#1899）。
      *
      * @throws IllegalArgumentException 站点被钉住 / id 未知或未启用
      */
@@ -73,6 +90,7 @@ public class SiteSwitchService {
         String from = siteProfileService.currentSite();
         Map<String, Object> result = new LinkedHashMap<>();
         if (from.equals(siteId)) {
+            siteProfileService.recordCurrentIfUnchosen("user");
             result.put("site", from);
             result.put("changed", false);
             result.put("restartRecommended", false);

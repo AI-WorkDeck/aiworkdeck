@@ -53,6 +53,8 @@
     <view class="mr-tier-gate" v-if="localGate">
       <text class="mr-tier-gate-msg">{{ localGate.message }}</text>
       <text class="mr-tier-desc">{{ localGate.nextStep }}</text>
+      <!-- 下载失败的原因留在面板上，不只是一闪而过的 toast（dev-board#1899） -->
+      <text class="mr-tier-gate-msg" v-if="!installingRuntime && asrItem && asrItem.phase === 'failed'">{{ $t('components.stateFailed', { msg: asrItem.error || '' }) }}</text>
       <view class="mr-tier-gate-actions">
         <template v-if="modelDownloading">
           <text class="mr-tier-desc">{{ $t('meeting.modelDownloading', { percent: installPercent }) }}</text>

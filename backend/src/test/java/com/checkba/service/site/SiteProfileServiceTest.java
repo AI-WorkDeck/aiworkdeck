@@ -194,6 +194,27 @@ class SiteProfileServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#1899：recordCurrentIfUnchosen 只在没选过站时写，不改指向；被钉住/服务器模式不写")
+    void recordCurrentIfUnchosenOnlyFillsTheGap() throws Exception {
+        assertTrue(service(true, CN, "", true).recordCurrentIfUnchosen("user"));
+        assertEquals("cn", SiteStateFile.read(tempDir).site());
+        SiteProfileService svc = service(true, CN, "cn", true);
+        assertTrue(svc.siteChosen());
+        assertFalse(svc.recordCurrentIfUnchosen("user"), "second call must not rewrite");
+
+        SiteStateFile.write(tempDir, new SiteStateFile.State("intl", "2026-11-26T00:00:00Z", "user"));
+        SiteProfileService intl = service(true, INTL, "intl", true);
+        assertFalse(intl.recordCurrentIfUnchosen("user"));
+        assertEquals("intl", SiteStateFile.read(tempDir).site());
+        assertEquals("intl", intl.currentSite());
+
+        java.nio.file.Files.delete(tempDir.resolve("site.json"));
+        assertFalse(service(false, CN, "", true).recordCurrentIfUnchosen("user"), "server mode");
+        assertFalse(service(true, "http://localhost:3000", "cn", true).recordCurrentIfUnchosen("user"), "pinned");
+        assertNull(SiteStateFile.read(tempDir).site());
+    }
+
+    @Test
     @DisplayName("0.91.0：没选站时只拦站点地址；本机测试替身、自建源照常")
     void freshInstallBlocksOnlySiteHosts() {
         SiteProfileService fresh = service(true, CN, "", true);
