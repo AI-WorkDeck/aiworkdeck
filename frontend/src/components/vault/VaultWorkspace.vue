@@ -216,7 +216,11 @@ export default {
       }
     },
     async refreshTree() {
-      try { this.entries = (await getVaultTree()) || [] } catch (_) { /* 下次事件再试 */ }
+      try {
+        this.entries = (await getVaultTree()) || []
+        // 运行中越过文件数上限时「知识库过大」要跟着出现
+        this.info = await getVaultInfo(false)
+      } catch (_) { /* 下次事件再试 */ }
     },
 
     onRowTap(row) {

@@ -192,6 +192,18 @@ class VaultServiceTest {
     }
 
     @Test
+    void crossingTheFileCapWhileRunningIsReported() throws Exception {
+        Path r = root();
+        service.setMaxFilesForTest(5);
+        service.setLocation(r.toString(), true); // 以上限 5 重新打开（此时 0 个文件）
+        assertFalse(service.info(false).truncated());
+        for (int i = 0; i < 10; i++) Files.writeString(r.resolve("live" + i + ".md"), "x");
+        long deadline = System.currentTimeMillis() + 15_000;
+        while (System.currentTimeMillis() < deadline && !service.info(false).truncated()) Thread.sleep(100);
+        assertTrue(service.info(false).truncated());
+    }
+
+    @Test
     void oversizedVaultIsReportedNotSilentlyTruncated() throws Exception {
         Path r = root();
         for (int i = 0; i < 5; i++) Files.writeString(r.resolve("n" + i + ".md"), "x");

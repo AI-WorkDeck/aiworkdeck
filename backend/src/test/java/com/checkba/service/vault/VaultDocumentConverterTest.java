@@ -60,6 +60,8 @@ class VaultDocumentConverterTest {
             p.getCTP().addNewR().addNewT().setStringValue(" 日");
             doc.createParagraph().createRun().setText("# 不是标题，见 [[附件]] 与 *注*");
             doc.createParagraph().createRun().setText("1. 不是列表");
+            doc.createParagraph().createRun().setText("---");
+            doc.createParagraph().createRun().setText("费用 #待定 见附件");
             doc.write(out);
         }
         String md = VaultDocumentConverter.docxToMarkdown(out.toByteArray());
@@ -67,5 +69,7 @@ class VaultDocumentConverterTest {
         assertFalse(md.contains("715"), md);
         assertTrue(md.contains("\\# 不是标题，见 \\[\\[附件\\]\\] 与 \\*注\\*"), md);
         assertTrue(md.contains("1\\. 不是列表"), md);
+        assertTrue(md.contains("\n\\---\n"), md);          // 不变成分隔线
+        assertTrue(md.contains("费用 \\#待定 见附件"), md); // 不变成 Obsidian 标签
     }
 }

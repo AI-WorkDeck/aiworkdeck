@@ -315,8 +315,10 @@ public class VaultService {
             Path r = ensureOpen();
             if (treeCache == null) {
                 List<Entry> out = new ArrayList<>();
-                walk(r, r, (rel, attrs) -> out.add(new Entry(rel, VaultLinkIndex.baseName(rel), attrs.isDirectory(),
-                        attrs.isDirectory() ? 0 : attrs.size(), attrs.lastModifiedTime().toMillis())), true, maxFiles);
+                if (walk(r, r, (rel, attrs) -> out.add(new Entry(rel, VaultLinkIndex.baseName(rel), attrs.isDirectory(),
+                        attrs.isDirectory() ? 0 : attrs.size(), attrs.lastModifiedTime().toMillis())), true, maxFiles)) {
+                    truncated = true;
+                }
                 out.sort(Comparator.comparing(Entry::path, String.CASE_INSENSITIVE_ORDER));
                 treeCache = List.copyOf(out);
             }
@@ -709,15 +711,22 @@ public class VaultService {
             if (Files.isSymbolicLink(abs)) {
                 removeUnder(rel);
             } else if (Files.isRegularFile(abs, LinkOption.NOFOLLOW_LINKS)) {
+                if (!index.contains(rel) && index.size() >= maxFiles) {
+                    truncated = true; // 运行中越过上限：不再登记，并让界面提示「知识库过大」
+                    return;
+                }
                 boolean note = VaultLinkIndex.isNote(rel) && Files.size(abs) <= MAX_NOTE_BYTES;
                 index.put(rel, note ? readTextQuiet(abs) : null);
             } else if (Files.isDirectory(abs, LinkOption.NOFOLLOW_LINKS)) {
                 // 整个文件夹拖进来/改名：把它下面的文件补登记，旧前缀交给各自的删除事件
                 walk(root, abs, (child, attrs) -> {
-                    if (!attrs.isDirectory() && !index.contains(child) && index.size() < maxFiles) {
-                        boolean note = VaultLinkIndex.isNote(child) && attrs.size() <= MAX_NOTE_BYTES;
-                        index.put(child, note ? readTextQuiet(root.resolve(child)) : null);
+                    if (attrs.isDirectory() || index.contains(child)) return;
+                    if (index.size() >= maxFiles) {
+                        truncated = true;
+                        return;
                     }
+                    boolean note = VaultLinkIndex.isNote(child) && attrs.size() <= MAX_NOTE_BYTES;
+                    index.put(child, note ? readTextQuiet(root.resolve(child)) : null);
                 }, false, maxFiles);
             } else {
                 removeUnder(rel);

@@ -52,6 +52,15 @@ class VaultLinksTest {
     }
 
     @Test
+    void indentedLineFollowsCommonMark() {
+        // ATX 标题之后（无空行）的缩进行是代码块；段落之后的缩进行是段落延续（不是代码）
+        assertEquals(List.of(), VaultLinks.parseLinks("# Title\n    [[CodeAfterHeading]]\n").stream().map(VaultLinks.WikiLink::target).toList());
+        assertEquals(List.of("Continuation"), VaultLinks.parseLinks("Some paragraph\n    [[Continuation]]\n").stream().map(VaultLinks.WikiLink::target).toList());
+        assertEquals(List.of(), VaultLinks.parseLinks("***\n    [[AfterRule]]\n").stream().map(VaultLinks.WikiLink::target).toList());
+        assertEquals(List.of(), VaultLinks.parseLinks("    [[AtStart]]\n").stream().map(VaultLinks.WikiLink::target).toList());
+    }
+
+    @Test
     void escapedPipeAliasInTablesKeepsItsEscape() {
         String text = "| Client | Note |\n|---|---|\n| [[Acme\\|Acme Ltd]] | x |";
         VaultLinks.WikiLink l = VaultLinks.parseLinks(text).get(0);

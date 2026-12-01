@@ -109,7 +109,8 @@ public class VaultDocumentConverter {
         md.append(escapeLineStart(text)).append("\n\n");
     }
 
-    private static final String INLINE_SPECIALS = "\\`*_[]<>|";
+    /** # 也转义：正文里的「 #词」在 Obsidian 里会变成标签。 */
+    private static final String INLINE_SPECIALS = "\\`*_[]<>|#";
 
     /** 正文里会被当成 Markdown 语法的字符加反斜杠：文书里的 [[、*、_ 不能变成链接或强调。 */
     static String escapeInline(String t) {
@@ -124,6 +125,8 @@ public class VaultDocumentConverter {
 
     /** 行首会变成标题/引用/列表的写法（# > - + 1.）前加反斜杠。 */
     static String escapeLineStart(String t) {
+        // 整段是 --- / === 会变成分隔线或 setext 标题下划线
+        if (t.matches("^ {0,3}(-{3,}|={3,})\\s*$")) return "\\" + t.trim();
         if (t.matches("(?s)^(#{1,6}\\s|>|[-+]\\s|\\d+[.)]\\s).*")) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)([.)])").matcher(t);
             if (m.find()) return m.group(1) + "\\" + t.substring(m.group(1).length());

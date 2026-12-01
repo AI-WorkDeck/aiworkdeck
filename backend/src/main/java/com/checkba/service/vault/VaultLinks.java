@@ -42,6 +42,8 @@ public final class VaultLinks {
     // Obsidian 标签：# 前是行首或空白；字符为字母/数字/_/-//；不能全是数字。
     private static final Pattern TAG = Pattern.compile("(?<![^\\s(])#([\\p{L}\\p{N}_/\\-]+)");
     private static final Pattern FENCE = Pattern.compile("^ {0,3}(`{3,}|~{3,})");
+    private static final Pattern ATX_HEADING = Pattern.compile("^ {0,3}#{1,6}(\\s|$)");
+    private static final Pattern THEMATIC_BREAK = Pattern.compile("^ {0,3}([-*_])( *\\1){2,} *$");
     private static final Pattern LIST_ITEM = Pattern.compile("^\\s*([-*+]|\\d+[.)])\\s");
 
     /**
@@ -171,7 +173,8 @@ public final class VaultLinks {
         int pos = fm;
         String fence = null;
         int fenceStart = -1;
-        boolean prevBlank = true;
+        // CommonMark：缩进代码块不能打断段落；文首、空行、ATX 标题、分隔线、围栏结束之后都可以开始
+        boolean canStartCode = true;
         boolean inIndentedCode = false;
         boolean inList = false;
         while (pos < text.length()) {
@@ -183,25 +186,28 @@ public final class VaultLinks {
             if (fence == null) {
                 // CommonMark 缩进代码块：4 个空格或制表符开头、前面是空行（不能打断段落），列表里的缩进是列表内容
                 boolean indented = line.startsWith("    ") || line.startsWith("\t");
-                if (!blankLine && indented && !inList && (prevBlank || inIndentedCode)) {
+                if (!blankLine && indented && !inList && (canStartCode || inIndentedCode)) {
                     inIndentedCode = true;
                     blank(c, pos, lineEnd);
+                    canStartCode = true;
                 } else if (fm2.find()) {
                     inIndentedCode = false;
                     fence = fm2.group(1);
                     fenceStart = pos;
+                    canStartCode = false;
                 } else {
                     if (!blankLine) inIndentedCode = false;
                     if (LIST_ITEM.matcher(line).find()) inList = true;
                     else if (!blankLine && !indented) inList = false;
                     maskInlineCode(c, pos, lineEnd);
+                    canStartCode = blankLine || ATX_HEADING.matcher(line).find() || THEMATIC_BREAK.matcher(line).matches();
                 }
             } else if (fm2.find() && fm2.group(1).charAt(0) == fence.charAt(0)
                     && fm2.group(1).length() >= fence.length() && line.trim().equals(fm2.group(1))) {
                 blank(c, fenceStart, lineEnd);
                 fence = null;
+                canStartCode = true;
             }
-            prevBlank = blankLine;
             if (nl < 0) break;
             pos = nl + 1;
         }
