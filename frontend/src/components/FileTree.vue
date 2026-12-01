@@ -3525,7 +3525,8 @@ export default {
           onCleanup: () => this.handleDragEnd()
         })
         const reportFailure = res => {
-          if (host.fs?.startDrag && res?.ok === false && res.reason !== 'unsupported') {
+          // 'released'：主进程见左键已抬起，极小距离误拖其实是一次点击，不提示（dev-board#916）
+          if (host.fs?.startDrag && res?.ok === false && res.reason !== 'unsupported' && res.reason !== 'released') {
             uni.showToast({ title: this.$t('fileTree.externalDragFailed'), icon: 'none' })
           }
         }

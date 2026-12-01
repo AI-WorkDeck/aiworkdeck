@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-const { ipcMain, dialog, shell, BrowserWindow, ShareMenu, nativeImage } = require('electron');
+const { ipcMain, dialog, shell, BrowserWindow, ShareMenu, nativeImage, app, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -18,6 +18,9 @@ const { execFile, spawn } = require('child_process');
  */
 function initLocalFileService() {
     console.log('[LocalFileService] Initializing...');
+    // 原生拖出前要知道左键还按没按着（dev-board#916，见 trackPointerButtons）
+    if (app && typeof app.on === 'function') app.on('web-contents-created', (_event, contents) => trackPointerButtons(contents));
+    if (webContents && typeof webContents.getAllWebContents === 'function') webContents.getAllWebContents().forEach(trackPointerButtons);
     require('./dropped-files').initDroppedFileService(ipcMain);
     const archiveCache = createArchiveEntryCache();
     // Receiving apps may read the dragged path after DOM dragend or window closure.
@@ -264,6 +267,32 @@ function createDragFileIcon(nativeImageMod = nativeImage) {
 }
 
 /**
+ * 左键在每个 webContents 上的按下/抬起状态（dev-board#916）。
+ *
+ * 极小距离误拖：dragstart 在按住移动几个像素后就触发，用户随即松手；渲染层取消 HTML 拖拽、
+ * 经一次 IPC 请主进程 startDrag。IPC 到达时左键往往已经抬起，macOS 照样开一个原生拖拽会话，
+ * 等一个永远不会来的 mouseUp：拖拽徽标卡在光标上、吞掉所有点击，直到按 Esc。
+ * 鼠标事件先进主进程再转给渲染层，所以主进程处理 IPC 时一定已经见过那次 mouseUp。
+ * 只记「见过」的状态：一次按键都没见过（未知）不拦，绝不比原来更严。
+ */
+const pointerState = new WeakMap();
+function trackPointerButtons(contents) {
+    if (!contents || typeof contents.on !== 'function' || pointerState.has(contents)) return;
+    const state = { down: null };
+    pointerState.set(contents, state);
+    contents.on('input-event', (_event, input) => {
+        if (!input || (input.button && input.button !== 'left')) return;
+        if (input.type === 'mouseDown') state.down = true;
+        else if (input.type === 'mouseUp') state.down = false;
+    });
+}
+
+function pointerReleased(contents) {
+    const state = contents && pointerState.get(contents);
+    return !!state && state.down === false;
+}
+
+/**
  * 启动系统级原生文件拖出（webContents.startDrag，dev-board#1288）。
  * 只接受磁盘上已存在的绝对文件路径（不接受目录或相对路径），供微信/Finder/资源管理器直接接收文件。
  */
@@ -297,6 +326,8 @@ function startFileDrag(sender, filePath, deps = {}) {
     if (!icon || (typeof icon.isEmpty === 'function' && icon.isEmpty())) {
         return { ok: false, reason: 'no-icon' };
     }
+    // 左键已经抬起：这是一次手抖的点击，不是拖拽；开会话就是卡住的拖拽幽灵（dev-board#916）
+    if (pointerReleased(sender)) return { ok: false, reason: 'released' };
     try {
         sender.startDrag({ files: resolvedPaths, icon });
         return Array.isArray(filePath)
@@ -313,6 +344,8 @@ module.exports = {
     ARCHIVE_ENTRY_MAX_BYTES,
     shareFile,
     startFileDrag,
+    trackPointerButtons,
+    pointerReleased,
     createDragFileIcon,
     trashItems,
     psQuote,

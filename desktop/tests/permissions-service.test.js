@@ -79,6 +79,14 @@ test('resolveAppBundlePath 与 startAppBundleDrag：支持将 AI WorkDeck.app �
     assert.equal(dragged.length, 1);
     assert.equal(dragged[0].file, fakeApp);
     assert.ok(dragged[0].icon, 'startDrag 必须附带非空图标');
+
+    // dev-board#916：左键已抬起（极小距离误拖）时不开会话，否则拖拽徽标卡住、吞点击直到 Esc
+    const released = svc.startAppBundleDrag(
+      { startDrag: (payload) => dragged.push(payload) },
+      { platform: 'darwin', execPath: fakeExec, fs, pointerReleased: () => true }
+    );
+    assert.deepEqual(released, { ok: false, reason: 'released' });
+    assert.equal(dragged.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

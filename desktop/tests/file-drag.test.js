@@ -201,3 +201,58 @@ test('archive cache reuses concurrent same-name same-byte requests but preserves
     fs.rmSync(tempDir, { recursive: true, force: true })
   }
 })
+
+// dev-board#916：极小距离误拖。dragstart 只要移动几像素就会触发，用户随即松手；startDrag 经一次
+// IPC 才到主进程，到那时左键已经抬起，macOS 照样开一个原生拖拽会话，等一个永远不会来的
+// mouseUp——拖拽徽标卡在光标上、吞掉所有点击，直到按 Esc。主进程比渲染层先看到每个鼠标事件，
+// 所以在这里判：本次按下之后已经抬起，就不开会话。
+function senderWithButtons() {
+  const { EventEmitter } = require('node:events')
+  const sender = new EventEmitter()
+  sender.dragged = []
+  sender.startDrag = (payload) => { sender.dragged.push(payload) }
+  svc.trackPointerButtons(sender)
+  const input = (type, button = 'left') => sender.emit('input-event', {}, { type, button })
+  return { sender, input }
+}
+
+test('startFileDrag：左键已经抬起（极小距离误拖）时不开原生拖拽会话', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-drag-test-'))
+  const filePath = path.join(tmpDir, '起诉状.docx')
+  fs.writeFileSync(filePath, 'x')
+  try {
+    const { sender, input } = senderWithButtons()
+    input('mouseDown')
+    input('mouseMove')
+    input('mouseUp')
+    assert.deepEqual(svc.startFileDrag(sender, filePath), { ok: false, reason: 'released' })
+    assert.equal(sender.dragged.length, 0, '按钮已抬起时开会话就是卡住的拖拽幽灵')
+
+    // 下一次真按住拖：照常开
+    input('mouseDown')
+    assert.equal(svc.startFileDrag(sender, filePath).ok, true)
+    assert.equal(sender.dragged.length, 1)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('startFileDrag：没观察到按键状态、或只抬起右键，都不拦（不比原来更严）', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-drag-test-'))
+  const filePath = path.join(tmpDir, '证据.pdf')
+  fs.writeFileSync(filePath, 'x')
+  try {
+    const { sender, input } = senderWithButtons()
+    assert.equal(svc.startFileDrag(sender, filePath).ok, true, '还没见过任何按键事件')
+    input('mouseDown')
+    input('mouseUp', 'right')
+    assert.equal(svc.startFileDrag(sender, filePath).ok, true, '右键抬起与左键拖拽无关')
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('主进程给每个 webContents（含之后新建的）挂按键跟踪', () => {
+  assert.match(SRC, /web-contents-created/)
+  assert.match(SRC, /trackPointerButtons\(/)
+})
