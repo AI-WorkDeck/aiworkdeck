@@ -575,7 +575,8 @@ public class AccountController {
     }
 
     /**
-     * 改团队设置：{@code {name?, shareProjectNames?}}。
+     * 改团队设置：{@code {name?, shareProjectNames?, workloadBoardEnabled?}}。
+     * {@code workloadBoardEnabled} 是未入所团队的工作量看板开关（dev-board#1890），谁能改由官网判。
      * 只把用户实际给了的字段转上去——整表回传会把没碰过的开关一起改掉。
      */
     @PutMapping("/team")
@@ -589,6 +590,9 @@ public class AccountController {
         }
         if (body != null && body.get("shareProjectNames") instanceof Boolean share) {
             patch.put("shareProjectNames", share);
+        }
+        if (body != null && body.get("workloadBoardEnabled") instanceof Boolean board) {
+            patch.put("workloadBoardEnabled", board);
         }
         if (patch.isEmpty()) {
             throw new IllegalArgumentException(LangText.of("没有需要修改的团队设置", "No team settings to update"));
@@ -751,10 +755,14 @@ public class AccountController {
      */
     @PutMapping("/team/firm")
     public Map<String, Object> updateFirm(
-            @RequestBody(required = false) Map<String, String> body,
+            @RequestBody(required = false) Map<String, Object> body,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireUser(sessionId);
-        String name = body == null ? null : body.get("name");
+        // 本所工作量看板开关（dev-board#1890）：只转这一个布尔值，谁能改由官网按总部角色判
+        if (body != null && body.get("workloadBoardEnabled") instanceof Boolean board) {
+            return ok(accountService.updateFirmWorkloadBoard(board));
+        }
+        String name = body == null || !(body.get("name") instanceof String n) ? null : n;
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException(LangText.of("律所名称不能为空", "Law firm name cannot be empty"));
         }
@@ -825,6 +833,8 @@ public class AccountController {
         // 项目名的一次性确认（C4）。pending=true 时后台上报正卡在这一关上，
         // 设置页据此把确认入口显出来——不给入口的话那条上报会一直静默卡着
         data.put("projectNames", teamUsageUploadService.projectNameStatus());
+        // 律所级同意（dev-board#1890）：required=false 时前端不显示任何相关界面
+        data.put("firmOptIn", teamUsageUploadService.firmOptInStatus());
         return data;
     }
 
