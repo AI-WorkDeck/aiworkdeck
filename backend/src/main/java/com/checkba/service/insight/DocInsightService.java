@@ -195,6 +195,14 @@ public class DocInsightService {
     private java.util.function.LongSupplier nanoTime = System::nanoTime;
 
     /**
+     * 深入审校的三个时间常量（总预算 / 重试预留 / 最短一次调用），合在一处好让测试按比例缩小后
+     * 用真实时间验证并发分发（dev-board#1903）。生产值见上面三个常量，不可配置。
+     */
+    record DeepBudget(long totalNanos, long retryReserveNanos, long minAttemptNanos) {}
+
+    private DeepBudget deepBudget = new DeepBudget(DEEP_REVIEW_BUDGET_NANOS, DEEP_RETRY_RESERVE_NANOS, DEEP_MIN_ATTEMPT_NANOS);
+
+    /**
      * 深入审校未完整完成的原因码。进 {@code summary.deepReason}，前端按码换本地化文案
      * （{@code zetaOfficeInlineReview.js} 的 {@code deepReasons}）。
      *
@@ -213,20 +221,30 @@ public class DocInsightService {
     static final String DEEP_REASON_REGION = "DEEP_REGION";
     static final String DEEP_REASON_FAILED = "DEEP_FAILED";
 
-    /** 一轮深入审校的过程记账：是否完整、第一个失败原因、那一次重试用掉了没有。 */
+    /**
+     * 一轮深入审校的过程记账：是否完整、第一个失败原因、那一次重试用掉了没有。
+     * 多个工作线程共用一份（dev-board#1903），所以方法全部同步；重试名额用 {@link #tryRetry} 原子领取。
+     */
     private static final class DeepRun {
         boolean complete = true;
         String reason = "";
         int retries = 0;
 
-        void fail(String why) {
+        synchronized void fail(String why) {
             complete = false;
             // 保留**第一个**原因：后续块的失败往往是同一个根因的回声，覆盖会把真原因丢掉
             if (reason.isEmpty()) reason = why;
         }
 
-        boolean canRetry() {
+        synchronized boolean canRetry() {
             return retries < DEEP_MAX_RETRIES;
+        }
+
+        /** 领取本轮那一次重试名额；领到返回 true。 */
+        synchronized boolean tryRetry() {
+            if (retries >= DEEP_MAX_RETRIES) return false;
+            retries++;
+            return true;
         }
     }
 
@@ -302,79 +320,142 @@ public class DocInsightService {
         return new ReviewResult(List.copyOf(out), summary, truncated || outputTruncated, "body", deep);
     }
 
+    /**
+     * 深入审校：首块单独先跑，其余块按 {@code insight.deep-concurrency} 并发分发（dev-board#1903）。
+     *
+     * <p>逐块顺序时，300 页合同切成 19 块、每块 15–20 秒，105 秒预算只够前 5 块（真机日志
+     * {@code chunk=6/19 DEEP_BUDGET}）——预算不能抬（前端那条 HTTP 只等 120 秒），只能并发。
+     * 首块单独跑是为了先探一次账户、配置与冷启动：首块就不可重试地失败时，一次收费调用都不多发。
+     * 分发途中任何块要求停（不可重试的传输失败、预算耗尽、账户/配置错）后不再开始新块，
+     * 已在途的块照常收尾、结果保留。claims / issues 按块序合并，与并发度无关。
+     */
     private List<Claim> extractDeep(String text, Long projectId, Long userId,
                                     List<InlineDeepReview.Issue> issues, DeepRun run) {
-        long deadline = nanoTime.getAsLong() + DEEP_REVIEW_BUDGET_NANOS;
+        long deadline = nanoTime.getAsLong() + deepBudget.totalNanos();
         String modelId = auxModelResolver.auxModelId();
-        List<Claim> claims = new ArrayList<>();
+        // 语言可能来自请求作用域（AppLanguageScope），不跟随工作线程：在这里取一次
+        boolean english = LangText.isEnglish();
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
-        for (int index = 0; index < chunks.size(); index++) {
-            String chunk = chunks.get(index);
-            // 同一块最多发两次：原调用 + 本轮那一次自动重试（整轮共享上限，见 DEEP_MAX_RETRIES）
-            while (true) {
-                long remaining = deadline - nanoTime.getAsLong();
-                if (remaining < DEEP_MIN_ATTEMPT_NANOS) {
-                    run.fail(DEEP_REASON_BUDGET);
-                    logDeepFailure(index, chunks.size(), chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
-                    return claims;
-                }
-                // 留出重试预算：不留的话一个挂死的调用吃光 105 秒、一条发现都不返回
-                long attempt = run.canRetry() && remaining > DEEP_RETRY_RESERVE_NANOS * 2
-                        ? remaining - DEEP_RETRY_RESERVE_NANOS : remaining;
-                long startedAt = nanoTime.getAsLong();
-                // 建连耗时单独计：第一次调用要先探账户余额、provision 平台 key（各 5 秒 HTTP）
-                // 再做 DNS/TLS，这些不是模型时间。分开记才能证实/排除「首轮冷启动」这个猜想，
-                // 不然日志里只有一个总耗时，谁也说不清 105 秒花在哪儿（D4 现场）。
-                long setup = 0L;
-                try {
-                    ChatLanguageModel model = chatModelFactory.getAuxChatModel(java.time.Duration.ofNanos(attempt));
-                    setup = nanoTime.getAsLong() - startedAt;
-                    Response<AiMessage> response = model.generate(List.of(UserMessage.from(
-                            InlineDeepReview.prompt(chunk, LangText.isEnglish()))));
-                    recordUsage(response, modelId, projectId, userId);
-                    InlineDeepReview.Result parsed = InlineDeepReview.parse(
-                            response.content() == null ? null : response.content().text(), chunk, om);
-                    if (!parsed.valid()) {
-                        // 不是 JSON / 被截断：和传输失败不同，这一块换一次也许就好了，
-                        // 但它是块级问题——重试用完之后照旧继续后面的块（既有行为）。
-                        long elapsed = nanoTime.getAsLong() - startedAt;
-                        boolean retrying = run.canRetry();
-                        if (retrying) run.retries++;
-                        else run.fail(DEEP_REASON_UNPARSEABLE);
-                        logDeepFailure(index, chunks.size(), chunk, DEEP_REASON_UNPARSEABLE,
-                                attempt, setup, elapsed - setup, null, retrying);
-                        if (retrying) continue;
+        int total = chunks.size();
+        List<List<Claim>> claimsByChunk = new ArrayList<>(java.util.Collections.nCopies(total, List.<Claim>of()));
+        List<List<InlineDeepReview.Issue>> issuesByChunk =
+                new ArrayList<>(java.util.Collections.nCopies(total, List.<InlineDeepReview.Issue>of()));
+        java.util.function.IntPredicate review = index -> reviewChunk(index, total, chunks.get(index), deadline,
+                modelId, english, projectId, userId, run, claimsByChunk, issuesByChunk);
+        if (total > 0 && review.test(0) && total > 1) {
+            java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger(1);
+            java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+            java.util.concurrent.atomic.AtomicReference<RuntimeException> fatal = new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable worker = PlatformAiUserScope.wrap(() -> {
+                int index;
+                while (!stop.get() && (index = next.getAndIncrement()) < total) {
+                    try {
+                        if (!review.test(index)) stop.set(true);
+                    } catch (RuntimeException e) {
+                        // 账户 / 配置错原样抛给调用方（见 reviewChunk）；先停住其余工作线程
+                        fatal.compareAndSet(null, e);
+                        stop.set(true);
                     }
-                    claims.addAll(parsed.claims());
-                    issues.addAll(parsed.issues());
-                    break;
-                } catch (AccountException e) {
-                    // Login and top-up are actionable; preserve their structured response.
-                    throw e;
-                } catch (FeatureNotConfiguredException e) {
-                    // 辅助模型不在可用清单里（要去设置页换一个）——这不是可降级的传输故障，
-                    // 而是一条用户能自己修的配置错误。吞成 deepComplete=false 的话界面只会说
-                    // 「未完整完成」，用户永远看不到该去哪儿改。原样抛出，让 GlobalExceptionHandler
-                    // 转成 {code:4001, feature} 的「去设置」提示。
-                    throw e;
-                } catch (Exception e) {
-                    long elapsed = nanoTime.getAsLong() - startedAt;
-                    String reason = deepFailureReason(e);
-                    // 可重试类（超时、瞬时 5xx、本机暂时连不上）在服务端自己重试一次再报失败：
-                    // 把重试推给用户，等于让他再等一轮并自己判断「是不是该重试」（D4 现场）。
-                    boolean retrying = isRetryableDeepReason(reason) && run.canRetry()
-                            && deadline - nanoTime.getAsLong() >= DEEP_MIN_ATTEMPT_NANOS;
-                    if (retrying) run.retries++;
-                    else run.fail(reason);
-                    logDeepFailure(index, chunks.size(), chunk, reason,
-                            attempt, setup, elapsed - setup, e, retrying);
-                    if (retrying) continue;
-                    // Transport/account failures are not chunk-specific; do not pay for more doomed calls.
-                    return claims;
+                }
+            });
+            int workers = Math.min(Math.max(1, props.getDeepConcurrency()), total - 1);
+            if (workers == 1) {
+                worker.run();
+            } else {
+                // 每轮自建、用完即关：并发度本身就是上限，不与解析管线的 2 线程池抢位
+                java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(workers);
+                try {
+                    List<java.util.concurrent.Future<?>> futures = new ArrayList<>();
+                    for (int w = 0; w < workers; w++) futures.add(executor.submit(worker));
+                    for (java.util.concurrent.Future<?> f : futures) f.get();
+                } catch (InterruptedException e) {
+                    stop.set(true);
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    // worker 自己接住了 RuntimeException；走到这里只可能是 Error
+                    stop.set(true);
+                    throw new IllegalStateException(e.getCause());
+                } finally {
+                    executor.shutdownNow();
                 }
             }
+            if (fatal.get() != null) throw fatal.get();
         }
+        List<Claim> claims = new ArrayList<>();
+        claimsByChunk.forEach(claims::addAll);
+        issuesByChunk.forEach(issues::addAll);
         return claims;
+    }
+
+    /**
+     * 审一块（含本轮那一次重试）。结果写进 {@code claimsByChunk/issuesByChunk} 的第 {@code index} 格。
+     *
+     * @return true = 可以继续后面的块；false = 本轮该停了（预算耗尽或不可重试的传输失败）
+     */
+    private boolean reviewChunk(int index, int total, String chunk, long deadline, String modelId, boolean english,
+                                Long projectId, Long userId, DeepRun run,
+                                List<List<Claim>> claimsByChunk, List<List<InlineDeepReview.Issue>> issuesByChunk) {
+        // 同一块最多发两次：原调用 + 本轮那一次自动重试（整轮共享上限，见 DEEP_MAX_RETRIES）
+        while (true) {
+            long remaining = deadline - nanoTime.getAsLong();
+            if (remaining < deepBudget.minAttemptNanos()) {
+                run.fail(DEEP_REASON_BUDGET);
+                logDeepFailure(index, total, chunk, DEEP_REASON_BUDGET, 0L, 0L, 0L, null, false);
+                return false;
+            }
+            // 留出重试预算：不留的话一个挂死的调用吃光 105 秒、一条发现都不返回
+            long attempt = run.canRetry() && remaining > deepBudget.retryReserveNanos() * 2
+                    ? remaining - deepBudget.retryReserveNanos() : remaining;
+            long startedAt = nanoTime.getAsLong();
+            // 建连耗时单独计：第一次调用要先探账户余额、provision 平台 key（各 5 秒 HTTP）
+            // 再做 DNS/TLS，这些不是模型时间。分开记才能证实/排除「首轮冷启动」这个猜想，
+            // 不然日志里只有一个总耗时，谁也说不清 105 秒花在哪儿（D4 现场）。
+            long setup = 0L;
+            try {
+                ChatLanguageModel model = chatModelFactory.getAuxChatModel(java.time.Duration.ofNanos(attempt));
+                setup = nanoTime.getAsLong() - startedAt;
+                Response<AiMessage> response = model.generate(List.of(UserMessage.from(
+                        InlineDeepReview.prompt(chunk, english))));
+                recordUsage(response, modelId, projectId, userId);
+                InlineDeepReview.Result parsed = InlineDeepReview.parse(
+                        response.content() == null ? null : response.content().text(), chunk, om);
+                if (!parsed.valid()) {
+                    // 不是 JSON / 被截断：和传输失败不同，这一块换一次也许就好了，
+                    // 但它是块级问题——重试用完之后照旧继续后面的块（既有行为）。
+                    long elapsed = nanoTime.getAsLong() - startedAt;
+                    boolean retrying = run.tryRetry();
+                    if (!retrying) run.fail(DEEP_REASON_UNPARSEABLE);
+                    logDeepFailure(index, total, chunk, DEEP_REASON_UNPARSEABLE,
+                            attempt, setup, elapsed - setup, null, retrying);
+                    if (retrying) continue;
+                }
+                claimsByChunk.set(index, parsed.claims());
+                issuesByChunk.set(index, parsed.issues());
+                return true;
+            } catch (AccountException e) {
+                // Login and top-up are actionable; preserve their structured response.
+                throw e;
+            } catch (FeatureNotConfiguredException e) {
+                // 辅助模型不在可用清单里（要去设置页换一个）——这不是可降级的传输故障，
+                // 而是一条用户能自己修的配置错误。吞成 deepComplete=false 的话界面只会说
+                // 「未完整完成」，用户永远看不到该去哪儿改。原样抛出，让 GlobalExceptionHandler
+                // 转成 {code:4001, feature} 的「去设置」提示。
+                throw e;
+            } catch (Exception e) {
+                long elapsed = nanoTime.getAsLong() - startedAt;
+                String reason = deepFailureReason(e);
+                // 可重试类（超时、瞬时 5xx、本机暂时连不上）在服务端自己重试一次再报失败：
+                // 把重试推给用户，等于让他再等一轮并自己判断「是不是该重试」（D4 现场）。
+                boolean retrying = isRetryableDeepReason(reason)
+                        && deadline - nanoTime.getAsLong() >= deepBudget.minAttemptNanos() && run.tryRetry();
+                if (!retrying) run.fail(reason);
+                logDeepFailure(index, total, chunk, reason,
+                        attempt, setup, elapsed - setup, e, retrying);
+                if (retrying) continue;
+                // Transport/account failures are not chunk-specific; do not pay for more doomed calls.
+                return false;
+            }
+        }
     }
 
     /**

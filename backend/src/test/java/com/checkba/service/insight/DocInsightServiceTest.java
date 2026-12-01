@@ -1381,6 +1381,7 @@ class DocInsightServiceTest {
     @Test
     @DisplayName("三万字深入审校单块超时：重试一次后仍失败则保留先前发现并标记不完整")
     void deepReviewPreservesFindingsAfterFailedChunk() {
+        props.setDeepConcurrency(1);   // 本例验证逐块顺序下的重试/止损/预算契约；并发分发见 deepReviewOfALongContract*
         props.setChunkChars(10000);
         props.setChunkOverlap(500);
         java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
@@ -1407,6 +1408,7 @@ class DocInsightServiceTest {
     @Test
     @DisplayName("深入审校在105秒总预算耗尽后停止新调用，返回已完成块")
     void deepReviewStopsAtTotalDeadline() {
+        props.setDeepConcurrency(1);   // 本例验证逐块顺序下的重试/止损/预算契约；并发分发见 deepReviewOfALongContract*
         props.setChunkChars(10000);
         var clock = new java.util.concurrent.atomic.AtomicLong();
         org.springframework.test.util.ReflectionTestUtils.setField(svc, "nanoTime",
@@ -1427,6 +1429,80 @@ class DocInsightServiceTest {
         assertEquals(List.of(java.time.Duration.ofSeconds(70), java.time.Duration.ofSeconds(45)), budgets);
         assertEquals(false, result.summary().get("deepComplete"));
         verify(model, org.mockito.Mockito.times(2)).generate(anyList());
+    }
+
+    // ---------- dev-board#1903：300 页合同 19 块，逐块顺序在预算里只跑得完前 5 块 ----------
+
+    /** 按比例缩小深入审校的时间常量（总预算 3s / 重试预留 1s / 最短一次 150ms），用真实时间验证并发。 */
+    private void scaleDeepBudget() {
+        org.springframework.test.util.ReflectionTestUtils.setField(svc, "deepBudget",
+                new DocInsightService.DeepBudget(java.time.Duration.ofMillis(3000).toNanos(),
+                        java.time.Duration.ofMillis(1000).toNanos(), java.time.Duration.ofMillis(150).toNanos()));
+    }
+
+    /** 19 块的长合同（每段 9500 字，块长 10000、重叠 500），每段带编号以便区分。 */
+    private List<ParagraphInput> longContract() {
+        props.setChunkChars(10000);
+        props.setChunkOverlap(500);
+        List<ParagraphInput> out = new ArrayList<>();
+        for (int i = 0; i < 19; i++) out.add(new ParagraphInput(i, "第" + (i + 1) + "条" + "文".repeat(9490)));
+        String text = out.stream().map(ParagraphInput::text).collect(java.util.stream.Collectors.joining("\n"));
+        assertEquals(19, DocInsightExtraction.chunks(text, 10000, 500).size(), "前提：与真机日志同样是 19 块");
+        return out;
+    }
+
+    @Test
+    @DisplayName("300 页合同 19 块：在总预算内审完全部块，平台计费身份跟到每个工作线程")
+    void deepReviewOfALongContractCoversEveryChunk() {
+        scaleDeepBudget();
+        List<ParagraphInput> inputs = longContract();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var inFlight = new java.util.concurrent.atomic.AtomicInteger();
+        var maxInFlight = new java.util.concurrent.atomic.AtomicInteger();
+        var wrongScope = new java.util.concurrent.atomic.AtomicInteger();
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            if (!Long.valueOf(UID).equals(PlatformAiUserScope.current())) wrongScope.incrementAndGet();
+            calls.incrementAndGet();
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try { Thread.sleep(300); } finally { inFlight.decrementAndGet(); }   // 每块 300ms：顺序跑要 5.7s，超出 3s 预算
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        ReviewResult result = svc.review(UID, PID, DOC, inputs, true, false);
+
+        assertEquals(true, result.summary().get("deepComplete"), "全部块都应在预算内审完：" + result.summary());
+        assertEquals(19, calls.get());
+        assertEquals(0, wrongScope.get(), "每个工作线程里都必须是发起用户的平台计费身份");
+        assertTrue(maxInFlight.get() > 1 && maxInFlight.get() <= props.getDeepConcurrency(),
+                "并发度应受 deep-concurrency 约束：实测同时在途 " + maxInFlight.get());
+    }
+
+    @Test
+    @DisplayName("首块单独先跑：首块不可重试的失败之后不再发出任何收费调用")
+    void deepReviewOfALongContractProbesWithTheFirstChunk() {
+        scaleDeepBudget();
+        List<ParagraphInput> inputs = longContract();
+        when(model.generate(anyList())).thenThrow(new dev.ai4j.openai4j.OpenAiHttpException(402, "insufficient credits"));
+        ReviewResult result = svc.review(UID, PID, DOC, inputs, true, false);
+        assertEquals("DEEP_QUOTA", result.summary().get("deepReason"));
+        verify(model, org.mockito.Mockito.times(1)).generate(anyList());
+    }
+
+    @Test
+    @DisplayName("分发途中遇到不可重试的失败：不再开始新块，已在途的块照常收尾")
+    void deepReviewOfALongContractStopsStartingChunksAfterTerminalFailure() {
+        scaleDeepBudget();
+        List<ParagraphInput> inputs = longContract();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            if (calls.incrementAndGet() == 3) throw new dev.ai4j.openai4j.OpenAiHttpException(429, "rate limit exceeded");
+            Thread.sleep(300);
+            return modelReply("{\"claims\":[],\"issues\":[]}");
+        });
+        ReviewResult result = svc.review(UID, PID, DOC, inputs, true, false);
+        assertEquals(false, result.summary().get("deepComplete"));
+        assertEquals("DEEP_RATE_LIMITED", result.summary().get("deepReason"));
+        assertTrue(calls.get() <= 1 + props.getDeepConcurrency(),
+                "失败之后不该再开始新块（首块 + 第一波至多 " + (1 + props.getDeepConcurrency()) + " 次），实测 " + calls.get());
     }
 
     /**
@@ -1538,6 +1614,7 @@ class DocInsightServiceTest {
     @Test
     @DisplayName("预算耗尽时原因码是预算，不与传输失败混在一起")
     void deepReviewReportsBudgetReasonWhenExhausted() {
+        props.setDeepConcurrency(1);   // 本例验证逐块顺序下的重试/止损/预算契约；并发分发见 deepReviewOfALongContract*
         props.setChunkChars(10000);
         var clock = new java.util.concurrent.atomic.AtomicLong();
         org.springframework.test.util.ReflectionTestUtils.setField(svc, "nanoTime",
