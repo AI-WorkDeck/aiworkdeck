@@ -102,7 +102,10 @@ public class VaultSyncService {
         synchronized (recentConflicts) {
             conflicts = List.copyOf(recentConflicts);
         }
-        return new Status(paused && "idle".equals(state) ? "paused" : state, key == null ? null : vaultIdOf(key),
+        String shown = paused && "idle".equals(state) ? "paused" : state;
+        // 刚退出登录：不等下一轮，立刻显示「未登录（本机文件保留）」
+        if (key != null && accountFingerprint() == null) shown = "signed_out";
+        return new Status(shown, key == null ? null : vaultIdOf(key),
                 role, lastSyncAt, r == null ? 0 : r.pulled(), r == null ? 0 : r.pushed(), conflicts,
                 r == null ? List.of() : r.problems(), e == null ? List.of() : List.copyOf(e.locks()), paused, usedBytes, quotaBytes);
     }
@@ -287,8 +290,11 @@ public class VaultSyncService {
         return engine;
     }
 
+    /** 测试用：模拟退出登录。 */
+    volatile boolean signedOutForTest;
+
     private String accountFingerprint() {
-        if (apiOverride != null) return "test";
+        if (apiOverride != null) return signedOutForTest ? null : "test";
         AccountService acc = accounts.getIfAvailable();
         if (acc == null || !acc.isConnected()) return null;
         AccountService.ConnectionSnapshot c = acc.connectionSnapshot();

@@ -142,6 +142,23 @@ class VaultSyncServiceTest {
     }
 
     @Test
+    void signOutStopsSyncImmediatelyAndKeepsLocalFiles() throws Exception {
+        FakeVaultServer.Client me = server.client("me", false);
+        sync.setApiForTest(me);
+        vault.create("Kept.md", "keep me\n", false);
+        sync.syncNow();
+        sync.signedOutForTest = true;
+        assertEquals("signed_out", sync.status().state());
+        vault.create("After.md", "x", false);
+        assertEquals("signed_out", sync.syncNow().state());
+        assertEquals(List.of("Kept.md"), server.livePaths());
+        assertEquals("keep me\n", Files.readString(vault.root().resolve("Kept.md")));
+        sync.signedOutForTest = false;
+        sync.syncNow();
+        assertEquals(List.of("After.md", "Kept.md"), server.livePaths());
+    }
+
+    @Test
     void personalVaultIsNeverSynced() throws Exception {
         store.put("vault.scope", "personal\n");
         sync.setApiForTest(server.client("me", false));

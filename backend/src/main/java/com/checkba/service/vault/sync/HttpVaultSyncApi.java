@@ -93,7 +93,7 @@ public final class HttpVaultSyncApi implements VaultSyncApi {
     public WriteResult putFile(String vaultId, String path, String content, long baseRevision, String key) {
         Map<String, Object> d = json("PUT", "file", null,
                 body("vaultId", vaultId, "path", path, "content", content, "baseRevision", baseRevision), key);
-        return new WriteResult(rev(d), Boolean.TRUE.equals(d.get("unchanged")));
+        return new WriteResult(written(d), Boolean.TRUE.equals(d.get("unchanged")));
     }
 
     @Override
@@ -105,22 +105,22 @@ public final class HttpVaultSyncApi implements VaultSyncApi {
                 q("vaultId", vaultId, "path", path, "baseRevision", String.valueOf(baseRevision)),
                 HttpRequest.BodyPublishers.ofByteArray(bytes), headers, key, UPLOAD_TIMEOUT);
         Map<String, Object> d = data(r);
-        return new WriteResult(rev(d), Boolean.TRUE.equals(d.get("unchanged")));
+        return new WriteResult(written(d), Boolean.TRUE.equals(d.get("unchanged")));
     }
 
     @Override
     public Rev rename(String vaultId, String path, String newPath, long baseRevision, String key) {
-        return rev(json("POST", "rename", null, body("vaultId", vaultId, "path", path, "newPath", newPath, "baseRevision", baseRevision), key));
+        return written(json("POST", "rename", null, body("vaultId", vaultId, "path", path, "newPath", newPath, "baseRevision", baseRevision), key));
     }
 
     @Override
     public Rev delete(String vaultId, String path, long baseRevision, String key) {
-        return rev(json("POST", "delete", null, body("vaultId", vaultId, "path", path, "baseRevision", baseRevision), key));
+        return written(json("POST", "delete", null, body("vaultId", vaultId, "path", path, "baseRevision", baseRevision), key));
     }
 
     @Override
     public Rev revert(String vaultId, String fileId, long revision, long baseRevision, String key) {
-        return rev(json("POST", "revert", null,
+        return written(json("POST", "revert", null,
                 body("vaultId", vaultId, "fileId", fileId, "revision", revision, "baseRevision", baseRevision), key));
     }
 
@@ -216,6 +216,13 @@ public final class HttpVaultSyncApi implements VaultSyncApi {
             out.add(new Lock(str(m.get("folder")), str(m.get("lockedBy")), str(m.get("lockedByName")), str(m.get("lockedAt"))));
         }
         return out;
+    }
+
+    /** 写操作回包是 {@code { revision, unchanged }}（官网 lib/vault.ts WriteResult）；兼容直接给修订的形态。 */
+    @SuppressWarnings("unchecked")
+    static Rev written(Map<String, Object> d) {
+        Object r = d.get("revision");
+        return rev(r instanceof Map ? (Map<String, Object>) r : d);
     }
 
     static Rev rev(Map<String, Object> m) {

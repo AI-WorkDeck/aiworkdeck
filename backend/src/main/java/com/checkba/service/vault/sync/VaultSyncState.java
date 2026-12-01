@@ -82,6 +82,8 @@ public final class VaultSyncState {
             d.account = String.valueOf(account);
             d.paused = paused;
         }
+        // 防御：缺字段的记录（旧版本/损坏）丢掉——下一轮按「本地有、记录无」重新认领，不丢文件
+        d.files.values().removeIf(e -> e == null || e.fileId() == null || e.hash() == null || e.serverPath() == null);
         return new VaultSyncState(dir, d);
     }
 
