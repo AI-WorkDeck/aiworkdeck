@@ -367,6 +367,17 @@ test('enabled auto sync checks once on open, then on a timer, and a missing CLI 
   assert.equal(p.calls.filter(call => call.action === 'autosync').length, 2);
   assert.match(p.$('auto-status').textContent, /新归档 2 场/); assert.match(p.$('auto-status').textContent, /1 场未能生成/);
 });
+test('auto sync reports project tasks and says when the host can only sync with the panel open (dev-board#1888)', async (t) => {
+  let background = true;
+  const last = { result: 'ok', checkedAt: '2026-11-30T01:05:00Z', archived: 1, tasks: 3 };
+  const p = await panel({ context: { surface: 'sidebar' }, invoke: ({ action }) => action === 'config' ? { ...fixture.config, autoSync: true }
+    : action === 'autosync' ? { enabled: true, background, last } : undefined });
+  t.after(() => p.dom.window.close());
+  assert.match(p.$('auto-status').textContent, /新建 3 项项目事项/);
+  assert.doesNotMatch(p.$('auto-status').textContent, /只在面板打开时/);
+  background = false; await p.timer();
+  assert.match(p.$('auto-status').textContent, /只在面板打开时自动同步/);
+});
 test('workspace refreshes the meeting list after auto sync archives new meetings', async (t) => {
   let last = { result: 'ok', checkedAt: 'a', archived: 0 };
   const p = await panel({ context: { surface: 'workspace' }, invoke: ({ action }) => action === 'config' ? { ...fixture.config, autoSync: true }
@@ -400,7 +411,7 @@ test('toggling auto sync saves per project and starts or stops the checks; proje
 });
 test('auto sync copy has all 20 locales', async () => {
   const locales = ['ar-SA','de-DE','el-GR','en-US','es-ES','fr-FR','hi-IN','id-ID','it-IT','ja-JP','ko-KR','ms-MY','nl-NL','pt-BR','ru-RU','th-TH','tr-TR','vi-VN','zh-CN','zh-TW'];
-  const keys = ['autoSync','autoSyncHint','autoWaiting','autoRunning','autoOk','autoPartial','autoCliMissing','autoNotLoggedIn','autoAiFailed','autoOn','autoOff'];
+  const keys = ['autoSync','autoSyncHint','autoWaiting','autoRunning','autoOk','autoPartial','autoCliMissing','autoNotLoggedIn','autoAiFailed','autoTasks','autoPanelOnly','autoOn','autoOff'];
   for (const locale of locales) {
     const dictionary = JSON.parse(readFileSync(new URL('../l10n/' + locale + '.json', import.meta.url), 'utf8'));
     for (const key of keys) assert.ok(dictionary['panel.' + key]?.trim(), locale + ':' + key);

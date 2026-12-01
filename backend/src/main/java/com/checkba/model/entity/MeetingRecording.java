@@ -35,6 +35,11 @@ public class MeetingRecording {
     public static final String STATUS_FAILED = "FAILED";
     public static final String STATUS_EMPTY = "EMPTY";
 
+    public static final String AUTO_PENDING = "PENDING";
+    public static final String AUTO_GENERATING = "GENERATING";
+    public static final String AUTO_DONE = "DONE";
+    public static final String AUTO_FAILED = "FAILED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -118,6 +123,14 @@ public class MeetingRecording {
     /** 最近一次失败原因（FAILED 态展示与排障用） */
     @Column(length = 1024)
     private String error;
+
+    /**
+     * 「录音自动转写并生成笔录」流水线状态（dev-board#1888）：null = 不走自动流水线（手动录音、
+     * 开关关闭时建档的记录）；PENDING = 等转写成功后生成笔录；GENERATING = 已认领、正在生成；
+     * DONE / FAILED = 终态，不再自动重试（每份录音最多自动生成一次，不重复计费）。
+     */
+    @Column(length = 16)
+    private String autoInterview;
 
     @Column(nullable = false)
     private Long createdBy;

@@ -33,6 +33,9 @@ public class MeetingRecordingController {
     private final ProjectMemberService projectMemberService;
     private final ProjectFileRepository files;
     private final ProjectFileAccessService fileAccess;
+    /** 「录音自动转写并生成笔录」开关（dev-board#1888）；字段注入，既有单测的构造器不变。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.meeting.MeetingAutoInterviewService autoInterview;
 
     // 并发「开始录音」竞态防护：前端 isRecordingActive() 只是同一个 JS 运行时里的
     // 内存标记（utils/meetingRecorder.js 的模块级单例），管不到"同一账号在桌面端 +
@@ -107,6 +110,7 @@ public class MeetingRecordingController {
         synchronized (startRecordingLock(projectId)) {
             meeting = meetingService.create(projectId, userId);
         }
+        if (autoInterview != null) meeting = autoInterview.markIfEnabled(meeting);
         Map<String, Object> result = new HashMap<>();
         result.put("meeting", meeting);
         result.put("configured", transcriptionService.isConfigured());
@@ -127,7 +131,26 @@ public class MeetingRecordingController {
         result.put("configured", transcriptionService.isConfigured());
         // 生效档位（platform/byok/local）：前端付费转写确认只在 platform 档弹框（dev-board#968）
         result.put("tier", transcriptionService.tierValue());
+        // 本项目是否已开启「录音自动转写并生成笔录」：开启时用户已一次性确认费用，结束录音不再逐次弹确认
+        result.put("autoInterview", autoInterview != null && autoInterview.isEnabled(projectId));
         return result;
+    }
+
+    /**
+     * 开关「录音自动转写并生成笔录」（dev-board#1888）。开启前前端已展示费用与授权说明；
+     * 只影响之后新建 / 新落盘的录音，已有记录不会被补跑。
+     */
+    @PutMapping("/projects/{projectId}/auto-interview")
+    public Map<String, Object> setAutoInterview(
+            @PathVariable Long projectId,
+            @RequestBody AutoInterviewDto dto,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        requireWriterByProject(sessionId, projectId);
+        if (autoInterview == null || dto == null || dto.getEnabled() == null) {
+            throw new IllegalArgumentException(LangText.of("参数无效", "Invalid parameters"));
+        }
+        autoInterview.setEnabled(projectId, dto.getEnabled());
+        return Map.of("autoInterview", autoInterview.isEnabled(projectId));
     }
 
     /**
@@ -307,6 +330,11 @@ public class MeetingRecordingController {
     }
 
     // ==================== DTO ====================
+
+    @Data
+    public static class AutoInterviewDto {
+        private Boolean enabled;
+    }
 
     @Data
     public static class RegisterFileDto {

@@ -13,8 +13,11 @@ export const getApiBaseUrl = () => 'http://127.0.0.1:0'
 export const getAuthHeaders = () => ({ 'X-Test': '1' })
 // 上传前取云端写入头（de712ebe9 起 meetingRecorder 改走 api.js 的 getCloudWriteHeaders）
 export const getCloudWriteHeaders = async () => getAuthHeaders()
+// 「录音自动转写并生成笔录」开着时后端建档就打上 PENDING（dev-board#1888）
+let createdAutoInterview = null
+export const setCreatedAutoInterview = (v) => { createdAutoInterview = v }
 export const createMeetingRecording = async () => ({
-  meeting: { id: 'm1', audioFileId: 'f1' }, configured: true,
+  meeting: { id: 'm1', audioFileId: 'f1', autoInterview: createdAutoInterview }, configured: true,
 })
 const finishArgList = []
 export const finishMeetingRecording = async (meetingId, durationMs, transcribe) => {

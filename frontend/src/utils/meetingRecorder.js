@@ -37,6 +37,9 @@ export const recorderState = reactive({
   // 最近一次结束录音时没有自动提交转写的原因：null | 'too-short' | 'silent'（BUG-57）
   // | 'declined'（平台档付费确认被取消，dev-board#968）
   autoTranscribeSkipped: null,
+  // 本场录音已按项目开关进了「录音自动转写并生成笔录」流水线（后端建档时打的 PENDING，dev-board#1888）：
+  // 费用与授权在开启开关时确认过一次，结束录音不再逐次弹付费确认
+  autoInterview: false,
 })
 
 let mediaRecorder = null
@@ -159,6 +162,7 @@ export async function startRecording(projectId, deviceId, options = {}) {
     recorderState.seconds = 0
     recorderState.uploadedBytes = 0
     recorderState.autoTranscribeSkipped = null
+    recorderState.autoInterview = meeting.autoInterview === 'PENDING'
     peakLevel = 0
     meterAvailable = false
     uploadQueue = []
@@ -227,9 +231,10 @@ export async function stopRecording() {
   const decision = decideAutoTranscribe({ seconds: recorderState.seconds, peakLevel, meterAvailable })
   // 自动转写在平台档会当场预扣 Credits，提交前先确认（dev-board#968）。
   // 与收尾上传并行问：用户看弹窗的这几秒里最后几块照常落库。
-  const consent = decision.transcribe
-    ? confirmPaidTranscription({ durationMs, projectId: recorderState.projectId }).catch(() => false)
-    : Promise.resolve(false)
+  // 已开启「录音自动转写并生成笔录」的项目：开启时已一次性确认费用，这里不再问（dev-board#1888）
+  const consent = !decision.transcribe ? Promise.resolve(false)
+    : recorderState.autoInterview ? Promise.resolve(true)
+      : confirmPaidTranscription({ durationMs, projectId: recorderState.projectId }).catch(() => false)
 
   const stopped = new Promise((resolve) => { stopResolve = resolve })
   try {
@@ -255,6 +260,7 @@ export async function stopRecording() {
   recorderState.status = 'idle'
   recorderState.meetingId = null
   recorderState.projectId = null
+  recorderState.autoInterview = false
   recorderState.level = 0
   return meeting
 }

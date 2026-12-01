@@ -15,7 +15,7 @@
   "view.account.name": "Tencent Meeting",
   "view.meetings.name": "Tencent Meeting",
   "panel.autoSync": "Sincronizar automaticamente com este projeto após o fim das reuniões",
-  "panel.autoSyncHint": "Ao ativar, você autoriza o plugin, enquanto este painel estiver aberto, a executar o CLI tmeet local a cada 5 minutos e verificar reuniões encerradas nas últimas 24 horas. Reuniões novas com gravação ou ata são arquivadas na pasta \"Tencent Meeting\" do projeto, e a IA redige a ata e as tarefas (consome créditos de IA). Nada é instalado; se o tmeet não estiver instalado ou autorizado, a verificação é ignorada.",
+  "panel.autoSyncHint": "Ao ativar, você autoriza o plugin, enquanto o AI WorkDeck estiver em execução (mesmo com este painel fechado), a executar o CLI tmeet local a cada 5 minutos e verificar reuniões encerradas nas últimas 24 horas. Reuniões novas com gravação ou ata são arquivadas na pasta \"Tencent Meeting\" do projeto, e a IA redige a ata e as tarefas (consome créditos de IA); as tarefas da ata inteligente também são adicionadas como tarefas do projeto. Nada é instalado; se o tmeet não estiver instalado ou autorizado, a verificação é ignorada.",
   "panel.autoWaiting": "Sincronização automática ativada. Verificando em breve.",
   "panel.autoRunning": "Sincronização automática em andamento…",
   "panel.autoOk": "Sincronização automática: verificado às {time}, {count} novas reuniões arquivadas.",
@@ -23,6 +23,8 @@
   "panel.autoCliMissing": "Sincronização automática ignorada: CLI tmeet não encontrado.",
   "panel.autoNotLoggedIn": "Sincronização automática ignorada: Tencent Meeting não está autorizado.",
   "panel.autoAiFailed": "Não foi possível redigir ata ou tarefas com IA para {count} delas; abra a reunião para gerar manualmente.",
+  "panel.autoTasks": "{count} tarefas do projeto foram criadas a partir dos itens de ação.",
+  "panel.autoPanelOnly": "Esta versão do AI WorkDeck só sincroniza automaticamente enquanto este painel está aberto.",
   "panel.autoOn": "Sincronização automática ativada.",
   "panel.autoOff": "Sincronização automática desativada."
 }

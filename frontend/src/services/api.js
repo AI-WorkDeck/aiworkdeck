@@ -3699,6 +3699,16 @@ export function getMeetingRecordings(projectId) {
   })
 }
 
+// 「录音自动转写并生成笔录」项目开关（dev-board#1888）；当前值随 getMeetingRecordings 的 autoInterview 返回
+export function setMeetingAutoInterview(projectId, enabled) {
+  return request({
+    url: `/api/meetings/projects/${projectId}/auto-interview`,
+    method: 'PUT',
+    data: { enabled: !!enabled },
+    header: { 'Content-Type': 'application/json' }
+  })
+}
+
 // 转写中后端会顺手向听悟问一次进度（poll-on-read），前端定时调它即可推进状态
 export function getMeetingRecording(meetingId) {
   return request({

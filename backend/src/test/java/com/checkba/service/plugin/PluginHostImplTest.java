@@ -572,4 +572,43 @@ class PluginHostImplTest {
         assertThrows(IllegalStateException.class, () -> handle.status(key));
     }
 
+
+    @SuppressWarnings("unchecked")
+    static <T> org.springframework.beans.factory.ObjectProvider<T> provider(T value) {
+        org.springframework.beans.factory.ObjectProvider<T> p = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(p.getIfAvailable()).thenReturn(value);
+        when(p.getObject()).thenReturn(value);
+        return p;
+    }
+
+    @Test
+    @DisplayName("background() 以可信调用上下文登记，不收插件自报身份（dev-board#1888）")
+    void backgroundUsesTrustedIdentity() {
+        PluginBackgroundService background = mock(PluginBackgroundService.class);
+        factory.background = provider(background);
+        host.background().schedule("t_action", "{}", true);
+        verify(background).schedule("dd", USER, PROJECT, "t_action", "{}", true);
+    }
+
+    @Test
+    @DisplayName("tasks() 需 manifest 声明 tasks 权限，并走宿主服务表 calendar.create（dev-board#1888）")
+    void tasksRequireDeclaredPermissionAndUseHostServiceRules() {
+        com.checkba.service.ai.PluginService plugins = mock(com.checkba.service.ai.PluginService.class);
+        com.checkba.service.ai.PluginService.PluginMetadata meta = new com.checkba.service.ai.PluginService.PluginMetadata();
+        meta.setPermissions(java.util.List.of("file_read"));
+        when(plugins.getPlugin("dd")).thenReturn(meta);
+        HostServiceRegistry services = mock(HostServiceRegistry.class);
+        when(services.invoke(eq("calendar"), eq("create"), eq(USER), eq(PROJECT), any())).thenReturn("{\"id\":42}");
+        factory.plugins = provider(plugins);
+        factory.hostServices = provider(services);
+        java.time.LocalDate due = java.time.LocalDate.of(2026, 11, 30);
+        assertThrows(IllegalArgumentException.class, () -> host.tasks().create(PROJECT, "跟进", null, due, null));
+        meta.setPermissions(java.util.List.of("file_read", "tasks"));
+        assertEquals(42L, host.tasks().create(PROJECT, "跟进", "备注", due, java.util.List.of(5L)));
+        org.mockito.ArgumentCaptor<java.util.Map<String, Object>> args = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
+        verify(services).invoke(eq("calendar"), eq("create"), eq(USER), eq(PROJECT), args.capture());
+        assertEquals("2026-11-30", args.getValue().get("dueDate"));
+        assertEquals(java.util.List.of(5L), args.getValue().get("fileIds"));
+        assertEquals("备注", args.getValue().get("notes"));
+    }
 }

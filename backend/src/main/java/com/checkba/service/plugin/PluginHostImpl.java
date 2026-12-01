@@ -166,6 +166,43 @@ class PluginHostImpl implements PluginHost {
         };
     }
 
+    @Override public com.checkba.plugin.api.Background background() {
+        return (tool, argsJson, enabled) -> {
+            ToolCall c = enter();
+            if (f.background == null || f.background.getIfAvailable() == null) {
+                throw new UnsupportedOperationException("Background scheduling is unavailable");
+            }
+            f.background.getObject().schedule(pluginId, c.userId(), c.projectId(), tool, argsJson, enabled);
+        };
+    }
+
+    /** 走宿主服务表 calendar.create：成员/写权限、CLIENT、SCRATCH 规则与声明式工具同一口径。 */
+    @Override public com.checkba.plugin.api.Tasks tasks() {
+        return (projectId, title, notes, dueDate, fileIds) -> {
+            ToolCall c = enter();
+            com.checkba.service.ai.PluginService.PluginMetadata meta =
+                    f.plugins == null || f.plugins.getIfAvailable() == null ? null : f.plugins.getObject().getPlugin(pluginId);
+            if (meta == null || meta.getPermissions() == null || !meta.getPermissions().contains("tasks")) {
+                throw new IllegalArgumentException(LangText.of("插件未声明 tasks 权限", "The plugin does not declare the tasks permission"));
+            }
+            if (f.hostServices == null || f.hostServices.getIfAvailable() == null) {
+                throw new UnsupportedOperationException("Project tasks are unavailable");
+            }
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("projectId", projectId);
+            args.put("title", title);
+            if (notes != null) args.put("notes", notes);
+            if (dueDate != null) args.put("dueDate", dueDate.toString());
+            if (fileIds != null && !fileIds.isEmpty()) args.put("fileIds", List.copyOf(fileIds));
+            String out = f.hostServices.getObject().invoke("calendar", "create", c.userId(), projectId, args);
+            try {
+                return f.objectMapper.readTree(out).path("id").asLong();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        };
+    }
+
     @Override public com.checkba.plugin.api.PluginSessions sessions() {
         return new com.checkba.plugin.api.PluginSessions() {
             private PluginAgentSessionService service() {

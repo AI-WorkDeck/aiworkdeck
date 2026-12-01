@@ -15,7 +15,7 @@
   "view.account.name": "Tencent Meeting",
   "view.meetings.name": "Tencent Meeting",
   "panel.autoSync": "Tự động đồng bộ vào dự án này khi cuộc họp kết thúc",
-  "panel.autoSyncHint": "Khi bật, bạn cho phép plugin, trong lúc bảng này đang mở, chạy tmeet CLI cục bộ mỗi 5 phút để kiểm tra các cuộc họp đã kết thúc trong 24 giờ qua. Cuộc họp mới có bản ghi hoặc biên bản sẽ được lưu vào thư mục \"Tencent Meeting\" của dự án, và AI soạn biên bản cùng việc cần làm (tiêu tốn tín dụng AI). Không cài đặt bất kỳ chương trình nào; nếu chưa có tmeet hoặc chưa ủy quyền thì bỏ qua lần kiểm tra.",
+  "panel.autoSyncHint": "Khi bật, bạn cho phép plugin, trong lúc AI WorkDeck đang chạy (kể cả khi đã đóng bảng này), chạy tmeet CLI cục bộ mỗi 5 phút để kiểm tra các cuộc họp đã kết thúc trong 24 giờ qua. Cuộc họp mới có bản ghi hoặc biên bản sẽ được lưu vào thư mục \"Tencent Meeting\" của dự án, và AI soạn biên bản cùng việc cần làm (tiêu tốn tín dụng AI); các việc cần làm trong biên bản thông minh cũng được thêm thành công việc của dự án. Không cài đặt bất kỳ chương trình nào; nếu chưa có tmeet hoặc chưa ủy quyền thì bỏ qua lần kiểm tra.",
   "panel.autoWaiting": "Đã bật tự động đồng bộ. Sẽ kiểm tra ngay.",
   "panel.autoRunning": "Đang tự động đồng bộ…",
   "panel.autoOk": "Tự động đồng bộ: đã kiểm tra lúc {time}, lưu {count} cuộc họp mới.",
@@ -23,6 +23,8 @@
   "panel.autoCliMissing": "Đã bỏ qua tự động đồng bộ: không tìm thấy tmeet CLI.",
   "panel.autoNotLoggedIn": "Đã bỏ qua tự động đồng bộ: Tencent Meeting chưa được ủy quyền.",
   "panel.autoAiFailed": "Không thể soạn biên bản hoặc việc cần làm bằng AI cho {count} cuộc họp; mở cuộc họp để tạo thủ công.",
+  "panel.autoTasks": "Đã tạo {count} công việc dự án từ các việc cần làm.",
+  "panel.autoPanelOnly": "Phiên bản AI WorkDeck này chỉ tự động đồng bộ khi bảng này đang mở.",
   "panel.autoOn": "Đã bật tự động đồng bộ.",
   "panel.autoOff": "Đã tắt tự động đồng bộ."
 }

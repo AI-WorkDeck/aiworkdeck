@@ -24,4 +24,6 @@ export const setPlatformServiceProvider = (_service, provider) => voice('setTier
 export const getMeetingAsrNotice = () => voice('notice')
 export const acknowledgeMeetingAsrNotice = () => voice('acknowledgeNotice')
 export const probeLocalAsr = () => voice('probe')
+// 宿主弹费用确认后才写开关（dev-board#1888）；projectId 由宿主取当前项目，不信面板传参
+export const setMeetingAutoInterview = (_projectId, enabled) => voice('setAutoInterview', { enabled: !!enabled })
 export const getApiBaseUrl = () => { throw new Error('Direct network access is unavailable in plugins') }

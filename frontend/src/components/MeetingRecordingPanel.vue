@@ -33,6 +33,20 @@
         @change="onToggleLocalAsr"
       />
     </view>
+    <!-- 「录音自动转写并生成笔录」（dev-board#1888）：按项目开关；打开前就地说明费用并确认一次，
+         之后手机传回的录音与这里结束的录音都自动转写、再生成访谈笔录，不再逐次确认 -->
+    <view class="mr-tier-row mr-tier-switch">
+      <view class="mr-tier-switch-info">
+        <text class="mr-tier-label">{{ $t('meeting.autoInterviewLabel') }}</text>
+        <text class="mr-tier-desc">{{ $t('meeting.autoInterviewDesc') }}</text>
+      </view>
+      <AwdSwitch
+        :aria-label="$t('meeting.autoInterviewLabel')"
+        :checked="autoInterview"
+        :disabled="autoInterviewBusy"
+        @change="onToggleAutoInterview"
+      />
+    </view>
 
     <!-- 未就绪时的就地出路。**「服务没起」与「模型没下」必须分开**：
          前者重启应用，后者要下一个 GB 级模型，合并成一句「不可用」等于让用户猜。 -->
@@ -308,7 +322,7 @@ import {
   updateMeetingRecording, exportMeetingTranscript, getMeetingMinutesPrompt,
   deleteMeetingRecording, getApiBaseUrl,
   getPlatformServices, setPlatformServiceProvider,
-  getMeetingAsrNotice, acknowledgeMeetingAsrNotice
+  getMeetingAsrNotice, acknowledgeMeetingAsrNotice, setMeetingAutoInterview
 } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import {
@@ -370,6 +384,8 @@ export default {
     return {
       meetings: [],
       configured: null,
+      autoInterview: false,
+      autoInterviewBusy: false,
       expandedId: null,
       recState: recorderState,
       editingTitleId: null,
@@ -610,6 +626,24 @@ export default {
      * 返回 true = 现在不欠告知，调用方可以接着做原来那件事（开录 / 转写）。
      * 用户取消不提示；确认失败不改本地状态：让告知块留在原地，比让用户以为确认过了要好。
      */
+    /**
+     * 「录音自动转写并生成笔录」（dev-board#1888）。平台档还欠转写告知时先走同一个告知弹窗，
+     * 否则手机录音到了也只会落一条「未就绪」通知。费用说明与勾选确认在宿主可信弹窗里
+     * （pluginVoiceServices 的 setAutoInterview），这是唯一一次确认，之后结束录音不再逐次弹付费确认。
+     */
+    async onToggleAutoInterview(on) {
+      if (this.autoInterviewBusy) return
+      if (on && !(await this.ensureAsrNotice())) return
+      this.autoInterviewBusy = true
+      try {
+        const res = await setMeetingAutoInterview(this.projectId, on)
+        this.autoInterview = !!(res && res.autoInterview)
+      } catch (e) {
+        if (!e || e.code !== 'cancelled') uni.showToast({ title: errorText(e, this.$t('meeting.switchFailed')), icon: 'none' })
+      } finally {
+        this.autoInterviewBusy = false
+      }
+    },
     async ensureAsrNotice() {
       if (!this.needsAsrNotice) return true
       if (this.noticeBusy) return false
@@ -763,6 +797,7 @@ export default {
         const res = await getMeetingRecordings(this.projectId)
         this.meetings = (res && res.meetings) || []
         if (res && res.configured !== undefined) this.configured = !!res.configured
+        if (res && typeof res.autoInterview === 'boolean') this.autoInterview = res.autoInterview
       } catch (e) {
         console.error('加载会议列表失败', e)
       }

@@ -65,6 +65,12 @@ public class PluginHostFactory {
     org.springframework.beans.factory.ObjectProvider<PluginAgentSessionService> agentSessions;
     @Autowired
     org.springframework.beans.factory.ObjectProvider<PluginNotificationService> notifications;
+    @Autowired
+    org.springframework.beans.factory.ObjectProvider<PluginBackgroundService> background;
+    @Autowired
+    org.springframework.beans.factory.ObjectProvider<HostServiceRegistry> hostServices;
+    @Autowired
+    org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> plugins;
 
     private final ThreadLocal<ToolCall> currentCall = new ThreadLocal<>();
     private final ThreadLocal<Boolean> inJob = new ThreadLocal<>();

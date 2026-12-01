@@ -554,6 +554,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
 
 ## 桌面手机收件进度（dev-board#1171）
 
+- 「现场录音」落盘后（ACK 前）若项目开了「录音自动转写并生成笔录」，交 `MeetingAutoInterviewService.onAudioLanded` 自动提交转写并在转写完成后生成访谈笔录（dev-board#1888，见 utility-tools.md）；只认 `mediaType=audio` 且扩展名可转写，视频不进；该入口绝不抛异常，不影响落盘与 ACK。
 - 工作台底栏常驻 `frontend/src/components/MobileReceiveStatus.vue`，包括无项目态；点击可看本设备全部项目的收件记录、立即检查。后台 `pollInbox` 本来就是设备级定时任务，**与当前打开的项目、页面无关**，仍按每轮完成后 60 秒检查。
 - 本地专用 `MobileReceiveController`：`GET /api/mobile-receive/status?projectKey=` 返回 active/checking/最近成功检查时间、设备名与完整 deviceId、当前项目 key/name/localRoot、最近 100 件收件状态；`POST /api/mobile-receive/check` 异步触发同一个取件流程。控制器仅在 `security.local-mode=true` 注册，沿用会话身份闸（未登录抛 `UnauthorizedException` → 全局 4010），不返回令牌；控制器内 `@ExceptionHandler(IllegalStateException)` 把 `MobileRelayClientService` 的 LangText 失败文案原样回 `code=1`，不被全局兜底成「服务器内部错误」（dev-board#1713，问题 6）。**云端 /api/mobile/* 协议未改变**。
 - 收件状态由实际落盘流程更新：pending → receiving → saved；磁盘/下载/目标项目失败为 failed，原件不 ACK；字节与元数据成功而 ACK 失败为 savedPendingAck，下轮走原有幂等补确认。状态只存本进程内存，最多 100 件，换账户清空；重启后不能把空列表说成“云端没有待收件”。首次轮询前不知道云端数量，界面明确周期、最近成功检查和手动检查入口。

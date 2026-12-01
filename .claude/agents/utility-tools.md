@@ -348,6 +348,8 @@ FAILED 文案按网关回的 `billing.chargedCents`：>0 写「已结算 N Credi
 `decideAutoTranscribe`（`utils/meetingRecorderStatus.js`：不足 2 秒或整场电平峰值 < 0.02）决定
 finish 是否带 `transcribe:false`，跳过时面板/胶囊 toast 说明，会议留在「未转写」可手动提交。
 
+**录音自动转写并生成笔录（dev-board#1888）**：按项目开关（`system_setting` `meeting.auto-interview.project.<id>`，默认关；`PUT /api/meetings/projects/{id}/auto-interview`，当前值随 `GET /api/meetings/projects/{id}` 的 `autoInterview` 返回）。面板 `onToggleAutoInterview` 打开前先过平台档转写告知、再弹一次带勾选的费用说明——这是唯一一次确认：开着时后端建档就给会议打 `autoInterview=PENDING`，`meetingRecorder.stopRecording` 见此跳过逐次付费确认（静音/过短仍不提交）。手机「现场录音」落盘后 `MobileRelayClientService` 调 `MeetingAutoInterviewService.onAudioLanded`（ACK 前、绝不抛异常；`registerExisting` 幂等，只有尚无自动状态且 `RECORDED` 的才提交）。`MeetingAutoInterviewService.tick`（30 s）推进 PENDING：转写中就走 `refreshIfNeeded`（面板关着也收结果），转写成功后先认领 `GENERATING` 再按段调辅助模型（`PlatformAiUserScope` + 记账）整理问答正文，`MeetingRecordingService.saveInterviewDocx` 固定写标题/时间/说话人/签字栏，存「访谈笔录-<标题>.docx」（同名加序号）。状态只单向 null→PENDING→GENERATING→DONE|FAILED，每份录音最多自动转写一次、生成一次；失败/空录音/进程中断（启动时 GENERATING→FAILED）只发一条消息中心通知（来源 `meeting-auto-interview`），不重试。关开关后途中的记录摘掉自动状态。自动笔录走单次辅助模型、不经对话 skill，与手动「生成访谈笔录」（会话 kick-off）格式要求一致但不是同一条链路。回归 `MeetingAutoInterviewServiceTest`、`tests/meeting-recorder/skip-silent-autotranscribe.test.mjs`。
+
 **付费转写的提交前确认（dev-board#968，BUG-72）**：三个会提交转写的入口——资源管理器右键「转写」
 （project-overview `onTranscribeAudio`，确认在调 register-file **之前**，因为那个接口会当场提交并预扣）、
 面板「开始转写 / 重试转写」（`MeetingRecordingPanel.onTranscribe`）、结束录音的自动转写
