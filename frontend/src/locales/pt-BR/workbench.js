@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" não foi vinculado",
     "retryHint": "; arraste sobre o mesmo texto novamente para tentar de novo",
     "selfLink": "Um documento não pode ser vinculado a si mesmo",
+    "dropAnchor": "[Prova: {name}]",
     "bookmarkFailed": "Não foi possível criar o marcador; selecione o texto novamente e tente de novo",
     "linked": "Vinculado a \"{name}\"",
     "tags": {

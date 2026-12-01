@@ -63,6 +63,8 @@ export const evidenceLinkMethods = {
         exec, api: { createEvidenceLink: (p, b) => createEvidenceLink(p, b).then(unwrap), addEvidenceTargets: (p, k, t) => addEvidenceTargets(p, k, t).then(unwrap) },
         method: loadEvidenceTags((key) => this.$t(key))[0] || null,
         projectId: pid, docFileId: Number(doc.id), file, internalBase: this.WPS_INTERNAL_HTTP_LINK_BASE || '',
+        // 没选文字时在松手处插一段可见锚点（客体已把光标挪过去，dev-board#1887）；只限 Writer 文档。
+        insertText: this.isInsightDoc && this.isInsightDoc(doc) ? this.$t('workbench.evidence.dropAnchor', { name: file.name || '' }) : '',
       })
     } catch (e) {
       // API 入库失败：此时书签+超链接多半已写入文档（正文里文字已变成链接），
@@ -152,6 +154,8 @@ export const evidenceLinkMethods = {
         preview.loading = false
         preview.targets = hit ? [hit] : targets
         if (!preview.targets.length) preview.error = this.$t('workbench.linkedFileMissing')
+        // 普通单击（dev-board#1887）：只有一个底稿就直接分屏打开原件，多个才留在浮窗里让用户挑
+        else if (preview.autoOpen && preview.targets.length === 1) this.openDocumentLinkAside(preview.targets[0])
       })
       .catch((e) => {
         if (!this.isDocumentLinkPreviewCurrent(preview)) return

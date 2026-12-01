@@ -13,9 +13,10 @@ function isNotFound(e) {
 
 // 拖放建链：targets 为一条 {fileId, supports, method}（method 来自常用标签首项），createdByKind=human。
 // 返回值在 createEvidenceLinkForSelection 之上多一个 targetId（该 fileId 下刚追加的那条）。
-export async function createEvidenceLinkForDrop({ exec, api, projectId, docFileId, file, internalBase, method = 'written_review' }) {
+// insertText：没有选区时在光标处（客体已把光标挪到松手处）插入这段可见锚点文字并建链；不给则保持 no_selection。
+export async function createEvidenceLinkForDrop({ exec, api, projectId, docFileId, file, internalBase, method = 'written_review', insertText = '' }) {
   const target = { fileId: Number(file.id), relation: 'supports', method }
-  const res = await createEvidenceLinkForSelection({ exec, api, projectId, docFileId, internalBase, targets: [target], createdByKind: 'human' })
+  const res = await createEvidenceLinkForSelection({ exec, api, projectId, docFileId, internalBase, targets: [target], createdByKind: 'human', insertText })
   if (!res.ok) return res
   const targets = (res.view && Array.isArray(res.view.targets)) ? res.view.targets : []
   // 同一文件可能已挂过：取该 fileId 下 id 最大的那条（刚追加的）
@@ -27,24 +28,36 @@ export async function createEvidenceLinkForDrop({ exec, api, projectId, docFileI
 // 在当前选区上建链的唯一流程（拖放与 Web 插件 SDK evidence.link 共用，别再维护第二份）。
 // 返回 { ok, reason?, message?, linkKey?, view?, created?, recovered?, selText? }。
 // - 无选区 → no_selection；bookmark/hyperlink 失败不调 api
+// - 无选区但给了 insertText（拖放，dev-board#1887）→ insert_link_with_bookmark 在光标处插入该文字，
+//   书签名 = 新 linkKey、同时挂超链接，再照常 get_bookmark_context → createEvidenceLink
 // - 选区已带 filelink?k= → 复用 linkKey 只 addEvidenceTargets；若后端说该 link 不存在（此前建链时
 //   书签+超链接已写入、入库却失败留下的死锚点），回退 createEvidenceLink 带既有 linkKey（书签已在，不再
 //   bookmark_selection），recovered:true
 // - 否则 EVID_<ulid> → bookmark_selection → set_selection_hyperlink（书签是锚点、超链接只是跳转用，
 //   两者必须成对，否则文档里点不到、再拖一次也走不进复用分支）→ get_bookmark_context → createEvidenceLink
-export async function createEvidenceLinkForSelection({ exec, api, projectId, docFileId, internalBase, targets, createdByKind = 'human' }) {
+export async function createEvidenceLinkForSelection({ exec, api, projectId, docFileId, internalBase, targets, createdByKind = 'human', insertText = '' }) {
   let cur = null
   try { cur = await exec('get_selection_hyperlink', {}) } catch (e) { cur = null }
   const expectedText = cur && cur.success ? String(cur.text || '') : ''
-  const selText = expectedText.trim()
-  if (!selText) return { ok: false, reason: 'no_selection' }
+  let selText = expectedText.trim()
+  const anchor = String(insertText || '').trim()
+  if (!selText && !anchor) return { ok: false, reason: 'no_selection' }
 
   let linkKey = ''
-  const parsed = parseFileLinkUrl(cur.url || '')
+  const parsed = selText ? parseFileLinkUrl(cur.url || '') : null
   if (parsed && parsed.linkKey) linkKey = parsed.linkKey
 
   let created = false
-  if (!linkKey) {
+  if (!selText) {
+    linkKey = 'EVID_' + ulid()
+    const url = buildFileLinkUrl(internalBase, linkKey, projectId)
+    const r = await exec('insert_link_with_bookmark', { text: anchor, bookmarkName: linkKey, url })
+    if (!r || !r.success) return { ok: false, reason: 'hyperlink_failed', message: (r && (r.error || r.message)) || '' }
+    // 原语遇重名会加 _n 后缀；书签名必须恰等于 linkKey（新 ULID 不会撞，防御一下）
+    if (r.bookmarkName !== linkKey) return { ok: false, reason: 'bookmark_failed', message: 'bookmark renamed: ' + r.bookmarkName }
+    selText = anchor
+    created = true
+  } else if (!linkKey) {
     linkKey = 'EVID_' + ulid()
     // 核验最初选区的完整原文；显示摘要的 trim 不能改变写入前提。
     // 两次 RPC 仍非原子：后一步拒绝时，前一步书签可能已经存在。

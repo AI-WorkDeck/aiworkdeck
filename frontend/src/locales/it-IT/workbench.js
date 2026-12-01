@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" non è stato collegato",
     "retryHint": "; trascina di nuovo sullo stesso testo per riprovare",
     "selfLink": "Un documento non può essere collegato a se stesso",
+    "dropAnchor": "[Prova: {name}]",
     "bookmarkFailed": "Impossibile creare il segnalibro, riseleziona il testo e riprova",
     "linked": "Collegato a \"{name}\"",
     "tags": {

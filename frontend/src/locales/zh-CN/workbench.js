@@ -476,6 +476,7 @@ export default {
     failedTitle: '《{name}》未关联上',
     retryHint: '；重新拖拽到同一段文字即可重试',
     selfLink: '不能把文档关联到自己',
+    dropAnchor: '【证据：{name}】',
     bookmarkFailed: '建立书签失败，请重新选中文字后再试',
     linked: '已关联《{name}》',
     tags: {

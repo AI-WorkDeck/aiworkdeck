@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\" n'a pas été lié",
     "retryHint": " ; faites glisser à nouveau sur le même texte pour réessayer",
     "selfLink": "Un document ne peut pas être lié à lui-même",
+    "dropAnchor": "[Preuve : {name}]",
     "bookmarkFailed": "Impossible de créer le favori, resélectionnez le texte et réessayez",
     "linked": "Lié à « {name} »",
     "tags": {

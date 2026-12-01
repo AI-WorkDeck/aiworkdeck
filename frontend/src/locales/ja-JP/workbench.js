@@ -445,6 +445,7 @@ export default {
     "failedTitle": "「{name}」はリンクされませんでした",
     "retryHint": "; 同じテキストにもう一度ドラッグすると再試行できます",
     "selfLink": "ドキュメントを自分自身にリンクすることはできません",
+    "dropAnchor": "【証拠：{name}】",
     "bookmarkFailed": "ブックマークを作成できませんでした。テキストを再選択してもう一度お試しください",
     "linked": "「{name}」にリンクしました",
     "tags": {

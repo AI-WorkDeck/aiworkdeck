@@ -16,6 +16,8 @@ export const documentLinkPreviewMethods = {
       url, target: p.target || null, fileId, sourceSide, projectId: this.projectId, projectRecordId: this.project?.id, epoch: this._documentLinkPreviewEpoch,
       x: p.meta?.hostX, y: p.meta?.hostY, side: sourceSide === 'right' ? 'left' : 'right',
       targets: [], loading: false, opening: false, error: '',
+      // Plain click on an evidence link (dev-board#1887): one target opens directly.
+      autoOpen: p.meta?.plainClick === true,
     }
     this.closeInsightHoverCard()
     this.documentLinkPreview = preview

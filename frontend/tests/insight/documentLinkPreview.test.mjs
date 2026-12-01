@@ -74,6 +74,40 @@ test('continued typing discards an in-flight click lookup', async () => {
   g.dispose(); g.dom.window.close()
 })
 
+// dev-board#1887: a plain click on an evidence link opens it; JSDOM cannot
+// create trusted events, so drive the capture listeners with plain objects.
+function plainGuest(url) {
+  const handlers = {}, sent = [], calls = []
+  const win = { addEventListener() {}, removeEventListener() {} }
+  const doc = { defaultView: win, addEventListener: (t, fn) => { handlers[t] = fn }, removeEventListener() {} }
+  const canvas = { ownerDocument: doc }
+  attachDocumentLinkClicks({ canvas, send: m => sent.push(m), cursorContext() {},
+    execute: async (action) => { calls.push(action); return { success: true, url } } })
+  const click = (extra = {}) => {
+    for (const type of ['mousedown', 'mouseup']) handlers[type]({ type, target: canvas, button: 0, detail: 1, clientX: 10, clientY: 20,
+      isTrusted: true, preventDefault() {}, stopImmediatePropagation() {}, ...extra })
+  }
+  return { click, sent, calls, handlers, canvas }
+}
+const plainSettle = () => new Promise(r => setTimeout(r, 450))
+const EVIDENCE_URL = 'https://checkba-internal.local/open?u=' + encodeURIComponent('checkba://filelink?k=EVID_1&projectId=8')
+test('plain click on an evidence filelink relays open-url with plainClick; ordinary links and synthetic clicks keep editing', async () => {
+  const g = plainGuest(EVIDENCE_URL)
+  g.click(); await plainSettle()
+  assert.equal(g.sent.length, 1)
+  assert.equal(g.sent[0].url, EVIDENCE_URL)
+  assert.equal(g.sent[0].meta.plainClick, true)
+  const web = plainGuest('https://example.com')
+  web.click(); await plainSettle()
+  assert.equal(web.sent.length, 0, 'normal hyperlinks still need Cmd/Ctrl')
+  const synthetic = plainGuest(EVIDENCE_URL)
+  synthetic.click({ isTrusted: false }); await plainSettle()
+  assert.equal(synthetic.sent.length, 0); assert.equal(synthetic.calls.length, 0)
+  const dbl = plainGuest(EVIDENCE_URL)
+  dbl.click(); await new Promise(r => setTimeout(r, 200)); dbl.click({ detail: 2 }); await plainSettle()
+  assert.equal(dbl.sent.length, 0, 'double-click to select anchor text does not open the original')
+})
+
 // Bundle the actual route, openFile deduplication, and tab mover. Only IO is
 // stubbed; reproducing the dedup logic in a fake openFile would miss this bug.
 const sourceRoot = fileURLToPath(new URL('../../src/', import.meta.url))
@@ -174,4 +208,21 @@ test('卡片文案走语言包，不再按 zh / 非 zh 写死中英两套（J7�
   for (const key of ['linkPreviewTitle', 'linkPreviewUnavailable', 'linkPreviewTruncated', 'linkPreviewDocument', 'linkPreviewNoExcerpt', 'linkPreviewOpenAside', 'linkPreviewNoWeb']) {
     assert.ok(code.includes(`'${key}'`), `缺 editor.${key}`)
   }
+})
+
+test('plain click: a single evidence target opens alongside directly; several targets stay in the preview', async () => {
+  const h = realHost()
+  h.openDocumentLinkPreview({ fileId: 1, url: EVIDENCE_URL, meta: { plainClick: true } })
+  for (let i = 0; i < 10; i++) await drain()
+  assert.equal(h.documentLinkPreview, null)
+  assert.equal(h.splitMode, true); assert.equal(h.activeFileIdRight, 2); assert.equal(h.activeFileIdLeft, 1)
+  const many = realHost({ evidence: async () => ({ targets: [{ id: 5, fileId: 2 }, { id: 6, fileId: 3 }] }) })
+  many.openDocumentLinkPreview({ fileId: 1, url: EVIDENCE_URL, meta: { plainClick: true } })
+  for (let i = 0; i < 10; i++) await drain()
+  assert.equal(many.documentLinkPreview.targets.length, 2); assert.equal(many.splitMode, false)
+  const ctrl = realHost()
+  ctrl.openDocumentLinkPreview({ fileId: 1, url: EVIDENCE_URL, meta: { ctrlKey: true } })
+  for (let i = 0; i < 10; i++) await drain()
+  assert.equal(ctrl.documentLinkPreview.targets.length, 1, 'Cmd/Ctrl click keeps the preview'); assert.equal(ctrl.splitMode, false)
+  many.closeDocumentLinkPreview(); ctrl.closeDocumentLinkPreview()
 })

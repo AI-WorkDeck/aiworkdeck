@@ -11,7 +11,7 @@ const BASE = 'https://checkba-internal.local/open'
 const file = { id: 77, name: '营业执照.pdf' }
 const WRAPPED_OLD = BASE + '?u=' + encodeURIComponent('checkba://filelink?k=EVID_OLD&projectId=1')
 
-function harness({ selection, bookmarkOk = true, hyperlinkOk = true, addTargetsError = null } = {}) {
+function harness({ selection, bookmarkOk = true, hyperlinkOk = true, insertOk = true, addTargetsError = null } = {}) {
   const calls = []
   const exec = async (action, params) => {
     calls.push([action, params])
@@ -19,6 +19,7 @@ function harness({ selection, bookmarkOk = true, hyperlinkOk = true, addTargetsE
       case 'get_selection_hyperlink': return selection
       case 'bookmark_selection': return bookmarkOk ? { success: true, name: params.name, text: 'x' } : { success: false, error: 'dup', message: 'dup' }
       case 'set_selection_hyperlink': return hyperlinkOk ? { success: true } : { success: false, message: 'no selection' }
+      case 'insert_link_with_bookmark': return insertOk ? { success: true, bookmarkName: params.bookmarkName, text: params.text, url: params.url } : { success: false, message: 'readonly' }
       case 'get_bookmark_context': return { success: true, exists: true, sectionPath: '1/2', sectionTitle: '二、主体资格' }
       default: throw new Error('unexpected ' + action)
     }
@@ -255,4 +256,71 @@ test('回执小条：链接末尾在画布下部时贴顶部，读不到光标�
   assert.equal(evidenceBarPlacement({ success: true }), 'bottom')
   assert.equal(evidenceBarPlacement({ success: false, reason: 'not-writer' }), 'bottom')
   assert.equal(evidenceBarPlacement(null), 'bottom')
+})
+
+// dev-board#1887：没选文字直接拖到正文 → 在光标（客体已挪到松手处）插入可见锚点并建链。
+test('无选区 + insertText → insert_link_with_bookmark 插锚点建链，书签名 = linkKey，不走选区原语', async () => {
+  const h = harness({ selection: { success: true, url: '', hasSelection: false, text: '' } })
+  const r = await createEvidenceLinkForDrop({ ...h, projectId: 1, docFileId: 10, file, internalBase: BASE, insertText: '【证据：营业执照.pdf】' })
+  assert.equal(r.ok, true)
+  assert.equal(r.created, true)
+  assert.equal(r.targetId, 501)
+  assert.deepEqual(h.actions(), ['get_selection_hyperlink', 'insert_link_with_bookmark', 'get_bookmark_context'])
+  const ins = h.calls[1][1]
+  assert.equal(ins.text, '【证据：营业执照.pdf】')
+  assert.equal(ins.bookmarkName, r.linkKey)
+  assert.equal(decodeURIComponent(ins.url.slice((BASE + '?u=').length)), `checkba://filelink?k=${r.linkKey}&projectId=1`)
+  assert.equal(h.apiCalls[0][2].anchorText, '【证据：营业执照.pdf】')
+  assert.equal(h.apiCalls[0][2].linkKey, r.linkKey)
+})
+
+test('有选区时 insertText 被忽略，仍在选区上建链', async () => {
+  const h = harness({ selection: { success: true, url: '', hasSelection: true, text: '收购人' } })
+  const r = await createEvidenceLinkForDrop({ ...h, projectId: 1, docFileId: 10, file, internalBase: BASE, insertText: '【证据：x】' })
+  assert.equal(r.ok, true)
+  assert.deepEqual(h.actions(), ['get_selection_hyperlink', 'bookmark_selection', 'set_selection_hyperlink', 'get_bookmark_context'])
+  assert.equal(h.apiCalls[0][2].anchorText, '收购人')
+})
+
+test('插锚点失败或书签被改名 → 失败且不调 api', async () => {
+  const h = harness({ selection: { success: true, hasSelection: false, text: '' }, insertOk: false })
+  const r = await createEvidenceLinkForDrop({ ...h, projectId: 1, docFileId: 10, file, internalBase: BASE, insertText: 'A' })
+  assert.equal(r.ok, false); assert.equal(r.reason, 'hyperlink_failed'); assert.equal(h.apiCalls.length, 0)
+  const h2 = harness({ selection: { success: true, hasSelection: false, text: '' } })
+  const exec0 = h2.exec
+  h2.exec = async (a, p) => (a === 'insert_link_with_bookmark' ? { success: true, bookmarkName: p.bookmarkName + '_1' } : exec0(a, p))
+  const r2 = await createEvidenceLinkForDrop({ ...h2, projectId: 1, docFileId: 10, file, internalBase: BASE, insertText: 'A' })
+  assert.equal(r2.ok, false); assert.equal(r2.reason, 'bookmark_failed'); assert.equal(h2.apiCalls.length, 0)
+})
+
+test('SDK 路径（createEvidenceLinkForSelection 不给 insertText）无选区仍是 no_selection', async () => {
+  const h = harness({ selection: { success: true, hasSelection: false, text: '' } })
+  const r = await createEvidenceLinkForSelection({ ...h, projectId: 1, docFileId: 10, internalBase: BASE, targets: [{ fileId: 77 }] })
+  assert.deepEqual(r, { ok: false, reason: 'no_selection' })
+})
+
+test('客体落点：无选区才派发合成单击并等光标挪动；有选区/非 Writer/画布外不动', async () => {
+  const { placeCaretAtDrop } = await import('../../src/composables/zetaOfficeEvidenceDrop.js')
+  function setup(first) {
+    const events = []; let n = 0
+    const win = { MouseEvent: class { constructor(type, init) { Object.assign(this, init, { type }) } } }
+    const canvas = { ownerDocument: { defaultView: win }, getBoundingClientRect: () => ({ left: 0, top: 0, right: 500, bottom: 500 }),
+      dispatchEvent: (e) => events.push([e.type, e.clientX, e.clientY]) }
+    const execute = async (action) => { assert.equal(action, 'get_cursor_rect'); return n++ === 0 ? first : { success: true, collapsed: true, pos: { X: 9, Y: 9 } } }
+    return { canvas, execute, events, calls: () => n }
+  }
+  const wait = async () => {}
+  const g = setup({ success: true, collapsed: true, pos: { X: 1, Y: 1 } })
+  assert.equal(await placeCaretAtDrop({ ...g, clientX: 120, clientY: 80, wait }), true)
+  assert.deepEqual(g.events, [['mousedown', 120, 80], ['mouseup', 120, 80]])
+  assert.equal(g.calls(), 2, '光标位置一变就放行')
+  for (const first of [{ success: true, collapsed: false }, { success: false, reason: 'not-writer' }]) {
+    const s = setup(first)
+    assert.equal(await placeCaretAtDrop({ ...s, clientX: 120, clientY: 80, wait }), false)
+    assert.equal(s.events.length, 0)
+  }
+  const out = setup({ success: true, collapsed: true })
+  assert.equal(await placeCaretAtDrop({ ...out, clientX: 900, clientY: 80, wait }), false)
+  assert.equal(out.calls(), 0)
+  assert.equal(await placeCaretAtDrop({ ...out, execute: null, clientX: 10, clientY: 10, wait }), false)
 })

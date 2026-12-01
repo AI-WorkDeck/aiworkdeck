@@ -24,6 +24,7 @@ let reviewHover = null
 
 import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
+import { placeCaretAtDrop } from '../composables/zetaOfficeEvidenceDrop.js'
 import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
 import { attachWritingAssistance } from '../composables/zetaOfficeCompletion.js'
@@ -203,7 +204,9 @@ try {
 // 拖拽永远收不到 dragover/drop——那条路只有合成事件能走到。本页过去没有任何
 // 拖拽处理，drop 被浏览器默认拒绝：用户把文件拖到画布上松手，什么都不发生。
 // 这里代收：dragover 放行（否则光标一直是「禁止」）、drop 把载荷经 lo-relay
-// 转发给宿主。锚点语义不变——锚点=文档内已选中的文字，与松手位置无关。
+// 转发给宿主。有选中文字时锚点仍是选区、与松手位置无关；没有选区时先把光标挪到
+// 松手处再转发，宿主在那里插入可见锚点文字建链（dev-board#1887）。
+let dropExecutor = null
 try {
   document.addEventListener('dragover', (e) => {
     e.preventDefault()
@@ -220,8 +223,14 @@ try {
       const dt = e.dataTransfer
       payload = dt ? (dt.getData('application/x-checkba-file') || dt.getData('text/checkba-file-json') || '') : ''
     } catch (err) { payload = '' }
-    try { hostTransport.send({ __lo: 'lo-relay', type: 'evidence-drop', payload }) }
-    catch (err) { console.error('[zeta-editor] evidence-drop relay failed:', err) }
+    const relay = () => {
+      try { hostTransport.send({ __lo: 'lo-relay', type: 'evidence-drop', payload }) }
+      catch (err) { console.error('[zeta-editor] evidence-drop relay failed:', err) }
+    }
+    placeCaretAtDrop({
+      canvas: document.getElementById('qtcanvas'), clientX: e.clientX, clientY: e.clientY,
+      execute: dropExecutor ? (action, params) => dropExecutor.executeCommand(action, params) : null,
+    }).catch(() => false).then(relay)
   }, true)
 } catch (e) { console.error('[zeta-editor] drop hook failed:', e) }
 
@@ -440,6 +449,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
 
   console.log('[zeta-editor] endpoint ready — serving host over transport')
   insightExecutor = endpoint.executor
+  dropExecutor = endpoint.executor
   themeExecutor = endpoint.executor
   applyTheme(currentTheme)
   let overlay = null

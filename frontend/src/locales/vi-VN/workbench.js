@@ -445,6 +445,7 @@ export default {
     "failedTitle": "Không thể liên kết \"{name}\"",
     "retryHint": "; kéo vào cùng văn bản một lần nữa để thử lại",
     "selfLink": "Tài liệu không thể liên kết đến chính nó",
+    "dropAnchor": "[Chứng cứ: {name}]",
     "bookmarkFailed": "Không thể tạo dấu trang, hãy chọn lại văn bản và thử lại",
     "linked": "Đã liên kết đến \"{name}\"",
     "tags": {

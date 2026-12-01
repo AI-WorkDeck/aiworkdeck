@@ -445,6 +445,7 @@ export default {
     "failedTitle": "\"{name}\"이(가) 링크되지 않았습니다",
     "retryHint": "; 같은 텍스트로 다시 드래그하면 재시도할 수 있습니다",
     "selfLink": "문서는 자기 자신에게 링크될 수 없습니다",
+    "dropAnchor": "[증거: {name}]",
     "bookmarkFailed": "북마크를 만들 수 없습니다. 텍스트를 다시 선택하고 시도해 주세요",
     "linked": "\"{name}\"에 링크됨",
     "tags": {

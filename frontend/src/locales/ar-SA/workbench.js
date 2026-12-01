@@ -445,6 +445,7 @@ export default {
     "failedTitle": "لم يتم ربط «{name}»",
     "retryHint": "؛ اسحب إلى نفس النص مرة أخرى لإعادة المحاولة",
     "selfLink": "لا يمكن ربط المستند بنفسه",
+    "dropAnchor": "[دليل: {name}]",
     "bookmarkFailed": "تعذر إنشاء الإشارة المرجعية، أعد تحديد النص وحاول مرة أخرى",
     "linked": "تم الربط بـ «{name}»",
     "tags": {
