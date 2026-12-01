@@ -215,7 +215,7 @@ public class SiteProfileService {
             // 保证 profile() 永不返回 null，调用方不需要到处判空
             return new SiteProfile(BUILTIN_SITE_ID, "AI WorkDeck", configuredBaseUrl,
                     configuredBaseUrl + "/api/registry", configuredBaseUrl + "/api/telemetry",
-                    configuredBaseUrl);
+                    configuredBaseUrl, "");
         }
         String base = trimTrailingSlash(site.getBaseUrl());
         return new SiteProfile(
@@ -224,7 +224,8 @@ public class SiteProfileService {
                 base,
                 orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), base + "/api/registry"),
                 orDefault(site.getTelemetryIngestUrl(), base + "/api/telemetry"),
-                orDefault(site.getAccountPageUrl(), base));
+                orDefault(site.getAccountPageUrl(), base),
+                site.getFeedbackIngestUrl() == null ? "" : site.getFeedbackIngestUrl().trim());
     }
 
     // ==================== 写 ====================

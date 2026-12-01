@@ -307,6 +307,8 @@ ai:
         telemetry-ingest-url: https://www.aiworkdeck.com/api/telemetry
         packs-base-url: https://www.aiworkdeck.com/plugin-packs
         account-page-url: https://www.aiworkdeck.com/zh/account
+        # 反馈收件箱随站点走（dev-board#1905）：国内站在北京的插件云后端
+        feedback-ingest-url: https://addin.aiworkdeck.com/api/feedback/ingest
       intl:
         # 国际站已上线（2026-09-23 起开启，dev-board#846）：两个站点都可选，
         # 解锁页据此渲染「中国大陆 / 国际」分段控件。置 false 会退回单站形态，
@@ -318,6 +320,8 @@ ai:
         telemetry-ingest-url: https://www.workdeck.ai/api/telemetry
         packs-base-url: https://workdeck.ai/plugin-packs
         account-page-url: https://www.workdeck.ai/en/account
+        # 国际站反馈进新加坡的插件云后端（addin.workdeck.ai 已开 feedback.ingest，2026-12-02 只读核实）
+        feedback-ingest-url: https://addin.workdeck.ai/api/feedback/ingest
         # 国际站服务境外用户：不征求个保法第三十九条的跨境单独同意（大陆站不写这一行 = 默认要征求）。
         # AI 服务商处理说明放在隐私政策里，随「服务条款 / 隐私政策」那一项一并同意。
         cross-border-consent: false
@@ -591,9 +595,11 @@ feedback:
   # 上传到云端收件箱：本机先落库，再异步补传（断网/关机不丢，节奏同 telemetry）。
   # 反馈是用户主动提交给我们的内容，默认开；不想外发把 enabled 置 false 即可，
   # 本机后台仍然看得到自己报过什么。
+  # url 留空 = 跟随当前站点（ai.account.sites.<id>.feedback-ingest-url，dev-board#1905）；
+  # 只有联调/测试才用 FEEDBACK_UPLOAD_URL 显式钉一个地址。
   upload:
     enabled: ${FEEDBACK_UPLOAD_ENABLED:true}
-    url: ${FEEDBACK_UPLOAD_URL:https://addin.aiworkdeck.com/api/feedback/ingest}
+    url: ${FEEDBACK_UPLOAD_URL:}
   # 云端收件箱（只在承载收件箱的那个实例上开；桌面版恒为 false）
   ingest:
     enabled: ${FEEDBACK_INGEST_ENABLED:false}

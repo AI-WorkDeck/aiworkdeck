@@ -25,7 +25,9 @@ public record SiteProfile(
         String baseUrl,
         String registryBaseUrl,
         String telemetryIngestUrl,
-        String accountPageUrl) {
+        String accountPageUrl,
+        /** 反馈收件箱；空串 = 本站不上传反馈。 */
+        String feedbackIngestUrl) {
 
     public String pluginRegistryUrl() {
         return registryBaseUrl + "/plugins";

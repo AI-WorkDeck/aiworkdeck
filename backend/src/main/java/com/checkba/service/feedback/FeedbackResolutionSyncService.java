@@ -55,7 +55,8 @@ public class FeedbackResolutionSyncService {
 
     private final UserFeedbackRepository feedbackRepository;
     private final InstallIdentityService identity;
-    private final String statusUrl;
+    /** 跟上传同一个收件箱（随当前站点），每次现取，dev-board#1905。 */
+    private final java.util.function.Supplier<String> ingestUrl;
     private final boolean enabled;
     private final Transport transport;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -73,20 +74,34 @@ public class FeedbackResolutionSyncService {
     public FeedbackResolutionSyncService(UserFeedbackRepository feedbackRepository,
                                          InstallIdentityService identity,
                                          @Value("${feedback.upload.enabled:true}") boolean enabled,
-                                         @Value("${feedback.upload.url:}") String uploadUrl) {
-        this(feedbackRepository, identity, enabled, uploadUrl, null);
+                                         @Value("${feedback.upload.url:}") String uploadUrl,
+                                         org.springframework.beans.factory.ObjectProvider<com.checkba.service.site.SiteProfileService> sites) {
+        this(feedbackRepository, identity, enabled, FeedbackUploadService.ingestUrlSource(uploadUrl, sites.getIfAvailable()), null);
     }
 
+    /** 测试用：钉死一个上传地址。 */
     FeedbackResolutionSyncService(UserFeedbackRepository feedbackRepository,
                                   InstallIdentityService identity,
                                   boolean enabled,
                                   String uploadUrl,
                                   Transport transport) {
+        this(feedbackRepository, identity, enabled, FeedbackUploadService.ingestUrlSource(uploadUrl, null), transport);
+    }
+
+    FeedbackResolutionSyncService(UserFeedbackRepository feedbackRepository,
+                                  InstallIdentityService identity,
+                                  boolean enabled,
+                                  java.util.function.Supplier<String> ingestUrl,
+                                  Transport transport) {
         this.feedbackRepository = feedbackRepository;
         this.identity = identity;
         this.enabled = enabled;
-        this.statusUrl = deriveStatusUrl(uploadUrl);
+        this.ingestUrl = ingestUrl;
         this.transport = transport != null ? transport : defaultTransport();
+    }
+
+    private String statusUrl() {
+        return deriveStatusUrl(ingestUrl.get());
     }
 
     /** {@code .../api/feedback/ingest} → {@code .../api/feedback/ingest/status}：同一个云端。 */
@@ -110,7 +125,7 @@ public class FeedbackResolutionSyncService {
     }
 
     public boolean isConfigured() {
-        return enabled && !statusUrl.isEmpty();
+        return enabled && !statusUrl().isEmpty();
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -151,6 +166,8 @@ public class FeedbackResolutionSyncService {
         payload.put("installId", identity.installId());
         payload.put("clientRefs", clientRefs);
 
+        String statusUrl = statusUrl();
+        if (statusUrl.isEmpty()) return Map.of();
         Response resp = transport.post(statusUrl, mapper.writeValueAsString(payload));
         if (resp.status() != 200) {
             log.debug("反馈回执查询非 200（{}），留待下轮", resp.status());

@@ -22,9 +22,9 @@ import static org.mockito.Mockito.when;
 class NativePackSiteSourcesTest {
 
     private static final SiteProfile CN = new SiteProfile("cn", "AI WorkDeck", "https://www.aiworkdeck.com",
-            "https://www.aiworkdeck.com/api/registry", "https://www.aiworkdeck.com/api/telemetry", "https://www.aiworkdeck.com/zh/account");
+            "https://www.aiworkdeck.com/api/registry", "https://www.aiworkdeck.com/api/telemetry", "https://www.aiworkdeck.com/zh/account", "");
     private static final SiteProfile INTL = new SiteProfile("intl", "AI WorkDeck", "https://www.workdeck.ai",
-            "https://www.workdeck.ai/api/registry", "https://www.workdeck.ai/api/telemetry", "https://www.workdeck.ai/account");
+            "https://www.workdeck.ai/api/registry", "https://www.workdeck.ai/api/telemetry", "https://www.workdeck.ai/account", "");
 
     /** What a fresh install resolves at startup (site.json missing → cn). */
     private static NativePackService serviceResolvedAtStartupAsCn(SiteProfile current) {
