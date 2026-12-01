@@ -298,7 +298,8 @@ class VaultServiceTest {
             Thread.sleep(100);
         }
         assertEquals("FromObsidian.md", service.backlinks("Target.md").get(0).source());
-        verify(events, atLeastOnce()).changed(argThat(l -> l.contains("FromObsidian.md")));
+        // 索引在锁内更新、事件在锁外发出：等到事件真正发出再断言（Linux CI 上曾先看到反向链接、后到事件）
+        verify(events, timeout(5_000).atLeastOnce()).changed(argThat(l -> l.contains("FromObsidian.md")));
 
         // .obsidian 里的改动不触发
         Files.createDirectories(r.resolve(".obsidian"));
