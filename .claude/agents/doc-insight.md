@@ -554,3 +554,14 @@ cd backend && mvn clean test                      # 全量（跨类常量内联�
 ## 依据入口随可见文档显示（dev-board#1686）
 
 工作台 `documentAvailablePlugins` 仅在 `insightDocFileId` 存在时提供依据的 rail/dock 入口与面板实例；绑定仍按聚焦侧 Writer 优先，再取另一可见分屏 Writer。关闭最后一份可用文档、隐藏右分屏或收起对话画布后，依据回到 AI 助手（左停靠回文件树），聊天和编辑器保活不变。重新显示文档恢复入口而不自动抢焦点。PPT、Excel、PDF 沿原 `isInsightDoc` 能力限制，不新增解析支持。回归 `tests/project-home/document-evidence.test.mjs`。
+
+## 对照卷宗核对（dev-board#1891，宣传片 E 场景）
+
+AI 工具 `casefile_crosscheck(docFileId?)`（`service/ai/tools/CaseFileCrossCheckTools`，类目 evidence，`TOOL_KEYWORDS` 按「对照卷宗/和证据核对/cross-check the case file」等首轮精确放回）：把当前文书（缺省 `ToolContext.activeFileId`）与同项目其余可读文件逐份比对。与依据窗格**不共用管线**：不写 `doc_insight_*` 表、不调模型、不外查。
+
+- 取文本一律走 `ProjectFileTextExtractor.extractText`（工具入口，图片/扫描件走 OCR）——落库缓存 `ProjectFileTextCacheService` 按 fileId+mtime/size 命中，**重跑不再识别、不再计费**。别换成 `EvidenceTextExtractor`（它的 OCR 不过缓存）。比的是**已保存**的文书正文，未保存改动看不到。上限 40 份、每份 20 万字符；音视频、超 50MB、读不出的进 `skippedFiles`。
+- 纯函数 `service/insight/CaseFileCrossCheck`：抽日期（年月日 / 无年份「3月5日」/ 2026-03-15 / 20260315 / 中文数字年月日）、金额（阿拉伯含万/亿、¥/人民币、带两位小数的裸数、大写及中文小写）、主体（企业全称剥角色前缀、带角色标签的 2–3 字人名）、校验位正确的信用代码、带标签的账号。文书按句切、证据按行切（`--- 第 N 页 ---` 记页），≤1200 字的材料另加「全文」一段（单据一项一行）。
+- 判定（宁漏报不误报）：① 文书句与证据段至少一个**锚点**逐值相等（金额 ≥100 元、账号、信用代码、主体、日期）；② 事件类型相交（`EVENTS`：pay/sign/deliver/debt/register/due，文书取要素所在分句、分句没有就整句，证据段没有就借整份材料）——两边任一无事件词就不比；③ 同类要素两边各剩**恰好一个**对不上的值才报；④ 文书值在任一关联证据段出现过即有据；不同证据给出不同候选值即不报。缺年份日期只比月日。
+- 回执：每处冲突两边逐字引文 + 文件/fileId + 位置 + 锚点；日期、阿拉伯金额、账号、信用代码、主体给 `suggestedRevision{find,replace}`（按文书原写法），大写金额与中文数字日期不给。`instructions` 要求模型不增删冲突、修订一律经 `doc_find_text` → `doc_replace_at_anchor`（修订模式）提出、不替律师接受。
+- 测试：`CaseFileCrossCheckTest`（3月5日 vs 3月15日恰好一处、相等不报、大写、签订≠转账、歧义不报、他处有据、单据整份段、页码定位）、`CaseFileCrossCheckToolsTest`（回执形状、OCR 缓存命中只识别一次、缺省活动文档、无权限不读）。
+- 未做：依据窗格 UI 入口；真实模型是否稳定选用本工具、真实 OCR 版面下的召回，均未实测。

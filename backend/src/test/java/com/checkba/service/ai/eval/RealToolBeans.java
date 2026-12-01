@@ -7,6 +7,7 @@ import com.checkba.service.ai.tools.AgentToolComponent;
 import com.checkba.service.ai.tools.AskUserTools;
 import com.checkba.service.ai.tools.DdExportTools;
 import com.checkba.service.ai.tools.DocCompareTools;
+import com.checkba.service.ai.tools.CaseFileCrossCheckTools;
 import com.checkba.service.ai.tools.DocumentAuditTools;
 import com.checkba.service.ai.tools.DocumentEditTools;
 import com.checkba.service.ai.tools.EvidenceTools;
@@ -112,6 +113,7 @@ final class RealToolBeans {
                 ContributedTemplateTools.class,
                 DdExportTools.class,
                 DocCompareTools.class,
+                CaseFileCrossCheckTools.class,
                 DocumentAuditTools.class,
                 DocumentEditTools.class,
                 EnterpriseDataTools.class,

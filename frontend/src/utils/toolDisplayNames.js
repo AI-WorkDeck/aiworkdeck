@@ -221,6 +221,7 @@ const NAMES = {
   dd_export: { zh: '导出尽调交付件', en: 'Export due-diligence deliverable' },
   web_verify_import: { zh: '导入网核压缩包', en: 'Import web-verification archive' },
   evidence_verify: { zh: '勾稽核查', en: 'Verify evidence' },
+  casefile_crosscheck: { zh: '对照卷宗核对', en: 'Cross-check against case file' },
   doc_insert_image: { zh: '插入图片', en: 'Insert image' },
   doc_set_style: { zh: '应用样式', en: 'Apply style' },
   // 电子表格（Calc / xlsx）sheet_* 原语

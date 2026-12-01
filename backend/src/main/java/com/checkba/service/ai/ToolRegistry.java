@@ -288,6 +288,7 @@ public class ToolRegistry {
             Map.entry("compare_docx_redline", "Build comparison document"),
             Map.entry("web_verify_import", "Import web-verification archive"),
             Map.entry("evidence_verify", "Verify evidence"),
+            Map.entry("casefile_crosscheck", "Cross-check against case file"),
             Map.entry("doc_insert_image", "Insert image"),
             Map.entry("doc_set_style", "Apply style"),
             Map.entry("sheet_get_overview", "Sheet overview"),
