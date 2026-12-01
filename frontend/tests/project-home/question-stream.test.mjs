@@ -301,3 +301,32 @@ test('reconnect rebuilds one ordered timeline and accepts subsequent text withou
   assert.equal(bubble.processes.length, 1)
   s.resetSSE()
 })
+
+// dev-board#481 复现：重连落在「停机等回答」前后——state_recovery 把快照（含 <question>）重放进气泡并
+// 置为流式，紧接着只来一条 run_state AWAITING_INPUT，bubble_end 随旧连接丢了。改动前气泡永远
+// isStreaming=true，问题卡 actionable=false：选项点不动，直到用户另发一句话。
+for (const status of ['AWAITING_INPUT', 'FINISHED']) {
+  test(`重连快照之后只收到 run_state ${status}：本轮落定，问题卡可作答`, async () => {
+    const s = stream()
+    s.bubbles.value[0].isStreaming = false
+    s.isStreaming.value = false
+    s.handleEvent('state_recovery', JSON.stringify({ content: '我需要先确认一件事。\n' + MARKUP }))
+    assert.equal(s.isStreaming.value, true, '前提：快照续流把气泡置为流式')
+    s.handleEvent('run_state', JSON.stringify({ status }))
+    await nextTick()
+    const b = s.bubbles.value.at(-1)
+    assert.equal(b.isStreaming, false, '气泡仍是流式，问题卡就一直不可作答')
+    assert.equal(s.isStreaming.value, false)
+    assert.equal(b.question?.text, QUESTION)
+    assert.deepEqual(b.question?.options, OPTIONS)
+    if (status === 'AWAITING_INPUT') assert.equal(s.agentAwaitingInput.value, true)
+  })
+}
+
+test('run_state RUNNING 不收尾：后台还在跑，照旧等续流', async () => {
+  const s = stream()
+  s.handleEvent('run_state', JSON.stringify({ status: 'RUNNING' }))
+  await nextTick()
+  assert.equal(s.bubbles.value[0].isStreaming, true)
+  assert.equal(s.isStreaming.value, true)
+})
