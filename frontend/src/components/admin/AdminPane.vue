@@ -1218,6 +1218,8 @@ export default {
    * 只有 embedded（工作台标签形态）时才发；薄壳页里没有对话面板，退化为复制到剪贴板。
    */
   emits: ['ai-prompt'],
+  // 工作台把设置渲染成标签时注入（dev-board#576）；整页设置（pages/admin）没有工作台，为 null。
+  inject: { leaveWorkbench: { default: null } },
   props: {
     /** true = 嵌在工作台中栏的标签里（去掉整页的 40px 外边距，自己滚动） */
     embedded: { type: Boolean, default: false },
@@ -1807,7 +1809,10 @@ export default {
       return key ? this.$t(key) : ((slot && slot.name) || '')
     },
     goBackToWorkbench() {
-      uni.reLaunch({ url: '/pages/project-overview/project-overview' })
+      const url = '/pages/project-overview/project-overview'
+      // 按钮只在整页形态（!embedded）渲染，此时没有工作台注入；有注入就照规矩先落盘（dev-board#576）
+      if (this.leaveWorkbench) return this.leaveWorkbench(url)
+      uni.reLaunch({ url })
     },
     resolveAdminNavKey(key) {
       return resolveAdminNavKey(key)
@@ -2426,6 +2431,12 @@ export default {
         this.identityCurrentId = null
       }
     },
+    // 切到另一个本机身份（不跳页）：全站几乎每个页面都缓存着上一个身份的数据，就地刷新不干净，
+    // 调用方随后回启动链重走一遍
+    async applyLocalIdentity(item) {
+      await selectLocalIdentity(item.userId)
+      uni.removeStorageSync('checkba_last_project_id')
+    },
     async onSwitchIdentity(item) {
       const ok = await new Promise((r) => uni.showModal({
         title: this.$t('admin.switchIdentityTitle'),
@@ -2436,9 +2447,14 @@ export default {
       if (!ok) return
       this.identityBusy = true
       try {
-        await selectLocalIdentity(item.userId)
-        // 全站几乎每个页面都缓存着上一个身份的数据，就地刷新不干净——回启动链重走一遍
-        uni.removeStorageSync('checkba_last_project_id')
+        // 工作台里（dev-board#576）：先用当前身份把编辑器里没落盘的改动存掉，再切身份、回启动链。
+        // 顺序不能反——selectLocalIdentity 之后再保存，要么记到另一个人名下、要么被拒。落不下来就不切
+        // （leaveWorkbench 已提示）。
+        if (this.leaveWorkbench) {
+          await this.leaveWorkbench('/pages/launch/launch', { beforeNavigate: () => this.applyLocalIdentity(item) })
+          return
+        }
+        await this.applyLocalIdentity(item)
         uni.reLaunch({ url: '/pages/launch/launch' })
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('admin.switchFailed')), icon: 'none' })

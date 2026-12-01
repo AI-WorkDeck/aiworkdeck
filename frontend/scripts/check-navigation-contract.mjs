@@ -900,11 +900,9 @@ checkFull('app-e2e：启动落工作台外壳、经欢迎目录进项目，不�
 // this.leaveWorkbench(...)（直调只作为「宿主不是工作台」时的回落），要么进下面的名单并写明理由。
 // 目的地是设置页的，同一个方法里优先走注入的 this.openSettingsTab(...)（工作台里设置是标签，
 // 根本不该离开，dev-board#582）也算合规。
-const WORKBENCH_NAV_ALLOWLIST = {
-  // 切身份需要整站重走启动链；保留这处例外，不许再新增。
-  'components/admin/AdminPane.vue#onSwitchIdentity': '预存在：切换本机身份后整站回启动链重建',
-  'components/admin/AdminPane.vue#goBackToWorkbench': '「← 返回工作台」只在整页形态（!embedded）渲染，此时没有工作台可落盘',
-}
+// dev-board#576 清空：切身份走 leaveWorkbench(url, { beforeNavigate })——先用当前身份落盘、再切身份、再回启动链；
+// 「← 返回工作台」只在整页形态渲染，注入为 null 时直跳。不许再新增例外。
+const WORKBENCH_NAV_ALLOWLIST = {}
 
 check('工作台 provide 出 leaveWorkbench，给里面的组件用', () => {
   const src = readVue('src/pages/project-overview/project-overview.vue')
