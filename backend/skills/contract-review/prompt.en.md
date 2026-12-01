@@ -29,6 +29,11 @@ Review or revision does not authorize formal issuance: without user instructions
 1. `doc_get_clauses` for the clause map (paragraph numbers are not clause numbers).
 2. `doc_get_document_text` **paged to the end**: each page is at most 15,000 characters; while the result says
    `truncated=true`, continue from `nextStartParagraph`. Reading only the first 200 paragraphs means the second half is unreviewed.
+   **Long documents** (the context says only the first N characters of the active document were supplied, or many pages remain):
+   use `doc_review_full_text` instead. It splits the document by clause, reviews every paragraph in parallel and returns the
+   issues, a document-wide term / party-name index and a coverage record. Do not send one `dispatch_subtask` to read the whole
+   text (it runs out of budget) and do not substitute sampling or targeted search. If coverage `complete=false`, conclude only on
+   the reviewed parts and say which paragraphs were not reviewed; never claim "consistent throughout" or "no other issues".
 3. `doc_audit_structure` for the mechanical report: script and mixed-script paragraphs, numbering continuity for every scheme,
    dangling cross-references, blanks and placeholders, the amounts ledger and "shares x price = total" arithmetic,
    multiple currencies, prior-round revisions by author/type and large deletions. **Every item in that report must be

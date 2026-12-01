@@ -814,6 +814,10 @@ class ContextAssemblerServiceTest {
         assertTrue(smallSystem.contains("TRUNCATED - Model context budget"));
         assertTrue(sink.has(ContextTurnSink.TRUNCATED, "office-current-document"));
         long injected = smallSystem.chars().filter(c -> c == '甲').count();
+        // dev-board#1902：全文结论闸靠这一声知道本轮只装进了前一部分
+        assertTrue(sink.truncatedActiveChars > 0
+                && sink.notices.contains(ContextTurnSink.TRUNCATED + ":office-current-document:" + sink.truncatedActiveChars),
+                sink.notices + " / " + sink.truncatedActiveChars);
         assertTrue(injected > 0 && injected < 29_000, "140k minus tools/system, 10k history and 13k reserves must bound Chinese text");
         assertEquals(body, inlineContentCache.get("conv-1", InlineContentCache.sha256Hex(body)),
                 "model budget prefix must never replace full-text hash/cache");
@@ -1824,10 +1828,16 @@ class ContextAssemblerServiceTest {
     /** 记下每条 notice 的 kind:fileId:detail。 */
     private static final class ImageNoticeSink implements ContextTurnSink {
         final List<String> notices = new java.util.ArrayList<>();
+        int truncatedActiveChars = -1;
 
         @Override
         public void notice(String kind, String fileId, String name, String detail) {
             notices.add(kind + ":" + fileId + ":" + detail);
+        }
+
+        @Override
+        public void activeDocumentTruncated(String name, int suppliedChars) {
+            truncatedActiveChars = suppliedChars;
         }
 
         boolean has(String kind, String fileId) {

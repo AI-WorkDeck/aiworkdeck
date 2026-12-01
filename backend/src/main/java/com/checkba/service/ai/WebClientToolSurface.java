@@ -101,6 +101,8 @@ public final class WebClientToolSurface {
     public static final Set<String> DENIED_TOOLS = Set.of(
             // 编辑器里的视觉/导出与修订比对：要编辑器隐藏引擎或画面导出（W2 再评估）
             "doc_view_pages", "doc_export_pdf", "compare_docx_redline",
+            // 逐段全文审查（dev-board#1902）：一次并行派十几个子 Agent 读编辑器，网页执行器未验证（W2 再评估）
+            "doc_review_full_text",
             // 纯文本标签（text_*）：网页没有文本标签
             "text_find_replace",
             // 改原 PDF：收尾要在编辑器里打开/重载 PDF，网页不开 PDF

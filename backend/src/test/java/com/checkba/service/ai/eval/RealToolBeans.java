@@ -116,6 +116,7 @@ final class RealToolBeans {
                 DocCompareTools.class,
                 CaseFileCrossCheckTools.class,
                 DocumentAuditTools.class,
+                com.checkba.service.ai.tools.DocumentFullReviewTools.class,
                 DocumentEditTools.class,
                 EnterpriseDataTools.class,
                 EvidenceTools.class,

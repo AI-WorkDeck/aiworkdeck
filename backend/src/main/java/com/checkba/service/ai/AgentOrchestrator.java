@@ -383,6 +383,8 @@ public class AgentOrchestrator {
         final java.util.Set<String> toolsRun = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「声称做了却没调用」每轮最多纠正一次。 */
         boolean claimNudged;
+        /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
+        final ReviewCoverageGate coverage = new ReviewCoverageGate();
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
         /** 「记住」硬保险每轮最多补救一次。 */
@@ -1003,6 +1005,11 @@ public class AgentOrchestrator {
 
         @Override
         public Long attachmentMessageId() { return messageId; }
+
+        @Override
+        public void activeDocumentTruncated(String name, int suppliedChars) {
+            guard.coverage.noteActiveDocumentTruncated(name, suppliedChars);
+        }
 
         @Override
         public synchronized boolean cancelled() {
@@ -1704,6 +1711,7 @@ public class AgentOrchestrator {
         // 记在这一处就够了。收尾时随 bubble_end 下发（dev-board#728）。
         if (guard != null) {
             guard.noteToolResult(toolName, result.success());
+            guard.coverage.noteToolResult(toolName, result.success(), result.output());
             guard.writeCheck.afterTool(toolName, argsJson, result.success());
         }
         // 「新建并打开一份别的类型的文档」同样要把工具集放回全集（dev-board#729 ①）：
@@ -3802,6 +3810,25 @@ public class AgentOrchestrator {
                 }
             }
 
+            // 3.38 全文结论闸（dev-board#1902）：活跃文档只装进了前一部分、本轮也没读完，回答却下全文一致结论 →
+            // 纠正一次，并把逐段全文审查工具放回本轮工具集；纠正后仍这么说，3.7 之后如实告诉用户。
+            if (!summaryOnly) {
+                String coverageNudge = guard.coverage.nudgeIfNeeded(content);
+                if (coverageNudge != null) {
+                    log.warn("Document-wide conclusion without full coverage in {}, injecting one corrective round", conversationId);
+                    if (toolDisclosurePolicy != null) {
+                        guard.expandedToolCategories.add(toolDisclosurePolicy.ruleCategoryOf(
+                                com.checkba.service.ai.tools.DocumentFullReviewTools.TOOL_NAME));
+                    }
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(coverageNudge));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
             // 3.4 「记住」硬保险（原生与 XML 路径共用的无工具收尾点）：补救一轮，只一次
             if (!summaryOnly) {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
@@ -3883,6 +3910,15 @@ public class AgentOrchestrator {
                     log.warn("Answer still claims an edit after the corrective round in {}, appending an honest notice", conversationId);
                     sendTextDelta(guard, notice);
                     content = content + notice;
+                }
+            }
+
+            // 3.75 全文结论闸第二步：纠正过一次仍下全文结论，如实补一句（不再追问）
+            if (!summaryOnly) {
+                String coverageNotice = guard.coverage.noticeIfStillClaimed(content);
+                if (coverageNotice != null) {
+                    sendTextDelta(guard, coverageNotice);
+                    content = content + coverageNotice;
                 }
             }
 
@@ -5603,6 +5639,8 @@ public class AgentOrchestrator {
                     "read_document",
                     // 结构审计报告本身就是给用户核对的成果（编号/引用/算术/修订清单），砍到 4000 用户看不到后半
                     "doc_audit_structure",
+                    // 逐段全文审查的汇总（问题清单 + 术语表 + 覆盖记录）同样是给用户核对的成果
+                    "doc_review_full_text",
                     // 法源结构化结果供用户在资料卡核对；仍保留有界截断与前端截断提示。
                     "law_search", "law_search_keyword", "law_recognition", "get_law_article", "case_search");
 

@@ -9,6 +9,7 @@ search_project_content,builtin,search,ALL,read,Y,Y,4,288,76,zh,en,keep,search_pr
 list_contributed_templates,builtin,template,ALL,read,N,Y,0,93,25,zh,zh,keep,list_contributed_templates,template,N,N,N,N,N,N,N,N,Y,"single job, zh, short first line"
 create_file_from_template,builtin,template,ALL,write,N,Y,4,177,26,zh,zh,keep,create_file_from_template,template,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 dd_export,builtin,evidence,ALL,write,N,Y,3,263,32,zh,mixed,keep+rewrite-desc,dd_export,evidence,N,N,N,N,N,N,N,N,N,"overwrites deliverables in place -> declare access explicitly, consider confirm; body mixed"
+doc_review_full_text,builtin,doc,LOWA,read,N,Y,1,420,44,zh,zh,new,doc_review_full_text,review,N,N,N,N,N,N,N,N,N,"dev-board#1902: chunked full-coverage review of long docs via parallel sub-agents; coverage record gates document-wide conclusions; keyword pre-disclosure"
 doc_audit_structure,builtin,doc,LOWA,read,Y,Y,0,194,32,zh,zh,keep,doc_audit_structure,docx-edit,Y,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 doc_list_project_files,builtin,doc,ALL,read,Y,Y,1,228,42,zh,zh,keep,doc_list_project_files,files,Y,Y,Y,Y,Y,Y,Y,Y,Y,V4: absorbs merged tools (see shim rows); description rewritten to the A5 template
 doc_open_file,builtin,doc,LOWA,write,Y,Y,1,109,11,zh,zh,keep,doc_open_file,files,Y,Y,Y,Y,N,N,N,N,N,"single job, zh, short first line"
