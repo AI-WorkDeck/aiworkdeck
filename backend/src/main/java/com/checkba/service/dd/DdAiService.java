@@ -216,11 +216,7 @@ public class DdAiService {
         JsonNode result;
         if (!unreadable.isEmpty() || texts.isEmpty() || total > 160_000) {
             result = json.valueToTree(Map.of("verdict", "MANUAL_REQUIRED", "summary",
-                    total > 160_000
-                            ? LangText.of("材料较长，需要律师完整复核；已保留全部文件。", "Materials are lengthy and require full lawyer review; all files have been preserved.")
-                            : LangText.of("以下材料无法完整读取：" + String.join("、", unreadable) + "。可上传清晰的图片或可读取的PDF，也可提交说明请律师复核。",
-                                    "The following materials could not be fully read: " + String.join(", ", unreadable) + ". You may upload clearer images or readable PDFs, or submit an explanation for lawyer review.")
-                                    + (ocrNotes.isEmpty() ? "" : "\n" + String.join("\n", ocrNotes)),
+                    manualSummary(total > 160_000, unreadable, ocrNotes),
                     "checks", List.of()));
         } else {
             stage(job, LangText.of("逐项比对材料要求", "Comparing against checklist requirements"));
@@ -355,4 +351,16 @@ public class DdAiService {
     }
 
     @PreDestroy public void close() { workers.shutdownNow(); }
+
+    /**
+     * 无法自动核验时给客户的说明。被「扫描件识别」设置挡下的图片无论哪个分支都附上原因与放行办法
+     * （dev-board#1901：材料过长那一支曾把它丢掉）。
+     */
+    static String manualSummary(boolean tooLong, List<String> unreadable, List<String> ocrNotes) {
+        String head = tooLong
+                ? LangText.of("材料较长，需要律师完整复核；已保留全部文件。", "Materials are lengthy and require full lawyer review; all files have been preserved.")
+                : LangText.of("以下材料无法完整读取：" + String.join("、", unreadable) + "。可上传清晰的图片或可读取的PDF，也可提交说明请律师复核。",
+                        "The following materials could not be fully read: " + String.join(", ", unreadable) + ". You may upload clearer images or readable PDFs, or submit an explanation for lawyer review.");
+        return head + (ocrNotes.isEmpty() ? "" : "\n" + String.join("\n", ocrNotes));
+    }
 }

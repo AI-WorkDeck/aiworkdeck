@@ -180,6 +180,8 @@ public class FileOcrService {
                     }
                     if (isCancelled(userId, jobId)) return Outcome.of("cancelled");
                     if (layoutOutput) {
+                        // 版式输出也把识别文字留给 AI（dev-board#1901）：否则按「右键识别后再让 AI 读」的说明做仍读不到
+                        rememberForAi(file, "local", OcrExportService.plainText(local.markdown()));
                         return layoutFile(file, userId, request, output, "local", 0, () -> output == Output.LAYOUT_DOCX
                                 ? exports.layoutDocxFromLocal(pdfBytes, local) : exports.searchablePdfFromLocal(pdfBytes, local));
                     }
@@ -209,6 +211,7 @@ public class FileOcrService {
                         throw new IllegalArgumentException(e.getMessage(), e);
                     }
                     if (isCancelled(userId, jobId)) return Outcome.of("cancelled");
+                    rememberForAi(file, "ocr", cloudPagesText(raws));
                     return layoutFile(file, userId, request, output, "ocr", raws.size(), () -> output == Output.LAYOUT_DOCX
                             ? exports.layoutDocxFromCloud(pdfBytes, raws) : exports.searchablePdfFromCloud(pdfBytes, raws));
                 }
@@ -267,6 +270,16 @@ public class FileOcrService {
             // The OCR result itself is still delivered; only the AI shortcut is lost.
             org.slf4j.LoggerFactory.getLogger(FileOcrService.class).warn("OCR text cache store failed fileId={}: {}", file.getId(), e.toString());
         }
+    }
+
+    /** 云端版式识别的逐页原始结果 → 与文字输出同口径的按行正文（页间空一行）。 */
+    static String cloudPagesText(List<String> raws) {
+        List<String> nonEmpty = new ArrayList<>();
+        for (String raw : raws) {
+            String text = OcrResult.lines(raw, "");
+            if (text != null && !text.isBlank()) nonEmpty.add(text.strip());
+        }
+        return String.join("\n\n", nonEmpty);
     }
 
     interface FileBuilder { byte[] build() throws Exception; }

@@ -170,11 +170,6 @@ public class OcrCloudConsent {
                 "version", OcrRoutingService.VERSION);
     }
 
-    /** Drops files recorded by a run that ended without draining (cancelled or failed). */
-    public synchronized void clearPending(Long user, String conversation) {
-        if (user != null && conversation != null) pending.remove(new Key(user, conversation));
-    }
-
     /**
      * Records the user's answer to one prompt. {@link #CHOICE_ALWAYS} is saved as the user's preference by the caller
      * ({@link OcrRoutingService#savePreference}); here it also grants the listed files like {@link #CHOICE_ONCE}.
