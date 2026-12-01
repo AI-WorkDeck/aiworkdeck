@@ -1,0 +1,25 @@
+Vault A2 end-to-end, 2026-12-01, local website dev server (copy of aiworkdeck-website master, Node 22, synthetic team "Acme Legal QA": qa-admin = team owner, qa-member = member) + two isolated desktop backends from feat/vault-a2-client (AWD_HOME=/tmp/vaulta1/h-admin, /tmp/vaulta1/h-member; AI_ACCOUNT_BASE_URL=http://127.0.0.1:19810). Script: e2e_sync.py.
+
+Run 2 (after fixing the {revision,unchanged} reply parsing found in run 1):
+PASS admin sync idle and role admin
+PASS member pulled notes and attachment
+PASS member role member
+PASS line-level 3-way merge on both
+PASS same-line conflict keeps both versions
+PASS admin can lock a folder
+PASS locked note is read-only for the member
+PASS member write into locked folder refused
+PASS member cannot unlock
+PASS member edit in locked folder is reported, not pushed
+PASS server copy unchanged (admin still sees original)
+PASS history lists all revisions newest first
+PASS revert restores the first version on both
+PASS rename + concurrent edit converge on the new name
+PASS team memory space is the synced vault
+PASS memory lists AI Memory/ notes
+PASS offline is reported and edits are kept
+(the remaining steps failed in run 2 only because the harness restarted the site without its tracked data/articles.json; re-run after restoring it:)
+PASS queued offline edit syncs when back online
+PASS 1000-file vault reaches the other member   (pushed/pulled by the automatic background sync before the explicit call)
+PASS idle resync pushes nothing
+PASS sign-out keeps local files   (status showed "syncing" until the next round -> fixed in 8775692c6: immediate signed_out, unit-tested)
