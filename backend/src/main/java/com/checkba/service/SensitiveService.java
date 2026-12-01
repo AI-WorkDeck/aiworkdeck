@@ -202,7 +202,11 @@ public class SensitiveService {
             try {
                 String name = sourceName == null || sourceName.isBlank() ? source.getFileName().toString() : sourceName;
                 Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping);
-                return new Result(inner.path(), inner.recoveryKit(), inner.counts(), inner.suspects(),
+                // The redacted output belongs next to the source like every other output; only the
+                // unredacted intermediate lives in the system temp dir.
+                Path dest = outputPath(source, "docx", LangText.of("已脱敏", "Redacted"));
+                Files.move(Path.of(inner.path()), dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return new Result(dest.toString(), inner.recoveryKit(), inner.counts(), inner.suspects(),
                         pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved());
             } finally { Files.deleteIfExists(docx); }
         }
@@ -402,11 +406,31 @@ public class SensitiveService {
         return messages;
     }
 
+    private static IllegalArgumentException pdfTooLarge() {
+        return new IllegalArgumentException(LangText.of(
+                "PDF 超过 " + maxPdfDocxPages + " 页或文字超过 " + (maxPdfDocxChars / 10000) + " 万字，无法转为可复敏的 DOCX；请拆分 PDF 后再处理，或改用黑框方式",
+                "The PDF has more than " + maxPdfDocxPages + " pages or " + maxPdfDocxChars + " characters, so it cannot be converted to a restorable DOCX. Split the PDF first, or use black boxes."));
+    }
+
     /** One paragraph per extracted line, each page after the first starting on a new page. */
+    /** Upper bounds for the PDF → DOCX conversion (checked before any DOCX is built). */
+    static int maxPdfDocxPages = 500;
+    static int maxPdfDocxChars = 2_000_000;
+
+    /**
+     * The unredacted intermediate is written to the system temp dir (owner-only on POSIX), never into
+     * the project folder where a file watcher or sync could pick it up; the caller deletes it in finally.
+     */
     Path pdfToDocx(Path pdf) throws Exception {
         List<String> pages;
-        try (PDDocument document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) { pages = pdfPages(document); }
-        Path docx = Files.createTempFile(pdf.toAbsolutePath().getParent(), "[pdf-text]-", ".docx");
+        try (PDDocument document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            if (document.getNumberOfPages() > maxPdfDocxPages) throw pdfTooLarge();
+            pages = pdfPages(document);
+        }
+        long chars = 0;
+        for (String page : pages) chars += page.length();
+        if (chars > maxPdfDocxChars) throw pdfTooLarge();
+        Path docx = Files.createTempFile("awd-pdf-text-", ".docx");
         try (XWPFDocument out = new XWPFDocument(); var stream = Files.newOutputStream(docx)) {
             for (int page = 0; page < pages.size(); page++) {
                 String[] lines = pages.get(page).replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]", "").split("\\r?\\n");
