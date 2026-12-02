@@ -135,7 +135,7 @@ public class FileContextLoader {
 
             if (fileContentExtractorService.isOcrSupported(fileEntity.getName())) {
                 log.info("-> Using OCR extraction for: {}", fileEntity.getName());
-                return fileContentExtractorService.extractTextWithOcr(physicalFile);
+                return fileContentExtractorService.extractTextWithOcr(physicalFile, fileEntity.getName());
             } else {
                 log.info("-> Using standard extraction for: {}", fileEntity.getName());
                 return fileContentExtractorService.extractText(physicalFile);

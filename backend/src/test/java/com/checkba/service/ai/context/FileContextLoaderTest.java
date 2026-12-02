@@ -94,12 +94,12 @@ class FileContextLoaderTest {
         pdf.setFileType("pdf");
         when(projectFileService.getFileBytes(1L)).thenReturn("pdf-bytes".getBytes(StandardCharsets.UTF_8));
         when(extractor.isOcrSupported("contract.pdf")).thenReturn(true);
-        when(extractor.extractTextWithOcr(any(File.class))).thenReturn("OCR 文本");
+        when(extractor.extractTextWithOcr(any(File.class), any())).thenReturn("OCR 文本");
 
         String result = loader.extractFileText(pdf);
 
         assertEquals("OCR 文本", result);
-        verify(extractor).extractTextWithOcr(any(File.class));
+        verify(extractor).extractTextWithOcr(any(File.class), any());
         verify(extractor, never()).extractText(any(File.class));
     }
 
@@ -116,7 +116,7 @@ class FileContextLoaderTest {
 
         assertEquals("标准文本", result);
         verify(extractor).extractText(any(File.class));
-        verify(extractor, never()).extractTextWithOcr(any(File.class));
+        verify(extractor, never()).extractTextWithOcr(any(File.class), any());
     }
 
     @Test
@@ -246,7 +246,7 @@ class FileContextLoaderTest {
         assertTrue(result.text().indexOf("#### File: first.txt") < result.text().indexOf("#### File: second.txt"));
         assertFalse(result.text().contains("#### File: remaining.txt"));
         verify(extractor, times(2)).extractText(any(File.class));
-        verify(extractor, never()).extractTextWithOcr(any(File.class));
+        verify(extractor, never()).extractTextWithOcr(any(File.class), any());
     }
 
     @Test

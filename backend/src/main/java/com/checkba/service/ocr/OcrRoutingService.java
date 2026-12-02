@@ -54,16 +54,20 @@ public class OcrRoutingService {
         this.settings = settings; this.messages = messages; this.access = access;
         this.files = files; this.bridge = bridge; this.clock = clock;
     }
-    private String key(Long user) {
+    private static String key(Long user) {
         if (user == null || user <= 0) throw new IllegalArgumentException(LangText.of("无法确认当前用户，请重新打开会话", "Unable to verify current user; please reopen the conversation"));
         return "user." + user + ".ocr.fallback";
     }
     public Map<String, Object> preference(Long user) {
+        return Map.of("choice", choice(settings, user), "notice", LangText.of(NOTICE, NOTICE_EN), "version", VERSION);
+    }
+    /** The saved choice (ask / cloud / local); cloud consent given for an older notice version counts as ask. */
+    static String choice(SystemSettingService settings, Long user) {
         String key = key(user);
         String value = settings.get(key, "ask");
         if ("cloud".equals(value) && !VERSION.equals(settings.get(key + ".version", ""))) value = "ask";
-        if (!Set.of("ask", "cloud", "local").contains(value)) value = "ask";
-        return Map.of("choice", value, "notice", LangText.of(NOTICE, NOTICE_EN), "version", VERSION);
+        if (value == null || !Set.of("ask", "cloud", "local").contains(value)) value = "ask";
+        return value;
     }
     public synchronized void savePreference(Long user, String choice, String version) {
         if (!Set.of("ask", "cloud", "local").contains(choice)) throw new IllegalArgumentException(LangText.of("识别方式无效", "Invalid OCR mode"));
