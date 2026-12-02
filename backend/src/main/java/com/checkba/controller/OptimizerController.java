@@ -101,6 +101,7 @@ public class OptimizerController {
             for (OptimizerAgentService.ItemResult it : r.items()) {
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("feedbackId", it.feedbackId());
+                m.put("feedbackRef", it.feedbackRef());
                 m.put("verdict", it.verdict());
                 m.put("confidence", it.confidence());
                 m.put("outcome", it.outcome());

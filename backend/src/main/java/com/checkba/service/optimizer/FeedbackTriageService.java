@@ -75,7 +75,7 @@ public class FeedbackTriageService {
         try {
             raw = modelSupplier.apply(modelId).generate(prompt);
         } catch (Exception e) {
-            log.warn("分诊调用模型失败 feedback#{}: {}", fb.getId(), e.toString());
+            log.warn("分诊调用模型失败 feedback {}: {}", FeedbackRef.label(fb), e.toString());
             throw new IllegalStateException("分诊失败: " + e.getMessage(), e);
         }
         return parse(raw);
@@ -144,7 +144,7 @@ public class FeedbackTriageService {
                 .append("只输出一个 JSON 对象，不要任何解释文字：\n")
                 .append("{\"verdict\":\"BUG|SUGGESTION|UNCLEAR|NOISE\",\"confidence\":0.0,\"title\":\"一句话标题\",")
                 .append("\"summary\":\"两三句话复述问题\",\"severity\":\"high|medium|low|unknown\",\"reason\":\"你这么判的依据\"}\n\n")
-                .append("=== 反馈 #").append(fb.getId()).append(" ===\n")
+                .append("=== 反馈 ").append(FeedbackRef.label(fb)).append(" ===\n")
                 .append("用户自选类别: ").append(UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "建议" : "报障").append('\n')
                 .append("提交页面: ").append(nz(fb.getPage())).append('\n')
                 .append("应用版本: ").append(nz(fb.getAppVersion())).append('\n')

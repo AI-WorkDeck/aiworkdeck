@@ -122,6 +122,23 @@ class CompositeFeedbackSourceTest {
         assertTrue(source.describe().contains(cn.base) && source.describe().contains(intl.base));
     }
 
+    /** dev-board#1914 审查：邮件末尾「去改哪张表」要指向这条所在的收件箱，不是国内站的库。 */
+    @Test
+    void mailFooterNamesTheInboxThatHoldsTheRow() {
+        CompositeFeedbackSource source = both();
+        List<UserFeedback> batch = source.pending(5, 3);
+        UserFeedback intlRow = byText(batch, "intl feedback"), cnRow = byText(batch, "国内站反馈");
+        OptimizerProperties props = new OptimizerProperties();
+        OptimizerMailer mailer = new OptimizerMailer(props, org.mockito.Mockito.mock(com.checkba.service.mail.MailRouter.class));
+        var triage = new FeedbackTriageService.TriageResult(FeedbackTriageService.VERDICT_UNCLEAR, 0.5, "标题", "复述", "low", "依据", "{}");
+        String intlBody = mailer.body(intlRow, triage, source.attachmentsOf(intlRow), source, "");
+        String footer = intlBody.substring(intlBody.lastIndexOf("--"));
+        assertTrue(footer.contains("intl#12") && footer.contains(intl.base), footer);
+        assertFalse(footer.contains(cn.base), footer);
+        String cnBody = mailer.body(cnRow, triage, source.attachmentsOf(cnRow), source, "");
+        assertTrue(cnBody.substring(cnBody.lastIndexOf("--")).contains(cn.base));
+    }
+
     @Test
     void oneInboxDownStillServesTheOther() {
         intl.pendingStatus = 502;

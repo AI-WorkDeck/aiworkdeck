@@ -60,6 +60,16 @@ class OptimizerAgentServiceTest {
                 new FeedbackTriageService.TriageResult(verdict, confidence, "标题", "复述", "high", "依据", "{}"));
     }
 
+    /** dev-board#1914 审查：两个收件箱的 id 会重复，战报每一条都要带上收件箱编号。 */
+    @Test
+    void runReportCarriesTheInboxQualifiedRef() {
+        triageReturns(FeedbackTriageService.VERDICT_NOISE, 0.99);
+        row.setInbox("intl");
+        var report = svc.runOnce();
+        assertEquals("intl#5", report.items().get(0).feedbackRef());
+        assertEquals(5L, report.items().get(0).feedbackId());
+    }
+
     @Test
     void aiContentReportBypassesModelAndCodeFixAndOnlyNotifiesHuman() {
         triageReturns(FeedbackTriageService.VERDICT_NOISE, 0.99);

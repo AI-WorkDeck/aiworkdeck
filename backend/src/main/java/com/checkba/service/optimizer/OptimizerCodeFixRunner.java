@@ -139,7 +139,7 @@ public class OptimizerCodeFixRunner {
             return new FixOutcome(Status.PR_OPENED, branch, url,
                     "改动文件：\n" + changedFiles + "\n\nAgent 输出尾部：\n" + agent.tail(1200));
         } catch (Exception e) {
-            log.error("优化者改代码失败 feedback#{}", fb.getId(), e);
+            log.error("优化者改代码失败 feedback {}", FeedbackRef.label(fb), e);
             return new FixOutcome(Status.FAILED, branch, "", "异常: " + e);
         } finally {
             // worktree 是一次性的：留着会在下一轮 `worktree add` 时撞名，也会占盘

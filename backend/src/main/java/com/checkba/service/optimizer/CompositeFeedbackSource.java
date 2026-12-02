@@ -90,6 +90,11 @@ public class CompositeFeedbackSource implements OptimizerFeedbackSource {
     }
 
     @Override
+    public String inboxOf(UserFeedback fb) {
+        return ownerOf(fb).describe();
+    }
+
+    @Override
     public String describe() {
         return inboxes.stream().map(i -> i.source().describe()).collect(Collectors.joining(" + "));
     }

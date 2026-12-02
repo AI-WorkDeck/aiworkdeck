@@ -82,7 +82,7 @@ public class OptimizerIssueNotifier implements OptimizerNotifier {
                 if (!r.ok()) throw new IllegalStateException("开 Issue 失败: " + r.tail(500));
             }
             String url = firstIssueUrl(r.stdout());
-            log.info("[optimizer] 反馈 #{} 已开成 Issue {}", fb.getId(), url);
+            log.info("[optimizer] 反馈 {} 已开成 Issue {}", FeedbackRef.label(fb), url);
             return url;
         } catch (IllegalStateException e) {
             throw e;
