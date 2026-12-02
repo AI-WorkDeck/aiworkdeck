@@ -1621,7 +1621,9 @@ export function useAgentStream() {
                 // 气泡收尾，与 bubble_end 同一套落定——否则它永远是流式，问题卡选项点不动，直到用户另发一句。
                 // 只认这条气泡：新一轮刚发出、首 token 未到时连上来的 run_state 不能把新气泡收掉。
                 if (d.status && d.status !== 'RUNNING' && recoveredBubble && recoveredBubble.isStreaming) {
-                    settleRecoveredBubble(recoveredBubble, d.status === 'ERROR' ? 'error' : 'success')
+                    // 被取消 / 进程被杀 / 出错的一轮，仍在跑的工具卡不能落成「成功」（与上面断线那支同一原则）
+                    settleRecoveredBubble(recoveredBubble,
+                        ['ERROR', 'CANCELLED', 'INTERRUPTED'].includes(d.status) ? 'error' : 'success')
                 }
                 recoveredBubble = null
             } catch (e) {
@@ -2219,12 +2221,6 @@ export function useAgentStream() {
 
     // --- PARSER HELPERS ---
 
-    /**
-     * 终态收敛：流结束（正常/出错/取消）时，把所有仍处于进行中的条目落到终态。
-     * finalToolStatus: 'success'（正常结束）| 'error'（出错/取消）
-     */
-    // targetBubble 缺省是当前气泡；重连后给「断线截断的那条」收敛时要显式传，
-    // 那时 currentAssistantBubble 已经是 null。
     const settleRecoveredBubble = (bubble, finalToolStatus) => {
         if (bubble === currentAssistantBubble.value) flushRemainingBuffer()
         bubble.isStreaming = false
@@ -2239,6 +2235,12 @@ export function useAgentStream() {
         roundSettled = true
     }
 
+    /**
+     * 终态收敛：流结束（正常/出错/取消）时，把所有仍处于进行中的条目落到终态。
+     * finalToolStatus: 'success'（正常结束）| 'error'（出错/取消）
+     */
+    // targetBubble 缺省是当前气泡；重连后给「断线截断的那条」收敛时要显式传，
+    // 那时 currentAssistantBubble 已经是 null。
     const finalizeProcesses = (finalToolStatus, targetBubble) => {
         const bubble = targetBubble || currentAssistantBubble.value
         if (!bubble || !bubble.processes) return

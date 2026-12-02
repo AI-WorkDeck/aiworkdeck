@@ -330,3 +330,19 @@ test('run_state RUNNING 不收尾：后台还在跑，照旧等续流', async ()
   assert.equal(s.bubbles.value[0].isStreaming, true)
   assert.equal(s.isStreaming.value, true)
 })
+
+// 审查（PR #1902）：被取消 / 进程被杀 / 出错的一轮，快照里仍在跑的工具卡不能被收成「成功」
+for (const [status, expected] of [['CANCELLED', 'error'], ['INTERRUPTED', 'error'], ['ERROR', 'error'], ['AWAITING_INPUT', 'success']]) {
+  test(`重连快照里仍在跑的工具卡，run_state ${status} 后落成 ${expected}`, async () => {
+    const s = stream()
+    s.bubbles.value[0].isStreaming = false
+    s.isStreaming.value = false
+    s.handleEvent('state_recovery', JSON.stringify({ content: '<process name="检索法规"><tool_code>law_search({})</tool_code></process>' }))
+    const tools = () => (s.bubbles.value.at(-1).processes || []).flatMap(p => (p.items || []).filter(i => i.type === 'tool'))
+    assert.ok(tools().length > 0 && tools().every(i => i.status === 'loading'), '前提：快照里有一张仍在跑的工具卡 ' + JSON.stringify(tools()))
+    s.handleEvent('run_state', JSON.stringify({ status }))
+    await nextTick()
+    assert.equal(s.bubbles.value.at(-1).isStreaming, false)
+    assert.deepEqual([...new Set(tools().map(i => i.status))], [expected])
+  })
+}
