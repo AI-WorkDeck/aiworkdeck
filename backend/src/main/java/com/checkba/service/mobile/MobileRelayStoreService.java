@@ -263,9 +263,17 @@ public class MobileRelayStoreService {
         }
     }
 
-    /** {@link #touchDevice} 的事务体：find→update，无则 insert。必须经 {@link #self} 代理。 */
+    /**
+     * {@link #touchDevice} 的事务体：find→update，无则 insert。必须经 {@link #self} 代理。
+     *
+     * <p>先拿与 {@link #replaceDirectory} 同一把账号行锁（dev-board#1898 跟进）：桌面端首次连上时 GET /inbox、
+     * PUT /projects 与门铃流几乎同时到，各自 find 都没查到、各自 insert，撞 (user_id, device_id) 唯一键——
+     * 外层重试能兜住，但 Hibernate 先在 ERROR 级别记一条 duplicate key。串行化之后第二笔一定查得到那一行。
+     * 调用方都不在事务里（控制器直接调），REQUIRES_NEW 不会等自己外层持有的同一把锁。
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void touchDeviceTx(Long userId, String deviceId, String deviceName) {
+        if (cloudUsers != null) cloudUsers.lockStorageOwner(userId);
         LocalDateTime now = LocalDateTime.now();
         String name = deviceName != null && !deviceName.isBlank() ? truncate(deviceName, 128) : null;
         Optional<MobileDeviceState> existing = deviceStateRepository.findByUserIdAndDeviceId(userId, deviceId);
