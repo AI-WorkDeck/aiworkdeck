@@ -46,6 +46,18 @@ class ArithmeticTest {
         assertEquals("41.116万", wrong.get(1).recomputed());
     }
 
+    /** 2026-12-03 评测实录（qwen3.7-flash）：结果写成 Markdown 粗体，没调计算器，又错了 10 倍。 */
+    @Test
+    void catchesErrorsInsideMarkdownEmphasis() {
+        List<Arithmetic.Mismatch> wrong = Arithmetic.findMismatches(
+                "**间接持股比例**：2.7137% × 0.983% = **0.026675671%**\n"
+                        + "38 亿 × 0.026675671% ≈ **101,367.55 元**（约 10.14 万元）");
+        assertEquals(1, wrong.size(), wrong.toString());
+        assertEquals("101,367.55 元", wrong.get(0).written());
+        assertEquals("1013680", wrong.get(0).recomputed());
+        assertTrue(Arithmetic.findMismatches("`38亿 × 0.0348%` = `1,322,400 元`").isEmpty());
+    }
+
     @Test
     void acceptsCorrectAndRoundedResults() {
         assertTrue(Arithmetic.findMismatches("2.7137% × 0.983% = 0.02668%").isEmpty());

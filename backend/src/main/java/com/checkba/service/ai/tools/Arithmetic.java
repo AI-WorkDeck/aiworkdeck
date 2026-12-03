@@ -173,7 +173,8 @@ public final class Arithmetic {
     public static List<Mismatch> findMismatches(String text) {
         List<Mismatch> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
-        Matcher m = CLAIM.matcher(text);
+        // 模型常把结果写成 **粗体** 或 `代码`：标记夹在数字两侧会让算式认不出来（2026-12-03 评测实录漏掉一处 10 倍错）
+        Matcher m = CLAIM.matcher(text.replace("**", "").replace("__", "").replace("`", ""));
         while (m.find()) {
             String expression = m.group(1).trim();
             Num written = parseNumber(m.group(4));
