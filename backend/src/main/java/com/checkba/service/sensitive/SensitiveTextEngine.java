@@ -25,16 +25,30 @@ public final class SensitiveTextEngine {
     private final Map<String, String> suspectValues = new LinkedHashMap<>();
     private final boolean reversible;
     private String scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    /** Project mapping (dev-board#1897): reuse its placeholders, append new entities to it. */
+    private final SensitiveMapping mapping;
+    private final Set<String> documentTokens = new HashSet<>();
 
     public SensitiveTextEngine(List<String> strategies, boolean reversible, List<String> custom, List<String> excluded) {
+        this(strategies, reversible, custom, excluded, null);
+    }
+
+    public SensitiveTextEngine(List<String> strategies, boolean reversible, List<String> custom, List<String> excluded,
+                               SensitiveMapping mapping) {
         this.strategies = new HashSet<>(strategies);
         this.reversible = reversible;
         this.excluded = new HashSet<>(excluded);
+        this.mapping = mapping;
         custom.forEach(value -> known.put(value, "CUSTOM"));
+        // Every text the project mapping knows is redacted again in every mode (tokens, masks, PDF
+        // black boxes), even when this round's strategies would not detect it on their own.
+        if (mapping != null) mapping.knownValues().forEach(known::putIfAbsent);
     }
 
     public void learn(String fullText) {
-        while (fullText.contains("_" + scope + "]]")) {
+        Matcher existing = TOKEN.matcher(fullText);
+        while (existing.find()) documentTokens.add(existing.group());
+        while ((mapping == null || !reversible) && fullText.contains("_" + scope + "]]")) {
             scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
         for (Hit hit : detect(fullText, new ArrayList<>())) {
@@ -181,9 +195,16 @@ public final class SensitiveTextEngine {
         List<Edit> edits = new ArrayList<>();
         for (Hit hit : accepted) {
             SensitiveType type = SensitiveType.fromCode(hit.code);
-            String label = type == null ? "自定义" : type == SensitiveType.ADDRESS ? type.mask(hit.value) : type.getLabel();
+            String label = label(hit.code, hit.value);
             String replacement;
-            if (reversible) {
+            if (reversible && mapping != null) {
+                // tokenFor is exact: a token always restores to precisely the text it replaced.
+                replacement = valueTokens.computeIfAbsent(hit.value, value -> {
+                    String key = mapping.tokenFor(value).orElseGet(() -> mapping.add(value, hit.code, label, documentTokens));
+                    recovery.put(key, value);
+                    return key;
+                });
+            } else if (reversible) {
                 replacement = valueTokens.computeIfAbsent(hit.value, value -> {
                     String key = "[[" + label + (valueTokens.size() + 1) + "_" + scope + "]]";
                     recovery.put(key, value);
@@ -196,6 +217,12 @@ public final class SensitiveTextEngine {
             counts.merge(hit.code, 1, Integer::sum);
         }
         return edits;
+    }
+
+    /** Placeholder label: type label, the kept administrative levels for addresses, 「自定义」 otherwise. */
+    static String label(String code, String value) {
+        SensitiveType type = SensitiveType.fromCode(code);
+        return type == null ? "自定义" : type == SensitiveType.ADDRESS ? type.mask(value) : type.getLabel();
     }
 
     public boolean accepts(String code, String value) { return strategies.contains(code) && !excluded.contains(value); }
@@ -218,11 +245,21 @@ public final class SensitiveTextEngine {
     }
 
     /** One pass prevents replacing an original value that happens to contain another token. */
+    /**
+     * The mapping key of a placeholder: a number-origin placeholder ({@code [[手机号2#_scope]]}, see
+     * SensitiveOoxml) is the same placeholder with a '#' before the scope. Every lookup goes through
+     * here, so the marked form restores wherever it ends up (inside text, in Word, in PPT).
+     */
+    public static String canonical(String token) {
+        int cut = token.length() - 15;
+        return cut > 2 && token.charAt(cut - 1) == '#' ? token.substring(0, cut - 1) + token.substring(cut) : token;
+    }
+
     public static List<Edit> restoreEdits(String text, Map<String, String> recovery) {
         List<Edit> edits = new ArrayList<>();
         Matcher matcher = TOKEN.matcher(text);
         while (matcher.find()) {
-            String original = recovery.get(matcher.group());
+            String original = recovery.get(canonical(matcher.group()));
             if (original != null) edits.add(new Edit(matcher.start(), matcher.end(), original));
         }
         return edits;

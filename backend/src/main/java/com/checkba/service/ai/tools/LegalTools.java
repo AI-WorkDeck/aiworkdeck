@@ -167,6 +167,8 @@ public class LegalTools implements AgentToolComponent {
                 // 而不是 Error:，两者都会被 ContextAssembler 的失败回执守卫认出来、
                 // 不进 <file> 的 CDATA，但对模型（以及过程卡里的用户）语气不同。
                 return "Warning: " + e.getMessage();
+            } catch (com.checkba.service.file.ProjectFileTextExtractor.OcrConsentRequiredException e) {
+                return "Warning: " + e.getMessage();
             } catch (com.checkba.service.file.ProjectFileTextExtractor.OcrFailedException e) {
                 return "Error: " + e.getMessage();
             }

@@ -19,3 +19,5 @@ export const packStatus = () => request('litigation', 'packStatus', {})
 export const packInstall = () => request('litigation', 'packInstall', {})
 
 export const getSensitiveRecovery = payload => request('sensitive', 'recovery', payload)
+export const getSensitiveMapping = payload => request('sensitive', 'mapping', payload, { timeoutMs: 120000 })
+export const saveSensitiveMapping = payload => request('sensitive', 'saveMapping', payload, { timeoutMs: 120000 })

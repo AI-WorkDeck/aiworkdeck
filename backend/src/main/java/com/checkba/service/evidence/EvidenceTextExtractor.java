@@ -7,6 +7,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.OcrService;
 import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ocr.OcrCloudConsent;
 import com.checkba.service.ocr.OcrResult;
 import com.checkba.storage.StorageServiceFactory;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +46,37 @@ public class EvidenceTextExtractor {
     private final DocumentTextService documentTextService;
     private final OcrService ocrService;
     private final StorageServiceFactory storageServiceFactory;
+    /** 扫描件识别同意闸（dev-board#1901）：只有用户选了云端识别才上传图片。 */
+    private final OcrCloudConsent ocrConsent;
+    /** AI 文本缓存：资源管理器右键识别或 AI 读取识别过的图片直接复用，不再要同意、不再计费。单测里可为 null。 */
+    private com.checkba.service.file.ProjectFileTextCacheService textCache;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTextCache(com.checkba.service.file.ProjectFileTextCacheService textCache) {
+        this.textCache = textCache;
+    }
+
+    /**
+     * 图片因「扫描件识别」设置没有识别时给用户看的原因与下一步（dev-board#1901）；其余情况返回 null。
+     * {@link #textOf} 只回 null，调用方据此把笼统的「读不出文字」换成这一句。
+     */
+    public String ocrConsentNote(ProjectFile file, long userId) {
+        if (file == null || !IMAGE_TYPES.contains(typeOf(file)) || cachedText(file) != null) return null;
+        return ocrConsent.userNote(userId, file.getName());
+    }
+
+    private String cachedText(ProjectFile file) {
+        if (textCache == null || file.getId() == null) return null;
+        try {
+            return textCache.find(file.getId(), documentTextService.stampOf(file));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String typeOf(ProjectFile file) {
+        return StringUtils.hasText(file.getFileType()) ? file.getFileType().toLowerCase(Locale.ROOT) : ext(file.getName());
+    }
 
     /** 取不到返回 null（文件夹、已删、无路径、格式不支持、抽取失败、抽出来是空白）。 */
     public String textOf(ProjectFile file, long userId) {
@@ -55,9 +87,7 @@ public class EvidenceTextExtractor {
         if (!StringUtils.hasText(file.getFilePath())) {
             return null;
         }
-        String type = StringUtils.hasText(file.getFileType())
-                ? file.getFileType().toLowerCase(Locale.ROOT)
-                : ext(file.getName());
+        String type = typeOf(file);
         try {
             String text = IMAGE_TYPES.contains(type) ? ocr(file, userId) : documentTextService.extractText(file);
             if (!StringUtils.hasText(text)) return null;
@@ -69,6 +99,13 @@ public class EvidenceTextExtractor {
     }
 
     private String ocr(ProjectFile file, long userId) throws Exception {
+        String cached = cachedText(file);
+        if (StringUtils.hasText(cached)) return cached;
+        String blocked = ocrConsent.blockedReason(userId, file.getName());
+        if (blocked != null) {
+            log.info("勾稽核查跳过图片 fileId={}：用户未选择云端识别（dev-board#1901）", file.getId());
+            return null;
+        }
         byte[] bytes;
         try (InputStream in = storageServiceFactory.getStorageService().load(file.getFilePath()).getInputStream()) {
             bytes = in.readAllBytes();

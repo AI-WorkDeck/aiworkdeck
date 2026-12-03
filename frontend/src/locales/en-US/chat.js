@@ -342,6 +342,7 @@ export default {
   contextNoticeImageLimit: '{name} was processed as recognized text (OCR): at most {max} images are sent directly per turn.',
   contextNoticeImageTooLarge: '{name} was processed as recognized text (OCR): the image is over the size limit.',
   contextNoticeUnreadable: '{name} has no extractable text, so the AI cannot read its content.',
+  contextNoticeSensitiveMappingNotApplied: "Custom terms in the project mapping need the mapping password, so this AI redaction did not apply them. Handle them in the de-identification panel.",
   contextNoticeBudgetExhausted: "{name}'s body did not make it into this turn: attachment bodies are capped at {max} characters in total (the AI can still open it on demand).",
   contextNoticeOverflow: "This turn exceeds the model's context window and cannot be compacted any further. Remove some attachments, or start a new conversation, and try again.",
   contextNoticeGeneric: '{name} was downgraded this turn.',
@@ -437,6 +438,15 @@ export default {
   viewFullContent: 'View Full Content',
   // ---- QuestionCard ----
   questionTitle: 'Confirmation Needed',
+  ocrConsentTitle: 'Cloud text recognition needed',
+  ocrConsentDesc: 'These images or scans need cloud OCR before the AI can read them:',
+  ocrConsentMore: 'and {count} more files',
+  ocrConsentAllowOnce: 'Allow once',
+  ocrConsentAlways: 'Always allow cloud OCR',
+  ocrConsentSkip: 'Skip these files',
+  ocrConsentSaving: 'Saving your choice…',
+  ocrConsentContinuing: 'Confirmed. The original task continues after the current reply…',
+  ocrConsentDismiss: 'Close',
   answeredBadge: 'Answered',
   answerHint: 'Reply in the input box below and the AI will continue from this question.',
   // ask_user question card (dev-board#868)

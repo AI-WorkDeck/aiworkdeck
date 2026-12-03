@@ -16,6 +16,7 @@
       <view class="actions-row operation-tabs" role="group" :aria-label="$t('panels.deOperationTitle')">
         <button class="mini-btn" :class="{ active: operation === 'redact' }" :aria-pressed="operation === 'redact'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => chooseOperation('redact'), processing)" @tap="chooseOperation('redact')">{{ $t('panels.deRedactTab') }}</button>
         <button class="mini-btn" :class="{ active: operation === 'restore' }" :aria-pressed="operation === 'restore'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => chooseOperation('restore'), processing)" @tap="chooseOperation('restore')">{{ $t('panels.deRestoreTab') }}</button>
+        <button class="mini-btn" :class="{ active: operation === 'mapping' }" :aria-pressed="operation === 'mapping'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => chooseOperation('mapping'), processing)" @tap="chooseOperation('mapping')">{{ $t('panels.deMappingTab') }}</button>
       </view>
     </view>
 
@@ -57,13 +58,20 @@
           <button class="mini-btn" :class="{ active: mode === 'MASK' }" :aria-pressed="mode === 'MASK'" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, () => setMode('MASK'), processing)" @tap="setMode('MASK')">{{ $t('panels.deMaskMode') }}</button>
         </view>
         <text v-if="isPdf || effectiveMode === 'MASK' || preview" class="help-text">{{ $t(isPdf ? 'panels.dePdfNotice' : effectiveMode === 'TOKEN' ? 'panels.deTokenNotice' : 'panels.deMaskNotice') }}</text>
+        <text v-if="effectiveMode === 'TOKEN'" class="help-text">{{ $t('panels.deProjectMappingNotice') }}</text>
       </view>
       <view class="section">
+        <!-- 本项目有映射表：先填映射表密码，预览和生成在任何方式下都套用已登记词条（CEO review #1880 item 5） -->
+        <template v-if="mappingExists">
+          <view class="section-title">{{ $t('panels.dePassword') }}</view>
+          <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.deMappingPasswordForTerms')" />
+          <text class="help-text">{{ $t('panels.deMappingPasswordForTerms') }}</text>
+        </template>
         <button class="workdeck-btn full-width" :class="{ 'workdeck-btn-primary': !preview }" :disabled="previewDisabled" role="button" :tabindex="previewDisabled ? -1 : 0" :aria-disabled="previewDisabled || null" @keydown="onActionKey($event, handlePreview, previewDisabled)" @tap="handlePreview">{{ $t('panels.dePreview') }}</button>
         <view v-if="preview" class="preview-text">{{ preview.text }}</view>
         <template v-if="preview">
         <text class="help-text">{{ $t('panels.deReviewNotice') }}</text>
-        <template v-if="effectiveMode === 'TOKEN'">
+        <template v-if="effectiveMode === 'TOKEN' && !mappingExists">
           <view class="section-title">{{ $t('panels.dePassword') }}</view>
           <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
         </template>
@@ -72,14 +80,57 @@
       </view>
     </template>
 
+    <view v-else-if="operation === 'mapping'" class="section mapping-section">
+      <text class="help-text">{{ $t('panels.deMappingIntro') }}</text>
+      <text v-if="!fileId" class="help-text" role="status">{{ $t('panels.deMappingNeedFile') }}</text>
+      <text v-else-if="mappingExists === false && !mappingEntries" class="help-text" role="status">{{ $t('panels.deMappingNone') }}</text>
+      <text v-if="mappingNotice" class="help-text" role="status">{{ mappingNotice }}</text>
+      <template v-if="fileId && !mappingEntries">
+        <view class="section-title">{{ $t('panels.dePassword') }}</view>
+        <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
+        <button class="workdeck-btn workdeck-btn-primary full-width" :disabled="mappingOpenDisabled" role="button" :tabindex="mappingOpenDisabled ? -1 : 0" :aria-disabled="mappingOpenDisabled || null" @keydown="onActionKey($event, openMapping, mappingOpenDisabled)" @tap="openMapping">{{ $t(mappingExists === false ? 'panels.deMappingCreate' : 'panels.deMappingOpen') }}</button>
+        <!-- 忘记密码：停用当前映射表，下一轮按编号生成时新建（旧文件保留，不删除）-->
+        <button v-if="mappingExists" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, resetMapping, processing)" @tap="resetMapping">{{ $t(mappingResetArmed ? 'panels.deMappingResetConfirm' : 'panels.deMappingReset') }}</button>
+        <text v-if="mappingExists" class="help-text">{{ $t('panels.deMappingResetHint') }}</text>
+      </template>
+      <template v-if="mappingEntries">
+        <input v-model="mappingFilter" class="text-input line-input" :placeholder="$t('panels.deMappingFilter')" />
+        <view class="mapping-list">
+          <view v-for="entry in visibleMappingEntries" :key="entry.token" class="mapping-item">
+            <view class="checkbox" role="checkbox" :aria-checked="mappingSelected.includes(entry.token)" :aria-label="$t('panels.deMappingSelect', { code: entry.token })"
+              :tabindex="processing ? -1 : 0" :class="{ checked: mappingSelected.includes(entry.token) }" @tap="toggleMappingSelection(entry.token)" @keydown="onActionKey($event, () => toggleMappingSelection(entry.token), processing)"><text v-if="mappingSelected.includes(entry.token)" class="check-mark">✓</text></view>
+            <view class="mapping-body">
+              <text class="mapping-code">{{ entry.token }}</text>
+              <text class="mapping-value-text">{{ entry.value }}</text>
+              <text v-for="variant in entry.variants" :key="variant.token" class="help-text">{{ variant.value }} → <text class="mapping-code">{{ variant.token }}</text></text>
+              <text v-if="entry.legacy.length" class="help-text">{{ $t('panels.deMappingLegacy', { count: entry.legacy.length }) }}</text>
+            </view>
+          </view>
+        </view>
+        <view class="actions-row mapping-add">
+          <input v-model="mappingNewTerm" :disabled="processing" class="text-input line-input" :maxlength="200" :placeholder="$t('panels.deMappingAddPlaceholder')" />
+          <button class="mini-btn" :disabled="processing || !mappingNewTerm.trim()" role="button" :tabindex="processing || !mappingNewTerm.trim() ? -1 : 0" :aria-disabled="processing || !mappingNewTerm.trim() || null" @keydown="onActionKey($event, addMappingTerm, processing || !mappingNewTerm.trim())" @tap="addMappingTerm">{{ $t('panels.deMappingAdd') }}</button>
+        </view>
+        <button class="workdeck-btn full-width" :disabled="processing || mappingSelected.length < 2" role="button" :tabindex="processing || mappingSelected.length < 2 ? -1 : 0" :aria-disabled="processing || mappingSelected.length < 2 || null" @keydown="onActionKey($event, mergeSelectedMapping, processing || mappingSelected.length < 2)" @tap="mergeSelectedMapping">{{ $t('panels.deMappingMerge', { count: mappingSelected.length }) }}</button>
+        <text class="help-text">{{ $t('panels.deMappingMergeHint') }}</text>
+        <view class="section-title">{{ $t('panels.deMappingNewPassword') }}</view>
+        <view class="actions-row mapping-add">
+          <input v-model="mappingNewPassword" :disabled="processing" class="text-input line-input" password :maxlength="1024" :placeholder="$t('panels.deMappingNewPassword')" />
+          <button class="mini-btn" :disabled="processing || !mappingNewPassword.trim()" role="button" :tabindex="processing || !mappingNewPassword.trim() ? -1 : 0" :aria-disabled="processing || !mappingNewPassword.trim() || null" @keydown="onActionKey($event, changeMappingPassword, processing || !mappingNewPassword.trim())" @tap="changeMappingPassword">{{ $t('panels.deMappingChangePassword') }}</button>
+        </view>
+        <button class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, closeMapping, processing)" @tap="closeMapping">{{ $t('panels.deMappingClose') }}</button>
+      </template>
+    </view>
+
     <view v-else class="section">
       <text v-if="!isPdf" class="help-text">{{ $t('panels.deRestoreNotice') }}</text>
       <text v-if="recoveryKit && !loadingKit" class="help-text" role="status">{{ $t('panels.deCurrentKit') }}</text>
+      <text v-else-if="projectMapping && !loadingKit" class="help-text" role="status">{{ $t('panels.deProjectMappingRestore') }}</text>
       <view class="section-title">{{ $t('panels.dePassword') }}</view>
       <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
       <text v-if="restoreRequirement" class="help-text" role="status">{{ restoreRequirement }}</text>
-      <button v-if="fileId && !isPdf && !loadingKit && !recoveryKit && error" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, loadRecovery, processing)" @tap="loadRecovery">{{ $t('common.retry') }}</button>
-      <button v-if="fileId && !isPdf && !loadingKit && !recoveryKit && !error" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, selectOriginalForRedaction, processing)" @tap="selectOriginalForRedaction">{{ $t('panels.deSelectOriginal') }}</button>
+      <button v-if="fileId && !isPdf && !loadingKit && !recoveryKit && !projectMapping && error" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, loadRecovery, processing)" @tap="loadRecovery">{{ $t('common.retry') }}</button>
+      <button v-if="fileId && !isPdf && !loadingKit && !recoveryKit && !projectMapping && !error" class="workdeck-btn full-width" :disabled="processing" role="button" :tabindex="processing ? -1 : 0" :aria-disabled="processing || null" @keydown="onActionKey($event, selectOriginalForRedaction, processing)" @tap="selectOriginalForRedaction">{{ $t('panels.deSelectOriginal') }}</button>
       <button class="workdeck-btn workdeck-btn-primary full-width" :loading="processing" :disabled="restoreDisabled" role="button" :tabindex="restoreDisabled ? -1 : 0" :aria-disabled="restoreDisabled || null" @keydown="onActionKey($event, handleRestore, restoreDisabled)" @tap="handleRestore">{{ $t('panels.deRestoreGenerate') }}</button>
     </view>
 
@@ -100,6 +151,16 @@
             @tap="maskSuspect(item.value)">{{ $t('panels.deMaskAnyway') }}</button>
         </view>
       </view>
+      <!-- 复敏后没能还原的编号（对方改坏、跨修订标记拆开、或不属于本项目），只列编号不含原文（dev-board#1897） -->
+      <view v-if="unresolvedItems.length" class="unresolved-list" role="status">
+        <text class="help-text suspect-text">{{ $t('panels.deUnresolvedTitle', { count: unresolvedItems.length }) }}</text>
+        <view v-for="(item, i) in unresolvedItems" :key="i" class="suspect-item">
+          <view class="suspect-info">
+            <text class="suspect-value mapping-code">{{ item.placeholder }}</text>
+            <text class="suspect-type">{{ item.location }} · {{ $t(unresolvedReasonKey(item.reason)) }}{{ item.count > 1 ? ' ×' + item.count : '' }}</text>
+          </view>
+        </view>
+      </view>
       <text v-for="(warning, i) in (result?.warnings || preview?.warnings || [])" :key="i" class="help-text">{{ warning }}</text>
     </view>
     <view v-if="result?.file && operation === 'redact'" class="section">
@@ -114,7 +175,7 @@
 </template>
 
 <script>
-import { desensitizeFile, getSensitiveOptions, previewSensitiveFile, restoreSensitiveFile, getSensitiveRecovery } from '@/services/api.js'
+import { desensitizeFile, getSensitiveOptions, previewSensitiveFile, restoreSensitiveFile, getSensitiveRecovery, getSensitiveMapping, saveSensitiveMapping } from '@/services/api.js'
 
 export default {
   name: 'DesensitizePane',
@@ -129,6 +190,9 @@ export default {
       availableStrategies: [], selectedStrategies: [], customTerms: '', excludedTerms: '',
       password: '', recoveryKit: '', exportedKit: '', processing: false,
       loadingKit: false, kitLoadSequence: 0, preview: null, result: null, error: '', lastRedaction: null, settingsOpen: false, customWordsOpen: false,
+      // 项目映射表（dev-board#1897）：原文只在本面板内存里，关闭/切项目即清空
+      projectMapping: false, mappingExists: null, mappingEntries: null, mappingSelected: [],
+      mappingFilter: '', mappingNewTerm: '', mappingNotice: '', mappingNewPassword: '', mappingResetArmed: false,
     }
   },
   computed: {
@@ -136,7 +200,7 @@ export default {
       if (!this.fileId) return this.$t('panels.deSelectValidFile')
       if (this.isPdf) return this.$t('panels.dePdfNotice')
       if (this.loadingKit) return this.$t('panels.deProcessing')
-      if (!this.recoveryKit) return this.error ? '' : this.$t('panels.deRecoveryMissing')
+      if (!this.recoveryKit && !this.projectMapping) return this.error ? '' : this.$t('panels.deRecoveryMissing')
       if (!this.password.trim()) return this.$t('panels.dePasswordHint')
       return ''
     },
@@ -148,7 +212,13 @@ export default {
     totalMatches() { return Object.values(this.result?.counts || this.preview?.counts || {}).reduce((a, b) => a + b, 0) },
     previewDisabled() { return this.processing || !this.fileId || (!this.selectedStrategies.length && !this.customTerms.trim()) },
     generateDisabled() { return this.processing || !this.preview || (this.effectiveMode === 'TOKEN' && !this.password.trim()) },
-    restoreDisabled() { return this.processing || this.loadingKit || !this.recoveryKit || !!this.restoreRequirement },
+    restoreDisabled() { return this.processing || this.loadingKit || (!this.recoveryKit && !this.projectMapping) || !!this.restoreRequirement },
+    mappingOpenDisabled() { return this.processing || !this.fileId || !this.password.trim() },
+    visibleMappingEntries() {
+      const filter = this.mappingFilter.trim()
+      return (this.mappingEntries || []).filter(entry => !filter || [entry.token, entry.value, ...entry.variants.flatMap(v => [v.token, v.value])].some(v => String(v).includes(filter)))
+    },
+    unresolvedItems() { return this.operation === 'restore' && Array.isArray(this.result?.unresolved) ? this.result.unresolved : [] },
     suspectItems() { return this.operation === 'redact' && !this.result && Array.isArray(this.preview?.suspectItems) ? this.preview.suspectItems : [] },
     totalSuspects() { return Object.values(this.result?.suspects || this.preview?.suspects || {}).reduce((a, b) => a + b, 0) },
   },
@@ -156,6 +226,7 @@ export default {
     requestSignature() { this.preview = null; this.result = null; this.error = '' },
     operation() { this.result = null; this.error = '' },
     projectId() {
+      this.closeMapping(); this.projectMapping = false; this.mappingExists = null
       this.kitLoadSequence++; this.loadingKit = false
       this.fileId = null; this.filePath = ''; this.fileName = ''; this.password = ''
       this.recoveryKit = ''; this.exportedKit = ''
@@ -197,10 +268,103 @@ export default {
     },
     chooseOperation(operation) {
       if (this.processing || this.operation === operation) return
+      if (this.operation === 'mapping') this.closeMapping()
       this.operation = operation
       this.preview = null; this.result = null; this.error = ''; this.password = ''
       if (operation === 'restore') this.loadRecovery()
       else { this.kitLoadSequence++; this.loadingKit = false }
+      if (operation === 'mapping') this.loadMappingStatus()
+    },
+    // ---- 项目映射表 ----
+    async loadMappingStatus(quiet = false) {
+      const fileId = this.fileId
+      this.mappingExists = null
+      if (!fileId) return
+      try {
+        const res = await getSensitiveMapping({ fileId, password: '' })
+        if (fileId === this.fileId) this.mappingExists = !!res?.exists
+      } catch (e) { if (fileId === this.fileId && !quiet) this.error = e.message }
+    },
+    normalizeMapping(entries) {
+      const pairs = list => (Array.isArray(list) ? list : []).map(v => ({ token: String(v?.token || ''), value: String(v?.value || '') }))
+      return (Array.isArray(entries) ? entries : []).map(entry => ({ token: String(entry.token || ''), value: String(entry.value || ''),
+        type: entry.type || 'CUSTOM', variants: pairs(entry.variants), legacy: pairs(entry.legacy) }))
+    },
+    showMapping(res, notice = '') {
+      this.mappingEntries = this.normalizeMapping(res?.entries)
+      this.mappingExists = true; this.mappingSelected = []; this.mappingResetArmed = false
+      const notes = []
+      if (res?.importedKits) notes.push(this.$t('panels.deMappingImported', { count: res.importedKits }))
+      if (res?.skippedKits) notes.push(this.$t('panels.deMappingSkipped', { count: res.skippedKits }))
+      if (notice) notes.push(notice)
+      this.mappingNotice = notes.join(' ')
+    },
+    async openMapping() {
+      if (this.mappingOpenDisabled) return
+      this.processing = true; this.error = ''
+      try {
+        // 还没有映射表时，「新建」= 用这个密码保存一张空表（并导入同密码的旧恢复材料）
+        const res = this.mappingExists === false
+          ? await saveSensitiveMapping({ fileId: this.fileId, password: this.password })
+          : await getSensitiveMapping({ fileId: this.fileId, password: this.password })
+        if (!res?.exists) { this.mappingExists = false; return }
+        this.showMapping(res)
+      } catch (e) { this.error = e.message }
+      finally { this.processing = false }
+    },
+    closeMapping() {
+      this.mappingEntries = null; this.mappingSelected = []; this.mappingResetArmed = false
+      this.mappingFilter = ''; this.mappingNewTerm = ''; this.mappingNotice = ''; this.mappingNewPassword = ''; this.password = ''
+    },
+    toggleMappingSelection(token) {
+      if (this.processing) return
+      this.mappingSelected = this.mappingSelected.includes(token) ? this.mappingSelected.filter(k => k !== token) : [...this.mappingSelected, token]
+    },
+    // 每个操作直接提交后端：原文一经编号不可改，只能加词、合并（只影响以后各轮）、改密码
+    async mappingAction(payload, notice) {
+      this.processing = true; this.error = ''
+      try {
+        const res = await saveSensitiveMapping({ fileId: this.fileId, password: this.password, ...payload })
+        this.showMapping(res, notice)
+        return true
+      } catch (e) { this.error = e.message; return false }
+      finally { this.processing = false }
+    },
+    async addMappingTerm() {
+      const value = this.mappingNewTerm.trim()
+      if (this.processing || !value || !this.mappingEntries) return
+      if (this.mappingEntries.some(entry => entry.value === value || entry.variants.some(v => v.value === value))) {
+        this.error = this.$t('panels.deMappingDuplicate', { term: value }); return
+      }
+      if (await this.mappingAction({ add: [value] }, this.$t('panels.deMappingSaved'))) this.mappingNewTerm = ''
+    },
+    // 合并：第一个被选项保留；其余写法以后各轮用保留项编号的变体，旧编号仍还原为各自原文
+    async mergeSelectedMapping() {
+      if (this.processing || this.mappingSelected.length < 2 || !this.mappingEntries) return
+      const [keep, ...absorb] = this.mappingSelected
+      await this.mappingAction({ merge: [{ keep, absorb }] }, this.$t('panels.deMappingSaved'))
+    },
+    async changeMappingPassword() {
+      const newPassword = this.mappingNewPassword
+      if (this.processing || !newPassword.trim() || !this.mappingEntries) return
+      if (await this.mappingAction({ newPassword }, this.$t('panels.deMappingPasswordChanged'))) {
+        this.password = newPassword; this.mappingNewPassword = ''
+      }
+    },
+    // 忘记密码：两步确认后停用当前映射表（不需要密码；旧文件保留）
+    async resetMapping() {
+      if (this.processing || !this.fileId) return
+      if (!this.mappingResetArmed) { this.mappingResetArmed = true; return }
+      this.processing = true; this.error = ''
+      try {
+        await saveSensitiveMapping({ fileId: this.fileId, reset: true })
+        this.closeMapping(); this.mappingExists = false
+        this.mappingNotice = this.$t('panels.deMappingResetDone')
+      } catch (e) { this.error = e.message }
+      finally { this.processing = false; this.mappingResetArmed = false }
+    },
+    unresolvedReasonKey(reason) {
+      return { split: 'panels.deUnresolvedSplit', damaged: 'panels.deUnresolvedDamaged' }[reason] || 'panels.deUnresolvedUnknown'
     },
     restoreLastResult() {
       if (this.processing || !this.lastRedaction?.kit) return
@@ -221,8 +385,10 @@ export default {
       }
       this.preview = null; this.result = null; this.error = ''
       this.filePath = file.filePath || file.path; this.fileName = file.name; this.fileId = file.id
-      this.recoveryKit = ''
+      this.recoveryKit = ''; this.projectMapping = false
       if (this.operation === 'restore') this.loadRecovery()
+      if (this.operation === 'mapping' && !this.mappingEntries) this.loadMappingStatus()
+      else if (this.operation === 'redact') this.loadMappingStatus(true)
     },
     // 「浏览」自己没有文件树，要工作台把项目文件选择器打开。工作台必须**同步**
     // 回执一次（第二个参数），否则这一步就是断的：真机上表现为点了「浏览」毫无
@@ -239,8 +405,11 @@ export default {
     },
     payload() {
       const lines = value => value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
-      return { fileId: this.fileId, strategies: this.selectedStrategies, mode: this.effectiveMode,
+      const payload = { fileId: this.fileId, strategies: this.selectedStrategies, mode: this.effectiveMode,
         customTerms: lines(this.customTerms), excludedTerms: lines(this.excludedTerms) }
+      // The mapping password only travels when the project has a mapping whose terms it unlocks.
+      if (this.mappingExists && this.password) payload.password = this.password
+      return payload
     },
     async handlePreview() {
       if (this.processing || !this.fileId) return
@@ -274,7 +443,7 @@ export default {
     async loadRecovery() {
       const sequence = ++this.kitLoadSequence
       const projectId = this.projectId, fileId = this.fileId
-      this.recoveryKit = ''; this.error = ''
+      this.recoveryKit = ''; this.projectMapping = false; this.error = ''
       if (!fileId || this.isPdf) { this.loadingKit = false; return }
       if (String(this.lastRedaction?.file?.id) === String(fileId)) {
         this.recoveryKit = this.lastRedaction.kit
@@ -285,7 +454,7 @@ export default {
       try {
         const result = await getSensitiveRecovery({ fileId })
         if (sequence !== this.kitLoadSequence || projectId !== this.projectId || fileId !== this.fileId) return
-        this.recoveryKit = result.recoveryKit || ''; this.error = ''
+        this.recoveryKit = result.recoveryKit || ''; this.projectMapping = !!result.projectMapping; this.error = ''
       } catch (e) {
         if (sequence === this.kitLoadSequence && projectId === this.projectId) this.error = e.message
       } finally {
@@ -300,7 +469,7 @@ export default {
       this.triggerFileSelect()
     },
     async handleRestore() {
-      if (this.processing || !this.fileId || !this.recoveryKit) return
+      if (this.processing || !this.fileId || (!this.recoveryKit && !this.projectMapping)) return
       this.processing = true; this.error = ''; this.result = null
       try {
         await this.prepareFile(this.fileId)
@@ -404,7 +573,19 @@ export default {
 .error-text { color: var(--awd-danger-text); background: var(--awd-danger-soft); }
 .processing-text { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
 button:focus-visible, .path-display:focus-visible, .strategy-item:focus-visible, .text-input:focus-within { outline: var(--awd-focus-width) solid var(--awd-accent); outline-offset: var(--awd-focus-offset); }
+.mapping-list, .unresolved-list { display: flex; flex-direction: column; gap: var(--awd-space-1); margin: var(--awd-space-2) 0; }
+.mapping-item { display: flex; align-items: flex-start; gap: var(--awd-panel-gap); padding: var(--awd-space-1) var(--awd-space-2); border: 1px solid var(--awd-panel-border); border-radius: var(--awd-panel-radius); background: var(--awd-surface); }
+.mapping-item .checkbox { margin-top: var(--awd-space-1); margin-inline-end: 0; }
+.mapping-body { display: flex; flex-direction: column; gap: var(--awd-space-1); flex: 1; min-width: 0; }
+.mapping-code { font-family: var(--awd-font-mono, monospace); font-size: var(--awd-panel-fs-meta); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; user-select: text; }
+.mapping-value-text { font-size: var(--awd-font-size-body); overflow-wrap: anywhere; user-select: text; }
+.line-input { min-height: var(--awd-control-height); height: var(--awd-control-height); }
+.mapping-add { align-items: center; margin-bottom: var(--awd-panel-gap); }
+.mapping-add .text-input { flex: 1; min-width: 0; }
+.mapping-add .mini-btn { flex: 0 0 auto; }
+.mapping-item .checkbox { background: var(--awd-bg); }
 @container (max-width: 300px) { .mode-options, .suspect-item { flex-direction: column; align-items: stretch; } }
+@container (max-width: 300px) { .mapping-section .actions-row { flex-direction: column; align-items: stretch; } }
 @container (max-width: 240px) { .settings-toggle { flex-wrap: wrap; } }
 @media (pointer: coarse) { .mini-btn, .workdeck-btn, .settings-toggle, .strategy-item { min-height: var(--awd-control-height-touch); } }
 @media (prefers-reduced-motion: reduce) { .mini-btn, .workdeck-btn { transition: none; } }

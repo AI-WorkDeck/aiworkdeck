@@ -97,6 +97,18 @@ public class ProjectFile {
     public void setSensitiveRecoveryFileId(Long id) { this.sensitiveRecoveryFileId = id; }
 
     /**
+     * Server-registered project de-identification mapping (dev-board#1897). Only files the server
+     * created and flagged count as the mapping; a planted file with the same content prefix does not.
+     */
+    @Column
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean sensitiveMapping;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public Boolean getSensitiveMapping() { return sensitiveMapping; }
+    public void setSensitiveMapping(Boolean value) { this.sensitiveMapping = value; }
+
+    /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）
      * 例如：project_1_doc_1_v1234567890
      */

@@ -510,6 +510,8 @@ uni 依赖换桩；SSR 合并 class 的顺序不固定，按「含有这个类�
   <b>按次</b>；PDF 每页一次）。所以「这份文件花没花钱」的唯一判据是它被调了几次——
   带文字层的 PDF 自 dev-board#800 起一次都不调（判据 `service/file/PdfTextLayer.isUsable`），
   测试里用 `verify(ocr, never()).recognizeGeneral(...)` 断言的就是这件事。
+  **AI 路径同样受「扫描件识别」设置约束（dev-board#1901）**：上传前过 `service/ocr/OcrCloudConsent`，
+  非「允许云端识别并计费」即跳过并说明，详见 `.claude/agents/ai-chat.md`「读取类工具的 OCR 路由」。
   页数上限 `ai.context.ocr-max-pdf-pages`（默认 20）**只约束 OCR 路径**，文字层整篇抽取不设限；
   触发时正文末尾会明写「仅识别前 N 页」。抽取结果按 fileId + 物理文件 mtime/size
   落库缓存（`project_file_text_cache`），同一份扫描件跨重启只识别一次。

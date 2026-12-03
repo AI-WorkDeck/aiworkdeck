@@ -167,11 +167,11 @@ class SensitiveRecoveryTest {
             }
         }
         var result = service.processFile(source.toString(), options());
-        var masked = new com.checkba.service.sensitive.SensitiveDocx(Path.of(result.path())).texts();
+        var masked = new com.checkba.service.sensitive.SensitiveOoxml(Path.of(result.path())).texts();
         assertTrue(masked.stream().anyMatch(t -> t.equals("BODY")));
         assertFalse(String.join("", masked).contains("13800001111"));
         var restored = service.restoreFile(result.path(), result.recoveryKit(), password);
-        assertTrue(String.join("", new com.checkba.service.sensitive.SensitiveDocx(Path.of(restored.path())).texts()).contains("电话13800001111"));
+        assertTrue(String.join("", new com.checkba.service.sensitive.SensitiveOoxml(Path.of(restored.path())).texts()).contains("电话13800001111"));
     }
 
     @Test
