@@ -400,6 +400,8 @@ public class AgentOrchestrator {
         final RunBudget budget = new RunBudget();
         // 法源不可用收口（gap P8）：法宝回不可用标记后，网页替代查询封顶 + 收尾一次「未核实」提醒
         final LawSourceDownPolicy lawSource = new LawSourceDownPolicy();
+        // 企业数据问答（dev-board#1922）：企查查优先、算式复核、覆盖不全不给否定结论
+        final EnterpriseFiguresPolicy figures = new EnterpriseFiguresPolicy();
         boolean lawSourceFirstAllowed;
         // 多处修改收尾时系统代做的写后核对（gap P5），每轮最多一次，干净时对用户不可见
         final PostWriteCheck writeCheck = new PostWriteCheck();
@@ -1601,6 +1603,17 @@ public class AgentOrchestrator {
             return blocked;
         }
 
+        // 企业信息类问题：企查查已下发却先上网查，拦第一次并指回企查查（dev-board#1922）
+        String companyDataFirst = guard == null ? null
+                : guard.figures.admit(toolName, guard.userMessage, guard.roundOffered);
+        if (companyDataFirst != null) {
+            log.info("[CompanyData] 企查查优先，阻止执行 {}（conv={}）", toolName, conversationId);
+            ToolRegistry.ToolResult blocked = new ToolRegistry.ToolResult(
+                    companyDataFirst, toolRegistry.resolve(toolName).orElse(null), true);
+            guard.noteToolResult(toolName, blocked.success());
+            return blocked;
+        }
+
         // 工具回写「这次展示了哪些类目」的通道（dev-board#1065，list_tools 的 query / names 用）
         java.util.Set<String> disclosedCategories = java.util.concurrent.ConcurrentHashMap.newKeySet();
         com.checkba.service.ai.tools.ToolContext ctx =
@@ -1673,6 +1686,7 @@ public class AgentOrchestrator {
         // 法源不可用态（gap P8）：任何工具输出带法宝不可用标记即进入；放行的替代查询附「第几次 / 须标未核实」
         if (guard != null) {
             guard.lawSource.noteResult(result.success() ? toolName : null, result.output());
+            guard.figures.noteResult(toolName, result.success(), result.output());
             String lookupNotice = guard.lawSource.lookupNotice(toolName);
             if (lookupNotice != null) {
                 result = new ToolRegistry.ToolResult(result.output() + "\n\n" + lookupNotice,
@@ -3817,6 +3831,22 @@ public class AgentOrchestrator {
                 }
             }
 
+            // 3.55 算式复核与否定结论（dev-board#1922，原生与 XML 共用收尾点）：算式结果与代码复算不一致、
+            // 或股权问题在覆盖不全时答了「0% / 未持有」，隐形提醒一轮，每轮最多一次
+            if (!summaryOnly) {
+                String figuresReminder = guard.figures.finalAnswerReminder(content, guard.userMessage);
+                if (figuresReminder != null) {
+                    log.warn("[Figures] final answer failed the arithmetic/coverage check in {}, injecting one corrective round",
+                            conversationId);
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(figuresReminder));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
             // 3.6 写后核对（gap P5，原生与 XML 共用收尾点）：多处/结构性修改后模型没回读就收尾时，
             // 系统读一遍改动处做三项机械核对；干净照常收尾，有问题隐形提醒一次后续跑
             if (!summaryOnly && postWriteReminder(guard, conversationId, executionLog, content, messages)) {
@@ -3842,6 +3872,12 @@ public class AgentOrchestrator {
 
             // 3.7 纠正后仍是口头完成（office-tier1）：如实补一句「没改成」，不再追问
             if (!summaryOnly) {
+                // 更正轮之后算式仍不一致（dev-board#1922）：把代码复算结果如实附上
+                String figuresNotice = guard.figures.finalNotice(content);
+                if (figuresNotice != null) {
+                    sendTextDelta(guard, figuresNotice);
+                    content = content + figuresNotice;
+                }
                 String notice = falseClaimNotice(guard, content, toolRegistry::hasTool);
                 if (notice != null) {
                     log.warn("Answer still claims an edit after the corrective round in {}, appending an honest notice", conversationId);
