@@ -42,8 +42,10 @@ public class VaultSyncService {
     static final long POLL_SECONDS = 30;
     static final long DEBOUNCE_MILLIS = 2000;
     private static final int MAX_CONFLICTS_SHOWN = 20;
+    /** 账户站点还没有 vault 同步接口（404/405/501）：不当错误，30 分钟后再探一次。 */
+    static final long UNAVAILABLE_RETRY_MILLIS = 30 * 60 * 1000L;
 
-    /** 前端显示的同步状态。state：off / signed_out / no_access / paused / syncing / idle / offline / error。 */
+    /** 前端显示的同步状态。state：off / signed_out / no_access / unavailable / paused / syncing / idle / offline / error。 */
     public record Status(String state, String vaultId, String role, long lastSyncAt, int pulled, int pushed,
                          List<String> conflicts, List<VaultSyncEngine.Problem> problems, List<VaultSyncApi.Lock> locks,
                          boolean paused, long usedBytes, long quotaBytes) {}
@@ -64,6 +66,7 @@ public class VaultSyncService {
     private final List<String> recentConflicts = java.util.Collections.synchronizedList(new ArrayList<>());
     private volatile long usedBytes;
     private volatile long quotaBytes;
+    private volatile long unavailableUntil;
     private VaultSyncApi apiOverride;
 
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -193,31 +196,50 @@ public class VaultSyncService {
 
     void runOnce(boolean manual) {
         synchronized (lock) {
+            String before = state;
+            boolean quiet = false;
             try {
                 prepare();
                 if (engine == null) return;
                 if (engine.state().data().paused && !manual) return;
-                state = "syncing";
+                // 站点还没有同步接口：退避期内的定时/改动触发什么也不做，不刷状态、不写日志
+                if ("unavailable".equals(state) && !manual && System.currentTimeMillis() < unavailableUntil) {
+                    quiet = true;
+                    return;
+                }
+                if (!"unavailable".equals(state)) state = "syncing";
             } catch (IOException e) {
                 state = "error";
                 return;
             } finally {
-                publish();
+                if (!quiet) publish();
             }
             try {
-                refreshRole();
+                try {
+                    refreshRole();
+                } catch (VaultSyncApi.ApiException e) {
+                    if (e.status() != 404 && e.status() != 405 && e.status() != 501) throw e;
+                    // 账户站点未部署 vault 同步（旧版官网）：本机知识库照常可用，界面显示「仅存于本机」
+                    state = "unavailable";
+                    unavailableUntil = System.currentTimeMillis() + UNAVAILABLE_RETRY_MILLIS;
+                    if (!"unavailable".equals(before)) log.info("vault sync not available on the account server (HTTP {}); retrying in 30 min", e.status());
+                    return;
+                }
+                unavailableUntil = 0;
                 record(engine.sync());
             } catch (VaultSyncApi.OfflineException e) {
                 state = "offline";
             } catch (VaultSyncApi.ApiException e) {
                 state = e.status() == 401 || e.status() == 403 ? (e.status() == 401 ? "signed_out" : "no_access") : "error";
-                log.info("vault sync stopped: {} {}", e.status(), e.code());
+                if (!state.equals(before)) log.info("vault sync stopped: {} {}", e.status(), e.code());
             } catch (IOException | RuntimeException e) {
                 state = "error";
-                log.warn("vault sync failed", e);
+                if (!"error".equals(before)) log.warn("vault sync failed", e);
+                else log.debug("vault sync failed again: {}", e.toString());
+            } finally {
+                publish();
             }
         }
-        publish();
     }
 
     private void record(VaultSyncEngine.Report r) {
@@ -270,6 +292,7 @@ public class VaultSyncService {
         engine = new VaultSyncEngine(api(), scope, root, st, false, Clock.systemDefaultZone());
         engineKey = key;
         state = st.data().paused ? "paused" : "idle";
+        unavailableUntil = 0;
         lastReport = null;
         recentConflicts.clear();
     }

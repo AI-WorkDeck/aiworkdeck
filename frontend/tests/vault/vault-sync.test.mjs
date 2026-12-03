@@ -13,6 +13,9 @@ test('sync state labels and activity', () => {
   assert.equal(syncActive({ state: 'paused' }), true)
   assert.equal(syncActive({ state: 'signed_out' }), false)
   assert.equal(syncActive({ state: 'off' }), false)
+  // server without vault sync (website not deployed yet): neutral "stored on this computer only", no controls
+  assert.equal(syncStateKey({ state: 'unavailable' }), 'vault.syncOff')
+  assert.equal(syncActive({ state: 'unavailable' }), false)
 })
 
 test('locks apply to the folder and everything below, case-insensitively', () => {

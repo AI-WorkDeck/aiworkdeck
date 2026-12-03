@@ -6,6 +6,8 @@ const STATE_KEYS = {
   off: 'vault.syncOff',
   signed_out: 'vault.syncSignedOut',
   no_access: 'vault.syncNoAccess',
+  // 账户站点还没有同步接口：不是错误，界面与个人 vault 一样显示「仅存于本机」
+  unavailable: 'vault.syncOff',
   paused: 'vault.syncPaused',
   syncing: 'vault.syncSyncing',
   idle: 'vault.syncIdle',
@@ -19,7 +21,7 @@ export function syncStateKey(status) {
 
 /** 同步对这个 vault 生效吗（个人 vault、未登录时不显示暂停/历史等控件）。 */
 export function syncActive(status) {
-  return !!status && !['off', 'signed_out', 'no_access'].includes(status.state)
+  return !!status && !['off', 'signed_out', 'no_access', 'unavailable'].includes(status.state)
 }
 
 /** 路径所在的锁定文件夹（大小写不敏感，与服务器 pathKey 一致）；不在锁内返回 null。 */

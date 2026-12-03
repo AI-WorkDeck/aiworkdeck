@@ -85,6 +85,10 @@ final class FakeVaultServer {
         final String member;
         final boolean admin;
         boolean offline;
+        /** 账户站点还没部署 vault 同步：每个接口都是 404（Next 的 HTML 404 页）。 */
+        boolean notDeployed;
+        /** 上传进行中执行一次（模拟上传期间 Obsidian 又存了一次）。 */
+        Runnable duringNextPut;
         /** 下一次写操作服务器照常执行，但回包丢失（模拟写成功后断网），用于验证幂等重试。 */
         boolean loseNextReply;
 
@@ -95,6 +99,7 @@ final class FakeVaultServer {
 
         private void net() {
             if (offline) throw new OfflineException("offline");
+            if (notDeployed) throw new ApiException(404, "error", null, null);
         }
 
         @SuppressWarnings("unchecked")
@@ -191,6 +196,9 @@ final class FakeVaultServer {
 
         @Override
         public WriteResult putFile(String vaultId, String path, String content, long base, String key) {
+            Runnable during = duringNextPut;
+            duringNextPut = null;
+            if (during != null) during.run();
             return put(path, content.getBytes(StandardCharsets.UTF_8), base, key);
         }
 

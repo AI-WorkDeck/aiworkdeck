@@ -198,8 +198,8 @@ public final class VaultSyncEngine {
             return;
         }
         if (e != null && !target.equals(localPath)) {
-            // 对方改了名：本地文件跟着挪
-            if (exists(target)) {
+            // 对方改了名：本地文件跟着挪（只改大小写时，大小写不敏感的卷上 target 就是这份文件本身，不能当占位者挪开）
+            if (exists(target) && !(exists(localPath) && Files.isSameFile(abs(target), abs(localPath)))) {
                 String copy = moveAside(target);
                 conflicts.add(copy);
             }
@@ -312,7 +312,7 @@ public final class VaultSyncEngine {
             if (e != null && unchanged(p, e)) continue;
             String hash = localHash(p);
             if (e != null && hash.equals(e.hash())) {
-                files.put(p, e.withStat(local.get(p).size(), mtime(p)));
+                files.put(p, e.withStat(local.get(p).size(), local.get(p).lastModifiedTime().toMillis()));
                 continue;
             }
             if (!pushable(p)) continue;
@@ -368,6 +368,10 @@ public final class VaultSyncEngine {
     /** 推一个本地文件；revision_conflict 时合并后最多重试一次。 */
     private void putLocal(String p, long base, String hash, boolean retry) throws IOException {
         String sig = "put:" + p + ":" + base + ":" + hash;
+        // 先取 stat 再读内容：上传期间 Obsidian 又存了一次时，记下的是旧 stat，下一轮能看出变化；
+        // 上传后再取会把新 stat 配给旧哈希，这次修改就再也推不上去
+        long sizeBefore = Files.size(abs(p));
+        long mtimeBefore = mtime(p);
         try {
             VaultSyncApi.WriteResult w;
             String text = null;
@@ -381,7 +385,7 @@ public final class VaultSyncEngine {
             VaultSyncApi.Rev head = w.head();
             if (text != null) state.putBase(head.hash(), text);
             state.files().put(p, new VaultSyncState.Entry(head.fileId(), head.id(), head.hash(), head.kind(),
-                    Files.size(abs(p)), mtime(p), head.path()));
+                    sizeBefore, mtimeBefore, head.path()));
             if (!w.unchanged()) pushed++;
         } catch (VaultSyncApi.ApiException ex) {
             state.clearKey(sig);
@@ -533,7 +537,20 @@ public final class VaultSyncEngine {
     private void move(String from, String to) throws IOException {
         Path dst = abs(to);
         Files.createDirectories(dst.getParent());
-        Files.move(abs(from), dst);
+        Path src = abs(from);
+        if (!from.equals(to) && Files.exists(dst, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(src, dst)) {
+            // 只改大小写：大小写不敏感的卷上直接 move 什么也不做（同一文件），经临时名两步改
+            Path tmp = src.resolveSibling("." + src.getFileName() + ".awd-sync-" + java.util.UUID.randomUUID());
+            Files.move(src, tmp);
+            try {
+                Files.move(tmp, dst);
+            } catch (IOException e) {
+                Files.move(tmp, src);
+                throw e;
+            }
+            return;
+        }
+        Files.move(src, dst);
     }
 
     private void trash(String p) throws IOException {

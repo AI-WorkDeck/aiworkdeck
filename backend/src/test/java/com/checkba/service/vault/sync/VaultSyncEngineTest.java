@@ -65,6 +65,44 @@ class VaultSyncEngineTest {
     }
 
     @Test
+    void anEditSavedWhileItsPreviousVersionUploadsIsStillPushed() throws Exception {
+        Member a = new Member("a", false);
+        a.write("Memo.md", "v1\n");
+        a.sync();
+        a.write("Memo.md", "v2\n");
+        a.api.duringNextPut = () -> {
+            try {
+                a.write("Memo.md", "v3 saved during upload\n");
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+        a.sync();
+        assertEquals("v2\n", server.content("Memo.md"));
+        a.sync();
+        assertEquals("v3 saved during upload\n", server.content("Memo.md"));
+    }
+
+    @Test
+    void aCaseOnlyRenameByAnotherMemberRenamesTheLocalFileWithoutConflictCopies() throws Exception {
+        Member a = new Member("a", false);
+        a.write("note.md", "text\n");
+        a.sync();
+        Member b = new Member("b", false);
+        b.sync();
+        Path tmpName = a.root.resolve("tmp-rename");
+        Files.move(a.root.resolve("note.md"), tmpName);
+        Files.move(tmpName, a.root.resolve("Note.md"));
+        a.sync();
+        assertEquals(List.of("Note.md"), server.livePaths());
+        VaultSyncEngine.Report r = b.sync();
+        assertTrue(r.conflictCopies().isEmpty(), r.conflictCopies().toString());
+        assertEquals(List.of("Note.md"), b.files());
+        b.sync();
+        assertEquals(List.of("Note.md"), server.livePaths());
+    }
+
+    @Test
     void firstSyncOfExistingFoldersLosesNothing() throws Exception {
         Member a = new Member("a", false);
         a.write("Shared.md", "remote version\n");

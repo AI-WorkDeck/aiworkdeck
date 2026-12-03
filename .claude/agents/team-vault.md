@@ -45,7 +45,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | `service/vault/sync/VaultSyncApi.java` / `HttpVaultSyncApi.java` | 官网 `/api/account/vault/*`（协议见官网仓 `docs/vault-sync.md`，protocol 1）。复用账户连接（官网地址 + awdk_ Key），HTTP/1.1；网络失败/5xx/429 = 离线。**写操作回包是 `{revision, unchanged}`**（`written()`），不是裸修订 |
 | `sync/VaultSyncEngine.java` | 一轮：首次同步（tree 对齐，两边不同 → 本地另存冲突副本）→ 识别本地改名 → 拉（changes 游标）→ 推（改名/更新/新建/删除，各带 baseRevision 与持久化幂等键）。409 → Markdown 三方合并（JGit，同一处冲突则保留对方 + 本地冲突副本）/ 二进制冲突副本；423 → problems；删 vs 改保留改；锁定文件夹里本地删的文件取回 |
 | `sync/VaultSyncState.java` | `<user.home>/.aiworkdeck/vault-sync/<sha(vaultId)[0:16]>/state.json` + `bases/<hash>`（合并基底）。vault 位置或账户变了就重新首次同步（不丢文件） |
-| `sync/VaultSyncService.java` | 只同步 `team:<id>`（= 服务器 vaultId）；本地变化防抖 2 s、每 30 s 拉一次、手动「立即同步」；暂停写进状态；退出登录 = 立刻 `signed_out`、本地文件保留；把「对我只读」交给 `VaultService.setLockGuard`（写接口回 `folder_locked`，笔记 `readOnlyReason=folder_locked`） |
+| `sync/VaultSyncService.java` | 只同步 `team:<id>`（= 服务器 vaultId）；本地变化防抖 2 s、每 30 s 拉一次、手动「立即同步」；暂停写进状态；退出登录 = 立刻 `signed_out`、本地文件保留；账户站点没有同步接口（`vaults` 回 404/405/501，官网未部署时）= `unavailable`，界面同个人 vault 显示「仅存于本机」、隐藏同步控件，只记一行日志、30 分钟后（或手动同步、换账户）再探；把「对我只读」交给 `VaultService.setLockGuard`（写接口回 `folder_locked`，笔记 `readOnlyReason=folder_locked`） |
 | `sync/VaultMemoryGateway.java` | `@Primary` 的 `MemoryOrganizationGateway`：团队 vault 已在本机完成首次同步时，团队记忆 = `<vault>/AI Memory/`（本地读写、由同步推送）；律所记忆与未同步时走官网记忆接口 |
 | REST | `/api/vault/sync/{status,now,pause,history,revert,lock}` |
 | 前端 | `VaultWorkspace` 同步状态行（暂停/立即同步）、冲突与问题列表、锁图标与管理员锁定开关、「历史」页签（恢复到此版本）；纯函数 `components/vault/vaultSync.js` |

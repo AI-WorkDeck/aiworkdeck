@@ -95,6 +95,26 @@ class VaultSyncServiceTest {
     }
 
     @Test
+    void serverWithoutVaultSyncIsQuietlyUnavailableNotAnError() throws Exception {
+        FakeVaultServer.Client me = server.client("me", false);
+        me.notDeployed = true;
+        sync.setApiForTest(me);
+        vault.create("Draft.md", "x", false);
+        assertEquals("unavailable", sync.syncNow().state());
+        // 退避期内定时/改动触发不再请求服务器
+        me.notDeployed = false;
+        sync.runOnce(false);
+        assertEquals("unavailable", sync.status().state());
+        assertTrue(server.livePaths().isEmpty());
+        // 本机知识库照常读写，团队记忆仍走原来的官网接口（本地 vault 未完成首次同步）
+        assertNull(sync.localVault());
+        vault.write("Draft.md", "y", vault.read("Draft.md").revision());
+        // 手动「立即同步」或退避到期后，站点部署了就恢复正常同步
+        assertEquals("idle", sync.syncNow().state());
+        assertEquals(List.of("Draft.md"), server.livePaths());
+    }
+
+    @Test
     void lockedFolderIsReadOnlyInTheLocalVault() throws Exception {
         FakeVaultServer.Client admin = server.client("admin", true);
         admin.putFile(FakeVaultServer.VAULT, "Clients/Acme.md", "v1\n", 0, "k1");
