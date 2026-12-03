@@ -230,6 +230,36 @@ class VaultServiceTest {
     }
 
     @Test
+    void writeHasTheSameSizeAndNameLimitsAsCreate() throws Exception {
+        Path r = root();
+        VaultService.NoteView v = service.read(service.create("Big.md", "small", false).path());
+        String big = "x".repeat((int) VaultService.MAX_NOTE_BYTES + 1);
+        // 超限的保存会让这篇再也打不开：拒绝，磁盘内容不变
+        VaultService.VaultException e = assertThrows(VaultService.VaultException.class,
+                () -> service.write("Big.md", big, v.revision()));
+        assertEquals("too_large", e.code());
+        assertEquals("small", Files.readString(r.resolve("Big.md")));
+        // 经 PUT 新建的笔记同样不能用打断 Obsidian 链接的名字
+        e = assertThrows(VaultService.VaultException.class, () -> service.write("a#b.md", "x", null));
+        assertEquals("invalid_name", e.code());
+        assertFalse(Files.exists(r.resolve("a#b.md")));
+    }
+
+    @Test
+    void caseSensitiveVolumeWritesTheNoteItWasAskedFor() throws Exception {
+        Path r = root();
+        Files.writeString(r.resolve("Note.md"), "");
+        Files.writeString(r.resolve("note.md"), "");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.list(r).filter(p -> p.getFileName().toString().endsWith(".md")).count() == 2,
+                "case-insensitive file system");
+        service.tree();
+        service.write("note.md", "mine", service.read("note.md").revision());
+        assertEquals("mine", Files.readString(r.resolve("note.md")));
+        assertEquals("", Files.readString(r.resolve("Note.md")));
+    }
+
+    @Test
     void writeRefusesNonMarkdownAndCreateRefusesExisting() throws Exception {
         root();
         service.create("a.md", "", false);

@@ -375,8 +375,11 @@ public class VaultService {
                 if (!u.valid()) throw new VaultException("not_utf8", "note is not UTF-8; refusing to re-encode it");
                 bom = u.bom();
             }
+            if (!exists && !VaultPaths.isValidName(VaultLinkIndex.baseName(rel))) throw new VaultException("invalid_name", "bad name");
             String text = content == null ? "" : content;
             byte[] bytes = Utf8.encode(text, bom);
+            // 与 create/read 同一上限：写进去就再也打不开的笔记不让写
+            if (bytes.length > MAX_NOTE_BYTES) throw new VaultException("too_large", "note too large");
             atomicWrite(abs, bytes);
             index.put(rel, text);
             treeCache = null;
@@ -465,7 +468,13 @@ public class VaultService {
             if (caseOnly) {
                 Path tmp = src.resolveSibling("." + src.getFileName() + ".awd-rename-" + UUID.randomUUID());
                 Files.move(src, tmp);
-                Files.move(tmp, dst);
+                try {
+                    Files.move(tmp, dst);
+                } catch (IOException e) {
+                    // 第二步失败时把笔记放回原名：点开头的临时名在树、索引与监听里都看不见
+                    Files.move(tmp, src);
+                    throw e;
+                }
             } else {
                 Files.move(src, dst);
             }
@@ -837,6 +846,8 @@ public class VaultService {
 
     /** 索引里已有只差大小写的文件时，用它的真实名字（大小写不敏感的文件系统上是同一个文件）。 */
     private String canonical(String rel) {
+        // 大小写敏感的卷上 Note.md 与 note.md 是两篇：自己在索引里就用自己，不能写进另一篇
+        if (index.note(rel) != null) return rel;
         String v = index.caseVariant(rel);
         return v != null ? v : rel;
     }
