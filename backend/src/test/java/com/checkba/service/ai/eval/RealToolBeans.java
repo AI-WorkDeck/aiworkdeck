@@ -158,6 +158,7 @@ final class RealToolBeans {
                 TagTools.class,
                 TaskTools.class,
                 com.checkba.service.ai.tools.DeadlineTools.class,
+                com.checkba.service.ai.tools.CalculatorTools.class,
                 TencentMeetingTools.class,
                 TemplateTools.class,
                 WebTools.class,

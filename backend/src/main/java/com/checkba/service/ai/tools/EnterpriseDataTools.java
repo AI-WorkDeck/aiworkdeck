@@ -116,12 +116,10 @@ public class EnterpriseDataTools implements AgentToolComponent {
     static final int PENETRATION_MAX_DEPTH = 5;
 
     @ToolMeta(displayName = "股权穿透计算", category = "data", access = ToolMeta.Access.READ)
-    @Tool("Equity penetration (股权穿透): compute what percentage of a Chinese target company a person or company holds "
-            + "directly and indirectly. Recursively looks up every shareholder of the target in the company registry, "
-            + "multiplies the shareholding ratios along each path and sums all paths, and reports coverage (how much of the "
-            + "target's equity was traced to the end). Optionally multiplies the result by a valuation. Use this instead of "
-            + "querying shareholders one by one and multiplying by hand. Quote its numbers as given; when coverage is "
-            + "incomplete, never answer 0% or 'holds nothing'.")
+    @Tool("穿透计算某人或某公司直接、间接持有目标公司的股权比例（股权穿透），可按估值换算持股价值。\n"
+            + "何时用：用户问谁在某公司间接持股多少、逐层穿透、实际控制、持股价值。用它，不要逐个 qichacha_query 再心算。\n"
+            + "做法：从目标公司起查全部股东并逐层向上，沿每条路径把比例相乘、命中路径相加，报告覆盖率（多少股权已穿透到底）。\n"
+            + "转述时原样引用它的数字；覆盖不完整时不得回答 0% 或「未持有」，要说明已查范围。\n")
     public String qichacha_equity_penetration(
             @P("目标公司全称或统一社会信用代码（被持股的公司）") String targetCompany,
             @P("持有人姓名或公司全称（要算其持股比例的一方）") String holderName,

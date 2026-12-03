@@ -20,9 +20,9 @@ import java.math.MathContext;
 public class CalculatorTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "计算器", category = "math", access = ToolMeta.Access.READ)
-    @Tool("Exact calculator. Evaluates + - × ÷ and parentheses; numbers may carry %, ‰, 万, 亿 (e.g. "
-            + "\"2.7137% × 0.983%\", \"38亿 × 0.0348%\"). Use it for every percentage, ratio or amount you put in an "
-            + "answer instead of computing in your head.")
+    @Tool("精确计算算式结果（加减乘除与括号），数字可带 %、‰、万、亿，如 2.7137% × 0.983%、38亿 × 0.0348%。\n"
+            + "何时用：回答里要给出比例相乘、金额换算、合计等任何计算结果时，先用它算，不要心算。\n"
+            + "不用于：法定期限（用 deadline_compute）、需要循环或表格数据的计算（用 run_python）。")
     public String calculate(@P("算式，如 2.7137% × 0.983% 或 38亿 × 0.0348%") String expression) {
         log.info("Tool: calculate called expression='{}'", expression);
         BigDecimal v;

@@ -623,7 +623,8 @@ class ToolDisclosurePolicyTest {
         assertEquals(Set.of("enterprise-data"), TRIM.categoriesHintedBy("查一下甲方公司的工商信息"));
         assertEquals(Set.of("plugin"), TRIM.categoriesHintedBy("装一个插件"));
         assertEquals(Set.of("meeting"), TRIM.categoriesHintedBy("把昨天的录音整理一下"));
-        assertEquals(Set.of("python"), TRIM.categoriesHintedBy("用 Python 算一下违约金"));
+        assertEquals(Set.of("math", "python"), TRIM.categoriesHintedBy("用 Python 算一下违约金"),
+                "「算一下」同时放回计算器（dev-board#1922）");
         assertEquals(Set.of("spreadsheet"), TRIM.categoriesHintedBy("把这些数字填进 Excel"));
         assertEquals(Set.of("spreadsheet", "table"), TRIM.categoriesHintedBy("在合同末尾加一张表格"),
                 "「表格」分不清是文档内的表还是电子表格，两类都放回");
