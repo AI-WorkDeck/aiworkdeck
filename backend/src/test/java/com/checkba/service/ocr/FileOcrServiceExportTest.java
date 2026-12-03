@@ -98,6 +98,32 @@ class FileOcrServiceExportTest {
         verify(storage).save(eq("p/scan-识别版式.docx"), any());
     }
 
+    /** dev-board#1901 审查：版式 Word / 可搜索 PDF 也要把识别文字留给 AI，否则按说明右键识别后 AI 仍读不到。 */
+    @Test
+    void layoutOutputsAlsoFeedTheAiTextCache() throws Exception {
+        var cache = mock(com.checkba.service.file.ProjectFileTextCacheService.class);
+        var documentText = mock(com.checkba.service.DocumentTextService.class);
+        var stamp = new com.checkba.service.DocumentTextService.FileStamp(1L, 4L);
+        when(documentText.stampOf(any())).thenReturn(stamp);
+        service.setTextCache(cache, documentText);
+        prefer("cloud");
+        file(11L, "scan.png", png());
+        String raw = "{\"subImages\":[{\"blockInfo\":{\"blockDetails\":[{\"blockContent\":\"股权转让协议\"},{\"blockContent\":\"甲方同意转让\"}]}}]}";
+        when(exports.cloudPages(any(), any(), any())).thenReturn(List.of(raw));
+        when(exports.searchablePdfFromCloud(any(), any())).thenReturn(new byte[]{9});
+        service.run(7L, 11L, 1L, req(SEARCHABLE_PDF, null, null));
+        verify(cache).store(11L, stamp, com.checkba.model.entity.ProjectFileTextCache.SOURCE_OCR, "股权转让协议\n甲方同意转让");
+
+        prefer("ask");
+        when(exports.localReady()).thenReturn(true);
+        when(exports.local(any(), any(), eq(true))).thenReturn(local(true));
+        when(exports.layoutDocxFromLocal(any(), any())).thenReturn(new byte[]{1});
+        service.run(7L, 11L, 1L, req(LAYOUT_DOCX, null, null));
+        // 第二次（本地版式）也写了：两份都含这句，合计两次
+        verify(cache, org.mockito.Mockito.times(2)).store(eq(11L), eq(stamp), eq(com.checkba.model.entity.ProjectFileTextCache.SOURCE_OCR),
+                org.mockito.ArgumentMatchers.contains("甲方同意转让"));
+    }
+
     @Test
     void cloudSearchablePdfOfAnImageIsAPdf() throws Exception {
         prefer("cloud");

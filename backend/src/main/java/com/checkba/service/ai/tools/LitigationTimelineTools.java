@@ -171,6 +171,9 @@ public class LitigationTimelineTools implements AgentToolComponent {
                     // 音频/视频的正文是转写稿，message 本身就是可行动的下一步（dev-board#814）
                     unreadable.add(pf.getName() + "（" + e.getMessage() + "）");
                     continue;
+                } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
+                    unreadable.add(pf.getName() + "（未识别：" + e.getMessage() + "）");
+                    continue;
                 } catch (ProjectFileTextExtractor.OcrFailedException e) {
                     unreadable.add(pf.getName() + "（文字识别失败：" + e.getMessage() + "）");
                     continue;

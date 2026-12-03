@@ -39,4 +39,14 @@ class DdAiAssessmentTest {
         failure.withArray("checks").get(0).withObject("").put("fileId", 999).put("quote", "虚构文字");
         assertEquals("MANUAL_REQUIRED", DdAiService.validateReview(failure, Map.of(11L, "原文"), json).path("verdict").asText());
     }
+
+    /** dev-board#1901 审查：材料过长那一支也要带上扫描件识别设置的说明。 */
+    @Test void ocrConsentNoteSurvivesEveryManualBranch() {
+        String note = "「合同.jpg」因扫描件识别设置未识别";
+        for (boolean tooLong : new boolean[]{true, false}) {
+            String summary = DdAiService.manualSummary(tooLong, List.of("合同.jpg"), List.of(note));
+            assertTrue(summary.contains(note), tooLong + ": " + summary);
+        }
+        assertFalse(DdAiService.manualSummary(true, List.of(), List.of()).contains("\n"));
+    }
 }

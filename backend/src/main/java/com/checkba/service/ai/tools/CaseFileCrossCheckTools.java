@@ -57,7 +57,7 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
     @ToolMeta(displayName = "对照卷宗核对", category = "document")
     @Tool("【核对·对照卷宗必用】把当前文书与本项目卷宗里的其他材料逐份比对，找出日期、金额、名称、信用代码、账号不一致之处。"
             + "文书可以是起诉状、答辩状、代理词、合同等；金额含大写。"
-            + "图片与扫描件会自动做文字识别（识别结果有缓存，重复核对不重复识别）。"
+            + "图片与扫描件按用户的扫描件识别设置做文字识别（识别结果有缓存，重复核对不重复识别）；未识别的材料见回执 ocrConsentNote，如实转告用户。"
             + "确定性比对、不调模型：只有同一件事（共享同一笔金额/同一主体/同一账号等，且都在说转账或签订等同类事件）"
             + "里同类要素对不上才报，返回每处冲突的两边原文、证据文件名与位置。\n"
             + "何时用：用户说「对照卷宗核对」「和证据核对一下」「核对起诉状与证据」等时调用一次；不要自己逐份读材料来比。\n"
@@ -102,6 +102,7 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
         List<Source> sources = new ArrayList<>();
         List<String> checked = new ArrayList<>();
         List<Map<String, Object>> skipped = new ArrayList<>();
+        String ocrConsentNote = null;
         int considered = 0;
         for (ProjectFile f : files) {
             if (f.getId() == null || f.getId().equals(docId) || Boolean.TRUE.equals(f.getIsFolder())) continue;
@@ -122,13 +123,17 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
                 }
                 sources.add(new Source(f.getId(), f.getName(), CaseFileCrossCheck.evidenceSegments(text)));
                 checked.add(f.getName());
+            } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
+                // 一次核对可能有几十份图片：每份只记短原因，完整说明在回执里只放一次（dev-board#1901）
+                skipped.add(Map.of("file", f.getName(), "reason", "图片或扫描件，按用户的扫描件识别设置未做云端识别"));
+                if (ocrConsentNote == null) ocrConsentNote = e.getMessage();
             } catch (Exception e) {
                 skipped.add(Map.of("file", f.getName(), "reason", String.valueOf(e.getMessage())));
             }
         }
 
         List<Conflict> conflicts = CaseFileCrossCheck.compare(CaseFileCrossCheck.documentSegments(docText), sources);
-        return render(doc, checked, skipped, conflicts);
+        return render(doc, checked, skipped, ocrConsentNote, conflicts);
     }
 
     /** 平台档 OCR 按用户计费，显式带上用户身份（PlatformAiUserScope 不跟随线程）。 */
@@ -149,11 +154,13 @@ public class CaseFileCrossCheckTools implements AgentToolComponent {
         return text.length() > MAX_CHARS ? text.substring(0, MAX_CHARS) : text;
     }
 
-    static String render(ProjectFile doc, List<String> checked, List<Map<String, Object>> skipped, List<Conflict> conflicts) {
+    static String render(ProjectFile doc, List<String> checked, List<Map<String, Object>> skipped,
+                         String ocrConsentNote, List<Conflict> conflicts) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("document", Map.of("fileId", doc.getId(), "name", doc.getName()));
         out.put("checkedFiles", checked);
         if (!skipped.isEmpty()) out.put("skippedFiles", skipped);
+        if (ocrConsentNote != null) out.put("ocrConsentNote", ocrConsentNote);
         List<Map<String, Object>> items = new ArrayList<>();
         for (Conflict c : conflicts) {
             if (items.size() >= MAX_CONFLICTS) {

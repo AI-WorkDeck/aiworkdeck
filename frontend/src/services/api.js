@@ -5088,6 +5088,9 @@ export const getOcrRouting = () => request({ url: '/api/ocr/routing', method: 'G
 export const setOcrRouting = data => request({ url: '/api/ocr/routing', method: 'PUT', data })
 export const chooseOcrRouting = data => request({ url: '/api/ocr/routing/choice', method: 'POST', data })
 
+// AI 读取的云端识别确认卡（dev-board#1901）：choice = once / always / skip
+export const chooseOcrConsent = data => request({ url: '/api/ocr/consent/choice', method: 'POST', data })
+
 // Snapshot scope is held only in the originating UI task, so a late cancellation targets its account/server.
 export const cancelOcrRouting = (data, scope) => request({
   url: scope ? scope.baseUrl.replace(/\/$/, '') + '/api/ocr/routing/cancel' : '/api/ocr/routing/cancel',

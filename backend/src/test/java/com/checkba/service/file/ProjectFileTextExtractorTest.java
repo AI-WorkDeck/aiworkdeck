@@ -140,7 +140,7 @@ class ProjectFileTextExtractorTest {
         ProjectFile img = file(4L, "扫描件.jpg", "jpg", "projects/7/扫描件.jpg", 3L);
         when(ocr.isOcrSupported("扫描件.jpg")).thenReturn(true);
         when(fileService.getFileBytes(4L)).thenReturn(new byte[]{1, 2, 3});
-        when(ocr.extractTextWithOcr(any(File.class))).thenReturn("[System: OCR 识别失败: Credits 余额不足]");
+        when(ocr.extractTextWithOcr(any(File.class), any(), any())).thenReturn("[System: OCR 识别失败: Credits 余额不足]");
 
         assertThatThrownBy(() -> extractor.extractText(img))
                 .isInstanceOf(ProjectFileTextExtractor.OcrFailedException.class)
@@ -161,7 +161,7 @@ class ProjectFileTextExtractorTest {
         assertThatThrownBy(() -> extractor.extract(img))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("文字识别");
-        verify(ocr, never()).extractTextWithOcr(any(File.class));
+        verify(ocr, never()).extractTextWithOcr(any(File.class), any(), any());
         verifyNoInteractions(fileService);
     }
 
@@ -196,7 +196,7 @@ class ProjectFileTextExtractorTest {
         assertThatThrownBy(() -> extractor.extractBytes("卷宗/判决书.pdf", out.toByteArray()))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("文字识别");
-        verify(ocr, never()).extractTextWithOcr(any(File.class));
+        verify(ocr, never()).extractTextWithOcr(any(File.class), any(), any());
     }
 
     @Test
@@ -240,7 +240,7 @@ class ProjectFileTextExtractorTest {
                 .hasMessageContaining("转写");
         // 抽不出来不是因为「没试」：音频根本不该交给 Tika 或 OCR 走一趟
         verifyNoInteractions(storageFactory);
-        verify(ocr, never()).extractTextWithOcr(any(File.class));
+        verify(ocr, never()).extractTextWithOcr(any(File.class), any(), any());
         verifyNoInteractions(fileService);
     }
 

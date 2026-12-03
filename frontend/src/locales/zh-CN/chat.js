@@ -445,6 +445,15 @@ export default {
   viewFullContent: '查看完整内容',
   // ---- QuestionCard ----
   questionTitle: '需要你确认',
+  ocrConsentTitle: '需要云端识别文字',
+  ocrConsentDesc: '以下图片或扫描件要先做云端文字识别，AI 才能读取：',
+  ocrConsentMore: '等另外 {count} 个文件',
+  ocrConsentAllowOnce: '允许本次',
+  ocrConsentAlways: '始终允许云端识别',
+  ocrConsentSkip: '跳过这些文件',
+  ocrConsentSaving: '正在保存选择…',
+  ocrConsentContinuing: '已确认，当前回复结束后继续原任务…',
+  ocrConsentDismiss: '关闭',
   answeredBadge: '已回答',
   answerHint: '在下方输入框回答即可，AI 会接着这一问继续。',
   // ask_user 问题卡（dev-board#868）

@@ -113,6 +113,27 @@ class FileOcrServiceTest {
         verify(ocr, times(1)).recognizeGeneral(anyString());
     }
 
+    /** dev-board#1901：右键识别的结果按源文件存进 AI 文本缓存，AI 再读这份文件不再要同意、不再计费。 */
+    @Test void recognizedTextIsCachedForAiReadsOfTheSourceFile() throws Exception {
+        var cache = mock(com.checkba.service.file.ProjectFileTextCacheService.class);
+        var documentText = mock(com.checkba.service.DocumentTextService.class);
+        var stamp = new com.checkba.service.DocumentTextService.FileStamp(1L, 4L);
+        when(documentText.stampOf(any())).thenReturn(stamp);
+        service.setTextCache(cache, documentText);
+        file(11, "scan.png", png());
+        when(ocr.recognizeGeneral(anyString())).thenReturn(new OcrResult("银行流水 50,000.00", ""));
+        service.run(7L, 11L, 1L, req(FileOcrService.Output.TEXT, null, OcrRoutingService.VERSION));
+        verify(cache).store(11L, stamp, com.checkba.model.entity.ProjectFileTextCache.SOURCE_OCR, "银行流水 50,000.00");
+    }
+
+    @Test void textLayerPdfIsNotWrittenToTheCacheAsOcr() throws Exception {
+        var cache = mock(com.checkba.service.file.ProjectFileTextCacheService.class);
+        service.setTextCache(cache, mock(com.checkba.service.DocumentTextService.class));
+        file(11, "digital.pdf", pdf("This PDF has a perfectly usable text layer for reading"));
+        service.run(7L, 11L, 1L, req(FileOcrService.Output.TEXT, null, null));
+        verify(cache, never()).store(any(), any(), any(), any());
+    }
+
     @Test void rememberedCloudPreferenceNeedsNoPrompt() throws Exception {
         prefer("cloud");
         file(11, "scan.jpg", png());

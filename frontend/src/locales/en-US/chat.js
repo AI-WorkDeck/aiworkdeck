@@ -438,6 +438,15 @@ export default {
   viewFullContent: 'View Full Content',
   // ---- QuestionCard ----
   questionTitle: 'Confirmation Needed',
+  ocrConsentTitle: 'Cloud text recognition needed',
+  ocrConsentDesc: 'These images or scans need cloud OCR before the AI can read them:',
+  ocrConsentMore: 'and {count} more files',
+  ocrConsentAllowOnce: 'Allow once',
+  ocrConsentAlways: 'Always allow cloud OCR',
+  ocrConsentSkip: 'Skip these files',
+  ocrConsentSaving: 'Saving your choice…',
+  ocrConsentContinuing: 'Confirmed. The original task continues after the current reply…',
+  ocrConsentDismiss: 'Close',
   answeredBadge: 'Answered',
   answerHint: 'Reply in the input box below and the AI will continue from this question.',
   // ask_user question card (dev-board#868)

@@ -288,6 +288,7 @@ public class EditorBridgeService {
         generatedThisRun.remove(conversationId);
         componentWaits.remove(conversationId);
         ocrRouteWaits.remove(conversationId);
+        ocrConsentWaits.remove(conversationId);
     }
 
     /**
@@ -726,6 +727,22 @@ public class EditorBridgeService {
         if (conversationId == null) return;
         ocrRouteWaits.add(conversationId);
         sendClientAction("ocr_route_required", conversationId, fields);
+        componentWaits.add(conversationId);
+    }
+
+    private final java.util.Set<String> ocrConsentWaits = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    public boolean consumeOcrConsentWait(String conversationId) {
+        return conversationId != null && ocrConsentWaits.remove(conversationId);
+    }
+
+    /**
+     * AI 读取里有图片/扫描件等用户同意云端识别（dev-board#1901）：在对话里列出文件请用户选
+     * 允许本次 / 始终允许 / 跳过，本轮与「等组件」同一种收尾，选完由前端重发原消息。
+     */
+    public void sendOcrConsentRequiredAction(String conversationId, Map<String, Object> fields) {
+        if (conversationId == null || fields == null) return;
+        ocrConsentWaits.add(conversationId);
+        sendClientAction("ocr_consent_required", conversationId, fields);
         componentWaits.add(conversationId);
     }
 
