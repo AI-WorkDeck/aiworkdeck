@@ -544,6 +544,9 @@
               </text>
           </SettingsSection>
 
+          <!-- 团队 vault 位置（dev-board#1895，仅桌面端） -->
+          <VaultLocationSetting />
+
           <!-- 本机工作区（免登身份）。只在本机确实有一个以上账号时出现——
                绝大多数安装只有一个，摆一张永远只有一行的卡片是噪音。
                这里是选错工作区之后的补救入口：老安装的库里常有多个历史账号，
@@ -1145,6 +1148,7 @@ import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
+import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { matterTypeLabel } from '@/config/matterTypes.js'
 import { localizeSites } from '@/utils/siteNames.js'
@@ -1207,6 +1211,7 @@ export default {
   name: 'AdminPane',
   components: {
     DocGeneratorSetting,
+    VaultLocationSetting,
     OcrRoutingSettings,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,

@@ -1,0 +1,525 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<template>
+  <view class="vault-ws">
+    <view class="vault-side">
+      <view class="vault-side-head">
+        <text class="vault-title" :title="info ? info.path : ''">{{ vaultTitle }}</text>
+        <view class="vault-icon-btn" role="button" :title="$t('vault.newNote')" @tap="newNote('')">＋</view>
+        <view class="vault-icon-btn" role="button" :title="$t('vault.newFolder')" @tap="newFolder('')">⊞</view>
+        <view class="vault-icon-btn" role="button" :title="$t('vault.refresh')" @tap="reloadAll">↻</view>
+      </view>
+      <input
+        v-model="query"
+        class="vault-search"
+        :placeholder="$t('vault.searchPlaceholder')"
+        @input="onQueryInput"
+      />
+      <scroll-view scroll-y class="vault-tree">
+        <view v-if="loadError" class="vault-empty">
+          <text>{{ loadError }}</text>
+          <view class="vault-link-btn" role="button" @tap="reloadAll">{{ $t('vault.retry') }}</view>
+        </view>
+        <template v-else-if="query.trim()">
+          <view v-if="!searchHits.length" class="vault-empty">{{ searching ? $t('vault.searching') : $t('vault.noResults') }}</view>
+          <view v-for="hit in searchHits" :key="hit.path" class="vault-hit" @tap="openNote(hit.path)">
+            <text class="vault-hit-name">{{ hit.path }}</text>
+            <text v-if="hit.snippet" class="vault-hit-snip">{{ hit.snippet }}</text>
+          </view>
+        </template>
+        <template v-else>
+          <view v-if="!visibleRows.length && loaded" class="vault-empty">{{ $t('vault.emptyVault') }}</view>
+          <view
+            v-for="row in visibleRows"
+            :key="row.path"
+            class="vault-row"
+            :class="{ active: row.path === openPath, dir: row.dir }"
+            :style="{ paddingInlineStart: 8 + row.depth * 14 + 'px' }"
+            @tap="onRowTap(row)"
+          >
+            <text class="vault-row-icon">{{ row.dir ? (collapsed[row.path] ? '▸' : '▾') : (isNote(row.path) ? '·' : '▫') }}</text>
+            <text class="vault-row-name">{{ displayName(row) }}</text>
+            <view class="vault-row-actions">
+              <view v-if="row.dir" class="vault-row-act" role="button" :title="$t('vault.newNote')" @tap.stop="newNote(row.path)">＋</view>
+              <view class="vault-row-act" role="button" :title="$t('vault.rename')" @tap.stop="renameEntry(row)">✎</view>
+              <view class="vault-row-act" role="button" :title="$t('vault.delete')" @tap.stop="deleteEntry(row)">✕</view>
+            </view>
+          </view>
+        </template>
+      </scroll-view>
+      <view v-if="info && info.truncated" class="vault-foot vault-warn">
+        <text>{{ $t('vault.tooLarge') }}</text>
+      </view>
+      <view v-if="info" class="vault-foot" :title="info.path">
+        <text class="vault-foot-path">{{ info.path }}</text>
+      </view>
+    </view>
+
+    <view class="vault-main">
+      <view v-if="banner" class="vault-banner">
+        <text>{{ banner === 'conflict' ? $t('vault.conflictBanner') : $t('vault.deletedBanner') }}</text>
+        <view class="vault-link-btn" role="button" @tap="loadTheirs">{{ $t('vault.loadDisk') }}</view>
+        <view class="vault-link-btn" role="button" @tap="keepMine">{{ $t('vault.keepMine') }}</view>
+      </view>
+      <view v-if="readOnlyReason" class="vault-banner">
+        <text>{{ $t('vault.readOnlyNotUtf8') }}</text>
+      </view>
+      <PlainTextEditor
+        v-if="openPath && noteAdapter"
+        :key="editorKey"
+        :ref="setEditorRef"
+        :file="editorFile"
+        :vault="noteAdapter"
+      />
+      <view v-else class="vault-placeholder">
+        <text class="vault-placeholder-title">{{ $t('vault.placeholderTitle') }}</text>
+        <text class="vault-placeholder-text">{{ $t('vault.placeholderText') }}</text>
+        <view class="vault-link-btn" role="button" @tap="newNote('')">{{ $t('vault.newNote') }}</view>
+      </view>
+    </view>
+
+    <view class="vault-aside">
+      <text class="vault-aside-title">{{ $t('vault.backlinks') }}</text>
+      <view v-if="!openPath" class="vault-empty">{{ $t('vault.noNoteOpen') }}</view>
+      <view v-else-if="!backlinks.length" class="vault-empty">{{ $t('vault.noBacklinks') }}</view>
+      <view v-for="(b, i) in backlinks" :key="b.source + ':' + i" class="vault-hit" @tap="openNote(b.source)">
+        <text class="vault-hit-name">{{ b.source }}</text>
+        <text class="vault-hit-snip">{{ b.context }}</text>
+      </view>
+      <template v-if="unresolvedHere.length">
+        <text class="vault-aside-title">{{ $t('vault.unresolvedLinks') }}</text>
+        <view v-for="t in unresolvedHere" :key="t" class="vault-hit" :title="$t('vault.createFromLink')" @tap="openLink(t)">
+          <text class="vault-hit-name unresolved">{{ t }}</text>
+        </view>
+      </template>
+      <text class="vault-aside-hint">{{ $t('vault.linkHint') }}</text>
+    </view>
+  </view>
+</template>
+
+<script>
+import MarkdownIt from 'markdown-it'
+import PlainTextEditor from '@/components/PlainTextEditor.vue'
+import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { showDialog } from '@/utils/dialog.js'
+import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
+import {
+  getVaultInfo, getVaultTree, readVaultNote, writeVaultNote, createVaultEntry, renameVaultEntry,
+  deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
+  subscribeVaultEvents,
+} from '@/services/api.js'
+import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
+import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
+
+export default {
+  name: 'VaultWorkspace',
+  components: { PlainTextEditor },
+  // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
+  inject: { registerVaultEditor: { default: null } },
+  props: {
+    // 从外部（存入 vault 后「打开」）要求打开的笔记；变化即打开
+    navigationTarget: { type: Object, default: null },
+  },
+  data() {
+    return {
+      info: null,
+      entries: [],
+      loaded: false,
+      loadError: '',
+      collapsed: {},
+      query: '',
+      searching: false,
+      searchHits: [],
+      openPath: '',
+      editorKey: 0,
+      noteAdapter: null,
+      readOnlyReason: null,
+      noteLinks: [],
+      backlinks: [],
+      banner: '',
+    }
+  },
+  computed: {
+    vaultTitle() {
+      if (!this.info) return this.$t('vault.title')
+      return this.info.scope === 'personal' ? this.$t('vault.personalVault') : (this.info.scopeName || this.$t('vault.teamVault'))
+    },
+    visibleRows() {
+      return buildVaultRows(this.entries, this.collapsed)
+    },
+    editorFile() {
+      return { id: null, name: this.openPath, fileType: 'md' }
+    },
+    unresolvedHere() {
+      return [...new Set(this.noteLinks.filter((l) => !l.resolved).map((l) => l.target))]
+    },
+  },
+  watch: {
+    navigationTarget(v) {
+      if (v && v.path) this.openNote(v.path)
+    },
+  },
+  created() {
+    // 每篇笔记一个适配器（makeAdapter），这里只建共用的编辑器扩展与预览渲染
+    const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+    md.use(wikiLinkPlugin, { rawUrl: (target) => this.embedUrl(target) })
+    this._embedCache = {}
+    this._editor = null
+    this._extras = {
+      extensions: vaultEditorExtensions({
+        suggest: (q) => suggestVaultLinks(q),
+        open: (target) => this.openLink(target),
+      }),
+      renderPreview: (text) => md.render(text),
+      onPreviewClick: (event) => {
+        const a = event.target && event.target.closest ? event.target.closest('a.vault-link') : null
+        if (!a) return false
+        event.preventDefault()
+        this.openLink(a.getAttribute('data-vault-target') || '')
+        return true
+      },
+    }
+  },
+  async mounted() {
+    await this.reloadAll(true)
+    this._unsubscribe = subscribeVaultEvents((event, data) => this.onVaultEvent(event, data))
+    if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
+  },
+  beforeUnmount() {
+    if (this.registerVaultEditor) this.registerVaultEditor(null)
+    if (this._unsubscribe) this._unsubscribe()
+    clearTimeout(this._searchTimer)
+    clearTimeout(this._treeTimer)
+  },
+  methods: {
+    isNote(path) {
+      return /\.md$/i.test(path)
+    },
+    displayName(row) {
+      return row.dir ? row.name : row.name.replace(/\.md$/i, '')
+    },
+    errText(e) {
+      return vaultErrorText(e, this.$t)
+    },
+    toast(e) {
+      uni.showToast({ title: this.errText(e), icon: 'none' })
+    },
+
+    async reloadAll(refreshTeam = false) {
+      this.loadError = ''
+      try {
+        this.info = await getVaultInfo(refreshTeam === true)
+        this.entries = (await getVaultTree()) || []
+        this.loaded = true
+      } catch (e) {
+        this.loadError = this.errText(e)
+      }
+    },
+    async refreshTree() {
+      try {
+        this.entries = (await getVaultTree()) || []
+        // 运行中越过文件数上限时「知识库过大」要跟着出现
+        this.info = await getVaultInfo(false)
+      } catch (_) { /* 下次事件再试 */ }
+    },
+
+    onRowTap(row) {
+      if (row.dir) {
+        this.collapsed = { ...this.collapsed, [row.path]: !this.collapsed[row.path] }
+      } else if (this.isNote(row.path)) {
+        this.openNote(row.path)
+      }
+    },
+
+    setEditorRef(el) {
+      this._editor = el || null
+      if (this.registerVaultEditor) this.registerVaultEditor(this._editor)
+    },
+
+    makeAdapter(path) {
+      return createVaultNoteAdapter(path, {
+        read: readVaultNote,
+        write: writeVaultNote,
+        onLoaded: (p, note) => {
+          if (p !== this.openPath) return
+          this.noteLinks = note.links || []
+          this.readOnlyReason = note.readOnlyReason || null
+        },
+        onConflict: (p, e) => {
+          if (p === this.openPath) this.banner = e.data && e.data.exists === false ? 'deleted' : 'conflict'
+        },
+      }, this._extras)
+    },
+
+    async openNote(path) {
+      if (!path) return
+      if (path === this.openPath) return
+      // 先让当前编辑器把它自己那篇存完（适配器绑定了自己的路径与版本，不会写进下一篇）
+      // 存不进去（冲突、被别处删掉、断网）就留在这篇：切走会让提示条消失、卸载兜底保存再撞冲突，修改就丢了
+      if (!(await this.flushOpenNote())) return
+      this.showNote(path)
+    },
+
+    async flushOpenNote() {
+      const editor = this._editor
+      if (!editor || !editor.flushSave || (await editor.flushSave()) !== false) return true
+      uni.showToast({ title: this.$t('vault.errConflict'), icon: 'none' })
+      return false
+    },
+
+    showNote(path) {
+      this.openPath = path
+      this.banner = ''
+      this.readOnlyReason = null
+      this.noteAdapter = this.makeAdapter(path)
+      this.editorKey++
+      this.loadBacklinks()
+    },
+
+    async loadTheirs() {
+      // 放弃本地修改：旧适配器作废，卸载兜底保存不会把旧内容写回去
+      if (this.noteAdapter) this.noteAdapter.discard()
+      this.showNote(this.openPath)
+    },
+    async keepMine() {
+      const editor = this._editor
+      if (!editor || !this.noteAdapter) return
+      try {
+        const note = await readVaultNote(this.openPath).catch(() => null)
+        this.noteAdapter.revision = note ? note.revision : null
+        this.banner = ''
+        await editor.save()
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
+    async loadBacklinks() {
+      const path = this.openPath
+      if (!path) { this.backlinks = []; return }
+      try {
+        const list = await getVaultBacklinks(path)
+        if (path === this.openPath) this.backlinks = list || []
+      } catch (_) {
+        this.backlinks = []
+      }
+    },
+
+    async refreshOpenNoteLinks() {
+      if (!this.openPath) return
+      try {
+        const note = await readVaultNote(this.openPath)
+        this.noteLinks = note.links || []
+        return note
+      } catch (_) {
+        return null
+      }
+    },
+
+    /** 点击 [[链接]]：解析到已有文件就打开，解析不到就像 Obsidian 一样新建同名笔记。 */
+    async openLink(target) {
+      if (!target) return
+      try {
+        const r = await resolveVaultLink(target, this.openPath)
+        if (r && r.path) {
+          if (this.isNote(r.path)) this.openNote(r.path)
+          return
+        }
+        const rel = noteFileName(target)
+        await createVaultEntry(rel, { content: '' })
+        await this.refreshTree()
+        this.openNote(rel)
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
+    embedUrl(target) {
+      // 渲染是同步的：先给出按名字猜的地址，异步解析后缓存真实路径并重渲染
+      const cached = this._embedCache[target]
+      if (cached) return vaultRawUrl(cached)
+      if (cached === undefined) {
+        this._embedCache[target] = null
+        resolveVaultLink(target, this.openPath).then((r) => {
+          if (r && r.path) {
+            this._embedCache[target] = r.path
+            const editor = this._editor
+            if (editor && editor.previewMode) editor.renderPreview()
+          }
+        }).catch(() => {})
+      }
+      return vaultRawUrl(target)
+    },
+
+    async onVaultEvent(event, data) {
+      if (event === 'vault_reset') {
+        this.openPath = ''
+        this.noteAdapter = null
+        this._embedCache = {}
+        await this.reloadAll()
+        return
+      }
+      // 事件流重连（后端重启、睡眠唤醒）会先发 ready：断开期间 Obsidian 的修改没有事件，按「全部可能变了」重读
+      if (event === 'ready') {
+        if (!this._sawReady) { this._sawReady = true; return }
+        data = { paths: [] }
+      } else if (event !== 'vault_changed') return
+      // 树防抖刷新；当前笔记被外部（Obsidian）改了：本地无未保存内容就就地换新，有则提示
+      clearTimeout(this._treeTimer)
+      this._treeTimer = setTimeout(() => this.refreshTree(), 400)
+      this._embedCache = {}
+      const paths = (data && data.paths) || []
+      if (this.openPath && (paths.length === 0 || paths.includes(this.openPath))) {
+        const editor = this._editor
+        const adapter = this.noteAdapter
+        const note = await this.refreshOpenNoteLinks()
+        if (!adapter || adapter.path !== this.openPath) return
+        if (!note) {
+          if (!this.entries.some((e) => e.path === this.openPath)) this.banner = 'deleted'
+        } else if (note.revision !== adapter.revision) {
+          if (editor && !editor.dirty && !editor.saving) {
+            adapter.revision = note.revision
+            editor.applyRemoteText(note.content)
+          } else {
+            this.banner = 'conflict'
+          }
+        }
+      }
+      this.loadBacklinks()
+    },
+
+    onQueryInput() {
+      clearTimeout(this._searchTimer)
+      const q = this.query.trim()
+      if (!q) { this.searchHits = []; return }
+      this.searching = true
+      this._searchTimer = setTimeout(async () => {
+        try {
+          const hits = await searchVault(q)
+          if (q === this.query.trim()) this.searchHits = hits || []
+        } catch (e) {
+          this.searchHits = []
+        } finally {
+          this.searching = false
+        }
+      }, 250)
+    },
+
+    async askName(title, initial) {
+      const r = await showDialog({ title, editable: true, content: initial || '', placeholderText: this.$t('vault.namePlaceholder') })
+      if (!r || !r.confirm) return ''
+      return String(r.content || '').trim()
+    },
+
+    async newNote(folder) {
+      const name = await this.askName(this.$t('vault.newNote'), this.$t('vault.untitled'))
+      if (!name) return
+      const rel = (folder ? folder + '/' : '') + noteFileName(name)
+      try {
+        await createVaultEntry(rel, { content: '' })
+        if (folder) this.collapsed = { ...this.collapsed, [folder]: false }
+        await this.refreshTree()
+        this.openNote(rel)
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
+    async newFolder(parent) {
+      const name = await this.askName(this.$t('vault.newFolder'), '')
+      if (!name) return
+      try {
+        await createVaultEntry((parent ? parent + '/' : '') + name, { dir: true })
+        await this.refreshTree()
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
+    async renameEntry(row) {
+      const current = this.displayName(row)
+      const name = await this.askName(this.$t('vault.rename'), current)
+      if (!name || name === current) return
+      const parent = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/') + 1) : ''
+      const newName = row.dir || !this.isNote(row.path) ? name : noteFileName(name)
+      const to = parent + newName
+      try {
+        if (!(await this.flushOpenNote())) return
+        const r = await renameVaultEntry(row.path, to, true)
+        const updated = (r && r.updated) || []
+        if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) {
+          this.showNote(to + this.openPath.slice(row.path.length))
+        } else if (updated.includes(this.openPath)) {
+          this.showNote(this.openPath)
+        }
+        await this.refreshTree()
+        this.loadBacklinks()
+        const skipped = (r && r.skipped) || []
+        if (skipped.length) uni.showToast({ title: this.$t('vault.linksSkipped', { count: skipped.length }), icon: 'none' })
+        else if (updated.length) uni.showToast({ title: this.$t('vault.linksUpdated', { count: updated.length }), icon: 'none' })
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+
+    async deleteEntry(row) {
+      const r = await showDialog({
+        title: this.$t('vault.delete'),
+        content: this.$t('vault.deleteConfirm', { name: this.displayName(row) }),
+      })
+      if (!r || !r.confirm) return
+      try {
+        await deleteVaultEntry(row.path)
+        if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) {
+          if (this.noteAdapter) this.noteAdapter.discard()
+          this.openPath = ''
+          this.noteAdapter = null
+        }
+        await this.refreshTree()
+      } catch (e) {
+        this.toast(e)
+      }
+    },
+  },
+}
+</script>
+
+<style scoped>
+.vault-ws { display: flex; height: 100%; width: 100%; background: var(--awd-surface); color: var(--awd-text); }
+.vault-side { width: 240px; flex-shrink: 0; display: flex; flex-direction: column; border-inline-end: 1px solid var(--awd-border-subtle); background: var(--awd-surface-2); }
+.vault-side-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 6px; }
+.vault-title { flex: 1; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-icon-btn { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; border-radius: 4px; cursor: pointer; color: var(--awd-text-2); font-size: 13px; }
+.vault-icon-btn:hover, .vault-row-act:hover { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
+.vault-search { margin: 0 8px 6px; padding: 4px 8px; height: 26px; font-size: 12px; border: 1px solid var(--awd-border-subtle); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); }
+.vault-tree { flex: 1; min-height: 0; }
+.vault-row { display: flex; align-items: center; gap: 4px; height: 26px; padding-inline-end: 6px; cursor: pointer; font-size: 13px; }
+.vault-row:hover { background: var(--awd-accent-wash); }
+.vault-row.active { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
+.vault-row-icon { width: 12px; color: var(--awd-text-3); font-size: 11px; text-align: center; }
+.vault-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row-actions { display: none; gap: 2px; }
+.vault-row:hover .vault-row-actions { display: flex; }
+.vault-row-act { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 11px; color: var(--awd-text-3); }
+.vault-foot { padding: 6px 8px; border-top: 1px solid var(--awd-border-subtle); }
+.vault-warn { color: var(--awd-warning-text); font-size: 11px; }
+.vault-foot-path { display: block; font-size: 11px; color: var(--awd-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vault-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; font-size: 12px; background: var(--awd-warning-soft); color: var(--awd-warning-text); }
+.vault-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--awd-text-2); padding: 24px; text-align: center; }
+.vault-placeholder-title { font-size: 16px; font-weight: 600; color: var(--awd-text); }
+.vault-placeholder-text { font-size: 13px; max-width: 420px; }
+.vault-aside { width: 220px; flex-shrink: 0; border-inline-start: 1px solid var(--awd-border-subtle); padding: 10px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.vault-aside-title { font-size: 12px; font-weight: 600; color: var(--awd-text-2); margin-top: 6px; }
+.vault-aside-hint { margin-top: auto; font-size: 11px; color: var(--awd-text-3); padding-top: 12px; }
+.vault-hit { padding: 5px 6px; border-radius: 4px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.vault-hit:hover { background: var(--awd-accent-wash); }
+.vault-hit-name { font-size: 12px; color: var(--awd-text); word-break: break-all; }
+.vault-hit-name.unresolved { color: var(--awd-text-3); font-style: italic; }
+.vault-hit-snip { font-size: 11px; color: var(--awd-text-3); word-break: break-word; }
+.vault-empty { padding: 12px 8px; font-size: 12px; color: var(--awd-text-3); display: flex; flex-direction: column; gap: 6px; }
+.vault-link-btn { color: var(--awd-accent-text); cursor: pointer; font-size: 12px; }
+.vault-link-btn:hover { text-decoration: underline; }
+:deep(.markdown-body .vault-link) { color: var(--awd-info-text); }
+:deep(.markdown-body .vault-embed) { max-width: 100%; }
+</style>

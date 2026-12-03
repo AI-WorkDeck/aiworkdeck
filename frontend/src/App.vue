@@ -770,6 +770,7 @@ html.is-desktop .sfp-mask,
 html.is-desktop .sm-dialog-mask,
 html.is-desktop .task-dialog-mask,
 html.is-desktop .theme-menu-mask,
+html.is-desktop .vsd-mask,
 html.is-desktop .webmark-drag-overlay,
 html.is-desktop .welcome-dialog-mask,
 html.is-desktop .workdeck-dialog-mask {

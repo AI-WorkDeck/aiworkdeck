@@ -15,7 +15,7 @@
  * - clipboard：剪贴板是账户级数据，不挂在项目上（只在用户把它停到左栏时出现在 rail 上）。
  * 文件树、搜索、版本、成员、语音、脱敏、诉讼可视化、概览、依据、收藏、插件开发全都要项目，不在名单里。
  */
-export const NO_PROJECT_PANE_KEYS = ['calendar', 'market', 'clipboard', 'dd-client']
+export const NO_PROJECT_PANE_KEYS = ['calendar', 'market', 'clipboard', 'dd-client', 'vault']
 
 /** 无项目态由欢迎页提供目录入口，默认不展开其他面板。 */
 export const NO_PROJECT_DEFAULT_PANE = null

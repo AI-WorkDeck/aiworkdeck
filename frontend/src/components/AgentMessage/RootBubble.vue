@@ -89,6 +89,14 @@
                   </svg>
                   <span>{{ $t('chat.copyAnswer') }}</span>
                </div>
+               <!-- 存入团队 vault（dev-board#1895）：回答原样作为 Markdown 笔记 -->
+               <div v-if="showSaveVault" class="msg-act-trigger msg-vault-btn" :title="$t('vault.saveToVault')" @click.stop="sendAction('save-vault')">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                     <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                     <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
+                  </svg>
+                  <span>{{ $t('vault.saveToVaultShort') }}</span>
+               </div>
                <div v-if="showRegenerate" class="msg-act-trigger msg-regen-btn" :title="$t('chat.regenerateTitle')" @click.stop="$emit('regenerate')">
                   <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                      <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
@@ -200,6 +208,7 @@ import { legalMessageParts, referencesFromTools, legalReadableText, allowPlainJs
 import MarkdownPreview from '../MarkdownPreview.vue'
 import AwdInlineError from '../AwdInlineError.vue'
 import { continueDecision } from '@/utils/continueDecision.js'
+import { isDesktopHost } from '@/services/host.js'
 import { requireAccount } from '@/utils/requireAccount.js'
 import { stripEmoji } from '@/utils/stripEmoji.js'
 import { t } from '@/i18n'
@@ -280,6 +289,8 @@ function pickAction(type) {
 // 出一颗点下去什么都没复制走的按钮比没有按钮更糟。
 const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(legalReadableText(props.bubble.content, t, allowPlainJson.value))))
 const showCopy = computed(() => !!copyableText.value)
+// vault 是本机文件夹，只在桌面端可用
+const showSaveVault = computed(() => showCopy.value && isDesktopHost())
 const showRegenerate = computed(() => props.isLatest && !props.bubble.isStreaming && !!props.bubble.content)
 function signInForAi() {
   return requireAccount({ reason: 'ai' })

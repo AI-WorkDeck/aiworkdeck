@@ -49,6 +49,14 @@ export const GO_COMMANDS = [
     when: ['workbench'],
     run: 'wb:goCalendar',
   },
+  // 团队 vault（dev-board#1895）
+  {
+    id: 'go.vault',
+    label: { zh: '团队知识库', 'zh-TW': '團隊知識庫', en: 'Team Vault' },
+    menu: 'go', group: 2,
+    when: ['workbench'],
+    run: 'wb:goVault',
+  },
   // 「切换项目」动态子菜单由 appMenuBridge 用 state.recent 生成（group 3）
 
   {

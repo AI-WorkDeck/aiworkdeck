@@ -553,6 +553,7 @@ export const fileOpenTabsMethods = {
       if (tabType === 'welcome') return GLYPHS.welcome
       if (tabType === 'message-center' || tabType === 'dd-client' || tabType === 'dd-request') return GLYPHS.docText
       if (tabType === 'calendar') return GLYPHS.calendar
+      if (tabType === 'vault') return GLYPHS.bookSearch
       if (tabType === 'tmeet-transcript') return GLYPHS.tmeet
       return fileGlyph(type)
     },

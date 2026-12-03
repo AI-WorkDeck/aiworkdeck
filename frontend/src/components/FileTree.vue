@@ -288,6 +288,17 @@
             </view>
             <text class="context-menu-text">{{ $t('fileTree.sendFile') }}</text>
           </view>
+          <!-- 存入团队 vault（dev-board#1895）：文档转成 Markdown 笔记 -->
+          <view v-if="contextMenu.targetItem && !isContextMulti() && !contextMenu.targetItem.isFolder && isDesktopVault" class="context-menu-item"
+            @tap="$emit('save-to-vault', contextMenu.targetItem); closeContextMenu()">
+            <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </view>
+            <text class="context-menu-text">{{ $t('vault.saveToVault') }}</text>
+          </view>
           <view v-if="canConvertContextToPdf()" class="context-menu-item" @tap="handleContextConvertToPdf">
             <view class="context-menu-icon" style="display: flex; align-items: center; justify-content: center;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1158,6 +1169,10 @@ export default {
     // 「发送…」只在桌面壳且壳版本带 shareFile 时出现（dev-board#382）
     canShareFile() {
       return !!(host.fs && host.fs.shareFile)
+    },
+    // vault 是本机文件夹，只在桌面端有（后端 /api/vault 仅单机模式开放）
+    isDesktopVault() {
+      return isDesktopHost()
     },
     sortLabel() {
       const map = { name: this.$t('fileTree.sortName'), date: this.$t('fileTree.sortModifiedTime'), type: this.$t('fileTree.sortType') }
