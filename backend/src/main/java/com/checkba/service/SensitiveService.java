@@ -32,8 +32,8 @@ import java.nio.file.Path;
 @Service
 @Slf4j
 public class SensitiveService {
-    public static final String VERSION = "2.5.0";
-    public static final String DESCRIPTION = "本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；支持 Word、Excel、PPT；同一项目多轮共用加密映射表（同一主体同一编号），任一轮及对方改回的版本凭密码复敏。引擎随桌面端更新，不调用大模型。";
+    public static final String VERSION = "2.6.0";
+    public static final String DESCRIPTION = "本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；支持 Word、Excel、PPT；同一项目多轮共用加密映射表（同一主体同一编号），任一轮及对方改回的版本凭密码复敏；PDF 默认不可逆黑框，也可按文字层转为 DOCX 后可复敏。引擎随桌面端更新，不调用大模型。";
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.document.DocumentGeneratorSettings documentGeneratorSettings;
 
@@ -107,7 +107,6 @@ public class SensitiveService {
             throw new IllegalArgumentException(LangText.of("仅支持 DOCX、XLSX、PPTX、文本型 PDF 和 UTF-8 文本（txt/md/csv/log）",
                     "Only DOCX, XLSX, PPTX, text-based PDF, and UTF-8 text files (txt/md/csv/log) are supported"));
         }
-        if (reversible && ext.equals("pdf")) throw new IllegalArgumentException(LangText.of("PDF 黑框脱敏不可复敏；请先使用文本或 DOCX 文件", "PDF black-box redaction is irreversible; please use a text or DOCX file"));
         return ext;
     }
 
@@ -148,6 +147,13 @@ public class SensitiveService {
     public Preview previewFile(String filePath, Options options, SensitiveMapping mapping) throws Exception {
         Path source = Path.of(filePath);
         String ext = validateSource(source, options.mode().equals("TOKEN"));
+        if (ext.equals("pdf") && options.mode().equals("TOKEN")) {
+            Path docx = pdfToDocx(source);
+            try {
+                Preview inner = previewFile(docx.toString(), options, mapping);
+                return new Preview(inner.text(), inner.counts(), inner.suspects(), pdfDocxWarnings(inner.warnings()), inner.suspectItems());
+            } finally { Files.deleteIfExists(docx); }
+        }
         SensitiveTextEngine engine;
         String preview;
         if (OOXML_EXTENSIONS.contains(ext)) {
@@ -189,6 +195,21 @@ public class SensitiveService {
         boolean reversible = options.mode().equals("TOKEN");
         String ext = validateSource(source, reversible);
         if (reversible) SensitiveRecoveryKit.validatePassword(options.password());
+        if (ext.equals("pdf") && reversible) {
+            // Restorable PDF (dev-board#1897): its text layer becomes a text-only DOCX that goes through
+            // the DOCX path with the same project mapping. Black boxes (MASK) stay the default for PDF.
+            Path docx = pdfToDocx(source);
+            try {
+                String name = sourceName == null || sourceName.isBlank() ? source.getFileName().toString() : sourceName;
+                Result inner = processFile(docx.toString(), options, stem(name, source) + ".docx", mapping);
+                // The redacted output belongs next to the source like every other output; only the
+                // unredacted intermediate lives in the system temp dir.
+                Path dest = outputPath(source, "docx", LangText.of("已脱敏", "Redacted"));
+                Files.move(Path.of(inner.path()), dest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return new Result(dest.toString(), inner.recoveryKit(), inner.counts(), inner.suspects(),
+                        pdfDocxWarnings(inner.warnings()), inner.name(), inner.unresolved());
+            } finally { Files.deleteIfExists(docx); }
+        }
         SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source) : null;
         String text = doc != null ? String.join("\n", doc.texts()) : ext.equals("pdf") ? "" : Files.readString(source, StandardCharsets.UTF_8);
         SensitiveTextEngine engine = engine(options, text, mapping);
@@ -227,6 +248,7 @@ public class SensitiveService {
     public Result restoreFile(String filePath, Map<String, String> recovery, String sourceName) throws Exception {
         Path source = Path.of(filePath);
         String ext = validateSource(source, true);
+        if (ext.equals("pdf")) throw new IllegalArgumentException(LangText.of("PDF 黑框脱敏不可复敏；可复敏的 PDF 脱敏结果是 DOCX，请选择那份 DOCX", "PDF black-box redaction is irreversible; a restorable PDF redaction is saved as DOCX—select that DOCX"));
         SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source, true) : null;
         String text = doc == null ? Files.readString(source, StandardCharsets.UTF_8) : null;
         int[] restored = {0};
@@ -374,11 +396,69 @@ public class SensitiveService {
         return clean + suffix + "." + ext;
     }
 
+    /** The first warning of a DOCX result describes DOCX parts; for a converted PDF say what the conversion keeps. */
+    private static List<String> pdfDocxWarnings(List<String> docxWarnings) {
+        List<String> messages = new ArrayList<>();
+        messages.add(LangText.of(
+                "PDF 已按文字层转为仅含文字的 DOCX 后脱敏，可用密码复敏；版式、字体、图片、表格框线、页眉页脚位置与批注不保留，扫描页不支持。需要保留原版式请用黑框方式（不可复敏）。",
+                "The PDF's text layer was converted into a text-only DOCX and redacted, so it can be restored with the password. Layout, fonts, images, table borders, header/footer placement and annotations are not kept, and scanned pages are not supported. To keep the original layout, use black boxes (not restorable)."));
+        messages.addAll(docxWarnings.subList(Math.min(1, docxWarnings.size()), docxWarnings.size()));
+        return messages;
+    }
+
+    private static IllegalArgumentException pdfTooLarge() {
+        return new IllegalArgumentException(LangText.of(
+                "PDF 超过 " + maxPdfDocxPages + " 页或文字超过 " + (maxPdfDocxChars / 10000) + " 万字，无法转为可复敏的 DOCX；请拆分 PDF 后再处理，或改用黑框方式",
+                "The PDF has more than " + maxPdfDocxPages + " pages or " + maxPdfDocxChars + " characters, so it cannot be converted to a restorable DOCX. Split the PDF first, or use black boxes."));
+    }
+
+    /** One paragraph per extracted line, each page after the first starting on a new page. */
+    /** Upper bounds for the PDF → DOCX conversion (checked before any DOCX is built). */
+    static int maxPdfDocxPages = 500;
+    static int maxPdfDocxChars = 2_000_000;
+
+    /**
+     * The unredacted intermediate is written to the system temp dir (owner-only on POSIX), never into
+     * the project folder where a file watcher or sync could pick it up; the caller deletes it in finally.
+     */
+    Path pdfToDocx(Path pdf) throws Exception {
+        List<String> pages;
+        try (PDDocument document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            if (document.getNumberOfPages() > maxPdfDocxPages) throw pdfTooLarge();
+            pages = pdfPages(document);
+        }
+        long chars = 0;
+        for (String page : pages) chars += page.length();
+        if (chars > maxPdfDocxChars) throw pdfTooLarge();
+        Path docx = Files.createTempFile("awd-pdf-text-", ".docx");
+        try (XWPFDocument out = new XWPFDocument(); var stream = Files.newOutputStream(docx)) {
+            for (int page = 0; page < pages.size(); page++) {
+                String[] lines = pages.get(page).replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]", "").split("\\r?\\n");
+                for (int i = 0; i < lines.length; i++) {
+                    var paragraph = out.createParagraph();
+                    if (page > 0 && i == 0) paragraph.setPageBreak(true);
+                    paragraph.createRun().setText(lines[i]);
+                }
+            }
+            out.write(stream);
+        } catch (Exception e) {
+            Files.deleteIfExists(docx);
+            throw e;
+        }
+        return docx;
+    }
+
     private String pdfText(PDDocument document) throws IOException {
+        StringBuilder text = new StringBuilder();
+        for (String page : pdfPages(document)) text.append(page).append('\n');
+        return text.toString();
+    }
+
+    private List<String> pdfPages(PDDocument document) throws IOException {
         if (document.isEncrypted()) throw new IllegalArgumentException(LangText.of("请先解除 PDF 密码保护", "Please remove password protection from the PDF first"));
         PDFTextStripper stripper = new PDFTextStripper();
         stripper.setSortByPosition(true);
-        StringBuilder text = new StringBuilder();
+        List<String> pages = new ArrayList<>();
         for (int page = 1; page <= document.getNumberOfPages(); page++) {
             PDPage pdfPage = document.getPage(page - 1);
             PDRectangle crop = pdfPage.getCropBox(), media = pdfPage.getMediaBox();
@@ -395,9 +475,9 @@ public class SensitiveService {
             if (pageText.isBlank()) throw new IllegalArgumentException(LangText.of(
                     "PDF 第" + page + "页无可识别文字；扫描页或空白页请先人工核查，不能直接自动脱敏",
                     "PDF page " + page + " has no extractable text; scanned or blank pages require manual review and cannot be auto-redacted"));
-            text.append(pageText).append('\n');
+            pages.add(pageText);
         }
-        return text.toString();
+        return pages;
     }
 
     private void processPdf(File src, File dest, SensitiveTextEngine engine) throws IOException {
