@@ -22,6 +22,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class VaultEventService {
 
     private final Set<SseEmitter> emitters = ConcurrentHashMap.newKeySet();
+    /** 进程内订阅者（同步层）：文件变化（paths）与 vault 换位置（null）。 */
+    private final List<java.util.function.Consumer<List<String>>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public void addListener(java.util.function.Consumer<List<String>> listener) {
+        listeners.add(listener);
+    }
 
     public SseEmitter connect() {
         SseEmitter emitter = new SseEmitter(0L);
@@ -35,10 +41,27 @@ public class VaultEventService {
 
     public void changed(List<String> paths) {
         emitters.forEach(e -> send(e, "vault_changed", Map.of("paths", paths)));
+        notifyListeners(paths);
     }
 
     public void reset() {
         emitters.forEach(e -> send(e, "vault_reset", Map.of()));
+        notifyListeners(null);
+    }
+
+    /** 同步状态变化（团队同步，A2）。 */
+    public void syncStatus(Object status) {
+        emitters.forEach(e -> send(e, "vault_sync", status));
+    }
+
+    private void notifyListeners(List<String> paths) {
+        for (var l : listeners) {
+            try {
+                l.accept(paths);
+            } catch (RuntimeException ignored) {
+                // 订阅者自己的问题不能打断 SSE 推送
+            }
+        }
     }
 
     @Scheduled(fixedDelay = 15_000)

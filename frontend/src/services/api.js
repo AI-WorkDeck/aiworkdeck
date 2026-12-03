@@ -5201,3 +5201,11 @@ export function subscribeVaultEvents(onEvent) {
     onEvent,
   });
 }
+// 团队同步（A2）：状态、立即同步、暂停、历史、回退、锁定（管理员）
+export const getVaultSyncStatus = () => vaultCall('/sync/status');
+export const syncVaultNow = () => vaultCall('/sync/now', 'POST', {});
+export const setVaultSyncPaused = (paused) => vaultCall('/sync/pause', 'POST', { paused: !!paused });
+export const getVaultHistory = (path, before) =>
+  vaultCall(`/sync/history?${vq(path)}${before ? `&before=${encodeURIComponent(before)}` : ''}`);
+export const revertVaultFile = (path, revision) => vaultCall('/sync/revert', 'POST', { path, revision });
+export const setVaultFolderLock = (folder, locked) => vaultCall('/sync/lock', 'POST', { folder, locked: !!locked });

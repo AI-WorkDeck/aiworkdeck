@@ -44,6 +44,9 @@ const ERROR_KEYS = {
   not_utf8: 'vault.errNotUtf8',
   forbidden_location: 'vault.errForbiddenLocation',
   invalid_request: 'vault.errGeneric',
+  folder_locked: 'vault.errLocked',
+  offline: 'vault.errOffline',
+  sync_unavailable: 'vault.errSyncUnavailable',
 }
 
 /** 后端机器码 → 本地化文案；未知码回落到通用失败。 */
