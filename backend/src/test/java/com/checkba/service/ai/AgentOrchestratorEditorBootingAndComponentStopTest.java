@@ -269,4 +269,104 @@ class AgentOrchestratorEditorBootingAndComponentStopTest {
         assertTrue(bubbleEnd().contains("component_required"));
     }
 
+
+    // ---------- dev-board#1901：「每次询问」在对话里确认的整条接线 ----------
+
+    /**
+     * 工具读到一张要云端识别的图片 → 编排器把待确认文件变成 ocr_consent_required、本轮按「等组件」收尾、不再调模型；
+     * 用户经 OcrConsentController 选择后，重跑同一工具：允许本次则放行识别，跳过则带「已跳过」说明且不再弹卡。
+     * 拆掉任何一环（编排器不 drain、桥不发、控制器不记）这里都会红。
+     */
+    private com.checkba.service.ocr.OcrCloudConsent wireConsent(String conversation,
+                                                                java.util.List<java.util.Map<String, Object>> sent,
+                                                                java.util.List<String> gateResults) {
+        com.checkba.service.SystemSettingService settings = mock(com.checkba.service.SystemSettingService.class);
+        when(settings.get(anyString(), anyString())).thenAnswer(inv -> inv.getArgument(1));   // 默认「每次询问」
+        com.checkba.service.ocr.OcrCloudConsent consent = new com.checkba.service.ocr.OcrCloudConsent(settings);
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "ocrCloudConsent", consent);
+        java.util.concurrent.atomic.AtomicBoolean waiting = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(inv -> { sent.add(inv.getArgument(1)); waiting.set(true); return null; })
+                .when(bridge).sendOcrConsentRequiredAction(eq(conversation), any());
+        when(bridge.consumeComponentWait(conversation)).thenAnswer(inv -> waiting.get());
+        when(bridge.consumeOcrConsentWait(conversation)).thenAnswer(inv -> waiting.getAndSet(false));
+        // 工具读图：与 ProjectFileTextExtractor 一样在一轮的工具上下文里问同意闸
+        when(toolRegistry.execute(eq("casefile_crosscheck"), any(), any())).thenAnswer(inv -> {
+            com.checkba.service.ai.tools.ToolContextHolder.set(
+                    new com.checkba.service.ai.tools.ToolContext(1L, conversation, 7L, null));
+            try {
+                String blocked = consent.blockedReason(7L, 11L, "银行流水.jpg");
+                gateResults.add(blocked == null ? "ALLOWED" : blocked);
+                return new ToolRegistry.ToolResult(blocked == null ? "已识别并核对" : blocked, null, true);
+            } finally {
+                com.checkba.service.ai.tools.ToolContextHolder.clear();
+            }
+        });
+        return consent;
+    }
+
+    private void answer(com.checkba.service.ocr.OcrCloudConsent consent, String conversation,
+                        java.util.Map<String, Object> prompt, String choice) {
+        com.checkba.controller.OcrConsentController controller = new com.checkba.controller.OcrConsentController(
+                consent, mock(com.checkba.service.ocr.OcrRoutingService.class));
+        try (var auth = org.mockito.Mockito.mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("s1")).thenReturn(7L);
+            com.fasterxml.jackson.databind.node.ObjectNode body = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+            body.put("decisionId", (String) prompt.get("decisionId"));
+            body.put("conversationId", conversation);
+            body.put("choice", choice);
+            body.put("version", (String) prompt.get("version"));
+            assertEquals(0, controller.choose("s1", body).get("code"));
+        }
+    }
+
+    @Test
+    @DisplayName("每次询问：读图工具 → 对话内确认卡、本轮收尾；选「允许本次」后重跑即放行")
+    void ocrConsentPromptEndsTheTurnAndAllowOnceUnblocksTheRerun() {
+        String conv = "conv-consent";
+        var sent = new java.util.ArrayList<java.util.Map<String, Object>>();
+        var gate = new java.util.ArrayList<String>();
+        var consent = wireConsent(conv, sent, gate);
+
+        ScriptModel first = run(conv, call("t1", "casefile_crosscheck", "{}"), AiMessage.from("<final>不应走到这里</final>"));
+        assertEquals(1, first.calls.get(), "等用户确认时不该再把控制权交回模型");
+        assertEquals(1, sent.size(), "工具返回后应发出一张 ocr_consent_required 卡");
+        assertTrue(String.valueOf(sent.get(0).get("files")).contains("银行流水.jpg"), sent.toString());
+        assertTrue(bubbleEnd().contains("component_required"), bubbleEnd());
+        assertTrue(sseData.stream().anyMatch(d -> d.contains("有图片或扫描件需要云端识别")), sseData.toString());
+
+        answer(consent, conv, sent.get(0), "once");
+        ScriptModel rerun = run(conv, call("t1", "casefile_crosscheck", "{}"), AiMessage.from("<final>核对完成</final>"));
+        assertEquals("ALLOWED", gate.get(gate.size() - 1), "允许本次之后重跑应放行识别");
+        assertEquals(1, sent.size(), "放行后不再弹卡");
+        assertEquals(2, rerun.calls.get());
+    }
+
+    @Test
+    @DisplayName("每次询问：选「跳过」后重跑不再弹卡，工具带「已跳过」说明继续")
+    void ocrConsentSkipContinuesWithoutThoseFiles() {
+        String conv = "conv-consent-skip";
+        var sent = new java.util.ArrayList<java.util.Map<String, Object>>();
+        var gate = new java.util.ArrayList<String>();
+        var consent = wireConsent(conv, sent, gate);
+
+        run(conv, call("t1", "casefile_crosscheck", "{}"), AiMessage.from("<final>不应走到这里</final>"));
+        answer(consent, conv, sent.get(0), "skip");
+        ScriptModel rerun = run(conv, call("t1", "casefile_crosscheck", "{}"), AiMessage.from("<final>已按跳过继续</final>"));
+        assertEquals(1, sent.size(), "跳过的文件不再弹卡");
+        assertTrue(gate.get(gate.size() - 1).contains("跳过"), gate.toString());
+        assertEquals(2, rerun.calls.get(), "跳过后模型照常收尾");
+    }
+
+    @Test
+    @DisplayName("没有待确认文件：不发卡、不收尾")
+    void noPendingFilesNoPrompt() {
+        String conv = "conv-consent-none";
+        var sent = new java.util.ArrayList<java.util.Map<String, Object>>();
+        wireConsent(conv, sent, new java.util.ArrayList<>());
+        when(toolRegistry.execute(eq("doc_get_document_text"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = run(conv, call("t1", "doc_get_document_text", "{}"), AiMessage.from("<final>好了</final>"));
+        assertEquals(0, sent.size());
+        assertEquals(2, model.calls.get());
+    }
 }

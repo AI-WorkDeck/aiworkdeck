@@ -1758,6 +1758,17 @@ public class ProjectFileService {
         projectFileRepository.saveAndFlush(document);
     }
 
+    /** Flag (or unflag, for "start a new mapping") the server-created project mapping file (dev-board#1897). */
+    @Transactional
+    public void markSensitiveMapping(ProjectFile file, boolean mapping) {
+        if (file.getId() == null || Boolean.TRUE.equals(file.getIsFolder()) || Boolean.TRUE.equals(file.getIsDeleted())
+                || !"awd-recovery".equals(file.getFileType())) {
+            throw new IllegalArgumentException(LangText.of("该文件不能作为脱敏映射表", "This file cannot be used as the mapping list"));
+        }
+        file.setSensitiveMapping(mapping ? Boolean.TRUE : null);
+        projectFileRepository.saveAndFlush(file);
+    }
+
     /** 按 id 查行（含回收站里的）；不存在时回空，不抛错。 */
     public Optional<ProjectFile> findFile(Long fileId) {
         return fileId == null ? Optional.empty() : projectFileRepository.findById(fileId);

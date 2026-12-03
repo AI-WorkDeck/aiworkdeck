@@ -41,6 +41,7 @@ window.diagrams=[{folderId:60,name:'合成关系',drawioFileId:61,svgFileId:62,m
 window.packState='not_installed';window.pickId=1;window.failPreview=false;window.changed=false;window.failRestyle=false;window.generation={phase:'idle'};window.failGenerationStatus=false;window.failGenerationStart=false;
 const uni={ $emit(name,data){events.push({name,data});if(name==='awd:open-evidence-target')opened.push(data.fileId)},showToast({title}){events.push({name:'toast',title})} };
 const getSensitiveRecovery=async p=>{calls.push({operation:'recovery',params:p});return {recoveryKit:'AWD-RECOVERY-1:synthetic-encrypted-map',name:'脱敏副本.txt.awd-recovery'}};
+const getSensitiveMapping=async p=>{calls.push({operation:'mapping',params:{fileId:p.fileId}});return {exists:false}};const saveSensitiveMapping=async p=>{calls.push({operation:'saveMapping',params:{fileId:p.fileId}});return {exists:true,importedKits:1,entries:[{token:'[[公司名称1_0123456789ab]]',value:'合成星河科技有限公司',type:'COMPANY',variants:[{token:'[[公司名称1-2_0123456789ab]]',value:'星河公司'}],legacy:[{token:'[[自定义2_0123456789ab]]',value:'星河公司'}]},{token:'[[电话3_0123456789ab]]',value:'13800000000',type:'PHONE',variants:[],legacy:[]}]}};
 const getSensitiveOptions=async()=>[{value:'CHINESE_NAME',label:'姓名'},{value:'PHONE',label:'电话'},{value:'ADDRESS',label:'地址'}];
 const previewSensitiveFile=async p=>{calls.push({operation:'preview',params:p});if(failPreview)throw Error('合成预览失败');return {text:'联系人 [[姓名1_demo]]，电话 [[电话1_demo]]',counts:{CHINESE_NAME:1,PHONE:1},suspects:{},warnings:[]}};
 const desensitizeFile=async p=>{calls.push({operation:'redact',params:p});const file={id:10,name:'脱敏副本.txt',fileType:'txt',filePath:'synthetic/redacted.txt'};files.push(file,{id:12,name:'脱敏副本.txt.awd-recovery',fileType:'awd-recovery',filePath:'synthetic/redacted.txt.awd-recovery'});return {file,recoveryKit:'AWD-RECOVERY-1:synthetic-encrypted-map',counts:{CHINESE_NAME:1,PHONE:1},warnings:[]}};
@@ -87,7 +88,7 @@ window.finishDrawing=async()=>{
   generation={...generation,phase:'completed',question:null,resultFileId:81,message:'图表已写入项目',messages:[{role:'USER',content:'生成合成图'},{role:'ASSISTANT',content:'合成图表已经保存，可继续调整。'}]};
 };
 const hostMethods={${['businessServices','handleCall'].map(n=>method(pluginSource,n)).join(',')}};
-window.mounted={sessionGeneration:1,projectId:42,businessActions:workspace.pluginBusinessActions(),activeEditor:()=>null,
+window.mounted={sessionGeneration:1,projectId:42,pluginId,businessActions:workspace.pluginBusinessActions(),activeEditor:()=>null,
  effectivePermissions:()=>['file_read','file_write','ai'],listProjectFiles:async()=>files,$emit:(name,data)=>{if(name==='kickoff')prompts.push(data.prompt)}};
 for(const [name,fn] of Object.entries(hostMethods))mounted[name]=fn.bind(mounted);
 document.querySelector('#pick').onclick=()=>{workspace.handleFilePickerConfirm(files.find(f=>f.id===pickId));workspace.showFilePicker=false};
@@ -178,7 +179,7 @@ try {
     workspace.activeFileLeft = files.find(f => f.id === 10)
   })
   await clickText(frame, 'uni-button', '导入当前')
-  await frame.click('.operation-tabs uni-button:last-child')
+  await frame.click('.operation-tabs uni-button:nth-child(2)')
   await page.waitForFunction(() => calls.some(c => c.operation === 'recovery' && c.params.fileId === 10))
   await frame.type('.password-input input', '1')
   await frame.waitForFunction(() => !document.querySelector('.workdeck-btn-primary')?.getAttribute('disabled'))
@@ -187,6 +188,18 @@ try {
   await page.waitForFunction(() => opened.includes(11))
   assert.equal(await page.evaluate(() => !!workspace.showFilePicker), false)
   checks.push('reopened panel restores using document and password only')
+  // dev-board#1897: the mapping tab goes through the real SDK/broker; without a password only existence is asked.
+  await frame.click('.operation-tabs uni-button:nth-child(3)')
+  await page.waitForFunction(() => calls.some(c => c.operation === 'mapping' && c.params.fileId === 10))
+  await frame.waitForFunction(() => document.querySelector('.mapping-section')?.innerText.includes('本项目还没有映射表'))
+  await (await page.$('#plugin')).screenshot({ path: resolve(out, 'sensitive-mapping-tab.png') })
+  await frame.type('.mapping-section .password-input input', '1')
+  await clickText(frame, 'uni-button', '用此密码新建映射表')
+  await frame.waitForFunction(() => document.querySelectorAll('.mapping-item').length === 2)
+  await (await page.$('#plugin')).screenshot({ path: resolve(out, 'sensitive-mapping-list.png') })
+  await clickText(frame, 'uni-button', '关闭映射表')
+  await frame.click('.operation-tabs uni-button:nth-child(2)')
+  checks.push('mapping tab asks the host whether a project mapping exists')
   await frame.click('.operation-tabs uni-button:first-child')
   await page.evaluate(() => { failPreview = true })
   await clickText(frame, 'uni-button', '预览脱敏结果')

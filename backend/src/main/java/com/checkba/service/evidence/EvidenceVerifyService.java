@@ -198,8 +198,10 @@ public class EvidenceVerifyService {
                 // 读不出文字 ≠ 底稿与陈述矛盾。这里必须原样保留 relation，只把 confidence 置空。
                 checks = List.of();
                 verdict = EvidenceChecks.VERDICT_UNVERIFIABLE;
+                String ocrNote = f == null ? null : extractor.ocrConsentNote(f, userId);
                 note = f == null
                         ? LangText.of("底稿文件不存在或已删除", "Target file is missing or deleted")
+                        : ocrNote != null ? ocrNote   // 扫描件识别设置挡下的图片：说清原因与下一步（dev-board#1901）
                         : LangText.of("底稿读不出可核对的文字（扫描件无文本层 / 格式不支持 / 抽取失败）",
                         "No readable text from the target file");
             } else {

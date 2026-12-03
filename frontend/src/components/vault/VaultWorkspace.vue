@@ -313,9 +313,16 @@ export default {
       if (!path) return
       if (path === this.openPath) return
       // 先让当前编辑器把它自己那篇存完（适配器绑定了自己的路径与版本，不会写进下一篇）
-      const editor = this._editor
-      if (editor && editor.flushSave) await editor.flushSave()
+      // 存不进去（冲突、被别处删掉、断网）就留在这篇：切走会让提示条消失、卸载兜底保存再撞冲突，修改就丢了
+      if (!(await this.flushOpenNote())) return
       this.showNote(path)
+    },
+
+    async flushOpenNote() {
+      const editor = this._editor
+      if (!editor || !editor.flushSave || (await editor.flushSave()) !== false) return true
+      uni.showToast({ title: this.$t('vault.errConflict'), icon: 'none' })
+      return false
     },
 
     showNote(path) {
@@ -480,7 +487,11 @@ export default {
         await this.reloadAll()
         return
       }
-      if (event !== 'vault_changed') return
+      // 事件流重连（后端重启、睡眠唤醒）会先发 ready：断开期间 Obsidian 的修改没有事件，按「全部可能变了」重读
+      if (event === 'ready') {
+        if (!this._sawReady) { this._sawReady = true; return }
+        data = { paths: [] }
+      } else if (event !== 'vault_changed') return
       // 树防抖刷新；当前笔记被外部（Obsidian）改了：本地无未保存内容就就地换新，有则提示
       clearTimeout(this._treeTimer)
       this._treeTimer = setTimeout(() => this.refreshTree(), 400)
@@ -561,8 +572,7 @@ export default {
       const newName = row.dir || !this.isNote(row.path) ? name : noteFileName(name)
       const to = parent + newName
       try {
-        const editor = this._editor
-        if (editor && editor.flushSave) await editor.flushSave()
+        if (!(await this.flushOpenNote())) return
         const r = await renameVaultEntry(row.path, to, true)
         const updated = (r && r.updated) || []
         if (this.openPath === row.path || this.openPath.startsWith(row.path + '/')) {

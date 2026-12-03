@@ -1032,6 +1032,7 @@
          确认后卡片就地跳进度，装完自动重发原消息。下载中可「后台下载」收起卡片继续用对话
          （dev-board#581），装完是否重发见 useComponentRequired.shouldAutoResend。 -->
     <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
+    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
     <view v-if="componentReadyContinue" class="chat-component-ready">
       <text class="ccr-text">{{ $t('components.chatReadyContinue') }}</text>
       <view class="cg-btn primary" :class="{ disabled: isStreaming }" @tap="continueComponentPending">{{ $t('components.chatReadyContinueBtn') }}</view>
@@ -1134,8 +1135,9 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
 import { ICONS } from '@/config/icons.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
+import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
-import { chooseOcrRouting, cancelOcrRouting } from '@/services/api.js'
+import { chooseOcrRouting, cancelOcrRouting, chooseOcrConsent } from '@/services/api.js'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { createComponentRequiredHandler, shouldAutoResend } from '@/composables/useComponentRequired.js'
@@ -1177,7 +1179,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, ChatSuggestionControl, DecisionAssistControl, ModelSelectorDropdown, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, DecisionAssistControl, ModelSelectorDropdown, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1419,6 +1421,30 @@ export default {
         scrollToBottom()
       },
     })
+    // AI 读取的云端识别确认卡（dev-board#1901）：与上面同一套续跑——选完重发原消息，工具据此重读或跳过
+    const ocrConsentState = ref(null)
+    const ocrConsentHandler = createOcrRoutingHandler({
+      t,
+      conversation: () => currentConversationId.value,
+      identity: () => JSON.stringify([getApiBaseUrl(), getSessionId(), getCloudAccountGeneration()]),
+      userCount: userMessageCount,
+      streaming: () => isStreaming.value,
+      onState: (state) => { ocrConsentState.value = state },
+      lastUserMessage: () => [...bubbles.value].reverse().find(b => String(b?.role).toUpperCase() === 'USER')?.content || '',
+      choose: ({ decisionId, conversationId, version, choice }) => chooseOcrConsent({ decisionId, conversationId, version, choice }),
+      // 关掉卡片不撤销任何东西：服务端的这张卡 30 分钟后自行过期，没有在途的上传
+      cancel: () => Promise.resolve(),
+      resend: async (prompt) => {
+        await sendMessage({ prompt, projectId: props.projectId, modelId: currentModelId.value,
+          mode: currentModeId.value, skillIds: currentSkillIds() })
+        scrollToBottom()
+      },
+    })
+    const chooseOcrConsentChoice = (choice) => ocrConsentHandler.choose(choice)
+    const dismissOcrConsent = () => ocrConsentHandler.cancel()
+    watch(isStreaming, (streaming) => { if (!streaming) ocrConsentHandler.continueReady() })
+    watch(currentConversationId, () => ocrConsentHandler.cancel())
+    onBeforeUnmount(() => ocrConsentHandler.cancel())
     const chooseOcrRoute = (choice, remember) => ocrRouteHandler.choose(choice, remember)
     const cancelOcrRoute = () => ocrRouteHandler.cancel()
     watch(isStreaming, (streaming) => { if (!streaming) ocrRouteHandler.continueReady() })
@@ -1447,6 +1473,8 @@ export default {
            uni.$emit('awd:market-changed-from-sidebar')
         } else if (action.action === 'ocr_route_required') {
            ocrRouteHandler.onAction(action)
+        } else if (action.action === 'ocr_consent_required') {
+           ocrConsentHandler.onAction(action)
         } else if (action.action === 'component_required') {
            // 可选组件缺失（设计 §4.2）：就地弹窗 → 装 → 自动重发原消息。
            // 刻意不往下 emit：它不是编辑器命令，执行器只会回 Unknown action。
@@ -1766,6 +1794,8 @@ export default {
         // 整轮的处境而不是某一份材料：上下文超出模型窗口且压不动了（K32 ⑥）。
         // 它不带 name，所以文案里不出现文件名。
         case 'overflow': return t('chat.contextNoticeOverflow')
+        // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
+        case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
         default: return t('chat.contextNoticeGeneric', { name })
       }
     }
@@ -4999,6 +5029,7 @@ export default {
        continueAnswer,
       turnCost,
        ocrRouteState, chooseOcrRoute, cancelOcrRoute,
+       ocrConsentState, chooseOcrConsentChoice, dismissOcrConsent,
        bubbles,
        currentConversationId,
        reviewStates,

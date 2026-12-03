@@ -611,4 +611,17 @@ class PluginHostImplTest {
         assertEquals(java.util.List.of(5L), args.getValue().get("fileIds"));
         assertEquals("备注", args.getValue().get("notes"));
     }
+
+    @Test
+    @DisplayName("插件 OCR 遵守扫描件识别设置：未选云端时不上传（dev-board#1901）")
+    void ocrRespectsScanRecognitionConsent() {
+        ProjectFile img = file(30L, "照片.jpg", false);
+        img.setFileType("jpg");
+        when(settings.get(anyString(), anyString())).thenAnswer(inv -> inv.getArgument(1));
+
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> host.text().ocr(PROJECT, 30L, null));
+        assertTrue(e.getMessage().contains("每次询问"), e.getMessage());
+        verify(ocrService, never()).recognizeGeneral(anyString());
+    }
 }

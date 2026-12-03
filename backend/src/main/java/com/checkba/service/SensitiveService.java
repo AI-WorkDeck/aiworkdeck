@@ -32,8 +32,8 @@ import java.nio.file.Path;
 @Service
 @Slf4j
 public class SensitiveService {
-    public static final String VERSION = "2.4.0";
-    public static final String DESCRIPTION = "本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；编辑副本后凭加密映射和密码复敏。引擎随桌面端更新，不调用大模型。";
+    public static final String VERSION = "2.5.0";
+    public static final String DESCRIPTION = "本地规则脱敏：公司、中文姓名、注册地址及正文地址、统一社会信用代码、律师执业证号等自动识别，地址仅保留行政层级，支持补充词语、预览与编号替换；校验失败的证件号单独提示不处理；支持 Word、Excel、PPT；同一项目多轮共用加密映射表（同一主体同一编号），任一轮及对方改回的版本凭密码复敏。引擎随桌面端更新，不调用大模型。";
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.document.DocumentGeneratorSettings documentGeneratorSettings;
 
@@ -62,11 +62,19 @@ public class SensitiveService {
      * path 仍是中性临时文件，重名序号由登记方按项目目录决定（dev-board#1713 #98）。
      */
     public record Result(String path, String recoveryKit, Map<String, Integer> counts,
-                         Map<String, Integer> suspects, List<String> warnings, String name) {}
+                         Map<String, Integer> suspects, List<String> warnings, String name,
+                         List<Map<String, Object>> unresolved) {
+        public Result(String path, String recoveryKit, Map<String, Integer> counts,
+                      Map<String, Integer> suspects, List<String> warnings, String name) {
+            this(path, recoveryKit, counts, suspects, warnings, name, List.of());
+        }
+    }
     /** suspectItems：疑似号码的原值与类型（去重、最多 100 条），只在本机预览里给，面板据此提供「仍然遮蔽」。 */
     public record Preview(String text, Map<String, Integer> counts,
                           Map<String, Integer> suspects, List<String> warnings, List<Map<String, String>> suspectItems) {}
     private static final Set<String> TEXT_EXTENSIONS = Set.of("txt", "md", "csv", "log");
+    /** Office Open XML formats handled by {@link SensitiveOoxml}; all are reversible (dev-board#1897). */
+    private static final Set<String> OOXML_EXTENSIONS = Set.of("docx", "xlsx", "pptx");
 
     public String processFile(String filePath, List<String> strategies) throws Exception {
         return processFile(filePath, new Options(strategies, "MASK", List.of(), List.of(), null)).path();
@@ -82,8 +90,9 @@ public class SensitiveService {
         return new SensitiveTextEngine(List.of(), false, clean, List.of()).apply(text);
     }
 
-    private void writeDocx(SensitiveDocx doc, Path destination) throws Exception {
+    private void writeDocx(SensitiveOoxml doc, Path destination, String ext) throws Exception {
         doc.write(destination);
+        if (!ext.equals("docx")) return;
         try (XWPFDocument output = new XWPFDocument(Files.newInputStream(destination))) {
             com.checkba.util.DocumentGeneratorStamp.apply(output, documentGeneratorSettings);
             try (var stream = Files.newOutputStream(destination)) { output.write(stream); }
@@ -94,8 +103,9 @@ public class SensitiveService {
         if (!Files.isRegularFile(source)) throw new IllegalArgumentException(LangText.of("文件不存在或不是普通文件", "File does not exist or is not a regular file"));
         if (Files.size(source) > 32 * 1024 * 1024) throw new IllegalArgumentException(LangText.of("文件超过32MB，请拆分处理", "File exceeds 32 MB; please split it before processing"));
         String ext = FileUtil.extName(source.toFile()).toLowerCase(Locale.ROOT);
-        if (!TEXT_EXTENSIONS.contains(ext) && !Set.of("docx", "pdf").contains(ext)) {
-            throw new IllegalArgumentException(LangText.of("仅支持 DOCX、文本型 PDF 和 UTF-8 文本（txt/md/csv/log）", "Only DOCX, text-based PDF, and UTF-8 text files (txt/md/csv/log) are supported"));
+        if (!TEXT_EXTENSIONS.contains(ext) && !OOXML_EXTENSIONS.contains(ext) && !ext.equals("pdf")) {
+            throw new IllegalArgumentException(LangText.of("仅支持 DOCX、XLSX、PPTX、文本型 PDF 和 UTF-8 文本（txt/md/csv/log）",
+                    "Only DOCX, XLSX, PPTX, text-based PDF, and UTF-8 text files (txt/md/csv/log) are supported"));
         }
         if (reversible && ext.equals("pdf")) throw new IllegalArgumentException(LangText.of("PDF 黑框脱敏不可复敏；请先使用文本或 DOCX 文件", "PDF black-box redaction is irreversible; please use a text or DOCX file"));
         return ext;
@@ -105,6 +115,12 @@ public class SensitiveService {
         if (ext.equals("docx")) return List.of(LangText.of(
                 "处理正文、表格、页眉页脚、脚注尾注、批注文字及文本框；图片、嵌入附件、修订作者和文档属性未处理，请人工核查。字段更新可能重新带入内容。",
                 "Processes body text, tables, headers/footers, footnotes/endnotes, comments, and text boxes; images, embedded attachments, revision authors, and document properties are not processed—please review manually."));
+        if (ext.equals("xlsx")) return List.of(LangText.of(
+                "处理单元格文字（含共享字符串）、纯数字单元格（被替换后转为文本）、公式的文字结果缓存、页眉页脚、批注与线程批注、表格列名、文本框、图表文字与嵌入的 Office 对象；工作表名称、定义名称、公式本身、数据透视缓存、数据验证列表、超链接地址、批注作者、文档属性与图片未处理，请人工核查。",
+                "Processes cell text (including shared strings), plain number cells (converted to text when replaced), cached text results of formulas, headers/footers, comments and threaded comments, table column names, text boxes, chart text and embedded Office objects. Sheet names, defined names, formulas themselves, pivot caches, data validation lists, hyperlink targets, comment authors, document properties and images are not processed—please review manually."));
+        if (ext.equals("pptx")) return List.of(LangText.of(
+                "处理幻灯片、版式与母版、备注、批注、表格、SmartArt、图表文字、替代文字与嵌入的 Office 对象（如图表数据表）；图片、音视频、超链接地址、批注作者、文档属性与非 Office 嵌入对象未处理，请人工核查。",
+                "Processes slides, layouts and masters, notes, comments, tables, SmartArt, chart text, alt text and embedded Office objects (such as chart data workbooks). Images, audio/video, hyperlink targets, comment authors, document properties and non-Office embedded objects are not processed—please review manually."));
         if (ext.equals("pdf")) return List.of(LangText.of(
                 "PDF 采用不可逆黑框并移除文字层，输出不可选中文字；图片中的内容未识别，请逐页核查。",
                 "PDF redaction applies irreversible black boxes and flattens the text layer into images; content inside images is not detected—please verify page by page."));
@@ -114,29 +130,38 @@ public class SensitiveService {
     }
 
     private SensitiveTextEngine engine(Options options, String text) {
+        return engine(options, text, null);
+    }
+
+    private SensitiveTextEngine engine(Options options, String text, SensitiveMapping mapping) {
         SensitiveTextEngine engine = new SensitiveTextEngine(options.strategies(), options.mode().equals("TOKEN"),
-                options.customTerms(), options.excludedTerms());
+                options.customTerms(), options.excludedTerms(), mapping);
         engine.learn(text);
         return engine;
     }
 
     public Preview previewFile(String filePath, Options options) throws Exception {
+        return previewFile(filePath, options, null);
+    }
+
+    /** @param mapping project mapping (a throw-away copy: preview never persists new codes) or null */
+    public Preview previewFile(String filePath, Options options, SensitiveMapping mapping) throws Exception {
         Path source = Path.of(filePath);
         String ext = validateSource(source, options.mode().equals("TOKEN"));
         SensitiveTextEngine engine;
         String preview;
-        if (ext.equals("docx")) {
-            List<String> fragments = new SensitiveDocx(source).texts();
-            engine = engine(options, String.join("\n", fragments));
+        if (OOXML_EXTENSIONS.contains(ext)) {
+            List<String> fragments = new SensitiveOoxml(source).texts();
+            engine = engine(options, String.join("\n", fragments), mapping);
             preview = String.join("\n", fragments.stream().map(engine::apply).toList());
         } else if (ext.equals("pdf")) {
             try (PDDocument pdf = org.apache.pdfbox.Loader.loadPDF(source.toFile())) {
-                engine = engine(options, pdfText(pdf));
+                engine = engine(options, pdfText(pdf), mapping);
                 preview = scanPdf(pdf, engine).previewText.toString();
             }
         } else {
             String text = Files.readString(source, StandardCharsets.UTF_8);
-            engine = engine(options, text);
+            engine = engine(options, text, mapping);
             preview = engine.apply(text);
         }
         var messages = new ArrayList<>(warnings(ext));
@@ -152,16 +177,24 @@ public class SensitiveService {
 
     /** @param sourceName 原文件在项目里的显示名（为空时取磁盘文件名），用于生成副本名。 */
     public Result processFile(String filePath, Options options, String sourceName) throws Exception {
+        return processFile(filePath, options, sourceName, null);
+    }
+
+    /**
+     * @param mapping project mapping shared by every round (dev-board#1897), mutated in place:
+     *                known originals reuse their code, new ones are appended. Null = one-off codes.
+     */
+    public Result processFile(String filePath, Options options, String sourceName, SensitiveMapping mapping) throws Exception {
         Path source = Path.of(filePath);
         boolean reversible = options.mode().equals("TOKEN");
         String ext = validateSource(source, reversible);
         if (reversible) SensitiveRecoveryKit.validatePassword(options.password());
-        SensitiveDocx doc = ext.equals("docx") ? new SensitiveDocx(source) : null;
+        SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source) : null;
         String text = doc != null ? String.join("\n", doc.texts()) : ext.equals("pdf") ? "" : Files.readString(source, StandardCharsets.UTF_8);
-        SensitiveTextEngine engine = engine(options, text);
+        SensitiveTextEngine engine = engine(options, text, mapping);
         Path dest = outputPath(source, ext, LangText.of("已脱敏", "Redacted"));
         try {
-            if (doc != null) { doc.transform(engine::edits); writeDocx(doc, dest); }
+            if (doc != null) { doc.transform(engine::edits); writeDocx(doc, dest, ext); }
             else if (ext.equals("pdf")) processPdf(source.toFile(), dest.toFile(), engine);
             else Files.writeString(dest, engine.apply(text), StandardCharsets.UTF_8);
             Map<String, Integer> counts = engine.counts();
@@ -169,6 +202,7 @@ public class SensitiveService {
             String name = outputName(engine.apply(stem(sourceName, source)), LangText.of("（已脱敏）", " (Redacted)"), ext);
             String kit = reversible && !engine.recovery().isEmpty() ? SensitiveRecoveryKit.encrypt(engine.recovery(), options.password()) : "";
             var messages = new ArrayList<>(warnings(ext));
+            if (doc != null) messages.addAll(embeddedWarnings(doc));
             if (counts.isEmpty()) messages.add(LangText.of("未识别到敏感信息，本次没有替换任何内容。", "No sensitive items were detected; no content was replaced."));
             return new Result(dest.toString(), kit, counts, engine.suspects(), messages, name);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
@@ -179,34 +213,140 @@ public class SensitiveService {
     }
 
     public Result restoreFile(String filePath, String recoveryKit, String password, String sourceName) throws Exception {
+        return restoreFile(filePath, SensitiveRecoveryKit.decrypt(recoveryKit, password), sourceName);
+    }
+
+    /**
+     * Restores any round (dev-board#1897), including a version the counterparty edited: Word text is
+     * split at tracked-change edges so a placeholder inside an insertion/deletion is restored inside
+     * that same mark. Placeholders that stay behind (unknown, split across marks, or damaged) are
+     * reported in {@link Result#unresolved()} — they contain no original text.
+     *
+     * @param recovery token → original, from the file's own kit and/or the project mapping
+     */
+    public Result restoreFile(String filePath, Map<String, String> recovery, String sourceName) throws Exception {
         Path source = Path.of(filePath);
         String ext = validateSource(source, true);
-        Map<String, String> recovery = SensitiveRecoveryKit.decrypt(recoveryKit, password);
-        SensitiveDocx doc = ext.equals("docx") ? new SensitiveDocx(source) : null;
-        String text = doc == null ? Files.readString(source, StandardCharsets.UTF_8) : String.join("\n", doc.texts());
-        int[] restored = {0}, unknown = {0};
+        SensitiveOoxml doc = OOXML_EXTENSIONS.contains(ext) ? new SensitiveOoxml(source, true) : null;
+        String text = doc == null ? Files.readString(source, StandardCharsets.UTF_8) : null;
+        int[] restored = {0};
         java.util.function.Function<String, List<SensitiveTextEngine.Edit>> transform = value -> {
             var edits = SensitiveTextEngine.restoreEdits(value, recovery);
             restored[0] += edits.size();
-            var matcher = SensitiveTextEngine.TOKEN.matcher(value);
-            while (matcher.find()) if (!recovery.containsKey(matcher.group())) unknown[0]++;
             return edits;
         };
         String result = null;
+        // Report from the text BEFORE restore: it holds no restored originals, so nothing in the
+        // report can echo one back (CEO review #1880 item 1).
+        List<Map<String, Object>> unresolved = unresolved(doc == null
+                ? List.of(new SensitiveOoxml.ParagraphFragments("", List.of(text))) : doc.paragraphFragments(), recovery);
         if (doc == null) result = SensitiveTextEngine.apply(text, transform.apply(text));
         else doc.transform(transform);
         if (restored[0] == 0) throw new IllegalArgumentException(LangText.of("没有找到与该复敏文件匹配的编号；请核对文件，星号、黑框及被改写的编号无法还原", "No matching tokens found for this recovery kit; asterisk masks, black boxes, and modified tokens cannot be restored"));
         Path dest = outputPath(source, ext, LangText.of("已复敏", "Restored"));
         try {
-            if (doc != null) writeDocx(doc, dest); else Files.writeString(dest, result, StandardCharsets.UTF_8);
+            if (doc != null) writeDocx(doc, dest, ext); else Files.writeString(dest, result, StandardCharsets.UTF_8);
             var messages = new ArrayList<String>();
             messages.add(LangText.of("仅恢复原样保留的编号；已删除或被改写的编号无法还原。复敏后的文件含原始敏感信息。", "Only intact tokens are restored; deleted or modified tokens cannot be recovered. The restored file contains original sensitive data."));
-            if (unknown[0] > 0) messages.add(LangText.of("另有" + unknown[0] + "个编号不属于此复敏文件，已保留原样。", unknown[0] + " token(s) did not belong to this recovery kit and were left unchanged."));
+            int unknown = unresolved.stream().filter(u -> "unknown".equals(u.get("reason"))).mapToInt(u -> (Integer) u.get("count")).sum();
+            int broken = unresolved.stream().filter(u -> !"unknown".equals(u.get("reason"))).mapToInt(u -> (Integer) u.get("count")).sum();
+            if (unknown > 0) messages.add(LangText.of("另有" + unknown + "个编号不属于此复敏文件，已保留原样。", unknown + " token(s) did not belong to this recovery kit and were left unchanged."));
+            if (broken > 0) messages.add(LangText.of(broken + "处编号被修订标记或编辑拆开、改动，未能还原，已原样保留，请逐项核查。",
+                    broken + " placeholder(s) were split or edited (tracked changes or typing) and could not be restored; they were left unchanged—please review each one."));
+            if (doc != null) messages.addAll(embeddedWarnings(doc));
             String stem = REDACTED_SUFFIX.matcher(stem(sourceName, source)).replaceFirst("");
             String name = outputName(SensitiveTextEngine.apply(stem, SensitiveTextEngine.restoreEdits(stem, recovery)),
                     LangText.of("（已复敏）", " (Restored)"), ext);
-            return new Result(dest.toString(), "", Map.of("RESTORED", restored[0]), Map.of(), messages, name);
+            return new Result(dest.toString(), "", Map.of("RESTORED", restored[0]), Map.of(), messages, name, unresolved);
         } catch (Exception e) { Files.deleteIfExists(dest); throw e; }
+    }
+
+    private static List<String> embeddedWarnings(SensitiveOoxml doc) {
+        int skipped = doc.skippedEmbeddings().size();
+        return skipped == 0 ? List.of() : List.of(LangText.of(skipped + "个嵌入对象无法打开，未处理，请人工核查。",
+                skipped + " embedded object(s) could not be opened and were not processed; please review manually."));
+    }
+
+    /**
+     * Placeholders a restore leaves behind, computed on the pre-restore text: {@code split} (a known
+     * token that crosses a run/revision fragment edge), {@code unknown} (another project's token),
+     * {@code damaged} (a piece of one of this project's tokens). Damaged pieces are matched only as
+     * "[[" + known label + number + "_" + scope + "]]" fragments, never by reaching into nearby text.
+     * At most 100 rows, grouped by placeholder + location.
+     */
+    static List<Map<String, Object>> unresolved(List<SensitiveOoxml.ParagraphFragments> paragraphs, Map<String, String> recovery) {
+        Set<String> scopes = new HashSet<>();
+        for (String token : recovery.keySet()) scopes.add(token.substring(token.length() - 14, token.length() - 2));
+        java.util.regex.Pattern damaged = null;
+        if (!scopes.isEmpty()) {
+            String labels = SensitiveMapping.labels(recovery.keySet()).stream().map(java.util.regex.Pattern::quote)
+                    .reduce((a, b) -> a + "|" + b).orElse("(?!)");
+            String number = "\\d{1,6}(?:-\\d{1,4})?#?"; // '#': number-origin marker
+            String scope = "(?:" + String.join("|", scopes) + ")";
+            damaged = java.util.regex.Pattern.compile(
+                    "\\[{0,2}(?:(?:" + labels + ")" + number + "|" + number + ")?_" + scope + "\\]{0,2}"
+                    + "|\\[\\[(?:" + labels + ")" + number + "(?:_[0-9a-f]{0,11})?(?![0-9a-f\\]_#])"
+                    + "|\\[\\[(?:" + labels + ")(?!\\d)");
+        }
+        Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
+        for (var paragraph : paragraphs) {
+            String text = String.join("", paragraph.fragments());
+            BitSet edges = new BitSet();
+            int at = 0;
+            for (String fragment : paragraph.fragments()) { at += fragment.length(); edges.set(at); }
+            BitSet covered = new BitSet();
+            var token = SensitiveTextEngine.TOKEN.matcher(text);
+            while (token.find()) {
+                String found = token.group();
+                String scope = found.substring(found.length() - 14, found.length() - 2);
+                if (recovery.containsKey(SensitiveTextEngine.canonical(found))) {
+                    covered.set(token.start(), token.end());
+                    int edge = edges.nextSetBit(token.start() + 1);
+                    if (edge >= 0 && edge < token.end()) addUnresolved(rows, found, "split", paragraph.part());
+                } else if (!scopes.contains(scope)) {
+                    covered.set(token.start(), token.end());
+                    addUnresolved(rows, found, "unknown", paragraph.part());
+                }
+            }
+            if (damaged == null) continue;
+            var piece = damaged.matcher(text);
+            while (piece.find()) {
+                if (piece.group().isEmpty()) continue;
+                int next = covered.nextSetBit(piece.start());
+                if (next >= 0 && next < piece.end()) continue;
+                addUnresolved(rows, piece.group(), "damaged", paragraph.part());
+            }
+        }
+        return rows.values().stream().limit(100).toList();
+    }
+
+    private static void addUnresolved(Map<String, Map<String, Object>> rows, String placeholder, String reason, String part) {
+        String location = location(part);
+        rows.computeIfAbsent(placeholder + "\u0000" + location, k -> new LinkedHashMap<>(Map.of(
+                "placeholder", placeholder, "reason", reason, "location", location, "count", 0)))
+                .merge("count", 1, (a, b) -> (Integer) a + (Integer) b);
+    }
+
+    /** Human-readable part name for the unresolved report. */
+    static String location(String part) {
+        int bang = part.indexOf('!');
+        if (bang >= 0) return LangText.of("嵌入对象", "Embedded object") + " › " + location(part.substring(bang + 1));
+        var number = java.util.regex.Pattern.compile("(\\d+)\\.xml$").matcher(part);
+        String n = number.find() ? number.group(1) : "";
+        if (part.isEmpty()) return LangText.of("正文", "Body");
+        if (part.startsWith("ppt/slides/")) return LangText.of("第" + n + "张幻灯片", "Slide " + n);
+        if (part.startsWith("ppt/notesSlides/")) return LangText.of("备注 " + n, "Notes " + n);
+        if (part.startsWith("xl/worksheets/")) return LangText.of("工作表 " + n, "Sheet " + n);
+        if (part.equals("xl/sharedStrings.xml")) return LangText.of("单元格", "Cells");
+        if (part.contains("comment") || part.contains("Comment")) return LangText.of("批注", "Comments");
+        if (part.contains("/charts/")) return LangText.of("图表", "Chart");
+        if (part.contains("header")) return LangText.of("页眉", "Header");
+        if (part.contains("footer")) return LangText.of("页脚", "Footer");
+        if (part.contains("footnotes")) return LangText.of("脚注", "Footnotes");
+        if (part.contains("endnotes")) return LangText.of("尾注", "Endnotes");
+        if (part.startsWith("ppt/slideLayouts/") || part.startsWith("ppt/slideMasters/")) return LangText.of("版式/母版", "Layout/master");
+        if (part.equals("word/document.xml")) return LangText.of("正文", "Body");
+        return LangText.of("其他部分", "Other part");
     }
 
     private Path outputPath(Path source, String ext, String prefix) throws IOException {

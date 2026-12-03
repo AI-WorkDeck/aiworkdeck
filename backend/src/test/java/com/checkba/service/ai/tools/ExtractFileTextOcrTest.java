@@ -64,12 +64,12 @@ class ExtractFileTextOcrTest {
     void imageGoesThroughCloudOcr() throws Exception {
         registerFile(11L, "现场照片.jpg", "jpg");
         Mockito.when(extractor.isOcrSupported("现场照片.jpg")).thenReturn(true);
-        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class)))
+        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any()))
                 .thenReturn("甲方：某某公司\n乙方：某某个人");
 
         String out = tools.extract_file_text(11L);
 
-        Mockito.verify(extractor).extractTextWithOcr(Mockito.any(File.class));
+        Mockito.verify(extractor).extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any());
         // 图片没有文字层，抽一次 Tika 是纯浪费
         Mockito.verify(documentTextService, Mockito.never()).extractText(Mockito.any());
         assertTrue(out.contains("甲方：某某公司"), "OCR 正文要原样返回：" + out);
@@ -82,12 +82,12 @@ class ExtractFileTextOcrTest {
     void ocrTempFileKeepsExtension() throws Exception {
         registerFile(12L, "签署页.png", "png");
         Mockito.when(extractor.isOcrSupported("签署页.png")).thenReturn(true);
-        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class))).thenReturn("识别结果");
+        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any())).thenReturn("识别结果");
 
         tools.extract_file_text(12L);
 
         org.mockito.ArgumentCaptor<File> captor = org.mockito.ArgumentCaptor.forClass(File.class);
-        Mockito.verify(extractor).extractTextWithOcr(captor.capture());
+        Mockito.verify(extractor).extractTextWithOcr(captor.capture(), Mockito.any(), Mockito.any());
         assertTrue(captor.getValue().getName().endsWith(".png"),
                 "临时文件名丢了扩展名，OCR 会判成不支持：" + captor.getValue().getName());
     }
@@ -98,7 +98,7 @@ class ExtractFileTextOcrTest {
         registerFile(13L, "判决书.pdf", "pdf");
         Mockito.when(extractor.isOcrSupported("判决书.pdf")).thenReturn(true);
         Mockito.when(documentTextService.extractText(Mockito.any())).thenReturn("   ");
-        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class))).thenReturn("本院认为……");
+        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any())).thenReturn("本院认为……");
 
         String out = tools.extract_file_text(13L);
 
@@ -117,7 +117,7 @@ class ExtractFileTextOcrTest {
 
         String out = tools.extract_file_text(14L);
 
-        Mockito.verify(extractor, Mockito.never()).extractTextWithOcr(Mockito.any(File.class));
+        Mockito.verify(extractor, Mockito.never()).extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any());
         assertTrue(out.contains("第一条 定义"), out);
     }
 
@@ -127,12 +127,12 @@ class ExtractFileTextOcrTest {
         registerFile(16L, "扫描的判决书.pdf", "pdf");
         Mockito.when(extractor.isOcrSupported("扫描的判决书.pdf")).thenReturn(true);
         Mockito.when(documentTextService.extractText(Mockito.any())).thenReturn("1\n2\n3");
-        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class)))
+        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any()))
                 .thenReturn("本院认为，被告应当承担违约责任。");
 
         String out = tools.extract_file_text(16L);
 
-        Mockito.verify(extractor).extractTextWithOcr(Mockito.any(File.class));
+        Mockito.verify(extractor).extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any());
         assertTrue(out.contains("本院认为"), "把三个页码当成判决书全文是最坏的一种坏法：" + out);
     }
 
@@ -141,7 +141,7 @@ class ExtractFileTextOcrTest {
     void ocrFailureSurfacesTheRealReason() throws Exception {
         registerFile(15L, "扫描件.jpg", "jpg");
         Mockito.when(extractor.isOcrSupported("扫描件.jpg")).thenReturn(true);
-        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class)))
+        Mockito.when(extractor.extractTextWithOcr(Mockito.any(File.class), Mockito.any(), Mockito.any()))
                 .thenReturn("[System: OCR 识别失败: Credits 余额不足]");
 
         String out = tools.extract_file_text(15L);

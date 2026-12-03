@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
-import com.checkba.service.sensitive.SensitiveDocx;
+import com.checkba.service.sensitive.SensitiveOoxml;
 import com.checkba.service.sensitive.SensitiveTextEngine;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.Test;
@@ -112,7 +112,7 @@ class SensitiveAddressRecognitionTest {
                     mode, List.of(), List.of(), "address-test-2026");
             var preview = service.previewFile(source.toString(), options);
             var result = service.processFile(source.toString(), options);
-            String output = String.join("\n", new SensitiveDocx(Path.of(result.path())).texts());
+            String output = String.join("\n", new SensitiveOoxml(Path.of(result.path())).texts());
             for (String original : List.of("李小红", "陈安平", "清和路", "锦华路", "608房", "星河", "13800001111")) {
                 assertFalse(preview.text().contains(original), preview.text());
                 assertFalse(output.contains(original), output);
@@ -124,7 +124,7 @@ class SensitiveAddressRecognitionTest {
             assertTrue(output.endsWith("诉讼请求：请求依法判决。"));
             if (mode.equals("TOKEN")) {
                 var restored = service.restoreFile(result.path(), result.recoveryKit(), "address-test-2026");
-                assertEquals(lines, new SensitiveDocx(Path.of(restored.path())).texts());
+                assertEquals(lines, new SensitiveOoxml(Path.of(restored.path())).texts());
             } else assertEquals(preview.text(), output);
         }
     }
@@ -225,6 +225,6 @@ class SensitiveAddressRecognitionTest {
         }
         var reversible = service.processFile(source.toString(), options("TOKEN"));
         var restored = service.restoreFile(reversible.path(), reversible.recoveryKit(), "address-test-2026");
-        assertEquals(new SensitiveDocx(source).texts(), new SensitiveDocx(Path.of(restored.path())).texts());
+        assertEquals(new SensitiveOoxml(source).texts(), new SensitiveOoxml(Path.of(restored.path())).texts());
     }
 }

@@ -5,6 +5,8 @@ package com.checkba.service.ai.context;
 
 import com.checkba.config.AiContextProperties;
 import com.checkba.service.OcrService;
+import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ocr.OcrCloudConsent;
 import com.checkba.service.file.PdfTextLayer;
 import com.checkba.service.ocr.OcrResult;
 import org.slf4j.Logger;
@@ -36,9 +38,33 @@ public class FileContentExtractorService {
     private final OcrService ocrService;
     private final AiContextProperties contextProperties;
 
+    /** 扫描件识别同意闸（dev-board#1901）；null 只出现在单测里，即不设闸。 */
+    private final OcrCloudConsent ocrConsent;
+
     public FileContentExtractorService(OcrService ocrService, AiContextProperties contextProperties) {
+        this(ocrService, contextProperties, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public FileContentExtractorService(OcrService ocrService, AiContextProperties contextProperties,
+                                       OcrCloudConsent ocrConsent) {
         this.ocrService = ocrService;
         this.contextProperties = contextProperties;
+        this.ocrConsent = ocrConsent;
+    }
+
+    /**
+     * 当前用户（{@link PlatformAiUserScope}）是否同意 AI 读文件时走云端 OCR（dev-board#1901）。
+     *
+     * @return null 即可以识别；否则是一句要原样交给模型的说明（未识别、未上传、未计费）
+     */
+    public String cloudOcrBlockedReason(String fileName) {
+        return cloudOcrBlockedReason(null, fileName);
+    }
+
+    /** 带项目文件 ID 的读取：AI 一轮里会记下这份文件，工具返回后在对话里统一请用户确认（dev-board#1901）。 */
+    public String cloudOcrBlockedReason(Long fileId, String fileName) {
+        return ocrConsent == null ? null : ocrConsent.blockedReason(PlatformAiUserScope.current(), fileId, fileName);
     }
 
     private long maxFileSize() {
@@ -110,6 +136,19 @@ public class FileContentExtractorService {
      *         调用方必须自己判，直接透传会被当成正文喂给模型）
      */
     public String extractTextWithOcr(File file) {
+        return extractTextWithOcr(file, file == null ? null : file.getName());
+    }
+
+    /** @param displayName 给用户看的文件名（临时文件的名字不能出现在同意说明里） */
+    public String extractTextWithOcr(File file, String displayName) {
+        return extractTextWithOcr(file, displayName, null);
+    }
+
+    /**
+     * @param fileId 项目文件 ID：同意闸据此认对话里「允许本次」的授权，并把未授权的文件记进本轮确认卡
+     *               （dev-board#1901）；按路径读取时为 null
+     */
+    public String extractTextWithOcr(File file, String displayName, Long fileId) {
         if (file == null || !file.exists() || file.isDirectory()) {
             return "";
         }
@@ -131,11 +170,15 @@ public class FileContentExtractorService {
             if ("pdf".equals(ext)) {
                 // PDF：先 PDFBox 抽文字层，抽不出才逐页渲染 + OCR
                 log.info("Extracting PDF text for file: {} (size={} bytes)", fileName, file.length());
-                String result = extractTextFromPdfWithOcr(file);
+                String result = extractTextFromPdfWithOcr(file, displayName, fileId);
                 log.info("Completed PDF extraction for file: {}. Result length: {}", fileName, result.length());
                 return result;
             } else {
                 // Image: 直接 OCR
+                String blocked = cloudOcrBlockedReason(fileId, displayName);
+                if (blocked != null) {
+                    return "[System: " + blocked + "]";
+                }
                 log.info("Starting Image OCR for file: {}", fileName);
                 byte[] bytes = Files.readAllBytes(file.toPath());
                 String base64 = Base64.getEncoder().encodeToString(bytes);
@@ -160,7 +203,7 @@ public class FileContentExtractorService {
      * <p>文字层与 OCR 共用同一次 {@code Loader.loadPDF}：扫描件上多跑一次 PDFTextStripper
      * 的代价是毫秒级（没有文字层可抽），换掉的是整条 OCR 链路。
      */
-    private String extractTextFromPdfWithOcr(File pdfFile) throws Exception {
+    private String extractTextFromPdfWithOcr(File pdfFile, String displayName, Long fileId) throws Exception {
         StringBuilder allText = new StringBuilder();
 
         try (org.apache.pdfbox.pdmodel.PDDocument document = org.apache.pdfbox.Loader.loadPDF(pdfFile)) {
@@ -169,6 +212,11 @@ public class FileContentExtractorService {
                 log.info("PDF {} has a usable text layer ({} chars), skipping OCR entirely",
                         pdfFile.getName(), textLayer.length());
                 return textLayer;
+            }
+            // 文字层不可用才需要云端 OCR；带文字层的 PDF 不受同意设置影响（不上传、不计费）
+            String blocked = cloudOcrBlockedReason(fileId, displayName);
+            if (blocked != null) {
+                return "[System: " + blocked + "]";
             }
 
             org.apache.pdfbox.rendering.PDFRenderer renderer = new org.apache.pdfbox.rendering.PDFRenderer(document);

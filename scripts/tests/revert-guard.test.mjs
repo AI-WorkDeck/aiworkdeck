@@ -71,3 +71,18 @@ test('deleting a recently added file fails', () => {
     assert.match(r.stdout, /new\.txt \(deleted\)/)
   } finally { rmSync(s.d, { recursive: true, force: true }) }
 })
+
+test('deleting an old file is not blamed on the shallow-clone boundary commit (CI fetches depth 200)', () => {
+  const s = setup()
+  const clone = mkdtempSync(join(tmpdir(), 'revert-guard-shallow-'))
+  try {
+    for (const m of ['B', 'C']) { s.put('a', m + '\n'); s.commit(m) } // b was added at c0, long before the boundary
+    execFileSync('git', ['clone', '-q', '--depth', '2', '--branch', 'master', 'file://' + s.d, clone])
+    const git = (...a) => execFileSync('git', ['-C', clone, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' }).trim()
+    git('checkout', '-q', '-b', 'pr')
+    rmSync(join(clone, 'b'))
+    git('add', '-A'); git('commit', '-q', '-m', 'remove b on purpose (rename elsewhere)')
+    const r = run(clone, 'master', 'HEAD')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+  } finally { rmSync(s.d, { recursive: true, force: true }); rmSync(clone, { recursive: true, force: true }) }
+})

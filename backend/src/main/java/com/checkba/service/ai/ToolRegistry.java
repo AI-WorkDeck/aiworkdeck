@@ -531,7 +531,13 @@ public class ToolRegistry {
     /**
      * 一次工具分发的结果。found=false 表示注册表中没有该工具。
      */
-    public record ToolResult(String output, RegisteredTool tool, boolean found) {
+    /**
+     * @param userNotice optional {@code context_notice} kind the chat shows the user in plain words,
+     *                   independent of what the model says (only host-service results set it, and only
+     *                   for kinds in {@link #USER_NOTICE_KINDS}).
+     */
+    public record ToolResult(String output, RegisteredTool tool, boolean found, String userNotice) {
+        public ToolResult(String output, RegisteredTool tool, boolean found) { this(output, tool, found, null); }
 
         /**
          * 声明了 {@code fileEffect} 的工具，用它做返回值前缀表达
@@ -1434,6 +1440,20 @@ public class ToolRegistry {
      * 必须都在 manifest.permissions 里，否则拒绝；userId 取服务端上下文，模型传的 userId 不可信。
      * 项目级成员权限在 HostServiceRegistry 里按目标 projectId 核。
      */
+    /** context_notice kinds a host service may raise (each has a localized chat text). */
+    static final Set<String> USER_NOTICE_KINDS = Set.of("sensitive_mapping_not_applied");
+
+    /** Host-service results are our own JSON; a {@code userNotice} key there becomes a chat notice. */
+    static String userNoticeOf(String output) {
+        if (output == null || !output.contains("\"userNotice\"")) return null;
+        try {
+            Object kind = cn.hutool.json.JSONUtil.parseObj(output).get("userNotice");
+            return kind instanceof String k && USER_NOTICE_KINDS.contains(k) ? k : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private ToolResult executeDeclared(String name, String argsJson, ToolContext ctx, RegisteredTool tool) {
         DeclaredToolBinding binding = declaredBinding(name);
         if (binding == null) return new ToolResult(unknownToolMessage(name), null, false);
@@ -1456,7 +1476,7 @@ public class ToolRegistry {
             args.remove("conversationId");
             String out = hostServices.invoke(handler.getService(), handler.getOperation(),
                     ctx == null ? null : ctx.userId(), ctx == null ? null : ctx.projectId(), args);
-            return new ToolResult(out.isEmpty() ? "OK" : out, tool, true);
+            return new ToolResult(out.isEmpty() ? "OK" : out, tool, true, userNoticeOf(out));
         } catch (IllegalArgumentException e) {
             return new ToolResult("Error: " + e.getMessage(), tool, true);
         } catch (RuntimeException e) {

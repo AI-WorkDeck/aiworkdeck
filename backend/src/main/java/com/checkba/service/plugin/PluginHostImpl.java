@@ -530,6 +530,9 @@ class PluginHostImpl implements PluginHost {
         public OcrResult ocr(long projectId, long fileId, OcrOptions o) {
             ToolCall c = requireRead(projectId);
             ProjectFile p = requireProjectFile(projectId, fileId);
+            // 每页都走云端 OCR：用户的「扫描件识别」不是「允许云端识别并计费」时不上传（dev-board#1901）
+            String blocked = new com.checkba.service.ocr.OcrCloudConsent(f.systemSettingService).blockedReason(c.userId(), p.getName());
+            if (blocked != null) throw new IllegalStateException(blocked);
             OcrOptions opt = o == null ? OcrOptions.text() : o;
             String type = StringUtils.hasText(p.getFileType()) ? p.getFileType().toLowerCase() : ext(p.getName());
             StringBuilder all = new StringBuilder();

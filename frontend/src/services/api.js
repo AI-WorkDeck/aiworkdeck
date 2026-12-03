@@ -2607,6 +2607,15 @@ export function restoreSensitiveFile(payload, opts = {}) {
   return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/restore', method: 'POST', data: payload, timeout: 300000 });
 }
 
+// 项目脱敏映射表（dev-board#1897）：无密码时只回是否存在；带密码回原文词条，只给本机面板，不进 AI。
+export function getSensitiveMapping(payload, opts = {}) {
+  return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping', method: 'POST', data: payload, timeout: 120000 });
+}
+
+export function saveSensitiveMapping(payload, opts = {}) {
+  return request({ signal: opts.signal, logBody: false, url: '/api/sensitive/mapping/save', method: 'POST', data: payload, timeout: 120000 });
+}
+
 // 获取文件详情
 export function getFileDetail(projectId, fileId) {
   return request({
@@ -5078,6 +5087,9 @@ export function setPluginDevTrust(pluginId, trusted) {
 export const getOcrRouting = () => request({ url: '/api/ocr/routing', method: 'GET' })
 export const setOcrRouting = data => request({ url: '/api/ocr/routing', method: 'PUT', data })
 export const chooseOcrRouting = data => request({ url: '/api/ocr/routing/choice', method: 'POST', data })
+
+// AI 读取的云端识别确认卡（dev-board#1901）：choice = once / always / skip
+export const chooseOcrConsent = data => request({ url: '/api/ocr/consent/choice', method: 'POST', data })
 
 // Snapshot scope is held only in the originating UI task, so a late cancellation targets its account/server.
 export const cancelOcrRouting = (data, scope) => request({
