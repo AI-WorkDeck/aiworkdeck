@@ -269,6 +269,8 @@ public class ToolDisclosurePolicy {
         CATEGORIES.put("mcp", List.of("user_mcp_"));
         CATEGORIES.put("plugin", List.of("plugin_dev_", "capability_"));
         CATEGORIES.put("python", List.of("name:run_python"));
+        // 计算器（dev-board#1922）：比例、金额的乘除交给代码，不靠心算
+        CATEGORIES.put("math", List.of("name:calculate"));
     }
 
     /** 认不出归属的工具落这里——目录里绝不允许出现黑洞。 */
@@ -336,7 +338,14 @@ public class ToolDisclosurePolicy {
                 "公司背景", "tushare", "股票", "上市公司",
                 "qichacha", "business registration", "company registry", "corporate registry", "registered capital",
                 "company background", "company profile", "shareholder structure", "who owns", "beneficial owner",
-                "legal representative", "stock price", "listed company", "ticker"));
+                "legal representative", "stock price", "listed company", "ticker",
+                // 股权穿透（dev-board#1922）：实录那句「逐层穿透…间接持有…股权比例」一个旧词都没命中，
+                // 企查查没放回，模型先去 search_web
+                "股权", "持股", "穿透", "间接持有", "控股", "实际控制人", "实控人", "受益所有人", "股比",
+                "shareholding", "equity stake", "ownership stake", "indirectly holds", "indirect holding",
+                "controlling shareholder", "ultimate controller"));
+        CATEGORY_KEYWORDS.put("math", List.of("计算", "算一下", "算算", "验算", "计算器", "乘以", "除以", "估值",
+                "多少钱", "百分比", "calculate", "calculator", "compute", "multiply", "valuation", "percentage"));
         CATEGORY_KEYWORDS.put("plugin", List.of("插件", "plugin", "plugins", "能力安装", "capability", "capabilities"));
         // 不收裸「录音」：「整理这份录音文件夹」是文件整理，不是会议（V5 矩阵实测会误放回 meeting 类目）
         CATEGORY_KEYWORDS.put("meeting", List.of("会议", "纪要", "转写", "逐字稿", "会议录音", "录音转写", "录音逐字稿", "录音记录", "开会录的",
@@ -658,13 +667,23 @@ public class ToolDisclosurePolicy {
         return hinted;
     }
 
+    /** 这句话是否命中某一类目的关键词（静态表口径，不含插件关键词）。收尾核对与工具路由用。 */
+    static boolean mentionsCategory(String userMessage, String category) {
+        if (userMessage == null || userMessage.isBlank()) return false;
+        String normalized = withoutToolKeywords(normalize(userMessage));
+        for (String keyword : CATEGORY_KEYWORDS.getOrDefault(category, List.of())) {
+            if (SkillRouter.containsTrigger(normalized, keyword.toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
+    }
+
     /** 单轮关键词预放回类目上限（tool-surface-audit S1）。其余留给模型 {@code list_tools(category)}。 */
     public static final int MAX_KEYWORD_PUTBACK = 3;
 
     /** 同分时的固定先后：越靠前越先放回（律师日常最高频、规格最小的优先）。 */
     private static final List<String> PUTBACK_PRIORITY = List.of(
             "task", "legal", "revision", "memory", "spreadsheet", "slides", "format", "table", "files",
-            "template", "evidence", "pdf", "meeting", "plugin-tools", "version", "enterprise-data",
+            "template", "evidence", "pdf", "meeting", "plugin-tools", "version", "enterprise-data", "math",
             "litigation", "python", "plugin", "mcp");
 
     /**

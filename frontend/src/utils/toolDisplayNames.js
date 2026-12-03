@@ -85,6 +85,8 @@ const NAMES = {
   // 文案与后端 @ToolMeta(displayName) 逐字对齐，两侧有护栏用例钉着，别改措辞。
   qichacha_query: { zh: '查询企业工商信息', en: 'Company registry lookup' },
   qichacha_ipr: { zh: '查询企业知识产权', en: 'Company IP lookup' },
+  qichacha_equity_penetration: { zh: '股权穿透计算', en: 'Equity penetration' },
+  calculate: { zh: '计算器', en: 'Calculator' },
   tushare_query: { zh: '查询金融数据', en: 'Financial data lookup' },
   // 法律
   law_search: { zh: '检索法规', en: 'Search regulations' },

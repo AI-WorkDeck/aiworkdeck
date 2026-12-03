@@ -313,3 +313,5 @@ evidence_catalog,NEW,new,ALL,read,N,N,,,,,,new,evidence_catalog,evidence,N,N,N,N
 resolve_project,NEW,new,ALL,read,N,N,,,,,,new,resolve_project,files,N,N,N,N,N,N,N,N,Y,agent-app-control P1-6 (already planned)
 compare_docx_summary,builtin,doc,ALL,read,N,Y,3,260,41,zh,zh,new,compare_docx_summary,document,N,N,N,N,N,N,N,N,Y,"V7 D1: paragraph-level diff of two docx (pure backend, READ, MCP-eligible); includeEdits=true adds propose_revision-shaped edits"
 compare_docx_redline,builtin,doc,LOWA,write,N,Y,2,220,32,zh,zh,new,compare_docx_redline,document,N,N,N,N,N,N,N,N,N,V7 D1: LOWA native CompareDocuments in a hidden engine -> new redline docx via host action compare_docx_files; desktop only
+qichacha_equity_penetration,builtin,qichacha,ALL,read,N,Y,4,420,45,zh,zh,new,qichacha_equity_penetration,research,N,N,N,N,N,N,N,N,N,dev-board#1922: deterministic equity penetration over Qichacha shareholders (paths multiplied and summed; coverage report); metered so not MCP-projected
+calculate,builtin,math,ALL,read,N,Y,1,180,60,zh,zh,new,calculate,math,N,N,N,N,N,N,N,N,Y,dev-board#1922: exact calculator with % / 万 / 亿 units; pure local

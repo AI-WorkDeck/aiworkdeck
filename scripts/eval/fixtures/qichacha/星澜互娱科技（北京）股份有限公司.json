@@ -1,0 +1,41 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "星澜互娱科技（北京）股份有限公司",
+  "RegistCapi": "10000万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "北京双桨咨询有限公司",
+    "StockType": "企业法人",
+    "StockPercent": "40%",
+    "KeyNo": "c72739964"
+   },
+   {
+    "StockName": "北京青禾信息咨询有限公司",
+    "StockType": "企业法人",
+    "StockPercent": "2.7137%",
+    "KeyNo": "c72644546"
+   },
+   {
+    "StockName": "天津溯光企业管理咨询中心（有限合伙）",
+    "StockType": "有限合伙企业",
+    "StockPercent": "1.5%",
+    "KeyNo": "c60412269"
+   },
+   {
+    "StockName": "李沐",
+    "StockType": "自然人股东",
+    "StockPercent": "30%",
+    "KeyNo": "p44734995"
+   },
+   {
+    "StockName": "珠海远帆股权投资企业（有限合伙）",
+    "StockType": "有限合伙企业",
+    "StockPercent": "25.7863%",
+    "KeyNo": "c94487223"
+   }
+  ]
+ }
+}

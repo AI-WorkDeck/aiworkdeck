@@ -169,6 +169,8 @@ public class ToolRegistry {
             Map.entry("browse_url", "Browse page"),
             Map.entry("qichacha_query", "Company registry lookup"),
             Map.entry("qichacha_ipr", "Company IP lookup"),
+            Map.entry("qichacha_equity_penetration", "Equity penetration"),
+            Map.entry("calculate", "Calculator"),
             Map.entry("tushare_query", "Financial data lookup"),
             Map.entry("law_search", "Search regulations"),
             Map.entry("case_search", "Search judicial cases"),

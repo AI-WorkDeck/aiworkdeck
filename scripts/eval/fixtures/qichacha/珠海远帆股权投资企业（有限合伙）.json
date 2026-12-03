@@ -1,0 +1,17 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "珠海远帆股权投资企业（有限合伙）",
+  "RegistCapi": "1000万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "郑和平",
+    "StockType": "自然人股东",
+    "StockPercent": "100%",
+    "KeyNo": "p79218658"
+   }
+  ]
+ }
+}

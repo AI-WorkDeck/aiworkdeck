@@ -82,7 +82,7 @@ class AccountGatedToolVisibilityTest {
         when(mixed.usable(ExternalServiceProvider.TUSHARE)).thenReturn(true);
         inject(tools, "externalServiceAvailability", mixed);
 
-        assertEquals(Set.of("qichacha_query", "qichacha_ipr"), tools.currentlyUnusableTools());
+        assertEquals(Set.of("qichacha_query", "qichacha_ipr", "qichacha_equity_penetration"), tools.currentlyUnusableTools());
     }
 
     @Test

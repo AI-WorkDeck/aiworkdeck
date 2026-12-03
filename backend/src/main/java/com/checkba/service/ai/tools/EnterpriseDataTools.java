@@ -75,6 +75,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
                 com.checkba.service.platform.ExternalServiceProvider.QICHACHA)) {
             hidden.add("qichacha_query");
             hidden.add("qichacha_ipr");
+            hidden.add("qichacha_equity_penetration");
         }
         if (!externalServiceAvailability.usable(
                 com.checkba.service.platform.ExternalServiceProvider.TUSHARE)) {
@@ -84,7 +85,9 @@ public class EnterpriseDataTools implements AgentToolComponent {
     }
 
     @ToolMeta(displayName = "查询企业工商信息", category = "data")
-    @Tool("Look up a Chinese company's business registration record (legal name, registered capital, address, shareholders, executives) by company name or unified social credit code. Returns the raw record as JSON.")
+    @Tool("Look up a Chinese company's business registration record (legal name, registered capital, address, shareholders, executives) by company name or unified social credit code. Returns the raw record as JSON. "
+            + "Use this before search_web for Chinese company facts; for direct or indirect shareholding percentages "
+            + "use qichacha_equity_penetration.")
     public String qichacha_query(@P("企业全称或统一社会信用代码") String companyName) {
         log.info("Tool: qichacha_query called for '{}'", companyName);
         if (!StringUtils.hasText(companyName)) {
@@ -106,6 +109,82 @@ public class EnterpriseDataTools implements AgentToolComponent {
             return "错误：企业工商信息查询失败：" + e.getMessage()
                     + " 本次已跳过该查询，请基于已有信息继续完成任务。";
         }
+    }
+
+    /** 一次穿透最多查几家企业（每家按次计费）与最多几层。实录那一问查了 24 家、3 层。 */
+    static final int PENETRATION_MAX_LOOKUPS = 40;
+    static final int PENETRATION_MAX_DEPTH = 5;
+
+    @ToolMeta(displayName = "股权穿透计算", category = "data", access = ToolMeta.Access.READ)
+    @Tool("穿透计算某人或某公司直接、间接持有目标公司的股权比例（股权穿透），可按估值换算持股价值。\n"
+            + "何时用：用户问谁在某公司间接持股多少、逐层穿透、实际控制、持股价值。用它，不要逐个 qichacha_query 再心算。\n"
+            + "做法：从目标公司起查全部股东并逐层向上，沿每条路径把比例相乘、命中路径相加，报告覆盖率（多少股权已穿透到底）。\n"
+            + "转述时原样引用它的数字；覆盖不完整时不得回答 0% 或「未持有」，要说明已查范围。\n")
+    public String qichacha_equity_penetration(
+            @P("目标公司全称或统一社会信用代码（被持股的公司）") String targetCompany,
+            @P("持有人姓名或公司全称（要算其持股比例的一方）") String holderName,
+            @P(value = "可选：目标公司估值，如 38亿、5250000000；给了就换算持股价值", required = false) String valuation,
+            @P(value = "可选：最多穿透几层，默认 5", required = false) Integer maxDepth) {
+        log.info("Tool: qichacha_equity_penetration called target='{}' holder='{}'", targetCompany, holderName);
+        if (!StringUtils.hasText(targetCompany) || !StringUtils.hasText(holderName)) {
+            return "Error: targetCompany 与 holderName 都必须填写。";
+        }
+        Arithmetic.Num value = null;
+        if (StringUtils.hasText(valuation)) {
+            value = Arithmetic.parseNumber(valuation.replace("估值", "").trim());
+            if (value == null) {
+                return "Error: valuation 需是一个金额，如 38亿 或 3800000000。收到的是：" + valuation;
+            }
+        }
+        int depth = maxDepth == null || maxDepth < 1 ? PENETRATION_MAX_DEPTH : Math.min(maxDepth, 8);
+        try {
+            EquityPenetration.Result result = new EquityPenetration(this::shareholdersOf, depth, PENETRATION_MAX_LOOKUPS)
+                    .run(targetCompany.trim(), holderName.trim());
+            return EquityPenetration.report(result, value);
+        } catch (GatewayException e) {
+            return unavailable("股权穿透查询", e);
+        }
+    }
+
+    /** 查一家企业的股东（企查查 Partners）。网关错误照抛（整次穿透中止），其余失败记为该节点查询失败。 */
+    EquityPenetration.Lookup shareholdersOf(String company) {
+        String raw = readEnterpriseDemoFixture(company);
+        if (raw == null) {
+            try {
+                raw = qichachaService.queryEciInfoJson(company);
+            } catch (GatewayException e) {
+                throw e;
+            } catch (Exception e) {
+                return EquityPenetration.Lookup.failed(e.getMessage());
+            }
+        }
+        return parsePartners(raw);
+    }
+
+    /** 企查查工商详情 → 股东列表。认 {Status, Result:{Partners}}、{Result:{Partners}} 与 {Partners} 三种形状。 */
+    static EquityPenetration.Lookup parsePartners(String raw) {
+        cn.hutool.json.JSONObject record;
+        try {
+            record = cn.hutool.json.JSONUtil.parseObj(raw);
+        } catch (Exception e) {
+            return EquityPenetration.Lookup.failed("返回不是 JSON");
+        }
+        if (record.containsKey("Result") && record.get("Result") instanceof cn.hutool.json.JSONObject inner) {
+            record = inner;
+        }
+        cn.hutool.json.JSONArray partners = record.getJSONArray("Partners");
+        if (partners == null) return EquityPenetration.Lookup.failed("返回里没有股东信息");
+        java.util.List<EquityPenetration.Holder> holders = new java.util.ArrayList<>();
+        for (int i = 0; i < partners.size(); i++) {
+            cn.hutool.json.JSONObject p = partners.getJSONObject(i);
+            String name = p.getStr("StockName");
+            if (!StringUtils.hasText(name)) continue;
+            holders.add(new EquityPenetration.Holder(name.trim(),
+                    EquityPenetration.parseFraction(p.getStr("StockPercent")),
+                    EquityPenetration.isPerson(name, p.getStr("StockType"), p.getStr("KeyNo")),
+                    p.getStr("KeyNo")));
+        }
+        return EquityPenetration.Lookup.ok(holders);
     }
 
     /** kind → 企查查智能体数据平台 ipr 服务器的工具名。白名单：模型只能挑档，不能自由拼名。 */

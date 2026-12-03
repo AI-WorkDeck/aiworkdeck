@@ -11,7 +11,7 @@
 - 权限范围 `awd:<领域>.<read|write>`：project 项目文件与数据、editor 桌面编辑器、office-addin 任务窗格、memory 用户记忆、external 外部服务、system 代码执行与扩展安装。
 - 宿主：NONE 纯后端可完成；LOWA 需桌面编辑器；OFFICE 需 Office/WPS 任务窗格。
 
-合计 295 个工具：read 90，write 197，destructive 8。
+合计 297 个工具：read 92，write 197，destructive 8。
 
 ## MCP 服务器工具（本机 `/mcp`，只读）
 
@@ -165,6 +165,7 @@
 | `get_law_article` | read | awd:external.read | legal | NONE | 是 | — |
 | `law_recognition` | read | awd:external.read | legal | NONE | 是 | — |
 | `law_search` | read | awd:external.read | legal | NONE | 是 | — |
+| `qichacha_equity_penetration` | read | awd:external.read | data | NONE | 是 | — |
 | `qichacha_ipr` | read | awd:external.read | data | NONE | 是 | — |
 | `qichacha_query` | read | awd:external.read | data | NONE | 是 | — |
 | `search_web` | read | awd:external.read | web | NONE | 是 | — |
@@ -290,6 +291,7 @@
 | 工具 | 访问 | 权限范围 | 类目 | 宿主 | 下发给模型 | MCP |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ask_user` | read | awd:project.read | planning | NONE | 是 | — |
+| `calculate` | read | awd:project.read | math | NONE | 是 | — |
 | `casefile_crosscheck` | write | awd:project.write | document | NONE | 是 | — |
 | `compare_docx_summary` | read | awd:project.read | document | NONE | 是 | — |
 | `copy_files` | write | awd:project.write | file | NONE | 是 | — |

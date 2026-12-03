@@ -1,0 +1,29 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "云栖数据科技（杭州）有限公司",
+  "RegistCapi": "500万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "杭州未名投资合伙企业（有限合伙）",
+    "StockType": "有限合伙企业",
+    "StockPercent": "20%",
+    "KeyNo": "c87330211"
+   },
+   {
+    "StockName": "北京澄观科技有限公司",
+    "StockType": "企业法人",
+    "StockPercent": "50%",
+    "KeyNo": "c56001739"
+   },
+   {
+    "StockName": "陈默",
+    "StockType": "自然人股东",
+    "StockPercent": "30%",
+    "KeyNo": "p12515239"
+   }
+  ]
+ }
+}

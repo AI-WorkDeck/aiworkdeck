@@ -1,0 +1,23 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "北京青禾信息咨询有限公司",
+  "RegistCapi": "50万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "林知远",
+    "StockType": "自然人股东",
+    "StockPercent": "0.983%",
+    "KeyNo": "p44061649"
+   },
+   {
+    "StockName": "孙启明",
+    "StockType": "自然人股东",
+    "StockPercent": "99.017%",
+    "KeyNo": "p65193071"
+   }
+  ]
+ }
+}
