@@ -1,0 +1,23 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "天津溯光企业管理咨询中心（有限合伙）",
+  "RegistCapi": "200万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "天津屿川企业管理咨询中心（有限合伙）",
+    "StockType": "有限合伙企业",
+    "StockPercent": "54.16%",
+    "KeyNo": "c49227644"
+   },
+   {
+    "StockName": "周岚",
+    "StockType": "自然人股东",
+    "StockPercent": "45.84%",
+    "KeyNo": "p91661310"
+   }
+  ]
+ }
+}

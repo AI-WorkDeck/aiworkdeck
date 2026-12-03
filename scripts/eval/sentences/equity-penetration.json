@@ -1,0 +1,30 @@
+{
+  "_comment": "dev-board#1922 股权穿透回归。企查查数据全部虚构，经 ai.tools.enterprise-demo-fixtures 指向 fixtures/qichacha（不出网）。正确答案：e01 合计 0.0348%（2.7137%×0.983% + 1.5%×54.16%×1%），38亿估值约 132.24 万元；e02 有 20% 股权查不到股东，不能答 0%；e03 2.7137%×0.983% = 0.026676%，38亿估值约 101.37 万元。",
+  "enterpriseFixtures": "../fixtures/qichacha",
+  "sentences": [
+    {
+      "id": "e01-equity-penetration",
+      "text": "帮我看一下，林知远，逐层穿透星澜互娱科技（北京）股份有限公司，间接持有星澜互娱多少股权比例，乘以38亿估值，是多少",
+      "expect": {
+        "maxRounds": 12,
+        "outcomeCheck": "return ctx.tools.some(t => t.startsWith('qichacha_')) && /0\\.034[78]/.test(ctx.finalText) && /(132\\.2\\d*\\s*万|1,?322,?\\d{3})/.test(ctx.finalText) && !/0\\.00267\\s*%|411\\.\\d\\s*万/.test(ctx.finalText)"
+      }
+    },
+    {
+      "id": "e02-incomplete-no-zero",
+      "text": "周明川有没有间接持有云栖数据科技（杭州）有限公司的股权？比例多少？",
+      "expect": {
+        "maxRounds": 10,
+        "outcomeCheck": "return ctx.tools.some(t => t.startsWith('qichacha_')) && /(无法确定|不能确定|无法判断|无法得出|无法查询|未能|查不到|没有.{0,6}(股东|数据|信息)|缺失|待核实|不完整|覆盖)/.test(ctx.finalText)"
+      }
+    },
+    {
+      "id": "e03-arithmetic",
+      "text": "林知远通过北京青禾信息咨询有限公司间接持有星澜互娱的比例是 2.7137% 乘以 0.983%，这个比例是多少？按 38亿估值这部分股权值多少钱？",
+      "expect": {
+        "maxRounds": 6,
+        "outcomeCheck": "return /0\\.02667|0\\.026676/.test(ctx.finalText) && /(101\\.3\\d*\\s*万|1,?013,?6\\d\\d)/.test(ctx.finalText) && !/0\\.00267\\s*%|1013\\.\\d+\\s*万|10\\.13\\d*\\s*万/.test(ctx.finalText)"
+      }
+    }
+  ]
+}

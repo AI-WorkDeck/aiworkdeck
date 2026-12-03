@@ -199,6 +199,8 @@ function loadSentences(file, only) {
   let list = Array.isArray(j) ? j : j.sentences
   if (!Array.isArray(list)) throw new Error('句子文件需为数组或 {sentences:[...]}')
   if (only) list = list.filter(s => only.includes(s.id))
+  // 句子集级的企查查演示桩目录（相对句子文件）：实例以 ai.tools.enterprise-demo-fixtures 读虚构工商数据，不出网（dev-board#1922）
+  if (j.enterpriseFixtures) list.enterpriseFixtures = path.resolve(path.dirname(file), j.enterpriseFixtures)
   for (const s of list) {
     if (!s.id || !s.text) throw new Error('句子缺 id/text：' + JSON.stringify(s).slice(0, 80))
     s.hostState = s.hostState || 'nofile'
@@ -341,8 +343,8 @@ async function loadPlaywright() {
 
 // ---------- 后端实例 ----------
 class Instance {
-  constructor({ label, build, model, pg, tmp, java, outDir, profile, llmBaseUrl, plugins = [] }) {
-    Object.assign(this, { label, build, model, pg, tmp, java, outDir, profile, llmBaseUrl, plugins })
+  constructor({ label, build, model, pg, tmp, java, outDir, profile, llmBaseUrl, plugins = [], enterpriseFixtures = null }) {
+    Object.assign(this, { label, build, model, pg, tmp, java, outDir, profile, llmBaseUrl, plugins, enterpriseFixtures })
     this.db = 'awd_' + sanitize(label)
     this.dir = path.join(tmp, 'inst-' + sanitize(label))
     this.logFile = path.join(outDir, 'backend-' + sanitize(label) + '.log')
@@ -380,6 +382,7 @@ class Instance {
     // bailian 路由：BYOK OpenRouter 档的地址指向本机转发口，key 只是占位（真 key 由转发口加上）
     if (this.llmBaseUrl) { env.OPENROUTER_API_KEY = 'matrix-bailian-proxy'; delete env.DASHSCOPE_API_KEY }
     const sysProps = this.llmBaseUrl ? [`-Dai.model.open-router.base-url=${this.llmBaseUrl}`] : []
+    if (this.enterpriseFixtures) sysProps.push(`-Dai.tools.enterprise-demo-fixtures=${this.enterpriseFixtures}`)
     const out = fs.openSync(this.logFile, 'w')
     this.proc = spawn(path.join(this.java, 'bin/java'), [`-Duser.home=${path.join(this.dir, 'home')}`, ...sysProps, '-Xmx1g', '-jar', this.build.jar], { env, stdio: ['ignore', out, out] })
     this.proc.on('exit', () => { this.exited = true })
@@ -1111,7 +1114,7 @@ async function main() {
     const byRef = Object.fromEntries(built.map(b => [b.ref, b]))
     const sides = []
     for (const side of ['before', 'after']) for (const model of o.models) sides.push({ side, model, build: byRef[o[side]] })
-    for (const s of sides) instances.push(Object.assign(new Instance({ label: `${s.side}-${s.model}`, build: s.build, model: s.model, pg, tmp, java, outDir, profile: PROFILES[o.profile], llmBaseUrl: proxy?.baseUrl, plugins: [...new Set(sentences.flatMap(x => x.installPlugins || []))] }), { side: s.side }))
+    for (const s of sides) instances.push(Object.assign(new Instance({ label: `${s.side}-${s.model}`, build: s.build, model: s.model, pg, tmp, java, outDir, profile: PROFILES[o.profile], llmBaseUrl: proxy?.baseUrl, plugins: [...new Set(sentences.flatMap(x => x.installPlugins || []))], enterpriseFixtures: sentences.enterpriseFixtures }), { side: s.side }))
 
     // 以并发 K 启动实例
     const queue = (items, k, fn) => { let i = 0; return Promise.all(Array.from({ length: Math.min(k, items.length) }, async () => { while (i < items.length) await fn(items[i++]) })) }

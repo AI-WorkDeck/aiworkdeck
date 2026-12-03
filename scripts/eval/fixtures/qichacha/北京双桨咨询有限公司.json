@@ -1,0 +1,23 @@
+{
+ "Status": "200",
+ "Message": "【虚构评测数据】",
+ "Result": {
+  "Name": "北京双桨咨询有限公司",
+  "RegistCapi": "100万元人民币",
+  "Status": "存续",
+  "Partners": [
+   {
+    "StockName": "赵一鸣",
+    "StockType": "自然人股东",
+    "StockPercent": "60%",
+    "KeyNo": "p97042316"
+   },
+   {
+    "StockName": "钱秋",
+    "StockType": "自然人股东",
+    "StockPercent": "40%",
+    "KeyNo": "p71137627"
+   }
+  ]
+ }
+}
