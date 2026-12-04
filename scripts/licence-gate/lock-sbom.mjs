@@ -7,12 +7,16 @@
 //
 //   node scripts/licence-gate/lock-sbom.mjs pypi <requirements.lock> <service-name> <out.json>
 //   node scripts/licence-gate/lock-sbom.mjs npm  <package-lock.json> <name>          <out.json>
+//   node scripts/licence-gate/lock-sbom.mjs dist <site-packages dir> <service-name> <out.json>
 //
 // pypi: every `name==version` line is looked up on pypi.org (markers are ignored, so the SBOM
 // is a superset covering every platform in the universal lock). npm: reads the `license` field
-// of each non-dev entry; no network. Components get the property awd:service=<name>.
+// of each non-dev entry; no network. dist: reads the *.dist-info/METADATA of a really installed
+// library directory (what desktop/scripts/prepare-python-service.js produced). Components get the
+// property awd:service=<name>.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function parseRequirementsLock(text) {
@@ -87,16 +91,44 @@ export function npmSbom(lock, service) {
   return bom(service, out);
 }
 
+// Core metadata (PEP 566) of one installed distribution -> { name, version, licenses }.
+export function parseMetadata(text) {
+  const head = text.split(/\r?\n\r?\n/)[0];
+  const fields = [];
+  for (const line of head.split(/\r?\n/)) {
+    const m = /^([A-Za-z-]+):\s?(.*)$/.exec(line);
+    if (m) fields.push([m[1].toLowerCase(), m[2]]);
+  }
+  const get = (k) => fields.find(([n]) => n === k)?.[1] || '';
+  const classifiers = fields.filter(([n]) => n === 'classifier').map(([, v]) => v);
+  return {
+    name: get('name').toLowerCase().replace(/_/g, '-'), version: get('version'),
+    licenses: pypiLicenses({ license_expression: get('license-expression'), license: get('license'), classifiers })
+  };
+}
+
+export function distSbom(libDir, service) {
+  const out = [];
+  for (const d of readdirSync(libDir)) {
+    const meta = join(libDir, d, 'METADATA');
+    if (!d.endsWith('.dist-info') || !existsSync(meta)) continue;
+    const c = parseMetadata(readFileSync(meta, 'utf8'));
+    out.push({ ...c, purl: `pkg:pypi/${c.name}@${c.version}` });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return bom(service, out);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [mode, input, service, outFile] = process.argv.slice(2);
-  if (!['pypi', 'npm'].includes(mode) || !outFile) {
-    console.error('usage: lock-sbom.mjs pypi|npm <lock> <service-name> <out.json>');
+  if (!['pypi', 'npm', 'dist'].includes(mode) || !outFile) {
+    console.error('usage: lock-sbom.mjs pypi|npm|dist <lock-or-dir> <service-name> <out.json>');
     process.exit(2);
   }
   try {
-    const sbom = mode === 'pypi'
-      ? await pypiSbom(readFileSync(input, 'utf8'), service)
-      : npmSbom(JSON.parse(readFileSync(input, 'utf8')), service);
+    const sbom = mode === 'pypi' ? await pypiSbom(readFileSync(input, 'utf8'), service)
+      : mode === 'dist' ? distSbom(input, service)
+        : npmSbom(JSON.parse(readFileSync(input, 'utf8')), service);
     writeFileSync(outFile, JSON.stringify(sbom, null, 2) + '\n');
     console.log(`${outFile}: ${sbom.components.length} components`);
   } catch (e) { console.error(`lock-sbom: ${e.message}`); process.exit(1); }

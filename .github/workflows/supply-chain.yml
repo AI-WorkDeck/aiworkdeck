@@ -72,6 +72,14 @@ jobs:
             "org.cyclonedx:cyclonedx-maven-plugin:${CYCLONEDX_MAVEN_VERSION}:makeAggregateBom" \
             -DoutputFormat=json -DoutputName=bom -DincludeTestScope=false
           cp backend/target/bom.json sbom/backend-maven.cdx.json
+      - name: Maven SBOM (backend, clean profile)
+        # -Dawd.clean=true leaves the MySQL driver (GPL-2.0 + FOSS exception) out; this is the jar the
+        # Clean Enterprise Build ships (dev-board#1941), so the clean licence gate reads this one.
+        run: |
+          mvn -B -q -f backend/pom.xml \
+            "org.cyclonedx:cyclonedx-maven-plugin:${CYCLONEDX_MAVEN_VERSION}:makeAggregateBom" \
+            -Dawd.clean=true -DoutputFormat=json -DoutputName=bom -DincludeTestScope=false
+          cp backend/target/bom.json sbom/backend-maven-clean.cdx.json
       - name: Install syft
         run: |
           curl -fsSL -o syft.tgz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
@@ -125,7 +133,59 @@ jobs:
       - name: Gate, standard build (every copyleft package must be listed)
         run: node scripts/licence-gate/licence-gate.mjs --profile standard legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
       - name: Gate, clean build (no AGPL/GPL/SSPL outside the documented pending items)
-        run: node scripts/licence-gate/licence-gate.mjs --profile clean legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
+        run: node scripts/licence-gate/licence-gate.mjs --profile clean legal/bundled-components.cdx.json sbom/backend-maven-clean.cdx.json sbom/lic-*.cdx.json
       - name: Outstanding owner decisions (clean build, strict, informational)
         continue-on-error: true
-        run: node scripts/licence-gate/licence-gate.mjs --profile clean --strict legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
+        run: node scripts/licence-gate/licence-gate.mjs --profile clean --strict legal/bundled-components.cdx.json sbom/backend-maven-clean.cdx.json sbom/lic-*.cdx.json
+
+  clean-python-set:
+    # Clean Enterprise Build, Python side (dev-board#1941): takes the python services the clean profile
+    # keeps, builds the lightest one for real with the same script the packs use, resolves the rest from
+    # their locks, and runs the licence gate over the lot. Not a signed installer.
+    name: Clean build Python set
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Services kept by the clean profile
+        id: set
+        run: |
+          kept=$(node -e '
+            const ex = require("./legal/licence-policy.json").profiles.clean.excludeServices;
+            console.log(["pptx-service", "mineru-service", "kokoro-service", "asr-service"].filter((s) => !ex.includes(s)).join(" "));')
+          excluded=$(node -e 'console.log(require("./legal/licence-policy.json").profiles.clean.excludeServices.join(" "))')
+          echo "kept=$kept" >> "$GITHUB_OUTPUT"
+          echo "excluded=$excluded" >> "$GITHUB_OUTPUT"
+          echo "kept: $kept / excluded: $excluded" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The build script refuses every excluded service under AWD_BUILD_PROFILE=clean
+        env:
+          EXCLUDED: ${{ steps.set.outputs.excluded }}
+        run: |
+          for svc in $EXCLUDED; do
+            if AWD_BUILD_PROFILE=clean node desktop/scripts/prepare-python-service.js --service "$svc" --requirements "$svc/requirements.lock" --out "$RUNNER_TEMP/never"; then
+              echo "::error::prepare-python-service built $svc under the clean profile"; exit 1
+            fi
+          done
+          test ! -e "$RUNNER_TEMP/never"
+      - name: Build asr-service for real (clean profile)
+        env:
+          AWD_BUILD_PROFILE: clean
+        run: |
+          node desktop/scripts/prepare-python-service.js --service asr-service --src asr-service \
+            --requirements asr-service/requirements.lock --out "$RUNNER_TEMP/clean-bundle"
+      - name: Licence SBOMs of the kept services
+        env:
+          KEPT: ${{ steps.set.outputs.kept }}
+        run: |
+          mkdir -p sbom
+          for svc in $KEPT; do
+            if [ "$svc" = asr-service ]; then
+              node scripts/licence-gate/lock-sbom.mjs dist "$RUNNER_TEMP/clean-bundle/pysvc/asr-service/lib" asr-service sbom/lic-asr-service.cdx.json
+            else
+              node scripts/licence-gate/lock-sbom.mjs pypi "$svc/requirements.lock" "$svc" "sbom/lic-$svc.cdx.json"
+            fi
+          done
+      - name: Licence gate, clean profile
+        run: node scripts/licence-gate/licence-gate.mjs --profile clean legal/bundled-components.cdx.json sbom/lic-*.cdx.json

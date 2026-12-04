@@ -72,10 +72,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.mysql</groupId>
-            <artifactId>mysql-connector-j</artifactId>
-        </dependency>
+        <!-- MySQL 驱动（GPL-2.0 + FOSS Exception）在 profile mysql-driver 里：-Dawd.clean=true（企业洁净版）不带。 -->
         <!-- PostgreSQL Driver -->
         <dependency>
             <groupId>org.postgresql</groupId>
@@ -341,6 +338,22 @@
     </repositories>
 
     <profiles>
+        <!-- 默认保留 MySQL 驱动（团队服务器 application-prod.yml）。企业洁净版 mvn -Dawd.clean=true 不含它：
+             桌面版用 H2，驱动是 GPL-2.0 加 Universal FOSS Exception，只对 FOSS 许可的组合作品放行。 -->
+        <profile>
+            <id>mysql-driver</id>
+            <activation>
+                <property>
+                    <name>!awd.clean</name>
+                </property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>com.mysql</groupId>
+                    <artifactId>mysql-connector-j</artifactId>
+                </dependency>
+            </dependencies>
+        </profile>
         <!-- 未指定目标平台的开发/服务器构建保留原来的全平台依赖。 -->
         <profile>
             <id>ffmpeg-all-platforms</id>

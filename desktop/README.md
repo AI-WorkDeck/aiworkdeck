@@ -47,6 +47,17 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 
 打包态由 ServiceManager（`main/services/`）统一拉起本地服务：Java 后端固定 9696，pptx / mineru / kokoro / asr 动态端口（`EXTERNAL_PPTX_SERVICE_BASE_URL` 注入后端、`MINERU_LOCAL_URL` 注入 pptx、`EXTERNAL_TTS_LOCAL_BASE_URL` 注入后端、`EXTERNAL_ASR_LOCAL_BASE_URL` 注入后端）。四个服务都先判各自的 runtime pack 在不在场（`~/.aiworkdeck/packs/<service 前缀>-runtime/`，解析见 `main/services/pysvc-runtime.js` 的 `resolveServiceRoot`），没装就不启动；mineru / kokoro 还要再判模型已下载（落 `~/.aiworkdeck/models/{mineru,kokoro}/`），下完自动拉起；**asr 不设模型这道门**——「录音不出本机」开关的就绪探测必须能分清「服务没起」和「模型没下」，不起进程就只剩前一种结论。云端 MinerU 兜底默认关闭（`CHECKBA_MINERU_FORCE_CLOUD=1` 可放开）；kokoro / asr 运行时 `HF_HUB_OFFLINE=1` 零出网。数据落 `~/.aiworkdeck/`，日志落 `~/.aiworkdeck/logs/<service>.log`。
 
+### Clean Enterprise Build（dev-board#1941）
+
+一个开关把第三方 AGPL/GPL 的侧车从这一版里拿掉，供大所法务采购：`AWD_BUILD_PROFILE=clean`。
+
+- **CI**：Actions 手动运行 Desktop Build，`build_profile = clean`。后端 jar 带 `-Dawd.clean=true`（不含 MySQL 驱动），安装包经 `extraMetadata.awdBuildProfile=clean` 写入标记。
+- **本地**：`mvn -Dawd.clean=true ... package`，出包时加 `-c.extraMetadata.awdBuildProfile=clean`；`prepare-python-service.js` 在该变量下拒绝 `pptx-service` / `kokoro-service`。
+- **拿掉什么**：`pptx-service`（AGPL，含 PyMuPDF）与 `kokoro-service`（GPL 的 phonemizer-fork、espeak-ng）。清单只有一份事实来源 `legal/licence-policy.json` 的 `profiles.clean.excludeServices`，`main/services/build-profile.js`、`BuildProfile.java` 与许可闸各有一份镜像，测试守着一致。
+- **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、本地扫描件 OCR 入口、语音合成各自说明「本版本不含」，不报错、不弹下载卡片。
+- **更新**：clean 安装包不查公网更新源（它发的是标准版，装上去会把拿掉的侧车换回来）；企业自有更新源用 `CHECKBA_UPDATE_MANIFEST_URL` 显式配置。
+- **许可闸**：`node scripts/licence-gate/licence-gate.mjs --profile clean ...`，见 `legal/THIRD-PARTY-COMPONENTS.md`。
+
 ## Notes
 
 ### 文档引擎内存复测（dev-board#721）

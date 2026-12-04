@@ -79,6 +79,9 @@ public class PptxTools implements AgentToolComponent {
      */
     String promptComponentIfMissing(String trigger) {
         OptionalComponents.Entry e = OptionalComponents.byService("pptx-service");
+        // 企业洁净版没有这个组件：没有可下载的包，不弹下载卡片，直接说明「本版本不含」（dev-board#1941）
+        if (e.excluded()) return OptionalComponents.notIncludedText(
+                "PPT 生成、配图素材生成与 PDF 版式转换", "PPT generation, image-asset generation and PDF layout conversion");
         if (packService.isReady(e.packId())) return null;
         long sizeMb = packService.knownSizes(e.packId()).downloadBytes() / (1024 * 1024);
         editorBridgeService.sendComponentRequiredAction(

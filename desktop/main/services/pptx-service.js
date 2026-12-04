@@ -5,6 +5,7 @@ const fs = require('fs')
 const { spawn } = require('child_process')
 const { findFreePort } = require('./service-manager')
 const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
+const { isServiceExcluded } = require('./build-profile')
 
 function pyBin(ctx) {
   return process.platform === 'win32'
@@ -78,7 +79,8 @@ function createPptxDescriptor() {
     logName: 'pptx-service',
     // 0.38.0 起 pptx 也是可选组件（设计 §3）：runtime pack 没装就不启动，
     // AI 侧的 pptx_* 工具会发 component_required 引导下载，而不是报「稍后重试」。
-    enabled: (ctx) => !ctx.packaged || !!resolveServiceRoot(ctx, 'pptx-service'),
+    // clean 档位（企业洁净版）不含 pptx-service：旧版本装过的 pack 留在盘上也不启动（dev-board#1941）
+    enabled: (ctx) => !isServiceExcluded('pptx-service') && (!ctx.packaged || !!resolveServiceRoot(ctx, 'pptx-service')),
     // dev 态不 spawn（commands 返回空）：沿用现状——docker compose 起在 5001，复用检测直接 reuse
     port: async (ctx) => {
       if (process.env.CHECKBA_PPTX_PORT) return Number(process.env.CHECKBA_PPTX_PORT)

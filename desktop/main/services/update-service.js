@@ -142,6 +142,9 @@ function updatesDisabledReason(env = process.env, argv = process.argv) {
   if (env && env.AWD_DISABLE_UPDATES === '1') return 'AWD_DISABLE_UPDATES'
   if (require('../awd-home').awdHome(env)) return 'AWD_HOME'
   if ((argv || []).some((a) => /^--user-data-dir(=|$)/.test(String(a)))) return 'user-data-dir'
+  // 企业洁净版（dev-board#1941）：公网更新源发的是标准版，装上去会把拿掉的 AGPL/GPL 侧车换回来。
+  // 只有显式配置了自己的更新源（CHECKBA_UPDATE_MANIFEST_URL）才更新。
+  if (require('./build-profile').isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL)) return 'clean-build-no-public-feed'
   return null
 }
 

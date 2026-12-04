@@ -20,7 +20,7 @@ Every bundled component whose licence is AGPL, GPL, SSPL or LGPL, found by the l
 | num2words 0.5.14 | LGPL-2.1 | `kokoro-runtime` pack | Number expansion | Excluded with kokoro-service |
 | mqc-litigation-visual-redraw 1.1.0, mqc-timeline-master 2.2.0 (vendored in `litviz/`) | AGPL-3.0-only | `litigation-visual` pack | Litigation visualization engine | Kept, pending owner decision |
 | DSH DPIA Workbench 0.3.11-beta.6 (vendored in `official-plugins/dpia-workbench/runtime/upstream/`) | AGPL-3.0-only | Optional plugin, not in the installer | DPIA reports | Kept, pending owner decision |
-| mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Backend jar (installer) | MySQL driver for the team-server profile; the desktop app uses H2 | Kept, pending owner decision |
+| mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Backend jar (installer) | MySQL driver for the team-server profile; the desktop app uses H2 | Excluded (`-Dawd.clean=true`) |
 | FFmpeg shared libraries (org.bytedeco:ffmpeg 6.1.1) | LGPL-3.0-or-later (libavcodec reports "LGPL version 3 or later") | Backend jar (installer) | Audio/video decoding | Kept (LGPL flag) |
 | hibernate-core 6.6.53 | LGPL-2.1-only | Backend jar (installer) | ORM | Kept (LGPL flag) |
 | openhtmltopdf 1.0.10 (4 artifacts) | LGPL-2.1-or-later | Backend jar (installer) | HTML to PDF export | Kept (LGPL flag) |
@@ -147,6 +147,10 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | Upstream | [jgraph/drawio](https://github.com/jgraph/drawio) v31.1.8 |
 | License | Apache-2.0 |
 | Where | Trimmed `draw.war` fetched at build time by `desktop/scripts/fetch-drawio-assets.js` into `frontend/dist/drawio`; shipped in the `litigation-visual` pack. |
+
+## Clean Enterprise Build
+
+`AWD_BUILD_PROFILE=clean` (Desktop Build workflow, manual run, `build_profile = clean`; see `desktop/README.md`) leaves out the third-party AGPL/GPL sidecars so that a firm's legal review does not meet them: `pptx-service` (with PyMuPDF and img2pdf) and `kokoro-service` (with phonemizer-fork, espeak-ng and num2words), plus the MySQL driver in the backend jar. In that build the two components are not offered, not downloaded and not started, and the features that used them (PPT generation, image-asset generation, PDF layout conversion to Word, the local scanned-document OCR entry, speech synthesis) tell the user they are "not included in this edition". `mineru-service` and `asr-service` stay. Still present in the clean build, pending owner decisions listed in `legal/licence-policy.json`: the vendored litviz modules and the optional DPIA plugin (both AGPL-3.0-only).
 
 ## Components no longer bundled
 

@@ -116,13 +116,15 @@ public class PackController {
         }
         Map<String, Object> result = ok();
         result.put("components", optionalComponentViews(packService, modelPresence));
+        // 当前构建档位不含的组件（clean 档位）：不进卡片列表，也就不会弹下载；单列出来供界面说明「本版本不含」
+        result.put("excludedComponents", excludedComponentViews());
         return ResponseEntity.ok(result);
     }
 
     /** 包级可见（无修饰符）纯为单测：不起 Spring 上下文就能核对这份快照的形状。 */
     static List<Map<String, Object>> optionalComponentViews(NativePackService packs, ModelPresence models) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (OptionalComponents.Entry e : OptionalComponents.ALL) {
+        for (OptionalComponents.Entry e : OptionalComponents.available()) {
             NativePackService.PackStatus st = packs.status(e.packId());
             NativePackService.Sizes sizes = packs.knownSizes(e.packId());
             Map<String, Object> m = new HashMap<>();
@@ -141,6 +143,18 @@ public class PackController {
             m.put("modelId", e.modelId());
             m.put("modelInstalled", models.installed(e.modelId()));
             m.put("modelBytes", e.modelBytes());
+            m.put("featureKeys", e.featureKeys());
+            out.add(m);
+        }
+        return out;
+    }
+
+    static List<Map<String, Object>> excludedComponentViews() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (OptionalComponents.Entry e : OptionalComponents.excludedInThisBuild()) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("packId", e.packId());
+            m.put("service", e.service());
             m.put("featureKeys", e.featureKeys());
             out.add(m);
         }

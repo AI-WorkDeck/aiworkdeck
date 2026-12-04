@@ -36,7 +36,6 @@
     "clean": {
       "excludeServices": ["pptx-service", "kokoro-service"],
       "accept": [
-        { "name": "mysql-connector-j", "status": "pending", "reason": "Owner decision D3: PR 2 can drop it from the clean jar with -Dawd.clean=true (desktop uses H2); until that lands it stays visible here." },
         { "name": "mqc-litigation-visual-redraw", "status": "pending", "reason": "Owner decision D2: third-party AGPL-3.0-only code run by the litigation-visual feature. Options: ask the author for a permissive/dual licence, or leave litviz out of the clean build." },
         { "name": "mqc-timeline-master", "status": "pending", "reason": "Owner decision D2, same as mqc-litigation-visual-redraw." },
         { "name": "dsh-dpia-workbench", "status": "pending", "reason": "Owner decision D2: optional marketplace plugin with vendored AGPL-3.0-only upstream; decide whether the clean build offers the plugin." }
