@@ -1,0 +1,25 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "unk"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "mystery",
+      "version": "1",
+      "licenses": []
+    },
+    {
+      "type": "library",
+      "name": "nameless",
+      "version": "1",
+      "licenses": []
+    }
+  ]
+}

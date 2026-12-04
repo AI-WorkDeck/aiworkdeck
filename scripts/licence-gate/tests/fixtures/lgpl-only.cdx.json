@@ -1,0 +1,49 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "lgpl"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "img2pdf",
+      "version": "0.6.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "GNU Lesser General Public License v3 (LGPLv3)"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "hibernate",
+      "version": "6",
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-2.1-only"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mit",
+      "version": "1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ]
+}
