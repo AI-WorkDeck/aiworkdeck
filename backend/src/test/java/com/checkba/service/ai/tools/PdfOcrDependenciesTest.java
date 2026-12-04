@@ -72,7 +72,7 @@ class PdfOcrDependenciesTest {
                 eq("mineru-models"), anyLong(), anyList(), eq("pdf_to_word"));
 
         when(models.installed("mineru-models")).thenReturn(true);
-        when(client.isHealthy()).thenReturn(true);
+        when(client.isLocalOcrHealthy()).thenReturn(true);
         when(client.ocrPdfToMarkdown(source.toString())).thenReturn("Recognized synthetic content");
         ProjectFile docx = new ProjectFile(); docx.setId(9L); docx.setName("synthetic-scan.docx");
         when(export.exportMarkdownToDocx(eq(3L), isNull(), anyLong(), anyString(), eq("Recognized synthetic content")))
@@ -80,7 +80,7 @@ class PdfOcrDependenciesTest {
         String fourth = tools.pdf_to_word(7L, null, null);
         assertTrue(fourth.contains("本地 MinerU OCR"), fourth);
         InOrder order = inOrder(client, export, bridge);
-        order.verify(client).isHealthy();
+        order.verify(client).isLocalOcrHealthy();
         order.verify(client).ocrPdfToMarkdown(source.toString());
         order.verify(export).exportMarkdownToDocx(eq(3L), isNull(), anyLong(), anyString(), eq("Recognized synthetic content"));
         order.verify(bridge).noteGenerated(anyString(), eq(9L));
@@ -123,7 +123,7 @@ class PdfOcrDependenciesTest {
 
     @Test void stoppedEntryServiceIsNotMisreportedAsMissingOcrModel() {
         ready();
-        when(client.isHealthy()).thenReturn(false);
+        when(client.isLocalOcrHealthy()).thenReturn(false);
         String out = tools.pdf_to_word(7L, null, null);
         assertTrue(out.contains("PDF 转换入口服务未启动"), out);
         assertFalse(out.contains("识别模型"), out);
@@ -230,6 +230,6 @@ class PdfOcrDependenciesTest {
         when(packs.isReady("pptx-runtime")).thenReturn(true);
         when(packs.isReady("mineru-runtime")).thenReturn(true);
         when(models.installed("mineru-models")).thenReturn(true);
-        when(client.isHealthy()).thenReturn(true);
+        when(client.isLocalOcrHealthy()).thenReturn(true);
     }
 }
