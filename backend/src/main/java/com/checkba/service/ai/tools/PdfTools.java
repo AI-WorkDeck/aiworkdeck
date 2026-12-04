@@ -506,7 +506,14 @@ public class PdfTools implements AgentToolComponent {
                 String reason = "本地扫描件识别组件尚未准备好。";
                 boolean localAvailable = true;
                 boolean usedCloud = false;
-                if (!localReady && route == com.checkba.service.ocr.OcrRoutingService.Route.LOCAL) {
+                // 企业洁净版：本地扫描件入口（经 pptx-service）不在本版本内，不弹下载，直接按「本地不可用」走云端/选择流程
+                boolean pptxExcluded = OptionalComponents.byService("pptx-service").excluded();
+                if (pptxExcluded) {
+                    localAvailable = false;
+                    reason = LangText.of("本版本（企业洁净版）不含本地扫描件识别组件。",
+                            "Local scanned-document OCR is not included in this edition (Clean Enterprise Build).");
+                }
+                if (!localReady && !pptxExcluded && route == com.checkba.service.ocr.OcrRoutingService.Route.LOCAL) {
                     String waiting = promptPptxComponentIfMissing("pdf_to_word");
                     if (waiting != null) return waiting;
                     waiting = promptOcrComponentIfMissing();
@@ -568,6 +575,10 @@ public class PdfTools implements AgentToolComponent {
 
             // 文本型：版式级优先（pdf2docx），失败回退结构级
             try {
+                if (OptionalComponents.byService("pptx-service").excluded()) {
+                    throw new IllegalStateException(LangText.of("版式级转换不包含在本版本（企业洁净版）中",
+                            "layout-level conversion is not included in this edition (Clean Enterprise Build)"));
+                }
                 Path projectRoot = storageResolver.projectRoot(file.getProjectId());
                 Files.createDirectories(projectRoot);
                 Path tempOut = projectRoot.resolve(".pdf2docx-" + System.currentTimeMillis() + ".docx");
@@ -642,6 +653,8 @@ public class PdfTools implements AgentToolComponent {
      */
     private String promptPptxComponentIfMissing(String trigger) {
         OptionalComponents.Entry pe = OptionalComponents.byService("pptx-service");
+        // 企业洁净版：没有可下载的组件，交给调用方走「结构级转换需用户同意」的说明
+        if (pe.excluded()) return null;
         try {
             if (packService.isReady(pe.packId())) return null;
             long sizeMb = packService.knownSizes(pe.packId()).downloadBytes() / (1024 * 1024);

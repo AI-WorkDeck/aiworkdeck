@@ -8,6 +8,7 @@ const { randomBytes, createHash } = require('crypto')
 const { spawn, execFileSync } = require('child_process')
 const { isPortOpen } = require('./service-manager')
 const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link')
+const buildProfile = require('./build-profile')
 
 // 打包态后端端口链：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
@@ -271,6 +272,9 @@ function spawnEnv(ctx) {
   // 官方 CI 打的发行版（package.json 经 extraMetadata 带 awdReleaseBuild）：后端据此把
   // 「允许装未签名能力包」的默认值设为关。开发态与自己从源码打的包不带这个标记。
   if (ctx.packaged && isReleaseBuild()) env.AWD_RELEASE_BUILD = 'true'
+  // 构建档位（企业洁净版 = clean）：后端据此不提供 pptx/kokoro 组件并对相关功能说明「本版本不含」。
+  // 标记在安装包里，环境里残留的值不能把 clean 包改回 standard。
+  env.AWD_BUILD_PROFILE = buildProfile.profileName()
   if (!env.AI_PLUGINS_BUNDLED_DIR) env.AI_PLUGINS_BUNDLED_DIR = path.join(ctx.packaged ? ctx.resourcesPath : ctx.projectRoot, 'official-plugins')
   if (!env.AI_PLUGINS_OAUTH_REDIRECT_URI) env.AI_PLUGINS_OAUTH_REDIRECT_URI = `http://localhost:${ctx.ports.backend}/api/plugins/oauth/callback`
   // PDFBox 直接复用随包 LOWA 的可嵌入 TrueType 字体；用户显式配置优先。

@@ -511,6 +511,7 @@ public class NativePackService {
      */
     public Optional<String> upgradeIfNewer(String packId) {
         requireValidId(packId);
+        if (OptionalComponents.isExcludedPack(packId)) return Optional.empty();
         requireEnabled();
         Optional<String> newer = checkUpdate(packId);
         if (newer.isEmpty()) return Optional.empty();
@@ -533,6 +534,7 @@ public class NativePackService {
      */
     public Optional<String> startUpgrade(String packId) {
         requireValidId(packId);
+        if (OptionalComponents.isExcludedPack(packId)) return Optional.empty();
         requireEnabled();
         Optional<String> newer = checkUpdate(packId);
         if (newer.isEmpty()) return Optional.empty();
@@ -552,6 +554,7 @@ public class NativePackService {
     /** 自动补装在执行时复核资格；null 表示显式安装，不受自动补装偏好限制。 */
     void installAsync(String packId, BooleanSupplier stillAllowed) {
         requireValidId(packId);
+        requireIncluded(packId);
         requireEnabled();
         final PackStatus st;
         synchronized (inFlight) {
@@ -648,6 +651,7 @@ public class NativePackService {
      */
     public String install(String packId) {
         requireValidId(packId);
+        requireIncluded(packId);
         synchronized (packLock(packId)) {
             requireEnabled();
             PackStatus st = liveStatus(packId);
@@ -1702,6 +1706,15 @@ public class NativePackService {
     private static void requireValidId(String id) {
         if (id == null || !PACK_ID.matcher(id).matches()) {
             throw new IllegalArgumentException(LangText.of("非法资源包 id: ", "Invalid pack ID: ") + id);
+        }
+    }
+
+    /** clean 档位拿掉的组件：任何安装入口都拒绝，不是静默忽略。 */
+    private static void requireIncluded(String packId) {
+        if (OptionalComponents.isExcludedPack(packId)) {
+            throw new IllegalStateException(LangText.of(
+                    "本版本（企业洁净版）不包含该组件: " + packId,
+                    "This component is not included in this edition (Clean Enterprise Build): " + packId));
         }
     }
 
