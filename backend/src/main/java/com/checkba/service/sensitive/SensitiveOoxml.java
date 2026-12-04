@@ -13,6 +13,7 @@ import javax.xml.transform.stream.StreamResult;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -351,6 +352,40 @@ public final class SensitiveOoxml {
         return "";
     }
 
+    /** The edits, with every edit that covers runs of more than one revision cut into one edit per revision. */
+    private static List<SensitiveTextEngine.Edit> splitAtRevisionEdges(List<SensitiveTextEngine.Edit> edits, List<Node> nodes,
+            int[] starts, int length, String text, BiFunction<SensitiveTextEngine.Edit, String, String> part) {
+        List<SensitiveTextEngine.Edit> out = new ArrayList<>();
+        for (var edit : edits) {
+            List<int[]> parts = new ArrayList<>(); // [start, end) per revision, in order
+            Node current = null;
+            for (int i = 0; i < nodes.size(); i++) {
+                int from = Math.max(starts[i], edit.start());
+                int to = Math.min(i + 1 < nodes.size() ? starts[i + 1] : length, edit.end());
+                if (from >= to) continue;
+                Node owner = revisionElement(nodes.get(i));
+                if (!parts.isEmpty() && owner == current) parts.get(parts.size() - 1)[1] = to;
+                else parts.add(new int[]{from, to});
+                current = owner;
+            }
+            if (parts.size() < 2) { out.add(edit); continue; }
+            for (int[] p : parts) {
+                String original = text.substring(p[0], p[1]);
+                out.add(new SensitiveTextEngine.Edit(p[0], p[1], part.apply(edit, original), edit.code()));
+            }
+        }
+        return out;
+    }
+
+    /** Nearest enclosing ins/del/moveFrom/moveTo element (identity, so two touching revisions differ), or null. */
+    private static Node revisionElement(Node node) {
+        for (Node n = node.getParentNode(); n != null; n = n.getParentNode()) {
+            if (W.equals(n.getNamespaceURI()) && REVISIONS.contains(n.getLocalName())) return n;
+            if (W.equals(n.getNamespaceURI()) && "p".equals(n.getLocalName())) return null;
+        }
+        return null;
+    }
+
     /** Paragraphs as transform fragments, nested packages prefixed with their entry name. */
     public List<ParagraphFragments> paragraphFragments() {
         Map<Integer, ParagraphFragments> grouped = new LinkedHashMap<>();
@@ -390,6 +425,19 @@ public final class SensitiveOoxml {
     }
 
     public void transform(Function<String, List<SensitiveTextEngine.Edit>> transform) {
+        transform(transform, null);
+    }
+
+    /**
+     * @param part mints the replacement for one part of an edit that crosses a Word tracked-change
+     *             edge (dev-board#1939). Recognition still sees the whole paragraph, so a term that
+     *             starts in untracked text and ends in a pending insertion is found; it is then
+     *             replaced per revision, each part inside its own w:ins/w:del. Without this the whole
+     *             placeholder landed in the first run and the insertion was emptied (silently accepted).
+     *             Null keeps the old behaviour (restore splits its fragments at revision edges already).
+     */
+    public void transform(Function<String, List<SensitiveTextEngine.Edit>> transform,
+                          BiFunction<SensitiveTextEngine.Edit, String, String> part) {
         for (Fragment fragment : fragments) {
             List<Node> nodes = fragment.nodes;
             String text = text(nodes);
@@ -404,6 +452,7 @@ public final class SensitiveOoxml {
                 starts[i] = length;
                 length += nodes.get(i).getTextContent().length();
             }
+            if (part != null && kind.equals("docx")) edits = splitAtRevisionEdges(edits, nodes, starts, length, text, part);
             // Work backwards: only the characters covered by a match move; untouched runs keep their formatting.
             for (int k = edits.size() - 1; k >= 0; k--) {
                 var edit = edits.get(k);
@@ -438,7 +487,7 @@ public final class SensitiveOoxml {
             });
             if (!numbers.isEmpty()) sharedCellsToNumbers(numbers);
         }
-        nested.values().forEach(inner -> inner.transform(transform));
+        nested.values().forEach(inner -> inner.transform(transform, part));
     }
 
     /** A plain number cell whose value was replaced becomes an inline string cell. */

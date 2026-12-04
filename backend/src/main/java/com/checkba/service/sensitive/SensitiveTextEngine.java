@@ -9,7 +9,10 @@ import java.util.regex.*;
 
 /** Request-scoped, offline recognizer. All spans refer to the original text, never to earlier replacements. */
 public final class SensitiveTextEngine {
-    public record Edit(int start, int end, String replacement) {}
+    /** code: the matched type (null for restore edits), so a Word redaction can re-mint a part, see {@link #partReplacement}. */
+    public record Edit(int start, int end, String replacement, String code) {
+        public Edit(int start, int end, String replacement) { this(start, end, replacement, null); }
+    }
     private record Hit(int start, int end, String code, String value) {}
     public static final Pattern TOKEN = Pattern.compile("\\[\\[[^\\[\\]\\r\\n]{1,80}_[0-9a-f]{12}\\]\\]");
     private static final Pattern ENGLISH_COMPANY = Pattern.compile("(?<![A-Za-z0-9])(?:[A-Z][A-Za-z0-9&'-]*[ \\t]+){1,7}(?:Co\\.,?\\h*Ltd\\.?|Ltd\\.?|Limited|Inc\\.?|Corporation|LLC)(?![A-Za-z0-9])");
@@ -194,29 +197,40 @@ public final class SensitiveTextEngine {
         accepted.sort(Comparator.comparingInt(Hit::start));
         List<Edit> edits = new ArrayList<>();
         for (Hit hit : accepted) {
-            SensitiveType type = SensitiveType.fromCode(hit.code);
-            String label = label(hit.code, hit.value);
-            String replacement;
-            if (reversible && mapping != null) {
-                // tokenFor is exact: a token always restores to precisely the text it replaced.
-                replacement = valueTokens.computeIfAbsent(hit.value, value -> {
-                    String key = mapping.tokenFor(value).orElseGet(() -> mapping.add(value, hit.code, label, documentTokens));
-                    recovery.put(key, value);
-                    return key;
-                });
-            } else if (reversible) {
-                replacement = valueTokens.computeIfAbsent(hit.value, value -> {
-                    String key = "[[" + label + (valueTokens.size() + 1) + "_" + scope + "]]";
-                    recovery.put(key, value);
-                    return key;
-                });
-            } else {
-                replacement = type == null ? "*".repeat(hit.value.length()) : type.mask(hit.value);
-            }
-            edits.add(new Edit(hit.start, hit.end, replacement));
+            edits.add(new Edit(hit.start, hit.end, replacementFor(hit.code, hit.value), hit.code));
             counts.merge(hit.code, 1, Integer::sum);
         }
         return edits;
+    }
+
+    private String replacementFor(String code, String value) {
+        SensitiveType type = SensitiveType.fromCode(code);
+        String label = label(code, value);
+        if (reversible && mapping != null) {
+            // tokenFor is exact: a token always restores to precisely the text it replaced.
+            return valueTokens.computeIfAbsent(value, v -> {
+                String key = mapping.tokenFor(v).orElseGet(() -> mapping.add(v, code, label, documentTokens));
+                recovery.put(key, v);
+                return key;
+            });
+        }
+        if (reversible) {
+            return valueTokens.computeIfAbsent(value, v -> {
+                String key = "[[" + label + (valueTokens.size() + 1) + "_" + scope + "]]";
+                recovery.put(key, v);
+                return key;
+            });
+        }
+        return type == null ? "*".repeat(value.length()) : type.mask(value);
+    }
+
+    /**
+     * Replacement for one part of a hit that crosses a Word tracked-change edge: each part is replaced
+     * inside its own revision, so the part gets a placeholder (or mask) of its own that restores to
+     * exactly that part. Counts are not changed: it is still one hit.
+     */
+    public String partReplacement(Edit edit, String part) {
+        return replacementFor(edit.code(), part);
     }
 
     /** Placeholder label: type label, the kept administrative levels for addresses, 「自定义」 otherwise. */
