@@ -374,5 +374,11 @@ public class VaultSyncService {
     @PreDestroy
     public void shutdown() {
         scheduler.shutdownNow();
+        // 等正在跑的一轮把 state.json 写完再返回，避免退出（和测试清理临时目录）时还在落盘
+        try {
+            scheduler.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }
