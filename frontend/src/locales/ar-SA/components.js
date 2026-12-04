@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "تم التثبيت مسبقًا: {names}.",
   "nameSeparator": "، ",
   "manageTitle": "المكونات",
+  "notIncludedState": "غير مضمّن في هذا الإصدار",
+  "notIncludedNote": "لا يتضمن هذا الإصدار هذا المكوّن، لذا فإن ما يوفّره ({unlocks}) غير متاح هنا. وباقي الميزات تعمل كالمعتاد.",
   "promptWithModel": "يلزم تنزيل {name} (حوالي {runtime} ميجابايت؛ وحوالي {total} ميجابايت بما في ذلك النموذج). يُخزَّن في ~/.aiworkdeck ويمكن إزالته من الإعدادات ← المكونات.",
   "promptNoModel": "يلزم تنزيل {name} (حوالي {runtime} ميجابايت). يُخزَّن في ~/.aiworkdeck ويمكن إزالته من الإعدادات ← المكونات.",
   "promptUsage": "يشغّل: {unlocks}. بدونه: {impact}. وكل شيء آخر يستمر في العمل.",

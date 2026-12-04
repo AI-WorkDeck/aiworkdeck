@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Già installato: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Componenti",
+  "notIncludedState": "Non incluso in questa edizione",
+  "notIncludedNote": "Questa edizione non include questo componente, quindi ciò che abilita ({unlocks}) non è disponibile. Tutto il resto continua a funzionare.",
   "promptWithModel": "È necessario scaricare {name} (circa {runtime} MB; circa {total} MB incluso il modello). Viene salvato in ~/.aiworkdeck e può essere rimosso da Impostazioni → Componenti.",
   "promptNoModel": "È necessario scaricare {name} (circa {runtime} MB). Viene salvato in ~/.aiworkdeck e può essere rimosso da Impostazioni → Componenti.",
   "promptUsage": "Abilita: {unlocks}. Senza di esso: {impact}. Tutto il resto continua a funzionare.",

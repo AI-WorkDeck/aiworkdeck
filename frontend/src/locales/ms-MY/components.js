@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Sudah dipasang: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Komponen",
+  "notIncludedState": "Tidak disertakan dalam edisi ini",
+  "notIncludedNote": "Edisi ini tidak menyertakan komponen ini, jadi ciri yang disokongnya ({unlocks}) tidak tersedia. Semua yang lain terus berfungsi.",
   "promptWithModel": "{name} perlu dimuat turun (kira-kira {runtime} MB; kira-kira {total} MB termasuk model). Ia disimpan di bawah ~/.aiworkdeck dan boleh dibuang melalui Tetapan → Komponen.",
   "promptNoModel": "{name} perlu dimuat turun (kira-kira {runtime} MB). Ia disimpan di bawah ~/.aiworkdeck dan boleh dibuang melalui Tetapan → Komponen.",
   "promptUsage": "Ia mengaktifkan: {unlocks}. Tanpanya: {impact}. Semua yang lain tetap berfungsi.",

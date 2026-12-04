@@ -635,6 +635,9 @@
                   </button>
                 </view>
               </view>
+              <view v-for="item in optional.state.excluded" :key="'excluded-' + item.packId" class="comp-item comp-excluded">
+                <OptionalComponentCard :item="item" :selectable="false" />
+              </view>
           </SettingsSection>
           <ExternalDependenciesPanel />
         </scroll-view>

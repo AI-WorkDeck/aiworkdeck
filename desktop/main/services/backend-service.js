@@ -285,6 +285,10 @@ function spawnEnv(ctx) {
   if (ctx.ports['pptx-service']) {
     env.EXTERNAL_PPTX_SERVICE_BASE_URL = 'http://127.0.0.1:' + ctx.ports['pptx-service']
   }
+  // 企业洁净版没有 pptx-service：本地扫描件 OCR 由后端直连 mineru-service（dev-board#1941）
+  if (ctx.ports['mineru-service']) {
+    env.EXTERNAL_MINERU_SERVICE_BASE_URL = 'http://127.0.0.1:' + ctx.ports['mineru-service']
+  }
   // 语音合成只有本机 Kokoro 一条路；地址为空后端就报「组件未就绪」
   if (ctx.ports['kokoro-service']) {
     env.EXTERNAL_TTS_LOCAL_BASE_URL = 'http://127.0.0.1:' + ctx.ports['kokoro-service']

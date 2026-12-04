@@ -11,6 +11,7 @@ import com.checkba.service.ai.PdfEditService;
 import com.checkba.service.ai.PptxServiceClient;
 import com.checkba.service.pack.ModelPresence;
 import com.checkba.service.pack.NativePackService;
+import com.checkba.service.pack.OptionalComponents;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.fontbox.ttf.TrueTypeCollection;
@@ -95,7 +96,8 @@ public class OcrExportService {
     /** Same readiness rule as scanned-PDF conversion in {@code PdfTools}. */
     public boolean localReady() {
         try {
-            return packs != null && models != null && packs.isReady("pptx-runtime")
+            return packs != null && models != null
+                    && (OptionalComponents.byService("pptx-service").excluded() || packs.isReady("pptx-runtime"))
                     && packs.isReady("mineru-runtime") && models.installed("mineru-models");
         } catch (Exception e) {
             return false;
@@ -224,7 +226,7 @@ public class OcrExportService {
         if (cached != null) {
             data = new JSONObject(cached);
         } else {
-            if (!pptx.isHealthy())
+            if (!pptx.isLocalOcrHealthy())
                 throw new IllegalStateException(LangText.of("本机识别服务未启动或不可达", "The local recognition service is not running"));
             Path temp = java.nio.file.Files.createTempFile("awd_explorer_ocr_local_", ".pdf");
             try {

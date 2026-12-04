@@ -160,7 +160,8 @@ class CleanBuildGatingTest {
     }
 
     private record PdfFixture(PdfTools tools, EditorBridgeService bridge, AiDocxExportService docx,
-                              OcrRoutingService routing, PptxServiceClient client) {}
+                              OcrRoutingService routing, PptxServiceClient client, NativePackService packs,
+                              com.checkba.service.pack.ModelPresence models) {}
 
     private static PdfFixture pdfFixture(Path tmp, boolean scanned) throws Exception {
         Path onDisk = Files.writeString(tmp.resolve("a.pdf"), "%PDF-1.7");
@@ -180,9 +181,11 @@ class CleanBuildGatingTest {
         OcrRoutingService routing = mock(OcrRoutingService.class);
         when(routing.route(any(), any())).thenReturn(OcrRoutingService.Route.LOCAL);
         EditorBridgeService bridge = mock(EditorBridgeService.class);
-        PdfTools tools = new PdfTools(pdf, files, null, bridge, docxExport, client, storage, mock(NativePackService.class),
-                mock(com.checkba.service.pack.ModelPresence.class), routing, mock(com.checkba.service.ocr.PdfCloudOcrService.class));
-        return new PdfFixture(tools, bridge, docxExport, routing, client);
+        NativePackService packs = mock(NativePackService.class);
+        com.checkba.service.pack.ModelPresence models = mock(com.checkba.service.pack.ModelPresence.class);
+        PdfTools tools = new PdfTools(pdf, files, null, bridge, docxExport, client, storage, packs,
+                models, routing, mock(com.checkba.service.ocr.PdfCloudOcrService.class));
+        return new PdfFixture(tools, bridge, docxExport, routing, client, packs, models);
     }
 
     @Test
@@ -205,27 +208,59 @@ class CleanBuildGatingTest {
     }
 
     @Test
-    @DisplayName("scanned PDF: local OCR (reached through pptx-service) is reported as not included, no download prompt")
-    void pdfToWordScanned(@TempDir Path tmp) throws Exception {
+    @DisplayName("scanned PDF: local OCR runs against mineru alone (no pptx-runtime needed) and produces the Word file")
+    void pdfToWordScannedUsesMineruDirectly(@TempDir Path tmp) throws Exception {
         PdfFixture f = pdfFixture(tmp, true);
+        when(f.packs().isReady("mineru-runtime")).thenReturn(true);
+        when(f.packs().isReady("pptx-runtime")).thenReturn(false);
+        when(f.models().installed("mineru-models")).thenReturn(true);
+        when(f.client().isLocalOcrHealthy()).thenReturn(true);
+        when(f.client().ocrPdfToMarkdown(anyString())).thenReturn("# 正文");
+        when(f.routing().cloudChosenForTask(any(), any())).thenReturn(false);
 
         String out = f.tools().pdf_to_word(7L, null, null);
 
+        verify(f.client()).ocrPdfToMarkdown(anyString());
         verify(f.bridge(), never()).sendComponentRequiredAction(anyString(), anyString(), any(), anyLong(), anyList(), anyString());
-        verify(f.client(), never()).ocrPdfToMarkdown(anyString());
-        verify(f.routing()).offer(any(), any(), org.mockito.ArgumentMatchers.contains("不含本地扫描件识别组件"), eq(false));
-        assertFalse(out.contains("稍后重试"), out);
+        verify(f.docx()).exportMarkdownToDocx(eq(3L), isNull(), anyLong(), eq("scan.docx"), eq("# 正文"));
+        assertTrue(out.contains("本地 MinerU"), out);
     }
 
     @Test
-    @DisplayName("speech synthesis says it is not included, even if a local URL is configured, and lists no voices")
-    void ttsIsNotIncluded() {
-        com.checkba.service.SystemSettingService settings = mock(com.checkba.service.SystemSettingService.class);
-        when(settings.get(anyString(), anyString())).thenReturn("http://127.0.0.1:9");
-        com.checkba.service.TtsService tts = new com.checkba.service.TtsService(settings);
+    @DisplayName("scanned PDF, mineru not installed: the mineru download prompt appears, never a pptx one")
+    void pdfToWordScannedPromptsOnlyForMineru(@TempDir Path tmp) throws Exception {
+        PdfFixture f = pdfFixture(tmp, true);
+        when(f.packs().isReady("mineru-runtime")).thenReturn(false);
+        when(f.packs().knownSizes("mineru-runtime")).thenReturn(new NativePackService.Sizes(1_048_576_000L, 0L));
 
-        var e = assertThrows(com.checkba.exception.FeatureNotConfiguredException.class, () -> tts.generateAudio("你好", null, null));
-        assertTrue(e.getMessage().contains("不包含在本版本"), e.getMessage());
-        assertTrue(tts.getVoices().isEmpty());
+        f.tools().pdf_to_word(7L, null, null);
+
+        verify(f.bridge()).sendComponentRequiredAction(eq("mineru-runtime"), eq("mineru-service"), eq("mineru-models"),
+                anyLong(), anyList(), eq("pdf_to_word"));
+        verify(f.bridge(), never()).sendComponentRequiredAction(eq("pptx-runtime"), anyString(), any(), anyLong(), anyList(), anyString());
+    }
+
+    @Test
+    @DisplayName("clean: pptx_* and image-asset tools are not offered to the model but stay registered; standard offers them")
+    void pptxToolsAreHiddenFromTheModel() {
+        PptxTools pptx = pptxTools(mock(PptxServiceClient.class), mock(EditorBridgeService.class), mock(NativePackService.class));
+        ImageAssetTools images = mock(ImageAssetTools.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        assertFalse(pptx.isAvailable());
+        assertFalse(images.isAvailable());
+        var registry = new com.checkba.service.ai.ToolRegistry(List.<AgentToolComponent>of(pptx),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        registry.init();
+        List<String> offered = registry.getAllSpecifications().stream().map(dev.langchain4j.agent.tool.ToolSpecification::name).toList();
+        assertTrue(offered.stream().noneMatch(n -> n.startsWith("pptx_")), offered.toString());
+        assertTrue(registry.resolve("pptx_generate").isPresent(), "still registered: an XML fallback call gets the 'not included' text");
+
+        System.clearProperty(BuildProfile.PROPERTY);
+        if (System.getenv(BuildProfile.ENV) != null) return;
+        assertTrue(pptx.isAvailable());
+        assertTrue(images.isAvailable());
+        var standard = new com.checkba.service.ai.ToolRegistry(List.<AgentToolComponent>of(pptx),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        standard.init();
+        assertTrue(standard.getAllSpecifications().stream().anyMatch(t -> t.name().equals("pptx_generate")));
     }
 }

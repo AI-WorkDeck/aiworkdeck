@@ -11,6 +11,8 @@ export default {
   "alreadyReady": "설치됨: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "구성 요소 관리",
+  "notIncludedState": "이 에디션에는 포함되지 않음",
+  "notIncludedNote": "이 에디션에는 이 구성 요소가 포함되어 있지 않아, 이 구성 요소가 제공하는 기능({unlocks})을 사용할 수 없습니다. 나머지 기능은 그대로 작동합니다.",
   "promptWithModel": "{name} 다운로드가 필요합니다(약 {runtime} MB, 모델 포함 약 {total} MB). ~/.aiworkdeck에 저장되며 설정 → 구성 요소에서 제거할 수 있습니다.",
   "promptNoModel": "{name} 다운로드가 필요합니다(약 {runtime} MB). ~/.aiworkdeck에 저장되며 설정 → 구성 요소에서 제거할 수 있습니다.",
   "promptUsage": "제공 기능: {unlocks}. 미설치 시: {impact}. 다른 기능은 정상 작동합니다.",

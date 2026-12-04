@@ -87,6 +87,25 @@ public class PptxServiceClient {
         void onProgress(int progress, String stage, String message);
     }
 
+    // 企业洁净版没有 pptx-service：本地扫描件 OCR 由后端直接调 mineru-service（dev-board#1941）
+    @Value("${external.mineru-service.base-url:}")
+    private String mineruBaseUrl = "";
+
+    public void setMineruBaseUrl(String url) { this.mineruBaseUrl = url; }
+
+    private com.checkba.service.ocr.MineruOcrClient mineruOcr() {
+        return new com.checkba.service.ocr.MineruOcrClient(mineruBaseUrl, 600);
+    }
+
+    /**
+     * The service that answers local scanned-PDF OCR is up: pptx-service in the standard build,
+     * mineru-service itself in the clean build.
+     */
+    public boolean isLocalOcrHealthy() {
+        if (OptionalComponents.byService("pptx-service").excluded()) return mineruOcr().isHealthy();
+        return isHealthy();
+    }
+
     /**
      * 健康检查
      */
@@ -1120,6 +1139,9 @@ public class PptxServiceClient {
      * @return markdown 文本
      */
     public String ocrPdfToMarkdown(String pdfFilePath) {
+        if (OptionalComponents.byService("pptx-service").excluded()) {
+            return mineruOcr().ocrPdf(pdfFilePath, false).getStr("markdown");
+        }
         log.info("OCR PDF via MinerU: {}", pdfFilePath);
 
         JSONObject body = new JSONObject();
@@ -1151,6 +1173,7 @@ public class PptxServiceClient {
      * @return the response {@code data} object
      */
     public JSONObject ocrPdfLocal(String pdfFilePath, boolean layout) {
+        if (OptionalComponents.byService("pptx-service").excluded()) return mineruOcr().ocrPdf(pdfFilePath, layout);
         JSONObject body = new JSONObject();
         body.set("pdf_path", pdfFilePath);
         if (layout) body.set("layout", true);

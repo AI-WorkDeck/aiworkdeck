@@ -59,6 +59,8 @@ export function createOptionalComponentsController(deps) {
   // 一次都不会被调用，进度条永远停在 0。
   const state = Object.assign(deps.state || {}, {
     items: [],
+    // 当前构建档位不含的组件（企业洁净版）：只读展示「本版本不含」，没有任何下载入口
+    excluded: [],
     loading: false,
     running: false,
     doneCount: 0,
@@ -103,6 +105,12 @@ export function createOptionalComponentsController(deps) {
     try {
       const res = await deps.optionalComponents()
       const list = (res && res.components) || []
+      state.excluded = ((res && res.excludedComponents) || []).map((e) => ({
+        packId: e.packId,
+        service: e.service,
+        localeKey: PACK_LOCALE_KEY[e.packId] || e.packId,
+        phase: 'excluded',
+      }))
       const models = deps.modelStatus ? (await deps.modelStatus()).components || [] : null
       state.items = list.map((entry) => {
         const model = models && models.find((m) => m.id === entry.modelId)
@@ -121,6 +129,7 @@ export function createOptionalComponentsController(deps) {
     } catch (e) {
       state.error = (e && e.message) || String(e)
       state.items = []
+      state.excluded = []
     } finally {
       state.loading = false
     }

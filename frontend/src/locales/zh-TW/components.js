@@ -11,6 +11,8 @@ export default {
   "alreadyReady": "已安裝：{names}。",
   "nameSeparator": "、",
   "manageTitle": "元件管理",
+  "notIncludedState": "本版本不含",
+  "notIncludedNote": "本版本（企業潔淨版）不包含此元件，因此它所支援的功能（{unlocks}）在此無法使用，其餘功能不受影響。",
   "promptWithModel": "需要下載「{name}」（約 {runtime} MB；含模型約 {total} MB）。落盤於 ~/.aiworkdeck，可在「設定 → 元件管理」解除安裝釋放。",
   "promptNoModel": "需要下載「{name}」（約 {runtime} MB）。落盤於 ~/.aiworkdeck，可在「設定 → 元件管理」解除安裝釋放。",
   "promptUsage": "它用於：{unlocks}。不下載則：{impact}；其餘功能不受影響。",

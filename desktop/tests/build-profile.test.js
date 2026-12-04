@@ -96,14 +96,16 @@ test('desktop-build.yml: a manual run can ask for the clean profile and stamps t
   // Windows CI checks out CRLF
   const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8').replace(/\r\n/g, '\n')
   assert.match(wf, /build_profile:[\s\S]*options: \[standard, clean\]/)
-  assert.match(wf, /^env:\n  AWD_BUILD_PROFILE: \$\{\{ inputs\.build_profile \|\| 'standard' \}\}/m)
+  assert.match(wf, /^env:\n  BUILD_PROFILE: \$\{\{ inputs\.build_profile \|\| 'standard' \}\}/m)
   const builder = wf.split('\n').filter(l => /npx electron-builder\b/.test(l) && !l.trim().startsWith('#'))
   assert.ok(builder.length >= 3)
-  for (const l of builder) assert.match(l, /-c\.extraMetadata\.awdBuildProfile=(\$\{AWD_BUILD_PROFILE:-standard\}|\$env:AWD_BUILD_PROFILE)/, l.trim())
+  for (const l of builder) assert.match(l, /-c\.extraMetadata\.awdBuildProfile=(\$\{BUILD_PROFILE:-standard\}|\$env:BUILD_PROFILE)/, l.trim())
   const mvn = wf.split('\n').filter(l => /mvn -B -q .*backend\/pom\.xml package/.test(l))
   assert.equal(mvn.length, 2)
   for (const l of mvn) assert.match(l, /mvn -B -q \$CLEAN_FLAG /, l.trim())
   assert.equal((wf.match(/CLEAN_FLAG=-Dawd\.clean=true/g) || []).length, 2)
+  // The stamp input must not be named like the variable the app reads: the unit-test steps of the same job would then run in the clean profile (run 47379270516)
+  assert.ok(!/AWD_BUILD_PROFILE/.test(wf))
 })
 
 test('a clean build never updates itself from the public feed (it would bring the excluded sidecars back)', async () => {
@@ -129,4 +131,11 @@ test('a clean build never updates itself from the public feed (it would bring th
   } finally {
     if (savedUrl !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = savedUrl
   }
+})
+
+test('the backend gets the mineru-service address (local scanned OCR does not go through pptx-service in the clean build)', () => {
+  const c = { ...ctx(true), ports: { backend: 5269, 'mineru-service': 41234 } }
+  withProfile({ stamp: 'clean' }, () => assert.equal(backend.spawnEnv(c).EXTERNAL_MINERU_SERVICE_BASE_URL, 'http://127.0.0.1:41234'))
+  withProfile({}, () => assert.equal(backend.spawnEnv(c).EXTERNAL_MINERU_SERVICE_BASE_URL, 'http://127.0.0.1:41234'))
+  assert.equal(backend.spawnEnv(ctx(true)).EXTERNAL_MINERU_SERVICE_BASE_URL, undefined)
 })
