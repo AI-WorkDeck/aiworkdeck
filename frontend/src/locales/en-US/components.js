@@ -74,6 +74,8 @@ export default {
     name: 'Scanned-document OCR engine (MinerU)',
     unlocks: 'Word conversion and layout recognition for scanned PDFs with no text layer, editable PPT export; only needed for scans, and requires "Slides and PDF-to-Word"',
     impact: 'scanned PDFs cannot be converted to Word; text-based PDFs are unaffected',
+    unlocksClean: 'OCR text recognition and layout recognition for scanned PDFs with no text layer, and Word conversion of those scans; only needed for scans',
+    impactClean: 'scanned PDFs cannot be converted to Word; text-based PDFs are unaffected',
   },
   kokoroRuntime: {
     name: 'Speech synthesis',

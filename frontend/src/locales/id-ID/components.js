@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Mesin OCR dokumen pindaian (MinerU)",
     "unlocks": "konversi Word dan pengenalan tata letak untuk PDF pindaian tanpa lapisan teks, ekspor PPT yang dapat diedit; hanya diperlukan untuk hasil pindaian, dan memerlukan \"Slide dan PDF-ke-Word\"",
-    "impact": "PDF hasil pindaian tidak dapat dikonversi ke Word; PDF berbasis teks tidak terpengaruh"
+    "impact": "PDF hasil pindaian tidak dapat dikonversi ke Word; PDF berbasis teks tidak terpengaruh",
+    "unlocksClean": "pengenalan teks (OCR) dan tata letak untuk PDF hasil pindai tanpa lapisan teks, serta konversinya ke Word; hanya diperlukan untuk dokumen pindaian",
+    "impactClean": "PDF hasil pindaian tidak dapat dikonversi ke Word; PDF berbasis teks tidak terpengaruh"
   },
   "kokoroRuntime": {
     "name": "Sintesis suara",

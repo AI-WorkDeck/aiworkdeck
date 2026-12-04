@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Motor OCR para documentos escaneados (MinerU)",
     "unlocks": "conversión a Word y reconocimiento de diseño para PDF escaneados sin capa de texto, exportación a PPT editable; solo es necesario para documentos escaneados y requiere «Diapositivas y PDF a Word»",
-    "impact": "los PDF escaneados no se pueden convertir a Word; los PDF con capa de texto no se ven afectados"
+    "impact": "los PDF escaneados no se pueden convertir a Word; los PDF con capa de texto no se ven afectados",
+    "unlocksClean": "reconocimiento de texto (OCR) y de diseño de los PDF escaneados sin capa de texto, y su conversión a Word; solo se necesita para escaneos",
+    "impactClean": "los PDF escaneados no se pueden convertir a Word; los PDF con capa de texto no se ven afectados"
   },
   "kokoroRuntime": {
     "name": "Síntesis de voz",

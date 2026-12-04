@@ -68,7 +68,9 @@ export default {
   "mineruRuntime": {
     "name": "スキャン文書 OCR エンジン（MinerU）",
     "unlocks": "テキスト層のないスキャン PDF の Word 変換・レイアウト認識、編集可能な PPT 書き出し（スキャン文書にのみ必要で、「スライド生成と PDF から Word への変換」が必要です）",
-    "impact": "スキャン PDF を Word に変換できません（テキスト付き PDF には影響ありません）"
+    "impact": "スキャン PDF を Word に変換できません（テキスト付き PDF には影響ありません）",
+    "unlocksClean": "テキスト層のないスキャン PDF の文字認識（OCR）、レイアウト認識、Word への変換。スキャンを扱うときだけ必要です",
+    "impactClean": "スキャン PDF を Word に変換できません（テキスト付き PDF には影響ありません）"
   },
   "kokoroRuntime": {
     "name": "音声合成",

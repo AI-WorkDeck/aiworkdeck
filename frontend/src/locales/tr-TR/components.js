@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Taranmış belge OCR motoru (MinerU)",
     "unlocks": "Metin katmanı olmayan taranmış PDF'ler için Word'e dönüştürme ve düzen tanıma, düzenlenebilir PPT dışa aktarma; yalnızca taramalar için gereklidir ve \"Slaytlar ve PDF'den Word'e Dönüştürme\" bileşenini gerektirir",
-    "impact": "taranmış PDF'ler Word'e dönüştürülemez; metin tabanlı PDF'ler etkilenmez"
+    "impact": "taranmış PDF'ler Word'e dönüştürülemez; metin tabanlı PDF'ler etkilenmez",
+    "unlocksClean": "metin katmanı olmayan taranmış PDF'ler için metin tanıma (OCR), düzen tanıma ve Word'e dönüştürme; yalnızca taramalar için gerekir",
+    "impactClean": "taranmış PDF'ler Word'e dönüştürülemez; metin tabanlı PDF'ler etkilenmez"
   },
   "kokoroRuntime": {
     "name": "Konuşma sentezi",

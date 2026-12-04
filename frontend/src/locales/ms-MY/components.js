@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Enjin OCR dokumen imbasan (MinerU)",
     "unlocks": "penukaran Word dan pengecaman susun atur untuk PDF imbasan tanpa lapisan teks, eksport PPT boleh disunting; hanya diperlukan untuk imbasan, dan memerlukan \"Slaid dan PDF-ke-Word\"",
-    "impact": "PDF imbasan tidak boleh ditukar kepada Word; PDF berasaskan teks tidak terjejas"
+    "impact": "PDF imbasan tidak boleh ditukar kepada Word; PDF berasaskan teks tidak terjejas",
+    "unlocksClean": "pengecaman teks (OCR) dan reka letak untuk PDF imbasan tanpa lapisan teks, serta penukarannya ke Word; hanya diperlukan untuk dokumen imbasan",
+    "impactClean": "PDF imbasan tidak boleh ditukar kepada Word; PDF berasaskan teks tidak terjejas"
   },
   "kokoroRuntime": {
     "name": "Sintesis pertuturan",

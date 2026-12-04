@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Mecanismo de OCR para documentos digitalizados (MinerU)",
     "unlocks": "conversão para Word e reconhecimento de layout para PDFs digitalizados sem camada de texto, exportação de PPT editável; necessário apenas para digitalizações e requer \"Slides e PDF para Word\"",
-    "impact": "PDFs digitalizados não podem ser convertidos para Word; PDFs com camada de texto não são afetados"
+    "impact": "PDFs digitalizados não podem ser convertidos para Word; PDFs com camada de texto não são afetados",
+    "unlocksClean": "reconhecimento de texto (OCR) e de layout de PDFs digitalizados sem camada de texto, e a conversão deles para Word; necessário apenas para digitalizações",
+    "impactClean": "PDFs digitalizados não podem ser convertidos para Word; PDFs com camada de texto não são afetados"
   },
   "kokoroRuntime": {
     "name": "Síntese de voz",

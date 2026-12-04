@@ -118,6 +118,8 @@ export function createOptionalComponentsController(deps) {
         return ({
         ...c,
         localeKey: PACK_LOCALE_KEY[c.packId] || c.packId,
+        // 企业洁净版：用途文案改用不提 PPT / PPT 组件的版本（locale 里有 unlocksClean 才生效）
+        cleanEdition: state.excluded.length > 0,
         // phase: idle / runtime / model / starting / ready / failed
         phase: model?.state === 'error' ? 'failed' : (c.installed && (!c.modelId || c.modelInstalled) ? 'ready' : 'idle'),
         serviceStarted: false,

@@ -68,7 +68,9 @@ export default {
   "mineruRuntime": {
     "name": "Bộ máy OCR cho tài liệu quét (MinerU)",
     "unlocks": "Chuyển đổi sang Word và nhận dạng bố cục cho tệp PDF bản quét không có lớp văn bản, xuất PPT có thể chỉnh sửa; chỉ cần khi xử lý bản quét và yêu cầu cài đặt \"Tạo slide PPT và chuyển PDF sang Word\" trước",
-    "impact": "không thể chuyển đổi PDF bản quét sang Word; PDF có lớp văn bản không bị ảnh hưởng"
+    "impact": "không thể chuyển đổi PDF bản quét sang Word; PDF có lớp văn bản không bị ảnh hưởng",
+    "unlocksClean": "nhận dạng văn bản (OCR) và bố cục cho PDF quét không có lớp văn bản, cùng việc chuyển sang Word; chỉ cần cho tài liệu quét",
+    "impactClean": "không thể chuyển đổi PDF bản quét sang Word; PDF có lớp văn bản không bị ảnh hưởng"
   },
   "kokoroRuntime": {
     "name": "Tổng hợp giọng nói",

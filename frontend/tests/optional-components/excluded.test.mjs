@@ -21,9 +21,13 @@ function t(messages) {
   }
 }
 
+function te(messages) {
+  return (key) => typeof key.split('.').reduce((o, k) => (o || {})[k], { components: messages }) === 'string'
+}
+
 function card(item, messages = zh) {
   const component = new Function(script.replace('export default', 'return'))()
-  const vm = Object.assign({}, component.methods, { item, $t: t(messages) })
+  const vm = Object.assign({}, component.methods, { item, $t: t(messages), $te: te(messages) })
   for (const [key, fn] of Object.entries(component.computed)) Object.defineProperty(vm, key, { get: () => fn.call(vm) })
   return vm
 }
@@ -92,4 +96,25 @@ test('the app-level download manager (what Settings reads) exposes the excluded 
   await m.load()
   assert.deepEqual(m.state.excluded.map((i) => i.packId), ['pptx-runtime', 'kokoro-runtime'])
   assert.deepEqual(m.state.items.map((i) => i.packId), ['mineru-runtime'])
+})
+
+test('clean edition: the OCR card never mentions PPT or the excluded components, standard text unchanged', async () => {
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const c = createOptionalComponentsController({ optionalComponents: async () => response, sleep: async () => {} })
+  await c.load()
+  assert.equal(c.state.items[0].cleanEdition, true)
+  const std = createOptionalComponentsController({ optionalComponents: async () => ({ components: response.components }), sleep: async () => {} })
+  await std.load()
+  assert.equal(std.state.items[0].cleanEdition, false)
+  for (const d of readdirSync(dir, { withFileTypes: true }).filter((x) => x.isDirectory())) {
+    const messages = (await import(new URL(`${d.name}/components.js`, dir))).default
+    const excludedNames = [messages.pptxRuntime.name, messages.kokoroRuntime.name]
+    const clean = card({ ...c.state.items[0] }, messages).usageLine
+    assert.ok(messages.mineruRuntime.unlocksClean && messages.mineruRuntime.impactClean, `${d.name} lacks the clean OCR copy`)
+    for (const n of excludedNames) assert.ok(!clean.includes(n), `${d.name}: clean OCR card names "${n}"`)
+    assert.ok(!/PPT/i.test(clean), `${d.name}: clean OCR card mentions PPT: ${clean}`)
+    const standard = card({ ...std.state.items[0] }, messages).usageLine
+    assert.ok(standard.includes(messages.mineruRuntime.unlocks), `${d.name}: standard text must stay`)
+  }
 })
