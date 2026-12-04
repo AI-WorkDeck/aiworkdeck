@@ -19,12 +19,20 @@
 // 到这个名字（office_thread.js），改一处必须同步。
 export const AI_AUTHOR = 'AI WorkDeck'
 
+// 外部 Agent 经本机 MCP 提交、律师接受后落下的修订署 "<客户端> · MCP"（pendingRevision.proposalAuthor），
+// 也是 AI 改的：归 'ai'，面板照常显示作者名（客户端名），与同事的修订分开。
+export const MCP_AUTHOR_SUFFIX = ' · MCP'
+export function isMcpAuthor(author) {
+  const a = String(author == null ? '' : author).trim()
+  return a.length > MCP_AUTHOR_SUFFIX.length && a.endsWith(MCP_AUTHOR_SUFFIX)
+}
+
 // 'ai' | 'me' | 'other'。selfAuthor 是宿主传给引擎 load_document 的 authorName
 // （当前登录用户名），同源；拿不到用户名时任何非 AI 的作者都算「其他人」——
 // 空名字不能当成「我」，否则未署名的修订会被误算到自己头上。
 export function authorKind(author, selfAuthor) {
   const a = String(author == null ? '' : author).trim()
-  if (a === AI_AUTHOR) return 'ai'
+  if (a === AI_AUTHOR || isMcpAuthor(a)) return 'ai'
   const me = String(selfAuthor == null ? '' : selfAuthor).trim()
   if (me && a === me) return 'me'
   return 'other'

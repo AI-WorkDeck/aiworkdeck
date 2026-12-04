@@ -89,5 +89,6 @@ export default {
   "localClaude": "Perintah Claude Code",
   "localCodex": "Konfigurasi Codex (~/.codex/config.toml)",
   "localCursor": "Konfigurasi Cursor (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop dan klien stdio lainnya (claude_desktop_config.json)",
   "localCopy": "Salin"
 }

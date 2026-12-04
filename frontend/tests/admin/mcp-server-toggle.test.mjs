@@ -9,13 +9,14 @@ const script = src.slice(src.indexOf('<script>') + 8, src.indexOf('</script>')).
 const template = src.slice(0, src.indexOf('<script>'))
 const ENDPOINT = 'http://127.0.0.1:5269/mcp'
 const notFound = () => Object.assign(new Error('Not Found'), { status: 404 })
-async function setup({ local = true, enabled = false } = {}) {
+async function setup({ local = true, enabled = false, bridge } = {}) {
   const copied = []
   const sandbox = {
     getLocalMcpServerStatus: async () => { if (!local) throw notFound(); return { code: 0, enabled, endpoint: ENDPOINT } },
     enableLocalMcpServer: async () => ({ code: 0, enabled: true, endpoint: ENDPOINT, token: 'awdm_secret', claudeCodeCommand: `claude mcp add --transport http aiworkdeck ${ENDPOINT} --header "Authorization: Bearer awdm_secret"` }),
     disableLocalMcpServer: async () => ({ code: 0, enabled: false }),
-    copyToClipboard: text => copied.push(text)
+    copyToClipboard: text => copied.push(text),
+    ...(bridge ? { window: { checkbaDesktop: { mcp: { bridgeCommand: bridge } } } } : {})
   }
   vm.runInNewContext(script, sandbox)
   const c = sandbox.component
@@ -56,4 +57,21 @@ test('non-local mode (status 404) hides the whole section', async () => {
 })
 test('template tokenizes copy and warns about one-time token', () => {
   assert.ok(template.includes("mcp.localWarn") && !/[一-鿿]/.test(template.split('\n').filter(l => !l.trim().startsWith('<!--')).join('\n')))
+})
+
+test('desktop: stdio snippet runs the bundled bridge with the app\'s own Electron as Node; browser: no stdio snippet', async () => {
+  const APP = '/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck'
+  const SCRIPT = '/Applications/AI WorkDeck.app/Contents/Resources/mcp-stdio-bridge/bridge.mjs'
+  const { inst } = await setup({ bridge: async () => ({ command: APP, args: [SCRIPT], env: { ELECTRON_RUN_AS_NODE: '1' } }) })
+  await inst.enable()
+  const stdio = inst.snippets.find(s => s.key === 'stdio')
+  assert.equal(stdio.label, 'mcp.localStdio')
+  assert.deepEqual(JSON.parse(stdio.text), { mcpServers: { aiworkdeck: { command: APP, args: [SCRIPT],
+    env: { ELECTRON_RUN_AS_NODE: '1', AWD_MCP_TOKEN: 'awdm_secret', AWD_MCP_URL: ENDPOINT } } } })
+  const broken = await setup({ bridge: async () => { throw new Error('no ipc') } })
+  await broken.inst.enable()
+  assert.equal(broken.inst.snippets.some(s => s.key === 'stdio'), false)
+  const web = await setup()
+  await web.inst.enable()
+  assert.equal(web.inst.snippets.some(s => s.key === 'stdio'), false)
 })

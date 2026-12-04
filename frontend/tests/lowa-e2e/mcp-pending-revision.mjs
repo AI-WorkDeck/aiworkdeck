@@ -12,6 +12,7 @@
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { applyPendingRevision, proposalAuthor } from '../../src/utils/pendingRevision.js'
+import { groupRevisions, countByAuthorKind } from '../../src/utils/reviewGrouping.js'
 
 const USER = '陆知微'
 const CLIENT = proposalAuthor('mcp:claude-code')
@@ -71,6 +72,12 @@ try {
 
   await exec('goto', { type: 'end' })
   await exec('insert_at_cursor', { text: '律师补' })
+
+  // 审阅面板（ReviewPanel 用的 list_revisions + 分桶纯函数）：MCP 客户端的修订归 AI，显示客户端名，不算「其他人」
+  const listed = ((await exec('list_revisions', { limit: 200 })) || {}).revisions || []
+  const counts = countByAuthorKind(groupRevisions(listed, { selfAuthor: USER }))
+  check('审阅面板把 MCP 修订归 AI、律师自己的归「我」、其他人 0',
+    counts.ai >= 2 && counts.me >= 1 && counts.other === 0 && listed.some((r) => r.author === CLIENT), JSON.stringify({ counts, authors: [...new Set(listed.map((r) => r.author))] }))
 
   const exported = await exec('export_document', { name: 'mcp.docx' })
   check('导出 DOCX', exported && exported.success !== false && exported.bytes, JSON.stringify(exported && { success: exported.success, message: exported.message }))

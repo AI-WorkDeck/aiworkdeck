@@ -1481,6 +1481,14 @@ ipcMain.handle('checkba:app-presence', () => ({
   idleSeconds: powerMonitor.getSystemIdleTime()
 }))
 
+// 本机 MCP 服务器的 stdio 桥接命令（dev-board#1942）：设置页生成 Claude Desktop 等 stdio 客户端的配置。
+ipcMain.handle('checkba:mcp-bridge-command', () => require('./mcp-bridge').mcpBridgeCommand({
+  packaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  projectRoot: path.join(__dirname, '..', '..'),
+  execPath: process.execPath
+}))
+
 // 桌面端：统一的“应用内确认弹窗”（不依赖 uni.showModal，且不会被 BrowserView/iframe 遮挡）
 ipcMain.handle('checkba:ui-confirm', async (_evt, payload) => {
   if (!mainWindow) return { ok: false, confirmed: false, message: 'window not ready' }

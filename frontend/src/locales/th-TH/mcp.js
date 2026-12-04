@@ -89,5 +89,6 @@ export default {
   "localClaude": "คำสั่ง Claude Code",
   "localCodex": "การตั้งค่า Codex (~/.codex/config.toml)",
   "localCursor": "การตั้งค่า Cursor (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop และไคลเอนต์ stdio อื่น ๆ (claude_desktop_config.json)",
   "localCopy": "คัดลอก"
 }

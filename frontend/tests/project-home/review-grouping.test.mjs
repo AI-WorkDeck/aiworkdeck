@@ -21,6 +21,22 @@ test('authorKind：AI / 我 / 其他人三分，空用户名不许被当成「�
   assert.equal(authorKind(undefined, undefined), 'other')
 })
 
+test('MCP 客户端的修订（律师接受的外部 Agent 提案）归 AI，显示客户端名，不混进「其他人」', async () => {
+  const { proposalAuthor } = await import('../../src/utils/pendingRevision.js')
+  const author = proposalAuthor('mcp:claude-code')
+  assert.equal(author, 'Claude Code · MCP')
+  assert.equal(authorKind(author, '陆知微'), 'ai')
+  assert.equal(authorKind('Cursor · MCP', '陆知微'), 'ai')
+  assert.equal(authorKind(' · MCP', '陆知微'), 'other', '只有后缀、没有客户端名的不算')
+  assert.equal(authorKind('王律师 MCP', '陆知微'), 'other')
+  const groups = groupRevisions([
+    { id: 1, type: 'Delete', author, text: '七', paraKey: 0, start: 0, end: 1 },
+    { id: 2, type: 'Insert', author: '王律师', text: '乙', paraKey: 1, start: 0, end: 1 },
+  ], { selfAuthor: '陆知微' })
+  assert.deepEqual(countByAuthorKind(groups), { all: 2, ai: 1, me: 0, other: 1 })
+  assert.deepEqual(filterByAuthorKind(groups, 'ai').map((g) => g.author), [author])
+})
+
 test('revisionTypeKey：格式类不再被当成插入，认不出的落 other', () => {
   assert.equal(revisionTypeKey('Insert'), 'insert')
   assert.equal(revisionTypeKey('Delete'), 'delete')
