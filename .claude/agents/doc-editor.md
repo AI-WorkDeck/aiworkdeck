@@ -17,6 +17,10 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - **后台写作调用**（设置/词表/学习/自动补全）`accountPrompt:false`：会话失效时静默失败，不在打字途中弹登录框；改写/采用等主动操作照常提示。
 - 待办：三个写作辅助宿主各自分页通读全文（大文档 Word 主因），宜按 revision 共享一次读取；PPT 缩略图与备胎启动在打开后 10s 内与交互争 worker。
 
+## 备胎只在多文档时补、不再 warm_engine（dev-board#1939，2026-12-04）
+
+`librePool.js`：只开着一份文档（`libreDocumentInstanceCount()===1`，原生 DOCX 不计）时不补空白备胎，并卸掉已有的空白备胎；没有文档时照旧预热，开到第二份文档后照旧补。实测（真 Electron 隐藏窗口，同文件同机，单轮）：一份文档时整机 4466 → 3046 MiB，回到一份文档 4146 → 2172 MiB；代价是第二份文档冷开 615 ms → 2875 ms（仅一次）。`LibreOfficeEditor` 不再对空白备胎发 `warm_engine`：r11 上首开只快约 75 ms（docx/pptx/xlsx 同），却多占约 90 MiB、后台跑约 1.3 s（`desktop/scripts/bench-lowa.js` 的 spare* 字段）。worker 的 `warm_engine` 保留给 `open-format-timing.mjs` 对比用。
+
 ## QuickLook 借预热备胎后原样归还（台账 B5，2026-11-13）
 
 - 空格预览演示文稿借用预热备胎渲染（`renderSlidesForPreview`）。过去用完即弃，紧接着打开文件就要冷启动（真机 3.1s）；现在 `releaseLibreHiddenInstance(handle, { recycle: true })` 先发 `load_document{blank:true}`（worker 新建空白 Writer 文档、经 retarget 关掉预览的那份），成功才把 `borrowed` 清掉归还池子，紧接着打开落在热引擎上（真机 0.43–0.47s）。清场期间保持 borrowed，不会被过继；清场失败/拒收才按老规矩丢掉重排预热。
