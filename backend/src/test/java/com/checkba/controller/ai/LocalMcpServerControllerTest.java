@@ -110,6 +110,15 @@ class LocalMcpServerControllerTest {
     }
 
     @Test
+    void oversizedMessageIsRejectedBeforeParsing() throws Exception {
+        String pad = "x".repeat(LocalMcpServerController.MAX_BODY_BYTES);
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"pad\":\"" + pad + "\"}}")
+                .andExpect(status().isPayloadTooLarge());
+        verify(tools, never()).call(any(), anyMap(), any(), any());
+        rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}").andExpect(status().isOk());
+    }
+
+    @Test
     void toolsListIsReadOnlyExceptProposeRevision() throws Exception {
         rpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
                 .andExpect(jsonPath("$.result.tools", hasSize(LocalMcpServerTools.DEFINITIONS.size())))
@@ -119,6 +128,24 @@ class LocalMcpServerControllerTest {
                 .andExpect(jsonPath("$.result.tools[?(@.name!='propose_revision')].annotations.readOnlyHint",
                         everyItem(org.hamcrest.Matchers.is(true))))
                 .andExpect(jsonPath("$.result.tools[*].annotations.destructiveHint", everyItem(org.hamcrest.Matchers.is(false))));
+    }
+
+    @Test
+    void clientNameFromInitializeSignsLaterCallsInThatSession() throws Exception {
+        String sid = mvc.perform(post("/mcp").header("Authorization", "Bearer " + TOKEN).header("User-Agent", "node")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"clientInfo\":{\"name\":\"cursor-vscode\",\"version\":\"1.0\"}}}"))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("Mcp-Session-Id"))
+                .andReturn().getResponse().getHeader("Mcp-Session-Id");
+        String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"list_projects\",\"arguments\":{}}}";
+        mvc.perform(post("/mcp").header("Authorization", "Bearer " + TOKEN).header("User-Agent", "node")
+                .header("Mcp-Session-Id", sid).contentType(MediaType.APPLICATION_JSON).content(call)).andExpect(status().isOk());
+        verify(tools).call(eq("list_projects"), anyMap(), eq(7L), eq("cursor-vscode"));
+        // Unknown or absent session: still served, signed by User-Agent.
+        mvc.perform(post("/mcp").header("Authorization", "Bearer " + TOKEN).header("User-Agent", "node")
+                .header("Mcp-Session-Id", "nope").contentType(MediaType.APPLICATION_JSON).content(call)).andExpect(status().isOk());
+        verify(tools).call(eq("list_projects"), anyMap(), eq(7L), eq("node"));
     }
 
     @Test

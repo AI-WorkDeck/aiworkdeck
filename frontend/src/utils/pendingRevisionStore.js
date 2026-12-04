@@ -3,7 +3,7 @@
 // 待审修订的模块级响应式缓存：文件树角标与编辑器顶栏共用一份，接受/拒绝后就地更新。
 import { reactive } from 'vue'
 import { listPendingRevisions, acceptPendingRevision, markPendingRevisionApplied, recordPendingRevisionProgress, rejectPendingRevision, getMcpServerStatus } from '@/services/api.js'
-import { STALE_CODE, applyPendingRevision } from '@/utils/pendingRevision.js'
+import { STALE_CODE, applyPendingRevision, proposalAuthor } from '@/utils/pendingRevision.js'
 
 export const pendingRevisionStore = reactive({
   byProject: {}, // projectId -> [revision]
@@ -69,6 +69,7 @@ function drop(projectId, id) {
 export async function acceptRevision(rev, executor) {
   const result = await applyPendingRevision({
     id: rev.id,
+    author: proposalAuthor(rev.source),
     claim: async (id) => {
       // request() 对非 0 的业务码一律 reject（err.code 带业务码），过期不是失败而是一种状态
       let res
