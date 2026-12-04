@@ -93,7 +93,8 @@ test('the CLI exits non-zero for pptx-service in the clean profile', () => {
 })
 
 test('desktop-build.yml: a manual run can ask for the clean profile and stamps the installer and the jar', () => {
-  const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8')
+  // Windows CI checks out CRLF
+  const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8').replace(/\r\n/g, '\n')
   assert.match(wf, /build_profile:[\s\S]*options: \[standard, clean\]/)
   assert.match(wf, /^env:\n  AWD_BUILD_PROFILE: \$\{\{ inputs\.build_profile \|\| 'standard' \}\}/m)
   const builder = wf.split('\n').filter(l => /npx electron-builder\b/.test(l) && !l.trim().startsWith('#'))
