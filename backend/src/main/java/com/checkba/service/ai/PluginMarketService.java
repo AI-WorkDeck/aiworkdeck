@@ -148,6 +148,8 @@ public class PluginMarketService {
         private boolean updatable;
         /** 付费项且账户权益里有 plugin:{id}（免费项恒 false，前端按 priceCents 判免费） */
         private boolean purchased;
+        /** "private": listed only for allowlisted accounts; install and download then send the account key (dev-board #1933). */
+        private String visibility;
         /** W39: the registry's minHostVersion for the version this entry describes (absent on older registries). */
         private String minHostVersion;
         /** W39: set (to minHostVersion) only when this app is too old to install that version; never taken from the registry. */
@@ -166,7 +168,10 @@ public class PluginMarketService {
     public List<MarketPluginView> listMarket() {
         if (!purchaseGate.mayContact(currentRegistryUrl())) return new ArrayList<>();   // 没选站前不连任何站点
         var connection = purchaseGate.connectionSnapshot();
-        String body = httpGet(currentRegistryUrl());
+        String url = currentRegistryUrl();
+        // A connected account's own site also lists the private plugins this account may install (dev-board #1933).
+        String key = siteKey(connection, url);
+        String body = key == null ? httpGet(url) : readText(url, key, "plugins", 0);
         purchaseGate.assertConnection(connection);
         List<MarketPluginView> list;
         try {
@@ -220,6 +225,12 @@ public class PluginMarketService {
         return list;
     }
 
+    /** The account key, only when the registry is the connected account's own site; otherwise null. */
+    private static String siteKey(com.checkba.service.account.AccountService.ConnectionSnapshot connection, String url) {
+        if (connection == null || connection.key() == null || connection.baseUrl() == null) return null;
+        return url.startsWith(connection.baseUrl().replaceAll("/+$", "") + "/") ? connection.key() : null;
+    }
+
     /** 广场列表响应带回的账户连接状态：未连接时前端把付费项显示为「需连接账户」。 */
     public boolean accountConnected() {
         return purchaseGate.accountConnected();
@@ -258,6 +269,7 @@ public class PluginMarketService {
                 ? purchaseGate.bearerForUnknownPrice()
                 : purchaseGate.bearerFor(priceCents, itemName);
         purchaseGate.assertConnection(connection);
+        if (listing != null && "private".equals(listing.getVisibility())) bearer = siteKey(connection, registryUrl);
         if (bearer != null && connection != null) bearer = connection.key();
 
         JSONObject bundle;

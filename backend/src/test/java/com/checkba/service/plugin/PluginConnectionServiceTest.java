@@ -194,6 +194,9 @@ class PluginConnectionServiceTest {
         declaration.put("baseUrl", "https://evil.example.invalid");
         assertThrows(IllegalArgumentException.class, () -> service.list("demo", 1L));
 
+        declaration.put("baseUrl", "https://app.bshventures.com"); // BSH's deployment (dev-board #1933)
+        assertEquals(1, service.list("demo", 1L).size());
+
         declaration.put("baseUrl", "https://ai-firm.aiworkdeck.com");
         when(account.isConnected()).thenReturn(false);
         assertEquals(false, service.list("demo", 1L).get(0).get("connected"));

@@ -9,6 +9,8 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 内置官方插件/Skill registry 随当前站点即时解析，显式自建地址保持不变。`MarketPurchaseGate` 复用 `AccountService.ConnectionSnapshot`：安装捕获站点与账户，取凭据后及落盘前校验连接代次；下载只用快照中的 Key，插件多文件下载逐次校验。旧账户的迟到结果不得安装。列表响应同样核对身份。测试：`MarketSiteRoutingTest`、`PluginMarketServiceTest`、`SkillMarketServiceTest`。
 
+非公开插件（dev-board #1933）：已连接账户时，插件列表请求只向**该账户所在站点**带 Key（`siteKey`，自建注册表不带）；条目 `visibility:"private"` 的安装，bundle 与 file 同样带 Key。契约见 `docs/PLUGIN_DISTRIBUTION.md` §6。
+
 
 职责边界：插件广场页面、在线广场 registry 同步与安装。skill 的解析/注入机制属 plugin-system 领域；官网仓库（website/）不在本仓库。
 
