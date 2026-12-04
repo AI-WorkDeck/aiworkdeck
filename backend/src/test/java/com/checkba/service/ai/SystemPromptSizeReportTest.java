@@ -234,7 +234,7 @@ class SystemPromptSizeReportTest {
         // 本报告量的是 XML 协议变体（mock 工厂下 nativeToolProtocol=false，gap P2）
         String base = ToolProtocolPrompt.select(
                 resource(english ? "prompts/system_prompt.en.md" : "prompts/system_prompt.md"), false);
-        String fragment = english ? resource("prompts/" + stem + ".en.md") : resource("prompts/" + stem + ".md");
+        String fragment = english ? PromptProfile.apply(resource("prompts/" + stem + ".en.md")) : PromptProfile.apply(resource("prompts/" + stem + ".md"));
         int ph = base.indexOf(PLACEHOLDER);
         assertTrue(ph >= 0 && ph == base.lastIndexOf(PLACEHOLDER), "基底里的工具指引占位标记应恰好一处");
         String spliced = (String) invoke(assembler, "spliceToolGuidance",

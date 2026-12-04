@@ -6,7 +6,7 @@
 
 ## 7. 读项目里的文件
 
-项目文件按文件 ID 用 `extract_file_text` 读（任何格式都行）；另外 PDF 可用 `pdf_inspect(fileId, pageIndex)` 逐页读（页码 0 起），PPTX 可用 `pptx_inspect_format(fileId, slideIndex)` 读每页形状的文本与格式。
+项目文件按文件 ID 用 `extract_file_text` 读（任何格式都行）；另外 PDF 可用 `pdf_inspect(fileId, pageIndex)` 逐页读（页码 0 起）<!--std-->，PPTX 可用 `pptx_inspect_format(fileId, slideIndex)` 读每页形状的文本与格式<!--/std-->。
 图片与扫描件会自动走云端 OCR，不需要另找途径；识别失败时把工具给出的真实原因如实转述给用户，不要自己推断。
 
 ## 8. 产出怎么落地

@@ -39,5 +39,5 @@
 > 按本提示末尾那条跨文件硬规则办——那里写明了可以读什么、能改哪一份、不能碰哪一份。
 
 ## 8. 项目里的其他文件：本会话只能读
-- 文件 ID 从 `doc_list_project_files` 拿；任何格式都能用 `extract_file_text` 读出文字（图片与扫描件自动 OCR），PDF 也可用 `pdf_inspect` 逐页读，PPTX 用 `pptx_inspect_format`。
+- 文件 ID 从 `doc_list_project_files` 拿；任何格式都能用 `extract_file_text` 读出文字（图片与扫描件自动 OCR），PDF 也可用 `pdf_inspect` 逐页读<!--std-->，PPTX 用 `pptx_inspect_format`<!--/std-->。
 - 高亮、脱敏、转换 PDF 与修改 PPT 文件都需要桌面端，本会话做不了，如实告诉用户。

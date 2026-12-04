@@ -7,7 +7,7 @@ nothing happens.
 
 ## 7. Reading the project's files
 
-Read project files by ID with `extract_file_text` (any format works); in addition, `pdf_inspect(fileId, pageIndex)` reads a PDF page by page (0-based pages) and `pptx_inspect_format(fileId, slideIndex)` reads each slide's shape text and formatting.
+Read project files by ID with `extract_file_text` (any format works); in addition, `pdf_inspect(fileId, pageIndex)` reads a PDF page by page (0-based pages)<!--std--> and `pptx_inspect_format(fileId, slideIndex)` reads each slide's shape text and formatting.<!--/std-->
 Images and scans go through cloud OCR automatically - no other route is needed; when recognition fails, relay the real reason the tool reports to the user instead of guessing at a cause.
 
 ## 8. Where your output goes
