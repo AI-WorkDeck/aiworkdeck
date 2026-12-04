@@ -1,0 +1,279 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "aiworkdeck-bundled-components"
+    },
+    "properties": [
+      {
+        "name": "awd:note",
+        "value": "Hand-maintained: bundled sidecars, vendored sources and native binaries that no package manager lists. Keep in step with legal/THIRD-PARTY-COMPONENTS.md."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "pptx-service",
+      "version": "a9a5c36",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:service",
+          "value": "pptx-service"
+        },
+        {
+          "name": "awd:note",
+          "value": "Vendored banana-slides (pptx-runtime pack, downloaded on first use)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "espeak-ng",
+      "version": "",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-3.0-or-later"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:service",
+          "value": "kokoro-service"
+        },
+        {
+          "name": "awd:note",
+          "value": "Compiled shared library inside the espeakng-loader wheel (kokoro-runtime pack)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mqc-litigation-visual-redraw",
+      "version": "1.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Vendored under litviz/skills, litigation-visual pack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mqc-timeline-master",
+      "version": "2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Vendored under litviz/skills, litigation-visual pack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dsh-dpia-workbench",
+      "version": "0.3.11-beta.6",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Vendored under official-plugins/dpia-workbench/runtime/upstream, optional plugin"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ffmpeg-natives",
+      "version": "6.1.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-3.0-or-later"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Shared libraries from org.bytedeco:ffmpeg inside the backend jar (libavcodec reports LGPL 3 or later)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "temurin-jre",
+      "version": "21",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-with-classpath-exception"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "jlink runtime inside the installer; GPLv2 with Classpath Exception"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "electron",
+      "version": "45.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Desktop shell; Chromium and Node.js notices ship with it"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "chromium-ffmpeg",
+      "version": "",
+      "licenses": [
+        {
+          "license": {
+            "id": "LGPL-2.1-or-later"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "FFmpeg inside Chromium (Electron) - LGPL, dynamically linked shared library"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "cpython",
+      "version": "3.11.12",
+      "licenses": [
+        {
+          "license": {
+            "id": "PSF-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "python-build-standalone 20250409 install_only runtime"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "libreoffice-wasm",
+      "version": "24.2",
+      "licenses": [
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "LOWA editor artifacts (soffice.wasm)"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "graphviz",
+      "version": "",
+      "licenses": [
+        {
+          "license": {
+            "id": "EPL-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "dot binary and three plugins, litigation-visual pack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "drawio",
+      "version": "31.1.8",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "draw.io webapp, litigation-visual pack"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "playwright-driver",
+      "version": "1.43.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:note",
+          "value": "Driver bundle (includes Node.js, MIT) inside the backend jar"
+        }
+      ]
+    }
+  ]
+}

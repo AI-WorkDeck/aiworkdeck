@@ -1,0 +1,36 @@
+{
+  "overrides": {
+    "mystery": {
+      "license": "MIT",
+      "reason": "x"
+    }
+  },
+  "profiles": {
+    "clean": {
+      "excludeServices": [
+        "pptx-service"
+      ],
+      "accept": []
+    },
+    "waived": {
+      "excludeServices": [],
+      "accept": [
+        {
+          "name": "pymupdf",
+          "status": "accepted",
+          "reason": "documented"
+        },
+        {
+          "name": "phonemizer-fork",
+          "status": "pending",
+          "reason": "owner"
+        },
+        {
+          "name": "mongo-thing",
+          "status": "accepted",
+          "reason": "documented"
+        }
+      ]
+    }
+  }
+}
