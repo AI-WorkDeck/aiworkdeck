@@ -3,6 +3,8 @@
 // 团队 vault 标签（dev-board#1895）：全局单例，常量 id 'vault'，在聚焦栏打开（未分屏即左栏）。
 // 零依赖方法组，node --test 可用假 this 直接跑。target = { path } 时让工作区打开那篇笔记。
 
+import { flushDirtyEditors } from './flushDirtyEditors.js'
+
 export const VAULT_TAB_ID = 'vault'
 export const VAULT_TAB_TYPE = 'vault'
 
@@ -12,6 +14,17 @@ export const vaultTabMethods = {
     const refs = this._plainTextRefs || (this._plainTextRefs = {})
     if (inst) refs.vault = inst
     else delete refs.vault
+  },
+  /**
+   * 把知识库里打开的那篇笔记先存下来（设置里改 vault 位置之前）。没有打开的笔记也算成功。
+   * 改位置会让工作区收到 vault_reset 拆掉编辑器，卸载兜底保存要么写进新位置、要么撞冲突，修改就丢了。
+   * @returns {Promise<boolean>} false = 存不进去（冲突、被删、断网），调用方不要改位置
+   */
+  async flushVaultEditor() {
+    const vault = this._plainTextRefs && this._plainTextRefs.vault
+    if (!vault) return true
+    const result = await flushDirtyEditors(null, { vault }, { timeoutMs: 0 })
+    return result.failed === 0
   },
   openVaultTab(target) {
     const navigation = target && target.path

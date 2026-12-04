@@ -2800,6 +2800,8 @@ export default {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
       // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
+      // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）
+      flushVaultEditor: () => this.flushVaultEditor(),
       leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),

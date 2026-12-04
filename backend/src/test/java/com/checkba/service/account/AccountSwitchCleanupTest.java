@@ -66,6 +66,15 @@ class AccountSwitchCleanupTest {
     }
 
     @Test
+    @DisplayName("afterDisconnect：删掉团队 vault 的明文合并基底（dev-board#1895）")
+    void afterDisconnectClearsVaultMergeBases() {
+        com.checkba.service.vault.sync.VaultSyncService vaultSync = mock(com.checkba.service.vault.sync.VaultSyncService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(cleanup, "vaultSync", vaultSync);
+        cleanup.afterDisconnect();
+        verify(vaultSync).clearMergeBases();
+    }
+
+    @Test
     @DisplayName("afterConnect：清空 balance/membership 缓存，换到的新账户不会先看到上一个账户的余额")
     void afterConnectClearsBalanceCache() {
         cleanup.afterConnect();

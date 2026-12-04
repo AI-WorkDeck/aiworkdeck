@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -282,12 +283,13 @@ public class VaultSyncService {
         String account = accountFingerprint();
         if (account == null) {
             dropEngine("signed_out"); // 本地文件保留
+            clearMergeBases(); // 登录过期等不经「断开账户」的退出：明文合并基底同样不留
             return;
         }
         Path root = vault.root();
         String key = scope + "|" + root + "|" + account;
         if (key.equals(engineKey) && engine != null) return;
-        Path dir = Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync", VaultSyncEngine.sha256(scope.getBytes()).substring(0, 16));
+        Path dir = syncHome().resolve(VaultSyncEngine.sha256(scope.getBytes()).substring(0, 16));
         VaultSyncState st = VaultSyncState.load(dir, scope, root.toString(), account);
         engine = new VaultSyncEngine(api(), scope, root, st, false, Clock.systemDefaultZone());
         engineKey = key;
@@ -295,6 +297,25 @@ public class VaultSyncService {
         unavailableUntil = 0;
         lastReport = null;
         recentConflicts.clear();
+    }
+
+    private static Path syncHome() {
+        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync");
+    }
+
+    /**
+     * 退出登录 / 换账户：删掉本机所有团队 vault 的合并基底（已同步笔记的明文副本）。
+     * vault 文件夹与同步记录保留；下次合并缺基底时按冲突处理（留冲突副本），不丢内容。
+     * 不拿同步锁：断开账户不该等一轮网络同步；正在进行的合并读不到基底同样按冲突处理。
+     */
+    public void clearMergeBases() {
+        Path home = syncHome();
+        if (!Files.isDirectory(home)) return;
+        try (var s = Files.list(home)) {
+            s.filter(Files::isDirectory).forEach(VaultSyncState::clearBases);
+        } catch (IOException e) {
+            log.debug("vault sync: clearing merge bases failed: {}", e.toString());
+        }
     }
 
     private void dropEngine(String newState) {
@@ -353,5 +374,11 @@ public class VaultSyncService {
     @PreDestroy
     public void shutdown() {
         scheduler.shutdownNow();
+        // 等正在跑的一轮把 state.json 写完再返回，避免退出（和测试清理临时目录）时还在落盘
+        try {
+            scheduler.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

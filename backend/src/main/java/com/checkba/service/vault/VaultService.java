@@ -352,8 +352,8 @@ public class VaultService {
     }
 
     public NoteView read(String rel0) throws IOException {
-        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
+            String rel = realFolderCase(ensureOpen(), VaultPaths.nfc(rel0));
             Path abs = existingFile(rel);
             if (!VaultLinkIndex.isNote(rel)) throw new VaultException("not_note", "not a markdown note");
             if (Files.size(abs) > MAX_NOTE_BYTES) throw new VaultException("too_large", "note too large");
@@ -387,7 +387,7 @@ public class VaultService {
     public String write(String rel0, String content, String expectedRevision) throws IOException {
         synchronized (lock) {
             Path r = ensureOpen();
-            String rel = canonical(VaultPaths.nfc(rel0));
+            String rel = canonical(realFolderCase(r, VaultPaths.nfc(rel0)));
             Path abs = VaultPaths.resolve(r, rel, false);
             requireNote(rel);
             checkLock(rel);
@@ -417,9 +417,9 @@ public class VaultService {
 
     /** 新建笔记或文件夹；已存在时报 exists。 */
     public Entry create(String rel0, String content, boolean dir) throws IOException {
-        String rel = VaultPaths.nfc(rel0);
         synchronized (lock) {
             Path r = ensureOpen();
+            String rel = realFolderCase(r, VaultPaths.nfc(rel0));
             Path abs = VaultPaths.resolve(r, rel, false);
             if (!VaultPaths.isValidName(VaultLinkIndex.baseName(rel))) throw new VaultException("invalid_name", "bad name");
             checkLock(rel);
@@ -469,10 +469,10 @@ public class VaultService {
      */
     public RenameResult rename(String from0, String to0, boolean updateLinks) throws IOException {
         String from = VaultPaths.nfc(from0);
-        String to = VaultPaths.nfc(to0);
         synchronized (lock) {
             treeCache = null;
             Path r = ensureOpen();
+            String to = realFolderCase(r, VaultPaths.nfc(to0));
             Path src = VaultPaths.resolve(r, from, false);
             Path dst = VaultPaths.resolve(r, to, false);
             checkLock(from);
@@ -882,6 +882,42 @@ public class VaultService {
         if (index.note(rel) != null) return rel;
         String v = index.caseVariant(rel);
         return v != null ? v : rel;
+    }
+
+    /**
+     * 把 rel 的上级文件夹换成磁盘上已有文件夹的真实大小写（{@code [[notes/y]]} 而文件夹叫 Notes/）。
+     * 不换的话：大小写不敏感的卷上文件落进 Notes/、索引却记成 notes/y.md，监听再按真名记一条 Notes/y.md，
+     * 删掉后 notes/y.md 成了幽灵条目；大小写敏感的卷上又会另建一个 notes/ 文件夹。
+     * 两种卷一律按「大小写不敏感、沿用已有文件夹」处理，与链接解析一致。文件名本身不动（交给 canonical / caseVariant）。
+     */
+    private static String realFolderCase(Path r, String rel) throws IOException {
+        VaultPaths.resolve(r, rel, false); // 先过路径校验，再列目录
+        int slash = rel.lastIndexOf('/');
+        if (slash < 0) return rel;
+        String[] segs = rel.substring(0, slash).split("/");
+        Path dir = r;
+        for (int i = 0; i < segs.length && dir != null; i++) {
+            String real = folderNamed(dir, segs[i]);
+            if (real == null) break; // 尚不存在：其余部分照原样新建
+            segs[i] = real;
+            dir = dir.resolve(real);
+        }
+        return String.join("/", segs) + rel.substring(slash);
+    }
+
+    /** dir 下名为 name 的子文件夹的真实名字（NFC）：有完全一致的就用它，否则取只差大小写的（字典序第一个）。 */
+    private static String folderNamed(Path dir, String name) throws IOException {
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return null;
+        String match = null;
+        try (var s = Files.list(dir)) {
+            for (Path c : (Iterable<Path>) s::iterator) {
+                String n = VaultPaths.nfc(c.getFileName().toString());
+                if (!n.equalsIgnoreCase(name) || !Files.isDirectory(c, LinkOption.NOFOLLOW_LINKS)) continue;
+                if (n.equals(name)) return n;
+                if (match == null || n.compareTo(match) < 0) match = n;
+            }
+        }
+        return match;
     }
 
     /** 同一文件夹里只差大小写的已有条目（索引之外的兜底：大小写敏感的卷上它们是两个文件）。 */

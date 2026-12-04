@@ -91,6 +91,9 @@ final class FakeVaultServer {
         Runnable duringNextPut;
         /** 下一次写操作服务器照常执行，但回包丢失（模拟写成功后断网），用于验证幂等重试。 */
         boolean loseNextReply;
+        /** 下载某个修订时要抛的异常（null = 照常）：模拟只有这一个文件拉不下来。 */
+        java.util.function.Function<Rev, RuntimeException> rawFailure;
+        final List<String> rawCalls = new ArrayList<>();
 
         Client(String member, boolean admin) {
             this.member = member;
@@ -157,7 +160,13 @@ final class FakeVaultServer {
         public byte[] raw(String vaultId, long revisionId) {
             synchronized (FakeVaultServer.this) {
                 net();
-                for (Rev r : revisions) if (r.id() == revisionId) return blobs.get(r.hash());
+                for (Rev r : revisions) {
+                    if (r.id() != revisionId) continue;
+                    rawCalls.add(r.path());
+                    RuntimeException fail = rawFailure == null ? null : rawFailure.apply(r);
+                    if (fail != null) throw fail;
+                    return blobs.get(r.hash());
+                }
                 throw new ApiException(404, "revision_not_found", null, null);
             }
         }

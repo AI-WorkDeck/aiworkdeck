@@ -50,6 +50,10 @@ public class AccountSwitchCleanup {
     private final AccountIdentitySync identitySync;
     private final com.checkba.service.ai.CrossBorderConsentService crossBorderConsent;
 
+    /** 团队 vault 同步（单机桌面版才有实际内容）；非 final：不进构造器，单测可不设。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.vault.sync.VaultSyncService vaultSync;
+
     /** 单机桌面版判别位。非 final：不进 {@code @RequiredArgsConstructor}，单测用 ReflectionTestUtils 设。 */
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
@@ -112,6 +116,9 @@ public class AccountSwitchCleanup {
         invalidateAll();
         // 本机行不再顶着上一个账户的名字与头像（§5.5）。账户记录不清，见 KEY_LAST_ACCOUNT_ID
         identitySync.resetToLocal();
+        // 团队 vault 三方合并用的明文副本（团队笔记正文）不留给下一个用这台电脑的人（dev-board#1895）。
+        // 直接换成另一个账户时由 VaultSyncState.load 按账户不符清掉
+        if (vaultSync != null) vaultSync.clearMergeBases();
         // 单机版不降级（登录后置，dev-board#1046）：「平台通道选中 + 未连接账户」是全新安装的常态，
         // 下一条 AI 消息由 4011 → 登录弹层承接。降到 OLLAMA 会让同一台机器出现两种默认值，
         // 而官方版界面没有 BYOK 入口，用户下一条消息会静默发给多半没装的本地模型。

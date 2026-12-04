@@ -28,6 +28,8 @@ import { showDialog } from '@/utils/dialog.js'
 export default {
   name: 'VaultLocationSetting',
   components: { SettingsSection, SettingsRow },
+  // 工作台里的设置标签才有注入（整页设置没有工作台，也就没有打开的笔记）
+  inject: { flushVaultEditor: { default: null } },
   data() {
     return { visible: isDesktopHost(), info: null, busy: false }
   },
@@ -56,6 +58,12 @@ export default {
     async apply(path, confirmed = false) {
       this.busy = true
       try {
+        // 先把知识库里打开的笔记存下来（同 dev-board#576 切身份先落盘）：换位置会拆掉编辑器，
+        // 没落盘的修改会写进新位置或撞冲突丢掉。存不进去就不换，让用户先处理那篇笔记
+        if (this.flushVaultEditor && !(await this.flushVaultEditor())) {
+          uni.showToast({ title: this.$t('vault.settingsSaveNoteFirst'), icon: 'none', duration: 4000 })
+          return
+        }
         this.info = await setVaultLocation(path, confirmed)
         uni.showToast({ title: this.$t('vault.settingsSaved'), icon: 'none' })
       } catch (e) {
