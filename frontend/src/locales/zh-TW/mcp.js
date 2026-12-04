@@ -88,5 +88,6 @@ export default {
   "localWarn": "權杖只會顯示這一次，請立即複製。再次開啟會簽發新權杖，舊權杖隨即失效。",
   "localClaude": "Claude Code 指令",
   "localCodex": "Codex 設定（~/.codex/config.toml）",
+  "localCursor": "Cursor 設定（~/.cursor/mcp.json）",
   "localCopy": "複製"
 }

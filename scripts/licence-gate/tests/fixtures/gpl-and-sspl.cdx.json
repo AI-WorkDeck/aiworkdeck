@@ -1,0 +1,49 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "bad2"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "phonemizer-fork",
+      "version": "3.3.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "GNU General Public License v3 or later (GPLv3+)"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mongo-thing",
+      "version": "1",
+      "licenses": [
+        {
+          "license": {
+            "id": "SSPL-1.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "lib",
+      "version": "1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ]
+}

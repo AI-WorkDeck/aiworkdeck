@@ -88,5 +88,6 @@ export default {
   "localWarn": "โทเค็นจะแสดงเพียงครั้งเดียว โปรดคัดลอกทันที การเปิดอีกครั้งจะออกโทเค็นใหม่และโทเค็นเดิมจะใช้ไม่ได้",
   "localClaude": "คำสั่ง Claude Code",
   "localCodex": "การตั้งค่า Codex (~/.codex/config.toml)",
+  "localCursor": "การตั้งค่า Cursor (~/.cursor/mcp.json)",
   "localCopy": "คัดลอก"
 }

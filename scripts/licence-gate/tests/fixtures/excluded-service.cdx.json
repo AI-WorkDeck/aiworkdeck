@@ -1,0 +1,67 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "svc"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "pymupdf",
+      "version": "1.27.1",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:service",
+          "value": "pptx-service"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pptx-service",
+      "version": "a9a5c36",
+      "licenses": [
+        {
+          "license": {
+            "id": "AGPL-3.0-only"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:service",
+          "value": "pptx-service"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "kept",
+      "version": "1",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "awd:service",
+          "value": "mineru-service"
+        }
+      ]
+    }
+  ]
+}

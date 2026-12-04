@@ -167,6 +167,7 @@ jobs:
     outputs:
       dpia: ${{ steps.scope.outputs.dpia }}
       pptx: ${{ steps.scope.outputs.pptx }}
+      lowa: ${{ steps.scope.outputs.lowa }}
     steps:
       - id: scope
         env:
@@ -177,6 +178,7 @@ jobs:
           wf='^[.]github/workflows/ci[.]yml$'
           if grep -Eq "^official-plugins/dpia-workbench/|^frontend/tests/plugin-sdk/dpia|$wf" /tmp/changed; then echo dpia=true; else echo dpia=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^pptx-service/|$wf" /tmp/changed; then echo pptx=true; else echo pptx=false; fi >> "$GITHUB_OUTPUT"
+          if grep -Eq "^frontend/src/|^frontend/tests/lowa-|^frontend/package|^frontend/vite|^desktop/scripts/fetch-lowa-assets[.]js|^desktop/lowa-build/|^fixtures/contracts/|^[.]github/workflows/desktop-build[.]yml$|$wf" /tmp/changed; then echo lowa=true; else echo lowa=false; fi >> "$GITHUB_OUTPUT"
 
   dpia-reports:
     name: DPIA report lifecycle
@@ -212,6 +214,47 @@ jobs:
           python official-plugins/dpia-workbench/runtime/upstream/test/native-pdf.test.py
           python official-plugins/dpia-workbench/tests/test_render.py
           python official-plugins/dpia-workbench/tests/test_office_discovery.py
+
+  lowa-roundtrip:
+    # Tracked changes must survive open -> export on the real LOWA engine (dev-board#1939): every
+    # w:ins/w:del/move/rPrChange/pPrChange keeps kind, author, text, order and date, comments too.
+    # This is the guard for engine slimming; it runs in a non-UTC zone so the date quirk stays visible.
+    name: LOWA revision round-trip (real engine)
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build the editor bundle
+        working-directory: frontend
+        run: npm run build:zetaoffice
+      - name: Cache LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates cached bytes.
+        uses: actions/cache@v4
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: Fetch LOWA runtime
+        run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Revision round trip on the real engine
+        working-directory: frontend
+        env:
+          TZ: Asia/Shanghai
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
 
   frontend:
     name: Frontend (build:h5)
@@ -360,6 +403,8 @@ jobs:
       - name: LOWA worker pure-function + 命名前缀契约 (dev-board#506)
         working-directory: frontend
         run: npm run test:lowa-unit
+      - name: MCP stdio bridge (dev-board#1942)
+        run: node --test tools/mcp-stdio-bridge/bridge.test.mjs
       - name: Writing assistance contracts (dev-board#538)
         working-directory: frontend
         run: npm run test:completion

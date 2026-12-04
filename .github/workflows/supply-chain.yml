@@ -95,3 +95,37 @@ jobs:
           name: sbom-${{ github.sha }}
           path: sbom/
           retention-days: 90
+
+  licence-gate:
+    # Clean Enterprise Build (dev-board#1941): fails when a strong copyleft package (AGPL/GPL/SSPL) is
+    # in the set a profile ships and is not listed in legal/licence-policy.json. LGPL is flagged only.
+    name: Licence gate
+    needs: sbom
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Gate script tests
+        run: node --test scripts/licence-gate/tests/*.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom
+      - name: Licence SBOMs (Python service locks, npm locks)
+        # The Python locks are universal, so every platform's packages are covered. Licences come from
+        # the PyPI metadata of each pinned version (the lock files do not carry them).
+        run: |
+          for s in pptx mineru kokoro asr; do
+            node scripts/licence-gate/lock-sbom.mjs pypi "$s-service/requirements.lock" "$s-service" "sbom/lic-$s-service.cdx.json"
+          done
+          node scripts/licence-gate/lock-sbom.mjs npm frontend/package-lock.json frontend sbom/lic-frontend.cdx.json
+          node scripts/licence-gate/lock-sbom.mjs npm office-addin/package-lock.json office-addin sbom/lic-office-addin.cdx.json
+      - name: Gate, standard build (every copyleft package must be listed)
+        run: node scripts/licence-gate/licence-gate.mjs --profile standard legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
+      - name: Gate, clean build (no AGPL/GPL/SSPL outside the documented pending items)
+        run: node scripts/licence-gate/licence-gate.mjs --profile clean legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
+      - name: Outstanding owner decisions (clean build, strict, informational)
+        continue-on-error: true
+        run: node scripts/licence-gate/licence-gate.mjs --profile clean --strict legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json

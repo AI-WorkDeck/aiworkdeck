@@ -88,5 +88,6 @@ export default {
   "localWarn": "Токен показывается только один раз, поэтому скопируйте его сейчас. Повторное включение выдаст новый токен, а старый перестанет действовать.",
   "localClaude": "Команда для Claude Code",
   "localCodex": "Настройка Codex (~/.codex/config.toml)",
+  "localCursor": "Настройка Cursor (~/.cursor/mcp.json)",
   "localCopy": "Копировать"
 }

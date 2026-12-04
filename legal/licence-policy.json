@@ -1,0 +1,46 @@
+{
+  "$comment": "Policy for scripts/licence-gate/licence-gate.mjs (dev-board#1941). 'overrides' fix licences that a registry does not publish. A profile lists the services it leaves out and the strong-copyleft (AGPL/GPL/SSPL) components it knowingly keeps. status 'accepted' = documented in THIRD-PARTY-COMPONENTS.md; 'pending' = waiting for an owner decision, fails under --strict. Adding a copyleft dependency without a row here fails CI.",
+  "overrides": {
+    "azure-core": { "license": "MIT", "reason": "Azure SDK for Python, MIT; the PyPI metadata of 1.41.0 carries no licence field." },
+    "azure-identity": { "license": "MIT", "reason": "Azure SDK for Python, MIT; older PyPI metadata has no licence field." },
+    "flask-cors": { "license": "MIT", "reason": "MIT per upstream; the PyPI metadata of 6.0.1 has no licence field." },
+    "fsspec": { "license": "BSD-3-Clause", "reason": "BSD-3-Clause per upstream; the PyPI metadata of 2026.7.0 has no licence field." },
+    "espeakng-loader": { "license": "MIT", "reason": "MIT Python wrapper. It ships the compiled espeak-ng library (GPL-3.0-or-later), tracked as the separate component espeak-ng in legal/bundled-components.cdx.json." },
+    "cuda-toolkit": { "license": "LicenseRef-NVIDIA-Proprietary", "reason": "NVIDIA CUDA wheels; Linux only, so never part of the mac-arm64 / win-x64 packs. Proprietary EULA, not copyleft." },
+    "nvidia-cuda-runtime": { "license": "LicenseRef-NVIDIA-Proprietary", "reason": "As cuda-toolkit." },
+    "nvidia-cudnn-cu13": { "license": "LicenseRef-NVIDIA-Proprietary", "reason": "As cuda-toolkit." },
+    "nvidia-nccl-cu13": { "license": "LicenseRef-NVIDIA-Proprietary", "reason": "As cuda-toolkit." },
+    "nvidia-nvshmem-cu13": { "license": "LicenseRef-NVIDIA-Proprietary", "reason": "As cuda-toolkit." },
+    "dom-walk": { "license": "MIT", "reason": "npm registry 'licenses' field lists MIT (old-style metadata)." },
+    "exif-parser": { "license": "MIT", "reason": "MIT per the upstream README; no licence field in package.json." },
+    "qrcode-terminal": { "license": "Apache-2.0", "reason": "npm registry 'licenses' field lists Apache 2.0 (old-style metadata)." },
+    "plugin-api": { "license": "LicenseRef-AWD-first-party", "reason": "First-party host SPI in this repository (the core licence is not what this gate polices)." },
+    "aliyun-java-sdk-core": { "license": "Apache-2.0", "reason": "Alibaba Cloud Java SDK, Apache-2.0; the POM leaves the licence name empty." },
+    "aliyun-java-sdk-ram": { "license": "Apache-2.0", "reason": "As aliyun-java-sdk-core." },
+    "aliyun-java-sdk-kms": { "license": "Apache-2.0", "reason": "As aliyun-java-sdk-core." }
+  },
+  "profiles": {
+    "standard": {
+      "excludeServices": [],
+      "accept": [
+        { "name": "pptx-service", "status": "accepted", "reason": "Vendored banana-slides, AGPL-3.0; separate process; source in this repository (THIRD-PARTY-COMPONENTS.md)." },
+        { "name": "pymupdf", "status": "accepted", "reason": "AGPL-3.0 (dual with Artifex commercial terms), pulled in by pdf2docx inside pptx-service." },
+        { "name": "phonemizer-fork", "status": "accepted", "reason": "GPL-3.0-or-later, English phonemization in kokoro-service." },
+        { "name": "espeak-ng", "status": "accepted", "reason": "GPL-3.0-or-later shared library inside the espeakng-loader wheel (kokoro-service)." },
+        { "name": "mysql-connector-j", "status": "accepted", "reason": "GPL-2.0 with Oracle Universal FOSS Exception; only used by the MySQL team-server profile, but present in the backend jar." },
+        { "name": "mqc-litigation-visual-redraw", "status": "accepted", "reason": "Vendored, AGPL-3.0-only, author consent 2026-11-11 (litviz/UPSTREAM.md)." },
+        { "name": "mqc-timeline-master", "status": "accepted", "reason": "Vendored, AGPL-3.0-only, author consent 2026-11-11 (litviz/UPSTREAM.md)." },
+        { "name": "dsh-dpia-workbench", "status": "accepted", "reason": "Vendored, AGPL-3.0-only (official-plugins/dpia-workbench/UPSTREAM.md); optional plugin." }
+      ]
+    },
+    "clean": {
+      "excludeServices": ["pptx-service", "kokoro-service"],
+      "accept": [
+        { "name": "mysql-connector-j", "status": "pending", "reason": "Owner decision D3: PR 2 can drop it from the clean jar with -Dawd.clean=true (desktop uses H2); until that lands it stays visible here." },
+        { "name": "mqc-litigation-visual-redraw", "status": "pending", "reason": "Owner decision D2: third-party AGPL-3.0-only code run by the litigation-visual feature. Options: ask the author for a permissive/dual licence, or leave litviz out of the clean build." },
+        { "name": "mqc-timeline-master", "status": "pending", "reason": "Owner decision D2, same as mqc-litigation-visual-redraw." },
+        { "name": "dsh-dpia-workbench", "status": "pending", "reason": "Owner decision D2: optional marketplace plugin with vendored AGPL-3.0-only upstream; decide whether the clean build offers the plugin." }
+      ]
+    }
+  }
+}

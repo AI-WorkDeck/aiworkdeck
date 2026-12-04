@@ -1,14 +1,44 @@
 # Third-Party Components Bundled with AI WorkDeck
 
-Last reviewed: 2026-09-09
+Last reviewed: 2026-12-04
 
 AI WorkDeck's desktop app ships several independently developed components, either inside the installer or as packs downloaded on first use. Each runs as a separate process or a separately loaded module and talks to AI WorkDeck over local HTTP or a documented interface. They are aggregated with AI WorkDeck, not derived from it, and each stays under its own license. AI WorkDeck's own license (AGPL-3.0, see [`LICENSE`](LICENSE)) and its Commercial License (see [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md)) do not change the terms below.
 
 This file is the human-readable inventory. Machine-readable per-file annotations live in the repository root `REUSE.toml`.
 
+## Copyleft summary
+
+Every bundled component whose licence is AGPL, GPL, SSPL or LGPL, found by the licence gate (`scripts/licence-gate/`, see "Licence gate" below) and by reading the vendored directories. Weak file-level licences (MPL-2.0, EPL, CDDL) are not listed here; they are named in the sections below and counted by the gate.
+
+| Component | Licence | Shipped in | Role | Clean build |
+|---|---|---|---|---|
+| pptx-service (banana-slides, vendored) | AGPL-3.0-only | `pptx-runtime` pack | PPT generation, PDF to Word layout conversion, local OCR entry | Excluded |
+| PyMuPDF 1.27.1 (via pdf2docx) | AGPL-3.0 (dual, Artifex commercial) | `pptx-runtime` pack | PDF rendering inside pptx-service | Excluded with pptx-service |
+| img2pdf 0.6.3 | LGPL-3.0-or-later | `pptx-runtime` pack | PDF image packing | Excluded with pptx-service |
+| phonemizer-fork 3.3.2 | GPL-3.0-or-later | `kokoro-runtime` pack | English phonemization | Excluded with kokoro-service |
+| espeak-ng (inside the espeakng-loader wheel) | GPL-3.0-or-later | `kokoro-runtime` pack | English phonemization | Excluded with kokoro-service |
+| num2words 0.5.14 | LGPL-2.1 | `kokoro-runtime` pack | Number expansion | Excluded with kokoro-service |
+| mqc-litigation-visual-redraw 1.1.0, mqc-timeline-master 2.2.0 (vendored in `litviz/`) | AGPL-3.0-only | `litigation-visual` pack | Litigation visualization engine | Kept, pending owner decision |
+| DSH DPIA Workbench 0.3.11-beta.6 (vendored in `official-plugins/dpia-workbench/runtime/upstream/`) | AGPL-3.0-only | Optional plugin, not in the installer | DPIA reports | Kept, pending owner decision |
+| mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Backend jar (installer) | MySQL driver for the team-server profile; the desktop app uses H2 | Kept, pending owner decision |
+| FFmpeg shared libraries (org.bytedeco:ffmpeg 6.1.1) | LGPL-3.0-or-later (libavcodec reports "LGPL version 3 or later") | Backend jar (installer) | Audio/video decoding | Kept (LGPL flag) |
+| hibernate-core 6.6.53 | LGPL-2.1-only | Backend jar (installer) | ORM | Kept (LGPL flag) |
+| openhtmltopdf 1.0.10 (4 artifacts) | LGPL-2.1-or-later | Backend jar (installer) | HTML to PDF export | Kept (LGPL flag) |
+| FFmpeg inside Chromium (Electron 45.1.0) | LGPL-2.1-or-later | Installer | Media playback in the shell | Kept (LGPL flag) |
+
+Dual or choice licences resolved in our favour, with the chosen option: logback 1.5.34 (EPL-2.0 or LGPL-2.1, EPL), jna 5.12.1 (LGPL-2.1+ or Apache-2.0, Apache), jhighlight 1.1.0 (CDDL or LGPL, CDDL), juniversalchardet 2.4.0 (MPL-1.1, GPL-3.0 or LGPL-3.0, MPL), jszip (MIT or GPL-3.0+, MIT), and the Jakarta/Glassfish APIs (EPL-2.0 or GPL-2.0 with Classpath Exception). The bundled Java runtime (Temurin 21 via jlink) is GPL-2.0 with Classpath Exception, which does not extend to the application.
+
+Checked and clean: asr-service, mineru-service (no AGPL/GPL/LGPL in the lock; MPL-2.0 only in certifi, tqdm, orjson), the frontend npm lock (567 runtime packages) and the office add-in lock (24); the desktop package has no runtime npm dependencies (Electron and electron-builder are build-time). NVIDIA CUDA wheels in the Linux resolution of the mineru and kokoro locks are proprietary, not copyleft, and are not part of the mac-arm64 or win-x64 packs.
+
+Not verified (no tool reads them): the third-party libraries compiled into the LibreOffice WASM artifacts (see `desktop/lowa-build/RECIPE.md`), the contents of the python-build-standalone runtime beyond CPython itself, and the Python requirements of the DPIA plugin runtime (`official-plugins/dpia-workbench/runtime/requirements.txt`).
+
+## Licence gate
+
+`scripts/licence-gate/licence-gate.mjs` reads CycloneDX SBOMs and fails when a strong copyleft package (AGPL, GPL, SSPL) is in the set a build profile ships and is not listed in `legal/licence-policy.json`. LGPL packages are listed separately and do not fail the gate. `scripts/licence-gate/lock-sbom.mjs` produces the Python and npm SBOMs with licences; the backend SBOM comes from the Maven CycloneDX step in `.github/workflows/supply-chain.yml`; `legal/bundled-components.cdx.json` lists what no package manager sees (vendored sources, native libraries, runtimes). The `Licence gate` job in that workflow runs two profiles: `standard` (every copyleft package must be listed) and `clean` (the Clean Enterprise Build set: `pptx-service` and `kokoro-service` are left out; the items marked pending in the policy file are the open owner decisions).
+
 ## Sidecar services (Python, bundled with the desktop app)
 
-Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `requirements.lock` in full into the installer. Model weights are not in the installer; the app downloads them on first use from the sources named below.
+Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `requirements.lock` in full. Since 0.38.0 the installer carries only the shared Python runtime; each service's libraries and source ship as a native pack (`pptx-runtime`, `mineru-runtime`, `kokoro-runtime`, `asr-runtime`, built by `.github/workflows/pack-release.yml`) that the app downloads on first use. Model weights are not in the installer or the packs; the app downloads them on first use from the sources named below.
 
 ### pptx-service (PPT generation)
 
@@ -38,7 +68,7 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | Upstream | [kokoro](https://github.com/hexgrad/kokoro) and [misaki](https://github.com/hexgrad/misaki) by hexgrad |
 | License | Apache-2.0 (packages and the Kokoro-82M model weights) |
 | Where | `kokoro-service/` is a thin OpenAI-compatible HTTP wrapper; no upstream source is vendored. |
-| Copyleft dependencies | phonemizer-fork (GPL-3.0-or-later), espeakng-loader (MIT wrapper that ships a compiled espeak-ng shared library; espeak-ng itself is GPL-3.0), num2words (LGPL-2.1). These are used by the English phonemization path. They are distributed unmodified; source is available from their upstream projects. |
+| Copyleft dependencies | phonemizer-fork (GPL-3.0-or-later), espeakng-loader (MIT wrapper that ships a compiled espeak-ng shared library; espeak-ng itself is GPL-3.0-or-later), num2words (LGPL-2.1). These are used by the English phonemization path. They are distributed unmodified; source is available from their upstream projects. |
 
 ### asr-service (speech recognition)
 
@@ -80,6 +110,44 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 | Where | Only the `dot` binary and the `core`, `dot_layout`, and `neato_layout` plugins are shipped, taken from upstream release builds (`desktop/scripts/prepare-graphviz.js`). No rendering backends are included. It is not inside the installer: it ships in the litigation visualization native pack, which the app downloads on first use (`.github/workflows/pack-release.yml`). |
 | Source availability | https://gitlab.com/graphviz/graphviz |
 
+## Vendored third-party code under AGPL (not sidecar services)
+
+### litviz (litigation visualization engine)
+
+| Item | Detail |
+|---|---|
+| Upstream | [new-litigation-visualization](https://github.com/MiaoQichuan/new-litigation-visualization) by Miao Qichuan |
+| License | AGPL-3.0-only (upstream v3.0.0 onward). Merged into this product with the author's consent of 2026-11-11, conditions: attribution and staying open source. |
+| Where | `litviz/skills/mqc-litigation-visual-redraw/` (v1.1.0) and `litviz/skills/mqc-timeline-master/` (v2.2.0), unmodified copies; provenance in `litviz/UPSTREAM.md`. Shipped in the `litigation-visual` native pack with draw.io and Graphviz (`desktop/scripts/build-pack.js`), run by the litigation-visual skill. |
+
+### DSH DPIA Workbench (optional plugin)
+
+| Item | Detail |
+|---|---|
+| Upstream | [dsh-dpia-workbench](https://github.com/The-Data-Galaxy/dsh-dpia-workbench) by 朱玲凤 (The-Data-Galaxy) |
+| License | AGPL-3.0-only for the original code; EDPB templates and the unofficial Chinese working translation carry separate notices in the upstream `NOTICE`. |
+| Where | `official-plugins/dpia-workbench/runtime/upstream/`, pinned to commit `66c5e11`; provenance in `official-plugins/dpia-workbench/UPSTREAM.md`. The plugin is not in the installer's bundled-plugin list (`desktop/package.json` extraResources); how users obtain it is outside this file. |
+
+## Backend jar and desktop shell (installer)
+
+| Component | Licence | Note |
+|---|---|---|
+| Java runtime (Temurin 21, jlink) | GPL-2.0 with Classpath Exception | Built by `desktop/scripts/prepare-backend.js`. |
+| Electron 45.1.0 (Chromium, Node.js) | MIT, BSD-3-Clause and others; FFmpeg inside Chromium is LGPL-2.1-or-later | Chromium's own third-party notice file ships with Electron. |
+| CPython 3.11.12 (python-build-standalone 20250409) | PSF-2.0 | Shared by the four Python services and litviz; `desktop/scripts/prepare-python-service.js`. |
+| org.bytedeco javacv/ffmpeg/opencv/tesseract 1.5.10 | Apache-2.0 wrappers; FFmpeg natives LGPL-3.0-or-later | In the backend jar. |
+| mysql-connector-j 9.7.0 | GPL-2.0 with Universal FOSS Exception | Only the MySQL team-server profile (`application-prod.yml`) uses it. |
+| hibernate-core 6.6.53, openhtmltopdf 1.0.10 | LGPL-2.1 | Used unmodified as libraries. |
+| Playwright driver bundle 1.43.0 | Apache-2.0 (includes Node.js, MIT) | Browser automation. |
+
+### draw.io
+
+| Item | Detail |
+|---|---|
+| Upstream | [jgraph/drawio](https://github.com/jgraph/drawio) v31.1.8 |
+| License | Apache-2.0 |
+| Where | Trimmed `draw.war` fetched at build time by `desktop/scripts/fetch-drawio-assets.js` into `frontend/dist/drawio`; shipped in the `litigation-visual` pack. |
+
 ## Components no longer bundled
 
 - easyVoice (upstream `cosin2077/easyVoice`): a copy was kept in this repository from 2026-01-05 to 2026-09-09 and was never wired into a release build. It was removed because the upstream project publishes no license. Speech synthesis uses the bundled Kokoro service.
@@ -89,3 +157,4 @@ Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `
 - Adding a sidecar, a vendored directory, or a binary to the desktop bundle requires a row here and an annotation in `REUSE.toml` in the same pull request.
 - When re-vendoring `pptx-service`, take upstream by commit hash, not by tag: the `v0.4.0` tag predates the AGPL relicense.
 - Copyleft dependencies must be listed even when the code path that uses them is optional; the obligation attaches to distribution, not to execution.
+- A new AGPL, GPL or SSPL dependency also needs a row in `legal/licence-policy.json` (profile `standard`, and `clean` if the clean build keeps it) or the `Licence gate` CI job fails.
