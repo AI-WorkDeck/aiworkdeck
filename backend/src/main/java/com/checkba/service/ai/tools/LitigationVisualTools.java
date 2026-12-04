@@ -351,7 +351,12 @@ public class LitigationVisualTools implements AgentToolComponent {
             boolean draft = r.raw().getBool("draft", false);
             // 一图一文件夹：一次出四种格式，摊平在项目根下会把文件树冲垮。
             String folderName = sanitize(r.raw().getStr("basename", safeName), safeName);
-            ProjectFile folder = createFolderTolerant(projectId, outputParentId(projectId, parentFolderId), folderName);
+            List<String> outNames = new ArrayList<>();
+            for (int i = 0; i < files.size(); i++) {
+                outNames.add(Path.of(files.getJSONObject(i).getStr("path")).getFileName().toString());
+            }
+            outNames.add(folderName + ".map.json");
+            ProjectFile folder = diagramFolder(projectId, outputParentId(projectId, parentFolderId), folderName, outNames);
 
             List<String> registered = new ArrayList<>();
             List<ProjectFile> deliveredFiles = new ArrayList<>();
@@ -486,6 +491,22 @@ public class LitigationVisualTools implements AgentToolComponent {
             if (Boolean.TRUE.equals(f.getIsFolder()) && OUTPUT_ROOT_NAMES.containsValue(f.getName())) return f.getId();
         }
         return createFolderTolerant(projectId, null, com.checkba.service.LangText.of(OUTPUT_ROOT_NAMES)).getId();
+    }
+
+    /**
+     * 这张图的文件夹。同名文件夹复用，但里面已有同名产物时（同一张图改了内容再出一版）
+     * 另起「名称 (2)」「(3)」：项目文件不许同名，硬塞会让这一版每个文件都登记失败、
+     * 整次「出图失败：产物未能写入项目」；覆盖又会冲掉律师在旧 .drawio 里的手改。
+     */
+    ProjectFile diagramFolder(Long projectId, Long parentId, String folderName, List<String> fileNames) {
+        for (int n = 1; ; n++) {
+            ProjectFile folder = createFolderTolerant(projectId, parentId, n == 1 ? folderName : folderName + " (" + n + ")");
+            java.util.Set<String> taken = new java.util.HashSet<>();
+            for (ProjectFile f : projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(projectId, folder.getId())) {
+                taken.add(f.getName());
+            }
+            if (n >= 99 || fileNames.stream().noneMatch(taken::contains)) return folder;
+        }
     }
 
     /** 同名文件夹已存在时复用而不是报错——同一张图重出一版是常态。 */
