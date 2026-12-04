@@ -7,6 +7,7 @@
 | C1 | `complex-table.docx` | 合并单元格表格 + 目标保密短语 |
 | C2 | `with-revisions.docx` | 已有插入/删除修订 + 管辖法院锚点 |
 | C3 | `zh-en-mixed.docx` | 中英混排保密/准据法条款 |
+| C4 | `revision-roundtrip.docx` | 全类型修订（两位作者的插入/删除、嵌套删除、格式与段落属性修订、段落标记插入、移动、表格行与单元格修订、批注）；`gen-revision-roundtrip.py` 生成，修订往返守卫用（dev-board#1939） |
 
 手测步骤见 `docs/qa/1075-golden-path-checklist.md`。
 

@@ -76,6 +76,11 @@ npx electron scripts/measure-editor-memory.js
 也不代替实际 UI 的预热/保活测试。工作集加总含共享页，macOS 压缩内存会影响读数，
 不可直接换算成 Windows 任务管理器百分比。Windows 报告另含 Electron 提供的 privateBytes。
 
+引擎瘦身的基线用 `npx electron scripts/bench-lowa.js`（dev-board#1939）：每轮新开内存会话冷启动引擎，
+记 `bootMs`（到执行器就绪）、`openMs`（打开 `fixtures/contracts/bench-contract.docx`，三次取中位数）与
+引擎渲染进程工作集，输出 JSON（`AWD_BENCH_OUTPUT`），对照 `scripts/lowa-bench-baseline.json`
+超过 `warnRatio` 只告警不失败。窗口全程隐藏；CI 由 `.github/workflows/lowa-bench.yml` 每晚或手动跑并存档。
+
 - 开发模式下，Electron 会加载 Vite Dev Server（保留你的前端热更新体验）。
 - 生产模式下，会加载 `frontend` 的构建产物。
 - 单元测试：`npm test`（node:test，覆盖 ServiceManager）。
