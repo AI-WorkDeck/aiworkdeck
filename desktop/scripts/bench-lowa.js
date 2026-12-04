@@ -58,11 +58,15 @@ const rendererKiB = pid => app.getAppMetrics().find(p => p.pid === pid)?.memory.
 async function oneRun(origin, i, bytes) {
   const win = new BrowserWindow({ show: false, width: 1280, height: 850,
     webPreferences: { backgroundThrottling: false, session: session.fromPartition('bench-' + i + '-' + Date.now()) } })
+  let gone = null
+  win.webContents.on('render-process-gone', (_e, d) => { gone = d; console.error('engine renderer gone: ' + JSON.stringify(d)) })
+  win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') console.error('[page] ' + e.message) })
   try {
     const t0 = performance.now()
     await win.loadURL(origin + '/editor.html?verify=1&lowa=/lowa/')
     const deadline = Date.now() + 240000
-    while (!(await win.webContents.executeJavaScript('!!window.__loExecutor'))) {
+    const ready = () => win.webContents.executeJavaScript('!!window.__loExecutor').catch(e => { if (gone) throw e; return false })
+    while (!(await ready())) {
       if (Date.now() > deadline) throw new Error('LOWA did not become ready in 240 seconds')
       await sleep(50)
     }
