@@ -96,9 +96,9 @@ npm run test:lowa-big                               # 夹具不存在会自动�
 npm run test:lowa-revision-roundtrip     # tests/lowa-e2e/revision-roundtrip.mjs，CI 里以 TZ=Asia/Shanghai 跑
 ```
 
-7 份带修订夹具（合成全类型 `fixtures/contracts/revision-roundtrip.docx`，由同目录 `gen-revision-roundtrip.py` 生成）
+8 份带修订夹具（含 Word 365 `w16du:dateUtc`）（合成全类型 `fixtures/contracts/revision-roundtrip.docx`，由同目录 `gen-revision-roundtrip.py` 生成）
 原样打开→导出，逐条比对修订与批注；另加一轮「装载后新插一条修订」核对既有修订不变与新修订日期。
-`ROUNDTRIP_DUMP=<dir>` 落下导出件与比对 JSON。比对规则与日期怪癖说明见 `_revision-structure.mjs`。
+`ROUNDTRIP_DUMP=<dir>` 落下导出件与比对 JSON。比对规则与日期约定（w:date 是本地时间、按 Word 惯例写 Z）见 `_revision-structure.mjs`。
 
 ## 覆盖场景
 
