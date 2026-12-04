@@ -17,11 +17,16 @@
 // - a run-level w:ins/w:del with no content at all (only empty w:r/w:rPr) is
 //   ignored: it shows nothing in Word, and Writer drops it on import (seen in
 //   fixtures/comment-batch-revisions.docx, written by an older AI WorkDeck).
-// Dates: see compareDates().
+// Dates are compared exactly. w:date is the author's LOCAL wall-clock time
+// with a "Z" that means nothing: that is Word's convention (MS-DOCX 2.12.2.1
+// adds w16du:dateUtc for the true UTC instant), and the engine follows it. So
+// an imported w:date must come back byte-identical, and w16du:dateUtc, when
+// the source has one, must come back too.
 import JSZip from 'jszip'
 import { JSDOM } from 'jsdom'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+const W16DU = 'http://schemas.microsoft.com/office/word/2023/wordml/word16du'
 const TRACKED = new Set(['ins', 'del', 'moveFrom', 'moveTo'])
 const PROPS = new Set(['rPrChange', 'pPrChange'])
 const parser = new (new JSDOM('').window.DOMParser)()
@@ -64,6 +69,7 @@ export function documentRevisions(xml) {
         const nested = !!ancestor(child, 'ins', body) || !!ancestor(child, 'del', body)
         if (where === 'run' && !hasContent(child)) continue
         raw.push({ kind: local, where, nested, author: child.getAttributeNS(W, 'author') ?? '', date: child.getAttributeNS(W, 'date') ?? '',
+          dateUtc: child.getAttributeNS(W16DU, 'dateUtc') ?? '',
           text: where === 'run' ? textOf(child) : '', para: pi, plain: plainSeq })
         walk(child)
         continue
@@ -73,7 +79,7 @@ export function documentRevisions(xml) {
         // Only formatting changes over text a reader can see count.
         const text = owner ? textOf(owner) : ''
         if (text) raw.push({ kind: local, where: 'run', nested: false, author: child.getAttributeNS(W, 'author') ?? '',
-          date: child.getAttributeNS(W, 'date') ?? '', text, para: pi, plain: plainSeq })
+          date: child.getAttributeNS(W, 'date') ?? '', dateUtc: child.getAttributeNS(W16DU, 'dateUtc') ?? '', text, para: pi, plain: plainSeq })
         continue // the old properties inside are not document content
       }
       if ((local === 't' || local === 'tab') && !ancestor(child, 'ins', body) && !ancestor(child, 'del', body)
@@ -90,7 +96,7 @@ export function documentRevisions(xml) {
   for (const r of raw) {
     const prev = records.at(-1)
     if (prev && prev.kind === r.kind && prev.where === r.where && prev.nested === r.nested && prev.author === r.author
-      && prev.date === r.date && prev.para === r.para && prev.plain === r.plain && r.where === 'run') {
+      && prev.date === r.date && prev.dateUtc === r.dateUtc && prev.para === r.para && prev.plain === r.plain && r.where === 'run') {
       prev.text += r.text
       continue
     }
@@ -126,36 +132,14 @@ export async function docxRevisionStructure(bytes) {
   return { ...documentRevisions(await read('word/document.xml')), comments: commentList(await read('word/comments.xml')) }
 }
 
-/**
- * Dates. The engine stamps redlines with local wall-clock time and writes it
- * with a "Z" suffix (_kb awd.md, 2026-11-15). On import it reads the stored
- * value the same naive way, so an untouched revision should come back with the
- * same string. Accepted outcomes, reported separately:
- *  - 'same'        identical string;
- *  - 'local-shift' differs by exactly `tzOffsetMinutes` (the engine applied the
- *                  Z-vs-local quirk on one side); counted as a quirk, not a loss;
- *  - 'seconds'     same minute (Word stores seconds, some writers drop them).
- * Anything else (missing date, other shifts) is a loss.
- */
-export function compareDates(before, after, tzOffsetMinutes = 0) {
-  if (before === after) return 'same'
-  const t0 = Date.parse(before), t1 = Date.parse(after)
-  if (!before || !after || Number.isNaN(t0) || Number.isNaN(t1)) return 'lost'
-  const diffMin = (t1 - t0) / 60000
-  if (Math.abs(diffMin) < 1 && before.slice(0, 16) === after.slice(0, 16)) return 'seconds'
-  if (tzOffsetMinutes && Math.abs(Math.abs(diffMin) - Math.abs(tzOffsetMinutes)) < 1) return 'local-shift'
-  return 'lost'
-}
-
 const label = (r) => `${r.kind}${r.where !== 'run' ? '/' + r.where : ''}${r.nested ? '(nested)' : ''} by ${r.author} "${r.text}"`
 
 /**
  * Compare two structures. Returns a list of human-readable losses (empty =
- * faithful round trip) and the date outcomes seen.
+ * faithful round trip).
  */
-export function diffRevisionStructures(before, after, { tzOffsetMinutes = 0 } = {}) {
+export function diffRevisionStructures(before, after) {
   const losses = []
-  const dates = { same: 0, 'local-shift': 0, seconds: 0, lost: 0 }
   const key = (r) => [r.kind, r.where, r.nested, r.author, r.text].join('\u0000')
   const a = before.records, b = after.records
   if (a.length !== b.length) losses.push(`revision count ${a.length} -> ${b.length}`)
@@ -168,9 +152,8 @@ export function diffRevisionStructures(before, after, { tzOffsetMinutes = 0 } = 
   let i = 0, j = 0
   while (i < n || j < m) {
     if (i < n && j < m && key(a[i]) === key(b[j])) {
-      const d = compareDates(a[i].date, b[j].date, tzOffsetMinutes)
-      dates[d]++
-      if (d === 'lost') losses.push(`date of ${label(a[i])}: ${a[i].date} -> ${b[j].date || '(none)'}`)
+      if (a[i].date !== b[j].date) losses.push(`date of ${label(a[i])}: ${a[i].date} -> ${b[j].date || '(none)'}`)
+      if (a[i].dateUtc && a[i].dateUtc !== b[j].dateUtc) losses.push(`dateUtc of ${label(a[i])}: ${a[i].dateUtc} -> ${b[j].dateUtc || '(none)'}`)
       i++; j++
     } else if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) {
       losses.push(`added ${label(b[j])}`); j++
@@ -185,5 +168,5 @@ export function diffRevisionStructures(before, after, { tzOffsetMinutes = 0 } = 
   if (ca.join('\u0001') !== cb.join('\u0001')) {
     losses.push(`comments ${JSON.stringify(before.comments)} -> ${JSON.stringify(after.comments)}`)
   }
-  return { losses, dates }
+  return { losses }
 }

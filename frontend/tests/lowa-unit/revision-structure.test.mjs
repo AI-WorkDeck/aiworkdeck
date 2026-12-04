@@ -9,14 +9,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import JSZip from 'jszip'
-import { docxRevisionStructure, documentRevisions, diffRevisionStructures, compareDates } from '../lowa-e2e/_revision-structure.mjs'
+import { docxRevisionStructure, documentRevisions, diffRevisionStructures } from '../lowa-e2e/_revision-structure.mjs'
 
 const FIXTURE = new URL('../../../fixtures/contracts/revision-roundtrip.docx', import.meta.url)
 const zip = await JSZip.loadAsync(fs.readFileSync(FIXTURE))
 const xml = await zip.file('word/document.xml').async('string')
 const original = await docxRevisionStructure(fs.readFileSync(FIXTURE))
 const mutated = (fn, comments = original.comments) => ({ ...documentRevisions(fn(xml)), comments })
-const losses = (after, opts) => diffRevisionStructures(original, after, opts).losses
+const losses = (after) => diffRevisionStructures(original, after).losses
 
 test('the fixture covers every revision shape the guard checks', () => {
   const kinds = new Set(original.records.map((r) => r.kind + '/' + r.where + (r.nested ? '/nested' : '')))
@@ -75,18 +75,16 @@ test('a lost or changed comment is reported', () => {
   assert.ok(losses(mutated((x) => x, [{ author: '陆知微', text: '改过的批注' }])).some((s) => s.startsWith('comments')))
 })
 
-test('dates: the local-time-with-Z quirk is tolerated only for the exact offset', () => {
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '2026-10-12T09:15:00Z', 0), 'same')
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '2026-10-12T09:15:59Z', 0), 'seconds')
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '2026-10-12T17:15:00Z', 480), 'local-shift')
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '2026-10-12T01:15:00Z', -480), 'local-shift')
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '2026-10-12T17:15:00Z', 0), 'lost')
-  assert.equal(compareDates('2026-10-12T09:15:00Z', '', 0), 'lost')
-  const shifted = mutated((x) => x.replaceAll('2026-10-12T09:15:00Z', '2026-10-12T17:15:00Z'))
-  assert.deepEqual(losses(shifted, { tzOffsetMinutes: 480 }), [])
-  assert.ok(losses(shifted, { tzOffsetMinutes: 0 }).some((s) => s.startsWith('date of')))
-  // A date stamped "now" on export is a loss whatever the offset.
-  assert.ok(losses(mutated((x) => x.replace('2026-10-13T14:40:00Z', '2026-12-04T10:00:00Z')), { tzOffsetMinutes: 480 }).some((s) => s.startsWith('date of')))
+test('dates are exact: any shift of w:date, or a dropped w16du:dateUtc, is a loss', () => {
+  assert.ok(losses(mutated((x) => x.replaceAll('2026-10-12T09:15:00Z', '2026-10-12T17:15:00Z'))).some((s) => s.startsWith('date of')))
+  assert.ok(losses(mutated((x) => x.replace('2026-10-13T14:40:00Z', '2026-10-13T14:40:59Z'))).some((s) => s.startsWith('date of')))
+  const du = 'xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du"'
+  const withUtc = (x) => x.replace('<w:document ', `<w:document ${du} `).replace(/(<w:ins w:id="1" [^>]*?)>/, '$1 w16du:dateUtc="2026-10-12T01:15:00Z">')
+  const before = { ...documentRevisions(withUtc(xml)), comments: original.comments }
+  assert.equal(before.records[0].dateUtc, '2026-10-12T01:15:00Z')
+  assert.deepEqual(diffRevisionStructures(before, before).losses, [])
+  const dropped = diffRevisionStructures(before, original).losses
+  assert.deepEqual(dropped, ['dateUtc of ins by 陆知微 "三十日": 2026-10-12T01:15:00Z -> (none)'])
 })
 
 test('a content-less revision is ignored, one holding only a line break is not', () => {
