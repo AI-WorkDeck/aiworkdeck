@@ -7,7 +7,8 @@ AI WorkDeck runs a local [MCP](https://modelcontextprotocol.io) server. When you
 computer (Claude Code, Cursor, Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
 your projects and **propose** edits to Word documents. Proposals never touch the file. You review them in AI WorkDeck,
 and an accepted proposal lands in the document as tracked changes (`w:ins` / `w:del`), signed with the client's
-name (for example `claude-code (MCP)`), so you can still accept or reject each change in the document.
+name (for example `Claude Code · MCP`), so you can still accept or reject each change in the document. The review
+panel counts these as AI changes (next to AI WorkDeck's own), labelled with the client, never as a colleague's.
 
 ## 1. Turn it on
 
@@ -34,20 +35,24 @@ claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "A
 
 **Codex** (`~/.codex/config.toml`, also in the panel).
 
-**Clients that only speak stdio** (Claude Desktop and others): use the zero-dependency bridge in this repository,
-[`tools/mcp-stdio-bridge/bridge.mjs`](../tools/mcp-stdio-bridge/bridge.mjs) (Node 18+):
+**Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
+`claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
+do not need Node.js or a source checkout:
 
 ```json
 {
   "mcpServers": {
     "aiworkdeck": {
-      "command": "node",
-      "args": ["/path/to/aiworkdeck/tools/mcp-stdio-bridge/bridge.mjs"],
-      "env": { "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" }
+      "command": "/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck",
+      "args": ["/Applications/AI WorkDeck.app/Contents/Resources/mcp-stdio-bridge/bridge.mjs"],
+      "env": { "ELECTRON_RUN_AS_NODE": "1", "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" }
     }
   }
 }
 ```
+
+From a source checkout you can run the same zero-dependency bridge with Node 18+:
+`node tools/mcp-stdio-bridge/bridge.mjs` with the same two `AWD_MCP_*` variables.
 
 The bridge only talks to loopback URLs and signs proposals with the client name it receives in `initialize`.
 

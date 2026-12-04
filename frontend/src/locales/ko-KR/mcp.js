@@ -89,5 +89,6 @@ export default {
   "localClaude": "Claude Code 명령",
   "localCodex": "Codex 설정(~/.codex/config.toml)",
   "localCursor": "Cursor 설정(~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop 등 stdio 클라이언트(claude_desktop_config.json)",
   "localCopy": "복사"
 }

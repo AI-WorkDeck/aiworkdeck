@@ -89,5 +89,6 @@ export default {
   "localClaude": "Claude-Code-Befehl",
   "localCodex": "Codex-Konfiguration (~/.codex/config.toml)",
   "localCursor": "Cursor-Konfiguration (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop und andere stdio-Clients (claude_desktop_config.json)",
   "localCopy": "Kopieren"
 }
