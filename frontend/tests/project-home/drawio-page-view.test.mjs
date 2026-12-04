@@ -76,7 +76,7 @@ test('exportSvg 超时后迟到的旧回包不能喂给下一次保存', async (
   const { posted, send } = wireFrame(vm)
   const a = vm.exportSvg('<a/>')
   t.mock.timers.tick(8000)
-  assert.equal(await a, '')
+  assert.deepEqual(await a, { data: '', xml: '' })
   let settledB = null
   const b = vm.exportSvg('<b/>').then(v => { settledB = v })
   assert.equal(posted.length, 2)
@@ -85,7 +85,7 @@ test('exportSvg 超时后迟到的旧回包不能喂给下一次保存', async (
   assert.equal(settledB, null)
   send({ event: 'export', data: 'svgB', message: posted[1] })
   await b
-  assert.equal(settledB, 'svgB')
+  assert.equal(settledB.data, 'svgB')
 })
 
 test('保存期间又有 change 事件，保存完成后仍保持 dirty', async () => {
