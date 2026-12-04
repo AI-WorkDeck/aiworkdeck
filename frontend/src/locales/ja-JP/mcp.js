@@ -88,5 +88,6 @@ export default {
   "localWarn": "トークンは一度だけ表示されます。今すぐコピーしてください。再度オンにすると新しいトークンが発行され、古いトークンは無効になります。",
   "localClaude": "Claude Code のコマンド",
   "localCodex": "Codex の設定（~/.codex/config.toml）",
+  "localCursor": "Cursor の設定（~/.cursor/mcp.json）",
   "localCopy": "コピー"
 }

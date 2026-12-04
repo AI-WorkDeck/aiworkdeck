@@ -90,6 +90,7 @@ Two minutes, one task — 19 short episodes on the [website](https://www.aiworkd
 
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://www.aiworkdeck.com/web?lang=en) · [website](https://www.aiworkdeck.com/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
+- **Drive it from your coding agent:** turn on the local MCP server and let Claude Code, Cursor or any MCP client read your projects and propose Word edits that you review as tracked changes. See [MCP server quickstart](docs/mcp-server.md).
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md).
 
 <a id="what-you-can-inspect-today"></a>

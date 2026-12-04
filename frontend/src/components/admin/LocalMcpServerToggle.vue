@@ -36,7 +36,8 @@ export default {
       if (!i) return []
       return [
         { key: 'claude', label: 'mcp.localClaude', text: i.claudeCodeCommand },
-        { key: 'codex', label: 'mcp.localCodex', text: `[mcp_servers.aiworkdeck]\nurl = ${JSON.stringify(i.endpoint)}\nhttp_headers = { Authorization = ${JSON.stringify('Bearer ' + i.token)} }` }
+        { key: 'codex', label: 'mcp.localCodex', text: `[mcp_servers.aiworkdeck]\nurl = ${JSON.stringify(i.endpoint)}\nhttp_headers = { Authorization = ${JSON.stringify('Bearer ' + i.token)} }` },
+        { key: 'cursor', label: 'mcp.localCursor', text: JSON.stringify({ mcpServers: { aiworkdeck: { url: i.endpoint, headers: { Authorization: 'Bearer ' + i.token } } } }, null, 2) }
       ]
     }
   },
