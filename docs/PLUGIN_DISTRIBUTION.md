@@ -145,6 +145,11 @@ sandbox iframe 里、能力经 postMessage 桥按 manifest 权限裁剪——风
 }]
 ```
 
+**非公开插件**（dev-board #1933/#1934）：官网可把某个插件设为只对指定账户可见。客户端在已连接本站账户时，
+列表请求带 `Authorization: Bearer <账户 Key>`；白名单账户才会在列表里看到该条目，条目带 `"visibility": "private"`。
+客户端安装这类条目时，bundle 与 file 两个端点都带同一把 Key；不在白名单的账户一律 404，与不存在的插件无法区分。
+Key 只发往当前连接的站点，不发往自定义注册表。
+
 ### `GET /api/registry/plugins/{id}/bundle`
 
 返回安装所需的清单与签名，**不含二进制**：

@@ -72,7 +72,9 @@ public class PluginConnectionService {
             String tokenUrl, String clientId, List<String> scopes, Map<String, Operation> operations,
             String statusOperation, String checkoutUrl) {}
     private static final Set<String> AWD_ACCOUNT_ALLOWED_HOSTS = Set.of(
-            "ai-firm.aiworkdeck.com", "aifirm.aiworkdeck.com");
+            "ai-firm.aiworkdeck.com", "aifirm.aiworkdeck.com",
+            // BSH's deployment of the lawyer desk (aifirm-partner-bsh, dev-board #1933)
+            "app.bshventures.com");
     private static final Set<String> AWD_ACCOUNT_CONFLICT_CODES = Set.of(
             "slots_full", "already_bid", "already_selected", "profile_incomplete", "bid_closed");
     private record Pending(String pluginId, Long userId, Connection connection, String scope,

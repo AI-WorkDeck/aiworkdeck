@@ -145,6 +145,55 @@ class PluginMarketServiceTest {
         assertThrows(IllegalStateException.class, service::fetchRevoked);
     }
 
+    /** dev-board #1933: the site lists private plugins only to allowlisted accounts, so the list and a private install carry the key. */
+    @Test void privateListingSendsTheSiteAccountKeyOnListBundleAndFiles() throws Exception {
+        byte[] manifestBytes = "{\"id\":\"bsh-desk\",\"name\":\"BSH\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8);
+        Map<String, String> files = new TreeMap<>();
+        files.put("manifest.json", PluginMarketService.sha256Hex(manifestBytes));
+        String sig = sign(canonical("bsh-desk", "1.0.0", "2026-12-04T00:00:00Z", files));
+        var account = mock(AccountService.class);
+        var snapshot = new AccountService.ConnectionSnapshot("https://www.workdeck.ai", "intl-key", "intl", 2L);
+        when(account.connectionSnapshot()).thenReturn(snapshot);
+        when(account.currentKeyOrNull()).thenReturn("intl-key");
+        when(account.isCurrentConnection(snapshot)).thenReturn(true);
+        var scopedGate = new MarketPurchaseGate(account, mock(EntitlementService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(scopedGate, "sites",
+                com.checkba.service.site.SiteProfileService.pinnedTo("https://www.workdeck.ai"));
+        java.util.List<String> bearers = new java.util.ArrayList<>();
+        var service = new PluginMarketService("https://www.aiworkdeck.com/api/registry/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, scopedGate) {
+            @Override protected RegistryReply httpGet(String url, String bearer) {
+                bearers.add(String.valueOf(bearer));
+                if (url.endsWith("/bundle")) return reply(200, bundleJson("bsh-desk", "1.0.0", "2026-12-04T00:00:00Z", files, sig));
+                return reply(200, "[{\"id\":\"bsh-desk\",\"version\":\"1.0.0\",\"visibility\":\"private\"}]");
+            }
+            @Override protected RegistryReply httpGetBytes(String url, String bearer) {
+                bearers.add(String.valueOf(bearer));
+                return new RegistryReply(200, manifestBytes);
+            }
+        };
+        assertEquals("private", service.listMarket().get(0).getVisibility());
+        bearers.clear();
+        assertEquals("bsh-desk", service.install("bsh-desk"));
+        assertEquals(java.util.List.of("intl-key", "intl-key", "intl-key"), bearers, "listing before install, bundle, file");
+    }
+
+    @Test void listingNeverSendsTheAccountKeyToAnotherRegistry() {
+        var account = mock(AccountService.class);
+        var snapshot = new AccountService.ConnectionSnapshot("https://www.workdeck.ai", "intl-key", "intl", 2L);
+        when(account.connectionSnapshot()).thenReturn(snapshot);
+        when(account.isCurrentConnection(snapshot)).thenReturn(true);
+        var other = new MarketPurchaseGate(account, mock(EntitlementService.class));
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        var service = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, other) {
+            @Override protected String httpGet(String url) { urls.add(url); return "[]"; }
+            @Override protected RegistryReply httpGet(String url, String bearer) { throw new AssertionError("key sent to " + url); }
+        };
+        assertEquals(0, service.listMarket().size());
+        assertEquals(java.util.List.of("http://registry.test/plugins"), urls);
+    }
+
     @Test void switchedSiteDownloadsWithMatchingKeyAndRejectsLateBundle() {
         var account = mock(AccountService.class);
         var snapshot = new AccountService.ConnectionSnapshot("https://www.workdeck.ai", "intl-key", "intl", 2L);
