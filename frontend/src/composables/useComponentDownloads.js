@@ -25,6 +25,8 @@ export function createComponentDownloadManager(deps) {
   // 与控制器同一条规矩：状态容器必须在构造时就是调用方给的那个响应式代理
   const state = Object.assign(deps.state || {}, {
     items: [],
+    // 当前构建档位不含的组件（企业洁净版），只读展示，来自控制器的同名字段
+    excluded: [],
     loading: false,
     error: '',
     // 批量（首次登录面板「立即下载所选」）的进度，与单个任务的在途状态分开记
@@ -67,6 +69,7 @@ export function createComponentDownloadManager(deps) {
     try {
       const fresh = await ctl.load()
       state.error = ctl.state.error
+      state.excluded = ctl.state.excluded || []
       const out = []
       for (const f of fresh) {
         const cur = find(f.packId)

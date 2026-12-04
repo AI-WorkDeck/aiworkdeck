@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createOptionalComponentsController } from '../../src/composables/useOptionalComponents.js'
+import { createComponentDownloadManager } from '../../src/composables/useComponentDownloads.js'
 import zh from '../../src/locales/zh-CN/components.js'
 import en from '../../src/locales/en-US/components.js'
 
@@ -83,4 +84,12 @@ test('all 20 locales carry both keys', () => {
     for (const k of ['notIncludedState', 'notIncludedNote']) assert.match(src, new RegExp(`${k}"?:`), `${d.name} lacks ${k}`)
     assert.match(src, /notIncludedNote"?: ['"][^]*\{unlocks\}/, `${d.name} note must keep the {unlocks} placeholder`)
   }
+})
+
+test('the app-level download manager (what Settings reads) exposes the excluded components too', async () => {
+  const m = createComponentDownloadManager({ optionalComponents: async () => response, sleep: async () => {} })
+  assert.deepEqual(m.state.excluded, [])
+  await m.load()
+  assert.deepEqual(m.state.excluded.map((i) => i.packId), ['pptx-runtime', 'kokoro-runtime'])
+  assert.deepEqual(m.state.items.map((i) => i.packId), ['mineru-runtime'])
 })

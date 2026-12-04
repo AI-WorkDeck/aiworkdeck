@@ -161,7 +161,7 @@ class SystemPromptToolVisibilityContractTest {
 
     private static String readSource(Path p) {
         try {
-            return Files.readString(p, StandardCharsets.UTF_8);
+            return PromptProfile.apply(Files.readString(p, StandardCharsets.UTF_8)); // same text the assembler splices (profile tags resolved)
         } catch (IOException e) {
             throw new UncheckedIOException("读不到 " + p.toAbsolutePath()
                     + "（工作目录应为 backend/）", e);

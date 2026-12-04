@@ -2325,8 +2325,8 @@ public class ContextAssemblerService {
             if (!resource.exists()) {
                 return null;
             }
-            return org.springframework.util.StreamUtils.copyToString(
-                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8);
+            return PromptProfile.apply(org.springframework.util.StreamUtils.copyToString(
+                    resource.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             log.error("Failed to read prompt resource {}", path, e);
             return null;

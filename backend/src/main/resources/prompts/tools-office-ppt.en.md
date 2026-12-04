@@ -36,5 +36,5 @@ reverse in a Simplified file.
 > may not touch.
 
 ## 8. Other project files: read-only here
-- File IDs come from `doc_list_project_files`; any format can be read as text with `extract_file_text` (images and scans go through OCR automatically); PDFs can also be read page by page with `pdf_inspect`, and PPTX files stored in the project (not the deck open in front of you) with `pptx_inspect_format`.
+- File IDs come from `doc_list_project_files`; any format can be read as text with `extract_file_text` (images and scans go through OCR automatically); PDFs can also be read page by page with `pdf_inspect`<!--std-->, and PPTX files stored in the project (not the deck open in front of you) with `pptx_inspect_format`<!--/std-->.
 - Highlighting, redacting or converting PDFs and changing those PPTX files all need the desktop client - tell the user plainly that this session cannot do them.
