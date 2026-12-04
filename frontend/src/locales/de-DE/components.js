@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "OCR-Engine für gescannte Dokumente (MinerU)",
     "unlocks": "Word-Konvertierung und Layouterkennung für gescannte PDFs ohne Textebene, bearbeitbarer PPT-Export; nur für Scans erforderlich und setzt „Präsentationen und PDF-zu-Word“ voraus",
-    "impact": "gescannte PDFs können nicht in Word konvertiert werden; textbasierte PDFs sind nicht betroffen"
+    "impact": "gescannte PDFs können nicht in Word konvertiert werden; textbasierte PDFs sind nicht betroffen",
+    "unlocksClean": "Texterkennung (OCR) und Layouterkennung für gescannte PDFs ohne Textebene sowie deren Word-Konvertierung; nur für Scans erforderlich",
+    "impactClean": "gescannte PDFs können nicht in Word konvertiert werden; textbasierte PDFs sind nicht betroffen"
   },
   "kokoroRuntime": {
     "name": "Sprachsynthese",

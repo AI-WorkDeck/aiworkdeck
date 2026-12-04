@@ -75,9 +75,12 @@ export default {
       if (this.item.phase === 'excluded') {
         return this.$t('components.notIncludedNote', { unlocks: this.$t('components.' + this.item.localeKey + '.unlocks') })
       }
+      // 企业洁净版：本版本没有 PPT 生成组件，OCR 卡的用途文案不能再提 PPT 导出和对它的依赖
+      const clean = this.item.cleanEdition && this.$te && this.$te('components.' + this.item.localeKey + '.unlocksClean')
+      const suffix = clean ? 'Clean' : ''
       return this.$t('components.promptUsage', {
-        unlocks: this.$t('components.' + this.item.localeKey + '.unlocks'),
-        impact: this.$t('components.' + this.item.localeKey + '.impact'),
+        unlocks: this.$t('components.' + this.item.localeKey + '.unlocks' + suffix),
+        impact: this.$t('components.' + this.item.localeKey + '.impact' + suffix),
       })
     },
     /** 前端判出的失败（停滞 / 后端重启）按界面语言出文案；后端给的原因原样显示 */

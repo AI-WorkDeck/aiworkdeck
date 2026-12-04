@@ -68,7 +68,9 @@ export default {
   "mineruRuntime": {
     "name": "掃描件 OCR 引擎（MinerU）",
     "unlocks": "無文字層的掃描件 PDF 轉 Word、版面辨識、PPT 可編輯匯出；只有在處理掃描件時才需要，並且要先安裝「PPT 生成與 PDF 轉 Word」",
-    "impact": "掃描件 PDF 無法轉 Word；含文字層的 PDF 不受影響"
+    "impact": "掃描件 PDF 無法轉 Word；含文字層的 PDF 不受影響",
+    "unlocksClean": "無文字層的掃描件 PDF 的文字辨識（OCR）、版面辨識與轉 Word；只有在處理掃描件時才需要",
+    "impactClean": "掃描件 PDF 無法轉 Word；含文字層的 PDF 不受影響"
   },
   "kokoroRuntime": {
     "name": "語音合成",

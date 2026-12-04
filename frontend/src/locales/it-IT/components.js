@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Motore OCR per documenti scansionati (MinerU)",
     "unlocks": "conversione in Word e riconoscimento del layout per PDF scansionati privi di livello di testo, esportazione PPT modificabile; necessario solo per le scansioni e richiede \"Presentazioni e da PDF a Word\"",
-    "impact": "i PDF scansionati non possono essere convertiti in Word; i PDF testuali non subiscono limitazioni"
+    "impact": "i PDF scansionati non possono essere convertiti in Word; i PDF testuali non subiscono limitazioni",
+    "unlocksClean": "riconoscimento del testo (OCR) e del layout dei PDF scansionati senza livello di testo, e la loro conversione in Word; serve solo per le scansioni",
+    "impactClean": "i PDF scansionati non possono essere convertiti in Word; i PDF testuali non subiscono limitazioni"
   },
   "kokoroRuntime": {
     "name": "Sintesi vocale",

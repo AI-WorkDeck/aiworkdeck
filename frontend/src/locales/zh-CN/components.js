@@ -81,6 +81,8 @@ export default {
     name: '扫描件 OCR 引擎（MinerU）',
     unlocks: '没有文字层的扫描件 PDF 转 Word、版面识别、PPT 可编辑导出；只有处理扫描件时才需要，并且要先装“PPT 生成与 PDF 转 Word”',
     impact: '扫描件 PDF 无法转 Word；带文字层的 PDF 不受影响',
+    unlocksClean: '没有文字层的扫描件 PDF 的文字识别（OCR）、版面识别和转 Word；只有处理扫描件时才需要',
+    impactClean: '扫描件 PDF 无法转 Word；带文字层的 PDF 不受影响',
   },
   kokoroRuntime: {
     name: '语音合成',

@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "Moteur OCR pour documents numérisés (MinerU)",
     "unlocks": "Conversion Word et reconnaissance de mise en page pour les PDF numérisés sans couche de texte, export PPT modifiable ; nécessaire uniquement pour les numérisations, et requiert « Diapositives et PDF vers Word »",
-    "impact": "les PDF numérisés ne peuvent pas être convertis en Word ; les PDF textuels ne sont pas concernés"
+    "impact": "les PDF numérisés ne peuvent pas être convertis en Word ; les PDF textuels ne sont pas concernés",
+    "unlocksClean": "reconnaissance de texte (OCR) et de mise en page des PDF numérisés sans couche de texte, et leur conversion en Word ; nécessaire uniquement pour les scans",
+    "impactClean": "les PDF numérisés ne peuvent pas être convertis en Word ; les PDF textuels ne sont pas concernés"
   },
   "kokoroRuntime": {
     "name": "Synthèse vocale",

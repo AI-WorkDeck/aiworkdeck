@@ -67,7 +67,9 @@ export default {
   "mineruRuntime": {
     "name": "OCR-engine voor gescande documenten (MinerU)",
     "unlocks": "Word-conversie en lay-outherkenning voor gescande pdf's zonder tekstlaag, exporteerbare bewerkbare PPT; alleen nodig voor scans en vereist \"Dia's en PDF-naar-Word\"",
-    "impact": "gescande pdf's kunnen niet worden geconverteerd naar Word; op tekst gebaseerde pdf's worden niet beïnvloed"
+    "impact": "gescande pdf's kunnen niet worden geconverteerd naar Word; op tekst gebaseerde pdf's worden niet beïnvloed",
+    "unlocksClean": "tekstherkenning (OCR) en lay-outherkenning voor gescande pdf's zonder tekstlaag, en de omzetting naar Word; alleen nodig voor scans",
+    "impactClean": "gescande pdf's kunnen niet worden geconverteerd naar Word; op tekst gebaseerde pdf's worden niet beïnvloed"
   },
   "kokoroRuntime": {
     "name": "Spraaksynthese",

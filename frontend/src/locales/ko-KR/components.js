@@ -68,7 +68,9 @@ export default {
   "mineruRuntime": {
     "name": "스캔 문서 OCR 엔진(MinerU)",
     "unlocks": "텍스트 레이어가 없는 스캔 PDF의 Word 변환 및 레이아웃 인식, 편집 가능한 PPT 내보내기(스캔 문서에만 필요하며 '슬라이드 생성 및 PDF-Word 변환'이 먼저 설치되어야 함)",
-    "impact": "스캔 PDF를 Word로 변환할 수 없습니다(텍스트 기반 PDF는 영향 없음)"
+    "impact": "스캔 PDF를 Word로 변환할 수 없습니다(텍스트 기반 PDF는 영향 없음)",
+    "unlocksClean": "텍스트 레이어가 없는 스캔 PDF의 문자 인식(OCR), 레이아웃 인식, Word 변환. 스캔 문서를 다룰 때만 필요합니다",
+    "impactClean": "스캔 PDF를 Word로 변환할 수 없습니다(텍스트 기반 PDF는 영향 없음)"
   },
   "kokoroRuntime": {
     "name": "음성 합성",
