@@ -22,6 +22,7 @@ function harness(initial = 'all') {
   const guard = source.slice(source.indexOf('const FINAL_TEXT_ACTIONS = '), source.indexOf('\nconst RESOLVE_REVISION_ACTIONS'))
   const command = source.slice(source.indexOf('  set_revision_view(p) {'), source.indexOf('  // [spike] Phase B:', source.indexOf('  set_revision_view(p) {')))
   vm.runInContext(guard + '\nconst EXEC = {' + command + '};', ctx)
+  vm.runInContext(source.slice(source.indexOf('function agentAuthor('), source.indexOf('let humanAuthor')), ctx)
   vm.runInContext('const RESOLVE_REVISION_ACTIONS = new Set();\n' + source.slice(source.indexOf('function execCommand('), source.indexOf('// ---- message loop')), ctx)
   return { switchDocument: () => { ctx.xModel = {}; ctx.docSeq++; mode = 'all' }, cancel: id => { ctx.CANCELLED[id] = true }, dispatch: vm.runInContext('execCommand', ctx), actions: vm.runInContext('EXEC', ctx), author: () => author, results, run: vm.runInContext('runAgentCommandInMarginView', ctx), set: vm.runInContext('EXEC.set_revision_view', ctx), mode: () => mode, switches }
 }

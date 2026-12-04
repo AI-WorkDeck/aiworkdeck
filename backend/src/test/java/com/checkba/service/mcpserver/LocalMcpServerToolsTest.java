@@ -154,7 +154,15 @@ class LocalMcpServerToolsTest {
         org.mockito.ArgumentCaptor<String> src = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(revisions).propose(org.mockito.ArgumentMatchers.eq(USER), org.mockito.ArgumentMatchers.eq(3L),
                 org.mockito.ArgumentMatchers.eq("1-2"), any(), src.capture());
-        assertEquals("mcp:claudecode1.0", src.getValue());
+        assertEquals("mcp:claudecode", src.getValue());
+    }
+
+    @Test
+    void clientNameIsTheUserAgentProductWithoutVersion() {
+        assertEquals("claude-code", LocalMcpServerTools.sanitizeClient("claude-code/2.0.14 (external, cli)"));
+        assertEquals("Cursor", LocalMcpServerTools.sanitizeClient(" Cursor/1.7 "));
+        assertEquals("client", LocalMcpServerTools.sanitizeClient("/1.0"));
+        assertEquals("client", LocalMcpServerTools.sanitizeClient(null));
     }
 
     @Test

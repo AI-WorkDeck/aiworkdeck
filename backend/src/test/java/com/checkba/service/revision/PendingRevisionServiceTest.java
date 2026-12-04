@@ -30,6 +30,7 @@ class PendingRevisionServiceTest {
     private PendingRevisionRepository repo;
     private ProjectFileRepository files;
     private ProjectMemberService members;
+    private com.checkba.service.file.ProjectFileTextExtractor extractor;
     private PendingRevisionService service;
     private ProjectFile file;
     private final List<PendingRevision> store = new ArrayList<>();
@@ -39,7 +40,8 @@ class PendingRevisionServiceTest {
         repo = mock(PendingRevisionRepository.class);
         files = mock(ProjectFileRepository.class);
         members = mock(ProjectMemberService.class);
-        service = new PendingRevisionService(repo, files, members, new ObjectMapper());
+        extractor = mock(com.checkba.service.file.ProjectFileTextExtractor.class);
+        service = new PendingRevisionService(repo, files, members, new ObjectMapper(), extractor);
         file = new ProjectFile();
         file.setId(3L);
         file.setProjectId(1L);
@@ -159,5 +161,36 @@ class PendingRevisionServiceTest {
         file.setName("sheet.xlsx");
         assertThrows(PendingRevisionService.RevisionException.class, () -> service.propose(USER, 3L, v,
                 List.of(new PendingRevisionService.Edit("a", "b", null)), "s"));
+    }
+
+    @Test
+    void missingAndAmbiguousFindsAreRejectedPerEditAndNothingIsQueued() throws Exception {
+        when(extractor.extract(file)).thenReturn("第一条 甲方应付款。\n第二条 甲方应验收。\n第三条 乙方交货。");
+        String v = PendingRevisionService.fileVersion(file);
+        PendingRevisionService.RevisionException e = assertThrows(PendingRevisionService.RevisionException.class,
+                () -> service.propose(USER, 3L, v, List.of(
+                        new PendingRevisionService.Edit("乙方交货", "乙方按期交货", null),
+                        new PendingRevisionService.Edit("甲方", "买方", null),
+                        new PendingRevisionService.Edit("丙方", "卖方", null)), "mcp:claude-code"));
+        assertFalse(e.getMessage().contains("edits[0]"), e.getMessage());
+        assertTrue(e.getMessage().contains("edits[1]") && e.getMessage().contains("2"), e.getMessage());
+        assertTrue(e.getMessage().contains("edits[2]"), e.getMessage());
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    void findsAreCheckedInApplyOrderAgainstTheReadFileText() throws Exception {
+        // 删除标记按接受后的最终文字核对；第二条命中的是第一条刚换进去的文字
+        when(extractor.extract(file)).thenReturn("付款期限：15⟦原:7⟧日。\n甲方签字。");
+        PendingRevision r = service.propose(USER, 3L, PendingRevisionService.fileVersion(file), List.of(
+                new PendingRevisionService.Edit("15日", "30日", null),
+                new PendingRevisionService.Edit("30日。", "30个工作日。", null)), "mcp:claude-code");
+        assertEquals(11L, r.getId());
+    }
+
+    @Test
+    void unreadableTextDoesNotBlockTheProposal() throws Exception {
+        when(extractor.extract(file)).thenThrow(new java.io.IOException("encrypted"));
+        assertEquals(11L, propose().getId());
     }
 }

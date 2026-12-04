@@ -33,6 +33,15 @@ export function totalEdits(rev) {
 }
 
 /**
+ * 修订署名：提案来源 "mcp:<客户端名>" → "<客户端名> (MCP)"，让律师在修订列表里看得出是哪个外部 Agent 改的。
+ * 认不出的来源退回 null（编辑器按 AI WorkDeck 署名）。
+ */
+export function proposalAuthor(source) {
+  const m = /^mcp:([A-Za-z0-9._-]{1,40})$/.exec(String(source == null ? '' : source))
+  return m ? m[1] + ' (MCP)' : null
+}
+
+/**
  * 接受一条提案（可续做）：
  *   1. 后端校验权限/基线，交出 edits 与 appliedCount（已落入文档的条数）；
  *   2. 预检：对剩余每条 edit 用编辑器的 find_text_locations 确认 find 仍能命中——任何一条零命中
@@ -45,7 +54,7 @@ export function totalEdits(rev) {
  *   execute(action, params) → 编辑器 executeCommand 的结果
  *   progress(id, n) / markApplied(id)
  */
-export async function applyPendingRevision({ id, claim, execute, progress = async () => {}, markApplied }) {
+export async function applyPendingRevision({ id, claim, execute, progress = async () => {}, markApplied, author = null }) {
   const c = await claim(id)
   if (!c || !c.ok) return { ok: false, stale: !!(c && c.stale), message: c && c.message, applied: 0 }
   const edits = Array.isArray(c.edits) ? c.edits : []
@@ -61,14 +70,16 @@ export async function applyPendingRevision({ id, claim, execute, progress = asyn
     }
   }
   try { await execute('clear_anchors', { __agent: true }) } catch (e) { /* 同上 */ }
-  const track = await execute('set_track_changes', { on: true, __agent: true })
+  // __agentAuthor：worker 对 __agent 命令的修订署名（缺省 AI WorkDeck）
+  const agent = author ? { __agent: true, __agentAuthor: author } : { __agent: true }
+  const track = await execute('set_track_changes', { on: true, ...agent })
   if (!track || track.success === false) {
     return { ok: false, message: (track && (track.message || track.error)) || 'track changes unavailable', applied: start, total: edits.length }
   }
   let applied = start
   for (let i = start; i < edits.length; i++) {
     const e = edits[i]
-    const r = await execute('find_replace', { findText: e.find, replaceText: e.replace, replaceAll: false, __agent: true })
+    const r = await execute('find_replace', { findText: e.find, replaceText: e.replace, replaceAll: false, ...agent })
     if (!r || r.success === false || r.total === 0) {
       return { ok: false, message: (r && (r.message || r.error)) || 'find_replace failed', applied, failedIndex: i, total: edits.length }
     }

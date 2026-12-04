@@ -20,7 +20,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -46,7 +45,23 @@ import java.util.Optional;
 @Slf4j
 public class LocalMcpServerController {
 
+    /** 单条 JSON-RPC 消息上限：propose_revision 满额（50 条 × 2.25 万字，中文按 3 字节）约 3.4 MB。 */
+    static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
+
     static final List<String> SUPPORTED_PROTOCOL_VERSIONS = List.of("2025-06-18", "2025-03-26", "2024-11-05");
+
+    static final String SESSION_HEADER = "Mcp-Session-Id";
+    private static final int MAX_SESSIONS = 256;
+
+    /**
+     * 会话 id → initialize 里的 clientInfo.name。只用来给待审修订署名（"mcp:claude-code"），不做鉴权、不存别的；
+     * 内存、有上限，重启即清。不认识的会话 id 照常服务，署名退回 User-Agent。
+     */
+    private final Map<String, String> sessionClients = java.util.Collections.synchronizedMap(
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > MAX_SESSIONS; }
+            });
 
     private final LocalMcpServerSettings settings;
     private final LocalMcpServerTools tools;
@@ -117,8 +132,9 @@ public class LocalMcpServerController {
     @PostMapping(value = "/mcp", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Object> mcp(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
                                       @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin,
-                                      @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String clientName,
-                                      @RequestBody(required = false) String rawBody) {
+                                      @RequestHeader(value = HttpHeaders.USER_AGENT, required = false) String userAgent,
+                                      @RequestHeader(value = SESSION_HEADER, required = false) String sessionId,
+                                      HttpServletRequest request) throws java.io.IOException {
         if (!localIdentity.isLocalMode() || !settings.isEnabled()) return ResponseEntity.notFound().build();
         if (origin != null && !origin.isEmpty()) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
@@ -128,9 +144,14 @@ public class LocalMcpServerController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer realm=\"aiworkdeck-mcp\"").build();
         }
+        if (request.getContentLengthLong() > MAX_BODY_BYTES) {
+            return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
+        }
+        byte[] rawBody = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
+        if (rawBody.length > MAX_BODY_BYTES) return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
         JsonNode message;
         try {
-            message = objectMapper.readTree(rawBody == null ? "" : rawBody);
+            message = objectMapper.readTree(new String(rawBody, java.nio.charset.StandardCharsets.UTF_8));
         } catch (JsonProcessingException e) {
             return ResponseEntity.badRequest().body(error(null, -32700, "Parse error"));
         }
@@ -146,11 +167,21 @@ public class LocalMcpServerController {
             return ResponseEntity.accepted().build();
         }
         Object result;
+        String newSession = null;
         switch (method) {
-            case "initialize" -> result = initializeResult(message.path("params").path("protocolVersion").asText(""));
+            case "initialize" -> {
+                result = initializeResult(message.path("params").path("protocolVersion").asText(""));
+                String name = message.path("params").path("clientInfo").path("name").asText("");
+                if (!name.isBlank()) {
+                    sessionId = java.util.UUID.randomUUID().toString();
+                    sessionClients.put(sessionId, name.length() > 100 ? name.substring(0, 100) : name);
+                    newSession = sessionId;
+                }
+            }
             case "ping" -> result = Map.of();
             case "tools/list" -> result = Map.of("tools", toolList());
-            case "tools/call" -> result = callTool(message.path("params"), clientName, token);
+            case "tools/call" -> result = callTool(message.path("params"),
+                    sessionId == null ? userAgent : sessionClients.getOrDefault(sessionId, userAgent), token);
             default -> {
                 return ResponseEntity.ok(error(id, -32601, "Method not found: " + method));
             }
@@ -160,6 +191,7 @@ public class LocalMcpServerController {
         response.put("jsonrpc", "2.0");
         response.put("id", id);
         response.put("result", result);
+        if (newSession != null) return ResponseEntity.ok().header(SESSION_HEADER, newSession).body(response);
         return ResponseEntity.ok(response);
     }
 
