@@ -15,7 +15,7 @@ cd aiworkdeck
 docker compose -f demo/compose.yml up --build
 ```
 
-When the log says `AI WorkDeck demo is ready`, open <http://localhost:8080> and then the project "Demo matter: equipment supply dispute" (the log prints a direct link). The first build downloads Maven and npm dependencies and a ~50 MB editor engine (checksum-verified, from the intl mirror first, the pinned host as fallback); later starts take about a minute.
+When the log says `AI WorkDeck demo is ready`, open <http://localhost:8080> and then the project "Demo matter: equipment supply dispute" (the log prints a direct link). The first build downloads Maven and npm dependencies and a ~50 MB editor engine (checksum-verified, from the pinned host with the intl mirror as fallback); later starts take about a minute.
 
 Without Docker: `./demo/run.sh` (JDK 21, Maven, Node 20+; everything stays in `demo/.run/`, never in `~/.aiworkdeck`). `PORT=8081 ./demo/run.sh` changes the port.
 

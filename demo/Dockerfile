@@ -34,6 +34,7 @@ WORKDIR /src
 COPY frontend frontend
 COPY sdk sdk
 COPY shared shared
+COPY backend/src/main/resources/style-profiles backend/src/main/resources/style-profiles
 COPY official-plugins official-plugins
 COPY .github/workflows/desktop-build.yml .github/workflows/desktop-build.yml
 COPY demo/tools/build-web.sh demo/tools/lowa-pin.sh demo/tools/
