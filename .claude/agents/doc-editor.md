@@ -125,6 +125,10 @@ Writer 的 `ShowTextBoundaries` 与格式标记联动：打开 ¶ 时会把文�
 
 回归 `tests/lowa-unit/review-list-locator-cache.test.mjs` 覆盖可比较但不可跨入的单元格；`tests/lowa-e2e/revision-empty-content.mjs` 用合成段落符号、空段落和空单元格占位字符删除，核对内联/气泡、接受/拒绝、实际气泡按钮、保留其他修订及 DOCX 导出重开。共用启动器支持 `LOWA_DIST_DIR` 指向独立编辑器构建，`LOWA_ENGINE_DIR` 仍只读外部引擎。该用例不读取客户原稿。 气泡接受/拒绝失败时保留 worker 返回的可读 error/message（仅有界首行，非字符串和堆栈用现有中英文兜底）；动作失败提示不能被紧随其后的布局刷新清掉，下一次动作或加载文档时清除。`tests/revision-view/word-review-lifecycle.mjs` 覆盖两按钮、逐项失败、错误展示和原身份围栏。
 
+## 修订往返守卫（dev-board#1939，2026-12-04）
+
+引擎瘦身或换引擎前后必须保持绿：`npm run test:lowa-revision-roundtrip`（CI job「LOWA revision round-trip (real engine)」，TZ=Asia/Shanghai）把 7 份带修订的 docx 原样打开再导出，逐条比对 w:ins/w:del/移动/w:rPrChange/w:pPrChange 的类型、作者、文字、顺序与日期，以及批注和「全部接受/全部拒绝」后的正文；比对规则在 `tests/lowa-e2e/_revision-structure.mjs`，它自己的单测在 `tests/lowa-unit/revision-structure.test.mjs`。已知损失写进测试里的 `KNOWN_LOSSES`（不再发生也报红）。实测（r11）：导入的修订日期原样往返；**新**修订按本地时间盖章却写 `Z`，非 UTC 时区偏一个时区差（测试按 local-shift 放行并打印）。不含内容的 w:del/w:ins（只有空 w:r）引擎丢弃，Word 里本就看不见，不算损失。后端对应：`DocxRevisionRoundTripTest`（脱敏/复敏）。
+
 ## 自动补全开关（dev-board#1226）
 
 本地候选卡可直接「关闭自动补全」，审校浮球菜单和右侧审校面板均显示权威开关状态并可重新开启。沿用 `awd_writing_preferences_${userId}` 的 enabled 和原默认值；关闭只停止自动弹出，Alt+/ 手动补全、有据续写、AI 审校及浮球收起相互独立。写入成功后才同步同用户各文档状态，失败回报并保留原偏好；切文档用写作会话校验，浮球请求还须审校会话一致。独立开关提交 #1226 本身不引入自动模型请求；合入语义分支后，自动模式仍使用该分支的模型链，不代表自动语义补全的质量已经验收。新增样式引用 App.vue 的语义令牌；客体 editor.html 尚未注入间距/字号令牌，新增菜单样式的 var fallback 与现有 space-1/space-2/font-size-body 保持 4px/8px/13px 一致，不另建主题通道。
