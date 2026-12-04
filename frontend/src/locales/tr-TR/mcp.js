@@ -88,5 +88,6 @@ export default {
   "localWarn": "Belirteç yalnızca bir kez gösterilir, şimdi kopyalayın. Yeniden açmak yeni bir belirteç üretir ve eskisi geçersiz olur.",
   "localClaude": "Claude Code komutu",
   "localCodex": "Codex yapılandırması (~/.codex/config.toml)",
+  "localCursor": "Cursor yapılandırması (~/.cursor/mcp.json)",
   "localCopy": "Kopyala"
 }

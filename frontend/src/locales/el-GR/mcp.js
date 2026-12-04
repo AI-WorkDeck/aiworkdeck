@@ -88,5 +88,6 @@ export default {
   "localWarn": "Το διακριτικό εμφανίζεται μόνο μία φορά, αντιγράψτε το τώρα. Η νέα ενεργοποίηση εκδίδει νέο διακριτικό και το παλιό παύει να ισχύει.",
   "localClaude": "Εντολή Claude Code",
   "localCodex": "Ρύθμιση Codex (~/.codex/config.toml)",
+  "localCursor": "Ρύθμιση Cursor (~/.cursor/mcp.json)",
   "localCopy": "Αντιγραφή"
 }

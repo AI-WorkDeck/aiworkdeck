@@ -35,6 +35,13 @@ test('enable shows Claude Code command and Codex snippet built from the same end
   assert.ok(codex.text.includes(`url = "${ENDPOINT}"`) && codex.text.includes('Bearer awdm_secret'))
   inst.copy(codex.text); assert.deepEqual(copied, [codex.text])
 })
+test('Cursor snippet is valid ~/.cursor/mcp.json pointing at the same endpoint and token', async () => {
+  const { inst } = await setup()
+  await inst.enable()
+  const cursor = inst.snippets.find(s => s.key === 'cursor')
+  assert.equal(cursor.label, 'mcp.localCursor')
+  assert.deepEqual(JSON.parse(cursor.text), { mcpServers: { aiworkdeck: { url: ENDPOINT, headers: { Authorization: 'Bearer awdm_secret' } } } })
+})
 test('disable turns status off and drops the one-time token', async () => {
   const { inst } = await setup({ enabled: true })
   assert.equal(inst.enabled, true)
