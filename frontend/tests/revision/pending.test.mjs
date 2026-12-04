@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { countsByFile, forFile, previewText, isStale, totalEdits, STALE_CODE, applyPendingRevision } from '../../src/utils/pendingRevision.js'
+import { countsByFile, forFile, previewText, isStale, totalEdits, STALE_CODE, applyPendingRevision, proposalAuthor } from '../../src/utils/pendingRevision.js'
 
 const rows = [
   { id: 1, fileId: 3, status: 'PENDING', edits: [{ find: 'a', replace: 'b' }, { find: 'c', replace: 'd' }] },
@@ -53,7 +53,7 @@ test('file tree badge and editor bar are mounted', () => {
   assert.match(editor, /<PendingRevisionBar/)
 })
 
-function accept({ edits, results, claim, matches, appliedCount } = {}) {
+function accept({ edits, results, claim, matches, appliedCount, author } = {}) {
   const calls = []
   const applied = []
   const progressLog = []
@@ -62,6 +62,7 @@ function accept({ edits, results, claim, matches, appliedCount } = {}) {
     calls, applied, progressLog,
     run: () => applyPendingRevision({
       id: 5,
+      author,
       claim: claim || (async () => ({ ok: true, appliedCount: appliedCount || 0, edits: edits || [{ find: 'a', replace: 'b' }, { find: 'c', replace: '' }] })),
       execute: async (action, params) => {
         calls.push([action, params])
@@ -163,4 +164,22 @@ test('stale claim arrives as a rejected request (err.code 4090) and is mapped to
   assert.match(store, /e\.code === STALE_CODE\) \{ rev\.status = 'STALE'/)
   const editor = fs.readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(editor.slice(editor.indexOf('<script>')), /PendingRevisionBar/)
+})
+
+test('MCP proposals are signed with the client name; other sources keep the default AI author', async () => {
+  assert.equal(proposalAuthor('mcp:claude-code'), 'claude-code (MCP)')
+  assert.equal(proposalAuthor('mcp:Cursor'), 'Cursor (MCP)')
+  assert.equal(proposalAuthor('mcp'), null)
+  assert.equal(proposalAuthor('mcp:<script>'), null)
+  assert.equal(proposalAuthor(null), null)
+  const t = accept({ author: 'claude-code (MCP)' })
+  assert.equal((await t.run()).ok, true)
+  const writes = t.calls.filter(([a]) => a === 'set_track_changes' || a === 'find_replace')
+  assert.equal(writes.length, 3)
+  for (const [, p] of writes) assert.equal(p.__agentAuthor, 'claude-code (MCP)')
+  const store = fs.readFileSync(new URL('../../src/utils/pendingRevisionStore.js', import.meta.url), 'utf8')
+  assert.match(store, /author: proposalAuthor\(rev\.source\)/)
+  const worker = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(worker, /__agent \? AI_AUTHOR : humanAuthor/)
+  assert.match(worker, /function agentAuthor\(p\)/)
 })

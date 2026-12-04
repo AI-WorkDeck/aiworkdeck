@@ -88,5 +88,6 @@ export default {
   "localWarn": "Il token viene mostrato una sola volta: copialo subito. Riattivando il servizio viene emesso un nuovo token e il precedente smette di funzionare.",
   "localClaude": "Comando Claude Code",
   "localCodex": "Configurazione Codex (~/.codex/config.toml)",
+  "localCursor": "Configurazione Cursor (~/.cursor/mcp.json)",
   "localCopy": "Copia"
 }

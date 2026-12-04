@@ -88,5 +88,6 @@ export default {
   "localWarn": "Token chỉ hiển thị một lần, hãy sao chép ngay. Bật lại sẽ cấp token mới và token cũ ngừng hoạt động.",
   "localClaude": "Lệnh Claude Code",
   "localCodex": "Cấu hình Codex (~/.codex/config.toml)",
+  "localCursor": "Cấu hình Cursor (~/.cursor/mcp.json)",
   "localCopy": "Sao chép"
 }

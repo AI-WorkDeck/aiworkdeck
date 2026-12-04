@@ -42,7 +42,7 @@
 
 ### 3.1 第一期（本 PR 已实现）：本机只读 `/mcp`
 
-- **传输**：MCP Streamable HTTP，`POST /mcp`，只回 `application/json`；不开 SSE 推送、不维护会话（GET/DELETE 返回 405）。
+- **传输**：MCP Streamable HTTP，`POST /mcp`，只回 `application/json`；不开 SSE 推送（GET/DELETE 返回 405）。`initialize` 带 `clientInfo.name` 时回一个 `Mcp-Session-Id`，只用来给待审修订署客户端名（内存、上限 256、不做鉴权）；不认识的会话照常服务。单条消息上限 4 MB。
   协议版本协商 2025-06-18 / 2025-03-26 / 2024-11-05。只实现 initialize、ping、tools/list、tools/call 和通知。
 - **只在单机模式（local-mode）存在**；团队服务器模式下端点与管理接口都是 404。
 - **默认关闭**：未开启时 `/mcp` 回 404，与不存在一样。

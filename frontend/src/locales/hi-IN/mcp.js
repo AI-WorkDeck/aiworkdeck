@@ -88,5 +88,6 @@ export default {
   "localWarn": "टोकन केवल एक बार दिखाया जाता है, इसे अभी कॉपी करें। फिर से चालू करने पर नया टोकन बनता है और पुराना काम करना बंद कर देता है।",
   "localClaude": "Claude Code कमांड",
   "localCodex": "Codex कॉन्फ़िगरेशन (~/.codex/config.toml)",
+  "localCursor": "Cursor कॉन्फ़िगरेशन (~/.cursor/mcp.json)",
   "localCopy": "कॉपी करें"
 }

@@ -291,8 +291,9 @@ public class LocalMcpServerTools {
         }
     }
 
+    /** User-Agent 只取第一个产品名（"claude-code/2.0.1 (cli)" → "claude-code"），版本与注释不进署名。 */
     static String sanitizeClient(String name) {
-        String n = name == null ? "" : name.replaceAll("[^A-Za-z0-9._ -]", "").trim();
+        String n = name == null ? "" : name.trim().split("[/\\s(]", 2)[0].replaceAll("[^A-Za-z0-9._-]", "");
         if (n.length() > 40) n = n.substring(0, 40);
         return n.isEmpty() ? "client" : n;
     }

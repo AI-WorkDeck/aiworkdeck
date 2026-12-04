@@ -57,6 +57,11 @@ function readConfigLocale() {
 // 两种来源的修订在修订面板中可区分（用户需求）。execCommand 按 __agent 标记
 // 在每条命令前切换；setRedlineAuthor 有同值短路，切换才真正写配置。
 const AI_AUTHOR = 'AI WorkDeck';
+// 外部 Agent 提案（本机 MCP propose_revision）接受时，宿主用 __agentAuthor 署客户端名（"claude-code (MCP)"）。
+function agentAuthor(p) {
+  const a = p && typeof p.__agentAuthor === 'string' ? p.__agentAuthor.trim() : '';
+  return a && a.length <= 64 ? a : AI_AUTHOR;
+}
 let humanAuthor = '';        // load_document 时由宿主传入（当前登录用户名）
 let currentRedlineAuthor = null;
 function setRedlineAuthor(name) {
@@ -4970,7 +4975,7 @@ async function batchBreak(p, done, total) {
   postProgress(p, done, total);
   await yieldMacrotask();
   if (p && p.__reqId && CANCELLED[p.__reqId]) return true;
-  try { setRedlineAuthor(p && p.__agent ? AI_AUTHOR : humanAuthor); } catch (e) {}
+  try { setRedlineAuthor(p && p.__agent ? agentAuthor(p) : humanAuthor); } catch (e) {}
   lockModel();
   return false;
 }
@@ -13639,7 +13644,7 @@ function execCommand(reqId, action, params) {
       if (CANCELLED[reqId]) return tableFail('操作已取消');
       // A final-text command may have waited behind another batch. Assign its
       // author at execution time, not while that other command is still editing.
-      try { setRedlineAuthor(p.__agent ? AI_AUTHOR : humanAuthor); }
+      try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       return fn(p);
     };

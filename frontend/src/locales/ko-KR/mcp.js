@@ -88,5 +88,6 @@ export default {
   "localWarn": "토큰은 한 번만 표시되므로 지금 복사하세요. 다시 켜면 새 토큰이 발급되고 이전 토큰은 사용할 수 없게 됩니다.",
   "localClaude": "Claude Code 명령",
   "localCodex": "Codex 설정(~/.codex/config.toml)",
+  "localCursor": "Cursor 설정(~/.cursor/mcp.json)",
   "localCopy": "복사"
 }

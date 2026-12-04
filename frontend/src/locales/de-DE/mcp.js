@@ -88,5 +88,6 @@ export default {
   "localWarn": "Das Token wird nur einmal angezeigt – bitte jetzt kopieren. Erneutes Einschalten stellt ein neues Token aus; das alte wird ungültig.",
   "localClaude": "Claude-Code-Befehl",
   "localCodex": "Codex-Konfiguration (~/.codex/config.toml)",
+  "localCursor": "Cursor-Konfiguration (~/.cursor/mcp.json)",
   "localCopy": "Kopieren"
 }

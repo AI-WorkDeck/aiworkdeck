@@ -8,7 +8,9 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.PendingRevisionRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.DocxPendingRevisionText;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.file.ProjectFileTextExtractor;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,14 +56,16 @@ public class PendingRevisionService {
     private final ProjectFileRepository fileRepository;
     private final ProjectMemberService members;
     private final ObjectMapper objectMapper;
+    private final ProjectFileTextExtractor textExtractor;
 
     public PendingRevisionService(PendingRevisionRepository repository, ProjectFileRepository fileRepository,
                                   ProjectMemberService members,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper, ProjectFileTextExtractor textExtractor) {
         this.repository = repository;
         this.fileRepository = fileRepository;
         this.members = members;
         this.objectMapper = objectMapper;
+        this.textExtractor = textExtractor;
     }
 
     /** 文件版本令牌：最近更新时间（毫秒）+ 字节数；任何一次保存都会改变它。 */
@@ -100,6 +104,7 @@ public class PendingRevisionService {
                     "baseVersion does not match the file's current version (" + current + "): the file changed; call read_file again and propose against the latest content"));
         }
         validate(edits);
+        checkFinds(file, edits);
         if (repository.countByFileId(fileId) >= MAX_PENDING_PER_FILE) {
             throw new RevisionException(LangText.of("该文件待审提案已达上限，请先在 AI WorkDeck 中处理",
                     "Too many pending proposals for this file; review them in AI WorkDeck first"));
@@ -144,6 +149,50 @@ public class PendingRevisionService {
                 throw new RevisionException(LangText.of("find 与 replace 相同", "find and replace are identical") + at);
             }
         }
+    }
+
+    /**
+     * 提案时就按 read_file 同一份文字核对每条 find：零命中或多处命中都整单拒绝，逐条列出原因，
+     * 让调用方改完一次重提（接受时编辑器只替换第一处，多处命中会改错地方）。
+     * 按编辑器的套用顺序在副本上逐条替换后再查下一条。抽不出文字时不拦，留给接受时编辑器预检。
+     */
+    private void checkFinds(ProjectFile file, List<Edit> edits) {
+        String text;
+        try {
+            text = textExtractor.extract(file);
+        } catch (Exception e) {
+            log.debug("propose: text check skipped for file {}: {}", file.getId(), e.getMessage());
+            return;
+        }
+        if (text == null || text.isBlank()) return;
+        List<String> problems = findProblems(DocxPendingRevisionText.stripMarkers(text), edits);
+        if (!problems.isEmpty()) {
+            throw new RevisionException(LangText.of("提案未保存，以下 edit 需要修改：\n", "Nothing was queued; fix these edits:\n")
+                    + String.join("\n", problems));
+        }
+    }
+
+    static List<String> findProblems(String text, List<Edit> edits) {
+        List<String> problems = new ArrayList<>();
+        String working = text;
+        for (int i = 0; i < edits.size(); i++) {
+            Edit e = edits.get(i);
+            int first = working.indexOf(e.find());
+            int count = 0;
+            for (int at = first; at >= 0 && count < 100; at = working.indexOf(e.find(), at + 1)) count++;
+            if (count == 1) {
+                working = working.substring(0, first) + e.replace() + working.substring(first + e.find().length());
+            } else if (count == 0) {
+                problems.add("edits[" + i + "]: " + LangText.of(
+                        "find 在文档中找不到（从 read_file 原样复制，且不要跨段落）",
+                        "find was not found in the document (copy it verbatim from read_file; stay within one paragraph)"));
+            } else {
+                problems.add("edits[" + i + "]: " + LangText.of(
+                        "find 在文档中出现 " + count + " 处，请带上前后文使它只命中一处",
+                        "find matches " + count + " places; include surrounding words so it matches exactly one"));
+            }
+        }
+        return problems;
     }
 
     public List<Map<String, Object>> listByProject(Long userId, Long projectId) {

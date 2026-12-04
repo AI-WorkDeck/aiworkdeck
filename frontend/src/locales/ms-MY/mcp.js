@@ -88,5 +88,6 @@ export default {
   "localWarn": "Token hanya dipaparkan sekali, jadi salin sekarang. Menghidupkan semula akan mengeluarkan token baharu dan token lama tidak lagi sah.",
   "localClaude": "Arahan Claude Code",
   "localCodex": "Konfigurasi Codex (~/.codex/config.toml)",
+  "localCursor": "Konfigurasi Cursor (~/.cursor/mcp.json)",
   "localCopy": "Salin"
 }
