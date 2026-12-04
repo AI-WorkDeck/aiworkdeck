@@ -27,11 +27,11 @@ const LIBRE_SPARE_DELAY_MS = 2000
 // 备胎只在用户停手这么久后才启动（见 initLibreSpareWhenIdle）
 const LIBRE_SPARE_IDLE_MS = 2000
 // 只开着一份文档时是否在旁边留备胎，按机器内存分（dev-board#1939）。一套空闲备胎约 1.4 GB
-// 工作集，换第二份文档冷开约 2.3 s → 0.6 s（真机实测）。物理内存 < 16 GiB（或未知）：一份
-// 文档时不留，开到第二份再补；≥ 16 GiB：照旧在第一份文档就绪、用户停手后后台补（延迟 +
+// 工作集，换第二份文档冷开约 2.3 s → 0.6 s（真机实测）。物理内存 < 32 GiB（或未知）：一份
+// 文档时不留，开到第二份再补；≥ 32 GiB（1.4 GB 占比小，CEO 2026-12-04 定）：照旧在第一份文档就绪、用户停手后后台补（延迟 +
 // 空闲等待见 scheduleLibreSpare）。没有文档时各档都照旧预热（首开最常见）。≤ 8 GiB 另有更紧的
 // useConservativeLibrePool。
-const SPARE_BESIDE_ONE_DOC_MIN_BYTES = 16 * 1024 ** 3
+const SPARE_BESIDE_ONE_DOC_MIN_BYTES = 32 * 1024 ** 3
 // 宿主页自己的输入（缩略图栏切页、工作表标签、面板）不经编辑器 iframe，单靠编辑器上报的
 // _lastInteractionAt 看不到：O8 实测在缩略图栏点到第 2 页时备胎照样启动。
 let lastHostInputAt = 0
