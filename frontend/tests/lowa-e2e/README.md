@@ -90,6 +90,16 @@ npm run test:lowa-big                               # 夹具不存在会自动�
 
 改 `office_thread.js` 里的全文路径（段落枚举 / 修订 / 全文格式化 / 导出）后必跑。
 
+## 修订往返守卫（dev-board#1939）
+
+```bash
+npm run test:lowa-revision-roundtrip     # tests/lowa-e2e/revision-roundtrip.mjs，CI 里以 TZ=Asia/Shanghai 跑
+```
+
+7 份带修订夹具（合成全类型 `fixtures/contracts/revision-roundtrip.docx`，由同目录 `gen-revision-roundtrip.py` 生成）
+原样打开→导出，逐条比对修订与批注；另加一轮「装载后新插一条修订」核对既有修订不变与新修订日期。
+`ROUNDTRIP_DUMP=<dir>` 落下导出件与比对 JSON。比对规则与日期怪癖说明见 `_revision-structure.mjs`。
+
 ## 覆盖场景
 
 1. 修订模式下退格删除文档原文——光标逐字越过（PR#164 卡死回归）

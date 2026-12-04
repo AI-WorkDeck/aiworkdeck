@@ -83,6 +83,7 @@
     "test:lowa-escape-chrome": "node tests/lowa-e2e/escape-chrome.mjs",
     "test:lowa-ime-underline": "node tests/lowa-e2e/ime-underline.mjs",
     "test:lowa-redline-author": "node tests/lowa-e2e/redline-author.mjs",
+    "test:lowa-revision-roundtrip": "node tests/lowa-e2e/revision-roundtrip.mjs",
     "test:lowa-modal-keyboard": "node tests/lowa-e2e/modal-keyboard.mjs",
     "test:lowa-pdf-export": "node tests/lowa-e2e/pdf-export.mjs",
     "test:lowa-multilang-fonts": "node tests/lowa-e2e/multilang-fonts.mjs",
