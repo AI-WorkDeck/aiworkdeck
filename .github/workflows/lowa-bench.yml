@@ -1,0 +1,73 @@
+name: LOWA bench
+
+# Engine cold boot, document open time and engine renderer memory (dev-board#1939): the baseline
+# that LOWA slimming is measured against. Records JSON as an artifact; warns (never fails) when a
+# median is over the warning ratio in desktop/scripts/lowa-bench-baseline.json.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 20 * * *' # 04:30 Beijing
+  pull_request:
+    paths:
+      - '.github/workflows/lowa-bench.yml'
+      - 'desktop/scripts/bench-lowa.js'
+      - 'desktop/scripts/lowa-bench-baseline.json'
+      - 'fixtures/contracts/bench-contract.docx'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bench:
+    name: LOWA bench (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            desktop/package-lock.json
+      - name: Build the editor bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build:zetaoffice
+      - name: Cache LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates cached bytes.
+        uses: actions/cache@v4
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+      - name: Fetch LOWA runtime
+        run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Install desktop dependencies (Electron)
+        working-directory: desktop
+        run: npm ci
+      - name: Run the benchmark (hidden windows, virtual display)
+        working-directory: desktop
+        env:
+          AWD_BENCH_OUTPUT: ${{ runner.temp }}/lowa-bench.json
+        run: |
+          # The runner has no display and no SUID sandbox helper.
+          xvfb-run -a npx electron --no-sandbox --disable-dev-shm-usage scripts/bench-lowa.js
+          { echo '```json'; cat "$AWD_BENCH_OUTPUT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lowa-bench-${{ github.run_id }}
+          path: ${{ runner.temp }}/lowa-bench.json
+          if-no-files-found: warn
+          retention-days: 90

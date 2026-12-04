@@ -1,0 +1,7 @@
+{
+  "warnRatio": 1.3,
+  "platforms": {
+    "darwin-arm64": { "measured": "2026-12-04, M5 Pro 18 cores, load avg ~100, LOWA 24.2.8-zh-r11", "bootMs": 1512, "openMs": 644, "rendererBootMiB": 1344, "rendererOpenMiB": 1679 },
+    "linux-x64": { "measured": "2026-12-04, GitHub ubuntu-latest under xvfb (run 47353709907), LOWA 24.2.8-zh-r11; renderer memory varied 837-1313 MiB between runs", "bootMs": 1717, "openMs": 704, "rendererBootMiB": 1142, "rendererOpenMiB": 1000 }
+  }
+}
