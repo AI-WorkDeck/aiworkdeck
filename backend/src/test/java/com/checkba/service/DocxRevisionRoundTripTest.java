@@ -32,8 +32,8 @@ class DocxRevisionRoundTripTest {
     private static final String W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     private static final Set<String> TRACKED = Set.of("ins", "del", "moveFrom", "moveTo");
     private static final String PASSWORD = "test-passphrase-2026";
-    /** Terms inside insertions, a nested deletion, a table cell and a comment of the synthetic fixture. */
-    private static final List<String> TERMS = List.of("三十日", "临时插入", "含税", "付款账户", "新增的通知", "甲方");
+    /** Terms inside insertions (one crossing into untracked text), a nested deletion, a table cell and a comment of the synthetic fixture. */
+    private static final List<String> TERMS = List.of("应于三十日", "临时插入", "含税", "付款账户", "新增的通知", "甲方");
 
     @TempDir Path dir;
     private final SensitiveService service = new SensitiveService();
@@ -69,24 +69,34 @@ class DocxRevisionRoundTripTest {
     }
 
     /**
-     * KNOWN LOSS (dev-board#1939, found 2026-12-04): a term that crosses a tracked-change edge
-     * (「应于」 untracked + 「三十日」 a pending insertion) is replaced as one fragment, so the whole
-     * placeholder lands in the untracked run and the insertion is left empty. Both the redacted copy
-     * and the restored file show 「三十日」 as plain text: the pending insertion was silently accepted.
-     * This test pins today's behaviour; when the redaction keeps revision edges it fails — then
-     * delete it and add 「应于三十日」 to {@link #TERMS}.
+     * A term that crosses a tracked-change edge (「应于」 untracked + 「三十日」 a pending insertion,
+     * found 2026-12-04) is still recognised as one term, but each part is replaced inside its own
+     * revision: the insertion keeps a placeholder of its own, no part of the term survives, and
+     * restore puts every part back into the revision it came from. MASK and TOKEN alike.
      */
-    @org.junit.jupiter.api.Test
-    void knownLossTermAcrossARevisionEdgeAcceptsTheInsertion() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"TOKEN", "MASK"})
+    void termAcrossARevisionEdgeStaysInsideEachRevision(String mode) throws Exception {
         Path source = dir.resolve("source.docx");
         Files.copy(Path.of("../fixtures/contracts/revision-roundtrip.docx"), source);
+        List<String[]> before = records(source);
         var redacted = service.processFile(source.toString(),
-                new SensitiveService.Options(List.of(), "TOKEN", List.of("应于三十日"), List.of(), PASSWORD));
-        String[] first = records(Path.of(redacted.path())).get(0);
-        assertEquals("ins|陆知微|", first[0] + "|" + first[3] + "|" + first[5], "insertion emptied by redaction");
+                new SensitiveService.Options(List.of(), mode, List.of("应于三十日"), List.of(), PASSWORD));
+        Path out = Path.of(redacted.path());
+        List<String[]> masked = records(out);
+        assertEquals(shape(before), shape(masked));
+        String first = masked.get(0)[5];
+        assertEquals("ins", masked.get(0)[0]);
+        assertFalse(first.isEmpty(), "the insertion keeps its own placeholder");
+        assertFalse(first.contains("三十日"), first);
+        String body = new String(part(out, "word/document.xml").getDocumentElement().getTextContent());
+        assertFalse(body.contains("应于"), "untracked part redacted");
+        assertFalse(body.contains("三十日"), "inserted part redacted");
+        if (mode.equals("MASK")) return;
         var restored = service.restoreFile(redacted.path(), redacted.recoveryKit(), PASSWORD);
-        String[] back = records(Path.of(restored.path())).get(0);
-        assertEquals("ins|陆知微|", back[0] + "|" + back[3] + "|" + back[5], "restore does not bring the insertion back");
+        assertEquals(List.of(), restored.unresolved());
+        assertEquals(text(before), text(records(Path.of(restored.path()))));
+        assertTrue(part(Path.of(restored.path()), "word/document.xml").getDocumentElement().getTextContent().contains("甲方应于三十日"));
     }
 
     private static List<String> shape(List<String[]> records) {

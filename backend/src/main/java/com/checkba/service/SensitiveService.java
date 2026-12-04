@@ -215,7 +215,7 @@ public class SensitiveService {
         SensitiveTextEngine engine = engine(options, text, mapping);
         Path dest = outputPath(source, ext, LangText.of("已脱敏", "Redacted"));
         try {
-            if (doc != null) { doc.transform(engine::edits); writeDocx(doc, dest, ext); }
+            if (doc != null) { doc.transform(engine::edits, engine::partReplacement); writeDocx(doc, dest, ext); }
             else if (ext.equals("pdf")) processPdf(source.toFile(), dest.toFile(), engine);
             else Files.writeString(dest, engine.apply(text), StandardCharsets.UTF_8);
             Map<String, Integer> counts = engine.counts();
