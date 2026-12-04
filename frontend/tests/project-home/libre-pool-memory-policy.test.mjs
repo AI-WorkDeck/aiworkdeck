@@ -41,11 +41,11 @@ function multiDoc(vm) {
   }
 }
 
-function warmupVm() {
+function warmupVm(total = 16 * GiB) {
   const pending = new Map()
   let seq = 0
   let now = 0
-  const vm = vmFor(16 * GiB, {
+  const vm = vmFor(total, {
     setTimeout(fn, ms) { const id = ++seq; pending.set(id, { fn, ms, due: now + ms }); return id },
     clearTimeout(id) { pending.delete(id) },
   })
@@ -406,29 +406,45 @@ test('failed eviction schedules a bounded retry that evicts once save succeeds (
 })
 
 
-test('one open document keeps no blank spare; a second document brings it back (dev-board#1939)', () => {
-  const { vm, pending, advance } = warmupVm()
+for (const total of [12 * GiB, 16 * GiB, 31.9 * GiB]) {
+  test(`below 32 GiB (${total / GiB} GiB) one open document keeps no blank spare; a second document brings it back (dev-board#1939)`, () => {
+    const { vm, pending, advance } = warmupVm(total)
+    vm.initLibreSpare()
+    const spare = vm.libreSpares[0]
+    add(vm, 'left', 1)
+    assert.equal(spare.file.id, 1, 'the first document adopts the warm spare')
+    vm.onLibreSpareReady(spare, { executeCommand() {} })
+    assert.equal(pending.size, 0, 'no replacement spare while only one document is open')
+    vm.initLibreSpare()
+    assert.equal(vm.libreSpares.length, 1)
+    add(vm, 'left', 2)
+    vm.onLibreReady({ executeCommand() {} }, 'left', 2)
+    advance(2000)
+    assert.equal(vm.libreSpares.filter(sp => !sp.file).length, 1, 'two documents: the spare is replenished')
+    vm.leftFiles = vm.leftFiles.filter(f => f.id !== 2)
+    vm.libreLruKeys = vm.libreLruKeys.filter(k => k !== 'left:2')
+    vm.isLibreKeyOpen = k => vm.libreLruKeys.includes(k)
+    vm.pruneClosedLibreSpares()
+    assert.deepEqual(vm.libreSpares.map(sp => sp.file && sp.file.id), [1], 'back to one document: the blank spare is dropped')
+  })
+}
+
+for (const total of [32 * GiB, 64 * GiB]) {
+  test(`32 GiB or more (${total / GiB} GiB): the spare is replenished in the background once the first document is ready and idle`, () => {
+  const { vm, pending, advance } = warmupVm(total)
   vm.initLibreSpare()
   const spare = vm.libreSpares[0]
   add(vm, 'left', 1)
-  assert.equal(spare.file.id, 1, 'the first document adopts the warm spare')
   vm.onLibreSpareReady(spare, { executeCommand() {} })
-  assert.equal(pending.size, 0, 'no replacement spare while only one document is open')
-  vm.initLibreSpare()
+  assert.equal(pending.size, 1, 'a delayed replacement is scheduled, not started at once')
   assert.equal(vm.libreSpares.length, 1)
-  add(vm, 'left', 2)
-  vm.onLibreReady({ executeCommand() {} }, 'left', 2)
   advance(2000)
-  assert.equal(vm.libreSpares.filter(sp => !sp.file).length, 1, 'two documents: the spare is replenished')
-  vm.leftFiles = vm.leftFiles.filter(f => f.id !== 2)
-  vm.libreLruKeys = vm.libreLruKeys.filter(k => k !== 'left:2')
-  vm.isLibreKeyOpen = k => vm.libreLruKeys.includes(k)
-  vm.pruneClosedLibreSpares()
-  assert.deepEqual(vm.libreSpares.map(sp => sp.file && sp.file.id), [1], 'back to one document: the blank spare is dropped')
+  assert.equal(vm.libreSpares.filter(sp => !sp.file).length, 1, 'one blank spare beside the single document')
 })
+}
 
-test('a first document opened in the right pane drops the blank left spare on any machine', () => {
-  const vm = vmFor(16 * GiB)
+test('below 32 GiB a first document opened in the right pane drops the blank left spare', () => {
+  const vm = vmFor(12 * GiB)
   vm.initLibreSpare()
   assert.equal(vm.libreSpares.length, 1)
   add(vm, 'right', 1)

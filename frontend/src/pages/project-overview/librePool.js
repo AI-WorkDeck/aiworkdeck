@@ -26,10 +26,12 @@ const LOW_MEMORY_INSTANCE_BUDGET = 2
 const LIBRE_SPARE_DELAY_MS = 2000
 // 备胎只在用户停手这么久后才启动（见 initLibreSpareWhenIdle）
 const LIBRE_SPARE_IDLE_MS = 2000
-// 只开着一份文档时不留备胎（dev-board#1939，bench-lowa.js 实测 r11/macOS）：一套空闲备胎约
-// 1.43 GB 工作集（整机 2.08 → 3.54 GB），它只换下一份文档少等约 0.9 s（冷启 + 首开 1.35 s
-// → 备胎上 0.44 s）。没有文档时照旧预热（首开最常见、收益最大）；用户开到第二份文档、
-// 表明在多文档工作时再补备胎。
+// 只开着一份文档时是否在旁边留备胎，按机器内存分（dev-board#1939）。一套空闲备胎约 1.4 GB
+// 工作集，换第二份文档冷开约 2.3 s → 0.6 s（真机实测）。物理内存 < 32 GiB（或未知）：一份
+// 文档时不留，开到第二份再补；≥ 32 GiB（1.4 GB 占比小，CEO 2026-12-04 定）：照旧在第一份文档就绪、用户停手后后台补（延迟 +
+// 空闲等待见 scheduleLibreSpare）。没有文档时各档都照旧预热（首开最常见）。≤ 8 GiB 另有更紧的
+// useConservativeLibrePool。
+const SPARE_BESIDE_ONE_DOC_MIN_BYTES = 32 * 1024 ** 3
 // 宿主页自己的输入（缩略图栏切页、工作表标签、面板）不经编辑器 iframe，单靠编辑器上报的
 // _lastInteractionAt 看不到：O8 实测在缩略图栏点到第 2 页时备胎照样启动。
 let lastHostInputAt = 0
@@ -44,6 +46,11 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 function useConservativeLibrePool() {
     const total = Number(host.systemMemory?.totalBytes)
     return !Number.isFinite(total) || total <= LOW_MEMORY_BYTES
+}
+
+function keepsSpareBesideOneDocument() {
+    const total = Number(host.systemMemory?.totalBytes)
+    return Number.isFinite(total) && total >= SPARE_BESIDE_ONE_DOC_MIN_BYTES
 }
 
 function wantsNativeDocx(file) {
@@ -174,7 +181,7 @@ export const librePoolMethods = {
             if (pane === 'left') this.maybeAdoptLibreSpare(file)
             this.touchLibreLru(pane, file.id, file.fileSize)
             // 右窗格不能过继左侧备胎；首份文档直接右开时也不能多留一套空白引擎。
-            if (useConservativeLibrePool() || this.libreDocumentInstanceCount() === 1) this.dropBlankLibreSpares()
+            if (useConservativeLibrePool() || this.singleDocumentWithoutSpare()) this.dropBlankLibreSpares()
         }
         this.syncLibreExecutor()
     },
@@ -192,7 +199,7 @@ export const librePoolMethods = {
         clearTimeout(this._libreSpareTimer)
         if (this.hasActiveNativeDocument()) return
         if (useConservativeLibrePool() && this.hasLibreDocumentInstance()) return
-        if (this.libreDocumentInstanceCount() === 1) return
+        if (this.singleDocumentWithoutSpare()) return
         this._libreSpareTimer = setTimeout(() => this.initLibreSpareWhenIdle(0), LIBRE_SPARE_DELAY_MS)
     },
     // 备胎启动会和前台文档争 CPU / 合成器：冷开大文档后马上打字时，首字要 1–1.8s 才上屏
@@ -212,7 +219,7 @@ export const librePoolMethods = {
         // 备胎是常驻的空白 LOWA 实例（数百 MB 内存），只在桌面壳里预热：
         // Web 态没有保活语境（页面刷新即丢），不值这个内存。
         if (!isDesktopHost() || (useConservativeLibrePool() && this.hasLibreDocumentInstance())) return
-        if (this.libreDocumentInstanceCount() === 1) return
+        if (this.singleDocumentWithoutSpare()) return
         if (this.hasActiveNativeDocument()) return
         if (this.libreSpares.some(sp => !sp.file && !sp.hidden)) return // 已有空闲备胎
         // 直接冷开也让前台文档先完成，避免 4 秒计时器同时启动第二套引擎。
@@ -239,6 +246,10 @@ export const librePoolMethods = {
             (f.id === activeId || this.libreLruKeys.includes(pane + ':' + f.id))).length
         return count('left', this.leftFiles, this.activeFileIdLeft) +
             (this.splitMode ? count('right', this.rightFiles, this.activeFileIdRight) : 0)
+    },
+    // 只开着一份文档、且这台机器不在它旁边留备胎（见 SPARE_BESIDE_ONE_DOC_MIN_BYTES）。
+    singleDocumentWithoutSpare() {
+        return !keepsSpareBesideOneDocument() && this.libreDocumentInstanceCount() === 1
     },
     // 卸掉空白备胎（不动过继的、三方合并借走的与隐藏实例）。
     dropBlankLibreSpares() {
@@ -415,7 +426,7 @@ export const librePoolMethods = {
     pruneClosedLibreSpares() {
         this.libreSpares = this.libreSpares.filter(sp => !sp.file || this.isLibreKeyOpen('left:' + sp.file.id))
         // 关到只剩一份文档：空白备胎不再值它的内存。全部关掉后恢复首开预热；4 秒期间又打开文档，init 会再次核验。
-        if (this.libreDocumentInstanceCount() === 1) this.dropBlankLibreSpares()
+        if (this.singleDocumentWithoutSpare()) this.dropBlankLibreSpares()
         else this.scheduleLibreSpare()
     },
     // fileSize 是"刚激活的这份文档"的体积（调用方 onActiveOfficeFileChanged 手头
