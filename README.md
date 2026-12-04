@@ -88,6 +88,14 @@ Two minutes, one task — 19 short episodes on the [website](https://www.aiworkd
 
 ## Try it
 
+**5-minute demo (no account, no model key).** One command starts the workbench with a fictional case: an AI redline you accept or reject, a citation that jumps to the source passage, and a Git merge of two versions of a contract. Needs only Docker ([walkthrough and screenshots](docs/demo.md)):
+
+```bash
+docker compose -f demo/compose.yml up --build    # then open http://localhost:8080
+```
+
+No Docker? `./demo/run.sh` does the same with JDK 21, Maven and Node 20+.
+
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://www.aiworkdeck.com/web?lang=en) · [website](https://www.aiworkdeck.com/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md).

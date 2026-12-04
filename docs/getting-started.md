@@ -9,6 +9,9 @@ This is the from-source path for contributors and self-hosters. If you only want
 
 ## Run it in 5 minutes / 5 分钟跑起来
 
+> **Fastest path: the [5-minute demo](demo.md).** `docker compose -f demo/compose.yml up --build` starts a seeded workbench (AI redline, evidence jump, Git merge) with no PostgreSQL, no account and no model key. The quickstart below is the developer stack with hot reload.
+
+
 You need **Docker**, **JDK 21**, **Maven 3**, and **Node.js 20+** (npm). No AI key, no account.
 
 ```bash

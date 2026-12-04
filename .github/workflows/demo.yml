@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# 5-minute demo gate: builds the demo image exactly as a new contributor would
+# (`docker compose -f demo/compose.yml up --build`), waits for health, then runs a headless Playwright
+# smoke of the three demo steps (AI redline accept/reject, evidence jump, Git merge of two versions).
+# Screenshots, timings.json and the container log are uploaded; cold-path timings go to the job summary.
+name: Demo
+on:
+  pull_request:
+    paths:
+      - 'demo/**'
+      - 'fixtures/evidence-demo-1076/**'
+      - '.github/workflows/demo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  demo:
+    name: Demo image + smoke (headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start the demo (cold, no layer cache)
+        id: up
+        run: |
+          s=$(date +%s)
+          docker compose -f demo/compose.yml up -d --build
+          echo "build_s=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
+
+      - name: Wait until the demo is healthy
+        id: health
+        run: |
+          s=$(date +%s)
+          for i in $(seq 1 180); do
+            if curl -sf http://127.0.0.1:8080/healthz >/dev/null; then break; fi
+            if [ "$i" = 180 ]; then docker compose -f demo/compose.yml logs --tail=200; echo "demo not healthy after 6 min"; exit 1; fi
+            sleep 2
+          done
+          echo "healthy_s=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Playwright
+        working-directory: demo/smoke
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Smoke test the three demo steps
+        id: smoke
+        working-directory: demo/smoke
+        env:
+          DEMO_URL: http://localhost:8080
+          SMOKE_OUT: ${{ runner.temp }}/demo-smoke
+        run: |
+          s=$(date +%s)
+          node smoke.mjs
+          echo "smoke_s=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
+
+      - name: Timing summary
+        if: always()
+        run: |
+          {
+            echo "### 5-minute demo, cold path on a GitHub-hosted runner"
+            echo "| Phase | Seconds |"
+            echo "|---|---|"
+            echo "| \`docker compose up --build\` (image build, no cache) | ${{ steps.up.outputs.build_s }} |"
+            echo "| backend start + seed until \`/healthz\` | ${{ steps.health.outputs.healthy_s }} |"
+            echo "| headless smoke of the 3 steps | ${{ steps.smoke.outputs.smoke_s }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Container log
+        if: always()
+        run: docker compose -f demo/compose.yml logs --no-color > "$RUNNER_TEMP/demo-container.log" 2>&1 || true
+
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-smoke
+          path: |
+            ${{ runner.temp }}/demo-smoke
+            ${{ runner.temp }}/demo-container.log
+          if-no-files-found: warn
