@@ -61,7 +61,7 @@ function probeWebEditor() {
 // 探不到就返回 available:false，调用点退回「下载后用其他程序打开」——挂一个永远
 // 转圈的 iframe 比说清楚"这里没有编辑器"糟糕得多。
 const WEB_DRAWIO_BASE = '/drawio/'
-const WEB_DRAWIO_QUERY = 'embed=1&proto=json&stealth=1&spin=1&lang=zh&ui=min&noSaveBtn=0&saveAndExit=0'
+const WEB_DRAWIO_QUERY = 'embed=1&proto=json&stealth=1&spin=1&lang=zh&ui=min&noSaveBtn=0&saveAndExit=0&noExitBtn=1'
 
 let webDrawioProbe = null
 function probeWebDrawio() {

@@ -355,7 +355,11 @@ export default {
         const svg = this.decodeSvg(dataUri)
         const res = await saveDrawioDiagram(this.projectId, this.file.id, { xml, svg })
         this.xml = xml
-        if (this.changeSeq === changeSeq) this.dirty = false
+        // 同步告诉 draw.io 已存盘，否则它仍认为有未保存修改，「已保存」之后还会警告修改将丢失
+        if (this.changeSeq === changeSeq) {
+          this.dirty = false
+          this.post({ action: 'status', modified: false })
+        }
         this.savedTip = this.$t('editor.drawio.saved')
         // 同一张图的 .svg / .png 被一起改了，已打开的标签要重拉。
         // 图廊刷新缩略图；当前画布已经是保存的内容，不重新加载。
