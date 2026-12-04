@@ -33,10 +33,14 @@ class VaultSyncEngineTest {
         final VaultSyncEngine engine;
 
         Member(String name, boolean admin) throws IOException {
+            this(name, admin, CLOCK);
+        }
+
+        Member(String name, boolean admin, Clock clock) throws IOException {
             root = Files.createDirectories(tmp.resolve(name)).toRealPath();
             api = server.client(name, admin);
             VaultSyncState state = VaultSyncState.load(tmp.resolve("state-" + name), FakeVaultServer.VAULT, root.toString(), name);
-            engine = new VaultSyncEngine(api, FakeVaultServer.VAULT, root, state, admin, CLOCK);
+            engine = new VaultSyncEngine(api, FakeVaultServer.VAULT, root, state, admin, clock);
         }
 
         void write(String p, String text) throws IOException {
@@ -62,6 +66,80 @@ class VaultSyncEngineTest {
                         .filter(p -> !p.startsWith(".")).sorted().toList();
             }
         }
+    }
+
+    /** 可拨的时钟：验证失败文件的退避重试。 */
+    static final class MutableClock extends Clock {
+        Instant now = Instant.parse("2026-12-01T07:30:00Z");
+
+        @Override public ZoneId getZone() { return ZoneId.of("UTC"); }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return now; }
+    }
+
+    @Test
+    void oneFileThatFailsToDownloadDoesNotHoldUpTheRound() throws Exception {
+        Member b = new Member("b", false);
+        b.write("Good.md", "good\n");
+        b.write("Bad.md", "bad\n");
+        b.write("Later.md", "later\n");
+        b.sync();
+
+        MutableClock clock = new MutableClock();
+        Member a = new Member("a", false, clock);
+        a.write("Mine.md", "mine\n");
+        a.api.rawFailure = r -> r.path().equals("Bad.md") ? new VaultSyncApi.ApiException(500, "blob_missing", null, null) : null;
+        // 首次同步：Bad.md 拉不下来，其余照常拉、本地新笔记照常推，失败如实报出
+        VaultSyncEngine.Report r = a.sync();
+        assertFalse(r.offline());
+        assertEquals(List.of("Good.md", "Later.md", "Mine.md"), a.files());
+        assertEquals("mine\n", server.content("Mine.md"));
+        assertEquals(List.of(new VaultSyncEngine.Problem("Bad.md", "download_failed")), r.problems());
+
+        // 之后的增量拉取同理：只有这个文件的请求失败（单个 5xx 记为离线）也不挡后面的文件
+        b.write("Bad2.md", "bad2\n");
+        b.write("Good2.md", "good2\n");
+        b.sync();
+        a.api.rawFailure = x -> x.path().equals("Bad2.md") ? new VaultSyncApi.OfflineException("502 on this blob") : null;
+        r = a.sync();
+        assertFalse(r.offline());
+        assertEquals("good2\n", a.read("Good2.md"));
+        assertNull(a.read("Bad2.md"));
+        assertEquals(List.of("Bad.md", "Bad2.md"), r.problems().stream().map(VaultSyncEngine.Problem::path).sorted().toList());
+
+        // 退避期内不重试，但失败一直显示
+        a.api.rawCalls.clear();
+        r = a.sync();
+        assertFalse(a.api.rawCalls.contains("Bad.md"));
+        assertEquals(2, r.problems().size());
+
+        // 到点重试，恢复后补齐、问题清空
+        a.api.rawFailure = null;
+        clock.now = clock.now.plusSeconds(3600);
+        r = a.sync();
+        assertEquals("bad\n", a.read("Bad.md"));
+        assertEquals("bad2\n", a.read("Bad2.md"));
+        assertEquals(List.of(), r.problems());
+        assertTrue(a.engine.state().data().retry.isEmpty());
+    }
+
+    @Test
+    void reallyOfflineStillStopsTheRound() throws Exception {
+        Member b = new Member("b", false);
+        b.write("One.md", "1\n");
+        b.write("Two.md", "2\n");
+        b.sync();
+        Member a = new Member("a", false);
+        a.sync();
+        b.write("One.md", "1b\n");
+        b.write("Two.md", "2b\n");
+        b.sync();
+        a.api.rawFailure = x -> new VaultSyncApi.OfflineException("offline");
+        assertTrue(a.sync().offline());
+        a.api.rawFailure = null;
+        a.sync();
+        assertEquals("1b\n", a.read("One.md"));
+        assertEquals("2b\n", a.read("Two.md"));
     }
 
     @Test

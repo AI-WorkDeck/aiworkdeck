@@ -25,7 +25,9 @@ import java.util.UUID;
  *   <li>{@code files}：本地路径 → 上次同步时的文件记录（服务器 fileId、修订号、内容哈希、服务器上的路径）。
  *       本地路径 ≠ serverPath 表示本地改名还没推上去。</li>
  *   <li>{@code idempotency}：每个待发写操作的签名 → Idempotency-Key。发出前先落盘，重试（包括重启后）复用同一个键。</li>
- *   <li>{@code bases/<hash>}：已同步的 Markdown 正文，作三方合并的公共祖先。</li>
+ *   <li>{@code retry}：拉取时下载/写入失败的远端修订（fileId → 修订、次数、下次重试时间），按退避重试，不挡整轮。</li>
+ *   <li>{@code bases/<hash>}：已同步的 Markdown 正文，作三方合并的公共祖先。是团队笔记的明文副本：
+ *       退出登录、换账户时删掉（{@link #clearBases}）。</li>
  * </ul>
  */
 public final class VaultSyncState {
@@ -39,6 +41,10 @@ public final class VaultSyncState {
         }
     }
 
+    /** 一个拉取失败、等待重试的远端修订。 */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Retry(VaultSyncApi.Rev rev, int attempts, long nextAt) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Data {
         public String vaultId;
@@ -49,6 +55,7 @@ public final class VaultSyncState {
         public boolean paused;
         public Map<String, Entry> files = new LinkedHashMap<>();
         public Map<String, String> idempotency = new LinkedHashMap<>();
+        public Map<String, Retry> retry = new LinkedHashMap<>();
     }
 
     private final Path dir;
@@ -81,7 +88,11 @@ public final class VaultSyncState {
             d.root = root;
             d.account = String.valueOf(account);
             d.paused = paused;
+            // 旧记录作废（换了账户、位置或 vault）：上一个身份留下的明文合并基底一并删掉
+            clearBases(dir);
         }
+        if (d.retry == null) d.retry = new LinkedHashMap<>();
+        d.retry.values().removeIf(r -> r == null || r.rev() == null || r.rev().fileId() == null);
         // 防御：缺字段的记录（旧版本/损坏）丢掉——下一轮按「本地有、记录无」重新认领，不丢文件
         d.files.values().removeIf(e -> e == null || e.fileId() == null || e.hash() == null || e.serverPath() == null);
         return new VaultSyncState(dir, d);
@@ -140,6 +151,17 @@ public final class VaultSyncState {
         Path tmp = dir.resolve("state.json.tmp");
         MAPPER.writeValue(tmp.toFile(), data);
         Files.move(tmp, dir.resolve("state.json"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** 删掉 dir（一个 vault 的同步目录）里的全部合并基底。vault 文件夹本身不动。 */
+    public static void clearBases(Path dir) {
+        try (var s = Files.list(dir.resolve("bases"))) {
+            s.forEach(p -> {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) { }
+            });
+        } catch (IOException ignored) {
+            // 没有 bases 目录：无事可做
+        }
     }
 
     /** 删掉不再被任何记录引用的合并基底。 */

@@ -34,6 +34,8 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - **不碰 Obsidian 配置**：`.obsidian/`、`.trash/`、`.git/` 及任何 `.` 开头条目不列出、不读写、不触发事件；自身临时文件也以 `.` 开头。
 - **文件名**：拒绝 `# ^ [ ] |`（会打断 Obsidian 链接）；自动命名（存入知识库）把它们换成空格，重名加「 1」「 2」。
 - **链接**：正文与 front-matter 属性里的都算（Obsidian 1.4+ properties），围栏/缩进代码块/行内代码里的不算；表格里的 `[[A\\|别名]]` 改写时保留转义竖线。键一律 NFC。
+- **文件夹大小写**：写入/新建/读取/改名目标的上级文件夹一律换成磁盘上已有文件夹的真实大小写（`realFolderCase`；`[[notes/y]]` 而文件夹叫 `Notes/` → `Notes/y.md`），大小写敏感与不敏感的卷结果一致，索引里不会出现监听补登的第二条（幽灵条目）。
+- **改位置先落盘**：设置里的 `VaultLocationSetting` 经注入的 `flushVaultEditor`（`vaultTab.js`）先存打开的笔记，存不进去就不改位置并提示（同 dev-board#576 切身份先落盘）。
 - **链接解析**（对齐 Obsidian）：大小写不敏感；无扩展名补 `.md`；含 `/` 按路径后缀；多处同名依次取 根相对路径完全一致 → 与源同文件夹 → 层级最浅 → 字典序。生成链接用最短唯一形式。
 - **监听**：`io.methvin` DirectoryWatcher + `FileHasher.LAST_MODIFIED_TIME`（不读穿 iCloud 占位文件，同 `LocalRootWatchService`），300 ms 防抖，按路径增量更新索引；OVERFLOW 全量重建。vault 首次被访问时才打开（不在启动时为没用过的人建文件夹）。
 - 无 AI 工具（A3）。
@@ -43,11 +45,12 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 | 文件 | 作用 |
 |---|---|
 | `service/vault/sync/VaultSyncApi.java` / `HttpVaultSyncApi.java` | 官网 `/api/account/vault/*`（协议见官网仓 `docs/vault-sync.md`，protocol 1）。复用账户连接（官网地址 + awdk_ Key），HTTP/1.1；网络失败/5xx/429 = 离线。**写操作回包是 `{revision, unchanged}`**（`written()`），不是裸修订 |
-| `sync/VaultSyncEngine.java` | 一轮：首次同步（tree 对齐，两边不同 → 本地另存冲突副本）→ 识别本地改名 → 拉（changes 游标）→ 推（改名/更新/新建/删除，各带 baseRevision 与持久化幂等键）。409 → Markdown 三方合并（JGit，同一处冲突则保留对方 + 本地冲突副本）/ 二进制冲突副本；423 → problems；删 vs 改保留改；锁定文件夹里本地删的文件取回 |
-| `sync/VaultSyncState.java` | `<user.home>/.aiworkdeck/vault-sync/<sha(vaultId)[0:16]>/state.json` + `bases/<hash>`（合并基底）。vault 位置或账户变了就重新首次同步（不丢文件） |
+| `sync/VaultSyncEngine.java` | 一轮：首次同步（tree 对齐，两边不同 → 本地另存冲突副本）→ 识别本地改名 → 拉（changes 游标）→ 推（改名/更新/新建/删除，各带 baseRevision 与持久化幂等键）。单个文件拉取失败（服务器拒绝、本地写不进、只有它的请求离线）→ 记进 `retry` 退避重试（30 s 起翻倍，封顶 30 min），problems 报 `download_failed`，本轮继续；连着两个文件都离线才算真离线。409 → Markdown 三方合并（JGit，同一处冲突则保留对方 + 本地冲突副本）/ 二进制冲突副本；423 → problems；删 vs 改保留改；锁定文件夹里本地删的文件取回 |
+| `sync/VaultSyncState.java` | `<user.home>/.aiworkdeck/vault-sync/<sha(vaultId)[0:16]>/state.json` + `bases/<hash>`（合并基底 = 团队笔记明文）。vault 位置或账户变了就重新首次同步（不丢文件）并删掉旧基底；`retry` = 拉取失败待重试的修订 |
 | `sync/VaultSyncService.java` | 只同步 `team:<id>`（= 服务器 vaultId）；本地变化防抖 2 s、每 30 s 拉一次、手动「立即同步」；暂停写进状态；退出登录 = 立刻 `signed_out`、本地文件保留；账户站点没有同步接口（`vaults` 回 404/405/501，官网未部署时）= `unavailable`，界面同个人 vault 显示「仅存于本机」、隐藏同步控件，只记一行日志、30 分钟后（或手动同步、换账户）再探；把「对我只读」交给 `VaultService.setLockGuard`（写接口回 `folder_locked`，笔记 `readOnlyReason=folder_locked`） |
 | `sync/VaultMemoryGateway.java` | `@Primary` 的 `MemoryOrganizationGateway`：团队 vault 已在本机完成首次同步时，团队记忆 = `<vault>/AI Memory/`（本地读写、由同步推送）；律所记忆与未同步时走官网记忆接口 |
 | REST | `/api/vault/sync/{status,now,pause,history,revert,lock}` |
+| 隐私 | 断开账户（`AccountSwitchCleanup.afterDisconnect`）与下一轮发现未登录（登录过期）都调 `VaultSyncService.clearMergeBases()` 删掉所有合并基底；vault 文件与同步记录保留 |
 | 前端 | `VaultWorkspace` 同步状态行（暂停/立即同步）、冲突与问题列表、锁图标与管理员锁定开关、「历史」页签（恢复到此版本）；纯函数 `components/vault/vaultSync.js` |
 
 地雷：

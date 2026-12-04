@@ -384,10 +384,10 @@ export default {
           if (this.isNote(r.path)) this.openNote(r.path)
           return
         }
-        const rel = noteFileName(target)
-        await createVaultEntry(rel, { content: '' })
+        // 打开后端回的真实路径：[[notes/y]] 而文件夹叫 Notes/ 时，笔记建在 Notes/y.md
+        const created = await createVaultEntry(noteFileName(target), { content: '' })
         await this.refreshTree()
-        this.openNote(rel)
+        this.openNote((created && created.path) || noteFileName(target))
       } catch (e) {
         this.toast(e)
       }
@@ -423,7 +423,7 @@ export default {
       try { this.syncStatus = { conflicts: [], problems: [], locks: [], ...(await setVaultSyncPaused(!this.syncStatus.paused)) } } catch (e) { this.toast(e) }
     },
     problemKey(reason) {
-      const keys = { folder_locked: 'vault.problemLocked', file_too_large: 'vault.problemTooLarge', invalid_name: 'vault.problemInvalidName', quota_exceeded: 'vault.problemQuota' }
+      const keys = { folder_locked: 'vault.problemLocked', file_too_large: 'vault.problemTooLarge', invalid_name: 'vault.problemInvalidName', quota_exceeded: 'vault.problemQuota', download_failed: 'vault.problemDownload' }
       return keys[reason] || 'vault.problemOther'
     },
     rowLocked(row) {

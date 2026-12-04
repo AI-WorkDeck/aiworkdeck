@@ -178,6 +178,45 @@ class VaultSyncServiceTest {
         assertEquals(List.of("After.md", "Kept.md"), server.livePaths());
     }
 
+    /** 本机所有团队 vault 的合并基底文件（团队笔记的明文副本）。 */
+    private List<Path> mergeBases() throws Exception {
+        Path home = tmp.resolve("home/.aiworkdeck/vault-sync");
+        if (!Files.isDirectory(home)) return List.of();
+        try (var s = Files.walk(home)) {
+            return s.filter(Files::isRegularFile).filter(p -> p.getParent().getFileName().toString().equals("bases")).toList();
+        }
+    }
+
+    @Test
+    void signOutDeletesThePlaintextMergeBases() throws Exception {
+        sync.setApiForTest(server.client("me", false));
+        vault.create("Client memo.md", "privileged text\n", false);
+        sync.syncNow();
+        assertFalse(mergeBases().isEmpty(), "a synced note leaves a merge base");
+        // 断开账户（AccountSwitchCleanup.afterDisconnect 调这里）：当场删掉
+        sync.clearMergeBases();
+        assertEquals(List.of(), mergeBases());
+        // 登录过期等不经断开账户的退出：下一轮发现未登录同样删掉
+        vault.create("Second memo.md", "more privileged text\n", false);
+        sync.syncNow();
+        assertFalse(mergeBases().isEmpty());
+        sync.signedOutForTest = true;
+        sync.syncNow();
+        assertEquals(List.of(), mergeBases());
+        // 本地笔记不动
+        assertEquals("privileged text\n", Files.readString(vault.root().resolve("Client memo.md")));
+    }
+
+    @Test
+    void switchingAccountsDropsTheOldAccountsMergeBases() throws Exception {
+        Path dir = tmp.resolve("state");
+        VaultSyncState st = VaultSyncState.load(dir, FakeVaultServer.VAULT, "/v", "account-a");
+        st.putBase("a".repeat(64), "account A's note");
+        st.save();
+        assertEquals("account A's note", VaultSyncState.load(dir, FakeVaultServer.VAULT, "/v", "account-a").base("a".repeat(64)));
+        assertNull(VaultSyncState.load(dir, FakeVaultServer.VAULT, "/v", "account-b").base("a".repeat(64)));
+    }
+
     @Test
     void personalVaultIsNeverSynced() throws Exception {
         store.put("vault.scope", "personal\n");

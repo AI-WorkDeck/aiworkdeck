@@ -260,6 +260,29 @@ class VaultServiceTest {
     }
 
     @Test
+    void folderCaseMismatchUsesTheRealFolderAndLeavesNoGhostEntry() throws Exception {
+        Path r = root();
+        Files.createDirectories(r.resolve("Notes"));
+        Files.writeString(r.resolve("Notes/x.md"), "x");
+        service.setLocation(r.toString(), true);
+        // 点开悬空链接 [[notes/y]]：两种卷上都建进已有的 Notes/，索引里只记真名
+        assertEquals("Notes/y.md", service.create("notes/y.md", "y", false).path());
+        assertTrue(Files.isRegularFile(r.resolve("Notes/y.md")));
+        try (var s = Files.list(r)) {
+            assertEquals(List.of("Notes"), s.map(p -> p.getFileName().toString()).filter(n -> !n.startsWith(".")).toList());
+        }
+        // 经 PUT 新建、读取、改名目标同理
+        service.write("NOTES/z.md", "z", null);
+        assertEquals("Notes/z.md", service.read("notes/z.md").path());
+        assertEquals("Notes/w.md", service.rename("Notes/z.md", "notes/w.md", true).path());
+        assertEquals(List.of("Notes/w.md", "Notes/x.md", "Notes/y.md"),
+                service.suggest("", 50).stream().map(VaultService.Suggestion::path).sorted().toList());
+        // 删掉后不留幽灵条目：链接重新变成未解析
+        service.delete("Notes/y.md");
+        assertNull(service.resolve("notes/y", "Index.md"));
+    }
+
+    @Test
     void writeRefusesNonMarkdownAndCreateRefusesExisting() throws Exception {
         root();
         service.create("a.md", "", false);

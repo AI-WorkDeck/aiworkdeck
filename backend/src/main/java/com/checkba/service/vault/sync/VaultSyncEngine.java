@@ -41,6 +41,8 @@ import java.util.regex.Pattern;
  * 本地删除一律移进 vault 的 {@code .trash/}。
  *
  * <p>离线时（{@link VaultSyncApi.OfflineException}）本轮停下，本地改动就是磁盘与记录之差，下一轮自然补推。
+ * 单个文件拉不下来（服务器拒绝、本地写不进、只有它的请求失败）不挡整轮：记进 {@code retry} 按退避重试，
+ * 报为 problems 里的 {@code download_failed}，其余文件照常拉、本地改动照常推。
  * 非线程安全：由 {@link VaultSyncService} 串行调用。
  */
 public final class VaultSyncEngine {
@@ -48,6 +50,9 @@ public final class VaultSyncEngine {
     static final long MAX_TEXT_BYTES = 2L * 1024 * 1024;
     static final long MAX_BINARY_BYTES = 50L * 1024 * 1024;
     static final int PAGE = 500;
+    /** 拉取失败的文件第 n 次重试前等 RETRY_BASE·2^(n-1)，最多 RETRY_MAX。 */
+    static final long RETRY_BASE_MILLIS = 30_000;
+    static final long RETRY_MAX_MILLIS = 30 * 60_000;
     private static final Pattern BAD_CHARS = Pattern.compile("[\\\\:*?\"<>|#^\\[\\]\\p{Cntrl}]");
     private static final Pattern DEVICE = Pattern.compile("(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?$");
     private static final DateTimeFormatter COPY_STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm");
@@ -69,6 +74,8 @@ public final class VaultSyncEngine {
     private int pushed;
     private final List<String> conflicts = new ArrayList<>();
     private final Map<String, Problem> problems = new LinkedHashMap<>();
+    /** 上一个文件的拉取刚因「离线」失败：再来一个就是真离线，本轮停下。 */
+    private boolean lastApplyOffline;
 
     public VaultSyncEngine(VaultSyncApi api, String vaultId, Path rootReal, VaultSyncState state, boolean admin, Clock clock) {
         this.api = api;
@@ -112,6 +119,7 @@ public final class VaultSyncEngine {
         pushed = 0;
         conflicts.clear();
         problems.clear();
+        lastApplyOffline = false;
         boolean offline = false;
         try {
             if (!state.data().initialized) initialSync();
@@ -146,7 +154,7 @@ public final class VaultSyncEngine {
         while (true) {
             VaultSyncApi.TreePage page = api.tree(vaultId, after, 1000);
             if (cursor < 0) cursor = page.cursor();
-            for (VaultSyncApi.Rev r : page.files()) applyRemote(r);
+            for (VaultSyncApi.Rev r : page.files()) applyIsolated(r);
             if (!page.hasMore()) break;
             after = page.next();
         }
@@ -170,9 +178,45 @@ public final class VaultSyncEngine {
             since = page.cursor();
             if (!page.hasMore()) break;
         }
-        for (VaultSyncApi.Rev r : latest.values()) applyRemote(r);
+        // 先补上回拉失败、已到重试时间的文件；同一文件又有了新修订的，由新修订代替
+        long now = clock.millis();
+        for (VaultSyncState.Retry t : new ArrayList<>(state.data().retry.values())) {
+            if (latest.containsKey(t.rev().fileId())) continue;
+            if (t.nextAt() <= now) applyIsolated(t.rev());
+            else problems.put(t.rev().path(), new Problem(t.rev().path(), "download_failed"));
+        }
+        for (VaultSyncApi.Rev r : latest.values()) applyIsolated(r);
         state.data().cursor = since;
         state.save();
+    }
+
+    /**
+     * 套用一个远端修订；失败只记这一个文件（retry + problems），不中断本轮。
+     * 连着两个文件都「离线」才算真断网，照旧抛出让本轮停下。
+     */
+    private void applyIsolated(VaultSyncApi.Rev r) throws IOException {
+        VaultSyncState.Retry prior = state.data().retry.remove(r.fileId());
+        try {
+            applyRemote(r);
+            lastApplyOffline = false;
+        } catch (VaultSyncApi.OfflineException ex) {
+            if (lastApplyOffline) {
+                if (prior != null) state.data().retry.put(r.fileId(), prior);
+                throw ex;
+            }
+            lastApplyOffline = true;
+            retryLater(r, prior);
+        } catch (VaultSyncApi.ApiException | IOException ex) {
+            lastApplyOffline = false;
+            retryLater(r, prior);
+        }
+    }
+
+    private void retryLater(VaultSyncApi.Rev r, VaultSyncState.Retry prior) {
+        int attempts = prior == null ? 1 : prior.attempts() + 1;
+        long delay = Math.min(RETRY_MAX_MILLIS, RETRY_BASE_MILLIS << Math.min(attempts - 1, 16));
+        state.data().retry.put(r.fileId(), new VaultSyncState.Retry(r.withContent(null), attempts, clock.millis() + delay));
+        problems.put(r.path(), new Problem(r.path(), "download_failed"));
     }
 
     void applyRemote(VaultSyncApi.Rev r) throws IOException {
