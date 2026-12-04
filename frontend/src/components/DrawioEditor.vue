@@ -306,32 +306,34 @@ export default {
         const reqId = msg.message && msg.message.requestId
         // 带 requestId 的回包只认当前这次请求；没带的（旧构建不回显）沿用老行为
         if (this.pendingExport && (reqId == null || reqId === this.pendingExport.id)) {
-          this.pendingExport.resolve(msg.data || '')
+          this.pendingExport.resolve(msg.data || '', msg.xml || '')
           this.pendingExport = null
         }
         return
       }
     },
 
-    // 向编辑器要一份 SVG。拿不到就返回空——保存不该因为导出这一步失败而整个失败，
-    // 后端收到空 svg 会只写 .drawio、不动 .svg/.png。
-    exportSvg(xml) {
+    // 向编辑器要一份当前图的 SVG（连同导出时的 xml 快照）。拿不到就返回空——保存不该因为
+    // 导出这一步失败而整个失败，后端收到空 svg 会只写 .drawio、不动 .svg/.png。
+    // 不传 xml：draw.io 收到带 xml 的 export 会先 setFileData() 重载整张图，
+    // 缩放跳回「适应页面」、撤销历史清空——律师点完保存画布就变了（KW r5b Windows 实测）。
+    exportSvg() {
       return new Promise((resolve) => {
         const id = ++this.exportSeq
         const timer = setTimeout(() => {
           if (this.pendingExport && this.pendingExport.id === id) {
             this.pendingExport = null
-            resolve('')
+            resolve({ data: '', xml: '' })
           }
         }, 8000)
         this.pendingExport = {
           id,
-          resolve: (data) => {
+          resolve: (data, xml) => {
             clearTimeout(timer)
-            resolve(data)
+            resolve({ data, xml })
           }
         }
-        this.post({ action: 'export', format: 'svg', xml, requestId: id })
+        this.post({ action: 'export', format: 'svg', requestId: id })
       })
     },
 
@@ -346,13 +348,15 @@ export default {
       if (this.restylePending) return Promise.resolve()
       return this._persistQueue(() => this.persistNow(xml))
     },
-    async persistNow(xml) {
-      if (!xml) return
+    async persistNow(eventXml) {
+      if (!eventXml) return
       this.savedTip = this.$t('editor.drawio.saving')
       const changeSeq = this.changeSeq
       try {
-        const dataUri = await this.exportSvg(xml)
-        const svg = this.decodeSvg(dataUri)
+        // .drawio 与 .svg 取自同一次导出的快照；导出失败时退回 save 事件带来的 xml
+        const exported = await this.exportSvg()
+        const svg = this.decodeSvg(exported.data)
+        const xml = (exported.data && exported.xml) || eventXml
         const res = await saveDrawioDiagram(this.projectId, this.file.id, { xml, svg })
         this.xml = xml
         // 同步告诉 draw.io 已存盘，否则它仍认为有未保存修改，「已保存」之后还会警告修改将丢失
