@@ -220,8 +220,20 @@ function prune(libDir, service) {
   for (const rel of PRUNE_BY_SERVICE[service] || []) rmIfExists(path.join(libDir, rel))
 }
 
+// Clean Enterprise Build（dev-board#1941）：AWD_BUILD_PROFILE=clean 时不烙第三方 AGPL/GPL 服务。
+// 清单与 main/services/build-profile.js 同源（tests/build-profile.test.js 守着与 legal/licence-policy.json 一致）。
+function assertServiceIncluded(service, env = process.env) {
+  const { CLEAN_EXCLUDED_SERVICES } = require('../main/services/build-profile')
+  if (String(env.AWD_BUILD_PROFILE || '').trim().toLowerCase() === 'clean' && CLEAN_EXCLUDED_SERVICES.includes(service)) {
+    throw new Error(`${service} is not part of the clean build profile (AWD_BUILD_PROFILE=clean)`)
+  }
+}
+
 function main() {
   const args = parseArgs()
+  if (args.service) {
+    try { assertServiceIncluded(args.service) } catch (e) { console.error(e.message); process.exit(1) }
+  }
   const outDir = path.resolve(args.out)
   // 只烙 CPython 运行时、不装任何服务依赖：安装包只需要解释器（litviz 与四个
   // runtime pack 共用它），四个服务的 lib/app 由 pack-release.yml 打进各自的 native pack。
@@ -249,4 +261,4 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune }
+module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune, assertServiceIncluded }

@@ -20,7 +20,12 @@ import java.util.Set;
 public final class OptionalComponents {
 
     /** 一个可选组件：pack、它带起来的服务、配套模型（可空）与解锁的功能文案键。 */
-    public record Entry(String packId, String service, String modelId, long modelBytes, List<String> featureKeys) {}
+    public record Entry(String packId, String service, String modelId, long modelBytes, List<String> featureKeys) {
+        /** 当前构建档位不含这个组件（clean 档位拿掉 pptx-service / kokoro-service）。 */
+        public boolean excluded() {
+            return BuildProfile.excludes(service);
+        }
+    }
 
     public static final List<Entry> ALL = List.of(
             new Entry("pptx-runtime", "pptx-service", null, 0L,
@@ -34,6 +39,32 @@ public final class OptionalComponents {
 
     public static final Set<String> PACK_IDS =
             Set.copyOf(new LinkedHashSet<>(ALL.stream().map(Entry::packId).toList()));
+
+    /** 当前档位提供的组件（面板与组件管理页只列这些）。 */
+    public static List<Entry> available() {
+        return ALL.stream().filter(e -> !e.excluded()).toList();
+    }
+
+    /** 当前档位拿掉的组件。 */
+    public static List<Entry> excludedInThisBuild() {
+        return ALL.stream().filter(Entry::excluded).toList();
+    }
+
+    /** 这个 pack 属于当前档位拿掉的组件：不下载、不安装、不升级。 */
+    public static boolean isExcludedPack(String packId) {
+        Entry e = byPackId(packId);
+        return e != null && e.excluded();
+    }
+
+    /** 给 AI 的统一说明：本版本不含该功能，没有可下载的组件，也不要换别的方式硬做。 */
+    public static String notIncludedText(String zhFeature, String enFeature) {
+        return com.checkba.service.LangText.of(
+                "「" + zhFeature + "」不包含在本版本（企业洁净版）中，本机没有这个组件，也没有可下载的安装包。"
+                        + "请如实告诉用户这一功能在本版本不可用；不要重试，也不要换别的方式硬做。其余功能不受影响。",
+                "\"" + enFeature + "\" is not included in this edition (the Clean Enterprise Build), so this component is not "
+                        + "installed and there is nothing to download. Tell the user plainly that this feature is not available "
+                        + "in this edition; do not retry and do not work around it another way. Everything else is unaffected.");
+    }
 
     public static boolean isOptionalRuntime(String packId) {
         return packId != null && PACK_IDS.contains(packId);

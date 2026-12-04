@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.service.pack.OptionalComponents;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -90,6 +91,8 @@ public class PptxServiceClient {
      * 健康检查
      */
     public boolean isHealthy() {
+        // 企业洁净版不含 pptx-service：不去探测端口（开发态默认 5001），一律视为不可用
+        if (OptionalComponents.byService("pptx-service").excluded()) return false;
         try {
             HttpResponse resp = HttpRequest.get(baseUrl + "/health")
                     .timeout(5000)

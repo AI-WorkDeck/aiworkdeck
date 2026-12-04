@@ -71,6 +71,8 @@ public class TtsService {
 
     // settings（系统管理可改）> env/yml 默认
     private String localBaseUrl() {
+        // 企业洁净版不含 kokoro-service（GPL 依赖）：不读任何配置，一律当作没有语音组件
+        if (com.checkba.service.pack.BuildProfile.excludes("kokoro-service")) return "";
         return systemSettingService.get("external.tts.localBaseUrl", defaultLocalBaseUrl);
     }
 
@@ -130,6 +132,11 @@ public class TtsService {
      *             免得存量客户端的请求体反序列化炸掉，但不再往下传。
      */
     public File generateAudio(String text, String voiceId, String rate) {
+        if (com.checkba.service.pack.BuildProfile.excludes("kokoro-service")) {
+            throw new FeatureNotConfiguredException("tts",
+                    LangText.of("语音合成不包含在本版本（企业洁净版）中，没有可下载的语音组件。",
+                            "Speech synthesis is not included in this edition (Clean Enterprise Build); there is no speech component to download."));
+        }
         String base = localBaseUrl();
         if (base == null || base.isBlank()) {
             throw new FeatureNotConfiguredException("tts",
