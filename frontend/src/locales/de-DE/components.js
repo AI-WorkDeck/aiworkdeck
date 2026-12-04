@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Bereits installiert: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Komponenten",
+  "notIncludedState": "In dieser Edition nicht enthalten",
+  "notIncludedNote": "Diese Edition enthält diese Komponente nicht, daher ist hier nicht verfügbar, was sie bereitstellt ({unlocks}). Alles andere funktioniert weiter.",
   "promptWithModel": "{name} muss heruntergeladen werden (ca. {runtime} MB; ca. {total} MB inklusive Modell). Die Daten werden unter ~/.aiworkdeck gespeichert und können unter Einstellungen → Komponenten entfernt werden.",
   "promptNoModel": "{name} muss heruntergeladen werden (ca. {runtime} MB). Die Daten werden unter ~/.aiworkdeck gespeichert und können unter Einstellungen → Komponenten entfernt werden.",
   "promptUsage": "Ermöglicht: {unlocks}. Ohne diese Komponente: {impact}. Alles andere funktioniert weiterhin.",

@@ -10,6 +10,8 @@ export default {
   alreadyReady: 'Already installed: {names}.',
   nameSeparator: ', ',
   manageTitle: 'Components',
+  notIncludedState: 'Not included in this edition',
+  notIncludedNote: 'This edition does not include this component, so what it powers ({unlocks}) is unavailable here. Everything else keeps working.',
 
   promptWithModel: '{name} needs to be downloaded (about {runtime} MB; about {total} MB including the model). It is stored under ~/.aiworkdeck and can be removed from Settings → Components.',
   promptNoModel: '{name} needs to be downloaded (about {runtime} MB). It is stored under ~/.aiworkdeck and can be removed from Settings → Components.',

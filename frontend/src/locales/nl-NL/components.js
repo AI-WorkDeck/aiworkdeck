@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Reeds geïnstalleerd: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Onderdelen",
+  "notIncludedState": "Niet inbegrepen in deze editie",
+  "notIncludedNote": "Deze editie bevat dit onderdeel niet, dus wat het mogelijk maakt ({unlocks}) is hier niet beschikbaar. Al het andere blijft werken.",
   "promptWithModel": "{name} moet worden gedownload (ongeveer {runtime} MB; ongeveer {total} MB inclusief het model). Het wordt opgeslagen onder ~/.aiworkdeck en kan worden verwijderd via Instellingen → Onderdelen.",
   "promptNoModel": "{name} moet worden gedownload (ongeveer {runtime} MB). Het wordt opgeslagen onder ~/.aiworkdeck en kan worden verwijderd via Instellingen → Onderdelen.",
   "promptUsage": "Dit onderdeel maakt mogelijk: {unlocks}. Zonder dit onderdeel: {impact}. Al het overige blijft gewoon werken.",

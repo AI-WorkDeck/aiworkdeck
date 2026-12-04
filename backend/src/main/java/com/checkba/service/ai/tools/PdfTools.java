@@ -500,20 +500,14 @@ public class PdfTools implements AgentToolComponent {
             if (extracted.looksScanned()) {
                 var route = ocrRouting.route(file, localPath);
                 if (route == com.checkba.service.ocr.OcrRoutingService.Route.CANCELLED) return "任务已取消，未继续识别或生成 Word。";
-                boolean localReady = packService.isReady("pptx-runtime") && packService.isReady("mineru-runtime")
+                boolean localReady = (OptionalComponents.byService("pptx-service").excluded() || packService.isReady("pptx-runtime"))
+                        && packService.isReady("mineru-runtime")
                         && modelPresence.installed("mineru-models");
                 String ocrMarkdown = null;
                 String reason = "本地扫描件识别组件尚未准备好。";
                 boolean localAvailable = true;
                 boolean usedCloud = false;
-                // 企业洁净版：本地扫描件入口（经 pptx-service）不在本版本内，不弹下载，直接按「本地不可用」走云端/选择流程
-                boolean pptxExcluded = OptionalComponents.byService("pptx-service").excluded();
-                if (pptxExcluded) {
-                    localAvailable = false;
-                    reason = LangText.of("本版本（企业洁净版）不含本地扫描件识别组件。",
-                            "Local scanned-document OCR is not included in this edition (Clean Enterprise Build).");
-                }
-                if (!localReady && !pptxExcluded && route == com.checkba.service.ocr.OcrRoutingService.Route.LOCAL) {
+                if (!localReady && route == com.checkba.service.ocr.OcrRoutingService.Route.LOCAL) {
                     String waiting = promptPptxComponentIfMissing("pdf_to_word");
                     if (waiting != null) return waiting;
                     waiting = promptOcrComponentIfMissing();
@@ -521,7 +515,7 @@ public class PdfTools implements AgentToolComponent {
                 }
                 if (localReady && !ocrRouting.cloudChosenForTask(file, localPath)) {
                     try {
-                        if (!pptxServiceClient.isHealthy()) throw new IllegalStateException("本机 PDF 转换入口服务未启动或不可达");
+                        if (!pptxServiceClient.isLocalOcrHealthy()) throw new IllegalStateException("本机 PDF 转换入口服务未启动或不可达");
                         ocrMarkdown = pptxServiceClient.ocrPdfToMarkdown(localPath.toString());
                         if (ocrMarkdown == null || ocrMarkdown.isBlank()) throw new IllegalStateException("本地 OCR 未返回解析内容");
                     } catch (com.checkba.service.ai.PptxServiceClient.LocalOcrUnsupportedException error) {

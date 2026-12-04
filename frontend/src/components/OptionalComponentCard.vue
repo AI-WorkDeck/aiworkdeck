@@ -18,7 +18,7 @@
       <text class="oc-title">{{ title }}</text>
       <text class="oc-state" :class="'is-' + item.phase">{{ stateLine }}</text>
     </view>
-    <text class="oc-size">{{ sizeLine }}</text>
+    <text v-if="item.phase !== 'excluded'" class="oc-size">{{ sizeLine }}</text>
     <text class="oc-usage">{{ usageLine }}</text>
     <view v-if="item.phase === 'runtime' || item.phase === 'model'" class="oc-progress">
       <view class="oc-progress-fill" :style="{ width: (item.percent || 0) + '%' }" />
@@ -72,6 +72,9 @@ export default {
     },
     /** 设计 §4.3 第二行：解锁什么、不装则什么不可用。 */
     usageLine() {
+      if (this.item.phase === 'excluded') {
+        return this.$t('components.notIncludedNote', { unlocks: this.$t('components.' + this.item.localeKey + '.unlocks') })
+      }
       return this.$t('components.promptUsage', {
         unlocks: this.$t('components.' + this.item.localeKey + '.unlocks'),
         impact: this.$t('components.' + this.item.localeKey + '.impact'),
@@ -91,6 +94,7 @@ export default {
         case 'starting': return this.$t('components.stateStartingService')
         case 'ready': return this.$t(this.item.serviceStarted ? 'components.stateServiceStarted' : 'components.stateReady')
         case 'failed': return this.$t('components.stateFailed', { msg: this.failureText })
+        case 'excluded': return this.$t('components.notIncludedState')
         default: return this.$t('components.stateNotInstalled')
       }
     },

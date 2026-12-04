@@ -54,7 +54,7 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 - **CI**：Actions 手动运行 Desktop Build，`build_profile = clean`。后端 jar 带 `-Dawd.clean=true`（不含 MySQL 驱动），安装包经 `extraMetadata.awdBuildProfile=clean` 写入标记。
 - **本地**：`mvn -Dawd.clean=true ... package`，出包时加 `-c.extraMetadata.awdBuildProfile=clean`；`prepare-python-service.js` 在该变量下拒绝 `pptx-service` / `kokoro-service`。
 - **拿掉什么**：`pptx-service`（AGPL，含 PyMuPDF）与 `kokoro-service`（GPL 的 phonemizer-fork、espeak-ng）。清单只有一份事实来源 `legal/licence-policy.json` 的 `profiles.clean.excludeServices`，`main/services/build-profile.js`、`BuildProfile.java` 与许可闸各有一份镜像，测试守着一致。
-- **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、本地扫描件 OCR 入口、语音合成各自说明「本版本不含」，不报错、不弹下载卡片。
+- **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、语音合成不再下发给模型（pptx_* 与图片素材工具整组隐藏），设置 → 组件管理里以「本版本不含」只读卡片说明；本地扫描件 OCR 保留，由后端直连 mineru-service（`EXTERNAL_MINERU_SERVICE_BASE_URL`）。
 - **更新**：clean 安装包不查公网更新源（它发的是标准版，装上去会把拿掉的侧车换回来）；企业自有更新源用 `CHECKBA_UPDATE_MANIFEST_URL` 显式配置。
 - **许可闸**：`node scripts/licence-gate/licence-gate.mjs --profile clean ...`，见 `legal/THIRD-PARTY-COMPONENTS.md`。
 

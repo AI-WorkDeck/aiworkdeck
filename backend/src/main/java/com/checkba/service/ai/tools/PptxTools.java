@@ -60,6 +60,15 @@ public class PptxTools implements AgentToolComponent {
     private final PlatformAiChannel platformAiChannel;
 
     private final com.checkba.storage.ProjectStorageResolver storageResolver;
+    /**
+     * 企业洁净版没有 pptx-service：这些工具整组不下发给模型（少浪费几轮试错，dev-board#1941）。
+     * 仍然登记——经 XML 兜底路径调到时，拿到的是 {@link OptionalComponents#notIncludedText} 那句话。
+     */
+    @Override
+    public boolean isAvailable() {
+        return !OptionalComponents.byService("pptx-service").excluded();
+    }
+
     // pptx-service 从 0.38.0 起不随安装包分发，改由 pptx-runtime 这个可选组件按需下载
     private final NativePackService packService;
 

@@ -11,6 +11,8 @@ export default {
   "alreadyReady": "インストール済み：{names}。",
   "nameSeparator": "、",
   "manageTitle": "コンポーネント管理",
+  "notIncludedState": "このエディションには含まれません",
+  "notIncludedNote": "このエディションにはこのコンポーネントが含まれていないため、それが提供する機能（{unlocks}）は利用できません。それ以外の機能は引き続き使えます。",
   "promptWithModel": "{name} のダウンロードが必要です（約 {runtime} MB、モデルを含めると約 {total} MB）。~/.aiworkdeck に保存され、「設定 → コンポーネント」から削除できます。",
   "promptNoModel": "{name} のダウンロードが必要です（約 {runtime} MB）。~/.aiworkdeck に保存され、「設定 → コンポーネント」から削除できます。",
   "promptUsage": "対象機能：{unlocks}。未導入の場合：{impact}。その他の機能は引き続き利用できます。",

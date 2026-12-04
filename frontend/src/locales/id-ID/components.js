@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Sudah terpasang: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Komponen",
+  "notIncludedState": "Tidak disertakan dalam edisi ini",
+  "notIncludedNote": "Edisi ini tidak menyertakan komponen ini, sehingga fitur yang didukungnya ({unlocks}) tidak tersedia. Semua hal lainnya tetap berfungsi.",
   "promptWithModel": "{name} perlu diunduh (sekitar {runtime} MB; sekitar {total} MB termasuk model). Disimpan di ~/.aiworkdeck dan dapat dihapus melalui Pengaturan → Komponen.",
   "promptNoModel": "{name} perlu diunduh (sekitar {runtime} MB). Disimpan di ~/.aiworkdeck dan dapat dihapus melalui Pengaturan → Komponen.",
   "promptUsage": "Komponen ini mendukung: {unlocks}. Tanpanya: {impact}. Fitur lainnya tetap berfungsi.",

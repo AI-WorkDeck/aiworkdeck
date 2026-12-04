@@ -172,7 +172,7 @@ class OcrExportServiceTest {
     @Test
     void localRouteNeverCallsCloudAndIsCached() throws Exception {
         byte[] pdf = scan(false);
-        when(pptx.isHealthy()).thenReturn(true);
+        when(pptx.isLocalOcrHealthy()).thenReturn(true);
         when(pptx.ocrPdfLocal(anyString(), eq(true))).thenReturn(localResponse(true));
         var first = service.local(pdf, pdf, true);
         var second = service.local(pdf, pdf, true);
@@ -191,7 +191,7 @@ class OcrExportServiceTest {
     @Test
     void oldLocalComponentCannotMakeASearchablePdf() throws Exception {
         byte[] pdf = scan(false);
-        when(pptx.isHealthy()).thenReturn(true);
+        when(pptx.isLocalOcrHealthy()).thenReturn(true);
         when(pptx.ocrPdfLocal(anyString(), eq(true))).thenReturn(localResponse(false));
         var result = service.local(pdf, pdf, true);
         assertFalse(result.hasLayout());
@@ -201,7 +201,7 @@ class OcrExportServiceTest {
 
     @Test
     void localServiceDownIsAClearFailure() throws Exception {
-        when(pptx.isHealthy()).thenReturn(false);
+        when(pptx.isLocalOcrHealthy()).thenReturn(false);
         byte[] pdf = scan(false);
         assertThrows(IllegalStateException.class, () -> service.local(pdf, pdf, false));
     }

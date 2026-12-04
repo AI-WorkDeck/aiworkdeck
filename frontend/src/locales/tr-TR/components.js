@@ -10,6 +10,8 @@ export default {
   "alreadyReady": "Zaten yüklü: {names}.",
   "nameSeparator": ", ",
   "manageTitle": "Bileşenler",
+  "notIncludedState": "Bu sürümde yer almıyor",
+  "notIncludedNote": "Bu sürüm bu bileşeni içermez; bu nedenle sağladığı özellikler ({unlocks}) burada kullanılamaz. Diğer her şey çalışmaya devam eder.",
   "promptWithModel": "{name} indirilmelidir (yaklaşık {runtime} MB; model dahil yaklaşık {total} MB). ~/.aiworkdeck altında saklanır ve Ayarlar → Bileşenler bölümünden kaldırılabilir.",
   "promptNoModel": "{name} indirilmelidir (yaklaşık {runtime} MB). ~/.aiworkdeck altında saklanır ve Ayarlar → Bileşenler bölümünden kaldırılabilir.",
   "promptUsage": "Sağladığı özellikler: {unlocks}. İndirilmezse: {impact}. Diğer tüm özellikler çalışmaya devam eder.",

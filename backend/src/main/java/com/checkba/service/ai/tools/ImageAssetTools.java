@@ -35,6 +35,12 @@ public class ImageAssetTools implements AgentToolComponent {
     private final org.springframework.transaction.PlatformTransactionManager transactions;
     private final CloudStorageQuotaService quota;
 
+    /** 图片素材生成跑在 pptx-service 里：企业洁净版不含它，工具不下发给模型（dev-board#1941）。 */
+    @Override
+    public boolean isAvailable() {
+        return !com.checkba.service.pack.OptionalComponents.byService("pptx-service").excluded();
+    }
+
     private String error() {
         return "Error: "
                 + LangText.of(

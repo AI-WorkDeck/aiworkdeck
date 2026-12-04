@@ -14,6 +14,8 @@ export default {
   alreadyReady: '已安装：{names}。',
   nameSeparator: '、',
   manageTitle: '组件管理',
+  notIncludedState: '本版本不含',
+  notIncludedNote: '本版本（企业洁净版）不包含该组件，因此它所支持的功能（{unlocks}）在此不可用，其余功能不受影响。',
 
   promptWithModel: '需要下载“{name}”（约 {runtime} MB；含模型约 {total} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。',
   promptNoModel: '需要下载“{name}”（约 {runtime} MB）。落盘于 ~/.aiworkdeck，可在“设置 → 组件管理”卸载释放。',
