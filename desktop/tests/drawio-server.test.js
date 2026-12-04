@@ -132,6 +132,8 @@ test('URL 必须带 stealth=1 与 embed 协议参数', () => {
   assert.ok(url.includes('embed=1'), 'embed=1 掉了就不是嵌入模式')
   assert.ok(url.includes('proto=json'), 'proto=json 掉了 postMessage 协议对不上')
   assert.ok(url.includes('lang=zh'), '界面应为中文')
+  // draw.io 自带的「退出」宿主不处理（标签页 × 才是关闭），留着它只会在已保存后误报「所有修改均将会丢失」
+  assert.ok(url.includes('noExitBtn=1'), 'draw.io 自带的退出按钮必须隐藏')
 })
 
 test('资源没烙进构建时 isAvailable 为 false', async () => {

@@ -217,7 +217,7 @@ function startDrawioServer() {
  * - spin=1              加载期显示转圈，别让用户对着白屏猜
  */
 function drawioUrl(origin) {
-  const q = 'embed=1&proto=json&stealth=1&spin=1&lang=zh&ui=min&noSaveBtn=0&saveAndExit=0'
+  const q = 'embed=1&proto=json&stealth=1&spin=1&lang=zh&ui=min&noSaveBtn=0&saveAndExit=0&noExitBtn=1'
   return origin + '/index.html?' + q
 }
 
