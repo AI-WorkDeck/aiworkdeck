@@ -198,4 +198,48 @@ class LitigationVisualFlowTest {
         org.junit.jupiter.api.Assertions.assertEquals(55L, t.outputParentId(7L, 55L));
         org.junit.jupiter.api.Assertions.assertEquals(20, LitigationVisualTools.OUTPUT_ROOT_NAMES.size(), "20 个语种齐全");
     }
+
+    private static com.checkba.model.entity.ProjectFile pf(long id, String name, boolean folder) {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(id);
+        f.setName(name);
+        f.setIsFolder(folder);
+        return f;
+    }
+
+    @Test
+    @DisplayName("同名图重出一版：旧文件夹里已有同名产物时另起「名称 (2)」「(3)」，不覆盖律师改过的旧图，也不再整次「产物未能写入项目」（KW r5b Windows 实测）")
+    void reRenderWithTheSameNameGoesToANewFolder() {
+        com.checkba.service.ProjectFileService files = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
+        com.checkba.repository.ProjectFileRepository repo =
+                org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class);
+        LitigationVisualTools t = new LitigationVisualTools(svc, null, files, repo, null, null);
+        org.mockito.Mockito.when(files.resolveParentId(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(a -> a.getArgument(1));
+        // 「流程图」已存在且装着上一版；「流程图 (2)」也已存在且装着上一版；「流程图 (3)」是新的
+        org.mockito.Mockito.when(files.createFolder(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(300L),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenAnswer(a -> {
+                    String name = a.getArgument(2);
+                    if (name.equals("流程图") || name.equals("流程图 (2)")) throw new IllegalArgumentException("该文件夹已存在同名文件夹");
+                    return pf(503L, name, true);
+                });
+        org.mockito.Mockito.when(repo.findByProjectIdAndParentIdOrderBySortOrderAsc(7L, 300L))
+                .thenReturn(java.util.List.of(pf(501L, "流程图", true), pf(502L, "流程图 (2)", true)));
+        org.mockito.Mockito.when(repo.findByProjectIdAndParentIdOrderBySortOrderAsc(7L, 501L))
+                .thenReturn(java.util.List.of(pf(1L, "流程图.svg", false), pf(2L, "流程图.drawio", false)));
+        org.mockito.Mockito.when(repo.findByProjectIdAndParentIdOrderBySortOrderAsc(7L, 502L))
+                .thenReturn(java.util.List.of(pf(3L, "流程图.png", false)));
+
+        com.checkba.model.entity.ProjectFile out = t.diagramFolder(7L, 300L, "流程图",
+                java.util.List.of("流程图.svg", "流程图.drawio", "流程图.png", "流程图.map.json"));
+        org.junit.jupiter.api.Assertions.assertEquals("流程图 (3)", out.getName());
+
+        // 旧文件夹里没有同名产物（比如上一版只剩一个律师自己的备注文件）：照旧复用
+        org.mockito.Mockito.when(repo.findByProjectIdAndParentIdOrderBySortOrderAsc(7L, 501L))
+                .thenReturn(java.util.List.of(pf(4L, "律师备注.docx", false)));
+        com.checkba.model.entity.ProjectFile reused = t.diagramFolder(7L, 300L, "流程图",
+                java.util.List.of("流程图.svg", "流程图.drawio"));
+        org.junit.jupiter.api.Assertions.assertEquals(501L, reused.getId());
+    }
 }
