@@ -39,7 +39,7 @@ test('default hosts, other formats and unsupported DOCX sizes keep WASM spare ad
   }
 })
 
-test('native foreground work does not start an extra WASM engine; spreadsheet warmup resumes', () => {
+test('native foreground work does not start an extra WASM engine; warmup resumes with two WASM documents', () => {
   const { vm, timers } = harness()
   vm.libreSpares = []
   vm.leftFiles = [{ id: 1, name: '合同.docx', fileSize: 128 }]; vm.activeFileIdLeft = 1
@@ -49,6 +49,10 @@ test('native foreground work does not start an extra WASM engine; spreadsheet wa
   assert.equal(vm.libreSpares.length, 0)
   const file = { id: 2, name: '表格.xlsx', fileSize: 128 }
   vm.leftFiles.push(file); vm.activeFileIdLeft = 2; vm._libreRefs['left:2'] = { file, ready: true }
+  vm.scheduleLibreSpare()
+  assert.equal(timers.size, 0, 'one WASM document (the native one holds no engine): no spare yet (dev-board#1939)')
+  const other = { id: 3, name: '清单.xlsx', fileSize: 128 }
+  vm.leftFiles.push(other); vm.libreLruKeys.push('left:3'); vm._libreRefs['left:3'] = { file: other, ready: true }
   vm.scheduleLibreSpare()
   assert.equal(timers.size, 1)
   timers.get(1)()

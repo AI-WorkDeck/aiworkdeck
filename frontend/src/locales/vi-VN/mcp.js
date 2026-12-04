@@ -89,5 +89,6 @@ export default {
   "localClaude": "Lệnh Claude Code",
   "localCodex": "Cấu hình Codex (~/.codex/config.toml)",
   "localCursor": "Cấu hình Cursor (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop và các ứng dụng khách stdio khác (claude_desktop_config.json)",
   "localCopy": "Sao chép"
 }

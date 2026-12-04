@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld('checkbaDesktop', {
     // 工作记录空闲判定：{ focused, idleSeconds }
     getPresence: () => ipcRenderer.invoke('checkba:app-presence')
   },
+  // 本机 MCP 服务器的 stdio 桥接命令：{ command, args, env }（应用自带的 Electron 以 Node 方式运行）
+  mcp: {
+    bridgeCommand: () => ipcRenderer.invoke('checkba:mcp-bridge-command')
+  },
   browser: {
     create: (payload) => ipcRenderer.invoke('checkba:browser-create', payload),
     navigate: (payload) => ipcRenderer.invoke('checkba:browser-navigate', payload),

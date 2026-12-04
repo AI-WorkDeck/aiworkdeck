@@ -57,7 +57,7 @@ function readConfigLocale() {
 // 两种来源的修订在修订面板中可区分（用户需求）。execCommand 按 __agent 标记
 // 在每条命令前切换；setRedlineAuthor 有同值短路，切换才真正写配置。
 const AI_AUTHOR = 'AI WorkDeck';
-// 外部 Agent 提案（本机 MCP propose_revision）接受时，宿主用 __agentAuthor 署客户端名（"claude-code (MCP)"）。
+// 外部 Agent 提案（本机 MCP propose_revision）接受时，宿主用 __agentAuthor 署客户端名（"Claude Code · MCP"）。
 function agentAuthor(p) {
   const a = p && typeof p.__agentAuthor === 'string' ? p.__agentAuthor.trim() : '';
   return a && a.length <= 64 ? a : AI_AUTHOR;

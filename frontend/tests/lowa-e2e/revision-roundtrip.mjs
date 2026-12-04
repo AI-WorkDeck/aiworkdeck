@@ -12,6 +12,7 @@
 //
 // Run:  npm run test:lowa-revision-roundtrip      (from frontend/; prerequisites: _boot.mjs)
 import fs from 'node:fs'
+import JSZip from 'jszip'
 import path from 'node:path'
 import { fixture as layeredFixture, adjacentDeletions } from './_revision-fixture.mjs'
 import { docxRevisionStructure, diffRevisionStructures } from './_revision-structure.mjs'
@@ -26,10 +27,30 @@ const FIXTURES = {
   'merge/b13b-real/main.docx (table cells)': file('fixtures/merge/b13b-real/main.docx'),
   'layered deletion over insertion': async () => Uint8Array.from(await layeredFixture(true)),
   'adjacent deletions by two authors': async () => Uint8Array.from(await adjacentDeletions()),
+  'Word 365 w16du:dateUtc': wordDateUtcFixture,
+}
+
+// A Word 365 file: w:date is the author's local time (UTC+8 here), w16du:dateUtc the true instant.
+async function wordDateUtcFixture() {
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.resolve(here, '../../../fixtures/contracts/with-revisions.docx')))
+  const xml = (await zip.file('word/document.xml').async('string'))
+    .replace(/<w:document\b/, '<w:document xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:w16du="http://schemas.microsoft.com/office/word/2023/wordml/word16du"')
+    .replace(/(<w:(?:ins|del)\b[^>]*?w:date="([^"]+)")/g, (m, open, date) => open + ' w16du:dateUtc="' + new Date(Date.parse(date) - 8 * 3600000).toISOString().replace('.000', '') + '"')
+  if (!/mc:Ignorable/.test(xml)) zip.file('word/document.xml', xml.replace('xmlns:w16du=', 'mc:Ignorable="w16du" xmlns:w16du='))
+  return zip.generateAsync({ type: 'uint8array' })
 }
 
 // fixture name -> exact loss lines the engine is known to produce today.
-const KNOWN_LOSSES = {}
+const KNOWN_LOSSES = {
+  // The engine has no w16du:dateUtc model and drops it on import (found 2026-12-04, r11);
+  // w:date (local time, Word's convention) survives, so Word still shows the right time.
+  'Word 365 w16du:dateUtc': [
+    'dateUtc of del by Synthetic Editor "百分之十"',
+    'dateUtc of ins by Synthetic Editor "百分之二十"',
+    'dateUtc of ins by Synthetic Editor "新增：争议解决前双方应先行友好协商不少于十五个工作日。"',
+  ],
+}
+const knownMatch = (line, known) => known.some((k) => line.startsWith(k + ':'))
 
 preflight()
 const server = await startServer({})
@@ -51,11 +72,11 @@ try {
     if (!out.success) { failed++; console.log('FAIL ' + name + ': export'); continue }
     const before = await docxRevisionStructure(bytes)
     const after = await docxRevisionStructure(Uint8Array.from(out.bytes))
-    const { losses, dates } = diffRevisionStructures(before, after, { tzOffsetMinutes })
+    const { losses } = diffRevisionStructures(before, after)
     const known = KNOWN_LOSSES[name] || []
-    const unexpected = losses.filter((l) => !known.includes(l))
-    const fixed = known.filter((l) => !losses.includes(l))
-    const summary = `${before.records.length} revisions, ${before.comments.length} comments, dates ${JSON.stringify(dates)}`
+    const unexpected = losses.filter((l) => !knownMatch(l, known))
+    const fixed = known.filter((k) => !losses.some((l) => l.startsWith(k + ':')))
+    const summary = `${before.records.length} revisions, ${before.comments.length} comments`
     if (unexpected.length || fixed.length) {
       failed++
       console.log('FAIL ' + name + ' (' + summary + ')')
@@ -74,11 +95,11 @@ try {
   }
 
   // Edited round trip: one new tracked insertion must leave every existing
-  // revision intact. Its date shows the engine's stamping quirk: imported
-  // dates come back unchanged (above), but a NEW redline is stamped with local
-  // wall-clock time written with "Z" (_kb awd.md 2026-11-15), so in a non-UTC
-  // zone it is off by the zone offset. Accepted here as 'local-shift' and
-  // printed; it becomes 'same' once the engine stamps UTC.
+  // revision intact, and the new one must be dated the way Word dates it:
+  // w:date = the author's local wall-clock time followed by "Z" (MS-DOCX:
+  // w16du:dateUtc carries the true UTC instant). Writing real UTC into w:date
+  // would make Word show the revision off by the zone offset. CI runs at
+  // TZ=Asia/Shanghai so the two cannot be confused.
   {
     const name = 'edited: one new insertion after load'
     const bytes = fs.readFileSync(path.resolve(here, '../../../fixtures/contracts/revision-roundtrip.docx'))
@@ -97,18 +118,17 @@ try {
     const after = await docxRevisionStructure(Uint8Array.from(out.bytes))
     const fresh = after.records.filter((r) => r.kind === 'ins' && r.text === added)
     const rest = { ...after, records: after.records.filter((r) => !fresh.includes(r)), accepted: before.accepted, rejected: after.rejected }
-    const { losses, dates } = diffRevisionStructures(before, rest, { tzOffsetMinutes })
+    const { losses } = diffRevisionStructures(before, rest)
     const problems = [...losses]
     if (!ins.success || !out.success) problems.push('edit/export failed')
     if (after.accepted !== before.accepted + added) problems.push('accept-all text is not the original plus the new sentence')
     if (fresh.length !== 1 || fresh[0].author !== '陆知微') problems.push('expected one new insertion by 陆知微: ' + JSON.stringify(fresh))
     const shiftMin = fresh.length ? Math.round((Date.parse(fresh[0].date) - stamped.getTime()) / 60000) : NaN
-    let stamp = 'lost'
-    if (Math.abs(shiftMin) <= 2) stamp = 'utc'
-    else if (Math.abs(shiftMin - tzOffsetMinutes) <= 2) stamp = 'local-shift (known engine quirk)'
-    if (stamp === 'lost') problems.push(`new revision date ${fresh[0]?.date} is neither UTC nor local time (now ${stamped.toISOString()})`)
+    if (!(Math.abs(shiftMin - tzOffsetMinutes) <= 2)) {
+      problems.push(`new revision w:date ${fresh[0]?.date} is not local wall-clock time (now ${stamped.toISOString()}, zone ${tzOffsetMinutes} min): Word would show it shifted`)
+    }
     if (problems.length) { failed++; console.log('FAIL ' + name); for (const l of problems) console.log('    loss: ' + l) }
-    else console.log(`PASS ${name} (existing dates ${JSON.stringify(dates)}; new revision stamped ${stamp}, ${shiftMin} min from UTC)`)
+    else console.log(`PASS ${name} (new revision w:date is local wall-clock time, ${shiftMin} min from UTC, as Word writes it)`)
   }
 } finally {
   await browser.close()

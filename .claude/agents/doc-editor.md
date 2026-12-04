@@ -17,6 +17,10 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - **后台写作调用**（设置/词表/学习/自动补全）`accountPrompt:false`：会话失效时静默失败，不在打字途中弹登录框；改写/采用等主动操作照常提示。
 - 待办：三个写作辅助宿主各自分页通读全文（大文档 Word 主因），宜按 revision 共享一次读取；PPT 缩略图与备胎启动在打开后 10s 内与交互争 worker。
 
+## 备胎只在多文档时补、不再 warm_engine（dev-board#1939，2026-12-04）
+
+`librePool.js`：只开着一份文档（`libreDocumentInstanceCount()===1`，原生 DOCX 不计）时不补空白备胎，并卸掉已有的空白备胎；没有文档时照旧预热，开到第二份文档后照旧补。实测（真 Electron 隐藏窗口，同文件同机，单轮）：一份文档时整机 4466 → 3046 MiB，回到一份文档 4146 → 2172 MiB；代价是第二份文档冷开 615 ms → 2875 ms（仅一次）。`LibreOfficeEditor` 不再对空白备胎发 `warm_engine`：r11 上首开只快约 75 ms（docx/pptx/xlsx 同），却多占约 90 MiB、后台跑约 1.3 s（`desktop/scripts/bench-lowa.js` 的 spare* 字段）。worker 的 `warm_engine` 保留给 `open-format-timing.mjs` 对比用。
+
 ## QuickLook 借预热备胎后原样归还（台账 B5，2026-11-13）
 
 - 空格预览演示文稿借用预热备胎渲染（`renderSlidesForPreview`）。过去用完即弃，紧接着打开文件就要冷启动（真机 3.1s）；现在 `releaseLibreHiddenInstance(handle, { recycle: true })` 先发 `load_document{blank:true}`（worker 新建空白 Writer 文档、经 retarget 关掉预览的那份），成功才把 `borrowed` 清掉归还池子，紧接着打开落在热引擎上（真机 0.43–0.47s）。清场期间保持 borrowed，不会被过继；清场失败/拒收才按老规矩丢掉重排预热。
@@ -127,7 +131,7 @@ Writer 的 `ShowTextBoundaries` 与格式标记联动：打开 ¶ 时会把文�
 
 ## 修订往返守卫（dev-board#1939，2026-12-04）
 
-引擎瘦身或换引擎前后必须保持绿：`npm run test:lowa-revision-roundtrip`（CI job「LOWA revision round-trip (real engine)」，TZ=Asia/Shanghai）把 7 份带修订的 docx 原样打开再导出，逐条比对 w:ins/w:del/移动/w:rPrChange/w:pPrChange 的类型、作者、文字、顺序与日期，以及批注和「全部接受/全部拒绝」后的正文；比对规则在 `tests/lowa-e2e/_revision-structure.mjs`，它自己的单测在 `tests/lowa-unit/revision-structure.test.mjs`。已知损失写进测试里的 `KNOWN_LOSSES`（不再发生也报红）。实测（r11）：导入的修订日期原样往返；**新**修订按本地时间盖章却写 `Z`，非 UTC 时区偏一个时区差（测试按 local-shift 放行并打印）。不含内容的 w:del/w:ins（只有空 w:r）引擎丢弃，Word 里本就看不见，不算损失。后端对应：`DocxRevisionRoundTripTest`（脱敏/复敏）。
+引擎瘦身或换引擎前后必须保持绿：`npm run test:lowa-revision-roundtrip`（CI job「LOWA revision round-trip (real engine)」，TZ=Asia/Shanghai）把 8 份带修订的 docx 原样打开再导出，逐条比对 w:ins/w:del/移动/w:rPrChange/w:pPrChange 的类型、作者、文字、顺序与日期，以及批注和「全部接受/全部拒绝」后的正文；比对规则在 `tests/lowa-e2e/_revision-structure.mjs`，它自己的单测在 `tests/lowa-unit/revision-structure.test.mjs`。已知损失写进测试里的 `KNOWN_LOSSES`（不再发生也报红）。日期逐字比对。**w:date 按 Word 惯例是作者本地时间、后缀 Z 无意义**（真 UTC 在 Word 365 的 `w16du:dateUtc`，MS-DOCX 2.12.2.1），引擎新修订同样写本地时间——这是对的，**不要改成写 UTC**，否则 Word 里显示偏一个时区差；测试断言新修订 w:date＝本地挂钟。已知损失（r11）：引擎导入时丢掉 `w16du:dateUtc`、新修订也不写（`KNOWN_LOSSES`）。不含内容的 w:del/w:ins（只有空 w:r）引擎丢弃，Word 里本就看不见，不算损失。后端对应：`DocxRevisionRoundTripTest`（脱敏/复敏）。
 
 ## 自动补全开关（dev-board#1226）
 

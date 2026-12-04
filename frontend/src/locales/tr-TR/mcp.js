@@ -89,5 +89,6 @@ export default {
   "localClaude": "Claude Code komutu",
   "localCodex": "Codex yapılandırması (~/.codex/config.toml)",
   "localCursor": "Cursor yapılandırması (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop ve diğer stdio istemcileri (claude_desktop_config.json)",
   "localCopy": "Kopyala"
 }

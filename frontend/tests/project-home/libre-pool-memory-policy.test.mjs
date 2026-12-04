@@ -30,6 +30,16 @@ function add(vm, pane, id, flushSave = async () => true) {
   return file
 }
 const settle = () => new Promise(resolve => setImmediate(resolve))
+// Two ready background documents: the warm spare is only replenished while the user works on
+// two or more documents (dev-board#1939), so the timing mechanics below run in that state.
+function multiDoc(vm) {
+  for (const id of [98, 99]) {
+    const file = { id, fileSize: 300 * 1024 }
+    vm.leftFiles.push(file)
+    vm.libreLruKeys.push('left:' + id)
+    vm._libreRefs['left:' + id] = { file, ready: true, flushSave: async () => true }
+  }
+}
 
 function warmupVm() {
   const pending = new Map()
@@ -64,6 +74,7 @@ test('foreground ready restarts the full warmup delay before another engine can 
   const { vm, pending, advance } = warmupVm()
   add(vm, 'left', 1)
   vm._libreRefs['left:1'].ready = false
+  multiDoc(vm)
   vm.scheduleLibreSpare()
   advance(1800)
   vm._libreRefs['left:1'].ready = true
@@ -83,6 +94,7 @@ test('warmup yields to every loading document and resumes when all are ready', (
   add(vm, 'right', 2)
   vm._libreRefs['left:1'].ready = false
   vm._libreRefs['right:2'].ready = false
+  multiDoc(vm)
   vm.scheduleLibreSpare()
   tick()
   assert.equal(vm.libreSpares.length, 0)
@@ -100,6 +112,7 @@ for (const statusKey of ['bootFailed', 'loadFailed', 'desktopOnly', 'unsupported
     const { vm, tick } = warmupVm()
     add(vm, 'left', 1)
     vm._libreRefs['left:1'].ready = false
+    multiDoc(vm)
     vm.scheduleLibreSpare()
     tick()
     assert.equal(vm.libreSpares.length, 0)
@@ -113,6 +126,7 @@ test('warmup waits for a pending mount and resumes after its tab closes, ignorin
   const { vm, tick } = warmupVm()
   add(vm, 'left', 1)
   delete vm._libreRefs['left:1']
+  multiDoc(vm)
   vm.scheduleLibreSpare()
   tick()
   assert.equal(vm.libreSpares.length, 0)
@@ -128,6 +142,7 @@ test('a closed right pane and inactive unmounted tabs do not block warmup', () =
   add(vm, 'right', 1)
   vm._libreRefs['right:1'].ready = false
   vm.leftFiles = [{ id: 2 }]
+  multiDoc(vm)
   vm.scheduleLibreSpare()
   tick()
   assert.equal(vm.libreSpares.length, 0)
@@ -138,6 +153,7 @@ test('a closed right pane and inactive unmounted tabs do not block warmup', () =
 
 test('an existing blank spare survives a loading document without another timer', () => {
   const { vm, pending, tick } = warmupVm()
+  multiDoc(vm)
   vm.initLibreSpare()
   const spare = vm.libreSpares[0]
   add(vm, 'right', 1)
@@ -152,6 +168,7 @@ test('a deferred warmup stops when its overview becomes inactive', () => {
   const { vm, pending, tick } = warmupVm()
   add(vm, 'left', 1)
   vm._libreRefs['left:1'].ready = false
+  multiDoc(vm)
   vm.scheduleLibreSpare()
   tick()
   assert.equal(vm.libreSpares.length, 0)
@@ -388,3 +405,32 @@ test('failed eviction schedules a bounded retry that evicts once save succeeds (
   assert.equal(vm._libreEvictRetryCounts['left:1'], undefined, 'retry state cleared')
 })
 
+
+test('one open document keeps no blank spare; a second document brings it back (dev-board#1939)', () => {
+  const { vm, pending, advance } = warmupVm()
+  vm.initLibreSpare()
+  const spare = vm.libreSpares[0]
+  add(vm, 'left', 1)
+  assert.equal(spare.file.id, 1, 'the first document adopts the warm spare')
+  vm.onLibreSpareReady(spare, { executeCommand() {} })
+  assert.equal(pending.size, 0, 'no replacement spare while only one document is open')
+  vm.initLibreSpare()
+  assert.equal(vm.libreSpares.length, 1)
+  add(vm, 'left', 2)
+  vm.onLibreReady({ executeCommand() {} }, 'left', 2)
+  advance(2000)
+  assert.equal(vm.libreSpares.filter(sp => !sp.file).length, 1, 'two documents: the spare is replenished')
+  vm.leftFiles = vm.leftFiles.filter(f => f.id !== 2)
+  vm.libreLruKeys = vm.libreLruKeys.filter(k => k !== 'left:2')
+  vm.isLibreKeyOpen = k => vm.libreLruKeys.includes(k)
+  vm.pruneClosedLibreSpares()
+  assert.deepEqual(vm.libreSpares.map(sp => sp.file && sp.file.id), [1], 'back to one document: the blank spare is dropped')
+})
+
+test('a first document opened in the right pane drops the blank left spare on any machine', () => {
+  const vm = vmFor(16 * GiB)
+  vm.initLibreSpare()
+  assert.equal(vm.libreSpares.length, 1)
+  add(vm, 'right', 1)
+  assert.equal(vm.libreSpares.length, 0)
+})

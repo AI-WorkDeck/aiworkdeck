@@ -32,13 +32,25 @@ export function totalEdits(rev) {
   return Array.isArray(rev && rev.edits) ? rev.edits.length : 0
 }
 
+/** MCP 客户端在 initialize 里报的名字 → 修订上给律师看的名字；认不出的原样用。 */
+const CLIENT_LABELS = {
+  'claude-code': 'Claude Code',
+  'claude-ai': 'Claude Desktop',
+  cursor: 'Cursor',
+  'cursor-vscode': 'Cursor',
+  codex: 'Codex',
+  'codex-mcp-client': 'Codex',
+}
+
 /**
- * 修订署名：提案来源 "mcp:<客户端名>" → "<客户端名> (MCP)"，让律师在修订列表里看得出是哪个外部 Agent 改的。
+ * 修订署名：提案来源 "mcp:<客户端名>" → "<客户端> · MCP"（如 "Claude Code · MCP"）。审阅面板按
+ * reviewGrouping.isMcpAuthor 把它归到 AI 一类、并显示客户端名，律师分得清 AI 改的与同事改的。
  * 认不出的来源退回 null（编辑器按 AI WorkDeck 署名）。
  */
 export function proposalAuthor(source) {
   const m = /^mcp:([A-Za-z0-9._-]{1,40})$/.exec(String(source == null ? '' : source))
-  return m ? m[1] + ' (MCP)' : null
+  if (!m) return null
+  return (CLIENT_LABELS[m[1].toLowerCase()] || m[1]) + ' · MCP'
 }
 
 /**

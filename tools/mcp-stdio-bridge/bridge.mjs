@@ -10,7 +10,7 @@
 // Reads newline-delimited JSON-RPC messages from stdin, POSTs each one to the local /mcp endpoint with the bearer
 // token, and writes every JSON reply to stdout as one line. Logs go to stderr only (stdout is the protocol channel).
 // The User-Agent carries the client name from `initialize` (clientInfo.name), so revisions proposed through the
-// bridge are signed with the real client ("cursor (MCP)"), not with the bridge.
+// bridge are signed with the real client ("Cursor · MCP"), not with the bridge.
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

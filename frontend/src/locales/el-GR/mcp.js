@@ -89,5 +89,6 @@ export default {
   "localClaude": "Εντολή Claude Code",
   "localCodex": "Ρύθμιση Codex (~/.codex/config.toml)",
   "localCursor": "Ρύθμιση Cursor (~/.cursor/mcp.json)",
+  "localStdio": "Claude Desktop και άλλοι πελάτες stdio (claude_desktop_config.json)",
   "localCopy": "Αντιγραφή"
 }
