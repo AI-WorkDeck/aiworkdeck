@@ -13,7 +13,11 @@ import path from 'node:path'
 
 const BASE = (process.env.DEMO_URL || 'http://localhost:8080').replace(/\/$/, '')
 const OUT = path.resolve(process.env.SMOKE_OUT || 'out')
-const PROJECT = '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）'
+const LANG = process.env.DEMO_LANG || 'en'
+const story = JSON.parse(fs.readFileSync(new URL(`../seed/${LANG}/story.json`, import.meta.url), 'utf8'))
+const PROJECT = story.project
+const FILES = story.files
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 fs.mkdirSync(OUT, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const timings = {}
@@ -71,7 +75,7 @@ await step('00-open-workbench', async () => {
   projectId = (Array.isArray(list) ? list : list.data).find((p) => p.name === PROJECT)?.id
   if (!projectId) throw new Error('demo project not found')
   await page.goto(`${BASE}/#/pages/project-overview/project-overview?id=${projectId}`)
-  await page.getByText('01-购销合同-AI修订建议.docx').first().waitFor({ timeout: 60000 })
+  await page.getByText(FILES.redline).first().waitFor({ timeout: 60000 })
   await page.getByText('OK', { exact: true }).click({ timeout: 5000 }).catch(() => {}) // first-run notice
   if (!(await page.evaluate(() => crossOriginIsolated))) throw new Error('page is not cross-origin isolated (editor engine cannot start)')
   await shot('00-workbench')
@@ -79,7 +83,7 @@ await step('00-open-workbench', async () => {
 
 // ---- 1. AI redline proposal -------------------------------------------------------------------
 await step('01-redline-pending', async () => {
-  await openFile('01-购销合同-AI修订建议.docx')
+  await openFile(FILES.redline)
   await openReview()
   await waitCount('Changes', 3)
   const ai = await page.evaluate(() => ([...document.querySelectorAll('.rp')].find((e) => e.getClientRects().length)?.innerText || '').match(/AI\s*(\d+)/)?.[1])
@@ -99,15 +103,15 @@ await step('02-redline-accept-reject', async () => {
 
 // ---- 2. evidence jump -------------------------------------------------------------------------
 await step('03-evidence-jump', async () => {
-  await openFile('AI-违约风险分析报告.docx')
+  await openFile(FILES.report)
   await openReview()
   await page.getByText(/^Sources/).locator('visible=true').first().click()
   await page.locator('.ep-card:visible').first().waitFor({ timeout: 30000 })
   if ((await page.locator('.ep-card:visible').count()) !== 3) throw new Error('expected 3 evidence links')
   await shot('04-evidence-sources')
-  await page.locator('.ep-target:visible', { hasText: '03-签收单.docx' }).first().click()
+  await page.locator('.ep-target:visible', { hasText: FILES.receipt }).first().click()
   // landed: the receipt opens next to the report and the quoted sentence is selected in it
-  await page.getByText(/Selected\s*["“]签收日期 2026 年 4 月 18 日["”]/).waitFor({ timeout: 60000 })
+  await page.getByText(new RegExp('Selected\\s*["“]' + esc(story.receiptQuote.slice(0, 12)))).waitFor({ timeout: 60000 })
   await shot('05-evidence-landed')
 })
 
@@ -130,7 +134,7 @@ await step('04-merge-adopt-draft', async () => {
   await page.getByText(/Adopt This Draft/).first().click()
   const dlg = page.locator('.adopt-dialog')
   await dlg.waitFor({ timeout: 30000 })
-  if (!(await dlg.innerText()).includes('01-购销合同.docx')) throw new Error('conflict dialog does not list the contract')
+  if (!(await dlg.innerText()).includes(FILES.contract)) throw new Error('conflict dialog does not list the contract')
   await shot('07-merge-conflict')
   // the read-only comparison of the two versions (tracked-change view of the clashing clause)
   await dlg.getByText('See the Difference').click()
@@ -143,7 +147,7 @@ await step('04-merge-adopt-draft', async () => {
   await dlg.getByText('Go with My Choices').click()
   await page.waitForFunction(() => !document.querySelector('.adopt-dialog'), null, { timeout: 30000 })
   await page.getByText('Files', { exact: true }).first().click()
-  await page.getByText('01-购销合同（来自：', { exact: false }).or(page.getByText('01-购销合同 (from', { exact: false })).first().waitFor({ timeout: 30000 })
+  await page.getByText(new RegExp(esc(FILES.contract.replace(/\.docx$/, '')) + '.*(\\(from|（来自)')).first().waitFor({ timeout: 30000 })
   await sleep(2000)
   await shot('08-merge-both-kept')
 })

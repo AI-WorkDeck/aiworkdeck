@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # 5-minute demo:  docker compose -f demo/compose.yml up --build
-# Then open http://localhost:8080 . See docs/demo.md.
+# Then open http://localhost:8080 . See docs/demo.md. Chinese seed: DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 #
 # Optional, your own key (never bundled):  AI_MOCK_ENABLED=false OPENROUTER_API_KEY=sk-or-... docker compose -f demo/compose.yml up
 services:
@@ -10,11 +10,14 @@ services:
     build:
       context: ..
       dockerfile: demo/Dockerfile
+      args:
+        DEMO_STRICT_ENGINE: "${DEMO_STRICT_ENGINE:-0}"
     image: aiworkdeck-demo:local
     ports:
       # loopback only: the demo runs without sign-in
       - "127.0.0.1:${AWD_DEMO_PORT:-8080}:8080"
     environment:
+      DEMO_LANG: "${DEMO_LANG:-en}"
       AI_MOCK_ENABLED: "${AI_MOCK_ENABLED:-true}"
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
     volumes:

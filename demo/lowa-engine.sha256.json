@@ -1,0 +1,10 @@
+{
+  "_comment": "sha256 of the baked engine files (as stored: soffice.wasm/.data are brotli) per pinned engine path in .github/workflows/desktop-build.yml. Regenerate: node demo/tools/fetch-lowa.mjs --print-pins",
+  "lowa-engine/24.2.8-zh-r11": {
+    "soffice.js": "5339bb3dd1fcad3aab279453edbe09d0a9a3af09f1ea99e3861c27dbc871ee09",
+    "soffice.wasm": "8efe26a79c927be93c2a9c6b4f7ca03eda5fb7160abaf3c47fc6e81438664fc8",
+    "soffice.data": "625c6bf6655e791c4adaf769ab2d446cbc1af62322703b2f1ca1c139d6d6e4bb",
+    "soffice.data.js.metadata": "039b303830498fa9575ce8108358de71c0a891391f0ff60432953c0262f41078",
+    ".encodings.json": "f876ceaa0c3379115340d6a1dd323db8d929705ce0431709ff77019ffc0990e7"
+  }
+}

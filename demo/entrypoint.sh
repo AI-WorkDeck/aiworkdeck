@@ -8,6 +8,7 @@
 #   AWD_DEMO_JAR       backend jar                      AWD_DEMO_WEB       built workbench (build-web.sh: <out>/web)
 #   AWD_DEMO_PLUGINS   bundled plugins dir              AWD_DEMO_SKILLS    backend/skills dir
 #   AWD_DEMO_DATA      writable data dir (H2, files, logs)
+#   DEMO_LANG          seed language: en (default) or zh
 #   PORT               public port (default 8080)       OPENROUTER_API_KEY + AI_MOCK_ENABLED=false  optional live AI
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

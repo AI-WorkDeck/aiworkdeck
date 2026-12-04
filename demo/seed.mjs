@@ -3,21 +3,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Seeds the demo project through the public HTTP API (no database access, safe to re-run).
-// Everything is fictional (fixtures/evidence-demo-1076) and the "AI" parts are pre-baked files,
-// so no model key is needed. What it leaves behind:
-//   1. 01-购销合同-AI修订建议.docx   a DOCX with three pending tracked changes by "AI WorkDeck" (the AI author name)
-//   2. AI-违约风险分析报告.docx       a report whose blue anchors carry EvidenceLinks to the case files
-//   3. a draft ("备选稿") that diverges from the main line on 01-购销合同.docx, ready to be adopted/merged
-// usage: node demo/seed.mjs [backendBaseUrl]   (SEED_FIXTURES / SEED_ASSETS override the input dirs)
+// Everything is fictional and the "AI" parts are pre-baked files, so no model key is needed.
+// demo/seed/<lang>/story.json names the files. What it leaves behind:
+//   1. the AI redline file: a DOCX with three pending tracked changes signed "AI WorkDeck" (the AI author name)
+//   2. the AI report: blue anchors carry EvidenceLinks to the exact quotes in the case files
+//   3. a draft that diverges from the main line on the contract, ready to be adopted/merged
+// usage: node demo/seed.mjs [backendBaseUrl]   (DEMO_LANG=en|zh picks demo/seed/<lang>; SEED_ASSETS overrides the dir)
 import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const base = (process.argv[2] || 'http://127.0.0.1:9696').replace(/\/$/, '')
 const here = path.dirname(fileURLToPath(import.meta.url))
-const FIXTURES = process.env.SEED_FIXTURES || path.resolve(here, '../fixtures/evidence-demo-1076')
-const ASSETS = process.env.SEED_ASSETS || path.join(here, 'seed')
-export const PROJECT_NAME = '演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）'
+const LANG = process.env.DEMO_LANG || 'en'
+const ASSETS = process.env.SEED_ASSETS || path.join(here, 'seed', LANG)
+const story = JSON.parse(readFileSync(path.join(ASSETS, 'story.json'), 'utf8'))
+export const PROJECT_NAME = story.project
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -69,43 +71,36 @@ if (existing) {
 const project = await api('POST', '/api/projects', { projectType: 'BLANK', name: PROJECT_NAME })
 if (!project?.id) throw new Error('create project failed: ' + JSON.stringify(project))
 const pid = project.id
+const F = story.files
 
 // 1. files: the four case documents, the AI redline proposal, the AI report
-const bytesOf = (dir, name) => readFile(path.join(dir, name))
+const bytesOf = (name) => readFile(path.join(ASSETS, name))
 const ids = {}
-for (const name of ['01-购销合同.docx', '02-补充协议.docx', '03-签收单.docx', '04-沟通记录.docx']) {
-  ids[name] = await addFile(pid, name, await bytesOf(FIXTURES, name))
-}
-for (const name of ['01-购销合同-AI修订建议.docx', 'AI-违约风险分析报告.docx']) {
-  ids[name] = await addFile(pid, name, await bytesOf(ASSETS, name))
+for (const key of ['contract', 'amendment', 'receipt', 'correspondence', 'redline', 'report']) {
+  ids[key] = await addFile(pid, F[key], await bytesOf(F[key]))
 }
 
 // 2. evidence links: report anchor text -> exact quote in the source file (the quote is unique per file)
-const target = (file, quote, note) => ({
-  fileId: ids[file], locatorJson: JSON.stringify({ type: 'docx', quote }), relation: 'supports', method: 'written_review', note,
-})
-const links = [
-  { linkKey: 'EVID_DEMO_DELAY', anchorText: '卖方逾期交货 18 天', sectionPath: '一', sectionTitle: '乙方（卖方）违约事实', targets: [
-    target('03-签收单.docx', '签收日期 2026 年 4 月 18 日', '实际交付日'),
-    target('02-补充协议.docx', '2026 年 3 月 31 日前', '约定交付期限') ] },
-  { linkKey: 'EVID_DEMO_ADMIT', anchorText: '卖方自认延迟', sectionPath: '一', sectionTitle: '乙方（卖方）违约事实', targets: [
-    target('04-沟通记录.docx', '对此延迟我司表示歉意', '2026-04-10 16:22 邮件') ] },
-  { linkKey: 'EVID_DEMO_PENALTY', anchorText: '逾期交货违约金按日万分之五计', sectionPath: '二', sectionTitle: '违约金', targets: [
-    target('01-购销合同.docx', '每逾期一日按合同总价的万分之五', '第 8.2 条（不是 8.1）') ] },
-]
-for (const l of links) {
-  await api('POST', `/api/projects/${pid}/evidence-links`, { ...l, docFileId: ids['AI-违约风险分析报告.docx'], createdByKind: 'ai' })
+for (const l of story.links) {
+  await api('POST', `/api/projects/${pid}/evidence-links`, {
+    linkKey: l.linkKey, anchorText: l.anchorText, sectionPath: l.sectionPath, sectionTitle: l.sectionTitle,
+    docFileId: ids.report, createdByKind: 'ai',
+    targets: l.targets.map((t) => ({
+      fileId: ids[t.file], locatorJson: JSON.stringify({ type: 'docx', quote: t.quote }),
+      relation: 'supports', method: 'written_review', note: t.note,
+    })),
+  })
 }
 
 // 3. version history: a base version, then two diverging versions of the contract (draft vs main line)
 await api('POST', `/api/projects/${pid}/version/enable`)
-await endSession(pid, '初始材料：4 份虚构案卷 + AI 修订建议 + AI 风险报告')
-const draft = data(await api('POST', `/api/projects/${pid}/version/draft`, { name: '备选稿：改交付期和违约金' }))
-await upload(ids['01-购销合同.docx'], '01-购销合同.docx', await bytesOf(ASSETS, '01-购销合同-备选稿.docx'))
-await endSession(pid, '备选稿：交付期限改为 4 月 10 日，违约金提到万分之八')
+await endSession(pid, story.titles.base)
+const draft = data(await api('POST', `/api/projects/${pid}/version/draft`, { name: story.draftName }))
+await upload(ids.contract, F.contract, await bytesOf(F.contractDraft))
+await endSession(pid, story.titles.draft)
 await api('POST', `/api/projects/${pid}/version/switch-mainline`)
-await upload(ids['01-购销合同.docx'], '01-购销合同.docx', await bytesOf(ASSETS, '01-购销合同-主线版.docx'))
-await endSession(pid, '主线：交付期限按补充协议改为 3 月 31 日')
+await upload(ids.contract, F.contract, await bytesOf(F.contractMain))
+await endSession(pid, story.titles.main)
 
-console.log(`seeded demo project ${pid} (draft ${draft?.draftId}): ${Object.keys(ids).length} files, ${links.length} evidence links`)
+console.log(`seeded demo project ${pid} (${LANG}, draft ${draft?.draftId}): ${Object.keys(ids).length} files, ${story.links.length} evidence links`)
 console.log(pid)

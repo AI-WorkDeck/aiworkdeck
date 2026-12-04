@@ -1,0 +1,67 @@
+{
+  "lang": "zh",
+  "project": "演示案件：买卖合同纠纷（AI WorkDeck 5 分钟演示）",
+  "files": {
+    "contract": "01-购销合同.docx",
+    "amendment": "02-补充协议.docx",
+    "receipt": "03-签收单.docx",
+    "correspondence": "04-沟通记录.docx",
+    "redline": "01-购销合同-AI修订建议.docx",
+    "report": "AI-违约风险分析报告.docx",
+    "contractMain": "01-购销合同-主线版.docx",
+    "contractDraft": "01-购销合同-备选稿.docx"
+  },
+  "links": [
+    {
+      "linkKey": "EVID_DEMO_DELAY",
+      "anchorText": "卖方逾期交货 18 天",
+      "sectionPath": "一",
+      "sectionTitle": "乙方（卖方）违约事实",
+      "targets": [
+        {
+          "file": "receipt",
+          "quote": "签收日期 2026 年 4 月 18 日",
+          "note": "实际交付日"
+        },
+        {
+          "file": "amendment",
+          "quote": "2026 年 3 月 31 日前",
+          "note": "约定交付期限"
+        }
+      ]
+    },
+    {
+      "linkKey": "EVID_DEMO_ADMIT",
+      "anchorText": "卖方自认延迟",
+      "sectionPath": "一",
+      "sectionTitle": "乙方（卖方）违约事实",
+      "targets": [
+        {
+          "file": "correspondence",
+          "quote": "对此延迟我司表示歉意",
+          "note": "2026-04-10 16:22 邮件"
+        }
+      ]
+    },
+    {
+      "linkKey": "EVID_DEMO_PENALTY",
+      "anchorText": "逾期交货违约金按日万分之五计",
+      "sectionPath": "二",
+      "sectionTitle": "违约金",
+      "targets": [
+        {
+          "file": "contract",
+          "quote": "每逾期一日按合同总价的万分之五",
+          "note": "第 8.2 条（不是 8.1）"
+        }
+      ]
+    }
+  ],
+  "receiptQuote": "签收日期 2026 年 4 月 18 日",
+  "draftName": "备选稿：改交付期和违约金",
+  "titles": {
+    "base": "初始材料：4 份虚构案卷 + AI 修订建议 + AI 风险报告",
+    "draft": "备选稿：交付期限改为 4 月 10 日，违约金提到万分之八",
+    "main": "主线：交付期限按补充协议改为 3 月 31 日"
+  }
+}

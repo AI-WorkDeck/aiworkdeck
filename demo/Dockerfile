@@ -22,9 +22,10 @@ FROM node:20-bookworm AS lowa
 WORKDIR /src
 COPY desktop/scripts desktop/scripts
 COPY .github/workflows/desktop-build.yml .github/workflows/desktop-build.yml
-COPY demo/tools/lowa-pin.sh demo/tools/lowa-pin.sh
-RUN mkdir -p frontend/dist/zetaoffice \
- && LOWA_BASE_URL="$(demo/tools/lowa-pin.sh)" node desktop/scripts/fetch-lowa-assets.js \
+COPY demo/tools/lowa-pin.sh demo/tools/fetch-lowa.mjs demo/tools/
+COPY demo/lowa-engine.sha256.json demo/lowa-engine.sha256.json
+ARG DEMO_STRICT_ENGINE=0
+RUN DEMO_STRICT_ENGINE=$DEMO_STRICT_ENGINE node demo/tools/fetch-lowa.mjs \
  && mv frontend/dist/zetaoffice /lowa
 
 # ---- 2b. workbench + editor engine (the same script demo/run.sh uses) ----
@@ -32,6 +33,7 @@ FROM node:20-bookworm AS web
 WORKDIR /src
 COPY frontend frontend
 COPY sdk sdk
+COPY shared shared
 COPY official-plugins official-plugins
 COPY .github/workflows/desktop-build.yml .github/workflows/desktop-build.yml
 COPY demo/tools/build-web.sh demo/tools/lowa-pin.sh demo/tools/
@@ -50,13 +52,12 @@ COPY --from=backend /backend.jar /demo/backend.jar
 COPY --from=web /out/web /demo/web
 COPY --from=web /out/official-plugins /demo/official-plugins
 COPY backend/skills /demo/skills
-COPY fixtures/evidence-demo-1076 /demo/fixtures/evidence-demo-1076
 COPY demo/entrypoint.sh demo/serve.mjs demo/seed.mjs /demo/
 COPY demo/seed /demo/seed
 RUN chmod +x /demo/entrypoint.sh && mkdir -p /data
 ENV AWD_DEMO_JAR=/demo/backend.jar AWD_DEMO_WEB=/demo/web AWD_DEMO_PLUGINS=/demo/official-plugins \
     AWD_DEMO_SKILLS=/demo/skills AWD_DEMO_DATA=/data PORT=8080 \
-    SEED_FIXTURES=/demo/fixtures/evidence-demo-1076 SEED_ASSETS=/demo/seed
+    DEMO_LANG=en
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=90 CMD curl -sf http://127.0.0.1:8080/healthz || exit 1
 ENTRYPOINT ["/demo/entrypoint.sh"]

@@ -12,6 +12,8 @@ on:
       - 'fixtures/evidence-demo-1076/**'
       - '.github/workflows/demo.yml'
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1' # weekly: the demo must keep working as master moves (and the engine pin / mirrors stay valid)
 permissions:
   contents: read
 concurrency:
@@ -27,10 +29,13 @@ jobs:
 
       - name: Build and start the demo (cold, no layer cache)
         id: up
+        env:
+          DEMO_STRICT_ENGINE: '1' # an engine bump without new checksums in demo/lowa-engine.sha256.json fails here
         run: |
           s=$(date +%s)
-          docker compose -f demo/compose.yml up -d --build
+          docker compose -f demo/compose.yml build --progress=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
           echo "build_s=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
+          docker compose -f demo/compose.yml up -d
 
       - name: Wait until the demo is healthy
         id: health
@@ -64,6 +69,19 @@ jobs:
           node smoke.mjs
           echo "smoke_s=$(( $(date +%s) - s ))" >> "$GITHUB_OUTPUT"
 
+      - name: Chinese seed (DEMO_LANG=zh), same image
+        id: zh
+        working-directory: demo/smoke
+        env:
+          DEMO_URL: http://localhost:8080
+          DEMO_LANG: zh
+          SMOKE_OUT: ${{ runner.temp }}/demo-smoke-zh
+        run: |
+          docker compose -f ../compose.yml down -v
+          DEMO_LANG=zh docker compose -f ../compose.yml up -d
+          for i in $(seq 1 180); do curl -sf http://127.0.0.1:8080/healthz >/dev/null && break; [ "$i" = 180 ] && exit 1; sleep 2; done
+          node smoke.mjs
+
       - name: Timing summary
         if: always()
         run: |
@@ -74,6 +92,11 @@ jobs:
             echo "| \`docker compose up --build\` (image build, no cache) | ${{ steps.up.outputs.build_s }} |"
             echo "| backend start + seed until \`/healthz\` | ${{ steps.health.outputs.healthy_s }} |"
             echo "| headless smoke of the 3 steps | ${{ steps.smoke.outputs.smoke_s }} |"
+            echo
+            echo "Engine download lines from the image build:"
+            echo '```'
+            grep -E "engine: |↓ lowa/soffice" "$RUNNER_TEMP/build.log" | sed 's/^#[0-9]* [0-9.]* //' | head -12 || true
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Container log
@@ -87,5 +110,7 @@ jobs:
           name: demo-smoke
           path: |
             ${{ runner.temp }}/demo-smoke
+            ${{ runner.temp }}/demo-smoke-zh
+            ${{ runner.temp }}/build.log
             ${{ runner.temp }}/demo-container.log
           if-no-files-found: warn

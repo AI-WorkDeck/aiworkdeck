@@ -9,8 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 
-# The editor engine (LibreOffice/WASM, ~50 MB) is pinned by the desktop build; read the same pin.
-LOWA_BASE_URL="${LOWA_BASE_URL:-$("$ROOT/demo/tools/lowa-pin.sh")}"
+# The editor engine (LibreOffice/WASM, ~50 MB) is pinned by the desktop build; fetch-lowa.mjs reads the same pin.
 
 cd "$ROOT/frontend"
 [ -d node_modules ] || npm ci --no-audit --no-fund
@@ -24,7 +23,7 @@ if [ -n "${AWD_DEMO_LOWA_DIR:-}" ]; then
   cp -R "$AWD_DEMO_LOWA_DIR/lowa" frontend/dist/zetaoffice/lowa
   cp "$AWD_DEMO_LOWA_DIR"/cjk* frontend/dist/zetaoffice/
 else
-  LOWA_BASE_URL="$LOWA_BASE_URL" node desktop/scripts/fetch-lowa-assets.js
+  node demo/tools/fetch-lowa.mjs
 fi
 
 rm -rf "$OUT/web" "$OUT/official-plugins"
