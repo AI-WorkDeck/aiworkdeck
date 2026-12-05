@@ -198,6 +198,9 @@ export function useAgentStream() {
     // 被断线截断的助手气泡。正常收尾也不清 currentAssistantBubble 指针，
     // 所以「这条是不是断线截断的」只能在断开那一刻记下来，不能事后推断。
     let disconnectedBubble = null
+    // 本次连接里由 state_recovery 重新置为流式的那条气泡（dev-board#481）。若随后只来一条非 RUNNING 的
+    // run_state（后台这一轮已停：反问等回答 / 已结束），bubble_end 早随旧连接丢了，没人给它收尾。
+    let recoveredBubble = null
 
     // --- 断点续传游标（dev-board#803）---
     // 收到的最后一个事件 id（后端按 connectionId 自增，见 SseEmitterService.send）。
@@ -1614,6 +1617,15 @@ export function useAgentStream() {
                         disconnectedBubble = null
                     }
                 }
+                // 快照续流之后后台这一轮其实已经停了（dev-board#481）：只给 state_recovery 重新拉起的那条
+                // 气泡收尾，与 bubble_end 同一套落定——否则它永远是流式，问题卡选项点不动，直到用户另发一句。
+                // 只认这条气泡：新一轮刚发出、首 token 未到时连上来的 run_state 不能把新气泡收掉。
+                if (d.status && d.status !== 'RUNNING' && recoveredBubble && recoveredBubble.isStreaming) {
+                    // 被取消 / 进程被杀 / 出错的一轮，仍在跑的工具卡不能落成「成功」（与上面断线那支同一原则）
+                    settleRecoveredBubble(recoveredBubble,
+                        ['ERROR', 'CANCELLED', 'INTERRUPTED'].includes(d.status) ? 'error' : 'success')
+                }
+                recoveredBubble = null
             } catch (e) {
                 console.error('Failed to parse run_state', e)
             }
@@ -2137,6 +2149,7 @@ export function useAgentStream() {
                 currentAssistantBubble.value.isStreaming = true
                 isStreaming.value = true
                 roundSettled = false
+                recoveredBubble = bubble
                 // 快照续流已把这条气泡整段重填，断线截断的账在这里一笔勾销
                 disconnectedBubble = null
 
@@ -2207,6 +2220,20 @@ export function useAgentStream() {
     }
 
     // --- PARSER HELPERS ---
+
+    const settleRecoveredBubble = (bubble, finalToolStatus) => {
+        if (bubble === currentAssistantBubble.value) flushRemainingBuffer()
+        bubble.isStreaming = false
+        bubble.isEditorStreaming = false
+        const th = bubble.thinking
+        if (th && th.status === 'thinking') {
+            th.status = 'done'
+            if (!th.duration || th.duration === 0) th.duration = (Date.now() - th.startTime) / 1000
+        }
+        finalizeProcesses(finalToolStatus, bubble)
+        isStreaming.value = false
+        roundSettled = true
+    }
 
     /**
      * 终态收敛：流结束（正常/出错/取消）时，把所有仍处于进行中的条目落到终态。
