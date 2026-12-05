@@ -2802,7 +2802,9 @@ public class AgentOrchestrator {
                             resolvedContextItems,
                             request.getActiveContext(),
                             effectiveSkills,
-                            networkRegion);
+                            networkRegion,
+                            // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
+                            chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
                 routeDecision = chatModelFactory.adaptPlatformRoute(routeDecision,
                         SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));

@@ -117,12 +117,25 @@ public class PlatformModelCatalog {
         }
         if (models.isEmpty()) throw new IllegalArgumentException("empty catalogue");
         String preferred = body.get("defaultModel") instanceof String value ? value : preferredDefault;
-        String defaultModel = models.stream().filter(Model::supportsTools).filter(m -> m.id().equals(preferred))
-                .map(Model::id).findFirst().orElseGet(() -> models.stream().filter(Model::supportsTools)
+        // 国际站（OpenRouter 全量目录）官网不下发默认模型：旧逻辑取「目录里第一个能调工具的」，
+        // 那是 OpenRouter 的排序（2026-12-05 是一个被拒的 stealth 模型，用户先看到报错再回落）。
+        // 没有指定时默认 Claude Sonnet 5.5（dev-board#1951）；目录里没有它才退回第一个能调工具的。
+        String fallback = bailian ? null : INTERNATIONAL_DEFAULT_MODEL;
+        String defaultModel = firstToolModel(models, preferred)
+                .or(() -> firstToolModel(models, fallback))
+                .orElseGet(() -> models.stream().filter(Model::supportsTools)
                         .map(Model::id).findFirst().orElse(models.get(0).id()));
         double margin = validPrice(body.get("marginMultiplier")) ? number(body.get("marginMultiplier")) : 1;
         String currency = body.get("currency") instanceof String c && !c.isBlank() ? c : (bailian ? "CNY" : "USD");
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models));
+    }
+
+    /** 国际站平台 AI 在官网未指定默认模型时的默认（dev-board#1951）。 */
+    static final String INTERNATIONAL_DEFAULT_MODEL = AllowedModels.CLAUDE_SONNET_5_5.getModelId();
+
+    private static java.util.Optional<String> firstToolModel(List<Model> models, String id) {
+        if (id == null) return java.util.Optional.empty();
+        return models.stream().filter(Model::supportsTools).filter(m -> m.id().equals(id)).map(Model::id).findFirst();
     }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }

@@ -37,6 +37,9 @@ import java.util.regex.Pattern;
  *       境内网络带图或合同审查/多文档走 {@link AllowedModels#QWEN_3_8_MAX}，意见书审查/规划推理走
  *       {@link AllowedModels#KIMI_K3}。</li>
  * </ul>
+ *
+ * <p><b>国际站平台 AI（{@code claudeDefault}）</b>：三档一律 {@link AllowedModels#CLAUDE_SONNET_5_5}，
+ * 档位只决定思考强度；国产模型仍可手动选（dev-board#1951）。境内站与自带 key 的用户不受影响。
  */
 @Service
 public class SmartModelRouter {
@@ -111,6 +114,21 @@ public class SmartModelRouter {
             AiAgentController.ContextItem activeContext,
             List<SkillRouter.ActiveSkill> activeSkills,
             AllowedModels.Region networkRegion) {
+        return route(requestedModel, message, agentMode, contextItems, activeContext, activeSkills, networkRegion, false);
+    }
+
+    /**
+     * @param claudeDefault 国际站平台 AI：智能模式各档都用 Claude Sonnet 5.5（dev-board#1951）
+     */
+    public RouteDecision route(
+            String requestedModel,
+            String message,
+            AgentMode agentMode,
+            List<AiAgentController.ContextItem> contextItems,
+            AiAgentController.ContextItem activeContext,
+            List<SkillRouter.ActiveSkill> activeSkills,
+            AllowedModels.Region networkRegion,
+            boolean claudeDefault) {
 
         if (!isAutoModel(requestedModel)) {
             AllowedModels fixed = AllowedModels.fromId(requestedModel);
@@ -126,7 +144,9 @@ public class SmartModelRouter {
         AllowedModels.Region region = networkRegion != null ? networkRegion : AllowedModels.Region.GLOBAL;
 
         Tier tier = classifyTier(safeMessage, msgLen, agentMode, nonDirContextCount, hasImage, skills);
-        AllowedModels selected = selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
+        AllowedModels selected = claudeDefault
+                ? AllowedModels.CLAUDE_SONNET_5_5
+                : selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
         String effort = selectReasoningEffort(tier, selected, skills, safeMessage);
 
         return new RouteDecision(

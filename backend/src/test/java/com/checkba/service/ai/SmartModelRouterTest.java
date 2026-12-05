@@ -205,4 +205,31 @@ class SmartModelRouterTest {
         assertEquals(AllowedModels.CLAUDE_SONNET_5.getModelId(), decision.effectiveModelId());
         assertEquals("medium", decision.reasoningEffort());
     }
+    @Test
+    @DisplayName("claudeDefault（国际站平台 AI）：三档都走 Claude Sonnet 5.5，档位只定思考强度；不开时规则不变（dev-board#1951）")
+    void claudeDefaultRoutesEveryTierToClaudeSonnet55() {
+        SmartModelRouter.RouteDecision fast = router.route("auto", "Hi, what does force majeure mean?",
+                AgentMode.ASK, List.of(), null, List.of(), AllowedModels.Region.INTERNATIONAL, true);
+        assertEquals(SmartModelRouter.Tier.FAST, fast.tier());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), fast.effectiveModelId());
+        assertEquals("Claude Sonnet 5.5", fast.effectiveModelName());
+        assertEquals("low", fast.reasoningEffort());
+
+        String edit = "Rewrite clause 3 so the liability cap is 12 months of fees and keep the carve-outs.";
+        List<AiAgentController.ContextItem> doc = List.of(fileItem("501", "MSA.docx", "word"));
+        SmartModelRouter.RouteDecision balanced = router.route("auto", edit, AgentMode.AGENT, doc, null, List.of(),
+                AllowedModels.Region.INTERNATIONAL, true);
+        assertEquals(SmartModelRouter.Tier.BALANCED, balanced.tier());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), balanced.effectiveModelId());
+        assertEquals("medium", balanced.reasoningEffort());
+
+        SmartModelRouter.RouteDecision off = router.route("auto", edit, AgentMode.AGENT, doc, null, List.of(),
+                AllowedModels.Region.INTERNATIONAL, false);
+        assertEquals(AllowedModels.DEEPSEEK_V4_PRO.getModelId(), off.effectiveModelId());
+
+        SmartModelRouter.RouteDecision explicit = router.route("deepseek/deepseek-v4-pro", edit, AgentMode.AGENT, doc,
+                null, List.of(), AllowedModels.Region.INTERNATIONAL, true);
+        assertEquals("deepseek/deepseek-v4-pro", explicit.effectiveModelId());
+        assertFalse(explicit.routed());
+    }
 }

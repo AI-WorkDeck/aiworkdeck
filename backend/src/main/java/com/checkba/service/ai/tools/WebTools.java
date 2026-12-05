@@ -236,69 +236,180 @@ public class WebTools implements AgentToolComponent {
             return blocked;
         }
 
+        // 桌面端绝不在运行时下载浏览器（dev-board#1951）：Playwright 1.43 首次 create() 会拉
+        // Chromium+Firefox+WebKit（Windows 实测 677 MB），主 CDN 已对这批旧版本回 400，镜像很慢，
+        // 对话随之卡住数分钟还在计费。桌面改用本机已装的 Edge/Chrome，都没有再退回纯 HTTP 抓取。
+        if (localMode) {
+            return browseOnDesktop(url);
+        }
         try (com.microsoft.playwright.Playwright playwright = com.microsoft.playwright.Playwright.create()) {
-            com.microsoft.playwright.Browser browser = playwright.chromium().launch(new com.microsoft.playwright.BrowserType.LaunchOptions()
-                    .setHeadless(true)
-                    .setArgs(java.util.Arrays.asList("--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage"))
-            );
-            com.microsoft.playwright.Page page = browser.newPage();
-            
-            // Set User Agent
-            page.setExtraHTTPHeaders(java.util.Collections.singletonMap("User-Agent", USER_AGENT));
-
-            // 每个请求都复校一次：首次检查挡不住 302 跳内网，也挡不住页面自己发的子请求
-            page.route("**/*", route -> {
-                if (com.checkba.util.SsrfGuard.rejectIfBlocked(route.request().url()) != null) {
-                    log.warn("browse_url aborted a request to a blocked target: {}", route.request().url());
-                    route.abort();
-                } else {
-                    route.resume();
-                }
-            });
-
-            // 导航失败与「等待加载状态超时」必须分开处理。旧代码把两者裹在同一个 catch 里
-            // 一律「continue, content might be partially loaded」，于是域名解析失败、连接被拒、
-            // 或被 SSRF 路由拦掉时，page.content() 拿到的是 about:blank 或 Chromium 自己的
-            // 错误页，照样拼成 "Page Title: …\n\nContent:…" 返回——模型以为自己读到了网页。
-            com.microsoft.playwright.Response navResponse;
-            try {
-                navResponse = page.navigate(url);
-            } catch (Exception e) {
-                log.warn("browse_url navigation failed for {}: {}", url, e.getMessage());
-                return "Error browsing URL: navigation failed (" + e.getMessage()
-                        + "). The page was NOT loaded — do not treat this as empty content.";
-            }
-            try {
-                // 网络空闲等待超时是可以容忍的：SPA 常年有长连接，此时页面正文其实已经在了
-                page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE,
-                        new com.microsoft.playwright.Page.WaitForLoadStateOptions().setTimeout(20000));
-            } catch (Exception e) {
-                log.warn("Playwright wait-for-networkidle timed out for {} (continuing with loaded content): {}",
-                        url, e.getMessage());
-            }
-            if (navResponse != null && navResponse.status() >= 400) {
-                return "Error browsing URL: the site returned HTTP " + navResponse.status()
-                        + ". The page was NOT loaded — do not treat this as empty content.";
-            }
-
-            // Get standard HTML
-            String html = page.content();
-            
-            // Use Jsoup to parse and clean the rendered HTML
-            Document doc = Jsoup.parse(html);
-            String title = doc.title();
-
-            // Basic extraction: remove script, style, nav, footer
-            doc.select("script, style, nav, footer, header, aside, .ads, .advertisement, noscript, iframe").remove();
-
-            String bodyText = doc.body() == null ? "" : doc.body().text();
-
-            return renderBrowseResult(url, title, bodyText);
-
+            com.microsoft.playwright.Browser browser = playwright.chromium().launch(browserLaunchOptions());
+            return renderWithBrowser(browser, url);
         } catch (Exception e) {
              log.error("Failed to browse url {} with Playwright", url, e);
              return "Error browsing URL with Playwright: " + e.getMessage();
         }
+    }
+
+    static final String SKIP_BROWSER_DOWNLOAD_ENV = "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD";
+    private static final int SYSTEM_BROWSER_LAUNCH_TIMEOUT_MS = 15_000;
+    private static final int PLAIN_FETCH_MAX_REDIRECTS = 5;
+    private static final long PLAIN_FETCH_MAX_BYTES = 5L * 1024 * 1024;
+
+    private static com.microsoft.playwright.BrowserType.LaunchOptions browserLaunchOptions() {
+        return new com.microsoft.playwright.BrowserType.LaunchOptions()
+                .setHeadless(true)
+                .setArgs(java.util.Arrays.asList("--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage"));
+    }
+
+    /** 桌面端建 Playwright：驱动随 jar 自带，浏览器一律不下载。 */
+    static com.microsoft.playwright.Playwright.CreateOptions desktopCreateOptions() {
+        return new com.microsoft.playwright.Playwright.CreateOptions()
+                .setEnv(java.util.Map.of(SKIP_BROWSER_DOWNLOAD_ENV, "1"));
+    }
+
+    /** 本机浏览器的尝试顺序：Windows 必带 Edge，macOS 多数装了 Chrome。 */
+    static java.util.List<String> systemBrowserChannels(String osName) {
+        boolean windows = osName != null && osName.toLowerCase(java.util.Locale.ROOT).contains("win");
+        return windows ? java.util.List.of("msedge", "chrome") : java.util.List.of("chrome", "msedge");
+    }
+
+    private String browseOnDesktop(String url) {
+        try (com.microsoft.playwright.Playwright playwright = com.microsoft.playwright.Playwright.create(desktopCreateOptions())) {
+            for (String channel : systemBrowserChannels(System.getProperty("os.name"))) {
+                com.microsoft.playwright.Browser browser;
+                try {
+                    browser = playwright.chromium().launch(browserLaunchOptions()
+                            .setChannel(channel).setTimeout(SYSTEM_BROWSER_LAUNCH_TIMEOUT_MS));
+                } catch (Exception e) {
+                    log.info("browse_url: system browser '{}' unavailable: {}", channel, e.getMessage());
+                    continue;
+                }
+                try {
+                    return renderWithBrowser(browser, url);
+                } finally {
+                    try { browser.close(); } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("browse_url: Playwright driver unavailable on desktop, using plain fetch: {}", e.getMessage());
+        }
+        return fetchWithoutBrowser(httpClient, url, com.checkba.util.SsrfGuard::rejectIfBlocked);
+    }
+
+    private String renderWithBrowser(com.microsoft.playwright.Browser browser, String url) {
+        com.microsoft.playwright.Page page = browser.newPage();
+        
+        // Set User Agent
+        page.setExtraHTTPHeaders(java.util.Collections.singletonMap("User-Agent", USER_AGENT));
+
+        // 每个请求都复校一次：首次检查挡不住 302 跳内网，也挡不住页面自己发的子请求
+        page.route("**/*", route -> {
+            if (com.checkba.util.SsrfGuard.rejectIfBlocked(route.request().url()) != null) {
+                log.warn("browse_url aborted a request to a blocked target: {}", route.request().url());
+                route.abort();
+            } else {
+                route.resume();
+            }
+        });
+
+        // 导航失败与「等待加载状态超时」必须分开处理。旧代码把两者裹在同一个 catch 里
+        // 一律「continue, content might be partially loaded」，于是域名解析失败、连接被拒、
+        // 或被 SSRF 路由拦掉时，page.content() 拿到的是 about:blank 或 Chromium 自己的
+        // 错误页，照样拼成 "Page Title: …\n\nContent:…" 返回——模型以为自己读到了网页。
+        com.microsoft.playwright.Response navResponse;
+        try {
+            navResponse = page.navigate(url);
+        } catch (Exception e) {
+            log.warn("browse_url navigation failed for {}: {}", url, e.getMessage());
+            return "Error browsing URL: navigation failed (" + e.getMessage()
+                    + "). The page was NOT loaded — do not treat this as empty content.";
+        }
+        try {
+            // 网络空闲等待超时是可以容忍的：SPA 常年有长连接，此时页面正文其实已经在了
+            page.waitForLoadState(com.microsoft.playwright.options.LoadState.NETWORKIDLE,
+                    new com.microsoft.playwright.Page.WaitForLoadStateOptions().setTimeout(20000));
+        } catch (Exception e) {
+            log.warn("Playwright wait-for-networkidle timed out for {} (continuing with loaded content): {}",
+                    url, e.getMessage());
+        }
+        if (navResponse != null && navResponse.status() >= 400) {
+            return "Error browsing URL: the site returned HTTP " + navResponse.status()
+                    + ". The page was NOT loaded — do not treat this as empty content.";
+        }
+
+        // Get standard HTML
+        String html = page.content();
+        
+        // Use Jsoup to parse and clean the rendered HTML
+        Document doc = Jsoup.parse(html);
+        String title = doc.title();
+
+        // Basic extraction: remove script, style, nav, footer
+        doc.select("script, style, nav, footer, header, aside, .ads, .advertisement, noscript, iframe").remove();
+
+        String bodyText = doc.body() == null ? "" : doc.body().text();
+
+        return renderBrowseResult(url, title, bodyText);
+    }
+
+    /**
+     * 没有可用浏览器时的退路：纯 HTTP 取页面（不跑 JS）。重定向逐跳过 SSRF 守卫，正文上限 5 MB，
+     * 只收 HTML/纯文本。{@code guard} 返回非 null 即拦截（与 {@link com.checkba.util.SsrfGuard#rejectIfBlocked} 同口径），
+     * 抽成参数是为了单测能用本机测试服务器。
+     */
+    static String fetchWithoutBrowser(OkHttpClient baseClient, String url,
+                                      java.util.function.Function<String, String> guard) {
+        OkHttpClient client = baseClient.newBuilder().followRedirects(false).followSslRedirects(false).build();
+        String current = url;
+        for (int hop = 0; hop <= PLAIN_FETCH_MAX_REDIRECTS; hop++) {
+            String blocked = guard.apply(current);
+            if (blocked != null) {
+                return blocked;
+            }
+            Request request = new Request.Builder().url(current).header("User-Agent", USER_AGENT)
+                    .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1").build();
+            try (Response response = client.newCall(request).execute()) {
+                if (response.isRedirect()) {
+                    String location = response.header("Location");
+                    HttpUrl next = location == null ? null : response.request().url().resolve(location);
+                    if (next == null) {
+                        return "Error browsing URL: redirect without a valid Location. The page was NOT loaded — do not treat this as empty content.";
+                    }
+                    current = next.toString();
+                    continue;
+                }
+                if (response.code() >= 400) {
+                    return "Error browsing URL: the site returned HTTP " + response.code()
+                            + ". The page was NOT loaded — do not treat this as empty content.";
+                }
+                ResponseBody body = response.body();
+                String type = body == null || body.contentType() == null ? "" : body.contentType().toString().toLowerCase(java.util.Locale.ROOT);
+                boolean html = type.isEmpty() || type.contains("html");
+                if (!html && !type.startsWith("text/plain")) {
+                    return "Error browsing URL: " + current + " is not a web page (" + type
+                            + "). The page was NOT loaded — do not treat this as empty content.";
+                }
+                okio.BufferedSource source = body.source();
+                source.request(PLAIN_FETCH_MAX_BYTES + 1);
+                if (source.getBuffer().size() > PLAIN_FETCH_MAX_BYTES) {
+                    return "Error browsing URL: the page is larger than 5 MB. The page was NOT loaded — do not treat this as empty content.";
+                }
+                java.nio.charset.Charset charset = body.contentType() == null ? null : body.contentType().charset();
+                String text = source.getBuffer().readString(charset == null ? StandardCharsets.UTF_8 : charset);
+                if (!html) {
+                    return renderBrowseResult(current, "", text);
+                }
+                Document doc = Jsoup.parse(text, current);
+                String title = doc.title();
+                doc.select("script, style, nav, footer, header, aside, .ads, .advertisement, noscript, iframe").remove();
+                return renderBrowseResult(current, title, doc.body() == null ? "" : doc.body().text());
+            } catch (IOException e) {
+                return "Error browsing URL: navigation failed (" + e.getMessage()
+                        + "). The page was NOT loaded — do not treat this as empty content.";
+            }
+        }
+        return "Error browsing URL: too many redirects. The page was NOT loaded — do not treat this as empty content.";
     }
 
     @jakarta.annotation.PostConstruct
