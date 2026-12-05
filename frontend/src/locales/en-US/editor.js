@@ -718,6 +718,7 @@ export default {
     calcFnCount: 'Count',
     calcFnMax: 'Max',
     calcFnMin: 'Min',
+    calcQuickFormulaNoRoom: 'No empty cell next to the selection for the result. Select an empty cell and try again.',
     // PPT (impress) top toolbar and ElyOffice PropertyGroup cards
     impressPrevSlide: 'Previous Slide',
     impressNextSlide: 'Next Slide',

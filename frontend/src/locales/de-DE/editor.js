@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Anzahl",
     "calcFnMax": "Max.",
     "calcFnMin": "Min.",
+    "calcQuickFormulaNoRoom": "Neben der Auswahl ist keine leere Zelle für das Ergebnis frei. Wählen Sie eine leere Zelle und versuchen Sie es erneut.",
     "impressPrevSlide": "Vorherige Folie",
     "impressNextSlide": "Nächste Folie",
     "impressSlideCounter": "Folie {n} / {total}",

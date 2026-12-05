@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Hitung",
     "calcFnMax": "Maksimum",
     "calcFnMin": "Minimum",
+    "calcQuickFormulaNoRoom": "Tidak ada sel kosong di sebelah pilihan untuk hasilnya. Pilih sel kosong lalu coba lagi.",
     "impressPrevSlide": "Salindia Sebelumnya",
     "impressNextSlide": "Salindia Berikutnya",
     "impressSlideCounter": "Salindia {n} / {total}",

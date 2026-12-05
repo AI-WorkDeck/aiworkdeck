@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Say",
     "calcFnMax": "Maks",
     "calcFnMin": "Asg",
+    "calcQuickFormulaNoRoom": "Sonuç için seçimin yanında boş hücre yok. Boş bir hücre seçip yeniden deneyin.",
     "impressPrevSlide": "Önceki Slayt",
     "impressNextSlide": "Sonraki Slayt",
     "impressSlideCounter": "Slayt {n} / {total}",

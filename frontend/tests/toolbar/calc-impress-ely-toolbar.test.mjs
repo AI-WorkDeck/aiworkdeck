@@ -291,12 +291,18 @@ test('Calc (Excel) 模式：公式栏、名称框、工作表切换与 ElyOffice
     params: { showGrid: false },
   })
 
-  // 快捷函数按钮（Σ 求和 / 平均值）：选中区域 B3:D5 时直接生成 =SUM(B3:D5) 并写入当前格 B3
+  // 快捷函数按钮（Σ 求和）：选中区域 B3:D5 时像 Excel 自动求和那样逐列求和，结果写在选区下方第一行空行，
+  // 绝不写进选区本身（dev-board#1972：写进 B3 会覆盖原值并造成循环引用）
   vm.calls.length = 0
+  const execBefore = vm.executor.executeCommand
+  vm.executor.executeCommand = async (action, params) => (action === 'sheet_read_range'
+    ? (vm.calls.push({ action, params }), { success: true, rows: [['', '', '']] })
+    : execBefore(action, params))
   await vm.insertCalcQuickFormula('SUM')
-  assert.deepEqual(vm.calls[0], {
+  vm.executor.executeCommand = execBefore
+  assert.deepEqual(vm.calls.find((c) => c.action === 'sheet_write_cells'), {
     action: 'sheet_write_cells',
-    params: { startCell: 'B3', rows: [['=SUM(B3:D5)']] },
+    params: { startCell: 'B6', rows: [['=SUM(B3:B5)', '=SUM(C3:C5)', '=SUM(D3:D5)']] },
   })
 
   // 新建工作表防重名：当已有 ['Sheet1', 'Sheet3'] 时，自动跳过已存在的 Sheet3 生成 Sheet4
@@ -317,6 +323,68 @@ test('Calc (Excel) 模式：公式栏、名称框、工作表切换与 ElyOffice
     action: 'sheet_freeze_panes',
     params: { cols: 1, rows: 1 },
   })
+})
+
+// dev-board#1972：Σ/平均/计数/最大/最小 在选中区域时不能覆盖选区里的值
+function quickFormulaVm(calc, cellsBelow) {
+  const vm = makeToolbarVm('calc', (action, params) => {
+    if (action === 'sheet_read_range') return { success: true, range: params.range, rows: cellsBelow(params.range) }
+    return undefined
+  })
+  vm.state = { ...vm.state, calc }
+  return vm
+}
+const writes = (vm) => vm.calls.filter((c) => c.action === 'sheet_write_cells')
+
+test('Calc 快捷函数：列选区 C7:C8 结果落在下方第一个空格，跳过已有合计行，不写进 C7', async () => {
+  // C9 已有 =SUM(C7:C8)（合计行），C10 为空
+  const calc = { address: 'C7', range: 'C7:C8', row: 6, col: 2, rowCount: 2, colCount: 1, formula: '58600', text: '58600' }
+  const vm = quickFormulaVm(calc, (range) => { assert.equal(range, 'C9:C28'); return [['=SUM(C7:C8)'], [''], ['']] })
+  for (const fn of ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN']) {
+    vm.state = { ...vm.state, calc }
+    vm.calls.length = 0
+    await vm.insertCalcQuickFormula(fn)
+    assert.deepEqual(writes(vm), [{ action: 'sheet_write_cells', params: { startCell: 'C10', rows: [['=' + fn + '(C7:C8)']] } }])
+  }
+})
+
+test('Calc 快捷函数：单行选区 B3:D3 结果落在右侧第一个空格', async () => {
+  const vm = quickFormulaVm(
+    { address: 'B3', range: 'B3:D3', row: 2, col: 1, rowCount: 1, colCount: 3, formula: '1', text: '1' },
+    (range) => { assert.equal(range, 'E3:X3'); return [['', '', '']] },
+  )
+  await vm.insertCalcQuickFormula('SUM')
+  assert.deepEqual(writes(vm), [{ action: 'sheet_write_cells', params: { startCell: 'E3', rows: [['=SUM(B3:D3)']] } }])
+})
+
+test('Calc 快捷函数：已有数值的单格不被覆盖，结果写到它下方', async () => {
+  const vm = quickFormulaVm(
+    { address: 'C7', range: 'C7', row: 6, col: 2, rowCount: 1, colCount: 1, formula: '58600', text: '58600' },
+    () => [['']],
+  )
+  await vm.insertCalcQuickFormula('SUM')
+  assert.deepEqual(writes(vm), [{ action: 'sheet_write_cells', params: { startCell: 'C8', rows: [['=SUM(C7)']] } }])
+})
+
+test('Calc 快捷函数：下方无空位或读不出时什么都不写，并提示', async () => {
+  const full = quickFormulaVm(
+    { address: 'C7', range: 'C7:C8', row: 6, col: 2, rowCount: 2, colCount: 1, formula: '1', text: '1' },
+    () => Array.from({ length: 20 }, () => ['x']),
+  )
+  await full.insertCalcQuickFormula('SUM')
+  assert.deepEqual(writes(full), [])
+  assert.ok(full.calcErr)
+  const failing = makeToolbarVm('calc', (action) => (action === 'sheet_read_range' ? { success: false, message: 'boom' } : undefined))
+  failing.state = { ...failing.state, calc: { address: 'C7', range: 'C7:C8', row: 6, col: 2, rowCount: 2, colCount: 1 } }
+  await failing.insertCalcQuickFormula('SUM')
+  assert.deepEqual(writes(failing), [])
+  assert.ok(failing.calcErr)
+})
+
+test('Calc 快捷函数：空单格仍按旧规则对上方整列求和写入当前格', async () => {
+  const vm = quickFormulaVm({ address: 'C9', range: 'C9', row: 8, col: 2, rowCount: 1, colCount: 1, formula: '', text: '' }, () => [])
+  await vm.insertCalcQuickFormula('SUM')
+  assert.deepEqual(vm.calls.filter((c) => c.action !== 'get_ui_state'), [{ action: 'sheet_write_cells', params: { startCell: 'C9', rows: [['=SUM(C1:C8)']] } }])
 })
 
 test('Impress (PPT) 模式：幻灯片导航、版式/画幅、插入元素、形状与表格 PropertyGroup 卡片及演讲者备注闭环', async () => {
