@@ -87,3 +87,70 @@ test('missing token exits 2 without touching the network', async () => {
   child.stdin.end()
   assert.equal(await new Promise((r) => child.on('close', r)), 2)
 })
+
+// Stub /mcp that records what the server would see (headers + parsed body) and answers propose_revision like the real one.
+async function withStub(fn) {
+  const seen = []
+  const server = http.createServer((req, res) => {
+    let data = ''
+    req.on('data', (c) => { data += c })
+    req.on('end', () => {
+      const body = JSON.parse(data)
+      seen.push({ auth: req.headers.authorization, ua: req.headers['user-agent'], body })
+      if (body.id === undefined) { res.writeHead(202); res.end(); return }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      if (body.method === 'tools/call' && body.params.name === 'propose_revision') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'Queued 1 edit for review (proposal p-1)' }], isError: false } }))
+      } else {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: {} }))
+      }
+    })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    await fn('http://127.0.0.1:' + server.address().port + '/mcp', seen)
+  } finally {
+    server.close()
+  }
+}
+
+async function runBridge(url, lines) {
+  const child = spawn(process.execPath, [BRIDGE], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: url } })
+  let stdout = ''
+  child.stdout.on('data', (c) => { stdout += c })
+  for (const l of lines) child.stdin.write(JSON.stringify(l) + '\n')
+  child.stdin.end()
+  assert.equal(await new Promise((r) => child.on('close', r)), 0)
+  return stdout.trim().split('\n').map((l) => JSON.parse(l))
+}
+
+test('initialize clientInfo.name reaches the server as the author attribution on every later call', async () => {
+  await withStub(async (url, seen) => {
+    await runBridge(url, [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'Claude Code', version: '2' } } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'propose_revision', arguments: {} } },
+    ])
+    // Sanitized (space dropped), and sticky: the server only sees clientInfo once, yet every call is signed.
+    assert.deepEqual(seen.map((s) => s.ua), ['ClaudeCode/bridge', 'ClaudeCode/bridge', 'ClaudeCode/bridge', 'ClaudeCode/bridge'])
+    assert.equal(seen[0].body.params.clientInfo.name, 'Claude Code')
+  })
+})
+
+test('propose_revision round trip: request reaches the server unchanged, reply returns to the stdio client', async () => {
+  await withStub(async (url, seen) => {
+    const args = { fileId: 'f-7', baseVersion: 'v3', edits: [{ find: 'the Seller', replace: 'Seller', reason: 'defined term' }] }
+    const out = await runBridge(url, [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'zed' } } },
+      { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'propose_revision', arguments: args } },
+    ])
+    const call = seen.find((s) => s.body.method === 'tools/call')
+    assert.equal(call.auth, 'Bearer awdm_t')
+    assert.equal(call.ua, 'zed/bridge')
+    assert.deepEqual(call.body, { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'propose_revision', arguments: args } })
+    const reply = out.find((l) => l.id === 9)
+    assert.equal(reply.result.isError, false)
+    assert.match(reply.result.content[0].text, /Queued 1 edit for review/)
+  })
+})
