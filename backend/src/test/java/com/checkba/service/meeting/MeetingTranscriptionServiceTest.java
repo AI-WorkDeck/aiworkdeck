@@ -208,8 +208,19 @@ class MeetingTranscriptionServiceTest {
     @Test
     void retryAfterTheBackgroundFailureLandsIsALegitimateSecondSubmit() throws Exception {
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
-        when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
         CountDownLatch failedSaved = new CountDownLatch(1);
+        // B 自己的后台续程同样会因为没有音频立刻 failMeeting，把**同一个** m 写回 FAILED；
+        // 它若抢在下面读 getStatus() 之前，就会红成 expected TRANSCRIBING but was FAILED
+        // （2026-12-04 在两条无关 PR 的 CI 上出现，dev-board#1960）。A 的失败落库之后，
+        // 把后台线程卡在 findById 上直到断言做完。
+        Thread testThread = Thread.currentThread();
+        CountDownLatch releaseBackground = new CountDownLatch(1);
+        when(meetingRepository.findById(7L)).thenAnswer(inv -> {
+            if (Thread.currentThread() != testThread && failedSaved.getCount() == 0) {
+                releaseBackground.await(5, TimeUnit.SECONDS);
+            }
+            return Optional.of(m);
+        });
         when(meetingRepository.save(any())).thenAnswer(inv -> {
             MeetingRecording saved = inv.getArgument(0);
             if (MeetingRecording.STATUS_FAILED.equals(saved.getStatus())) failedSaved.countDown();
@@ -224,6 +235,7 @@ class MeetingTranscriptionServiceTest {
         // B 在 FAILED 落库之后才进来：这正是 CI 上那次的交错
         assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
         verify(lastResolver, times(2)).resolve(anyString());
+        releaseBackground.countDown();
     }
 
     @Test
