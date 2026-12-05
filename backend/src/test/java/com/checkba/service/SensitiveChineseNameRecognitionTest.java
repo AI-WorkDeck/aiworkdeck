@@ -145,6 +145,39 @@ class SensitiveChineseNameRecognitionTest {
         assertEquals(text, SensitiveTextEngine.apply(masked, SensitiveTextEngine.restoreEdits(masked, engine.recovery())));
     }
 
+    // QA patrol 2026-12-01 (dev-board#1964): names right after common legal role words, no colon.
+    static Stream<Arguments> roleWordsWithoutColon() {
+        return List.of("当事人", "委托人", "申请人", "被申请人", "原告", "被告", "第三人", "上诉人", "被上诉人",
+                "申请执行人", "被执行人", "法定代表人", "委托代理人", "委托诉讼代理人")
+                .stream().flatMap(role -> Stream.of(
+                        Arguments.of(role + "张晓明与对方于2026年3月签订合同。", "张晓明"),
+                        Arguments.of(role + "王示例，身份证号见附件。", "王示例")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("roleWordsWithoutColon")
+    void namesAfterRoleWordsWithoutColon(String text, String name) {
+        detectsNamesWithoutCustomInput(text, name);
+    }
+
+    @Test
+    void patrolSentenceRedactsEveryName() {
+        String text = "当事人王示例，身份证号110101199003074512，手机13912345678，开户行招商银行。"
+                + "委托人张晓明与被告李建国于2026年3月签订合同，联系人陈丽华。";
+        var engine = new SensitiveTextEngine(List.of("CHINESE_NAME"), true, List.of(), List.of());
+        engine.learn(text);
+        String output = engine.apply(text);
+        for (String name : List.of("王示例", "张晓明", "李建国", "陈丽华")) assertFalse(output.contains(name), output);
+        assertTrue(output.startsWith("当事人[[") && output.contains("委托人[["), output);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"当事人应当履行合同。", "委托人签字确认。", "当事人双方协商一致。", "委托人的权利义务。",
+            "第三人民法院受理。", "委托人：待填写。"})
+    void roleWordsKeepOrdinaryProse(String text) {
+        preservesOrdinaryProseAndNonPersonFields(text);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "本合同由甲方北京市朝阳区某科技有限公司与乙方签订，被告应于判决生效之日起十日内履行。",
