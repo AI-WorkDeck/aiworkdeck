@@ -61,6 +61,7 @@ export default {
   "litTaskMissingQuestion": "È necessaria una conferma, ma la domanda era incompleta. Continuare per ripristinare questo passaggio.",
   "litTaskStaleQuestion": "Questa domanda è cambiata. Rispondere alla domanda attuale.",
   "litTaskEmptyAnswer": "Selezionare un’opzione o inserire una risposta.",
+  "litTaskDefaultAnswer": "Nessuna modifica. Continua con le impostazioni predefinite indicate nella domanda.",
   "litTaskQuestionProtocol": "Questa attività viene eseguita in un pannello dedicato ai diagrammi. Riportare integralmente e senza modifiche tutte le domande di conferma dello strumento in un unico tag <question>, usando <option> per le scelte reciprocamente esclusive quando opportuno, quindi attendere la risposta dell’utente. Non omettere domande, non confermare per conto dell’utente e non porre domande solo in testo privo di marcatura. Consegnare il diagramma una volta completato.",
   "litTaskContinuePrompt": "Proseguire questa attività di visualizzazione del contenzioso dal punto raggiunto. Controllare prima i risultati esistenti; non rigenerare un diagramma già salvato correttamente. Usare la marcatura question per le conferme necessarie e non confermare mai per conto dell’utente.",
   "litTaskModelUnavailable": "Selezionare un modello AI disponibile nelle impostazioni prima di creare il diagramma.",

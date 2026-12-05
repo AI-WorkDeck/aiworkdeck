@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "Onay gerekiyor ancak soru eksik alındı. Bu adımı geri yüklemek için oluşturmaya devam edin.",
   "litTaskStaleQuestion": "Bu soru değişti. Lütfen güncel soruyu yanıtlayın.",
   "litTaskEmptyAnswer": "Bir seçenek belirleyin veya yanıt girin.",
+  "litTaskDefaultAnswer": "Değişiklik yok. Soruda belirtilen varsayılanlarla devam et.",
   "litTaskQuestionProtocol": "Bu görev özel bir diyagram panelinde yürütülür. Araçtan gelen tüm onay sorularını değiştirmeden tek bir <question> etiketi içine koyun; uygun olduğunda birbirini dışlayan seçenekler için <option> kullanın ve ardından kullanıcıyı bekleyin. Soruları atlamayın, kullanıcı adına onay vermeyin veya soruları yalnızca düz metinle sormayın. Tamamlandığında diyagramı teslim edin.",
   "litTaskContinuePrompt": "Bu dava görselleştirme görevine mevcut ilerlemeden devam edin. Önce mevcut çıktıları kontrol edin; başarıyla kaydedilmiş bir diyagramı yeniden oluşturmayın. Gerekli onaylar için question işaretlemesini kullanın; asla kullanıcı adına onay vermeyin.",
   "litTaskModelUnavailable": "Oluşturmadan önce ayarlardan kullanılabilir bir yapay zekâ modeli seçin.",
