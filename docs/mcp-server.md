@@ -56,6 +56,29 @@ From a source checkout you can run the same zero-dependency bridge with Node 18+
 
 The bridge only talks to loopback URLs and signs proposals with the client name it receives in `initialize`.
 
+**Windsurf** (Cascade → MCP → **Open MCP config file**; the app keeps it in `~/.config/devin/mcp_config.json`,
+`%AppData%\devin\mcp_config.json` on Windows):
+
+```json
+{ "mcpServers": { "aiworkdeck": { "command": "node", "args": ["/path/to/aiworkdeck/tools/mcp-stdio-bridge/bridge.mjs"], "env": { "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" } } } }
+```
+
+**Zed** (`settings.json` → `context_servers`, or **Settings → AI → MCP Servers → Add Server**):
+
+```json
+{ "context_servers": { "aiworkdeck": { "command": "node", "args": ["/path/to/aiworkdeck/tools/mcp-stdio-bridge/bridge.mjs"], "env": { "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" } } } }
+```
+
+**Cline** (**MCP Servers → Configure → Configure MCP Servers**; CLI: `~/.cline/data/settings/cline_mcp_settings.json`):
+
+```json
+{ "mcpServers": { "aiworkdeck": { "command": "node", "args": ["/path/to/aiworkdeck/tools/mcp-stdio-bridge/bridge.mjs"], "env": { "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" }, "disabled": false, "autoApprove": [] } } }
+```
+
+Those three start the bridge themselves, so the token belongs in the entry's `env`, not in your shell. All three also
+accept the HTTP endpoint directly (`url` + `headers`; Cline needs `"type": "streamableHttp"`, Windsurf `serverUrl`);
+the endpoint answers POST only and opens no SSE stream, so use the bridge where a client insists on one.
+
 ## 3. Tools
 
 | Tool | Access | What it does |
@@ -83,6 +106,20 @@ Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by
 Files with pending proposals show a badge in the file tree. Open the file: the bar above the editor lists each
 proposal with its source and edits. **Accept** applies the edits as tracked changes (all or nothing; a stale proposal
 is not applied), **Reject** deletes the proposal.
+
+## Troubleshooting
+
+- **`AI WorkDeck is not reachable at http://127.0.0.1:5269/mcp`** — the app is not running, or the MCP service is off;
+  the bridge answers requests with `-32000`. Start the app and turn the service on.
+- **`Token rejected`** (`-32001`) — turning the service on again issues a new token and revokes the old one. Paste the
+  new `awdm_...` into the client entry and restart the client.
+- **`The MCP server is off`** (`-32002`) — the endpoint only exists in desktop (local) mode, with the service on.
+- **No tools, no error** — GUI clients start the bridge with their own environment: put `AWD_MCP_TOKEN` and
+  `AWD_MCP_URL` in the entry's `env`, and give `bridge.mjs` an absolute path (the `node` on a GUI client's `PATH` is
+  not your shell's).
+- **Signature says `mcp-stdio-bridge`** — that client sent no `clientInfo.name` in `initialize`, so the bridge signs
+  with its own name. Names are cut to letters, digits, `.`, `_`, `-` (max 40 chars), so `@cline/core` becomes
+  `clinecore`.
 
 ## Security notes
 

@@ -94,7 +94,9 @@ async function main() {
       if (reply) process.stdout.write(JSON.stringify(reply) + '\n')
     }).catch((e) => process.stderr.write('mcp-stdio-bridge: ' + (e && e.message) + '\n'))
   })
-  rl.on('close', () => { queue.then(() => process.exit(0)) })
+  // Let the loop drain rather than process.exit(): on Windows, exiting while a socket teardown is still in flight
+  // aborts the process (libuv assertion in win/async.c) as soon as the client closes stdin.
+  rl.on('close', () => { queue.then(() => { process.exitCode = 0 }) })
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
