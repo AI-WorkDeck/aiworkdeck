@@ -5,8 +5,15 @@
 //
 // Records, in document order: w:ins / w:del / w:moveFrom / w:moveTo (run-level,
 // paragraph-mark or table-row), w:rPrChange and w:pPrChange, each with author,
-// date and the text it covers. Plus the comments (author, text) and the
-// whole-document "accept all" / "reject all" text.
+// date and the text it covers. Plus the comments (author, text), the
+// whole-document "accept all" / "reject all" text and the field names (PAGE,
+// ...) per story.
+//
+// Stories: the body first, then every header and footer (named by the
+// reference that uses it, e.g. "footer:first", so a writer may renumber the
+// part files), then the footnotes and endnotes (separator notes skipped).
+// Their records carry the story name; their accept/reject text and fields are
+// in `stories`.
 //
 // Normalisation (each one is a writer choice that changes no revision):
 // - adjacent records of the same kind, author and date in one paragraph, with
@@ -49,10 +56,28 @@ const ancestor = (n, local, stop) => {
   return null
 }
 
-/** @param {string} xml word/document.xml @returns {{records: object[], accepted: string, rejected: string}} */
+/** @param {string} xml word/document.xml @returns {{records: object[], accepted: string, rejected: string, fields: string[]}} */
 export function documentRevisions(xml) {
   const doc = parser.parseFromString(xml, 'application/xml')
-  const body = doc.getElementsByTagNameNS(W, 'body')[0]
+  return storyRevisions(doc.getElementsByTagNameNS(W, 'body')[0], 'body')
+}
+
+// Field names in order: fldSimple and complex fields (first word of the instruction).
+function fieldNames(root) {
+  const names = []
+  let open = null
+  for (const n of root.getElementsByTagNameNS(W, '*')) {
+    if (n.localName === 'fldSimple') names.push(n.getAttributeNS(W, 'instr') ?? '')
+    else if (n.localName === 'fldChar') {
+      const type = n.getAttributeNS(W, 'fldCharType')
+      if (type === 'begin') { if (open !== null) names.push(open); open = '' } else if (open !== null) { names.push(open); open = null }
+    } else if ((n.localName === 'instrText' || n.localName === 'delInstrText') && open !== null) open += n.textContent
+  }
+  return names.map((s) => s.trim().split(/\s+/)[0].toUpperCase()).filter(Boolean)
+}
+
+/** One story (body, header, footer, footnotes, endnotes) rooted at `body`. */
+function storyRevisions(body, story) {
   const paragraphs = [...body.getElementsByTagNameNS(W, 'p')]
   const paraIndex = new Map(paragraphs.map((p, i) => [p, i]))
   const raw = []
@@ -68,7 +93,7 @@ export function documentRevisions(xml) {
         const where = isW(parent, 'rPr') && isW(parent.parentNode, 'pPr') ? 'mark' : isW(parent, 'trPr') ? 'row' : 'run'
         const nested = !!ancestor(child, 'ins', body) || !!ancestor(child, 'del', body)
         if (where === 'run' && !hasContent(child)) continue
-        raw.push({ kind: local, where, nested, author: child.getAttributeNS(W, 'author') ?? '', date: child.getAttributeNS(W, 'date') ?? '',
+        raw.push({ story, kind: local, where, nested, author: child.getAttributeNS(W, 'author') ?? '', date: child.getAttributeNS(W, 'date') ?? '',
           dateUtc: child.getAttributeNS(W16DU, 'dateUtc') ?? '',
           text: where === 'run' ? textOf(child) : '', para: pi, plain: plainSeq })
         walk(child)
@@ -78,7 +103,7 @@ export function documentRevisions(xml) {
         const owner = local === 'rPrChange' ? ancestor(child, 'r', body) : para
         // Only formatting changes over text a reader can see count.
         const text = owner ? textOf(owner) : ''
-        if (text) raw.push({ kind: local, where: 'run', nested: false, author: child.getAttributeNS(W, 'author') ?? '',
+        if (text) raw.push({ story, kind: local, where: 'run', nested: false, author: child.getAttributeNS(W, 'author') ?? '',
           date: child.getAttributeNS(W, 'date') ?? '', dateUtc: child.getAttributeNS(W16DU, 'dateUtc') ?? '', text, para: pi, plain: plainSeq })
         continue // the old properties inside are not document content
       }
@@ -114,8 +139,11 @@ export function documentRevisions(xml) {
   const inside = (n, kinds) => kinds.some((k) => ancestor(n, k, body))
   const accepted = view((n) => !inside(n, ['del', 'moveFrom']))
   const rejected = view((n) => !inside(n, ['ins', 'moveTo']))
-  return { records: records.map(({ plain, ...r }) => r), accepted, rejected }
+  return { records: records.map(({ plain, ...r }) => r), accepted, rejected, fields: fieldNames(body) }
 }
+
+const NOTE_SEPARATORS = new Set(['separator', 'continuationSeparator', 'continuationNotice'])
+const RELS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 
 /** @param {string|null} xml word/comments.xml */
 export function commentList(xml) {
@@ -129,10 +157,47 @@ export function commentList(xml) {
 export async function docxRevisionStructure(bytes) {
   const zip = await JSZip.loadAsync(bytes)
   const read = async (name) => (zip.file(name) ? zip.file(name).async('string') : null)
-  return { ...documentRevisions(await read('word/document.xml')), comments: commentList(await read('word/comments.xml')) }
+  const xml = await read('word/document.xml')
+  const main = documentRevisions(xml)
+  const records = [...main.records]
+  const stories = {}
+  const add = (root, name) => {
+    const s = storyRevisions(root, name)
+    records.push(...s.records)
+    stories[name] = { accepted: s.accepted, rejected: s.rejected, fields: s.fields }
+  }
+  // Headers and footers, named by reference type (and section number after the first section).
+  const target = {}
+  const relsXml = await read('word/_rels/document.xml.rels')
+  if (relsXml) {
+    for (const r of parser.parseFromString(relsXml, 'application/xml').getElementsByTagNameNS(RELS, 'Relationship')) {
+      target[r.getAttribute('Id')] = 'word/' + r.getAttribute('Target').replace(/^\/?word\//, '').replace(/^\//, '')
+    }
+  }
+  const doc = parser.parseFromString(xml, 'application/xml')
+  let section = 0
+  for (const sect of doc.getElementsByTagNameNS(W, 'sectPr')) {
+    if (isW(sect.parentNode, 'pPrChange') || isW(sect.parentNode, 'sectPrChange')) continue
+    section++
+    for (const ref of sect.childNodes) {
+      if (!isW(ref, 'headerReference') && !isW(ref, 'footerReference')) continue
+      const part = await read(target[ref.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')])
+      if (!part) continue
+      const kind = ref.localName === 'headerReference' ? 'header' : 'footer'
+      add(parser.parseFromString(part, 'application/xml').documentElement, `${kind}:${ref.getAttributeNS(W, 'type') || 'default'}${section > 1 ? '#' + section : ''}`)
+    }
+  }
+  for (const kind of ['footnote', 'endnote']) {
+    const part = await read(`word/${kind}s.xml`)
+    if (!part) continue
+    const root = parser.parseFromString(part, 'application/xml').documentElement
+    for (const note of [...root.getElementsByTagNameNS(W, kind)]) if (NOTE_SEPARATORS.has(note.getAttributeNS(W, 'type'))) note.remove()
+    add(root, kind + 's')
+  }
+  return { ...main, records, stories, comments: commentList(await read('word/comments.xml')) }
 }
 
-const label = (r) => `${r.kind}${r.where !== 'run' ? '/' + r.where : ''}${r.nested ? '(nested)' : ''} by ${r.author} "${r.text}"`
+const label = (r) => `${r.kind}${r.where !== 'run' ? '/' + r.where : ''}${r.nested ? '(nested)' : ''} by ${r.author} "${r.text}"${r.story && r.story !== 'body' ? ' in ' + r.story : ''}`
 
 /**
  * Compare two structures. Returns a list of human-readable losses (empty =
@@ -140,7 +205,7 @@ const label = (r) => `${r.kind}${r.where !== 'run' ? '/' + r.where : ''}${r.nest
  */
 export function diffRevisionStructures(before, after) {
   const losses = []
-  const key = (r) => [r.kind, r.where, r.nested, r.author, r.text].join('\u0000')
+  const key = (r) => [r.story, r.kind, r.where, r.nested, r.author, r.text].join('\u0000')
   const a = before.records, b = after.records
   if (a.length !== b.length) losses.push(`revision count ${a.length} -> ${b.length}`)
   // Ordered alignment (LCS on identity) so one missing record does not cascade.
@@ -163,6 +228,15 @@ export function diffRevisionStructures(before, after) {
   }
   if (before.accepted !== after.accepted) losses.push('accept-all text differs')
   if (before.rejected !== after.rejected) losses.push('reject-all text differs')
+  if (before.fields && after.fields && before.fields.join() !== after.fields.join()) losses.push(`fields ${before.fields.join(',')} -> ${after.fields.join(',')}`)
+  // Header, footer and note stories; a story the writer omits counts as empty.
+  const none = { accepted: '', rejected: '', fields: [] }
+  for (const name of new Set([...Object.keys(before.stories || {}), ...Object.keys(after.stories || {})])) {
+    const sa = before.stories?.[name] || none, sb = after.stories?.[name] || none
+    if (sa.accepted !== sb.accepted) losses.push(`accept-all text differs in ${name}`)
+    if (sa.rejected !== sb.rejected) losses.push(`reject-all text differs in ${name}`)
+    if (sa.fields.join() !== sb.fields.join()) losses.push(`fields in ${name} ${sa.fields.join(',')} -> ${sb.fields.join(',')}`)
+  }
   const ck = (c) => c.author + '\u0000' + c.text
   const ca = before.comments.map(ck), cb = after.comments.map(ck)
   if (ca.join('\u0001') !== cb.join('\u0001')) {

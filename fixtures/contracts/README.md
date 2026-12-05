@@ -8,6 +8,10 @@
 | C2 | `with-revisions.docx` | 已有插入/删除修订 + 管辖法院锚点 |
 | C3 | `zh-en-mixed.docx` | 中英混排保密/准据法条款 |
 | C4 | `revision-roundtrip.docx` | 全类型修订（两位作者的插入/删除、嵌套删除、格式与段落属性修订、段落标记插入、移动、表格行与单元格修订、批注）；`gen-revision-roundtrip.py` 生成，修订往返守卫用（dev-board#1939） |
+| C5 | `revision-stress-tables.docx` | 嵌套表格；gridSpan / vMerge 合并单元格及合并格内嵌套表中的插入/删除；`gen-revision-stress.py` 生成（C5–C8 同） |
+| C6 | `revision-stress-notes.docx` | 脚注、尾注内的插入/删除，以修订方式插入的脚注引用 |
+| C7 | `revision-stress-headers.docx` | 默认页与首页页眉页脚内的修订，PAGE 域（含整体被修订插入的 PAGE 域） |
+| C8 | `revision-stress-clauses.docx` | 三级编号条款，中英混排，数字与百分比修订（30%→35%、人民币 1,000,000→1,200,000 元、单个数位 10%→15%）、整段插入/删除 |
 
 手测步骤见 `docs/qa/1075-golden-path-checklist.md`。
 

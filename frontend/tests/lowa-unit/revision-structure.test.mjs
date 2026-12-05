@@ -92,3 +92,46 @@ test('a content-less revision is ignored, one holding only a line break is not',
   assert.deepEqual(empty('<w:r></w:r><w:r><w:rPr></w:rPr></w:r>'), [])
   assert.equal(empty('<w:r><w:br/></w:r>').length, 1)
 })
+
+// Headers, footers, footnotes and endnotes (stress fixtures, fixtures/contracts/gen-revision-stress.py).
+const STRESS = (name) => new URL(`../../../fixtures/contracts/revision-stress-${name}.docx`, import.meta.url)
+const rezip = async (name, part, fn) => {
+  const z = await JSZip.loadAsync(fs.readFileSync(STRESS(name)))
+  z.file(part, fn(await z.file(part).async('string')))
+  return docxRevisionStructure(await z.generateAsync({ type: 'uint8array' }))
+}
+const stressLosses = async (name, part, fn) => diffRevisionStructures(await docxRevisionStructure(fs.readFileSync(STRESS(name))), await rezip(name, part, fn)).losses
+
+test('header and footer revisions are read per story, by reference type', async () => {
+  const s = await docxRevisionStructure(fs.readFileSync(STRESS('headers')))
+  assert.deepEqual(Object.keys(s.stories), ['header:default', 'header:first', 'footer:default', 'footer:first'])
+  assert.deepEqual(s.records.filter((r) => r.story === 'footer:first').map((r) => r.kind + ' ' + r.text), ['del 机密', 'ins Page 1'])
+  assert.deepEqual(s.stories['footer:default'].fields, ['PAGE'])
+})
+
+test('renumbered header parts are not a loss; a lost header revision, field or text is', async () => {
+  const swap = (x) => x.replace('Target="header1.xml"', 'Target="TMP"').replace('Target="header2.xml"', 'Target="header1.xml"').replace('Target="TMP"', 'Target="header2.xml"')
+  const swapped = await (async () => {
+    const z = await JSZip.loadAsync(fs.readFileSync(STRESS('headers')))
+    const [h1, h2] = [await z.file('word/header1.xml').async('string'), await z.file('word/header2.xml').async('string')]
+    z.file('word/header1.xml', h2); z.file('word/header2.xml', h1)
+    z.file('word/_rels/document.xml.rels', swap(await z.file('word/_rels/document.xml.rels').async('string')))
+    return docxRevisionStructure(await z.generateAsync({ type: 'uint8array' }))
+  })()
+  assert.deepEqual(diffRevisionStructures(await docxRevisionStructure(fs.readFileSync(STRESS('headers'))), swapped).losses, [])
+  const accepted = await stressLosses('headers', 'word/header1.xml', (x) => x.replace(/<w:ins [^>]*>(.*?)<\/w:ins>/, '$1'))
+  assert.ok(accepted.some((s) => s.startsWith('lost ins by 陆知微 "（第二稿）" in header:default')), accepted.join('\n'))
+  assert.ok(accepted.includes('reject-all text differs in header:default'), accepted.join('\n'))
+  const noField = await stressLosses('headers', 'word/footer1.xml', (x) => x.replace(/ PAGE /, ' DATE '))
+  assert.deepEqual(noField, ['fields in footer:default PAGE -> DATE'])
+})
+
+test('a lost footnote or endnote revision is reported in its story', async () => {
+  const fn = await stressLosses('notes', 'word/footnotes.xml', (x) => x.replace(/<w:del [^>]*>.*?<\/w:del>/, ''))
+  assert.ok(fn.some((s) => s.startsWith('lost del by 顾行舟 "，不可延长" in footnotes')), fn.join('\n'))
+  assert.ok(fn.includes('reject-all text differs in footnotes'), fn.join('\n'))
+  const en = await stressLosses('notes', 'word/endnotes.xml', (x) => x.replace('w:author="陆知微"', 'w:author="未知作者"'))
+  assert.ok(en.some((s) => s.startsWith('added del by 未知作者 "香港、澳门特别行政区及台湾地区" in endnotes')), en.join('\n'))
+  const ref = await stressLosses('notes', 'word/document.xml', (x) => x.replace(/<w:ins w:id="\d+" w:author="顾行舟"[^>]*>(<w:r><w:rPr><w:vertAlign w:val="superscript"\/><\/w:rPr><w:footnoteReference w:id="2"\/><\/w:r>)<\/w:ins>/, '$1'))
+  assert.ok(ref.some((s) => s.startsWith('lost ins by 顾行舟 ""')), ref.join('\n'))
+})
