@@ -82,7 +82,7 @@
 
 早期靠纯文本 `indexOf` 偏移映射到富文本 `Range`，遇到分页符、表格单元格和删除修订必然错位。AI WorkDeck 全面执行「锚点优先」契约（[docs/AI_EDITOR_PRIMITIVES.md](../AI_EDITOR_PRIMITIVES.md)）：查找返回随编辑自动跟随的书签锚点 `anchorId` + 前后文；AI 读取一律在页边视图下跳过删除流（后端抽取侧另写了 `DocxPendingRevisionText` 预处理器，防止把 `7 → 15` 抽成「715 日」）；写入前用 `outsideAnchorEcho` 拦截模型顺手复述同段周边原文导致的条款重复。
 
-配合这套机制，我们用 **8 份复杂修订 `.docx` 夹具** 建了真实引擎往返守卫（`npm run test:lowa-revision-roundtrip`），逐条比对 `w:ins`、`w:del`、移动标记、`w:rPrChange`、`w:pPrChange`、批注以及「全部接受 / 全部拒绝」后的正文。它直接帮我们揪出了两颗深埋的 OOXML 地雷：
+配合这套机制，我们用 **15 份复杂修订 `.docx` 夹具** 建了真实引擎往返守卫（`npm run test:lowa-revision-roundtrip`），逐条比对 `w:ins`、`w:del`、移动标记、`w:rPrChange`、`w:pPrChange`、批注以及「全部接受 / 全部拒绝」后的正文。它直接帮我们揪出了两颗深埋的 OOXML 地雷：
 
 - **`w:date` 实际上是作者本地挂钟时间**：尽管格式末尾带着 `Z`，Microsoft Word 按惯例在 `w:date` 里写的是本地时间（真 UTC 存在 Word 365 的 `w16du:dateUtc`，见 MS-DOCX §2.12.2.1）。如果「自作聪明」改成真 UTC，文件在 Word 里打开就会整体偏一个时区。
 - **4,107 条修订的保存悬崖**：导出前的移动书签修复原本每次保存都逐条遍历 redline（WASM 下每条 2–7 ms，定稿保存白耗 10 秒）。引入单调缓存 `(model, redlineCount, epoch)` 后，同一份超重修订合同的保存耗时从 **11.7 秒降到约 1 秒**。

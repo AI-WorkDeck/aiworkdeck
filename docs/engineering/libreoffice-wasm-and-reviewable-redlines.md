@@ -96,7 +96,7 @@ Instead, AI WorkDeck enforces an **anchor-first contract** (`docs/AI_EDITOR_PRIM
 - Every read for the AI runs inside `runAgentCommandInMarginView` so deleted redline text is excluded from the active body stream (preventing the classic Tika bug where a tracked edit `7 → 15` extracts as `"715 days"` — we also wrote a dedicated OOXML pre-pass, `DocxPendingRevisionText`, for backend extraction).
 - Before replacing at an anchor, `outsideAnchorEcho` checks whether the model accidentally echoed surrounding unchanged text from the same paragraph inside `newText` (a common LLM failure that duplicates half a clause) and rejects the write cleanly before touching the document.
 
-We also built a dedicated **8-document real-engine round-trip guard** (`npm run test:lowa-revision-roundtrip`) that opens complex `.docx` fixtures, exports them, and compares every `w:ins`, `w:del`, move range, `w:rPrChange`, `w:pPrChange`, comment, and accept-all / reject-all plain text.
+We also built a dedicated **15-document real-engine round-trip guard** (`npm run test:lowa-revision-roundtrip`) that opens complex `.docx` fixtures, exports them, and compares every `w:ins`, `w:del`, move range, `w:rPrChange`, `w:pPrChange`, comment, and accept-all / reject-all plain text.
 
 That guard caught two subtle OOXML pitfalls:
 
