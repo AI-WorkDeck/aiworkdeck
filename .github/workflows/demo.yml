@@ -22,7 +22,7 @@ concurrency:
 jobs:
   demo:
     name: Demo image + smoke (headless)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
