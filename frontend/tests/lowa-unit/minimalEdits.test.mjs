@@ -160,6 +160,23 @@ test('Q23 金额、日期、小数、纯插入的数字', () => {
   assert.deepEqual(d.map((e) => ['自2026年12月1日起'.substr(e.start, e.delLen), e.insText]), [['12', '1'], ['2026', '2027']])
 })
 
+test('Q23 French/German amounts: a no-break or thin space between digits is a group separator (dev-board#1957)', () => {
+  const cases = [
+    ['prix de 1\u202f000,50\u00a0€ HT', 'prix de 1\u202f250,75\u00a0€ HT', [['1\u202f000,50', '1\u202f250,75']]],
+    ['soit 12\u00a0500,00 €', 'soit 13\u00a0500,00 €', [['12\u00a0500,00', '13\u00a0500,00']]],
+    ['total 2\u2009000 €', 'total 3\u2009000 €', [['2\u2009000', '3\u2009000']]],
+    ['Preis 1.000,50\u00a0€', 'Preis 1.250,75\u00a0€', [['1.000,50', '1.250,75']]],
+  ]
+  for (const [o, n, want] of cases) {
+    const edits = minimalEdits(o, n)
+    assert.equal(applyEdits(o, edits), n, o + ' → ' + n)
+    assert.deepEqual(edits.map((e) => [o.substr(e.start, e.delLen), e.insText]), want, JSON.stringify(o) + ' ' + JSON.stringify(edits))
+  }
+  // The no-break space between a figure and its unit (€, %) is not inside the number.
+  const u = minimalEdits('de 1\u00a0% par jour', 'de 2\u00a0% par jour')
+  assert.deepEqual(u.map((e) => ['de 1\u00a0% par jour'.substr(e.start, e.delLen), e.insText]), [['1', '2']])
+})
+
 test('Q23 非数字文字仍按字符最小粒度，句末中文逗号不当成千分位', () => {
   assert.deepEqual(minimalEdits('我爱你', '我恨你'), [{ start: 1, delLen: 1, insText: '恨' }])
   const o = '支付30，乙方确认', n = '支付30，甲方确认'

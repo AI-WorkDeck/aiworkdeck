@@ -550,6 +550,20 @@ public class SkillRegistry {
         if (promptEn.isFile()) {
             skill.setPromptTemplateEn(Files.readString(promptEn.toPath(), StandardCharsets.UTF_8));
         }
+        // 法域清单（约定目录 checklists/*.md，可选，dev-board#1957）：按文件名排序追加到中英两版 prompt 末尾。
+        // 清单按「文档的语言/法域」取用而不是按应用语言，所以两版都带全；每份清单自己写明适用条件。
+        File[] checklists = new File(skillDir, "checklists").listFiles((d, n) -> n.endsWith(".md"));
+        if (checklists != null && checklists.length > 0) {
+            java.util.Arrays.sort(checklists);
+            StringBuilder extra = new StringBuilder();
+            for (File f : checklists) {
+                extra.append("\n\n").append(Files.readString(f.toPath(), StandardCharsets.UTF_8).strip());
+            }
+            skill.setPromptTemplate(skill.getPromptTemplate() + extra);
+            if (skill.getPromptTemplateEn() != null) {
+                skill.setPromptTemplateEn(skill.getPromptTemplateEn() + extra);
+            }
+        }
         return skill;
     }
 

@@ -81,6 +81,11 @@ class EditContracts(unittest.TestCase):
         self.assertEqual(sum(x['delLen'] for x in edit.minimal_edits(old, new)), 2)
         self.assertEqual(edit.minimal_edits(old, old), [])
 
+    def test_no_break_space_between_digits_keeps_the_figure_whole(self):
+        old, new = 'prix de 1\u202f000,50\u00a0€ HT', 'prix de 1\u202f250,75\u00a0€ HT'
+        plan = edit.minimal_edits(old, new)
+        self.assertEqual([(old[x['start']:x['start'] + x['delLen']], x['insText']) for x in plan], [('1\u202f000,50', '1\u202f250,75')])
+
     def test_diff_matches_existing_worker_oracle(self):
         source = Path(__file__).resolve().parents[2] / 'frontend/src/zetaoffice/public/office_thread.js'
         pairs = [['甲方应付三万元，七日内到账', '乙方应付五万元，十日内到账'], ['ABCABC', 'ABXABC'],
@@ -88,7 +93,9 @@ class EditContracts(unittest.TestCase):
                  ['中文' * 1100, '其他' * 1100], ['相同', '相同'],
                  ['付合同总价的70%作为预付款；验收后支付20%', '付合同总价的30%作为预付款；验收后支付40%'],
                  ['总价¥860,000元', '总价¥960,000元'], ['违约金为0.5%', '违约金为0.75%'], ['不超过100元', '不超过1000元'],
-                 ['支付30，乙方确认', '支付30，甲方确认']]
+                 ['支付30，乙方确认', '支付30，甲方确认'],
+                 ['prix de 1\u202f000,50\u00a0€ HT', 'prix de 1\u202f250,75\u00a0€ HT'],
+                 ['soit 12\u00a0500,00 €', 'soit 13\u00a0500,00 €'], ['de 1\u00a0% par jour', 'de 2\u00a0% par jour']]
         script = r'''
 const fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(process.argv[1],'utf8');
 const start=src.indexOf('const MINIMAL_EDITS_MAX_D ='),end=src.indexOf('// —— 最小修订比对',start);

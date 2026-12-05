@@ -17,12 +17,17 @@
 // accept-all / reject-all text of every story and its fields. So a fixture
 // the comparator misreads fails before the engine is even asked.
 //
+// Typography: ja-JP / de-DE / fr-FR contracts edited with character-level
+// tracked changes must keep local punctuation and (narrow) no-break spaces
+// exactly, after accept and after reject (_typography-roundtrip.mjs).
+//
 // Run:  npm run test:lowa-revision-roundtrip      (from frontend/; prerequisites: _boot.mjs)
 import fs from 'node:fs'
 import JSZip from 'jszip'
 import path from 'node:path'
 import { fixture as layeredFixture, adjacentDeletions } from './_revision-fixture.mjs'
 import { docxRevisionStructure, diffRevisionStructures } from './_revision-structure.mjs'
+import { TYPOGRAPHY_CASES, runTypographyCase } from './_typography-roundtrip.mjs'
 import { here, preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
 const file = (rel) => () => fs.readFileSync(path.resolve(here, rel))
@@ -39,6 +44,10 @@ const FIXTURES = {
   'stress: footnotes and endnotes': file('../../../fixtures/contracts/revision-stress-notes.docx'),
   'stress: headers and footers with PAGE fields': file('../../../fixtures/contracts/revision-stress-headers.docx'),
   'stress: numbered clauses, zh/en, digits and percentages': file('../../../fixtures/contracts/revision-stress-clauses.docx'),
+  // ja-JP / de-DE / fr-FR review corpus (dev-board#1957); also edited below.
+  'contracts/ml-ja-JP-sales.docx': file('../../../fixtures/contracts/ml-ja-JP-sales.docx'),
+  'contracts/ml-de-DE-liefervertrag.docx': file('../../../fixtures/contracts/ml-de-DE-liefervertrag.docx'),
+  'contracts/ml-fr-FR-fourniture.docx': file('../../../fixtures/contracts/ml-fr-FR-fourniture.docx'),
 }
 
 // Source structure of the stress fixtures. Records: [story, kind[/where], author, text].
@@ -229,6 +238,18 @@ try {
     }
     if (problems.length) { failed++; console.log('FAIL ' + name); for (const l of problems) console.log('    loss: ' + l) }
     else console.log(`PASS ${name} (new revision w:date is local wall-clock time, ${shiftMin} min from UTC, as Word writes it)`)
+  }
+
+  // Character-level tracked changes next to local punctuation and spacing (_typography-roundtrip.mjs).
+  const exportDocx = async () => Uint8Array.from(await page.evaluate(async () => {
+    const r = await window.__loExecutor.executeCommand('export_document', { name: 'typography.docx' })
+    return Array.from(r.bytes || [])
+  }))
+  for (const c of TYPOGRAPHY_CASES) {
+    const name = 'typography: ' + c.name
+    const { problems, summary } = await runTypographyCase(c, path.resolve(here, '../../../fixtures/contracts'), exec, exportDocx)
+    if (problems.length) { failed++; console.log('FAIL ' + name + ' (' + summary + ')'); for (const l of problems) console.log('    loss: ' + l) }
+    else console.log('PASS ' + name + ' (' + summary + ')')
   }
 } finally {
   await browser.close()

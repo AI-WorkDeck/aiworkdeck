@@ -33,6 +33,9 @@ skills/
 └── listing-pathway/
     ├── skill.yml    # 必需，Skill 元数据（本规范核心）
     └── prompt.md    # 必需（文件名可在 skill.yml 的 prompt 字段改），prompt 模板
+    # 可选：prompt.en.md（英文注入优先用它）；checklists/*.md（按文件名排序追加到中英两版
+    # prompt 末尾，用于按文档语言/法域取用的清单，如 contract-review 的 ja-JP/de-DE/fr-FR，
+    # dev-board#1957）。在线广场 bundle 只分发 skill.yml/prompt.md，这两类仅限随包内置的 skill。
 ```
 
 启动时自动扫描；也可调用 `POST /api/skills/rescan` 热发现。**解析失败的 skill 跳过不阻断**

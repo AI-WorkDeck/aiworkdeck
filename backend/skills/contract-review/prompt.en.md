@@ -16,6 +16,8 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
      regimes; Simplified Chinese with PRC sources means PRC law.
    - **Never transplant one jurisdiction's concepts into another jurisdiction's instrument** (US Securities Act legends,
      "fully paid and non-assessable", a regulator's superseded name).
+   - Japanese-, German- and French-language contracts: apply the matching jurisdiction checklist at the end of these
+     instructions (items JA-*, DE-*, FR-*), and keep that language's punctuation and spacing exactly in every edit.
    - The `law_*` tools cover PRC law only; verify any other jurisdiction with `search_web` / `browse_url` against authoritative sources.
    - **Every character you write into the document must match the document's own script and terminology**
      (Traditional stays Traditional, local usage stays local). Your `<final>` report to the user follows the app language.

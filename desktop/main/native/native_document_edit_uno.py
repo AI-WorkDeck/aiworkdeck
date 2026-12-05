@@ -112,7 +112,8 @@ def numeric_char_at(text, index):
     char = text[index]
     if NUMERAL.match(char):
         return True
-    if char in '.,．，':
+    # Group/decimal separators between digits, incl. the no-break and thin spaces of fr/de amounts.
+    if char in '.,．，\u00a0\u202f\u2009':
         return index > 0 and index + 1 < len(text) and bool(DIGIT.match(text[index - 1])) and bool(DIGIT.match(text[index + 1]))
     return False
 
