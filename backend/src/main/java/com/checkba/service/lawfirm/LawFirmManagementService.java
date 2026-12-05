@@ -8,6 +8,7 @@ import com.checkba.model.entity.ImMember;
 import com.checkba.model.entity.ImMessage;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectMember;
+import com.checkba.model.entity.ProjectProfileField;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.model.entity.User;
 import com.checkba.model.entity.UserActivityLog;
@@ -19,6 +20,7 @@ import com.checkba.repository.ImConversationRepository;
 import com.checkba.repository.ImMemberRepository;
 import com.checkba.repository.ImMessageRepository;
 import com.checkba.repository.ProjectMemberRepository;
+import com.checkba.repository.ProjectProfileFieldRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.repository.UserActivityLogRepository;
@@ -46,6 +48,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -88,6 +91,7 @@ public class LawFirmManagementService {
     private final ObjectMapper objectMapper;
     private final LawFirmAccessPolicy access;
     private final LawFirmClientService clientService;
+    private final ProjectProfileFieldRepository profileFieldRepository;
 
     /** C19：本机收案关联律所云端利冲时用来取云端记录；懒取，避免与云端服务互相依赖。 */
     @org.springframework.beans.factory.annotation.Autowired
@@ -357,6 +361,20 @@ public class LawFirmManagementService {
         return out;
     }
 
+    /** 各项目概览里填的客户 / 对方，供利冲比对（dev-board#1924）。 */
+    private Map<Long, LawFirmConflictEngine.ProjectParties> projectParties() {
+        Map<Long, String[]> byProject = new HashMap<>();
+        for (ProjectProfileField f : profileFieldRepository.findAll()) {
+            if (f.getProjectId() == null || f.getFieldValue() == null || f.getFieldValue().isBlank()) continue;
+            int slot = "client".equals(f.getFieldKey()) ? 0 : "counterparty".equals(f.getFieldKey()) ? 1 : -1;
+            if (slot < 0) continue;
+            byProject.computeIfAbsent(f.getProjectId(), k -> new String[2])[slot] = f.getFieldValue();
+        }
+        Map<Long, LawFirmConflictEngine.ProjectParties> out = new HashMap<>();
+        byProject.forEach((id, v) -> out.put(id, new LawFirmConflictEngine.ProjectParties(v[0], v[1])));
+        return out;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> precheckConflict(Long userId, Long projectId, Map<String, Object> params) {
         Map<Long, String> userNames = loadUserDisplayNames();
@@ -366,7 +384,8 @@ public class LawFirmManagementService {
                 intakeRepository.findAllByOrderByCreatedAtDescIdDesc(),
                 projectRepository.findAll(),
                 userNames,
-                clientService.graph()
+                clientService.graph(),
+                projectParties()
         );
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("riskLevel", result.getRiskLevel());
@@ -396,7 +415,7 @@ public class LawFirmManagementService {
         List<Project> existingProjects = projectRepository.findAll();
 
         LawFirmConflictEngine.ConflictCheckResult conflictResult = conflictEngine.evaluateConflict(
-                intake, existingIntakes, existingProjects, userNames, clientService.graph());
+                intake, existingIntakes, existingProjects, userNames, clientService.graph(), projectParties());
 
         Instant now = Instant.now();
         intake.setIntakeNo(generateIntakeNo());
