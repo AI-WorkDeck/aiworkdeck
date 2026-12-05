@@ -1,0 +1,161 @@
+# 跨境保密协议与 SAFE 审查 Skill（打包格式见 docs/SKILL_SPEC.md；立项 AI WorkDeck bounty issue #1936）
+#
+# 为什么要有它：跨境创业文件（Mutual NDA + YC 式 post-money SAFE）最容易在五处翻车——
+# 准据法与争议解决地打架、Residuals 条款把保密义务掏空、MFN/按比例认购 side letter 叠加失控、
+# 知识产权与保密例外缺口、SAFE 转股后的清算优先权与原条款冲突。通用合同审查（contract-review）
+# 是全文六遍的通审；这个 skill 是同一工作流收窄到跨境创业文件的五项清单，触发词也只认 NDA/SAFE，
+# 避免把普通合同审查的流量抢过来。
+id: nda-safe-review
+name: 跨境保密协议与SAFE审查
+description: 站在指定一方立场审查跨境创业文件（双向保密协议 NDA 与 YC 式 post-money SAFE）：先定立场与准据法，通读全文并做机械结构审计，再按「准据法与争议解决地一致性 / Residuals 条款 / MFN 与按比例认购 side letter / 知识产权与保密例外 / 清算优先权衔接」五项清单过，成批以修订痕迹（doc_replace_at_anchor；MCP 侧为 propose_revision）+ 批注落到文档里，最后分类交付清单。
+
+# 法律事项类别（匿名统计用，枚举见 MatterCategory）
+category: 合同审查起草
+
+# 可用语言：审查对象是跨境文件（EN/ZH），法域由文档自己决定；英文版可用。
+# 英文侧 name_en / triggers_en / output_en 见下，英文 prompt 在 prompt.en.md。
+languages:
+  - zh-CN
+  - en-US
+
+name_en: Cross-Border NDA & SAFE Review
+description_en: Review cross-border startup instruments (mutual NDA and YC-style post-money SAFE) from the specified party's perspective—establishing party stance and governing law, auditing structure (numbering, cross-references, blanks, arithmetic, prior revisions), running the five-item checklist (governing law vs venue consistency / residual information clauses / MFN and pro-rata side-letter traps / IP and confidentiality carve-outs / liquidation preference interaction), applying surgical tracked changes (doc_replace_at_anchor; propose_revision on the MCP side) plus comments in batch, and delivering a categorized findings schedule.
+
+# 触发条件：用户输入包含任一关键词即命中（不区分大小写）。
+# 只认带 NDA/SAFE 的短语：单字「审查」「审阅」会命中尽调、笔录等别的任务，
+# 而「审查这份」是 contract-review 的触发词——输入同时命中两者时按最长命中词定赢家，
+# 本 skill 的 NDA/SAFE 短语更长、更具体（见 SkillRouter.matchTied）。
+triggers:
+  - 审查NDA
+  - 审阅NDA
+  - NDA审查
+  - NDA审阅
+  - 审查保密协议
+  - 审阅保密协议
+  - 保密协议审查
+  - 审查SAFE
+  - 审阅SAFE
+  - SAFE审查
+  - SAFE审阅
+  - 审查这份NDA
+  - 审查这份SAFE
+  - 跨境NDA
+  - 審查保密協議
+
+triggers_en:
+  - review the NDA
+  - review this NDA
+  - review the SAFE
+  - review this SAFE
+  - NDA review
+  - SAFE review
+  - review the safe note
+  - review this safe note
+  - redline the NDA
+  - redline the SAFE
+  - cross-border NDA review
+
+# prompt 模板文件名（相对本目录）
+prompt: prompt.md
+
+# 工具白名单：命中后本轮 LLM 可见工具
+#   = allowed_tools ∪ 基础工具集（ai.skills.base-tools）∪ 编排类工具（SkillRouter.ORCHESTRATION_TOOLS）
+# 与 contract-review 同一份清单（已验证、工具名真实、含 doc_* 与 office_* 两族编辑面）：
+# 审查的每一处改动都必须带修订痕迹，放开全集等于把 doc_start_stream / write_file 这类整篇覆写的原语
+# 也摆到模型面前。propose_revision 是 MCP 服务端工具（LocalMcpServerController），不是本轮 @Tool，
+# 所以不进白名单——prompt 里只作为 MCP 侧的落改口径交代。
+# 编排类工具（todo_write / dispatch_subtask）恒定可见，不要为「保险」抄进来。
+tool_policy: restrict
+
+allowed_tools:
+  # 看：通读、条款结构、机械审计、既有修订与批注
+  - doc_get_clauses
+  - office_get_clauses
+  - doc_get_document_text
+  - doc_get_outline
+  - office_get_outline
+  - doc_get_paragraph
+  - doc_audit_structure
+  - office_audit_structure
+  - doc_review_full_text
+  - doc_list_revisions
+  - doc_get_comments
+  - doc_table_read
+  # 找
+  - doc_find_text
+  # 选
+  - doc_select
+  # 改（全部带修订痕迹）。删除走 doc_replace_at_anchor / doc_find_replace 传空串——
+  # doc_replace_nth_match / doc_delete_match 已不下发（dev-board#1065 T-14），列在这里也放不回来
+  - doc_replace_at_anchor
+  - doc_find_replace
+  - doc_modify_paragraph
+  - doc_insert_at_cursor
+  - doc_insert_under_heading
+  - doc_delete_selection
+  - doc_table_set_cell
+  # 批注：说明与风险提示的唯一去处
+  - doc_add_comment
+  - doc_update_comment
+  # 标记改过的法律用语（与 office_format_text 成对，dev-board#806）
+  - doc_format_selection
+  # 安全网
+  - doc_undo
+  - doc_restore_checkpoint
+  # Word 插件会话的对应面
+  - office_get_text
+  - office_search
+  - office_replace_text
+  - office_insert_text
+  - office_add_comment
+  - office_get_comments
+  - office_get_revisions
+  - office_table_read
+  - office_table_set_cell
+  # 与 LOWA 面逐条对齐（dev-board#806，审计 A10）：少了它们，同一个 skill 在 Word 插件里
+  # 就比在工作台里弱一截——回复对方律师的批注、标记改过的用语都做不了。
+  - office_update_comment
+  - office_format_text
+  # 插件面专属，没有 doc_ 对应物：Office.js 每处改动要一次宿主往返，整篇合同逐处调用
+  # office_replace_text 会在十几处之后撞上单轮步数上限（用户看到的是「审到一半停了」）。
+  # office_replace_batch 一批最多 50 处，office_pass_step 把整篇按块推进——
+  # 整篇逐处修改正是合同审查的常态，这两个原语就是为它存在的。
+  - office_replace_batch
+  - office_pass_step
+  # 法源核实：law_* 只覆盖中国大陆法；其他法域用 search_web / browse_url 查权威来源
+  - law_search
+  - get_law_article
+  - search_web
+  - browse_url
+  # 对照附件/底稿
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - doc_list_project_files
+  # Office/WPS 的只读参考来源；宿主仍由 ClientCapabilityService 过滤，不开放 ref_edit
+  - ref_list
+  - ref_read
+  # 逐条核法源这类多轮检索只需要结论，可委派
+  - dispatch_subtask
+
+# 输出结构约定（随 prompt 注入）
+output: |
+  文档本身是交付物：所有改动以修订痕迹落在原文档，每处改动或风险点配一条批注（问题 + 依据 + 处置），
+  说明文字一律不进正文；数字空白不代填，批注里写应填的值与依据条款。
+  <final> 只给分类清单（准据法与争议解决地 / Residuals 条款 / MFN 与按比例认购 side letter /
+  知识产权与保密例外 / 清算优先权衔接），每条一行：条款号 + 问题 + 处置（已修订 / 仅批注 / 待核实）+ 依据；
+  开头一句写明本次审查的立场与适用法域假设。
+  例外：立场或适用法域推不出且影响结论时，本轮只输出一个 <question>（给 option）并停下，不要先按猜的立场审。
+  达到步数预算被系统暂停不是结束：清单里未完成的项接着做，不要为了省步数缩小审查范围。
+
+output_en: |
+  The document itself is the deliverable: every change lands as a tracked change in the original file, each change
+  or risk point carries one comment (issue + authority + disposition); explanatory prose never goes into the body;
+  blank figures are not filled in, the comment states what should be filled and which clause it must match.
+  <final> gives only a categorized list (governing law and venue / residual information clauses / MFN and pro-rata
+  side letters / IP and confidentiality carve-outs / liquidation preference interaction), one line each: clause number
+  + issue + disposition (revised / comment only / to verify) + authority; open with one sentence stating the assumed
+  position and governing law.
+  Exception: when the position or governing law cannot be inferred and would change the conclusions, output a single
+  <question> (with options) and stop; do not review on a guessed position.
+  Hitting the step budget is a pause, not the end: continue the unfinished items; never shrink the scope to save steps.

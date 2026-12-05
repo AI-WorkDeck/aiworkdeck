@@ -264,7 +264,7 @@ class BuiltinSkillsTest {
     @DisplayName("每个内置 skill 的 tool_policy 逐个钉住（dev-board#799 / 审计 A2）")
     void toolPolicyOfEveryBuiltinSkillIsPinned() {
         // 裁不裁工具从「写了 allowed_tools 就自动裁」改成了自愿声明，缺省不裁。
-        // 六个显式写 restrict = 保持现状；两个刻意不写的正是本次要修的那条静默故障：
+        // 七个显式写 restrict = 保持现状；两个刻意不写的正是本次要修的那条静默故障：
         // desensitize 与 text-to-speech 本来就不带工具（作用是把用户引导去左栏面板），
         // 改之前它们一命中就把整轮工具集塌缩成基础工具、doc_* 全消失，
         // 模型只能回「我无法修改文档」——而 text-to-speech 还是默认启用的。
@@ -280,6 +280,7 @@ class BuiltinSkillsTest {
                 "desensitize", SkillDefinition.ToolPolicy.PASSTHROUGH,
                 "text-to-speech", SkillDefinition.ToolPolicy.PASSTHROUGH));
         // Map.of 最多 10 对，第 11 个起逐个 put
+        expected.put("nda-safe-review", SkillDefinition.ToolPolicy.RESTRICT);
         expected.put("evidence-linked-report", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("file-organization", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("presentation-design", SkillDefinition.ToolPolicy.PASSTHROUGH);
