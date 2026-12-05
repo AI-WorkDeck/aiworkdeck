@@ -284,6 +284,7 @@ class BuiltinSkillsTest {
         expected.put("file-organization", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("presentation-design", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("legal-news-review", SkillDefinition.ToolPolicy.PASSTHROUGH);
+        expected.put("nda-safe-review", SkillDefinition.ToolPolicy.RESTRICT);
         Map<String, SkillDefinition.ToolPolicy> actual = new TreeMap<>();
         for (SkillDefinition skill : registry.getSkills()) {
             actual.put(skill.getId(), skill.getToolPolicy());
@@ -299,6 +300,44 @@ class BuiltinSkillsTest {
                 assertFalse(skill.getAllowedTools().isEmpty(),
                         skill.getId() + " 声明了 restrict 却没有 allowed_tools");
             }
+        }
+    }
+
+    @Test
+    @DisplayName("NDA/SAFE 跨境审查 skill 就位（#1936）：双语触发、五组清单锚点与外科式修订工具齐全")
+    void ndaSafeReviewSkillIsWiredUp() throws Exception {
+        SkillDefinition s = registry.getSkill("nda-safe-review")
+                .orElseThrow(() -> new AssertionError("nda-safe-review 未注册"));
+        assertEquals(SkillDefinition.ToolPolicy.RESTRICT, s.getToolPolicy());
+        assertTrue(s.getLanguages().containsAll(List.of("zh-CN", "en-US")),
+                "跨境文书不绑单一法域，必须双语声明：" + s.getLanguages());
+        assertTrue(s.getTriggers().containsAll(List.of("审查NDA", "NDA审查", "审查SAFE")),
+                "NDA/SAFE 专有触发词必须在（靠最长命中压过 contract-review 的泛审查词）：" + s.getTriggers());
+        assertTrue(s.getTriggersEn().containsAll(List.of("NDA review", "SAFE review")),
+                "英文触发词必须在：" + s.getTriggersEn());
+        assertTrue(s.getAllowedTools().containsAll(List.of(
+                        "doc_replace_at_anchor", "doc_add_comment", "doc_get_document_text", "search_web")),
+                "修订/批注/通读/域外法源核实四件套必须都在白名单里：" + s.getAllowedTools());
+        for (boolean en : new boolean[] {false, true}) {
+            String prompt = en ? s.getPromptTemplateEn() : s.getPromptTemplate();
+            assertNotNull(prompt);
+            for (String must : en
+                    ? List.of("governing law", "esidual", "MFN", "pro-rata", "liquidation preference",
+                              "doc_replace_at_anchor", "propose_revision", "cannot corroborate itself")
+                    : List.of("准据法", "残留信息", "MFN", "按比例", "清算优先",
+                              "doc_replace_at_anchor", "propose_revision", "草稿自述不能自证")) {
+                assertTrue(prompt.contains(must), (en ? "en" : "zh") + " prompt 缺清单锚点: " + must);
+            }
+        }
+        // 夹具与期望断言随 skill 分发：两份合成 docx（生成器可复现）+ 断言表必须在位
+        Path fixtures = SKILLS_DIR.resolve("nda-safe-review").resolve("fixtures");
+        for (String f : List.of("nda-synthetic.docx", "safe-synthetic.docx",
+                "expected-assertions.md", "generate_fixtures.py")) {
+            assertTrue(Files.exists(fixtures.resolve(f)), "fixtures 缺 " + f);
+        }
+        String assertions = Files.readString(fixtures.resolve("expected-assertions.md"));
+        for (String must : List.of("N1", "N2", "N3", "N4", "N5", "S1", "S2", "S3", "S4", "S5", "Clear")) {
+            assertTrue(assertions.contains(must), "expected-assertions.md 缺断言 " + must);
         }
     }
 

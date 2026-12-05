@@ -1,0 +1,148 @@
+# NDA / SAFE 跨境审查 Skill（打包格式见 docs/SKILL_SPEC.md；立项 issue #1936）
+#
+# 为什么单独成 skill：NDA 与 SAFE 是跨境交易里签得最快、埋雷最深的两类短文件——
+# 一般合同审查的清单不会专查残留信息条款、MFN/按比例认购的附函陷阱、SAFE 与章程
+# 清算优先权的互相打架，也不会盯「Delaware 模板套了非 Delaware 主体」这类法域错配。
+# 本 skill 把这五组检查钉成强制清单，并要求每处改动以待确认修订（propose_revision
+# 形态）外科式落到原文，不整段重写。
+id: nda-safe-review
+name: NDA 与 SAFE 跨境审查
+description: 面向跨境交易的 NDA 与 SAFE（含附函）专项审查：先定文种、立场与法域，再按五组强制清单逐项核——准据法与管辖/仲裁地错配、残留信息条款、MFN 与按比例认购的附函陷阱、知识产权与保密例外掏空、SAFE 与章程清算优先权的冲突；改动一律以修订痕迹外科式落盘并配批注，最后按清单逐项交付结论。
+
+category: 合同审查起草
+
+languages:
+  - zh-CN
+  - en-US
+
+name_en: Cross-Border NDA & SAFE Review
+description_en: A focused review skill for cross-border NDAs and SAFEs (including side letters) — identify the instrument, our side and the governing-law map first, then work a mandatory five-family checklist (governing law / venue mismatch, residual information clauses, MFN and pro-rata side-letter traps, IP and confidentiality carve-outs that swallow the rule, and SAFE terms conflicting with the charter's liquidation preference stack). Every change lands as a surgical tracked change (propose_revision) with a comment; findings are delivered item by item against the checklist.
+
+# 触发词刻意带 NDA / SAFE / 保密协议字样：与 contract-review 的泛审查词同句出现时，
+# 靠 SkillRouter 的最长命中规则让本 skill 优先（例：「审查这份NDA」长于「审查这份」）。
+triggers:
+  - 审查NDA
+  - 审阅NDA
+  - 审核NDA
+  - NDA审查
+  - NDA审阅
+  - 审查保密协议
+  - 审阅保密协议
+  - 保密协议审查
+  - 跨境NDA
+  - 审查SAFE
+  - 审阅SAFE
+  - SAFE审查
+  - SAFE协议审查
+  - 审查这份NDA
+  - 审查这份SAFE
+
+triggers_en:
+  - review the NDA
+  - review this NDA
+  - NDA review
+  - review the SAFE
+  - review this SAFE
+  - SAFE review
+  - cross-border NDA
+  - review the side letter
+
+prompt: prompt.md
+
+tool_policy: restrict
+
+allowed_tools:
+  # 看：通读、条款结构、机械审计、既有修订与批注
+  - doc_get_clauses
+  - office_get_clauses
+  - doc_get_document_text
+  - doc_get_outline
+  - office_get_outline
+  - doc_get_paragraph
+  - doc_audit_structure
+  - office_audit_structure
+  - doc_review_full_text
+  - doc_list_revisions
+  - doc_get_comments
+  - doc_table_read
+  # 找
+  - doc_find_text
+  # 选
+  - doc_select
+  # 改（全部带修订痕迹）。删除走 doc_replace_at_anchor / doc_find_replace 传空串——
+  # doc_replace_nth_match / doc_delete_match 已不下发（dev-board#1065 T-14），列在这里也放不回来
+  - doc_replace_at_anchor
+  - doc_find_replace
+  - doc_modify_paragraph
+  - doc_insert_at_cursor
+  - doc_insert_under_heading
+  - doc_delete_selection
+  - doc_table_set_cell
+  # 批注：说明与风险提示的唯一去处
+  - doc_add_comment
+  - doc_update_comment
+  # 标记改过的法律用语（与 office_format_text 成对，dev-board#806）
+  - doc_format_selection
+  # 安全网
+  - doc_undo
+  - doc_restore_checkpoint
+  # Word 插件会话的对应面
+  - office_get_text
+  - office_search
+  - office_replace_text
+  - office_insert_text
+  - office_add_comment
+  - office_get_comments
+  - office_get_revisions
+  - office_table_read
+  - office_table_set_cell
+  # 与 LOWA 面逐条对齐（dev-board#806，审计 A10）：少了它们，同一个 skill 在 Word 插件里
+  # 就比在工作台里弱一截——回复对方律师的批注、标记改过的用语都做不了。
+  - office_update_comment
+  - office_format_text
+  # 插件面专属，没有 doc_ 对应物：Office.js 每处改动要一次宿主往返，整篇合同逐处调用
+  # office_replace_text 会在十几处之后撞上单轮步数上限（用户看到的是「审到一半停了」）。
+  # office_replace_batch 一批最多 50 处，office_pass_step 把整篇按块推进——
+  # 整篇逐处修改正是合同审查的常态，这两个原语就是为它存在的。
+  - office_replace_batch
+  - office_pass_step
+  # 法源核实：law_* 只覆盖中国大陆法；其他法域用 search_web / browse_url 查权威来源
+  - law_search
+  - get_law_article
+  - search_web
+  - browse_url
+  # 对照附件/底稿
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - doc_list_project_files
+  # Office/WPS 的只读参考来源；宿主仍由 ClientCapabilityService 过滤，不开放 ref_edit
+  - ref_list
+  - ref_read
+  # 逐条核法源这类多轮检索只需要结论，可委派
+  - dispatch_subtask
+
+
+# 输出结构约定（随 prompt 注入）
+output: |
+  交付按五组清单逐项给结论，每项一行：清单项 + 条款号 + 结论（命中问题 / 未发现 / 待核实）
+  + 原文证据引文（短引）+ 处置（已修订 / 仅批注 / 需当地律师确认）。
+  文档本身是交付物：改动以修订痕迹落原文档（doc_replace_at_anchor，呈现为待确认的
+  propose_revision），每处配一条批注（问题 + 依据 + 处置）；解释性文字不进正文；
+  空白与待定数字不代填，批注里写明应核对的来源（章程 / 附函 / 投资协议）。
+  开头一句写明：文种（NDA 单向/双向，或 SAFE 的 cap/discount/MFN 变体）、我方立场、
+  文档自述的准据法与争议解决地。推不出立场或文种且影响结论时，只输出一个 <question> 并停下。
+
+output_en: |
+  Deliver findings item by item against the five-family checklist, one line each: checklist item +
+  clause number + verdict (issue found / clear / to verify) + a short quoted evidence span +
+  disposition (revised / comment only / local counsel to confirm).
+  The document itself is the deliverable: changes land as tracked changes in the original file
+  (doc_replace_at_anchor, surfaced as propose_revision proposals awaiting confirmation), each with
+  one comment (issue + basis + disposition); explanatory prose never goes into the body; blanks and
+  open figures are not filled in - the comment names the source to check (charter / side letter /
+  purchase agreement).
+  Open with one sentence stating: the instrument (mutual or one-way NDA, or the SAFE variant -
+  cap / discount / MFN), our side, and the governing law and dispute venue the document states.
+  When the side or the instrument cannot be inferred and it would change the conclusions, output a
+  single <question> and stop.
