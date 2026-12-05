@@ -335,6 +335,7 @@ export default {
     "readFailed": "فشلت قراءة الملف ({status})",
     "fileEmpty": "الملف فارغ",
     "saveFailed": "فشل الحفظ",
+    "unmountSaveFailed": "تعذّر حفظ التغييرات غير المحفوظة في {name}. أعد فتحه للتحقق.",
     "installHint": "مكوّن محرر المخططات غير مثبت بعد. ثبّته لمواصلة تحرير هذا المخطط.",
     "installPack": "تثبيت مكوّن محرر المخططات",
     "installPackDownloading": "جارٍ التثبيت…",

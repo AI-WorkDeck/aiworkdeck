@@ -335,6 +335,7 @@ export default {
     "readFailed": "Dosya okunamadı ({status})",
     "fileEmpty": "Dosya boş",
     "saveFailed": "Kaydedilemedi",
+    "unmountSaveFailed": "{name} içindeki kaydedilmemiş değişiklikler kaydedilemedi. Kontrol etmek için yeniden açın.",
     "installHint": "Diyagram düzenleyici bileşeni henüz kurulmamış. Bu diyagramı düzenlemeye devam etmek için bileşeni kurun.",
     "installPack": "Diyagram Düzenleyici Bileşenini Kur",
     "installPackDownloading": "Kuruluyor…",

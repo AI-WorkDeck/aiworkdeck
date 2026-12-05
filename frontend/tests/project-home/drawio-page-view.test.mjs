@@ -88,7 +88,7 @@ test('exportSvg 超时后迟到的旧回包不能喂给下一次保存', async (
   assert.equal(settledB.data, 'svgB')
 })
 
-test('保存期间又有 change 事件，保存完成后仍保持 dirty', async () => {
+test('保存期间又有改动（draw.io 的 autosave 回报，dev-board#992），保存完成后仍保持 dirty', async () => {
   const vm = loadEditor()
   const { send } = wireFrame(vm)
   let finishSave
@@ -104,7 +104,7 @@ test('保存期间又有 change 事件，保存完成后仍保持 dirty', async 
   vm.$emit = () => {}
   const saving = vm.persistNow('<x/>')
   await Promise.resolve()
-  send({ event: 'change' })
+  send({ event: 'autosave', xml: '<y/>' })
   finishSave({})
   await saving
   assert.equal(vm.dirty, true)

@@ -335,6 +335,7 @@ export default {
     "readFailed": "Gagal membaca fail ({status})",
     "fileEmpty": "Fail ini kosong",
     "saveFailed": "Gagal menyimpan",
+    "unmountSaveFailed": "Perubahan yang belum disimpan pada {name} tidak dapat disimpan. Buka semula untuk menyemak.",
     "installHint": "Komponen penyunting gambar rajah belum dipasang. Pasangkannya untuk terus menyunting gambar rajah ini.",
     "installPack": "Pasang Komponen Penyunting Gambar Rajah",
     "installPackDownloading": "Memasang…",

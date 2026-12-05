@@ -335,6 +335,7 @@ export default {
     "readFailed": "Lezen van het bestand is mislukt ({status})",
     "fileEmpty": "Het bestand is leeg",
     "saveFailed": "Opslaan mislukt",
+    "unmountSaveFailed": "Niet-opgeslagen wijzigingen in {name} konden niet worden opgeslagen. Open het opnieuw om te controleren.",
     "installHint": "Het onderdeel voor de diagrameditor is nog niet geïnstalleerd. Installeer het om dit diagram verder te bewerken.",
     "installPack": "Diagrameditor-onderdeel installeren",
     "installPackDownloading": "Installeren…",

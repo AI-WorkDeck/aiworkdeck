@@ -335,6 +335,7 @@ export default {
     "readFailed": "Không thể đọc tệp ({status})",
     "fileEmpty": "Tệp trống",
     "saveFailed": "Lưu thất bại",
+    "unmountSaveFailed": "Không lưu được các thay đổi chưa lưu trong {name}. Hãy mở lại để kiểm tra.",
     "installHint": "Thành phần trình soạn thảo sơ đồ chưa được cài đặt. Hãy cài đặt để tiếp tục chỉnh sửa sơ đồ này.",
     "installPack": "Cài đặt thành phần trình soạn thảo sơ đồ",
     "installPackDownloading": "Đang cài đặt…",

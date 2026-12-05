@@ -62,7 +62,8 @@ import { errorText } from '@/utils/errorToast.js'
 //
 // 协议：draw.io 的 embed + proto=json（postMessage）。
 //   iframe -> init            编辑器就绪，此时才能喂内容
-//   host   -> load{xml}       载入图形
+//   host   -> load{xml, autosave:1}  载入图形；autosave:1 让 draw.io 每次改动回报 autosave{xml}
+//   iframe -> autosave{xml}   画布当前内容（只是回报，不落盘；dev-board#992）
 //   iframe -> save{xml}       用户点了保存
 //   host   -> export{svg}     要一份 SVG（客户端渲染，离线可用）
 //   iframe -> export{data}    data: URI 形式的 SVG
@@ -78,6 +79,9 @@ import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { revealInFolderKey } from '@/utils/windowChrome.js'
 import { createSerialQueue } from '@/utils/asyncSerialize.js'
+
+// 判脏基线的 export 请求标识（与 exportSvg 的数字序号区分开）
+const BASELINE_REQUEST = 'awd-drawio-baseline'
 
 export default {
   name: 'DrawioEditor',
@@ -97,7 +101,18 @@ export default {
       savedTip: '',
       pendingExport: null,    // 保存链路里等 SVG 的那个 {id, resolve}
       exportSeq: 0,           // 导出请求序号：回包按 requestId 对号，超时后迟到的旧回包不串给下一次
-      changeSeq: 0,           // change 事件计数：保存期间又有改动就不清 dirty
+      changeSeq: 0,           // 改动计数：保存期间又有改动就不清 dirty
+      // 画布当前 xml（draw.io 的 autosave 回报，dev-board#992）。draw.io 的 embed 协议没有 change 事件，
+      // 只有 load 带 autosave:1 时才回报改动；以前 autosave:0 + 监听 change，dirty 永远是 false，
+      // 切标签 / 跨窗格移动 / 关闭 / 离开工作台时没点「保存」的改动全部静默丢失。
+      liveXml: '',
+      // draw.io 自己序列化的基线（load 之后要一份 export{format:xml}；保存成功后换成存下的那份）。
+      // 判脏只拿 autosave 的 xml 跟它比——跟磁盘原文比永远不相等（诉讼可视化写出的文件与 draw.io 的
+      // 序列化格式不同），一打开就会被判脏。null = 基线还没回来，按脏处理（宁可多存一次）。
+      baselineXml: null,
+      // 版本退回 / 重载时递增：排在队列里、还没开始的旧画布保存一律作废，不许覆盖退回后的文件。
+      saveGeneration: 0,
+      saving: false,
       // 桌面态资源包引导安装：packId 只在 getEditor() 明确回答"资源不在场"时才有值，
       // 见 boot() 里的判定。与 LitigationVisualPanel.vue 的 native pack 状态条同一套
       // 契约（packStatus/packInstall + 轮询），docs/NATIVE_PACK_DISTRIBUTION.md §5/§7.1。
@@ -145,6 +160,22 @@ export default {
     this.boot()
   },
   beforeUnmount() {
+    // 组件只为活动标签挂载，切走标签即卸载（关闭 / 移动 / 离开工作台已先 flushSave）。仍脏就把画布当前
+    // xml 直接写回 .drawio：iframe 正在拆，导不出 SVG，后端收到空 svg 只写 .drawio、不动 .svg/.png，
+    // 那两份等下次在编辑器里保存时再刷新——母版晚一步，改动不丢。
+    // 与其他保存走同一条队列：前面一次保存还在飞时不并发写同一个文件。失败要让用户知道。
+    if (this.dirty && this.liveXml && this.file && this.file.id != null && !this.restylePending) {
+      const xml = this.liveXml, projectId = this.projectId, file = this.file, generation = this.saveGeneration
+      this._persistQueue(async () => {
+        if (generation !== this.saveGeneration) return
+        try {
+          await saveDrawioDiagram(projectId, file.id, { xml, svg: '' })
+        } catch (e) {
+          console.warn('[DrawioEditor] unmount save failed:', e)
+          uni.showToast({ title: this.$t('editor.drawio.unmountSaveFailed', { name: file.name || '' }), icon: 'none', duration: 4000 })
+        }
+      })
+    }
     window.removeEventListener('message', this.onMessage)
     uni.$off('awd:litviz-restyling', this.onRestyling)
     uni.$off('awd:litviz-restyled', this.onRestyled)
@@ -153,6 +184,8 @@ export default {
   watch: {
     'file.id'() {
       this.dirty = false
+      this.liveXml = ''
+      this.baselineXml = null
       this.savedTip = ''
       this.boot()
     }
@@ -286,20 +319,37 @@ export default {
       if (msg.event === 'init') {
         // fit：载入后按编辑区宽度缩放一次（maxFitScale 1＝只缩不放，小图保持 100%），
         // 宽时间轴一打开就能看全，不用先手动点「适应」
+        this.liveXml = this.xml
+        this.baselineXml = null
         this.post({
-          action: 'load', autosave: 0, xml: this.xml, title: (this.file && this.file.name) || '',
+          action: 'load', autosave: 1, xml: this.xml, title: (this.file && this.file.name) || '',
           fit: 1, border: 16, maxFitScale: 1
         })
         return
       }
-      if (msg.event === 'change') {
-        this.dirty = true
+      if (msg.event === 'load') {
+        // 要一份 draw.io 自己序列化的当前图做判脏基线（load 回包里的 xml 是我们喂进去的原文，不能用）
+        this.post({ action: 'export', format: 'xml', requestId: BASELINE_REQUEST })
+        return
+      }
+      if (msg.event === 'autosave') {
+        if (typeof msg.xml !== 'string' || !msg.xml) return
+        this.liveXml = msg.xml
         this.changeSeq++
-        this.savedTip = ''
+        this.dirty = this.baselineXml == null || msg.xml !== this.baselineXml
+        if (this.dirty) this.savedTip = ''
         return
       }
       if (msg.event === 'save') {
         this.persist(msg.xml)
+        return
+      }
+      if (msg.event === 'export' && msg.format === 'xml' && msg.message && msg.message.requestId === BASELINE_REQUEST) {
+        if (typeof msg.xml === 'string' && msg.xml) {
+          this.baselineXml = msg.xml
+          // 基线回来之前已经有 autosave：此时才能判断是真改了还是没变
+          if (this.dirty && this.liveXml === msg.xml) this.dirty = false
+        }
         return
       }
       if (msg.event === 'export') {
@@ -346,12 +396,36 @@ export default {
     // 在飞，单槽也就天然安全。
     persist(xml) {
       if (this.restylePending) return Promise.resolve()
-      return this._persistQueue(() => this.persistNow(xml))
+      const generation = this.saveGeneration
+      return this._persistQueue(() => generation === this.saveGeneration ? this.persistNow(xml) : undefined)
+    },
+    // 版本退回 / 开稿 / 采纳等改写了磁盘上的 .drawio 之后调用（dev-board#992 复核 1）：以后端为准，
+    // 丢弃画布上的未保存改动——否则切走标签时卸载兜底会把退回前的画布写回去，把退回静默冲掉。
+    // 排队未开始的旧保存作废；正在飞的那一次等它结束再从磁盘重读。
+    async reloadFromBackend() {
+      this.saveGeneration++
+      this.dirty = false
+      this.liveXml = ''
+      try { await this._persistQueue(() => {}) } catch (e) {}
+      this.dirty = false
+      this.liveXml = ''
+      this.baselineXml = null
+      this.savedTip = ''
+      await this.boot()
+      return this.phase === 'ready'
+    },
+    // 工作台在关闭标签 / 跨窗格移动 / 离开工作台前调用（dev-board#992，同 PlainTextEditor.flushSave 的契约）：
+    // 有未保存改动就趁 iframe 还活着做一次完整保存（.drawio + .svg + .png）。返回是否已干净。
+    async flushSave() {
+      if (this.restylePending) return !this.dirty
+      if (this.dirty && this.liveXml) await this.persist(this.liveXml)
+      return !this.dirty && !this.saving
     },
     async persistNow(eventXml) {
       if (!eventXml) return
       this.savedTip = this.$t('editor.drawio.saving')
       const changeSeq = this.changeSeq
+      this.saving = true
       try {
         // .drawio 与 .svg 取自同一次导出的快照；导出失败时退回 save 事件带来的 xml
         const exported = await this.exportSvg()
@@ -359,6 +433,7 @@ export default {
         const xml = (exported.data && exported.xml) || eventXml
         const res = await saveDrawioDiagram(this.projectId, this.file.id, { xml, svg })
         this.xml = xml
+        this.baselineXml = xml
         // 同步告诉 draw.io 已存盘，否则它仍认为有未保存修改，「已保存」之后还会警告修改将丢失
         if (this.changeSeq === changeSeq) {
           this.dirty = false
@@ -377,6 +452,8 @@ export default {
       } catch (e) {
         this.savedTip = ''
         uni.showToast({ title: errorText(e, this.$t('editor.drawio.saveFailed')), icon: 'none' })
+      } finally {
+        this.saving = false
       }
     },
 

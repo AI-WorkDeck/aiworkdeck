@@ -335,6 +335,7 @@ export default {
     "readFailed": "Gagal membaca berkas ({status})",
     "fileEmpty": "Berkas kosong",
     "saveFailed": "Gagal menyimpan",
+    "unmountSaveFailed": "Perubahan yang belum disimpan pada {name} gagal disimpan. Buka kembali untuk memeriksa.",
     "installHint": "Komponen editor diagram belum terinstal. Instal terlebih dahulu untuk terus mengedit diagram ini.",
     "installPack": "Instal Komponen Editor Diagram",
     "installPackDownloading": "Menginstal…",

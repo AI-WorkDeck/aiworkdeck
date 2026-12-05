@@ -335,6 +335,7 @@ export default {
     "readFailed": "Datei konnte nicht gelesen werden ({status})",
     "fileEmpty": "Die Datei ist leer",
     "saveFailed": "Speichern fehlgeschlagen",
+    "unmountSaveFailed": "Nicht gespeicherte Änderungen an {name} konnten nicht gespeichert werden. Öffnen Sie die Datei erneut, um sie zu prüfen.",
     "installHint": "Die Diagrammeditor-Komponente ist noch nicht installiert. Installieren Sie sie, um dieses Diagramm weiter zu bearbeiten.",
     "installPack": "Diagrammeditor-Komponente installieren",
     "installPackDownloading": "Wird installiert…",

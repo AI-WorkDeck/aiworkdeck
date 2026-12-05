@@ -486,6 +486,20 @@ export const fileOpenTabsMethods = {
         idx = list.findIndex(f => f.id === fileId)
         if (idx === -1) return
       }
+      // draw.io 标签（dev-board#992）：同文本标签，关闭前趁 iframe 还活着做一次完整保存；落不下来就不关
+      else if (file && this.isDrawioFile(file)) {
+        const inst = (this._drawioRefs || {})[pane]
+        if (inst && inst.file && inst.file.id === fileId && (inst.dirty || inst.saving)) {
+          let saved = false
+          try { saved = (await inst.flushSave()) !== false } catch (e) { console.warn('[ProjectOverview] close flush-save (drawio) failed:', e) }
+          if (!saved) {
+            uni.showToast({ title: this.$t('editor.drawio.saveFailed'), icon: 'none' })
+            return
+          }
+        }
+        idx = list.findIndex(f => f.id === fileId)
+        if (idx === -1) return
+      }
       // 浏览器标签：BrowserPane 卸载时只把 BrowserView 摘下（保活，为的是切标签
       // 不丢网页内容），真正销毁只发生在标签关闭——也就是这里，以及页面卸载。
       // 按住 Alt/Option 跨窗格拖拽是「在另一侧也打开同一个标签」（同 id 双开，
@@ -668,6 +682,35 @@ export const fileOpenTabsMethods = {
       if (!this._plainTextRefs) this._plainTextRefs = {}
       if (el) this._plainTextRefs[pane] = el
       else delete this._plainTextRefs[pane]
+    },
+
+    // DrawioEditor 实例登记（dev-board#992）：同 PlainTextEditor，v-if 单实例、每窗格至多一个、非响应式。
+    // 关闭标签 / 跨窗格移动 / 离开工作台都从这里取实例先 flushSave()。
+    setDrawioRef(pane, el) {
+      if (!this._drawioRefs) this._drawioRefs = {}
+      if (el) this._drawioRefs[pane] = el
+      else delete this._drawioRefs[pane]
+    },
+
+    /**
+     * 版本操作改写了磁盘上的 .drawio 后，让正在显示它的 draw.io 实例以后端为准重载（丢弃画布上的未保存改动）。
+     * 不重载的话，切走标签时 DrawioEditor 的卸载兜底会把退回前的画布写回去（dev-board#992 复核 1）。
+     * fileIds 为空 = 不知道动了哪些文件（整项目版本操作），所有打开中的 draw.io 实例都重载。
+     */
+    async reloadDrawioInstances(fileIds) {
+      const only = Array.isArray(fileIds) && fileIds.length ? new Set(fileIds.map(String)) : null
+      let ok = true
+      for (const inst of Object.values(this._drawioRefs || {})) {
+        if (!inst || !inst.file || typeof inst.reloadFromBackend !== 'function') continue
+        if (only && !only.has(String(inst.file.id))) continue
+        try {
+          if (await inst.reloadFromBackend() === false) ok = false
+        } catch (e) {
+          console.warn('[ProjectOverview] draw.io reload failed:', e)
+          ok = false
+        }
+      }
+      return ok
     },
 
     /**
@@ -1157,7 +1200,8 @@ export const fileOpenTabsMethods = {
         const restored = await this._projectVersionReload()
         const ids = Array.isArray(affectedFileIds) ? affectedFileIds : [...new Set(Object.values(this._pdfPreviewRefs || {}).map(inst => inst.file?.id).filter(id => id != null))]
         const pdfResults = await Promise.all(ids.map(id => this.reloadPdfInstances(id)))
-        return restored && pdfResults.every(ok => ok !== false)
+        const drawioOk = (await this.reloadDrawioInstances?.(affectedFileIds)) !== false
+        return restored && pdfResults.every(ok => ok !== false) && drawioOk
       }
       // 文件树切栏后仍保留挂载，版本操作须主动刷新清单；不等待请求，避免延迟编辑器换入新内容。
       this.$refs?.fileTree?.loadFiles()
@@ -1196,6 +1240,7 @@ export const fileOpenTabsMethods = {
         if (await this.reloadPlainTextInstances(fileId) === false) textOk = false
         if (await this.reloadPdfInstances?.(fileId) === false) pdfOk = false
       }
-      return ok === openIds.size && textOk && pdfOk
+      const drawioOk = (await this.reloadDrawioInstances?.([...idSet])) !== false
+      return ok === openIds.size && textOk && pdfOk && drawioOk
     },
 }
