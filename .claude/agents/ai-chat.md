@@ -162,10 +162,10 @@ AI 自动合并续步也用同一操作的 `/merge`、`/merge-file` 与独立 `s
 
 - 前端 `ModelSelectorDropdown.vue` 顶部置顶「智能模式（Auto）」（`.model-auto-option`，`modelId = 'auto'`）；本地存储未显式持久化有效具体模型时默认选中 `'auto'`，用户在下拉中显式选定任意具体模型后持久化该模型。当处于 `'auto'` 模式且可用清单中存在任一 `vision: true` 模型时，`currentModelVision` 为 `true`，允许直接上传图片并由后端路由到视觉模型。
 - 后端 `SmartModelRouter` 在 `AgentOrchestrator.handleUserMessageInScope` 中紧随 `skillRouter.activateForTurn` 之后、上下文组装之前执行 0ms 规则路由（不额外发起 LLM/Jev 预判调用），综合 `mode`（`ASK`/`AGENT`/`PLAN`）、已激活技能（`legal-opinion-review`/`contract-review`/`due-diligence` 等）、图片多模态、`contextItems` 文档/目录规模、活跃文档与消息意图，将 `'auto'` 路由为三档目标模型并按需动态调整 `reasoning.effort`（`low`/`medium`/`high`）：
-  - **极速档（`FAST`）**：纯文本寒暄/机械微调/极短问答 → `deepseek/deepseek-v4-flash`（带图选 `qwen/qwen3.7-flash`），`reasoningEffort = "low"`。
+  - **极速档（`FAST`）**：纯文本寒暄/机械微调/极短问答 → `deepseek/deepseek-v4-flash`（视觉按区域选 `qwen/qwen3.7-flash` 或 `google/gemini-3.6-flash`），`reasoningEffort = "low"`。
   - **主力均衡档（`BALANCED`）**：常规法律问答、单文档条款修订、工具编排 → `deepseek/deepseek-v4-pro`（带图选 `moonshotai/kimi-k2.6`），`reasoningEffort = "medium"`。
-  - **深度旗舰档（`DEEP`）**：`PLAN` 模式、`legal-opinion-review`、`contract-review`、多文档/目录尽调、长文起草或复杂架构推理 → 境内区按深度推理/意见书选 `moonshotai/kimi-k3`（`reasoningEffort = "high"`），按合同审查/多文档/长文或带图选 `qwen/qwen3.8-max`。
-  - **国际网络区（`INTERNATIONAL`）**：三档一律 `anthropic/claude-sonnet-5.5`（带图同），档位只决定 `reasoningEffort`；国产模型仍可在选择器手动选（dev-board#1951，2026-12-05 起）。
+  - **深度旗舰档（`DEEP`）**：`PLAN` 模式、`legal-opinion-review`、`contract-review`、多文档/目录尽调、长文起草或复杂架构推理 → 国际区选 `anthropic/claude-sonnet-5`；境内区按深度推理/意见书选 `moonshotai/kimi-k3`（`reasoningEffort = "high"`），按合同审查/多文档/长文或带图选 `qwen/qwen3.8-max`。
+  - **国际站平台 AI**：编排器在 `usesProviderCatalog() && !isDomesticPlatform()` 时以 `claudeDefault=true` 调路由，三档一律 `anthropic/claude-sonnet-5.5`，档位只决定 `reasoningEffort`；境内站与自带 key 规则不变，国产模型仍可手动选（dev-board#1951）。注意编排器给路由的 `networkRegion` 恒为 `INTERNATIONAL`，「国际区」分支不等于国际用户。
 - 实际路由的模型写入 `RunGuard.activeModelId` 与 `reasoningEffortOverride`（随重启快照保存；触发跨模型 failover 时自动清除 override），并向前端推送 SSE `model_routed` 事件（`requestedModel`、`effectiveModel`、`effectiveModelName`、`tier`、`routed`），前端在智能模式下更新选择器按钮显示为 `智能 · {模型名}`。
 - 回归：`SmartModelRouterTest`、`ChatModelFactoryTest`、`AgentSkillUpdateEventTest` 及 `frontend/tests/chat-presentation-ui/model-pricing.mjs`。
 - **桌面端 `browse_url` 不在运行时下载浏览器（dev-board#1951）**：`security.local-mode` 下 `WebTools.browseOnDesktop` 以 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` 建 Playwright，依次试本机 `msedge`/`chrome` channel，都不可用时 `fetchWithoutBrowser` 纯 HTTP 抓取（重定向逐跳过 `SsrfGuard`、5 MB 上限、只收 HTML/纯文本）。地雷：Playwright 1.43 默认 `create()` 会拉 Chromium+Firefox+WebKit（约 677 MB），主 CDN 已对这批旧构建回 400，曾让首次浏览卡住数分钟仍计费。回归：`WebToolsDesktopBrowseTest`。

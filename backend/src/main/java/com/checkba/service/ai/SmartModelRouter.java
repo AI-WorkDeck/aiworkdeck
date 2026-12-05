@@ -26,18 +26,20 @@ import java.util.regex.Pattern;
  * <p>三档路由策略：
  * <ul>
  *   <li><b>{@link Tier#FAST}（极速档）</b>：简单问答、寒暄、概念解释、短文本润色/翻译、单图轻量问答。
- *       纯文本走 {@link AllowedModels#DEEPSEEK_V4_FLASH}；带图走 {@link AllowedModels#QWEN_3_7_FLASH}，
- *       {@code reasoning.effort = "low"}。</li>
+ *       纯文本走 {@link AllowedModels#DEEPSEEK_V4_FLASH}；带图走 {@link AllowedModels#QWEN_3_7_FLASH}
+ *       （境内可达）或 {@link AllowedModels#GEMINI_3_6_FLASH}（境外网络），{@code reasoning.effort = "low"}。</li>
  *   <li><b>{@link Tier#BALANCED}（均衡主力档）</b>：常规文档编辑、条款起草、单文档阅读分析、带工具调用的日常任务。
  *       纯文本走 {@link AllowedModels#DEEPSEEK_V4_PRO}；带图走 {@link AllowedModels#KIMI_K2_6}，
  *       {@code reasoning.effort = "medium"}。</li>
  *   <li><b>{@link Tier#DEEP}（深度旗舰档）</b>：{@code PLAN} 模式、命中 {@code contract-review} /
  *       {@code legal-opinion-review} 技能、多文档交叉对比（&ge;2 份上下文文档）、超长输入（&gt;1200 字）
- *       或明确要求全面审查/尽调/法律意见书。境内网络带图或合同审查/多文档走 {@link AllowedModels#QWEN_3_8_MAX}，意见书审查/规划推理走
+ *       或明确要求全面审查/尽调/法律意见书。境外网络走 {@link AllowedModels#CLAUDE_SONNET_5}；
+ *       境内网络带图或合同审查/多文档走 {@link AllowedModels#QWEN_3_8_MAX}，意见书审查/规划推理走
  *       {@link AllowedModels#KIMI_K3}。</li>
  * </ul>
  *
- * <p><b>国际网络（INTERNATIONAL）</b>：三档一律 {@link AllowedModels#CLAUDE_SONNET_5_5}，档位只决定思考强度（dev-board#1951）。
+ * <p><b>国际站平台 AI（{@code claudeDefault}）</b>：三档一律 {@link AllowedModels#CLAUDE_SONNET_5_5}，
+ * 档位只决定思考强度；国产模型仍可手动选（dev-board#1951）。境内站与自带 key 的用户不受影响。
  */
 @Service
 public class SmartModelRouter {
@@ -112,6 +114,21 @@ public class SmartModelRouter {
             AiAgentController.ContextItem activeContext,
             List<SkillRouter.ActiveSkill> activeSkills,
             AllowedModels.Region networkRegion) {
+        return route(requestedModel, message, agentMode, contextItems, activeContext, activeSkills, networkRegion, false);
+    }
+
+    /**
+     * @param claudeDefault 国际站平台 AI：智能模式各档都用 Claude Sonnet 5.5（dev-board#1951）
+     */
+    public RouteDecision route(
+            String requestedModel,
+            String message,
+            AgentMode agentMode,
+            List<AiAgentController.ContextItem> contextItems,
+            AiAgentController.ContextItem activeContext,
+            List<SkillRouter.ActiveSkill> activeSkills,
+            AllowedModels.Region networkRegion,
+            boolean claudeDefault) {
 
         if (!isAutoModel(requestedModel)) {
             AllowedModels fixed = AllowedModels.fromId(requestedModel);
@@ -127,7 +144,9 @@ public class SmartModelRouter {
         AllowedModels.Region region = networkRegion != null ? networkRegion : AllowedModels.Region.GLOBAL;
 
         Tier tier = classifyTier(safeMessage, msgLen, agentMode, nonDirContextCount, hasImage, skills);
-        AllowedModels selected = selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
+        AllowedModels selected = claudeDefault
+                ? AllowedModels.CLAUDE_SONNET_5_5
+                : selectModel(tier, hasImage, region, agentMode, skills, safeMessage);
         String effort = selectReasoningEffort(tier, selected, skills, safeMessage);
 
         return new RouteDecision(
@@ -184,15 +203,19 @@ public class SmartModelRouter {
             List<SkillRouter.ActiveSkill> skills,
             String message) {
 
-        // 国际网络：各档一律 Claude Sonnet 5.5（带图也支持），档位只决定思考强度（dev-board#1951）。
-        // 国产模型照常可在选择器里手动选，不做屏蔽。
-        if (region == AllowedModels.Region.INTERNATIONAL) {
-            return AllowedModels.CLAUDE_SONNET_5_5;
-        }
+        boolean international = region == AllowedModels.Region.INTERNATIONAL;
         return switch (tier) {
-            case FAST -> hasImage ? AllowedModels.QWEN_3_7_FLASH : AllowedModels.DEEPSEEK_V4_FLASH;
+            case FAST -> {
+                if (!hasImage) {
+                    yield AllowedModels.DEEPSEEK_V4_FLASH;
+                }
+                yield international ? AllowedModels.GEMINI_3_6_FLASH : AllowedModels.QWEN_3_7_FLASH;
+            }
             case BALANCED -> hasImage ? AllowedModels.KIMI_K2_6 : AllowedModels.DEEPSEEK_V4_PRO;
             case DEEP -> {
+                if (international) {
+                    yield AllowedModels.CLAUDE_SONNET_5;
+                }
                 if (hasImage) {
                     yield AllowedModels.QWEN_3_8_MAX;
                 }
