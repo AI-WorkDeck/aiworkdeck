@@ -17,6 +17,11 @@
 // - a run-level w:ins/w:del with no content at all (only empty w:r/w:rPr) is
 //   ignored: it shows nothing in Word, and Writer drops it on import (seen in
 //   fixtures/comment-batch-revisions.docx, written by an older AI WorkDeck).
+// - headers/footers are keyed by ROLE (default/first/even, resolved through
+//   sectPr + word/_rels/document.xml.rels), not by part file name: the engine
+//   renumbers the parts on export and materialises an empty even pair, while
+//   each role keeps its own content and revisions. A part that appears or
+//   vanishes carrying no revisions and no text is therefore not a loss.
 // Dates are compared exactly. w:date is the author's LOCAL wall-clock time
 // with a "Z" that means nothing: that is Word's convention (MS-DOCX 2.12.2.1
 // adds w16du:dateUtc for the true UTC instant), and the engine follows it. So
@@ -49,10 +54,15 @@ const ancestor = (n, local, stop) => {
   return null
 }
 
-/** @param {string} xml word/document.xml @returns {{records: object[], accepted: string, rejected: string}} */
+/**
+ * @param {string} xml a WordprocessingML part (word/document.xml, or a
+ * footnotes/endnotes/header/footer part, whose paragraphs hang off the root
+ * element instead of w:body)
+ * @returns {{records: object[], accepted: string, rejected: string}}
+ */
 export function documentRevisions(xml) {
   const doc = parser.parseFromString(xml, 'application/xml')
-  const body = doc.getElementsByTagNameNS(W, 'body')[0]
+  const body = doc.getElementsByTagNameNS(W, 'body')[0] || doc.documentElement
   const paragraphs = [...body.getElementsByTagNameNS(W, 'p')]
   const paraIndex = new Map(paragraphs.map((p, i) => [p, i]))
   const raw = []
@@ -126,23 +136,47 @@ export function commentList(xml) {
   }))
 }
 
+// Parts besides document.xml that can carry tracked changes a reviewer sees:
+// footnotes/endnotes bodies and every header/footer. The engine dropping one
+// of these parts (or the revisions inside it) is invisible if only
+// document.xml is compared, so each part gets its own structure.
+const EXTRA_PART = /^word\/(?:footnotes|endnotes|header\d+|footer\d+)\.xml$/
+
+const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+
+function partRoleKeys(documentXml, relsXml) {
+  const map = new Map()
+  if (!documentXml || !relsXml) return map
+  const targetById = new Map()
+  for (const rel of parser.parseFromString(relsXml, 'application/xml').getElementsByTagName('Relationship')) {
+    const target = (rel.getAttribute('Target') || '').replace(/^\//, '')
+    targetById.set(rel.getAttribute('Id'), target.startsWith('word/') ? target : 'word/' + target)
+  }
+  const doc = parser.parseFromString(documentXml, 'application/xml')
+  for (const ref of [...doc.getElementsByTagNameNS(W, 'headerReference'), ...doc.getElementsByTagNameNS(W, 'footerReference')]) {
+    const part = targetById.get(ref.getAttributeNS(R, 'id'))
+    if (part && !map.has(part)) map.set(part, `${ref.localName === 'headerReference' ? 'header' : 'footer'}(${ref.getAttributeNS(W, 'type') || 'default'})`)
+  }
+  return map
+}
+
 export async function docxRevisionStructure(bytes) {
   const zip = await JSZip.loadAsync(bytes)
   const read = async (name) => (zip.file(name) ? zip.file(name).async('string') : null)
-  return { ...documentRevisions(await read('word/document.xml')), comments: commentList(await read('word/comments.xml')) }
+  const documentXml = await read('word/document.xml')
+  const roles = partRoleKeys(documentXml, await read('word/_rels/document.xml.rels'))
+  const parts = {}
+  for (const name of Object.keys(zip.files).filter((n) => EXTRA_PART.test(n)).sort()) {
+    parts[roles.get(name) || name] = documentRevisions(await read(name))
+  }
+  return { ...documentRevisions(documentXml), comments: commentList(await read('word/comments.xml')), parts }
 }
 
 const label = (r) => `${r.kind}${r.where !== 'run' ? '/' + r.where : ''}${r.nested ? '(nested)' : ''} by ${r.author} "${r.text}"`
 
-/**
- * Compare two structures. Returns a list of human-readable losses (empty =
- * faithful round trip).
- */
-export function diffRevisionStructures(before, after) {
-  const losses = []
+function diffRecords(a, b, losses, prefix) {
   const key = (r) => [r.kind, r.where, r.nested, r.author, r.text].join('\u0000')
-  const a = before.records, b = after.records
-  if (a.length !== b.length) losses.push(`revision count ${a.length} -> ${b.length}`)
+  if (a.length !== b.length) losses.push(`${prefix}revision count ${a.length} -> ${b.length}`)
   // Ordered alignment (LCS on identity) so one missing record does not cascade.
   const n = a.length, m = b.length
   const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
@@ -152,21 +186,45 @@ export function diffRevisionStructures(before, after) {
   let i = 0, j = 0
   while (i < n || j < m) {
     if (i < n && j < m && key(a[i]) === key(b[j])) {
-      if (a[i].date !== b[j].date) losses.push(`date of ${label(a[i])}: ${a[i].date} -> ${b[j].date || '(none)'}`)
-      if (a[i].dateUtc && a[i].dateUtc !== b[j].dateUtc) losses.push(`dateUtc of ${label(a[i])}: ${a[i].dateUtc} -> ${b[j].dateUtc || '(none)'}`)
+      if (a[i].date !== b[j].date) losses.push(`${prefix}date of ${label(a[i])}: ${a[i].date} -> ${b[j].date || '(none)'}`)
+      if (a[i].dateUtc && a[i].dateUtc !== b[j].dateUtc) losses.push(`${prefix}dateUtc of ${label(a[i])}: ${a[i].dateUtc} -> ${b[j].dateUtc || '(none)'}`)
       i++; j++
     } else if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) {
-      losses.push(`added ${label(b[j])}`); j++
+      losses.push(`${prefix}added ${label(b[j])}`); j++
     } else {
-      losses.push(`lost ${label(a[i])}`); i++
+      losses.push(`${prefix}lost ${label(a[i])}`); i++
     }
   }
+}
+
+/**
+ * Compare two structures. Returns a list of human-readable losses (empty =
+ * faithful round trip). Parts beyond document.xml (footnotes, headers, ...)
+ * are compared too; their loss lines are prefixed with the part name.
+ */
+export function diffRevisionStructures(before, after) {
+  const losses = []
+  diffRecords(before.records, after.records, losses, '')
   if (before.accepted !== after.accepted) losses.push('accept-all text differs')
   if (before.rejected !== after.rejected) losses.push('reject-all text differs')
   const ck = (c) => c.author + '\u0000' + c.text
   const ca = before.comments.map(ck), cb = after.comments.map(ck)
   if (ca.join('\u0001') !== cb.join('\u0001')) {
     losses.push(`comments ${JSON.stringify(before.comments)} -> ${JSON.stringify(after.comments)}`)
+  }
+  const partNames = [...new Set([...Object.keys(before.parts || {}), ...Object.keys(after.parts || {})])].sort()
+  for (const name of partNames) {
+    const pb = (before.parts || {})[name], pa = (after.parts || {})[name]
+    if (!pb || !pa) {
+      const only = pb || pa
+      const contentFree = only.records.length === 0 && !only.accepted && !only.rejected
+      if (!contentFree) losses.push(`part ${name} ${pb ? 'lost' : 'added'} in round trip`)
+      continue
+    }
+    const prefix = name + ': '
+    diffRecords(pb.records, pa.records, losses, prefix)
+    if (pb.accepted !== pa.accepted) losses.push(prefix + 'accept-all text differs')
+    if (pb.rejected !== pa.rejected) losses.push(prefix + 'reject-all text differs')
   }
   return { losses }
 }
