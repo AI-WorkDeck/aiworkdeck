@@ -188,3 +188,25 @@ test('工作台进项目时取一次告知，文案走令牌', () => {
   assert.match(body, /\$t\('workbench\.recordingDefaultOnTitle'\)/)
   assert.match(body, /\$t\('workbench\.recordingDefaultOnBody'\)/)
 })
+
+// dev-board#1923：插件 / 设置 / 欢迎 / 历史等非文件标签的 id 是字符串（plugin-calendar、admin-settings…），
+// 原样当 targetId 上报会被后端 Long 反序列化 500，整段时长丢失。非数字 id 一律上报 null，名称照记。
+test('非文件标签的字符串 id 上报为 null，时长和名称照记；数字 id（含数字字符串）原样保留', async () => {
+  const t = makeTracker()
+  t.setRecording(true)
+  for (const [id, expected] of [['plugin-calendar', null], ['admin-settings', null], ['welcome', null], ['commit-history_1', null], [27, 27], ['27', 27]]) {
+    calls = []
+    t.trackActivePage('OPEN_FILE', id, '标签', 3, '')
+    now += MIN
+    t.flushActiveSession()
+    await flushMicrotasks()
+    assert.equal(calls.length, 1, `id=${id}`)
+    assert.equal(calls[0][1], expected, `id=${id}`)
+    assert.equal(calls[0][2], '标签')
+    assert.equal(calls[0][3], MIN)
+  }
+  calls = []
+  await t.logAction('OPEN_FILE', 'market-detail_plugin_x', '市场')
+  assert.equal(calls[0][1], null)
+  t.setRecording(false)
+})
