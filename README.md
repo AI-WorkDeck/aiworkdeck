@@ -162,3 +162,36 @@ The steward is **北京公富信息技术有限公司 (BEIJING GONG FU INFORMATI
 The steward's existing policy allocates **20% of net commercial-licensing revenue** to a community fund for bounties, Skill-creation grants, and community events. This is a public policy that may be adjusted prospectively, not an individual contractual entitlement. Governance roles carry technical authority; economic terms are set separately in the [bounty policy](BOUNTIES.md) and [marketplace terms](legal/MARKETPLACE-TERMS.md).
 
 For licensing needs outside AGPL, contact [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com); the [commercial license](legal/COMMERCIAL-LICENSE.md) sets out the applicable terms.
+
+
+## Cross-Border Mutual NDA & SAFE Review Skill
+
+### Skill Description
+
+The goal of this bounty is to author a reusable, declarative review skill for reviewing cross-border startup documents, specifically Mutual NDAs and YC-style Post-Money SAFEs. The skill should be able to analyze and highlight redlines in these documents, providing a clear and structured review experience for users.
+
+### Skill Requirements
+
+* The skill should be able to read and parse the contents of Mutual NDAs and YC-style Post-Money SAFEs
+* The skill should be able to identify and highlight redlines in the documents, including changes to terms, conditions, and other relevant sections
+* The skill should provide a clear and structured review experience for users, including the ability to annotate and comment on specific sections of the document
+* The skill should be able to integrate with the AI WorkDeck platform, allowing users to access and review the documents within the platform
+
+### Skill Deliverables
+
+* A fully functional review skill that can be integrated with the AI WorkDeck platform
+* A clear and concise documentation of the skill's functionality and usage
+* A sample document set that demonstrates the skill's capabilities
+
+### Skill Evaluation Criteria
+
+* The skill's ability to accurately identify and highlight redlines in Mutual NDAs and YC-style Post-Money SAFEs
+* The skill's ability to provide a clear and structured review experience for users
+* The skill's integration with the AI WorkDeck platform
+* The quality and clarity of the documentation and sample document set provided
+
+### Bounty Terms
+
+* The bounty will be awarded upon successful completion of the skill and integration with the AI WorkDeck platform
+* The bounty amount is ¥1,500 CNY (or equivalent USD via PayPal / bank transfer)
+* The bounty is funded under the [BOUNTIES.md](https://github.com/AI-WorkDeck/aiworkdeck/blob/master/BOUNTIES.md) program.
