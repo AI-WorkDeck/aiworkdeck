@@ -1,35 +1,14 @@
-## MCP Client Integration Guides & Smoke Tests
+## Bounty: MCP Client Integration Guides & Smoke Tests
 
-### Overview
-
-This bounty aims to verify and document the integration of AI WorkDeck's local MCP server with three additional MCP clients: Windsurf, Zed, and Cline. The goal is to provide clear and concise guides for users to connect these clients to the MCP server, as well as smoke tests to ensure the integration is successful.
-
-### Deliverables
-
-* A comprehensive guide for each MCP client (Windsurf, Zed, and Cline) on how to connect to the MCP server
-* Smoke tests for each client to verify the integration
-* A detailed README section to be added to the MCP client repositories
-
-### Requirements
-
-* The guides and smoke tests should be written in a clear and concise manner, using Markdown format
-* The guides should include screenshots and step-by-step instructions for each client
-* The smoke tests should be automated and run on a CI/CD pipeline
-* The README section should include a brief overview of the integration, as well as links to the guides and smoke tests
-
-### Evaluation Criteria
-
-* Completeness and clarity of the guides
-* Effectiveness of the smoke tests
-* Quality of the README section
-* Adherence to the Markdown format and formatting guidelines
-
-### Timeline
-
-* The work should be completed within 4 weeks from the start date
-* The deliverables should be submitted as a pull request to the MCP client repositories
-
-### Bounty Payment
-
-* The bounty will be paid upon successful completion of the work and submission of the deliverables
-* The payment will be made via PayPal or bank transfer, and will be equivalent to ¥1,500 CNY (or USD via PayPal / bank transfer)
+- **Description**: Integrate MCP Client with AI WorkDeck's local MCP server and zero-dependency stdio bridge, and create comprehensive guides and smoke tests for Windsurf, Zed, and Cline clients.
+- **Deliverables**:
+  - Integration guides for each client (Windsurf, Zed, Cline)
+  - Smoke test scripts for each client
+  - Automated testing framework for MCP client integration
+  - Documentation of MCP client integration process
+- **Requirements**:
+  - Proficiency in TypeScript and MCP client development
+  - Experience with testing frameworks and automation tools
+  - Strong understanding of MCP client integration and AI WorkDeck's local MCP server
+- **Timeline**: 4 weeks
+- **Payment**: ¥1,500 upon successful PR merge and signed CLA.
