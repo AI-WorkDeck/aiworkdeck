@@ -1,0 +1,13 @@
+{
+  "id": "zotero-bibtex-web-plugin",
+  "name": "%plugin.name%",
+  "version": "0.1.0",
+  "description": "%plugin.description%",
+  "author": "AI WorkDeck contributors",
+  "homepage": "https://github.com/AI-WorkDeck/aiworkdeck",
+  "permissions": ["file_read", "editor"],
+  "minHostVersion": "0.28.0",
+  "frontendEntry": "web/index.html",
+  "tools": [],
+  "backendJars": []
+}
