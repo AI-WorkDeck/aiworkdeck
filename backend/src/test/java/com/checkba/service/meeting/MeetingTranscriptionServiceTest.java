@@ -210,19 +210,31 @@ class MeetingTranscriptionServiceTest {
         MeetingRecording m = meeting(MeetingRecording.STATUS_RECORDED);
         when(meetingRepository.findById(7L)).thenReturn(Optional.of(m));
         CountDownLatch failedSaved = new CountDownLatch(1);
+        CountDownLatch secondFailedSaved = new CountDownLatch(2);
+        // 按落库时刻记状态快照：返回值与后台续程是同一个对象，续程可能在断言读取前就把它改成 FAILED，
+        // 直接读返回值的 getStatus() 在快的 runner 上会读到 FAILED（2026-12-05 PR #1950 CI 连红两次）。
+        java.util.List<String> savedStatuses = new java.util.concurrent.CopyOnWriteArrayList<>();
         when(meetingRepository.save(any())).thenAnswer(inv -> {
             MeetingRecording saved = inv.getArgument(0);
-            if (MeetingRecording.STATUS_FAILED.equals(saved.getStatus())) failedSaved.countDown();
+            savedStatuses.add(saved.getStatus());
+            if (MeetingRecording.STATUS_FAILED.equals(saved.getStatus())) {
+                failedSaved.countDown();
+                secondFailedSaved.countDown();
+            }
             return saved;
         });
         MeetingTranscriptionService svc = service(true);
 
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        svc.startTranscription(7L);
         assertTrue(failedSaved.await(5, TimeUnit.SECONDS), "A 的后台续程应该落 FAILED（桩里没有音频）");
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, savedStatuses.get(0), "A 先以 TRANSCRIBING 落库：" + savedStatuses);
         verify(lastResolver, times(1)).resolve(anyString());
 
         // B 在 FAILED 落库之后才进来：这正是 CI 上那次的交错
-        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, svc.startTranscription(7L).getStatus());
+        int beforeB = savedStatuses.size();
+        svc.startTranscription(7L);
+        assertTrue(secondFailedSaved.await(5, TimeUnit.SECONDS), "B 的后台续程同样落 FAILED");
+        assertEquals(MeetingRecording.STATUS_TRANSCRIBING, savedStatuses.get(beforeB), "B 重新提交，先落 TRANSCRIBING：" + savedStatuses);
         verify(lastResolver, times(2)).resolve(anyString());
     }
 
