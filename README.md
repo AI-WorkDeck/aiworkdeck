@@ -9,7 +9,7 @@
 
 <p align="center">
   Programmers have long had their IDE: files, editing, search, versions and AI in one window.<br>
-  <strong>AI WorkDeck brings that infrastructure to lawyers</strong> — organised by matter, every answer sourced, every change on the record.
+  <strong>AI WorkDeck brings that infrastructure to legal and document-heavy work</strong> — organised by matter, every conclusion sourced, every AI edit delivered as native Word tracked changes, and drivable from Claude Code, Cursor or Codex over local MCP.
 </p>
 
 <p align="center">
@@ -49,27 +49,46 @@ Just a quick question? Switch to chat mode. For the longer argument, read [our t
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/readme/feature-redline.webp" alt="AI edits shown as tracked changes in a contract, each with accept and reject buttons">
-      <p><strong>AI edits the document itself.</strong> It writes straight into the real Word file as tracked changes, and you accept or reject each one.</p>
+      <img src="docs/images/demo/1-redline-pending.png" alt="AI edits shown as native Word tracked changes in an English supply agreement, each with Accept and Reject buttons">
+      <p><strong>AI writes native tracked changes.</strong> Edits are diffed at character granularity inside an embedded LibreOffice WASM editor and written as real <code>w:ins</code> / <code>w:del</code> redlines — never silently overwriting the file.</p>
     </td>
     <td width="50%" valign="top">
-      <img src=".github/assets/readme/feature-evidence.webp" alt="Clicking a citation in a report jumps to the highlighted passage in the source document">
-      <p><strong>Every conclusion has a source.</strong> Click a citation to land on the supporting passage; changed or missing anchors are flagged.</p>
+      <img src="docs/images/demo/2-evidence-sources.png" alt="Review Sources panel linking conclusions in a breach risk report directly to passages across case documents">
+      <p><strong>Every conclusion stays anchored to its source.</strong> Click a citation to land on the supporting passage; modified or orphaned anchors are flagged automatically.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src=".github/assets/readme/feature-field.webp" alt="A phone capturing a delivery note on site, and the desktop case file showing the new site photos and recordings filed by date">
-      <p><strong>The field and the office, connected.</strong> Photos and recordings taken on your phone land in the matter on your computer, filed by date.</p>
+      <img src="docs/images/demo/5-merge-compare.png" alt="Git-backed project version timeline on the left and clause-level contract comparison in the editor">
+      <p><strong>Git-backed history and document comparison.</strong> Branch an agreement, inspect clause-level differences, and merge versions with paragraph-level provenance instead of <code>Final_v7_FINAL.docx</code>.</p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/readme/feature-market.webp" alt="The in-app marketplace listing Skills, plugins and MCP servers">
-      <p><strong>Extended by the community.</strong> Install Skills, plugins and MCP servers in one click — or publish your own; paid listings earn their authors 70% of the sale as Credits (<a href="https://www.aiworkdeck.com/en/legal/terms#marketplace">Terms of Service, section 6</a>).</p>
+      <p><strong>Extended by Skills, plugins and field capture.</strong> Install sandboxed Web panes, Java tools and Skills in one click — or pair the iOS companion to file site photos and recordings by date. Paid listings earn authors 70% of the sale as Credits (<a href="https://www.aiworkdeck.com/en/legal/terms#marketplace">Terms of Service, section 6</a>).</p>
     </td>
   </tr>
 </table>
 
-<sub>Screenshots use fictional demo matters. The interface is shown in Chinese; it ships in 20 interface languages.</sub>
+<sub>All screenshots use fictional demo matters. The interface ships in 20 languages.</sub>
+
+## Use with Claude Code, Cursor, or any MCP client
+
+AI WorkDeck runs a loopback-only [Model Context Protocol](https://modelcontextprotocol.io) server (`http://127.0.0.1:5269/mcp`) so your existing coding or reasoning agent can read a matter and **propose** `.docx` edits without ever touching the file directly.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/mcp-flow-dark.svg">
+    <img src=".github/assets/readme/mcp-flow-light.svg" alt="Local MCP Document Execution: MCP clients propose structured revisions to AI WorkDeck, which validates unique matches and queues edits for human Accept/Reject as native Word tracked changes." width="100%">
+  </picture>
+</p>
+
+Enable **Settings → MCP → Local MCP service** in the desktop app, copy the one-time token, and connect in one command:
+
+```bash
+claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
+```
+
+Cursor, Codex, and stdio-only clients (Claude Desktop via the bundled zero-dependency bridge) are supported out of the box. Every accepted proposal is signed with the originating client (for example `Claude Code · MCP`) and counted as an AI change in the review panel. Full guide: [MCP server quickstart →](docs/mcp-server.md)
 
 ## Video tutorials
 
@@ -88,17 +107,21 @@ Two minutes, one task — 19 short episodes on the [website](https://www.aiworkd
 
 ## Try it
 
-**5-minute demo (no account, no model key).** One command starts the workbench with a fictional case: an AI redline you accept or reject, a citation that jumps to the source passage, and a Git merge of two versions of a contract. Needs only Docker ([walkthrough and screenshots](docs/demo.md)):
+**Self-contained local demo (no account, no model key).** Starts the workbench on `http://localhost:8080` with a fictional US–Asia supply dispute preloaded: accept/reject AI redlines, click a citation to jump to the source passage, and merge two contract drafts ([walkthrough and screenshots](docs/demo.md)):
 
 ```bash
-docker compose -f demo/compose.yml up --build    # then open http://localhost:8080
+# Prebuilt image (~30 seconds)
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+
+# Or build locally from source (pass DEMO_LANG=zh for the Chinese case)
+docker compose -f demo/compose.yml up --build
 ```
 
-No Docker? `./demo/run.sh` does the same with JDK 21, Maven and Node 20+.
+No Docker? `./demo/run.sh` runs the same demo with JDK 21, Maven and Node 20+.
 
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://www.aiworkdeck.com/web?lang=en) · [website](https://www.aiworkdeck.com/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
-- **Drive it from your coding agent:** turn on the local MCP server and let Claude Code, Cursor or any MCP client read your projects and propose Word edits that you review as tracked changes. See [MCP server quickstart](docs/mcp-server.md).
+- **Read the engineering notes:** [Running LibreOffice WASM in Electron & Character-Level LLM Redlines](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md).
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md).
 
 <a id="what-you-can-inspect-today"></a>
@@ -109,7 +132,8 @@ The repository contains the desktop app, workbench, agent backend, document-edit
 
 | Foundation | Where to look |
 |---|---|
-| Document-native agent edits, tracked changes and checkpoints in the embedded LibreOffice WASM editor | [Editor primitives](docs/AI_EDITOR_PRIMITIVES.md) · [Editor bridge](frontend/src/zetaoffice/) |
+| Document-native agent edits, character-level tracked changes and checkpoints in embedded LibreOffice WASM | [Engineering deep dive](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md) · [Editor primitives](docs/AI_EDITOR_PRIMITIVES.md) · [Editor bridge](frontend/src/zetaoffice/) |
+| Local MCP document execution (`propose_revision`) and zero-dependency stdio bridge | [MCP server quickstart](docs/mcp-server.md) · [stdio bridge](tools/mcp-stdio-bridge/) |
 | Source links with anchor-change detection; a pluggable evidence-provider interface | [Evidence contract](docs/EVIDENCE_CONTRACT.md) · [Provider example](examples/hello-evidence-plugin/) |
 | Git-backed history, three-way document merge, paragraph-level provenance | [Version engine](backend/src/main/java/com/checkba/version/) |
 | Web panes, Java tools, declarative templates and reusable Skills | [Plugin guide](docs/plugin-guide.md) · [SDK](sdk/plugin-sdk/) · [Skill spec](docs/SKILL_SPEC.md) · [Examples](examples/) |

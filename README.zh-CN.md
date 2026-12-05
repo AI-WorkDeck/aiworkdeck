@@ -9,7 +9,7 @@
 
 <p align="center">
   程序员早就有了自己的 IDE：文件、编辑、检索、版本、AI，都在一个窗口里。<br>
-  <strong>AI WorkDeck 把这套基础设施带给律师</strong>——以案为单位，答案标着出处，全程留痕。
+  <strong>AI WorkDeck 把这套基础设施带给法律与专业文档工作</strong>——以案为单位，结论标着出处，AI 修改全部落为原生 Word 修订，并支持通过本机 MCP 由 Claude Code、Cursor 或 Codex 驱动。
 </p>
 
 <p align="center">
@@ -71,6 +71,25 @@
 
 <sub>截图均使用虚构演示案件。界面支持 20 种语言。</sub>
 
+## 接入 Claude Code、Cursor 或任意 MCP 客户端
+
+AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP](https://modelcontextprotocol.io) 服务器，让你手头的编程或推理 Agent 读取案卷并**提议** `.docx` 修改，绝不静默覆盖原稿。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/mcp-flow-zh-dark.svg">
+    <img src=".github/assets/readme/mcp-flow-zh-light.svg" alt="本机 MCP 文档修订执行架构：外部 Agent 通过 propose_revision 提交结构化提案，经唯一命中校验后由人工审阅并落为原生 Word 字符级修订。" width="100%">
+  </picture>
+</p>
+
+在桌面端打开 **设置 → MCP → 本机 MCP 服务**，复制一次性令牌，一行命令即可连接：
+
+```bash
+claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
+```
+
+同时开箱支持 Cursor、Codex 与仅支持 stdio 的客户端（如 Claude Desktop，应用内已自带零依赖 stdio 桥接器）。你接受提案后，修改会以原生字符级修订（`w:ins` / `w:del`）落入文档，并署名来源客户端（例如 `Claude Code · MCP`）。完整配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
+
 ## 视频教程
 
 两分钟，讲清一件事——共 19 集，见[官网视频教程](https://www.aiworkdeck.com/zh/videos)。
@@ -88,16 +107,21 @@
 
 ## 开始使用
 
-<strong>5 分钟本地演示（无需账号、无需模型 Key）。</strong>一条命令起一个带虚构案件的工作台：接受 / 拒绝 AI 修订、点引用跳到原文、对两个版本做 Git 合并。只需要 Docker（[操作步骤与截图](docs/demo.md)，英文）：
+<strong>本地一键演示（无需账号、无需模型 Key）。</strong>在 `http://localhost:8080` 起一个预装虚构案件的工作台：接受 / 拒绝 AI 修订、点引用跳到原文、对两个合同版本做 Git 合并（[操作步骤与截图](docs/demo.md)）：
 
 ```bash
-docker compose -f demo/compose.yml up --build    # 然后打开 http://localhost:8080
+# 预构建镜像（约 30 秒启动；加 -e DEMO_LANG=zh 切换中文示范案卷）
+docker run --rm -p 127.0.0.1:8080:8080 -e DEMO_LANG=zh ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+
+# 或从源码本地构建
+DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 ```
 
 没有 Docker？`./demo/run.sh` 用本机 JDK 21、Maven 和 Node 20+ 跑同样的演示。
 
 - <strong>直接用：</strong>[下载桌面版](https://www.aiworkdeck.com/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://www.aiworkdeck.com/web?lang=zh) · [官网](https://www.aiworkdeck.com/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
+- <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出字符级 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
 
 <a id="今天已经可以检查什么"></a>
@@ -108,7 +132,8 @@ docker compose -f demo/compose.yml up --build    # 然后打开 http://localhost
 
 | 基础能力 | 查看实现 |
 |---|---|
-| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中细粒度修改、保留修订，并可从检查点恢复 | [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
+| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中字符级修订、保留痕迹并可从检查点恢复 | [工程深度文章](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md) · [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
+| 本机 MCP 文档修订执行（`propose_revision`）与零依赖 stdio 桥接器 | [MCP 快速上手](docs/mcp-server.md) · [stdio 桥接器](tools/mcp-stdio-bridge/) |
 | 能检测锚点变化的依据关联；可扩展的证据提供方接口 | [依据关联契约](docs/EVIDENCE_CONTRACT.md) · [提供方示例](examples/hello-evidence-plugin/) |
 | 基于 Git 的历史、三方文档合并、段落级来源归属 | [版本引擎](backend/src/main/java/com/checkba/version/) |
 | 网页面板、Java 工具、声明式模板与可复用 Skill | [插件指南](docs/plugin-guide.md) · [SDK](sdk/plugin-sdk/) · [Skill 规范](docs/SKILL_SPEC.md) · [示例](examples/) |
