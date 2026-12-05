@@ -315,3 +315,49 @@ test('BUG-70：真实窗口缩放同样收起；卸载后 resize 监听摘干净
   window.dispatchEvent(new dom.window.Event('resize'))
   assert.equal(vm.menu, 'font', '组件卸载后 window resize 监听必须摘掉')
 })
+
+// ---- dev-board#1973：默认布局（AI 面板开着）下格式区被右侧常驻区挤到 34px ----
+// 右侧 Writer 审阅/写作那一排（修订、修订显示、审阅、版式检查、有据续写、自动补全）
+// 在工具栏窄于 COMPACT 宽度时收成一个「审阅 ⌄」下拉，把宽度还给格式区；格式区还放不下时
+// 两端出现可点的 ‹ › 翻页按钮，不再只有一层看不出来的渐隐。
+test('dev-board#1973 真挂载：工具栏变窄即收起右侧审阅组，变宽恢复；卸载时断开观察', async () => {
+  const observers = []
+  const prevRO = dom.window.ResizeObserver
+  dom.window.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; this.els = []; this.off = false; observers.push(this) }
+    observe(el) { this.els.push(el) }
+    unobserve() {}
+    disconnect() { this.off = true }
+  }
+  try {
+    const { vm, app } = await mountToolbar()
+    const bar = vm.$el
+    let width = 1400
+    Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => width })
+    const fire = () => observers.filter((o) => !o.off && o.els.includes(bar)).forEach((o) => o.cb([]))
+    assert.ok(observers.some((o) => o.els.includes(bar)), '工具栏根节点要有 ResizeObserver 盯宽度')
+    fire()
+    assert.equal(vm.compactReview, false, '1400 宽放得下右侧全部按钮')
+    width = 583 // 巡检实测：默认布局、AI 面板开着时的编辑器宽度
+    fire()
+    assert.equal(vm.compactReview, true)
+    width = 1400
+    fire()
+    assert.equal(vm.compactReview, false)
+    app.unmount()
+    assert.ok(observers.filter((o) => o.els.includes(bar)).every((o) => o.off), '卸载后断开')
+  } finally {
+    dom.window.ResizeObserver = prevRO
+  }
+})
+
+test('dev-board#1973 真挂载：‹ › 按钮把格式区按可见宽度翻一页', async () => {
+  const { vm, app, parts } = await mountToolbar()
+  const { main, box } = parts()
+  vm.scrollToolbar(1)
+  assert.equal(box.scrollLeft, 420, '600 宽可见区，翻 70%')
+  vm.scrollToolbar(-1)
+  assert.equal(box.scrollLeft, 0)
+  void main
+  app.unmount()
+})

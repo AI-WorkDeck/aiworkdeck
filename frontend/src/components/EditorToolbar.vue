@@ -872,6 +872,10 @@
          不能反过来靠这两块遮罩自己猜。 -->
     <view v-if="canScrollLeft" class="etb-fade etb-fade-l"></view>
     <view v-if="canScrollRight" class="etb-fade etb-fade-r"></view>
+    <!-- dev-board#1973：只有渐隐看不出「后面还有」，窄窗口里也没法靠触控板在细条上横滚；
+         两端给可点的翻页按钮，一次翻可见宽度的七成。 -->
+    <view v-if="canScrollLeft" class="etb-page etb-page-l" :title="$t('editor.toolbar.scrollToolsLeft')" @tap.stop="scrollToolbar(-1)"><text class="etb-page-t">‹</text></view>
+    <view v-if="canScrollRight" class="etb-page etb-page-r" :title="$t('editor.toolbar.scrollToolsRight')" @tap.stop="scrollToolbar(1)"><text class="etb-page-t">›</text></view>
     </view>
 
     <!-- 右侧常驻区：不参与滚动 -->
@@ -879,6 +883,7 @@
       <view class="etb-btn wide" :class="{ on: findOpen }" :title="$t('editor.toolbar.findAndReplace')" @tap.stop="toggleFind">
         <text class="etb-tx sm">{{ $t('editor.toolbar.find') }}</text>
       </view>
+      <template v-if="!compactReview">
       <view v-if="isWriter" class="etb-btn wide" :class="{ on: state.view.recordChanges }" :title="$t('editor.toolbar.trackChanges')" @tap.stop="toggleTrack">
         <text class="etb-tx sm">{{ $t('editor.toolbar.trackChangesShort') }}</text>
       </view>
@@ -936,6 +941,61 @@
             :title="$t('editor.toolbar.autocomplete')" @tap.stop="$emit('toggle-writing-assistance')">
         <text class="etb-tx sm">{{ $t('editor.toolbar.autocompleteShort') }}</text>
       </view>
+      </template>
+      <!-- dev-board#1973：工具栏窄于 COMPACT_TOOLBAR_PX（默认布局 AI 面板开着时编辑器约 580px）时，
+           下面这一整排审阅/写作入口收成一个「审阅 ⌄」下拉，把宽度还给左侧格式区——否则格式区
+           被挤到 34px，只剩一个撤销按钮。下拉里的入口与完整排一一对应。 -->
+      <view v-if="compactReview" class="etb-drop" :class="{ open: menu === 'reviewTools' }">
+        <view ref="trig_reviewTools" class="etb-btn wide" :class="{ on: menu === 'reviewTools' || state.view.recordChanges || reviewOpen }"
+              :title="$t('editor.toolbar.reviewTools')" @tap.stop="toggleMenu('reviewTools')">
+          <text class="etb-tx sm">{{ $t('editor.toolbar.reviewShort') }}</text>
+          <text class="etb-caret">⌄</text>
+        </view>
+        <view v-if="menu === 'reviewTools'" class="etb-menu w200 pad etb-prop-card" :style="popStyle(200)" @tap.stop>
+          <view class="etb-item" :class="{ on: state.view.recordChanges }" @tap.stop="toggleTrack">
+            <text class="etb-item-t">{{ $t('editor.toolbar.trackChanges') }}</text>
+          </view>
+          <view class="etb-item" :class="{ on: reviewOpen }" @tap.stop="closeMenus(); $emit('toggle-review')">
+            <text class="etb-item-t">{{ $t('editor.toolbar.reviewPanel') }}</text>
+          </view>
+          <view class="etb-item" @tap.stop="closeMenus(); $emit('visual-review')">
+            <text class="etb-item-t">{{ $t('editor.visualReview.title') }}</text>
+          </view>
+          <view v-if="semanticWritingAvailable" class="etb-item" :class="{ on: semanticWritingOn }"
+                :title="$t('editor.toolbar.semanticWriting')" @tap.stop="closeMenus(); $emit('toggle-semantic-writing')">
+            <text class="etb-item-t">{{ $t('editor.toolbar.semanticWritingShort') }}</text>
+          </view>
+          <view v-if="writingAssistanceAvailable" class="etb-item" :class="{ on: writingAssistanceOn }"
+                :title="$t('editor.toolbar.autocomplete')" @tap.stop="closeMenus(); $emit('toggle-writing-assistance')">
+            <text class="etb-item-t">{{ $t('editor.toolbar.autocompleteShort') }}</text>
+          </view>
+          <template v-if="state.view.revisionView">
+            <view class="etb-menu-sep"></view>
+            <text class="etb-pg-sec">{{ $t('editor.toolbar.revisionView') }}</text>
+            <view v-for="o in revisionViewOptions" :key="o.k" class="etb-item"
+                  :class="{ on: o.k === state.view.revisionView }" @tap.stop="pickRevisionView(o.k)">
+              <text class="etb-item-t">{{ $t('editor.toolbar.' + o.t) }}</text>
+            </view>
+          </template>
+          <view class="etb-menu-sep"></view>
+          <text class="etb-pg-sec">{{ $t('editor.toolbar.revisionResolveSection') }}</text>
+          <view class="etb-pg-acts">
+            <view class="etb-btn wide" :class="{ off: resolvingRevision }" :title="$t('editor.toolbar.acceptCurrent')" @tap.stop="resolveAtCursor('accept')">
+              <text class="etb-tx sm">{{ $t('editor.toolbar.acceptCurrentShort') }}</text>
+            </view>
+            <view class="etb-btn wide" :class="{ off: resolvingRevision }" :title="$t('editor.toolbar.rejectCurrent')" @tap.stop="resolveAtCursor('reject')">
+              <text class="etb-tx sm">{{ $t('editor.toolbar.rejectCurrentShort') }}</text>
+            </view>
+            <view class="etb-btn wide" :class="{ off: resolvingRevision }" :title="$t('editor.toolbar.acceptAll')" @tap.stop="resolveAllRevisions('accept')">
+              <text class="etb-tx sm">{{ $t('editor.toolbar.acceptAllShort') }}</text>
+            </view>
+            <view class="etb-btn wide" :class="{ off: resolvingRevision }" :title="$t('editor.toolbar.rejectAll')" @tap.stop="resolveAllRevisions('reject')">
+              <text class="etb-tx sm">{{ $t('editor.toolbar.rejectAllShort') }}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <!-- /reviewTools -->
       <view class="etb-stepper" :title="$t('editor.toolbar.zoom')">
         <text class="etb-step-b" @tap.stop="stepZoom(-10)">−</text>
         <text class="etb-step-v z" @tap.stop="resetZoom">{{ Math.round(state.view.zoom || 100) }}%</text>
@@ -1163,6 +1223,10 @@ const IMPRESS_LAYOUTS = [
 ]
 const SHAPE_SWATCHES = ['#1E293B', '#2563EB', '#2E5A50', '#DC2626', '#D97706', '#7C3AED', '#E2E8F0', '#FFFFFF']
 
+// dev-board#1973：右侧 Writer 审阅/写作一排约 550px，格式区要放下撤销…加粗/斜体/下划线与「插入」
+// 还得 ~700px；工具栏比这两者之和窄就把右侧一排收成「审阅 ⌄」下拉。
+const COMPACT_TOOLBAR_PX = 1240
+
 const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, undo: null, calc: null, impress: null })
 
 export default {
@@ -1194,6 +1258,8 @@ export default {
       // BUG-13：主命令区还能不能往左/右滚，驱动两端渐隐遮罩；由 bindToolbarWheel
       // 里的原生 scroll/resize 监听实时更新，不是一次性算好就不变。
       canScrollLeft: false, canScrollRight: false,
+      // dev-board#1973：工具栏根节点实测宽度（ResizeObserver），决定右侧审阅组要不要收起
+      toolbarWidth: 0,
       // 插入菜单：'' | 'table' | 'link' | 'comment' | 'toc' | 'pageNumber'
       insertMode: '', insertErr: '', grid: { r: 0, c: 0 }, linkUrl: '', commentText: '', formText: '', selText: '',
       tocForm: { title: '', levels: 3, position: 'cursor' },
@@ -1250,6 +1316,8 @@ export default {
     isWriter() { return !this.docKind || this.docKind === 'writer' },
     isCalc() { return this.docKind === 'calc' },
     isImpress() { return this.docKind === 'impress' },
+    // dev-board#1973：窄工具栏把 Writer 右侧审阅/写作一排收成一个下拉（宽度未知时不收）
+    compactReview() { return this.isWriter && this.toolbarWidth > 0 && this.toolbarWidth < COMPACT_TOOLBAR_PX },
     calcState() { return (this.state && this.state.calc) || {} },
     calcSheetsList() {
       const list = (this.calcState && Array.isArray(this.calcState.sheets) && this.calcState.sheets.length)
@@ -1357,7 +1425,7 @@ export default {
   mounted() {
     // 滚轮横滚只能在真实 DOM 上挂（见 methods.bindToolbarWheel）。工具栏自己不会
     // 重建 .etb-scroll，挂一次即可；组件被父级 v-if 掉时走 beforeUnmount 摘掉。
-    this.$nextTick(() => this.bindToolbarWheel())
+    this.$nextTick(() => { this.bindToolbarWheel(); this.watchToolbarWidth() })
     // BUG-15：手写下拉（menu）原来只靠 .etb 根节点的 @tap 收口，点文档画布
     // （webview，不在这棵 DOM 树里）或右栏 AI 面板都够不到；补一层 document 级
     // 收口——mousedown 走到工具栏外面就关，Esc 也关，画布拿到焦点（webview
@@ -1386,6 +1454,7 @@ export default {
     this._uiRefreshOwner = null
     if (this._toolbarWheelOff) { this._toolbarWheelOff(); this._toolbarWheelOff = null }
     if (this._toolbarEdgesOff) { this._toolbarEdgesOff(); this._toolbarEdgesOff = null }
+    if (this._toolbarWidthRO) { this._toolbarWidthRO.disconnect(); this._toolbarWidthRO = null }
     document.removeEventListener('mousedown', this.onDocMouseDown, true)
     document.removeEventListener('keydown', this.onDocKeydown, true)
     window.removeEventListener('blur', this.closeMenus)
@@ -1658,6 +1727,24 @@ export default {
         onEdges: ({ left, right }) => { this.canScrollLeft = left; this.canScrollRight = right },
         onScrolled: () => { if (this.menu) this.closeMenus() },
       })
+    },
+    // dev-board#1973：盯工具栏根节点宽度（窗格拖动、AI 面板开合、分屏都会变），决定 compactReview。
+    watchToolbarWidth() {
+      const el = this.$el
+      const RO = typeof window !== 'undefined' ? window.ResizeObserver : null
+      if (!el || !RO || this._toolbarWidthRO) return
+      const measure = () => { this.toolbarWidth = el.clientWidth || 0 }
+      this._toolbarWidthRO = new RO(measure)
+      this._toolbarWidthRO.observe(el)
+      measure()
+    },
+    // ‹ › 翻页：滚真正 overflow 的那层（uni scroll-view 的内层 div，见 utils/scrollEdges.js）
+    scrollToolbar(dir) {
+      const sv = this.$el && typeof this.$el.querySelector === 'function' ? this.$el.querySelector('.etb-scroll') : null
+      if (!sv) return
+      const main = [sv, ...sv.querySelectorAll('*')].find((e) => e.scrollWidth > e.clientWidth + 1)
+      if (!main) return
+      main.scrollLeft += dir * Math.max(80, Math.round(main.clientWidth * 0.7))
     },
 
     // ---- 插入菜单 ----
@@ -2668,6 +2755,13 @@ export default {
 .etb-fade { position: absolute; top: 0; bottom: 4px; width: 16px; pointer-events: none; z-index: 41; }
 .etb-fade-l { left: 0; background: linear-gradient(to right, var(--awd-bg), transparent); }
 .etb-fade-r { right: 0; background: linear-gradient(to left, var(--awd-bg), transparent); }
+/* dev-board#1973：两端翻页按钮，压在渐隐之上（z 42 > 41），仍低于 fixed 弹层 */
+.etb-page { position: absolute; top: 0; bottom: 4px; width: 18px; display: flex; align-items: center; justify-content: center;
+  z-index: 42; background: var(--awd-bg); color: var(--awd-text-2); cursor: pointer; }
+.etb-page:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+.etb-page-l { left: 0; border-right: 1px solid var(--awd-border); }
+.etb-page-r { right: 0; border-left: 1px solid var(--awd-border); }
+.etb-page-t { font-size: var(--awd-panel-fs); line-height: 1; }
 .etb-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding-left: 6px;
   border-left: 1px solid var(--awd-border); }
 .etb-group-t { flex-shrink: 0; padding: 0 4px; font-size: var(--awd-panel-fs-sec); color: var(--awd-text-3); }
