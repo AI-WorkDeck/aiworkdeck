@@ -42,4 +42,12 @@ public interface OptimizerFeedbackSource {
 
     /** 人话描述，进状态接口，方便一眼看出这台优化者在读谁。 */
     String describe();
+
+    /**
+     * 这条反馈存在哪个收件箱（给维护者手工改库用）。单一来源就是 {@link #describe()}；
+     * 读多个云端收件箱时指向这条所在的那一个（dev-board#1914：国际站的 id 在新加坡那台库里）。
+     */
+    default String inboxOf(UserFeedback fb) {
+        return describe();
+    }
 }

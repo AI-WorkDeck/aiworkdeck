@@ -53,12 +53,14 @@ public class OptimizerAgentService {
     private volatile RunReport lastReport;
     private volatile LocalDateTime lastRunAt;
     /** 外部动作（PR/通知）已成功、但回执（source.save）还没落地的反馈：下一轮只补回执，不重复动作。仅进程内，重启后丢失可接受。 */
-    private final Map<Long, UnackedAction> unacked = new ConcurrentHashMap<>();
+    /** 键是 {@link FeedbackRef#key}：两个收件箱的 id 会重复（dev-board#1914）。 */
+    private final Map<String, UnackedAction> unacked = new ConcurrentHashMap<>();
 
     private record UnackedAction(String status, String prUrl, LocalDateTime handledAt, ItemResult result) {
     }
 
-    public record ItemResult(Long feedbackId, String verdict, double confidence, String outcome, String detail) {
+    /** @param feedbackRef 带收件箱的编号（#12 / intl#12，见 {@link FeedbackRef}）：两个收件箱的 id 会重复，战报只看 id 分不清。 */
+    public record ItemResult(Long feedbackId, String feedbackRef, String verdict, double confidence, String outcome, String detail) {
     }
 
     public record RunReport(int picked, int prOpened, int emailed, int skipped, int failed,
@@ -113,8 +115,8 @@ public class OptimizerAgentService {
                     r = processOne(fb);
                 } catch (Exception e) {
                     // 一条炸了不该带走整轮（远端回执失败最容易走到这）
-                    log.warn("[optimizer] 反馈 #{} 处理中断：{}", fb.getId(), e.toString());
-                    r = new ItemResult(fb.getId(), "", 0, UserFeedback.STATUS_FAILED, String.valueOf(e.getMessage()));
+                    log.warn("[optimizer] 反馈 {} 处理中断：{}", FeedbackRef.label(fb), e.toString());
+                    r = new ItemResult(fb.getId(), FeedbackRef.label(fb), "", 0, UserFeedback.STATUS_FAILED, String.valueOf(e.getMessage()));
                 }
                 items.add(r);
                 switch (r.outcome()) {
@@ -140,14 +142,14 @@ public class OptimizerAgentService {
     }
 
     private ItemResult processOne(UserFeedback fb) {
-        UnackedAction pendingAck = unacked.get(fb.getId());
+        UnackedAction pendingAck = unacked.get(FeedbackRef.key(fb));
         if (pendingAck != null) {
             fb.setStatus(pendingAck.status());
             fb.setPrUrl(pendingAck.prUrl());
             fb.setLastError(null);
             fb.setHandledAt(pendingAck.handledAt());
             source.save(fb);
-            unacked.remove(fb.getId());
+            unacked.remove(FeedbackRef.key(fb));
             return pendingAck.result();
         }
         List<FeedbackAttachment> attachments = source.attachmentsOf(fb);
@@ -176,7 +178,7 @@ public class OptimizerAgentService {
 
         if (props.isDryRun()) {
             source.save(fb);
-            return new ItemResult(fb.getId(), triage.verdict(), triage.confidence(), "DRY_RUN",
+            return new ItemResult(fb.getId(), FeedbackRef.label(fb), triage.verdict(), triage.confidence(), "DRY_RUN",
                     "演练模式，未执行任何出口");
         }
 
@@ -184,7 +186,7 @@ public class OptimizerAgentService {
             fb.setStatus(UserFeedback.STATUS_SKIPPED);
             fb.setHandledAt(LocalDateTime.now());
             source.save(fb);
-            return new ItemResult(fb.getId(), triage.verdict(), triage.confidence(),
+            return new ItemResult(fb.getId(), FeedbackRef.label(fb), triage.verdict(), triage.confidence(),
                     UserFeedback.STATUS_SKIPPED, triage.reason());
         }
 
@@ -196,7 +198,7 @@ public class OptimizerAgentService {
                     fb.setPrUrl(outcome.prUrl());
                     fb.setLastError(null);
                     fb.setHandledAt(LocalDateTime.now());
-                    ItemResult opened = new ItemResult(fb.getId(), triage.verdict(), triage.confidence(),
+                    ItemResult opened = new ItemResult(fb.getId(), FeedbackRef.label(fb), triage.verdict(), triage.confidence(),
                             UserFeedback.STATUS_PR_OPENED, outcome.prUrl());
                     return saveAfterExternalAction(fb, opened);
                 }
@@ -247,15 +249,15 @@ public class OptimizerAgentService {
         if (url != null && !url.isBlank()) fb.setPrUrl(url);
         fb.setLastError(null);
         fb.setHandledAt(LocalDateTime.now());
-        return saveAfterExternalAction(fb, new ItemResult(fb.getId(), triage.verdict(), triage.confidence(),
+        return saveAfterExternalAction(fb, new ItemResult(fb.getId(), FeedbackRef.label(fb), triage.verdict(), triage.confidence(),
                 UserFeedback.STATUS_EMAILED, url == null || url.isBlank() ? note : url));
     }
 
     /** 外部动作已发生后回写状态：先记账再 save，save 抛了账还在，下一轮只补回执。 */
     private ItemResult saveAfterExternalAction(UserFeedback fb, ItemResult result) {
-        unacked.put(fb.getId(), new UnackedAction(fb.getStatus(), fb.getPrUrl(), fb.getHandledAt(), result));
+        unacked.put(FeedbackRef.key(fb), new UnackedAction(fb.getStatus(), fb.getPrUrl(), fb.getHandledAt(), result));
         source.save(fb);
-        unacked.remove(fb.getId());
+        unacked.remove(FeedbackRef.key(fb));
         return result;
     }
 
@@ -265,8 +267,8 @@ public class OptimizerAgentService {
                 ? UserFeedback.STATUS_FAILED : UserFeedback.STATUS_NEW);
         fb.setLastError(reason);
         source.save(fb);
-        log.warn("[optimizer] 反馈 #{} 本轮未处理成功：{}", fb.getId(), reason);
-        return new ItemResult(fb.getId(), triage == null ? "" : triage.verdict(),
+        log.warn("[optimizer] 反馈 {} 本轮未处理成功：{}", FeedbackRef.label(fb), reason);
+        return new ItemResult(fb.getId(), FeedbackRef.label(fb), triage == null ? "" : triage.verdict(),
                 triage == null ? 0 : triage.confidence(), UserFeedback.STATUS_FAILED, reason);
     }
 

@@ -95,7 +95,7 @@ public class OptimizerMailer implements OptimizerNotifier {
         for (String to : props.getMail().getTo().split(",")) {
             String trimmed = to.trim();
             if (trimmed.isEmpty()) continue;
-            String key = fb.getId() + ":" + trimmed;
+            String key = FeedbackRef.key(fb) + ":" + trimmed;
             if (!mailed.add(key)) continue; // 这条反馈已经成功发给过这个收件人，跳过
             try {
                 mailRouter.send(trimmed, subject, body);
@@ -107,7 +107,7 @@ public class OptimizerMailer implements OptimizerNotifier {
         if (!failed.isEmpty()) {
             throw new IllegalStateException("邮件发送失败: " + String.join(",", failed));
         }
-        log.info("[optimizer] 已发送反馈 #{} 的邮件到 {}", fb.getId(), props.getMail().getTo());
+        log.info("[optimizer] 已发送反馈 {} 的邮件到 {}", FeedbackRef.label(fb), props.getMail().getTo());
     }
 
     String subject(UserFeedback fb, FeedbackTriageService.TriageResult triage) {
@@ -117,14 +117,14 @@ public class OptimizerMailer implements OptimizerNotifier {
             default -> "需要你拍板";
         };
         String title = (triage.title() == null || triage.title().isBlank())
-                ? "用户反馈 #" + fb.getId() : triage.title().trim();
+                ? "用户反馈 " + FeedbackRef.label(fb) : triage.title().trim();
         return props.getMail().getSubjectPrefix() + " " + head + "：" + title;
     }
 
     String body(UserFeedback fb, FeedbackTriageService.TriageResult triage,
                 List<FeedbackAttachment> attachments, OptimizerFeedbackSource source, String extraNote) {
         StringBuilder sb = new StringBuilder();
-        sb.append("反馈 #").append(fb.getId())
+        sb.append("反馈 ").append(FeedbackRef.label(fb))
                 .append("（").append(UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
                 .append("，").append(fb.getCreatedAt()).append("）\n\n");
 
@@ -177,7 +177,8 @@ public class OptimizerMailer implements OptimizerNotifier {
                 .append("附件裸地址在浏览器里会 403（要带凭据），命令行取用取件密钥：\n")
                 .append("  curl -H \"X-Optimizer-Token: <你的 token>\" '<附件地址>' -o shot.png\n")
                 .append("这封信由 AI WorkDeck 优化者自动发出。**回信不会被系统读取**——\n")
-                .append("要推进就直接去改代码，或把这条反馈的 status 改掉（表 user_feedback，id=")
+                .append("要推进就直接去改代码，或把这条反馈的 status 改掉（反馈 ").append(FeedbackRef.label(fb))
+                .append("：").append(source.inboxOf(fb)).append(" 的表 user_feedback，id=")
                 .append(fb.getId()).append("）。\n");
         return sb.toString();
     }

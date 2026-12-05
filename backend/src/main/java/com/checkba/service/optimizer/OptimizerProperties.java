@@ -51,6 +51,12 @@ public class OptimizerProperties {
     private String source = "local";
 
     private final Remote remote = new Remote();
+
+    /**
+     * 其余云端收件箱（dev-board#1914：国际站反馈存在新加坡 addin.workdeck.ai），各带自己的 token。
+     * base-url 与 token 都留空的条目视为未配置、跳过；只配一半拒绝启动。
+     */
+    private java.util.List<Remote> extraRemotes = new java.util.ArrayList<>();
     private final Repo repo = new Repo();
     private final Agent agent = new Agent();
     private final Mail mail = new Mail();
@@ -71,6 +77,11 @@ public class OptimizerProperties {
     @Getter
     @Setter
     public static class Remote {
+        /**
+         * 额外收件箱的短名（如 intl），出现在反馈编号（intl#12）与分支名（feedback-intl-12）里；
+         * 主收件箱（optimizer.remote）不用填，保持原来的编号。
+         */
+        private String name = "";
         /** 云端收件箱地址，如 https://addin.aiworkdeck.com */
         private String baseUrl = "";
         /** 与收件箱 feedback.optimizer-token 相同的共享密钥 */

@@ -115,6 +115,19 @@ class OptimizerCodeFixRunnerTest {
         assertTrue(runner.ran("git", "worktree", "remove"));
     }
 
+    /** dev-board#1914：国际站收件箱的 #77 与国内站的 #77 不能撞分支、撞标题。 */
+    @Test
+    void feedbackFromTheIntlInboxGetsItsOwnBranchAndTitle() {
+        UserFeedback fb = feedback();
+        fb.setInbox("intl");
+        var out = fixRunner.run(fb, triage());
+        assertEquals("optimizer/feedback-intl-77", out.branch());
+        assertTrue(runner.ran("git", "push", "-u", "origin", "optimizer/feedback-intl-77"));
+        assertTrue(fixRunner.prTitle(fb, triage()).contains("intl#77"));
+        assertTrue(fixRunner.commitMessage(fb, triage()).contains("intl#77"));
+        assertTrue(fixRunner.prTitle(feedback(), triage()).contains("（用户反馈 #77）"), "主收件箱的标题不变");
+    }
+
     @Test
     void neverMergesAndNeverPushesBaseBranch() {
         fixRunner.run(feedback(), triage());

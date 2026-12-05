@@ -64,6 +64,13 @@ public class UserFeedback {
     @Column(name = "source", length = 16)
     private String source;
 
+    /**
+     * 优化者读多个云端收件箱时，这条来自哪个非主收件箱（如 intl）；主收件箱与本地为 null（dev-board#1914）。
+     * 只在优化者进程内存里用来区分两边各自从 1 开始的 id，不落库。
+     */
+    @Transient
+    private String inbox;
+
     /** 上传方的匿名安装标识（source=CLOUD 时有值，与埋点用的是同一个 installId） */
     @Column(name = "install_id", length = 64)
     private String installId;

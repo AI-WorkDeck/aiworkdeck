@@ -35,6 +35,12 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 - `OptimizerProperties`（前缀 `optimizer`，默认 enabled=false，source=local）
 - `OptimizerFeedbackSource` + `LocalFeedbackSource` / `RemoteFeedbackSource` / `OptimizerSourceConfig`
   —— 优化者读本地库还是云端收件箱，上层无感
+- **两个云端收件箱（dev-board#1914）**：国内站 `optimizer.remote`（addin.aiworkdeck.com）+ `optimizer.extra-remotes`
+  （国际站 `intl` → addin.workdeck.ai，env `OPTIMIZER_REMOTE_INTL_URL` / `OPTIMIZER_REMOTE_INTL_TOKEN`，token 是新加坡那台的
+  `FEEDBACK_OPTIMIZER_TOKEN`）。配了额外收件箱就由 `CompositeFeedbackSource` 合读：一批按收件箱均分、一边取件失败只记日志、
+  回执/附件/控制台链接回到各自收件箱。两边 id 各自从 1 开始，非主收件箱的反馈带内存字段 `UserFeedback.inbox`，
+  编号与分支一律走 `FeedbackRef`：`#12` / `intl#12`，`feedback-12` / `feedback-intl-12`；**别再直接拿 `fb.getId()` 拼分支名、
+  通知标题或去重键**。回归 `CompositeFeedbackSourceTest`、`OptimizerCodeFixRunnerTest.feedbackFromTheIntlInboxGetsItsOwnBranchAndTitle`。
 - `FeedbackTriageService` — 分诊；`OptimizerCodeFixRunner` — worktree + 编码 Agent + PR；
   `OptimizerMailer` — 只发不收；`OptimizerAgentService` — 调度与分流；`ProcessRunner` — 子进程出口
 - **邮件出口走 `service/mail/MailRouter`（`mail.domestic.*` / `mail.global.*`），不是 `spring.mail.*`**
