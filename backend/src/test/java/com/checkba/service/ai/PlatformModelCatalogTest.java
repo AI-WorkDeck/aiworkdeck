@@ -76,4 +76,25 @@ class PlatformModelCatalogTest {
         assertSame(first, catalog.current());
         assertEquals(3, calls.size());
     }
+    /** dev-board#1951：国际站官网不下发默认模型时，不能落到 OpenRouter 排在最前的随便哪个模型。 */
+    @Test
+    void internationalCatalogueWithoutServerDefaultPrefersClaudeSonnet55() {
+        String row = "{\"id\":\"%s\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},"
+                + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000002\",\"completion\":\"0.00001\"}}";
+        String listing = "{\"data\":[" + String.format(row, "stealth/tinsel-alpha") + "," + String.format(row, "deepseek/deepseek-v4-flash")
+                + "," + String.format(row, "anthropic/claude-sonnet-5.5") + "]}";
+        replies.add(new AccountTransport.Reply(200, listing));
+        assertEquals("anthropic/claude-sonnet-5.5", catalog.current().defaultModel());
+        assertEquals("anthropic/claude-sonnet-5.5", catalog.resolve("default"));
+    }
+
+    @Test
+    void serverDefaultStillWinsOverTheInternationalFallback() {
+        String row = "{\"id\":\"%s\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},"
+                + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000002\",\"completion\":\"0.00001\"}}";
+        when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null, "openrouter", null, "deepseek/deepseek-v4-flash"));
+        replies.add(new AccountTransport.Reply(200, "{\"data\":[" + String.format(row, "anthropic/claude-sonnet-5.5") + ","
+                + String.format(row, "deepseek/deepseek-v4-flash") + "]}"));
+        assertEquals("deepseek/deepseek-v4-flash", catalog.current().defaultModel());
+    }
 }
