@@ -238,6 +238,7 @@ import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
 import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
+import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt } from '@/utils/editorAuthor.js'
 import { host } from '@/services/host.js'
 import { watchDownloadDone, displayName } from '@/utils/downloadDone.js'
@@ -288,6 +289,16 @@ function authorNames() {
   return authorResolver
 }
 function currentAuthorName() { return authorNames().current() }
+// 当前用户 id（判「自己新建的空白稿」用，dev-board#1910）：拿到一次就记住，身份切换时清掉。
+let currentUserIdCache = null
+async function currentUserIdForDraft() {
+  if (currentUserIdCache != null) return currentUserIdCache
+  currentUserIdCache = await resolveCurrentUserId({
+    readCached: () => getCurrentUser() || null,
+    fetchRemote: () => fetchAuthUser().then((r) => (r && r.data) || null),
+  })
+  return currentUserIdCache
+}
 // D8：「以后再说」只管本次启动，所有编辑器实例共用（不在每份文档上重复问）。
 let authorPromptDismissed = false
 function readAuthorOverride() { try { return uni.getStorageSync(REDLINE_AUTHOR_KEY) || '' } catch (e) { return '' } }
@@ -618,7 +629,7 @@ export default {
     // 真机基准脚本按这一行取数；不上报、不进遥测。
     this._perfOpenAt = Date.now()
     // 改了昵称或「修订与批注署名」：已打开的文档立刻换署名（只影响之后新增的修订与批注）。
-    this._onIdentityUpdated = () => { authorNames().refresh(); this.resolveRedlineAuthor() }
+    this._onIdentityUpdated = () => { authorNames().refresh(); currentUserIdCache = null; this.resolveRedlineAuthor() }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     this.watchBackendHealth()
     this._onEvidenceDragStart = () => {
@@ -2202,6 +2213,9 @@ export default {
       assertCurrentGeneration()
       let bytes = new Uint8Array(buf || new ArrayBuffer(0))
       const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
+      // 用户自己从空白新建的 Word：作者本人打字不记修订（dev-board#1910）；别的文档不传，worker 默认开修订
+      const draftOptions = draftLoadOptions(f, await currentUserIdForDraft())
+      assertCurrentGeneration()
       // Empty body = a brand-new / unsaved document — the backend streams HTTP
       // 200 with 0 bytes for it. That's NOT a load failure: keep the clean blank
       // editor the worker booted (the user edits + saves into it). Only a real
@@ -2219,7 +2233,7 @@ export default {
         // Explicit empty bytes also initialize a blank model if this cold instance
         // originally expected content. Author-only updates never create a model.
         try {
-          const blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName() })
+          const blank = await this.executor.executeCommand('load_document', { bytes, name, authorName: currentAuthorName(), ...draftOptions })
           if (!blank?.success && this._initialDocument) throw new Error(blank?.message || 'Blank document initialization failed')
         } catch (e) {
           if (this._initialDocument) throw e // This instance has no booted blank model to keep.
@@ -2291,7 +2305,7 @@ export default {
       this._loadInFlight = inflight
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, ...draftOptions }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }

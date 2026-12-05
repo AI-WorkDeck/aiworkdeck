@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import * as checkpointBarriers from '../../src/utils/checkpointSaveBarrier.js'
+// LibreOfficeEditor 的纯函数依赖一并注入（ownBlankDraft：dev-board#1910 自己的空白稿不开修订）
+import * as ownBlankDraft from '../../src/utils/ownBlankDraft.js'
+const barriers = { ...checkpointBarriers, ...ownBlankDraft }
 // 审计（dev-board#74）：LibreOfficeEditor 的「重试」没有重入闸。
 //
 // 病灶：下载挂起（弱网 / 代理收了头就不给正文，XHR 的 60s 超时还没到）时，
