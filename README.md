@@ -162,35 +162,3 @@ The steward is **北京公富信息技术有限公司 (BEIJING GONG FU INFORMATI
 The steward's existing policy allocates **20% of net commercial-licensing revenue** to a community fund for bounties, Skill-creation grants, and community events. This is a public policy that may be adjusted prospectively, not an individual contractual entitlement. Governance roles carry technical authority; economic terms are set separately in the [bounty policy](BOUNTIES.md) and [marketplace terms](legal/MARKETPLACE-TERMS.md).
 
 For licensing needs outside AGPL, contact [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com); the [commercial license](legal/COMMERCIAL-LICENSE.md) sets out the applicable terms.
-
-
-## Multilingual Contract Review Corpus
-
-Contribute a high-quality, synthetic contract review corpus in Japanese (ja-JP), German (de-DE), or French (fr-FR). The corpus should include a variety of contract types, such as agreements, contracts, and deeds, with different clauses and terminology.
-
-The corpus should be in a format that can be easily integrated with the AI WorkDeck platform, such as a JSON or CSV file. The corpus should also include metadata, such as the type of contract, the date of the contract, and the parties involved.
-
-The goal is to create a comprehensive and diverse corpus that will help improve the accuracy and effectiveness of the AI WorkDeck platform's contract review capabilities.
-
-**Requirements:**
-
-* The corpus should be at least 1000 contracts long
-* The corpus should include a variety of contract types and clauses
-* The corpus should be in a format that can be easily integrated with the AI WorkDeck platform
-* The corpus should include metadata, such as the type of contract, the date of the contract, and the parties involved
-
-**Evaluation Criteria:**
-
-* Completeness: Does the corpus cover a wide range of contract types and clauses?
-* Diversity: Does the corpus include a diverse range of contracts, including different types of agreements, contracts, and deeds?
-* Quality: Is the corpus of high quality, with accurate and relevant contract data?
-* Integration: Can the corpus be easily integrated with the AI WorkDeck platform?
-
-**Timeline:**
-
-* The corpus should be submitted within 6 weeks of the start of the bounty
-* The corpus should be reviewed and validated within 2 weeks of submission
-
-**Payment:**
-
-* The bounty will be paid in full upon successful completion of the corpus and validation by the AI WorkDeck team.
