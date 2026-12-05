@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -465,5 +466,45 @@ class AgentSkillUpdateEventTest {
         assertTrue(routedPayload.contains("\"effectiveModel\":\"anthropic/claude-sonnet-5\""), routedPayload);
         assertTrue(routedPayload.contains("\"effectiveModelName\":\"Claude Sonnet 5\""), routedPayload);
         assertTrue(routedPayload.contains("\"tier\":\"DEEP\""), routedPayload);
+    }
+    @Test
+    @DisplayName("国际站平台 AI：智能模式简单问答也走 Claude Sonnet 5.5（dev-board#1951）")
+    void internationalPlatformAutoDefaultsToClaudeSonnet55() {
+        when(chatModelFactory.usesProviderCatalog()).thenReturn(true);
+        when(chatModelFactory.isDomesticPlatform()).thenReturn(false);
+        when(chatModelFactory.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
+        when(chatModelFactory.getStreamingChatModel("anthropic/claude-sonnet-5.5", "low"))
+                .thenReturn(new OneShotModel());
+
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId("conv-auto-intl");
+        request.setMessage("Hi, what does force majeure mean?");
+        request.setModel("auto");
+        request.setMode(AgentMode.ASK.name());
+        orchestrator.handleUserMessage(request, 7L);
+
+        verify(chatModelFactory).getStreamingChatModel("anthropic/claude-sonnet-5.5", "low");
+    }
+
+    @Test
+    @DisplayName("境内站平台 AI：智能模式不改成 Claude（dev-board#1951）")
+    void domesticPlatformAutoKeepsRoutingRules() {
+        when(chatModelFactory.usesProviderCatalog()).thenReturn(true);
+        when(chatModelFactory.isDomesticPlatform()).thenReturn(true);
+        when(chatModelFactory.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
+        when(chatModelFactory.getStreamingChatModel("deepseek/deepseek-v4-flash", "low"))
+                .thenReturn(new OneShotModel());
+
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId("conv-auto-cn");
+        request.setMessage("Hi, what does force majeure mean?");
+        request.setModel("auto");
+        request.setMode(AgentMode.ASK.name());
+        orchestrator.handleUserMessage(request, 7L);
+
+        verify(chatModelFactory).getStreamingChatModel("deepseek/deepseek-v4-flash", "low");
+        verify(chatModelFactory, org.mockito.Mockito.never()).getStreamingChatModel(eq("anthropic/claude-sonnet-5.5"), anyString());
     }
 }
