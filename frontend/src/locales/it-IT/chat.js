@@ -194,7 +194,7 @@ export default {
   "builtinWorkflowsCustomCount": "{count} personalizzati",
   "composerAdvancedSettings": "Impostazioni avanzate",
   "builtinWorkflowsAdvancedBtn": "Modifica regole",
-  "builtinWorkflowsSub": "Revisione dei contratti, organizzazione delle prove, organizzazione dei file e verifica dei pareri legali sono integrati e si attivano automaticamente in base alla tua richiesta.",
+  "builtinWorkflowsSub": "Revisione dei contratti, organizzazione delle prove, organizzazione dei file e verifica dei pareri legali sono integrati e si attivano automaticamente (clic destro o ⋯ per cambiare versione o personalizzare le regole).",
   "builtinWorkflowBadge": "Integrato",
   "builtinWorkflowAutoToast": "Workflow integrato attivato automaticamente: {name}",
   "builtinWorkflowChipPrefix": "Integrato · {name}",

@@ -74,8 +74,30 @@ public class LocalIdentityService {
         if (!LOCAL_DISPLAY_NAME.equals(stored)) {
             return stored;
         }
-        return LangText.of("本机用户", "Local user");
+        return LangText.of(LOCAL_DISPLAY_NAMES);
     }
+
+    /** 全部界面语言的「本机用户」（dev-board#1911）；zh-TW 走简转繁回退，与改动前逐字相同。 */
+    static final java.util.Map<String, String> LOCAL_DISPLAY_NAMES = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", LOCAL_DISPLAY_NAME),
+            java.util.Map.entry("en-US", "Local user"),
+            java.util.Map.entry("ja-JP", "ローカルユーザー"),
+            java.util.Map.entry("ko-KR", "로컬 사용자"),
+            java.util.Map.entry("th-TH", "ผู้ใช้ในเครื่อง"),
+            java.util.Map.entry("ms-MY", "Pengguna tempatan"),
+            java.util.Map.entry("id-ID", "Pengguna lokal"),
+            java.util.Map.entry("vi-VN", "Người dùng cục bộ"),
+            java.util.Map.entry("fr-FR", "Utilisateur local"),
+            java.util.Map.entry("de-DE", "Lokaler Benutzer"),
+            java.util.Map.entry("es-ES", "Usuario local"),
+            java.util.Map.entry("pt-BR", "Usuário local"),
+            java.util.Map.entry("it-IT", "Utente locale"),
+            java.util.Map.entry("ru-RU", "Локальный пользователь"),
+            java.util.Map.entry("el-GR", "Τοπικός χρήστης"),
+            java.util.Map.entry("tr-TR", "Yerel kullanıcı"),
+            java.util.Map.entry("nl-NL", "Lokale gebruiker"),
+            java.util.Map.entry("hi-IN", "स्थानीय उपयोगकर्ता"),
+            java.util.Map.entry("ar-SA", "مستخدم محلي"));
 
     /** 已选定本机身份的持久化键。 */
     static final String SELECTED_KEY = "local.identity.selectedUserId";

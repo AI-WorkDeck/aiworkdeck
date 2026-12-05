@@ -194,7 +194,7 @@ export default {
   "builtinWorkflowsCustomCount": "{count} مخصص",
   "composerAdvancedSettings": "الإعدادات المتقدمة",
   "builtinWorkflowsAdvancedBtn": "تعديل القواعد",
-  "builtinWorkflowsSub": "مراجعة العقود وتنظيم الأدلة وتنظيم الملفات والتحقق من آراء legal مدمجة وتُفعَّل تلقائيًا بناءً على طلبك.",
+  "builtinWorkflowsSub": "مراجعة العقود وتنظيم الأدلة وتنظيم الملفات والتحقق من الآراء القانونية مدمجة وتُفعَّل تلقائيًا (انقر بزر الفأرة الأيمن أو على ⋯ لتبديل الإصدار أو تخصيص القواعد).",
   "builtinWorkflowBadge": "مدمج",
   "builtinWorkflowAutoToast": "تم التفعيل التلقائي لمسار العمل المدمج: {name}",
   "builtinWorkflowChipPrefix": "مدمج · {name}",

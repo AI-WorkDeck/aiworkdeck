@@ -166,7 +166,7 @@ public class OcrCloudConsent {
         List<Map<String, Object>> list = new ArrayList<>();
         files.forEach((id, name) -> list.add(Map.of("id", id, "name", name)));
         return Map.of("decisionId", decision.id(), "conversationId", conversation, "files", list,
-                "notice", LangText.of(OcrRoutingService.NOTICE, OcrRoutingService.NOTICE_EN),
+                "notice", OcrRoutingService.notice(),
                 "version", OcrRoutingService.VERSION);
     }
 
