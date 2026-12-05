@@ -12,6 +12,7 @@
 | C6 | `revision-stress-notes.docx` | 脚注、尾注内的插入/删除，以修订方式插入的脚注引用 |
 | C7 | `revision-stress-headers.docx` | 默认页与首页页眉页脚内的修订，PAGE 域（含整体被修订插入的 PAGE 域） |
 | C8 | `revision-stress-clauses.docx` | 三级编号条款，中英混排，数字与百分比修订（30%→35%、人民币 1,000,000→1,200,000 元、单个数位 10%→15%）、整段插入/删除 |
+| C9 | `ml-ja-JP-sales.docx` / `ml-de-DE-liefervertrag.docx` / `ml-fr-FR-fourniture.docx` | 日/德/法合成商业合同（虚构当事人），各埋 4-5 个审查点，埋点与 contract-review 法域清单条目的对应见 `multilingual-review-points.json`；本地排版（全角「」、。/ „…“、ß、1.000,50 € / « »、不换行与窄不换行空格）供 LOWA 修订往返守卫做字符级修订断言；`gen-multilingual-contracts.py` 生成（dev-board#1957） |
 
 手测步骤见 `docs/qa/1075-golden-path-checklist.md`。
 

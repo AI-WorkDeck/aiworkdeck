@@ -1279,7 +1279,8 @@ function numericCharAt(str, i) {
   const ch = str.charAt(i);
   if (!ch) return false;
   if (MINIMAL_EDITS_NUMERAL.test(ch)) return true;
-  if (ch === '.' || ch === ',' || ch === '．' || ch === '，') return /[0-9０-９]/.test(str.charAt(i - 1)) && /[0-9０-９]/.test(str.charAt(i + 1));
+  // Group/decimal separators between digits: 1.000,50 (de), 1\u202f000,50 and 12\u00a0500 (fr), 2\u2009000.
+  if (ch === '.' || ch === ',' || ch === '．' || ch === '，' || ch === '\u00a0' || ch === '\u202f' || ch === '\u2009') return /[0-9０-９]/.test(str.charAt(i - 1)) && /[0-9０-９]/.test(str.charAt(i + 1));
   return false;
 }
 function numericTokenEdits(oldStr, newStr, edits) {

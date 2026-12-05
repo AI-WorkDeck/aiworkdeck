@@ -60,6 +60,20 @@ triggers_en:
   - mark up the agreement
   - redline the agreement
   - redline this
+  # 日・独・法语界面下用母语发起审查（dev-board#1957）；triggers_en 只在非中文界面参与匹配
+  - 契約書をレビュー
+  - 契約書レビュー
+  - 契約書を審査
+  - 契約書の審査
+  - 契約書をチェック
+  - Vertrag prüfen
+  - Vertragsprüfung
+  - prüfe den Vertrag
+  - prüfen Sie den Vertrag
+  - revoir le contrat
+  - relire le contrat
+  - relecture du contrat
+  - revue du contrat
 
 # prompt 模板文件名（相对本目录）
 prompt: prompt.md
