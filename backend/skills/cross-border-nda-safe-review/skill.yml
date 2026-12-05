@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# 美国-亚洲跨境双向保密协议（Mutual NDA）与投后估值 SAFE（YC 式）审查 Skill（dev-board#1954）。
+# 打包格式见 docs/SKILL_SPEC.md。
+#
+# DRAFT — 清单内容为待执业律师复核的草稿，未经律师审定；不得作为法律意见呈现。
+# DRAFT — the checklist is a draft pending review by a qualified lawyer; it is not vetted legal advice.
+#
+# 合成夹具（虚构当事人、故意植入缺陷）：fixtures/cross-border-review/，
+# 守卫：CrossBorderNdaSafeReviewSkillTest、BuiltinSkillsTest。
+id: cross-border-nda-safe-review
+name: 跨境保密协议与 SAFE 审查（草稿）
+name_en: Cross-Border NDA & SAFE Review (Draft)
+description: 审查美国与亚洲（中国大陆、香港、新加坡等）之间的双向保密协议和投后估值 SAFE：准据法与争议解决错配及跨法域执行、剩余信息条款、MFN 与按比例认购权附函陷阱、知识产权归属（反馈、衍生成果、背景知识产权）、清算优先权与 SAFE 转换的衔接。所有修改以字符级修订痕迹落入文档并附批注。清单为待律师复核的草稿，不构成法律意见。
+description_en: Review US–Asia (PRC, Hong Kong, Singapore and others) mutual NDAs and post-money SAFEs for governing-law and dispute-resolution mismatches and cross-border enforceability, residuals clauses, MFN and pro-rata side-letter traps, IP ownership (feedback, derivatives, background IP), and how SAFE conversion and payouts interact with the liquidation preference stack. Every edit lands as a character-level tracked change with a comment. The checklist is a draft for lawyer review, not legal advice.
+author: AI WorkDeck
+author_url: https://github.com/AI-WorkDeck/aiworkdeck
+version: 0.1.0-draft
+license: AGPL-3.0-or-later
+category: 合同审查起草
+languages: [zh-CN, en-US]
+enabled_by_default: true
+
+# 触发词一律是「审查动作 + 文件类型」：只说文件名词（「这份保密协议的期限写几年」「起草一份双向保密协议」）
+# 不能把整轮工具裁成审查面。同时刻意比 contract-review 的「审查这份 / 帮我审 / 审查协议」更长：
+# 同分并列时会把对方的工具白名单并进来（SkillRouter.matchTied），而 contract-review 的白名单
+# 含 doc_find_replace / doc_modify_paragraph 等本 skill 刻意不放出的改法。
+triggers:
+  - 审查保密协议
+  - 审阅保密协议
+  - 保密协议审查
+  - 审查这份保密协议
+  - 审阅这份保密协议
+  - 审一下这份保密协议
+  - 审查NDA
+  - 审阅NDA
+  - NDA审查
+  - 审查这份NDA
+  - 审阅这份NDA
+  - 审查SAFE
+  - 审阅SAFE
+  - SAFE审查
+  - 审查这份SAFE
+  - 审阅这份SAFE
+  - 审查未来股权简单协议
+  - 審查保密協議
+  - 審閱保密協議
+  - 審查這份保密協議
+  - 審閱這份保密協議
+  - 審查SAFE
+  - 審閱SAFE
+
+triggers_en:
+  - review this NDA
+  - review the NDA
+  - mutual NDA review
+  - review this mutual NDA
+  - redline this NDA
+  - mark up the NDA
+  - review this SAFE
+  - review the SAFE
+  - redline this SAFE
+  - mark up the SAFE
+  - review this SAFE side letter
+
+prompt: prompt.md
+
+# 聚焦模式：编辑面只放「带修订痕迹、按字符最小 diff」的原语。
+# LOWA：doc_find_text → doc_replace_at_anchor；Word 插件：office_replace_text / office_replace_batch（Word 原生修订）。
+# 刻意不放：doc_find_replace（全文替换）、doc_modify_paragraph（整段重写）、doc_insert_*、
+# doc_start_stream / write_docx / write_file（整篇覆写或另存干净稿）。
+# propose_revision 是本机 MCP 服务器给外部 Agent 的工具（LocalMcpServerTools），不在 ToolRegistry，
+# 不能也不必写进这里；prompt 里只说明它的用法边界。
+tool_policy: restrict
+allowed_tools:
+  # 看
+  - doc_get_clauses
+  - office_get_clauses
+  - doc_get_document_text
+  - doc_get_outline
+  - office_get_outline
+  - doc_get_paragraph
+  - doc_audit_structure
+  - office_audit_structure
+  - doc_review_full_text
+  - doc_list_revisions
+  - doc_get_comments
+  - doc_table_read
+  - office_get_text
+  - office_get_comments
+  - office_get_revisions
+  - office_table_read
+  # 找
+  - doc_find_text
+  - office_search
+  # 改（只有带修订痕迹的锚点 / 查找替换）
+  - doc_replace_at_anchor
+  - office_replace_text
+  - office_replace_batch
+  # 批注
+  - doc_add_comment
+  - doc_update_comment
+  - office_add_comment
+  - office_update_comment
+  # 安全网
+  - doc_undo
+  - doc_restore_checkpoint
+  # 核实法源与标准文本
+  - law_search
+  - get_law_article
+  - search_web
+  - browse_url
+  # 对照附件（附函、章程、cap table）
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - doc_list_project_files
+  - ref_list
+  - ref_read
+
+output: |
+  文档本身是交付物：每处修改都是字符级修订痕迹，并配一条批注（清单编号 + 问题 + 依据 + 处置 + 「草稿，待律师复核」）。
+  <final> 开头一句写明：文件类型、代表的一方、假设的准据法与比对基准；随后按清单编号（G/R/I/M/L/B/X）逐条列出：条款号 + 问题 + 处置（已修订 / 仅批注 / 待核实）+ 依据。
+  结尾固定一句：本审查依据的清单为草稿，结论须经具相应法域执业资格的律师复核，不构成法律意见。
+output_en: |
+  The document itself is the deliverable: every change is a character-level tracked change with one comment (checklist code + issue + authority + disposition + "DRAFT – for lawyer review").
+  Open <final> with one sentence stating the document type, the party you act for, the assumed governing law and the baseline you compared against; then list findings by checklist code (G/R/I/M/L/B/X): clause number + issue + disposition (revised / comment only / to verify) + authority.
+  Close with this sentence: the checklist behind this review is a draft; conclusions must be reviewed by a lawyer qualified in the relevant jurisdictions and are not legal advice.

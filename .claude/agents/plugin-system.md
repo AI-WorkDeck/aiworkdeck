@@ -215,6 +215,8 @@ admin 同 PluginDevController 口径）+ `service/ai/tools/CapabilityTools`（�
 
 ## skill 文件格式（docs/SKILL_SPEC.md、docs/PLUGIN_SPEC.md）
 
+**跨境 NDA 与 SAFE 审查（dev-board#1954）**：`backend/skills/cross-border-nda-safe-review/` 是双语、默认启用、可停用的 `restrict` Skill，清单（G 准据法/争议解决、R 剩余信息、I 知识产权、M MFN/按比例认购权附函、L 清算优先权与转换、B 双语一致、X 跨境监管）是**待律师复核的草稿**，name/description/prompt/output 都标明不构成法律意见。编辑面只放带修订痕迹的锚点/查找替换（`doc_find_text`→`doc_replace_at_anchor`、`office_replace_text`/`office_replace_batch`），刻意不放 `doc_find_replace`/`doc_modify_paragraph`/`doc_insert_*`/整篇写入；`propose_revision` 是本机 MCP 服务器给外部 Agent 的工具，不在 ToolRegistry，只在 prompt 里说明。触发词一律「审查动作 + 文件类型」且长于 contract-review 的同义词，避免只提文件名就裁工具、或并列时并入 contract-review 白名单。合成夹具与植入问题清单在 `fixtures/cross-border-review/`（`gen-cross-border-fixtures.py` 可复现生成），`CrossBorderNdaSafeReviewSkillTest` 守注册、路由、编辑面与夹具覆盖；它不证明真实模型的审查质量。
+
 **法律资讯审校（dev-board#1771，社区愿望 PR#1628）**：`backend/skills/legal-news-review/` 是可启停的双语 Skill，默认启用，非强制内置工作流；通过具体触发词、手动选择或 `use_skill` 使用。采用 `passthrough`，保留各宿主原有读取、检索和编辑能力；工具列表同时披露法律检索与网页读取。先确认尚缺的范围/法域/时点/联网许可，建立覆盖台账，区分已核验、待确认、不适用与范围外；只有明确要求才修订，不能把来源不可访问判成事实错误。`LegalNewsReviewSkillTest` 验证真实注册、语言、路由、启停与客户端工具面；提示词本身不能作为事实准确率或真实模型行为已通过的证明。源码随包分发不等于已安装客户端已可用。
 
 目录式：`skills/<id>/skill.yml + prompt.md`。skill.yml 字段：`id`（必需，kebab-case，启停键）、`name`、`description`、`triggers`（必需，关键词数组，用户输入"包含"即命中；拉丁串两端要求整词，口径见下文「触发词匹配口径」）、`prompt`（默认 prompt.md）、`tool_policy`（`passthrough`（缺省，不裁工具）/ `restrict`）、`allowed_tools`（须为 ToolRegistry 真实工具名；只在 `restrict` 下参与裁剪）、`output`、`requires`（如 evidence.retrieve.v1，v1 仅声明）。未知字段忽略；解析失败跳过不阻断。

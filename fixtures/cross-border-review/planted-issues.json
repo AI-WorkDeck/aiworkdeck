@@ -1,0 +1,116 @@
+[
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "G2",
+    "anchor": "China International Economic and Trade Arbitration Commission (CIETAC) for arbitration in Hong Kong in accordance with the HKIAC Administered Arbitration Rules",
+    "issue": "Institution and rules mismatch: CIETAC named as the institution but HKIAC rules chosen (pathological clause)."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "G1",
+    "anchor": "exclusive jurisdiction of the state and federal courts located in New York County",
+    "issue": "Exclusive New York court jurisdiction contradicts the arbitration clause; a New York judgment may be hard to enforce against assets in the PRC."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "B1",
+    "anchor": "应提交深圳国际仲裁院在深圳仲裁",
+    "issue": "Chinese parallel text names a different institution and seat (SCIA, Shenzhen) than the English text."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "B1",
+    "anchor": "自生效日起三（3）年内有效",
+    "issue": "Chinese term (3 years) differs from English term (5 years)."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "B2",
+    "anchor": "This Agreement is executed in English and Chinese.",
+    "issue": "No language-precedence clause although the two versions conflict."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "R1",
+    "anchor": "either party may use for any purpose the Residuals",
+    "issue": "Residuals clause with no carve-out for patents, copyrights, trade secrets, source code or personal data, and no intentional-memorisation exclusion."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "I1",
+    "anchor": "all improvements, modifications and derivative works made by either party",
+    "issue": "Feedback and derivatives assigned to the Disclosing Party, capturing the Receiving Party's own development."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "I2",
+    "anchor": "except as provided in Sections 5 and 6",
+    "issue": "No reservation of background IP or independent-development carve-out; Sections 5 and 6 operate as a licence and an assignment."
+  },
+  {
+    "file": "mutual-nda-us-prc.docx",
+    "checklist": "X1",
+    "anchor": "datasets containing personal information of its warehouse employees in China",
+    "issue": "Cross-border transfer of PRC personal information with no PIPL mechanism or allocation of responsibility."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "G3",
+    "anchor": "Lumen Atoll Holdings, a Delaware corporation",
+    "issue": "Issuer described as a Delaware corporation in the preamble but as a Cayman exempted company in the signature block."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "G1",
+    "anchor": "provided that the courts of the State of Delaware shall have exclusive jurisdiction",
+    "issue": "SIAC arbitration and exclusive Delaware court jurisdiction in the same clause contradict each other."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "L2",
+    "anchor": "equal to two times (2x) the Purchase Amount",
+    "issue": "Liquidity Event payout of 2x the Purchase Amount instead of the greater of the Purchase Amount and the Conversion Amount."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "L3",
+    "anchor": "payable on par with payments for Common Stock",
+    "issue": "Dissolution payout on par with Common Stock instead of senior to Common Stock."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "L1",
+    "anchor": "is senior to payments for other Safes and Preferred Stock",
+    "issue": "Priority senior to other Safes and Preferred Stock instead of on par with them."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "L4",
+    "anchor": "excluding all Converting Securities and the Unissued Option Pool",
+    "issue": "Company Capitalization excludes Converting Securities and the option pool, which breaks post-money conversion mechanics."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "M1",
+    "anchor": "such terms shall automatically apply to this Safe without further action",
+    "issue": "MFN imports every side-letter right automatically, with no notice or investor election and beyond Subsequent Convertible Securities terms."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "M2",
+    "anchor": "and of all subsequent equity financings of the Company, which right shall survive the Equity Financing",
+    "issue": "Pro rata side letter extended to all future financings and surviving the Equity Financing."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "I3",
+    "anchor": "owned by the founder's affiliate Lumen Atoll Technology (Hangzhou) Co., Ltd. and licensed to the Company on a non-exclusive basis",
+    "issue": "Core IP held by a PRC affiliate and only licensed non-exclusively to the issuer."
+  },
+  {
+    "file": "post-money-safe-cayman.docx",
+    "checklist": "X2",
+    "anchor": "no registration with SAFE is required",
+    "issue": "\"SAFE\" here means the State Administration of Foreign Exchange; the statement that no foreign-exchange registration is required for a PRC-resident founder is unsupported."
+  }
+]
