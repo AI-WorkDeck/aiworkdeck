@@ -62,7 +62,7 @@ SDK 1.9 起自带表格 `.awd-table`、提示条 `.awd-notice`、空状态 `.awd
 iframe 里，是 opaque origin，拿不到宿主的真实 origin。来源校验因此是双向的——
 插件校验 `event.source === window.parent`，宿主校验 `event.source === iframe.contentWindow`。
 
-完整规范见 [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) §9，
+完整规范见 [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) §8，
 最小可跑示例见 [examples/hello-web-plugin/](../../examples/hello-web-plugin/)。
 
 ## 项目沟通与文件材料（SDK 1.5.0，宿主 0.61.0+）

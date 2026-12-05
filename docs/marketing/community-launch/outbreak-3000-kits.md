@@ -159,18 +159,3 @@ Repo: https://github.com/AI-WorkDeck/aiworkdeck
 Best,
 Zewei
 ```
-
----
-
-## Wave 4: First-Batch Paid Community Bounties (6 Specs, Total Cap ¥11,000)
-
-Aligned with [BOUNTIES.md](../../../BOUNTIES.md) (funded from the published 20% Community Fund policy; paid strictly upon PR merge + CLA):
-
-| # | Issue Title | Scope & Acceptance Bar | Tier / Bounty |
-|---|---|---|---:|
-| B1 | `Bounty: CourtListener / SEC EDGAR Evidence Provider Plugin` | Working `EvidenceProvider` plugin following `examples/hello-evidence-plugin/` that resolves public US case citations or SEC filings into clickable source anchors with unit tests. | Major · ¥3,000 |
-| B2 | `Bounty: Zotero / BibTeX Reference Connector Plugin` | Sandboxed web plugin reading a local BibTeX / Zotero export and inserting linked citations into open `.docx` drafts with regression tests. | Standard · ¥2,000 |
-| B3 | `Bounty: Cross-Border Mutual NDA & SAFE Review Skill (EN/ZH)` | Declarative Skill (`docs/SKILL_SPEC.md`) with structured clause checklist, redline guidance, and synthetic test fixture. | Standard · ¥1,500 |
-| B4 | `Bounty: Complex DOCX Redline Round-Trip Fixtures (Nested Tables & Footnotes)` | 4 synthetic `.docx` fixtures covering nested tables, footnotes, headers/footers, and mixed CJK/Latin tracked changes integrated into `npm run test:lowa-revision-roundtrip`. | Standard · ¥1,500 |
-| B5 | `Bounty: Multilingual Contract Review Skill Corpus (JA / DE / FR)` | Synthetic contract fixtures + localized review Skill demonstrating 20-language workbench parity. | Standard · ¥1,500 |
-| B6 | `Bounty: MCP Client Integration Guides & Smoke Tests (Zed, Windsurf, Cline)` | Tested config snippets and stdio-bridge smoke assertions for 3 additional MCP clients in `docs/mcp-server.md`. | Standard · ¥1,500 |

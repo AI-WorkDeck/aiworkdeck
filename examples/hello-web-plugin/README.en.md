@@ -44,4 +44,4 @@ Plugins dropped manually into `plugins/` are **enabled** on install (only Market
 
 The panel runs in an iframe with `sandbox="allow-scripts allow-forms"` (**no** `allow-same-origin`). Static assets are served by the backend at `/api/plugin-web/hello-web-plugin/...` with a strict CSP: without a declared `network` permission, `connect-src` is `'none'`, so the plugin cannot make its own requests. Every capability goes through the postMessage bridge and is clipped to the manifest permissions.
 
-Spec: [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) §9. SDK: [sdk/plugin-sdk/](../../sdk/plugin-sdk/).
+Spec: [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md#8-web-插件v23) §8 (web plugins; the host SPI is [§11](../../docs/PLUGIN_SPEC.md#11-宿主-spiplugin-apiv24)). SDK: [sdk/plugin-sdk/](../../sdk/plugin-sdk/).
