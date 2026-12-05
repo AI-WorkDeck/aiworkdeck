@@ -1,0 +1,31 @@
+{
+  "id": "courtlistener-edgar-evidence-plugin",
+  "name": "%plugin.name%",
+  "version": "0.1.0",
+  "description": "%plugin.description%",
+  "author": "AI WorkDeck contributors",
+  "homepage": "https://github.com/AI-WorkDeck/aiworkdeck",
+  "permissions": ["network"],
+  "minHostVersion": "0.28.0",
+  "backendJars": ["courtlistener-edgar-evidence-plugin-0.1.0.jar"],
+  "settings": [
+    { "key": "courtlistenerToken", "type": "string", "label": "%setting.courtlistenerToken%", "secret": true },
+    { "key": "secUserAgent", "type": "string", "label": "%setting.secUserAgent%" }
+  ],
+  "contributes": {
+    "evidenceSources": [
+      {
+        "sourceId": "courtlistener-edgar-evidence-plugin.courtlistener",
+        "name": "%source.courtlistener.name%",
+        "description": "%source.courtlistener.description%",
+        "transport": "spi"
+      },
+      {
+        "sourceId": "courtlistener-edgar-evidence-plugin.sec-edgar",
+        "name": "%source.edgar.name%",
+        "description": "%source.edgar.description%",
+        "transport": "spi"
+      }
+    ]
+  }
+}

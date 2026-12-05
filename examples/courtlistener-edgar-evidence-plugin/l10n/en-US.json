@@ -1,0 +1,10 @@
+{
+  "plugin.name": "CourtListener + SEC EDGAR evidence (sample)",
+  "plugin.description": "Sample evidence provider: resolves US case citations through CourtListener and SEC EDGAR filings into source links with drift-detecting hashes.",
+  "setting.courtlistenerToken": "CourtListener API token (optional)",
+  "setting.secUserAgent": "SEC EDGAR User-Agent (organisation name and contact email)",
+  "source.courtlistener.name": "CourtListener case citations",
+  "source.courtlistener.description": "Looks up US case citations (for example 576 U.S. 644) with the CourtListener citation-lookup API.",
+  "source.edgar.name": "SEC EDGAR filings",
+  "source.edgar.description": "Lists SEC EDGAR filings for a CIK or accession number, with amendment (superseded) signals."
+}

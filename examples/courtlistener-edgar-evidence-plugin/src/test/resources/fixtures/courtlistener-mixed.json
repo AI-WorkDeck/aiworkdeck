@@ -1,0 +1,35 @@
+[
+  {
+    "citation": "1 H. 150",
+    "normalized_citations": ["1 Handy 150", "1 Hill 150"],
+    "start_index": 0,
+    "end_index": 8,
+    "status": 300,
+    "error_message": "",
+    "clusters": [
+      {
+        "id": 2000001,
+        "absolute_url": "/opinion/2000001/example-a-v-example-b/",
+        "case_name": "Example A v. Example B",
+        "date_filed": "1854-03-01",
+        "citations": [{ "volume": 1, "reporter": "Handy", "page": "150", "type": 2 }]
+      },
+      {
+        "id": 2000002,
+        "absolute_url": "/opinion/2000002/example-c-v-example-d/",
+        "case_name": "Example C v. Example D",
+        "date_filed": "1845-07-01",
+        "citations": [{ "volume": 1, "reporter": "Hill", "page": "150", "type": 2 }]
+      }
+    ]
+  },
+  {
+    "citation": "1 U.S. 200",
+    "normalized_citations": ["1 U.S. 200"],
+    "start_index": 13,
+    "end_index": 23,
+    "status": 404,
+    "error_message": "Citation not found: '1 U.S. 200'",
+    "clusters": []
+  }
+]

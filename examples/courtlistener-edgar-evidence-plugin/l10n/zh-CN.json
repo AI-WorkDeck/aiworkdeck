@@ -1,0 +1,10 @@
+{
+  "plugin.name": "CourtListener + SEC EDGAR 证据来源（示例）",
+  "plugin.description": "示例证据来源插件：通过 CourtListener 解析美国判例引注，通过 SEC EDGAR 查询公开披露文件，返回可点击的来源链接和可发现漂移的内容哈希。",
+  "setting.courtlistenerToken": "CourtListener API 令牌（可选）",
+  "setting.secUserAgent": "SEC EDGAR User-Agent（机构名称和联系邮箱）",
+  "source.courtlistener.name": "CourtListener 判例引注",
+  "source.courtlistener.description": "用 CourtListener 引注查询接口解析美国判例引注（如 576 U.S. 644）。",
+  "source.edgar.name": "SEC EDGAR 披露文件",
+  "source.edgar.description": "按 CIK 或受理号列出 SEC EDGAR 披露文件，并标出被修正（superseded）的版本。"
+}
