@@ -131,6 +131,12 @@ public enum AllowedModels {
 
     // ==================== 国际（境内网络会被 403 region 拒绝）====================
 
+    // 国际网络下「智能模式」各档的默认模型（dev-board#1951，2026-12-05 起）。
+    CLAUDE_SONNET_5_5("anthropic/claude-sonnet-5.5", "Claude Sonnet 5.5",
+            Vendor.ANTHROPIC, Region.INTERNATIONAL, 1_000_000,
+            true,
+            tier(0, 2.0, 10.0)),
+
     CLAUDE_SONNET_5("anthropic/claude-sonnet-5", "Claude Sonnet 5",
             Vendor.ANTHROPIC, Region.INTERNATIONAL, 1_000_000,
             true,
