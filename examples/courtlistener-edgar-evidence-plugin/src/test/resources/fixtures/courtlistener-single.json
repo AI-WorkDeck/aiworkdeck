@@ -1,0 +1,22 @@
+[
+  {
+    "citation": "576 U.S. 644",
+    "normalized_citations": ["576 U.S. 644"],
+    "start_index": 22,
+    "end_index": 34,
+    "status": 200,
+    "error_message": "",
+    "clusters": [
+      {
+        "id": 2812209,
+        "absolute_url": "/opinion/2812209/obergefell-v-hodges/",
+        "case_name": "Obergefell v. Hodges",
+        "date_filed": "2015-06-26",
+        "citations": [
+          { "volume": 576, "reporter": "U.S.", "page": "644", "type": 1 },
+          { "volume": 135, "reporter": "S. Ct.", "page": "2584", "type": 2 }
+        ]
+      }
+    ]
+  }
+]

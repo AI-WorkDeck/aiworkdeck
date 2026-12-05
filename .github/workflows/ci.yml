@@ -100,6 +100,8 @@ jobs:
         run: ./official-plugins/baoqingtian/build.sh
       - name: Build and test bids and proposals plugin
         run: ./official-plugins/pitch-materials/build.sh
+      - name: Test sample evidence plugin (CourtListener and SEC EDGAR, offline fixtures)
+        run: mvn -B -q -f examples/courtlistener-edgar-evidence-plugin/pom.xml test
       - name: Test
         working-directory: backend
         # backend/pom.xml configures the real TCP ForkNodeFactory. A JVM -D...factory
