@@ -182,7 +182,11 @@ const OFFICE_ONLY = {
  * skill 白名单的豁免：`'<skill>/<能力>': '理由'`。
  * 空表是好事——有条目就说明某个 skill 刻意只给一族，理由要写清。
  */
-const SKILL_ASYMMETRY = {}
+const SKILL_ASYMMETRY = {
+  // dev-board#1954：桌面侧只许 doc_find_text + doc_replace_at_anchor（核验锚点、按字符最小 diff 的修订），
+  // 刻意不放全文查找替换；插件面没有锚点原语，逐字 searchText 的 office_replace_text / office_replace_batch 就是它的对等改法。
+  'cross-border-nda-safe-review/查找替换': 'LOWA 侧改动只走 doc_replace_at_anchor，不放 doc_find_replace；插件面 office_replace_text 即对等的单处修订替换'
+}
 
 /* ==================== 读取仓库现状 ==================== */
 

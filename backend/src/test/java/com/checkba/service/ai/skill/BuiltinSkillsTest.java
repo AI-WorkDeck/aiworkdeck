@@ -284,6 +284,7 @@ class BuiltinSkillsTest {
         expected.put("file-organization", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("presentation-design", SkillDefinition.ToolPolicy.PASSTHROUGH);
         expected.put("legal-news-review", SkillDefinition.ToolPolicy.PASSTHROUGH);
+        expected.put("cross-border-nda-safe-review", SkillDefinition.ToolPolicy.RESTRICT);
         Map<String, SkillDefinition.ToolPolicy> actual = new TreeMap<>();
         for (SkillDefinition skill : registry.getSkills()) {
             actual.put(skill.getId(), skill.getToolPolicy());
