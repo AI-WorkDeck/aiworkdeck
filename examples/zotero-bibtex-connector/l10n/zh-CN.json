@@ -1,0 +1,9 @@
+{
+  "plugin.name": "Zotero / BibTeX 引用连接器",
+  "plugin.description": "读取当前项目中的本地 .bib 或 Zotero CSL-JSON 文献库，按作者、标题、年份或引用键检索，并将格式化引文直接插入打开的 Word 草稿。",
+  "view.main.name": "文献引用",
+  "setting.citationStyle.label": "默认引文格式",
+  "setting.citationStyle.description": "插入引文与参考文献条目时使用的默认格式。",
+  "setting.insertMode.label": "默认插入模式",
+  "setting.insertMode.description": "快捷插入按钮默认插入文内引文还是完整参考文献条目。"
+}

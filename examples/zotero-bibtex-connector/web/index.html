@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zotero / BibTeX Reference Connector</title>
+<style>
+  :root {
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+  body {
+    margin: 0;
+    background: var(--awd-bg, #F6F5F0);
+    color: var(--awd-text, #2B2A26);
+  }
+  .awd-empty[hidden] {
+    display: none;
+  }
+  .zbc-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--awd-space-2, 8px);
+    align-items: center;
+    margin-bottom: var(--awd-space-3, 12px);
+  }
+  .zbc-search-wrap {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+  .zbc-search-wrap .awd-input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .zbc-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--awd-space-2, 8px);
+    align-items: center;
+    margin-bottom: var(--awd-space-3, 12px);
+  }
+  .zbc-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--awd-text-2, #6B675C);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .zbc-field label {
+    white-space: nowrap;
+  }
+  .zbc-field .awd-select,
+  .zbc-field .awd-input {
+    min-width: 0;
+    max-width: 220px;
+  }
+  .zbc-locator-input {
+    width: 112px;
+  }
+  .zbc-status-slot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--awd-space-2, 8px);
+    margin-bottom: var(--awd-space-3, 12px);
+  }
+  .zbc-status-slot:empty {
+    display: none;
+  }
+  .zbc-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--awd-space-2, 8px);
+    margin-bottom: var(--awd-space-2, 8px);
+    font-size: 12px;
+    color: var(--awd-text-2, #6B675C);
+  }
+  .zbc-batch-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--awd-space-2, 8px);
+    padding: var(--awd-space-2, 8px) var(--awd-space-3, 12px);
+    margin-bottom: var(--awd-space-3, 12px);
+    background: var(--awd-accent-wash, rgba(46, 90, 80, 0.08));
+    border: 1px solid var(--awd-border, #DDD8CA);
+    border-radius: var(--awd-radius-md, 6px);
+    font-size: 12px;
+  }
+  .zbc-batch-bar[hidden] {
+    display: none;
+  }
+  .zbc-ref-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--awd-space-2, 8px);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .zbc-ref-item {
+    background: var(--awd-surface, #FCFBF7);
+    border: 1px solid var(--awd-border, #DDD8CA);
+    border-radius: var(--awd-radius-dialog, 8px);
+    padding: var(--awd-space-3, 12px) var(--awd-space-4, 16px);
+    transition: border-color var(--awd-motion-fast, 140ms) ease;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+  .zbc-ref-item.is-selected {
+    border-color: var(--awd-accent, #2E5A50);
+    background: var(--awd-accent-wash, rgba(46, 90, 80, 0.06));
+  }
+  .zbc-ref-top {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--awd-space-2, 8px);
+    min-width: 0;
+  }
+  .zbc-ref-check {
+    margin-top: 3px;
+    flex: none;
+    cursor: pointer;
+  }
+  .zbc-ref-main {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .zbc-ref-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--awd-text, #2B2A26);
+    overflow-wrap: anywhere;
+  }
+  .zbc-ref-meta {
+    margin: 4px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--awd-text-2, #6B675C);
+    overflow-wrap: anywhere;
+  }
+  .zbc-badge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+  .zbc-key-chip {
+    font-family: var(--awd-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: var(--awd-radius-sm, 4px);
+    background: var(--awd-surface-2, #E9E6DC);
+    color: var(--awd-text-2, #6B675C);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-sizing: border-box;
+  }
+  .zbc-source-tag {
+    font-size: 11.5px;
+    color: var(--awd-text-2, #6B675C);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .zbc-preview-box {
+    margin-top: var(--awd-space-2, 8px);
+    padding: var(--awd-space-2, 8px) var(--awd-space-3, 12px);
+    background: var(--awd-surface-2, #E9E6DC);
+    border-radius: var(--awd-radius-md, 6px);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--awd-text, #2B2A26);
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .zbc-preview-label {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--awd-accent-text, #2E5A50);
+    margin-right: 6px;
+    white-space: nowrap;
+  }
+  .zbc-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: var(--awd-space-2, 8px);
+  }
+  .zbc-actions .awd-btn,
+  .zbc-batch-bar .awd-btn,
+  .awd-header-actions .awd-btn {
+    white-space: nowrap;
+  }
+  .zbc-bib-preview {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--awd-border-subtle, #EAE7DD);
+    color: var(--awd-text-2, #6B675C);
+  }
+  .zbc-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: var(--awd-space-3, 12px);
+  }
+  .zbc-pager[hidden] {
+    display: none;
+  }
+  @media (max-width: 440px) {
+    .awd-plugin-stage {
+      padding: var(--awd-space-3, 12px);
+    }
+    .zbc-ref-item {
+      padding: var(--awd-space-3, 12px);
+    }
+  }
+</style>
+</head>
+<body>
+  <main class="awd-plugin-stage">
+    <header class="awd-plugin-header">
+      <div>
+        <div class="awd-eyebrow" id="eyebrow">ZOTERO / BIBTEX</div>
+        <h1 class="awd-title" id="heading">文献引用</h1>
+        <p class="awd-subtitle" id="subtitle">搜索当前项目中的 .bib 与 Zotero CSL-JSON 文献库，一键插入格式化引文到打开的 Word 文档。</p>
+      </div>
+      <div class="awd-header-actions">
+        <button id="btn-refresh" type="button" class="awd-btn awd-btn-sm">刷新文献库</button>
+      </div>
+    </header>
+
+    <div id="notice-slot" class="zbc-status-slot" aria-live="polite"></div>
+
+    <section class="awd-card">
+      <div class="zbc-toolbar">
+        <div class="zbc-search-wrap">
+          <input id="search-input" class="awd-input" type="search" autocomplete="off"
+                 placeholder="按作者、标题、年份或引用键搜索…" aria-label="按作者、标题、年份或引用键搜索">
+        </div>
+        <div class="zbc-field">
+          <label for="style-select" id="lbl-style">格式</label>
+          <select id="style-select" class="awd-select">
+            <option value="apa">APA 7th</option>
+            <option value="chicago">Chicago</option>
+            <option value="ieee">IEEE</option>
+            <option value="bluebook">Bluebook</option>
+            <option value="gbt7714">GB/T 7714</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="zbc-filter-row">
+        <div class="zbc-field">
+          <label for="file-select" id="lbl-file">来源</label>
+          <select id="file-select" class="awd-select">
+            <option value="">全部文献文件</option>
+          </select>
+        </div>
+        <div class="zbc-field">
+          <label for="locator-input" id="lbl-locator">页码/条款</label>
+          <input id="locator-input" class="awd-input zbc-locator-input" type="text"
+                 placeholder="p. 42 / 第 3 条">
+        </div>
+      </div>
+
+      <div class="zbc-batch-bar" id="batch-bar" hidden>
+        <span id="batch-count">已选 0 条</span>
+        <div class="awd-header-actions">
+          <button id="btn-batch-inline" type="button" class="awd-btn awd-btn-primary awd-btn-sm">合并插入文内引文</button>
+          <button id="btn-batch-bib" type="button" class="awd-btn awd-btn-sm">插入参考文献列表</button>
+          <button id="btn-batch-clear" type="button" class="awd-btn awd-btn-sm">清空选择</button>
+        </div>
+      </div>
+
+      <div class="zbc-summary-bar">
+        <span id="result-count">正在连接宿主…</span>
+        <span id="file-summary"></span>
+      </div>
+
+      <div id="empty-state" class="awd-empty" hidden>
+        <p class="awd-empty-title" id="empty-title"></p>
+        <p class="awd-empty-desc" id="empty-desc"></p>
+      </div>
+
+      <ul id="ref-list" class="zbc-ref-list" aria-label="文献检索结果"></ul>
+      <div id="pager" class="zbc-pager" hidden>
+        <button id="btn-show-more" type="button" class="awd-btn awd-btn-sm">加载更多</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="awd-plugin-sdk.js"></script>
+  <script src="parser.js"></script>
+  <script src="formatter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

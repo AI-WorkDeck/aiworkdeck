@@ -1,0 +1,9 @@
+{
+  "plugin.name": "Zotero / BibTeX Reference Connector",
+  "plugin.description": "Read local .bib or Zotero CSL-JSON exports in the current project, search by author, title, year, or citation key, and insert formatted citations into an open .docx draft.",
+  "view.main.name": "References",
+  "setting.citationStyle.label": "Default Citation Style",
+  "setting.citationStyle.description": "Citation format used when inserting inline citations or bibliography entries.",
+  "setting.insertMode.label": "Default Insert Mode",
+  "setting.insertMode.description": "Choose whether quick insert emits an in-text citation or a full bibliography entry."
+}

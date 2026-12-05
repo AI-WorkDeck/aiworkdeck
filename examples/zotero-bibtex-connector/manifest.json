@@ -1,0 +1,63 @@
+{
+  "$schema": "../../sdk/plugin-sdk/manifest.schema.json",
+  "id": "zotero-bibtex-connector",
+  "name": "%plugin.name%",
+  "version": "1.0.0",
+  "description": "%plugin.description%",
+  "author": "AI WorkDeck contributors",
+  "homepage": "https://github.com/AI-WorkDeck/aiworkdeck",
+  "minHostVersion": "0.28.0",
+  "permissions": [
+    "file_read",
+    "editor"
+  ],
+  "frontendEntry": "web/index.html",
+  "tools": [],
+  "backendJars": [],
+  "settings": [
+    {
+      "key": "citationStyle",
+      "scope": "user",
+      "type": "select",
+      "label": "%setting.citationStyle.label%",
+      "description": "%setting.citationStyle.description%",
+      "options": [
+        "apa",
+        "chicago",
+        "ieee",
+        "bluebook",
+        "gbt7714"
+      ],
+      "default": "apa"
+    },
+    {
+      "key": "insertMode",
+      "scope": "user",
+      "type": "select",
+      "label": "%setting.insertMode.label%",
+      "description": "%setting.insertMode.description%",
+      "options": [
+        "inline",
+        "bibliography"
+      ],
+      "default": "inline"
+    }
+  ],
+  "contributes": {
+    "views": [
+      {
+        "id": "main",
+        "name": "%view.main.name%",
+        "entry": "web/index.html",
+        "placement": "sidebar",
+        "scope": "project",
+        "defaultDock": "right",
+        "allowedDocks": [
+          "left",
+          "right",
+          "bottom"
+        ]
+      }
+    ]
+  }
+}
