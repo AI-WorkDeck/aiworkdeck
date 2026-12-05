@@ -40,6 +40,8 @@ export default {
   "saved": "تم الحفظ",
   "deleted": "محذوف",
   "saveFailed": "فشل الحفظ",
+  "taskChangedTitle": "تم تعديل المهمة في مكان آخر",
+  "taskChangedOk": "حسنًا",
   "deleteFailed": "فشل الحذف",
   "openProject": "فتح المشروع",
   "holidayRest": "عطلة",

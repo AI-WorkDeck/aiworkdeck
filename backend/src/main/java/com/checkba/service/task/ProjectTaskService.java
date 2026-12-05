@@ -20,7 +20,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -174,6 +176,7 @@ public class ProjectTaskService {
     @Transactional
     public ProjectTask updateTask(Long taskId, Map<String, Object> updates) {
         ProjectTask task = getTask(taskId);
+        rejectIfChangedSince(task, updates.get("expectedUpdatedAt"));
 
         if (updates.containsKey("title")) {
             Object v = updates.get("title");
@@ -229,6 +232,24 @@ public class ProjectTaskService {
             task.setFileId(fileIds.isEmpty() ? null : fileIds.get(0));
         }
         return taskRepository.save(task);
+    }
+
+    /**
+     * 乐观并发（dev-board#1980）：编辑弹窗带上打开时的 updatedAt，库里的已更新（AI、另一窗口、手机同步改过）
+     * 就整单拒绝，不让旧快照把较新的截止时间悄悄改回去。不带的调用方（AI 工具、插件、拖拽改期）照旧。
+     * 比到毫秒：响应里的时间可能比库里多出微秒以下的位数。
+     */
+    private static void rejectIfChangedSince(ProjectTask task, Object expected) {
+        if (expected == null || task.getUpdatedAt() == null) return;
+        LocalDateTime seen;
+        try {
+            seen = LocalDateTime.parse(String.valueOf(expected));
+        } catch (Exception e) {
+            throw new IllegalArgumentException(LangText.of("expectedUpdatedAt 格式不合法", "expectedUpdatedAt has an invalid format"));
+        }
+        if (!seen.truncatedTo(ChronoUnit.MILLIS).equals(task.getUpdatedAt().truncatedTo(ChronoUnit.MILLIS))) {
+            throw new TaskChangedException();
+        }
     }
 
     /** 删事项时显式删关联行（不靠 JPA cascade，关联是裸 Long）。 */

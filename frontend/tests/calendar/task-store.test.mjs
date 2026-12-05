@@ -153,3 +153,19 @@ test('loadProjectTasks 已加载不重拉，force 才拉', async () => {
   await s.loadProjectTasks(7, { force: true })
   assert.equal(calls, 2)
 })
+
+test('dev-board#1980：保存被拒（TASK_CHANGED，别处改过）时重拉已加载的缓存换成最新内容，并把错误抛给调用方', async () => {
+  let server = { id: 1, projectId: 7, projectName: '甲案', title: 'a', dueDate: '2026-12-11', dueTime: null, status: 'OPEN', updatedAt: '2026-12-05T04:30:00' }
+  const s = makeStore({
+    getProjectTasks: async () => ok({ tasks: [{ ...server }] }),
+    getCalendarTasks: async () => ok({ tasks: [{ ...server }] }),
+    updateTask: async () => { const e = new Error('changed elsewhere'); e.reason = 'TASK_CHANGED'; throw e },
+  })
+  await s.loadProjectTasks(7)
+  await s.loadGlobal({ from: '2026-12-01', to: '2026-12-31' })
+  server = { ...server, dueDate: '2026-12-14', dueTime: '10:00', updatedAt: '2026-12-05T04:41:00' } // AI 改了
+  await assert.rejects(s.updateTask(1, { priority: 'HIGH', expectedUpdatedAt: '2026-12-05T04:30:00' }), /changed elsewhere/)
+  assert.equal(s.taskStore.byProject['7'].list[0].dueDate, '2026-12-14')
+  assert.equal(s.taskStore.global.list[0].dueTime, '10:00')
+  assert.equal(s.taskStore.global.list[0].updatedAt, '2026-12-05T04:41:00')
+})

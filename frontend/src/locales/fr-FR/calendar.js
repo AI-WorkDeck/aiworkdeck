@@ -40,6 +40,8 @@ export default {
   "saved": "Enregistré",
   "deleted": "Supprimé",
   "saveFailed": "Échec de l'enregistrement",
+  "taskChangedTitle": "Tâche modifiée ailleurs",
+  "taskChangedOk": "OK",
   "deleteFailed": "Échec de la suppression",
   "openProject": "Ouvrir le projet",
   "holidayRest": "Désactivé",

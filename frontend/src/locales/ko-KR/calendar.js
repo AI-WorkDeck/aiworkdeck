@@ -40,6 +40,8 @@ export default {
   "saved": "저장됨",
   "deleted": "삭제됨",
   "saveFailed": "저장 실패",
+  "taskChangedTitle": "다른 곳에서 작업이 변경됨",
+  "taskChangedOk": "확인",
   "deleteFailed": "삭제 실패",
   "openProject": "프로젝트 열기",
   "holidayRest": "꺼짐",

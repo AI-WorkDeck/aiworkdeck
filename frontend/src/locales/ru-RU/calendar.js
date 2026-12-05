@@ -40,6 +40,8 @@ export default {
   "saved": "Сохранено",
   "deleted": "Удалено",
   "saveFailed": "Не удалось сохранить",
+  "taskChangedTitle": "Задача изменена в другом месте",
+  "taskChangedOk": "OK",
   "deleteFailed": "Не удалось удалить",
   "openProject": "Открыть проект",
   "holidayRest": "Вых.",

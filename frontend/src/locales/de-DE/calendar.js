@@ -40,6 +40,8 @@ export default {
   "saved": "Gespeichert",
   "deleted": "Gelöscht",
   "saveFailed": "Speichern fehlgeschlagen",
+  "taskChangedTitle": "Aufgabe wurde anderswo geändert",
+  "taskChangedOk": "OK",
   "deleteFailed": "Löschen fehlgeschlagen",
   "openProject": "Projekt öffnen",
   "holidayRest": "Aus",

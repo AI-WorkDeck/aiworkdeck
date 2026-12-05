@@ -164,6 +164,44 @@ class ProjectTaskServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#1980：旧快照带 expectedUpdatedAt 保存，任务已被别处改过 → 拒绝，不覆盖较新的截止时间")
+    void staleEditIsRejectedInsteadOfRevertingNewerChange() throws InterruptedException {
+        ProjectTask t = service.createTask(1L, null, "提交证据目录", LocalDate.of(2026, 12, 11), null, 10L);
+        taskRepository.flush();
+        // 日程标签打开时拿到的版本
+        String opened = String.valueOf(service.toResponseMap(t).get("updatedAt"));
+
+        Thread.sleep(5);
+        Map<String, Object> aiMove = new HashMap<>();
+        aiMove.put("dueDate", "2026-12-14");
+        aiMove.put("dueTime", "10:00");
+        service.updateTask(t.getId(), aiMove); // AI 的 task_update：不带版本
+        taskRepository.flush();
+
+        // 旧弹窗：只勾了「重要」，但整份旧值一起提交
+        Map<String, Object> stale = new HashMap<>();
+        stale.put("priority", "HIGH");
+        stale.put("dueDate", "2026-12-11");
+        stale.put("dueTime", null);
+        stale.put("expectedUpdatedAt", opened);
+        TaskChangedException e = assertThrows(TaskChangedException.class, () -> service.updateTask(t.getId(), stale));
+        assertEquals(TaskChangedException.REASON, e.getReason());
+
+        ProjectTask kept = taskRepository.findById(t.getId()).orElseThrow();
+        assertEquals(LocalDate.of(2026, 12, 14), kept.getDueDate());
+        assertEquals(LocalTime.of(10, 0), kept.getDueTime());
+        assertEquals("NORMAL", service.toResponseMap(kept).get("priority"));
+
+        // 拿最新版本再存：成功
+        stale.put("expectedUpdatedAt", String.valueOf(service.toResponseMap(kept).get("updatedAt")));
+        stale.put("dueDate", "2026-12-14");
+        stale.put("dueTime", "10:00");
+        ProjectTask saved = service.updateTask(t.getId(), stale);
+        assertEquals("HIGH", saved.getPriority());
+        assertEquals(LocalDate.of(2026, 12, 14), saved.getDueDate());
+    }
+
+    @Test
     @DisplayName("部分更新：dueDate 显式传 null 拒绝——not null 列不能被清空")
     void partialUpdateRejectsNullDueDate() {
         ProjectTask t = service.createTask(1L, null, "任务", LocalDate.of(2026, 9, 1), null, 10L);

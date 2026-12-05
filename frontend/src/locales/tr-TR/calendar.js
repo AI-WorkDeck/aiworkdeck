@@ -40,6 +40,8 @@ export default {
   "saved": "Kaydedildi",
   "deleted": "Silindi",
   "saveFailed": "Kaydedilemedi",
+  "taskChangedTitle": "Görev başka bir yerde değiştirildi",
+  "taskChangedOk": "Tamam",
   "deleteFailed": "Silinemedi",
   "openProject": "Projeyi Aç",
   "holidayRest": "Kapalı",

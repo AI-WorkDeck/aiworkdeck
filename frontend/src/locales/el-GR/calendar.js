@@ -40,6 +40,8 @@ export default {
   "saved": "Αποθηκεύτηκε",
   "deleted": "Διαγράφηκε",
   "saveFailed": "Αποτυχία αποθήκευσης",
+  "taskChangedTitle": "Η εργασία άλλαξε αλλού",
+  "taskChangedOk": "OK",
   "deleteFailed": "Αποτυχία διαγραφής",
   "openProject": "Άνοιγμα έργου",
   "holidayRest": "Ανενεργό",

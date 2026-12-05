@@ -45,6 +45,8 @@ export default {
   saved: '已保存',
   deleted: '已删除',
   saveFailed: '保存失败',
+  taskChangedTitle: '事项已在别处修改',
+  taskChangedOk: '知道了',
   deleteFailed: '删除失败',
   openProject: '进入项目',
 
