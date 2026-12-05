@@ -9,6 +9,16 @@ The case is a synthetic US-Asia equipment supply dispute (Harborview Components 
 
 ## Start it
 
+**Fastest path (prebuilt image, ~30 seconds):**
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+```
+
+For the Chinese demo case, pass `-e DEMO_LANG=zh`.
+
+**Or build locally from source:**
+
 ```bash
 git clone https://github.com/AI-WorkDeck/aiworkdeck.git
 cd aiworkdeck

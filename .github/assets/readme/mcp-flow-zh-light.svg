@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 320" width="1120" height="320" role="img" aria-label="AI WorkDeck 本机 MCP 文档修订执行架构">
+  <defs>
+    <pattern id="grid-zl" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#153226" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow-zl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#8A6D3B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1119" height="319" rx="14" fill="#FAF9F5" stroke="#DDD4C3" stroke-width="1"/>
+  <rect x="1" y="1" width="1118" height="318" rx="13.5" fill="url(#grid-zl)"/>
+
+  <text x="40" y="42" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600" letter-spacing="2" fill="#8A6D3B">本机 MCP 文档修订执行 · 仅监听 127.0.0.1 回环地址</text>
+  <text x="40" y="70" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="22" font-weight="600" fill="#153226">任何 AI 编程助手都可提出修订建议，原文档绝不被静默改写。</text>
+  <line x1="40" y1="88" x2="1080" y2="88" stroke="#E5DEC9" stroke-width="1"/>
+
+  <g transform="translate(40, 112)">
+    <rect x="0" y="0" width="286" height="168" rx="10" fill="#FFFFFF" stroke="#DCD3C2" stroke-width="1"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#8A6D3B">01 · MCP 客户端</text>
+    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#153226">你手头的任意 Agent</text>
+    <text x="20" y="78" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" fill="#4B6357">通过本机 HTTP 或 stdio 桥读取项目文件，</text>
+    <text x="20" y="96" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12.5" fill="#4B6357">提交带版本号的结构化修改提议。</text>
+
+    <rect x="20" y="114" width="96" height="24" rx="5" fill="#F2EFE6" stroke="#DCD3C2" stroke-width="0.8"/>
+    <text x="68" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#153226">Claude Code</text>
+
+    <rect x="124" y="114" width="66" height="24" rx="5" fill="#F2EFE6" stroke="#DCD3C2" stroke-width="0.8"/>
+    <text x="157" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#153226">Cursor</text>
+
+    <rect x="198" y="114" width="66" height="24" rx="5" fill="#F2EFE6" stroke="#DCD3C2" stroke-width="0.8"/>
+    <text x="231" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#153226">Codex</text>
+
+    <text x="20" y="156" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#6D8075">Bearer awdm_... · Claude · GPT · DeepSeek</text>
+  </g>
+
+  <line x1="334" y1="196" x2="394" y2="196" stroke="#8A6D3B" stroke-width="1.4" marker-end="url(#arrow-zl)"/>
+  <text x="364" y="184" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" fill="#8A6D3B">提交提议</text>
+
+  <g transform="translate(404, 112)">
+    <rect x="0" y="0" width="312" height="168" rx="10" fill="#F5F3EB" stroke="#1F4A37" stroke-width="1.2"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#1F4A37">02 · 可审阅提案闸口</text>
+    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#153226">AI WorkDeck 本机服务</text>
+
+    <rect x="20" y="68" width="272" height="50" rx="6" fill="#FFFFFF" stroke="#DCD3C2" stroke-width="0.9"/>
+    <text x="30" y="88" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#1F4A37">propose_revision(</text>
+    <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" fill="#4B6357">fileId, baseVersion, [{find, replace}])</text>
+
+    <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#2A4639">• 前置校验唯一命中与版本一致性，过期即拒</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#2A4639">• 仅排队等待人工审核，由你明确接受或拒绝</text>
+  </g>
+
+  <line x1="724" y1="196" x2="784" y2="196" stroke="#8A6D3B" stroke-width="1.4" marker-end="url(#arrow-zl)"/>
+  <text x="754" y="184" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" fill="#8A6D3B">人工审阅</text>
+
+  <g transform="translate(794, 112)">
+    <rect x="0" y="0" width="286" height="168" rx="10" fill="#FFFFFF" stroke="#DCD3C2" stroke-width="1"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#8A6D3B">03 · 原生 WORD 交付</text>
+    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#153226">字符级修订留痕</text>
+
+    <rect x="20" y="68" width="246" height="50" rx="6" fill="#FAF9F5" stroke="#E2DAC8" stroke-width="0.9"/>
+    <text x="30" y="88" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="12" fill="#153226">交货期限不晚于 <tspan fill="#9E3F34" text-decoration="line-through">3月15日</tspan> <tspan fill="#1E6044" text-decoration="underline">3月31日</tspan></text>
+    <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#5D7468">w:del / w:ins · Claude Code · MCP</text>
+
+    <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#4B6357">• 内嵌 LibreOffice WASM 引擎实时渲染</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#4B6357">• 回传 Microsoft Word / WPS 格式无损</text>
+  </g>
+</svg>

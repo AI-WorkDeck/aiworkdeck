@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 320" width="1120" height="320" role="img" aria-label="AI WorkDeck Local MCP Document Execution Architecture">
+  <defs>
+    <pattern id="grid-d" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#F3EFE4" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow-d" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#C5B692" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="0.5" y="0.5" width="1119" height="319" rx="14" fill="#10231B" stroke="#244034" stroke-width="1"/>
+  <rect x="1" y="1" width="1118" height="318" rx="13.5" fill="url(#grid-d)"/>
+
+  <!-- Header bar -->
+  <text x="40" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" letter-spacing="2.2" fill="#C5B692">LOCAL MCP DOCUMENT EXECUTION · 127.0.0.1 LOOPBACK ONLY</text>
+  <text x="40" y="70" font-family="Georgia, 'Times New Roman', serif" font-size="23" font-weight="400" fill="#F3EFE4">Any coding agent can propose edits. The file is never silently overwritten.</text>
+  <line x1="40" y1="88" x2="1080" y2="88" stroke="#223C31" stroke-width="1"/>
+
+  <!-- Card 1: External Agents -->
+  <g transform="translate(40, 112)">
+    <rect x="0" y="0" width="286" height="168" rx="10" fill="#152D23" stroke="#28473A" stroke-width="1"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#C5B692">01 · MCP CLIENTS</text>
+    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="18" fill="#F3EFE4">Your Existing Agent</text>
+    <text x="20" y="78" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#AFC4B8">Reads project files and proposes</text>
+    <text x="20" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#AFC4B8">structured edits over local HTTP or stdio.</text>
+
+    <!-- Pills -->
+    <rect x="20" y="114" width="96" height="24" rx="5" fill="#1B382C" stroke="#2F5545" stroke-width="0.8"/>
+    <text x="68" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#F3EFE4">Claude Code</text>
+
+    <rect x="124" y="114" width="66" height="24" rx="5" fill="#1B382C" stroke="#2F5545" stroke-width="0.8"/>
+    <text x="157" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#F3EFE4">Cursor</text>
+
+    <rect x="198" y="114" width="66" height="24" rx="5" fill="#1B382C" stroke="#2F5545" stroke-width="0.8"/>
+    <text x="231" y="130" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#F3EFE4">Codex</text>
+
+    <text x="20" y="156" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#829D8F">Bearer awdm_... · Claude · GPT · DeepSeek</text>
+  </g>
+
+  <!-- Connector 1 -> 2 -->
+  <line x1="334" y1="196" x2="394" y2="196" stroke="#C5B692" stroke-width="1.4" marker-end="url(#arrow-d)"/>
+  <text x="364" y="184" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#C5B692">propose</text>
+
+  <!-- Card 2: Proposal & Guard Gate -->
+  <g transform="translate(404, 112)">
+    <rect x="0" y="0" width="312" height="168" rx="10" fill="#183529" stroke="#5E9C7B" stroke-width="1.2"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#86C4A2">02 · REVIEWABLE PROPOSAL GATE</text>
+    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="18" fill="#F3EFE4">AI WorkDeck Local Server</text>
+
+    <rect x="20" y="68" width="272" height="50" rx="6" fill="#10231B" stroke="#2C4F40" stroke-width="0.9"/>
+    <text x="30" y="88" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#86C4A2">propose_revision(</text>
+    <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.2" fill="#C9D8CF">fileId, baseVersion, [{find, replace}])</text>
+
+    <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#D4E2DA">• Rejects stale baseVersion or ambiguous find</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#D4E2DA">• Queues diff for explicit human Accept / Reject</text>
+  </g>
+
+  <!-- Connector 2 -> 3 -->
+  <line x1="724" y1="196" x2="784" y2="196" stroke="#C5B692" stroke-width="1.4" marker-end="url(#arrow-d)"/>
+  <text x="754" y="184" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" fill="#C5B692">accept</text>
+
+  <!-- Card 3: Native DOCX Tracked Changes -->
+  <g transform="translate(794, 112)">
+    <rect x="0" y="0" width="286" height="168" rx="10" fill="#152D23" stroke="#28473A" stroke-width="1"/>
+    <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#C5B692">03 · NATIVE WORD OUTPUT</text>
+    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="18" fill="#F3EFE4">Character-Level Redlines</text>
+
+    <!-- Redline specimen box -->
+    <rect x="20" y="68" width="246" height="50" rx="6" fill="#10231B" stroke="#2A4A3C" stroke-width="0.9"/>
+    <text x="30" y="88" font-family="Georgia, 'Times New Roman', serif" font-size="11.8" fill="#F3EFE4">Delivery by <tspan fill="#E08276" text-decoration="line-through">March 15</tspan> <tspan fill="#7AD0A1" text-decoration="underline">March 31</tspan>, 2026</text>
+    <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#8FA99C">w:del / w:ins · Claude Code · MCP</text>
+
+    <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#AFC4B8">• Rendered in embedded LibreOffice WASM</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#AFC4B8">• 100% lossless round-trip in Microsoft Word</text>
+  </g>
+</svg>

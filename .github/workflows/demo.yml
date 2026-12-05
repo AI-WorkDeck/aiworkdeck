@@ -11,7 +11,20 @@ on:
       - 'demo/**'
       - 'fixtures/evidence-demo-1076/**'
       - '.github/workflows/demo.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'demo/**'
+      - 'fixtures/evidence-demo-1076/**'
+      - '.github/workflows/demo.yml'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish tested demo image to ghcr.io/ai-workdeck/aiworkdeck-demo
+        type: boolean
+        default: true
   schedule:
     - cron: '17 3 * * 1' # weekly: the demo must keep working as master moves (and the engine pin / mirrors stay valid)
 permissions:
@@ -24,6 +37,9 @@ jobs:
     name: Demo image + smoke (headless)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
 
@@ -81,6 +97,42 @@ jobs:
           DEMO_LANG=zh docker compose -f ../compose.yml up -d
           for i in $(seq 1 180); do curl -sf http://127.0.0.1:8080/healthz >/dev/null && break; [ "$i" = 180 ] && exit 1; sleep 2; done
           node smoke.mjs
+
+      - name: Log in to GitHub Container Registry
+        if: >-
+          success() &&
+          github.event_name != 'pull_request' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish smoke-tested demo image to GHCR
+        if: >-
+          success() &&
+          github.event_name != 'pull_request' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish)
+        env:
+          REPO_LOWER: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHORT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/$(echo "$REPO_LOWER" | tr '[:upper:]' '[:lower:]')-demo"
+          # Canonical image name: ghcr.io/ai-workdeck/aiworkdeck-demo
+          SHA_TAG="sha-$(echo "$SHORT_SHA" | cut -c1-12)"
+          docker tag aiworkdeck-demo:local "${IMAGE}:latest"
+          docker tag aiworkdeck-demo:local "${IMAGE}:${SHA_TAG}"
+          docker push "${IMAGE}:latest"
+          docker push "${IMAGE}:${SHA_TAG}"
+          if [ "$EVENT_NAME" = "release" ] && [ -n "$REF_NAME" ]; then
+            docker tag aiworkdeck-demo:local "${IMAGE}:${REF_NAME}"
+            docker push "${IMAGE}:${REF_NAME}"
+          fi
+          echo "Published ${IMAGE}:latest and ${IMAGE}:${SHA_TAG}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Timing summary
         if: always()

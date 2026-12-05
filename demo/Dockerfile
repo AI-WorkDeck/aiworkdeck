@@ -45,6 +45,12 @@ RUN AWD_DEMO_LOWA_DIR=/lowa demo/tools/build-web.sh /out
 
 # ---- 3. runtime: JRE + Node (web server, seed script) ----
 FROM eclipse-temurin:21-jre AS runtime
+LABEL org.opencontainers.image.title="AI WorkDeck Demo" \
+      org.opencontainers.image.description="Self-contained local demo of AI WorkDeck: reviewable AI DOCX tracked changes, linked evidence jumps, and Git document version merge." \
+      org.opencontainers.image.source="https://github.com/AI-WorkDeck/aiworkdeck" \
+      org.opencontainers.image.url="https://www.aiworkdeck.com/en" \
+      org.opencontainers.image.documentation="https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/demo.md" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=node:20-bookworm-slim /usr/local/bin/node /usr/local/bin/node

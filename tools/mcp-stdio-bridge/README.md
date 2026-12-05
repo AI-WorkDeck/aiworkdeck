@@ -1,0 +1,38 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+
+# @aiworkdeck/mcp-stdio-bridge
+
+Zero-dependency stdio bridge to the [AI WorkDeck](https://github.com/AI-WorkDeck/aiworkdeck) local [MCP](https://modelcontextprotocol.io) server.
+
+Connects stdio-only MCP clients (Claude Desktop, Cursor, and custom agents) to the AI WorkDeck desktop workbench running on your computer, allowing an external coding or reasoning agent to read project files and propose structured edits to `.docx` Word documents that land as **character-level tracked changes** (`w:ins` / `w:del`) for human review.
+
+## Requirements
+
+- [AI WorkDeck desktop](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) running locally with **Settings → MCP → Local MCP service** enabled.
+- Node.js 18+ (note: the desktop app also bundles this bridge internally, so Node.js is not required if you copy the in-app configuration snippet).
+
+## Usage
+
+```json
+{
+  "mcpServers": {
+    "aiworkdeck": {
+      "command": "npx",
+      "args": ["-y", "@aiworkdeck/mcp-stdio-bridge"],
+      "env": {
+        "AWD_MCP_TOKEN": "awdm_...",
+        "AWD_MCP_URL": "http://127.0.0.1:5269/mcp"
+      }
+    }
+  }
+}
+```
+
+## Security
+
+- Accepts loopback HTTP URLs only (`127.0.0.1`, `localhost`, `[::1]`) — your bearer token never leaves the machine.
+- Forwards the client name from `initialize` so proposed tracked changes are attributed to the originating MCP client (e.g. `Claude Desktop · MCP`).
+- Proposals never overwrite files directly; every change requires explicit review inside AI WorkDeck.
+
+Full protocol and tool documentation: [docs/mcp-server.md](https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md).
