@@ -13460,27 +13460,6 @@ const EXEC = {
   },
 };
 
-// AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
-const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
-
-// 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
-// 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）。
-function runTracked(run) {
-  return function () {
-    if (!isWriterDoc()) return run();
-    let was = true;
-    try { was = !!xModel.getPropertyValue('RecordChanges'); } catch (e) { return run(); }
-    if (was) return run();
-    try { xModel.setPropertyValue('RecordChanges', true); } catch (e) { return run(); }
-    const restore = function () { try { xModel.setPropertyValue('RecordChanges', false); } catch (e) {} };
-    let r;
-    try { r = run(); } catch (e) { restore(); throw e; }
-    if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
-    restore();
-    return r;
-  };
-}
-
 // AI 工具面（宿主打 __agent 标记的命令）与即时审校 / 写作补全的只读取文命令
 // （FINAL_TEXT_ACTIONS）一律按**最终文本语义**执行。
 // WHY：AI 多轮改稿依赖「正文 = 改后的样子」——get_document_text / get_paragraph 读到的
@@ -13667,24 +13646,23 @@ function execCommand(reqId, action, params) {
     // 修订署名切换：AI 命令（宿主打 __agent 标记）→ AI WorkDeck；其余（IME 输入
     // 等用户本人操作）→ 用户名。失败不阻断命令本身（降级为引擎默认作者）。
     const fn = EXEC[action];
+    // AI 写入一律留痕（dev-board#1910）：不再依赖装载时全局开着的 RecordChanges——作者自己的空白稿、
+    // 或用户在工具栏关了修订时，AI 的写命令照样记成修订，做完恢复用户原来的关态。已经开着时什么都不动。
+    // 读命令、修订开关本身、装载/导出/修订处置不包；放在 run 内部，确保排队取消时不碰 RecordChanges。
+    const trackWrite = !!(fn && p.__agent && !AGENT_UNTRACKED_ACTIONS.has(action) && !FINAL_TEXT_READ_ACTIONS.has(action)
+      && !RESOLVE_REVISION_ACTIONS.has(action) && !/^(get_|list_|find_text|export_|load_)/.test(action));
     const run = function () {
       if (CANCELLED[reqId]) return tableFail('操作已取消');
       // A final-text command may have waited behind another batch. Assign its
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      return fn(p);
+      return trackWrite ? runTracked(function () { return fn(p); }) : fn(p);
     };
-    // AI 写入一律留痕（dev-board#1910）：不再依赖装载时全局开着的 RecordChanges——作者自己的空白稿、
-    // 或用户在工具栏关了修订时，AI 的写命令照样记成修订，做完恢复用户原来的关态。已经开着时什么都不动。
-    // 读命令、修订开关本身、装载/导出/修订处置不包。
-    const tracked = fn && p.__agent && !AGENT_UNTRACKED_ACTIONS.has(action) && !FINAL_TEXT_READ_ACTIONS.has(action)
-      && !RESOLVE_REVISION_ACTIONS.has(action) && !/^(get_|list_|find_text|export_|load_)/.test(action)
-      ? runTracked(run) : null;
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, tracked || run) : run())
+      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, run) : run())
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };
@@ -13695,6 +13673,29 @@ function execCommand(reqId, action, params) {
   } else {
     finish(result);
   }
+}
+
+// AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
+const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
+
+// 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
+// 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
+function runTracked(fn) {
+  if (!isWriterDoc()) return fn();
+  const model = xModel;
+  let was = true;
+  try { was = !!model.getPropertyValue('RecordChanges'); } catch (e) { return fn(); }
+  if (was) return fn();
+  try { model.setPropertyValue('RecordChanges', true); } catch (e) { return fn(); }
+  const restore = function () {
+    if (model !== xModel) return;
+    try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
+  };
+  let r;
+  try { r = fn(); } catch (e) { restore(); throw e; }
+  if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
+  restore();
+  return r;
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，

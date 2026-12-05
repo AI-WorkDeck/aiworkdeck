@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
 import { isOwnBlankDraft, draftLoadOptions, resolveCurrentUserId } from '../../src/utils/ownBlankDraft.js'
 
 const BLANK = '{"origin":"blank"}'
@@ -33,4 +34,115 @@ test('LibreOfficeEditor 两条装载路径都带上这份判定', () => {
   const loads = src.match(/executeCommand\('load_document', \{ bytes, name, authorName[^}]*\}/g) || []
   assert.equal(loads.length, 2, loads.join('\n'))
   for (const call of loads) assert.match(call, /\.\.\.draftOptions/, call)
+})
+
+function workerHarness({ recordChanges = false, writer = true } = {}) {
+  const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+  const makeModel = (initial) => {
+    let rec = initial
+    const writes = []
+    return {
+      writes,
+      get value() { return rec },
+      getPropertyValue(name) { if (name === 'RecordChanges') return rec; throw new Error(name) },
+      setPropertyValue(name, val) { if (name === 'RecordChanges') { rec = val; writes.push(val) } },
+    }
+  }
+  let mode = 'all'
+  const results = []
+  const model = makeModel(recordChanges)
+  const ctx = vm.createContext({
+    xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
+    setRedlineAuthor() {}, log() {}, errStr: String,
+    post: (kind, data) => { if (kind === 'result') results.push(data) },
+    isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
+    noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
+    withViewOnlyChange: fn => fn(), applyRevisionView(next) { mode = next; return { mode } },
+    ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',
+    REVISION_VIEWS: ['all', 'balloons', 'margin', 'final'], tableFail: message => ({ success: false, message }),
+  })
+  const guard = source.slice(source.indexOf('const FINAL_TEXT_ACTIONS = '), source.indexOf('\nconst RESOLVE_REVISION_ACTIONS'))
+  vm.runInContext(guard + '\nconst EXEC = {};\nconst RESOLVE_REVISION_ACTIONS = new Set();\n', ctx)
+  vm.runInContext(source.slice(source.indexOf('function agentAuthor('), source.indexOf('let humanAuthor')), ctx)
+  vm.runInContext(source.slice(source.indexOf('function execCommand('), source.indexOf('// ---- message loop')), ctx)
+  return {
+    model,
+    results,
+    actions: vm.runInContext('EXEC', ctx),
+    dispatch: vm.runInContext('execCommand', ctx),
+    cancel: id => { ctx.CANCELLED[id] = true },
+    switchDocument: (nextRecordChanges = true) => {
+      const next = makeModel(nextRecordChanges)
+      ctx.xModel = next
+      ctx.docSeq++
+      return next
+    },
+  }
+}
+
+test('runTracked: AI 写命令在 RecordChanges=false 时临时打开并在同步/异步/异常后恢复', async () => {
+  const h = workerHarness({ recordChanges: false })
+  let seenSync = null
+  h.actions.insert_at_cursor = () => { seenSync = h.model.value; return { success: true } }
+  h.dispatch('sync', 'insert_at_cursor', { __agent: true })
+  assert.equal(seenSync, true)
+  assert.equal(h.model.value, false)
+  assert.deepEqual(h.model.writes, [true, false])
+
+  let finish, seenAsync = null
+  h.actions.find_replace = () => {
+    seenAsync = h.model.value
+    return new Promise(resolve => { finish = resolve })
+  }
+  h.dispatch('async', 'find_replace', { __agent: true })
+  assert.equal(seenAsync, true)
+  assert.equal(h.model.value, true, '异步命令未结束前保持开启')
+  finish({ success: true })
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  assert.equal(h.model.value, false)
+
+  h.actions.replace_selection = () => { throw new Error('boom') }
+  h.dispatch('err', 'replace_selection', { __agent: true })
+  assert.equal(h.model.value, false, '同步抛错后也必须恢复')
+})
+
+test('runTracked: 人类编辑、AI 读命令、豁免命令和非 Writer 文档不碰 RecordChanges', () => {
+  const h = workerHarness({ recordChanges: false })
+  h.actions.insert_at_cursor = () => ({ success: true })
+  h.actions.get_document_text = () => ({ success: true })
+  h.actions.set_track_changes = () => ({ success: true })
+  h.dispatch('human', 'insert_at_cursor', {})
+  h.dispatch('read', 'get_document_text', { __agent: true })
+  h.dispatch('toggle', 'set_track_changes', { __agent: true, on: false })
+  assert.deepEqual(h.model.writes, [])
+
+  const calc = workerHarness({ recordChanges: false, writer: false })
+  calc.actions.insert_at_cursor = () => ({ success: true })
+  calc.dispatch('calc', 'insert_at_cursor', { __agent: true })
+  assert.deepEqual(calc.model.writes, [])
+})
+
+test('runTracked: 排队中被取消的 AI 命令不碰 RecordChanges；异步期间切换文档不关掉新文档的修订', async () => {
+  const h = workerHarness({ recordChanges: false })
+  let finish
+  h.actions.apply_review_edit = () => new Promise(resolve => { finish = resolve })
+  h.actions.insert_at_cursor = () => ({ success: true })
+  h.dispatch('first', 'apply_review_edit', { __agent: true })
+  h.dispatch('queued-cancel', 'insert_at_cursor', { __agent: true })
+  h.cancel('queued-cancel')
+  assert.deepEqual(h.model.writes, [true])
+  finish({ success: true })
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+  assert.deepEqual(h.model.writes, [true, false], '被取消的排队命令不得再把 RecordChanges 翻成 true')
+  assert.equal(h.results.find(r => r.reqId === 'queued-cancel').result.success, false)
+
+  const h2 = workerHarness({ recordChanges: false })
+  let finish2
+  h2.actions.apply_review_edit = () => new Promise(resolve => { finish2 = resolve })
+  h2.dispatch('old-doc', 'apply_review_edit', { __agent: true })
+  const nextModel = h2.switchDocument(true)
+  finish2({ success: true })
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+  assert.equal(nextModel.value, true, '旧文档异步命令收尾不能关掉新打开文档的 RecordChanges')
+  assert.deepEqual(nextModel.writes, [])
 })
