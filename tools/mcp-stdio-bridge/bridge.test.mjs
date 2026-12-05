@@ -24,6 +24,17 @@ test('client name comes from initialize clientInfo and is sanitized', () => {
   assert.equal(clientNameOf({ method: 'tools/list' }), null)
 })
 
+test('Windsurf, Zed, and Cline clientInfo names pass through correctly', () => {
+  // Windsurf sends 'windsurf' as clientInfo.name
+  assert.equal(clientNameOf({ method: 'initialize', params: { clientInfo: { name: 'windsurf' } } }), 'windsurf')
+  // Zed sends 'Zed' as clientInfo.name
+  assert.equal(clientNameOf({ method: 'initialize', params: { clientInfo: { name: 'Zed' } } }), 'Zed')
+  // Cline sends 'cline' as clientInfo.name
+  assert.equal(clientNameOf({ method: 'initialize', params: { clientInfo: { name: 'cline' } } }), 'cline')
+  // Continue (another Cline-compatible client) sends 'continue'
+  assert.equal(clientNameOf({ method: 'initialize', params: { clientInfo: { name: 'continue' } } }), 'continue')
+})
+
 test('forward: token header, client UA, 202 → nothing, errors become JSON-RPC errors for requests only', async () => {
   const seen = []
   const reply = (status, body) => async (url, init) => { seen.push(init); return { status, text: async () => body } }
@@ -44,6 +55,38 @@ test('forward: token header, client UA, 202 → nothing, errors become JSON-RPC 
   assert.equal(down.error.code, -32000)
   assert.equal(await forward('{"jsonrpc":"2.0","method":"notifications/x"}', { url: DEFAULT_URL, token: 'x', state, fetchImpl: async () => { throw new Error('down') } }), null)
   assert.equal((await forward('not json', { url: DEFAULT_URL, token: 'x', state })).error.code, -32700)
+})
+
+test('forward: Windsurf, Zed, and Cline clients set the correct User-Agent on initialize', async () => {
+  for (const clientName of ['windsurf', 'Zed', 'cline']) {
+    const seen = []
+    const mockFetch = async (url, init) => { seen.push(init); return { status: 200, text: async () => '{"jsonrpc":"2.0","id":1,"result":{}}' } }
+    const state = { client: null }
+    const initMsg = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: clientName } } })
+    await forward(initMsg, { url: DEFAULT_URL, token: 'awdm_x', state, fetchImpl: mockFetch })
+    assert.equal(state.client, clientName, `state.client should be '${clientName}'`)
+    assert.equal(seen[0].headers['User-Agent'], `${clientName}/bridge`, `User-Agent should be '${clientName}/bridge'`)
+  }
+})
+
+test('forward: propose_revision round-trip carries client User-Agent for Windsurf, Zed, and Cline', async () => {
+  for (const clientName of ['windsurf', 'Zed', 'cline']) {
+    const seen = []
+    const mockFetch = async (url, init) => {
+      seen.push(init)
+      const msg = JSON.parse(init.body)
+      return { status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { revision_id: 'r1' } }) }
+    }
+    // Simulate that initialize has already run and set state.client
+    const state = { client: clientName }
+    const proposeMsg = JSON.stringify({
+      jsonrpc: '2.0', id: 2, method: 'propose_revision',
+      params: { fileId: 'f1', baseVersion: 1, edits: [{ find: 'foo', replace: 'bar', reason: 'test' }] },
+    })
+    const reply = await forward(proposeMsg, { url: DEFAULT_URL, token: 'awdm_x', state, fetchImpl: mockFetch })
+    assert.deepEqual(reply, { jsonrpc: '2.0', id: 2, result: { revision_id: 'r1' } })
+    assert.equal(seen[0].headers['User-Agent'], `${clientName}/bridge`, `propose_revision should use ${clientName}/bridge UA`)
+  }
 })
 
 test('stdio end to end against a stub /mcp: one JSON line out per request, in order', async () => {
@@ -77,6 +120,44 @@ test('stdio end to end against a stub /mcp: one JSON line out per request, in or
     assert.ok(bodies.every((b) => b.auth === 'Bearer awdm_t' && b.ua === 'cursor/bridge' && b.origin === undefined))
   } finally {
     server.close()
+  }
+})
+
+test('stdio end to end: Windsurf, Zed, and Cline client names appear in User-Agent', async () => {
+  for (const clientName of ['windsurf', 'Zed', 'cline']) {
+    const userAgents = []
+    const server = http.createServer((req, res) => {
+      let data = ''
+      req.on('data', (c) => { data += c })
+      req.on('end', () => {
+        userAgents.push(req.headers['user-agent'])
+        const msg = JSON.parse(data)
+        if (msg.id === undefined) { res.writeHead(202); res.end(); return }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { echo: msg.method } }))
+      })
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    const url = 'http://127.0.0.1:' + server.address().port + '/mcp'
+    try {
+      const child = spawn(process.execPath, [BRIDGE], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: url } })
+      let stdout = ''
+      child.stdout.on('data', (c) => { stdout += c })
+      // Send initialize with the client name, then a request
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: clientName } } }) + '\n')
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) + '\n')
+      child.stdin.end()
+      const code = await new Promise((r) => child.on('close', r))
+      assert.equal(code, 0)
+      // Both requests should use clientName/bridge as User-Agent
+      assert.ok(userAgents.length >= 2, `Expected at least 2 requests for ${clientName}`)
+      assert.ok(
+        userAgents.every((ua) => ua === `${clientName}/bridge`),
+        `All requests should use ${clientName}/bridge UA, got: ${userAgents.join(', ')}`,
+      )
+    } finally {
+      server.close()
+    }
   }
 })
 

@@ -35,6 +35,67 @@ claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "A
 
 **Codex** (`~/.codex/config.toml`, also in the panel).
 
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "aiworkdeck": {
+      "serverUrl": "http://127.0.0.1:5269/mcp",
+      "headers": { "Authorization": "Bearer awdm_..." }
+    }
+  }
+}
+```
+
+Windsurf connects over HTTP, so no bridge is needed. Proposals are signed `windsurf · MCP` in the document.
+
+**Zed** (`~/.config/zed/settings.json`; uses the stdio bridge because Zed's context-server protocol is stdio-only):
+
+```json
+{
+  "context_servers": {
+    "aiworkdeck": {
+      "command": {
+        "path": "/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck",
+        "args": ["/Applications/AI WorkDeck.app/Contents/Resources/mcp-stdio-bridge/bridge.mjs"],
+        "env": {
+          "ELECTRON_RUN_AS_NODE": "1",
+          "AWD_MCP_TOKEN": "awdm_...",
+          "AWD_MCP_URL": "http://127.0.0.1:5269/mcp"
+        }
+      }
+    }
+  }
+}
+```
+
+On Linux replace `/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck` with the path to the installed binary
+and `/Applications/AI WorkDeck.app/Contents/Resources/mcp-stdio-bridge/bridge.mjs` with the bundled bridge path.
+Zed sends `clientInfo.name: "Zed"`, so proposals are signed `Zed · MCP`.
+
+**Cline** (VS Code extension; open the Cline sidebar → **MCP Servers** → **Edit Configuration**, or add directly to
+`cline_mcp_settings.json` in the workspace `.vscode/` folder):
+
+```json
+{
+  "mcpServers": {
+    "aiworkdeck": {
+      "command": "node",
+      "args": ["/Applications/AI WorkDeck.app/Contents/Resources/mcp-stdio-bridge/bridge.mjs"],
+      "env": {
+        "AWD_MCP_TOKEN": "awdm_...",
+        "AWD_MCP_URL": "http://127.0.0.1:5269/mcp"
+      }
+    }
+  }
+}
+```
+
+Cline sends `clientInfo.name: "cline"`, so proposals are signed `cline · MCP`. Use the same Node 18+ binary
+requirement as the other stdio clients. Continue (the VS Code extension) uses the identical configuration format and
+signs proposals as `continue`.
+
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
 do not need Node.js or a source checkout:
@@ -83,6 +144,19 @@ Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by
 Files with pending proposals show a badge in the file tree. Open the file: the bar above the editor lists each
 proposal with its source and edits. **Accept** applies the edits as tracked changes (all or nothing; a stale proposal
 is not applied), **Reject** deletes the proposal.
+
+## 5. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Connection refused / client can't reach the server | MCP server is off | AI WorkDeck → Settings → MCP → Turn on |
+| Token rejected (401) | Token was rotated or never entered | Copy the new token from the panel; turning the server on again issues a fresh one |
+| Server not found (404) | URL or port mismatch | Confirm the port in the panel matches your config (default 5269) |
+| Proposals appear as an unknown author | Client sent a blank or stripped `clientInfo.name` | Set `clientInfo.name` explicitly in the client's init config |
+| Windsurf can't connect | Windsurf may require `serverUrl` (not `url`) | Use `"serverUrl"` in `mcp_config.json`, not `"url"` |
+| Zed: bridge exits immediately | `AWD_MCP_TOKEN` not set | Ensure the `env` block includes `AWD_MCP_TOKEN` |
+| Cline: "command not found" | Node.js not on PATH | Use the absolute path to `node` in `"command"`, e.g. `/usr/local/bin/node` |
+| stdio bridge: `AWD_MCP_URL must be a loopback http URL` | HTTPS or external URL set | The bridge only forwards to loopback; use `http://127.0.0.1:<port>/mcp` |
 
 ## Security notes
 
