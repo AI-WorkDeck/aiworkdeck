@@ -10,6 +10,19 @@ import { endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
 
 const BRIDGE = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
 
+/** The three clients this bridge is documented for, with the `clientInfo.name` each sends in `initialize`. */
+const CLIENTS = [
+  { label: 'Windsurf', clientInfo: { name: 'windsurf', version: '2.0.0' } },
+  { label: 'Zed', clientInfo: { name: 'Zed', version: '0.210.0' } },
+  { label: 'Cline', clientInfo: { name: 'Cline', version: '3.30.0' } },
+]
+
+const PROPOSE = {
+  fileId: 42,
+  baseVersion: '1730000000-7f3a',
+  edits: [{ find: 'within seven days', replace: 'within fifteen days', reason: 'payment terms' }],
+}
+
 test('endpoint: loopback http only, so the token never leaves the machine', () => {
   assert.equal(endpointFrom({}), DEFAULT_URL)
   assert.equal(endpointFrom({ AWD_MCP_URL: 'http://localhost:5369/mcp' }), 'http://localhost:5369/mcp')
@@ -87,3 +100,68 @@ test('missing token exits 2 without touching the network', async () => {
   child.stdin.end()
   assert.equal(await new Promise((r) => child.on('close', r)), 2)
 })
+
+test('Windsurf, Zed and Cline: initialize clientInfo.name signs every later request, propose_revision passes through', async () => {
+  for (const { label, clientInfo } of CLIENTS) {
+    const seen = []
+    const state = { client: null }
+    const stub = async (url, init) => {
+      seen.push(init)
+      const msg = JSON.parse(init.body)
+      if (msg.id === undefined) return { status: 202, text: async () => '' }
+      return { status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { echo: msg.method } }) }
+    }
+    const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo } })
+    const reply = await forward(init, { url: DEFAULT_URL, token: 'awdm_x', state, fetchImpl: stub })
+    assert.equal(reply.result.echo, 'initialize', label)
+    assert.equal(seen[0].headers['User-Agent'], clientInfo.name + '/bridge', label)
+    assert.equal(await forward(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), { url: DEFAULT_URL, token: 'awdm_x', state, fetchImpl: stub }), null, label)
+    const call = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'propose_revision', arguments: PROPOSE } })
+    const queued = await forward(call, { url: DEFAULT_URL, token: 'awdm_x', state, fetchImpl: stub })
+    assert.equal(queued.result.echo, 'tools/call', label)
+    // The notification carries the client name too, and the proposal body reaches the server untouched.
+    assert.equal(seen[2].headers['User-Agent'], clientInfo.name + '/bridge', label)
+    assert.deepEqual(JSON.parse(seen[2].body), JSON.parse(call), label)
+  }
+})
+
+test('stdio end to end per client: initialize → propose_revision round-trip against a stub /mcp', async () => {
+  const bodies = []
+  const server = http.createServer((req, res) => {
+    let data = ''
+    req.on('data', (c) => { data += c })
+    req.on('end', () => {
+      const msg = JSON.parse(data)
+      bodies.push({ ua: req.headers['user-agent'], body: msg })
+      if (msg.id === undefined) { res.writeHead(202); res.end(); return }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      if (msg.method === 'tools/call') {
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'Queued for review' }], isError: false } }))
+        return
+      }
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18' } }))
+    })
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const url = 'http://127.0.0.1:' + server.address().port + '/mcp'
+  try {
+    for (const { label, clientInfo } of CLIENTS) {
+      bodies.length = 0
+      const child = spawn(process.execPath, [BRIDGE], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: url } })
+      let stdout = ''
+      child.stdout.on('data', (c) => { stdout += c })
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo } }) + '\n')
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'propose_revision', arguments: PROPOSE } }) + '\n')
+      child.stdin.end()
+      const code = await new Promise((r) => child.on('close', r))
+      const replies = stdout.trim().split('\n').map((l) => JSON.parse(l))
+      assert.equal(code, 0, label + ': the bridge exits 0 when stdin closes')
+      assert.deepEqual(replies.map((l) => l.id), [1, 2], label)
+      assert.equal(replies[1].result.content[0].text, 'Queued for review', label)
+      assert.deepEqual(bodies.map((b) => b.ua), [1, 2, 3].map(() => clientInfo.name + '/bridge'), label)
+      assert.deepEqual(bodies[2].body.params, { name: 'propose_revision', arguments: PROPOSE }, label)
+    }
+  } finally {
+    server.close()
+  }})
