@@ -76,7 +76,7 @@ class SmartModelRouterTest {
     }
 
     @Test
-    @DisplayName("FAST 极速档（带图）：单图短问在 GLOBAL 下路由到 Qwen 3.7 Flash，INTERNATIONAL 下路由到 Gemini 3.6 Flash")
+    @DisplayName("FAST 极速档（带图）：单图短问在 GLOBAL 下路由到 Qwen 3.7 Flash，INTERNATIONAL 下路由到 Claude Sonnet 5.5")
     void simpleVisionQuestionRoutesToFastVisionModelByRegion() {
         AiAgentController.ContextItem img = fileItem("101", "seal.png", "image");
 
@@ -103,7 +103,7 @@ class SmartModelRouterTest {
                 AllowedModels.Region.INTERNATIONAL);
         assertTrue(intl.routed());
         assertEquals(SmartModelRouter.Tier.FAST, intl.tier());
-        assertEquals(AllowedModels.GEMINI_3_6_FLASH.getModelId(), intl.effectiveModelId());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), intl.effectiveModelId());
         assertEquals("low", intl.reasoningEffort());
     }
 
@@ -186,8 +186,8 @@ class SmartModelRouterTest {
     }
 
     @Test
-    @DisplayName("DEEP 深度档（INTERNATIONAL）：境外网络下深度任务路由到 Claude Sonnet 5")
-    void deepTaskInInternationalRegionRoutesToClaudeSonnet5() {
+    @DisplayName("DEEP 深度档（INTERNATIONAL）：境外网络下深度任务路由到 Claude Sonnet 5.5")
+    void deepTaskInInternationalRegionRoutesToClaudeSonnet55() {
         AiAgentController.ContextItem doc1 = fileItem("401", "协议A.docx", "word");
         AiAgentController.ContextItem doc2 = fileItem("402", "协议B.docx", "word");
 
@@ -202,7 +202,33 @@ class SmartModelRouterTest {
 
         assertTrue(decision.routed());
         assertEquals(SmartModelRouter.Tier.DEEP, decision.tier());
-        assertEquals(AllowedModels.CLAUDE_SONNET_5.getModelId(), decision.effectiveModelId());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), decision.effectiveModelId());
         assertEquals("medium", decision.reasoningEffort());
+    }
+
+    @Test
+    @DisplayName("国际网络：极速/均衡档纯文本也默认 Claude Sonnet 5.5，档位只决定思考强度（dev-board#1951）")
+    void internationalRegionDefaultsEveryTierToClaudeSonnet55() {
+        SmartModelRouter.RouteDecision fast = router.route(
+                "auto", "Hi, what does force majeure mean?", AgentMode.ASK,
+                List.of(), null, List.of(), AllowedModels.Region.INTERNATIONAL);
+        assertEquals(SmartModelRouter.Tier.FAST, fast.tier());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), fast.effectiveModelId());
+        assertEquals("low", fast.reasoningEffort());
+
+        SmartModelRouter.RouteDecision balanced = router.route(
+                "auto", "Rewrite clause 3 so the liability cap is 12 months of fees and keep the carve-outs.",
+                AgentMode.AGENT, List.of(fileItem("501", "MSA.docx", "word")), null, List.of(),
+                AllowedModels.Region.INTERNATIONAL);
+        assertEquals(SmartModelRouter.Tier.BALANCED, balanced.tier());
+        assertEquals(AllowedModels.CLAUDE_SONNET_5_5.getModelId(), balanced.effectiveModelId());
+        assertEquals("medium", balanced.reasoningEffort());
+
+        // 境内网络不变：国产模型照常（不屏蔽，也不改境内默认）
+        SmartModelRouter.RouteDecision domestic = router.route(
+                "auto", "Rewrite clause 3 so the liability cap is 12 months of fees and keep the carve-outs.",
+                AgentMode.AGENT, List.of(fileItem("501", "MSA.docx", "word")), null, List.of(),
+                AllowedModels.Region.GLOBAL);
+        assertEquals(AllowedModels.DEEPSEEK_V4_PRO.getModelId(), domestic.effectiveModelId());
     }
 }
