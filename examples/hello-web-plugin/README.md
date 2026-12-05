@@ -50,5 +50,5 @@ iframe 里，静态资源由后端 `/api/plugin-web/hello-web-plugin/...` 服务
 不声明 `network` 权限就 `connect-src 'none'`，插件自己发不出任何请求，
 一切能力只能经 postMessage 桥、按 manifest 权限裁剪后取得。
 
-规范见 [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) §9，SDK 见
+规范见 [docs/PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) §8，SDK 见
 [sdk/plugin-sdk/](../../sdk/plugin-sdk/)。
