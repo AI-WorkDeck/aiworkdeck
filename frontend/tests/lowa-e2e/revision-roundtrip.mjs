@@ -28,6 +28,10 @@ const FIXTURES = {
   'layered deletion over insertion': async () => Uint8Array.from(await layeredFixture(true)),
   'adjacent deletions by two authors': async () => Uint8Array.from(await adjacentDeletions()),
   'Word 365 w16du:dateUtc': wordDateUtcFixture,
+  'stress: nested tables + merged cells': file('../../../fixtures/contracts/stress-nested-tables.docx'),
+  'stress: footnotes + endnotes': file('../../../fixtures/contracts/stress-footnotes-endnotes.docx'),
+  'stress: headers + footers with page fields': file('../../../fixtures/contracts/stress-headers-footers.docx'),
+  'stress: mixed CJK + Latin + numeric': file('../../../fixtures/contracts/stress-mixed-cjk-latin.docx'),
 }
 
 // A Word 365 file: w:date is the author's local time (UTC+8 here), w16du:dateUtc the true instant.
