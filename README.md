@@ -162,27 +162,3 @@ The steward is **北京公富信息技术有限公司 (BEIJING GONG FU INFORMATI
 The steward's existing policy allocates **20% of net commercial-licensing revenue** to a community fund for bounties, Skill-creation grants, and community events. This is a public policy that may be adjusted prospectively, not an individual contractual entitlement. Governance roles carry technical authority; economic terms are set separately in the [bounty policy](BOUNTIES.md) and [marketplace terms](legal/MARKETPLACE-TERMS.md).
 
 For licensing needs outside AGPL, contact [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com); the [commercial license](legal/COMMERCIAL-LICENSE.md) sets out the applicable terms.
-
-
-## Tracked insertions
-
-- **Fixtures**:
-  - `test/revision-insertions/insertion-1.docx`
-  - `test/revision-insertions/insertion-2.docx`
-  - `test/revision-insertions/insertion-3.docx`
-  - `test/revision-insertions/insertion-4.docx`
-
-- **Expected behavior**:
-  - The round-trip process should successfully import and export the document without any errors.
-  - The tracked insertions should be correctly identified and updated in the document.
-
-- **Test steps**:
-  1. Create a new document in AI WorkDeck.
-  2. Insert some text and make some changes to the document.
-  3. Export the document as a `.docx` file.
-  4. Open the exported file in a text editor and verify that the tracked insertions are correct.
-  5. Repeat steps 2-4 several times to ensure that the tracked insertions are consistently updated.
-
-- **Expected result**:
-  - The round-trip process should successfully import and export the document without any errors.
-  - The tracked insertions should be correctly identified and updated in the document.
