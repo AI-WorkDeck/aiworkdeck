@@ -15,6 +15,19 @@ const read = (p) => readFileSync(join(root, p), 'utf8')
 const locales = readdirSync(join(root, 'l10n')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort()
 const tables = Object.fromEntries(locales.map((l) => [l, JSON.parse(read(`l10n/${l}.json`))]))
 const html = read('web/index.html')
+// Drop every open...close section (index.html is our own file; indexOf, not a regex sanitizer).
+function cut(text, open, close) {
+  let out = ''
+  let i = 0
+  for (;;) {
+    const a = text.indexOf(open, i)
+    if (a < 0) return out + text.slice(i)
+    const b = text.indexOf(close, a + open.length)
+    out += text.slice(i, a)
+    if (b < 0) return out
+    i = b + close.length
+  }
+}
 const placeholders = (s) => (s.match(/\{\w+\}/g) || []).sort().join(',')
 
 test('the example ships the plugin l10n pair (zh-CN fallback + en-US)', () => {
@@ -50,12 +63,12 @@ test('every key the panel and manifest use exists', () => {
 })
 
 test('no hardcoded UI text: element text and placeholders in index.html are empty, no Han text outside the SPDX header', () => {
-  const body = html.replace(/<!--[^]*?-->/g, '').replace(/<script[^]*?<\/script>/g, '').replace(/<style[^]*?<\/style>/g, '')
+  const body = cut(cut(cut(html, '<!--', '-->'), '<script', '</script>'), '<style', '</style>')
   for (const m of body.matchAll(/>([^<]+)</g)) {
     assert.equal(m[1].trim(), '', `literal text in markup: ${m[1].trim()}`)
   }
   assert.doesNotMatch(body, /\splaceholder="/)
-  assert.doesNotMatch(html.replace(/<!--[^]*?-->/g, ''), /\p{Script=Han}/u)
+  assert.doesNotMatch(cut(html, '<!--', '-->'), /\p{Script=Han}/u)
   for (const f of ['web/panel.js', 'web/citations.js', 'web/i18n.js']) {
     assert.doesNotMatch(read(f).replace(/^\s*\/\/.*$/gm, ''), /\p{Script=Han}/u, f)
   }
