@@ -1,0 +1,26 @@
+[
+  {
+    "id": "http://zotero.org/users/0/items/ABCD1234",
+    "type": "article-journal",
+    "title": "Algorithmic Contracts",
+    "container-title": "Example Law Journal",
+    "volume": "12",
+    "issue": "2",
+    "page": "45-78",
+    "DOI": "https://doi.org/10.0000/example.2019.12",
+    "author": [
+      { "family": "Okafor", "given": "Ada Nneka" },
+      { "family": "Smith", "given": "Jean-Paul" },
+      { "family": "Tanaka", "given": "Yui" }
+    ],
+    "issued": { "date-parts": [[2019, 4]] }
+  },
+  {
+    "id": "EXMPL555",
+    "type": "report",
+    "title": "Annual Report on Digital Evidence",
+    "publisher": "Example Commission",
+    "author": [{ "literal": "Example Commission" }],
+    "issued": { "raw": "2022-11" }
+  }
+]

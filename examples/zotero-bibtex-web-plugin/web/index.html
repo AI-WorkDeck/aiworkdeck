@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+  /* Colours, radii and fonts come only from the host's --awd-* tokens (pushed by the SDK for
+     light and dark), so the panel follows the host theme with no colour of its own. */
+  body { margin: 0; background: var(--awd-bg); color: var(--awd-text); font-family: var(--awd-font-sans); }
+  .row { display: flex; gap: var(--awd-space-2); align-items: center; margin-bottom: var(--awd-space-3); }
+  .row > .grow { flex: 1; min-width: 0; }
+  label.field { display: block; color: var(--awd-text-2); margin-bottom: var(--awd-space-2); }
+  ul.results { margin: 0; padding: 0; list-style: none; }
+  ul.results li { display: flex; gap: var(--awd-space-3); align-items: flex-start; padding: var(--awd-space-2) 0; border-bottom: 1px solid var(--awd-border-subtle); }
+  ul.results li:last-child { border-bottom: 0; }
+  .cite { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .key { display: block; color: var(--awd-text-3); font-family: var(--awd-font-mono); direction: ltr; unicode-bidi: isolate; }
+  .meta { color: var(--awd-text-2); }
+  #query { width: 100%; box-sizing: border-box; }
+</style>
+</head>
+<body>
+  <main class="awd-plugin-stage">
+    <header class="awd-plugin-header">
+      <div>
+        <div class="awd-eyebrow" data-i18n="ui.eyebrow"></div>
+        <h1 class="awd-title" data-i18n="ui.title"></h1>
+        <p class="awd-subtitle" data-i18n="ui.subtitle"></p>
+      </div>
+    </header>
+
+    <section class="awd-card">
+      <label class="field" for="library" data-i18n="ui.library"></label>
+      <div class="row">
+        <select id="library" class="awd-select grow"></select>
+        <button id="reload" class="awd-btn" data-i18n="ui.reload"></button>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <label class="field" for="query" data-i18n="ui.search"></label>
+          <input id="query" class="awd-input" type="search" data-i18n-placeholder="ui.searchPlaceholder">
+        </div>
+        <div>
+          <label class="field" for="style" data-i18n="ui.style"></label>
+          <select id="style" class="awd-select">
+            <option value="intext" data-i18n="ui.style.intext"></option>
+            <option value="apa" data-i18n="ui.style.apa"></option>
+            <option value="chicago" data-i18n="ui.style.chicago"></option>
+          </select>
+        </div>
+      </div>
+      <p id="status" class="meta" role="status"></p>
+    </section>
+
+    <section class="awd-card">
+      <p id="count" class="meta"></p>
+      <ul id="results" class="results"></ul>
+    </section>
+  </main>
+
+  <!-- The SDK must load synchronously before any other script, or the handshake is missed. -->
+  <script src="awd-plugin-sdk.js"></script>
+  <script src="l10n.js"></script>
+  <script src="i18n.js"></script>
+  <script src="citations.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>
