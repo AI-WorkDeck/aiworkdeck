@@ -79,6 +79,10 @@ public interface ContextTurnSink {
     /** Persisted USER message whose complete attachment manifest can be paged by the model. */
     default Long attachmentMessageId() { return null; }
 
+    /** 活跃文档只有前 suppliedChars 个字符进了上下文（dev-board#1902 全文结论闸据此判断）。 */
+    default void activeDocumentTruncated(String name, int suppliedChars) {
+    }
+
     /** Persistent cancellation gate; parsers may consume a thread interruption. */
     default boolean cancelled() { return false; }
 

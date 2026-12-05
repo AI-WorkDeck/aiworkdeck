@@ -248,6 +248,8 @@ public class ToolDisclosurePolicy {
                 "name:list_files", "name:read_file", "name:write_file",
                 "name:rename_project_file", "text_",
                 "name:copy_files", "name:generate_documents_batch"));
+        // 长文档逐段全文审查（dev-board#1902）：单独成类，「全文审查」等关键词与全文结论闸都只放回它这一个
+        CATEGORIES.put("review", List.of("name:doc_review_full_text"));
         // doc_* 里剩下的全是版式与排版：字符格式、段落格式、页面、页眉页脚、目录、脚注、图片、超链接……
         CATEGORIES.put("format", List.of("doc_"));
         CATEGORIES.put("spreadsheet", List.of("sheet_"));
@@ -462,6 +464,10 @@ public class ToolDisclosurePolicy {
         // 批量文书（dev-board#1889）：「100 张签字页」这类说法要在起跑时把它放回，不让模型逐份调 write_docx
         TOOL_KEYWORDS.put("generate_documents_batch", List.of("签字页", "签署页", "批量生成", "逐份生成", "邮件合并",
                 "signature page", "signature pages", "mail merge", "batch generate"));
+        // 长文档全文审查（dev-board#1902）：上下文装不下全文时不许抽样充数，起跑就把逐段全文审查放回
+        TOOL_KEYWORDS.put("doc_review_full_text", List.of("全文审查", "全面审查", "通篇", "逐条审查", "逐条审", "整份合同", "全文审阅",
+                "审查合同", "合同审查", "审阅合同", "前后一致", "full review", "entire contract", "whole contract", "whole document",
+                "every clause", "consistent throughout"));
         TOOL_KEYWORDS.put("doc_table_insert", TABLE_INSERT_ZH_EN);
         TOOL_KEYWORDS.put("doc_table_delete", TABLE_DELETE_ZH_EN);
         TOOL_KEYWORDS.put("office_table_insert", TABLE_INSERT_ZH_EN);

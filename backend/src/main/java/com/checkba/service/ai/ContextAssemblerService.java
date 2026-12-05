@@ -1304,11 +1304,12 @@ public class ContextAssemblerService {
                 messages.set(0, dev.langchain4j.data.message.SystemMessage.from(systemText.toString()));
                 ledger.notice(ContextTurnSink.TRUNCATED, activeContext.getId(),
                         activeContext.getName(), String.valueOf(prefix.length()));
+                ledger.activeDocumentTruncated(activeContext.getName(), prefix.length());
                 userText += english
                         ? "\n[System reminder] Only the first " + prefix.length()
-                            + " characters of the active document were supplied; completeness is not guaranteed. Read the remaining sections before claiming a full-document review."
+                            + " characters of the active document were supplied; completeness is not guaranteed. Before any full-document review conclusion, review the rest with doc_review_full_text (or read the remaining sections)."
                         : "\n[系统提醒] 本轮仅提供活跃文档前 " + prefix.length()
-                            + " 个字符，不能据此认定全文完整。如需作全文审查结论，须先分段读取其余正文。";
+                            + " 个字符，不能据此认定全文完整。如需作全文审查结论，须先用 doc_review_full_text 逐段审完全文（或分段读完其余正文）。";
             }
         }
 

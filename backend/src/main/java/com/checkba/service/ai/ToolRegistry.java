@@ -226,6 +226,7 @@ public class ToolRegistry {
             Map.entry("doc_get_document_text", "Read document text"),
             Map.entry("doc_get_clauses", "Map contract clauses"),
             Map.entry("doc_audit_structure", "Audit contract structure"),
+            Map.entry("doc_review_full_text", "Review full text by section"),
             Map.entry("doc_get_outline", "Get outline"),
             Map.entry("doc_get_cursor_context", "Inspect cursor"),
             Map.entry("doc_get_paragraph", "Read paragraph"),

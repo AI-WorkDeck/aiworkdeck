@@ -140,6 +140,8 @@ LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚�
 
 ## 结构审计工具 `doc_audit_structure`（dev-board#375）
 
+> 同一份分页读取（`DocumentAuditTools.readParagraphs`）还喂给长文档逐段全文审查 `doc_review_full_text`（dev-board#1902，详见 ai-chat.md）。
+
 `service/ai/tools/DocumentAuditTools.java` → 纯函数 `service/ai/review/ContractStructureAudit.java`（+ `ChineseNumerals`）。
 只读：自己用既有 worker action `get_document_text` 按 500 段/页分页拉完全文（worker 每页另有 15000 字符预算，
 所以要循环到 `truncated` 消失，上限 60 页），再 `list_revisions {limit:500}`，**不新增 worker 契约**。报告七节，只报事实：
