@@ -1,0 +1,133 @@
+# NDA & SAFE 审查 Skill（打包格式见 docs/SKILL_SPEC.md；发布于 bounty #1936）
+#
+# 为什么要有它：通用 contract-review skill 的六遍清单聚焦于合同通用硬伤；
+# 跨境互相保密协议（Mutual NDA）和美式 SAFE（Simple Agreement for Future Equity）
+# 有一组专属陷阱——准据法/管辖地错配、剩余信息条款、MFN/按比例副函陷阱、
+# IP/保密雕刻、清算优先权连锁——通用清单要么漏掉要么一带而过。
+# 本 skill 把这组陷阱提炼成专用工作流，让审查者在第一轮就机械走完。
+id: nda-safe-review
+name: 跨境 NDA 与 SAFE 审查
+name_en: Cross-Border NDA & SAFE Review
+description: 针对跨境互相保密协议（Mutual NDA）和美式 SAFE 的专项审查：准据法与管辖地错配、剩余信息条款、MFN 和按比例副函陷阱、IP 与保密雕刻、SAFE 清算优先权连锁。审查结果以修订痕迹和批注落到文档。
+description_en: Targeted review of cross-border mutual NDAs and US-style SAFEs: governing-law/venue mismatch, residual-information clauses, MFN and pro-rata side-letter traps, IP and confidentiality carve-outs, and SAFE liquidation-preference interaction. Findings land as tracked changes and comments.
+
+category: 合同审查起草
+
+languages:
+  - zh-CN
+  - en-US
+
+triggers:
+  - 保密协议
+  - 互相保密
+  - NDA审查
+  - 审查NDA
+  - 审查保密
+  - 保密协议审查
+  - 保密条款
+  - 剩余信息
+  - 残余信息
+  - SAFE审查
+  - 审查SAFE
+  - SAFE协议
+  - 可转换协议
+  - 清算优先权
+  - MFN条款
+  - 按比例参与权
+
+triggers_en:
+  - review the NDA
+  - review this NDA
+  - NDA review
+  - mutual NDA
+  - review the SAFE
+  - SAFE review
+  - simple agreement for future equity
+  - residual information clause
+  - governing law mismatch
+  - MFN clause
+  - pro-rata rights
+  - liquidation preference
+  - confidentiality carve-out
+  - IP carve-out
+
+prompt: prompt.md
+
+tool_policy: restrict
+
+allowed_tools:
+  # 看：通读、条款结构、机械审计、既有修订与批注
+  - doc_get_clauses
+  - office_get_clauses
+  - doc_get_document_text
+  - doc_get_outline
+  - office_get_outline
+  - doc_get_paragraph
+  - doc_audit_structure
+  - office_audit_structure
+  - doc_review_full_text
+  - doc_list_revisions
+  - doc_get_comments
+  - doc_table_read
+  # 找
+  - doc_find_text
+  # 选
+  - doc_select
+  # 改（全部带修订痕迹）
+  - doc_replace_at_anchor
+  - doc_find_replace
+  - doc_modify_paragraph
+  - doc_insert_at_cursor
+  - doc_insert_under_heading
+  - doc_delete_selection
+  - doc_table_set_cell
+  # 批注
+  - doc_add_comment
+  - doc_update_comment
+  # 标记法律用语
+  - doc_format_selection
+  # 安全网
+  - doc_undo
+  - doc_restore_checkpoint
+  # Word 插件会话对应面
+  - office_get_text
+  - office_search
+  - office_replace_text
+  - office_insert_text
+  - office_add_comment
+  - office_get_comments
+  - office_get_revisions
+  - office_table_read
+  - office_table_set_cell
+  - office_update_comment
+  - office_format_text
+  - office_replace_batch
+  - office_pass_step
+  # 法源核实（大陆法域）；其他法域用 search_web / browse_url
+  - law_search
+  - get_law_article
+  - search_web
+  - browse_url
+  # 对照附件/底稿
+  - extract_file_text
+  - search_project_files
+  - search_project_content
+  - doc_list_project_files
+  # 只读参考来源
+  - ref_list
+  - ref_read
+  # 多轮检索委派
+  - dispatch_subtask
+
+output: |
+  文档本身是交付物：所有改动以修订痕迹落在原文档，每处改动或风险点配一条批注（问题 + 依据 + 处置）。
+  <final> 只给分类清单（准据法与管辖地 / 保密范围与剩余信息 / MFN与副函 / IP与保密雕刻 / 清算优先权连锁 / 其他硬伤），
+  每条一行：条款号 + 问题 + 处置（已修订 / 仅批注 / 待核实）+ 依据；开头一句写明本次审查的立场与适用法域假设。
+
+output_en: |
+  The document itself is the deliverable: every change lands as a tracked change in the original file, each finding
+  carries one comment (issue + authority + disposition). <final> gives only a categorized list
+  (governing law & venue / confidentiality scope & residual information / MFN & side-letter /
+  IP & confidentiality carve-outs / liquidation preference chain / other defects), one line each:
+  clause number + issue + disposition (revised / comment only / to verify) + authority;
+  open with one sentence stating the assumed party stance and governing law.
