@@ -12,6 +12,7 @@ import { t } from '@/i18n'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
+import { recallTurnRun, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
 import { cancelledEditedDocument, cancelledNumberingNotice, stopNoticeForCancelled } from '@/utils/agentRunControl.js'
 import { isSameFileChange } from '@/utils/chatFileChange.js'
 import { ASK_USER_KIND, decodeAttr, normalizeAskUserEvent } from '@/utils/askUserAnswer.mjs'
@@ -3150,7 +3151,10 @@ export function useAgentStream() {
                     fileChanges.value = resp.fileChanges
                 }
                 if (resp.tokenUsage) {
-                    tokenUsage.value = resp.tokenUsage
+                    // 重开对话：记得这段对话最近一轮的平台 runId 就补上，页脚照常查实扣金额（cn 随时可查；
+                    // intl 需本次运行里记下的生成 id，重启后查不到就回落「查看用量」）
+                    const runId = recallTurnRun(turnRunStore, conversationId)
+                    tokenUsage.value = runId ? { ...resp.tokenUsage, platform: true, runId } : resp.tokenUsage
                 }
                 console.log('[AgentStream] Loaded metadata for conversation:', conversationId, resp)
             } catch (e) {

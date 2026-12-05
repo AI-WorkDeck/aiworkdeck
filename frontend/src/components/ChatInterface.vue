@@ -1105,6 +1105,7 @@ import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { rememberTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
 import ChatTurnRail from './AgentMessage/ChatTurnRail.vue'
@@ -3797,6 +3798,9 @@ export default {
       const seq = ++turnCostSeq
       if (streaming || !runId || !conversationId || !tokenUsage.value.platform) { turnCost.value = null; return }
       turnCost.value = { settling: true }
+      // 重开这段对话时页脚还能再查这一轮（会话元数据里只有 token 合计）；这里会话 id 与 runId 都已确定，
+      // 新对话的第一轮在流里拿到 runId 时会话 id 可能还没定
+      rememberTurnRun(uniTurnRunStore, conversationId, runId)
       if (suggesting) return
       pollTurnCost(async () => {
         const res = await getTurnCost(conversationId, runId)
