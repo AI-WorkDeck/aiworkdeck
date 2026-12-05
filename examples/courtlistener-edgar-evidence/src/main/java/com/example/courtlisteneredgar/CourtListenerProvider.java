@@ -43,7 +43,7 @@ public class CourtListenerProvider implements EvidenceProvider {
 
     /** 宿主入口：无参构造，token 取自环境变量。 */
     public CourtListenerProvider() {
-        this(new HttpTransport.Jdk(), () -> System.getenv("COURTLISTENER_API_TOKEN"), new RateLimiter(250));
+        this(new HttpTransport.Jdk(), () -> System.getenv("COURTLISTENER_API_TOKEN"), new RateLimiter(12000));
     }
 
     CourtListenerProvider(HttpTransport transport, Supplier<String> tokenSupplier, RateLimiter rateLimiter) {
