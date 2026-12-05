@@ -131,7 +131,7 @@ Writer 的 `ShowTextBoundaries` 与格式标记联动：打开 ¶ 时会把文�
 
 ## 修订往返守卫（dev-board#1939，2026-12-04）
 
-引擎瘦身或换引擎前后必须保持绿：`npm run test:lowa-revision-roundtrip`（CI job「LOWA revision round-trip (real engine)」，TZ=Asia/Shanghai）把 8 份带修订的 docx 原样打开再导出，逐条比对 w:ins/w:del/移动/w:rPrChange/w:pPrChange 的类型、作者、文字、顺序与日期，以及批注和「全部接受/全部拒绝」后的正文；比对规则在 `tests/lowa-e2e/_revision-structure.mjs`，它自己的单测在 `tests/lowa-unit/revision-structure.test.mjs`。已知损失写进测试里的 `KNOWN_LOSSES`（不再发生也报红）。日期逐字比对。**w:date 按 Word 惯例是作者本地时间、后缀 Z 无意义**（真 UTC 在 Word 365 的 `w16du:dateUtc`，MS-DOCX 2.12.2.1），引擎新修订同样写本地时间——这是对的，**不要改成写 UTC**，否则 Word 里显示偏一个时区差；测试断言新修订 w:date＝本地挂钟。已知损失（r11）：引擎导入时丢掉 `w16du:dateUtc`、新修订也不写（`KNOWN_LOSSES`）。不含内容的 w:del/w:ins（只有空 w:r）引擎丢弃，Word 里本就看不见，不算损失。后端对应：`DocxRevisionRoundTripTest`（脱敏/复敏）。
+引擎瘦身或换引擎前后必须保持绿：`npm run test:lowa-revision-roundtrip`（CI job「LOWA revision round-trip (real engine)」，TZ=Asia/Shanghai）把 12 份带修订的 docx（含 4 份压力夹具：嵌套/合并单元格、脚注尾注、页眉页脚 PAGE 域、多级编号中英数字，`fixtures/contracts/gen-revision-stress.py`）原样打开再导出，逐条比对 w:ins/w:del/移动/w:rPrChange/w:pPrChange 的类型、作者、文字、顺序与日期，以及批注和「全部接受/全部拒绝」后的正文；页眉/页脚（按引用类型命名，如 `footer:first`，部件改号不算损失）、脚注、尾注各自成一个 story 同样比对，并比对各 story 的域名（PAGE 等）；比对规则在 `tests/lowa-e2e/_revision-structure.mjs`，它自己的单测在 `tests/lowa-unit/revision-structure.test.mjs`。已知损失写进测试里的 `KNOWN_LOSSES`（不再发生也报红）。日期逐字比对。**w:date 按 Word 惯例是作者本地时间、后缀 Z 无意义**（真 UTC 在 Word 365 的 `w16du:dateUtc`，MS-DOCX 2.12.2.1），引擎新修订同样写本地时间——这是对的，**不要改成写 UTC**，否则 Word 里显示偏一个时区差；测试断言新修订 w:date＝本地挂钟。已知损失（r11）：引擎导入时丢掉 `w16du:dateUtc`、新修订也不写（`KNOWN_LOSSES`）。不含内容的 w:del/w:ins（只有空 w:r）引擎丢弃，Word 里本就看不见，不算损失。后端对应：`DocxRevisionRoundTripTest`（脱敏/复敏）。
 
 ## 自动补全开关（dev-board#1226）
 
