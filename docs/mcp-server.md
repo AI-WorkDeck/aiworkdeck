@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Use AI WorkDeck from Claude Code, Cursor and other MCP clients
+# Use AI WorkDeck from Claude Code, Cursor, Windsurf, Zed, Cline and other MCP clients
 
 AI WorkDeck runs a local [MCP](https://modelcontextprotocol.io) server. When you turn it on, an agent on your own
 computer (Claude Code, Cursor, Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
@@ -34,6 +34,29 @@ claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "A
 ```
 
 **Codex** (`~/.codex/config.toml`, also in the panel).
+
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`; the "Open MCP config file" action in Cascade opens the file your
+build reads, `~/.config/devin/mcp_config.json` on newer builds). Windsurf calls the URL field `serverUrl`; click
+Refresh in the Cascade panel after saving:
+
+```json
+{ "mcpServers": { "aiworkdeck": { "serverUrl": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
+
+**Zed** (`~/.config/zed/settings.json`, or Settings → AI → MCP Servers → Add Remote Server). Zed uses the key
+`context_servers`; keep the `Authorization` header, otherwise Zed starts an OAuth flow that this server does not offer:
+
+```json
+{ "context_servers": { "aiworkdeck": { "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
+
+**Cline** (`cline_mcp_settings.json`: Cline panel → MCP Servers → Configure → Configure MCP Servers; the CLI keeps it at
+`~/.cline/data/settings/cline_mcp_settings.json`). Set `type` explicitly, because Cline defaults to the legacy SSE
+transport:
+
+```json
+{ "mcpServers": { "aiworkdeck": { "type": "streamableHttp", "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
 
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you

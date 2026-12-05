@@ -88,7 +88,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
 ```
 
-同时开箱支持 Cursor、Codex 与仅支持 stdio 的客户端（如 Claude Desktop，应用内已自带零依赖 stdio 桥接器）。你接受提案后，修改会以原生字符级修订（`w:ins` / `w:del`）落入文档，并署名来源客户端（例如 `Claude Code · MCP`）。完整配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
+同时开箱支持 Cursor、Windsurf、Zed、Cline、Codex 与仅支持 stdio 的客户端（如 Claude Desktop，应用内已自带零依赖 stdio 桥接器）。你接受提案后，修改会以原生字符级修订（`w:ins` / `w:del`）落入文档，并署名来源客户端（例如 `Claude Code · MCP`）。完整配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
 
 ## 视频教程
 
