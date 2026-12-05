@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import JSZip from 'jszip'
 import path from 'node:path'
 import { fixture as layeredFixture, adjacentDeletions } from './_revision-fixture.mjs'
+import { nestedTables, footnotesEndnotes, headersFooters, numberedClauses } from './_revision-stress-fixtures.mjs'
 import { docxRevisionStructure, diffRevisionStructures } from './_revision-structure.mjs'
 import { here, preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
@@ -28,6 +29,13 @@ const FIXTURES = {
   'layered deletion over insertion': async () => Uint8Array.from(await layeredFixture(true)),
   'adjacent deletions by two authors': async () => Uint8Array.from(await adjacentDeletions()),
   'Word 365 w16du:dateUtc': wordDateUtcFixture,
+  // Stress fixtures (issue #1937): shapes the base set misses. The structure
+  // reader also compares footnote/endnote/header/footer parts, so a revision
+  // lost outside document.xml fails here too.
+  'stress: nested tables + merged cells': async () => Uint8Array.from(await nestedTables()),
+  'stress: footnotes + endnotes': async () => Uint8Array.from(await footnotesEndnotes()),
+  'stress: headers + footers + PAGE field': async () => Uint8Array.from(await headersFooters()),
+  'stress: multi-level numbered clauses (CJK/Latin/numbers)': async () => Uint8Array.from(await numberedClauses()),
 }
 
 // A Word 365 file: w:date is the author's local time (UTC+8 here), w16du:dateUtc the true instant.
@@ -49,8 +57,40 @@ const KNOWN_LOSSES = {
     'dateUtc of ins by Synthetic Editor "百分之二十"',
     'dateUtc of ins by Synthetic Editor "新增：争议解决前双方应先行友好协商不少于十五个工作日。"',
   ],
+  // The engine drops the row-insertion mark (w:ins inside w:trPr) on import
+  // (found 2026-12-05, issue #1937): the row's cell text survives as ordinary
+  // text, so accept-all parity holds, but a reject-all in Word would no
+  // longer remove the row. Cell-level revisions in nested/merged cells all
+  // survive. Evidence: ROUNDTRIP_DUMP of this fixture shows 6 records after
+  // export, the missing one being the trPr mark.
+  'stress: nested tables + merged cells': [
+    'revision count 7 -> 6',
+    'lost ins/row by 丙审阅人 ""',
+  ],
+  // A footnote whose ENTIRE content is one insertion comes back flattened:
+  // the text survives as plain text but the w:ins wrapper is gone (found
+  // 2026-12-05, issue #1937; the exported word/footnotes.xml keeps footnote
+  // id 2 with its text and no w:ins). Reject-all therefore keeps text it
+  // should remove. Partial revisions inside a footnote survive untouched.
+  'stress: footnotes + endnotes': [
+    'word/footnotes.xml: revision count 3 -> 2',
+    'word/footnotes.xml: lost ins by 乙审阅人 "第二条脚注整条插入"',
+    'word/footnotes.xml: reject-all text differs',
+  ],
+  // The PAGE field survives as a complex field (fldChar/instrText), but the
+  // engine re-evaluates it on export with no page rendered, so the cached
+  // result digit changes 1 -> 0 (found 2026-12-05, issue #1937; exported
+  // footer shows <w:instrText> PAGE </w:instrText> with result "0"). Word
+  // re-evaluates the field on open, so readers see the right number; only
+  // the cached result text differs, in both accept-all and reject-all views.
+  'stress: headers + footers + PAGE field': [
+    'footer(default): accept-all text differs',
+    'footer(default): reject-all text differs',
+  ],
 }
-const knownMatch = (line, known) => known.some((k) => line.startsWith(k + ':'))
+// A known loss matches either the whole line (e.g. a part-prefixed "lost ..."
+// line) or a prefix followed by the ": before -> after" detail separator.
+const knownMatch = (line, known) => known.some((k) => line === k || line.startsWith(k + ':'))
 
 preflight()
 const server = await startServer({})
@@ -75,7 +115,7 @@ try {
     const { losses } = diffRevisionStructures(before, after)
     const known = KNOWN_LOSSES[name] || []
     const unexpected = losses.filter((l) => !knownMatch(l, known))
-    const fixed = known.filter((k) => !losses.some((l) => l.startsWith(k + ':')))
+    const fixed = known.filter((k) => !losses.some((l) => knownMatch(l, [k])))
     const summary = `${before.records.length} revisions, ${before.comments.length} comments`
     if (unexpected.length || fixed.length) {
       failed++
