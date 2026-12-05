@@ -88,6 +88,14 @@
 
 ## 开始使用
 
+<strong>5 分钟本地演示（无需账号、无需模型 Key）。</strong>一条命令起一个带虚构案件的工作台：接受 / 拒绝 AI 修订、点引用跳到原文、对两个版本做 Git 合并。只需要 Docker（[操作步骤与截图](docs/demo.md)，英文）：
+
+```bash
+docker compose -f demo/compose.yml up --build    # 然后打开 http://localhost:8080
+```
+
+没有 Docker？`./demo/run.sh` 用本机 JDK 21、Maven 和 Node 20+ 跑同样的演示。
+
 - <strong>直接用：</strong>[下载桌面版](https://www.aiworkdeck.com/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://www.aiworkdeck.com/web?lang=zh) · [官网](https://www.aiworkdeck.com/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。

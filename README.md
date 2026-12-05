@@ -88,6 +88,14 @@ Two minutes, one task — 19 short episodes on the [website](https://www.aiworkd
 
 ## Try it
 
+**5-minute demo (no account, no model key).** One command starts the workbench with a fictional case: an AI redline you accept or reject, a citation that jumps to the source passage, and a Git merge of two versions of a contract. Needs only Docker ([walkthrough and screenshots](docs/demo.md)):
+
+```bash
+docker compose -f demo/compose.yml up --build    # then open http://localhost:8080
+```
+
+No Docker? `./demo/run.sh` does the same with JDK 21, Maven and Node 20+.
+
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://www.aiworkdeck.com/web?lang=en) · [website](https://www.aiworkdeck.com/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
 - **Drive it from your coding agent:** turn on the local MCP server and let Claude Code, Cursor or any MCP client read your projects and propose Word edits that you review as tracked changes. See [MCP server quickstart](docs/mcp-server.md).

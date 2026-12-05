@@ -1,0 +1,67 @@
+{
+  "lang": "en",
+  "project": "Demo matter: equipment supply dispute (AI WorkDeck 5-minute demo)",
+  "files": {
+    "contract": "01-Supply-Agreement.docx",
+    "amendment": "02-Amendment-No-1.docx",
+    "receipt": "03-Delivery-Receipt.docx",
+    "correspondence": "04-Correspondence.docx",
+    "redline": "01-Supply-Agreement-AI-redline.docx",
+    "report": "AI-Breach-Risk-Report.docx",
+    "contractMain": "01-Supply-Agreement-main-line.docx",
+    "contractDraft": "01-Supply-Agreement-alt-draft.docx"
+  },
+  "links": [
+    {
+      "linkKey": "EVID_DEMO_DELAY",
+      "anchorText": "Seller delivered 18 days late",
+      "sectionPath": "1",
+      "sectionTitle": "Seller's breach",
+      "targets": [
+        {
+          "file": "receipt",
+          "quote": "Date received: April 18, 2026",
+          "note": "Actual delivery date"
+        },
+        {
+          "file": "amendment",
+          "quote": "no later than March 31, 2026",
+          "note": "Amended deadline"
+        }
+      ]
+    },
+    {
+      "linkKey": "EVID_DEMO_ADMIT",
+      "anchorText": "Seller admitted the delay",
+      "sectionPath": "1",
+      "sectionTitle": "Seller's breach",
+      "targets": [
+        {
+          "file": "correspondence",
+          "quote": "we apologize for the delay",
+          "note": "2026-04-10 16:22 email"
+        }
+      ]
+    },
+    {
+      "linkKey": "EVID_DEMO_PENALTY",
+      "anchorText": "Late-delivery damages at 0.05% per day",
+      "sectionPath": "2",
+      "sectionTitle": "Liquidated damages",
+      "targets": [
+        {
+          "file": "contract",
+          "quote": "0.05% of the total price for each day of delay",
+          "note": "Section 8.2 (not 8.1)"
+        }
+      ]
+    }
+  ],
+  "receiptQuote": "Date received: April 18, 2026",
+  "draftName": "Alternative draft: new deadline and damages",
+  "titles": {
+    "base": "Initial materials: 4 case documents + AI redline + AI report",
+    "draft": "Alternative draft: deadline April 10, damages 0.08% per day",
+    "main": "Main line: deadline March 31 per Amendment No. 1"
+  }
+}

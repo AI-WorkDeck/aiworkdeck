@@ -1,0 +1,8 @@
+{
+  "name": "awd-demo-smoke",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Headless Playwright smoke test for the 5-minute demo (see docs/demo.md)",
+  "scripts": { "smoke": "node smoke.mjs" },
+  "devDependencies": { "playwright": "1.56.0" }
+}
