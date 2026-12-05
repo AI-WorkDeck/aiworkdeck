@@ -37,6 +37,9 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
   （驱动时间轴大师分段管线：--workdir 状态目录 + --stage 阶段白名单，
   render 阶段代建输出目录并收产物清单，mark 支持 --emphasis-source）。
 - `litviz/tests/test_cli.py` — 契约测试（含时间轴管线端到端）+ 连带跑上游两套回归。
+- 时间轴材料进管线前去掉待处理修订标记（`DocxPendingRevisionText.stripMarkers`），`pick.name_of` 去「01-」序号与原扩展名、上限 24 字；
+  模型把指引照抄进 `<question>`（含 `stage=` 等）时，面板改显该步 `litigation_timeline_step` 输出里给用户的清单（dev-board#1965）。
+  管线各轮提示仍只有中文，英文界面下的多语种化尚未做。
 
 **后端**
 - `service/ai/LitigationVisualService.java` — 进程边界：定位 Python 与 litviz 目录、

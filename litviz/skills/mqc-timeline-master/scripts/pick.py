@@ -98,13 +98,16 @@ def dates_in(s, month_precision=True):
 
 
 def name_of(path, sentences, used):
-    """给一份材料起个短名（不超十字）。
+    """给一份材料起个短名（不超二十四字）。
 
     有原名就用原名（去掉扩展名与编号前缀）；同名的加编号，不硬凑不同的名字 ——
     二十份格式一样的催款函，编号加时间加首句比编出二十个名字有用。
+    宿主把材料写成「01-原名.docx.txt」：序号前缀与原扩展名都要去掉，
+    十字上限会把英文名截成「01-Untitle」，几份同名副本无从分辨（dev-board#1965）。
     """
     base = os.path.splitext(os.path.basename(path))[0]
-    base = re.sub(r"^材料[一二三四五六七八九十\d]+[-_]?", "", base)[:10]
+    base = re.sub(r"^(?:材料[一二三四五六七八九十\d]+|\d+)[-_]?", "", base)
+    base = re.sub(r"\.(?:docx?|pdf|txt|rtf|odt|md|xlsx?|pptx?|wps)$", "", base, flags=re.I)[:24].strip()
     if not base:
         base = (sentences[0][:10] if sentences else "未命名")
     n = used.get(base, 0) + 1
