@@ -35,6 +35,37 @@ claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "A
 
 **Codex** (`~/.codex/config.toml`, also in the panel).
 
+**Windsurf** (`~/.codeium/windsurf/mcp_config.json`; current Devin Desktop builds use `~/.config/devin/mcp_config.json`).
+Windsurf speaks HTTP, so no bridge is needed:
+
+```json
+{ "mcpServers": { "aiworkdeck": { "serverUrl": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
+
+**Zed** (`~/.config/zed/settings.json`). Zed also speaks HTTP, under `context_servers`:
+
+```json
+{ "context_servers": { "aiworkdeck": { "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
+
+Zed sends `clientInfo.name: "Zed"`, so its proposals are signed `Zed · MCP`. A stdio entry pointing at the bridge
+(below) works too; use the flat `"command"` / `"args"` / `"env"` form — the older nested `command.path` object
+form is rejected by current Zed.
+
+**Cline** (VS Code extension): in the Cline panel choose **MCP Servers → Configure MCP Servers** and add the
+bridge as a stdio server. The settings file lives in the extension's own storage, not in your workspace, so open
+it from the panel rather than creating one:
+
+```json
+{ "mcpServers": { "aiworkdeck": { "command": "node", "args": ["/path/to/aiworkdeck/tools/mcp-stdio-bridge/bridge.mjs"], "env": { "AWD_MCP_TOKEN": "awdm_...", "AWD_MCP_URL": "http://127.0.0.1:5269/mcp" } } } }
+```
+
+Cline sends `clientInfo.name: "Cline"`, so its proposals are signed `Cline · MCP`. It can also connect without
+the bridge as a remote server (`"url"`, `"headers"`, and `"type": "streamableHttp"`).
+
+**Continue**: add an `mcpServers` entry in `~/.continue/config.yaml` that runs the bridge the same way; Continue
+signs its proposals `continue-client · MCP`.
+
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
 do not need Node.js or a source checkout:
@@ -83,6 +114,17 @@ Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by
 Files with pending proposals show a badge in the file tree. Open the file: the bar above the editor lists each
 proposal with its source and edits. **Accept** applies the edits as tracked changes (all or nothing; a stale proposal
 is not applied), **Reject** deletes the proposal.
+
+## 5. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| Client reports the server is unreachable (bridge error `-32000`) | AI WorkDeck is not running, or the MCP service is off: **Settings → MCP → Turn on**. |
+| `Token rejected` (`-32001`) | The token was rotated or pasted wrong. Turning the service on again issues a new token; copy that one. |
+| `The MCP server is off` (`-32002`) | Wrong port or URL; copy the exact URL from the panel. |
+| Bridge exits at once with `set AWD_MCP_TOKEN` | The `env` block is missing from the client config (stdio clients). |
+| `AWD_MCP_URL must be a loopback http URL` | The bridge only forwards to loopback `http://` URLs, by design; it refuses https and LAN addresses. |
+| Proposals are signed `mcp-stdio-bridge · MCP` | The client sent no `clientInfo.name` in `initialize`, so the bridge cannot attribute it. Use a client build that sends one. |
 
 ## Security notes
 
