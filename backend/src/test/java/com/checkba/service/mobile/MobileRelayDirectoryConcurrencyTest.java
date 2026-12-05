@@ -105,6 +105,53 @@ class MobileRelayDirectoryConcurrencyTest {
         assertEquals(30, dirRepository.findByUserIdAndDeviceId(userId, device).size());
     }
 
+    /**
+     * dev-board#1898 follow-up (0.92.1, Beijing): the desktop's first contact sends GET /inbox and PUT /projects
+     * (plus the doorbell stream) at once; each touches the heartbeat row. Two find-then-insert transactions both saw
+     * "no row" and both inserted → duplicate key on (user_id, device_id), logged at ERROR before touchDevice's retry
+     * absorbed it. Fresh device every round, real threads and transactions; no insert may collide.
+     */
+    @Test
+    void concurrentFirstHeartbeatsForANewDeviceNeverCollide() throws Exception {
+        MobileRelayStoreService service = new MobileRelayStoreService(dirRepository, inboxRepository,
+                deviceStateRepository, new MobileRelayLocalBlobStore(blobRoot.toString()), transferRequestRepository);
+        service.self = service;
+        ReflectionTestUtils.setField(service, "cloudUsers", users);
+        Long userId = newUser();
+        TransactionTemplate tx = new TransactionTemplate(transactions);
+        int threads = 6, rounds = 15;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Throwable> failures = new CopyOnWriteArrayList<>();
+        List<String> devices = new ArrayList<>();
+        try {
+            for (int round = 0; round < rounds; round++) {
+                String device = UUID.randomUUID().toString();
+                devices.add(device);
+                CyclicBarrier start = new CyclicBarrier(threads);
+                List<Future<?>> calls = new ArrayList<>();
+                for (int t = 0; t < threads; t++) {
+                    calls.add(pool.submit(() -> {
+                        try {
+                            start.await(10, TimeUnit.SECONDS);
+                            tx.executeWithoutResult(s -> service.touchDeviceTx(userId, device, "Mac"));
+                        } catch (Throwable e) {
+                            failures.add(e);
+                        }
+                        return null;
+                    }));
+                }
+                for (Future<?> call : calls) call.get(60, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assertTrue(failures.isEmpty(), () -> failures.size() + " concurrent first heartbeats collided, first: " + failures.get(0));
+        for (String device : devices) {
+            assertTrue(deviceStateRepository.findByUserIdAndDeviceId(userId, device).isPresent());
+        }
+        assertEquals(rounds, deviceStateRepository.findByUserId(userId).size(), "one row per device");
+    }
+
     private Long newUser() {
         User row = new User();
         row.setUsername("mobile-dir-race-" + UUID.randomUUID());
