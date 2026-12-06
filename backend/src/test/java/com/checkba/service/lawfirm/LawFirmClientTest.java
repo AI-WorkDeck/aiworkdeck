@@ -5,6 +5,7 @@ package com.checkba.service.lawfirm;
 
 import com.checkba.model.entity.ImConversation;
 import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectProfileField;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.model.entity.User;
 import com.checkba.model.entity.UserActivityLog;
@@ -13,6 +14,7 @@ import com.checkba.model.entity.lawfirm.LawFirmCollection;
 import com.checkba.model.entity.lawfirm.LawFirmInvoice;
 import com.checkba.model.entity.lawfirm.LawFirmMatterIntake;
 import com.checkba.repository.ImConversationRepository;
+import com.checkba.repository.ProjectProfileFieldRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.repository.UserActivityLogRepository;
@@ -74,6 +76,7 @@ class LawFirmClientTest {
     @Autowired private UserActivityLogRepository activity;
     @Autowired private ImConversationRepository conversations;
     @Autowired private ProjectTaskRepository tasks;
+    @Autowired private ProjectProfileFieldRepository profileFields;
 
     @MockBean private PluginService pluginService;
     @MockBean private LawFirmAccessPolicy accessPolicy;
@@ -303,6 +306,48 @@ class LawFirmClientTest {
         assertEquals(270_000L, row.get("collectedCents"));
         assertEquals(200_000L, row.get("collectedThisYearCents"), "去年到账不计入今年");
         assertEquals(230_000L, row.get("arCents"));
+    }
+
+    private void profile(Long projectId, String key, String value) {
+        ProjectProfileField f = new ProjectProfileField();
+        f.setProjectId(projectId);
+        f.setFieldKey(key);
+        f.setFieldValue(value);
+        f.setSource("user");
+        f.setUid(UUID.randomUUID().toString());
+        profileFields.saveAndFlush(f);
+    }
+
+    @Test
+    @DisplayName("dev-board#1924：只在项目概览里填了客户/对方的普通项目也参与利冲——对抗本所客户不得返回绿色")
+    void conflictCheckReadsProjectOverviewClientAndCounterparty() {
+        Project p = new Project();
+        p.setName("合成争议案件");
+        p.setProjectType("GENERAL");
+        p.setListedCompanyName(""); // 普通项目建档时旧尽调字段为空串（ProjectService.createProject）
+        p.setTargetCompanyName("");
+        p.setUserId(partner.getId());
+        p = projects.saveAndFlush(p);
+        profile(p.getId(), "client", "Fictional Example Tech Co., Ltd.");
+        profile(p.getId(), "counterparty", "深圳测试科技有限公司");
+
+        // 新案对方是本所在办项目的客户
+        Map<String, Object> against = run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "Another Fictional Buyer Ltd.", "counterpartyName", "Fictional Example Tech Co., Ltd."));
+        assertNotEquals("GREEN", against.get("riskLevel"));
+        LawFirmConflictEngine.ConflictHit hit = ((List<LawFirmConflictEngine.ConflictHit>) against.get("hits")).get(0);
+        assertEquals(p.getId(), hit.getMatchedProjectId());
+        assertEquals("Fictional Example Tech Co., Ltd.", hit.getMatchedPartyName());
+
+        // 双方互换：替对方起诉本所客户
+        Map<String, Object> reversed = run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "深圳测试科技有限公司", "counterpartyName", "Fictional Example Tech Co., Ltd."));
+        assertEquals("RED", reversed.get("riskLevel"));
+        assertEquals("R1_DIRECT_ADVERSARY", reversed.get("primaryRuleCode"));
+
+        // 毫不相干的双方仍是绿色
+        assertEquals("GREEN", run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成无关甲有限公司", "counterpartyName", "合成无关乙有限公司")).get("riskLevel"));
     }
 
     @Test
