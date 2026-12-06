@@ -508,7 +508,8 @@ export default {
   cpClearAllFailed: 'Failed to clear',
   cpPauseCapture: 'Pause Recording',
   cpCaptureNote: 'While on, anything you copy in any app is recorded',
-  cpCapturePausedNote: 'Paused: copied content is not recorded',
+  cpCapturePausedNote: "Off: nothing you copy is recorded. When on, anything you copy in any app is recorded on this computer, including passwords and codes",
+  cpStartCapture: "Start Recording",
 
   // variable-library.vue
   vlUnnamedProject: 'Untitled Project',

@@ -391,3 +391,26 @@ test('paused clipboard capture (from prefs) starts no poller and emits nothing',
   context.emit('secret', 'renderer')
   assert.deepStrictEqual(sent, [])
 })
+
+// QA patrol 2026-12-05 (dev-board#1979): system-wide capture is opt-in. No stored choice = off.
+for (const [stored, expectRunning] of [[undefined, false], [true, false], [false, true]]) {
+  test(`clipboard capture with stored pref ${stored} ${expectRunning ? 'starts' : 'stays off'}`, () => {
+    const fs = require('node:fs')
+    const vm = require('node:vm')
+    const source = fs.readFileSync(require.resolve('../main/main.js'), 'utf8')
+    const watcher = source.slice(source.indexOf('function startClipboardWatcher('), source.indexOf('function attachCopyListener('))
+    let intervals = 0
+    const context = {
+      clipboardWatchTimer: null, clipboardPrimed: false, clipboardChangeCounter: null, clipboardCapturePaused: null,
+      CLIPBOARD_PAUSED_PREF: 'clipboardCapturePaused', lastClipboardFingerprint: '',
+      getPrefs: () => ({ get: (k, fallback) => (k === 'clipboardCapturePaused' && stored !== undefined ? stored : fallback) }),
+      startChangeCounter: () => null,
+      setInterval: () => { intervals++; return 1 }, clearInterval: () => {},
+      clipboardPoller: { cancel() {}, tick: async () => true },
+    }
+    vm.runInNewContext(watcher + '; this.start = startClipboardWatcher', context)
+    context.start()
+    assert.strictEqual(intervals, expectRunning ? 1 : 0)
+    assert.strictEqual(context.clipboardCapturePaused, !expectRunning)
+  })
+}

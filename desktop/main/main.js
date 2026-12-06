@@ -281,7 +281,8 @@ let lastClipboardFingerprint = ''
 let clipboardPrimed = false
 // macOS 剪贴板变更序号读取器（dev-board#869，见 clipboard-watch.js）
 let clipboardChangeCounter = null
-// 用户在剪贴板面板里「暂停记录」（dev-board#1713）：持久化在 prefs，启动时不起轮询
+// 用户在剪贴板面板里「暂停记录」（dev-board#1713）：持久化在 prefs，启动时不起轮询。
+// 默认暂停：只有用户点过「开始记录」（存为 false）才采集（dev-board#1979）
 const CLIPBOARD_PAUSED_PREF = 'clipboardCapturePaused'
 // null = 还没读过 prefs（首次 startClipboardWatcher 时读）
 let clipboardCapturePaused = null
@@ -313,7 +314,8 @@ const clipboardPoller = createClipboardPoller({
 
 function startClipboardWatcher() {
   if (clipboardCapturePaused === null) {
-    try { clipboardCapturePaused = getPrefs().get(CLIPBOARD_PAUSED_PREF, false) === true } catch (e) { clipboardCapturePaused = false }
+    // 系统级采集须用户在剪贴板面板里明确开启（dev-board#1979）：没存过选择 = 不记录。
+    try { clipboardCapturePaused = getPrefs().get(CLIPBOARD_PAUSED_PREF, true) !== false } catch (e) { clipboardCapturePaused = true }
   }
   if (clipboardWatchTimer || clipboardCapturePaused) return
   clipboardPrimed = false

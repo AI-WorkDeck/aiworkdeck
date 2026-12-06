@@ -3,10 +3,11 @@
 <template>
   <view class="clip-panel">
     <input class="collection-search" v-model="localQuery" :placeholder="$t('common.search')" :aria-label="$t('common.search')" />
-    <!-- 全部清空 / 暂停记录（dev-board#1713）。暂停只在桌面端出现：网页端没有系统级采集可停 -->
+    <!-- 全部清空 / 暂停记录（dev-board#1713）。暂停只在桌面端出现：网页端没有系统级采集可停。
+         系统级采集默认关闭，按钮写「开始记录」，须用户明确开启（dev-board#1979） -->
     <view class="clip-toolbar">
       <view v-if="capture.supported" class="clip-tool-btn" :class="{ active: capture.paused }" role="switch" :aria-checked="capture.paused ? 'true' : 'false'" @tap="togglePause">
-        <text>{{ $t('panels.cpPauseCapture') }}</text>
+        <text>{{ capture.paused ? $t('panels.cpStartCapture') : $t('panels.cpPauseCapture') }}</text>
       </view>
       <view v-if="items.length && !clearConfirm" class="clip-tool-btn danger" @tap="clearConfirm = true">
         <text>{{ $t('panels.cpClearAll') }}</text>
