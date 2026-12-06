@@ -141,6 +141,23 @@ class CompletionServiceTest {
     }
 
     @Test
+    void personalScopeKeepsOnlyGenericPhrasingAcrossMatters() {
+        // QA patrol 2026-12-02 (dev-board#1970): older clients posted every typed entry to the user scope.
+        var batch = List.of(new LearnEntry("陈丽华", "PERSON"), new LearnEntry("招商银行", "COMPANY"),
+                new LearnEntry("（2026）京01民终23号", "CASE"), new LearnEntry("lihua", "WORD"),
+                new LearnEntry("邮箱lihua.chen@example.com", "PHRASE"), new LearnEntry("住址北京市朝阳区示例路88号", "PHRASE"),
+                new LearnEntry("委托人张晓明与被告李建国签订合同", "PHRASE"), new LearnEntry("开户行招商银行", "PHRASE"),
+                new LearnEntry("双方应当按约履行合同义务", "PHRASE"), new LearnEntry("《中华人民共和国民法典》第五百七十七条", "ARTICLE"));
+        assertEquals(2, service.learn(9L, 1L, new LearnRequest(batch, "user")).learned());
+        ArgumentCaptor<CompletionEntry> saved = ArgumentCaptor.forClass(CompletionEntry.class);
+        verify(entries, times(2)).save(saved.capture());
+        assertEquals(List.of("双方应当按约履行合同义务", "《中华人民共和国民法典》第五百七十七条"),
+                saved.getAllValues().stream().map(CompletionEntry::getText).toList());
+        assertEquals(0, service.learn(9L, 1L, new LearnRequest(List.of(new LearnEntry("陈丽华", "PERSON")), "user")).learned());
+        assertEquals(1, service.learn(9L, 1L, new LearnRequest(List.of(new LearnEntry("陈丽华", "PERSON")), "project")).learned());
+    }
+
+    @Test
     void allSevenKindsAndLengthBoundariesAreSupported() {
         var batch = List.of(new LearnEntry("公司", "COMPANY"), new LearnEntry("张三", "PERSON"), new LearnEntry("《公司法》", "LAW"),
                 new LearnEntry("《公司法》第一条", "ARTICLE"), new LearnEntry("（2026）京01民终23号", "CASE"), new LearnEntry("词语", "WORD"), new LearnEntry("文".repeat(160), "PHRASE"));

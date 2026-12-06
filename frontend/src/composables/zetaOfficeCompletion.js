@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { classifySelectionLookup, resolveSelectionLookupText } from '../utils/selectionLookup.js'
-import { extractCompletionEntries, matchCompletionItems } from '../utils/completionLexicon.js'
+import { crossMatterEntries, extractCompletionEntries, matchCompletionItems } from '../utils/completionLexicon.js'
 import { WRITING_ASSISTANCE_CSS, renderCompletionOption } from './writingAssistancePresentation.js'
 
 // 英文兜底。实际文案由宿主用 t() 生成、随 writing-config 的 labels 下发（教程反馈 48），
@@ -258,7 +258,7 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
       const result = await execute('accept_completion', { token: ctx.token, prefix: item.prefix, text: item.text })
       if (disposed || gen !== generation || session !== config.session || !config.writable) return
       if (!result?.success) { show('notice'); note(t.stale); return }
-      flushLearning(); learn([{ text: item.text, kind: item.kind }], 'user'); learn([{ text: item.text, kind: item.kind }], 'project')
+      flushLearning(); learn(crossMatterEntries([{ text: item.text, kind: item.kind }], item.text), 'user'); learn([{ text: item.text, kind: item.kind }], 'project')
       if (config.hints && (item.entityId || item.hasDetail) && ['COMPANY', 'LAW', 'ARTICLE', 'CASE'].includes(item.kind)) showRelated(item, result.token)
     } catch { if (!disposed && gen === generation) { show('notice'); note(t.error) } }
     finally { if (accepting === gen) accepting = false; if (!disposed && gen === generation) focus() }
@@ -368,7 +368,8 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
     const text = ownText; ownText = ''
     if (!text || !config.learning) return
     const entries = extractCompletionEntries(text)
-    learn(entries, 'project'); learn(entries, 'user')
+    // 个人词库跨事项共享，只收通用表述（dev-board#1970）。
+    learn(entries, 'project'); learn(crossMatterEntries(entries, text), 'user')
   }
   const semanticPanelOpen = () => queryRoot.querySelector('.awd-semantic-sheet')?.hidden === false
   async function automaticSuggestion() {

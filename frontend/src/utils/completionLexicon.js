@@ -16,7 +16,7 @@ const LAW_ARTICLE_RE = /《[^》\r\n]{2,80}》(?:第[零〇一二三四五六七
 const CASE_NUMBER_RE = /[（(]\d{4}[）)][\p{Script=Han}A-Za-z0-9]{2,30}号/gu
 const NARRATIVE_PERSON_RE = /(?:记载|载明|股东|出资人)\s*(?:为|是)?\s*[：:]?\s*([\p{Script=Han}]{2,4}?)(?=(?:实际|已经|已)?(?:持股|出资|认缴|实缴))/gu
 const NON_PERSON = /(?:公司|集团|企业|银行|法院|政府|中心|机构|股东)$|^(?:出资人|自然人|法人|均已|均|已经|应当|依法|尚未|全部|分别|实际)$/u
-const PERSON_RE = /(?:法定代表人|原告|被告|姓名|联系人)\s*(?:为|是)?\s*[：:]?\s*([\p{Script=Han}·]{2,8}?)(?=\s|[，,。；;、]|与|和|及|$)/gu
+const PERSON_RE = /(?:法定代表人|原告|被告|姓名|联系人|当事人|委托人|被申请人|申请人|第三人|代理人)\s*(?:为|是)?\s*[：:]?\s*([\p{Script=Han}·]{2,8}?)(?=\s|[，,。；;、]|与|和|及|$)/gu
 
 function isSafeEntry(text) {
   return text.length >= 2 && text.length <= 160 && !SENSITIVE_NUMBER.test(text)
@@ -36,6 +36,25 @@ function resolveSegmenter(segmenter) {
   if (segmenter) return segmenter
   if (typeof Intl?.Segmenter !== 'function') return null
   return new Intl.Segmenter('zh-CN', { granularity: 'word' })
+}
+
+// 个人（跨事项）词库只收通用表述（dev-board#1970）：律师在不同客户的事项之间切换，
+// 一个客户的姓名、联系方式、地址、开户行与案情句子不能出现在另一个事项的补全里。
+// 机构/人名/案号只留在项目范围；分词得到的单词也不收（没标注的人名会被切成「建国」「晓明」这类碎片）；
+// 短语再排除带数字、邮箱/网址、身份与联系方式字段，以及与本段识别出的人名、机构、邮箱重叠的。
+// 没有任何上下文标注的人名仍可能留在短语里，规则不保证穷尽。
+const CROSS_MATTER_KINDS = new Set(['LAW', 'ARTICLE', 'PHRASE'])
+const CONTACT_RE = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?:\/\/\S+|www\.\S+/giu
+const IDENTIFYING_CUE = /\d|[@＠]|邮箱|电话|手机|住址|地址|住所|开户|账号|账户|卡号|身份证|证件|联系人|当事人|委托人|原告|被告|申请人|第三人|代理人|法定代表人|姓名/u
+
+export function crossMatterEntries(entries, sourceText = '') {
+  const spans = [
+    ...entries.filter((entry) => ['PERSON', 'COMPANY', 'CASE'].includes(entry.kind)).map((entry) => entry.text),
+    ...(typeof sourceText === 'string' ? sourceText.match(CONTACT_RE) || [] : []),
+  ].filter(Boolean)
+  return entries.filter((entry) => CROSS_MATTER_KINDS.has(entry.kind)
+    && (['LAW', 'ARTICLE'].includes(entry.kind) || !IDENTIFYING_CUE.test(entry.text))
+    && !spans.some((span) => span.includes(entry.text) || entry.text.includes(span)))
 }
 
 export function extractCompletionEntries(text, { segmenter, limit = MAX_ENTRIES } = {}) {

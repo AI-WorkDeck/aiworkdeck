@@ -14,7 +14,7 @@ dev-board#181（后端部分）+ #182 + #541（DOC 第四类实体）。
 
 ### 本地写作词库与选区查询（dev-board#538）
 
-`CompletionController` / `service/completion/CompletionService` 提供 `/api/projects/{pid}/completion`：GET 合并有界项目实体、项目/个人变量和学习记录；`/learn` 按 project/user 分域滚动收集，`/entries/{id}` 与 `/learned?scope=` 管理学习数据。`CompletionEntry` 的 scope_key + text 唯一，Project/User 行锁序列化计数与淘汰；全路径校验项目及个人归属。词库列表不加载历史检索大正文。
+`CompletionController` / `service/completion/CompletionService` 提供 `/api/projects/{pid}/completion`：GET 合并有界项目实体、项目/个人变量和学习记录；`/learn` 按 project/user 分域滚动收集，`/entries/{id}` 与 `/learned?scope=` 管理学习数据。`CompletionEntry` 的 scope_key + text 唯一，Project/User 行锁序列化计数与淘汰；全路径校验项目及个人归属。词库列表不加载历史检索大正文。**个人（user）范围跨事项共享，只收法规/条款与通用短语**（dev-board#1970）：前端 `crossMatterEntries` 与后端 `CompletionService.crossMatter` 同一口径，排除人名/机构/案号/分词单词，以及带数字、邮箱网址、身份与联系方式字段或与本段识别实体重叠的短语；这些仍进项目范围。无标注的人名仍可能留在短语里。升级前已写入个人范围的旧条目未清理。
 
 词库生命周期同样按 scope_key 收口：`ProjectService.deleteProject` 在 Project 父行锁内只删 `p:<projectId>`；`AccountDeletionService.deleteAccount` 在官网账户传导成功后取得 User 父行锁，只删 `u:<userId>`。两把锁与学习相同，避免删除和异步学习交错留下孤儿；官网传导失败时不进入本地清理（aiworkdeck#791）。
 
