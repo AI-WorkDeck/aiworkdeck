@@ -50,7 +50,7 @@ public class DeadlineTools implements AgentToolComponent {
     }
 
     enum Unit {
-        DAY("日", "day(s)"), MONTH("个月", "month(s)"), YEAR("年", "year(s)");
+        DAY("日", "day(s)"), WORKDAY("个工作日", "working day(s)"), MONTH("个月", "month(s)"), YEAR("年", "year(s)");
         final String zh;
         final String en;
 
@@ -118,7 +118,8 @@ public class DeadlineTools implements AgentToolComponent {
             + "不用于：计算两个日期相差多少天、违约金利息金额（用 run_python）。\n"
             + "起算当日不计入；按月、年的取对应日，无对应日取月末；最后一日遇周末或法定节假日顺延到下一个工作日（调休上班日算工作日）。"
             + "kind 的期间只是常见默认值，回执会标待核实，以判决书、通知书或法律规定为准；"
-            + "已知确切期间时直接传 amount+unit（覆盖 kind）。startDate 是送达日、知道或应当知道之日等起算事件当日。")
+            + "已知确切期间时直接传 amount+unit（覆盖 kind）。startDate 是送达日、知道或应当知道之日等起算事件当日。"
+            + "起算事件日期不明时不要代入别的日期，先 ask_user。")
     @ToolMeta(displayName = "计算法定期限", category = "task", access = ToolMeta.Access.READ)
     public String deadline_compute(
             @P("起算事件发生的日期 yyyy-MM-dd（如判决书送达日）；该日本身不计入期间") String startDate,
@@ -126,7 +127,8 @@ public class DeadlineTools implements AgentToolComponent {
                     + "evidence 举证期限15日 / retrial 申请再审6个月 / limitation 诉讼时效3年；也可写中文名如「上诉期」「诉讼时效」。"
                     + "「上诉期」默认按判决15日，用户说裁定时用 appeal_ruling", required = false) String kind,
             @P(value = "期间长度的数量（正整数）；与 unit 同时给出时覆盖 kind", required = false) Integer amount,
-            @P(value = "期间单位：DAY 日 / MONTH 月 / YEAR 年", required = false) String unit) {
+            @P(value = "期间单位：DAY 日 / WORKDAY 工作日 / MONTH 月 / YEAR 年", required = false) String unit,
+            String conversationId) {
         log.info("Tool: deadline_compute startDate={} kind={} amount={} unit={}", startDate, kind, amount, unit);
         LocalDate start;
         try {
@@ -157,7 +159,7 @@ public class DeadlineTools implements AgentToolComponent {
             try {
                 u = Unit.valueOf(unit.trim().toUpperCase(java.util.Locale.ROOT));
             } catch (IllegalArgumentException e) {
-                return "Error: " + LangText.of("unit 须为 DAY / MONTH / YEAR。", "unit must be DAY / MONTH / YEAR.");
+                return "Error: " + LangText.of("unit 须为 DAY / WORKDAY / MONTH / YEAR。", "unit must be DAY / WORKDAY / MONTH / YEAR.");
             }
             n = amount;
             if (n <= 0 || n > 200) {
@@ -170,18 +172,23 @@ public class DeadlineTools implements AgentToolComponent {
             return "Error: " + LangText.of("请给出 kind，或同时给出 amount 与 unit。例如 kind=appeal_judgment，或 amount=15 unit=DAY。",
                     "Give kind, or both amount and unit. E.g. kind=appeal_judgment, or amount=15 unit=DAY.");
         }
-        return compute(start, n, u, explicit ? null : preset);
+        return compute(start, n, u, explicit ? null : preset, conversationId);
     }
 
     static String compute(LocalDate start, int n, Unit u, Preset preset) {
+        return compute(start, n, u, preset, null);
+    }
+
+    static String compute(LocalDate start, int n, Unit u, Preset preset, String conversationId) {
+        Set<Integer> missingYears = new TreeSet<>();
         LocalDate raw = switch (u) {
             case DAY -> start.plusDays(n);
+            case WORKDAY -> plusWorkdays(start, n, missingYears);
             case MONTH -> start.plusMonths(n);
             case YEAR -> start.plusYears(n);
         };
-        boolean clamped = u != Unit.DAY && raw.getDayOfMonth() != start.getDayOfMonth();
+        boolean clamped = (u == Unit.MONTH || u == Unit.YEAR) && raw.getDayOfMonth() != start.getDayOfMonth();
 
-        Set<Integer> missingYears = new TreeSet<>();
         List<String> skipped = new ArrayList<>();
         LocalDate end = raw;
         String firstReason = null;
@@ -197,6 +204,8 @@ public class DeadlineTools implements AgentToolComponent {
             end = end.plusDays(1);
         }
 
+        // 登记真正算出的到期日：task_create(dateBasis=COMPUTED) 只认这些（dev-board#1985）
+        ComputedDeadlines.record(conversationId, end);
         StringBuilder sb = new StringBuilder();
         sb.append(LangText.of("到期日：", "Deadline: ")).append(fmt(end)).append('\n');
         sb.append(LangText.of("计算过程：\n", "Steps:\n"));
@@ -250,9 +259,20 @@ public class DeadlineTools implements AgentToolComponent {
                 sb.append("- ").append(note).append('\n');
             }
         }
-        sb.append(LangText.of("如需建提醒，用此到期日调用 task_create（type=DEADLINE）。",
-                "To set a reminder, call task_create (type=DEADLINE) with this date."));
+        sb.append(LangText.of("如需建提醒，用此到期日调用 task_create（type=DEADLINE，dateBasis=COMPUTED）。",
+                "To set a reminder, call task_create (type=DEADLINE, dateBasis=COMPUTED) with this date."));
         return sb.toString();
+    }
+
+    /** 起算日不计入，往后数 n 个工作日（周末、法定节假日不计，调休上班日计入）。 */
+    private static LocalDate plusWorkdays(LocalDate start, int n, Set<Integer> missingYears) {
+        LocalDate d = start;
+        int counted = 0;
+        while (counted < n) {
+            d = d.plusDays(1);
+            if (restReason(d, missingYears) == null) counted++;
+        }
+        return d;
     }
 
     private static String keyOf(Preset p) {

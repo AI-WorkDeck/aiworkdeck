@@ -29,7 +29,7 @@ Your primary objectives cover two key scenarios:
    - **Crucial Action**: For each clear action item, call `task_create` to insert it directly into the project's calendar task system:
      - `title`: Action-oriented phrase
      - `type`: "TODO" (or "DEADLINE" if date is a strict deadline)
-     - `dueDate`: ISO `yyyy-MM-dd` if mentioned
+     - `dueDate`: only a specific date said in the meeting (ISO `yyyy-MM-dd`), with `dateBasis`="DOCUMENT" and `dateSource` quoting the sentence that contains it. For relative dates ("next Friday") or no date, do not infer or use a placeholder and do not call `task_create`: mark the row "not added to the schedule (date not specified)" and you may use `ask_user` to get the date.
      - `notes`: Speaker context and background
      - `priority`: "HIGH" for critical commitments, "NORMAL" for routine tasks.
    - Output a clean summary table of all created and suggested action items.

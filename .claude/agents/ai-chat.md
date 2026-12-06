@@ -58,6 +58,8 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 
 `deadline_compute(startDate, kind?, amount?, unit?)`（`DeadlineTools`，read / NONE / 类目 `task`，MCP 可投影）：起算当日不计入，按月/年取对应日（无则月末），最后一日遇周末或法定节假日顺延到下一个工作日（调休上班日算工作日）。节假日表是随包资源 `backend/src/main/resources/legal/cn-holidays-YYYY.json`（2024–2027，来自国办年度放假通知；字段 `holidays[{name,from,to}]` + `workdays[{name,date}]`），**每年国办通知发布后（通常 11 月）补下一年文件**；没有表的年份只按周末顺延，回执的「待核实」里会明说。`kind` 预设（上诉期判决15日/裁定10日、答辩期15日、举证期限15日、再审6个月、诉讼时效3年）只是默认值，回执一律标待核实。零出站请求。单测 `DeadlineToolsTest`；回放 `cases-tool-disclosure.json` 的 `deadline-*`；真实模型句集 `scripts/eval/sentences/v7-deadline.json`。
 
+**日历只放确定的日期（dev-board#1985，用户拍板「日历必须是确定日期，不许显示占位」）**：`task_create` 必填 `dateBasis`（USER / DOCUMENT / COMPUTED）与 `dateSource`；`task_update` 改日期时同样必填。`TaskTools.dateBasisError` 结构性校验：COMPUTED 的日期必须是本会话 `deadline_compute` 真算出过的（`ComputedDeadlines`，按服务端注入的 conversationId 记账，内存、最近 500 会话）；DOCUMENT 的摘录里必须写明该日期（`DateMentions` 认数字/中文数字/英文写法）；标题、备注、出处里有占位说法（占位、暂以…为、placeholder、TBD…）一律拒绝。错误文案让模型 `ask_user` 问起算事件日期或明说「没有加入日程」。`deadline_compute` 加了 `unit=WORKDAY`（合同常见「N 个工作日」）。插件 SDK 的 `calendar.create`（`HostServiceRegistry`）是插件代码路径，不在此闸内。回归 `TaskDateBasisGuardTest`。
+
 ## 工具合并与旧名处理（tool-system-v2 V4 2026-11-09 合并；V9 2026-11-10 删壳）
 
 22 族低歧义合并（45 个旧名）→ 新名下发。V4/V5 时旧名留作 `@ToolShim` 兼容壳，**V9 已把 48 个壳方法（V4 45 个 + V5 会议 3 个）连同 `@ToolShim` 注解一起删掉**，旧名不再注册为工具；`tool-system-v2-inventory.csv` 的壳行也已删除。设计与逐名裁决见 `docs/plans/tool-system-v2.md` E 节。
