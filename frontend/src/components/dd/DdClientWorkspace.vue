@@ -165,6 +165,8 @@
         <div v-if="portalChatEnabled && !selectedRevoked" class="main-tabs" role="tablist">
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'checklist' }" :aria-selected="view === 'checklist'" @click="view = 'checklist'">{{ $t('ddWorkflow.client.chat.tabChecklist') }}</button>
           <button type="button" role="tab" class="main-tab" :class="{ active: view === 'chat' }" :aria-selected="view === 'chat'" :disabled="submissionBusy" @click="view = 'chat'">{{ $t('ddWorkflow.client.chat.title') }}</button>
+          <!-- dev-board#1896: the lawyer's AI Q&A assistant, only while the lawyer has it open to clients -->
+          <button v-if="agentAvailable" type="button" role="tab" class="main-tab" :class="{ active: view === 'agent' }" :aria-selected="view === 'agent'" :disabled="submissionBusy" @click="view = 'agent'">{{ agentInfo.name || $t('clientAgent.portal.tab') }}</button>
         </div>
         <!-- C47: access withdrawn: no checklist, no upload area, no chat; only the reason and the way to remove the link -->
         <div v-if="selectedRevoked" class="empty detail-empty revoked-detail" role="alert">
@@ -172,6 +174,7 @@
           <button type="button" class="text-button remove" :disabled="submissionBusy" @click="leave">{{ $t('ddWorkflow.client.removeConnection') }}</button>
         </div>
         <ClientPortalChat v-else-if="portalChatEnabled && view === 'chat'" :key="selected.id" :connection-id="selected.id" :project-id="selected.projectId" @access-revoked="(e) => fail(e, selected.id)" />
+        <ClientAgentChat v-else-if="agentAvailable && view === 'agent'" :key="'agent-' + selected.id" :connection-id="selected.id" :info="agentInfo" @access-revoked="(e) => fail(e, selected.id)" />
         <DdClientChecklist
           v-else-if="requestId && selected"
           :key="`${selected.id}:${requestId}`"
@@ -190,19 +193,22 @@
 <script>
 import DdClientChecklist from './DdClientChecklist.vue'
 import ClientPortalChat from './ClientPortalChat.vue'
+import ClientAgentChat from './ClientAgentChat.vue'
+import { portalAgentInfo } from '@/services/clientAgent.js'
 import { listCloudConnections } from '@/services/api.js'
 import { isClientPortalBuild } from '@/utils/clientPortal.js'
 import { connectDdClient, listDdClientConnections, removeDdClientConnection, ddClientRead, ddClientWrite, ddClientIdentity, pollDdClientNotifications, ddNotificationPermission, enableDdNotifications } from '@/services/ddClient.js'
 export default {
-  name: 'DdClientWorkspace', components: { DdClientChecklist, ClientPortalChat },
+  name: 'DdClientWorkspace', components: { DdClientChecklist, ClientPortalChat, ClientAgentChat },
   props: { navigationTarget: { type: Object, default: null }, portal: { type: Boolean, default: false } },
-  watch: { navigationTarget() { this.applyNavigationTarget() } },
-  data: () => ({ view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
+  watch: { navigationTarget() { this.applyNavigationTarget() }, selectedId() { this.loadAgentInfo() } },
+  data: () => ({ agentInfo: null, view: 'checklist', chatInviteNotice: false, submissionBusy: false, pendingNavigation: false, code: '', connections: [], selectedId: '', requestId: null, focusItemId: null, requests: [], adding: false, joining: false, loading: false, requestsLoading: false, error: '', errorRevoked: false, revokedIds: [], cloudConnections: [], cloudConnectionId: '', generation: 0, identity: '', identityTimer: null, notificationTimer: null, notifications: [], notificationPermission: ddNotificationPermission() }),
   computed: {
     selected() { return this.connections.find(c => c.id === this.selectedId) },
     selectedRevoked() { return this.revokedIds.includes(this.selectedId) },
     // Project chat lives in the browser portal; desktop client connections use the message center instead.
     portalChatEnabled() { return isClientPortalBuild() && !!this.selected && String(this.selected.id).startsWith('portal-') },
+    agentAvailable() { return this.portalChatEnabled && !this.selectedRevoked && !!this.agentInfo?.available },
   },
   mounted() {
     this.identity = ddClientIdentity(); this.load(); this.refreshNotifications(); this.notificationTimer = setInterval(() => this.refreshNotifications(), 15000)
@@ -212,6 +218,20 @@ export default {
   },
   beforeUnmount() { this.generation++; clearInterval(this.identityTimer); clearInterval(this.notificationTimer) },
   methods: {
+    // dev-board#1896: whether this case's lawyer opened an AI assistant to clients (portal only; refusals just hide the tab)
+    async loadAgentInfo() {
+      const id = this.selectedId
+      this.agentInfo = null
+      if (this.view === 'agent') this.view = 'checklist'
+      if (!this.portalChatEnabled) return
+      try {
+        const info = await portalAgentInfo(id)
+        if (id !== this.selectedId) return
+        this.agentInfo = info
+        // Nothing published to check yet: open on the assistant instead of an empty checklist
+        if (info?.available && !this.requests.length && !this.requestsLoading && this.view === 'checklist') this.view = 'agent'
+      } catch { /* no assistant tab */ }
+    },
     setSubmissionBusy(value) { this.submissionBusy = value; if (!value && this.pendingNavigation) { this.pendingNavigation = false; this.applyNavigationTarget() } },
     selectRequest(id) { if (!this.submissionBusy) { this.requestId = this.requests.find(r => String(r.id) === String(id))?.id || null; this.focusItemId = null } },
     async applyNavigationTarget() {
@@ -259,7 +279,7 @@ export default {
     },
     async load() {
       const generation = ++this.generation; this.loading = true; this.error = ''; this.errorRevoked = false
-      try { const rows = await listDdClientConnections(); if (generation !== this.generation) return; this.connections = rows; if (!rows.some(c => c.id === this.selectedId)) this.selectedId = rows[0]?.id || ''; await this.loadRequests(); if (generation === this.generation) await this.applyNavigationTarget() }
+      try { const rows = await listDdClientConnections(); if (generation !== this.generation) return; this.connections = rows; if (!rows.some(c => c.id === this.selectedId)) this.selectedId = rows[0]?.id || ''; await this.loadRequests(); if (generation === this.generation) { this.loadAgentInfo(); await this.applyNavigationTarget() } }
       catch (e) { if (generation === this.generation) this.fail(e, this.selectedId) }
       finally { if (generation === this.generation) this.loading = false }
     },

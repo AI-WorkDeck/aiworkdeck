@@ -300,6 +300,8 @@ jobs:
         run: node --test official-plugins/lawfirm-management/tests/*.mjs
       - name: Test due-diligence checklist workflow (lawyer and client)
         run: node --test frontend/tests/dd-workflow/*.test.mjs
+      - name: Test client Q&A assistant (builder and portal)
+        run: node --test frontend/tests/client-agent/*.test.mjs
       - name: Test cloud backup consent and postpaid access
         run: node --test frontend/tests/mobile-backup/*.test.mjs
       # Suites no other step ran (dev-board#1840); desktop/tests/test-reachability.test.js keeps it that way.

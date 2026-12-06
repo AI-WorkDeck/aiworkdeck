@@ -1535,6 +1535,30 @@ public class CloudSyncService {
         return withCloudEpoch(boundCloudEpoch(projectId,conn,remote),()->httpRaw(method,url,body,contentType,conn.getDeviceToken()));
     }
 
+    private static final java.util.regex.Pattern CLIENT_AGENT_SUFFIX =
+            java.util.regex.Pattern.compile("^(|/status|/escalations|/escalations/[1-9][0-9]{0,18}/(resolve|read))$");
+
+    /**
+     * 客户问答助手（dev-board#1896）：律师在桌面端搭建、发布到案件库，客户在门户里用。本机只做转发：
+     * {@code {server}/api/projects/{remoteProjectId}/client-agent{suffix}}，suffix 只认固定的几种形态。
+     * 非 200 原样带回（403/400 是给律师看的业务原因）。
+     */
+    public RawResponse proxyClientAgent(long projectId, String method, String suffix, byte[] body) {
+        String path = suffix == null ? "" : suffix;
+        if (!CLIENT_AGENT_SUFFIX.matcher(path).matches()) throw new IllegalArgumentException("client agent path");
+        ProjectRemote remote = requireRemoteBinding(projectId);
+        CloudConnection conn = connectionOf(remote);
+        String url = conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId() + "/client-agent" + path;
+        String type = body == null ? null : "application/json";
+        if ("GET".equalsIgnoreCase(method)) return httpRaw(method, url, null, null, conn.getDeviceToken());
+        return withCloudEpoch(boundCloudEpoch(projectId,conn,remote),()->httpRaw(method,url,body,type,conn.getDeviceToken()));
+    }
+
+    /** 这个案件库连接上、本人能处理的所有客户问答待办（消息中心用，dev-board#1896）。 */
+    public RawResponse clientAgentEscalationsMine(CloudConnection conn) {
+        return httpRaw("GET", conn.getServerUrl() + "/api/client-agent/escalations/mine", null, null, conn.getDeviceToken());
+    }
+
     /** 结束工作 → 后台自动上传（spec 决策 3）。绝不能让上传异常反向影响已经结束的工作段。 */
     @EventListener
     @Async("taskExecutor")

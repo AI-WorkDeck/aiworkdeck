@@ -565,7 +565,7 @@ export const fileOpenTabsMethods = {
       if (tabType === 'admin-settings' || tabType === 'builtin-workflow-settings') return GLYPHS.settings
       if (tabType === 'commit-history') return GLYPHS.history
       if (tabType === 'welcome') return GLYPHS.welcome
-      if (tabType === 'message-center' || tabType === 'dd-client' || tabType === 'dd-request') return GLYPHS.docText
+      if (tabType === 'message-center' || tabType === 'dd-client' || tabType === 'dd-request' || tabType === 'client-agent') return GLYPHS.docText
       if (tabType === 'calendar') return GLYPHS.calendar
       if (tabType === 'vault') return GLYPHS.bookSearch
       if (tabType === 'tmeet-transcript') return GLYPHS.tmeet

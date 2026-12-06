@@ -78,7 +78,8 @@ test('C47: checklist and chat report ACCESS_REVOKED to the workspace at once; ch
   assert.match(chat, /if \(e\?\.reason === 'ACCESS_REVOKED'\) this\.\$emit\('access-revoked', e\)/)
   assert.match(chat, /<form v-if="conversationId && !stopped" class="chat-compose"/)
   assert.match(workspace, /@access-revoked="\(e\) => fail\(e, selected\.id\)"[\s\S]{0,40}/)
-  assert.equal((workspace.match(/@access-revoked="\(e\) => fail\(e, selected\.id\)"/g) || []).length, 2, 'chat and checklist both wired')
+  // dev-board#1896: the client Q&A assistant tab is the third consumer
+  assert.equal((workspace.match(/@access-revoked="\(e\) => fail\(e, selected\.id\)"/g) || []).length, 3, 'chat, assistant and checklist all wired')
 })
 
 // C51 (D2 audit 2, 11-30): an open portal page ignored a revoke its own notification poll had already seen. The poll

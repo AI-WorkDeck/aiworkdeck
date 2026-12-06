@@ -28,7 +28,7 @@ dev-board#441。「案件库」= 团队服务器 = **另一个完整的 AI WorkD
 - **git smart-HTTP**（`GitHttpController`，`/git/{repo}.git/*`）——案卷仓库的托管；
 - **一小撮 API**——换设备令牌、建项目、成员、`prepare-remote`、云端同步状态。
 
-案件库不承载通用 AI 对话、不收用户反馈、不做手机影像中转。尽调工作流（dev-board#1421）会执行清单拆分、示例生成和材料核验，使用发起律师的独立 AI 通道及额度；自动核验另需客户同意。`application-case.yml` 的 `ai.model.provider: awd-cloud` 不能省略，禁止回退使用机器共享密钥。浏览器页面只有一个例外：
+案件库不承载通用 AI 对话、不收用户反馈、不做手机影像中转。例外是客户问答助手（dev-board#1896）：律师发布到案卷的知识快照只在 `/client/` 门户里回答该案卷持具名访问码的客户，用发布律师的独立 AI 通道及额度（`ai.model.provider: awd-cloud`，缺律师密钥时问题直接转给律师，不回退机器密钥）；表 `client_agent*` 随 `ddl-auto: update` 建出。门户随版本重新构建同步（见「客户门户构建与同步」），否则客户看不到「AI 助手」页签。尽调工作流（dev-board#1421）会执行清单拆分、示例生成和材料核验，使用发起律师的独立 AI 通道及额度；自动核验另需客户同意。`application-case.yml` 的 `ai.model.provider: awd-cloud` 不能省略，禁止回退使用机器共享密钥。浏览器页面只有一个例外：
 `/client/` **客户门户**（dev-board#1050）——律师的客户凭访问码进来看尽调清单、传材料，
 见第六节之后的「客户门户构建与同步」。
 

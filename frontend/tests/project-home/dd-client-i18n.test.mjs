@@ -16,7 +16,7 @@ const files = ['components/dd/DdClientWorkspace.vue', 'components/dd/DdClientChe
 function component(file) {
   const s = source(file)
   const body = s.slice(s.indexOf('<script>') + 8, s.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'return')
-  const options = new Function('DdClientWorkspace', 'DdClientChecklist', 'ClientPortalChat', 'ddNotificationPermission', 'portalChat', 'errorTextFor', 'isRawTechnicalText', 'getAppLanguage', body)({ render: () => null }, { render: () => null }, { render: () => null }, () => 'unavailable', async () => ({}), (e, f) => f, () => false, () => 'en-US')
+  const options = new Function('DdClientWorkspace', 'DdClientChecklist', 'ClientPortalChat', 'ClientAgentChat', 'portalAgentInfo', 'ddNotificationPermission', 'portalChat', 'errorTextFor', 'isRawTechnicalText', 'getAppLanguage', body)({ render: () => null }, { render: () => null }, { render: () => null }, { render: () => null }, async () => ({ available: false }), () => 'unavailable', async () => ({}), (e, f) => f, () => false, () => 'en-US')
   const code = compile(s.match(/<template>([\s\S]*?)<\/template>/)[1], { mode: 'function', isCustomElement: tag => ['view', 'checkbox-group', 'checkbox', 'progress'].includes(tag) }).code
   options.render = new Function('Vue', code)(Vue)
   return options

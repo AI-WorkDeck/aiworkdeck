@@ -24,6 +24,7 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 | 反馈浮窗、反馈落库、优化者（分诊/开 PR/发邮件）、后台反馈看板 | `.claude/agents/feedback-optimizer.md` |
 | 手机端同步：项目目录镜像、现场影像云中转（/api/mobile/*）、桥接认领手机号、iOS/小程序客户端 | `.claude/agents/mobile-sync.md` |
 | 团队知识库（vault）：本机 Markdown 文件夹（兼容 Obsidian）、/api/vault/*、wiki 链接与反向链接、存入知识库 | `.claude/agents/team-vault.md` |
+| 客户问答助手：律师用知识库为受邀客户搭建 AI 问答助手、案件库运行与计费、门户「AI 助手」、转律师待办 | `.claude/agents/client-agent.md` |
 
 这些文件同时是可派遣的 sub-agent 定义：需要并行探查或委托领域内工作时，可直接用对应 agent 类型派子任务。
 

@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.clientagent;
+
+import com.checkba.model.entity.Project;
+import com.checkba.model.entity.User;
+import com.checkba.repository.*;
+import com.checkba.service.ClientInvitationService;
+import com.checkba.service.LocalIdentityService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.concurrent.Executor;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Case-server runtime of the client Q&A agent (dev-board#1896): who may do what, what a client sees, where
+ * escalations land and who pays. The model is mocked; answers run synchronously.
+ */
+@DataJpaTest(showSql = false)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:client-agent-test;MODE=PostgreSQL;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
+        "spring.datasource.driver-class-name=org.h2.Driver", "spring.datasource.username=sa", "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+@Import({ClientAgentService.class, com.checkba.service.ProjectMemberService.class, ClientInvitationService.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class ClientAgentServiceTest {
+    @Autowired ClientAgentService service;
+    @Autowired ClientInvitationService codes;
+    @Autowired UserRepository users;
+    @Autowired ProjectRepository projects;
+    @Autowired ProjectMemberRepository projectMembers;
+    @Autowired ProjectInvitationRepository invitationRows;
+    @Autowired ClientAgentEscalationRepository escalationRows;
+    @MockBean ClientAgentRunner runner;
+    @MockBean LocalIdentityService localIdentity;
+
+    Long lawyer, colleague, outsider;
+    long projectId, otherProjectId;
+
+    @BeforeEach
+    void setup() {
+        ReflectionTestUtils.setField(service, "executor", (Executor) Runnable::run);
+        lawyer = user("合成律师", "USER");
+        colleague = user("合成同事", "USER");
+        outsider = user("合成外人", "USER");
+        projectId = project("合成案卷");
+        otherProjectId = project("另一合成案卷");
+        addMember(projectId, colleague, "PARTICIPANT");
+        reset(runner);
+    }
+
+    Map<String, Object> publishBody(String... docs) {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (int i = 0; i < docs.length; i++) rows.add(Map.of("path", "客户须知/n" + i + ".md", "content", docs[i]));
+        return Map.of("definition", Map.of("name", "合成问答助手", "lawyerName", "合成律师", "greeting", "你好", "folders", List.of("客户须知")),
+                "docs", rows);
+    }
+
+    void answers(String text, String... sources) {
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new ClientAgentPolicy.Result(ClientAgentPolicy.Outcome.ANSWERED, text, null, "", List.of(sources)));
+    }
+
+    @SuppressWarnings("unchecked")
+    List<Map<String, Object>> messages(Long client) { return (List<Map<String, Object>>) service.clientMessages(client, null).get("messages"); }
+
+    @Test
+    void anInvitedClientGetsAnAnswerFromThePublishedNotesBilledToThePublisher() {
+        Map<String, Object> view = service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
+        assertEquals("ACTIVE", view.get("status"));
+        assertEquals(1, view.get("docCount"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+
+        Map<String, Object> portal = service.portal(client);
+        assertEquals(true, portal.get("available"));
+        assertEquals("合成问答助手", portal.get("name"));
+
+        answers("最长六个月。", "客户须知/n0.md");
+        service.ask(client, "试用期最长多久？", "k1");
+        verify(runner).answer(eq(lawyer), any(), argThat(k -> k.chunkCount() == 1), any(), any(), eq("试用期最长多久？"), any());
+
+        List<Map<String, Object>> rows = messages(client);
+        assertEquals(2, rows.size());
+        assertEquals("CLIENT", rows.get(0).get("role"));
+        assertEquals("AI", rows.get(1).get("role"));
+        assertEquals("ANSWERED", rows.get(1).get("outcome"));
+        assertEquals("最长六个月。", rows.get(1).get("text"));
+        assertEquals(List.of("n0"), rows.get(1).get("sources"));
+
+        // The same client message id is not asked twice.
+        service.ask(client, "试用期最长多久？", "k1");
+        assertEquals(2, messages(client).size());
+        verify(runner, times(1)).answer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void escalationsBecomeTheLawyersToDoAndTheReplyReachesTheClient() {
+        service.publish(projectId, lawyer, publishBody("# 试用期\n最长六个月"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.OUT_OF_SCOPE, "资料未涉及"));
+        service.ask(client, "我能不能起诉老板？", null);
+
+        List<Map<String, Object>> rows = messages(client);
+        assertEquals("ESCALATED", rows.get(1).get("outcome"));
+        assertEquals(true, rows.get(1).get("escalated"));
+        List<Map<String, Object>> todo = service.escalations(projectId, colleague);
+        assertEquals(1, todo.size());
+        assertEquals("OPEN", todo.get(0).get("status"));
+        assertEquals("合成客户", todo.get(0).get("clientName"));
+        assertEquals("我能不能起诉老板？", todo.get(0).get("question"));
+        assertEquals("OUT_OF_SCOPE", todo.get(0).get("reason"));
+        assertEquals(1, service.mine(colleague).size());
+        assertEquals(0, service.mine(outsider).size());
+
+        service.resolve(projectId, colleague, ((Number) todo.get(0).get("id")).longValue(), "可以，我们周三面谈。");
+        rows = messages(client);
+        assertEquals("LAWYER", rows.get(2).get("role"));
+        assertEquals("合成同事", rows.get(2).get("authorName"));
+        assertEquals("可以，我们周三面谈。", rows.get(2).get("text"));
+        assertEquals("DONE", service.escalations(projectId, lawyer).get(0).get("status"));
+        assertEquals(0, service.mine(colleague).size());
+    }
+
+    @Test
+    void aClientCanAskForTheLawyerUnderAnyAnswerOnce() {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        answers("最长六个月。");
+        service.ask(client, "试用期最长多久？", null);
+        long answerId = ((Number) messages(client).get(1).get("id")).longValue();
+        service.requestLawyer(client, answerId);
+        service.requestLawyer(client, answerId);
+        assertEquals(1, service.escalations(projectId, lawyer).size());
+        assertEquals("ASKED_FOR_LAWYER", service.escalations(projectId, lawyer).get(0).get("reason"));
+
+        Long other = codes.issueClientCode(projectId, lawyer, "另一合成客户", false).clientUserId();
+        assertThrows(IllegalArgumentException.class, () -> service.requestLawyer(other, answerId));
+        assertEquals(List.of(), messages(other), "a client sees only their own conversation");
+    }
+
+    @Test
+    void lawyerAndClientRoutesRefuseTheOtherSide() {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.get(projectId, client));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.publish(projectId, client, publishBody("x")));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.escalations(projectId, client));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.mine(client));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.get(projectId, outsider));
+        assertThrows(ClientAgentService.Forbidden.class, () -> service.publish(otherProjectId, colleague, publishBody("x")));
+
+        assertEquals("ACTION_NOT_ALLOWED", assertThrows(ClientAgentService.ClientDenied.class, () -> service.portal(lawyer)).reason());
+        assertEquals("ACTION_NOT_ALLOWED", assertThrows(ClientAgentService.ClientDenied.class, () -> service.ask(colleague, "q", null)).reason());
+    }
+
+    @Test
+    void onlyALiveNamedCodeMayUseTheAgent() {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long generic = codes.issueClientCode(projectId, lawyer, null, false).clientUserId();
+        assertEquals("GENERIC_CODE", assertThrows(ClientAgentService.ClientDenied.class, () -> service.portal(generic)).reason());
+
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        invitationRows.findAll().stream().filter(i -> client.equals(i.getRelatedUserId())).forEach(i -> {
+            i.setExpiresAt(LocalDateTime.now().minusDays(1)); invitationRows.saveAndFlush(i);
+        });
+        assertEquals("CODE_INACTIVE", assertThrows(ClientAgentService.ClientDenied.class, () -> service.ask(client, "q", null)).reason());
+    }
+
+    @Test
+    void aPausedOrMissingAgentTakesNoQuestions() {
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        assertEquals(false, service.portal(client).get("available"));
+        service.publish(projectId, lawyer, publishBody("x"));
+        service.setStatus(projectId, lawyer, "PAUSED");
+        assertEquals(false, service.portal(client).get("available"));
+        assertThrows(IllegalArgumentException.class, () -> service.ask(client, "q", null));
+        service.setStatus(projectId, colleague, "ACTIVE");
+        assertEquals(true, service.portal(client).get("available"));
+        service.delete(projectId, lawyer);
+        assertEquals(Map.of("exists", false), service.get(projectId, lawyer));
+    }
+
+    @Test
+    void aModelOrAccountFailureHandsTheQuestionToTheLawyer() {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT, "no key"));
+        service.ask(client, "试用期最长多久？", null);
+        assertEquals("ESCALATED", messages(client).get(1).get("outcome"));
+        assertEquals("UNAVAILABLE", service.escalations(projectId, lawyer).get(0).get("reason"));
+    }
+
+    @Test
+    void whenThePublisherLeavesTheCaseNobodyIsBilled() {
+        service.publish(projectId, colleague, publishBody("x"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        projectMembers.findByProjectIdAndUserId(projectId, colleague).ifPresent(projectMembers::delete);
+        service.ask(client, "试用期最长多久？", null);
+        verify(runner, never()).answer(any(), any(), any(), any(), any(), any(), any());
+        assertEquals("ESCALATED", messages(client).get(1).get("outcome"));
+    }
+
+    @Test
+    void questionsAreRateLimitedPerClient() {
+        service.publish(projectId, lawyer, publishBody("x"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        answers("好的");
+        for (int i = 0; i < ClientAgentService.CLIENT_PER_10_MIN; i++) service.ask(client, "问题" + i, null);
+        assertThrows(ClientAgentService.Limited.class, () -> service.ask(client, "再问", null));
+        assertThrows(IllegalArgumentException.class, () -> service.ask(client, "长".repeat(ClientAgentService.MAX_QUESTION_CHARS + 1), null));
+    }
+
+    @Test
+    void publishingIsCapped() {
+        List<Map<String, Object>> many = new ArrayList<>();
+        for (int i = 0; i <= ClientAgentKnowledge.MAX_DOCS; i++) many.add(Map.of("path", "n" + i + ".md", "content", "x"));
+        assertThrows(IllegalArgumentException.class, () -> service.publish(projectId, lawyer, Map.of("definition", Map.of(), "docs", many)));
+        String big = "x".repeat(ClientAgentKnowledge.MAX_TOTAL_CHARS / 2 + 1);
+        assertThrows(IllegalArgumentException.class, () -> service.publish(projectId, lawyer, Map.of("definition", Map.of(),
+                "docs", List.of(Map.of("path", "a.md", "content", big), Map.of("path", "b.md", "content", big)))));
+        // A republish replaces the snapshot and bumps the version.
+        service.publish(projectId, lawyer, publishBody("a", "b"));
+        Map<String, Object> v = service.publish(projectId, lawyer, publishBody("a"));
+        assertEquals(2, v.get("version"));
+        assertEquals(1, v.get("docCount"));
+    }
+
+    Long user(String name, String role) {
+        User u = new User(); u.setUsername("agent-test-" + UUID.randomUUID()); u.setPassword("not-a-credential");
+        u.setDisplayName(name); u.setRole(role); u.setSubscriptionType("FREE");
+        u.setCreatedAt(LocalDateTime.now()); u.setUpdatedAt(LocalDateTime.now());
+        return users.saveAndFlush(u).getId();
+    }
+
+    long project(String name) {
+        Project p = new Project(); p.setName(name); p.setProjectType("TEST"); p.setListedCompanyName("合成公司");
+        p.setTargetCompanyName("合成标的"); p.setUserId(lawyer);
+        return projects.saveAndFlush(p).getId();
+    }
+
+    void addMember(long project, Long user, String role) {
+        var m = new com.checkba.model.entity.ProjectMember(); m.setProjectId(project); m.setUserId(user); m.setRole(role);
+        projectMembers.saveAndFlush(m);
+    }
+}

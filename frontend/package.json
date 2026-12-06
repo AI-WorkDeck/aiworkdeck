@@ -117,6 +117,7 @@
     "test:explorer-ocr": "node --test tests/explorer-ocr/*.test.mjs",
     "test:calendar": "node --test tests/calendar/*.test.mjs",
     "test:vault": "node --test tests/vault/*.test.mjs",
+    "test:client-agent": "node --test tests/client-agent/*.test.mjs",
     "test:auth-redirect": "node --test tests/auth-redirect/*.test.mjs",
     "test:commands": "node --test tests/commands/*.test.mjs",
     "test:work-log": "node --test tests/work-log/*.test.mjs",
