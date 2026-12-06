@@ -63,6 +63,10 @@ public class AgentOrchestrator {
      */
     static final Set<String> MEMORY_TOOLS = Set.of(
             "memory_list", "memory_read", "memory_search", "memory_write", "memory_edit", "memory_delete");
+    /** PLAN 模式拒绝非只读工具时交给模型的结果（dev-board#1978）。 */
+    static final String PLAN_MODE_TOOL_REFUSAL = "Error: PLAN mode permits only read-only tools until the user approves "
+            + "the plan. Nothing was changed. Output the implementation_plan artifact and stop; execution starts when "
+            + "the user clicks Proceed.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -3257,6 +3261,9 @@ public class AgentOrchestrator {
                     if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
                         result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
                         success = false;
+                    } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
+                        result = PLAN_MODE_TOOL_REFUSAL;
+                        success = false;
                     } else if ((confirmGate = confirmationGate(guard, req.name(), req.arguments(), projectId, userId)) != null) {
                         // 破坏性工具：不分发，先问用户（P2-1），答「执行」后下一轮按原参数重放
                         result = askUserProcessNote();
@@ -3447,6 +3454,9 @@ public class AgentOrchestrator {
                         xmlToolSuccess = false;
                     } else if (agentMode == AgentMode.ASK && !askAllows(call.toolName())) {
                         result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
+                        xmlToolSuccess = false;
+                    } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
+                        result = PLAN_MODE_TOOL_REFUSAL;
                         xmlToolSuccess = false;
                     } else if ((xmlConfirmGate = confirmationGate(guard, call.toolName(), call.argsJson(), projectId, userId)) != null) {
                         result = askUserProcessNote();
@@ -4211,6 +4221,11 @@ public class AgentOrchestrator {
                 }
             }
             dropIdleCatalog(visible, guard);
+            // PLAN 模式在用户批准计划（「执行」按钮以 AGENT 模式另起一轮）之前只给只读工具（dev-board#1978）：
+            // 此前只靠提示词约束，模型照样调写入工具直接改了文件。
+            if (agentMode == AgentMode.PLAN) {
+                visible.removeIf(s -> !toolRegistry.isReadOnlyTool(s.name()));
+            }
         }
         if (guard != null) {
             java.util.Set<String> offeredNames = new java.util.HashSet<>();

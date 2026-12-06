@@ -1528,12 +1528,16 @@ export default {
       syncDecisionAssistPreference()
       chatSuggestions.sync()
     }
-    const sendMessage = (options) => sendAgentMessage({
+    // 上一轮实际发出的模式：答问题卡、续写都是在接那一轮，不按输入框当前模式走——
+    // 计划卡「执行」以 AGENT 起跑，输入框仍停在 PLAN，而 PLAN 不下发写入工具（dev-board#1978）
+    let lastRunMode = null
+    const continuationMode = () => lastRunMode || currentModeId.value
+    const sendMessage = (options) => { lastRunMode = options.mode || lastRunMode; return sendAgentMessage({
       ...options,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
         ? options.decisionAssistEnabled === true && decisionAssistState.ownerStillCurrent(options.decisionAssistOwner)
         : syncDecisionAssistPreference(),
-    })
+    }) }
     const refreshDecisionAssistPreference = () => { syncDecisionAssistPreference(true); chatSuggestions.sync() }
     // X39：接着写中途断开的回答。续写追加进同一个气泡；后端不落用户行、写回同一条回答。
     const continueAnswer = async (bubble) => {
@@ -1542,7 +1546,7 @@ export default {
         prompt: 'continue',
         projectId: props.projectId,
         modelId: currentModelId.value,
-        mode: currentModeId.value,
+        mode: continuationMode(),
         skillIds: currentSkillIds(),
         continueBubble: bubble,
       })
@@ -5227,7 +5231,7 @@ export default {
                 fileList: [],
                 projectId: props.projectId,
                 modelId: currentModelId.value,
-                mode: currentModeId.value,
+                mode: continuationMode(),
                 skillIds: currentSkillIds()
              })
              scrollToBottom()
@@ -5240,7 +5244,7 @@ export default {
              fileList: [],
              projectId: props.projectId,
              modelId: currentModelId.value,
-             mode: currentModeId.value,
+             mode: continuationMode(),
              skillIds: currentSkillIds()
           })
           scrollToBottom()
