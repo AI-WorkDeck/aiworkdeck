@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "عدد",
     "calcFnMax": "أقصى",
     "calcFnMin": "أدنى",
+    "calcQuickFormulaNoRoom": "لا توجد خلية فارغة بجوار التحديد لوضع النتيجة. حدّد خلية فارغة وحاول مرة أخرى.",
     "impressPrevSlide": "الشريحة السابقة",
     "impressNextSlide": "الشريحة التالية",
     "impressSlideCounter": "شريحة {n} / {total}",

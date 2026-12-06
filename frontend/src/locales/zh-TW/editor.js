@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "計數",
     "calcFnMax": "最大值",
     "calcFnMin": "最小值",
+    "calcQuickFormulaNoRoom": "選取範圍旁沒有空白儲存格可放結果，請先選一個空白儲存格再試。",
     "impressPrevSlide": "上一張投影片",
     "impressNextSlide": "下一張投影片",
     "impressSlideCounter": "第 {n} / {total} 頁",

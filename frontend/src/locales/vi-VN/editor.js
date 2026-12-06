@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Đếm",
     "calcFnMax": "Lớn nhất",
     "calcFnMin": "Nhỏ nhất",
+    "calcQuickFormulaNoRoom": "Không có ô trống cạnh vùng chọn để đặt kết quả. Hãy chọn một ô trống rồi thử lại.",
     "impressPrevSlide": "Trang chiếu trước",
     "impressNextSlide": "Trang chiếu tiếp",
     "impressSlideCounter": "Trang chiếu {n} / {total}",

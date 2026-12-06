@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Aantal",
     "calcFnMax": "Max.",
     "calcFnMin": "Min.",
+    "calcQuickFormulaNoRoom": "Er is geen lege cel naast de selectie voor het resultaat. Selecteer een lege cel en probeer het opnieuw.",
     "impressPrevSlide": "Vorige dia",
     "impressNextSlide": "Volgende dia",
     "impressSlideCounter": "Dia {n} / {total}",

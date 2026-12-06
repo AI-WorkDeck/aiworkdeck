@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Kiraan",
     "calcFnMax": "Maksimum",
     "calcFnMin": "Minimum",
+    "calcQuickFormulaNoRoom": "Tiada sel kosong di sebelah pilihan untuk hasilnya. Pilih sel kosong dan cuba lagi.",
     "impressPrevSlide": "Slaid Sebelumnya",
     "impressNextSlide": "Slaid Seterusnya",
     "impressSlideCounter": "Slaid {n} / {total}",

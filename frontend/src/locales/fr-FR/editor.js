@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Nb",
     "calcFnMax": "Max.",
     "calcFnMin": "Min.",
+    "calcQuickFormulaNoRoom": "Aucune cellule vide à côté de la sélection pour le résultat. Sélectionnez une cellule vide et réessayez.",
     "impressPrevSlide": "Diapositive précédente",
     "impressNextSlide": "Diapositive suivante",
     "impressSlideCounter": "Diapositive {n} / {total}",

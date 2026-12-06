@@ -722,6 +722,7 @@ export default {
     calcFnCount: '计数',
     calcFnMax: '最大值',
     calcFnMin: '最小值',
+    calcQuickFormulaNoRoom: '选区旁边没有空格可放结果，请先选一个空单元格再试。',
     // PPT (impress) 顶栏与 ElyOffice PropertyGroup 卡片
     impressPrevSlide: '上一张幻灯片',
     impressNextSlide: '下一张幻灯片',

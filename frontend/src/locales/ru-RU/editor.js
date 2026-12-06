@@ -704,6 +704,7 @@ export default {
     "calcFnCount": "Счёт",
     "calcFnMax": "Макс",
     "calcFnMin": "Мин",
+    "calcQuickFormulaNoRoom": "Рядом с выделением нет пустой ячейки для результата. Выберите пустую ячейку и повторите попытку.",
     "impressPrevSlide": "Предыдущий слайд",
     "impressNextSlide": "Следующий слайд",
     "impressSlideCounter": "Слайд {n} / {total}",
