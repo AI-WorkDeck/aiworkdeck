@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import MarkdownIt from 'markdown-it'
+import { wikiLinkPlugin } from './vaultWikiLink.js'
 
 /**
  * 全仓唯一的 markdown-it 实例（dev-board#750）。
@@ -69,6 +70,33 @@ export function withExternalLinkAttrs(instance) {
   return instance
 }
 withExternalLinkAttrs(md)
+
+// AI 回答里引用团队知识库笔记的 [[笔记名]]（A3，dev-board#1998）：env.vaultLinks 为真时渲染成可点链接
+// （<a class="vault-link" data-vault-target>，由 MarkdownPreview 交给宿主打开），否则原样输出文字。
+md.use(wikiLinkPlugin, { enabled: (env) => !!(env && env.vaultLinks) })
+
+/**
+ * 回答里引用到的团队知识库笔记（[[笔记名]]，去重、按出现顺序；代码块里的与 ![[嵌入]] 不算）。
+ * 用同一个解析器，免得正则把代码块里的方括号也算进去。
+ */
+export function vaultCitations(text) {
+  const out = []
+  const seen = new Set()
+  const walk = (tokens) => {
+    for (const token of tokens || []) {
+      if (token.type === 'vault_wikilink' && !token.meta.embed && token.meta.target) {
+        const key = token.meta.target.trim()
+        if (key && !seen.has(key.toLowerCase())) {
+          seen.add(key.toLowerCase())
+          out.push(key)
+        }
+      }
+      if (token.children) walk(token.children)
+    }
+  }
+  walk(md.parse(text || '', { vaultLinks: true }))
+  return out
+}
 
 /**
  * 把 Markdown 渲染成 HTML 字符串。

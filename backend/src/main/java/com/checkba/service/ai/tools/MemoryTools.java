@@ -62,6 +62,7 @@ public class MemoryTools implements AgentToolComponent {
      */
     @Tool("把需要长期保留的关键决策、结论、事实、法条引用、用户偏好存入记忆；与 query_memory 是「记一条 / 找一条」的默认入口。\n"
             + "何时用：用户说「记住/帮我记一下/以后都…/remember…」时必须调用本工具落盘，不能只口头答复已记录；用户表达了跨项目的个人偏好、称谓、行文风格 → type=preference；用户拍板了项目决策，或经底稿/法规核实了核心事实、关键金额/日期 → scope=project 或 file，法条、金额、日期、拍板结论设 isProtected=true。\n"
+            + "全组都要守的规矩（「我们组 / 团队以后都…」「写进团队记忆」）→ scope=team，全组的 AI 自动加载；全所规定 → scope=firm；拿不准先问。\n"
             + "何时不用：未经核实的单方陈述、闲聊、与既有记忆重复的内容。整理或编辑记忆文件本身（含团队/律所共享）用 memory_list / memory_read / memory_write。\n"
             + "value 首行写一句高密度结论摘要（成为 remember.md 总表钩子），换行写依据与适用条件。")
     @ToolMeta(displayName = "保存记忆", category = "memory")
@@ -70,10 +71,15 @@ public class MemoryTools implements AgentToolComponent {
             @P("记忆标题或关键词，用于检索和 remember.md 总表标题") String key,
             @P("首行一句话结论摘要，换行写依据与适用规则") String value,
             @P("法条引用、金额、日期等关键信息设 true，压缩时不丢") boolean isProtected,
-            @P(value = "可选。user（preference 缺省）/ project（其余缺省）/ conversation / file（需 sourceFileId）/ global", required = false) String scope,
+            @P(value = "可选。user（preference 缺省）/ project（其余缺省）/ conversation / file（需 sourceFileId）/ global / team（团队规矩）/ firm（全所规定）", required = false) String scope,
             @P(value = "可选。来源文件 ID，scope=file 时必填", required = false) Long sourceFileId
     ) {
         log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", type, key, isProtected, scope);
+
+        String shared = scope == null ? "" : scope.trim().toLowerCase();
+        if ("team".equals(shared) || "firm".equals(shared)) {
+            return saveSharedMemory(shared, key, value);
+        }
 
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         String conversationId = ProjectContextHolder.getConversationId();
@@ -123,6 +129,55 @@ public class MemoryTools implements AgentToolComponent {
             log.error("Failed to save memory: {}", e.getMessage(), e);
             return "错误：保存记忆时出错: " + e.getMessage();
         }
+    }
+
+    /**
+     * 团队 / 律所规矩写进共享 Markdown 记忆（dev-board#1992）：一条规矩一个主题文件，文件名取 key，
+     * 首行是结论摘要（进 remember.md 总表，成员的 AI 每轮都能看到）。同名文件已存在时把新内容追加在后面，
+     * 不覆盖别人写的。团队记忆在本机同步了团队知识库时就是 vault 的 AI Memory/ 文件夹。
+     */
+    private String saveSharedMemory(String scope, String key, String value) {
+        if (key == null || key.isBlank() || value == null || value.isBlank()) return "错误：key 与 value 不能为空。";
+        String what = "team".equals(scope) ? "团队记忆" : "律所记忆";
+        try {
+            MemorySpaceView space = resolveDocumentSpace(scope);
+            requireWritable(space);
+            String path = sharedFileName(key) + ".md";
+            MemoryFileView current = null;
+            try {
+                current = memoryDocumentService.read(currentUser(), space.id(), path);
+            } catch (RuntimeException notFound) {
+                // 新规矩
+            }
+            String body = value.strip();
+            String content;
+            long revision;
+            if (current == null) {
+                content = "# " + key.strip() + "\n\n" + body + "\n";
+                revision = 0;
+            } else {
+                if (current.content() != null && current.content().contains(body)) {
+                    return "✓ " + what + "里已有这条：" + current.path() + "，无需重复写入。";
+                }
+                content = (current.content() == null ? "" : current.content().stripTrailing()) + "\n\n" + body + "\n";
+                revision = current.revision();
+            }
+            MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, revision);
+            return "✓ 已存入" + what + "：" + file.path()
+                    + ("team".equals(scope)
+                    ? "（团队知识库 AI Memory/ 文件夹）。团队知识库同步到其他成员的电脑后，他们的 AI 会在每轮对话里自动看到这条规矩的摘要，需要细节时会读全文。"
+                    : "。律所成员的 AI 会在之后的对话里自动看到这条规定的摘要。");
+        } catch (Exception e) {
+            return documentError("保存" + what, e) + "。如果当前账号没有可写的" + what + "，告诉用户原因，并问是否改存为个人记忆（scope=user）。";
+        }
+    }
+
+    /** key → 安全的文件名（去掉路径符号与会打断 Obsidian 链接的字符，最长 60 字）。 */
+    static String sharedFileName(String key) {
+        String name = key.strip().replaceAll("[\\\\/:*?\"<>|#^\\[\\]\\p{Cntrl}]+", " ").replaceAll("\\s+", " ").trim();
+        while (name.startsWith(".")) name = name.substring(1).trim();
+        if (name.length() > 60) name = name.substring(0, 60).trim();
+        return name.isEmpty() ? "团队规矩" : name;
     }
 
     /**

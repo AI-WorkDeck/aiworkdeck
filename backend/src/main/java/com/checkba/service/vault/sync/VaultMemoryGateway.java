@@ -5,6 +5,7 @@ package com.checkba.service.vault.sync;
 
 import com.checkba.service.LangText;
 import com.checkba.service.ai.memory.document.MemoryDocumentException;
+import com.checkba.service.ai.memory.document.MemoryDocumentService;
 import com.checkba.service.ai.memory.document.MemoryFileView;
 import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
 import com.checkba.service.ai.memory.document.MemorySpaceView;
@@ -102,6 +103,7 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
     @Override
     public MemoryFileView read(Long userId, String spaceId, String path) {
         if (!local(spaceId)) return remote.read(userId, spaceId, path);
+        if (MemoryDocumentService.INDEX_PATH.equals(memoryPath(path))) return index();
         MemoryFileView f = view(memoryPath(path), true);
         if (f == null) throw new MemoryDocumentException(404, LangText.of("记忆文档不存在", "Memory document not found"));
         return f;
@@ -151,6 +153,30 @@ public class VaultMemoryGateway implements MemoryOrganizationGateway {
     public String download(Long userId, String spaceId, String path) {
         if (!local(spaceId)) return remote.download(userId, spaceId, path);
         return read(userId, spaceId, path).content();
+    }
+
+    /**
+     * 团队记忆总表（dev-board#1996）：每轮注入上下文的就是它。按 {@code AI Memory/} 里现有的笔记现算
+     * （标题 + 一句话摘要），所以任一成员写进去、同步到本机的规矩，下一轮对话就自动出现在每位成员的 AI 上下文里。
+     * 文件夹里已有 remember.md 时保留其正文；revision 跟随那个文件（没有时为 0，写入即新建）。
+     */
+    private MemoryFileView index() {
+        MemoryFileView existing = view(MemoryDocumentService.INDEX_PATH, true);
+        List<MemoryFileView> topics = new ArrayList<>();
+        for (String p : notes()) {
+            if (MemoryDocumentService.INDEX_PATH.equals(p)) continue;
+            MemoryFileView f = view(p, true);
+            if (f != null) topics.add(f);
+        }
+        String label = LangText.of("团队记忆", "Team Memory");
+        String note = LangText.of(
+                "> 团队记忆存放在团队知识库的 AI Memory/ 文件夹，全组共享，对本团队每位成员都适用。按其中的规矩办事时，在回答里以 [[笔记名]] 注明出处。\n\n",
+                "> Team memory lives in the AI Memory/ folder of the Team Vault and applies to every member of this team. When you follow one of these rules, cite it as [[note]] in your answer.\n\n");
+        String content = MemoryDocumentService.indexFor(label, existing == null ? null : existing.content(), topics);
+        if (existing == null && !topics.isEmpty()) content = content.replaceFirst("\n\n", "\n\n" + java.util.regex.Matcher.quoteReplacement(note));
+        return new MemoryFileView(MemoryDocumentService.INDEX_PATH, label, content,
+                existing == null ? 0 : existing.revision(), existing == null ? LocalDateTime.now() : existing.updatedAt(),
+                existing == null || existing.writable());
     }
 
     // ---------------------------------------------------------------- 小工具

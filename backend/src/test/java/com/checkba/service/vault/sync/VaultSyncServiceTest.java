@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -159,6 +160,44 @@ class VaultSyncServiceTest {
         // 律所记忆等其他空间仍走官网
         memory.listFiles(1L, "firm:f1");
         verify(remote).listFiles(1L, "firm:f1");
+    }
+
+    /**
+     * dev-board#1996：同事写进团队记忆（AI Memory/）的规矩同步到本机后，必须出现在每轮注入上下文的团队记忆总表
+     * （remember.md）里。此前 AI Memory/ 里没有 remember.md，读总表回 404，团队记忆一条都没进上下文。
+     */
+    @Test
+    void teamMemoryIndexListsRulesWrittenByTeammates() throws Exception {
+        FakeVaultServer.Client other = server.client("other", false);
+        other.putFile(FakeVaultServer.VAULT, "AI Memory/律师函审核与落款规范.md",
+                "# 律师函审核与落款规范\n\n律师函须经合伙人审核后发出，落款写律所全称并加盖公章。\n\n细节：……\n", 0, "k1");
+        sync.setApiForTest(server.client("me", false));
+        sync.syncNow();
+
+        RemoteMemoryOrganizationGateway remote = mock(RemoteMemoryOrganizationGateway.class);
+        // 官网暂时连不上（团队空间标为不可用）也照样从本机读
+        when(remote.listSpaces(1L)).thenReturn(List.of(
+                com.checkba.service.ai.memory.document.MemorySpaceView.unavailable("team", "团队记忆", "offline")));
+        VaultMemoryGateway memory = new VaultMemoryGateway(remote, sync, vault);
+        var team = memory.listSpaces(1L).get(0);
+        assertTrue(team.available());
+
+        MemoryFileView index = memory.read(1L, team.id(), "remember.md");
+        assertTrue(index.content().contains("[律师函审核与落款规范](律师函审核与落款规范.md) — 律师函须经合伙人审核后发出，落款写律所全称并加盖公章。"),
+                index.content());
+        assertTrue(index.content().contains("AI Memory/"), "the index says where team memory lives");
+        // 主题文件照常按链接路径读取
+        assertTrue(memory.read(1L, team.id(), "律师函审核与落款规范.md").content().contains("合伙人审核"));
+
+        // 本机新写的规矩下一次读总表就在里面；已有的 remember.md 正文保留
+        memory.write(1L, team.id(), "保全担保.md", "# 保全担保\n\n保全一律用保险公司保函。\n", 0);
+        vault.create("AI Memory/remember.md", "# 我们组的总表\n\n手写的说明\n", false);
+        String again = memory.read(1L, team.id(), "remember.md").content();
+        assertTrue(again.startsWith("# 我们组的总表\n\n手写的说明"), again);
+        assertTrue(again.contains("[保全担保](保全担保.md) — 保全一律用保险公司保函。"), again);
+        assertTrue(again.contains("律师函审核与落款规范.md"), again);
+        assertFalse(again.contains("(remember.md)"), "the index does not list itself");
+        verify(remote, never()).read(anyLong(), anyString(), anyString());
     }
 
     @Test

@@ -26,6 +26,27 @@ export const vaultTabMethods = {
     const result = await flushDirtyEditors(null, { vault }, { timeoutMs: 0 })
     return result.failed === 0
   },
+  /**
+   * AI 回答里点了团队知识库引用 [[笔记名]]（A3，dev-board#1998）：按 Obsidian 规则解析到真实笔记再打开；
+   * 解析不到就提示，不像知识库编辑器里那样新建空笔记。resolve 由调用方注入（本文件零依赖）。
+   */
+  async openVaultLinkFromChat(target, resolve) {
+    let path = null
+    try {
+      const r = await resolve(String(target || '').trim(), '')
+      path = r && r.path
+    } catch (_) {
+      path = null
+    }
+    if (path && /\.md$/i.test(path)) {
+      // 对话模式下标签在画布里：先把画布打开（同打开设置 / 文件）
+      if (this.isChatMode) this.chatCanvasOpen = true
+      this.openVaultTab({ path })
+      return true
+    }
+    if (typeof uni !== 'undefined') uni.showToast({ title: this.$t('vault.aiSourceMissing'), icon: 'none' })
+    return false
+  },
   openVaultTab(target) {
     const navigation = target && target.path
       ? { path: target.path, token: (this._vaultNavigationToken = (this._vaultNavigationToken || 0) + 1) }

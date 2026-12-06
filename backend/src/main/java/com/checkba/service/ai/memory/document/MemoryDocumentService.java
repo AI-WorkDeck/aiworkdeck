@@ -563,15 +563,33 @@ public class MemoryDocumentService {
     private static String managedLinks(List<MemoryDocument> topics) {
         StringBuilder links = new StringBuilder(LINKS_START).append('\n');
         for (MemoryDocument topic : topics) {
-            links.append("- [").append(linkLabel(topic.getTitle())).append("](")
-                    .append(topic.getPath()).append(")");
-            String hook = extractSummaryHook(topic.getTitle(), topic.getContent());
-            if (!hook.isBlank()) {
-                links.append(" — ").append(hook);
-            }
-            links.append('\n');
+            appendTopicLine(links, topic.getTitle(), topic.getPath(), topic.getContent());
         }
         return links.append(LINKS_END).toString();
+    }
+
+    private static void appendTopicLine(StringBuilder links, String title, String path, String content) {
+        links.append("- [").append(linkLabel(title)).append("](").append(path).append(")");
+        String hook = extractSummaryHook(title, content);
+        if (!hook.isBlank()) {
+            links.append(" — ").append(hook);
+        }
+        links.append('\n');
+    }
+
+    /**
+     * 由主题文件现算的 remember.md 总表（团队记忆存放在团队知识库的 {@code AI Memory/} 文件夹时用，dev-board#1996）：
+     * 主题文件可能由任一成员的 AI、同步或 Obsidian 写入，没有谁替它们维护落盘的总表，所以每次读都现算。
+     * existing 是文件夹里已有的 remember.md（可为 null）：保留其正文，只替换受管的链接段。
+     */
+    public static String indexFor(String label, String existing, List<MemoryFileView> topics) {
+        StringBuilder links = new StringBuilder(LINKS_START).append('\n');
+        for (MemoryFileView topic : topics) {
+            if (INDEX_PATH.equals(topic.path())) continue;
+            appendTopicLine(links, topic.title(), topic.path(), topic.content());
+        }
+        String base = existing == null || existing.isBlank() ? "# " + label + "\n\n" : existing;
+        return replaceManagedLinks(base, links.append(LINKS_END).toString());
     }
 
     /**

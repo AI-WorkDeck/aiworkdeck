@@ -18,6 +18,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class MemoryDocumentToolsTest {
@@ -85,6 +87,58 @@ class MemoryDocumentToolsTest {
         assertTrue(tools.memory_edit("project", "topics/case.md", "重复", "替换", 3).contains("恰好出现一次"));
         assertTrue(tools.memory_read("firm", "remember.md").contains("尚未加入律所"));
         verify(documents, never()).write(eq(7L), eq("project-id"), anyString(), anyString(), anyLong());
+    }
+
+    /**
+     * dev-board#1992：「请记住…（团队的规矩）」要能存进团队记忆。此前 save_memory 只认个人 / 项目等作用域，
+     * scope=team 被归一化成项目记忆，团队规矩到不了 AI Memory/。
+     */
+    @Test
+    void saveMemoryWithTeamScopeWritesATeamMemoryTopic() {
+        MemoryManager manager = mock(MemoryManager.class);
+        MemoryTools teamTools = new MemoryTools(manager, mock(ProjectMemoryExtractor.class), mock(AgenticRetriever.class));
+        teamTools.setMemoryDocumentServiceForTest(documents);
+        when(documents.listSpaces(7L, 23L)).thenReturn(List.of(
+                new MemorySpaceView("personal-id", "user", "个人记忆", true, true, true, null),
+                new MemorySpaceView("team:9", "team", "团队记忆", true, true, true, null)));
+        when(documents.read(7L, "team:9", "律师函审核与落款规范.md"))
+                .thenThrow(new com.checkba.service.ai.memory.document.MemoryDocumentException(404, "missing"));
+        when(documents.write(eq(7L), eq("team:9"), eq("律师函审核与落款规范.md"), anyString(), eq(0L)))
+                .thenReturn(file("律师函审核与落款规范.md", "x", 1, true));
+
+        String out = teamTools.save_memory("decision", "律师函审核与落款规范",
+                "律师函须经合伙人审核后发出，落款写律所全称。", true, "team", null);
+
+        assertTrue(out.contains("已存入团队记忆"), out);
+        verify(documents).write(7L, "team:9", "律师函审核与落款规范.md",
+                "# 律师函审核与落款规范\n\n律师函须经合伙人审核后发出，落款写律所全称。\n", 0L);
+        verifyNoInteractions(manager); // 不再落进个人 / 项目记忆
+    }
+
+    @Test
+    void saveMemoryWithTeamScopeAppendsToAnExistingRuleAndExplainsWhenTeamMemoryIsMissing() {
+        when(documents.read(7L, "team:9", "保全规范.md")).thenReturn(file("保全规范.md", "# 保全规范\n\n旧规则。\n", 3, true));
+        // setUp 里团队空间只读
+        String readOnly = tools.save_memory("decision", "保全规范", "新规则。", false, "team", null);
+        assertTrue(readOnly.startsWith("错误："), readOnly);
+        assertTrue(readOnly.contains("scope=user"), "tells the model to offer personal memory instead");
+
+        when(documents.listSpaces(7L, 23L)).thenReturn(List.of(
+                new MemorySpaceView("team:9", "team", "团队记忆", true, true, true, null)));
+        when(documents.write(eq(7L), eq("team:9"), eq("保全规范.md"), anyString(), eq(3L)))
+                .thenReturn(file("保全规范.md", "x", 4, true));
+        assertTrue(tools.save_memory("decision", "保全规范", "新规则。", false, "team", null).contains("已存入团队记忆"));
+        verify(documents).write(7L, "team:9", "保全规范.md", "# 保全规范\n\n旧规则。\n\n新规则。\n", 3L);
+
+        String firm = tools.save_memory("decision", "所里规定", "x", false, "firm", null);
+        assertTrue(firm.contains("尚未加入律所") || firm.startsWith("错误："), firm);
+    }
+
+    @Test
+    void sharedFileNamesAreSafe() {
+        org.junit.jupiter.api.Assertions.assertEquals("a b c", MemoryTools.sharedFileName("a/b\\c"));
+        org.junit.jupiter.api.Assertions.assertEquals("规矩 1", MemoryTools.sharedFileName("..规矩[[1]]"));
+        org.junit.jupiter.api.Assertions.assertEquals("团队规矩", MemoryTools.sharedFileName(" / "));
     }
 
     private static MemoryFileView file(String path, String content, long revision, boolean writable) {

@@ -214,6 +214,8 @@ public class ToolRegistry {
             Map.entry("memory_delete", "Delete memory"),
             Map.entry("save_memory", "Save memory"),
             Map.entry("query_memory", "Query memory"),
+            Map.entry("vault_search", "Search Team Vault"),
+            Map.entry("vault_read", "Read Team Vault note"),
             Map.entry("retrieve_evidence", "Retrieve evidence"),
             Map.entry("dispatch_subtask", "Delegate subtask"),
             Map.entry("list_tools", "Browse tool catalog"),

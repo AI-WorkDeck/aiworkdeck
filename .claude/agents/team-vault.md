@@ -5,7 +5,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 # 团队知识库（vault）领域地图
 
-来源：dev-board#1895（用户 2026-12-01 决定：本机真实 Markdown 文件夹、兼容 Obsidian、后续经 AWD 云端团队同步）。A1 = 本机 vault；A2 = 团队同步（桌面客户端，见下文「团队同步」）；A3 AI 检索另行实现。
+来源：dev-board#1895（用户 2026-12-01 决定：本机真实 Markdown 文件夹、兼容 Obsidian、后续经 AWD 云端团队同步）。A1 = 本机 vault；A2 = 团队同步（桌面客户端，见下文「团队同步」）；A3 = AI 检索（见下文「AI 检索」，dev-board#1998）。
 
 ## 关键文件
 
@@ -38,7 +38,7 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - **改位置先落盘**：设置里的 `VaultLocationSetting` 经注入的 `flushVaultEditor`（`vaultTab.js`）先存打开的笔记，存不进去就不改位置并提示（同 dev-board#576 切身份先落盘）。
 - **链接解析**（对齐 Obsidian）：大小写不敏感；无扩展名补 `.md`；含 `/` 按路径后缀；多处同名依次取 根相对路径完全一致 → 与源同文件夹 → 层级最浅 → 字典序。生成链接用最短唯一形式。
 - **监听**：`io.methvin` DirectoryWatcher + `FileHasher.LAST_MODIFIED_TIME`（不读穿 iCloud 占位文件，同 `LocalRootWatchService`），300 ms 防抖，按路径增量更新索引；OVERFLOW 全量重建。vault 首次被访问时才打开（不在启动时为没用过的人建文件夹）。
-- 无 AI 工具（A3）。
+- AI 读知识库只经 A3 那一层（`VaultKnowledgeService` / `VaultTools`），见下文「AI 检索」。
 
 ## 团队同步（A2）
 
@@ -57,6 +57,18 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 - 测试用的 `FakeVaultServer` 实现的是 Java 接口，HTTP 回包形状只有 `HttpVaultSyncApiTest` 守着——改协议解析时两边一起看。
 - 状态读取（`status()`、`localVault()`、`lockedFolderForMe`）不能拿同步锁：同步轮次里有网络 IO。
 - 本地联调：官网副本要带上仓库里跟踪的 `data/articles.json`（只拷代码不拷 `data/` 时开发服务器重启后 500）；桌面用 `AI_ACCOUNT_BASE_URL` 指向本地官网，`POST /api/account/connect {key}` 连接，`GET /api/vault/info?refresh=true` 切到团队 vault。
+
+## AI 检索（A3，dev-board#1998）
+
+| 文件 | 作用 |
+|---|---|
+| `service/vault/VaultKnowledgeService.java` | 只在 `security.local-mode`；`rootIfPresent()` 不新建文件夹（没用过知识库的人每轮问一次也不会被建出来）。语料 = 全部笔记，复用 `ClientAgentKnowledge`（拉丁词 + 汉字二元组按稀有度打分），按 `VaultService.tree()` 返回的缓存列表**对象身份**缓存，树一变（本机写、同步、Obsidian）就重建。`relevant()` 自动检索：先去掉问句虚词，至少命中 2 个词且覆盖问题 40% 以上（或命中 ≥4 个），最多 3 篇、每篇一段 ≤1200 字。`contextBlock()` 是注入段：提醒可用 vault_search/vault_read + 引用规则（用到处 `[[笔记名]]`，末尾「参考团队知识库：…」）+ `<vault_note path cite>` 摘录 |
+| `service/ai/tools/VaultTools.java` | `vault_search` / `vault_read`（只读，category memory）；`isAvailable()` = 本机有至少一篇笔记，否则规格不下发 |
+| `ContextAssemblerService` | 扇出 `contextBlock(userPrompt)`，写进 volatile 段（随问题变，不进缓存前缀）|
+| `AgentOrchestrator` | `ALWAYS_VAULT_TOOLS` 每轮补（同 memory_list/read）；也在 `ASK_READ_TOOLS` 里 |
+| 前端 | `utils/vaultWikiLink.js`（markdown-it 插件，无 CodeMirror 依赖；`vaultLinks.js` 转出）；`markdownRenderer.js` 只在 `env.vaultLinks` 时把 `[[…]]` 渲染成链接，并导出 `vaultCitations()`；`RootBubble` 给回答正文开 `vault-links`、在回答下出「参考了团队知识库」出处条；点开经 `inject('openVaultNote')` → `vaultTab.openVaultLinkFromChat`（解析不到只提示，不新建） |
+
+团队记忆（#1996/#1992）：`VaultMemoryGateway.read("remember.md")` 在本机已同步时**现算**总表（`MemoryDocumentService.indexFor`：`AI Memory/` 里每篇笔记一行「标题 + 一句话摘要」，已有的 remember.md 正文保留），所以任一成员写进去的规矩下一轮就进每位成员的上下文。`save_memory(scope=team|firm)` 写一个主题文件（文件名取 key，已存在则追加）。
 
 ## 已知地雷
 

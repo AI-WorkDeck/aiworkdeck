@@ -317,3 +317,5 @@ compare_docx_summary,builtin,doc,ALL,read,N,Y,3,260,41,zh,zh,new,compare_docx_su
 compare_docx_redline,builtin,doc,LOWA,write,N,Y,2,220,32,zh,zh,new,compare_docx_redline,document,N,N,N,N,N,N,N,N,N,V7 D1: LOWA native CompareDocuments in a hidden engine -> new redline docx via host action compare_docx_files; desktop only
 qichacha_equity_penetration,builtin,qichacha,ALL,read,N,Y,4,420,45,zh,zh,new,qichacha_equity_penetration,research,N,N,N,N,N,N,N,N,N,dev-board#1922: deterministic equity penetration over Qichacha shareholders (paths multiplied and summed; coverage report); metered so not MCP-projected
 calculate,builtin,math,ALL,read,N,Y,1,180,60,zh,zh,new,calculate,math,N,N,N,N,N,N,N,N,Y,dev-board#1922: exact calculator with % / 万 / 亿 units; pure local
+vault_search,builtin,vault,ALL,read,N,Y,1,260,62,zh,zh,new,vault_search,memory,N,N,N,N,N,N,N,N,N,dev-board#1998 A3: search the local Team Vault notes; offered only when a local vault has notes; desktop only
+vault_read,builtin,vault,ALL,read,N,Y,1,140,45,zh,zh,new,vault_read,memory,N,N,N,N,N,N,N,N,N,dev-board#1998 A3: read one Team Vault note in full with its [[cite]] form; desktop only

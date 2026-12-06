@@ -140,6 +140,8 @@ const NAMES = {
   memory_edit: { zh: '修改记忆', en: 'Edit memory' },
   memory_delete: { zh: '删除记忆', en: 'Delete memory' },
   save_memory: { zh: '保存记忆', en: 'Save memory' },
+  vault_search: { zh: '搜索团队知识库', en: 'Search Team Vault' },
+  vault_read: { zh: '读取团队知识库笔记', en: 'Read Team Vault note' },
   query_memory: { zh: '检索记忆', en: 'Query memory' },
   retrieve_evidence: { zh: '检索证据', en: 'Retrieve evidence' },
   get_user_profile: { zh: '获取用户画像', en: 'Get user profile' },

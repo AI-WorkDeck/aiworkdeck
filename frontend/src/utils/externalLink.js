@@ -26,7 +26,8 @@ export function openExternalUrl(url) {
 // http(s) 交给 openExternalUrl（桌面端系统浏览器）；其它（相对路径、#锚点、mailto 等）只拦不开——
 // 正文所在的是应用页，放行会把整个工作台导航走。返回是否处理了这次点击，供容器的事件委托使用。
 export function handleRenderedLinkClick(event) {
-  const link = event && event.target && event.target.closest && event.target.closest('a[href]')
+  // 知识库 wiki 链接（href="#"，data-vault-target）由宿主自己打开，不当外链（dev-board#1998）
+  const link = event && event.target && event.target.closest && event.target.closest('a[href]:not(.vault-link)')
   if (!link) return false
   event.preventDefault()
   openExternalUrl(link.href)

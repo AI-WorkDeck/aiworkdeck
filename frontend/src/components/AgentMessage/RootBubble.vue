@@ -61,7 +61,7 @@
             <div v-else-if="entry.type === 'text'" class="main-content" data-chat-answer>
               <template v-for="(part, pi) in legalMessageParts(bubble.content.slice(entry.start, entry.end), bubble.isStreaming, allowPlainJson)" :key="pi">
                 <LegalReferenceCard v-if="part.type === 'reference'" :reference="corroborateReference(part.reference, liveLawOutputs)" @open="openReference" />
-                <MarkdownPreview v-else :content="stripEmoji(part.text)" />
+                <MarkdownPreview v-else :content="stripEmoji(part.text)" :vault-links="vaultEnabled" @vault-link="openVaultNote" />
               </template>
             </div>
           </template>
@@ -73,6 +73,17 @@
               <summary>{{ inlineReference.title }}</summary>
               <LegalReferencePane :reference="inlineReference" />
             </details>
+
+            <!-- 团队知识库出处（A3，dev-board#1998）：回答里以 [[笔记名]] 引用的笔记，点一下在知识库标签里打开 -->
+            <div v-if="vaultSources.length" class="vault-sources" data-vault-sources>
+               <svg class="vault-sources-icon" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"></path>
+               </svg>
+               <span>{{ $t('vault.aiSourcesLabel') }}</span>
+               <span v-for="source in vaultSources" :key="source" role="button" tabindex="0" class="vault-source-chip"
+                 :title="$t('vault.aiSourceOpen')" @click.stop="openVaultNote(source)" @keydown.enter.stop="openVaultNote(source)">{{ source }}</span>
+            </div>
 
             <!-- 5b. 气泡底部操作条。
                  「复制」与「重新生成」刻意<b>不</b>挂在 showUseInDocument 那条判据上：
@@ -218,6 +229,7 @@ import { shouldShowUseInDocument } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
+import { vaultCitations } from '@/utils/markdownRenderer.js'
 
 const props = defineProps({
   bubble: { type: Object, required: true },
@@ -291,6 +303,19 @@ const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlain
 const showCopy = computed(() => !!copyableText.value)
 // vault 是本机文件夹，只在桌面端可用
 const showSaveVault = computed(() => showCopy.value && isDesktopHost())
+// 团队知识库引用（A3）：[[笔记名]] 渲染成链接 + 回答下方的出处条；打开由工作台提供（无工作台时不出）
+const openVaultNoteHost = inject('openVaultNote', null)
+const vaultEnabled = computed(() => isDesktopHost() && !!openVaultNoteHost)
+// 只看回答正文（时间线里的 text 段），思考过程里提到的不算出处
+const vaultSources = computed(() => {
+  if (!vaultEnabled.value) return []
+  const content = props.bubble.content || ''
+  return vaultCitations(timeline.value.filter((e) => e.type === 'text').map((e) => content.slice(e.start, e.end)).join('\n\n'))
+})
+function openVaultNote(target) {
+  emit('reading-interaction')
+  if (openVaultNoteHost && target) openVaultNoteHost(target)
+}
 const showRegenerate = computed(() => props.isLatest && !props.bubble.isStreaming && !!props.bubble.content)
 function signInForAi() {
   return requireAccount({ reason: 'ai' })
@@ -485,6 +510,42 @@ function isApprovalPending(art) {
 }
 
 /* 气泡底部操作条：复制 / 重新生成 / 用到文档，横排在一行 */
+.vault-sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 6px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-2);
+}
+
+.vault-sources-icon {
+  flex-shrink: 0;
+  color: var(--awd-accent-text);
+}
+
+/* 回答正文里的 [[笔记名]] 引用（MarkdownPreview 的 v-html 内容） */
+.main-content :deep(a.vault-link) {
+  color: var(--awd-accent-text);
+  text-decoration: none;
+  border-bottom: 1px dashed currentColor;
+}
+
+.vault-source-chip {
+  font: inherit;
+  padding: 2px 8px;
+  border-radius: var(--awd-radius-sm);
+  border: 1px solid var(--awd-border);
+  background: var(--awd-accent-soft);
+  color: var(--awd-accent-text);
+  cursor: pointer;
+}
+
+.vault-source-chip:hover {
+  border-color: var(--awd-mint);
+}
+
 .bubble-toolbar {
   display: flex;
   align-items: center;

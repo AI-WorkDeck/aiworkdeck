@@ -170,6 +170,28 @@ public class VaultService {
         }
     }
 
+    /**
+     * 已经存在的 vault 根；文件夹还不在磁盘上时返回 null 而不新建（AI 检索每轮都会问一次，
+     * 不能替没用过知识库的人建出文件夹，dev-board#1998）。
+     */
+    public Path rootIfPresent() throws IOException {
+        synchronized (lock) {
+            if (root != null) return root;
+            if (scopeKey == null) loadScope();
+            String custom = settings.get(PATH_KEY_PREFIX + scopeKey, "");
+            Path p = custom.isBlank() ? defaultPath() : Path.of(custom);
+            if (!Files.isDirectory(p)) return null;
+            return ensureOpen();
+        }
+    }
+
+    /** 指向该笔记的最短唯一 wiki 链接文字（AI 引用出处用）。 */
+    public String linkText(String path) {
+        synchronized (lock) {
+            return index.linkText(path);
+        }
+    }
+
     /** 当前 vault 的位置与概况；refreshTeam 时先经账户接口刷新所属团队（失败沿用上次缓存）。 */
     public Info info(boolean refreshTeam) throws IOException {
         if (refreshTeam) refreshScope();
