@@ -1,0 +1,27 @@
+{
+  "id": "courtlistener-edgar-plugin",
+  "name": "CourtListener / SEC EDGAR Evidence Provider",
+  "version": "1.0.0",
+  "description": "Resolves public US case citations via CourtListener API and SEC filings via EDGAR full-text search into clickable, verifiable source anchors inside AI WorkDeck.",
+  "author": "AI WorkDeck contributors",
+  "homepage": "https://github.com/AI-WorkDeck/aiworkdeck",
+  "permissions": [],
+  "minHostVersion": "0.28.0",
+  "backendJars": ["courtlistener-edgar-plugin-1.0.0.jar"],
+  "contributes": {
+    "evidenceSources": [
+      {
+        "sourceId": "courtlistener-edgar-plugin.courtlistener",
+        "name": "CourtListener (US Case Law)",
+        "description": "Public US federal and state court opinions via CourtListener REST API v4. No API key required for anonymous access.",
+        "transport": "spi"
+      },
+      {
+        "sourceId": "courtlistener-edgar-plugin.edgar",
+        "name": "SEC EDGAR (US Securities Filings)",
+        "description": "Public SEC filings (10-K, 10-Q, 8-K, etc.) via EDGAR full-text search API. No API key required.",
+        "transport": "spi"
+      }
+    ]
+  }
+}
