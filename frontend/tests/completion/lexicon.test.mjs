@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { extractCompletionEntries, matchCompletionItems } from '../../src/utils/completionLexicon.js'
+import { crossMatterEntries, extractCompletionEntries, matchCompletionItems } from '../../src/utils/completionLexicon.js'
 
 const byKind = (entries, kind) => entries.filter((entry) => entry.kind === kind).map((entry) => entry.text)
 
@@ -265,4 +265,18 @@ test('人名候选走 NON_PERSON 过滤，并与已抽到的公司名子串去�
   assert.equal(b['股东'], undefined)
   assert.equal(b['公司'], undefined)
   assert.equal(kinds('法定代表人：李四')['李四'], 'PERSON')
+})
+
+// QA patrol 2026-12-02 (dev-board#1970): the cross-matter vocabulary must not carry one client's details into another matter.
+test('cross-matter entries drop names, contacts, addresses, banks and case facts but keep generic legal phrasing', () => {
+  const text = '当事人王示例，开户行招商银行，住址北京市朝阳区示例路88号。委托人张晓明与被告李建国于2026年3月签订合同，联系人陈丽华，邮箱lihua.chen@example.com。双方应当按约履行合同义务。依据《中华人民共和国民法典》第五百七十七条承担违约责任。'
+  const entries = extractCompletionEntries(text, { limit: 500 })
+  const kept = crossMatterEntries(entries, text).map((entry) => entry.text)
+  for (const secret of ['王示例', '张晓明', '李建国', '陈丽华', '丽华', '建国', '晓明', '招商银行', 'lihua', 'chen', 'example', 'com', '示例路']) {
+    assert.ok(!kept.some((value) => value.includes(secret)), `${secret} leaked: ${kept.join(' | ')}`)
+  }
+  assert.ok(!kept.some((value) => /\d|@/.test(value)), kept.join(' | '))
+  assert.ok(kept.includes('双方应当按约履行合同义务'), kept.join(' | '))
+  assert.ok(kept.includes('《中华人民共和国民法典》'), kept.join(' | '))
+  assert.ok(entries.some((entry) => entry.kind === 'PERSON' && entry.text === '张晓明'), '委托人 names are recognised for the project scope')
 })

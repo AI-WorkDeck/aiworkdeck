@@ -198,13 +198,14 @@ test('学习仅来自自己提交的文字并分别按个人/项目范围发送�
   h.config({ enabled: false, learning: true })
   h.api.committed('法定代表人：张三。')
   const learned = h.messages.filter(m => m.action === 'learn')
-  assert.deepEqual(learned.map(m => m.data.scope).sort(), ['project', 'user'])
-  assert.ok(learned.every(m => m.data.entries.some(e => e.text === '张三' && e.kind === 'PERSON')))
+  // dev-board#1970: names stay in the matter; the cross-matter (user) scope never receives them.
+  assert.ok(learned.some(m => m.data.scope === 'project' && m.data.entries.some(e => e.text === '张三' && e.kind === 'PERSON')))
+  assert.ok(learned.filter(m => m.data.scope === 'user').every(m => m.data.entries.every(e => !e.text.includes('张三'))))
   assert.equal(h.queries().length, 0)
   h.api.committed('联系人：李四')
   h.config({ enabled: false, learning: false })
   h.api.invalidate()
-  assert.equal(h.messages.filter(m => m.action === 'learn').length, 2)
+  assert.equal(h.messages.filter(m => m.action === 'learn').length, learned.length)
 })
 
 test('管理删除失败显示错误，清空确认按发起时范围；过期结果不跳回旧面板', async t => {
@@ -289,7 +290,7 @@ test('WORD/PHRASE 的低频学习项不抢候选；错误 session 的回复被�
 test('管理入口等待个人/项目学习落盘，再刷新带 ID 的词库供立即删除', async t => {
   const h = harness(t, { deferLearning: true })
   h.config({ learning: true, enabled: false, items: [] })
-  h.api.committed('联系人：李四。')
+  h.api.committed('联系人：李四。双方应当按约履行合同义务。')
   h.openSettings(); h.button('已学词库').click(); await tick()
   const writes = h.messages.filter(m => m.action === 'learn')
   assert.equal(writes.length, 2)

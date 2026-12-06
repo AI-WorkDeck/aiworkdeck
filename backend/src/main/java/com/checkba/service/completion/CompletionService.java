@@ -117,6 +117,10 @@ public class CompletionService {
             if (text == null) throw new IllegalArgumentException(LangText.of("学习文本须为 2 至 160 字的单行文字", "Learning text must be a single line between 2 and 160 characters"));
             validated.putIfAbsent(text, item.kind());
         }
+        // 个人词库跨事项共享：只收法规与通用短语（dev-board#1970），旧客户端整批发来的人名、机构、案号、
+        // 带数字或联系方式字段的条目直接略过，不报错——它们仍可留在项目范围。
+        if ("user".equals(request.scope())) validated.entrySet().removeIf(e -> !crossMatter(e.getKey(), e.getValue()));
+        if (validated.isEmpty()) return new LearnResult(0);
         lockScope(request.scope(), userId, projectId);
         LocalDateTime now = LocalDateTime.now();
         validated.forEach((text, kind) -> {
@@ -232,6 +236,16 @@ public class CompletionService {
     private void requireWrite(Long userId, Long projectId) {
         if (userId == null) throw new IllegalArgumentException("请先登录");
         if (!members.hasWritePermission(projectId, userId)) throw new IllegalArgumentException(LangText.of("无权限修改该项目", "No permission to modify this project"));
+    }
+
+    private static final Set<String> CROSS_MATTER_KINDS = Set.of("LAW", "ARTICLE", "PHRASE");
+    private static final Pattern IDENTIFYING = Pattern.compile(
+            "\\d|[@＠]|https?://|www\\.|邮箱|电话|手机|住址|地址|住所|开户|账号|账户|卡号|身份证|证件|联系人|当事人|委托人|原告|被告|申请人|第三人|代理人|法定代表人|姓名");
+
+    /** 能否进入跨事项的个人词库：与前端 completionLexicon.crossMatterEntries 同一口径。 */
+    static boolean crossMatter(String text, String kind) {
+        if (!CROSS_MATTER_KINDS.contains(kind)) return false;
+        return !"PHRASE".equals(kind) || !IDENTIFYING.matcher(text).find();
     }
 
     private static String scopeKey(String scope, Long userId, Long projectId) {
