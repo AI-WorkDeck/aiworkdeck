@@ -315,6 +315,7 @@ public class ToolRegistry {
             Map.entry("sheet_delete_comment", "Delete cell comment"),
             Map.entry("sheet_set_data_validation", "Set data validation"),
             Map.entry("sheet_add_chart", "Add chart"),
+            Map.entry("sheet_add_image", "Insert image into sheet"),
             Map.entry("sheet_search", "Search sheet"),
             Map.entry("sheet_find_replace", "Replace in sheet"),
             Map.entry("sheet_define_name", "Define named range"),

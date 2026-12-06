@@ -75,6 +75,7 @@ sheet_get_comments,builtin,sheet,LOWA,read,N,Y,1,106,39,zh,mixed,keep+rewrite-de
 sheet_delete_comment,builtin,sheet,LOWA,destructive,N,Y,2,110,19,zh,zh,keep,sheet_delete_comment,review,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 sheet_set_data_validation,builtin,sheet,LOWA,write,N,Y,12,484,19,zh,mixed,keep+rewrite-desc,sheet_set_data_validation,spreadsheet,N,N,N,N,N,N,N,N,N,12 flat params -> one style/rule object; 484 tokens
 sheet_add_chart,builtin,sheet,LOWA,write,Y,Y,5,224,18,zh,mixed,keep+rewrite-desc,sheet_add_chart,spreadsheet,N,Y,N,N,N,N,N,N,N,body mixed; office-tier1: core in xlsx sessions
+sheet_add_image,builtin,sheet,LOWA,write,N,Y,3,180,30,zh,zh,new,sheet_add_image,spreadsheet,N,N,N,N,N,N,N,N,N,dev-board#1984: keyword putback in xlsx sessions
 sheet_search,builtin,sheet,LOWA,read,N,Y,4,245,37,zh,zh,keep,sheet_search,spreadsheet,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 sheet_find_replace,builtin,sheet,LOWA,write,Y,Y,7,448,37,zh,mixed,keep,sheet_find_replace,spreadsheet,N,Y,N,N,N,N,N,N,N,V1: description rewritten to the A5 template
 sheet_define_name,builtin,sheet,LOWA,write,N,Y,4,191,18,zh,mixed,keep+rewrite-desc,sheet_define_name,spreadsheet,N,N,N,N,N,N,N,N,N,body mixed

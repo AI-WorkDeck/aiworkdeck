@@ -160,4 +160,68 @@ class DocumentEditToolsImageTest {
         assertTrue(result.contains(String.valueOf(junk.length)), result);
         verify(bridge, Mockito.never()).executeEditorCommand(eq("insert_image"), any());
     }
+
+    @Test
+    @DisplayName("dev-board#1984 sheet_add_image：项目图片按工作表与单元格下发给编辑器")
+    void sheetAddImageSendsImageSheetAndCell(@TempDir Path dir) throws Exception {
+        byte[] small = new byte[512];
+        new Random(4).nextBytes(small);
+        Path path = dir.resolve("关系图.png");
+        Files.write(path, small);
+        registerImageFile(path, "关系图.png");
+
+        String result = tools.sheet_add_image(1L, " C3 ", "费用明细");
+
+        assertFalse(result.startsWith("Error"), result);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> cap = ArgumentCaptor.forClass(Map.class);
+        verify(bridge).executeEditorCommand(eq("sheet_add_image"), cap.capture());
+        assertEquals("C3", cap.getValue().get("cell"));
+        assertEquals("费用明细", cap.getValue().get("sheet"));
+        assertArrayEquals(small, Base64.getDecoder().decode((String) cap.getValue().get("base64")));
+    }
+
+    @Test
+    @DisplayName("dev-board#1984 sheet_add_image：不传 cell/sheet 时用当前选中单元格（不下发空值）")
+    void sheetAddImageDefaultsToCurrentCell(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("a.png");
+        Files.write(path, new byte[16]);
+        registerImageFile(path, "a.png");
+
+        tools.sheet_add_image(1L, null, " ");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> cap = ArgumentCaptor.forClass(Map.class);
+        verify(bridge).executeEditorCommand(eq("sheet_add_image"), cap.capture());
+        assertFalse(cap.getValue().containsKey("cell"));
+        assertFalse(cap.getValue().containsKey("sheet"));
+    }
+
+    @Test
+    @DisplayName("dev-board#1984 sheet_add_image：非图片文件不下发，返回错误")
+    void sheetAddImageRejectsNonImage(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("台账.xlsx");
+        Files.write(path, new byte[16]);
+        registerImageFile(path, "台账.xlsx");
+
+        String result = tools.sheet_add_image(1L, "A1", null);
+
+        assertTrue(result.startsWith("Error"), result);
+        verify(bridge, Mockito.never()).executeEditorCommand(eq("sheet_add_image"), any());
+    }
+
+    @Test
+    @DisplayName("dev-board#1984 sheet_add_image：编辑器回 SHEET_INVALID_CELL 时给出可读错误")
+    void sheetAddImageLocalizesInvalidCell(@TempDir Path dir) throws Exception {
+        Path path = dir.resolve("a.png");
+        Files.write(path, new byte[16]);
+        registerImageFile(path, "a.png");
+        when(bridge.executeEditorCommand(eq("sheet_add_image"), any()))
+            .thenReturn("{\"success\":false,\"error\":\"SHEET_INVALID_CELL\"}");
+
+        String result = tools.sheet_add_image(1L, "ZZ", null);
+
+        assertTrue(result.contains("SHEET_INVALID_CELL"), result);
+        assertTrue(result.contains("B3"), "message tells the model the expected form: " + result);
+    }
 }

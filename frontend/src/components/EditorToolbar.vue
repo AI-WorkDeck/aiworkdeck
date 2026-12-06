@@ -628,8 +628,13 @@
             <view v-if="menu === 'calcInsert'" class="etb-menu w320 pad etb-prop-card" :style="popStyle(320, true)" @tap.stop>
               <view class="etb-pg-head">
                 <text class="etb-pg-title">{{ $t('editor.toolbar.calcInsertTitle') }}</text>
-                <text class="etb-pg-chip" @tap.stop="pickImage">{{ $t('editor.toolbar.insertImage') }}</text>
               </view>
+              <text class="etb-pg-sec">{{ $t('editor.toolbar.calcImageSection') }}</text>
+              <view class="etb-inline-row">
+                <text class="etb-form-b ok sm calc-insert-image" @tap.stop="pickImage">{{ $t('editor.toolbar.insertImage') }}</text>
+                <text class="etb-hint">{{ $t('editor.toolbar.calcImageHint') }}</text>
+              </view>
+              <view class="etb-menu-sep"></view>
               <text class="etb-pg-sec">{{ $t('editor.toolbar.calcChartSection') }}</text>
               <view class="etb-pg-chips">
                 <text v-for="ct in CALC_CHART_TYPES" :key="ct.k" class="etb-pg-chip" :class="{ on: calcChartForm.type === ct.k }" @tap.stop="calcChartForm.type = ct.k">{{ $t('editor.toolbar.' + ct.label) }}</text>
@@ -658,7 +663,7 @@
                 <input class="etb-input" v-model="calcPivotForm.dataField" :placeholder="$t('editor.toolbar.calcPivotDataPh')" @click.stop />
                 <text class="etb-form-b ok sm" @tap.stop="insertCalcPivot">{{ $t('editor.toolbar.calcPivotInsert') }}</text>
               </view>
-              <text v-if="calcErr" class="etb-err">{{ calcErr }}</text>
+              <text v-if="calcErr || insertErr" class="etb-err">{{ calcErr || insertErr }}</text>
             </view>
           </view>
 

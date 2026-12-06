@@ -211,6 +211,7 @@ public class EditorBridgeService {
             Map.entry("sheet_delete_comment", 120),
             Map.entry("sheet_set_data_validation", 120),
             Map.entry("sheet_add_chart", 120),
+            Map.entry("sheet_add_image", 120),
             Map.entry("sheet_define_name", 120),
             Map.entry("sheet_protect_sheet", 120),
             Map.entry("sheet_group_rows_cols", 120),

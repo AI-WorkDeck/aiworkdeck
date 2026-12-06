@@ -489,6 +489,10 @@ public class ToolDisclosurePolicy {
         TOOL_KEYWORDS.put("sheet_set_row_col", List.of("列宽", "行高", "调宽", "调高", "加宽", "自适应宽", "显示不全", "显示不完整", "看不全", "###",
                 "column width", "row height", "autofit", "cut off", "truncated"));
         TOOL_KEYWORDS.put("sheet_set_autofilter", List.of("筛选", "过滤", "filter", "autofilter"));
+        // dev-board#1984：xlsx 会话「把这张图插进表里」——没有它时弱模型编造了同名工具、又让用户去点不存在的菜单
+        TOOL_KEYWORDS.put("sheet_add_image", List.of("图片", "插图", "照片", "截图", "图像", "logo",
+                ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+                "image", "images", "picture", "pictures", "photo", "photos", "screenshot"));
         // 对照卷宗核对（dev-board#1891）：律师的原话是「对照卷宗核对」「和证据核对一下」，只放这一个工具
         TOOL_KEYWORDS.put("casefile_crosscheck", List.of("对照卷宗", "核对卷宗", "卷宗核对", "对照证据", "与证据核对",
                 "和证据核对", "跟证据核对", "对照材料核对", "核对证据", "与卷宗核对", "和卷宗核对",

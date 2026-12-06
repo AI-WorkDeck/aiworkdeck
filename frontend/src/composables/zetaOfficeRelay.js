@@ -100,7 +100,7 @@ const ACTION_BUDGET_MS = {
   sheet_edit_rows_cols: 120000, sheet_merge_cells: 120000, sheet_sort_range: 120000,
   sheet_manage_sheets: 120000, sheet_freeze_panes: 120000, sheet_set_row_col: 120000,
   sheet_set_autofilter: 120000, sheet_conditional_format: 120000, sheet_add_comment: 120000,
-  sheet_delete_comment: 120000, sheet_set_data_validation: 120000, sheet_add_chart: 120000,
+  sheet_delete_comment: 120000, sheet_set_data_validation: 120000, sheet_add_chart: 120000, sheet_add_image: 120000,
   sheet_define_name: 120000, sheet_protect_sheet: 120000, sheet_group_rows_cols: 120000,
   sheet_add_pivot_table: 120000,
   slide_add_page: 120000, slide_delete_page: 120000, slide_move_page: 120000,
