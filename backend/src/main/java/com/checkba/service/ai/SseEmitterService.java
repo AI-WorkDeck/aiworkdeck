@@ -252,6 +252,11 @@ public class SseEmitterService {
      * @param eventName 事件名 (e.g. bubble_start, text_delta)
      * @param data 数据对象 (会被转为 JSON)
      */
+    /** 此刻有没有一条活的 SSE 连接（没有时事件只进补发缓冲，等重连才送达）。 */
+    public boolean isConnected(String connectionId) {
+        return connectionId != null && emitters.containsKey(connectionId);
+    }
+
     public void send(String connectionId, String eventName, Object data) {
         synchronized (sendLocks.computeIfAbsent(connectionId, k -> new Object())) {
             sendLocked(connectionId, eventName, data);

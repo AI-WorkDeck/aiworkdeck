@@ -766,6 +766,14 @@ public class EditorBridgeService {
     }
 
     /**
+     * 这段对话现在有没有连着的前端（编辑器指令经它的 SSE 下发）。轮次结束时后端会关掉 SSE，
+     * 此后发出的指令只进补发缓冲、没人执行，只能等满超时（dev-board#1963）。
+     */
+    public boolean isEditorConnected(String conversationId) {
+        return sseEmitterService.isConnected(conversationId);
+    }
+
+    /**
      * 同上，但由调用方给等待上限（秒）。给系统自己发起、用户没在等的只读命令用（写后核对，gap P5）：
      * 编辑器不在了（标签关了、页面没了）时不能按读取类的 120 秒干等，否则模型的回答早流完了、
      * 本轮却迟迟不结束。

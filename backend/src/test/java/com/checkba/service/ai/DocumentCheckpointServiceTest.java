@@ -58,6 +58,7 @@ class DocumentCheckpointServiceTest {
         when(storageServiceFactory.getStorageService()).thenReturn(storage);
         editorBridgeService = mock(EditorBridgeService.class);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenReturn("{\"success\":true}");
+        when(editorBridgeService.isEditorConnected(anyString())).thenReturn(true);
         service = new DocumentCheckpointService(projectFileService, storageServiceFactory, editorBridgeService, new com.fasterxml.jackson.databind.ObjectMapper());
     }
 
@@ -349,5 +350,38 @@ class DocumentCheckpointServiceTest {
                 "编辑器回的本地化原因原样交给用户：" + result.outcome().failures());
         verify(storage, never()).save(eq("projects/1/A.docx"), any());
         assertTrue(service.hasCheckpoint("conv-1"));
+    }
+
+    @Test
+    @DisplayName("dev-board#1963：用户撤销时本会话没有连着的编辑器（轮次结束后 SSE 已关）：立即报 EDITOR_DISCONNECTED，不发指令、不写存储、保留快照")
+    void userRestoreWithoutConnectedEditorFailsFastAndTouchesNothing() throws Exception {
+        when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
+        when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
+        service.ensureCheckpoint("conv-1", 1L);
+        when(editorBridgeService.isEditorConnected("conv-1")).thenReturn(false);
+
+        var result = service.restoreForUser("conv-1");
+
+        assertEquals(DocumentCheckpointService.UserRestoreStatus.EDITOR_DISCONNECTED, result.status());
+        verify(editorBridgeService, never()).executeEditorCommand(anyString(), any());
+        verify(storage, never()).save(eq("projects/1/A.docx"), any());
+        assertTrue(service.hasCheckpoint("conv-1"), "没撤成，快照要留着重试");
+    }
+
+    @Test
+    @DisplayName("dev-board#1963：编辑器超时不把写给模型的「不要重发……」原文交给用户，换成用户能照做的说明")
+    void editorTimeoutBecomesAUserFacingMessage() throws Exception {
+        when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
+        when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
+        service.ensureCheckpoint("conv-1", 1L);
+        when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any()))
+                .thenReturn(EditorBridgeService.TIMEOUT_RESULT_JSON);
+
+        var result = service.restoreForUser("conv-1");
+
+        String error = result.outcome().failures().get(0).error();
+        assertFalse(error.contains("不要重发") || error.contains("连锁超时"), error);
+        assertEquals(com.checkba.service.LangText.of(DocumentCheckpointService.EDITOR_TIMEOUT_ZH, DocumentCheckpointService.EDITOR_TIMEOUT_EN), error);
+        verify(storage, never()).save(eq("projects/1/A.docx"), any());
     }
 }

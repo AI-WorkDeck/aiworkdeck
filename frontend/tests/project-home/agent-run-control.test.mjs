@@ -104,6 +104,22 @@ test('ChatInterface：撤销行挂在 RootBubble 之后，确认后才 POST，�
   assert.match(CI, /agentRunApi\('undo'\)/, '快照只在后端内存里（24 小时 TTL），出不出入口要问后端')
 })
 
+// dev-board#1963：轮次结束后后端关掉了本会话的 SSE，撤销的编辑器指令（doc_checkpoint_restore）
+// 没有通道送达，后端干等 2×180 秒。POST 之前先把 SSE 接回来。
+test('ChatInterface：撤销前先重连本会话 SSE，编辑器指令才有通道送达', () => {
+  const handler = bodyOf(CI, 'const handleUndoRun = () => {')
+  const reattach = handler.indexOf('await reattachSSE(')
+  assert.ok(reattach > 0, '撤销前要 reattachSSE')
+  assert.ok(reattach < handler.indexOf("agentRunApi('undo', 'POST')"), '必须在 POST 之前')
+})
+
+test('POST /undo 回 EDITOR_DISCONNECTED：保留入口可重试，提示用后端给的说明', () => {
+  const v = undoResultView(409, { code: 'EDITOR_DISCONNECTED', message: 'Reopen and retry' }, t)
+  assert.equal(v.state, 'idle')
+  assert.match(v.message, /chat\.undoRunFailed/)
+  assert.match(v.message, /Reopen and retry/)
+})
+
 // ---- 5. 暂停 / 继续 ----
 
 function executePause(fetchImpl, streaming = true) {

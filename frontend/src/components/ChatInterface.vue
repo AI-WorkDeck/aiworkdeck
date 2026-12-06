@@ -3290,6 +3290,9 @@ export default {
           current.state = 'running'
           let view
           try {
+            // dev-board#1963：轮次结束时后端关掉了本会话的 SSE，恢复要下发给编辑器的
+            // doc_checkpoint_restore 没有通道可走。先接回来；接不上由后端回 EDITOR_DISCONNECTED。
+            await reattachSSE(currentConversationId.value)
             const response = await agentRunApi('undo', 'POST')
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }

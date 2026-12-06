@@ -440,6 +440,10 @@ public class AiAgentController {
             case IN_PROGRESS:
                 return ResponseEntity.status(409).body(java.util.Map.of("status", "error", "code", "UNDO_IN_PROGRESS",
                         "message", LangText.of("撤销正在进行中", "An undo is already in progress")));
+            case EDITOR_DISCONNECTED:
+                return ResponseEntity.status(409).body(java.util.Map.of("status", "error", "code", "EDITOR_DISCONNECTED",
+                        "message", LangText.of("编辑器没有连上这段对话，未撤销任何内容。请重新打开这段对话后再试，或在「版本」中恢复本次修改之前的版本。",
+                                "The editor isn't connected to this conversation, so nothing was undone. Reopen the conversation and try again, or restore the version from before this run in Versions.")));
             default:
                 break;
         }

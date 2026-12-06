@@ -177,7 +177,11 @@ public class DocumentCheckpointService {
     private final java.util.Set<String> userRestores = ConcurrentHashMap.newKeySet();
 
     /** 用户发起撤销时的三种拒绝/结果。 */
-    public enum UserRestoreStatus { NO_CHECKPOINT, IN_PROGRESS, DONE }
+    public enum UserRestoreStatus { NO_CHECKPOINT, IN_PROGRESS, EDITOR_DISCONNECTED, DONE }
+
+    /** 编辑器在恢复阶段超时：给用户看的说明（模型那份「不要重发」的说明不适用于用户，dev-board#1963）。 */
+    static final String EDITOR_TIMEOUT_ZH = "编辑器没有响应，撤销没有完成。请查看文档，或在「版本」中恢复本次修改之前的版本。";
+    static final String EDITOR_TIMEOUT_EN = "The editor didn't respond, so the undo didn't finish. Check the document, or restore the version from before this run in Versions.";
 
     public record UserRestoreResult(UserRestoreStatus status, RestoreOutcome outcome) {}
 
@@ -192,6 +196,12 @@ public class DocumentCheckpointService {
     public UserRestoreResult restoreForUser(String conversationId) {
         if (!hasCheckpoint(conversationId)) return new UserRestoreResult(UserRestoreStatus.NO_CHECKPOINT, null);
         if (!userRestores.add(conversationId)) return new UserRestoreResult(UserRestoreStatus.IN_PROGRESS, null);
+        // 指令经本会话的 SSE 送到编辑器；没有连接时发出去也没人执行（dev-board#1963：干等 2×180 秒）。
+        // 直接拒绝，不动文件、不清快照，前端重连后可以重试。
+        if (!editorBridgeService.isEditorConnected(conversationId)) {
+            userRestores.remove(conversationId);
+            return new UserRestoreResult(UserRestoreStatus.EDITOR_DISCONNECTED, null);
+        }
         String previous = editorBridgeService.getCurrentConversationId();
         try {
             editorBridgeService.setCurrentConversationId(conversationId);
@@ -262,6 +272,9 @@ public class DocumentCheckpointService {
         String result = editorBridgeService.executeEditorCommand("doc_checkpoint_restore",
                 Map.of("fileId", fileId, "restoreId", restoreId, "phase", phase));
         var response = result == null ? null : objectMapper.readTree(result);
+        if (response != null && "EDITOR_RESULT_TIMEOUT".equals(response.path("code").asText())) {
+            throw new IllegalStateException(com.checkba.service.LangText.of(EDITOR_TIMEOUT_ZH, EDITOR_TIMEOUT_EN));
+        }
         if (response == null || !response.path("success").asBoolean(false)) {
             throw new IllegalStateException(response == null
                     ? com.checkba.service.LangText.of("编辑器没有确认恢复阶段 ", "The editor did not confirm restore phase ") + phase
