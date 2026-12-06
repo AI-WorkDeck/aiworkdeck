@@ -32,7 +32,7 @@ public class FileContentExtractorService {
             "js", "jsx", "ts", "tsx", "vue", "svelte", // Frontend
             "html", "htm", "css", "scss", "less", // Web
             "xml", "yml", "yaml", "json", "properties", "toml", // Config
-            "md", "txt", "csv", "sql", "sh", "bat", "dockerfile", ".gitignore", ".env" // Misc
+            "md", "txt", "bib", "bibtex", "csv", "sql", "sh", "bat", "dockerfile", ".gitignore", ".env" // Misc
     ));
 
     private final OcrService ocrService;

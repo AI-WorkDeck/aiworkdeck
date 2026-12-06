@@ -1,0 +1,46 @@
+[
+  {
+    "id": "vaswani2017attention",
+    "citation-key": "vaswani2017attention",
+    "type": "paper-conference",
+    "title": "Attention Is All You Need",
+    "container-title": "Advances in Neural Information Processing Systems",
+    "volume": "30",
+    "page": "5998-6008",
+    "issued": {
+      "date-parts": [[2017, 12]]
+    },
+    "author": [
+      { "family": "Vaswani", "given": "Ashish" },
+      { "family": "Shazeer", "given": "Noam" },
+      { "family": "Parmar", "given": "Niki" }
+    ],
+    "URL": "https://arxiv.org/abs/1706.03762"
+  },
+  {
+    "id": "sec2024climate",
+    "citation-key": "sec2024climate",
+    "type": "report",
+    "title": "The Enhancement and Standardization of Climate-Related Disclosures for Investors",
+    "publisher": "U.S. Securities and Exchange Commission",
+    "issued": {
+      "literal": "March 6, 2024"
+    },
+    "author": [
+      { "literal": "U.S. Securities and Exchange Commission" }
+    ],
+    "URL": "https://www.sec.gov/rules/2024/03/s7-10-22"
+  },
+  {
+    "id": "chevron1984nrdc",
+    "citation-key": "chevron1984nrdc",
+    "type": "legal_case",
+    "title": "Chevron U.S.A., Inc. v. Natural Resources Defense Council, Inc.",
+    "container-title": "U.S.",
+    "volume": "467",
+    "page": "837",
+    "issued": {
+      "date-parts": [["1984"]]
+    }
+  }
+]

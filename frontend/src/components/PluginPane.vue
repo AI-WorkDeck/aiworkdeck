@@ -120,7 +120,7 @@ const PLUGIN_EVENTS = {
 // files.read 允许读取的扩展名。后端 /api/files/{id}/text 会对 docx/pdf 这类做文本抽取，
 // 所以白名单不止纯文本；名单之外一律当二进制拒绝，避免把一份 zip 的字节当"内容"塞回插件。
 const READABLE_EXTS = new Set([
-  'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'log', 'xml', 'html', 'htm',
+  'txt', 'md', 'markdown', 'json', 'bib', 'bibtex', 'csv', 'tsv', 'log', 'xml', 'html', 'htm',
   'yml', 'yaml', 'js', 'ts', 'css', 'sql', 'ini', 'conf', 'properties',
   'doc', 'docx', 'rtf', 'pdf', 'ppt', 'pptx', 'xls', 'xlsx'
 ])
