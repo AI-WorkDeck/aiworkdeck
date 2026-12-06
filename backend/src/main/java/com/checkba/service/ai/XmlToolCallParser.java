@@ -103,6 +103,23 @@ public class XmlToolCallParser {
     }
 
     /**
+     * 某个调用之后的文字（跳过它的 {@code </tool_code>} 与紧随的 {@code </process>}）；找不到调用返回 ""。
+     * 用于 XML 兜底里与调用写在同一条回复的正文（dev-board#1971）。
+     */
+    public static String textAfterCall(String content, String rawCode) {
+        if (content == null || rawCode == null || rawCode.isEmpty()) return "";
+        int at = content.indexOf(rawCode);
+        if (at < 0) return "";
+        int close = content.indexOf("</tool_code>", at);
+        if (close < 0) return "";
+        int from = close + "</tool_code>".length();
+        int p = from;
+        while (p < content.length() && Character.isWhitespace(content.charAt(p))) p++;
+        if (content.startsWith("</process>", p)) from = p + "</process>".length();
+        return content.substring(from);
+    }
+
+    /**
      * 内容中是否包含 XML 工具调用标签。
      */
     public boolean containsToolCall(String content) {
