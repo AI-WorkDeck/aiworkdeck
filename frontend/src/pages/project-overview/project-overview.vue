@@ -803,6 +803,12 @@
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.thisCaseClients', { count: projectClientCount }) }}</text>
               <text aria-hidden="true">›</text>
             </component>
+            <!-- dev-board#1896：用知识库为这份案卷的受邀客户搭建 AI 问答助手（未放进案件库也能先搭建和测试） -->
+            <component v-if="hasNamedProject && !isClientView" :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('client-agent') === 'active' }" :aria-current="workspaceTabState('client-agent') === 'active' ? 'page' : undefined" @click.stop="openClientAgentTab">
+              <text class="dd-client-nav-label">{{ $t('clientAgent.entry') }}</text>
+              <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('client-agent')) }}</text>
+              <text aria-hidden="true">›</text>
+            </component>
           </view>
           <DdFilesPanel
             ref="ddFilesPanel"
@@ -1329,6 +1335,7 @@
                     />
                     <MessageCenterPane v-else-if="activeFileLeft.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileLeft.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileLeft.tabType === 'dd-client'" :navigation-target="activeFileLeft.ddClientTarget || null" />
+                    <ClientAgentBuilder v-else-if="activeFileLeft.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileLeft.tabType === 'vault'" :navigation-target="activeFileLeft.vaultTarget || null" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileLeft)"
@@ -1622,6 +1629,7 @@
                     />
                     <MessageCenterPane v-else-if="activeFileRight.tabType === 'message-center'" :current-project-id="projectId" :active-file-ids="messageActiveFileIds" :initial-conversation-id="activeFileRight.messageFocus || ''" :open-target="openMessageTarget" :invite-project="inviteMessageProject" :open-projects="openProjectsPane" />
                     <DdClientWorkspace v-else-if="activeFileRight.tabType === 'dd-client'" :navigation-target="activeFileRight.ddClientTarget || null" />
+                    <ClientAgentBuilder v-else-if="activeFileRight.tabType === 'client-agent'" :project-id="projectId" />
                     <VaultWorkspace v-else-if="activeFileRight.tabType === 'vault'" :navigation-target="activeFileRight.vaultTarget || null" />
                     <DdRequestEditor
                       v-else-if="isDdRequest(activeFileRight)"
@@ -2707,6 +2715,8 @@ import ShareholderMeetingPanel from '@/components/ShareholderMeetingPanel.vue'
 import DdRequestEditor from '@/components/DdRequestEditor.vue'
 import DdClientWorkspace from '@/components/dd/DdClientWorkspace.vue'
 import { ddClientTabMethods } from './ddClientTab.js'
+import ClientAgentBuilder from '@/components/client-agent/ClientAgentBuilder.vue'
+import { clientAgentTabMethods } from './clientAgentTab.js'
 import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import { vaultTabMethods } from './vaultTab.js'
@@ -2842,6 +2852,7 @@ export default {
     ShareholderMeetingPanel,
     DdRequestEditor,
     DdClientWorkspace,
+    ClientAgentBuilder,
     VaultWorkspace,
     VaultSaveDialog,
     MessageCenterPane,
@@ -5222,6 +5233,7 @@ export default {
     ...legalReferenceTabMethods,
     ...welcomeTabMethods,
     ...ddClientTabMethods,
+    ...clientAgentTabMethods,
     ...vaultTabMethods,
     ...messageCenterTabMethods,
     ...calendarTabMethods,

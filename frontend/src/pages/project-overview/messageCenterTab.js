@@ -106,6 +106,8 @@ export const messageCenterTabMethods = {
       return true
     }
     if (target.kind === 'agent') { this.openConversationInPanel(target.conversationId); return true }
+    // dev-board#1896: a client question the Q&A assistant handed to the lawyer opens that case's builder and its to-dos
+    if (target.kind === 'client-agent') { this.openClientAgentTab(); return true }
     if (target.kind === 'calendar' || target.kind === 'plugin') {
       await this.loadDynamicPlugins()
       if (!stillCurrent()) return false

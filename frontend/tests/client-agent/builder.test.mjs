@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#1896: the lawyer's builder tab (interview, test chat, publish, to-dos) and its workbench wiring.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { options, instance, translator, source } from './harness.mjs'
+import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
+
+async function builder(api = {}) {
+  const sent = {}
+  globalThis.uni = { showToast: t => { sent.toast = t.title }, showModal: o => o.success({ confirm: true }) }
+  const opts = options('components/client-agent/ClientAgentBuilder.vue', {
+    clientAgentFolders: api.folders || (async () => ({ folders: [{ path: '客户须知', notes: 2 }, { path: '客户须知/劳动', notes: 1 }], scopeName: '合成团队' })),
+    clientAgentProject: api.project || (async () => ({ linked: true, draft: null, remote: null })),
+    saveClientAgentDraft: api.save || (async (id, def) => { sent.saved = def; return def }),
+    testClientAgent: api.test || (async () => ({ outcome: 'ANSWERED', answer: '最长六个月。', sources: ['试用期'] })),
+    publishClientAgent: api.publish || (async (id, def) => { sent.published = def; return { exists: true, status: 'ACTIVE', docCount: 2 } }),
+    setClientAgentStatus: api.status || (async (id, status) => ({ exists: true, status })),
+    deleteClientAgent: async () => { sent.deleted = true },
+    clientAgentEscalations: api.todos || (async () => []),
+    resolveClientAgentEscalation: api.resolve || (async (p, id, reply) => { sent.resolved = [id, reply]; return { id, status: 'DONE', reply } }),
+    getAppLanguage: () => 'zh-CN',
+    errorText: (e, fallback) => (e && e.message) || fallback,
+  })
+  const vm = instance(opts, { $t: await translator(), projectId: 5 })
+  return { vm, sent }
+}
+
+test('the draft wins over the published definition; with neither the interview starts empty', async () => {
+  const { vm } = await builder({ project: async () => ({ linked: true, draft: { name: '草稿名', folders: ['A'] }, remote: { exists: true, status: 'ACTIVE', definition: { name: '已发布名' } } }) })
+  await vm.load()
+  assert.equal(vm.def.name, '草稿名')
+  assert.deepEqual(vm.def.folders, ['A'])
+  assert.equal(vm.statusKey, 'ACTIVE')
+  const fresh = (await builder()).vm
+  await fresh.load()
+  assert.equal(fresh.def.name, '')
+  assert.equal(fresh.statusKey, 'draft')
+})
+
+test('publishing needs the case library and at least one folder', async () => {
+  const { vm, sent } = await builder({ project: async () => ({ linked: false }) })
+  await vm.load()
+  vm.toggleFolder('客户须知', true)
+  assert.equal(vm.canPublish, false, 'not in the case library')
+  const linked = await builder()
+  await linked.vm.load()
+  assert.equal(linked.vm.canPublish, false, 'no folder yet')
+  linked.vm.toggleFolder('客户须知', true)
+  linked.vm.toggleFolder('客户须知/劳动', true)
+  linked.vm.toggleFolder('客户须知/劳动', false)
+  assert.equal(linked.vm.canPublish, true)
+  await linked.vm.publish()
+  assert.deepEqual(linked.sent.published.folders, ['客户须知'])
+  assert.equal(linked.vm.remote.status, 'ACTIVE')
+  assert.equal(linked.sent.toast, '已发布，受邀客户现在可以在客户门户里提问')
+  assert.equal(sent.published, undefined)
+})
+
+test('the test chat sends only answered turns as history and shows escalations with their reason', async () => {
+  const asked = []
+  const { vm } = await builder({ test: async (id, def, q, history) => { asked.push(history); return q.includes('传票') ? { outcome: 'ESCALATED', answer: '已转给律师', reason: 'URGENT' } : { outcome: 'ANSWERED', answer: '好', sources: [] } } })
+  vm.testDraft = '试用期多久'; await vm.sendTest()
+  vm.testDraft = '收到传票怎么办'; await vm.sendTest()
+  vm.testDraft = '加班费'; await vm.sendTest()
+  assert.deepEqual(asked[2], [{ question: '试用期多久', answer: '好' }])
+  assert.equal(vm.testTurns[1].outcome, 'ESCALATED')
+  assert.equal(vm.reasonText(vm.testTurns[1].reason), '涉及期限或紧急事项')
+})
+
+test('a to-do is closed with or without a reply', async () => {
+  const { vm, sent } = await builder()
+  const item = { id: 9, status: 'OPEN' }
+  vm.replies[9] = '  周三面谈  '
+  await vm.resolve(item, true)
+  assert.deepEqual(sent.resolved, [9, '周三面谈'])
+  assert.equal(item.status, 'DONE')
+  const other = { id: 10, status: 'OPEN' }
+  await vm.resolve(other, false)
+  assert.deepEqual(sent.resolved, [10, ''])
+})
+
+test('message-center targets open the builder of that case and the tab survives a restart', async () => {
+  assert.deepEqual(normalizeMessageTarget({ kind: 'client-agent', projectId: 10 }), { kind: 'client-agent', projectId: '10' })
+  assert.equal(normalizeMessageTarget({ kind: 'client-agent' }), null)
+  const tabs = await import('../../src/pages/project-overview/tabSnapshot.js')
+  assert.ok(tabs.SINGLETON_TAB_TYPES.includes('client-agent'))
+  assert.equal(tabs.LOCALIZED_NAME_KEYS['client-agent'], 'clientAgent.tabName')
+  const overview = source('pages/project-overview/project-overview.vue')
+  assert.match(overview, /<ClientAgentBuilder v-else-if="activeFileLeft\.tabType === 'client-agent'"/)
+  assert.match(overview, /<ClientAgentBuilder v-else-if="activeFileRight\.tabType === 'client-agent'"/)
+  assert.match(overview, /@click\.stop="openClientAgentTab"/)
+  assert.match(source('pages/project-overview/messageCenterTab.js'), /target\.kind === 'client-agent'/)
+})
+
+test('the builder template has no hard-coded text', () => {
+  const text = source('components/client-agent/ClientAgentBuilder.vue')
+  assert.doesNotMatch(text.slice(text.indexOf('<template>'), text.indexOf('<script>')), /\p{Script=Han}/u)
+})

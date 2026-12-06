@@ -19,6 +19,7 @@ export function normalizeMessageTarget(raw) {
   if (raw.kind === 'dd-client' && uuid(raw.connectionId) && id(raw.requestId) && (!raw.itemId || id(raw.itemId))) return { kind: 'dd-client', connectionId: raw.connectionId, requestId: id(raw.requestId), ...(raw.itemId ? { itemId: id(raw.itemId) } : {}), ...common }
   if (raw.kind === 'dd' && project && id(raw.requestId) && (!raw.itemId || id(raw.itemId))) return { kind: 'dd', requestId: id(raw.requestId), ...(raw.itemId ? { itemId: id(raw.itemId) } : {}), ...common }
   if (raw.kind === 'agent' && project && key(raw.conversationId)) return { kind: 'agent', conversationId: key(raw.conversationId), ...common }
+  if (raw.kind === 'client-agent' && project) return { kind: 'client-agent', ...common }
   if (raw.kind === 'calendar' && key(raw.recordId)) return { kind: 'calendar', recordId: key(raw.recordId), ...common }
   return null
 }

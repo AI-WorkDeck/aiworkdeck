@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.clientagent;
+
+import com.checkba.model.entity.CloudConnection;
+import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectRemote;
+import com.checkba.repository.*;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.account.AccountService;
+import com.checkba.version.CloudSyncService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** Client-agent escalations show up as pending to-dos in the lawyer's desktop message center (dev-board#1896). */
+class ClientAgentMessageCenterSourceTest {
+    ProjectRepository projects = mock(ProjectRepository.class);
+    ProjectRemoteRepository remotes = mock(ProjectRemoteRepository.class);
+    CloudConnectionRepository connections = mock(CloudConnectionRepository.class);
+    ProjectMemberService permissions = mock(ProjectMemberService.class);
+    AccountService account = mock(AccountService.class);
+    CloudSyncService cloud = mock(CloudSyncService.class);
+    ClientAgentMessageCenterSource source;
+    CloudConnection conn = new CloudConnection();
+
+    @BeforeEach
+    void setUp() {
+        source = new ClientAgentMessageCenterSource(projects, remotes, connections, permissions, account, cloud);
+        conn.setId(3L); conn.setUserId(1L); conn.setServerUrl("https://case.example"); conn.setUsername("u"); conn.setDeviceToken("t");
+        when(connections.findById(3L)).thenReturn(Optional.of(conn));
+        when(remotes.findAll()).thenReturn(List.of(remote(10L, "77"), remote(11L, "78")));
+        when(remotes.findByProjectId(10L)).thenReturn(Optional.of(remote(10L, "77")));
+        Project p = new Project(); p.setName("合成案卷");
+        when(projects.findById(10L)).thenReturn(Optional.of(p));
+        when(permissions.hasWritePermission(anyLong(), eq(1L))).thenReturn(true);
+    }
+
+    ProjectRemote remote(Long local, String remoteId) {
+        ProjectRemote r = new ProjectRemote(); r.setProjectId(local); r.setConnectionId(3L); r.setRemoteProjectId(remoteId); return r;
+    }
+
+    CloudSyncService.RawResponse json(int status, String body) {
+        return new CloudSyncService.RawResponse(status, "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void openEscalationsBecomePendingItemsOnTheLocalCase() {
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(200, "{\"code\":0,\"data\":[{\"id\":5,\"projectId\":77,\"clientName\":\"合成客户\","
+                + "\"question\":\"能不能起诉？\",\"status\":\"OPEN\",\"createdAt\":\"2026-12-06T01:00:00Z\",\"readAt\":null},"
+                + "{\"id\":6,\"projectId\":999,\"question\":\"别的案卷\",\"createdAt\":\"2026-12-06T01:00:00Z\"}]}"));
+        var snap = source.list(1L, 50);
+        assertEquals(1, snap.items().size(), "only cases bound on this desktop");
+        var item = snap.items().get(0);
+        assertEquals("10:5", item.id());
+        assertEquals("pending", item.actionState());
+        assertEquals(10L, item.projectId());
+        assertTrue(item.title().contains("合成客户") && item.title().contains("能不能起诉？"));
+        assertEquals(Map.of("kind", "client-agent", "projectId", 10L), item.target());
+        assertEquals(1, snap.unread());
+        verify(cloud, times(1)).clientAgentEscalationsMine(conn);
+    }
+
+    @Test
+    void theMessageCenterAcceptsTheTarget() {
+        var center = new com.checkba.service.messagecenter.MessageCenterService(null, null, null, null, null, null, null,
+                new com.fasterxml.jackson.databind.ObjectMapper());
+        assertEquals(Map.of("kind", "client-agent", "projectId", 10L), center.targetMap(Map.of("kind", "client-agent", "projectId", 10L)));
+    }
+
+    @Test
+    void aCaseLibraryWithoutTheFeatureIsQuietAndAnOutageIsReported() {
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(404, ""));
+        assertEquals(List.of(), source.list(1L, 50).unavailableSources());
+        when(cloud.clientAgentEscalationsMine(conn)).thenReturn(json(502, ""));
+        assertEquals(List.of("client-agent:3"), source.list(1L, 50).unavailableSources());
+    }
+
+    @Test
+    void anotherUsersConnectionOrAClientViewIsSkipped() {
+        conn.setUserId(2L);
+        assertTrue(source.list(1L, 50).items().isEmpty());
+        verify(cloud, never()).clientAgentEscalationsMine(any());
+        conn.setUserId(1L);
+        when(permissions.isClient(anyLong(), eq(1L))).thenReturn(true);
+        assertTrue(source.list(1L, 50).items().isEmpty());
+    }
+
+    @Test
+    void readingGoesToTheCaseServerAndOpeningTargetsTheCase() {
+        source.markRead(1L, "10:5");
+        verify(cloud).proxyClientAgent(eq(10L), eq("POST"), eq("/escalations/5/read"), any());
+        assertEquals(Map.of("kind", "client-agent", "projectId", 10L), source.target(1L, "10:5"));
+        assertThrows(IllegalArgumentException.class, () -> source.target(1L, "10:5/../x"));
+        assertThrows(IllegalArgumentException.class, () -> source.target(1L, "12:5"));
+    }
+}
