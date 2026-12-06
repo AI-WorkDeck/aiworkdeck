@@ -1199,6 +1199,11 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 同批读取之后的写入被推迟时交给模型的说明（dev-board#1982）。 */
+    static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
+            + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
+            + "above, then issue it again with arguments taken from them.";
+
     private static final String STEERING_CANCELLED_TOOL =
             "Cancelled before execution because newer user input superseded this pending tool request.";
 
@@ -1336,18 +1341,24 @@ public class AgentOrchestrator {
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
                                        java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                        StringBuilder executionLog, RunGuard guard) {
+        cancelPendingXmlTools(calls, from, messages, executionLog, guard, STEERING_CANCELLED_TOOL);
+    }
+
+    private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
+                                       java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
+                                       StringBuilder executionLog, RunGuard guard, String reason) {
         for (int i = from; i < calls.size(); i++) {
             XmlToolCallParser.ParsedCall call = calls.get(i);
             messages.add(dev.langchain4j.data.message.UserMessage.from(
                     "[Tool Execution Result]\nTool: " + call.rawCode() + "\nStatus: CANCELLED\nOutput: "
-                            + STEERING_CANCELLED_TOOL));
+                            + reason));
             appendBoundedExecutionLog(executionLog, String.format(
                     "<process name=\"%s\"><tool_code>%s</tool_code><tool_output status=\"CANCELLED\">%s</tool_output></process>\n",
                     LangText.of("工具执行", "Tool execution"),
                     AgentTagProtocol.escape(truncate(call.rawCode(), toolOutputDisplayLimit(call.toolName()))),
-                    AgentTagProtocol.escape(STEERING_CANCELLED_TOOL)));
+                    AgentTagProtocol.escape(reason)));
             sendTextDelta(guard, "<tool_output status=\"CANCELLED\">"
-                    + AgentTagProtocol.escape(STEERING_CANCELLED_TOOL) + "</tool_output>");
+                    + AgentTagProtocol.escape(reason) + "</tool_output>");
         }
     }
 
@@ -3446,6 +3457,7 @@ public class AgentOrchestrator {
                 } else {
                     xmlCalls = xmlToolCallParser.parse(content);
                 }
+                boolean readInXmlBatch = false;
                 for (int xmlIndex = 0; xmlIndex < xmlCalls.size(); xmlIndex++) {
                     XmlToolCallParser.ParsedCall call = xmlCalls.get(xmlIndex);
                     AgentInboxService inbox = this.inboxService;
@@ -3464,6 +3476,17 @@ public class AgentOrchestrator {
                         handleCancellation(guard, projectId, userId, executionLog);
                         return;
                     }
+                    // 同一条文字回复里排在读取/计算之后的写入（dev-board#1982）：参数是在读到结果之前写的
+                    // （实录：deadline_compute ×2 与 task_create ×4 同批，期限按猜的年份入库）。先不执行，
+                    // 让模型看过前面的结果再重发。原生批次不受影响。
+                    if (readInXmlBatch && !toolRegistry.isReadOnlyTool(call.toolName())) {
+                        log.warn("Deferring {} XML write call(s) for {}: written in the same reply as earlier reads",
+                                xmlCalls.size() - xmlIndex, conversationId);
+                        cancelPendingXmlTools(xmlCalls, xmlIndex, messages, executionLog, guard, WRITE_AFTER_READ_DEFERRED);
+                        toolExecuted = true;
+                        break;
+                    }
+                    if (toolRegistry.isReadOnlyTool(call.toolName())) readInXmlBatch = true;
                     String code = call.rawCode();
                     log.info("Parsed XML tool: {}", call.toolName());
 
