@@ -190,7 +190,9 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 // 前缀序号防同名，统一 .txt 后缀表明这是转出的文字版。
                 String safe = LitigationVisualTools.sanitize(pf.getName(), "材料" + idx);
                 Path dst = materialsDir.resolve(String.format("%02d-%s.txt", idx, safe));
-                Files.writeString(dst, normalizeChineseDates(text), StandardCharsets.UTF_8);
+                // 待处理修订按接受后的文本进管线：⟦增:…⟧ 等标记会出现在第一轮清单与句子编号里（dev-board#1965）。
+                Files.writeString(dst, normalizeChineseDates(com.checkba.service.DocxPendingRevisionText.stripMarkers(text)),
+                        StandardCharsets.UTF_8);
                 relPaths.add("materials/" + dst.getFileName());
             }
             if (relPaths.isEmpty()) {
@@ -730,7 +732,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             2. stage=span：时间段勾选，同上；它判定不值得问时会自动跳过。
             3. stage=style：问用户这张图呈报给谁——开庭/交法院 → 3（白描），当面讲/交当事人 → 1（奇川风），讲课/对外传播 → 2（歸藏风）。用户不选就传 "1"，**不许留空**。
             4. 然后是你的判定：逐句写 verdicts.json（每句一条 {i,is_event,why}，0..n-1 一句不漏；诉请/约定/主张/标题都不是事实）与 parts.json（划分部分），随 stage=offer 经 modelFilesJson 一并提交。
-            5. offer 返回的部分清单用 <question> 问用户（整份还是取几段），答案传 stage=budget。
+            5. 把 offer 返回的部分清单用 <question>+<option> 原样问用户（问题正文就是清单上方那句话，不要写进本指引的任何字），答案传 stage=budget。
             6. budget 后写 skeleton.json（只写骨架不写正文：certainty 按材料精度四档、raw 逐字可回句中查、kind 八选一、承诺与约定的时点不进主轴），随 stage=capacity 提交。
             7. capacity 给出每块容量；奇川风时还会列深红候选——用 <question> 问用户标哪一处（0=不标）。用户说「你定」就自己挑，stage=mark 时 emphasisSource 传 model，交付时说明是你挑的。
             8. stage=title 提交图名（不超它给的字数）。

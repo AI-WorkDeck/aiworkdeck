@@ -105,6 +105,20 @@ test('native question markup is answered on the same stream with the explicit se
   assert.deepEqual(f.posts[1].skillIds, ['litigation-visual'])
 })
 
+test('a question that copies the model guidance shows the timeline step list instead (dev-board#1965)', async t => {
+  const f = fixture(t)
+  await f.start()
+  const offer = '读完《合成材料》，共 12 句，其中 5 句是已发生的事实。\n可以整份还原，也可以只取其中几个部分：\n\n  1. 签约与交货\n  2. 付款\n报编号即可，可多选，也可全选，或者让我替你定。\n然后跑：python3 /x/pipeline.py budget 2      （或 budget all）\n\n──给你（AI）──上面若含要问用户的清单，用 <question>+<option> 原样转述后停下等回复。'
+  f.event('text_delta', `<process><tool_code>litigation_timeline_step(stage="offer")</tool_code><tool_output status="SUCCESS">${offer}</tool_output></process><question>原样问用户（整份还是取几段），答案传 stage=budget。</question>`)
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  assert.doesNotMatch(waiting.question.text, /stage=|原样问用户|给你（AI）|pipeline\.py|然后跑/)
+  assert.match(waiting.question.text, /可以整份还原/)
+  assert.match(waiting.question.text, /1\. 签约与交货/)
+  assert.match(waiting.question.text, /报编号即可/)
+})
+
 test('an empty answer accepts the defaults the question states instead of being rejected (dev-board#1974)', async t => {
   const f = fixture(t)
   await f.start()

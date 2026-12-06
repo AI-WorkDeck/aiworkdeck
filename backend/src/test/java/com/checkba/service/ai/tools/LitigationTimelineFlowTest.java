@@ -392,6 +392,45 @@ class LitigationTimelineFlowTest {
         assertTrue(styled.contains("已选：歸藏风"), styled);
     }
 
+    @Test
+    @DisplayName("第一轮材料清单：不露修订标记，文件名不被截成「01-Untitle」（dev-board#1965）")
+    void pickListShowsCleanTextAndDistinctNames() throws Exception {
+        requireRuntime();
+        ProjectContextHolder.setConversationId("tl-names-" + System.nanoTime());
+        ProjectContextHolder.setProjectId("7");
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        ProjectFileTextExtractor docText = mock(ProjectFileTextExtractor.class);
+        String[] names = {"Untitled 1.docx", "Untitled 1 (Redacted).docx"};
+        for (int k = 0; k < names.length; k++) {
+            ProjectFile pf = new ProjectFile();
+            pf.setId(401L + k);
+            pf.setProjectId(7L);
+            pf.setName(names[k]);
+            pf.setIsFolder(false);
+            pf.setFileType("docx");
+            when(repo.findById(401L + k)).thenReturn(Optional.of(pf));
+            when(docText.extractText(pf)).thenReturn(
+                    "⟦增:甲乙双方于2026年2月20日签订本合同。⟧\n乙方应于2026年3月15日前交货⟦删:完毕⟧。\n");
+        }
+        LitigationTimelineTools tools = new LitigationTimelineTools(svc, null, docText, repo, null, null, null);
+
+        String started = tools.litigation_timeline_start(7L, "401,402");
+        String userPart = started.split("────────── 以下是给你（AI）")[0];
+        assertFalse(userPart.contains("⟦"), userPart);
+        assertFalse(userPart.contains("01-Untitle"), userPart);
+        assertTrue(userPart.contains("Untitled 1 (Redacted)"), userPart);
+        assertTrue(userPart.contains("甲乙双方于2026年2月20日签订本合同"), userPart);
+    }
+
+    @Test
+    @DisplayName("第五步指引不含可被模型照抄成问题的括注（dev-board#1965）")
+    void offerGuidanceHasNoCopyableQuestion() {
+        String step5 = LitigationTimelineTools.START_GUIDANCE.lines()
+                .filter(l -> l.strip().startsWith("5.")).findFirst().orElseThrow();
+        assertFalse(step5.contains("整份还是取几段"), step5);
+        assertTrue(step5.contains("<option>") && step5.contains("原样"), step5);
+    }
+
     /** 从 start 返回文本里解析「i: 句子」清单（清单结束于空行或指引分隔线）。 */
     private static Map<Integer, String> parseSentences(String started) {
         Map<Integer, String> out = new LinkedHashMap<>();

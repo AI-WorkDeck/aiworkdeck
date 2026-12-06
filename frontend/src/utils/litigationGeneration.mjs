@@ -31,6 +31,21 @@ function proseQuestion(bubble) {
   return text ? { text, options: [], descriptions: [], answered: false } : null
 }
 
+// A <question> that repeats the tool guidance (dev-board#1965: 「原样问用户（整份还是取几段），
+// 答案传 stage=budget。」) is not a question. Show the timeline step's own list instead:
+// its text before the AI guidance block, without the pipeline command hints.
+const LEAKED_GUIDANCE = /stage\s*=|litigation_\w+|modelFilesJson|给你（AI）|不要发给用户/
+function timelineStepQuestion(bubble) {
+  const tools = (bubble?.processes || []).flatMap(p => p.items || []).filter(i => i.type === 'tool'
+    && i.status === 'success' && /^\s*litigation_timeline_(?:start|step)\s*\(/.test(i.code))
+  const output = String(tools.at(-1)?.output || '')
+  const body = output.split(/─{2,}\s*(?:以下是)?给你（AI）|── 句子清单/)[0]
+  const text = body.split('\n').filter(line => !/pipeline\.py/.test(line))
+    .map(line => line.replace(/然后跑[:：].*$/, '').trimEnd())
+    .filter(line => !INTERNAL_LINE.test(line)).join('\n').trim()
+  return text ? { text, options: [], descriptions: [], answered: false } : null
+}
+
 // Owns a dedicated native Agent stream, never a ChatInterface or its preferences.
 // Persist the submission ID before sending: a lost HTTP receipt is retried through
 // the existing inbox idempotency boundary, not by starting another conversation.
@@ -221,6 +236,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         }
         if (!q || q.answered) q = proseQuestion(last())
       }
+      if (q && !q.answered && LEAKED_GUIDANCE.test(q.text)) q = timelineStepQuestion(last())
       if (!q || q.answered) setPhase('failed', text('missingQuestion'))
       else {
         task.question = { ...copy(q), text: q.text,
