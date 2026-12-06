@@ -49,6 +49,7 @@ dev-board#181（后端部分）+ #182 + #541（DOC 第四类实体）。
 
 **复用的既有件（不要另起一份）**
 - `service/DocumentTextService.extractText(ProjectFile)` — 全文抽取唯一入口（PDF 走 PDFBox3、其余 Tika）。
+  - 地雷：Tika 2.9 自带的 PDFParser 编译于 PDFBox 2，classpath 是 PDFBox 3。zip / 邮件里的 PDF 由 Tika 递归解析，所以 `Pdfbox3TikaPdfParser` 经 `META-INF/services/org.apache.tika.parser.Parser` 顶替它（dev-board#1976）。删掉这个注册，zip 里的 PDF 就会抛 NoSuchMethodError 打断 AI 对话（`DocumentTextServiceTest.zipContainingPdfIsReadWithoutPdfbox2Clash`）。
 - `service/ai/ChatModelFactory.getAuxChatModel()` + `service/ai/AuxModelResolver.auxModelId()` — 辅助模型与记账口径。
 - `service/QichachaService.queryEciInfoJson(searchKey)` — 企查查 REST（平台代采/自备 Key 双档在它内部分）。
 - `service/legal/PkulawChannel.callTool(server, tool, args)` — **法宝检索的双档分发唯一出口**

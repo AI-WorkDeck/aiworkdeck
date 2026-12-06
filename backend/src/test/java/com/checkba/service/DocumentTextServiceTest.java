@@ -205,4 +205,41 @@ class DocumentTextServiceTest {
         assertTrue(text.contains("同意票数"), "xlsx 单元格应被抽取，实际: " + text);
         assertTrue(text.contains("123456789"), "xlsx 数字应被抽取，实际: " + text);
     }
+
+    /**
+     * dev-board#1976：zip 里有 PDF 时 Tika 会递归进条目，用它自带的 PDFParser（编译于 PDFBox 2，调
+     * PDDocument.load）——classpath 上是 PDFBox 3，于是 NoSuchMethodError 把整轮 AI 对话打断。
+     * 在真实 classpath 上走一遍 zip → PDF：不抛错，且 PDF 正文抽得出来。
+     */
+    @Test
+    void zipContainingPdfIsReadWithoutPdfbox2Clash() throws Throwable {
+        ByteArrayOutputStream pdf = new ByteArrayOutputStream();
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage();
+            doc.addPage(page);
+            try (org.apache.pdfbox.pdmodel.PDPageContentStream cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                cs.newLineAtOffset(72, 700);
+                cs.showText("Evidence exhibit 7 synthetic");
+                cs.endText();
+            }
+            doc.save(pdf);
+        }
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(zip)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("exhibit-7.pdf"));
+            z.write(pdf.toByteArray());
+            z.closeEntry();
+        }
+        String text;
+        try {
+            text = service.parse(new ByteArrayInputStream(zip.toByteArray()));
+        } catch (LinkageError e) {
+            throw new AssertionError("zip 内 PDF 触发 PDFBox 2/3 冲突: " + e, e);
+        }
+        assertTrue(text.contains("exhibit-7.pdf"), "zip 条目名应在抽取结果里，实际: " + text);
+        assertTrue(text.contains("Evidence exhibit 7 synthetic"), "zip 内 PDF 的正文应被抽取，实际: " + text);
+    }
 }
