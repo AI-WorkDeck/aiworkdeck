@@ -52,7 +52,10 @@ public final class ClientAgentPolicy {
         if (def == null || def.escalate() == null) return List.of();
         List<String> out = new ArrayList<>();
         for (String part : def.escalate().split("[\\n;；,，、]")) {
-            String t = part.strip().replaceFirst("^[-*•\\d.)）\\s]+", "").strip();
+            String t = part.strip();
+            int lead = 0;
+            while (lead < t.length() && "-*•.)）".indexOf(t.charAt(lead)) >= 0 || lead < t.length() && (Character.isDigit(t.charAt(lead)) || Character.isWhitespace(t.charAt(lead)))) lead++;
+            t = t.substring(lead).strip();
             if (t.length() >= 2 && t.length() <= 20 && !out.contains(t)) out.add(t);
         }
         return out;

@@ -20,6 +20,8 @@ class ClientAgentPolicyTest {
         assertEquals(List.of("客户须知", "FAQ"), DEF.folders());
         assertFalse(ClientAgentDefinition.from(Map.of()).displayName().isBlank());
         assertEquals(40, ClientAgentDefinition.from(Map.of("name", "名".repeat(99))).name().length());
+        assertEquals(List.of("a/b"), ClientAgentDefinition.from(Map.of("folders", List.of("///a/b///"))).folders());
+        assertEquals(List.of("裁员", "股权激励"), ClientAgentPolicy.lawyerTopics(ClientAgentDefinition.from(Map.of("escalate", "1. 裁员\n- 股权激励"))));
     }
 
     @Test

@@ -20,12 +20,20 @@ public record ClientAgentDefinition(String name, String greeting, String audienc
         if (m.get("folders") instanceof Collection<?> list) {
             for (Object o : list) {
                 if (!(o instanceof String s)) continue;
-                String f = s.trim().replace('\\', '/').replaceAll("^/+|/+$", "");
+                String f = trimSlashes(s.trim().replace('\\', '/'));
                 if (!folders.contains(f) && folders.size() < MAX_FOLDERS && f.length() <= 300) folders.add(f);
             }
         }
         return new ClientAgentDefinition(text(m, "name", 40), text(m, "greeting", 500), text(m, "audience", 1000),
                 text(m, "scope", 2000), text(m, "escalate", 2000), text(m, "tone", 300), text(m, "lawyerName", 60), List.copyOf(folders));
+    }
+
+    /** Leading and trailing '/' removed without a regex (user input; CodeQL polynomial-redos). */
+    static String trimSlashes(String s) {
+        int start = 0, end = s.length();
+        while (start < end && s.charAt(start) == '/') start++;
+        while (end > start && s.charAt(end - 1) == '/') end--;
+        return s.substring(start, end);
     }
 
     private static String text(Map<String, ?> m, String key, int max) {
