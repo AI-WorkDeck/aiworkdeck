@@ -3471,6 +3471,10 @@ public class AgentOrchestrator {
                                 ? toolResult.output()
                                 : "Unknown tool in custom parser: " + code + "\n" + toolResult.output();
                         xmlToolSuccess = toolResult.found() && toolResult.success();
+                        if (xmlToolSuccess && "doc_start_stream".equals(call.toolName())
+                                && writeBodyAfterStreamCall(guard, conversationId, content, call.rawCode())) {
+                            result += "\n\n" + DOC_STREAM_BODY_WRITTEN;
+                        }
                     }
                     // 空输出归一（与原生分支同口径，见上）：XML 兜底路径不会因空白抛
                     // ensureNotBlank（feedbackMsg 有模板包裹），但「Output: 空」配上下面那句
@@ -5465,6 +5469,28 @@ public class AgentOrchestrator {
         } catch (Exception ex) {
             return e.getMessage() == null ? "" : e.getMessage();
         }
+    }
+
+    /** XML 兜底里正文与 doc_start_stream 写在同一条回复时，告诉模型正文已写入（dev-board#1971）。 */
+    static final String DOC_STREAM_BODY_WRITTEN = "(System Note: The document text you wrote after this call in the "
+            + "same reply has been written into the document and the stream is closed. Do NOT write it again; reply "
+            + "with a short <final> summary for the user.)";
+
+    /**
+     * XML 兜底的 doc_start_stream（dev-board#1971）：流式协议要正文在<b>下一轮</b>，可文字调用的模型常把正文
+     * 紧跟在调用后面一起写完——工具执行时这段已经流过去了，下一轮又没有正文，文档留空。
+     * 这里把调用之后、编辑器可见的那段正文补写进文档并收流。没有正文时什么都不做，照常等下一轮。
+     */
+    private boolean writeBodyAfterStreamCall(RunGuard guard, String conversationId, String content, String rawCode) {
+        if (!editorBridgeService.isStreamingMode(conversationId)) return false;
+        String body = AgentStreamHandler.editorVisible(XmlToolCallParser.textAfterCall(content, rawCode));
+        if (body == null || body.isBlank()) return false;
+        editorBridgeService.noteStreamContent(conversationId, body);
+        sseEmitterService.send(conversationId, "doc_stream_data", jsonContentEnvelope(body.strip() + "\n"));
+        editorBridgeService.setStreamingMode(conversationId, false);
+        sendRunEvent(guard, "doc_stream_end", java.util.Map.of("status", "finished", "wrote", true));
+        log.info("Wrote {} chars of same-reply body into the stream target for {}", body.length(), conversationId);
+        return true;
     }
 
     static String jsonContentEnvelope(String content) {

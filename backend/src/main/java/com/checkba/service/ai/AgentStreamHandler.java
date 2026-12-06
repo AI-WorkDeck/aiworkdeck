@@ -425,6 +425,44 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         "bubble_type" // Also hide bubble control tags
     );
     
+    /**
+     * 整段文本里编辑器可见的部分：与 {@link #processEditorStream} 同一套隐藏标签（块整段去掉，未闭合的去到结尾），
+     * 其余原样。用 indexOf 扫描，不用正则剥标签。
+     */
+    static String editorVisible(String text) {
+        if (text == null || text.isEmpty()) return "";
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        while (i < text.length()) {
+            int lt = text.indexOf('<', i);
+            if (lt < 0) {
+                out.append(text, i, text.length());
+                break;
+            }
+            out.append(text, i, lt);
+            int gt = text.indexOf('>', lt);
+            if (gt < 0) {
+                out.append(text, lt, text.length());
+                break;
+            }
+            String inner = text.substring(lt + 1, gt).trim();
+            boolean closing = inner.startsWith("/");
+            String name = (closing ? inner.substring(1) : inner).split("[\\s/]", 2)[0];
+            if (!HIDDEN_CONTENT_TAGS.contains(name)) {
+                out.append('<');
+                i = lt + 1;
+                continue;
+            }
+            if (closing || inner.endsWith("/")) {
+                i = gt + 1;
+                continue;
+            }
+            int end = text.indexOf("</" + name + ">", gt);
+            i = end < 0 ? text.length() : end + name.length() + 3;
+        }
+        return out.toString();
+    }
+
     private void processEditorStream(String token) {
         if (onEditorStream == null) return;
         

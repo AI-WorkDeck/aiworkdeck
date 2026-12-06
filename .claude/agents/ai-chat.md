@@ -212,6 +212,10 @@ MemoryPipelineService对OFFICE跳过自动摘要及后台同步，避免将Syste
 
 验证：`AgentOrchestratorDocumentSummaryTest`、`AgentStreamHandlerDocumentFinalTest`、`frontend/tests/project-home/doc-stream-summary.test.mjs` 与 `frontend/tests/chat-presentation-ui/doc-stream-summary.mjs`（真实 ChatInterface + 合成 SSE）。现场与验收边界见 `docs/dev-notes/verification/2026-10-21-doc-stream-summary-1392.md`；未发正式包，不代表用户客户端实模复测。
 
+## XML 兜底的流式正文与调用同条（dev-board#1971）
+
+流式协议要正文在 doc_start_stream 之后的**下一轮**，可文字调用的模型（默认 Qwen 路由实录 2/2）常把 `<process><tool_code>doc_start_stream(…)</tool_code></process># 律师函…` 一口气写完：工具执行时正文已流进聊天，下一轮没有正文，文档留空，只剩「内容没有写进文档」提示。`AgentOrchestrator.writeBodyAfterStreamCall`：XML 分支里 doc_start_stream 成功且已进流式模式时，取该调用之后（`XmlToolCallParser.textAfterCall`）编辑器可见的文字（`AgentStreamHandler.editorVisible`，与编辑器流同一套隐藏标签），非空就作 `doc_stream_data` 补写并收流（`doc_stream_end wrote=true`），工具结果附 `DOC_STREAM_BODY_WRITTEN` 让模型只做简短汇报；没有正文时不动，照常等下一轮。回归 `AgentOrchestratorXmlStreamBodyTest`。
+
 ## 试用回合归属（dev-board#1166，2026-10-10）
 
 `launchTurn` 在入执行队列前把当前账户指纹写入 `RunGuard`，收尾原样交给 `TrialTurnMeter`；不得到异步上报时才取当前账户。换账户则放弃旧回合，发送与账户切换共享锁；server 未接 per-user 试用上报前停用机器级计量。接线测试 `AgentOrchestratorTrialHookTest` 验证入队捕获与收尾传递，账户/缓存契约见 licensing-billing。
