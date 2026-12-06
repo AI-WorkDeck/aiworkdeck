@@ -50,6 +50,7 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 
 - “补充敏感词（可选）”保留首屏入口，与保留词一起纠正规则漏报/误报；不再要求逐个填写姓名。旧 `customWords` 请求兼容保留。
 - `SensitiveChineseNameRecognitionTest` 验证正例、普通正文误报、复姓、同文复用及复敏；原 `SensitiveChineseNameOfflineTest` 继续守住无姓名正文与 DOCX 不变。前端 `test:desensitize` 验证默认勾选与双语文案。
+- 不带冒号的角色词（当事人/委托人/第三人/申请执行人/被执行人及原有的原告/被告/申请人等）后的姓名同样识别（dev-board#1964，巡检发现「委托人张晓明」「当事人王示例」漏遮）；回归 `namesAfterRoleWordsWithoutColon` 与 `roleWordsKeepOrdinaryProse`。
 - 规则不保证穷尽所有姓名，少见姓名、民族姓名、英文姓名与无上下文歧义词需人工复核。不得把合成样例通过率表述为真实材料准确率。
 
 **地址默认识别（2026-10-21，dev-board#1420）**：`ADDRESS` 在 `DesensitizePane.fetchOptions` 默认勾选，真实本地识别走 `service/sensitive/ChineseAddressRecognizer`，不再只靠 `SensitiveType.ADDRESS` 的旧字段正则。注册地址/住所/通讯地址以及有明确行政层级或门牌的正文地址，共用预览、TXT、DOCX、PDF 检测链；不跨文本行/段落，后续联系人、法定代表人等字段及常见叙述动词截断候选；`ChineseNameRecognizer` 的地址保护区也共用该范围，避免漏掉同一行的联系人姓名。MASK 只留原文行政层级（如 `XX省XX市XX区XXXX`），无行政层级的详细地址为 `XXXX`；TOKEN 把此层级写进完整唯一编号，不能拆成编号外的前缀，否则复敏会残留掩码。PDF 仍为不可逆黑框，图片/扫描内容不做自动识别。引擎版本 `SensitiveService.VERSION` 与 skill 元数据为 2.3.0，不代表桌面包已发版。`SensitiveAddressRecognitionTest` 覆盖合成字段/正文、混合楼宇/门牌、边界/负例、TXT预览生成一致、DOCX跨run/表格、唯一编号与复敏/再次处理；不能用这些样本宣称穷尽所有地址。罕见地名、外文地址、跨行地址须在预览中人工核查。

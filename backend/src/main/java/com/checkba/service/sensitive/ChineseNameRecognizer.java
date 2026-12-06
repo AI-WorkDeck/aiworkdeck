@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
 final class ChineseNameRecognizer {
     record Span(int start, int end) {}
     private static final Pattern PREFIX = Pattern.compile(
-            "(?:委托诉讼代理人|委托代理人|法定代表人|被申请人|申请人|被上诉人|上诉人|"
+            "(?:委托诉讼代理人|委托代理人|法定代表人|申请执行人|被执行人|被申请人|申请人|被上诉人|上诉人|"
+            + "当事人|委托人|第三人|"
             + "联系人|负责人|经办人|代理人|签字人|签署人|承办人|审判长|审判员|书记员|"
             + "总经理|董事长|经理|律师|证人|原告|被告|甲方|乙方|丙方|姓名|签名|签字|"
             + "出席人员|参会人员|股东|由|与|和|及|向|联系|通知|感谢|交给|委托)"
