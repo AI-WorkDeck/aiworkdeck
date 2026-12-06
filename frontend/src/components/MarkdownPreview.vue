@@ -51,8 +51,14 @@ export default {
     file: {
       type: Object,
       default: null
+    },
+    // AI 回答里的 [[笔记名]] 渲染成团队知识库链接，点击时发 vault-link（A3，dev-board#1998）
+    vaultLinks: {
+      type: Boolean,
+      default: false
     }
   },
+  emits: ['vault-link'],
   data() {
     // md 实例刻意不放在这里：放进 data() 会被 Vue 做成响应式代理，解析慢 3.7 倍以上
     // （详见 utils/markdownRenderer.js 的注释）
@@ -62,7 +68,7 @@ export default {
       // 代码块复制键的文字随渲染一起生成（见 utils/markdownRenderer.js 为什么不在那边 import i18n）
       // 已定稿前缀的 HTML（流式期间不重算、不重写 DOM）与还在长的尾巴
       stableHtml: '',
-      tailHtml: renderMarkdown(this.content || '', { copyLabel: t('chat.copyCode') }),
+      tailHtml: renderMarkdown(this.content || '', { copyLabel: t('chat.copyCode'), vaultLinks: this.vaultLinks }),
       loadedContent: '',
       loading: false
     }
@@ -108,6 +114,13 @@ export default {
      */
     handleBodyClick(event) {
       if (handleRenderedLinkClick(event)) return
+      const vaultLink = event.target && event.target.closest && event.target.closest('a.vault-link')
+      if (vaultLink) {
+        event.preventDefault()
+        event.stopPropagation()
+        this.$emit('vault-link', vaultLink.getAttribute('data-vault-target') || '')
+        return
+      }
       const button = event.target && event.target.closest && event.target.closest('[data-md-copy]')
       if (!button) return
       event.preventDefault()
@@ -136,7 +149,7 @@ export default {
      * 「长度变短」或「前缀末尾那 32 个字符对不上」，两条都是 O(1)。
      */
     renderNow() {
-      const env = { copyLabel: t('chat.copyCode') }
+      const env = { copyLabel: t('chat.copyCode'), vaultLinks: this.vaultLinks }
       const text = this.sourceText
       if (!this.stableLength) this.stableLength = 0
       if (text.length < this.stableLength ||
@@ -167,7 +180,7 @@ export default {
       if (this.settleTimer != null) clearTimeout(this.settleTimer)
       this.settleTimer = setTimeout(() => {
         this.settleTimer = null
-        const whole = renderMarkdown(this.sourceText, { copyLabel: t('chat.copyCode') })
+        const whole = renderMarkdown(this.sourceText, { copyLabel: t('chat.copyCode'), vaultLinks: this.vaultLinks })
         if (whole === this.stableHtml + this.tailHtml) return
         this.stableParts = [whole]
         this.stableLength = this.sourceText.length

@@ -85,6 +85,21 @@ class ContextAssemblerServiceTest {
         assembler.setMemoryDocumentServiceForTest(memoryDocumentService);
     }
 
+    /** A3（dev-board#1998）：每轮把团队知识库的提醒与相关摘录放进 system 的易变段，问题原文交给检索。 */
+    @Test
+    void teamVaultExcerptsAreInjectedForTheTurnQuestion() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.contextBlock("律师函落款怎么写", false))
+                .thenReturn("\n\n# 团队知识库\n<vault_note path=\"范本/律师函模板.md\" cite=\"[[律师函模板]]\">x</vault_note>\n");
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        String sep = ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR;
+        int at = system.indexOf("<vault_note path=\"范本/律师函模板.md\"");
+        assertTrue(at > system.indexOf(sep), "vault excerpts change per question: volatile part only");
+        org.mockito.Mockito.verify(vault).contextBlock("律师函落款怎么写", false);
+    }
+
     @Test
     void historicalAttachmentsRemainReachableWithoutReadingTheirContents() {
         when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(

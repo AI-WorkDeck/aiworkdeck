@@ -128,6 +128,8 @@ final class RealToolBeans {
                 LitigationVisualTools.class,
                 MeetingTools.class,
                 MemoryTools.class,
+                // vault_*（A3）：构造参数为 null 时 isAvailable() 为 false，规格不下发，不改变回放用例的工具集
+                com.checkba.service.ai.tools.VaultTools.class,
                 OfficeEditTools.class,
                 PdfTools.class,
                 com.checkba.service.ai.tools.PdfVisualTools.class,

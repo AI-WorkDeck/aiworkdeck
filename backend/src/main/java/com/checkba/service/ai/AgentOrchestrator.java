@@ -54,7 +54,13 @@ public class AgentOrchestrator {
     static final Set<String> ASK_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
     /** Agent/Plan 每轮固定补的只读记忆工具（V2：memory_search 退到 memory 类目，由「记得 / 之前说过」等关键词放回）。 */
     static final Set<String> ALWAYS_MEMORY_TOOLS = Set.of("memory_list", "memory_read");
+    /**
+     * 团队知识库的两个只读工具（A3，dev-board#1998）：本机有知识库时（组件可用、规格才进候选集）每轮都补，
+     * 与 memory_list/read 同一口径——每轮注入的「团队知识库」一段点名要它们。
+     */
+    static final Set<String> ALWAYS_VAULT_TOOLS = Set.of("vault_search", "vault_read");
     static final Set<String> ASK_READ_TOOLS = Set.of("memory_list", "memory_read", "memory_search",
+            "vault_search", "vault_read",
             "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files");
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
@@ -4261,6 +4267,7 @@ public class AgentOrchestrator {
                 // V2 条件核心：list_attached_files 只在本轮有附件时补；doc_restore_checkpoint 只在 pptx 会话
                 // 或本轮已有检查点时补（检查点在第一个修改类工具执行前建，之后每轮都补，只增不减）
                 boolean keep = ALWAYS_MEMORY_TOOLS.contains(name)
+                        || ALWAYS_VAULT_TOOLS.contains(name)
                         || "extract_file_text".equals(name)
                         || ("list_attached_files".equals(name) && guard.hasAttachments)
                         || ("doc_restore_checkpoint".equals(name) && restoreCheckpointOffered(guard, conversationId))
@@ -4579,7 +4586,7 @@ public class AgentOrchestrator {
             }
         }
         // reserve：编排器在收窄之后另补的 memory_list / memory_read，加条件核心（附件 / 检查点）
-        int reserve = ALWAYS_MEMORY_TOOLS.size() + (guard.hasAttachments ? 1 : 0) + 1;
+        int reserve = ALWAYS_MEMORY_TOOLS.size() + ALWAYS_VAULT_TOOLS.size() + (guard.hasAttachments ? 1 : 0) + 1;
         java.util.Set<String> evicted = policy.evictToBudget(candidates, guard.expandedToolCategories,
                 guard.requestedToolNames.keySet(),
                 guard.noFileEntrySet && guard.expandedToolCategories.equals(guard.noFileBaselineCategories),

@@ -7,6 +7,10 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 职责边界：AI 对话功能本身（编排循环、工具注册分发、记忆、SSE、前端聊天 UI、评测）。AI→编辑器指令链路属 ai-doc-bridge 领域；skill 机制属 plugin-system 领域（但 SkillRouter 在编排循环里有两处旁路接入点）。
 
+## 团队知识库自动检索与团队记忆（A3，2026-12-06，dev-board#1998 / #1996 / #1992）
+- 每轮 `ContextAssemblerService` 扇出 `VaultKnowledgeService.contextBlock(userPrompt)`，写进 volatile 段：本机有知识库时提醒可查 + 引用规则（`[[笔记名]]`、末尾「参考团队知识库：…」）+ 最多 3 段相关摘录。`vault_search`/`vault_read` 由组件 `isAvailable()` 控制下发、编排器每轮补（`ALWAYS_VAULT_TOOLS`），Ask/Plan 可用。细节见 team-vault.md「AI 检索」。
+- 团队记忆总表在本机同步时由 `VaultMemoryGateway` 现算（之前 `AI Memory/remember.md` 不存在，读 404，团队记忆从没进过上下文）。`save_memory(scope=team|firm)` 写共享记忆；两份基底 prompt 的写入判据里有「团队规矩 → scope=team」一条。
+
 ## 模拟模型（本地开发，Stella 对齐 dev-onboarding）
 
 `ai.mock.enabled=true` 时 `ChatModelFactory.resolveProvider()` 恒为 `MOCK`（先于 local-mode 的 AWD_CLOUD 短路），同步/流式/辅助/限时四个入口都返回 `MockChatModel.INSTANCE`；`ensurePaidAccess` 与平台目录不参与，`/api/ai/config` 回 `activeProvider=MOCK`，前端 `requiresAiAccount('MOCK')` 为假（免账户、不收成 ASK）。模型行为确定：本轮提供了 `doc_list_project_files` 且本轮没发过工具请求 → 原生调用它一次；本轮已有工具请求 → `<final>` 摘录工具结果收尾；无工具 → `<final>` 回显。「本轮」从末尾往前数到第一条不带工具请求的 AiMessage，编排器在工具结果后追加提醒也不会再调工具。只认开关：库里或 yml 写 MOCK 不生效（设置页保存直接拒绝，`ai.model.provider=mock` 启动即失败）；`MockAiGuard` 要求激活 `dev` 且不含 prod/cloud/case/desktop，否则拒绝启动。测试：`MockChatModelTest`、`ChatModelFactoryTest.mockFlag*`。它只证明链路通，不能当作任何模型质量或真实 AI 验收的证据。

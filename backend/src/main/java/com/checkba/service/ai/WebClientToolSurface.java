@@ -112,7 +112,9 @@ public final class WebClientToolSurface {
             // 会议录音 / 腾讯会议：桌面专属
             "meeting_list", "meeting_get_transcript",
             // 本机执行与扩展：Python 沙箱、把 skill 写到本机
-            "run_python", "create_skill");
+            "run_python", "create_skill",
+            // 团队知识库（A3）：vault 是桌面本机文件夹，网页没有
+            "vault_search", "vault_read");
 
     /**
      * 整族拒绝的前缀：Office 任务窗格（office_*）、参考来源（ref_*，只为任务窗格服务）、

@@ -116,6 +116,10 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    /** 团队知识库的自动检索（A3，dev-board#1998）；字段注入 + required=false，与上面同一口径。 */
+    @Autowired(required = false)
+    private com.checkba.service.vault.VaultKnowledgeService vaultKnowledgeService;
+
     /**
      * 模板画像解析（dev-board#729 ②）：末位提醒要直接告诉模型「本项目有没有画像」。
      *
@@ -479,7 +483,10 @@ public class ContextAssemblerService {
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
                 userId != null ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
+        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null
+                ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
+        java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryFuture =
                 fanOut(projectMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> relevantMemoryFuture =
@@ -1048,6 +1055,12 @@ public class ContextAssemblerService {
             }
         }
         
+        // 团队知识库（A3）：本机有知识库时提醒可查，并附上与本轮问题相关的摘录（随问题变，放 volatileText）。
+        if (vaultFuture != null) {
+            String vaultBlock = vaultFuture.get();
+            if (vaultBlock != null && !vaultBlock.isBlank()) volatileText.append(vaultBlock);
+        }
+
         timings.mark("memIndex");
 
         // 本轮的项目记忆只读一次（dev-board#812 K32 ③，审查 C-13）：下面压缩那一段
@@ -2846,5 +2859,8 @@ All doc_* editing and reading tools act directly on this document. You need NOT 
     }
     void setMemoryDocumentServiceForTest(MemoryDocumentService service) {
         this.memoryDocumentService = service;
+    }
+    void setVaultKnowledgeServiceForTest(com.checkba.service.vault.VaultKnowledgeService service) {
+        this.vaultKnowledgeService = service;
     }
 }

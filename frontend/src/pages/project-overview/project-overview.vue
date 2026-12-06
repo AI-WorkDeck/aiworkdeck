@@ -2661,7 +2661,8 @@ import {
   resolveAdopt,
   resolveCloudMerge,
   resolveSessionEnd,
-  getTaskProjectOptions // ui.openWorkspace({ projectId }): the user's own projects (membership)
+  getTaskProjectOptions, // ui.openWorkspace({ projectId }): the user's own projects (membership)
+  resolveVaultLink // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
@@ -2810,6 +2811,8 @@ export default {
   provide() {
     return {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
+      // AI 回答里的团队知识库引用 [[笔记名]]（A3，dev-board#1998）：点开就在知识库标签里打开那篇笔记
+      openVaultNote: (target) => this.openVaultLinkFromChat(target, resolveVaultLink),
       // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）

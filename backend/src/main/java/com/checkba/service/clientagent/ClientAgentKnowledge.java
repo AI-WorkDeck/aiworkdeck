@@ -112,8 +112,8 @@ public final class ClientAgentKnowledge {
         return next < 0 ? "" : s.substring(next + 1);
     }
 
-    /** Lower-cased latin words and numbers (2+ chars), plus CJK bigrams. */
-    static List<String> terms(String s) {
+    /** Lower-cased latin words and numbers (2+ chars), plus CJK bigrams. Also used by the Team Vault AI retrieval. */
+    public static List<String> terms(String s) {
         List<String> out = new ArrayList<>();
         if (s == null) return out;
         String lower = s.toLowerCase(Locale.ROOT);
