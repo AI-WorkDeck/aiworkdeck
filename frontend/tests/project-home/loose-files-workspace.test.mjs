@@ -80,6 +80,19 @@ test('菜单项目标志关闭，文件编辑标志保留', () => {
   assert.equal(state.isDocTab, true)
 })
 
+test('dev-board#1977：Excel / PowerPoint 标签报 isOfficeTab（撤销/重做转发），isDocTab 仍只给 Writer', () => {
+  const flags = new Function('WORD_EXT', `return function() {${body('buildMenuFlags', menu, 2)}}`)(/\.(doc|docx|wps)$/i)
+  const vm = (name, ready = true) => ({ project: { id: 12 }, activeFileLeft: { name }, activeFileIdLeft: 9, $refs: {},
+    isPanelOpenIn: () => false, activeLibreEditor: () => ({ menuReady: () => ready }) })
+  for (const name of ['账目.xlsx', '汇报.pptx', '合同.docx']) {
+    const state = flags.call(vm(name))
+    assert.equal(state.isOfficeTab, true, name)
+    assert.equal(state.isDocTab, name.endsWith('.docx'), name)
+  }
+  assert.equal(flags.call(vm('账目.xlsx', false)).isOfficeTab, false, '引擎未就绪不转发')
+  assert.equal(flags.call({ ...vm('扫描件.pdf'), activeLibreEditor: () => null }).isOfficeTab, false)
+})
+
 test('内部项目入口不通过菜单命令绕过，AI 与普通编辑仍走正常派发', async () => {
   const run = new Function(`return async function(payload) {${body('runMenuCommand', menu, 2)}}`)()
   const opened = []

@@ -91,7 +91,10 @@ function pushedLabel(menuId, fallback) {
  * contentEditable），对它完全无效——菜单栏「编辑 > 撤销」在文档里因此没反应。
  */
 function isDocTabActive() {
-  return !!(pushed && pushed.flags && pushed.flags.isDocTab)
+  // dev-board#1977：Excel / PowerPoint 标签用的是同一块 LOWA 画布，role 版撤销同样无效，
+  // 所以按「任一 LOWA 文档」（isOfficeTab）判断；isDocTab 是旧渲染层只报 Writer 时的口径。
+  const f = pushed && pushed.flags
+  return !!(f && (f.isOfficeTab || f.isDocTab))
 }
 
 /**

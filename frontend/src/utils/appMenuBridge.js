@@ -252,7 +252,7 @@ async function handleAction(action) {
   if (action === 'edit.undo' || action === 'edit.redo') {
     const verb = action.slice('edit.'.length)
     runMenuUndoRedo(verb, {
-      docTab: !!(state.flags && state.flags.isDocTab),
+      docTab: !!(state.flags && (state.flags.isOfficeTab || state.flags.isDocTab)),
       runEditor: () => uni.$emit(COMMAND_EVENT, { id: action, run: 'wb:' + verb, verb }),
     })
     return

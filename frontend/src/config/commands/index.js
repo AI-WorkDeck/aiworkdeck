@@ -242,5 +242,7 @@ export function buildMenuPayload(state, appLang) {
   // 引擎是画布渲染，Electron 的 role:'undo' 只认浏览器原生编辑历史，对它没用，
   // 文档标签激活时得转发给渲染层走跟工具栏撤销同一条命令通道（见 app-menu.js）。
   // 只给这一个布尔，不是整份 flags：菜单树以外的运行时细节不该越过这条边界。
-  return { menus, flags: { isDocTab: !!(s.flags && s.flags.isDocTab) } }
+  // isOfficeTab（dev-board#1977）：任一 LOWA 文档（Word/Excel/PPT），撤销/重做按它转发；
+  // isDocTab 仍只表示 Writer，修订类命令照旧按它点亮。
+  return { menus, flags: { isDocTab: !!(s.flags && s.flags.isDocTab), isOfficeTab: !!(s.flags && s.flags.isOfficeTab) } }
 }
