@@ -99,7 +99,9 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
   `useAgentStream`，复用原生会话签发、inbox 与 SSE。操作为 generate / generation /
   answer / stop / continue；权限要求 file_read、file_write、ai，技能每轮显式激活。
   左栏显示持续状态、原始确认问题与选项；`AWAITING_APPROVAL` 同时展示 implementation_plan 原文，
-  用户明确提交答案后才继续，不把待审批折叠成无内容的“继续”。任务按本地账户、
+  用户明确提交答案后才继续，不把待审批折叠成无内容的“继续”。
+  什么都不选直接点「按这些选择继续」＝接受问题里写明的默认项：发出明确的 `litTaskDefaultAnswer` 回答，
+  按钮不再因未选未填而禁用（dev-board#1974，此前卡片写「不回 = 默认」却无法继续）。任务按本地账户、
   云账户、API 与项目隔离保存；发前持久化 clientRequestId，回执丢失先查 inbox/history
   再决定恢复或使用原 ID 重试，不能把幂等旧回执误当作新的执行。
 - **插件与旧技能启停（2026-10-28）**：独立 Web 插件不携带 `manifest.skills`，使用宿主内置的

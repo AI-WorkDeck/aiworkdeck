@@ -61,6 +61,7 @@ export default {
   litTaskMissingQuestion: "Confirmation is needed, but the question was incomplete. Continue to recover this step.",
   litTaskStaleQuestion: "This question changed. Please answer the current question.",
   litTaskEmptyAnswer: "Choose an option or enter a response.",
+  litTaskDefaultAnswer: "No changes. Continue with the defaults stated in the question.",
   litTaskQuestionProtocol: "This task runs in a dedicated diagram panel. Put all confirmation questions from the tool verbatim in one <question> tag, using <option> for mutually exclusive choices when appropriate, then wait for the user. Do not omit questions, confirm on the user’s behalf, or ask only in plain prose. Deliver the diagram when complete.",
   litTaskContinuePrompt: "Continue this litigation visualization task from its existing progress. Check existing output first; do not regenerate a successfully saved diagram. Use question markup for necessary confirmations; never confirm on the user’s behalf.",
   litTaskModelUnavailable: "Choose an available AI model in settings before generating.",

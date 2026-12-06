@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "Konfirmasi diperlukan, tetapi pertanyaannya tidak lengkap. Lanjutkan untuk memulihkan langkah ini.",
   "litTaskStaleQuestion": "Pertanyaan ini telah berubah. Jawablah pertanyaan yang saat ini ditampilkan.",
   "litTaskEmptyAnswer": "Pilih opsi atau masukkan jawaban.",
+  "litTaskDefaultAnswer": "Tidak ada perubahan. Lanjutkan dengan pilihan bawaan yang disebutkan dalam pertanyaan.",
   "litTaskQuestionProtocol": "Tugas ini berjalan di panel khusus diagram. Masukkan semua pertanyaan konfirmasi dari alat secara persis ke dalam satu tag <question>, gunakan <option> untuk pilihan yang saling eksklusif bila diperlukan, lalu tunggu jawaban pengguna. Jangan menghilangkan pertanyaan, memberikan konfirmasi atas nama pengguna, atau mengajukan pertanyaan hanya dalam teks biasa. Serahkan diagram setelah selesai.",
   "litTaskContinuePrompt": "Lanjutkan tugas visualisasi perkara ini dari progres yang sudah ada. Periksa hasil yang ada terlebih dahulu; jangan membuat ulang diagram yang sudah berhasil disimpan. Gunakan markup question untuk konfirmasi yang diperlukan dan jangan pernah memberikan konfirmasi atas nama pengguna.",
   "litTaskModelUnavailable": "Pilih model AI yang tersedia di pengaturan sebelum membuat diagram.",

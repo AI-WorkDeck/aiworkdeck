@@ -61,6 +61,7 @@ export default {
   "litTaskMissingQuestion": "Une confirmation est nécessaire, mais la question était incomplète. Continuez pour reprendre cette étape.",
   "litTaskStaleQuestion": "Cette question a changé. Veuillez répondre à la question actuelle.",
   "litTaskEmptyAnswer": "Sélectionnez une option ou saisissez une réponse.",
+  "litTaskDefaultAnswer": "Aucune modification. Continuer avec les choix par défaut indiqués dans la question.",
   "litTaskQuestionProtocol": "Cette tâche s’exécute dans un panneau dédié aux diagrammes. Reproduisez mot pour mot toutes les questions de confirmation de l’outil dans une seule balise <question>, utilisez <option> pour les choix mutuellement exclusifs lorsque cela convient, puis attendez la réponse de l’utilisateur. N’omettez aucune question, ne confirmez rien au nom de l’utilisateur et ne posez pas les questions uniquement en texte sans balisage. Livrez le diagramme une fois terminé.",
   "litTaskContinuePrompt": "Reprenez cette tâche de visualisation des litiges à partir de son avancement actuel. Vérifiez d’abord les résultats existants ; ne recréez pas un diagramme déjà enregistré avec succès. Utilisez le balisage question pour les confirmations nécessaires et ne confirmez jamais au nom de l’utilisateur.",
   "litTaskModelUnavailable": "Sélectionnez un modèle AI disponible dans les paramètres avant de créer le diagramme.",

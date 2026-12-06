@@ -372,7 +372,9 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         const answer = params.answer || {}
         const selected = Array.isArray(answer.selected) ? answer.selected : []
         if (selected.some(value => !q.options.includes(value)) || (!q.multiSelect && selected.length > 1)) throw new Error(text('staleQuestion'))
-        const formatted = formatAskUserAnswer({ id: q.id, question: q.text, selected, other: String(answer.other || '').slice(0, 4000) })
+        // Nothing chosen = the user accepts the defaults the question states (dev-board#1974).
+        const other = String(answer.other || '').trim().slice(0, 4000) || (selected.length ? '' : text('defaultAnswer'))
+        const formatted = formatAskUserAnswer({ id: q.id, question: q.text, selected, other })
         if (!formatted) throw new Error(text('emptyAnswer'))
         task.pending = pending(formatted.prompt, uuid(), { displayText: formatted.displayText })
         task.accepted = false

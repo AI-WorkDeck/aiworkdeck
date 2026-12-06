@@ -119,6 +119,20 @@ test('a question that copies the model guidance shows the timeline step list ins
   assert.match(waiting.question.text, /报编号即可/)
 })
 
+test('an empty answer accepts the defaults the question states instead of being rejected (dev-board#1974)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<question>出图前请确认三件事。不回 = 1</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { selected: [], other: '  ' } })
+  await flush()
+  assert.equal(f.posts.length, 2)
+  assert.match(f.posts[1].message, /defaultAnswer/)
+  assert.equal(f.posts[1].conversationId, f.posts[0].conversationId)
+})
+
 test('completion verifies an actual related gallery artifact then opens the editable file once', async t => {
   const f = fixture(t)
   await f.start()

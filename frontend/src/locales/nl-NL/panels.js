@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "Bevestiging is nodig, maar de vraag is onvolledig ontvangen. Ga verder met genereren om deze stap te herstellen.",
   "litTaskStaleQuestion": "Deze vraag is gewijzigd. Beantwoord de huidige vraag.",
   "litTaskEmptyAnswer": "Kies een optie of voer een antwoord in.",
+  "litTaskDefaultAnswer": "Geen wijzigingen. Doorgaan met de standaardkeuzes uit de vraag.",
   "litTaskQuestionProtocol": "Deze taak wordt uitgevoerd in een apart diagrampaneel. Neem alle bevestigingsvragen van de tool letterlijk over in één <question>-tag, gebruik waar passend <option> voor keuzes die elkaar uitsluiten en wacht daarna op de gebruiker. Laat geen vragen weg, bevestig niets namens de gebruiker en stel vragen niet alleen als gewone tekst. Lever het diagram zodra het klaar is.",
   "litTaskContinuePrompt": "Ga verder met deze taak voor het visualiseren van een rechtszaak vanaf de bestaande voortgang. Controleer eerst de bestaande resultaten; genereer een al opgeslagen diagram niet opnieuw. Gebruik question-markering voor noodzakelijke bevestigingen en bevestig nooit iets namens de gebruiker.",
   "litTaskModelUnavailable": "Kies vóór het genereren een beschikbaar AI-model in de instellingen.",
