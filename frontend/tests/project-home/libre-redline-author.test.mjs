@@ -62,12 +62,22 @@ test('缓存里没有展示名：问一次后端，补发署名并更新「我�
     '必须只补发署名：load_document 不带 bytes 时 worker 只记 authorName，不换文档')
 })
 
-test('缓存里已有展示名：不问后端、不补发（loadDocument 自己会带上同一个名字）', async () => {
-  const { vm, sent } = makeVm({ cached: { displayName: '陆知微' }, remote: { displayName: '不该用到' } })
+test('缓存里的展示名与后端一致：不补发（loadDocument 自己会带上同一个名字）', async () => {
+  const { vm, sent } = makeVm({ cached: { displayName: '陆知微' }, remote: { displayName: '陆知微' } })
   assert.equal(vm.selfAuthor, '陆知微')
   await vm.resolveRedlineAuthor()
   assert.equal(vm.selfAuthor, '陆知微')
   assert.deepEqual(sent, [], '名字没变就不该多发一条命令')
+})
+
+// dev-board#1968：昵称在网站或另一台设备上改过，本地 checkba_user 还是旧名，重启也不刷新，
+// 修订一直署旧名。后端的名字为准：selfAuthor 跟上并补发署名。
+test('缓存里是旧名、后端已改名：换成后端的名字并补发署名', async () => {
+  const { vm, sent } = makeVm({ cached: { displayName: '陆知微旧名' }, remote: { displayName: '陆知微' } })
+  assert.equal(vm.selfAuthor, '陆知微旧名')
+  await vm.resolveRedlineAuthor()
+  assert.equal(vm.selfAuthor, '陆知微')
+  assert.deepEqual(sent, [['load_document', { authorName: '陆知微' }]])
 })
 
 test('后端也拿不到名字：不补发、不抛——署名退回引擎兜底，编辑链路不受影响', async () => {

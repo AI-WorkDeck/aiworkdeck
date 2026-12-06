@@ -24,15 +24,34 @@ test('pickAuthorName 只认展示字段，且不回落 username（Spec §6）', 
   assert.equal(pickAuthorName(null, { displayName: '远端' }), '远端')
 })
 
-test('缓存里有名字：一次远端请求都不发', async () => {
+test('缓存里有名字：先同步用缓存，但每个进程仍问一次后端，后端的名字为准（dev-board#1968）', async () => {
+  // 真机：网站/另一台设备改了昵称，本地 checkba_user 里还是旧名，重启也不变，修订一直署旧名
   let fetched = 0
   const r = createAuthorNameResolver({
-    readCached: () => ({ displayName: '陆知微' }),
-    fetchRemote: async () => { fetched++; return { displayName: '远端' } },
+    readCached: () => ({ displayName: '陆知微旧名' }),
+    fetchRemote: async () => { fetched++; return { displayName: '陆知微' } },
   })
+  assert.equal(r.current(), '陆知微旧名', '后端回来之前同步取先用缓存')
+  assert.equal(await r.resolve(), '陆知微')
   assert.equal(r.current(), '陆知微')
   assert.equal(await r.resolve(), '陆知微')
-  assert.equal(fetched, 0)
+  assert.equal(fetched, 1, '一个进程内只问一次')
+})
+
+test('后端只给免登占位名时，不用它盖掉缓存里的真名', async () => {
+  const r = createAuthorNameResolver({
+    readCached: () => ({ displayName: '陆知微' }),
+    fetchRemote: async () => ({ displayName: 'Local user' }),
+  })
+  assert.equal(await r.resolve(), '陆知微')
+})
+
+test('缓存里有名字、后端读不到：仍用缓存', async () => {
+  const r = createAuthorNameResolver({
+    readCached: () => ({ displayName: '陆知微' }),
+    fetchRemote: async () => { throw new Error('offline') },
+  })
+  assert.equal(await r.resolve(), '陆知微')
 })
 
 test('缓存里没有名字：问一次后端，之后 current() 同步就能拿到', async () => {

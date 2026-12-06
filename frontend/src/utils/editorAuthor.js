@@ -54,10 +54,12 @@ export function pickAuthorName(...sources) {
 }
 
 /**
- * 展示名取数器：先用本地缓存（同步、零开销），缓存里没有才问一次后端
- * （/api/auth/me 在 local-mode 免登下同样会回 displayName）。
+ * 展示名取数器：同步取先用本地缓存（零开销）；每个进程仍问一次后端
+ * （/api/auth/me 在 local-mode 免登下同样会回 displayName），后端的名字为准。
+ * 本地缓存 checkba_user 只在登录时写，网站或另一台设备改了昵称它不会变，
+ * 只信缓存会让修订一直署旧名、重启也不变（dev-board#1968）。后端只给免登占位名时不盖掉缓存里的真名。
  *
- * 一个进程内只问一次，失败也不再重试——署名拿不到就退回引擎兜底，不值得为它
+ * 一个进程内只问一次，失败也不再重试——署名拿不到就退回缓存或引擎兜底，不值得为它
  * 反复打网络。
  *
  * @param deps.readCached  () => object|null      同步读本地缓存的用户对象
@@ -70,23 +72,27 @@ export function createAuthorNameResolver(deps) {
   let remote = null
   let inflight = null
   let tried = false
-  const current = () => String(readOverride() || '').trim() || pickAuthorName(readCached(), remote)
+  const current = () => {
+    const override = String(readOverride() || '').trim()
+    if (override) return override
+    const fresh = pickAuthorName(remote)
+    if (fresh && !isPlaceholderAuthor(fresh)) return fresh
+    return pickAuthorName(readCached(), remote)
+  }
   return {
     /** 同步取：只看已经有的东西，不发请求。 */
     current,
     /** 改了昵称 / 署名之后：丢掉上次问到的后端值，下一次 resolve 重新问。 */
     refresh() { remote = null; tried = false; inflight = null },
-    /** 异步取：已经有名字就直接兑现；没有就问一次后端（单飞）。永不抛。 */
+    /** 异步取：本进程第一次问一次后端（单飞），之后直接兑现。永不抛。 */
     resolve() {
-      const now = current()
-      if (now) return Promise.resolve(now)
       if (inflight) return inflight
-      if (tried) return Promise.resolve('')
+      if (tried) return Promise.resolve(current())
       tried = true
       inflight = Promise.resolve()
         .then(() => fetchRemote())
         .then((r) => { remote = r || null; return current() })
-        .catch(() => '')
+        .catch(() => current())
         .then((name) => { inflight = null; return name })
       return inflight
     },
