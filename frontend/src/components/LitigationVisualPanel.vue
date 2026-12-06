@@ -285,8 +285,9 @@ export default {
       if (this.generationActive) return this.$t('panels.litGenerationInProgress')
       return this.$t(this.generation.phase === 'failed' || this.generationError ? 'panels.litGenerationRetry' : 'panels.litStart')
     },
+    // An empty answer accepts the defaults the question states (dev-board#1974).
     canAnswerGeneration() {
-      return this.generationSelected.length > 0 || this.generationOther.trim().length > 0
+      return this.generation.phase === 'waiting' && !!this.generation.question
     },
     latestReply() {
       const messages = this.generation.messages || []

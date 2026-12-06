@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "Pengesahan diperlukan, tetapi soalan yang diterima tidak lengkap. Teruskan penjanaan untuk memulihkan langkah ini.",
   "litTaskStaleQuestion": "Soalan ini telah berubah. Sila jawab soalan semasa.",
   "litTaskEmptyAnswer": "Pilih satu pilihan atau masukkan jawapan.",
+  "litTaskDefaultAnswer": "Tiada perubahan. Teruskan dengan pilihan lalai yang dinyatakan dalam soalan.",
   "litTaskQuestionProtocol": "Tugas ini berjalan dalam panel rajah khusus. Masukkan semua soalan pengesahan daripada alat tanpa mengubah perkataannya dalam satu tag <question>, gunakan <option> untuk pilihan yang saling eksklusif jika sesuai, kemudian tunggu jawapan pengguna. Jangan tinggalkan soalan, membuat pengesahan bagi pihak pengguna atau bertanya hanya dalam teks biasa. Serahkan rajah apabila siap.",
   "litTaskContinuePrompt": "Teruskan tugas visualisasi litigasi ini dari kemajuan sedia ada. Semak hasil yang sudah ada terlebih dahulu; jangan jana semula rajah yang telah berjaya disimpan. Gunakan penanda question untuk pengesahan yang diperlukan; jangan sekali-kali mengesahkan bagi pihak pengguna.",
   "litTaskModelUnavailable": "Pilih model AI yang tersedia dalam tetapan sebelum menjana rajah.",
