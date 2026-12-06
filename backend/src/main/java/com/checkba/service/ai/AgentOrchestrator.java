@@ -1322,6 +1322,17 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 把本轮已入栈的那条 AiMessage 换成剥离后的文本（同一对象引用，从末尾找）。 */
+    static void replaceLastAiMessage(java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
+                                     dev.langchain4j.data.message.AiMessage original, String text) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            if (messages.get(i) == original) {
+                messages.set(i, dev.langchain4j.data.message.AiMessage.from(text));
+                return;
+            }
+        }
+    }
+
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
                                        java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                        StringBuilder executionLog, RunGuard guard) {
@@ -3423,7 +3434,18 @@ public class AgentOrchestrator {
                 // 打转首次干预的提示语（本轮末位追加一条），null 表示未检出
                 String stuckNudge = null;
 
-                java.util.List<XmlToolCallParser.ParsedCall> xmlCalls = xmlToolCallParser.parse(content);
+                // 模型自写的 <tool_output> 与调用旁的抢答 <final> 是在任何工具执行之前编的（dev-board#1975/#1981）：
+                // 不解析、不回喂、不落库。只在剥完仍有调用时替换，免得 <code> 误判把正常回答剥空。
+                java.util.List<XmlToolCallParser.ParsedCall> xmlCalls;
+                String sanitized = ModelAuthoredResultFilter.strip(content);
+                if (!sanitized.equals(content) && !(xmlCalls = xmlToolCallParser.parse(sanitized)).isEmpty()) {
+                    log.warn("Dropped model-authored tool output / pre-result answer from XML tool round for {}",
+                            conversationId);
+                    replaceLastAiMessage(messages, aiMessage, sanitized);
+                    content = sanitized;
+                } else {
+                    xmlCalls = xmlToolCallParser.parse(content);
+                }
                 for (int xmlIndex = 0; xmlIndex < xmlCalls.size(); xmlIndex++) {
                     XmlToolCallParser.ParsedCall call = xmlCalls.get(xmlIndex);
                     AgentInboxService inbox = this.inboxService;

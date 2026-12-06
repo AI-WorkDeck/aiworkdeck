@@ -46,6 +46,10 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具表与 AGENT 相同，DeepSeek/Qwen 都实测直接改了文件。现在 `AgentOrchestrator` 在 PLAN 轮次把工具表裁成 `ToolRegistry.isReadOnlyTool`（内置 access=READ 且非插件 JAR；声明式插件生效档位 read；MCP 与 JAR `@Tool` 一律不算），原生与 XML 两条分发路径在确认闸之前再拒一次（`PLAN_MODE_TOOL_REFUSAL`，不执行）。批准走计划卡「执行」→ 以 AGENT 另起一轮；破坏性确认卡的重放不受 PLAN 限制（那张卡本身就是用户的逐项确认，且只会在 AGENT 轮次产生）。前端 `ChatInterface.vue` 的问题卡回答与「继续」按上一轮实际发出的模式（`continuationMode()`）回发，否则「执行」后的续轮会落回输入框的 PLAN、什么都写不了。回归 `AgentOrchestratorPlanModeToolGateTest`、`eval/ReadOnlyToolsTest`、`frontend/tests/project-home/plan-continuation-mode.test.mjs`。
 
+## 模型自写的工具结果不放行（dev-board#1975 / #1981）
+
+长对话里默认 Qwen 路由会照着历史里的工具轨迹，把调用连同**编出来的** `<tool_output status="SUCCESS">` 和据此写的 `<final>` 一口气写成正文；XML 兜底随后才真去执行。此前编的成功（「已插入图片」「只有 1 项未完成」）先流给了用户，又留在上下文里污染下一轮的真实回答。`ModelAuthoredResultFilter`：模型正文里的 `<tool_output>` 一律丢弃（真实结果只由编排器 `sendTextDelta` 发，从不经模型 token）；本轮出现过 `<tool_code>` 之后的 `<final>` 丢弃（协议要求写完调用就停，此时的回答必然先于结果）。`AgentStreamHandler.onNext` 逐 token 过滤聊天流与断线快照（编辑器流照旧吃原始 token、本来就藏这些标签），`AgentOrchestrator` 的 XML 分支在解析前把同样剥离后的文本换进消息栈并落库（剥完没有调用时不替换，免 `<code>` 误判把正常回答剥空）。回归 `ModelAuthoredResultFilterTest`（任意切分结果一致）、`AgentOrchestratorFabricatedToolOutputTest`。根因（历史回放把工具轨迹作为 assistant 文本喂回，长对话里模型由原生调用退化为文字调用）未改，见 PR 说明。
+
 ## 期限计算工具（tool-system-v2 V7 D2）
 
 `deadline_compute(startDate, kind?, amount?, unit?)`（`DeadlineTools`，read / NONE / 类目 `task`，MCP 可投影）：起算当日不计入，按月/年取对应日（无则月末），最后一日遇周末或法定节假日顺延到下一个工作日（调休上班日算工作日）。节假日表是随包资源 `backend/src/main/resources/legal/cn-holidays-YYYY.json`（2024–2027，来自国办年度放假通知；字段 `holidays[{name,from,to}]` + `workdays[{name,date}]`），**每年国办通知发布后（通常 11 月）补下一年文件**；没有表的年份只按周末顺延，回执的「待核实」里会明说。`kind` 预设（上诉期判决15日/裁定10日、答辩期15日、举证期限15日、再审6个月、诉讼时效3年）只是默认值，回执一律标待核实。零出站请求。单测 `DeadlineToolsTest`；回放 `cases-tool-disclosure.json` 的 `deadline-*`；真实模型句集 `scripts/eval/sentences/v7-deadline.json`。
