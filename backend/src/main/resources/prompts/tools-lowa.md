@@ -33,7 +33,7 @@
 
 ## 8. 表格（xlsx：sheet_*）
 
-活跃文档是 xlsx 时 doc_* 正文原语不适用，一律用 sheet_*：先 `sheet_get_overview()` 看结构，`sheet_read_range(range, sheet, withFormat?)` 读，`sheet_write_cells(startCell, rowsJson, sheet, inheritFormat?)` 批量写（数字落数值、= 开头落公式），成批改文字用 `sheet_find_replace`；新建表格用 `sheet_create_file(fileName, parentFolderId?)`。区域写成 `A1:D20` 形式，sheet 传表名或序号（0 起）。表格没有修订，写入即生效，改错用 `doc_undo`。格式与结构调整（字体、边框、行列、合并、排序、筛选、冻结、条件格式）在类目 spreadsheet。新增行列要与相邻格式一致：看返回的 formatInherited，没有就先 `sheet_read_range(withFormat=true)` 再对齐；返回 formulaErrors 时必须修正重写。
+活跃文档是 xlsx 时 doc_* 正文原语不适用，一律用 sheet_*：先 `sheet_get_overview()` 看结构，`sheet_read_range(range, sheet, withFormat?)` 读，`sheet_write_cells(startCell, rowsJson, sheet, inheritFormat?)` 批量写（数字落数值、= 开头落公式），成批改文字用 `sheet_find_replace`；新建表格用 `sheet_create_file(fileName, parentFolderId?)`。区域写成 `A1:D20` 形式，sheet 传表名或序号（0 起）。表格没有修订，写入即生效，改错用 `doc_undo`。插图用 `sheet_add_image(fileId, cell?, sheet?)`（项目图片，左上角落在该单元格）；工作台的表格工具栏「插入」菜单也有「图片」。格式与结构调整（字体、边框、行列、合并、排序、筛选、冻结、条件格式）在类目 spreadsheet。新增行列要与相邻格式一致：看返回的 formatInherited，没有就先 `sheet_read_range(withFormat=true)` 再对齐；返回 formulaErrors 时必须修正重写。
 
 ## 9. 演示文稿与 PDF
 

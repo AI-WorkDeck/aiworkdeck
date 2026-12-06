@@ -159,7 +159,7 @@ export const EDITOR_ACTIONS = [
   // 只做增/查/删）/ 数据验证 / 图表（建图表+选类型+标题起步）/ Excel 专用搜索 /
   // 工作簿级命名区域 / 工作表保护 / 行列分组大纲 / 数据透视表（行分组+求和基础形态）。
   'sheet_add_comment', 'sheet_get_comments', 'sheet_delete_comment',
-  'sheet_set_data_validation', 'sheet_add_chart', 'sheet_search',
+  'sheet_set_data_validation', 'sheet_add_chart', 'sheet_add_image', 'sheet_search',
   // [表格批量替换] dev-board#804：Calc 此前只有只读的 sheet_search，成批改写只能
   // 退回 sheet_write_cells 的矩形整块回写（会覆盖掉区域内不该动的格）。
   'sheet_find_replace',
@@ -233,7 +233,7 @@ export const ACTION_BUDGET_MS = {
   sheet_edit_rows_cols: 120000, sheet_merge_cells: 120000, sheet_sort_range: 120000,
   sheet_manage_sheets: 120000, sheet_freeze_panes: 120000, sheet_set_row_col: 120000,
   sheet_set_autofilter: 120000, sheet_conditional_format: 120000, sheet_add_comment: 120000,
-  sheet_delete_comment: 120000, sheet_set_data_validation: 120000, sheet_add_chart: 120000,
+  sheet_delete_comment: 120000, sheet_set_data_validation: 120000, sheet_add_chart: 120000, sheet_add_image: 120000,
   sheet_define_name: 120000, sheet_protect_sheet: 120000, sheet_group_rows_cols: 120000,
   sheet_add_pivot_table: 120000,
   slide_add_page: 120000, slide_delete_page: 120000, slide_move_page: 120000,

@@ -257,6 +257,9 @@ jobs:
         env:
           TZ: Asia/Shanghai
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-revision-roundtrip
+      - name: Workbook image insert on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sheet-image
 
   frontend:
     name: Frontend (build:h5)

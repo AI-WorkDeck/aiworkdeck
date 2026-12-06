@@ -9434,7 +9434,9 @@ const EXEC = {
       shape.setPosition(new css.awt.Point({ X: posX, Y: posY }));
       dp.add(shape);
       try { shape.setPropertyValue('Graphic', graphic); } catch (e) {}
-      return { success: true, bytes: u8.length, width: w, height: h, sheet: selInfo.sheetName };
+      // Anchor to the cell (xlsx oneCell anchor) so the picture moves with its row/column.
+      try { if (selInfo.cell) shape.setPropertyValue('Anchor', selInfo.cell); } catch (e) {}
+      return { success: true, bytes: u8.length, width: w, height: h, sheet: selInfo.sheetName, cell: selInfo.address };
     }
     const img = xModel.createInstance('com.sun.star.text.TextGraphicObject');
     img.setPropertyValue('Graphic', graphic);
@@ -11788,6 +11790,20 @@ const EXEC = {
   // BarDiagram，靠 Vertical 属性区分方向），标题经 HasMainTitle+Title 设置。
   // 复杂配置（多数据系列自定义、坐标轴样式等）不支持。放置位置固定在数据区域
   // 右侧一列，默认尺寸约 14cm×9cm——不接受自定义位置/尺寸参数，保持起步简单。
+  // AI 插图进表格（dev-board#1984）：定位到 sheet/cell 后复用 insert_image 的 Calc 分支
+  // （与工具栏「插入 › 图片」同一条路），图片左上角落在该单元格并锚定其上。
+  sheet_add_image(p) {
+    const r0 = resolveSheet(p);
+    if (r0.error) return tableFail(r0.error);
+    if (p && p.cell != null && String(p.cell).trim() !== '') {
+      const ref = parseCellRef(p.cell);
+      if (!ref) return tableFail('SHEET_INVALID_CELL');
+      try { ctrl.select(r0.sheet.getCellByPosition(ref.col, ref.row)); } catch (e) { return tableFail('SHEET_INVALID_CELL'); }
+    }
+    const res = EXEC.insert_image(p);
+    if (!res || res.success !== true) return tableFail((res && res.message) || 'insert_image failed');
+    return res;
+  },
   sheet_add_chart(p) {
     const r0 = resolveSheet(p);
     if (r0.error) return tableFail(r0.error);

@@ -2126,53 +2126,62 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("项目文件树中图片文件的文件 ID") Long fileId
     ) {
         log.info("Tool: doc_insert_image called fileId={}", fileId);
-        if (fileId == null) {
-            return "Error: 缺少 fileId 参数";
-        }
         try {
-            ProjectFile file = projectFileService.getFile(fileId);
-            if (file == null) {
-                return "Error: 文件不存在，ID=" + fileId;
-            }
-            String denied = ToolFileGuard.rejectIfOutsideProject(file);
-            if (denied != null) return denied;
-            if (!isImageFile(file.getName())) {
-                return "Error: 该文件不是支持的图片格式（jpg/jpeg/png/gif/bmp/webp）: " + file.getName();
-            }
-            java.nio.file.Path path = storageResolver.resolve(file.getFilePath());
-            if (!java.nio.file.Files.exists(path)) {
-                return "Error: 图片文件在磁盘上不存在: " + file.getName();
-            }
-            long size = java.nio.file.Files.size(path);
-            byte[] bytes;
-            if (size <= maxImageBytes) {
-                bytes = java.nio.file.Files.readAllBytes(path);
-            } else {
-                // 超限先等比压缩（JDK 自带 ImageIO/BufferedImage，不引新库），压不下去再报错——
-                // 图片格式由字节内容自解码，不依赖原始扩展名，压缩产物统一按 JPEG 重新编码。
-                java.awt.image.BufferedImage image;
-                try {
-                    image = javax.imageio.ImageIO.read(path.toFile());
-                } catch (java.io.IOException e) {
-                    image = null;
-                }
-                if (image == null) {
-                    return "Error: 图片过大（实际 " + size + " 字节，上限 " + maxImageBytes
-                        + " 字节）且无法解析用于压缩: " + file.getName();
-                }
-                bytes = compressImageToLimit(image, maxImageBytes);
-                if (bytes == null) {
-                    return "Error: 图片过大（原始 " + size + " 字节，上限 " + maxImageBytes
-                        + " 字节），等比压缩后仍超限，请换一张更小的图: " + file.getName();
-                }
-                log.info("Tool: doc_insert_image 压缩 {} 从 {} 字节到 {} 字节", file.getName(), size, bytes.length);
-            }
-            String base64 = java.util.Base64.getEncoder().encodeToString(bytes);
-            return editorBridgeService.executeEditorCommand("insert_image", java.util.Map.of("base64", base64));
+            String[] loaded = loadImageBase64(fileId);
+            if (loaded[0] != null) return loaded[0];
+            return editorBridgeService.executeEditorCommand("insert_image", java.util.Map.of("base64", loaded[1]));
         } catch (Exception e) {
             log.error("Failed to insert image", e);
             return "Error: " + e.getMessage();
         }
+    }
+
+    /**
+     * 读项目图片并转 base64（doc_insert_image 与 sheet_add_image 共用）：项目边界、格式、
+     * 2MB 上限与超限等比压缩。返回 {错误串, null} 或 {null, base64}。
+     */
+    private String[] loadImageBase64(Long fileId) throws java.io.IOException {
+        if (fileId == null) {
+            return new String[] {"Error: 缺少 fileId 参数", null};
+        }
+        ProjectFile file = projectFileService.getFile(fileId);
+        if (file == null) {
+            return new String[] {"Error: 文件不存在，ID=" + fileId, null};
+        }
+        String denied = ToolFileGuard.rejectIfOutsideProject(file);
+        if (denied != null) return new String[] {denied, null};
+        if (!isImageFile(file.getName())) {
+            return new String[] {"Error: 该文件不是支持的图片格式（jpg/jpeg/png/gif/bmp/webp）: " + file.getName(), null};
+        }
+        java.nio.file.Path path = storageResolver.resolve(file.getFilePath());
+        if (!java.nio.file.Files.exists(path)) {
+            return new String[] {"Error: 图片文件在磁盘上不存在: " + file.getName(), null};
+        }
+        long size = java.nio.file.Files.size(path);
+        byte[] bytes;
+        if (size <= maxImageBytes) {
+            bytes = java.nio.file.Files.readAllBytes(path);
+        } else {
+            // 超限先等比压缩（JDK 自带 ImageIO/BufferedImage，不引新库），压不下去再报错——
+            // 图片格式由字节内容自解码，不依赖原始扩展名，压缩产物统一按 JPEG 重新编码。
+            java.awt.image.BufferedImage image;
+            try {
+                image = javax.imageio.ImageIO.read(path.toFile());
+            } catch (java.io.IOException e) {
+                image = null;
+            }
+            if (image == null) {
+                return new String[] {"Error: 图片过大（实际 " + size + " 字节，上限 " + maxImageBytes
+                    + " 字节）且无法解析用于压缩: " + file.getName(), null};
+            }
+            bytes = compressImageToLimit(image, maxImageBytes);
+            if (bytes == null) {
+                return new String[] {"Error: 图片过大（原始 " + size + " 字节，上限 " + maxImageBytes
+                    + " 字节），等比压缩后仍超限，请换一张更小的图: " + file.getName(), null};
+            }
+            log.info("Tool: insert image 压缩 {} 从 {} 字节到 {} 字节", file.getName(), size, bytes.length);
+        }
+        return new String[] {null, java.util.Base64.getEncoder().encodeToString(bytes)};
     }
 
     @ToolMeta(displayName = "应用样式", category = "document", fileEffect = "MODIFIED")
@@ -2209,6 +2218,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 case "SHEET_SORT_FAILED" -> com.checkba.service.LangText.of("排序失败，请重新读取并核对工作表后再试", "Sorting failed. Read and check the worksheet before retrying");
                 case "SHEET_PROTECTED_CELL" -> com.checkba.service.LangText.of("目标包含受保护单元格，本次未写入", "The target contains protected cells; nothing was written");
                 case "SHEET_INVALID_RANGE" -> com.checkba.service.LangText.of("区域地址无效，请重新读取工作表后指定区域", "Invalid range; inspect the worksheet and specify a valid range");
+                case "SHEET_INVALID_CELL" -> com.checkba.service.LangText.of("单元格地址无效，请用 'B3' 这样的地址", "Invalid cell address; use an address like 'B3'");
                 case "SHEET_INVALID_START_CELL" -> com.checkba.service.LangText.of("请指定有效的起始单元格", "Specify a valid start cell");
                 case "SHEET_INVALID_ROWS" -> com.checkba.service.LangText.of("写入内容须为有效的二维单元格数组", "Provide a valid two-dimensional cell array");
                 case "SHEET_RANGE_OUT_OF_BOUNDS" -> com.checkba.service.LangText.of("写入范围超过工作表边界", "The write range exceeds worksheet bounds");
@@ -2822,6 +2832,30 @@ public class DocumentEditTools implements AgentToolComponent {
             return executeSheetCommand("sheet_add_chart", params);
         } catch (Exception e) {
             log.error("Failed to add chart", e);
+            return "Error: " + e.getMessage();
+        }
+    }
+
+    @ToolMeta(displayName = "表格插入图片", category = "document", fileEffect = "MODIFIED")
+    @Tool("【表格·结构】把项目里的一张图片插入电子表格，左上角放在指定单元格并随它移动。" +
+          "支持 jpg/jpeg/png/gif/bmp/webp；不传 cell 则放在当前选中的单元格。上限 2MB，超限先等比压缩；宽度超过约 12cm 时等比缩小。" +
+          "表格没有修订机制，插入即生效，可用 doc_undo 撤回。")
+    public String sheet_add_image(
+            @P("项目文件树中图片文件的文件 ID") Long fileId,
+            @P(value = "左上角所在单元格，如 'B3'；不传用当前选中的单元格", required = false) String cell,
+            @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
+    ) {
+        log.info("Tool: sheet_add_image called fileId={}, cell={}, sheet={}", fileId, cell, sheet);
+        try {
+            String[] loaded = loadImageBase64(fileId);
+            if (loaded[0] != null) return loaded[0];
+            java.util.Map<String, Object> params = new java.util.HashMap<>();
+            params.put("base64", loaded[1]);
+            if (cell != null && !cell.isBlank()) params.put("cell", cell.trim());
+            if (sheet != null && !sheet.isBlank()) params.put("sheet", sheet.trim());
+            return executeSheetCommand("sheet_add_image", params);
+        } catch (Exception e) {
+            log.error("Failed to add sheet image", e);
             return "Error: " + e.getMessage();
         }
     }

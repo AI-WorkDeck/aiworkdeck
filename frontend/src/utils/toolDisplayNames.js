@@ -249,6 +249,7 @@ const NAMES = {
   sheet_delete_comment: { zh: '删除单元格批注', en: 'Delete cell comment' },
   sheet_set_data_validation: { zh: '设置数据验证', en: 'Set data validation' },
   sheet_add_chart: { zh: '插入图表', en: 'Add chart' },
+  sheet_add_image: { zh: '表格插入图片', en: 'Insert image into sheet' },
   sheet_search: { zh: '表格内查找', en: 'Search sheet' },
   sheet_find_replace: { zh: '表格内替换', en: 'Replace in sheet' },
   sheet_define_name: { zh: '管理命名区域', en: 'Define named range' },

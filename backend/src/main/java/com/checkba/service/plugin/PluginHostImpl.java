@@ -108,7 +108,7 @@ class PluginHostImpl implements PluginHost {
             "sheet_merge_cells", "sheet_set_row_col", "sheet_edit_rows_cols", "sheet_manage_sheets", "sheet_search", "sheet_find_replace",
             "sheet_select_range", "sheet_sort_range", "sheet_set_autofilter", "sheet_freeze_panes",
             "sheet_conditional_format", "sheet_set_data_validation", "sheet_define_name", "sheet_group_rows_cols",
-            "sheet_protect_sheet", "sheet_add_chart", "sheet_add_pivot_table", "sheet_add_comment",
+            "sheet_protect_sheet", "sheet_add_chart", "sheet_add_image", "sheet_add_pivot_table", "sheet_add_comment",
             "sheet_get_comments", "sheet_delete_comment",
             // impress
             "slide_get_overview", "slide_get_page", "slide_goto", "slide_add_page", "slide_delete_page",

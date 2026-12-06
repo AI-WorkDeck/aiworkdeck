@@ -156,6 +156,9 @@ const LOWA_ONLY = {
   ],
   '表格行高列宽：插件面并进了 office_excel_edit_rows_cols 的 set_width / set_height 两个 action': [
     'sheet_set_row_col'
+  ],
+  '表格插图（dev-board#1984）：桌面表格从项目图片插入；Excel 任务窗格的插图（worksheet.shapes.addImage）尚未实现，待评估': [
+    'sheet_add_image'
   ]
 }
 
