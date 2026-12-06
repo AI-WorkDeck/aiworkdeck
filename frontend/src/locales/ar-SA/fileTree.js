@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "جارٍ التحويل إلى PDF...",
   "mergingToPdf": "جارٍ الدمج في PDF...",
   "convertToPdfSuccess": "تم التحويل إلى PDF: {name}",
+  "pdfFinalViewNote": "(النسخة النهائية: لا تظهر علامات {n} من التغييرات المعلقة في ملف Word)",
   "mergeToPdfSuccess": "تم الدمج في PDF: {name}",
   "convertToPdfFailed": "فشل التحويل إلى PDF",
   "mergeToPdfFailed": "فشل الدمج في PDF",

@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Mengonversi ke PDF...",
   "mergingToPdf": "Menggabungkan ke PDF...",
   "convertToPdfSuccess": "Dikonversi ke PDF: {name}",
+  "pdfFinalViewNote": "(versi final: markah {n} perubahan terlacak yang tertunda di file Word tidak ditampilkan)",
   "mergeToPdfSuccess": "Digabungkan ke PDF: {name}",
   "convertToPdfFailed": "Gagal mengonversi ke PDF",
   "mergeToPdfFailed": "Gagal menggabungkan ke PDF",

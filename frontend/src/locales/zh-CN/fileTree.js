@@ -85,6 +85,7 @@ export default {
   convertingToPdf: '正在转为 PDF...',
   mergingToPdf: '正在合并为 PDF...',
   convertToPdfSuccess: '已转为 PDF：{name}',
+  pdfFinalViewNote: '（最终稿：未显示 Word 文件中 {n} 处未处理修订的痕迹）',
   mergeToPdfSuccess: '已合并为 PDF：{name}',
   convertToPdfFailed: '转 PDF 失败',
   mergeToPdfFailed: '合并为 PDF 失败',

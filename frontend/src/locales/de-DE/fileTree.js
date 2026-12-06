@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Wird in PDF umgewandelt...",
   "mergingToPdf": "Wird zu PDF zusammengeführt...",
   "convertToPdfSuccess": "In PDF umgewandelt: {name}",
+  "pdfFinalViewNote": "(Endfassung: Markierungen für {n} offene Änderungen in der Word-Datei werden nicht angezeigt)",
   "mergeToPdfSuccess": "Zu PDF zusammengeführt: {name}",
   "convertToPdfFailed": "Umwandlung in PDF fehlgeschlagen",
   "mergeToPdfFailed": "Zusammenführen zu PDF fehlgeschlagen",

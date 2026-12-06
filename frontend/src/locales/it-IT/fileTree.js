@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Conversione in PDF...",
   "mergingToPdf": "Unione in PDF...",
   "convertToPdfSuccess": "Convertito in PDF: {name}",
+  "pdfFinalViewNote": "(versione finale: il markup di {n} revisioni in sospeso nel file Word non è mostrato)",
   "mergeToPdfSuccess": "Unito in PDF: {name}",
   "convertToPdfFailed": "Impossibile convertire in PDF",
   "mergeToPdfFailed": "Impossibile unire in PDF",

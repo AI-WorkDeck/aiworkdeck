@@ -57,4 +57,18 @@ class ProjectFilePdfFidelityTest {
                     () -> assertEquals(2, pdf.getNumberOfPages(), text));
         }
     }
+
+    /** dev-board#1967：真 LibreOffice 下，原样转出的 PDF 带着删除文字；最终稿视图副本只剩接受后的正文。 */
+    @Test void realInstalledLayoutEngineExportsTheFinalViewWithoutRevisionMarkup() throws Exception {
+        var converter = new LibreOfficePdfConverter();
+        org.junit.jupiter.api.Assumptions.assumeTrue(converter.findExecutable() != null,
+                "Native LibreOffice is optional; the settings rewrite is covered by DocxFinalViewTest");
+        byte[] tracked = DocxFinalViewTest.trackedDocx("");
+        String asStored, finalView;
+        try (var pdf = Loader.loadPDF(converter.convert(tracked, "docx"))) { asStored = new PDFTextStripper().getText(pdf); }
+        try (var pdf = Loader.loadPDF(converter.convert(DocxFinalView.apply(tracked).bytes(), "docx"))) { finalView = new PDFTextStripper().getText(pdf); }
+        assertTrue(asStored.contains("DELETEDWORD"), "control: LibreOffice shows markup by default: " + asStored);
+        assertFalse(finalView.contains("DELETEDWORD"), finalView);
+        assertTrue(finalView.contains("Keep this.") && finalView.contains("INSERTEDWORD"), finalView);
+    }
 }

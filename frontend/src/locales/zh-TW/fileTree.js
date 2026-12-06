@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "正在轉為 PDF...",
   "mergingToPdf": "正在合併為 PDF...",
   "convertToPdfSuccess": "已轉為 PDF：{name}",
+  "pdfFinalViewNote": "（最終稿：未顯示 Word 檔案中 {n} 處未處理修訂的標記）",
   "mergeToPdfSuccess": "已合併為 PDF：{name}",
   "convertToPdfFailed": "轉 PDF 失敗",
   "mergeToPdfFailed": "合併為 PDF 失敗",

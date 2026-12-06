@@ -85,6 +85,7 @@ export default {
   convertingToPdf: 'Converting to PDF...',
   mergingToPdf: 'Merging to PDF...',
   convertToPdfSuccess: 'Converted to PDF: {name}',
+  pdfFinalViewNote: '(final version: markup for {n} pending tracked changes in the Word file is not shown)',
   mergeToPdfSuccess: 'Merged to PDF: {name}',
   convertToPdfFailed: 'Failed to convert to PDF',
   mergeToPdfFailed: 'Failed to merge to PDF',

@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "PDF में बदला जा रहा है...",
   "mergingToPdf": "PDF में मिलाया जा रहा है...",
   "convertToPdfSuccess": "PDF में रूपांतरित: {name}",
+  "pdfFinalViewNote": "(अंतिम संस्करण: Word फ़ाइल के {n} लंबित ट्रैक किए गए परिवर्तनों के चिह्न नहीं दिखाए गए)",
   "mergeToPdfSuccess": "PDF में मर्ज किया गया: {name}",
   "convertToPdfFailed": "PDF में रूपांतरण विफल रहा",
   "mergeToPdfFailed": "PDF में मर्ज विफल रहा",

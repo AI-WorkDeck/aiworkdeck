@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Конвертация в PDF...",
   "mergingToPdf": "Объединение в PDF...",
   "convertToPdfSuccess": "Конвертировано в PDF: {name}",
+  "pdfFinalViewNote": "(окончательная версия: пометки {n} непринятых исправлений из файла Word не показаны)",
   "mergeToPdfSuccess": "Объединено в PDF: {name}",
   "convertToPdfFailed": "Не удалось конвертировать в PDF",
   "mergeToPdfFailed": "Не удалось объединить в PDF",

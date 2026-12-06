@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Menukar ke PDF...",
   "mergingToPdf": "Menggabungkan ke PDF...",
   "convertToPdfSuccess": "Ditukar ke PDF: {name}",
+  "pdfFinalViewNote": "(versi akhir: tanda {n} perubahan terjejak yang belum selesai dalam fail Word tidak dipaparkan)",
   "mergeToPdfSuccess": "Digabungkan ke PDF: {name}",
   "convertToPdfFailed": "Gagal menukar ke PDF",
   "mergeToPdfFailed": "Gagal menggabungkan ke PDF",
