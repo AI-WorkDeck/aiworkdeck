@@ -280,16 +280,26 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             noteFirstByte("token");
         }
         if (token != null) {
+            // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
+            // 编辑器流本来就隐藏这些标签，照旧吃原始 token
+            String visible = resultFilter.feed(token);
             // Notify token callback for real-time state tracking
-            if (onToken != null) {
-                onToken.accept(token);
+            if (onToken != null && !visible.isEmpty()) {
+                onToken.accept(visible);
             }
             
             // Process for editor filtered stream
             processEditorStream(token);
             
-            processBuffer(token);
+            if (!visible.isEmpty()) processBuffer(visible);
         }
+    }
+
+    private final ModelAuthoredResultFilter resultFilter = new ModelAuthoredResultFilter();
+
+    /** 本轮模型正文里是否有被拦下的自写工具结果 / 抢答。 */
+    public boolean droppedModelAuthoredResults() {
+        return resultFilter.droppedAny();
     }
     
     /**
@@ -874,6 +884,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：看门狗可能已抢先终止本轮
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
+        String filterTail = resultFilter.flush();
+        if (!filterTail.isEmpty()) {
+            if (onToken != null) onToken.accept(filterTail);
+            processBuffer(filterTail);
+        }
         // Flush remaining buffer
         if (buffer.length() > 0) {
             emitText(buffer.toString());
