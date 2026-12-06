@@ -635,12 +635,15 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         checkFileInProject(fileId, projectId);
-        ProjectFile created = projectFilePdfService.convertFileToPdf(projectId, fileId, userId);
+        var conversion = projectFilePdfService.convertFileToPdfReport(projectId, fileId, userId);
+        ProjectFile created = conversion.file();
         triggerPostFileCreationHooks(projectId, created, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("已转为 PDF", "Converted to PDF"));
         result.put("data", created);
+        // dev-board#1967：Word 按最终稿视图转出时隐去的未处理修订数，前端据此提示
+        result.put("revisionsHidden", conversion.revisionsHidden());
         return result;
     }
 
@@ -703,12 +706,14 @@ public class ProjectFileController {
         }
         checkFileWriteAccess(projectId, userId);
         List<Long> fileIds = request == null ? null : request.getFileIds();
-        ProjectFile created = projectFilePdfService.mergeFilesToPdf(projectId, fileIds, userId);
+        var conversion = projectFilePdfService.mergeFilesToPdfReport(projectId, fileIds, userId);
+        ProjectFile created = conversion.file();
         triggerPostFileCreationHooks(projectId, created, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("code", 0);
         result.put("message", com.checkba.service.LangText.of("已合并为 PDF", "Merged into PDF"));
         result.put("data", created);
+        result.put("revisionsHidden", conversion.revisionsHidden());
         return result;
     }
 

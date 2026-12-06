@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "PDF로 변환하는 중...",
   "mergingToPdf": "PDF로 병합하는 중...",
   "convertToPdfSuccess": "PDF로 변환됨: {name}",
+  "pdfFinalViewNote": "(최종본: Word 파일에 있는 미처리 변경 내용 {n}건의 표시는 포함되지 않음)",
   "mergeToPdfSuccess": "PDF로 병합됨: {name}",
   "convertToPdfFailed": "PDF로 변환하지 못했습니다",
   "mergeToPdfFailed": "PDF로 병합하지 못했습니다",

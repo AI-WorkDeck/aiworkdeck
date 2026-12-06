@@ -166,6 +166,34 @@ class ProjectFilePdfServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#1967：转为 PDF / 合并 PDF 把有修订的 DOCX 按最终稿视图交给排版引擎并报告隐藏的修订数；打印照原样")
+    void convertAndMergeUseTheFinalViewAndReportHiddenRevisions() throws Exception {
+        var tracked = registerFile("草稿.docx", "docx", DocxFinalViewTest.trackedDocx(""));
+        byte[] original = contentStore.get(tracked.getId()).clone();
+        var clean = registerFile("营业执照.png", "png", createSamplePng());
+        var seen = new java.util.ArrayList<byte[]>();
+        when(converter.convert(any(), anyString())).thenAnswer(inv -> {
+            seen.add(inv.getArgument(0, byte[].class));
+            try (var doc = new PDDocument(); var out = new ByteArrayOutputStream()) {
+                doc.addPage(new org.apache.pdfbox.pdmodel.PDPage()); doc.save(out); return out.toByteArray();
+            }
+        });
+
+        var converted = service.convertFileToPdfReport(1L, tracked.getId(), 9L);
+        assertEquals(2, converted.revisionsHidden());
+        assertEquals("草稿.pdf", converted.file().getName());
+        assertTrue(DocxFinalViewTest.entries(seen.get(0)).get("word/settings.xml").contains(DocxFinalView.FINAL_VIEW));
+
+        var merged = service.mergeFilesToPdfReport(1L, List.of(tracked.getId(), clean.getId()), 9L);
+        assertEquals(2, merged.revisionsHidden());
+        assertTrue(DocxFinalViewTest.entries(seen.get(1)).get("word/settings.xml").contains(DocxFinalView.FINAL_VIEW));
+
+        service.renderPrintablePdf(1L, tracked.getId(), 9L);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(original, seen.get(2), "print keeps the document's own markup setting");
+        org.junit.jupiter.api.Assertions.assertArrayEquals(original, contentStore.get(tracked.getId()), "source untouched");
+    }
+
+    @Test
     void imagesAndExistingPdfMergeWithoutLibreOffice() throws Exception {
         var image = registerFile("scan.png", "png", createSamplePng());
         byte[] pdf;

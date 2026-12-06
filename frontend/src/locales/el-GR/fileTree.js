@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Μετατροπή σε PDF...",
   "mergingToPdf": "Συγχώνευση σε PDF...",
   "convertToPdfSuccess": "Μετατράπηκε σε PDF: {name}",
+  "pdfFinalViewNote": "(τελική έκδοση: δεν εμφανίζεται η σήμανση {n} εκκρεμών αλλαγών του αρχείου Word)",
   "mergeToPdfSuccess": "Συγχωνεύτηκαν σε PDF: {name}",
   "convertToPdfFailed": "Αποτυχία μετατροπής σε PDF",
   "mergeToPdfFailed": "Αποτυχία συγχώνευσης σε PDF",

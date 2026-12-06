@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Converteren naar PDF...",
   "mergingToPdf": "Samenvoegen naar PDF...",
   "convertToPdfSuccess": "Geconverteerd naar PDF: {name}",
+  "pdfFinalViewNote": "(definitieve versie: markeringen van {n} openstaande wijzigingen in het Word-bestand worden niet getoond)",
   "mergeToPdfSuccess": "Samengevoegd naar PDF: {name}",
   "convertToPdfFailed": "Conversie naar PDF mislukt",
   "mergeToPdfFailed": "Samenvoegen naar PDF mislukt",

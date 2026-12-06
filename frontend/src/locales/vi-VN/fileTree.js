@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Đang chuyển đổi sang PDF...",
   "mergingToPdf": "Đang gộp thành PDF...",
   "convertToPdfSuccess": "Đã chuyển đổi sang PDF: {name}",
+  "pdfFinalViewNote": "(bản cuối: không hiển thị đánh dấu của {n} thay đổi đang chờ trong tệp Word)",
   "mergeToPdfSuccess": "Đã gộp thành PDF: {name}",
   "convertToPdfFailed": "Không thể chuyển đổi sang PDF",
   "mergeToPdfFailed": "Không thể gộp thành PDF",

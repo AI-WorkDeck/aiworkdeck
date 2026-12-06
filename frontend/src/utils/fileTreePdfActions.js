@@ -53,3 +53,12 @@ export function pdfConversionRecoveryOptions({ error, items, t, openFile, export
     },
   }
 }
+
+// dev-board#1967：转 PDF / 合并 PDF 的成功提示。后端按最终稿视图排版 Word 时回报隐去的
+// 未处理修订数（revisionsHidden），提示里写明，免得用户以为修订已被接受或丢了。
+export function pdfDoneTitle(res, t, successKey) {
+  const created = res && (res.data || res)
+  const base = t(successKey, { name: (created && created.name) || 'PDF' })
+  const n = Number(res && res.revisionsHidden) || 0
+  return n > 0 ? base + ' ' + t('fileTree.pdfFinalViewNote', { n }) : base
+}

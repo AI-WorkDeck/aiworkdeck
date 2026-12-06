@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "PDFに変換しています...",
   "mergingToPdf": "PDFに結合しています...",
   "convertToPdfSuccess": "PDFに変換しました: {name}",
+  "pdfFinalViewNote": "（最終版：Word ファイル内の未処理の変更履歴 {n} 件の表示は含まれていません）",
   "mergeToPdfSuccess": "PDFに結合しました: {name}",
   "convertToPdfFailed": "PDFへの変換に失敗しました",
   "mergeToPdfFailed": "PDFへの結合に失敗しました",

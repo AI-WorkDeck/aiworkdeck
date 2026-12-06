@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "PDF'e dönüştürülüyor...",
   "mergingToPdf": "PDF olarak birleştiriliyor...",
   "convertToPdfSuccess": "PDF'ye dönüştürüldü: {name}",
+  "pdfFinalViewNote": "(son sürüm: Word dosyasındaki {n} bekleyen izlenen değişikliğin işaretleri gösterilmez)",
   "mergeToPdfSuccess": "PDF olarak birleştirildi: {name}",
   "convertToPdfFailed": "PDF'ye dönüştürme başarısız oldu",
   "mergeToPdfFailed": "PDF olarak birleştirme başarısız oldu",
