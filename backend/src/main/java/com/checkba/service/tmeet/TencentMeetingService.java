@@ -367,7 +367,7 @@ public class TencentMeetingService {
         sb.append("请按以下要求处理：\n")
                 .append("1. 调用 meeting_get_transcript（source=tencent, meetingId=").append(record.getId()).append("）读取会议全文；\n")
                 .append("2. 提炼出明确的待办事项、负责人与预期完成时间；\n")
-                .append("3. 为每一条重要待办事项调用系统工具 task_create，将其作为日程任务添加到当前项目中进行跟踪；\n")
+                .append("3. 会议里说了具体日期的重要待办，调用系统工具 task_create（dateBasis=DOCUMENT，dateSource 摘录含该日期的原话）添加到当前项目日程；日期未明确的不要推算或占位，在汇总里标「未加入日程（日期未明确）」；\n")
                 .append("4. 输出清晰易读的待办清单表格汇总。");
 
         return sb.toString();

@@ -23,7 +23,7 @@ class DeadlineToolsTest {
     private final DeadlineTools tools = new DeadlineTools();
 
     private String run(String start, String kind, Integer amount, String unit) {
-        return tools.deadline_compute(start, kind, amount, unit);
+        return tools.deadline_compute(start, kind, amount, unit, null);
     }
 
     private static String endOf(String out) {

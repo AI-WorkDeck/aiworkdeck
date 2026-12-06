@@ -68,7 +68,7 @@ class TaskToolsTest {
                 .thenReturn(task(5L, "提交答辩状", LocalDate.of(2026, 9, 1), LocalTime.of(9, 30)));
 
         String out = tools.task_create("提交答辩状", "2026-09-01", "09:30", null,
-                null, null, null, null, null, null, "P", 1L, 10L);
+                null, null, null, null, null, null, "P", "USER", "用户给出的日期", 1L, 10L, null);
 
         assertTrue(out.contains("提交答辩状"), out);
         assertTrue(out.contains("id=5"), out);
@@ -81,7 +81,7 @@ class TaskToolsTest {
     @DisplayName("task_create：dueDate 缺失/格式非法——不调用 service，返回可行动错误")
     void createRejectsBadDueDate() {
         String out = tools.task_create("任务", "not-a-date", null, null,
-                null, null, null, null, null, null, "P", 1L, 10L);
+                null, null, null, null, null, null, "P", "USER", "用户给出的日期", 1L, 10L, null);
 
         assertTrue(out.startsWith("错误"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
@@ -94,7 +94,7 @@ class TaskToolsTest {
                 .thenThrow(new IllegalArgumentException("文件不属于该项目"));
 
         String out = tools.task_create("任务", "2026-09-01", null, 99L,
-                null, null, null, null, null, null, "P", 1L, 10L);
+                null, null, null, null, null, null, "P", "USER", "用户给出的日期", 1L, 10L, null);
 
         assertFalse(out.isBlank());
         assertTrue(out.contains("文件不属于该项目"), out);
@@ -211,7 +211,7 @@ class TaskToolsTest {
     void createXingheAmbiguousThenFullNameUnique() {
         when(taskService.resolveProjects(eq(10L), eq("星河"), eq(true))).thenReturn(List.of(
                 project(3L, "股权转让项目-星河并购"), project(4L, "星河租赁合同纠纷")));
-        String out = tools.task_create("开庭", "2026-11-11", "10:00", null, null, null, null, null, null, null, "星河", 1L, 10L);
+        String out = tools.task_create("开庭", "2026-11-11", "10:00", null, null, null, null, null, null, null, "星河", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误") && out.contains("ask_user") && out.contains("星河租赁合同纠纷"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
     }
@@ -229,7 +229,7 @@ class TaskToolsTest {
         when(taskService.createAiTask(eq(1L), eq(expected), eq(10L))).thenReturn(created);
 
         String out = tools.task_create("开庭", "2026-10-12", "09:30", 7L,
-                "HEARING", "带原件", "HIGH", "12， 15", 2L, 1440, "P", 1L, 10L);
+                "HEARING", "带原件", "HIGH", "12， 15", 2L, 1440, "P", "USER", "用户给出的日期", 1L, 10L, null);
 
         assertTrue(out.contains("开庭"), out);
         assertTrue(out.contains("id=6"), out);
@@ -240,7 +240,7 @@ class TaskToolsTest {
     @DisplayName("task_create：fileIds 不是数字——不调用 service，返回以「错误」开头的文案")
     void createRejectsBadFileIds() {
         String out = tools.task_create("x", "2026-10-12", null, null,
-                null, null, null, "12,abc", null, null, "P", 1L, 10L);
+                null, null, null, "12,abc", null, null, "P", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
     }
@@ -251,7 +251,7 @@ class TaskToolsTest {
         when(taskService.createAiTask(eq(1L), any(ProjectTaskService.TaskDraft.class), eq(10L)))
                 .thenThrow(new IllegalArgumentException("type 只能是 DEADLINE/HEARING/MEETING/TODO/OTHER"));
         String out = tools.task_create("x", "2026-10-12", null, null,
-                "PARTY", null, null, null, null, null, "P", 1L, 10L);
+                "PARTY", null, null, null, null, null, "P", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误"), out);
         assertTrue(out.contains("DEADLINE"), out);
     }
@@ -269,7 +269,7 @@ class TaskToolsTest {
         expected.put("type", "HEARING");
         when(taskService.updateTask(5L, expected)).thenReturn(updated);
 
-        String out = tools.task_update(5L, null, "2026-10-14", "14:00", null, "HEARING", "", null, 1L);
+        String out = tools.task_update(5L, null, "2026-10-14", "14:00", null, "HEARING", "", null, "USER", "用户给出的日期", 1L, null);
 
         assertTrue(out.contains("已更新"), out);
         assertTrue(out.contains("2026-10-14"), out);
@@ -284,7 +284,7 @@ class TaskToolsTest {
         foreign.setProjectId(2L);
         when(taskService.getTask(5L)).thenReturn(foreign);
 
-        String out = tools.task_update(5L, "改名", null, null, null, null, null, null, 1L);
+        String out = tools.task_update(5L, "改名", null, null, null, null, null, null, "USER", "用户给出的日期", 1L, null);
 
         assertTrue(out.startsWith("错误"), out);
         verify(taskService, never()).updateTask(anyLong(), anyMap());
@@ -294,16 +294,16 @@ class TaskToolsTest {
     @DisplayName("task_update：taskId 不存在、没有任何要改的字段、日期非法——都返回「错误」开头的非空文案")
     void updateRejectsBadInput() {
         when(taskService.getTask(404L)).thenThrow(new IllegalArgumentException("任务不存在"));
-        String notFound = tools.task_update(404L, "x", null, null, null, null, null, null, 1L);
+        String notFound = tools.task_update(404L, "x", null, null, null, null, null, null, "USER", "用户给出的日期", 1L, null);
         assertTrue(notFound.startsWith("错误") && notFound.contains("任务不存在"), notFound);
 
-        String nothing = tools.task_update(5L, null, null, null, null, null, null, null, 1L);
+        String nothing = tools.task_update(5L, null, null, null, null, null, null, null, "USER", "用户给出的日期", 1L, null);
         assertTrue(nothing.startsWith("错误"), nothing);
 
-        String badDate = tools.task_update(5L, null, "下周三", null, null, null, null, null, 1L);
+        String badDate = tools.task_update(5L, null, "下周三", null, null, null, null, null, "USER", "用户给出的日期", 1L, null);
         assertTrue(badDate.startsWith("错误"), badDate);
 
-        String noProject = tools.task_update(5L, "x", null, null, null, null, null, null, null);
+        String noProject = tools.task_update(5L, "x", null, null, null, null, null, null, "USER", "用户给出的日期", null, null);
         assertTrue(noProject.startsWith("错误"), noProject);
         verify(taskService, never()).updateTask(anyLong(), anyMap());
     }
@@ -358,7 +358,7 @@ class TaskToolsTest {
         created.setTitle("开庭");
         created.setDueDate(LocalDate.of(2026, 12, 2));
         when(taskService.createAiTask(eq(5L), any(ProjectTaskService.TaskDraft.class), eq(10L))).thenReturn(created);
-        String out = tools.task_create("开庭", "2026-12-02", "10:00", null, null, null, null, null, null, null, "张三案", 1L, 10L);
+        String out = tools.task_create("开庭", "2026-12-02", "10:00", null, null, null, null, null, null, null, "张三案", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("已在项目"), out);
         verify(taskService, never()).createAiTask(eq(1L), any(ProjectTaskService.TaskDraft.class), any());
     }
@@ -372,7 +372,7 @@ class TaskToolsTest {
         created.setTitle("x");
         created.setDueDate(LocalDate.of(2026, 12, 2));
         when(taskService.createAiTask(eq(6L), any(ProjectTaskService.TaskDraft.class), eq(10L))).thenReturn(created);
-        assertTrue(tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "张三", null, 10L).startsWith("已在项目"));
+        assertTrue(tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "张三", "USER", "用户给出的日期", null, 10L, null).startsWith("已在项目"));
     }
 
     @Test
@@ -380,7 +380,7 @@ class TaskToolsTest {
     void taskCreateProjectNameAmbiguous() {
         when(taskService.resolveProjects(eq(10L), eq("案"), eq(true))).thenReturn(List.of(
                 project(1L, "A案"), project(2L, "B案"), project(3L, "C案"), project(4L, "D案"), project(5L, "E案"), project(6L, "F案")));
-        String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "案", 1L, 10L);
+        String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "案", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误") && out.contains("A案") && out.contains("E案") && !out.contains("F案"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
     }
@@ -389,7 +389,7 @@ class TaskToolsTest {
     @DisplayName("task_create projectName：没找到——不创建")
     void taskCreateProjectNameNone() {
         when(taskService.resolveProjects(eq(10L), eq("不存在"), eq(true))).thenReturn(List.of());
-        String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "不存在", 1L, 10L);
+        String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, "不存在", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
     }
@@ -398,7 +398,7 @@ class TaskToolsTest {
     @DisplayName("task_create：project 必填——缺失/空白不创建，不回退到会话项目（含 SCRATCH）")
     void taskCreateRequiresProjectName() {
         for (String name : new String[]{null, "  "}) {
-            String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, name, 99L, 10L);
+            String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, name, "USER", "用户给出的日期", 99L, 10L, null);
             assertTrue(out.startsWith("错误") && out.contains("project"), out);
         }
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
@@ -413,13 +413,13 @@ class TaskToolsTest {
         created.setTitle("开庭");
         created.setDueDate(LocalDate.of(2026, 11, 6));
         when(taskService.createAiTask(eq(8L), any(ProjectTaskService.TaskDraft.class), eq(10L))).thenReturn(created);
-        String out = tools.task_create("开庭", "2026-11-06", null, null, null, null, null, null, null, null, "星河", 1L, 10L);
+        String out = tools.task_create("开庭", "2026-11-06", null, null, null, null, null, null, null, null, "星河", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("已在项目「星河科技案」创建"), out);
         assertTrue(out.contains("按「星河」匹配到「星河科技案」"), out);
         assertTrue(out.contains("2026-11-06 周五"), out);
 
         when(taskService.resolveProjects(eq(10L), eq("星河科技案"), eq(true))).thenReturn(List.of(project(8L, "星河科技案")));
-        String exact = tools.task_create("开庭", "2026-11-06", null, null, null, null, null, null, null, null, "星河科技案", 1L, 10L);
+        String exact = tools.task_create("开庭", "2026-11-06", null, null, null, null, null, null, null, null, "星河科技案", "USER", "用户给出的日期", 1L, 10L, null);
         assertFalse(exact.contains("匹配到"), exact);
     }
 
@@ -447,7 +447,7 @@ class TaskToolsTest {
         created.setTitle("开庭提醒");
         created.setDueDate(LocalDate.of(2026, 11, 11));
         when(taskService.createAiTask(eq(resolvedId), any(ProjectTaskService.TaskDraft.class), eq(10L))).thenReturn(created);
-        return tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, modelProject, 1L, 10L);
+        return tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, modelProject, "USER", "用户给出的日期", 1L, 10L, null);
     }
 
     @Test
@@ -506,7 +506,7 @@ class TaskToolsTest {
     void fallbackAmbiguousForColloquialName() {
         String message = "下周三上午十点给星河那个案子加开庭提醒";
         fallbackWorld(message);
-        String out = tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, "星河那个案子", 1L, 10L);
+        String out = tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, "星河那个案子", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误") && out.contains("ask_user") && out.contains("星河租赁合同纠纷")
                 && out.contains("股权转让项目-星河并购") && !out.contains("没有找到"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
@@ -521,7 +521,7 @@ class TaskToolsTest {
         created.setTitle("开庭提醒");
         created.setDueDate(LocalDate.of(2026, 11, 11));
         when(taskService.createAiTask(eq(5L), any(ProjectTaskService.TaskDraft.class), eq(10L))).thenReturn(created);
-        String out = tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, "张三那个劳动争议的案子", 1L, 10L);
+        String out = tools.task_create("开庭提醒", "2026-11-11", "10:00", null, null, null, null, null, null, null, "张三那个劳动争议的案子", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("已在项目「张三劳动争议案」创建") && out.contains("按「张三那个劳动争议的案子」匹配到"), out);
     }
 
@@ -529,7 +529,7 @@ class TaskToolsTest {
     @DisplayName("确实不存在的名称 → 仍是未找到，但列出最近的项目作提示")
     void fallbackNothingListsRecentProjects() {
         fallbackWorld("给王五的事加个提醒");
-        String out = tools.task_create("提醒", "2026-11-11", null, null, null, null, null, null, null, null, "王五的事", 1L, 10L);
+        String out = tools.task_create("提醒", "2026-11-11", null, null, null, null, null, null, null, null, "王五的事", "USER", "用户给出的日期", 1L, 10L, null);
         assertTrue(out.startsWith("错误：没有找到") && out.contains("最近的项目") && out.contains("李四借款案"), out);
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
     }

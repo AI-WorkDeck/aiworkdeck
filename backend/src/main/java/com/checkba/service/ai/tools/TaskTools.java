@@ -40,6 +40,7 @@ public class TaskTools implements AgentToolComponent {
 
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
+          DATE_RULE +
           "不要用于规划 AI 自己本轮工作的步骤——那用 todo_write，两者不要混用。")
     @ToolMeta(displayName = "创建日程任务", category = "task")
     public String task_create(
@@ -54,8 +55,11 @@ public class TaskTools implements AgentToolComponent {
             @P(value = "负责人用户ID（可选），必须是本项目成员", required = false) Long assigneeId,
             @P(value = "提前多少分钟提醒（可选）：0=准时，60=提前1小时，1440=提前1天；不填表示不提醒", required = false) Integer remindBefore,
             @P("用户原话里对项目的称呼，原样照抄，不要自己改写成全称；用户没提项目时填当前项目名") String project,
+            @P(DATE_BASIS_P) String dateBasis,
+            @P(DATE_SOURCE_P) String dateSource,
             Long projectId,
-            Long userId
+            Long userId,
+            String conversationId
     ) {
         final Long contextProjectId = projectId;
         log.info("Tool: task_create title='{}' dueDate={} dueTime={} type={} fileId={} fileIds={} project={}",
@@ -85,6 +89,8 @@ public class TaskTools implements AgentToolComponent {
         if (parsedDueDate == null) {
             return "错误：dueDate 缺失或格式不合法，须为 ISO 日期 yyyy-MM-dd。";
         }
+        String basisError = dateBasisError(parsedDueDate, dateBasis, dateSource, title, notes, conversationId, "事项未创建");
+        if (basisError != null) return basisError;
         LocalTime parsedDueTime = null;
         if (dueTime != null && !dueTime.isBlank()) {
             parsedDueTime = parseTime(dueTime);
@@ -135,6 +141,7 @@ public class TaskTools implements AgentToolComponent {
 
     @Tool("修改当前项目里已有的一条事项：改日期/时刻（如“把开庭改到下周三”）、改标题、改类型/备注/优先级，或标记完成（status=DONE）/重新打开（status=OPEN）。" +
           "taskId 从 task_list 的输出里取（每行的 id=）。只传要改的字段，没传的保持不变。" +
+          "改日期规则同 task_create。" +
           "这是项目日程里的事项，不是 todo_write 的本轮进度步骤，两者不要混用。")
     @ToolMeta(displayName = "修改日程任务", category = "task")
     public String task_update(
@@ -146,7 +153,10 @@ public class TaskTools implements AgentToolComponent {
             @P(value = "类型：DEADLINE 截止日 / HEARING 开庭 / MEETING 会议 / TODO 待办 / OTHER 其他（可选）", required = false) String type,
             @P(value = "新备注（可选，整体替换原备注）", required = false) String notes,
             @P(value = "优先级：NORMAL 普通 / HIGH 重要（可选）", required = false) String priority,
-            Long projectId
+            @P(value = "改日期时必填，" + DATE_BASIS_P, required = false) String dateBasis,
+            @P(value = "改日期时必填，" + DATE_SOURCE_P, required = false) String dateSource,
+            Long projectId,
+            String conversationId
     ) {
         log.info("Tool: task_update taskId={} project={}", taskId, projectId);
 
@@ -159,10 +169,15 @@ public class TaskTools implements AgentToolComponent {
         Map<String, Object> updates = new HashMap<>();
         if (title != null && !title.isBlank()) updates.put("title", title);
         if (dueDate != null && !dueDate.isBlank()) {
-            if (parseDate(dueDate) == null) {
+            LocalDate parsed = parseDate(dueDate);
+            if (parsed == null) {
                 return "错误：dueDate 格式不合法，须为 ISO 日期 yyyy-MM-dd。";
             }
+            String basisError = dateBasisError(parsed, dateBasis, dateSource, title, notes, conversationId, "事项未修改");
+            if (basisError != null) return basisError;
             updates.put("dueDate", dueDate.trim());
+        } else if (placeholderWord(title, notes) != null) {
+            return placeholderError(placeholderWord(title, notes), "事项未修改");
         }
         if (dueTime != null && !dueTime.isBlank()) {
             if (parseTime(dueTime) == null) {
@@ -330,6 +345,74 @@ public class TaskTools implements AgentToolComponent {
             recent.forEach(p -> sb.append("\n- ").append(p.getName()).append("（id=").append(p.getId()).append("）"));
         }
         return sb.toString();
+    }
+
+    // ==================== 日期来源闸（dev-board#1985） ====================
+    // 日历上的每个日期都必须是确定的日期：用户说的、文件写明的、或 deadline_compute 从已知起算日算出的。
+    // 依赖一个日期还不知道的事件（「验收后 3 日内付款」而验收日未定）的期限不能上日历——
+    // 不许拿交付日之类的别的日期顶位置（实录：付款期限以「占位日期」存在交付日上，日历上看不出是占位）。
+
+    static final String DATE_RULE = "日期须确定：用户给的（USER）、文件写明的（DOCUMENT）或 deadline_compute 算出的（COMPUTED）。" +
+            "取决于日期未知的事件（如验收日未定时的「验收后3日付款」）时不要创建、不要拿别的日期占位，先 ask_user 或告诉用户未加入日程。";
+    static final String DATE_BASIS_P = "日期依据：USER / DOCUMENT / COMPUTED";
+    static final String DATE_SOURCE_P = "日期出处：用户原话 / 文件中含该日期的原句 / 起算事件+起算日+期间";
+
+    /** 「拿别的日期顶位置」的说法（实录：「暂以交付日为占位日期」）。只收占位类说法，不收「暂定于…开庭」这种真实排期。 */
+    private static final java.util.regex.Pattern PLACEHOLDER = java.util.regex.Pattern.compile(
+            "占位|顶替|暂以.{0,15}(?:为|作为|代替|代)|暂按.{0,15}(?:计|算|为|填)|日期待定|待定日期|日期未定|"
+                    + "placeholder|stand-in|stand in|\\btbd\\b|to be determined|date unknown|unknown date");
+
+    private static String placeholderWord(String... texts) {
+        for (String t : texts) {
+            if (t == null) continue;
+            java.util.regex.Matcher m = PLACEHOLDER.matcher(t.toLowerCase(java.util.Locale.ROOT));
+            if (m.find()) return m.group();
+        }
+        return null;
+    }
+
+    private static String placeholderError(String word, String effect) {
+        return LangText.of("错误：" + effect + "。标题/备注/出处里有「" + word + "」——日历上不能放占位或估计的日期。"
+                        + "日期取决于尚未确定的事件时，用 ask_user 问用户该事件的日期，或告诉用户这一项没有加入日程。",
+                "Error: not saved. The title, notes or source says \"" + word + "\": the calendar cannot hold a placeholder or "
+                        + "estimated date. If the date depends on an event whose date is unknown, ask the user (ask_user) "
+                        + "or tell them this item was not added to the schedule.");
+    }
+
+    /** 日期来源不成立时返回给模型的错误；成立返回 null。 */
+    static String dateBasisError(LocalDate dueDate, String dateBasis, String dateSource, String title, String notes,
+                                 String conversationId, String effect) {
+        String basis = dateBasis == null ? "" : dateBasis.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("USER", "DOCUMENT", "COMPUTED").contains(basis)) {
+            return LangText.of("错误：" + effect + "。缺少或无法识别 dateBasis（USER / DOCUMENT / COMPUTED）。" + DATE_RULE,
+                    "Error: not saved. dateBasis is missing or unknown (USER / DOCUMENT / COMPUTED). The calendar holds only "
+                            + "dates the user gave, dates written in a document, or dates computed by deadline_compute from a "
+                            + "known start date. If the date depends on an event whose date is unknown, do not create the item: "
+                            + "ask the user (ask_user) or tell them it was not added.");
+        }
+        if (dateSource == null || dateSource.isBlank()) {
+            return LangText.of("错误：" + effect + "。缺少 dateSource（日期出处）。" + DATE_SOURCE_P + "。",
+                    "Error: not saved. dateSource is missing: quote the user's words, the document sentence with the date, "
+                            + "or the start event, start date and period used for deadline_compute.");
+        }
+        String word = placeholderWord(title, notes, dateSource);
+        if (word != null) return placeholderError(word, effect);
+        if ("COMPUTED".equals(basis) && !ComputedDeadlines.wasComputed(conversationId, dueDate)) {
+            return LangText.of("错误：" + effect + "。本会话里 deadline_compute 没有算出过 " + dueDate + "。"
+                            + "先用已知的起算日调用 deadline_compute，再用它返回的到期日；起算事件的日期不知道就用 ask_user 问用户，"
+                            + "或告诉用户这一项没有加入日程。",
+                    "Error: not saved. deadline_compute has not returned " + dueDate + " in this conversation. Call "
+                            + "deadline_compute with a known start date and use its result; if the start event's date is "
+                            + "unknown, ask the user (ask_user) or tell them this item was not added.");
+        }
+        if ("DOCUMENT".equals(basis) && !DateMentions.mentions(dateSource, dueDate)) {
+            return LangText.of("错误：" + effect + "。dateSource 里没有写明 " + dueDate + " 这个日期。DOCUMENT 只用于文件原文写明的具体日期，"
+                            + "请原样摘录那句话；文件只写了相对期限（如「验收后 3 日」）时，按 COMPUTED 先算，起算日不明就问用户。",
+                    "Error: not saved. dateSource does not contain the date " + dueDate + ". DOCUMENT is only for a date written "
+                            + "in the document; quote that sentence. For relative terms (\"3 days after acceptance\") use "
+                            + "deadline_compute from a known start date, or ask the user.");
+        }
+        return null;
     }
 
     private static String ambiguous(String text, List<com.checkba.model.entity.Project> matches, String effect) {
