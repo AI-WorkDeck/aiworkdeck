@@ -509,7 +509,8 @@ export default {
   cpClearAllFailed: '清空失败',
   cpPauseCapture: '暂停记录',
   cpCaptureNote: '开启时会记录你在所有软件里复制的内容',
-  cpCapturePausedNote: '已暂停：复制的内容不会被记录',
+  cpCapturePausedNote: "已关闭：复制的内容不会被记录。开启后会记录你在所有软件里复制的内容，包括密码和验证码，仅保存在本机",
+  cpStartCapture: "开始记录",
 
   // variable-library.vue
   vlUnnamedProject: '未命名项目',
