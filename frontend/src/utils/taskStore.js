@@ -247,10 +247,28 @@ export async function createTask(body, meta = {}) {
   return task
 }
 
+/**
+ * 保存被后端拒绝（reason=TASK_CHANGED：编辑基于旧版本，事项已被 AI、别的窗口或手机改过，dev-board#1980）：
+ * 重拉已加载的缓存，界面换成最新内容。
+ */
+function reloadLoaded(projectId) {
+  const jobs = []
+  const entry = projectId == null ? null : taskStore.byProject[String(projectId)]
+  if (entry && entry.loadedAt) jobs.push(loadProjectTasks(projectId, { force: true }))
+  for (const r of taskStore.global.ranges) jobs.push(loadGlobal({ from: r.from, to: r.to, force: true }))
+  return Promise.allSettled(jobs)
+}
+
 /** 修改事项。patch 同 PUT /api/tasks/{id}。返回合并后的事项。 */
 export async function updateTask(id, patch) {
   const previous = findCached(id)
-  const res = await apiUpdateTask(id, patch)
+  let res
+  try {
+    res = await apiUpdateTask(id, patch)
+  } catch (e) {
+    if (e && e.reason === 'TASK_CHANGED') await reloadLoaded(previous ? previous.projectId : null)
+    throw e
+  }
   let task = taskOf(res)
   if (!task || task.id == null) task = { ...(previous || { id }), ...patch }
   task = withProjectName(task, previous)

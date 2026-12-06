@@ -209,6 +209,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** dev-board#1980: a task edit from a stale copy: the usual shape plus reason TASK_CHANGED, so the UI reloads. */
+    @ExceptionHandler(com.checkba.service.task.TaskChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleTaskChanged(com.checkba.service.task.TaskChangedException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", e.getReason());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());

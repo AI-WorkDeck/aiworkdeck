@@ -40,6 +40,8 @@ export default {
   "saved": "保存しました",
   "deleted": "削除しました",
   "saveFailed": "保存に失敗しました",
+  "taskChangedTitle": "タスクが別の場所で変更されました",
+  "taskChangedOk": "OK",
   "deleteFailed": "削除に失敗しました",
   "openProject": "プロジェクトを開く",
   "holidayRest": "休日",

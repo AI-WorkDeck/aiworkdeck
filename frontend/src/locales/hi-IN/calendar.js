@@ -40,6 +40,8 @@ export default {
   "saved": "सहेजा गया",
   "deleted": "हटाया गया",
   "saveFailed": "सहेजने में विफल",
+  "taskChangedTitle": "कार्य कहीं और बदला गया",
+  "taskChangedOk": "ठीक है",
   "deleteFailed": "हटाने में विफल",
   "openProject": "प्रोजेक्ट खोलें",
   "holidayRest": "बंद",

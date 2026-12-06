@@ -40,6 +40,8 @@ export default {
   "saved": "Disimpan",
   "deleted": "Dipadamkan",
   "saveFailed": "Gagal menyimpan",
+  "taskChangedTitle": "Tugasan diubah di tempat lain",
+  "taskChangedOk": "OK",
   "deleteFailed": "Gagal memadam",
   "openProject": "Buka Projek",
   "holidayRest": "Cuti",

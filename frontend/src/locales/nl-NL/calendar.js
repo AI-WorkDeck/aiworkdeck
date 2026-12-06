@@ -40,6 +40,8 @@ export default {
   "saved": "Opgeslagen",
   "deleted": "Verwijderd",
   "saveFailed": "Opslaan mislukt",
+  "taskChangedTitle": "Taak elders gewijzigd",
+  "taskChangedOk": "OK",
   "deleteFailed": "Verwijderen mislukt",
   "openProject": "Project openen",
   "holidayRest": "Uit",

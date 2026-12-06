@@ -40,6 +40,8 @@ export default {
   "saved": "已儲存",
   "deleted": "已刪除",
   "saveFailed": "儲存失敗",
+  "taskChangedTitle": "事項已在別處修改",
+  "taskChangedOk": "知道了",
   "deleteFailed": "刪除失敗",
   "openProject": "進入專案",
   "holidayRest": "休",
