@@ -62,6 +62,8 @@ if (app.isPackaged && process.platform === 'win32' && require('./services/full-u
   const startupLang = require('./app-language').getPersistedAppLanguage()
   if (startupLang) app.commandLine.appendSwitch('lang', startupLang)
 }
+// PDF 查看器的墨迹批注不落盘，启动期关掉（dev-board#1969，见 chromium-features.js）
+require('./chromium-features').applyChromiumSwitches(app)
 
 const DEV_SERVER_URL = process.env.CHECKBA_DEV_SERVER_URL || 'http://localhost:5173'
 const IS_DEV = process.env.AIWORKDECK_DESKTOP_DEV === '1'

@@ -275,6 +275,10 @@ jobs:
         working-directory: desktop
         timeout-minutes: 2
         run: npm run test:backend-request-gate-e2e
+      - name: PDF viewer has no unsaved ink tool (dev-board#1969)
+        working-directory: desktop
+        timeout-minutes: 2
+        run: npm run test:pdf-viewer-no-ink
       - name: Upload runtime compatibility evidence
         if: always()
         uses: actions/upload-artifact@v4
