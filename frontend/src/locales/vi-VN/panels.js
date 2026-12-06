@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "Cần xác nhận thêm nhưng chưa nhận đủ nội dung câu hỏi. Hãy tiếp tục tạo sơ đồ để khôi phục bước này.",
   "litTaskStaleQuestion": "Câu hỏi này đã thay đổi. Vui lòng trả lời câu hỏi hiện tại.",
   "litTaskEmptyAnswer": "Hãy chọn một phương án hoặc nhập câu trả lời.",
+  "litTaskDefaultAnswer": "Không thay đổi. Tiếp tục với các lựa chọn mặc định nêu trong câu hỏi.",
   "litTaskQuestionProtocol": "Tác vụ này chạy trong bảng sơ đồ riêng. Đưa nguyên văn tất cả câu hỏi xác nhận từ công cụ vào một thẻ <question>, dùng <option> cho các lựa chọn loại trừ lẫn nhau khi phù hợp, rồi chờ người dùng trả lời. Không bỏ sót câu hỏi, không xác nhận thay người dùng và không chỉ đặt câu hỏi bằng văn bản thông thường. Khi hoàn tất, hãy bàn giao sơ đồ.",
   "litTaskContinuePrompt": "Tiếp tục tác vụ trực quan hóa vụ kiện này từ tiến độ hiện có. Kiểm tra các kết quả đã có trước; không tạo lại sơ đồ đã lưu thành công. Dùng đánh dấu question cho các nội dung cần xác nhận; tuyệt đối không xác nhận thay người dùng.",
   "litTaskModelUnavailable": "Hãy chọn một mô hình AI khả dụng trong phần cài đặt trước khi tạo sơ đồ.",

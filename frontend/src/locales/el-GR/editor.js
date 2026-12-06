@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "Πλήθος",
     "calcFnMax": "Μέγιστο",
     "calcFnMin": "Ελάχιστο",
+    "calcQuickFormulaNoRoom": "Δεν υπάρχει κενό κελί δίπλα στην επιλογή για το αποτέλεσμα. Επιλέξτε ένα κενό κελί και δοκιμάστε ξανά.",
     "impressPrevSlide": "Προηγούμενη διαφάνεια",
     "impressNextSlide": "Επόμενη διαφάνεια",
     "impressSlideCounter": "Διαφάνεια {n} / {total}",

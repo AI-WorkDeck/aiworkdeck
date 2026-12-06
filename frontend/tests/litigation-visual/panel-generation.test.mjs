@@ -90,12 +90,21 @@ test('a new start rejected after a completed task keeps its request identity for
   assert.notEqual(p.calls[1].params.clientRequestId, p.calls[2].params.clientRequestId)
 })
 
-test('questions require an explicit answer; multi-select and free text survive polling', async () => {
+test('questions accept the stated defaults with nothing selected (dev-board#1974)', async () => {
+  const p = panel(async () => running)
+  p.vm.applyGeneration(waiting)
+  assert.equal(p.vm.canAnswerGeneration, true)
+  await p.vm.answerGeneration()
+  assert.deepEqual(p.calls.at(-1), { operation: 'answer', params: {
+    taskId: 'task-1', questionKey: 'q1', answer: { selected: [], other: '' }
+  } })
+  assert.equal(p.vm.generation.phase, 'running')
+})
+
+test('multi-select and free text survive polling', async () => {
   let next = waiting
   const p = panel(async () => next)
   p.vm.applyGeneration(waiting)
-  await p.vm.answerGeneration()
-  assert.equal(p.calls.length, 0)
   p.vm.selectAnswer('采用日期')
   p.vm.selectAnswer('不标红')
   p.vm.generationOther = '  采用材料中的原始日期  '

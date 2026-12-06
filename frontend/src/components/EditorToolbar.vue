@@ -1226,6 +1226,17 @@ const SHAPE_SWATCHES = ['#1E293B', '#2563EB', '#2E5A50', '#DC2626', '#D97706', '
 // dev-board#1973：右侧 Writer 审阅/写作一排约 550px，格式区要放下撤销…加粗/斜体/下划线与「插入」
 // 还得 ~700px；工具栏比这两者之和窄就把右侧一排收成「审阅 ⌄」下拉。
 const COMPACT_TOOLBAR_PX = 1240
+// A1 记法的列字母 ⇄ 0 起列号（快捷函数定位结果格用）
+function quickColIndex(letters) {
+  let n = 0
+  for (const ch of String(letters).toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64)
+  return n - 1
+}
+function quickCell(col, row) {
+  let s = ''
+  for (let n = col + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s
+  return s + (row + 1)
+}
 
 const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, undo: null, calc: null, impress: null })
 
@@ -2482,14 +2493,16 @@ export default {
       this.calcFormulaInput = (this.calcState && this.calcState.formula != null) ? String(this.calcState.formula) : ''
       this.$emit('focus-editor')
     },
-    insertCalcQuickFormula(fnName) {
+    async insertCalcQuickFormula(fnName) {
       const fn = String(fnName || 'SUM').toUpperCase()
-      const addr = String((this.calcState && this.calcState.address) || 'A1')
-      const selRange = String((this.calcState && this.calcState.range) || '')
-      let refRange = 'A1:A10'
-      if (selRange && selRange.indexOf(':') !== -1) {
-        refRange = selRange
-      } else {
+      const s = this.calcState || {}
+      const addr = String(s.address || 'A1')
+      const rows = Math.max(1, Number(s.rowCount) || 1)
+      const cols = Math.max(1, Number(s.colCount) || 1)
+      const filled = String(s.formula == null ? '' : s.formula) !== '' || String(s.text == null ? '' : s.text) !== ''
+      if (rows === 1 && cols === 1 && !filled) {
+        // 空单格：对上方整列求和，写进当前格
+        let refRange = 'A1:A10'
         const m = /^([A-Z]+)(\d+)$/i.exec(addr)
         if (m) {
           const colLet = m[1].toUpperCase()
@@ -2497,9 +2510,45 @@ export default {
           if (rowNum > 1) refRange = colLet + '1:' + colLet + (rowNum - 1)
           else refRange = colLet + '2:' + colLet + '10'
         }
+        this.calcFormulaInput = '=' + fn + '(' + refRange + ')'
+        return this.submitCalcFormula()
       }
-      this.calcFormulaInput = '=' + fn + '(' + refRange + ')'
-      return this.submitCalcFormula()
+      // 选中区域（或有值的单格）：像 Excel 自动求和那样把结果放在选区外——单行选区放右侧，
+      // 否则逐列放在下方——取第一处全空的位置。绝不写进选区：那会覆盖原值并造成循环引用（dev-board#1972）。
+      const m = /^([A-Z]+)(\d+)$/i.exec(addr)
+      const row0 = Number.isInteger(s.row) ? s.row : (m ? Number(m[2]) - 1 : 0)
+      const col0 = Number.isInteger(s.col) ? s.col : (m ? quickColIndex(m[1]) : 0)
+      const across = rows === 1 && cols > 1
+      const SCAN = 20
+      const scan = across
+        ? quickCell(col0 + cols, row0) + ':' + quickCell(col0 + cols + SCAN - 1, row0)
+        : quickCell(col0, row0 + rows) + ':' + quickCell(col0 + cols - 1, row0 + rows + SCAN - 1)
+      this.calcErr = ''
+      const read = await this.call('sheet_read_range', { range: scan })
+      const grid = (read && read.success === true && Array.isArray(read.rows)) ? read.rows : []
+      const isEmpty = (r, c) => Array.isArray(grid[r]) && grid[r][c] === ''
+      let slot = -1
+      for (let i = 0; i < SCAN && slot < 0; i++) {
+        if (across ? isEmpty(0, i) : Array.from({ length: cols }, (_, c) => c).every((c) => isEmpty(i, c))) slot = i
+      }
+      if (slot < 0) {
+        const msg = this.$t('editor.toolbar.calcQuickFormulaNoRoom')
+        this.calcErr = msg
+        try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
+        return null
+      }
+      const ref = (c1, r1, c2, r2) => quickCell(c1, r1) + (c1 === c2 && r1 === r2 ? '' : ':' + quickCell(c2, r2))
+      const res = across
+        ? await this.runCalcOp('sheet_write_cells', {
+          startCell: quickCell(col0 + cols + slot, row0),
+          rows: [['=' + fn + '(' + ref(col0, row0, col0 + cols - 1, row0) + ')']],
+        })
+        : await this.runCalcOp('sheet_write_cells', {
+          startCell: quickCell(col0, row0 + rows + slot),
+          rows: [Array.from({ length: cols }, (_, c) => '=' + fn + '(' + ref(col0 + c, row0, col0 + c, row0 + rows - 1) + ')')],
+        })
+      this.focusEditorAfterSubmit()
+      return res
     },
 
     // ---- PPT (impress) 顶栏与 ElyOffice PropertyGroup 卡片方法 ----

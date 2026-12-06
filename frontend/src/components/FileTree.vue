@@ -892,7 +892,7 @@ import { getCloudLocalOnly } from '@/services/api.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions } from '@/utils/fileTreePdfActions.js'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -3058,8 +3058,9 @@ export default {
           this.revealFile(created.id)
         }
         uni.showToast({
-          title: this.$t('fileTree.convertToPdfSuccess', { name: (created && created.name) || 'PDF' }),
-          icon: 'none'
+          title: pdfDoneTitle(res, (k, p) => this.$t(k, p), 'fileTree.convertToPdfSuccess'),
+          icon: 'none',
+          duration: res && res.revisionsHidden ? 5000 : 1500
         })
       } catch (e) {
         console.error('转 PDF 失败:', e)
@@ -3094,8 +3095,9 @@ export default {
           this.revealFile(created.id)
         }
         uni.showToast({
-          title: this.$t('fileTree.mergeToPdfSuccess', { name: (created && created.name) || 'PDF' }),
-          icon: 'none'
+          title: pdfDoneTitle(res, (k, p) => this.$t(k, p), 'fileTree.mergeToPdfSuccess'),
+          icon: 'none',
+          duration: res && res.revisionsHidden ? 5000 : 1500
         })
       } catch (e) {
         console.error('合并为 PDF 失败:', e)

@@ -2424,8 +2424,8 @@ public class ContextAssemblerService {
 
 2. **NO EXECUTION UNTIL APPROVED** - 未经确认不得执行：
    - 在用户明确批准计划之前，禁止使用 `<tool_code>` 调用任何工具
-   - 如果用户说"确认"、"同意"、"执行"等确认词，则可以开始执行
-   - 执行时按照计划中的步骤逐一进行
+   - 本模式只提供只读工具（读取、检索）；任何修改类工具都不可用，调用会被拒绝
+   - 用户点计划卡上的「执行」后，系统会切到 Agent 模式按计划执行
 
 3. **PLAN OUTPUT FORMAT**:
    <thinking>分析任务复杂度和所需步骤...</thinking>
@@ -2584,8 +2584,8 @@ public class ContextAssemblerService {
 
 2. **NO EXECUTION UNTIL APPROVED** - do not execute before confirmation:
    - Until the user has explicitly approved the plan, calling any tool via `<tool_code>` is FORBIDDEN
-   - If the user says "confirm", "agreed", "go ahead", "proceed", or similar words of approval, you may begin execution
-   - When executing, follow the plan's steps one by one
+   - Only read-only tools (reading, searching) are available in this mode; any tool that changes something is refused
+   - When the user clicks Proceed on the plan card, the system switches to Agent mode and executes the plan
 
 3. **PLAN OUTPUT FORMAT**:
    <thinking>Analyzing the task's complexity and the steps required...</thinking>

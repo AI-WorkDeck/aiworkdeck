@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "Conteggio",
     "calcFnMax": "Max.",
     "calcFnMin": "Min.",
+    "calcQuickFormulaNoRoom": "Nessuna cella vuota accanto alla selezione per il risultato. Seleziona una cella vuota e riprova.",
     "impressPrevSlide": "Diapositiva precedente",
     "impressNextSlide": "Diapositiva successiva",
     "impressSlideCounter": "Diapositiva {n} / {total}",

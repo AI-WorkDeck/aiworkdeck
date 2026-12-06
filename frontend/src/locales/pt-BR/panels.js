@@ -61,6 +61,7 @@ export default {
   "litTaskMissingQuestion": "É necessária uma confirmação, mas a pergunta recebida estava incompleta. Continue a geração para recuperar esta etapa.",
   "litTaskStaleQuestion": "Esta pergunta foi alterada. Responda à pergunta atual.",
   "litTaskEmptyAnswer": "Escolha uma opção ou digite uma resposta.",
+  "litTaskDefaultAnswer": "Sem alterações. Continuar com os padrões indicados na pergunta.",
   "litTaskQuestionProtocol": "Esta tarefa é executada em um painel dedicado a diagramas. Reproduza todas as perguntas de confirmação da ferramenta, sem alterações, em uma única tag <question>, usando <option> para escolhas mutuamente exclusivas quando apropriado, e então aguarde o usuário. Não omita perguntas, não confirme em nome do usuário nem faça perguntas apenas em texto comum. Entregue o diagrama quando estiver concluído.",
   "litTaskContinuePrompt": "Continue esta tarefa de visualização de processos judiciais a partir do progresso existente. Verifique primeiro os resultados já produzidos; não gere novamente um diagrama salvo com sucesso. Use a marcação question para as confirmações necessárias; nunca confirme em nome do usuário.",
   "litTaskModelUnavailable": "Escolha um modelo de IA disponível nas configurações antes de gerar.",

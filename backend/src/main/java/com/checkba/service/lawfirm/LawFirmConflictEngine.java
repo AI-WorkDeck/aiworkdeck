@@ -246,8 +246,26 @@ public class LawFirmConflictEngine {
             List<Project> existingProjects,
             Map<Long, String> userDisplayNames,
             LawFirmPartyGraph graph) {
+        return evaluateConflict(candidate, existingIntakes, existingProjects, userDisplayNames, graph, Map.of());
+    }
+
+    /**
+     * 项目概览里填的客户 / 对方（profile 字段 client、counterparty，dev-board#1924）。普通项目的当事人只记在这里，
+     * 旧尽调字段 listedCompanyName / targetCompanyName 是空串；只比旧字段会对「对抗本所客户」给出绿色。
+     */
+    public record ProjectParties(String client, String counterparty) {}
+
+    /** 同上，另按 projectId 带入项目概览的客户 / 对方，与旧尽调字段一起参与工作台在办项目比对。 */
+    public ConflictCheckResult evaluateConflict(
+            LawFirmMatterIntake candidate,
+            List<LawFirmMatterIntake> existingIntakes,
+            List<Project> existingProjects,
+            Map<Long, String> userDisplayNames,
+            LawFirmPartyGraph graph,
+            Map<Long, ProjectParties> projectParties) {
 
         if (graph == null) graph = LawFirmPartyGraph.empty();
+        if (projectParties == null) projectParties = Map.of();
         Map<Long, Long> clientIdByIntakeId = new java.util.HashMap<>();
 
         List<ConflictHit> hits = new ArrayList<>();
@@ -432,8 +450,13 @@ public class LawFirmConflictEngine {
                 if (proj.getId() != null && coveredProjectIds.contains(proj.getId())) continue;
                 if (candidate.getProjectId() != null && Objects.equals(candidate.getProjectId(), proj.getId())) continue;
 
-                boolean clientMatchesProjTarget = matchesParty(candClient, candClientCode, proj.getTargetCompanyName(), null);
-                boolean counterMatchesProjClient = matchesParty(candCounter, candCounterCode, proj.getListedCompanyName(), null);
+                ProjectParties profile = proj.getId() == null ? null : projectParties.get(proj.getId());
+                String projClient = firstMatch(candCounter, candCounterCode,
+                        partyNames(proj.getListedCompanyName(), profile == null ? null : profile.client()));
+                String projCounter = firstMatch(candClient, candClientCode,
+                        partyNames(proj.getTargetCompanyName(), profile == null ? null : profile.counterparty()));
+                boolean clientMatchesProjTarget = projCounter != null;
+                boolean counterMatchesProjClient = projClient != null;
                 Long ownerId = proj.getUserId();
                 String ownerName = ownerId != null && userDisplayNames != null
                         ? userDisplayNames.getOrDefault(ownerId, "项目负责人")
@@ -447,7 +470,7 @@ public class LawFirmConflictEngine {
                             .statutoryCitation("《中华人民共和国律师法》第三十九条第一款、全国律协《律师执业行为规范》第五十一条第（一）（二）项")
                             .matchedProjectId(proj.getId())
                             .matchedMatterTitle(proj.getName())
-                            .matchedPartyName(proj.getListedCompanyName() + " / " + proj.getTargetCompanyName())
+                            .matchedPartyName(projClient + " / " + projCounter)
                             .matchedPartyRole("工作台在办项目双方")
                             .handlerUserId(ownerId)
                             .handlerUserName(ownerName)
@@ -455,7 +478,7 @@ public class LawFirmConflictEngine {
                             .actionRequired("禁止直接立案；需项目负责人确认及利冲委员特批")
                             .build());
                 } else if (counterMatchesProjClient || clientMatchesProjTarget) {
-                    String matchedParty = counterMatchesProjClient ? proj.getListedCompanyName() : proj.getTargetCompanyName();
+                    String matchedParty = counterMatchesProjClient ? projClient : projCounter;
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y1_EXISTING_CLIENT_OTHER_MATTER")
                             .riskLevel("YELLOW")
@@ -655,6 +678,26 @@ public class LawFirmConflictEngine {
                         "向客户维护人发送站内信征询，确认客户关系现状并放行后交利冲委员终审",
                         "Ask the relationship owner to confirm the client relationship and clear it before committee review"))
                 .build();
+    }
+
+    /** 旧尽调字段 + 概览字段；概览可能一格写多方（「甲公司、乙公司」），按顿号、分号、换行再拆。不按逗号拆：英文公司名里有「Co., Ltd.」。 */
+    private static List<String> partyNames(String legacy, String profileValue) {
+        List<String> names = new ArrayList<>();
+        if (legacy != null && !legacy.isBlank()) names.add(legacy);
+        if (profileValue != null && !profileValue.isBlank()) {
+            names.add(profileValue.trim());
+            for (String part : profileValue.split("[、；;\\n]")) {
+                if (!part.isBlank() && !part.trim().equals(profileValue.trim())) names.add(part.trim());
+            }
+        }
+        return names;
+    }
+
+    private static String firstMatch(String name, String code, List<String> candidates) {
+        for (String c : candidates) {
+            if (matchesParty(name, code, c, null)) return c;
+        }
+        return null;
     }
 
     private static String firstNonBlank(String... values) {

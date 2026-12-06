@@ -43,6 +43,9 @@ export const menuCommandsMethods = {
       // 「是不是 Writer 文档」既看文件名也看引擎实例：备胎/未就绪时不该点亮
       // 修订类命令，否则点了没反应。
       isDocTab: !!(f && f.name && WORD_EXT.test(f.name) && ed && ed.menuReady && ed.menuReady()),
+      // 任一就绪的 LOWA 文档（Word/Excel/PPT）：菜单栏撤销/重做按它转发到 .uno:Undo，
+      // Excel/PPT 的画布同样不认 Electron role 版撤销（dev-board#1977）。
+      isOfficeTab: !!(f && ed && ed.menuReady && ed.menuReady()),
       splitMode: !!this.splitMode,
       sidebarOpen: !this.sidebarCollapsed,
       toolsPanelOpen: !!this.showToolsPanel,

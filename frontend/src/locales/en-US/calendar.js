@@ -45,6 +45,8 @@ export default {
   saved: 'Saved',
   deleted: 'Deleted',
   saveFailed: 'Failed to save',
+  taskChangedTitle: 'Task changed elsewhere',
+  taskChangedOk: 'OK',
   deleteFailed: 'Failed to delete',
   openProject: 'Open Project',
 

@@ -196,6 +196,13 @@ test('BUG-30：buildMenuPayload 顶层带 flags.isDocTab，供主进程判断撤
   assert.equal(buildMenuPayload({ page: 'workbench' }, 'zh-CN').flags.isDocTab, false, '没给 flags 时不能报 true')
 })
 
+test('dev-board#1977：buildMenuPayload 顶层带 flags.isOfficeTab（任一 LOWA 文档），Excel/PPT 的撤销也要转发', () => {
+  const xlsx = buildMenuPayload({ page: 'workbench', flags: { isDocTab: false, isOfficeTab: true } }, 'zh-CN')
+  assert.equal(xlsx.flags.isOfficeTab, true)
+  assert.equal(xlsx.flags.isDocTab, false, 'Writer 专属的修订类命令不能跟着点亮')
+  assert.equal(buildMenuPayload({ page: 'workbench' }, 'zh-CN').flags.isOfficeTab, false)
+})
+
 // ---------- v0.49.0 BUG-52 ----------
 
 test('BUG-52：draw.io 标签（真实文件 id，tabType 为空）激活时「文件>关闭标签」不置灰', () => {

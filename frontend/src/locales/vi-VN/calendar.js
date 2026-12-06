@@ -40,6 +40,8 @@ export default {
   "saved": "Đã lưu",
   "deleted": "Đã xóa",
   "saveFailed": "Lưu không thành công",
+  "taskChangedTitle": "Công việc đã được thay đổi ở nơi khác",
+  "taskChangedOk": "OK",
   "deleteFailed": "Xóa không thành công",
   "openProject": "Mở Dự án",
   "holidayRest": "Tắt",

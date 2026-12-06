@@ -11,6 +11,14 @@ export const IDLE_THRESHOLD_MS = 5 * 60 * 1000
 const PRESENCE_POLL_MS = 30 * 1000
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']
 
+// 后端 targetId 是 Long：只有文件标签的 id 是数字；插件、设置、欢迎、历史等标签的 id 是字符串
+// （plugin-calendar、admin-settings…），原样上报会 500 并丢掉整段时长（dev-board#1923）
+function numericTargetId(id) {
+    if (typeof id === 'number') return Number.isSafeInteger(id) ? id : null
+    if (typeof id === 'string' && /^\d+$/.test(id)) return Number(id)
+    return null
+}
+
 // 默认开启后的一次性告知（dev-board#1890）：'pending' = 待告知，'shown' = 已告知
 export const RECORDING_NOTICE_KEY = 'awd_work_log_recording_notice'
 
@@ -139,7 +147,7 @@ export class ActivityTracker {
             metaInfo = (metaInfo ? metaInfo + '. ' : '') + `IdleSegments: ${segs}`
         }
         Promise.resolve()
-            .then(() => this._log(session.actionType, session.targetId, session.targetName, duration, metaInfo, session.projectId))
+            .then(() => this._log(session.actionType, numericTargetId(session.targetId), session.targetName, duration, metaInfo, session.projectId))
             .catch(e => console.error('[ActivityTracker] Log active session failed', e))
     }
 
@@ -149,7 +157,7 @@ export class ActivityTracker {
         // Deprecated for session based tracking, but kept for compatibility if needed
         if (!this.isRecording) return
         try {
-            await this._log(actionType, targetId, targetName, duration, metaInfo)
+            await this._log(actionType, numericTargetId(targetId), targetName, duration, metaInfo)
         } catch (e) {
             console.error('[ActivityTracker] Failed to log action', e)
         }

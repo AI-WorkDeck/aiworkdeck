@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "นับจำนวน",
     "calcFnMax": "สูงสุด",
     "calcFnMin": "ต่ำสุด",
+    "calcQuickFormulaNoRoom": "ไม่มีเซลล์ว่างข้างส่วนที่เลือกสำหรับใส่ผลลัพธ์ เลือกเซลล์ว่างแล้วลองอีกครั้ง",
     "impressPrevSlide": "สไลด์ก่อนหน้า",
     "impressNextSlide": "สไลด์ถัดไป",
     "impressSlideCounter": "สไลด์ {n} / {total}",

@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "数値の個数",
     "calcFnMax": "最大",
     "calcFnMin": "最小",
+    "calcQuickFormulaNoRoom": "選択範囲の隣に結果を入れる空のセルがありません。空のセルを選択してからやり直してください。",
     "impressPrevSlide": "前のスライド",
     "impressNextSlide": "次のスライド",
     "impressSlideCounter": "スライド {n} / {total}",

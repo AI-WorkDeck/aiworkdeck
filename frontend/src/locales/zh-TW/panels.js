@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "出圖需要進一步確認，但沒有收到完整問題。請繼續出圖以恢復目前步驟。",
   "litTaskStaleQuestion": "這道問題已更新，請依目前問題重新作答。",
   "litTaskEmptyAnswer": "請選擇一個選項或填寫回復。",
+  "litTaskDefaultAnswer": "不作修改，按問題中說明的預設選項繼續。",
   "litTaskQuestionProtocol": "本任務在獨立出圖面板執行。需要使用者確認時，將工具提供的全部確認問題原樣放進一個 <question> 標籤，必要的互斥選項使用 <option>，然後停下等待使用者回答。不要省略問題，不要替使用者確認，也不要只用一般文字提問。完成後直接交付圖表。",
   "litTaskContinuePrompt": "繼續本次訴訟視覺化任務，從既有進度恢復；先檢查已有成果，不要重複生成已成功儲存的圖表。需要確認的內容請使用 question 標記提問，未獲使用者確認不得自行確認。",
   "litTaskModelUnavailable": "出圖前，請先在設定中選擇可用的 AI 模型。",

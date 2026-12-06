@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "개수",
     "calcFnMax": "최댓값",
     "calcFnMin": "최솟값",
+    "calcQuickFormulaNoRoom": "선택 영역 옆에 결과를 넣을 빈 셀이 없습니다. 빈 셀을 선택한 후 다시 시도하세요.",
     "impressPrevSlide": "이전 슬라이드",
     "impressNextSlide": "다음 슬라이드",
     "impressSlideCounter": "슬라이드 {n} / {total}",

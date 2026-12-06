@@ -61,6 +61,7 @@ export default {
   "litTaskMissingQuestion": "Se necesita confirmación, pero la pregunta estaba incompleta. Continúe para recuperar este paso.",
   "litTaskStaleQuestion": "Esta pregunta ha cambiado. Responda a la pregunta actual.",
   "litTaskEmptyAnswer": "Seleccione una opción o escriba una respuesta.",
+  "litTaskDefaultAnswer": "Sin cambios. Continuar con los valores predeterminados indicados en la pregunta.",
   "litTaskQuestionProtocol": "Esta tarea se ejecuta en un panel específico para diagramas. Incluya literalmente todas las preguntas de confirmación de la herramienta en una sola etiqueta <question>, utilice <option> para las opciones mutuamente excluyentes cuando corresponda y espere la respuesta del usuario. No omita preguntas, no confirme en nombre del usuario ni formule preguntas únicamente en texto sin marcado. Entregue el diagrama cuando esté completo.",
   "litTaskContinuePrompt": "Continúe esta tarea de visualización de litigios desde el punto alcanzado. Compruebe primero los resultados existentes; no vuelva a generar un diagrama que ya se haya guardado correctamente. Utilice el marcado question para las confirmaciones necesarias y nunca confirme en nombre del usuario.",
   "litTaskModelUnavailable": "Seleccione un modelo de AI disponible en los ajustes antes de crear el diagrama.",

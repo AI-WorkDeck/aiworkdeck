@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Conversion en PDF...",
   "mergingToPdf": "Fusion en PDF...",
   "convertToPdfSuccess": "Converti en PDF : {name}",
+  "pdfFinalViewNote": "(version finale : le marquage de {n} modifications en attente dans le fichier Word n’est pas affiché)",
   "mergeToPdfSuccess": "Fusionné en PDF : {name}",
   "convertToPdfFailed": "Échec de la conversion en PDF",
   "mergeToPdfFailed": "Échec de la fusion en PDF",

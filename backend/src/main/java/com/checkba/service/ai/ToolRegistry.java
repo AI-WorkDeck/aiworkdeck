@@ -692,6 +692,21 @@ public class ToolRegistry {
         return isDestructive(declared.tool()) || "always".equals(declared.tool().getConfirm());
     }
 
+    /**
+     * 只读工具：PLAN 模式（计划待确认）下可见、可分发的只有这些（dev-board#1978）：内置工具 access=READ，
+     * 或声明式插件工具生效档位为 read。插件 JAR @Tool 与 MCP 工具没有可信的只读声明，一律不算。
+     */
+    public boolean isReadOnlyTool(String name) {
+        if (name == null) return false;
+        name = dispatchName(name);
+        RegisteredTool builtin = builtinTools.get(name);
+        if (builtin != null) {
+            return !builtin.fromPlugin() && com.checkba.service.ai.capability.CapabilityCatalog.accessOf(name, builtin.meta())
+                    == ToolMeta.Access.READ;
+        }
+        return declaredReadToolNames().contains(name);
+    }
+
     DeclaredToolBinding declaredBinding(String name) {
         for (PluginService.DeclaredTool declared : pluginService.getDeclaredTools()) {
             if (Objects.equals(declared.tool().getName(), name)) {

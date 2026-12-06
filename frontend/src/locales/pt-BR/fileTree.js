@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "Convertendo para PDF...",
   "mergingToPdf": "Mesclando em PDF...",
   "convertToPdfSuccess": "Convertido para PDF: {name}",
+  "pdfFinalViewNote": "(versão final: a marcação de {n} alterações pendentes no arquivo Word não é exibida)",
   "mergeToPdfSuccess": "Mesclado em PDF: {name}",
   "convertToPdfFailed": "Falha ao converter para PDF",
   "mergeToPdfFailed": "Falha ao mesclar em PDF",

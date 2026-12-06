@@ -40,6 +40,8 @@ export default {
   "saved": "บันทึกแล้ว",
   "deleted": "ลบแล้ว",
   "saveFailed": "บันทึกไม่สำเร็จ",
+  "taskChangedTitle": "งานถูกแก้ไขจากที่อื่น",
+  "taskChangedOk": "ตกลง",
   "deleteFailed": "ลบไม่สำเร็จ",
   "openProject": "เปิดโปรเจกต์",
   "holidayRest": "ปิด",

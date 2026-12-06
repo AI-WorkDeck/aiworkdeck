@@ -62,6 +62,7 @@ export default {
   "litTaskMissingQuestion": "확인이 필요하지만 질문이 완전히 전달되지 않았습니다. 생성을 계속하여 현재 단계를 복구해 주세요.",
   "litTaskStaleQuestion": "질문이 변경되었습니다. 현재 질문에 답해 주세요.",
   "litTaskEmptyAnswer": "옵션을 선택하거나 답변을 입력해 주세요.",
+  "litTaskDefaultAnswer": "변경 없음. 질문에 명시된 기본값으로 계속합니다.",
   "litTaskQuestionProtocol": "이 작업은 전용 다이어그램 패널에서 실행됩니다. 도구가 제시한 모든 확인 질문을 원문 그대로 하나의 <question> 태그에 넣고, 필요한 경우 상호 배타적인 선택지에 <option>을 사용한 다음 사용자의 답변을 기다리세요. 질문을 생략하거나 사용자 대신 확인하거나 일반 본문으로만 질문하지 마세요. 완료되면 다이어그램을 전달하세요.",
   "litTaskContinuePrompt": "기존 진행 상황에서 이 소송 시각화 작업을 계속하세요. 먼저 기존 결과물을 확인하고, 이미 저장된 다이어그램을 중복 생성하지 마세요. 필요한 확인에는 question 마크업을 사용하며, 사용자 대신 확인하지 마세요.",
   "litTaskModelUnavailable": "생성하기 전에 설정에서 사용 가능한 AI 모델을 선택해 주세요.",

@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "Contar",
     "calcFnMax": "Máx.",
     "calcFnMin": "Mín.",
+    "calcQuickFormulaNoRoom": "Não há célula vazia ao lado da seleção para o resultado. Selecione uma célula vazia e tente novamente.",
     "impressPrevSlide": "Diapositivo anterior",
     "impressNextSlide": "Próximo diapositivo",
     "impressSlideCounter": "Diapositivo {n} / {total}",

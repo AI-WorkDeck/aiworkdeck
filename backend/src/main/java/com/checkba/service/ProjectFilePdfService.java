@@ -83,10 +83,23 @@ public class ProjectFilePdfService {
      */
     @Transactional
     public ProjectFile convertFileToPdf(Long projectId, Long fileId, Long userId) {
+        return convertFileToPdfReport(projectId, fileId, userId).file();
+    }
+
+    /**
+     * 生成的 PDF 与其中按最终稿视图隐去的未处理修订数（dev-board#1967）。修订仍留在源 DOCX 里，
+     * 调用方据此告诉用户「PDF 是最终稿，带修订痕迹的版本请在编辑器里按显示方式导出」。
+     */
+    public record PdfConversion(ProjectFile file, int revisionsHidden) { }
+
+    /** 同 {@link #convertFileToPdf}，另报告隐去的修订数。Word 按最终稿视图排版（不印修订痕迹）。 */
+    @Transactional
+    public PdfConversion convertFileToPdfReport(Long projectId, Long fileId, Long userId) {
         ProjectFile source = requireValidProjectFile(projectId, fileId, userId, false);
-        byte[] pdfBytes = convertSingleFileToPdfBytes(source);
+        int[] hidden = {0};
+        byte[] pdfBytes = convertSingleFileToPdfBytes(source, hidden);
         String targetName = fileStem(source.getName()) + ".pdf";
-        return saveGeneratedPdf(projectId, source.getParentId(), targetName, pdfBytes, userId);
+        return new PdfConversion(saveGeneratedPdf(projectId, source.getParentId(), targetName, pdfBytes, userId), hidden[0]);
     }
 
     /**
@@ -94,6 +107,12 @@ public class ProjectFilePdfService {
      */
     @Transactional
     public ProjectFile mergeFilesToPdf(Long projectId, List<Long> fileIds, Long userId) {
+        return mergeFilesToPdfReport(projectId, fileIds, userId).file();
+    }
+
+    /** 同 {@link #mergeFilesToPdf}，另报告各 Word 文件里按最终稿视图隐去的修订总数（dev-board#1967）。 */
+    @Transactional
+    public PdfConversion mergeFilesToPdfReport(Long projectId, List<Long> fileIds, Long userId) {
         if (fileIds == null || fileIds.isEmpty()) {
             throw new IllegalArgumentException(LangText.of("请至少选择 2 个文件进行合并", "Please select at least 2 files to merge"));
         }
@@ -113,12 +132,13 @@ public class ProjectFilePdfService {
         }
 
         List<PDDocument> opened = new ArrayList<>(sources.size());
+        int[] hidden = {0};
         byte[] mergedBytes;
         try (PDDocument dest = new PDDocument();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             PDFMergerUtility merger = new PDFMergerUtility();
             for (ProjectFile src : sources) {
-                byte[] singlePdf = convertSingleFileToPdfBytes(src);
+                byte[] singlePdf = convertSingleFileToPdfBytes(src, hidden);
                 PDDocument doc = Loader.loadPDF(singlePdf);
                 if (doc.isEncrypted()) {
                     doc.close();
@@ -150,7 +170,7 @@ public class ProjectFilePdfService {
         ProjectFile first = sources.get(0);
         String mergedName = fileStem(first.getName())
                 + LangText.of("等" + sources.size() + "份合并.pdf", "_merged_" + sources.size() + ".pdf");
-        return saveGeneratedPdf(projectId, first.getParentId(), mergedName, mergedBytes, userId);
+        return new PdfConversion(saveGeneratedPdf(projectId, first.getParentId(), mergedName, mergedBytes, userId), hidden[0]);
     }
 
     /**
@@ -207,6 +227,14 @@ public class ProjectFilePdfService {
     }
 
     byte[] convertSingleFileToPdfBytes(ProjectFile file) {
+        return convertSingleFileToPdfBytes(file, null);
+    }
+
+    /**
+     * finalView 非 null 时，DOCX 按最终稿视图排版（{@link DocxFinalView}，只改临时副本的显示设置），
+     * 隐去的修订数累加进 finalView[0]。打印不走这条：打印照文档自己的显示设置（dev-board#1967）。
+     */
+    private byte[] convertSingleFileToPdfBytes(ProjectFile file, int[] finalView) {
         String ext = resolveExtension(file);
         byte[] rawBytes;
         try {
@@ -220,6 +248,11 @@ public class ProjectFilePdfService {
             throw new IllegalArgumentException(LangText.of(
                     "文件「" + file.getName() + "」内容为空",
                     "File \"" + file.getName() + "\" is empty"));
+        }
+        if (finalView != null && "docx".equals(ext)) {
+            DocxFinalView.Result view = DocxFinalView.apply(rawBytes);
+            finalView[0] += view.revisions();
+            rawBytes = view.bytes();
         }
         return convertBytesToPdf(rawBytes, ext, file.getName());
     }

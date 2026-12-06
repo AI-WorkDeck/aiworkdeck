@@ -78,6 +78,7 @@ export default {
   "convertingToPdf": "กำลังแปลงเป็น PDF...",
   "mergingToPdf": "กำลังรวมเป็น PDF...",
   "convertToPdfSuccess": "แปลงเป็น PDF แล้ว: {name}",
+  "pdfFinalViewNote": "(ฉบับสุดท้าย: ไม่แสดงเครื่องหมายของการแก้ไขที่ยังค้างอยู่ {n} รายการในไฟล์ Word)",
   "mergeToPdfSuccess": "รวมเป็น PDF แล้ว: {name}",
   "convertToPdfFailed": "แปลงเป็น PDF ไม่สำเร็จ",
   "mergeToPdfFailed": "รวมเป็น PDF ไม่สำเร็จ",

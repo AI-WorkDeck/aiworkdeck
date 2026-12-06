@@ -46,3 +46,14 @@ test('多选合并为 PDF：至少 2 个支持转 PDF 或已是 PDF 的文件，
     { id: 2, name: '附件.xlsx', isFolder: false },
   ], 'recycle'), false)
 })
+
+// dev-board#1967：Word 按最终稿视图转出时，提示里写明隐去了几处未处理修订
+test('转 PDF / 合并 PDF 成功提示：有隐去的修订时写明数量，没有时照旧', async () => {
+  const { pdfDoneTitle } = await import('../src/utils/fileTreePdfActions.js')
+  const t = (k, p) => k + JSON.stringify(p || {})
+  assert.equal(pdfDoneTitle({ code: 0, data: { name: '草稿.pdf' } }, t, 'fileTree.convertToPdfSuccess'),
+    'fileTree.convertToPdfSuccess{"name":"草稿.pdf"}')
+  assert.equal(pdfDoneTitle({ code: 0, data: { name: '草稿.pdf' }, revisionsHidden: 8 }, t, 'fileTree.mergeToPdfSuccess'),
+    'fileTree.mergeToPdfSuccess{"name":"草稿.pdf"} fileTree.pdfFinalViewNote{"n":8}')
+  assert.equal(pdfDoneTitle(null, t, 'fileTree.convertToPdfSuccess'), 'fileTree.convertToPdfSuccess{"name":"PDF"}')
+})

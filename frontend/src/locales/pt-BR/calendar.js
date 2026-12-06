@@ -40,6 +40,8 @@ export default {
   "saved": "Salvo",
   "deleted": "Excluído",
   "saveFailed": "Falha ao salvar",
+  "taskChangedTitle": "Tarefa alterada em outro lugar",
+  "taskChangedOk": "OK",
   "deleteFailed": "Falha ao excluir",
   "openProject": "Abrir Projeto",
   "holidayRest": "Desativado",

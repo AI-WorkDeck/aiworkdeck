@@ -144,3 +144,19 @@ test('转发态下加速键手动补回 ⌘Z / ⇧⌘Z：role 一撤走，Electr
   assert.match(String(undo.accelerator || ''), /CmdOrCtrl\+Z$/i)
   assert.match(String(redo.accelerator || ''), /Shift\+CmdOrCtrl\+Z$/i)
 })
+
+test('dev-board#1977：Excel / PowerPoint 标签（同一 LOWA 画布，非 Writer）撤销/重做同样转发，不退回 role', () => {
+  const win = fakeWindow()
+  builtTemplate = null
+  initAppMenu(() => win)
+  pushMenuState({ menus: baseMenus(), flags: { isDocTab: false, isOfficeTab: true } })
+  const undo = editItem('撤销')
+  const redo = editItem('重做')
+  assert.equal(undo.role, undefined, 'role 版撤销到不了 Calc/Impress 画布的撤销栈')
+  assert.equal(redo.role, undefined)
+  focusedWc = { hostWebContents: win.webContents }
+  win.__sent.length = 0
+  undo.click()
+  redo.click()
+  assert.deepEqual(win.__sent.map((m) => m.data.action), ['edit.undo', 'edit.redo'])
+})

@@ -61,6 +61,7 @@ export default {
   "litTaskMissingQuestion": "Eine Bestätigung ist erforderlich, aber die Frage war unvollständig. Setzen Sie die Diagrammerstellung fort, um diesen Schritt wiederherzustellen.",
   "litTaskStaleQuestion": "Diese Frage wurde geändert. Bitte beantworten Sie die aktuelle Frage.",
   "litTaskEmptyAnswer": "Wählen Sie eine Option oder geben Sie eine Antwort ein.",
+  "litTaskDefaultAnswer": "Keine Änderungen. Mit den in der Frage genannten Standardwerten fortfahren.",
   "litTaskQuestionProtocol": "Diese Aufgabe wird in einem eigenen Diagrammbereich ausgeführt. Übernehmen Sie alle Bestätigungsfragen des Werkzeugs wortgetreu in ein einziges <question>-Tag. Verwenden Sie bei Bedarf <option> für sich gegenseitig ausschließende Auswahlmöglichkeiten und warten Sie dann auf den Benutzer. Lassen Sie keine Fragen aus, bestätigen Sie nichts im Namen des Benutzers und stellen Sie Fragen nicht nur als Fließtext. Liefern Sie das Diagramm nach Fertigstellung.",
   "litTaskContinuePrompt": "Setzen Sie diese Aufgabe zur Visualisierung von Rechtsstreitigkeiten beim bisherigen Fortschritt fort. Prüfen Sie zuerst die vorhandenen Ergebnisse. Erstellen Sie ein erfolgreich gespeichertes Diagramm nicht erneut. Verwenden Sie für erforderliche Bestätigungen die question-Auszeichnung und bestätigen Sie niemals im Namen des Benutzers.",
   "litTaskModelUnavailable": "Wählen Sie vor der Diagrammerstellung in den Einstellungen ein verfügbares AI-Modell aus.",

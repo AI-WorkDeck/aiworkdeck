@@ -60,6 +60,7 @@ export default {
   litTaskMissingQuestion: "出图需要进一步确认，但没有收到完整问题。请继续出图以恢复当前步骤。",
   litTaskStaleQuestion: "这道问题已更新，请按当前问题重新选择。",
   litTaskEmptyAnswer: "请选择一个选项或填写补充内容。",
+  litTaskDefaultAnswer: "不作修改，按问题中说明的默认选项继续。",
   litTaskQuestionProtocol: "本任务在独立出图面板运行。需要用户确认时，把工具给出的全部确认问题原样放进一个 <question> 标签，必要的互斥选项使用 <option>，然后停下等用户回答。不要省略问题，不要替用户确认，也不要只用普通正文提问。成功后直接交付图表。",
   litTaskContinuePrompt: "继续本次诉讼可视化任务，从已有进度恢复；先检查已有产物，不要重复生成已经成功保存的图表。需要确认的内容请使用 question 提问，未获用户确认不得自行确认。",
   litTaskModelUnavailable: "原选模型已不可用，请先在 AI 模型设置中选择可用模型。",

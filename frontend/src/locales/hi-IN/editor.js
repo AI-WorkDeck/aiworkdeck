@@ -707,6 +707,7 @@ export default {
     "calcFnCount": "गिनती",
     "calcFnMax": "अधिकतम",
     "calcFnMin": "न्यूनतम",
+    "calcQuickFormulaNoRoom": "परिणाम के लिए चयन के पास कोई खाली सेल नहीं है। कोई खाली सेल चुनें और फिर से प्रयास करें।",
     "impressPrevSlide": "पिछली स्लाइड",
     "impressNextSlide": "अगली स्लाइड",
     "impressSlideCounter": "स्लाइड {n} / {total}",
