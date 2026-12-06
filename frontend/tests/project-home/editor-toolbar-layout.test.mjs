@@ -178,3 +178,24 @@ test('BUG-15：工具栏横滚时也要收掉手写下拉（只在 scrollLeft �
   assert.match(SRC, /onScrolled:\s*\(\)\s*=>\s*\{\s*if\s*\(this\.menu\)\s*this\.closeMenus\(\)/,
     'watchScrollEdges 的 onScrolled 没有收起仍打开的手写下拉')
 })
+
+// dev-board#1973：右侧 Writer 审阅/写作组窄宽时收成一个下拉；格式区两端有可点的翻页按钮
+test('dev-board#1973：窄工具栏下右侧审阅组整组让位给「审阅 ⌄」下拉，下拉里每个入口都在', () => {
+  const full = TEMPLATE.indexOf('<template v-if="!compactReview">')
+  assert.ok(full > 0, '完整审阅组要按 compactReview 收起')
+  assert.ok(TEMPLATE.slice(full).indexOf('toggleTrack') > 0, '完整审阅组仍包含修订按钮')
+  const drop = TEMPLATE.indexOf('<view v-if="compactReview"')
+  const end = TEMPLATE.indexOf('<!-- /reviewTools -->')
+  assert.ok(drop > 0 && end > drop, '收起后要有一个「审阅 ⌄」下拉')
+  const card = TEMPLATE.slice(drop, end)
+  assert.ok(card.includes("toggleMenu('reviewTools')"))
+  for (const call of ['toggleTrack', 'pickRevisionView', "resolveAtCursor('accept')", "resolveAllRevisions('reject')",
+    "$emit('toggle-review')", "$emit('visual-review')", "$emit('toggle-semantic-writing')", "$emit('toggle-writing-assistance')"]) {
+    assert.ok(card.includes(call), '下拉里缺少入口：' + call)
+  }
+})
+
+test('dev-board#1973：格式区还能滚时两端有可点的 ‹ › 翻页按钮', () => {
+  assert.match(TEMPLATE, /v-if="canScrollLeft"[^>]*class="etb-page etb-page-l"[^>]*@tap\.stop="scrollToolbar\(-1\)"/)
+  assert.match(TEMPLATE, /v-if="canScrollRight"[^>]*class="etb-page etb-page-r"[^>]*@tap\.stop="scrollToolbar\(1\)"/)
+})
