@@ -50,6 +50,10 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 
 长对话里默认 Qwen 路由会照着历史里的工具轨迹，把调用连同**编出来的** `<tool_output status="SUCCESS">` 和据此写的 `<final>` 一口气写成正文；XML 兜底随后才真去执行。此前编的成功（「已插入图片」「只有 1 项未完成」）先流给了用户，又留在上下文里污染下一轮的真实回答。`ModelAuthoredResultFilter`：模型正文里的 `<tool_output>` 一律丢弃（真实结果只由编排器 `sendTextDelta` 发，从不经模型 token）；本轮出现过 `<tool_code>` 之后的 `<final>` 丢弃（协议要求写完调用就停，此时的回答必然先于结果）。`AgentStreamHandler.onNext` 逐 token 过滤聊天流与断线快照（编辑器流照旧吃原始 token、本来就藏这些标签），`AgentOrchestrator` 的 XML 分支在解析前把同样剥离后的文本换进消息栈并落库（剥完没有调用时不替换，免 `<code>` 误判把正常回答剥空）。回归 `ModelAuthoredResultFilterTest`（任意切分结果一致）、`AgentOrchestratorFabricatedToolOutputTest`。根因（历史回放把工具轨迹作为 assistant 文本喂回，长对话里模型由原生调用退化为文字调用）未改，见 PR 说明。
 
+## XML 批次里读取之后的写入推迟（dev-board#1982）
+
+文字调用的模型会把互相依赖的调用写进同一条回复：实录 `deadline_compute ×2` 与 `task_create ×4` 同批，`task_create` 的日期是在计算结果出来之前猜的（2026-03-02，应为 2027-03-01），回复里却说的是另一个日期。XML 分支现在一旦本批已有只读工具（`ToolRegistry.isReadOnlyTool`），其后的非只读调用一律不执行，按 CANCELLED 回 `WRITE_AFTER_READ_DEFERRED`，模型看过结果再重发。只有写入的批次照常同批执行；原生批次刻意没动：同样的风险在原生并行调用里也存在，但收紧会影响所有模型的并行批次，需先跑真实模型评测。回归 `AgentOrchestratorXmlBatchWriteAfterReadTest`。
+
 ## 期限计算工具（tool-system-v2 V7 D2）
 
 `deadline_compute(startDate, kind?, amount?, unit?)`（`DeadlineTools`，read / NONE / 类目 `task`，MCP 可投影）：起算当日不计入，按月/年取对应日（无则月末），最后一日遇周末或法定节假日顺延到下一个工作日（调休上班日算工作日）。节假日表是随包资源 `backend/src/main/resources/legal/cn-holidays-YYYY.json`（2024–2027，来自国办年度放假通知；字段 `holidays[{name,from,to}]` + `workdays[{name,date}]`），**每年国办通知发布后（通常 11 月）补下一年文件**；没有表的年份只按周末顺延，回执的「待核实」里会明说。`kind` 预设（上诉期判决15日/裁定10日、答辩期15日、举证期限15日、再审6个月、诉讼时效3年）只是默认值，回执一律标待核实。零出站请求。单测 `DeadlineToolsTest`；回放 `cases-tool-disclosure.json` 的 `deadline-*`；真实模型句集 `scripts/eval/sentences/v7-deadline.json`。
