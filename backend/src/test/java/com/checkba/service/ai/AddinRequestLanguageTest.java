@@ -204,15 +204,35 @@ class AddinRequestLanguageTest {
     }
 
     @Test
-    @DisplayName("英文请求 → 系统提示是英文版，Language 规则是 ENGLISH ONLY")
+    @DisplayName("英文请求 → 系统提示是英文版，Language 规则默认英文")
     void englishRequestAssemblesEnglishSystemPrompt() {
         String systemText = systemTextUnder("en-US");
-        assertTrue(systemText.contains("ENGLISH ONLY"),
-                "enforcement 段的 Language 行必须是 ENGLISH ONLY——这一条就是「回答语言跟随界面」的落点");
-        assertFalse(systemText.contains("SIMPLIFIED CHINESE ONLY"),
+        assertTrue(systemText.contains("Reply in ENGLISH by default"),
+                "enforcement 段的 Language 行必须默认英文——这一条就是「回答语言跟随界面」的落点");
+        assertFalse(systemText.contains("Reply in SIMPLIFIED CHINESE by default"),
                 "英文请求下不许再出现中文 Language 规则（病灶就是这一条恒生效）");
         assertTrue(systemText.contains("# MODE: AGENT MODE (autonomous execution)"),
                 "模式约束也应为英文版");
+    }
+
+    /**
+     * Patrol 20261206-0910: with the app in English, a question written in Chinese came back in
+     * English or Chinese at random, because en-US / zh-CN / zh-TW carried a hard "X ONLY" rule while the
+     * other 17 locales already followed the user's own message language. Same rule for every locale.
+     */
+    @Test
+    @DisplayName("每种界面语言：默认用界面语言回答，用户明确换了语言就跟着用户")
+    void everyUiLanguageFollowsTheLanguageTheUserWritesIn() {
+        for (String lang : new String[] {"en-US", "zh-CN", "zh-TW", null, "ja-JP"}) {
+            String systemText = systemTextUnder(lang);
+            assertTrue(systemText.contains("If the user explicitly writes in another language, follow the user's message language."),
+                    "语言=" + lang);
+            assertFalse(systemText.contains("ENGLISH ONLY") || systemText.contains("CHINESE ONLY")
+                    || systemText.contains("CHINESE (繁體中文, zh-TW) ONLY"), "no hard single-language rule, 语言=" + lang);
+        }
+        assertTrue(systemTextUnder("en-US").contains("Reply in ENGLISH by default"));
+        assertTrue(systemTextUnder("zh-CN").contains("Reply in SIMPLIFIED CHINESE by default"));
+        assertTrue(systemTextUnder("zh-TW").contains("Reply in TRADITIONAL CHINESE (繁體中文, zh-TW) by default"));
     }
 
     @Test
@@ -220,8 +240,8 @@ class AddinRequestLanguageTest {
     void chineseAndUnspecifiedKeepChineseSystemPrompt() {
         for (String lang : new String[] {"zh-CN", null}) {
             String systemText = systemTextUnder(lang);
-            assertTrue(systemText.contains("SIMPLIFIED CHINESE ONLY"), "语言=" + lang);
-            assertFalse(systemText.contains("ENGLISH ONLY"), "语言=" + lang);
+            assertTrue(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "语言=" + lang);
+            assertFalse(systemText.contains("Reply in ENGLISH by default"), "语言=" + lang);
         }
     }
 

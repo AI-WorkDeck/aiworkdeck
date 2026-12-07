@@ -11,6 +11,9 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - 每轮 `ContextAssemblerService` 扇出 `VaultKnowledgeService.contextBlock(userPrompt)`，写进 volatile 段：本机有知识库时提醒可查 + 引用规则（`[[笔记名]]`、末尾「参考团队知识库：…」）+ 最多 3 段相关摘录。`vault_search`/`vault_read` 由组件 `isAvailable()` 控制下发、编排器每轮补（`ALWAYS_VAULT_TOOLS`），Ask/Plan 可用。细节见 team-vault.md「AI 检索」。
 - 团队记忆总表在本机同步时由 `VaultMemoryGateway` 现算（之前 `AI Memory/remember.md` 不存在，读 404，团队记忆从没进过上下文）。`save_memory(scope=team|firm)` 写共享记忆；两份基底 prompt 的写入判据里有「团队规矩 → scope=team」一条。
 
+## 回答语言（patrol 20261206-0910，2026-12-07）
+enforcement 段的 Language 行对所有界面语言同一口径：默认用界面语言（en-US `Reply in ENGLISH by default`，zh-CN `Reply in SIMPLIFIED CHINESE by default`，zh-TW 在组装时换成 `TRADITIONAL CHINESE (繁體中文, zh-TW)`，其余 17 种换成该语种），**用户明确用另一种语言写时跟随用户的消息语言**。此前 en/zh-CN/zh-TW 是硬性的「X ONLY」，英文界面问中文时模型时而中文时而英文。写进文档的文字仍按文档自身语言/字形。回归 `AddinRequestLanguageTest.everyUiLanguageFollowsTheLanguageTheUserWritesIn`。
+
 ## 模拟模型（本地开发，Stella 对齐 dev-onboarding）
 
 `ai.mock.enabled=true` 时 `ChatModelFactory.resolveProvider()` 恒为 `MOCK`（先于 local-mode 的 AWD_CLOUD 短路），同步/流式/辅助/限时四个入口都返回 `MockChatModel.INSTANCE`；`ensurePaidAccess` 与平台目录不参与，`/api/ai/config` 回 `activeProvider=MOCK`，前端 `requiresAiAccount('MOCK')` 为假（免账户、不收成 ASK）。模型行为确定：本轮提供了 `doc_list_project_files` 且本轮没发过工具请求 → 原生调用它一次；本轮已有工具请求 → `<final>` 摘录工具结果收尾；无工具 → `<final>` 回显。「本轮」从末尾往前数到第一条不带工具请求的 AiMessage，编排器在工具结果后追加提醒也不会再调工具。只认开关：库里或 yml 写 MOCK 不生效（设置页保存直接拒绝，`ai.model.provider=mock` 启动即失败）；`MockAiGuard` 要求激活 `dev` 且不含 prod/cloud/case/desktop，否则拒绝启动。测试：`MockChatModelTest`、`ChatModelFactoryTest.mockFlag*`。它只证明链路通，不能当作任何模型质量或真实 AI 验收的证据。

@@ -527,7 +527,7 @@ public class ContextAssemblerService {
 - VIOLATION OF THIS RULE WILL BREAK THE SYSTEM.
 
 ## Language
-- SIMPLIFIED CHINESE ONLY for all user-facing output.
+- Reply in SIMPLIFIED CHINESE by default for all user-facing output. If the user explicitly writes in another language, follow the user's message language.
 - Text written INTO a document follows that document's own script and terminology: Traditional stays Traditional, local usage stays local. This rule governs chat output only.
 
 ## Chitchat / Simple Q&A
@@ -1160,17 +1160,17 @@ public class ContextAssemblerService {
         systemText.append(SYSTEM_VOLATILE_SEPARATOR).append(volatileText);
 
         if ("zh-TW".equals(rawLang)) {
-            int at = systemText.indexOf("SIMPLIFIED CHINESE ONLY");
+            String simplified = "- Reply in SIMPLIFIED CHINESE by default";
+            int at = systemText.indexOf(simplified);
             if (at >= 0) {
-                systemText.replace(at, at + "SIMPLIFIED CHINESE ONLY".length(),
-                        "TRADITIONAL CHINESE (繁體中文, zh-TW) ONLY");
+                systemText.replace(at, at + simplified.length(),
+                        "- Reply in TRADITIONAL CHINESE (繁體中文, zh-TW) by default");
             }
         } else if (rawLang != null && !"zh-CN".equals(rawLang) && !"en-US".equals(rawLang)) {
             com.checkba.util.AppLocale locale = com.checkba.util.AppLocale.fromCode(rawLang);
-            String englishRule = "- ENGLISH ONLY for all user-facing output.";
+            String englishRule = "- Reply in ENGLISH by default for all user-facing output.";
             String localizedRule = "- Reply in " + locale.englishName() + " (" + locale.nativeName()
-                    + ", " + locale.code() + ") by default for all user-facing output."
-                    + " If the user explicitly writes in another language, follow the user's message language.";
+                    + ", " + locale.code() + ") by default for all user-facing output.";
             int at = systemText.indexOf(englishRule);
             if (at >= 0) {
                 systemText.replace(at, at + englishRule.length(), localizedRule);
@@ -2499,7 +2499,7 @@ public class ContextAssemblerService {
 - VIOLATION OF THIS RULE WILL BREAK THE SYSTEM.
 
 ## Language
-- ENGLISH ONLY for all user-facing output.
+- Reply in ENGLISH by default for all user-facing output. If the user explicitly writes in another language, follow the user's message language.
 - Text written INTO a document follows that document's own language, script and terminology. This rule governs chat output only.
 
 ## Chitchat / Simple Q&A
