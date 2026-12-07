@@ -444,6 +444,8 @@ public class AgentOrchestrator {
          */
         volatile boolean opinionCompletionCheckDone;
         final java.util.List<String> opinionInstructions = new java.util.concurrent.CopyOnWriteArrayList<>();
+        /** Mid-run interjections only (not the task, not answers to the AI's own questions): the steer learner's input. */
+        final java.util.List<String> steerInstructions = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile Long opinionTargetFileId;
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
@@ -1309,6 +1311,7 @@ public class AgentOrchestrator {
             }
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
             guard.opinionInstructions.add(input.getMessage());
+            guard.steerInstructions.add(input.getMessage());
         }
         return true;
     }
@@ -2468,6 +2471,7 @@ public class AgentOrchestrator {
         json.put("llmRounds", guard.llmRounds);
         json.put("promptTokensRecorded", guard.promptTokensRecorded);
         json.set("opinionInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.opinionInstructions));
+        json.set("steerInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.steerInstructions));
         json.set("clarificationSkillIds", SKILL_UPDATE_MAPPER.valueToTree(guard.clarificationSkillIds));
         json.set("expandedToolCategories", SKILL_UPDATE_MAPPER.valueToTree(guard.expandedToolCategories));
         json.set("unusableTools", SKILL_UPDATE_MAPPER.valueToTree(guard.unusableTools));
@@ -2510,6 +2514,7 @@ public class AgentOrchestrator {
         guard.clarificationSkillIds = new java.util.ArrayList<>();
         guard.unusableTools = new java.util.HashSet<>();
         json.path("opinionInstructions").forEach(value -> guard.opinionInstructions.add(value.asText()));
+        json.path("steerInstructions").forEach(value -> guard.steerInstructions.add(value.asText()));
         json.path("clarificationSkillIds").forEach(value -> guard.clarificationSkillIds.add(value.asText()));
         json.path("expandedToolCategories").forEach(value -> guard.expandedToolCategories.add(value.asText()));
         json.path("unusableTools").forEach(value -> guard.unusableTools.add(value.asText()));
@@ -5015,6 +5020,16 @@ public class AgentOrchestrator {
         }
     }
 
+    /**
+     * What the steer learner may learn from: mid-run interjections only. Everything after the first
+     * opinion instruction is not enough: in a clarification continuation that is the lawyer's
+     * {@code <ask_user_answer>} to the AI's own question, which became a junk "Domain Rule" in
+     * project memory (patrol 20261203-0650).
+     */
+    static java.util.List<String> steersForEvolution(RunGuard guard) {
+        return java.util.List.copyOf(guard.steerInstructions);
+    }
+
     private void emitTurnEvolutionIfApplicable(
             RunGuard guard,
             String conversationId,
@@ -5031,9 +5046,7 @@ public class AgentOrchestrator {
             } catch (NumberFormatException ignored) {
             }
             String initialInstruction = guard.opinionInstructions.isEmpty() ? "" : guard.opinionInstructions.get(0);
-            java.util.List<String> steered = guard.opinionInstructions.size() > 1
-                    ? guard.opinionInstructions.subList(1, guard.opinionInstructions.size())
-                    : java.util.List.of();
+            java.util.List<String> steered = steersForEvolution(guard);
             var evolved = evoSvc.evaluateTurnEvolution(
                     conversationId,
                     userId,
