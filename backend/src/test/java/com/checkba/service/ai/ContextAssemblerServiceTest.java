@@ -117,6 +117,50 @@ class ContextAssemblerServiceTest {
         assertTrue(userHistory.contains("参考短讯，为活动写稿"));
     }
 
+    /**
+     * dev-board#1975 / #1981 root cause: a stored assistant row holds the whole streamed turn,
+     * including the orchestrator's {@code <process><tool_code>…</tool_code><tool_output …>…</tool_output></process>}
+     * markup. Replayed verbatim as assistant text, a long chat teaches the model to write tool calls
+     * and their results itself. History must reach the model without that markup.
+     */
+    @Test
+    void longChatHistoryNeverReplaysToolTrajectoriesAsAssistantText() {
+        var rows = new java.util.ArrayList<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>();
+        long id = 100;
+        for (int turn = 0; turn < 12; turn++) {
+            rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id++, "USER", "Question " + turn, 0L));
+            rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id++, "ASSISTANT",
+                    "<process name=\"Read document\"><tool_code>doc_read(path=\"contract.docx\")</tool_code>"
+                            + "<tool_output status=\"SUCCESS\">Clause 7: the term is 12 months</tool_output></process>\n"
+                            + "<process name=\"Add task\"><tool_code>task_create(title=\"Renewal\", dueDate=\"2027-03-01\")</tool_code>"
+                            + "<tool_output status=\"FAILED\">Error: no schedule</tool_output></process>\n"
+                            + "Answer " + turn + ": the term is 12 months.", 0L));
+        }
+        // a turn cut off mid-call: the closing tags never made it to storage
+        rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id++, "USER", "Last question", 0L));
+        rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id, "ASSISTANT",
+                "Checking.\n<process name=\"Search\"><tool_code>law_search(query=\"term\")", 0L));
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(rows);
+
+        var messages = assembler.assemble("conv-1", "run-1", "And the notice period?", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null);
+        var replies = messages.stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text())
+                .toList();
+        assertEquals(13, replies.size(), "every assistant turn is still replayed");
+        for (String reply : replies) {
+            assertFalse(reply.contains("<tool_code") || reply.contains("<tool_output") || reply.contains("<process"),
+                    "no tool-call markup in replayed assistant text: " + reply);
+            assertFalse(reply.contains("doc_read(path="), "no call syntax to imitate: " + reply);
+        }
+        assertTrue(replies.get(0).contains("Answer 0: the term is 12 months."), replies.get(0));
+        assertTrue(replies.get(0).contains("doc_read (SUCCESS)") && replies.get(0).contains("task_create (FAILED)"),
+                "the model still learns which tools ran and how they ended: " + replies.get(0));
+        assertTrue(replies.get(12).contains("Checking.") && replies.get(12).contains("law_search (no result recorded)"),
+                replies.get(12));
+    }
+
     @Test
     void continuationRestoresVerbatimTaskAndAttachmentScopeAfterCompression() {
         String task = "Use the template, write the new event brief, preserve all dates.";

@@ -52,7 +52,7 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 
 ## 模型自写的工具结果不放行（dev-board#1975 / #1981）
 
-长对话里默认 Qwen 路由会照着历史里的工具轨迹，把调用连同**编出来的** `<tool_output status="SUCCESS">` 和据此写的 `<final>` 一口气写成正文；XML 兜底随后才真去执行。此前编的成功（「已插入图片」「只有 1 项未完成」）先流给了用户，又留在上下文里污染下一轮的真实回答。`ModelAuthoredResultFilter`：模型正文里的 `<tool_output>` 一律丢弃（真实结果只由编排器 `sendTextDelta` 发，从不经模型 token）；本轮出现过 `<tool_code>` 之后的 `<final>` 丢弃（协议要求写完调用就停，此时的回答必然先于结果）。`AgentStreamHandler.onNext` 逐 token 过滤聊天流与断线快照（编辑器流照旧吃原始 token、本来就藏这些标签），`AgentOrchestrator` 的 XML 分支在解析前把同样剥离后的文本换进消息栈并落库（剥完没有调用时不替换，免 `<code>` 误判把正常回答剥空）。回归 `ModelAuthoredResultFilterTest`（任意切分结果一致）、`AgentOrchestratorFabricatedToolOutputTest`。根因（历史回放把工具轨迹作为 assistant 文本喂回，长对话里模型由原生调用退化为文字调用）未改，见 PR 说明。
+长对话里默认 Qwen 路由会照着历史里的工具轨迹，把调用连同**编出来的** `<tool_output status="SUCCESS">` 和据此写的 `<final>` 一口气写成正文；XML 兜底随后才真去执行。此前编的成功（「已插入图片」「只有 1 项未完成」）先流给了用户，又留在上下文里污染下一轮的真实回答。`ModelAuthoredResultFilter`：模型正文里的 `<tool_output>` 一律丢弃（真实结果只由编排器 `sendTextDelta` 发，从不经模型 token）；本轮出现过 `<tool_code>` 之后的 `<final>` 丢弃（协议要求写完调用就停，此时的回答必然先于结果）。`AgentStreamHandler.onNext` 逐 token 过滤聊天流与断线快照（编辑器流照旧吃原始 token、本来就藏这些标签），`AgentOrchestrator` 的 XML 分支在解析前把同样剥离后的文本换进消息栈并落库（剥完没有调用时不替换，免 `<code>` 误判把正常回答剥空）。回归 `ModelAuthoredResultFilterTest`（任意切分结果一致）、`AgentOrchestratorFabricatedToolOutputTest`。根因（历史回放把工具轨迹作为 assistant 文本喂回，长对话里模型由原生调用退化为文字调用）已在回放侧处理：`HistoryReplayShape.forModel`（`ContextAssemblerService` 组装历史 assistant 行时调用）删掉 `<process>`/`<tool_code>`/`<tool_output>` 标记（含未闭合的截断块），只保留正文，末尾补一行「[Tools run in this earlier reply: doc_read (SUCCESS), …]」，不留调用语法也不留结果正文（文档可能已改，需要时重新调工具）；落库内容与前端历史显示不变。执行日志 + 流快照（暂停/插话保存）里同一调用出现两次时只记一次。回归 `ContextAssemblerServiceTest.longChatHistoryNeverReplaysToolTrajectoriesAsAssistantText`、`HistoryReplayShapeTest`；真实模型确认待夜间评测。
 
 ## XML 批次里读取之后的写入推迟（dev-board#1982）
 

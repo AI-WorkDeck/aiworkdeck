@@ -1218,7 +1218,7 @@ public class ContextAssemblerService {
                 historyMessages.add(historicalUser);
                 if (continuing && !isContinuationPrompt(entity.content())) continuationTask = historicalUser;
             } else if ("ASSISTANT".equalsIgnoreCase(entity.role())) {
-                historyMessages.add(dev.langchain4j.data.message.AiMessage.from(content));
+                historyMessages.add(dev.langchain4j.data.message.AiMessage.from(HistoryReplayShape.forModel(content)));
             }
         }
         
