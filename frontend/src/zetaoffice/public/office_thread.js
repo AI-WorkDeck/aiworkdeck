@@ -3117,14 +3117,29 @@ function locatePageIndex(page, out) {
 // （office-tier1 实测：插页后立即移页原地不动，等 1.5s 再移就成）。没挪到位时让出事件循环再试，
 // 最多约 1.5s；仍失败才如实报错。
 //
-// 另一种静默失效（office-tier1 实测）：宿主把菜单栏、状态栏、工具栏三样**同时**藏掉后，
-// .uno:MovePage* 派发一律不生效（任两样藏掉都正常）；把状态栏显示一下再藏回去即恢复，且之后一直正常。
-// 所以第一次没挪动时先做这一步（每份文档至多一次、状态栏一闪），再按上面的节奏重试。
+// 另一种静默失效（office-tier1 实测）：宿主把菜单栏、状态栏、工具栏三样**同时**藏掉后
+// （set_chrome 此时把整个 LayoutManager 设为不可见），.uno:MovePage* 派发一律不生效。
+//
+// 旧做法（把状态栏显示一下再藏回去）靠的其实是 set_chrome 的副作用：显示任一项会
+// lm.setVisible(true)，藏回状态栏却不会再 setVisible(false)——LayoutManager 从此一直可见，
+// 宿主靠它藏住的原生「幻灯片」窗格和属性侧栏就整片露出来，且关掉弹层也不消失
+// （巡检 20261206-0330，dev-board#2023）。现在只在重试移页期间打开 LayoutManager（不靠状态栏副作用），重试结束——无论成败——立即藏回。
+function showHiddenLayout() {
+  let lm = null;
+  try { lm = ctrl.getFrame().getPropertyValue('LayoutManager'); } catch (e) { return null; }
+  try { if (!lm || lm.isVisible()) return null; lm.setVisible(true); return lm; } catch (e) { return null; }
+}
 async function slideMoveRetry(page, from, to, toIndex) {
+  const shownLayout = showHiddenLayout();
+  try {
+    return await slideMoveRetryInner(page, from, to, toIndex);
+  } finally {
+    if (shownLayout) { try { shownLayout.setVisible(false); } catch (e) {} }
+  }
+}
+async function slideMoveRetryInner(page, from, to, toIndex) {
   let finalIndex = -1;
   try {
-    const shown = EXEC.set_chrome({ statusbar: true });
-    if (shown && shown.applied && shown.applied.statusbar === true) EXEC.set_chrome({ statusbar: false });
     finalIndex = movePageTo(page, toIndex);
     if (finalIndex === toIndex) {
       return { success: true, from: from + 1, to: to, slides: slidePageListBrief(), note: '页码已重排，后续操作以 slides 里的新页码为准' };
