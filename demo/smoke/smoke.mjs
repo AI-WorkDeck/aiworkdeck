@@ -60,7 +60,13 @@ async function openFile(name) {
 const openReview = async () => {
   // each open document keeps its own toolbar in the DOM: only the visible one counts
   await page.getByText('Review', { exact: true }).locator('visible=true').first().click({ timeout: 120000 })
-  await page.locator('.rp:visible').first().waitFor({ timeout: 30000 })
+  // a narrow Writer toolbar folds the review tools into a "Review" dropdown (dev-board#1973):
+  // the panel is then its "Review panel" item; a wide toolbar opens the panel directly
+  const panel = page.locator('.rp:visible').first()
+  const item = page.getByText('Review panel', { exact: true }).locator('visible=true').first()
+  await panel.or(item).first().waitFor({ timeout: 30000 })
+  if (await item.isVisible()) await item.click()
+  await panel.waitFor({ timeout: 30000 })
 }
 
 let projectId
