@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "請求価格: ベンダーの米ドル表示価格 × アカウント請求倍率 {rate}",
   "modelPriceChargedSplitCny": "請求価格 = ベンダーの米ドル表示価格 × 為替レート {rate} × プラットフォーム倍率 {margin}",
   "modelPriceChargedSplitUsd": "請求価格 = ベンダーの米ドル表示価格 × プラットフォーム倍率 {margin}",
+  "modelPriceChargedSplitCnyList": "請求価格 = ベンダーの人民元表示価格 × プラットフォーム倍率 {margin}",
   "modelPriceWithMeta": "{main}［{meta}］",
   "modelPriceMetaSep": "・",
   "modelPriceSourceLive": "リアルタイムレート",

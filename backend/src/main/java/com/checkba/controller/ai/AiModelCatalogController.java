@@ -169,6 +169,9 @@ public class AiModelCatalogController {
         if (domestic) {
             display.put("currency", "CNY"); display.put("basis", "charged"); display.put("factor", factor);
             display.put("exchangeRate", 1); display.put("marginMultiplier", factor);
+            // dev-board#2027: the vendor prices are already CNY; the footnote must not read "USD list × rate 1.00".
+            // exchangeRate stays 1 for older desktops that read it.
+            display.put("listCurrency", "CNY");
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("provider", catalog.provider()); body.put("networkRegion", "GLOBAL");

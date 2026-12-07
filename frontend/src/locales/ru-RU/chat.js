@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Начисляемая цена: базовая цена поставщика в USD × множитель биллинга аккаунта {rate}",
   "modelPriceChargedSplitCny": "Начисляемая цена = базовая цена поставщика в USD × валютный курс {rate} × платформенный множитель {margin}",
   "modelPriceChargedSplitUsd": "Начисляемая цена = базовая цена поставщика в USD × платформенный множитель {margin}",
+  "modelPriceChargedSplitCnyList": "Начисляемая цена = базовая цена поставщика в CNY × платформенный множитель {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "текущий курс",

@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Prix facturé : tarif catalogue USD du fournisseur × coefficient de facturation du compte {rate}",
   "modelPriceChargedSplitCny": "Prix facturé = tarif catalogue USD du fournisseur × taux de change {rate} × coefficient de plateforme {margin}",
   "modelPriceChargedSplitUsd": "Prix facturé = tarif catalogue USD du fournisseur × coefficient de plateforme {margin}",
+  "modelPriceChargedSplitCnyList": "Prix facturé = tarif catalogue CNY du fournisseur × coefficient de plateforme {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "taux en direct",

@@ -169,6 +169,7 @@ export default {
   modelPriceChargedUsd: '实付价：厂商美元标价 × 账户扣费系数 {rate}',
   modelPriceChargedSplitCny: '实付价 = 厂商美元标价 × 汇率 {rate} × 平台系数 {margin}',
   modelPriceChargedSplitUsd: '实付价 = 厂商美元标价 × 平台系数 {margin}',
+  modelPriceChargedSplitCnyList: '实付价 = 厂商人民币标价 × 平台系数 {margin}',
   modelPriceWithMeta: '{main}（{meta}）',
   modelPriceMetaSep: '，',
   modelPriceSourceLive: '即时汇率',

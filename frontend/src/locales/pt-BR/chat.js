@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Preço cobrado: preço de tabela em USD do fornecedor × multiplicador de cobrança da conta {rate}",
   "modelPriceChargedSplitCny": "Preço cobrado = preço de tabela em USD do fornecedor × taxa de câmbio {rate} × multiplicador da plataforma {margin}",
   "modelPriceChargedSplitUsd": "Preço cobrado = preço de tabela em USD do fornecedor × multiplicador da plataforma {margin}",
+  "modelPriceChargedSplitCnyList": "Preço cobrado = preço de tabela em CNY do fornecedor × multiplicador da plataforma {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "câmbio em tempo real",

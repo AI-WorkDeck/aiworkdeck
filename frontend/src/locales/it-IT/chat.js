@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Prezzo addebitato: prezzo di listino USD del fornitore × moltiplicatore di addebito dell'account {rate}",
   "modelPriceChargedSplitCny": "Prezzo addebitato = prezzo di listino USD del fornitore × tasso di cambio {rate} × moltiplicatore piattaforma {margin}",
   "modelPriceChargedSplitUsd": "Prezzo addebitato = prezzo di listino USD del fornitore × moltiplicatore piattaforma {margin}",
+  "modelPriceChargedSplitCnyList": "Prezzo addebitato = prezzo di listino CNY del fornitore × moltiplicatore piattaforma {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "tasso in tempo reale",

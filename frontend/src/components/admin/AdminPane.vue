@@ -1120,6 +1120,7 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import { getInitial } from '@/utils/textInitial.js'
+import { usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -2964,11 +2965,6 @@ export default {
     async onSignOut() {
       await signOut()
     },
-    // 金额一律两位小数，缺值显示 $0.00 而不是 NaN
-    formatUsd(v) {
-      const n = Number(v)
-      return '$' + (Number.isFinite(n) ? n : 0).toFixed(2)
-    },
     // 费用口径标注（Spec §3：本地估算与平台结算两套数字必须分得开）
     usageSourceLabel(row) {
       const src = row && row.costSource
@@ -2978,14 +2974,11 @@ export default {
     },
     // 平台通道在对账完成前 cost 为 null——显示「待结算」，
     // 绝不能拿 $0.00 顶替，那会让用户以为这次调用不花钱
+    // 有站点币种实扣额（国内站 ¥）就按它显示，否则美元；估算值带约等号（dev-board#2027，usageCostLabel）
     usageCostText(row) {
-      const cost = row && row.cost
-      if (cost === null || cost === undefined || cost === '') {
-        return row && row.costSource === 'platform' ? this.$t('admin.pendingSettlement') : '—'
-      }
-      // 估算值加约等号，避免和真实账单混淆
-      const prefix = row && row.costSource === 'estimate' ? '≈' : ''
-      return prefix + this.formatUsd(cost)
+      const label = usageCostLabel(row)
+      if (label !== null) return label
+      return row && row.costSource === 'platform' ? this.$t('admin.pendingSettlement') : '—'
     },
     // 后端 LocalDateTime 序列化成 "2026-08-05T12:34:56"，只取到分钟。
     // 刻意不过 Date 解析：无时区后缀的串在不同实现下会被当本地/UTC，反而错位。

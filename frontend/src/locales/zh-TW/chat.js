@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "實付價：廠商美元標價 × 帳戶扣費係數 {rate}",
   "modelPriceChargedSplitCny": "實付價 = 廠商美元標價 × 匯率 {rate} × 平台係數 {margin}",
   "modelPriceChargedSplitUsd": "實付價 = 廠商美元標價 × 平台係數 {margin}",
+  "modelPriceChargedSplitCnyList": "實付價 = 廠商人民幣標價 × 平台係數 {margin}",
   "modelPriceWithMeta": "{main}（{meta}）",
   "modelPriceMetaSep": "，",
   "modelPriceSourceLive": "即時匯率",

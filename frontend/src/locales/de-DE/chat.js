@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Berechneter Preis: USD-Listenpreis des Anbieters × Kontoabrechnungsfaktor {rate}",
   "modelPriceChargedSplitCny": "Berechneter Preis = USD-Listenpreis des Anbieters × Wechselkurs {rate} × Plattformfaktor {margin}",
   "modelPriceChargedSplitUsd": "Berechneter Preis = USD-Listenpreis des Anbieters × Plattformfaktor {margin}",
+  "modelPriceChargedSplitCnyList": "Berechneter Preis = CNY-Listenpreis des Anbieters × Plattformfaktor {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "Echtzeitkurs",

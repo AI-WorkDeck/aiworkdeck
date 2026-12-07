@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "السعر المُحتسب: سعر القائمة بالدولار من المورد × معامل فوترة الحساب {rate}",
   "modelPriceChargedSplitCny": "السعر المُحتسب = سعر القائمة بالدولار من المورد × سعر الصرف {rate} × معامل المنصة {margin}",
   "modelPriceChargedSplitUsd": "السعر المُحتسب = سعر القائمة بالدولار من المورد × معامل المنصة {margin}",
+  "modelPriceChargedSplitCnyList": "السعر المُحتسب = سعر القائمة باليوان من المورد × معامل المنصة {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": "، ",
   "modelPriceSourceLive": "سعر مباشر",
