@@ -528,10 +528,15 @@ public class FileController {
             // 磁盘上一新一旧两份，改名那份停在旧内容。这里一律 409，由编辑器提示「已被移动或改名」
             // 并保留未保存的改动；对账把这一行改指到新路径之后，重试就会落到新文件上。
             // 不带参数的上传（新建文件先建行再传第一笔字节、录音分片）照旧，不受影响。
+            // dev-board#2021: a row in the Recycle Bin takes no writes at all, with or without mustExist
+            // (the plain-text/Markdown editor never sends it and kept autosaving into binned files).
+            if (Boolean.TRUE.equals(projectFileOpt.get().getIsDeleted())) {
+                var binned = com.checkba.service.ProjectFileContentService.inRecycleBin();
+                return ResponseEntity.status(409).body(Map.of("code", -1, "reason", binned.reason(), "message", binned.getMessage()));
+            }
             if ("1".equals(request.getParameter("mustExist")) && (offset == null || offset == 0)) {
                 ProjectFile target = projectFileOpt.get();
-                boolean gone = Boolean.TRUE.equals(target.getIsDeleted())
-                        || (StringUtils.hasText(target.getFilePath()) && !getStorageService().exists(target.getFilePath()));
+                boolean gone = StringUtils.hasText(target.getFilePath()) && !getStorageService().exists(target.getFilePath());
                 if (gone) {
                     log.warn("拒绝保存到已不存在的路径（外部改名/移动/删除）: fileId={}, path={}", fileId, target.getFilePath());
                     return ResponseEntity.status(409).body(Map.of("code", -1, "reason", "FILE_MOVED",

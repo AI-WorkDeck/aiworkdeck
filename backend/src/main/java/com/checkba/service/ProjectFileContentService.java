@@ -203,8 +203,7 @@ public class ProjectFileContentService {
             throw new ContentWriteException(400, null, storageResolver.projectSizeLimitMessage());
         }
         if (mustExist && (offset == null || offset == 0)
-                && (Boolean.TRUE.equals(file.getIsDeleted())
-                || (StringUtils.hasText(file.getFilePath()) && !storage().exists(file.getFilePath())))) {
+                && StringUtils.hasText(file.getFilePath()) && !storage().exists(file.getFilePath())) {
             throw new ContentWriteException(409, "FILE_MOVED", LangText.of(
                     "文件已被移动、改名或删除，本次改动尚未保存",
                     "The file was moved, renamed or deleted; your changes have not been saved"));
@@ -219,7 +218,15 @@ public class ProjectFileContentService {
                 || !members.hasWritePermission(projectId, actor) || access.isClient(projectId, actor)) {
             throw new ContentWriteException(403, null, LangText.of("无权上传到该文件", "You do not have permission to upload to this file"));
         }
+        // dev-board#2021: a tab left open on a file that went to the Recycle Bin kept autosaving into it
+        // (the plain-text editor never sends mustExist). Binned rows take no writes from any path.
+        if (Boolean.TRUE.equals(file.getIsDeleted())) throw inRecycleBin();
         return file;
+    }
+
+    public static ContentWriteException inRecycleBin() {
+        return new ContentWriteException(409, "FILE_IN_RECYCLE_BIN", LangText.of(
+                "文件已移入回收站，本次改动尚未保存", "The file is in the Recycle Bin; your changes have not been saved"));
     }
 
     private UploadResult publishUpload(ProjectFile file, String path, Path staged, Long offset, String totalSize) {

@@ -120,6 +120,32 @@ class ProjectFileContentJpaTest {
         });
     }
 
+    /** dev-board#2021: binned while the save was in flight; the plain-text editor sends no mustExist. */
+    @Test void fileMovedToRecycleBinWhileReceivingIsNotWrittenEvenWithoutMustExist() throws Exception {
+        withOsiv(() -> {
+            preflight(actor.getId());
+            byte[] bytes = "new content".getBytes(StandardCharsets.UTF_8);
+            var input = new java.io.InputStream() {
+                private final ByteArrayInputStream source = new ByteArrayInputStream(bytes);
+                private boolean binned;
+                private void binOnce() {
+                    if (binned) return;
+                    binned = true;
+                    inOtherTransaction(() -> {
+                        ProjectFile current = files.findById(file.getId()).orElseThrow();
+                        current.setIsDeleted(true); files.saveAndFlush(current);
+                    });
+                }
+                public int read() { binOnce(); return source.read(); }
+                public int read(byte[] target, int offset, int length) { binOnce(); return source.read(target, offset, length); }
+            };
+            var failure = assertThrows(ProjectFileContentService.ContentWriteException.class,
+                    () -> content.upload(file.getId(), project.getId(), actor.getId(), input, bytes.length, null, false, null));
+            assertEquals(409, failure.status()); assertEquals("FILE_IN_RECYCLE_BIN", failure.reason());
+            assertEquals("old", Files.readString(original));
+        });
+    }
+
     @Test void membershipRevokedWhileReceivingIsDeniedDespiteCachedRole() throws Exception {
         withOsiv(() -> {
             preflight(actor.getId());

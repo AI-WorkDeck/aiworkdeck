@@ -240,7 +240,8 @@ class LocalCoreStoreTest {
         try (Connection c = database.getConnection()) {
             assertCode("FILE_NOT_FOUND", () -> store.fileTargetForRead(c, 101, 2001));
             execute("UPDATE project_file SET is_deleted=TRUE WHERE id=1001");
-            assertCode("FILE_NOT_FOUND", () -> store.fileTargetForWrite(c, 101, 1001));
+            assertCode("FILE_IN_RECYCLE_BIN", () -> store.fileTargetForWrite(c, 101, 1001));
+            assertCode("FILE_NOT_FOUND", () -> store.fileTargetForRead(c, 101, 1001));
             execute("DELETE FROM app_users WHERE id=11");
             assertCode("IDENTITY_SELECTION_REQUIRED", () -> store.fileTargetForRead(c, 101, 1002));
         }
