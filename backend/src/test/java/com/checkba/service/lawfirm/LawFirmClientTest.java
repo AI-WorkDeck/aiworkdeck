@@ -351,6 +351,51 @@ class LawFirmClientTest {
     }
 
     @Test
+    @DisplayName("dev-board#1924 余项：已有立案记录的项目，概览里另填的客户/对方也参与利冲，且沿用该记录的在办/结案口径")
+    void conflictCheckReadsOverviewPartiesOfProjectsThatHaveAnIntakeRecord() {
+        Project p = new Project();
+        p.setName("合成已立案争议");
+        p.setProjectType("GENERAL");
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
+        p.setUserId(partner.getId());
+        p = projects.saveAndFlush(p);
+        LawFirmMatterIntake record = legacyIntake("LF-OV-1", "合成记录甲有限公司", "", "合成记录乙有限公司", "APPROVED_FILED", partner.getId());
+        record.setProjectId(p.getId());
+        intakes.saveAndFlush(record);
+        // 立案后律师在项目概览里补了实际当事人（与立案记录不同）
+        profile(p.getId(), "client", "Fictional Overview Holdings Ltd.");
+        profile(p.getId(), "counterparty", "合成概览对方有限公司");
+
+        Map<String, Object> against = run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成新委托人有限公司", "counterpartyName", "Fictional Overview Holdings Ltd."));
+        assertEquals("YELLOW", against.get("riskLevel"));
+        assertEquals("Y1_EXISTING_CLIENT_OTHER_MATTER", against.get("primaryRuleCode"));
+        LawFirmConflictEngine.ConflictHit hit = ((List<LawFirmConflictEngine.ConflictHit>) against.get("hits")).get(0);
+        assertEquals("Fictional Overview Holdings Ltd.", hit.getMatchedPartyName());
+        assertEquals(p.getId(), hit.getMatchedProjectId());
+
+        Map<String, Object> reversed = run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成概览对方有限公司", "counterpartyName", "Fictional Overview Holdings Ltd."));
+        assertEquals("RED", reversed.get("riskLevel"));
+        assertEquals("R1_DIRECT_ADVERSARY", reversed.get("primaryRuleCode"));
+
+        // 立案记录里的当事人照旧命中
+        assertEquals("YELLOW", run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成新委托人有限公司", "counterpartyName", "合成记录甲有限公司")).get("riskLevel"));
+
+        // 已结案：概览当事人按历史客户口径（Y2），不当成在办
+        record.setStatus("CLOSED");
+        intakes.saveAndFlush(record);
+        Map<String, Object> closed = run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成新委托人有限公司", "counterpartyName", "Fictional Overview Holdings Ltd."));
+        assertEquals("Y2_HISTORICAL_CLIENT_ADVERSARY", closed.get("primaryRuleCode"));
+
+        assertEquals("GREEN", run(partner.getId(), "conflictPreview", Map.of(
+                "clientName", "合成无关甲有限公司", "counterpartyName", "合成无关乙有限公司")).get("riskLevel"));
+    }
+
+    @Test
     @DisplayName("最近往来取真实信号：工作记录、项目群消息、会议日程、手动登记，取最新并标来源")
     void lastInteractionFromRealSignals() {
         Project p = new Project();
