@@ -1,11 +1,15 @@
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# 真实模型 A/B 矩阵（scripts/eval/model-matrix.mjs），只手动触发。
+# 真实模型 A/B 矩阵（scripts/eval/model-matrix.mjs）：手动触发 + 每晚一次（owner 2026-12-07 批准）。
 # 目的：国内开发机访问不到 OpenRouter 上 Google/Anthropic/OpenAI 的模型（403 地域），intl 档位只能在 GitHub 美国 runner 上跑。
-# 会产生真实模型费用（intl cheap 门禁约 12 美元），所以绝不挂在 pull_request / push 上。
+# 会产生真实模型费用（手动 intl cheap 门禁每句 3 次约 16 美元），所以绝不挂在 pull_request / push 上。
+# 每晚：cn + intl 两档 cheap，before = 最新正式版 tag、after = master，每句 1 次；master 自上次成功的夜跑以来没变就跳过。
+# 按 2026-11-11 实测单价估算每晚约 6 美元（intl ≈ 5.3，cn ≈ 0.4）。
 name: Model matrix
 on:
+  schedule:
+    - cron: '0 18 * * *' # 02:00 Beijing
   workflow_dispatch:
     inputs:
       profile:
@@ -40,12 +44,17 @@ on:
         default: ''
 permissions:
   contents: read
+  actions: read # nightly: look up the last successful scheduled run to skip an unchanged master
 concurrency:
   group: model-matrix
   cancel-in-progress: false
 jobs:
   matrix:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(github.event_name == 'schedule' && '["cn","intl"]' || format('["{0}"]', inputs.profile)) }}
     timeout-minutes: 150
     env:
       # 与 desktop-build.yml 相同的自建 zh-CN LOWA 引擎（脚本在缓存缺失时经 fetch-lowa-assets.js 拉取）
@@ -69,8 +78,20 @@ jobs:
         env:
           BEFORE: ${{ inputs.before }}
           AFTER: ${{ inputs.after }}
+          NIGHTLY: ${{ github.event_name == 'schedule' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ "$NIGHTLY" = true ]; then
+            # before = 最新正式版 tag（不含 -rc 等预发布），after = master
+            BEFORE=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+            AFTER=master
+            last=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-matrix.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            if [ "$last" = "$(git rev-parse origin/master)" ]; then
+              echo "master unchanged since the last successful nightly run ($last): skipping, no model spend."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           resolve() {
             if git rev-parse --verify --quiet "origin/$1^{commit}" >/dev/null; then git rev-parse "origin/$1^{commit}"
             else git rev-parse --verify "$1^{commit}"; fi
@@ -78,6 +99,7 @@ jobs:
           echo "before=$(resolve "$BEFORE")" >> "$GITHUB_OUTPUT"
           echo "after=$(resolve "$AFTER")" >> "$GITHUB_OUTPUT"
       - name: Install PostgreSQL 17 (temp clusters are created by the script)
+        if: steps.refs.outputs.skip != 'true'
         run: |
           set -euo pipefail
           sudo apt-get update -q
@@ -88,6 +110,7 @@ jobs:
           sudo systemctl stop postgresql || true
           /usr/lib/postgresql/17/bin/initdb --version
       - name: Cache LOWA runtime and Playwright wrapper
+        if: steps.refs.outputs.skip != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -95,12 +118,14 @@ jobs:
             ~/.cache/ms-playwright
           key: awd-matrix-${{ runner.os }}-${{ env.LOWA_BASE_URL }}-pw1.65
       - name: Cache npm (frontend of both refs)
+        if: steps.refs.outputs.skip != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.npm
           key: awd-matrix-npm-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
           restore-keys: awd-matrix-npm-${{ runner.os }}-
       - name: Install Playwright Chromium (editor sentences)
+        if: steps.refs.outputs.skip != 'true'
         run: |
           set -euo pipefail
           # 与脚本 loadPlaywright() 同一目录；这里额外装系统依赖（脚本自己只装浏览器）
@@ -109,17 +134,19 @@ jobs:
           npm install --no-audit --no-fund --prefix "$d" playwright@1.65
           npx --prefix "$d" playwright install --with-deps chromium
       - name: Install plugin-api (host SPI, local artifact)
+        if: steps.refs.outputs.skip != 'true'
         run: mvn -B -q -f backend/plugin-api/pom.xml install -DskipTests
       - name: Run model matrix
+        if: steps.refs.outputs.skip != 'true'
         env:
           # 只在这一步注入；脚本只把它传给后端子进程，不打印。
           OPENROUTER_API_KEY: ${{ secrets.EVAL_OPENROUTER_API_KEY }}
-          PROFILE: ${{ inputs.profile }}
-          TIER: ${{ inputs.tier }}
+          PROFILE: ${{ matrix.profile }}
+          TIER: ${{ inputs.tier || 'cheap' }}
           BEFORE_SHA: ${{ steps.refs.outputs.before }}
           AFTER_SHA: ${{ steps.refs.outputs.after }}
           SENTENCES: ${{ inputs.sentences }}
-          RUNS: ${{ inputs.runs }}
+          RUNS: ${{ inputs.runs || '1' }}
           MODELS: ${{ inputs.models }}
         run: |
           set -euo pipefail
@@ -128,16 +155,16 @@ jobs:
           [ -n "$MODELS" ] && args+=(--models "$MODELS")
           node scripts/eval/model-matrix.mjs "${args[@]}"
       - name: Job summary
-        if: always()
+        if: always() && steps.refs.outputs.skip != 'true'
         run: |
           r=$(ls -d scripts/eval/out/*/ 2>/dev/null | sort | tail -1 || true)
           if [ -n "$r" ] && [ -f "$r/report.md" ]; then cat "$r/report.md" >> "$GITHUB_STEP_SUMMARY"
           else echo "未生成 report.md，见步骤日志。" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Upload results
-        if: always()
+        if: always() && steps.refs.outputs.skip != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: model-matrix-${{ inputs.profile }}-${{ inputs.tier }}
+          name: model-matrix-${{ matrix.profile }}-${{ inputs.tier || 'cheap' }}
           path: scripts/eval/out/**
           if-no-files-found: warn
           retention-days: 30

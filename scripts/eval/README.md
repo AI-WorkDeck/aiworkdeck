@@ -141,7 +141,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
 
 ## 在 GitHub 上跑（intl 模型只能在这里跑）
 
-本机对 OpenRouter 的 Google / Anthropic / OpenAI 模型返回 403，所以 intl 档位走 `.github/workflows/model-matrix.yml`（手动触发，GitHub 美国 runner，ubuntu-latest，超时 150 分钟，同时只允许一个矩阵在跑）：
+本机对 OpenRouter 的 Google / Anthropic / OpenAI 模型返回 403，所以 intl 档位走 `.github/workflows/model-matrix.yml`（手动触发 + 每晚一次，GitHub 美国 runner，ubuntu-latest，超时 150 分钟，同时只允许一个矩阵在跑）：
 
 ```bash
 gh workflow run model-matrix.yml -f profile=intl -f after=<分支>
@@ -149,10 +149,11 @@ gh workflow run model-matrix.yml -f profile=intl -f after=<分支>
 ```
 
 - workflow 只能从默认分支触发（新文件合并到 master 之后才可用）；脚本取 master 上的版本，`before/after` 是要对比的 ref（分支/tag/SHA，分支名按 `origin/<名>` 解析）。
-- 密钥为仓库 secret `EVAL_OPENROUTER_API_KEY`，只注入「Run model matrix」一步的环境变量 `OPENROUTER_API_KEY`；脚本结束时会把产物目录里出现的密钥原文替换为 `***` 再上传。权限仅 `contents: read`。
+- 密钥为仓库 secret `EVAL_OPENROUTER_API_KEY`，只注入「Run model matrix」一步的环境变量 `OPENROUTER_API_KEY`；脚本结束时会把产物目录里出现的密钥原文替换为 `***` 再上传。权限 `contents: read` + `actions: read`（夜跑查上一次成功夜跑的 SHA）。
 - 步骤：JDK 21、Node 20、PostgreSQL 17（PGDG apt，脚本在 `/usr/lib/postgresql/17/bin` 找到 `initdb`）、Playwright Chromium（含系统依赖；`~/.cache/awd-matrix`、`~/.cache/ms-playwright` 走 actions/cache）、LOWA 运行时（缓存缺失时按 desktop-build 同一个 `LOWA_BASE_URL` 经 `fetch-lowa-assets.js` 拉取）。
 - 产物：`report.md` 写入作业摘要；`scripts/eval/out/**`（report.md、results.json、backend-*.log）作为 artifact `model-matrix-<profile>-<tier>` 保留 30 天。
-- 费用：intl cheap 门禁（每句 3 次、before+after）约 **$12**，会产生真实模型费用，所以没有任何自动触发。耗时约 1 小时到 1.5 小时。
+- 费用：手动 intl cheap 门禁（每句 3 次、before+after）约 **$16**（2026-11-11 实测外推）。耗时约 1 小时到 1.5 小时。
+- **夜跑**（owner 2026-12-07 批准，北京时间 02:00）：cn + intl 两档 cheap 并行，before = 最新正式版 tag（`vX.Y.Z`，不含预发布），after = master，每句 1 次；master 自上次成功夜跑以来没变就整轮跳过、不花钱。估算每晚约 **$6**（intl ≈ 72 次 × (0.0185 + 0.0547) ≈ $5.3，按 11-11 实测单价；cn ≈ $0.4，按 deepseek-v4-flash / qwen3.7-flash 标价估算，尚无实测）。不挂 pull_request / push；改频率或档位要 owner 再批。
 
 ## 产物
 
