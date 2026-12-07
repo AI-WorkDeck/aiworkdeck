@@ -236,7 +236,7 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt } from '@/utils/editorAuthor.js'
@@ -258,6 +258,7 @@ import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
+import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
 import { createSemanticWritingHost } from '@/composables/semanticWritingHost.js'
 import { createSlidePreviewCache, fingerprint as previewFingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
 import { getSemanticWritingSettings, saveSemanticWritingSettings, createSemanticWritingSuggestion, getSemanticWritingSuggestion, cancelSemanticWritingSuggestion, acceptSemanticWritingSuggestion } from '@/services/api.js'
@@ -1967,6 +1968,7 @@ export default {
       this.writingAssistanceAvailable = false
       this.writingAssistanceOpen = false
       if (!this.ready || this._reloading || this.docLoadFailed || this.docKind !== 'writer' || !this.file?.id || !this.projectId || !this._transportSend) return
+      loadWritingReviewModels(getAiConfig)
       this._writingHost = createWritingAssistanceHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
@@ -1983,7 +1985,7 @@ export default {
           clear: clearWritingCompletions, lookup: lookupWritingSelection, detail: getDocInsightEntity, learnedDetail: getWritingCompletionDetail },
         openSettings: (opts) => { if (this.openSettingsTab) this.openSettingsTab(opts || {}) },
         openLegalReference: this.openLegalReferenceTab ? (reference) => this.openLegalReferenceTab(reference) : null,
-        translate: (key, params) => this.$t(key, params),
+        translate: (key, params) => this.$t(key, { reviewers: writingReviewersText(getAppLanguage()), ...params }),
         language: getAppLanguage(),
         openAccount: () => requireAccount({ reason: 'gateway', force: true }),
         openRecharge: () => requireRecharge(),

@@ -112,6 +112,17 @@ class ChatModelFactoryTest {
         } finally { domestic.stop(0); international.stop(0); }
     }
 
+    /** Patrol 20261202-2010: the autocomplete consent text named Kimi K3 on the China platform, which never uses it. */
+    @Test
+    void autocompleteReviewerNamesFollowTheChannelThatReceivesTheText() {
+        setDbProvider("AWD_CLOUD");
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", mock(PlatformModelCatalog.class));
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        assertEquals(java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash"), factory.automaticWritingReviewModelNames());
+        when(platformAiChannel.isBailian()).thenReturn(false);
+        assertEquals(java.util.List.of("Kimi K3", "Qwen3.8 Max"), factory.automaticWritingReviewModelNames());
+    }
+
     @Test
     void decisionUsesSnapshotProviderEvenIfTheCurrentSiteHasChanged() {
         setDbProvider("AWD_CLOUD");
