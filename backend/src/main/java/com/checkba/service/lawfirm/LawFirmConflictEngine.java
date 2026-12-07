@@ -302,8 +302,15 @@ public class LawFirmConflictEngine {
                         "关联案件主办律师");
                 String exDept = firstNonBlank(ex.getDepartmentName(), "本所业务部");
 
-                boolean clientMatchesExCounter = matchesParty(candClient, candClientCode, ex.getCounterpartyName(), ex.getCounterpartyCreditCode());
-                boolean counterMatchesExClient = matchesParty(candCounter, candCounterCode, ex.getClientName(), ex.getClientCreditCode());
+                // dev-board#1924 余项：立案记录之外，律师常在项目概览里补填（或改填）实际当事人。
+                // 概览当事人与记录当事人同属这件事，沿用记录的在办 / 常年顾问 / 结案口径参与比对。
+                ProjectParties exProfile = ex.getProjectId() == null ? null : projectParties.get(ex.getProjectId());
+                String exClientHit = matchedName(candCounter, candCounterCode, ex.getClientName(), ex.getClientCreditCode(),
+                        exProfile == null ? null : exProfile.client());
+                String exCounterHit = matchedName(candClient, candClientCode, ex.getCounterpartyName(), ex.getCounterpartyCreditCode(),
+                        exProfile == null ? null : exProfile.counterparty());
+                boolean clientMatchesExCounter = exCounterHit != null;
+                boolean counterMatchesExClient = exClientHit != null;
                 boolean isRetainer = "RETAINER".equalsIgnoreCase(ex.getPracticeArea()) || "RETAINER".equalsIgnoreCase(ex.getFeeMode());
                 boolean isHistorical = "CLOSED".equalsIgnoreCase(exStatus);
                 boolean isInFlight = Set.of("CONFLICT_CHECKING", "PENDING_LAWYER_CLEARANCE", "PENDING_COMMITTEE_REVIEW").contains(exStatus);
@@ -319,7 +326,7 @@ public class LawFirmConflictEngine {
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
-                            .matchedPartyName(ex.getClientName() + " / " + ex.getCounterpartyName())
+                            .matchedPartyName(exClientHit + " / " + exCounterHit)
                             .matchedPartyRole("在办委托人及对方当事人双向对抗")
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
@@ -331,7 +338,7 @@ public class LawFirmConflictEngine {
 
                 // R2: 常年法律顾问客户对抗冲突
                 if (!isHistorical && isRetainer && (counterMatchesExClient || clientMatchesExCounter)) {
-                    String matchedParty = counterMatchesExClient ? ex.getClientName() : ex.getCounterpartyName();
+                    String matchedParty = counterMatchesExClient ? exClientHit : exCounterHit;
                     hits.add(ConflictHit.builder()
                             .ruleCode("R2_RETAINER_ADVERSARY")
                             .riskLevel("RED")
@@ -353,7 +360,7 @@ public class LawFirmConflictEngine {
 
                 // Y2: 历史已结案客户对抗冲突
                 if (isHistorical && (counterMatchesExClient || clientMatchesExCounter)) {
-                    String matchedParty = counterMatchesExClient ? ex.getClientName() : ex.getCounterpartyName();
+                    String matchedParty = counterMatchesExClient ? exClientHit : exCounterHit;
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y2_HISTORICAL_CLIENT_ADVERSARY")
                             .riskLevel("YELLOW")
@@ -375,7 +382,7 @@ public class LawFirmConflictEngine {
 
                 // Y4: 在途收案申请交叉冲突
                 if (isInFlight && (counterMatchesExClient || clientMatchesExCounter)) {
-                    String matchedParty = counterMatchesExClient ? ex.getClientName() : ex.getCounterpartyName();
+                    String matchedParty = counterMatchesExClient ? exClientHit : exCounterHit;
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y4_INFLIGHT_INTAKE_OVERLAP")
                             .riskLevel("YELLOW")
@@ -397,7 +404,7 @@ public class LawFirmConflictEngine {
 
                 // Y1: 在办非关联案件现有客户间接冲突
                 if (counterMatchesExClient || clientMatchesExCounter) {
-                    String matchedParty = counterMatchesExClient ? ex.getClientName() : ex.getCounterpartyName();
+                    String matchedParty = counterMatchesExClient ? exClientHit : exCounterHit;
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y1_EXISTING_CLIENT_OTHER_MATTER")
                             .riskLevel("YELLOW")
@@ -691,6 +698,12 @@ public class LawFirmConflictEngine {
             }
         }
         return names;
+    }
+
+    /** 先按记录（名称 + 信用代码）比；不中再比概览里填的（可能一格多方）。返回命中的那个名称，未命中为 null。 */
+    private static String matchedName(String name, String code, String recordName, String recordCode, String profileValue) {
+        if (matchesParty(name, code, recordName, recordCode)) return recordName;
+        return firstMatch(name, code, partyNames(null, profileValue));
     }
 
     private static String firstMatch(String name, String code, List<String> candidates) {
