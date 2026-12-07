@@ -1142,15 +1142,15 @@ class ContextAssemblerServiceTest {
     // zh-CN（本测试类其余全部用例）行为与引入前逐字节一致。
 
     @Test
-    @DisplayName("英文模式：system prompt 为英文，Language 行是 ENGLISH ONLY，不含中文约束字样")
+    @DisplayName("英文模式：system prompt 为英文，Language 行默认英文，不含中文约束字样")
     void englishModeAssemblesEnglishSystemPrompt() {
         when(appLanguageService.isEnglish()).thenReturn(true);
         when(legalTools.read_document("123")).thenReturn("Article 1 Scope of Cooperation...");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("ENGLISH ONLY"), "enforcement 段的 Language 行应为 ENGLISH ONLY");
-        assertFalse(systemText.contains("SIMPLIFIED CHINESE ONLY"), "不应再出现中文版 Language 行");
+        assertTrue(systemText.contains("Reply in ENGLISH by default"), "enforcement 段的 Language 行应默认英文");
+        assertFalse(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "不应再出现中文版 Language 行");
         assertFalse(systemText.contains("Simplified Chinese"), "基底 prompt 不应再要求简体中文输出");
         assertFalse(systemText.contains("简体中文"), "英文模式下不应出现「简体中文」类字样");
         assertTrue(systemText.contains("jurisdiction-neutral"), "应加载英文版基底 system_prompt.en.md");
@@ -1180,14 +1180,14 @@ class ContextAssemblerServiceTest {
     }
 
     @Test
-    @DisplayName("中文模式（默认）：enforcement 的 Language 行保持 SIMPLIFIED CHINESE ONLY")
+    @DisplayName("中文模式（默认）：enforcement 的 Language 行默认简体中文")
     void chineseModeKeepsChineseLanguageRule() {
         when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
 
         String systemText = assembleSystemText(activeDoc());
 
-        assertTrue(systemText.contains("SIMPLIFIED CHINESE ONLY"), "中文模式 Language 行不变");
-        assertFalse(systemText.contains("ENGLISH ONLY"), "中文模式不应出现英文 Language 行");
+        assertTrue(systemText.contains("Reply in SIMPLIFIED CHINESE by default"), "中文模式 Language 行不变");
+        assertFalse(systemText.contains("Reply in ENGLISH by default"), "中文模式不应出现英文 Language 行");
     }
 
     // ==== 历史回放容错：一条空白 content 的历史消息不许掀翻整轮 assemble ====
