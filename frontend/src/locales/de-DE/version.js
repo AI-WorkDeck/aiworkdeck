@@ -56,7 +56,7 @@ export default {
   "enable": "Versionsverlauf einschalten",
   "repoSize": "Verlauf belegt {size}",
   "disable": "Ausschalten und gesamten Verlauf löschen",
-  "disableConfirmContent": "Der gesamte gespeicherte Verlauf für dieses Projekt wird dauerhaft gelöscht. Sie können danach nicht mehr zu einem früheren Zustand zurückkehren, und eine Wiederherstellung ist nicht möglich. Ihre Dateien auf der Festplatte bleiben völlig unberührt. Der Verlauf schaltet sich nicht von selbst wieder ein — Sie können ihn jederzeit manuell wieder aktivieren.",
+  "disableConfirmContent": "Der gesamte gespeicherte Verlauf für dieses Projekt wird dauerhaft gelöscht. Sie können danach nicht mehr zu einem früheren Zustand zurückkehren, und eine Wiederherstellung ist nicht möglich. Ihre Dateien auf der Festplatte bleiben völlig unberührt. Der Verlauf schaltet sich nicht von selbst wieder ein — Sie können ihn jederzeit manuell wieder aktivieren. Kopien in Ihrer Cloud-Sicherung werden ebenfalls gelöscht, sobald dieses Gerät online ist; Kopien in unseren verschlüsselten Server-Sicherungen laufen innerhalb von 28 Tagen ab.",
   "disableConfirmOk": "Gesamten Verlauf löschen",
   "disabled": "Versionsverlauf ist ausgeschaltet und der Verlauf wurde gelöscht",
   "disableFailed": "Ausschalten fehlgeschlagen. Bitte versuchen Sie es später erneut.",

@@ -424,6 +424,34 @@ public class MobileRelayClientService {
         } finally {Files.deleteIfExists(temporary);}
     }
 
+    /**
+     * dev-board#2028: history deleted on this device (history turned off, project deleted) is purged from the
+     * cloud. A failure keeps the marker for the next run and never blocks other uploads: purging is per project,
+     * and if a re-enabled project's new objects get purged along the way, the loop below re-uploads them.
+     */
+    private void purgeDeletedHistory(CatalogSession session) {
+        List<Long> pending;
+        try { pending=versionObjectStore.pendingCloudPurges(); }
+        catch(IOException e) { log.warn("Version history purge list unreadable: {}", e.toString()); return; }
+        for(Long projectId:pending) {
+            try {
+                requireCatalogAccountScope(session.scope());
+                HttpResponse<String> response=catalogExchange(session,"DELETE","/api/mobile/backup/version-objects?deviceId="
+                        +queryValue(deviceId())+"&projectKey="+projectId,null);
+                if(response.statusCode()!=200) {
+                    log.info("Cloud copies of deleted history not purged yet (HTTP {}), will retry: project={}",response.statusCode(),projectId);
+                    continue;
+                }
+                versionObjectStore.clearCloudPurge(projectId);
+                log.info("Cloud copies of deleted history queued for deletion: project={} rows={}",projectId,
+                        mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
+            } catch(IOException|RuntimeException e) {
+                if(e instanceof java.util.concurrent.CancellationException c) throw c;
+                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,e.toString());
+            }
+        }
+    }
+
     /** Independent worker: immutable bytes are uploaded only after affirmative remote consent. */
     void syncVersionObjectBackups() {
         if(!active() || versionObjectStore==null || !versionBackupRunning.compareAndSet(false,true)) return;
@@ -437,6 +465,7 @@ public class MobileRelayClientService {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
             pushDirectory();requireCatalogAccountScope(session.scope());
+            purgeDeletedHistory(session);
             record LocalObject(long projectId,com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref) {}
             List<LocalObject> local=new ArrayList<>();
             for(Project project:projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {

@@ -56,7 +56,7 @@ export default {
   "enable": "Hidupkan Sejarah Versi",
   "repoSize": "Sejarah menggunakan {size}",
   "disable": "Matikan dan padam semua sejarah",
-  "disableConfirmContent": "Semua sejarah tersimpan untuk projek ini akan dipadamkan secara kekal. Anda tidak akan dapat kembali ke keadaan sebelumnya, dan ia tidak dapat dipulihkan. Tiada fail pada cakera anda yang terjejas. Ia tidak akan hidup semula dengan sendirinya — anda sentiasa boleh menghidupkannya semula secara manual.",
+  "disableConfirmContent": "Semua sejarah tersimpan untuk projek ini akan dipadamkan secara kekal. Anda tidak akan dapat kembali ke keadaan sebelumnya, dan ia tidak dapat dipulihkan. Tiada fail pada cakera anda yang terjejas. Ia tidak akan hidup semula dengan sendirinya — anda sentiasa boleh menghidupkannya semula secara manual. Salinan dalam sandaran awan anda turut dipadamkan sebaik sahaja peranti ini dalam talian; salinan dalam sandaran pelayan kami yang disulitkan tamat tempoh dalam 28 hari.",
   "disableConfirmOk": "Padam semua sejarah",
   "disabled": "Sejarah Versi dimatikan dan sejarah telah dipadamkan",
   "disableFailed": "Gagal mematikan. Sila cuba lagi kemudian.",

@@ -56,7 +56,7 @@ export default {
   "enable": "Bật Lịch sử Phiên bản",
   "repoSize": "Lịch sử đang dùng {size}",
   "disable": "Tắt và xóa toàn bộ lịch sử",
-  "disableConfirmContent": "Toàn bộ lịch sử đã lưu của dự án này sẽ bị xóa vĩnh viễn. Bạn sẽ không thể quay lại trạng thái trước đó và không thể khôi phục. Không tệp nào trên ổ đĩa của bạn bị ảnh hưởng. Tính năng này sẽ không tự bật lại — bạn luôn có thể bật lại thủ công.",
+  "disableConfirmContent": "Toàn bộ lịch sử đã lưu của dự án này sẽ bị xóa vĩnh viễn. Bạn sẽ không thể quay lại trạng thái trước đó và không thể khôi phục. Không tệp nào trên ổ đĩa của bạn bị ảnh hưởng. Tính năng này sẽ không tự bật lại — bạn luôn có thể bật lại thủ công. Các bản sao trong bản sao lưu đám mây cũng bị xóa ngay khi thiết bị này trực tuyến; các bản sao trong bản sao lưu máy chủ được mã hóa của chúng tôi sẽ hết hạn trong vòng 28 ngày.",
   "disableConfirmOk": "Xóa toàn bộ lịch sử",
   "disabled": "Lịch sử phiên bản đã tắt và lịch sử đã bị xóa",
   "disableFailed": "Không thể tắt. Vui lòng thử lại sau.",

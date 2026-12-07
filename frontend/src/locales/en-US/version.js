@@ -59,7 +59,7 @@ export default {
   enable: 'Turn On Version History',
   repoSize: 'History uses {size}',
   disable: 'Turn off and delete all history',
-  disableConfirmContent: 'All saved history for this project will be permanently deleted. You will no longer be able to go back to an earlier state, and it cannot be recovered. None of the files on your disk are touched. It will not turn itself on again — you can always turn it back on manually.',
+  disableConfirmContent: 'All saved history for this project will be permanently deleted. You will no longer be able to go back to an earlier state, and it cannot be recovered. None of the files on your disk are touched. It will not turn itself on again — you can always turn it back on manually. Copies in your cloud backup are deleted too, as soon as this device is online; copies in our encrypted server backups expire within 28 days.',
   disableConfirmOk: 'Delete all history',
   disabled: 'Version History is off and the history has been deleted',
   disableFailed: 'Failed to turn off. Please try again later.',

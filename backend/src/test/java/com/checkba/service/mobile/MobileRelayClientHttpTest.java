@@ -1283,6 +1283,44 @@ class MobileRelayClientHttpTest {
         assertThrows(com.checkba.version.VersionException.class,client::requireVersionObjectCloudConsent);
     }
 
+    /**
+     * dev-board#2028: a project whose history was deleted (history turned off, or project deleted) has its
+     * cloud copies purged by the worker. A purge the server can't take yet (older cloud, offline) keeps the
+     * marker for the next run and never blocks other uploads.
+     */
+    @Test
+    void deletedHistoryIsPurgedFromTheCloudAndAFailedPurgeIsRetriedWithoutBlockingUploads() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
+        byte[] bytes={9,8,7};
+        String hash=java.util.HexFormat.of().formatHex(digest(bytes));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.pendingCloudPurges()).thenReturn(List.of(7L));
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash,bytes.length)));
+        List<String> events=java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicInteger purgeStatus=new java.util.concurrent.atomic.AtomicInteger(405);
+        server.createContext("/api/mobile/backup/version-objects", ex->{
+            String q=String.valueOf(ex.getRequestURI().getQuery());
+            if(ex.getRequestMethod().equals("DELETE")) {
+                events.add("DELETE "+q);
+                if(purgeStatus.get()==200) respond(ex,200,"{\"pendingDeletion\":2}");
+                else respond(ex,purgeStatus.get(),"{}");
+            } else {events.add(ex.getRequestMethod()+" "+ex.getRequestURI().getPath());respond(ex,200,"{\"parts\":[],\"complete\":true,\"sha256\":\""+hash+"\",\"size\":3}");}
+        });
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+
+        // older cloud without the endpoint: marker kept, other projects still back up
+        client.syncVersionObjectBackups();
+        assertTrue(events.get(0).startsWith("DELETE ") && events.get(0).contains("projectKey=7") && events.get(0).contains("deviceId="), events.toString());
+        assertTrue(events.stream().anyMatch(e->e.startsWith("GET /api/mobile/backup/version-objects/"+hash)), events.toString());
+        verify(objects,never()).clearCloudPurge(anyLong());
+
+        // the server takes it: marker cleared
+        events.clear();purgeStatus.set(200);
+        client.syncVersionObjectBackups();
+        assertTrue(events.get(0).startsWith("DELETE "), events.toString());
+        verify(objects).clearCloudPurge(7L);
+    }
+
     @Test
     void versionObjectWorkerResumesPartsAndReportsVerifiedCompletion() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));

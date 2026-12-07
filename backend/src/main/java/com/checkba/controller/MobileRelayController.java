@@ -55,6 +55,13 @@ public class MobileRelayController {
         return Map.of("objects",versionObjects.list(requireUser(session),deviceId,projectKey));
     }
 
+    /** dev-board#2028: the desktop deleted this project's history; drop its cloud copies too. */
+    @DeleteMapping("/backup/version-objects")
+    public Map<String,Object> purgeVersionObjects(@RequestHeader(value="X-Session-Id",required=false) String session,
+            @RequestParam String deviceId,@RequestParam String projectKey) {
+        return Map.of("pendingDeletion",versionObjects.purgeProject(requireUser(session),deviceId,projectKey));
+    }
+
     @GetMapping("/backup/version-objects/{sha}")
     public Map<String,Object> versionObjectStatus(@RequestHeader(value="X-Session-Id",required=false) String session,
             @PathVariable String sha,@RequestParam String deviceId,@RequestParam String projectKey,@RequestParam long size) {

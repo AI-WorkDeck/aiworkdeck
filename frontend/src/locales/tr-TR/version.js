@@ -56,7 +56,7 @@ export default {
   "enable": "Sürüm Geçmişini Aç",
   "repoSize": "Geçmiş {size} yer kaplıyor",
   "disable": "Kapat ve tüm geçmişi sil",
-  "disableConfirmContent": "Bu proje için kaydedilmiş tüm geçmiş kalıcı olarak silinecek. Daha önceki bir duruma geri dönemeyeceksiniz ve bu geri alınamaz. Diskinizdeki dosyalara dokunulmaz. Kendi kendine tekrar açılmayacak — istediğiniz zaman manuel olarak tekrar açabilirsiniz.",
+  "disableConfirmContent": "Bu proje için kaydedilmiş tüm geçmiş kalıcı olarak silinecek. Daha önceki bir duruma geri dönemeyeceksiniz ve bu geri alınamaz. Diskinizdeki dosyalara dokunulmaz. Kendi kendine tekrar açılmayacak — istediğiniz zaman manuel olarak tekrar açabilirsiniz. Bulut yedeğinizdeki kopyalar da bu cihaz çevrimiçi olur olmaz silinir; şifreli sunucu yedeklerimizdeki kopyaların süresi 28 gün içinde dolar.",
   "disableConfirmOk": "Tüm geçmişi sil",
   "disabled": "Sürüm Geçmişi kapalı ve geçmiş silinmiş durumda",
   "disableFailed": "Kapatılamadı. Lütfen daha sonra tekrar deneyin.",
