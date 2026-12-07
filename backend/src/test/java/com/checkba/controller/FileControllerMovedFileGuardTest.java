@@ -119,8 +119,28 @@ class FileControllerMovedFileGuardTest {
         ResponseEntity<Map<String, Object>> resp = upload(multipart(true));
 
         assertEquals(409, resp.getStatusCode().value());
-        assertEquals("FILE_MOVED", resp.getBody().get("reason"));
+        assertEquals("FILE_IN_RECYCLE_BIN", resp.getBody().get("reason"));
         verify(storageService, never()).save(any(), any());
+    }
+
+    /**
+     * dev-board#2021：纯文本/Markdown 编辑器保存不带 mustExist。文件进回收站后标签仍开着，
+     * 自动保存照样写进回收站里的文件（还触发索引刷新）。软删的行一律拒写，与是否带参数无关。
+     */
+    @Test
+    void anyUploadToARecycledRowIsRejectedEvenWithoutTheFlag() throws Exception {
+        when(projectFileRepository.findById(16L)).thenReturn(java.util.Optional.of(row(true)));
+        when(projectFileRepository.sumSizeByProjectId(245L)).thenReturn(0L);
+        lenient().when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+        lenient().when(storageService.save(any(), any())).thenReturn(FILE_PATH);
+
+        ResponseEntity<Map<String, Object>> resp = upload(multipart(false));
+
+        assertEquals(409, resp.getStatusCode().value());
+        assertEquals("FILE_IN_RECYCLE_BIN", resp.getBody().get("reason"));
+        verify(storageService, never()).save(any(), any());
+        verify(storageService, never()).append(any(), any());
+        verify(projectRagService, never()).refreshProjectKnowledgeIncremental(any(), any());
     }
 
     @Test

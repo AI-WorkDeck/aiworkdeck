@@ -272,6 +272,10 @@ public final class LocalCoreStore {
         Actor actor = currentActor(c);
         Map<String, Object> project = project(c, projectId);
         Access access = access(c, project, actor);
+        // dev-board#2021: a save to a binned file says so (409), not "not found", so the editor can offer Restore.
+        if (write && one(c, "SELECT id FROM project_file WHERE id=? AND project_id=? AND is_deleted=TRUE", fileId, projectId) != null) {
+            throw denied("FILE_IN_RECYCLE_BIN", 409);
+        }
         Map<String, Object> file = file(c, projectId, fileId);
         if (!Boolean.FALSE.equals(file.get("isFolder"))) throw denied("NOT_A_FILE", 400);
         if (access.client() && number(file, "userId") != actor.id() && !Boolean.TRUE.equals(file.get("clientVisible"))) throw denied("FILE_FORBIDDEN", 403);
