@@ -9,6 +9,7 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.vault.VaultDocumentConverter;
 import com.checkba.service.vault.VaultEventService;
+import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.VaultPaths;
 import com.checkba.service.vault.VaultService;
 import com.checkba.service.vault.sync.VaultSyncApi;
@@ -48,18 +49,21 @@ public class VaultController {
     private final ProjectFileRepository files;
     private final ProjectFileAccessService fileAccess;
     private final VaultSyncService sync;
+    private final VaultOnboardingService onboarding;
 
     @Value("${security.local-mode:false}")
     private boolean localMode;
 
     public VaultController(VaultService vault, VaultEventService events, VaultDocumentConverter converter,
-                           ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync) {
+                           ProjectFileRepository files, ProjectFileAccessService fileAccess, VaultSyncService sync,
+                           VaultOnboardingService onboarding) {
         this.vault = vault;
         this.events = events;
         this.converter = converter;
         this.files = files;
         this.fileAccess = fileAccess;
         this.sync = sync;
+        this.onboarding = onboarding;
     }
 
     @FunctionalInterface
@@ -85,7 +89,7 @@ public class VaultController {
         } catch (VaultService.VaultException e) {
             HttpStatus status = switch (e.code()) {
                 case "not_found" -> HttpStatus.NOT_FOUND;
-                case "exists", "confirm_non_empty" -> HttpStatus.CONFLICT;
+                case "exists", "confirm_non_empty", "busy" -> HttpStatus.CONFLICT;
                 case "forbidden" -> HttpStatus.FORBIDDEN;
                 default -> HttpStatus.BAD_REQUEST;
             };
@@ -238,6 +242,48 @@ public class VaultController {
             }
             String markdown = converter.toMarkdown(file);
             return vault.createUnique(str(body, "folder"), str(body, "name"), markdown);
+        });
+    }
+
+    // ---------------------------------------------------------------- 首次引导（dev-board#2007）
+
+    /** 浏览资料文件夹：可整理的文件、按类型计数、不能整理的及原因、AI 费用估算。只读。 */
+    @PostMapping("/onboarding/scan")
+    public ResponseEntity<Map<String, Object>> onboardingScan(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                              @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> onboarding.scan(str(body, "path")));
+    }
+
+    @PostMapping("/onboarding/start")
+    public ResponseEntity<Map<String, Object>> onboardingStart(@RequestHeader(value = "X-Session-Id", required = false) String sid,
+                                                               @RequestBody Map<String, Object> body) {
+        return handle(sid, u -> onboarding.start(u, str(body, "path")));
+    }
+
+    @PostMapping("/onboarding/resume")
+    public ResponseEntity<Map<String, Object>> onboardingResume(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> onboarding.resume(u));
+    }
+
+    @PostMapping("/onboarding/pause")
+    public ResponseEntity<Map<String, Object>> onboardingPause(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> onboarding.pause());
+    }
+
+    @GetMapping("/onboarding/status")
+    public ResponseEntity<Map<String, Object>> onboardingStatus(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("job", onboarding.status());
+            return m;
+        });
+    }
+
+    @PostMapping("/onboarding/dismiss")
+    public ResponseEntity<Map<String, Object>> onboardingDismiss(@RequestHeader(value = "X-Session-Id", required = false) String sid) {
+        return handle(sid, u -> {
+            onboarding.dismiss();
+            return Map.of("dismissed", true);
         });
     }
 

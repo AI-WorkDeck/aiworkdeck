@@ -10,8 +10,11 @@
       <text class="vault-setting-path">{{ info ? info.path : '…' }}</text>
     </SettingsRow>
     <text v-if="info && !info.custom" class="vault-setting-note">{{ $t('vault.settingsDefaultNote') }}</text>
+    <!-- 首次引导（dev-board#2007）：先问有没有知识库。有 → 选文件夹原样使用；没有 → 打开知识库标签里的 AI 整理引导 -->
+    <text class="vault-setting-ask">{{ $t('vault.obAskTitle') }}</text>
     <view class="vault-setting-actions">
-      <button class="vault-setting-btn" :disabled="busy" @tap="onChange">{{ $t('vault.settingsChange') }}</button>
+      <button class="vault-setting-btn" :disabled="busy" @tap="onChange">{{ $t('vault.obSettingsHave') }}</button>
+      <button v-if="openVaultOnboarding" class="vault-setting-btn vault-setting-btn-primary" :disabled="busy" @tap="openVaultOnboarding()">{{ $t('vault.obSettingsNew') }}</button>
       <button v-if="info && info.custom" class="vault-setting-btn" :disabled="busy" @tap="onReset">{{ $t('vault.settingsReset') }}</button>
     </view>
   </SettingsSection>
@@ -29,7 +32,7 @@ export default {
   name: 'VaultLocationSetting',
   components: { SettingsSection, SettingsRow },
   // 工作台里的设置标签才有注入（整页设置没有工作台，也就没有打开的笔记）
-  inject: { flushVaultEditor: { default: null } },
+  inject: { flushVaultEditor: { default: null }, openVaultOnboarding: { default: null } },
   data() {
     return { visible: isDesktopHost(), info: null, busy: false }
   },
@@ -87,5 +90,7 @@ export default {
 .vault-setting-path { font-size: 12px; color: var(--awd-text-2); word-break: break-all; direction: ltr; unicode-bidi: isolate; }
 .vault-setting-note { display: block; font-size: 12px; color: var(--awd-text-3); margin-top: 4px; }
 .vault-setting-actions { display: flex; gap: 8px; margin-top: 8px; }
+.vault-setting-ask { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); margin-top: 10px; }
 .vault-setting-btn { display: inline-block; margin: 0; height: 28px; line-height: 26px; font-size: var(--awd-panel-fs); padding: 0 12px; border-radius: var(--awd-radius-md); border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); }
+.vault-setting-btn-primary { background: var(--awd-accent); border-color: var(--awd-accent); color: var(--awd-text-on-accent); }
 </style>

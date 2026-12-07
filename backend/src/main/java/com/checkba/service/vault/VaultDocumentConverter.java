@@ -70,6 +70,31 @@ public class VaultDocumentConverter {
     }
 
     /**
+     * 首次引导（dev-board#2007）：本机任意文件夹里的文件（不是项目文件）→ Markdown，口径同 {@link #toMarkdown(ProjectFile)}。
+     * 只读，不改原文件。
+     */
+    public String toMarkdown(java.nio.file.Path path) throws Exception {
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (com.checkba.service.sensitive.SensitiveRecoveryKit.isRecoveryFile(name)) {
+            throw new IOException(com.checkba.service.sensitive.SensitiveRecoveryKit.aiReadNotice());
+        }
+        if (FileContentExtractorService.isPlainTextName(name)) {
+            return FileContentExtractorService.decodeText(java.nio.file.Files.readAllBytes(path));
+        }
+        if (name.endsWith(".docx")) return docxToMarkdown(java.nio.file.Files.readAllBytes(path));
+        if (name.endsWith(".pdf")) {
+            PdfEditService.ExtractedText t = pdf.extractMarkdown(path);
+            if (t != null && t.markdown() != null && !t.markdown().isBlank()) return t.markdown();
+            try (InputStream in = java.nio.file.Files.newInputStream(path)) {
+                return documentText.parsePdf(in);
+            }
+        }
+        try (InputStream in = java.nio.file.Files.newInputStream(path)) {
+            return documentText.parse(in);
+        }
+    }
+
+    /**
      * docx → Markdown。待处理修订先经 {@link DocxPendingRevisionText#render} 改写成标记、再按「接受修订后」取文
      * （否则「7 → 15」会被读成「715」），与 AI 读文档同一口径。
      */

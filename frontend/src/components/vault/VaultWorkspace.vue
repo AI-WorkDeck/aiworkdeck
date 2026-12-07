@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="vault-ws">
+  <view class="vault-ws" :class="{ 'vault-ws-onboarding': onboarding }">
     <view class="vault-side">
       <view class="vault-side-head">
         <text class="vault-title" :title="info ? info.path : ''">{{ vaultTitle }}</text>
@@ -75,6 +75,14 @@
     </view>
 
     <view class="vault-main">
+      <!-- 首次引导（dev-board#2007）：知识库还没有笔记、或有进行中/刚完成的整理、或从设置里点进来时显示 -->
+      <VaultOnboarding
+        v-if="onboarding"
+        @close="onboarding = false"
+        @open-note="onOnboardingOpen"
+        @adopted="onOnboardingAdopted"
+      />
+      <template v-else>
       <view v-if="banner" class="vault-banner">
         <text>{{ banner === 'conflict' ? $t('vault.conflictBanner') : $t('vault.deletedBanner') }}</text>
         <view class="vault-link-btn" role="button" @tap="loadTheirs">{{ $t('vault.loadDisk') }}</view>
@@ -94,7 +102,9 @@
         <text class="vault-placeholder-title">{{ $t('vault.placeholderTitle') }}</text>
         <text class="vault-placeholder-text">{{ $t('vault.placeholderText') }}</text>
         <view class="vault-link-btn" role="button" @tap="newNote('')">{{ $t('vault.newNote') }}</view>
+        <view class="vault-link-btn" role="button" @tap="onboarding = true">{{ $t('vault.obOpenFromPlaceholder') }}</view>
       </view>
+      </template>
     </view>
 
     <view class="vault-aside">
@@ -135,6 +145,7 @@
 <script>
 import MarkdownIt from 'markdown-it'
 import PlainTextEditor from '@/components/PlainTextEditor.vue'
+import VaultOnboarding from './VaultOnboarding.vue'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { showDialog } from '@/utils/dialog.js'
 import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
@@ -142,7 +153,7 @@ import {
   getVaultInfo, getVaultTree, readVaultNote, writeVaultNote, createVaultEntry, renameVaultEntry,
   deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
   subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
-  setVaultFolderLock,
+  setVaultFolderLock, getVaultOnboarding,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
@@ -150,7 +161,7 @@ import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows }
 
 export default {
   name: 'VaultWorkspace',
-  components: { PlainTextEditor },
+  components: { PlainTextEditor, VaultOnboarding },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
   inject: { registerVaultEditor: { default: null } },
   props: {
@@ -178,6 +189,7 @@ export default {
       noteLinks: [],
       backlinks: [],
       banner: '',
+      onboarding: false,
     }
   },
   computed: {
@@ -213,7 +225,8 @@ export default {
   },
   watch: {
     navigationTarget(v) {
-      if (v && v.path) this.openNote(v.path)
+      if (v && v.onboarding) this.onboarding = true
+      else if (v && v.path) this.openNote(v.path)
     },
   },
   created() {
@@ -240,8 +253,10 @@ export default {
   async mounted() {
     await this.reloadAll(true)
     this.loadSyncStatus()
+    this.checkOnboarding()
     this._unsubscribe = subscribeVaultEvents((event, data) => this.onVaultEvent(event, data))
-    if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
+    if (this.navigationTarget && this.navigationTarget.onboarding) this.onboarding = true
+    else if (this.navigationTarget && this.navigationTarget.path) this.openNote(this.navigationTarget.path)
   },
   beforeUnmount() {
     if (this.registerVaultEditor) this.registerVaultEditor(null)
@@ -261,6 +276,25 @@ export default {
     },
     toast(e) {
       uni.showToast({ title: this.errText(e), icon: 'none' })
+    },
+
+    /** 首次打开：没有任何笔记、或有进行中/已完成未关闭的整理 → 显示引导（dev-board#2007）。 */
+    async checkOnboarding() {
+      if (this.onboarding || this.openPath) return
+      let job = null
+      try { job = await getVaultOnboarding() } catch (_) { job = null }
+      if (this.openPath) return
+      const hasNotes = this.entries.some((e) => !e.dir && this.isNote(e.path))
+      if (job || (this.loaded && !hasNotes)) this.onboarding = true
+    },
+    onOnboardingOpen(path) {
+      this.onboarding = false
+      this.refreshTree()
+      if (path) this.openNote(path)
+    },
+    onOnboardingAdopted() {
+      this.onboarding = false
+      this.reloadAll(true)
     },
 
     async reloadAll(refreshTeam = false) {
@@ -326,6 +360,7 @@ export default {
     },
 
     showNote(path) {
+      this.onboarding = false
       this.openPath = path
       this.banner = ''
       this.readOnlyReason = null
@@ -651,6 +686,7 @@ export default {
 .vault-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--awd-text-2); padding: 24px; text-align: center; }
 .vault-placeholder-title { font-size: 16px; font-weight: 600; color: var(--awd-text); }
 .vault-placeholder-text { font-size: 13px; max-width: 420px; }
+.vault-ws-onboarding .vault-aside { display: none; }
 .vault-aside { width: 220px; flex-shrink: 0; border-inline-start: 1px solid var(--awd-border-subtle); padding: 10px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .vault-aside-title { font-size: 12px; font-weight: 600; color: var(--awd-text-2); margin-top: 6px; }
 .vault-aside-hint { margin-top: auto; font-size: 11px; color: var(--awd-text-3); padding-top: 12px; }

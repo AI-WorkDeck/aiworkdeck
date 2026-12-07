@@ -70,6 +70,18 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 团队记忆（#1996/#1992）：`VaultMemoryGateway.read("remember.md")` 在本机已同步时**现算**总表（`MemoryDocumentService.indexFor`：`AI Memory/` 里每篇笔记一行「标题 + 一句话摘要」，已有的 remember.md 正文保留），所以任一成员写进去的规矩下一轮就进每位成员的上下文。`save_memory(scope=team|firm)` 写一个主题文件（文件名取 key，已存在则追加）。
 
+## 首次引导（dev-board#2007）
+
+没有知识库的用户：选一个资料文件夹 → AI 整理成知识库；已有的（Obsidian 等）一步接入（= `setVaultLocation`）。
+
+| 文件 | 作用 |
+|---|---|
+| `service/vault/VaultOnboardingService.java` | `scan`（只读：可整理文件、按类型计数、跳过原因、费用估算）→ `start` 后台任务：每份 `VaultDocumentConverter.toMarkdown(Path)` → 辅助模型出 `{title,category,summary,points,tags}` → 一次归类调用 `{folders,related}`（失败退回各自分类 + 共享标签互链）→ 每份一篇笔记（front-matter tags/source、摘要、要点、相关笔记 `[[…]]`、原文全文，原文里的 `[[` 转义）+ 根目录 `总目录.md`。笔记名与知识库里已有笔记名不重名（链接不歧义）。进度 `<user.home>/.aiworkdeck/vault-onboarding/job.json`：暂停/AI 不可用/退出后接着做，已读的不重读、已写的不重写（同内容同名文件认领）。AI 抛异常 = 暂停（`ai_unavailable`），回包不合格 = 该份 `ai_failed` |
+| REST | `/api/vault/onboarding/{scan,start,resume,pause,status,dismiss}` |
+| 前端 | `components/vault/VaultOnboarding.vue`（问 → 准备 → 确认/费用 → 进度 → 成果 → 下一步）；纯函数 `vaultOnboarding.js`；`VaultWorkspace` 在无笔记或有任务时显示；设置卡片经注入 `openVaultOnboarding` 打开；下一步经 `askVaultAi` / `openTeamSettings`（project-overview provide） |
+
+地雷：源文件夹只读，测试 `originalFilesAreNeverModified` 守着（哈希 + mtime）；源文件夹不能在知识库里（`source_is_vault`），知识库在源文件夹里时跳过该子树。用户可见中文不出现 Markdown/索引 等词（`tests/vault/vault-onboarding-2007.test.mjs`）。
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。
