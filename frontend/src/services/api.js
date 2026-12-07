@@ -5193,6 +5193,13 @@ export const suggestVaultLinks = (q) => vaultCall(`/suggest?q=${encodeURICompone
 export const searchVault = (q) => vaultCall(`/search?q=${encodeURIComponent(q || '')}`);
 export const saveMarkdownToVault = (folder, name, markdown) => vaultCall('/save', 'POST', { folder, name, markdown });
 export const importFileToVault = (fileId, folder, name) => vaultCall('/import-file', 'POST', { fileId, folder, name });
+// 首次引导（dev-board#2007）：把一个资料文件夹整理成知识库
+export const scanVaultOnboarding = (path) => vaultCall('/onboarding/scan', 'POST', { path });
+export const startVaultOnboarding = (path) => vaultCall('/onboarding/start', 'POST', { path });
+export const resumeVaultOnboarding = () => vaultCall('/onboarding/resume', 'POST', {});
+export const pauseVaultOnboarding = () => vaultCall('/onboarding/pause', 'POST', {});
+export const getVaultOnboarding = () => vaultCall('/onboarding/status').then((d) => (d && d.job) || null);
+export const dismissVaultOnboarding = () => vaultCall('/onboarding/dismiss', 'POST', {});
 export const vaultRawUrl = (path) => `${getApiBaseUrl()}/api/vault/raw?${vq(path)}`;
 export function subscribeVaultEvents(onEvent) {
   return subscribeProjectFileChanges('vault', {

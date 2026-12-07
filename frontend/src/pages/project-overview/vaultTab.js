@@ -48,8 +48,12 @@ export const vaultTabMethods = {
     return false
   },
   openVaultTab(target) {
-    const navigation = target && target.path
-      ? { path: target.path, token: (this._vaultNavigationToken = (this._vaultNavigationToken || 0) + 1) }
+    // { path } 打开那篇笔记；{ onboarding: true } 显示首次引导（设置里的「还没有知识库」，dev-board#2007）
+    const navigation = target && (target.path || target.onboarding)
+      ? {
+          ...(target.path ? { path: target.path } : { onboarding: true }),
+          token: (this._vaultNavigationToken = (this._vaultNavigationToken || 0) + 1),
+        }
       : null
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find((tab) => tab.tabType === VAULT_TAB_TYPE)

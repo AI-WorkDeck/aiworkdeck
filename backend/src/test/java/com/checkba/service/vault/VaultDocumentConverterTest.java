@@ -72,4 +72,30 @@ class VaultDocumentConverterTest {
         assertTrue(md.contains("\n\\---\n"), md);          // 不变成分隔线
         assertTrue(md.contains("费用 \\#待定 见附件"), md); // 不变成 Obsidian 标签
     }
+
+    @Test
+    void localFilesConvertByPathWithoutTouchingThem(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        VaultDocumentConverter c = new VaultDocumentConverter(null, new com.checkba.service.DocumentTextService(null), null);
+        java.nio.file.Path gbk = tmp.resolve("会议纪要.txt");
+        java.nio.file.Files.write(gbk, "会议纪要：付款延期".getBytes(java.nio.charset.Charset.forName("GBK")));
+        assertEquals("会议纪要：付款延期", c.toMarkdown(gbk).trim());
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XWPFDocument doc = new XWPFDocument()) {
+            XWPFParagraph p = doc.createParagraph();
+            p.getCTP().addNewPPr().addNewOutlineLvl().setVal(java.math.BigInteger.ZERO);
+            p.createRun().setText("法律意见书");
+            doc.createParagraph().createRun().setText("正文");
+            doc.write(out);
+        }
+        java.nio.file.Path docx = tmp.resolve("意见书.docx");
+        java.nio.file.Files.write(docx, out.toByteArray());
+        long mtime = java.nio.file.Files.getLastModifiedTime(docx).toMillis();
+        assertEquals("# 法律意见书\n\n正文\n", c.toMarkdown(docx));
+        assertEquals(mtime, java.nio.file.Files.getLastModifiedTime(docx).toMillis());
+
+        java.nio.file.Path kit = tmp.resolve("x.awd-recovery");
+        java.nio.file.Files.writeString(kit, "secret");
+        assertThrows(java.io.IOException.class, () -> c.toMarkdown(kit));
+    }
 }

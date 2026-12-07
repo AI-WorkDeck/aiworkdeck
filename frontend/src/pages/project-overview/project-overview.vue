@@ -2817,6 +2817,17 @@ export default {
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）
       flushVaultEditor: () => this.flushVaultEditor(),
+      // 团队知识库首次引导（dev-board#2007）：设置里「还没有，用 AI 整理」打开知识库标签的引导；
+      // 引导完成后的下一步：问 AI 一个用得上知识库的问题、去团队页邀请同事
+      openVaultOnboarding: () => {
+        if (this.isChatMode) this.chatCanvasOpen = true
+        this.openVaultTab({ onboarding: true })
+      },
+      openTeamSettings: () => this.openSettingsTab({ nav: 'team' }),
+      askVaultAi: async (prompt) => {
+        const chat = await this.resolveChatInterface()
+        return chat ? chat.sendExternalPrompt(prompt) : null
+      },
       leaveWorkbench: (url, options) => this.leaveWorkbench(url, options),
       deleteWorkspaceProject: (id) => this.deleteWorkspaceProject(id),
       openSettingsTab: (opts) => this.openSettingsTab(opts || {}),

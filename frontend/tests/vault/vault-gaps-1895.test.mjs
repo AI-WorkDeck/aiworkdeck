@@ -65,7 +65,7 @@ test('gap 1: the workbench flushes only the vault editor and reports failure', a
   assert.deepEqual(saved, [true, false]) // the project's own editors are not touched here
   const wb = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   assert.match(wb, /flushVaultEditor: \(\) => this\.flushVaultEditor\(\)/)
-  assert.match(settingSfc, /inject: \{ flushVaultEditor: \{ default: null \} \}/)
+  assert.match(settingSfc, /inject: \{ flushVaultEditor: \{ default: null \}[ ,}]/)
 })
 
 test('gap 3: a file that failed to download has its own problem text', () => {
