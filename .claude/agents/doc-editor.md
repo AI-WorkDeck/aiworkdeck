@@ -17,6 +17,11 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - **后台写作调用**（设置/词表/学习/自动补全）`accountPrompt:false`：会话失效时静默失败，不在打字途中弹登录框；改写/采用等主动操作照常提示。
 - 待办：三个写作辅助宿主各自分页通读全文（大文档 Word 主因），宜按 revision 共享一次读取；PPT 缩略图与备胎启动在打开后 10s 内与交互争 worker。
 
+## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
+
+FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算出被删项连同文件夹子孙（`collectSubtreeIds`），经 `beforeSoftDelete` 钩子让工作台把其中已打开、未落盘的 Office/纯文本/draw.io 编辑器先存掉（`utils/deletedFileTabs.js`，判据同 closeFile；存不下就不删并提示），删除后 `file-deleted` 带子孙 id，标签全部关掉。后端对回收站文件的保存回 409 `reason:"FILE_IN_RECYCLE_BIN"`（awd backend，dev-board#2021），LibreOfficeEditor 落成 `binnedSaveFailed`（不是 movedSaveFailed）：改动留在编辑器、保存暂停，提示条「还原」（从最上层仍在回收站的祖先文件夹还原，再补存）/「关闭」（`awd:close-file-tab`）。Word/Excel/PPT 共用此路径；PDF 预览不保存，只随删除关标签；纯文本/draw.io 被拒收时仍是通用保存失败。Excel「删除当前表」先确认。
+- 回归：`tests/project-home/recycle-bin-open-tabs.test.mjs`、`tests/toolbar/calc-delete-sheet-confirm.test.mjs`。
+
 ## 备胎只在多文档时补、不再 warm_engine（dev-board#1939，2026-12-04）
 
 `librePool.js`：物理内存 < 32 GiB（或未知）时，只开着一份文档（`libreDocumentInstanceCount()===1`，原生 DOCX 不计）时不补空白备胎（≥ 32 GiB 照旧在首份文档就绪、停手后补，`singleDocumentWithoutSpare`），并卸掉已有的空白备胎；没有文档时照旧预热，开到第二份文档后照旧补。实测（真 Electron 隐藏窗口，同文件同机，单轮）：一份文档时整机 4466 → 3046 MiB，回到一份文档 4146 → 2172 MiB；代价是第二份文档冷开 615 ms → 2875 ms（仅一次）。`LibreOfficeEditor` 不再对空白备胎发 `warm_engine`：r11 上首开只快约 75 ms（docx/pptx/xlsx 同），却多占约 90 MiB、后台跑约 1.3 s（`desktop/scripts/bench-lowa.js` 的 spare* 字段）。worker 的 `warm_engine` 保留给 `open-format-timing.mjs` 对比用。

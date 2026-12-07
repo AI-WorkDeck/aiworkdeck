@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Silme işlemi başarısız oldu, lütfen tekrar deneyin",
   "opFailed": "İşlem başarısız oldu",
   "movedToRecycleBin": "Geri dönüşüm kutusuna taşındı",
+  "deleteBlockedUnsaved": "\"{name}\" üzerindeki değişiklikler kaydedilemedi, bu yüzden geri dönüşüm kutusuna hiçbir şey taşınmadı. Tekrar deneyin.",
   "permDeleteSuccess": "Kalıcı olarak silindi",
   "deleteFailed": "Silme başarısız oldu",
   "systemTrashFailed": "Sistem Çöp Kutusuna taşınamadı; öğe hâlâ geri dönüşüm kutusunda",

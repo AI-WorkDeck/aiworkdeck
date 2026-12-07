@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Échec de la suppression, veuillez réessayer",
   "opFailed": "Échec de l'opération",
   "movedToRecycleBin": "Déplacé vers la corbeille",
+  "deleteBlockedUnsaved": "Les modifications de « {name} » n’ont pas pu être enregistrées ; rien n’a été déplacé vers la corbeille. Réessayez.",
   "permDeleteSuccess": "Supprimé définitivement",
   "deleteFailed": "Échec de la suppression",
   "systemTrashFailed": "Impossible de déplacer vers la corbeille système ; l'élément est toujours dans la corbeille",

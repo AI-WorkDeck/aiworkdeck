@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Operasi padam gagal, sila cuba lagi",
   "opFailed": "Operasi gagal",
   "movedToRecycleBin": "Dipindahkan ke tong kitar semula",
+  "deleteBlockedUnsaved": "Perubahan pada \"{name}\" tidak dapat disimpan, jadi tiada apa-apa dialihkan ke tong kitar semula. Cuba lagi.",
   "permDeleteSuccess": "Dipadamkan secara kekal",
   "deleteFailed": "Gagal memadam",
   "systemTrashFailed": "Tidak dapat memindahkan ke Tong Sampah sistem; item masih berada di dalam tong kitar semula",
