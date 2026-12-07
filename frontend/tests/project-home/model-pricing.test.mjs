@@ -14,6 +14,8 @@ import {
   modelPriceTexts,
   normalizePriceDisplay,
   priceLevelOf,
+  chargedFormula,
+  usageCostLabel,
 } from '../../src/utils/modelPricing.js'
 
 test('数字格式：小于 1 两位有效数字，小于 100 一位小数，否则取整', () => {
@@ -43,7 +45,7 @@ test('数字格式：异常值不抛、不显示成 0', () => {
 
 test('口径规范化：旧后端缺 priceDisplay 时就是美元标价', () => {
   assert.deepEqual(normalizePriceDisplay(undefined), {
-    basis: 'list', currency: 'USD', factor: 1, exchangeRate: null, marginMultiplier: null,
+    basis: 'list', currency: 'USD', listCurrency: 'USD', factor: 1, exchangeRate: null, marginMultiplier: null,
     channel: 'unknown', rateSource: '', rateUpdatedAt: '',
   })
   const charged = normalizePriceDisplay({ basis: 'charged', currency: 'CNY', factor: 8.52, channel: 'platform', rateSource: 'live', rateUpdatedAt: '2026-09-23T02:00:00Z' })
@@ -116,4 +118,35 @@ test('自备 Key 档脚注：点明是旧的自备 Key 设置，并说明官方�
   assert.match(zh.modelPriceListByok, /Credits/)
   assert.match(en.modelPriceListByok, /legacy own-key/i)
   assert.match(en.modelPriceListByok, /Credits/)
+})
+
+// dev-board#2027：国内站目录本身就是人民币标价，后端为兼容旧版仍下发 exchangeRate=1。
+// 脚注不许再写「厂商美元标价 × 汇率 1.00」——那看着像少收了 7 倍。
+test('国内站人民币标价：脚注写「厂商人民币标价 × 平台系数」，不出现汇率 1.00', async () => {
+  const cny = normalizePriceDisplay({ basis: 'charged', currency: 'CNY', listCurrency: 'CNY', factor: 1.2, exchangeRate: 1, marginMultiplier: 1.2 })
+  assert.equal(cny.listCurrency, 'CNY')
+  assert.deepEqual(chargedFormula(cny), { key: 'chat.modelPriceChargedSplitCnyList', params: { margin: '1.20' } })
+  // 国际/美元标价照旧拆成「汇率 × 平台系数」
+  const usdList = normalizePriceDisplay({ basis: 'charged', currency: 'CNY', factor: 8.1, exchangeRate: 6.7468, marginMultiplier: 1.2 })
+  assert.equal(usdList.listCurrency, 'USD')
+  assert.deepEqual(chargedFormula(usdList), { key: 'chat.modelPriceChargedSplitCny', params: { rate: '6.75', margin: '1.20' } })
+  assert.deepEqual(chargedFormula(normalizePriceDisplay({ basis: 'charged', currency: 'USD', factor: 1.2 })),
+    { key: 'chat.modelPriceChargedUsd', params: { rate: '1.20' } })
+  const zh = (await import('../../src/locales/zh-CN/chat.js')).default
+  const en = (await import('../../src/locales/en-US/chat.js')).default
+  assert.match(zh.modelPriceChargedSplitCnyList, /人民币标价/)
+  assert.doesNotMatch(en.modelPriceChargedSplitCnyList, /USD|exchange rate/)
+  const dropdown = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
+  assert.match(dropdown, /chargedFormula\(/, '下拉脚注要走 chargedFormula')
+})
+
+// dev-board#2027：国内站用量明细此前一律 $（多数显示 $0.00），钱包和对话都是 ¥。
+test('用量明细：有站点币种实扣额就按它显示（≈¥0.04），没有才退回美元', () => {
+  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform', chargedAmount: 0.04, chargedCurrency: 'CNY' }), '≈¥0.04')
+  assert.equal(usageCostLabel({ cost: '0.0042', costSource: 'platform', chargedAmount: '0.04', chargedCurrency: 'USD' }), '≈$0.04')
+  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform' }), '$0.00')
+  assert.equal(usageCostLabel({ cost: 0.012, costSource: 'estimate' }), '≈$0.01')
+  assert.equal(usageCostLabel({ cost: null, costSource: 'platform' }), null, '待结算由调用方显示')
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  assert.match(admin, /usageCostLabel\(/, '设置页用量明细要走 usageCostLabel')
 })

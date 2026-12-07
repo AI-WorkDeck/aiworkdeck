@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Ücretlenen fiyat: tedarikçinin USD liste fiyatı × hesap faturalama çarpanı {rate}",
   "modelPriceChargedSplitCny": "Ücretlenen fiyat = tedarikçinin USD liste fiyatı × döviz kuru {rate} × platform çarpanı {margin}",
   "modelPriceChargedSplitUsd": "Ücretlenen fiyat = tedarikçinin USD liste fiyatı × platform çarpanı {margin}",
+  "modelPriceChargedSplitCnyList": "Ücretlenen fiyat = tedarikçinin CNY liste fiyatı × platform çarpanı {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "güncel kur",

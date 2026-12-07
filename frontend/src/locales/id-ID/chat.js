@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Harga yang dibebankan: harga daftar USD vendor × pengali penagihan akun {rate}",
   "modelPriceChargedSplitCny": "Harga yang dibebankan = harga daftar USD vendor × kurs {rate} × pengali platform {margin}",
   "modelPriceChargedSplitUsd": "Harga yang dibebankan = harga daftar USD vendor × pengali platform {margin}",
+  "modelPriceChargedSplitCnyList": "Harga yang dibebankan = harga daftar CNY vendor × pengali platform {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "kurs langsung",

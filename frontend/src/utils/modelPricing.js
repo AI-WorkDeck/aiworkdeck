@@ -61,6 +61,8 @@ export function normalizePriceDisplay(raw) {
   return {
     basis: charged ? 'charged' : 'list',
     currency: charged ? r.currency : 'USD',
+    // dev-board#2027：国内站目录本身是人民币标价（不经汇率）；缺字段一律按美元标价
+    listCurrency: charged && r.listCurrency === 'CNY' ? 'CNY' : 'USD',
     factor: charged ? Number(r.factor) : 1,
     // 脚注要把 factor 拆开说清楚（汇率 × 平台系数），不能把乘积叫「汇率」——
     // 用户会以为官方汇率是 8.1。缺任何一项时脚注退回只报 factor。
@@ -87,6 +89,40 @@ export function modelPriceTexts(model, display) {
     input: pick(model?.displayInputPerM, model?.inputPricePerM),
     output: pick(model?.displayOutputPerM, model?.outputPricePerM),
   }
+}
+
+/**
+ * 实付价脚注用哪条文案、带哪些参数（basis='charged' 时）。
+ * 人民币标价（国内站）只有平台系数，不能写成「美元标价 × 汇率 1.00」（dev-board#2027）。
+ */
+export function chargedFormula(d) {
+  if (d.listCurrency === 'CNY' && d.marginMultiplier) {
+    return { key: 'chat.modelPriceChargedSplitCnyList', params: { margin: formatFactor(d.marginMultiplier) } }
+  }
+  if (d.exchangeRate && d.marginMultiplier) {
+    return {
+      key: d.currency === 'CNY' ? 'chat.modelPriceChargedSplitCny' : 'chat.modelPriceChargedSplitUsd',
+      params: { rate: formatFactor(d.exchangeRate), margin: formatFactor(d.marginMultiplier) },
+    }
+  }
+  return { key: d.currency === 'CNY' ? 'chat.modelPriceChargedCny' : 'chat.modelPriceChargedUsd', params: { rate: formatFactor(d.factor) } }
+}
+
+/**
+ * 设置页「最近用量」一行的金额（dev-board#2027）。后端给了站点币种的实扣额（chargedAmount）就用它，
+ * 带 ≈（汇率快照、并发轮次共用累计计数，与「本轮」可能差几分）；没有才退回美元。
+ * cost 为空返回 null：平台通道「待结算」由调用方显示，绝不能顶成 0。
+ */
+export function usageCostLabel(row) {
+  const amount = row && row.chargedAmount
+  if (amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
+      && CURRENCY_SYMBOLS[row.chargedCurrency]) {
+    return '≈' + CURRENCY_SYMBOLS[row.chargedCurrency] + Number(amount).toFixed(2)
+  }
+  const cost = row && row.cost
+  if (cost === null || cost === undefined || cost === '') return null
+  const n = Number(cost)
+  return (row.costSource === 'estimate' ? '≈' : '') + '$' + (Number.isFinite(n) ? n : 0).toFixed(2)
 }
 
 /** 后端下发的档位；缺字段或越界返回 0（不分档渲染，而不是自己算一份）。 */

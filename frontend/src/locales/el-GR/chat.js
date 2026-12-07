@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "Χρεώσιμη τιμή: τιμή καταλόγου προμηθευτή σε USD × πολλαπλασιαστής χρέωσης λογαριασμού {rate}",
   "modelPriceChargedSplitCny": "Χρεώσιμη τιμή = τιμή καταλόγου προμηθευτή σε USD × συναλλαγματική ισοτιμία {rate} × πολλαπλασιαστής πλατφόρμας {margin}",
   "modelPriceChargedSplitUsd": "Χρεώσιμη τιμή = τιμή καταλόγου προμηθευτή σε USD × πολλαπλασιαστής πλατφόρμας {margin}",
+  "modelPriceChargedSplitCnyList": "Χρεώσιμη τιμή = τιμή καταλόγου προμηθευτή σε CNY × πολλαπλασιαστής πλατφόρμας {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "ισοτιμία σε πραγματικό χρόνο",

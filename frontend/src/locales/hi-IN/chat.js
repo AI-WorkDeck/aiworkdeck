@@ -152,6 +152,7 @@ export default {
   "modelPriceChargedUsd": "लगाई गई कीमत: विक्रेता की USD सूची कीमत × खाता बिलिंग गुणक {rate}",
   "modelPriceChargedSplitCny": "लगाई गई कीमत = विक्रेता की USD सूची कीमत × विनिमय दर {rate} × प्लेटफ़ॉर्म गुणक {margin}",
   "modelPriceChargedSplitUsd": "लगाई गई कीमत = विक्रेता की USD सूची कीमत × प्लेटफ़ॉर्म गुणक {margin}",
+  "modelPriceChargedSplitCnyList": "लगाई गई कीमत = विक्रेता की CNY सूची कीमत × प्लेटफ़ॉर्म गुणक {margin}",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "लाइव दर",

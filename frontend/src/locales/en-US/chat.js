@@ -167,6 +167,7 @@ export default {
   modelPriceChargedUsd: 'Charged price: vendor USD list price × account billing multiplier {rate}',
   modelPriceChargedSplitCny: 'Charged price = vendor USD list price × exchange rate {rate} × platform multiplier {margin}',
   modelPriceChargedSplitUsd: 'Charged price = vendor USD list price × platform multiplier {margin}',
+  modelPriceChargedSplitCnyList: 'Charged price = vendor CNY list price × platform multiplier {margin}',
   modelPriceWithMeta: '{main} ({meta})',
   modelPriceMetaSep: ', ',
   modelPriceSourceLive: 'live rate',

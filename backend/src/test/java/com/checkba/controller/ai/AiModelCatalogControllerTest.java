@@ -302,4 +302,30 @@ class AiModelCatalogControllerTest {
         }
     }
 
+
+    /**
+     * dev-board#2027: the China-site catalogue is priced in CNY by the vendor; the footnote said
+     * "vendor USD list price × exchange rate 1.00". The endpoint now says what the list currency is.
+     */
+    @SuppressWarnings("unchecked")
+    @Test
+    void chinaSiteCatalogueDeclaresItsCnyListPrice() {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.resolveDefaultModel()).thenReturn("qwen3.8-max");
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
+                "bailian", "CNY", "qwen3.8-max", 1.2, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model(
+                        "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false))));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            ResponseEntity<?> response = new AiModelCatalogController(mock(NetworkRegionService.class), factory)
+                    .listModels("session-ok");
+            Map<String, Object> pd = (Map<String, Object>) ((Map<String, Object>) response.getBody()).get("priceDisplay");
+            assertEquals("CNY", pd.get("listCurrency"));
+            assertEquals("CNY", pd.get("currency"));
+            assertEquals(1.2, ((Number) pd.get("marginMultiplier")).doubleValue(), 1e-9);
+            Map<String, Object> model = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(0);
+            assertEquals(14.4, ((Number) model.get("displayInputPerM")).doubleValue(), 1e-9);
+        }
+    }
 }

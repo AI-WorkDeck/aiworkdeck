@@ -76,7 +76,7 @@
 <script>
 import {
   PRICE_LEVEL_COUNT,
-  formatFactor,
+  chargedFormula,
   formatRateDate,
   modelPriceTexts,
   normalizePriceDisplay,
@@ -118,16 +118,12 @@ export default {
     basisLine() {
       const d = this.display
       if (d.basis === 'charged') {
-        const key = d.currency === 'CNY' ? 'chat.modelPriceChargedCny' : 'chat.modelPriceChargedUsd'
         const sourceKey = { live: 'chat.modelPriceSourceLive', manual: 'chat.modelPriceSourceManual', default: 'chat.modelPriceSourceDefault' }[d.rateSource]
         const date = formatRateDate(d.rateUpdatedAt)
         const meta = [sourceKey ? this.$t(sourceKey) : '', date ? this.$t('chat.modelPriceUpdatedOn', { date }) : '']
           .filter(Boolean).join(this.$t('chat.modelPriceMetaSep'))
-        const split = d.exchangeRate && d.marginMultiplier
-        const main = split
-          ? this.$t(d.currency === 'CNY' ? 'chat.modelPriceChargedSplitCny' : 'chat.modelPriceChargedSplitUsd',
-            { rate: formatFactor(d.exchangeRate), margin: formatFactor(d.marginMultiplier) })
-          : this.$t(key, { rate: formatFactor(d.factor) })
+        const formula = chargedFormula(d)
+        const main = this.$t(formula.key, formula.params)
         return meta ? this.$t('chat.modelPriceWithMeta', { main, meta }) : main
       }
       const listKey = {

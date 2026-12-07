@@ -82,6 +82,10 @@ public class AccountController {
     private final com.checkba.service.team.TeamSettingsCache teamSettingsCache;
     private final AccountIdentitySync identitySync;
 
+    /** Site currency, rate and margin for the usage rows (dev-board#2027); optional so tests and old wiring keep working. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.ModelPriceDisplayService priceDisplayService;
+
     public AccountController(AccountService accountService,
                              PlatformAiChannel platformAiChannel,
                              AccountSwitchCleanup accountSwitchCleanup,
@@ -927,7 +931,7 @@ public class AccountController {
         local.put("platformCostUsd", platformCost.toPlainString());
         // BYOK 的本地估算（美元），**不是账单**
         local.put("estimatedCostUsd", estimatedCost.toPlainString());
-        local.put("recent", recentRows(records));
+        local.put("recent", recentRows(records, chargedRateOrNull()));
         return local;
     }
 
@@ -936,7 +940,33 @@ public class AccountController {
      * （实体里还有 userId/projectId/conversationId，与「最近用量」无关）。
      * cost 为 null 原样保留——平台通道对账未完成时前端显示「待结算」，绝不能顶成 0。
      */
-    private static List<Map<String, Object>> recentRows(List<TokenUsage> records) {
+    private com.checkba.service.ai.ModelPriceDisplayService.ChargedRate chargedRateOrNull() {
+        if (priceDisplayService == null) return null;
+        try {
+            return priceDisplayService.currentRate();
+        } catch (RuntimeException e) {
+            log.debug("usage rows: charged rate unavailable, rows stay in vendor USD: {}", e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * dev-board#2027: what the website actually took for one platform call, in the site currency.
+     * {@code cost} is the website's USD equivalent of the vendor cost before the platform margin; the website
+     * settles each call as cost × rate × margin, rounded up to the whole cent/fen. Approximate (rate snapshot,
+     * concurrent turns share one cumulative counter), so the UI marks it with ≈. Null when we can't know.
+     */
+    static BigDecimal chargedAmount(TokenUsage record, com.checkba.service.ai.ModelPriceDisplayService.ChargedRate rate) {
+        if (rate == null || record.getCost() == null
+                || !PlatformUsageAccountant.SOURCE_PLATFORM.equals(record.getCostSource())) return null;
+        return record.getCost()
+                .multiply(BigDecimal.valueOf(rate.exchangeRate()))
+                .multiply(BigDecimal.valueOf(rate.marginMultiplier()))
+                .setScale(2, java.math.RoundingMode.CEILING);
+    }
+
+    private static List<Map<String, Object>> recentRows(List<TokenUsage> records,
+                                                        com.checkba.service.ai.ModelPriceDisplayService.ChargedRate rate) {
         return records.stream()
                 .sorted(Comparator.comparing(TokenUsage::getCreatedAt,
                         Comparator.nullsLast(Comparator.reverseOrder())))
@@ -948,6 +978,11 @@ public class AccountController {
                     row.put("totalTokens", record.getTotalTokens());
                     row.put("cost", record.getCost());
                     row.put("costSource", record.getCostSource());
+                    BigDecimal charged = chargedAmount(record, rate);
+                    if (charged != null) {
+                        row.put("chargedAmount", charged);
+                        row.put("chargedCurrency", rate.currency());
+                    }
                     return row;
                 })
                 .toList();
