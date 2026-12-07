@@ -78,6 +78,27 @@ public class MemoryManager {
     
     private final EmbeddingModel embeddingModel;
 
+    /**
+     * After an embedding call fails (default install: no local Ollama on :11434), skip embeddings
+     * until this time and use keyword search, instead of paying three refused connections and a
+     * warning on every memory save and search (patrol 20261203-0650).
+     */
+    private volatile long embeddingsOffUntil;
+    static final long EMBEDDING_BACKOFF_MS = 10 * 60 * 1000L;
+
+    /** The embedding for {@code text}, or null while embeddings are off after a recent failure. */
+    private Embedding embedOrNull(String text) {
+        if (System.currentTimeMillis() < embeddingsOffUntil) return null;
+        try {
+            return embeddingModel.embed(text).content();
+        } catch (RuntimeException e) {
+            embeddingsOffUntil = System.currentTimeMillis() + EMBEDDING_BACKOFF_MS;
+            log.warn("Embedding model unavailable ({}); memory uses keyword search for the next {} min",
+                    e.getMessage(), EMBEDDING_BACKOFF_MS / 60_000);
+            return null;
+        }
+    }
+
     /** 手工 new 的既有单测没有事务管理器；生产由 Spring 注入。 */
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
@@ -116,20 +137,21 @@ public class MemoryManager {
         // 同时创建向量嵌入用于语义检索
         try {
             String textToEmbed = buildEmbeddingText(effective);
-            Embedding embedding = embeddingModel.embed(textToEmbed).content();
+            Embedding embedding = embedOrNull(textToEmbed);
+            if (embedding != null) {
+                TextSegment segment = TextSegment.from(textToEmbed);
+                if (effective.getId() != null) {
+                    segment.metadata().put("memoryId", effective.getId().toString());
+                }
+                segment.metadata().put("projectId", String.valueOf(effective.getProjectId()));
+                segment.metadata().put("memoryType", effective.getMemoryType());
+                if (effective.getScope() != null) {
+                    segment.metadata().put("scope", effective.getScope());
+                }
 
-            TextSegment segment = TextSegment.from(textToEmbed);
-            if (effective.getId() != null) {
-                segment.metadata().put("memoryId", effective.getId().toString());
+                memoryEmbeddingStore.add(embedding, segment);
+                log.debug("Memory embedding created for id={}", effective.getId());
             }
-            segment.metadata().put("projectId", String.valueOf(effective.getProjectId()));
-            segment.metadata().put("memoryType", effective.getMemoryType());
-            if (effective.getScope() != null) {
-                segment.metadata().put("scope", effective.getScope());
-            }
-
-            memoryEmbeddingStore.add(embedding, segment);
-            log.debug("Memory embedding created for id={}", effective.getId());
         } catch (Exception e) {
             log.warn("Failed to create embedding for memory id={}: {}",
                     effective.getId(), e.getMessage());
@@ -400,7 +422,8 @@ public class MemoryManager {
     public MemoryEntry saveMemoryDeduplicated(MemoryEntry entry) {
         try {
             String textToEmbed = buildEmbeddingText(entry);
-            Embedding embedding = embeddingModel.embed(textToEmbed).content();
+            Embedding embedding = embedOrNull(textToEmbed);
+            if (embedding == null) return saveMemory(entry);
 
             double minRelevance = (1.0 + DEDUP_COSINE_THRESHOLD) / 2.0;
             EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
@@ -561,7 +584,8 @@ public class MemoryManager {
         log.info("Semantic search: projectId={}, query={}, limit={}", projectId, query, limit);
 
         try {
-            Embedding queryEmbedding = embeddingModel.embed(query).content();
+            Embedding queryEmbedding = embedOrNull(query);
+            if (queryEmbedding == null) return fetchKeywordCandidates(projectId, query, null, limit);
             
             EmbeddingSearchRequest request = EmbeddingSearchRequest.builder()
                     .queryEmbedding(queryEmbedding)
