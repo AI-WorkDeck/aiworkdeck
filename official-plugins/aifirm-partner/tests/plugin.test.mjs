@@ -281,4 +281,7 @@ test('answer → wording change (#2069 D): clause picker, wording sent, compared
   assert.equal(en['panel.m.sugg.alsoWording'], 'Also change the wording')
   assert.equal(zh['panel.m.sugg.alsoWording'], '同时修改条款文字')
   assert.match(m, /filter\(\(m\) => !\(m\.consult && m\.consult\.kind === 'framing' && m\.consult\.framework && Object\.keys\(m\.consult\.framework\.started \|\| \{\}\)\.length\)\)/)
+  const css = read('web/panel.css')
+  assert.match(css, /\.flags \{[^}]*grid-template-columns: minmax\(0, 1fr\);/, 'a long one-line preview must not widen the detail pane')
+  assert.match(css, /\.flags li \{[^}]*grid-template-columns: minmax\(0, 1fr\);/)
 })
