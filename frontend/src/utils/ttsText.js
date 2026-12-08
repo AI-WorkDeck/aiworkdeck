@@ -49,3 +49,12 @@ export function splitTtsText(text, firstLimit = 36, limit = 120) {
   }
   return readable
 }
+
+/** Default voice follows the UI language (patrol 1204-0620): exact locale, then same language, then the first voice. */
+export function defaultTtsVoice(voices, uiLocale) {
+  const locale = String(uiLocale || '').toLowerCase()
+  const lang = locale.split('-')[0]
+  return voices.find(v => String(v.locale || '').toLowerCase() === locale)
+    || voices.find(v => String(v.locale || '').toLowerCase().split('-')[0] === lang)
+    || voices[0]
+}
