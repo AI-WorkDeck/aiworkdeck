@@ -38,3 +38,10 @@ test('PluginPane shows a skeleton until the plugin makes its first bridge call (
   assert.ok(onMessage.indexOf('this.pluginAlive = true') < onMessage.indexOf('verifyAuthorization'), 'marked alive before the authorization round trip')
   assert.match(pane, /SKELETON_MAX_MS = 1500/)
 })
+
+test('keep-alive never outlives revocation: a disabled plugin leaves the pool and every bridge call re-verifies', () => {
+  const computed = page.slice(page.indexOf('sidePluginPool() {'), page.indexOf('sidePluginShown() {'))
+  assert.match(computed, /this\.documentAvailablePlugins\.find\(/, 'the pool is drawn from the live plugin list, so disabling unmounts the kept iframe')
+  const onMessage = pane.slice(pane.indexOf('async onMessage(event)'), pane.indexOf('reply(seq, out, generation)'))
+  assert.match(onMessage, /verifyAuthorization/, 'a kept-alive pane still re-reads the plugin list on each call')
+})
