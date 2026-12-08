@@ -56,6 +56,7 @@ const PROFILES = {
   cn: { lang: 'zh-CN', accountBaseUrl: null, sentences: 'sentences/gate-35.json', cheap: ['deepseek/deepseek-v4-flash', 'qwen/qwen3.7-flash'], extra: ['qwen/qwen3.8-max-0902', 'deepseek/deepseek-v4-pro'] },
   intl: { lang: 'en-US', accountBaseUrl: 'https://www.workdeck.ai', sentences: 'sentences/gate-35-en.json', cheap: ['google/gemini-3.6-flash', 'anthropic/claude-haiku-4.5'], extra: ['anthropic/claude-sonnet-5', 'openai/gpt-5.6-terra'] },
 }
+const MATRIX_ADMIN_PASSWORD = 'Matrix-Admin-12345' // throwaway per-instance DB, not a real credential
 const PRICES = {
   'deepseek/deepseek-v4-flash': [0.09, 0.18, 0.02], 'qwen/qwen3.7-flash': [0.03, 0.13, 0.01],
   'google/gemini-3.6-flash': [0.75, 3.75, 0.07], 'anthropic/claude-haiku-4.5': [1, 5, 0.10],
@@ -368,6 +369,7 @@ class Instance {
       ...process.env, // OPENROUTER_API_KEY 随环境继承给子进程，不经过任何日志
       JAVA_HOME: this.java,
       SPRING_PROFILES_ACTIVE: 'dev', SECURITY_LOCAL_MODE: 'false', AI_MOCK_ENABLED: 'false',
+      SECURITY_ADMIN_INITIAL_PASSWORD: MATRIX_ADMIN_PASSWORD, // 一次性实例库的 admin，仅供 seed.skills 启用 skill
       SERVER_PORT: String(this.port),
       // 国际站 = 账户站点指向 workdeck.ai（OfficialCloudEndpoint.isInternationalSite 按主机判定）；cn 保持默认的 aiworkdeck.com
       ...(this.profile.accountBaseUrl ? { AI_ACCOUNT_BASE_URL: this.profile.accountBaseUrl } : {}),
@@ -405,9 +407,10 @@ class Instance {
   // 开关 skill 只认管理员（用户名 admin）。测试用户不提权：另注册一个 admin 账号，只用它的会话开关 skill
   async adminHttp(method, url) {
     if (!this.adminSid) {
-      const r = await this.http('POST', '/api/auth/register', { username: 'admin', password: 'Matrix-Admin-12345', displayName: 'admin' })
-      const sid = r?.data?.sessionId || (await this.http('POST', '/api/auth/login', { username: 'admin', password: 'Matrix-Admin-12345' }))?.data?.sessionId
-      if (!sid) throw new Error('注册评测管理员失败：' + JSON.stringify(r).slice(0, 200))
+      // admin 由 DataInitializer 建（口令 = 下面 env 的 SECURITY_ADMIN_INITIAL_PASSWORD），这里只登录
+      const r = await this.http('POST', '/api/auth/login', { username: 'admin', password: MATRIX_ADMIN_PASSWORD })
+      const sid = r?.data?.sessionId
+      if (!sid) throw new Error('评测管理员登录失败：' + JSON.stringify(r).slice(0, 200))
       this.adminSid = sid
     }
     const res = await fetch(this.base + url, { method, headers: { 'X-Session-Id': this.adminSid, 'X-App-Language': this.profile.lang } })
