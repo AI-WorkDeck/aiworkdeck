@@ -414,6 +414,14 @@ public class LitigationVisualTools implements AgentToolComponent {
         }
     }
 
+    /**
+     * 交付说明就是本轮的结尾。真机上模型交付完常再挂一个 <question>（「要不要调整？」），
+     * 面板就把它渲成一张待答的问题卡，看起来像流程没走完（dev-board#2114，awd shell）。
+     * 时间轴与流程图/关系图两条交付共用这一句。
+     */
+    static final String DELIVERY_ENDS_THE_TURN =
+            "交付说明以陈述结束本轮：不要再用 <question> 追问（例如「要不要调整」），用户要改会自己说。";
+
     // ==================== 辅助 ====================
 
     /**
@@ -459,7 +467,8 @@ public class LitigationVisualTools implements AgentToolComponent {
             // 语义地图那句是给 write_file 冲动的另一道闸：它已经随图落盘了。
             sb.append("\n[本图已交付] 不要再调用 litigation_render（除非用户要求改内容或换风格）。"
                     + "语义地图已随图存为 ").append(folder.getName()).append(".map.json，"
-                    + "不需要你另外用 write_file 保存一份。现在把上面的交付说明讲给用户即可。\n");
+                    + "不需要你另外用 write_file 保存一份。现在把上面的交付说明讲给用户即可。")
+              .append(DELIVERY_ENDS_THE_TURN).append("\n");
         }
         return sb.toString();
     }

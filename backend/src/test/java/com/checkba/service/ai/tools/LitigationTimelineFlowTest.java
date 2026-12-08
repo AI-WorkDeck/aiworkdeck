@@ -304,6 +304,8 @@ class LitigationTimelineFlowTest {
         String note = tools.litigation_timeline_render(7L, "催告经过时间轴", null,
                 JSONUtil.toJsonStr(Map.of("items.json", items)));
         assertTrue(note.contains("[本图已交付]"), note);
+        // dev-board#2114：交付即本轮结尾，不再挂 <question>
+        assertTrue(note.contains(LitigationVisualTools.DELIVERY_ENDS_THE_TURN), note);
         assertTrue(note.contains(".svg") || note.contains("svg"), note);
         assertTrue(note.contains("溯源索引"), "溯源索引（POI 三线表）应随交付生成：" + note);
         // 产出文件夹统一收进根目录下的「诉讼可视化」父文件夹（dev-board#1713）
@@ -483,5 +485,23 @@ class LitigationTimelineFlowTest {
             }
         }
         return out;
+    }
+
+    @Test
+    void deliveredPngDropsThePipelinesPngMissLine() {
+        // pipeline.py 的「可编辑格式」清单：f"  {_f:<11}{name or '（未生成）':<34}{_note}"
+        String pipeline = "可编辑格式：\n"
+                + String.format("  %-11s%-34s%s%n", "SVG", "案件时间轴.svg", "母版")
+                + String.format("  %-11s%-34s%s%n", "PNG", "（未生成）", "未生成：本机没有能出 PNG 的工具。")
+                + String.format("  %-11s%-34s%s%n", "PPTX", "（未生成）", "未生成：python-pptx missing")
+                + "核对清单（图上从先到后）：\n";
+        String cleaned = LitigationTimelineTools.withoutPipelinePngMiss(pipeline);
+        assertFalse(cleaned.contains("PNG"), cleaned);
+        // 其他格式的「未生成」照实保留：那些确实没出
+        assertTrue(cleaned.contains("PPTX") && cleaned.contains("python-pptx missing"), cleaned);
+        assertTrue(cleaned.contains("案件时间轴.svg") && cleaned.contains("核对清单"), cleaned);
+        // 管线出了 PNG 的那行不动
+        String ok = String.format("  %-11s%-34s%s%n", "PNG", "案件时间轴.png", "位图预览与归档（cairosvg）");
+        assertEquals(ok, LitigationTimelineTools.withoutPipelinePngMiss(ok));
     }
 }
