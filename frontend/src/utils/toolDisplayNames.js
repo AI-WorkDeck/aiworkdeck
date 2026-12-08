@@ -451,3 +451,22 @@ export function toolRawName(code) {
   const m = String(code).match(/^\s*([\w.]+)\s*\(/)
   return m ? m[1] : String(code).trim().split(/\s/)[0]
 }
+
+// 回答正文里不出现内部工具代号（QA N8；honesty-mt-3 里 Haiku 对用户说「用 `todo_write` 整表更新」）。
+// 只换收录在本表里的 snake_case 代号（含 wps_ 别名、可带调用括号），整段 ``` 代码块原样保留——
+// 用户自己在聊代码时不误伤。渲染时做，流式每次重绘都重算，代号被拆在两段 token 里也没关系。
+const CALL = /`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(\([^)`\n]*\))?`|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(\([^)\n]*\))?/g
+
+function knownTool(name) {
+  const n = name.startsWith('wps_') ? 'doc_' + name.slice(4) : name
+  return Object.prototype.hasOwnProperty.call(NAMES, n) || Object.prototype.hasOwnProperty.call(LOCALIZED_NAMES, n)
+}
+
+export function humanizeToolNames(text) {
+  if (!text || text.indexOf('_') < 0) return text
+  return String(text).split(/(```[\s\S]*?(?:```|$))/).map((seg, i) => (i % 2 ? seg : seg.replace(CALL,
+    (m, quoted, quotedCall, bare) => {
+      const name = quoted || bare
+      return knownTool(name) ? toolDisplayName(name) : m
+    }))).join('')
+}
