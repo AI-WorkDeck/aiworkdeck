@@ -120,7 +120,7 @@ test('N3: the turn end triggers it; the plugin host and the native calendar reac
 })
 
 test('N4: plugin modals do not break words mid-word', () => {
-  const app = read('../../plugin-app/App.vue')
+  const app = read('../../plugin-app/calendar/Panel.vue')
   assert.match(app, /\.uni-modal__bd\s*\{[^}]*word-break:\s*normal/)
   assert.match(app, /\.uni-modal__bd\s*\{[^}]*overflow-wrap:\s*anywhere/)
 })

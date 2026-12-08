@@ -771,6 +771,11 @@ export default {
 }
 </script>
 
+<style>
+/* uni 默认弹窗正文 word-break: break-all，英文在词中间断行（"deli very"，N4）：只在放不下时才断。
+   放在日程插件里而不是 plugin-app/App.vue：App.vue 是 8 个业务插件共用的构建输入，改它要连带重建并发版全部 8 个。 */
+.uni-modal__bd { word-break: normal; overflow-wrap: anywhere; }
+</style>
 <style lang="scss" scoped src="../../src/components/calendar/calendar-pane.scss"></style>
 
 <style scoped>
