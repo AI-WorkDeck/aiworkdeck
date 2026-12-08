@@ -112,6 +112,9 @@ class LitigationTimelineFlowTest {
         for (String block : new String[]{LitigationTimelineTools.START_GUIDANCE, LitigationTimelineTools.STEP_GUIDANCE}) {
             assertTrue(java.util.regex.Pattern.compile("(?m)^[ \\t]*─{2,}[^\\n]*?给你（AI）").matcher(block).find(), block);
         }
+        // dev-board#2115：每步返回都重申「写给用户的话不提内部名」，模型最后读到的就是它
+        assertTrue(LitigationTimelineTools.STEP_GUIDANCE.contains("check_")
+                && LitigationTimelineTools.STEP_GUIDANCE.contains("verdicts.json"));
     }
 
     @Test

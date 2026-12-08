@@ -780,5 +780,6 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
 
             ──给你（AI）──上面若含要问用户的清单，用 <question>+<option> 原样转述后停下等回复；
-            「下一步」提示是给你的，按它走。模型产出一律经 modelFilesJson 提交。""";
+            「下一步」提示是给你的，按它走。模型产出一律经 modelFilesJson 提交。
+            写给用户的话只说进展，不提阶段名、文件名（如 verdicts.json）、校验名（check_ 开头）或文件 ID。""";
 }

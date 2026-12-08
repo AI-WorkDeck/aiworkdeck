@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Guizang-stijl",
   "litModeLineArt": "Lijnkunst",
   "litUnavailableFallback": "Diagramgeneratie is niet beschikbaar",
+  "litInternalWorkingFile": "werknotities",
+  "litInternalCheck": "een automatische controle",
   "litStartFailedFallback": "Starten mislukt",
   "litHandEditedConfirmTitle": "Vervangen van het huidige diagram bevestigen",
   "litHandEditedConfirmBody": "Door naar {mode} te schakelen wordt het diagram opnieuw getekend vanuit de semantische kaart, waarbij uw wijzigingen in draw.io verloren gaan. Doorgaan?",

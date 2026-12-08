@@ -80,4 +80,15 @@ class LitigationKickoffPromptTest {
         assertTrue(tail.contains("litigation_timeline_render"), "末位要给出 render 这个完成判据");
         assertTrue(tail.contains("停下等我回复"), "勾选清单那一停同样是合法结束方式");
     }
+
+    /** dev-board#2115（QA N19）：图表对话显示模型的每句叙述，两条路都要求说平常话，且不占末位。 */
+    @Test
+    void bothRoutesAskForPlainWordsBeforeTheCompletionCriterion() {
+        for (String hint : new String[]{"事实经过时间轴", "股权控制结构树"}) {
+            String p = SVC.buildKickoffPrompt("本项目全部材料", hint).trim();
+            assertTrue(p.contains(LitigationVisualPanelService.PLAIN_WORDS.trim()), hint);
+            assertTrue(p.contains("verdicts.json") && p.contains("check_") && p.contains("文件 ID"), hint);
+            assertFalse(lastParagraph(p).contains("律师听得懂"), "the completion criterion keeps the last place: " + hint);
+        }
+    }
 }

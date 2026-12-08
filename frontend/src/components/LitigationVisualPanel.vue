@@ -197,6 +197,7 @@ import {
 } from '@/services/api.js'
 import { t } from '@/i18n'
 import { humanizeToolNames } from '@/utils/toolDisplayNames.js'
+import { humanizeChartsInternals } from '@/utils/chartsInternalNames.js'
 
 // 这个面板只服务诉讼可视化一个功能，资源包 id 与 skill id 同名，见 skill.yml 的 requires_pack
 const PACK_ID = 'litigation-visual'
@@ -368,8 +369,12 @@ export default {
   methods: {
     // 模型写给用户的文字不出现内部工具代号（QA N8，同 RootBubble）。语言取面板自己的 i18n locale：
     // 插件 iframe 里它来自宿主上下文，应用语言设置读不到。选项只改显示，回传的答案仍是原文。
+    // 管线内部名（scope.txt、verdicts.json、check_classify、fileId=…）同样换成平常话（dev-board#2115）
     humanized(text) {
-      return humanizeToolNames(text, !String(this.$i18n?.locale || '').startsWith('zh'))
+      return humanizeChartsInternals(humanizeToolNames(text, !String(this.$i18n?.locale || '').startsWith('zh')), {
+        workingFile: this.$t('panels.litInternalWorkingFile'),
+        check: this.$t('panels.litInternalCheck'),
+      })
     },
     // ---- 原生资源包（native pack）状态条 ----
     async refreshPackStatus() {
