@@ -184,7 +184,7 @@
         </scroll-view>
 
         <scroll-view v-else-if="activeNav === 'mcp'" scroll-y class="config-scroll">
-          <McpConnectionsPanel />
+          <McpConnectionsPanel :focus-id="initialService" />
         </scroll-view>
 
         <!-- 账户与用量（仅桌面端：连接 AI WorkDeck 账户、余额） -->
