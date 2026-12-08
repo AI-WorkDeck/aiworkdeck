@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "نمط قوي تسانغ",
   "litModeLineArt": "رسم خطي",
   "litUnavailableFallback": "إنشاء المخططات غير متاح",
+  "litInternalWorkingFile": "ملاحظات العمل",
+  "litInternalCheck": "فحص تلقائي",
   "litStartFailedFallback": "فشل بدء التشغيل",
   "litHandEditedConfirmTitle": "تأكيد استبدال المخطط الحالي",
   "litHandEditedConfirmBody": "سيؤدي التحويل إلى {mode} إلى إعادة رسم المخطط من الخريطة الدلالية، مع الكتابة فوق التغييرات التي أجريتها في draw.io. هل تريد المتابعة؟",

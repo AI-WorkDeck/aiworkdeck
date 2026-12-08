@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Gaya Guizang",
   "litModeLineArt": "Seni Garis",
   "litUnavailableFallback": "Pembuatan diagram tidak tersedia",
+  "litInternalWorkingFile": "catatan kerja",
+  "litInternalCheck": "pemeriksaan otomatis",
   "litStartFailedFallback": "Gagal memulai",
   "litHandEditedConfirmTitle": "Konfirmasi penggantian diagram saat ini",
   "litHandEditedConfirmBody": "Beralih ke {mode} akan menggambar ulang diagram dari peta semantik dan menimpa perubahan yang Anda buat di draw.io. Lanjutkan?",

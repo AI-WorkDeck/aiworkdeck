@@ -77,6 +77,8 @@ export default {
   "litModeGuizang": "Guizang-Stil",
   "litModeLineArt": "Line-Art",
   "litUnavailableFallback": "Diagrammerstellung ist nicht verfügbar",
+  "litInternalWorkingFile": "Arbeitsnotizen",
+  "litInternalCheck": "eine automatische Prüfung",
   "litStartFailedFallback": "Start fehlgeschlagen",
   "litHandEditedConfirmTitle": "Ersetzen des aktuellen Diagramms bestätigen",
   "litHandEditedConfirmBody": "Der Wechsel zu {mode} zeichnet das Diagramm aus der semantischen Karte neu neu und überschreibt dabei die in draw.io vorgenommenen Änderungen. Fortfahren?",

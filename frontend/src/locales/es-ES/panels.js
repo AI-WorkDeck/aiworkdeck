@@ -77,6 +77,8 @@ export default {
   "litModeGuizang": "Estilo Guizang",
   "litModeLineArt": "Arte lineal",
   "litUnavailableFallback": "La generación de diagramas no está disponible",
+  "litInternalWorkingFile": "notas de trabajo",
+  "litInternalCheck": "una comprobación automática",
   "litStartFailedFallback": "Error al iniciar",
   "litHandEditedConfirmTitle": "Confirmar el reemplazo del diagrama actual",
   "litHandEditedConfirmBody": "Si cambia a {mode}, el diagrama se volverá a dibujar desde el mapa semántico, sobrescribiendo los cambios realizados en draw.io. ¿Continuar?",

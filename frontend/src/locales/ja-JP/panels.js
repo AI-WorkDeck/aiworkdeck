@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "帰蔵スタイル",
   "litModeLineArt": "ラインアート",
   "litUnavailableFallback": "図表の生成は利用できません",
+  "litInternalWorkingFile": "作業メモ",
+  "litInternalCheck": "自動チェック",
   "litStartFailedFallback": "開始できませんでした",
   "litHandEditedConfirmTitle": "現在の図表の置き換えを確認",
   "litHandEditedConfirmBody": "{mode} に切り替えると、セマンティックマップから図表を再描画し、draw.io で加えた変更が上書きされます。続行しますか?",

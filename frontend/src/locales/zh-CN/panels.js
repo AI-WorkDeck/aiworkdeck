@@ -77,6 +77,8 @@ export default {
   litModeGuizang: '歸藏风',
   litModeLineArt: '白描',
   litUnavailableFallback: '出图环境不可用',
+  litInternalWorkingFile: '中间结果',
+  litInternalCheck: '自动核对',
   litStartFailedFallback: '启动失败',
   litHandEditedConfirmTitle: '确认覆盖当前图形',
   litHandEditedConfirmBody: '换成{mode}会用语义地图重新画一遍，你在 draw.io 里做的修改会被覆盖。继续吗？',
