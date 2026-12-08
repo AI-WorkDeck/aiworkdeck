@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 本机 MCP 服务器第一期的只读工具：列项目、列文件、读文件、检索（docs/plans/stella-alignment/mcp-server.md）。
@@ -179,8 +180,10 @@ public class LocalMcpServerTools {
     private Map<String, Object> listProjectFiles(Long projectId) {
         List<Map<String, Object>> files = new ArrayList<>();
         int total = 0;
+        // dev-board#2084: 外部 AI 客户端拿到的清单不含 AI 助手文件。
+        Set<Long> aiAssistant = com.checkba.service.AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
         for (ProjectFile f : projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId)) {
-            if (Boolean.TRUE.equals(f.getIsFolder())) continue;
+            if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId())) continue;
             total++;
             if (files.size() >= MAX_FILES) continue;
             files.add(fileRow(f));

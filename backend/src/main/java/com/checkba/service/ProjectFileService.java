@@ -2466,6 +2466,13 @@ public class ProjectFileService {
             }
             roots.add(f);
         }
+        // dev-board#2084: AI 助手文件不进压缩包。混在选择里（如根目录全选）就跳过，只选了它们则明确拒绝；
+        // 从上层文件夹往下打包时整棵子树跳过。
+        java.util.Set<Long> aiAssistant = AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
+        roots.removeIf(r -> aiAssistant.contains(r.getId()));
+        if (roots.isEmpty()) {
+            throw new IllegalArgumentException(AiAssistantFiles.refusal());
+        }
         ProjectFile first = roots.get(0);
         String stem = first.getName();
         int dot = Boolean.TRUE.equals(first.getIsFolder()) ? -1 : stem.lastIndexOf('.');
@@ -2481,7 +2488,7 @@ public class ProjectFileService {
             try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                     java.nio.file.Files.newOutputStream(tmp), java.nio.charset.StandardCharsets.UTF_8)) {
                 for (ProjectFile root : roots) {
-                    zipRecursive(zos, root, "", used, totals);
+                    zipRecursive(zos, root, "", used, totals, aiAssistant);
                 }
             }
             long size = java.nio.file.Files.size(tmp);
@@ -2505,7 +2512,7 @@ public class ProjectFileService {
     }
 
     private void zipRecursive(java.util.zip.ZipOutputStream zos, ProjectFile node, String prefix,
-                              java.util.Set<String> used, long[] totals) throws Exception {
+                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip) throws Exception {
         if (++totals[0] > MAX_ARCHIVE_ENTRIES) {
             throw new IllegalArgumentException(LangText.of("文件过多，无法压缩（上限 ", "Too many files to compress (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
         }
@@ -2515,7 +2522,8 @@ public class ProjectFileService {
             zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
             zos.closeEntry();
             for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(node.getProjectId(), node.getId())) {
-                zipRecursive(zos, child, entryName, used, totals);
+                if (skip.contains(child.getId())) continue;
+                zipRecursive(zos, child, entryName, used, totals, skip);
             }
             return;
         }

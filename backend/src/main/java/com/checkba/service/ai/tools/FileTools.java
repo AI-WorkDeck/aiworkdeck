@@ -134,6 +134,7 @@ public class FileTools implements AgentToolComponent {
             if (!Files.exists(startDir)) return "Error: Directory not found: " + dirPath;
         }
 
+        final Path searchStart = startDir;
         final String glob = "glob:**" + (fileNamePattern.startsWith("*") ? "" : "/") + fileNamePattern;
         final PathMatcher matcher = FileSystems.getDefault().getPathMatcher(glob);
 
@@ -158,6 +159,11 @@ public class FileTools implements AgentToolComponent {
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                     String name = dir.getFileName().toString();
                     if (name.startsWith(".") || name.equals("target") || name.equals("node_modules")) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    // dev-board#2084: 项目根下的 AI 助手文件夹不进检索；显式把 dirPath 指进去时照常搜。
+                    if (!dir.equals(searchStart) && root.equals(dir.getParent())
+                            && com.checkba.service.AiAssistantFiles.FOLDER_NAME.equals(name)) {
                         return FileVisitResult.SKIP_SUBTREE;
                     }
                     return FileVisitResult.CONTINUE;
@@ -435,10 +441,12 @@ public class FileTools implements AgentToolComponent {
         int found = 0;
         for (com.checkba.model.entity.Project p : projectService.getUserProjects(userId)) {
             if (found >= 50) break;
+            java.util.Set<Long> aiAssistant =
+                    com.checkba.service.AiAssistantFiles.subtreeIds(p.getId(), projectFileRepository);
             for (ProjectFile f : projectFileRepository
                     .findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(p.getId())) {
                 if (found >= 50) break;
-                if (Boolean.TRUE.equals(f.getIsFolder())) continue;
+                if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId())) continue;
                 if (f.getName() == null || !f.getName().toLowerCase().contains(kwLower)) continue;
                 String relativePath = f.getFilePath() != null ? f.getFilePath() : f.getName();
                 sb.append("- [项目: ").append(p.getName()).append(" (projectId=").append(p.getId())

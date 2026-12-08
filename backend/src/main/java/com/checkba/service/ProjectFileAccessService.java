@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /** File visibility is always subordinate to current project membership. */
@@ -40,19 +41,22 @@ public class ProjectFileAccessService {
         if (file == null || userId == null || file.getProjectId() == null
                 || Boolean.TRUE.equals(file.getIsDeleted())
                 || !members.hasReadPermission(file.getProjectId(), userId)) return false;
-        return !isClient(file.getProjectId(), userId)
-                || Objects.equals(file.getUserId(), userId)
-                || Boolean.TRUE.equals(file.getClientVisible());
+        if (!isClient(file.getProjectId(), userId)) return true;
+        // dev-board#2084: AI 助手文件（计划/任务清单）对客户一律不可读，即使被标过客户可见。
+        return (Objects.equals(file.getUserId(), userId) || Boolean.TRUE.equals(file.getClientVisible()))
+                && !AiAssistantFiles.contains(file, files);
     }
 
     /** Resolve project membership and role once for a single list/search request, never across requests. */
     public Predicate<ProjectFile> readFilterForProject(Long projectId, Long userId) {
         boolean readable = projectId != null && userId != null && members.hasReadPermission(projectId, userId);
         boolean client = readable && isClient(projectId, userId);
+        Set<Long> aiAssistant = client ? AiAssistantFiles.subtreeIds(projectId, files) : Set.of();
         return file -> readable && file != null && Objects.equals(projectId, file.getProjectId())
                 && !Boolean.TRUE.equals(file.getIsDeleted())
-                && (!client || Objects.equals(file.getUserId(), userId)
-                    || Boolean.TRUE.equals(file.getClientVisible()));
+                && (!client || ((Objects.equals(file.getUserId(), userId)
+                    || Boolean.TRUE.equals(file.getClientVisible()))
+                    && !aiAssistant.contains(file.getId())));
     }
 
     public void requireRead(ProjectFile file, Long userId) {
@@ -62,7 +66,8 @@ public class ProjectFileAccessService {
     public boolean canManageAccess(ProjectFile file, Long userId) {
         return canRead(file, userId) && !Boolean.TRUE.equals(file.getIsFolder())
                 && !isClient(file.getProjectId(), userId)
-                && members.hasWritePermission(file.getProjectId(), userId);
+                && members.hasWritePermission(file.getProjectId(), userId)
+                && !AiAssistantFiles.contains(file, files);
     }
 
     @Transactional
@@ -74,6 +79,9 @@ public class ProjectFileAccessService {
         }
         if (Boolean.TRUE.equals(file.getIsFolder())) {
             throw new IllegalArgumentException("请为具体文件设置客户访问权限");
+        }
+        if (visible && AiAssistantFiles.contains(file, files)) {
+            throw new IllegalArgumentException(AiAssistantFiles.refusal());
         }
         file.setClientVisible(visible);
         return files.save(file);
