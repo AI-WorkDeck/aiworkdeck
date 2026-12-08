@@ -39,7 +39,9 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
 - `litviz/tests/test_cli.py` — 契约测试（含时间轴管线端到端）+ 连带跑上游两套回归。
 - 时间轴材料进管线前去掉待处理修订标记（`DocxPendingRevisionText.stripMarkers`），`pick.name_of` 去「01-」序号与原扩展名、上限 24 字；
   模型把指引照抄进 `<question>`（含 `stage=` 等）时，面板改显该步 `litigation_timeline_step` 输出里给用户的清单（dev-board#1965）。
-  管线各轮提示仍只有中文，英文界面下的多语种化尚未做。
+  管线各轮提示仍由上游脚本生成中文；非中文界面由 `ChartsUiLanguage` 在工具结果末尾附「只给模型」的转述说明（界面语言、编号/默认项/顺序不变、固定译名表），
+  kickoff 加一行语言要求；「第N轮 · 」编号一律去掉只留主题（QA N8，dev-board#2053）。不改上游。非中文界面时面板兜底只删泄漏的指引行、保留模型的译文问题；
+  用户选「不出图」等停止项后无图结束显示中性的已停止（cancelled），不当失败。评测：`scripts/eval/sentences/charts-lang-en.json`（--profile intl）。
 
 **后端**
 - `service/ai/LitigationVisualService.java` — 进程边界：定位 Python 与 litviz 目录、

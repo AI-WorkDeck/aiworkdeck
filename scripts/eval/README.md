@@ -89,6 +89,8 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
   "requiresPlugin": "desensitize",  // 可选：实例 plugins/ 里没有该插件时整句 SKIPPED（报告里写明原因）
   "installPlugins": ["lawfirm-management"], // 可选：启动实例前把 official-plugins/<id> 按广场安装的落盘形态（manifest/web/l10n/skills）拷进实例 plugins/
   "task": true,                     // 可选：多步任务（只按结果判分），报告里单列「多步任务」表
+  "skillIds": ["litigation-visual"], // 可选：每轮请求显式挂的 skill（像诉讼图面板那样）；配合 seed.skills 先启用
+  "clientCapability": "lowa",       // 可选，默认 none：API 句上报的客户端宿主。litigation_* 声明 requiresHost=LOWA，面板类句子填 lowa
   "followUps": [{ "whenStatus": "awaiting_input", "text": "执行" }], // 可选，仅 API 句：本轮以 whenStatus 结束时在同一会话里再发一条（按顺序、每条最多一次）；上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答「Selected: - 执行」，否则作为普通消息
   "seed": {
     "projectName": "星河科技买卖合同纠纷",        // 可选：当前项目名（默认 matrix-<id>-<时间>）
@@ -96,6 +98,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
     "folders": ["归档"],
     "files": [{ "name": "合同.docx", "fixture": "contract.docx", "folder": "归档" /* 可选 */ }],
     "tasks": [{ "title": "提交答辩状", "dueInDays": 1 }],
+    "skills": ["litigation-visual"],   // 可选：以实例 admin（SECURITY_ADMIN_INITIAL_PASSWORD）启用的 skill，reset 时停用
     "memory": [{ "key": "客户偏好", "content": "客户偏好周五开会", "type": "preference", "scope": "user" }]
   },
   "expect": {
@@ -298,3 +301,4 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
 - 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。
 - 2026-12-08：新增「已知模型限制」一节，记录 mt2 × Haiku（#2049 关闭的依据）。句集与判分不变。
+- 2026-12-08：新增 `harness_gap` 状态（`harness-gap.mjs`）：句子 `mustUse` 的工具回了「Tool not found」= 环境没把工具下发给模型（clientCapability / skill / 插件没配好）。这类运行不算通过也不算模型失败（不进通过率与门禁），报告顶部横幅 + GATE 行写 HARNESS GAP，进程退出码 1（`--rescore` 同样）。起因：charts-lang-en 首跑 clientCapability=none，litigation_* 未下发，两侧 0/3 看起来像模型结果。新增句子字段 `clientCapability`、`skillIds`，`seed.skills`。

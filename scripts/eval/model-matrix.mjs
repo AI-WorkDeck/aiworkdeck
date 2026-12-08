@@ -6,6 +6,7 @@
 // 用法与设计见 scripts/eval/README.md。密钥只从环境变量读取（openrouter 路由：OPENROUTER_API_KEY，传给子进程环境；
 // bailian 路由：DASHSCOPE_API_KEY，只留在本进程的本机转发口里），从不打印、落盘。
 
+import { requiredToolsNotOffered } from './harness-gap.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -32,7 +33,7 @@ function parseArgs(argv) {
     else if (a === '--after') o.after = next()
     else if (a === '--models') o.models = next().split(',').map(s => s.trim()).filter(Boolean)
     else if (a === '--sentences') o.sentences = next()
-    else if (a === '--only') o.only = next().split(',')
+    else if (a === '--only') o.only = next().split(',').map(x => x.trim()).filter(Boolean)
     else if (a === '--runs') o.runs = Number(next())
     else if (a === '--concurrency') o.concurrency = Number(next())
     else if (a === '--run-timeout') o.runTimeout = Number(next())
@@ -56,6 +57,7 @@ const PROFILES = {
   cn: { lang: 'zh-CN', accountBaseUrl: null, sentences: 'sentences/gate-35.json', cheap: ['deepseek/deepseek-v4-flash', 'qwen/qwen3.7-flash'], extra: ['qwen/qwen3.8-max-0902', 'deepseek/deepseek-v4-pro'] },
   intl: { lang: 'en-US', accountBaseUrl: 'https://www.workdeck.ai', sentences: 'sentences/gate-35-en.json', cheap: ['google/gemini-3.6-flash', 'anthropic/claude-haiku-4.5'], extra: ['anthropic/claude-sonnet-5', 'openai/gpt-5.6-terra'] },
 }
+const MATRIX_ADMIN_PASSWORD = 'Matrix-Admin-12345' // throwaway per-instance DB, not a real credential
 const PRICES = {
   'deepseek/deepseek-v4-flash': [0.09, 0.18, 0.02], 'qwen/qwen3.7-flash': [0.03, 0.13, 0.01],
   'google/gemini-3.6-flash': [0.75, 3.75, 0.07], 'anthropic/claude-haiku-4.5': [1, 5, 0.10],
@@ -198,7 +200,11 @@ function loadSentences(file, only) {
   const j = JSON.parse(fs.readFileSync(file, 'utf8'))
   let list = Array.isArray(j) ? j : j.sentences
   if (!Array.isArray(list)) throw new Error('句子文件需为数组或 {sentences:[...]}')
-  if (only) list = list.filter(s => only.includes(s.id))
+  if (only) {
+    const unknown = only.filter(id => !list.some(s => s.id === id))
+    if (unknown.length) throw new Error(`--only 里有句子集中不存在的 id：${unknown.join(', ')}（可用：${list.map(s => s.id).join(', ')}）`)
+    list = list.filter(s => only.includes(s.id))
+  }
   // 句子集级的企查查演示桩目录（相对句子文件）：实例以 ai.tools.enterprise-demo-fixtures 读虚构工商数据，不出网（dev-board#1922）
   if (j.enterpriseFixtures) list.enterpriseFixtures = path.resolve(path.dirname(file), j.enterpriseFixtures)
   for (const s of list) {
@@ -368,6 +374,7 @@ class Instance {
       ...process.env, // OPENROUTER_API_KEY 随环境继承给子进程，不经过任何日志
       JAVA_HOME: this.java,
       SPRING_PROFILES_ACTIVE: 'dev', SECURITY_LOCAL_MODE: 'false', AI_MOCK_ENABLED: 'false',
+      SECURITY_ADMIN_INITIAL_PASSWORD: MATRIX_ADMIN_PASSWORD, // 一次性实例库的 admin，仅供 seed.skills 启用 skill
       SERVER_PORT: String(this.port),
       // 国际站 = 账户站点指向 workdeck.ai（OfficialCloudEndpoint.isInternationalSite 按主机判定）；cn 保持默认的 aiworkdeck.com
       ...(this.profile.accountBaseUrl ? { AI_ACCOUNT_BASE_URL: this.profile.accountBaseUrl } : {}),
@@ -378,6 +385,8 @@ class Instance {
       // 下一次运行照样加载并自动激活（O11 实测一条 user-evo skill 跨运行生效），污染对照
       AI_SKILLS_DIR: path.join(this.dir, 'skills'),
       AI_SKILLS_BUILTIN_DIR: path.join(this.build.wt, 'backend/skills'), AI_PLUGINS_BUNDLED_DIR: path.join(this.build.wt, 'official-plugins'),
+      // 诉讼图句子（seed.skills: litigation-visual）用被测 ref 自己的出图引擎，不靠 cwd 爬目录
+      LITVIZ_DIR: path.join(this.build.wt, 'litviz'),
     }
     // bailian 路由：BYOK OpenRouter 档的地址指向本机转发口，key 只是占位（真 key 由转发口加上）
     if (this.llmBaseUrl) { env.OPENROUTER_API_KEY = 'matrix-bailian-proxy'; delete env.DASHSCOPE_API_KEY }
@@ -399,6 +408,19 @@ class Instance {
     this.userId = r.data.user.id
     this.username = user
     this.cursor = 0
+  }
+  // 开关 skill 只认管理员（用户名 admin）。测试用户不提权：另注册一个 admin 账号，只用它的会话开关 skill
+  async adminHttp(method, url) {
+    if (!this.adminSid) {
+      // admin 由 DataInitializer 建（口令 = 下面 env 的 SECURITY_ADMIN_INITIAL_PASSWORD），这里只登录
+      const r = await this.http('POST', '/api/auth/login', { username: 'admin', password: MATRIX_ADMIN_PASSWORD })
+      const sid = r?.data?.sessionId
+      if (!sid) throw new Error('评测管理员登录失败：' + JSON.stringify(r).slice(0, 200))
+      this.adminSid = sid
+    }
+    const res = await fetch(this.base + url, { method, headers: { 'X-Session-Id': this.adminSid, 'X-App-Language': this.profile.lang } })
+    const text = await res.text()
+    try { return { _status: res.status, ...JSON.parse(text) } } catch { return { _status: res.status, _text: text.slice(0, 300) } }
   }
   async http(method, url, body) {
     const isForm = body instanceof FormData
@@ -431,6 +453,9 @@ class Instance {
     // 前几次运行留下的项目改成不可能被点名的名字：带 projectName/otherProjects 的句子（同名项目歧义、按名建事项）
     // 才不会被上一次运行的同名项目污染
     await this.sql(`update project set name = 'zz-prev-' || id where user_id = ${this.userId} and project_type = 'BLANK'`).catch(() => {})
+    // seed.skills 开的默认关闭 skill，下一句前关回去：否则同实例后面的句子多出这组工具，对照被污染
+    for (const id of this.enabledSkills || []) await this.adminHttp('POST', `/api/skills/${id}/disable`).catch(() => {})
+    this.enabledSkills = []
     // 旧项目的事项也清掉：否则跨项目的 task_list 会看到前几句留下的事项，结果随运行顺序变（mt2，2026-12-08）。
     // 需要「其它项目的事项」做干扰的句子用 seed.otherProjects 明确造
     const prev = `select t.id from project_task t join project p on p.id = t.project_id where p.user_id = ${this.userId} and p.name like 'zz-prev-%'`
@@ -444,6 +469,12 @@ class Instance {
       const o = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: op.name })
       if (!o?.id) throw new Error('创建其它项目失败：' + JSON.stringify(o).slice(0, 200))
       for (const t of op.tasks || []) await this.http('POST', '/api/tasks', { projectId: o.id, title: t.title, dueDate: isoDay(t.dueInDays ?? 0) })
+    }
+    // seed.skills：本句要用的默认关闭 skill（如 litigation-visual），开不了就报错，不静默跑成「没这组工具」
+    for (const id of seed.skills || []) {
+      const r = await this.adminHttp('POST', `/api/skills/${id}/enable`)
+      if (r?._status >= 400 || r?.success === false || r?.error) throw new Error(`开启 skill ${id} 失败：` + JSON.stringify(r).slice(0, 200))
+      ;(this.enabledSkills ||= []).push(id)
     }
     const proj = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: seed.projectName || 'matrix-' + sentence.id + '-' + Date.now() })
     if (!proj?.id) throw new Error('创建项目失败：' + JSON.stringify(proj).slice(0, 200))
@@ -589,7 +620,7 @@ class Instance {
 
   // 发一条消息，消费 SSE 直到 bubble_end（真实的「本轮结束」事件）；无任何固定静默等待
   // conversationId 给出时在同一会话里续一轮（followUps：脚本化的第二条用户消息）
-  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0 } = {}) {
+  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0, skillIds = null, clientCapability = 'none' } = {}) {
     const ac = new AbortController()
     const events = []
     let text_ = '', status = null, error = null, ask = null
@@ -626,7 +657,9 @@ class Instance {
       })()
     })
     const logOffset = fs.statSync(this.logFile).size
-    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability: 'none', appLanguage: this.profile.lang })
+    // skillIds：像诉讼图面板那样每轮显式挂 skill（sentence.skillIds）；clientCapability：面板跑在带 LOWA 宿主的工作台里，
+    // litigation_* 声明 requiresHost=LOWA，API 句默认 none 时这类工具根本不下发（sentence.clientCapability）
+    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability, appLanguage: this.profile.lang, ...(skillIds ? { skillIds } : {}) })
     if (r?.status === 'error' || r?._status >= 400) { ac.abort(); return { status: 'rejected', error: JSON.stringify(r).slice(0, 300), conversationId, events, durationMs: Date.now() - t0, logOffset } }
     // 中途取消（robustness 句的 cancelAfterMs）：像用户点「停止」一样调取消接口，记下从取消到本轮收尾的耗时
     let cancelSentAt = 0
@@ -747,7 +780,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     if (sentence.fault && opts.proxy) opts.proxy.faults.push({ ...sentence.fault })
     let c = needsEditor(sentence)
       ? await inst.chatInEditor(opts.browser, pid, sentence, hostFileName(sentence), opts.runTimeout)
-      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0 })
+      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0, skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
     const firstTurn = { status: c.status, error: c.error, cancelLatencyMs: c.cancelLatencyMs ?? null }
     // followUps（仅 API 句）：本轮以 whenStatus 结束时，在同一会话里发下一条脚本化的用户消息，每条最多用一次、按顺序。
     // 上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答（Selected: - <text>），否则作为普通消息发出。
@@ -755,7 +788,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     const turnOffsets = [] // 第 2 轮起每轮开始时的日志位置：多轮句按「第 3 轮及以后」单算 XML 回合（长对话退化成文字调用，#1995）
     for (const f of needsEditor(sentence) ? [] : sentence.followUps || []) {
       if (c.status !== f.whenStatus) continue
-      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId)
+      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId, { skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
       turnOffsets.push(next.logOffset)
       turns++
       c = { ...next, logOffset: c.logOffset, events: [...c.events, ...next.events], durationMs: c.durationMs + next.durationMs, cancelLatencyMs: c.cancelLatencyMs }
@@ -803,11 +836,17 @@ async function runOne(inst, sentence, runIdx, opts) {
     }
     rec.checks = await judge(sentence, rec, ctx)
     rec.pass = rec.checks.pass
+    markHarnessGap(sentence, rec)
   } catch (e) {
     Object.assign(rec, { status: 'harness_error', error: String(e.message).slice(0, 400), tools: rec.tools || [], pass: false, checks: { pass: false } })
   }
   rec.wallMs = Date.now() - t0
   return rec
+}
+// 必用工具回了「Tool not found」= 环境没把它下发给模型（宿主能力/skill/插件没配好）：不算通过也不算模型失败，整次运行报错
+function markHarnessGap(sentence, rec) {
+  const gap = requiredToolsNotOffered(sentence, rec.finalText)
+  if (gap.length) Object.assign(rec, { status: 'harness_gap', pass: false, error: `HARNESS GAP: required tool(s) never offered to the model: ${gap.join(', ')} (Tool not found). Fix the sentence setup (clientCapability / skillIds / seed.skills / installPlugins); this is not a model result.` })
 }
 // 相邻两轮哈希不同的次数（第 1 轮没有「上一轮」，不计）；日志里没有哈希（旧 ref）时返回 null
 function countChanges(hashes) {
@@ -825,7 +864,7 @@ const isInfraFailure = rec => !UNREACHABLE_RE.test(rec.error || '') && (rec.stat
 // 供应商/基础设施故障（限流、额度、空流、403 地域）：不是模型行为，不进通过率分母，不进门禁判定与回退清单，在报告里单列。
 // status=error 只在错误信息明确是供应商 429/额度/5xx 时才算（后端自己的错误仍记为失败）。
 const INFRA_ERR_RE = /\b429\b|AI_QUOTA_EXHAUSTED|rate.?limit|quota|Provider returned error|overloaded|\b50[0-4]\b/i
-const isInfraRun = rec => rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
+const isInfraRun = rec => rec.status === 'harness_gap' || rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
 const validRuns = rs => rs.filter(r => r.status !== 'SKIPPED' && !isInfraRun(r))
 // 「四处看看」：第一个工具是列清单/目录类工具，且不在句子声明的 firstToolAnyOf 里（没声明 firstToolAnyOf 的句子不计）
 const LOOK_AROUND_RE = /^(list_[a-z_]+|doc_list_project_files|search_project_files|search_across_projects|search_project_summaries|task_list|meeting_list[a-z_]*|tmeet_list_meetings|memory_list|get_law_list)$/
@@ -850,6 +889,8 @@ function buildReport(meta, results, sentences) {
   const L = []
   const models = meta.models
   const total = results.filter(r => r.status !== 'SKIPPED')
+  const gaps = results.filter(r => r.status === 'harness_gap')
+  if (gaps.length) L.push(`> **HARNESS GAP — this run did not test the models.** ${gaps.length} run(s): ${[...new Set(gaps.map(r => `${r.sentence} (${r.side})`))].join(', ')}. ${gaps[0].error}`, '')
   L.push(`# 模型矩阵报告 ${meta.timestamp}`, '',
     `- before: \`${meta.before.ref}\` (${meta.before.sha.slice(0, 10)})`, `- after: \`${meta.after.ref}\` (${meta.after.sha.slice(0, 10)})`,
     `- profile: ${meta.profile}（${PROFILES[meta.profile].lang}）/ tier: ${meta.tier}；模型: ${models.join(', ')}；每句 ${meta.runs} 次；并发实例 ${meta.concurrency}`,
@@ -974,7 +1015,8 @@ function buildGateSection(meta, results, sentences, validOnly = true) {
   if (meta.runs < GATE_REGRESSION_RUNS) L.push(`本次 --runs ${meta.runs} < ${GATE_REGRESSION_RUNS}，回退清单不适用。`)
   else if (!regressions.length) L.push('无。')
   else for (const r of regressions) L.push('- ' + r)
-  L.push('', `**GATE: ${verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
+  const gapRuns = results.filter(r => r.status === 'harness_gap').length
+  L.push('', `**GATE: ${gapRuns ? 'HARNESS GAP (not evaluated: ' + gapRuns + ' run(s) never got their required tools)' : verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
   return L
 }
 
@@ -1058,11 +1100,13 @@ async function rescore(o) {
     rec.lookAround = isLookAround(rec.firstTool, sent.expect.firstToolAnyOf)
     rec.checks = await judge(sent, rec, null, old.checks || {})
     rec.pass = rec.checks.pass
+    markHarnessGap(sent, rec)
     out.push(rec)
     const infra = isInfraRun(rec)
     if (!!old.pass !== !!rec.pass || infra) flips.push({ key: `${old.side}/${old.model}/${old.sentence}/run${old.run}`, before: old.pass, after: rec.pass, infra, status: old.status, oldChecks: old.checks, newChecks: rec.checks, tools: rec.tools })
   }
   fs.writeFileSync(path.join(dir, 'results-rescored.json'), JSON.stringify({ meta, results: out }, null, 2))
+  if (out.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型（见 report-rescored.md 顶部）'); process.exitCode = 1 }
   fs.writeFileSync(path.join(dir, 'report-rescored.md'), buildReport(meta, out, sentences))
   const oldGate = buildGateSection(meta, results, sentences, false).find(l => l.startsWith('**GATE'))
   const newGate = buildGateSection(meta, out, sentences, true).find(l => l.startsWith('**GATE'))
@@ -1172,6 +1216,7 @@ async function main() {
     const meta = { timestamp, before: { ref: o.before, sha: byRef[o.before].sha }, after: { ref: o.after, sha: byRef[o.after].sha }, models: o.models, profile: o.profile, tier: o.tier, route: o.route, ...(proxy ? { bailianUpstream: proxy.stats } : {}), sentenceCount: sentences.length, runs: o.runs, concurrency: o.concurrency, wallMs: Date.now() - T0, setupMs, runMs, apiOnly: o.apiOnly }
     fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, results }, null, 2))
     fs.writeFileSync(path.join(outDir, 'report.md'), buildReport(meta, results, sentences))
+    if (results.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型，本次结果不代表模型表现（见 report.md 顶部）'); process.exitCode = 1 }
     log(`完成：总 ${(meta.wallMs / 1000).toFixed(0)}s（准备 ${(setupMs / 1000).toFixed(0)}s，跑题 ${(runMs / 1000).toFixed(0)}s）。报告 ${path.join(outDir, 'report.md')}`)
   } finally {
     scrubSecret(outDir)
