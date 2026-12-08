@@ -25,7 +25,12 @@ export default {
   notLinked: "Dit dossier staat nog niet in de teamdossierbibliotheek. U kunt nu al bouwen en testen; om voor cliënten te publiceren voegt u het toe aan de bibliotheek en nodigt u hen uit.",
   remoteUnsupported: "De dossierbibliotheek ondersteunt de cliëntenvraagbaak-assistent nog niet; voorlopig kunt u alleen bouwen en testen.",
   remoteUnreachable: "De dossierbibliotheek is nu niet bereikbaar, dus de publicatiestatus kon niet worden gelezen.",
-  billingNotReady: "Het account van de publicerende partij heeft nog geen AI-toegang op de dossierbibliotheek, dus alle cliëntvragen komen bij u terecht. Meld u op deze computer opnieuw aan bij uw account en publiceer daarna opnieuw.",
+  billingNotReady: "De dossierbibliotheek heeft nog geen AI-toegang voor je account, dus alle vragen van cliënten komen bij jou. Opnieuw verbinden met de dossierbibliotheek lost dit meestal op.",
+  billingNotReadyOther: "Het account van de publicerende persoon heeft nog geen AI-toegang in de dossierbibliotheek, dus alle vragen van cliënten gaan naar de advocaat. Vraag {name} deze assistent te openen en op Opnieuw verbinden te klikken.",
+  reconnect: "Opnieuw verbinden",
+  reconnecting: "Opnieuw verbinden…",
+  reconnectedReady: "Opnieuw verbonden. De AI-assistent beantwoordt vragen van cliënten nu eerst",
+  reconnectedNotReady: "Opnieuw verbonden, maar de dossierbibliotheek heeft nog geen AI-toegang. Probeer het later opnieuw of neem contact met ons op",
   billingNote: "De AI-kosten van cliëntvragen worden in rekening gebracht op het tegoed van het account van de publicerende partij.",
   steps: {
     identity: "Naam en begroeting",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Laden mislukt; probeer het later opnieuw",
     actionFailed: "Dat is niet gelukt; probeer het later opnieuw",
+    reconnectFailed: "Opnieuw verbinden is mislukt; probeer het later opnieuw",
   },
   portal: {
     tab: "AI-assistent",

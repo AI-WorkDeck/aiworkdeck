@@ -25,7 +25,12 @@ export default {
   notLinked: "這份案卷尚未放入團隊案件庫。現在可以先建立並測試；放入案件庫並邀請客戶後，才能發布給客戶。",
   remoteUnsupported: "案件庫暫不支援客戶問答助理，目前只能建立與測試。",
   remoteUnreachable: "暫時無法連線到案件庫，未能讀取發布狀態。",
-  billingNotReady: "發布者的帳號尚未在案件庫開通 AI 額度，客戶的問題會全部轉給你。請在本機重新登入帳號後再發布一次。",
+  billingNotReady: "案件庫還沒有取得你帳戶的 AI 額度，客戶的問題會全部轉給你。重新連線一次案件庫通常就能解決。",
+  billingNotReadyOther: "發布者的帳戶還沒有在案件庫開通 AI 額度，客戶的問題會全部轉給律師。請 {name} 開啟這個助理，點「重新連線」。",
+  reconnect: "重新連線",
+  reconnecting: "正在重新連線…",
+  reconnectedReady: "已重新連線，客戶的問題現在由 AI 助理先回答",
+  reconnectedNotReady: "已重新連線，但案件庫仍未取得 AI 額度，請稍後再試或聯絡我們",
   billingNote: "客戶提問產生的 AI 費用，會從發布者的帳號點數中扣除。",
   steps: {
     identity: "名稱與問候",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "讀取失敗，請稍後再試",
     actionFailed: "操作失敗，請稍後再試",
+    reconnectFailed: "重新連線失敗，請稍後重試",
   },
   portal: {
     tab: "AI 助理",

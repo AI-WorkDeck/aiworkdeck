@@ -25,7 +25,12 @@ export default {
   notLinked: "Berkas kasus ini belum ada di Perpustakaan Kasus Tim. Anda dapat membuat dan menguji sekarang; untuk memublikasikan ke klien, tambahkan ke perpustakaan dan undang klien.",
   remoteUnsupported: "Pustaka kasus belum mendukung Asisten Tanya Jawab Klien; untuk saat ini Anda hanya dapat membuat dan menguji.",
   remoteUnreachable: "Saat ini pustaka kasus tidak dapat dijangkau, sehingga status publikasi tidak dapat dibaca.",
-  billingNotReady: "Akun penerbit belum memiliki akses AI di pustaka kasus, sehingga semua pertanyaan klien akan diteruskan kepada Anda. Masuk lagi ke akun Anda di komputer ini, lalu publikasikan kembali.",
+  billingNotReady: "Pustaka kasus belum memiliki akses AI untuk akun Anda, jadi semua pertanyaan klien akan masuk ke Anda. Menyambung ulang ke pustaka kasus biasanya mengatasinya.",
+  billingNotReadyOther: "Akun penerbit belum memiliki akses AI di pustaka kasus, jadi semua pertanyaan klien diteruskan ke advokat. Minta {name} membuka asisten ini dan mengeklik Sambungkan ulang.",
+  reconnect: "Sambungkan ulang",
+  reconnecting: "Menyambungkan ulang…",
+  reconnectedReady: "Tersambung ulang. Asisten AI kini menjawab pertanyaan klien terlebih dahulu",
+  reconnectedNotReady: "Tersambung ulang, tetapi pustaka kasus masih belum memiliki akses AI. Coba lagi nanti atau hubungi kami",
   billingNote: "Biaya AI dari pertanyaan klien dibebankan ke kredit akun penerbit.",
   steps: {
     identity: "Nama dan sapaan",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Gagal memuat; coba lagi nanti",
     actionFailed: "Tindakan gagal; coba lagi nanti",
+    reconnectFailed: "Gagal menyambung ulang; silakan coba lagi nanti",
   },
   portal: {
     tab: "Asisten AI",

@@ -25,7 +25,12 @@ export default {
   notLinked: "Diese Akte ist noch nicht in der Team-Fallbibliothek. Sie können jetzt aufbauen und testen; zum Veröffentlichen für Mandanten fügen Sie sie der Fallbibliothek hinzu und laden die Mandanten ein.",
   remoteUnsupported: "Die Fallbibliothek unterstützt den Mandanten-Q&A-Assistenten noch nicht; vorerst können Sie ihn nur aufbauen und testen.",
   remoteUnreachable: "Die Fallbibliothek ist derzeit nicht erreichbar, daher konnte der Veröffentlichungsstatus nicht gelesen werden.",
-  billingNotReady: "Das Konto der veröffentlichenden Person hat in der Fallbibliothek noch keinen KI-Zugang, daher landen alle Mandantenfragen bei Ihnen. Melden Sie sich auf diesem Computer erneut an Ihrem Konto an und veröffentlichen Sie dann noch einmal.",
+  billingNotReady: "Die Fallbibliothek hat noch keinen KI-Zugang für Ihr Konto, daher landen alle Mandantenfragen bei Ihnen. Eine erneute Verbindung mit der Fallbibliothek behebt das meist.",
+  billingNotReadyOther: "Das Konto der veröffentlichenden Person hat in der Fallbibliothek noch keinen KI-Zugang, daher landen alle Mandantenfragen beim Anwalt. Bitten Sie {name}, diesen Assistenten zu öffnen und auf „Neu verbinden“ zu klicken.",
+  reconnect: "Neu verbinden",
+  reconnecting: "Wird neu verbunden…",
+  reconnectedReady: "Neu verbunden. Der KI-Assistent beantwortet Mandantenfragen jetzt zuerst",
+  reconnectedNotReady: "Neu verbunden, aber die Fallbibliothek hat noch keinen KI-Zugang. Versuchen Sie es später erneut oder kontaktieren Sie uns",
   billingNote: "Die KI-Kosten für Mandantenfragen werden dem Guthaben der veröffentlichenden Person belastet.",
   steps: {
     identity: "Name und Begrüßung",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Laden fehlgeschlagen; bitte versuchen Sie es später erneut",
     actionFailed: "Das hat nicht geklappt; bitte versuchen Sie es später erneut",
+    reconnectFailed: "Neu verbinden hat nicht geklappt; bitte versuchen Sie es später erneut",
   },
   portal: {
     tab: "KI-Assistent",
