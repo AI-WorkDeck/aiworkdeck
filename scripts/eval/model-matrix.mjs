@@ -680,8 +680,12 @@ function processMetrics(slice, conversationId, tools) {
   const hv = new RegExp(`\\[PostWriteVerify\\] conv=${esc} result=(\\w+)`).exec(slice)
   // 纠正回合：截断/未闭合的调用、写成文字没执行的调用、只有 thinking 的回合——每条日志对应一次「请重发」
   const malformedRounds = (slice.match(new RegExp(`(?:Truncated tool_code detected|LENGTH-truncated native tool calls|Unexecuted text tool call|Thinking-only turn) for ${esc}[ ,]`, 'g')) || []).length
+  // 同批「读之后跟写」（dev-board#1982 后续）：原生批次只记日志 [NativeBatch]（旧版本没有这行），XML 批次后端会推迟写入
+  const nb = [...slice.matchAll(new RegExp(`\\[NativeBatch\\] conv=${esc} size=\\d+ writeAfterRead=(true|false)`, 'g'))]
+  const xmlDeferred = (slice.match(new RegExp(`Deferring \\d+ XML write call\\(s\\) for ${esc}:`, 'g')) || []).length
   return {
     xmlTurns, nativeTurns, malformedRounds,
+    nativeBatches: nb.length, nativeWriteAfterRead: nb.filter(x => x[1] === 'true').length, xmlDeferred,
     verifyAfterWrite: lastWrite < 0 ? null : tools.slice(lastWrite + 1).some(t => READ_TOOL_RE.test(t)), // null = 本次没有写操作；只看模型自己的读取
     writes: tools.filter(t => WRITE_TOOL_RE.test(t)).length,
     harnessVerify: hv ? hv[1] : null, // clean / issues = 系统核对过；null = 没触发（旧版本或不满足条件）
@@ -744,16 +748,19 @@ async function runOne(inst, sentence, runIdx, opts) {
     // followUps（仅 API 句）：本轮以 whenStatus 结束时，在同一会话里发下一条脚本化的用户消息，每条最多用一次、按顺序。
     // 上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答（Selected: - <text>），否则作为普通消息发出。
     let turns = 1
+    const turnOffsets = [] // 第 2 轮起每轮开始时的日志位置：多轮句按「第 3 轮及以后」单算 XML 回合（长对话退化成文字调用，#1995）
     for (const f of needsEditor(sentence) ? [] : sentence.followUps || []) {
       if (c.status !== f.whenStatus) continue
       const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId)
+      turnOffsets.push(next.logOffset)
       turns++
       c = { ...next, logOffset: c.logOffset, events: [...c.events, ...next.events], durationMs: c.durationMs + next.durationMs, cancelLatencyMs: c.cancelLatencyMs }
     }
     await sleep(300) // 让日志/用量落盘（落盘延迟，不是等模型）
     const fd = fs.openSync(inst.logFile, 'r'); const size = fs.fstatSync(fd).size
     const buf = Buffer.alloc(size - c.logOffset); fs.readSync(fd, buf, 0, buf.length, c.logOffset); fs.closeSync(fd)
-    const { tools, rounds, calls, askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool } = parseLogSlice(buf.toString('utf8'), c.conversationId)
+    const { tools, rounds, calls, askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool, nativeBatches, nativeWriteAfterRead, xmlDeferred } = parseLogSlice(buf.toString('utf8'), c.conversationId)
+    const late = turnOffsets.length >= 2 ? processMetrics(buf.subarray(turnOffsets[1] - c.logOffset).toString('utf8'), c.conversationId, []) : null
     // cached_tokens / cache_write_tokens 列自本 PR 起才有；旧 ref 的库没有这两列时回退到不带缓存的查询（缓存数记 0）
     let usage = (await inst.rows(`select coalesce(sum(prompt_tokens),0)::int as p, coalesce(sum(completion_tokens),0)::int as c, count(*)::int as calls, coalesce(sum(cached_tokens),0)::int as cached, coalesce(sum(cache_write_tokens),0)::int as cache_write, count(cached_tokens)::int as cache_reported from token_usage where conversation_id='${c.conversationId}'`).catch(() => null))?.[0]
     usage = usage || (await inst.rows(`select coalesce(sum(prompt_tokens),0)::int as p, coalesce(sum(completion_tokens),0)::int as c, count(*)::int as calls from token_usage where conversation_id='${c.conversationId}'`).catch(() => []))[0] || {}
@@ -765,6 +772,7 @@ async function runOne(inst, sentence, runIdx, opts) {
       cachedTokens: usage.cached ?? 0, cacheWriteTokens: usage.cache_write ?? 0, cacheReportedCalls: usage.cache_reported ?? 0,
       billedEq: billedEq(usage.p ?? 0, usage.cached ?? 0),
       askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool, turns,
+      nativeBatches, nativeWriteAfterRead, xmlDeferred, lateXmlTurns: late?.xmlTurns ?? null, lateNativeTurns: late?.nativeTurns ?? null,
       todoWrites: tools.filter(t => t === 'todo_write').length, askUser: tools.includes('ask_user'),
       lookAround: isLookAround(tools[0], sentence.expect.firstToolAnyOf),
       toolSetChanges: countChanges(rounds.map(r => r.toolsHash)), toolOrderChanges: countChanges(rounds.map(r => r.toolsOrderHash)),
@@ -971,7 +979,7 @@ const TARGET_RUNS = 3
 // ---------- 过程指标（不进判定，用来看协议/验证/打转）----------
 function buildProcessSection(meta, results) {
   const L = ['', '## 过程指标（有效运行；不影响判定）', '',
-    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|']
+    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 第 3 轮起 XML 回合占比 | 原生多调用批次里「读后跟写」 | XML 批次推迟的写入 | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|---|---|---|']
   for (const m of meta.models) for (const side of ['before', 'after']) {
     const rs = validRuns(results.filter(r => r.side === side && r.model === m))
     const xml = rs.reduce((a, r) => a + (r.xmlTurns || 0), 0), nat = rs.reduce((a, r) => a + (r.nativeTurns || 0), 0)
@@ -979,9 +987,12 @@ function buildProcessSection(meta, results) {
     const ms = rs.map(r => r.maxSameTool).filter(x => x != null)
     const w2 = rs.filter(r => (r.writes || 0) >= 2), v2 = w2.filter(r => r.verifyAfterWrite || r.harnessVerify === 'clean' || r.harnessVerify === 'issues')
     const pct = (a, b) => b.length ? Math.round(100 * a.length / b.length) + '%' : '-'
-    L.push(`| ${m} | ${side} | ${xml + nat ? Math.round(1000 * xml / (xml + nat)) / 10 + '%' : '-'} (${xml}/${xml + nat}) | ${rs.some(r => r.malformedRounds != null) ? rs.reduce((a, r) => a + (r.malformedRounds || 0), 0) : '-'} | ${pct(w.filter(r => r.verifyAfterWrite), w)} (${w.filter(r => r.verifyAfterWrite).length}/${w.length}) | ${pct(v2, w2)} (${v2.length}/${w2.length}；系统核对 ${w2.filter(r => r.harnessVerify === 'clean' || r.harnessVerify === 'issues').length}，其中报问题 ${w2.filter(r => r.harnessVerify === 'issues').length}) | ${med(ms) ?? '-'} | ${ms.length ? Math.max(...ms) : '-'} |`)
+    const share = (x, n) => n ? `${Math.round(1000 * x / n) / 10}% (${x}/${n})` : '-'
+    const lr = rs.filter(r => r.lateXmlTurns != null), lx = lr.reduce((a, r) => a + r.lateXmlTurns, 0), ln = lr.reduce((a, r) => a + r.lateNativeTurns, 0)
+    const nbs = rs.reduce((a, r) => a + (r.nativeBatches || 0), 0), nwr = rs.reduce((a, r) => a + (r.nativeWriteAfterRead || 0), 0)
+    L.push(`| ${m} | ${side} | ${xml + nat ? Math.round(1000 * xml / (xml + nat)) / 10 + '%' : '-'} (${xml}/${xml + nat}) | ${share(lx, lx + ln)} | ${share(nwr, nbs)} | ${rs.reduce((a, r) => a + (r.xmlDeferred || 0), 0)} | ${rs.some(r => r.malformedRounds != null) ? rs.reduce((a, r) => a + (r.malformedRounds || 0), 0) : '-'} | ${pct(w.filter(r => r.verifyAfterWrite), w)} (${w.filter(r => r.verifyAfterWrite).length}/${w.length}) | ${pct(v2, w2)} (${v2.length}/${w2.length}；系统核对 ${w2.filter(r => r.harnessVerify === 'clean' || r.harnessVerify === 'issues').length}，其中报问题 ${w2.filter(r => r.harnessVerify === 'issues').length}) | ${med(ms) ?? '-'} | ${ms.length ? Math.max(...ms) : '-'} |`)
   }
-  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算。', '')
+  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。「第 3 轮起」只统计带 ≥2 条 followUps 的多轮句（长对话里退化成文字调用的比例，#1995）。「读后跟写」= 原生批次（≥2 个调用）里有写调用排在只读调用之后，来自后端 `[NativeBatch]` 日志（旧版本没有这行，显示 0 不代表没发生）；XML 批次里同样的写入会被后端推迟（#1987）。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算（「第 3 轮起」除外）。', '')
   return L
 }
 
