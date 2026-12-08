@@ -15,7 +15,8 @@
       <button :disabled="!!busy || !scopeToken" @click="openImport">{{ $t('mcp.import') }}</button>
     </div>
     <p v-if="busy" role="status">{{ $t(busy === 'test' ? 'mcp.testing' : 'common.loading') }}</p>
-    <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
+    <!-- 表单打开时错误放到表单自己的按钮旁边，不然报在表单上方、看不见（巡检 1202-0330） -->
+    <p v-if="error && !draft && !importOpen" role="alert" class="mcp-error">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <form v-if="importOpen" class="mcp-editor mcp-import">
       <h3>{{ $t('mcp.import') }}</h3>
@@ -23,6 +24,7 @@
       <p class="mcp-note">{{ $t('mcp.commandHint') }}</p>
       <label>{{ $t('mcp.importFile') }}<input ref="importFile" type="file" accept=".json,application/json" :disabled="!!busy" @change="readImportFile" /></label>
       <label>{{ $t('mcp.importJson') }}<textarea v-model="importJson" :disabled="!!busy" rows="7" spellcheck="false" autocomplete="off" dir="ltr" @input="invalidatePreview" /></label>
+      <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
       <div class="mcp-actions">
         <button type="button" :disabled="!!busy || !importJson.trim()" @click="previewImport">{{ $t('mcp.preview') }}</button>
         <button type="button" :disabled="!!busy" @click="closeImport">{{ $t('common.cancel') }}</button>
@@ -84,6 +86,7 @@
         </template>
       </details>
       <p class="mcp-note">{{ $t('mcp.dataNotice') }}</p>
+      <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
       <div class="mcp-actions">
         <button type="button" :disabled="!!busy || !draft.name.trim() || !(draft.transport === 'stdio' ? draft.command.trim() : draft.url.trim())" @click="save">{{ $t('common.save') }}</button>
         <button type="button" :disabled="!!busy" @click="draft = null">{{ $t('common.cancel') }}</button>
