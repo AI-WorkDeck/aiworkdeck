@@ -76,6 +76,9 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
   })).filter(message => message.content)
   const view = () => task ? copy({ messages: transcript(), taskId: task.id, phase: task.phase, message: task.message || '',
     question: task.question || null, startedAt: task.startedAt, resultFileId: task.resultFileId || null }) : { phase: 'idle' }
+  // Output from this round, or (for answer rounds) from an earlier round of the same generation.
+  const hasOutput = () => !!(task.outputIds.length || stream.fileChanges.value.length
+    || (task.intent !== 'message' && task.deliveredIds?.length))
   const setPhase = (phase, message = '') => { task.phase = phase; task.message = message; persist() }
 
   stream.onClientAction(action => {
@@ -142,7 +145,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (last()?.question && !last().question.answered) {
           stream.agentAwaitingInput.value = true
           setPhase('running')
-        } else if (task.outputIds.length || stream.fileChanges.value.length) {
+        } else if (hasOutput()) {
           stream.agentRunStatus.value = 'FINISHED'
           setPhase('running')
         } else setPhase('paused', text('paused'))
@@ -174,7 +177,11 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (!current() || task !== captured) return
         // A pre-existing gallery entry, or another concurrent task's new diagram,
         // must not turn a failed generation into success. Correlate actual file IDs.
-        const ids = new Set([...task.outputIds, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
+        // A diagram an earlier answer round of this generation delivered still counts: the model may
+        // deliver and then ask (QA 0.94.1 N19: round 9 wrote the files and asked, round 10 only replied).
+        // A free-form follow-up (intent 'message') must not re-certify an old diagram.
+        const earlier = task.intent === 'message' ? [] : task.deliveredIds || []
+        const ids = new Set([...task.outputIds, ...earlier, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
         const changedNames = stream.fileChanges.value.map(f => f.fileName).filter(Boolean)
         const diagram = diagrams.find(d => [d.drawioFileId, d.svgFileId, d.pngFileId].some(id => id && ids.has(String(id)))
           || (!task.baselineFolders?.includes(String(d.folderId)) && changedNames.some(name => name === d.name || name.startsWith(d.name + '.'))))
@@ -267,7 +274,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
       }
     } else if (status === 'FINISHED' && !stream.isStreaming.value) await checkResult()
     else if (!status && !stream.isStreaming.value) {
-      if (task.outputIds.length || stream.fileChanges.value.length) await checkResult()
+      if (hasOutput()) await checkResult()
       else setPhase(task.accepted ? 'paused' : 'failed', text(task.accepted ? 'paused' : 'failed'))
     } else if (status === 'RUNNING' || stream.isStreaming.value) {
       setPhase('running', stream.linkStatus.value.state === 'reconnecting' ? text('reconnect') : '')
@@ -409,6 +416,8 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (task.accepted) { task.pending = pending(text('continuePrompt'), uuid(), { displayText: text('continueDisplay') }); task.accepted = false }
         if (!task.pending) return generate(task.input)
       } else throw new Error('Unknown litigation operation')
+      task.deliveredIds = [...new Set([...(task.deliveredIds || []), ...task.outputIds,
+        ...stream.fileChanges.value.map(f => String(f.fileId || '')).filter(Boolean)])]
       task.outputIds = []
       task.opened = false
       task.round = (task.round || 1) + 1
