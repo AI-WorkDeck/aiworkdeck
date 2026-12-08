@@ -27,6 +27,7 @@ import {
 } from '@/services/api.js'
 import { isDesktopHost, host } from '@/services/host.js'
 import { launchProgress, loadExpectedLaunchMs, saveLaunchMs } from './launchProgress.js'
+import { resolveLaunchHost } from './launchHost.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 
 export default {
@@ -34,6 +35,8 @@ export default {
   data() {
     return {
       failed: false,
+      // 桌面壳页没拿到 preload 桥：重试要重载页面让 preload 重跑
+      bridgeMissing: false,
       statusText: this.$t('onboarding.launch.starting'),
       errorText: this.$t('onboarding.launch.cannotConnect'),
       // 后端启动失败的诊断信息（desktop 端 backend.onStatus 推送），浏览器态始终为空
@@ -67,6 +70,7 @@ export default {
     },
     // 失败态重试：桌面端先让主进程重启后端服务，再重新走一遍启动分流
     async retry() {
+      if (this.bridgeMissing) { location.reload(); return }
       if (this.isDesktop() && host.backend && host.backend.restart) {
         try { await host.backend.restart() } catch (e) { /* 忽略，照常重新轮询 */ }
       }
@@ -90,9 +94,20 @@ export default {
       this.statusText = this.$t('onboarding.launch.starting')
       const firstBoot = this.bootCount++ === 0
 
-      // 非桌面环境（浏览器访问团队服务器）：走原登录流程，一字不动
-      if (!this.isDesktop()) {
+      // 非桌面环境（浏览器访问团队服务器）：走原登录流程，一字不动。
+      // file:// 页只可能是桌面壳：桥晚到就等，等不到报启动失败，不落团队服务器登录页（dev-board#2055）
+      const hostKind = await resolveLaunchHost({
+        hasBridge: () => this.isDesktop(),
+        protocol: typeof location !== 'undefined' ? location.protocol : '',
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      })
+      if (hostKind === 'browser') {
         uni.reLaunch({ url: '/pages/login/login' })
+        return
+      }
+      if (hostKind === 'bridge-missing') {
+        this.bridgeMissing = true
+        this.failed = true
         return
       }
 
