@@ -74,7 +74,7 @@ test('Chrome avatar and signed-out entries open the singleton with mouse and key
   // The isolated harness maps uni's tap event to the browser click event used by H5.
   const template = descriptor.template.content.replace(/@tap/g, '@click')
   const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>${theme}${css}body{margin:0;font:13px sans-serif;background:var(--awd-bg);color:var(--awd-text)}#app{padding:18px;display:flex;justify-content:flex-end}view{display:block}#workspace{margin-top:50px;position:absolute;left:24px}button{color:inherit}</style><div id="app"></div><script src="/vue.js"></script><script>
-  const ICONS=${JSON.stringify(ICONS)},ACCOUNT_CHANGED_EVENT='account-changed',setGlobalOverlay=()=>{},isAccountSessionExpired=()=>false,uni={$on(){},$off(){}},AvatarInitial={props:['name','textClass'],template:'<text :class="textClass">{{ String(name || \'\').trim().charAt(0) }}</text>'};
+  const ICONS=${JSON.stringify(ICONS)},ACCOUNT_CHANGED_EVENT='account-changed',setGlobalOverlay=()=>{},isAccountSessionExpired=()=>false,uni={$on(){},$off(){}},AvatarInitial={props:['name','textClass'],template:'<text :class="textClass">{{ String(name || "").trim().charAt(0) }}</text>'};
   const AccountEntry={...(()=>{${script}})(),template:${JSON.stringify(template)},__scopeId:'data-v-account'};
   ${tabs}
   const state=Vue.reactive({loggedIn:true,clientView:false,messageUnread:7,messagePartial:false,walletLow:true,leftFiles:[],rightFiles:[],focusedPane:'left',splitMode:false,leftPaneKey:'files',sidebarCollapsed:true});window.state=state;
