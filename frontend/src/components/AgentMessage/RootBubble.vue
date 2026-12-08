@@ -228,6 +228,7 @@ import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
+import { hasUnrecoveredError } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop } from '@/utils/visibleTop.js'
@@ -395,7 +396,8 @@ const toggleEntry = (entry, index) => {
   emit('reading-interaction')
   entryToggles.value = { ...entryToggles.value, [entry.key]: { active: opensByDefault(entry, index), expanded: !isExpanded(entry, index) } }
 }
-const hasError = entry => entry.type === 'execution' && entry.procs.some(proc => (proc.items || []).some(item => item.status === 'error'))
+// 失败后同名工具又成功了不算（dev-board#2086）：展开里那条失败照旧可见
+const hasError = entry => entry.type === 'execution' && hasUnrecoveredError(entry.procs)
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
