@@ -113,11 +113,12 @@ jobs:
               skip "master unchanged since the last successful nightly run ($last): skipping, no model spend."
             elif [ "$PROFILE" = intl ]; then
               # cn 每晚跑（便宜）；intl 至多隔晚一次，且只在上次真正跑过 intl 之后 AI 相关路径有改动时跑
+              # 手动跑的 intl（workflow_dispatch）也算（lead 2026-12-08：12-08 那次手动 intl 抵当晚的夜跑）；只跑了几句的手动 run 也会算，宁可少跑
               prev=""
               prev_at=""
-              runs_url="repos/${GITHUB_REPOSITORY}/actions/workflows/model-matrix.yml/runs?event=schedule&status=success&per_page=10"
+              runs_url="repos/${GITHUB_REPOSITORY}/actions/workflows/model-matrix.yml/runs?status=success&per_page=20"
               ran_intl='.jobs[] | select(.name == "matrix (intl)") | select(any(.steps[]; .name == "Run model matrix" and .conclusion == "success")) | "\(.head_sha) \(.started_at)"'
-              for id in $(gh api "$runs_url" --jq '.workflow_runs[].id'); do
+              for id in $(gh api "$runs_url" --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .id'); do
                 line=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$id/jobs" --jq "$ran_intl" | head -1)
                 if [ -n "$line" ]; then
                   prev=${line%% *}
