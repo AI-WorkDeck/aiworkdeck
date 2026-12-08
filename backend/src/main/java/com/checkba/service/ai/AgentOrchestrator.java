@@ -101,7 +101,12 @@ public class AgentOrchestrator {
      */
     private void runInTurn(RunGuard guard, Runnable body) {
         String tag = installIdentity == null ? null : installIdentity.turnTag(guard.conversationId, guard.runId);
-        com.checkba.service.trial.TrialTurnScope.run(guard.platformUsed, () -> PlatformTurnScope.run(tag, body));
+        // 界面语言也要在回调线程上重建（QA N8）：onComplete/onError 跑在 HTTP 客户端线程或 turnExecutor 上，
+        // 轮次开头建的 AppLanguageScope 不跟过来，工具结果里的 LangText 就退回全局 app.language。
+        // 请求没带语言（桌面端）时 run(null) 沿用外层，行为不变。
+        String lang = guard.originalRequest == null ? null : guard.originalRequest.getAppLanguage();
+        com.checkba.service.AppLanguageScope.run(lang, () -> com.checkba.service.trial.TrialTurnScope.run(
+                guard.platformUsed, () -> PlatformTurnScope.run(tag, body)));
     }
 
     private <T> T boundedAttachmentRead(RunGuard guard, java.util.function.Supplier<T> read,

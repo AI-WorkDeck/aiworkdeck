@@ -78,12 +78,37 @@ class AddinRequestLanguageTest {
         }
     }
 
+    /** 像 OkHttp 那样在另一条线程上回调 onNext/onComplete（QA N8：回调线程上要重建语言作用域）。 */
+    private static final class OtherThreadModel implements StreamingChatLanguageModel {
+        @Override
+        public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+            Thread t = new Thread(() -> {
+                AiMessage msg = AiMessage.from("<final>Done.</final>");
+                handler.onNext(msg.text());
+                handler.onComplete(Response.from(msg));
+            }, "fake-okhttp");
+            t.start();
+            try { t.join(10_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+
+        @Override
+        public void generate(List<ChatMessage> messages, List<ToolSpecification> tools,
+                             StreamingResponseHandler<AiMessage> handler) {
+            generate(messages, handler);
+        }
+    }
+
     /**
      * 跑一轮，返回「组装上下文那一刻线程上生效的语言」。
      * 组装器是 mock 的，但语言取值走的是**真的** AppLanguageService（全局设置固定 zh-CN，
      * 与云后端现状一致），所以这条断言问的正是「编排器有没有把请求语言建到执行线程上」。
      */
     private String languageAtAssembleTime(String requestLanguage) {
+        return languagesSeen(requestLanguage, new OneShotModel(), new ArrayList<>());
+    }
+
+    /** 同上，另把「回调里落库回答那一刻」的生效语言记进 atSave（回调线程上的工具结果同样读这个作用域）。 */
+    private String languagesSeen(String requestLanguage, StreamingChatLanguageModel model, List<String> atSave) {
         SystemSettingService settings = mock(SystemSettingService.class);
         when(settings.get(eq(AppLanguageService.KEY), eq(AppLanguageService.ZH_CN)))
                 .thenReturn(AppLanguageService.ZH_CN);
@@ -91,7 +116,7 @@ class AddinRequestLanguageTest {
         String[] seen = new String[1];
 
         ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
-        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(new OneShotModel());
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
 
         ProjectAiMessageService messageService = mock(ProjectAiMessageService.class);
         // dev-board#729 ⑤：编排器改用 countByConversationId 判首轮；mock 默认回 0 会误判首轮、起异步标题线程
@@ -99,7 +124,10 @@ class AddinRequestLanguageTest {
         when(messageService.countByConversationId(any())).thenAnswer(inv -> (long) messageService.listByConversationId(inv.getArgument(0)).size());
         when(messageService.listByConversationId(any()))
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
-        when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
+        when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            atSave.add(appLanguage.language());
+            return 1L;
+        });
 
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
         when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
@@ -154,6 +182,16 @@ class AddinRequestLanguageTest {
     void orchestratorEstablishesRequestLanguageOnTheRunningThread() {
         assertEquals("en-US", languageAtAssembleTime("en-US"),
                 "英文请求必须让组装上下文那一刻的生效语言是 en-US，否则 system prompt 仍是中文版");
+    }
+
+    @Test
+    @DisplayName("模型在另一条线程上回调时，回调里（工具结果、落库）的生效语言仍是请求语言（QA N8）")
+    void callbacksOnTheHttpClientThreadKeepTheRequestLanguage() {
+        List<String> atSave = java.util.Collections.synchronizedList(new ArrayList<>());
+        assertEquals("en-US", languagesSeen("en-US", new OtherThreadModel(), atSave));
+        assertFalse(atSave.isEmpty(), "the callback saved the answer");
+        assertTrue(atSave.stream().allMatch("en-US"::equals),
+                "on the callback thread the scope fell back to the global zh-CN: " + atSave);
     }
 
     @Test
