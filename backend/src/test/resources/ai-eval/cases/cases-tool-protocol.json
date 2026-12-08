@@ -299,7 +299,7 @@
         }
       ],
       "promptContains": [
-        "Same call as above, already done"
+        "Skipped: identical to the earlier call in this batch"
       ],
       "structureContains": [
         "<final>"
@@ -358,7 +358,7 @@
         }
       ],
       "promptNotContains": [
-        "Same call as above, already done"
+        "Skipped: identical to the earlier call in this batch"
       ],
       "structureContains": [
         "<final>"
@@ -421,7 +421,7 @@
         }
       ],
       "promptNotContains": [
-        "Same call as above, already done"
+        "Skipped: identical to the earlier call in this batch"
       ],
       "structureContains": [
         "<final>"
@@ -474,7 +474,7 @@
         }
       ],
       "promptNotContains": [
-        "Same call as above, already done"
+        "Skipped: identical to the earlier call in this batch"
       ],
       "structureContains": [
         "<final>"
