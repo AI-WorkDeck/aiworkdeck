@@ -106,6 +106,13 @@ public class MemoryDocumentService {
                     .orElseThrow(() -> bad(LangText.of("项目不存在", "Project not found")));
             MemoryDocumentSpace projectSpace = ensureSpace("project", String.valueOf(projectId),
                     project.getName() == null || project.getName().isBlank() ? LangText.of("项目记忆", "Project Memory") : project.getName());
+            // The label is set when the space is created; follow later renames so Settings and
+            // the model's "## <matter> [project]" heading use the current name (patrol 1205-0310).
+            if (project.getName() != null && !project.getName().isBlank()
+                    && !project.getName().equals(projectSpace.getLabel())) {
+                projectSpace.setLabel(project.getName());
+                projectSpace = spaces.save(projectSpace);
+            }
             result.add(view(projectSpace, true,
                     projectMembers.hasWritePermission(projectId, userId), true, null));
         }

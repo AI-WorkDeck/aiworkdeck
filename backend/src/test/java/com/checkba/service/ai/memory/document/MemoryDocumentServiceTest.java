@@ -131,6 +131,27 @@ class MemoryDocumentServiceTest {
         } finally {org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();}
     }
 
+    // Patrol 1205-0310: after a matter is renamed, Settings > Memory and the model's
+    // memory heading must use the new name, not the one the space was created with.
+    @Test
+    void renamedMatterRenamesItsMemorySpace() {
+        Project project = project(12L, "Patrol Matter 巡检");
+        when(projectMembers.hasReadPermission(project.getId(), 12L)).thenReturn(true);
+        when(projectMembers.hasWritePermission(project.getId(), 12L)).thenReturn(true);
+        String spaceId = space(service.listSpaces(12L, project.getId()), "project").id();
+        assertEquals("Patrol Matter 巡检", space(service.listSpaces(12L, project.getId()), "project").label());
+
+        project.setName("Patrol Matter 巡检 R");
+        projects.saveAndFlush(project);
+
+        MemorySpaceView renamed = space(service.listSpaces(12L, project.getId()), "project");
+        assertEquals(spaceId, renamed.id());
+        assertEquals("Patrol Matter 巡检 R", renamed.label());
+        String context = service.contextIndexes(12L, project.getId(), 4000);
+        assertTrue(context.contains("## Patrol Matter 巡检 R [project]"), context);
+        assertFalse(context.contains("## Patrol Matter 巡检 [project]"), context);
+    }
+
     @Test
     void projectDocumentCannotAppearForAnotherProjectsUser() {
         Project a = project(11L, "A 项目");
