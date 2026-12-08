@@ -8,7 +8,9 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 
 const SRC = readFileSync(new URL('../../src/components/PluginSubscribeDialog.vue', import.meta.url), 'utf8')
-const template = SRC.slice(0, SRC.indexOf('<script>')).replace(/<!--[\s\S]*?-->/g, '')
+// Strip HTML comments until none are left (a single pass can leave a re-formed '<!--').
+const stripComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, '') } while (s !== prev); return s }
+const template = stripComments(SRC.slice(0, SRC.indexOf('<script>')))
 const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
   .replace(/^import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export default/, 'return')
 const options = new Function('getPluginBillingPlans', 'createPluginSubscriptionOrder', 'getPluginBillingOrderStatus',
