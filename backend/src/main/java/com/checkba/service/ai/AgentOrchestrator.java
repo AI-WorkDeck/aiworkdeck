@@ -1216,6 +1216,27 @@ public class AgentOrchestrator {
     }
 
     /** 同批读取之后的写入被推迟时交给模型的说明（dev-board#1982）。 */
+    /** 同一原生批次里逐字相同的写入调用（dev-board#2105 实测 Haiku 4.5 一批发两条一样的 task_create）：只执行第一条。 */
+    static final String DUPLICATE_IN_BATCH = "Same call as above, already done. Not executed again.";
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper BATCH_KEY_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+
+    /**
+     * 批内去重键：工具名 + 参数的规范 JSON（键按字典序、空白不计）。参数不是合法 JSON 时退回去掉首尾空白的原文，
+     * 只会让去重更保守（不同写法不算重复）。
+     */
+    static String batchCallKey(String name, String arguments) {
+        String args = arguments == null || arguments.isBlank() ? "{}" : arguments.strip();
+        try {
+            Object tree = BATCH_KEY_MAPPER.readValue(args, Object.class);
+            return name + "\u0000" + BATCH_KEY_MAPPER.writeValueAsString(tree);
+        } catch (Exception notJson) {
+            return name + "\u0000" + args;
+        }
+    }
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
@@ -3393,6 +3414,7 @@ public class AgentOrchestrator {
                                     toolRegistry::isReadOnlyTool));
                 }
                 boolean readInNativeBatch = false;
+                java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)
                 for (int nativeIndex = 0; nativeIndex < nativeRequests.size(); nativeIndex++) {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
@@ -3424,6 +3446,14 @@ public class AgentOrchestrator {
                         cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard,
                                 WRITE_AFTER_READ_DEFERRED);
                         break;
+                    }
+                    // 同批逐字相同的写入只执行一次（只在这一批里比，跨批、跨轮从不去重）：重复的那条只配结果，不出卡片。
+                    // 编辑器操作（doc_/sheet_/slide_）不去重：它们多是相对操作，「插两个分页符」「撤销两次」就是发两条一样的
+                    if (!toolRegistry.isReadOnlyTool(req.name()) && !ClientCapabilityService.isLowaTool(req.name())
+                            && !writesInBatch.add(batchCallKey(req.name(), req.arguments()))) {
+                        log.warn("Skipping duplicate native write call {} in one batch for {}", req.name(), conversationId);
+                        messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, DUPLICATE_IN_BATCH));
+                        continue;
                     }
                     if (informsLaterCalls(req.name(), toolRegistry::isReadOnlyTool)) readInNativeBatch = true;
                     // 面板可见性：原生工具调用复用 <process> XML 协议推送给前端，
