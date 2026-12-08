@@ -18,17 +18,17 @@ import java.util.function.LongSupplier;
  * Cloud spending requires a connected account and a confirmed positive balance.
  *
  * <p>QA N1 (rc-0.94.0): re-checking the balance synchronously on every send after a minute made
- * ~4 in 10 sends fail whenever the website answered slowly. Now a positive balance confirmed
- * within {@link #TRUST_MS} lets the send go at once and is re-checked in the background (one at
- * a time); the website still refuses spending with {@code no_credits} on its side. An unknown,
- * zero, other-account or too-old balance is still checked before spending, with one retry on a
- * network failure.
+ * ~4 in 10 sends fail whenever the website answered slowly. Sends no longer wait on it: a positive
+ * balance confirmed for this account lets the send go at once and, after a minute, is re-checked in
+ * the background (one at a time). Spending is still bounded on the provider side (the website syncs
+ * the runtime key's limit to the account's credits; the cn gateway refuses {@code no_credits}).
+ * Only an unknown (first send per process or account) or zero balance is checked before spending,
+ * with one retry on a network failure.
  */
 @Service
 public class PlatformCreditsGate {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PlatformCreditsGate.class);
     private static final long FRESH_MS = 60_000L;
-    static final long TRUST_MS = 15 * 60_000L;
     private final AccountService accountService;
     private final PlatformAiChannel channel;
     private final LongSupplier clock;
@@ -65,12 +65,11 @@ public class PlatformCreditsGate {
         }
         long age = clock.getAsLong() - checkedAt;
         boolean confirmed = owner.equals(checkedOwner) && creditsCents != null && creditsCents > 0;
-        if (confirmed && age < FRESH_MS) return;
-        if (confirmed && age < TRUST_MS) {
-            refreshInBackground(owner);
+        if (confirmed) {
+            if (age >= FRESH_MS) refreshInBackground(owner);
             return;
         }
-        // Unknown, zero, other-account or too-old balances are checked before spending.
+        // Unknown, zero or other-account balances are checked before spending.
         // Do not cache zero as a pass: a completed top-up must work on the next attempt.
         reset();
         long credits;

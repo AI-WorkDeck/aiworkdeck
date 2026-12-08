@@ -136,13 +136,21 @@ class PlatformCreditsGateTest {
         verify(accountService, times(2)).fetchAiUsage();
     }
 
+    /**
+     * Reversed by the lead's N1 decision (rc-0.94.0, "sends must not gate on ai-usage"): an expired
+     * positive balance used to block until a synchronous re-check. Now the send goes, the re-check
+     * runs in the background, and a zero it finds blocks the next send.
+     */
     @Test
-    void expiredPositiveBalanceCannotSpendWhileRefreshing() {
+    void expiredPositiveBalanceSpendsWhileRefreshingInBackground() {
         websiteReports(100);
-        gate.ensureCredits(1L);
-        org.springframework.test.util.ReflectionTestUtils.setField(gate, "checkedAt", 1L);
+        PlatformCreditsGate g = clockedGate();
+        g.ensureCredits(1L);
+        now += 2 * 60_000L;
         websiteReports(0);
-        assertThrows(AccountException.class, () -> gate.ensureCredits(1L));
+        assertDoesNotThrow(() -> g.ensureCredits(1L));
+        background.get(0).run();
+        assertThrows(AccountException.class, () -> g.ensureCredits(1L));
     }
 
     @Test
@@ -203,12 +211,25 @@ class PlatformCreditsGateTest {
     }
 
     @Test
-    @DisplayName("N1: a balance that is too old is checked before spending, with one retry on a network failure")
-    void oldBalanceIsCheckedSynchronouslyWithOneRetry() {
+    @DisplayName("N1: even hours later a confirmed balance does not put the website on the send path")
+    void hoursLaterTheSendStillDoesNotWait() {
         websiteReports(1234);
         PlatformCreditsGate g = clockedGate();
         g.ensureCredits(1L);
-        now += 60 * 60_000L;
+        now += 6 * 60 * 60_000L;
+        when(accountService.fetchAiUsage()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"));
+
+        assertDoesNotThrow(() -> g.ensureCredits(1L));
+        verify(accountService, times(1)).fetchAiUsage();
+        assertEquals(1, background.size());
+    }
+
+    @Test
+    @DisplayName("N1: a zero balance is re-checked before spending (top-up works at once), with one retry")
+    void zeroBalanceIsRecheckedSynchronouslyWithOneRetry() {
+        websiteReports(0);
+        PlatformCreditsGate g = clockedGate();
+        assertThrows(AccountException.class, () -> g.ensureCredits(1L));
         Map<String, Object> ok = new HashMap<>();
         ok.put("creditsCents", 500);
         when(accountService.fetchAiUsage())
