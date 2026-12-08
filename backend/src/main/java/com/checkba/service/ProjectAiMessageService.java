@@ -367,6 +367,20 @@ public class ProjectAiMessageService {
 
     /** Reclassify only the explicit, owned workflow conversation; never infer it from its title. */
     @org.springframework.transaction.annotation.Transactional
+    /**
+     * 会话已归属另一个项目（dev-board#2094）：首条消息的项目，或尚无消息时签发登记的项目，
+     * 与请求的项目不同。会话 ID 不随项目隔离，若不拦，同一用户可以拿项目 A 的会话在项目 B
+     * 里续写，计划文件夹、历史回放与工具结果就会跨项目（#2091 堵的是文件夹这一头）。
+     * 新会话（无消息、无登记项目）和无项目的旧消息不算，口径同 {@link #adoptConversationScope}。
+     */
+    public boolean isConversationOfAnotherProject(String conversationId, Long projectId) {
+        if (conversationId == null || projectId == null) return false;
+        Long ownerProject = repository.findFirstByConversationId(conversationId)
+                .map(ProjectAiMessage::getProjectId)
+                .orElseGet(() -> conversationIssuanceService.projectOf(conversationId));
+        return ownerProject != null && !ownerProject.equals(projectId);
+    }
+
     public boolean adoptConversationScope(String conversationId, Long userId, Long projectId, String scope) {
         scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(scope);
         if (scope == null || !canUseConversation(conversationId, userId)) return false;
