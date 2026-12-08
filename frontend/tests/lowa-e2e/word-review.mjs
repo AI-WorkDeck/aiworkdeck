@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Real Writer import, review geometry, scrolling, long text and table grouping.
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import JSZip from 'jszip'
 import { startServer, launchBrowser, loadPuppeteer, preflight, ORIGIN } from './_boot.mjs'
 import { groupRevisions } from '../../src/utils/reviewGrouping.js'
@@ -30,7 +31,7 @@ const server = await startServer({ patchServed(url,b) {
   if(url==='/office_thread.js')return Buffer.from(b.toString().replace('const EXEC = {',`const EXEC = { debug_deleted_paragraph() { xModel.setPropertyValue('RecordChanges', false); const text=xModel.getText(); text.setString(''); const c=text.createTextCursor(); insertTextAtCursor(c, '一段\\n删除段\\n末段'); xModel.setPropertyValue('RecordChanges', true); c.gotoStart(false); c.goRight(3,false); c.goRight(4,true); c.setString(''); invalidateParaIndex(); return {success:true}; }, debug_review_state() { return {success:true, live:ctrl.getViewData(), selection:ctrl.getViewCursor().getString(), revision:currentReviewRevision(), showChanges:readShowChanges(), inMargin:readShowChangesInMargin(), notes:ctrl.getViewSettings().getPropertyValue('ShowAnnotations'), signature:reviewLayoutCache?.signature}; },`))
   if(/^\/assets\/editor-.*\.js$/.test(url))return Buffer.from(b.toString().replace(/(['"])get_hyperlink_at_cursor\1/,m=>m+',"debug_review_state","debug_deleted_paragraph"'))
   return b
-}, extraFiles: Object.fromEntries(['cjk.ttc','cjk-serif.otf','cjk-kai.ttf','cjk-fangsong.ttf'].map(f=>['/'+f,'/Applications/AI WorkDeck.app/Contents/Resources/frontend/dist/zetaoffice/'+f])) })
+}, extraFiles: Object.fromEntries(['cjk.ttc','cjk-serif.otf','cjk-kai.ttf','cjk-fangsong.ttf'].map(f=>['/'+f,'/Applications/AI WorkDeck.app/Contents/Resources/frontend/dist/zetaoffice/'+f]).filter(([,file])=>existsSync(file))) })
 const browser=await launchBrowser(await loadPuppeteer())
 const dpr = Number(process.env.LOWA_E2E_DPR || 1)
 try {
@@ -100,8 +101,12 @@ try {
   await ok('goto_comment',{index:0})
   const before=await ok('debug_review_state'),t=Date.now();const layout=await ok('get_review_layout');const elapsed=Date.now()-t
   const after=await ok('debug_review_state')
-  assert.equal(layout.items.length, 12, 'all revisions and comments have anchors')
-  const commentPosition = layout.items.find(i=>i.kind==='comment' && i.data.index===0)
+  // Writer may report a far page as pending for ~200 ms after a jump; the overlay re-polls
+  // pending layouts (700 ms), so completeness is judged once the engine says it is settled.
+  let settled = layout
+  for (const t0=Date.now(); settled.pending && Date.now()-t0<5000;) { await new Promise(r=>setTimeout(r,100)); settled=await ok('get_review_layout') }
+  assert.equal(settled.items.length, 12, 'all revisions and comments have anchors')
+  const commentPosition = settled.items.find(i=>i.kind==='comment' && i.data.index===0)
   assert.ok(Math.abs(commentPosition.y-layout.view.caretY)<300,'comment connector points to the selected line')
   assert.equal(after.selection,before.selection,'layout preserves the selected text')
   assert.equal(after.revision,before.revision,'layout never modifies document data')
@@ -222,6 +227,8 @@ try {
     assert.equal((await exec(action,{id:replacedComment.id,content:replacedComment.content,revision:oldRevision})).success,false,'old document '+action+' rejected')
   }
   await ok('compare_document',{baseBytes:await fixture()})
+  // The comparison view needs one layout pass (~300 ms) before a caret rect exists; the overlay retries meanwhile.
+  await page.waitForFunction(async()=>(await window.__loExecutor.executeCommand('get_review_layout',{})).success,{timeout:10000})
   assert.equal((await ok('get_review_layout')).writable,false)
   const readonlyMode=(await ok('set_revision_view')).mode
   for (const action of ['resolve_revision','resolve_revisions','resolve_all_revisions']) {
@@ -287,7 +294,9 @@ try {
     const selector='[data-key="'+key+'"]'
     let card=await rect(selector), viewport=await rect('.awd-review-balloons')
     for (let attempt=0;attempt<10 && (card.bottom>viewport.bottom-2 || card.top<viewport.top-2);attempt++) {
-      const delta=Math.max(-180,Math.min(180,card.bottom>viewport.bottom-2 ? card.bottom-viewport.bottom+20 : card.top-viewport.top-20))
+      const want=card.bottom>viewport.bottom-2 ? card.bottom-viewport.bottom+20 : card.top-viewport.top-20
+      // Writer ignores wheel steps this small (a 4px overflow asks for 24px): never wheel less than 60px.
+      const delta=Math.sign(want)*Math.max(60,Math.min(180,Math.abs(want)))
       const canvas=await rect('#qtcanvas'), beforeTop=(await ok('get_review_layout')).view.top
       await page.mouse.move(canvas.left+canvas.width/3,viewport.top+viewport.height/2)
       await page.mouse.wheel({deltaY:delta})

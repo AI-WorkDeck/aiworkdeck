@@ -226,7 +226,7 @@ function firstEditView({ blockedModes = [], existingRedlines = false } = {}) {
     xModel: {},
     isWriterDoc: () => true,
     revisionViewState: () => ({ mode }),
-    hasAnyRedline: () => redlines,
+    hasAnyRedline: () => redlines, hasParagraphSpanningDeletion: () => false,
     withViewOnlyChange: fn => fn(),
     applyRevisionView(next) { switches.push(next); if (!blockedModes.includes(next)) mode = next; return { mode } },
     tableFail: message => ({ success: false, error: message, message }),

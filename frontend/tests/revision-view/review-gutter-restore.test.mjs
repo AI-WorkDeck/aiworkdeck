@@ -38,7 +38,7 @@ function view() {
     isWriterDoc: () => true, isReviewWritable: () => true, viewChangeInFlight: 0,
     // These fixtures are all about documents that DO carry tracked changes; the
     // redline-free shortcut (dev-board#725) is covered by lowa-e2e.
-    hasAnyRedline: () => true,
+    hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
     agentViewPending: null,
     tableFail: message => ({ success: false, message }),
   })

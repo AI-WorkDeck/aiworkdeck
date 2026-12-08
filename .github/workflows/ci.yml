@@ -228,7 +228,8 @@ jobs:
     needs: paths
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 9.5-18 min before word-review and agent-read-inline joined (~5 min more, dev-board#2126).
+    timeout-minutes: 35
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
@@ -272,6 +273,12 @@ jobs:
       - name: File-tree PDF via the built-in engine prints the final version
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-pdf-final-view
+      - name: Word review balloons, anchors and final-text paragraph reads on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-word-review
+      - name: Inline paragraph reads after an AI final-text read on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-agent-read-inline
 
   frontend:
     name: Frontend (build:h5)
