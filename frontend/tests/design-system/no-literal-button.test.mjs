@@ -14,11 +14,13 @@ import { fileURLToPath } from 'node:url'
 
 const SRC = fileURLToPath(new URL('../../src/', import.meta.url))
 const ALLOW = new Set(JSON.parse(readFileSync(new URL('./literal-button.allowlist.json', import.meta.url), 'utf8')))
+// Strip HTML comments until none are left (a single pass can leave a re-formed '<!--').
+const stripComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, '') } while (s !== prev); return s }
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = path.join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
 const withLiteralButton = walk(SRC).filter((f) => f.endsWith('.vue')).filter((f) => {
   const src = readFileSync(f, 'utf8')
   const end = src.search(/<script[\s>]/)
-  const template = (end < 0 ? src : src.slice(0, end)).replace(/<!--[\s\S]*?-->/g, '')
+  const template = stripComments(end < 0 ? src : src.slice(0, end))
   return /<button[\s>]/.test(template)
 }).map((f) => path.relative(SRC, f).split(path.sep).join('/')).sort()
 
