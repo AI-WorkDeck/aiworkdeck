@@ -7,7 +7,7 @@ export default {
   "recent": "Son Kullanılanlar",
   "guides": "Tanıtım Turları",
   "openFile": "Dosya Aç…",
-  "connectTeamServer": "Ekip sunucusuna bağlan",
+  "connectTeamServer": "Ekibe katıl veya ekip oluştur",
   "enterWithAccessCode": "Bir dosyayı erişim koduyla aç (müvekkil)",
   "more": "Daha fazlası…",
   "recentLoading": "Yükleniyor…",

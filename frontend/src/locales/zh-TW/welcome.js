@@ -7,7 +7,7 @@ export default {
   "recent": "最近",
   "guides": "上手指南",
   "openFile": "開啟檔案…",
-  "connectTeamServer": "連線團隊伺服器",
+  "connectTeamServer": "加入或建立團隊",
   "enterWithAccessCode": "憑存取碼進入案卷（客戶）",
   "more": "更多…",
   "recentLoading": "載入中…",

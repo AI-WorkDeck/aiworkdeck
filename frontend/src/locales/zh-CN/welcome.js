@@ -8,7 +8,7 @@ export default {
   recent: '最近',
   guides: '上手指南',
   openFile: '打开文件…',
-  connectTeamServer: '连接团队服务器',
+  connectTeamServer: "加入或创建团队",
   enterWithAccessCode: '凭访问码进入案卷（客户）',
   more: '更多…',
   recentLoading: '加载中…',

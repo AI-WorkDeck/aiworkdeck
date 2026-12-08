@@ -7,7 +7,7 @@ export default {
   "recent": "حديث",
   "guides": "جولات تعريفية",
   "openFile": "فتح ملف…",
-  "connectTeamServer": "الاتصال بخادم فريق",
+  "connectTeamServer": "الانضمام إلى فريق أو إنشاؤه",
   "enterWithAccessCode": "فتح قضية برمز وصول (عميل)",
   "more": "المزيد…",
   "recentLoading": "جارٍ التحميل…",

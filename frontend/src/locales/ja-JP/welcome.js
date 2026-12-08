@@ -7,7 +7,7 @@ export default {
   "recent": "最近使用した項目",
   "guides": "ウォークスルー",
   "openFile": "ファイルを開く…",
-  "connectTeamServer": "チームサーバーに接続",
+  "connectTeamServer": "チームに参加または作成",
   "enterWithAccessCode": "アクセスコードで案件を開く(クライアント)",
   "more": "その他…",
   "recentLoading": "読み込み中…",

@@ -7,7 +7,7 @@ export default {
   "recent": "최근 항목",
   "guides": "둘러보기 가이드",
   "openFile": "파일 열기…",
-  "connectTeamServer": "팀 서버에 연결",
+  "connectTeamServer": "팀 참여 또는 만들기",
   "enterWithAccessCode": "액세스 코드로 사건 열기 (클라이언트)",
   "more": "더 보기…",
   "recentLoading": "불러오는 중…",

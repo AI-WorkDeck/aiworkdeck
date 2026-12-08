@@ -7,7 +7,7 @@ export default {
   "recent": "Baru-baru ini",
   "guides": "Panduan Langkah demi Langkah",
   "openFile": "Buka Fail…",
-  "connectTeamServer": "Sambung ke pelayan pasukan",
+  "connectTeamServer": "Sertai atau cipta pasukan",
   "enterWithAccessCode": "Buka kes dengan kod akses (klien)",
   "more": "Lagi…",
   "recentLoading": "Memuatkan…",

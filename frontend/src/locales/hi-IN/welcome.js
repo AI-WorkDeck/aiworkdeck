@@ -7,7 +7,7 @@ export default {
   "recent": "हाल के",
   "guides": "वॉकथ्रू गाइड",
   "openFile": "फ़ाइल खोलें…",
-  "connectTeamServer": "टीम सर्वर से कनेक्ट करें",
+  "connectTeamServer": "टीम से जुड़ें या बनाएँ",
   "enterWithAccessCode": "एक्सेस कोड से मैटर खोलें (क्लाइंट)",
   "more": "अधिक…",
   "recentLoading": "लोड हो रहा है…",

@@ -7,7 +7,7 @@ export default {
   "recent": "ล่าสุด",
   "guides": "คู่มือแนะนำการใช้งาน",
   "openFile": "เปิดไฟล์…",
-  "connectTeamServer": "เชื่อมต่อกับเซิร์ฟเวอร์ทีม",
+  "connectTeamServer": "เข้าร่วมหรือสร้างทีม",
   "enterWithAccessCode": "เปิดคดีด้วยรหัสการเข้าถึง (ฝั่งลูกค้า)",
   "more": "เพิ่มเติม…",
   "recentLoading": "กำลังโหลด…",

@@ -7,7 +7,7 @@ export default {
   "recent": "Terbaru",
   "guides": "Panduan langkah demi langkah",
   "openFile": "Buka File…",
-  "connectTeamServer": "Hubungkan ke server tim",
+  "connectTeamServer": "Gabung atau buat tim",
   "enterWithAccessCode": "Buka perkara dengan kode akses (klien)",
   "more": "Lainnya…",
   "recentLoading": "Memuat…",
