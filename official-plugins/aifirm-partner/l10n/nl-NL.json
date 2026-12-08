@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Kadergesprek geboekt · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Het staat in uw agenda.",
-  "panel.m.fr.notifyNoCal": "Kies in AI Firm een agenda voor kadergesprekken."
+  "panel.m.fr.notifyNoCal": "Kies in AI Firm een agenda voor kadergesprekken.",
+  "panel.m.action.share": "Wijzigingen delen met cliënt",
+  "panel.m.action.shareAgain": "Opnieuw delen",
+  "panel.m.action.waiting": "Wacht op cliënt · {a}/{n} goedgekeurd",
+  "panel.m.changes.shared": "Gedeeld met de cliënt: {a} van {n} goedgekeurd.",
+  "panel.m.changes.edited": "U hebt deze na het delen aangepast. Deel ze opnieuw.",
+  "panel.m.changes.applied": "Toegepast als versie {n}; het Word-bestand toont ze als bijgehouden wijzigingen.",
+  "panel.m.changes.appliedNoText": "Toegepast; de documenttekst is niet veranderd.",
+  "panel.m.changes.reply.none": "Wacht op de cliënt",
+  "panel.m.changes.reply.approved": "Goedgekeurd door cliënt",
+  "panel.m.changes.reply.ask": "Cliënt vraagt: {text}",
+  "panel.m.toast.shared": "Gedeeld met de cliënt",
+  "panel.m.toast.applied": "Wijzigingen toegepast als versie {n}",
+  "panel.m.err.notApproved": "De cliënt heeft nog niet alle wijzigingen goedgekeurd.",
+  "panel.m.err.draftChanged": "Het concept is na het delen veranderd. Deel de wijzigingen opnieuw.",
+  "panel.m.event.proposal": "Wijzigingen gedeeld met de cliënt",
+  "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld"
 }

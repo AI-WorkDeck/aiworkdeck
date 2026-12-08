@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Framing call booked · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "It is on your calendar.",
-  "panel.m.fr.notifyNoCal": "Choose a calendar for framing calls in AI Firm."
+  "panel.m.fr.notifyNoCal": "Choose a calendar for framing calls in AI Firm.",
+  "panel.m.action.share": "Share changes with client",
+  "panel.m.action.shareAgain": "Share changes again",
+  "panel.m.action.waiting": "Waiting on client · {a}/{n} approved",
+  "panel.m.changes.shared": "Shared with the client: {a} of {n} approved.",
+  "panel.m.changes.edited": "You changed these since sharing them. Share them again.",
+  "panel.m.changes.applied": "Applied as version {n}; the Word file shows them as tracked changes.",
+  "panel.m.changes.appliedNoText": "Applied; the document text did not change.",
+  "panel.m.changes.reply.none": "Waiting for the client",
+  "panel.m.changes.reply.approved": "Client approved",
+  "panel.m.changes.reply.ask": "Client asks: {text}",
+  "panel.m.toast.shared": "Shared with the client",
+  "panel.m.toast.applied": "Changes applied as version {n}",
+  "panel.m.err.notApproved": "The client has not approved every change yet.",
+  "panel.m.err.draftChanged": "The draft changed after you shared the changes. Share them again.",
+  "panel.m.event.proposal": "Changes shared with the client",
+  "panel.m.action.applySign": "Apply changes · Mark reviewed"
 }

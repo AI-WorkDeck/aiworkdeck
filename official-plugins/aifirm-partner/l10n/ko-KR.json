@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "프레이밍 콜 예약됨 · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "캘린더에 추가되었습니다.",
-  "panel.m.fr.notifyNoCal": "AI Firm에서 프레이밍 콜용 캘린더를 선택해 주세요."
+  "panel.m.fr.notifyNoCal": "AI Firm에서 프레이밍 콜용 캘린더를 선택해 주세요.",
+  "panel.m.action.share": "고객과 변경 사항 공유",
+  "panel.m.action.shareAgain": "변경 사항 다시 공유",
+  "panel.m.action.waiting": "고객 확인 대기 · {a}/{n} 승인",
+  "panel.m.changes.shared": "고객과 공유됨: {n}건 중 {a}건 승인.",
+  "panel.m.changes.edited": "공유 후 변경 사항을 수정했습니다. 다시 공유하세요.",
+  "panel.m.changes.applied": "{n}번째 버전으로 반영했습니다. Word 파일에는 변경 내용 추적으로 표시됩니다.",
+  "panel.m.changes.appliedNoText": "반영했습니다. 문서 본문은 바뀌지 않았습니다.",
+  "panel.m.changes.reply.none": "고객 확인 대기",
+  "panel.m.changes.reply.approved": "고객 승인",
+  "panel.m.changes.reply.ask": "고객 요청: {text}",
+  "panel.m.toast.shared": "고객과 공유했습니다",
+  "panel.m.toast.applied": "변경 사항을 {n}번째 버전으로 반영했습니다",
+  "panel.m.err.notApproved": "고객이 아직 모든 변경 사항을 승인하지 않았습니다.",
+  "panel.m.err.draftChanged": "공유 후 초안이 바뀌었습니다. 다시 공유하세요.",
+  "panel.m.event.proposal": "고객과 변경 사항을 공유함",
+  "panel.m.action.applySign": "변경 사항 반영 · 검토 완료로 표시"
 }

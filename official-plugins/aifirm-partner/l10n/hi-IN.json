@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "फ्रेमिंग कॉल बुक हुई · {name}",
   "panel.m.fr.notifyBody": "{time}।",
   "panel.m.fr.notifyCal": "यह आपके कैलेंडर में जोड़ दी गई है।",
-  "panel.m.fr.notifyNoCal": "AI Firm में फ्रेमिंग कॉल के लिए एक कैलेंडर चुनें।"
+  "panel.m.fr.notifyNoCal": "AI Firm में फ्रेमिंग कॉल के लिए एक कैलेंडर चुनें।",
+  "panel.m.action.share": "क्लाइंट के साथ बदलाव साझा करें",
+  "panel.m.action.shareAgain": "फिर से साझा करें",
+  "panel.m.action.waiting": "क्लाइंट की प्रतीक्षा · {a}/{n} स्वीकृत",
+  "panel.m.changes.shared": "क्लाइंट के साथ साझा: {n} में से {a} स्वीकृत।",
+  "panel.m.changes.edited": "साझा करने के बाद आपने इन्हें बदला है। फिर से साझा करें।",
+  "panel.m.changes.applied": "संस्करण {n} के रूप में लागू; Word फ़ाइल इन्हें ट्रैक किए गए बदलावों के रूप में दिखाती है।",
+  "panel.m.changes.appliedNoText": "लागू किया; दस्तावेज़ का पाठ नहीं बदला।",
+  "panel.m.changes.reply.none": "क्लाइंट की प्रतीक्षा",
+  "panel.m.changes.reply.approved": "क्लाइंट ने स्वीकृत किया",
+  "panel.m.changes.reply.ask": "क्लाइंट का अनुरोध: {text}",
+  "panel.m.toast.shared": "क्लाइंट के साथ साझा किया",
+  "panel.m.toast.applied": "बदलाव संस्करण {n} के रूप में लागू",
+  "panel.m.err.notApproved": "क्लाइंट ने अभी सभी बदलाव स्वीकृत नहीं किए हैं।",
+  "panel.m.err.draftChanged": "साझा करने के बाद ड्राफ़्ट बदल गया। बदलाव फिर से साझा करें।",
+  "panel.m.event.proposal": "क्लाइंट के साथ बदलाव साझा किए गए",
+  "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें"
 }

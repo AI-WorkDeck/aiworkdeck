@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "フレーミングコールが予約されました · {name}",
   "panel.m.fr.notifyBody": "{time}。",
   "panel.m.fr.notifyCal": "カレンダーに追加されています。",
-  "panel.m.fr.notifyNoCal": "AI Firm でフレーミングコール用のカレンダーを選択してください。"
+  "panel.m.fr.notifyNoCal": "AI Firm でフレーミングコール用のカレンダーを選択してください。",
+  "panel.m.action.share": "変更をクライアントと共有",
+  "panel.m.action.shareAgain": "変更を再共有",
+  "panel.m.action.waiting": "クライアント確認待ち · {a}/{n} 承認済み",
+  "panel.m.changes.shared": "クライアントと共有済み：{n} 件中 {a} 件承認。",
+  "panel.m.changes.edited": "共有後に変更を調整しました。再度共有してください。",
+  "panel.m.changes.applied": "第 {n} 版として反映しました。Word ファイルでは変更履歴として表示されます。",
+  "panel.m.changes.appliedNoText": "反映しました。本文に変更はありません。",
+  "panel.m.changes.reply.none": "クライアント確認待ち",
+  "panel.m.changes.reply.approved": "クライアント承認済み",
+  "panel.m.changes.reply.ask": "クライアントの要望：{text}",
+  "panel.m.toast.shared": "クライアントと共有しました",
+  "panel.m.toast.applied": "第 {n} 版として変更を反映しました",
+  "panel.m.err.notApproved": "クライアントはまだすべての変更を承認していません。",
+  "panel.m.err.draftChanged": "共有後に草案が変わりました。再度共有してください。",
+  "panel.m.event.proposal": "変更をクライアントと共有しました",
+  "panel.m.action.applySign": "変更を反映 · レビュー済みにする"
 }

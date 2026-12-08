@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "已預約方案溝通 · {name}",
   "panel.m.fr.notifyBody": "{time}。",
   "panel.m.fr.notifyCal": "已加入您的行事曆。",
-  "panel.m.fr.notifyNoCal": "請在 AI Firm 中為方案溝通選擇一個行事曆。"
+  "panel.m.fr.notifyNoCal": "請在 AI Firm 中為方案溝通選擇一個行事曆。",
+  "panel.m.action.share": "與客戶共享修改",
+  "panel.m.action.shareAgain": "重新共享修改",
+  "panel.m.action.waiting": "等待客戶確認 · 已批准 {a}/{n}",
+  "panel.m.changes.shared": "已與客戶共享：已批准 {a}/{n} 項。",
+  "panel.m.changes.edited": "共享後您調整了這些修改，請重新共享。",
+  "panel.m.changes.applied": "已寫入第 {n} 版，Word 檔案中以修訂標記顯示。",
+  "panel.m.changes.appliedNoText": "已套用，文件正文未變動。",
+  "panel.m.changes.reply.none": "等待客戶確認",
+  "panel.m.changes.reply.approved": "客戶已批准",
+  "panel.m.changes.reply.ask": "客戶意見：{text}",
+  "panel.m.toast.shared": "已與客戶共享",
+  "panel.m.toast.applied": "修改已寫入第 {n} 版",
+  "panel.m.err.notApproved": "客戶尚未批准全部修改。",
+  "panel.m.err.draftChanged": "共享修改後草稿已變動，請重新共享。",
+  "panel.m.event.proposal": "已與客戶共享修改",
+  "panel.m.action.applySign": "套用修改 · 標記已審閱"
 }

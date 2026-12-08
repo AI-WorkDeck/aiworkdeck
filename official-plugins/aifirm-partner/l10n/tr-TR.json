@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Çerçeve görüşmesi ayarlandı · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Takviminize eklendi.",
-  "panel.m.fr.notifyNoCal": "AI Firm'de çerçeve görüşmeleri için bir takvim seçin."
+  "panel.m.fr.notifyNoCal": "AI Firm'de çerçeve görüşmeleri için bir takvim seçin.",
+  "panel.m.action.share": "Değişiklikleri müvekkille paylaş",
+  "panel.m.action.shareAgain": "Yeniden paylaş",
+  "panel.m.action.waiting": "Müvekkil bekleniyor · {a}/{n} onaylandı",
+  "panel.m.changes.shared": "Müvekkille paylaşıldı: {n} değişiklikten {a} tanesi onaylandı.",
+  "panel.m.changes.edited": "Paylaştıktan sonra bunları değiştirdiniz. Yeniden paylaşın.",
+  "panel.m.changes.applied": "Sürüm {n} olarak uygulandı; Word dosyası bunları izlenen değişiklik olarak gösterir.",
+  "panel.m.changes.appliedNoText": "Uygulandı; belge metni değişmedi.",
+  "panel.m.changes.reply.none": "Müvekkil bekleniyor",
+  "panel.m.changes.reply.approved": "Müvekkil onayladı",
+  "panel.m.changes.reply.ask": "Müvekkilin isteği: {text}",
+  "panel.m.toast.shared": "Müvekkille paylaşıldı",
+  "panel.m.toast.applied": "Değişiklikler sürüm {n} olarak uygulandı",
+  "panel.m.err.notApproved": "Müvekkil henüz tüm değişiklikleri onaylamadı.",
+  "panel.m.err.draftChanged": "Paylaşımdan sonra taslak değişti. Değişiklikleri yeniden paylaşın.",
+  "panel.m.event.proposal": "Değişiklikler müvekkille paylaşıldı",
+  "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle"
 }

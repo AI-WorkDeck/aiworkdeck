@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Назначен установочный звонок · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Он добавлен в ваш календарь.",
-  "panel.m.fr.notifyNoCal": "Выберите календарь для установочных звонков в AI Firm."
+  "panel.m.fr.notifyNoCal": "Выберите календарь для установочных звонков в AI Firm.",
+  "panel.m.action.share": "Отправить изменения клиенту",
+  "panel.m.action.shareAgain": "Отправить повторно",
+  "panel.m.action.waiting": "Ожидание клиента · одобрено {a}/{n}",
+  "panel.m.changes.shared": "Отправлено клиенту: одобрено {a} из {n}.",
+  "panel.m.changes.edited": "Вы изменили их после отправки. Отправьте повторно.",
+  "panel.m.changes.applied": "Применено как версия {n}; в файле Word они показаны как исправления.",
+  "panel.m.changes.appliedNoText": "Применено; текст документа не изменился.",
+  "panel.m.changes.reply.none": "Ожидание клиента",
+  "panel.m.changes.reply.approved": "Клиент одобрил",
+  "panel.m.changes.reply.ask": "Клиент просит: {text}",
+  "panel.m.toast.shared": "Отправлено клиенту",
+  "panel.m.toast.applied": "Изменения применены как версия {n}",
+  "panel.m.err.notApproved": "Клиент ещё не одобрил все изменения.",
+  "panel.m.err.draftChanged": "Проект изменился после отправки. Отправьте изменения повторно.",
+  "panel.m.event.proposal": "Изменения отправлены клиенту",
+  "panel.m.action.applySign": "Применить изменения · Отметить как проверенное"
 }

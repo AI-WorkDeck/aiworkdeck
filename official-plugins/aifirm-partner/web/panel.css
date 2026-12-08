@@ -366,3 +366,8 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .framing .cal-pick { display: grid; gap: 6px; margin: 4px 0 8px; }
 /* Framing list: the client's request in two lines, cut with an ellipsis (never mid-word without one). */
 #fr-list .lead .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
+/* #2069 B5: the client's reply on each shared change */
+.changes-agree .subj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.changes-agree .chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--awd-border-subtle, #ECEAE3); color: var(--awd-text-3, #8E897C); }
+.changes-agree .chip.accepted { color: var(--awd-accent-text, #2F5D50); background: var(--awd-accent-wash, #EAF2EF); border-color: transparent; }
+.changes-agree .chip.asked { color: var(--awd-text-2, #5C584F); font-weight: 500; font-style: italic; white-space: normal; }

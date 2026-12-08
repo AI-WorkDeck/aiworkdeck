@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Appel de cadrage réservé · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Il figure dans votre calendrier.",
-  "panel.m.fr.notifyNoCal": "Choisissez un calendrier pour les appels de cadrage dans AI Firm."
+  "panel.m.fr.notifyNoCal": "Choisissez un calendrier pour les appels de cadrage dans AI Firm.",
+  "panel.m.action.share": "Partager les modifications avec le client",
+  "panel.m.action.shareAgain": "Partager à nouveau",
+  "panel.m.action.waiting": "En attente du client · {a}/{n} approuvées",
+  "panel.m.changes.shared": "Partagé avec le client : {a} sur {n} approuvées.",
+  "panel.m.changes.edited": "Vous les avez modifiées depuis le partage. Partagez-les à nouveau.",
+  "panel.m.changes.applied": "Appliquées dans la version {n} ; le fichier Word les affiche en modifications suivies.",
+  "panel.m.changes.appliedNoText": "Appliquées ; le texte du document n'a pas changé.",
+  "panel.m.changes.reply.none": "En attente du client",
+  "panel.m.changes.reply.approved": "Approuvé par le client",
+  "panel.m.changes.reply.ask": "Le client demande : {text}",
+  "panel.m.toast.shared": "Partagé avec le client",
+  "panel.m.toast.applied": "Modifications appliquées dans la version {n}",
+  "panel.m.err.notApproved": "Le client n'a pas encore approuvé toutes les modifications.",
+  "panel.m.err.draftChanged": "Le projet a changé après le partage. Partagez à nouveau les modifications.",
+  "panel.m.event.proposal": "Modifications partagées avec le client",
+  "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu"
 }

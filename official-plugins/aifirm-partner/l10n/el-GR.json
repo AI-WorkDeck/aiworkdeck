@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Κλείστηκε κλήση πλαισίωσης · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Έχει προστεθεί στο ημερολόγιό σας.",
-  "panel.m.fr.notifyNoCal": "Επιλέξτε ένα ημερολόγιο για τις κλήσεις πλαισίωσης στο AI Firm."
+  "panel.m.fr.notifyNoCal": "Επιλέξτε ένα ημερολόγιο για τις κλήσεις πλαισίωσης στο AI Firm.",
+  "panel.m.action.share": "Κοινοποίηση αλλαγών στον πελάτη",
+  "panel.m.action.shareAgain": "Νέα κοινοποίηση",
+  "panel.m.action.waiting": "Αναμονή πελάτη · {a}/{n} εγκρίθηκαν",
+  "panel.m.changes.shared": "Κοινοποιήθηκε στον πελάτη: εγκρίθηκαν {a} από {n}.",
+  "panel.m.changes.edited": "Τις αλλάξατε μετά την κοινοποίηση. Κοινοποιήστε ξανά.",
+  "panel.m.changes.applied": "Εφαρμόστηκαν ως έκδοση {n}· το αρχείο Word τις δείχνει ως παρακολούθηση αλλαγών.",
+  "panel.m.changes.appliedNoText": "Εφαρμόστηκαν· το κείμενο του εγγράφου δεν άλλαξε.",
+  "panel.m.changes.reply.none": "Αναμονή πελάτη",
+  "panel.m.changes.reply.approved": "Εγκρίθηκε από τον πελάτη",
+  "panel.m.changes.reply.ask": "Ο πελάτης ζητά: {text}",
+  "panel.m.toast.shared": "Κοινοποιήθηκε στον πελάτη",
+  "panel.m.toast.applied": "Οι αλλαγές εφαρμόστηκαν ως έκδοση {n}",
+  "panel.m.err.notApproved": "Ο πελάτης δεν έχει εγκρίνει ακόμη όλες τις αλλαγές.",
+  "panel.m.err.draftChanged": "Το σχέδιο άλλαξε μετά την κοινοποίηση. Κοινοποιήστε ξανά τις αλλαγές.",
+  "panel.m.event.proposal": "Οι αλλαγές κοινοποιήθηκαν στον πελάτη",
+  "panel.m.action.applySign": "Εφαρμογή αλλαγών · Σήμανση ως ελεγμένο"
 }

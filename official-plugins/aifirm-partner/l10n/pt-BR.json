@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Chamada de enquadramento agendada · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Ela está no seu calendário.",
-  "panel.m.fr.notifyNoCal": "Escolha um calendário para as chamadas de enquadramento no AI Firm."
+  "panel.m.fr.notifyNoCal": "Escolha um calendário para as chamadas de enquadramento no AI Firm.",
+  "panel.m.action.share": "Compartilhar alterações com o cliente",
+  "panel.m.action.shareAgain": "Compartilhar novamente",
+  "panel.m.action.waiting": "Aguardando o cliente · {a}/{n} aprovadas",
+  "panel.m.changes.shared": "Compartilhado com o cliente: {a} de {n} aprovadas.",
+  "panel.m.changes.edited": "Você alterou depois de compartilhar. Compartilhe novamente.",
+  "panel.m.changes.applied": "Aplicadas na versão {n}; o arquivo Word as mostra como alterações controladas.",
+  "panel.m.changes.appliedNoText": "Aplicadas; o texto do documento não mudou.",
+  "panel.m.changes.reply.none": "Aguardando o cliente",
+  "panel.m.changes.reply.approved": "Aprovada pelo cliente",
+  "panel.m.changes.reply.ask": "O cliente pede: {text}",
+  "panel.m.toast.shared": "Compartilhado com o cliente",
+  "panel.m.toast.applied": "Alterações aplicadas na versão {n}",
+  "panel.m.err.notApproved": "O cliente ainda não aprovou todas as alterações.",
+  "panel.m.err.draftChanged": "A minuta mudou depois do compartilhamento. Compartilhe as alterações novamente.",
+  "panel.m.event.proposal": "Alterações compartilhadas com o cliente",
+  "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado"
 }

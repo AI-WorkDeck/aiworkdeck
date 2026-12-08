@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Panggilan pembingkaian dipesan · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Panggilan ini sudah ada di kalender Anda.",
-  "panel.m.fr.notifyNoCal": "Pilih kalender untuk panggilan pembingkaian di AI Firm."
+  "panel.m.fr.notifyNoCal": "Pilih kalender untuk panggilan pembingkaian di AI Firm.",
+  "panel.m.action.share": "Bagikan perubahan ke klien",
+  "panel.m.action.shareAgain": "Bagikan ulang",
+  "panel.m.action.waiting": "Menunggu klien · {a}/{n} disetujui",
+  "panel.m.changes.shared": "Dibagikan ke klien: {a} dari {n} disetujui.",
+  "panel.m.changes.edited": "Anda mengubahnya setelah dibagikan. Bagikan ulang.",
+  "panel.m.changes.applied": "Diterapkan sebagai versi {n}; berkas Word menampilkannya sebagai lacak perubahan.",
+  "panel.m.changes.appliedNoText": "Diterapkan; teks dokumen tidak berubah.",
+  "panel.m.changes.reply.none": "Menunggu klien",
+  "panel.m.changes.reply.approved": "Disetujui klien",
+  "panel.m.changes.reply.ask": "Klien meminta: {text}",
+  "panel.m.toast.shared": "Dibagikan ke klien",
+  "panel.m.toast.applied": "Perubahan diterapkan sebagai versi {n}",
+  "panel.m.err.notApproved": "Klien belum menyetujui semua perubahan.",
+  "panel.m.err.draftChanged": "Draf berubah setelah perubahan dibagikan. Bagikan ulang.",
+  "panel.m.event.proposal": "Perubahan dibagikan ke klien",
+  "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau"
 }

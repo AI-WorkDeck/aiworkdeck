@@ -72,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.8')
+  assert.equal(manifest.version, '1.0.9')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -121,8 +121,9 @@ test('firm desk: no marketplace, pass or profile prompts, one count row, one pri
   assert.match(js, /profBtn\.hidden = !active \|\| Boolean\(S\.firm\)/)
   assert.match(js, /\$\('m-kpis'\)\.hidden = Boolean\(S\.firm\)/)
   assert.match(js, /S\.firm && S\.counts\[s\] \? ' · ' \+ S\.counts\[s\]/)
-  // The bar: the state's primary (accept → mark reviewed; save while editing), then Open in Word and Schedule call, then More.
-  assert.match(js, /accept \|\| saveVer \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
+  // The bar: the state's primary (accept → share changes → apply · mark reviewed; save while editing), then Open in Word
+  // and Schedule call, then More (which keeps Mark reviewed while a change step is the primary).
+  assert.match(js, /accept \|\| saveVer \|\| stepBtn \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
 })
 
 // #2069 screening polish: no empty "—" rows in the review request; the header link looks like the buttons beside it.
@@ -188,4 +189,31 @@ test('framing polish (#2069 B3b screening): tab names, no recording chip, two-li
   for (const s of ['confirm', 'brief', 'generate', 'send']) assert.match(fr, new RegExp(`'data-step': '${s}'`))
   assert.match(fr, /b\.classList\.toggle\('awd-btn-primary', b\.dataset\.step === next\)/)
   assert.match(fr, /plan\.hidden = !memo\.value\.trim\(\)/, 'the plan block appears once there is a framework')
+})
+
+// #2069 B5: changes to agree go to the client, come back approved or questioned, and are applied before Mark reviewed.
+test('changes to agree (#2069 B5): share, wait, share again, apply then mark reviewed', () => {
+  const js = read('web/matters.js'), ops = manifest.contributes.connections[0].operations
+  assert.deepEqual([ops.matterReviewShare, ops.matterReviewApply], [{ path: '/api/portal/matter/review-share', method: 'POST' }, { path: '/api/portal/matter/review-apply', method: 'POST' }])
+  for (const loc of LOCALES) {
+    const d = load(loc)
+    assert.ok(d['panel.m.action.applySign'].endsWith(' · ' + d['panel.m.action.signoff']), loc + ': the apply button ends in Mark reviewed')
+    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.edited', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
+  }
+  assert.equal(load('zh-CN')['panel.m.action.applySign'], '应用修改 · 标记已审阅')
+  // The step logic, run on its own.
+  const src = js.slice(js.indexOf('  const norm = '), js.indexOf('  async function shareChanges'))
+  const proposalStep = new Function(src + '; return proposalStep')()
+  const R = { status: 'ready', items: { a: { action: 'edit', old: 'x', new: 'y' }, b: { action: 'keep' } }, decisions: { a: { state: 'accepted' }, b: { state: 'accepted' } } }
+  const item = (reply, extra = {}) => ({ key: 'a', action: 'edit', new: 'y', modified: false, reply, ...extra })
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'sign', 'nothing decided: mark reviewed')
+  assert.equal(proposalStep({ deskReview: R }), 'share')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item(null)] } }), 'wait')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'ask', text: 'no' })] } }), 'wait')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'modified', text: 'z  w' } } }, proposal: { status: 'shared', items: [item({ state: 'ask' })] } }), 'reshare')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'modified', text: 'z  w' } } }, proposal: { status: 'shared', items: [item(null, { new: 'z w', modified: true })] } }), 'wait', 'whitespace does not count as a change')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'approved' })] } }), 'apply')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'applied', items: [item({ state: 'approved' })] } }), 'sign')
+  assert.equal(proposalStep({ deskReview: { status: 'ready', items: { c: { kind: 'check', action: 'keep' } }, decisions: { c: { state: 'accepted' } } } }), 'sign', 'an accepted keep changes nothing')
+  assert.match(js, /const r = await call\('matterReviewApply', \{ id: S\.selected, lawyer: \(await profile\(\)\)\.name \|\| '' \}\)[\s\S]{0,400}await signOff\(\)/, 'apply opens the Mark reviewed dialog')
 })

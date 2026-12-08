@@ -622,7 +622,15 @@
     // rarely used steps go into 「更多」 so the bar never wraps into an orphan row.
     const accept = !linkOf() && !closed ? btn(t('action.accept'), acceptMatter, { primary: true }) : null
     const saveVer = editing && !closed ? btn(t('action.saveVersion'), () => saveFromAwd(), { primary: true }) : null
-    const sign = btn(t('action.signoff'), signOff, { primary: !accept && !saveVer && d.status !== 'review', disabled: closed || !latest })
+    // #2069 B5: changes to agree. The accepted and modified edits and answers go to the client as one proposal; the step:
+    // share → waiting on the client → (changed since sharing: share again) → apply the changes and mark reviewed.
+    const P = d.proposal && d.proposal.items ? d.proposal : null
+    const step = closed || !latest ? '' : proposalStep(d)
+    const approvedN = P ? P.items.filter((i) => i.reply && i.reply.state === 'approved').length : 0
+    const stepBtn = accept || saveVer || !step || step === 'sign' ? null
+      : step === 'wait' ? btn(t('action.waiting', { a: approvedN, n: P.items.length }), null, { primary: true, disabled: true })
+        : btn(t({ share: 'action.share', reshare: 'action.shareAgain', apply: 'action.applySign' }[step]), step === 'apply' ? applyAndSign : shareChanges, { primary: true })
+    const sign = btn(t('action.signoff'), signOff, { primary: !accept && !saveVer && !stepBtn && d.status !== 'review', disabled: closed || !latest })
     const docBtns = [
       editor ? btn(t('action.editInAwd'), editInAwd, { disabled: closed || !latest }) : btn(t('action.edit'), () => editText(latest), { disabled: closed || !latest }),
       btn(t('action.word'), () => openWord(cur), { disabled: !cur }),
@@ -638,12 +646,12 @@
     // Firm desk (#2069): one primary step by state (accept, then mark reviewed; the save while editing in AWD), Open in Word and
     // Schedule call beside it, everything else under More.
     const firmMore = S.firm ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')),
-      h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], ...moreBtns)) : null
+      h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], stepBtn ? btn(t('action.signoff'), signOff, { disabled: closed || !latest }) : null, ...moreBtns)) : null
     if (firmMore) firmMore.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { firmMore.open = false }))
-    const firmSign = S.firm && !accept && !saveVer ? btn(t('action.signoff'), signOff, { primary: true, disabled: closed || !latest }) : null
+    const firmSign = S.firm && !accept && !saveVer && !stepBtn ? btn(t('action.signoff'), signOff, { primary: true, disabled: closed || !latest }) : null
     const actions = S.firm
-      ? h('div', { class: 'actions' }, accept || saveVer || firmSign, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
-      : h('div', { class: 'actions' }, accept, saveVer, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
+      ? h('div', { class: 'actions' }, accept || saveVer || stepBtn || firmSign, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
+      : h('div', { class: 'actions' }, accept, saveVer, stepBtn, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
     const editingNote = editing && !closed ? h('p', { class: 'muted small' }, t('awd.editing', { name: editing.path.split('/').pop() })) : null
 
     const facts = h('section', { class: 'section' }, h('span', { class: 'section-title' }, t('section.facts')),
@@ -721,8 +729,15 @@
               nTx ? h('button', { type: 'button', class: 'awd-btn awd-btn-xs', on: { click: openConversation } }, t('review.full', { n: nTx })) : null])
     const agreed = ready ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected') : []
     const short = (x) => (x.length > 140 ? x.slice(0, 140) + '…' : x)
-    const changesEl = ready ? h('section', { class: 'section changes-agree' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
-      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, said(R.items[k].title) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject)), change(R.items[k], dec[k]))))
+    const replyChip = (i) => !i.reply ? h('span', { class: 'chip waiting' }, t('changes.reply.none'))
+      : i.reply.state === 'approved' ? h('span', { class: 'chip accepted' }, '✓ ' + t('changes.reply.approved'))
+        : h('span', { class: 'chip asked' }, t('changes.reply.ask', { text: i.reply.text || '' }))
+    const replyOf = (k) => (P && P.status === 'shared' && P.items.find((i) => i.key === k)) || null
+    const changesEl = ready ? h('section', { class: 'section changes-agree', 'data-step': step || 'none' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
+      P && P.status === 'applied' ? h('p', { class: 'muted' }, P.applied && P.applied.n ? t('changes.applied', { n: P.applied.n }) : t('changes.appliedNoText'))
+        : P ? h('p', { class: 'muted' }, step === 'reshare' ? t('changes.edited') : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
+      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, said(R.items[k].title) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject),
+        replyOf(k) ? replyChip(replyOf(k)) : null), change(R.items[k], dec[k]))))
         : h('p', { class: 'muted' }, t('changes.empty'))) : null
     if (R && R.status === 'pending') pollReview()
 
@@ -784,6 +799,43 @@
         h('div', { class: 'tags' }, statusBadge(d.status), requested(d) ? h('span', { class: 'awd-badge awd-badge-danger call-req' }, t('consult.badge')) : null, forLawyer(d), areaBadge(d.area), h('span', { class: 'awd-badge' }, /^zh/.test(d.lang || '') ? '中文' : 'EN'), d.wantsCall ? h('span', { class: 'awd-badge awd-badge-gold' }, t('wantsCall')) : null)),
       d.signoff ? h('div', { class: 'awd-notice awd-notice-success' }, t('event.signed', { n: d.signoff.version, name: d.signoff.name }) + ' · ' + new Date(d.signoff.at).toLocaleString(E.locale())) : null,
       actions, editingNote, nativeBlock(), aiHead, changesEl, consult, request, questions, terms, flags, checkpoints, facts, notesEl, docEl, conv, internal, activity].filter(Boolean))
+  }
+
+  // #2069 B5: where the changes to agree stand. 'share' (decided, not shared yet), 'wait' (shared, not every change
+  // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'sign' (nothing to agree, or applied).
+  const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim()
+  function proposalStep(d) {
+    const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null
+    const P = d.proposal && d.proposal.items ? d.proposal : null
+    if (P && P.status === 'applied') return 'sign'
+    const dec = (R && R.decisions) || {}
+    // Same rule as the server (AI Firm src/proposal.js shareable): edits and answers; "keep" changes nothing.
+    const keys = R ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected' && R.items[k].action !== 'keep') : []
+    if (!keys.length) return 'sign'
+    if (!P) return 'share'
+    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? norm(dec[k].text) : '')).sort().join('|')
+    const shared = P.items.map((i) => i.key + '=' + (i.modified ? norm(i.action === 'edit' ? i.new : i.answer && (i.answer.en || i.answer.zh)) : '')).sort().join('|')
+    if (now !== shared) return 'reshare'
+    return P.items.every((i) => i.reply && i.reply.state === 'approved') ? 'apply' : 'wait'
+  }
+  async function shareChanges() {
+    try {
+      const r = await call('matterReviewShare', { id: S.selected })
+      S.detail.proposal = r.proposal; S.detail.status = 'awaiting_client'
+      notice('success', t('toast.shared')); renderDetail(); load()
+    } catch (e) { fail(e) }
+  }
+  // Apply, then the "Mark reviewed" dialog on the new version: one step for the lawyer, two records on the server.
+  async function applyAndSign() {
+    try {
+      // The tracked changes carry the lawyer's name (a firm or trial desk has no account name of its own).
+      const r = await call('matterReviewApply', { id: S.selected, lawyer: (await profile()).name || '' })
+      if (r && r.n) { notice('success', t('toast.applied', { n: r.n })); load() }
+    } catch (e) {
+      const why = String(e && e.message) + (e && e.code)
+      return notice('danger', /version_changed|draft_changed/.test(why) ? t('err.draftChanged') : /not_approved/.test(why) ? t('err.notApproved') : E.t('panel.error.action'))
+    }
+    await signOff()
   }
 
   async function update(patch, quiet) {

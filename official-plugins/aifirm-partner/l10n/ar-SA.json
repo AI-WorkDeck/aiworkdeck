@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "تم حجز مكالمة تأطير · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "أُضيفت إلى تقويمك.",
-  "panel.m.fr.notifyNoCal": "اختر تقويمًا لمكالمات التأطير في AI Firm."
+  "panel.m.fr.notifyNoCal": "اختر تقويمًا لمكالمات التأطير في AI Firm.",
+  "panel.m.action.share": "مشاركة التغييرات مع العميل",
+  "panel.m.action.shareAgain": "المشاركة مجددًا",
+  "panel.m.action.waiting": "بانتظار العميل · تمت الموافقة على {a}/{n}",
+  "panel.m.changes.shared": "تمت المشاركة مع العميل: الموافقة على {a} من {n}.",
+  "panel.m.changes.edited": "عدّلتها بعد مشاركتها. شاركها مجددًا.",
+  "panel.m.changes.applied": "طُبّقت في الإصدار {n}؛ يعرضها ملف Word كتغييرات متعقَّبة.",
+  "panel.m.changes.appliedNoText": "طُبّقت؛ لم يتغير نص المستند.",
+  "panel.m.changes.reply.none": "بانتظار العميل",
+  "panel.m.changes.reply.approved": "وافق العميل",
+  "panel.m.changes.reply.ask": "يطلب العميل: {text}",
+  "panel.m.toast.shared": "تمت المشاركة مع العميل",
+  "panel.m.toast.applied": "طُبّقت التغييرات في الإصدار {n}",
+  "panel.m.err.notApproved": "لم يوافق العميل على جميع التغييرات بعد.",
+  "panel.m.err.draftChanged": "تغيّرت المسودة بعد مشاركة التغييرات. شاركها مجددًا.",
+  "panel.m.event.proposal": "تمت مشاركة التغييرات مع العميل",
+  "panel.m.action.applySign": "تطبيق التغييرات · وضع علامة: تمت المراجعة"
 }

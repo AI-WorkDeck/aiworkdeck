@@ -477,5 +477,21 @@
   "panel.m.fr.notifyTitle": "Llamada de planteamiento reservada · {name}",
   "panel.m.fr.notifyBody": "{time}.",
   "panel.m.fr.notifyCal": "Está en su calendario.",
-  "panel.m.fr.notifyNoCal": "Elija un calendario para las llamadas de planteamiento en AI Firm."
+  "panel.m.fr.notifyNoCal": "Elija un calendario para las llamadas de planteamiento en AI Firm.",
+  "panel.m.action.share": "Compartir cambios con el cliente",
+  "panel.m.action.shareAgain": "Volver a compartir",
+  "panel.m.action.waiting": "Esperando al cliente · {a}/{n} aprobados",
+  "panel.m.changes.shared": "Compartido con el cliente: {a} de {n} aprobados.",
+  "panel.m.changes.edited": "Los modificó después de compartirlos. Vuelva a compartirlos.",
+  "panel.m.changes.applied": "Aplicados en la versión {n}; el archivo Word los muestra como control de cambios.",
+  "panel.m.changes.appliedNoText": "Aplicados; el texto del documento no cambió.",
+  "panel.m.changes.reply.none": "Esperando al cliente",
+  "panel.m.changes.reply.approved": "Aprobado por el cliente",
+  "panel.m.changes.reply.ask": "El cliente pide: {text}",
+  "panel.m.toast.shared": "Compartido con el cliente",
+  "panel.m.toast.applied": "Cambios aplicados en la versión {n}",
+  "panel.m.err.notApproved": "El cliente aún no ha aprobado todos los cambios.",
+  "panel.m.err.draftChanged": "El borrador cambió después de compartir los cambios. Vuelva a compartirlos.",
+  "panel.m.event.proposal": "Cambios compartidos con el cliente",
+  "panel.m.action.applySign": "Aplicar cambios · Marcar como revisado"
 }
