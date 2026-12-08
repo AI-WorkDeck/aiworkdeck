@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zotero / BibTeX Reference Connector</title>
+  <style>
+    /* ── Design tokens (light) ────────────────────────────────────────────── */
+    :root {
+      --bg:          #ffffff;
+      --bg-panel:    #f5f5f5;
+      --bg-hover:    #e8f0fe;
+      --bg-selected: #d2e3fc;
+      --border:      #dadce0;
+      --text:        #202124;
+      --text-muted:  #5f6368;
+      --accent:      #1a73e8;
+      --accent-fg:   #ffffff;
+      --error:       #d93025;
+      --ok:          #188038;
+      --radius:      6px;
+      --font:        'Google Sans', 'Noto Sans SC', system-ui, sans-serif;
+    }
+    [data-theme="dark"] {
+      --bg:          #202124;
+      --bg-panel:    #2d2e30;
+      --bg-hover:    #3c4043;
+      --bg-selected: #174ea6;
+      --border:      #3c4043;
+      --text:        #e8eaed;
+      --text-muted:  #9aa0a6;
+      --accent:      #8ab4f8;
+      --accent-fg:   #202124;
+      --error:       #f28b82;
+      --ok:          #81c995;
+    }
+
+    /* ── Reset ────────────────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* ── Toolbar ──────────────────────────────────────────────────────────── */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-panel);
+      flex-shrink: 0;
+    }
+    .toolbar label.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-radius: var(--radius);
+      cursor: pointer;
+      font-size: 12px;
+      white-space: nowrap;
+      transition: opacity .15s;
+    }
+    .toolbar label.btn:hover { opacity: .88; }
+    #file-input { display: none; }
+
+    .toolbar select {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      color: var(--text);
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+    .toolbar .spacer { flex: 1; }
+    .toolbar button.icon-btn {
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 4px;
+      font-size: 14px;
+    }
+    .toolbar button.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+
+    /* ── Search ───────────────────────────────────────────────────────────── */
+    .search-bar {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .search-bar input {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 5px 8px;
+      font-size: 13px;
+      background: var(--bg);
+      color: var(--text);
+      outline: none;
+    }
+    .search-bar input:focus { border-color: var(--accent); }
+
+    /* ── Ref count ────────────────────────────────────────────────────────── */
+    #ref-count {
+      padding: 2px 8px 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    /* ── Reference list ───────────────────────────────────────────────────── */
+    #ref-list {
+      flex: 1;
+      list-style: none;
+      overflow-y: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    .ref-item {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background .1s;
+    }
+    .ref-item:hover   { background: var(--bg-hover); }
+    .ref-item.selected { background: var(--bg-selected); }
+    .ref-title {
+      font-weight: 500;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ref-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .empty-state {
+      padding: 20px 10px;
+      color: var(--text-muted);
+      text-align: center;
+      font-style: italic;
+    }
+
+    /* ── Paste area ───────────────────────────────────────────────────────── */
+    .paste-wrap {
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .paste-wrap summary {
+      font-size: 11px;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+    #paste-area {
+      width: 100%;
+      height: 60px;
+      margin-top: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 5px 7px;
+      font-family: monospace;
+      font-size: 11px;
+      background: var(--bg);
+      color: var(--text);
+      resize: vertical;
+    }
+
+    /* ── Preview ──────────────────────────────────────────────────────────── */
+    #preview {
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      min-height: 36px;
+      max-height: 72px;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+    #preview code {
+      background: var(--bg-panel);
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-size: 11px;
+    }
+
+    /* ── Bottom toolbar ───────────────────────────────────────────────────── */
+    .bottom-bar {
+      display: flex;
+      gap: 6px;
+      padding: 7px 8px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .bottom-bar button {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 12px;
+      transition: background .1s, border-color .1s;
+    }
+    .bottom-bar button:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--accent); }
+    .bottom-bar button:disabled { opacity: .45; cursor: default; }
+    .bottom-bar button.primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .bottom-bar button.primary:hover:not(:disabled) { opacity: .88; }
+
+    /* ── Status bar ───────────────────────────────────────────────────────── */
+    .status {
+      padding: 3px 8px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+    .status-ok    { color: var(--ok); }
+    .status-info  { color: var(--text-muted); }
+    .status-error { color: var(--error); }
+  </style>
+</head>
+<body>
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <label class="btn" for="file-input">
+      &#128190; <span data-i18n="action.load_file">加载文件</span>
+    </label>
+    <input type="file" id="file-input" accept=".bib,.json" />
+
+    <select id="style-select" title="Citation style">
+      <option value="inline">[1]</option>
+      <option value="author_year">(Smith, 2024)</option>
+      <option value="footnote">脚注</option>
+    </select>
+
+    <span class="spacer"></span>
+
+    <button class="icon-btn" id="btn-clear" title="Clear">&#10005;</button>
+  </div>
+
+  <!-- Search bar -->
+  <div class="search-bar">
+    <input type="search" id="search" placeholder="搜索作者、标题、年份…" autocomplete="off" />
+  </div>
+
+  <!-- Reference count -->
+  <div id="ref-count"></div>
+
+  <!-- Reference list -->
+  <ul id="ref-list"></ul>
+
+  <!-- Paste BibTeX -->
+  <div class="paste-wrap">
+    <details>
+      <summary data-i18n="action.paste_bibtex">粘贴 BibTeX</summary>
+      <textarea id="paste-area" placeholder="@article{...}" spellcheck="false"></textarea>
+    </details>
+  </div>
+
+  <!-- Preview -->
+  <div id="preview"></div>
+
+  <!-- Bottom toolbar -->
+  <div class="bottom-bar">
+    <button id="btn-insert" class="primary" disabled>
+      <span data-i18n="action.insert_citation">插入引用</span>
+    </button>
+    <button id="btn-bib" disabled>
+      <span data-i18n="action.insert_bibliography">插入条目</span>
+    </button>
+  </div>
+
+  <!-- Status bar -->
+  <div id="status" class="status status-info"></div>
+
+  <script type="module" src="./index.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "plugin.name": "Zotero / BibTeX 引用连接器",
+  "plugin.description": "从 .bib 或 CSL-JSON 文件中搜索并插入学术引用",
+
+  "action.load_file": "加载引用文件",
+  "action.load_file_hint": "支持 .bib 或 CSL-JSON 格式",
+  "action.paste_bibtex": "粘贴 BibTeX",
+  "action.search": "搜索引用",
+  "action.search_placeholder": "按作者、标题、年份或关键词搜索…",
+  "action.insert_citation": "插入引用",
+  "action.insert_bibliography": "插入参考文献条目",
+  "action.clear": "清除",
+
+  "label.references_loaded": "已加载 {{count}} 条引用",
+  "label.no_results": "未找到匹配的引用",
+  "label.author": "作者",
+  "label.year": "年份",
+  "label.journal": "期刊",
+  "label.publisher": "出版商",
+  "label.doi": "DOI",
+  "label.type": "类型",
+  "label.type.article": "期刊论文",
+  "label.type.book": "书籍",
+  "label.type.inproceedings": "会议论文",
+  "label.type.techreport": "技术报告",
+  "label.type.misc": "其他",
+  "label.type.thesis": "学位论文",
+  "label.type.webpage": "网页",
+
+  "citation.style.inline": "行内引用 [1]",
+  "citation.style.author_year": "作者-年份 (Smith, 2024)",
+  "citation.style.footnote": "脚注引用",
+
+  "error.parse_failed": "解析失败：文件格式不正确",
+  "error.empty_file": "文件为空",
+  "error.insert_failed": "插入引用失败",
+  "error.no_selection": "请先选择一条引用",
+
+  "status.loading": "正在加载…",
+  "status.inserting": "正在插入…",
+  "status.ready": "就绪"
+}

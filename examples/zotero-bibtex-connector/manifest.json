@@ -1,0 +1,29 @@
+{
+  "id": "zotero-bibtex-connector",
+  "name": "Zotero / BibTeX Reference Connector",
+  "name_en": "Zotero / BibTeX Reference Connector",
+  "version": "1.0.0",
+  "description": "从 Zotero 导出的 .bib / CSL-JSON 文件中搜索并插入引文",
+  "description_en": "Search and insert citations from Zotero-exported .bib / CSL-JSON files",
+  "author": "AI WorkDeck contributors",
+  "license": "AGPL-3.0-or-later",
+  "contributes": {
+    "referenceConnectors": [
+      {
+        "id": "zotero-bibtex",
+        "name": "Zotero / BibTeX",
+        "name_en": "Zotero / BibTeX",
+        "entryPoint": "src/index.html",
+        "icon": "src/icon.svg",
+        "permissions": ["document.read", "document.write"],
+        "l10n": "l10n/",
+        "themes": ["light", "dark"],
+        "formats": [".bib", ".json"],
+        "mimeTypes": ["text/x-bibtex", "application/vnd.citationstyles.style+json", "application/json"]
+      }
+    ]
+  },
+  "engines": {
+    "aiworkdeck": ">=1.4.0"
+  }
+}
