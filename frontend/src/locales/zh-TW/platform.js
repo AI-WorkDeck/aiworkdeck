@@ -36,7 +36,7 @@ export default {
   "usageTotal": "本月合計 {credits} Credits（{month}）",
   "usageUnavailable": "本月消耗暫時讀不到，不代表沒有消耗。",
   "budgetTitle": "花費提醒",
-  "budgetSubtitle": "兩個閾值都填 0 表示不啟用。這裡管的是「什麼時候問你一句」，不是硬性封頂。",
+  "budgetSubtitle": "填 0 表示不啟用。這裡管的是「什麼時候提醒你」，不是硬性封頂。",
   "budgetLowBalanceLabel": "餘額低於此值時提醒",
   "budgetLowBalanceNote": "餘額掉到這個數以下時在這塊面板上提醒，免得轉寫跑到一半才發現不夠。",
   "budgetUnit": "Credits",

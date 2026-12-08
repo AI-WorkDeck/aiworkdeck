@@ -59,7 +59,7 @@ export default {
 
   // ---- Spending thresholds ----
   budgetTitle: 'Spending alerts',
-  budgetSubtitle: 'Set either to 0 to turn it off. These decide when we ask you a question, not a hard cap.',
+  budgetSubtitle: 'Set it to 0 to turn it off. It decides when we warn you, not a hard cap.',
   budgetLowBalanceLabel: 'Warn when balance drops below',
   budgetLowBalanceNote: 'Shows a warning on this panel once the balance falls below this amount, so a transcription does not run out halfway.',
   budgetUnit: 'Credits',

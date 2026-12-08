@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits questo mese ({month})",
   "usageUnavailable": "La spesa di questo mese non è temporaneamente leggibile; questo non significa che sia zero.",
   "budgetTitle": "Avvisi di spesa",
-  "budgetSubtitle": "Imposta uno dei due valori su 0 per disattivarlo. Determinano quando ti facciamo una domanda, non rappresentano un limite rigido.",
+  "budgetSubtitle": "Impostalo su 0 per disattivarlo. Determina quando ti avvisiamo, non rappresenta un limite rigido.",
   "budgetLowBalanceLabel": "Avvisa quando il saldo scende sotto",
   "budgetLowBalanceNote": "Mostra un avviso su questo pannello quando il saldo scende sotto questo importo, così una trascrizione non si esaurisce a metà.",
   "budgetUnit": "Crediti (Credits)",

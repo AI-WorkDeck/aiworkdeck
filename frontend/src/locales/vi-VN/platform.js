@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits trong tháng này ({month})",
   "usageUnavailable": "Tạm thời không đọc được mức chi tiêu tháng này; điều này không có nghĩa là chi phí bằng 0.",
   "budgetTitle": "Cảnh báo chi tiêu",
-  "budgetSubtitle": "Đặt một trong hai về 0 để tắt. Các ngưỡng này quyết định khi nào chúng tôi hỏi bạn, không phải giới hạn cứng.",
+  "budgetSubtitle": "Đặt về 0 để tắt. Ngưỡng này quyết định khi nào chúng tôi cảnh báo bạn, không phải giới hạn cứng.",
   "budgetLowBalanceLabel": "Cảnh báo khi số dư giảm xuống dưới",
   "budgetLowBalanceNote": "Hiển thị cảnh báo trên bảng này khi số dư giảm xuống dưới mức này, để phiên chuyển ngữ không bị cạn giữa chừng.",
   "budgetUnit": "Điểm Credits",

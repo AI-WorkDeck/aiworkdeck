@@ -41,9 +41,6 @@
               </view>
               <view class="sidebar-user-info">
                 <text class="user-name">{{ userInfo.displayName || $t('account.defaultUserName') }}</text>
-                <view class="user-role-tag">
-                  <text class="role-text">{{ $t('account.standardUserRole') }}</text>
-                </view>
               </view>
             </view>
             <!-- 三组：「个人」、「系统」（原系统设置各分区）与垫底的「我的工作」（原个人中心的工作记录等四栏）。
@@ -1710,6 +1707,8 @@ export default {
       immediate: true,
       handler(key) {
         if (key === 'personal_settings' && this.isDesktop && this.accountLoadState !== 'ready' && typeof this.loadAccount === 'function') this.loadAccount()
+        // 嵌在工作台里时整页是一个滚动容器：换分区不回顶，短页面整块落在视口上方，看着像空白（巡检 1205-0250）
+        if (this.embedded && this.$el && this.$el.scrollTop) this.$el.scrollTop = 0
       },
     },
     /*
@@ -3260,19 +3259,6 @@ $brand-accent: $brand-mint;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.user-role-tag {
-    align-self: flex-start;
-    background: var(--awd-surface-2);
-    padding: 1px 8px;
-    border-radius: 999px;
-}
-
-.role-text {
-    font-size: var(--awd-panel-fs-meta);
-    color: var(--awd-text-2);
-    font-weight: 500;
 }
 
 /* 关于（AGPL §0 告示）。次级文字色 + 小字：不抢眼，但常在、不可关闭、可选中可点。
