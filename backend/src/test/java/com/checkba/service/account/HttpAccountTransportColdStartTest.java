@@ -49,6 +49,14 @@ class HttpAccountTransportColdStartTest {
         assertTrue(reply.body().contains("openrouterKey"));
     }
 
+    /** QA N1 (rc-0.94.0): the balance check before an AI send timed out at exactly 5.0 s on a slow website. */
+    @Test
+    void slowBalanceCheckStillSucceeds() throws Exception {
+        String base = start("/api/account/ai-usage", 6000);
+        AccountTransport.Reply reply = new HttpAccountTransport().send("GET", base + "/api/account/ai-usage", "awdk_x", null);
+        assertEquals(200, reply.status());
+    }
+
     @Test
     void otherAccountCallsKeepFiveSecondTimeout() throws Exception {
         String base = start("/api/account/me", 6000);
