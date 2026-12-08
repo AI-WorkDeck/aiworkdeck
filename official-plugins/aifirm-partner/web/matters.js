@@ -25,6 +25,9 @@
     version: null,
     ctx: null,
     intakeUrl: '',
+    openSugg: new Set(), // #2069 B4: AI suggestions the lawyer has unfolded, and the one being modified
+    modKey: null,
+    reviewTimer: 0,
   }
   let E // window.ELP from panel.js: { t, pick, h, isZh, isZht }
 
@@ -548,7 +551,7 @@
   async function loadDetail(id, quiet) {
     const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && $('m-detail').contains(document.activeElement)
     if (quiet && (typing || !$('m-dialog').hidden)) return
-    if (S.selected !== id) S.version = null
+    if (S.selected !== id) { S.version = null; S.openSugg.clear(); S.modKey = null }
     S.selected = id
     if (!quiet) renderList()
     try {
@@ -556,6 +559,31 @@
       renderDetail()
       if (!quiet && window.innerWidth < 760) $('m-detail').scrollIntoView({ behavior: 'smooth', block: 'start' })
     } catch (e) { if (!quiet) fail(e) }
+  }
+
+  // #2069 B4: the lawyer's call on one AI suggestion; ask AI (again) for the head start; wait for it without a full reload.
+  async function decide(key, decision, text) {
+    if (decision === 'modify' && !String(text || '').trim()) return toast(t('sugg.emptyText'))
+    try {
+      const r = await call('matterReviewDecide', { id: S.selected, key, decision, ...(decision === 'modify' ? { text } : {}) })
+      S.detail.deskReview = { ...S.detail.deskReview, decisions: r.decisions }
+      S.modKey = null; renderDetail()
+    } catch (e) { fail(e) }
+  }
+  async function prepareReview() {
+    try {
+      await call('matterReviewPrepare', { id: S.selected })
+      S.detail.deskReview = { ...(S.detail.deskReview || {}), status: 'pending' }; renderDetail()
+    } catch (e) { fail(e) }
+  }
+  function pollReview() {
+    clearTimeout(S.reviewTimer)
+    const id = S.selected
+    S.reviewTimer = setTimeout(() => { if (S.selected === id && S.detail && S.detail.deskReview && S.detail.deskReview.status === 'pending') loadDetail(id, true) }, 3000)
+  }
+  function openConversation() {
+    const c = $('m-detail').querySelector('details.conv')
+    if (c) { c.open = true; c.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   }
 
   function inline(text) {
@@ -642,12 +670,62 @@
         c.lawyerNote ? [h('dt', {}, t('consult.lawyerNote')), h('dd', {}, c.lawyerNote)] : null),
       c.status !== 'done' ? h('div', { class: 'row' }, cBtn(t('action.call'), scheduleCall, c.status === 'requested'), cBtn(t('consult.done'), markCallDone)) : null) : null
 
+    // #2069 B4: AI's head start (AI Firm server, src/desk-review.js). The conversation summary on top, the changes taken
+    // from the suggestions under it, and each suggestion folded under its item with Accept / Reject / Modify.
+    const R = d.deskReview
+    const ready = Boolean(R && R.status === 'ready')
+    const said = (o) => (o && (/^zh/i.test(E.locale()) ? o.zh || o.en : o.en || o.zh)) || ''
+    const dec = (ready && R.decisions) || {}
+    const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
+    const change = (s, dd) => s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
+      : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
+    const preview = (s, dd) => {
+      const shown = s.action === 'edit' ? s.new : said(s.answer) || s.new || ''
+      const line = !dd ? (s.action === 'keep' ? said(s.why) : '') : dd.state === 'modified' ? dd.text : dd.state === 'rejected' ? shown : shown
+      return line ? h('span', { class: 'preview' + (dd && dd.state === 'rejected' ? ' struck' : '') }, line) : null
+    }
+    const modifyBox = (key, s, dd) => {
+      const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || (s.action === 'answer' ? said(s.answer) : s.new) || ''
+      return h('div', { class: 'modify' }, area, h('div', { class: 'row' },
+        btn(t('sugg.save'), () => decide(key, 'modify', area.value), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
+    }
+    const sugg = (key) => {
+      const s = ready && key && R.items[key]
+      if (!s) return null
+      const dd = dec[key]
+      return h('details', { class: 'sugg', 'data-key': key, 'data-state': dd ? dd.state : 'open', open: S.openSugg.has(key), on: { toggle: (e) => { e.currentTarget.open ? S.openSugg.add(key) : S.openSugg.delete(key) } } },
+        h('summary', {}, h('span', { class: 'sugg-label' }, t('sugg.title') + ' · ' + (said(s.title) || t('sugg.' + s.action))),
+          dd ? h('span', { class: 'chip ' + dd.state }, { accepted: '✓ ', modified: '✎ ', rejected: '' }[dd.state] + t('sugg.s.' + dd.state)) : null,
+          preview(s, dd)),
+        change(s, dd && dd.state === 'modified' ? dd : null),
+        said(s.why) ? h('p', { class: 'why' }, said(s.why)) : null,
+        s.sources && s.sources.length ? h('p', { class: 'src muted' }, t('sugg.sources') + ': ' + s.sources.join(' · ')) : null,
+        S.modKey === key ? modifyBox(key, s, dd) : h('div', { class: 'row' }, dd
+          ? btn(t('sugg.undo'), () => decide(key, 'undo'), { disabled: closed })
+          : [btn(t('sugg.accept'), () => decide(key, 'accept'), { primary: true, disabled: closed }), btn(t('sugg.reject'), () => decide(key, 'reject'), { disabled: closed }),
+            s.action !== 'keep' ? btn(t('sugg.modify'), () => { S.modKey = key; S.openSugg.add(key); renderDetail() }, { disabled: closed }) : null]))
+    }
+    const nTx = (d.transcript || []).filter((m) => m.role !== 'event').length
+    const aiHead = !latest || (!R && closed) ? null : h('section', { class: 'section ai-summary', 'data-state': R ? R.status : 'none', 'aria-busy': R && R.status === 'pending' ? 'true' : 'false' },
+      h('span', { class: 'section-title' }, t('review.title')),
+      !R ? [h('p', { class: 'muted' }, t('review.empty')), h('div', { class: 'row' }, btn(t('review.prepare'), prepareReview))]
+        : R.status === 'pending' ? [h('div', { class: 'skeleton', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('p', { class: 'muted' }, t('review.loading'))]
+          : R.status === 'failed' ? [h('p', { class: 'err' }, t('review.failed')), h('div', { class: 'row' }, btn(t('review.retry'), prepareReview))]
+            : [h('ul', { class: 'summary-lines' }, said(R.summary).split('\n').filter(Boolean).map((l) => h('li', {}, l))),
+              nTx ? h('button', { type: 'button', class: 'awd-btn awd-btn-xs', on: { click: openConversation } }, t('review.full', { n: nTx })) : null])
+    const agreed = ready ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected') : []
+    const short = (x) => (x.length > 140 ? x.slice(0, 140) + '…' : x)
+    const changesEl = ready ? h('section', { class: 'section changes-agree' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
+      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, said(R.items[k].title) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject)), change(R.items[k], dec[k]))))
+        : h('p', { class: 'muted' }, t('changes.empty'))) : null
+    if (R && R.status === 'pending') pollReview()
+
     const questions = d.forLawyer && d.forLawyer.length ? h('section', { class: 'section for-lawyer' }, h('span', { class: 'section-title' }, t('section.questions') + ' · ' + d.forLawyer.length),
       h('p', { class: 'muted' }, t('questions.lede')),
-      h('ol', {}, d.forLawyer.map((q) => h('li', {}, q.section && !q.text.startsWith(q.section) ? h('strong', {}, q.section + ' ') : null, q.text, q.version ? h('span', { class: 'muted' }, ' · V' + q.version) : null)))) : null
+      h('ol', {}, d.forLawyer.map((q) => h('li', {}, q.section && !q.text.startsWith(q.section) ? h('strong', {}, q.section + ' ') : null, q.text, q.version ? h('span', { class: 'muted' }, ' · V' + q.version) : null, sugg(keyOf('ask', q.text)))))) : null
 
     const checkpoints = d.checkpoints && d.checkpoints.length ? h('section', { class: 'section' }, h('span', { class: 'section-title' }, t('section.checkpoints')),
-      h('ul', { class: 'checkpoints' }, d.checkpoints.map((c) => h('li', {}, c)))) : null
+      h('ul', { class: 'checkpoints' }, d.checkpoints.map((c) => h('li', {}, c, sugg(keyOf('check', c)))))) : null
 
     const ln = latest && latest.notes
     const terms = ln && ln.terms && ln.terms.length ? h('section', { class: 'section term-sheet' }, h('span', { class: 'section-title' }, t('section.terms') + ' · V' + latest.n),
@@ -660,7 +738,8 @@
           h('strong', {}, (f.section ? f.section + ': ' : '') + f.title),
           noted[f.id] ? h('span', { class: 'awd-badge ' + (noted[f.id] === 'lawyer' ? 'awd-badge-gold' : 'awd-badge-success') }, t('flag.' + noted[f.id])) : null),
         h('div', {}, f.risk),
-        f.options && f.options.length ? h('div', { class: 'opts' }, t('flag.options') + ': ' + f.options.join(' / ')) : null)))) : null
+        f.options && f.options.length ? h('div', { class: 'opts' }, t('flag.options') + ': ' + f.options.join(' / ')) : null,
+        R && R.version === latest.n ? sugg('flag:' + f.id) : null)))) : null
 
     const n = cur && cur.notes
     const notesEl = n && ((n.points || []).length || n.lawyer.length || n.changes.length) ? h('details', { class: 'section' },
@@ -678,7 +757,7 @@
       h('div', { class: 'doc' }, docNodes(cur.markdown))) : null
 
     const tx = d.transcript || []
-    const conv = h('details', { class: 'section' }, h('summary', { class: 'section-title' }, t('section.conversation', { n: tx.filter((m) => m.role !== 'event').length })),
+    const conv = h('details', { class: 'section conv' }, h('summary', { class: 'section-title' }, t('section.conversation', { n: tx.filter((m) => m.role !== 'event').length })),
       h('div', { class: 'transcript' }, tx.map((m) => m.role === 'event'
         ? h('div', { class: 'event' }, t('event.' + m.content, { n: m.version, name: m.name || '' }))
         : h('div', { class: 'bubble ' + (m.role === 'user' ? 'user' : m.role === 'lawyer' ? 'lawyer' : 'assistant') },
@@ -698,7 +777,7 @@
         h('div', { class: 'section' }, h('h2', {}, who(d)), h('div', { class: 'muted' }, [d.template ? E.pick(d.template) : '', d.company].filter(Boolean).join(' · '))),
         h('div', { class: 'tags' }, statusBadge(d.status), requested(d) ? h('span', { class: 'awd-badge awd-badge-danger call-req' }, t('consult.badge')) : null, forLawyer(d), areaBadge(d.area), h('span', { class: 'awd-badge' }, /^zh/.test(d.lang || '') ? '中文' : 'EN'), d.wantsCall ? h('span', { class: 'awd-badge awd-badge-gold' }, t('wantsCall')) : null)),
       d.signoff ? h('div', { class: 'awd-notice awd-notice-success' }, t('event.signed', { n: d.signoff.version, name: d.signoff.name }) + ' · ' + new Date(d.signoff.at).toLocaleString(E.locale())) : null,
-      actions, editingNote, nativeBlock(), consult, request, questions, terms, flags, checkpoints, facts, notesEl, docEl, conv, internal, activity].filter(Boolean))
+      actions, editingNote, nativeBlock(), aiHead, changesEl, consult, request, questions, terms, flags, checkpoints, facts, notesEl, docEl, conv, internal, activity].filter(Boolean))
   }
 
   async function update(patch, quiet) {
