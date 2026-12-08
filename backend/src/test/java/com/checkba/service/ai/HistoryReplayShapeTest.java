@@ -51,4 +51,14 @@ class HistoryReplayShapeTest {
         String replay = HistoryReplayShape.forModel("<process name=\"Read\"><tool_code>doc_read()</tool_code></process>");
         assertTrue(replay.startsWith("[Tools run in this earlier reply: doc_read (no result recorded)."), replay);
     }
+
+    @Test
+    void toolNamesAreReadBackFromTheReplayNoteAndFromRawMarkup() {
+        String stored = "<process name=\"查询日程任务\"><tool_code>task_list({})</tool_code><tool_output status=\"SUCCESS\">共 3 项</tool_output></process>\n"
+                + "<process name=\"更新\"><tool_code>todo_write({})</tool_code><tool_output status=\"SUCCESS\">ok</tool_output></process>\n还有三项未完成。";
+        assertEquals(java.util.List.of("task_list", "todo_write"), HistoryReplayShape.toolNamesIn(HistoryReplayShape.forModel(stored)));
+        assertEquals(java.util.List.of("task_list", "todo_write"), HistoryReplayShape.toolNamesIn(stored));
+        assertTrue(HistoryReplayShape.toolNamesIn("The term is 12 months.").isEmpty());
+        assertTrue(HistoryReplayShape.toolNamesIn(null).isEmpty());
+    }
 }
