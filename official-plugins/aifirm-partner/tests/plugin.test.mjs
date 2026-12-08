@@ -223,11 +223,11 @@ test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed
   const m = read('web/matters.js'), fr = read('web/framing.js'), css = read('web/panel.css')
   // 1. The Modify box carries the title and reason the client sees, prefilled, and sends them with the new words.
   assert.match(m, /field\(t\('sugg\.modTitle'\), title\), field\(t\('sugg\.modWhy'\), why\)/)
-  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value \}\)/)
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value[ ,}]/)
   assert.match(m, /\{ text, \.\.\.own \}/)
   assert.match(m, /const titleOf = \(s, dd\) => \(dd && dd\.state === 'modified' && dd\.title\) \|\| said\(s\.title\)/)
   assert.match(m, /h\('div', \{ class: 'subj' \}, titleOf\(R\.items\[k\], dec\[k\]\)/)
-  assert.match(m, /\[dec\[k\]\.text, dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
+  assert.match(m, /\[ownText\(dec\[k\]\), dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
   // 2. After apply the list row reads the new count before the dialog opens.
   assert.match(m, /S\.list = S\.list\.map\(\(m\) => \(m\.id === S\.selected \? \{ \.\.\.m, versions: r\.n \} : m\)\); renderList\(\); await load\(\) \}\s*\} catch/)
   // 3. Mark reviewed: saved profile first, else the assigned lawyer's card from the server.
@@ -257,4 +257,28 @@ test('film-prep polish (#2069): count-aware reshare, answered question chip, qui
   assert.match(fr, /if \(F\.cal && F\.cal\.project && !F\.calErr\[k\] && !F\.calChange\)/)
   assert.match(fr, /t\('calChange'\)/)
   assert.equal(en['panel.m.fr.calOn'], 'On the calendar: {project}')
+})
+
+// #2069 screening go D: an answer that changes the wording. The Modify box on an answer offers "Also change the wording"
+// (the cited clause's sentence, editable); the item is then compared, shared and applied as an edit. A framing call whose
+// plan started a document leaves the Matters list (it stays under Framing calls).
+test('answer → wording change (#2069 D): clause picker, wording sent, compared as an edit; framing call not listed twice', () => {
+  const m = read('web/matters.js'), en = load('en-US'), zh = load('zh-CN')
+  const i = m.indexOf('function clauseSentences'); let d = 0, j = m.indexOf('{', i)
+  for (let k = j; k < m.length; k++) { if (m[k] === '{') d++; if (m[k] === '}' && !--d) { j = k; break } }
+  const clauseSentences = new Function(m.slice(i, j + 1) + ';return clauseSentences')()
+  const md = '# Founder Stock Purchase Agreement\n\n## 2. Vesting\n\n(a) **Vesting.** The Shares vest monthly over four years.\n\n(d) **Double-Trigger Acceleration.** If the Founder is terminated without Cause within [● 12] months after a Change of Control, all Unvested Shares vest. **Change of Control** means:\n\n- a merger;\n\n## 5. Tax\n\nThe Founder files an 83(b) election within 30 days.'
+  const r = clauseSentences(md, '§2(d)')
+  assert.equal(r.list[r.first], 'If the Founder is terminated without Cause within [● 12] months after a Change of Control, all Unvested Shares vest.')
+  assert.ok(r.list.includes('The Shares vest monthly over four years.'), 'the other sentences of the section can be picked')
+  assert.ok(!r.list.some((x) => x.startsWith('- ')), 'list items are not clauses to pick')
+  assert.equal(clauseSentences(md, '§5').list[0], 'The Founder files an 83(b) election within 30 days.')
+  assert.equal(clauseSentences(md, '').list.length, 0, 'no section, no picker')
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value, \.\.\.\(w \? \{ wording: w \} : \{\}\) \}\)/)
+  assert.match(m, /const ownText = \(dd\) => \(dd\.wording \? dd\.wording\.new : dd\.text\)/)
+  assert.equal((m.match(/\[ownText\(dec\[k\]\), dec\[k\]\.title/g) || []).length, 2, 'proposalStep and changedSinceShare compare the shared edit')
+  assert.match(m, /dd && dd\.wording \? h\('div', \{ class: 'diff' \}, h\('del', \{\}, dd\.wording\.old\), h\('ins', \{\}, dd\.wording\.new\)\)/)
+  assert.equal(en['panel.m.sugg.alsoWording'], 'Also change the wording')
+  assert.equal(zh['panel.m.sugg.alsoWording'], '同时修改条款文字')
+  assert.match(m, /filter\(\(m\) => !\(m\.consult && m\.consult\.kind === 'framing' && m\.consult\.framework && Object\.keys\(m\.consult\.framework\.started \|\| \{\}\)\.length\)\)/)
 })

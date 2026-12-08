@@ -465,7 +465,9 @@
         throw e
       }
       S.mp = mpRes || { openLeads: [], myBids: [], mySelectedCount: 0, profileComplete: false, profile: null, maxBids: 3 }
-      S.list = (matRes && matRes.matters) || []
+      // A framing call whose plan has started a document lives under Framing calls only; the document matter stands for the
+      // client in the Matters list (screening #2069: Priya was listed twice).
+      S.list = ((matRes && matRes.matters) || []).filter((m) => !(m.consult && m.consult.kind === 'framing' && m.consult.framework && Object.keys(m.consult.framework.started || {}).length))
       S.counts = (matRes && matRes.counts) || {}
       S.intakeUrl = (matRes && matRes.intakeUrl) || ''
       // Firm desk (the server says desk: 'firm', e.g. a firm's own AI Firm, #2069): the firm's matters only, no lead
@@ -694,7 +696,8 @@
     const titleOf = (s, dd) => (dd && dd.state === 'modified' && dd.title) || said(s.title)
     const whyOf = (s, dd) => (dd && dd.state === 'modified' && dd.why) || said(s.why)
     const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
-    const change = (s, dd) => s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
+    const change = (s, dd) => dd && dd.wording ? h('div', { class: 'diff' }, h('del', {}, dd.wording.old), h('ins', {}, dd.wording.new))
+      : s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
       : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
     const preview = (s, dd) => {
       const shown = s.action === 'edit' ? s.new : said(s.answer) || s.new || ''
@@ -707,8 +710,25 @@
       const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || (s.action === 'answer' ? said(s.answer) : s.new) || ''
       const title = h('input', { class: 'awd-input', maxlength: 300, value: titleOf(s, dd) })
       const why = h('textarea', { class: 'awd-input', rows: 2, maxlength: 300 }); why.value = whyOf(s, dd)
-      return h('div', { class: 'modify' }, area, field(t('sugg.modTitle'), title), field(t('sugg.modWhy'), why), h('div', { class: 'row' },
-        btn(t('sugg.save'), () => decide(key, 'modify', area.value, { title: title.value, why: why.value }), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
+      // An answer that changes the wording (#2069): pick the clause sentence (the cited section's first one by default) and
+      // rewrite it; the client then sees, and the lawyer applies, a tracked change. The server refuses words not in the draft.
+      let wording = null
+      if (s.action === 'answer' && latest && latest.markdown) {
+        const opts = clauseSentences(latest.markdown, s.section)
+        if (opts.list.length) {
+          const pickIn = h('select', { class: 'awd-input', 'aria-label': t('sugg.clause') }, opts.list.map((x, i) => h('option', { value: String(i) }, x.length > 110 ? x.slice(0, 110) + '…' : x)))
+          const was = dd && dd.wording ? opts.list.indexOf(dd.wording.old) : -1
+          pickIn.value = String(was >= 0 ? was : opts.first)
+          const newIn = h('textarea', { class: 'awd-input', rows: 4, 'aria-label': t('sugg.newWording') }); newIn.value = dd && dd.wording ? dd.wording.new : opts.list[Number(pickIn.value)]
+          pickIn.addEventListener('change', () => { newIn.value = opts.list[Number(pickIn.value)] })
+          const on = h('input', { type: 'checkbox' }); on.checked = Boolean(dd && dd.wording)
+          const box = h('div', { class: 'wording', hidden: !on.checked }, field(t('sugg.clause'), pickIn), field(t('sugg.newWording'), newIn))
+          on.addEventListener('change', () => { box.hidden = !on.checked })
+          wording = { el: [h('label', { class: 'check also-wording' }, on, t('sugg.alsoWording')), box], get: () => (on.checked ? { old: opts.list[Number(pickIn.value)], new: newIn.value } : null) }
+        }
+      }
+      return h('div', { class: 'modify' }, area, ...(wording ? wording.el : []), field(t('sugg.modTitle'), title), field(t('sugg.modWhy'), why), h('div', { class: 'row' },
+        btn(t('sugg.save'), () => { const w = wording && wording.get(); decide(key, 'modify', area.value, { title: title.value, why: why.value, ...(w ? { wording: w } : {}) }) }, { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
     }
     const sugg = (key) => {
       const s = ready && key && R.items[key]
@@ -813,13 +833,28 @@
   // #2069 B5: where the changes to agree stand. 'share' (decided, not shared yet), 'wait' (shared, not every change
   // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'sign' (nothing to agree, or applied).
   const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim()
+  // A modification's own words as the server shares them: an answer turned into a wording change is an edit (its new words).
+  const ownText = (dd) => (dd.wording ? dd.wording.new : dd.text)
+  // The sentences of the section an item cites ("§2(d)" → section 2, paragraph (d)), to pick the clause to rewrite; the
+  // paragraph's own sentences first. Bold labels ("(d) **Double-Trigger Acceleration.**") are not part of a sentence.
+  function clauseSentences(md, section) {
+    const m = /§\s*(\d+)(?:\s*\(([a-z0-9]+)\))?/i.exec(section || '')
+    const blocks = String(md).split(/\n(?=#{1,3}\s)/)
+    const sec = m ? blocks.find((b) => new RegExp('^#{1,3}\\s+(?:Section\\s+)?' + m[1] + '[.\\s]').test(b)) : null
+    const paras = (sec || '').split(/\n\s*\n/).slice(1).map((p) => p.trim()).filter((p) => p && !/^[-*]\s/.test(p))
+    const split = (p) => p.replace(/^\(([a-z0-9]+)\)\s*(\*\*[^*]+\*\*\s*)?/i, '').split(/(?<=[.;:])\s+(?=[A-Z(\[*"])/).map((x) => x.trim()).filter((x) => x.length > 12)
+    const sub = m && m[2] ? paras.findIndex((p) => p.startsWith('(' + m[2] + ')')) : 0
+    const list = [], first = []
+    paras.forEach((p, i) => { const xs = split(p); if (i === Math.max(sub, 0)) first.push(list.length); list.push(...xs) })
+    return { list, first: first.length ? first[0] : 0 }
+  }
   // The keys whose shared form differs from the desk's current decision (added, removed or reworded since sharing).
   function changedSinceShare(d) {
     const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null, P = d.proposal && d.proposal.items ? d.proposal : null
     if (!R || !P || P.status !== 'shared') return []
     const dec = R.decisions || {}, en = (o) => (o && (o.en || o.zh)) || ''
     const now = {}, was = {}
-    for (const k of Object.keys(R.items).filter((x) => dec[x] && dec[x].state !== 'rejected' && R.items[x].action !== 'keep')) now[k] = dec[k].state === 'modified' ? [dec[k].text, dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : ''
+    for (const k of Object.keys(R.items).filter((x) => dec[x] && dec[x].state !== 'rejected' && R.items[x].action !== 'keep')) now[k] = dec[k].state === 'modified' ? [ownText(dec[k]), dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : ''
     for (const i of P.items) was[i.key] = i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : ''
     return [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((k) => now[k] !== was[k])
   }
@@ -833,7 +868,7 @@
     if (!keys.length) return 'sign'
     if (!P) return 'share'
     const en = (o) => (o && (o.en || o.zh)) || ''
-    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [dec[k].text, dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
+    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [ownText(dec[k]), dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
     const shared = P.items.map((i) => i.key + '=' + (i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : '')).sort().join('|')
     if (now !== shared) return 'reshare'
     return P.items.every((i) => i.reply && i.reply.state === 'approved') ? 'apply' : 'wait'
