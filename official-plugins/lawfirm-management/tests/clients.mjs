@@ -107,6 +107,7 @@ test('client list: tab is labelled, KPIs and rows show revenue, receivables and 
   await tick();
   assert.equal(p.$('panel-clients').hidden, false);
   const text = p.$('clients-root').textContent;
+  assert.doesNotMatch(text, /^null/, 'no cloud bar must not print a stray "null" (QA N15)');
   assert.match(text, /2026 年实收/);
   assert.match(text, /超过 90 天无往来/);
   const rows = p.dom.window.document.querySelectorAll('tr.client-row');

@@ -1653,7 +1653,9 @@ public class LawFirmBillingService {
     }
 
     private String displayName(Long userId) {
-        return users.findById(userId).map(u -> firstNonBlank(u.getDisplayName(), u.getUsername())).orElse("#" + userId);
+        // 计时人名会写进工时记录：打码手机号/邮箱不当人名（QA N15）
+        return users.findById(userId).map(u -> com.checkba.util.PersonNames.personName(u.getDisplayName()))
+                .orElse("#" + userId);
     }
 
     private static String nameOf(LawFirmTimeEntry e) {

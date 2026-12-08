@@ -128,6 +128,22 @@ class LawFirmClientTest {
     }
 
     @Test
+    @DisplayName("QA N15：账户展示名是打码手机号/邮箱时，负责人选项、概览里的当前律师都不用它当人名")
+    void contactIdentifierIsNeverUsedAsPersonName() {
+        User phoneOnly = user("client_phone", "138****8000");
+        User emailOnly = user("client_mail", "l*****@example.com");
+        List<Map<String, Object>> options = (List<Map<String, Object>>) run(phoneOnly.getId(), "listClients", Map.of()).get("users");
+        for (User u : List.of(phoneOnly, emailOnly)) {
+            String name = String.valueOf(options.stream().filter(o -> u.getId().equals(o.get("id"))).findFirst().orElseThrow().get("displayName"));
+            assertFalse(com.checkba.util.PersonNames.isContactIdentifier(name), name);
+            assertTrue(name.endsWith("#" + u.getId()), name);
+        }
+        assertTrue(options.stream().anyMatch(o -> "陈思远".equals(o.get("displayName"))), "真名照旧");
+        Map<String, Object> overview = run(phoneOnly.getId(), "overview", Map.of());
+        assertFalse(String.valueOf(overview.get("currentUserName")).contains("****"), String.valueOf(overview.get("currentUserName")));
+    }
+
+    @Test
     @DisplayName("旧收案归集为客户档案：同一信用代码或同一规范化全称合并，不留孤儿，可重复执行")
     void backfillLegacyIntakes() {
         LawFirmMatterIntake a = legacyIntake("LF-T-1", "华星半导体（集团）有限公司", "", "甲公司", "APPROVED_FILED", partner.getId());
