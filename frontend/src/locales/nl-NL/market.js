@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Geïnstalleerd — schakel het in onder \"Geïnstalleerd\"",
   "installFailedNeedAdmin": "Installatie mislukt (beheerdersrechten vereist)",
   "uninstalledToast": "Verwijderd",
+  "confirmUninstallPluginTitle": "Plug-in verwijderen?",
+  "confirmUninstallPluginContent": "{name} wordt verwijderd, samen met de skills die het toevoegt. Gegevens die het op deze computer heeft opgeslagen blijven bewaard en komen terug als je het opnieuw installeert.",
   "uninstallFailedNeedAdmin": "Verwijderen mislukt (beheerdersrechten vereist)",
   "loadPluginListFailed": "Laden van plug-inlijst mislukt",
   "enabledToast": "Ingeschakeld",

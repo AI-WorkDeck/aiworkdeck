@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "インストール済み — 「インストール済み」で有効化してください",
   "installFailedNeedAdmin": "インストールに失敗しました (管理者権限が必要です)",
   "uninstalledToast": "アンインストール済み",
+  "confirmUninstallPluginTitle": "プラグインをアンインストールしますか？",
+  "confirmUninstallPluginContent": "{name} と、それに付属するスキルが削除されます。このコンピューターに保存されたデータは残り、再インストールすると再び使えます。",
   "uninstallFailedNeedAdmin": "アンインストールに失敗しました (管理者権限が必要です)",
   "loadPluginListFailed": "プラグインリストの読み込みに失敗しました",
   "enabledToast": "有効",

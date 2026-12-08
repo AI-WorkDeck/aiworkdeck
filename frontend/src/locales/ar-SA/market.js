@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "تم التثبيت — مكّنها من قسم \"المثبتة\"",
   "installFailedNeedAdmin": "فشل التثبيت (يلزم إذن المسؤول)",
   "uninstalledToast": "تمت إزالة التثبيت",
+  "confirmUninstallPluginTitle": "إزالة تثبيت الإضافة؟",
+  "confirmUninstallPluginContent": "ستتم إزالة {name} مع أي مهارات تضيفها. تبقى البيانات التي حفظتها على هذا الكمبيوتر وتعود إذا أعدت تثبيتها.",
   "uninstallFailedNeedAdmin": "فشلت إزالة التثبيت (يلزم إذن المسؤول)",
   "loadPluginListFailed": "فشل تحميل قائمة الإضافات",
   "enabledToast": "ممكّن",

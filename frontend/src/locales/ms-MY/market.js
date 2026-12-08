@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Dipasang — aktifkan di bawah \"Dipasang\"",
   "installFailedNeedAdmin": "Pemasangan gagal (memerlukan kebenaran pentadbir)",
   "uninstalledToast": "Dinyahpasang",
+  "confirmUninstallPluginTitle": "Nyahpasang plugin?",
+  "confirmUninstallPluginContent": "{name} akan dibuang, bersama kemahiran yang ditambahkannya. Data yang disimpannya pada komputer ini dikekalkan dan kembali jika anda memasangnya semula.",
   "uninstallFailedNeedAdmin": "Nyahpasang gagal (memerlukan kebenaran pentadbir)",
   "loadPluginListFailed": "Gagal memuatkan senarai plugin",
   "enabledToast": "Diaktifkan",

@@ -142,6 +142,8 @@ export default {
   installedEnableHint: '已安装，请在“已安装”中启用',
   installFailedNeedAdmin: '安装失败（需要管理员权限）',
   uninstalledToast: '已卸载',
+  confirmUninstallPluginTitle: "卸载插件？",
+  confirmUninstallPluginContent: "将移除“{name}”及其附带的技能。它在本机保存的数据会保留，重新安装后可继续使用。",
   uninstallFailedNeedAdmin: '卸载失败（需要管理员权限）',
   loadPluginListFailed: '加载插件列表失败',
   enabledToast: '已启用',

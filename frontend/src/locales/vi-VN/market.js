@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Đã cài đặt — hãy bật trong mục \"Đã cài đặt\"",
   "installFailedNeedAdmin": "Cài đặt thất bại (cần quyền quản trị viên)",
   "uninstalledToast": "Đã gỡ cài đặt",
+  "confirmUninstallPluginTitle": "Gỡ cài đặt plugin?",
+  "confirmUninstallPluginContent": "{name} sẽ bị gỡ bỏ, cùng các kỹ năng đi kèm. Dữ liệu đã lưu trên máy tính này được giữ lại và sẽ có lại khi bạn cài đặt lại.",
   "uninstallFailedNeedAdmin": "Gỡ cài đặt thất bại (cần quyền quản trị viên)",
   "loadPluginListFailed": "Không thể tải danh sách tiện ích",
   "enabledToast": "Đã bật",

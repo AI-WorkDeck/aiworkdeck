@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "इंस्टॉल हो चुका है — इसे \"Installed\" के अंतर्गत सक्रिय करें",
   "installFailedNeedAdmin": "इंस्टॉल विफल (व्यवस्थापक अनुमति आवश्यक)",
   "uninstalledToast": "अनइंस्टॉल किया गया",
+  "confirmUninstallPluginTitle": "प्लगइन अनइंस्टॉल करें?",
+  "confirmUninstallPluginContent": "{name} और इसके साथ जुड़ी स्किल हटा दी जाएँगी। इसने इस कंप्यूटर पर जो डेटा सहेजा है वह बना रहेगा और दोबारा इंस्टॉल करने पर वापस मिल जाएगा।",
   "uninstallFailedNeedAdmin": "अनइंस्टॉल विफल (व्यवस्थापक अनुमति आवश्यक)",
   "loadPluginListFailed": "प्लगइन सूची लोड करने में विफल",
   "enabledToast": "चालू",

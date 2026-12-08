@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Terinstal — aktifkan di bagian \"Terinstal\"",
   "installFailedNeedAdmin": "Instalasi gagal (memerlukan izin administrator)",
   "uninstalledToast": "Telah dihapus",
+  "confirmUninstallPluginTitle": "Copot pemasangan plugin?",
+  "confirmUninstallPluginContent": "{name} akan dihapus, beserta skill yang ditambahkannya. Data yang disimpannya di komputer ini tetap ada dan kembali jika Anda memasangnya lagi.",
   "uninstallFailedNeedAdmin": "Penghapusan gagal (memerlukan izin administrator)",
   "loadPluginListFailed": "Gagal memuat daftar plugin",
   "enabledToast": "Aktif",

@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Installiert — aktivieren Sie es unter \"Installiert\"",
   "installFailedNeedAdmin": "Installation fehlgeschlagen (Administratorberechtigung erforderlich)",
   "uninstalledToast": "Deinstalliert",
+  "confirmUninstallPluginTitle": "Plugin deinstallieren?",
+  "confirmUninstallPluginContent": "{name} wird entfernt, zusammen mit den Skills, die es mitbringt. Daten, die es auf diesem Rechner gespeichert hat, bleiben erhalten und stehen nach einer Neuinstallation wieder zur Verfügung.",
   "uninstallFailedNeedAdmin": "Deinstallation fehlgeschlagen (Administratorberechtigung erforderlich)",
   "loadPluginListFailed": "Plugin-Liste konnte nicht geladen werden",
   "enabledToast": "Aktiviert",
