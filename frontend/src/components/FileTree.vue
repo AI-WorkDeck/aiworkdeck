@@ -66,7 +66,7 @@
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
-            <text class="awd-dialog-title">{{ $t('fileTree.selectFolder') }}</text>
+            <text class="awd-dialog-title">{{ folderSelectorTitle }}</text>
             <view class="new-folder-btn" @tap="handleSelectorCreateFolder">
               <text class="btn-plus">+</text>
               <text>{{ $t('fileTree.newFolder') }}</text>
@@ -1138,6 +1138,13 @@ export default {
 
   },
   computed: {
+    // 复制与移动共用「选择文件夹」弹窗：标题写明是哪个动作、几项（巡检 1202-2130）
+    folderSelectorTitle() {
+      const action = this.pendingBatchAction
+      if (action !== 'copy' && action !== 'move') return this.$t('fileTree.selectFolder')
+      const count = (this.contextActionIds || this.normalizedCheckedIds()).length
+      return this.$t(action === 'copy' ? 'fileTree.copyToTitle' : 'fileTree.moveToTitle', { count })
+    },
     // 在访达 / 资源管理器中显示：按平台切文案（Windows 叫资源管理器）
     revealInFolderKey() {
       return revealInFolderKey()

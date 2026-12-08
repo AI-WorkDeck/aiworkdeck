@@ -52,6 +52,8 @@ export default {
   "addTag": "Thêm thẻ",
   "done": "Xong",
   "selectFolder": "Chọn thư mục",
+  "copyToTitle": "Sao chép đến… (đã chọn {count})",
+  "moveToTitle": "Di chuyển đến… (đã chọn {count})",
   "noOtherFolders": "Không có thư mục nào khác",
   "compareDocuments": "So sánh tài liệu",
   "transcribe": "Chuyển giọng nói thành văn bản",

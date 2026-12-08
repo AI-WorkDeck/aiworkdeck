@@ -52,6 +52,8 @@ export default {
   "addTag": "إضافة وسم",
   "done": "تم",
   "selectFolder": "تحديد المجلد",
+  "copyToTitle": "نسخ إلى… ({count} محدد)",
+  "moveToTitle": "نقل إلى… ({count} محدد)",
   "noOtherFolders": "لا توجد مجلدات أخرى",
   "compareDocuments": "مقارنة المستندات",
   "transcribe": "تحويل الكلام إلى نص",

@@ -52,6 +52,8 @@ export default {
   "addTag": "Προσθήκη ετικέτας",
   "done": "Ολοκληρώθηκε",
   "selectFolder": "Επιλογή φακέλου",
+  "copyToTitle": "Αντιγραφή σε… ({count} επιλεγμένα)",
+  "moveToTitle": "Μετακίνηση σε… ({count} επιλεγμένα)",
   "noOtherFolders": "Δεν υπάρχουν άλλοι φάκελοι",
   "compareDocuments": "Σύγκριση εγγράφων",
   "transcribe": "Μεταγραφή ομιλίας",

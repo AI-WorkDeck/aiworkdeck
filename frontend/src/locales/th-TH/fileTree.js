@@ -52,6 +52,8 @@ export default {
   "addTag": "เพิ่มแท็ก",
   "done": "เสร็จสิ้น",
   "selectFolder": "เลือกโฟลเดอร์",
+  "copyToTitle": "คัดลอกไปที่… (เลือก {count} รายการ)",
+  "moveToTitle": "ย้ายไปที่… (เลือก {count} รายการ)",
   "noOtherFolders": "ไม่มีโฟลเดอร์อื่น",
   "compareDocuments": "เปรียบเทียบเอกสาร",
   "transcribe": "ถอดเสียงพูดเป็นข้อความ",

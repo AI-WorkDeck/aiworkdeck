@@ -58,6 +58,8 @@ export default {
   done: 'Done',
   // Folder selector
   selectFolder: 'Select Folder',
+  copyToTitle: 'Copy to… ({count} selected)',
+  moveToTitle: 'Move to… ({count} selected)',
   noOtherFolders: 'No other folders',
   // Context menu
   compareDocuments: 'Compare Documents',

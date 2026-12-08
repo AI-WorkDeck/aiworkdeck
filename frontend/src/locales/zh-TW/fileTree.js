@@ -52,6 +52,8 @@ export default {
   "addTag": "新增標籤",
   "done": "完成",
   "selectFolder": "選擇資料夾",
+  "copyToTitle": "複製到…（已選 {count} 項）",
+  "moveToTitle": "移動到…（已選 {count} 項）",
   "noOtherFolders": "暫無其他資料夾",
   "compareDocuments": "對比文件",
   "transcribe": "語音轉文字",

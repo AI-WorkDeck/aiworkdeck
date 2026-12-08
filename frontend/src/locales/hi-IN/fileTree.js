@@ -52,6 +52,8 @@ export default {
   "addTag": "टैग जोड़ें",
   "done": "पूर्ण",
   "selectFolder": "फ़ोल्डर चुनें",
+  "copyToTitle": "यहाँ कॉपी करें… ({count} चयनित)",
+  "moveToTitle": "यहाँ ले जाएँ… ({count} चयनित)",
   "noOtherFolders": "कोई अन्य फ़ोल्डर नहीं",
   "compareDocuments": "दस्तावेज़ों की तुलना करें",
   "transcribe": "भाषण ट्रांसक्राइब करें",

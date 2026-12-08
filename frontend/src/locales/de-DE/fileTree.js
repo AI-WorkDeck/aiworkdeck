@@ -52,6 +52,8 @@ export default {
   "addTag": "Tag hinzufügen",
   "done": "Fertig",
   "selectFolder": "Ordner auswählen",
+  "copyToTitle": "Kopieren nach… ({count} ausgewählt)",
+  "moveToTitle": "Verschieben nach… ({count} ausgewählt)",
   "noOtherFolders": "Keine weiteren Ordner",
   "compareDocuments": "Dokumente vergleichen",
   "transcribe": "Sprache transkribieren",

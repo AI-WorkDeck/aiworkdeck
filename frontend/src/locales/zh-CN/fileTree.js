@@ -58,6 +58,8 @@ export default {
   done: '完成',
   // 文件夹选择器
   selectFolder: '选择文件夹',
+  copyToTitle: '复制到…（已选 {count} 项）',
+  moveToTitle: '移动到…（已选 {count} 项）',
   noOtherFolders: '暂无其他文件夹',
   // 右键菜单
   compareDocuments: '对比文档',

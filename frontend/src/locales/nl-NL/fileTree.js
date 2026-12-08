@@ -52,6 +52,8 @@ export default {
   "addTag": "Label toevoegen",
   "done": "Gereed",
   "selectFolder": "Map selecteren",
+  "copyToTitle": "Kopiëren naar… ({count} geselecteerd)",
+  "moveToTitle": "Verplaatsen naar… ({count} geselecteerd)",
   "noOtherFolders": "Geen andere mappen",
   "compareDocuments": "Documenten vergelijken",
   "transcribe": "Spraak transcriberen",

@@ -52,6 +52,8 @@ export default {
   "addTag": "タグを追加",
   "done": "完了",
   "selectFolder": "フォルダーを選択",
+  "copyToTitle": "コピー先…（{count} 件選択中）",
+  "moveToTitle": "移動先…（{count} 件選択中）",
   "noOtherFolders": "他のフォルダーはありません",
   "compareDocuments": "ドキュメントを比較",
   "transcribe": "音声を文字起こし",

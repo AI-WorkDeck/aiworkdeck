@@ -52,6 +52,8 @@ export default {
   "addTag": "Добавить тег",
   "done": "Готово",
   "selectFolder": "Выбрать папку",
+  "copyToTitle": "Копировать в… (выбрано: {count})",
+  "moveToTitle": "Переместить в… (выбрано: {count})",
   "noOtherFolders": "Других папок нет",
   "compareDocuments": "Сравнить документы",
   "transcribe": "Транскрибировать речь",

@@ -52,6 +52,8 @@ export default {
   "addTag": "Aggiungi etichetta",
   "done": "Fatto",
   "selectFolder": "Seleziona cartella",
+  "copyToTitle": "Copia in… ({count} selezionati)",
+  "moveToTitle": "Sposta in… ({count} selezionati)",
   "noOtherFolders": "Nessun'altra cartella",
   "compareDocuments": "Confronta documenti",
   "transcribe": "Trascrivi voce",

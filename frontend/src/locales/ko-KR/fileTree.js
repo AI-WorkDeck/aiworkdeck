@@ -52,6 +52,8 @@ export default {
   "addTag": "태그 추가",
   "done": "완료",
   "selectFolder": "폴더 선택",
+  "copyToTitle": "복사할 위치… ({count}개 선택됨)",
+  "moveToTitle": "이동할 위치… ({count}개 선택됨)",
   "noOtherFolders": "다른 폴더 없음",
   "compareDocuments": "문서 비교",
   "transcribe": "음성 전사",

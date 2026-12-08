@@ -52,6 +52,8 @@ export default {
   "addTag": "Adicionar tag",
   "done": "Concluído",
   "selectFolder": "Selecionar pasta",
+  "copyToTitle": "Copiar para… ({count} selecionados)",
+  "moveToTitle": "Mover para… ({count} selecionados)",
   "noOtherFolders": "Nenhuma outra pasta",
   "compareDocuments": "Comparar documentos",
   "transcribe": "Transcrever fala",

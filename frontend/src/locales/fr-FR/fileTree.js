@@ -52,6 +52,8 @@ export default {
   "addTag": "Ajouter une étiquette",
   "done": "Terminé",
   "selectFolder": "Sélectionner un dossier",
+  "copyToTitle": "Copier vers… ({count} sélectionné(s))",
+  "moveToTitle": "Déplacer vers… ({count} sélectionné(s))",
   "noOtherFolders": "Aucun autre dossier",
   "compareDocuments": "Comparer des documents",
   "transcribe": "Transcrire la voix",

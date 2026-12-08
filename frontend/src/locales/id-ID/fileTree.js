@@ -52,6 +52,8 @@ export default {
   "addTag": "Tambah Tag",
   "done": "Selesai",
   "selectFolder": "Pilih Folder",
+  "copyToTitle": "Salin ke… ({count} dipilih)",
+  "moveToTitle": "Pindahkan ke… ({count} dipilih)",
   "noOtherFolders": "Tidak ada folder lain",
   "compareDocuments": "Bandingkan Dokumen",
   "transcribe": "Transkripsi ucapan",

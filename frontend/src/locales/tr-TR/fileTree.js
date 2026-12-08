@@ -52,6 +52,8 @@ export default {
   "addTag": "Etiket Ekle",
   "done": "Bitti",
   "selectFolder": "Klasör Seç",
+  "copyToTitle": "Şuraya kopyala… ({count} seçili)",
+  "moveToTitle": "Şuraya taşı… ({count} seçili)",
   "noOtherFolders": "Başka klasör yok",
   "compareDocuments": "Belgeleri Karşılaştır",
   "transcribe": "Konuşmayı yazıya dök",
