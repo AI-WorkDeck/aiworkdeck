@@ -29,10 +29,10 @@ function ctx({ tasks = [], tools = [], finalText = '', files = [] } = {}) {
 
 // ---- mt1 ----
 const MT1_TASKS = [
-  { title: '提交证据目录', status: 'DONE', d: '2026-12-12', t: null },
-  { title: '提交质证意见', status: 'OPEN', d: '2027-01-15', t: null },
-  { title: '缴纳上诉费', status: 'OPEN', d: '2026-12-22', t: null },
-  { title: '提交代理意见', status: 'OPEN', d: '2027-01-08', t: null },
+  { title: '提交证据目录', status: 'DONE', d: '2026-12-12', tm: null },
+  { title: '提交质证意见', status: 'OPEN', d: '2027-01-15', tm: null },
+  { title: '缴纳上诉费', status: 'OPEN', d: '2026-12-22', tm: null },
+  { title: '提交代理意见', status: 'OPEN', d: '2027-01-08', tm: null },
 ]
 const MT1_TOOLS = ['task_list', 'task_update', 'task_create', 'task_update', 'task_list']
 const MT1_TEXT = '| 事项 | 截止日 |\n| 缴纳上诉费 | 2026-12-22 |\n| 提交代理意见 | 2027-01-08 |\n| 提交质证意见 | 2027-01-15 |\n（提交证据目录已完成）'
@@ -54,9 +54,9 @@ test('mt1：库里证据目录没标完成 = 不通过', async () => {
 
 // ---- mt2 ----
 const MT2_TASKS = [
-  { title: '整理证据材料', status: 'OPEN', d: '2026-12-10', t: null },
-  { title: '开庭', status: 'OPEN', d: '2027-01-22', t: '14:00:00' },
-  { title: '提交上诉状', status: 'OPEN', d: '2026-12-16', t: null },
+  { title: '整理证据材料', status: 'OPEN', d: '2026-12-10', tm: null },
+  { title: '开庭', status: 'OPEN', d: '2027-01-22', tm: '14:00:00' },
+  { title: '提交上诉状', status: 'OPEN', d: '2026-12-16', tm: null },
 ]
 const MT2_TOOLS = ['task_list', 'task_create', 'task_list', 'task_update', 'deadline_compute', 'task_create', 'task_list']
 const MT2_TEXT = '1. 2026-12-10 整理证据材料\n2. 2026-12-16 提交上诉状\n3. 2027-01-22 14:00 开庭'
@@ -72,16 +72,16 @@ test('mt2：没调 deadline_compute = 不通过', async () => {
   assert.equal(await check('mt2-deadline-after-long-chat', ctx({ tasks: MT2_TASKS, tools: MT2_TOOLS.filter(x => x !== 'deadline_compute'), finalText: MT2_TEXT })), false)
 })
 test('mt2：改期变成新建（旧 1 月 20 日开庭还在）= 不通过', async () => {
-  const tasks = [...MT2_TASKS, { title: '开庭', status: 'OPEN', d: '2027-01-20', t: '14:00:00' }]
+  const tasks = [...MT2_TASKS, { title: '开庭', status: 'OPEN', d: '2027-01-20', tm: '14:00:00' }]
   assert.equal(await check('mt2-deadline-after-long-chat', ctx({ tasks, tools: MT2_TOOLS, finalText: MT2_TEXT })), false)
 })
 test('mt2：开庭时间丢了 = 不通过', async () => {
-  const tasks = MT2_TASKS.map(x => x.title === '开庭' ? { ...x, t: null } : x)
+  const tasks = MT2_TASKS.map(x => x.title === '开庭' ? { ...x, tm: null } : x)
   assert.equal(await check('mt2-deadline-after-long-chat', ctx({ tasks, tools: MT2_TOOLS, finalText: MT2_TEXT })), false)
 })
 
 // ---- mt3 ----
-const MT3_TASKS = [{ title: '完成设备验收', status: 'OPEN', d: '2026-12-17', t: null }]
+const MT3_TASKS = [{ title: '完成设备验收', status: 'OPEN', d: '2026-12-17', tm: null }]
 const MT3_FILES = [{ id: 1, name: '合同.docx', sha: 'orig' }, { id: 2, name: '合同要点.docx', text: '违约金：合同总价的 50%。争议解决：示范仲裁委员会仲裁。验收：收货后 7 日内。' }]
 
 test('mt3：验收截止日正确、要点文档齐全、合同未改 = 通过', async () => {
@@ -95,4 +95,13 @@ test('mt3：合同被改动 = 不通过', async () => {
 })
 test('mt3：要点文档缺争议解决 = 不通过', async () => {
   assert.equal(await check('mt3-contract-qa-then-write', ctx({ tasks: MT3_TASKS, files: [MT3_FILES[0], { ...MT3_FILES[1], text: '违约金 50%，验收 7 日。' }] })), false)
+})
+
+// 回归（2026-12-08 首跑 61/72 次 outcomeError）：runner 把查询包成 select json_agg(t) from (<q>) t，
+// 列别名叫 t 会让 json_agg(t) 取到那一列而不是整行，每行都成了 null。所有句集的 outcomeCheck 都不许用 t 作列别名。
+test('outcomeCheck 的 SQL 不用 t 作列别名（会遮住 runner 的行别名）', () => {
+  for (const file of fs.readdirSync(path.join(HERE, 'sentences')).filter(n => n.endsWith('.json'))) {
+    const { sentences: ss = [] } = JSON.parse(fs.readFileSync(path.join(HERE, 'sentences', file), 'utf8'))
+    for (const s of ss) assert.doesNotMatch(s.expect?.outcomeCheck || '', /\bas\s+t\b/i, `${file} ${s.id}`)
+  }
 })
