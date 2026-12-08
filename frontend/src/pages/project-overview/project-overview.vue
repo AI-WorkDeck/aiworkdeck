@@ -321,6 +321,7 @@
              有无项目两态都渲染，也不按 isClientView 收。 -->
         <AccountEntry
           :logged-in="accountSignedIn"
+          :pending="accountEntryPending"
           :display-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
           :avatar-url="(currentUser && currentUser.avatarUrl) || ''"
           :wallet-visible="walletChipVisible"
@@ -3028,6 +3029,8 @@ export default {
       // 账户连接状态（商业化 PR-B）：已连接时不再显示任何 chip（「已连接账户」标注已删，dev-board#221），
       // 仍用于压掉「试用版」chip
       accountConnected: false,
+      // 账户状态至少成功读到过一次（壳先行启动时后端未就绪前为 false，顶栏账户入口显示中性占位，QA N17）
+      accountStateKnown: false,
       // 宽限预警（2026-08 官方版必须账户登录）：'legacyTrial' | 'offlineReverify' | ''
       graceKind: '',
       graceDays: 0,
@@ -3763,6 +3766,10 @@ export default {
     accountSignedIn() {
       if (!isDesktopHost()) return true
       return !!this.accountConnected
+    },
+    /** 桌面端还没读到过账户状态：不能显示「登录」（用户多半已登录，只是后端还在启动），也不能先画头像 */
+    accountEntryPending() {
+      return isDesktopHost() && !this.accountStateKnown
     },
     // 账户下拉里的提醒行（原顶栏两枚 chip）：宽限预警优先，其次试用版
     accountNoticeText() {
@@ -5318,6 +5325,7 @@ export default {
         this.licenseMode = (status && status.mode) || ''
         // 只有账户状态决定是否已登录，不能用尚在宽限期的授权票据代替。
         this.accountConnected = !!account?.connected
+        this.accountStateKnown = true
         if (this.accountConnected) this.checkCrossBorderConsentOnce()
         // 宽限预警：后端只在真的需要提醒时才下发这两个字段（存量试用倒计时 /
         // 账户离线复验剩 ≤7 天），不需要提醒时形状与过去一模一样。
@@ -5325,6 +5333,9 @@ export default {
         this.graceDays = Number((status && status.daysRemaining) || 0)
       } catch (e) {
         // 网络故障不等于登录失效；保留最后一次确认的状态。
+        // 一次都没读到过（壳先行时请求被扣到后端就绪后才发，这里失败说明后端起来了却读不到）：
+        // 不再停在占位，回到原来的未登录入口，用户至少能登录 / 进设置。
+        if (requestId === this._accountStateRequest) this.accountStateKnown = true
       }
     },
     // Credits 余额 chip 数据（dev-board#187）。轻端点（后端 TTL 缓存），随 onShow /

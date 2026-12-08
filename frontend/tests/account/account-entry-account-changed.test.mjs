@@ -276,3 +276,26 @@ test('confirmed expiry hides a cached avatar, survives stale props, and resets o
   assert.equal(vm.signedIn, true)
   assert.equal(vm.authExpired, false)
 })
+
+// QA N17 (S2a shell-first launch): until the host has read the account status once, the top bar showed 「登录」
+// to a signed-in user for ~5 s. pending renders one inert placeholder: no sign-in button, no avatar, no settings.
+test('pending: neither 「登录」 nor an avatar, one inert placeholder', async () => {
+  installBus()
+  for (const loggedIn of [false, true]) {
+    const html = await renderHtml({ loggedIn, pending: true }, null)
+    assert.doesNotMatch(html, /welcome\.signIn/, 'no sign-in label while pending')
+    assert.doesNotMatch(html, /header-login-btn|signed-out-settings|signed-out-messages/)
+    assert.match(html, /avatar-btn is-pending/)
+    assert.match(html, /aria-busy="true"/)
+  }
+  const after = await renderHtml({ loggedIn: false, pending: false }, null)
+  assert.match(after, /header-login-btn/, 'once known and signed out: the sign-in button as before')
+})
+
+test('host: pending until the first account-status read, and a failed read ends it too', () => {
+  const host = read('pages/project-overview/project-overview.vue')
+  assert.match(host, /:pending="accountEntryPending"/)
+  assert.match(host, /accountEntryPending\(\) \{\s*return isDesktopHost\(\) && !this\.accountStateKnown/)
+  const load = host.slice(host.indexOf('async loadLicenseMode()'), host.indexOf('async loadLicenseMode()') + 2400)
+  assert.equal((load.match(/this\.accountStateKnown = true/g) || []).length, 2, 'set on success and on a failed read')
+})
