@@ -2808,6 +2808,7 @@ import { HOST_REVIEWS_KEY, reviewsEntryMethods } from './reviewsEntry.js'
 import { loadSidebarCollapsed, saveSidebarCollapsed } from './sidebarCollapse.js'
 import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
+import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
@@ -9179,7 +9180,13 @@ export default {
 
     buildExportFolderTree(allFiles) {
       if (!Array.isArray(allFiles) || !allFiles.length) return []
-      const folders = allFiles.filter(f => f && f.isFolder)
+      // 系统文件夹（暂存区等）和它底下的一切不给选：文件树里也是隐藏的（patrol 1202-1550）
+      const hidden = new Set(allFiles.filter(f => f && f.isFolder && HIDDEN_SYSTEM_FOLDER_NAMES.has(f.name)).map(f => f.id))
+      for (let grew = hidden.size > 0; grew;) {
+        grew = false
+        for (const f of allFiles) if (f && f.isFolder && !hidden.has(f.id) && hidden.has(f.parentId)) { hidden.add(f.id); grew = true }
+      }
+      const folders = allFiles.filter(f => f && f.isFolder && !hidden.has(f.id))
       if (!folders.length) return []
 
       const map = new Map()

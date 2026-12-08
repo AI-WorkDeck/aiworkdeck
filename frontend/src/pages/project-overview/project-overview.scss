@@ -3465,6 +3465,9 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .form-dialog-header {
+  /* <text> 在 H5 是行内元素：不竖排的话标题与副标题挤成一行（「Export to WordChoose a location…」，patrol 1202-1550） */
+  display: flex;
+  flex-direction: column;
   padding: 32rpx 40rpx 16rpx;
   border-bottom: 1rpx solid var(--awd-border);
 }
