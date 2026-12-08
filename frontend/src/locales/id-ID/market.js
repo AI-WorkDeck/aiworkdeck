@@ -152,7 +152,7 @@ export default {
   "buyHint": "Ini adalah item berbayar. Pembelian diselesaikan di situs web resmi; setelah membayar, kembali ke halaman ini dan klik \"Sudah Dibeli, Segarkan\" untuk menginstal.",
   "whenToUse": "Kapan Digunakan",
   "scenarioLead": "Ucapkan sesuatu seperti ini dalam percakapan, dan itu akan mengambil alih secara otomatis:",
-  "scenarioNote": "Anda juga dapat memilihnya secara manual di kotak masukan dengan @; aktivasi dapat disesuaikan di halaman ini kapan saja.",
+  "scenarioNote": "Anda juga dapat memilihnya secara manual di kotak masukan dengan {'@'}; aktivasi dapat disesuaikan di halaman ini kapan saja.",
   "declaredCapability": "Kemampuan yang Dideklarasikan",
   "providesTools": "Menyediakan {count} alat",
   "pluginPermissionNote": "Plugin web menggunakan antarmuka host yang diotorisasi; plugin dengan kode backend juga dapat mengakses sumber daya lokal. Plugin bawaan, yang dikembangkan secara lokal, dan daring memiliki sumber yang berbeda. Periksa sumber yang ditampilkan di sini.",

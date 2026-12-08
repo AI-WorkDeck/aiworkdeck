@@ -177,7 +177,7 @@ export default {
 
   whenToUse: 'When to Use',
   scenarioLead: 'Say something like this in conversation, and it takes over automatically:',
-  scenarioNote: 'You can also select it manually in the input box with @; activation can be adjusted on this page anytime.',
+  scenarioNote: 'You can also select it manually in the input box with {\'@\'}; activation can be adjusted on this page anytime.',
   declaredCapability: 'Declared Capabilities',
   providesTools: 'Provides {count} tools',
   pluginPermissionNote: "Web plugins use authorized host interfaces; plugins with backend code can also access local resources. Bundled, locally developed and online plugins have different sources. Check the source shown here.",
