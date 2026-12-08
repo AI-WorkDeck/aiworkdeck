@@ -513,11 +513,19 @@ stash 误 pop 之类）之后，5174 上的页面可能变成**整页无样式**
 
 - **`@ActiveProfiles("desktop")` 的 `@SpringBootTest` 必须同时把 `spring.datasource.url` 覆盖成
   `jdbc:h2:mem:`**（写法照 IdorAuthIntegrationTest / DesktopContextSmokeTest）：desktop profile
-  的默认数据源是 `~/.aiworkdeck/local` 文件库且带 `AUTO_SERVER=TRUE`，开发机上测试会直接附着到
-  **正在运行的桌面应用的真实数据库**读写。ChangeSignalWiringTest 曾漏掉这条——它在幽灵项目 7 里
+  的默认数据源是 `~/.aiworkdeck/local` 文件库。原来带 `AUTO_SERVER=TRUE` 时，开发机上测试会直接附着到
+  **正在运行的桌面应用的真实数据库**读写；S2b（dev-board#2075）起改为 `AUTO_SERVER=FALSE`，
+  第二个 JVM 会因文件锁启动失败，但仍不得指向真实库。ChangeSignalWiringTest 曾漏掉这条——它在幽灵项目 7 里
   建「新建文件夹*」再 permDelete，运行中途崩一次就永久残留垃圾行，此后同名检查让本机所有运行
   deterministically 红，还查不出所以然（2026-08-20 实测，dev-board#57）。同病残留的清理配方：
-  H2 Shell 带同一 URL（AUTO_SERVER 允许附着活库）先只读核对 name/created_at/user_id 再删。
+  先退出桌面应用，再用 H2 Shell 带同一 URL 只读核对 name/created_at/user_id 再删（AUTO_SERVER=FALSE
+  后不能再附着活库）。
+- **桌面 H2 不开 AUTO_SERVER（S2b，dev-board#2075，安全 + 冷启动）**：TRUE 会在所有网卡上开 H2 TCP 端口
+  （sa、空密码），异常退出后还要等 `local.lock.db` 老化约 2.5–3.5 s。现在只靠 `local.mv.db` 的系统文件锁，
+  `DesktopDatabaseLockGuard`（Spring 环境就绪、任何连接池之前）处理占用：记录在 `local.backend`
+  的本应用后端且其桌面壳已死 → SIGTERM 优雅退出；其他占用者等 15 s 后明确报错。绝不退回 TRUE。
+  探测锁只能在本 JVM 打开库之前做：POSIX 下关闭同文件的任一 channel 会释放本进程在该文件上的全部锁。
+  H2 提交由后台写线程约 0.5–1 s 落盘，kill -9 会丢最近约 1 s 的已提交数据（与 AUTO_SERVER 无关）。
 - CI 签名→冒烟→打包顺序不可乱（PR#176）。
 - **Windows 上 node:test 的 teardown 删「被本进程 HTTP 服务读流碰过的」临时目录，必须用异步
   `fs.promises.rm(dir, {recursive, force, maxRetries, retryDelay})`，不能用 rmSync**（PR#436，
