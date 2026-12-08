@@ -268,6 +268,12 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
 
 ## 已知地雷
 
+- **上游管线按「会读文件的 agent」写，AWD 模型读不到管线临时目录**（QA N19，dev-board#2114）：`scope`（style 末尾自动跑）
+  只打印「读 scope.txt 逐句判定」，句子写在临时目录的 scope.txt 里。国内 DeepSeek 第一轮确认后就去找 scope.txt、
+  自己重编句号，图出不来（0.94 前就有）。`LitigationTimelineTools.inlineScopeSentences` 把 scope.txt 的「[i] 句子」
+  嵌进阶段返回、删掉指向文件的行。上游再新增「读某某文件」的打印时，同样要在 Java 层把内容嵌进返回。
+  另：每个阶段都问用户、每次回答是新回合，`litigation_timeline_start/_step` 的结果靠
+  `HistoryReplayShape.PIPELINE_RESULT_TOOLS` 在历史回放里保留（它们不是只读工具，#2036 的只读引用不覆盖）。
 - **出图引擎目录的解析链最前面多了一档「能力槽」**（v2.10 §15，dev-board#497）：
   `LitigationVisualService.resolveLitvizDir(includePack)` 现在先问
   `CapabilitySlotRegistry.resolve("litigation.diagram", includePack)`——用户在设置页
