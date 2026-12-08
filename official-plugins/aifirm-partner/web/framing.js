@@ -56,6 +56,8 @@
       $('fr-detail').replaceChildren(h('div', { class: 'awd-empty' }, h('p', { class: 'awd-empty-desc' }, t('select'))))
       return
     }
+    // Nothing chosen yet: open the first call, so the detail pane is never an empty box (#2069 screening).
+    if (!F.selected || !F.list.some((m) => m.id === F.selected)) F.selected = F.list[0].id // refresh() then opens it
     const badge = { requested: 'awd-badge-danger', scheduled: 'awd-badge-accent', planned: 'awd-badge-success' }
     el.replaceChildren(...F.list.map((m) => {
       const c = m.consult, st = stage(c)
@@ -225,7 +227,7 @@
       aiText(preview, memo.value)
       plan.hidden = !memo.value.trim()
       const chosen = new Set((fw && fw.documents) || [])
-      docs.replaceChildren(...(F.catalog || []).map((x) => h('label', { class: 'doc' }, h('input', { type: 'checkbox', value: x.id, checked: chosen.has(x.id) }), h('span', {}, D.E.pick(x.title)))))
+      docs.replaceChildren(...(F.catalog || []).map((x) => h('label', { class: 'fr-doc' }, h('input', { type: 'checkbox', value: x.id, checked: chosen.has(x.id) }), h('span', {}, D.E.pick(x.title)))))
     }
     const plan = h('div', { class: 'section' })
     const saved = c.framework ? { memo: c.framework.memo, documents: c.framework.documents.map((d) => d.id || d) } : null

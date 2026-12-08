@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "O cliente ainda não aprovou todas as alterações.",
   "panel.m.err.draftChanged": "A minuta mudou depois do compartilhamento. Compartilhe as alterações novamente.",
   "panel.m.event.proposal": "Alterações compartilhadas com o cliente",
-  "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado"
+  "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado",
+  "panel.m.sugg.modTitle": "Título que o cliente vê",
+  "panel.m.sugg.modWhy": "Motivo que o cliente vê"
 }

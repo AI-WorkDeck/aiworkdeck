@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Клиент ещё не одобрил все изменения.",
   "panel.m.err.draftChanged": "Проект изменился после отправки. Отправьте изменения повторно.",
   "panel.m.event.proposal": "Изменения отправлены клиенту",
-  "panel.m.action.applySign": "Применить изменения · Отметить как проверенное"
+  "panel.m.action.applySign": "Применить изменения · Отметить как проверенное",
+  "panel.m.sugg.modTitle": "Заголовок для клиента",
+  "panel.m.sugg.modWhy": "Причина для клиента"
 }

@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Klien belum menyetujui semua perubahan.",
   "panel.m.err.draftChanged": "Draf berubah setelah perubahan dibagikan. Bagikan ulang.",
   "panel.m.event.proposal": "Perubahan dibagikan ke klien",
-  "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau"
+  "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau",
+  "panel.m.sugg.modTitle": "Judul yang dilihat klien",
+  "panel.m.sugg.modWhy": "Alasan yang dilihat klien"
 }

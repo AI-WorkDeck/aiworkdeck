@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "クライアントはまだすべての変更を承認していません。",
   "panel.m.err.draftChanged": "共有後に草案が変わりました。再度共有してください。",
   "panel.m.event.proposal": "変更をクライアントと共有しました",
-  "panel.m.action.applySign": "変更を反映 · レビュー済みにする"
+  "panel.m.action.applySign": "変更を反映 · レビュー済みにする",
+  "panel.m.sugg.modTitle": "クライアントに表示するタイトル",
+  "panel.m.sugg.modWhy": "クライアントに表示する理由"
 }

@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "The client has not approved every change yet.",
   "panel.m.err.draftChanged": "The draft changed after you shared the changes. Share them again.",
   "panel.m.event.proposal": "Changes shared with the client",
-  "panel.m.action.applySign": "Apply changes · Mark reviewed"
+  "panel.m.action.applySign": "Apply changes · Mark reviewed",
+  "panel.m.sugg.modTitle": "Title the client sees",
+  "panel.m.sugg.modWhy": "Why, as the client reads it"
 }

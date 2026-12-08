@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Le client n'a pas encore approuvé toutes les modifications.",
   "panel.m.err.draftChanged": "Le projet a changé après le partage. Partagez à nouveau les modifications.",
   "panel.m.event.proposal": "Modifications partagées avec le client",
-  "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu"
+  "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu",
+  "panel.m.sugg.modTitle": "Titre affiché au client",
+  "panel.m.sugg.modWhy": "Motif affiché au client"
 }

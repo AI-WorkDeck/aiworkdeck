@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Il cliente non ha ancora approvato tutte le modifiche.",
   "panel.m.err.draftChanged": "La bozza è cambiata dopo la condivisione. Condividi di nuovo le modifiche.",
   "panel.m.event.proposal": "Modifiche condivise con il cliente",
-  "panel.m.action.applySign": "Applica le modifiche · Segna come rivisto"
+  "panel.m.action.applySign": "Applica le modifiche · Segna come rivisto",
+  "panel.m.sugg.modTitle": "Titolo visto dal cliente",
+  "panel.m.sugg.modWhy": "Motivo visto dal cliente"
 }

@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "क्लाइंट ने अभी सभी बदलाव स्वीकृत नहीं किए हैं।",
   "panel.m.err.draftChanged": "साझा करने के बाद ड्राफ़्ट बदल गया। बदलाव फिर से साझा करें।",
   "panel.m.event.proposal": "क्लाइंट के साथ बदलाव साझा किए गए",
-  "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें"
+  "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें",
+  "panel.m.sugg.modTitle": "क्लाइंट को दिखने वाला शीर्षक",
+  "panel.m.sugg.modWhy": "क्लाइंट को दिखने वाला कारण"
 }

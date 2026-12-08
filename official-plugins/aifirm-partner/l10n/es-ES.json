@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "El cliente aún no ha aprobado todos los cambios.",
   "panel.m.err.draftChanged": "El borrador cambió después de compartir los cambios. Vuelva a compartirlos.",
   "panel.m.event.proposal": "Cambios compartidos con el cliente",
-  "panel.m.action.applySign": "Aplicar cambios · Marcar como revisado"
+  "panel.m.action.applySign": "Aplicar cambios · Marcar como revisado",
+  "panel.m.sugg.modTitle": "Título que ve el cliente",
+  "panel.m.sugg.modWhy": "Motivo que ve el cliente"
 }

@@ -215,5 +215,29 @@ test('changes to agree (#2069 B5): share, wait, share again, apply then mark rev
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'approved' })] } }), 'apply')
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'applied', items: [item({ state: 'approved' })] } }), 'sign')
   assert.equal(proposalStep({ deskReview: { status: 'ready', items: { c: { kind: 'check', action: 'keep' } }, decisions: { c: { state: 'accepted' } } } }), 'sign', 'an accepted keep changes nothing')
-  assert.match(js, /const r = await call\('matterReviewApply', \{ id: S\.selected, lawyer: \(await profile\(\)\)\.name \|\| '' \}\)[\s\S]{0,400}await signOff\(\)/, 'apply opens the Mark reviewed dialog')
+  assert.match(js, /const r = await call\('matterReviewApply', \{ id: S\.selected, lawyer: \(await profile\(\)\)\.name \|\| \(lc && lc\.name \? E\.pick\(lc\.name\) : ''\) \|\| '' \}\)[\s\S]{0,700}await signOff\(\)/, 'apply opens the Mark reviewed dialog')
+})
+
+// #2069 B5 screening round: what the client reads follows the lawyer's modification; the desk reads cleanly.
+test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed prefills, titles lead, no empty rows', () => {
+  const m = read('web/matters.js'), fr = read('web/framing.js'), css = read('web/panel.css')
+  // 1. The Modify box carries the title and reason the client sees, prefilled, and sends them with the new words.
+  assert.match(m, /field\(t\('sugg\.modTitle'\), title\), field\(t\('sugg\.modWhy'\), why\)/)
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value \}\)/)
+  assert.match(m, /\{ text, \.\.\.own \}/)
+  assert.match(m, /const titleOf = \(s, dd\) => \(dd && dd\.state === 'modified' && dd\.title\) \|\| said\(s\.title\)/)
+  assert.match(m, /h\('div', \{ class: 'subj' \}, titleOf\(R\.items\[k\], dec\[k\]\)/)
+  assert.match(m, /\[dec\[k\]\.text, dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
+  // 2. After apply the list row reads the new count before the dialog opens.
+  assert.match(m, /S\.list = S\.list\.map\(\(m\) => \(m\.id === S\.selected \? \{ \.\.\.m, versions: r\.n \} : m\)\); renderList\(\); await load\(\) \}\s*\} catch/)
+  // 3. Mark reviewed: saved profile first, else the assigned lawyer's card from the server.
+  for (const [f, k] of [['name', 'name'], ['title', 'title'], ['admission', 'admissions'], ['firm', 'firm']]) assert.match(m, new RegExp(`p\\.${f} \\|\\| card\\('${k}'\\)`))
+  // 6. The change's title is the strong line; its wording is secondary.
+  assert.match(css, /\.changes-agree li > \.subj \{[^}]*font-weight: 600/)
+  assert.match(css, /\.changes-agree li > \.diff, \.changes-agree li > \.ans \{[^}]*--awd-text-2/)
+  // Firm records: no "Matter —" row; framing detail never an empty box; document tiles are not the serif document view.
+  assert.doesNotMatch(m, /k\.intakeNo \? k\.intakeNo \+ .* : '—'/)
+  assert.match(fr, /F\.selected = F\.list\[0\]\.id/)
+  assert.doesNotMatch(fr, /class: 'doc' \}/)
+  assert.match(css, /\.framing \.fr-doc/)
 })

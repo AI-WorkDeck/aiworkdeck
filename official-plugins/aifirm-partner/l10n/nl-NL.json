@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "De cliënt heeft nog niet alle wijzigingen goedgekeurd.",
   "panel.m.err.draftChanged": "Het concept is na het delen veranderd. Deel de wijzigingen opnieuw.",
   "panel.m.event.proposal": "Wijzigingen gedeeld met de cliënt",
-  "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld"
+  "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld",
+  "panel.m.sugg.modTitle": "Titel voor de cliënt",
+  "panel.m.sugg.modWhy": "Reden voor de cliënt"
 }

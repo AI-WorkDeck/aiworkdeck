@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "고객이 아직 모든 변경 사항을 승인하지 않았습니다.",
   "panel.m.err.draftChanged": "공유 후 초안이 바뀌었습니다. 다시 공유하세요.",
   "panel.m.event.proposal": "고객과 변경 사항을 공유함",
-  "panel.m.action.applySign": "변경 사항 반영 · 검토 완료로 표시"
+  "panel.m.action.applySign": "변경 사항 반영 · 검토 완료로 표시",
+  "panel.m.sugg.modTitle": "고객에게 보이는 제목",
+  "panel.m.sugg.modWhy": "고객에게 보이는 이유"
 }

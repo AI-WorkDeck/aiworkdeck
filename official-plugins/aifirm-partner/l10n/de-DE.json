@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Der Mandant hat noch nicht alle Änderungen freigegeben.",
   "panel.m.err.draftChanged": "Der Entwurf hat sich nach dem Teilen geändert. Bitte erneut teilen.",
   "panel.m.event.proposal": "Änderungen mit dem Mandanten geteilt",
-  "panel.m.action.applySign": "Änderungen übernehmen · Als geprüft markieren"
+  "panel.m.action.applySign": "Änderungen übernehmen · Als geprüft markieren",
+  "panel.m.sugg.modTitle": "Titel für den Mandanten",
+  "panel.m.sugg.modWhy": "Begründung für den Mandanten"
 }

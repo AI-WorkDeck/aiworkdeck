@@ -492,7 +492,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "لم يوافق العميل على جميع التغييرات بعد.",
     "panel.m.err.draftChanged": "تغيّرت المسودة بعد مشاركة التغييرات. شاركها مجددًا.",
     "panel.m.event.proposal": "تمت مشاركة التغييرات مع العميل",
-    "panel.m.action.applySign": "تطبيق التغييرات · وضع علامة: تمت المراجعة"
+    "panel.m.action.applySign": "تطبيق التغييرات · وضع علامة: تمت المراجعة",
+    "panel.m.sugg.modTitle": "العنوان الذي يراه العميل",
+    "panel.m.sugg.modWhy": "السبب الذي يراه العميل"
   },
   "de-DE": {
     "panel.eyebrow": "AI WorkDeck",
@@ -984,7 +986,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Der Mandant hat noch nicht alle Änderungen freigegeben.",
     "panel.m.err.draftChanged": "Der Entwurf hat sich nach dem Teilen geändert. Bitte erneut teilen.",
     "panel.m.event.proposal": "Änderungen mit dem Mandanten geteilt",
-    "panel.m.action.applySign": "Änderungen übernehmen · Als geprüft markieren"
+    "panel.m.action.applySign": "Änderungen übernehmen · Als geprüft markieren",
+    "panel.m.sugg.modTitle": "Titel für den Mandanten",
+    "panel.m.sugg.modWhy": "Begründung für den Mandanten"
   },
   "el-GR": {
     "panel.eyebrow": "AI WorkDeck",
@@ -1476,7 +1480,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Ο πελάτης δεν έχει εγκρίνει ακόμη όλες τις αλλαγές.",
     "panel.m.err.draftChanged": "Το σχέδιο άλλαξε μετά την κοινοποίηση. Κοινοποιήστε ξανά τις αλλαγές.",
     "panel.m.event.proposal": "Οι αλλαγές κοινοποιήθηκαν στον πελάτη",
-    "panel.m.action.applySign": "Εφαρμογή αλλαγών · Σήμανση ως ελεγμένο"
+    "panel.m.action.applySign": "Εφαρμογή αλλαγών · Σήμανση ως ελεγμένο",
+    "panel.m.sugg.modTitle": "Τίτλος για τον πελάτη",
+    "panel.m.sugg.modWhy": "Αιτιολογία για τον πελάτη"
   },
   "en-US": {
     "panel.eyebrow": "AI WorkDeck",
@@ -1968,7 +1974,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "The client has not approved every change yet.",
     "panel.m.err.draftChanged": "The draft changed after you shared the changes. Share them again.",
     "panel.m.event.proposal": "Changes shared with the client",
-    "panel.m.action.applySign": "Apply changes · Mark reviewed"
+    "panel.m.action.applySign": "Apply changes · Mark reviewed",
+    "panel.m.sugg.modTitle": "Title the client sees",
+    "panel.m.sugg.modWhy": "Why, as the client reads it"
   },
   "es-ES": {
     "panel.eyebrow": "AI WorkDeck",
@@ -2460,7 +2468,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "El cliente aún no ha aprobado todos los cambios.",
     "panel.m.err.draftChanged": "El borrador cambió después de compartir los cambios. Vuelva a compartirlos.",
     "panel.m.event.proposal": "Cambios compartidos con el cliente",
-    "panel.m.action.applySign": "Aplicar cambios · Marcar como revisado"
+    "panel.m.action.applySign": "Aplicar cambios · Marcar como revisado",
+    "panel.m.sugg.modTitle": "Título que ve el cliente",
+    "panel.m.sugg.modWhy": "Motivo que ve el cliente"
   },
   "fr-FR": {
     "panel.eyebrow": "AI WorkDeck",
@@ -2952,7 +2962,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Le client n'a pas encore approuvé toutes les modifications.",
     "panel.m.err.draftChanged": "Le projet a changé après le partage. Partagez à nouveau les modifications.",
     "panel.m.event.proposal": "Modifications partagées avec le client",
-    "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu"
+    "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu",
+    "panel.m.sugg.modTitle": "Titre affiché au client",
+    "panel.m.sugg.modWhy": "Motif affiché au client"
   },
   "hi-IN": {
     "panel.eyebrow": "AI WorkDeck",
@@ -3444,7 +3456,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "क्लाइंट ने अभी सभी बदलाव स्वीकृत नहीं किए हैं।",
     "panel.m.err.draftChanged": "साझा करने के बाद ड्राफ़्ट बदल गया। बदलाव फिर से साझा करें।",
     "panel.m.event.proposal": "क्लाइंट के साथ बदलाव साझा किए गए",
-    "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें"
+    "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें",
+    "panel.m.sugg.modTitle": "क्लाइंट को दिखने वाला शीर्षक",
+    "panel.m.sugg.modWhy": "क्लाइंट को दिखने वाला कारण"
   },
   "id-ID": {
     "panel.eyebrow": "AI WorkDeck",
@@ -3936,7 +3950,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Klien belum menyetujui semua perubahan.",
     "panel.m.err.draftChanged": "Draf berubah setelah perubahan dibagikan. Bagikan ulang.",
     "panel.m.event.proposal": "Perubahan dibagikan ke klien",
-    "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau"
+    "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau",
+    "panel.m.sugg.modTitle": "Judul yang dilihat klien",
+    "panel.m.sugg.modWhy": "Alasan yang dilihat klien"
   },
   "it-IT": {
     "panel.eyebrow": "AI WorkDeck",
@@ -4428,7 +4444,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Il cliente non ha ancora approvato tutte le modifiche.",
     "panel.m.err.draftChanged": "La bozza è cambiata dopo la condivisione. Condividi di nuovo le modifiche.",
     "panel.m.event.proposal": "Modifiche condivise con il cliente",
-    "panel.m.action.applySign": "Applica le modifiche · Segna come rivisto"
+    "panel.m.action.applySign": "Applica le modifiche · Segna come rivisto",
+    "panel.m.sugg.modTitle": "Titolo visto dal cliente",
+    "panel.m.sugg.modWhy": "Motivo visto dal cliente"
   },
   "ja-JP": {
     "panel.eyebrow": "AI WorkDeck",
@@ -4920,7 +4938,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "クライアントはまだすべての変更を承認していません。",
     "panel.m.err.draftChanged": "共有後に草案が変わりました。再度共有してください。",
     "panel.m.event.proposal": "変更をクライアントと共有しました",
-    "panel.m.action.applySign": "変更を反映 · レビュー済みにする"
+    "panel.m.action.applySign": "変更を反映 · レビュー済みにする",
+    "panel.m.sugg.modTitle": "クライアントに表示するタイトル",
+    "panel.m.sugg.modWhy": "クライアントに表示する理由"
   },
   "ko-KR": {
     "panel.eyebrow": "AI WorkDeck",
@@ -5412,7 +5432,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "고객이 아직 모든 변경 사항을 승인하지 않았습니다.",
     "panel.m.err.draftChanged": "공유 후 초안이 바뀌었습니다. 다시 공유하세요.",
     "panel.m.event.proposal": "고객과 변경 사항을 공유함",
-    "panel.m.action.applySign": "변경 사항 반영 · 검토 완료로 표시"
+    "panel.m.action.applySign": "변경 사항 반영 · 검토 완료로 표시",
+    "panel.m.sugg.modTitle": "고객에게 보이는 제목",
+    "panel.m.sugg.modWhy": "고객에게 보이는 이유"
   },
   "ms-MY": {
     "panel.eyebrow": "AI WorkDeck",
@@ -5904,7 +5926,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Klien belum meluluskan semua perubahan.",
     "panel.m.err.draftChanged": "Draf berubah selepas perubahan dikongsi. Kongsi semula.",
     "panel.m.event.proposal": "Perubahan dikongsi dengan klien",
-    "panel.m.action.applySign": "Gunakan perubahan · Tandakan sudah disemak"
+    "panel.m.action.applySign": "Gunakan perubahan · Tandakan sudah disemak",
+    "panel.m.sugg.modTitle": "Tajuk yang dilihat klien",
+    "panel.m.sugg.modWhy": "Sebab yang dilihat klien"
   },
   "nl-NL": {
     "panel.eyebrow": "AI WorkDeck",
@@ -6396,7 +6420,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "De cliënt heeft nog niet alle wijzigingen goedgekeurd.",
     "panel.m.err.draftChanged": "Het concept is na het delen veranderd. Deel de wijzigingen opnieuw.",
     "panel.m.event.proposal": "Wijzigingen gedeeld met de cliënt",
-    "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld"
+    "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld",
+    "panel.m.sugg.modTitle": "Titel voor de cliënt",
+    "panel.m.sugg.modWhy": "Reden voor de cliënt"
   },
   "pt-BR": {
     "panel.eyebrow": "AI WorkDeck",
@@ -6888,7 +6914,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "O cliente ainda não aprovou todas as alterações.",
     "panel.m.err.draftChanged": "A minuta mudou depois do compartilhamento. Compartilhe as alterações novamente.",
     "panel.m.event.proposal": "Alterações compartilhadas com o cliente",
-    "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado"
+    "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado",
+    "panel.m.sugg.modTitle": "Título que o cliente vê",
+    "panel.m.sugg.modWhy": "Motivo que o cliente vê"
   },
   "ru-RU": {
     "panel.eyebrow": "AI WorkDeck",
@@ -7380,7 +7408,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Клиент ещё не одобрил все изменения.",
     "panel.m.err.draftChanged": "Проект изменился после отправки. Отправьте изменения повторно.",
     "panel.m.event.proposal": "Изменения отправлены клиенту",
-    "panel.m.action.applySign": "Применить изменения · Отметить как проверенное"
+    "panel.m.action.applySign": "Применить изменения · Отметить как проверенное",
+    "panel.m.sugg.modTitle": "Заголовок для клиента",
+    "panel.m.sugg.modWhy": "Причина для клиента"
   },
   "th-TH": {
     "panel.eyebrow": "AI WorkDeck",
@@ -7872,7 +7902,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "ลูกค้ายังไม่ได้อนุมัติการเปลี่ยนแปลงทั้งหมด",
     "panel.m.err.draftChanged": "ร่างเปลี่ยนไปหลังจากแชร์ โปรดแชร์การเปลี่ยนแปลงอีกครั้ง",
     "panel.m.event.proposal": "แชร์การเปลี่ยนแปลงกับลูกค้าแล้ว",
-    "panel.m.action.applySign": "นำการเปลี่ยนแปลงไปใช้ · ทำเครื่องหมายว่าตรวจทานแล้ว"
+    "panel.m.action.applySign": "นำการเปลี่ยนแปลงไปใช้ · ทำเครื่องหมายว่าตรวจทานแล้ว",
+    "panel.m.sugg.modTitle": "หัวข้อที่ลูกค้าเห็น",
+    "panel.m.sugg.modWhy": "เหตุผลที่ลูกค้าเห็น"
   },
   "tr-TR": {
     "panel.eyebrow": "AI WorkDeck",
@@ -8364,7 +8396,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Müvekkil henüz tüm değişiklikleri onaylamadı.",
     "panel.m.err.draftChanged": "Paylaşımdan sonra taslak değişti. Değişiklikleri yeniden paylaşın.",
     "panel.m.event.proposal": "Değişiklikler müvekkille paylaşıldı",
-    "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle"
+    "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle",
+    "panel.m.sugg.modTitle": "Müvekkilin gördüğü başlık",
+    "panel.m.sugg.modWhy": "Müvekkilin gördüğü gerekçe"
   },
   "vi-VN": {
     "panel.eyebrow": "AI WorkDeck",
@@ -8856,7 +8890,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "Khách hàng chưa duyệt hết các thay đổi.",
     "panel.m.err.draftChanged": "Bản thảo đã thay đổi sau khi chia sẻ. Hãy chia sẻ lại.",
     "panel.m.event.proposal": "Đã chia sẻ thay đổi với khách hàng",
-    "panel.m.action.applySign": "Áp dụng thay đổi · Đánh dấu đã rà soát"
+    "panel.m.action.applySign": "Áp dụng thay đổi · Đánh dấu đã rà soát",
+    "panel.m.sugg.modTitle": "Tiêu đề khách hàng thấy",
+    "panel.m.sugg.modWhy": "Lý do khách hàng thấy"
   },
   "zh-CN": {
     "panel.eyebrow": "AI WorkDeck",
@@ -9348,7 +9384,9 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "客户尚未批准全部修改。",
     "panel.m.err.draftChanged": "共享修改后草稿已变动，请重新共享。",
     "panel.m.event.proposal": "已与客户共享修改",
-    "panel.m.action.applySign": "应用修改 · 标记已审阅"
+    "panel.m.action.applySign": "应用修改 · 标记已审阅",
+    "panel.m.sugg.modTitle": "客户看到的标题",
+    "panel.m.sugg.modWhy": "客户看到的理由"
   },
   "zh-TW": {
     "panel.eyebrow": "AI WorkDeck",
@@ -9840,6 +9878,8 @@ window.ELP_L10N = {
     "panel.m.err.notApproved": "客戶尚未批准全部修改。",
     "panel.m.err.draftChanged": "共享修改後草稿已變動，請重新共享。",
     "panel.m.event.proposal": "已與客戶共享修改",
-    "panel.m.action.applySign": "套用修改 · 標記已審閱"
+    "panel.m.action.applySign": "套用修改 · 標記已審閱",
+    "panel.m.sugg.modTitle": "客戶看到的標題",
+    "panel.m.sugg.modWhy": "客戶看到的理由"
   }
 };

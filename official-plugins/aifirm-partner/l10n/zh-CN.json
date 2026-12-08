@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "客户尚未批准全部修改。",
   "panel.m.err.draftChanged": "共享修改后草稿已变动，请重新共享。",
   "panel.m.event.proposal": "已与客户共享修改",
-  "panel.m.action.applySign": "应用修改 · 标记已审阅"
+  "panel.m.action.applySign": "应用修改 · 标记已审阅",
+  "panel.m.sugg.modTitle": "客户看到的标题",
+  "panel.m.sugg.modWhy": "客户看到的理由"
 }

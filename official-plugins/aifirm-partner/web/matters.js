@@ -568,10 +568,10 @@
   }
 
   // #2069 B4: the lawyer's call on one AI suggestion; ask AI (again) for the head start; wait for it without a full reload.
-  async function decide(key, decision, text) {
+  async function decide(key, decision, text, own) {
     if (decision === 'modify' && !String(text || '').trim()) return toast(t('sugg.emptyText'))
     try {
-      const r = await call('matterReviewDecide', { id: S.selected, key, decision, ...(decision === 'modify' ? { text } : {}) })
+      const r = await call('matterReviewDecide', { id: S.selected, key, decision, ...(decision === 'modify' ? { text, ...own } : {}) })
       S.detail.deskReview = { ...S.detail.deskReview, decisions: r.decisions }
       S.modKey = null; renderDetail()
     } catch (e) { fail(e) }
@@ -690,6 +690,9 @@
     const ready = Boolean(R && R.status === 'ready')
     const said = (o) => (o && (/^zh/i.test(E.locale()) ? o.zh || o.en : o.en || o.zh)) || ''
     const dec = (ready && R.decisions) || {}
+    // A modified suggestion's own title and reason win over the AI's (AI Firm review-decide title/why).
+    const titleOf = (s, dd) => (dd && dd.state === 'modified' && dd.title) || said(s.title)
+    const whyOf = (s, dd) => (dd && dd.state === 'modified' && dd.why) || said(s.why)
     const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
     const change = (s, dd) => s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
       : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
@@ -698,21 +701,25 @@
       const line = !dd ? (s.action === 'keep' ? said(s.why) : '') : dd.state === 'modified' ? dd.text : dd.state === 'rejected' ? shown : shown
       return line ? h('span', { class: 'preview' + (dd && dd.state === 'rejected' ? ' struck' : '') }, line) : null
     }
+    // The lawyer's wording comes with the title and reason the client will read (#2069 B5 screening): prefilled with the
+    // AI's, to be brought in line with the new words.
     const modifyBox = (key, s, dd) => {
       const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || (s.action === 'answer' ? said(s.answer) : s.new) || ''
-      return h('div', { class: 'modify' }, area, h('div', { class: 'row' },
-        btn(t('sugg.save'), () => decide(key, 'modify', area.value), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
+      const title = h('input', { class: 'awd-input', maxlength: 300, value: titleOf(s, dd) })
+      const why = h('textarea', { class: 'awd-input', rows: 2, maxlength: 300 }); why.value = whyOf(s, dd)
+      return h('div', { class: 'modify' }, area, field(t('sugg.modTitle'), title), field(t('sugg.modWhy'), why), h('div', { class: 'row' },
+        btn(t('sugg.save'), () => decide(key, 'modify', area.value, { title: title.value, why: why.value }), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
     }
     const sugg = (key) => {
       const s = ready && key && R.items[key]
       if (!s) return null
       const dd = dec[key]
       return h('details', { class: 'sugg', 'data-key': key, 'data-state': dd ? dd.state : 'open', open: S.openSugg.has(key), on: { toggle: (e) => { e.currentTarget.open ? S.openSugg.add(key) : S.openSugg.delete(key) } } },
-        h('summary', {}, h('span', { class: 'sugg-label' }, t('sugg.title') + ' · ' + (said(s.title) || t('sugg.' + s.action))),
+        h('summary', {}, h('span', { class: 'sugg-label' }, t('sugg.title') + ' · ' + (titleOf(s, dd) || t('sugg.' + s.action))),
           dd ? h('span', { class: 'chip ' + dd.state }, { accepted: '✓ ', modified: '✎ ', rejected: '' }[dd.state] + t('sugg.s.' + dd.state)) : null,
           preview(s, dd)),
         change(s, dd && dd.state === 'modified' ? dd : null),
-        said(s.why) ? h('p', { class: 'why' }, said(s.why)) : null,
+        whyOf(s, dd) ? h('p', { class: 'why' }, whyOf(s, dd)) : null,
         s.sources && s.sources.length ? h('p', { class: 'src muted' }, t('sugg.sources') + ': ' + s.sources.join(' · ')) : null,
         S.modKey === key ? modifyBox(key, s, dd) : h('div', { class: 'row' }, dd
           ? btn(t('sugg.undo'), () => decide(key, 'undo'), { disabled: closed })
@@ -736,7 +743,7 @@
     const changesEl = ready ? h('section', { class: 'section changes-agree', 'data-step': step || 'none' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
       P && P.status === 'applied' ? h('p', { class: 'muted' }, P.applied && P.applied.n ? t('changes.applied', { n: P.applied.n }) : t('changes.appliedNoText'))
         : P ? h('p', { class: 'muted' }, step === 'reshare' ? t('changes.edited') : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
-      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, said(R.items[k].title) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject),
+      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, titleOf(R.items[k], dec[k]) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject),
         replyOf(k) ? replyChip(replyOf(k)) : null), change(R.items[k], dec[k]))))
         : h('p', { class: 'muted' }, t('changes.empty'))) : null
     if (R && R.status === 'pending') pollReview()
@@ -813,8 +820,9 @@
     const keys = R ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected' && R.items[k].action !== 'keep') : []
     if (!keys.length) return 'sign'
     if (!P) return 'share'
-    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? norm(dec[k].text) : '')).sort().join('|')
-    const shared = P.items.map((i) => i.key + '=' + (i.modified ? norm(i.action === 'edit' ? i.new : i.answer && (i.answer.en || i.answer.zh)) : '')).sort().join('|')
+    const en = (o) => (o && (o.en || o.zh)) || ''
+    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [dec[k].text, dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
+    const shared = P.items.map((i) => i.key + '=' + (i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : '')).sort().join('|')
     if (now !== shared) return 'reshare'
     return P.items.every((i) => i.reply && i.reply.state === 'approved') ? 'apply' : 'wait'
   }
@@ -829,8 +837,10 @@
   async function applyAndSign() {
     try {
       // The tracked changes carry the lawyer's name (a firm or trial desk has no account name of its own).
-      const r = await call('matterReviewApply', { id: S.selected, lawyer: (await profile()).name || '' })
-      if (r && r.n) { notice('success', t('toast.applied', { n: r.n })); load() }
+      const lc = S.detail && S.detail.lawyerCard
+      const r = await call('matterReviewApply', { id: S.selected, lawyer: (await profile()).name || (lc && lc.name ? E.pick(lc.name) : '') || '' })
+      // The list row reads "n versions" at once, behind the Mark reviewed dialog (#2069 B5 screening), then reloads.
+      if (r && r.n) { notice('success', t('toast.applied', { n: r.n })); S.list = S.list.map((m) => (m.id === S.selected ? { ...m, versions: r.n } : m)); renderList(); await load() }
     } catch (e) {
       const why = String(e && e.message) + (e && e.code)
       return notice('danger', /version_changed|draft_changed/.test(why) ? t('err.draftChanged') : /not_approved/.test(why) ? t('err.notApproved') : E.t('panel.error.action'))
@@ -970,7 +980,8 @@
       h('dl', { class: 'qa' },
         h('dt', {}, t('native.client')), h('dd', {}, k.clientNo || '✓'),
         h('dt', {}, t('native.conflict')), h('dd', {}, h('span', { class: 'awd-badge risk ' + String(k.risk).toLowerCase() }, riskLabel(k.risk))),
-        h('dt', {}, t('native.matter')), h('dd', {}, k.intakeNo ? k.intakeNo + (k.projectId ? '' : ' · ' + t('native.pending')) : '—')))
+        // No matter number yet: no row (an empty "—" reads as unfinished, #2069 screening).
+        k.intakeNo ? [h('dt', {}, t('native.matter')), h('dd', {}, k.intakeNo + (k.projectId ? '' : ' · ' + t('native.pending')))] : null))
   }
 
   async function conflictCheck() {
@@ -1107,12 +1118,13 @@
     try { S.detail = await call('matter', { id: S.selected }); renderDetail() } catch (e) { return fail(e) }
     const d = S.detail
     const v = d.versions[d.versions.length - 1]
-    const p = await profile()
-    const name = h('input', { class: 'awd-input', value: p.name || '' })
-    const title = h('input', { class: 'awd-input', value: p.title || '' })
-    const adm = h('input', { class: 'awd-input', value: p.admission || '' })
+    // Prefilled from the lawyer's saved profile, else the matter's assigned lawyer (AI Firm lawyerCard); all editable.
+    const p = await profile(), lc = d.lawyerCard || {}, card = (k) => (lc[k] ? E.pick(lc[k]) || '' : '')
+    const name = h('input', { class: 'awd-input', value: p.name || card('name') })
+    const title = h('input', { class: 'awd-input', value: p.title || card('title') })
+    const adm = h('input', { class: 'awd-input', value: p.admission || card('admissions') })
     const stmt = h('textarea', { class: 'awd-textarea' })
-    const firmIn = window.FIRM?.network ? h('input', { class: 'awd-input', value: p.firm || '' }) : null
+    const firmIn = window.FIRM?.network || lc.firm ? h('input', { class: 'awd-input', value: p.firm || card('firm') }) : null
     const boxes = ['c1', 'c2', 'c3'].map((k) => { const c = h('input', { type: 'checkbox' }); return { c, el: h('label', { class: 'check' }, c, t('sign.' + k)) } })
     dialog(t('sign.title', { n: v.n }), t('sign.desc'), [field(t('sign.name'), name), h('div', { class: 'row' }, field(t('sign.titleField'), title), field(t('sign.admission'), adm)), ...(firmIn ? [field(t('sign.firm'), firmIn)] : []), field(t('sign.statement'), stmt), ...boxes.map((b) => b.el)], t('sign.confirm'), async () => {
       if (!boxes.every((b) => b.c.checked)) throw userErr(t('err.checks'))

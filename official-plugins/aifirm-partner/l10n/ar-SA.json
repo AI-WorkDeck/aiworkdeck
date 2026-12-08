@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "لم يوافق العميل على جميع التغييرات بعد.",
   "panel.m.err.draftChanged": "تغيّرت المسودة بعد مشاركة التغييرات. شاركها مجددًا.",
   "panel.m.event.proposal": "تمت مشاركة التغييرات مع العميل",
-  "panel.m.action.applySign": "تطبيق التغييرات · وضع علامة: تمت المراجعة"
+  "panel.m.action.applySign": "تطبيق التغييرات · وضع علامة: تمت المراجعة",
+  "panel.m.sugg.modTitle": "العنوان الذي يراه العميل",
+  "panel.m.sugg.modWhy": "السبب الذي يراه العميل"
 }

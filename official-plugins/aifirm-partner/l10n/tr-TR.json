@@ -493,5 +493,7 @@
   "panel.m.err.notApproved": "Müvekkil henüz tüm değişiklikleri onaylamadı.",
   "panel.m.err.draftChanged": "Paylaşımdan sonra taslak değişti. Değişiklikleri yeniden paylaşın.",
   "panel.m.event.proposal": "Değişiklikler müvekkille paylaşıldı",
-  "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle"
+  "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle",
+  "panel.m.sugg.modTitle": "Müvekkilin gördüğü başlık",
+  "panel.m.sugg.modWhy": "Müvekkilin gördüğü gerekçe"
 }
