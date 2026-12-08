@@ -8,14 +8,15 @@ import { readFileSync } from 'node:fs'
 import { computed, ref, reactive } from 'vue'
 import { captureChatTimeline, visibleChatTimeline, isTimelineEntryActive } from '../../src/components/AgentMessage/chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from '../../src/components/AgentMessage/chatTurns.mjs'
+import { hasUnrecoveredError } from '../../src/utils/executionErrors.js'
 
 function mount(bubble) {
   const source = readFileSync(new URL('../../src/components/AgentMessage/RootBubble.vue', import.meta.url), 'utf8')
   const body = source.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
   return new Function('inject', 'computed', 'ref', 'watch', 'onBeforeUnmount', 't', 'defineProps', 'defineEmits',
-    'visibleChatTimeline', 'isTimelineEntryActive', 'APPROVAL_PLAN_TYPES', body + '\nreturn { timeline, activityLabel }')(
+    'visibleChatTimeline', 'isTimelineEntryActive', 'APPROVAL_PLAN_TYPES', 'hasUnrecoveredError', body + '\nreturn { timeline, activityLabel }')(
     () => null, computed, ref, () => {}, () => {}, k => k, () => ({ bubble, isLatest: true }), () => () => {},
-    visibleChatTimeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES)
+    visibleChatTimeline, isTimelineEntryActive, APPROVAL_PLAN_TYPES, hasUnrecoveredError)
 }
 
 function planTurn(status) {
