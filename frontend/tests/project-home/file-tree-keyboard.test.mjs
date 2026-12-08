@@ -13,6 +13,7 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 function makeVm(overrides = {}) {
   const calls = { emits: [], renames: [], dialogs: [], deletes: [], focused: 0, scrolled: 0 }
   const stubs = {
+    taskStore: { byProject: {} },
     FileTypeIcon: {}, TagChip: {}, TagFilter: {}, TagSelector: {}, TagManager: {}, ExplorerCreateMenu: {}, ICONS: {},
     renameFile: async (...args) => { calls.renames.push(args); return { name: args[2] } },
     deleteFile: async (...args) => calls.deletes.push(args),

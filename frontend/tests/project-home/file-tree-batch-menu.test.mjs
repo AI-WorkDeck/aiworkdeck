@@ -35,7 +35,7 @@ const IMPORT_NAMES = [
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile',
   'nativeDataTransfer', 'isExternalFileDrag', 'claimExternalDrop', 'isTranscribableMediaItem',
-  'showDialog',
+  'showDialog', 'taskStore',
 ]
 
 const FILES = [
@@ -49,6 +49,7 @@ function makeVm({ replies = [] } = {}) {
   const calls = { batchDeleteFiles: [], batchCopyFiles: [], batchMoveFiles: [], deleteFilePerm: [], dialogs: [], emits: [], toasts: [], clipboard: [] }
   const queue = [...replies]
   const stubs = {
+    taskStore: { byProject: {} },
     batchDeleteFiles: async (...a) => { calls.batchDeleteFiles.push(a) },
     batchCopyFiles: async (...a) => { calls.batchCopyFiles.push(a) },
     batchMoveFiles: async (...a) => { calls.batchMoveFiles.push(a) },
