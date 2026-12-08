@@ -637,7 +637,7 @@
           step === 'apply' ? applyAndSign : step === 'review' ? firstOpenItem : shareChanges, { primary: true })
     const sign = btn(t('action.signoff'), signOff, { primary: !accept && !saveVer && !stepBtn && d.status !== 'review', disabled: closed || !latest })
     const docBtns = [
-      editor ? btn(t('action.editInAwd'), editInAwd, { disabled: closed || !latest }) : btn(t('action.edit'), () => editText(latest), { disabled: closed || !latest }),
+      editor ? btn(t('action.editInAwd'), editInAwd, { disabled: !latest || (closed && !d.signoff) }) : btn(t('action.edit'), () => editText(latest), { disabled: closed || !latest }),
       btn(t('action.word'), () => openWord(cur), { disabled: !cur }),
     ]
     const clientBtns = [btn(t('action.call'), scheduleCall, { disabled: closed }), btn(t('action.message'), messageClient, { disabled: d.status === 'closed' })]
@@ -653,9 +653,9 @@
     const firmMore = S.firm ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')),
       h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], stepBtn ? btn(t('action.signoff'), signOff, { disabled: closed || !latest }) : null, ...moreBtns)) : null
     if (firmMore) firmMore.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { firmMore.open = false }))
-    const firmSign = S.firm && !accept && !saveVer && !stepBtn ? btn(t('action.signoff'), signOff, { primary: true, disabled: closed || !latest }) : null
+    const firmSign = S.firm && !accept && !stepBtn ? btn(t('action.signoff'), signOff, { primary: !saveVer, disabled: closed || !latest }) : null
     const actions = S.firm
-      ? h('div', { class: 'actions' }, accept || saveVer || stepBtn || firmSign, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
+      ? h('div', { class: 'actions' }, accept || saveVer || stepBtn || firmSign, saveVer ? firmSign : null, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
       : h('div', { class: 'actions' }, accept, saveVer, stepBtn, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
     const editingNote = editing && !closed ? h('p', { class: 'muted small' }, t('awd.editing', { name: editing.path.split('/').pop() })) : null
 
@@ -1124,6 +1124,7 @@
   async function editInAwd() {
     const d = S.detail, v = d.versions[d.versions.length - 1]
     if (needsMatterProject('edit')) return
+    if (S.detail.signoff) return openReviewed()
     const k = linkOf()
     try {
       let path = k.edit && k.edit.n === v.n ? k.edit.path : null
@@ -1142,6 +1143,18 @@
       if (e.code === 'unknown_method') return editText(v) // an old host without tools.invoke / ui.openFile
       notice('danger', t('err.tool', { reason: e.message || e.code }))
     }
+  }
+  // #2069 film cut 1: the reviewed version's Word file carries the "Reviewed by…" header (rendered by the server once signed off).
+  // It gets its own name, since the put never overwrites the pre-review file the lawyer may still have open.
+  async function openReviewed(opts = {}) {
+    const d = S.detail, v = d.versions.find((x) => x.n === d.signoff.version) || d.versions[d.versions.length - 1]
+    if (!hostEditor() || !linkOf()?.projectId || String(linkOf().projectId) !== String(S.ctx.openProjectId || '')) { if (!opts.quiet) needsMatterProject('edit'); return }
+    try {
+      const r = await call('matterDocx', { id: S.selected, v: String(v.n) })
+      const path = (await tool(TOOL_PUT, { name: t('file.name', { title: docTitle(v), n: v.n }) + ' · ' + t('status.signed') + '.docx', base64: r.base64 })).path
+      await awd.ui.openFile(path)
+      toast(t('toast.opened', { name: path.split('/').pop() }))
+    } catch (e) { notice('danger', t('err.tool', { reason: e.message || e.code })) }
   }
   async function saveFromAwd(file) {
     if (!file && needsMatterProject('save')) return
@@ -1180,6 +1193,7 @@
   }
 
   async function signOff() {
+    const id = S.selected
     try { S.detail = await call('matter', { id: S.selected }); renderDetail() } catch (e) { return fail(e) }
     const d = S.detail
     const v = d.versions[d.versions.length - 1]
@@ -1199,8 +1213,12 @@
       } catch (e) { throw userErr(/version_changed|409/.test(String(e.message) + e.code) ? t('err.version') : (e.message || E.t('panel.error.action'))) }
       awd.storage.set('lawyer', { name: name.value, title: title.value, admission: adm.value, ...(firmIn ? { firm: firmIn.value } : {}) }).catch(() => {})
       notice('success', t('sign.done'))
+      if (linkOf()?.edit) await saveLink({ edit: null })
       if (awd.notifications) awd.notifications.resolve('review/' + S.selected, 'done').catch(() => {})
       await load()
+      if (S.selected !== id) return
+      await loadDetail(id, true) // load() skips the detail while a poll is in flight
+      if (S.detail?.signoff) openReviewed({ quiet: true })
     })
   }
 
