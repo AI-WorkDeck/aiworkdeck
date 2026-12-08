@@ -152,7 +152,7 @@ export default {
   "buyHint": "Dies ist ein kostenpflichtiger Artikel. Der Kauf erfolgt auf der offiziellen Website; kehren Sie nach der Zahlung zu dieser Seite zurück und klicken Sie auf „Gekauft, Aktualisieren“, um zu installieren.",
   "whenToUse": "Wann verwenden",
   "scenarioLead": "Sagen Sie etwas wie folgt im Gespräch, und es übernimmt automatisch:",
-  "scenarioNote": "Sie können es auch manuell im Eingabefeld mit / auswählen; die Aktivierung kann jederzeit auf dieser Seite angepasst werden.",
+  "scenarioNote": "Sie können es auch manuell im Eingabefeld mit @ auswählen; die Aktivierung kann jederzeit auf dieser Seite angepasst werden.",
   "declaredCapability": "Deklarierte Fähigkeiten",
   "providesTools": "Stellt {count} Tools bereit",
   "pluginPermissionNote": "Web-Plugins verwenden autorisierte Host-Schnittstellen; Plugins mit Backend-Code können auch auf lokale Ressourcen zugreifen. Mitgelieferte, lokal entwickelte und Online-Plugins haben unterschiedliche Quellen. Prüfen Sie die hier angezeigte Quelle.",
