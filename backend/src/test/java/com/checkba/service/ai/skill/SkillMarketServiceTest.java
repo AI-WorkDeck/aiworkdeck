@@ -204,10 +204,14 @@ class SkillMarketServiceTest {
         assertEquals("Legal Ops", en.get(0).getAuthorDisplayName());
         assertEquals("zh", en.get(0).getContentLanguage(), "content language passes through for the In Chinese tag");
         assertEquals("合同审查", en.get(1).getName(), "no en entry: registry text kept");
+        // patrol 1204-0720: an English UI still finds the skill by its Chinese name/trigger, and the reverse
+        assertTrue(en.get(0).getSearchTerms().containsAll(List.of("离婚协议书起草", "离婚协议", "Divorce Agreement Drafter")),
+                "search terms keep the base Chinese text: " + en.get(0).getSearchTerms());
 
         List<SkillMarketService.MarketSkillView> cn = com.checkba.service.AppLanguageScope.call("zh-CN", service::listMarket);
         assertEquals("离婚协议书起草", cn.get(0).getName());
         assertEquals("法务运营组", cn.get(0).getAuthorDisplayName());
+        assertTrue(cn.get(0).getSearchTerms().containsAll(List.of("Divorce Agreement Drafter", "Draft a divorce agreement")));
         List<SkillMarketService.MarketSkillView> tw = com.checkba.service.AppLanguageScope.call("zh-TW", service::listMarket);
         assertEquals("離婚協議書起草", tw.get(0).getName(), "zh-TW ignores i18n.en");
         assertEquals("法務運營組", tw.get(0).getAuthorDisplayName(), "zh-TW converts the curator name (Q, #1851)");

@@ -128,6 +128,8 @@ public class PluginMarketService {
         private List<Map<String, Object>> tools = new ArrayList<>();
         /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description */
         private Map<String, Object> i18n;
+        /** 搜索用：所有语言的名称/简介（patrol 1204-0720，见 MarketSearchTerms）；不展示 */
+        private List<String> searchTerms = new ArrayList<>();
         /** W40：插件内容（提示词/模板）只有中文时注册表给 "zh"，英文界面标「仅中文内容」 */
         private String contentLanguage;
         private Long size;
@@ -181,6 +183,7 @@ public class PluginMarketService {
         }
         list.removeIf(view -> PluginService.isRetired(view.getId()));
         for (MarketPluginView view : list) {
+            view.setSearchTerms(MarketSearchTerms.of(view.getI18n(), view.getName(), view.getDescription()));
             if (view.getId() != null) {
                 view.setName(pluginService.localizeListing(view.getId(), view.getName(), view.getId()));
                 view.setDescription(pluginService.localizeListing(view.getId(), view.getDescription(), ""));

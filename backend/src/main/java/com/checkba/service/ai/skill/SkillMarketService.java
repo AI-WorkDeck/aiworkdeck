@@ -75,6 +75,8 @@ public class SkillMarketService {
         private List<String> allowedTools = new ArrayList<>();
         /** 注册表多语言块：i18n['zh-hant']（X47）与 i18n['en']（W40）的 name/description/triggers */
         private java.util.Map<String, Object> i18n;
+        /** 搜索用：所有语言的名称/简介/触发词（patrol 1204-0720，见 MarketSearchTerms）；不展示 */
+        private List<String> searchTerms = new ArrayList<>();
         /** W40：技能正文（prompt）的语言；"zh" = 中文写成，英文界面照样标「仅中文内容」 */
         private String contentLanguage;
         /** 官网 SKILL_CATEGORIES 分类 id；旧注册表可能缺失，前端按"其他"兜底 */
@@ -135,6 +137,8 @@ public class SkillMarketService {
                     }
                 });
             }
+            view.setSearchTerms(com.checkba.service.ai.MarketSearchTerms.of(view.getI18n(), view.getName(), view.getNameEn(),
+                    view.getDescription(), view.getDescriptionEn(), view.getTriggers()));
             if (LangText.isEnglish()) {
                 if (view.getNameEn() != null && !view.getNameEn().isBlank()) {
                     view.setName(view.getNameEn());

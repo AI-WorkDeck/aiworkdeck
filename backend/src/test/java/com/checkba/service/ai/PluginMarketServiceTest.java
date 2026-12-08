@@ -270,6 +270,9 @@ class PluginMarketServiceTest {
         assertEquals("Due Diligence Report", de.get(0).getName(), "any non-Chinese UI prefers English over Chinese");
         var cn = com.checkba.service.AppLanguageScope.call("zh-CN", svc::listMarket);
         assertEquals("尽调报告", cn.get(0).getName());
+        // patrol 1204-0720: search covers both languages whatever the UI shows
+        assertTrue(en.get(0).getSearchTerms().containsAll(java.util.List.of("尽调报告", "尽调底稿入库整理", "Due Diligence Report")));
+        assertTrue(cn.get(0).getSearchTerms().contains("Files diligence workpapers"));
     }
 
     @Test
