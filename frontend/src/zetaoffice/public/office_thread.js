@@ -2287,45 +2287,6 @@ function makeNumberingRules(preset) {
   }
   return rules;
 }
-// Slide text: models write list points as "• x" / "- x" lines (patrol 1202-2110).
-// Typed glyphs end up in the text with real bullets off (a:buNone, no hanging
-// indent). When every non-empty line carries a marker, strip the markers and
-// make those paragraphs real list paragraphs. Returns the number of bullets set.
-const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
-function slideBulletLines(text) {
-  const lines = String(text).split('\n');
-  const content = lines.filter(l => l.trim());
-  if (!content.length || !content.every(l => SLIDE_BULLET_RE.test(l))) return null;
-  return lines.map(l => l.replace(SLIDE_BULLET_RE, ''));
-}
-function setSlideText(shape, text) {
-  const bullets = slideBulletLines(text);
-  shape.getText().setString(bullets ? bullets.join('\n') : text);
-  if (!bullets) return 0;
-  let count = 0;
-  const NT = css.style.NumberingType || {};
-  const CHAR_SPECIAL = NT.CHAR_SPECIAL != null ? NT.CHAR_SPECIAL : 6;
-  const en = shape.getText().createEnumeration();
-  while (en.hasMoreElements()) {
-    const para = en.nextElement();
-    if (!String(para.getString()).trim()) continue;
-    const rules = para.getPropertyValue('NumberingRules');
-    // Impress (EditEngine) rejects a plain JS array here; it needs a typed
-    // sequence<PropertyValue> Any, unlike Writer's makeNumberingRules path.
-    const long = n => new zetajs.Any(zetajs.type.long, n);
-    rules.replaceByIndex(0, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
-      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', '•'), mkProp('BulletRelSize', shortAny(100)),
-      mkProp('LeftMargin', long(ptToMm100(18))), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
-    para.setPropertyValue('NumberingRules', rules);
-    // A text box paragraph has outline depth -1, which never shows a bullet.
-    para.setPropertyValue('NumberingLevel', shortAny(0));
-    para.setPropertyValue('NumberingIsNumber', true);
-    para.setPropertyValue('ParaLeftMargin', ptToMm100(18));
-    para.setPropertyValue('ParaFirstLineIndent', -ptToMm100(18));
-    count++;
-  }
-  return count;
-}
 // 定位光标/选区所在表格（或按 tableIndex 取第 N 张）。不在表格内返回 null。
 function currentTextTable(p) {
   if (p && p.tableIndex != null) {
@@ -3571,6 +3532,45 @@ function slideTextDetails(shape) {
   } catch (e) { return { paragraphs: paragraphs, truncated: true, available: false }; }
 }
 
+// Slide text: models write list points as "• x" / "- x" lines (patrol 1202-2110).
+// Typed glyphs end up in the text with real bullets off (a:buNone, no hanging
+// indent). When every non-empty line carries a marker, strip the markers and
+// make those paragraphs real list paragraphs. Returns the number of bullets set.
+const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
+function slideBulletLines(text) {
+  const lines = String(text).split('\n');
+  const content = lines.filter(l => l.trim());
+  if (!content.length || !content.every(l => SLIDE_BULLET_RE.test(l))) return null;
+  return lines.map(l => l.replace(SLIDE_BULLET_RE, ''));
+}
+function setSlideText(shape, text) {
+  const bullets = slideBulletLines(text);
+  shape.getText().setString(bullets ? bullets.join('\n') : text);
+  if (!bullets) return 0;
+  let count = 0;
+  const NT = css.style.NumberingType || {};
+  const CHAR_SPECIAL = NT.CHAR_SPECIAL != null ? NT.CHAR_SPECIAL : 6;
+  const en = shape.getText().createEnumeration();
+  while (en.hasMoreElements()) {
+    const para = en.nextElement();
+    if (!String(para.getString()).trim()) continue;
+    const rules = para.getPropertyValue('NumberingRules');
+    // Impress (EditEngine) rejects a plain JS array here; it needs a typed
+    // sequence<PropertyValue> Any, unlike Writer's makeNumberingRules path.
+    const long = n => new zetajs.Any(zetajs.type.long, n);
+    rules.replaceByIndex(0, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
+      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', '•'), mkProp('BulletRelSize', shortAny(100)),
+      mkProp('LeftMargin', long(ptToMm100(18))), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
+    para.setPropertyValue('NumberingRules', rules);
+    // A text box paragraph has outline depth -1, which never shows a bullet.
+    para.setPropertyValue('NumberingLevel', shortAny(0));
+    para.setPropertyValue('NumberingIsNumber', true);
+    para.setPropertyValue('ParaLeftMargin', ptToMm100(18));
+    para.setPropertyValue('ParaFirstLineIndent', -ptToMm100(18));
+    count++;
+  }
+  return count;
+}
 // Calc 当前活动工作表、单元格与选区解析（供 get_ui_state / format_selection / set_paragraph_format / ui_command 共用）
 function cellFormat(ps) {
   if (!ps) return {};
