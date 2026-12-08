@@ -59,7 +59,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.6')
+  assert.equal(manifest.version, '1.0.7')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -116,4 +116,24 @@ test('review request shows only rows with a value; link buttons are not underlin
   assert.match(js, /\]\.filter\(\(\[, v\]\) => v\)/)
   assert.ok(!/h\('dd', \{\}, r\.parties \|\| '—'\)/.test(js) && !/lawyerOf\(d\) \|\| '—'/.test(js))
   assert.match(read('web/panel.css'), /a\.awd-btn, a\.awd-btn:hover \{ text-decoration: none;/)
+})
+
+// #2069 B4: AI's head start on the desk (AI Firm server src/desk-review.js): the summary with its empty / loading / failed
+// states, each suggestion under its item with Accept / Reject / Modify, and the changes to agree.
+test('desk review: summary states, suggestions under each item, decisions through the two declared operations', () => {
+  const js = read('web/matters.js')
+  const m = JSON.parse(read('manifest.json'))
+  const ops = m.contributes.connections[0].operations
+  assert.deepEqual(ops.matterReviewPrepare, { path: '/api/portal/matter/review-prepare', method: 'POST' })
+  assert.deepEqual(ops.matterReviewDecide, { path: '/api/portal/matter/review-decide', method: 'POST' })
+  for (const s of ["t('review.empty')", "t('review.loading')", "t('review.failed')", "t('review.retry')", "t('changes.empty')"]) assert.ok(js.includes(s), s)
+  assert.match(js, /R && R\.version === latest\.n \? sugg\('flag:' \+ f\.id\) : null/)
+  assert.match(js, /sugg\(keyOf\('check', c\)\)/)
+  assert.match(js, /sugg\(keyOf\('ask', q\.text\)\)/)
+  assert.match(js, /call\('matterReviewDecide', \{ id: S\.selected, key, decision/)
+  assert.match(js, /actions, editingNote, nativeBlock\(\), aiHead, changesEl,/)
+  const en = JSON.parse(read('l10n/en-US.json')), zh = JSON.parse(read('l10n/zh-CN.json'))
+  assert.equal(en['panel.m.changes.title'], 'Changes to agree · {n}')
+  assert.equal(zh['panel.m.review.title'], '对话摘要')
+  assert.equal(zh['panel.m.sugg.accept'], '接受')
 })
