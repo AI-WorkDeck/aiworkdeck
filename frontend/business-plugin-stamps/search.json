@@ -9,7 +9,7 @@
     "b49cf8b55f0ece12fbe39ad10607c83dd2dfb71943ccf1409a34372db9aeb618  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
-    "78c3ceae24e5fc88ef2f1c7774ce60260ffb06d6dd591ff2a3fea85ba8139864  frontend/src/components/FileTypeIcon.vue",
+    "517f02d67df672e233ef9762d950b28473374ad150884cf08b0890e473325740  frontend/src/components/FileTypeIcon.vue",
     "f238d6dda36c5fb9aad7c875c58d046f83ccdda1d66a12fb409cd0dfe116b961  frontend/src/components/SearchPanel.vue",
     "f07cd0892ea14eda6fb4101f50f5576cb82e85e6d1008a185d50154441c9de40  frontend/src/components/TagFilter.vue",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
@@ -93,12 +93,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "b2c463ae9ba27c1e40f906ff690135a799e8a79055cb139c1f4f56d1b83e73b5  official-plugins/search/web/assets/index-BuQkI8zQ.js",
     "36697423a8eecec1e9344914a67d8da71bf7a867ed48cd52cde669e8cbc56e34  official-plugins/search/web/assets/index-C7npyM0H.css",
-    "58b8ee323ceb6025f78b987f0fb2c67d8dca372f1e761b0daa9b8e0efd86a94e  official-plugins/search/web/assets/pages-panel.D7QIsYrN.js",
-    "4d4841467305fa5c00eb95b449b126a3fa817c589cbadf73b182b35ebe4b83d3  official-plugins/search/web/assets/panel-DZ_S8vhI.css",
+    "42a3e48c665b74804e1cf30143d4ea28899406a8e0904eb7ceaf3c9d2f7fcfc9  official-plugins/search/web/assets/index-CZ627pnN.js",
+    "bf132e304d84c096b86ac69b13a5a00eb456bc62aa4cc59d7d770168cef5f602  official-plugins/search/web/assets/pages-panel.CskdFYcs.js",
+    "2bef0ef4976c33d7bad95db72e5cba656bc83f38c22ae5cc827bc9fd7c24e3ff  official-plugins/search/web/assets/panel-qUXEcc7-.css",
     "24c8786cd8cfc8b22041d6354895fc8bf624298f8b1b73a42feab6ddddcf0677  official-plugins/search/web/assets/uni.415b8a8a.css",
-    "5acecd532d508f882b1985aaabf9a08c33caa241bd93ec12a05b138ecec02e33  official-plugins/search/web/index.html",
+    "b6514060b632f00ae094af3794f912f1f15b7a37b97e0c49af92c014b8578cd4  official-plugins/search/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/search/web/static/iconmark_v2.png"
   ]
 }
