@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI-gespreksbeurten",
   "kpiTools": "Tool-aanroepen",
   "kpiAgentEdits": "AI-bewerkacties",
-  "kpiHumanEdits": "Handmatige bewerkacties",
   "matterCategoryTitle": "Verdeling van zaaktypen",
   "topToolsTitle": "Meestgebruikte AI-tools",
   "telemetryEmpty": "Nog geen statistieken; uw productiviteitsprofiel verschijnt hier bij normaal gebruik",

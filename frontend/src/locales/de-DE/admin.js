@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "KI-Konversationsrunden",
   "kpiTools": "Tool-Aufrufe",
   "kpiAgentEdits": "KI-Bearbeitungsaktionen",
-  "kpiHumanEdits": "Manuelle Bearbeitungsaktionen",
   "matterCategoryTitle": "Verteilung der Mandatsarten",
   "topToolsTitle": "Meistgenutzte KI-Tools",
   "telemetryEmpty": "Noch keine Statistiken; Ihr Produktivitätsprofil erscheint hier bei normaler Nutzung",

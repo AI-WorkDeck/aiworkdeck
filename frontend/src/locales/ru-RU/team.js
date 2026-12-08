@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Автоматически учтённые часы за неделю",
   "weekKpiHoursLastWeek": "Автоматически учтённые часы за прошлую неделю",
   "weekKpiHoursCaption": "Активное время, которое приложение фиксирует автоматически",
-  "weekKpiAiEdits": "Правки ИИ",
-  "weekKpiAiEditsCaption": "Считает правки ИИ, сохранённые в документах за последние 7 дней, а не число документов",
   "weekKpiUnassigned": "Нераспределённые задачи",
   "weekColMember": "Участник",
   "weekColDays": "Пн-Пт",

@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "Turnos de conversa com IA",
   "kpiTools": "Chamadas de ferramentas",
   "kpiAgentEdits": "Ações de edição com IA",
-  "kpiHumanEdits": "Ações de edição manuais",
   "matterCategoryTitle": "Distribuição de tipos de caso",
   "topToolsTitle": "Ferramentas de IA mais usadas",
   "telemetryEmpty": "Ainda não há estatísticas; seu perfil de produtividade aparecerá aqui com o uso normal",

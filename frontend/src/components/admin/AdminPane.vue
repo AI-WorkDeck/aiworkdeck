@@ -791,10 +791,6 @@
                     <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.agent || 0 }}</text>
                     <text class="telemetry-kpi-label">{{ $t('admin.kpiAgentEdits') }}</text>
                   </view>
-                  <view class="telemetry-kpi">
-                    <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.human || 0 }}</text>
-                    <text class="telemetry-kpi-label">{{ $t('admin.kpiHumanEdits') }}</text>
-                  </view>
                 </view>
                 <view
                   v-if="telemetrySummary.byMatterCategory.length || telemetrySummary.byTool.length"

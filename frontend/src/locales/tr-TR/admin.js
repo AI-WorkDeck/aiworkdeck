@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI sohbet turları",
   "kpiTools": "Araç çağrıları",
   "kpiAgentEdits": "AI düzenleme eylemleri",
-  "kpiHumanEdits": "Manuel düzenleme eylemleri",
   "matterCategoryTitle": "İş türü dağılımı",
   "topToolsTitle": "En çok kullanılan AI araçları",
   "telemetryEmpty": "Henüz istatistik yok; normal kullanımla birlikte verimlilik profiliniz burada görünecektir",

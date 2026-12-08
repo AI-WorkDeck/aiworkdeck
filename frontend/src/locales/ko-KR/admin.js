@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI 대화 턴 수",
   "kpiTools": "도구 호출",
   "kpiAgentEdits": "AI 편집 작업",
-  "kpiHumanEdits": "수동 편집 작업",
   "matterCategoryTitle": "사건 유형 분포",
   "topToolsTitle": "가장 많이 사용된 AI 도구",
   "telemetryEmpty": "아직 통계가 없습니다. 일반적으로 사용하면 생산성 프로필이 여기에 표시됩니다",

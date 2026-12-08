@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "จำนวนรอบการสนทนากับ AI",
   "kpiTools": "การเรียกใช้เครื่องมือ",
   "kpiAgentEdits": "การแก้ไขด้วย AI",
-  "kpiHumanEdits": "การแก้ไขด้วยตนเอง",
   "matterCategoryTitle": "การกระจายประเภทคดี",
   "topToolsTitle": "เครื่องมือ AI ที่ใช้มากที่สุด",
   "telemetryEmpty": "ยังไม่มีสถิติ โปรไฟล์ผลิตภาพของคุณจะปรากฏที่นี่เมื่อใช้งานตามปกติ",

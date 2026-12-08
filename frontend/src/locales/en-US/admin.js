@@ -334,7 +334,6 @@ export default {
   kpiTurns: 'AI conversation turns',
   kpiTools: 'Tool calls',
   kpiAgentEdits: 'AI edit actions',
-  kpiHumanEdits: 'Manual edit actions',
   matterCategoryTitle: 'Matter type distribution',
   topToolsTitle: 'Most-used AI tools',
   telemetryEmpty: 'No statistics yet; your productivity profile will appear here with normal use',

@@ -198,8 +198,6 @@ export default {
   "weekKpiHours": "이번 주 자동 기록 시간",
   "weekKpiHoursLastWeek": "지난주 자동 기록 시간",
   "weekKpiHoursCaption": "앱이 자동으로 기록한 활동 시간",
-  "weekKpiAiEdits": "AI 수정 횟수",
-  "weekKpiAiEditsCaption": "최근 7일간 문서에 남은 AI 편집 횟수이며 문서 수가 아닙니다",
   "weekKpiUnassigned": "미배정 작업",
   "weekColMember": "구성원",
   "weekColDays": "월-금",
