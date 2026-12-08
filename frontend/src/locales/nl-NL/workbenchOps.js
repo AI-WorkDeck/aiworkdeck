@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "“{name}” heeft al een tekstlaag en is doorzoekbaar; er is geen nieuw bestand gemaakt",
   "ocrStopped": "Gestopt; {count} bestand(en) niet verwerkt",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Tabbladacties",
+    "close": "Sluiten",
+    "closeOthers": "Andere sluiten",
+    "closeRight": "Tabbladen rechts sluiten",
+    "closeAll": "Alles sluiten"
+  },
 }

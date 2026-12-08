@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "«{name}» уже содержит текстовый слой и доступен для поиска; новый файл не создан",
   "ocrStopped": "Остановлено; не обработано файлов: {count}",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Действия с вкладкой",
+    "close": "Закрыть",
+    "closeOthers": "Закрыть другие",
+    "closeRight": "Закрыть вкладки справа",
+    "closeAll": "Закрыть все"
+  },
 }

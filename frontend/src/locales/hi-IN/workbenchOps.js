@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" में पहले से टेक्स्ट लेयर है और वह खोजने योग्य है; कोई नई फ़ाइल नहीं बनाई गई",
   "ocrStopped": "रोका गया; {count} फ़ाइल(लें) संसाधित नहीं हुईं",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "टैब क्रियाएँ",
+    "close": "बंद करें",
+    "closeOthers": "अन्य बंद करें",
+    "closeRight": "दाईं ओर के टैब बंद करें",
+    "closeAll": "सभी बंद करें"
+  },
 }

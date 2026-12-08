@@ -1023,7 +1023,7 @@
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
-                  :scroll-into-view="tabsScrollIntoViewLeft">
+                  :scroll-into-view="tabsScrollIntoViewLeft" @wheel="onTabsWheel">
                   <view
                     class="tabs-list"
                     @dragover.prevent="onTabDropZoneDragOver('left')"
@@ -1044,6 +1044,7 @@
                       @tap="activateTab(file, 'left')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'left')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'left')"
                       @dragstart="onTabDragStart($event, file, 'left')"
                       @dragover.prevent="onTabDragOver($event, file, 'left')"
                       @drop.prevent="onTabDropOnItem($event, file, 'left')"
@@ -1066,7 +1067,7 @@
               <!-- 右侧窗格的 Tabs (仅在分屏时显示) -->
               <view v-if="splitMode" class="tabs-pane tabs-pane-right">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
-                  :scroll-into-view="tabsScrollIntoViewRight">
+                  :scroll-into-view="tabsScrollIntoViewRight" @wheel="onTabsWheel">
                   <view
                     class="tabs-list"
                     @dragover.prevent="onTabDropZoneDragOver('right')"
@@ -1087,6 +1088,7 @@
                       @tap="activateTab(file, 'right')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'right')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'right')"
                       @dragstart="onTabDragStart($event, file, 'right')"
                       @dragover.prevent="onTabDragOver($event, file, 'right')"
                       @drop.prevent="onTabDropOnItem($event, file, 'right')"
@@ -2391,6 +2393,7 @@
 
       <!-- 命令面板（⌥⌘P）：与菜单栏读同一份命令表 -->
       <TabsPlusMenu ref="tabsPlusMenu" @select="onTabsPlusSelect" />
+      <TabContextMenu ref="tabContextMenu" @select="onTabContextSelect" />
       <CommandPalette
         v-if="commandPaletteVisible"
         @run="onCommandPaletteRun"
@@ -2597,6 +2600,7 @@ import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
+import TabContextMenu from '@/components/TabContextMenu.vue'
 import AppMenuBar from '@/components/AppMenuBar.vue'
 import DesktopUpdateIndicator from '@/components/DesktopUpdateIndicator.vue'
 import FilePreview from '@/components/FilePreview.vue'
@@ -2906,6 +2910,7 @@ export default {
     QuickOpenPanel,
     CommandPalette,
     TabsPlusMenu,
+    TabContextMenu,
     AppMenuBar,
     DesktopUpdateIndicator,
     FileTree,

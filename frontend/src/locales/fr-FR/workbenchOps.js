@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "« {name} » contient déjà une couche de texte et est interrogeable ; aucun nouveau fichier n'a été créé",
   "ocrStopped": "Arrêté ; {count} fichier(s) non traité(s)",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Actions de l'onglet",
+    "close": "Fermer",
+    "closeOthers": "Fermer les autres",
+    "closeRight": "Fermer les onglets à droite",
+    "closeAll": "Tout fermer"
+  },
 }

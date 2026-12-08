@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" zaten metin katmanına sahip ve aranabilir; yeni dosya oluşturulmadı",
   "ocrStopped": "Durduruldu; {count} dosya işlenmedi",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Sekme işlemleri",
+    "close": "Kapat",
+    "closeOthers": "Diğerlerini kapat",
+    "closeRight": "Sağdaki sekmeleri kapat",
+    "closeAll": "Tümünü kapat"
+  },
 }

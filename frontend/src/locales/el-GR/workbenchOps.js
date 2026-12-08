@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "«{name}» έχει ήδη επίπεδο κειμένου και είναι αναζητήσιμο· δεν δημιουργήθηκε νέο αρχείο",
   "ocrStopped": "Διακόπηκε· {count} αρχεία δεν επεξεργάστηκαν",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Ενέργειες καρτέλας",
+    "close": "Κλείσιμο",
+    "closeOthers": "Κλείσιμο των άλλων",
+    "closeRight": "Κλείσιμο καρτελών στα δεξιά",
+    "closeAll": "Κλείσιμο όλων"
+  },
 }

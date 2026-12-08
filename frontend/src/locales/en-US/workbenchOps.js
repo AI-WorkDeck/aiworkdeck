@@ -104,4 +104,12 @@ export default {
   ocrAlreadySearchable: '"{name}" already has a text layer and is searchable; no new file was created',
   ocrStopped: 'Stopped; {count} file(s) not processed',
   "subscribeProBtn": "Pro ¥9.9",
+  // tab strip right-click menu (patrol 1205-0150)
+  tabMenu: {
+    aria: 'Tab actions',
+    close: 'Close',
+    closeOthers: 'Close others',
+    closeRight: 'Close tabs to the right',
+    closeAll: 'Close all',
+  },
 }

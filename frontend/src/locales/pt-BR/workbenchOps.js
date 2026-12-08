@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "«{name}» já tem camada de texto e permite pesquisa; nenhum arquivo novo foi criado",
   "ocrStopped": "Interrompido; {count} arquivo(s) não processados",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Ações da aba",
+    "close": "Fechar",
+    "closeOthers": "Fechar as outras",
+    "closeRight": "Fechar abas à direita",
+    "closeAll": "Fechar todas"
+  },
 }

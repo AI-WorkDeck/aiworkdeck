@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "\"{name}\"에는 이미 텍스트 레이어가 있어 검색할 수 있으므로 새 파일을 만들지 않았습니다",
   "ocrStopped": "중지됨, 미처리 {count}개",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "탭 작업",
+    "close": "닫기",
+    "closeOthers": "다른 탭 닫기",
+    "closeRight": "오른쪽 탭 닫기",
+    "closeAll": "모두 닫기"
+  },
 }

@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" มีชั้นข้อความอยู่แล้วและค้นหาได้ จึงไม่ได้สร้างไฟล์ใหม่",
   "ocrStopped": "หยุดแล้ว ไม่ได้ประมวลผล {count} ไฟล์",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "การทำงานของแท็บ",
+    "close": "ปิด",
+    "closeOthers": "ปิดแท็บอื่น",
+    "closeRight": "ปิดแท็บทางขวา",
+    "closeAll": "ปิดทั้งหมด"
+  },
 }

@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" sudah memiliki lapisan teks dan dapat dicari; tidak ada file baru yang dibuat",
   "ocrStopped": "Dihentikan; {count} file tidak diproses",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Tindakan tab",
+    "close": "Tutup",
+    "closeOthers": "Tutup lainnya",
+    "closeRight": "Tutup tab di kanan",
+    "closeAll": "Tutup semua"
+  },
 }

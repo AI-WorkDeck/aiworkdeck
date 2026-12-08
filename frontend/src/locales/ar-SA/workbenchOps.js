@@ -89,4 +89,11 @@ export default {
   "ocrAlreadySearchable": "«{name}» يحتوي بالفعل على طبقة نصية وهو قابل للبحث؛ لم يتم إنشاء ملف جديد",
   "ocrStopped": "تم الإيقاف؛ لم تتم معالجة {count} ملف",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "إجراءات علامة التبويب",
+    "close": "إغلاق",
+    "closeOthers": "إغلاق الأخرى",
+    "closeRight": "إغلاق علامات التبويب على اليمين",
+    "closeAll": "إغلاق الكل"
+  },
 }

@@ -103,4 +103,12 @@ export default {
   ocrAlreadySearchable: '“{name}”本身带文字层，已经可以搜索，未生成新文件',
   ocrStopped: '已停止，{count} 份未处理',
   "subscribeProBtn": "个人 Pro ¥9.9",
+  // tab strip right-click menu (patrol 1205-0150)
+  tabMenu: {
+    aria: '标签操作',
+    close: '关闭',
+    closeOthers: '关闭其他',
+    closeRight: '关闭右侧标签',
+    closeAll: '全部关闭',
+  },
 }
