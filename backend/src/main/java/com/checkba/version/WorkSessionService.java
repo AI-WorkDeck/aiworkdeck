@@ -812,17 +812,43 @@ public class WorkSessionService {
                 return new ExitStatus(true, active.isPresent(), 0, draft, true);
             }
             // One working-tree scan; unlike pendingChangesLocked this must not schedule ingestion.
-            Set<String> paths = new HashSet<>();
-            repoService.pendingChanges(projectId).forEach(change -> paths.add(change.path()));
-            if (active.isPresent()) {
-                // Autosaved work already lives in HEAD, but still awaits the same endSession merge.
-                String base = repoService.mergeBase(projectId, repoService.mainBranch(), active.get().getBranchName());
-                if (base == null) throw VersionException.userFacing(LangText.of(
-                        "无法检查本次工作的版本基线，请稍后重试", "Unable to check the work session baseline; please try again shortly"));
-                repoService.diffNameStatus(projectId, base, "HEAD").forEach(change -> paths.add(change.path()));
+            return new ExitStatus(true, active.isPresent(), changedFileCount(projectId, active, true), draft, false);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Files the next version would contain: the working tree plus, in a work session, what autosave
+     * already committed on its branch ({@code .awd/} excluded). The quit dialog and the status bar
+     * both count this set, so they never disagree (RC3: dialog said 7, status bar 1). Caller holds the lock.
+     */
+    private long changedFileCount(long projectId, Optional<WorkSession> active, boolean requireBase) {
+        Set<String> paths = new HashSet<>();
+        repoService.pendingChanges(projectId).forEach(change -> paths.add(change.path()));
+        if (active.isPresent()) {
+            // Autosaved work already lives in HEAD, but still awaits the same endSession merge.
+            String base = repoService.mergeBase(projectId, repoService.mainBranch(), active.get().getBranchName());
+            if (base == null && requireBase) throw VersionException.userFacing(LangText.of(
+                    "无法检查本次工作的版本基线，请稍后重试", "Unable to check the work session baseline; please try again shortly"));
+            if (base != null) repoService.diffNameStatus(projectId, base, "HEAD").forEach(change -> paths.add(change.path()));
+        }
+        return paths.stream().filter(path -> !path.startsWith(".awd/")).count();
+    }
+
+    /** The status bar's "N files changed": same set as {@link #exitStatus}; like /status it never waits for the lock. */
+    public long changedCountLocked(long projectId) {
+        ReentrantLock lock = repoLock(projectId);
+        if (!lock.tryLock()) throw VersionException.busy(LangText.of(
+                "正在整理版本，请稍后重试", "Version history is busy; please try again shortly"));
+        try {
+            schedulePendingIngest(projectId);
+            if (repoService.repositoryMerging(projectId)) {
+                return repoService.pendingChanges(projectId).stream().filter(c -> !c.path().startsWith(".awd/")).count();
             }
-            long count = paths.stream().filter(path -> !path.startsWith(".awd/")).count();
-            return new ExitStatus(true, active.isPresent(), count, draft, false);
+            Optional<WorkSession> active = activeDraftOnBranch(projectId).isPresent()
+                    ? Optional.empty() : activeSession(projectId);
+            return changedFileCount(projectId, active, false);
         } finally {
             lock.unlock();
         }
