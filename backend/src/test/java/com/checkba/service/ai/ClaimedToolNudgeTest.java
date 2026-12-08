@@ -151,6 +151,15 @@ class ClaimedToolNudgeTest {
                 "项目里已添加的事项有：整理证据材料（12 月 11 日）。", AgentMode.AGENT, TOOLS, READ_ONLY));
         assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("加一个事项：明天交材料"),
                 "已新增事项「交材料」。", AgentMode.ASK, TOOLS, READ_ONLY));
+        // lead 2026-12-08：用户提问、回答说「已完成分析」——没有要写入的东西，开不开文档都不触发
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("这个项目的诉讼风险大吗？"),
+                "已完成分析：主要风险在于证据不足，建议补充银行流水。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard("这份合同有什么风险？"),
+                "已完成分析，主要风险如下：1. 违约金过高；2. 管辖约定不明。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("帮我写一段对证人证言的分析"),
+                "已完成分析，以下是对证人证言的分析：证人与原告存在利害关系……", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("Is the appeal deadline already set?"),
+                "I've completed the analysis: the deadline is 15 days after service.", AgentMode.AGENT, TOOLS, READ_ONLY));
         // 完成句在前一句、写入对象在后一句：只看完成句所在句子
         assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("把这段改得正式一点"),
                 "已改为正式措辞，见下文。需要的话我也可以把它存成文件", AgentMode.AGENT, TOOLS, READ_ONLY));
