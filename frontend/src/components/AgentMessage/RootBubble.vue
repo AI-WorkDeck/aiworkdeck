@@ -230,6 +230,7 @@ import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
+import { visibleTop } from '@/utils/visibleTop.js'
 
 const props = defineProps({
   bubble: { type: Object, required: true },
@@ -306,12 +307,7 @@ function toggleActions() {
 function placeActMenu() {
   const menu = actMenu.value
   if (!menu) return
-  let top = 0
-  for (let el = menu.parentElement; el; el = el.parentElement) {
-    const overflowY = getComputedStyle(el).overflowY
-    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden') { top = el.getBoundingClientRect().top; break }
-  }
-  if (menu.getBoundingClientRect().top < top) actMenuBelow.value = true
+  if (menu.getBoundingClientRect().top < visibleTop(menu)) actMenuBelow.value = true
 }
 
 // ---- 复制 / 重新生成（dev-board#790）----
