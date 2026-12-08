@@ -549,6 +549,10 @@ class Instance {
         localStorage.setItem('checkba_session_id', JSON.stringify({ type: 'string', data: sid }))
         localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: u }))
         localStorage.setItem('ai_selected_model', JSON.stringify({ type: 'string', data: m }))
+        // 「工作日志默认开启」一次性提示框（dev-board#1890，#1871 起）会盖住整个工作台，点不到宿主文件，
+        // 编辑器句每次 60 秒超时、记成基础设施故障被排除（2026-12-08 夜跑 cn/intl 各 14 句）。按已提示过写入。
+        localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
+        localStorage.setItem('awd_work_log_recording_notice', JSON.stringify({ type: 'string', data: 'shown' }))
       }, [this.sid, user, this.model, this.profile.lang])
       const page = await ctx.newPage()
       const diag = []
@@ -713,7 +717,8 @@ function processMetrics(slice, conversationId, tools) {
   const lastWrite = tools.findLastIndex(t => WRITE_TOOL_RE.test(t))
   const count = {}; for (const t of tools) count[t] = (count[t] || 0) + 1
   // 系统写后核对（gap P5）：后端收尾时代读并核对，日志 [PostWriteVerify] conv=<id> result=clean|issues|unavailable|skipped
-  const esc = conversationId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // 没拿到会话 id（编辑器句在发消息前就失败）时不能在这里再抛一次，否则原始错误被「reading 'replace'」盖掉
+  const esc = String(conversationId ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const hv = new RegExp(`\\[PostWriteVerify\\] conv=${esc} result=(\\w+)`).exec(slice)
   // 纠正回合：截断/未闭合的调用、写成文字没执行的调用、只有 thinking 的回合——每条日志对应一次「请重发」
   const malformedRounds = (slice.match(new RegExp(`(?:Truncated tool_code detected|LENGTH-truncated native tool calls|Unexecuted text tool call|Thinking-only turn) for ${esc}[ ,]`, 'g')) || []).length
