@@ -36,7 +36,7 @@ export default {
   "usageTotal": "今月の合計 {credits} Credits（{month}）",
   "usageUnavailable": "今月の使用量を一時的に読み取れませんが、使用量がゼロという意味ではありません。",
   "budgetTitle": "支出アラート",
-  "budgetSubtitle": "どちらも 0 に設定すると無効になります。これは確認を行うタイミングを決めるものであり、ハードな上限ではありません。",
+  "budgetSubtitle": "0 に設定すると無効になります。これは警告を表示するタイミングを決めるものであり、ハードな上限ではありません。",
   "budgetLowBalanceLabel": "残高がこの値を下回ったら通知",
   "budgetLowBalanceNote": "文字起こしの途中で残高不足にならないよう、残高がこの数値を下回るとこのパネルに警告を表示します。",
   "budgetUnit": "Credits（クレジット）",

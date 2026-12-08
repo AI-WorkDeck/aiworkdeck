@@ -33,9 +33,6 @@
               </view>
             </view>
             <text class="user-name">{{ userDisplayName }}</text>
-            <view class="user-role-tag">
-              <text class="role-text">{{ $t('account.standardUserRole') }}</text>
-            </view>
           </view>
 
           <view class="user-actions">
@@ -378,19 +375,6 @@ export default {
   color: var(--awd-text);
   /* 12px 原本由 @username 那一行的下边距提供，那行随「用户名不当名字显示」去掉了 */
   margin-bottom: 12px;
-}
-
-.user-role-tag {
-  background: var(--awd-accent-soft); /* Forest Light */
-  padding: 4px 12px;
-  border-radius: var(--awd-radius-sm);
-  border: 1px solid var(--awd-accent-soft);
-}
-
-.role-text {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-accent-text);
-  font-weight: 500;
 }
 
 .user-actions {

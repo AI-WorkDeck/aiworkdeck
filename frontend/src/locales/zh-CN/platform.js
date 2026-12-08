@@ -60,7 +60,7 @@ export default {
 
   // ---- 花费闸门 ----
   budgetTitle: '花费提醒',
-  budgetSubtitle: '两个阈值都填 0 表示不启用。这里管的是“什么时候问你一句”，不是硬性封顶。',
+  budgetSubtitle: '填 0 表示不启用。这里管的是“什么时候提醒你”，不是硬性封顶。',
   // 刻意不做「每次调用前弹确认」——与「零配置、少打扰」的产品目标冲突。
   budgetLowBalanceLabel: '余额低于此值时提醒',
   budgetLowBalanceNote: '余额掉到这个数以下时在这块面板上提醒，免得转写跑到一半才发现不够。',

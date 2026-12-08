@@ -36,7 +36,7 @@ export default {
   "usageTotal": "이번 달 합계 {credits} Credits ({month})",
   "usageUnavailable": "이번 달 사용량을 일시적으로 읽을 수 없으며, 사용량이 0이라는 뜻은 아닙니다.",
   "budgetTitle": "지출 알림",
-  "budgetSubtitle": "0으로 설정하면 비활성화됩니다. 강제 한도가 아니라 안내 알림을 표시할 기준입니다.",
+  "budgetSubtitle": "0으로 설정하면 비활성화됩니다. 강제 한도가 아니라 알림을 표시할 기준입니다.",
   "budgetLowBalanceLabel": "잔액이 다음 값 미만일 때 알림",
   "budgetLowBalanceNote": "전사 도중 잔액이 부족해지지 않도록 잔액이 이 금액 아래로 내려가면 이 패널에 경고를 표시합니다.",
   "budgetUnit": "Credits(크레딧)",
