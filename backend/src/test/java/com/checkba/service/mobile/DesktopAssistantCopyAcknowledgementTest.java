@@ -76,9 +76,10 @@ class DesktopAssistantCopyAcknowledgementTest {
         var relay=new MobileRelayClientService(true,true,base,"https://www.aiworkdeck.com",stateDir.toString(),accounts,identity,
                 mock(ProjectRepository.class),mock(com.checkba.service.ProjectFileService.class),mock(com.checkba.storage.StorageServiceFactory.class),
                 mock(com.checkba.service.ProjectAiMessageService.class),mock(DesktopRefHandler.class));
-        ReflectionTestUtils.setField(relay,"assistantCopyImporter",importer);ReflectionTestUtils.setField(relay,"assistantCopyReceipts",receipts);return relay;
+        ReflectionTestUtils.setField(relay,"assistantCopyImporter",importer);ReflectionTestUtils.setField(relay,"assistantCopyReceipts",receipts);relays.add(relay);return relay;
     }
-    @AfterEach void stop(){if(server!=null)server.stop(0);}
+    private final List<MobileRelayClientService> relays=new ArrayList<>();
+    @AfterEach void stop(){relays.forEach(MobileRelayClientService::shutdown);if(server!=null)server.stop(0);}
     private DesktopAssistantCopyReceipt receipt(String account,String site,String device) {
         var row=new DesktopAssistantCopyReceipt();String request=UUID.randomUUID().toString();
         row.setAccountScope(DesktopAssistantCopyImportService.sha256(site+"\n"+account));row.setId(DesktopAssistantCopyImportService.sha256(row.getAccountScope()+"\n"+request));

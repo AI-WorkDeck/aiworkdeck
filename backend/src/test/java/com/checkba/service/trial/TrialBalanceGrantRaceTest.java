@@ -4,6 +4,8 @@ package com.checkba.service.trial;
 
 import com.checkba.model.entity.TrialBalance;
 import com.checkba.repository.TrialBalanceRepository;
+import com.zaxxer.hikari.HikariDataSource;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -19,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.*;
+import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,7 +35,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(TrialBalanceService.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:trial-grant-race;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
+        // LOCK_TIMEOUT 放宽到 10 秒：后两个测试要求 B 等到 A 提交，H2 默认 1 秒在繁忙的 CI 上不够
+        // （A 线程被晚调度，B 先锁超时，dev-board#2107）。只有第一个测试需要真实的锁超时，它在 B 的会话里单独调短。
+        "spring.datasource.url=jdbc:h2:mem:trial-grant-race;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
@@ -43,6 +48,8 @@ class TrialBalanceGrantRaceTest {
     @Autowired TrialBalanceRepository repository;
     @Autowired TrialBalanceService service;
     @Autowired PlatformTransactionManager tm;
+    @Autowired EntityManager em;
+    @Autowired DataSource dataSource;
 
     static TrialBalance row(long userId, String region) {
         Instant now = Instant.parse("2026-10-09T00:00:00Z");
@@ -69,7 +76,13 @@ class TrialBalanceGrantRaceTest {
             }));
             assertTrue(inserted.await(10, TimeUnit.SECONDS));
             Future<Throwable> b = pool.submit(() -> {
-                try { new TransactionTemplate(tm).executeWithoutResult(s -> repository.saveAndFlush(row(501, "B"))); return null; }
+                try {
+                    new TransactionTemplate(tm).executeWithoutResult(s -> {
+                        em.createNativeQuery("SET LOCK_TIMEOUT 1000").executeUpdate(); // 只调短 B 这条会话
+                        repository.saveAndFlush(row(501, "B"));
+                    });
+                    return null;
+                }
                 catch (Throwable t) { return t; }
             });
             Throwable thrown;
@@ -79,7 +92,11 @@ class TrialBalanceGrantRaceTest {
             a.get(15, TimeUnit.SECONDS);
             assertNotNull(thrown, "second insert must fail");
             assertInstanceOf(org.springframework.dao.PessimisticLockingFailureException.class, thrown, String.valueOf(thrown));
-        } finally { pool.shutdownNow(); repository.deleteAll(); }
+        } finally {
+            pool.shutdownNow(); repository.deleteAll();
+            // 调短的锁等待是会话级的，连接回池后仍带着它：换掉池里的连接，别让后两个测试拿到 1 秒的会话
+            ((HikariDataSource) dataSource).getHikariPoolMXBean().softEvictConnections();
+        }
     }
 
     /** 双发：B 在 A 未提交期间调 grant；A 提交后 B 必须回读 A 那行，不抛、不重复。 */
