@@ -199,6 +199,10 @@ public class ScratchTransferService {
             newPaths.add(path);
             copied.put(id, fileService.createFolder(target, parent, file.getName(), user).getId());
         } else {
+            // 列表里有、磁盘上没有（QA N14）：点名是哪个文件，不再落到兜底的「服务器内部错误」
+            if (!storage.exists(file.getFilePath())) throw new IllegalArgumentException(LangText.of(
+                    "「" + file.getName() + "」在本机找不到了，这次没有转存任何内容；原件记录仍保留",
+                    "\"" + file.getName() + "\" is missing on this computer, so nothing was copied; the original entries are kept"));
             try {
                 long size = storage.getSize(file.getFilePath());
                 quota.requireProjectCapacity(target, size);
@@ -220,7 +224,13 @@ public class ScratchTransferService {
                 newFile.setIsFolder(false); newFile.setSortOrder(file.getSortOrder());
                 newFile.setCreatedAt(java.time.LocalDateTime.now()); newFile.setUpdatedAt(newFile.getCreatedAt());
                 copied.put(id, files.save(newFile).getId());
-            } catch (Exception e) { throw new IllegalStateException(LangText.of("转存失败，原件仍保留", "Copy failed; originals are preserved"), e); }
+            } catch (IllegalArgumentException e) {
+                throw e; // 空间不足、写入暂停等业务提示原样带给用户
+            } catch (Exception e) {
+                // IllegalArgumentException 走全局处理器的「回显 message」分支；ISE 会被兜底成「服务器内部错误」
+                throw new IllegalArgumentException(LangText.of("转存「" + file.getName() + "」失败，原件仍保留",
+                        "Copying \"" + file.getName() + "\" failed; originals are preserved"), e);
+            }
         }
     }
 
