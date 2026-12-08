@@ -678,9 +678,14 @@
     const dec = (ready && R.decisions) || {}
     const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
     const change = (s, dd) => s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
-      : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || s.new) : h('p', { class: 'muted' }, t('sugg.keepNote'))
+      : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
+    const preview = (s, dd) => {
+      const shown = s.action === 'edit' ? s.new : said(s.answer) || s.new || ''
+      const line = !dd ? (s.action === 'keep' ? said(s.why) : '') : dd.state === 'modified' ? dd.text : dd.state === 'rejected' ? shown : shown
+      return line ? h('span', { class: 'preview' + (dd && dd.state === 'rejected' ? ' struck' : '') }, line) : null
+    }
     const modifyBox = (key, s, dd) => {
-      const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || s.new || ''
+      const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || (s.action === 'answer' ? said(s.answer) : s.new) || ''
       return h('div', { class: 'modify' }, area, h('div', { class: 'row' },
         btn(t('sugg.save'), () => decide(key, 'modify', area.value), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
     }
@@ -689,8 +694,9 @@
       if (!s) return null
       const dd = dec[key]
       return h('details', { class: 'sugg', 'data-key': key, 'data-state': dd ? dd.state : 'open', open: S.openSugg.has(key), on: { toggle: (e) => { e.currentTarget.open ? S.openSugg.add(key) : S.openSugg.delete(key) } } },
-        h('summary', {}, h('span', { class: 'sugg-label' }, t('sugg.title') + ' · ' + t('sugg.' + s.action)),
-          dd ? h('span', { class: 'awd-badge ' + (dd.state === 'rejected' ? 'awd-badge-neutral' : 'awd-badge-success') }, t('sugg.s.' + dd.state)) : null),
+        h('summary', {}, h('span', { class: 'sugg-label' }, t('sugg.title') + ' · ' + (said(s.title) || t('sugg.' + s.action))),
+          dd ? h('span', { class: 'chip ' + dd.state }, { accepted: '✓ ', modified: '✎ ', rejected: '' }[dd.state] + t('sugg.s.' + dd.state)) : null,
+          preview(s, dd)),
         change(s, dd && dd.state === 'modified' ? dd : null),
         said(s.why) ? h('p', { class: 'why' }, said(s.why)) : null,
         s.sources && s.sources.length ? h('p', { class: 'src muted' }, t('sugg.sources') + ': ' + s.sources.join(' · ')) : null,
@@ -710,7 +716,7 @@
     const agreed = ready ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected') : []
     const short = (x) => (x.length > 140 ? x.slice(0, 140) + '…' : x)
     const changesEl = ready ? h('section', { class: 'section changes-agree' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
-      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject)), change(R.items[k], dec[k]))))
+      agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, said(R.items[k].title) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject)), change(R.items[k], dec[k]))))
         : h('p', { class: 'muted' }, t('changes.empty'))) : null
     if (R && R.status === 'pending') pollReview()
 
