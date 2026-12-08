@@ -671,6 +671,8 @@ public class MobileRelayClientService {
     private final AtomicBoolean hotLoopRunning = new AtomicBoolean(false);
     /** 热窗口专用单线程 executor（daemon，惰性创建），不占用 @Scheduled 的调度线程。 */
     private volatile ExecutorService hotExecutor;
+    /** 关停位（{@link #shutdown()}）：置位后热循环不再起，在跑的下一轮即退出。 */
+    private volatile boolean closed = false;
     /** 热窗口时长与轮询间隔：包可见非 final，测试用短值覆盖，避免真睡 120 秒。 */
     static long TRANSFER_HOT_WINDOW_MS = 120_000L;
     static long TRANSFER_HOT_POLL_INTERVAL_MS = 5_000L;
@@ -1843,6 +1845,7 @@ public class MobileRelayClientService {
      * 再次命中热窗口只会顺延 transferHotUntil，不会再启动第二条循环。
      */
     private void enterHotWindow() {
+        if (closed) return;
         transferHotUntil = System.currentTimeMillis() + TRANSFER_HOT_WINDOW_MS;
         if (hotLoopRunning.compareAndSet(false, true)) {
             ensureHotExecutor().submit(this::runHotLoop);
@@ -1869,7 +1872,7 @@ public class MobileRelayClientService {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (!active() || System.currentTimeMillis() >= transferHotUntil) return;
+                if (closed || !active() || System.currentTimeMillis() >= transferHotUntil) return;
                 pollTransferCommands();
             }
         } finally {
@@ -1895,8 +1898,20 @@ public class MobileRelayClientService {
         doorbellExecutor().submit(this::runDoorbell);
     }
 
-    /** 关停门铃：进程收尾与测试收尾都用它，别让 daemon 线程带着退避循环活过来源对象。 */
+    /**
+     * 关停全部后台循环（热轮询、门铃、取件）：进程收尾与测试收尾都用它（dev-board#2107）。
+     * 热循环每轮会按当时的窗口常量顺延截止时间，不关停就可能对着早已关掉的端口再轮询两分钟；
+     * 该端口被后面别的测试的本地服务器复用时，请求就打到人家身上。
+     */
     @jakarta.annotation.PreDestroy
+    void shutdown() {
+        closed = true;
+        stopDoorbell();
+        ExecutorService hot = hotExecutor;
+        if (hot != null) hot.shutdownNow();
+    }
+
+    /** 关停门铃：别让 daemon 线程带着退避循环活过来源对象。 */
     void stopDoorbell() {
         doorbellStopped = true;
         ExecutorService executor = doorbellExecutor;
