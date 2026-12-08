@@ -140,7 +140,7 @@ export default {
   "catalogThisComputer": "คอมพิวเตอร์เครื่องนี้ · พร้อมเปิด",
   "catalogOtherDevice": "คอมพิวเตอร์เครื่องอื่น",
   "catalogDeviceAvailable": "พร้อมใช้งาน · {device}",
-  "catalogDeviceUnavailable": "เปิดคอมพิวเตอร์ · {device}",
+  "catalogDeviceUnavailable": "รอคอมพิวเตอร์ · {device}",
   "catalogLoadingFiles": "กำลังโหลดไฟล์ คุณสามารถปิดรายการนี้หรือเลือกโครงการอื่นได้",
   "catalogCancelled": "หยุดรอแล้ว",
   "catalogDeviceUnavailableHelp": "เปิด AI WorkDeck บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
@@ -148,5 +148,5 @@ export default {
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",
   "catalogAvailabilityRemote": "พร้อมใช้งาน",
-  "catalogAvailabilityWaiting": "เปิดคอมพิวเตอร์"
+  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์"
 }

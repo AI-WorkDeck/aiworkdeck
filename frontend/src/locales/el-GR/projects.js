@@ -140,7 +140,7 @@ export default {
   "catalogThisComputer": "Αυτός ο υπολογιστής · Έτοιμο για άνοιγμα",
   "catalogOtherDevice": "άλλος υπολογιστής",
   "catalogDeviceAvailable": "Διαθέσιμο · {device}",
-  "catalogDeviceUnavailable": "Άνοιγμα υπολογιστή · {device}",
+  "catalogDeviceUnavailable": "Αναμονή για υπολογιστή · {device}",
   "catalogLoadingFiles": "Φόρτωση αρχείων. Μπορείτε να κλείσετε αυτή τη λίστα ή να επιλέξετε another έργο.",
   "catalogCancelled": "Η αναμονή διακόπηκε",
   "catalogDeviceUnavailableHelp": "Ανοίξτε το AI WorkDeck στη συσκευή {device} και μετά ανανεώστε για να ανακτήσετε τα αρχεία.",
@@ -148,5 +148,5 @@ export default {
   "catalogAvailabilityLocal": "Εδώ",
   "catalogAvailabilityCloud": "Σύννεφο",
   "catalogAvailabilityRemote": "Διαθέσιμο",
-  "catalogAvailabilityWaiting": "Άνοιγμα υπολογιστή"
+  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή"
 }

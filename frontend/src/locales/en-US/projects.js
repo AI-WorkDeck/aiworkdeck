@@ -161,7 +161,7 @@ export default {
   catalogThisComputer: "This computer · Ready to open",
   catalogOtherDevice: "another computer",
   catalogDeviceAvailable: "Available · {device}",
-  catalogDeviceUnavailable: "Open computer · {device}",
+  catalogDeviceUnavailable: "Waiting for computer · {device}",
   catalogLoadingFiles: "Loading files. You can close this list or select another project.",
   catalogCancelled: "Stopped waiting",
   catalogDeviceUnavailableHelp: "Open AI WorkDeck on {device}, then refresh to retrieve files.",
@@ -169,5 +169,5 @@ export default {
   catalogAvailabilityLocal: 'Here',
   catalogAvailabilityCloud: 'Cloud',
   catalogAvailabilityRemote: 'Available',
-  catalogAvailabilityWaiting: 'Open computer',
+  catalogAvailabilityWaiting: "Waiting for computer",
 }
