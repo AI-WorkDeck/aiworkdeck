@@ -281,3 +281,13 @@ test('「仍然遮蔽」文案 20 语种齐全', async () => {
     assert.match(panels.deMaskAnywayLabel || '', /\{value\}/, `${lang} panels.deMaskAnywayLabel 缺 {value}`)
   }
 })
+
+// ==================== 复敏密码为空（patrol 20261201-2105） ====================
+
+test('编号方式生成前密码为空：按钮旁直接说要填密码，不是只有一个灰按钮', async () => {
+  const state = { fileId: 1, fileName: 'a.docx', operation: 'redact', mode: 'TOKEN', mappingExists: false, preview: { text: 'x', counts: {} } }
+  const empty = stripComments(await render({ ...state, password: '' }))
+  assert.match(empty, /role="status"[^>]*>panels\.dePasswordHint</, '空密码时要有可读的提示')
+  const filled = stripComments(await render({ ...state, password: 'secret' }))
+  assert.doesNotMatch(filled, /role="status"[^>]*>panels\.dePasswordHint</, '填了密码提示要消失')
+})
