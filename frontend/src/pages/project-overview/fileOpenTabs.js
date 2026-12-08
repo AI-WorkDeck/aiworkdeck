@@ -134,6 +134,12 @@ export const fileOpenTabsMethods = {
     // Handle file open request from ChatInterface (file changes popup)
     // { name, fileId }：fileId 是后端 file_change 带来的（dev-board#852），按 id 优先、名字其次；
     // 匹配规则在 utils/chatFileChange.js（纯函数，有单测）。
+    // 对话框「+ → 添加文件」导入完：重载资源管理器（QA N13，此前要重开项目才看得到）
+    onChatFilesImported({ projectId } = {}) {
+      if (projectId != null && String(projectId) !== String(this.projectId)) return
+      const tree = this.$refs && this.$refs.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+    },
     async handleOpenFileFromChat({ name, fileId } = {}) {
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
       if (!name && !hasFileId) return
