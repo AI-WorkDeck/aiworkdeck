@@ -93,6 +93,7 @@
     "test:lowa-pdf-export": "node tests/lowa-e2e/pdf-export.mjs",
     "test:lowa-pdf-final-view": "node tests/lowa-e2e/pdf-export-final-view.mjs",
     "test:lowa-revision-view-toggle": "node tests/lowa-e2e/revision-view-toggle.mjs",
+    "test:lowa-guest-panel-language": "node tests/lowa-e2e/guest-panel-language.mjs",
     "test:lowa-multilang-fonts": "node tests/lowa-e2e/multilang-fonts.mjs",
     "test:lowa-undo-redo": "node tests/lowa-e2e/undo-redo-kinds.mjs",
     "test:lowa-anchor-insert": "node tests/lowa-e2e/anchor-insert-export-pdf.mjs",

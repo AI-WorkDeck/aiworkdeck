@@ -4,13 +4,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import { attachSemanticWritingPanel } from '../../src/composables/semanticWritingPanel.js'
+import editorEn from '../../src/locales/en-US/editor.js'
+import editorJa from '../../src/locales/ja-JP/editor.js'
 const tick=()=>new Promise(r=>setTimeout(r,5))
-function fixture(t){
-  const dom=new JSDOM('<html><head></head><body><canvas></canvas><textarea></textarea></body></html>',{pretendToBeVisual:true});const doc=dom.window.document
+function fixture(t,opts={}){
+  const dom=new JSDOM('<html lang="zh"><head></head><body><canvas></canvas><textarea></textarea></body></html>',{pretendToBeVisual:true});const doc=dom.window.document
   const calls=[],sent=[],listeners=new Set();let result={view:{id:'j',status:'READY',profileLabel:'尽调报告与法律意见书',facts:[{id:'f',sourceId:'src',quote:'材料原话：<img src=x onerror=alert(1)>',label:'取得状态',value:'未取得'}],sources:[{id:'src',name:'合成资料',version:'V2',locator:'第2页',text:'原文'}],advice:[{text:'相关事项尚待核实。',factIds:['f'],sourceIds:['src'],explanation:'材料尚未取得'}]},notices:[]}
   function emit(m){for(const l of listeners)l(m)}
   const transport={subscribe:l=>{listeners.add(l);return()=>listeners.delete(l)},send:m=>{sent.push(m);if(m.type!=='writing-request')return;calls.push(m);const r=m.action==='semantic-settings'?{stance:'收购方',cutoffDate:'2026-09-15',files:[1,2,3,4,5].map(id=>({id,name:`合成材料${id}`}))}:m.action==='semantic-generate'?result:m.action==='semantic-accept'?{applied:true,message:'已采用，可撤销。'}:{};queueMicrotask(()=>emit({type:'writing-response',session:m.session,id:m.id,result:r}))}}
-  const panel=attachSemanticWritingPanel({canvas:doc.querySelector('canvas'),input:doc.querySelector('textarea'),transport,focus:()=>{}})
+  const panel=attachSemanticWritingPanel({canvas:doc.querySelector('canvas'),input:doc.querySelector('textarea'),transport,focus:()=>{},...opts})
   emit({type:'writing-config',config:{session:'session-1',writable:true}})
   t.after(()=>{panel.destroy();dom.window.close()})
   return {doc,calls,sent,panel,dom,emit,setResult:r=>{result=r},
@@ -62,3 +64,8 @@ test('the Drafting sheet announces itself and closes when Autocomplete settings 
   assert.equal(f.sheet().hidden, true)
   assert.equal(f.states().at(-1).open, false, 'the host toolbar learns it closed')
 })
+
+// patrol 1202-1950 / dev-board#2124: the editor page is <html lang="zh">; the sheet follows the app language.
+test('English UI: the sheet is English even though the editor page says lang=zh',async t=>{const f=fixture(t,{language:'en-US'});await f.open();assert.equal(f.sheet().querySelector('strong').textContent,editorEn.semanticWriting.panelTitle);assert.ok(f.button(editorEn.semanticWriting.modeSentence));assert.equal(f.button('续写一句'),undefined)})
+test('any app locale: the sheet uses that locale\'s dictionary, missing keys fall back',async t=>{const ja={...editorJa.semanticWriting};delete ja.closeBtn;const f=fixture(t,{language:'en-US',dictionary:ja});await f.open();assert.equal(f.sheet().querySelector('strong').textContent,editorJa.semanticWriting.panelTitle);assert.ok(f.button(editorJa.semanticWriting.modeSentence));assert.ok(f.button(editorEn.semanticWriting.closeBtn),'missing key falls back to the ?uilang= language')})
+test('no language given keeps the Chinese default',async t=>{const f=fixture(t);await f.open();assert.ok(f.button('续写一句'))})

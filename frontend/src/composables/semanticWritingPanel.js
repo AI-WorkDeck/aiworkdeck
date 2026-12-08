@@ -5,19 +5,23 @@ import editorEn from '../locales/en-US/editor.js'
 import { EDITOR_SHEET_EVENT } from './writingAssistancePresentation.js'
 
 /** Guest UI only. All data and mutations travel through the existing writing session. */
-export function attachSemanticWritingPanel({ canvas, input, transport, focus, overlayContainer, bounds }) {
+// dictionary: the app locale's editor.semanticWriting (any of the 20 languages, loaded by the editor page).
+// language: the page's ?uilang= (zh-CN / zh-TW / en-US), the fallback when that dictionary is missing.
+// The page's own <html lang> is always "zh" and must not decide (patrol 1202-1950, dev-board#2124).
+export function attachSemanticWritingPanel({ canvas, input, transport, focus, overlayContainer, bounds, language, dictionary }) {
   const doc = canvas.ownerDocument, win = doc.defaultView
   function sw(key, params) {
     let en = false
     try {
-      const l = doc?.documentElement?.lang
+      const l = language
         || win?.localStorage?.getItem('checkba_app_language')
         || (typeof localStorage !== 'undefined' && localStorage.getItem('checkba_app_language'))
+        || doc?.documentElement?.lang
         || ''
       if (l && !l.startsWith('zh')) en = true
     } catch (_) { /* ignore */ }
-    const dict = (en ? editorEn : editorZh)?.semanticWriting || editorZh.semanticWriting
-    let text = dict[key] || editorZh.semanticWriting[key] || key
+    const fallback = (en ? editorEn : editorZh)?.semanticWriting || editorZh.semanticWriting
+    let text = dictionary?.[key] || fallback[key] || editorZh.semanticWriting[key] || key
     if (params && typeof text === 'string') {
       for (const [k, v] of Object.entries(params)) {
         text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v ?? ''))
