@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "È nel tuo calendario.",
   "panel.m.fr.notifyNoCal": "Scegli un calendario per le chiamate di inquadramento in AI Firm.",
   "panel.m.action.share": "Condividi le modifiche con il cliente",
+  "panel.m.action.reviewItems": "Esamina {n} punti",
   "panel.m.action.shareAgain": "Condividi di nuovo",
   "panel.m.action.waiting": "In attesa del cliente · {a}/{n} approvate",
   "panel.m.changes.shared": "Condivise con il cliente: {a} di {n} approvate.",

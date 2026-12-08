@@ -331,6 +331,7 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .diff { display: grid; gap: 4px; line-height: 1.5; }
 .diff del { color: var(--awd-text-3, #8E897C); text-decoration-color: var(--awd-danger, #B4432F); }
 .diff ins { text-decoration: underline; text-decoration-color: var(--awd-accent, #2F5D50); text-underline-offset: 2px; }
+.diff.inline { display: block; }
 .ans { margin: 0; line-height: 1.5; }
 .ai-summary > .awd-btn { justify-self: start; width: auto; }
 .sugg[data-state="rejected"] .diff, .sugg[data-state="rejected"] .ans, .sugg[data-state="rejected"] .why { opacity: .55; }

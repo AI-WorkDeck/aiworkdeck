@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "已加入您的行事曆。",
   "panel.m.fr.notifyNoCal": "請在 AI Firm 中為方案溝通選擇一個行事曆。",
   "panel.m.action.share": "與客戶共享修改",
+  "panel.m.action.reviewItems": "審閱 {n} 項",
   "panel.m.action.shareAgain": "重新共享修改",
   "panel.m.action.waiting": "等待客戶確認 · 已批准 {a}/{n}",
   "panel.m.changes.shared": "已與客戶共享：已批准 {a}/{n} 項。",

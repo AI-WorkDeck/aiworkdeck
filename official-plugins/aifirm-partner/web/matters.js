@@ -629,9 +629,12 @@
     const P = d.proposal && d.proposal.items ? d.proposal : null
     const step = closed || !latest ? '' : proposalStep(d)
     const approvedN = P ? P.items.filter((i) => i.reply && i.reply.state === 'approved').length : 0
+    // While AI suggestions are untouched the next step is the review itself, not Mark reviewed (#2069 screening).
+    const openN = step === 'review' ? Object.keys(d.deskReview.items).filter((k) => !(d.deskReview.decisions || {})[k]).length : 0
     const stepBtn = accept || saveVer || !step || step === 'sign' ? null
       : step === 'wait' ? btn(t('action.waiting', { a: approvedN, n: P.items.length }), null, { primary: true, disabled: true })
-        : btn(t({ share: 'action.share', reshare: 'action.shareAgain', apply: 'action.applySign' }[step]), step === 'apply' ? applyAndSign : shareChanges, { primary: true })
+        : btn(t({ review: 'action.reviewItems', share: 'action.share', reshare: 'action.shareAgain', apply: 'action.applySign' }[step], { n: openN }),
+          step === 'apply' ? applyAndSign : step === 'review' ? firstOpenItem : shareChanges, { primary: true })
     const sign = btn(t('action.signoff'), signOff, { primary: !accept && !saveVer && !stepBtn && d.status !== 'review', disabled: closed || !latest })
     const docBtns = [
       editor ? btn(t('action.editInAwd'), editInAwd, { disabled: closed || !latest }) : btn(t('action.edit'), () => editText(latest), { disabled: closed || !latest }),
@@ -696,8 +699,12 @@
     const titleOf = (s, dd) => (dd && dd.state === 'modified' && dd.title) || said(s.title)
     const whyOf = (s, dd) => (dd && dd.state === 'modified' && dd.why) || said(s.why)
     const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
-    const change = (s, dd) => dd && dd.wording ? h('div', { class: 'diff' }, h('del', {}, dd.wording.old), h('ins', {}, dd.wording.new))
-      : s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
+    // A small change reads word-level inside its sentence (AI Firm changeParts, the redline engine's rule); a rewrite has
+    // no parts and stays struck and retyped (#2069 screening).
+    const diff = (parts, o, n) => (Array.isArray(parts) ? h('div', { class: 'diff inline' }, parts.map(([op, x]) => (op < 0 ? h('del', {}, x) : op > 0 ? h('ins', {}, x) : x)))
+      : h('div', { class: 'diff' }, h('del', {}, o), h('ins', {}, n)))
+    const change = (s, dd) => dd && dd.wording ? diff(dd.parts, dd.wording.old, dd.wording.new)
+      : s.action === 'edit' ? (dd && dd.text ? diff(dd.parts, s.old, dd.text) : diff(s.parts, s.old, s.new))
       : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
     const preview = (s, dd) => {
       const shown = s.action === 'edit' ? s.new : said(s.answer) || s.new || ''
@@ -831,7 +838,8 @@
   }
 
   // #2069 B5: where the changes to agree stand. 'share' (decided, not shared yet), 'wait' (shared, not every change
-  // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'sign' (nothing to agree, or applied).
+  // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'review' (no change yet, suggestions
+  // untouched), 'sign' (nothing pending, or applied).
   const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim()
   // A modification's own words as the server shares them: an answer turned into a wording change is an edit (its new words).
   const ownText = (dd) => (dd.wording ? dd.wording.new : dd.text)
@@ -865,13 +873,20 @@
     const dec = (R && R.decisions) || {}
     // Same rule as the server (AI Firm src/proposal.js shareable): edits and answers; "keep" changes nothing.
     const keys = R ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected' && R.items[k].action !== 'keep') : []
-    if (!keys.length) return 'sign'
+    // No change yet: review the untouched suggestions first; Mark reviewed only when nothing is pending.
+    if (!keys.length) return R && Object.keys(R.items).some((k) => !dec[k]) ? 'review' : 'sign'
     if (!P) return 'share'
     const en = (o) => (o && (o.en || o.zh)) || ''
     const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [ownText(dec[k]), dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
     const shared = P.items.map((i) => i.key + '=' + (i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : '')).sort().join('|')
     if (now !== shared) return 'reshare'
     return P.items.every((i) => i.reply && i.reply.state === 'approved') ? 'apply' : 'wait'
+  }
+  // "Review n items": open the first untouched suggestion and bring it into view.
+  function firstOpenItem() {
+    const R = S.detail.deskReview, dec = R.decisions || {}
+    const el = [...document.querySelectorAll('#m-detail details.sugg[data-key]')].find((x) => R.items[x.dataset.key] && !dec[x.dataset.key])
+    if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
   }
   async function shareChanges() {
     try {

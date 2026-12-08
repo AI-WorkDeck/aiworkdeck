@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "Takviminize eklendi.",
   "panel.m.fr.notifyNoCal": "AI Firm'de çerçeve görüşmeleri için bir takvim seçin.",
   "panel.m.action.share": "Değişiklikleri müvekkille paylaş",
+  "panel.m.action.reviewItems": "{n} maddeyi incele",
   "panel.m.action.shareAgain": "Yeniden paylaş",
   "panel.m.action.waiting": "Müvekkil bekleniyor · {a}/{n} onaylandı",
   "panel.m.changes.shared": "Müvekkille paylaşıldı: {n} değişiklikten {a} tanesi onaylandı.",

@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "أُضيفت إلى تقويمك.",
   "panel.m.fr.notifyNoCal": "اختر تقويمًا لمكالمات التأطير في AI Firm.",
   "panel.m.action.share": "مشاركة التغييرات مع العميل",
+  "panel.m.action.reviewItems": "مراجعة {n} بنود",
   "panel.m.action.shareAgain": "المشاركة مجددًا",
   "panel.m.action.waiting": "بانتظار العميل · تمت الموافقة على {a}/{n}",
   "panel.m.changes.shared": "تمت المشاركة مع العميل: الموافقة على {a} من {n}.",

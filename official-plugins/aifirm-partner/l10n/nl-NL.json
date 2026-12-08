@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "Het staat in uw agenda.",
   "panel.m.fr.notifyNoCal": "Kies in AI Firm een agenda voor kadergesprekken.",
   "panel.m.action.share": "Wijzigingen delen met cliënt",
+  "panel.m.action.reviewItems": "{n} punten beoordelen",
   "panel.m.action.shareAgain": "Opnieuw delen",
   "panel.m.action.waiting": "Wacht op cliënt · {a}/{n} goedgekeurd",
   "panel.m.changes.shared": "Gedeeld met de cliënt: {a} van {n} goedgekeurd.",

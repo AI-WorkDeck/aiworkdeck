@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "Cuộc gọi đã có trong lịch của bạn.",
   "panel.m.fr.notifyNoCal": "Hãy chọn một lịch cho các cuộc gọi định hướng trong AI Firm.",
   "panel.m.action.share": "Chia sẻ thay đổi với khách hàng",
+  "panel.m.action.reviewItems": "Xem xét {n} mục",
   "panel.m.action.shareAgain": "Chia sẻ lại",
   "panel.m.action.waiting": "Chờ khách hàng · đã duyệt {a}/{n}",
   "panel.m.changes.shared": "Đã chia sẻ với khách hàng: đã duyệt {a}/{n}.",

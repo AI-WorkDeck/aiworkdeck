@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "カレンダーに追加されています。",
   "panel.m.fr.notifyNoCal": "AI Firm でフレーミングコール用のカレンダーを選択してください。",
   "panel.m.action.share": "変更をクライアントと共有",
+  "panel.m.action.reviewItems": "{n} 件を確認",
   "panel.m.action.shareAgain": "変更を再共有",
   "panel.m.action.waiting": "クライアント確認待ち · {a}/{n} 承認済み",
   "panel.m.changes.shared": "クライアントと共有済み：{n} 件中 {a} 件承認。",

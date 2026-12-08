@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "यह आपके कैलेंडर में जोड़ दी गई है।",
   "panel.m.fr.notifyNoCal": "AI Firm में फ्रेमिंग कॉल के लिए एक कैलेंडर चुनें।",
   "panel.m.action.share": "क्लाइंट के साथ बदलाव साझा करें",
+  "panel.m.action.reviewItems": "{n} बिंदुओं की समीक्षा करें",
   "panel.m.action.shareAgain": "फिर से साझा करें",
   "panel.m.action.waiting": "क्लाइंट की प्रतीक्षा · {a}/{n} स्वीकृत",
   "panel.m.changes.shared": "क्लाइंट के साथ साझा: {n} में से {a} स्वीकृत।",

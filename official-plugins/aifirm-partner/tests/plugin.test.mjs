@@ -206,7 +206,8 @@ test('changes to agree (#2069 B5): share, wait, share again, apply then mark rev
   const proposalStep = new Function(src + '; return proposalStep')()
   const R = { status: 'ready', items: { a: { action: 'edit', old: 'x', new: 'y' }, b: { action: 'keep' } }, decisions: { a: { state: 'accepted' }, b: { state: 'accepted' } } }
   const item = (reply, extra = {}) => ({ key: 'a', action: 'edit', new: 'y', modified: false, reply, ...extra })
-  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'sign', 'nothing decided: mark reviewed')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'review', 'nothing decided: review the items first (#2069 screening)')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'rejected' }, b: { state: 'accepted' } } } }), 'sign', 'all handled, nothing to agree: mark reviewed')
   assert.equal(proposalStep({ deskReview: R }), 'share')
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item(null)] } }), 'wait')
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'ask', text: 'no' })] } }), 'wait')
@@ -277,11 +278,32 @@ test('answer → wording change (#2069 D): clause picker, wording sent, compared
   assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value, \.\.\.\(w \? \{ wording: w \} : \{\}\) \}\)/)
   assert.match(m, /const ownText = \(dd\) => \(dd\.wording \? dd\.wording\.new : dd\.text\)/)
   assert.equal((m.match(/\[ownText\(dec\[k\]\), dec\[k\]\.title/g) || []).length, 2, 'proposalStep and changedSinceShare compare the shared edit')
-  assert.match(m, /dd && dd\.wording \? h\('div', \{ class: 'diff' \}, h\('del', \{\}, dd\.wording\.old\), h\('ins', \{\}, dd\.wording\.new\)\)/)
   assert.equal(en['panel.m.sugg.alsoWording'], 'Also change the wording')
   assert.equal(zh['panel.m.sugg.alsoWording'], '同时修改条款文字')
   assert.match(m, /filter\(\(m\) => !\(m\.consult && m\.consult\.kind === 'framing' && m\.consult\.framework && Object\.keys\(m\.consult\.framework\.started \|\| \{\}\)\.length\)\)/)
   const css = read('web/panel.css')
   assert.match(css, /\.flags \{[^}]*grid-template-columns: minmax\(0, 1fr\);/, 'a long one-line preview must not widen the detail pane')
   assert.match(css, /\.flags li \{[^}]*grid-template-columns: minmax\(0, 1fr\);/)
+})
+
+test('#2069 screening: small changes read word-level; the primary leads into the review while items are untouched', () => {
+  const m = read('web/matters.js'), css = read('web/panel.css'), en = load('en-US'), zh = load('zh-CN')
+  // Word-level parts come from the AI Firm server (changeParts, the redline engine's rule); a rewrite has none.
+  assert.match(m, /const diff = \(parts, o, n\) => \(Array\.isArray\(parts\) \? h\('div', \{ class: 'diff inline' \}, parts\.map\(\(\[op, x\]\) => \(op < 0 \? h\('del', \{\}, x\) : op > 0 \? h\('ins', \{\}, x\) : x\)\)\)/)
+  assert.match(m, /dd && dd\.wording \? diff\(dd\.parts, dd\.wording\.old, dd\.wording\.new\)/)
+  assert.match(css, /\.diff\.inline \{ display: block; \}/)
+  // proposalStep, run for real: untouched items → 'review'; a change → 'share'; nothing pending → 'sign'.
+  const i = m.indexOf('function proposalStep'); let d = 0, j = m.indexOf('{', i)
+  for (let k = j; k < m.length; k++) { if (m[k] === '{') d++; if (m[k] === '}' && !--d) { j = k; break } }
+  const step = new Function('norm', 'ownText', m.slice(i, j + 1) + ';return proposalStep')((x) => String(x || '').replace(/\s+/g, ' ').trim(), (dd) => (dd.wording ? dd.wording.new : dd.text))
+  const items = { 'flag:f1': { action: 'answer' }, 'flag:f2': { action: 'keep' }, 'flag:f3': { action: 'edit' } }
+  const R = (decisions) => ({ deskReview: { status: 'ready', items, decisions }, proposal: null })
+  assert.equal(step(R({})), 'review', 'nothing handled yet: go to the items, not Mark reviewed')
+  assert.equal(step(R({ 'flag:f2': { state: 'accepted' } })), 'review', 'a kept item is handled, two are still open')
+  assert.equal(step(R({ 'flag:f1': { state: 'accepted' } })), 'share', 'once a change exists, share it')
+  assert.equal(step(R({ 'flag:f1': { state: 'rejected' }, 'flag:f2': { state: 'accepted' }, 'flag:f3': { state: 'rejected' } })), 'sign', 'nothing pending: Mark reviewed')
+  assert.equal(step({ deskReview: null, proposal: null }), 'sign', 'no head start: Mark reviewed as before')
+  assert.match(m, /review: 'action\.reviewItems'/)
+  assert.equal(en['panel.m.action.reviewItems'], 'Review {n} items')
+  assert.equal(zh['panel.m.action.reviewItems'], '审阅 {n} 项')
 })

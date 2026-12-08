@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "Он добавлен в ваш календарь.",
   "panel.m.fr.notifyNoCal": "Выберите календарь для установочных звонков в AI Firm.",
   "panel.m.action.share": "Отправить изменения клиенту",
+  "panel.m.action.reviewItems": "Проверить пунктов: {n}",
   "panel.m.action.shareAgain": "Отправить повторно",
   "panel.m.action.waiting": "Ожидание клиента · одобрено {a}/{n}",
   "panel.m.changes.shared": "Отправлено клиенту: одобрено {a} из {n}.",

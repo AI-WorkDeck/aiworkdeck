@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "Έχει προστεθεί στο ημερολόγιό σας.",
   "panel.m.fr.notifyNoCal": "Επιλέξτε ένα ημερολόγιο για τις κλήσεις πλαισίωσης στο AI Firm.",
   "panel.m.action.share": "Κοινοποίηση αλλαγών στον πελάτη",
+  "panel.m.action.reviewItems": "Έλεγχος {n} σημείων",
   "panel.m.action.shareAgain": "Νέα κοινοποίηση",
   "panel.m.action.waiting": "Αναμονή πελάτη · {a}/{n} εγκρίθηκαν",
   "panel.m.changes.shared": "Κοινοποιήθηκε στον πελάτη: εγκρίθηκαν {a} από {n}.",

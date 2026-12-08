@@ -479,6 +479,7 @@
   "panel.m.fr.notifyCal": "It is on your calendar.",
   "panel.m.fr.notifyNoCal": "Choose a calendar for framing calls in AI Firm.",
   "panel.m.action.share": "Share changes with client",
+  "panel.m.action.reviewItems": "Review {n} items",
   "panel.m.action.shareAgain": "Share changes again",
   "panel.m.action.waiting": "Waiting on client · {a}/{n} approved",
   "panel.m.changes.shared": "Shared with the client: {a} of {n} approved.",
