@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "Bagikan ulang",
   "panel.m.action.waiting": "Menunggu klien · {a}/{n} disetujui",
   "panel.m.changes.shared": "Dibagikan ke klien: {a} dari {n} disetujui.",
-  "panel.m.changes.edited": "Anda mengubahnya setelah dibagikan. Bagikan ulang.",
   "panel.m.changes.applied": "Diterapkan sebagai versi {n}; berkas Word menampilkannya sebagai lacak perubahan.",
   "panel.m.changes.appliedNoText": "Diterapkan; teks dokumen tidak berubah.",
   "panel.m.changes.reply.none": "Menunggu klien",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "Perubahan dibagikan ke klien",
   "panel.m.action.applySign": "Terapkan perubahan · Tandai sudah ditinjau",
   "panel.m.sugg.modTitle": "Judul yang dilihat klien",
-  "panel.m.sugg.modWhy": "Alasan yang dilihat klien"
+  "panel.m.sugg.modWhy": "Alasan yang dilihat klien",
+  "panel.m.changes.editedOne": "Anda mengubah 1 item setelah dibagikan. Bagikan ulang.",
+  "panel.m.changes.editedMany": "Anda mengubah {n} item setelah dibagikan. Bagikan ulang.",
+  "panel.m.changes.reply.askedUpdated": "Klien meminta: {text} · Diperbarui",
+  "panel.m.fr.calChange": "Ubah"
 }

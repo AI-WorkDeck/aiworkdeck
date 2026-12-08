@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "Condividi di nuovo",
   "panel.m.action.waiting": "In attesa del cliente · {a}/{n} approvate",
   "panel.m.changes.shared": "Condivise con il cliente: {a} di {n} approvate.",
-  "panel.m.changes.edited": "Le hai cambiate dopo averle condivise. Condividile di nuovo.",
   "panel.m.changes.applied": "Applicate nella versione {n}; il file Word le mostra come revisioni.",
   "panel.m.changes.appliedNoText": "Applicate; il testo del documento non è cambiato.",
   "panel.m.changes.reply.none": "In attesa del cliente",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "Modifiche condivise con il cliente",
   "panel.m.action.applySign": "Applica le modifiche · Segna come rivisto",
   "panel.m.sugg.modTitle": "Titolo visto dal cliente",
-  "panel.m.sugg.modWhy": "Motivo visto dal cliente"
+  "panel.m.sugg.modWhy": "Motivo visto dal cliente",
+  "panel.m.changes.editedOne": "Hai cambiato 1 elemento dopo la condivisione. Condividi di nuovo.",
+  "panel.m.changes.editedMany": "Hai cambiato {n} elementi dopo la condivisione. Condividi di nuovo.",
+  "panel.m.changes.reply.askedUpdated": "Il cliente ha chiesto: {text} · Aggiornato",
+  "panel.m.fr.calChange": "Cambia"
 }

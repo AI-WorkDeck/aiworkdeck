@@ -738,11 +738,13 @@
     const short = (x) => (x.length > 140 ? x.slice(0, 140) + '…' : x)
     const replyChip = (i) => !i.reply ? h('span', { class: 'chip waiting' }, t('changes.reply.none'))
       : i.reply.state === 'approved' ? h('span', { class: 'chip accepted' }, '✓ ' + t('changes.reply.approved'))
-        : h('span', { class: 'chip asked' }, t('changes.reply.ask', { text: i.reply.text || '' }))
+        : edited.includes(i.key) ? h('span', { class: 'chip asked answered' }, t('changes.reply.askedUpdated', { text: i.reply.text || '' }))
+          : h('span', { class: 'chip asked' }, t('changes.reply.ask', { text: i.reply.text || '' }))
+    const edited = changedSinceShare(d)
     const replyOf = (k) => (P && P.status === 'shared' && P.items.find((i) => i.key === k)) || null
     const changesEl = ready ? h('section', { class: 'section changes-agree', 'data-step': step || 'none' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
       P && P.status === 'applied' ? h('p', { class: 'muted' }, P.applied && P.applied.n ? t('changes.applied', { n: P.applied.n }) : t('changes.appliedNoText'))
-        : P ? h('p', { class: 'muted' }, step === 'reshare' ? t('changes.edited') : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
+        : P ? h('p', { class: 'muted' }, step === 'reshare' ? (edited.length === 1 ? t('changes.editedOne') : t('changes.editedMany', { n: edited.length })) : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
       agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, titleOf(R.items[k], dec[k]) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject),
         replyOf(k) ? replyChip(replyOf(k)) : null), change(R.items[k], dec[k]))))
         : h('p', { class: 'muted' }, t('changes.empty'))) : null
@@ -811,6 +813,16 @@
   // #2069 B5: where the changes to agree stand. 'share' (decided, not shared yet), 'wait' (shared, not every change
   // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'sign' (nothing to agree, or applied).
   const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim()
+  // The keys whose shared form differs from the desk's current decision (added, removed or reworded since sharing).
+  function changedSinceShare(d) {
+    const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null, P = d.proposal && d.proposal.items ? d.proposal : null
+    if (!R || !P || P.status !== 'shared') return []
+    const dec = R.decisions || {}, en = (o) => (o && (o.en || o.zh)) || ''
+    const now = {}, was = {}
+    for (const k of Object.keys(R.items).filter((x) => dec[x] && dec[x].state !== 'rejected' && R.items[x].action !== 'keep')) now[k] = dec[k].state === 'modified' ? [dec[k].text, dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : ''
+    for (const i of P.items) was[i.key] = i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : ''
+    return [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((k) => now[k] !== was[k])
+  }
   function proposalStep(d) {
     const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null
     const P = d.proposal && d.proposal.items ? d.proposal : null

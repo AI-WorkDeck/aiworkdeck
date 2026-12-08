@@ -198,7 +198,7 @@ test('changes to agree (#2069 B5): share, wait, share again, apply then mark rev
   for (const loc of LOCALES) {
     const d = load(loc)
     assert.ok(d['panel.m.action.applySign'].endsWith(' · ' + d['panel.m.action.signoff']), loc + ': the apply button ends in Mark reviewed')
-    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.edited', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
+    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.editedOne', 'changes.editedMany', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
   }
   assert.equal(load('zh-CN')['panel.m.action.applySign'], '应用修改 · 标记已审阅')
   // The step logic, run on its own.
@@ -242,4 +242,19 @@ test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed
   assert.match(css, /\.framing \.fr-doc/)
   // A framing call in the Matters list reads its topic (a booked call has no note), never an empty card.
   assert.match(m, /\(m\.consult && \(m\.consult\.note \|\| m\.consult\.topic\)\)/)
+})
+
+// #2069 screening film-prep polish: the desk counts what changed since sharing, a question the lawyer answered by
+// updating the change reads as answered, and a chosen framing-call calendar is one quiet line.
+test('film-prep polish (#2069): count-aware reshare, answered question chip, quiet calendar line', () => {
+  const m = read('web/matters.js'), fr = read('web/framing.js'), en = load('en-US')
+  assert.match(m, /function changedSinceShare\(d\)/)
+  assert.match(m, /edited\.length === 1 \? t\('changes\.editedOne'\) : t\('changes\.editedMany', \{ n: edited\.length \}\)/)
+  assert.match(m, /edited\.includes\(i\.key\) \? h\('span', \{ class: 'chip asked answered' \}, t\('changes\.reply\.askedUpdated'/)
+  assert.equal(en['panel.m.changes.editedOne'], 'You changed 1 item since sharing. Share again.')
+  assert.equal(en['panel.m.changes.reply.askedUpdated'], 'Client asked: {text} · Updated')
+  assert.ok(!('panel.m.changes.edited' in en), 'the count-less line is gone')
+  assert.match(fr, /if \(F\.cal && F\.cal\.project && !F\.calErr\[k\] && !F\.calChange\)/)
+  assert.match(fr, /t\('calChange'\)/)
+  assert.equal(en['panel.m.fr.calOn'], 'On the calendar: {project}')
 })

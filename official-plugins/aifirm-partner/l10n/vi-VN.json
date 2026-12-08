@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "Chia sẻ lại",
   "panel.m.action.waiting": "Chờ khách hàng · đã duyệt {a}/{n}",
   "panel.m.changes.shared": "Đã chia sẻ với khách hàng: đã duyệt {a}/{n}.",
-  "panel.m.changes.edited": "Bạn đã sửa sau khi chia sẻ. Hãy chia sẻ lại.",
   "panel.m.changes.applied": "Đã áp dụng thành phiên bản {n}; tệp Word hiển thị dưới dạng theo dõi thay đổi.",
   "panel.m.changes.appliedNoText": "Đã áp dụng; nội dung văn bản không đổi.",
   "panel.m.changes.reply.none": "Chờ khách hàng",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "Đã chia sẻ thay đổi với khách hàng",
   "panel.m.action.applySign": "Áp dụng thay đổi · Đánh dấu đã rà soát",
   "panel.m.sugg.modTitle": "Tiêu đề khách hàng thấy",
-  "panel.m.sugg.modWhy": "Lý do khách hàng thấy"
+  "panel.m.sugg.modWhy": "Lý do khách hàng thấy",
+  "panel.m.changes.editedOne": "Bạn đã sửa 1 mục sau khi chia sẻ. Hãy chia sẻ lại.",
+  "panel.m.changes.editedMany": "Bạn đã sửa {n} mục sau khi chia sẻ. Hãy chia sẻ lại.",
+  "panel.m.changes.reply.askedUpdated": "Khách hàng đã đề nghị: {text} · Đã cập nhật",
+  "panel.m.fr.calChange": "Đổi"
 }

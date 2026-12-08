@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "Opnieuw delen",
   "panel.m.action.waiting": "Wacht op cliënt · {a}/{n} goedgekeurd",
   "panel.m.changes.shared": "Gedeeld met de cliënt: {a} van {n} goedgekeurd.",
-  "panel.m.changes.edited": "U hebt deze na het delen aangepast. Deel ze opnieuw.",
   "panel.m.changes.applied": "Toegepast als versie {n}; het Word-bestand toont ze als bijgehouden wijzigingen.",
   "panel.m.changes.appliedNoText": "Toegepast; de documenttekst is niet veranderd.",
   "panel.m.changes.reply.none": "Wacht op de cliënt",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "Wijzigingen gedeeld met de cliënt",
   "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld",
   "panel.m.sugg.modTitle": "Titel voor de cliënt",
-  "panel.m.sugg.modWhy": "Reden voor de cliënt"
+  "panel.m.sugg.modWhy": "Reden voor de cliënt",
+  "panel.m.changes.editedOne": "U hebt 1 punt aangepast na het delen. Deel opnieuw.",
+  "panel.m.changes.editedMany": "U hebt {n} punten aangepast na het delen. Deel opnieuw.",
+  "panel.m.changes.reply.askedUpdated": "Cliënt vroeg: {text} · Bijgewerkt",
+  "panel.m.fr.calChange": "Wijzigen"
 }

@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "重新共享修改",
   "panel.m.action.waiting": "等待客戶確認 · 已批准 {a}/{n}",
   "panel.m.changes.shared": "已與客戶共享：已批准 {a}/{n} 項。",
-  "panel.m.changes.edited": "共享後您調整了這些修改，請重新共享。",
   "panel.m.changes.applied": "已寫入第 {n} 版，Word 檔案中以修訂標記顯示。",
   "panel.m.changes.appliedNoText": "已套用，文件正文未變動。",
   "panel.m.changes.reply.none": "等待客戶確認",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "已與客戶共享修改",
   "panel.m.action.applySign": "套用修改 · 標記已審閱",
   "panel.m.sugg.modTitle": "客戶看到的標題",
-  "panel.m.sugg.modWhy": "客戶看到的理由"
+  "panel.m.sugg.modWhy": "客戶看到的理由",
+  "panel.m.changes.editedOne": "共享後您調整了 1 項修改，請重新共享。",
+  "panel.m.changes.editedMany": "共享後您調整了 {n} 項修改，請重新共享。",
+  "panel.m.changes.reply.askedUpdated": "客戶曾提出：{text} · 已更新",
+  "panel.m.fr.calChange": "變更"
 }

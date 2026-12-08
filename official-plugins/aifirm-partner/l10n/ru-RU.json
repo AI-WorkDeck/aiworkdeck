@@ -482,7 +482,6 @@
   "panel.m.action.shareAgain": "Отправить повторно",
   "panel.m.action.waiting": "Ожидание клиента · одобрено {a}/{n}",
   "panel.m.changes.shared": "Отправлено клиенту: одобрено {a} из {n}.",
-  "panel.m.changes.edited": "Вы изменили их после отправки. Отправьте повторно.",
   "panel.m.changes.applied": "Применено как версия {n}; в файле Word они показаны как исправления.",
   "panel.m.changes.appliedNoText": "Применено; текст документа не изменился.",
   "panel.m.changes.reply.none": "Ожидание клиента",
@@ -495,5 +494,9 @@
   "panel.m.event.proposal": "Изменения отправлены клиенту",
   "panel.m.action.applySign": "Применить изменения · Отметить как проверенное",
   "panel.m.sugg.modTitle": "Заголовок для клиента",
-  "panel.m.sugg.modWhy": "Причина для клиента"
+  "panel.m.sugg.modWhy": "Причина для клиента",
+  "panel.m.changes.editedOne": "После отправки вы изменили 1 пункт. Отправьте повторно.",
+  "panel.m.changes.editedMany": "После отправки вы изменили пунктов: {n}. Отправьте повторно.",
+  "panel.m.changes.reply.askedUpdated": "Клиент просил: {text} · Обновлено",
+  "panel.m.fr.calChange": "Изменить"
 }
