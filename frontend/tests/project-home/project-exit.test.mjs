@@ -213,3 +213,74 @@ test('exit auto scan preference defaults on and persists an explicit off choice'
   setScanProjectsOnExit(true, storage)
   assert.equal(shouldScanProjectsOnExit(storage), true)
 })
+
+// dev-board#2033 (owner): a version save that never returns (repo lock held by a stuck cloud upload) left every
+// button grey, so the app could not quit. Cancel and Quit directly must stay usable; a slow save becomes retryable.
+async function mountExitDialog(endWorkSession, id) {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<body></body>')
+  for (const key of ['window', 'document', 'Element', 'HTMLElement', 'SVGElement', 'Node']) globalThis[key] = dom.window[key]
+  const Vue = await import('vue')
+  const { parse } = await import('@vue/compiler-sfc')
+  const { compile } = await import('@vue/compiler-dom')
+  const { descriptor } = parse(readFileSync(new URL('../../src/components/version/ProjectExitDialog.vue', import.meta.url), 'utf8'))
+  const script = descriptor.script.content.replace(/import[^\n]+\n/g, '').replace('export default', 'return')
+  // fresh copy of the state module per mount: its unsettled-receipt map is process-global by design
+  const st = await import('../../src/utils/projectExitState.js?mount=' + id)
+  const status = { receiptEpoch: 'e', enabled: true, working: true, changedCount: 2, canCommit: true }
+  const component = new Function('getMyProjects', 'getVersionExitProjects', 'getVersionExitStatus', 'endWorkSession', 'inspectExitProject', 'commitExitProjects', 'pendingExitProjects', 'settleExitCommit', 'selectExitProjectRows', script)(
+    async () => ({ data: [{ id, name: 'Project ' + id }] }), async () => ({ projectIds: [id] }), async () => ({ data: status }),
+    endWorkSession, st.inspectExitProject, st.commitExitProjects, st.pendingExitProjects, st.settleExitCommit, st.selectExitProjectRows,
+  )
+  component.render = new Function('Vue', compile(descriptor.template.content, { mode: 'function' }).code)(Vue)
+  const root = document.createElement('div'); document.body.append(root)
+  const closed = []
+  const app = Vue.createApp(component, { isCurrent: () => true, onClose: accepted => { closed.push(accepted) } })
+  app.config.globalProperties.$t = (key, args) => args ? `${key}:${args.count}` : key
+  app.config.warnHandler = () => {}
+  app.mount(root)
+  const settle = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await Vue.nextTick() }
+  await settle()
+  const choice = root.querySelector('input'); choice.checked = true
+  choice.dispatchEvent(new window.Event('change', { bubbles: true })); await Vue.nextTick()
+  const button = text => [...root.querySelectorAll('button')].find(b => b.textContent.includes(text))
+  return { root, closed, settle, button, Vue, done: () => { app.unmount(); root.remove(); dom.window.close() } }
+}
+
+test('#2033: a hung version save never locks Cancel or Quit directly; Quit exits after a short grace', async () => {
+  const calls = []
+  const ui = await mountExitDialog((id, title, requestId, opts) => { calls.push(opts); return new Promise(() => {}) }, 31)
+  ui.button('exitProjectsCommit').click(); await ui.settle()
+  assert.match(ui.root.textContent, /committingChanges/)
+  assert.ok(calls[0] && calls[0].timeout > 0 && calls[0].timeout <= 60000, 'the save request is bounded: ' + JSON.stringify(calls[0]))
+  assert.equal(ui.button('common.cancel').disabled, false)
+  assert.equal(ui.button('exitSkip').disabled, false)
+  const started = Date.now()
+  ui.button('exitSkip').click()
+  await new Promise(resolve => setTimeout(resolve, 3300)); await ui.settle()
+  assert.deepEqual(ui.closed, [true], 'Quit directly exits without the version')
+  assert.ok(Date.now() - started < 5000)
+  ui.done()
+})
+
+test('#2033: Cancel and Escape close the chooser during a hung save', async () => {
+  const ui = await mountExitDialog(() => new Promise(() => {}), 32)
+  ui.button('exitProjectsCommit').click(); await ui.settle()
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+  assert.deepEqual(ui.closed, [false])
+  ui.button('common.cancel').click()
+  assert.deepEqual(ui.closed, [false, false])
+  ui.done()
+})
+
+test('#2033: a save that times out leaves a Retry and Quit directly stays usable', async () => {
+  const ui = await mountExitDialog(async () => { throw new Error('timeout of 45000ms exceeded') }, 33)
+  assert.equal(ui.button('exitProjectsCommit').disabled, false, 'fresh project, nothing unsettled yet')
+  ui.button('exitProjectsCommit').click(); await ui.settle(); await ui.settle()
+  assert.ok(ui.button('common.retry'), 'retry offered')
+  assert.equal(ui.button('common.retry').disabled, false)
+  assert.equal(ui.button('exitSkip').disabled, false)
+  ui.button('exitSkip').click(); await ui.settle()
+  assert.deepEqual(ui.closed, [true])
+  ui.done()
+})

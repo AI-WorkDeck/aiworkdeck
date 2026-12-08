@@ -4297,11 +4297,12 @@ export function getVersionCompare(projectId, from, to) {
   });
 }
 
-export function endWorkSession(projectId, title, requestId) {
+export function endWorkSession(projectId, title, requestId, { timeout } = {}) {
   return request({
     url: `/api/projects/${projectId}/version/session/end`,
     method: 'POST',
-    data: { title: title || '', ...(requestId ? { requestId } : {}) }
+    data: { title: title || '', ...(requestId ? { requestId } : {}) },
+    ...(timeout ? { timeout } : {})
   });
 }
 
