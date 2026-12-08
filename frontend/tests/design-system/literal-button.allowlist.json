@@ -35,7 +35,6 @@
   "components/OcrRoutingCard.vue",
   "components/OfficeNavigation.vue",
   "components/PluginPane.vue",
-  "components/PluginSubscribeDialog.vue",
   "components/PluginWorkspaceSummary.vue",
   "components/QuickLookDialog.vue",
   "components/TagManager.vue",
