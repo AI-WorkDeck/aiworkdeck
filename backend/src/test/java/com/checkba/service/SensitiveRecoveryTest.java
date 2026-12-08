@@ -101,7 +101,11 @@ class SensitiveRecoveryTest {
         var result = service.processFile(source.toString(), options());
         try (var doc = new XWPFDocument(Files.newInputStream(Path.of(result.path())))) {
             var p = doc.getParagraphs().get(0);
-            assertFalse(p.getText().contains("138"));
+            // Tokens end in a random 12-hex scope that can itself contain "138" (~1 run in 300), so look
+            // for the phone digits only outside the tokens.
+            var token = com.checkba.service.sensitive.SensitiveTextEngine.TOKEN;
+            assertTrue(token.matcher(p.getText()).find(), p.getText());
+            assertFalse(token.matcher(p.getText()).replaceAll("").contains("138"), p.getText());
             assertTrue(p.getRuns().get(3).isBold());
             assertEquals(" 合同正文", p.getRuns().get(3).text());
             assertTrue(p.getText().contains(doc.getParagraphs().get(1).getText()));
