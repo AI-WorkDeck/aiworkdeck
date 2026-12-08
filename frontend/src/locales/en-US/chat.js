@@ -491,6 +491,9 @@ export default {
   // Plan review (dev-board#1022)
   openRevisionBtn: 'Open Revision',
   reviewInProgress: 'Revising · {hunks} change(s) · {comments} comment(s)',
+  planReviewUnsubmittedTitle: 'The plan is still being revised',
+  planReviewUnsubmittedContent: 'The review tab has {hunks} change(s) and {comments} comment(s) that are not submitted. Proceed here runs the original plan without them. To include them, use "{submit}" in the review tab.',
+  planReviewUnsubmittedConfirm: 'Run original plan',
   reviewFileMissing: 'Cannot find the project file for this plan. Revise it in the card instead.',
   reviewConversationSwitchFailed: 'Could not switch back to the conversation of this plan. The revision was not sent.',
   // Smart Mode (dev-board#1434)

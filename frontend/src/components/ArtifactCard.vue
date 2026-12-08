@@ -235,7 +235,26 @@ export default {
       this.editing = false
       this.draftText = ''
     },
+    // 巡检 1204-2110：审阅标签里还有没提交的改动/批注时，卡片上的「执行」只会按原计划跑，
+    // 那些修订不会发出去。先问一句，指明要带上修订得用审阅标签里的那个按钮。
     approvePlain() {
+      const s = this.reviewInProgress ? this.ownReviewState : null
+      const hunks = (s && s.hunks) || 0
+      const comments = (s && s.comments) || 0
+      if (hunks + comments === 0) {
+        this.emitApprovePlain()
+        return
+      }
+      uni.showModal({
+        title: this.$t('chat.planReviewUnsubmittedTitle'),
+        content: this.$t('chat.planReviewUnsubmittedContent', { hunks, comments, submit: this.$t('editor.planReview.submit') }),
+        confirmText: this.$t('chat.planReviewUnsubmittedConfirm'),
+        success: (res) => {
+          if (res.confirm && !this.localResolved) this.emitApprovePlain()
+        }
+      })
+    },
+    emitApprovePlain() {
       this.localResolved = true
       this.$emit('approve', {
         id: this.id,
