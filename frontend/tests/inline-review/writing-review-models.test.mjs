@@ -36,3 +36,14 @@ test('before the config arrives, or if it fails, every possible reviewer is name
   await loadWritingReviewModels(async () => { throw new Error('offline') })
   assert.equal(writingReviewersText('en-US'), 'Kimi K3, Qwen3.8 Max, and Qwen3.8 Flash')
 })
+
+// RC 0.94.0 (Q, r2005-d): zh-CN showed "Qwen3.8 Max和Qwen3.8 Flash". docs/i18n zh style: no space between CJK
+// characters, one space next to Latin words or numbers; full-width punctuation (、) takes no space.
+test('Chinese lists put one space between 和 and the Latin model names', async () => {
+  await loadWritingReviewModels(async () => ({ writingReviewModels: ['Qwen3.8 Max', 'Qwen3.8 Flash'] }))
+  assert.equal(writingReviewersText('zh-CN'), 'Qwen3.8 Max 和 Qwen3.8 Flash')
+  assert.equal(writingReviewersText('zh-TW'), 'Qwen3.8 Max 和 Qwen3.8 Flash')
+  setWritingReviewModels(['Kimi K3', 'Qwen3.8 Max', 'Qwen3.8 Flash'])
+  assert.equal(writingReviewersText('zh-CN'), 'Kimi K3、Qwen3.8 Max 和 Qwen3.8 Flash')
+  assert.equal(writingReviewersText('ja-JP'), 'Kimi K3、Qwen3.8 Max、Qwen3.8 Flash', 'other locales unchanged')
+})

@@ -198,8 +198,6 @@ export default {
   "weekKpiHours": "Giờ tự động ghi nhận tuần này",
   "weekKpiHoursLastWeek": "Giờ tự động ghi nhận tuần trước",
   "weekKpiHoursCaption": "Thời gian hoạt động do ứng dụng tự ghi nhận",
-  "weekKpiAiEdits": "Lượt AI chỉnh sửa",
-  "weekKpiAiEditsCaption": "Đếm số lần AI chỉnh sửa được giữ lại trong tài liệu trong 7 ngày qua, không phải số tài liệu",
   "weekKpiUnassigned": "Việc chưa phân công",
   "weekColMember": "Thành viên",
   "weekColDays": "T2-T6",

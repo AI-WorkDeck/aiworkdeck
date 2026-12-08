@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI बातचीत चरण",
   "kpiTools": "टूल कॉल",
   "kpiAgentEdits": "AI संपादन क्रियाएँ",
-  "kpiHumanEdits": "मैनुअल संपादन क्रियाएँ",
   "matterCategoryTitle": "मामले के प्रकार का वितरण",
   "topToolsTitle": "सबसे अधिक उपयोग किए गए AI टूल",
   "telemetryEmpty": "अभी कोई आँकड़े नहीं; सामान्य उपयोग के साथ आपकी उत्पादकता प्रोफ़ाइल यहाँ दिखाई देगी",

@@ -234,8 +234,6 @@ export default {
   weekKpiHours: "本周自动记录工时",
   weekKpiHoursLastWeek: "上周自动记录工时",
   weekKpiHoursCaption: "由客户端自动记录的活跃时长",
-  weekKpiAiEdits: "AI 修订次数",
-  weekKpiAiEditsCaption: "最近 7 天保留在文档中的 AI 修改次数，不是文档篇数",
   weekKpiUnassigned: "待分派事项",
   weekColMember: "成员",
   weekColDays: "周一至周五",

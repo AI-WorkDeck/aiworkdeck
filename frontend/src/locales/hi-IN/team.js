@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "इस सप्ताह स्वतः दर्ज घंटे",
   "weekKpiHoursLastWeek": "पिछले सप्ताह स्वतः दर्ज घंटे",
   "weekKpiHoursCaption": "ऐप द्वारा स्वतः दर्ज सक्रिय समय",
-  "weekKpiAiEdits": "AI संशोधन",
-  "weekKpiAiEditsCaption": "पिछले 7 दिनों में दस्तावेज़ों में रखे गए AI संपादनों की गिनती, दस्तावेज़ों की संख्या नहीं",
   "weekKpiUnassigned": "अनिर्दिष्ट कार्य",
   "weekColMember": "सदस्य",
   "weekColDays": "सोम-शुक्र",

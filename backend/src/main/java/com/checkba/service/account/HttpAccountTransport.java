@@ -49,7 +49,10 @@ public class HttpAccountTransport implements AccountTransport {
                     .uri(URI.create(url))
                     .timeout(TIMEOUT)
                     .method(method, body);
-            if (URI.create(url).getPath().equals("/api/account/ai-key")) {
+            String path = URI.create(url).getPath();
+            // 发 AI 前的余额确认也放宽（QA N1, rc-0.94.0）：官网偶发慢于 5 秒，整条消息就失败了
+            if (path.equals("/api/account/ai-usage")) builder.timeout(AI_KEY_TIMEOUT);
+            if (path.equals("/api/account/ai-key")) {
                 builder.timeout(AI_KEY_TIMEOUT);
                 builder.header("X-AWD-AI-Protocol", "2");
                 builder.header("X-AWD-AI-Capabilities", "intl-gateway");

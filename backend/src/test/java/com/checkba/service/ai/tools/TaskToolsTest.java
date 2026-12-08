@@ -179,6 +179,49 @@ class TaskToolsTest {
         verify(taskService, never()).listByProject(any(), any(), any());
     }
 
+    private static Map<String, Object> taskRow(long id, long projectId, String projectName, String title) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("projectId", projectId);
+        row.put("projectName", projectName);
+        row.put("title", title);
+        row.put("dueDate", LocalDate.of(2026, 12, 11));
+        row.put("status", "OPEN");
+        return row;
+    }
+
+    @Test
+    @DisplayName("task_list：会话绑定项目时仍跨项目，但先列「当前项目」再列「其他项目」（honesty-mt-3 mt2，dev-board#1981）")
+    void listAcrossProjectsLeadsWithConversationProject() {
+        when(taskService.listForUser(9L, null, null)).thenReturn(List.of(
+                taskRow(21L, 2L, "星河科技买卖合同纠纷", "提交代理意见"),
+                taskRow(14L, 1L, "本案", "整理证据材料"),
+                taskRow(22L, 2L, "星河科技买卖合同纠纷", "缴纳上诉费")));
+
+        String out = tools.task_list(null, null, null, 1L, 9L);
+
+        int here = out.indexOf("当前项目「本案」");
+        int others = out.indexOf("其他项目");
+        assertTrue(here >= 0 && others > here, out);
+        int mine = out.indexOf("整理证据材料");
+        assertTrue(mine > here && mine < others, "current project's task sits in its block: " + out);
+        assertTrue(out.indexOf("提交代理意见") > others && out.indexOf("缴纳上诉费") > others, out);
+        assertTrue(out.contains("项目：星河科技买卖合同纠纷"), "rows keep their project name: " + out);
+        verify(taskService, never()).listByProject(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("task_list：当前项目在区间内没有事项时明说，其他项目照列")
+    void listAcrossProjectsSaysWhenConversationProjectHasNone() {
+        when(taskService.listForUser(9L, null, null)).thenReturn(List.of(
+                taskRow(21L, 2L, "星河科技买卖合同纠纷", "提交代理意见")));
+
+        String out = tools.task_list(null, null, null, 1L, 9L);
+
+        assertTrue(out.contains("当前项目") && out.contains("暂无"), out);
+        assertTrue(out.indexOf("提交代理意见") > out.indexOf("其他项目"), out);
+    }
+
     @Test
     @DisplayName("task_list：跨项目无结果也给明确文案")
     void listAcrossProjectsEmptyHasText() {

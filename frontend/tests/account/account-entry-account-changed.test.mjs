@@ -50,7 +50,8 @@ function buildComponent() {
     .replace(/^import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/export\s+default/, 'return')
   // eslint-disable-next-line no-new-func
-  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false)
+  // AvatarInitial 只在模板里用（首字母/中性图标，tests/identity/avatar-initial.test.mjs 单测），这里给个空组件
+  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', 'AvatarInitial', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false, { render: () => null })
   return { ...options, ssrRender }
 }
 

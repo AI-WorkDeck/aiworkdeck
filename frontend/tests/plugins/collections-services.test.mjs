@@ -273,3 +273,12 @@ function setupWithCapture(seen) {
   return make({ projectId: () => 7, permissions: () => ['clipboard'], isCurrent: () => true, listFiles: async () => [], openFile: async () => {},
     actions: { clipboardCapture: async (value) => { seen.push(value); if (typeof value === 'boolean') paused = value; return { supported: true, paused } } } })
 }
+
+test('calendar update forwards expectedUpdatedAt and reports a stale edit as task_changed (dev-board#2044)', async () => {
+  const s = setup()
+  await s.request('calendar', 'update', { id: 31, data: { title: 'T', expectedUpdatedAt: '2026-12-05T04:30:12.345' } })
+  assert.deepEqual(s.calls[0], ['updateTask', '31', { title: 'T', expectedUpdatedAt: '2026-12-05T04:30:12.345' }])
+  await rejects(s.request('calendar', 'update', { id: 31, data: { expectedUpdatedAt: { $gt: 1 } } }), 'invalid_params')
+  const stale = setup({ updateTask: async () => { throw Object.assign(new Error('Changed elsewhere'), { code: 400, reason: 'TASK_CHANGED' }) } })
+  await assert.rejects(stale.request('calendar', 'update', { id: 31, data: { title: 'T' } }), error => error.code === 'task_changed' && error.message === 'Changed elsewhere')
+})

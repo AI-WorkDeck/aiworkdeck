@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Sua sessão expirou. Entre novamente; o trabalho não salvo é mantido.",
   "forbidden": "Você não tem permissão para fazer isso. Peça acesso ao responsável pelo caso ou ao administrador do escritório.",
   "balanceLow": "Seu crédito de IA acabou; esta solicitação não foi cobrada. Recarregue em Configurações → Conta e saldo.",
+  "balanceLowTurn": "Seu crédito de IA acabou no meio desta rodada. A etapa que atingiu o limite não foi cobrada; as etapas anteriores estão no custo desta rodada abaixo. Recarregue em Configurações → Conta e saldo.",
   "rateLimited": "Há solicitações demais no momento, e o serviço de modelos está limitando o ritmo. Aguarde um minuto e tente novamente.",
   "modelUnavailable": "O modelo selecionado não está disponível agora. Tente novamente mais tarde ou escolha outro modelo abaixo da caixa de mensagem.",
   "modelKeyInvalid": "O provedor do modelo recusou a chave que este dispositivo ainda usa de uma configuração antiga. Entre para usar a IA do AI WorkDeck no lugar dela.",

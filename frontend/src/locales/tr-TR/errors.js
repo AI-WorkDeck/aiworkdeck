@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Oturumunuzun süresi doldu. Yeniden giriş yapın; kaydedilmemiş çalışmanız korunur.",
   "forbidden": "Bunu yapma izniniz yok. Dosya sorumlusundan veya büronuzun yöneticisinden erişim isteyin.",
   "balanceLow": "AI krediniz bitti; bu istek için ücret alınmadı. Ayarlar → Hesap ve bakiye bölümünden yükleme yapın.",
+  "balanceLowTurn": "AI krediniz bu turun ortasında bitti. Sınıra ulaşan adım için ücret alınmadı; önceki adımlar aşağıdaki bu turun maliyetine dahildir. Ayarlar → Hesap ve bakiye bölümünden yükleme yapın.",
   "rateLimited": "Şu anda çok fazla istek var, bu yüzden model hizmeti hızı sınırlıyor. Bir dakika bekleyip tekrar deneyin.",
   "modelUnavailable": "Seçilen model şu anda kullanılamıyor. Daha sonra tekrar deneyin veya mesaj kutusunun altından başka bir model seçin.",
   "modelKeyInvalid": "Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine AI WorkDeck’in yapay zekâsını kullanmak için giriş yapın.",

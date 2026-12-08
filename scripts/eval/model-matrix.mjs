@@ -431,6 +431,10 @@ class Instance {
     // 前几次运行留下的项目改成不可能被点名的名字：带 projectName/otherProjects 的句子（同名项目歧义、按名建事项）
     // 才不会被上一次运行的同名项目污染
     await this.sql(`update project set name = 'zz-prev-' || id where user_id = ${this.userId} and project_type = 'BLANK'`).catch(() => {})
+    // 旧项目的事项也清掉：否则跨项目的 task_list 会看到前几句留下的事项，结果随运行顺序变（mt2，2026-12-08）。
+    // 需要「其它项目的事项」做干扰的句子用 seed.otherProjects 明确造
+    const prev = `select t.id from project_task t join project p on p.id = t.project_id where p.user_id = ${this.userId} and p.name like 'zz-prev-%'`
+    await this.sql(`delete from project_task_file where task_id in (${prev}); delete from project_task where id in (${prev});`).catch(() => {})
   }
   async seed(sentence) {
     const seed = sentence.seed || {}

@@ -175,7 +175,7 @@
                 </view>
                 <view v-for="member in getInternalMembers(project)" :key="member.id" class="member-avatar-new" :title="member.displayName">
                   <image v-if="member.avatarUrl" :src="member.avatarUrl" class="avatar-img-new" />
-                  <view v-else class="avatar-placeholder-new">{{ member.displayName?.charAt(0) || 'U' }}</view>
+                  <view v-else class="avatar-placeholder-new"><AvatarInitial :name="member.displayName" /></view>
                 </view>
                 <view v-for="member in getClientMembers(project)" :key="member.id" class="member-avatar-new client-avatar" :title="$t('projects.clientMemberTitle', { name: member.displayName })">
                   <image v-if="member.avatarUrl" :src="member.avatarUrl" class="avatar-img-new" />
@@ -216,6 +216,7 @@
 </template>
 
 <script>
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { errorText } from '@/utils/errorToast.js'
 /**
  * 左栏「项目」面板（dev-board#1047，spec 2026-09-29-defer-login-welcome-tab-design §4）。
@@ -259,6 +260,7 @@ let overlaySeq = 0
 export default {
   name: 'ProjectListPane',
   components: {
+    AvatarInitial,
     InviteMemberDialog,
     CloudAcceptDialog,
     AwdSelect,

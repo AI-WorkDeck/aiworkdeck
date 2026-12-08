@@ -841,6 +841,28 @@ public class ToolDisclosurePolicy {
         this.pluginToolNames = source == null ? Set::of : source;
     }
 
+    /**
+     * 上一条 AI 回复用过的工具类目（dev-board#1981）。「那个已经交了，标记为完成」这类跟进句本身
+     * 没有事项关键词（甚至只命中别的类目，如「证据目录」→ evidence），按关键词预放回就拿不到 task_update；
+     * 模型手里只剩 todo_write，于是把项目事项「完成」在了自己的进度清单里，日程没变。
+     * 早先回放带着工具调用原文，模型还会点名调没下发的 task_update；#1995 回放去掉调用原文后这条路断了。
+     * 只看最近一条 AI 回复，核心集与兜底类目不算。
+     */
+    public Set<String> categoriesUsedInLastReply(List<dev.langchain4j.data.message.ChatMessage> history) {
+        Set<String> out = new LinkedHashSet<>();
+        if (history == null) return out;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (history.get(i) instanceof dev.langchain4j.data.message.AiMessage ai) {
+                for (String name : HistoryReplayShape.toolNamesIn(ai.text())) {
+                    String category = categoryOf(name);
+                    if (!"core".equals(category) && !FALLBACK_CATEGORY.equals(category)) out.add(category);
+                }
+                break;
+            }
+        }
+        return out;
+    }
+
     /** 这个工具属于哪个类目。核心集里的工具返回 {@code "core"}。全函数，永不返回 null。 */
     public String categoryOf(String toolName) {
         if (toolName == null) {

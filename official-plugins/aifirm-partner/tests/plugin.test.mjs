@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Venture AI 律师端: locales, the manifest contract, and the panel-only tool names the desk calls.
+// AI Firm (pluginId aifirm-partner): locales, the manifest contract, and the panel-only tool names the desk calls.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -56,9 +56,27 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   const desk = read('web/matters.js')
   for (const t of manifest.tools) assert.ok(desk.includes(`'${t.name}'`), t.name)
   const firm = read('web/firm.js')
-  assert.match(firm, /"offices":\["tw","sv"\]/)
-  assert.equal(manifest.version, '1.0.4')
+  // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
+  // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
+  assert.match(firm, /"offices":\["sv"\]/)
+  assert.equal(manifest.version, '1.0.5')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
+})
+
+// dev-board#2056 (owner): the plugin is called "AI Firm" everywhere; no 律师端 / lawyer desk / Venture AI / Draft AI.
+const OLD_NAMES = /律师端|律師端|Venture AI|Draft AI|[Ll]awyer [Dd]esk|lawyer side/
+test('named AI Firm in the manifest, views, connection and every locale', () => {
+  assert.equal(manifest.name, 'AI Firm')
+  assert.deepEqual(manifest.contributes.views.map((v) => v.name), ['AI Firm', 'AI Firm'])
+  assert.equal(manifest.contributes.connections[0].label, 'AI Firm')
+  assert.doesNotMatch(JSON.stringify(manifest), OLD_NAMES)
+  for (const loc of LOCALES) {
+    const d = load(loc)
+    for (const k of ['plugin.name', 'view.main.name', 'view.card.name', 'panel.m.title']) assert.equal(d[k], 'AI Firm', `${loc} ${k}`)
+    for (const [k, v] of Object.entries(d)) assert.doesNotMatch(String(v), OLD_NAMES, `${loc} ${k}`)
+    assert.doesNotMatch(d['plugin.description'], /Taipei|台北|タイペイ|타이베이/, `${loc} description promises Taipei`)
+  }
+  for (const f of ['web/panel-l10n.js', 'web/index.html', 'web/card.html', 'web/matters.js', 'web/panel.js', 'web/card.js']) assert.doesNotMatch(read(f), OLD_NAMES, f)
 })

@@ -14,7 +14,6 @@ const LEGACY = new Set([
   'components/FileTree.vue',
   'components/BuiltinWorkflowEditor.vue',
   'components/RechargeDialog.vue',
-  'components/PluginSubscribeDialog.vue',
   'components/ProSubscribeDialog.vue',
   'components/CloudAcceptDialog.vue',
   'pages/project-overview/project-overview.scss',

@@ -292,6 +292,9 @@ jobs:
         run: npm ci
       - name: Test plugin platform, SDK and developer packaging
         run: node --test frontend/tests/calendar/*.test.mjs frontend/tests/plugins/*.test.mjs sdk/plugin-sdk/tests/*.test.mjs scripts/tests/plugin-dev.test.mjs examples/zotero-bibtex-web-plugin/tests/*.test.mjs
+      - name: Favorites, clipboard and calendar plugin panels in a real browser
+        # Committed bundles in sandboxed iframes against the host services, synthetic data only.
+        run: CHROME="$(command -v google-chrome)" node frontend/tests/plugins/collections-browser.mjs
       - name: Test incremental speech playback
         working-directory: frontend
         run: npm run test:tts

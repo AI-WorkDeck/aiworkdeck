@@ -266,7 +266,8 @@ export async function updateTask(id, patch) {
   try {
     res = await apiUpdateTask(id, patch)
   } catch (e) {
-    if (e && e.reason === 'TASK_CHANGED') await reloadLoaded(previous ? previous.projectId : null)
+    // reason from the backend; code via the plugin bridge (calendar plugin, dev-board#2044)
+    if (e && (e.reason === 'TASK_CHANGED' || e.code === 'task_changed')) await reloadLoaded(previous ? previous.projectId : null)
     throw e
   }
   let task = taskOf(res)

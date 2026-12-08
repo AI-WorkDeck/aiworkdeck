@@ -36,7 +36,7 @@
                   mode="aspectFill"
                 />
                 <view v-else class="user-avatar-placeholder">
-                  <text class="avatar-text">{{ getInitial(userInfo.displayName) || 'U' }}</text>
+                  <AvatarInitial :name="userInfo.displayName" text-class="avatar-text" />
                 </view>
               </view>
               <view class="sidebar-user-info">
@@ -440,7 +440,7 @@
                   </view>
                   <view class="account-row">
                     <view class="account-avatar">
-                      <text class="account-avatar-text">{{ getInitial(account.displayName) || 'U' }}</text>
+                      <AvatarInitial :name="account.displayName" text-class="account-avatar-text" />
                     </view>
                     <view class="account-identity">
                       <text class="provider-name">{{ account.displayName || $t('admin.accountTitle') }}</text>
@@ -791,10 +791,6 @@
                     <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.agent || 0 }}</text>
                     <text class="telemetry-kpi-label">{{ $t('admin.kpiAgentEdits') }}</text>
                   </view>
-                  <view class="telemetry-kpi">
-                    <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.human || 0 }}</text>
-                    <text class="telemetry-kpi-label">{{ $t('admin.kpiHumanEdits') }}</text>
-                  </view>
                 </view>
                 <view
                   v-if="telemetrySummary.byMatterCategory.length || telemetrySummary.byTool.length"
@@ -1119,7 +1115,7 @@ import {
   firmCloudAction,
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
@@ -1214,6 +1210,7 @@ export function resolveAdminNavKey(key) {
 export default {
   name: 'AdminPane',
   components: {
+    AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
@@ -2040,8 +2037,6 @@ export default {
         },
       })
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     /**
      * 侧栏用户卡的数据 + 「系统」组的可见性。先用缓存的登录用户渲染，再拉
      * /api/auth/me 校正（缓存的登录响应里没有 isAdmin 这类字段）。

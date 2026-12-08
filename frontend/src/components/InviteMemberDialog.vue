@@ -106,7 +106,7 @@
                       @error="avatarBroken = true"
                     />
                     <view v-else class="member-candidate-avatar member-candidate-initial">
-                      {{ getInitial(candidate.displayName) || 'U' }}
+                      <AvatarInitial :name="candidate.displayName" />
                     </view>
                     <view class="member-candidate-id">
                       <text class="member-candidate-name">{{ candidate.displayName || candidate.maskedContact }}</text>
@@ -287,7 +287,7 @@ import {
   inviteCloudClient, removeCloudMember, reconnectOfficialCloud,
 } from '@/services/api.js'
 import { ASSIGNABLE_ROLES, roleLabel } from '@/config/memberRoles.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage } from '@/utils/cloudShare.js'
@@ -304,7 +304,7 @@ const LOOKUP_DEBOUNCE_MS = 500
 
 export default {
   name: 'InviteMemberDialog',
-  components: { LibraryConnectionList },
+  components: { AvatarInitial, LibraryConnectionList },
   props: {
     visible: {
       type: Boolean,
@@ -491,8 +491,6 @@ export default {
   },
   methods: {
     roleLabel,
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     close() {
       this.$emit('update:visible', false)
       this.$emit('close')

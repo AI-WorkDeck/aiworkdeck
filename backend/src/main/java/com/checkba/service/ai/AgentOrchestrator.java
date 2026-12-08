@@ -2978,7 +2978,7 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
-            prepareToolCategoryPutBack(guard, request.getMessage(), agentMode);
+            prepareToolCategoryPutBack(guard, request.getMessage(), agentMode, messages);
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
@@ -4150,7 +4150,9 @@ public class AgentOrchestrator {
                     && chatModelFactory.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD) {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
-                        LangText.of("AI 额度已用完，这次没有扣费，请充值后重试", "Your AI credit has run out; this request wasn't charged. Top up and retry"),
+                        // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
+                        LangText.of("AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
+                                "Your AI credit has run out, so the AI stopped here. The step that hit the limit wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
                         "no_credits");
             }
             if (accountError != null) {
@@ -4540,7 +4542,8 @@ public class AgentOrchestrator {
      *
      * <p>ASK 模式只下发只读记忆和版本检查工具，裁不裁、放不放回都一样，不做。
      */
-    private void prepareToolCategoryPutBack(RunGuard guard, String userMessage, AgentMode agentMode) {
+    private void prepareToolCategoryPutBack(RunGuard guard, String userMessage, AgentMode agentMode,
+                                            java.util.List<dev.langchain4j.data.message.ChatMessage> history) {
         ToolDisclosurePolicy policy = this.toolDisclosurePolicy;
         if (guard == null || policy == null || agentMode == AgentMode.ASK) {
             return;
@@ -4550,6 +4553,8 @@ public class AgentOrchestrator {
             return;
         }
         java.util.Set<String> putBack = new java.util.LinkedHashSet<>(policy.categoriesPutBackFor(userMessage));
+        // 跟进上一条回复的事（「那个标记为完成」）：上一条回复用过的类目一并放回（dev-board#1981）
+        putBack.addAll(policy.categoriesUsedInLastReply(history));
         for (com.checkba.service.ai.skill.SkillRouter.ActiveSkill skill : skillRouter.activeSkills(guard.runId)) {
             if (skill.definition().getAllowedTools() != null) {
                 guard.skillToolNames.addAll(skill.definition().getAllowedTools());

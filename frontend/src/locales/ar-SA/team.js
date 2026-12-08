@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "ساعات هذا الأسبوع المسجّلة تلقائيًا",
   "weekKpiHoursLastWeek": "ساعات الأسبوع الماضي المسجّلة تلقائيًا",
   "weekKpiHoursCaption": "وقت النشاط المسجّل تلقائيًا من التطبيق",
-  "weekKpiAiEdits": "تعديلات الذكاء الاصطناعي",
-  "weekKpiAiEditsCaption": "عدد تعديلات الذكاء الاصطناعي المحتفَظ بها في المستندات خلال آخر 7 أيام، وليس عدد المستندات",
   "weekKpiUnassigned": "مهام غير مسندة",
   "weekColMember": "العضو",
   "weekColDays": "الاثنين إلى الجمعة",

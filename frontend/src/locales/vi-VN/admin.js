@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "Số lượt hội thoại với AI",
   "kpiTools": "Lời gọi công cụ",
   "kpiAgentEdits": "Thao tác chỉnh sửa bằng AI",
-  "kpiHumanEdits": "Thao tác chỉnh sửa thủ công",
   "matterCategoryTitle": "Phân bố loại vụ việc",
   "topToolsTitle": "Công cụ AI được sử dụng nhiều nhất",
   "telemetryEmpty": "Chưa có thống kê; hồ sơ năng suất của bạn sẽ xuất hiện tại đây khi sử dụng bình thường",

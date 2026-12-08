@@ -198,8 +198,6 @@ export default {
   "weekKpiHours": "本週自動記錄工時",
   "weekKpiHoursLastWeek": "上週自動記錄工時",
   "weekKpiHoursCaption": "由使用者端自動記錄的活躍時長",
-  "weekKpiAiEdits": "AI 修訂次數",
-  "weekKpiAiEditsCaption": "最近 7 天保留在文件中的 AI 修改次數，不是文件份數",
   "weekKpiUnassigned": "待分派事項",
   "weekColMember": "成員",
   "weekColDays": "週一至週五",

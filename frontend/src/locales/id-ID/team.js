@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Jam Tercatat Otomatis Minggu Ini",
   "weekKpiHoursLastWeek": "Jam Tercatat Otomatis Minggu Lalu",
   "weekKpiHoursCaption": "Waktu aktif yang dicatat otomatis oleh aplikasi",
-  "weekKpiAiEdits": "Revisi AI",
-  "weekKpiAiEditsCaption": "Menghitung pengeditan AI yang dipertahankan di dokumen selama 7 hari terakhir, bukan jumlah dokumen",
   "weekKpiUnassigned": "Tugas Belum Ditetapkan",
   "weekColMember": "Anggota",
   "weekColDays": "Sen-Jum",

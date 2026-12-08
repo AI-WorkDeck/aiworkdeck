@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "सहेजा जा रहा है…",
   "nicknameSaveFailed": "सहेजना विफल: {message}",
   "nicknameTooLong": "नाम अधिकतम 24 अक्षरों का हो सकता है",
+  "nicknameEditAction": "बदलें",
+  "nicknameAccountHint": "सहेजने पर आपके AI WorkDeck खाते का नाम हर जगह बदल जाता है, वेबसाइट पर भी।",
   "redlineAuthorLabel": "ट्रैक किए गए बदलावों और टिप्पणियों पर नाम",
   "redlineAuthorPlaceholder": "उपनाम उपयोग करने के लिए खाली छोड़ें",
   "redlineAuthorHint": "केवल नए बदलावों और टिप्पणियों पर लागू; मौजूदा का लेखक नहीं बदलता",

@@ -31,7 +31,7 @@ public class DeskFiles implements HostAware {
         this.host = host;
     }
 
-    @Tool("把案件文件的 Word 版本放进当前项目根目录并返回其路径；同名文件已存在时不覆盖，直接返回它。仅供律师端面板调用")
+    @Tool("把案件文件的 Word 版本放进当前项目根目录并返回其路径；同名文件已存在时不覆盖，直接返回它。仅供 AI Firm 面板调用")
     public String aifirmPartnerPutDocx(@P("项目 ID，由宿主注入") Long projectId,
                                     @P("文件名，以 .docx 结尾") String name,
                                     @P("文件内容，base64") String base64) {
@@ -56,7 +56,7 @@ public class DeskFiles implements HostAware {
         return result(f, false);
     }
 
-    @Tool("读取当前项目中的一个 Word 文件，返回其 base64 字节，供律师端面板保存为新版本。仅供律师端面板调用")
+    @Tool("读取当前项目中的一个 Word 文件，返回其 base64 字节，供 AI Firm 面板保存为新版本。仅供 AI Firm 面板调用")
     public String aifirmPartnerReadDocx(@P("项目 ID，由宿主注入") Long projectId,
                                      @P("项目内相对路径，如 a/b.docx") String path) {
         if (host == null) return "Error: host not injected";

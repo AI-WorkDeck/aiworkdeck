@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Automatisch erfasste Stunden diese Woche",
   "weekKpiHoursLastWeek": "Automatisch erfasste Stunden letzte Woche",
   "weekKpiHoursCaption": "Aktive Zeit, automatisch von der App erfasst",
-  "weekKpiAiEdits": "KI-Änderungen",
-  "weekKpiAiEditsCaption": "Zählt KI-Änderungen, die in den letzten 7 Tagen in Dokumenten übernommen wurden, nicht die Anzahl der Dokumente",
   "weekKpiUnassigned": "Nicht zugewiesene Aufgaben",
   "weekColMember": "Mitglied",
   "weekColDays": "Mo-Fr",

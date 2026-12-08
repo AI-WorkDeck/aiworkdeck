@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "Menyimpan…",
   "nicknameSaveFailed": "Gagal menyimpan: {message}",
   "nicknameTooLong": "Nama maksimal 24 karakter",
+  "nicknameEditAction": "Ubah",
+  "nicknameAccountHint": "Menyimpan akan mengubah nama akun AI WorkDeck Anda di mana saja, termasuk di situs web.",
   "redlineAuthorLabel": "Nama pada perubahan dan komentar",
   "redlineAuthorPlaceholder": "Kosongkan untuk memakai nama panggilan",
   "redlineAuthorHint": "Hanya berlaku untuk perubahan dan komentar baru; yang sudah ada tetap dengan penulisnya",

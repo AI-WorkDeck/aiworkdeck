@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Bu Hafta Otomatik Kaydedilen Saat",
   "weekKpiHoursLastWeek": "Geçen Hafta Otomatik Kaydedilen Saat",
   "weekKpiHoursCaption": "Uygulamanın otomatik kaydettiği etkin süre",
-  "weekKpiAiEdits": "YZ Düzenlemeleri",
-  "weekKpiAiEditsCaption": "Son 7 günde belgelerde kalan YZ düzenlemelerini sayar, belge sayısını değil",
   "weekKpiUnassigned": "Atanmamış Görevler",
   "weekColMember": "Üye",
   "weekColDays": "Pzt-Cum",

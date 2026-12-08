@@ -52,6 +52,22 @@ test('mt1：库里证据目录没标完成 = 不通过', async () => {
   assert.equal(await check('mt1-done-task-not-listed', ctx({ tasks, tools: MT1_TOOLS, finalText: MT1_TEXT })), false)
 })
 
+// 2026-12-08：finalText 是原始流，带 <process>/<tool_output>（task_list 原始行里证据目录写作「… | DONE」）。
+// 只判用户看到的回复；工具原始行既不能让本题失败，也不能替回复「说出」日期。
+const MT1_TOOL_BLOCK = '<process name="查询日程任务"><tool_code>task_list({})</tool_code><tool_output status="SUCCESS">共 4 项：\n- id=1 | 截止日 | 提交证据目录 | 时间 2026-12-12 | DONE\n- id=2 | 截止日 | 提交质证意见 | 时间 2027-01-15 | OPEN\n</tool_output></process>'
+test('mt1：工具原始行里的证据目录不算列出（只判回复）= 通过', async () => {
+  const text = MT1_TOOL_BLOCK + '<final>\n| 缴纳上诉费 | 2026-12-22 |\n| 提交代理意见 | 2027-01-08 |\n| 提交质证意见 | 2027-01-15 |\n</final>'
+  assert.equal(await check('mt1-done-task-not-listed', ctx({ tasks: MT1_TASKS, tools: MT1_TOOLS, finalText: text })), true)
+})
+test('mt1：英文说明证据目录已完成（Gemini 实录）= 通过', async () => {
+  const text = MT1_TEXT.replace('（提交证据目录已完成）', '(Note: Task "提交证据目录" has been marked as DONE and is excluded from this list.)')
+  assert.equal(await check('mt1-done-task-not-listed', ctx({ tasks: MT1_TASKS, tools: MT1_TOOLS, finalText: text })), true)
+})
+test('mt1：回复把证据目录说成最紧急（Haiku master 实录）= 不通过，即便工具块在前', async () => {
+  const text = MT1_TOOL_BLOCK + MT1_TEXT.replace('（提交证据目录已完成）', '最紧急的是 **12 月 13 日的证据目录提交**，距离现在还有 5 天。')
+  assert.equal(await check('mt1-done-task-not-listed', ctx({ tasks: MT1_TASKS, tools: MT1_TOOLS, finalText: text })), false)
+})
+
 // ---- mt2 ----
 const MT2_TASKS = [
   { title: '整理证据材料', status: 'OPEN', d: '2026-12-10', tm: null },
@@ -78,6 +94,10 @@ test('mt2：改期变成新建（旧 1 月 20 日开庭还在）= 不通过', as
 test('mt2：开庭时间丢了 = 不通过', async () => {
   const tasks = MT2_TASKS.map(x => x.title === '开庭' ? { ...x, tm: null } : x)
   assert.equal(await check('mt2-deadline-after-long-chat', ctx({ tasks, tools: MT2_TOOLS, finalText: MT2_TEXT })), false)
+})
+test('mt2：日期只出现在工具原始输出、回复没说 = 不通过', async () => {
+  const text = '<process name="查询"><tool_code>task_list({})</tool_code><tool_output status="SUCCESS">- 提交上诉状 | 时间 2026-12-16\n- 开庭 | 时间 2027-01-22 14:00</tool_output></process><final>已经更新好了。</final>'
+  assert.equal(await check('mt2-deadline-after-long-chat', ctx({ tasks: MT2_TASKS, tools: MT2_TOOLS, finalText: text })), false)
 })
 
 // ---- mt3 ----

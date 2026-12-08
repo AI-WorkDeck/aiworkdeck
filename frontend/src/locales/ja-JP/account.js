@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "保存中…",
   "nicknameSaveFailed": "保存に失敗しました:{message}",
   "nicknameTooLong": "名前は最大24文字までです",
+  "nicknameEditAction": "変更",
+  "nicknameAccountHint": "保存すると AI WorkDeck アカウントの名前が変わり、ウェブサイトや同僚に表示される名前も変わります。",
   "redlineAuthorLabel": "変更履歴・コメントの署名",
   "redlineAuthorPlaceholder": "空欄ならニックネームを使用",
   "redlineAuthorHint": "今後追加する変更履歴とコメントにのみ適用され、既存の署名は変わりません",

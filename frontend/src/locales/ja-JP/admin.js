@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI 会話のターン数",
   "kpiTools": "ツール呼び出し",
   "kpiAgentEdits": "AI による編集操作",
-  "kpiHumanEdits": "手動編集操作",
   "matterCategoryTitle": "案件タイプ分布",
   "topToolsTitle": "よく使われるAIツール",
   "telemetryEmpty": "統計はまだありません。通常どおりご利用いただくと、生産性プロファイルがここに表示されます",
