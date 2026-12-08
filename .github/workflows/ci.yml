@@ -432,7 +432,7 @@ jobs:
         run: npm run test:completion
       - name: Continue a cut-off answer (X39)
         working-directory: frontend
-        run: node --test tests/chat/*.test.mjs
+        run: node --test tests/chat/*.test.mjs tests/continue-seam/*.test.mjs
 
       - name: Document insight and link preview tests
         working-directory: frontend
