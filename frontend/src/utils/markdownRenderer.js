@@ -117,3 +117,24 @@ export function renderMarkdown(text, env) {
 export function markdownInstance() {
   return md
 }
+
+/**
+ * Markdown 源 → 朗读用的纯文本（巡检 1203-1050）：去掉 #、**、列表符号、复选框与表格竖线，
+ * 表格每行读成「单元格 单元格」一行。用同一个解析器，代码块原样保留。
+ */
+export function markdownToPlainText(src) {
+  const out = []
+  for (const token of md.parse(src || '', {})) {
+    if (token.type === 'inline') {
+      for (const child of token.children || []) {
+        if (child.type === 'text' || child.type === 'code_inline') out.push(child.content)
+        else if (child.type === 'softbreak') out.push(' ')
+        else if (child.type === 'hardbreak') out.push('\n')
+        else if (child.type === 'image') out.push(child.content)
+      }
+    } else if (token.type === 'fence' || token.type === 'code_block') out.push(token.content, '\n')
+    else if (token.type === 'th_close' || token.type === 'td_close') out.push(' ')
+    else if (/^(paragraph|heading|tr|blockquote)_close$/.test(token.type) || token.type === 'hr') out.push('\n')
+  }
+  return out.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
+}

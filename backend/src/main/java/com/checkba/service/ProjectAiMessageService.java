@@ -750,6 +750,29 @@ public class ProjectAiMessageService {
     }
 
     /**
+     * 预览是一行纯文字（巡检 1205-0750）：表格分隔行整行去掉、竖线变空格，
+     * 标题井号、列表符号与复选框、引用号、行内代码与链接记号都去掉，只留字。
+     * 必须在合并空白之前按行做——合并之后就分不清行首了。
+     */
+    static String flattenMarkdown(String text) {
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\\R", -1)) {
+            String bare = line.replaceAll("\\s", "");
+            if (bare.startsWith("```")) continue;
+            if (bare.contains("---") && bare.chars().allMatch(c -> c == '|' || c == ':' || c == '-')) continue;
+            String l = line
+                .replaceAll("^\\s*#{1,6}\\s+", "")
+                .replaceAll("^\\s*>\\s?", "")
+                .replaceAll("^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[ xX]\\] )?", "")
+                .replaceAll("\\[([^\\[\\]]{0,200})\\]\\([^()\\s]{0,500}\\)", "$1")
+                .replaceAll("`([^`]{0,200})`", "$1")
+                .replace("|", " ");
+            out.append(l).append('\n');
+        }
+        return out.toString();
+    }
+
+    /**
      * 提取有意义的预览内容，优先从 <final> 标签中提取，
      * 过滤掉 tool_code, tool_output, thinking, process 等技术性标签内容
      */
@@ -764,7 +787,7 @@ public class ProjectAiMessageService {
         if (finalMatcher.find()) {
             String finalContent = finalMatcher.group(1).trim();
             // 清理 final 内容中的 markdown 和多余空白
-            finalContent = finalContent
+            finalContent = flattenMarkdown(finalContent)
                 .replaceAll("```[a-z]*\\n?", "")
                 .replaceAll("\\*\\*", "")
                 .replaceAll("\\s+", " ")
@@ -783,7 +806,8 @@ public class ProjectAiMessageService {
             .replaceAll("(?s)<tool_output[^>]*>.*?</tool_output>", "")
             .replaceAll("(?s)<artifact[^>]*>.*?</artifact>", "")
             .replaceAll("(?s)<root_bubble[^>]*>.*?</root_bubble>", "")
-            .replaceAll("<[^>]+>", "") // 移除任何剩余的标签
+            .replaceAll("<[^>]+>", ""); // 移除任何剩余的标签
+        cleaned = flattenMarkdown(cleaned)
             .replaceAll("```[a-z]*\\n?", "") // 移除代码块标记
             .replaceAll("\\*\\*", "") // 移除加粗标记
             .replaceAll("\\s+", " ") // 合并多余空白
