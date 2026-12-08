@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Đăng xuất thất bại, vui lòng thử lại",
   "docGeneratorGroupTitle": "Thuộc tính tài liệu",
   "docGeneratorLabel": "Ghi tên sản phẩm vào tài liệu đã lưu",
-  "docGeneratorHint": "Khi bật, các tài liệu bạn lưu hoặc xuất sẽ hiển thị AI WorkDeck và phiên bản trong phần Thuộc tính - Ứng dụng. Đây là trường chuẩn mà Word và WPS cũng ghi; trường này không chứa thông tin cá nhân (không có tên tác giả, tổ chức hay tên máy). Hãy tắt nếu bạn cần xóa siêu dữ liệu tài liệu trước khi bàn giao.",
+  "docGeneratorHint": "Khi bật, các tài liệu bạn lưu hoặc xuất sẽ hiển thị AI WorkDeck và phiên bản trong phần Thuộc tính - Ứng dụng. Đây là trường chuẩn mà Word và WPS cũng ghi; trường này không chứa thông tin cá nhân (không có tên tác giả, tổ chức hay tên máy). Tắt tùy chọn này chỉ xóa trường này; trường Tác giả và Người sửa đổi cuối (tên của bạn trong theo dõi thay đổi) không chịu ảnh hưởng, vì vậy hãy kiểm tra thuộc tính tài liệu trước khi bàn giao nếu cần để trống.",
   "docGeneratorCurrent": "Hiện đang ghi: {application}",
   "docGeneratorSaveFailed": "Không thể lưu cài đặt, vui lòng thử lại",
   "logoutGroupTitle": "Đăng nhập",

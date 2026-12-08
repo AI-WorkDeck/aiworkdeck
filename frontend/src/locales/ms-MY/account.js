@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Log keluar gagal, sila cuba lagi",
   "docGeneratorGroupTitle": "Sifat dokumen",
   "docGeneratorLabel": "Tulis nama produk ke dalam dokumen yang disimpan",
-  "docGeneratorHint": "Apabila dihidupkan, dokumen yang anda simpan atau eksport akan memaparkan AI WorkDeck dan versinya di bawah Sifat - Aplikasi. Ini adalah medan standard yang turut ditulis oleh Word dan WPS; ia tidak mengandungi maklumat peribadi (tiada nama pengarang, organisasi atau mesin). Matikan jika anda perlu menyingkirkan metadata dokumen sebelum penghantaran.",
+  "docGeneratorHint": "Apabila dihidupkan, dokumen yang anda simpan atau eksport akan memaparkan AI WorkDeck dan versinya di bawah Sifat - Aplikasi. Ini adalah medan standard yang turut ditulis oleh Word dan WPS; ia tidak mengandungi maklumat peribadi (tiada nama pengarang, organisasi atau mesin). Mematikannya hanya membuang medan ini; medan Pengarang dan Terakhir diubah suai oleh (nama anda pada jejak perubahan) tidak terjejas, jadi semak sifat dokumen sebelum penghantaran jika ia perlu kosong.",
   "docGeneratorCurrent": "Sedang ditulis: {application}",
   "docGeneratorSaveFailed": "Tetapan tidak dapat disimpan, sila cuba lagi",
   "logoutGroupTitle": "Log Masuk",

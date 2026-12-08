@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Échec de la déconnexion, veuillez réessayer",
   "docGeneratorGroupTitle": "Propriétés du document",
   "docGeneratorLabel": "Écrire le nom du produit dans les documents enregistrés",
-  "docGeneratorHint": "Lorsque cette option est activée, les documents que vous enregistrez ou exportez affichent AI WorkDeck et sa version sous Propriétés - Application. Il s'agit du champ standard que Word et WPS renseignent également ; il ne contient aucune donnée personnelle (ni auteur, ni organisation, ni nom de machine). Désactivez-la si vous devez supprimer les métadonnées du document avant de le livrer.",
+  "docGeneratorHint": "Lorsque cette option est activée, les documents que vous enregistrez ou exportez affichent AI WorkDeck et sa version sous Propriétés - Application. Il s'agit du champ standard que Word et WPS renseignent également ; il ne contient aucune donnée personnelle (ni auteur, ni organisation, ni nom de machine). La désactiver ne retire que ce champ ; « Auteur » et « Modifié par » (votre nom dans les modifications suivies) ne dépendent pas de ce réglage : vérifiez les propriétés du document avant la livraison s'ils doivent être vides.",
   "docGeneratorCurrent": "Actuellement écrit : {application}",
   "docGeneratorSaveFailed": "Impossible d'enregistrer le paramètre, veuillez réessayer",
   "logoutGroupTitle": "Connexion",

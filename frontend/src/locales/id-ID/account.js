@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Gagal keluar, silakan coba lagi",
   "docGeneratorGroupTitle": "Properti dokumen",
   "docGeneratorLabel": "Tulis nama produk ke dokumen yang disimpan",
-  "docGeneratorHint": "Saat aktif, dokumen yang Anda simpan atau ekspor akan menampilkan AI WorkDeck dan versinya di bagian Properti - Aplikasi. Ini adalah kolom standar yang juga ditulis oleh Word dan WPS; tidak memuat informasi pribadi (tanpa nama penulis, organisasi, atau nama mesin). Matikan jika Anda perlu menghapus metadata dokumen sebelum penyerahan.",
+  "docGeneratorHint": "Saat aktif, dokumen yang Anda simpan atau ekspor akan menampilkan AI WorkDeck dan versinya di bagian Properti - Aplikasi. Ini adalah kolom standar yang juga ditulis oleh Word dan WPS; tidak memuat informasi pribadi (tanpa nama penulis, organisasi, atau nama mesin). Mematikannya hanya menghapus kolom ini; kolom Penulis dan Terakhir diubah oleh (nama Anda pada lacak perubahan) tidak terpengaruh, jadi periksa properti dokumen sebelum penyerahan jika keduanya harus kosong.",
   "docGeneratorCurrent": "Saat ini tertulis: {application}",
   "docGeneratorSaveFailed": "Tidak dapat menyimpan pengaturan, silakan coba lagi",
   "logoutGroupTitle": "Masuk",

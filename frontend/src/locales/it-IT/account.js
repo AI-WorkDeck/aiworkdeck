@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Disconnessione non riuscita, riprova",
   "docGeneratorGroupTitle": "Proprietà del documento",
   "docGeneratorLabel": "Scrivere il nome del prodotto nei documenti salvati",
-  "docGeneratorHint": "Quando attivo, i documenti che salvi o esporti mostrano AI WorkDeck e la sua versione in Proprietà - Applicazione. Questo è il campo standard che scrivono anche Word e WPS; non contiene informazioni personali (nessun autore, organizzazione o nome della macchina). Disattivalo se devi rimuovere i metadati del documento prima della consegna.",
+  "docGeneratorHint": "Quando attivo, i documenti che salvi o esporti mostrano AI WorkDeck e la sua versione in Proprietà - Applicazione. Questo è il campo standard che scrivono anche Word e WPS; non contiene informazioni personali (nessun autore, organizzazione o nome della macchina). Disattivarlo rimuove solo questo campo; «Autore» e «Ultima modifica di» (il tuo nome nelle revisioni) non dipendono da questa impostazione, quindi controlla le proprietà del documento prima della consegna se devono essere vuoti.",
   "docGeneratorCurrent": "Attualmente scritto: {application}",
   "docGeneratorSaveFailed": "Impossibile salvare l'impostazione, riprova",
   "logoutGroupTitle": "Accesso",

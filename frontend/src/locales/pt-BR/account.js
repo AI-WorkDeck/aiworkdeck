@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Falha ao sair, tente novamente",
   "docGeneratorGroupTitle": "Propriedades do documento",
   "docGeneratorLabel": "Gravar o nome do produto nos documentos salvos",
-  "docGeneratorHint": "Quando ativado, os documentos que você salvar ou exportar exibem AI WorkDeck e sua versão em Propriedades - Aplicativo. Este é o campo padrão que Word e WPS também gravam; não contém informações pessoais (nenhum autor, organização ou nome da máquina). Desative se precisar remover metadados do documento antes da entrega.",
+  "docGeneratorHint": "Quando ativado, os documentos que você salvar ou exportar exibem AI WorkDeck e sua versão em Propriedades - Aplicativo. Este é o campo padrão que Word e WPS também gravam; não contém informações pessoais (nenhum autor, organização ou nome da máquina). Desativar remove apenas este campo; Autor e Modificado por (seu nome nas alterações controladas) não dependem desta configuração, então confira as propriedades do documento antes da entrega se eles precisarem ficar em branco.",
   "docGeneratorCurrent": "Atualmente gravado: {application}",
   "docGeneratorSaveFailed": "Não foi possível salvar a configuração, tente novamente",
   "logoutGroupTitle": "Login",

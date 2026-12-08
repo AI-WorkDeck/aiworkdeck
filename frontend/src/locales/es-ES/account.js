@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Error al cerrar sesión, inténtelo de nuevo",
   "docGeneratorGroupTitle": "Propiedades del documento",
   "docGeneratorLabel": "Escribir el nombre del producto en los documentos guardados",
-  "docGeneratorHint": "Cuando está activado, los documentos que guarde o exporte muestran AI WorkDeck y su versión en Propiedades - Aplicación. Este es el campo estándar que también escriben Word y WPS; no contiene información personal (ni autor, ni organización, ni nombre de equipo). Desactívelo si necesita eliminar los metadatos del documento antes de la entrega.",
+  "docGeneratorHint": "Cuando está activado, los documentos que guarde o exporte muestran AI WorkDeck y su versión en Propiedades - Aplicación. Este es el campo estándar que también escriben Word y WPS; no contiene información personal (ni autor, ni organización, ni nombre de equipo). Desactivarlo solo quita este campo; «Autor» y «Modificado por» (su nombre en los cambios controlados) no dependen de este ajuste, así que revise las propiedades del documento antes de la entrega si deben quedar vacíos.",
   "docGeneratorCurrent": "Actualmente escrito: {application}",
   "docGeneratorSaveFailed": "No se pudo guardar la configuración, inténtelo de nuevo",
   "logoutGroupTitle": "Inicio de sesión",

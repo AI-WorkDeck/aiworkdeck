@@ -440,6 +440,7 @@ public class SensitiveService {
                     paragraph.createRun().setText(lines[i]);
                 }
             }
+            com.checkba.util.DocumentGeneratorStamp.clearLibraryAuthor(out);
             out.write(stream);
         } catch (Exception e) {
             Files.deleteIfExists(docx);

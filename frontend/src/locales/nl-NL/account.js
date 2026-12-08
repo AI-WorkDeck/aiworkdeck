@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Afmelden mislukt, probeer het opnieuw",
   "docGeneratorGroupTitle": "Documenteigenschappen",
   "docGeneratorLabel": "Productnaam in opgeslagen documenten schrijven",
-  "docGeneratorHint": "Indien ingeschakeld, tonen documenten die u opslaat of exporteert AI WorkDeck en de versie onder Eigenschappen - Toepassing. Dit is het standaardveld dat ook Word en WPS schrijven; het bevat geen persoonlijke informatie (geen auteur, organisatie of machinenaam). Schakel het uit als u documentmetadata vóór levering wilt verwijderen.",
+  "docGeneratorHint": "Indien ingeschakeld, tonen documenten die u opslaat of exporteert AI WorkDeck en de versie onder Eigenschappen - Toepassing. Dit is het standaardveld dat ook Word en WPS schrijven; het bevat geen persoonlijke informatie (geen auteur, organisatie of machinenaam). Uitschakelen verwijdert alleen dit veld; Auteur en Laatst gewijzigd door (uw naam bij bijgehouden wijzigingen) vallen niet onder deze instelling, dus controleer vóór levering de documenteigenschappen als die leeg moeten zijn.",
   "docGeneratorCurrent": "Momenteel geschreven: {application}",
   "docGeneratorSaveFailed": "Kan de instelling niet opslaan, probeer het opnieuw",
   "logoutGroupTitle": "Aanmelden",
