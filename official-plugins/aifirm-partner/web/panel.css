@@ -305,3 +305,6 @@ li.attention::marker { color: var(--awd-danger, #B23B2B); }
 
 /* Free browsing: the membership rules are a plain card under the open requests, not a frosted overlay. */
 .mp-gate-inline { width: auto; box-shadow: none; border-color: var(--awd-border-subtle, #ECEAE3); }
+
+/* "Client page" is a link styled as a button: same look as Refresh beside it, no underline (#2069 screening). */
+a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }

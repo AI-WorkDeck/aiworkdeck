@@ -109,3 +109,11 @@ test('firm desk: no marketplace, pass or profile prompts, one count row, one pri
   // The bar: the state's primary (accept → finalise; save while editing), then Open in Word and Schedule call, then More.
   assert.match(js, /accept \|\| saveVer \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
 })
+
+// #2069 screening polish: no empty "—" rows in the review request; the header link looks like the buttons beside it.
+test('review request shows only rows with a value; link buttons are not underlined', () => {
+  const js = read('web/matters.js')
+  assert.match(js, /\]\.filter\(\(\[, v\]\) => v\)/)
+  assert.ok(!/h\('dd', \{\}, r\.parties \|\| '—'\)/.test(js) && !/lawyerOf\(d\) \|\| '—'/.test(js))
+  assert.match(read('web/panel.css'), /a\.awd-btn, a\.awd-btn:hover \{ text-decoration: none;/)
+})

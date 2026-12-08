@@ -617,15 +617,14 @@
         h('dt', {}, E.pick(f.label)), h('dd', { class: d.facts[f.key] ? '' : 'missing' }, d.facts[f.key] || t('missing'))])),
       d.context && d.context.length ? h('div', { class: 'section' }, h('span', { class: 'section-title' }, t('section.context')), h('ul', {}, d.context.map((c) => h('li', {}, c)))) : null)
 
+    const reqRows = d.request ? [[t('request.parties'), r.parties], [t('request.call'), r.wantsCall ? t('yes') : ''], [t('request.lawyer'), lawyerOf(d)]].filter(([, v]) => v) : []
     const request = d.request ? h('section', { class: 'section request' }, h('span', { class: 'section-title' }, t('section.request')),
       h('div', { class: 'contact' },
         h('span', {}, [r.name, r.company].filter(Boolean).join(' · ')),
         r.email ? h('a', { href: 'mailto:' + r.email, class: 'ltr', target: '_blank', rel: 'noopener' }, r.email) : null,
         r.phone ? h('span', { class: 'ltr' }, r.phone) : null),
-      h('dl', { class: 'qa' },
-        h('dt', {}, t('request.parties')), h('dd', {}, r.parties || '—'),
-        h('dt', {}, t('request.call')), h('dd', {}, r.wantsCall ? t('yes') : t('no')),
-        h('dt', {}, t('request.lawyer')), h('dd', {}, lawyerOf(d) || '—'))) : null
+      // Only the rows that say something: an empty "—" reads as unfinished (#2069 screening); a call only when asked for.
+      reqRows.length ? h('dl', { class: 'qa' }, reqRows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null) : null
 
     const c = d.consult
     const cBtn = (label, fn, primary) => h('button', { type: 'button', class: 'awd-btn awd-btn-sm' + (primary ? ' awd-btn-primary' : ''), on: { click: fn } }, label)
