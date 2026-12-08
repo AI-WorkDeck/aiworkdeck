@@ -96,7 +96,7 @@
 
 **剪贴板插件（桌面端，默认关闭）。** 系统级剪贴板记录须你在剪贴板面板里点「开始记录」后才启动；开启后，你在任何软件里复制的文字、图片和文件路径（可能包括密码、验证码和其他事项的材料）会保存在本机（应用本地数据库与数据目录 `storage/clipboard/<用户>/`），剪贴板功能本身不上传这些内容，也不交给 AI 模型；你把某条记录插入文档或对话后，按该文档或对话的规则处理。复制文件时，应用仅获得读取该文件的授权，用于在面板中显示。「暂停记录」随时停止采集，「全部清空」删除已保存的记录。升级前没有做过选择的用户，升级后同样默认关闭；此前已记录的内容保留，可在面板中清空。
 
-**AI Firm / Venture AI 律师端插件（可选）。** 启用插件后，本机通过宿主声明式连接向案源平台（`ai-firm.aiworkdeck.com`）请求脱敏案源摘要，并在已连接 AI WorkDeck 账户后向官网请求短期、仅限本插件使用的签名身份与通行证状态断言（不向外发请求传递你的账户 `awdk_` 主密钥，也不读取或上传本机工作区文件）。订阅通行证后，仅当你填写执业资料并提交提案报价时，所填律师执业资料、报价区间与提案说明才发往案源平台展示给对应客户；仅当客户选定你承接该案时，案件联系信息与当前工作区操作所需的审阅版本才在双方之间交换与保存。
+**AI Firm 插件（可选）。** 启用插件后，本机通过宿主声明式连接向案源平台（`ai-firm.aiworkdeck.com`）请求脱敏案源摘要，并在已连接 AI WorkDeck 账户后向官网请求短期、仅限本插件使用的签名身份与通行证状态断言（不向外发请求传递你的账户 `awdk_` 主密钥，也不读取或上传本机工作区文件）。订阅通行证后，仅当你填写执业资料并提交提案报价时，所填律师执业资料、报价区间与提案说明才发往案源平台展示给对应客户；仅当客户选定你承接该案时，案件联系信息与当前工作区操作所需的审阅版本才在双方之间交换与保存。
 
 ## 二之二、你主动触发的云端中转
 
@@ -313,7 +313,7 @@ Chat membership does not grant project access. Files and chat records enter a pr
 
 **Tencent Meeting plugin (optional).** After installation and activation from the marketplace, actions such as checking the connection, signing in or syncing invoke the official `tmeet` CLI on your device, which connects directly to Tencent Meeting. The official CLI manages authorization credentials. Meeting lists and sync settings are cached locally; transcripts are fetched on demand and retained in local job results; materials you choose to archive are written to the current project and are not uploaded to the plugin marketplace. The CLI account is shared by programs running as the same operating-system user, so signing out also affects those programs. When you choose to generate minutes or action items, the archived material is processed by your selected model through the existing AI conversation flow.
 
-**AI Firm / Venture AI Lawyer Desk plugin (optional).** When enabled, the desktop requests redacted lead previews from the intake service (`ai-firm.aiworkdeck.com`) via host-managed connections and, when your AI WorkDeck account is connected, obtains a short-lived, plugin-scoped signed assertion of your account and pass status from the website (your master `awdk_` account key is never sent to external plugin services, and local workspace files are never scanned or uploaded). After purchasing a prepaid pass, only the bar profile, fee/turnaround quote and pitch you explicitly submit are sent to the intake platform for client comparison; full client contact details and case materials unlock only if the client selects you for that matter.
+**AI Firm plugin (optional).** When enabled, the desktop requests redacted lead previews from the intake service (`ai-firm.aiworkdeck.com`) via host-managed connections and, when your AI WorkDeck account is connected, obtains a short-lived, plugin-scoped signed assertion of your account and pass status from the website (your master `awdk_` account key is never sent to external plugin services, and local workspace files are never scanned or uploaded). After purchasing a prepaid pass, only the bar profile, fee/turnaround quote and pitch you explicitly submit are sent to the intake platform for client comparison; full client contact details and case materials unlock only if the client selects you for that matter.
 
 **Cloud relays you trigger yourself.** The items below happen only when you actively use the feature; the content passes through, or is stored on, our servers. Retention and deletion follow the backend code; where the code does not settle it, we say "per server configuration".
 
