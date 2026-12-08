@@ -25,7 +25,12 @@ export default {
   notLinked: "Questa pratica non è ancora nella raccolta fascicoli del team. Puoi crearlo e testarlo subito; per pubblicarlo ai clienti, aggiungila alla raccolta e invitali.",
   remoteUnsupported: "La raccolta fascicoli non supporta ancora l’assistente Q&A per i clienti; per ora puoi solo crearlo e testarlo.",
   remoteUnreachable: "Al momento la raccolta fascicoli non è raggiungibile, quindi non è stato possibile leggere lo stato di pubblicazione.",
-  billingNotReady: "L’account di chi pubblica non ha ancora l’accesso IA sulla raccolta fascicoli, quindi tutte le domande dei clienti arriveranno a te. Accedi di nuovo al tuo account su questo computer, poi pubblica ancora.",
+  billingNotReady: "La libreria dei casi non ha ancora l'accesso IA per il tuo account, quindi tutte le domande dei clienti arrivano a te. Di solito basta ricollegarsi alla libreria dei casi.",
+  billingNotReadyOther: "L'account di chi ha pubblicato non ha ancora accesso IA nella libreria dei casi, quindi tutte le domande dei clienti vanno all'avvocato. Chiedi a {name} di aprire questo assistente e fare clic su Ricollega.",
+  reconnect: "Ricollega",
+  reconnecting: "Ricollegamento…",
+  reconnectedReady: "Ricollegato. Ora l'assistente IA risponde per primo alle domande dei clienti",
+  reconnectedNotReady: "Ricollegato, ma la libreria dei casi non ha ancora accesso IA. Riprova più tardi o contattaci",
   billingNote: "I costi IA delle domande dei clienti vengono addebitati sui crediti dell’account di chi pubblica.",
   steps: {
     identity: "Nome e saluto",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Caricamento non riuscito; riprova più tardi",
     actionFailed: "Operazione non riuscita; riprova più tardi",
+    reconnectFailed: "Impossibile ricollegarsi; riprova più tardi",
   },
   portal: {
     tab: "Assistente IA",

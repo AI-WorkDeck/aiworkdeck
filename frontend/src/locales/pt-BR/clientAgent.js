@@ -25,7 +25,12 @@ export default {
   notLinked: "Este caso ainda não está na Biblioteca de Casos da Equipe. Você pode criar e testar agora; para publicar aos clientes, adicione-o à biblioteca e convide-os.",
   remoteUnsupported: "A biblioteca de casos ainda não oferece suporte ao assistente de perguntas e respostas para clientes; por enquanto, você pode apenas criar e testar.",
   remoteUnreachable: "Não foi possível acessar a biblioteca de casos agora, então o status de publicação não pôde ser lido.",
-  billingNotReady: "A conta de quem publica ainda não tem acesso à IA na biblioteca de casos, então todas as perguntas dos clientes chegarão a você. Entre novamente na sua conta neste computador e publique de novo.",
+  billingNotReady: "A biblioteca de casos ainda não tem acesso à IA para a sua conta, então todas as perguntas dos clientes vão para você. Reconectar à biblioteca de casos costuma resolver.",
+  billingNotReadyOther: "A conta de quem publicou ainda não tem acesso à IA na biblioteca de casos, então todas as perguntas dos clientes vão para o advogado. Peça a {name} que abra este assistente e clique em Reconectar.",
+  reconnect: "Reconectar",
+  reconnecting: "Reconectando…",
+  reconnectedReady: "Reconectado. Agora o assistente de IA responde primeiro às perguntas dos clientes",
+  reconnectedNotReady: "Reconectado, mas a biblioteca de casos ainda não tem acesso à IA. Tente novamente mais tarde ou fale conosco",
   billingNote: "Os custos de IA das perguntas dos clientes são cobrados dos créditos da conta de quem publica.",
   steps: {
     identity: "Nome e saudação",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Não foi possível carregar; tente novamente mais tarde",
     actionFailed: "Não foi possível concluir a ação; tente novamente mais tarde",
+    reconnectFailed: "Não foi possível reconectar; tente novamente mais tarde",
   },
   portal: {
     tab: "Assistente de IA",

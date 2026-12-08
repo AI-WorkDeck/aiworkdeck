@@ -25,7 +25,12 @@ export default {
   notLinked: "Ce dossier n’est pas encore dans la bibliothèque de dossiers d'équipe. Vous pouvez dès maintenant le construire et le tester ; pour le publier auprès des clients, ajoutez-le à la bibliothèque et invitez-les.",
   remoteUnsupported: "La bibliothèque de dossiers ne prend pas encore en charge l’assistant Q&R pour les clients ; pour l’instant, vous pouvez le construire et le tester.",
   remoteUnreachable: "La bibliothèque de dossiers est injoignable pour le moment ; l’état de publication n’a pas pu être lu.",
-  billingNotReady: "Le compte de l’éditeur n’a pas encore d’accès IA sur la bibliothèque de dossiers, donc toutes les questions des clients vous seront transmises. Reconnectez-vous à votre compte sur cet ordinateur, puis publiez à nouveau.",
+  billingNotReady: "La bibliothèque de dossiers n'a pas encore d'accès IA pour votre compte : toutes les questions des clients vous sont donc transmises. Se reconnecter à la bibliothèque de dossiers règle généralement le problème.",
+  billingNotReadyOther: "Le compte de l'éditeur n'a pas encore d'accès IA sur la bibliothèque de dossiers : toutes les questions des clients sont transmises à l'avocat. Demandez à {name} d'ouvrir cet assistant et de cliquer sur Se reconnecter.",
+  reconnect: "Se reconnecter",
+  reconnecting: "Reconnexion…",
+  reconnectedReady: "Reconnecté. L'assistant IA répond désormais en premier aux questions des clients",
+  reconnectedNotReady: "Reconnecté, mais la bibliothèque de dossiers n'a toujours pas d'accès IA. Réessayez plus tard ou contactez-nous",
   billingNote: "Les coûts d’IA des questions des clients sont débités des crédits du compte de l’éditeur.",
   steps: {
     identity: "Nom et accueil",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Échec du chargement ; veuillez réessayer plus tard",
     actionFailed: "L’opération a échoué ; veuillez réessayer plus tard",
+    reconnectFailed: "Impossible de se reconnecter ; veuillez réessayer plus tard",
   },
   portal: {
     tab: "Assistant IA",

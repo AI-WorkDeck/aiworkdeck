@@ -25,7 +25,12 @@ export default {
   notLinked: '这份案卷还没有放进团队案件库。现在可以先搭建和测试；放进案件库并邀请客户后，才能发布给客户。',
   remoteUnsupported: '案件库暂不支持客户问答助手，现在只能搭建和测试。',
   remoteUnreachable: '暂时连不上案件库，没能读取发布状态。',
-  billingNotReady: '发布者的账户还没有在案件库开通 AI 额度，客户的问题会全部转给你。请在本机重新登录账户后再发布一次。',
+  billingNotReady: "案件库还没有拿到你账户的 AI 额度，客户的问题会全部转给你。重新连接一次案件库通常就能解决。",
+  billingNotReadyOther: "发布者的账户还没有在案件库开通 AI 额度，客户的问题会全部转给律师。请 {name} 打开这个助手，点“重新连接”。",
+  reconnect: "重新连接",
+  reconnecting: "正在重新连接…",
+  reconnectedReady: "已重新连接，客户的问题现在由 AI 助手先回答",
+  reconnectedNotReady: "已重新连接，但案件库仍未拿到 AI 额度，请稍后再试或联系我们",
   billingNote: '客户提问产生的 AI 费用从发布者的账户积分中扣除。',
   steps: {
     identity: '名称与问候',
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: '读取失败，请稍后重试',
     actionFailed: '操作失败，请稍后重试',
+    reconnectFailed: "重新连接失败，请稍后重试",
   },
   portal: {
     tab: 'AI 助手',

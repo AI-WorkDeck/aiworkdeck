@@ -25,7 +25,12 @@ export default {
   notLinked: 'This case is not in the Team Case Library yet. You can build and test now; to publish to clients, add it to the library and invite them.',
   remoteUnsupported: "The case library doesn't support the Client Q&A Assistant yet; for now you can build and test.",
   remoteUnreachable: "Can't reach the case library right now, so the publishing status couldn't be read.",
-  billingNotReady: "The publisher's account has no AI access on the case library yet, so every client question will come to you. Sign in to your account again on this computer, then publish again.",
+  billingNotReady: "The case library doesn't have AI access for your account yet, so every client question comes to you. Reconnecting to the case library usually fixes this.",
+  billingNotReadyOther: "The publisher's account has no AI access on the case library yet, so every client question goes to the lawyer. Ask {name} to open this assistant and click Reconnect.",
+  reconnect: "Reconnect",
+  reconnecting: "Reconnecting…",
+  reconnectedReady: "Reconnected. The AI assistant now answers client questions first",
+  reconnectedNotReady: "Reconnected, but the case library still has no AI access. Try again later or contact us",
   billingNote: "AI costs of client questions are charged to the publisher's account credits.",
   steps: {
     identity: 'Name and greeting',
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Couldn't load; please try again later",
     actionFailed: "That didn't work; please try again later",
+    reconnectFailed: "Couldn't reconnect; please try again later",
   },
   portal: {
     tab: 'AI Assistant',

@@ -25,7 +25,12 @@ export default {
   notLinked: "Hồ sơ này chưa nằm trong Thư viện vụ việc của nhóm. Bạn có thể xây dựng và kiểm thử ngay; để xuất bản cho khách hàng, hãy thêm hồ sơ vào thư viện và mời họ.",
   remoteUnsupported: "Thư viện vụ việc chưa hỗ trợ Trợ lý hỏi đáp cho khách hàng; hiện bạn chỉ có thể xây dựng và kiểm thử.",
   remoteUnreachable: "Hiện không kết nối được với thư viện vụ việc nên không đọc được trạng thái xuất bản.",
-  billingNotReady: "Tài khoản của người xuất bản chưa có quyền dùng AI trên thư viện vụ việc, nên mọi câu hỏi của khách hàng sẽ được chuyển cho bạn. Hãy đăng nhập lại tài khoản trên máy tính này rồi xuất bản lại.",
+  billingNotReady: "Thư viện vụ việc chưa có quyền dùng AI cho tài khoản của bạn, nên mọi câu hỏi của khách hàng sẽ chuyển đến bạn. Kết nối lại với thư viện vụ việc thường sẽ khắc phục được.",
+  billingNotReadyOther: "Tài khoản của người xuất bản chưa có quyền dùng AI trên thư viện vụ việc, nên mọi câu hỏi của khách hàng sẽ chuyển đến luật sư. Hãy nhờ {name} mở trợ lý này và bấm Kết nối lại.",
+  reconnect: "Kết nối lại",
+  reconnecting: "Đang kết nối lại…",
+  reconnectedReady: "Đã kết nối lại. Trợ lý AI giờ sẽ trả lời câu hỏi của khách hàng trước",
+  reconnectedNotReady: "Đã kết nối lại nhưng thư viện vụ việc vẫn chưa có quyền dùng AI. Hãy thử lại sau hoặc liên hệ với chúng tôi",
   billingNote: "Chi phí AI của các câu hỏi từ khách hàng được trừ vào số dư tín dụng của tài khoản người xuất bản.",
   steps: {
     identity: "Tên và lời chào",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Không tải được; vui lòng thử lại sau",
     actionFailed: "Thao tác không thành công; vui lòng thử lại sau",
+    reconnectFailed: "Không thể kết nối lại; vui lòng thử lại sau",
   },
   portal: {
     tab: "Trợ lý AI",
