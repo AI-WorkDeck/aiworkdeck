@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "익명 설치 ID와 함께 집계된 일일 카운트 1건(기능 사용 횟수, 사건 유형 분포); 언제든지 끌 수 있습니다",
   "telemetryEventsTitle": "편집된 사용 세부 정보 공유",
   "telemetryEventsDesc": "횟수 외에 편집된 작업 세부 정보(작업 이름 및 소요 시간)를 공유하여 사용 경험 문제를 파악하는 데 도움을 줍니다. 기본적으로 꺼져 있습니다",
-  "telemetryPrivacyTitle": "이 컴퓨터를 절대 벗어나지 않는 데이터",
+  "telemetryPrivacyTitle": "사용 통계에 절대 포함되지 않는 데이터",
   "telemetryPrivacyLine": "문서 및 계약서 내용, AI 대화 텍스트, 파일 이름과 경로, 프로젝트 및 고객 이름, 계정 정보",
   "localStatsTitle": "로컬 사용 통계",
   "localStatsSubtitle": "모든 데이터는 이 컴퓨터에서 나온 것이며, 위의 공유 스위치와는 무관합니다",

@@ -326,7 +326,7 @@ export default {
   telemetryRollupDesc: 'One aggregated daily count (feature usage counts, matter type distribution) with an anonymous install ID; can be turned off at any time',
   telemetryEventsTitle: 'Share redacted usage details',
   telemetryEventsDesc: 'Beyond counts, share redacted action details (action names and durations) to help locate experience issues. Off by default',
-  telemetryPrivacyTitle: 'Data that never leaves this computer',
+  telemetryPrivacyTitle: 'Never included in usage statistics',
   telemetryPrivacyLine: 'Document and contract content, AI conversation text, file names and paths, project and client names, account information',
   localStatsTitle: 'Local Usage Statistics',
   localStatsSubtitle: 'All data comes from this machine, independent of the sharing switches above',
