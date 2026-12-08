@@ -97,6 +97,7 @@ export default {
   "descOrder": "Décroissant",
   "loading": "Chargement...",
   "noFiles": "Aucun fichier pour le moment",
+  "recycleEmpty": "La corbeille est vide",
   "dropToRoot": "Déposez ici pour déplacer vers le répertoire racine",
   "dropFilesToRoot": "Relâchez pour importer à la racine du projet",
   "dropInvalidTarget": "Dépôt non reconnu. Faites glisser un fichier depuis l'explorateur ou la zone de préparation",

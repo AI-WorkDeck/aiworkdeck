@@ -108,6 +108,7 @@ export default {
   // 树状态
   loading: '加载中...',
   noFiles: '暂无文件',
+  recycleEmpty: '回收站是空的',
   dropToRoot: '拖拽到此处移至根目录',
   dropFilesToRoot: '松开即导入到项目根目录',
   dropInvalidTarget: '无法识别拖入的内容，请从资源管理器或暂存区拖动文件',

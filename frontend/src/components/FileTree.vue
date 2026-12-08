@@ -414,6 +414,25 @@
         </template>
       </view>
     </view>
+    <!-- 回收站里的右键菜单只给「还原 / 彻底删除」：对已删除的文件提供发送、加入对话、改标签等
+         正常文件的操作既无意义又让人困惑（巡检 1202-0230） -->
+    <view
+      v-if="recycleMenu.visible"
+      class="context-menu-mask"
+      @tap="closeRecycleMenu"
+      @contextmenu.prevent="closeRecycleMenu"
+    >
+      <view class="context-menu recycle-context-menu" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
+        <view class="context-menu-group">
+          <view class="context-menu-item" role="menuitem" @tap="onRecycleMenu('restore')">
+            <text class="context-menu-text">{{ $t('fileTree.restore') }}</text>
+          </view>
+          <view class="context-menu-item context-menu-item-danger" role="menuitem" @tap="onRecycleMenu('delete')">
+            <text class="context-menu-text">{{ $t('fileTree.hardDeleteTitle') }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
     <view v-if="isTagView" class="tag-view-summary" aria-live="polite">
       <component :is="'button'" type="button" class="tag-view-back" @click.stop="setTagView(false)">
         <text aria-hidden="true">‹</text> {{ $t('files.tagViewFolders') }}
@@ -459,7 +478,7 @@
       <AwdLoadingBlock v-if="loading && displayFiles.length === 0" class="tree-loading" :rows="6" :label="$t('fileTree.loading')" />
       <AwdInlineError v-else-if="loadError && displayFiles.length === 0" class="tree-load-error" :error="loadError" @retry="loadFiles" @refresh="loadFiles" />
       <view v-else-if="displayFiles.length === 0" class="tree-empty">
-        <AwdEmptyState class="empty-content" :title="$t(isTagView ? 'files.tagViewNoFiles' : 'fileTree.noFiles')" />
+        <AwdEmptyState class="empty-content" :title="$t(viewMode === 'recycle' ? 'fileTree.recycleEmpty' : isTagView ? 'files.tagViewNoFiles' : 'fileTree.noFiles')" />
         <!-- Root Drop Zone for empty folders -->
         <!-- #ifdef H5 -->
         <view
@@ -1099,6 +1118,7 @@ export default {
         targetItem: null,
         selectionIds: []
       },
+      recycleMenu: { visible: false, x: 0, y: 0, item: null, selectionIds: [] },
       // Global Drag Support
       isAnyDragging: false,
 
@@ -1449,7 +1469,7 @@ export default {
     uni.$on('archive-drag-end', this._onArchiveDragEnd)
     // 「管理标签」「标签管理」两个内联弹窗的 Esc（v0.49.0 BUG-74）：它们是 awd-dialog-mask，
     // 不走 AwdDialog，只认鼠标；捕获段挂 window，与 TaskDialog 的 attachKeys 同法。
-    this._onTagDialogKeydown = (e) => this.onTagDialogKeydown(e)
+    this._onTagDialogKeydown = (e) => { this.onContextMenuKeydown(e); this.onTagDialogKeydown(e) }
     if (typeof window !== 'undefined') window.addEventListener('keydown', this._onTagDialogKeydown, true)
   },
   beforeUnmount() {
@@ -2322,9 +2342,13 @@ export default {
               this.recycleBin.splice(idx, 1)
             }
             uni.showToast({ title: this.$t('fileTree.restored'), icon: 'success' })
-            // If we are viewing files, we might want to refresh, but usually restore is done in recycle view.
+            // 文件夹的还原在后端向下级联：子孙也出了回收站，但本地清单只摘了这一行。
+            // 回收站里的 id 会被资源管理器当成「已删除」藏起来，所以要重拉回收站清单，
+            // 否则子文件既还挂在回收站里，又在资源管理器的文件夹里看不见（巡检 1204-2150）
             if (this.viewMode !== 'recycle') {
                 this.loadFiles()
+            } else if (item.isFolder) {
+                await this.loadFiles()
             }
         } catch (e) {
             console.error('还原失败:', e)
@@ -2805,6 +2829,17 @@ export default {
       }
     },
     handleContextMenu(item, event) {
+      if (this.viewMode === 'recycle') {
+        if (!event || !item) return
+        event.preventDefault()
+        event.stopPropagation()
+        this.closeContextMenu()
+        // 同正常菜单：右键落在多选里的一项上，作用于整组（#988 回收站多选）
+        const current = this.currentSelectedIds()
+        const inSelection = current.length > 1 && current.some(id => String(id) === String(item.id))
+        this.recycleMenu = { visible: true, x: event.clientX || event.pageX || 0, y: event.clientY || event.pageY || 0, item, selectionIds: inSelection ? current.slice() : [item.id] }
+        return
+      }
       // 右键：展开文件夹（保持原有功能）
       if (item && item.isFolder && this.showTree && !this.expandedFolders.has(item.id)) {
         this.toggleFolder(item.id)
@@ -2924,6 +2959,42 @@ export default {
       this.contextMenu.visible = false
       this.contextMenu.targetItem = null
       this.closeCtxSub()
+    },
+    closeRecycleMenu() {
+      this.recycleMenu = { visible: false, x: 0, y: 0, item: null, selectionIds: [] }
+    },
+    async onRecycleMenu(action) {
+      const { item, selectionIds } = this.recycleMenu
+      this.closeRecycleMenu()
+      if (!item) return
+      if (selectionIds.length <= 1) {
+        if (action === 'restore') await this.restoreFile(item)
+        else await this.permDeleteFile(item)
+        return
+      }
+      if (action === 'delete') {
+        this.deleteBatchIds = selectionIds.slice()
+        this.deleteMode = 'hard'
+        this.deleteIsBatch = true
+        await this.showDeleteConfirmDialog()
+        return
+      }
+      // 文件夹的还原向下级联：只还原最上层的选中项，子孙跟着出来
+      for (const id of collapseToTopmostSelected(selectionIds, this.recycleBin).roots) {
+        const target = this.recycleBin.find(f => String(f.id) === String(id))
+        if (target) await this.restoreFile(target)
+      }
+      this.clearChecked()
+    },
+    // Esc 关右键菜单（巡检 1202-2235）。确认框开着时让它先处理
+    onContextMenuKeydown(e) {
+      if (!e || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (!this.contextMenu.visible && !this.recycleMenu.visible) return
+      if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.closeContextMenu()
+      this.closeRecycleMenu()
     },
 
     /** 当前多选：批量选择态读勾选（checkedMap），否则读 ⌘ 加选（multiSelectedIds） */

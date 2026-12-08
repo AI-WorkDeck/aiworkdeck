@@ -97,6 +97,7 @@ export default {
   "descOrder": "Decrescente",
   "loading": "Caricamento...",
   "noFiles": "Nessun file",
+  "recycleEmpty": "Il Cestino è vuoto",
   "dropToRoot": "Trascina qui per spostare nella directory principale",
   "dropFilesToRoot": "Rilascia per importare nella radice del progetto",
   "dropInvalidTarget": "Rilascio non riconosciuto. Trascina un file dall'esploratore o dall'area di staging",

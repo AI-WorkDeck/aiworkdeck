@@ -97,6 +97,7 @@ export default {
   "descOrder": "Decrescente",
   "loading": "Carregando...",
   "noFiles": "Nenhum arquivo ainda",
+  "recycleEmpty": "A Lixeira está vazia",
   "dropToRoot": "Solte aqui para mover para o diretório raiz",
   "dropFilesToRoot": "Solte para importar para a raiz do projeto",
   "dropInvalidTarget": "Solto não reconhecido. Arraste um arquivo do explorer ou da área de preparação",

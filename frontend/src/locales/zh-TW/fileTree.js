@@ -97,6 +97,7 @@ export default {
   "descOrder": "倒序排列",
   "loading": "載入中...",
   "noFiles": "暫無檔案",
+  "recycleEmpty": "資源回收筒是空的",
   "dropToRoot": "拖曳到此處移至根目錄",
   "dropFilesToRoot": "鬆開即匯入到專案根目錄",
   "dropInvalidTarget": "無法識別拖入的內容，請從檔案總管或暫存區拖動檔案",

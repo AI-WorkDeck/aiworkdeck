@@ -97,6 +97,7 @@ export default {
   "descOrder": "내림차순",
   "loading": "불러오는 중...",
   "noFiles": "아직 파일이 없습니다",
+  "recycleEmpty": "휴지통이 비어 있습니다",
   "dropToRoot": "여기에 놓으면 루트 디렉터리로 이동합니다",
   "dropFilesToRoot": "놓아서 프로젝트 루트로 가져오기",
   "dropInvalidTarget": "인식할 수 없는 드롭입니다. 탐색기나 스테이징 영역에서 파일을 드래그하세요",

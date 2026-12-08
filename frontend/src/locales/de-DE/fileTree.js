@@ -97,6 +97,7 @@ export default {
   "descOrder": "Absteigend",
   "loading": "Wird geladen...",
   "noFiles": "Noch keine Dateien",
+  "recycleEmpty": "Der Papierkorb ist leer",
   "dropToRoot": "Hier ablegen, um in das Stammverzeichnis zu verschieben",
   "dropFilesToRoot": "Loslassen, um in das Projektstammverzeichnis zu importieren",
   "dropInvalidTarget": "Unbekannter Ablagevorgang. Ziehen Sie eine Datei aus dem Explorer oder dem Stagingbereich",

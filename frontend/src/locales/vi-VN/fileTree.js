@@ -97,6 +97,7 @@ export default {
   "descOrder": "Giảm dần",
   "loading": "Đang tải...",
   "noFiles": "Chưa có tệp nào",
+  "recycleEmpty": "Thùng rác trống",
   "dropToRoot": "Thả vào đây để chuyển đến thư mục gốc",
   "dropFilesToRoot": "Nhả chuột để nhập vào thư mục gốc của dự án",
   "dropInvalidTarget": "Không nhận diện được nội dung thả. Hãy kéo một tệp từ trình khám phá hoặc khu vực tạm",

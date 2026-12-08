@@ -97,6 +97,7 @@ export default {
   "descOrder": "Turun",
   "loading": "Memuat...",
   "noFiles": "Belum ada file",
+  "recycleEmpty": "Recycle Bin kosong",
   "dropToRoot": "Letakkan di sini untuk memindahkan ke direktori root",
   "dropFilesToRoot": "Lepaskan untuk mengimpor ke root proyek",
   "dropInvalidTarget": "Penempatan tidak dikenali. Seret file dari explorer atau area staging",

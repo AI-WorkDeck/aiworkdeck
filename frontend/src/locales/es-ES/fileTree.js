@@ -97,6 +97,7 @@ export default {
   "descOrder": "Descendente",
   "loading": "Cargando...",
   "noFiles": "Aún no hay archivos",
+  "recycleEmpty": "La papelera de reciclaje está vacía",
   "dropToRoot": "Suelta aquí para mover al directorio raíz",
   "dropFilesToRoot": "Suelta para importar a la raíz del proyecto",
   "dropInvalidTarget": "Elemento arrastrado no reconocido. Arrastra un archivo desde el explorador o el área provisional",

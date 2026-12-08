@@ -108,6 +108,7 @@ export default {
   // Tree states
   loading: 'Loading...',
   noFiles: 'No files yet',
+  recycleEmpty: 'Recycle Bin is empty',
   dropToRoot: 'Drop here to move to the root directory',
   dropFilesToRoot: 'Release to import into the project root',
   dropInvalidTarget: 'Unrecognized drop. Drag a file from the explorer or the staging area',

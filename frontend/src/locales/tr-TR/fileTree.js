@@ -97,6 +97,7 @@ export default {
   "descOrder": "Azalan",
   "loading": "Yükleniyor...",
   "noFiles": "Henüz dosya yok",
+  "recycleEmpty": "Geri Dönüşüm Kutusu boş",
   "dropToRoot": "Kök dizine taşımak için buraya bırakın",
   "dropFilesToRoot": "Proje köküne aktarmak için bırakın",
   "dropInvalidTarget": "Tanınmayan bırakma. Gezginden veya hazırlık alanından bir dosya sürükleyin",

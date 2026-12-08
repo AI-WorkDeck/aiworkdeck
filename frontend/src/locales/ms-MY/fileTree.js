@@ -97,6 +97,7 @@ export default {
   "descOrder": "Menurun",
   "loading": "Sedang memuatkan...",
   "noFiles": "Tiada fail lagi",
+  "recycleEmpty": "Tong Kitar Semula kosong",
   "dropToRoot": "Lepaskan di sini untuk alih ke direktori akar",
   "dropFilesToRoot": "Lepaskan untuk mengimport ke akar projek",
   "dropInvalidTarget": "Lepasan tidak dikenali. Seret fail daripada pelayar fail atau kawasan persiapan",

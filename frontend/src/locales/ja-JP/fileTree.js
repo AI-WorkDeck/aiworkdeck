@@ -97,6 +97,7 @@ export default {
   "descOrder": "降順",
   "loading": "読み込み中...",
   "noFiles": "ファイルはまだありません",
+  "recycleEmpty": "ごみ箱は空です",
   "dropToRoot": "ここにドロップするとルートディレクトリに移動します",
   "dropFilesToRoot": "ドロップするとプロジェクトのルートにインポートされます",
   "dropInvalidTarget": "認識できないドロップです。エクスプローラーまたはステージングエリアからファイルをドラッグしてください",

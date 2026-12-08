@@ -97,6 +97,7 @@ export default {
   "descOrder": "Aflopend",
   "loading": "Laden...",
   "noFiles": "Nog geen bestanden",
+  "recycleEmpty": "De prullenbak is leeg",
   "dropToRoot": "Zet hier neer om naar de hoofdmap te verplaatsen",
   "dropFilesToRoot": "Laat los om te importeren in de projecthoofdmap",
   "dropInvalidTarget": "Onbekend item neergezet. Sleep een bestand vanuit de verkenner of de tussengebied",
