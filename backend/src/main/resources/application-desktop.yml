@@ -18,9 +18,13 @@ spring:
   data:
     jpa:
       repositories:
-        # 与异步 EntityManagerFactory 初始化配合；上下文刷新时仍校验全部仓库，
-        # 不把查询解析推迟到用户首次操作。健康接口须等应用完整就绪再放行。
-        bootstrap-mode: deferred
+        # LAZY（S2b，dev-board#2075，lead 12-08 批准）：推翻原规则「就绪前校验全部仓库、健康接口等其完成」。
+        # 硬校验改由 CI 承担（DesktopContextSmokeTest 初始化全部仓库，必须保持为必过项）。
+        # 原来 DEFERRED 在就绪前于 main 线程逐个初始化 138 个仓库，
+        # 每次冷启动约 1.3–1.5 s。现在就绪后由 RepositoryWarmup 在后台把其余仓库初始化完，
+        # 查询解析仍在律师第一次操作前完成，坏仓库在启动时记 ERROR；CI 由 DesktopContextSmokeTest
+        # 初始化全部仓库兜底。健康接口照旧等应用就绪再放行。
+        bootstrap-mode: lazy
   datasource:
     driver-class-name: org.h2.Driver
     # H2 文件库：~/.aiworkdeck/local.mv.db
