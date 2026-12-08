@@ -498,17 +498,6 @@ export const fileOpenTabsMethods = {
         : list.filter((f, i) => which === 'all' || (which === 'others' && i !== idx) || (which === 'right' && i > idx)).map(f => f.id)
       for (const id of ids) await this.closeFile(id, pane)
     },
-    // 普通鼠标滚轮（只有竖直方向）也能横向滚标签栏；触控板横扫和 Shift+滚轮浏览器本来就会
-    onTabsWheel(e) {
-      if (!e || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
-      let scroller = null
-      for (const el of (e.currentTarget?.querySelectorAll?.('*') || [])) {
-        if (isHorizontalScroller(el)) { scroller = el; break }
-      }
-      if (!scroller) return
-      scroller.scrollLeft += e.deltaY
-      if (e.preventDefault) e.preventDefault()
-    },
     async closeFile(fileId, pane) {
       const list = pane === 'left' ? this.leftFiles : this.rightFiles
       const idProp = pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'

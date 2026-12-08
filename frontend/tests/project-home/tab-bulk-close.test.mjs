@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Patrol 1205-0150: 30 open tabs could only be closed one × at a time, and a plain mouse wheel did not
 // scroll the tab strip. Tab right-click menu: Close / Close others / Close to the right / Close all,
-// each through closeFile (unsaved documents still flush or ask first).
+// each through closeFile (unsaved documents still flush or ask first). The wheel part was already fixed on master
+// (native listener, see the tab-strip scroll tests).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -49,19 +50,6 @@ test('the menu targets the right-clicked tab and pane', async () => {
   assert.deepEqual(opened, { x: 40, y: 12, count: 4, index: 2 })
   await v.onTabContextSelect('right')
   assert.deepEqual(ids(v.leftFiles), ['a', 'b', 'c'])
-})
-
-test('a plain vertical wheel scrolls the tab strip sideways; Shift and trackpad sideways are left to the browser', () => {
-  const v = vm()
-  const scroller = { scrollWidth: 4953, clientWidth: 673, scrollLeft: 100 }
-  let prevented = 0
-  scroller.style = { overflowX: 'auto' }
-  const overflowsButDoesNotScroll = { scrollWidth: 4953, clientWidth: 673, scrollLeft: 0, style: { overflowX: 'visible' } }
-  const ev = (extra) => ({ deltaY: 120, deltaX: 0, currentTarget: { querySelectorAll: () => [{ scrollWidth: 10, clientWidth: 10, style: {} }, overflowsButDoesNotScroll, scroller] }, preventDefault: () => { prevented++ }, ...extra })
-  v.onTabsWheel(ev()); assert.equal(scroller.scrollLeft, 220); assert.equal(prevented, 1)
-  assert.equal(overflowsButDoesNotScroll.scrollLeft, 0, 'the overflowing tabs-list is not the scroller')
-  v.onTabsWheel(ev({ shiftKey: true })); assert.equal(scroller.scrollLeft, 220)
-  v.onTabsWheel(ev({ deltaX: 200 })); assert.equal(scroller.scrollLeft, 220)
 })
 
 test('re-activating the already active tab still scrolls it back into view (the watcher only fires on a change)', () => {
