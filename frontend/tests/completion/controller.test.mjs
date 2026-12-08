@@ -1024,3 +1024,18 @@ test('设置面板有「输入时自动显示本地候选」开关，默认不�
   assert.deepEqual(pref.data, { localAuto: true })
   assert.equal(aiRequests(h).filter(m => m.action === 'semantic-auto-cancel').length, 0, '不触碰语义补全的在途请求')
 })
+
+// patrol 1202-2010a：自动补全设置开在「有据续写」面板底下（z-index 10000 对 2147482600），点了像没反应。
+// 两个设置类面板一次只开一个：开的一方在编辑器 document 上发 EDITOR_SHEET_EVENT，另一方关掉自己。
+test('opening Autocomplete settings tells the Drafting sheet to close, and closes when Drafting opens', async t => {
+  const { EDITOR_SHEET_EVENT } = await import('../../src/composables/writingAssistancePresentation.js')
+  const h = harness(t)
+  const seen = []
+  h.doc.addEventListener(EDITOR_SHEET_EVENT, e => seen.push(e.detail.owner))
+  h.openSettings(); await tick()
+  assert.equal(h.panel().hidden, false)
+  assert.deepEqual(seen, ['completion'])
+  h.doc.dispatchEvent(new h.dom.window.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'semantic' } }))
+  assert.equal(h.panel().hidden, true, 'the Drafting sheet opened: settings make way')
+  h.doc.dispatchEvent(new h.dom.window.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'completion' } }))
+})

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import editorZh from '../locales/zh-CN/editor.js'
 import editorEn from '../locales/en-US/editor.js'
+import { EDITOR_SHEET_EVENT } from './writingAssistancePresentation.js'
 
 /** Guest UI only. All data and mutations travel through the existing writing session. */
 export function attachSemanticWritingPanel({ canvas, input, transport, focus, overlayContainer, bounds }) {
@@ -80,7 +81,10 @@ export function attachSemanticWritingPanel({ canvas, input, transport, focus, ov
   function report() { try { transport.send({ __lo: 'lo-relay', type: 'semantic-writing-state', available, open: sheetOpen }) } catch (e) { /* 通道没起来 */ } }
   function applyOpen() { sheetOpen = sheetOpen && available; sheet.hidden = !sheetOpen; root.hidden = !sheetOpen }
   function closePanel(refocus) { if (!sheetOpen) return; sheetOpen = false; applyOpen(); invalidate(true); report(); if (refocus) focus?.() }
-  function openPanel() { if (!available || sheetOpen) return; reposition(); sheetOpen = true; applyOpen(); report(); loadSettings().catch(e => status(e.message)) }
+  function openPanel() { if (!available || sheetOpen) return; reposition(); sheetOpen = true; applyOpen(); report(); doc.dispatchEvent(new doc.defaultView.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'semantic' } })); loadSettings().catch(e => status(e.message)) }
+  // 编辑器里的设置类面板一次只开一个（patrol 1202-2010a：自动补全设置开在本面板底下，点了像没反应）
+  const otherSheetOpened = (e) => { if (e.detail?.owner !== 'semantic') closePanel(false) }
+  doc.addEventListener(EDITOR_SHEET_EVENT, otherSheetOpened)
   function rpc(action, data = {}) {
     if (disposed || !session) return Promise.reject(new Error(sw('docSwitchedReopenError')))
     const id = `semantic-${++requestId}`, expected = session
@@ -211,6 +215,6 @@ export function attachSemanticWritingPanel({ canvas, input, transport, focus, ov
     isComposing() { return composing },
     cursorMoved() { if (!accepting && active) invalidate(true) },
     committed() { if (!accepting && active) invalidate(true) },
-    destroy() { if (disposed) return; invalidate(true); disposed = true; unsubscribe?.(); for (const item of pending.values()) { win.clearTimeout(item.timeout); item.reject(new Error(sw('docClosedError'))) } pending.clear(); doc.removeEventListener('compositionstart', beginComposition, true); doc.removeEventListener('compositionend', endComposition, true); root.remove(); style.remove() },
+    destroy() { if (disposed) return; invalidate(true); disposed = true; unsubscribe?.(); for (const item of pending.values()) { win.clearTimeout(item.timeout); item.reject(new Error(sw('docClosedError'))) } pending.clear(); doc.removeEventListener('compositionstart', beginComposition, true); doc.removeEventListener('compositionend', endComposition, true); doc.removeEventListener(EDITOR_SHEET_EVENT, otherSheetOpened); root.remove(); style.remove() },
   }
 }
