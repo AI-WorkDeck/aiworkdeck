@@ -536,6 +536,8 @@ MarketSidebarPanel / CloudAcceptDialog / api.js 的 401 兜底）同样原样保
 
 launch（**启动页**）/ unlock / identity / login / newproject / **project-list** / **project-home** / project-overview / variable-library / userprofile / admin / plugin-market / wizard。
 
+**启动页分流（dev-board#2055）**：`pages/launch/launchHost.js` 的 `resolveLaunchHost` 决定宿主。有 `window.checkbaDesktop` 桥即桌面；无桥且非 `file:` 才是浏览器访问团队服务器，去 login。`file:` 页只可能是桌面壳：桥晚到最多等 3 秒，等不到显示启动失败 +「重试」（重载页面让 preload 重跑），**绝不落团队服务器登录页**。回归 `tests/launch/launch-host.test.mjs`。
+
 **术语表（同名不同物，全篇按此读）**：
 
 | 术语 | 指代 | 路由 |
