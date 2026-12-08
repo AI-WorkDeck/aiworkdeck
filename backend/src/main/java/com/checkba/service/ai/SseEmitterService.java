@@ -139,6 +139,19 @@ public class SseEmitterService {
         return HEARTBEAT_INTERVAL_SECONDS;
     }
 
+    private volatile boolean closing;
+
+    // 桌面退出（dev-board#2103）：ContextClosedEvent 在 Web 服务器优雅停机阶段之前发布。此刻不收尾长连接，
+    // 优雅停机会把它们当「进行中的请求」一直等满 timeout-per-shutdown-phase（30 s）。@PreDestroy 太晚。
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void closeAllOnShutdown() {
+        closing = true;
+        for (SseEmitter emitter : new java.util.ArrayList<>(emitters.values())) {
+            try { emitter.complete(); } catch (Exception e) { /* 已失效 */ }
+        }
+        emitters.clear();
+    }
+
     @jakarta.annotation.PreDestroy
     void stopHeartbeat() {
         heartbeatScheduler.shutdownNow();
@@ -198,6 +211,10 @@ public class SseEmitterService {
         // 设置超时时间，0表示不过期 (由客户端重连或业务逻辑控制断开)
         // Spring Boot 默认可能是 30s，这里设为 30分钟
         SseEmitter emitter = new SseEmitter(30 * 60 * 1000L);
+        if (closing) { // 停机中重连进来的：立即收尾，不登记
+            emitter.complete();
+            return emitter;
+        }
 
         // 两参 remove：只在映射仍指向本 emitter 时移除。同 ID 重连时旧 emitter 的
         // complete 回调不能把刚放进去的新 emitter 一并摘掉
