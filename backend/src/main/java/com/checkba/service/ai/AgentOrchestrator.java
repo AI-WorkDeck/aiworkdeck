@@ -1763,6 +1763,10 @@ public class AgentOrchestrator {
                 documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
             }
         }
+        // 直接写文本文件字节的工具改的是参数里那份文件，不一定是活跃文档：同样先快照，
+        // 「撤销本次 AI 修改」才覆盖得到 .md/.txt（dev-board#2087）
+        Long textTarget = guard == null ? null : textEditTarget(toolName, argsJson);
+        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget);
 
         // 活跃文档确定性兜底：提示词层面的约束对弱模型不可靠（system prompt 声明与末位提醒
         // 都被无视过），这里在分发层直接拦截，不再指望模型自觉。
@@ -1841,6 +1845,10 @@ public class AgentOrchestrator {
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
+        if (textTarget != null && result.success() && result.output() != null
+                && !result.output().startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX)) {
+            documentCheckpointService.noteAiWrite(conversationId, textTarget);
+        }
         // 目录展开只在下一轮生效：本轮的工具集已经发给模型了，中途加进去会让
         // 「一轮内工具集不变」那条契约失效（只加不减，所以不会让已宣布的工具消失）。
         noteToolCategoryExpansion(guard, toolName, argsJson, result, disclosedCategories);
@@ -2137,6 +2145,18 @@ public class AgentOrchestrator {
             }
             notifyFileChange(conversationId, fileName, fileId, generated != null && "doc_start_stream".equals(toolName)
                     && extractArg(argsJson, "fileId") == null ? "ADDED" : effect, projectId, guard);
+        }
+    }
+
+    /** 直接改写已有文本文件字节的调用要改的那份文件（write_file overwrite / text_find_replace）；其他调用 null。 */
+    static Long textEditTarget(String toolName, String argsJson) {
+        if (!isTextOverwrite(toolName, argsJson) && !"text_find_replace".equals(toolName)) return null;
+        if (argsJson == null) return null;
+        try {
+            Object id = cn.hutool.json.JSONUtil.parseObj(argsJson).get("fileId");
+            return id == null || String.valueOf(id).isBlank() ? null : Long.valueOf(String.valueOf(id).trim());
+        } catch (Exception e) {
+            return null;
         }
     }
 

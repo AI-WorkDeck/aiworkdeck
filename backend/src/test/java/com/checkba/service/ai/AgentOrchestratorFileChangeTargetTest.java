@@ -263,6 +263,54 @@ class AgentOrchestratorFileChangeTargetTest {
         assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "not json"));
     }
 
+    @Test
+    @DisplayName("dev-board#2087：AI 改写不在编辑器里的 .md 前先建快照，写成功后记下 AI 写入的内容")
+    void textOverwriteOfANonActiveFileIsCheckpointed() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(31L);
+        f.setName("notes.md");
+        when(projectFileService.getFile(31L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 notes.md（12 字符）。改动已进入版本记录。", tool("fakeWriteFile", "write_file"), true));
+
+        run("conv-2087-a", null, null,
+                call("write_file", "{\"content\":\"新内容\",\"mode\":\"overwrite\",\"fileId\":31}"),
+                AiMessage.from("<final>已改写。</final>"));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(checkpointService, toolRegistry);
+        order.verify(checkpointService).ensureCheckpoint("conv-2087-a", 31L);
+        order.verify(toolRegistry).execute(any(), any(), any());
+        order.verify(checkpointService).noteAiWrite("conv-2087-a", 31L);
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：text_find_replace 一处没命中，不记 AI 写入（文件没被 AI 改过）")
+    void textFindReplaceWithoutHitsDoesNotRecordAnAiWrite() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(32L);
+        f.setName("todo.txt");
+        when(projectFileService.getFile(32L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "未找到 \"甲\"（文件共 3 字符）。",
+                tool("fakeWriteFile", "text_find_replace"), true));
+
+        run("conv-2087-b", null, null,
+                call("text_find_replace", "{\"fileId\":32,\"find\":\"甲\",\"replace\":\"乙\",\"replaceAll\":true}"),
+                AiMessage.from("<final>没有找到。</final>"));
+
+        verify(checkpointService).ensureCheckpoint("conv-2087-b", 32L);
+        verify(checkpointService, org.mockito.Mockito.never()).noteAiWrite(any(), any());
+    }
+
+    @Test
+    void textEditTargetOnlyForTextWrites() {
+        assertEquals(31L, AgentOrchestrator.textEditTarget("write_file", "{\"mode\":\"overwrite\",\"fileId\":31}"));
+        assertEquals(32L, AgentOrchestrator.textEditTarget("text_find_replace", "{\"fileId\":\"32\"}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("write_file", "{\"fileName\":\"a.md\",\"content\":\"x\"}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("doc_find_replace", "{\"fileId\":5}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("text_find_replace", "not json"));
+    }
+
     private ToolRegistry.RegisteredTool tool(String methodName, String toolName) throws Exception {
         java.lang.reflect.Method m = getClass().getDeclaredMethod(methodName);
         return new ToolRegistry.RegisteredTool(this, m,
