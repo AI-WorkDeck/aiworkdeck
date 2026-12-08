@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { cutLine, trimRestart } from '@/utils/continueSeam.js'
+import { cutTail, trimRestart } from '@/utils/continueSeam.js'
 import { newConversationId } from '@/utils/conversationId.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
@@ -935,8 +935,8 @@ export function useAgentStream() {
                 bubble.errorNotice = null
                 bubble.continuing = true
                 bubble.continueSeam = true
-                // QA N11：续写开头若把断开的那一行整行重写一遍（另起编号），去掉重复的部分
-                bubble.seamCut = cutLine(bubble.content)
+                // QA N11/N20：续写开头若把断开的那一行（或它所在的整条）重写一遍，去掉重复的部分
+                bubble.seamCut = cutTail(bubble.content)
                 bubble.seamBuf = ''
                 bubble.isStreaming = true
                 if (bubble.thinking) { bubble.thinking.status = 'thinking'; bubble.thinking.startTime = Date.now() }
