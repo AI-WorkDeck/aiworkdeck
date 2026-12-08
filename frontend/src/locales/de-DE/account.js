@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Abmeldung fehlgeschlagen, bitte versuchen Sie es erneut",
   "docGeneratorGroupTitle": "Dokumenteigenschaften",
   "docGeneratorLabel": "Produktnamen in gespeicherte Dokumente schreiben",
-  "docGeneratorHint": "Wenn diese Option aktiviert ist, zeigen gespeicherte oder exportierte Dokumente AI WorkDeck und seine Version unter Eigenschaften - Anwendung an. Dies ist das Standardfeld, das auch Word und WPS schreiben; es enthält keine persönlichen Informationen (keinen Autor, keine Organisation und keinen Computernamen). Deaktivieren Sie es, wenn Sie Dokumentmetadaten vor der Lieferung entfernen müssen.",
+  "docGeneratorHint": "Wenn diese Option aktiviert ist, zeigen gespeicherte oder exportierte Dokumente AI WorkDeck und seine Version unter Eigenschaften - Anwendung an. Dies ist das Standardfeld, das auch Word und WPS schreiben; es enthält keine persönlichen Informationen (keinen Autor, keine Organisation und keinen Computernamen). Das Ausschalten entfernt nur dieses Feld; „Autor“ und „Zuletzt geändert von“ (Ihr Name für Überarbeitungen) bleiben davon unberührt – prüfen Sie vor der Lieferung die Dokumenteigenschaften, wenn diese leer sein müssen.",
   "docGeneratorCurrent": "Derzeit geschrieben: {application}",
   "docGeneratorSaveFailed": "Einstellung konnte nicht gespeichert werden, bitte versuchen Sie es erneut",
   "logoutGroupTitle": "Anmeldung",

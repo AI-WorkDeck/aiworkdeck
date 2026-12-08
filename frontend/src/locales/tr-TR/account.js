@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "Çıkış yapılamadı, lütfen tekrar deneyin",
   "docGeneratorGroupTitle": "Belge özellikleri",
   "docGeneratorLabel": "Kaydedilen belgelere ürün adını yaz",
-  "docGeneratorHint": "Açık olduğunda, kaydettiğiniz veya dışa aktardığınız belgeler Özellikler - Uygulama bölümünde AI WorkDeck'i ve sürümünü gösterir. Bu, Word ve WPS'in de yazdığı standart alandır; kişisel bilgi içermez (yazar, kuruluş veya makine adı yok). Teslimattan önce belge meta verilerini kaldırmanız gerekiyorsa kapatın.",
+  "docGeneratorHint": "Açık olduğunda, kaydettiğiniz veya dışa aktardığınız belgeler Özellikler - Uygulama bölümünde AI WorkDeck'i ve sürümünü gösterir. Bu, Word ve WPS'in de yazdığı standart alandır; kişisel bilgi içermez (yazar, kuruluş veya makine adı yok). Kapatmak yalnızca bu alanı kaldırır; Yazar ve Son değiştiren (izlenen değişikliklerdeki adınız) alanları bu ayardan etkilenmez, boş olmaları gerekiyorsa teslimden önce belge özelliklerini kontrol edin.",
   "docGeneratorCurrent": "Şu an yazılı olan: {application}",
   "docGeneratorSaveFailed": "Ayar kaydedilemedi, lütfen tekrar deneyin",
   "logoutGroupTitle": "Giriş",

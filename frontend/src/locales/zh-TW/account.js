@@ -220,7 +220,7 @@ export default {
   "logoutFailed": "退出登入失敗，請重試",
   "docGeneratorGroupTitle": "文件屬性",
   "docGeneratorLabel": "在儲存的文件裡寫入產品標識",
-  "docGeneratorHint": "開啟後，儲存或匯出的文件在「屬性 - 應用程式」裡顯示 AI WorkDeck 與版本號。這是 Word 與 WPS 都會寫的標準欄位，不含任何個人資訊（不寫作者、單位、機器名）。如果交付前需要清除文件後設資料，可以關掉。",
+  "docGeneratorHint": "開啟後，儲存或匯出的文件在「屬性 - 應用程式」裡顯示 AI WorkDeck 與版本號。這是 Word 與 WPS 都會寫的標準欄位，不含任何個人資訊（不寫作者、單位、機器名）。關掉只會去掉這一項；「作者」和「上次修改者」（即修訂署名）不受這個開關影響，交付前如需清空，請在文件屬性裡檢查。",
   "docGeneratorCurrent": "目前寫入：{application}",
   "docGeneratorSaveFailed": "設定儲存失敗，請稍後重試",
   "logoutGroupTitle": "登入",

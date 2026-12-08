@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * 两条红线都在这里守：① 值必须等于 {@link ProductIdentity#applicationName()}（调用处
  * 不许拼字面量）；② Company / Manager / creator / lastModifiedBy 这些可能带身份的字段
  * 不许因为这次打标而改变——判据是「开关开与关两份产物里这些字段完全一致」，不是
- * 「它们必须为空」：POI 自己就会把 creator 写成 "Apache POI"，那是既有行为，与我们无关。
+ * 「它们必须为空」。例外：POI 默认的 creator "Apache POI" 不论开关都会被清掉（patrol 20261205-0410）。
  */
 class DocumentGeneratorStampTest {
 
@@ -94,6 +94,25 @@ class DocumentGeneratorStampTest {
                     .getUnderlyingProperties().getApplication();
             assertTrue(app == null || app.isEmpty() || !app.contains("AI WorkDeck"),
                     "开关关掉后不许出现产品标识，实际: " + app);
+        }
+    }
+
+    @Test
+    void poi_default_author_is_cleared_whether_or_not_the_stamp_is_on() throws Exception {
+        // patrol 20261205-0410: a delivered contract showed Author "Apache POI" in Word
+        for (boolean enabled : new boolean[]{true, false}) {
+            assertNotEquals("Apache POI", identityOf(writeDocx(enabled), true).get("creator"), "docx, stamp " + enabled);
+            assertNotEquals("Apache POI", identityOf(writeXlsx(enabled), false).get("creator"), "xlsx, stamp " + enabled);
+        }
+    }
+
+    @Test
+    void a_real_author_is_kept() throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            doc.getProperties().getCoreProperties().setCreator("陆知微");
+            DocumentGeneratorStamp.apply(doc, true);
+            doc.write(out);
+            assertEquals("陆知微", identityOf(out.toByteArray(), true).get("creator"));
         }
     }
 
