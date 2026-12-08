@@ -39,6 +39,7 @@ public class TaskTools implements AgentToolComponent {
     private final ProjectTaskService projectTaskService;
 
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
+          "项目对话里用户没提项目＝当前项目，直接建，不要问属于哪个项目。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
           DATE_RULE +
           "不要用于规划 AI 自己本轮工作的步骤——那用 todo_write，两者不要混用。")

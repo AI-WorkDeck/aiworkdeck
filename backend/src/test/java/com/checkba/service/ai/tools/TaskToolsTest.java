@@ -619,4 +619,13 @@ class TaskToolsTest {
         String out = tools.task_list(null, null, "星河那个案子", 1L, 9L);
         assertTrue(out.startsWith("错误") && out.contains("ask_user") && out.contains("星河租赁合同纠纷"), out);
     }
+
+    @Test
+    void taskCreateDescriptionSaysAnUnnamedProjectIsTheCurrentOne() throws Exception {
+        // QA mt2 (0.94.1): Haiku asked "which project?" before calling any tool
+        java.lang.reflect.Method m = java.util.Arrays.stream(TaskTools.class.getMethods())
+                .filter(x -> x.getName().equals("task_create")).findFirst().orElseThrow();
+        String d = String.join("", m.getAnnotation(dev.langchain4j.agent.tool.Tool.class).value());
+        org.junit.jupiter.api.Assertions.assertTrue(d.contains("用户没提项目＝当前项目，直接建，不要问属于哪个项目"), d);
+    }
 }
