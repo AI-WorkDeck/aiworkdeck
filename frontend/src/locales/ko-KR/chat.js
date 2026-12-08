@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec}초",
   "timelineExecuted": "{n}개의 작업 실행됨",
   "timelineExecutionError": "{n}개의 작업 · 주의 필요",
+  "timelineAwaitingApproval": "{n}개의 작업 · 승인 대기 중",
   "stepsGroup": "단계",
   "approvalNeededFlag": "조치 필요",
   "copyAnswer": "복사",

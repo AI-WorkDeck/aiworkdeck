@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec}से",
   "timelineExecuted": "{n} ऑपरेशन निष्पादित हुए",
   "timelineExecutionError": "{n} ऑपरेशन · ध्यान देने की आवश्यकता",
+  "timelineAwaitingApproval": "{n} ऑपरेशन · आपकी स्वीकृति की प्रतीक्षा",
   "stepsGroup": "चरण",
   "approvalNeededFlag": "कार्रवाई आवश्यक",
   "copyAnswer": "कॉपी करें",

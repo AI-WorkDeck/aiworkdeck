@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} sec",
   "timelineExecuted": "{n} bewerkingen uitgevoerd",
   "timelineExecutionError": "{n} bewerkingen · Vereist aandacht",
+  "timelineAwaitingApproval": "{n} bewerkingen · Wacht op uw goedkeuring",
   "stepsGroup": "Stappen",
   "approvalNeededFlag": "Actie vereist",
   "copyAnswer": "Kopiëren",

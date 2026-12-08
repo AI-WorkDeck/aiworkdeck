@@ -404,6 +404,7 @@ export default {
   timelineExecutingTool: '{name}... {sec}s',
   timelineExecuted: 'Ran {n} operations',
   timelineExecutionError: '{n} operations · Needs attention',
+  timelineAwaitingApproval: '{n} operations · Waiting for your approval',
   stepsGroup: 'Steps',
   approvalNeededFlag: 'Action Needed',
   // ---- Copy (dev-board#790) ----

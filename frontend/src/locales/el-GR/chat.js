@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec}δ",
   "timelineExecuted": "Εκτελέστηκαν {n} λειτουργίες",
   "timelineExecutionError": "{n} λειτουργίες · Χρειάζεται προσοχή",
+  "timelineAwaitingApproval": "{n} λειτουργίες · Αναμένει την έγκρισή σας",
   "stepsGroup": "Βήματα",
   "approvalNeededFlag": "Απαιτείται ενέργεια",
   "copyAnswer": "Αντιγραφή",

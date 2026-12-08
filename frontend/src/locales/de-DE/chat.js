@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}… {sec} Sek.",
   "timelineExecuted": "{n} Vorgänge ausgeführt",
   "timelineExecutionError": "{n} Vorgänge · Aufmerksamkeit erforderlich",
+  "timelineAwaitingApproval": "{n} Vorgänge · Wartet auf Ihre Freigabe",
   "stepsGroup": "Schritte",
   "approvalNeededFlag": "Aktion erforderlich",
   "copyAnswer": "Kopieren",
