@@ -29,7 +29,7 @@
                 mode="aspectFill"
               />
               <view v-else class="user-avatar-placeholder">
-                <text class="avatar-text">{{ userDisplayName?.charAt(0) || 'U' }}</text>
+                <AvatarInitial :name="userDisplayName" text-class="avatar-text" />
               </view>
             </view>
             <text class="user-name">{{ userDisplayName }}</text>
@@ -138,8 +138,10 @@ import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { openFolderFlow, createFolderFlow } from '@/utils/ideOpen.js'
 import { host } from '@/services/host.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 
 export default {
+  components: { AvatarInitial },
   data() {
     return {
       userDisplayName: this.$t('account.defaultUserName'),

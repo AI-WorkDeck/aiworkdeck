@@ -42,6 +42,10 @@ on:
         description: '逗号分隔的 OpenRouter 模型 id（留空 = 该档位默认）'
         type: string
         default: ''
+      only:
+        description: '逗号分隔的句子 id，只跑这几句（留空 = 整个句子集）'
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read # nightly: look up the last successful scheduled run to skip an unchanged master
@@ -148,11 +152,13 @@ jobs:
           SENTENCES: ${{ inputs.sentences }}
           RUNS: ${{ inputs.runs || '1' }}
           MODELS: ${{ inputs.models }}
+          ONLY: ${{ inputs.only }}
         run: |
           set -euo pipefail
           args=(--before "$BEFORE_SHA" --after "$AFTER_SHA" --profile "$PROFILE" --tier "$TIER" --runs "$RUNS" --concurrency 4)
           [ -n "$SENTENCES" ] && args+=(--sentences "$SENTENCES")
           [ -n "$MODELS" ] && args+=(--models "$MODELS")
+          [ -n "$ONLY" ] && args+=(--only "$ONLY")
           node scripts/eval/model-matrix.mjs "${args[@]}"
       - name: Job summary
         if: always() && steps.refs.outputs.skip != 'true'

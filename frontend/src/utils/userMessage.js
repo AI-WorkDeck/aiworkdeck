@@ -12,7 +12,7 @@ import { isCreditsRequired } from './requireAccountCore.js'
 
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
-  'balanceLow', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
+  'balanceLow', 'balanceLowTurn', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'unknown',
 ])
@@ -25,6 +25,8 @@ const ACTION = {
   marketplaceUnavailable: 'refresh', pluginInstallFailed: 'retry', accountReconnect: 'reconnect', unknown: 'retry',
   // Q29: retrying with an empty wallet fails the same way; the button opens top-up instead.
   balanceLow: 'topUp',
+  // N9 (rc-0.94.0): credit ran out after earlier steps of the turn had run (and were charged).
+  balanceLowTurn: 'topUp',
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing

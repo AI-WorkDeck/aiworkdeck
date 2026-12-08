@@ -547,6 +547,8 @@ export default {
       }
       if (this.isEdit) {
         body.status = this.form.done ? 'DONE' : 'OPEN'
+        // 打开时的版本：事项此后在别处改过（如 AI 改了截止时间），后端拒绝这份旧快照（dev-board#1980/#2044）
+        if (this.task && this.task.updatedAt) body.expectedUpdatedAt = this.task.updatedAt
         return body
       }
       // 新建：空值不传，交给后端默认
@@ -583,11 +585,26 @@ export default {
         this.busy = false
         this.close()
       } catch (e) {
+        if (e && e.code === 'task_changed') {
+          this.busy = false
+          this.taskChanged(e)
+          return
+        }
         console.error('[TaskDialog] 保存事项失败', e)
         uni.showToast({ title: (e && e.message) || this.$t('calendar.saveFailed'), icon: 'none' })
       } finally {
         this.busy = false
       }
+    },
+    // 事项在打开后已在别处修改：说明没保存、为什么，关掉弹窗（缓存已由 taskStore 重拉），重新打开即是最新内容
+    taskChanged(e) {
+      uni.showModal({
+        title: this.$t('calendar.taskChangedTitle'),
+        content: (e && e.message) || this.$t('calendar.saveFailed'),
+        showCancel: false,
+        confirmText: this.$t('calendar.taskChangedOk'),
+      })
+      this.close()
     },
     handleDelete() {
       if (this.busy || !this.isEdit) return

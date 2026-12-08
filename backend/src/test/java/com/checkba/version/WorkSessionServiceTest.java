@@ -24,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -397,6 +398,33 @@ class WorkSessionServiceTest {
         String title = sessions.values().iterator().next().getTitle();
         assertNotNull(title);
         assertFalse(title.isBlank(), "未命名时服务端必须生成一个标题");
+    }
+
+    /** 巡检 20261206-0410：自动结束的段不能都叫「12月5日上午的工作」，要说出改了哪份文件。 */
+    @Test
+    void untitledSessionIsNamedAfterTheFilesItChanged() throws Exception {
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", null);
+
+        svc.onChangeSignal(7L, 1L, "陆知微");
+        Files.writeString(root.resolve("projects/7/合同.txt"), "三稿");
+        Files.writeString(root.resolve("projects/7/备注.txt"), "新备注");
+        svc.commitNow(7L, 1L, "陆知微", "改了");
+        svc.endSession(7L, 1L, "陆知微", null);
+
+        List<String> titles = sessions.values().stream()
+                .sorted(java.util.Comparator.comparing(WorkSession::getId)).map(WorkSession::getTitle).toList();
+        assertEquals(2, titles.size(), "" + titles);
+        FileChange contract = new FileChange("合同.txt", FileChange.Type.MODIFY);
+        FileChange note = new FileChange("备注.txt", FileChange.Type.ADD);
+        assertEquals(WorkSessionService.describeChanges(List.of(contract)), titles.get(0));
+        assertTrue(Set.of(WorkSessionService.describeChanges(List.of(contract, note)),
+                        WorkSessionService.describeChanges(List.of(note, contract))).contains(titles.get(1)),
+                "两份文件的段要写出「等 2 份文件」，且不能与第一段同名: " + titles);
+        List<String> messages = repoSvc.log(7L, repoSvc.mainBranch(), 100).stream().map(VersionEntry::message).toList();
+        assertTrue(messages.containsAll(titles), "时间线节点用同一个标题: " + messages);
     }
 
     @Test

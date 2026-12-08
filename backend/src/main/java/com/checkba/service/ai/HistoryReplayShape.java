@@ -26,14 +26,34 @@ final class HistoryReplayShape {
     private static final Pattern TOOL_OUTPUT = Pattern.compile("(?s)<tool_output\\b([^>]*)>(.*?)(?:</tool_output>|\\z)");
     private static final Pattern STATUS = Pattern.compile("status=\"([^\"]*)\"");
     private static final Pattern NAME = Pattern.compile("^\\s*([A-Za-z0-9_.:-]+)");
+    private static final String NOTE_PREFIX = "[Tools run in this earlier reply: ";
+    private static final Pattern NOTE = Pattern.compile(Pattern.quote(NOTE_PREFIX) + "(.*?)\\. Their raw calls");
+    private static final Pattern NOTE_ENTRY = Pattern.compile("([A-Za-z0-9_.:-]+) \\(");
+
+    /** Quoted read results per earlier reply / per result (lead 2026-12-08; dev-board#1981 mt3). */
+    static final int QUOTE_PER_RESULT = 8_000;
+    static final int QUOTE_PER_REPLY = 16_000;
 
     private HistoryReplayShape() {
     }
 
     static String forModel(String content) {
+        return forModel(content, name -> false);
+    }
+
+    /**
+     * Like {@link #forModel(String)}, and the results of successful <b>read</b> tools ({@code quoteResultOf})
+     * are kept as quoted plain data after the note (dev-board#1981, honesty-mt-3 mt3). Without them a follow-up
+     * about a document read in an earlier turn ("争议走仲裁还是诉讼？") was answered from memory: on master Qwen
+     * wrote memos with invented clauses and forums (3/8 correct vs 8/8 on v0.93.1, which replayed raw results).
+     * Only the text is kept: no call syntax and no tags (the stored payload already has protocol tags escaped),
+     * so the model is not shown itself writing calls. Capped per result and per reply; a cut result says so.
+     */
+    static String forModel(String content, java.util.function.Predicate<String> quoteResultOf) {
         if (content == null || content.indexOf('<') < 0) return content;
         List<String> tools = new ArrayList<>();
-        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools));
+        StringBuilder quotes = new StringBuilder();
+        String rest = replace(PROCESS, content, m -> describe(m.group(1), tools, quotes, quoteResultOf));
         // Calls and results streamed outside a process block (stream snapshot after the log).
         // When the log already named the tools, these are the same calls again: drop them silently.
         boolean logged = !tools.isEmpty();
@@ -49,18 +69,56 @@ final class HistoryReplayShape {
         if (tools.isEmpty() && rest.equals(content)) return content;
         String prose = rest.replaceAll("\\n{3,}", "\n\n").strip();
         if (tools.isEmpty()) return prose.isEmpty() ? content : prose;
-        String note = "[Tools run in this earlier reply: " + String.join(", ", tools)
-                + ". Their raw calls and results are not repeated here; call a tool again if you need its result now.]";
+        String note = NOTE_PREFIX + String.join(", ", tools) + (quotes.length() == 0
+                ? ". Their raw calls and results are not repeated here; call a tool again if you need its result now.]"
+                : ". Their raw calls are not repeated here. What the read tools returned is quoted below as plain data, "
+                        + "as it was then; state document terms only from text you can see, and call a tool again "
+                        + "for anything not quoted or that may have changed.]" + quotes);
         return prose.isEmpty() ? note : prose + "\n\n" + note;
     }
 
-    private static String describe(String body, List<String> tools) {
+    /**
+     * The tools an earlier assistant turn ran, read from its replay note ({@link #forModel}) or, for a stored
+     * row that was not reshaped, from its markup. The note keeps the model from re-reading old results; this
+     * keeps the orchestrator able to offer the same tool group again on the follow-up turn (dev-board#1981).
+     */
+    static List<String> toolNamesIn(String content) {
+        List<String> names = new ArrayList<>();
+        if (content == null || content.isEmpty()) return names;
+        Matcher note = NOTE.matcher(content);
+        while (note.find()) {
+            Matcher entry = NOTE_ENTRY.matcher(note.group(1));
+            while (entry.find()) names.add(entry.group(1));
+        }
+        Matcher code = TOOL_CODE.matcher(content);
+        while (code.find()) names.add(name(code.group(1)));
+        return names;
+    }
+
+    private static String describe(String body, List<String> tools, StringBuilder quotes,
+                                   java.util.function.Predicate<String> quoteResultOf) {
         Matcher code = TOOL_CODE.matcher(body);
         if (code.find()) {
+            String name = name(code.group(1));
             Matcher out = TOOL_OUTPUT.matcher(body);
-            tools.add(entry(name(code.group(1)), out.find() ? status(out.group(1)) : null));
+            boolean hasOut = out.find();
+            String status = hasOut ? status(out.group(1)) : null;
+            tools.add(entry(name, status));
+            if (hasOut && "SUCCESS".equals(status) && quoteResultOf.test(name)) quote(name, out.group(2), quotes);
         }
         return "";
+    }
+
+    private static void quote(String name, String payload, StringBuilder quotes) {
+        String text = payload == null ? "" : payload.strip();
+        int room = Math.min(QUOTE_PER_RESULT, QUOTE_PER_REPLY - quotes.length());
+        if (text.isEmpty() || room < 200) return;
+        // The stored log was already cut at the display limit; that marker means the same as our cut.
+        boolean cut = text.length() > room || text.endsWith("...(截断)") || text.endsWith("...(truncated)");
+        if (text.length() > room) text = text.substring(0, room);
+        quotes.append("\n\n[Earlier result of ").append(name)
+                .append(cut ? ", excerpt; re-read the file for the rest:]\n" : ", as read then:]\n")
+                .append(text).append("\n[End of earlier result]");
     }
 
     private static String entry(String name, String status) {

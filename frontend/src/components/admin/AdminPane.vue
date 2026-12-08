@@ -36,7 +36,7 @@
                   mode="aspectFill"
                 />
                 <view v-else class="user-avatar-placeholder">
-                  <text class="avatar-text">{{ getInitial(userInfo.displayName) || 'U' }}</text>
+                  <AvatarInitial :name="userInfo.displayName" text-class="avatar-text" />
                 </view>
               </view>
               <view class="sidebar-user-info">
@@ -132,7 +132,7 @@
                 <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
               </view>
               <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
-              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="catalogDefaultModel ? $t('admin.effectiveDefaultModel', { model: catalogDefaultModel }) : ''">
+              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
                 <AwdSelect
                   class="mode-picker"
                   :range="modelLabels('defaultModel')"
@@ -440,7 +440,7 @@
                   </view>
                   <view class="account-row">
                     <view class="account-avatar">
-                      <text class="account-avatar-text">{{ getInitial(account.displayName) || 'U' }}</text>
+                      <AvatarInitial :name="account.displayName" text-class="account-avatar-text" />
                     </view>
                     <view class="account-identity">
                       <text class="provider-name">{{ account.displayName || $t('admin.accountTitle') }}</text>
@@ -791,10 +791,6 @@
                     <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.agent || 0 }}</text>
                     <text class="telemetry-kpi-label">{{ $t('admin.kpiAgentEdits') }}</text>
                   </view>
-                  <view class="telemetry-kpi">
-                    <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.human || 0 }}</text>
-                    <text class="telemetry-kpi-label">{{ $t('admin.kpiHumanEdits') }}</text>
-                  </view>
                 </view>
                 <view
                   v-if="telemetrySummary.byMatterCategory.length || telemetrySummary.byTool.length"
@@ -1119,7 +1115,7 @@ import {
   firmCloudAction,
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
@@ -1214,6 +1210,7 @@ export function resolveAdminNavKey(key) {
 export default {
   name: 'AdminPane',
   components: {
+    AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
@@ -1365,6 +1362,8 @@ export default {
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
       modelCatalogError: '',
+      // 对话框在本机选的模型（ai_selected_model）。聊天每轮按它发，优先于默认模型（巡检 1203-1530）
+      composerModelId: '',
       modelCatalogNeedsSignIn: false,
       // 平台 AI 通道是否可选（= 是否已连接账户），来自 /api/account/status
       platformAiAvailable: false,
@@ -1668,6 +1667,20 @@ export default {
     catalogDefaultModel() {
       return (this.modelCatalog && this.modelCatalog.defaultModel) || ''
     },
+    // 只说默认模型会误导：对话框选了具体模型或「智能模式」时，聊天根本不用它。
+    // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
+    defaultModelHint() {
+      const lines = []
+      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      const picked = this.composerModelId
+      if (picked === 'auto') {
+        lines.push(this.$t('admin.composerAutoOverride'))
+      } else if (picked && picked !== this.catalogDefaultModel) {
+        const hit = this.catalogModels.find((m) => m.id === picked)
+        lines.push(this.$t('admin.composerModelOverride', { model: hit ? hit.name : picked }))
+      }
+      return lines.join('\n')
+    },
     walletCircleFirm() {
       return (this.walletData && this.walletData.circleFirm)
         || (this.accountPlatform && this.accountPlatform.circleFirm)
@@ -1739,6 +1752,9 @@ export default {
       }
     }
     uni.$on('awd:wallet-refresh', this._onWalletRefresh)
+    this.readComposerModel()
+    this._onComposerModelChanged = () => this.readComposerModel()
+    uni.$on('awd:composer-model-changed', this._onComposerModelChanged)
     // 个人设置那边改了昵称/头像：侧栏用户卡与账户卡都要跟着变（同一份权威源）
     this._onIdentityUpdated = () => {
       this.loadUserInfo()
@@ -1784,6 +1800,10 @@ export default {
     }
     // 记忆改为内嵌后本组件不再持有全局 overlay（dev-board#879）；弹窗态的
     // MemoryBrowser 自己按实例键释放，这里不能再无条件清空别的浮层的持有。
+    if (this._onComposerModelChanged) {
+      uni.$off('awd:composer-model-changed', this._onComposerModelChanged)
+      this._onComposerModelChanged = null
+    }
     if (this._onWalletRefresh) {
       uni.$off('awd:wallet-refresh', this._onWalletRefresh)
       this._onWalletRefresh = null
@@ -2017,8 +2037,6 @@ export default {
         },
       })
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     /**
      * 侧栏用户卡的数据 + 「系统」组的可见性。先用缓存的登录用户渲染，再拉
      * /api/auth/me 校正（缓存的登录响应里没有 isAdmin 这类字段）。
@@ -2485,6 +2503,14 @@ export default {
       }
     },
     // ---------- 模型目录与区域 ----------
+    readComposerModel() {
+      try {
+        const v = uni.getStorageSync('ai_selected_model')
+        this.composerModelId = typeof v === 'string' ? v.trim() : ''
+      } catch (e) {
+        this.composerModelId = ''
+      }
+    },
     async loadModelCatalog() {
       if (this._modelCatalogDisposed) return
       try {

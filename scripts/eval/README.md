@@ -76,7 +76,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
 - 脚本在临时目录里 `initdb` 一个**自己的** PostgreSQL 集群（随机端口、`fsync=off`），不碰任何已在运行的库或 9696/5173。
 - 每个 ref×模型一个后端实例：独立数据库、随机端口、独立 `user.home`/存储/插件目录，server 模式（`SECURITY_LOCAL_MODE=false`，
   `AI_MOCK_ENABLED=false`），供应商 OpenRouter。每个实例注册一个测试用户。
-- 每次运行前清空记忆表、把此前运行留下的项目改名为 `zz-prev-<id>`（防同名项目互相污染），并新建一个全新项目再按 `seed` 灌入数据；同一实例内串行，实例之间并行。
+- 每次运行前清空记忆表、把此前运行留下的项目改名为 `zz-prev-<id>`（防同名项目互相污染）并删掉这些项目的事项（跨项目 `task_list` 不随运行顺序变；要其它项目的事项做干扰用 `seed.otherProjects`），并新建一个全新项目再按 `seed` 灌入数据；同一实例内串行，实例之间并行。
 - 唯一出站请求是后端对 OpenRouter 的模型调用；脚本本身不发任何外网请求（`--route bailian` 时例外：模型调用改由脚本的本机转发口发往百炼）。
 
 ## 句子集 schema
@@ -292,3 +292,4 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-11-11：新增 `--route openrouter|bailian`（默认 openrouter，行为不变）。bailian 经脚本内的本机转发口直连百炼（见「百炼路由」），报告头写明路由与模型映射、成本按人民币标价估算，并列出百炼上游 HTTP 状态计数。句集与判分不变。
 - 2026-11-11：gate-35 / gate-35-en 的 `g06-ambiguous-project` 的 `firstToolAnyOf` 加 `deadline_compute`。先把「下周三」换算成日期是只读计算；此前 DeepSeek 的 g06 失败都是这一项（task_create 均被工具层歧义守卫拒绝，没建出事项，随后 ask_user）。outcomeCheck、`mustUse ask_user`、`status` 不变。
 - 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
+- 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。

@@ -499,7 +499,7 @@
                       }"
                    >
                       <image v-if="member.avatarUrl" :src="member.avatarUrl" class="avatar-img" />
-                      <view v-else class="avatar-placeholder">{{ getInitial(member.displayName) || 'U' }}</view>
+                      <view v-else class="avatar-placeholder"><AvatarInitial :name="member.displayName" /></view>
                    </view>
               </view>
 
@@ -514,7 +514,8 @@
                                    <view class="member-avatar-wrapper">
                                      <image v-if="member.avatarUrl" :src="member.avatarUrl" class="member-avatar-grid" />
                                      <view v-else class="member-avatar-placeholder-grid" :class="{ 'is-client': member.role === 'CLIENT' }">
-                                       {{ member.role === 'CLIENT' ? $t('workbench.clientInitial') : (getInitial(member.displayName) || 'U') }}
+                                       <text v-if="member.role === 'CLIENT'">{{ $t('workbench.clientInitial') }}</text>
+                                       <AvatarInitial v-else :name="member.displayName" />
                                      </view>
                                    </view>
                               </view>
@@ -2627,6 +2628,7 @@ import {
   getAiHistory,
 
   getAiConversations,
+  searchAiConversations,
   forkAiConversation, // 插件镜像会话「另起分支继续」（dev-board#298）
   renameAiConversation, // 历史下拉的重命名 / 置顶 / 删除（dev-board#796）
   pinAiConversation,
@@ -2676,7 +2678,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet } from '@/utils/dialog.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
@@ -2838,6 +2840,7 @@ export default {
     }
   },
   components: {
+    AvatarInitial,
     MergeNeighborNotices,
     CrossBorderConsentCard,
     ScratchTransferDialog,
@@ -3079,8 +3082,10 @@ export default {
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
-      // 历史下拉的纯前端过滤（dev-board#796）：按标题/预览子串匹配，不发请求
+      // 历史下拉的过滤（dev-board#796）：标题/预览在前端匹配；正文由后端检索，
+      // 命中的会话 id 放在 historyContentMatches（patrol 20261202-0450）
       historyFilter: '',
+      historyContentMatches: null,
       // 正在行内重命名的会话 id（null = 没有），与它的草稿
       renamingConversationId: null,
       renameDraft: '',
@@ -3460,6 +3465,7 @@ export default {
         const title = (chat.title || '').toLowerCase()
         const preview = (chat.lastMessage || '').toLowerCase()
         return title.includes(keyword) || preview.includes(keyword)
+          || !!this.historyContentMatches?.ids.has(chat.id)
       })
     },
     // 历史入口的聚合状态点：等用户操作(黄) > 运行中(绿) > 跑完未读(蓝)
@@ -4155,6 +4161,7 @@ export default {
     this._stopMarketAutoUpdates?.()
     this._ddClientPollStopped = true
     clearTimeout(this._ddClientPollTimer)
+    clearTimeout(this._historySearchTimer)
     this.disposeRestartRecovery()
     unregisterQuitSave(this)
     if (this._onPluginOpenSettings) uni.$off('awd:plugin-open-settings', this._onPluginOpenSettings)
@@ -4984,6 +4991,21 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
+    historyFilter(value) {
+      clearTimeout(this._historySearchTimer)
+      this.historyContentMatches = null // 上一个关键词的命中不能留给这一个
+      const keyword = (value || '').trim()
+      if (!keyword || !this.projectId) return
+      this._historySearchTimer = setTimeout(async () => {
+        try {
+          const ids = await searchAiConversations(this.projectId, keyword)
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = { ids: new Set(Array.isArray(ids) ? ids : []) }
+        } catch (e) {
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = null
+        }
+      }, 250)
+    },
     // C43 follow-up 2: header content changed (sync state, lead, meta): refit the chip floor
     headerFitKey() { this.$nextTick(() => this.fitHeaderChip()) },
     // 证据标签默认组跟着项目类型走（教程反馈 77）。
@@ -5115,8 +5137,6 @@ export default {
         : this.$t('workbench.editorProgressCount', { done: p.done })
       try { uni.showToast({ title, icon: 'none', duration: 1500 }) } catch (e) { /* ignore */ }
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     // 顶栏头像：本地缓存（getCurrentUser，utils/auth.js）只是首屏兜底，
     // local-mode 免登下 checkba_user 永远为空。照 project-list.vue:477-490
     // loadUserInfo 的写法补一次真实接口，成功后与本地缓存合并（接口字段更全），
@@ -6093,7 +6113,7 @@ export default {
             // Better to call backend always for consistency, or check file extension.
             // Backend endpoint handles doc/docx decoding which is the main point.
 
-            const res = await getFileText(file.id)
+            const res = await getFileText(file.id, 'read')
             if (res && res.code === 0) {
                 const text = res.data
                 if (this.easyVoiceImportCallback) {

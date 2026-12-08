@@ -88,3 +88,13 @@ export function isEmptyFailedTurn(bubble) {
   if (bubble.question) return false
   return true
 }
+
+/**
+ * 「重试/重新生成」前要不要先让服务端回退（QA rc-0.94.0 N1）：服务端已回话但没受理这次发送
+ * （如账户调用超时，后端在落库前就拒了，见 AiAgentController.startSession），库里没有这一轮，
+ * 回退无从定位（403/400），整条重发链就断在这一步。这时只在本地撤下气泡再原样重发。
+ * 断网等「不知道服务端收没收到」的情况不标 sendRejected，照旧走回退，免得库里同一个问题问两遍。
+ */
+export function needsServerRollback({ resend, source } = {}) {
+  return !(resend && source && source.sendRejected === true)
+}

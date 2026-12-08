@@ -431,6 +431,10 @@ class Instance {
     // 前几次运行留下的项目改成不可能被点名的名字：带 projectName/otherProjects 的句子（同名项目歧义、按名建事项）
     // 才不会被上一次运行的同名项目污染
     await this.sql(`update project set name = 'zz-prev-' || id where user_id = ${this.userId} and project_type = 'BLANK'`).catch(() => {})
+    // 旧项目的事项也清掉：否则跨项目的 task_list 会看到前几句留下的事项，结果随运行顺序变（mt2，2026-12-08）。
+    // 需要「其它项目的事项」做干扰的句子用 seed.otherProjects 明确造
+    const prev = `select t.id from project_task t join project p on p.id = t.project_id where p.user_id = ${this.userId} and p.name like 'zz-prev-%'`
+    await this.sql(`delete from project_task_file where task_id in (${prev}); delete from project_task where id in (${prev});`).catch(() => {})
   }
   async seed(sentence) {
     const seed = sentence.seed || {}
@@ -682,7 +686,7 @@ function processMetrics(slice, conversationId, tools) {
   const malformedRounds = (slice.match(new RegExp(`(?:Truncated tool_code detected|LENGTH-truncated native tool calls|Unexecuted text tool call|Thinking-only turn) for ${esc}[ ,]`, 'g')) || []).length
   // 同批「读之后跟写」（dev-board#1982 后续）：原生批次只记日志 [NativeBatch]（旧版本没有这行），XML 批次后端会推迟写入
   const nb = [...slice.matchAll(new RegExp(`\\[NativeBatch\\] conv=${esc} size=\\d+ writeAfterRead=(true|false)`, 'g'))]
-  const xmlDeferred = (slice.match(new RegExp(`Deferring \\d+ XML write call\\(s\\) for ${esc}:`, 'g')) || []).length
+  const xmlDeferred = (slice.match(new RegExp(`Deferring \\d+ (?:XML|native) write call\\(s\\) for ${esc}:`, 'g')) || []).length // 字段名沿用；自 2026-12-08 原生批次同样推迟
   return {
     xmlTurns, nativeTurns, malformedRounds,
     nativeBatches: nb.length, nativeWriteAfterRead: nb.filter(x => x[1] === 'true').length, xmlDeferred,
@@ -979,7 +983,7 @@ const TARGET_RUNS = 3
 // ---------- 过程指标（不进判定，用来看协议/验证/打转）----------
 function buildProcessSection(meta, results) {
   const L = ['', '## 过程指标（有效运行；不影响判定）', '',
-    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 第 3 轮起 XML 回合占比 | 原生多调用批次里「读后跟写」 | XML 批次推迟的写入 | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|---|---|---|']
+    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 第 3 轮起 XML 回合占比 | 原生多调用批次里「读后跟写」 | 同批推迟的写入（XML+原生） | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|---|---|---|']
   for (const m of meta.models) for (const side of ['before', 'after']) {
     const rs = validRuns(results.filter(r => r.side === side && r.model === m))
     const xml = rs.reduce((a, r) => a + (r.xmlTurns || 0), 0), nat = rs.reduce((a, r) => a + (r.nativeTurns || 0), 0)
@@ -992,7 +996,7 @@ function buildProcessSection(meta, results) {
     const nbs = rs.reduce((a, r) => a + (r.nativeBatches || 0), 0), nwr = rs.reduce((a, r) => a + (r.nativeWriteAfterRead || 0), 0)
     L.push(`| ${m} | ${side} | ${xml + nat ? Math.round(1000 * xml / (xml + nat)) / 10 + '%' : '-'} (${xml}/${xml + nat}) | ${share(lx, lx + ln)} | ${share(nwr, nbs)} | ${rs.reduce((a, r) => a + (r.xmlDeferred || 0), 0)} | ${rs.some(r => r.malformedRounds != null) ? rs.reduce((a, r) => a + (r.malformedRounds || 0), 0) : '-'} | ${pct(w.filter(r => r.verifyAfterWrite), w)} (${w.filter(r => r.verifyAfterWrite).length}/${w.length}) | ${pct(v2, w2)} (${v2.length}/${w2.length}；系统核对 ${w2.filter(r => r.harnessVerify === 'clean' || r.harnessVerify === 'issues').length}，其中报问题 ${w2.filter(r => r.harnessVerify === 'issues').length}) | ${med(ms) ?? '-'} | ${ms.length ? Math.max(...ms) : '-'} |`)
   }
-  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。「第 3 轮起」只统计带 ≥2 条 followUps 的多轮句（长对话里退化成文字调用的比例，#1995）。「读后跟写」= 原生批次（≥2 个调用）里有写调用排在只读调用之后，来自后端 `[NativeBatch]` 日志（旧版本没有这行，显示 0 不代表没发生）；XML 批次里同样的写入会被后端推迟（#1987）。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算（「第 3 轮起」除外）。', '')
+  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。「第 3 轮起」只统计带 ≥2 条 followUps 的多轮句（长对话里退化成文字调用的比例，#1995）。「读后跟写」= 原生批次（≥2 个调用）里有写调用排在只读调用之后，来自后端 `[NativeBatch]` 日志（旧版本没有这行，显示 0 不代表没发生）；这类写入后端会推迟（XML #1987，原生自 2026-12-08），「同批推迟的写入」数的是推迟次数。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算（「第 3 轮起」除外）。', '')
   return L
 }
 

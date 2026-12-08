@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Automatisch geregistreerde uren deze week",
   "weekKpiHoursLastWeek": "Automatisch geregistreerde uren vorige week",
   "weekKpiHoursCaption": "Actieve tijd die de app automatisch registreert",
-  "weekKpiAiEdits": "AI-revisies",
-  "weekKpiAiEditsCaption": "Telt AI-bewerkingen die de afgelopen 7 dagen in documenten zijn bewaard, niet het aantal documenten",
   "weekKpiUnassigned": "Niet-toegewezen taken",
   "weekColMember": "Lid",
   "weekColDays": "Ma-Vr",

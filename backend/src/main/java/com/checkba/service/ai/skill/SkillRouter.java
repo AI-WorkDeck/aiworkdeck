@@ -555,7 +555,10 @@ public class SkillRouter {
                             "how", SOURCE_MANUAL.equals(entry.source()) ? "pinned" : "matched"));
             if (!matterRecorded && skill.getCategory() != null && !skill.getCategory().isBlank()) {
                 telemetryService.recordConv("matter.classified", conversationId,
-                        Map.of("category", skill.getCategory(), "source", "skill"));
+                        // 只记分类器的 11 个值之一（巡检 20261205-0350：「尽职调查」「通用」原样落库，
+                        // 英文界面里混着一条中文）；映射不上的归「其他法律事务」。
+                        Map.of("category", com.checkba.service.telemetry.MatterCategory.parse(skill.getCategory()).display(),
+                                "source", "skill"));
                 matterRecorded = true;
             }
         }

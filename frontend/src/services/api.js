@@ -608,6 +608,15 @@ export function getAiConversations(projectId) {
   });
 }
 
+// 历史列表「按标题或内容过滤」的内容部分：返回问句或回答含 q 的会话 id（patrol 20261202-0450）
+export function searchAiConversations(projectId, q) {
+  return request({
+    url: '/api/ai/conversations/search',
+    method: 'GET',
+    params: { projectId, q }
+  });
+}
+
 /**
  * 获取对话元数据：文件变动和Token使用量
  * @param {string} conversationId 对话ID
@@ -2691,10 +2700,10 @@ export function resolvePluginEntryUrl(pluginId, entry) {
   return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/${rel}`
 }
 
-// 获取文件文本内容
-export function getFileText(fileId) {
+// 获取文件文本内容。purpose 'read' = 朗读口径：接受修订、无 ⟦⟧ 标记、无批注（文本转语音导入）
+export function getFileText(fileId, purpose) {
   return request({
-    url: `/api/files/${fileId}/text`,
+    url: `/api/files/${fileId}/text${purpose === 'read' ? '?purpose=read' : ''}`,
     method: 'GET',
   });
 }
@@ -4297,11 +4306,12 @@ export function getVersionCompare(projectId, from, to) {
   });
 }
 
-export function endWorkSession(projectId, title, requestId) {
+export function endWorkSession(projectId, title, requestId, { timeout } = {}) {
   return request({
     url: `/api/projects/${projectId}/version/session/end`,
     method: 'POST',
-    data: { title: title || '', ...(requestId ? { requestId } : {}) }
+    data: { title: title || '', ...(requestId ? { requestId } : {}) },
+    ...(timeout ? { timeout } : {})
   });
 }
 

@@ -139,6 +139,9 @@ public class WorkSessionService {
      */
     public record AutoEnableRequest(long projectId, Long userId, String userName) {}
 
+    /** 结束工作等仓库锁的上限（dev-board#2033）；包可见供单测缩短。 */
+    long endSessionLockWaitMs = 15_000;
+
     ReentrantLock repoLock(long projectId) {
         return repoLocks.computeIfAbsent(projectId,
                 id -> repoService.hasLocalRoot(id)
@@ -1273,7 +1276,17 @@ public class WorkSessionService {
      */
     public SessionEndResult endSession(long projectId, Long userId, String userName, String title) {
         ReentrantLock lock = repoLock(projectId);
-        lock.lock();
+        // dev-board#2033：云端自动上传（CloudSyncService.uploadToCloud）持同一把仓库锁做大文件上传和 push，
+        // 断网/站点故障时一等就是几分钟；退出弹窗里的「保存版本」此前 lock() 无限等，按钮全灰、退不出去。
+        // 等不到锁就如实失败（文件都已在本机），让律师重试或直接退出。
+        boolean locked;
+        try { locked = lock.tryLock(endSessionLockWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); locked = false; }
+        if (!locked) {
+            throw VersionException.userFacing(LangText.of(
+                    "项目正在与云端同步，暂时没能保存版本。文件已保存在本机，可稍后重试或直接退出",
+                    "This project is syncing with the cloud, so the version wasn't saved yet. Your files are saved on this computer; retry later or quit now."));
+        }
         try {
             requireNotMerging(projectId);
             // 站在某一稿上：这个动作的意思完全不同，见 endSessionOnDraft。
@@ -1309,7 +1322,7 @@ public class WorkSessionService {
             }
 
             String finalTitle = (title == null || title.isBlank())
-                    ? defaultTitle(s.getStartedAt()) : title.trim();
+                    ? sessionTitle(projectId, s) : title.trim();
 
             repoService.checkoutBranch(projectId, repoService.mainBranch());
             String mainTipNow = repoService.resolveRef(projectId, repoService.mainBranch());
@@ -2449,6 +2462,26 @@ public class WorkSessionService {
             log.warn("生成变更描述失败: project={}", projectId, e);
             return LangText.of("修改了项目文件", "Edited project files");
         }
+    }
+
+    /**
+     * 未命名的工作段（多半是空闲超时自动结束的）按改了哪些文件起名，律师才分得清
+     * 「上午改合同那段」和「上午改备注那段」（巡检 20261206-0410）。时刻在列表里另有显示；
+     * 算不出改动清单时才退回「12月5日上午的工作」。
+     */
+    private String sessionTitle(long projectId, WorkSession s) {
+        try {
+            String base = repoService.mergeBase(projectId, repoService.mainBranch(), s.getBranchName());
+            if (base != null) {
+                List<FileChange> changes = repoService.diffNameStatus(projectId, base, s.getBranchName());
+                if (changes.stream().anyMatch(c -> !c.path().startsWith(".awd/"))) {
+                    return describeChanges(changes);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("按改动文件生成工作段标题失败，退回按时段命名: project={}", projectId, e);
+        }
+        return defaultTitle(s.getStartedAt());
     }
 
     private String defaultTitle(LocalDateTime startedAt) {

@@ -439,6 +439,18 @@ public class ProjectAiMessageService {
      * <p>置顶项排在最前（dev-board#796）：排序用<b>稳定</b>排序，所以两组内部仍是
      * 仓储给的「最后活跃时间倒序」。置顶只影响这一个顺序，不影响任何别的行为。
      */
+    /** 历史列表「按标题或内容过滤」的内容部分（patrol 20261202-0450）。 */
+    public List<String> searchConversationIds(Long projectId, Long userId, String query) {
+        return searchConversationIds(repository, projectId, userId, query);
+    }
+
+    static List<String> searchConversationIds(ProjectAiMessageRepository repository, Long projectId, Long userId, String query) {
+        String q = query == null ? "" : query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (q.isEmpty() || q.length() > 60 || projectId == null || userId == null) return List.of();
+        String pattern = "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        return repository.findConversationIdsContaining(projectId, userId, pattern);
+    }
+
     public List<java.util.Map<String, Object>> listConversations(Long projectId, Long userId) {
         return listConversations(projectId, userId, null);
     }

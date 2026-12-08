@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** [NativeBatch] 日志的 writeAfterRead 判据（model-matrix 统计原生批次里「读之后跟写」，dev-board#1982 后续）。 */
 class NativeBatchWriteAfterReadTest {
 
-    private static final Predicate<String> READ = Set.of("deadline_compute", "task_list")::contains;
+    private static final Predicate<String> READ = Set.of("deadline_compute", "task_list", "doc_select")::contains;
 
     @Test
     void writeAfterAReadIsFlagged() {
@@ -28,5 +28,12 @@ class NativeBatchWriteAfterReadTest {
         assertFalse(AgentOrchestrator.writeAfterRead(List.of("deadline_compute", "task_list"), READ));
         assertFalse(AgentOrchestrator.writeAfterRead(List.of("task_create", "task_update"), READ));
         assertFalse(AgentOrchestrator.writeAfterRead(List.of("task_create", "task_list"), READ));
+    }
+
+    @Test
+    void selectThenActIsNotWriteAfterRead() {
+        // 选中后操作是设计好的一批两步：写入依赖选区状态，不依赖 doc_select 返回的内容
+        assertFalse(AgentOrchestrator.writeAfterRead(List.of("doc_select", "doc_delete_selection"), READ));
+        assertTrue(AgentOrchestrator.writeAfterRead(List.of("deadline_compute", "doc_select", "task_create"), READ));
     }
 }

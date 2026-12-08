@@ -52,6 +52,15 @@ class WritingContextServiceTest {
         f.setIsFolder(false); f.setFileSize(9L*1024*1024);
         assertThrows(IllegalArgumentException.class, () -> service.capture(1L,10L,request(List.of(101L))));
     }
+    /** patrol 20261202-1950a: the encrypted .awd-recovery sidecar is not a reference material. */
+    @Test void recoverySidecarIsNotOfferedOrAcceptedAsMaterial() throws Exception {
+        ProjectFile doc = file(101L,10L); doc.setName("Untitled document (Redacted).docx");
+        ProjectFile kit = file(102L,10L); kit.setName("Untitled document (Redacted).docx.awd-recovery");
+        when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(10L)).thenReturn(List.of(doc, kit));
+        assertEquals(List.of(101L), service.settings(1L,10L).files().stream().map(FileOption::id).toList());
+        assertThrows(IllegalArgumentException.class, () -> service.capture(1L,10L,request(List.of(102L))));
+        verify(texts,never()).extractText(kit);
+    }
     @Test void liveUnsavedBodyIsUsedAndDuplicateReferenceExtractedOnce() throws Exception {
         ProjectFile ref = file(101L,10L); when(texts.extractText(ref)).thenReturn("借款本金：人民币360000元");
         Snapshot s = service.capture(1L,10L,request(List.of(101L,101L,100L)));

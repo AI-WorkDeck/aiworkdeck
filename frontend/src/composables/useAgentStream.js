@@ -108,10 +108,12 @@ function parseAccountErrorPayload(dataStr) {
     }
 }
 
+// N9 (rc-0.94.0, lead): the Top Up dialog opens only on a click. An AI run that hits an empty wallet
+// shows the catalogued notice with its Top Up button; only sign-in is still prompted in place.
 function promptAccountAction(payload) {
-    if (!isAccountRequired(payload) && !isCreditsRequired(payload)) return
+    if (!isAccountRequired(payload)) return
     import('@/utils/requireAccount.js')
-        .then((m) => isAccountRequired(payload) ? m.requireAccountFor4011(payload) : m.requireRecharge({ auto: true }))
+        .then((m) => m.requireAccountFor4011(payload))
         .catch((e) => console.warn('[SSE] 账户弹层不可用:', e))
 }
 
@@ -965,6 +967,8 @@ export function useAgentStream() {
             currentConversationId.value = `conv-${Date.now()}`
         }
         const conversationId = currentConversationId.value
+        let chatAnswered = false
+        let chatAccepted = false
 
         try {
             // 建连与 POST **并行**（dev-board#812 C-04）。
@@ -1027,6 +1031,9 @@ export function useAgentStream() {
                 body: JSON.stringify(payload),
                 signal: messageAbortController.signal
             })
+            // 服务端明确回话了：下面任何一处判「不受理」，库里都还没有这一轮（落库在受理之后）。
+            // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退
+            chatAnswered = chatResp.status < 500
             // fetch 对 4xx/5xx 不 reject，需显式校验，否则会话过期/后端错误时加载态永久卡死
             if (!chatResp.ok) {
                 // 429 = 服务器按用户限频（server 部署），给可读的「稍候再试」而不是裸状态码
@@ -1056,6 +1063,7 @@ export function useAgentStream() {
             if (!receipt || receipt.status !== 'accepted' || !receipt.messageId) {
                 throw Object.assign(new Error('Chat request not accepted (HTTP ' + chatResp.status + ')'), { status: chatResp.status >= 400 ? chatResp.status : 500 })
             }
+            chatAccepted = true
 
             // The request still belongs to the captured conversation even if the user opened
             // another chat while HTTP was in flight. Return its receipt to the sender, but do
@@ -1099,6 +1107,12 @@ export function useAgentStream() {
             return receipt
 
         } catch (err) {
+            // 服务端回了「不受理」（QA rc-0.94.0 N1：账户调用超时）：这条提问没落库，错误卡上的「重试」
+            // 不能先走服务端回退（无从定位），见 agentRunControl.needsServerRollback。断网不标：可能已落库。
+            if (chatAnswered && !chatAccepted) {
+                const refused = bubbles.value.find((candidate) => candidate.clientRequestId === requestId)
+                if (refused) refused.sendRejected = true
+            }
             if (err.name !== 'AbortError') {
                 const stillCurrent = currentConversationId.value === conversationId
                 if (stillCurrent) error.value = err.message
@@ -1307,7 +1321,12 @@ export function useAgentStream() {
     const handleEvent = (evt, dataStr) => {
         // A paid tool can be blocked while the agent continues with information it already has.
         if (evt === 'account_action_required') {
-            promptAccountAction(parseAccountErrorPayload(dataStr))
+            const payload = parseAccountErrorPayload(dataStr)
+            // N9: no automatic Top Up dialog; the bubble gets the notice with its Top Up button
+            if (isCreditsRequired(payload) && currentAssistantBubble.value && !currentAssistantBubble.value.errorNotice) {
+                currentAssistantBubble.value.errorNotice = toUserMessage(payload, { fallbackKey: 'balanceLow' })
+            }
+            promptAccountAction(payload)
             return
         }
 
@@ -2052,10 +2071,11 @@ export function useAgentStream() {
                     // 气泡里就地出同意卡（RootBubble），同意后原样重发这一问——不让用户跳去设置页
                     currentAssistantBubble.value.consentRequired = true
                 } else if (isCreditsRequired(accountPayload)) {
-                    // Q29: a catalogued notice with a 充值 button (the auto dialog below is suppressed for 60 s
-                    // after it was closed, so a second failed request used to end in plain text and no way out)
-                    currentAssistantBubble.value.errorNotice = toUserMessage(errMsg, { fallbackKey: 'balanceLow', partial: !!String(currentAssistantBubble.value.content || '').trim() })
-                    promptAccountAction(accountPayload)
+                    // Q29: a catalogued notice with a 充值 button; since N9 it is the only way to Top Up here
+                    const ranBefore = !!String(currentAssistantBubble.value.content || '').trim()
+                    const notice = toUserMessage(errMsg, { fallbackKey: 'balanceLow', partial: ranBefore })
+                    // N9: earlier steps of this turn ran and were charged (the footer shows them); say so
+                    currentAssistantBubble.value.errorNotice = ranBefore && notice.key === 'balanceLow' ? { ...notice, key: 'balanceLowTurn' } : notice
                 } else
                 // 地域拒绝（后端 LlmErrorClassifier.REGION_BLOCKED_MARKER）：上游返回的是一句英文
                 // 「This model is not available in your region」，原样拼给用户等于没有信息。

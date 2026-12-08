@@ -198,8 +198,6 @@ export default {
   "weekKpiHours": "今週の自動記録時間",
   "weekKpiHoursLastWeek": "先週の自動記録時間",
   "weekKpiHoursCaption": "アプリが自動で記録した稼働時間",
-  "weekKpiAiEdits": "AI 修正回数",
-  "weekKpiAiEditsCaption": "直近7日間に文書に残された AI 編集の回数で、文書の数ではありません",
   "weekKpiUnassigned": "未割り当てのタスク",
   "weekColMember": "メンバー",
   "weekColDays": "月〜金",

@@ -1158,10 +1158,8 @@ public class VersionController {
         if (bytes == null) {
             throw VersionException.userFacing(LangText.of("这一版里没有这份文件", "This file isn't in this version"));
         }
-        try (java.io.InputStream in = new java.io.ByteArrayInputStream(bytes)) {
-            org.apache.tika.Tika tika = new org.apache.tika.Tika();
-            String text = tika.parseToString(in);
-            return ok(Map.of("text", text == null ? "" : text));
+        try {
+            return ok(Map.of("text", versionText(bytes, rel)));
         } catch (Exception e) {
             // 设了打开密码的 Office 文件：抽不出文本是预期，不是故障——给明确原因，
             // 别让律师对着「版本记录操作失败，请重试」反复重试（前端按 kind 换成界面语言）
@@ -1173,6 +1171,31 @@ public class VersionController {
             log.warn("版本文本抽取失败: project={}, ref={}", projectId, ref, e);
             throw new VersionException("文本抽取失败", e);
         }
+    }
+
+    /**
+     * 版本对比用的纯文本。表格的页眉页脚是打印字段码（&A 表名、&P 页码），不是单元格内容，
+     * 进了对比就成了「新增内容」（patrol 20261203-1750）——表格不抽它们；其余格式照旧。
+     */
+    static String versionText(byte[] bytes, String path) throws Exception {
+        String lower = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
+        boolean spreadsheet = lower.endsWith(".xlsx") || lower.endsWith(".xlsm") || lower.endsWith(".xls") || lower.endsWith(".ods");
+        org.apache.tika.parser.ParseContext context = new org.apache.tika.parser.ParseContext();
+        if (spreadsheet) {
+            org.apache.tika.parser.microsoft.OfficeParserConfig config = new org.apache.tika.parser.microsoft.OfficeParserConfig();
+            config.setIncludeHeadersAndFooters(false);
+            context.set(org.apache.tika.parser.microsoft.OfficeParserConfig.class, config);
+        }
+        org.apache.tika.parser.AutoDetectParser parser = new org.apache.tika.parser.AutoDetectParser();
+        context.set(org.apache.tika.parser.Parser.class, parser);
+        org.apache.tika.sax.BodyContentHandler handler = new org.apache.tika.sax.BodyContentHandler(5 * 1024 * 1024);
+        try (java.io.InputStream in = new java.io.ByteArrayInputStream(bytes)) {
+            parser.parse(in, handler, new org.apache.tika.metadata.Metadata(), context);
+        } catch (org.xml.sax.SAXException e) {
+            // 与原来 Tika.parseToString 一样：超长就截断，不当失败
+            if (!org.apache.tika.exception.WriteLimitReachedException.isWriteLimitReached(e)) throw e;
+        }
+        return handler.toString();
     }
 
     private static boolean isEncryptedDocument(Throwable e) {

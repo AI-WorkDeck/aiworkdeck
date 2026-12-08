@@ -224,8 +224,6 @@ export default {
   weekKpiHours: "Auto-Logged Hours This Week",
   weekKpiHoursLastWeek: "Auto-Logged Hours Last Week",
   weekKpiHoursCaption: "Active time recorded automatically by the app",
-  weekKpiAiEdits: "AI Edits",
-  weekKpiAiEditsCaption: "AI edits kept in documents over the last 7 days, not a document count",
   weekKpiUnassigned: "Unassigned Tasks",
   weekColMember: "Member",
   weekColDays: "Mon-Fri",

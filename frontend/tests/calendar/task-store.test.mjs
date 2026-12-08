@@ -169,3 +169,15 @@ test('dev-board#1980：保存被拒（TASK_CHANGED，别处改过）时重拉已
   assert.equal(s.taskStore.global.list[0].dueTime, '10:00')
   assert.equal(s.taskStore.global.list[0].updatedAt, '2026-12-05T04:41:00')
 })
+
+test('dev-board#2044：日程插件里同样的拒绝经宿主桥传回为 code=task_changed，插件自己的缓存也要重拉', async () => {
+  let server = { id: 1, projectId: 7, projectName: '甲案', title: 'a', dueDate: '2026-12-11', dueTime: null, status: 'OPEN', updatedAt: '2026-12-05T04:30:00' }
+  const s = makeStore({
+    getCalendarTasks: async () => ok({ tasks: [{ ...server }] }),
+    updateTask: async () => { throw Object.assign(new Error('changed elsewhere'), { code: 'task_changed' }) },
+  })
+  await s.loadGlobal({ from: '2026-12-01', to: '2026-12-31' })
+  server = { ...server, dueDate: '2026-12-14', updatedAt: '2026-12-05T04:41:00' }
+  await assert.rejects(s.updateTask(1, { priority: 'HIGH', expectedUpdatedAt: '2026-12-05T04:30:00' }), /changed elsewhere/)
+  assert.equal(s.taskStore.global.list[0].dueDate, '2026-12-14')
+})
