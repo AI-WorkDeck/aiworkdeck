@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Một số liệu tổng hợp hàng ngày (số lần sử dụng tính năng, phân bố loại vụ việc) kèm ID cài đặt ẩn danh; có thể tắt bất cứ lúc nào",
   "telemetryEventsTitle": "Chia sẻ chi tiết sử dụng đã được biên tập lại",
   "telemetryEventsDesc": "Ngoài số liệu, chia sẻ chi tiết thao tác đã biên tập lại (tên và thời lượng thao tác) để giúp xác định các vấn đề về trải nghiệm. Mặc định tắt",
-  "telemetryPrivacyTitle": "Dữ liệu không bao giờ rời khỏi máy tính này",
+  "telemetryPrivacyTitle": "Không bao giờ có trong thống kê sử dụng",
   "telemetryPrivacyLine": "Nội dung tài liệu và hợp đồng, văn bản hội thoại AI, tên và đường dẫn tệp, tên dự án và khách hàng, thông tin tài khoản",
   "localStatsTitle": "Thống kê sử dụng cục bộ",
   "localStatsSubtitle": "Tất cả dữ liệu đến từ máy này, độc lập với các công tắc chia sẻ ở trên",

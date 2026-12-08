@@ -163,6 +163,7 @@ export default {
   deleteOpFailedRetry: '删除操作失败，请重试',
   opFailed: '操作失败',
   movedToRecycleBin: '已移入回收站',
+  deleteBlockedUnsaved: '“{name}”的改动没能保存，未移入回收站。请稍后再试。',
   permDeleteSuccess: '彻底删除成功',
   deleteFailed: '删除失败',
   systemTrashFailed: '移到系统废纸篓失败，文件仍留在回收站',

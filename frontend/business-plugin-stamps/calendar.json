@@ -5,9 +5,9 @@
     "c422c30d9d7d39727de6795fc25b1c7363bbda91d626aa055f2b46eb5fa5a8ab  frontend/plugin-app/adapters/bridge.js",
     "11f135550470c728973a3a8ac0d916b778257b83a8f3beee2ba78d1166f23754  frontend/plugin-app/adapters/i18n.js",
     "13f778489aa0dfdff8e6ca41c56502335fe697b1852177fe063b5d3aa38e690e  frontend/plugin-app/calendar/FilePickerDialog.vue",
-    "6542513d456df8a63adea85ee7a21d64ff317be82e7b2d7af2c25ef3fe2b2eb2  frontend/plugin-app/calendar/Panel.vue",
+    "72a6bb1edef9668937596789c4729193b12ce2d92b3e7fbc95b4fa7fde224bae  frontend/plugin-app/calendar/Panel.vue",
     "1f14cc75b00b468c4a5eb66bdbc5b630f34b85382fa65f55efd1e80b9fc8b2a9  frontend/plugin-app/calendar/Sidebar.vue",
-    "82864cf35513c26f15bbb0e1d8e28ee42185d8dc0b21826bcdf74d381c8f85c8  frontend/plugin-app/calendar/TaskDialog.vue",
+    "b6d1afe269a06b27b6938c97aa7f9c4343aca3fdb7c24d9a1266db1f9f770a2e  frontend/plugin-app/calendar/TaskDialog.vue",
     "8d6a36baec4d4d9034c4261da7c47c2a7c4a8c2a01616fd522c4ad3938967e8b  frontend/plugin-app/calendar/api.js",
     "96b9a099801ca663d2dfac05c80e02b8ad3687102830693c03b5e27063b2bb24  frontend/plugin-app/index.html",
     "b49cf8b55f0ece12fbe39ad10607c83dd2dfb71943ccf1409a34372db9aeb618  frontend/plugin-app/main.js",
@@ -154,7 +154,7 @@
     "e5679273b411a4638be205fcc3f50d5759900a41976dadc0d05715cbcdb028bd  frontend/src/utils/aiContextFiles.js",
     "ae51c78da4ed46d5154b980bc4690dd3cebd6bcfe225a1cf7f014e4ec38785cc  frontend/src/utils/fileTreeBuild.js",
     "aab76978ffd3a00a0fe3a65e6d768c4515c3b5360532faf476b832ff9f2ccdee  frontend/src/utils/personalCollections.js",
-    "ed7390050d052fa7fe09764418edb23f473221f5782761e0ba0f2ced6ba8ab9d  frontend/src/utils/taskStore.js",
+    "e589efa85a788124bfce944aafdf4334858106e600a54fab837657a4b3e4a13f  frontend/src/utils/taskStore.js",
     "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
     "48adc39ba84658891fe208d805c1dd9241a31dce11102a3f2bc411fa56cd4bb9  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -180,12 +180,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
+    "20ca6fdd7fad4a12513692df2ce4881366d80224400594e70ab4901c61121b61  official-plugins/calendar/web/assets/index-01zl6sjo.js",
     "36697423a8eecec1e9344914a67d8da71bf7a867ed48cd52cde669e8cbc56e34  official-plugins/calendar/web/assets/index-C7npyM0H.css",
-    "58d42e87bccc0777a8c1a006c6dfb1e79da92b086569497bd728f3b38a983c0a  official-plugins/calendar/web/assets/index-Do8q8Q65.js",
-    "73580eb8c903bb690019c49c95f30bcb24c882414f16fbd2743a10459e40bc0a  official-plugins/calendar/web/assets/pages-panel.-Z11ZBL3.js",
-    "db140dccb3b438fa0a46ee3cd8bfe355c9add28edee982bca7d30ec83148d3a2  official-plugins/calendar/web/assets/panel-D5dVYxer.css",
+    "d5380fd6f48b527b4299e2fbb69f8046b3a4ec036801854c1378385d7f9c672d  official-plugins/calendar/web/assets/pages-panel.B3quNKd0.js",
+    "e2372c00766d7e8b5ce3f85a7e008edcbd17b35113f9b23dd7e68e18e085bf04  official-plugins/calendar/web/assets/panel-CRvaDEAG.css",
     "e7b6a7c5d9d6898d81f6c75f1fa40bf39fd2849ad0945e95d924b2f3816fbca1  official-plugins/calendar/web/assets/uni.47840af3.css",
-    "518c1be1dfe5713f05d78bf36da9345e8e85d314aede4603de546d53a23e90c5  official-plugins/calendar/web/index.html",
+    "5bdfb076a8cf89483b358854d3b095d5b8d3f7070a9ecc46bd6241d6bb8ae588  official-plugins/calendar/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/calendar/web/static/iconmark_v2.png"
   ]
 }

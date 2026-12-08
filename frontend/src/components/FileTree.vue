@@ -881,7 +881,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
-import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles } from '@/utils/fileTreeRecycle.js'
+import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
 import { createRefCountsFetcher } from '@/utils/fileTreeRefCounts.js'
@@ -976,6 +976,12 @@ export default {
     transcribeEnabled: {
       type: Boolean,
       default: false
+    },
+    // 移入回收站之前由工作台把这些文件的已打开编辑器落盘（dev-board#2024）。
+    // 收到将被删除的 id（含文件夹子孙），返回没能落盘的文件名；非空则不删。
+    beforeSoftDelete: {
+      type: Function,
+      default: null
     }
   },
   data() {
@@ -2131,6 +2137,10 @@ export default {
       const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
       if (isNaN(projectId)) throw new Error(this.$t('fileTree.projectIdInvalid'))
 
+      // 删除前：文件夹连同子孙一起算，已打开的先落盘（落不下就不删，改动不能悄悄丢）
+      const ids = collectSubtreeIds([item.id], this.allFiles)
+      if (!(await this.flushBeforeSoftDelete(ids))) return
+
       // 2. Call API (Soft Delete)
       try {
         await deleteFile(projectId, item.id)
@@ -2146,13 +2156,21 @@ export default {
       await this.loadFiles()
       uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
       
-      // Emit events
-      this.$emit('file-deleted', { ids: [item.id] })
+      // Emit events：带上子孙，工作台据此关掉文件夹里已打开的标签
+      this.$emit('file-deleted', { ids })
 
       if (this.selectedFileId === item.id) {
         this.selectedFileId = null
         this.$emit('file-select', null)
       }
+    },
+
+    async flushBeforeSoftDelete(ids) {
+      if (typeof this.beforeSoftDelete !== 'function') return true
+      const failed = await this.beforeSoftDelete(ids)
+      if (!Array.isArray(failed) || failed.length === 0) return true
+      uni.showToast({ title: this.$t('fileTree.deleteBlockedUnsaved', { name: failed[0] }), icon: 'none' })
+      return false
     },
 
     // Wrapper for perm delete with dialog
@@ -2254,6 +2272,8 @@ export default {
             this.$emit('file-deleted', { ids: succeededIds })
         } else {
             // Soft Batch Delete
+             const subtree = collectSubtreeIds(ids, this.allFiles)
+             if (!(await this.flushBeforeSoftDelete(subtree))) return
              try {
                 await batchDeleteFiles(projectId, ids)
              } catch (e) {
@@ -2263,7 +2283,7 @@ export default {
              }
              await this.loadFiles()
              uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
-             this.$emit('file-deleted', { ids: ids })
+             this.$emit('file-deleted', { ids: subtree })
         }
         this.clearChecked()
     },

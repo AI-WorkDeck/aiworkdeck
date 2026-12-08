@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Löschvorgang fehlgeschlagen, bitte versuchen Sie es erneut",
   "opFailed": "Vorgang fehlgeschlagen",
   "movedToRecycleBin": "In den Papierkorb verschoben",
+  "deleteBlockedUnsaved": "Änderungen an „{name}“ konnten nicht gespeichert werden; nichts wurde in den Papierkorb verschoben. Bitte erneut versuchen.",
   "permDeleteSuccess": "Endgültig gelöscht",
   "deleteFailed": "Löschen fehlgeschlagen",
   "systemTrashFailed": "Verschieben in den System-Papierkorb nicht möglich; das Element befindet sich weiterhin im Papierkorb",

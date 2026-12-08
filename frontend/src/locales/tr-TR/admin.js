@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Anonim bir kurulum kimliğiyle günlük toplu bir sayaç (özellik kullanım sayıları, iş türü dağılımı); istediğiniz zaman kapatılabilir",
   "telemetryEventsTitle": "Arındırılmış kullanım ayrıntılarını paylaş",
   "telemetryEventsDesc": "Sayıların ötesinde, deneyim sorunlarını tespit etmeye yardımcı olmak için arındırılmış eylem ayrıntılarını (eylem adları ve süreleri) paylaşın. Varsayılan olarak kapalıdır",
-  "telemetryPrivacyTitle": "Bu bilgisayardan asla çıkmayan veriler",
+  "telemetryPrivacyTitle": "Kullanım istatistiklerine asla dahil edilmez",
   "telemetryPrivacyLine": "Belge ve sözleşme içerikleri, AI sohbet metinleri, dosya adları ve yolları, proje ve müvekkil adları, hesap bilgileri",
   "localStatsTitle": "Yerel Kullanım İstatistikleri",
   "localStatsSubtitle": "Tüm veriler yukarıdaki paylaşım anahtarlarından bağımsız olarak bu bilgisayardan gelir",

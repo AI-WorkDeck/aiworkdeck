@@ -12,6 +12,7 @@ import { fileKindClass } from './fileKind.js'
 import { findChatFile, isCurrentDocSentinel, matchesActiveTab } from '@/utils/chatFileChange.js'
 import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
 import { errorText } from '@/utils/errorToast.js'
+import { flushEditorsForFiles } from '@/utils/deletedFileTabs.js'
 
 // 轻量文本编辑器（PlainTextEditor.vue）承接的扩展名（dev-board#37）。
 // dev-board#61 插件开发形态起收纳代码文件（js/json/html/css 等），供律师直改插件源码。
@@ -390,6 +391,25 @@ export const fileOpenTabsMethods = {
       }
     },
 
+    // FileTree 移入回收站前的钩子（dev-board#2024）：ids 含文件夹子孙；返回没能落盘的文件名。
+    flushEditorsBeforeDelete(ids) {
+      return flushEditorsForFiles(ids, [
+        ...Object.values(this._libreRefs || {}),
+        ...Object.values(this._plainTextRefs || {}),
+        ...Object.values(this._drawioRefs || {}),
+      ])
+    },
+
+    // 两侧窗格里这份文件的标签都关掉（编辑器「此文件在回收站」提示条的「关闭」）。
+    closeFileEverywhere(fileId) {
+      if (fileId == null) return
+      for (const pane of ['left', 'right']) {
+        const list = pane === 'left' ? this.leftFiles : this.rightFiles
+        const hit = (list || []).find(f => f && String(f.id) === String(fileId))
+        if (hit) this.closeFile(hit.id, pane)
+      }
+    },
+
     handleFileDeleted(payload) {
       if (!payload || !payload.ids || !Array.isArray(payload.ids)) return
       const ids = new Set(payload.ids)
@@ -507,6 +527,11 @@ export const fileOpenTabsMethods = {
       // 所以另一侧还开着的时候不能销毁——那是把人家正看着的网页拔掉。
       if (this.isBrowserTab(file) && !this.isOpenInOtherPane(fileId, pane)) {
         this.destroyBrowserView(file.id)
+      }
+      // 「只看某文件」是从文件右键「查看事项」进来的一次性视图：关掉日程标签就清掉，
+      // 免得几小时后再开日程时今天的待办被悄悄筛掉（巡检 1205-0850）
+      if (file && file.tabType === 'plugin' && file.pluginId === 'calendar' && !this.isOpenInOtherPane(fileId, pane)) {
+        this.clearCalendarFileFilter()
       }
 
       const activeId = this[idProp]

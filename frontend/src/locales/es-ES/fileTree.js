@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Error en la operación de eliminación, inténtelo de nuevo",
   "opFailed": "Error en la operación",
   "movedToRecycleBin": "Movido a la papelera de reciclaje",
+  "deleteBlockedUnsaved": "No se pudieron guardar los cambios de «{name}», así que no se movió nada a la papelera de reciclaje. Inténtalo de nuevo.",
   "permDeleteSuccess": "Eliminado permanentemente",
   "deleteFailed": "Error al eliminar",
   "systemTrashFailed": "No se pudo mover a la papelera del sistema; el elemento sigue en la papelera de reciclaje",

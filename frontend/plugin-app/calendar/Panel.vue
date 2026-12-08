@@ -144,6 +144,7 @@
       :task="editingTask"
       :project-id="dialogProjectId"
       :projects="projects"
+      :preferred-project-id="currentProjectId || null"
       :preset-date="presetDate"
       :preset-time="presetTime"
       @close="dialogVisible = false"
@@ -233,6 +234,7 @@ export default {
       presetTime: '',
       currentFrom: '',
       currentTo: '',
+      currentEnd: '', // 视图本身的结束日（不含月视图首尾补的邻月日期），给切视图找锚点用
       // loadTasks 的请求序号，见该方法里的乱序说明
       loadSeq: 0,
       // 深链参数（props focus / group 收，消费一次即清）
@@ -346,6 +348,7 @@ export default {
         this.periodTitle = String(Number(state.date.slice(0, 4)))
         this.currentFrom = state.date.slice(0, 4) + '-01-01'
         this.currentTo = String(Number(state.date.slice(0, 4)) + 1) + '-01-01'
+        this.currentEnd = this.currentTo
         this.syncFromStore()
       } else if (changed) {
         this.calendarOptions.initialView = state.viewType
@@ -514,6 +517,8 @@ export default {
             borderColor: done ? 'var(--awd-border-strong)' : meta.color,
             textColor: done ? 'var(--awd-text-3)' : 'var(--awd-text)',
             classNames: done ? ['fc-awd-done'] : [],
+            // 已完成的事项是记录（何时到期、何时办结），拖一下就改掉不该发生（巡检 1205-1850）
+            startEditable: !done,
             extendedProps: { task: t },
           }
         })
@@ -526,6 +531,7 @@ export default {
       this.currentTo = info.endStr.slice(0, 10)
       this.viewType = info.view.type
       this.currentDate = localDateKey(info.view.currentStart)
+      this.currentEnd = localDateKey(info.view.currentEnd)
       this.periodTitle = info.view.title
       this.loadTasks(this.currentFrom, this.currentTo)
       if (this.workspaceReady && (this.workspaceState.date !== this.currentDate || this.workspaceState.viewType !== this.viewType)) {
@@ -540,7 +546,13 @@ export default {
       else { const api = this.getApi(); if (api) step < 0 ? api.prev() : api.next() }
     },
     navToday() { this.changeWorkspace({ date: localDateKey() }) },
-    changeView(type) { this.changeWorkspace({ viewType: type }) },
+    // 切视图锚在「今天」（今天在当前可见范围里时），否则锚在当前日期；FullCalendar 的 currentStart
+    // 是范围起点，周 → 列表会跳到上个月、月 → 日会跳到 1 号（巡检 1204-0250）
+    changeView(type) {
+      const today = localDateKey()
+      const anchor = this.currentEnd && today >= this.currentDate && today < this.currentEnd ? today : this.currentDate
+      this.changeWorkspace({ viewType: type, date: anchor })
+    },
 
     toggleProjectFilter(id) {
       const key = String(id)
@@ -759,6 +771,11 @@ export default {
 }
 </script>
 
+<style>
+/* uni 默认弹窗正文 word-break: break-all，英文在词中间断行（"deli very"，N4）：只在放不下时才断。
+   放在日程插件里而不是 plugin-app/App.vue：App.vue 是 8 个业务插件共用的构建输入，改它要连带重建并发版全部 8 个。 */
+.uni-modal__bd { word-break: normal; overflow-wrap: anywhere; }
+</style>
 <style lang="scss" scoped src="../../src/components/calendar/calendar-pane.scss"></style>
 
 <style scoped>

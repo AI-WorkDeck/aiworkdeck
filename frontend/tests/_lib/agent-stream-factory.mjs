@@ -40,6 +40,9 @@ const DEPS = {
   nextBubbleId,
   captureChatTimeline,
   documentEditedFromProcesses,
+  // taskStore 带 @/ 别名进不了 node：桩掉（N3 的判定与广播在 tests/calendar/schedule-rc094.test.mjs 单测）
+  tasksWrittenByTools: () => false,
+  noteTasksChangedElsewhere: () => {},
   cancelledEditedDocument,
   stopNoticeForCancelled,
   cancelledNumberingNotice,

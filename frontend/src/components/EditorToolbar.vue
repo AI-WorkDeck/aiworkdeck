@@ -2456,11 +2456,16 @@ export default {
         newName,
       }, true)
     },
+    // 删除工作表连同其上全部数据，原先一点就删（巡检 20261204-1720，dev-board#2024）：先确认。
     deleteCalcSheet() {
-      return this.runCalcOp('sheet_manage_sheets', {
-        action: 'delete',
-        name: (this.calcState && this.calcState.sheet) || '',
-      }, true)
+      const name = (this.calcState && this.calcState.sheet) || ''
+      return new Promise((resolve) => uni.showModal({
+        title: this.$t('editor.toolbar.calcSheetDeleteConfirmTitle'),
+        content: this.$t('editor.toolbar.calcSheetDeleteConfirm', { name }),
+        confirmText: this.$t('editor.toolbar.calcSheetDelete'),
+        success: (m) => resolve(m && m.confirm ? this.runCalcOp('sheet_manage_sheets', { action: 'delete', name }, true) : null),
+        fail: () => resolve(null),
+      }))
     },
     toggleCalcProtect() {
       const isProt = !!(this.calcState && this.calcState.protected)

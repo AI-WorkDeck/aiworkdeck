@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Eine aggregierte tägliche Zählung (Nutzungszahlen der Funktionen, Verteilung der Mandatsarten) mit einer anonymen Installations-ID; kann jederzeit deaktiviert werden",
   "telemetryEventsTitle": "Redigierte Nutzungsdetails teilen",
   "telemetryEventsDesc": "Über die Zählungen hinaus redigierte Aktionsdetails teilen (Aktionsnamen und Dauer), um Probleme bei der Benutzererfahrung zu lokalisieren. Standardmäßig deaktiviert",
-  "telemetryPrivacyTitle": "Daten, die diesen Computer niemals verlassen",
+  "telemetryPrivacyTitle": "Nie in Nutzungsstatistiken enthalten",
   "telemetryPrivacyLine": "Dokument- und Vertragsinhalte, KI-Konversationstexte, Dateinamen und -pfade, Projekt- und Kundennamen, Kontoinformationen",
   "localStatsTitle": "Lokale Nutzungsstatistiken",
   "localStatsSubtitle": "Alle Daten stammen von diesem Computer, unabhängig von den Freigabeschaltern oben",

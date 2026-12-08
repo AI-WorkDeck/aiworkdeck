@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "削除操作に失敗しました。もう一度お試しください",
   "opFailed": "操作に失敗しました",
   "movedToRecycleBin": "ゴミ箱に移動しました",
+  "deleteBlockedUnsaved": "「{name}」の変更を保存できなかったため、ゴミ箱には移動していません。もう一度お試しください。",
   "permDeleteSuccess": "完全に削除しました",
   "deleteFailed": "削除に失敗しました",
   "systemTrashFailed": "システムのゴミ箱に移動できませんでした。アイテムはゴミ箱に残っています",

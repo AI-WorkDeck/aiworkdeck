@@ -306,7 +306,30 @@ export function tasksForFile(projectId, fileId) {
   return entry.list.filter((t) => taskFileIds(t).includes(target))
 }
 
-/** 订阅变更（created/updated/deleted/project-loaded/global-loaded/summary-loaded）。返回退订函数。 */
+// AI 的 task_create / task_update 在后端直接写库，本 store 不经手，打开着的日程标签与徽标
+// 收不到 created/updated（N3, rc-0.94.0）。工具调用文本形如 `task_create(...)`。
+const TASK_WRITE_CALL = /^(?:\w+\.)?task_(?:create|update)\s*\(/
+
+/** 这一轮里有没有成功的 AI 事项写入（看执行卡里的工具条目）。 */
+export function tasksWrittenByTools(processes) {
+  for (const proc of processes || []) {
+    for (const item of (proc && proc.items) || []) {
+      if (item && item.type === 'tool' && item.status === 'success' && TASK_WRITE_CALL.test(String(item.code || '').trim())) return true
+    }
+  }
+  return false
+}
+
+/**
+ * 事项在别处（AI、另一台设备）被改了：缓存全部作废，广播 external，订阅方各自重拉。
+ */
+export function noteTasksChangedElsewhere() {
+  taskStore.global.loadedAt = 0
+  for (const entry of Object.values(taskStore.byProject)) if (entry) entry.loadedAt = 0
+  emit({ kind: 'external' })
+}
+
+/** 订阅变更（created/updated/deleted/external/project-loaded/global-loaded/summary-loaded）。返回退订函数。 */
 export function subscribe(fn) {
   if (typeof fn !== 'function') return () => {}
   listeners.add(fn)

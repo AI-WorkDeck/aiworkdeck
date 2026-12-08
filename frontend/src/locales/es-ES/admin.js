@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Un recuento diario agregado (recuentos de uso de funciones, distribución de tipos de asuntos) con un ID de instalación anónimo; se puede desactivar en cualquier momento",
   "telemetryEventsTitle": "Compartir detalles de uso censurados",
   "telemetryEventsDesc": "Además de los recuentos, compartir detalles de acciones censurados (nombres y duraciones de acciones) para ayudar a localizar problemas de experiencia. Desactivado por defecto",
-  "telemetryPrivacyTitle": "Datos que nunca salen de este ordenador",
+  "telemetryPrivacyTitle": "Nunca se incluye en las estadísticas de uso",
   "telemetryPrivacyLine": "Contenido de documentos y contratos, texto de conversaciones con la IA, nombres y rutas de archivos, nombres de proyectos y clientes, información de cuenta",
   "localStatsTitle": "Estadísticas de uso locales",
   "localStatsSubtitle": "Todos los datos provienen de esta máquina, independientemente de los interruptores de uso compartido anteriores",

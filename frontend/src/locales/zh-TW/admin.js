@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "每日一條聚合計數（功能使用次數、事項類型分佈），匿名安裝標識，隨時可關",
   "telemetryEventsTitle": "分享脫敏使用明細",
   "telemetryEventsDesc": "在計數之外分享脫敏後的操作明細（動作名與耗時），幫助定位體驗問題。預設關閉",
-  "telemetryPrivacyTitle": "永遠不會離開這台電腦的資料",
+  "telemetryPrivacyTitle": "使用統計中永遠不會包含的資料",
   "telemetryPrivacyLine": "文件與契約內容、AI 對話文字、檔名與檔案路徑、專案與客戶名稱、帳戶資訊",
   "localStatsTitle": "本地使用統計",
   "localStatsSubtitle": "資料全部來自本機，與上面的分享開關無關",

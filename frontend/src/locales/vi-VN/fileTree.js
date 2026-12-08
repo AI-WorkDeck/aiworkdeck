@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Thao tác xóa thất bại, vui lòng thử lại",
   "opFailed": "Thao tác thất bại",
   "movedToRecycleBin": "Đã chuyển vào thùng rác",
+  "deleteBlockedUnsaved": "Không lưu được thay đổi của \"{name}\" nên chưa có gì được chuyển vào thùng rác. Hãy thử lại.",
   "permDeleteSuccess": "Đã xóa vĩnh viễn",
   "deleteFailed": "Không thể xóa",
   "systemTrashFailed": "Không thể chuyển vào Thùng rác hệ thống; mục này vẫn còn trong thùng rác",

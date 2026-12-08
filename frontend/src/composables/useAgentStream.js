@@ -12,6 +12,7 @@ import { t } from '@/i18n'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
+import { tasksWrittenByTools, noteTasksChangedElsewhere } from '@/utils/taskStore.js'
 import { recallTurnRun, restoredTurnUsage, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
 import { cancelledEditedDocument, cancelledNumberingNotice, stopNoticeForCancelled } from '@/utils/agentRunControl.js'
 import { isSameFileChange } from '@/utils/chatFileChange.js'
@@ -2023,6 +2024,8 @@ export function useAgentStream() {
             }
             // 终态收敛：流结束后不允许任何卡片停留在"执行中/加载中"
             finalizeProcesses(evt === 'error' ? 'error' : 'success')
+            // AI 建/改了事项：打开着的日程标签与徽标要跟着刷新（N3）
+            if (tasksWrittenByTools(currentAssistantBubble.value.processes)) noteTasksChangedElsewhere()
             // 步数超限暂停（后端 status=paused）：置位供 UI 渲染「继续」按钮。
             // 反问停机（status=awaiting_input）走 agentAwaitingInput，不复用「继续」按钮。
             if (evt === 'bubble_end') {

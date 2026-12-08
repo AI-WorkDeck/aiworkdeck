@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Verwijderen mislukt, probeer het opnieuw",
   "opFailed": "Bewerking mislukt",
   "movedToRecycleBin": "Verplaatst naar de prullenbak",
+  "deleteBlockedUnsaved": "Wijzigingen in \"{name}\" konden niet worden opgeslagen, dus er is niets naar de prullenbak verplaatst. Probeer het opnieuw.",
   "permDeleteSuccess": "Permanent verwijderd",
   "deleteFailed": "Verwijderen mislukt",
   "systemTrashFailed": "Kan niet naar de systeemprullenbak worden verplaatst; het item staat nog in de prullenbak",

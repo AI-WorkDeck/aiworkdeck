@@ -41,9 +41,10 @@
             />
           </div>
           <span v-if="inputError" class="recharge-error">{{ inputError }}</span>
+          <!-- component :is 'button'：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button -->
           <div v-if="isCnSite" class="recharge-pro-upsell">
             <span class="recharge-pro-upsell-text">{{ $t('admin.rechargeProUpsellText') }}</span>
-            <button type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('admin.rechargeProUpsellBtn') }}</button>
+            <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('admin.rechargeProUpsellBtn') }}</component>
           </div>
         </template>
 
