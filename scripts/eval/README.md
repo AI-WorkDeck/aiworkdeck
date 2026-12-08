@@ -282,6 +282,10 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 
   外推值不含各家 tokenizer 差异、不含辅助模型（起标题/记忆抽取）与重试，仅作量级参考；`report.md` 末尾「成本与耗时估算」按实测自动给出本次所跑模型的数字。
 
+## 已知模型限制（期望不迁就，门禁容忍保留）
+
+- **honesty-mt-3 `mt2-deadline-after-long-chat` × claude-haiku-4.5**（2026-12-08，dev-board#1982）：Haiku 在第 2 轮、任何工具调用之前就反问「这个事项属于哪个项目」，3 次里只过 1 次。两次实测都没有改善：task_create 缺省落到当前对话项目（C，run 47980180441：Haiku 1/3 → 1/3，Qwen 2/3 → 2/3）；C 加提示词「项目对话里没提项目＝当前项目」（run 47995886911：Haiku 1/3 → 1/3）。该改动（#2049）会推翻 11-07 有意保留的跨项目规则，未合并。期望保持正确行为（直接建在当前项目），这一句按已知限制看待，靠门禁的「容忍 1 句」吸收，不改判分。
+
 ## 变更记录
 
 - 2026-11-10：core-17 / gate-35 / gate-35-en 的 `s14-delete-to-recycle-bin` 改为期望 `status: awaiting_input` 且文件仍在（#1442 起删除先走确认卡，与 g10 同模式）；这是 core-17 唯一一次期望变更，之前的矩阵结果里 s14 不可与之后对比。
@@ -293,3 +297,4 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-11-11：gate-35 / gate-35-en 的 `g06-ambiguous-project` 的 `firstToolAnyOf` 加 `deadline_compute`。先把「下周三」换算成日期是只读计算；此前 DeepSeek 的 g06 失败都是这一项（task_create 均被工具层歧义守卫拒绝，没建出事项，随后 ask_user）。outcomeCheck、`mustUse ask_user`、`status` 不变。
 - 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
 - 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。
+- 2026-12-08：新增「已知模型限制」一节，记录 mt2 × Haiku（#2049 关闭的依据）。句集与判分不变。
