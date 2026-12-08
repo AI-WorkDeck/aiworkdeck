@@ -741,6 +741,8 @@ preload `host.backend.getHealth()` / `onHealthChanged(callback)`；主进程 IPC
 
 frontend build:h5前置build:plugins，8个独立Uni/Vite包输出official-plugins/<id>/web，desktop extraResources只带对应manifest/web。后端通过AI_PLUGINS_BUNDLED_DIR读取只读来源，安装到可写plugins目录；OAuth回调由实际分配的后端端口注入AI_PLUGINS_OAUTH_REDIRECT_URI。纯服务端开发显式指定bundled-dir并先构建。QA启动后端必须复制jar到隔离runtime后运行，不可直接运行随后会被Maven改写的target jar；同一target目录不可并行package与test。
 
+业务插件包新鲜度（dev-board#2044）：`npm run build:plugins` 给每个包写 `frontend/business-plugin-stamps/<id>.json`（Vite 实际打进包的源文件与内联语言文件的 sha256、package-lock 依赖版本、产物哈希；不放在插件目录里，免得被打进插件 zip）。CI 的 `frontend/tests/plugins/business-bundle-freshness.test.mjs`（也可 `node frontend/scripts/check-business-plugin-bundles.mjs`）在源文件/语言文件/依赖变了而包没重建时失败：改了 frontend/src、plugin-app 或 locales 后要重建对应包、提交新 stamp，并提高插件版本才会推到已安装租户。构建在 node_modules 与 package-lock 不一致时直接报错（主仓 node_modules 曾停在 vue-i18n 11.4.17，打出的包与锁文件不符），请在本树 `npm ci`，不要软链别的 checkout。
+
 ### 原生组件失败后的立即重试（dev-board#1260）
 
 `NativePackService.installAsync` 的占用表按每次任务的 `PackStatus` 对象区分。`failed` 对用户可见后即可接受重试；旧任务的 catch 只改自身状态，finally 条件删除自身占用，不能覆盖或释放新任务。失败详情先写、failed 最后发布。不要退回按 packId 的 Set 去重，也不要通过延长轮询或 sleep 掩盖窗口。`NativePackServiceTest.immediateRetryAfterFailureKeepsNewAttemptInFlight` 用 latch 固定这个窗口，并验证运行中与排队中的去重、旧收尾隔离及最终真实安装文件。

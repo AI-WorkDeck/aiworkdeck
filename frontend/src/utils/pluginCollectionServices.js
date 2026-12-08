@@ -152,7 +152,9 @@ export function createPluginCollectionServices({ projectId, permissions, isCurre
       }
       await visibleProject(pid, true)
       if (operation === 'delete') return envelope(await wait(deleteTask(id(params.id))))
-      const body = pick(params.data || {}, ['title', 'dueDate', 'dueTime', 'status', 'type', 'priority', 'notes', 'assigneeId', 'remindBefore', 'fileIds'])
+      const body = pick(params.data || {}, ['title', 'dueDate', 'dueTime', 'status', 'type', 'priority', 'notes', 'assigneeId', 'remindBefore', 'fileIds', 'expectedUpdatedAt'])
+      // Stale-edit guard (dev-board#1980): the backend rejects a snapshot older than the stored task.
+      if (body.expectedUpdatedAt !== undefined && typeof body.expectedUpdatedAt !== 'string') fail('invalid_params')
       if (body.fileIds !== undefined) {
         if (!Array.isArray(body.fileIds)) fail('invalid_params')
         const files = await filesFor(pid)
@@ -164,9 +166,14 @@ export function createPluginCollectionServices({ projectId, permissions, isCurre
         })) fail('permission_denied')
       }
       check()
-      return envelope(operation === 'create'
-        ? await wait(createTask({ ...body, projectId: pid }))
-        : await wait(updateTask(id(params.id), body)))
+      if (operation === 'create') return envelope(await wait(createTask({ ...body, projectId: pid })))
+      try {
+        return envelope(await wait(updateTask(id(params.id), body)))
+      } catch (e) {
+        // The bridge only carries code + message; the plugin dialog explains a rejected stale save.
+        if (e && e.reason === 'TASK_CHANGED') fail('task_changed', e.message || '')
+        throw e
+      }
     }
     if (service === 'favorites' || service === 'clipboard') {
       const isFavorite = service === 'favorites'
