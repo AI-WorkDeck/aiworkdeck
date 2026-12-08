@@ -922,7 +922,7 @@ import TagChip from '@/components/TagChip.vue'
 import TagFilter from '@/components/TagFilter.vue'
 import TagSelector from '@/components/TagSelector.vue'
 import TagManager from '@/components/TagManager.vue'
-import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
+import { taskStore, loadProjectTasks, noteLinkedFilesChanged } from '@/utils/taskStore.js'
 import { pendingRevisionsOf, startRevisionRefresh } from '@/utils/pendingRevisionStore.js'
 import { countsByFile } from '@/utils/pendingRevision.js'
 import { isDone, dueBadge, compareDue, taskFileIds } from '@/components/calendar/taskUtils.js'
@@ -2055,6 +2055,7 @@ export default {
         // 树只是这份文件名的其中一处：已开的标签、窗口标题、底栏、AI「当前文档」
         // 都各自持有自己的一份文件对象，只刷树不会让它们跟着变（dev-board#882）。
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({ title: this.$t('fileTree.renameSuccess'), icon: 'success' })
       } catch (error) {
         console.error('重命名失败:', error)
@@ -2093,6 +2094,7 @@ export default {
         this.renameValue = ''
         await this.loadFiles()
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({
           title: this.$t('fileTree.renameSuccess'),
           icon: 'success'
@@ -2196,6 +2198,7 @@ export default {
       
       // Emit events：带上子孙，工作台据此关掉文件夹里已打开的标签
       this.$emit('file-deleted', { ids })
+      noteLinkedFilesChanged(this.projectId, ids)
 
       if (this.selectedFileId === item.id) {
         this.selectedFileId = null
@@ -2254,6 +2257,7 @@ export default {
             if (item.isFolder && this.viewMode === 'recycle') await this.loadFiles()
             uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
             this.$emit('file-deleted', { ids: [item.id] })
+            noteLinkedFilesChanged(this.projectId, [item.id])
         } catch (e) {
              if (e.statusCode === 404 || e.status === 404) {
                console.warn('文件已不存在(彻底删除)，视为成功:', item.id)
@@ -2263,6 +2267,7 @@ export default {
                }
                uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
                this.$emit('file-deleted', { ids: [item.id] })
+               noteLinkedFilesChanged(this.projectId, [item.id])
              } else {
                uni.showToast({ title: this.$t(e && e.trashFailed ? 'fileTree.systemTrashFailed' : 'fileTree.deleteFailed'), icon: 'none' })
              }
@@ -2308,6 +2313,7 @@ export default {
               uni.showToast({ title: this.$t('fileTree.permDeleted'), icon: 'success' })
             }
             this.$emit('file-deleted', { ids: succeededIds })
+            noteLinkedFilesChanged(this.projectId, succeededIds)
         } else {
             // Soft Batch Delete
              const subtree = collectSubtreeIds(ids, this.allFiles)
@@ -2322,6 +2328,7 @@ export default {
              await this.loadFiles()
              uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
              this.$emit('file-deleted', { ids: subtree })
+             noteLinkedFilesChanged(this.projectId, subtree)
         }
         this.clearChecked()
     },
@@ -2368,6 +2375,8 @@ export default {
               }
             }
             this.$emit('file-restored', { ids: restoredIds })
+            // 事项上的文件链接随之恢复（dev-board#2100）；文件夹的子孙 id 本地不知道，一律作废
+            noteLinkedFilesChanged(projectId, item.isFolder ? null : [item.id])
             // Remove from local bin UI
             const idx = this.recycleBin.findIndex(f => f.id === item.id)
             if (idx > -1) {
