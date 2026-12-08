@@ -262,8 +262,92 @@ class CloudSyncUploadTest {
         cloud.uploadToCloud(7L, true);
 
         assertFalse(heldAtCall.isEmpty(), "应当调用过版本对象上传");
-        assertFalse(heldAtCall.get(0), "第一次版本对象上传（WAN）不该持有 repoLock");
-        assertTrue(heldAtCall.contains(true), "持锁段仍要再补传一次");
+        assertFalse(heldAtCall.contains(true), "版本对象上传（WAN）任何一次都不许持有 repoLock（dev-board#2035）");
+    }
+
+    /** 云端很慢：版本对象上传卡在网络上时，结束工作必须立刻完成，不能在 repoLock 上排队（dev-board#2035 / #2033）。 */
+    @Test
+    void slowCloudUploadDoesNotBlockEndingAWorkSession() throws Exception {
+        linkToBareRemote(7L);
+        var objectSync = mock(com.checkba.version.cloud.ProjectObjectSyncService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(cloud, "objectSync", objectSync);
+        var inUpload = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        cloud.backgroundRetryDelaysMs = new long[]{0L, 0L};
+        // 云端在出故障：第一次对象上传立刻失败，之后的尝试卡在网络上（master 上那一次是持锁补传）
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(i -> {
+            if (calls.incrementAndGet() == 1) throw new java.io.UncheckedIOException(new java.io.IOException("connect timed out"));
+            inUpload.countDown();
+            release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            return null;
+        }).when(objectSync).upload(anyLong(), anyString(), anyString(), anyString());
+        openWorkSessionWithUncommittedVersion();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var upload = pool.submit(() -> cloud.uploadToCloud(7L, true));
+            assertTrue(inUpload.await(10, java.util.concurrent.TimeUnit.SECONDS), "上传应当已经卡在网络段");
+            long t0 = System.nanoTime();
+            var end = pool.submit(() -> svc.endSession(7L, 1L, "陆知微", "一段工作"));
+            assertDoesNotThrow(() -> end.get(3, java.util.concurrent.TimeUnit.SECONDS),
+                    "结束工作在等上传持有的 repoLock");
+            assertTrue((System.nanoTime() - t0) / 1_000_000 < 3_000);
+            release.countDown();
+            assertNotNull(upload.get(30, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    /** 上传卡在网络段期间本机又收了一版：仓库保持一致，推上去的是推送那一刻的主线，之后状态如实。 */
+    @Test
+    void localCommitDuringSlowUploadStaysConsistent() throws Exception {
+        linkToBareRemote(7L);
+        cloud.uploadToCloud(7L, false);
+        var objectSync = mock(com.checkba.version.cloud.ProjectObjectSyncService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(cloud, "objectSync", objectSync);
+        var inUpload = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        cloud.backgroundRetryDelaysMs = new long[]{0L, 0L};
+        // 云端在出故障：第一次对象上传立刻失败，之后的尝试卡在网络上（master 上那一次是持锁补传）
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(i -> {
+            if (calls.incrementAndGet() == 1) throw new java.io.UncheckedIOException(new java.io.IOException("connect timed out"));
+            inUpload.countDown();
+            release.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            return null;
+        }).when(objectSync).upload(anyLong(), anyString(), anyString(), anyString());
+        Files.writeString(root.resolve("projects/7/合同.txt"), "第二稿");
+        repoSvc.commitAll(7L, "第二稿", "auto", null, "陆知微", "lawyer@example.test");
+        var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var upload = pool.submit(() -> cloud.uploadToCloud(7L, true));
+            assertTrue(inUpload.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            // 网络段里本机再收一版（真实路径要拿 repoLock：拿得到才说明上传没占着它）
+            var lock = svc.repoLock(7L);
+            assertTrue(lock.tryLock(3, java.util.concurrent.TimeUnit.SECONDS), "上传网络段不该占着 repoLock");
+            try {
+                Files.writeString(root.resolve("projects/7/合同.txt"), "第三稿");
+                repoSvc.commitAll(7L, "第三稿", "auto", null, "陆知微", "lawyer@example.test");
+            } finally {
+                lock.unlock();
+            }
+            release.countDown();
+            assertEquals(CloudSyncService.UploadStatus.UPLOADED, upload.get(30, java.util.concurrent.TimeUnit.SECONDS).status());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        String local = repoSvc.resolveRef(7L, "master");
+        String remote = remoteMasterShaOfBare();
+        assertTrue(repoSvc.isAncestor(7L, remote, local), "云端主线必须是本机主线的祖先（推上去的是某一刻的真实主线）");
+        assertEquals("第三稿", Files.readString(root.resolve("projects/7/合同.txt")));
+        if (!remote.equals(local)) {
+            assertEquals(true, cloud.cloudStatus(7L).get("pendingUpload"), "没推上去的那版要如实显示「还没交稿」");
+        }
+        cloud.uploadToCloud(7L, true);
+        assertEquals(local, remoteMasterShaOfBare(), "下一次上传补齐");
     }
 
     @Test
@@ -415,6 +499,7 @@ class CloudSyncUploadTest {
 
     @Test
     void offlineBackgroundUploadSwallowsAndMarksPending() {
+        cloud.backgroundRetryDelaysMs = new long[]{0L, 0L};
         linkToUnreachableRemote(7L);
         assertDoesNotThrow(() -> {
             CloudSyncService.UploadResult r = cloud.uploadToCloud(7L, true);
