@@ -3924,7 +3924,7 @@ public class AgentOrchestrator {
                         log.info("Updating Conversation Title to: {}", newTitle);
                         try {
                             // Update Folder Name in "AI Assistant Files"
-                            projectFileService.renameConversationFolder(conversationId, newTitle, userId);
+                            projectFileService.renameConversationFolder(Long.valueOf(projectId), conversationId, newTitle, userId);
                         } catch (Exception e) {
                              log.warn("Failed to update conversation folder title", e);
                         }

@@ -2090,7 +2090,10 @@ public class ProjectFileService {
 
     private ProjectFile ensureConversationFolder(Long projectId, Long parentId, String conversationId, Long userId) {
         // 1. Try by wpsFileId (Robust lookup)
-        Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream().findFirst();
+        // 只认本项目的会话夹：同一会话 id 出现在别的项目（id 撞车或跨项目复用）时，
+        // 不能把本项目的计划写进别的项目的文件夹（案卷之间的信息隔离）。
+        Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream()
+                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
         if (byWpsId.isPresent() && !Boolean.TRUE.equals(byWpsId.get().getIsDeleted())) {
             return byWpsId.get();
         }
@@ -2126,11 +2129,12 @@ public class ProjectFileService {
     }
     
     @Transactional
-    public void renameConversationFolder(String conversationId, String newTitle, Long userId) {
+    public void renameConversationFolder(Long projectId, String conversationId, String newTitle, Long userId) {
         if (!StringUtils.hasText(newTitle)) return;
         
-        // Find folder by wpsFileId = conversationId
-        Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream().findFirst();
+        // Find folder by wpsFileId = conversationId，只认本项目的（同 ensureConversationFolder）
+        Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream()
+                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
         if (folderOpt.isPresent()) {
             ProjectFile folder = folderOpt.get();
             // Only rename if different

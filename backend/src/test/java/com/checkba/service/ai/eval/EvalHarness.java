@@ -255,9 +255,9 @@ public final class EvalHarness {
                     return null;
                 });
         doAnswer(inv -> {
-            folderRenames.add(inv.getArgument(1));
+            folderRenames.add(inv.getArgument(2));
             return null;
-        }).when(projectFileService).renameConversationFolder(any(), any(), any());
+        }).when(projectFileService).renameConversationFolder(any(), any(), any(), any());
 
         EditorBridgeService editorBridge = mock(EditorBridgeService.class);
         when(editorBridge.isStreamingMode(any())).thenReturn(false);
