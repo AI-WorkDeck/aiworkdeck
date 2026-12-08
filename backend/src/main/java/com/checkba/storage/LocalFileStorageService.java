@@ -12,9 +12,6 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import org.apache.poi.xslf.usermodel.XMLSlideShow;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -33,6 +30,11 @@ public class LocalFileStorageService implements StorageService {
     private final Path templateDoc;
     @Autowired(required = false)
     private com.checkba.service.DdOriginalGuard ddOriginalGuard;
+
+    /** 桌面单机版才把操作系统地区当作用户地区；云端进程的地区是服务器的，不能用。 */
+    @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
+    private boolean localMode;
+    private java.util.function.Supplier<NewDocumentTemplates.Paper> paperSource = this::paperFromEnvironment;
 
     @Autowired
     public LocalFileStorageService(ProjectStorageResolver storageResolver) {
@@ -121,34 +123,38 @@ public class LocalFileStorageService implements StorageService {
             String fileName = filePath.getFileName().toString().toLowerCase(Locale.ROOT);
             if (fileName.endsWith(".md") || fileName.endsWith(".txt")) {
                 Files.createFile(filePath);
-            } else if (fileName.endsWith(".xlsx")) {
-                try (XSSFWorkbook workbook = new XSSFWorkbook();
-                     OutputStream out = Files.newOutputStream(filePath)) {
-                    workbook.createSheet("Sheet1");
-                    workbook.write(out);
-                }
-            } else if (fileName.endsWith(".pptx")) {
-                try (XMLSlideShow presentation = new XMLSlideShow();
-                     OutputStream out = Files.newOutputStream(filePath)) {
-                    presentation.createSlide();
-                    presentation.write(out);
-                }
-            } else if (Files.exists(templateDoc)) {
+            } else if (fileName.endsWith(".docx") && Files.exists(templateDoc)) {
+                // 管理员显式配置的 Word 模板（服务器部署）优先；桌面安装包里没有它，走下面的随包模板。
                 Files.copy(templateDoc, filePath, StandardCopyOption.REPLACE_EXISTING);
                 log.info("从模板创建新文件: fileId={}, path={}", fileId, filePath);
             } else {
-                // 没有外部模板时也要创建合法 DOCX，零字节文件不能参与全文读取或比对。
-                log.warn("模板文件不存在: {}, 创建空白 DOCX: {}", templateDoc, filePath);
-                try (XWPFDocument doc = new XWPFDocument();
-                     OutputStream out = Files.newOutputStream(filePath)) {
-                    doc.createParagraph();
-                    doc.write(out);
+                // 随包模板（dev-board#2022）：纸张按用户地区 A4/Letter，演示文稿 16:9 带标题占位。
+                // 不再用裸 POI 对象——没有页面尺寸的 docx 会被编辑器按 Letter 落盘。
+                String ext = fileName.endsWith(".xlsx") ? "xlsx" : fileName.endsWith(".pptx") ? "pptx" : "docx";
+                String resource = NewDocumentTemplates.resourceFor(ext, currentPaper());
+                try (InputStream in = NewDocumentTemplates.open(resource)) {
+                    Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
                 }
+                log.info("从随包模板创建新文件: fileId={}, template={}", fileId, resource);
             }
         } catch (IOException e) {
             log.error("创建文件失败: fileId={}, path={}", fileId, filePath, e);
             throw new StorageException("创建文件失败: " + e.getMessage(), e);
         }
+    }
+
+    private NewDocumentTemplates.Paper currentPaper() {
+        return paperSource.get();
+    }
+
+    private NewDocumentTemplates.Paper paperFromEnvironment() {
+        String region = localMode ? Locale.getDefault(Locale.Category.FORMAT).getCountry() : null;
+        return NewDocumentTemplates.paperFor(region, com.checkba.service.LangText.localeCode());
+    }
+
+    /** 测试用：指定新建文档的纸张。 */
+    void setPaperSource(java.util.function.Supplier<NewDocumentTemplates.Paper> source) {
+        this.paperSource = source;
     }
 
     @Override

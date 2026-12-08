@@ -180,7 +180,7 @@ jobs:
           wf='^[.]github/workflows/ci[.]yml$'
           if grep -Eq "^official-plugins/dpia-workbench/|^frontend/tests/plugin-sdk/dpia|$wf" /tmp/changed; then echo dpia=true; else echo dpia=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^pptx-service/|$wf" /tmp/changed; then echo pptx=true; else echo pptx=false; fi >> "$GITHUB_OUTPUT"
-          if grep -Eq "^frontend/src/|^frontend/tests/lowa-|^frontend/package|^frontend/vite|^desktop/scripts/fetch-lowa-assets[.]js|^desktop/lowa-build/|^fixtures/contracts/|^[.]github/workflows/desktop-build[.]yml$|$wf" /tmp/changed; then echo lowa=true; else echo lowa=false; fi >> "$GITHUB_OUTPUT"
+          if grep -Eq "^frontend/src/|^frontend/tests/lowa-|^backend/src/main/resources/new-document/|^frontend/package|^frontend/vite|^desktop/scripts/fetch-lowa-assets[.]js|^desktop/lowa-build/|^fixtures/contracts/|^[.]github/workflows/desktop-build[.]yml$|$wf" /tmp/changed; then echo lowa=true; else echo lowa=false; fi >> "$GITHUB_OUTPUT"
 
   dpia-reports:
     name: DPIA report lifecycle
@@ -260,6 +260,9 @@ jobs:
       - name: Workbook image insert on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-sheet-image
+      - name: New-document templates (A4/Letter, 16:9) on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-new-document-templates
 
   frontend:
     name: Frontend (build:h5)

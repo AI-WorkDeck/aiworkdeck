@@ -46,8 +46,8 @@ public interface StorageService {
     Resource load(String fileId) throws StorageException;
 
     /**
-     * 新建文档时物化一个初始文件（本地实现为 PPTX/XLSX 生成空白文件，
-     * DOCX 从配置模板复制，缺模板则生成有效的空白 DOCX）。
+     * 新建文档时物化一个初始文件（本地实现：DOCX 优先复制配置模板，否则与 XLSX/PPTX 一样
+     * 复制随包模板 {@link NewDocumentTemplates}——纸张按用户地区 A4/Letter，演示文稿 16:9）。
      *
      * <p>只有「创建」路径可以调用；已存在则原样不动（幂等）。
      * 默认空实现：不支持模板物化的实现保持 no-op。
