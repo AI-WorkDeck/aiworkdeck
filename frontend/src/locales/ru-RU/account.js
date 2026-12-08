@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "Сохранение…",
   "nicknameSaveFailed": "Не удалось сохранить: {message}",
   "nicknameTooLong": "Имя может содержать не более 24 символов",
+  "nicknameEditAction": "Изменить",
+  "nicknameAccountHint": "После сохранения имя вашей учётной записи AI WorkDeck изменится везде, в том числе на сайте.",
   "redlineAuthorLabel": "Подпись в исправлениях и примечаниях",
   "redlineAuthorPlaceholder": "Оставьте пустым, чтобы использовать псевдоним",
   "redlineAuthorHint": "Действует только для новых исправлений и примечаний; у существующих автор не меняется",

@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "جارٍ الحفظ…",
   "nicknameSaveFailed": "فشل الحفظ: {message}",
   "nicknameTooLong": "يمكن أن يتكون الاسم من 24 حرفًا كحد أقصى",
+  "nicknameEditAction": "تغيير",
+  "nicknameAccountHint": "يؤدي الحفظ إلى تغيير اسم حساب AI WorkDeck في كل مكان، بما في ذلك الموقع الإلكتروني.",
   "redlineAuthorLabel": "الاسم في التغييرات المتعقبة والتعليقات",
   "redlineAuthorPlaceholder": "اتركه فارغًا لاستخدام اسمك المستعار",
   "redlineAuthorHint": "ينطبق فقط على التغييرات والتعليقات الجديدة، ويبقى مؤلف الموجودة كما هو",

@@ -40,8 +40,8 @@ function fixture({ files = ['/synthetic/one.txt'], canceled = false, fail = fals
     flows.registerOpenWorkbench(destination)
     return true
   } })
-  const component = new Function('openFolderFlow', 'openFileFlow', 'uni', 'InviteMemberDialog', 'CloudAcceptDialog', 'AwdSelect', 'AccountProjectCatalog', 'DEFAULT_SORT', script)(
-    flows.openFolderFlow, flows.openFileFlow, uni, {}, {}, {}, {}, {},
+  const component = new Function('openFolderFlow', 'openFileFlow', 'uni', 'InviteMemberDialog', 'CloudAcceptDialog', 'AwdSelect', 'AccountProjectCatalog', 'DEFAULT_SORT', 'AvatarInitial', script)(
+    flows.openFolderFlow, flows.openFileFlow, uni, {}, {}, {}, {}, {}, {},
   )
   const vm = { ...component.data(), ...component.methods, $t: key => key }
   return { vm, dialogs, requests, events, toasts }
