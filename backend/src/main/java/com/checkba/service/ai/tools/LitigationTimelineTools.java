@@ -498,6 +498,18 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
     // ==================== 辅助 ====================
 
+    /**
+     * 管线自己的光栅器没出 PNG 时，「可编辑格式」清单里会有一行「PNG （未生成） 未生成：…」；
+     * 随后服务端用 Batik 补出了 .png。交付说明照抄那行，模型就对用户说「PNG 没生成」，
+     * 而文件夹里明明有（dev-board#2114 QA）。已交付 .png 时去掉这一行。
+     */
+    static String withoutPipelinePngMiss(String pipelineText) {
+        return PIPELINE_PNG_MISS.matcher(pipelineText).replaceAll("");
+    }
+
+    private static final java.util.regex.Pattern PIPELINE_PNG_MISS =
+            java.util.regex.Pattern.compile("(?m)^[ \\t]*PNG[ \\t]+[^\\n]*未生成[^\\n]*(?:\\r?\\n|$)");
+
     private String buildDeliveryNote(String pipelineText, String folderName, Long folderId,
                                      List<String> registered) {
         StringBuilder sb = new StringBuilder();
@@ -518,11 +530,14 @@ public class LitigationTimelineTools implements AgentToolComponent {
                     + "打印出来可夹在卷宗里逐项核对。\n");
         }
         if (pipelineText != null && !pipelineText.isBlank()) {
-            sb.append("\n管线交付说明：\n").append(LitigationVisualTools.tail(pipelineText, 900)).append("\n");
+            String quoted = registered.stream().anyMatch(n -> n.endsWith(".png"))
+                    ? withoutPipelinePngMiss(pipelineText) : pipelineText;
+            sb.append("\n管线交付说明：\n").append(LitigationVisualTools.tail(quoted, 900)).append("\n");
         }
         sb.append("\n[本图已交付] 不要再调用 litigation_timeline_render（除非用户要求改内容）。"
                 + "向用户交付时说清楚：图种与泳道是算出来的、深红标在哪一处（或未标、是谁定的）、"
-                + "哪些事项出自读图需要用户回原件复核。");
+                + "哪些事项出自读图需要用户回原件复核。")
+          .append(LitigationVisualTools.DELIVERY_ENDS_THE_TURN);
         return sb.toString();
     }
 
