@@ -133,6 +133,23 @@ function makePaneId() {
 export const paneId = makePaneId()
 
 /**
+ * Client-minted conversation id, used only when the backend cannot issue one
+ * (dev-board#2095): conv-<ms> collided for two conversations started in the
+ * same millisecond. The conv- prefix stays; nothing parses the rest.
+ */
+export function newConversationId() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return 'conv-' + crypto.randomUUID()
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(2)
+      crypto.getRandomValues(buf)
+      return 'conv-' + Date.now() + '-' + buf[0].toString(36) + buf[1].toString(36)
+    }
+  } catch (e) { /* older engines have no randomUUID */ }
+  return 'conv-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 10)
+}
+
+/**
  * 对话会话的模块级单例状态（import 即共享）。
  *
  * 为什么不放在 ChatView 内：任务窗格切到「设置」视图时 ChatView 被卸载，
@@ -833,7 +850,7 @@ async function issueConversation() {
   const gen = generation
   const issued = await createConversation(ctx.settings, parseInt(ctx.projectId, 10))
   if (gen !== generation) return false
-  setConversationId(issued || `conv-${Date.now()}`)
+  setConversationId(issued || newConversationId())
   rememberConversation(conversationId)
   conversationPersisted = false
   return true
