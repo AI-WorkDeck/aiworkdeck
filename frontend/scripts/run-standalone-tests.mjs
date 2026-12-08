@@ -1,35 +1,41 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Runs the "standalone" node:test suite (npm run test:standalone).
-// Every *.test.mjs in DIRS and directly under tests/ runs, except EXCLUDE
-// (those have their own CI step). New tests in these places need no edit here.
+// Runs the "standalone" node:test suite (npm run test:standalone): every tests/**/*.test.mjs
+// except EXCLUDE, which another CI step already runs. A new test or folder runs here by default.
+// `--list` prints the files; scripts/ci/test-reachability.mjs uses it to check that every test
+// file is run by some CI step (dev-board#1840).
 import { readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const DIRS = [
-  '.', 'admin', 'auth-redirect', 'browser', 'check-emits', 'desktop-e2e', 'dialog',
-  'first-frame', 'i18n', 'i18n-server-labels', 'icon-tooltips', 'markdown-table', 'market',
-  'meeting-recorder', 'panel-dock', 'plan-review', 'plugin-market', 'reply-style', 'revision',
-  'tag-protocol', 'toast', 'toolbar', 'ui-input', 'work-log',
-]
-const EXCLUDE = new Set([
-  'tests/project-catalog.test.mjs', // CI "project catalog" step
+const frontend = fileURLToPath(new URL('..', import.meta.url))
+
+// Folders (trailing /) and files run by their own CI step in .github/workflows/ci.yml.
+const EXCLUDE = [
+  'account/', 'ai-alignment/', 'build/', 'calendar/', 'capabilities/', 'captcha/', 'chat/',
+  'client-agent/', 'clipboard/', 'commands/', 'completion/', 'contract-review/', 'dd-workflow/',
+  'desensitize/', 'design-system/', 'evidence/', 'explorer-ocr/', 'external-dependencies/',
+  'feedback-widget/', 'firm-audit/', 'identity/', 'inline-review/', 'insight/', 'launch/',
+  'legal-references/', 'litigation-visual/', 'lowa-unit/', 'media/', 'member-invite/', 'messages/',
+  'mobile-backup/', 'ocr-overlay/', 'optional-components/', 'plugin-sdk/', 'plugins/',
+  'project-home/', 'revision-view/', 'tab-visibility/', 'team/', 'tmeet/', 'tts/', 'unlock/',
+  'vault/', 'version-history/', 'version-merge/', 'window-chrome/', 'zeta-relay/',
+  'project-catalog.test.mjs',
   // npm run test:editor-open
-  'tests/toolbar/open-critical-path.test.mjs',
-  'tests/toolbar/office-navigation.test.mjs',
-  'tests/toolbar/calc-impress-ely-toolbar.test.mjs',
-  'tests/toolbar/calc-insert-image.test.mjs',
-])
+  'toolbar/open-critical-path.test.mjs', 'toolbar/office-navigation.test.mjs',
+  'toolbar/calc-impress-ely-toolbar.test.mjs', 'toolbar/calc-insert-image.test.mjs',
+]
 
-const files = DIRS.flatMap((dir) => {
-  const base = dir === '.' ? 'tests' : `tests/${dir}`
-  return readdirSync(base).filter((f) => f.endsWith('.test.mjs')).map((f) => join(base, f))
-}).filter((f) => !EXCLUDE.has(f)).sort()
+const excluded = (f) => EXCLUDE.some((e) => (e.endsWith('/') ? f.startsWith(e) : f === e))
+const files = readdirSync(`${frontend}/tests`, { recursive: true })
+  .map((f) => f.split('\\').join('/'))
+  .filter((f) => f.endsWith('.test.mjs') && !excluded(f))
+  .map((f) => `tests/${f}`)
+  .sort()
 
 if (process.argv.includes('--list')) {
   console.log(files.join('\n'))
 } else {
-  const { status } = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' })
+  const { status } = spawnSync(process.execPath, ['--test', ...files], { cwd: frontend, stdio: 'inherit' })
   process.exit(status ?? 1)
 }
