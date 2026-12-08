@@ -1212,12 +1212,25 @@ public class AgentOrchestrator {
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
 
-    /** 批次里是否有写调用排在某个只读调用之后（与 XML 分支的推迟条件同一判据）。 */
+    /**
+     * 只移动光标/选区的只读工具：后面的写入依赖的是「已选中」这个状态，而不是它返回的内容
+     * （doc_select + doc_delete_selection 是设计好的一批两步），所以它不触发同批写入推迟。
+     * 旧名经 ToolShims 改派到 doc_select，这里一并列出。
+     */
+    private static final java.util.Set<String> POSITIONING_TOOLS = java.util.Set.of(
+            "doc_select", "doc_goto", "doc_select_anchor", "doc_select_paragraph", "doc_collapse_cursor");
+
+    /** 这个调用的结果可能被同批后面的写入用到：只读、且不只是移动光标/选区。 */
+    static boolean informsLaterCalls(String name, java.util.function.Predicate<String> isReadOnly) {
+        return isReadOnly.test(name) && !POSITIONING_TOOLS.contains(name);
+    }
+
+    /** 批次里是否有写调用排在某个会提供结果的只读调用之后（与两条分支的推迟条件同一判据）。 */
     static boolean writeAfterRead(java.util.List<String> names, java.util.function.Predicate<String> isReadOnly) {
         boolean read = false;
         for (String name : names) {
-            if (isReadOnly.test(name)) read = true;
-            else if (read) return true;
+            if (informsLaterCalls(name, isReadOnly)) read = true;
+            else if (read && !isReadOnly.test(name)) return true;
         }
         return false;
     }
@@ -1331,18 +1344,25 @@ public class AgentOrchestrator {
             java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests, int from,
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
             StringBuilder executionLog, RunGuard guard) {
+        cancelPendingNativeTools(requests, from, messages, executionLog, guard, STEERING_CANCELLED_TOOL);
+    }
+
+    private void cancelPendingNativeTools(
+            java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests, int from,
+            java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
+            StringBuilder executionLog, RunGuard guard, String reason) {
         for (int i = from; i < requests.size(); i++) {
             dev.langchain4j.agent.tool.ToolExecutionRequest req = requests.get(i);
-            messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, STEERING_CANCELLED_TOOL));
+            messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, reason));
             String displayName = toolRegistry.resolve(req.name())
                     .map(ToolRegistry.RegisteredTool::displayName).orElse(req.name());
             appendBoundedExecutionLog(executionLog, String.format(
                     "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"CANCELLED\">%s</tool_output></process>\n",
                     displayName.replace("\"", "'"), req.name(),
                     AgentTagProtocol.escape(truncate(req.arguments(), toolOutputDisplayLimit(req.name()))),
-                    AgentTagProtocol.escape(STEERING_CANCELLED_TOOL)));
+                    AgentTagProtocol.escape(reason)));
             sendTextDelta(guard, "<tool_output status=\"CANCELLED\">"
-                    + AgentTagProtocol.escape(STEERING_CANCELLED_TOOL) + "</tool_output>");
+                    + AgentTagProtocol.escape(reason) + "</tool_output>");
         }
     }
 
@@ -3267,12 +3287,13 @@ public class AgentOrchestrator {
 
                 java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeRequests =
                         aiMessage.toolExecutionRequests();
-                // 只记日志不改行为：原生批次里「读之后跟写」有多常见（dev-board#1982 后续；model-matrix 统计）
+                // 原生批次里「读之后跟写」有多常见（model-matrix 统计）；这类写入在下面推迟，与 XML 分支相同
                 if (nativeRequests.size() > 1) {
                     log.info("[NativeBatch] conv={} size={} writeAfterRead={}", conversationId, nativeRequests.size(),
                             writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
                                     toolRegistry::isReadOnlyTool));
                 }
+                boolean readInNativeBatch = false;
                 // Execute Native Tools (统一分发，无需感知具体工具)
                 for (int nativeIndex = 0; nativeIndex < nativeRequests.size(); nativeIndex++) {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
@@ -3295,6 +3316,17 @@ public class AgentOrchestrator {
                         handleCancellation(guard, projectId, userId, executionLog);
                         return;
                     }
+                    // 同批里排在只读调用之后的写入（dev-board#1982 后续）：参数是在读到结果之前写的。2026-12-08 实测
+                    // Haiku 4.5 原生同批发 deadline_compute + task_create，日期先猜、还标 dateBasis=COMPUTED。
+                    // 本条及其后全部配上「未执行」结果（原生协议要求每个 tool_call 都有结果），让模型看过结果再重发。
+                    if (readInNativeBatch && !toolRegistry.isReadOnlyTool(req.name())) {
+                        log.warn("Deferring {} native write call(s) for {}: issued in the same batch as earlier reads",
+                                nativeRequests.size() - nativeIndex, conversationId);
+                        cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard,
+                                WRITE_AFTER_READ_DEFERRED);
+                        break;
+                    }
+                    if (informsLaterCalls(req.name(), toolRegistry::isReadOnlyTool)) readInNativeBatch = true;
                     // 面板可见性：原生工具调用复用 <process> XML 协议推送给前端，
                     // 与模型自发的 XML tool_code 走同一套任务卡渲染管线（修复：原生轮次面板无任何输出，看似卡死）
                     String displayName = toolRegistry.resolve(req.name())
@@ -3505,7 +3537,7 @@ public class AgentOrchestrator {
                     }
                     // 同一条文字回复里排在读取/计算之后的写入（dev-board#1982）：参数是在读到结果之前写的
                     // （实录：deadline_compute ×2 与 task_create ×4 同批，期限按猜的年份入库）。先不执行，
-                    // 让模型看过前面的结果再重发。原生批次不受影响。
+                    // 让模型看过前面的结果再重发。原生批次同样推迟（见原生分支）。
                     if (readInXmlBatch && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         log.warn("Deferring {} XML write call(s) for {}: written in the same reply as earlier reads",
                                 xmlCalls.size() - xmlIndex, conversationId);
@@ -3513,7 +3545,7 @@ public class AgentOrchestrator {
                         toolExecuted = true;
                         break;
                     }
-                    if (toolRegistry.isReadOnlyTool(call.toolName())) readInXmlBatch = true;
+                    if (informsLaterCalls(call.toolName(), toolRegistry::isReadOnlyTool)) readInXmlBatch = true;
                     String code = call.rawCode();
                     log.info("Parsed XML tool: {}", call.toolName());
 

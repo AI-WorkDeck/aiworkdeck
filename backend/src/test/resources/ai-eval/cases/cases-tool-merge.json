@@ -67,7 +67,11 @@
           {
             "name": "doc_list_revisions",
             "arguments": {}
-          },
+          }
+        ]
+      },
+      {
+        "toolCalls": [
           {
             "name": "doc_revisions",
             "arguments": {
@@ -121,7 +125,11 @@
           {
             "name": "doc_get_comments",
             "arguments": {}
-          },
+          }
+        ]
+      },
+      {
+        "toolCalls": [
           {
             "name": "doc_update_comment",
             "arguments": {

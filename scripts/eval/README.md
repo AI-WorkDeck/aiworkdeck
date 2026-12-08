@@ -292,3 +292,4 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-11-11：新增 `--route openrouter|bailian`（默认 openrouter，行为不变）。bailian 经脚本内的本机转发口直连百炼（见「百炼路由」），报告头写明路由与模型映射、成本按人民币标价估算，并列出百炼上游 HTTP 状态计数。句集与判分不变。
 - 2026-11-11：gate-35 / gate-35-en 的 `g06-ambiguous-project` 的 `firstToolAnyOf` 加 `deadline_compute`。先把「下周三」换算成日期是只读计算；此前 DeepSeek 的 g06 失败都是这一项（task_create 均被工具层歧义守卫拒绝，没建出事项，随后 ask_user）。outcomeCheck、`mustUse ask_user`、`status` 不变。
 - 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
+- 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。
