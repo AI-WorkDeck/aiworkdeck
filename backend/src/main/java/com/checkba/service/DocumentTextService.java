@@ -196,6 +196,34 @@ public class DocumentTextService {
     }
 
     /**
+     * 朗读口径（patrol 20261203-1110）：docx 待处理修订按接受后的文本、不带 ⟦⟧ 标记，批注不进正文。
+     * 只给「文本转语音 › 导入」用；AI 与检索仍走 {@link #parse}。
+     */
+    public String parseForReading(InputStream is) throws IOException, TikaException {
+        java.io.BufferedInputStream in = new java.io.BufferedInputStream(is);
+        in.mark(2);
+        boolean zip = in.read() == 'P' && in.read() == 'K';
+        in.reset();
+        if (!zip) return parse(in);
+        return DocxPendingRevisionText.stripMarkers(
+                parse(new java.io.ByteArrayInputStream(DocxPendingRevisionText.withoutComments(in.readAllBytes()))));
+    }
+
+    /** {@link #extractText} 的朗读口径；不进缓存（只有导入这一处用，量小）。 */
+    public String extractReadingText(ProjectFile file) throws IOException, TikaException {
+        if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
+            throw new IOException(SensitiveRecoveryKit.aiReadNotice());
+        String filePath = resolvePath(file);
+        boolean isPdf = "pdf".equalsIgnoreCase(file.getFileType())
+                || (file.getName() != null && file.getName().toLowerCase().endsWith(".pdf"));
+        try (InputStream is = storageServiceFactory.getStorageService().load(filePath).getInputStream()) {
+            return isPdf ? parsePdf(is) : parseForReading(is);
+        } catch (StorageException e) {
+            throw new IOException("加载文件失败: " + filePath, e);
+        }
+    }
+
+    /**
      * PDF 文本抽取（PDFBox 3 原生 API）。扫描版 PDF 无文本层时返回空串。
      */
     public String parsePdf(InputStream is) throws IOException {

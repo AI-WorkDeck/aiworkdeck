@@ -6089,7 +6089,7 @@ export default {
             // Better to call backend always for consistency, or check file extension.
             // Backend endpoint handles doc/docx decoding which is the main point.
 
-            const res = await getFileText(file.id)
+            const res = await getFileText(file.id, 'read')
             if (res && res.code === 0) {
                 const text = res.data
                 if (this.easyVoiceImportCallback) {

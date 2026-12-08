@@ -65,6 +65,50 @@ class DocxPendingRevisionTextTest {
         return service.parse(new ByteArrayInputStream(docx(bodyXml))).trim();
     }
 
+    /** 带一条批注的 docx（document.xml 里的批注锚点 + comments.xml）。 */
+    private static byte[] docxWithComment(String bodyXml) throws Exception {
+        String w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(out)) {
+            put(z, "[Content_Types].xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                    + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                    + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                    + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
+                    + "<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>"
+                    + "</Types>");
+            put(z, "_rels/.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>"
+                    + "</Relationships>");
+            put(z, "word/_rels/document.xml.rels", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                    + "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments\" Target=\"comments.xml\"/>"
+                    + "</Relationships>");
+            put(z, "word/document.xml", HEAD + bodyXml + TAIL);
+            put(z, "word/comments.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?><w:comments " + w + ">"
+                    + "<w:comment w:id=\"0\" w:author=\"AI WorkDeck\"><w:p>" + run("【高风险·付款条件】预付过高") + "</w:p>"
+                    + "<w:p>" + run("建议改为分期") + "</w:p></w:comment></w:comments>");
+        }
+        return out.toByteArray();
+    }
+
+    /** patrol 20261203-1110: read-aloud import gets the accepted text, no ⟦⟧ markers, no comments. */
+    @Test
+    void readingTextAcceptsChangesAndDropsComments() throws Exception {
+        String body = "<w:p>" + run("乙方应于") + del("甲方付款") + ins("合同签订") + run("后九十日内交付") + "</w:p>"
+                + "<w:p><w:commentRangeStart w:id=\"0\"/>" + run("甲方应一次性支付全部价款。") + "<w:commentRangeEnd w:id=\"0\"/>"
+                + "<w:r><w:commentReference w:id=\"0\"/></w:r></w:p>";
+        byte[] bytes = docxWithComment(body);
+        String ai = service.parse(new ByteArrayInputStream(bytes));
+        assertTrue(ai.contains("⟦原:甲方付款⟧") && ai.contains("预付过高"), ai); // AI view keeps both
+        String read = service.parseForReading(new ByteArrayInputStream(bytes));
+        assertTrue(read.contains("乙方应于合同签订后九十日内交付"), read);
+        assertTrue(read.contains("甲方应一次性支付全部价款。"), read);
+        assertTrue(!read.contains("⟦") && !read.contains("预付过高") && !read.contains("建议改为分期")
+                && !read.contains("Comment by"), read);
+    }
+
     @Test
     void replacementShowsInsertedTextThenOriginal() throws Exception {
         assertEquals("收到货物后 15⟦原:7⟧ 日内验收",

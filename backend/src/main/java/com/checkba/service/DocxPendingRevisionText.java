@@ -67,6 +67,27 @@ public final class DocxPendingRevisionText {
 
     /** 不是 docx 或没有修订时原样返回同一个数组。 */
     public static byte[] render(byte[] bytes) {
+        return rewriteTextParts(bytes, DocxPendingRevisionText::rewritePart, "Pending-revision rendering");
+    }
+
+    /**
+     * 去掉正文里的批注锚点（commentRangeStart/End、commentReference），抽出的文本就不再把批注
+     * 内联到段尾（「\tComment by …」）。朗读导入用（patrol 20261203-1110）；AI 口径保留批注。
+     */
+    public static byte[] withoutComments(byte[] bytes) {
+        return rewriteTextParts(bytes, xml -> {
+            String s = new String(xml, java.nio.charset.StandardCharsets.UTF_8);
+            String t = COMMENT_ANCHOR.matcher(s).replaceAll("");
+            return t.length() == s.length() ? xml : t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }, "Comment stripping");
+    }
+
+    private static final Pattern COMMENT_ANCHOR =
+            Pattern.compile("<w:comment(?:RangeStart|RangeEnd|Reference)\\b[^>]*/>");
+
+    private interface PartRewriter { byte[] apply(byte[] xml) throws Exception; }
+
+    private static byte[] rewriteTextParts(byte[] bytes, PartRewriter rewriter, String what) {
         if (bytes == null || bytes.length < 4 || bytes[0] != 'P' || bytes[1] != 'K') return bytes;
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream(bytes.length);
@@ -78,7 +99,7 @@ public final class DocxPendingRevisionText {
                     byte[] data = zin.readNBytes(MAX_ENTRY_BYTES + 1);
                     if (data.length > MAX_ENTRY_BYTES) return bytes;
                     if (TEXT_PART.matcher(entry.getName()).matches()) {
-                        byte[] rewritten = rewritePart(data);
+                        byte[] rewritten = rewriter.apply(data);
                         if (rewritten != data) {
                             data = rewritten;
                             changed = true;
@@ -91,7 +112,7 @@ public final class DocxPendingRevisionText {
             }
             return changed ? out.toByteArray() : bytes;
         } catch (Exception e) {
-            log.warn("Pending-revision rendering skipped: {}", e.toString());
+            log.warn("{} skipped: {}", what, e.toString());
             return bytes;
         }
     }
