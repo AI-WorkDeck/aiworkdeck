@@ -55,7 +55,7 @@ test('all 3 official skin plugins declare valid manifest, i18n, and WCAG-complia
 
 test('setActiveSkin and setThemeMode apply and clear skin CSS variables on documentElement', async () => {
   const mod = await import('data:text/javascript;base64,' + Buffer.from(themeSource).toString('base64'))
-  const { setActiveSkin, getActiveSkinRef, setThemeMode } = mod
+  const { setActiveSkin, getActiveSkinRef, setThemeMode, activeSkinTokens } = mod
 
   const attrs = {}
   const styles = {}
@@ -111,6 +111,10 @@ test('setActiveSkin and setThemeMode apply and clear skin CSS variables on docum
     assert.equal(styles['--awd-accent'], '#5B4B7A')
     assert.ok(styles['--awd-font-serif'].includes('Source Han Serif SC'))
 
+    // The editor page receives exactly the skin's overrides for a mode (patrol 1205-1610).
+    assert.deepEqual(activeSkinTokens('light'), { '--awd-bg': '#F4F1EA', '--awd-accent': '#5B4B7A' })
+    assert.deepEqual(activeSkinTokens('dark'), { '--awd-bg': '#141312', '--awd-accent': '#7E6BA3' })
+
     // Switch to dark mode -> skin dark variables should automatically apply
     setThemeMode('dark')
     assert.equal(styles['--awd-bg'], '#141312')
@@ -123,6 +127,7 @@ test('setActiveSkin and setThemeMode apply and clear skin CSS variables on docum
     assert.equal(attrs['data-skin-pulse'], undefined)
     assert.equal(styles['--awd-bg'], undefined)
     assert.equal(styles['--awd-font-serif'], undefined)
+    assert.deepEqual(activeSkinTokens('dark'), {}, 'default skin: the editor keeps its own table')
   } finally {
     globalThis.window = oldWindow
     globalThis.document = oldDoc

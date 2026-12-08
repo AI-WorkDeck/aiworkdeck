@@ -100,6 +100,18 @@ const VERIFY = q.get('verify') === '1'
 // 切换主题时经 lo-relay 推 {type:'set-theme'}。页面底色走 class，引擎的
 // AppBackground 走 set_app_theme 命令——executor 就绪前先记账，ready 后补一发。
 let currentTheme = q.get('theme') === 'dark' ? 'dark' : 'light'
+// Theme skins (patrol 1205-1610): the host's set-theme carries the skin's --awd-* overrides for the current
+// mode; they go inline on <html>, over this page's own token table. {} or none restores the defaults.
+let skinTokenKeys = []
+const SKIN_VALUE = /^[^;{}<>]{1,200}$/
+function applySkinTokens(tokens) {
+  const style = document.documentElement.style
+  for (const key of skinTokenKeys) style.removeProperty(key)
+  skinTokenKeys = []
+  for (const [key, value] of Object.entries(tokens && typeof tokens === 'object' ? tokens : {})) {
+    if (/^--awd-[a-z0-9-]+$/.test(key) && typeof value === 'string' && SKIN_VALUE.test(value)) { style.setProperty(key, value); skinTokenKeys.push(key) }
+  }
+}
 let themeExecutor = null
 function applyTheme(theme) {
   currentTheme = theme === 'dark' ? 'dark' : 'light'
@@ -325,7 +337,7 @@ let cursorInFlight = false
 try {
   hostTransport.subscribe((msg) => {
     if (!msg || msg.__lo !== 'lo-relay') return
-    if (msg.type === 'set-theme') { applyTheme(msg.theme); return }
+    if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type !== 'insight-sub') return
     insightSub = !!msg.enabled
   })

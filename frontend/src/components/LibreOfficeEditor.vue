@@ -253,7 +253,7 @@ import { createAnchorChecker, resolveKeepText } from '@/composables/useEvidenceA
 import { EVIDENCE_CHANGED_EVENT } from '@/utils/evidenceEvents.js'
 import { DOC_MUTATED_EVENT } from '@/utils/docEvents.js'
 import { buildAiFormatPrompt, buildAiSelectionRevisePrompt, AI_PROMPT_EVENT } from '@/utils/paragraphFormat.js'
-import { getResolvedTheme, APP_THEME_EVENT } from '@/utils/appTheme.js'
+import { getResolvedTheme, activeSkinTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 // 懒建：只有 PPT 路径会用到（组件脚本在多个测试桩里求值，模块顶层不调导入）
 let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
@@ -1039,7 +1039,9 @@ export default {
     pushTheme() {
       if (!this._transportSend) return
       try {
-        this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme: getResolvedTheme() })
+        const theme = getResolvedTheme()
+        // tokens: the theme skin's colours (patrol 1205-1610); {} = default skin, the page's own table.
+        this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme, tokens: activeSkinTokens(theme) })
       } catch (e) { /* 通道没起来：ready 时还会补发一次 */ }
     },
     // 分屏开合后窗格宽度变了：把页面按新宽度收进来（只缩不放，上限是用户自己定的
