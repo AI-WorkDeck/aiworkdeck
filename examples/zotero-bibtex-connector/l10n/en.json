@@ -1,0 +1,42 @@
+{
+  "plugin.name": "Zotero / BibTeX Reference Connector",
+  "plugin.description": "Search and insert academic citations from .bib or CSL-JSON files",
+
+  "action.load_file": "Load reference file",
+  "action.load_file_hint": "Supports .bib or CSL-JSON format",
+  "action.paste_bibtex": "Paste BibTeX",
+  "action.search": "Search references",
+  "action.search_placeholder": "Search by author, title, year or keyword…",
+  "action.insert_citation": "Insert citation",
+  "action.insert_bibliography": "Insert bibliography entry",
+  "action.clear": "Clear",
+
+  "label.references_loaded": "{{count}} references loaded",
+  "label.no_results": "No matching references found",
+  "label.author": "Author",
+  "label.year": "Year",
+  "label.journal": "Journal",
+  "label.publisher": "Publisher",
+  "label.doi": "DOI",
+  "label.type": "Type",
+  "label.type.article": "Journal article",
+  "label.type.book": "Book",
+  "label.type.inproceedings": "Conference paper",
+  "label.type.techreport": "Technical report",
+  "label.type.misc": "Miscellaneous",
+  "label.type.thesis": "Thesis",
+  "label.type.webpage": "Webpage",
+
+  "citation.style.inline": "Inline [1]",
+  "citation.style.author_year": "Author-year (Smith, 2024)",
+  "citation.style.footnote": "Footnote",
+
+  "error.parse_failed": "Parse failed: invalid file format",
+  "error.empty_file": "File is empty",
+  "error.insert_failed": "Failed to insert citation",
+  "error.no_selection": "Please select a reference first",
+
+  "status.loading": "Loading…",
+  "status.inserting": "Inserting…",
+  "status.ready": "Ready"
+}
