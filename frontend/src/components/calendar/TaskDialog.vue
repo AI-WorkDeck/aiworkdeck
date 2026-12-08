@@ -83,7 +83,9 @@
         <view class="td-row td-cols">
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.dateLabel') }}</text>
-            <AwdDatePicker type="date" v-model="form.dueDate" />
+            <AwdDatePicker type="date" v-model="form.dueDate" :class="{ 'td-invalid': dateMissing }" />
+            <!-- 没日期时 Save 原来只弹一个被弹窗遮住的 toast，看着像没反应（巡检 1202-0850） -->
+            <text v-if="dateMissing" class="td-field-error" role="alert">{{ $t('calendar.requiredDate') }}</text>
           </view>
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.timeField') }}</text>
@@ -172,7 +174,8 @@
       <!-- 7. 页脚 -->
       <view class="td-footer">
         <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete">{{ $t('calendar.delete') }}</view>
-        <view v-if="isEdit && fileChips.length" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
+        <!-- 关联文件全被删了（芯片显示「文件已删除」）就不给一个点了没反应的「打开文件」（巡检 1205-0630） -->
+        <view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
         <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject">{{ $t('calendar.openProject') }}</view>
         <view class="td-spacer"></view>
         <text class="td-hint">{{ $t('calendar.saveShortcutHint') }}</text>
@@ -263,6 +266,7 @@ export default {
     return {
       form: emptyForm(),
       busy: false,
+      dateMissing: false,
       files: [],
       filesLoading: false,
       members: [],
@@ -366,6 +370,7 @@ export default {
       // 欢迎页先打开弹窗再异步加载项目；下拉默认显示首项时，表单也必须选中它。
       if (this.visible && this.showProjectSelect && this.form.projectId == null) this.onProjectChange(0)
     },
+    'form.dueDate'(d) { if (d) this.dateMissing = false },
     'form.dueTime'(t) {
       // 清掉时间 = 变全天；全天没有「提前 30 分 / 1 小时」，退成「准时」（当天 9:00）
       if (!t && (this.form.remindBefore === 30 || this.form.remindBefore === 60)) this.form.remindBefore = 0
@@ -422,6 +427,7 @@ export default {
         }
       }
       this.form = form
+      this.dateMissing = false
       this.remindTouched = false
       this.knownNames = names
     },
@@ -568,6 +574,7 @@ export default {
         return
       }
       if (!this.form.dueDate) {
+        this.dateMissing = true
         uni.showToast({ title: this.$t('calendar.requiredDate'), icon: 'none' })
         return
       }
@@ -843,6 +850,16 @@ export default {
   gap: 6px;
 }
 
+.td-field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-danger-text);
+}
+.td-invalid {
+  outline: 1px solid var(--awd-danger);
+  border-radius: var(--awd-radius-md);
+}
 .td-label {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);

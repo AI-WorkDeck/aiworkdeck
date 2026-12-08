@@ -324,7 +324,7 @@ export default {
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
     })
-    this._unsubscribeTasks = subscribeTaskChanges(event => { if (['created', 'updated', 'deleted'].includes(event.kind)) this.forwardEvent('calendar.changed', {}) })
+    this._unsubscribeTasks = subscribeTaskChanges(event => { if (['created', 'updated', 'deleted', 'external'].includes(event.kind)) this.forwardEvent('calendar.changed', {}) })
     this._onFilesChanged = () => this.forwardEvent('files.changed', {})
     this._onDiagramChanged = event => {
       if (event && String(event.projectId) === String(this.projectId) && !event.failed) this.forwardEvent('files.changed', {})

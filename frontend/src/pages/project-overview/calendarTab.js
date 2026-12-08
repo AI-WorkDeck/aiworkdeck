@@ -47,6 +47,10 @@ export const calendarTabMethods = {
     }
     return result
   },
+  /** 日程标签关闭：清掉一次性的文件筛选（侧栏与标签共用同一份状态，一起恢复全部事项） */
+  clearCalendarFileFilter() {
+    if (this.calendarWorkspaceState && this.calendarWorkspaceState.fileId) this.calendarWorkspace({ patch: { fileId: '' } })
+  },
   /** 打开（或激活）日程标签。opts.focus / opts.group 是一次性深链。 */
   openCalendarTab(opts) {
     if (!this.dynamicPluginsLoaded) { this.pendingCalendarOpen = opts || {}; return }
