@@ -1814,6 +1814,15 @@ export default {
         if (this.revealFile(createdId)) {
           this.activeFolderId = this.selectedFileId
           uni.showToast({ title: this.$t('fileTree.createSuccess'), icon: 'success' })
+          // 建好直接进入行内重命名、默认名全选，敲字即改名（巡检 1204-2250：此前要事后右键重命名）
+          const node = (this.allFiles || []).find(f => String(f.id) === String(createdId))
+          if (node) {
+            this.handleRename(node)
+            this.$nextTick(() => setTimeout(() => {
+              const input = this.$el && this.$el.querySelector && this.$el.querySelector('.rename-input-wrapper input')
+              if (input && typeof input.select === 'function') input.select()
+            }, 0))
+          }
         }
       } catch (error) {
         uni.showToast({ title: errorText(error, this.$t('fileTree.createFailed')), icon: 'none' })
