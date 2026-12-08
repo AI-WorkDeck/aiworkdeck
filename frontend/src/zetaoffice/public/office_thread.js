@@ -7817,8 +7817,11 @@ const EXEC = {
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
   // MEMFS（pthread 读不回），也同样复原 modified 标志、导出期间闭掉 modified 上报，
-  // 否则一次导出就触发一轮自动保存。版面按用户当前看到的显示方式导出，与原生一致。
-  export_pdf() {
+  // 否则一次导出就触发一轮自动保存。版面按用户当前看到的显示方式导出，与原生一致；
+  // finalView（文件树「转 PDF」的内置引擎兜底，dev-board#1967）按最终稿排版：Word 里
+  // 有未处理修订且正显示修订时临时隐去、导完原样还回（只动显示，不碰修订、不标脏），
+  // 与 soffice 路径（DocxFinalView）同一口径，回报 revisionsHidden 供提示。
+  export_pdf(p) {
     const filter = { writer: 'writer_pdf_Export', calc: 'calc_pdf_Export', impress: 'impress_pdf_Export' }[docKindOf()];
     if (!filter) return { success: false, error: '当前文档类型不支持导出 PDF', message: '当前文档类型不支持导出 PDF' };
     const chunks = [];
@@ -7832,12 +7835,40 @@ const EXEC = {
       closeOutput() {},
     });
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
+    const revisionsHidden = p && p.finalView && filter === 'writer_pdf_Export' ? countRedlines() : 0;
+    // Same round trip as withInlineMarkupForExport, mirrored: the PDF consumes the layout,
+    // so refresh after each switch (without it Writer's text reads and the next DOCX export
+    // see a half-restored document).
+    const viewBefore = revisionsHidden > 0 ? revisionViewState().mode : 'final';
+    const hideMarkup = viewBefore !== 'final';
+    // Also covers the view switches: refresh() would otherwise report the document modified.
     exportInFlight = true;
+    if (hideMarkup) {
+      const st = applyRevisionView('final');
+      try { xModel.refresh(); } catch (e) {}
+      if (st.mode !== 'final') {
+        applyRevisionView(viewBefore);
+        try { xModel.refresh(); } catch (e) {}
+        invalidateParaIndex(); retireParkedParaIndexes();
+        try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
+        exportInFlight = false;
+        return { success: false, error: 'PDF 导出失败：无法按最终稿排版', message: 'PDF 导出失败：无法按最终稿排版' };
+      }
+    }
     try {
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
     } finally {
+      if (hideMarkup) {
+        const st = applyRevisionView(viewBefore);
+        try { xModel.refresh(); } catch (e) {}
+        // A relayout through the final view (deleted paragraph marks merge paragraphs) leaves
+        // every cached paragraph range stale, the parked inline one included: reading those
+        // returns empty strings and then breaks the engine. Rebuild from scratch next time.
+        invalidateParaIndex(); retireParkedParaIndexes();
+        if (st.mode !== viewBefore) log('export_pdf: 修订显示未能还原 / could not restore tracked-change view ' + viewBefore + ' (now ' + st.mode + ')');
+      }
       try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
       exportInFlight = false;
     }
@@ -7845,8 +7876,8 @@ const EXEC = {
     const u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
-    log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + ')');
-    return { success: true, size: u8.length, bytes: u8 };
+    log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
+    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.

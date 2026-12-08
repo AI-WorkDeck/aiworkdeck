@@ -13,9 +13,13 @@ export function isPluginUpdateAvailable(market, installed) {
   if (market?.revokedReason || installed?.revokedReason) return false
   // W39: this app is too old for that version (the backend sets requiresHostVersion); never offer it as an update
   if (market?.requiresHostVersion) return false
-  const local = installed?.version || market?.installedVersion
-  const latest = parseVersion(market?.version)
-  const current = parseVersion(local)
+  return isNewerVersion(market?.version, installed?.version || market?.installedVersion)
+}
+
+/** True when `latestVersion` is a strictly newer semver than `localVersion` (dev-board#2034 shares it). */
+export function isNewerVersion(latestVersion, localVersion) {
+  const latest = parseVersion(latestVersion)
+  const current = parseVersion(localVersion)
   if (!latest || !current) return false
   for (let i = 0; i < 3; i++) {
     if (latest.core[i] !== current.core[i]) return latest.core[i] > current.core[i]

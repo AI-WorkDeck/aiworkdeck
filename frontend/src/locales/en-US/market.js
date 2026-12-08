@@ -286,5 +286,16 @@ export default {
   toolChangeMcp: "exposed to external AI apps (MCP)",
   toolChangeRemoteServer: "now connects to a different MCP server or credential",
   toolChangeHandler: "now runs a different operation",
-  toolChangeSchema: "its inputs changed"
+  toolChangeSchema: "its inputs changed",
+  updateAllBtn: "Update all ({n})",
+  updateAllTitle: "Update every plugin and skill that needs no confirmation",
+  updateAllUpdated: "{n} updated",
+  updateAllFailed: "{n} failed and kept the old version",
+  updateAllNeedsLook: "{n} updated but left off — take a look",
+  updateAllHeld: "{n} need your OK",
+  heldNeedsNewerApp: "This version needs a newer app",
+  heldNewPermissions: "The new version asks for new permissions: {list}. Open it to confirm the update.",
+  autoUpdateGroupTitle: "Plugin updates",
+  autoUpdateLabel: "Update plugins automatically",
+  autoUpdateHint: "Plugins and skills update in the background when a new version is out. Updates that ask for new permissions or need a newer app wait for your OK; a plugin in use switches to the new version the next time you open it."
 }

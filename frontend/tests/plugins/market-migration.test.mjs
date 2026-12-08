@@ -9,7 +9,9 @@ import { isNewlyAuthored } from '../../src/utils/authoredSkills.mjs'
 const source = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
 const start = source.indexOf('    installedRows() {') + '    installedRows() {'.length
 const end = source.indexOf('\n    },', start)
-const compute = new Function('isAiWorkflowSkill', 'isPluginUpdateAvailable', 'isNewlyAuthored', `return function(isPanelSkill, isVoiceGroupMember, ICONS, CATEGORY_GLYPHS, ACTIVATION_STATE) {${source.slice(start, end)}}`)(isAiWorkflowSkill, isPluginUpdateAvailable, isNewlyAuthored)
+const computeRows = new Function('isAiWorkflowSkill', 'isPluginUpdateAvailable', 'isNewlyAuthored', `return function(isPanelSkill, isVoiceGroupMember, ICONS, CATEGORY_GLYPHS, ACTIVATION_STATE) {${source.slice(start, end)}}`)(isAiWorkflowSkill, isPluginUpdateAvailable, isNewlyAuthored)
+// dev-board#2034: installedRows reads the update plan (empty here: no registry entries)
+const compute = { call: (ctx, ...args) => computeRows.call({ updatePlanById: {}, ...ctx }, ...args) }
 test('voice has one plugin switch; only its real meeting workflow appears as a Skill', () => {
   for (const plugins of [[{ id: 'voice', name: 'Voice', enabled: false }], []]) {
     const rows = compute.call({ plugins, skills: [{ id: 'text-to-speech', enabled: true }, { id: 'meeting-recorder', enabled: true }], searchText: '', $t: value => value }, () => true, id => ['text-to-speech', 'meeting-recorder'].includes(id), {}, {}, {})

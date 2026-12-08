@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "開放給外部 AI 應用程式（MCP）",
   "toolChangeRemoteServer": "改連到另一個 MCP 服務或憑證",
   "toolChangeHandler": "改為執行另一項操作",
-  "toolChangeSchema": "輸入引數有變"
+  "toolChangeSchema": "輸入引數有變",
+  "updateAllBtn": "全部更新 ({n})",
+  "updateAllTitle": "更新所有不需確認的外掛與技能",
+  "updateAllUpdated": "已更新 {n} 項",
+  "updateAllFailed": "{n} 項更新失敗，仍是舊版本",
+  "updateAllNeedsLook": "{n} 項已更新但未啟用，請查看",
+  "updateAllHeld": "{n} 項需要你確認",
+  "heldNeedsNewerApp": "需要更新版本的應用程式才能安裝這個版本",
+  "heldNewPermissions": "新版本要求新的權限：{list}，點開確認後更新",
+  "autoUpdateGroupTitle": "外掛更新",
+  "autoUpdateLabel": "自動更新外掛",
+  "autoUpdateHint": "有新版本時在背景更新外掛與技能。要求新權限或需要更新版應用程式的，會保留等你確認；正在使用的外掛下次開啟時換成新版。"
 }

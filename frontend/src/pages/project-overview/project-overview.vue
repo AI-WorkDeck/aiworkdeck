@@ -646,7 +646,8 @@
              面板内部的分组头里，例外随之取消。 -->
         <view v-if="!sidebarCollapsed" class="sidebar-header">
           <view class="sidebar-title-row">
-            <text v-if="!fileBatchMode || leftPaneKey === 'plugin-search'" class="sidebar-title">{{ leftPaneTitle }}</text>
+            <!-- 「全选」只属于资源管理器：批量模式开着切到项目概览等面板时不能留在标题位上（巡检 1202-2230） -->
+            <text v-if="!fileBatchMode || leftPaneKey !== 'files'" class="sidebar-title">{{ leftPaneTitle }}</text>
             <view
               v-else
               class="btn-select-all"
@@ -754,7 +755,8 @@
           </view>
         </view>
 
-        <view v-if="!sidebarCollapsed" class="sidebar-content">
+        <!-- 插件侧视图在下方保活池里渲染（dev-board#2055 S1b）；它显示时这里只隐藏不卸载，FileTree 等照旧常驻 -->
+        <view v-if="!sidebarCollapsed" class="sidebar-content" v-show="!sidePluginShown">
           <FileTree
             v-if="hasNamedProject"
             v-show="leftPaneKey === 'files'"
@@ -905,22 +907,8 @@
                面板自己不画标题；这里也不套 .dock-tool-pane 的搜索行——它自带头部。 -->
 
           <!-- 动态插件左栏工作区：飞书式双栏导航（通讯录/对话列表/阶段切换/快捷动作），与中栏工作区标签联动 -->
-          <PluginPane
-            v-else-if="activeDynamicPlugin && activeDynamicPlugin.sidebarView"
-            :key="activeDynamicPlugin.pluginId + ':' + activeDynamicPlugin.version + ':' + activeDynamicPlugin.sidebarView.id"
-            :business-actions="pluginBusinessActions"
-            :url="activeDynamicPlugin.sidebarView.url"
-            surface="sidebar"
-            :plugin-id="activeDynamicPlugin.pluginId"
-            :permissions="activeDynamicPlugin.permissions || []"
-            :project-id="activeDynamicPlugin.sidebarView.scope === 'global' ? null : projectId"
-            :open-project-id="pluginViewProjectId"
-            :get-active-editor="getPluginActiveEditor"
-            :active-file-ids="messageActiveFileIds"
-            :add-file-to-ai="onPluginAddFileToAi"
-            :dev-installed="!!activeDynamicPlugin.devInstalled"
-            @files-changed="onArchiveExtracted"
-          />
+          <!-- 插件侧视图：在下方保活池里（链外 v-show），这里只占住分支 -->
+          <template v-else-if="activeDynamicPlugin && activeDynamicPlugin.sidebarView"></template>
           <PluginWorkspaceSummary
             v-else-if="activeDynamicPlugin"
             :plugin="activeDynamicPlugin"
@@ -937,6 +925,30 @@
           </view>
 
 
+        </view>
+
+        <!-- 插件侧视图保活池（dev-board#2055 S1b）：最近用过的 4 个插件侧视图常驻，切面板 / 收起再展开不重建 iframe。
+             放在收起 v-if 之外，收起时只隐藏；插件停用或卸载后从 documentAvailablePlugins 消失即卸载 -->
+        <view
+          v-for="p in sidePluginPool"
+          :key="'side-' + p.pluginId + ':' + p.version + ':' + p.sidebarView.id"
+          v-show="!sidebarCollapsed && activeDynamicPlugin && activeDynamicPlugin.key === p.key"
+          class="sidebar-content sidebar-plugin-kept"
+        >
+          <PluginPane
+            :business-actions="pluginBusinessActions"
+            :url="p.sidebarView.url"
+            surface="sidebar"
+            :plugin-id="p.pluginId"
+            :permissions="p.permissions || []"
+            :project-id="p.sidebarView.scope === 'global' ? null : projectId"
+            :open-project-id="pluginViewProjectId"
+            :get-active-editor="getPluginActiveEditor"
+            :active-file-ids="messageActiveFileIds"
+            :add-file-to-ai="onPluginAddFileToAi"
+            :dev-installed="!!p.devInstalled"
+            @files-changed="onArchiveExtracted"
+          />
         </view>
 
           <!-- 文件拖拽关联（EvidenceLink）：投放区是编辑器画布本身（LibreOfficeEditor
@@ -2576,6 +2588,7 @@ import PlainTextEditor from '@/components/PlainTextEditor.vue'
 // 插件广场 VS Code 形态：左栏列表面板 + 中栏详情 tab（整页 MarketPane 仅存于 admin 独立页）
 import MarketSidebarPanel from '@/components/MarketSidebarPanel.vue'
 import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginUpdates.js'
+import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
@@ -2775,7 +2788,7 @@ import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
-import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey } from './shellContext.js'
+import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
@@ -3003,6 +3016,8 @@ export default {
       // 外壳模型（dev-board#2055）：上一个「工具」面板（资源管理器/搜索/版本…），插件标签以外的标签回到它；
       // shellAutoCollapsed 记「是外壳因当前标签没有侧视图才收的」，换到有面板的上下文时再展开，用户手动收起的不动
       lastCorePaneKey: null,
+      // 插件侧视图保活池（S1b）：最近用过的插件面板 key，新的在前
+      sidePluginLru: [],
       shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
@@ -3650,6 +3665,13 @@ export default {
       return isScratchProject(this.project)
     },
     // 外壳模型（dev-board#2055）：焦点窗格的活跃标签是唯一事实源，rail 高亮与左栏跟它走
+    // 保活池里的插件（只留仍可用、确有侧视图的）；sidePluginShown = 当前左栏正显示其中一个
+    sidePluginPool() {
+      return this.sidePluginLru.map(key => this.documentAvailablePlugins.find(p => p.key === key && p.sidebarView && hasPluginPanel(p))).filter(Boolean)
+    },
+    sidePluginShown() {
+      return !!(this.activeDynamicPlugin && this.activeDynamicPlugin.sidebarView)
+    },
     shellActiveTab() {
       return this.splitMode && this.focusedPane === 'right' ? this.activeFileRight : this.activeFileLeft
     },
@@ -4178,6 +4200,7 @@ export default {
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this._stopPluginUpdateChecks?.()
+    this._stopMarketAutoUpdates?.()
     this._ddClientPollStopped = true
     clearTimeout(this._ddClientPollTimer)
     clearTimeout(this._historySearchTimer)
@@ -4623,6 +4646,8 @@ export default {
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
+    // dev-board#2034: listen before the first check fires, so automatic updates run after it
+    this._stopMarketAutoUpdates = startMarketAutoUpdates()
     this._stopPluginUpdateChecks = startPluginUpdateChecks()
     startHostEntries()
     this._ddClientPollStopped = false
@@ -5022,6 +5047,9 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    activeDynamicPlugin(p) {
+      if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
+    },
     shellActiveTabKey() { this.syncShellToActiveTab() },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {

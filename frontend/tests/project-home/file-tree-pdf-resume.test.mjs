@@ -24,6 +24,7 @@ test('ordinary file open waits for actual target readiness and exports exactly o
   editor.ready = true
   assert.equal(await pending, true)
   assert.deepEqual(calls.map(c => c[0]), ['open', 'export'])
+  assert.equal(calls[1][1].finalView, true, 'dev-board#1967: the file-tree PDF is the final version, like the converter path')
   assert.equal(vm.pdfRecovery, null)
 })
 

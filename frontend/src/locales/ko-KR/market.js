@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "외부 AI 앱에 공개(MCP)",
   "toolChangeRemoteServer": "다른 MCP 서버 또는 자격 증명에 연결",
   "toolChangeHandler": "다른 작업을 실행하도록 변경",
-  "toolChangeSchema": "입력 매개변수 변경"
+  "toolChangeSchema": "입력 매개변수 변경",
+  "updateAllBtn": "모두 업데이트 ({n})",
+  "updateAllTitle": "확인이 필요 없는 플러그인과 스킬을 모두 업데이트",
+  "updateAllUpdated": "{n}개 업데이트됨",
+  "updateAllFailed": "{n}개 업데이트 실패, 이전 버전 유지",
+  "updateAllNeedsLook": "{n}개는 업데이트됐지만 꺼져 있습니다. 확인해 주세요",
+  "updateAllHeld": "{n}개는 확인이 필요합니다",
+  "heldNeedsNewerApp": "이 버전에는 최신 앱이 필요합니다",
+  "heldNewPermissions": "새 버전이 새 권한을 요청합니다: {list}. 열어서 확인하면 업데이트됩니다",
+  "autoUpdateGroupTitle": "플러그인 업데이트",
+  "autoUpdateLabel": "플러그인 자동 업데이트",
+  "autoUpdateHint": "새 버전이 나오면 플러그인과 스킬을 백그라운드에서 업데이트합니다. 새 권한이나 최신 앱이 필요한 업데이트는 확인을 기다리며, 사용 중인 플러그인은 다음에 열 때 새 버전으로 바뀝니다."
 }

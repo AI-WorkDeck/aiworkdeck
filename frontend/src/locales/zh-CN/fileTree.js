@@ -35,6 +35,7 @@ export default {
   deleteConfirmItemSoft: '确定要将选中的 {kind} "{name}" 移入回收站吗？',
   deleteConfirmItemHard: '确定要将选中的 {kind} "{name}" 彻底删除吗？',
   folderSoftDeleteNote: '文件夹内的所有文件也会被移入回收站。',
+  linkedTasksNote: '有 {count} 个未完成事项关联了它，删除后这些事项里的文件链接会失效，从回收站还原即可恢复。',
   irreversibleNote: '此操作无法撤销。',
   systemTrashNote: '磁盘上的文件将移到系统废纸篓（Windows 为回收站），需要时可从那里找回。',
   deleteConfirmBatchSoft: '确定要将选中的 {count} 项移入回收站吗？',
@@ -57,6 +58,8 @@ export default {
   done: '完成',
   // 文件夹选择器
   selectFolder: '选择文件夹',
+  copyToTitle: '复制到…（已选 {count} 项）',
+  moveToTitle: '移动到…（已选 {count} 项）',
   noOtherFolders: '暂无其他文件夹',
   // 右键菜单
   compareDocuments: '对比文档',
@@ -108,6 +111,7 @@ export default {
   // 树状态
   loading: '加载中...',
   noFiles: '暂无文件',
+  recycleEmpty: '回收站是空的',
   dropToRoot: '拖拽到此处移至根目录',
   dropFilesToRoot: '松开即导入到项目根目录',
   dropInvalidTarget: '无法识别拖入的内容，请从资源管理器或暂存区拖动文件',

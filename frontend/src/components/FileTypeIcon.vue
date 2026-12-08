@@ -107,6 +107,12 @@ export default {
            case 'jpg':
            case 'jpeg':
            case 'gif':
+           // 与 fileOpenTabs 的图片预览类型一致：svg 等此前落到通用文件图标（巡检 1203-1250）
+           case 'webp':
+           case 'bmp':
+           case 'svg':
+           case 'ico':
+           case 'avif':
            case 'image':
                return {
                    viewBox: vb1024,

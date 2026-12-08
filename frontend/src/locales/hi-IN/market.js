@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "बाहरी AI ऐप्स के लिए उपलब्ध (MCP)",
   "toolChangeRemoteServer": "अब किसी दूसरे MCP सर्वर या क्रेडेंशियल से जुड़ता है",
   "toolChangeHandler": "अब कोई दूसरी कार्रवाई चलाता है",
-  "toolChangeSchema": "इनपुट पैरामीटर बदल गए"
+  "toolChangeSchema": "इनपुट पैरामीटर बदल गए",
+  "updateAllBtn": "सभी अपडेट करें ({n})",
+  "updateAllTitle": "जिन प्लगइन और स्किल को पुष्टि नहीं चाहिए, उन्हें अपडेट करें",
+  "updateAllUpdated": "{n} अपडेट हुए",
+  "updateAllFailed": "{n} विफल, पुराना संस्करण बना रहा",
+  "updateAllNeedsLook": "{n} अपडेट हुए पर बंद हैं — देख लें",
+  "updateAllHeld": "{n} आपकी पुष्टि का इंतज़ार कर रहे हैं",
+  "heldNeedsNewerApp": "इस संस्करण के लिए नया ऐप चाहिए",
+  "heldNewPermissions": "नया संस्करण नई अनुमतियाँ माँगता है: {list}। पुष्टि के लिए खोलें।",
+  "autoUpdateGroupTitle": "प्लगइन अपडेट",
+  "autoUpdateLabel": "प्लगइन अपने-आप अपडेट करें",
+  "autoUpdateHint": "नया संस्करण आने पर प्लगइन और स्किल पृष्ठभूमि में अपडेट होते हैं। नई अनुमति या नए ऐप वाले अपडेट आपकी पुष्टि का इंतज़ार करते हैं; उपयोग में चल रहा प्लगइन अगली बार खोलने पर नए संस्करण पर आता है।"
 }

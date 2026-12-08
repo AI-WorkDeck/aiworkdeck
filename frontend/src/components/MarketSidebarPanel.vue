@@ -19,6 +19,9 @@
         <text class="msb-sec-title">{{ $t('market.tabInstalled') }}</text>
         <text class="msb-sec-count">{{ installedRows.length + installedMcpRows.length }}</text>
         <view class="msb-sec-spacer"></view>
+        <!-- dev-board#2034：全部更新（只跑无需确认的；要新权限 / 要新版应用的留在行上「有更新」） -->
+        <component :is="'button'" v-if="readyUpdateCount" type="button" class="msb-update-all" data-update-all
+          :disabled="updatingAll" :title="$t('market.updateAllTitle')" @click.stop="updateAll">{{ $t('market.updateAllBtn', { n: readyUpdateCount }) }}</component>
         <view class="msb-sec-action" :title="$t('market.rescanTooltip')" @tap.stop="rescan">
           <svg class="msb-sec-action-icon" :class="{ spinning: rescanning }" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path v-for="(d, gi) in ICONS.refresh" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -66,7 +69,7 @@
             <text v-if="row.desc" class="msb-row-desc">{{ row.desc }}</text>
             <text class="msb-row-meta">{{ row.meta }}</text>
           </view>
-          <view class="msb-row-state" :class="row.stateClass">
+          <view class="msb-row-state" :class="row.stateClass" :title="row.stateTitle || null">
             <text>{{ row.stateLabel }}</text>
           </view>
         </view>
@@ -222,6 +225,8 @@ import { getApiBaseUrl, getCloudAccountGeneration, getMcpConnections, installBun
 import AwdInlineError from './AwdInlineError.vue'
 import { pluginUpdates, refreshPluginUpdates } from '@/composables/usePluginUpdates.js'
 import { isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { planMarketUpdates } from '@/utils/marketAutoUpdate.js'
+import { updateAllMarketItems } from '@/composables/useMarketAutoUpdate.js'
 import { ICONS } from '@/config/icons.js'
 import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
 import { getCurrentUser } from '@/utils/auth.js'
@@ -261,6 +266,8 @@ const CATEGORY_GLYPHS = {
   other: ICONS.catOther,
 }
 
+// Plugin permission ids → the labels the install/update confirmations use (dev-board#2034 held reason)
+const HELD_PERMISSION_KEYS = { file_read: 'permFileRead', file_write: 'permFileWrite', network: 'permNetwork', im: 'permIm', notifications: 'permNotifications', editor: 'permEditor', ai: 'permAi', speech: 'permSpeech', tasks: 'permTasks', clipboard: 'permClipboard', lawfirm: 'permLawfirm', worklog_read: 'permWorklogRead' }
 const CATEGORY_KEYS = {
   contract: 'market.catContract',
   litigation: 'market.catLitigation',
@@ -300,12 +307,19 @@ export default {
       marketBusyId: '',
       pluginBusyId: '',
       rescanning: false,
+      updatingAll: false,
       // 是否已连接官网账户；随广场列表响应一起下发（付费未购项据此显示「购买」还是「需连接账户」）
       accountConnected: false,
     }
   },
   computed: {
     marketPlugins() { return this.pluginUpdateState.catalog },
+    // dev-board#2034: computed from the lists this panel already loads; no extra requests
+    updatePlan() {
+      return planMarketUpdates({ pluginCatalog: this.marketPlugins, installedPlugins: this.plugins, skillMarket: this.marketSkills, installedSkills: this.skills })
+    },
+    updatePlanById() { return Object.fromEntries(this.updatePlan.map(item => [item.id + ':' + item.kind, item])) },
+    readyUpdateCount() { return this.updatePlan.filter(item => item.status === 'ready').length },
     marketPluginLoading() { return this.pluginUpdateState.checking },
     marketPluginError() { return this.pluginUpdateState.error },
     ICONS() {
@@ -326,6 +340,7 @@ export default {
         const packPending = s.packId && s.enabled && s.packReady === false
         // 一句话写 Skill：本机刚创建的（24 小时内）标「新建」并排到最前
         const isNew = !packPending && mode !== 'disabled' && isNewlyAuthored(s)
+        const update = this.updatePlanById[s.id + ':skill'] || null
         rows.push({
           kind: 'skill',
           id: s.id,
@@ -336,8 +351,10 @@ export default {
           stateLabel: packPending
             ? this.$t('market.packDownloadingShort')
             : isNew ? this.$t('market.newlyCreatedTag')
+            : update ? this.$t('market.updateAvailable')
             : this.$t(ACTIVATION_STATE[mode] || 'market.activationStateAuto'),
-          stateClass: packPending ? 'downloading' : isNew ? 'new' : (mode === 'disabled' ? 'off' : 'ok'),
+          stateClass: packPending ? 'downloading' : isNew ? 'new' : update ? 'update' : (mode === 'disabled' ? 'off' : 'ok'),
+          stateTitle: update && update.status === 'held' ? this.heldReasonText(update) : '',
           isNew,
           raw: s,
         })
@@ -345,6 +362,7 @@ export default {
       for (const p of this.plugins) {
         const latest = (this.marketPlugins || []).find(item => item.id === p.id)
         const updatable = isPluginUpdateAvailable(latest, p)
+        const held = this.updatePlanById[p.id + ':plugin']?.status === 'held' ? this.updatePlanById[p.id + ':plugin'] : null
         const localizedName = typeof this.builtinPluginName === 'function' ? this.builtinPluginName(p.id) : ''
         rows.push({
           kind: 'plugin',
@@ -354,8 +372,9 @@ export default {
           avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null,
           glyph: typeof getPluginGlyphPaths === 'function' ? getPluginGlyphPaths(p.id) : ICONS.blocks,
           meta: p.version ? ('v' + p.version) : '',
-          stateLabel: updatable ? this.$t('market.updateAvailable') : (p.enabled ? this.$t('market.enabledTag') : this.$t('market.disabledTag')),
-          stateClass: updatable ? 'update' : (p.enabled ? 'ok' : 'off'),
+          stateLabel: updatable || held ? this.$t('market.updateAvailable') : (p.enabled ? this.$t('market.enabledTag') : this.$t('market.disabledTag')),
+          stateClass: updatable || held ? 'update' : (p.enabled ? 'ok' : 'off'),
+          stateTitle: held ? this.heldReasonText(held) : '',
           raw: p,
         })
       }
@@ -484,6 +503,18 @@ export default {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
       if (!labelKey || typeof this.$t !== 'function') return []
       return ['zh-CN', 'en-US'].map(locale => this.$t(labelKey, locale)).filter(val => val && val !== labelKey)
+    },
+    heldReasonText(item) {
+      return item.reason === 'appVersion'
+        ? this.$t('market.heldNeedsNewerApp')
+        : this.$t('market.heldNewPermissions', { list: (item.added || []).map(p => HELD_PERMISSION_KEYS[p] ? this.$t('market.' + HELD_PERMISSION_KEYS[p]) : p).join(this.$t('market.listSeparator')) })
+    },
+    async updateAll() {
+      if (this.updatingAll) return
+      this.updatingAll = true
+      try { await updateAllMarketItems() }
+      catch (e) { uni.showToast({ title: errorText(e, this.$t('market.updateFailed')), icon: 'none' }) }
+      finally { this.updatingAll = false; await this.reloadAll() }
     },
     builtinPluginName(id) {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
@@ -672,6 +703,8 @@ export default {
   background: transparent;
 }
 
+.msb-update-all { margin-inline-end: 6px; padding: 2px 8px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); background: var(--awd-surface); color: var(--awd-text); font-size: var(--awd-panel-fs-meta); line-height: 16px; cursor: pointer; white-space: nowrap; }
+.msb-update-all:disabled { opacity: .55; cursor: default; }
 .msb-search {
   display: flex;
   align-items: center;

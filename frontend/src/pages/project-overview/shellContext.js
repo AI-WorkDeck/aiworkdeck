@@ -41,3 +41,12 @@ export function railActiveKey({ plugins, contextKey, leftPaneKey, sidebarCollaps
   }
   return contextKey || null
 }
+
+/** Plugin side views kept alive (S1b): switching or collapsing the panel must not rebuild the iframe. */
+export const SIDE_POOL_MAX = 4
+
+/** Move key to the front of the most-recently-used list; returns the same array when nothing changes. */
+export function touchSidePool(lru, key, max = SIDE_POOL_MAX) {
+  if (!key || lru[0] === key) return lru
+  return [key, ...lru.filter((k) => k !== key)].slice(0, max)
+}

@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "esposto ad app IA esterne (MCP)",
   "toolChangeRemoteServer": "ora si collega a un altro server MCP o credenziale",
   "toolChangeHandler": "ora esegue un'altra operazione",
-  "toolChangeSchema": "i parametri di input sono cambiati"
+  "toolChangeSchema": "i parametri di input sono cambiati",
+  "updateAllBtn": "Aggiorna tutto ({n})",
+  "updateAllTitle": "Aggiorna tutti i plugin e le skill che non richiedono conferma",
+  "updateAllUpdated": "{n} aggiornati",
+  "updateAllFailed": "{n} non riusciti, resta la versione precedente",
+  "updateAllNeedsLook": "{n} aggiornati ma disattivati: controlla",
+  "updateAllHeld": "{n} richiedono la tua conferma",
+  "heldNeedsNewerApp": "Questa versione richiede un’app più recente",
+  "heldNewPermissions": "La nuova versione chiede nuove autorizzazioni: {list}. Aprila per confermare.",
+  "autoUpdateGroupTitle": "Aggiornamenti plugin",
+  "autoUpdateLabel": "Aggiorna i plugin automaticamente",
+  "autoUpdateHint": "Plugin e skill si aggiornano in background quando esce una nuova versione. Gli aggiornamenti che chiedono nuove autorizzazioni o un’app più recente attendono la tua conferma; un plugin in uso passa alla nuova versione alla prossima apertura."
 }

@@ -59,7 +59,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.5')
+  assert.equal(manifest.version, '1.0.6')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -79,4 +79,41 @@ test('named AI Firm in the manifest, views, connection and every locale', () => 
     assert.doesNotMatch(d['plugin.description'], /Taipei|台北|タイペイ|타이베이/, `${loc} description promises Taipei`)
   }
   for (const f of ['web/panel-l10n.js', 'web/index.html', 'web/card.html', 'web/matters.js', 'web/panel.js', 'web/card.js']) assert.doesNotMatch(read(f), OLD_NAMES, f)
+})
+
+// #2069 (film 3, screening session): one pair of names for the two lists on the desk and the client page.
+test('the two lists are "Open points" and "For the lawyer to verify" (待商定事项 / 待律师确认)', () => {
+  const want = { 'en-US': ['Open points', 'For the lawyer to verify'], 'zh-CN': ['待商定事项', '待律师确认'], 'zh-TW': ['待商定事項', '待律師確認'] }
+  for (const [loc, [flags, verify]] of Object.entries(want)) {
+    const d = JSON.parse(read(`l10n/${loc}.json`))
+    assert.equal(d['panel.m.section.flags'], flags, loc)
+    assert.equal(d['panel.m.section.checkpoints'], verify, loc)
+  }
+  for (const n of readdirSync(new URL('l10n/', root))) {
+    const d = JSON.parse(read('l10n/' + n))
+    assert.ok(!/red flag|reviewing lawyer|风险提示|風險提示|审阅律师判断|審閱律師判斷/i.test(d['panel.m.section.flags'] + d['panel.m.section.checkpoints']), n)
+  }
+})
+
+// #2069 (screening session A, B): a firm's own desk (the server answers desk: 'firm') shows the firm's matters only.
+test('firm desk: no marketplace, pass or profile prompts, one count row, one primary step by state', () => {
+  const js = read('web/matters.js')
+  assert.match(js, /S\.firm = Boolean\(matRes && matRes\.desk === 'firm'\)/)
+  assert.match(js, /if \(S\.firm\) S\.tab = 'matters'/)
+  assert.match(js, /\$\('mp-tabs'\)\.hidden = Boolean\(S\.firm\)/)
+  assert.match(js, /if \(!mp\.profileComplete && !S\.firm\)/)
+  assert.match(js, /active && S\.billing\.expiresAt && !S\.firm/)
+  assert.match(js, /profBtn\.hidden = !active \|\| Boolean\(S\.firm\)/)
+  assert.match(js, /\$\('m-kpis'\)\.hidden = Boolean\(S\.firm\)/)
+  assert.match(js, /S\.firm && S\.counts\[s\] \? ' · ' \+ S\.counts\[s\]/)
+  // The bar: the state's primary (accept → finalise; save while editing), then Open in Word and Schedule call, then More.
+  assert.match(js, /accept \|\| saveVer \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
+})
+
+// #2069 screening polish: no empty "—" rows in the review request; the header link looks like the buttons beside it.
+test('review request shows only rows with a value; link buttons are not underlined', () => {
+  const js = read('web/matters.js')
+  assert.match(js, /\]\.filter\(\(\[, v\]\) => v\)/)
+  assert.ok(!/h\('dd', \{\}, r\.parties \|\| '—'\)/.test(js) && !/lawyerOf\(d\) \|\| '—'/.test(js))
+  assert.match(read('web/panel.css'), /a\.awd-btn, a\.awd-btn:hover \{ text-decoration: none;/)
 })

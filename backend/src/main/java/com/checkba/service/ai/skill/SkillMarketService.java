@@ -220,13 +220,26 @@ public class SkillMarketService {
             if (!skillDir.startsWith(rootDir) || !skillDir.getParent().equals(rootDir)) {
                 throw new IllegalArgumentException("Invalid skill id: " + id);
             }
-            Files.createDirectories(skillDir);
-            for (String name : BUNDLE_FILES) {
-                java.nio.file.Path targetFile = skillDir.resolve(name).normalize();
-                if (!targetFile.startsWith(skillDir)) {
-                    throw new IllegalArgumentException("Invalid bundle file: " + name);
+            // dev-board#2034: write everything to a staging folder first, then move file by file. A failed write
+            // (disk full, permission) leaves the installed version untouched, so Update all / automatic updates
+            // can promise "a failed update keeps the old version". Files outside the bundle stay as they are.
+            Files.createDirectories(rootDir);
+            java.nio.file.Path staging = Files.createTempDirectory(rootDir, ".awd-skill-" + id + "-");
+            try {
+                for (String name : BUNDLE_FILES) {
+                    java.nio.file.Path targetFile = skillDir.resolve(name).normalize();
+                    if (!targetFile.startsWith(skillDir)) {
+                        throw new IllegalArgumentException("Invalid bundle file: " + name);
+                    }
+                    Files.writeString(staging.resolve(name), files.getStr(name), StandardCharsets.UTF_8);
                 }
-                Files.writeString(targetFile, files.getStr(name), StandardCharsets.UTF_8);
+                Files.createDirectories(skillDir);
+                for (String name : BUNDLE_FILES) {
+                    Files.move(staging.resolve(name), skillDir.resolve(name).normalize(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                }
+            } finally {
+                cn.hutool.core.io.FileUtil.del(staging.toFile());
             }
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("写入 skill 文件失败: ", "Failed to write skill files: ") + e.getMessage());

@@ -58,6 +58,7 @@ function setup(depsOverride) {
     errorText,
     setSessionUser: () => {}, getAppLanguage: () => 'zh-CN', LOCALE_REGISTRY: [],
     shouldScanProjectsOnExit: () => true, setScanProjectsOnExit: () => {},
+    isMarketAutoUpdateOn: () => true, setMarketAutoUpdate: () => {},
   }, depsOverride)
   const vm = makeVm(deps, { showToast: (o) => toasts.push(o.title) })
   return { vm, toasts }

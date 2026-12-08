@@ -6,12 +6,15 @@
 // A test file no workflow reaches is an orphan, unless test-reachability-exclusions.json names it with a reason.
 // Used by desktop/tests/test-reachability.test.js; `node scripts/ci/test-reachability.mjs` prints the report.
 import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const TEST_GLOB = '**/*.{test,spec}.{mjs,cjs,js,ts}'
 const IGNORED = /(^|\/)(node_modules|dist|build|\.git)\//
+// Runner scripts that pick their own test files; `--list` prints them relative to the script's package.
+const LISTING_RUNNERS = { 'frontend/scripts/run-standalone-tests.mjs': 'frontend' }
 
 export function reachability(repo) {
   const yaml = createRequire(path.join(repo, 'desktop/package.json'))('js-yaml')
@@ -57,7 +60,10 @@ export function reachability(repo) {
         else if (fs.existsSync(path.join(repo, rel))) {
           hit = true
           if (fs.statSync(path.join(repo, rel)).isDirectory()) testsUnder(rel)
-          else mark(rel)
+          else if (LISTING_RUNNERS[rel]) {
+            const out = execFileSync(process.execPath, [path.join(repo, rel), '--list'], { encoding: 'utf8' })
+            for (const f of out.split('\n').filter(Boolean)) mark(path.join(LISTING_RUNNERS[rel], f))
+          } else mark(rel)
         }
       }
       // Runners invoked without file arguments discover tests themselves.

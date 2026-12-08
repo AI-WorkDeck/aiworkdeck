@@ -288,5 +288,16 @@ export default {
   toolChangeMcp: "开放给外部 AI 应用（MCP）",
   toolChangeRemoteServer: "改连到另一个 MCP 服务或凭据",
   toolChangeHandler: "改为执行另一项操作",
-  toolChangeSchema: "输入参数有变"
+  toolChangeSchema: "输入参数有变",
+  updateAllBtn: "全部更新 ({n})",
+  updateAllTitle: "更新所有无需确认的插件与技能",
+  updateAllUpdated: "已更新 {n} 项",
+  updateAllFailed: "{n} 项更新失败，仍是旧版本",
+  updateAllNeedsLook: "{n} 项已更新但未启用，请查看",
+  updateAllHeld: "{n} 项需要你确认",
+  heldNeedsNewerApp: "需要更新版本的应用才能装这个版本",
+  heldNewPermissions: "新版本要新的权限：{list}，点开确认后更新",
+  autoUpdateGroupTitle: "插件更新",
+  autoUpdateLabel: "自动更新插件",
+  autoUpdateHint: "有新版本时在后台更新插件和技能。要新权限或需要更新版应用的，会留着等你确认；正在用的插件下次打开时换成新版。"
 }

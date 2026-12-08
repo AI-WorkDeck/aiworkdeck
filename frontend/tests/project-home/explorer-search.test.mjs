@@ -206,3 +206,11 @@ test('opening a search result preserves the hidden tree, while ordinary tab sele
   assert.deepEqual(revealed, [11, 11])
   assert.equal(tree.selectedFileId, 11)
 })
+
+test('patrol 1202-2230: batch mode left on does not leave "Select All" over other panes such as Overview', () => {
+  for (const leftPaneKey of ['overview', 'market', 'plugin-search']) {
+    const nodes = rendered('sidebar-header', workbench({ fileBatchMode: true, leftPaneKey }))
+    assert.equal(byClass(nodes, 'btn-select-all').length, 0, leftPaneKey)
+    assert.equal(byClass(nodes, 'sidebar-title').length, 1, leftPaneKey)
+  }
+})
