@@ -2043,6 +2043,23 @@ public class AgentOrchestrator {
      * 但「新建并打开一份新文档」的那两个不是——把新文件的改动记在旧文档头上，
      * 改动卡片会把用户带去一份根本没动过的文件。
      */
+    /** 结局未知（编辑器桥超时等）时给模型的末位指令，替换失败指令（dev-board#471）。 */
+    static final String OUTCOME_UNKNOWN_INSTRUCTION = "(CRITICAL INSTRUCTION: The OUTCOME of this tool call is UNKNOWN - it did not confirm success or failure. "
+            + "The editor may still be applying it, and the change may already be in the document. Do NOT send the same call again "
+            + "and do NOT claim it succeeded or that it failed. Tell the user plainly, in ordinary words without tool names, that this step "
+            + "is not confirmed and ask them to check it in the editor before you continue.)";
+
+    /** 工具回执自己声明结局未知（{@code "outcomeUnknown": true}，如 EditorBridgeService.TIMEOUT_RESULT_JSON）。 */
+    static boolean outcomeUnknown(String output) {
+        if (output == null || !output.contains("outcomeUnknown")) return false;
+        try {
+            Object v = cn.hutool.json.JSONUtil.parseObj(output.trim()).get("outcomeUnknown");
+            return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean actsOnActiveDocument(String toolName) {
         if (toolName == null || NEW_DOCUMENT_TOOL_KINDS.containsKey(toolName)) {
             return false;
@@ -3662,8 +3679,16 @@ public class AgentOrchestrator {
                             // 「说给用户听」的那一步：原文仍然完整留在 Output/日志里，模型自己
                             // 纠错时还是要看得到真实参数名。
                             : "(CRITICAL INSTRUCTION: The tool FAILED - the operation did NOT take effect. Do NOT claim the task is done. Read the Output above, then either fix the call (correct arguments, or verify state with a read-only tool) or use `<final>` to tell the user plainly what failed and why. When explaining to the user, describe the failure in plain language for a non-technical audience — never quote internal tool/function names, parameter names, or call syntax (e.g. `tool_name(param=...)`) from the Output; paraphrase what went wrong and what you will do next instead. Never report success for a failed tool.)";
+                    // dev-board#471：编辑器桥超时回执带 outcomeUnknown=true——后端不再等，不等于没执行。
+                    // 失败指令末位那句「did NOT take effect」会压过回执里「可能已写入、不要重发」，
+                    // 模型原样重发、内容插两遍。结局未知单列第三态：不说成功也不说失败，不重发，如实告诉用户。
+                    String modelStatus = statusPrefix;
+                    if (!xmlToolSuccess && outcomeUnknown(result)) {
+                        modelStatus = "UNKNOWN";
+                        instruction = OUTCOME_UNKNOWN_INSTRUCTION;
+                    }
                     String feedbackMsg = String.format("[System Tool Execution Log]\nTool: %s\nStatus: %s\nOutput: %s\n\n%s",
-                        code, statusPrefix, result, instruction);
+                        code, modelStatus, result, instruction);
 
                     // 防走神注入：任务清单状态随工具反馈一起带回（刚更新清单的轮次不注入）
                     if (!"todo_write".equals(call.toolName())) {
