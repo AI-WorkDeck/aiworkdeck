@@ -28,7 +28,7 @@ window.today=new Date().toLocaleDateString('en-CA');
 window.projects=[{id:7,name:'合成甲项目',myRole:'OWNER'},{id:8,name:'合成乙项目',myRole:'PARTICIPANT'}];
 window.tasks=[{id:31,projectId:7,projectName:'合成甲项目',title:'已删关联事项',dueDate:today,status:'OPEN',type:'DEADLINE',priority:'NORMAL',files:[{fileId:79,fileName:null}]},{id:32,projectId:8,projectName:'合成乙项目',title:'其他项目事项',dueDate:today,status:'OPEN',type:'MEETING',files:[]}];
 window.files=[{id:70,projectId:7,name:'合成合同.docx',parentId:71},{id:71,projectId:7,name:'资料',isFolder:true},{id:72,projectId:7,name:'合成照片.png'},{id:73,projectId:7,name:'__staging_area__',isFolder:true},{id:74,projectId:7,name:'隐藏暂存文件.docx',parentId:73},{id:80,projectId:8,name:'乙项目文件.docx'}];
-window.favorites=[{id:11,title:'合成网页',content:'合成正文',sourceUrl:'https://example.invalid/page',sourceHost:'example.invalid'},{id:12,title:'合成图片',content:'',imagePath:'/private/fixture'}];
+window.favorites=[{id:11,title:'合成网页',content:'合成正文',sourceUrl:'https://example.invalid/page',sourceHost:'example.invalid'},{id:12,title:'合成图片',content:'',imagePath:'/private/fixture'},{id:13,title:'合成链接',content:'',sourceUrl:'https://example.invalid/link',sourceHost:'example.invalid'}];
 window.clips=[{id:21,type:'TEXT',text:'合成剪贴板'},{id:22,type:'IMAGE',fileName:'合成图片.png'},{id:23,type:'FILE',fileName:'合成文件.docx'}];
 window.hiddenCount=3;
 const envelope=data=>({code:0,data}), t=key=>key, getSessionId=()=>'', getApiBaseUrl=()=>location.origin;
@@ -95,10 +95,13 @@ try{
   await clickText(frame,'.fc-event','合成新事项');await frame.waitForSelector('.task-dialog');await frame.click('.td-file-name');await page.waitForFunction(()=>actions.some(a=>a[0]==='openFile'));checks.push('calendar open selected file');
   await page.evaluate(()=>sendEvent('calendar.changed'));await page.waitForFunction(()=>subscriptions.includes('calendar.changed'));
   frame=await open('calendar',true);await frame.waitForSelector('.fc-event');assert.match(await frame.$eval('body',e=>e.textContent),/其他项目事项/);await clickText(frame,'.fc-event','其他项目事项');await frame.waitForSelector('.task-dialog');await clickText(frame,'.td-btn-link','进入项目');await page.waitForFunction(()=>actions.some(a=>a[0]==='openProject'&&a[1].projectId===8));checks.push('calendar global projects and navigation');
-  frame=await open('favorites');await frame.waitForSelector('.fav-card');assert.equal((await frame.$$('.fav-card')).length,2);await frame.waitForSelector('#fav-12 image, #fav-12 uni-image');
+  frame=await open('favorites');await frame.waitForSelector('.fav-card');assert.equal((await frame.$$('.fav-card')).length,3);await frame.waitForSelector('#fav-12 image, #fav-12 uni-image');
   await frame.click('#fav-11 .favo-btn:nth-child(1)');await frame.click('#fav-11 .favo-btn:nth-child(2)');await frame.click('#fav-11 .header-right > .favo-btn:last-child');await page.waitForFunction(()=>actions.length===3);
-  assert.deepEqual(await page.evaluate(()=>actions),[['insertContent',{type:'TEXT',content:'合成正文'}],['copyText','https://example.invalid/page'],['openBrowser','https://example.invalid/page']]);
-  await frame.click('#fav-12 .favo-btn');await page.waitForFunction(()=>actions.some(a=>a[0]==='insertContent'&&a[1].type==='IMAGE'));checks.push('favorites text/image/copy/source');
+  // Copy order (dev-board#1713, tutorial items 71/63; same as Settings > All favorites): body, then source URL, then title.
+  assert.deepEqual(await page.evaluate(()=>actions),[['insertContent',{type:'TEXT',content:'合成正文'}],['copyText','合成正文'],['openBrowser','https://example.invalid/page']]);
+  await frame.click('#fav-13 .header-right > .favo-btn:nth-child(2)');await page.waitForFunction(()=>actions.length===4);
+  assert.deepEqual(await page.evaluate(()=>actions[3]),['copyText','https://example.invalid/link'],'a link favourite copies its URL');
+  await frame.click('#fav-12 .favo-btn');await page.waitForFunction(()=>actions.some(a=>a[0]==='insertContent'&&a[1].type==='IMAGE'));checks.push('favorites text/image/copy (body; link-only copies URL)/source');
   await fill(frame,'.collection-search input','网页');await page.waitForFunction(()=>calls.some(c=>c[0]==='favorites-list'&&c[1]==='网页'));await frame.waitForSelector('.loading',{hidden:true});await frame.waitForFunction(()=>document.querySelectorAll('.fav-card').length===1);await frame.click('#fav-11 .danger');await frame.click('.pop-btn.danger');await frame.waitForSelector('.fav-card',{hidden:true});checks.push('favorites search/delete/live refresh');
   frame=await open('clipboard',true);await frame.waitForSelector('.clip-card');assert.equal((await frame.$$('.clip-card')).length,3);assert.match(await frame.$eval('body',e=>e.textContent),/3/);
   await frame.click('.clip-card:nth-child(1) .cli-btn');await frame.click('.clip-card:nth-child(1) .cli-btn:nth-child(2)');await frame.waitForSelector('.clip-card:nth-child(2) uni-image');await frame.click('.clip-card:nth-child(2) uni-image');await page.waitForFunction(()=>actions.length===3);
