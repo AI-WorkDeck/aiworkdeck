@@ -19,7 +19,7 @@ const stripComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S
 const walk = (d) => readdirSync(d).flatMap((f) => { const p = path.join(d, f); return statSync(p).isDirectory() ? walk(p) : [p] })
 const withLiteralButton = walk(SRC).filter((f) => f.endsWith('.vue')).filter((f) => {
   const src = readFileSync(f, 'utf8')
-  const end = src.search(/<script[\s>]/)
+  const end = src.indexOf('<script')
   const template = stripComments(end < 0 ? src : src.slice(0, end))
   return /<button[\s>]/.test(template)
 }).map((f) => path.relative(SRC, f).split(path.sep).join('/')).sort()
