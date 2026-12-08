@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "刪除操作失敗，請重試",
   "opFailed": "操作失敗",
   "movedToRecycleBin": "已移入資源回收筒",
+  "deleteBlockedUnsaved": "「{name}」的改動未能儲存，未移入資源回收筒。請稍後再試。",
   "permDeleteSuccess": "徹底刪除成功",
   "deleteFailed": "刪除失敗",
   "systemTrashFailed": "移到系統廢紙簍失敗，檔案仍留在資源回收筒",

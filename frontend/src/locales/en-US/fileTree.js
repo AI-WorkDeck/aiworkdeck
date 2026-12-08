@@ -163,6 +163,7 @@ export default {
   deleteOpFailedRetry: 'Delete operation failed, please try again',
   opFailed: 'Operation failed',
   movedToRecycleBin: 'Moved to recycle bin',
+  deleteBlockedUnsaved: 'Changes to "{name}" could not be saved, so nothing was moved to the recycle bin. Try again.',
   permDeleteSuccess: 'Permanently deleted',
   deleteFailed: 'Failed to delete',
   systemTrashFailed: 'Could not move to the system Trash; the item is still in the recycle bin',

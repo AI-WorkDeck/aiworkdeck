@@ -775,6 +775,7 @@
             @compare-documents="onCompareDocumentsRequest"
             @files-changed="loadStagingFiles"
             @file-deleted="handleFileDeleted"
+            :before-soft-delete="flushEditorsBeforeDelete"
             @file-renamed="handleFileRenamed"
             @file-history="onFileHistory"
             @reveal-file="onRevealFile"
@@ -4207,6 +4208,8 @@ export default {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
       this._onOpenLawFirmPlugin = null
     }
+    if (this._onCloseFileTab) { uni.$off('awd:close-file-tab', this._onCloseFileTab); this._onCloseFileTab = null }
+    if (this._onFileRestored) { uni.$off('awd:file-restored', this._onFileRestored); this._onFileRestored = null }
     if (this._onFilesChangedSyncTabs) {
       uni.$off('awd:files-changed', this._onFilesChangedSyncTabs)
       this._onFilesChangedSyncTabs = null
@@ -4705,6 +4708,18 @@ export default {
       this.scheduleVersionStatusRefresh()
     }
     uni.$on('awd:files-changed', this._onFilesChangedSyncTabs)
+    // 编辑器里「此文件在回收站」提示条的两个出口（dev-board#2024）：关标签 / 还原后刷新文件树。
+    this._onCloseFileTab = (event) => {
+      if (!this.isActiveOverviewInstance() || String(event?.projectId) !== String(this.projectId)) return
+      this.closeFileEverywhere(event.fileId)
+    }
+    uni.$on('awd:close-file-tab', this._onCloseFileTab)
+    this._onFileRestored = (event) => {
+      if (!this.isActiveOverviewInstance() || String(event?.projectId) !== String(this.projectId)) return
+      const tree = this.$refs.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+    }
+    uni.$on('awd:file-restored', this._onFileRestored)
     this._onFileSavedVersion = (event) => {
       if (String(event?.projectId) !== String(this.projectId)) return
       this.scheduleVersionStatusRefresh()

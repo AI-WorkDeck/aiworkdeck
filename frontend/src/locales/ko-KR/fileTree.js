@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "삭제 작업에 실패했습니다. 다시 시도해 주세요",
   "opFailed": "작업 실패",
   "movedToRecycleBin": "휴지통으로 이동됨",
+  "deleteBlockedUnsaved": "\"{name}\"의 변경 사항을 저장하지 못해 휴지통으로 이동하지 않았습니다. 다시 시도하세요.",
   "permDeleteSuccess": "영구 삭제됨",
   "deleteFailed": "삭제 실패",
   "systemTrashFailed": "시스템 휴지통으로 이동할 수 없습니다. 항목이 여전히 휴지통에 있습니다",

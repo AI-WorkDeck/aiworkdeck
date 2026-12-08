@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Falha na operação de exclusão, tente novamente",
   "opFailed": "Falha na operação",
   "movedToRecycleBin": "Movido para a lixeira",
+  "deleteBlockedUnsaved": "Não foi possível salvar as alterações em \"{name}\", então nada foi movido para a lixeira. Tente novamente.",
   "permDeleteSuccess": "Excluído permanentemente",
   "deleteFailed": "Falha ao excluir",
   "systemTrashFailed": "Não foi possível mover para a lixeira do sistema; o item ainda está na lixeira",
