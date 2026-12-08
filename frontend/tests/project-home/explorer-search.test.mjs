@@ -10,7 +10,8 @@ import { parse as parseJs } from '@babel/parser'
 import { ICONS } from '../../src/config/icons.js'
 import * as registry from '../../src/config/panelRegistry.js'
 import * as shell from '../../src/pages/project-overview/noProjectShell.js'
-import { isGlobalPlugin, hasPluginNavigation, hasPluginPanel } from '../../src/utils/pluginViews.js'
+import { isGlobalPlugin, hasPluginNavigation, hasPluginPanel, canOpenPluginWorkspace } from '../../src/utils/pluginViews.js'
+import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, isContextPlugin } from '../../src/pages/project-overview/shellContext.js'
 
 const read = path => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')
 const page = parseSfc(read('pages/project-overview/project-overview.vue')).descriptor
@@ -30,10 +31,10 @@ const { migrateLeftPaneKey } = moduleValue('config/leftSidebarPlugins.js', '{ mi
 function computedMethod(name) {
   const node = computed.properties.find(node => node.key?.name === name)
   assert.ok(node, `real computed ${name} exists`)
-  return new Function('getMovablePanel', 'getLeftSidebarPlugin', 'hasPluginPanel', `return ({${page.script.content.slice(node.start, node.end)}}).${name}`)(registry.getMovablePanel, () => ({ label: 'other' }), hasPluginPanel)
+  return new Function('getMovablePanel', 'getLeftSidebarPlugin', 'hasPluginPanel', 'contextPluginOf', 'railActiveKey', `return ({${page.script.content.slice(node.start, node.end)}}).${name}`)(registry.getMovablePanel, () => ({ label: 'other' }), hasPluginPanel, contextPluginOf, railActiveKey)
 }
 const switching = moduleValue('pages/project-overview/panelSwitching.js', 'panelSwitchingMethods', {
-  ...shell, migrateLeftPaneKey, isGlobalPlugin, hasPluginNavigation, track() {}, uni: { setStorageSync() {} },
+  ...shell, migrateLeftPaneKey, isGlobalPlugin, hasPluginNavigation, canOpenPluginWorkspace, shellSideFor, isContextPaneKey, isContextPlugin, track() {}, uni: { setStorageSync() {} },
 })
 const docking = moduleValue('pages/project-overview/panelDocking.js', 'panelDockingMethods', {
   ...shell, ...registry, migrateLeftPaneKey, track() {},
@@ -50,7 +51,7 @@ function workbench(extra = {}) {
     GLYPHS: ICONS, $t: t, toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed },
     openPluginTab() { assert.fail('sidebar search must not open a document tab') }, ...extra }
   for (const [name, method] of Object.entries(switching)) vm[name] = method.bind(vm)
-  for (const name of ['documentAvailablePlugins', 'isExplorerPane', 'explorerSearchPlugin', 'activeDynamicPlugin', 'leftPaneTitle']) {
+  for (const name of ['documentAvailablePlugins', 'isExplorerPane', 'explorerSearchPlugin', 'activeDynamicPlugin', 'leftPaneTitle', 'shellActiveTab', 'shellContextKey', 'railActive']) {
     Object.defineProperty(vm, name, { get: computedMethod(name).bind(vm) })
   }
   return vm

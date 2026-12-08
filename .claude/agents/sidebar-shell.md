@@ -197,6 +197,13 @@ filelink 点击定位、多 target 弹窗、method 小条；契约见 ai-doc-bri
 
 ## 面板切换状态机
 
+**外壳模型（dev-board#2055，2026-12-07 起，规格 `readiness/specs/S1-shell-model.md`）**：焦点窗格的活跃标签是唯一事实源。纯函数在 `pages/project-overview/shellContext.js`：
+有工作区视图的插件标签是「上下文」（`isContextPlugin`）——左栏显示它的侧视图，没有侧视图就收起（不留空标题）；文件 / 欢迎 / 设置等其它标签把残留的上下文插件面板换回上一个工具面板（`lastCorePaneKey`）。
+工具面板（资源管理器、搜索、版本、插件中心、暂存区）与只有侧视图的插件不随标签动。rail 只高亮一项：`railActive` = 打开着的工具面板，否则当前上下文（面板收起也照亮）。
+`panelSwitching.syncShellToActiveTab` 在焦点标签变化、恢复后、插件清单到达后各跑一次；外壳自己收起的（`shellAutoCollapsed`）换到有面板的上下文再展开，用户手动收起的不动、不改收起偏好；对话模式与客户视角不参与。
+rail 点插件 = 聚焦或打开它唯一的工作区标签，再点一次只收起。`reconcilePluginTabs` 先把旧 `calendar` 标签迁成 `plugin-calendar`，再保证两窗格合计每个插件只一个标签（左侧优先）；全局插件标签在无项目态也恢复（`'plugin'` 不在 `PROJECT_ONLY_KINDS`）。
+这推翻了 #394/#1493「切标签不动左栏」的旧规则，但文件标签映射到上一个工具面板，改文档时左栏照旧不动。回归 `tests/project-home/shell-context.test.mjs`。
+
 rail 点击 → toggleLeftPane(key)（:2988）：staging 单独分支 → 把当前 activeFile 存 lastActiveIdsByMode[oldKey]（:3005）→ 同 key 则收/展 sidebarCollapsed（:3011），异 key 则设 leftPaneKey 并展开（:3014）→ 动态插件通过 `openPluginTab(pluginId)` 打开/聚焦工作区单例（dev-board#1143/#1144，左栏仅 `PluginWorkspaceSummary`）→ 恢复该模式记忆的左右 tab（:3029）→ 持久化到 uni.storage（:3055）。
 顶栏三开关都在 $nextTick 调 triggerWorkbenchResize 派发 window resize 让编辑器/iframe 重排；toggleAiPanel 打开时刷新 AI 上下文 + fetchChatHistory。
 

@@ -68,22 +68,38 @@ export const pluginWorkspaceTabMethods = {
 
   reconcilePluginTabs() {
     if (!this.dynamicPluginsLoaded) return
+    // Legacy 'calendar' tabs (before the calendar became a plugin, #1538) become the plugin tab here, not only when the
+    // plugin list loads: a snapshot restore can finish after that and left a second 日程 tab in the other pane.
+    for (const pane of ['left', 'right']) {
+      const activeKey = pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'
+      for (const tab of this[pane === 'left' ? 'leftFiles' : 'rightFiles']) {
+        if (tab.tabType !== 'calendar') continue
+        const oldId = tab.id
+        tab.tabType = 'plugin'; tab.pluginId = 'calendar'; tab.id = 'plugin-calendar'
+        if (this[activeKey] === oldId) this[activeKey] = tab.id
+      }
+    }
     const valid = new Map(this.dynamicPlugins.filter(plugin => canOpenPluginWorkspace(plugin, this.hasProject && !this.isLooseWorkspace)).map(p => [p.pluginId, p]))
     const removed = new Set()
+    // One tab per plugin across both panes (dev-board#2055): the first one, left pane first, stays. A legacy
+    // 'calendar' tab migrated next to an existing plugin-calendar in the other pane was shown twice.
+    const kept = new Set()
     for (const pane of ['left', 'right']) {
       const list = this[pane === 'left' ? 'leftFiles' : 'rightFiles']
       const activeKey = pane === 'left' ? 'activeFileIdLeft' : 'activeFileIdRight'
-      for (let i = list.length - 1; i >= 0; i--) {
+      for (let i = 0; i < list.length; i++) {
         const tab = list[i]
         if (tab.tabType !== 'plugin') continue
         const plugin = valid.get(tab.pluginId)
-        if (plugin) {
+        if (plugin && !kept.has(tab.pluginId)) {
+          kept.add(tab.pluginId)
           tab.name = plugin.label
           continue
         }
         list.splice(i, 1)
-        removed.add(tab.id)
+        if (!kept.has(tab.pluginId)) removed.add(tab.id)
         if (this[activeKey] === tab.id) this[activeKey] = list[Math.min(i, list.length - 1)]?.id ?? null
+        i--
       }
     }
     for (const pane of ['left', 'right']) {

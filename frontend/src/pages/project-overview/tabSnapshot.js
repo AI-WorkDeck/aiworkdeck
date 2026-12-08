@@ -35,7 +35,9 @@ export const TAB_SNAPSHOT_THROTTLE_MS = 300
 export const SINGLETON_TAB_TYPES = ['message-center', 'dd-client', 'client-agent', 'vault', 'welcome', 'calendar', 'admin-settings', 'market-detail', 'commit-history', 'insight-entity', 'legal-reference', 'plugin']
 
 /** 只在有项目时才有意义的标签（文件标签另判） */
-const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity', 'plugin']
+// 'plugin' is not project-only: global plugin views (Schedule, Venture AI) open without a project, and
+// reconcilePluginTabs drops project-scoped ones once the plugin list arrives (dev-board#2055).
+const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity']
 
 const NUMERIC_ID = /^[1-9][0-9]*$/
 
