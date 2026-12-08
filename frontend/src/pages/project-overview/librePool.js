@@ -6,6 +6,7 @@
 
 import { checkpointSaveBarrier } from '@/utils/checkpointSaveBarrier.js'
 import { host, isDesktopHost } from '@/services/host.js'
+import { backendWait } from '../launch/shellBoot.js'
 
 // 内嵌 LibreOffice 保活池按文档体积计权（尽调模块 P3 稳定性余项 #2，
 // dev-board#100）：固定 LRU=3 与文档体积无关，三个 150 页/6.6MB 级大文档同时
@@ -197,6 +198,16 @@ export const librePoolMethods = {
     scheduleLibreSpare() {
         // 延迟建胎：避开项目打开期（文件树/面板初始化）的资源竞争。
         clearTimeout(this._libreSpareTimer)
+        // Shell-first launch (dev-board#2055 S2a): booting a blank engine while the bundled JVM starts costs the
+        // backend ~1 s of CPU (Neo, S2-cold-start.md). Wait for the shared backend wait, then schedule as usual.
+        const starting = typeof backendWait === 'function' ? backendWait() : null
+        if (starting) {
+            if (!this._libreSpareAfterBackend) {
+                this._libreSpareAfterBackend = true
+                starting.then(() => { this._libreSpareAfterBackend = false; this.scheduleLibreSpare() })
+            }
+            return
+        }
         if (this.hasActiveNativeDocument()) return
         if (useConservativeLibrePool() && this.hasLibreDocumentInstance()) return
         if (this.singleDocumentWithoutSpare()) return

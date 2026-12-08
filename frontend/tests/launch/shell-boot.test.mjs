@@ -64,3 +64,21 @@ test('workbench: a failed shell-first wait goes to the launch failure page; succ
   assert.match(m, /getLocalIdentityStatus\(\)[\s\S]*needsSelection[\s\S]*\/pages\/identity\/identity/)
   assert.match(page, /onLoad\(query\) \{\n\s*this\.initializeChatViewMode\?\.\(query \|\| \{\}\)\n\s*this\.startShellFirst\?\.\(\)/)
 })
+
+test('the blank LOWA spare waits for the backend during a shell-first launch, then schedules as usual', async () => {
+  const source = readFileSync(new URL('../../src/pages/project-overview/librePool.js', import.meta.url), 'utf8')
+  const body = source.replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export const librePoolMethods = \{/, 'return {')
+  let release
+  let wait = new Promise((r) => { release = r })
+  const timers = []
+  const methods = new Function('host', 'isDesktopHost', 'setTimeout', 'clearTimeout', 'backendWait', body)(
+    { systemMemory: { totalBytes: 32 * 1024 ** 3 } }, () => true, (fn) => { timers.push(fn); return timers.length }, () => {}, () => wait)
+  const vm = { libreSpares: [], libreLruKeys: [], leftFiles: [], rightFiles: [], activeFileIdLeft: null, activeFileIdRight: null, splitMode: false, _libreRefs: {}, useLibreEditor: () => true }
+  for (const [name, fn] of Object.entries(methods)) vm[name] = fn.bind(vm)
+  vm.scheduleLibreSpare(); vm.scheduleLibreSpare()
+  assert.equal(timers.length, 0, 'no spare timer while the backend starts')
+  wait = null
+  release({ ok: 1 })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(timers.length, 1, 'one spare scheduled once the backend is up (no duplicates from repeated calls)')
+})
