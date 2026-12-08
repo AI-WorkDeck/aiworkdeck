@@ -24,4 +24,15 @@ class SheetImageToolSurfaceTest {
         assertTrue(policy.toolsHintedBy("把项目里的关系图.png 插入到费用明细工作表 A1", ClientCapabilityService.DOC_KIND_SHEET).contains("sheet_add_image"));
         assertTrue(policy.toolsHintedBy("put this picture into the workbook at B3", ClientCapabilityService.DOC_KIND_SHEET).contains("sheet_add_image"));
     }
+
+    /** Patrol 1203-1310: in a Word session the image tool was hidden until the model listed tools, so it first told the user images could not be inserted. */
+    @Test
+    void docInsertImageIsPutBackWhenTheUserAsksForAPictureInWord() {
+        assertTrue(ClientCapabilityService.visibleForDocKind("doc_insert_image", ClientCapabilityService.DOC_KIND_WRITER));
+        ToolDisclosurePolicy policy = new ToolDisclosurePolicy(true);
+        assertTrue(policy.toolsHintedBy("请把项目里的「Litigation Visualization/当事人法律关系图/当事人法律关系图.png」这张图插入到当前文档开头，并在图下方加一行图注「图1 当事人法律关系图」。",
+                ClientCapabilityService.DOC_KIND_WRITER).contains("doc_insert_image"));
+        assertTrue(policy.toolsHintedBy("Insert the company logo at the top of this letter", ClientCapabilityService.DOC_KIND_WRITER).contains("doc_insert_image"));
+        assertFalse(policy.toolsHintedBy("把第三条的违约金改成 10%", ClientCapabilityService.DOC_KIND_WRITER).contains("doc_insert_image"));
+    }
 }
