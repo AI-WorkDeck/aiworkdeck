@@ -19,5 +19,6 @@ public final class ContractReviewViews {
     public record Result(String ruleId, String status, String quote, String reason, String suggestion) {}
     public record RunView(Long id, Long docFileId, StandardView standard, String status,
                           List<Result> results, String documentHash, boolean stale,
-                          LocalDateTime startedAt, LocalDateTime finishedAt, String error) {}
+                          LocalDateTime startedAt, LocalDateTime finishedAt, String error,
+                          int pendingTrackedChanges) {}
 }

@@ -59,6 +59,7 @@
         <text class="cr-label" :class="{ 'cr-warning': run.status !== 'DONE' }">{{ $t('contractReview.runStatus.' + run.status) }}</text>
         <text v-if="run.error" class="cr-error">{{ run.error }}</text>
         <text v-if="run.stale" class="cr-warning">{{ $t('contractReview.stale') }}</text>
+        <text v-if="!run.stale && run.pendingTrackedChanges > 0" class="cr-warning">{{ $t('contractReview.pendingChanges', { count: run.pendingTrackedChanges }, run.pendingTrackedChanges) }}</text>
         <text class="cr-note">{{ $t('contractReview.snapshotHint') }}</text>
         <view v-for="item in resultRows" :key="item.rule.id" class="cr-rule">
           <view class="cr-heading"><text>{{ item.rule.title }}</text><text class="cr-status" :class="{ 'cr-warning': item.result.status !== 'PASS' }">{{ $t('contractReview.resultStatus.' + item.result.status) }}</text></view>

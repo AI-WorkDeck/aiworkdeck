@@ -38,6 +38,7 @@ export default {
   "noResults": "Belum ada catatan tinjauan untuk dokumen ini.",
   "reviewedAt": "Ditinjau pada: {time}",
   "stale": "Dokumen telah berubah sejak tinjauan ini. Hasil ini menjelaskan versi sebelumnya; jalankan tinjauan baru.",
+  "pendingChanges": "Dokumen masih memiliki {count} perubahan terlacak yang belum diterima atau ditolak. Hasil ini membaca teks seolah-olah semuanya diterima; jika ada yang ditolak, kesimpulannya bisa berbeda. Selesaikan perubahan tersebut lalu tinjau ulang untuk hasil akhir.",
   "snapshotHint": "Hasil mempertahankan versi standar dan cuplikan aturan yang digunakan, serta hanya berlaku untuk dokumen yang disimpan saat tinjauan.",
   "locate": "Teks sumber saat tinjauan; klik untuk mencarinya di dokumen saat ini, yang mungkin telah berubah",
   "noQuote": "Tidak ada teks sumber yang tersedia untuk ditemukan.",

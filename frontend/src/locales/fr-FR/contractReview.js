@@ -38,6 +38,7 @@ export default {
   "noResults": "Aucun historique de révision pour ce document.",
   "reviewedAt": "Révisé le : {time}",
   "stale": "Le document a été modifié depuis cette révision. Ces résultats concernent une version antérieure ; lancez une nouvelle révision.",
+  "pendingChanges": "Le document contient encore {count} modification(s) suivie(s) ni acceptée(s) ni refusée(s). Ces résultats lisent le texte comme si tout était accepté ; si une modification est refusée, la conclusion peut changer. Traitez-les puis relancez la revue pour un résultat définitif.",
   "snapshotHint": "Les résultats conservent la version de la norme et l'instantané des règles utilisés, et ne s'appliquent qu'au document enregistré au moment de la révision.",
   "locate": "Texte source au moment de la révision ; cliquez pour le rechercher dans le document actuel, qui a pu changer",
   "noQuote": "Aucun texte source disponible à localiser.",
