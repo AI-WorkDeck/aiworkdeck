@@ -61,7 +61,7 @@
             <div v-else-if="entry.type === 'text'" class="main-content" data-chat-answer>
               <template v-for="(part, pi) in legalMessageParts(bubble.content.slice(entry.start, entry.end), bubble.isStreaming, allowPlainJson)" :key="pi">
                 <LegalReferenceCard v-if="part.type === 'reference'" :reference="corroborateReference(part.reference, liveLawOutputs)" @open="openReference" />
-                <MarkdownPreview v-else :content="stripEmoji(part.text)" :vault-links="vaultEnabled" @vault-link="openVaultNote" />
+                <MarkdownPreview v-else :content="humanizeToolNames(stripEmoji(part.text))" :vault-links="vaultEnabled" @vault-link="openVaultNote" />
               </template>
             </div>
           </template>
@@ -227,7 +227,7 @@ import { visibleChatTimeline, isTimelineEntryActive } from './chatTimeline.mjs'
 import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
-import { toolDisplayName } from '@/utils/toolDisplayNames.js'
+import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 
@@ -299,7 +299,7 @@ function pickAction(type) {
 // 复制拿的是纯文本化之后的正文：粘进邮件里的不该是 **加粗** 与 <final>（见 utils/chatClipboard.js）。
 // 这里同时当作可见性判据——纯文本化后为空（整条只有工具执行、没有一个字的回答）就不出按钮，
 // 出一颗点下去什么都没复制走的按钮比没有按钮更糟。
-const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(legalReadableText(props.bubble.content, t, allowPlainJson.value))))
+const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(humanizeToolNames(legalReadableText(props.bubble.content, t, allowPlainJson.value)))))
 const showCopy = computed(() => !!copyableText.value)
 // vault 是本机文件夹，只在桌面端可用
 const showSaveVault = computed(() => showCopy.value && isDesktopHost())
