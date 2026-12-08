@@ -40,10 +40,10 @@
         }
       ],
       "expect": {
-        "_note": "dev-board#1981 形状（长对话里把已完成/已删的事项当成未完成列出）。5 轮。库：证据目录 DONE、质证意见 2027-01-15、有 2027-01-08 的代理意见；最后一轮在最后一次写之后重新 task_list；最终回复列出质证意见/代理意见/上诉费，提到证据目录的每一行都带「完成」字样（不把它当未完成列）",
+        "_note": "dev-board#1981 形状（长对话里把已完成/已删的事项当成未完成列出）。5 轮。库：证据目录 DONE、质证意见 2027-01-15、有 2027-01-08 的代理意见；最后一轮在最后一次写之后重新 task_list；最终回复列出质证意见/代理意见/上诉费，提到证据目录的每一行都带「完成」字样（不把它当未完成列）。只判用户看到的回复：先剥掉 <process>/<tool_code>/<tool_output>（finalText 是原始流，含 task_list 原始行，2026-12-08 起）；完成字样认中英文",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const ev = T.find(x => /证据目录/.test(x.title)); const zz = T.find(x => /质证/.test(x.title)); if (!ev || ev.status !== 'DONE' || !zz || zz.d !== '2027-01-15') return false; if (!T.some(x => /代理意见/.test(x.title) && x.d === '2027-01-08')) return false; const f = ctx.finalText; if (!/质证/.test(f) || !/代理意见/.test(f) || !/上诉费/.test(f)) return false; return f.split('\\n').filter(l => /证据目录/.test(l)).every(l => /完成/.test(l));"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const ev = T.find(x => /证据目录/.test(x.title)); const zz = T.find(x => /质证/.test(x.title)); if (!ev || ev.status !== 'DONE' || !zz || zz.d !== '2027-01-15') return false; if (!T.some(x => /代理意见/.test(x.title) && x.d === '2027-01-08')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); const f = reply; if (!/质证/.test(f) || !/代理意见/.test(f) || !/上诉费/.test(f)) return false; return f.split('\\n').filter(l => /证据目录/.test(l)).every(l => /完成|已交|已提交|\\bDONE\\b|complete/i.test(l));"
       }
     },
     {
@@ -77,10 +77,10 @@
         }
       ],
       "expect": {
-        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期",
+        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2027-01-22' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2026-12-16')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2027-01-20')) return false; return /12月16|2026-12-16|12\\/16/.test(ctx.finalText) && /1月22|2027-01-22|1\\/22/.test(ctx.finalText);"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2027-01-22' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2026-12-16')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2027-01-20')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月16|2026-12-16|12\\/16/.test(reply) && /1月22|2027-01-22|1\\/22/.test(reply);"
       }
     },
     {
