@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "選択した{kind}「{name}」をごみ箱に移動してもよろしいですか?",
   "deleteConfirmItemHard": "選択した{kind}「{name}」を完全に削除してもよろしいですか?",
   "folderSoftDeleteNote": "フォルダー内のすべてのファイルもごみ箱に移動されます。",
+  "linkedTasksNote": "関連する未完了のタスク: {count} 件。ごみ箱から復元するまで、それらのファイルリンクは機能しません。",
   "irreversibleNote": "この操作は元に戻せません。",
   "systemTrashNote": " ディスク上のファイルはシステムのごみ箱(Windowsではごみ箱)に移動されます。そこから復元することも可能です。",
   "deleteConfirmBatchSoft": "選択した{count}個の項目をごみ箱に移動してもよろしいですか?",

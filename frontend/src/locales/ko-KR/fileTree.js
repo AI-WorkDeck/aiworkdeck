@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "선택한 {kind} \"{name}\"을(를) 휴지통으로 이동하시겠습니까?",
   "deleteConfirmItemHard": "선택한 {kind} \"{name}\"을(를) 영구 삭제하시겠습니까?",
   "folderSoftDeleteNote": "폴더 내의 모든 파일도 휴지통으로 이동됩니다.",
+  "linkedTasksNote": " 연결된 미완료 작업: {count}개. 휴지통에서 복원할 때까지 해당 작업의 파일 링크가 작동하지 않습니다.",
   "irreversibleNote": "이 작업은 되돌릴 수 없습니다.",
   "systemTrashNote": " 디스크의 파일은 시스템 휴지통(Windows의 경우 휴지통)으로 이동되며, 여기서 복구할 수 있습니다.",
   "deleteConfirmBatchSoft": "선택한 {count}개 항목을 휴지통으로 이동하시겠습니까?",

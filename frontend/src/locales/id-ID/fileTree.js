@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Apakah Anda yakin ingin memindahkan {kind} \"{name}\" yang dipilih ke recycle bin?",
   "deleteConfirmItemHard": "Apakah Anda yakin ingin menghapus permanen {kind} \"{name}\" yang dipilih?",
   "folderSoftDeleteNote": "Semua file di dalam folder juga akan dipindahkan ke recycle bin.",
+  "linkedTasksNote": " Tugas terbuka yang terkait: {count}. Tautan file di tugas tersebut tidak berfungsi sampai Anda memulihkannya dari Recycle Bin.",
   "irreversibleNote": "Tindakan ini tidak dapat dibatalkan.",
   "systemTrashNote": " File di disk akan dipindahkan ke Trash sistem Anda (Recycle Bin di Windows), tempat Anda masih dapat memulihkannya.",
   "deleteConfirmBatchSoft": "Apakah Anda yakin ingin memindahkan {count} item yang dipilih ke recycle bin?",

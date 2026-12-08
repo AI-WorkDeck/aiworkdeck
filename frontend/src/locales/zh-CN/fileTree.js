@@ -35,6 +35,7 @@ export default {
   deleteConfirmItemSoft: '确定要将选中的 {kind} "{name}" 移入回收站吗？',
   deleteConfirmItemHard: '确定要将选中的 {kind} "{name}" 彻底删除吗？',
   folderSoftDeleteNote: '文件夹内的所有文件也会被移入回收站。',
+  linkedTasksNote: '有 {count} 个未完成事项关联了它，删除后这些事项里的文件链接会失效，从回收站还原即可恢复。',
   irreversibleNote: '此操作无法撤销。',
   systemTrashNote: '磁盘上的文件将移到系统废纸篓（Windows 为回收站），需要时可从那里找回。',
   deleteConfirmBatchSoft: '确定要将选中的 {count} 项移入回收站吗？',

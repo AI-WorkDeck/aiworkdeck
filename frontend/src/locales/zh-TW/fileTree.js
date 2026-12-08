@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "確定要將選中的 {kind} \"{name}\" 移入資源回收筒嗎？",
   "deleteConfirmItemHard": "確定要將選中的 {kind} \"{name}\" 徹底刪除嗎？",
   "folderSoftDeleteNote": "資料夾內的所有檔案也會被移入資源回收筒。",
+  "linkedTasksNote": "有 {count} 個未完成事項關聯了它，刪除後這些事項裡的檔案連結會失效，從資源回收筒還原即可恢復。",
   "irreversibleNote": "此操作無法撤銷。",
   "systemTrashNote": "磁碟上的檔案將移到系統廢紙簍（Windows 為資源回收筒），需要時可從那裡找回。",
   "deleteConfirmBatchSoft": "確定要將選中的 {count} 項移入資源回收筒嗎？",

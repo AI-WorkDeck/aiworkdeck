@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Möchten Sie den ausgewählten {kind} „{name}\" wirklich in den Papierkorb verschieben?",
   "deleteConfirmItemHard": "Möchten Sie den ausgewählten {kind} „{name}\" wirklich endgültig löschen?",
   "folderSoftDeleteNote": "Alle Dateien im Ordner werden ebenfalls in den Papierkorb verschoben.",
+  "linkedTasksNote": " Verknüpfte offene Aufgaben: {count}. Deren Dateilink funktioniert erst wieder, wenn Sie die Datei aus dem Papierkorb wiederherstellen.",
   "irreversibleNote": "Diese Aktion kann nicht rückgängig gemacht werden.",
   "systemTrashNote": " Die Dateien auf der Festplatte werden in den System-Papierkorb verschoben (unter Windows: Papierkorb), wo Sie sie noch wiederherstellen können.",
   "deleteConfirmBatchSoft": "Möchten Sie die ausgewählten {count} Elemente wirklich in den Papierkorb verschieben?",

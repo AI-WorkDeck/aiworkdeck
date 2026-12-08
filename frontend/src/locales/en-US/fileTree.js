@@ -35,6 +35,7 @@ export default {
   deleteConfirmItemSoft: 'Are you sure you want to move the selected {kind} "{name}" to the recycle bin?',
   deleteConfirmItemHard: 'Are you sure you want to permanently delete the selected {kind} "{name}"?',
   folderSoftDeleteNote: 'All files inside the folder will also be moved to the recycle bin.',
+  linkedTasksNote: ' Linked open tasks: {count}. Their file link stops working until you restore it from the Recycle Bin.',
   irreversibleNote: 'This action cannot be undone.',
   systemTrashNote: ' The files on disk will be moved to your system Trash (Recycle Bin on Windows), where you can still recover them.',
   deleteConfirmBatchSoft: 'Are you sure you want to move the selected {count} items to the recycle bin?',

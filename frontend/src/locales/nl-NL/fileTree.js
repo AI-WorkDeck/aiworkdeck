@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Weet u zeker dat u de geselecteerde {kind} \"{name}\" naar de prullenbak wilt verplaatsen?",
   "deleteConfirmItemHard": "Weet u zeker dat u de geselecteerde {kind} \"{name}\" definitief wilt verwijderen?",
   "folderSoftDeleteNote": "Alle bestanden in de map worden ook naar de prullenbak verplaatst.",
+  "linkedTasksNote": " Gekoppelde open taken: {count}. Hun bestandskoppeling werkt pas weer als u het bestand uit de prullenbak terugzet.",
   "irreversibleNote": "Deze actie kan niet ongedaan worden gemaakt.",
   "systemTrashNote": " De bestanden op schijf worden verplaatst naar de Prullenbak van uw systeem (Recycle Bin op Windows), waar u ze nog kunt herstellen.",
   "deleteConfirmBatchSoft": "Weet u zeker dat u de {count} geselecteerde items naar de prullenbak wilt verplaatsen?",

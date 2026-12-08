@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "¿Está seguro de que desea mover {kind} seleccionado \"{name}\" a la papelera de reciclaje?",
   "deleteConfirmItemHard": "¿Está seguro de que desea eliminar permanentemente {kind} seleccionado \"{name}\"?",
   "folderSoftDeleteNote": "Todos los archivos de la carpeta también se moverán a la papelera de reciclaje.",
+  "linkedTasksNote": " Tareas abiertas vinculadas: {count}. Su enlace al archivo dejará de funcionar hasta que lo restaure desde la papelera de reciclaje.",
   "irreversibleNote": "Esta acción no se puede deshacer.",
   "systemTrashNote": " Los archivos del disco se moverán a la Papelera de su sistema (Papelera de reciclaje en Windows), donde aún podrá recuperarlos.",
   "deleteConfirmBatchSoft": "¿Está seguro de que desea mover los {count} elementos seleccionados a la papelera de reciclaje?",

@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Voulez-vous vraiment déplacer le {kind} sélectionné « {name} » vers la corbeille ?",
   "deleteConfirmItemHard": "Voulez-vous vraiment supprimer définitivement le {kind} sélectionné « {name} » ?",
   "folderSoftDeleteNote": "Tous les fichiers du dossier seront également déplacés vers la corbeille.",
+  "linkedTasksNote": " Tâches ouvertes liées : {count}. Leur lien vers le fichier ne fonctionnera plus tant que vous ne l’aurez pas restauré depuis la corbeille.",
   "irreversibleNote": "Cette action ne peut pas être annulée.",
   "systemTrashNote": " Les fichiers sur disque seront déplacés vers la corbeille de votre système (Recycle Bin sous Windows), où vous pourrez toujours les récupérer.",
   "deleteConfirmBatchSoft": "Voulez-vous vraiment déplacer les {count} éléments sélectionnés vers la corbeille ?",

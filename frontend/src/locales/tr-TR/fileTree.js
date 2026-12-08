@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Seçilen {kind} \"{name}\" öğesini geri dönüşüm kutusuna taşımak istediğinizden emin misiniz?",
   "deleteConfirmItemHard": "Seçilen {kind} \"{name}\" öğesini kalıcı olarak silmek istediğinizden emin misiniz?",
   "folderSoftDeleteNote": "Klasörün içindeki tüm dosyalar da geri dönüşüm kutusuna taşınacaktır.",
+  "linkedTasksNote": " Bağlı açık görevler: {count}. Geri Dönüşüm Kutusu’ndan geri yükleyene kadar bu görevlerdeki dosya bağlantısı çalışmaz.",
   "irreversibleNote": "Bu işlem geri alınamaz.",
   "systemTrashNote": " Diskteki dosyalar sistem çöp kutunuza (Windows'ta Geri Dönüşüm Kutusu) taşınacak; böylece yine de kurtarabilirsiniz.",
   "deleteConfirmBatchSoft": "Seçilen {count} öğeyi geri dönüşüm kutusuna taşımak istediğinizden emin misiniz?",

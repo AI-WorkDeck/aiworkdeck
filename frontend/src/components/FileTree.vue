@@ -2111,6 +2111,7 @@ export default {
       if (this.deleteIsBatch) {
         content = this.$t(isHard ? 'fileTree.deleteConfirmBatchHard' : 'fileTree.deleteConfirmBatchSoft', { count: this.deleteBatchIds.length })
         if (isHard) content += this.$t(this.trashesToSystem ? 'fileTree.systemTrashNote' : 'fileTree.irreversibleNote')
+        else content += this.linkedTasksNote(this.deleteBatchIds)
       } else if (this.deleteTargetItem) {
         const item = this.deleteTargetItem
         content = this.$t(isHard ? 'fileTree.deleteConfirmItemHard' : 'fileTree.deleteConfirmItemSoft', {
@@ -2118,6 +2119,7 @@ export default {
           name: item.name
         })
         if (item.isFolder && !isHard) content += this.$t('fileTree.folderSoftDeleteNote')
+        if (!isHard) content += this.linkedTasksNote([item.id])
         if (isHard) content += this.$t(this.trashesToSystem ? 'fileTree.systemTrashNote' : 'fileTree.irreversibleNote')
       }
 
@@ -4290,6 +4292,16 @@ export default {
     },
 
     // 这份文件的未完成事项数（右键「查看事项 (N)」）
+    // 移入回收站前提醒：有未完成事项挂着这些文件（文件夹连子孙算）时，事项里的文件链接会失效，
+    // 直到从回收站还原（巡检 1205-0630）。按事项去重计数
+    linkedTasksNote(ids) {
+      const entry = taskStore.byProject[String(this.projectId)]
+      const list = (entry && entry.list) || []
+      if (!list.length || !ids || !ids.length) return ''
+      const files = new Set(collectSubtreeIds(ids, this.allFiles).map(String))
+      const count = list.filter(t => t && !isDone(t) && taskFileIds(t).some(id => files.has(String(id)))).length
+      return count ? this.$t('fileTree.linkedTasksNote', { count }) : ''
+    },
     openTaskCount(fileId) {
       const hit = this.fileDueIndex[fileId]
       return hit ? hit.count : 0

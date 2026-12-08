@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Bạn có chắc muốn chuyển {kind} \"{name}\" đã chọn vào thùng rác không?",
   "deleteConfirmItemHard": "Bạn có chắc muốn xóa vĩnh viễn {kind} \"{name}\" đã chọn không?",
   "folderSoftDeleteNote": "Tất cả tệp bên trong thư mục cũng sẽ được chuyển vào thùng rác.",
+  "linkedTasksNote": " Công việc chưa xong có liên kết: {count}. Liên kết tệp trong các công việc đó sẽ không hoạt động cho đến khi bạn khôi phục từ Thùng rác.",
   "irreversibleNote": "Hành động này không thể hoàn tác.",
   "systemTrashNote": " Các tệp trên đĩa sẽ được chuyển vào Thùng rác của hệ thống (Recycle Bin trên Windows), nơi bạn vẫn có thể khôi phục chúng.",
   "deleteConfirmBatchSoft": "Bạn có chắc muốn chuyển {count} mục đã chọn vào thùng rác không?",

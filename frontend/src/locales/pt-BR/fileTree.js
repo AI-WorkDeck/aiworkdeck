@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Tem certeza de que deseja mover a {kind} selecionada \"{name}\" para a lixeira?",
   "deleteConfirmItemHard": "Tem certeza de que deseja excluir permanentemente a {kind} selecionada \"{name}\"?",
   "folderSoftDeleteNote": "Todos os arquivos dentro da pasta também serão movidos para a lixeira.",
+  "linkedTasksNote": " Tarefas abertas vinculadas: {count}. O link do arquivo nelas deixará de funcionar até você restaurá-lo da Lixeira.",
   "irreversibleNote": "Esta ação não pode ser desfeita.",
   "systemTrashNote": " Os arquivos no disco serão movidos para a Lixeira do seu sistema (Recycle Bin no Windows), onde ainda poderão ser recuperados.",
   "deleteConfirmBatchSoft": "Tem certeza de que deseja mover os {count} itens selecionados para a lixeira?",

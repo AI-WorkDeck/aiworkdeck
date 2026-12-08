@@ -32,6 +32,7 @@ export default {
   "deleteConfirmItemSoft": "Vuoi davvero spostare nel Cestino {kind} selezionato \"{name}\"?",
   "deleteConfirmItemHard": "Vuoi davvero eliminare definitivamente {kind} selezionato \"{name}\"?",
   "folderSoftDeleteNote": "Tutti i file all'interno della cartella verranno spostati nel Cestino.",
+  "linkedTasksNote": " Attività aperte collegate: {count}. Il loro collegamento al file non funzionerà finché non lo ripristini dal Cestino.",
   "irreversibleNote": "Questa azione non può essere annullata.",
   "systemTrashNote": " I file su disco verranno spostati nel Cestino di sistema (Cestino su Windows), dove potrai comunque recuperarli.",
   "deleteConfirmBatchSoft": "Vuoi davvero spostare nel Cestino i {count} elementi selezionati?",
