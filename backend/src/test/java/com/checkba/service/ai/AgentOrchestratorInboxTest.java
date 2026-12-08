@@ -831,6 +831,22 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(1)).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** QA N23 (dev-board#2125): a Charts conversation interrupted by a restart must not be restored into the main pane. */
+    @Test
+    void scopedConversationIsNotOfferedToTheWorkbenchAfterRestart() {
+        durableRunStates();
+        var item = inbox.submit(request("Draw the fact timeline", "restart", "steer"), 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("Applied once", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("write_clause", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertEquals(1, orchestrator.pendingRestarts(7L).size(), "an unscoped chat is offered");
+        when(messageService.conversationScopeOf(CONV)).thenReturn("litigation-visual");
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty(), "the Charts panel restores its own conversation");
+    }
+
     @Test
     void preparedExitKeepsNewInputPendingUntilAbort() {
         durableRunStates();
