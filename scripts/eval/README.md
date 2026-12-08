@@ -301,3 +301,4 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
 - 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。
 - 2026-12-08：新增「已知模型限制」一节，记录 mt2 × Haiku（#2049 关闭的依据）。句集与判分不变。
+- 2026-12-08：新增 `harness_gap` 状态（`harness-gap.mjs`）：句子 `mustUse` 的工具回了「Tool not found」= 环境没把工具下发给模型（clientCapability / skill / 插件没配好）。这类运行不算通过也不算模型失败（不进通过率与门禁），报告顶部横幅 + GATE 行写 HARNESS GAP，进程退出码 1（`--rescore` 同样）。起因：charts-lang-en 首跑 clientCapability=none，litigation_* 未下发，两侧 0/3 看起来像模型结果。新增句子字段 `clientCapability`、`skillIds`，`seed.skills`。

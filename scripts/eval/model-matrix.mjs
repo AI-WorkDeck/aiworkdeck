@@ -6,6 +6,7 @@
 // 用法与设计见 scripts/eval/README.md。密钥只从环境变量读取（openrouter 路由：OPENROUTER_API_KEY，传给子进程环境；
 // bailian 路由：DASHSCOPE_API_KEY，只留在本进程的本机转发口里），从不打印、落盘。
 
+import { requiredToolsNotOffered } from './harness-gap.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -831,11 +832,17 @@ async function runOne(inst, sentence, runIdx, opts) {
     }
     rec.checks = await judge(sentence, rec, ctx)
     rec.pass = rec.checks.pass
+    markHarnessGap(sentence, rec)
   } catch (e) {
     Object.assign(rec, { status: 'harness_error', error: String(e.message).slice(0, 400), tools: rec.tools || [], pass: false, checks: { pass: false } })
   }
   rec.wallMs = Date.now() - t0
   return rec
+}
+// 必用工具回了「Tool not found」= 环境没把它下发给模型（宿主能力/skill/插件没配好）：不算通过也不算模型失败，整次运行报错
+function markHarnessGap(sentence, rec) {
+  const gap = requiredToolsNotOffered(sentence, rec.finalText)
+  if (gap.length) Object.assign(rec, { status: 'harness_gap', pass: false, error: `HARNESS GAP: required tool(s) never offered to the model: ${gap.join(', ')} (Tool not found). Fix the sentence setup (clientCapability / skillIds / seed.skills / installPlugins); this is not a model result.` })
 }
 // 相邻两轮哈希不同的次数（第 1 轮没有「上一轮」，不计）；日志里没有哈希（旧 ref）时返回 null
 function countChanges(hashes) {
@@ -853,7 +860,7 @@ const isInfraFailure = rec => !UNREACHABLE_RE.test(rec.error || '') && (rec.stat
 // 供应商/基础设施故障（限流、额度、空流、403 地域）：不是模型行为，不进通过率分母，不进门禁判定与回退清单，在报告里单列。
 // status=error 只在错误信息明确是供应商 429/额度/5xx 时才算（后端自己的错误仍记为失败）。
 const INFRA_ERR_RE = /\b429\b|AI_QUOTA_EXHAUSTED|rate.?limit|quota|Provider returned error|overloaded|\b50[0-4]\b/i
-const isInfraRun = rec => rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
+const isInfraRun = rec => rec.status === 'harness_gap' || rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
 const validRuns = rs => rs.filter(r => r.status !== 'SKIPPED' && !isInfraRun(r))
 // 「四处看看」：第一个工具是列清单/目录类工具，且不在句子声明的 firstToolAnyOf 里（没声明 firstToolAnyOf 的句子不计）
 const LOOK_AROUND_RE = /^(list_[a-z_]+|doc_list_project_files|search_project_files|search_across_projects|search_project_summaries|task_list|meeting_list[a-z_]*|tmeet_list_meetings|memory_list|get_law_list)$/
@@ -878,6 +885,8 @@ function buildReport(meta, results, sentences) {
   const L = []
   const models = meta.models
   const total = results.filter(r => r.status !== 'SKIPPED')
+  const gaps = results.filter(r => r.status === 'harness_gap')
+  if (gaps.length) L.push(`> **HARNESS GAP — this run did not test the models.** ${gaps.length} run(s): ${[...new Set(gaps.map(r => `${r.sentence} (${r.side})`))].join(', ')}. ${gaps[0].error}`, '')
   L.push(`# 模型矩阵报告 ${meta.timestamp}`, '',
     `- before: \`${meta.before.ref}\` (${meta.before.sha.slice(0, 10)})`, `- after: \`${meta.after.ref}\` (${meta.after.sha.slice(0, 10)})`,
     `- profile: ${meta.profile}（${PROFILES[meta.profile].lang}）/ tier: ${meta.tier}；模型: ${models.join(', ')}；每句 ${meta.runs} 次；并发实例 ${meta.concurrency}`,
@@ -1002,7 +1011,8 @@ function buildGateSection(meta, results, sentences, validOnly = true) {
   if (meta.runs < GATE_REGRESSION_RUNS) L.push(`本次 --runs ${meta.runs} < ${GATE_REGRESSION_RUNS}，回退清单不适用。`)
   else if (!regressions.length) L.push('无。')
   else for (const r of regressions) L.push('- ' + r)
-  L.push('', `**GATE: ${verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
+  const gapRuns = results.filter(r => r.status === 'harness_gap').length
+  L.push('', `**GATE: ${gapRuns ? 'HARNESS GAP (not evaluated: ' + gapRuns + ' run(s) never got their required tools)' : verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
   return L
 }
 
@@ -1086,11 +1096,13 @@ async function rescore(o) {
     rec.lookAround = isLookAround(rec.firstTool, sent.expect.firstToolAnyOf)
     rec.checks = await judge(sent, rec, null, old.checks || {})
     rec.pass = rec.checks.pass
+    markHarnessGap(sent, rec)
     out.push(rec)
     const infra = isInfraRun(rec)
     if (!!old.pass !== !!rec.pass || infra) flips.push({ key: `${old.side}/${old.model}/${old.sentence}/run${old.run}`, before: old.pass, after: rec.pass, infra, status: old.status, oldChecks: old.checks, newChecks: rec.checks, tools: rec.tools })
   }
   fs.writeFileSync(path.join(dir, 'results-rescored.json'), JSON.stringify({ meta, results: out }, null, 2))
+  if (out.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型（见 report-rescored.md 顶部）'); process.exitCode = 1 }
   fs.writeFileSync(path.join(dir, 'report-rescored.md'), buildReport(meta, out, sentences))
   const oldGate = buildGateSection(meta, results, sentences, false).find(l => l.startsWith('**GATE'))
   const newGate = buildGateSection(meta, out, sentences, true).find(l => l.startsWith('**GATE'))
@@ -1200,6 +1212,7 @@ async function main() {
     const meta = { timestamp, before: { ref: o.before, sha: byRef[o.before].sha }, after: { ref: o.after, sha: byRef[o.after].sha }, models: o.models, profile: o.profile, tier: o.tier, route: o.route, ...(proxy ? { bailianUpstream: proxy.stats } : {}), sentenceCount: sentences.length, runs: o.runs, concurrency: o.concurrency, wallMs: Date.now() - T0, setupMs, runMs, apiOnly: o.apiOnly }
     fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, results }, null, 2))
     fs.writeFileSync(path.join(outDir, 'report.md'), buildReport(meta, results, sentences))
+    if (results.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型，本次结果不代表模型表现（见 report.md 顶部）'); process.exitCode = 1 }
     log(`完成：总 ${(meta.wallMs / 1000).toFixed(0)}s（准备 ${(setupMs / 1000).toFixed(0)}s，跑题 ${(runMs / 1000).toFixed(0)}s）。报告 ${path.join(outDir, 'report.md')}`)
   } finally {
     scrubSecret(outDir)
