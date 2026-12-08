@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://www.aiworkdeck.com/en">
+  <a href="https://workdeck.ai/en">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/banner-en-dark.webp">
       <img src=".github/assets/readme/banner-en-light.webp" alt="AI WorkDeck — The IDE for lawyers. Clear the clutter. Get back to the law." width="100%">
@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-download-en-dark.png"><img src=".github/assets/readme/btn-download-en-light.png" alt="Download for desktop" height="44"></picture></a>&nbsp;
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/stargazers"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-star-en-dark.png"><img src=".github/assets/readme/btn-star-en-light.png" alt="Star on GitHub" height="44"></picture></a>&nbsp;
-  <a href="https://www.aiworkdeck.com/web?lang=en"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-try-en-dark.png"><img src=".github/assets/readme/btn-try-en-light.png" alt="Try it in your browser" height="44"></picture></a>
+  <a href="https://workdeck.ai/web?lang=en"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/btn-try-en-dark.png"><img src=".github/assets/readme/btn-try-en-light.png" alt="Try it in your browser" height="44"></picture></a>
 </p>
 
 <p align="center">
@@ -24,11 +24,11 @@
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml"><img src="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="legal/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="AGPL-3.0-or-later"></a>
   <br>
-  <sub>Free community edition · Windows / macOS · <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></sub>
+  <sub>Free community edition · Windows / macOS · <a href="#try-it">Local demo: no account, no model key</a> · <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></sub>
 </p>
 
 <p align="center">
-  <a href="https://www.aiworkdeck.com/api/video?id=promo-en"><img src=".github/assets/readme/hero-en.webp" alt="The real AI WorkDeck interface: case files on the left, a draft complaint in the middle, the AI assistant on the right. Click to watch the 2-minute film." width="100%"></a>
+  <a href="https://workdeck.ai/api/video?id=promo-en"><img src=".github/assets/readme/hero-en.webp" alt="The real AI WorkDeck interface: case files on the left, a draft complaint in the middle, the AI assistant on the right. Click to watch the 2-minute film." width="100%"></a>
   <br><sub>▶ Click the screenshot to watch the 2-minute film. Real interface; the matter is fictional.</sub>
 </p>
 
@@ -64,7 +64,7 @@ Just a quick question? Switch to chat mode. For the longer argument, read [our t
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/readme/feature-market.webp" alt="The in-app marketplace listing Skills, plugins and MCP servers">
-      <p><strong>Extended by Skills, plugins and field capture.</strong> Install sandboxed Web panes, Java tools and Skills in one click — or pair the iOS companion to file site photos and recordings by date. Paid listings earn authors 70% of the sale as Credits (<a href="https://www.aiworkdeck.com/en/legal/terms#marketplace">Terms of Service, section 6</a>).</p>
+      <p><strong>Extended by Skills, plugins and field capture.</strong> Install sandboxed Web panes, Java tools and Skills in one click — or pair the iOS companion to file site photos and recordings by date. Paid listings earn authors 70% of the sale as Credits (<a href="https://workdeck.ai/en/legal/terms#marketplace">Terms of Service, section 6</a>).</p>
     </td>
   </tr>
 </table>
@@ -92,14 +92,14 @@ Cursor, Codex, and stdio-only clients (Claude Desktop via the bundled zero-depen
 
 ## Video tutorials
 
-Two minutes, one task — 19 short episodes on the [website](https://www.aiworkdeck.com/en/videos). Tutorials are in Chinese for now.
+Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai/en/videos). Tutorials are in Chinese for now.
 
 <table>
   <tr>
-    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/en/videos"><img src=".github/assets/readme/tutorial-ep-start-02.webp" alt="Tutorial: With so many AI chat apps, why a workspace?"></a><br><sub>Why a workspace?</sub></td>
-    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/en/videos"><img src=".github/assets/readme/tutorial-ep-lit-04.webp" alt="Tutorial: Linking evidence into the complaint"></a><br><sub>Linking evidence into the complaint</sub></td>
-    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/en/videos"><img src=".github/assets/readme/tutorial-ep-lit-09.webp" alt="Tutorial: Hiding party details before the AI edits a pleading"></a><br><sub>Hiding party details before the AI edits</sub></td>
-    <td width="25%" valign="top"><a href="https://www.aiworkdeck.com/en/videos"><img src=".github/assets/readme/tutorial-ep-team-01.webp" alt="Tutorial: Who on the team is busy? See it at a glance"></a><br><sub>Who on the team is busy?</sub></td>
+    <td width="25%" valign="top"><a href="https://workdeck.ai/en/videos"><img src=".github/assets/readme/tutorial-ep-start-02.webp" alt="Tutorial: With so many AI chat apps, why a workspace?"></a><br><sub>Why a workspace?</sub></td>
+    <td width="25%" valign="top"><a href="https://workdeck.ai/en/videos"><img src=".github/assets/readme/tutorial-ep-lit-04.webp" alt="Tutorial: Linking evidence into the complaint"></a><br><sub>Linking evidence into the complaint</sub></td>
+    <td width="25%" valign="top"><a href="https://workdeck.ai/en/videos"><img src=".github/assets/readme/tutorial-ep-lit-09.webp" alt="Tutorial: Hiding party details before the AI edits a pleading"></a><br><sub>Hiding party details before the AI edits</sub></td>
+    <td width="25%" valign="top"><a href="https://workdeck.ai/en/videos"><img src=".github/assets/readme/tutorial-ep-team-01.webp" alt="Tutorial: Who on the team is busy? See it at a glance"></a><br><sub>Who on the team is busy?</sub></td>
   </tr>
 </table>
 
@@ -119,7 +119,7 @@ docker compose -f demo/compose.yml up --build
 
 No Docker? `./demo/run.sh` runs the same demo with JDK 21, Maven and Node 20+.
 
-- **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://www.aiworkdeck.com/web?lang=en) · [website](https://www.aiworkdeck.com/en).
+- **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://workdeck.ai/web?lang=en) · [website](https://workdeck.ai/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.
 - **Read the engineering notes:** [Running LibreOffice WASM in Electron & Character-Level LLM Redlines](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md).
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md).
@@ -143,7 +143,7 @@ The repository contains the desktop app, workbench, agent backend, document-edit
 
 <a id="contributing"></a>
 
-**Contribute.** A small reproducible case is especially valuable: a document that loses formatting, a source link that no longer resolves, an edit that fails to round-trip, or an unclear setup step. Use synthetic or redacted materials, and discuss large changes in an [issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) first. Read the [contribution guide](.github/CONTRIBUTING.md). Code contributions require a one-time [CLA](legal/CLA.md); contributors retain copyright and grant the steward dual-licensing rights. Substantial API changes use the [RFC process](GOVERNANCE.md#rfc-process); the [governance model](GOVERNANCE.md), [maintainers](MAINTAINERS.md), and [contributor directory](https://www.aiworkdeck.com/en/contributors) are public; merged code contributors and published marketplace authors are named there. Plugin and Skill authors can publish through the marketplace ([China](https://www.aiworkdeck.com/zh/plugins) · [International](https://www.workdeck.ai/en/plugins)) under the [marketplace terms](legal/MARKETPLACE-TERMS.md); funded tasks follow the [bounty policy](BOUNTIES.md), with availability and amounts set per issue.
+**Contribute.** A small reproducible case is especially valuable: a document that loses formatting, a source link that no longer resolves, an edit that fails to round-trip, or an unclear setup step. Use synthetic or redacted materials, and discuss large changes in an [issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) first. Read the [contribution guide](.github/CONTRIBUTING.md). Code contributions require a one-time [CLA](legal/CLA.md); contributors retain copyright and grant the steward dual-licensing rights. Substantial API changes use the [RFC process](GOVERNANCE.md#rfc-process); the [governance model](GOVERNANCE.md), [maintainers](MAINTAINERS.md), and [contributor directory](https://workdeck.ai/en/contributors) are public; merged code contributors and published marketplace authors are named there. Plugin and Skill authors can publish through the marketplace ([China](https://workdeck.ai/zh/plugins) · [International](https://www.workdeck.ai/en/plugins)) under the [marketplace terms](legal/MARKETPLACE-TERMS.md); funded tasks follow the [bounty policy](BOUNTIES.md), with availability and amounts set per issue.
 
 <a id="roadmap"></a>
 

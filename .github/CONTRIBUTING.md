@@ -45,7 +45,7 @@ For substantial changes (new subsystems, public API or plugin-SDK contract chang
 
 ## Public attribution
 
-When your pull request is merged into the main repository, your GitHub username and public contribution count appear in the [contributor directory](https://www.aiworkdeck.com/en/contributors). The directory also credits authors of published Skills and approved plugins through their public marketplace display names and author profiles. No separate application is needed. To correct an attribution, open an issue or contact the maintainers.
+When your pull request is merged into the main repository, your GitHub username and public contribution count appear in the [contributor directory](https://workdeck.ai/en/contributors). The directory also credits authors of published Skills and approved plugins through their public marketplace display names and author profiles. No separate application is needed. To correct an attribution, open an issue or contact the maintainers.
 
 ## Provenance and license notices
 
