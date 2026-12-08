@@ -9,6 +9,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -129,6 +130,10 @@ public class LawFirmMatterIntake {
 
     @Column(length = 40)
     private String cloudWorkflowStatus;
+
+    /** 收案时传入的法域（如 CN、US、US-NY），只用于选利冲「法规依据」的口径，不落库（dev-board#2016）。 */
+    @Transient
+    private String jurisdiction;
 
     private Instant submittedAt;
     private Instant clearedAt;

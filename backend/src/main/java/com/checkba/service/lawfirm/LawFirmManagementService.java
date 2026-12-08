@@ -2298,6 +2298,7 @@ public class LawFirmManagementService {
                 .contingencyRateBps(contingencyBps != null ? contingencyBps : 0)
                 .ethicalWallApplied(Boolean.TRUE.equals(boolVal(params.get("ethicalWallApplied"))))
                 .clientWaiverUploaded(Boolean.TRUE.equals(boolVal(params.get("clientWaiverUploaded"))))
+                .jurisdiction(string(params, "jurisdiction", null))
                 .build();
     }
 
