@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "เอกสารไม่มีชื่อ",
     "untitledMarkdown": "Markdown ไม่มีชื่อ",
     "closeCanvas": "ซ่อนแคนวาส",
+    "showCanvas": "แสดงแคนวาส",
     "expandSidebar": "ขยายแถบข้าง",
     "collapseSidebar": "ยุบแถบข้าง",
     "newChat": "แชทใหม่",

@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Adsız belge",
     "untitledMarkdown": "Adsız Markdown",
     "closeCanvas": "Tuvali gizle",
+    "showCanvas": "Tuvali göster",
     "expandSidebar": "Kenar çubuğunu genişlet",
     "collapseSidebar": "Kenar çubuğunu daralt",
     "newChat": "Yeni sohbet",

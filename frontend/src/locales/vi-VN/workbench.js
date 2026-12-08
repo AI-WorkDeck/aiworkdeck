@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Tài liệu không có tiêu đề",
     "untitledMarkdown": "Markdown không có tiêu đề",
     "closeCanvas": "Ẩn khung vẽ",
+    "showCanvas": "Hiện khung vẽ",
     "expandSidebar": "Mở rộng thanh bên",
     "collapseSidebar": "Thu gọn thanh bên",
     "newChat": "Trò chuyện mới",

@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Dokumen tanpa tajuk",
     "untitledMarkdown": "Markdown tanpa tajuk",
     "closeCanvas": "Sembunyikan kanvas",
+    "showCanvas": "Tunjukkan kanvas",
     "expandSidebar": "Kembangkan bar sisi",
     "collapseSidebar": "Tutup bar sisi",
     "newChat": "Sembang baharu",

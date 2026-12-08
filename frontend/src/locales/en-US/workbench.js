@@ -453,6 +453,7 @@ export default {
     untitledDocument: 'Untitled document',
     untitledMarkdown: 'Untitled Markdown',
     closeCanvas: 'Hide canvas',
+    showCanvas: 'Show canvas',
     expandSidebar: 'Expand sidebar',
     collapseSidebar: 'Collapse sidebar',
     newChat: 'New chat',
