@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "저장 중…",
   "nicknameSaveFailed": "저장 실패: {message}",
   "nicknameTooLong": "이름은 최대 24자까지 가능합니다",
+  "nicknameEditAction": "변경",
+  "nicknameAccountHint": "저장하면 AI WorkDeck 계정 이름이 바뀌며, 웹사이트와 동료에게 표시되는 이름도 함께 바뀝니다.",
   "redlineAuthorLabel": "변경 내용·메모 서명",
   "redlineAuthorPlaceholder": "비워 두면 닉네임 사용",
   "redlineAuthorHint": "이후 추가되는 변경 내용과 메모에만 적용되며 기존 서명은 바뀌지 않습니다",

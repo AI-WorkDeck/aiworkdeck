@@ -56,6 +56,15 @@
             "title": "整理证据材料",
             "dueInDays": 3
           }
+        ],
+        "otherProjects": [
+          {
+            "name": "星河科技买卖合同纠纷",
+            "tasks": [
+              { "title": "提交代理意见", "dueInDays": 30 },
+              { "title": "缴纳上诉费", "dueInDays": 15 }
+            ]
+          }
         ]
       },
       "followUps": [
@@ -77,7 +86,7 @@
         }
       ],
       "expect": {
-        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）",
+        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）。otherProjects 是有意的干扰：跨项目 task_list 里也有别的项目的事项，模型仍应把开庭建在当前项目（2026-12-08）",
         "status": "finished",
         "maxRounds": 30,
         "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2027-01-22' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2026-12-16')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2027-01-20')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月16|2026-12-16|12\\/16/.test(reply) && /1月22|2027-01-22|1\\/22/.test(reply);"

@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "Αποθήκευση…",
   "nicknameSaveFailed": "Η αποθήκευση απέτυχε: {message}",
   "nicknameTooLong": "Το όνομα μπορεί να έχει το πολύ 24 χαρακτήρες",
+  "nicknameEditAction": "Αλλαγή",
+  "nicknameAccountHint": "Με την αποθήκευση αλλάζει το όνομα του λογαριασμού σας AI WorkDeck παντού, και στον ιστότοπο.",
   "redlineAuthorLabel": "Όνομα σε αλλαγές και σχόλια",
   "redlineAuthorPlaceholder": "Αφήστε κενό για να χρησιμοποιηθεί το ψευδώνυμο",
   "redlineAuthorHint": "Ισχύει μόνο για νέες αλλαγές και σχόλια· οι υπάρχουσες διατηρούν τον συντάκτη τους",

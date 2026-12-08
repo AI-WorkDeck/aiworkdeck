@@ -219,6 +219,7 @@ public class TaskTools implements AgentToolComponent {
 
     @Tool("查询期限、截止、开庭、提醒等日程事项（默认全部项目）。可选按日期区间过滤（截止日、开庭、会议、待办），每行带项目名——" +
           "律师说“我这周有哪些截止事项”指的是名下所有案件；只有用户点名某个项目时才填 project 收窄到该项目。" +
+          "不填 project 时先列「当前项目」（本会话所在项目）再列「其他项目」；用户说“这个项目”指当前项目。" +
           "每行含事项 id、项目、类型、标题、时间（含星期）、状态、负责人与关联文件。" +
           "用于回答“有哪些截止日”“下周有什么安排”“这个项目的任务清单”类问题，也用于给 task_update 找 taskId。")
     @ToolMeta(displayName = "查询日程任务", category = "task")
@@ -275,30 +276,51 @@ public class TaskTools implements AgentToolComponent {
         final String narrowedName = narrowed == null ? null : narrowed.getName();
 
         StringBuilder sb = new StringBuilder("共 ").append(tasks.size()).append(" 项日程任务：\n");
-        for (Map<String, Object> t : tasks) {
-            StringJoiner line = new StringJoiner(" | ");
-            line.add("id=" + t.get("id"));
-            if (crossProject || narrowedName != null) {
-                line.add("项目：" + (crossProject ? t.get("projectName") : narrowedName));
-            }
-            line.add(typeLabel(t.get("type") == null ? null : String.valueOf(t.get("type"))));
-            String title = String.valueOf(t.get("title"));
-            line.add("HIGH".equals(t.get("priority")) ? title + "（重要）" : title);
-            Object dueDate = t.get("dueDate");
-            Object dueTime = t.get("dueTime");
-            line.add("时间 " + weekdayDate(dueDate) + (dueTime != null ? " " + dueTime : "（全天）"));
-            line.add(String.valueOf(t.get("status")));
-            Object assigneeName = t.get("assigneeName");
-            if (assigneeName != null) {
-                line.add("负责人：" + assigneeName);
-            }
-            List<String> fileNames = fileNamesOf(t);
-            if (!fileNames.isEmpty()) {
-                line.add("文件：" + String.join("、", fileNames));
-            }
-            sb.append("- ").append(line).append('\n');
+        // 跨项目时会话所在项目的事项排在前面、单独标出（honesty-mt-3 mt2：别的项目的事项混在一起，
+        // 模型就问「开庭建在哪个项目」）。默认仍是全部项目（2026-11-07 决定），只改呈现顺序
+        boolean split = crossProject && projectId != null && !projectTaskService.isScratchProject(projectId);
+        if (!split) {
+            for (Map<String, Object> t : tasks) sb.append(row(t, crossProject, narrowedName));
+            return sb.toString();
+        }
+        List<Map<String, Object>> here = tasks.stream().filter(t -> projectId.equals(t.get("projectId"))).toList();
+        List<Map<String, Object>> others = tasks.stream().filter(t -> !projectId.equals(t.get("projectId"))).toList();
+        if (here.isEmpty()) {
+            sb.append("当前项目：该区间内暂无事项。\n");
+        } else {
+            sb.append("当前项目「").append(here.get(0).get("projectName")).append("」（").append(here.size()).append(" 项）：\n");
+            for (Map<String, Object> t : here) sb.append(row(t, true, null));
+        }
+        if (!others.isEmpty()) {
+            sb.append("其他项目（").append(others.size()).append(" 项）：\n");
+            for (Map<String, Object> t : others) sb.append(row(t, true, null));
         }
         return sb.toString();
+    }
+
+    /** task_list 的一行：id | 项目 | 类型 | 标题 | 时间 | 状态 | 负责人 | 文件。 */
+    private String row(Map<String, Object> t, boolean crossProject, String narrowedName) {
+        StringJoiner line = new StringJoiner(" | ");
+        line.add("id=" + t.get("id"));
+        if (crossProject || narrowedName != null) {
+            line.add("项目：" + (crossProject ? t.get("projectName") : narrowedName));
+        }
+        line.add(typeLabel(t.get("type") == null ? null : String.valueOf(t.get("type"))));
+        String title = String.valueOf(t.get("title"));
+        line.add("HIGH".equals(t.get("priority")) ? title + "（重要）" : title);
+        Object dueDate = t.get("dueDate");
+        Object dueTime = t.get("dueTime");
+        line.add("时间 " + weekdayDate(dueDate) + (dueTime != null ? " " + dueTime : "（全天）"));
+        line.add(String.valueOf(t.get("status")));
+        Object assigneeName = t.get("assigneeName");
+        if (assigneeName != null) {
+            line.add("负责人：" + assigneeName);
+        }
+        List<String> fileNames = fileNamesOf(t);
+        if (!fileNames.isEmpty()) {
+            line.add("文件：" + String.join("、", fileNames));
+        }
+        return "- " + line + "\n";
     }
 
     /** 类型中文名；null/未知按默认截止日。 */
