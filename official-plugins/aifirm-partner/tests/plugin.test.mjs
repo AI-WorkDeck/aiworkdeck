@@ -59,7 +59,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.7')
+  assert.equal(manifest.version, '1.0.8')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -99,8 +99,10 @@ test('the two lists are "Open points" and "For the lawyer to verify" (待商定�
 test('firm desk: no marketplace, pass or profile prompts, one count row, one primary step by state', () => {
   const js = read('web/matters.js')
   assert.match(js, /S\.firm = Boolean\(matRes && matRes\.desk === 'firm'\)/)
-  assert.match(js, /if \(S\.firm\) S\.tab = 'matters'/)
-  assert.match(js, /\$\('mp-tabs'\)\.hidden = Boolean\(S\.firm\)/)
+  // A firm desk keeps Matters, plus Framing calls when framing.js is loaded (#2069 B3b); the tab row hides with one tab.
+  assert.match(js, /if \(S\.firm && S\.tab !== 'framing'\) S\.tab = 'matters'/)
+  assert.match(js, /\]\.filter\(\(\[k\]\) => !S\.firm \|\| k === 'matters'\)/)
+  assert.match(js, /\$\('mp-tabs'\)\.hidden = tabs\.length < 2/)
   assert.match(js, /if \(!mp\.profileComplete && !S\.firm\)/)
   assert.match(js, /active && S\.billing\.expiresAt && !S\.firm/)
   assert.match(js, /profBtn\.hidden = !active \|\| Boolean\(S\.firm\)/)
@@ -136,4 +138,22 @@ test('desk review: summary states, suggestions under each item, decisions throug
   assert.equal(en['panel.m.changes.title'], 'Changes to agree · {n}')
   assert.equal(zh['panel.m.review.title'], '对话摘要')
   assert.equal(zh['panel.m.sugg.accept'], '接受')
+})
+
+test('framing calls (#2069 B3b): every fr.* key defined; a booked call goes on the chosen calendar once, as a MEETING, with a notice; no recording', () => {
+  const zh = load('zh-CN'), fr = read('web/framing.js')
+  const used = new Set([...fr.matchAll(/(?<![.\w])t\('([\w.]+)'/g), ...fr.matchAll(/(?<![.\w])t\([^()]*\? '(\w+)' : '(\w+)'\)/g)].flatMap((m) => m.slice(1)).filter((k) => k && !k.endsWith('.')))
+  for (const s of ['requested', 'scheduled', 'planned']) used.add('stage.' + s)
+  assert.deepEqual([...used].filter((k) => !('panel.m.fr.' + k in zh)), [])
+  assert.match(fr, /'calendar', 'create', \{ data: \{ projectId: F\.cal\.project, type: 'MEETING'/)
+  assert.match(fr, /const callKey = \(m\) => m\.id \+ '@' \+ m\.consult\.scheduledAt/)
+  assert.match(fr, /if \(F\.cal\.project && !rec\.task\)/, 'never twice, never before a project is chosen')
+  assert.match(fr, /notifications\.publish\(\{ eventKey: 'framing\/' \+ k/)
+  assert.doesNotMatch(fr, /'voice'/, 'recording needs the speech permission; not in this port')
+  assert.ok(!manifest.permissions.includes('speech'))
+  const html = read('web/index.html')
+  assert.ok(html.indexOf('framing.js') > 0 && html.indexOf('framing.js') < html.indexOf('matters.js'), 'framing.js loads before matters.js')
+  assert.match(html, /id="mp-framing"/)
+  assert.equal(manifest.contributes.connections[0].operations.svConfig.method, 'GET')
+  assert.match(read('web/matters.js'), /window\.AIF_FRAMING\.init\(/)
 })
