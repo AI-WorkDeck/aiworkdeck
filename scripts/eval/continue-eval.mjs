@@ -8,7 +8,7 @@
 // Nightly (model-matrix.yml, cn leg): OPENROUTER_API_KEY in env ->
 //   node scripts/eval/continue-eval.mjs --provider openrouter --model deepseek/deepseek-v4-flash
 // Pass: duplicate rate as the user sees it (after the app's seam trim, QA N11) < 10 %; the raw model rate is printed too.
-import { trimRestart, cutLine as seamCutLine } from '../../frontend/src/utils/continueSeam.js'
+import { trimRestart, cutTail as seamCutLine } from '../../frontend/src/utils/continueSeam.js'
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d }
 const OPENROUTER = arg('--provider', 'bailian') === 'openrouter'
 const MODEL = arg('--model', OPENROUTER ? 'deepseek/deepseek-v4-flash' : 'deepseek-v4.1-flash-1017')

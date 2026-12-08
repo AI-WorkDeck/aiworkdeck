@@ -5561,9 +5561,9 @@ public class AgentOrchestrator {
         boolean unclosed = open >= 0 && prefix.indexOf("</final>", open) < 0;
         String lead = tail.stripLeading();
         boolean opensFinal = lead.startsWith("<final>");
-        // QA N11：续写把断开的那一行另起编号整行重写时去掉重复部分（与前端 continueSeam.js 同一规则）
+        // QA N11/N20：续写把断开的那一行（或它所在的整条）重写时去掉重复部分（与前端 continueSeam.js 同一规则）
         String body = opensFinal ? lead.substring("<final>".length()) : tail;
-        String trimmed = ContinuationSeam.trimRestart(ContinuationSeam.cutLine(prefix), body);
+        String trimmed = ContinuationSeam.trimRestart(ContinuationSeam.cutTail(prefix), body);
         if (!trimmed.equals(body)) return prefix + (opensFinal && !unclosed ? "<final>" : "") + trimmed;
         if (unclosed && opensFinal) return prefix + lead.substring("<final>".length());
         return content;

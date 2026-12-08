@@ -183,3 +183,28 @@ test('QA N11: a continuation that re-writes the cut list item is trimmed at the 
     assert.equal(answer.seamCut, null, 'the seam check is done')
   } finally { h.dispose() }
 })
+
+test('QA N20: a continuation that restarts the whole item cut inside its explanation is trimmed (live bubble)', async () => {
+  const h = harness()
+  try {
+    const pending = h.s.sendMessage({ prompt: '列出 20 条买卖合同审查要点', projectId: 1 })
+    await flush(); await pending
+    const s0 = h.streams[0]
+    const cut = PART + '\n\n5. **质量标准与检验**\n   明确检验期限与异议方式。\n\n6. **付款方式与节点**\n   明确预付款比例与尾款条件，应设计成“先验收'
+    s0.push(sse('text_delta', JSON.stringify({ content: '<final>' + cut })))
+    s0.push(sse('error', 'Stream Error: SSE Connection Failed: 502')); s0.end(); await flush()
+    const answer = h.s.bubbles.value.at(-1)
+    const p = h.s.sendMessage({ prompt: 'continue', projectId: 1, continueBubble: answer })
+    await flush(); await p
+    const s1 = h.streams.at(-1)
+    s1.push(sse('bubble_start', '{}'))
+    for (const piece of ['<final>', '6', '. **付款方式', '与节点**\n', '   明确预付款比例与尾款条件，', '应设计成“先验收后付款”的流程。', '\n\n7. **违约责任**', '</final>']) {
+      s1.push(sse('text_delta', JSON.stringify({ content: piece })))
+    }
+    s1.push(sse('bubble_end', JSON.stringify({ status: 'finished' })))
+    s1.end(); await flush()
+    assert.equal(answer.content.split('付款方式与节点').length - 1, 1, answer.content)
+    assert.ok(answer.content.includes('应设计成“先验收后付款”的流程。\n\n7. **违约责任**'), answer.content)
+    assert.equal(answer.seamCut, null, 'the seam check is done')
+  } finally { h.dispose() }
+})

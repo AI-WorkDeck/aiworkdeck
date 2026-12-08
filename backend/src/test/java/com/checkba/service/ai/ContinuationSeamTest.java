@@ -37,4 +37,13 @@ class ContinuationSeamTest {
         String plain = "1. 明确上限。\n2. 设定严格的通知义务与时限";
         assertEquals(plain + " 主张…", AgentOrchestrator.joinContinuation(plain, plain + "\n2. 设定严格的通知义务与时限 主张…"));
     }
+
+    @Test
+    void theSavedRowDropsARestartedItemCutInsideItsExplanation() {
+        // QA N20 (k2-seam): the cut lands in the explanation line and the model restarts the whole item
+        String prefix = "<final>5. **质量标准与检验**\n   明确检验期限。\n\n6. **付款方式与节点**\n   明确预付款比例，应设计成“先验收";
+        assertEquals(prefix + "后付款”的流程。\n\n7. **违约责任**</final>",
+                AgentOrchestrator.joinContinuation(prefix, prefix
+                        + "<final>6. **付款方式与节点**\n   明确预付款比例，应设计成“先验收后付款”的流程。\n\n7. **违约责任**</final>"));
+    }
 }

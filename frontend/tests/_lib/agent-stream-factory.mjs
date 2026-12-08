@@ -20,7 +20,7 @@ import { isSameFileChange } from '../../src/utils/chatFileChange.js'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'
-import { cutLine, trimRestart } from '../../src/utils/continueSeam.js'
+import { cutTail, trimRestart } from '../../src/utils/continueSeam.js'
 import { newConversationId } from '../../src/utils/conversationId.js'
 import { createLegacyAskUserMarkup } from '../../src/composables/legacyAskUserMarkup.mjs'
 import { isUserQuestionAwaiting } from '../../src/composables/awaitingInput.mjs'
@@ -71,7 +71,7 @@ const DEPS = {
   isAccountRequired,
   isCreditsRequired,
   toUserMessage,
-  cutLine,
+  cutTail,
   trimRestart,
   bqtErrorCode,
   bqtErrorMessage,
