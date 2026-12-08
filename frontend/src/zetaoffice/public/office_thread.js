@@ -505,9 +505,22 @@ function invalidateParaIndex() {
   // 此窗口不可能插入人工编辑，补全令牌保留，接受时仍完整核对模型/位置/原文。
   if (!viewOnly) { completionSnapshot = null; reviewRevision++; retireParkedParaIndexes(); }
 }
+// AI 的最终文本守卫切隐藏修订再切回时故意不 refresh（常态路径，见 runAgentCommandInMarginView）。
+// 但稿子里有整段被删（删到段落标记）时，切回内联后那一段的段落对象读出来是空串，重新枚举拿到的
+// 也是同一个坏对象，要整份重排一次才好（AI 读一趟之后 [一段,删除段,末段] 变成 [一段,'',末段]；
+// dev-board#2126）。所以守卫只记一笔，等下一次真要在内联视图里建索引时再排一次——没人读内联就不排。
+let inlineReflowOwed = null; // the model whose inline paragraph objects need one refresh before enumeration
 function buildParaIndex() {
   retireRanges(paraIndex.ranges); // a different model's index is replaced without invalidateParaIndex
   paraIndex.ranges = null;
+  if (inlineReflowOwed) {
+    const owed = inlineReflowOwed === xModel;
+    inlineReflowOwed = null;
+    if (owed && revisionViewState().mode === 'all') {
+      withViewOnlyChange(function () { try { xModel.refresh(); } catch (e) {} });
+      retireParkedParaIndexes();
+    }
+  }
   const key = paraViewKey();
   const parked = parkedParaIndexes.get(key);
   if (parked) {
@@ -13633,6 +13646,7 @@ function runAgentCommandInMarginView(action, fn) {
   const restore = function () {
     if (before !== 'all' || model !== xModel) return;
     withViewOnlyChange(function () { applyRevisionView(before); });
+    if (hasParagraphSpanningDeletion()) inlineReflowOwed = xModel;
     // Writer 把光标的屏幕坐标缓存着，只在下一次**读正文**时按当时的视图几何重算。
     // 这条命令最后一次读正文发生在最终文本视图里，所以不在这儿补一次读，光标就
     // 一直画在「删除文字被藏起来」的位置上——IME 输入框、系统候选窗和闪烁的光标
