@@ -1156,9 +1156,12 @@ public class DocInsightService {
         for (String c : candidates) {
             if (DocInsightChecks.normalizeSubject(c).equals(key)) return c;
         }
+        // A candidate inside the query must carry most of it: "科技有限公司" normalises to "科技",
+        // which sits inside every "某某科技有限公司" and is not a match (patrol 1203-0230).
+        int minInside = Math.max(2, (int) Math.ceil(key.length() * 0.6));
         for (String c : candidates) {
             String norm = DocInsightChecks.normalizeSubject(c);
-            if ((norm.contains(key) || key.contains(norm)) && norm.length() >= 2 && !c.equals(queryName)) return c;
+            if ((norm.contains(key) || (key.contains(norm) && norm.length() >= minInside)) && norm.length() >= 2 && !c.equals(queryName)) return c;
         }
 
         String best = null;
@@ -1646,11 +1649,12 @@ public class DocInsightService {
         Matcher m = UPSTREAM_STATUS.matcher(raw == null ? "" : raw);
         String code = m.find() ? (m.group(1) != null ? m.group(1) : m.group(2)) : null;
         if (code == null) {
-            return LangText.of("检索服务返回错误，详情见服务端日志",
-                    "the lookup service returned an error; see the server log");
+            return LangText.of("检索服务暂时不可用，请稍后再试",
+                    "the lookup service is temporarily unavailable; please try again later");
         }
-        return LangText.of("检索服务返回错误（", "the lookup service returned an error (") + code
-                + LangText.of("），详情见服务端日志", "); see the server log");
+        // The code stays for support; a desktop user has no server log to look at (patrol 1203-0230).
+        return LangText.of("检索服务暂时不可用（", "the lookup service is temporarily unavailable (") + code
+                + LangText.of("），请稍后再试", "); please try again later");
     }
 
     /** 通道不可用，但原因是瞬时的（上游故障 / 网关不可达 / 通道没配）：只有可读原因，没有原因码。 */
