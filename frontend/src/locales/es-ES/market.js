@@ -152,7 +152,7 @@ export default {
   "buyHint": "Este es un artículo de pago. La compra se completa en el sitio web oficial; tras pagar, vuelva a esta página y haga clic en \"Ya compré, Actualizar\" para instalarlo.",
   "whenToUse": "Cuándo usar",
   "scenarioLead": "Diga algo como esto en la conversación, y se activará automáticamente:",
-  "scenarioNote": "También puede seleccionarlo manualmente en el cuadro de entrada con /; la activación se puede ajustar en cualquier momento en esta página.",
+  "scenarioNote": "También puede seleccionarlo manualmente en el cuadro de entrada con {'@'}; la activación se puede ajustar en cualquier momento en esta página.",
   "declaredCapability": "Capacidades declaradas",
   "providesTools": "Proporciona {count} herramientas",
   "pluginPermissionNote": "Los plugins web utilizan interfaces de host autorizadas; los plugins con código de backend también pueden acceder a recursos locales. Los plugins integrados, desarrollados localmente y en línea tienen fuentes diferentes. Verifique la fuente que se muestra aquí.",

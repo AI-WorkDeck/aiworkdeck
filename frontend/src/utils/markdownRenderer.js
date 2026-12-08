@@ -61,6 +61,10 @@ md.renderer.rules.code_block = (tokens, idx, options, env, self) =>
  * 这两个属性是委托缺席时的兜底（桌面壳的 window.open 拦截不会让主窗口离开应用页）。
  */
 export function withExternalLinkAttrs(instance) {
+  // 只把带协议的地址（https://… / mailto）认成链接（patrol 1203-0050）：linkify 默认的 fuzzyLink 会把
+  // 「notes.md」「起诉状.md」「app.py」「demo.zip」这类文件名认成域名（.md/.py/.zip 都是真顶级域），
+  // 律师点一下以为打开自己的文件，实际去了外部网站、还把文件名报给了它。
+  instance.linkify.set({ fuzzyLink: false })
   const defaultLinkOpen = instance.renderer.rules.link_open
   instance.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     tokens[idx].attrSet('target', '_blank')

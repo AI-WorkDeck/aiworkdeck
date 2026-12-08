@@ -152,7 +152,7 @@ export default {
   "buyHint": "Dit is een betaald item. De aankoop wordt afgerond op de officiële website; ga na het betalen terug naar deze pagina en klik op \"Ik heb al gekocht, vernieuwen\" om te installeren.",
   "whenToUse": "Wanneer gebruiken",
   "scenarioLead": "Zeg zoiets als dit in het gesprek en het wordt automatisch geactiveerd:",
-  "scenarioNote": "U kunt het ook handmatig selecteren in het invoervak met /; activering kan op deze pagina op elk moment worden aangepast.",
+  "scenarioNote": "U kunt het ook handmatig selecteren in het invoervak met {'@'}; activering kan op deze pagina op elk moment worden aangepast.",
   "declaredCapability": "Opgegeven mogelijkheden",
   "providesTools": "Biedt {count} hulpmiddelen",
   "pluginPermissionNote": "Webplug-ins maken gebruik van geautoriseerde host-interfaces; plug-ins met backend-code kunnen ook toegang krijgen tot lokale bronnen. Gebundelde, lokaal ontwikkelde en online plug-ins hebben verschillende bronnen. Controleer de hier weergegeven bron.",

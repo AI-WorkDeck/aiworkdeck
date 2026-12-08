@@ -152,7 +152,7 @@ export default {
   "buyHint": "Ini adalah item berbayar. Pembelian disempurnakan di laman web rasmi; selepas membayar, kembali ke halaman ini dan klik \"Sudah Dibeli, Muat Semula\" untuk memasang.",
   "whenToUse": "Bila Digunakan",
   "scenarioLead": "Sebut sesuatu seperti ini dalam perbualan, dan ia akan mengambil alih secara automatik:",
-  "scenarioNote": "Anda juga boleh memilihnya secara manual dalam kotak input dengan /; pengaktifan boleh diselaraskan di halaman ini pada bila-bila masa.",
+  "scenarioNote": "Anda juga boleh memilihnya secara manual dalam kotak input dengan {'@'}; pengaktifan boleh diselaraskan di halaman ini pada bila-bila masa.",
   "declaredCapability": "Keupayaan yang Diisytiharkan",
   "providesTools": "Menyediakan {count} alat",
   "pluginPermissionNote": "Plugin web menggunakan antara muka hos yang dibenarkan; plugin dengan kod bahagian belakang juga boleh mengakses sumber setempat. Plugin terbina dalam, dibangunkan setempat dan dalam talian mempunyai sumber berbeza. Semak sumber yang dipaparkan di sini.",

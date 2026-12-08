@@ -152,7 +152,7 @@ export default {
   "buyHint": "這是付費項目。購買在官網完成，付款後回到本頁點「我已購買，重新整理」即可安裝。",
   "whenToUse": "什麼時候用",
   "scenarioLead": "在對話裡說出類似這些訴求時，它會自動接管：",
-  "scenarioNote": "也可以在輸入框用 / 手動選用；生效方式可隨時在本頁調整。",
+  "scenarioNote": "也可以在輸入框用 {'@'} 手動選用；生效方式可隨時在本頁調整。",
   "declaredCapability": "宣告能力",
   "providesTools": "提供 {count} 個工具",
   "pluginPermissionNote": "Web 外掛透過授權介面使用工作台功能；含後端程式的外掛還可訪問本機資源。隨應用提供、本地開發和線上安裝是不同來源，請按來源核對。",

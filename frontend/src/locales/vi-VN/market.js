@@ -152,7 +152,7 @@ export default {
   "buyHint": "Đây là mục trả phí. Việc mua được hoàn tất trên trang web chính thức; sau khi thanh toán, hãy quay lại trang này và nhấp vào \"Đã mua, làm mới\" để cài đặt.",
   "whenToUse": "Khi nào sử dụng",
   "scenarioLead": "Nói điều gì đó như thế này trong cuộc trò chuyện, và nó sẽ tự động tiếp quản:",
-  "scenarioNote": "Bạn cũng có thể chọn thủ công trong ô nhập liệu bằng /; việc kích hoạt có thể được điều chỉnh trên trang này bất cứ lúc nào.",
+  "scenarioNote": "Bạn cũng có thể chọn thủ công trong ô nhập liệu bằng {'@'}; việc kích hoạt có thể được điều chỉnh trên trang này bất cứ lúc nào.",
   "declaredCapability": "Khả năng được khai báo",
   "providesTools": "Cung cấp {count} công cụ",
   "pluginPermissionNote": "Plugin web sử dụng giao diện máy chủ được ủy quyền; plugin có mã backend cũng có thể truy cập tài nguyên cục bộ. Plugin đi kèm, phát triển cục bộ và trực tuyến có nguồn gốc khác nhau. Hãy kiểm tra nguồn được hiển thị tại đây.",

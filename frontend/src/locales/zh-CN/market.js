@@ -179,7 +179,7 @@ export default {
 
   whenToUse: '什么时候用',
   scenarioLead: '在对话里说出类似这些诉求时，它会自动接管：',
-  scenarioNote: '也可以在输入框用 / 手动选用；生效方式可随时在本页调整。',
+  scenarioNote: '也可以在输入框用 {\'@\'} 手动选用；生效方式可随时在本页调整。',
   declaredCapability: '声明能力',
   providesTools: '提供 {count} 个工具',
   pluginPermissionNote: "Web 插件通过授权接口使用工作台功能；含后端程序的插件还可访问本机资源。随应用提供、本地开发和在线安装是不同来源，请按来源核对。",

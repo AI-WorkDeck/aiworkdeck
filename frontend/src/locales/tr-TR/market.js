@@ -152,7 +152,7 @@ export default {
   "buyHint": "Bu ücretli bir öğedir. Satın alma resmi web sitesinde tamamlanır; ödeme yaptıktan sonra bu sayfaya geri dönün ve yüklemek için \"Satın aldım, yenile\" düğmesine tıklayın.",
   "whenToUse": "Ne zaman kullanılır",
   "scenarioLead": "Sohbette şuna benzer bir şey söyleyin, otomatik olarak devralır:",
-  "scenarioNote": "Ayrıca giriş kutusunda / ile manuel olarak seçebilirsiniz; etkinleştirme bu sayfadan her zaman ayarlanabilir.",
+  "scenarioNote": "Ayrıca giriş kutusunda {'@'} ile manuel olarak seçebilirsiniz; etkinleştirme bu sayfadan her zaman ayarlanabilir.",
   "declaredCapability": "Bildirilen yetenekler",
   "providesTools": "{count} araç sağlar",
   "pluginPermissionNote": "Web eklentileri yetkilendirilmiş ana bilgisayar arayüzlerini kullanır; arka uç kodu içeren eklentiler yerel kaynaklara da erişebilir. Paketlenmiş, yerel olarak geliştirilmiş ve çevrimiçi eklentilerin kaynakları farklıdır. Burada gösterilen kaynağı kontrol edin.",

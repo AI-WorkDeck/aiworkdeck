@@ -2033,18 +2033,34 @@ export default {
       isLocalOnlyProvider.value ? t('chat.localModeNotice') : ''
     )
 
-    const currentModeId = ref(ALL_MODES[0].id)
+    // 律师刻意选的 Ask / Plan 要跨重载与重启保留（patrol 1205-0330）：之前每次挂载都回到 Agent，
+    // 也就是会直接改文件的那一档，只有角落的小标签变了。口径同上面的模型选择。
+    const MODE_STORAGE_KEY = 'ai_selected_mode'
+    const readPersistedMode = () => {
+      try {
+        const v = uni.getStorageSync(MODE_STORAGE_KEY)
+        return ALL_MODES.find(m => m.id === v) || null
+      } catch (e) {
+        return null
+      }
+    }
+    const initialMode = readPersistedMode() || ALL_MODES[0]
+    const currentModeId = ref(initialMode.id)
     const currentModeName = computed(() => {
       const hit = ALL_MODES.find(m => m.id === currentModeId.value) || ALL_MODES[0]
       return hit ? t(hit.nameKey) : t('chat.modeAgentName')
     })
-    const currentModeIcon = ref(ALL_MODES[0].icon)
+    const currentModeIcon = ref(initialMode.icon)
 
-    const selectMode = (mode) => {
+    // persist=false：系统替用户收回的（本地供应商只能 Ask）不覆盖用户自己的选择
+    const selectMode = (mode, { persist = true } = {}) => {
       console.log('Switching agent mode to:', mode.name)
       currentModeId.value = mode.id
       currentModeIcon.value = mode.icon
       showModeDropdown.value = false
+      if (persist) {
+        try { uni.setStorageSync(MODE_STORAGE_KEY, mode.id) } catch (e) { /* storage 不可用：本次会话仍生效 */ }
+      }
     }
 
     const loadAiProvider = async (generation) => {
@@ -2065,7 +2081,7 @@ export default {
       }
       // 供应商是本地档时把当前模式收回 ASK：默认值是 AGENT，不收就会一发即报错
       if (isLocalOnlyProvider.value && currentModeId.value !== 'ASK') {
-        selectMode(ALL_MODES.find(m => m.id === 'ASK'))
+        selectMode(ALL_MODES.find(m => m.id === 'ASK'), { persist: false })
       }
     }
 
@@ -2344,7 +2360,7 @@ export default {
       showSkillDropdown.value = false
       if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
         const agentMode = availableModes.value.find(m => m.id === 'AGENT')
-        if (agentMode) selectMode(agentMode)
+        if (agentMode) selectMode(agentMode, { persist: false })
       }
       inputPrompt.value = bw.prompt
       // 卡片点名的工作流随这条消息显式带上（skillIds），不靠后端按触发词猜：
@@ -3896,6 +3912,7 @@ export default {
     // 光标前那段 `@xxx`：必须落在同一个文本节点里，且 `@` 前面是行首或空白
     //（插完标签补的那个 &nbsp; 也算空白，所以「标签后面接着打 @」照样能触发）。
     // 内联标签里画出来的那个 `@` 在 contenteditable=false 的 span 里，光标进不去，不会误触发。
+    let skillsLoadedForMention = false
     const detectMention = () => {
       if (!richInput.value) return closeMention()
       const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
@@ -3910,6 +3927,9 @@ export default {
       if (!mentionOpen.value) {
         mentionOpen.value = true
         ensureProjectFileIndex()
+        // 「@」写着「引用项目文件或 Skill」：Skill 清单之前只在打开 Skill 下拉时才拉，
+        // 没开过下拉的 @ 只会说「没有匹配的项目文件」（patrol 1205-2010）。第一次 @ 时补拉一次。
+        if (!skillsLoadedForMention) { skillsLoadedForMention = true; loadAvailableSkills() }
       }
     }
 
