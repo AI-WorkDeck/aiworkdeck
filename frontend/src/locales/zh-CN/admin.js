@@ -333,7 +333,6 @@ export default {
   kpiTurns: 'AI 对话轮次',
   kpiTools: '工具调用',
   kpiAgentEdits: 'AI 编辑动作',
-  kpiHumanEdits: '手动编辑动作',
   matterCategoryTitle: '事项类型分布',
   topToolsTitle: '最常用的 AI 工具',
   telemetryEmpty: '暂无统计数据，正常使用后这里会出现你的效率画像',

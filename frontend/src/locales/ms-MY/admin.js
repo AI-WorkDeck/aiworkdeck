@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "Giliran perbualan AI",
   "kpiTools": "Panggilan alat",
   "kpiAgentEdits": "Tindakan suntingan AI",
-  "kpiHumanEdits": "Tindakan suntingan manual",
   "matterCategoryTitle": "Taburan jenis perkara",
   "topToolsTitle": "Alat AI yang paling kerap digunakan",
   "telemetryEmpty": "Tiada statistik lagi; profil produktiviti anda akan muncul di sini dengan penggunaan biasa",

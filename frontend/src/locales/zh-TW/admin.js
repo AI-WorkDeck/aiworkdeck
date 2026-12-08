@@ -305,7 +305,6 @@ export default {
   "kpiTurns": "AI 對話輪次",
   "kpiTools": "工具呼叫",
   "kpiAgentEdits": "AI 編輯動作",
-  "kpiHumanEdits": "手動編輯動作",
   "matterCategoryTitle": "事項類型分佈",
   "topToolsTitle": "最常用的 AI 工具",
   "telemetryEmpty": "暫無統計資料，正常使用後這裡會出現你的效率畫像",
