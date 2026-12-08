@@ -99,18 +99,27 @@ class LocalCoreContentServiceTest {
         assertTrue(baseline.image().startsWith(journal));
     }
 
-    @Test void saveAndReceiptLookupEnforceSynchronousCommitsAfterTheFileDatabaseReopensWithDefaultDelay() throws Exception {
+    @Test void saveCommitIsOnDiskAtOnceWithoutChangingTheDatabaseWideWriteDelay() throws Exception {
+        // S2b: WRITE_DELAY is database-wide in H2. The save path used to SET it to 0, which left every other
+        // writer on per-commit chunks for the rest of the session (file growth). It now checkpoints its own commits.
         assertEquals("500", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
         var request = request(ORIGINAL, SAVED);
         content = service(point -> {
-            try { assertEquals("0", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'")); }
+            try { assertEquals("500", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'")); }
             catch (SQLException failure) { throw new IOException(failure); }
         });
         save(content, request, SAVED);
-        restart();
+        // What a crash right now would leave: a copy of the file as it is on disk, with the database still open.
+        Path copy = Files.createDirectory(temporary.resolve("crash-copy"));
+        Files.copy(temporary.toRealPath().resolve("profile.mv.db"), copy.resolve("profile.mv.db"));
+        try (var c = java.sql.DriverManager.getConnection("jdbc:h2:file:" + copy.resolve("profile")
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;IFEXISTS=TRUE", database.getUser(), database.getPassword());
+             var r = c.createStatement().executeQuery("SELECT COUNT(*) FROM system_setting WHERE config_key LIKE 'local.core.save.%'")) {
+            assertTrue(r.next());
+            assertEquals(1L, r.getLong(1));
+        }
         assertEquals("500", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
         assertTrue(content.completedReceipt(request).isPresent());
-        assertEquals("0", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
     }
 
     @Test void smallerAdmissionLimitDoesNotInvalidateCompletedAcknowledgedHistory() throws Exception {
@@ -913,7 +922,7 @@ class LocalCoreContentServiceTest {
         assertEquals(point == AFTER_COMMIT ? 1L : 0L, receiptCount());
         assertEquals("500", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
         var recovery = content.recoverPending().items().get(0);
-        assertEquals("0", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
+        assertEquals("500", scalar("SELECT setting_value FROM information_schema.settings WHERE setting_name='WRITE_DELAY'"));
         assertEquals(point == AFTER_MANIFEST ? RETRYABLE : COMPLETED, recovery.state());
         assertEquals(expected, Files.readString(document));
         assertEquals(key, Files.readAttributes(document, BasicFileAttributes.class).fileKey(), "Recovery must not replace the document");
@@ -954,7 +963,8 @@ class LocalCoreContentServiceTest {
             var service = new LocalCoreContentService(source, new LocalCoreStore(source, root), journal,
                     DATABASE_ID, 1024 * 1024, at -> {
                 if (at == point) {
-                    requireWriteDelay(source, "0");
+                    // The save path checkpoints its own commits; it must not change the database-wide delay (S2b).
+                    requireWriteDelay(source, "500");
                     System.out.println("HALTING " + point); System.out.flush(); Runtime.getRuntime().halt(71);
                 }
             });

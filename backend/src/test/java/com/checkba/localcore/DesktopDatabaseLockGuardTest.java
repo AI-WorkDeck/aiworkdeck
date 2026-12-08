@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** S2b (dev-board#2075): the desktop H2 file without AUTO_SERVER, held by a real second JVM. */
 class DesktopDatabaseLockGuardTest {
     /** The desktop URL options from application-desktop.yml. */
-    static final String OPTIONS = ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE";
+    static final String OPTIONS = ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100";
 
     @TempDir Path dir;
     private final List<Process> holders = new ArrayList<>();
