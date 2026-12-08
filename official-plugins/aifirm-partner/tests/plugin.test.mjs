@@ -72,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.9')
+  assert.equal(manifest.version, '1.0.10')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
