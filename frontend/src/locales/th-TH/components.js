@@ -23,6 +23,7 @@ export default {
   "stateServiceStarted": "เริ่มบริการแล้ว (ยังไม่ได้ยืนยันการทำงาน)",
   "errorServiceUnavailable": "ไม่สามารถเริ่มบริการของคอมโพเนนต์ได้ โปรดตรวจสอบการติดตั้งแล้วลองอีกครั้ง",
   "stateDownloadingRuntime": "กำลังดาวน์โหลดรันไทม์ {percent}%",
+  "downloadSource": "จาก {source} · {rate}",
   "stateDownloadingModel": "กำลังดาวน์โหลดโมเดล {percent}%",
   "stateStartingService": "กำลังเริ่มคอมโพเนนต์…",
   "stateVerifyingRuntime": "กำลังตรวจสอบไฟล์ที่ดาวน์โหลด…",

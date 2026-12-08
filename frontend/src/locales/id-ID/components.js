@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Layanan dimulai (fungsi belum diverifikasi)",
   "errorServiceUnavailable": "Layanan komponen tidak dapat dimulai. Periksa pemasangan dan coba lagi.",
   "stateDownloadingRuntime": "Mengunduh runtime {percent}%",
+  "downloadSource": "Dari {source} · {rate}",
   "stateDownloadingModel": "Mengunduh model {percent}%",
   "stateStartingService": "Memulai komponen…",
   "stateVerifyingRuntime": "Memverifikasi unduhan…",

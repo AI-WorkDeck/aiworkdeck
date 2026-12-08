@@ -94,6 +94,9 @@ export function createOptionalComponentsController(deps) {
     item.stageKey = stage
     item.percent = pct == null ? 0 : pct
     item.percentKnown = pct != null
+    // dev-board#2082：下载段告诉用户正在用哪个源、多快（慢源会被换掉）
+    item.source = stage === 'downloading' ? (st.source || '') : ''
+    item.bytesPerSecond = stage === 'downloading' ? (st.bytesPerSecond || 0) : 0
     const [lo, hi] = RUNTIME_SPAN[stage]
     const within = pct == null ? 0 : pct / 100
     item.runtimePercent = Math.max(item.runtimePercent || 0, Math.round(lo + (hi - lo) * within))

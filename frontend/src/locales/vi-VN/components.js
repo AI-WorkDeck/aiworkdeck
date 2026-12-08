@@ -23,6 +23,7 @@ export default {
   "stateServiceStarted": "Dịch vụ đã khởi động (chưa xác minh tính năng)",
   "errorServiceUnavailable": "Không thể khởi động dịch vụ thành phần. Vui lòng kiểm tra cài đặt và thử lại.",
   "stateDownloadingRuntime": "Đang tải môi trường chạy {percent}%",
+  "downloadSource": "Từ {source} · {rate}",
   "stateDownloadingModel": "Đang tải mô hình {percent}%",
   "stateStartingService": "Đang khởi động thành phần…",
   "stateVerifyingRuntime": "Đang kiểm tra tệp tải xuống…",

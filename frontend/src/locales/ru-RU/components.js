@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Служба запущена (работа ещё не проверена)",
   "errorServiceUnavailable": "Не удалось запустить службу компонента. Проверьте установку и повторите попытку.",
   "stateDownloadingRuntime": "Загрузка среды выполнения {percent}%",
+  "downloadSource": "Источник: {source} · {rate}",
   "stateDownloadingModel": "Загрузка модели {percent}%",
   "stateStartingService": "Запуск компонента…",
   "stateVerifyingRuntime": "Проверка загруженных файлов…",
