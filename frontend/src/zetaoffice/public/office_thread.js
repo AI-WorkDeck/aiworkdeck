@@ -3532,6 +3532,45 @@ function slideTextDetails(shape) {
   } catch (e) { return { paragraphs: paragraphs, truncated: true, available: false }; }
 }
 
+// Slide text: models write list points as "• x" / "- x" lines (patrol 1202-2110).
+// Typed glyphs end up in the text with real bullets off (a:buNone, no hanging
+// indent). When every non-empty line carries a marker, strip the markers and
+// make those paragraphs real list paragraphs. Returns the number of bullets set.
+const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
+function slideBulletLines(text) {
+  const lines = String(text).split('\n');
+  const content = lines.filter(l => l.trim());
+  if (!content.length || !content.every(l => SLIDE_BULLET_RE.test(l))) return null;
+  return lines.map(l => l.replace(SLIDE_BULLET_RE, ''));
+}
+function setSlideText(shape, text) {
+  const bullets = slideBulletLines(text);
+  shape.getText().setString(bullets ? bullets.join('\n') : text);
+  if (!bullets) return 0;
+  let count = 0;
+  const NT = css.style.NumberingType || {};
+  const CHAR_SPECIAL = NT.CHAR_SPECIAL != null ? NT.CHAR_SPECIAL : 6;
+  const en = shape.getText().createEnumeration();
+  while (en.hasMoreElements()) {
+    const para = en.nextElement();
+    if (!String(para.getString()).trim()) continue;
+    const rules = para.getPropertyValue('NumberingRules');
+    // Impress (EditEngine) rejects a plain JS array here; it needs a typed
+    // sequence<PropertyValue> Any, unlike Writer's makeNumberingRules path.
+    const long = n => new zetajs.Any(zetajs.type.long, n);
+    rules.replaceByIndex(0, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
+      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', '•'), mkProp('BulletRelSize', shortAny(100)),
+      mkProp('LeftMargin', long(ptToMm100(18))), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
+    para.setPropertyValue('NumberingRules', rules);
+    // A text box paragraph has outline depth -1, which never shows a bullet.
+    para.setPropertyValue('NumberingLevel', shortAny(0));
+    para.setPropertyValue('NumberingIsNumber', true);
+    para.setPropertyValue('ParaLeftMargin', ptToMm100(18));
+    para.setPropertyValue('ParaFirstLineIndent', -ptToMm100(18));
+    count++;
+  }
+  return count;
+}
 // Calc 当前活动工作表、单元格与选区解析（供 get_ui_state / format_selection / set_paragraph_format / ui_command 共用）
 function cellFormat(ps) {
   if (!ps) return {};
@@ -12588,14 +12627,15 @@ const EXEC = {
     if (rs.error) return slideFail(rs.error);
     const text = p && p.text != null ? String(p.text) : '';
     let previousText = ''; try { previousText = shapeText(rs.shape); } catch (e) {}
+    let bullets = 0;
     try {
       if (previousText !== text) {
-        rs.shape.getText().setString(text);
+        bullets = setSlideText(rs.shape, text);
         // Impress setString alone leaves isModified false; trigger the normal autosave listener.
         xModel.setModified(true);
       }
     } catch (e) { return slideFail('写入形状文字失败: ' + errStr(e)); }
-    return { success: true, previousText: previousText };
+    return bullets ? { success: true, previousText: previousText, bullets: bullets } : { success: true, previousText: previousText };
   },
   // [幻灯片·写] 跨页（或限定单页）查找替换文字，覆盖普通文本框与表格单元格。
   // 缺省只替换第一处命中即返回；all=true 替换全部匹配。
@@ -12794,7 +12834,7 @@ const EXEC = {
             if (bodyShape) {
               bodyShape.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
               bodyShape.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
-              bodyShape.getText().setString(wantBody);
+              setSlideText(bodyShape, wantBody);
             }
           } catch (e) { return partial('write-body', errStr(e)); }
         }
@@ -12905,7 +12945,8 @@ const EXEC = {
       shape.setSize(new css.awt.Size({ Width: ptToMm100(widthPt), Height: ptToMm100(heightPt) }));
       shape.setPosition(new css.awt.Point({ X: ptToMm100(leftPt), Y: ptToMm100(topPt) }));
     } catch (e) { return slideFail('设置文本框位置尺寸失败: ' + errStr(e)); }
-    try { shape.getText().setString(text); } catch (e) { return slideFail('写入文本框文字失败: ' + errStr(e)); }
+    let bullets = 0;
+    try { bullets = setSlideText(shape, text); } catch (e) { return slideFail('写入文本框文字失败: ' + errStr(e)); }
     if (p && (p.fontSize != null || p.bold != null || p.color != null)) {
       try {
         const cur = shape.getText().createTextCursor();
@@ -12918,7 +12959,7 @@ const EXEC = {
     ensureShapeNames(r0.page);
     let name = ''; try { name = shape.getName(); } catch (e) {}
     try { if (ctrl && ctrl.select) ctrl.select(shape); } catch (e) {}
-    return { success: true, shapeName: name };
+    return bullets ? { success: true, shapeName: name, bullets: bullets } : { success: true, shapeName: name };
   },
   // [幻灯片·写] 插入形状：矩形/椭圆/线条走对应 UNO 服务；三角形走 CustomShape +
   // CustomShapeGeometry（Type='triangle' 是 LO 内建的预设几何名，与形状库里的三角形
