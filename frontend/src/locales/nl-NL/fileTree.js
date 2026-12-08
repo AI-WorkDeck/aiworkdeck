@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Verwijderen",
   "newFolder": "Nieuwe map",
+  "untitledFolder": "Naamloze map",
   "folderNamePlaceholder": "Voer een mapnaam in",
   "newFileDialogTitle": "Nieuw document",
   "fileNamePlaceholder": "Voer een documentnaam in",

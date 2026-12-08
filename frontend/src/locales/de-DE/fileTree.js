@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Löschen",
   "newFolder": "Neuer Ordner",
+  "untitledFolder": "Unbenannter Ordner",
   "folderNamePlaceholder": "Ordnernamen eingeben",
   "newFileDialogTitle": "Neues Dokument",
   "fileNamePlaceholder": "Dokumentnamen eingeben",

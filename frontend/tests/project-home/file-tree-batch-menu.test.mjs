@@ -646,3 +646,34 @@ test('#988 整个文件夹勾着后文件树新增了文件：工具栏复制 / 
   await vm.executeBatchAction()
   assert.deepEqual(vm.calls.batchMoveFiles[0][1].map(Number).sort((a, b) => a - b), [11, 12])
 })
+
+// ---------------- RC1 Explorer: Esc on Copy to… / Move to… ----------------
+
+test('RC1 复制到…/移动到… 选文件夹弹窗按 Esc 关闭', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  globalThis.document = { querySelector: () => null }
+  const e = esc()
+  try { vm.onTagDialogKeydown(e) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, false)
+  assert.equal(e.defaultPrevented, true)
+})
+
+test('RC1 弹窗里正给新文件夹起名时，Esc 留给输入框，不关弹窗', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  vm.renamingId = 55
+  globalThis.document = { querySelector: () => null }
+  const e = esc()
+  try { vm.onTagDialogKeydown(e) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, true)
+  assert.equal(e.defaultPrevented, false)
+})
+
+test('RC1 上面叠着确认框（awd-dlg-mask）时 Esc 归确认框', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  globalThis.document = { querySelector: () => ({}) }
+  try { vm.onTagDialogKeydown(esc()) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, true)
+})

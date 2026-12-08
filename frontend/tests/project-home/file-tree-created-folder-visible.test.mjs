@@ -173,5 +173,5 @@ test('a new folder opens straight into inline rename with its default name', asy
   const { vm } = setup(folders(3))
   await vm.handleCreateFolder()
   assert.equal(vm.renamingId, 10000)
-  assert.equal(vm.tempRenameValue, 'Untitled Folder')
+  assert.equal(vm.tempRenameValue, vm.$t('fileTree.untitledFolder'))
 })

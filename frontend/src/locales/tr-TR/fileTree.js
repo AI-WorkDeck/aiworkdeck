@@ -41,6 +41,7 @@ export default {
   "confirm": "Tamam",
   "confirmDeleteBtn": "Sil",
   "newFolder": "Yeni Klasör",
+  "untitledFolder": "Adsız Klasör",
   "folderNamePlaceholder": "Bir klasör adı girin",
   "newFileDialogTitle": "Yeni Belge",
   "fileNamePlaceholder": "Bir belge adı girin",

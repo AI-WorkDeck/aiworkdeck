@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Xóa",
   "newFolder": "Thư mục mới",
+  "untitledFolder": "Thư mục không tên",
   "folderNamePlaceholder": "Nhập tên thư mục",
   "newFileDialogTitle": "Tài liệu mới",
   "fileNamePlaceholder": "Nhập tên tài liệu",

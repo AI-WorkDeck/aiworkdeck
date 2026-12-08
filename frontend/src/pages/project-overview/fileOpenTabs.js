@@ -4,7 +4,7 @@
 // 标签激活与 FileTree 选中同步、关闭（Office 文档出池前先落盘）、可打开性判定与文档对比标签。
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
-import { getProjectFiles, fetchProjectFileBytes, createComparisonFile } from '@/services/api.js'
+import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail } from '@/services/api.js'
 import { activityTracker } from '@/utils/activityTracker.js'
 import { ICONS as GLYPHS, fileGlyph } from '@/config/icons.js'
 import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
@@ -454,6 +454,34 @@ export const fileOpenTabsMethods = {
         if (ids.has(this.leftFiles[i].id)) {
            this.closeFile(this.leftFiles[i].id, 'left')
         }
+      }
+    },
+
+    // 从回收站点开的文件，标签里拿的是回收站那份记录；还原后路径变了，标签留着就是空白页
+    // （RC1 Explorer 巡检）。还原成功后关掉这些标签；当时正在看的那个按还原后的新记录重开。
+    async handleFileRestored(payload) {
+      const ids = new Set(((payload && payload.ids) || []).map(String))
+      if (!ids.size) return
+      const projectId = this.projectId
+      const reopen = []
+      for (const pane of ['left', 'right']) {
+        const list = pane === 'left' ? this.leftFiles : this.rightFiles
+        const activeId = pane === 'left' ? this.activeFileIdLeft : this.activeFileIdRight
+        for (const tab of (list || []).slice()) {
+          if (!tab || tab.tabType || !ids.has(String(tab.id))) continue
+          await this.closeFile(tab.id, pane)
+          // 关闭被拦下（未保存改动、用户选择继续编辑）就留着原标签，不重开
+          if (list.includes(tab)) continue
+          if (String(tab.id) === String(activeId)) reopen.push({ id: tab.id, pane })
+        }
+      }
+      for (const { id, pane } of reopen) {
+        let file = null
+        try { file = await getFileDetail(Number(projectId), id) } catch (e) { file = null }
+        if (String(this.projectId) !== String(projectId)) return
+        if (!file || !file.id || file.isDeleted || file.deleted) continue
+        if (this.splitMode) this.focusPane(pane)
+        this.openFile(file)
       }
     },
 

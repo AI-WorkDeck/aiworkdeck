@@ -45,6 +45,7 @@ export default {
   confirmDeleteBtn: '确定删除',
   // 新建文件夹
   newFolder: '新建文件夹',
+  untitledFolder: '未命名文件夹',
   folderNamePlaceholder: '请输入文件夹名称',
   newFileDialogTitle: '新建文档',
   fileNamePlaceholder: '请输入文档名称',

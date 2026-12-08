@@ -41,6 +41,7 @@ export default {
   "confirm": "حسناً",
   "confirmDeleteBtn": "حذف",
   "newFolder": "مجلد جديد",
+  "untitledFolder": "مجلد بلا عنوان",
   "folderNamePlaceholder": "أدخل اسم المجلد",
   "newFileDialogTitle": "مستند جديد",
   "fileNamePlaceholder": "أدخل اسم المستند",
