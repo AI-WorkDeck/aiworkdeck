@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Installé — activez-le sous « Installés »",
   "installFailedNeedAdmin": "Échec de l'installation (autorisation administrateur requise)",
   "uninstalledToast": "Désinstallé",
+  "confirmUninstallPluginTitle": "Désinstaller le plugin ?",
+  "confirmUninstallPluginContent": "{name} sera supprimé, ainsi que les compétences qu'il ajoute. Les données qu'il a enregistrées sur cet ordinateur sont conservées et reviennent si vous le réinstallez.",
   "uninstallFailedNeedAdmin": "Échec de la désinstallation (autorisation administrateur requise)",
   "loadPluginListFailed": "Échec du chargement de la liste des plugins",
   "enabledToast": "Activé",

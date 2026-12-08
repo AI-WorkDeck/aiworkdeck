@@ -12,7 +12,7 @@
     <view v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
-          <view class="header-row">
+          <view class="header-row is-stacked">
             <text class="awd-dialog-title">{{ $t('fileTree.manageTags') }}</text>
             <text class="awd-dialog-subtitle">{{ targetFileForTags ? targetFileForTags.name : '' }}</text>
           </view>
@@ -49,7 +49,7 @@
            </view>
         </view>
         <view class="awd-dialog-footer">
-          <view class="awd-btn awd-btn-primary" @tap="showTagEditDialog = false">{{ $t('fileTree.done') }}</view>
+          <view class="awd-btn awd-btn-primary" @tap="finishTagEdit">{{ $t('fileTree.done') }}</view>
         </view>
       </view>
     </view>
@@ -4433,6 +4433,11 @@ export default {
          uni.showToast({ title: 'Failed to add tag', icon: 'none' })
        }
     },
+    // patrol 20261202-0150: Done applies a typed-but-unconfirmed tag instead of discarding it
+    finishTagEdit() {
+      this.$refs.tagSelector?.commitPending?.()
+      this.showTagEditDialog = false
+    },
     async handleCreateNewTag(payload) {
        // payload can be string (legacy) or { name, color, type } object
        const tagName = typeof payload === 'string' ? payload : payload?.name
@@ -5754,6 +5759,11 @@ export default {
   display: flex;
   align-items: center;
   width: 100%;
+}
+/* patrol 20261202-0150: Manage Tags title and file name ran together on one line */
+.header-row.is-stacked {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .new-folder-btn {

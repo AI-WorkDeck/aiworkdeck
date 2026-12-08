@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Yüklü — \"Yüklü\" bölümünden etkinleştirin",
   "installFailedNeedAdmin": "Kurulum başarısız oldu (yönetici izni gereklidir)",
   "uninstalledToast": "Kaldırıldı",
+  "confirmUninstallPluginTitle": "Eklenti kaldırılsın mı?",
+  "confirmUninstallPluginContent": "{name} ve eklediği beceriler kaldırılacak. Bu bilgisayara kaydettiği veriler korunur ve yeniden kurarsanız geri gelir.",
   "uninstallFailedNeedAdmin": "Kaldırma başarısız oldu (yönetici izni gereklidir)",
   "loadPluginListFailed": "Eklenti listesi yüklenemedi",
   "enabledToast": "Etkin",

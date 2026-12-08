@@ -140,6 +140,8 @@ export default {
   installedEnableHint: 'Installed — enable it under "Installed"',
   installFailedNeedAdmin: 'Install failed (administrator permission required)',
   uninstalledToast: 'Uninstalled',
+  confirmUninstallPluginTitle: "Uninstall plugin?",
+  confirmUninstallPluginContent: "{name} will be removed, along with any skills it adds. Data it saved on this computer is kept and comes back if you reinstall it.",
   uninstallFailedNeedAdmin: 'Uninstall failed (administrator permission required)',
   loadPluginListFailed: 'Failed to load plugin list',
   enabledToast: 'Enabled',

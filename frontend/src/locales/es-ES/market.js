@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Instalado: habilítelo en \"Instalados\"",
   "installFailedNeedAdmin": "Error en la instalación (se requiere permiso de administrador)",
   "uninstalledToast": "Desinstalado",
+  "confirmUninstallPluginTitle": "¿Desinstalar el complemento?",
+  "confirmUninstallPluginContent": "Se quitará {name}, junto con las habilidades que añade. Los datos que guardó en este equipo se conservan y vuelven si lo reinstalas.",
   "uninstallFailedNeedAdmin": "Error en la desinstalación (se requiere permiso de administrador)",
   "loadPluginListFailed": "No se pudo cargar la lista de complementos",
   "enabledToast": "Habilitado",

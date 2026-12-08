@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "설치됨 — \"설치됨\"에서 활성화할 수 있습니다",
   "installFailedNeedAdmin": "설치 실패 (관리자 권한 필요)",
   "uninstalledToast": "제거됨",
+  "confirmUninstallPluginTitle": "플러그인을 제거할까요?",
+  "confirmUninstallPluginContent": "{name}과(와) 함께 제공된 스킬이 제거됩니다. 이 컴퓨터에 저장된 데이터는 유지되며 다시 설치하면 그대로 사용할 수 있습니다.",
   "uninstallFailedNeedAdmin": "제거 실패 (관리자 권한 필요)",
   "loadPluginListFailed": "플러그인 목록을 불러오지 못했습니다",
   "enabledToast": "켜짐",

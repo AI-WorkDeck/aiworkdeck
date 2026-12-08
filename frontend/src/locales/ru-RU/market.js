@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "Установлено — включите в разделе «Установленные»",
   "installFailedNeedAdmin": "Не удалось установить (требуются права администратора)",
   "uninstalledToast": "Удалено",
+  "confirmUninstallPluginTitle": "Удалить плагин?",
+  "confirmUninstallPluginContent": "{name} будет удалён вместе с навыками, которые он добавляет. Данные, сохранённые им на этом компьютере, останутся и вернутся при повторной установке.",
   "uninstallFailedNeedAdmin": "Не удалось удалить (требуются права администратора)",
   "loadPluginListFailed": "Не удалось загрузить список плагинов",
   "enabledToast": "Включено",

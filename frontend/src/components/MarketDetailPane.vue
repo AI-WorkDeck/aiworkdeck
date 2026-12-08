@@ -1215,6 +1215,18 @@ export default {
     },
     async doUninstallPlugin() {
       if (this.busy) return
+      // patrol 20261202-1130: uninstall used to run on one click (install asks first); plugin data in settings is kept
+      const ok = await new Promise(resolve => {
+        uni.showModal({
+          title: this.$t('market.confirmUninstallPluginTitle'),
+          content: this.$t('market.confirmUninstallPluginContent', { name: this.display.name || this.spec.id }),
+          confirmText: this.$t('market.uninstallBtn'),
+          cancelText: this.$t('market.cancelBtn'),
+          success: r => resolve(r.confirm),
+          fail: () => resolve(false),
+        })
+      })
+      if (!ok) return
       this.busy = true
       try {
         await uninstallMarketPlugin(this.spec.id)

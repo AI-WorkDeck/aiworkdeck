@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "ติดตั้งแล้ว — เปิดใช้งานได้ที่ \"ติดตั้งแล้ว\"",
   "installFailedNeedAdmin": "ติดตั้งไม่สำเร็จ (ต้องใช้สิทธิ์ผู้ดูแลระบบ)",
   "uninstalledToast": "ถอนการติดตั้งแล้ว",
+  "confirmUninstallPluginTitle": "ถอนการติดตั้งปลั๊กอินใช่ไหม",
+  "confirmUninstallPluginContent": "{name} จะถูกลบออก พร้อมทักษะที่มาด้วย ข้อมูลที่บันทึกไว้ในคอมพิวเตอร์นี้จะยังอยู่และกลับมาเมื่อคุณติดตั้งใหม่",
   "uninstallFailedNeedAdmin": "ถอนการติดตั้งไม่สำเร็จ (ต้องใช้สิทธิ์ผู้ดูแลระบบ)",
   "loadPluginListFailed": "โหลดรายการปลั๊กอินไม่สำเร็จ",
   "enabledToast": "เปิดใช้งาน",

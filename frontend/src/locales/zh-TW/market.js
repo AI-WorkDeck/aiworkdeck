@@ -120,6 +120,8 @@ export default {
   "installedEnableHint": "已安裝，請在「已安裝」中啟用",
   "installFailedNeedAdmin": "安裝失敗（需要管理員權限）",
   "uninstalledToast": "已解除安裝",
+  "confirmUninstallPluginTitle": "解除安裝外掛？",
+  "confirmUninstallPluginContent": "將移除「{name}」及其附帶的技能。它在本機儲存的資料會保留，重新安裝後可繼續使用。",
   "uninstallFailedNeedAdmin": "解除安裝失敗（需要管理員權限）",
   "loadPluginListFailed": "載入外掛列表失敗",
   "enabledToast": "已啟用",
