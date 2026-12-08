@@ -4624,6 +4624,8 @@ export default {
       importController = new AbortController()
       const signal = importController.signal
       isUploading.value = true
+      const completedBefore = batch.completed
+      const foldersBefore = batch.folders.size
       const active = (item) => !signal.aborted && importBatch.value === batch && item.state === 'working'
       const ensureActive = (item) => {
         if (!active(item)) throw Object.assign(new Error('importUncertain'), { uncertain: true })
@@ -4676,6 +4678,10 @@ export default {
       } finally {
         if (batch.uncertain && batch.creatingFolder) batch.directoryUncertain = true
         if (importBatch.value === batch) isUploading.value = false
+        // 文件已进项目但资源管理器不知道（QA N13）：本轮落了文件/建了文件夹，或结果不确定，就请工作台重载文件树
+        if (batch.completed > completedBefore || batch.folders.size > foldersBefore || batch.uncertain) {
+          emit('files-imported', { projectId: batch.projectId })
+        }
       }
     }
 

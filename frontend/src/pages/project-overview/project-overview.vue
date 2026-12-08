@@ -1933,6 +1933,7 @@
                 @menu-state="pushMenuState"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
+                @files-imported="onChatFilesImported"
                 @open-review-tab="handleOpenPlanReviewTab"
                 @open-settings="openSettingsTab"
                 @manage-skills="goToPluginMarket"
