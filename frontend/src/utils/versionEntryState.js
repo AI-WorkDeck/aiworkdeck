@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The numeric badge counts files relative to HEAD, never commits or cloud uploads.
+// The numeric badge counts changed files (unsaved + this work session's autosaves, same set as the quit dialog), never commits or cloud uploads.
 export function versionEntryState(t, { status = {}, cloud, conflict = false, unavailable = false, review = 0, queued = false } = {}) {
   const count = status.enabled ? Math.max(0, Math.floor(Number(status.changedCount) || 0)) : 0
   const details = []
