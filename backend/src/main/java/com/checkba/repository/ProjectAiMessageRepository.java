@@ -100,6 +100,19 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
             @org.springframework.data.repository.query.Param("scope") String scope);
 
     /**
+     * 会话内容检索（patrol 20261202-0450）：本人在本项目里、用户问句或助手回答（content /
+     * displayContent）含 pattern 的会话 id。pattern 已小写、以 '!' 转义 LIKE 通配符。
+     * 工具结果等其它角色的行不参与——那不是「说过的话」。
+     */
+    @org.springframework.data.jpa.repository.Query(
+        "SELECT DISTINCT m.conversationId FROM ProjectAiMessage m WHERE m.projectId = :projectId AND m.userId = :userId " +
+        "AND m.conversationId IS NOT NULL AND m.role IN ('USER', 'ASSISTANT') " +
+        "AND (LOWER(m.content) LIKE :pattern ESCAPE '!' OR LOWER(m.displayContent) LIKE :pattern ESCAPE '!')")
+    List<String> findConversationIdsContaining(@org.springframework.data.repository.query.Param("projectId") Long projectId,
+            @org.springframework.data.repository.query.Param("userId") Long userId,
+            @org.springframework.data.repository.query.Param("pattern") String pattern);
+
+    /**
      * 一批会话的标题素材（dev-board#779 K18）：给「分支自 &lt;父标题&gt;」角标解析父会话的标题。
      *
      * <p>为什么要单独一条：父会话不一定在当前这页列表里（可能是别人发起的、可能已经滚出视野），
