@@ -33,7 +33,7 @@ function parseArgs(argv) {
     else if (a === '--after') o.after = next()
     else if (a === '--models') o.models = next().split(',').map(s => s.trim()).filter(Boolean)
     else if (a === '--sentences') o.sentences = next()
-    else if (a === '--only') o.only = next().split(',')
+    else if (a === '--only') o.only = next().split(',').map(x => x.trim()).filter(Boolean)
     else if (a === '--runs') o.runs = Number(next())
     else if (a === '--concurrency') o.concurrency = Number(next())
     else if (a === '--run-timeout') o.runTimeout = Number(next())
@@ -200,7 +200,11 @@ function loadSentences(file, only) {
   const j = JSON.parse(fs.readFileSync(file, 'utf8'))
   let list = Array.isArray(j) ? j : j.sentences
   if (!Array.isArray(list)) throw new Error('句子文件需为数组或 {sentences:[...]}')
-  if (only) list = list.filter(s => only.includes(s.id))
+  if (only) {
+    const unknown = only.filter(id => !list.some(s => s.id === id))
+    if (unknown.length) throw new Error(`--only 里有句子集中不存在的 id：${unknown.join(', ')}（可用：${list.map(s => s.id).join(', ')}）`)
+    list = list.filter(s => only.includes(s.id))
+  }
   // 句子集级的企查查演示桩目录（相对句子文件）：实例以 ai.tools.enterprise-demo-fixtures 读虚构工商数据，不出网（dev-board#1922）
   if (j.enterpriseFixtures) list.enterpriseFixtures = path.resolve(path.dirname(file), j.enterpriseFixtures)
   for (const s of list) {
