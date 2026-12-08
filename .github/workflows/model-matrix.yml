@@ -9,7 +9,8 @@
 name: Model matrix
 on:
   schedule:
-    - cron: '0 18 * * *' # 02:00 Beijing
+    # 17 past, not on the hour: GitHub drops top-of-hour schedule events under load (the first 18:00 slot on 2026-12-08 never fired)
+    - cron: '17 18 * * *' # 02:17 Beijing
   workflow_dispatch:
     inputs:
       profile:
@@ -46,6 +47,10 @@ on:
         description: '逗号分隔的句子 id，只跑这几句（留空 = 整个句子集）'
         type: string
         default: ''
+      continue_eval:
+        description: '同时跑 Continue 评测（仅 cn 档、整个句子集时生效；约 <$0.01），手动补跑夜跑时保持勾选'
+        type: boolean
+        default: true
 permissions:
   contents: read
   actions: read # nightly: look up the last successful scheduled run to skip an unchanged master
@@ -83,19 +88,55 @@ jobs:
           BEFORE: ${{ inputs.before }}
           AFTER: ${{ inputs.after }}
           NIGHTLY: ${{ github.event_name == 'schedule' }}
+          PROFILE: ${{ matrix.profile }}
           GH_TOKEN: ${{ github.token }}
+          # intl 夜跑只在这些路径有改动时跑（lead 2026-12-08：intl 一晚约 $8.4，评测 key 余额撑不住每晚跑）
+          AI_PATHS: >-
+            backend/src/main/java/com/checkba/service/ai backend/src/main/resources/prompts
+            frontend/src/components/ChatInterface.vue frontend/src/components/AgentMessage frontend/src/components/chat
+            frontend/src/composables/useAgentStream.js frontend/src/composables/agentTagProtocol.mjs scripts/eval
         run: |
           set -euo pipefail
+          skipped=false
+          skip() {
+            echo "$1"
+            { echo "## ${PROFILE} leg skipped"; echo "$1"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            skipped=true
+          }
           if [ "$NIGHTLY" = true ]; then
             # before = 最新正式版 tag（不含 -rc 等预发布），after = master
             BEFORE=$(git tag -l 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
             AFTER=master
             last=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/model-matrix.yml/runs?event=schedule&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
             if [ "$last" = "$(git rev-parse origin/master)" ]; then
-              echo "master unchanged since the last successful nightly run ($last): skipping, no model spend."
-              echo "skip=true" >> "$GITHUB_OUTPUT"
+              skip "master unchanged since the last successful nightly run ($last): skipping, no model spend."
+            elif [ "$PROFILE" = intl ]; then
+              # cn 每晚跑（便宜）；intl 至多隔晚一次，且只在上次真正跑过 intl 之后 AI 相关路径有改动时跑
+              # 手动跑的 intl（workflow_dispatch）也算（lead 2026-12-08：12-08 那次手动 intl 抵当晚的夜跑）；只跑了几句的手动 run 也会算，宁可少跑
+              prev=""
+              prev_at=""
+              runs_url="repos/${GITHUB_REPOSITORY}/actions/workflows/model-matrix.yml/runs?status=success&per_page=20"
+              ran_intl='.jobs[] | select(.name == "matrix (intl)") | select(any(.steps[]; .name == "Run model matrix" and .conclusion == "success")) | "\(.head_sha) \(.started_at)"'
+              for id in $(gh api "$runs_url" --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .id'); do
+                line=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$id/jobs" --jq "$ran_intl" | head -1)
+                if [ -n "$line" ]; then
+                  prev=${line%% *}
+                  prev_at=${line#* }
+                  break
+                fi
+              done
+              if [ -n "$prev" ]; then
+                age=$(( $(date -u +%s) - $(date -u -d "$prev_at" +%s) ))
+                if [ "$age" -lt $((40 * 3600)) ]; then
+                  skip "intl ran $((age / 3600)) h ago (at most every other night): skipping."
+                elif git cat-file -e "${prev}^{commit}" 2>/dev/null && git diff --quiet "$prev" origin/master -- $AI_PATHS; then
+                  skip "no AI-relevant change since the last intl run ($prev): skipping."
+                fi
+              fi
             fi
           fi
+          if [ "$skipped" = true ]; then exit 0; fi
           resolve() {
             if git rev-parse --verify --quiet "origin/$1^{commit}" >/dev/null; then git rev-parse "origin/$1^{commit}"
             else git rev-parse --verify "$1^{commit}"; fi
@@ -162,8 +203,11 @@ jobs:
           node scripts/eval/model-matrix.mjs "${args[@]}"
       # X39 / QA N11：「继续」不重复已写内容（含续写把断开行另起编号重写）。只在夜跑的 cn 一路跑一次（约 24 次 flash 调用，<$0.01）；
       # 判分按用户看到的结果（应用同一套接缝去重之后），不达标整个夜跑变红
+      # 手动补跑的夜跑也要完整：workflow_dispatch 在 cn 档、未用 only 过滤、continue_eval 勾选时同样跑
       - name: Continue eval (X39 / QA N11, nightly)
-        if: always() && github.event_name == 'schedule' && matrix.profile == 'cn' && steps.refs.outputs.skip != 'true'
+        if: >-
+          always() && matrix.profile == 'cn' && steps.refs.outputs.skip != 'true' &&
+          (github.event_name == 'schedule' || (inputs.continue_eval && inputs.only == ''))
         env:
           OPENROUTER_API_KEY: ${{ secrets.EVAL_OPENROUTER_API_KEY }}
         run: |
@@ -175,7 +219,11 @@ jobs:
         if: always() && steps.refs.outputs.skip != 'true'
         run: |
           r=$(ls -d scripts/eval/out/*/ 2>/dev/null | sort | tail -1 || true)
-          if [ -n "$r" ] && [ -f "$r/report.md" ]; then cat "$r/report.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$r" ] && [ -f "$r/report.md" ]; then
+            # 每档花费放在最上面（lead 2026-12-08：按档盯评测 key 余额）
+            cost=$(grep -oE '成本合计约 \*\*\$[0-9.]+' "$r/report.md" | grep -oE '[0-9.]+$' | head -1 || true)
+            echo "## ${{ matrix.profile }} leg cost: \$${cost:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+            cat "$r/report.md" >> "$GITHUB_STEP_SUMMARY"
           else echo "未生成 report.md，见步骤日志。" >> "$GITHUB_STEP_SUMMARY"; fi
       - name: Upload results
         if: always() && steps.refs.outputs.skip != 'true'
