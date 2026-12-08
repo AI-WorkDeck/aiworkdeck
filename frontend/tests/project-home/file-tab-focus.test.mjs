@@ -125,16 +125,25 @@ test('Quick Look follows tree navigation without opening tabs; double click open
   assert.equal(focused, 1)
 })
 
-test('single image click selects without creating a tab; other files retain single-click opening', () => {
+test('mouse click opens an image in its own tab; arrow keys keep the preview following the selection', () => {
   const vm = workspace()
   vm.handleFileTreeSelect({ id: 1, name: 'one.jpg' })
-  assert.equal(vm.leftFiles.length, 0)
-  vm.handleFileTreeOpen({ id: 1, name: 'one.jpg' })
-  assert.equal(vm.leftFiles.length, 1)
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1]); assert.equal(vm.activeFileIdLeft, 1)
   vm.handleFileTreeSelect({ id: 2, name: 'two.jpg' })
-  assert.equal(vm.leftFiles.length, 1); assert.equal(vm.activeFileIdLeft, 2)
-  vm.handleFileTreeSelect({ id: 3, name: 'draft.docx' })
-  assert.equal(vm.leftFiles.length, 2); assert.equal(vm.activeFileIdLeft, 3)
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1, 2]); assert.equal(vm.activeFileIdLeft, 2)
+  vm.handleFileTreeNavigate({ id: 3, name: 'three.jpg' })
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1, 3]); assert.equal(vm.activeFileIdLeft, 3)
+  vm.handleFileTreeSelect({ id: 4, name: 'draft.docx' })
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1, 3, 4]); assert.equal(vm.activeFileIdLeft, 4)
+})
+
+test('a mouse click on an image opens it even when a document editor is active', () => {
+  const vm = workspace()
+  vm.handleFileTreeSelect({ id: 1, name: 'draft.docx' })
+  vm.handleFileTreeNavigate({ id: 2, name: 'photo.png' })
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1])
+  vm.handleFileTreeSelect({ id: 2, name: 'photo.png' })
+  assert.deepEqual(vm.leftFiles.map(file => file.id), [1, 2]); assert.equal(vm.activeFileIdLeft, 2)
 })
 
 

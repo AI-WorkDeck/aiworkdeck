@@ -48,7 +48,8 @@ export const fileOpenTabsMethods = {
     handleFileTreeSelect(file) {
       if (!file || file.isFolder) return
       if (this.quickLookFile) { this.quickLookFile = file; return }
-      if (isImagePreview(file)) { this.handleFileTreeNavigate(file); return }
+      // A mouse click opens an image in a tab like any document; only arrow keys
+      // (file-navigate) let an image preview follow the selection.
       this.openFile(file)
     },
 

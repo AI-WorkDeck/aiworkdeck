@@ -18,6 +18,9 @@ await page.evaluateOnNewDocument(() => {
   if (location.protocol !== 'about:') {
     localStorage.setItem('awd_app_language', 'zh-CN')
     localStorage.setItem('project_42_leftPaneKey', 'files')
+    // Skip the one-time Activity Log notice (dev-board#1890); its modal covers the tree.
+    localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
+    localStorage.setItem('awd_work_log_recording_notice', JSON.stringify({ type: 'string', data: 'shown' }))
   }
 })
 await page.setRequestInterception(true)
@@ -45,10 +48,11 @@ try {
   await page.goto(base + '/#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0' })
   await page.waitForSelector('.file-tree .tree-item[data-file-id="1"]', { visible: true })
   await page.click('.file-tree .tree-item[data-file-id="1"]')
-  assert.equal(await page.$('.pane-content .file-preview'), null, 'single image click only selects')
+  await page.waitForFunction(() => document.querySelector('.pane-content .preview-title')?.textContent === '01-red.svg')
+  const clickTabs = await page.$$eval('.tab-item', elements => elements.length)
   await page.keyboard.press('Space')
   await page.waitForSelector('.quick-look-mask .preview-img', { visible: true })
-  assert.equal(await page.$('.pane-content .file-preview'), null, 'quick look does not create a tab')
+  assert.equal(await page.$$eval('.tab-item', elements => elements.length), clickTabs, 'quick look does not create a tab')
   await page.keyboard.press('Escape')
   await page.waitForSelector('.quick-look-mask', { hidden: true })
   await page.click('.file-tree .tree-item[data-file-id="1"]', { clickCount: 2 })
@@ -83,5 +87,5 @@ try {
   assert.equal(await page.$('.quick-look-mask'), null)
   await page.screenshot({ path: out + '/tab-preview.png' })
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ passed: true, checks: ['single click selects without tab', 'double click opens tab', 'arrow image replacement', 'stable tab count', 'space popup', 'popup navigation', 'Escape and Space close', 'focus restoration', 'native double click', 'input space preserved', 'no-drag mask'], screenshotDirectory: out }))
+  console.log(JSON.stringify({ passed: true, checks: ['single click opens image tab', 'double click opens tab', 'arrow image replacement', 'stable tab count', 'space popup', 'popup navigation', 'Escape and Space close', 'focus restoration', 'native double click', 'input space preserved', 'no-drag mask'], screenshotDirectory: out }))
 } catch (error) { await page.screenshot({ path: out + '/failure.png' }); console.error(errors); throw error } finally { await browser.close() }
