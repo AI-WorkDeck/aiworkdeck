@@ -132,7 +132,6 @@ export default {
   "projectHome": "ภาพรวมโครงการ",
   "allProjects": "โครงการทั้งหมด…",
   "closeProject": "ปิดโปรเจกต์",
-  "statusInProgress": "กำลังดำเนินการ",
   "collab": "การทำงานร่วมกัน",
   "managerLabel": "หัวหน้า: {name}",
   "me": "ของฉัน",

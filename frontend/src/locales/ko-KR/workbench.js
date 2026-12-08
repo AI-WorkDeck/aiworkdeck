@@ -132,7 +132,6 @@ export default {
   "projectHome": "프로젝트 개요",
   "allProjects": "모든 프로젝트…",
   "closeProject": "프로젝트 닫기",
-  "statusInProgress": "진행 중",
   "collab": "협업",
   "managerLabel": "담당자: {name}",
   "me": "내 정보",

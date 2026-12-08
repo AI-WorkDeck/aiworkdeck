@@ -40,6 +40,13 @@ function mouseButtonOf(e) {
 // 而它对 id 的形状有硬要求（/^[_a-zA-Z][-_a-zA-Z0-9:]*$/，不合就 console.error 后
 // 什么都不做）。标签 id 五花八门（数字主键、`vcmp-<sha>-<ts>`、`diff-a-b-ts`、
 // 浏览器/设置这类虚拟标签），非法字符统一换成下划线。
+/** 真正横向滚动的容器：内容溢出且 overflow-x 是 auto / scroll（只溢出不滚的元素不算） */
+function isHorizontalScroller(el) {
+  if (!el || !(el.scrollWidth > el.clientWidth + 1)) return false
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : el.style
+  return !!style && (style.overflowX === 'auto' || style.overflowX === 'scroll')
+}
+
 function tabDomId(pane, fileId) {
   return 'tab-' + pane + '-' + String(fileId == null ? '' : fileId).replace(/[^A-Za-z0-9_-]/g, '_')
 }
@@ -268,6 +275,8 @@ export const fileOpenTabsMethods = {
         if (opts.review) tab.review = opts.review
         targetList.push(tab)
       }
+      // 已经是活动标签时 id 不变，watcher 不触发：律师把它滚出了视野再从资源管理器点它，也要滚回来（patrol 1205-0150）
+      if (this[targetIdProp] === tabId) this.ensureActiveTabVisible(targetPane)
       this[targetIdProp] = tabId
 
       const mode = this.leftPaneKey || 'files'
@@ -361,8 +370,10 @@ export const fileOpenTabsMethods = {
       const el = document.getElementById(domId)
       if (!el || typeof el.getBoundingClientRect !== 'function') return false
       // 只在这条标签栏内部往上找，别一路找到页面级的横向滚动容器上去。
+      // 要真能横向滚的那层：.tabs-list 自己也「内容溢出」(scrollWidth > clientWidth) 但不滚，
+      // 拿它当容器量，任何标签都算「看得见」，滚出视野的活动标签就再也滚不回来（patrol 1205-0150）。
       let scroller = el.parentElement
-      while (scroller && !(scroller.scrollWidth > scroller.clientWidth + 1)) {
+      while (scroller && !isHorizontalScroller(scroller)) {
         if (scroller.tagName === 'UNI-SCROLL-VIEW') { scroller = null; break }
         scroller = scroller.parentElement
       }
@@ -375,6 +386,8 @@ export const fileOpenTabsMethods = {
     activateTab(file, pane) {
       // 点击 Tab 时，切换对应窗格的激活文件，并聚焦该窗格
       this.focusPane(pane)
+      // 同上：再点一次已激活的标签（如滚出视野后经键盘/菜单激活）也滚回视野
+      if ((pane === 'left' ? this.activeFileIdLeft : this.activeFileIdRight) === file.id) this.ensureActiveTabVisible(pane)
       if (pane === 'left') {
         this.activeFileIdLeft = file.id
       } else {
@@ -459,6 +472,31 @@ export const fileOpenTabsMethods = {
       if (e.preventDefault) e.preventDefault()
       if (e.stopPropagation) e.stopPropagation()
       this.closeFile(file.id, pane)
+    },
+
+    // 标签右键菜单与批量关闭（patrol 1205-0150：开了 30 个标签只能一个个点 ×）
+    onTabContextMenu(e, file, pane) {
+      if (!file) return
+      const list = pane === 'right' ? this.rightFiles : this.leftFiles
+      this._tabContextTarget = { id: file.id, pane }
+      this.$refs.tabContextMenu?.open({ x: e?.clientX ?? 0, y: e?.clientY ?? 0, count: list.length, index: list.findIndex(f => f.id === file.id) })
+    },
+    onTabContextSelect(which) {
+      const target = this._tabContextTarget
+      this._tabContextTarget = null
+      if (target) return this.closeTabsBulk(target.pane, target.id, which)
+    },
+    /**
+     * which: close | others | right | all。逐个走 closeFile：未保存的文档照旧先落盘或询问，
+     * 律师在询问里选「继续编辑」的那一个留下，其余照关。
+     */
+    async closeTabsBulk(pane, anchorId, which) {
+      const list = pane === 'right' ? this.rightFiles : this.leftFiles
+      const idx = list.findIndex(f => f.id === anchorId)
+      if (idx === -1) return
+      const ids = which === 'close' ? [anchorId]
+        : list.filter((f, i) => which === 'all' || (which === 'others' && i !== idx) || (which === 'right' && i > idx)).map(f => f.id)
+      for (const id of ids) await this.closeFile(id, pane)
     },
     async closeFile(fileId, pane) {
       const list = pane === 'left' ? this.leftFiles : this.rightFiles

@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "„{name}“ hat bereits eine Textebene und ist durchsuchbar; es wurde keine neue Datei erstellt",
   "ocrStopped": "Angehalten; {count} Datei(en) nicht verarbeitet",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Tab-Aktionen",
+    "close": "Schließen",
+    "closeOthers": "Andere schließen",
+    "closeRight": "Tabs rechts schließen",
+    "closeAll": "Alle schließen"
+  },
+  "rightPaneHint": "Ziehen Sie einen Tab hierher oder klicken Sie in diesen Bereich und öffnen Sie eine Datei im Dateibaum.",
 }

@@ -48,3 +48,17 @@ test('selection and profile changes sync the current automatic context without g
   assert.deepEqual(f.calls.filter(c=>c.action==='semantic-context').at(-1).data,{documentType:'contract',sourceFileIds:[]})
   assert.equal(f.calls.some(c=>c.action==='semantic-generate'),false)
 })
+
+// patrol 1202-2010a: one settings-type sheet at a time inside the editor page
+test('the Drafting sheet announces itself and closes when Autocomplete settings open', async t => {
+  const { EDITOR_SHEET_EVENT } = await import('../../src/composables/writingAssistancePresentation.js')
+  const f = fixture(t); const seen = []
+  f.doc.addEventListener(EDITOR_SHEET_EVENT, e => seen.push(e.detail.owner))
+  await f.open()
+  assert.equal(f.sheet().hidden, false); assert.deepEqual(seen, ['semantic'])
+  f.doc.dispatchEvent(new f.dom.window.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'semantic' } }))
+  assert.equal(f.sheet().hidden, false, 'its own announcement does not close it')
+  f.doc.dispatchEvent(new f.dom.window.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'completion' } })); await tick()
+  assert.equal(f.sheet().hidden, true)
+  assert.equal(f.states().at(-1).open, false, 'the host toolbar learns it closed')
+})

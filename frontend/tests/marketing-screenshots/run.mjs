@@ -339,6 +339,10 @@ const SHOTS = [
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '客户协作')
+      // Patrol 1202-0045: in the lawyer's own case the Clients rail keeps the lawyer side; the client join page
+      // is the 「受邀项目」 entry at the bottom of that pane.
+      await page.waitForSelector('.dd-client-joined', { timeout: 20000 })
+      await page.click('button.dd-client-joined')
       await waitText(page, '律师发送的访问码')
       // The join form renders before the connection list has loaded; until it has, a 「正在加载」 line sits
       // under it, so the shot depended on timing (POLISH X52: 14086 vs 15846 px on the same code).

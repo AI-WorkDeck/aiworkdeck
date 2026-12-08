@@ -132,7 +132,6 @@ export default {
   "projectHome": "Επισκόπηση έργου",
   "allProjects": "Όλα τα έργα…",
   "closeProject": "Κλείσιμο έργου",
-  "statusInProgress": "Σε εξέλιξη",
   "collab": "Συνεργασία",
   "managerLabel": "Υπεύθυνος: {name}",
   "me": "Εγώ",

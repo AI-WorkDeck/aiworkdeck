@@ -132,7 +132,6 @@ export default {
   "projectHome": "プロジェクト概要",
   "allProjects": "すべてのプロジェクト…",
   "closeProject": "プロジェクトを閉じる",
-  "statusInProgress": "進行中",
   "collab": "コラボレーション",
   "managerLabel": "リーダー: {name}",
   "me": "自分",

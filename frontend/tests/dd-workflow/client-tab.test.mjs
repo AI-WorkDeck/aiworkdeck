@@ -56,8 +56,9 @@ test('C16 retest: 客户协作 on a lawyer\'s own shared case does not open the 
   const base = { hasProject: true, isClientView: false, dynamicPlugins: [], lastActiveIdsByMode: { left: {}, right: {} }, leftPaneKey: 'files', saveActiveIdsByMode() {}, sidebarCollapsed: false, openDdClientTab() { opened++ } }
   methods.toggleLeftPane.call({ ...base, hasNamedProject: true, collabLinked: true }, 'dd-client')
   assert.equal(opened, 0, 'own shared case: the pane leads with this case\'s clients')
-  methods.toggleLeftPane.call({ ...base, hasNamedProject: false, collabLinked: false }, 'dd-client')
   methods.toggleLeftPane.call({ ...base, hasNamedProject: true, collabLinked: false }, 'dd-client')
+  assert.equal(opened, 0, 'patrol 1202-0045: own case not shared yet: still the lawyer side, not the client join page')
+  methods.toggleLeftPane.call({ ...base, hasNamedProject: false, collabLinked: false }, 'dd-client')
   methods.toggleLeftPane.call({ ...base, hasNamedProject: true, collabLinked: true, isClientView: true }, 'dd-client')
-  assert.equal(opened, 3, 'no shared case, or a client: the join page opens as before')
+  assert.equal(opened, 2, 'no project, or a client: the join page opens as before')
 })

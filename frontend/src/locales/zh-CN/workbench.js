@@ -135,7 +135,6 @@ export default {
   projectHome: '项目概览',
   allProjects: '全部项目…',
   closeProject: "关闭项目",
-  statusInProgress: '进行中',
   collab: '协作',
   managerLabel: '负责人：{name}',
   me: '我',

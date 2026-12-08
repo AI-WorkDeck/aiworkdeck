@@ -132,7 +132,6 @@ export default {
   "projectHome": "Обзор проекта",
   "allProjects": "Все проекты…",
   "closeProject": "Закрыть проект",
-  "statusInProgress": "В процессе",
   "collab": "Совместная работа",
   "managerLabel": "Руководитель: {name}",
   "me": "Я",

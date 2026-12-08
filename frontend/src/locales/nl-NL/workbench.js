@@ -132,7 +132,6 @@ export default {
   "projectHome": "Projectoverzicht",
   "allProjects": "Alle projecten…",
   "closeProject": "Project sluiten",
-  "statusInProgress": "Bezig",
   "collab": "Samenwerking",
   "managerLabel": "Verantwoordelijke: {name}",
   "me": "Ik",

@@ -132,7 +132,6 @@ export default {
   "projectHome": "प्रोजेक्ट अवलोकन",
   "allProjects": "सभी प्रोजेक्ट…",
   "closeProject": "प्रोजेक्ट बंद करें",
-  "statusInProgress": "प्रगति पर",
   "collab": "सहयोग",
   "managerLabel": "लीड: {name}",
   "me": "मैं",

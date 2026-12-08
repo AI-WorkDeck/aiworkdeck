@@ -76,9 +76,6 @@
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
-            <view v-else-if="hasNamedProject" class="project-status-badge">
-              <text class="status-text">{{ $t('workbench.statusInProgress') }}</text>
-            </view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -815,13 +812,14 @@
           />
           <!-- 已自动合入的相邻段落，请过目（版本面板上方；点开一次才消失，与版本入口小角标同源） -->
           <MergeNeighborNotices v-if="leftPaneKey === 'version' && hasNamedProject" :project-id="projectId" />
-          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry">
-            <component :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
+          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry" :class="{ 'lawyer-first': hasNamedProject && !isClientView }">
+            <!-- patrol 1202-0045：律师自己的案卷里，律师一侧（本案客户 / 客户问答助手）排在前面，「作为客户受邀的项目」排最后 -->
+            <component :is="'button'" type="button" class="dd-client-nav dd-client-joined" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.client.invitedProjects') }}</text>
               <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('dd-client')) }}</text>
               <text aria-hidden="true">›</text>
             </component>
-            <text class="dd-client-nav-hint">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
+            <text class="dd-client-nav-hint dd-client-joined">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
             <!-- C16：在自己的案卷里，这里还要能看到并管理这份案卷的客户（上面那一项是「我作为客户受邀的项目」） -->
             <!-- C45: with no client yet, 案件参与人 has nowhere to issue a code; open the invite dialog on 客户 instead -->
             <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="projectClientCount ? openCollab('people') : openInviteClient()">
@@ -1046,6 +1044,7 @@
                       @tap="activateTab(file, 'left')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'left')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'left')"
                       @dragstart="onTabDragStart($event, file, 'left')"
                       @dragover.prevent="onTabDragOver($event, file, 'left')"
                       @drop.prevent="onTabDropOnItem($event, file, 'left')"
@@ -1089,6 +1088,7 @@
                       @tap="activateTab(file, 'right')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'right')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'right')"
                       @dragstart="onTabDragStart($event, file, 'right')"
                       @dragover.prevent="onTabDragOver($event, file, 'right')"
                       @drop.prevent="onTabDropOnItem($event, file, 'right')"
@@ -1800,9 +1800,13 @@
                       @locator-consumed="onLocatorConsumed"
                     />
                   </view>
-                  <view v-else-if="!activeFileRight" class="pane-empty">
+                  <!-- patrol 1203-0410: the idle right pane takes a dropped tab (same as its tab bar) and says how to fill it -->
+                  <view v-else-if="!activeFileRight" class="pane-empty"
+                    @dragover.prevent="onTabDropZoneDragOver('right')"
+                    @drop.prevent="onTabDropOnZone($event, 'right')">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
                     <text class="empty-text">{{ $t('workbench.rightPaneIdle') }}</text>
+                    <text class="empty-sub right-pane-hint">{{ $t('workbenchOps.rightPaneHint') }}</text>
                   </view>
                 </view>
               </view>
@@ -2393,6 +2397,7 @@
 
       <!-- 命令面板（⌥⌘P）：与菜单栏读同一份命令表 -->
       <TabsPlusMenu ref="tabsPlusMenu" @select="onTabsPlusSelect" />
+      <TabContextMenu ref="tabContextMenu" @select="onTabContextSelect" />
       <CommandPalette
         v-if="commandPaletteVisible"
         @run="onCommandPaletteRun"
@@ -2599,6 +2604,7 @@ import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
+import TabContextMenu from '@/components/TabContextMenu.vue'
 import AppMenuBar from '@/components/AppMenuBar.vue'
 import DesktopUpdateIndicator from '@/components/DesktopUpdateIndicator.vue'
 import FilePreview from '@/components/FilePreview.vue'
@@ -2811,6 +2817,7 @@ import { HOST_REVIEWS_KEY, reviewsEntryMethods } from './reviewsEntry.js'
 import { loadSidebarCollapsed, saveSidebarCollapsed } from './sidebarCollapse.js'
 import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
+import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
@@ -2907,6 +2914,7 @@ export default {
     QuickOpenPanel,
     CommandPalette,
     TabsPlusMenu,
+    TabContextMenu,
     AppMenuBar,
     DesktopUpdateIndicator,
     FileTree,
@@ -9182,7 +9190,13 @@ export default {
 
     buildExportFolderTree(allFiles) {
       if (!Array.isArray(allFiles) || !allFiles.length) return []
-      const folders = allFiles.filter(f => f && f.isFolder)
+      // 系统文件夹（暂存区等）和它底下的一切不给选：文件树里也是隐藏的（patrol 1202-1550）
+      const hidden = new Set(allFiles.filter(f => f && f.isFolder && HIDDEN_SYSTEM_FOLDER_NAMES.has(f.name)).map(f => f.id))
+      for (let grew = hidden.size > 0; grew;) {
+        grew = false
+        for (const f of allFiles) if (f && f.isFolder && !hidden.has(f.id) && hidden.has(f.parentId)) { hidden.add(f.id); grew = true }
+      }
+      const folders = allFiles.filter(f => f && f.isFolder && !hidden.has(f.id))
       if (!folders.length) return []
 
       const map = new Map()

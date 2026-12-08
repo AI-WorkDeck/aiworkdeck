@@ -392,25 +392,6 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-surface);
 }
 
-.project-status-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--awd-panel-fs-sec);
-  line-height: var(--awd-line-height-ui);
-  flex-shrink: 0;
-  background-color: var(--awd-accent-soft);
-  border: 1px solid transparent; // Cleaner look
-  border-radius: var(--awd-radius-sm);
-  padding: 1px 6px;
-
-  .status-text {
-    font-size: var(--awd-panel-fs-sec);
-    font-weight: 500;
-    color: var(--awd-accent-text); // Dark green text on light green bg
-  }
-}
-
 // 试用版 / 宽限预警 / 余额不足三枚 chip 已并进右上角账户入口的下拉（dev-board#1047），
 // 样式随之搬进 components/account/AccountEntry.vue。
 
@@ -945,6 +926,8 @@ $color-accent: var(--awd-mint); // Mint Green
   font-size: 12.5px;
   color: var(--awd-text-2);
 }
+
+.right-pane-hint { max-width: 300px; padding-inline: 16px; text-align: center; line-height: 1.5; }
 
 .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.5; } // Keep for fallback/refs if any
 
@@ -3484,6 +3467,9 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .form-dialog-header {
+  /* <text> 在 H5 是行内元素：不竖排的话标题与副标题挤成一行（「Export to WordChoose a location…」，patrol 1202-1550） */
+  display: flex;
+  flex-direction: column;
   padding: 32rpx 40rpx 16rpx;
   border-bottom: 1rpx solid var(--awd-border);
 }
@@ -5130,6 +5116,12 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-panel-text);
   font-size: var(--awd-panel-fs);
 }
+/* 律师自己的案卷：「受邀的项目」（客户一侧）排到律师一侧的入口后面 */
+.dd-client-entry.lawyer-first {
+  display: flex;
+  flex-direction: column;
+  .dd-client-joined { order: 1; }
+}
 .dd-client-nav {
   width: 100%; min-width: 0; margin: 0; padding: var(--awd-panel-gap);
   display: flex; align-items: center; gap: var(--awd-panel-gap);
@@ -5387,8 +5379,6 @@ $color-accent: var(--awd-mint); // Mint Green
 @media (max-width: 879px) {
   .header-tools-optional { display: none; }
   .header-more-btn { display: flex; }
-  /* 项目名比「进行中」状态徽标要紧：窄时让位给名字（状态在项目概览里照样看得到） */
-  .project-header .project-status-badge { display: none; }
 }
 /* rail「更多」（Q28 / X-S10） */
 .rail-more-dots { font-size: var(--awd-font-size-title); line-height: 20px; }

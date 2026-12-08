@@ -132,7 +132,6 @@ export default {
   "projectHome": "Aperçu du projet",
   "allProjects": "Tous les projets…",
   "closeProject": "Fermer le projet",
-  "statusInProgress": "En cours",
   "collab": "Travail collaboratif",
   "managerLabel": "Responsable : {name}",
   "me": "Moi",

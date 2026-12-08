@@ -132,7 +132,6 @@ export default {
   "projectHome": "專案概覽",
   "allProjects": "全部專案…",
   "closeProject": "關閉專案",
-  "statusInProgress": "進行中",
   "collab": "協作",
   "managerLabel": "負責人：{name}",
   "me": "我",

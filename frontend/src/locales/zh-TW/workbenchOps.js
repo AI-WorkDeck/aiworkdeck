@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "「{name}」本身帶文字層，已經可以搜尋，未產生新檔案",
   "ocrStopped": "已停止，{count} 份未處理",
   "subscribeProBtn": "個人 Pro ¥9.9",
+  "tabMenu": {
+    "aria": "分頁操作",
+    "close": "關閉",
+    "closeOthers": "關閉其他",
+    "closeRight": "關閉右側分頁",
+    "closeAll": "全部關閉"
+  },
+  "rightPaneHint": "把分頁拖到這裡，或點一下這一側，再從檔案樹開啟檔案。",
 }

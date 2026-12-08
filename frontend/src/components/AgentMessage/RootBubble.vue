@@ -119,7 +119,7 @@
                  菜单向上弹，透明遮罩点外即收。按需展示：本轮已经改过文档、正在反问、
                  或只是一句回执时都不出（判据在 utils/useInDocumentVisibility.js，dev-board#728）。 -->
             <div v-if="showUseInDocument" class="message-actions">
-               <div class="msg-act-trigger" :class="{ active: showActions }" @click.stop="showActions = !showActions">
+               <div class="msg-act-trigger" :class="{ active: showActions }" @click.stop="toggleActions">
                   <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
                      <polyline points="14 2 14 8 20 8"></polyline>
@@ -127,7 +127,7 @@
                   </svg>
                   <span>{{ $t('chat.useInDocument') }}</span>
                </div>
-               <div v-if="showActions" class="msg-act-menu">
+               <div v-if="showActions" ref="actMenu" class="msg-act-menu" :class="{ below: actMenuBelow }">
                   <div class="msg-act-item" @click="pickAction('insert')">{{ $t('chat.insertToDocument') }}</div>
                   <div class="msg-act-item" @click="pickAction('replace')">{{ $t('chat.replaceSelection') }}</div>
                   <div class="msg-act-item" @click="pickAction('export')">{{ $t('chat.exportAsWord') }}</div>
@@ -204,7 +204,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch, inject } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, inject } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import TodoProgressCard from './TodoProgressCard.vue'
 import ProcessCard from './ProcessCard.vue'
@@ -293,6 +293,25 @@ const showUseInDocument = computed(() => shouldShowUseInDocument(props.bubble))
 function pickAction(type) {
   showActions.value = false
   sendAction(type)
+}
+// 菜单默认向上弹；回答贴着对话区顶部时上面放不下，第一项「插入到当前文档」会被滚动区裁掉（patrol 1202-1550）。
+// 打开后量一下：上方被裁就改向下弹。
+const actMenu = ref(null)
+const actMenuBelow = ref(false)
+function toggleActions() {
+  showActions.value = !showActions.value
+  actMenuBelow.value = false
+  if (showActions.value) nextTick(placeActMenu)
+}
+function placeActMenu() {
+  const menu = actMenu.value
+  if (!menu) return
+  let top = 0
+  for (let el = menu.parentElement; el; el = el.parentElement) {
+    const overflowY = getComputedStyle(el).overflowY
+    if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'hidden') { top = el.getBoundingClientRect().top; break }
+  }
+  if (menu.getBoundingClientRect().top < top) actMenuBelow.value = true
 }
 
 // ---- 复制 / 重新生成（dev-board#790）----
@@ -596,6 +615,11 @@ function isApprovalPending(art) {
   padding: 4px;
   z-index: 99;
   min-width: 140px;
+}
+
+.msg-act-menu.below {
+  bottom: auto;
+  top: calc(100% + 2px);
 }
 
 .msg-act-item {

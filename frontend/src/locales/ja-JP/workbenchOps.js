@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "「{name}」にはすでにテキストレイヤーがあり検索できるため、新しいファイルは作成しませんでした",
   "ocrStopped": "停止しました。未処理 {count} 件",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "タブの操作",
+    "close": "閉じる",
+    "closeOthers": "他を閉じる",
+    "closeRight": "右側のタブを閉じる",
+    "closeAll": "すべて閉じる"
+  },
+  "rightPaneHint": "ここにタブをドラッグするか、この側をクリックしてからエクスプローラーでファイルを開きます。",
 }

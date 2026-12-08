@@ -117,7 +117,8 @@
         <template v-if="marketTab === 'mcp'">
           <view class="msb-builtin-note"><text>{{ $t('mcp.description') }}</text><text class="msb-builtin-action" @tap="openMcpSettings">{{ $t('mcp.add') }}</text></view>
           <view v-if="mcpError" class="msb-empty msb-error" role="alert">{{ mcpError }}</view>
-          <view v-for="row in mcpRows" :key="row.id" class="msb-row" @tap="openMcpSettings">
+          <view v-for="row in mcpRows" :key="row.id" class="msb-row" @tap="openMcpSettings(row)">
+            <view class="msb-row-glyph"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></view>
             <view class="msb-row-main"><text class="msb-row-name">{{ row.name }}</text><text class="msb-row-desc">{{ row.meta }}</text></view>
             <text class="msb-row-state">{{ $t('mcp.configure') }}</text>
           </view>
@@ -390,7 +391,8 @@ export default {
     },
     /** 标签顺序：插件在前、Skill 在后，与 MarketPane.vue 已安装 tab 一致。 */
     installedMcpRows() {
-      return this.mcpRows.filter(r => Number(r.raw.revision) > 0 || r.raw.saved || r.raw.configured)
+      // 走官方通道的连接器（企查查 / 北大法宝）AI 已经在用，同样算「已安装」（patrol 1205-1710：原来显示 MCP 0）
+      return this.mcpRows.filter(r => Number(r.raw.revision) > 0 || r.raw.saved || r.raw.configured || r.raw.source === 'official')
     },
     installedGroups() {
       return [
@@ -529,7 +531,7 @@ export default {
     openDetail(row) {
       // group: 「语音」合并插件条目——详情页据此按本机成员 skill 合成视图，
       // 不去在线广场按这个 id 查（'voice' 不是 registry 里的条目）
-      if (row.kind === 'mcp') { this.openMcpSettings(); return }
+      if (row.kind === 'mcp') { this.openMcpSettings(row); return }
       this.$emit('open-detail', { kind: row.kind, id: row.id, name: row.name, group: !!row.group })
     },
     // 购买走系统浏览器：支付要用用户已登录的浏览器会话，内嵌 tab 里付不了
@@ -553,9 +555,11 @@ export default {
       if (fresh.kind === 'skill') await this.installSkillRow(fresh)
       else await this.installPluginRow(fresh)
     },
-    openMcpSettings() {
-      if (this.openSettingsTab) this.openSettingsTab({ nav: 'mcp' })
-      else uni.navigateTo({ url: '/pages/admin/admin?nav=mcp' })
+    // 「配置」带上连接器 id：设置页滚到那张卡并点亮它，而不是停在页顶（patrol 1205-1710）
+    openMcpSettings(row) {
+      const service = row && row.kind === 'mcp' ? row.id : ''
+      if (this.openSettingsTab) this.openSettingsTab({ nav: 'mcp', service })
+      else uni.navigateTo({ url: '/pages/admin/admin?nav=mcp' + (service ? '&service=' + encodeURIComponent(service) : '') })
     },
     mcpIdentity() { return JSON.stringify([getApiBaseUrl(), getCurrentUser()?.id, getCloudAccountGeneration()]) },
     checkMcpIdentity() {

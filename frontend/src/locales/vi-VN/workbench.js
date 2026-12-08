@@ -132,7 +132,6 @@ export default {
   "projectHome": "Tổng quan dự án",
   "allProjects": "Tất cả dự án…",
   "closeProject": "Đóng dự án",
-  "statusInProgress": "Đang tiến hành",
   "collab": "Hợp tác",
   "managerLabel": "Trưởng nhóm: {name}",
   "me": "Tôi",

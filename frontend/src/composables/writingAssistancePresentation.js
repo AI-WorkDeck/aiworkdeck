@@ -6,6 +6,9 @@
    令牌继承不进来，所以令牌表由 editor.html 自带一份。深浅两套由 html.theme-dark
    上的 --awd-* 取值切换，下面不再单列 .theme-dark 的 --wa-* 覆盖。
    表面按浅到深排一条梯：panel=surface > 页脚条=bg > 悬停=surface-2 > 选中=accent-soft。 */
+/** 编辑器页内设置类面板互斥（自动补全设置 / 有据续写）：开的一方在编辑器 document 上发它，另一方关掉自己 */
+export const EDITOR_SHEET_EVENT = 'awd:editor-sheet-open'
+
 export const WRITING_ASSISTANCE_CSS = `
 .awd-writing-assistance {
   --wa-surface:var(--awd-surface); --wa-muted-surface:var(--awd-bg); --wa-text:var(--awd-text);
