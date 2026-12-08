@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "無題のドキュメント",
     "untitledMarkdown": "無題のMarkdown",
     "closeCanvas": "キャンバスを非表示",
+    "showCanvas": "キャンバスを表示",
     "expandSidebar": "サイドバーを展開",
     "collapseSidebar": "サイドバーを折りたたむ",
     "newChat": "新しいチャット",

@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Έγγραφο χωρίς τίτλο",
     "untitledMarkdown": "Markdown χωρίς τίτλο",
     "closeCanvas": "Απόκρυψη καμβά",
+    "showCanvas": "Εμφάνιση καμβά",
     "expandSidebar": "Ανάπτυξη πλαϊνής στήλης",
     "collapseSidebar": "Σύμπτυξη πλαϊνής στήλης",
     "newChat": "Νέα συνομιλία",

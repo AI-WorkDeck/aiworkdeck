@@ -452,6 +452,7 @@ export default {
     untitledDocument: '未命名文稿',
     untitledMarkdown: '未命名 Markdown',
     closeCanvas: '收起画布',
+    showCanvas: '展开画布',
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
     newChat: '新对话',

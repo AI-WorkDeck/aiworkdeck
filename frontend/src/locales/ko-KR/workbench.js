@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "제목 없는 문서",
     "untitledMarkdown": "제목 없는 Markdown",
     "closeCanvas": "캔버스 숨기기",
+    "showCanvas": "캔버스 표시",
     "expandSidebar": "사이드바 펼치기",
     "collapseSidebar": "사이드바 접기",
     "newChat": "새 채팅",

@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "مستند بدون عنوان",
     "untitledMarkdown": "ملف Markdown بدون عنوان",
     "closeCanvas": "إخفاء اللوحة",
+    "showCanvas": "إظهار اللوحة",
     "expandSidebar": "توسيع الشريط الجانبي",
     "collapseSidebar": "طي الشريط الجانبي",
     "newChat": "محادثة جديدة",

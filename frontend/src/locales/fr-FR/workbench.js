@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Document sans titre",
     "untitledMarkdown": "Markdown sans titre",
     "closeCanvas": "Masquer le canevas",
+    "showCanvas": "Afficher le canevas",
     "expandSidebar": "Développer la barre latérale",
     "collapseSidebar": "Réduire la barre latérale",
     "newChat": "Nouveau chat",

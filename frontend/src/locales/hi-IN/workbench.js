@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "शीर्षकहीन दस्तावेज़",
     "untitledMarkdown": "शीर्षकहीन Markdown",
     "closeCanvas": "कैनवास छिपाएँ",
+    "showCanvas": "कैनवास दिखाएँ",
     "expandSidebar": "साइडबार विस्तृत करें",
     "collapseSidebar": "साइडबार संकुचित करें",
     "newChat": "नई चैट",

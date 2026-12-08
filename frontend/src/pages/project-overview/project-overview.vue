@@ -223,6 +223,19 @@
             </svg>
           </view>
 
+          <!-- 3b. 对话模式的画布开关：收起画布后从这里展开（patrol 1203-0150：收起后没有回来的路） -->
+          <view
+            v-if="isChatMode && chatHasCanvasTabs"
+            class="top-bar-btn chat-canvas-toggle"
+            :class="{ active: chatCanvasVisible }"
+            @tap="toggleChatCanvas"
+            :title="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" :aria-label="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" role="button"
+          >
+            <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path v-for="(d, gi) in GLYPHS.docText" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </view>
+
           <!-- 4. Split View -->
           <view
             class="top-bar-btn split-btn"
@@ -3723,6 +3736,9 @@ export default {
     },
     isChatMode() {
       return this.viewMode === 'chat'
+    },
+    chatHasCanvasTabs() {
+      return hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])])
     },
     chatCanvasVisible() {
       return shouldShowChatCanvas({
@@ -7732,6 +7748,10 @@ export default {
       this.$nextTick(() => this.triggerWorkbenchResize())
     },
 
+    toggleChatCanvas() {
+      this.chatCanvasOpen = !this.chatCanvasVisible
+      this.$nextTick(() => this.triggerWorkbenchResize())
+    },
     toggleAiPanel() {
       // 无项目态右栏 AI 不渲染（会话按项目隔离，spec 2026-09-29 §4），菜单 / 快捷键进来也不开
       if (!this.hasProject) return

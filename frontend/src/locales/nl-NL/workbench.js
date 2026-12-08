@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Naamloos document",
     "untitledMarkdown": "Naamloze Markdown",
     "closeCanvas": "Canvas verbergen",
+    "showCanvas": "Canvas weergeven",
     "expandSidebar": "Zijbalk uitklappen",
     "collapseSidebar": "Zijbalk inklappen",
     "newChat": "Nieuwe chat",

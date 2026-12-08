@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "Документ без названия",
     "untitledMarkdown": "Markdown без названия",
     "closeCanvas": "Скрыть холст",
+    "showCanvas": "Показать холст",
     "expandSidebar": "Развернуть боковую панель",
     "collapseSidebar": "Свернуть боковую панель",
     "newChat": "Новый чат",

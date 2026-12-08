@@ -422,6 +422,7 @@ export default {
     "untitledDocument": "未命名文稿",
     "untitledMarkdown": "未命名 Markdown",
     "closeCanvas": "收起畫布",
+    "showCanvas": "展開畫布",
     "expandSidebar": "展開側欄",
     "collapseSidebar": "收起側欄",
     "newChat": "新對話",
