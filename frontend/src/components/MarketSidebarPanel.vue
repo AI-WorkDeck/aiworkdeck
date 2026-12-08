@@ -502,7 +502,8 @@ export default {
     builtinPluginNames(id) {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
       if (!labelKey || typeof this.$t !== 'function') return []
-      return ['zh-CN', 'en-US'].map(locale => this.$t(labelKey, locale)).filter(val => val && val !== labelKey)
+      // vue-i18n：t(key, 'zh-CN') 在 legacy 模式下按当前界面语言取词，换语言要走第三参 { locale }
+      return ['zh-CN', 'en-US'].map(locale => this.$t(labelKey, {}, { locale })).filter(val => val && val !== labelKey)
     },
     heldReasonText(item) {
       return item.reason === 'appVersion'
