@@ -13,8 +13,10 @@ export const MIN_SEAM_KEY = 4
 
 /** The line's text without tags, leading list markers, markdown emphasis or whitespace. */
 export function seamKey(line) {
-  return String(line || '')
-    .replace(/<[^<>\n]*>/g, '')
+  // Strip tags until none are left (a nested '<<x>y>' needs two passes).
+  let s = String(line || ''), prev
+  do { prev = s; s = s.replace(/<[^<>\n]*>/g, '') } while (s !== prev)
+  return s
     .replace(/^\s*(?:(?:[-*+>#]+|\d+[.、)]|[（(]\d+[)）])\s*)+/, '')
     // Stray < > left after tag removal are dropped too: this is a comparison key, never shown.
     .replace(/[*_`~\s<>]/g, '')

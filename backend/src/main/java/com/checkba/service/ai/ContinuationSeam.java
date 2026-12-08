@@ -29,7 +29,10 @@ final class ContinuationSeam {
     /** 去掉标签、行首编号/列表符与 markdown 标记、空白后的正文。 */
     static String seamKey(String line) {
         String s = line == null ? "" : line;
-        s = TAG.matcher(s).replaceAll("");
+        for (String prev = null; !s.equals(prev); ) { // nested tags need more than one pass
+            prev = s;
+            s = TAG.matcher(s).replaceAll("");
+        }
         s = LEADING_MARKERS.matcher(s).replaceFirst("");
         return MARKUP.matcher(s).replaceAll("");
     }
