@@ -64,6 +64,18 @@ class DesktopContextSmokeTest {
     @Autowired
     private org.springframework.core.env.Environment environment;
 
+    @Autowired
+    private org.springframework.context.ConfigurableApplicationContext context;
+
+    /** Desktop repositories bootstrap lazily (S2b); this keeps the startup check that every one of them initializes. */
+    @Test
+    void everyRepositoryInitializesUnderTheLazyDesktopBootstrap() {
+        assertEquals("lazy", environment.getProperty("spring.data.jpa.repositories.bootstrap-mode"));
+        int repositories = context.getBeanNamesForType(org.springframework.data.repository.Repository.class, true, true).length;
+        assertTrue(repositories > 100, "expected the desktop repositories, got " + repositories);
+        assertEquals(java.util.List.of(), com.checkba.config.RepositoryWarmup.warmAll(context));
+    }
+
     @Test
     void desktopHealthUsesRealDatabaseAndBoundedGracefulConfiguration() {
         assertEquals(200, desktopHealth.health().getStatusCode().value());
