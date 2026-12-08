@@ -284,6 +284,21 @@ public class CapabilitySlotRegistry {
         return ref == null || ref.isBlank() ? REF_BUILTIN : ref;
     }
 
+    /**
+     * 实际在用的实现，给管理页「当前」那一栏（巡检 1202-0610）。选中内置（或没选）而随包内置资源不在场时，
+     * 内置解析链接着用的是已装的资源包（LitigationVisualService 的四档链里 pack 是第三档），
+     * 这时报 pack 那个候选，不把一个不可用的内置写成「当前」。其余情况与 effectiveRef 相同。
+     */
+    public String inUseRef(String slotId) {
+        String ref = effectiveRef(slotId);
+        if (!REF_BUILTIN.equals(ref)) return ref;
+        List<Candidate> all = candidates(slotId);
+        boolean builtinOk = all.stream().anyMatch(c -> REF_BUILTIN.equals(c.ref()) && c.available());
+        if (builtinOk) return ref;
+        return all.stream().filter(c -> SOURCE_PACK.equals(c.source()) && c.available())
+                .map(Candidate::ref).findFirst().orElse(ref);
+    }
+
     public String previousRef(String slotId) {
         return systemSettingService.get(previousKey(slotId), "");
     }

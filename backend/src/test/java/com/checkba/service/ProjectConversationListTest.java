@@ -283,4 +283,19 @@ class ProjectConversationListTest {
         assertEquals("标题还在", item.get("title"));
         assertNull(item.get("ownerUserId"));
     }
+
+    @Test
+    void 预览不含Markdown记号_表格读成一行字() {
+        // 巡检 1205-0750：预览里出现「| 日期 | 类型 | … | :--- |」整段表格源码
+        String reply = "<final>本案剩余未完成事项如下：\n\n| 日期 | 类型 | 标题 |\n| :--- | :---: | ---: |\n"
+                + "| 12-05 | 期限 | **提交答辩状** |\n\n## 下一步\n- [ ] 核对[附件](https://example.com/a)与`第8条`\n"
+                + "```json\n{\"a\":1}\n```</final>";
+        when(repository.findProjectConversationSummaries(eq(1L), eq(null), eq(null))).thenReturn(List.<Object[]>of(
+                row("c-md", BASE, reply, "事项", "列出事项", 7L)));
+
+        Map<String, Object> item = conversationsOf(service.listProjectConversations(1L, null, null, 20, 7L)).get(0);
+
+        assertEquals("本案剩余未完成事项如下： 日期 类型 标题 12-05 期限 提交答辩状 下一步 核对附件与第8条 {\"a\":1}",
+                item.get("lastMessage"));
+    }
 }

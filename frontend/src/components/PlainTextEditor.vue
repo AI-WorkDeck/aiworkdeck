@@ -86,6 +86,7 @@ import { html } from '@codemirror/lang-html'
 import { css } from '@codemirror/lang-css'
 import MarkdownIt from 'markdown-it'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { handleRenderedLinkClick } from '@/utils/externalLink.js'
 import { getFileBytesUrl, getFileWriteUrl, getCloudWriteHeaders } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
@@ -877,7 +878,7 @@ export default {
     renderPreview() {
       if (!this._md) {
         // html:false —— 渲染结果直接进 v-html，放行原始 HTML 等于存储型 XSS（同 MarkdownPreview）
-        this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+        this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true })).use(taskListPlugin)
       }
       this.previewHtml = this._vault && this._vault.renderPreview
         ? this._vault.renderPreview(this.getText())

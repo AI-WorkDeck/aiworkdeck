@@ -2839,6 +2839,7 @@ const SHELL_SLOW_START_MS = 15000
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
+import { markdownToSpeechText } from '@/utils/markdownRenderer.js'
 import { isPaneAllowedWithoutProject, NO_PROJECT_DEFAULT_PANE, NO_PROJECT_PANE_KEYS, workbenchStorageKey } from './noProjectShell.js'
 import WelcomePane from '@/components/welcome/WelcomePane.vue'
 import AccountEntry from '@/components/account/AccountEntry.vue'
@@ -6254,7 +6255,8 @@ export default {
 
             const res = await getFileText(file.id, 'read')
             if (res && res.code === 0) {
-                const text = res.data
+                // 朗读读的是文字，不是 Markdown 记号（巡检 1203-1050）
+                const text = /\.(md|markdown)$/i.test(file.name || '') ? markdownToSpeechText(res.data) : res.data
                 if (this.easyVoiceImportCallback) {
                     this.easyVoiceImportCallback(text, file.id)
                 }

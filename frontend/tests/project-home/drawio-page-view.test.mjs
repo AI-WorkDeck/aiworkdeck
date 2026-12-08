@@ -109,3 +109,14 @@ test('保存期间又有改动（draw.io 的 autosave 回报，dev-board#992）�
   await saving
   assert.equal(vm.dirty, true)
 })
+
+test('draw.io UI language follows the app: Chinese UIs keep zh, every other UI gets English (patrol 1203-1230)', () => {
+  const vm = loadEditor()
+  const host = 'http://127.0.0.1:47614/index.html?embed=1&proto=json&stealth=1&spin=1&lang=zh&ui=min'
+  vm.$i18n = { locale: 'en-US' }
+  assert.equal(vm.withEditorParams(host), host.replace('lang=zh', 'lang=en') + '&pv=0')
+  vm.$i18n = { locale: 'de-DE' }
+  assert.match(vm.withEditorParams(host), /[?&]lang=en&/)
+  vm.$i18n = { locale: 'zh-TW' }
+  assert.equal(vm.withEditorParams(host), host + '&pv=0')
+})

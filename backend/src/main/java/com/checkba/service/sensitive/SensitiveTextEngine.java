@@ -41,6 +41,9 @@ public final class SensitiveTextEngine {
         this.strategies = new HashSet<>(strategies);
         this.reversible = reversible;
         this.excluded = new HashSet<>(excluded);
+        // A term the user listed as sensitive wins over the keep list (patrol 1205-2250): the keep list is
+        // for false positives of automatic detection, and silently keeping an explicit term leaks it.
+        this.excluded.removeAll(custom);
         this.mapping = mapping;
         custom.forEach(value -> known.put(value, "CUSTOM"));
         // Every text the project mapping knows is redacted again in every mode (tokens, masks, PDF
