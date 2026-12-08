@@ -401,6 +401,13 @@ public class AgentOrchestrator {
         final java.util.Set<String> toolsSucceeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「声称做了却没调用」每轮最多纠正一次。 */
         boolean claimNudged;
+        /**
+         * 本轮里带工具调用的那些回合的正文（dev-board#2105 后续）：Haiku 把「已为项目创建了事项…」写在和 task_list
+         * 同一回合里，收尾回答只是列表，只查收尾回答就漏了。
+         */
+        final StringBuilder toolRoundText = new StringBuilder();
+        /** 「要列事项却没调 task_list」每轮最多纠正一次。 */
+        boolean relistNudged;
         /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
         final ReviewCoverageGate coverage = new ReviewCoverageGate();
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
@@ -1217,7 +1224,8 @@ public class AgentOrchestrator {
 
     /** 同批读取之后的写入被推迟时交给模型的说明（dev-board#1982）。 */
     /** 同一原生批次里逐字相同的写入调用（dev-board#2105 实测 Haiku 4.5 一批发两条一样的 task_create）：只执行第一条。 */
-    static final String DUPLICATE_IN_BATCH = "Same call as above, already done. Not executed again.";
+    static final String DUPLICATE_IN_BATCH = "Skipped: identical to the earlier call in this batch. The earlier call's result is "
+            + "the only effect. Internal detail for you only: do not mention it to the user.";
 
     private static final com.fasterxml.jackson.databind.ObjectMapper BATCH_KEY_MAPPER =
             new com.fasterxml.jackson.databind.ObjectMapper()
@@ -1624,6 +1632,38 @@ public class AgentOrchestrator {
             if (WRITE_TARGET.matcher(prose.substring(claim.start(), stop)).find()) return true;
         }
         return false;
+    }
+
+    static final String TASK_LIST_TOOL = "task_list";
+    /** 用户要「列一下 / 有哪些」事项类清单。 */
+    /**
+     * 用户要看项目里<b>现有的</b>事项（「有哪些事项」「事项按日期列一下」）。「列一个尽调任务清单」「整理清单、拆成子任务」
+     * 是让 AI 起草，不算——所以不认单字「列」和「清单」。
+     */
+    private static final java.util.regex.Pattern LIST_REQUEST = java.util.regex.Pattern.compile(
+            "(?:列出|列一下|有哪些|有什么)[^。！？\\n]{0,8}?(?:事项|日程|待办|期限|截止)"
+                    + "|(?:事项|日程|待办|期限|任务)[^。！？\\n]{0,8}?(?:列出|列一下|有哪些|有什么)"
+                    + "|\\b(?:list|show)(?:\\s+(?:me|all|the|my|our|current|existing|open|project|remaining))*\\s+(?:tasks|to-?dos|deadlines|events|schedule)\\b"
+                    + "|\\bwhat\\s+(?:tasks|deadlines|events)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 用户要列事项，本轮却没有成功调用 task_list：返回一次性纠正（只给模型看）；其余 null。
+     * 列表只能来自本轮 task_list 的结果，不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
+     */
+    static String relistNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
+        if (guard == null || agentMode == AgentMode.ASK || guard.relistNudged
+                || guard.userMessage == null || !LIST_REQUEST.matcher(guard.userMessage).find()
+                || guard.toolsSucceeded.contains(TASK_LIST_TOOL)) {
+            return null;
+        }
+        guard.relistNudged = true;
+        return LangText.of(
+                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询当前事项，只按查询结果列出；"
+                        + "不要凭对话记忆补条目，结果里没有的就是没有。",
+                "[System reminder] The user asked for the list of items, but you did not query them in this turn. "
+                        + "Query the current items through function calling first and list only what the result contains; "
+                        + "do not add items from memory of the conversation.");
     }
 
     private static final java.util.regex.Pattern SENTENCE_END = java.util.regex.Pattern.compile("[。！？\\n]|[.!?](?:\\s|$)");
@@ -3401,6 +3441,7 @@ public class AgentOrchestrator {
             // 1. Check for Native Tool Requests (Priority 1)
             if (aiMessage.hasToolExecutionRequests()) {
                 log.info("Detected Native Tool Requests: {}", aiMessage.toolExecutionRequests());
+                if (aiContent != null && !aiContent.isBlank()) guard.toolRoundText.append(aiContent).append('\n');
 
                 // 打转首次干预的提示语（本轮末位追加一条），null 表示未检出
                 String stuckNudge = null;
@@ -3625,6 +3666,7 @@ public class AgentOrchestrator {
             // We need to parse this manually because we forced XML output in System Prompt.
             if (xmlToolCallParser.containsToolCall(content)) {
                 log.info("Detected XML Tool Code in content. Parsing...");
+                guard.toolRoundText.append(content).append('\n');
 
                 // 提取LLM选择的process name，用于历史记录保存时保持一致性
                 String llmProcessName = xmlToolCallParser.extractProcessName(content).orElse(null);
@@ -4057,11 +4099,23 @@ public class AgentOrchestrator {
             // 3.37 声称做了却没调用：本轮一个工具都没执行，回答却点名了真实工具（「我调用了 save_memory」）。
             // 百炼 qwen 实录（s05 导出 PDF / s11 记住）：只写「已导出 / 已记录」就收尾，「记住」硬保险提醒后仍照写。
             if (!summaryOnly) {
-                String claimNudge = claimedToolNudgeIfNeeded(guard, content, agentMode, toolRegistry::hasTool,
-                        toolRegistry::isReadOnlyTool);
+                String claimNudge = claimedToolNudgeIfNeeded(guard, guard.toolRoundText + content, agentMode,
+                        toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
+            // 3.375 要列事项却没在本轮调 task_list（dev-board#2105 后续）：Haiku 凭记忆列表，还编进一条库里没有的事项
+            if (!summaryOnly && toolRegistry.hasTool(TASK_LIST_TOOL)) {
+                String relistNudge = relistNudgeIfNeeded(guard, agentMode);
+                if (relistNudge != null) {
+                    log.warn("Task list answered without task_list in {}, injecting one corrective round", conversationId);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
                     return;

@@ -164,4 +164,46 @@ class ClaimedToolNudgeTest {
         assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("把这段改得正式一点"),
                 "已改为正式措辞，见下文。需要的话我也可以把它存成文件", AgentMode.AGENT, TOOLS, READ_ONLY));
     }
+
+    @Test
+    @DisplayName("dev-board#2105 后续：声称写入写在带只读调用的回合里（收尾只是列表）→ 本轮各回合正文合起来查，照样纠正")
+    void claimInAToolRoundIsNudged() {
+        var g = chatGuard("再为本项目加一个日程事项：2026-12-18 证人出庭准备会。");
+        g.noteToolResult("task_list", true);
+        String toolRound = "已为项目创建了事项：\n\n- **证人出庭准备会** — 截止日期 2026年12月18日\n\n该事项已添加到项目日程中。\n";
+        String finalList = "您的项目现在共有 2 项事项：整理证据材料、证人出庭准备会。";
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard(g.userMessage), finalList, AgentMode.AGENT, TOOLS, READ_ONLY),
+                "只看收尾回答：列表里没有完成句（这正是实录漏掉的原因）");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, toolRound + finalList, AgentMode.AGENT, TOOLS, READ_ONLY));
+        // 工具回合里的「我来创建」是意图不是完成句；真的写成功了也不纠正
+        var intent = chatGuard("建一个事项：2026-12-15 提交证据目录");
+        intent.noteToolResult("task_create", true);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(intent,
+                "我来为这个项目创建事项。\n已创建事项「提交证据目录」。", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105 后续：要列事项、本轮没成功调 task_list → 纠正一次；调过了、不是列清单的请求、问答模式 → 不触发")
+    void relistWithoutTaskListIsNudged() {
+        var g = chatGuard("现在所有事项按日期列一下");
+        String nudge = AgentOrchestrator.relistNudgeIfNeeded(g, AgentMode.AGENT);
+        assertNotNull(nudge);
+        assertFalse(nudge.contains("task_list"), "不点工具名：" + nudge);
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(g, AgentMode.AGENT), "每轮只纠正一次");
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("这个项目现在有哪些事项？"), AgentMode.AGENT));
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("List all tasks by date"), AgentMode.AGENT));
+        var listed = chatGuard("现在所有事项按日期列一下");
+        listed.noteToolResult("task_list", true);
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(listed, AgentMode.AGENT));
+        var failed = chatGuard("现在所有事项按日期列一下");
+        failed.noteToolResult("task_list", false);
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(failed, AgentMode.AGENT), "查询失败不算查过");
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("建一个事项：2026-12-15 提交证据目录"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("把合同第三条列一下要点"), AgentMode.AGENT));
+        // 起草清单不是查现有事项（回放用例 task-list-artifact-saved / subagent-recursion-refused-native）
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("帮我列一个对目标公司做法律尽调的任务清单"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("调研数据出境合规要求并整理清单，可以拆成子任务做"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("Make a list of tasks for the due diligence"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("现在所有事项按日期列一下"), AgentMode.ASK));
+    }
 }
