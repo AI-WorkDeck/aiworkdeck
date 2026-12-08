@@ -1212,6 +1212,16 @@ public class AgentOrchestrator {
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
 
+    /** 批次里是否有写调用排在某个只读调用之后（与 XML 分支的推迟条件同一判据）。 */
+    static boolean writeAfterRead(java.util.List<String> names, java.util.function.Predicate<String> isReadOnly) {
+        boolean read = false;
+        for (String name : names) {
+            if (isReadOnly.test(name)) read = true;
+            else if (read) return true;
+        }
+        return false;
+    }
+
     private static final String STEERING_CANCELLED_TOOL =
             "Cancelled before execution because newer user input superseded this pending tool request.";
 
@@ -3257,6 +3267,12 @@ public class AgentOrchestrator {
 
                 java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeRequests =
                         aiMessage.toolExecutionRequests();
+                // 只记日志不改行为：原生批次里「读之后跟写」有多常见（dev-board#1982 后续；model-matrix 统计）
+                if (nativeRequests.size() > 1) {
+                    log.info("[NativeBatch] conv={} size={} writeAfterRead={}", conversationId, nativeRequests.size(),
+                            writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
+                                    toolRegistry::isReadOnlyTool));
+                }
                 // Execute Native Tools (统一分发，无需感知具体工具)
                 for (int nativeIndex = 0; nativeIndex < nativeRequests.size(); nativeIndex++) {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
