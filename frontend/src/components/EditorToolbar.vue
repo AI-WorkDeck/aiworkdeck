@@ -692,8 +692,8 @@
               </view>
               <view class="etb-inline-row">
                 <input class="etb-input" v-model="calcRenameText" :placeholder="$t('editor.toolbar.calcSheetRenamePh')" @click.stop />
-                <text class="etb-form-b ok sm" @tap.stop="renameCalcSheet">{{ $t('editor.toolbar.calcSheetRename') }}</text>
-                <text v-if="(calcState.sheets || []).length > 1" class="etb-form-b sm danger" @tap.stop="deleteCalcSheet">{{ $t('editor.toolbar.calcSheetDelete') }}</text>
+                <text class="etb-form-b ok sm" @tap.stop="renameCalcSheet()">{{ $t('editor.toolbar.calcSheetRename') }}</text>
+                <text v-if="(calcState.sheets || []).length > 1" class="etb-form-b sm danger" @tap.stop="deleteCalcSheet()">{{ $t('editor.toolbar.calcSheetDelete') }}</text>
               </view>
               <view class="etb-menu-sep"></view>
               <text class="etb-pg-sec">{{ $t('editor.toolbar.calcSheetProtectSection') }}</text>
@@ -2447,18 +2447,19 @@ export default {
       while (existing.has('Sheet' + idx)) idx++
       return this.runCalcOp('sheet_manage_sheets', { action: 'add', name: 'Sheet' + idx })
     },
-    renameCalcSheet() {
-      const newName = String(this.calcRenameText || '').trim()
+    // name/newName：工作表标签右键或双击改名（巡检 20261203-0330）；不传 = 菜单里改当前表。
+    renameCalcSheet(name, newName) {
+      newName = String(newName == null ? this.calcRenameText || '' : newName).trim()
       if (!newName) { this.calcErr = this.$t('editor.toolbar.textRequired'); return null }
       return this.runCalcOp('sheet_manage_sheets', {
         action: 'rename',
-        name: (this.calcState && this.calcState.sheet) || '',
+        name: name || (this.calcState && this.calcState.sheet) || '',
         newName,
       }, true)
     },
     // 删除工作表连同其上全部数据，原先一点就删（巡检 20261204-1720，dev-board#2024）：先确认。
-    deleteCalcSheet() {
-      const name = (this.calcState && this.calcState.sheet) || ''
+    deleteCalcSheet(sheet) {
+      const name = sheet || (this.calcState && this.calcState.sheet) || ''
       return new Promise((resolve) => uni.showModal({
         title: this.$t('editor.toolbar.calcSheetDeleteConfirmTitle'),
         content: this.$t('editor.toolbar.calcSheetDeleteConfirm', { name }),
