@@ -96,4 +96,5 @@ export default {
     "closeRight": "Fechar abas à direita",
     "closeAll": "Fechar todas"
   },
+  "rightPaneHint": "Arraste uma aba para cá, ou clique neste painel e abra um arquivo pelo Explorador.",
 }

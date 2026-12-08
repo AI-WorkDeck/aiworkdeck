@@ -112,4 +112,6 @@ export default {
     closeRight: 'Close tabs to the right',
     closeAll: 'Close all',
   },
+  // split view: the idle right pane says how to fill it (patrol 1203-0410)
+  rightPaneHint: 'Drag a tab here, or click this pane and open a file from the Explorer.',
 }

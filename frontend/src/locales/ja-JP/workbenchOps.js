@@ -96,4 +96,5 @@ export default {
     "closeRight": "右側のタブを閉じる",
     "closeAll": "すべて閉じる"
   },
+  "rightPaneHint": "ここにタブをドラッグするか、この側をクリックしてからエクスプローラーでファイルを開きます。",
 }

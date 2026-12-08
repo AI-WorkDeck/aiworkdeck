@@ -96,4 +96,5 @@ export default {
     "closeRight": "오른쪽 탭 닫기",
     "closeAll": "모두 닫기"
   },
+  "rightPaneHint": "탭을 여기로 끌어오거나, 이 창을 클릭한 뒤 탐색기에서 파일을 여세요.",
 }

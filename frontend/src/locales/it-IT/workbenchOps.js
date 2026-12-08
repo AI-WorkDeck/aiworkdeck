@@ -96,4 +96,5 @@ export default {
     "closeRight": "Chiudi le schede a destra",
     "closeAll": "Chiudi tutte"
   },
+  "rightPaneHint": "Trascina qui una scheda, oppure fai clic su questo riquadro e apri un file da Esplora.",
 }

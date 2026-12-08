@@ -96,4 +96,5 @@ export default {
     "closeRight": "Tabs rechts schließen",
     "closeAll": "Alle schließen"
   },
+  "rightPaneHint": "Ziehen Sie einen Tab hierher oder klicken Sie in diesen Bereich und öffnen Sie eine Datei im Dateibaum.",
 }

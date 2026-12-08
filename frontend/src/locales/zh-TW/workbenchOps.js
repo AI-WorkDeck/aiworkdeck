@@ -96,4 +96,5 @@ export default {
     "closeRight": "關閉右側分頁",
     "closeAll": "全部關閉"
   },
+  "rightPaneHint": "把分頁拖到這裡，或點一下這一側，再從檔案樹開啟檔案。",
 }

@@ -96,4 +96,5 @@ export default {
     "closeRight": "Đóng các thẻ bên phải",
     "closeAll": "Đóng tất cả"
   },
+  "rightPaneHint": "Kéo một thẻ vào đây, hoặc nhấp vào ô này rồi mở tệp từ Trình khám phá.",
 }

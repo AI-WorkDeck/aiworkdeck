@@ -96,4 +96,5 @@ export default {
     "closeRight": "Tutup tab di sebelah kanan",
     "closeAll": "Tutup semua"
   },
+  "rightPaneHint": "Seret tab ke sini, atau klik anak tetingkap ini dan buka fail daripada Penjelajah.",
 }

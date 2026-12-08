@@ -96,4 +96,5 @@ export default {
     "closeRight": "Cerrar pestañas a la derecha",
     "closeAll": "Cerrar todas"
   },
+  "rightPaneHint": "Arrastre una pestaña aquí, o haga clic en este panel y abra un archivo desde el Explorador.",
 }

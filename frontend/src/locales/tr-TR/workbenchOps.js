@@ -96,4 +96,5 @@ export default {
     "closeRight": "Sağdaki sekmeleri kapat",
     "closeAll": "Tümünü kapat"
   },
+  "rightPaneHint": "Bir sekmeyi buraya sürükleyin ya da bu bölmeye tıklayıp Gezgin'den bir dosya açın.",
 }

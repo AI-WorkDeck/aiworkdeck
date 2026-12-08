@@ -96,4 +96,5 @@ export default {
     "closeRight": "Tabbladen rechts sluiten",
     "closeAll": "Alles sluiten"
   },
+  "rightPaneHint": "Sleep een tabblad hierheen, of klik in dit deelvenster en open een bestand vanuit de Verkenner.",
 }

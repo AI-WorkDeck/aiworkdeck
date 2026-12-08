@@ -1800,9 +1800,13 @@
                       @locator-consumed="onLocatorConsumed"
                     />
                   </view>
-                  <view v-else-if="!activeFileRight" class="pane-empty">
+                  <!-- patrol 1203-0410: the idle right pane takes a dropped tab (same as its tab bar) and says how to fill it -->
+                  <view v-else-if="!activeFileRight" class="pane-empty"
+                    @dragover.prevent="onTabDropZoneDragOver('right')"
+                    @drop.prevent="onTabDropOnZone($event, 'right')">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
                     <text class="empty-text">{{ $t('workbench.rightPaneIdle') }}</text>
+                    <text class="empty-sub right-pane-hint">{{ $t('workbenchOps.rightPaneHint') }}</text>
                   </view>
                 </view>
               </view>

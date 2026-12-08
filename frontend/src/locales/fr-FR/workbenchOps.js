@@ -96,4 +96,5 @@ export default {
     "closeRight": "Fermer les onglets à droite",
     "closeAll": "Tout fermer"
   },
+  "rightPaneHint": "Faites glisser un onglet ici, ou cliquez dans ce volet puis ouvrez un fichier depuis l'Explorateur.",
 }

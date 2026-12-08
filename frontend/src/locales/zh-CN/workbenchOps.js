@@ -111,4 +111,5 @@ export default {
     closeRight: '关闭右侧标签',
     closeAll: '全部关闭',
   },
+  rightPaneHint: '把标签拖到这里，或点一下这一侧，再从文件树打开文件。',
 }

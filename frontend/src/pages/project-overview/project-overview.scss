@@ -927,6 +927,8 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-2);
 }
 
+.right-pane-hint { max-width: 300px; padding-inline: 16px; text-align: center; line-height: 1.5; }
+
 .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.5; } // Keep for fallback/refs if any
 
 .editors-grid {
