@@ -35,7 +35,7 @@ const IMPORT_NAMES = [
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile',
   'nativeDataTransfer', 'isExternalFileDrag', 'claimExternalDrop', 'isTranscribableMediaItem',
-  'showDialog',
+  'showDialog', 'taskStore',
 ]
 
 const FILES = [
@@ -49,6 +49,7 @@ function makeVm({ replies = [] } = {}) {
   const calls = { batchDeleteFiles: [], batchCopyFiles: [], batchMoveFiles: [], deleteFilePerm: [], dialogs: [], emits: [], toasts: [], clipboard: [] }
   const queue = [...replies]
   const stubs = {
+    taskStore: { byProject: {} },
     batchDeleteFiles: async (...a) => { calls.batchDeleteFiles.push(a) },
     batchCopyFiles: async (...a) => { calls.batchCopyFiles.push(a) },
     batchMoveFiles: async (...a) => { calls.batchMoveFiles.push(a) },
@@ -517,10 +518,10 @@ test('#988 回收站：逐个勾 c、d 后文件夹显示已勾但集合只有 c
   assert.equal(vm.getCheckState(BIN[0]), 'checked')
   assert.deepEqual(vm.checkedIds.sort((a, b) => a - b), [3, 4])
 
+  // 巡检 1202-0230：回收站右键只给「还原 / 彻底删除」（不再有加入对话等正常文件操作），仍作用于整组勾选
   vm.handleContextMenu(BIN[2], rightClick())
-  vm.handleContextAddToAi()
-  const added = vm.calls.emits.find(e => e[0] === 'add-to-ai')[1].map(f => f.id).sort((a, b) => a - b)
-  assert.deepEqual(added, [3, 4], '回收站节点不在 allFiles，右键作用项要从 recycleBin 找')
+  assert.deepEqual(vm.recycleMenu.selectionIds.map(Number).sort((a, b) => a - b), [3, 4], '回收站多选右键作用于整组')
+  vm.closeRecycleMenu()
 
   vm.openBatchAction('delete')
   await tick(); await tick()

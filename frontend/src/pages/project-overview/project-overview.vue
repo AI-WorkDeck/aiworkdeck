@@ -646,7 +646,8 @@
              面板内部的分组头里，例外随之取消。 -->
         <view v-if="!sidebarCollapsed" class="sidebar-header">
           <view class="sidebar-title-row">
-            <text v-if="!fileBatchMode || leftPaneKey === 'plugin-search'" class="sidebar-title">{{ leftPaneTitle }}</text>
+            <!-- 「全选」只属于资源管理器：批量模式开着切到项目概览等面板时不能留在标题位上（巡检 1202-2230） -->
+            <text v-if="!fileBatchMode || leftPaneKey !== 'files'" class="sidebar-title">{{ leftPaneTitle }}</text>
             <view
               v-else
               class="btn-select-all"

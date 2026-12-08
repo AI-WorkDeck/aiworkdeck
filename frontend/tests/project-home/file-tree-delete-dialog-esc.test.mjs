@@ -30,7 +30,7 @@ const IMPORT_NAMES = [
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile',
   'nativeDataTransfer', 'isExternalFileDrag', 'claimExternalDrop', 'isTranscribableMediaItem',
-  'showDialog',
+  'showDialog', 'taskStore',
 ]
 
 // replies：依次回给每一次 showDialog 的结果；dialogs 记下每次弹框的参数
@@ -38,6 +38,7 @@ function makeVm({ replies = [] } = {}) {
   const calls = { deleteFile: [], deleteFilePerm: [], batchDeleteFiles: [], dialogs: [] }
   const queue = [...replies]
   const stubs = {
+    taskStore: { byProject: {} },
     deleteFile: async (...a) => { calls.deleteFile.push(a) },
     deleteFilePerm: async (...a) => { calls.deleteFilePerm.push(a) },
     batchDeleteFiles: async (...a) => { calls.batchDeleteFiles.push(a) },
