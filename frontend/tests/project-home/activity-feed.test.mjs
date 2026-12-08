@@ -73,3 +73,25 @@ test('禁 emoji + 浅色', () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(SRC))
   assert.ok(!SRC.includes('#212629'))
 })
+
+// 巡检 1203-0510：五行一模一样、点不开的「AI 任务 已完成」
+function feedRows(props) {
+  const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
+    .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
+  const component = new Function('versionTitle', 'formatDateTime', 'runStatusLabel', 'runStatusDotClass',
+    script.replace('export default', 'return'))(v => v.message, t => t, s => s, () => '')
+  const vm = { backgroundRuns: [], versions: [], conversations: [], ...props, $t: (k, p) => `${k}(${p.status})` }
+  return component.computed.rows.call(vm)
+}
+
+test('AI task rows name their conversation and can be opened; unmatched runs stay generic and inert', () => {
+  const rows = feedRows({
+    backgroundRuns: [{ conversationId: 'c1', status: '已完成' }, { conversationId: 'chart-9', status: '已完成' }],
+    conversations: [{ conversationId: 'c1', title: '合同审查' }],
+  })
+  assert.equal(rows[0].title, 'projects.aiTaskLabel(已完成) · 合同审查')
+  assert.equal(rows[0].conversationId, 'c1')
+  assert.equal(rows[1].title, 'projects.aiTaskLabel(已完成)')
+  assert.equal(rows[1].conversationId, null)
+  assert.match(SRC, /@tap="row\.conversationId && \$emit\('open-conversation', row\.conversationId\)"/)
+})

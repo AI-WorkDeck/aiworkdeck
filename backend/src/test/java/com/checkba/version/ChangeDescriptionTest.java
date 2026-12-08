@@ -41,4 +41,39 @@ class ChangeDescriptionTest {
                 new FileChange(".awd/tree.json", FileChange.Type.MODIFY)));
         assertEquals("整理了文件结构", s);
     }
+
+    // 巡检 1205-0750：删进回收站、从回收站恢复都只动清单，时间线上只写「整理了文件结构」
+    private static TreeManifest.Node node(String uid, String parentUid, String name, boolean deleted) {
+        return new TreeManifest.Node(null, null, name, false, "docx", 0, null, deleted, null, uid, parentUid, name, null);
+    }
+
+    private static TreeManifest tree(TreeManifest.Node... nodes) {
+        return new TreeManifest(2, List.of(nodes));
+    }
+
+    @Test
+    void softDeleteAndRestoreNameTheFile() {
+        TreeManifest live = tree(node("a", null, "设备采购合同-巡检.docx", false), node("b", null, "备注.txt", false));
+        TreeManifest trashed = tree(node("a", null, "设备采购合同-巡检.docx", true), node("b", null, "备注.txt", false));
+        assertEquals("把《设备采购合同-巡检》移入了回收站", WorkSessionService.describeTreeChange(live, trashed));
+        assertEquals("从回收站恢复了《设备采购合同-巡检》", WorkSessionService.describeTreeChange(trashed, live));
+    }
+
+    @Test
+    void trashedFolderCountsOnceNotItsChildren() {
+        TreeManifest before = tree(node("f", null, "证据", false), node("c1", "f", "1.pdf", false), node("c2", "f", "2.pdf", false),
+                node("x", null, "备注.txt", false));
+        TreeManifest after = tree(node("f", null, "证据", true), node("c1", "f", "1.pdf", true), node("c2", "f", "2.pdf", true),
+                node("x", null, "备注.txt", true));
+        assertEquals("把《证据》等 2 项移入了回收站", WorkSessionService.describeTreeChange(before, after));
+    }
+
+    @Test
+    void mixedOrNoTrashChangeKeepsTheGenericWording() {
+        TreeManifest a = tree(node("a", null, "甲.docx", false), node("b", null, "乙.docx", true));
+        TreeManifest b = tree(node("a", null, "甲.docx", true), node("b", null, "乙.docx", false));
+        assertNull(WorkSessionService.describeTreeChange(a, b));
+        assertNull(WorkSessionService.describeTreeChange(a, a));
+        assertNull(WorkSessionService.describeTreeChange(null, a));
+    }
 }
