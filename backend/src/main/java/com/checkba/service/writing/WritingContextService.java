@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectVariableRepository;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
@@ -47,7 +48,8 @@ public class WritingContextService {
     public Settings settings(Long userId, Long projectId) {
         require(userId,projectId,false);
         var options=files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).limit(300)
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()))
+                .filter(f -> !SensitiveRecoveryKit.isRecoveryFile(f.getName())).limit(300)
                 .map(f -> new FileOption(f.getId(),f.getName())).toList();
         return new Settings(value(projectId,STANCE),value(projectId,CUTOFF),options);
     }
@@ -67,7 +69,8 @@ public class WritingContextService {
     }
     private ProjectFile file(Long projectId, Long id) {
         ProjectFile f=id==null?null:files.findById(id).orElse(null);
-        if(f==null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted()) || Boolean.TRUE.equals(f.getIsFolder()))
+        if(f==null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted()) || Boolean.TRUE.equals(f.getIsFolder())
+                || SensitiveRecoveryKit.isRecoveryFile(f.getName()))
             throw new IllegalArgumentException(LangText.of("参考文档不可用或不属于当前项目", "Reference document is unavailable or does not belong to this project"));
         if(f.getFileSize()!=null && f.getFileSize()>8*1024*1024) throw new IllegalArgumentException(LangText.of("请选用 8 MB 以内的文本材料", "Please select reference materials under 8 MB"));
         return f;

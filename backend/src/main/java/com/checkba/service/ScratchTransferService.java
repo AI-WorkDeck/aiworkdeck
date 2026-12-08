@@ -132,9 +132,16 @@ public class ScratchTransferService {
         Long folderId = null;
         String folderPath = null;
         if (!selected.isEmpty()) {
-            String folderName = LangText.of("默认工作区转存-", "Default workspace copy-") + UUID.randomUUID();
+            // 可读、带时间、与界面「临时工作区」同名；不含冒号（Windows 文件名），重名加 " (n)"（patrol 20261205-1430）
+            String baseName = LangText.of("从临时工作区复制 ", "Copied from temporary workspace ")
+                    + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"));
+            String folderName = baseName;
+            for (int n = 2; storage.exists("projects/" + target.getId() + "/" + folderName)
+                    || files.existsByProjectIdAndParentIdAndNameAndIdNot(target.getId(), null, folderName, -1L); n++) {
+                if (n > 1000) throw invalid();
+                folderName = baseName + " (" + n + ")";
+            }
             folderPath = "projects/" + target.getId() + "/" + folderName;
-            if (storage.exists(folderPath)) throw invalid();
             newPaths.add(folderPath);
             folderId = fileService.createFolder(target.getId(), null, folderName, user).getId();
             for (Long id : selected) copyFile(id, sourceFiles, selected, fileMap, target.getId(), folderId, folderPath, user, newPaths);

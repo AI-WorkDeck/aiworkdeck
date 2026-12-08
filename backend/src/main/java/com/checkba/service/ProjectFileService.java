@@ -2360,6 +2360,10 @@ public class ProjectFileService {
         String baseName = pf.getName();
         int dot = baseName.lastIndexOf('.');
         if (dot > 0) baseName = baseName.substring(0, dot);
+        // 整个包只有一个顶层文件夹时，以它为根（不再套一层「包名/顶层名/…」，patrol 20261204-1040）
+        String topFolder = singleTopFolder(pf, bytes);
+        String stripPrefix = topFolder == null ? null : topFolder + "/";
+        if (topFolder != null) baseName = topFolder;
         String folderName = resolveUniqueName(projectId, pf.getParentId(), baseName);
         ProjectFile root = createFolder(projectId, pf.getParentId(), folderName, userId);
 
@@ -2370,6 +2374,10 @@ public class ProjectFileService {
             walkArchive(archiveType(pf), bytes, (path, dir, size, content) -> {
                 String norm = normalizeEntryPath(path);
                 if (norm == null) return;
+                if (stripPrefix != null) {
+                    if (!norm.startsWith(stripPrefix)) return; // 顶层文件夹自身的目录条目
+                    norm = norm.substring(stripPrefix.length());
+                }
                 if (totals[0] + totals[1] >= MAX_ARCHIVE_ENTRIES) throw new IllegalArgumentException(LangText.of("压缩包条目过多（上限 ", "Too many entries in the archive (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
                 String[] segs = norm.split("/");
                 // 逐级确保父文件夹存在（目录条目建到最后一级，文件条目建到倒数第二级）
@@ -2413,6 +2421,27 @@ public class ProjectFileService {
         }
         log.info("解压完成: {} -> 文件夹「{}」({} 文件 / {} 文件夹, {} bytes)", pf.getName(), folderName, totals[0], totals[1], totals[2]);
         return root;
+    }
+
+    /** 所有条目都在同一个顶层文件夹下时返回该文件夹名，否则 null。 */
+    private String singleTopFolder(ProjectFile pf, byte[] bytes) {
+        String[] top = { null };
+        boolean[] single = { true, false }; // single, sawNested
+        try {
+            walkArchive(archiveType(pf), bytes, (path, dir, size, content) -> {
+                String norm = normalizeEntryPath(path);
+                if (norm == null || !single[0]) return;
+                int slash = norm.indexOf('/');
+                String first = slash < 0 ? norm : norm.substring(0, slash);
+                if (slash < 0 && !dir) { single[0] = false; return; } // 顶层有文件
+                if (slash >= 0) single[1] = true;
+                if (top[0] == null) top[0] = first;
+                else if (!top[0].equals(first)) single[0] = false;
+            });
+        } catch (Exception e) {
+            return null; // 解压主流程会给出正式错误
+        }
+        return single[0] && single[1] ? top[0] : null;
     }
 
     /**
