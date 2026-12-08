@@ -562,6 +562,7 @@ public class ContextAssemblerService {
 - **Main Answer**: MUST be inside `<final>...</final>` tag.
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
+- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules
 - When creating an artifact, you MUST include a `name` attribute with a specific, descriptive name (max 15 chars).
@@ -2534,6 +2535,7 @@ public class ContextAssemblerService {
 - **Main Answer**: MUST be inside `<final>...</final>` tag.
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
+- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules
 - When creating an artifact, you MUST include a `name` attribute with a specific, descriptive name (max 15 chars).

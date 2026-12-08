@@ -26,6 +26,9 @@ final class HistoryReplayShape {
     private static final Pattern TOOL_OUTPUT = Pattern.compile("(?s)<tool_output\\b([^>]*)>(.*?)(?:</tool_output>|\\z)");
     private static final Pattern STATUS = Pattern.compile("status=\"([^\"]*)\"");
     private static final Pattern NAME = Pattern.compile("^\\s*([A-Za-z0-9_.:-]+)");
+    private static final String NOTE_PREFIX = "[Tools run in this earlier reply: ";
+    private static final Pattern NOTE = Pattern.compile(Pattern.quote(NOTE_PREFIX) + "(.*?)\\. Their raw calls");
+    private static final Pattern NOTE_ENTRY = Pattern.compile("([A-Za-z0-9_.:-]+) \\(");
 
     private HistoryReplayShape() {
     }
@@ -49,9 +52,27 @@ final class HistoryReplayShape {
         if (tools.isEmpty() && rest.equals(content)) return content;
         String prose = rest.replaceAll("\\n{3,}", "\n\n").strip();
         if (tools.isEmpty()) return prose.isEmpty() ? content : prose;
-        String note = "[Tools run in this earlier reply: " + String.join(", ", tools)
+        String note = NOTE_PREFIX + String.join(", ", tools)
                 + ". Their raw calls and results are not repeated here; call a tool again if you need its result now.]";
         return prose.isEmpty() ? note : prose + "\n\n" + note;
+    }
+
+    /**
+     * The tools an earlier assistant turn ran, read from its replay note ({@link #forModel}) or, for a stored
+     * row that was not reshaped, from its markup. The note keeps the model from re-reading old results; this
+     * keeps the orchestrator able to offer the same tool group again on the follow-up turn (dev-board#1981).
+     */
+    static List<String> toolNamesIn(String content) {
+        List<String> names = new ArrayList<>();
+        if (content == null || content.isEmpty()) return names;
+        Matcher note = NOTE.matcher(content);
+        while (note.find()) {
+            Matcher entry = NOTE_ENTRY.matcher(note.group(1));
+            while (entry.find()) names.add(entry.group(1));
+        }
+        Matcher code = TOOL_CODE.matcher(content);
+        while (code.find()) names.add(name(code.group(1)));
+        return names;
     }
 
     private static String describe(String body, List<String> tools) {
