@@ -38,6 +38,7 @@ export default {
   "noResults": "Nessuna revisione registrata per questo documento.",
   "reviewedAt": "Revisionato il: {time}",
   "stale": "Il documento è stato modificato dopo questa revisione. Questi risultati si riferiscono a una versione precedente; esegui una nuova revisione.",
+  "pendingChanges": "Il documento contiene ancora {count} revisione/i non accettata/e né rifiutata/e. Questi risultati leggono il testo come se fossero tutte accettate; se una viene rifiutata, la conclusione può cambiare. Risolvile e ripeti la revisione per un risultato definitivo.",
   "snapshotHint": "I risultati conservano la versione dello standard e l’istantanea delle regole utilizzate e si applicano solo al documento salvato al momento della revisione.",
   "locate": "Testo originale al momento della revisione; fai clic per trovarlo nel documento attuale, che potrebbe essere cambiato",
   "noQuote": "Nessun testo originale disponibile da individuare.",

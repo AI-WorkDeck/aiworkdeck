@@ -38,6 +38,7 @@ export default {
   "noResults": "Bu belge için henüz inceleme kaydı yok.",
   "reviewedAt": "İnceleme zamanı: {time}",
   "stale": "Belge bu incelemeden sonra değişti. Bu sonuçlar önceki bir sürüme aittir; yeni bir inceleme çalıştırın.",
+  "pendingChanges": "Belgede hâlâ kabul veya reddedilmemiş {count} izlenen değişiklik var. Bu sonuçlar metni tümü kabul edilmiş gibi okur; biri reddedilirse sonuç değişebilir. Kesin sonuç için değişiklikleri ele alıp yeniden inceleyin.",
   "snapshotHint": "Sonuçlar kullanılan standart sürümünü ve kural anlık görüntüsünü korur ve yalnızca inceleme sırasında kaydedilen belge için geçerlidir.",
   "locate": "İnceleme sırasındaki kaynak metin; değişmiş olabilecek mevcut belgede bulmak için tıklayın",
   "noQuote": "Konumlandırılacak kaynak metin yok.",

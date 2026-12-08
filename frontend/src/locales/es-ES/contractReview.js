@@ -38,6 +38,7 @@ export default {
   "noResults": "Aún no hay registros de revisión para este documento.",
   "reviewedAt": "Revisado el: {time}",
   "stale": "El documento ha cambiado desde esta revisión. Estos resultados corresponden a una versión anterior; ejecuta una nueva revisión.",
+  "pendingChanges": "El documento aún tiene {count} cambio(s) con control de cambios sin aceptar ni rechazar. Estos resultados leen el texto como si todos estuvieran aceptados; si se rechaza alguno, la conclusión puede cambiar. Resuélvalos y vuelva a revisar para obtener un resultado definitivo.",
   "snapshotHint": "Los resultados conservan la versión del estándar y la instantánea de reglas utilizadas, y solo se aplican al documento guardado en el momento de la revisión.",
   "locate": "Texto original en el momento de la revisión; haz clic para buscarlo en el documento actual, que puede haber cambiado",
   "noQuote": "No hay texto original disponible para localizar.",

@@ -38,6 +38,7 @@ export default {
   "noResults": "Für dieses Dokument liegt noch kein Prüfprotokoll vor.",
   "reviewedAt": "Geprüft am: {time}",
   "stale": "Das Dokument wurde seit dieser Prüfung geändert. Diese Ergebnisse beziehen sich auf eine frühere Version; starten Sie eine neue Prüfung.",
+  "pendingChanges": "Das Dokument enthält noch {count} nachverfolgte Änderung(en), die weder angenommen noch abgelehnt wurden. Diese Ergebnisse lesen den Text so, als wären alle angenommen; wird eine abgelehnt, kann das Ergebnis anders ausfallen. Bearbeiten Sie die Änderungen und prüfen Sie erneut, um ein endgültiges Ergebnis zu erhalten.",
   "snapshotHint": "Die Ergebnisse behalten die verwendete Standardversion und den Regelschnappschuss bei und gelten nur für das zum Prüfzeitpunkt gespeicherte Dokument.",
   "locate": "Quelltext zum Prüfzeitpunkt; klicken Sie, um ihn im aktuellen Dokument zu suchen (Text kann sich geändert haben)",
   "noQuote": "Kein Quelltext zum Lokalisieren verfügbar.",
