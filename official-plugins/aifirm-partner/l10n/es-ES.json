@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "Mercado ({n})",
   "panel.m.mp.tab.bids": "Mis propuestas ({n})",
   "panel.m.mp.tab.matters": "Casos elegidos ({n})",
+  "panel.m.firm.tab.matters": "Asuntos · {n}",
   "panel.m.mp.profileWarn": "Complete your lawyer profile (bar registration and email) before submitting proposals.",
   "panel.m.mp.profileFill": "Complete profile",
   "panel.m.mp.plaza.emptyTitle": "No open leads in this market right now",

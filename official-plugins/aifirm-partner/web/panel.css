@@ -364,3 +364,5 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .framing .memo-preview p { margin: 0 0 6px; }
 .framing .cal-on { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
 .framing .cal-pick { display: grid; gap: 6px; margin: 4px 0 8px; }
+/* Framing list: the client's request in two lines, cut with an ellipsis (never mid-word without one). */
+#fr-list .lead .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; margin-top: 4px; }

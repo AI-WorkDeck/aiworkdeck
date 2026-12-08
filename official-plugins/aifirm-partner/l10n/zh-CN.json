@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "案源广场 ({n})",
   "panel.m.mp.tab.bids": "我的回应 ({n})",
   "panel.m.mp.tab.matters": "已选定案件 ({n})",
+  "panel.m.firm.tab.matters": "委托事项 · {n}",
   "panel.m.mp.profileWarn": "请先完善您的执业律师名片（执业证号与联系邮箱），方可在案源广场提出报价。",
   "panel.m.mp.profileFill": "立即填写执业资料",
   "panel.m.mp.plaza.emptyTitle": "该地区暂无待报价案源",

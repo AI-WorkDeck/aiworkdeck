@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "Sàn hồ sơ ({n})",
   "panel.m.mp.tab.bids": "Đề xuất của tôi ({n})",
   "panel.m.mp.tab.matters": "Hồ sơ đã chọn ({n})",
+  "panel.m.firm.tab.matters": "Vụ việc · {n}",
   "panel.m.mp.profileWarn": "Complete your lawyer profile (bar registration and email) before submitting proposals.",
   "panel.m.mp.profileFill": "Complete profile",
   "panel.m.mp.plaza.emptyTitle": "No open leads in this market right now",

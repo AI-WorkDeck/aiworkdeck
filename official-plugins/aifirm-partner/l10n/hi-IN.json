@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "मार्केटप्लेस ({n})",
   "panel.m.mp.tab.bids": "मेरे प्रस्ताव ({n})",
   "panel.m.mp.tab.matters": "चयनित मामले ({n})",
+  "panel.m.firm.tab.matters": "मामले · {n}",
   "panel.m.mp.profileWarn": "Complete your lawyer profile (bar registration and email) before submitting proposals.",
   "panel.m.mp.profileFill": "Complete profile",
   "panel.m.mp.plaza.emptyTitle": "No open leads in this market right now",

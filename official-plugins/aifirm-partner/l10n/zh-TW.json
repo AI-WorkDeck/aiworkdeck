@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "案源廣場 ({n})",
   "panel.m.mp.tab.bids": "我的回應 ({n})",
   "panel.m.mp.tab.matters": "已選定案件 ({n})",
+  "panel.m.firm.tab.matters": "委託事項 · {n}",
   "panel.m.mp.profileWarn": "請先完善您的執業律師名片（執業證號與聯絡信箱），方可在案源廣場提出報價。",
   "panel.m.mp.profileFill": "立即填寫執業資料",
   "panel.m.mp.plaza.emptyTitle": "該地區暫無待報價案源",

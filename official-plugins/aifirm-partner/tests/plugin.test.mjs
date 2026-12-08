@@ -170,3 +170,22 @@ test('framing calls (#2069 B3b): every fr.* key defined; a booked call goes on t
   assert.equal(manifest.contributes.connections[0].operations.svConfig.method, 'GET')
   assert.match(read('web/matters.js'), /window\.AIF_FRAMING\.init\(/)
 })
+
+// #2069 B3b screening: firm tabs share one count style; no consent chip while recording is not offered; list text is
+// clamped to two lines; the framing detail has exactly one primary action at a time (confirm -> brief -> plan -> send).
+test('framing polish (#2069 B3b screening): tab names, no recording chip, two-line clamp, one primary at a time', () => {
+  const fr = read('web/framing.js'), mj = read('web/matters.js'), css = read('web/panel.css')
+  for (const loc of LOCALES) {
+    const d = load(loc)
+    assert.equal(d['panel.m.firm.tab.matters'], d['panel.mode.matters'] + ' · {n}', loc)
+    assert.match(d['panel.m.fr.tab'], / · \{n\}$/, loc)
+  }
+  assert.match(mj, /t\(S\.firm \? 'firm\.tab\.matters' : 'mp\.tab\.matters', \{ n: S\.list\.length \}\)/)
+  assert.doesNotMatch(fr, /clientConsent(Yes|No)/, 'recording is not offered: no consent chip')
+  assert.doesNotMatch(fr, /\.slice\(0, 90\)/, 'no mid-word cut')
+  assert.match(css, /#fr-list \.lead \.desc \{[^}]*-webkit-line-clamp: 2/)
+  assert.doesNotMatch(fr, /class: '[^']*awd-btn-primary/, 'the primary class is only set by syncPrimary')
+  for (const s of ['confirm', 'brief', 'generate', 'send']) assert.match(fr, new RegExp(`'data-step': '${s}'`))
+  assert.match(fr, /b\.classList\.toggle\('awd-btn-primary', b\.dataset\.step === next\)/)
+  assert.match(fr, /plan\.hidden = !memo\.value\.trim\(\)/, 'the plan block appears once there is a framework')
+})

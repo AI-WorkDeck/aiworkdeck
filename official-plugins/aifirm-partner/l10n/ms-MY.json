@@ -334,6 +334,7 @@
   "panel.m.mp.tab.plaza": "Pasaran Kes ({n})",
   "panel.m.mp.tab.bids": "Cadangan Saya ({n})",
   "panel.m.mp.tab.matters": "Kes Dipilih ({n})",
+  "panel.m.firm.tab.matters": "Perkara · {n}",
   "panel.m.mp.profileWarn": "Complete your lawyer profile (bar registration and email) before submitting proposals.",
   "panel.m.mp.profileFill": "Complete profile",
   "panel.m.mp.plaza.emptyTitle": "No open leads in this market right now",

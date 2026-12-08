@@ -185,7 +185,8 @@
     const tabs = [
       ['plaza', t('mp.tab.plaza', { n: (mp.openLeads || []).length })],
       ['bids', t('mp.tab.bids', { n: (mp.myBids || []).length })],
-      ['matters', t('mp.tab.matters', { n: S.list.length })],
+      // Firm desk: "Matters · n" beside "Framing calls · n" (one count style; "Selected" is marketplace wording).
+      ['matters', t(S.firm ? 'firm.tab.matters' : 'mp.tab.matters', { n: S.list.length })],
     ].filter(([k]) => !S.firm || k === 'matters')
     // Framing calls (US office; web/framing.js): founders who booked a lawyer before any drafting. Also on a firm desk.
     if (S.office === 'sv' && window.AIF_FRAMING) tabs.push(['framing', t('fr.tab', { n: S.frCount || 0 })])

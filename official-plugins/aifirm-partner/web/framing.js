@@ -61,7 +61,7 @@
       const c = m.consult, st = stage(c)
       return h('button', { type: 'button', role: 'option', 'aria-selected': String(F.selected === m.id), class: 'lead' + (F.selected === m.id ? ' is-active' : ''), on: { click: () => open(m.id) } },
         h('div', { class: 'top' }, h('span', { class: 'awd-badge ' + badge[st] }, t('stage.' + st)), h('span', { class: 'name' }, c.name || m.company || '—'), h('span', { class: 'when' }, c.scheduledAt ? when(c.scheduledAt) : '')),
-        h('div', { class: 'tags' }, h('span', { class: 'muted' }, (c.topic || c.note || '').slice(0, 90))))
+        h('div', { class: 'desc muted' }, c.topic || c.note || ''))
     }))
   }
 
@@ -87,24 +87,39 @@
         h('div', { class: 'muted' }, [c.email, c.phone].filter(Boolean).join(' · ')),
         h('p', {}, c.topic || c.note || ''),
         h('div', { class: 'tags' },
-          h('span', { class: 'awd-badge' }, t('stage.' + st)),
-          h('span', { class: 'awd-badge ' + (c.recordingConsent ? 'awd-badge-success' : 'awd-badge-warning') }, t(c.recordingConsent ? 'clientConsentYes' : 'clientConsentNo')))),
+          h('span', { class: 'awd-badge' }, t('stage.' + st)))),
       briefSection(m),
       st === 'requested' ? scheduleSection(m) : scheduledSection(m),
       st !== 'requested' ? callSection(m) : null,
       c.framework ? reviewSection(m) : null].filter(Boolean))
+    syncPrimary()
+  }
+
+  // One primary action at a time, as on the matter view: confirm the time -> prepare the brief -> AI plan from the notes ->
+  // send the plan. Once the plan is sent nothing is primary. Re-run whenever a step's input changes.
+  function syncPrimary() {
+    const box = $('fr-detail'), c = F.detail && F.detail.consult
+    if (!c) return
+    const q = (step) => box.querySelector(`[data-step="${step}"]`)
+    const notes = box.querySelector('textarea.notes'), memo = box.querySelector('textarea.memo')
+    const next = q('confirm') ? 'confirm'
+      : c.framework ? ''
+        : memo && memo.value.trim() ? 'send'
+          : (notes && notes.value.trim()) || F.brief[F.detail.id] ? 'generate' : 'brief'
+    box.querySelectorAll('[data-step]').forEach((b) => b.classList.toggle('awd-btn-primary', b.dataset.step === next))
   }
 
   // ---- 1. AI pre-call brief ----
   function briefSection(m) {
     const c = m.consult, out = h('div', { class: 'ai-out' })
     if (F.brief[m.id]) aiText(out, F.brief[m.id])
-    const btn = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', on: { click: async () => {
+    const btn = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', 'data-step': 'brief', on: { click: async () => {
       btn.disabled = true; out.textContent = t('thinking')
       try {
         const docs = (await catalog()).map((x) => `${x.id}: ${D.E.pick(x.title)}`).join('\n')
         F.brief[m.id] = await ai(`A founder booked a framing call before any drafting.\nTheir words: "${c.topic || c.note || ''}"\nFacts on file: ${JSON.stringify(m.facts || {})}\n\nWrite a pre-call brief: (1) the situation in two lines, (2) a 20-minute agenda, (3) the questions to ask, (4) the likely documents, chosen only from this catalogue:\n${docs}`, 'aifirm-framing-brief')
         aiText(out, F.brief[m.id])
+        btn.textContent = t('briefAgain'); syncPrimary()
       } catch (e) { out.textContent = ''; D.fail(e) } finally { btn.disabled = false }
     } } }, t(F.brief[m.id] ? 'briefAgain' : 'brief'))
     return section(t('briefTitle'), btn, out)
@@ -115,7 +130,7 @@
     const c = m.consult
     const radios = (c.slots || []).map((s, i) => h('label', { class: 'slot' }, h('input', { type: 'radio', name: 'fr-slot', value: s, checked: i === 0 }), h('span', {}, when(s))))
     const link = h('input', { class: 'awd-input', type: 'url', placeholder: 'https://' })
-    const btn = h('button', { type: 'button', class: 'awd-btn awd-btn-primary', on: { click: async () => {
+    const btn = h('button', { type: 'button', class: 'awd-btn', 'data-step': 'confirm', on: { click: async () => {
       const slot = (document.querySelector('input[name="fr-slot"]:checked') || {}).value
       if (!slot) return
       if (link.value && !/^https:\/\/\S+$/.test(link.value)) { D.toast(t('badLink')); return }
@@ -198,22 +213,24 @@
   function callSection(m) {
     const c = m.consult
     const dr = draftOf(m.id)
-    const notes = h('textarea', { class: 'awd-input notes', rows: 7, placeholder: t('notesHint'), on: { input: () => { dr.notes = notes.value } } })
+    const notes = h('textarea', { class: 'awd-input notes', rows: 7, placeholder: t('notesHint'), on: { input: () => { dr.notes = notes.value; syncPrimary() } } })
     notes.value = dr.notes ?? ''
     // The memo is markdown (the client page renders it): the lawyer sees it rendered, and edits the text on demand.
     const preview = h('div', { class: 'memo-preview' })
-    const memo = h('textarea', { class: 'awd-input memo', rows: 9, hidden: !dr.editing, on: { input: () => { dr.memo = memo.value; aiText(preview, memo.value) } } })
+    const memo = h('textarea', { class: 'awd-input memo', rows: 9, hidden: !dr.editing, on: { input: () => { dr.memo = memo.value; aiText(preview, memo.value); syncPrimary() } } })
     const editBtn = h('button', { type: 'button', class: 'awd-btn awd-btn-xs', hidden: Boolean(dr.editing), on: { click: () => { dr.editing = true; memo.hidden = false; editBtn.hidden = true; memo.focus() } } }, D.t('action.edit'))
     const docs = h('div', { class: 'docs', on: { change: () => { dr.docs = [...docs.querySelectorAll('input:checked')].map((x) => x.value) } } })
     const fill = (fw) => {
       memo.value = (fw && fw.memo) || ''
       aiText(preview, memo.value)
+      plan.hidden = !memo.value.trim()
       const chosen = new Set((fw && fw.documents) || [])
       docs.replaceChildren(...(F.catalog || []).map((x) => h('label', { class: 'doc' }, h('input', { type: 'checkbox', value: x.id, checked: chosen.has(x.id) }), h('span', {}, D.E.pick(x.title)))))
     }
+    const plan = h('div', { class: 'section' })
     const saved = c.framework ? { memo: c.framework.memo, documents: c.framework.documents.map((d) => d.id || d) } : null
     fill({ memo: dr.memo ?? (saved && saved.memo), documents: dr.docs ?? (saved && saved.documents) })
-    const gen = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', on: { click: async () => {
+    const gen = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', 'data-step': 'generate', on: { click: async () => {
       if (notes.value.trim().length < 20) { D.toast(t('notesNeeded')); return }
       gen.disabled = true
       try {
@@ -221,18 +238,19 @@
         const raw = await ai(`From this framing call with a founder, write the agreed framework and choose the documents to prepare.\nClient's request: "${c.topic || ''}"\nCall notes / transcript:\n${notes.value.slice(0, 12000)}\n\nReturn only JSON: {"memo": "<the framework in 3-8 short bold-labelled lines, e.g. **Seed round:** ...>", "documents": ["<ids, 1 to 5, only from this catalogue>"]}\nCatalogue:\n${list}`, 'aifirm-framing-plan')
         const j = JSON.parse(String(raw).slice(String(raw).indexOf('{'), String(raw).lastIndexOf('}') + 1))
         dr.memo = j.memo; dr.docs = (j.documents || []).filter((id) => F.catalog.some((x) => x.id === id))
-        fill({ memo: dr.memo, documents: dr.docs })
+        fill({ memo: dr.memo, documents: dr.docs }); syncPrimary()
       } catch (e) { D.toast(t('aiFailed')) } finally { gen.disabled = false }
     } } }, t('generate'))
-    const send = h('button', { type: 'button', class: 'awd-btn awd-btn-primary', on: { click: async () => {
+    const send = h('button', { type: 'button', class: 'awd-btn', 'data-step': 'send', on: { click: async () => {
       const documents = [...docs.querySelectorAll('input:checked')].map((x) => x.value)
       if (memo.value.trim().length < 20 || !documents.length) { D.toast(t('planNeeded')); return }
       send.disabled = true
       try { await D.call('matterConsult', { id: m.id, status: 'done', framework: { memo: memo.value.trim(), documents } }); delete F.draft[m.id]; D.toast(t('planSent')); await refresh() } catch (e) { D.fail(e) } finally { send.disabled = false }
     } } }, t(c.framework ? 'planUpdate' : 'planSend'))
+    plan.replaceChildren(h('h3', {}, t('planTitle')), preview, h('div', { class: 'row' }, editBtn), memo, h('div', { class: 'muted' }, t('docsLabel')), docs, send)
     return h('div', { class: 'call' },
       section(t('notesTitle'), notes, gen),
-      section(t('planTitle'), preview, h('div', { class: 'row' }, editBtn), memo, h('div', { class: 'muted' }, t('docsLabel')), docs, send))
+      plan)
   }
 
   // ---- 4. Each document drafted from the plan, checked against the framework ----
