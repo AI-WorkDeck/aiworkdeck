@@ -1,0 +1,46 @@
+[
+  {
+    "id": "radford2019gpt2",
+    "type": "report",
+    "title": "Language Models are Unsupervised Multitask Learners",
+    "author": [
+      { "family": "Radford", "given": "Alec" },
+      { "family": "Wu", "given": "Jeffrey" },
+      { "family": "Child", "given": "Rewon" },
+      { "family": "Luan", "given": "David" },
+      { "family": "Amodei", "given": "Dario" },
+      { "family": "Sutskever", "given": "Ilya" }
+    ],
+    "publisher": "OpenAI",
+    "issued": { "date-parts": [[2019, 2, 14]] },
+    "URL": "https://openai.com/blog/better-language-models"
+  },
+  {
+    "id": "devlin2019bert",
+    "type": "paper-conference",
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "author": [
+      { "family": "Devlin", "given": "Jacob" },
+      { "family": "Chang", "given": "Ming-Wei" },
+      { "family": "Lee", "given": "Kenton" },
+      { "family": "Toutanova", "given": "Kristina" }
+    ],
+    "container-title": "Proceedings of NAACL-HLT 2019",
+    "issued": { "date-parts": [[2019, 6, 2]] },
+    "DOI": "10.18653/v1/N19-1423",
+    "page": "4171-4186"
+  },
+  {
+    "id": "wei2022emergent",
+    "type": "article-journal",
+    "title": "Emergent Abilities of Large Language Models",
+    "author": [
+      { "family": "Wei", "given": "Jason" },
+      { "family": "Tay", "given": "Yi" },
+      { "family": "Bommasani", "given": "Rishi" }
+    ],
+    "container-title": "Transactions on Machine Learning Research",
+    "issued": { "date-parts": [[2022, 10]] },
+    "URL": "https://arxiv.org/abs/2206.07682"
+  }
+]
