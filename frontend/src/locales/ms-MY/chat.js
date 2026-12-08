@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} saat",
   "timelineExecuted": "Telah menjalankan {n} operasi",
   "timelineExecutionError": "{n} operasi · Perlu perhatian",
+  "timelineAwaitingApproval": "{n} operasi · Menunggu kelulusan anda",
   "stepsGroup": "Langkah",
   "approvalNeededFlag": "Perlu Tindakan",
   "copyAnswer": "Salin",

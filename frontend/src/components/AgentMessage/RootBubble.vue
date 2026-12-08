@@ -396,6 +396,10 @@ const activityLabel = (entry, index) => {
     })
   }
   if (hasError(entry)) return t('chat.timelineExecutionError', { n: count })
+  // 计划停机等审批（dev-board#2110）：这一轮只做了准备，「已执行 N 项操作」会被读成计划已经跑了
+  if (!isActive(entry, index) && timeline.value.some(e => e.type === 'artifact' && isApprovalPending(e.data))) {
+    return t('chat.timelineAwaitingApproval', { n: count })
+  }
   return t(isActive(entry, index) ? 'chat.timelineExecuting' : 'chat.timelineExecuted', { n: count })
 }
 

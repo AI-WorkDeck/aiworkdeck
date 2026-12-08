@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} วินาที",
   "timelineExecuted": "ดำเนินการแล้ว {n} รายการ",
   "timelineExecutionError": "{n} รายการ · ต้องได้รับความสนใจ",
+  "timelineAwaitingApproval": "{n} รายการ · รอการอนุมัติจากคุณ",
   "stepsGroup": "ขั้นตอน",
   "approvalNeededFlag": "ต้องดำเนินการ",
   "copyAnswer": "คัดลอก",

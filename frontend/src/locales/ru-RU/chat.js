@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} с",
   "timelineExecuted": "Выполнено операций: {n}",
   "timelineExecutionError": "{n} операций · Требует внимания",
+  "timelineAwaitingApproval": "{n} операций · Ожидает вашего подтверждения",
   "stepsGroup": "Шаги",
   "approvalNeededFlag": "Требуется действие",
   "copyAnswer": "Копировать",

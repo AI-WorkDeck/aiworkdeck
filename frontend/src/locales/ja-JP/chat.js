@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec}秒",
   "timelineExecuted": "{n} 件の操作を実行しました",
   "timelineExecutionError": "{n} 件の操作 · 要注意",
+  "timelineAwaitingApproval": "{n} 件の操作 · 承認待ち",
   "stepsGroup": "ステップ",
   "approvalNeededFlag": "対応が必要",
   "copyAnswer": "コピー",

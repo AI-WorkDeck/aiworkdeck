@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} giây",
   "timelineExecuted": "Đã thực hiện {n} thao tác",
   "timelineExecutionError": "{n} thao tác · Cần chú ý",
+  "timelineAwaitingApproval": "{n} thao tác · Đang chờ bạn phê duyệt",
   "stepsGroup": "Các bước",
   "approvalNeededFlag": "Cần hành động",
   "copyAnswer": "Sao chép",

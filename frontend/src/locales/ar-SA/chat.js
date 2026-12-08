@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec}ث",
   "timelineExecuted": "تم تنفيذ {n} عمليات",
   "timelineExecutionError": "{n} عمليات · يتطلب انتباهًا",
+  "timelineAwaitingApproval": "{n} عمليات · بانتظار موافقتك",
   "stepsGroup": "الخطوات",
   "approvalNeededFlag": "مطلوب إجراء",
   "copyAnswer": "نسخ",

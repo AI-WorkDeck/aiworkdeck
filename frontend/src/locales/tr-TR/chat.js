@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "{name}... {sec} sn",
   "timelineExecuted": "{n} işlem çalıştırıldı",
   "timelineExecutionError": "{n} işlem · Dikkat gerekiyor",
+  "timelineAwaitingApproval": "{n} işlem · Onayınız bekleniyor",
   "stepsGroup": "Adımlar",
   "approvalNeededFlag": "Eylem Gerekiyor",
   "copyAnswer": "Kopyala",

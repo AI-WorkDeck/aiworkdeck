@@ -411,6 +411,7 @@ export default {
   timelineExecutingTool: '正在{name} · {sec} 秒',
   timelineExecuted: '已执行 {n} 项操作',
   timelineExecutionError: '{n} 项操作 · 有操作未完成',
+  timelineAwaitingApproval: '{n} 项操作 · 等待你确认计划',
   stepsGroup: '执行过程',
   approvalNeededFlag: '待确认',
   // ---- 复制（dev-board#790）----

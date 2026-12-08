@@ -375,6 +375,7 @@ export default {
   "timelineExecutingTool": "正在{name} · {sec} 秒",
   "timelineExecuted": "已執行 {n} 項操作",
   "timelineExecutionError": "{n} 項操作 · 有操作未完成",
+  "timelineAwaitingApproval": "{n} 項操作 · 等待你確認計畫",
   "stepsGroup": "執行過程",
   "approvalNeededFlag": "待確認",
   "copyAnswer": "複製",
