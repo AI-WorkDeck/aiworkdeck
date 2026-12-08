@@ -271,7 +271,8 @@
             class="top-bar-btn"
             :class="{ active: isRecording, recording: isRecording }"
             @tap="toggleRecording"
-            :title="topBarTip($t('workbench.recordActivity'), 'tools.activityRecord')" :aria-label="topBarTip($t('workbench.recordActivity'), 'tools.activityRecord')" role="button"
+            :title="topBarTip(recordingToggleLabel, 'tools.activityRecord')" :aria-label="topBarTip(recordingToggleLabel, 'tools.activityRecord')" role="button"
+            :aria-pressed="isRecording ? 'true' : 'false'"
           >
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in GLYPHS.record" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -288,7 +289,7 @@
                 <text class="theme-menu-text">{{ $t('workbench.browserNewTabHint') }}</text>
               </view>
               <view v-if="hasNamedProject" class="theme-menu-item" :class="{ on: isRecording }" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; toggleRecording()">
-                <text class="theme-menu-text">{{ $t('workbench.recordActivity') }}</text>
+                <text class="theme-menu-text">{{ recordingToggleLabel }}</text>
               </view>
             </view>
           </view>
@@ -2517,7 +2518,8 @@
         <text class="status-tool-label">{{ t.label }}</text>
       </view>
       <view class="status-sep"></view>
-      <view v-if="isRecording" class="status-item status-recording">
+      <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -3361,6 +3363,10 @@ export default {
     }
   },
   computed: {
+    // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
+    recordingToggleLabel() {
+      return this.$t(this.isRecording ? 'workbench.pauseActivityLog' : 'workbench.resumeActivityLog')
+    },
     // C16：这份案卷里凭访问码进来的客户人数（案件库名单）
     projectClientCount() {
       return (this.projectMembers || []).filter(m => typeof m?.role === 'string' && m.role.startsWith('CLIENT')).length
