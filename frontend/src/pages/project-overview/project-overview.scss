@@ -751,6 +751,12 @@ $color-accent: var(--awd-mint); // Mint Green
     background-color: var(--awd-surface-2); // Slate-100
   }
 
+  // dev-board#2055 S2a: a cached plugin item waiting for the live list — visibly not ready, click is queued
+  &.is-pending {
+    opacity: 0.45;
+    cursor: progress;
+  }
+
   &.active {
     background-color: var(--awd-accent-soft); // Mint with opacity
     // Use pseudo-element for border to avoid layout shift

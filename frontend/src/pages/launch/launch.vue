@@ -28,6 +28,8 @@ import {
 import { isDesktopHost, host } from '@/services/host.js'
 import { launchProgress, loadExpectedLaunchMs, saveLaunchMs } from './launchProgress.js'
 import { resolveLaunchHost } from './launchHost.js'
+import { startBackendWait, waitBackend } from './shellBoot.js'
+import { hasRailPluginCache } from '../project-overview/railPluginCache.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 
 export default {
@@ -49,8 +51,15 @@ export default {
       bootCount: 0,
     }
   },
-  onLoad() {
+  onLoad(query) {
     this.subscribeBackendStatus()
+    // dev-board#2055 S2a: the workbench, launched shell-first, sends us here when the backend never came up.
+    // Show the same failure page as before; Retry then takes the classic (waiting) path.
+    if (query && query.failed === '1') {
+      this.bootCount = 1
+      this.failed = true
+      return
+    }
     this.boot()
   },
   beforeUnmount() {
@@ -111,6 +120,15 @@ export default {
         return
       }
 
+      // dev-board#2055 S2a (shell first): a desktop that has shown the workbench before goes there right away; the
+      // workbench draws the last known rail and awaits the same backend probe and deadline. First install and
+      // Retry keep waiting here with the progress bar.
+      if (firstBoot && hasRailPluginCache(uniStorage)) {
+        startBackendWait(this.backendWaitOptions())
+        uni.reLaunch({ url: '/pages/project-overview/project-overview' })
+        return
+      }
+
       // 桌面环境：等本地服务就绪。授权状态端点在这里只当「后端起来了没有」的探针用——
       // 启动不再设解锁门（dev-board#1027 / #1047：登录后置，需要账户的功能在用到时就地登录），
       // unlocked 的真假不参与分流。
@@ -146,24 +164,24 @@ export default {
     // 打包版后端随应用启动需要几秒，轮询直到可达（上限 90 秒）。
     // ARM 版 Windows（Mac 虚拟机）转译运行时主进程看门狗已放宽 8 倍（dev-board#340），
     // 这里同步放宽死线，否则后端还在正常预热就会被判超时（dev-board#341）
+    // Shared with the shell-first launch (shellBoot.js): same probe, same deadline, same emulated-ARM allowance.
+    backendWaitOptions(onWaiting) {
+      const emulated = this.isDesktop() && !!host.winEmulated
+      return {
+        probe: () => getLicenseStatus(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        deadlineMs: emulated ? 90000 * 8 : 90000,
+        stepMs: 1500,
+        onWaiting,
+      }
+    },
     async waitLicenseStatus() {
       const emulated = this.isDesktop() && !!host.winEmulated
-      const deadline = Date.now() + (emulated ? 90000 * 8 : 90000)
-      let shownBooting = false
-      while (Date.now() < deadline) {
-        try {
-          return await getLicenseStatus()
-        } catch (e) {
-          if (!shownBooting) {
-            this.statusText = emulated
-              ? this.$t('onboarding.launch.bootingEmulated')
-              : this.$t('onboarding.launch.bootingLocal')
-            shownBooting = true
-          }
-          await new Promise((resolve) => setTimeout(resolve, 1500))
-        }
-      }
-      return null
+      return waitBackend(this.backendWaitOptions(() => {
+        this.statusText = emulated
+          ? this.$t('onboarding.launch.bootingEmulated')
+          : this.$t('onboarding.launch.bootingLocal')
+      }))
     },
   },
 }
