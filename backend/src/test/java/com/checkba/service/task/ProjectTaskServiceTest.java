@@ -510,6 +510,23 @@ class ProjectTaskServiceTest {
     }
 
     @Test
+    void writableProjectIsTheConversationProjectOnlyWhenAccessibleWritableAndNotScratch() {
+        when(projectService.getUserProjects(7L)).thenReturn(List.of(
+                proj(1L, "本案", false), proj(2L, "只读案", false), proj(3L, "随手区", true), proj(4L, "客户案", false)));
+        when(memberService.hasWritePermission(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(7L)))
+                .thenAnswer(i -> !Long.valueOf(2L).equals(i.getArgument(0)));
+        when(memberService.isClient(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(7L)))
+                .thenAnswer(i -> Long.valueOf(4L).equals(i.getArgument(0)));
+
+        assertEquals(1L, service.writableProject(7L, 1L).getId());
+        assertNull(service.writableProject(7L, 2L), "no write permission");
+        assertNull(service.writableProject(7L, 3L), "SCRATCH");
+        assertNull(service.writableProject(7L, 4L), "CLIENT");
+        assertNull(service.writableProject(7L, 9L), "not the user's project");
+        assertNull(service.writableProject(7L, null));
+    }
+
+    @Test
     void resolveProjectsFollowsUserWordingRules() {
         when(projectService.getUserProjects(7L)).thenReturn(List.of(
                 proj(1L, "股权转让项目-星河并购", false), proj(2L, "星河租赁合同纠纷", false),

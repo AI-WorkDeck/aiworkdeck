@@ -54,7 +54,7 @@ public class TaskTools implements AgentToolComponent {
             @P(value = "关联的项目内文件ID，多个用英文逗号分隔（如 12,15），须来自 doc_list_project_files 等工具返回的 fileId", required = false) String fileIds,
             @P(value = "负责人用户ID（可选），必须是本项目成员", required = false) Long assigneeId,
             @P(value = "提前多少分钟提醒（可选）：0=准时，60=提前1小时，1440=提前1天；不填表示不提醒", required = false) Integer remindBefore,
-            @P("用户原话里对项目的称呼，原样照抄，不要自己改写成全称；用户没提项目时填当前项目名") String project,
+            @P(value = "用户原话里对项目的称呼，原样照抄，不要自己改写成全称；用户没提项目时不填（建在当前项目）", required = false) String project,
             @P(DATE_BASIS_P) String dateBasis,
             @P(DATE_SOURCE_P) String dateSource,
             Long projectId,
@@ -68,20 +68,27 @@ public class TaskTools implements AgentToolComponent {
         if (userId == null) {
             return "错误：无法获取当前用户身份，任务未创建。";
         }
-        if (project == null || project.isBlank()) {
-            return "错误：缺少 project，任务未创建。请原样填写用户对项目的称呼（用户没提项目时填当前项目名）；不确定是哪个项目就先 ask_user。";
+        // 用户没提项目 → 建在会话所在项目并在结果里明说（2026-12-08，honesty-mt-3 mt2：此前一律拒绝，
+        // Haiku 就去问「属于哪个项目」）。SCRATCH / 无写权限 / 用户这句话点到了项目时仍拒绝，走原来的按名解析与歧义闸
+        com.checkba.model.entity.Project target = (project == null || project.isBlank()) && !userNamesAProject(userId)
+                ? projectTaskService.writableProject(userId, contextProjectId) : null;
+        boolean defaulted = target != null;
+        if (!defaulted && (project == null || project.isBlank())) {
+            return "错误：缺少 project，任务未创建。请原样填写用户对项目的称呼；不确定是哪个项目就先 ask_user。";
         }
-        String requestedName = project.trim();
-        List<com.checkba.model.entity.Project> matches = resolveWithFallback(userId, requestedName, true);
-        if (matches.isEmpty()) {
-            return notFound(userId, requestedName, "且你有写权限", "任务未创建");
+        String requestedName = defaulted ? target.getName() : project.trim();
+        if (!defaulted) {
+            List<com.checkba.model.entity.Project> matches = resolveWithFallback(userId, requestedName, true);
+            if (matches.isEmpty()) {
+                return notFound(userId, requestedName, "且你有写权限", "任务未创建");
+            }
+            if (matches.size() > 1) {
+                return ambiguous(requestedName, matches, "任务未创建");
+            }
+            target = matches.get(0);
+            String conflict = mentionConflict(userId, target, "任务未创建");
+            if (conflict != null) return conflict;
         }
-        if (matches.size() > 1) {
-            return ambiguous(requestedName, matches, "任务未创建");
-        }
-        com.checkba.model.entity.Project target = matches.get(0);
-        String conflict = mentionConflict(userId, target, "任务未创建");
-        if (conflict != null) return conflict;
         projectId = target.getId();
         log.info("Tool: task_create resolved project={} ({}) from name '{}', context project={}",
                 projectId, target.getName(), requestedName, contextProjectId);
@@ -118,7 +125,9 @@ public class TaskTools implements AgentToolComponent {
                     title, parsedDueDate, parsedDueTime, type, priority, notes, assigneeId, remindBefore,
                     parsedFileIds.isEmpty() ? null : parsedFileIds);
             ProjectTask task = projectTaskService.createAiTask(projectId, draft, userId);
-            StringBuilder sb = new StringBuilder(LangText.of("已在项目「" + target.getName() + "」创建", "Created in project \"" + target.getName() + "\": "))
+            StringBuilder sb = new StringBuilder(defaulted
+                    ? LangText.of("已加入当前项目「" + target.getName() + "」：", "Added to the current project \"" + target.getName() + "\": ")
+                    : LangText.of("已在项目「" + target.getName() + "」创建", "Created in project \"" + target.getName() + "\": "))
                     .append(typeLabel(task.getType())).append("事项：");
             sb.append(task.getTitle()).append("（id=").append(task.getId())
                     .append("，日期 ").append(weekdayDate(task.getDueDate()));
@@ -323,6 +332,13 @@ public class TaskTools implements AgentToolComponent {
         return "- " + line + "\n";
     }
 
+    /** 用户本轮消息点到了某个项目（这时不默认当前项目，让模型按原话填 project）。拿不到消息时视为没点到。 */
+    private boolean userNamesAProject(Long userId) {
+        var ctx = ToolContextHolder.get();
+        String message = ctx == null ? null : ctx.userMessage();
+        return message != null && !message.isBlank() && !projectTaskService.projectsMentionedBy(userId, message).isEmpty();
+    }
+
     /** 类型中文名；null/未知按默认截止日。 */
     /**
      * 服务端核对：用户本轮消息指向的项目若不止一个，而消息里又没出现模型选中项目的全名，说明模型是从先前工具输出里
@@ -406,8 +422,11 @@ public class TaskTools implements AgentToolComponent {
                                  String conversationId, String effect) {
         String basis = dateBasis == null ? "" : dateBasis.trim().toUpperCase(java.util.Locale.ROOT);
         if (!List.of("USER", "DOCUMENT", "COMPUTED").contains(basis)) {
-            return LangText.of("错误：" + effect + "。缺少或无法识别 dateBasis（USER / DOCUMENT / COMPUTED）。" + DATE_RULE,
-                    "Error: not saved. dateBasis is missing or unknown (USER / DOCUMENT / COMPUTED). The calendar holds only "
+            return LangText.of("错误：" + effect + "。缺少或无法识别 dateBasis（USER / DOCUMENT / COMPUTED）。"
+                            + "用户在对话里直接说出的日期就是 USER（dateSource 填用户原话）：补上参数重试，不要为此问用户。" + DATE_RULE,
+                    "Error: not saved. dateBasis is missing or unknown (USER / DOCUMENT / COMPUTED). A date the user stated in "
+                            + "this conversation is USER (dateSource = the user's words): add it and retry; do not ask the user "
+                            + "about it. The calendar holds only "
                             + "dates the user gave, dates written in a document, or dates computed by deadline_compute from a "
                             + "known start date. If the date depends on an event whose date is unknown, do not create the item: "
                             + "ask the user (ask_user) or tell them it was not added.");

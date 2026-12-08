@@ -410,6 +410,14 @@ public class ProjectTaskService {
         return lengths.entrySet().stream().filter(e -> e.getValue() == m).map(java.util.Map.Entry::getKey).toList();
     }
 
+    /** 会话所在项目：用户可访问、非 SCRATCH、可写且非 CLIENT 时返回，否则 null（task_create 没提项目时的默认目标）。 */
+    public Project writableProject(Long userId, Long projectId) {
+        if (projectId == null) return null;
+        return projectService.getUserProjects(userId).stream()
+                .filter(p -> projectId.equals(p.getId()) && !p.isScratchWorkspace() && canWrite(userId, p))
+                .findFirst().orElse(null);
+    }
+
     /** 用户可写且非 CLIENT（建事项的前提）。 */
     public boolean canWrite(Long userId, Project project) {
         return projectMemberService.hasWritePermission(project.getId(), userId)

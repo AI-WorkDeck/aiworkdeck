@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -438,13 +439,44 @@ class TaskToolsTest {
     }
 
     @Test
-    @DisplayName("task_create：project 必填——缺失/空白不创建，不回退到会话项目（含 SCRATCH）")
-    void taskCreateRequiresProjectName() {
+    @DisplayName("task_create：用户没提项目、会话绑定可写项目 → 默认建在当前项目并明说（2026-12-08 起，原规则「project 必填、不回退」改写；honesty-mt-3 mt2）")
+    void taskCreateWithoutProjectDefaultsToConversationProject() {
+        when(taskService.writableProject(10L, 99L)).thenReturn(project(99L, "本案"));
+        when(taskService.createAiTask(eq(99L), any(ProjectTaskService.TaskDraft.class), eq(10L)))
+                .thenReturn(task(7L, "开庭", LocalDate.of(2027, 1, 20), LocalTime.of(14, 0)));
         for (String name : new String[]{null, "  "}) {
-            String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, name, "USER", "用户给出的日期", 99L, 10L, null);
+            String out = tools.task_create("开庭", "2027-01-20", "14:00", null, "HEARING", null, null, null, null, null, name, "USER", "2027年1月20日下午2点开庭", 99L, 10L, null);
+            assertTrue(out.startsWith("已加入当前项目「本案」"), out);
+        }
+        verify(taskService, never()).resolveProjects(any(), any(), anyBoolean());
+    }
+
+    @Test
+    @DisplayName("task_create：没提项目但会话在 SCRATCH / 无项目 / 无写权限 → 仍拒绝，不建")
+    void taskCreateWithoutProjectStillRefusedWithoutAWritableConversationProject() {
+        when(taskService.writableProject(10L, 99L)).thenReturn(null); // SCRATCH、无写权限或 CLIENT 都由 writableProject 返回 null
+        for (Long context : new Long[]{99L, null}) {
+            String out = tools.task_create("x", "2026-12-02", null, null, null, null, null, null, null, null, null, "USER", "用户给出的日期", context, 10L, null);
             assertTrue(out.startsWith("错误") && out.contains("project"), out);
         }
         verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
+    }
+
+    @Test
+    @DisplayName("task_create：没填 project 但用户这句话点到了项目 → 不默认当前项目，要求按原话填（歧义闸照旧）")
+    void taskCreateWithoutProjectButUserNamedOneIsRefused() {
+        userSays("给星河科技那个案子建个提醒：下周三交证据清单");
+        when(taskService.writableProject(10L, 99L)).thenReturn(project(99L, "本案"));
+        String out = tools.task_create("交证据清单", "2026-12-09", null, null, null, null, null, null, null, null, null, "USER", "下周三", 99L, 10L, null);
+        assertTrue(out.startsWith("错误") && out.contains("project"), out);
+        verify(taskService, never()).createAiTask(any(), any(ProjectTaskService.TaskDraft.class), any());
+    }
+
+    @Test
+    @DisplayName("缺 dateBasis 的拒绝告诉模型：用户刚说的日期就是 USER，补参数重试、不要为此问用户")
+    void missingDateBasisSaysUserStatedDatesAreUser() {
+        String out = TaskTools.dateBasisError(LocalDate.of(2027, 1, 22), null, null, "开庭", null, "c", "事项未修改");
+        assertTrue(out.contains("就是 USER") && out.contains("重试") && out.contains("不要为此问用户"), out);
     }
 
     @Test
