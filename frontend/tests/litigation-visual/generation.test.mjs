@@ -562,3 +562,32 @@ test('awaiting input whose reply is only internal tool chatter still fails visib
   assert.equal(view.phase, 'failed')
   assert.equal(view.message, 'missingQuestion')
 })
+
+test('a stale awaiting-input signal after the answer keeps the run going, then the diagram completes (patrol 1203-1630, 1205-1350)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<question>出图前请确认三件事。不回 = 1,3</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '都按默认' } })
+  await flush()
+  const answerId = f.posts[1].clientRequestId
+  // The server has the answer and is working on it; the stream replays the previous round's stop.
+  f.set({ inbox: { status: 'RUNNING', items: [{ clientRequestId: answerId, state: 'applied' }] },
+    history: [{ role: 'USER', clientRequestId: 'first-request', content: 'synthetic input' },
+      { role: 'ASSISTANT', content: '<question>出图前请确认三件事。不回 = 1,3</question>' },
+      { role: 'USER', clientRequestId: answerId, content: '都按默认' }] })
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const busy = await f.generation.observe()
+  assert.equal(busy.phase, 'running', 'the answered question is not "missing"; the round is still running')
+  // The re-attached connection gets what the server sends for a running round.
+  f.event('state_recovery', { content: '', events: [] })
+  f.event('run_state', { status: 'RUNNING' })
+  f.event('client_action', { action: 'doc_open_file', fileId: 81 })
+  f.set({ diagrams: [{ folderId: 80, name: '履约流程图', drawioFileId: 81, svgFileId: 82 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  assert.equal(done.resultFileId, 81)
+})

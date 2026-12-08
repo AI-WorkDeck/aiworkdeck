@@ -242,6 +242,13 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (task.questionRecovered !== round) {
           task.questionRecovered = round
           try { await recover(); requireCurrent() } catch { if (!current()) return view() }
+          // The server already has the answer (last message is the user's, or the run is going): the
+          // awaiting signal was the previous round's. "Failed" is terminal and would hide the result
+          // this round still delivers (patrol 1203-1630, 1205-1350).
+          if (stream.isStreaming.value || stream.agentRunStatus.value === 'RUNNING' || last()?.role === 'USER') {
+            setPhase('running')
+            return view()
+          }
           q = last()?.question
         }
         if (!q || q.answered) q = proseQuestion(last())
