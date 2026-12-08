@@ -62,5 +62,5 @@ test('wiring: template uses the hint, chat emits on every persist, Settings list
   assert.match(chat, /uni\.setStorageSync\(MODEL_STORAGE_KEY, id \|\| ''\)\s*\n(?:\s*\/\/.*\n)*\s*uni\.\$emit\?\.\('awd:composer-model-changed'/)
   assert.match(admin, /uni\.\$on\('awd:composer-model-changed', this\._onComposerModelChanged\)/)
   assert.match(admin, /uni\.\$off\('awd:composer-model-changed', this\._onComposerModelChanged\)/)
-  assert.match(admin, /async loadModelCatalog\(\) \{\s*if \(this\._modelCatalogDisposed\) return\s*this\.readComposerModel\(\)/)
+  assert.match(admin, /this\.readComposerModel\(\)\s*this\._onComposerModelChanged = \(\) => this\.readComposerModel\(\)/)
 })

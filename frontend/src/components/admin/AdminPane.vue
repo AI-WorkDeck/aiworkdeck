@@ -1755,6 +1755,7 @@ export default {
       }
     }
     uni.$on('awd:wallet-refresh', this._onWalletRefresh)
+    this.readComposerModel()
     this._onComposerModelChanged = () => this.readComposerModel()
     uni.$on('awd:composer-model-changed', this._onComposerModelChanged)
     // 个人设置那边改了昵称/头像：侧栏用户卡与账户卡都要跟着变（同一份权威源）
@@ -2517,7 +2518,6 @@ export default {
     },
     async loadModelCatalog() {
       if (this._modelCatalogDisposed) return
-      this.readComposerModel()
       try {
         const catalog = await fetchAiModels({ accountPrompt: false })
         if (this._modelCatalogDisposed) return
