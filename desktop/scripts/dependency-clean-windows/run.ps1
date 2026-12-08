@@ -224,7 +224,12 @@ if ($stageFailures.Count) { throw ($stageFailures -join '; ') }
     Wait-ProcessChecked $process 300 'Official tmeet npm installation' | Out-Null
     New-Item "$root\installed.ready" -ItemType File | Out-Null
     Record-Stage 'dependencies installed; same-process recovery continuing'
-    Wait-ProcessChecked $child 4800 'Same-process recovery, conversion, pack, DPIA and real model inference' | Out-Null
+    try { Wait-ProcessChecked $child 4800 'Same-process recovery, conversion, pack, DPIA and real model inference' | Out-Null }
+    catch {
+        # Surface the child's stated cause (e.g. "Pack source too slow") in the job log, not only in the artifact.
+        $cause = (Get-Content "$root\child.stderr.log" -ErrorAction SilentlyContinue | Select-Object -First 4) -join ' '
+        throw "$($_.Exception.Message) :: $cause"
+    }
     if (-not (Test-Path "$root\core-passed.json")) { throw 'Probe did not report completion' }
     if (-not (Test-Path "$root\real-models\inference\report.json")) { throw 'Real model inference report missing' }
     @{passed=$true;core='core-passed.json';dpia='dpia-lifecycle.log';models='real-models/inference/report.json';standardUser=$account} | ConvertTo-Json | Set-Content "$root\passed.json"
