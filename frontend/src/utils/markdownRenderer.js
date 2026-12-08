@@ -122,7 +122,7 @@ export function markdownInstance() {
  * Markdown 源 → 朗读用的纯文本（巡检 1203-1050）：去掉 #、**、列表符号、复选框与表格竖线，
  * 表格每行读成「单元格 单元格」一行。用同一个解析器，代码块原样保留。
  */
-export function markdownToPlainText(src) {
+export function markdownToSpeechText(src) {
   const out = []
   for (const token of md.parse(src || '', {})) {
     if (token.type === 'inline') {

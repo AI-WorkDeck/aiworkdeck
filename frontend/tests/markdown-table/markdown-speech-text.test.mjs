@@ -4,19 +4,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { markdownToPlainText } from '../../src/utils/markdownRenderer.js'
+import { markdownToSpeechText } from '../../src/utils/markdownRenderer.js'
 
 test('the patrol memo reads as words: no #, **, list markers, checkbox brackets or table pipes', () => {
   const src = '# 巡检备忘\n\n- 事项一：**提交答辩状**\n- [ ] 事项三：12月5日前提交答辩状\n\n| 项目 | 金额 |\n|---|---|\n| 律师费 | 58600 |\n| **合计** | **59800** |\n'
-  assert.equal(markdownToPlainText(src), '巡检备忘\n事项一：提交答辩状\n事项三：12月5日前提交答辩状\n项目 金额\n律师费 58600\n合计 59800')
+  assert.equal(markdownToSpeechText(src), '巡检备忘\n事项一：提交答辩状\n事项三：12月5日前提交答辩状\n项目 金额\n律师费 58600\n合计 59800')
 })
 
 test('links keep their text, inline code its content; empty input is empty', () => {
-  assert.equal(markdownToPlainText('见 [第七条](https://example.com) 与 `第8条`。'), '见 第七条 与 第8条。')
-  assert.equal(markdownToPlainText(''), '')
+  assert.equal(markdownToSpeechText('见 [第七条](https://example.com) 与 `第8条`。'), '见 第七条 与 第8条。')
+  assert.equal(markdownToSpeechText(''), '')
 })
 
 test('the workbench converts only Markdown files on import', () => {
   const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
-  assert.match(page, /const text = \/\\\.\(md\|markdown\)\$\/i\.test\(file\.name \|\| ''\) \? markdownToPlainText\(res\.data\) : res\.data/)
+  assert.match(page, /const text = \/\\\.\(md\|markdown\)\$\/i\.test\(file\.name \|\| ''\) \? markdownToSpeechText\(res\.data\) : res\.data/)
 })
