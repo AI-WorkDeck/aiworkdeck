@@ -95,13 +95,14 @@ async function seedDemoProject() {
       break
     }
   }
-  // 版本记录会在后台把这批改动自动记一笔；等它落定再截，否则底栏「N 个文件待提交」与
-  // 「改动已自动记录」随时序来回变。
+  // 版本记录在后台接收这批文件；等底栏数字落到这批文件数再截，否则「N 个文件」随时序变。
+  // changedCount = 上个版本之后改动了的文件（工作区 ∪ 工作段已自动存档的，dev-board#2106），
+  // 自动存档后不再归零，所以等它等于 files.length，而不是 0。
   const settleStart = Date.now()
   const deadline = settleStart + 180000
   for (;;) {
     const s = await api('/api/projects/' + proj.id + '/version/status')
-    if (s && s.data && s.data.changedCount === 0) break
+    if (s && s.data && s.data.changedCount === files.length) break
     if (Date.now() > deadline) throw new Error('版本记录 180s 内未落定: ' + JSON.stringify(s).slice(0, 200))
     await sleep(1000)
   }
