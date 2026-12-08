@@ -41,13 +41,25 @@ export function needsAuthorPrompt({ override, resolvedName, dismissed }) {
   return !String(resolvedName || '').trim() || isPlaceholderAuthor(resolvedName)
 }
 
-/** 按来源顺序取第一个非空展示名；都没有回空串。 */
+/**
+ * 这个「展示名」其实是邮箱或手机号（含官网打码后的 l*****@… / 138****1234）。
+ * 署名会落进交给对方的文档，联系方式（打码也一样）永远不当署名用：没有真名就走 D8 问一次
+ * （QA N6, rc-0.94.0；负责人决定 2026-12-08）。
+ */
+export function isContactIdentifier(name) {
+  const v = String(name == null ? '' : name).trim()
+  if (/^[^\s@]+@[^\s@]+$/.test(v)) return true
+  const compact = v.replace(/[\s\-()+]/g, '')
+  return /^[\d*]{7,}$/.test(compact) && (compact.match(/\d/g) || []).length >= 4
+}
+
+/** 按来源顺序取第一个非空展示名（跳过邮箱/手机号）；都没有回空串。 */
 export function pickAuthorName(...sources) {
   for (const s of sources) {
     if (!s || typeof s !== 'object') continue
     for (const k of NAME_KEYS) {
       const v = String(s[k] == null ? '' : s[k]).trim()
-      if (v) return v
+      if (v && !isContactIdentifier(v)) return v
     }
   }
   return ''
