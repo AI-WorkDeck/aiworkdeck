@@ -22,7 +22,7 @@ final class ContinuationSeam {
 
     private static final Pattern TAG = Pattern.compile("<[^<>\\n]*>");
     private static final Pattern LEADING_MARKERS = Pattern.compile("^\\s*(?:(?:[-*+>#]+|\\d+[.、)]|[（(]\\d+[)）])\\s*)+");
-    private static final Pattern MARKUP = Pattern.compile("[*_`~\\s]");
+    private static final Pattern MARKUP = Pattern.compile("[*_`~\\s<>]");
     private static final Pattern PROCESS = Pattern.compile("(?s)<process\\b.*?(?:</process>|$)");
     private static final Pattern TOOL_OUTPUT = Pattern.compile("(?s)<tool_output\\b.*?(?:</tool_output>|$)");
 

@@ -16,7 +16,8 @@ export function seamKey(line) {
   return String(line || '')
     .replace(/<[^<>\n]*>/g, '')
     .replace(/^\s*(?:(?:[-*+>#]+|\d+[.、)]|[（(]\d+[)）])\s*)+/, '')
-    .replace(/[*_`~\s]/g, '')
+    // Stray < > left after tag removal are dropped too: this is a comparison key, never shown.
+    .replace(/[*_`~\s<>]/g, '')
 }
 
 /** Last non-blank line of the visible answer (process blocks and tool output removed). */
