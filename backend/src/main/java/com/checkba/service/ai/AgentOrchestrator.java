@@ -2462,6 +2462,9 @@ public class AgentOrchestrator {
         for (var row : inboxService.restartCheckpoints(userId)) {
             var state = agentRunStateService.get(row.getConversationId());
             if (state == null || state.status() != AgentRunStateService.RunStatus.INTERRUPTED) continue;
+            // 带作用域的会话（图表面板的 litigation-visual）由它自己的面板恢复；交给工作台会被装进主 AI 面板，
+            // 用户在那里续问时作用域不符、连接被拒（QA N23，dev-board#2125）
+            if (messageService.conversationScopeOf(row.getConversationId()) != null) continue;
             var cp = inboxService.restartCheckpoint(row);
             if (!restartAccountMatches(cp)) continue;
             try { requireInboxProjectAccess(row.getProjectId(), userId); }
