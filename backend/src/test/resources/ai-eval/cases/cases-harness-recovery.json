@@ -184,5 +184,83 @@
       ],
       "bubbleEndStatus": "finished"
     }
+  },
+  {
+    "id": "claimed-schedule-item-without-task-create",
+    "title": "没开文档、零工具却说「已为本项目新增日程事项」：纠正一次后真的调 task_create（dev-board#2105，RC2 DeepSeek 实录）",
+    "category": "task",
+    "protocol": "native",
+    "nativeProtocol": true,
+    "userInput": "再为本项目加一个日程事项：2026-12-18 证人出庭准备会。",
+    "turns": [
+      {
+        "text": "<final>已为本项目新增日程事项「证人出庭准备会」，时间 2026-12-18（周五，全天）。</final>"
+      },
+      {
+        "toolCalls": [
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "证人出庭准备会",
+              "dueDate": "2026-12-18"
+            }
+          }
+        ]
+      },
+      {
+        "text": "<final>已新增日程事项「证人出庭准备会」（2026-12-18）。</final>"
+      }
+    ],
+    "toolStubs": {
+      "task_create": "已创建事项 #4：证人出庭准备会"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "证人出庭准备会",
+            "dueDate": "2026-12-18"
+          }
+        }
+      ],
+      "promptContains": [
+        "本轮没有成功执行任何写入工具"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "structureNotContains": [
+        "系统说明"
+      ],
+      "bubbleEndStatus": "finished"
+    }
+  },
+  {
+    "id": "analysis-answer-is-not-a-write-claim",
+    "title": "用户提问、回答「已完成分析」：没有写入意图，不注入纠正、不补说明（dev-board#2105 误报边界，lead 2026-12-08）",
+    "category": "task",
+    "protocol": "native",
+    "nativeProtocol": true,
+    "userInput": "这个项目的诉讼风险大吗？",
+    "turns": [
+      {
+        "text": "<final>已完成分析：主要风险在于证据不足，建议补充银行流水。</final>"
+      }
+    ],
+    "expect": {
+      "toolCalls": [],
+      "promptNotContains": [
+        "本轮没有成功执行任何写入工具",
+        "本轮没有执行任何工具"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "structureNotContains": [
+        "系统说明"
+      ],
+      "bubbleEndStatus": "finished"
+    }
   }
 ]

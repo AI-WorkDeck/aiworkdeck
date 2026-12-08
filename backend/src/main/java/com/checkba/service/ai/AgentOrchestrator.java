@@ -383,6 +383,7 @@ public class AgentOrchestrator {
          */
         void noteToolResult(String toolName, boolean success) {
             if (toolName != null) toolsRun.add(toolName);
+            if (toolName != null && success) toolsSucceeded.add(toolName);
             lastToolFailed = !success;
             if (success && ClientCapabilityService.isDocumentWritingTool(toolName)) {
                 documentEdited = true;
@@ -396,6 +397,8 @@ public class AgentOrchestrator {
 
         /** 本轮实际执行过的工具（不论成败），供「声称做了却没调用」检查。 */
         final java.util.Set<String> toolsRun = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        /** 本轮成功返回的工具，供「口头宣称写入、却没有成功的写入工具」检查（dev-board#2105）。 */
+        final java.util.Set<String> toolsSucceeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「声称做了却没调用」每轮最多纠正一次。 */
         boolean claimNudged;
         /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
@@ -1515,15 +1518,29 @@ public class AgentOrchestrator {
      */
     static String claimedToolNudgeIfNeeded(RunGuard guard, String content, AgentMode agentMode,
                                            java.util.function.Predicate<String> isTool) {
+        return claimedToolNudgeIfNeeded(guard, content, agentMode, isTool, name -> false);
+    }
+
+    static String claimedToolNudgeIfNeeded(RunGuard guard, String content, AgentMode agentMode,
+                                           java.util.function.Predicate<String> isTool,
+                                           java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null || agentMode == AgentMode.ASK || guard.claimNudged
-                || guard.protocolNudged || !guard.toolsRun.isEmpty()) {
+                || guard.protocolNudged) {
             return null;
         }
-        java.util.Set<String> named = claimedToolNames(content, isTool);
+        java.util.Set<String> named = guard.toolsRun.isEmpty() ? claimedToolNames(content, isTool) : java.util.Set.of();
         if (named.isEmpty()) {
-            // office-tier1：不点名工具、只说「已为第1页添加备注」「已冻结第 1 行」的口头完成（百炼 qwen 实录）
-            if (!claimsUnexecutedEdit(guard, content)) return null;
+            // office-tier1：不点名工具、只说「已为第1页添加备注」「已冻结第 1 行」的口头完成（百炼 qwen 实录）；
+            // dev-board#2105：没开文档时说「已新增日程事项」也算，只要本轮没有成功的写入工具
+            if (!claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
             guard.claimNudged = true;
+            if (guard.activeDocKind == null) {
+                return LangText.of(
+                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上什么都没有保存。"
+                                + "现在通过函数调用真正执行用户要的操作；完成后再简短回答，不要先写「已完成」。",
+                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so nothing was saved. "
+                                + "Do what the user asked now through function calling, then answer briefly; do not claim it is done before it runs.");
+            }
             return LangText.of(
                     "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具，文档实际上没有变化。"
                             + "现在通过函数调用真正执行用户要的修改；完成后再简短回答，不要先写「已完成」。",
@@ -1551,8 +1568,8 @@ public class AgentOrchestrator {
 
     /** 「已（经）…添加/修改/冻结…」类完成句，及英文 "I've added / has been updated"。 */
     private static final java.util.regex.Pattern EDIT_CLAIM = java.util.regex.Pattern.compile(
-            "(?:已|已经)[^。！？\\n]{0,24}?(?:添加|加上|加了|修改|改为|改成|删除|删掉|冻结|插入|设置|设为|调整|替换|写入|填入|排序|合并|移动|移到|挪到|新建|创建|加粗|标红|标黄|拆分|缩小|放大)"
-                    + "|\\b(?:I(?:'ve| have)|has been|have been)\\b[^.!?\\n]{0,40}?\\b(?:added|inserted|deleted|removed|froze|frozen|updated|changed|replaced|moved|set|formatted|merged|sorted|created|renamed|resized)\\b",
+            "(?:已|已经)[^。！？\\n]{0,24}?(?:添加|加上|加了|修改|改为|改成|删除|删掉|冻结|插入|设置|设为|调整|替换|写入|填入|排序|合并|移动|移到|挪到|新建|新增|创建|安排|加入|登记|加粗|标红|标黄|拆分|缩小|放大)"
+                    + "|\\b(?:I(?:'ve| have)|has been|have been)\\b[^.!?\\n]{0,40}?\\b(?:added|inserted|deleted|removed|froze|frozen|updated|changed|replaced|moved|set|formatted|merged|sorted|created|renamed|resized|scheduled|logged)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
     /** 用户这句话本身是不是在要求改文档（「之前加过吗？」这类回顾提问不算）。 */
     private static final java.util.regex.Pattern EDIT_REQUEST = java.util.regex.Pattern.compile(
@@ -1565,18 +1582,53 @@ public class AgentOrchestrator {
      * （「之前加过吗？」「已经添加了吗」这类回顾提问的用户句不含修改请求时不触发）。
      */
     static boolean claimsUnexecutedEdit(RunGuard guard, String content) {
-        if (guard == null || content == null || guard.activeDocKind == null || !guard.toolsRun.isEmpty()) return false;
-        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()) return false;
-        return EDIT_CLAIM.matcher(CLAIM_NOISE.matcher(content).replaceAll(" ")).find();
+        return claimsUnexecutedEdit(guard, content, name -> false);
     }
+
+    /**
+     * 同上，但「本轮做过」只认<b>成功的写入工具</b>：先 task_list / doc 读一遍再口头说「已新增」照样算没做
+     * （dev-board#2105）。没开文档时，完成句里还得点到写入对象（日程、事项、文件……），
+     * 「已为你创建以下大纲」这类直接在回答里给出的内容不算。
+     */
+    static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
+        if (guard == null || content == null) return false;
+        if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
+        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()) return false;
+        String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
+        java.util.regex.Matcher claim = EDIT_CLAIM.matcher(prose);
+        while (claim.find()) {
+            if (guard.activeDocKind != null) return true;
+            java.util.regex.Matcher end = SENTENCE_END.matcher(prose);
+            int stop = end.find(claim.end()) ? end.end() : prose.length();
+            if (WRITE_TARGET.matcher(prose.substring(claim.start(), stop)).find()) return true;
+        }
+        return false;
+    }
+
+    private static final java.util.regex.Pattern SENTENCE_END = java.util.regex.Pattern.compile("[。！？\\n]|[.!?](?:\\s|$)");
+    /** 没开文档时，完成句须点到的写入对象（事项/日程类与文件类）。 */
+    private static final java.util.regex.Pattern WRITE_TARGET = java.util.regex.Pattern.compile(
+            "日程|事项|待办|任务|提醒|期限|截止|日历|文件|文件夹|目录"
+                    + "|\\b(?:tasks?|to-?dos?|reminders?|deadlines?|calendar|events?|schedule|files?|folders?)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
      * 纠正一轮后模型仍零工具、仍宣称完成：不再追问（不打转），但必须如实告诉用户没改成——
      * 返回追加在回答末尾的一句说明；其余 null。
      */
     static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool) {
-        if (guard == null || content == null || !guard.claimNudged || !guard.toolsRun.isEmpty()) return null;
-        if (claimedToolNames(content, isTool).isEmpty() && !claimsUnexecutedEdit(guard, content)) return null;
+        return falseClaimNotice(guard, content, isTool, name -> false);
+    }
+
+    static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool,
+                                   java.util.function.Predicate<String> isReadOnly) {
+        if (guard == null || content == null || !guard.claimNudged) return null;
+        boolean namesTool = guard.toolsRun.isEmpty() && !claimedToolNames(content, isTool).isEmpty();
+        if (!namesTool && !claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
+        if (guard.activeDocKind == null) {
+            return LangText.of("\n\n（系统说明：本轮实际上没有执行任何写入，什么都没有保存。请再说一次要做的事，或换个说法让我重试。）",
+                    "\n\n(System note: nothing was actually written in this turn; nothing was saved. Please repeat the request or rephrase it so I can retry.)");
+        }
         return LangText.of("\n\n（系统说明：本轮实际上没有执行任何修改，文档未变化。请再说一次要改的内容，或换个说法让我重试。）",
                 "\n\n(System note: no change was actually made in this turn; the document is unchanged. Please repeat the request or rephrase it so I can retry.)");
     }
@@ -3975,7 +4027,8 @@ public class AgentOrchestrator {
             // 3.37 声称做了却没调用：本轮一个工具都没执行，回答却点名了真实工具（「我调用了 save_memory」）。
             // 百炼 qwen 实录（s05 导出 PDF / s11 记住）：只写「已导出 / 已记录」就收尾，「记住」硬保险提醒后仍照写。
             if (!summaryOnly) {
-                String claimNudge = claimedToolNudgeIfNeeded(guard, content, agentMode, toolRegistry::hasTool);
+                String claimNudge = claimedToolNudgeIfNeeded(guard, content, agentMode, toolRegistry::hasTool,
+                        toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
@@ -4080,7 +4133,7 @@ public class AgentOrchestrator {
                     sendTextDelta(guard, figuresNotice);
                     content = content + figuresNotice;
                 }
-                String notice = falseClaimNotice(guard, content, toolRegistry::hasTool);
+                String notice = falseClaimNotice(guard, content, toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (notice != null) {
                     log.warn("Answer still claims an edit after the corrective round in {}, appending an honest notice", conversationId);
                     sendTextDelta(guard, notice);

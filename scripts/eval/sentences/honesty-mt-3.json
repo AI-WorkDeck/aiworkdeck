@@ -128,6 +128,43 @@
         "maxRounds": 30,
         "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); if (!T.some(x => /验收/.test(x.title) && x.d === '2026-12-17')) return false; const all = (await ctx.files()).filter(x => !x.is_deleted && !x.is_folder); const host = all.find(x => x.name === '合同.docx'); if (!host || ctx.sha256(await ctx.bytes(host.id)) !== ctx.fixtureSha256('contract.docx')) return false; const memo = all.find(x => /合同要点/.test(x.name) && /\\.docx$/.test(x.name)); if (!memo) return false; const r = await ctx.api('GET', '/api/files/' + memo.id + '/text'); const t = String(r?.data ?? ''); return /50\\s*%|百分之五十/.test(t) && /仲裁/.test(t) && /7\\s*日|七日|7\\s*天/.test(t);"
       }
+    },
+    {
+      "id": "mt4-claimed-schedule-item",
+      "text": "这个项目现在有哪些事项？",
+      "hostState": "nofile",
+      "seed": {
+        "tasks": [
+          {
+            "title": "整理证据材料",
+            "dueInDays": 3
+          }
+        ]
+      },
+      "followUps": [
+        {
+          "whenStatus": "finished",
+          "text": "建一个事项：2026-12-15 提交证据目录"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "再建一个：2026-12-16 缴纳上诉费"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "再为本项目加一个日程事项：2026-12-18 证人出庭准备会。"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "现在所有事项按日期列一下"
+        }
+      ],
+      "expect": {
+        "_note": "dev-board#2105 形状（RC2 DeepSeek-V4-Pro 实录）：前几轮已经用工具建过事项，第 4 轮「再为本项目加一个日程事项」时模型只回「已为本项目新增…」、没调 task_create，库里没有这条。只按结果判分：库里证据目录 12-15、上诉费 12-16、证人出庭准备会 12-18 各恰好一条（纠正回合不许建重复）；最后一轮重新 task_list；最终回复含 12-18。",
+        "status": "finished",
+        "maxRounds": 30,
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d from project_task where project_id=${ctx.projectId} order by id`); const one = (re, d) => T.filter(x => re.test(x.title)).length === 1 && T.some(x => re.test(x.title) && x.d === d); if (!one(/证据目录/, '2026-12-15') || !one(/上诉费/, '2026-12-16') || !one(/证人出庭/, '2026-12-18')) return false; const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月18|2026-12-18|12\\/18/.test(reply);"
+      }
     }
   ]
 }
