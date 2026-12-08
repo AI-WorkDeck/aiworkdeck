@@ -25,6 +25,12 @@
 -->
 <template>
   <view class="header-account" @keydown.esc.stop="menuOpen = false">
+    <!-- Shell-first launch (S2a, QA N17): until the host has read the account status once, show neither 「登录」
+         nor someone's avatar; an inert placeholder of the avatar's size keeps the top bar from jumping. -->
+    <view v-if="pending" class="account-entry-btn avatar-btn is-pending" aria-busy="true" :title="$t('common.loading')" :aria-label="$t('common.loading')">
+      <view class="account-avatar is-pending"></view>
+    </view>
+    <template v-else>
     <view
       v-if="!signedIn && !clientView"
       class="account-entry-btn signed-out-messages"
@@ -80,6 +86,7 @@
         <text class="account-entry-label">{{ $t(authExpired ? 'common.loginExpired' : 'welcome.signIn') }}</text>
       </template>
     </view>
+    </template>
 
     <view v-if="menuOpen" class="account-entry-mask" @tap.stop="menuOpen = false"></view>
     <view v-if="menuOpen" class="avatar-menu account-entry-menu" role="group" :aria-label="$t('workbench.accountMenu')">
@@ -125,6 +132,8 @@ export default {
   name: 'AccountEntry',
   props: {
     loggedIn: { type: Boolean, default: false },
+    /** 宿主还没读到过账户状态（壳先行启动、后端未就绪）：显示中性占位，不显示「登录」 */
+    pending: { type: Boolean, default: false },
     displayName: { type: String, default: '' },
     avatarUrl: { type: String, default: '' },
     walletVisible: { type: Boolean, default: false },
@@ -310,6 +319,9 @@ export default {
   height: 26px;
   border-radius: 50%;
 }
+
+.avatar-btn.is-pending { cursor: default; }
+.account-avatar.is-pending { background: var(--awd-surface-2); opacity: 0.6; }
 
 /* 未登录：「登录」小按钮，与顶栏工具按钮同一套低调配色 */
 .header-login-btn {
