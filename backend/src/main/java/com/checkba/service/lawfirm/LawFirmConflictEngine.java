@@ -31,6 +31,7 @@ import java.util.Set;
  *   <li>中华全国律师协会《律师执业行为规范》第五十条至第五十六条</li>
  *   <li>《律师服务收费管理办法》第十一条至第十三条、《关于进一步规范律师服务收费的意见》</li>
  * </ul>
+ * 以上为中国口径；命中的「法规依据」按收案法域给出，见 {@link ConflictCitations}（dev-board#2016）。
  */
 @Component
 @RequiredArgsConstructor
@@ -267,6 +268,7 @@ public class LawFirmConflictEngine {
         if (graph == null) graph = LawFirmPartyGraph.empty();
         if (projectParties == null) projectParties = Map.of();
         Map<Long, Long> clientIdByIntakeId = new java.util.HashMap<>();
+        ConflictCitations citations = ConflictCitations.forJurisdiction(candidate.getJurisdiction());
 
         List<ConflictHit> hits = new ArrayList<>();
         String candClient = candidate.getClientName();
@@ -299,8 +301,8 @@ public class LawFirmConflictEngine {
                         ex.getLeadLawyerName(),
                         ex.getApplicantName(),
                         handlerId != null && userDisplayNames != null ? userDisplayNames.get(handlerId) : null,
-                        "关联案件主办律师");
-                String exDept = firstNonBlank(ex.getDepartmentName(), "本所业务部");
+                        com.checkba.service.LangText.of("关联案件主办律师", "Lead lawyer of the related matter"));
+                String exDept = firstNonBlank(ex.getDepartmentName(), com.checkba.service.LangText.of("本所业务部", "Firm practice group"));
 
                 // dev-board#1924 余项：立案记录之外，律师常在项目概览里补填（或改填）实际当事人。
                 // 概览当事人与记录当事人同属这件事，沿用记录的在办 / 常年顾问 / 结案口径参与比对。
@@ -320,18 +322,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("R1_DIRECT_ADVERSARY")
                             .riskLevel("RED")
-                            .ruleTitle("同一或关联争议双方直接利益冲突")
-                            .statutoryCitation("《中华人民共和国律师法》第三十九条第一款、全国律协《律师执业行为规范》第五十一条第（一）（二）项")
+                            .ruleTitle(com.checkba.service.LangText.of("同一或关联争议双方直接利益冲突", "Direct conflict between the two sides of the same or a related dispute"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.R1_DIRECT))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(exClientHit + " / " + exCounterHit)
-                            .matchedPartyRole("在办委托人及对方当事人双向对抗")
+                            .matchedPartyRole(com.checkba.service.LangText.of("在办委托人及对方当事人双向对抗", "Client and opposing party of an active matter, reversed"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("禁止直接立案；如属法定可豁免情形，须经关联主办律师放行、双方客户签署书面豁免函并启用信息隔离墙后由利冲委员特批")
+                            .actionRequired(com.checkba.service.LangText.of("禁止直接立案；如属法定可豁免情形，须经关联主办律师放行、双方客户签署书面豁免函并启用信息隔离墙后由利冲委员特批", "Do not open the matter. If the conflict can lawfully be waived, the related lead lawyer must clear it, both clients must sign written waivers and an information barrier must be in place before the conflicts committee can approve it"))
                             .build());
                     continue;
                 }
@@ -342,18 +344,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("R2_RETAINER_ADVERSARY")
                             .riskLevel("RED")
-                            .ruleTitle("对抗本所在期常年法律顾问客户")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十一条第（四）项：在委托人处于常年法律顾问关系期间，不得代理他人与该委托人之间的诉讼或仲裁")
+                            .ruleTitle(com.checkba.service.LangText.of("对抗本所在期常年法律顾问客户", "Adverse to a client the firm currently retains as standing counsel"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.R2_RETAINER))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(matchedParty)
-                            .matchedPartyRole("在期常年法律顾问客户")
+                            .matchedPartyRole(com.checkba.service.LangText.of("在期常年法律顾问客户", "Current standing-counsel client"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("常年法律顾问关系存续期间严禁代理对抗该顾问客户的案件；特殊非诉豁免须上传书面豁免函并经管委会/利冲委员特批")
+                            .actionRequired(com.checkba.service.LangText.of("常年法律顾问关系存续期间严禁代理对抗该顾问客户的案件；特殊非诉豁免须上传书面豁免函并经管委会/利冲委员特批", "While the standing-counsel engagement lasts, the firm may not act against that client. A non-contentious exception needs an uploaded written waiver and special approval by management or the conflicts committee"))
                             .build());
                     continue;
                 }
@@ -364,18 +366,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y2_HISTORICAL_CLIENT_ADVERSARY")
                             .riskLevel("YELLOW")
-                            .ruleTitle("新案对方当事人系本所历史已结案客户")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十一条第（五）项、第五十二条第（二）项：对抗历史结案客户，需原承办律师确认不涉及原委托事项中获知的保密信息")
+                            .ruleTitle(com.checkba.service.LangText.of("新案对方当事人系本所历史已结案客户", "Opposing party is a former client of the firm (closed matter)"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.Y2_FORMER_CLIENT))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(matchedParty)
-                            .matchedPartyRole("历史结案客户")
+                            .matchedPartyRole(com.checkba.service.LangText.of("历史结案客户", "Former client"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("向原案主办律师发送站内信征询，确认不涉及原委托事项保密信息并放行")
+                            .actionRequired(com.checkba.service.LangText.of("向原案主办律师发送站内信征询，确认不涉及原委托事项保密信息并放行", "Ask the lead lawyer of the earlier matter to confirm no confidential information from it is involved, and to clear it"))
                             .build());
                     continue;
                 }
@@ -386,18 +388,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y4_INFLIGHT_INTAKE_OVERLAP")
                             .riskLevel("YELLOW")
-                            .ruleTitle("与本所在途审查收案存在主体对抗交叉")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十条及律所收案排他规范：与在途立项主体存在对抗交叉，需在途案件主办律师协同确认")
+                            .ruleTitle(com.checkba.service.LangText.of("与本所在途审查收案存在主体对抗交叉", "Adverse overlap with a pending intake at the firm"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.Y4_INFLIGHT))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(matchedParty)
-                            .matchedPartyRole("在途案件当事人")
+                            .matchedPartyRole(com.checkba.service.LangText.of("在途案件当事人", "Party to a pending intake"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("向在途案件申请/主办律师发送站内信协同征询并由利冲委员裁决")
+                            .actionRequired(com.checkba.service.LangText.of("向在途案件申请/主办律师发送站内信协同征询并由利冲委员裁决", "Ask the applicant or lead lawyer of the pending intake, then let the conflicts committee decide"))
                             .build());
                     continue;
                 }
@@ -408,18 +410,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y1_EXISTING_CLIENT_OTHER_MATTER")
                             .riskLevel("YELLOW")
-                            .ruleTitle("新案对方当事人系本所在办案件委托人（或集团关联主体）")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十一条第（三）项、第五十二条第（一）项：需征询该客户承办律师放行、取得客户书面豁免并建立信息隔离墙")
+                            .ruleTitle(com.checkba.service.LangText.of("新案对方当事人系本所在办案件委托人（或集团关联主体）", "Opposing party is a client (or group affiliate of a client) in an active firm matter"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.Y1_OTHER_MATTER))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(matchedParty)
-                            .matchedPartyRole(counterMatchesExClient ? "在办案件委托人" : "在办案件对方当事人")
+                            .matchedPartyRole(counterMatchesExClient ? com.checkba.service.LangText.of("在办案件委托人", "Client in an active matter") : com.checkba.service.LangText.of("在办案件对方当事人", "Opposing party in an active matter"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("自动向关联案件主办律师发送站内信征询，放行并建立信息隔离墙后交利冲委员终审")
+                            .actionRequired(com.checkba.service.LangText.of("自动向关联案件主办律师发送站内信征询，放行并建立信息隔离墙后交利冲委员终审", "The related matter's lead lawyer is asked automatically; after clearance and an information barrier, the conflicts committee decides"))
                             .build());
                     continue;
                 }
@@ -433,18 +435,18 @@ public class LawFirmConflictEngine {
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y3_AFFILIATE_OR_CONCERTED")
                             .riskLevel("YELLOW")
-                            .ruleTitle("关联方/控股股东/一致行动人潜在利益冲突")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十条、第五十三条：关联方/控股股东/一致行动人潜在利冲，需关联案件承办律师征询放行")
+                            .ruleTitle(com.checkba.service.LangText.of("关联方/控股股东/一致行动人潜在利益冲突", "Potential conflict through an affiliate, controlling shareholder or party acting in concert"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.Y3_AFFILIATE))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
                             .matchedMatterTitle(ex.getTitle())
                             .matchedPartyName(matchedAffiliate)
-                            .matchedPartyRole("关联方/一致行动人")
+                            .matchedPartyRole(com.checkba.service.LangText.of("关联方/一致行动人", "Affiliate / party acting in concert"))
                             .handlerUserId(handlerId)
                             .handlerUserName(handlerName)
                             .departmentName(exDept)
-                            .actionRequired("向关联案件承办律师发送站内信征询放行")
+                            .actionRequired(com.checkba.service.LangText.of("向关联案件承办律师发送站内信征询放行", "Ask the related matter's lawyer to clear it"))
                             .build());
                 }
             }
@@ -466,39 +468,39 @@ public class LawFirmConflictEngine {
                 boolean counterMatchesProjClient = projClient != null;
                 Long ownerId = proj.getUserId();
                 String ownerName = ownerId != null && userDisplayNames != null
-                        ? userDisplayNames.getOrDefault(ownerId, "项目负责人")
-                        : "项目负责人";
+                        ? userDisplayNames.getOrDefault(ownerId, com.checkba.service.LangText.of("项目负责人", "Project owner"))
+                        : com.checkba.service.LangText.of("项目负责人", "Project owner");
 
                 if (clientMatchesProjTarget && counterMatchesProjClient) {
                     hits.add(ConflictHit.builder()
                             .ruleCode("R1_DIRECT_ADVERSARY")
                             .riskLevel("RED")
-                            .ruleTitle("与工作台在办项目存在直接双向对抗冲突")
-                            .statutoryCitation("《中华人民共和国律师法》第三十九条第一款、全国律协《律师执业行为规范》第五十一条第（一）（二）项")
+                            .ruleTitle(com.checkba.service.LangText.of("与工作台在办项目存在直接双向对抗冲突", "Direct conflict with the two sides of an active workspace project"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.R1_DIRECT))
                             .matchedProjectId(proj.getId())
                             .matchedMatterTitle(proj.getName())
                             .matchedPartyName(projClient + " / " + projCounter)
-                            .matchedPartyRole("工作台在办项目双方")
+                            .matchedPartyRole(com.checkba.service.LangText.of("工作台在办项目双方", "Both sides of an active workspace project"))
                             .handlerUserId(ownerId)
                             .handlerUserName(ownerName)
-                            .departmentName("工作台在办项目")
-                            .actionRequired("禁止直接立案；需项目负责人确认及利冲委员特批")
+                            .departmentName(com.checkba.service.LangText.of("工作台在办项目", "Active workspace project"))
+                            .actionRequired(com.checkba.service.LangText.of("禁止直接立案；需项目负责人确认及利冲委员特批", "Do not open the matter; the project owner must confirm and the conflicts committee must specially approve it"))
                             .build());
                 } else if (counterMatchesProjClient || clientMatchesProjTarget) {
                     String matchedParty = counterMatchesProjClient ? projClient : projCounter;
                     hits.add(ConflictHit.builder()
                             .ruleCode("Y1_EXISTING_CLIENT_OTHER_MATTER")
                             .riskLevel("YELLOW")
-                            .ruleTitle("新案当事人命中工作台在办项目客户/标的方")
-                            .statutoryCitation("全国律协《律师执业行为规范》第五十一条第（三）项、第五十二条第（一）项：需征询该客户承办律师放行、取得客户书面豁免并建立信息隔离墙")
+                            .ruleTitle(com.checkba.service.LangText.of("新案当事人命中工作台在办项目客户/标的方", "A party matches the client or target of an active workspace project"))
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.Y1_OTHER_MATTER))
                             .matchedProjectId(proj.getId())
                             .matchedMatterTitle(proj.getName())
                             .matchedPartyName(matchedParty)
-                            .matchedPartyRole(counterMatchesProjClient ? "工作台项目委托方" : "工作台项目对方/标的方")
+                            .matchedPartyRole(counterMatchesProjClient ? com.checkba.service.LangText.of("工作台项目委托方", "Client of a workspace project") : com.checkba.service.LangText.of("工作台项目对方/标的方", "Opposing party / target of a workspace project"))
                             .handlerUserId(ownerId)
                             .handlerUserName(ownerName)
-                            .departmentName("工作台在办项目")
-                            .actionRequired("向工作台项目负责人发送站内信征询放行并建立信息隔离墙")
+                            .departmentName(com.checkba.service.LangText.of("工作台在办项目", "Active workspace project"))
+                            .actionRequired(com.checkba.service.LangText.of("向工作台项目负责人发送站内信征询放行并建立信息隔离墙", "Ask the workspace project owner to clear it and set up an information barrier"))
                             .build());
                 }
             }
@@ -511,7 +513,7 @@ public class LawFirmConflictEngine {
             }
         }
 
-        appendGraphHits(hits, candidate, existingIntakes, graph, userDisplayNames);
+        appendGraphHits(hits, candidate, existingIntakes, graph, userDisplayNames, citations);
 
         String feeWarning = evaluateFeeCompliance(
                 candidate.getPracticeArea(),
@@ -523,9 +525,7 @@ public class LawFirmConflictEngine {
             return ConflictCheckResult.builder()
                     .riskLevel("GREEN")
                     .primaryRuleCode("G0_CLEAR")
-                    .summary(com.checkba.service.LangText.of(
-                            "【G0_CLEAR】全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。",
-                            "【G0_CLEAR】ACLA Code of Conduct for Lawyers art. 50: no conflict found across the firm's active matters, retainer clients, former clients and related parties."))
+                    .summary(citations.clearSummary())
                     .hits(List.of())
                     .feeComplianceWarning(feeWarning)
                     .build();
@@ -593,7 +593,7 @@ public class LawFirmConflictEngine {
 
     private void appendGraphHits(List<ConflictHit> hits, LawFirmMatterIntake candidate,
                                  List<LawFirmMatterIntake> existingIntakes, LawFirmPartyGraph graph,
-                                 Map<Long, String> userDisplayNames) {
+                                 Map<Long, String> userDisplayNames, ConflictCitations citations) {
         Set<Long> hitClientIds = new java.util.HashSet<>();
         Set<Long> hitIntakeIds = new java.util.HashSet<>();
         for (ConflictHit hit : hits) {
@@ -609,7 +609,7 @@ public class LawFirmConflictEngine {
             if (start.client() && !Objects.equals(start.id(), ownClient) && hitClientIds.add(start.id())) {
                 hits.add(graphHit("Y5_REGISTERED_CLIENT_ADVERSE",
                         com.checkba.service.LangText.of("新案对方当事人系本所登记客户", "Opposing party is a registered firm client"),
-                        start, null, userDisplayNames));
+                        start, null, userDisplayNames, citations));
             }
             for (LawFirmPartyGraph.Reach r : graph.reach(start.id(), LawFirmPartyGraph.CONFLICT_DEPTH)) {
                 LawFirmPartyGraph.Node n = r.node();
@@ -617,7 +617,7 @@ public class LawFirmConflictEngine {
                 hits.add(graphHit("Y6_RELATED_TO_FIRM_CLIENT",
                         com.checkba.service.LangText.of("新案对方当事人与本所客户存在关联关系（含间接股权）",
                                 "Opposing party is related to a firm client (including indirect shareholding)"),
-                        n, graph.describe(r.steps()), userDisplayNames));
+                        n, graph.describe(r.steps()), userDisplayNames, citations));
             }
         }
 
@@ -639,7 +639,7 @@ public class LawFirmConflictEngine {
                             .riskLevel("YELLOW")
                             .ruleTitle(com.checkba.service.LangText.of("新委托人的关联主体系本所在办案件对方当事人",
                                     "A party related to the new client is the opposing party in an active firm matter"))
-                            .statutoryCitation(GRAPH_CITATION.get())
+                            .statutoryCitation(citations.cite(ConflictCitations.Rule.GRAPH))
                             .matchedIntakeId(ex.getId())
                             .matchedIntakeNo(ex.getIntakeNo())
                             .matchedProjectId(ex.getProjectId())
@@ -661,16 +661,13 @@ public class LawFirmConflictEngine {
         }
     }
 
-    private static final java.util.function.Supplier<String> GRAPH_CITATION = () -> com.checkba.service.LangText.of(
-            "全国律协《律师执业行为规范》第五十条、第五十一条第（三）项、第五十三条：对抗本所客户或其关联主体，需客户维护人确认并征询放行",
-            "ACLA Code of Conduct for Lawyers arts. 50, 51(3) and 53: acting against a firm client or its related parties requires clearance");
-
-    private ConflictHit graphHit(String code, String title, LawFirmPartyGraph.Node client, String path, Map<Long, String> userDisplayNames) {
+    private ConflictHit graphHit(String code, String title, LawFirmPartyGraph.Node client, String path, Map<Long, String> userDisplayNames,
+                               ConflictCitations citations) {
         return ConflictHit.builder()
                 .ruleCode(code)
                 .riskLevel("YELLOW")
                 .ruleTitle(title)
-                .statutoryCitation(GRAPH_CITATION.get())
+                .statutoryCitation(citations.cite(ConflictCitations.Rule.GRAPH))
                 .matchedClientId(client.id())
                 .matchedMatterTitle(com.checkba.service.LangText.of("客户档案 ", "Client record ") + firstNonBlank(client.clientNo(), client.name()))
                 .matchedPartyName(client.name())
