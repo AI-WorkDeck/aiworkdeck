@@ -772,9 +772,28 @@ public class FileTools implements AgentToolComponent {
     /** 新建文档名里带这些词 = 模型想另建「修订版」副本，一律拒绝（generate_documents_batch 预检同口径）。 */
     static final String REVISION_LIKE_NAME = ".*(revise|revision|update|modify|change|修改|修订|更新|变动).*";
 
+    /** 纯文本类目标名（dev-board#2108）：用户要 .md，write_docx 却补成「X.md.docx」。 */
+    private static final java.util.regex.Pattern PLAIN_TEXT_TARGET = java.util.regex.Pattern.compile(
+            "(?i)\\.(md|markdown|txt|csv|json|html?|xml|ya?ml)$");
+
+    /** 目标名是纯文本扩展名时拒绝并指向 write_file（同名、同内容）；否则 null。 */
+    static String plainTextTargetRefusal(String fileName) {
+        if (fileName == null || !PLAIN_TEXT_TARGET.matcher(fileName.strip()).find()) return null;
+        String name = fileName.strip();
+        return LangText.of(
+                "Error: write_docx 只生成 Word 文档（.docx），「" + name + "」不是 Word 文件名，这次没有写入。"
+                        + "要的是这个格式的文件就改用 write_file(fileName=\"" + name + "\", content=同样的内容)；"
+                        + "要的是 Word 文档就把文件名改成 .docx 再调 write_docx。",
+                "Error: write_docx only creates Word documents (.docx), and \"" + name + "\" is not a Word file name, "
+                        + "so nothing was written. For a file in that format, call write_file(fileName=\"" + name
+                        + "\", content=the same content); for a Word document, use a .docx name with write_docx.");
+    }
+
     /** 与 write_docx 同一条建文件路径（文件夹 / 根目录、文件名闸、路径围栏、登记）；generate_documents_batch 也走它。 */
     String writeDocxDispatch(String fileName, String markdownContent, Long projectId,
                                      Long parentFolderId, String styleProfileJson) {
+        String plainTarget = plainTextTargetRefusal(fileName);
+        if (plainTarget != null) return plainTarget;
         if (parentFolderId != null) {
             // 指定目标文件夹时走 AiDocxExportService（正确的路径构建 + StorageService 落盘 + RAG 刷新）
             log.info("Tool: write_docx (folder={}) called for {}", parentFolderId, fileName);
