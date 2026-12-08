@@ -5114,6 +5114,12 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-panel-text);
   font-size: var(--awd-panel-fs);
 }
+/* 律师自己的案卷：「受邀的项目」（客户一侧）排到律师一侧的入口后面 */
+.dd-client-entry.lawyer-first {
+  display: flex;
+  flex-direction: column;
+  .dd-client-joined { order: 1; }
+}
 .dd-client-nav {
   width: 100%; min-width: 0; margin: 0; padding: var(--awd-panel-gap);
   display: flex; align-items: center; gap: var(--awd-panel-gap);

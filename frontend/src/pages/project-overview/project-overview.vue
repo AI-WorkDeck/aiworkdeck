@@ -812,13 +812,14 @@
           />
           <!-- 已自动合入的相邻段落，请过目（版本面板上方；点开一次才消失，与版本入口小角标同源） -->
           <MergeNeighborNotices v-if="leftPaneKey === 'version' && hasNamedProject" :project-id="projectId" />
-          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry">
-            <component :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
+          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry" :class="{ 'lawyer-first': hasNamedProject && !isClientView }">
+            <!-- patrol 1202-0045：律师自己的案卷里，律师一侧（本案客户 / 客户问答助手）排在前面，「作为客户受邀的项目」排最后 -->
+            <component :is="'button'" type="button" class="dd-client-nav dd-client-joined" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.client.invitedProjects') }}</text>
               <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('dd-client')) }}</text>
               <text aria-hidden="true">›</text>
             </component>
-            <text class="dd-client-nav-hint">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
+            <text class="dd-client-nav-hint dd-client-joined">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
             <!-- C16：在自己的案卷里，这里还要能看到并管理这份案卷的客户（上面那一项是「我作为客户受邀的项目」） -->
             <!-- C45: with no client yet, 案件参与人 has nowhere to issue a code; open the invite dialog on 客户 instead -->
             <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="projectClientCount ? openCollab('people') : openInviteClient()">
