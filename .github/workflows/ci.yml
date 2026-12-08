@@ -45,6 +45,9 @@ jobs:
       # 审计 A10 就是 contract-review 列了 doc_reply_comment 却漏了 office_reply_comment。
       - name: Check tool parity between LOWA and Office families
         run: node scripts/check-tool-parity.mjs
+      # README 是仓库门面：相对链接、图片、#锚点必须都能解析（不访问外网）。
+      - name: Check README links and anchors
+        run: node scripts/check-readme-links.mjs
       - name: Check multi-language tokenization and locale parity
         working-directory: frontend
         run: npm run check:locales
