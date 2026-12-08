@@ -66,7 +66,7 @@ public class CapabilityController {
             row.put("name", def.name());
             row.put("protocol", def.protocol());
             row.put("kind", def.kind());
-            row.put("selected", slotRegistry.effectiveRef(def.id()));
+            row.put("selected", slotRegistry.inUseRef(def.id()));
             row.put("previous", slotRegistry.previousRef(def.id()));
             row.put("degraded", slotRegistry.isDegraded(def.id()));
             List<Map<String, Object>> candidates = new ArrayList<>();
