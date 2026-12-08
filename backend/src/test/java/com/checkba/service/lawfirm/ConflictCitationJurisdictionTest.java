@@ -55,6 +55,9 @@ class ConflictCitationJurisdictionTest {
         assertThat(r.getHits().get(0).getStatutoryCitation())
                 .contains("ABA Model Rules of Professional Conduct 1.7(a)(1)").contains("NY rule").doesNotContain("ACLA");
         assertThat(r.getSummary()).contains("ABA Model Rules");
+        // 英文界面的摘要不能夹中文规则名
+        assertThat(r.getSummary()).contains("Direct conflict between the two sides").doesNotContain("同一或关联争议");
+        assertThat(r.getHits().get(0).getActionRequired()).startsWith("Do not open the matter");
     }
 
     @Test
