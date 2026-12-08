@@ -1116,7 +1116,7 @@ import BackgroundTaskIndicator from './BackgroundTaskIndicator.vue'
 import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
-import { formatUndoFiles, isEmptyFailedTurn, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -2799,7 +2799,8 @@ export default {
         // 1. 后端：先把原路径整条存档（不可丢），再删掉目标及其之后的记录。
         //    两步在服务端同一个事务里——存档没成就不截断。
         let archived = null
-        if (locator && currentConversationId.value) {
+        // 服务端没受理过的那一轮（QA rc-0.94.0 N1）库里没有，回退无从定位；只在本地撤下再重发
+        if (locator && currentConversationId.value && needsServerRollback({ resend, source })) {
           const res = await rollbackConversation(currentConversationId.value, locator)
           archived = res && (res.archivedConversationId || (res.data && res.data.archivedConversationId))
         }

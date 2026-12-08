@@ -965,6 +965,8 @@ export function useAgentStream() {
             currentConversationId.value = `conv-${Date.now()}`
         }
         const conversationId = currentConversationId.value
+        let chatAnswered = false
+        let chatAccepted = false
 
         try {
             // 建连与 POST **并行**（dev-board#812 C-04）。
@@ -1027,6 +1029,9 @@ export function useAgentStream() {
                 body: JSON.stringify(payload),
                 signal: messageAbortController.signal
             })
+            // 服务端明确回话了：下面任何一处判「不受理」，库里都还没有这一轮（落库在受理之后）。
+            // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退
+            chatAnswered = chatResp.status < 500
             // fetch 对 4xx/5xx 不 reject，需显式校验，否则会话过期/后端错误时加载态永久卡死
             if (!chatResp.ok) {
                 // 429 = 服务器按用户限频（server 部署），给可读的「稍候再试」而不是裸状态码
@@ -1056,6 +1061,7 @@ export function useAgentStream() {
             if (!receipt || receipt.status !== 'accepted' || !receipt.messageId) {
                 throw Object.assign(new Error('Chat request not accepted (HTTP ' + chatResp.status + ')'), { status: chatResp.status >= 400 ? chatResp.status : 500 })
             }
+            chatAccepted = true
 
             // The request still belongs to the captured conversation even if the user opened
             // another chat while HTTP was in flight. Return its receipt to the sender, but do
@@ -1099,6 +1105,12 @@ export function useAgentStream() {
             return receipt
 
         } catch (err) {
+            // 服务端回了「不受理」（QA rc-0.94.0 N1：账户调用超时）：这条提问没落库，错误卡上的「重试」
+            // 不能先走服务端回退（无从定位），见 agentRunControl.needsServerRollback。断网不标：可能已落库。
+            if (chatAnswered && !chatAccepted) {
+                const refused = bubbles.value.find((candidate) => candidate.clientRequestId === requestId)
+                if (refused) refused.sendRejected = true
+            }
             if (err.name !== 'AbortError') {
                 const stillCurrent = currentConversationId.value === conversationId
                 if (stillCurrent) error.value = err.message
