@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Sesi masuk Anda telah berakhir. Masuk lagi; pekerjaan yang belum disimpan tetap aman.",
   "forbidden": "Anda tidak memiliki izin untuk melakukan ini. Minta akses kepada penanggung jawab perkara atau admin firma Anda.",
   "balanceLow": "Kredit AI Anda sudah habis; permintaan ini tidak dikenai biaya. Isi ulang di Pengaturan → Akun & saldo.",
+  "balanceLowTurn": "Kredit AI Anda habis di tengah giliran ini. Langkah yang mencapai batas tidak dikenai biaya; langkah-langkah sebelumnya termasuk dalam biaya giliran ini di bawah. Isi ulang di Pengaturan → Akun & saldo.",
   "rateLimited": "Terlalu banyak permintaan saat ini, sehingga layanan model membatasi laju. Tunggu semenit lalu coba lagi.",
   "modelUnavailable": "Model yang dipilih sedang tidak tersedia. Coba lagi nanti, atau pilih model lain di bawah kotak pesan.",
   "modelKeyInvalid": "Penyedia model menolak kunci yang masih digunakan perangkat ini dari pengaturan lama. Masuk untuk menggunakan AI milik AI WorkDeck sebagai gantinya.",

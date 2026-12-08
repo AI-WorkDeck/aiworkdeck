@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Daftar masuk anda telah tamat tempoh. Daftar masuk semula; kerja yang belum disimpan dikekalkan.",
   "forbidden": "Anda tidak mempunyai kebenaran untuk berbuat demikian. Minta akses daripada pemilik kes atau pentadbir firma anda.",
   "balanceLow": "Kredit AI anda telah habis; permintaan ini tidak dicaj. Tambah nilai di Tetapan → Akaun & baki.",
+  "balanceLowTurn": "Kredit AI anda habis di tengah giliran ini. Langkah yang mencapai had tidak dicaj; langkah sebelumnya termasuk dalam kos giliran ini di bawah. Tambah nilai di Tetapan → Akaun & baki.",
   "rateLimited": "Terlalu banyak permintaan sekarang, jadi perkhidmatan model mengehadkan kadar. Tunggu seminit dan cuba lagi.",
   "modelUnavailable": "Model yang dipilih tidak tersedia sekarang. Cuba lagi kemudian, atau pilih model lain di bawah kotak mesej.",
   "modelKeyInvalid": "Penyedia model menolak kunci yang masih digunakan oleh peranti ini daripada tetapan lama. Daftar masuk untuk menggunakan AI AI WorkDeck sebagai gantinya.",

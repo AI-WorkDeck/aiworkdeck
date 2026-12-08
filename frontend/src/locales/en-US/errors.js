@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Your sign-in has expired. Sign in again; unsaved work is kept.",
   "forbidden": "You don't have permission to do this. Ask the matter owner or your firm admin for access.",
   "balanceLow": "Your AI credit has run out; this request wasn't charged. Top up in Settings → Account & balance.",
+  "balanceLowTurn": "Your AI credit ran out partway through this turn. The step that hit the limit wasn't charged; the steps before it are in this turn's cost below. Top up in Settings → Account & balance.",
   "rateLimited": "Too many requests right now, so the model service is throttling. Wait a minute and try again.",
   "modelUnavailable": "The selected model is unavailable right now. Try again later, or pick another model below the message box.",
   "modelKeyInvalid": "The model provider rejected the key this computer still uses from an older setup. Sign in to your AI WorkDeck account to use the official AI channel instead.",
