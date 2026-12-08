@@ -608,6 +608,15 @@ export function getAiConversations(projectId) {
   });
 }
 
+// 历史列表「按标题或内容过滤」的内容部分：返回问句或回答含 q 的会话 id（patrol 20261202-0450）
+export function searchAiConversations(projectId, q) {
+  return request({
+    url: '/api/ai/conversations/search',
+    method: 'GET',
+    params: { projectId, q }
+  });
+}
+
 /**
  * 获取对话元数据：文件变动和Token使用量
  * @param {string} conversationId 对话ID

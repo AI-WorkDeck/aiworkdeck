@@ -2626,6 +2626,7 @@ import {
   getAiHistory,
 
   getAiConversations,
+  searchAiConversations,
   forkAiConversation, // 插件镜像会话「另起分支继续」（dev-board#298）
   renameAiConversation, // 历史下拉的重命名 / 置顶 / 删除（dev-board#796）
   pinAiConversation,
@@ -3078,8 +3079,10 @@ export default {
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
-      // 历史下拉的纯前端过滤（dev-board#796）：按标题/预览子串匹配，不发请求
+      // 历史下拉的过滤（dev-board#796）：标题/预览在前端匹配；正文由后端检索，
+      // 命中的会话 id 放在 historyContentMatches（patrol 20261202-0450）
       historyFilter: '',
+      historyContentMatches: null,
       // 正在行内重命名的会话 id（null = 没有），与它的草稿
       renamingConversationId: null,
       renameDraft: '',
@@ -3459,6 +3462,7 @@ export default {
         const title = (chat.title || '').toLowerCase()
         const preview = (chat.lastMessage || '').toLowerCase()
         return title.includes(keyword) || preview.includes(keyword)
+          || !!this.historyContentMatches?.ids.has(chat.id)
       })
     },
     // 历史入口的聚合状态点：等用户操作(黄) > 运行中(绿) > 跑完未读(蓝)
@@ -4153,6 +4157,7 @@ export default {
     this._stopPluginUpdateChecks?.()
     this._ddClientPollStopped = true
     clearTimeout(this._ddClientPollTimer)
+    clearTimeout(this._historySearchTimer)
     this.disposeRestartRecovery()
     unregisterQuitSave(this)
     if (this._onPluginOpenSettings) uni.$off('awd:plugin-open-settings', this._onPluginOpenSettings)
@@ -4980,6 +4985,21 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
+    historyFilter(value) {
+      clearTimeout(this._historySearchTimer)
+      this.historyContentMatches = null // 上一个关键词的命中不能留给这一个
+      const keyword = (value || '').trim()
+      if (!keyword || !this.projectId) return
+      this._historySearchTimer = setTimeout(async () => {
+        try {
+          const ids = await searchAiConversations(this.projectId, keyword)
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = { ids: new Set(Array.isArray(ids) ? ids : []) }
+        } catch (e) {
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = null
+        }
+      }, 250)
+    },
     // C43 follow-up 2: header content changed (sync state, lead, meta): refit the chip floor
     headerFitKey() { this.$nextTick(() => this.fitHeaderChip()) },
     // 证据标签默认组跟着项目类型走（教程反馈 77）。
