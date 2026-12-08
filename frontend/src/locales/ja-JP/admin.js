@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "匿名インストール ID 付きの、1 日ごとの集計データ 1 件（機能の使用回数、案件タイプの分布）。いつでもオフにできます",
   "telemetryEventsTitle": "編集済みの使用詳細を共有",
   "telemetryEventsDesc": "回数に加えて、編集済みの操作詳細（操作名と所要時間）を共有し、体験上の問題の特定に役立てます。既定ではオフです",
-  "telemetryPrivacyTitle": "このコンピュータから一切送信されないデータ",
+  "telemetryPrivacyTitle": "利用統計には一切含まれないデータ",
   "telemetryPrivacyLine": "ドキュメントと契約書の内容、AI 会話テキスト、ファイル名とパス、プロジェクト名とクライアント名、アカウント情報",
   "localStatsTitle": "ローカル使用統計",
   "localStatsSubtitle": "すべてのデータはこのマシンからのものであり、上記の共有スイッチには依存しません",

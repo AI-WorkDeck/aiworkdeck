@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Een geaggregeerde dagelijkse telling (gebruiksaantallen van functies, verdeling van zaaktypen) met een anonieme installatie-ID; kan op elk moment worden uitgeschakeld",
   "telemetryEventsTitle": "Geanonimiseerde gebruiksgegevens delen",
   "telemetryEventsDesc": "Naast de aantallen geanonimiseerde actiedetails delen (actienamen en duur) om problemen met de gebruikerservaring op te sporen. Standaard uitgeschakeld",
-  "telemetryPrivacyTitle": "Gegevens die deze computer nooit verlaten",
+  "telemetryPrivacyTitle": "Nooit opgenomen in gebruiksstatistieken",
   "telemetryPrivacyLine": "Document- en contractinhoud, AI-gespreksteksten, bestandsnamen en paden, project- en klantnamen, accountgegevens",
   "localStatsTitle": "Lokale gebruiksstatistieken",
   "localStatsSubtitle": "Alle gegevens komen van deze machine, onafhankelijk van de deelschakelaars hierboven",

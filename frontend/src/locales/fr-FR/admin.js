@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Un comptage quotidien agrégé (nombre d'utilisations des fonctionnalités, répartition des types de dossiers) avec un identifiant d'installation anonyme ; peut être désactivé à tout moment",
   "telemetryEventsTitle": "Partager les détails d'utilisation anonymisés",
   "telemetryEventsDesc": "Au-delà des comptages, partager les détails d'actions anonymisés (noms et durées des actions) pour aider à localiser les problèmes d'expérience. Désactivé par défaut",
-  "telemetryPrivacyTitle": "Données qui ne quittent jamais cet ordinateur",
+  "telemetryPrivacyTitle": "Jamais inclus dans les statistiques d’utilisation",
   "telemetryPrivacyLine": "Contenu des documents et contrats, texte des conversations avec l'IA, noms et chemins de fichiers, noms de projets et de clients, informations de compte",
   "localStatsTitle": "Statistiques d'utilisation locales",
   "localStatsSubtitle": "Toutes les données proviennent de cette machine, indépendamment des commutateurs de partage ci-dessus",

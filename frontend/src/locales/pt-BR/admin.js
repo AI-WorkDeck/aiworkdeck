@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Uma contagem diária agregada (contagens de uso de recursos, distribuição de tipos de caso) com um ID de instalação anônimo; pode ser desativada a qualquer momento",
   "telemetryEventsTitle": "Compartilhar detalhes de uso anonimizados",
   "telemetryEventsDesc": "Além das contagens, compartilhar detalhes de ações anonimizados (nomes e durações das ações) para ajudar a localizar problemas de experiência. Desativado por padrão",
-  "telemetryPrivacyTitle": "Dados que nunca saem deste computador",
+  "telemetryPrivacyTitle": "Nunca incluídos nas estatísticas de uso",
   "telemetryPrivacyLine": "Conteúdo de documentos e contratos, texto de conversas com a IA, nomes e caminhos de arquivos, nomes de projetos e clientes, informações de conta",
   "localStatsTitle": "Estatísticas de uso locais",
   "localStatsSubtitle": "Todos os dados vêm desta máquina, independentemente das chaves de compartilhamento acima",

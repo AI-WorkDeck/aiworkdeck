@@ -368,6 +368,8 @@ export default {
         title: this.$t('version.disable'),
         content: this.$t('version.disableConfirmContent'),
         confirmText: this.$t('version.disableConfirmOk'),
+        // 不可撤销：红色确认键，默认焦点落在「取消」（巡检 1204-0050，原来是绿色主按钮且预先聚焦）
+        danger: true,
         success: async (r) => {
           if (!r.confirm) return
           this.busy = true

@@ -325,7 +325,7 @@ export default {
   telemetryRollupDesc: '每日一条聚合计数（功能使用次数、事项类型分布），匿名安装标识，随时可关',
   telemetryEventsTitle: '分享脱敏使用明细',
   telemetryEventsDesc: '在计数之外分享脱敏后的操作明细（动作名与耗时），帮助定位体验问题。默认关闭',
-  telemetryPrivacyTitle: '永远不会离开这台电脑的数据',
+  telemetryPrivacyTitle: '使用统计中永远不会包含的数据',
   telemetryPrivacyLine: '文档与合同内容、AI 对话文本、文件名与文件路径、项目与客户名称、账户信息',
   localStatsTitle: '本地使用统计',
   localStatsSubtitle: '数据全部来自本机，与上面的分享开关无关',

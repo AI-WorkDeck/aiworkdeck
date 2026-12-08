@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Satu hitungan harian agregat (jumlah penggunaan fitur, distribusi jenis perkara) dengan ID instalasi anonim; dapat dimatikan kapan saja",
   "telemetryEventsTitle": "Bagikan detail penggunaan yang disunting",
   "telemetryEventsDesc": "Selain hitungan, bagikan detail tindakan yang disunting (nama dan durasi tindakan) untuk membantu menemukan masalah pengalaman. Nonaktif secara bawaan",
-  "telemetryPrivacyTitle": "Data yang tidak pernah meninggalkan komputer ini",
+  "telemetryPrivacyTitle": "Tidak pernah disertakan dalam statistik penggunaan",
   "telemetryPrivacyLine": "Isi dokumen dan kontrak, teks percakapan AI, nama dan jalur file, nama proyek dan klien, informasi akun",
   "localStatsTitle": "Statistik Penggunaan Lokal",
   "localStatsSubtitle": "Semua data berasal dari mesin ini, terlepas dari sakelar berbagi di atas",

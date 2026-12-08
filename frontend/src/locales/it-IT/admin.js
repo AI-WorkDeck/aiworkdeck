@@ -297,7 +297,7 @@ export default {
   "telemetryRollupDesc": "Un conteggio giornaliero aggregato (conteggi di utilizzo delle funzionalità, distribuzione dei tipi di pratiche) con un ID di installazione anonimo; può essere disattivato in qualsiasi momento",
   "telemetryEventsTitle": "Condividi dettagli di utilizzo oscurati",
   "telemetryEventsDesc": "Oltre ai conteggi, condividere i dettagli delle azioni oscurati (nomi e durate delle azioni) per individuare i problemi di esperienza. Disattivato per impostazione predefinita",
-  "telemetryPrivacyTitle": "Dati che non lasciano mai questo computer",
+  "telemetryPrivacyTitle": "Mai inclusi nelle statistiche di utilizzo",
   "telemetryPrivacyLine": "Contenuto di documenti e contratti, testo delle conversazioni con l'IA, nomi e percorsi dei file, nomi di progetti e clienti, informazioni sull'account",
   "localStatsTitle": "Statistiche di utilizzo locali",
   "localStatsSubtitle": "Tutti i dati provengono da questo computer, indipendentemente dagli interruttori di condivisione sopra indicati",
