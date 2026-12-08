@@ -39,7 +39,7 @@
         <SettingsRow :label="$t('account.avatarLabel')">
           <view class="avatar-preview tappable" @tap="onAvatarTap">
             <image v-if="userInfo.avatarUrl" class="avatar-image" :src="userInfo.avatarUrl" mode="aspectFill" />
-            <text v-else class="avatar-char">{{ getInitial(userInfo.displayName) || 'U' }}</text>
+            <AvatarInitial v-else :name="userInfo.displayName" text-class="avatar-char" />
           </view>
           <!-- 删除只有官网那条路有对应端点（DELETE /api/account/avatar）；
                自建服务器只有上传，没有删除，就不画这个入口 -->
@@ -48,22 +48,32 @@
           </text>
         </SettingsRow>
         <SettingsRow :label="$t('account.nicknameLabel')">
-          <!-- 自建服务器（非 local-mode / 未连接账户）服务端没有改名接口，保持只读 -->
-          <input
-            v-if="canEditProfile"
-            class="bind-input"
-            v-model="displayNameInput"
-            maxlength="48"
-            :focus="displayNameFocus"
-            :disabled="displayNameSaving"
-            :placeholder="$t('account.nicknamePlaceholder')"
-            @blur="saveDisplayName"
-            @confirm="saveDisplayName"
-          />
-          <text v-else class="form-value">{{ userInfo.displayName }}</text>
-          <text v-if="displayNameSaving" class="bind-link">{{ $t('account.nicknameSaving') }}</text>
+          <!-- 自建服务器（非 local-mode / 未连接账户）服务端没有改名接口，保持只读。
+               改名会改掉官网账户上的名字，所以是显式编辑：点「修改」→ 保存 / 取消；失焦不保存（item 6） -->
+          <template v-if="canEditProfile && displayNameEditing">
+            <input
+              class="bind-input"
+              v-model="displayNameInput"
+              maxlength="48"
+              :focus="displayNameFocus"
+              :disabled="displayNameSaving"
+              :placeholder="$t('account.nicknamePlaceholder')"
+              @confirm="saveDisplayName"
+              @keydown.esc="cancelDisplayNameEdit"
+            />
+            <text v-if="displayNameSaving" class="bind-link">{{ $t('account.nicknameSaving') }}</text>
+            <template v-else>
+              <text class="bind-link" role="button" tabindex="0" @tap="saveDisplayName()" @keydown.enter="saveDisplayName()">{{ $t('common.save') }}</text>
+              <text class="bind-link" role="button" tabindex="0" @tap="cancelDisplayNameEdit" @keydown.enter="cancelDisplayNameEdit">{{ $t('common.cancel') }}</text>
+            </template>
+          </template>
+          <template v-else>
+            <text class="form-value">{{ userInfo.displayName }}</text>
+            <text v-if="canEditProfile" class="bind-link" role="button" tabindex="0" @tap="startDisplayNameEdit" @keydown.enter="startDisplayNameEdit">{{ $t('account.nicknameEditAction') }}</text>
+          </template>
         </SettingsRow>
         <text v-if="displayNameError" class="form-error">{{ displayNameError }}</text>
+        <text v-else-if="displayNameEditing" class="form-hint">{{ $t('account.nicknameAccountHint') }}</text>
         <!-- 修订与批注署名：只存本机，设了就优先于昵称（editorAuthor.js REDLINE_AUTHOR_KEY） -->
         <SettingsRow :label="$t('account.redlineAuthorLabel')">
           <input
@@ -231,13 +241,13 @@ import { getCurrentUser, setSessionUser } from '@/utils/auth.js'
 import { signOut } from '@/utils/signOut.js'
 import { getAppLanguage, setAppLanguage, getLocaleEntry, LOCALE_REGISTRY } from '@/utils/appLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { shouldScanProjectsOnExit, setScanProjectsOnExit } from '@/utils/projectExitPreferences.js'
 
 export default {
   name: 'PersonalSettingsPanel',
-  components: { AwdSwitch, LanguagePicker, SettingsSection, SettingsRow },
+  components: { AvatarInitial, AwdSwitch, LanguagePicker, SettingsSection, SettingsRow },
   computed: {
     isDesktop() {
       return isDesktopHost()
@@ -268,6 +278,7 @@ export default {
       displayNameSaving: false,
       displayNameError: '',
       displayNameFocus: false,
+      displayNameEditing: false,
       avatarBusy: false,
 
       // 授权状态（桌面端）：{ unlocked, mode, plan, activatedAt?, accountConnected, edition }
@@ -345,8 +356,6 @@ export default {
     }
   },
   methods: {
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     async loadUserInfo() {
       const user = getCurrentUser()
       if (user) {
@@ -387,8 +396,20 @@ export default {
         return
       }
       this._pendingNameFocus = false
+      this.startDisplayNameEdit()
+    },
+    startDisplayNameEdit() {
+      this.displayNameInput = this.userInfo.displayName || ''
+      this.displayNameError = ''
+      this.displayNameEditing = true
       this.displayNameFocus = false
       this.$nextTick(() => { this.displayNameFocus = true })
+    },
+    cancelDisplayNameEdit() {
+      if (this.displayNameSaving) return
+      this.displayNameInput = this.userInfo.displayName || ''
+      this.displayNameError = ''
+      this.displayNameEditing = false
     },
     /**
      * 存昵称。@blur 与 @confirm 都会调到这里（回车之后紧接着失焦），
@@ -418,6 +439,7 @@ export default {
         // 清空不算「改成空名」：空展示名同事那边照样看不出是谁，回落到原值
         this.displayNameInput = current
         this.displayNameError = ''
+        this.displayNameEditing = false
         return
       }
       if (next.length > 24) {
@@ -431,6 +453,7 @@ export default {
         const saved = (data && data.displayName) || next
         this.userInfo = { ...this.userInfo, displayName: saved }
         this.displayNameInput = saved
+        this.displayNameEditing = false
         setSessionUser(this.userInfo)
         // displayNameIsDefault 跟着变（引导条随之消失），所以要重拉而不是本地推断
         await this.loadAccountProfile()

@@ -135,6 +135,8 @@ export default {
   "nicknameSaving": "Salvataggio…",
   "nicknameSaveFailed": "Salvataggio non riuscito: {message}",
   "nicknameTooLong": "Un nome può contenere al massimo 24 caratteri",
+  "nicknameEditAction": "Modifica",
+  "nicknameAccountHint": "Salvando, il nome del tuo account AI WorkDeck cambia ovunque, anche sul sito web.",
   "redlineAuthorLabel": "Nome su revisioni e commenti",
   "redlineAuthorPlaceholder": "Lascia vuoto per usare il nickname",
   "redlineAuthorHint": "Vale solo per nuove revisioni e commenti; quelli esistenti mantengono l’autore",

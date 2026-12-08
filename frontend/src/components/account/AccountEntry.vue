@@ -68,7 +68,7 @@
       <template v-if="signedIn">
         <view class="account-avatar">
           <image v-if="avatarUrl" :src="avatarUrl" class="account-avatar-img" />
-          <text v-else class="account-avatar-text">{{ initial }}</text>
+          <AvatarInitial v-else :name="displayName" text-class="account-avatar-text" />
         </view>
         <text v-if="showMessageBadge" class="account-message-badge" :class="{ 'is-partial': messagePartial }">{{ messageBadgeText }}</text>
         <view v-if="attention" class="account-attention-dot" :class="{ 'with-message-badge': showMessageBadge }"></view>
@@ -114,12 +114,14 @@
 
 <script>
 import { ICONS } from '@/config/icons.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { ACCOUNT_CHANGED_EVENT, isAccountSessionExpired } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
 let accountEntrySequence = 0
 
 export default {
+  components: { AvatarInitial },
   name: 'AccountEntry',
   props: {
     loggedIn: { type: Boolean, default: false },
@@ -150,10 +152,6 @@ export default {
     signedIn() {
       if (this.authExpired) return false
       return this.connectedOverride == null ? !!this.loggedIn : this.connectedOverride
-    },
-    initial() {
-      const n = (this.displayName || '').trim()
-      return n ? n.charAt(0).toUpperCase() : 'U'
     },
     // 头像右上角的小点：余额不足或有宽限 / 试用提醒——原来顶栏那两个 chip 的信号
     attention() {

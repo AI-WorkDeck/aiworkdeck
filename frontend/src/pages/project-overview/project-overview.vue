@@ -499,7 +499,7 @@
                       }"
                    >
                       <image v-if="member.avatarUrl" :src="member.avatarUrl" class="avatar-img" />
-                      <view v-else class="avatar-placeholder">{{ getInitial(member.displayName) || 'U' }}</view>
+                      <view v-else class="avatar-placeholder"><AvatarInitial :name="member.displayName" /></view>
                    </view>
               </view>
 
@@ -514,7 +514,8 @@
                                    <view class="member-avatar-wrapper">
                                      <image v-if="member.avatarUrl" :src="member.avatarUrl" class="member-avatar-grid" />
                                      <view v-else class="member-avatar-placeholder-grid" :class="{ 'is-client': member.role === 'CLIENT' }">
-                                       {{ member.role === 'CLIENT' ? $t('workbench.clientInitial') : (getInitial(member.displayName) || 'U') }}
+                                       <text v-if="member.role === 'CLIENT'">{{ $t('workbench.clientInitial') }}</text>
+                                       <AvatarInitial v-else :name="member.displayName" />
                                      </view>
                                    </view>
                               </view>
@@ -2676,7 +2677,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet } from '@/utils/dialog.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
@@ -2838,6 +2839,7 @@ export default {
     }
   },
   components: {
+    AvatarInitial,
     MergeNeighborNotices,
     CrossBorderConsentCard,
     ScratchTransferDialog,
@@ -5131,8 +5133,6 @@ export default {
         : this.$t('workbench.editorProgressCount', { done: p.done })
       try { uni.showToast({ title, icon: 'none', duration: 1500 }) } catch (e) { /* ignore */ }
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     // 顶栏头像：本地缓存（getCurrentUser，utils/auth.js）只是首屏兜底，
     // local-mode 免登下 checkba_user 永远为空。照 project-list.vue:477-490
     // loadUserInfo 的写法补一次真实接口，成功后与本地缓存合并（接口字段更全），

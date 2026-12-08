@@ -263,7 +263,7 @@
                     @error="avatarBroken = true"
                   />
                   <view v-else class="member-candidate-avatar member-candidate-initial">
-                    {{ getInitial(candidate.displayName) || 'U' }}
+                    <AvatarInitial :name="candidate.displayName" />
                   </view>
                   <view class="member-candidate-id">
                     <text class="member-candidate-name">{{ candidate.displayName || candidate.maskedContact }}</text>
@@ -354,7 +354,7 @@ import {
   shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage, rebindProjectToLibrary,
 } from '@/utils/cloudShare.js'
 import { requireAccount, accountLoginOpen } from '@/utils/requireAccount.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { inviteLinkFor, notFoundPresentation } from '@/utils/memberLookup.js'
@@ -365,7 +365,7 @@ import AwdSelect from '@/components/AwdSelect.vue'
 
 export default {
   name: 'CollabDialog',
-  components: { LibraryConnectionList, AwdSelect },
+  components: { AvatarInitial, LibraryConnectionList, AwdSelect },
   props: {
     visible: { type: Boolean, default: false },
     projectId: { type: [String, Number], required: true },
@@ -836,8 +836,6 @@ export default {
         }
       })
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     clearCandidate() {
       this.candidate = null
       this.lookupMessage = ''
