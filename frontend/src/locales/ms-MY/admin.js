@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "Senarai hanya menunjukkan model yang disahkan berfungsi dalam rantau rangkaian semasa; model bertanda \"Harga berperingkat\" kos lebih tinggi untuk konteks panjang.",
   "defaultModelLabel": "Model Lalai",
   "effectiveDefaultModel": "Model lalai yang sedang berkuat kuasa: {model}",
+  "composerModelOverride": "Sembang pada peranti ini menggunakan model yang dipilih dalam kotak sembang: {model}. Pilihan itu mengatasi model lalai.",
+  "composerAutoOverride": "Kotak sembang pada peranti ini ditetapkan kepada Automatik: setiap mesej memilih model mengikut tugas, jadi sembang tidak menggunakan model lalai ini.",
   "auxModelLabel": "Model Tambahan",
   "auxModelNote": "Model tambahan mengendalikan subejn, penamaan perbualan, ringkasan konteks, pengekstrakan memori dan penandaan fail automatik. Panggilan ini tidak dilihat oleh anda tetapi berjalan pada setiap giliran; lalai kepada model murah adalah disengajakan, kerana di sinilah sebahagian besar penjimatan diperoleh.",
   "subagentModelLabel": "Model tugas latar belakang",

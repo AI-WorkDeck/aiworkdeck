@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "목록에는 현재 네트워크 지역에서 작동이 확인된 모델만 표시됩니다. \"단계별 요금\"으로 표시된 모델은 긴 컨텍스트 사용 시 비용이 더 많이 발생합니다.",
   "defaultModelLabel": "기본 모델",
   "effectiveDefaultModel": "현재 적용 중인 기본 모델: {model}",
+  "composerModelOverride": "이 기기의 채팅 창에서 {model}을(를) 선택했습니다. 채팅에서는 이 선택이 기본 모델보다 우선합니다.",
+  "composerAutoOverride": "이 기기의 채팅 창이 자동 모드입니다. 메시지마다 작업에 맞는 모델이 선택되므로 채팅에서는 이 기본 모델을 사용하지 않습니다.",
   "auxModelLabel": "보조 모델",
   "auxModelNote": "보조 모델은 서브에이전트, 대화 제목 생성, 컨텍스트 요약, 메모리 추출, 자동 파일 태깅을 처리합니다. 이러한 호출은 사용자에게 보이지 않지만 매 턴마다 실행되며, 대부분의 절감 효과가 여기서 발생하기 때문에 기본적으로 저렴한 모델을 사용하도록 설정되어 있습니다.",
   "subagentModelLabel": "백그라운드 작업 모델",

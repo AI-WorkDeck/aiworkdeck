@@ -106,6 +106,8 @@ export default {
   modelSelectionNote: '清单只列当前网络区域实测可用的模型；标“分档计价”的模型在长上下文下单价更高。',
   defaultModelLabel: '默认模型',
   effectiveDefaultModel: '当前生效的默认模型：{model}',
+  composerModelOverride: '本机对话框当前选的是 {model}，对话按它运行，不用此默认模型。',
+  composerAutoOverride: '本机对话框当前为“自动选择模型”：每条消息按任务自动选模型，对话不用此默认模型。',
   auxModelLabel: '辅助模型',
   auxModelNote: '辅助模型用于子 Agent、会话起标题、上下文摘要、记忆抽取与文件自动打标签。这些调用用户看不见但每轮都在跑，默认用一个便宜模型是刻意的——省钱主要省在这里。',
   subagentModelLabel: '后台任务模型',

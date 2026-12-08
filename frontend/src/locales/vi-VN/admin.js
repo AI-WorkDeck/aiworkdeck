@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "Danh sách chỉ hiển thị các mô hình đã được xác minh hoạt động trong vùng mạng hiện tại; các mô hình ghi \"Giá theo bậc\" có chi phí cao hơn với ngữ cảnh dài.",
   "defaultModelLabel": "Mô hình mặc định",
   "effectiveDefaultModel": "Mô hình mặc định đang được áp dụng: {model}",
+  "composerModelOverride": "Trò chuyện trên thiết bị này dùng mô hình được chọn trong ô trò chuyện: {model}. Lựa chọn đó được ưu tiên hơn mô hình mặc định.",
+  "composerAutoOverride": "Ô trò chuyện trên thiết bị này đang ở chế độ Tự động: mỗi tin nhắn chọn mô hình phù hợp với tác vụ, nên trò chuyện không dùng mô hình mặc định này.",
   "auxModelLabel": "Mô hình hỗ trợ",
   "auxModelNote": "Mô hình hỗ trợ xử lý các subagent, đặt tiêu đề hội thoại, tóm tắt ngữ cảnh, trích xuất bộ nhớ và gắn thẻ tệp tự động. Các lệnh gọi này không hiển thị với bạn nhưng chạy mỗi lượt; việc mặc định dùng mô hình giá rẻ là có chủ đích, vì đây là nơi tiết kiệm chi phí nhiều nhất.",
   "subagentModelLabel": "Mô hình tác vụ nền",

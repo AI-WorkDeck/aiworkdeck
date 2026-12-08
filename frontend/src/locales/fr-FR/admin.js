@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "La liste affiche uniquement les modèles vérifiés comme fonctionnels dans la région réseau actuelle ; les modèles marqués « Tarification par paliers » coûtent plus cher avec un contexte long.",
   "defaultModelLabel": "Modèle par défaut",
   "effectiveDefaultModel": "Modèle par défaut actuellement en vigueur : {model}",
+  "composerModelOverride": "Sur cet appareil, le chat utilise le modèle choisi dans la zone de saisie : {model}. Ce choix prime sur le modèle par défaut.",
+  "composerAutoOverride": "Sur cet appareil, la zone de saisie est en mode automatique : chaque message choisit un modèle adapté à la tâche, le chat n'utilise donc pas ce modèle par défaut.",
   "auxModelLabel": "Modèle auxiliaire",
   "auxModelNote": "Le modèle auxiliaire gère les sous-agents, le titrage des conversations, les résumés de contexte, l'extraction de mémoire et l'étiquetage automatique des fichiers. Ces appels sont invisibles mais s'exécutent à chaque tour ; choisir un modèle économique par défaut est délibéré, car c'est là que se réalise l'essentiel des économies.",
   "subagentModelLabel": "Modèle des tâches en arrière-plan",

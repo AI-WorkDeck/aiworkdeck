@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "L’elenco mostra solo i modelli verificati come funzionanti nella regione di rete corrente; i modelli contrassegnati con \"Prezzo a scaglioni\" hanno un costo maggiore con contesti lunghi.",
   "defaultModelLabel": "Modello predefinito",
   "effectiveDefaultModel": "Modello predefinito attualmente attivo: {model}",
+  "composerModelOverride": "Su questo dispositivo la chat usa il modello scelto nella casella di chat: {model}. Questa scelta prevale sul modello predefinito.",
+  "composerAutoOverride": "Su questo dispositivo la casella di chat è in modalità automatica: ogni messaggio sceglie un modello adatto al compito, quindi la chat non usa questo modello predefinito.",
   "auxModelLabel": "Modello ausiliario",
   "auxModelNote": "Il modello ausiliario gestisce sub-agent, titoli delle conversazioni, riepiloghi del contesto, estrazione della memoria ed etichettatura automatica dei file. Queste chiamate sono invisibili ma vengono eseguite a ogni turno; l’uso predefinito di un modello economico è intenzionale, poiché è qui che si concentra la maggior parte del risparmio.",
   "subagentModelLabel": "Modello per attività in background",

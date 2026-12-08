@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "Liste yalnızca geçerli ağ bölgesinde çalıştığı doğrulanmış modelleri gösterir; \"Kademeli fiyatlandırma\" olarak işaretlenmiş modeller uzun bağlamda daha pahalıya gelir.",
   "defaultModelLabel": "Varsayılan model",
   "effectiveDefaultModel": "Şu an geçerli olan varsayılan model: {model}",
+  "composerModelOverride": "Bu cihazda sohbet, sohbet kutusunda seçilen modeli kullanır: {model}. Bu seçim varsayılan modelin önüne geçer.",
+  "composerAutoOverride": "Bu cihazdaki sohbet kutusu Otomatik modda: her mesaj göreve uygun bir model seçer, bu nedenle sohbet bu varsayılan modeli kullanmaz.",
   "auxModelLabel": "Yardımcı model",
   "auxModelNote": "Yardımcı model; alt ajanları, sohbet başlıklarını, bağlam özetlerini, bellek çıkarmayı ve otomatik dosya etiketlemeyi yönetir. Bu çağrılar size görünmez ama her turda çalışır; varsayılan olarak ucuz bir model seçilmiştir, çünkü tasarrufun çoğu buradan sağlanır.",
   "subagentModelLabel": "Arka plan görevi modeli",
