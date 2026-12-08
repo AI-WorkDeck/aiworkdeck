@@ -225,6 +225,44 @@ class AgentOrchestratorFileChangeTargetTest {
     public void fakePdfHighlight() {
     }
 
+    /** Same @ToolMeta as FileTools.write_file: the annotation describes create mode only. */
+    @ToolMeta(displayName = "写入文件", category = "file", fileEffect = "ADDED", fileArg = "fileName", refreshFiles = true)
+    public void fakeWriteFile() {
+    }
+
+    @Test
+    @DisplayName("巡检 1202-2230：write_file 整篇覆盖已有 .md 是 MODIFIED，报那份文件的真名与 id，不是「当前文档 · 已新建」")
+    void textOverwriteIsReportedAsModifiedOnTheRealFile() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(31L);
+        f.setName("Untitled Markdown.md");
+        when(projectFileService.getFile(31L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 Untitled Markdown.md（120 字符）。改动已进入版本记录。", tool("fakeWriteFile", "write_file"), true));
+
+        run("conv-2230-a", "31", null,
+                call("write_file", "{\"content\":\"| 诉讼费 | 1200 |\",\"projectId\":1,\"mode\":\"overwrite\",\"fileId\":31}"),
+                AiMessage.from("<final>已更新表格。</final>"));
+
+        List<String> changes = eventDataAll("file_change");
+        assertEquals(1, changes.size(), "应恰好一条 file_change：" + sseEvents);
+        com.fasterxml.jackson.databind.JsonNode d = json(changes.get(0));
+        assertEquals("MODIFIED", d.path("changeType").asText(), changes.get(0));
+        assertEquals("Untitled Markdown.md", d.path("fileName").asText(), changes.get(0));
+        assertEquals(31L, d.path("fileId").asLong(), changes.get(0));
+    }
+
+    @Test
+    @DisplayName("write_file 新建模式仍是 ADDED")
+    void textCreateStaysAdded() throws Exception {
+        assertTrue(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\"overwrite\",\"fileId\":31}"));
+        assertTrue(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\" OVERWRITE \"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "{\"fileName\":\"notes.md\",\"content\":\"x\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\"create\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_docx", "{\"mode\":\"overwrite\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "not json"));
+    }
+
     private ToolRegistry.RegisteredTool tool(String methodName, String toolName) throws Exception {
         java.lang.reflect.Method m = getClass().getDeclaredMethod(methodName);
         return new ToolRegistry.RegisteredTool(this, m,
