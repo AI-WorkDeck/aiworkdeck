@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target":           "ES2022",
+    "module":           "ESNext",
+    "moduleResolution": "bundler",
+    "strict":           true,
+    "noImplicitAny":    true,
+    "exactOptionalPropertyTypes": true,
+    "noUnusedLocals":   true,
+    "noUnusedParameters": true,
+    "outDir":           "dist",
+    "rootDir":          ".",
+    "declaration":      true,
+    "declarationMap":   true,
+    "sourceMap":        true,
+    "lib":              ["ES2022", "DOM"]
+  },
+  "include": ["src/**/*", "tests/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
