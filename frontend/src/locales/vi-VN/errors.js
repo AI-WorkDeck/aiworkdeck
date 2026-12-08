@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại; công việc chưa lưu vẫn được giữ.",
   "forbidden": "Bạn không có quyền thực hiện thao tác này. Hãy nhờ người phụ trách vụ việc hoặc quản trị viên văn phòng cấp quyền truy cập.",
   "balanceLow": "Số dư AI của bạn đã hết; yêu cầu này không bị tính phí. Hãy nạp thêm tại Cài đặt → Tài khoản và số dư.",
+  "balanceLowTurn": "Số dư AI của bạn đã hết giữa lượt này. Bước chạm giới hạn không bị tính phí; các bước trước đó nằm trong chi phí của lượt này bên dưới. Hãy nạp thêm tại Cài đặt → Tài khoản và số dư.",
   "rateLimited": "Hiện có quá nhiều yêu cầu nên dịch vụ mô hình đang giới hạn tốc độ. Hãy đợi một phút rồi thử lại.",
   "modelUnavailable": "Mô hình đã chọn hiện không khả dụng. Hãy thử lại sau, hoặc chọn mô hình khác bên dưới ô nhập tin nhắn.",
   "modelKeyInvalid": "Nhà cung cấp mô hình đã từ chối khóa mà thiết bị này vẫn đang dùng từ thiết lập cũ. Hãy đăng nhập để dùng AI của AI WorkDeck thay thế.",

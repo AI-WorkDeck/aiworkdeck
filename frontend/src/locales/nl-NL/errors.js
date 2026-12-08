@@ -9,6 +9,7 @@ export default {
   "sessionExpired": "Je sessie is verlopen. Log opnieuw in; niet-opgeslagen werk blijft bewaard.",
   "forbidden": "Je hebt hiervoor geen toestemming. Vraag toegang aan de verantwoordelijke van de zaak of de beheerder van je kantoor.",
   "balanceLow": "Je AI-tegoed is op; dit verzoek is niet in rekening gebracht. Waardeer het op via Instellingen → Account & saldo.",
+  "balanceLowTurn": "Je AI-tegoed raakte halverwege deze beurt op. De stap die de limiet bereikte, is niet in rekening gebracht; de stappen ervoor staan hieronder in de kosten van deze beurt. Waardeer het op via Instellingen → Account & saldo.",
   "rateLimited": "Er zijn op dit moment te veel verzoeken, dus de modelservice vertraagt. Wacht een minuut en probeer het opnieuw.",
   "modelUnavailable": "Het gekozen model is momenteel niet beschikbaar. Probeer het later opnieuw of kies onder het berichtvak een ander model.",
   "modelKeyInvalid": "De modelaanbieder heeft de sleutel geweigerd die dit apparaat nog gebruikt uit een oudere instelling. Log in om in plaats daarvan de AI van AI WorkDeck te gebruiken.",
