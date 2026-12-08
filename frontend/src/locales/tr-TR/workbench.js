@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Orijinal belge veya sohbet geri yüklenemedi. Göreviniz korundu; tekrar deneyebilirsiniz.",
   "restartCancel": "Şimdi değil",
   "restartTask": "Görev {id}",
+  "shellStart": {
+    "slow": "Hâlâ başlatılıyor (güncellemeden sonraki ilk açılış daha uzun sürebilir)",
+    "details": "Ayrıntılar",
+    "hideDetails": "Ayrıntıları gizle",
+    "detailsBody": "AI WorkDeck bu bilgisayarda yerel bir hizmet çalıştırır. Genellikle birkaç saniyede başlar; bir güncellemeden sonra bir dakikayı bulabilir. 90 saniye sonra hâlâ başlamadıysa yeniden deneme seçeneği sunulur.",
+  },
   "backendHealth": {
     "externalUnavailable": "Mevcut yerel hizmet kullanılamıyor; onu başlatan uygulamayı kontrol edin",
     "startupFailed": "Yerel hizmet başlatılamadı; uygulamayı yeniden açın",

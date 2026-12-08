@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Das ursprüngliche Dokument oder Gespräch konnte nicht wiederhergestellt werden. Ihre Aufgabe bleibt erhalten; Sie können es erneut versuchen.",
   "restartCancel": "Nicht jetzt",
   "restartTask": "Aufgabe {id}",
+  "shellStart": {
+    "slow": "Wird noch gestartet (der erste Start nach einem Update kann länger dauern)",
+    "details": "Details",
+    "hideDetails": "Details ausblenden",
+    "detailsBody": "AI WorkDeck betreibt einen lokalen Dienst auf diesem Computer. Er startet meist in wenigen Sekunden; nach einem Update kann es bis zu einer Minute dauern. Ist er nach 90 Sekunden noch nicht gestartet, wird Ihnen ein erneuter Versuch angeboten.",
+  },
   "backendHealth": {
     "externalUnavailable": "Vorhandener lokaler Dienst nicht verfügbar; prüfen Sie die App, die ihn gestartet hat",
     "startupFailed": "Der lokale Dienst konnte nicht gestartet werden; öffnen Sie die App erneut",

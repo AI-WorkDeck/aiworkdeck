@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "元のドキュメントまたは会話を復元できませんでした。タスクは保持されているため、再試行できます。",
   "restartCancel": "後で",
   "restartTask": "タスク {id}",
+  "shellStart": {
+    "slow": "起動中です（アップデート後の初回起動は時間がかかる場合があります）",
+    "details": "詳細",
+    "hideDetails": "詳細を閉じる",
+    "detailsBody": "AI WorkDeck はこのコンピューター上でローカルサービスを実行します。通常は数秒で起動しますが、アップデート後は最大 1 分ほどかかることがあります。90 秒経っても起動しない場合は、再試行のオプションが表示されます。",
+  },
   "backendHealth": {
     "externalUnavailable": "既存のローカルサービスを利用できません。起動元のアプリを確認してください",
     "startupFailed": "ローカルサービスの起動に失敗しました。アプリを再度開いてください",

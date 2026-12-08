@@ -24,6 +24,12 @@ export default {
   restartCancel: 'Not now',
   restartTask: 'Task {id}',
 
+  shellStart: {
+    slow: "Still starting (first launch after an update can take longer)",
+    details: "Details",
+    hideDetails: "Hide details",
+    detailsBody: "AI WorkDeck runs a local service on this computer. It usually starts within seconds; after an update it can take up to a minute. If it has not started after 90 seconds, you will be offered a retry.",
+  },
   backendHealth: {
     externalUnavailable: 'Existing local service unavailable; check the app that started it',
     startupFailed: 'Local service failed to start; reopen the app',

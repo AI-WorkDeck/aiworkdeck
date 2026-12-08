@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Impossibile ripristinare il documento o la conversazione originale. L'attività è stata conservata; è possibile riprovare.",
   "restartCancel": "Non ora",
   "restartTask": "Attività {id}",
+  "shellStart": {
+    "slow": "Avvio ancora in corso (il primo avvio dopo un aggiornamento può richiedere più tempo)",
+    "details": "Dettagli",
+    "hideDetails": "Nascondi dettagli",
+    "detailsBody": "AI WorkDeck esegue un servizio locale su questo computer. Di solito si avvia in pochi secondi; dopo un aggiornamento può richiedere fino a un minuto. Se non si è avviato dopo 90 secondi, ti verrà proposto di riprovare.",
+  },
   "backendHealth": {
     "externalUnavailable": "Servizio locale esistente non disponibile; verificare l'app che lo ha avviato",
     "startupFailed": "Avvio del servizio locale non riuscito; riaprire l'app",

@@ -125,5 +125,16 @@ test('a restored plugin tab shows a skeleton while the backend starts, the retry
     assert.match(block, /<template v-else>[\s\S]*pgWorkspacePending[\s\S]*pgWorkspaceRetry/)
   }
   const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
-  assert.match(m, /this\.backendStarting = true\n\s*wait\.then\(async \(status\) => \{\n\s*this\.backendStarting = false/)
+  assert.match(m, /this\.backendStarting = true\n[\s\S]*?wait\.then\(async \(status\) => \{\n\s*this\.backendStarting = false/)
+})
+
+test('a shell-first launch still waiting after 15 s shows a calm notice with details; the deadline is unchanged', () => {
+  assert.match(page, /const SHELL_SLOW_START_MS = 15000/)
+  const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
+  assert.match(m, /setTimeout\(\(\) => \{ if \(this\.backendStarting\) this\.shellSlowStart = true \}, SHELL_SLOW_START_MS\)/)
+  assert.match(m, /this\.backendStarting = false\n\s*clearTimeout\(this\._shellSlowTimer\)\n\s*this\.shellSlowStart = false/)
+  const notice = page.slice(page.indexOf('v-if="shellSlowStart"'), page.indexOf('<!-- 主体布局 -->'))
+  assert.match(notice, /role="status" aria-live="polite"/)
+  assert.match(notice, /workbench\.shellStart\.slow[\s\S]*aria-expanded[\s\S]*workbench\.shellStart\.detailsBody/)
+  assert.match(launch, /deadlineMs: emulated \? 90000 \* 8 : 90000/, 'hard timeout and failure page unchanged')
 })

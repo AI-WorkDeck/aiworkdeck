@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "원본 문서나 대화를 복원할 수 없습니다. 작업은 유지되며 다시 시도할 수 있습니다.",
   "restartCancel": "나중에",
   "restartTask": "작업 {id}",
+  "shellStart": {
+    "slow": "아직 시작하는 중입니다(업데이트 후 첫 실행은 더 오래 걸릴 수 있습니다)",
+    "details": "자세히",
+    "hideDetails": "자세히 닫기",
+    "detailsBody": "AI WorkDeck은 이 컴퓨터에서 로컬 서비스를 실행합니다. 보통 몇 초 안에 시작되지만 업데이트 후에는 최대 1분 정도 걸릴 수 있습니다. 90초가 지나도 시작되지 않으면 다시 시도할 수 있는 옵션이 표시됩니다.",
+  },
   "backendHealth": {
     "externalUnavailable": "기존 로컬 서비스를 사용할 수 없습니다. 실행한 앱을 확인하세요",
     "startupFailed": "로컬 서비스 시작에 실패했습니다. 앱을 다시 열어주세요",

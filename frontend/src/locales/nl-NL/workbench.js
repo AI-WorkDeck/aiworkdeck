@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Het oorspronkelijke document of gesprek kon niet worden hersteld. Uw taak blijft behouden; u kunt het opnieuw proberen.",
   "restartCancel": "Niet nu",
   "restartTask": "Taak {id}",
+  "shellStart": {
+    "slow": "Nog bezig met opstarten (de eerste start na een update kan langer duren)",
+    "details": "Details",
+    "hideDetails": "Details verbergen",
+    "detailsBody": "AI WorkDeck draait een lokale dienst op deze computer. Die start meestal binnen enkele seconden; na een update kan het tot een minuut duren. Als de dienst na 90 seconden nog niet is gestart, krijgt u de optie het opnieuw te proberen.",
+  },
   "backendHealth": {
     "externalUnavailable": "Bestaande lokale service niet beschikbaar; controleer de app die deze heeft gestart",
     "startupFailed": "Lokale service kon niet starten; open de app opnieuw",

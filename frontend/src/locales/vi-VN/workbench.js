@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Không thể khôi phục tài liệu hoặc cuộc trò chuyện gốc. Tác vụ của bạn vẫn được giữ lại; bạn có thể thử lại.",
   "restartCancel": "Để sau",
   "restartTask": "Tác vụ {id}",
+  "shellStart": {
+    "slow": "Vẫn đang khởi động (lần mở đầu tiên sau khi cập nhật có thể lâu hơn)",
+    "details": "Chi tiết",
+    "hideDetails": "Ẩn chi tiết",
+    "detailsBody": "AI WorkDeck chạy một dịch vụ cục bộ trên máy tính này. Dịch vụ thường khởi động trong vài giây; sau khi cập nhật có thể mất đến một phút. Nếu sau 90 giây vẫn chưa khởi động, bạn sẽ được đề nghị thử lại.",
+  },
   "backendHealth": {
     "externalUnavailable": "Dịch vụ cục bộ hiện có không khả dụng; hãy kiểm tra ứng dụng đã khởi chạy nó",
     "startupFailed": "Không thể khởi động dịch vụ cục bộ; hãy mở lại ứng dụng",

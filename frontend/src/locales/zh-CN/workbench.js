@@ -24,6 +24,12 @@ export default {
   restartCancel: '暂不继续',
   restartTask: '任务 {id}',
 
+  shellStart: {
+    slow: "仍在启动（更新后的首次启动可能需要更久）",
+    details: "详情",
+    hideDetails: "收起详情",
+    detailsBody: "AI WorkDeck 会在本机运行一个本地服务，通常几秒内即可就绪；更新后首次启动可能需要一分钟左右。如果 90 秒后仍未就绪，会提供重试选项。",
+  },
   backendHealth: {
     externalUnavailable: '已有本地服务不可用，请检查启动它的应用',
     startupFailed: '本地服务启动失败，请重新打开应用',

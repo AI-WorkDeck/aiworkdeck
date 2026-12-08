@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "未能恢復原文件或會話，任務已保留，可重試。",
   "restartCancel": "暫不繼續",
   "restartTask": "任務 {id}",
+  "shellStart": {
+    "slow": "仍在啟動（更新後的首次啟動可能需要更久）",
+    "details": "詳情",
+    "hideDetails": "收起詳情",
+    "detailsBody": "AI WorkDeck 會在本機執行一個本機服務，通常幾秒內即可就緒；更新後首次啟動可能需要一分鐘左右。如果 90 秒後仍未就緒，會提供重試選項。",
+  },
   "backendHealth": {
     "externalUnavailable": "已有本地服務不可用，請檢查啟動它的應用",
     "startupFailed": "本地服務啟動失敗，請重新開啟應用",

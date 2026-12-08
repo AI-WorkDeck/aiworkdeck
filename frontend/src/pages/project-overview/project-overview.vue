@@ -342,6 +342,12 @@
         {{ $t('workbench.restartContinue', { name: task.activeFileName || $t('workbench.restartTask', { id: task.conversationId.slice(-6) }) }) }}
       </button>
     </view>
+    <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
+    <view v-if="shellSlowStart" class="restart-recovery shell-slow-start" role="status" aria-live="polite">
+      <text>{{ $t('workbench.shellStart.slow') }}</text>
+      <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
+      <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
+    </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
       <!-- Cursor 风格：最左常驻栏（Activity Bar） -->
@@ -2805,6 +2811,8 @@ import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
 import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
 import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
 import { backendWait } from '../launch/shellBoot.js'
+// dev-board#2055 S2a: after this long a shell-first launch tells the user it is still starting (lead: ~15 s)
+const SHELL_SLOW_START_MS = 15000
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
@@ -3038,6 +3046,8 @@ export default {
       cachedRailPlugins: [],
       pendingRailKey: null,
       backendStarting: false,
+      shellSlowStart: false,
+      shellSlowDetails: false,
       shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
@@ -8872,8 +8882,11 @@ export default {
       const wait = backendWait()
       if (!wait) return
       this.backendStarting = true
+      this._shellSlowTimer = setTimeout(() => { if (this.backendStarting) this.shellSlowStart = true }, SHELL_SLOW_START_MS)
       wait.then(async (status) => {
         this.backendStarting = false
+        clearTimeout(this._shellSlowTimer)
+        this.shellSlowStart = false
         if (!status) { this.leaveWorkbench('/pages/launch/launch?failed=1'); return }
         try {
           const identity = await getLocalIdentityStatus()
