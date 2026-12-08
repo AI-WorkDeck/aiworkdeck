@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Los archivos adjuntos, el historial de chat y el contenido de los documentos no se incluyen por separado para la preselección de herramientas. El contenido que pegue o escriba en la entrada actual sí se envía.",
   "decisionAssistFallback": "Solo ayuda a preseleccionar categorías de herramientas; su modelo principal elegido permanece igual. Cada decisión espera como máximo 2,5 segundos. Una confianza baja, tiempos de espera agotados o indisponibilidad mantienen el flujo de trabajo original.",
   "decisionAssistLocal": "Se ha seleccionado un modelo local: no se ejecuta ninguna preselección de herramientas, no se envía contenido y no se aplican cargos adicionales.",
+  "decisionAssistUnavailable": "No disponible en el canal de la plataforma de China: no se preseleccionan herramientas, no se envía contenido y no hay cargos adicionales.",
   "activityBackToLatest": "Volver al más reciente",
   "attentionLocatorQuestion": "{n} esperando su respuesta",
   "attentionLocatorApproval": "{n} esperando aprobación",

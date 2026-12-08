@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Anexos, histórico de conversa e corpos de documentos não são incluídos separadamente para a pré-seleção de ferramentas. O conteúdo que você colar ou escrever na entrada atual ainda será enviado.",
   "decisionAssistFallback": "Ajuda apenas a pré-selecionar categorias de ferramentas; seu modelo principal escolhido permanece o mesmo. Cada decisão aguarda no máximo 2,5 segundos. Baixa confiança, tempos limite ou indisponibilidade mantêm o fluxo de trabalho original.",
   "decisionAssistLocal": "Um modelo local está selecionado: nenhuma pré-seleção de ferramentas é executada, nenhum conteúdo é enviado para fora e nenhuma cobrança extra é aplicada.",
+  "decisionAssistUnavailable": "Indisponível no canal da plataforma da China: nenhuma pré-seleção de ferramentas é feita, nenhum conteúdo é enviado e não há cobranças extras.",
   "activityBackToLatest": "Voltar ao mais recente",
   "attentionLocatorQuestion": "{n} aguardando sua resposta",
   "attentionLocatorApproval": "{n} aguardando aprovação",

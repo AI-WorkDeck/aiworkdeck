@@ -662,7 +662,7 @@
           <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
           <view class="composer-preferences">
           <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" @toggle="toggleDecisionAssist" />
+          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
           </view>
           </details>
        </view>
@@ -1015,7 +1015,7 @@
              </view>
           </details>
           <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" @toggle="toggleDecisionAssist" />
+          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
           </view>
           </details>
        </template>
@@ -2022,6 +2022,8 @@ export default {
     // 本地 Ollama 只支持 ASK：langchain4j 0.36 的 OllamaStreamingChatModel 没有三参
     // generate，选 AGENT/PLAN 会在流式过程中抛英文异常，不如在选择器里就不给
     const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA')
+    // 巡检 1203-0430：决策辅助只走 OpenRouter，国内平台（百炼）通道不跑——后端按同一判据下发；取不到按可用处理
+    const decisionAssistAvailable = ref(true)
     const availableModes = computed(() => {
       const list = isLocalOnlyProvider.value ? ALL_MODES.filter(m => m.id === 'ASK') : ALL_MODES
       return list.map(m => ({ ...m, name: t(m.nameKey), desc: t(m.descKey) }))
@@ -2049,6 +2051,7 @@ export default {
         const res = await getAiConfig()
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         activeProvider.value = res?.activeProvider || ''
+        decisionAssistAvailable.value = res?.decisionAssistAvailable !== false
         // 上下文上限随同一条配置下发（dev-board#801 K21 ⑧）：前端拦截用的数字
         // 与后端真正执行的必须是同一份，各写一份的表现是「界面说还能加、后端已经在丢」
         contextLimits.value = normalizeContextLimits(res?.contextLimits)
@@ -5066,7 +5069,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
-       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider,
+       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
        chatSuggestions, suggestionEnabled, visibleSuggestion,
        followUpMode,
        toggleFollowUpMode,

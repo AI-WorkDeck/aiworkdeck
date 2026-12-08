@@ -439,6 +439,15 @@ public class ChatModelFactory {
         return usesProviderCatalog() && platformAiChannel.isBailian();
     }
 
+    /**
+     * 决策辅助（工具预选）这个通道上会不会真的跑（巡检 1203-0430）。legal/PRIVACY.md：只走 OpenRouter，
+     * 百炼平台通道不调用 Jev。判据与自动补全审读模型同源（{@link #bailianWritingReview()}），
+     * 经 /api/ai/config 的 decisionAssistAvailable 下发，界面据此禁用开关，编排器据此不建决策上下文。
+     */
+    public boolean decisionAssistAvailable() {
+        return !bailianWritingReview();
+    }
+
     private OpenRouterStreamingChatModel createWritingModel(java.time.Duration timeout, boolean automatic, String reviewModel) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Writing request deadline expired");

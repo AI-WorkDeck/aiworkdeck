@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Ekler, sohbet geçmişi ve belge içerikleri araç ön seçimi için ayrıca dahil edilmez. Geçerli girişe yapıştırdığınız veya yazdığınız içerik yine de gönderilir.",
   "decisionAssistFallback": "Yalnızca araç kategorilerinin ön seçimine yardımcı olur; seçtiğiniz ana model aynı kalır. Her karar en fazla 2,5 saniye bekler. Düşük güven, zaman aşımı veya kullanılamama durumunda orijinal iş akışı korunur.",
   "decisionAssistLocal": "Yerel bir model seçildi: araç ön seçimi çalışmaz, içerik gönderilmez ve ek ücret uygulanmaz.",
+  "decisionAssistUnavailable": "Çin platformu kanalında kullanılamaz: araç ön seçimi yapılmaz, içerik dışarı gönderilmez ve ek ücret alınmaz.",
   "activityBackToLatest": "En son sürüme dön",
   "attentionLocatorQuestion": "{n} yanıtınızı bekliyor",
   "attentionLocatorApproval": "{n} onay bekliyor",

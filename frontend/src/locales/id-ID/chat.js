@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Lampiran, riwayat obrolan, dan isi dokumen tidak disertakan secara terpisah untuk prapemilihan alat. Konten yang Anda tempel atau tulis ke input saat ini tetap dikirim.",
   "decisionAssistFallback": "Hanya membantu memprapilih kategori alat; model utama pilihan Anda tetap sama. Setiap keputusan menunggu maksimal 2,5 detik. Keyakinan rendah, waktu tunggu habis, atau ketidaktersediaan akan mempertahankan alur kerja asli.",
   "decisionAssistLocal": "Model lokal dipilih: tidak ada prapemilihan alat, tidak ada konten yang dikirim keluar, dan tidak ada biaya tambahan.",
+  "decisionAssistUnavailable": "Tidak tersedia di kanal platform Tiongkok: tidak ada praseleksi alat, tidak ada konten yang dikirim, dan tidak ada biaya tambahan.",
   "activityBackToLatest": "Kembali ke yang terbaru",
   "attentionLocatorQuestion": "{n} menunggu jawaban Anda",
   "attentionLocatorApproval": "{n} menunggu persetujuan",

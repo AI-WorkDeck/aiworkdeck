@@ -2793,7 +2793,9 @@ public class AgentOrchestrator {
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(
                     projectFileService, request.getProjectId(), guard.activeFileId);
-            if (request.isDecisionAssistEnabled() && toolDecisionPolicy != null && agentMode != AgentMode.ASK) {
+            // 巡检 1203-0430：百炼平台通道不跑决策辅助（PRIVACY.md），开关被旧客户端打开也不建上下文
+            if (request.isDecisionAssistEnabled() && toolDecisionPolicy != null && agentMode != AgentMode.ASK
+                    && chatModelFactory.decisionAssistAvailable()) {
                 // Resolve the real channel once for this run; never promote a local run to cloud later.
                 try {
                     guard.decisionContext = new DecisionAssistContext(true, request.getProjectId(), userId,

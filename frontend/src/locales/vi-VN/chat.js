@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Tệp đính kèm, lịch sử trò chuyện và nội dung tài liệu không được đưa riêng vào quá trình tiền chọn công cụ. Nội dung bạn dán hoặc viết vào ô nhập hiện tại vẫn được gửi đi.",
   "decisionAssistFallback": "Chỉ hỗ trợ tiền chọn danh mục công cụ; mô hình chính bạn đã chọn vẫn giữ nguyên. Mỗi quyết định chờ tối đa 2,5 giây. Độ tin cậy thấp, hết thời gian chờ hoặc dịch vụ không khả dụng sẽ giữ nguyên quy trình ban đầu.",
   "decisionAssistLocal": "Đã chọn mô hình cục bộ: không chạy tiền chọn công cụ, không gửi nội dung ra ngoài và không phát sinh phí bổ sung.",
+  "decisionAssistUnavailable": "Không khả dụng trên kênh nền tảng Trung Quốc: không chạy chọn trước công cụ, không gửi nội dung ra ngoài và không phát sinh thêm phí.",
   "activityBackToLatest": "Về bản mới nhất",
   "attentionLocatorQuestion": "{n} đang chờ câu trả lời của bạn",
   "attentionLocatorApproval": "{n} đang chờ phê duyệt",

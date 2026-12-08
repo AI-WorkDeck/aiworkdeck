@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "첨부 파일, 채팅 기록, 문서 본문은 도구 사전 선택을 위해 별도로 포함되지 않습니다. 다만 현재 입력란에 붙여넣거나 작성한 내용은 계속 전송됩니다.",
   "decisionAssistFallback": "도구 카테고리 사전 선택만 돕습니다. 선택한 기본 모델은 그대로 유지됩니다. 각 결정은 최대 2.5초까지만 대기하며, 신뢰도가 낮거나 시간 초과 또는 사용 불가 시에는 원래 워크플로를 유지합니다.",
   "decisionAssistLocal": "로컬 모델이 선택되었습니다: 도구 사전 선택이 실행되지 않고, 콘텐츠가 외부로 전송되지 않으며, 추가 요금도 발생하지 않습니다.",
+  "decisionAssistUnavailable": "중국 플랫폼 채널에서는 사용할 수 없습니다. 도구 사전 선택이 실행되지 않으며, 내용이 외부로 전송되지 않고 추가 요금도 없습니다.",
   "activityBackToLatest": "최신 버전으로 돌아가기",
   "attentionLocatorQuestion": "{n}개가 답변을 기다리고 있습니다",
   "attentionLocatorApproval": "{n}개가 승인 대기 중입니다",
