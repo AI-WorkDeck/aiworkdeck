@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Bijlagen, chatgeschiedenis en documentinhoud worden niet afzonderlijk meegestuurd voor tool-preselectie. Inhoud die u in de huidige invoer plakt of typt, wordt wel verzonden.",
   "decisionAssistFallback": "Helpt alleen bij het preselecteren van toolcategorieën; uw gekozen hoofdmodel blijft hetzelfde. Elke beslissing wacht maximaal 2,5 seconden. Lage betrouwbaarheid, time-outs of onbeschikbaarheid behouden de oorspronkelijke workflow.",
   "decisionAssistLocal": "Er is een lokaal model geselecteerd: geen tool-preselectie, geen inhoud wordt verzonden en er zijn geen extra kosten.",
+  "decisionAssistUnavailable": "Niet beschikbaar op het China-platformkanaal: er vindt geen voorselectie van tools plaats, er wordt geen inhoud verzonden en er zijn geen extra kosten.",
   "activityBackToLatest": "Terug naar het nieuwste",
   "attentionLocatorQuestion": "{n} wachten op uw antwoord",
   "attentionLocatorApproval": "{n} wachten op goedkeuring",

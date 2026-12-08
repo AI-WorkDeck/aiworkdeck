@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "不會為工具預選額外附帶附件、歷史會話或文件正文；你貼上或寫在本次輸入裡的內容仍會傳送。",
   "decisionAssistFallback": "只輔助預選工具類目，不更換你選定的主模型。單次判斷最多等待 2.5 秒；低置信度、超時或不可用時按原流程處理。",
   "decisionAssistLocal": "目前使用本地模型，不做工具預選，不外發內容，也不產生額外費用。",
+  "decisionAssistUnavailable": "中國大陸平台通道不提供此功能：不做工具預選，不外發內容，也不產生額外費用。",
   "activityBackToLatest": "回到最新",
   "attentionLocatorQuestion": "有 {n} 條待你回答",
   "attentionLocatorApproval": "有 {n} 條待審批",

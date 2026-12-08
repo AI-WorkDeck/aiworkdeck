@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Allegati, cronologia della chat e corpi dei documenti non sono inclusi separatamente per la preselezione degli strumenti. Il contenuto che incolli o scrivi nell'input corrente viene comunque inviato.",
   "decisionAssistFallback": "Aiuta solo a preselezionare le categorie di strumenti; il modello principale scelto rimane invariato. Ogni decisione attende al massimo 2,5 secondi. Bassa confidenza, timeout o indisponibilità mantengono il flusso di lavoro originale.",
   "decisionAssistLocal": "È selezionato un modello locale: nessuna preselezione degli strumenti, nessun contenuto inviato e nessun costo aggiuntivo.",
+  "decisionAssistUnavailable": "Non disponibile sul canale della piattaforma Cina: nessuna preselezione degli strumenti, nessun contenuto inviato e nessun costo aggiuntivo.",
   "activityBackToLatest": "Torna al più recente",
   "attentionLocatorQuestion": "{n} in attesa di una tua risposta",
   "attentionLocatorApproval": "{n} in attesa di approvazione",

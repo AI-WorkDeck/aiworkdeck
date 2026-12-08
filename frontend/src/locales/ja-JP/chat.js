@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "添付ファイル、チャット履歴、ドキュメント本文は、ツール事前選択のために個別には送信されません。ただし、現在の入力に貼り付けたり入力したりした内容は引き続き送信されます。",
   "decisionAssistFallback": "ツールカテゴリの事前選択を補助するだけです。選択したメインモデルは変わりません。各決定は最大2.5秒待機します。信頼度が低い場合、タイムアウト、または利用不可の場合は、元のワークフローを維持します。",
   "decisionAssistLocal": "ローカルモデルが選択されています: ツールの事前選択は実行されず、コンテンツは外部に送信されず、追加料金も発生しません。",
+  "decisionAssistUnavailable": "中国本土プラットフォームのチャネルでは利用できません。ツールの事前選択は行われず、内容は外部に送信されず、追加料金も発生しません。",
   "activityBackToLatest": "最新に戻る",
   "attentionLocatorQuestion": "{n} 件があなたの回答待ちです",
   "attentionLocatorApproval": "{n} 件が承認待ちです",

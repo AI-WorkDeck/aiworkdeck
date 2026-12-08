@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Les pièces jointes, l'historique de conversation et le contenu des documents ne sont pas inclus séparément pour la présélection d'outils. Le contenu que vous collez ou saisissez dans le champ actuel est néanmoins envoyé.",
   "decisionAssistFallback": "Aide uniquement à présélectionner les catégories d'outils ; votre modèle principal choisi reste inchangé. Chaque décision attend au maximum 2,5 secondes. En cas de faible confiance, de délai dépassé ou d'indisponibilité, le flux d'origine est conservé.",
   "decisionAssistLocal": "Un modèle local est sélectionné : aucune présélection d'outils n'est exécutée, aucun contenu n'est envoyé et aucun frais supplémentaire ne s'applique.",
+  "decisionAssistUnavailable": "Indisponible sur le canal de la plateforme Chine : aucune présélection d’outils, aucun contenu envoyé et aucuns frais supplémentaires.",
   "activityBackToLatest": "Retour au plus récent",
   "attentionLocatorQuestion": "{n} en attente de votre réponse",
   "attentionLocatorApproval": "{n} en attente d'approbation",

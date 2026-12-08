@@ -31,6 +31,7 @@ export default {
   decisionAssistMaterials: 'Attachments, chat history and document bodies are not separately included for tool preselection. Content you paste or write into the current input is still sent.',
   decisionAssistFallback: 'Only helps preselect tool categories; your chosen main model stays the same. Each decision waits at most 2.5 seconds. Low confidence, timeouts or unavailability keep the original workflow.',
   decisionAssistLocal: 'A local model is selected: no tool preselection runs, no content is sent out and no extra charges apply.',
+  decisionAssistUnavailable: 'Not available on the China platform channel: no tool preselection runs, no content is sent out and no extra charges apply.',
 
   activityBackToLatest: 'Back to latest',
   attentionLocatorQuestion: '{n} awaiting your answer',

@@ -76,6 +76,8 @@ class AgentOrchestratorInboxTest {
         inbox = new AgentInboxService(repo, sse, runState);
 
         modelFactory = mock(ChatModelFactory.class);
+        // OpenRouter / intl channel: decision assist is available (patrol 1203-0430 gates it off on Bailian)
+        when(modelFactory.decisionAssistAvailable()).thenReturn(true);
         messageService = mock(ProjectAiMessageService.class);
         // dev-board#729 ⑤：编排器改用 countByConversationId 判首轮；mock 默认回 0 会误判首轮、起异步标题线程
         // 与下一次 when(...) 打架（CI 上 Mockito WrongTypeOfReturnValue）。计数跟随 list 桩，保持各用例原语义。
@@ -675,6 +677,17 @@ class AgentOrchestratorInboxTest {
         assertTrue(modelToolNames.get(1).contains("doc_set_font"));
         verify(decision, times(1)).select(any(), eq("synthetic original input"), any());
         verify(modelFactory, times(3)).getStreamingChatModel(MODEL); // initial selection + two paid rounds
+    }
+
+    /** Patrol 1203-0430: on the China platform (Bailian) decision assistance never runs, even if an old client sends it on. */
+    @Test void optedInDecisionNeverRunsWhereItIsUnavailable() {
+        var decision = installDecision();
+        when(modelFactory.decisionAssistAvailable()).thenReturn(false);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("done")));
+        var request = request("synthetic original input", "enabled", "steer");
+        request.setDecisionAssistEnabled(true);
+        orchestrator.handleUserMessage(request, 7L);
+        verify(decision, never()).select(any(), any(), any());
     }
 
     @Test void cancelledDecisionCannotStartMainGenerationOrAffectNextRun() throws Exception {

@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Anhänge, Chat-Verlauf und Dokumentinhalte werden für die Tool-Vorauswahl nicht separat einbezogen. Inhalte, die Sie in die aktuelle Eingabe einfügen oder schreiben, werden dennoch gesendet.",
   "decisionAssistFallback": "Hilft nur bei der Vorauswahl von Tool-Kategorien; Ihr gewähltes Hauptmodell bleibt unverändert. Jede Entscheidung wartet höchstens 2,5 Sekunden. Geringe Konfidenz, Timeouts oder Nichtverfügbarkeit bewahren den ursprünglichen Workflow.",
   "decisionAssistLocal": "Ein lokales Modell ist ausgewählt: keine Tool-Vorauswahl, kein Inhaltsversand und keine zusätzlichen Kosten.",
+  "decisionAssistUnavailable": "Auf dem China-Plattformkanal nicht verfügbar: Es findet keine Werkzeug-Vorauswahl statt, es werden keine Inhalte gesendet und es fallen keine zusätzlichen Kosten an.",
   "activityBackToLatest": "Zurück zum Neuesten",
   "attentionLocatorQuestion": "{n} warten auf Ihre Antwort",
   "attentionLocatorApproval": "{n} warten auf Genehmigung",

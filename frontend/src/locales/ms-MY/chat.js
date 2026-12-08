@@ -31,6 +31,7 @@ export default {
   "decisionAssistMaterials": "Lampiran, sejarah sembang dan kandungan dokumen tidak disertakan secara berasingan untuk prapemilihan alat. Kandungan yang anda tampal atau tulis ke dalam input semasa tetap dihantar.",
   "decisionAssistFallback": "Hanya membantu memprapilih kategori alat; model utama pilihan anda kekal sama. Setiap keputusan menunggu maksimum 2.5 saat. Keyakinan rendah, masa tamat atau ketiadaan perkhidmatan mengekalkan aliran kerja asal.",
   "decisionAssistLocal": "Model setempat dipilih: tiada prapemilihan alat, tiada kandungan dihantar keluar dan tiada caj tambahan.",
+  "decisionAssistUnavailable": "Tidak tersedia pada saluran platform China: tiada prapilihan alat dijalankan, tiada kandungan dihantar dan tiada caj tambahan.",
   "activityBackToLatest": "Kembali ke yang terkini",
   "attentionLocatorQuestion": "{n} menunggu jawapan anda",
   "attentionLocatorApproval": "{n} menunggu kelulusan",
