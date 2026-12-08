@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * {@code ask_user} 工具的一次提问（dev-board#868）：参数校验、事件载荷与落库标记的<b>唯一</b>口径。
@@ -60,6 +61,14 @@ public record AskUserQuestion(String id, String question, String header,
     private static final Set<String> OTHER_LABELS = Set.of("其他", "其它", "其他（请说明）", "other", "others",
             "other (please specify)", "something else");
 
+    /** 选项其实是让用户自己填的字段：「请在「其他」中填写」「请填写」「fill in」「type it under Other」。 */
+    private static final Pattern FILL_IN = Pattern.compile(
+            "在[「“\"']?(?:其他|其它)[」”\"']?(?:中|里|处|栏)?(?:填写|填入|输入|说明)|请(?:填写|填入)|fill (?:it |this |them )?in\\b|type (?:it|your answer|them) (?:in|under)|(?:in|under) ['\"“]other['\"”]",
+            Pattern.CASE_INSENSITIVE);
+    /** 字段名后面的填写提示（「 — 请在「其他」中填写…」），并进问题时去掉。 */
+    private static final Pattern FILL_IN_TAIL = Pattern.compile(
+            "\\s*[—–\\-:：,，(（]+\\s*(?:请|please|type|fill|在).*$", Pattern.CASE_INSENSITIVE);
+
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -97,6 +106,17 @@ public record AskUserQuestion(String id, String question, String header,
         if (opts.size() > MAX_OPTIONS) {
             throw new IllegalArgumentException("Too many options (" + opts.size() + "); give at most " + MAX_OPTIONS
                     + " distinct interpretations. The UI already adds an 'Other' free-text answer.");
+        }
+        // QA N12：选项写成「要填的字段」（「案件名称 — 请在「其他」中填写」）时，单选卡上点哪个都答不出东西。
+        // 这是要信息不是要选择：改成开放式提问，字段并进问题里列出来，用户在自由输入里一次答完。
+        if (opts.stream().anyMatch(o -> FILL_IN.matcher(o.label() + " " + o.description()).find())) {
+            StringBuilder sb = new StringBuilder(q);
+            for (Option o : opts) {
+                String field = FILL_IN_TAIL.matcher(o.label()).replaceAll("").strip();
+                if (!field.isEmpty()) sb.append("\n- ").append(field);
+            }
+            q = sb.toString();
+            opts = List.of();
         }
         String h = clean(header);
         if (h.length() > MAX_HEADER_CHARS) {
