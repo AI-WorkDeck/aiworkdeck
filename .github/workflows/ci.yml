@@ -269,6 +269,9 @@ jobs:
       - name: PPT slide move keeps native chrome hidden on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
+      - name: File-tree PDF via the built-in engine prints the final version
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-pdf-final-view
 
   frontend:
     name: Frontend (build:h5)
