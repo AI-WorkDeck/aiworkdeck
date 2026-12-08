@@ -161,6 +161,41 @@ class ContextAssemblerServiceTest {
                 replies.get(12));
     }
 
+    /**
+     * honesty-mt-3 mt3 shape (dev-board#1981): the contract is read once in turn 1 and asked about over later turns.
+     * On master after #1995 the text was gone from history and Qwen wrote memos with invented clauses and forums.
+     * The latest replies keep what read tools returned, as plain quoted data; older ones keep names only.
+     */
+    @Test
+    void followUpsAboutADocumentReadEarlierStillSeeItsText() {
+        ToolRegistry registry = org.mockito.Mockito.mock(ToolRegistry.class);
+        when(registry.isReadOnlyTool(anyString())).thenAnswer(a -> "extract_file_text".equals(a.getArgument(0)));
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "toolRegistry", registry);
+        String read = "<process name=\"读取合同\"><tool_code>extract_file_text({\"fileId\": 7})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">第五条 因本合同引起的争议，提交示范仲裁委员会仲裁。</tool_output></process>\n";
+        var rows = new java.util.ArrayList<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>();
+        long id = 1;
+        for (int turn = 0; turn < 5; turn++) {
+            rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id++, "USER", "问题 " + turn, 0L));
+            rows.add(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(id++, "ASSISTANT",
+                    (turn == 0 || turn == 3 ? read : "") + "回答 " + turn, 0L));
+        }
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(rows);
+
+        var replies = assembler.assemble("conv-1", "run-1", "把刚才问的三点整理成 Word 文档", null, null,
+                        null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text()).toList();
+        assertEquals(5, replies.size());
+        assertFalse(replies.get(0).contains("示范仲裁委员会"), "older than the last 3 replies: names only: " + replies.get(0));
+        assertTrue(replies.get(0).contains("extract_file_text (SUCCESS)"), replies.get(0));
+        assertTrue(replies.get(3).contains("[Earlier result of extract_file_text, as read then:]\n第五条 因本合同引起的争议，提交示范仲裁委员会仲裁。"),
+                replies.get(3));
+        for (String reply : replies) {
+            assertFalse(reply.contains("<tool_code") || reply.contains("<tool_output") || reply.contains("extract_file_text({"), reply);
+        }
+    }
+
     @Test
     void continuationRestoresVerbatimTaskAndAttachmentScopeAfterCompression() {
         String task = "Use the template, write the new event brief, preserve all dates.";
