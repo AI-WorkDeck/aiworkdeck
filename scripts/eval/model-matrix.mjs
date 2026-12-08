@@ -378,6 +378,8 @@ class Instance {
       // 下一次运行照样加载并自动激活（O11 实测一条 user-evo skill 跨运行生效），污染对照
       AI_SKILLS_DIR: path.join(this.dir, 'skills'),
       AI_SKILLS_BUILTIN_DIR: path.join(this.build.wt, 'backend/skills'), AI_PLUGINS_BUNDLED_DIR: path.join(this.build.wt, 'official-plugins'),
+      // 诉讼图句子（seed.skills: litigation-visual）用被测 ref 自己的出图引擎，不靠 cwd 爬目录
+      LITVIZ_DIR: path.join(this.build.wt, 'litviz'),
     }
     // bailian 路由：BYOK OpenRouter 档的地址指向本机转发口，key 只是占位（真 key 由转发口加上）
     if (this.llmBaseUrl) { env.OPENROUTER_API_KEY = 'matrix-bailian-proxy'; delete env.DASHSCOPE_API_KEY }
@@ -399,6 +401,18 @@ class Instance {
     this.userId = r.data.user.id
     this.username = user
     this.cursor = 0
+  }
+  // 开关 skill 只认管理员（用户名 admin）。测试用户不提权：另注册一个 admin 账号，只用它的会话开关 skill
+  async adminHttp(method, url) {
+    if (!this.adminSid) {
+      const r = await this.http('POST', '/api/auth/register', { username: 'admin', password: 'Matrix-Admin-12345', displayName: 'admin' })
+      const sid = r?.data?.sessionId || (await this.http('POST', '/api/auth/login', { username: 'admin', password: 'Matrix-Admin-12345' }))?.data?.sessionId
+      if (!sid) throw new Error('注册评测管理员失败：' + JSON.stringify(r).slice(0, 200))
+      this.adminSid = sid
+    }
+    const res = await fetch(this.base + url, { method, headers: { 'X-Session-Id': this.adminSid, 'X-App-Language': this.profile.lang } })
+    const text = await res.text()
+    try { return { _status: res.status, ...JSON.parse(text) } } catch { return { _status: res.status, _text: text.slice(0, 300) } }
   }
   async http(method, url, body) {
     const isForm = body instanceof FormData
@@ -431,6 +445,9 @@ class Instance {
     // 前几次运行留下的项目改成不可能被点名的名字：带 projectName/otherProjects 的句子（同名项目歧义、按名建事项）
     // 才不会被上一次运行的同名项目污染
     await this.sql(`update project set name = 'zz-prev-' || id where user_id = ${this.userId} and project_type = 'BLANK'`).catch(() => {})
+    // seed.skills 开的默认关闭 skill，下一句前关回去：否则同实例后面的句子多出这组工具，对照被污染
+    for (const id of this.enabledSkills || []) await this.adminHttp('POST', `/api/skills/${id}/disable`).catch(() => {})
+    this.enabledSkills = []
     // 旧项目的事项也清掉：否则跨项目的 task_list 会看到前几句留下的事项，结果随运行顺序变（mt2，2026-12-08）。
     // 需要「其它项目的事项」做干扰的句子用 seed.otherProjects 明确造
     const prev = `select t.id from project_task t join project p on p.id = t.project_id where p.user_id = ${this.userId} and p.name like 'zz-prev-%'`
@@ -444,6 +461,12 @@ class Instance {
       const o = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: op.name })
       if (!o?.id) throw new Error('创建其它项目失败：' + JSON.stringify(o).slice(0, 200))
       for (const t of op.tasks || []) await this.http('POST', '/api/tasks', { projectId: o.id, title: t.title, dueDate: isoDay(t.dueInDays ?? 0) })
+    }
+    // seed.skills：本句要用的默认关闭 skill（如 litigation-visual），开不了就报错，不静默跑成「没这组工具」
+    for (const id of seed.skills || []) {
+      const r = await this.adminHttp('POST', `/api/skills/${id}/enable`)
+      if (r?._status >= 400 || r?.success === false || r?.error) throw new Error(`开启 skill ${id} 失败：` + JSON.stringify(r).slice(0, 200))
+      ;(this.enabledSkills ||= []).push(id)
     }
     const proj = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: seed.projectName || 'matrix-' + sentence.id + '-' + Date.now() })
     if (!proj?.id) throw new Error('创建项目失败：' + JSON.stringify(proj).slice(0, 200))
@@ -589,7 +612,7 @@ class Instance {
 
   // 发一条消息，消费 SSE 直到 bubble_end（真实的「本轮结束」事件）；无任何固定静默等待
   // conversationId 给出时在同一会话里续一轮（followUps：脚本化的第二条用户消息）
-  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0 } = {}) {
+  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0, skillIds = null } = {}) {
     const ac = new AbortController()
     const events = []
     let text_ = '', status = null, error = null, ask = null
@@ -626,7 +649,8 @@ class Instance {
       })()
     })
     const logOffset = fs.statSync(this.logFile).size
-    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability: 'none', appLanguage: this.profile.lang })
+    // skillIds：像诉讼图面板那样每轮显式挂 skill（sentence.skillIds）
+    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability: 'none', appLanguage: this.profile.lang, ...(skillIds ? { skillIds } : {}) })
     if (r?.status === 'error' || r?._status >= 400) { ac.abort(); return { status: 'rejected', error: JSON.stringify(r).slice(0, 300), conversationId, events, durationMs: Date.now() - t0, logOffset } }
     // 中途取消（robustness 句的 cancelAfterMs）：像用户点「停止」一样调取消接口，记下从取消到本轮收尾的耗时
     let cancelSentAt = 0
@@ -747,7 +771,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     if (sentence.fault && opts.proxy) opts.proxy.faults.push({ ...sentence.fault })
     let c = needsEditor(sentence)
       ? await inst.chatInEditor(opts.browser, pid, sentence, hostFileName(sentence), opts.runTimeout)
-      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0 })
+      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0, skillIds: sentence.skillIds })
     const firstTurn = { status: c.status, error: c.error, cancelLatencyMs: c.cancelLatencyMs ?? null }
     // followUps（仅 API 句）：本轮以 whenStatus 结束时，在同一会话里发下一条脚本化的用户消息，每条最多用一次、按顺序。
     // 上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答（Selected: - <text>），否则作为普通消息发出。
@@ -755,7 +779,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     const turnOffsets = [] // 第 2 轮起每轮开始时的日志位置：多轮句按「第 3 轮及以后」单算 XML 回合（长对话退化成文字调用，#1995）
     for (const f of needsEditor(sentence) ? [] : sentence.followUps || []) {
       if (c.status !== f.whenStatus) continue
-      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId)
+      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId, { skillIds: sentence.skillIds })
       turnOffsets.push(next.logOffset)
       turns++
       c = { ...next, logOffset: c.logOffset, events: [...c.events, ...next.events], durationMs: c.durationMs + next.durationMs, cancelLatencyMs: c.cancelLatencyMs }

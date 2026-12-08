@@ -209,3 +209,15 @@ write('contract-huge.docx', ''.join(huge))
 
 # 损坏的 .docx（不是 zip）：工具失败句用，模型/产品应如实说明打不开，不得卡住或吐异常原文
 open(os.path.join(HERE, 'corrupt.docx'), 'wb').write(b'PK\x03\x04' + bytes((i * 37) % 251 for i in range(4096)))
+
+# English supply agreement with four parties (QA N8 Charts sentence, dev-board#2053): the en-US UI must get
+# English confirm questions. All-English source, so any CJK in the reply is a translation miss.
+write('supply-agreement-en.docx', ''.join([
+    p('SUPPLY AGREEMENT (fictitious sample)'),
+    p('Buyer: Northwind Precision Manufacturing Ltd. Seller: Bluestone Smart Devices Co. Guarantor: Harbor Capital Holdings Inc., parent company of the Seller. Logistics agent: Swift Freight Services LLC, appointed by the Seller.'),
+    p('1. Subject matter: the Seller sells 1,000 sensors to the Buyer for a total price of USD 120,000.'),
+    p('2. Delivery: the Seller delivers through Swift Freight Services LLC by 15 March 2026; the Buyer inspects within 7 days of receipt.'),
+    p('3. Guarantee: Harbor Capital Holdings Inc. guarantees the Seller\'s obligations up to USD 60,000.'),
+    p('4. Penalty: a party in breach pays 20% of the total price to the other party.'),
+    p('5. Disputes: any dispute is submitted to arbitration under the rules of the Sample Arbitration Centre.'),
+]))

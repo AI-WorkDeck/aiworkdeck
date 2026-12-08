@@ -46,11 +46,16 @@ function timelineStepQuestion(bubble) {
   return text ? { text, options: [], descriptions: [], answered: false } : null
 }
 
+// QA N8 (dev-board#2053): an answer that declines the diagram. Options are written by the model in the
+// UI language, so this matches the stop wording rather than an option index. Narrow on purpose: an
+// unmatched stop still shows the honest failure card; a false match would hide a real failure.
+const STOP_CHOICE = /不出图|不画了|不用画|不要画|先不画|不生成|don'?t\s+(?:draw|make|create|generate)|do\s+not\s+(?:draw|make|create|generate)|no\s+(?:diagram|chart|figure)\b/i
+
 // Owns a dedicated native Agent stream, never a ChatInterface or its preferences.
 // Persist the submission ID before sending: a lost HTTP receipt is retried through
 // the existing inbox idempotency boundary, not by starting another conversation.
 export function createLitigationGeneration({ stream, api, storage, isCurrent, openFile, changed,
-  text, uuid = () => crypto.randomUUID(), now = () => Date.now() }) {
+  text, chineseUi = () => true, uuid = () => crypto.randomUUID(), now = () => Date.now() }) {
   stream.setConversationScope('litigation-visual')
   let task = null
   let disposed = false
@@ -179,6 +184,11 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
             setPhase('completed')
             return
           }
+          if (task.declined) {
+            task.question = null
+            setPhase('cancelled')
+            return
+          }
           setPhase('failed', text('noDiagram'))
           return
         }
@@ -236,7 +246,12 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         }
         if (!q || q.answered) q = proseQuestion(last())
       }
-      if (q && !q.answered && LEAKED_GUIDANCE.test(q.text)) q = timelineStepQuestion(last())
+      if (q && !q.answered && LEAKED_GUIDANCE.test(q.text)) {
+        // The step list is printed by the pipeline in Chinese. In other UI languages keep the model's
+        // translated question and drop only the leaked lines (QA N8); fall back to the list if nothing is left.
+        const kept = chineseUi() ? '' : q.text.split('\n').filter(line => !LEAKED_GUIDANCE.test(line)).join('\n').trim()
+        q = kept ? { ...q, text: kept } : timelineStepQuestion(last())
+      }
       if (!q || q.answered) setPhase('failed', text('missingQuestion'))
       else {
         task.question = { ...copy(q), text: q.text,
@@ -363,6 +378,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         const message = String(params.message || '').trim().slice(0, 4000)
         if (!message) throw new Error(text('emptyAnswer'))
         task.pending = pending(message)
+        task.declined = false
         task.intent = 'message'
         task.accepted = false
         task.question = null
@@ -379,6 +395,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         task.pending = pending(formatted.prompt, uuid(), { displayText: formatted.displayText })
         task.accepted = false
         task.question = null
+        task.declined = STOP_CHOICE.test([...selected, other].join(' '))
       } else if (operation === 'continue') {
         if (!['failed', 'paused'].includes(task.phase)) return view()
         if (task.phase === 'failed') return generate(task.input)

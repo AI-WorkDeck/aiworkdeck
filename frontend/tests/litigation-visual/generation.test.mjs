@@ -8,7 +8,7 @@ import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)) }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 
-function fixture(t, saved = null) {
+function fixture(t, saved = null, extra = {}) {
   const posts = [], opened = [], connections = []
   let failPost = false, authorized = true, current = true, count = 0, clock = 1000, metadata = null
   let diagrams = [], kickoffWait = null, resultWait = null
@@ -47,7 +47,7 @@ function fixture(t, saved = null) {
   const generation = createLitigationGeneration({ stream, api, isCurrent: () => current,
     storage: { load: () => saved, save: value => { saved = value } },
     text: key => key, uuid: () => `request-${++count}`, now: () => clock,
-    openFile: async id => { opened.push(id) }, changed() {},
+    openFile: async id => { opened.push(id) }, changed() {}, ...extra,
   })
   t.after(() => generation.dispose())
   const start = async () => {
@@ -119,6 +119,19 @@ test('a question that copies the model guidance shows the timeline step list ins
   assert.match(waiting.question.text, /报编号即可/)
 })
 
+test('in a non-Chinese UI a question that leaks guidance keeps the translated question from the model, minus the leak (QA N8)', async t => {
+  const f = fixture(t, null, { chineseUi: () => false })
+  await f.start()
+  const offer = '可以整份还原，也可以只取其中几个部分：\n  1. 签约与交货\n  2. 付款\n──给你（AI）──上面若含要问用户的清单，用 <question>+<option> 原样转述后停下等回复。'
+  f.event('text_delta', `<process><tool_code>litigation_timeline_step(stage="offer")</tool_code><tool_output status="SUCCESS">${offer}</tool_output></process><question>Use the whole material or only some parts?\n1. Signing and delivery\n2. Payment\nReply with numbers (answer goes to stage=budget).</question>`)
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  assert.match(waiting.question.text, /Use the whole material/)
+  assert.match(waiting.question.text, /1\. Signing and delivery/)
+  assert.doesNotMatch(waiting.question.text, /stage=|可以整份还原|给你（AI）/)
+})
+
 test('an empty answer accepts the defaults the question states instead of being rejected (dev-board#1974)', async t => {
   const f = fixture(t)
   await f.start()
@@ -170,6 +183,37 @@ test('finished without output stays visibly failed, including an unrelated galle
   assert.deepEqual((await f.generation.observe()).message, 'noDiagram')
   assert.equal((await f.generation.observe()).phase, 'failed')
   assert.equal(f.opened.length, 0)
+})
+
+// QA N8 (dev-board#2053): the user chose not to draw. No diagram is the outcome they asked for, so the
+// panel shows the neutral stopped state, not the red "Diagram not completed" card.
+for (const [label, choice] of [['zh', '不出图'], ['en', "Don't make the diagram"]]) {
+  test(`a stop choice (${label}) that ends without a diagram shows stopped, not failed`, async t => {
+    const f = fixture(t)
+    await f.start()
+    f.event('text_delta', `<question>出图前请确认<option>按默认出图</option><option>${choice}</option></question>`)
+    f.event('bubble_end', { status: 'awaiting_input' })
+    const waiting = await f.generation.observe()
+    await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { selected: [choice] } })
+    await flush()
+    f.event('text_delta', '好的，这次不出图。')
+    f.event('bubble_end', { status: 'finished' })
+    const done = await f.generation.observe()
+    assert.equal(done.phase, 'cancelled')
+    assert.notEqual(done.message, 'noDiagram')
+  })
+}
+
+test('a normal choice that still ends without a diagram stays failed', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<question>出图前请确认<option>按默认出图</option><option>不出图</option></question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { selected: ['按默认出图'] } })
+  await flush()
+  f.event('bubble_end', { status: 'finished' })
+  assert.equal((await f.generation.observe()).phase, 'failed')
 })
 
 test('lost POST receipt retries the same frozen prompt and request ID rather than a new task', async t => {

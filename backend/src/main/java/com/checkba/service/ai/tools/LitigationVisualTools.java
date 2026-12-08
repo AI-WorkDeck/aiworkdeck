@@ -198,7 +198,8 @@ public class LitigationVisualTools implements AgentToolComponent {
             if (st != null && fingerprint.equals(st.pendingCheckpointFingerprint)
                     && st.pendingCheckpointQuestions != null) {
                 st.checkpointCalls++;
-                return st.pendingCheckpointQuestions + repeatedCheckpointNotice(st.checkpointCalls);
+                return st.pendingCheckpointQuestions + repeatedCheckpointNotice(st.checkpointCalls)
+                        + ChartsUiLanguage.askInUiLanguageNote();
             }
 
             LitigationVisualService.Result r = litviz.checkpoint(tmp, suggest);
@@ -209,7 +210,7 @@ public class LitigationVisualTools implements AgentToolComponent {
                 st.pendingCheckpointQuestions = questions;
                 st.checkpointCalls = 1;
             }
-            return questions + CHECKPOINT_NEXT_STEPS;
+            return questions + CHECKPOINT_NEXT_STEPS + ChartsUiLanguage.askInUiLanguageNote();
         } catch (IllegalArgumentException e) {
             return "语义地图不是合法 JSON：" + e.getMessage();
         } catch (Exception e) {

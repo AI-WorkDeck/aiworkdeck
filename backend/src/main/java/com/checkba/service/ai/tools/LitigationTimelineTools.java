@@ -219,13 +219,13 @@ public class LitigationTimelineTools implements AgentToolComponent {
             }
 
             StringBuilder sb = new StringBuilder();
-            sb.append(r.raw().getStr("text", "")).append("\n\n");
+            sb.append(ChartsUiLanguage.stripRoundOrdinals(r.raw().getStr("text", ""))).append("\n\n");
             if (!unreadable.isEmpty()) {
                 sb.append("以下材料本轮没有读入：").append(String.join("；", unreadable))
                   .append("\n需要它们的话，按上面列出的原因处理后再重新 litigation_timeline_start。\n\n");
             }
             sb.append("── 句子清单（后面所有判定都按这些编号对账）──\n").append(sentenceList);
-            sb.append(START_GUIDANCE);
+            sb.append(START_GUIDANCE).append(ChartsUiLanguage.askInUiLanguageNote());
             return sb.toString();
         } catch (Exception e) {
             log.error("litigation_timeline_start failed", e);
@@ -288,7 +288,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                         + "\n\n──给你（AI）──按上面指名的问题修正后重试本阶段；"
                         + "改模型产出就把修正后的整份 JSON 重新经 modelFilesJson 提交。";
             }
-            return text + STEP_GUIDANCE;
+            return ChartsUiLanguage.stripRoundOrdinals(text) + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
         } catch (Exception e) {
             log.error("litigation_timeline_step failed: stage={}", st, e);
             return "错误：阶段 " + st + " 执行失败：" + e.getMessage();

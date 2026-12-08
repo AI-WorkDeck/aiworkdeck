@@ -413,6 +413,7 @@ public class LitigationVisualPanelService {
             sb.append("\n3. 最后用 litigation_timeline_render 出图。");
             sb.append("\n中间产物（verdicts/parts/skeleton/items）一律经工具参数提交，"
                     + "不要用 write_file 存成项目文件。");
+            sb.append(com.checkba.service.ai.tools.ChartsUiLanguage.kickoffLanguageLine());
             sb.append(COMPLETION_CRITERION_TIMELINE);
             return sb.toString();
         }
@@ -431,6 +432,7 @@ public class LitigationVisualPanelService {
         sb.append("\n4. 出图成功后再向我交付说明。");
         sb.append("\n\n语义地图全程作为工具参数内联传递：不要用 write_file 把它存成项目文件，");
         sb.append("也不要用 read_file 读回来。原文逐字保留，不要改动任何表述。");
+        sb.append(com.checkba.service.ai.tools.ChartsUiLanguage.kickoffLanguageLine());
         sb.append(COMPLETION_CRITERION_MAP);
         return sb.toString();
     }
