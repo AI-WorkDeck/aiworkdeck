@@ -72,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.9')
+  assert.equal(manifest.version, '1.0.10')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -198,7 +198,7 @@ test('changes to agree (#2069 B5): share, wait, share again, apply then mark rev
   for (const loc of LOCALES) {
     const d = load(loc)
     assert.ok(d['panel.m.action.applySign'].endsWith(' · ' + d['panel.m.action.signoff']), loc + ': the apply button ends in Mark reviewed')
-    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.edited', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
+    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.editedOne', 'changes.editedMany', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
   }
   assert.equal(load('zh-CN')['panel.m.action.applySign'], '应用修改 · 标记已审阅')
   // The step logic, run on its own.
@@ -206,7 +206,8 @@ test('changes to agree (#2069 B5): share, wait, share again, apply then mark rev
   const proposalStep = new Function(src + '; return proposalStep')()
   const R = { status: 'ready', items: { a: { action: 'edit', old: 'x', new: 'y' }, b: { action: 'keep' } }, decisions: { a: { state: 'accepted' }, b: { state: 'accepted' } } }
   const item = (reply, extra = {}) => ({ key: 'a', action: 'edit', new: 'y', modified: false, reply, ...extra })
-  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'sign', 'nothing decided: mark reviewed')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'review', 'nothing decided: review the items first (#2069 screening)')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'rejected' }, b: { state: 'accepted' } } } }), 'sign', 'all handled, nothing to agree: mark reviewed')
   assert.equal(proposalStep({ deskReview: R }), 'share')
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item(null)] } }), 'wait')
   assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'ask', text: 'no' })] } }), 'wait')
@@ -223,11 +224,11 @@ test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed
   const m = read('web/matters.js'), fr = read('web/framing.js'), css = read('web/panel.css')
   // 1. The Modify box carries the title and reason the client sees, prefilled, and sends them with the new words.
   assert.match(m, /field\(t\('sugg\.modTitle'\), title\), field\(t\('sugg\.modWhy'\), why\)/)
-  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value \}\)/)
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value[ ,}]/)
   assert.match(m, /\{ text, \.\.\.own \}/)
   assert.match(m, /const titleOf = \(s, dd\) => \(dd && dd\.state === 'modified' && dd\.title\) \|\| said\(s\.title\)/)
   assert.match(m, /h\('div', \{ class: 'subj' \}, titleOf\(R\.items\[k\], dec\[k\]\)/)
-  assert.match(m, /\[dec\[k\]\.text, dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
+  assert.match(m, /\[ownText\(dec\[k\]\), dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
   // 2. After apply the list row reads the new count before the dialog opens.
   assert.match(m, /S\.list = S\.list\.map\(\(m\) => \(m\.id === S\.selected \? \{ \.\.\.m, versions: r\.n \} : m\)\); renderList\(\); await load\(\) \}\s*\} catch/)
   // 3. Mark reviewed: saved profile first, else the assigned lawyer's card from the server.
@@ -242,4 +243,75 @@ test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed
   assert.match(css, /\.framing \.fr-doc/)
   // A framing call in the Matters list reads its topic (a booked call has no note), never an empty card.
   assert.match(m, /\(m\.consult && \(m\.consult\.note \|\| m\.consult\.topic\)\)/)
+})
+
+// #2069 screening film-prep polish: the desk counts what changed since sharing, a question the lawyer answered by
+// updating the change reads as answered, and a chosen framing-call calendar is one quiet line.
+test('film-prep polish (#2069): count-aware reshare, answered question chip, quiet calendar line', () => {
+  const m = read('web/matters.js'), fr = read('web/framing.js'), en = load('en-US')
+  assert.match(m, /function changedSinceShare\(d\)/)
+  assert.match(m, /edited\.length === 1 \? t\('changes\.editedOne'\) : t\('changes\.editedMany', \{ n: edited\.length \}\)/)
+  assert.match(m, /edited\.includes\(i\.key\) \? h\('span', \{ class: 'chip asked answered' \}, t\('changes\.reply\.askedUpdated'/)
+  assert.equal(en['panel.m.changes.editedOne'], 'You changed 1 item since sharing. Share again.')
+  assert.equal(en['panel.m.changes.reply.askedUpdated'], 'Client asked: {text} · Updated')
+  assert.ok(!('panel.m.changes.edited' in en), 'the count-less line is gone')
+  assert.match(fr, /if \(F\.cal && F\.cal\.project && !F\.calErr\[k\] && !F\.calChange\)/)
+  assert.match(fr, /t\('calChange'\)/)
+  assert.equal(en['panel.m.fr.calOn'], 'On the calendar: {project}')
+})
+
+// #2069 screening go D: an answer that changes the wording. The Modify box on an answer offers "Also change the wording"
+// (the cited clause's sentence, editable); the item is then compared, shared and applied as an edit. A framing call whose
+// plan started a document leaves the Matters list (it stays under Framing calls).
+test('answer → wording change (#2069 D): clause picker, wording sent, compared as an edit; framing call not listed twice', () => {
+  const m = read('web/matters.js'), en = load('en-US'), zh = load('zh-CN')
+  const i = m.indexOf('function clauseSentences'); let d = 0, j = m.indexOf('{', i)
+  for (let k = j; k < m.length; k++) { if (m[k] === '{') d++; if (m[k] === '}' && !--d) { j = k; break } }
+  const clauseSentences = new Function(m.slice(i, j + 1) + ';return clauseSentences')()
+  const md = '# Founder Stock Purchase Agreement\n\n## 2. Vesting\n\n(a) **Vesting.** The Shares vest monthly over four years.\n\n(d) **Double-Trigger Acceleration.** If the Founder is terminated without Cause within [● 12] months after a Change of Control, all Unvested Shares vest. **Change of Control** means:\n\n- a merger;\n\n## 5. Tax\n\nThe Founder files an 83(b) election within 30 days.'
+  const r = clauseSentences(md, '§2(d)')
+  assert.equal(r.list[r.first], 'If the Founder is terminated without Cause within [● 12] months after a Change of Control, all Unvested Shares vest.')
+  assert.ok(r.list.includes('The Shares vest monthly over four years.'), 'the other sentences of the section can be picked')
+  assert.ok(!r.list.some((x) => x.startsWith('- ')), 'list items are not clauses to pick')
+  assert.equal(clauseSentences(md, '§5').list[0], 'The Founder files an 83(b) election within 30 days.')
+  assert.equal(clauseSentences(md, '').list.length, 0, 'no section, no picker')
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value, \.\.\.\(w \? \{ wording: w \} : \{\}\) \}\)/)
+  assert.match(m, /const ownText = \(dd\) => \(dd\.wording \? dd\.wording\.new : dd\.text\)/)
+  assert.equal((m.match(/\[ownText\(dec\[k\]\), dec\[k\]\.title/g) || []).length, 2, 'proposalStep and changedSinceShare compare the shared edit')
+  assert.equal(en['panel.m.sugg.alsoWording'], 'Also change the wording')
+  assert.equal(zh['panel.m.sugg.alsoWording'], '同时修改条款文字')
+  assert.match(m, /filter\(\(m\) => !\(m\.consult && m\.consult\.kind === 'framing' && m\.consult\.framework && Object\.keys\(m\.consult\.framework\.started \|\| \{\}\)\.length\)\)/)
+  const css = read('web/panel.css')
+  assert.match(css, /\.flags \{[^}]*grid-template-columns: minmax\(0, 1fr\);/, 'a long one-line preview must not widen the detail pane')
+  assert.match(css, /\.flags li \{[^}]*grid-template-columns: minmax\(0, 1fr\);/)
+})
+
+test('#2069 screening: small changes read word-level; the primary leads into the review while items are untouched', () => {
+  const m = read('web/matters.js'), css = read('web/panel.css'), en = load('en-US'), zh = load('zh-CN')
+  // Word-level parts come from the AI Firm server (changeParts, the redline engine's rule); a rewrite has none.
+  assert.match(m, /const diff = \(parts, o, n\) => \(Array\.isArray\(parts\) \? h\('div', \{ class: 'diff inline' \}, parts\.map\(\(\[op, x\]\) => \(op < 0 \? h\('del', \{\}, x\) : op > 0 \? h\('ins', \{\}, x\) : x\)\)\)/)
+  assert.match(m, /dd && dd\.wording \? diff\(dd\.parts, dd\.wording\.old, dd\.wording\.new\)/)
+  assert.match(css, /\.diff\.inline \{ display: block; \}/)
+  // proposalStep, run for real: untouched items → 'review'; a change → 'share'; nothing pending → 'sign'.
+  const i = m.indexOf('function proposalStep'); let d = 0, j = m.indexOf('{', i)
+  for (let k = j; k < m.length; k++) { if (m[k] === '{') d++; if (m[k] === '}' && !--d) { j = k; break } }
+  const step = new Function('norm', 'ownText', m.slice(i, j + 1) + ';return proposalStep')((x) => String(x || '').replace(/\s+/g, ' ').trim(), (dd) => (dd.wording ? dd.wording.new : dd.text))
+  const items = { 'flag:f1': { action: 'answer' }, 'flag:f2': { action: 'keep' }, 'flag:f3': { action: 'edit' } }
+  const R = (decisions) => ({ deskReview: { status: 'ready', items, decisions }, proposal: null })
+  assert.equal(step(R({})), 'review', 'nothing handled yet: go to the items, not Mark reviewed')
+  assert.equal(step(R({ 'flag:f2': { state: 'accepted' } })), 'review', 'a kept item is handled, two are still open')
+  assert.equal(step(R({ 'flag:f1': { state: 'accepted' } })), 'share', 'once a change exists, share it')
+  assert.equal(step(R({ 'flag:f1': { state: 'rejected' }, 'flag:f2': { state: 'accepted' }, 'flag:f3': { state: 'rejected' } })), 'sign', 'nothing pending: Mark reviewed')
+  assert.equal(step({ deskReview: null, proposal: null }), 'sign', 'no head start: Mark reviewed as before')
+  assert.match(m, /review: 'action\.reviewItems'/)
+  assert.equal(en['panel.m.action.reviewItems'], 'Review {n} items')
+  assert.equal(zh['panel.m.action.reviewItems'], '审阅 {n} 项')
+})
+
+test('conflict checks carry the office jurisdiction, so a US matter cites ABA rules, not ACLA (dev-board#2032, #2069)', () => {
+  const m = read('web/matters.js')
+  assert.match(m, /const JURISDICTION = \{ sv: 'US', tw: 'TW', jp: 'JP', sg: 'SG' \}/)
+  assert.match(m, /const conflict = \{ title, clientName: client, [^\n]*jurisdiction: JURISDICTION\[S\.office\] \}/, 'Accept matter: precheck and intake both use the same params')
+  assert.match(m, /lf\('submitIntake', \{ \.\.\.conflict,/)
+  assert.match(m, /lf\('precheckConflict', \{ title: d\.template [^\n]*jurisdiction: JURISDICTION\[S\.office\] \}\)/, 'the standalone conflict check too')
 })

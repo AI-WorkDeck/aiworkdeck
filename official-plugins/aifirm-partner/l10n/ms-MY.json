@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Panggilan ini ada dalam kalendar anda.",
   "panel.m.fr.notifyNoCal": "Pilih kalendar untuk panggilan perangkaan dalam AI Firm.",
   "panel.m.action.share": "Kongsi perubahan dengan klien",
+  "panel.m.action.reviewItems": "Semak {n} perkara",
   "panel.m.action.shareAgain": "Kongsi semula",
   "panel.m.action.waiting": "Menunggu klien · {a}/{n} diluluskan",
   "panel.m.changes.shared": "Dikongsi dengan klien: {a} daripada {n} diluluskan.",
-  "panel.m.changes.edited": "Anda mengubahnya selepas dikongsi. Kongsi semula.",
   "panel.m.changes.applied": "Digunakan sebagai versi {n}; fail Word memaparkannya sebagai jejak perubahan.",
   "panel.m.changes.appliedNoText": "Digunakan; teks dokumen tidak berubah.",
   "panel.m.changes.reply.none": "Menunggu klien",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Perubahan dikongsi dengan klien",
   "panel.m.action.applySign": "Gunakan perubahan · Tandakan sudah disemak",
   "panel.m.sugg.modTitle": "Tajuk yang dilihat klien",
-  "panel.m.sugg.modWhy": "Sebab yang dilihat klien"
+  "panel.m.sugg.modWhy": "Sebab yang dilihat klien",
+  "panel.m.sugg.alsoWording": "Ubah juga perkataannya",
+  "panel.m.sugg.clause": "Klausa yang diubah",
+  "panel.m.sugg.newWording": "Perkataan baharu",
+  "panel.m.changes.editedOne": "Anda mengubah 1 item selepas dikongsi. Kongsi semula.",
+  "panel.m.changes.editedMany": "Anda mengubah {n} item selepas dikongsi. Kongsi semula.",
+  "panel.m.changes.reply.askedUpdated": "Klien meminta: {text} · Dikemas kini",
+  "panel.m.fr.calChange": "Tukar"
 }

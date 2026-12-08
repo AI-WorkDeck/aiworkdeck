@@ -195,10 +195,16 @@
       return h('div', { class: 'cal-on' }, h('span', { class: 'awd-badge awd-badge-success' }, '✓ ', name),
         h('button', { type: 'button', class: 'awd-btn awd-btn-xs', on: { click: () => awd.services.request('calendar', 'openProject', { projectId: rec.project }).catch((e) => D.fail(e)) } }, t('calOpen')))
     }
+    // A project is chosen (and nothing failed): one quiet line, the picker only behind Change (#2069 screening).
+    if (F.cal && F.cal.project && !F.calErr[k] && !F.calChange) {
+      const name = h('span', {}, '')
+      projects().then((ps) => { const p = ps.find((x) => String(x.id) === String(F.cal.project)); name.textContent = t('calOn', { project: p ? p.name : '' }) })
+      return h('div', { class: 'cal-on quiet muted' }, name, ' · ', h('button', { type: 'button', class: 'link-btn', on: { click: () => { F.calChange = true; renderDetail() } } }, t('calChange')))
+    }
     const sel = h('select', { class: 'awd-select' })
     const use = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', disabled: true, on: { click: async () => {
       use.disabled = true
-      F.cal.project = sel.value; await awd.storage.set('frCalendar', F.cal).catch(() => {})
+      F.cal.project = sel.value; F.calChange = false; await awd.storage.set('frCalendar', F.cal).catch(() => {})
       await syncCalendar(); renderDetail()
     } } }, t('calUse'))
     const box = h('div', { class: 'cal-pick' }, F.calErr[k] ? h('div', { class: 'awd-notice awd-notice-warning' }, t('calFailed', { reason: F.calErr[k] })) : h('p', { class: 'muted' }, t('calNone')),

@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Het staat in uw agenda.",
   "panel.m.fr.notifyNoCal": "Kies in AI Firm een agenda voor kadergesprekken.",
   "panel.m.action.share": "Wijzigingen delen met cliënt",
+  "panel.m.action.reviewItems": "{n} punten beoordelen",
   "panel.m.action.shareAgain": "Opnieuw delen",
   "panel.m.action.waiting": "Wacht op cliënt · {a}/{n} goedgekeurd",
   "panel.m.changes.shared": "Gedeeld met de cliënt: {a} van {n} goedgekeurd.",
-  "panel.m.changes.edited": "U hebt deze na het delen aangepast. Deel ze opnieuw.",
   "panel.m.changes.applied": "Toegepast als versie {n}; het Word-bestand toont ze als bijgehouden wijzigingen.",
   "panel.m.changes.appliedNoText": "Toegepast; de documenttekst is niet veranderd.",
   "panel.m.changes.reply.none": "Wacht op de cliënt",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Wijzigingen gedeeld met de cliënt",
   "panel.m.action.applySign": "Wijzigingen toepassen · Markeren als beoordeeld",
   "panel.m.sugg.modTitle": "Titel voor de cliënt",
-  "panel.m.sugg.modWhy": "Reden voor de cliënt"
+  "panel.m.sugg.modWhy": "Reden voor de cliënt",
+  "panel.m.sugg.alsoWording": "Ook de formulering wijzigen",
+  "panel.m.sugg.clause": "Te wijzigen bepaling",
+  "panel.m.sugg.newWording": "Nieuwe formulering",
+  "panel.m.changes.editedOne": "U hebt 1 punt aangepast na het delen. Deel opnieuw.",
+  "panel.m.changes.editedMany": "U hebt {n} punten aangepast na het delen. Deel opnieuw.",
+  "panel.m.changes.reply.askedUpdated": "Cliënt vroeg: {text} · Bijgewerkt",
+  "panel.m.fr.calChange": "Wijzigen"
 }

@@ -102,8 +102,8 @@ li.attention::marker { color: var(--awd-danger, #B23B2B); }
 .terms { border-collapse: collapse; width: 100%; font-size: 12px; }
 .terms th, .terms td { text-align: start; vertical-align: top; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--awd-border-subtle, #ECEAE3); }
 .terms th { color: var(--awd-text-2, #6B675C); font-weight: 600; }
-.flags { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.flags li { display: grid; gap: 2px; line-height: 1.45; }
+.flags { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.flags li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; line-height: 1.45; }
 .flags .opts { color: var(--awd-text-2, #6B675C); font-size: 12px; }
 
 /* AI WorkDeck's own records of an accepted matter; conflict levels. */
@@ -331,6 +331,7 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .diff { display: grid; gap: 4px; line-height: 1.5; }
 .diff del { color: var(--awd-text-3, #8E897C); text-decoration-color: var(--awd-danger, #B4432F); }
 .diff ins { text-decoration: underline; text-decoration-color: var(--awd-accent, #2F5D50); text-underline-offset: 2px; }
+.diff.inline { display: block; }
 .ans { margin: 0; line-height: 1.5; }
 .ai-summary > .awd-btn { justify-self: start; width: auto; }
 .sugg[data-state="rejected"] .diff, .sugg[data-state="rejected"] .ans, .sugg[data-state="rejected"] .why { opacity: .55; }
@@ -374,3 +375,12 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .changes-agree .chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--awd-border-subtle, #ECEAE3); color: var(--awd-text-3, #8E897C); }
 .changes-agree .chip.accepted { color: var(--awd-accent-text, #2F5D50); background: var(--awd-accent-wash, #EAF2EF); border-color: transparent; }
 .changes-agree .chip.asked { color: var(--awd-text-2, #5C584F); font-weight: 500; font-style: italic; white-space: normal; }
+/* #2069 screening polish: a chosen framing-call calendar reads as one quiet line; a change the client asked about and the
+   lawyer then updated reads as answered. */
+.framing .cal-on.quiet { display: flex; align-items: center; gap: 4px; font-size: 12.5px; }
+.framing .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--awd-accent-text, #2F5D50); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.changes-agree .chip.asked.answered { font-style: normal; color: var(--awd-text-2, #5C584F); }
+/* #2069: an answer that also changes the wording: the switch, then the clause and its new words. */
+.sugg .modify .also-wording { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--awd-text-2, #6B675C); }
+.sugg .modify .wording { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--awd-border, #e5e1d8); }
+.sugg .modify .wording select { width: 100%; text-overflow: ellipsis; }

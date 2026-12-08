@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "เพิ่มลงในปฏิทินของคุณแล้ว",
   "panel.m.fr.notifyNoCal": "โปรดเลือกปฏิทินสำหรับการโทรกำหนดกรอบใน AI Firm",
   "panel.m.action.share": "แชร์การเปลี่ยนแปลงกับลูกค้า",
+  "panel.m.action.reviewItems": "ตรวจทาน {n} รายการ",
   "panel.m.action.shareAgain": "แชร์อีกครั้ง",
   "panel.m.action.waiting": "รอลูกค้า · อนุมัติแล้ว {a}/{n}",
   "panel.m.changes.shared": "แชร์กับลูกค้าแล้ว: อนุมัติ {a} จาก {n} รายการ",
-  "panel.m.changes.edited": "คุณแก้ไขหลังจากแชร์แล้ว โปรดแชร์อีกครั้ง",
   "panel.m.changes.applied": "ใช้เป็นฉบับที่ {n} แล้ว ไฟล์ Word แสดงเป็นการติดตามการเปลี่ยนแปลง",
   "panel.m.changes.appliedNoText": "ใช้แล้ว เนื้อหาเอกสารไม่เปลี่ยน",
   "panel.m.changes.reply.none": "รอลูกค้า",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "แชร์การเปลี่ยนแปลงกับลูกค้าแล้ว",
   "panel.m.action.applySign": "นำการเปลี่ยนแปลงไปใช้ · ทำเครื่องหมายว่าตรวจทานแล้ว",
   "panel.m.sugg.modTitle": "หัวข้อที่ลูกค้าเห็น",
-  "panel.m.sugg.modWhy": "เหตุผลที่ลูกค้าเห็น"
+  "panel.m.sugg.modWhy": "เหตุผลที่ลูกค้าเห็น",
+  "panel.m.sugg.alsoWording": "แก้ไขถ้อยคำด้วย",
+  "panel.m.sugg.clause": "ข้อที่จะแก้ไข",
+  "panel.m.sugg.newWording": "ถ้อยคำใหม่",
+  "panel.m.changes.editedOne": "คุณแก้ไข 1 รายการหลังจากแชร์ โปรดแชร์อีกครั้ง",
+  "panel.m.changes.editedMany": "คุณแก้ไข {n} รายการหลังจากแชร์ โปรดแชร์อีกครั้ง",
+  "panel.m.changes.reply.askedUpdated": "ลูกค้าขอ: {text} · อัปเดตแล้ว",
+  "panel.m.fr.calChange": "เปลี่ยน"
 }

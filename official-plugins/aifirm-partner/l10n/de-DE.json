@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Es steht in Ihrem Kalender.",
   "panel.m.fr.notifyNoCal": "Wählen Sie in AI Firm einen Kalender für Rahmengespräche aus.",
   "panel.m.action.share": "Änderungen mit dem Mandanten teilen",
+  "panel.m.action.reviewItems": "{n} Punkte prüfen",
   "panel.m.action.shareAgain": "Änderungen erneut teilen",
   "panel.m.action.waiting": "Wartet auf Mandant · {a}/{n} freigegeben",
   "panel.m.changes.shared": "Mit dem Mandanten geteilt: {a} von {n} freigegeben.",
-  "panel.m.changes.edited": "Sie haben diese nach dem Teilen geändert. Bitte erneut teilen.",
   "panel.m.changes.applied": "Als Version {n} übernommen; die Word-Datei zeigt sie als nachverfolgte Änderungen.",
   "panel.m.changes.appliedNoText": "Übernommen; der Dokumenttext hat sich nicht geändert.",
   "panel.m.changes.reply.none": "Wartet auf den Mandanten",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Änderungen mit dem Mandanten geteilt",
   "panel.m.action.applySign": "Änderungen übernehmen · Als geprüft markieren",
   "panel.m.sugg.modTitle": "Titel für den Mandanten",
-  "panel.m.sugg.modWhy": "Begründung für den Mandanten"
+  "panel.m.sugg.modWhy": "Begründung für den Mandanten",
+  "panel.m.sugg.alsoWording": "Auch den Wortlaut ändern",
+  "panel.m.sugg.clause": "Zu ändernde Klausel",
+  "panel.m.sugg.newWording": "Neuer Wortlaut",
+  "panel.m.changes.editedOne": "Sie haben 1 Punkt nach dem Teilen geändert. Bitte erneut teilen.",
+  "panel.m.changes.editedMany": "Sie haben {n} Punkte nach dem Teilen geändert. Bitte erneut teilen.",
+  "panel.m.changes.reply.askedUpdated": "Mandant bat: {text} · Aktualisiert",
+  "panel.m.fr.calChange": "Ändern"
 }

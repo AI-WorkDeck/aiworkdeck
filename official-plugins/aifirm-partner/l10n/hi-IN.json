@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "यह आपके कैलेंडर में जोड़ दी गई है।",
   "panel.m.fr.notifyNoCal": "AI Firm में फ्रेमिंग कॉल के लिए एक कैलेंडर चुनें।",
   "panel.m.action.share": "क्लाइंट के साथ बदलाव साझा करें",
+  "panel.m.action.reviewItems": "{n} बिंदुओं की समीक्षा करें",
   "panel.m.action.shareAgain": "फिर से साझा करें",
   "panel.m.action.waiting": "क्लाइंट की प्रतीक्षा · {a}/{n} स्वीकृत",
   "panel.m.changes.shared": "क्लाइंट के साथ साझा: {n} में से {a} स्वीकृत।",
-  "panel.m.changes.edited": "साझा करने के बाद आपने इन्हें बदला है। फिर से साझा करें।",
   "panel.m.changes.applied": "संस्करण {n} के रूप में लागू; Word फ़ाइल इन्हें ट्रैक किए गए बदलावों के रूप में दिखाती है।",
   "panel.m.changes.appliedNoText": "लागू किया; दस्तावेज़ का पाठ नहीं बदला।",
   "panel.m.changes.reply.none": "क्लाइंट की प्रतीक्षा",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "क्लाइंट के साथ बदलाव साझा किए गए",
   "panel.m.action.applySign": "बदलाव लागू करें · समीक्षित चिह्नित करें",
   "panel.m.sugg.modTitle": "क्लाइंट को दिखने वाला शीर्षक",
-  "panel.m.sugg.modWhy": "क्लाइंट को दिखने वाला कारण"
+  "panel.m.sugg.modWhy": "क्लाइंट को दिखने वाला कारण",
+  "panel.m.sugg.alsoWording": "शब्दावली भी बदलें",
+  "panel.m.sugg.clause": "बदलने वाला खंड",
+  "panel.m.sugg.newWording": "नई शब्दावली",
+  "panel.m.changes.editedOne": "साझा करने के बाद आपने 1 आइटम बदला। फिर से साझा करें।",
+  "panel.m.changes.editedMany": "साझा करने के बाद आपने {n} आइटम बदले। फिर से साझा करें।",
+  "panel.m.changes.reply.askedUpdated": "क्लाइंट का अनुरोध: {text} · अपडेट किया गया",
+  "panel.m.fr.calChange": "बदलें"
 }

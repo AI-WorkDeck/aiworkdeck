@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Ela está no seu calendário.",
   "panel.m.fr.notifyNoCal": "Escolha um calendário para as chamadas de enquadramento no AI Firm.",
   "panel.m.action.share": "Compartilhar alterações com o cliente",
+  "panel.m.action.reviewItems": "Revisar {n} itens",
   "panel.m.action.shareAgain": "Compartilhar novamente",
   "panel.m.action.waiting": "Aguardando o cliente · {a}/{n} aprovadas",
   "panel.m.changes.shared": "Compartilhado com o cliente: {a} de {n} aprovadas.",
-  "panel.m.changes.edited": "Você alterou depois de compartilhar. Compartilhe novamente.",
   "panel.m.changes.applied": "Aplicadas na versão {n}; o arquivo Word as mostra como alterações controladas.",
   "panel.m.changes.appliedNoText": "Aplicadas; o texto do documento não mudou.",
   "panel.m.changes.reply.none": "Aguardando o cliente",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Alterações compartilhadas com o cliente",
   "panel.m.action.applySign": "Aplicar alterações · Marcar como revisado",
   "panel.m.sugg.modTitle": "Título que o cliente vê",
-  "panel.m.sugg.modWhy": "Motivo que o cliente vê"
+  "panel.m.sugg.modWhy": "Motivo que o cliente vê",
+  "panel.m.sugg.alsoWording": "Alterar também a redação",
+  "panel.m.sugg.clause": "Cláusula a alterar",
+  "panel.m.sugg.newWording": "Nova redação",
+  "panel.m.changes.editedOne": "Você alterou 1 item depois de compartilhar. Compartilhe novamente.",
+  "panel.m.changes.editedMany": "Você alterou {n} itens depois de compartilhar. Compartilhe novamente.",
+  "panel.m.changes.reply.askedUpdated": "O cliente pediu: {text} · Atualizado",
+  "panel.m.fr.calChange": "Alterar"
 }

@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Takviminize eklendi.",
   "panel.m.fr.notifyNoCal": "AI Firm'de çerçeve görüşmeleri için bir takvim seçin.",
   "panel.m.action.share": "Değişiklikleri müvekkille paylaş",
+  "panel.m.action.reviewItems": "{n} maddeyi incele",
   "panel.m.action.shareAgain": "Yeniden paylaş",
   "panel.m.action.waiting": "Müvekkil bekleniyor · {a}/{n} onaylandı",
   "panel.m.changes.shared": "Müvekkille paylaşıldı: {n} değişiklikten {a} tanesi onaylandı.",
-  "panel.m.changes.edited": "Paylaştıktan sonra bunları değiştirdiniz. Yeniden paylaşın.",
   "panel.m.changes.applied": "Sürüm {n} olarak uygulandı; Word dosyası bunları izlenen değişiklik olarak gösterir.",
   "panel.m.changes.appliedNoText": "Uygulandı; belge metni değişmedi.",
   "panel.m.changes.reply.none": "Müvekkil bekleniyor",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Değişiklikler müvekkille paylaşıldı",
   "panel.m.action.applySign": "Değişiklikleri uygula · İncelendi olarak işaretle",
   "panel.m.sugg.modTitle": "Müvekkilin gördüğü başlık",
-  "panel.m.sugg.modWhy": "Müvekkilin gördüğü gerekçe"
+  "panel.m.sugg.modWhy": "Müvekkilin gördüğü gerekçe",
+  "panel.m.sugg.alsoWording": "İfadeyi de değiştir",
+  "panel.m.sugg.clause": "Değiştirilecek madde",
+  "panel.m.sugg.newWording": "Yeni ifade",
+  "panel.m.changes.editedOne": "Paylaştıktan sonra 1 maddeyi değiştirdiniz. Yeniden paylaşın.",
+  "panel.m.changes.editedMany": "Paylaştıktan sonra {n} maddeyi değiştirdiniz. Yeniden paylaşın.",
+  "panel.m.changes.reply.askedUpdated": "Müvekkilin isteği: {text} · Güncellendi",
+  "panel.m.fr.calChange": "Değiştir"
 }

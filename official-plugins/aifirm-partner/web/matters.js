@@ -465,7 +465,9 @@
         throw e
       }
       S.mp = mpRes || { openLeads: [], myBids: [], mySelectedCount: 0, profileComplete: false, profile: null, maxBids: 3 }
-      S.list = (matRes && matRes.matters) || []
+      // A framing call whose plan has started a document lives under Framing calls only; the document matter stands for the
+      // client in the Matters list (screening #2069: Priya was listed twice).
+      S.list = ((matRes && matRes.matters) || []).filter((m) => !(m.consult && m.consult.kind === 'framing' && m.consult.framework && Object.keys(m.consult.framework.started || {}).length))
       S.counts = (matRes && matRes.counts) || {}
       S.intakeUrl = (matRes && matRes.intakeUrl) || ''
       // Firm desk (the server says desk: 'firm', e.g. a firm's own AI Firm, #2069): the firm's matters only, no lead
@@ -627,9 +629,12 @@
     const P = d.proposal && d.proposal.items ? d.proposal : null
     const step = closed || !latest ? '' : proposalStep(d)
     const approvedN = P ? P.items.filter((i) => i.reply && i.reply.state === 'approved').length : 0
+    // While AI suggestions are untouched the next step is the review itself, not Mark reviewed (#2069 screening).
+    const openN = step === 'review' ? Object.keys(d.deskReview.items).filter((k) => !(d.deskReview.decisions || {})[k]).length : 0
     const stepBtn = accept || saveVer || !step || step === 'sign' ? null
       : step === 'wait' ? btn(t('action.waiting', { a: approvedN, n: P.items.length }), null, { primary: true, disabled: true })
-        : btn(t({ share: 'action.share', reshare: 'action.shareAgain', apply: 'action.applySign' }[step]), step === 'apply' ? applyAndSign : shareChanges, { primary: true })
+        : btn(t({ review: 'action.reviewItems', share: 'action.share', reshare: 'action.shareAgain', apply: 'action.applySign' }[step], { n: openN }),
+          step === 'apply' ? applyAndSign : step === 'review' ? firstOpenItem : shareChanges, { primary: true })
     const sign = btn(t('action.signoff'), signOff, { primary: !accept && !saveVer && !stepBtn && d.status !== 'review', disabled: closed || !latest })
     const docBtns = [
       editor ? btn(t('action.editInAwd'), editInAwd, { disabled: closed || !latest }) : btn(t('action.edit'), () => editText(latest), { disabled: closed || !latest }),
@@ -694,7 +699,12 @@
     const titleOf = (s, dd) => (dd && dd.state === 'modified' && dd.title) || said(s.title)
     const whyOf = (s, dd) => (dd && dd.state === 'modified' && dd.why) || said(s.why)
     const keyOf = (kind, text) => (ready ? Object.keys(R.items).find((k) => R.items[k].kind === kind && R.items[k].subject === text) : '') || ''
-    const change = (s, dd) => s.action === 'edit' ? h('div', { class: 'diff' }, h('del', {}, s.old), h('ins', {}, (dd && dd.text) || s.new))
+    // A small change reads word-level inside its sentence (AI Firm changeParts, the redline engine's rule); a rewrite has
+    // no parts and stays struck and retyped (#2069 screening).
+    const diff = (parts, o, n) => (Array.isArray(parts) ? h('div', { class: 'diff inline' }, parts.map(([op, x]) => (op < 0 ? h('del', {}, x) : op > 0 ? h('ins', {}, x) : x)))
+      : h('div', { class: 'diff' }, h('del', {}, o), h('ins', {}, n)))
+    const change = (s, dd) => dd && dd.wording ? diff(dd.parts, dd.wording.old, dd.wording.new)
+      : s.action === 'edit' ? (dd && dd.text ? diff(dd.parts, s.old, dd.text) : diff(s.parts, s.old, s.new))
       : s.action === 'answer' ? h('p', { class: 'ans' }, (dd && dd.text) || said(s.answer) || s.new || '') : h('p', { class: 'muted' }, said(s.why) || t('sugg.keepNote'))
     const preview = (s, dd) => {
       const shown = s.action === 'edit' ? s.new : said(s.answer) || s.new || ''
@@ -707,8 +717,25 @@
       const area = h('textarea', { class: 'awd-input', rows: 3, 'aria-label': t('sugg.modify') }); area.value = (dd && dd.text) || (s.action === 'answer' ? said(s.answer) : s.new) || ''
       const title = h('input', { class: 'awd-input', maxlength: 300, value: titleOf(s, dd) })
       const why = h('textarea', { class: 'awd-input', rows: 2, maxlength: 300 }); why.value = whyOf(s, dd)
-      return h('div', { class: 'modify' }, area, field(t('sugg.modTitle'), title), field(t('sugg.modWhy'), why), h('div', { class: 'row' },
-        btn(t('sugg.save'), () => decide(key, 'modify', area.value, { title: title.value, why: why.value }), { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
+      // An answer that changes the wording (#2069): pick the clause sentence (the cited section's first one by default) and
+      // rewrite it; the client then sees, and the lawyer applies, a tracked change. The server refuses words not in the draft.
+      let wording = null
+      if (s.action === 'answer' && latest && latest.markdown) {
+        const opts = clauseSentences(latest.markdown, s.section)
+        if (opts.list.length) {
+          const pickIn = h('select', { class: 'awd-input', 'aria-label': t('sugg.clause') }, opts.list.map((x, i) => h('option', { value: String(i) }, x.length > 110 ? x.slice(0, 110) + '…' : x)))
+          const was = dd && dd.wording ? opts.list.indexOf(dd.wording.old) : -1
+          pickIn.value = String(was >= 0 ? was : opts.first)
+          const newIn = h('textarea', { class: 'awd-input', rows: 4, 'aria-label': t('sugg.newWording') }); newIn.value = dd && dd.wording ? dd.wording.new : opts.list[Number(pickIn.value)]
+          pickIn.addEventListener('change', () => { newIn.value = opts.list[Number(pickIn.value)] })
+          const on = h('input', { type: 'checkbox' }); on.checked = Boolean(dd && dd.wording)
+          const box = h('div', { class: 'wording', hidden: !on.checked }, field(t('sugg.clause'), pickIn), field(t('sugg.newWording'), newIn))
+          on.addEventListener('change', () => { box.hidden = !on.checked })
+          wording = { el: [h('label', { class: 'check also-wording' }, on, t('sugg.alsoWording')), box], get: () => (on.checked ? { old: opts.list[Number(pickIn.value)], new: newIn.value } : null) }
+        }
+      }
+      return h('div', { class: 'modify' }, area, ...(wording ? wording.el : []), field(t('sugg.modTitle'), title), field(t('sugg.modWhy'), why), h('div', { class: 'row' },
+        btn(t('sugg.save'), () => { const w = wording && wording.get(); decide(key, 'modify', area.value, { title: title.value, why: why.value, ...(w ? { wording: w } : {}) }) }, { primary: true }), btn(t('sugg.cancel'), () => { S.modKey = null; renderDetail() })))
     }
     const sugg = (key) => {
       const s = ready && key && R.items[key]
@@ -738,11 +765,13 @@
     const short = (x) => (x.length > 140 ? x.slice(0, 140) + '…' : x)
     const replyChip = (i) => !i.reply ? h('span', { class: 'chip waiting' }, t('changes.reply.none'))
       : i.reply.state === 'approved' ? h('span', { class: 'chip accepted' }, '✓ ' + t('changes.reply.approved'))
-        : h('span', { class: 'chip asked' }, t('changes.reply.ask', { text: i.reply.text || '' }))
+        : edited.includes(i.key) ? h('span', { class: 'chip asked answered' }, t('changes.reply.askedUpdated', { text: i.reply.text || '' }))
+          : h('span', { class: 'chip asked' }, t('changes.reply.ask', { text: i.reply.text || '' }))
+    const edited = changedSinceShare(d)
     const replyOf = (k) => (P && P.status === 'shared' && P.items.find((i) => i.key === k)) || null
     const changesEl = ready ? h('section', { class: 'section changes-agree', 'data-step': step || 'none' }, h('span', { class: 'section-title' }, t('changes.title', { n: agreed.length })),
       P && P.status === 'applied' ? h('p', { class: 'muted' }, P.applied && P.applied.n ? t('changes.applied', { n: P.applied.n }) : t('changes.appliedNoText'))
-        : P ? h('p', { class: 'muted' }, step === 'reshare' ? t('changes.edited') : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
+        : P ? h('p', { class: 'muted' }, step === 'reshare' ? (edited.length === 1 ? t('changes.editedOne') : t('changes.editedMany', { n: edited.length })) : t('changes.shared', { a: approvedN, n: P.items.length })) : null,
       agreed.length ? h('ol', {}, agreed.map((k) => h('li', {}, h('div', { class: 'subj' }, titleOf(R.items[k], dec[k]) || (R.items[k].section ? R.items[k].section + ' · ' : '') + short(R.items[k].subject),
         replyOf(k) ? replyChip(replyOf(k)) : null), change(R.items[k], dec[k]))))
         : h('p', { class: 'muted' }, t('changes.empty'))) : null
@@ -809,8 +838,34 @@
   }
 
   // #2069 B5: where the changes to agree stand. 'share' (decided, not shared yet), 'wait' (shared, not every change
-  // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'sign' (nothing to agree, or applied).
+  // approved), 'reshare' (decisions changed since sharing), 'apply' (all approved), 'review' (no change yet, suggestions
+  // untouched), 'sign' (nothing pending, or applied).
   const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim()
+  // A modification's own words as the server shares them: an answer turned into a wording change is an edit (its new words).
+  const ownText = (dd) => (dd.wording ? dd.wording.new : dd.text)
+  // The sentences of the section an item cites ("§2(d)" → section 2, paragraph (d)), to pick the clause to rewrite; the
+  // paragraph's own sentences first. Bold labels ("(d) **Double-Trigger Acceleration.**") are not part of a sentence.
+  function clauseSentences(md, section) {
+    const m = /§\s*(\d+)(?:\s*\(([a-z0-9]+)\))?/i.exec(section || '')
+    const blocks = String(md).split(/\n(?=#{1,3}\s)/)
+    const sec = m ? blocks.find((b) => new RegExp('^#{1,3}\\s+(?:Section\\s+)?' + m[1] + '[.\\s]').test(b)) : null
+    const paras = (sec || '').split(/\n\s*\n/).slice(1).map((p) => p.trim()).filter((p) => p && !/^[-*]\s/.test(p))
+    const split = (p) => p.replace(/^\(([a-z0-9]+)\)\s*(\*\*[^*]+\*\*\s*)?/i, '').split(/(?<=[.;:])\s+(?=[A-Z(\[*"])/).map((x) => x.trim()).filter((x) => x.length > 12)
+    const sub = m && m[2] ? paras.findIndex((p) => p.startsWith('(' + m[2] + ')')) : 0
+    const list = [], first = []
+    paras.forEach((p, i) => { const xs = split(p); if (i === Math.max(sub, 0)) first.push(list.length); list.push(...xs) })
+    return { list, first: first.length ? first[0] : 0 }
+  }
+  // The keys whose shared form differs from the desk's current decision (added, removed or reworded since sharing).
+  function changedSinceShare(d) {
+    const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null, P = d.proposal && d.proposal.items ? d.proposal : null
+    if (!R || !P || P.status !== 'shared') return []
+    const dec = R.decisions || {}, en = (o) => (o && (o.en || o.zh)) || ''
+    const now = {}, was = {}
+    for (const k of Object.keys(R.items).filter((x) => dec[x] && dec[x].state !== 'rejected' && R.items[x].action !== 'keep')) now[k] = dec[k].state === 'modified' ? [ownText(dec[k]), dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : ''
+    for (const i of P.items) was[i.key] = i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : ''
+    return [...new Set([...Object.keys(now), ...Object.keys(was)])].filter((k) => now[k] !== was[k])
+  }
   function proposalStep(d) {
     const R = d.deskReview && d.deskReview.status === 'ready' ? d.deskReview : null
     const P = d.proposal && d.proposal.items ? d.proposal : null
@@ -818,13 +873,20 @@
     const dec = (R && R.decisions) || {}
     // Same rule as the server (AI Firm src/proposal.js shareable): edits and answers; "keep" changes nothing.
     const keys = R ? Object.keys(R.items).filter((k) => dec[k] && dec[k].state !== 'rejected' && R.items[k].action !== 'keep') : []
-    if (!keys.length) return 'sign'
+    // No change yet: review the untouched suggestions first; Mark reviewed only when nothing is pending.
+    if (!keys.length) return R && Object.keys(R.items).some((k) => !dec[k]) ? 'review' : 'sign'
     if (!P) return 'share'
     const en = (o) => (o && (o.en || o.zh)) || ''
-    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [dec[k].text, dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
+    const now = keys.map((k) => k + '=' + (dec[k].state === 'modified' ? [ownText(dec[k]), dec[k].title || en(R.items[k].title), dec[k].why || en(R.items[k].why)].map(norm).join('/') : '')).sort().join('|')
     const shared = P.items.map((i) => i.key + '=' + (i.modified ? [i.action === 'edit' ? i.new : en(i.answer), en(i.title), en(i.why)].map(norm).join('/') : '')).sort().join('|')
     if (now !== shared) return 'reshare'
     return P.items.every((i) => i.reply && i.reply.state === 'approved') ? 'apply' : 'wait'
+  }
+  // "Review n items": open the first untouched suggestion and bring it into view.
+  function firstOpenItem() {
+    const R = S.detail.deskReview, dec = R.decisions || {}
+    const el = [...document.querySelectorAll('#m-detail details.sugg[data-key]')].find((x) => R.items[x.dataset.key] && !dec[x.dataset.key])
+    if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
   }
   async function shareChanges() {
     try {
@@ -923,6 +985,9 @@
   const linkKey = () => S.office + ':' + S.selected
   const linkOf = () => (S.links || {})[linkKey()]
   async function saveLink(v) { S.links = { ...(S.links || {}), [linkKey()]: { ...(linkOf() || {}), ...v } }; await awd.storage.set('links', S.links).catch(() => {}) }
+  // The office's jurisdiction for AI WorkDeck's conflict check (#2010): US → ABA Model Rules; other codes → neutral wording.
+  // Plain US for Silicon Valley: a desk lawyer may be admitted in another state (dev-board#2032).
+  const JURISDICTION = { sv: 'US', tw: 'TW', jp: 'JP', sg: 'SG' }
   const lf = async (action, params) => { const r = await awd.lawfirm.request(action, params); return r && r.data !== undefined ? r.data : r }
   function partiesOf(d) {
     const r = d.request || {}
@@ -939,7 +1004,7 @@
     const title = [doc, client].filter(Boolean).join(' · ')
     const p = await profile()
     const lead = h('input', { class: 'awd-input', value: E.pick(d.lawyerNames) || p.name || '' }) // the lawyer the client chose first
-    const conflict = { title, clientName: client, counterpartyName: others[0] || undefined, relatedParties: others.map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })), practiceArea: d.area || undefined }
+    const conflict = { title, clientName: client, counterpartyName: others[0] || undefined, relatedParties: others.map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })), practiceArea: d.area || undefined, jurisdiction: JURISDICTION[S.office] }
     let check
     try { check = await lf('precheckConflict', conflict) } catch (e) { return fail(e) }
     const level = String(check.riskLevel || check.conflictLevel || 'GREEN').toUpperCase()
@@ -992,7 +1057,7 @@
     const names = [client, others].filter(Boolean).join('; ')
     let body
     try {
-      const data = await lf('precheckConflict', { title: d.template ? E.pick(d.template) : 'Matter', clientName: client || undefined, counterpartyName: others.split('; ')[0] || undefined, relatedParties: others ? others.split('; ').map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })) : [] })
+      const data = await lf('precheckConflict', { title: d.template ? E.pick(d.template) : 'Matter', clientName: client || undefined, counterpartyName: others.split('; ')[0] || undefined, relatedParties: others ? others.split('; ').map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })) : [], jurisdiction: JURISDICTION[S.office] })
       const hits = Array.isArray(data) ? data : data && (data.hits || data.conflicts || data.matches || Object.values(data).find((v) => Array.isArray(v) && v.length))
       body = hits && hits.length
         ? [h('div', { class: 'awd-notice awd-notice-warning' }, t('conflict.hits')), h('ul', {}, hits.slice(0, 20).map((x) => h('li', {}, typeof x === 'string' ? x : [x.name, x.clientName, x.matterTitle, x.title, x.role, x.reason].filter(Boolean).join(' · ') || JSON.stringify(x))))]

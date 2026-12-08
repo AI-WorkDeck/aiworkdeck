@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Έχει προστεθεί στο ημερολόγιό σας.",
   "panel.m.fr.notifyNoCal": "Επιλέξτε ένα ημερολόγιο για τις κλήσεις πλαισίωσης στο AI Firm.",
   "panel.m.action.share": "Κοινοποίηση αλλαγών στον πελάτη",
+  "panel.m.action.reviewItems": "Έλεγχος {n} σημείων",
   "panel.m.action.shareAgain": "Νέα κοινοποίηση",
   "panel.m.action.waiting": "Αναμονή πελάτη · {a}/{n} εγκρίθηκαν",
   "panel.m.changes.shared": "Κοινοποιήθηκε στον πελάτη: εγκρίθηκαν {a} από {n}.",
-  "panel.m.changes.edited": "Τις αλλάξατε μετά την κοινοποίηση. Κοινοποιήστε ξανά.",
   "panel.m.changes.applied": "Εφαρμόστηκαν ως έκδοση {n}· το αρχείο Word τις δείχνει ως παρακολούθηση αλλαγών.",
   "panel.m.changes.appliedNoText": "Εφαρμόστηκαν· το κείμενο του εγγράφου δεν άλλαξε.",
   "panel.m.changes.reply.none": "Αναμονή πελάτη",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Οι αλλαγές κοινοποιήθηκαν στον πελάτη",
   "panel.m.action.applySign": "Εφαρμογή αλλαγών · Σήμανση ως ελεγμένο",
   "panel.m.sugg.modTitle": "Τίτλος για τον πελάτη",
-  "panel.m.sugg.modWhy": "Αιτιολογία για τον πελάτη"
+  "panel.m.sugg.modWhy": "Αιτιολογία για τον πελάτη",
+  "panel.m.sugg.alsoWording": "Αλλαγή και της διατύπωσης",
+  "panel.m.sugg.clause": "Όρος προς αλλαγή",
+  "panel.m.sugg.newWording": "Νέα διατύπωση",
+  "panel.m.changes.editedOne": "Αλλάξατε 1 στοιχείο μετά την κοινοποίηση. Κοινοποιήστε ξανά.",
+  "panel.m.changes.editedMany": "Αλλάξατε {n} στοιχεία μετά την κοινοποίηση. Κοινοποιήστε ξανά.",
+  "panel.m.changes.reply.askedUpdated": "Ο πελάτης ζήτησε: {text} · Ενημερώθηκε",
+  "panel.m.fr.calChange": "Αλλαγή"
 }

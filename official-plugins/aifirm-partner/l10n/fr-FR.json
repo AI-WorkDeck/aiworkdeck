@@ -479,10 +479,10 @@
   "panel.m.fr.notifyCal": "Il figure dans votre calendrier.",
   "panel.m.fr.notifyNoCal": "Choisissez un calendrier pour les appels de cadrage dans AI Firm.",
   "panel.m.action.share": "Partager les modifications avec le client",
+  "panel.m.action.reviewItems": "Examiner {n} points",
   "panel.m.action.shareAgain": "Partager à nouveau",
   "panel.m.action.waiting": "En attente du client · {a}/{n} approuvées",
   "panel.m.changes.shared": "Partagé avec le client : {a} sur {n} approuvées.",
-  "panel.m.changes.edited": "Vous les avez modifiées depuis le partage. Partagez-les à nouveau.",
   "panel.m.changes.applied": "Appliquées dans la version {n} ; le fichier Word les affiche en modifications suivies.",
   "panel.m.changes.appliedNoText": "Appliquées ; le texte du document n'a pas changé.",
   "panel.m.changes.reply.none": "En attente du client",
@@ -495,5 +495,12 @@
   "panel.m.event.proposal": "Modifications partagées avec le client",
   "panel.m.action.applySign": "Appliquer les modifications · Marquer comme relu",
   "panel.m.sugg.modTitle": "Titre affiché au client",
-  "panel.m.sugg.modWhy": "Motif affiché au client"
+  "panel.m.sugg.modWhy": "Motif affiché au client",
+  "panel.m.sugg.alsoWording": "Modifier aussi la rédaction",
+  "panel.m.sugg.clause": "Clause à modifier",
+  "panel.m.sugg.newWording": "Nouvelle rédaction",
+  "panel.m.changes.editedOne": "Vous avez modifié 1 élément depuis le partage. Partagez à nouveau.",
+  "panel.m.changes.editedMany": "Vous avez modifié {n} éléments depuis le partage. Partagez à nouveau.",
+  "panel.m.changes.reply.askedUpdated": "Le client a demandé : {text} · Mis à jour",
+  "panel.m.fr.calChange": "Modifier"
 }
