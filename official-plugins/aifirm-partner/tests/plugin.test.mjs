@@ -240,4 +240,6 @@ test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed
   assert.match(fr, /F\.selected = F\.list\[0\]\.id/)
   assert.doesNotMatch(fr, /class: 'doc' \}/)
   assert.match(css, /\.framing \.fr-doc/)
+  // A framing call in the Matters list reads its topic (a booked call has no note), never an empty card.
+  assert.match(m, /\(m\.consult && \(m\.consult\.note \|\| m\.consult\.topic\)\)/)
 })

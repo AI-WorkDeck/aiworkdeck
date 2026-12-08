@@ -529,7 +529,7 @@
       type: 'button', role: 'option', 'data-id': m.id, 'aria-selected': String(S.selected === m.id), class: 'lead' + (S.selected === m.id ? ' is-active' : ''), on: { click: () => loadDetail(m.id) },
     },
       h('div', { class: 'top' }, statusBadge(m.status), h('span', { class: 'name', title: who(m) }, who(m)), h('span', { class: 'when' }, ago(m.updatedAt))),
-      h('div', { class: 'headline' }, [m.template ? E.pick(m.template) : '', m.company && m.client ? m.company : ''].filter(Boolean).join(' · ') || (m.consult && m.consult.note) || ''),
+      h('div', { class: 'headline' }, [m.template ? E.pick(m.template) : '', m.company && m.client ? m.company : ''].filter(Boolean).join(' · ') || (m.consult && (m.consult.note || m.consult.topic)) || ''),
       h('div', { class: 'tags' }, requested(m) ? h('span', { class: 'awd-badge awd-badge-danger call-req' }, t('consult.badge')) : null, forLawyer(m), listBadge(m.forLawyerCount), areaBadge(m.area), m.versions ? h('span', { class: 'awd-badge' }, m.versions === 1 ? t('oneVersion') : t('versions', { n: m.versions })) : null,
         m.wantsCall ? h('span', { class: 'awd-badge awd-badge-gold' }, t('wantsCall')) : null))))
     if (!S.selected) $('m-detail').replaceChildren(h('div', { class: 'awd-empty' }, h('p', { class: 'awd-empty-desc' }, t('select'))))
