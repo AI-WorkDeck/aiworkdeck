@@ -83,7 +83,9 @@
         <view class="td-row td-cols">
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.dateLabel') }}</text>
-            <AwdDatePicker type="date" v-model="form.dueDate" />
+            <AwdDatePicker type="date" v-model="form.dueDate" :class="{ 'td-invalid': dateMissing }" />
+            <!-- 没日期时 Save 原来只弹一个被弹窗遮住的 toast，看着像没反应（巡检 1202-0850） -->
+            <text v-if="dateMissing" class="td-field-error" role="alert">{{ $t('calendar.requiredDate') }}</text>
           </view>
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.timeField') }}</text>
@@ -264,6 +266,7 @@ export default {
     return {
       form: emptyForm(),
       busy: false,
+      dateMissing: false,
       files: [],
       filesLoading: false,
       members: [],
@@ -370,6 +373,7 @@ export default {
         this.onProjectChange(i >= 0 ? i : 0)
       }
     },
+    'form.dueDate'(d) { if (d) this.dateMissing = false },
     'form.dueTime'(t) {
       // 清掉时间 = 变全天；全天没有「提前 30 分 / 1 小时」，退成「准时」（当天 9:00）
       if (!t && (this.form.remindBefore === 30 || this.form.remindBefore === 60)) this.form.remindBefore = 0
@@ -428,6 +432,7 @@ export default {
         }
       }
       this.form = form
+      this.dateMissing = false
       this.remindTouched = false
       this.knownNames = names
     },
@@ -574,6 +579,7 @@ export default {
         return
       }
       if (!this.form.dueDate) {
+        this.dateMissing = true
         uni.showToast({ title: this.$t('calendar.requiredDate'), icon: 'none' })
         return
       }
@@ -854,6 +860,16 @@ export default {
   gap: 6px;
 }
 
+.td-field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--awd-danger-text);
+}
+.td-invalid {
+  outline: 1px solid var(--awd-danger);
+  border-radius: 6px;
+}
 .td-label {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);

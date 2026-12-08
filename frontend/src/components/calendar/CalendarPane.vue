@@ -435,6 +435,7 @@ export default {
             borderColor: done ? 'var(--awd-border-strong)' : meta.color,
             textColor: done ? 'var(--awd-text-3)' : 'var(--awd-text)',
             classNames: done ? ['fc-awd-done'] : [],
+            startEditable: !done, // 已完成的事项不许拖改日期（巡检 1205-1850）
             extendedProps: { task: t },
           }
         })

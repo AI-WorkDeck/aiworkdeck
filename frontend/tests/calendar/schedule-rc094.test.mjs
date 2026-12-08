@@ -4,12 +4,18 @@
 //  N10  New Task defaulted to the most recently created project, not the open one.
 //  N3   An open Schedule tab did not show tasks the AI had just created until reopened.
 //  N4   The delete confirm broke English words mid-word ("deli very").
+// Patrol rows moved from lane E:
+//  1202-0850  Saving without a date only toasted behind the dialog; the field now shows an inline error.
+//  1205-0850  Closing the Schedule tab kept its file filter; reopening showed one file's tasks only.
+//  1205-1850  Completed tasks could be dragged to a new date.
+//  1204-0250  Week → List / Month → Day jumped to the range start (last month / the 1st), not today.
 // The Schedule tab is the bundled calendar plugin (frontend/plugin-app/calendar → official-plugins/calendar/web).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRenderer, h, nextTick, reactive } from 'vue'
 import * as taskUtils from '../../src/components/calendar/taskUtils.js'
+import { calendarTabMethods } from '../../src/pages/project-overview/calendarTab.js'
 import { writableProjects } from '../../src/utils/personalCollections.js'
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
@@ -30,8 +36,8 @@ const projects = [
   { id: 7, name: 'Q094-Retest', myRole: 'OWNER' },
 ]
 
-async function mountPluginDialog(t, overrides = {}) {
-  const options = loadOptions('../../plugin-app/calendar/TaskDialog.vue', {
+async function mountPluginDialog(t, { path = '../../plugin-app/calendar/TaskDialog.vue', ...overrides } = {}) {
+  const options = loadOptions(path, {
     ...taskUtils, writableProjects,
     AwdSelect: {}, AwdDatePicker: {}, AwdSwitch: {}, FilePickerDialog: {}, MentionInput: {},
     getProjectFiles: async () => [], getProjectMembers: async () => ({ data: [] }),
@@ -116,4 +122,67 @@ test('N4: plugin modals do not break words mid-word', () => {
   const app = read('../../plugin-app/App.vue')
   assert.match(app, /\.uni-modal__bd\s*\{[^}]*word-break:\s*normal/)
   assert.match(app, /\.uni-modal__bd\s*\{[^}]*overflow-wrap:\s*anywhere/)
+})
+
+test('1202-0850: saving without a date marks the date field inline; picking a date clears it', async (t) => {
+  for (const path of ['../../plugin-app/calendar/TaskDialog.vue', '../../src/components/calendar/TaskDialog.vue']) {
+    const { vm } = await mountPluginDialog(t, { projects, presetDate: '', path })
+    vm.form.title = 'Hearing'
+    vm.form.dueDate = ''
+    await nextTick()
+    await vm.submit()
+    assert.equal(vm.dateMissing, true, path)
+    vm.form.dueDate = '2026-12-10'
+    await nextTick()
+    assert.equal(vm.dateMissing, false, path)
+    const src = read(path)
+    assert.match(src, /<text v-if="dateMissing" class="td-field-error" role="alert">\{\{ \$t\('calendar\.requiredDate'\) \}\}<\/text>/)
+  }
+})
+
+test('1205-0850: closing the Schedule tab drops its file filter; nothing to clear is a no-op', () => {
+  const patches = []
+  const vm = { calendarWorkspaceState: { fileId: '41' }, calendarWorkspace: (arg) => patches.push(arg) }
+  calendarTabMethods.clearCalendarFileFilter.call(vm)
+  assert.deepEqual(patches, [{ patch: { fileId: '' } }])
+  calendarTabMethods.clearCalendarFileFilter.call({ calendarWorkspaceState: { fileId: '' }, calendarWorkspace: (arg) => patches.push(arg) })
+  assert.equal(patches.length, 1)
+  assert.match(read('../../src/pages/project-overview/fileOpenTabs.js'),
+    /file\.pluginId === 'calendar' && !this\.isOpenInOtherPane\(fileId, pane\)\) \{\s*this\.clearCalendarFileFilter\(\)/)
+})
+
+// Panel.vue options with every import stubbed except the real taskUtils
+function panelOptions() {
+  const src = read('../../plugin-app/calendar/Panel.vue')
+  const script = src.slice(src.indexOf('<script>') + 8, src.indexOf('</script>'))
+  const names = new Set()
+  for (const m of script.matchAll(/^import\s+([\s\S]*?)\s+from\s*'[^']*'/gm)) {
+    for (const n of m[1].replace(/[{}]/g, ' ').split(/[\s,]+/)) if (n) names.add(n)
+  }
+  const deps = Object.fromEntries([...names].map((n) => [n, n in taskUtils ? taskUtils[n] : {}]))
+  return loadOptions('../../plugin-app/calendar/Panel.vue', deps)
+}
+
+test('1205-1850: completed tasks cannot be dragged; open ones still can (plugin and native calendar)', () => {
+  const panel = panelOptions()
+  const events = panel.methods.buildEvents.call({
+    tasks: [
+      { id: 1, title: 'open', dueDate: '2026-12-08', status: 'OPEN' },
+      { id: 2, title: 'done', dueDate: '2026-12-08', status: 'DONE' },
+    ],
+    matchesFilter: () => true,
+  })
+  assert.equal(events.find((e) => e.id === '1').startEditable, true)
+  assert.equal(events.find((e) => e.id === '2').startEditable, false)
+  assert.match(read('../../src/components/calendar/CalendarPane.vue'), /startEditable: !done/)
+})
+
+test('1204-0250: switching views anchors on today when it is in view, else on the shown period', () => {
+  const panel = panelOptions()
+  const today = taskUtils.localDateKey()
+  const switchTo = (state) => { let got; panel.methods.changeView.call({ ...state, changeWorkspace: (p) => { got = p } }, 'listMonth'); return got }
+  assert.deepEqual(switchTo({ currentDate: taskUtils.addDaysKey(today, -3), currentEnd: taskUtils.addDaysKey(today, 4) }),
+    { viewType: 'listMonth', date: today })
+  const past = taskUtils.addDaysKey(today, -40)
+  assert.deepEqual(switchTo({ currentDate: past, currentEnd: taskUtils.addDaysKey(past, 7) }), { viewType: 'listMonth', date: past })
 })

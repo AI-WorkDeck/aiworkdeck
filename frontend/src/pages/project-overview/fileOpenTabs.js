@@ -508,6 +508,11 @@ export const fileOpenTabsMethods = {
       if (this.isBrowserTab(file) && !this.isOpenInOtherPane(fileId, pane)) {
         this.destroyBrowserView(file.id)
       }
+      // 「只看某文件」是从文件右键「查看事项」进来的一次性视图：关掉日程标签就清掉，
+      // 免得几小时后再开日程时今天的待办被悄悄筛掉（巡检 1205-0850）
+      if (file && file.tabType === 'plugin' && file.pluginId === 'calendar' && !this.isOpenInOtherPane(fileId, pane)) {
+        this.clearCalendarFileFilter()
+      }
 
       const activeId = this[idProp]
 
