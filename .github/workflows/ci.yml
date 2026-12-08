@@ -263,6 +263,9 @@ jobs:
       - name: New-document templates (A4/Letter, 16:9) on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-new-document-templates
+      - name: PPT slide move keeps native chrome hidden on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
 
   frontend:
     name: Frontend (build:h5)
