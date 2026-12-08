@@ -985,6 +985,9 @@
   const linkKey = () => S.office + ':' + S.selected
   const linkOf = () => (S.links || {})[linkKey()]
   async function saveLink(v) { S.links = { ...(S.links || {}), [linkKey()]: { ...(linkOf() || {}), ...v } }; await awd.storage.set('links', S.links).catch(() => {}) }
+  // The office's jurisdiction for AI WorkDeck's conflict check (#2010): US → ABA Model Rules; other codes → neutral wording.
+  // Plain US for Silicon Valley: a desk lawyer may be admitted in another state (dev-board#2032).
+  const JURISDICTION = { sv: 'US', tw: 'TW', jp: 'JP', sg: 'SG' }
   const lf = async (action, params) => { const r = await awd.lawfirm.request(action, params); return r && r.data !== undefined ? r.data : r }
   function partiesOf(d) {
     const r = d.request || {}
@@ -1001,7 +1004,7 @@
     const title = [doc, client].filter(Boolean).join(' · ')
     const p = await profile()
     const lead = h('input', { class: 'awd-input', value: E.pick(d.lawyerNames) || p.name || '' }) // the lawyer the client chose first
-    const conflict = { title, clientName: client, counterpartyName: others[0] || undefined, relatedParties: others.map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })), practiceArea: d.area || undefined }
+    const conflict = { title, clientName: client, counterpartyName: others[0] || undefined, relatedParties: others.map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })), practiceArea: d.area || undefined, jurisdiction: JURISDICTION[S.office] }
     let check
     try { check = await lf('precheckConflict', conflict) } catch (e) { return fail(e) }
     const level = String(check.riskLevel || check.conflictLevel || 'GREEN').toUpperCase()
@@ -1054,7 +1057,7 @@
     const names = [client, others].filter(Boolean).join('; ')
     let body
     try {
-      const data = await lf('precheckConflict', { title: d.template ? E.pick(d.template) : 'Matter', clientName: client || undefined, counterpartyName: others.split('; ')[0] || undefined, relatedParties: others ? others.split('; ').map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })) : [] })
+      const data = await lf('precheckConflict', { title: d.template ? E.pick(d.template) : 'Matter', clientName: client || undefined, counterpartyName: others.split('; ')[0] || undefined, relatedParties: others ? others.split('; ').map((name) => ({ role: 'COUNTERPARTY', name, creditCode: '' })) : [], jurisdiction: JURISDICTION[S.office] })
       const hits = Array.isArray(data) ? data : data && (data.hits || data.conflicts || data.matches || Object.values(data).find((v) => Array.isArray(v) && v.length))
       body = hits && hits.length
         ? [h('div', { class: 'awd-notice awd-notice-warning' }, t('conflict.hits')), h('ul', {}, hits.slice(0, 20).map((x) => h('li', {}, typeof x === 'string' ? x : [x.name, x.clientName, x.matterTitle, x.title, x.role, x.reason].filter(Boolean).join(' · ') || JSON.stringify(x))))]

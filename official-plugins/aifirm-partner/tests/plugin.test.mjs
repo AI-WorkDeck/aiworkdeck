@@ -307,3 +307,11 @@ test('#2069 screening: small changes read word-level; the primary leads into the
   assert.equal(en['panel.m.action.reviewItems'], 'Review {n} items')
   assert.equal(zh['panel.m.action.reviewItems'], '审阅 {n} 项')
 })
+
+test('conflict checks carry the office jurisdiction, so a US matter cites ABA rules, not ACLA (dev-board#2032, #2069)', () => {
+  const m = read('web/matters.js')
+  assert.match(m, /const JURISDICTION = \{ sv: 'US', tw: 'TW', jp: 'JP', sg: 'SG' \}/)
+  assert.match(m, /const conflict = \{ title, clientName: client, [^\n]*jurisdiction: JURISDICTION\[S\.office\] \}/, 'Accept matter: precheck and intake both use the same params')
+  assert.match(m, /lf\('submitIntake', \{ \.\.\.conflict,/)
+  assert.match(m, /lf\('precheckConflict', \{ title: d\.template [^\n]*jurisdiction: JURISDICTION\[S\.office\] \}\)/, 'the standalone conflict check too')
+})
