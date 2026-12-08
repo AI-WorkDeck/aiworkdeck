@@ -591,3 +591,28 @@ test('a stale awaiting-input signal after the answer keeps the run going, then t
   assert.equal(done.phase, 'completed')
   assert.equal(done.resultFileId, 81)
 })
+
+// QA 0.94.1 N19 (#2133 retest, real backend log): round 9 wrote the diagram (doc_open_file 154) and then
+// ended with a <question>; the user answered; round 10 only replied and FINISHED. The answer cleared this
+// round's output IDs, so the check found nothing and the panel failed "Diagram not completed".
+test('a diagram delivered before a closing question still completes after the answer round adds nothing', async t => {
+  let changes = 0
+  const f = fixture(t, null, { changed() { changes++ } })
+  await f.start()
+  f.event('client_action', { action: 'refresh_files' })
+  f.event('client_action', { action: 'doc_open_file', fileId: 154 })
+  f.event('text_delta', '<question>时间轴已交付。还需要调整吗？不回 = 不调整</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '' } })
+  await flush()
+  f.event('text_delta', '<final>好的，不做调整。</final>')
+  f.set({ diagrams: [{ folderId: 153, name: '买卖合同纠纷事实经过时间轴', drawioFileId: 154, svgFileId: 155 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed', done.message)
+  assert.equal(done.resultFileId, 154)
+  assert.deepEqual(f.opened, [154])
+  assert.ok(changes > 0, 'the gallery refreshes without reloading the panel')
+})

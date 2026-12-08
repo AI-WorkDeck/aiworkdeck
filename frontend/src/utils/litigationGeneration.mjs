@@ -174,7 +174,11 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (!current() || task !== captured) return
         // A pre-existing gallery entry, or another concurrent task's new diagram,
         // must not turn a failed generation into success. Correlate actual file IDs.
-        const ids = new Set([...task.outputIds, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
+        // A diagram an earlier answer round of this generation delivered still counts: the model may
+        // deliver and then ask (QA 0.94.1 N19: round 9 wrote the files and asked, round 10 only replied).
+        // A free-form follow-up (intent 'message') must not re-certify an old diagram.
+        const earlier = task.intent === 'message' ? [] : task.deliveredIds || []
+        const ids = new Set([...task.outputIds, ...earlier, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
         const changedNames = stream.fileChanges.value.map(f => f.fileName).filter(Boolean)
         const diagram = diagrams.find(d => [d.drawioFileId, d.svgFileId, d.pngFileId].some(id => id && ids.has(String(id)))
           || (!task.baselineFolders?.includes(String(d.folderId)) && changedNames.some(name => name === d.name || name.startsWith(d.name + '.'))))
@@ -409,6 +413,8 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (task.accepted) { task.pending = pending(text('continuePrompt'), uuid(), { displayText: text('continueDisplay') }); task.accepted = false }
         if (!task.pending) return generate(task.input)
       } else throw new Error('Unknown litigation operation')
+      task.deliveredIds = [...new Set([...(task.deliveredIds || []), ...task.outputIds,
+        ...stream.fileChanges.value.map(f => String(f.fileId || '')).filter(Boolean)])]
       task.outputIds = []
       task.opened = false
       task.round = (task.round || 1) + 1
