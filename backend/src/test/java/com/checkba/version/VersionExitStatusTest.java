@@ -144,4 +144,31 @@ class VersionExitStatusTest {
             assertThrows(IllegalArgumentException.class, () -> controller.exitStatus(7L, "session"));
         }
     }
+
+    // dev-board#2033: cloud auto-upload holds the repo lock through a network push; the exit dialog's
+    // version save used to wait on it forever (every button grey, the app could not quit).
+    @Test
+    void endSessionBehindAStuckHolderFailsWithinItsBoundInsteadOfHanging() throws Exception {
+        var repo = mock(ProjectRepoService.class);
+        var service = new WorkSessionService(repo, null, mock(WorkSessionRepository.class),
+                mock(org.springframework.scheduling.TaskScheduler.class), null, event -> {});
+        service.endSessionLockWaitMs = 200;
+        var ready = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            var lock = service.repoLock(7L);
+            lock.lock();
+            try { ready.countDown(); release.await(); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            finally { lock.unlock(); }
+        });
+        holder.start();
+        try {
+            assertTrue(ready.await(2, java.util.concurrent.TimeUnit.SECONDS));
+            VersionException error = assertTimeoutPreemptively(java.time.Duration.ofSeconds(5),
+                    () -> assertThrows(VersionException.class, () -> service.endSession(7L, 1L, "Lawyer", "")));
+            assertTrue(error.isUserFacing(), "the lawyer sees why and can retry or quit");
+            verify(repo, never()).pendingChanges(anyLong());
+        } finally { release.countDown(); holder.join(2000); }
+    }
 }
