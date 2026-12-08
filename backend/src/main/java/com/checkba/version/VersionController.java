@@ -170,8 +170,8 @@ public class VersionController {
             var active = sessionService.activeSession(projectId);
             data.put("working", active.isPresent());
             data.put("sessionTitle", active.map(WorkSession::getTitle).orElse(null));
-            data.put("changedCount", sessionService.pendingChangesLocked(projectId).stream()
-                    .filter(c -> !c.path().startsWith(".awd/")).count());
+            // Same set the quit dialog counts (exit-status): working tree + this work session's autosaves
+            data.put("changedCount", sessionService.changedCountLocked(projectId));
             data.put("pendingRecovery", sessionService.pendingRecovery(projectId).isPresent());
             data.put("onDraft", sessionService.activeDraftOnBranch(projectId)
                     .map(this::draftRef).orElse(null));

@@ -171,4 +171,59 @@ class VersionExitStatusTest {
             verify(repo, never()).pendingChanges(anyLong());
         } finally { release.countDown(); holder.join(2000); }
     }
+
+    // RC3 (0.94.0): the quit dialog said "7 files changed" while the status bar said 1. The dialog counted the
+    // work session's autosaved files too; the status bar only the unsaved working tree. Both now count one set.
+    @Test
+    void statusBarAndQuitDialogCountTheSameChangedFiles() {
+        var repo = mock(ProjectRepoService.class);
+        var sessions = mock(WorkSessionRepository.class);
+        var service = new WorkSessionService(repo, null, sessions,
+                mock(org.springframework.scheduling.TaskScheduler.class), null, event -> {});
+        when(repo.isInitialized(7L)).thenReturn(true);
+        when(repo.currentBranch(7L)).thenReturn("main");
+        when(repo.mainBranch()).thenReturn("main");
+        var work = new WorkSession();
+        work.setId(3L); work.setBranchName("work/3");
+        when(sessions.findFirstByProjectIdAndStatusAndSessionType(7L, WorkSession.Status.ACTIVE, WorkSession.SessionType.WORK))
+                .thenReturn(java.util.Optional.of(work));
+        when(repo.mergeBase(7L, "main", "work/3")).thenReturn("base");
+        when(repo.pendingChanges(7L)).thenReturn(java.util.List.of(
+                new FileChange("a.docx", FileChange.Type.MODIFY), new FileChange(".awd/tree.json", FileChange.Type.MODIFY)));
+        var autosaved = new java.util.ArrayList<FileChange>();
+        for (String p : java.util.List.of("a.docx", "b.docx", "c.xlsx", "d.pptx", "e.pdf", "f.md", "g.txt"))
+            autosaved.add(new FileChange(p, FileChange.Type.MODIFY));
+        autosaved.add(new FileChange(".awd/tree.json", FileChange.Type.MODIFY));
+        when(repo.diffNameStatus(7L, "base", "HEAD")).thenReturn(autosaved);
+
+        assertEquals(7, service.exitStatus(7L).changedCount());
+        assertEquals(7, service.changedCountLocked(7L), "status bar = quit dialog");
+
+        // no merge base yet: /status must not fail, it falls back to the working tree
+        when(repo.mergeBase(7L, "main", "work/3")).thenReturn(null);
+        assertEquals(1, service.changedCountLocked(7L));
+        // merge in progress: the files still awaiting a decision, as before
+        when(repo.repositoryMerging(7L)).thenReturn(true);
+        assertEquals(1, service.changedCountLocked(7L));
+    }
+
+    @Test
+    void statusEndpointUsesTheSharedCount() {
+        var repo = mock(ProjectRepoService.class);
+        var sessions = mock(WorkSessionService.class);
+        var members = mock(ProjectMemberService.class);
+        var controller = new VersionController(repo, sessions, members, null, null, null, null);
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(1L);
+            when(members.hasReadPermission(7L, 1L)).thenReturn(true);
+            when(repo.isInitialized(7L)).thenReturn(true);
+            when(sessions.activeSession(7L)).thenReturn(java.util.Optional.empty());
+            when(sessions.activeDraftOnBranch(7L)).thenReturn(java.util.Optional.empty());
+            when(sessions.pendingRecovery(7L)).thenReturn(java.util.Optional.empty());
+            when(sessions.changedCountLocked(7L)).thenReturn(7L);
+            Map<?, ?> data = (Map<?, ?>) controller.status(7L, "session").getBody().get("data");
+            assertEquals(7L, data.get("changedCount"));
+            verify(sessions, never()).pendingChangesLocked(anyLong());
+        }
+    }
 }
