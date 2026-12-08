@@ -381,6 +381,6 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .framing .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--awd-accent-text, #2F5D50); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .changes-agree .chip.asked.answered { font-style: normal; color: var(--awd-text-2, #5C584F); }
 /* #2069: an answer that also changes the wording: the switch, then the clause and its new words. */
-.sugg .modify .also-wording { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--awd-text-muted, #6b6b6b); }
+.sugg .modify .also-wording { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--awd-text-2, #6B675C); }
 .sugg .modify .wording { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--awd-border, #e5e1d8); }
 .sugg .modify .wording select { width: 100%; text-overflow: ellipsis; }
