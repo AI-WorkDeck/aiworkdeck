@@ -27,6 +27,17 @@ export const menuCommandsMethods = {
     return refs['left:' + this.activeFileIdLeft] || null
   },
 
+  /** patrol 20261204-1540: the ready plain-text editor (.txt/.md) of the active pane, for Find. */
+  activePlainTextEditor() {
+    const refs = this._plainTextRefs || {}
+    const sides = this.splitMode && this.activeFileIdRight ? [['right', this.activeFileIdRight], ['left', this.activeFileIdLeft]] : [['left', this.activeFileIdLeft]]
+    for (const [side, id] of sides) {
+      const ptx = refs[side]
+      if (ptx && ptx.phase === 'ready' && ptx.file && String(ptx.file.id) === String(id) && typeof ptx.openSearch === 'function') return ptx
+    }
+    return null
+  },
+
   /**
    * 状态快照。**只放布尔和短枚举**——放进度、计数器会让菜单被反复重建，
    * 而重建会关掉用户正展开着的菜单（spec §5.1）。
@@ -46,6 +57,8 @@ export const menuCommandsMethods = {
       // 任一就绪的 LOWA 文档（Word/Excel/PPT）：菜单栏撤销/重做按它转发到 .uno:Undo，
       // Excel/PPT 的画布同样不认 Electron role 版撤销（dev-board#1977）。
       isOfficeTab: !!(f && ed && ed.menuReady && ed.menuReady()),
+      // .txt/.md tab: Edit › Find opens the text editor's own search panel (patrol 20261204-1540)
+      isTextTab: !!(f && typeof this.isPlainTextFile === 'function' && this.isPlainTextFile(f)),
       splitMode: !!this.splitMode,
       sidebarOpen: !this.sidebarCollapsed,
       toolsPanelOpen: !!this.showToolsPanel,
@@ -210,7 +223,11 @@ export const menuCommandsMethods = {
       // 的 exportPdf()——跟工具栏 PDF 图标同一条代码路径，成功/失败提示与
       // 存盘默认目录的处理都在那一处，这里不重复。
       case 'exportPdf': { const ed = this.requireEditor(); if (ed) await ed.exportPdf(); break }
-      case 'find': { const ed = this.requireEditor(); if (ed) ed.menuOpenFind(); break }
+      case 'find': {
+        const ptx = this.activePlainTextEditor()
+        if (ptx) { ptx.openSearch(); break }
+        const ed = this.requireEditor(); if (ed) ed.menuOpenFind(); break
+      }
       case 'toggleTrackChanges': { const ed = this.requireEditor(); if (ed) await ed.menuToggleTrackChanges(); break }
       case 'toggleReviewPanel': { const ed = this.requireEditor(); if (ed) ed.menuToggleReviewPanel(); break }
       case 'toggleAiReview': { const ed = this.requireEditor(); if (ed) ed.menuToggleAiReview(); break }
