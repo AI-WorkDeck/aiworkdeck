@@ -1,0 +1,26 @@
+{
+  "name": "zotero-bibtex-connector",
+  "version": "1.0.0",
+  "description": "Zotero / BibTeX Reference Connector plugin for AI WorkDeck",
+  "type": "module",
+  "scripts": {
+    "build":   "tsc --noEmit && esbuild src/index.ts --bundle --format=esm --outfile=src/index.js --external:./bibtex-parser.js",
+    "build:all": "tsc && esbuild src/index.ts src/bibtex-parser.ts --bundle --splitting --format=esm --outdir=dist",
+    "test":    "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "vitest":     "^1.6.0",
+    "esbuild":    "^0.21.0"
+  },
+  "files": [
+    "manifest.json",
+    "src/",
+    "l10n/",
+    "tests/"
+  ],
+  "keywords": ["aiworkdeck", "plugin", "bibtex", "zotero", "references", "citations"],
+  "license": "AGPL-3.0-or-later"
+}
