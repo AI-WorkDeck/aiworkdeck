@@ -157,3 +157,29 @@ test('a continuation that breaks again is counted; the second failure stops offe
     assert.deepEqual(d, { offerContinue: false, messageKey: 'streamInterruptedTwice' })
   } finally { h.dispose() }
 })
+
+test('QA N11: a continuation that re-writes the cut list item is trimmed at the seam (live bubble)', async () => {
+  const h = harness()
+  try {
+    const pending = h.s.sendMessage({ prompt: '给 6 条修改建议', projectId: 1 })
+    await flush(); await pending
+    const s0 = h.streams[0]
+    const cut = PART + '\n\n1. **明确违约金上限**\n   约定总额不超过合同价款的 20%。\n\n4. **加入买方单方'
+    s0.push(sse('text_delta', JSON.stringify({ content: '<final>' + cut })))
+    s0.push(sse('error', 'Stream Error: SSE Connection Failed: 502')); s0.end(); await flush()
+    const answer = h.s.bubbles.value.at(-1)
+    const p = h.s.sendMessage({ prompt: 'continue', projectId: 1, continueBubble: answer })
+    await flush(); await p
+    const s1 = h.streams.at(-1)
+    s1.push(sse('bubble_start', '{}'))
+    // streamed in small pieces, the way the model sends it
+    for (const piece of ['<final>', '\n', '4', '. **', '加入买方', '单方解除', '权与终止条款**', '\n   明确约定卖方根本违约时买方可解除。', '</final>']) {
+      s1.push(sse('text_delta', JSON.stringify({ content: piece })))
+    }
+    s1.push(sse('bubble_end', JSON.stringify({ status: 'finished' })))
+    s1.end(); await flush()
+    assert.equal(answer.content.split('加入买方单方').length - 1, 1, answer.content)
+    assert.ok(answer.content.includes('4. **加入买方单方解除权与终止条款**\n   明确约定卖方根本违约时买方可解除。'), answer.content)
+    assert.equal(answer.seamCut, null, 'the seam check is done')
+  } finally { h.dispose() }
+})

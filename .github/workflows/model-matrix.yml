@@ -160,6 +160,17 @@ jobs:
           [ -n "$MODELS" ] && args+=(--models "$MODELS")
           [ -n "$ONLY" ] && args+=(--only "$ONLY")
           node scripts/eval/model-matrix.mjs "${args[@]}"
+      # X39 / QA N11：「继续」不重复已写内容（含续写把断开行另起编号重写）。只在夜跑的 cn 一路跑一次（约 24 次 flash 调用，<$0.01）；
+      # 判分按用户看到的结果（应用同一套接缝去重之后），不达标整个夜跑变红
+      - name: Continue eval (X39 / QA N11, nightly)
+        if: always() && github.event_name == 'schedule' && matrix.profile == 'cn' && steps.refs.outputs.skip != 'true'
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.EVAL_OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          { echo '## Continue eval (X39 / QA N11)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/eval/continue-eval.mjs --provider openrouter | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Job summary
         if: always() && steps.refs.outputs.skip != 'true'
         run: |
