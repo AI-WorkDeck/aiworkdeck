@@ -63,7 +63,8 @@ export default {
     "failed": "Pemeriksaan tata letak gagal. Silakan coba lagi nanti.",
     "scope": "Halaman {pages} dari {total} telah diperiksa.",
     "allPages": "Semua halaman dari salinan ini telah dicakup. Verifikasi temuan AI.",
-    "partial": "Halaman lain belum diperiksa. Pilih rentang lain untuk melanjutkan."
+    "partial": "Halaman lain belum diperiksa. Pilih rentang lain untuk melanjutkan.",
+    "finalView": "Tampilan akhir diperiksa: {count} perubahan terlacak yang tertunda ditata sebagai diterima. Dokumen itu sendiri tidak berubah."
   },
   "saveBeforeLeaving": "Beberapa dokumen belum disimpan. Coba simpan kembali, atau tutup dokumen tersebut terlebih dahulu untuk menangani perubahan yang belum disimpan.",
   "retrySave": "Coba Simpan Kembali",

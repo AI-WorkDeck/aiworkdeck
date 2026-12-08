@@ -63,7 +63,8 @@ export default {
     "failed": "Sayfa düzeni kontrolü başarısız oldu. Lütfen daha sonra tekrar deneyin.",
     "scope": "Toplam {total} sayfadan {pages} arası sayfalar kontrol edildi.",
     "allPages": "Bu anlık görüntünün tüm sayfaları kapsandı. AI bulgularını doğrulayın.",
-    "partial": "Diğer sayfalar henüz kontrol edilmedi. Devam etmek için başka bir aralık seçin."
+    "partial": "Diğer sayfalar henüz kontrol edilmedi. Devam etmek için başka bir aralık seçin.",
+    "finalView": "Son görünüm denetlendi: bekleyen {count} izlenen değişiklik kabul edilmiş gibi yerleştirildi. Belgenin kendisi değişmedi."
   },
   "saveBeforeLeaving": "Bazı belgeler kaydedilmedi. Kaydetmeyi tekrar deneyin veya kaydedilmemiş değişiklikleri işlemek için önce bu belgeleri kapatın.",
   "retrySave": "Kaydetmeyi Tekrar Dene",

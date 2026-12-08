@@ -63,7 +63,8 @@ export default {
     "failed": "Controllo impaginazione non riuscito. Riprova più tardi.",
     "scope": "Pagine controllate: {pages} di {total}.",
     "allPages": "Tutte le pagine di questa istantanea sono state coperte. Verifica i risultati dell'IA.",
-    "partial": "Le altre pagine non sono state controllate. Seleziona un altro intervallo per continuare."
+    "partial": "Le altre pagine non sono state controllate. Seleziona un altro intervallo per continuare.",
+    "finalView": "Verificata la versione finale: {count} revisioni in sospeso sono state impaginate come accettate. Il documento non è stato modificato."
   },
   "saveBeforeLeaving": "Alcuni documenti non sono salvati. Riprova a salvare o chiudi prima tali documenti per gestire le modifiche non salvate.",
   "retrySave": "Riprova salvataggio",

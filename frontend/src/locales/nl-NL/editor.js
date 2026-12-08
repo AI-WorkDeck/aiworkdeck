@@ -63,7 +63,8 @@ export default {
     "failed": "Lay-outcontrole mislukt. Probeer het later opnieuw.",
     "scope": "Pagina's {pages} van {total} gecontroleerd.",
     "allPages": "Alle pagina's van deze momentopname zijn gecontroleerd. Controleer de AI-bevindingen.",
-    "partial": "Andere pagina's zijn nog niet gecontroleerd. Selecteer een ander bereik om door te gaan."
+    "partial": "Andere pagina's zijn nog niet gecontroleerd. Selecteer een ander bereik om door te gaan.",
+    "finalView": "Eindversie gecontroleerd: {count} openstaande bijgehouden wijzigingen zijn als geaccepteerd opgemaakt. Het document zelf is niet gewijzigd."
   },
   "saveBeforeLeaving": "Sommige documenten zijn niet opgeslagen. Probeer opnieuw op te slaan of sluit die documenten eerst om niet-opgeslagen wijzigingen af te handelen.",
   "retrySave": "Opnieuw opslaan",

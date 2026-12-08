@@ -63,7 +63,8 @@ export default {
     "failed": "A verificação de layout falhou. Tente novamente mais tarde.",
     "scope": "Páginas verificadas: {pages} de {total}.",
     "allPages": "Todas as páginas desta captura foram cobertas. Verifique os achados da IA.",
-    "partial": "Outras páginas não foram verificadas. Selecione outro intervalo para continuar."
+    "partial": "Outras páginas não foram verificadas. Selecione outro intervalo para continuar.",
+    "finalView": "Versão final verificada: {count} alterações controladas pendentes foram diagramadas como aceitas. O documento em si não foi alterado."
   },
   "saveBeforeLeaving": "Alguns documentos não foram salvos. Tente salvar novamente ou feche esses documentos primeiro para lidar com as alterações não salvas.",
   "retrySave": "Tentar salvar novamente",

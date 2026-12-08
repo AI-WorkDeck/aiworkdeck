@@ -64,7 +64,8 @@ export default {
     "failed": "版面检查失败，请稍后重试。",
     "scope": "已检查第 {pages} 页；文档共 {total} 页。",
     "allPages": "已覆盖本次快照的全部页面；AI结果仍需核对。",
-    "partial": "其余页面尚未检查；可再次选择页码继续。"
+    "partial": "其余页面尚未检查；可再次选择页码继续。",
+    "finalView": "按最终稿检查：{count} 处未处理的修订按已接受排版，文档本身未改动。"
 },
   saveBeforeLeaving: '仍有文档未保存，请重试保存，或先关闭该文档处理未保存的更改。',
   retrySave: '重试保存',

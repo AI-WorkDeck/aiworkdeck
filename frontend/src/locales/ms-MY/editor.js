@@ -63,7 +63,8 @@ export default {
     "failed": "Semakan tataletak gagal. Sila cuba sebentar lagi.",
     "scope": "Halaman {pages} daripada {total} telah disemak.",
     "allPages": "Semua halaman bagi petikan ini telah disemak. Sila sahkan penemuan AI.",
-    "partial": "Halaman lain belum disemak. Pilih julat lain untuk meneruskan."
+    "partial": "Halaman lain belum disemak. Pilih julat lain untuk meneruskan.",
+    "finalView": "Paparan akhir disemak: {count} perubahan terjejak yang belum selesai disusun sebagai diterima. Dokumen itu sendiri tidak berubah."
   },
   "saveBeforeLeaving": "Sesetengah dokumen belum disimpan. Cuba simpan semula, atau tutup dokumen tersebut dahulu untuk mengurus perubahan yang belum disimpan.",
   "retrySave": "Cuba Simpan Semula",

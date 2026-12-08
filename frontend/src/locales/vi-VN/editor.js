@@ -63,7 +63,8 @@ export default {
     "failed": "Kiểm tra bố cục thất bại. Vui lòng thử lại sau.",
     "scope": "Đã kiểm tra trang {pages} trên tổng số {total} trang.",
     "allPages": "Đã kiểm tra toàn bộ các trang của bản chụp này; vui lòng đối chiếu lại kết quả AI.",
-    "partial": "Các trang còn lại chưa được kiểm tra; có thể chọn phạm vi trang khác để tiếp tục."
+    "partial": "Các trang còn lại chưa được kiểm tra; có thể chọn phạm vi trang khác để tiếp tục.",
+    "finalView": "Đã kiểm tra bản cuối: {count} thay đổi được theo dõi đang chờ được dàn trang như đã chấp nhận. Bản thân tài liệu không thay đổi."
   },
   "saveBeforeLeaving": "Vẫn còn tài liệu chưa được lưu. Hãy thử lưu lại hoặc đóng các tài liệu đó trước để xử lý các thay đổi chưa lưu.",
   "retrySave": "Thử lưu lại",

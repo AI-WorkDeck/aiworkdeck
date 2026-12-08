@@ -63,7 +63,8 @@ export default {
     "failed": "版面檢查失敗，請稍後重試。",
     "scope": "已檢查第 {pages} 頁；文件共 {total} 頁。",
     "allPages": "已覆蓋本次快照的全部頁面；AI結果仍需核對。",
-    "partial": "其餘頁面尚未檢查；可再次選擇頁碼繼續。"
+    "partial": "其餘頁面尚未檢查；可再次選擇頁碼繼續。",
+    "finalView": "按最終稿檢查：{count} 處未處理的修訂按已接受排版，文件本身未變動。"
   },
   "saveBeforeLeaving": "仍有文件未儲存，請重試儲存，或先關閉該文件處理未儲存的更改。",
   "retrySave": "重試儲存",

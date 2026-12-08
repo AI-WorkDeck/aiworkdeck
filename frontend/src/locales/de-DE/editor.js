@@ -63,7 +63,8 @@ export default {
     "failed": "Layoutprüfung fehlgeschlagen. Bitte versuchen Sie es später erneut.",
     "scope": "Geprüfte Seiten: {pages} von {total}.",
     "allPages": "Alle Seiten dieses Schnappschusses wurden abgedeckt. Bitte prüfen Sie die KI-Ergebnisse.",
-    "partial": "Weitere Seiten wurden noch nicht geprüft. Wählen Sie einen anderen Bereich, um fortzufahren."
+    "partial": "Weitere Seiten wurden noch nicht geprüft. Wählen Sie einen anderen Bereich, um fortzufahren.",
+    "finalView": "Endfassung geprüft: {count} offene Überarbeitungen wurden als angenommen dargestellt. Das Dokument selbst bleibt unverändert."
   },
   "saveBeforeLeaving": "Einige Dokumente sind noch nicht gespeichert. Versuchen Sie das Speichern erneut oder schließen Sie diese Dokumente zuerst, um ungespeicherte Änderungen zu behandeln.",
   "retrySave": "Speichern wiederholen",
