@@ -275,7 +275,7 @@ class LocalCoreBootstrapTest {
     }
 
     @Test void pendingJournalIsDiscoveredBeforeRejectingUnsupportedConnectionConfiguration() throws Exception {
-        for (String option : List.of(";WRITE_DELAY=0", ";INIT=DROP ALL OBJECTS")) {
+        for (String option : List.of(";TRACE_LEVEL_FILE=3", ";INIT=DROP ALL OBJECTS")) {
             Fixture fixture = new Fixture(true, true);
             fixture.capture.recovery = true;
             fixture.properties.put("desktop.local-core.enabled", false);

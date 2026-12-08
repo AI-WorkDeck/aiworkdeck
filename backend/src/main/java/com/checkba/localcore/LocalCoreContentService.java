@@ -247,7 +247,7 @@ public final class LocalCoreContentService {
                                     && image(parent, target.path().getFileName(), null, request.contentLength()).sha().equals(manifest.afterSha256())) {
                                 verifyImages(root, manifest);
                                 SaveReceipt completed = complete(c, target, manifest);
-                                c.commit(); faults.at(FaultPoint.AFTER_CANCEL_COMMIT);
+                                commitDurably(c); faults.at(FaultPoint.AFTER_CANCEL_COMMIT);
                                 return new OperationResult(completed, null);
                             }
                         }
@@ -257,7 +257,7 @@ public final class LocalCoreContentService {
                         s.setString(2, json.writeValueAsString(new StoredCancellation(databaseIdentity, request, Instant.now().toString())));
                         s.executeUpdate();
                     }
-                    c.commit(); faults.at(FaultPoint.AFTER_CANCEL_COMMIT);
+                    commitDurably(c); faults.at(FaultPoint.AFTER_CANCEL_COMMIT);
                     return new OperationResult(null, request);
                 } catch (IOException | SQLException | RuntimeException | Error failure) {
                     try { c.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
@@ -299,7 +299,7 @@ public final class LocalCoreContentService {
                     if (manifest != null && current.sha().equals(manifest.afterSha256())) {
                         published = true;
                         SaveReceipt result = complete(c, target, manifest);
-                        c.commit(); faults.at(FaultPoint.AFTER_COMMIT); return result;
+                        commitDurably(c); faults.at(FaultPoint.AFTER_COMMIT); return result;
                     }
                     if (!current.sha().equals(request.expectedSha256())) throw failure("CONTENT_CONFLICT");
                     if (manifest == null) {
@@ -330,7 +330,7 @@ public final class LocalCoreContentService {
                     replace(root, parent, name, manifest, beforePublish.attributes());
                     faults.at(FaultPoint.AFTER_PUBLISH);
                     SaveReceipt result = complete(c, target, manifest);
-                    c.commit(); faults.at(FaultPoint.AFTER_COMMIT); return result;
+                    commitDurably(c); faults.at(FaultPoint.AFTER_COMMIT); return result;
                 }
             } catch (IOException | SQLException | RuntimeException | Error failure) {
                 try { c.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
@@ -377,7 +377,7 @@ public final class LocalCoreContentService {
                             Image current = image(parent, target.path().getFileName(), null,
                                     Math.max(manifest.beforeSize(), manifest.request().contentLength()));
                             if (current.sha().equals(manifest.afterSha256())) {
-                                complete(c, target, manifest); c.commit();
+                                complete(c, target, manifest); commitDurably(c);
                                 results.add(new RecoveryItem(id, RecoveryState.COMPLETED, "METADATA_COMPLETED"));
                             } else if (current.sha().equals(manifest.request().expectedSha256())) {
                                 results.add(new RecoveryItem(id, RecoveryState.RETRYABLE, "NOT_PUBLISHED"));
@@ -451,7 +451,7 @@ public final class LocalCoreContentService {
                         statement.executeUpdate();
                     }
                 }
-                c.commit();
+                commitDurably(c);
             } catch (IOException | SQLException | RuntimeException | Error failure) {
                 try { c.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
                 throw failure;
@@ -510,15 +510,22 @@ public final class LocalCoreContentService {
     private Connection connection() throws SQLException {
         Connection c = database.getConnection();
         try {
-            // H2 SET may commit, so reject an inherited transaction before any settings/isolation
-            // change. Opening a file database can restore the default delay despite a prior SET.
             if (!c.getAutoCommit()) throw new SQLException("Core content requires a fresh auto-commit connection");
-            try (var statement = c.createStatement()) { statement.execute("SET WRITE_DELAY 0"); }
             c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
             c.setAutoCommit(false);
             return c;
         }
         catch (SQLException failure) { c.close(); throw failure; }
+    }
+
+    /**
+     * Commit, then write it out now. WRITE_DELAY is database-wide in H2, so this path must not SET it
+     * (it used to SET 0, which left every other writer on per-commit chunks for the rest of the session:
+     * S2b, readiness/specs/S2b-write-delay). CHECKPOINT flushes only when a save protocol step needs it.
+     */
+    private static void commitDurably(Connection c) throws SQLException {
+        c.commit();
+        try (var statement = c.createStatement()) { statement.execute("CHECKPOINT"); }
     }
 
     private ReceiptRow receipt(Connection c, UUID id) throws SQLException, IOException {
