@@ -6045,7 +6045,15 @@ public class AgentOrchestrator {
         if (!toolRegistry.requiresConfirmation(toolName)) return null;
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
-        AskUserQuestion question = DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId());
+        Long project;
+        try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
+        catch (NumberFormatException notNumeric) { project = null; }
+        final Long confirmProject = project;
+        AskUserQuestion question = DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
+                fileId -> projectFileService == null || confirmProject == null ? null
+                        : projectFileService.findFile(fileId)
+                                .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                                .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
         AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson);
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
