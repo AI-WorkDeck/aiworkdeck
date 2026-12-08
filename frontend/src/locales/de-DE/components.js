@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Dienst gestartet (Funktion noch nicht geprüft)",
   "errorServiceUnavailable": "Der Komponentendienst konnte nicht gestartet werden. Prüfen Sie die Installation und versuchen Sie es erneut.",
   "stateDownloadingRuntime": "Laufzeitumgebung wird heruntergeladen {percent}%",
+  "downloadSource": "Von {source} · {rate}",
   "stateDownloadingModel": "Modell wird heruntergeladen {percent}%",
   "stateStartingService": "Komponente wird gestartet…",
   "stateVerifyingRuntime": "Download wird überprüft…",

@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "بدأت الخدمة (لم يتم التحقق من الوظيفة بعد)",
   "errorServiceUnavailable": "تعذّر بدء خدمة المكوّن. تحقق من التثبيت وأعد المحاولة.",
   "stateDownloadingRuntime": "جارٍ تنزيل بيئة التشغيل {percent}%",
+  "downloadSource": "المصدر {source} · {rate}",
   "stateDownloadingModel": "جارٍ تنزيل النموذج {percent}%",
   "stateStartingService": "جارٍ تشغيل المكوّن…",
   "stateVerifyingRuntime": "جارٍ التحقق من التنزيل…",

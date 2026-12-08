@@ -248,6 +248,9 @@ public class PackController {
         m.put("filesTotal", st.getFilesTotal());
         m.put("bytesUnpacked", st.getBytesUnpacked());
         m.put("bytesUnpackTotal", st.getBytesUnpackTotal());
+        // 当前下载源与速率（dev-board#2082）：界面显示「从哪里下、多快」
+        m.put("source", st.getSource());
+        m.put("bytesPerSecond", st.getBytesPerSecond());
         // 追新提示。latestVersion 是内存快照（最近一次真发过请求的路径写的），拿不到就是 null
         // ——列表端点绝不为它发网络请求：镜像不可达时 20s 超时 × 两个源会把整个广场拖死。
         m.put("latestVersion", packService.knownLatestVersion(packId));

@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Perkhidmatan dimulakan (fungsi belum disahkan)",
   "errorServiceUnavailable": "Perkhidmatan komponen tidak dapat dimulakan. Semak pemasangan dan cuba lagi.",
   "stateDownloadingRuntime": "Memuat turun masa jalan {percent}%",
+  "downloadSource": "Dari {source} · {rate}",
   "stateDownloadingModel": "Memuat turun model {percent}%",
   "stateStartingService": "Memulakan komponen…",
   "stateVerifyingRuntime": "Mengesahkan muat turun…",

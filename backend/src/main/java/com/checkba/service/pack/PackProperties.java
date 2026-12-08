@@ -69,6 +69,18 @@ public class PackProperties {
      */
     private long readIdleTimeoutMs = 60_000L;
 
+    /**
+     * 吞吐下限（字节/秒，0 = 关闭）：源还活着但只是涓流（实测 ~54 KB/s，250 MB 要一个多小时），
+     * 读空闲看门狗永远不会触发。一次尝试过了预热期后，最近 {@link #slowWindowMs} 内的平均速率
+     * 仍低于此值，就保留 .part 换下一个源续传（dev-board#2082）。所有源都慢（或只有一个源）时不再换，
+     * 留在测得最快的源上继续下完——宁慢勿败。
+     */
+    private long minBytesPerSecond = 150 * 1024L;
+    /** 吞吐判定的滑动窗口（毫秒）。 */
+    private long slowWindowMs = 60_000L;
+    /** 每次尝试开头不判吞吐的预热期（毫秒）：连接建立、TCP 慢启动。 */
+    private long slowWarmupMs = 15_000L;
+
     public String getDir() { return dir; }
     public void setDir(String dir) { this.dir = dir; }
     public List<String> getBaseUrls() { return baseUrls; }
@@ -85,4 +97,10 @@ public class PackProperties {
     public void setMaxUnpackedBytes(long maxUnpackedBytes) { this.maxUnpackedBytes = maxUnpackedBytes; }
     public long getReadIdleTimeoutMs() { return readIdleTimeoutMs; }
     public void setReadIdleTimeoutMs(long readIdleTimeoutMs) { this.readIdleTimeoutMs = readIdleTimeoutMs; }
+    public long getMinBytesPerSecond() { return minBytesPerSecond; }
+    public void setMinBytesPerSecond(long minBytesPerSecond) { this.minBytesPerSecond = minBytesPerSecond; }
+    public long getSlowWindowMs() { return slowWindowMs; }
+    public void setSlowWindowMs(long slowWindowMs) { this.slowWindowMs = slowWindowMs; }
+    public long getSlowWarmupMs() { return slowWarmupMs; }
+    public void setSlowWarmupMs(long slowWarmupMs) { this.slowWarmupMs = slowWarmupMs; }
 }

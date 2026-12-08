@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Service gestart (functie nog niet geverifieerd)",
   "errorServiceUnavailable": "De onderdeelservice kon niet worden gestart. Controleer de installatie en probeer het opnieuw.",
   "stateDownloadingRuntime": "Runtime downloaden {percent}%",
+  "downloadSource": "Van {source} · {rate}",
   "stateDownloadingModel": "Model downloaden {percent}%",
   "stateStartingService": "Onderdeel starten…",
   "stateVerifyingRuntime": "Download verifiëren…",

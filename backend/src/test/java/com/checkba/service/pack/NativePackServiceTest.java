@@ -442,6 +442,88 @@ class NativePackServiceTest {
         assertTrue(svc.isReady(PACK_ID));
     }
 
+    @Test
+    @DisplayName("活着但涓流的源：过了预热、窗口内低于吞吐下限就换源，保留 .part 续传（dev-board#2082）")
+    void slowButAliveSourceFailsOverAndResumes() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(200_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        publish(secondary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 4_000); // 4 KB/s: 200 KB would take ~50 s
+
+        NativePackService svc = serviceWithFloor(32_000, primary.baseUrl(), secondary.baseUrl());
+        long start = System.nanoTime();
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10), "must not wait for the slow source");
+        assertEquals(1, secondary.rangeServed.size(), "second source resumes the kept .part");
+        assertTrue(Long.parseLong(secondary.rangeServed.get(0).replaceAll("\\D", "")) > 0, secondary.rangeServed.toString());
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count(), "the slow source is not retried");
+    }
+
+    @Test
+    @DisplayName("所有源都慢：不判失败，留在测得最快的源上下完（dev-board#2082）")
+    void allSourcesSlowStillFinishesOnTheFastestOne() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(60_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        publish(secondary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 6_000);
+        secondary.throttle.put(path, 12_000);
+
+        NativePackService svc = serviceWithFloor(1_000_000, primary.baseUrl(), secondary.baseUrl());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(30), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        var archiveRequests = secondary.requests.stream().filter(r -> r.path().equals(path)).toList();
+        assertEquals(2, archiveRequests.size(), "secondary judged slow once, then chosen again as the fastest: " + archiveRequests);
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count());
+    }
+
+    @Test
+    @DisplayName("只有一个源：再慢也不因吞吐放弃（dev-board#2082）")
+    void singleSlowSourceIsNeverAbandonedForSpeed() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(30_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 10_000);
+
+        NativePackService svc = serviceWithFloor(1_000_000, primary.baseUrl());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count());
+    }
+
+    @Test
+    @DisplayName("下载中状态带当前源与速率，供界面显示（dev-board#2082）")
+    void statusShowsSourceAndRateWhileDownloading() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(40_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 20_000);
+
+        NativePackService svc = serviceWithFloor(0, primary.baseUrl());
+        String host = primary.baseUrl().replaceFirst("^http://", "").replaceFirst("/.*$", "");
+        java.util.concurrent.atomic.AtomicReference<String> seenSource = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicLong seenRate = new java.util.concurrent.atomic.AtomicLong();
+        Thread poller = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                var st = svc.status(PACK_ID);
+                if (st.getSource() != null) seenSource.set(st.getSource());
+                seenRate.accumulateAndGet(st.getBytesPerSecond(), Math::max);
+                try { Thread.sleep(20); } catch (InterruptedException e) { return; }
+            }
+        });
+        poller.start();
+        try {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        } finally {
+            poller.interrupt();
+            poller.join();
+        }
+        assertEquals(host, seenSource.get());
+        assertTrue(seenRate.get() > 5_000 && seenRate.get() < 60_000, "rate near the 20 KB/s throttle: " + seenRate.get());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void queuedAutomaticInstallRespectsUninstallButManualInstallStillWorks(boolean manualWhileQueued) throws Exception {
@@ -1232,6 +1314,22 @@ class NativePackServiceTest {
         return new TestPackService(p, publicKeyPem, "0.21.0");
     }
 
+    /** Small windows so the throughput rule (dev-board#2082) fires in about a second. */
+    private NativePackService serviceWithFloor(long floorBytesPerSecond, String... baseUrls) {
+        PackProperties p = props(baseUrls);
+        p.setReadIdleTimeoutMs(5_000);
+        p.setMinBytesPerSecond(floorBytesPerSecond);
+        p.setSlowWarmupMs(200);
+        p.setSlowWindowMs(600);
+        return new TestPackService(p, publicKeyPem, "0.21.0");
+    }
+
+    private static byte[] incompressible(int size) {
+        byte[] b = new byte[size];
+        new java.util.Random(42).nextBytes(b);
+        return b;
+    }
+
     private static final class FileUtilHolder {
         static void del(Path p) {
             cn.hutool.core.io.FileUtil.del(p.toFile());
@@ -1438,6 +1536,8 @@ class NativePackServiceTest {
         final List<String> rangeServed = new CopyOnWriteArrayList<>();
         /** path -> 先发多少字节再吊住（0 = 只发响应头）；模拟半开连接 */
         final Map<String, Integer> hangAfter = new java.util.concurrent.ConcurrentHashMap<>();
+        /** path -> 字节/秒：活着但涓流的源（dev-board#2082），每 50 ms 发一小块并 flush */
+        final Map<String, Integer> throttle = new java.util.concurrent.ConcurrentHashMap<>();
         private final CountDownLatch release = new CountDownLatch(1);
         private final HttpServer server;
 
@@ -1507,6 +1607,26 @@ class NativePackServiceTest {
                 ex.sendResponseHeaders(206, slice.length);
             } else {
                 ex.sendResponseHeaders(200, slice.length);
+            }
+            Integer rate = throttle.get(path);
+            if (rate != null) {
+                int chunk = Math.max(1, rate / 20);
+                try (OutputStream out = ex.getResponseBody()) {
+                    for (int i = 0; i < slice.length; i += chunk) {
+                        out.write(slice, i, Math.min(chunk, slice.length - i));
+                        out.flush();
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                } catch (IOException clientClosed) {
+                    // the client gave up on this source: expected for a slow source
+                }
+                ex.close();
+                return;
             }
             try (OutputStream out = ex.getResponseBody()) {
                 out.write(slice);

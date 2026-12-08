@@ -23,6 +23,7 @@ export default {
   "stateServiceStarted": "サービス起動済み（機能未確認）",
   "errorServiceUnavailable": "コンポーネントサービスを起動できませんでした。インストール状態を確認して再試行してください。",
   "stateDownloadingRuntime": "ランタイムをダウンロード中 {percent}%",
+  "downloadSource": "ダウンロード元 {source} · {rate}",
   "stateDownloadingModel": "モデルをダウンロード中 {percent}%",
   "stateStartingService": "コンポーネントを起動中…",
   "stateVerifyingRuntime": "ダウンロードを検証中…",

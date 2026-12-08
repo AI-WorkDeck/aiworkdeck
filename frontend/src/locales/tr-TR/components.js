@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Hizmet başlatıldı (işlev henüz doğrulanmadı)",
   "errorServiceUnavailable": "Bileşen hizmeti başlatılamadı. Kurulumu kontrol edip tekrar deneyin.",
   "stateDownloadingRuntime": "Çalışma zamanı indiriliyor %{percent}",
+  "downloadSource": "Kaynak: {source} · {rate}",
   "stateDownloadingModel": "Model indiriliyor %{percent}",
   "stateStartingService": "Bileşen başlatılıyor…",
   "stateVerifyingRuntime": "İndirme doğrulanıyor…",

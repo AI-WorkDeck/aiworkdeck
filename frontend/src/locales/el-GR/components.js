@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Η υπηρεσία ξεκίνησε (η λειτουργία δεν έχει επαληθευτεί ακόμη)",
   "errorServiceUnavailable": "Η υπηρεσία του στοιχείου δεν μπόρεσε να ξεκινήσει. Ελέγξτε την εγκατάσταση και δοκιμάστε ξανά.",
   "stateDownloadingRuntime": "Λήψη περιβάλλοντος εκτέλεσης {percent}%",
+  "downloadSource": "Από {source} · {rate}",
   "stateDownloadingModel": "Λήψη μοντέλου {percent}%",
   "stateStartingService": "Εκκίνηση του στοιχείου…",
   "stateVerifyingRuntime": "Επαλήθευση της λήψης…",

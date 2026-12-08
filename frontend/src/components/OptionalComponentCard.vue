@@ -23,6 +23,7 @@
     <view v-if="item.phase === 'runtime' || item.phase === 'model'" class="oc-progress">
       <view class="oc-progress-fill" :style="{ width: (item.percent || 0) + '%' }" />
     </view>
+    <text v-if="sourceLine" class="oc-source">{{ sourceLine }}</text>
     <view class="oc-actions">
       <view v-if="!selectable && item.phase === 'model'" class="oc-btn" @tap="$emit('cancel', item.packId)">
         {{ $t('components.cancelDownload') }}
@@ -101,6 +102,14 @@ export default {
         default: return this.$t('components.stateNotInstalled')
       }
     },
+    /** dev-board#2082：运行时下载中显示当前源与速率 */
+    sourceLine() {
+      const it = this.item
+      if (it.phase !== 'runtime' || it.stage !== 'downloading' || !it.source) return ''
+      const bps = it.bytesPerSecond || 0
+      const rate = bps >= 1048576 ? (bps / 1048576).toFixed(1) + ' MB/s' : Math.round(bps / 1024) + ' KB/s'
+      return this.$t('components.downloadSource', { source: it.source, rate })
+    },
   },
   methods: {
     /** pack 段细分阶段（dev-board#1015）：下载 n% / 校验 / 解压 n% / 核对 / 写入 */
@@ -151,6 +160,7 @@ export default {
   line-height: 1.5;
 }
 .oc-usage { color: var(--awd-text-3); }
+.oc-source { display: block; margin-top: 4px; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
 .oc-progress {
   height: 6px;
   background: var(--awd-surface-3);
