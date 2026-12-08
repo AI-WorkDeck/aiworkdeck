@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "beschikbaar voor externe AI-apps (MCP)",
   "toolChangeRemoteServer": "maakt nu verbinding met een andere MCP-server of inloggegevens",
   "toolChangeHandler": "voert nu een andere bewerking uit",
-  "toolChangeSchema": "invoerparameters gewijzigd"
+  "toolChangeSchema": "invoerparameters gewijzigd",
+  "updateAllBtn": "Alles bijwerken ({n})",
+  "updateAllTitle": "Alle plug-ins en skills bijwerken die geen bevestiging nodig hebben",
+  "updateAllUpdated": "{n} bijgewerkt",
+  "updateAllFailed": "{n} mislukt, oude versie blijft",
+  "updateAllNeedsLook": "{n} bijgewerkt maar uitgeschakeld — bekijk ze",
+  "updateAllHeld": "{n} wachten op je akkoord",
+  "heldNeedsNewerApp": "Deze versie vereist een nieuwere app",
+  "heldNewPermissions": "De nieuwe versie vraagt nieuwe machtigingen: {list}. Open om te bevestigen.",
+  "autoUpdateGroupTitle": "Plug-in-updates",
+  "autoUpdateLabel": "Plug-ins automatisch bijwerken",
+  "autoUpdateHint": "Plug-ins en skills worden op de achtergrond bijgewerkt zodra er een nieuwe versie is. Updates die nieuwe machtigingen of een nieuwere app vragen wachten op je akkoord; een plug-in in gebruik wisselt de volgende keer dat je hem opent."
 }

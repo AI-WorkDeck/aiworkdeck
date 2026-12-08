@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "mở cho ứng dụng AI bên ngoài (MCP)",
   "toolChangeRemoteServer": "giờ kết nối tới máy chủ MCP hoặc thông tin xác thực khác",
   "toolChangeHandler": "giờ thực hiện một thao tác khác",
-  "toolChangeSchema": "tham số đầu vào đã thay đổi"
+  "toolChangeSchema": "tham số đầu vào đã thay đổi",
+  "updateAllBtn": "Cập nhật tất cả ({n})",
+  "updateAllTitle": "Cập nhật mọi plugin và kỹ năng không cần xác nhận",
+  "updateAllUpdated": "Đã cập nhật {n}",
+  "updateAllFailed": "{n} thất bại, giữ phiên bản cũ",
+  "updateAllNeedsLook": "{n} đã cập nhật nhưng đang tắt — hãy xem lại",
+  "updateAllHeld": "{n} đang chờ bạn đồng ý",
+  "heldNeedsNewerApp": "Phiên bản này cần ứng dụng mới hơn",
+  "heldNewPermissions": "Phiên bản mới yêu cầu quyền mới: {list}. Mở để xác nhận.",
+  "autoUpdateGroupTitle": "Cập nhật plugin",
+  "autoUpdateLabel": "Tự động cập nhật plugin",
+  "autoUpdateHint": "Plugin và kỹ năng được cập nhật ngầm khi có phiên bản mới. Bản cập nhật yêu cầu quyền mới hoặc ứng dụng mới hơn sẽ chờ bạn đồng ý; plugin đang dùng sẽ chuyển sang phiên bản mới ở lần mở sau."
 }
