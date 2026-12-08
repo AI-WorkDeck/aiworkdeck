@@ -140,7 +140,7 @@ export default {
   "catalogThisComputer": "このコンピューター · 開く準備ができました",
   "catalogOtherDevice": "別のコンピューター",
   "catalogDeviceAvailable": "利用可能 · {device}",
-  "catalogDeviceUnavailable": "コンピューターを開く · {device}",
+  "catalogDeviceUnavailable": "コンピューターの起動待ち · {device}",
   "catalogLoadingFiles": "ファイルを読み込み中です。このリストを閉じたり、別のプロジェクトを選択したりできます。",
   "catalogCancelled": "待機を停止しました",
   "catalogDeviceUnavailableHelp": "{device} で AI WorkDeck を開き、更新してファイルを取得してください。",
@@ -148,5 +148,5 @@ export default {
   "catalogAvailabilityLocal": "ここ",
   "catalogAvailabilityCloud": "クラウド",
   "catalogAvailabilityRemote": "利用可能",
-  "catalogAvailabilityWaiting": "コンピューターを開く"
+  "catalogAvailabilityWaiting": "コンピューターの起動待ち"
 }

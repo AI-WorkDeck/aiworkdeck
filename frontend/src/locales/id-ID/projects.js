@@ -140,7 +140,7 @@ export default {
   "catalogThisComputer": "Komputer ini · Siap dibuka",
   "catalogOtherDevice": "komputer lain",
   "catalogDeviceAvailable": "Tersedia · {device}",
-  "catalogDeviceUnavailable": "Buka komputer · {device}",
+  "catalogDeviceUnavailable": "Menunggu komputer · {device}",
   "catalogLoadingFiles": "Sedang memuat berkas. Anda dapat menutup daftar ini atau memilih proyek lain.",
   "catalogCancelled": "Berhenti menunggu",
   "catalogDeviceUnavailableHelp": "Buka AI WorkDeck di {device}, lalu muat ulang untuk mengambil berkas.",
@@ -148,5 +148,5 @@ export default {
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Tersedia",
-  "catalogAvailabilityWaiting": "Buka komputer"
+  "catalogAvailabilityWaiting": "Menunggu komputer"
 }

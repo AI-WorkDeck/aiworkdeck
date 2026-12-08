@@ -121,7 +121,7 @@ import { ICONS } from '@/config/icons.js'
 import { host } from '@/services/host.js'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { createTtsReader } from '@/utils/ttsReader.js'
-import { hasTtsText } from '@/utils/ttsText.js'
+import { hasTtsText, defaultTtsVoice } from '@/utils/ttsText.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 
 // 本机语音引擎 = 运行时 pack + 模型两件事（设计 §3.1）。0.38.0 起运行时也是按需下载的，
@@ -333,8 +333,8 @@ export default {
         
         if (res && Array.isArray(res)) {
             this.voices = res
-            // Default to first available voice
-            const defaultVoice = this.voices.find(v => v.voiceId === this.selectedVoiceId) || this.voices[0]
+            // Keep the user's choice; otherwise a voice in the UI language (a Chinese voice drops English words)
+            const defaultVoice = this.voices.find(v => v.voiceId === this.selectedVoiceId) || defaultTtsVoice(this.voices, this.$i18n?.locale)
             if (defaultVoice) {
                 this.selectedVoiceId = defaultVoice.voiceId
                 this.selectedVoiceName = defaultVoice.name

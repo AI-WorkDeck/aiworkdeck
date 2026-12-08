@@ -140,7 +140,7 @@ export default {
   "catalogThisComputer": "Bu bilgisayar · Açmaya hazır",
   "catalogOtherDevice": "başka bir bilgisayar",
   "catalogDeviceAvailable": "Kullanılabilir · {device}",
-  "catalogDeviceUnavailable": "Bilgisayarı aç · {device}",
+  "catalogDeviceUnavailable": "Bilgisayar bekleniyor · {device}",
   "catalogLoadingFiles": "Dosyalar yükleniyor. Bu listeyi kapatabilir veya başka bir proje seçebilirsiniz.",
   "catalogCancelled": "Beklemekten vazgeçildi",
   "catalogDeviceUnavailableHelp": "{device} üzerinde AI WorkDeck'i açın, ardından dosyaları almak için yenileyin.",
@@ -148,5 +148,5 @@ export default {
   "catalogAvailabilityLocal": "Burada",
   "catalogAvailabilityCloud": "Bulut",
   "catalogAvailabilityRemote": "Kullanılabilir",
-  "catalogAvailabilityWaiting": "Bilgisayarı aç"
+  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor"
 }
