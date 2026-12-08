@@ -357,7 +357,7 @@
           v-for="p in railShownPlugins"
           :key="p.key"
           class="rail-btn"
-          :class="{ active: (p.isDynamic && p.hasDeclaredViews && !p.sidebarView && workspaceTabState('plugin', p.pluginId) === 'active') || ((leftPaneKey === p.key || (p.key === 'files' && isExplorerPane)) && !sidebarCollapsed) || (p.key === 'staging' && stagingPinned), 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
+          :class="{ active: railActive === p.key || (p.key === 'staging' && stagingPinned), 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
           :title="(p.labelKey && $t(p.labelKey)) || p.label"
           :draggable="!isClientView"
           @tap="onRailBtnTap(p.key)"
@@ -2775,6 +2775,7 @@ import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
+import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey } from './shellContext.js'
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
@@ -2999,6 +3000,10 @@ export default {
       sidebarCollapsed: true,
       isCompactLayout: false,
       leftPaneKey: null, // Initialize to null to prevent premature loading
+      // 外壳模型（dev-board#2055）：上一个「工具」面板（资源管理器/搜索/版本…），插件标签以外的标签回到它；
+      // shellAutoCollapsed 记「是外壳因当前标签没有侧视图才收的」，换到有面板的上下文时再展开，用户手动收起的不动
+      lastCorePaneKey: null,
+      shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
       // 一个不渲染的 tab 上（v-else 兜底能救，但 tab 条上没有高亮项，看着像坏了）。
@@ -3643,6 +3648,20 @@ export default {
     },
     isScratchWorkspace() {
       return isScratchProject(this.project)
+    },
+    // 外壳模型（dev-board#2055）：焦点窗格的活跃标签是唯一事实源，rail 高亮与左栏跟它走
+    shellActiveTab() {
+      return this.splitMode && this.focusedPane === 'right' ? this.activeFileRight : this.activeFileLeft
+    },
+    shellActiveTabKey() {
+      const tab = this.shellActiveTab
+      return `${this.viewMode}|${tab ? tab.id : ''}|${this.dynamicPluginsLoaded ? 1 : 0}`
+    },
+    shellContextKey() {
+      return contextPluginOf(this.shellActiveTab, this.dynamicPlugins)?.key || null
+    },
+    railActive() {
+      return railActiveKey({ plugins: this.dynamicPlugins, contextKey: this.shellContextKey, leftPaneKey: this.leftPaneKey, sidebarCollapsed: this.sidebarCollapsed })
     },
     isChatMode() {
       return this.viewMode === 'chat'
@@ -5003,6 +5022,7 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    shellActiveTabKey() { this.syncShellToActiveTab() },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {
       clearTimeout(this._historySearchTimer)
@@ -5095,6 +5115,9 @@ export default {
       if (key === 'plugin-insight' && !this.insightDocFileId) this.rightPaneKey = 'ai'
     },
     leftPaneKey(key) {
+      // 外壳模型（dev-board#2055）：记下上一个「工具」面板，插件标签以外的标签回到它。
+      // 插件清单到之前认不出 plugin-* 是不是上下文插件，先不记
+      if (key && (key.startsWith('plugin-') ? this.dynamicPluginsLoaded && !isContextPaneKey(key, this.dynamicPlugins) : true)) this.lastCorePaneKey = key
       if (key === 'plugin-insight' && !this.insightDocFileId) this.leftPaneKey = 'files'
       // Visualization owns its questions and transcript in the left pane.
       // Keep the unrelated chat mounted, but remove the competing input surface.
@@ -7635,6 +7658,7 @@ export default {
 
     toggleSidebar() {
       this.sidebarCollapsed = !this.sidebarCollapsed
+      this.shellAutoCollapsed = false
       saveSidebarCollapsed(uniStorage, this.sidebarCollapsed)
       this.$nextTick(() => this.triggerWorkbenchResize())
     },
@@ -8857,12 +8881,6 @@ export default {
             }
           })
           this.dynamicPluginsLoaded = true
-          for (const tab of [...this.leftFiles, ...this.rightFiles]) if (tab.tabType === 'calendar') {
-            const oldId = tab.id
-            tab.tabType = 'plugin'; tab.pluginId = 'calendar'; tab.id = 'plugin-calendar'
-            if (this.activeFileIdLeft === oldId) this.activeFileIdLeft = tab.id
-            if (this.activeFileIdRight === oldId) this.activeFileIdRight = tab.id
-          }
           this.reconcilePluginTabs()
           if (this.pendingCalendarOpen) { const pending = this.pendingCalendarOpen; this.pendingCalendarOpen = null; this.openCalendarTab(pending) }
           if (this.pendingPluginWorkspace) { const pending = this.pendingPluginWorkspace; this.pendingPluginWorkspace = null; this.openPluginTab(pending) }
@@ -8871,6 +8889,9 @@ export default {
             this.leftPaneKey = this.hasNamedProject ? 'files' : NO_PROJECT_DEFAULT_PANE
             if (!this.leftPaneKey) this.sidebarCollapsed = true
           }
+          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏
+          if (!this.lastCorePaneKey && this.hasNamedProject && !this.isClientView) this.lastCorePaneKey = 'files'
+          this.syncShellToActiveTab?.()
           console.log('Dynamic plugins loaded:', this.dynamicPlugins)
         }
       } catch (e) {
