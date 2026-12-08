@@ -171,7 +171,7 @@ test('balloon geometry already containing metadata requires no detail request, e
   h.move(); t.mock.timers.tick(160); await h.settle()
   assert.deepEqual(h.calls.map(c => c.action), ['get_review_layout'])
   assert.equal(h.root.hidden, false)
-  assert.match(h.root.textContent, /未知作者/)
+  assert.match(h.root.textContent, /未署名/) // editor.review.unknownAuthor (patrol 1205-1150: labels come from the locale files)
 })
 
 
@@ -228,4 +228,19 @@ test('suspending a command rejects its predecessor hover result even after resum
   h.move(); t.mock.timers.tick(160); await h.settle()
   assert.equal(h.calls.length, 4, 'old model geometry and metadata were discarded')
   assert.equal(h.root.hidden, false)
+})
+
+// patrol 1205-1150: zh-TW got Simplified labels and the other 17 languages English. Labels now come from the
+// app locale's editor dictionary; keys it lacks fall back to zh-CN / en-US by ?uilang=.
+test('review labels follow the app locale dictionary, with per-key fallback', async () => {
+  const { reviewLabels } = await import('../../src/composables/reviewLabels.js')
+  const zhTW = (await import('../../src/locales/zh-TW/editor.js')).default
+  const ja = (await import('../../src/locales/ja-JP/editor.js')).default
+  const tw = reviewLabels('zh-TW', zhTW)
+  assert.equal(tw.title, '批註與修訂'); assert.equal(tw.remove, '刪除'); assert.equal(tw.reopen, '重新開啟')
+  const card = revisionHoverCard({ data: { type: 'Delete', author: '' } }, 'x', 'en-US', reviewLabels('en-US', ja))
+  assert.deepEqual([card.type, card.author], [ja.reviewBalloons.delete, ja.review.unknownAuthor])
+  const partial = reviewLabels('en-US', { reviewBalloons: { title: 'Nur Titel' } })
+  assert.equal(partial.title, 'Nur Titel'); assert.equal(partial.save, 'Save')
+  assert.equal(revisionHoverCard({ data: { type: 'Insert', author: 'Ann' } }, 'Ann', 'en-US').author, 'Ann (Me)')
 })

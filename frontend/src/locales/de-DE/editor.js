@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Lokale Schriftarten verwalten...",
     "savedToast": "Gespeichert. Gilt für neu geöffnete Dokumente"
   },
+  "reviewBalloons": {
+    "title": "Kommentare und Änderungen",
+    "overview": "Prüfliste",
+    "insert": "Eingefügt",
+    "delete": "Gelöscht",
+    "replace": "Ersetzt",
+    "table": "Tabelle",
+    "comment": "Kommentar",
+    "edit": "Bearbeiten",
+    "remove": "Löschen",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "more": "Einige Prüfeinträge werden nicht angezeigt.",
+    "failed": "Die Überprüfung konnte nicht aktualisiert werden. Bitte erneut versuchen.",
+    "empty": "Keine Kommentare oder Änderungen",
+    "other": "Änderung",
+    "meName": "{name} (ich)",
+    "resolve": "Erledigen",
+    "reopen": "Wieder öffnen",
+    "refresh": "Überprüfung aktualisieren"
+  },
   "semanticWriting": {
     "staleError": "Dokumenttext oder Cursorposition hat sich geändert. Bitte Vorschläge neu generieren.",
     "maxFourMaterialsError": "Wählen Sie höchstens 4 Projektunterlagen aus.",

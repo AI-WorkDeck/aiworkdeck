@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Gerenciar fontes locais...",
     "savedToast": "Salvo. Aplica-se a documentos abertos a partir de agora"
   },
+  "reviewBalloons": {
+    "title": "Comentários e alterações",
+    "overview": "Lista de revisão",
+    "insert": "Inserido",
+    "delete": "Excluído",
+    "replace": "Substituído",
+    "table": "Tabela",
+    "comment": "Comentário",
+    "edit": "Editar",
+    "remove": "Excluir",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "more": "Alguns itens de revisão não são exibidos.",
+    "failed": "Não foi possível atualizar a revisão. Tente novamente.",
+    "empty": "Nenhum comentário ou alteração",
+    "other": "Alteração",
+    "meName": "{name} (eu)",
+    "resolve": "Resolver",
+    "reopen": "Reabrir",
+    "refresh": "Atualizar revisão"
+  },
   "semanticWriting": {
     "staleError": "O texto do documento ou a posição do cursor mudou. Gere as sugestões novamente.",
     "maxFourMaterialsError": "Selecione até 4 materiais do projeto.",

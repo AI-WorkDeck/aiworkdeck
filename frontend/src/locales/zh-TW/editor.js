@@ -934,6 +934,27 @@ export default {
     "manageEntry": "管理本機字型…",
     "savedToast": "已儲存，新開啟的文件生效"
   },
+  "reviewBalloons": {
+    "title": "批註與修訂",
+    "overview": "審閱清單",
+    "insert": "插入",
+    "delete": "刪除",
+    "replace": "取代",
+    "table": "表格",
+    "comment": "批註",
+    "edit": "編輯",
+    "remove": "刪除",
+    "save": "儲存",
+    "cancel": "取消",
+    "more": "部分審閱項目暫未顯示。",
+    "failed": "審閱更新失敗，請重試。",
+    "empty": "暫無批註或修訂",
+    "other": "變更",
+    "meName": "{name}（我）",
+    "resolve": "解決",
+    "reopen": "重新開啟",
+    "refresh": "重新整理審閱"
+  },
   "semanticWriting": {
     "staleError": "內文或游標已變更，請重新產生建議。",
     "maxFourMaterialsError": "最多選擇四份專案資料。",

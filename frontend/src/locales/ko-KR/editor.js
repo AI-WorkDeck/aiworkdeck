@@ -934,6 +934,27 @@ export default {
     "manageEntry": "로컬 글꼴 관리...",
     "savedToast": "저장되었습니다. 새로 열리는 문서에 적용됩니다"
   },
+  "reviewBalloons": {
+    "title": "메모 및 변경 내용",
+    "overview": "검토 목록",
+    "insert": "삽입됨",
+    "delete": "삭제됨",
+    "replace": "바뀜",
+    "table": "표",
+    "comment": "메모",
+    "edit": "편집",
+    "remove": "삭제",
+    "save": "저장",
+    "cancel": "취소",
+    "more": "일부 검토 항목이 표시되지 않았습니다.",
+    "failed": "검토를 업데이트하지 못했습니다. 다시 시도하세요.",
+    "empty": "메모나 변경 내용이 없습니다",
+    "other": "변경",
+    "meName": "{name}(나)",
+    "resolve": "해결",
+    "reopen": "다시 열기",
+    "refresh": "검토 새로 고침"
+  },
   "semanticWriting": {
     "staleError": "문서 내용 또는 커서 위치가 변경되었습니다. 제안을 다시 생성해 주세요.",
     "maxFourMaterialsError": "프로젝트 자료는 최대 4개까지 선택할 수 있습니다.",

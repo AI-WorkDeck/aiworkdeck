@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Kelola Huruf Lokal...",
     "savedToast": "Tersimpan. Berlaku untuk dokumen yang baru dibuka"
   },
+  "reviewBalloons": {
+    "title": "Komentar dan perubahan",
+    "overview": "Daftar tinjauan",
+    "insert": "Disisipkan",
+    "delete": "Dihapus",
+    "replace": "Diganti",
+    "table": "Tabel",
+    "comment": "Komentar",
+    "edit": "Edit",
+    "remove": "Hapus",
+    "save": "Simpan",
+    "cancel": "Batal",
+    "more": "Beberapa item tinjauan tidak ditampilkan.",
+    "failed": "Tidak dapat memperbarui tinjauan. Coba lagi.",
+    "empty": "Tidak ada komentar atau perubahan",
+    "other": "Perubahan",
+    "meName": "{name} (Saya)",
+    "resolve": "Selesaikan",
+    "reopen": "Buka kembali",
+    "refresh": "Muat ulang tinjauan"
+  },
   "semanticWriting": {
     "staleError": "Teks dokumen atau posisi kursor telah berubah. Silakan buat ulang saran.",
     "maxFourMaterialsError": "Pilih maksimal 4 materi proyek.",

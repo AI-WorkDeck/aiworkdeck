@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Quản lý phông chữ trên máy...",
     "savedToast": "Đã lưu. Áp dụng cho các tài liệu mở mới"
   },
+  "reviewBalloons": {
+    "title": "Nhận xét và thay đổi",
+    "overview": "Danh sách xem xét",
+    "insert": "Đã chèn",
+    "delete": "Đã xóa",
+    "replace": "Đã thay thế",
+    "table": "Bảng",
+    "comment": "Nhận xét",
+    "edit": "Sửa",
+    "remove": "Xóa",
+    "save": "Lưu",
+    "cancel": "Hủy",
+    "more": "Một số mục xem xét chưa được hiển thị.",
+    "failed": "Không thể cập nhật xem xét. Hãy thử lại.",
+    "empty": "Không có nhận xét hoặc thay đổi",
+    "other": "Thay đổi",
+    "meName": "{name} (Tôi)",
+    "resolve": "Giải quyết",
+    "reopen": "Mở lại",
+    "refresh": "Làm mới xem xét"
+  },
   "semanticWriting": {
     "staleError": "Văn bản tài liệu hoặc vị trí con trỏ đã thay đổi. Vui lòng tạo lại gợi ý.",
     "maxFourMaterialsError": "Chỉ được chọn tối đa 4 tài liệu dự án.",

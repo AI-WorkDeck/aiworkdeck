@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Lokale lettertypen beheren...",
     "savedToast": "Opgeslagen. Van toepassing op nieuw geopende documenten"
   },
+  "reviewBalloons": {
+    "title": "Opmerkingen en wijzigingen",
+    "overview": "Revisielijst",
+    "insert": "Ingevoegd",
+    "delete": "Verwijderd",
+    "replace": "Vervangen",
+    "table": "Tabel",
+    "comment": "Opmerking",
+    "edit": "Bewerken",
+    "remove": "Verwijderen",
+    "save": "Opslaan",
+    "cancel": "Annuleren",
+    "more": "Sommige revisie-items worden niet weergegeven.",
+    "failed": "Revisie kon niet worden bijgewerkt. Probeer het opnieuw.",
+    "empty": "Geen opmerkingen of wijzigingen",
+    "other": "Wijziging",
+    "meName": "{name} (ik)",
+    "resolve": "Oplossen",
+    "reopen": "Heropenen",
+    "refresh": "Revisie vernieuwen"
+  },
   "semanticWriting": {
     "staleError": "De documenttekst of cursorpositie is gewijzigd. Genereer de suggesties opnieuw.",
     "maxFourMaterialsError": "Selecteer maximaal 4 projectmaterialen.",
