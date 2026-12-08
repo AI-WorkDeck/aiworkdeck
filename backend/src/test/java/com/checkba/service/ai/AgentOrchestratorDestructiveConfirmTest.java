@@ -187,6 +187,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         var json = cn.hutool.json.JSONUtil.parseObj(card);
         assertTrue(json.getStr("question").startsWith("确认执行「"), json.getStr("question"));
         assertTrue(json.getStr("question").contains("合同草稿.docx"), json.getStr("question"));
+        assertFalse(json.getStr("question").contains("targetsJson"), "dev-board#2109：不回显参数名 " + json.getStr("question"));
         assertEquals(List.of("执行", "取消"), json.getJSONArray("options").stream()
                 .map(o -> ((cn.hutool.json.JSONObject) o).getStr("label")).toList());
     }
