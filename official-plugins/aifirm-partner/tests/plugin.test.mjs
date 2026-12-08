@@ -35,10 +35,23 @@ test('every panel key and dynamic CLAWS transcript event the code uses is define
   assert.ok(l10nJs.includes('"panel.m.event.lawyer_selected"'), 'panel-l10n.js includes synced event.lawyer_selected')
 })
 
-test('the lawyer finalises; the wording never says the lawyer signs', () => {
+test('the lawyer marks a version reviewed; the wording never says the lawyer signs', () => {
   for (const loc of ['zh-CN', 'zh-TW']) {
     for (const [k, v] of Object.entries(load(loc))) assert.doesNotMatch(String(v), /签署|簽署|签发|簽發/, `${loc} ${k}`)
   }
+})
+
+// Owner 11-27: the lawyer never finalises; the client makes the final decision. Desk strings say "Mark reviewed" (标记已审阅).
+test('no locale says the lawyer finalises (finalise / 审定 / 定稿); the sign-off is "Mark reviewed"', () => {
+  const BANNED = /finali[sz]|finaliz|審定|审定|定稿|確定稿/i
+  for (const loc of LOCALES) {
+    for (const [k, v] of Object.entries(load(loc))) assert.doesNotMatch(String(v), BANNED, `${loc} ${k}`)
+  }
+  for (const f of ['web/panel-l10n.js', 'manifest.json', 'README.md']) assert.doesNotMatch(read(f), BANNED, f)
+  assert.equal(load('en-US')['panel.m.action.signoff'], 'Mark reviewed')
+  assert.equal(load('zh-CN')['panel.m.action.signoff'], '标记已审阅')
+  assert.equal(load('en-US')['panel.m.status.signed'], 'Reviewed')
+  assert.equal(load('zh-CN')['panel.m.status.signed'], '已审阅')
 })
 
 test('manifest: unique panel-only tools, the JAR it declares, views, connection and operation cap', () => {
@@ -59,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.8')
+  assert.equal(manifest.version, '1.0.9')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -108,8 +121,9 @@ test('firm desk: no marketplace, pass or profile prompts, one count row, one pri
   assert.match(js, /profBtn\.hidden = !active \|\| Boolean\(S\.firm\)/)
   assert.match(js, /\$\('m-kpis'\)\.hidden = Boolean\(S\.firm\)/)
   assert.match(js, /S\.firm && S\.counts\[s\] \? ' · ' \+ S\.counts\[s\]/)
-  // The bar: the state's primary (accept → finalise; save while editing), then Open in Word and Schedule call, then More.
-  assert.match(js, /accept \|\| saveVer \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
+  // The bar: the state's primary (accept → share changes → apply · mark reviewed; save while editing), then Open in Word
+  // and Schedule call, then More (which keeps Mark reviewed while a change step is the primary).
+  assert.match(js, /accept \|\| saveVer \|\| stepBtn \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
 })
 
 // #2069 screening polish: no empty "—" rows in the review request; the header link looks like the buttons beside it.
@@ -156,4 +170,76 @@ test('framing calls (#2069 B3b): every fr.* key defined; a booked call goes on t
   assert.match(html, /id="mp-framing"/)
   assert.equal(manifest.contributes.connections[0].operations.svConfig.method, 'GET')
   assert.match(read('web/matters.js'), /window\.AIF_FRAMING\.init\(/)
+})
+
+// #2069 B3b screening: firm tabs share one count style; no consent chip while recording is not offered; list text is
+// clamped to two lines; the framing detail has exactly one primary action at a time (confirm -> brief -> plan -> send).
+test('framing polish (#2069 B3b screening): tab names, no recording chip, two-line clamp, one primary at a time', () => {
+  const fr = read('web/framing.js'), mj = read('web/matters.js'), css = read('web/panel.css')
+  for (const loc of LOCALES) {
+    const d = load(loc)
+    assert.equal(d['panel.m.firm.tab.matters'], d['panel.mode.matters'] + ' · {n}', loc)
+    assert.match(d['panel.m.fr.tab'], / · \{n\}$/, loc)
+  }
+  assert.match(mj, /t\(S\.firm \? 'firm\.tab\.matters' : 'mp\.tab\.matters', \{ n: S\.list\.length \}\)/)
+  assert.doesNotMatch(fr, /clientConsent(Yes|No)/, 'recording is not offered: no consent chip')
+  assert.doesNotMatch(fr, /\.slice\(0, 90\)/, 'no mid-word cut')
+  assert.match(css, /#fr-list \.lead \.desc \{[^}]*-webkit-line-clamp: 2/)
+  assert.doesNotMatch(fr, /class: '[^']*awd-btn-primary/, 'the primary class is only set by syncPrimary')
+  for (const s of ['confirm', 'brief', 'generate', 'send']) assert.match(fr, new RegExp(`'data-step': '${s}'`))
+  assert.match(fr, /b\.classList\.toggle\('awd-btn-primary', b\.dataset\.step === next\)/)
+  assert.match(fr, /plan\.hidden = !memo\.value\.trim\(\)/, 'the plan block appears once there is a framework')
+})
+
+// #2069 B5: changes to agree go to the client, come back approved or questioned, and are applied before Mark reviewed.
+test('changes to agree (#2069 B5): share, wait, share again, apply then mark reviewed', () => {
+  const js = read('web/matters.js'), ops = manifest.contributes.connections[0].operations
+  assert.deepEqual([ops.matterReviewShare, ops.matterReviewApply], [{ path: '/api/portal/matter/review-share', method: 'POST' }, { path: '/api/portal/matter/review-apply', method: 'POST' }])
+  for (const loc of LOCALES) {
+    const d = load(loc)
+    assert.ok(d['panel.m.action.applySign'].endsWith(' · ' + d['panel.m.action.signoff']), loc + ': the apply button ends in Mark reviewed')
+    for (const k of ['action.share', 'action.shareAgain', 'action.waiting', 'changes.shared', 'changes.edited', 'changes.applied', 'changes.reply.ask', 'toast.applied', 'err.draftChanged', 'event.proposal']) assert.ok(d['panel.m.' + k], loc + ' ' + k)
+  }
+  assert.equal(load('zh-CN')['panel.m.action.applySign'], '应用修改 · 标记已审阅')
+  // The step logic, run on its own.
+  const src = js.slice(js.indexOf('  const norm = '), js.indexOf('  async function shareChanges'))
+  const proposalStep = new Function(src + '; return proposalStep')()
+  const R = { status: 'ready', items: { a: { action: 'edit', old: 'x', new: 'y' }, b: { action: 'keep' } }, decisions: { a: { state: 'accepted' }, b: { state: 'accepted' } } }
+  const item = (reply, extra = {}) => ({ key: 'a', action: 'edit', new: 'y', modified: false, reply, ...extra })
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: {} } }), 'sign', 'nothing decided: mark reviewed')
+  assert.equal(proposalStep({ deskReview: R }), 'share')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item(null)] } }), 'wait')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'ask', text: 'no' })] } }), 'wait')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'modified', text: 'z  w' } } }, proposal: { status: 'shared', items: [item({ state: 'ask' })] } }), 'reshare')
+  assert.equal(proposalStep({ deskReview: { ...R, decisions: { a: { state: 'modified', text: 'z  w' } } }, proposal: { status: 'shared', items: [item(null, { new: 'z w', modified: true })] } }), 'wait', 'whitespace does not count as a change')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'shared', items: [item({ state: 'approved' })] } }), 'apply')
+  assert.equal(proposalStep({ deskReview: R, proposal: { status: 'applied', items: [item({ state: 'approved' })] } }), 'sign')
+  assert.equal(proposalStep({ deskReview: { status: 'ready', items: { c: { kind: 'check', action: 'keep' } }, decisions: { c: { state: 'accepted' } } } }), 'sign', 'an accepted keep changes nothing')
+  assert.match(js, /const r = await call\('matterReviewApply', \{ id: S\.selected, lawyer: \(await profile\(\)\)\.name \|\| \(lc && lc\.name \? E\.pick\(lc\.name\) : ''\) \|\| '' \}\)[\s\S]{0,700}await signOff\(\)/, 'apply opens the Mark reviewed dialog')
+})
+
+// #2069 B5 screening round: what the client reads follows the lawyer's modification; the desk reads cleanly.
+test('B5 screening fixes: modify retitles, versions count at once, Mark reviewed prefills, titles lead, no empty rows', () => {
+  const m = read('web/matters.js'), fr = read('web/framing.js'), css = read('web/panel.css')
+  // 1. The Modify box carries the title and reason the client sees, prefilled, and sends them with the new words.
+  assert.match(m, /field\(t\('sugg\.modTitle'\), title\), field\(t\('sugg\.modWhy'\), why\)/)
+  assert.match(m, /decide\(key, 'modify', area\.value, \{ title: title\.value, why: why\.value \}\)/)
+  assert.match(m, /\{ text, \.\.\.own \}/)
+  assert.match(m, /const titleOf = \(s, dd\) => \(dd && dd\.state === 'modified' && dd\.title\) \|\| said\(s\.title\)/)
+  assert.match(m, /h\('div', \{ class: 'subj' \}, titleOf\(R\.items\[k\], dec\[k\]\)/)
+  assert.match(m, /\[dec\[k\]\.text, dec\[k\]\.title \|\| en\(R\.items\[k\]\.title\), dec\[k\]\.why \|\| en\(R\.items\[k\]\.why\)\]/, 'a new title or reason alone asks to share again')
+  // 2. After apply the list row reads the new count before the dialog opens.
+  assert.match(m, /S\.list = S\.list\.map\(\(m\) => \(m\.id === S\.selected \? \{ \.\.\.m, versions: r\.n \} : m\)\); renderList\(\); await load\(\) \}\s*\} catch/)
+  // 3. Mark reviewed: saved profile first, else the assigned lawyer's card from the server.
+  for (const [f, k] of [['name', 'name'], ['title', 'title'], ['admission', 'admissions'], ['firm', 'firm']]) assert.match(m, new RegExp(`p\\.${f} \\|\\| card\\('${k}'\\)`))
+  // 6. The change's title is the strong line; its wording is secondary.
+  assert.match(css, /\.changes-agree li > \.subj \{[^}]*font-weight: 600/)
+  assert.match(css, /\.changes-agree li > \.diff, \.changes-agree li > \.ans \{[^}]*--awd-text-2/)
+  // Firm records: no "Matter —" row; framing detail never an empty box; document tiles are not the serif document view.
+  assert.doesNotMatch(m, /k\.intakeNo \? k\.intakeNo \+ .* : '—'/)
+  assert.match(fr, /F\.selected = F\.list\[0\]\.id/)
+  assert.doesNotMatch(fr, /class: 'doc' \}/)
+  assert.match(css, /\.framing \.fr-doc/)
+  // A framing call in the Matters list reads its topic (a booked call has no note), never an empty card.
+  assert.match(m, /\(m\.consult && \(m\.consult\.note \|\| m\.consult\.topic\)\)/)
 })

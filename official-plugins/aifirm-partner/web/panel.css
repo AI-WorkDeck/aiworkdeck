@@ -347,7 +347,7 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .framing .slots { display: grid; gap: 6px; margin: 6px 0 10px; }
 .framing .docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin: 8px 0 12px; }
 .framing label { display: grid; gap: 4px; margin: 6px 0; }
-.framing .slot, .framing .doc, .framing label.check { display: flex; gap: 8px; align-items: flex-start; }
+.framing .slot, .framing .fr-doc, .framing label.check { display: flex; gap: 8px; align-items: flex-start; }
 .framing textarea { width: 100%; resize: vertical; }
 .framing .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .framing .ai-out { margin-top: 8px; font-size: 13px; line-height: 1.6; }
@@ -364,3 +364,13 @@ a.awd-btn, a.awd-btn:hover { text-decoration: none; color: inherit; }
 .framing .memo-preview p { margin: 0 0 6px; }
 .framing .cal-on { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; }
 .framing .cal-pick { display: grid; gap: 6px; margin: 4px 0 8px; }
+/* Framing list: the client's request in two lines, cut with an ellipsis (never mid-word without one). */
+#fr-list .lead .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.45; margin-top: 4px; }
+/* #2069 B5: the client's reply on each shared change */
+.changes-agree .subj { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The change's title is the item's first line, as on the other desk items; its wording reads secondary (#2069 B5 screening). */
+.changes-agree li > .subj { font-size: 13px; font-weight: 600; color: var(--awd-text, #2B2A26); }
+.changes-agree li > .diff, .changes-agree li > .ans { color: var(--awd-text-2, #5C584F); font-size: 12.5px; }
+.changes-agree .chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--awd-border-subtle, #ECEAE3); color: var(--awd-text-3, #8E897C); }
+.changes-agree .chip.accepted { color: var(--awd-accent-text, #2F5D50); background: var(--awd-accent-wash, #EAF2EF); border-color: transparent; }
+.changes-agree .chip.asked { color: var(--awd-text-2, #5C584F); font-weight: 500; font-style: italic; white-space: normal; }
