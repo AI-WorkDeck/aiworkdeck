@@ -56,7 +56,7 @@ export default {
   "enable": "Ativar Histórico de Versões",
   "repoSize": "O histórico ocupa {size}",
   "disable": "Desativar e excluir todo o histórico",
-  "disableConfirmContent": "Todo o histórico salvo deste projeto será excluído permanentemente. Você não poderá mais voltar a um estado anterior, e isso não poderá ser recuperado. Nenhum arquivo no seu disco será alterado. Ele não será reativado sozinho — você sempre poderá reativá-lo manualmente.",
+  "disableConfirmContent": "Todo o histórico salvo deste projeto será excluído permanentemente. Você não poderá mais voltar a um estado anterior, e isso não poderá ser recuperado. Nenhum arquivo no seu disco será alterado. Ele não será reativado sozinho — você sempre poderá reativá-lo manualmente. As cópias no seu backup na nuvem também são excluídas assim que este dispositivo estiver on-line; as cópias em nossos backups criptografados de servidor expiram em até 28 dias.",
   "disableConfirmOk": "Excluir todo o histórico",
   "disabled": "O Histórico de Versões foi desativado e o histórico foi excluído",
   "disableFailed": "Falha ao desativar. Tente novamente mais tarde.",

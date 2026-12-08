@@ -56,7 +56,7 @@ export default {
   "enable": "Activar historial de versiones",
   "repoSize": "El historial ocupa {size}",
   "disable": "Desactivar y eliminar todo el historial",
-  "disableConfirmContent": "Todo el historial guardado de este proyecto se eliminará de forma permanente. Ya no podrá volver a un estado anterior ni recuperarlo. Ninguno de los archivos de su disco se verá afectado. No volverá a activarse por sí solo; puede volver a activarlo manualmente cuando quiera.",
+  "disableConfirmContent": "Todo el historial guardado de este proyecto se eliminará de forma permanente. Ya no podrá volver a un estado anterior ni recuperarlo. Ninguno de los archivos de su disco se verá afectado. No volverá a activarse por sí solo; puede volver a activarlo manualmente cuando quiera. Las copias de tu copia de seguridad en la nube también se eliminan en cuanto este dispositivo esté en línea; las copias en nuestras copias de seguridad cifradas del servidor caducan en un plazo de 28 días.",
   "disableConfirmOk": "Eliminar todo el historial",
   "disabled": "El historial de versiones se ha desactivado y el historial se ha eliminado",
   "disableFailed": "Error al desactivar. Inténtelo de nuevo más tarde.",

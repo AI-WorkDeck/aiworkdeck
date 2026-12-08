@@ -56,7 +56,7 @@ export default {
   "enable": "Aktifkan Riwayat Versi",
   "repoSize": "Riwayat menggunakan {size}",
   "disable": "Matikan dan hapus semua riwayat",
-  "disableConfirmContent": "Semua riwayat tersimpan untuk proyek ini akan dihapus permanen. Anda tidak akan bisa kembali ke keadaan sebelumnya, dan tidak dapat dipulihkan. Tidak ada berkas di disk Anda yang terpengaruh. Fitur ini tidak akan menyala kembali dengan sendirinya — Anda selalu dapat mengaktifkannya kembali secara manual.",
+  "disableConfirmContent": "Semua riwayat tersimpan untuk proyek ini akan dihapus permanen. Anda tidak akan bisa kembali ke keadaan sebelumnya, dan tidak dapat dipulihkan. Tidak ada berkas di disk Anda yang terpengaruh. Fitur ini tidak akan menyala kembali dengan sendirinya — Anda selalu dapat mengaktifkannya kembali secara manual. Salinan di cadangan cloud Anda juga dihapus segera setelah perangkat ini online; salinan di cadangan server terenkripsi kami kedaluwarsa dalam 28 hari.",
   "disableConfirmOk": "Hapus semua riwayat",
   "disabled": "Riwayat Versi dimatikan dan riwayat telah dihapus",
   "disableFailed": "Gagal mematikan. Silakan coba lagi nanti.",

@@ -154,14 +154,41 @@ public class LocalVersionObjectStore {
         return total;
     }
 
-    /** Only used by an explicit project/history deletion or failed-clone compensation. */
+    /**
+     * Only used by an explicit project/history deletion or failed-clone compensation.
+     * dev-board#2028: the project's cloud copies (file cloud backup) must go too. A marker is written first, so
+     * the backup worker purges them even if this process stops halfway or the cloud is unreachable right now.
+     */
     public void deleteProject(long projectId) throws IOException {
         Path root = path(projectId, "0".repeat(64)).getParent().getParent().getParent();
         requireSafeParents(root);
+        Path marker = cloudPurgeDir().resolve(Long.toString(projectId));
+        Files.createDirectories(marker.getParent());
+        if (!Files.exists(marker, LinkOption.NOFOLLOW_LINKS)) Files.createFile(marker);
         if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return;
         try (var paths = Files.walk(root)) {
             for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(path);
         }
+    }
+
+    /** Projects whose deleted history still has to be removed from the cloud backup (dev-board#2028). */
+    public List<Long> pendingCloudPurges() throws IOException {
+        Path dir = cloudPurgeDir();
+        if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return List.of();
+        try (var paths = Files.list(dir)) {
+            return paths.map(p -> p.getFileName().toString()).filter(n -> n.matches("[0-9]{1,18}"))
+                    .map(Long::parseLong).sorted().toList();
+        }
+    }
+
+    public void clearCloudPurge(long projectId) throws IOException {
+        if (projectId < 0) throw new IllegalArgumentException("Invalid project id");
+        Files.deleteIfExists(cloudPurgeDir().resolve(Long.toString(projectId)));
+    }
+
+    /** Sibling of the project-N folders; its name never matches project-[0-9]+, so it is not a project. */
+    private Path cloudPurgeDir() {
+        return storage.globalRoot().toAbsolutePath().normalize().resolve("version-objects").resolve(".cloud-purge");
     }
 
     public static ObjectRef fingerprint(InputStream source) throws IOException {

@@ -56,7 +56,7 @@ export default {
   "enable": "Activer l'historique des versions",
   "repoSize": "L'historique occupe {size}",
   "disable": "Désactiver et supprimer tout l'historique",
-  "disableConfirmContent": "Tout l'historique enregistré pour ce projet sera définitivement supprimé. Vous ne pourrez plus revenir à un état antérieur et aucune récupération ne sera possible. Aucun des fichiers sur votre disque ne sera touché. Il ne se réactivera pas tout seul — vous pourrez toujours le réactiver manuellement.",
+  "disableConfirmContent": "Tout l'historique enregistré pour ce projet sera définitivement supprimé. Vous ne pourrez plus revenir à un état antérieur et aucune récupération ne sera possible. Aucun des fichiers sur votre disque ne sera touché. Il ne se réactivera pas tout seul — vous pourrez toujours le réactiver manuellement. Les copies de votre sauvegarde cloud sont aussi supprimées dès que cet appareil est en ligne ; les copies dans nos sauvegardes serveur chiffrées expirent sous 28 jours.",
   "disableConfirmOk": "Supprimer tout l'historique",
   "disabled": "L'historique des versions est désactivé et l'historique a été supprimé",
   "disableFailed": "Échec de la désactivation. Veuillez réessayer plus tard.",

@@ -56,7 +56,7 @@ export default {
   "enable": "Versiegeschiedenis inschakelen",
   "repoSize": "Geschiedenis gebruikt {size}",
   "disable": "Uitschakelen en alle geschiedenis verwijderen",
-  "disableConfirmContent": "Alle opgeslagen geschiedenis voor dit project wordt definitief verwijderd. Je kunt niet meer terugkeren naar een eerdere staat en dit kan niet worden hersteld. Er worden geen bestanden op je schijf gewijzigd. Het wordt niet automatisch weer ingeschakeld — je kunt het altijd zelf handmatig weer inschakelen.",
+  "disableConfirmContent": "Alle opgeslagen geschiedenis voor dit project wordt definitief verwijderd. Je kunt niet meer terugkeren naar een eerdere staat en dit kan niet worden hersteld. Er worden geen bestanden op je schijf gewijzigd. Het wordt niet automatisch weer ingeschakeld — je kunt het altijd zelf handmatig weer inschakelen. Kopieën in je cloudback-up worden ook verwijderd zodra dit apparaat online is; kopieën in onze versleutelde serverback-ups verlopen binnen 28 dagen.",
   "disableConfirmOk": "Alle geschiedenis verwijderen",
   "disabled": "Versiegeschiedenis staat uit en de geschiedenis is verwijderd",
   "disableFailed": "Uitschakelen mislukt. Probeer het later opnieuw.",

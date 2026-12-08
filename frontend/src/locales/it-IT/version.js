@@ -56,7 +56,7 @@ export default {
   "enable": "Attiva Cronologia versioni",
   "repoSize": "La cronologia utilizza {size}",
   "disable": "Disattiva ed elimina tutta la cronologia",
-  "disableConfirmContent": "Tutta la cronologia salvata per questo progetto verrà eliminata definitivamente. Non potrai più tornare a uno stato precedente e non sarà possibile recuperarla. Nessuno dei file sul disco verrà toccato. Non si riattiverà da sola: potrai sempre riattivarla manualmente.",
+  "disableConfirmContent": "Tutta la cronologia salvata per questo progetto verrà eliminata definitivamente. Non potrai più tornare a uno stato precedente e non sarà possibile recuperarla. Nessuno dei file sul disco verrà toccato. Non si riattiverà da sola: potrai sempre riattivarla manualmente. Anche le copie nel backup cloud vengono eliminate non appena questo dispositivo è online; le copie nei nostri backup crittografati dei server scadono entro 28 giorni.",
   "disableConfirmOk": "Elimina tutta la cronologia",
   "disabled": "La Cronologia versioni è disattivata e la cronologia è stata eliminata",
   "disableFailed": "Impossibile disattivare. Riprova più tardi.",
