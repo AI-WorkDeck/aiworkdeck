@@ -123,7 +123,7 @@ test('firm desk: no marketplace, pass or profile prompts, one count row, one pri
   assert.match(js, /S\.firm && S\.counts\[s\] \? ' · ' \+ S\.counts\[s\]/)
   // The bar: the state's primary (accept → share changes → apply · mark reviewed; save while editing), then Open in Word
   // and Schedule call, then More (which keeps Mark reviewed while a change step is the primary).
-  assert.match(js, /accept \|\| saveVer \|\| stepBtn \|\| firmSign, saveVer \? firmSign : null, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
+  assert.match(js, /accept \|\| saveVer \|\| stepBtn \|\| firmSign, saveVer \? firmSign : null, h\('span', \{ class: 'sep' \}\), docBtns\[1\], saveVer \? null : clientBtns\[0\], firmMore/)
 })
 
 // #2069 screening polish: no empty "—" rows in the review request; the header link looks like the buttons beside it.
@@ -321,10 +321,12 @@ test('film cut 1 (#2069): Mark reviewed stays reachable with v2 open in the edit
   // With the version open in AI WorkDeck the firm bar keeps Save as new version AND Mark reviewed (not only the save).
   assert.match(m, /const firmSign = S\.firm && !accept && !stepBtn \? btn\(t\('action\.signoff'\), signOff, \{ primary: !saveVer,/)
   assert.match(m, /accept \|\| saveVer \|\| stepBtn \|\| firmSign, saveVer \? firmSign : null,/)
+  // ...and Schedule call moves under More while editing, so the bar keeps one row.
+  assert.match(m, /h\('div', \{ class: 'more-menu' \}, docBtns\[0\], saveVer \? clientBtns\[0\] : null, clientBtns\[1\],/)
   // Reviewed matters keep "Edit in AI WorkDeck": it opens the reviewed Word file (header from the server), not the old draft.
   assert.match(m, /btn\(t\('action\.editInAwd'\), editInAwd, \{ disabled: !latest \|\| \(closed && !d\.signoff\) \}\)/)
   assert.match(m, /async function openReviewed\(opts = \{\}\)/)
   assert.match(m, /t\('file\.name', \{ title: docTitle\(v\), n: v\.n \}\) \+ ' · ' \+ t\('status\.signed'\) \+ '\.docx'/, 'a new name: put never overwrites the pre-review file')
   assert.match(m, /if \(S\.detail\.signoff\) return openReviewed\(\)/, 'editInAwd on a reviewed matter')
-  assert.match(m, /if \(linkOf\(\)\?\.edit\) await saveLink\(\{ edit: null \}\)\n[^\n]*\n\s*await load\(\)\n[\s\S]{0,160}await loadDetail\(id, true\)[^\n]*\n\s*if \(S\.detail\?\.signoff\) openReviewed\(\{ quiet: true \}\)/, 'Mark reviewed clears the draft link, then opens the reviewed file')
+  assert.match(m, /if \(linkOf\(\)\?\.edit\) await saveLink\(\{ edit: null \}\)\n[^\n]*\n\s*await load\(\)\n[^\n]*\n\s*const fresh = await call\('matter', \{ id \}\)[^\n]*\n\s*if \(fresh && fresh\.signoff && S\.selected === id\) \{ S\.detail = fresh; openReviewed\(\{ quiet: true \}\) \}/, 'Mark reviewed clears the draft link, then opens the reviewed file')
 })

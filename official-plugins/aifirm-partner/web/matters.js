@@ -651,11 +651,11 @@
     // Firm desk (#2069): one primary step by state (accept, then mark reviewed; the save while editing in AWD), Open in Word and
     // Schedule call beside it, everything else under More.
     const firmMore = S.firm ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')),
-      h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], stepBtn ? btn(t('action.signoff'), signOff, { disabled: closed || !latest }) : null, ...moreBtns)) : null
+      h('div', { class: 'more-menu' }, docBtns[0], saveVer ? clientBtns[0] : null, clientBtns[1], stepBtn ? btn(t('action.signoff'), signOff, { disabled: closed || !latest }) : null, ...moreBtns)) : null
     if (firmMore) firmMore.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { firmMore.open = false }))
     const firmSign = S.firm && !accept && !stepBtn ? btn(t('action.signoff'), signOff, { primary: !saveVer, disabled: closed || !latest }) : null
     const actions = S.firm
-      ? h('div', { class: 'actions' }, accept || saveVer || stepBtn || firmSign, saveVer ? firmSign : null, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
+      ? h('div', { class: 'actions' }, accept || saveVer || stepBtn || firmSign, saveVer ? firmSign : null, h('span', { class: 'sep' }), docBtns[1], saveVer ? null : clientBtns[0], firmMore)
       : h('div', { class: 'actions' }, accept, saveVer, stepBtn, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
     const editingNote = editing && !closed ? h('p', { class: 'muted small' }, t('awd.editing', { name: editing.path.split('/').pop() })) : null
 
@@ -1216,9 +1216,9 @@
       if (linkOf()?.edit) await saveLink({ edit: null })
       if (awd.notifications) awd.notifications.resolve('review/' + S.selected, 'done').catch(() => {})
       await load()
-      if (S.selected !== id) return
-      await loadDetail(id, true) // load() skips the detail while a poll is in flight
-      if (S.detail?.signoff) openReviewed({ quiet: true })
+      // loadDetail() skips while this dialog is still open, so read the reviewed matter directly.
+      const fresh = await call('matter', { id }).catch(() => null)
+      if (fresh && fresh.signoff && S.selected === id) { S.detail = fresh; openReviewed({ quiet: true }) }
     })
   }
 
