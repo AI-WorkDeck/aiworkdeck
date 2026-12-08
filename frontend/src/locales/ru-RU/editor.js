@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Следующий слайд",
     "impressSlideCounter": "Слайд {n} / {total}",
     "impressStartShow": "Показ слайдов",
+    "impressStartShowTitle": "Полноэкранный показ с текущего слайда (Esc — завершить)",
+    "impressEndShowTitle": "Завершить показ и выйти из полноэкранного режима",
     "impressEndShow": "Завершить показ",
     "impressShowBusy": "Переход…",
     "impressNewSlide": "+ Новый слайд",

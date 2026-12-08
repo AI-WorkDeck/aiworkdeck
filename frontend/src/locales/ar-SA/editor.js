@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "الشريحة التالية",
     "impressSlideCounter": "شريحة {n} / {total}",
     "impressStartShow": "عرض الشرائح",
+    "impressStartShowTitle": "عرض شرائح بملء الشاشة من الشريحة الحالية (Esc للإنهاء)",
+    "impressEndShowTitle": "إنهاء العرض والخروج من ملء الشاشة",
     "impressEndShow": "إنهاء العرض",
     "impressShowBusy": "جارٍ الانتقال…",
     "impressNewSlide": "+ شريحة جديدة",

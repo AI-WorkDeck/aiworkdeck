@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Nächste Folie",
     "impressSlideCounter": "Folie {n} / {total}",
     "impressStartShow": "Präsentieren",
+    "impressStartShowTitle": "Vollbild-Präsentation ab der aktuellen Folie (Esc zum Beenden)",
+    "impressEndShowTitle": "Präsentation beenden und Vollbild verlassen",
     "impressEndShow": "Präsentation beenden",
     "impressShowBusy": "Wechseln…",
     "impressNewSlide": "+ Neue Folie",

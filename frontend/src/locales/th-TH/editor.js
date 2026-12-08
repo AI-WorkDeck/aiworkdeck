@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "สไลด์ถัดไป",
     "impressSlideCounter": "สไลด์ {n} / {total}",
     "impressStartShow": "นำเสนอ",
+    "impressStartShowTitle": "นำเสนอแบบเต็มหน้าจอจากสไลด์ปัจจุบัน (กด Esc เพื่อจบ)",
+    "impressEndShowTitle": "จบการนำเสนอและออกจากโหมดเต็มหน้าจอ",
     "impressEndShow": "จบการนำเสนอ",
     "impressShowBusy": "กำลังเปลี่ยน…",
     "impressNewSlide": "+ สไลด์ใหม่",

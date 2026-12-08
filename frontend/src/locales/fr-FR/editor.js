@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Diapositive suivante",
     "impressSlideCounter": "Diapositive {n} / {total}",
     "impressStartShow": "Présenter",
+    "impressStartShowTitle": "Diaporama plein écran à partir de la diapositive actuelle (Échap pour terminer)",
+    "impressEndShowTitle": "Terminer le diaporama et quitter le plein écran",
     "impressEndShow": "Terminer le diaporama",
     "impressShowBusy": "Transition…",
     "impressNewSlide": "+ Nouvelle diapositive",

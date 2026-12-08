@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "次のスライド",
     "impressSlideCounter": "スライド {n} / {total}",
     "impressStartShow": "スライドショー",
+    "impressStartShowTitle": "現在のスライドから全画面でスライドショー（Esc で終了）",
+    "impressEndShowTitle": "スライドショーを終了して全画面を解除",
     "impressEndShow": "スライドショーを終了",
     "impressShowBusy": "切り替え中…",
     "impressNewSlide": "+ 新しいスライド",

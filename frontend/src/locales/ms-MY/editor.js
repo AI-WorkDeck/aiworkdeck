@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Slaid Seterusnya",
     "impressSlideCounter": "Slaid {n} / {total}",
     "impressStartShow": "Bentangkan",
+    "impressStartShowTitle": "Tayangan slaid skrin penuh dari slaid semasa (Esc untuk tamat)",
+    "impressEndShowTitle": "Tamatkan tayangan slaid dan keluar dari skrin penuh",
     "impressEndShow": "Tamatkan pembentangan",
     "impressShowBusy": "Beralih…",
     "impressNewSlide": "+ Slaid Baharu",

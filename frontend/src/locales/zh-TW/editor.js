@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "下一張投影片",
     "impressSlideCounter": "第 {n} / {total} 頁",
     "impressStartShow": "放映",
+    "impressStartShowTitle": "從目前投影片開始全螢幕放映（Esc 結束）",
+    "impressEndShowTitle": "結束放映並退出全螢幕",
     "impressEndShow": "結束放映",
     "impressShowBusy": "正在切換…",
     "impressNewSlide": "+ 新增投影片",

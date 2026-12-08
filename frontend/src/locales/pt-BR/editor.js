@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Próximo diapositivo",
     "impressSlideCounter": "Diapositivo {n} / {total}",
     "impressStartShow": "Apresentar",
+    "impressStartShowTitle": "Apresentação em tela cheia a partir do slide atual (Esc para encerrar)",
+    "impressEndShowTitle": "Encerrar a apresentação e sair da tela cheia",
     "impressEndShow": "Encerrar apresentação",
     "impressShowBusy": "Alternando…",
     "impressNewSlide": "+ Novo Slide",

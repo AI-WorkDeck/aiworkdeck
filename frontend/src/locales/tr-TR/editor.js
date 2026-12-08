@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Sonraki Slayt",
     "impressSlideCounter": "Slayt {n} / {total}",
     "impressStartShow": "Sunum yap",
+    "impressStartShowTitle": "Geçerli slayttan tam ekran slayt gösterisi (bitirmek için Esc)",
+    "impressEndShowTitle": "Slayt gösterisini bitir ve tam ekrandan çık",
     "impressEndShow": "Sunumu bitir",
     "impressShowBusy": "Geçiş yapılıyor…",
     "impressNewSlide": "+ Yeni Slayt",

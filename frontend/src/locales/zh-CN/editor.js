@@ -760,6 +760,8 @@ export default {
     impressNextSlide: '下一张幻灯片',
     impressSlideCounter: '第 {n} / {total} 页',
     impressStartShow: '放映',
+    impressStartShowTitle: '从当前幻灯片开始全屏放映（Esc 结束）',
+    impressEndShowTitle: '结束放映并退出全屏',
     impressEndShow: '结束放映',
     impressShowBusy: '正在切换…',
     impressNewSlide: '+ 新建幻灯片',

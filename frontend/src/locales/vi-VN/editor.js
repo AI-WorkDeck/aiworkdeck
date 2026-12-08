@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Trang chiếu tiếp",
     "impressSlideCounter": "Trang chiếu {n} / {total}",
     "impressStartShow": "Trình chiếu",
+    "impressStartShowTitle": "Trình chiếu toàn màn hình từ trang chiếu hiện tại (Esc để kết thúc)",
+    "impressEndShowTitle": "Kết thúc trình chiếu và thoát toàn màn hình",
     "impressEndShow": "Kết thúc trình chiếu",
     "impressShowBusy": "Đang chuyển…",
     "impressNewSlide": "+ Trang chiếu mới",

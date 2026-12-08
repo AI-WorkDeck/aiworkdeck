@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Salindia Berikutnya",
     "impressSlideCounter": "Salindia {n} / {total}",
     "impressStartShow": "Presentasikan",
+    "impressStartShowTitle": "Tayangan slide layar penuh dari slide saat ini (Esc untuk mengakhiri)",
+    "impressEndShowTitle": "Akhiri tayangan slide dan keluar dari layar penuh",
     "impressEndShow": "Akhiri presentasi",
     "impressShowBusy": "Beralih…",
     "impressNewSlide": "+ Salindia Baru",
