@@ -64,7 +64,8 @@ export default {
     "failed": "Layout check failed. Please retry later.",
     "scope": "Checked pages {pages} of {total}.",
     "allPages": "All pages of this snapshot were covered. Verify AI findings.",
-    "partial": "Other pages have not been checked. Select another range to continue."
+    "partial": "Other pages have not been checked. Select another range to continue.",
+    "finalView": "Checked the final view: {count} pending tracked changes were laid out as accepted. The document itself is unchanged."
 },
   saveBeforeLeaving: 'Some documents are not saved. Retry saving, or close those documents first to handle unsaved changes.',
   retrySave: 'Retry Save',

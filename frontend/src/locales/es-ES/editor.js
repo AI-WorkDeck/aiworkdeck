@@ -63,7 +63,8 @@ export default {
     "failed": "Falló la revisión de diseño. Inténtalo de nuevo más tarde.",
     "scope": "Páginas revisadas: {pages} de {total}.",
     "allPages": "Se cubrieron todas las páginas de esta instantánea. Verifica los hallazgos de la IA.",
-    "partial": "Las demás páginas no se han revisado. Selecciona otro rango para continuar."
+    "partial": "Las demás páginas no se han revisado. Selecciona otro rango para continuar.",
+    "finalView": "Se revisó la versión final: {count} cambios con seguimiento pendientes se mostraron como aceptados. El documento no se ha modificado."
   },
   "saveBeforeLeaving": "Algunos documentos no se han guardado. Reintenta guardar o cierra primero esos documentos para gestionar los cambios sin guardar.",
   "retrySave": "Reintentar guardado",

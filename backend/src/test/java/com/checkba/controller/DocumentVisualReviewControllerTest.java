@@ -28,7 +28,7 @@ class DocumentVisualReviewControllerTest {
         }
     }
     @Test void postUsesSessionIdentityAndReturnsActualCoverageAndRevision() throws Exception {
-        var req = new DocumentVisualReviewService.Request(3L, "synthetic", 2, 6, true, 71L);
+        var req = new DocumentVisualReviewService.Request(3L, "synthetic", 2, 6, true, 71L, 0);
         when(service.review(9L, 1L, req)).thenReturn(new DocumentVisualReviewService.Result("仅已查看页面", List.of(2, 3), 3, false, 71));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("test-session")).thenReturn(9L);

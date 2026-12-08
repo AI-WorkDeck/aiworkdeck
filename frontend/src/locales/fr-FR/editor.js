@@ -63,7 +63,8 @@ export default {
     "failed": "Échec de la vérification de la mise en page. Veuillez réessayer plus tard.",
     "scope": "Pages {pages} vérifiées sur {total}.",
     "allPages": "Toutes les pages de cet instantané ont été couvertes. Vérifiez les résultats de l’IA.",
-    "partial": "Les autres pages n’ont pas été vérifiées. Sélectionnez une autre plage pour continuer."
+    "partial": "Les autres pages n’ont pas été vérifiées. Sélectionnez une autre plage pour continuer.",
+    "finalView": "Version finale vérifiée : {count} modifications suivies en attente ont été mises en page comme acceptées. Le document lui-même n’est pas modifié."
   },
   "saveBeforeLeaving": "Certains documents ne sont pas enregistrés. Réessayez d’enregistrer ou fermez d’abord ces documents pour gérer les modifications non enregistrées.",
   "retrySave": "Réessayer d’enregistrer",
