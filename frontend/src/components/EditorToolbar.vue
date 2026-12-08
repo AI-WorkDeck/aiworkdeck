@@ -7,7 +7,7 @@
       <button class="etb-btn etb-show-btn" :disabled="slideshowBusy || slideshowNumber <= 1" :title="$t('editor.toolbar.impressPrevSlide')" :aria-label="$t('editor.toolbar.impressPrevSlide')" @click="controlSlideshow('previous')">‹</button>
       <text class="etb-tx sm">{{ $t('editor.toolbar.impressSlideCounter', { n: slideshowNumber, total: slideshowCount }) }}</text>
       <button class="etb-btn etb-show-btn" :disabled="slideshowBusy || slideshowNumber >= slideshowCount" :title="$t('editor.toolbar.impressNextSlide')" :aria-label="$t('editor.toolbar.impressNextSlide')" @click="controlSlideshow('next')">›</button>
-      <button class="etb-btn wide etb-show-btn" :disabled="slideshowBusy" @click="controlSlideshow('end')">{{ $t('editor.toolbar.impressEndShow') }}</button>
+      <button class="etb-btn wide etb-show-btn" :disabled="slideshowBusy" :title="$t('editor.toolbar.impressEndShowTitle')" @click="controlSlideshow('end')">{{ $t('editor.toolbar.impressEndShow') }}</button>
       <text v-if="slideshowBusy" role="status" class="etb-tx sm">{{ $t('editor.toolbar.impressShowBusy') }}</text>
       <text v-if="slideshowError" role="alert" class="etb-err">{{ slideshowError }}</text>
     </view>
@@ -36,7 +36,7 @@
 
         <!-- PPT (impress) 幻灯片导航与新建（ElyOffice slides.rs） -->
         <template v-if="isImpress">
-          <button class="etb-btn wide etb-show-btn" :disabled="!executor" @click.stop="controlSlideshow('start')">{{ $t('editor.toolbar.impressStartShow') }}</button>
+          <button class="etb-btn wide etb-show-btn" :disabled="!executor" :title="$t('editor.toolbar.impressStartShowTitle')" @click.stop="controlSlideshow('start')">{{ $t('editor.toolbar.impressStartShow') }}</button>
           <view class="etb-btn" :class="{ off: (impressState.slideNumber || 1) <= 1 }" :title="$t('editor.toolbar.impressPrevSlide')" @tap.stop="prevSlide">
             <text class="etb-tx b">‹</text>
           </view>
@@ -1248,7 +1248,7 @@ const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, un
 export default {
   name: 'EditorToolbar',
   components: { ParagraphFormatPanel, SystemFontsPanel },
-  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format'],
+  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format', 'slideshow'],
   props: {
     // 文档类型：'writer' | 'calc' | 'impress'（默认 'writer' 保持旧测试兼容）
     docKind: { type: String, default: 'writer' },
@@ -1482,6 +1482,7 @@ export default {
     disposeSlideshow() {
       clearTimeout(this._slideshowTimer)
       const owner = this._slideshowOwner
+      if (owner) this.$emit('slideshow', { phase: 'ended' })
       this._slideshowOwner = null
       this.slideshowRunning = false
       this.slideshowBusy = false
@@ -1510,6 +1511,8 @@ export default {
         this.slideshowNumber = this.impressState.slideNumber || 1
         this.slideshowCount = this.impressState.slideCount || 1
         this._slideshowOwner = { executor: this.executor }
+        // Synchronously, inside the click: full screen needs the user gesture (patrol 1202-2210).
+        this.$emit('slideshow', { phase: 'starting' })
       }
       const owner = this._slideshowOwner
       owner.flight = true
@@ -1528,7 +1531,7 @@ export default {
       if (!result?.success) {
         this.slideshowError = this.$t('editor.toolbar.opFailed')
         if (operation === 'start') {
-          this.disposeSlideshow()
+          this.disposeSlideshow() // emits 'ended'
           uni.showToast({ title: this.$t('editor.toolbar.opFailed'), icon: 'none' })
           return
         }
@@ -1536,6 +1539,7 @@ export default {
         this.slideshowRunning = result.running
         this.slideshowNumber = result.slideNumber || this.slideshowNumber
         this.slideshowCount = result.slideCount || this.slideshowCount
+        this.$emit('slideshow', { phase: result.running ? 'running' : 'ended', slideNumber: this.slideshowNumber, slideCount: this.slideshowCount })
         if (!result.running) {
           this._slideshowOwner = null
           await this.refresh()

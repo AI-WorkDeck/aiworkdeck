@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "다음 슬라이드",
     "impressSlideCounter": "슬라이드 {n} / {total}",
     "impressStartShow": "슬라이드 쇼",
+    "impressStartShowTitle": "현재 슬라이드부터 전체 화면 슬라이드 쇼(Esc로 종료)",
+    "impressEndShowTitle": "슬라이드 쇼를 끝내고 전체 화면 종료",
     "impressEndShow": "슬라이드 쇼 종료",
     "impressShowBusy": "전환 중…",
     "impressNewSlide": "+ 새 슬라이드",

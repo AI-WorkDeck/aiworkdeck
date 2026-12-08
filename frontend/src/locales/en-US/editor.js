@@ -756,6 +756,8 @@ export default {
     impressNextSlide: 'Next Slide',
     impressSlideCounter: 'Slide {n} / {total}',
     impressStartShow: 'Present',
+    impressStartShowTitle: 'Full-screen slideshow from the current slide (Esc to end)',
+    impressEndShowTitle: 'End the slideshow and leave full screen',
     impressEndShow: 'End show',
     impressShowBusy: 'Switching…',
     impressNewSlide: '+ New Slide',

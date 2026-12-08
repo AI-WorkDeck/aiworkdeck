@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "अगली स्लाइड",
     "impressSlideCounter": "स्लाइड {n} / {total}",
     "impressStartShow": "प्रस्तुत करें",
+    "impressStartShowTitle": "वर्तमान स्लाइड से फ़ुल-स्क्रीन स्लाइड शो (समाप्त करने के लिए Esc)",
+    "impressEndShowTitle": "स्लाइड शो समाप्त करें और फ़ुल स्क्रीन से बाहर निकलें",
     "impressEndShow": "प्रस्तुति समाप्त करें",
     "impressShowBusy": "बदल रहा है…",
     "impressNewSlide": "+ नई स्लाइड",

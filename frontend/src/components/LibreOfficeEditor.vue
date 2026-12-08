@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed }">
+  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting }">
     <!-- 文件保存状态保持固定位置；加载与其它错误仍走原有浮层。 -->
     <!-- 加载进度面板：引擎启动 + 文档下载/打开是感知最慢的一段（尤其大文档），
          把过程阶段化展示出来（用户反馈：不能更快，也要看得见进展）。 -->
@@ -107,6 +107,7 @@
       @ui-state="onToolbarState"
       @focus-editor="focusEditor"
       @ai-format="onToolbarAiFormat"
+      @slideshow="onSlideshow"
     />
     <!-- 文件保存状态只反映当前编辑内容是否落盘；版本提交与同步在全局面板管理。 -->
     <view v-if="authorPromptVisible" class="libre-author-prompt" role="region" :aria-label="$t('editor.authorPrompt.text')">
@@ -394,6 +395,7 @@ export default {
       // 一个 selection 事件送过来，覆盖了用户能让光标动起来的所有途径。
       uiRefreshKey: 0,
       navigationCurrentItem: null,
+      presenting: false,
       navigationStructureKey: 0,
       inputError: '',
       navigationContentKey: 0,
@@ -691,6 +693,8 @@ export default {
     }
   },
   beforeUnmount() {
+    if (this._onFullscreenChange) document.removeEventListener('fullscreenchange', this._onFullscreenChange)
+    if (this.presenting && typeof document !== 'undefined' && document.fullscreenElement === this.$el) Promise.resolve(document.exitFullscreen()).catch(() => {})
     clearTimeout(this._slidePreviewTimer)
     this.revokeSlidePreviewUrls()
     if (this._onIdentityUpdated) uni.$off('awd:identity-updated', this._onIdentityUpdated)
@@ -2694,6 +2698,34 @@ export default {
         this.reviewRefreshKey++
       }
     },
+    // PPT Present (patrol 1202-2210): the show plays full screen — the editor (toolbar with the show
+    // controls + canvas) fills the screen; the slide strip follows the show. Leaving full screen
+    // (Esc, system gesture) ends the show; ending the show leaves full screen.
+    onSlideshow({ phase, slideNumber, slideCount } = {}) {
+      const el = this.$el
+      if (phase === 'starting') {
+        this.presenting = true
+        if (typeof document !== 'undefined' && !document.fullscreenElement && el?.requestFullscreen) {
+          if (!this._onFullscreenChange) {
+            this._onFullscreenChange = () => {
+              if (this.presenting && document.fullscreenElement !== this.$el) {
+                this.presenting = false
+                this.$refs.toolbar?.controlSlideshow('end')
+              }
+            }
+            document.addEventListener('fullscreenchange', this._onFullscreenChange)
+          }
+          Promise.resolve(el.requestFullscreen()).catch(() => { /* denied: the show still plays in the pane */ })
+        }
+      } else if (phase === 'running') {
+        if (slideNumber) this.navigationCurrentItem = { activeId: slideNumber, itemCount: slideCount }
+      } else if (phase === 'ended') {
+        this.presenting = false
+        if (typeof document !== 'undefined' && document.fullscreenElement && document.fullscreenElement === el) {
+          Promise.resolve(document.exitFullscreen()).catch(() => {})
+        }
+      }
+    },
     onToolbarState(state) {
       if (state?.success && state.calc) this.navigationCurrentItem = { activeId: state.calc.sheetName, itemCount: state.calc.sheetCount }
       else if (state?.success && state.impress) this.navigationCurrentItem = { activeId: state.impress.slideNumber, itemCount: state.impress.slideCount }
@@ -3415,6 +3447,9 @@ export default {
 .libre-input-error { display: flex; align-items: center; gap: 12px; padding: 6px 12px; color: var(--awd-danger); background: var(--awd-surface); font-size: 13px; }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
+/* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */
+.libre-editor-wrapper.presenting { background: #000; }
+.libre-editor-wrapper.presenting .office-nav, .libre-editor-wrapper.presenting .libre-save-bar { display: none; }
 /* Floating status pill, pinned over the CANVAS's top-right corner (not the
    wrapper's — the review panel sits to the right and would be covered). No
    layout height is reserved — the document canvas gets the full pane. */

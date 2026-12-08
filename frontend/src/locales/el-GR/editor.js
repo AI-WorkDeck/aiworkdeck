@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Επόμενη διαφάνεια",
     "impressSlideCounter": "Διαφάνεια {n} / {total}",
     "impressStartShow": "Παρουσίαση",
+    "impressStartShowTitle": "Προβολή πλήρους οθόνης από την τρέχουσα διαφάνεια (Esc για τερματισμό)",
+    "impressEndShowTitle": "Τερματισμός προβολής και έξοδος από την πλήρη οθόνη",
     "impressEndShow": "Τέλος παρουσίασης",
     "impressShowBusy": "Μετάβαση…",
     "impressNewSlide": "+ Νέα διαφάνεια",

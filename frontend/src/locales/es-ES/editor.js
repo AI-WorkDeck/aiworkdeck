@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Diapositiva siguiente",
     "impressSlideCounter": "Diapositiva {n} / {total}",
     "impressStartShow": "Presentar",
+    "impressStartShowTitle": "Presentación a pantalla completa desde la diapositiva actual (Esc para terminar)",
+    "impressEndShowTitle": "Terminar la presentación y salir de pantalla completa",
     "impressEndShow": "Finalizar presentación",
     "impressShowBusy": "Cambiando…",
     "impressNewSlide": "+ Nueva diapositiva",

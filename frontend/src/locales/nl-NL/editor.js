@@ -741,6 +741,8 @@ export default {
     "impressNextSlide": "Volgende dia",
     "impressSlideCounter": "Dia {n} / {total}",
     "impressStartShow": "Presenteren",
+    "impressStartShowTitle": "Diavoorstelling op volledig scherm vanaf de huidige dia (Esc om te stoppen)",
+    "impressEndShowTitle": "Diavoorstelling beëindigen en volledig scherm verlaten",
     "impressEndShow": "Diavoorstelling beëindigen",
     "impressShowBusy": "Wisselen…",
     "impressNewSlide": "+ Nieuwe dia",
