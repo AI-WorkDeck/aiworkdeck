@@ -132,7 +132,6 @@ export default {
   "projectHome": "Ringkasan Proyek",
   "allProjects": "Semua Proyek…",
   "closeProject": "Tutup Proyek",
-  "statusInProgress": "Sedang Berlangsung",
   "collab": "Kolaborasi",
   "managerLabel": "Penanggung Jawab: {name}",
   "me": "Saya",

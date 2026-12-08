@@ -392,25 +392,6 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-surface);
 }
 
-.project-status-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--awd-panel-fs-sec);
-  line-height: var(--awd-line-height-ui);
-  flex-shrink: 0;
-  background-color: var(--awd-accent-soft);
-  border: 1px solid transparent; // Cleaner look
-  border-radius: var(--awd-radius-sm);
-  padding: 1px 6px;
-
-  .status-text {
-    font-size: var(--awd-panel-fs-sec);
-    font-weight: 500;
-    color: var(--awd-accent-text); // Dark green text on light green bg
-  }
-}
-
 // 试用版 / 宽限预警 / 余额不足三枚 chip 已并进右上角账户入口的下拉（dev-board#1047），
 // 样式随之搬进 components/account/AccountEntry.vue。
 
@@ -5387,8 +5368,6 @@ $color-accent: var(--awd-mint); // Mint Green
 @media (max-width: 879px) {
   .header-tools-optional { display: none; }
   .header-more-btn { display: flex; }
-  /* 项目名比「进行中」状态徽标要紧：窄时让位给名字（状态在项目概览里照样看得到） */
-  .project-header .project-status-badge { display: none; }
 }
 /* rail「更多」（Q28 / X-S10） */
 .rail-more-dots { font-size: var(--awd-font-size-title); line-height: 20px; }

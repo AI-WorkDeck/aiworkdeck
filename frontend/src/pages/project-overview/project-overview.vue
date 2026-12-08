@@ -76,9 +76,6 @@
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
-            <view v-else-if="hasNamedProject" class="project-status-badge">
-              <text class="status-text">{{ $t('workbench.statusInProgress') }}</text>
-            </view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->

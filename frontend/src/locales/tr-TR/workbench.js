@@ -132,7 +132,6 @@ export default {
   "projectHome": "Projeye Genel Bakış",
   "allProjects": "Tüm Projeler…",
   "closeProject": "Projeyi Kapat",
-  "statusInProgress": "Devam Ediyor",
   "collab": "İş Birliği",
   "managerLabel": "Lider: {name}",
   "me": "Ben",

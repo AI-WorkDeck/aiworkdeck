@@ -135,7 +135,6 @@ export default {
   projectHome: 'Project Overview',
   allProjects: 'All Projects…',
   closeProject: "Close Project",
-  statusInProgress: 'In Progress',
   collab: 'Collaboration',
   managerLabel: 'Lead: {name}',
   me: 'Me',

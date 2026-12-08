@@ -132,7 +132,6 @@ export default {
   "projectHome": "نظرة عامة على المشروع",
   "allProjects": "جميع المشاريع…",
   "closeProject": "إغلاق المشروع",
-  "statusInProgress": "قيد التنفيذ",
   "collab": "التعاون",
   "managerLabel": "قائد الفريق: {name}",
   "me": "أنا",
