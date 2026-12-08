@@ -76,6 +76,9 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
   })).filter(message => message.content)
   const view = () => task ? copy({ messages: transcript(), taskId: task.id, phase: task.phase, message: task.message || '',
     question: task.question || null, startedAt: task.startedAt, resultFileId: task.resultFileId || null }) : { phase: 'idle' }
+  // Output from this round, or (for answer rounds) from an earlier round of the same generation.
+  const hasOutput = () => !!(task.outputIds.length || stream.fileChanges.value.length
+    || (task.intent !== 'message' && task.deliveredIds?.length))
   const setPhase = (phase, message = '') => { task.phase = phase; task.message = message; persist() }
 
   stream.onClientAction(action => {
@@ -142,7 +145,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (last()?.question && !last().question.answered) {
           stream.agentAwaitingInput.value = true
           setPhase('running')
-        } else if (task.outputIds.length || stream.fileChanges.value.length) {
+        } else if (hasOutput()) {
           stream.agentRunStatus.value = 'FINISHED'
           setPhase('running')
         } else setPhase('paused', text('paused'))
@@ -271,7 +274,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
       }
     } else if (status === 'FINISHED' && !stream.isStreaming.value) await checkResult()
     else if (!status && !stream.isStreaming.value) {
-      if (task.outputIds.length || stream.fileChanges.value.length) await checkResult()
+      if (hasOutput()) await checkResult()
       else setPhase(task.accepted ? 'paused' : 'failed', text(task.accepted ? 'paused' : 'failed'))
     } else if (status === 'RUNNING' || stream.isStreaming.value) {
       setPhase('running', stream.linkStatus.value.state === 'reconnecting' ? text('reconnect') : '')

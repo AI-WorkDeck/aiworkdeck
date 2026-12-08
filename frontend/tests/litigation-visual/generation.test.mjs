@@ -616,3 +616,28 @@ test('a diagram delivered before a closing question still completes after the an
   assert.deepEqual(f.opened, [154])
   assert.ok(changes > 0, 'the gallery refreshes without reloading the panel')
 })
+
+// QA 0.94.1: after a restart the same run came back "Generation paused" instead of completed.
+test('restart after the answer round restores the earlier-delivered diagram as completed, not paused', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('client_action', { action: 'doc_open_file', fileId: 162 })
+  f.event('text_delta', '<question>时间轴已交付。还需要调整吗？</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '不用' } })
+  await flush()
+  const answerId = f.posts[1].clientRequestId
+  // The app closes before the reply-only round is observed; on restart the server is idle.
+  const restored = fixture(t, f.saved())
+  restored.set({ inbox: { status: null, items: [{ clientRequestId: answerId, state: 'applied' }] },
+    history: [{ role: 'USER', clientRequestId: 'first-request', content: 'synthetic input' },
+      { role: 'ASSISTANT', id: 20, content: '<question>时间轴已交付。还需要调整吗？</question>' },
+      { role: 'USER', clientRequestId: answerId, content: '不用' },
+      { role: 'ASSISTANT', id: 21, content: '<final>好的。</final>' }],
+    diagrams: [{ folderId: 161, name: '工业原材料采购合同纠纷事实经过时间轴', drawioFileId: 162 }] })
+  const view = await restored.generation.observe()
+  assert.equal(view.phase, 'completed', view.message)
+  assert.equal(view.resultFileId, 162)
+  assert.equal(restored.posts.length, 0, 'nothing is sent again')
+})
