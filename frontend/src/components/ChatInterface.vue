@@ -1851,6 +1851,8 @@ export default {
     const persistModelId = (id) => {
       try {
         uni.setStorageSync(MODEL_STORAGE_KEY, id || '')
+        // 设置页的「默认模型」提示要如实反映对话框的当前选择（巡检 1203-1530）
+        uni.$emit?.('awd:composer-model-changed', id || '')
       } catch (e) {
         console.warn('[ChatInterface] 保存模型选择失败:', e)
       }

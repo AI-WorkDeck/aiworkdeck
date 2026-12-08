@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "La lista solo muestra los modelos verificados en la región de red actual; los modelos marcados con «Precios por niveles» tienen un coste mayor en contextos largos.",
   "defaultModelLabel": "Modelo predeterminado",
   "effectiveDefaultModel": "Modelo predeterminado vigente: {model}",
+  "composerModelOverride": "En este dispositivo, el chat usa el modelo elegido en el cuadro de chat: {model}. Esa elección prevalece sobre el modelo predeterminado.",
+  "composerAutoOverride": "En este dispositivo, el cuadro de chat está en modo automático: cada mensaje elige un modelo según la tarea, así que el chat no usa este modelo predeterminado.",
   "auxModelLabel": "Modelo auxiliar",
   "auxModelNote": "El modelo auxiliar se encarga de los subagentes, los títulos de conversaciones, los resúmenes de contexto, la extracción de memoria y el etiquetado automático de archivos. Estas llamadas son invisibles pero se ejecutan en cada turno; usar por defecto un modelo económico es intencionado, ya que ahí se concentra la mayor parte del ahorro.",
   "subagentModelLabel": "Modelo para tareas en segundo plano",

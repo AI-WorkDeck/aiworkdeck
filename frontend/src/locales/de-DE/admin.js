@@ -93,6 +93,8 @@ export default {
   "modelSelectionNote": "Die Liste zeigt nur Modelle, die in der aktuellen Netzwerkregion nachweislich funktionieren; mit „Staffelpreise“ gekennzeichnete Modelle sind bei langem Kontext teurer.",
   "defaultModelLabel": "Standardmodell",
   "effectiveDefaultModel": "Aktuell wirksames Standardmodell: {model}",
+  "composerModelOverride": "Der Chat auf diesem Gerät nutzt das im Chatfeld gewählte Modell: {model}. Diese Wahl hat Vorrang vor dem Standardmodell.",
+  "composerAutoOverride": "Das Chatfeld auf diesem Gerät steht auf Automatisch: Für jede Nachricht wird ein passendes Modell gewählt, der Chat nutzt dieses Standardmodell also nicht.",
   "auxModelLabel": "Hilfsmodell",
   "auxModelNote": "Das Hilfsmodell übernimmt Subagenten, Gesprächstitel, Kontextzusammenfassungen, Gedächtnisextraktion und automatische Datei-Tags. Diese Aufrufe laufen unsichtbar in jeder Runde; die Voreinstellung auf ein günstiges Modell ist beabsichtigt, da hier der Großteil der Kostenersparnis entsteht.",
   "subagentModelLabel": "Modell für Hintergrundaufgaben",
