@@ -114,13 +114,13 @@ export async function launchBrowser(puppeteer, { headed = false } = {}) {
 }
 
 /** 打开 editor.html?verify=1 并等引擎就绪（window.__loExecutor）。 */
-export async function openEditor(browser, { clipboard = true, viewport } = {}) {
+export async function openEditor(browser, { clipboard = true, viewport, query = '' } = {}) {
   if (clipboard) {
     await browser.defaultBrowserContext().overridePermissions(ORIGIN, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write'])
   }
   const page = await browser.newPage()
   if (viewport) await page.setViewport(viewport)
-  await page.goto(ORIGIN + '/editor.html?verify=1&lowa=/lowa/', { waitUntil: 'domcontentloaded' })
+  await page.goto(ORIGIN + '/editor.html?verify=1&lowa=/lowa/' + (query ? '&' + query : ''), { waitUntil: 'domcontentloaded' })
   console.log('booting engine (~90s)...')
   await page.waitForFunction('!!window.__loExecutor', { timeout: 240000 })
   return page
