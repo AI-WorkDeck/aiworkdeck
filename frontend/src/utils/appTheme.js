@@ -136,6 +136,22 @@ export function getActiveSkin() {
   return loadCachedSkin()
 }
 
+/**
+ * The active skin's colour tokens for a resolved mode, as validated `--awd-*` → value pairs ({} for the
+ * default skin). The editor page gets these with set-theme (patrol 1205-1610): it has its own token table.
+ */
+export function activeSkinTokens(resolved = getResolvedTheme()) {
+  const out = {}
+  const skin = loadCachedSkin()
+  if (!skin || !skin.ref) return out
+  const tokens = (resolved === 'dark' ? skin.darkTokens : skin.lightTokens) || {}
+  for (const [k, v] of Object.entries(tokens)) {
+    const prop = k.startsWith('--awd-') ? k : '--awd-' + k
+    if (/^--awd-[a-z0-9-]+$/.test(prop) && typeof v === 'string' && v) out[prop] = v
+  }
+  return out
+}
+
 function applySkinVariables(resolved) {
   try {
     if (typeof document === 'undefined' || !document.documentElement) return
@@ -160,13 +176,9 @@ function applySkinVariables(resolved) {
       if (skin.effects && skin.effects.surfaceTexture) el.setAttribute('data-skin-texture', String(skin.effects.surfaceTexture))
       else if (el.removeAttribute) el.removeAttribute('data-skin-texture')
     }
-    const tokens = (resolved === 'dark' ? skin.darkTokens : skin.lightTokens) || {}
-    for (const [k, v] of Object.entries(tokens)) {
-      const prop = k.startsWith('--awd-') ? k : '--awd-' + k
-      if (/^--awd-[a-z0-9-]+$/.test(prop) && typeof v === 'string' && v) {
-        el.style.setProperty(prop, v)
-        appliedSkinKeys.push(prop)
-      }
+    for (const [prop, v] of Object.entries(activeSkinTokens(resolved))) {
+      el.style.setProperty(prop, v)
+      appliedSkinKeys.push(prop)
     }
     if (skin.fonts && typeof skin.fonts === 'object') {
       for (const [fk, fv] of Object.entries(skin.fonts)) {

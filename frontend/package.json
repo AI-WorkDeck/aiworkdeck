@@ -92,6 +92,7 @@
     "test:lowa-modal-keyboard": "node tests/lowa-e2e/modal-keyboard.mjs",
     "test:lowa-pdf-export": "node tests/lowa-e2e/pdf-export.mjs",
     "test:lowa-pdf-final-view": "node tests/lowa-e2e/pdf-export-final-view.mjs",
+    "test:lowa-editor-skin": "node tests/lowa-e2e/editor-skin.mjs",
     "test:lowa-revision-view-toggle": "node tests/lowa-e2e/revision-view-toggle.mjs",
     "test:lowa-guest-panel-language": "node tests/lowa-e2e/guest-panel-language.mjs",
     "test:lowa-multilang-fonts": "node tests/lowa-e2e/multilang-fonts.mjs",
