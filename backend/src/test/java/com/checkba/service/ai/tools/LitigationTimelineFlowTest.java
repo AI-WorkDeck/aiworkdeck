@@ -226,7 +226,12 @@ class LitigationTimelineFlowTest {
         // ---- 三轮勾选。style 故意传空：必须落到奇川风（上游裸默认是歸藏风的坑） ----
         assertTrue(tools.litigation_timeline_step("pick", "全部", null, null).contains("──给你（AI）──"));
         tools.litigation_timeline_step("span", "全部", null, null);
-        tools.litigation_timeline_step("style", "", null, null);
+        // 范围内句子直接在 style 的返回里：模型读不到管线临时目录里的 scope.txt（QA N19）
+        String styled = tools.litigation_timeline_step("style", "", null, null);
+        assertFalse(styled.contains("scope.txt"), styled);
+        for (Map.Entry<Integer, String> e : sentences.entrySet()) {
+            assertTrue(styled.contains("[" + e.getKey() + "] "), "in-scope sentence " + e.getKey() + " inline: " + styled);
+        }
 
         // ---- 模型产出：verdicts + parts 随 offer 提交 ----
         Pattern dateRe = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -300,6 +305,28 @@ class LitigationTimelineFlowTest {
         // ---- 幂等：同一份 items 再渲染一次要被短路 ----
         String again = tools.litigation_timeline_render(7L, "催告经过时间轴", null, null);
         assertTrue(again.contains("[本次调用没有重新出图]"), again);
+    }
+
+    @Test
+    @DisplayName("scope.txt 的句子嵌进阶段返回，指向文件的行去掉；没有文件时原样返回（QA N19）")
+    void scopeSentencesAreInlinedInPlaceOfTheFilePointer() throws Exception {
+        Path dir = Files.createTempDirectory("tl-scope-");
+        try {
+            String text = "已选：奇川风\n\n勾选范围是全部材料，共 2 句。\n"
+                    + "  句子全文（带原句号）：scope.txt　　句号清单：scope_sids.json\n"
+                    + "  读 scope.txt 逐句判定；不必读 state.json，也不必自己重算范围。\n然后跑：pipeline offer";
+            assertEquals(text, LitigationTimelineTools.inlineScopeSentences(dir, text), "no scope.txt yet: unchanged");
+            Files.writeString(dir.resolve("scope.txt"), "[0] 第一句。\n[3] 第四句。\n", StandardCharsets.UTF_8);
+            String out = LitigationTimelineTools.inlineScopeSentences(dir, text);
+            assertFalse(out.contains("scope.txt"), out);
+            assertTrue(out.contains("[0] 第一句。\n[3] 第四句。"), out);
+            assertTrue(out.indexOf("共 2 句") < out.indexOf("[0] 第一句") && out.indexOf("[3] 第四句") < out.indexOf("然后跑"), out);
+            assertEquals("别的阶段", LitigationTimelineTools.inlineScopeSentences(dir, "别的阶段"));
+        } finally {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
     }
 
     @Test

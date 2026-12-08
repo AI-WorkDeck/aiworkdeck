@@ -288,7 +288,9 @@ public class LitigationTimelineTools implements AgentToolComponent {
                         + "\n\n──给你（AI）──按上面指名的问题修正后重试本阶段；"
                         + "改模型产出就把修正后的整份 JSON 重新经 modelFilesJson 提交。";
             }
-            return ChartsUiLanguage.stripRoundOrdinals(text) + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
+            // 先去轮次序号再嵌句子：句子是原文，不能被改写（items.json 的 head 要逐字回查）
+            return inlineScopeSentences(s.workdir, ChartsUiLanguage.stripRoundOrdinals(text))
+                    + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
         } catch (Exception e) {
             log.error("litigation_timeline_step failed: stage={}", st, e);
             return "错误：阶段 " + st + " 执行失败：" + e.getMessage();
@@ -579,6 +581,40 @@ public class LitigationTimelineTools implements AgentToolComponent {
     }
 
     /** 从 state.json 取逐句编号清单（管线只报句数，模型判定要看原句）。 */
+    /**
+     * The scope stage (run by style, or on its own) writes the in-scope sentences to scope.txt in the pipeline's
+     * temp working folder and prints only "读 scope.txt 逐句判定". The upstream pipeline was written for an agent
+     * that reads files; the AWD model cannot read that folder. It went looking for scope.txt, rebuilt the numbering
+     * itself and the chart never finished (QA N19, dev-board#2114). The sentences go into the step result instead,
+     * where the line pointing at the file was. Bounded: scope is a subset of the start list (MAX_SENTENCE_CHARS).
+     */
+    static String inlineScopeSentences(Path workdir, String text) {
+        if (text == null || !text.contains("scope.txt")) return text;
+        Path scope = workdir.resolve("scope.txt");
+        String sentences;
+        try {
+            if (!Files.isRegularFile(scope)) return text;
+            sentences = Files.readString(scope, StandardCharsets.UTF_8).strip();
+        } catch (Exception e) {
+            log.warn("scope.txt unreadable in {}", workdir, e);
+            return text;
+        }
+        if (sentences.isEmpty() || sentences.length() > MAX_SENTENCE_CHARS) return text;
+        StringBuilder out = new StringBuilder(text.length() + sentences.length() + 64);
+        boolean placed = false;
+        for (String line : text.split("\n", -1)) {
+            if (line.contains("scope.txt")) {
+                if (!placed) {
+                    out.append("── 范围内句子（逐句判定只判这些，句号用这里的原句号）──\n").append(sentences).append('\n');
+                    placed = true;
+                }
+                continue;
+            }
+            out.append(line).append('\n');
+        }
+        return out.substring(0, out.length() - 1);
+    }
+
     private static String numberedSentences(Path workdir) {
         try {
             Path state = workdir.resolve("state.json");

@@ -34,6 +34,15 @@ final class HistoryReplayShape {
     static final int QUOTE_PER_RESULT = 8_000;
     static final int QUOTE_PER_REPLY = 16_000;
 
+    /**
+     * Pipeline tools whose result the next turn works from, quoted like read results (QA N19, dev-board#2114).
+     * Charts › Fact Timeline asks the user at every stage, so each answer is a new turn; the numbered sentence
+     * list from litigation_timeline_start and each step's parts/capacity lists must still be visible then.
+     * v0.93.1 replayed them raw; since #1995 only their names were left and the chart never finished.
+     */
+    static final java.util.Set<String> PIPELINE_RESULT_TOOLS =
+            java.util.Set.of("litigation_timeline_start", "litigation_timeline_step");
+
     private HistoryReplayShape() {
     }
 
@@ -117,7 +126,10 @@ final class HistoryReplayShape {
         boolean cut = text.length() > room || text.endsWith("...(截断)") || text.endsWith("...(truncated)");
         if (text.length() > room) text = text.substring(0, room);
         quotes.append("\n\n[Earlier result of ").append(name)
-                .append(cut ? ", excerpt; re-read the file for the rest:]\n" : ", as read then:]\n")
+                .append(!cut ? ", as read then:]\n" : PIPELINE_RESULT_TOOLS.contains(name)
+                        // re-running start would open a new chart and throw the user's answers away
+                        ? ", excerpt (cut when it was saved):]\n"
+                        : ", excerpt; re-read the file for the rest:]\n")
                 .append(text).append("\n[End of earlier result]");
     }
 
