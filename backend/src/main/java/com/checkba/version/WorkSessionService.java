@@ -1309,7 +1309,7 @@ public class WorkSessionService {
             }
 
             String finalTitle = (title == null || title.isBlank())
-                    ? defaultTitle(s.getStartedAt()) : title.trim();
+                    ? sessionTitle(projectId, s) : title.trim();
 
             repoService.checkoutBranch(projectId, repoService.mainBranch());
             String mainTipNow = repoService.resolveRef(projectId, repoService.mainBranch());
@@ -2449,6 +2449,26 @@ public class WorkSessionService {
             log.warn("生成变更描述失败: project={}", projectId, e);
             return LangText.of("修改了项目文件", "Edited project files");
         }
+    }
+
+    /**
+     * 未命名的工作段（多半是空闲超时自动结束的）按改了哪些文件起名，律师才分得清
+     * 「上午改合同那段」和「上午改备注那段」（巡检 20261206-0410）。时刻在列表里另有显示；
+     * 算不出改动清单时才退回「12月5日上午的工作」。
+     */
+    private String sessionTitle(long projectId, WorkSession s) {
+        try {
+            String base = repoService.mergeBase(projectId, repoService.mainBranch(), s.getBranchName());
+            if (base != null) {
+                List<FileChange> changes = repoService.diffNameStatus(projectId, base, s.getBranchName());
+                if (changes.stream().anyMatch(c -> !c.path().startsWith(".awd/"))) {
+                    return describeChanges(changes);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("按改动文件生成工作段标题失败，退回按时段命名: project={}", projectId, e);
+        }
+        return defaultTitle(s.getStartedAt());
     }
 
     private String defaultTitle(LocalDateTime startedAt) {
