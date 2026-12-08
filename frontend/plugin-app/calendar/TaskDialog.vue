@@ -174,7 +174,8 @@
       <!-- 7. 页脚 -->
       <view class="td-footer">
         <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete">{{ $t('calendar.delete') }}</view>
-        <view v-if="isEdit && fileChips.length" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
+        <!-- 关联文件全被删了（芯片显示「文件已删除」）就不给一个点了没反应的「打开文件」（巡检 1205-0630） -->
+        <view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
         <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject">{{ $t('calendar.openProject') }}</view>
         <view class="td-spacer"></view>
         <text class="td-hint">{{ $t('calendar.saveShortcutHint') }}</text>

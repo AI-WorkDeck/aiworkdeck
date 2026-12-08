@@ -9,6 +9,7 @@
 //  1205-0850  Closing the Schedule tab kept its file filter; reopening showed one file's tasks only.
 //  1205-1850  Completed tasks could be dragged to a new date.
 //  1204-0250  Week → List / Month → Day jumped to the range start (last month / the 1st), not today.
+//  1205-0630  A task whose linked files were all deleted still showed an "Open File" that did nothing.
 // The Schedule tab is the bundled calendar plugin (frontend/plugin-app/calendar → official-plugins/calendar/web).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -185,4 +186,14 @@ test('1204-0250: switching views anchors on today when it is in view, else on th
     { viewType: 'listMonth', date: today })
   const past = taskUtils.addDaysKey(today, -40)
   assert.deepEqual(switchTo({ currentDate: past, currentEnd: taskUtils.addDaysKey(past, 7) }), { viewType: 'listMonth', date: past })
+})
+
+test('1205-0630: "Open File" only shows when a linked file still exists (both dialogs)', async (t) => {
+  for (const path of ['../../plugin-app/calendar/TaskDialog.vue', '../../src/components/calendar/TaskDialog.vue']) {
+    assert.match(read(path), /<view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile\(firstOpenableFileId\)">/, path)
+    const task = { id: 9, projectId: 7, title: 'Hearing', dueDate: '2026-12-10', files: [{ fileId: 41, fileName: null }] }
+    const { vm } = await mountPluginDialog(t, { path, projects, mode: 'edit', task })
+    assert.equal(vm.fileChips.length, 1, path)
+    assert.equal(vm.firstOpenableFileId, null, path)
+  }
 })
