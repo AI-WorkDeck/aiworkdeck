@@ -90,6 +90,13 @@ class ScratchTransferServiceTest {
         assertArrayEquals("original".getBytes(),bytes.get(files.findById(newFile).orElseThrow().getFilePath()));
         assertTrue(files.findById(fileId).isPresent());assertEquals(1,messages.findByConversationIdOrderByCreatedAtAsc(conversation).size());
     }
+    /** patrol 20261205-1430: the copy folder had a raw UUID and said "Default workspace". */
+    @Test void copyFolderHasAReadableDatedNameAndRepeatCopiesDoNotCollide() {
+        var first=service.copy(7L,request());var second=service.copy(7L,request());
+        String a=files.findById(first.folderId()).orElseThrow().getName(),b=files.findById(second.folderId()).orElseThrow().getName();
+        String pattern="(从临时工作区复制|Copied from temporary workspace) \\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2}( \\(\\d+\\))?";
+        assertTrue(a.matches(pattern),a);assertTrue(b.matches(pattern),b);assertNotEquals(a,b);
+    }
     @Test void runningConversationIsRejectedBeforeWrites() {
         when(orchestrator.activeRunId(conversation)).thenReturn("running");
         assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));verifyNoInteractions(fileService);

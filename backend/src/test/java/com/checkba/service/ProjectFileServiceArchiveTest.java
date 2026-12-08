@@ -384,6 +384,54 @@ class ProjectFileServiceArchiveTest {
         assertNotNull(contract.getWpsFileId());
     }
 
+    /** patrol 20261204-1040: a zip of one folder extracts as that folder, not Bundle (1)/Bundle/… */
+    @Test
+    void extractZipWithOneTopFolderDoesNotDoubleNest() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(bos, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("巡检证据/"));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("巡检证据/a.pdf"));
+            zos.write("pdf".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("巡检证据/sub/b.txt"));
+            zos.write("b".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("__MACOSX/巡检证据/._a.pdf"));
+            zos.write(new byte[]{0});
+            zos.closeEntry();
+        }
+        stubArchive("巡检证据 (1).zip", "zip", bos.toByteArray());
+
+        AtomicLong ids = new AtomicLong(100);
+        List<ProjectFile> saved = new ArrayList<>();
+        // the original folder 「巡检证据」 still sits next to the zip
+        when(projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(anyLong(), any(), any(), anyLong()))
+                .thenAnswer(inv -> inv.getArgument(1) == null && "巡检证据".equals(inv.getArgument(2)));
+        when(projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(anyLong(), any()))
+                .thenReturn(List.of());
+        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), any()))
+                .thenReturn(Optional.empty());
+        when(projectFileRepository.save(any(ProjectFile.class))).thenAnswer(inv -> {
+            ProjectFile f = inv.getArgument(0);
+            if (f.getId() == null) f.setId(ids.incrementAndGet());
+            saved.add(f);
+            rows.put(f.getId(), f);
+            return f;
+        });
+        lenient().when(storageService.save(any(), any(java.io.InputStream.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ProjectFile root = projectFileService.extractArchive(PROJECT_ID, ARCHIVE_ID, 42L);
+
+        // named after the zip's own folder, de-duplicated once (not "巡检证据 (1) (1)")
+        assertEquals("巡检证据 (1)", root.getName());
+        List<String> folders = saved.stream().filter(f -> Boolean.TRUE.equals(f.getIsFolder()))
+                .map(ProjectFile::getName).distinct().toList();
+        assertEquals(List.of("巡检证据 (1)", "sub"), folders);
+        ProjectFile pdf = saved.stream().filter(f -> "a.pdf".equals(f.getName())).findFirst().orElseThrow();
+        assertEquals(root.getId(), pdf.getParentId());
+    }
+
     @Test
     void compressToZipIncludesFolderDescendantsAndDedupesNames() throws Exception {
         ProjectFile folder = row(20L, null, "证据", true, null);
