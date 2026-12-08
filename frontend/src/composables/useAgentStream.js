@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { cutLine, trimRestart } from '@/utils/continueSeam.js'
+import { newConversationId } from '@/utils/conversationId.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
@@ -969,7 +970,7 @@ export function useAgentStream() {
 
         // 3. Ensure Conversation
         if (!currentConversationId.value) {
-            currentConversationId.value = `conv-${Date.now()}`
+            currentConversationId.value = newConversationId()
         }
         const conversationId = currentConversationId.value
         let chatAnswered = false

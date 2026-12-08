@@ -1100,6 +1100,7 @@
 </template>
 
 <script>
+import { newConversationId } from '@/utils/conversationId.js'
 import { errorText } from '@/utils/errorToast.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
@@ -3019,7 +3020,7 @@ export default {
       const selectedSkillSnapshot = currentSkillIds()
       const decisionAssistSnapshot = syncDecisionAssistPreference()
       const decisionAssistOwnerSnapshot = decisionAssistOwner
-      const conversationId = currentConversationId.value || `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const conversationId = currentConversationId.value || newConversationId()
       if (!currentConversationId.value) setConversationId(conversationId)
 
       // 先定住本次要带走的那几张，再去上传：上传要走网络，其间用户还可能继续粘贴，
