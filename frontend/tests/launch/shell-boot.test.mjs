@@ -82,3 +82,35 @@ test('the blank LOWA spare waits for the backend during a shell-first launch, th
   await new Promise((r) => setImmediate(r))
   assert.equal(timers.length, 1, 'one spare scheduled once the backend is up (no duplicates from repeated calls)')
 })
+
+function libreHarness(getWait) {
+  const source = readFileSync(new URL('../../src/pages/project-overview/librePool.js', import.meta.url), 'utf8')
+  const body = source.replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export const librePoolMethods = \{/, 'return {')
+  const timers = []
+  const methods = new Function('host', 'isDesktopHost', 'setTimeout', 'clearTimeout', 'backendWait', body)(
+    { systemMemory: { totalBytes: 32 * 1024 ** 3 } }, () => true, (fn) => { timers.push(fn); return timers.length }, () => {}, getWait)
+  const vm = { libreSpares: [], libreLruKeys: [], leftFiles: [], rightFiles: [], activeFileIdLeft: null, activeFileIdRight: null, splitMode: false, _libreRefs: {}, useLibreEditor: () => true }
+  for (const [name, fn] of Object.entries(methods)) vm[name] = fn.bind(vm)
+  return { vm, timers }
+}
+
+test('Word, PPT or Excel opened during the boot wait opens cold (no spare to wait for), and settling adds no duplicate spare', async () => {
+  let reject
+  let wait = new Promise((_, r) => { reject = r })
+  const { vm, timers } = libreHarness(() => wait)
+  vm.scheduleLibreSpare()
+  for (const name of ['合同.docx', '演示.pptx', '台账.xlsx']) {
+    const file = { id: name, name, fileSize: 128 }
+    vm.maybeAdoptLibreSpare(file)
+    assert.equal(vm.libreSpares.length, 0, `${name}: nothing to adopt, the editor component boots its own engine`)
+  }
+  // The boot wait settles even by rejection; the reschedule runs through the normal guards.
+  wait = null
+  reject(new Error('boot failed'))
+  await new Promise((r) => setImmediate(r))
+  assert.equal(timers.length, 1)
+  timers.pop()() // idle check → initLibreSpare
+  assert.equal(vm.libreSpares.length, 1)
+  vm.scheduleLibreSpare(); for (const fn of timers.splice(0)) fn()
+  assert.equal(vm.libreSpares.filter((sp) => !sp.file).length, 1, 'an idle spare already exists: no second one')
+})

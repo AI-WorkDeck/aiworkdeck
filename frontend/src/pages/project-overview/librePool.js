@@ -204,7 +204,8 @@ export const librePoolMethods = {
         if (starting) {
             if (!this._libreSpareAfterBackend) {
                 this._libreSpareAfterBackend = true
-                starting.then(() => { this._libreSpareAfterBackend = false; this.scheduleLibreSpare() })
+                const after = () => { this._libreSpareAfterBackend = false; this.scheduleLibreSpare() }
+                starting.then(after, after) // settle either way: a failed boot must not leave the session without a spare
             }
             return
         }
