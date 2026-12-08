@@ -74,6 +74,8 @@ class MobileRelayClientHttpTest {
     private final List<String> dirBodies = new CopyOnWriteArrayList<>();
     private final List<String> acked = new CopyOnWriteArrayList<>();
     private volatile String inboxJson = "[]";
+    /** >0 时，接下来这么多次收件箱列表请求直接断连（patrol 20261202-2250：每隔一轮 SSLHandshakeException）。 */
+    private final AtomicInteger dropInboxConnections = new AtomicInteger();
     private volatile String ackResponse = "{\"code\":0}";
     // 为 true 时 /content 只发 10 字节就卡住（Content-Length 声称 1000），直到 stallRelease 放行
     private volatile boolean stallContent;
@@ -133,6 +135,9 @@ class MobileRelayClientHttpTest {
             } else if (path.endsWith("/ack")) {
                 acked.add(path);
                 respond(ex, 200, ackResponse);
+            } else if (dropInboxConnections.getAndDecrement() > 0) {
+                // 代理/服务器已关掉的复用连接：不回任何字节就断开（客户端读到 EOF / 握手被终止）
+                ex.close();
             } else {
                 respond(ex, 200, inboxJson);
             }
@@ -593,6 +598,46 @@ class MobileRelayClientHttpTest {
         assertEquals(1, acked.size());
         when(accountService.accountFingerprintOrNull()).thenReturn("different-account");
         assertEquals(List.of(), svc.receiveStatus("42").get("items"));
+    }
+
+    @Test
+    void droppedConnectionOnInboxPollIsRetriedOnceInsteadOfFlashingNeedsAttention() {
+        var svc = service();
+        dropInboxConnections.set(1);
+        svc.pollInbox();
+        assertEquals("", svc.receiveStatus("42").get("error"), "one dropped connection must not turn the status bar red");
+        assertNotEquals(0L, svc.receiveStatus("42").get("lastCheckedAt"));
+        // a real outage (every attempt fails) is still reported
+        dropInboxConnections.set(10);
+        svc.pollInbox();
+        assertEquals("connection", svc.receiveStatus("42").get("error"));
+    }
+
+    @Test
+    void handshakeTerminatedOrEarlyEofIsRetriedOnceThenSurfaces() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        assertEquals("ok", MobileRelayClientService.retryTransientOnce(() -> {
+            if (calls.incrementAndGet() == 1) throw new javax.net.ssl.SSLHandshakeException("Remote host terminated the handshake");
+            return "ok";
+        }));
+        assertEquals(2, calls.get());
+        calls.set(0);
+        assertEquals("ok", MobileRelayClientService.retryTransientOnce(() -> {
+            if (calls.incrementAndGet() == 1) throw new IOException("wrapped", new java.io.EOFException("EOF reached while reading"));
+            return "ok";
+        }));
+        calls.set(0);
+        assertThrows(javax.net.ssl.SSLHandshakeException.class, () -> MobileRelayClientService.retryTransientOnce(() -> {
+            calls.incrementAndGet();
+            throw new javax.net.ssl.SSLHandshakeException("down");
+        }));
+        assertEquals(2, calls.get(), "retried once, not forever");
+        calls.set(0);
+        assertThrows(java.net.http.HttpTimeoutException.class, () -> MobileRelayClientService.retryTransientOnce(() -> {
+            calls.incrementAndGet();
+            throw new java.net.http.HttpTimeoutException("timed out");
+        }));
+        assertEquals(1, calls.get(), "timeouts are not retried");
     }
 
     @Test

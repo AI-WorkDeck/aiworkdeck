@@ -2267,7 +2267,34 @@ public class MobileRelayClientService {
         } else {
             b.method(method, HttpRequest.BodyPublishers.noBody());
         }
-        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest req = b.build();
+        if (!"GET".equals(method)) return http.send(req, HttpResponse.BodyHandlers.ofString());
+        return retryTransientOnce(() -> http.send(req, HttpResponse.BodyHandlers.ofString()));
+    }
+
+    interface HttpCall<T> { T call() throws IOException, InterruptedException; }
+
+    /**
+     * 轮询 GET 遇到「握手被对端掐断 / 没收到任何字节就断开」时立刻再试一次（patrol 20261202-2250）：
+     * 代理或 NAT 在路径上时，每隔一轮就有一次 SSLHandshakeException，状态栏随之闪红「需要处理」。
+     * JDK 只会自动重试复用连接过期这一种情况，新连接握手失败不重试。只重试幂等 GET、只一次；超时不重试（免得翻倍等待）。
+     */
+    static <T> T retryTransientOnce(HttpCall<T> call) throws IOException, InterruptedException {
+        try {
+            return call.call();
+        } catch (IOException e) {
+            if (!droppedByPeer(e)) throw e;
+            log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
+            return call.call();
+        }
+    }
+
+    /** HttpClient.send 会把底层异常包一层 IOException，所以顺着 cause 找。 */
+    private static boolean droppedByPeer(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof javax.net.ssl.SSLHandshakeException || t instanceof java.io.EOFException) return true;
+        }
+        return false;
     }
 
     private HttpRequest.Builder request(String token, String path) {
