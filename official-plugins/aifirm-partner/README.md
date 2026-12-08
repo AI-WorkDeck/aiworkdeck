@@ -4,7 +4,7 @@
 
 合作律师在 AI WorkDeck 里接收并办理来自 AI Firm（硅谷，ai-firm.aiworkdeck.com/sv）的审阅请求（2026-11-28 Draft AI 拆分后，台北所不再对 AI WorkDeck 律师开放，插件只连硅谷所，dev-board#2056）：
 客户在网站上与 AI 对话、生成初稿后，申请任何一家律所的执业律师审阅；律师在这里查看事实、风险提示与各版本，
-与客户沟通、安排通话，在 AI WorkDeck 编辑器中修改，并审定定稿（律师审定，当事各方签署）。
+与客户沟通、安排通话，在 AI WorkDeck 编辑器中修改，并标记已审阅；最终由客户决定（当事各方签署）。
 
 - 视图：工作区「AI Firm」+ 侧栏卡片，均为全局视图（不打开项目也能用）。
 - 连接：`https://ai-firm.aiworkdeck.com` 的 `/api/portal/*`（办公室由 web/firm.js 的 offices 决定，现只有 sv；操作数受宿主上限 30）。

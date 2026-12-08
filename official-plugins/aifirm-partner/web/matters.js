@@ -634,7 +634,7 @@
     ].filter(Boolean)
     const more = moreBtns.length ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')), h('div', { class: 'more-menu' }, moreBtns)) : null
     if (more) more.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { more.open = false }))
-    // Firm desk (#2069): one primary step by state (accept, then finalise; the save while editing in AWD), Open in Word and
+    // Firm desk (#2069): one primary step by state (accept, then mark reviewed; the save while editing in AWD), Open in Word and
     // Schedule call beside it, everything else under More.
     const firmMore = S.firm ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')),
       h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], ...moreBtns)) : null

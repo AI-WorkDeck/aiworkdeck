@@ -35,10 +35,23 @@ test('every panel key and dynamic CLAWS transcript event the code uses is define
   assert.ok(l10nJs.includes('"panel.m.event.lawyer_selected"'), 'panel-l10n.js includes synced event.lawyer_selected')
 })
 
-test('the lawyer finalises; the wording never says the lawyer signs', () => {
+test('the lawyer marks a version reviewed; the wording never says the lawyer signs', () => {
   for (const loc of ['zh-CN', 'zh-TW']) {
     for (const [k, v] of Object.entries(load(loc))) assert.doesNotMatch(String(v), /签署|簽署|签发|簽發/, `${loc} ${k}`)
   }
+})
+
+// Owner 11-27: the lawyer never finalises; the client makes the final decision. Desk strings say "Mark reviewed" (标记已审阅).
+test('no locale says the lawyer finalises (finalise / 审定 / 定稿); the sign-off is "Mark reviewed"', () => {
+  const BANNED = /finali[sz]|finaliz|審定|审定|定稿|確定稿/i
+  for (const loc of LOCALES) {
+    for (const [k, v] of Object.entries(load(loc))) assert.doesNotMatch(String(v), BANNED, `${loc} ${k}`)
+  }
+  for (const f of ['web/panel-l10n.js', 'manifest.json', 'README.md']) assert.doesNotMatch(read(f), BANNED, f)
+  assert.equal(load('en-US')['panel.m.action.signoff'], 'Mark reviewed')
+  assert.equal(load('zh-CN')['panel.m.action.signoff'], '标记已审阅')
+  assert.equal(load('en-US')['panel.m.status.signed'], 'Reviewed')
+  assert.equal(load('zh-CN')['panel.m.status.signed'], '已审阅')
 })
 
 test('manifest: unique panel-only tools, the JAR it declares, views, connection and operation cap', () => {
@@ -108,7 +121,7 @@ test('firm desk: no marketplace, pass or profile prompts, one count row, one pri
   assert.match(js, /profBtn\.hidden = !active \|\| Boolean\(S\.firm\)/)
   assert.match(js, /\$\('m-kpis'\)\.hidden = Boolean\(S\.firm\)/)
   assert.match(js, /S\.firm && S\.counts\[s\] \? ' · ' \+ S\.counts\[s\]/)
-  // The bar: the state's primary (accept → finalise; save while editing), then Open in Word and Schedule call, then More.
+  // The bar: the state's primary (accept → mark reviewed; save while editing), then Open in Word and Schedule call, then More.
   assert.match(js, /accept \|\| saveVer \|\| firmSign, h\('span', \{ class: 'sep' \}\), docBtns\[1\], clientBtns\[0\], firmMore/)
 })
 
