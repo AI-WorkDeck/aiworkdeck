@@ -1236,10 +1236,12 @@ public class ContextAssemblerService {
                 historyMessages.add(historicalUser);
                 if (continuing && !isContinuationPrompt(entity.content())) continuationTask = historicalUser;
             } else if ("ASSISTANT".equalsIgnoreCase(entity.role())) {
-                // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）
+                // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）；
+                // 时间轴管线的结果同样保留：每问一轮就是新回合，句子清单丢了图就出不来（QA N19）
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
-                        ? HistoryReplayShape.forModel(content, registry::isReadOnlyTool)
+                        ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
+                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name))
                         : HistoryReplayShape.forModel(content)));
             }
         }

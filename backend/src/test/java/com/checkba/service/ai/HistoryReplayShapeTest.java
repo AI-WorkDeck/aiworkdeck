@@ -11,6 +11,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HistoryReplayShapeTest {
 
+    /** QA N19: a cut pipeline result must not tell the model to "re-read": re-running start opens a new chart. */
+    @Test
+    void cutPipelineResultIsLabelledWithoutAReRead() {
+        String stored = "<process name=\"x\"><tool_code>litigation_timeline_start({})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">[0] 第一句。...(截断)</tool_output></process>";
+        String out = HistoryReplayShape.forModel(stored, HistoryReplayShape.PIPELINE_RESULT_TOOLS::contains);
+        assertTrue(out.contains("[Earlier result of litigation_timeline_start, excerpt (cut when it was saved):]\n[0] 第一句。"), out);
+        assertFalse(out.contains("re-read the file"), out);
+    }
+
     @Test
     void plainAnswersAndContractPlaceholdersAreUntouched() {
         String plain = "The term is 12 months.";
