@@ -108,6 +108,10 @@ class LitigationTimelineFlowTest {
         assertTrue(g.contains("write_file"));
         assertTrue(g.contains("子序列"));
         assertTrue(LitigationTimelineTools.STEP_GUIDANCE.contains("<question>"));
+        // HistoryReplayShape cuts quoted pipeline results at this marker line: keep every guidance block starting with one
+        for (String block : new String[]{LitigationTimelineTools.START_GUIDANCE, LitigationTimelineTools.STEP_GUIDANCE}) {
+            assertTrue(java.util.regex.Pattern.compile("(?m)^[ \\t]*─{2,}[^\\n]*?给你（AI）").matcher(block).find(), block);
+        }
     }
 
     @Test

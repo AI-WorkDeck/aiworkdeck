@@ -43,6 +43,14 @@ final class HistoryReplayShape {
     static final java.util.Set<String> PIPELINE_RESULT_TOOLS =
             java.util.Set.of("litigation_timeline_start", "litigation_timeline_step");
 
+    /**
+     * Where a pipeline result's guidance for the model begins ("──给你（AI）──…", "────── 以下是给你（AI）的执行指引",
+     * "────── For you (AI) only"). That part is instructions for the turn it was returned in, full of
+     * {@code <question>}/{@code <option>} wording. Quoted back on later turns, DeepSeek copied it into its reply and the
+     * panel showed it as a confirm card ("+" with an option ending "[End of earlier result]"; QA N19 retest, #2125).
+     */
+    private static final Pattern AI_GUIDANCE = Pattern.compile("(?m)^[ \\t]*─{2,}[^\\n]*?(?:给你（AI）|For you \\(AI\\))");
+
     private HistoryReplayShape() {
     }
 
@@ -120,6 +128,11 @@ final class HistoryReplayShape {
 
     private static void quote(String name, String payload, StringBuilder quotes) {
         String text = payload == null ? "" : payload.strip();
+        if (PIPELINE_RESULT_TOOLS.contains(name)) {
+            // only the data: the step's instructions to the model stay with the turn they were for
+            Matcher guidance = AI_GUIDANCE.matcher(text);
+            if (guidance.find()) text = text.substring(0, guidance.start()).strip();
+        }
         int room = Math.min(QUOTE_PER_RESULT, QUOTE_PER_REPLY - quotes.length());
         if (text.isEmpty() || room < 200) return;
         // The stored log was already cut at the display limit; that marker means the same as our cut.
