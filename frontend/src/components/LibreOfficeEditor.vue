@@ -1162,7 +1162,7 @@ export default {
       if (!isCurrent()) { this._pdfExporting = false; return false }
       try { uni.showLoading({ title: this.$t('editor.pdfExporting'), mask: false }) } catch (e) { /* ignore */ }
       let res = null, reason = ''
-      try { res = await this.executor.executeCommand('export_pdf', {}) }
+      try { res = await this.executor.executeCommand('export_pdf', options.finalView ? { finalView: true } : {}) }
       catch (e) { reason = (e && e.message) || String(e) }
       try { uni.hideLoading() } catch (e) { /* ignore */ }
       this._pdfExporting = false
@@ -1190,14 +1190,17 @@ export default {
       const done = watchDownloadDone(host.fs, name)
       document.body.appendChild(link); link.click(); link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 60000)
+      // dev-board#1967: say when pending tracked changes were laid out as the final version.
+      const hidden = Number(res && res.revisionsHidden) || 0
+      const doneTitle = (shown) => this.$t('editor.pdfExported', { name: shown }) + (hidden > 0 ? ' ' + this.$t('fileTree.pdfFinalViewNote', { n: hidden }) : '')
       if (!done) {
-        uni.showToast({ title: this.$t('editor.pdfExported', { name }), icon: 'none' })
+        uni.showToast({ title: doneTitle(name), icon: 'none', duration: hidden > 0 ? 5000 : 1500 })
         return true
       }
       done.then((r) => {
         if (!r) return
         if (r.state === 'completed') {
-          uni.showToast({ title: this.$t('editor.pdfExported', { name: displayName(r.savePath, name) }), icon: 'none', duration: 3000 })
+          uni.showToast({ title: doneTitle(displayName(r.savePath, name)), icon: 'none', duration: hidden > 0 ? 5000 : 3000 })
         } else if (r.state === 'interrupted') {
           this.appendLog('PDF 存盘中断 / download interrupted: ' + name)
           uni.showToast({ title: this.$t('editor.pdfExportFailed', { reason: r.state }), icon: 'none' })
