@@ -38,7 +38,7 @@ export default {
   exitCheckFailed: "Couldn't check or save the project version. Retry, or exit without saving a version.",
   controlEntry: 'Versions',
   entryUnavailable: 'Status unavailable. Click to retry',
-  pendingFileCount: '{count} file changed | {count} files changed',
+  pendingFileCount: '{count} file changed since the last version | {count} files changed since the last version',
   changesAutoRecorded: 'Changes saved automatically; you can save them as a version',
   pendingCloudUpload: 'Local history awaiting upload to the Team Case Library',
   pendingCloudUpdate: 'New team changes available to download',
