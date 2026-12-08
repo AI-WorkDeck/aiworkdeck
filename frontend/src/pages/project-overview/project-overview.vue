@@ -1283,9 +1283,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'left')" />
                   </view>
-                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in leftPdfFiles"
@@ -1585,9 +1591,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'right')" />
                   </view>
-                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in rightPdfFiles"
@@ -3025,6 +3037,7 @@ export default {
       // dev-board#2055 S2a: last known rail plugins (inert) and a rail click made before the live list confirmed it
       cachedRailPlugins: [],
       pendingRailKey: null,
+      backendStarting: false,
       shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
@@ -8858,7 +8871,9 @@ export default {
       }))
       const wait = backendWait()
       if (!wait) return
+      this.backendStarting = true
       wait.then(async (status) => {
+        this.backendStarting = false
         if (!status) { this.leaveWorkbench('/pages/launch/launch?failed=1'); return }
         try {
           const identity = await getLocalIdentityStatus()

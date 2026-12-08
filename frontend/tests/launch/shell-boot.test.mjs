@@ -114,3 +114,16 @@ test('Word, PPT or Excel opened during the boot wait opens cold (no spare to wai
   vm.scheduleLibreSpare(); for (const fn of timers.splice(0)) fn()
   assert.equal(vm.libreSpares.filter((sp) => !sp.file).length, 1, 'an idle spare already exists: no second one')
 })
+
+test('a restored plugin tab shows a skeleton while the backend starts, the retry prompt only after (both panes)', () => {
+  const branches = page.split('class="pane-content plugin-workspace-pending"').slice(1)
+  assert.equal(branches.length, 2)
+  for (const b of branches) {
+    const block = b.slice(0, b.indexOf('</template>'))
+    assert.match(block, /^ :class="\{ 'is-starting': backendStarting \}">/)
+    assert.ok(block.indexOf('v-if="backendStarting" class="plugin-workspace-skeleton"') < block.indexOf("panels.pgWorkspaceRetry"))
+    assert.match(block, /<template v-else>[\s\S]*pgWorkspacePending[\s\S]*pgWorkspaceRetry/)
+  }
+  const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
+  assert.match(m, /this\.backendStarting = true\n\s*wait\.then\(async \(status\) => \{\n\s*this\.backendStarting = false/)
+})
