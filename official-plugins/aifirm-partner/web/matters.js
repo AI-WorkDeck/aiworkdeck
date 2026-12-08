@@ -103,13 +103,13 @@
     const active = Boolean(S.billing && S.billing.active)
     const badge = $('mp-sub-badge')
     const profBtn = $('btn-profile')
-    if (active && S.billing.expiresAt) {
+    if (active && S.billing.expiresAt && !S.firm) {
       badge.textContent = t('mp.subBadge', { date: formatDate(S.billing.expiresAt) })
       badge.hidden = false
     } else {
       badge.hidden = true
     }
-    if (profBtn) profBtn.hidden = !active
+    if (profBtn) profBtn.hidden = !active || Boolean(S.firm)
   }
   function renderOfficeTabs() {
     // One office (e.g. a Taipei-only edition): no switcher, it would be a lone tab in an empty bar.
@@ -189,8 +189,9 @@
       'aria-pressed': String(S.tab === k),
       on: { click: () => setTab(k) },
     }, label)))
+    $('mp-tabs').hidden = Boolean(S.firm)
     const banner = $('mp-profile-banner')
-    if (!mp.profileComplete) {
+    if (!mp.profileComplete && !S.firm) {
       banner.hidden = false
       banner.replaceChildren(
         h('span', {}, t('mp.profileWarn')),
@@ -459,6 +460,11 @@
       S.list = (matRes && matRes.matters) || []
       S.counts = (matRes && matRes.counts) || {}
       S.intakeUrl = (matRes && matRes.intakeUrl) || ''
+      // Firm desk (the server says desk: 'firm', e.g. a firm's own AI Firm, #2069): the firm's matters only, no lead
+      // marketplace, no pass or profile prompts, one count row. The partner network keeps the marketplace.
+      S.firm = Boolean(matRes && matRes.desk === 'firm')
+      if (S.firm) S.tab = 'matters'
+      updateHeaderBilling()
       $('m-client-link').href = S.intakeUrl
       $('m-client-link').hidden = !S.intakeUrl
       if ($('m-notice').classList.contains('awd-notice-danger')) notice()
@@ -479,12 +485,13 @@
   function renderKpis() {
     const kpi = (k) => h('button', { type: 'button', class: 'awd-kpi-card kpi-btn' + (S.status === k ? ' is-active' : ''), on: { click: () => { S.status = S.status === k ? '' : k; load() } } },
       h('div', { class: 'awd-kpi-label' }, t('kpi.' + k)), h('div', { class: 'awd-kpi-value' }, String(S.counts[k] || 0)))
+    $('m-kpis').hidden = Boolean(S.firm)
     $('m-kpis').replaceChildren(...['review', 'in_review', 'awaiting_client', 'drafted', 'signed'].map(kpi))
   }
   function renderTabs() {
     renderOfficeTabs()
     $('m-status').replaceChildren(...STATUS_TABS.map((s) => h('button', { type: 'button', class: 'awd-subnav-item' + (S.status === s ? ' is-active' : ''), 'aria-pressed': String(S.status === s), on: { click: () => { S.status = s; load() } } },
-      s ? t('status.' + s) : t('filter.all'))))
+      s ? t('status.' + s) + (S.firm && S.counts[s] ? ' · ' + S.counts[s] : '') : t('filter.all'))))
   }
   const statusBadge = (s) => h('span', { class: 'awd-badge ' + ({ review: 'awd-badge-danger', awaiting_client: 'awd-badge-warning', in_review: 'awd-badge-accent', signed: 'awd-badge-success' }[s] || '') }, t('status.' + s))
   const areaBadge = (a) => (a ? h('span', { class: 'awd-badge' }, t('area.' + a)) : null)
@@ -594,7 +601,15 @@
     ].filter(Boolean)
     const more = moreBtns.length ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')), h('div', { class: 'more-menu' }, moreBtns)) : null
     if (more) more.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { more.open = false }))
-    const actions = h('div', { class: 'actions' }, accept, saveVer, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
+    // Firm desk (#2069): one primary step by state (accept, then finalise; the save while editing in AWD), Open in Word and
+    // Schedule call beside it, everything else under More.
+    const firmMore = S.firm ? h('details', { class: 'more' }, h('summary', { class: 'awd-btn awd-btn-sm' }, t('action.more')),
+      h('div', { class: 'more-menu' }, docBtns[0], clientBtns[1], ...moreBtns)) : null
+    if (firmMore) firmMore.querySelectorAll('.more-menu .awd-btn').forEach((b) => b.addEventListener('click', () => { firmMore.open = false }))
+    const firmSign = S.firm && !accept && !saveVer ? btn(t('action.signoff'), signOff, { primary: true, disabled: closed || !latest }) : null
+    const actions = S.firm
+      ? h('div', { class: 'actions' }, accept || saveVer || firmSign, h('span', { class: 'sep' }), docBtns[1], clientBtns[0], firmMore)
+      : h('div', { class: 'actions' }, accept, saveVer, sign, h('span', { class: 'sep' }), ...docBtns, h('span', { class: 'sep' }), ...clientBtns, more)
     const editingNote = editing && !closed ? h('p', { class: 'muted small' }, t('awd.editing', { name: editing.path.split('/').pop() })) : null
 
     const facts = h('section', { class: 'section' }, h('span', { class: 'section-title' }, t('section.facts')),
@@ -602,15 +617,14 @@
         h('dt', {}, E.pick(f.label)), h('dd', { class: d.facts[f.key] ? '' : 'missing' }, d.facts[f.key] || t('missing'))])),
       d.context && d.context.length ? h('div', { class: 'section' }, h('span', { class: 'section-title' }, t('section.context')), h('ul', {}, d.context.map((c) => h('li', {}, c)))) : null)
 
+    const reqRows = d.request ? [[t('request.parties'), r.parties], [t('request.call'), r.wantsCall ? t('yes') : ''], [t('request.lawyer'), lawyerOf(d)]].filter(([, v]) => v) : []
     const request = d.request ? h('section', { class: 'section request' }, h('span', { class: 'section-title' }, t('section.request')),
       h('div', { class: 'contact' },
         h('span', {}, [r.name, r.company].filter(Boolean).join(' · ')),
         r.email ? h('a', { href: 'mailto:' + r.email, class: 'ltr', target: '_blank', rel: 'noopener' }, r.email) : null,
         r.phone ? h('span', { class: 'ltr' }, r.phone) : null),
-      h('dl', { class: 'qa' },
-        h('dt', {}, t('request.parties')), h('dd', {}, r.parties || '—'),
-        h('dt', {}, t('request.call')), h('dd', {}, r.wantsCall ? t('yes') : t('no')),
-        h('dt', {}, t('request.lawyer')), h('dd', {}, lawyerOf(d) || '—'))) : null
+      // Only the rows that say something: an empty "—" reads as unfinished (#2069 screening); a call only when asked for.
+      reqRows.length ? h('dl', { class: 'qa' }, reqRows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])) : null) : null
 
     const c = d.consult
     const cBtn = (label, fn, primary) => h('button', { type: 'button', class: 'awd-btn awd-btn-sm' + (primary ? ' awd-btn-primary' : ''), on: { click: fn } }, label)
