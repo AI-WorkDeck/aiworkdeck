@@ -853,12 +853,12 @@ export default {
 .td-field-error {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--awd-panel-fs-meta);
   color: var(--awd-danger-text);
 }
 .td-invalid {
   outline: 1px solid var(--awd-danger);
-  border-radius: 6px;
+  border-radius: var(--awd-radius-md);
 }
 .td-label {
   font-size: var(--awd-panel-fs);
