@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "متاحة لتطبيقات الذكاء الاصطناعي الخارجية (MCP)",
   "toolChangeRemoteServer": "تتصل الآن بخادم MCP أو بيانات اعتماد مختلفة",
   "toolChangeHandler": "تنفّذ الآن عملية مختلفة",
-  "toolChangeSchema": "تغيّرت معلمات الإدخال"
+  "toolChangeSchema": "تغيّرت معلمات الإدخال",
+  "updateAllBtn": "تحديث الكل ({n})",
+  "updateAllTitle": "تحديث كل الإضافات والمهارات التي لا تحتاج إلى تأكيد",
+  "updateAllUpdated": "تم تحديث {n}",
+  "updateAllFailed": "فشل {n} وبقي الإصدار القديم",
+  "updateAllNeedsLook": "تم تحديث {n} لكنها معطّلة — راجعها",
+  "updateAllHeld": "{n} بانتظار موافقتك",
+  "heldNeedsNewerApp": "يتطلب هذا الإصدار تطبيقًا أحدث",
+  "heldNewPermissions": "يطلب الإصدار الجديد أذونات جديدة: {list}. افتحه للتأكيد.",
+  "autoUpdateGroupTitle": "تحديثات الإضافات",
+  "autoUpdateLabel": "تحديث الإضافات تلقائيًا",
+  "autoUpdateHint": "تُحدَّث الإضافات والمهارات في الخلفية عند صدور إصدار جديد. التحديثات التي تطلب أذونات جديدة أو تطبيقًا أحدث تنتظر موافقتك، والإضافة المستخدمة تنتقل إلى الإصدار الجديد عند فتحها في المرة القادمة."
 }

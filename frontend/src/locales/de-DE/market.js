@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "für externe KI-Apps freigegeben (MCP)",
   "toolChangeRemoteServer": "verbindet sich jetzt mit einem anderen MCP-Server oder Zugangsdaten",
   "toolChangeHandler": "führt jetzt einen anderen Vorgang aus",
-  "toolChangeSchema": "Eingaben geändert"
+  "toolChangeSchema": "Eingaben geändert",
+  "updateAllBtn": "Alle aktualisieren ({n})",
+  "updateAllTitle": "Alle Plugins und Skills ohne Bestätigungsbedarf aktualisieren",
+  "updateAllUpdated": "{n} aktualisiert",
+  "updateAllFailed": "{n} fehlgeschlagen, alte Version bleibt",
+  "updateAllNeedsLook": "{n} aktualisiert, aber deaktiviert – bitte prüfen",
+  "updateAllHeld": "{n} brauchen Ihre Bestätigung",
+  "heldNeedsNewerApp": "Diese Version erfordert eine neuere App",
+  "heldNewPermissions": "Die neue Version verlangt neue Berechtigungen: {list}. Zum Bestätigen öffnen.",
+  "autoUpdateGroupTitle": "Plugin-Updates",
+  "autoUpdateLabel": "Plugins automatisch aktualisieren",
+  "autoUpdateHint": "Plugins und Skills werden im Hintergrund aktualisiert, sobald eine neue Version erscheint. Updates mit neuen Berechtigungen oder für eine neuere App warten auf Ihre Bestätigung; ein geöffnetes Plugin wechselt beim nächsten Öffnen."
 }

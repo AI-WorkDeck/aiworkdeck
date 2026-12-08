@@ -400,7 +400,9 @@ public class SkillRegistry {
             log.info("Skills dir '{}' ({}) not found, skip", dir.getPath(), label);
             return;
         }
-        File[] skillDirs = dir.listFiles(File::isDirectory);
+        // Dot-folders are never skills: a staging folder left by an interrupted install (dev-board#2034) sorts first
+        // and would otherwise shadow the installed skill with the same id.
+        File[] skillDirs = dir.listFiles(f -> f.isDirectory() && !f.getName().startsWith("."));
         if (skillDirs == null) return;
         java.util.Arrays.sort(skillDirs);
         for (File skillDir : skillDirs) {

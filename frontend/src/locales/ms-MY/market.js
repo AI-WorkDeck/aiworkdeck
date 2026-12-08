@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "didedahkan kepada aplikasi AI luaran (MCP)",
   "toolChangeRemoteServer": "kini bersambung ke pelayan MCP atau kelayakan lain",
   "toolChangeHandler": "kini menjalankan operasi lain",
-  "toolChangeSchema": "parameter inputnya berubah"
+  "toolChangeSchema": "parameter inputnya berubah",
+  "updateAllBtn": "Kemas kini semua ({n})",
+  "updateAllTitle": "Kemas kini semua pemalam dan kemahiran yang tidak perlu pengesahan",
+  "updateAllUpdated": "{n} dikemas kini",
+  "updateAllFailed": "{n} gagal, versi lama dikekalkan",
+  "updateAllNeedsLook": "{n} dikemas kini tetapi dimatikan — semak",
+  "updateAllHeld": "{n} menunggu kelulusan anda",
+  "heldNeedsNewerApp": "Versi ini memerlukan aplikasi yang lebih baharu",
+  "heldNewPermissions": "Versi baharu meminta kebenaran baharu: {list}. Buka untuk mengesahkan.",
+  "autoUpdateGroupTitle": "Kemas kini pemalam",
+  "autoUpdateLabel": "Kemas kini pemalam secara automatik",
+  "autoUpdateHint": "Pemalam dan kemahiran dikemas kini di latar belakang apabila versi baharu keluar. Kemas kini yang meminta kebenaran baharu atau aplikasi lebih baharu menunggu kelulusan anda; pemalam yang sedang digunakan bertukar ke versi baharu apabila dibuka seterusnya."
 }

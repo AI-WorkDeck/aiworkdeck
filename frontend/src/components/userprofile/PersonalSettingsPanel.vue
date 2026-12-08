@@ -30,6 +30,14 @@
         <text class="bind-tip">{{ $t('account.exitAutoScanHint') }}</text>
       </SettingsSection>
 
+      <!-- dev-board#2034：插件与 Skill 自动更新（默认开） -->
+      <SettingsSection v-if="isDesktop" :title="$t('market.autoUpdateGroupTitle')">
+        <SettingsRow :label="$t('market.autoUpdateLabel')">
+          <AwdSwitch :checked="marketAutoUpdate" :aria-label="$t('market.autoUpdateLabel')" @change="onMarketAutoUpdateChange" />
+        </SettingsRow>
+        <text class="bind-tip">{{ $t('market.autoUpdateHint') }}</text>
+      </SettingsSection>
+
       <SettingsSection :title="$t('account.basicInfoGroupTitle')">
         <!-- 姓名引导（Spec §6）：手机号注册的默认展示名是打码手机号，
              而同事在案卷参与人列表、时间线、批注作者里看到的就是这个字段 -->
@@ -234,6 +242,7 @@ import { applyI18nLocale } from '@/i18n/index.js'
 import { getInitial } from '@/utils/textInitial.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { shouldScanProjectsOnExit, setScanProjectsOnExit } from '@/utils/projectExitPreferences.js'
+import { isMarketAutoUpdateOn, setMarketAutoUpdate } from '@/utils/marketAutoUpdate.js'
 
 export default {
   name: 'PersonalSettingsPanel',
@@ -282,6 +291,7 @@ export default {
       // 选项标签用各自母语，刻意不随语言翻译。
       appLanguage: getAppLanguage(),
       exitAutoScan: shouldScanProjectsOnExit(),
+      marketAutoUpdate: isMarketAutoUpdateOn(),
       appLanguageOptions: (Array.isArray(LOCALE_REGISTRY) ? LOCALE_REGISTRY : []).map((entry) => ({
         value: entry.code,
         label: entry.nativeName,
@@ -585,6 +595,10 @@ export default {
     // 与应用菜单「退出登录…」共用一份，别在这里另写一条会漂的。
     handleLogout() {
       signOut()
+    },
+    onMarketAutoUpdateChange(next) {
+      setMarketAutoUpdate(next)
+      this.marketAutoUpdate = isMarketAutoUpdateOn()
     },
     onExitAutoScanChange(next) {
       setScanProjectsOnExit(next)

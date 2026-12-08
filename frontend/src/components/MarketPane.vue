@@ -370,6 +370,7 @@ import AwdInlineError from './AwdInlineError.vue'
 import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivation, rescanSkills, getSkillMarket, installMarketSkill, uninstallMarketSkill, getPluginMarket, installMarketPlugin, uninstallMarketPlugin, getBundledPlugins, installBundledPlugin } from '@/services/api.js'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
 import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
+import { applyPluginUpdate } from '@/utils/pluginUpdateFlow.js'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -652,9 +653,7 @@ export default {
       const installed = this.plugins.find(p => p.id === plugin.id)
       const isUpdate = !!installed || plugin.installed === true
       if (isUpdate && !this.pluginUpdateAvailable(plugin)) return
-      const wasEnabled = installed?.enabled === true
       const confirmedVersion = plugin.version
-      const confirmedPermissions = [...new Set(plugin.permissions || [])].sort().join('\n')
       this.pluginBusyId = plugin.id
       const perms = (plugin.permissions || []).map(p => this.permissionLabel(p)).join(this.$t('market.listSeparator')) || this.$t('market.noSensitiveCapability')
       const ok = await new Promise(resolve => {
@@ -676,30 +675,14 @@ export default {
       this.pluginActionErrors[plugin.id] = ''
       this.pluginActionHints[plugin.id] = ''
       try {
-        await (plugin.bundled ? installBundledPlugin(plugin.id) : installMarketPlugin(plugin.id))
-        if (installed) Object.assign(installed, { enabled: false, version: '' })
-        if (isUpdate && wasEnabled) {
-          try {
-            const installedRes = await getPlugins()
-            const installedList = Array.isArray(installedRes) ? installedRes : installedRes?.data
-            const actual = Array.isArray(installedList) ? installedList.find(p => p.id === plugin.id) : null
-            if (actual && installed) Object.assign(installed, actual)
-            if (!actual || actual.version !== confirmedVersion
-              || [...new Set(actual.permissions || [])].sort().join('\n') !== confirmedPermissions) {
-              this.pluginActionHints[plugin.id] = this.$t('market.updateConfirmationChangedHint')
-            }
-          } catch (e) {
-            this.pluginActionHints[plugin.id] = this.$t('market.updateVerificationFailedHint') + (e?.message ? ' ' + e.message : '')
-          }
-          if (!this.pluginActionHints[plugin.id]) {
-            try {
-              await setPluginEnabled(plugin.id, true)
-              installed.enabled = true
-            } catch (e) {
-              this.pluginActionHints[plugin.id] = this.$t('market.updatedDisabledHint') + (e?.message ? ' ' + e.message : '')
-            }
-          }
-        }
+        // dev-board#2034: same path as Update all / automatic updates (utils/pluginUpdateFlow.js)
+        const { actual, hint } = await applyPluginUpdate({ ...plugin, version: confirmedVersion, permissions: [...(plugin.permissions || [])] }, isUpdate ? installed || { enabled: false } : null, {
+          install: m => (m.bundled ? installBundledPlugin(m.id) : installMarketPlugin(m.id)),
+          getPlugins,
+          setEnabled: setPluginEnabled,
+        })
+        if (installed) Object.assign(installed, actual || { enabled: false, version: '' })
+        if (hint) this.pluginActionHints[plugin.id] = this.$t(hint.key) + (hint.detail ? ' ' + hint.detail : '')
         await this.reloadAll()
         this.notifyMarketChanged()
         uni.showToast({ title: this.pluginActionHints[plugin.id] || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedEnableHint'), icon: 'none' })

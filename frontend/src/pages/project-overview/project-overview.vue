@@ -2573,6 +2573,7 @@ import PlainTextEditor from '@/components/PlainTextEditor.vue'
 // 插件广场 VS Code 形态：左栏列表面板 + 中栏详情 tab（整页 MarketPane 仅存于 admin 独立页）
 import MarketSidebarPanel from '@/components/MarketSidebarPanel.vue'
 import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginUpdates.js'
+import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
@@ -4151,6 +4152,7 @@ export default {
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this._stopPluginUpdateChecks?.()
+    this._stopMarketAutoUpdates?.()
     this._ddClientPollStopped = true
     clearTimeout(this._ddClientPollTimer)
     this.disposeRestartRecovery()
@@ -4593,6 +4595,8 @@ export default {
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
+    // dev-board#2034: listen before the first check fires, so automatic updates run after it
+    this._stopMarketAutoUpdates = startMarketAutoUpdates()
     this._stopPluginUpdateChecks = startPluginUpdateChecks()
     startHostEntries()
     this._ddClientPollStopped = false

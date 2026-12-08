@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "dibuka untuk aplikasi AI eksternal (MCP)",
   "toolChangeRemoteServer": "kini terhubung ke server MCP atau kredensial lain",
   "toolChangeHandler": "kini menjalankan operasi lain",
-  "toolChangeSchema": "parameter inputnya berubah"
+  "toolChangeSchema": "parameter inputnya berubah",
+  "updateAllBtn": "Perbarui semua ({n})",
+  "updateAllTitle": "Perbarui semua plugin dan skill yang tidak perlu konfirmasi",
+  "updateAllUpdated": "{n} diperbarui",
+  "updateAllFailed": "{n} gagal, versi lama dipertahankan",
+  "updateAllNeedsLook": "{n} diperbarui tetapi nonaktif — periksa",
+  "updateAllHeld": "{n} menunggu persetujuan Anda",
+  "heldNeedsNewerApp": "Versi ini memerlukan aplikasi yang lebih baru",
+  "heldNewPermissions": "Versi baru meminta izin baru: {list}. Buka untuk mengonfirmasi.",
+  "autoUpdateGroupTitle": "Pembaruan plugin",
+  "autoUpdateLabel": "Perbarui plugin otomatis",
+  "autoUpdateHint": "Plugin dan skill diperbarui di latar belakang saat versi baru tersedia. Pembaruan yang meminta izin baru atau aplikasi lebih baru menunggu persetujuan Anda; plugin yang sedang dipakai beralih ke versi baru saat dibuka berikutnya."
 }

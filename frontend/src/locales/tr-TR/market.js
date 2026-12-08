@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "harici yapay zeka uygulamalarına açık (MCP)",
   "toolChangeRemoteServer": "artık farklı bir MCP sunucusuna veya kimlik bilgisine bağlanıyor",
   "toolChangeHandler": "artık farklı bir işlem çalıştırıyor",
-  "toolChangeSchema": "giriş parametreleri değişti"
+  "toolChangeSchema": "giriş parametreleri değişti",
+  "updateAllBtn": "Tümünü güncelle ({n})",
+  "updateAllTitle": "Onay gerektirmeyen tüm eklenti ve becerileri güncelle",
+  "updateAllUpdated": "{n} güncellendi",
+  "updateAllFailed": "{n} başarısız, eski sürüm korundu",
+  "updateAllNeedsLook": "{n} güncellendi ama kapalı — göz atın",
+  "updateAllHeld": "{n} onayınızı bekliyor",
+  "heldNeedsNewerApp": "Bu sürüm daha yeni bir uygulama gerektirir",
+  "heldNewPermissions": "Yeni sürüm yeni izinler istiyor: {list}. Onaylamak için açın.",
+  "autoUpdateGroupTitle": "Eklenti güncellemeleri",
+  "autoUpdateLabel": "Eklentileri otomatik güncelle",
+  "autoUpdateHint": "Yeni sürüm çıktığında eklentiler ve beceriler arka planda güncellenir. Yeni izin ya da daha yeni uygulama isteyen güncellemeler onayınızı bekler; kullanımdaki eklenti bir sonraki açılışta yeni sürüme geçer."
 }

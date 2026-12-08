@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '../../src/utils/marketUpdates.js'
 import { formatDownloads, isChineseOnly } from '../../src/utils/marketContent.js'
+import { applyPluginUpdate } from '../../src/utils/pluginUpdateFlow.js'
 import { APP_LANGUAGE_EVENT } from '../../src/utils/appLanguage.js'
 import { APP_THEME_EVENT } from '../../src/utils/appTheme.js'
 
@@ -29,7 +30,7 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
   const calls = [], toasts = [], confirmations = [], events = []
   const translate = (key, vars = {}) => key + (Object.keys(vars).length ? JSON.stringify(vars) : '')
   const deps = {
-    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly,
+    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly, applyPluginUpdate,
     refreshEntitlements: async () => { if (state.purchaseOnRefresh) state.remote.purchased = true },
     requireAccount: async () => { state.accountConnected = true; return true },
     errorText: (e, fallback) => fallback, console: quiet, PERMISSION_LABELS: { im: 'Chat', file_write: 'Write files' }, CATEGORY_LABELS: {},

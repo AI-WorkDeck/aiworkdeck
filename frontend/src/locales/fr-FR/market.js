@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "exposé aux applications d'IA externes (MCP)",
   "toolChangeRemoteServer": "se connecte désormais à un autre serveur MCP ou identifiant",
   "toolChangeHandler": "exécute désormais une autre opération",
-  "toolChangeSchema": "ses paramètres d'entrée ont changé"
+  "toolChangeSchema": "ses paramètres d'entrée ont changé",
+  "updateAllBtn": "Tout mettre à jour ({n})",
+  "updateAllTitle": "Mettre à jour les plugins et compétences sans confirmation requise",
+  "updateAllUpdated": "{n} mis à jour",
+  "updateAllFailed": "{n} en échec, ancienne version conservée",
+  "updateAllNeedsLook": "{n} mis à jour mais désactivés — à vérifier",
+  "updateAllHeld": "{n} attendent votre accord",
+  "heldNeedsNewerApp": "Cette version nécessite une application plus récente",
+  "heldNewPermissions": "La nouvelle version demande de nouvelles autorisations : {list}. Ouvrez-la pour confirmer.",
+  "autoUpdateGroupTitle": "Mises à jour des plugins",
+  "autoUpdateLabel": "Mettre à jour les plugins automatiquement",
+  "autoUpdateHint": "Les plugins et compétences se mettent à jour en arrière-plan dès qu’une nouvelle version paraît. Les mises à jour demandant de nouvelles autorisations ou une application plus récente attendent votre accord ; un plugin ouvert passe à la nouvelle version à sa prochaine ouverture."
 }

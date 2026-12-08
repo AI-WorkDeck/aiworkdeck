@@ -253,6 +253,35 @@ class SkillMarketServiceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2034：更新写盘失败时保留旧版本（先写暂存再换入），不留暂存目录、扫描不认点目录")
+    void failedUpdateKeepsTheInstalledVersion() throws IOException {
+        Path skillsDir = tempDir.resolve("skills");
+        StubMarketService service = newService(skillsDir, new PluginService());
+        service.responses.put(REGISTRY_URL + "/contract-review/bundle", bundleJson("contract-review"));
+        service.install("contract-review");
+        Path yml = skillsDir.resolve("contract-review").resolve("skill.yml");
+        String before = Files.readString(yml);
+
+        // prompt.md carries a lone surrogate: UTF-8 encoding fails on the second file of the bundle
+        service.responses.put(REGISTRY_URL + "/contract-review/bundle", """
+                { "id": "contract-review", "version": "2.0.0", "files": {
+                    "skill.yml": "id: contract-review\\nname: 新版\\nversion: 2.0.0\\n",
+                    "prompt.md": "broken \\ud800 text"
+                } }""");
+        assertThrows(IllegalStateException.class, () -> service.install("contract-review"));
+        assertEquals(before, Files.readString(yml), "the installed skill.yml is untouched");
+        try (var stream = Files.list(skillsDir)) {
+            assertEquals(0, stream.filter(p -> p.getFileName().toString().startsWith(".")).count(), "no staging folder left");
+        }
+        // a leftover dot-folder (crash mid-install) is never registered over the real skill
+        Path leftover = Files.createDirectories(skillsDir.resolve(".awd-skill-contract-review-x"));
+        Files.writeString(leftover.resolve("skill.yml"), "id: contract-review\nname: 残留\n");
+        Files.writeString(leftover.resolve("prompt.md"), "x");
+        registry.rescan();
+        assertEquals("在线技能", registry.getSkill("contract-review").orElseThrow().getName());
+    }
+
+    @Test
     @DisplayName("install：非法 id 直接拒绝（路径穿越守卫），不发起任何请求")
     void installRejectsInvalidIds() {
         StubMarketService service = newService(tempDir.resolve("skills"), new PluginService());

@@ -251,5 +251,16 @@ export default {
   "toolChangeMcp": "外部 AI アプリに公開（MCP）",
   "toolChangeRemoteServer": "別の MCP サーバーまたは認証情報に接続",
   "toolChangeHandler": "別の操作を実行するよう変更",
-  "toolChangeSchema": "入力パラメーターが変更"
+  "toolChangeSchema": "入力パラメーターが変更",
+  "updateAllBtn": "すべて更新 ({n})",
+  "updateAllTitle": "確認不要なプラグインとスキルをすべて更新",
+  "updateAllUpdated": "{n} 件を更新しました",
+  "updateAllFailed": "{n} 件の更新に失敗し、旧バージョンのままです",
+  "updateAllNeedsLook": "{n} 件は更新済みですが無効のままです。ご確認ください",
+  "updateAllHeld": "{n} 件は確認が必要です",
+  "heldNeedsNewerApp": "このバージョンには新しいアプリが必要です",
+  "heldNewPermissions": "新しいバージョンは新しい権限を求めています：{list}。開いて確認すると更新します",
+  "autoUpdateGroupTitle": "プラグインの更新",
+  "autoUpdateLabel": "プラグインを自動更新",
+  "autoUpdateHint": "新しいバージョンが出るとプラグインとスキルをバックグラウンドで更新します。新しい権限や新しいアプリが必要な更新は確認を待ちます。使用中のプラグインは次に開いたときに切り替わります。"
 }
