@@ -388,6 +388,7 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
   IPC/接口把 `packId` 带出来，前端拿它去连 packInstall/packStatus。
 
 - **交付说明里管线那行「PNG （未生成）」（dev-board#2114）**：时间轴管线自己的光栅器出不来 PNG 时，「可编辑格式」清单写「PNG （未生成） 未生成：…」，随后 Batik 补出 .png。交付说明原样引用管线输出，模型就对用户说「PNG 没生成」。已交付 .png 时 `withoutPipelinePngMiss` 去掉这一行，其他格式的「未生成」照实保留。两条交付说明都以 `DELIVERY_ENDS_THE_TURN` 收尾（交付后不再挂 `<question>`）。护栏 `LitigationTimelineFlowTest.deliveredPngDropsThePipelinesPngMissLine`。
+- **格式问的「不回 =」要等于真实默认（dev-board#2122）**：上游 checkpoint.py 第④问写死「不回 = 1,3（SVG + PPTX）」（上游 render.py 的默认），而流程图/关系图不传 formats 时按 `LitigationVisualTools.DEFAULT_FORMATS`（svg,png,drawio）出，用户答「都按默认」就拿不到卡上说的 PPTX。不给上游打补丁：`withDeliveredDefaultFormats` 按 DEFAULT_FORMATS 与 `FORMAT_MENU_KEYS`（上游菜单顺序）改写那一句；改默认只改常量。时间轴默认仍是 SVG + PPTX（卡与产物一致），两种图默认不同，留待统一评审。护栏 `LitigationVisualFlowTest.statedDefaultFormatsAreWhatIsDelivered`（对着真脚本核菜单顺序与默认）。
 
 ## 验证
 
