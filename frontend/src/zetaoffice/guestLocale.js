@@ -6,7 +6,9 @@
 // keep their whole dictionaries in the main chunk instead of the tree-shaken panel strings (+80 kB).
 const EDITOR_LOCALES = import.meta.glob(['../locales/*/editor.js', '!../locales/zh-CN/editor.js', '!../locales/en-US/editor.js'])
 
+// `code` comes from the page URL: accept only a locale-shaped code that names one of the bundled chunks.
 export function loadGuestEditorDictionary(code) {
-  const load = EDITOR_LOCALES[`../locales/${code}/editor.js`]
-  return load ? load().then(m => m.default || null, () => null) : Promise.resolve(null)
+  const key = /^[a-z]{2}-[A-Z]{2}$/.test(String(code)) ? `../locales/${code}/editor.js` : ''
+  const load = key && Object.prototype.hasOwnProperty.call(EDITOR_LOCALES, key) ? EDITOR_LOCALES[key] : null
+  return typeof load === 'function' ? load().then(m => m.default || null, () => null) : Promise.resolve(null)
 }
