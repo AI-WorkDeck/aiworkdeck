@@ -751,6 +751,12 @@ $color-accent: var(--awd-mint); // Mint Green
     background-color: var(--awd-surface-2); // Slate-100
   }
 
+  // dev-board#2055 S2a: a cached plugin item waiting for the live list — visibly not ready, click is queued
+  &.is-pending {
+    opacity: 0.45;
+    cursor: progress;
+  }
+
   &.active {
     background-color: var(--awd-accent-soft); // Mint with opacity
     // Use pseudo-element for border to avoid layout shift
@@ -5074,6 +5080,18 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text-3);
 }
 
+// dev-board#2055 S2a: restored plugin tab while the bundled backend starts — skeleton, no retry prompt
+.plugin-workspace-pending.is-starting { align-items: stretch; justify-content: flex-start; }
+.plugin-workspace-skeleton { display: flex; flex-direction: column; gap: 10px; padding: 24px; }
+.plugin-workspace-skeleton-row {
+  height: 12px;
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-border-subtle);
+  animation: plugin-workspace-skeleton-pulse 1.2s ease-in-out infinite;
+}
+@keyframes plugin-workspace-skeleton-pulse { 50% { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .plugin-workspace-skeleton-row { animation: none; } }
+
 // Native editor surfaces must yield to Quick Look without suspending their lifecycle.
 .quick-look-open .pane-content :deep(iframe),
 .quick-look-open .pane-content :deep(webview) { visibility: hidden; }
@@ -5104,6 +5122,7 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 .restart-recovery-action:focus-visible { outline: 2px solid var(--awd-mint); }
 .restart-recovery-action:disabled { opacity: 0.5; }
+.shell-slow-start-detail { flex-basis: 100%; color: var(--awd-text-3); line-height: 1.5; }
 
 
 .dd-client-entry {

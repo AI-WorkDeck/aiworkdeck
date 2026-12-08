@@ -342,6 +342,12 @@
         {{ $t('workbench.restartContinue', { name: task.activeFileName || $t('workbench.restartTask', { id: task.conversationId.slice(-6) }) }) }}
       </button>
     </view>
+    <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
+    <view v-if="shellSlowStart" class="restart-recovery shell-slow-start" role="status" aria-live="polite">
+      <text>{{ $t('workbench.shellStart.slow') }}</text>
+      <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
+      <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
+    </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
       <!-- Cursor 风格：最左常驻栏（Activity Bar） -->
@@ -357,9 +363,10 @@
           v-for="p in railShownPlugins"
           :key="p.key"
           class="rail-btn"
-          :class="{ active: railActive === p.key || (p.key === 'staging' && stagingPinned), 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
+          :class="{ active: railActive === p.key || (p.key === 'staging' && stagingPinned), 'is-pending': p.pending, 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
           :title="(p.labelKey && $t(p.labelKey)) || p.label"
-          :draggable="!isClientView"
+          :aria-busy="p.pending ? 'true' : null"
+          :draggable="!isClientView && !p.pending"
           @tap="onRailBtnTap(p.key)"
           @dragstart="onRailDragStart(p.key, $event)"
           @dragover="onRailDragOver(p.key, $event)"
@@ -1282,9 +1289,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'left')" />
                   </view>
-                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in leftPdfFiles"
@@ -1584,9 +1597,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'right')" />
                   </view>
-                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in rightPdfFiles"
@@ -2679,7 +2698,8 @@ import {
   resolveCloudMerge,
   resolveSessionEnd,
   getTaskProjectOptions, // ui.openWorkspace({ projectId }): the user's own projects (membership)
-  resolveVaultLink // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
+  resolveVaultLink, // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
+  getLocalIdentityStatus // shell-first launch (dev-board#2055 S2a): the identity check runs once the backend is up
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
@@ -2789,6 +2809,10 @@ import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWe
 import { calendarTabMethods } from './calendarTab.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
 import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
+import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
+import { backendWait } from '../launch/shellBoot.js'
+// dev-board#2055 S2a: after this long a shell-first launch tells the user it is still starting (lead: ~15 s)
+const SHELL_SLOW_START_MS = 15000
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
@@ -3018,6 +3042,12 @@ export default {
       lastCorePaneKey: null,
       // 插件侧视图保活池（S1b）：最近用过的插件面板 key，新的在前
       sidePluginLru: [],
+      // dev-board#2055 S2a: last known rail plugins (inert) and a rail click made before the live list confirmed it
+      cachedRailPlugins: [],
+      pendingRailKey: null,
+      backendStarting: false,
+      shellSlowStart: false,
+      shellSlowDetails: false,
       shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
@@ -3541,12 +3571,12 @@ export default {
       if (user?.role === 'CLIENT') return getPluginsForUser('CLIENT')
       if (!this.hasProject || this.isLooseWorkspace) {
         // 客户协作按钮无项目态不上 rail（面板本身仍可由消息中心等入口打开，见 NO_PROJECT_PANE_KEYS）
-        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key)), ...this.dynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
+        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key)), ...this.railDynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
         return this.applyRailOrder([...this.applyPanelDocks(globals).filter(p => isPaneAllowedWithoutProject(p.key) || isGlobalPlugin(p)), ...this.hostReviewsRailItems()])
       }
       const base = (user && user.role === 'CLIENT')
         ? getPluginsForUser('CLIENT')
-        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }), ...this.documentAvailablePlugins.filter(p => hasPluginNavigation(p))]
+        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }), ...(this.dynamicPluginsLoaded ? this.documentAvailablePlugins : this.railDynamicPlugins).filter(p => hasPluginNavigation(p))]
       // 声明了 requiresSkill 的插件位（诉讼可视化）跟着 skill 启停走：默认不安装，
       // 用户在广场里装了才出现在左栏。
       //
@@ -3876,6 +3906,10 @@ export default {
           if (signal.aborted) cancel()
         }),
       }
+    },
+    // dev-board#2055 S2a: until the live list arrives the rail draws the last known plugins, inert (pending look)
+    railDynamicPlugins() {
+      return this.dynamicPluginsLoaded ? this.dynamicPlugins : this.cachedRailPlugins
     },
     documentAvailablePlugins() {
       return this.dynamicPlugins.filter(p => p.pluginId !== 'insight' || this.insightDocFileId)
@@ -4401,6 +4435,7 @@ export default {
   },
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
+    this.startShellFirst?.()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -8835,6 +8870,38 @@ export default {
        }
        this.pastedImages = [] // Clear images too
     },
+    // dev-board#2055 S2a: launched shell-first, the backend may still be starting. Draw the last known rail, and when
+    // the shared wait settles either run the identity check the launch page used to run, or fall back to the launch
+    // failure page exactly as before. Requests made meanwhile are held by the desktop request gate, not failed.
+    startShellFirst() {
+      this.cachedRailPlugins = loadRailPluginCache(uniStorage, (item) => ({
+        ...item,
+        avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(item.pluginId) : null,
+        svgPaths: typeof getPluginRailSvgPaths === 'function' ? getPluginRailSvgPaths(item.pluginId) : null,
+      }))
+      const wait = backendWait()
+      if (!wait) return
+      this.backendStarting = true
+      this._shellSlowTimer = setTimeout(() => { if (this.backendStarting) this.shellSlowStart = true }, SHELL_SLOW_START_MS)
+      wait.then(async (status) => {
+        this.backendStarting = false
+        clearTimeout(this._shellSlowTimer)
+        this.shellSlowStart = false
+        if (!status) { this.leaveWorkbench('/pages/launch/launch?failed=1'); return }
+        try {
+          const identity = await getLocalIdentityStatus()
+          if (identity && identity.needsSelection) this.leaveWorkbench('/pages/identity/identity')
+        } catch (e) {
+          console.warn('查询本机工作区状态失败（忽略）:', e && e.message)
+        }
+      })
+    },
+    // A cached rail item is inert: its click waits here and replays only if the live list confirms the plugin.
+    replayPendingRailTap() {
+      const key = this.pendingRailKey
+      this.pendingRailKey = null
+      if (key && this.dynamicPlugins.some(p => p.key === key)) this.onRailBtnTap(key)
+    },
     async loadDynamicPlugins() {
       const loadSeq = (this._dynamicPluginsLoadSeq || 0) + 1
       this._dynamicPluginsLoadSeq = loadSeq
@@ -8909,6 +8976,8 @@ export default {
             }
           })
           this.dynamicPluginsLoaded = true
+          this.cachedRailPlugins = []
+          saveRailPluginCache(uniStorage, this.dynamicPlugins)
           this.reconcilePluginTabs()
           if (this.pendingCalendarOpen) { const pending = this.pendingCalendarOpen; this.pendingCalendarOpen = null; this.openCalendarTab(pending) }
           if (this.pendingPluginWorkspace) { const pending = this.pendingPluginWorkspace; this.pendingPluginWorkspace = null; this.openPluginTab(pending) }
@@ -8920,10 +8989,14 @@ export default {
           // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏
           if (!this.lastCorePaneKey && this.hasNamedProject && !this.isClientView) this.lastCorePaneKey = 'files'
           this.syncShellToActiveTab?.()
+          this.replayPendingRailTap?.()
           console.log('Dynamic plugins loaded:', this.dynamicPlugins)
         }
       } catch (e) {
         console.error('Failed to load dynamic plugins:', e)
+        // Never leave unconfirmed cached items on the rail.
+        this.cachedRailPlugins = []
+        this.pendingRailKey = null
       }
     },
 

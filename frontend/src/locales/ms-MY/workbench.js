@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Dokumen atau perbualan asal tidak dapat dipulihkan. Tugas anda dikekalkan; anda boleh cuba lagi.",
   "restartCancel": "Bukan sekarang",
   "restartTask": "Tugas {id}",
+  "shellStart": {
+    "slow": "Masih bermula (pelancaran pertama selepas kemas kini mungkin mengambil masa lebih lama)",
+    "details": "Butiran",
+    "hideDetails": "Sembunyikan butiran",
+    "detailsBody": "AI WorkDeck menjalankan perkhidmatan setempat pada komputer ini. Biasanya ia bermula dalam beberapa saat; selepas kemas kini ia boleh mengambil masa sehingga satu minit. Jika ia belum bermula selepas 90 saat, anda akan ditawarkan untuk mencuba semula.",
+  },
   "backendHealth": {
     "externalUnavailable": "Perkhidmatan setempat sedia ada tidak tersedia; semak aplikasi yang memulakannya",
     "startupFailed": "Perkhidmatan setempat gagal dimulakan; buka semula aplikasi",

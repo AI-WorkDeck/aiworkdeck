@@ -45,6 +45,8 @@ function harness() {
     refreshPluginUpdates: async () => ({ accountConnected: false }),
     installMarketPlugin: async () => { response = [plugin({ enabled: false })] },
     isAccountLoginRetry: () => false,
+    // dev-board#2055 S2a: the rail cache write is storage-only (tests/project-home/rail-plugin-cache.test.mjs)
+    saveRailPluginCache: () => {}, uniStorage: {},
   }
   const vm = { dynamicPlugins: [], enabledSkillIds: null, hasProject: true, hasNamedProject: true, leftPaneKey: 'files',
     leftFiles: [], rightFiles: [], lastActiveIdsByMode: { left: {}, right: {} }, saveActiveIdsByMode() {},

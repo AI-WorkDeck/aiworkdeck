@@ -23,6 +23,12 @@ export default {
   "restartRestoreFailed": "Não foi possível restaurar o documento ou a conversa original. Sua tarefa foi mantida; você pode tentar novamente.",
   "restartCancel": "Agora não",
   "restartTask": "Tarefa {id}",
+  "shellStart": {
+    "slow": "Ainda iniciando (a primeira inicialização após uma atualização pode demorar mais)",
+    "details": "Detalhes",
+    "hideDetails": "Ocultar detalhes",
+    "detailsBody": "O AI WorkDeck executa um serviço local neste computador. Ele costuma iniciar em poucos segundos; após uma atualização, pode levar até um minuto. Se não tiver iniciado após 90 segundos, você poderá tentar novamente.",
+  },
   "backendHealth": {
     "externalUnavailable": "Serviço local existente indisponível; verifique o aplicativo que o iniciou",
     "startupFailed": "Falha ao iniciar o serviço local; reabra o aplicativo",

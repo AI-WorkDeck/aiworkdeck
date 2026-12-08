@@ -91,6 +91,8 @@ export const railSortMethods = {
   /** rail 项点击：整理模式下不打开面板（iPhone 抖动态下点 app 也不启动）。 */
   onRailBtnTap(key) {
     if (this.railEditMode) return
+    // dev-board#2055 S2a: a cached plugin item is not confirmed yet; remember the click, never open it from the cache
+    if (!this.dynamicPluginsLoaded && (this.cachedRailPlugins || []).some(p => p.key === key)) { this.pendingRailKey = key; return }
     if (key === HOST_REVIEWS_KEY) { this.openReviewsEntry(); return }
     this.toggleLeftPane(key)
   },
