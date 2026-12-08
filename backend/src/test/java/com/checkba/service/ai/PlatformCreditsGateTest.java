@@ -273,4 +273,48 @@ class PlatformCreditsGateTest {
         assertDoesNotThrow(() -> g.ensureCredits(1L)); // acct-b is checked fresh
         verify(accountService, times(3)).fetchAiUsage();
     }
+
+    @org.junit.jupiter.api.io.TempDir
+    java.nio.file.Path stateDir;
+
+    private PlatformCreditsGate persistedGate() {
+        return new PlatformCreditsGate(accountService, channel, () -> now, background::add,
+                stateDir.resolve("platform-credits.json"));
+    }
+
+    @Test
+    @DisplayName("N1 follow-up: after an app restart the first send uses the saved balance and checks in the background")
+    void firstSendAfterRestartUsesSavedBalance() {
+        websiteReports(1234);
+        persistedGate().ensureCredits(1L); // previous app run confirms a balance
+        verify(accountService, times(1)).fetchAiUsage();
+
+        now += 3 * 60 * 60_000L; // restart hours later; website hangs
+        when(accountService.fetchAiUsage()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"));
+        PlatformCreditsGate restarted = persistedGate();
+        assertDoesNotThrow(() -> restarted.ensureCredits(1L));
+        verify(accountService, times(1)).fetchAiUsage();
+        assertEquals(1, background.size());
+    }
+
+    @Test
+    @DisplayName("N1 follow-up: a saved balance of another account or a saved zero is not trusted")
+    void savedBalanceOfAnotherAccountOrZeroIsNotTrusted() {
+        websiteReports(1234);
+        persistedGate().ensureCredits(1L);
+        when(accountService.accountFingerprintOrNull()).thenReturn("acct-b");
+        websiteReports(0);
+        assertThrows(AccountException.class, () -> persistedGate().ensureCredits(1L)); // acct-b checked, zero saved
+        assertThrows(AccountException.class, () -> persistedGate().ensureCredits(1L)); // saved zero → checked again
+        verify(accountService, times(3)).fetchAiUsage();
+    }
+
+    @Test
+    @DisplayName("N1 follow-up: an unreadable saved file is ignored (checked as unknown)")
+    void unreadableSavedFileIsIgnored() throws Exception {
+        java.nio.file.Files.writeString(stateDir.resolve("platform-credits.json"), "{not json");
+        websiteReports(1234);
+        assertDoesNotThrow(() -> persistedGate().ensureCredits(1L));
+        verify(accountService, times(1)).fetchAiUsage();
+    }
 }

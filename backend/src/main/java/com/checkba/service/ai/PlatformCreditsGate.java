@@ -8,8 +8,11 @@ import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountRequired;
 import com.checkba.service.account.AccountService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
@@ -22,13 +25,15 @@ import java.util.function.LongSupplier;
  * balance confirmed for this account lets the send go at once and, after a minute, is re-checked in
  * the background (one at a time). Spending is still bounded on the provider side (the website syncs
  * the runtime key's limit to the account's credits; the cn gateway refuses {@code no_credits}).
- * Only an unknown (first send per process or account) or zero balance is checked before spending,
- * with one retry on a network failure.
+ * The last confirmed balance is saved per account ({@code platform-credits.json} in the state dir),
+ * so the first send after an app start does not wait either. Only an unknown (never confirmed for
+ * this account) or zero balance is checked before spending, with one retry on a network failure.
  */
 @Service
 public class PlatformCreditsGate {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PlatformCreditsGate.class);
     private static final long FRESH_MS = 60_000L;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private final AccountService accountService;
     private final PlatformAiChannel channel;
     private final LongSupplier clock;
@@ -37,22 +42,38 @@ public class PlatformCreditsGate {
     private long checkedAt;
     private String checkedOwner;
     private boolean refreshing;
+    private final Path stateFile;
+    private boolean loaded;
 
     @Autowired
+    public PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel,
+                               @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+        this(accountService, channel, System::currentTimeMillis, PlatformCreditsGate::daemon,
+                Path.of(stateDir, "platform-credits.json"));
+    }
+
+    /** Not persisted (tests and callers without a state dir). */
     public PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel) {
-        this(accountService, channel, System::currentTimeMillis,
-                task -> {
-                    Thread t = new Thread(task, "credits-refresh");
-                    t.setDaemon(true);
-                    t.start();
-                });
+        this(accountService, channel, System::currentTimeMillis, PlatformCreditsGate::daemon, null);
     }
 
     PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel, LongSupplier clock, Executor background) {
+        this(accountService, channel, clock, background, null);
+    }
+
+    PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel, LongSupplier clock, Executor background,
+                        Path stateFile) {
         this.accountService = accountService;
         this.channel = channel;
         this.clock = clock;
         this.background = background;
+        this.stateFile = stateFile;
+    }
+
+    private static void daemon(Runnable task) {
+        Thread t = new Thread(task, "credits-refresh");
+        t.setDaemon(true);
+        t.start();
     }
 
     public synchronized void ensureCredits(Long userId) {
@@ -62,6 +83,10 @@ public class PlatformCreditsGate {
         if (owner == null) {
             throw AccountRequired.exception(AccountRequired.REASON_PLATFORM_AI,
                     LangText.of("请登录后使用云端 AI", "Sign in to use cloud AI"));
+        }
+        if (!loaded) {
+            loaded = true;
+            loadSaved();
         }
         long age = clock.getAsLong() - checkedAt;
         boolean confirmed = owner.equals(checkedOwner) && creditsCents != null && creditsCents > 0;
@@ -106,6 +131,30 @@ public class PlatformCreditsGate {
         creditsCents = credits;
         checkedOwner = owner;
         checkedAt = clock.getAsLong();
+        if (stateFile == null) return;
+        try {
+            Files.createDirectories(stateFile.getParent());
+            Files.write(stateFile, JSON.writeValueAsBytes(Map.of("owner", owner, "creditsCents", credits, "checkedAt", checkedAt)));
+            AccountService.restrictPermissions(stateFile);
+        } catch (Exception e) {
+            log.debug("Saving the confirmed balance failed (still used in memory): {}", e.toString());
+        }
+    }
+
+    /** The owner check in {@link #ensureCredits} decides whether a saved value applies. */
+    private void loadSaved() {
+        if (stateFile == null || !Files.isRegularFile(stateFile)) return;
+        try {
+            Map<?, ?> saved = JSON.readValue(stateFile.toFile(), Map.class);
+            if (saved.get("owner") instanceof String owner && saved.get("creditsCents") instanceof Number credits
+                    && saved.get("checkedAt") instanceof Number at) {
+                checkedOwner = owner;
+                creditsCents = credits.longValue();
+                checkedAt = at.longValue();
+            }
+        } catch (Exception e) {
+            log.debug("Ignoring an unreadable saved balance: {}", e.toString());
+        }
     }
 
     private void refreshInBackground(String owner) {
