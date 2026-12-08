@@ -393,6 +393,8 @@ export default {
     // 缓存按区间合并，取出来的一定是当前区间的最新状态，不存在乱序问题。
     onStoreEvent(ev) {
       if (!ev || ev.kind === 'summary-loaded' || ev.kind === 'project-loaded') return
+      // AI 在后端建/改了事项：缓存已作废，重拉（N3）
+      if (ev.kind === 'external') { this.loadAll(); return }
       this.syncFromStore()
     },
 

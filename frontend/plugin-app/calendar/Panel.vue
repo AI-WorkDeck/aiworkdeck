@@ -144,6 +144,7 @@
       :task="editingTask"
       :project-id="dialogProjectId"
       :projects="projects"
+      :preferred-project-id="currentProjectId || null"
       :preset-date="presetDate"
       :preset-time="presetTime"
       @close="dialogVisible = false"

@@ -248,6 +248,8 @@ export default {
     projectId: { type: [Number, String], default: null },
     /** 全局创建时可选的项目 [{id, name, myRole?}]，有 myRole 时只留可写的 */
     projects: { type: Array, default: () => [] },
+    /** 新建时项目下拉的首选（工作台当前打开的项目）；不在可选列表里才回落第一项（N10） */
+    preferredProjectId: { type: [Number, String], default: null },
     /** 预置关联文件 id（文件右键「添加事项…」） */
     presetFileIds: { type: Array, default: () => [] },
     /** 预置日期 YYYY-MM-DD（日程页点空白日） */
@@ -363,7 +365,10 @@ export default {
     },
     selectableProjects() {
       // 欢迎页先打开弹窗再异步加载项目；下拉默认显示首项时，表单也必须选中它。
-      if (this.visible && this.showProjectSelect && this.form.projectId == null) this.onProjectChange(0)
+      if (this.visible && this.showProjectSelect && this.form.projectId == null) {
+        const i = this.selectableProjects.findIndex((p) => String(p.id) === String(this.preferredProjectId))
+        this.onProjectChange(i >= 0 ? i : 0)
+      }
     },
     'form.dueTime'(t) {
       // 清掉时间 = 变全天；全天没有「提前 30 分 / 1 小时」，退成「准时」（当天 9:00）
@@ -413,7 +418,9 @@ export default {
         form.dueDate = this.presetDate || this.defaultDate || ''
         form.dueTime = this.presetTime || ''
         if (this.showProjectSelect) {
-          const first = this.selectableProjects[0]
+          const preferred = this.preferredProjectId == null || this.preferredProjectId === '' ? null
+            : this.selectableProjects.find((p) => String(p.id) === String(this.preferredProjectId))
+          const first = preferred || this.selectableProjects[0]
           form.projectId = first ? first.id : null
         }
         for (const id of Array.isArray(this.presetFileIds) ? this.presetFileIds : []) {
