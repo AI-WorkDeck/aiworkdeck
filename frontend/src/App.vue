@@ -723,6 +723,7 @@ html.is-desktop .project-header .avatar-menu {
    会扫出漏掉的那个。真不吃鼠标事件的层（pointer-events: none）才进那份 EXEMPT。 */
 html.is-desktop .scratch-copy-mask,
 html.is-desktop .tabs-plus-layer,
+html.is-desktop .tab-ctx-layer,
 html.is-desktop .project-exit-mask,
 html.is-desktop .account-entry-mask,
 html.is-desktop .awd-login-mask,
