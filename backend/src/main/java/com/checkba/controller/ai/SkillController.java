@@ -76,6 +76,8 @@ public class SkillController {
         /** 英文简介（skill.yml: description_en），英文界面下前端优先用它；缺省回退 description */
         private String descriptionEn;
         private List<String> triggers;
+        /** 搜索用：中英文名称/简介/触发词（patrol 1204-0720）；英文界面下 name 已换成 nameEn，中文名只在这里 */
+        private List<String> searchTerms;
         private List<String> allowedTools;
         private String sourcePluginId;
         private boolean enabled;
@@ -386,6 +388,8 @@ public class SkillController {
         view.setDescription(skill.getDescription());
         view.setDescriptionEn(skill.getDescriptionEn());
         view.setTriggers(skill.getTriggers());
+        view.setSearchTerms(com.checkba.service.ai.MarketSearchTerms.of(null, skill.getName(), skill.getNameEn(),
+                skill.getDescription(), skill.getDescriptionEn(), skill.getTriggers(), skill.getTriggersEn()));
         view.setAllowedTools(skill.getAllowedTools());
         view.setSourcePluginId(skill.getSourcePluginId());
         view.setEnabled(skillRegistry.isEnabled(skill.getId()));

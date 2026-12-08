@@ -369,7 +369,7 @@ import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApprov
 import AwdInlineError from './AwdInlineError.vue'
 import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivation, rescanSkills, getSkillMarket, installMarketSkill, uninstallMarketSkill, getPluginMarket, installMarketPlugin, uninstallMarketPlugin, getBundledPlugins, installBundledPlugin } from '@/services/api.js'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { isChineseOnly } from '@/utils/marketContent.js'
+import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -505,10 +505,7 @@ export default {
       return this.marketSkills.filter(m => {
         if (!isAiWorkflowSkill(m)) return false
         if (this.activeCategory !== 'all' && (m.category || 'other') !== this.activeCategory) return false
-        if (!kw) return true
-        const haystack = [m.name, m.id, m.description, ...(m.triggers || [])]
-          .filter(Boolean).join(' ').toLowerCase()
-        return haystack.includes(kw)
+        return marketSearchMatches(kw, m)
       })
     },
   },

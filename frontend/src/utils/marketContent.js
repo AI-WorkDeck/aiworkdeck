@@ -22,3 +22,16 @@ export function formatDownloads(n, locale) {
     return String(num)
   }
 }
+
+// Patrol 1204-0720: search matches every language an item carries, not only the UI language.
+// `searchTerms` comes from the desktop backend (base text + every registry i18n overlay, captured
+// before the list is localised); `extra` adds what the frontend localises itself (built-in plugin names).
+export function marketSearchMatches(keyword, item, shown = [], extra = []) {
+  const kw = String(keyword || '').trim().toLowerCase()
+  if (!kw) return true
+  const terms = item && Array.isArray(item.searchTerms) ? item.searchTerms : []
+  const triggers = item && Array.isArray(item.triggers) ? item.triggers : []
+  return [...shown, item && item.id, item && item.name, item && item.description, ...triggers, ...terms, ...extra]
+    .filter(s => typeof s === 'string' && s)
+    .join('\n').toLowerCase().includes(kw)
+}

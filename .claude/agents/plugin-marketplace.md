@@ -27,6 +27,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
   app-e2e J7 直接 goto 这个路由）。**设置页的「插件广场」导航项 2026-08-27（dev-board#206）已删**
   ——入口统一收敛到左 rail 的插件中心，AdminPane 不再 import MarketPane。
   **视觉规范以官网 `aiworkdeckweb/DESIGN.md` 为准**；新两件是浅色工作台密度形态（VS Code 扩展栏/详情页结构 + 产品浅色绿系）。
+- **搜索跨语言（patrol 1204-0720）**：后端列表接口会就地把 name/description 换成界面语言，所以三个视图（`SkillController.SkillView`、`SkillMarketService.MarketSkillView`、`PluginMarketService.MarketPluginView`）在本地化**之前**用 `MarketSearchTerms.of(...)` 收集 base 字段 + 每个 `i18n` 覆盖层，下发 `searchTerms`（只搜不显示）。前端两处搜索（`MarketSidebarPanel.vue`、`MarketPane.vue`）统一走 `utils/marketContent.js` 的 `marketSearchMatches`；内置插件名额外取 zh-CN/en-US 两份词条。注册表的 skill 只带 `en`/`zh-hant` 覆盖层，中文在 base 字段里——别在本地化之后才收集。
 - `frontend/src/config/icons.js` — `catContract/catLitigation/catCompliance/catResearch/catCorporate/catOffice/catOther` 七枚分类图标，**与官网 `components/skills/CategoryIcon.tsx` 的映射一一对应**，改一边必须同步另一边，否则同一个 Skill 在官网与桌面端长相不同。
 - `frontend/src/services/api.js` :407-485 — plugins、skills、skills/market 三组 HTTP 封装。
 - 入口：**左 rail 插件中心（`leftSidebarPlugins.js` 的 `key:'market'`）是唯一常规入口**；

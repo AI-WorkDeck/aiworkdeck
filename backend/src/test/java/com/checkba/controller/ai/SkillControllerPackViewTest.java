@@ -87,4 +87,14 @@ class SkillControllerPackViewTest {
         SkillController.SkillView bundled = controller(packs).listSkills().get(0);
         assertTrue(bundled.isPackReady());
     }
+
+    @Test
+    @DisplayName("patrol 1204-0720：英文界面 name 换成 name_en，中文名与触发词仍在 searchTerms 里")
+    void englishViewKeepsChineseNameForSearch() throws IOException {
+        writeSkill("bilingual", "name_en: Test Skill\ntriggers_en:\n  - test trigger\n");
+        SkillController.SkillView en = com.checkba.service.AppLanguageScope.call("en-US",
+                () -> controller(packService()).listSkills().get(0));
+        assertEquals("Test Skill", en.getName());
+        assertTrue(en.getSearchTerms().containsAll(List.of("测试技能", "触发词", "Test Skill", "test trigger")), String.valueOf(en.getSearchTerms()));
+    }
 }

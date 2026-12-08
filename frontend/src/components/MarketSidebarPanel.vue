@@ -228,7 +228,7 @@ import { getCurrentUser } from '@/utils/auth.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { isNewlyAuthored } from '@/utils/authoredSkills.mjs'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { formatDownloads, isChineseOnly } from '@/utils/marketContent.js'
+import { formatDownloads, isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -359,7 +359,7 @@ export default {
           raw: p,
         })
       }
-      return kw ? rows.filter(r => (r.name + ' ' + r.id + ' ' + r.desc).toLowerCase().includes(kw)) : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc], r.kind === 'plugin' ? this.builtinPluginNames(r.id) : [])) : rows
     },
     /** 「已安装」子分组：插件由插件注册表提供；Skill 是 AI 工作方法。 */
     installedPluginRows() {
@@ -426,12 +426,7 @@ export default {
           raw: m,
         }
       })
-      return kw
-        ? rows.filter(r => {
-            const hay = [r.name, r.id, r.desc, ...((r.raw.triggers) || [])].filter(Boolean).join(' ').toLowerCase()
-            return hay.includes(kw)
-          })
-        : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc])) : rows
     },
     pluginRows() {
       const kw = this.searchText.trim().toLowerCase()
@@ -463,7 +458,7 @@ export default {
           raw: m,
         }
       })
-      return kw ? rows.filter(r => (r.name + ' ' + r.id + ' ' + r.desc).toLowerCase().includes(kw)) : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc], this.builtinPluginNames(r.id))) : rows
     },
   },
   mounted() {
@@ -484,6 +479,12 @@ export default {
     uni.$off(APP_LANGUAGE_EVENT, this.reloadAll)
   },
   methods: {
+    /** 内置插件名在中英两种语言下的叫法（搜索用，patrol 1204-0720：英文界面搜「依据」也要找得到） */
+    builtinPluginNames(id) {
+      const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
+      if (!labelKey || typeof this.$t !== 'function') return []
+      return ['zh-CN', 'en-US'].map(locale => this.$t(labelKey, locale)).filter(val => val && val !== labelKey)
+    },
     builtinPluginName(id) {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
       if (!labelKey || typeof this.$t !== 'function') return ''
