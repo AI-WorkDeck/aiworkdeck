@@ -711,19 +711,16 @@ public class CloudSyncService {
      * 之前就拦住（#848），这一档是它漏拦之后唯一的兜底。
      */
     public UploadResult uploadToCloud(long projectId, boolean background) {
-        // 版本对象（大文件）上传走广域网、可能很久：先在锁外预传一遍（内容寻址、已完成的会跳过），
-        // 否则 repoLock 被占住期间桌面保存会因 withFileContentWriteLock 2 秒超时而失败。
-        // 失败只记日志——下面持锁段仍会再调一次 uploadObjects 补漏并按原样报错。
-        if (objectSync != null) {
-            remoteRepository.findByProjectId(projectId).ifPresent(pre -> {
-                try {
-                    uploadObjects(projectId, connectionOf(pre), pre.getRemoteProjectId());
-                } catch (RuntimeException e) {
-                    log.warn("版本对象锁外预上传失败，留待持锁段重试: project={}, err={}", projectId, e.toString());
-                }
-            });
-        }
+        // dev-board#2035：repoLock 只罩本地步骤（读引用、判合并中、落结果）。版本对象上传、push、
+        // 被拒后的 fetch 都走广域网，云端慢或挂了能卡好几分钟；以前整段持锁，结束工作 /
+        // 退出前保存 / 其他项目操作全在锁上排队（#2033 退出卡死的根因）。
+        // 锁外推送是安全的：JGit push 开始时读一次 master，推的就是那一刻的提交；期间本机再
+        // 提交只会让主线比 origin 新，cloudStatus 的 localAhead 照样会报「有改动还没交稿」。
         ReentrantLock lock = sessionService.repoLock(projectId);
+        CloudConnection conn;
+        String remoteId;
+        String mainSha;
+        boolean deliversNothing;
         lock.lock();
         try {
             var remoteOpt = remoteRepository.findByProjectId(projectId);
@@ -731,106 +728,164 @@ public class CloudSyncService {
                 return new UploadResult(UploadStatus.NOT_LINKED, null);
             }
             ProjectRemote remote = remoteOpt.get();
-            CloudConnection conn = connectionOf(remote);
+            conn = connectionOf(remote);
+            remoteId = remote.getRemoteProjectId();
             if (repoService.repositoryMerging(projectId)) {
                 return new UploadResult(UploadStatus.REMOTE_AHEAD, LangText.of("请先把等你做选择的文件处理完", "Please finish choosing your files first"));
             }
-            try {
-                // 推之前先记下「这次推得出去东西吗」：主线与本机已知的 origin/master 相同时，
-                // git 只会回一句 UP_TO_DATE，一个字节都没送出去。**必须在 push 之前读**——
-                // 那次 push 自己就会把 refs/remotes/origin/master 更新掉（file:// 与 http
-                // 都一样，探针实测），推完再读就永远相等，每次交稿都会被误判成「没东西可交」。
-                String mainSha = repoService.resolveRef(projectId, repoService.mainBranch());
-                boolean deliversNothing = mainSha != null
-                        && mainSha.equals(repoService.originMasterSha(projectId));
-                uploadObjects(projectId, conn, remote.getRemoteProjectId());
-                ProjectRepoService.PushOutcome out = repoService.pushMainlineToOrigin(
-                        projectId, conn.getUsername(), conn.getDeviceToken());
-                if (out.pushed()) {
-                    // 什么都没送出去、而本机还有一段没收尾的活：那段活还在工作段分支上，
-                    // 一版都没收成，所以确实没有可交的东西。报 UPLOADED 就是把「什么都
-                    // 没交」说成「已交稿」（dev-board 0.44.1 清单 B3 真机实测到的那一句）。
-                    // 也不许动 pendingUpload / lastSyncSha：这次根本没有同步发生，清掉黄灯
-                    // 等于替律师宣布都交上去了；置上黄灯同样不对——没有哪一次交稿被拒。
-                    //
-                    // 不为此跳过 push：那一次 push 的 refspec 里还带着里程碑标签，主线没动
-                    // 但律师刚给某一版起了名字时，跳过就等于把这个名字永远留在本机。
-                    if (deliversNothing && sessionService.activeSession(projectId).isPresent()) {
-                        return new UploadResult(UploadStatus.NOTHING_TO_SUBMIT, LangText.of(
-                                "手头这段工作还没结束，还没有可以交的版。先结束本次工作，再交稿。",
-                                "Your current work session isn't wrapped into a version yet, so there's nothing to submit. End this work session first, then submit."));
-                    }
-                    remote.setPendingUpload(false);
-                    remote.setLastSyncSha(mainSha);
-                    remoteRepository.save(remote);
-                    return new UploadResult(UploadStatus.UPLOADED, null);
-                }
-                if (!background && canAutoIntegrate(projectId)) {
-                    String authorName = conn.getDisplayName() != null ? conn.getDisplayName() : conn.getUsername();
-                    UpdateResult integrated = integrateFromCloud(projectId, conn, null, authorName);
-                    if (integrated.status() == UpdateStatus.UPDATED
-                            || integrated.status() == UpdateStatus.UP_TO_DATE) {
-                        if (!integrated.landedOnCloud()) {
-                            // 合并在本地落地了，回传却没到云端（重推又被拒/网络断）：报
-                            // UPLOADED 就是把真失败说成成功——界面显示「已交稿」，而同事
-                            // 永远看不到这份合并。黄灯已由 completeCloudMerge 置上，这里
-                            // 只说实话；affectedFileIds 照常带回，整合改写过的磁盘仍要走
-                            // 重载链。
-                            return new UploadResult(UploadStatus.OFFLINE_PENDING,
-                                    LangText.of("这次没能交稿，改动已经记下，稍后还可以再交", "This submission didn't go through — your changes are saved and you can submit again later"),
-                                    integrated.affectedFileIds());
-                        }
-                        return new UploadResult(UploadStatus.UPLOADED, null,
-                                integrated.affectedFileIds());
-                    }
-                    if (integrated.status() == UpdateStatus.CONFLICT) {
-                        remote.setPendingUpload(true);
-                        remoteRepository.save(remote);
-                        // 不说「同一处」：文档类是整份字节比对，两边都动过就整份进裁决清单，
-                        // 说成同一处会让律师低估选错一边的代价（口径同 AdoptConflictDialog.hintText）。
-                        return new UploadResult(UploadStatus.CONFLICT, LangText.of("有几份文件同事也改过，需要你选一下整份留哪一边", "A colleague also edited a few files — please pick which version to keep for each"));
-                    }
-                    // 走到这里只剩 OFFLINE（fetch 联不上）：整合本身没能进行，落回
-                    // 旧行为。integrateFromCloud 直接复用这里已经解析好的 conn、
-                    // 不会再走一次 remoteOpt 查找，NOT_LINKED 不会从这条路径出现。
-                }
-                if (background) {
-                    // 被拒的 push 不会更新 origin/master；只 fetch 引用，让下一次状态快照
-                    // 看见新稿，不整合、切换分支或改写打开中的文件。失败沿用离线待交稿状态。
-                    repoService.fetchFromOrigin(projectId, conn.getUsername(), conn.getDeviceToken());
-                }
-                remote.setPendingUpload(true);
-                remoteRepository.save(remote);
-                return new UploadResult(UploadStatus.REMOTE_AHEAD, LangText.of("同事交了新稿，先结束手头这段工作再交稿", "A colleague submitted a new draft — please finish your current work session before submitting"));
-            } catch (VersionException e) {
-                if (isAccessRefused(e)) {
-                    // C8：案件库按权限拒收（git-receive-pack not permitted）——只读成员或已被移出。重试永远
-                    // 不会成功，不许说「稍后还可以再交」，也不置「待上传」：改动留在这台电脑的版本记录里，
-                    // 但没有、也不会交到案件库。说清楚原因和该找谁。
-                    // C12b retest: the underlying git/HTTP reason must be in the log; the user-facing text replaces it.
-                    log.warn("交稿被案件库按权限拒绝: project={}, reason={}", projectId, refusalReason(e), e);
-                    RemoteRole role = remoteRoleCache.get(projectId);
-                    String owner = role != null && role.ownerName() != null ? role.ownerName()
-                            : LangText.of("案卷负责人", "the case owner");
-                    throw VersionException.userFacing(LangText.of(
-                            "交稿没有成功：你在这份案卷里是只读成员（或已不在参与人里），改动不会交到案件库。"
-                                    + "你的改动仍保存在这台电脑上。需要修改请联系" + owner + "开通协作人权限。",
-                            "Not submitted: you're a read-only member of this case file (or no longer a member), so your "
-                                    + "changes can't reach the Team Case Library. They are still saved on this computer. "
-                                    + "Ask " + owner + " for edit rights."));
-                }
-                remote.setPendingUpload(true);
-                remoteRepository.save(remote);
-                log.warn("上传/整合失败: project={}", projectId, e);
-                if (background) {
-                    return new UploadResult(UploadStatus.OFFLINE_PENDING, null);
-                }
-                if(e.isUserFacing())throw e;
-                throw VersionException.userFacing(LangText.of("这次没能交稿，改动已经记下，稍后还可以再交", "This submission didn't go through — your changes are saved and you can submit again later"));
-            }
+            // 推之前先记下「这次推得出去东西吗」：主线与本机已知的 origin/master 相同时，
+            // git 只会回一句 UP_TO_DATE，一个字节都没送出去。**必须在 push 之前读**——
+            // 那次 push 自己就会把 refs/remotes/origin/master 更新掉（file:// 与 http
+            // 都一样，探针实测），推完再读就永远相等，每次交稿都会被误判成「没东西可交」。
+            mainSha = repoService.resolveRef(projectId, repoService.mainBranch());
+            deliversNothing = mainSha != null
+                    && mainSha.equals(repoService.originMasterSha(projectId));
         } finally {
             lock.unlock();
         }
+        try {
+            ProjectRepoService.PushOutcome out = pushOutsideLock(projectId, conn, remoteId, background);
+            if (!out.pushed() && background) {
+                // 被拒的 push 不会更新 origin/master；只 fetch 引用，让下一次状态快照
+                // 看见新稿，不整合、切换分支或改写打开中的文件。失败沿用离线待交稿状态。
+                repoService.fetchFromOrigin(projectId, conn.getUsername(), conn.getDeviceToken());
+            }
+            lock.lock();
+            try {
+                return recordUpload(projectId, background, conn, mainSha, deliversNothing, out);
+            } finally {
+                lock.unlock();
+            }
+        } catch (VersionException e) {
+            lock.lock();
+            try {
+                return uploadFailed(projectId, background, e);
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
+
+    /** 后台自动上传的网络段重试间隔（毫秒）；单测置零。前台交稿不重试，律师当场看结果。 */
+    long[] backgroundRetryDelaysMs = {2_000L, 8_000L};
+
+    /** 锁外：版本对象（大文件）上传 + 推主线。后台遇网络类失败按 {@link #backgroundRetryDelaysMs} 退避重试。 */
+    private ProjectRepoService.PushOutcome pushOutsideLock(long projectId, CloudConnection conn, String remoteId,
+                                                           boolean background) {
+        int attempt = 0;
+        while (true) {
+            try {
+                try {
+                    uploadObjects(projectId, conn, remoteId);
+                } catch (VersionException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    // 对象传输的网络失败是 UncheckedIOException 等运行时异常：归成 VersionException，
+                    // 才会走重试、置「待上传」并按交稿失败如实告诉律师
+                    throw new VersionException("版本对象上传失败: project=" + projectId, e);
+                }
+                return repoService.pushMainlineToOrigin(projectId, conn.getUsername(), conn.getDeviceToken());
+            } catch (VersionException e) {
+                if (!background || isAccessRefused(e) || e.isUserFacing() || attempt >= backgroundRetryDelaysMs.length) throw e;
+                long delay = backgroundRetryDelaysMs[attempt++];
+                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, e.toString());
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** 持锁：按推送结果落状态（行可能在网络段里被解绑，重新读）。 */
+    private UploadResult recordUpload(long projectId, boolean background, CloudConnection conn, String mainSha,
+                                      boolean deliversNothing, ProjectRepoService.PushOutcome out) {
+        var remoteOpt = remoteRepository.findByProjectId(projectId);
+        if (remoteOpt.isEmpty()) {
+            return new UploadResult(UploadStatus.NOT_LINKED, null);
+        }
+        ProjectRemote remote = remoteOpt.get();
+        if (out.pushed()) {
+            // 什么都没送出去、而本机还有一段没收尾的活：那段活还在工作段分支上，
+            // 一版都没收成，所以确实没有可交的东西。报 UPLOADED 就是把「什么都
+            // 没交」说成「已交稿」（dev-board 0.44.1 清单 B3 真机实测到的那一句）。
+            // 也不许动 pendingUpload / lastSyncSha：这次根本没有同步发生，清掉黄灯
+            // 等于替律师宣布都交上去了；置上黄灯同样不对——没有哪一次交稿被拒。
+            //
+            // 不为此跳过 push：那一次 push 的 refspec 里还带着里程碑标签，主线没动
+            // 但律师刚给某一版起了名字时，跳过就等于把这个名字永远留在本机。
+            if (deliversNothing && sessionService.activeSession(projectId).isPresent()) {
+                return new UploadResult(UploadStatus.NOTHING_TO_SUBMIT, LangText.of(
+                        "手头这段工作还没结束，还没有可以交的版。先结束本次工作，再交稿。",
+                        "Your current work session isn't wrapped into a version yet, so there's nothing to submit. End this work session first, then submit."));
+            }
+            remote.setPendingUpload(false);
+            remote.setLastSyncSha(mainSha);
+            remoteRepository.save(remote);
+            return new UploadResult(UploadStatus.UPLOADED, null);
+        }
+        if (!background && canAutoIntegrate(projectId)) {
+            String authorName = conn.getDisplayName() != null ? conn.getDisplayName() : conn.getUsername();
+            UpdateResult integrated = integrateFromCloud(projectId, conn, null, authorName);
+            if (integrated.status() == UpdateStatus.UPDATED
+                    || integrated.status() == UpdateStatus.UP_TO_DATE) {
+                if (!integrated.landedOnCloud()) {
+                    // 合并在本地落地了，回传却没到云端（重推又被拒/网络断）：报
+                    // UPLOADED 就是把真失败说成成功——界面显示「已交稿」，而同事
+                    // 永远看不到这份合并。黄灯已由 completeCloudMerge 置上，这里
+                    // 只说实话；affectedFileIds 照常带回，整合改写过的磁盘仍要走
+                    // 重载链。
+                    return new UploadResult(UploadStatus.OFFLINE_PENDING,
+                            LangText.of("这次没能交稿，改动已经记下，稍后还可以再交", "This submission didn't go through — your changes are saved and you can submit again later"),
+                            integrated.affectedFileIds());
+                }
+                return new UploadResult(UploadStatus.UPLOADED, null,
+                        integrated.affectedFileIds());
+            }
+            if (integrated.status() == UpdateStatus.CONFLICT) {
+                remote.setPendingUpload(true);
+                remoteRepository.save(remote);
+                // 不说「同一处」：文档类是整份字节比对，两边都动过就整份进裁决清单，
+                // 说成同一处会让律师低估选错一边的代价（口径同 AdoptConflictDialog.hintText）。
+                return new UploadResult(UploadStatus.CONFLICT, LangText.of("有几份文件同事也改过，需要你选一下整份留哪一边", "A colleague also edited a few files — please pick which version to keep for each"));
+            }
+            // 走到这里只剩 OFFLINE（fetch 联不上）：整合本身没能进行，落回旧行为。
+        }
+        remote.setPendingUpload(true);
+        remoteRepository.save(remote);
+        return new UploadResult(UploadStatus.REMOTE_AHEAD, LangText.of("同事交了新稿，先结束手头这段工作再交稿", "A colleague submitted a new draft — please finish your current work session before submitting"));
+    }
+
+    /** 持锁：上传/整合失败的统一收尾（行可能已被解绑）。 */
+    private UploadResult uploadFailed(long projectId, boolean background, VersionException e) {
+        if (isAccessRefused(e)) {
+            // C8：案件库按权限拒收（git-receive-pack not permitted）——只读成员或已被移出。重试永远
+            // 不会成功，不许说「稍后还可以再交」，也不置「待上传」：改动留在这台电脑的版本记录里，
+            // 但没有、也不会交到案件库。说清楚原因和该找谁。
+            // C12b retest: the underlying git/HTTP reason must be in the log; the user-facing text replaces it.
+            log.warn("交稿被案件库按权限拒绝: project={}, reason={}", projectId, refusalReason(e), e);
+            RemoteRole role = remoteRoleCache.get(projectId);
+            String owner = role != null && role.ownerName() != null ? role.ownerName()
+                    : LangText.of("案卷负责人", "the case owner");
+            throw VersionException.userFacing(LangText.of(
+                    "交稿没有成功：你在这份案卷里是只读成员（或已不在参与人里），改动不会交到案件库。"
+                            + "你的改动仍保存在这台电脑上。需要修改请联系" + owner + "开通协作人权限。",
+                    "Not submitted: you're a read-only member of this case file (or no longer a member), so your "
+                            + "changes can't reach the Team Case Library. They are still saved on this computer. "
+                            + "Ask " + owner + " for edit rights."));
+        }
+        remoteRepository.findByProjectId(projectId).ifPresent(remote -> {
+            remote.setPendingUpload(true);
+            remoteRepository.save(remote);
+        });
+        log.warn("上传/整合失败: project={}", projectId, e);
+        if (background) {
+            return new UploadResult(UploadStatus.OFFLINE_PENDING, null);
+        }
+        if(e.isUserFacing())throw e;
+        throw VersionException.userFacing(LangText.of("这次没能交稿，改动已经记下，稍后还可以再交", "This submission didn't go through — your changes are saved and you can submit again later"));
     }
 
     /** 上传被拒后能否自动整合：仓库是否在合并中，调用方已经判过；这里只补活跃工作/稿两道守卫。 */
