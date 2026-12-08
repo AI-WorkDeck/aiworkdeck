@@ -203,6 +203,7 @@ filelink 点击定位、多 target 弹窗、method 小条；契约见 ai-doc-bri
 `panelSwitching.syncShellToActiveTab` 在焦点标签变化、恢复后、插件清单到达后各跑一次；外壳自己收起的（`shellAutoCollapsed`）换到有面板的上下文再展开，用户手动收起的不动、不改收起偏好；对话模式与客户视角不参与。
 rail 点插件 = 聚焦或打开它唯一的工作区标签，再点一次只收起。`reconcilePluginTabs` 先把旧 `calendar` 标签迁成 `plugin-calendar`，再保证两窗格合计每个插件只一个标签（左侧优先）；全局插件标签在无项目态也恢复（`'plugin'` 不在 `PROJECT_ONLY_KINDS`）。
 这推翻了 #394/#1493「切标签不动左栏」的旧规则，但文件标签映射到上一个工具面板，改文档时左栏照旧不动。回归 `tests/project-home/shell-context.test.mjs`。
+**插件侧视图保活与骨架屏（S1b）**：插件侧视图不再在 `.sidebar-content` 的分支链里按 key 重建，而是在其后的保活池 `sidePluginPool`（最近 4 个，`touchSidePool`）里各挂一个 `PluginPane`，`v-show` 只显示当前那个；池在收起 `v-if` 之外，收起再展开、切到别的面板再回来都不重建 iframe。池显示时 `.sidebar-content` 只 `v-show` 隐藏，FileTree 等照旧常驻。`PluginPane` 每次新会话（`initializeAuthorization`）先显示 `AwdLoadingBlock` 骨架屏，插件发出第一个桥调用或 1.5 秒（`SKELETON_MAX_MS`）后撤掉，不再只显示「正在核验插件状态…」一行字。回归 `tests/project-home/side-view-keepalive.test.mjs`。
 
 rail 点击 → toggleLeftPane(key)（:2988）：staging 单独分支 → 把当前 activeFile 存 lastActiveIdsByMode[oldKey]（:3005）→ 同 key 则收/展 sidebarCollapsed（:3011），异 key 则设 leftPaneKey 并展开（:3014）→ 动态插件通过 `openPluginTab(pluginId)` 打开/聚焦工作区单例（dev-board#1143/#1144，左栏仅 `PluginWorkspaceSummary`）→ 恢复该模式记忆的左右 tab（:3029）→ 持久化到 uni.storage（:3055）。
 顶栏三开关都在 $nextTick 调 triggerWorkbenchResize 派发 window resize 让编辑器/iframe 重排；toggleAiPanel 打开时刷新 AI 上下文 + fetchChatHistory。

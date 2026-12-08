@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs'
 const SRC = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
 test('115: 左栏 v-if 链有 files 分支，排在兜底占位之前', () => {
-  const start = SRC.indexOf('<view v-if="!sidebarCollapsed" class="sidebar-content">')
+  // dev-board#2055 S1b: the tag also carries v-show (hidden while a kept-alive plugin side view shows)
+  const start = SRC.indexOf('<view v-if="!sidebarCollapsed" class="sidebar-content"')
   const end = SRC.indexOf('class="sidebar-plugin-placeholder"', start)
   assert.ok(start > 0 && end > start, '找不到左栏 sidebar-content / 兜底占位')
   const chain = SRC.slice(start, end)
