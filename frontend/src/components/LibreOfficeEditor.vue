@@ -213,6 +213,8 @@
       :refresh-key="uiRefreshKey" :content-key="navigationContentKey" :active="active"
         :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite"
       @navigate="onOfficeNavigate" @add-sheet="$refs.toolbar && $refs.toolbar.addCalcSheet()"
+      @rename-sheet="(name, newName) => $refs.toolbar && $refs.toolbar.renameCalcSheet(name, newName)"
+      @delete-sheet="name => $refs.toolbar && $refs.toolbar.deleteCalcSheet(name)"
     />
   </view>
 </template>

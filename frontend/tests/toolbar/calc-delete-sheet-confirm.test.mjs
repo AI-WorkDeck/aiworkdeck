@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/components/EditorToolbar.vue', import.meta.url), 'utf8')
-const start = source.indexOf('    deleteCalcSheet() {')
+const start = source.indexOf('    deleteCalcSheet(sheet) {')
 const end = source.indexOf('    toggleCalcProtect() {', start)
 const deleteCalcSheet = Function('return ({' + source.slice(start, end) + '})')().deleteCalcSheet
 
@@ -36,4 +36,11 @@ test('取消：表不动', async () => {
   const c = ctx(false)
   assert.equal(await deleteCalcSheet.call(c), null)
   assert.deepEqual(c.ops, [])
+})
+
+test('工作表标签右键删除（巡检 20261203-0330）：删的是右键的那张表，同样先确认', async () => {
+  const c = ctx(true)
+  await deleteCalcSheet.call(c, '费用明细')
+  assert.match(c.modals[0].content, /费用明细/)
+  assert.deepEqual(c.ops, [['sheet_manage_sheets', { action: 'delete', name: '费用明细' }, true]])
 })
