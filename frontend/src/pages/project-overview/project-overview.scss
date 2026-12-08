@@ -5085,7 +5085,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .plugin-workspace-skeleton { display: flex; flex-direction: column; gap: 10px; padding: 24px; }
 .plugin-workspace-skeleton-row {
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--awd-radius-sm);
   background: var(--awd-border-subtle);
   animation: plugin-workspace-skeleton-pulse 1.2s ease-in-out infinite;
 }
