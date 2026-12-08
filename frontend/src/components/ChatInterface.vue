@@ -1105,7 +1105,7 @@ import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
-import { rememberTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
+import { rememberTurnRun, forgetTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
 import ChatTurnRail from './AgentMessage/ChatTurnRail.vue'
@@ -2807,6 +2807,9 @@ export default {
         // 2. 在前端删除bubbles（目标一起删——与后端同语义，用户接着在输入框里改了重发）
         chatSuggestions.clear()
         const rolledBackContent = rollbackToMessage(targetIndex)
+        // 回退后没有「本轮」：页脚的用量与记住的 runId 都属于被撤下的那一轮（patrol 1204-0900）
+        tokenUsage.value = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+        forgetTurnRun(uniTurnRunStore, currentConversationId.value)
 
         // 3. 回退：把原文连同那一轮带过的附件标签放回输入框等用户改；
         //    重新生成：原样再问一次，不碰输入框（用户此刻可能已经在里面打了别的东西，

@@ -12,7 +12,7 @@ import { t } from '@/i18n'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
-import { recallTurnRun, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
+import { recallTurnRun, restoredTurnUsage, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
 import { cancelledEditedDocument, cancelledNumberingNotice, stopNoticeForCancelled } from '@/utils/agentRunControl.js'
 import { isSameFileChange } from '@/utils/chatFileChange.js'
 import { ASK_USER_KIND, decodeAttr, normalizeAskUserEvent } from '@/utils/askUserAnswer.mjs'
@@ -3177,12 +3177,11 @@ export function useAgentStream() {
                 if (resp.fileChanges) {
                     fileChanges.value = resp.fileChanges
                 }
-                if (resp.tokenUsage) {
-                    // 重开对话：记得这段对话最近一轮的平台 runId 就补上，页脚照常查实扣金额（cn 随时可查；
-                    // intl 需本次运行里记下的生成 id，重启后查不到就回落「查看用量」）
-                    const runId = recallTurnRun(turnRunStore, conversationId)
-                    tokenUsage.value = runId ? { ...resp.tokenUsage, platform: true, runId } : resp.tokenUsage
-                }
+                // 重开对话：记得这段对话最近一轮的平台 runId 就补上，页脚照常查实扣金额（cn 随时可查；
+                // intl 需本次运行里记下的生成 id，重启后查不到就回落「查看用量」）。
+                // 元数据里的 token 是整段对话的合计，不能当「本轮 N tokens」显示（patrol 1204-0900）：
+                // 没有 runId 时页脚留空，等下一轮跑完再出数。
+                tokenUsage.value = restoredTurnUsage(resp.tokenUsage, recallTurnRun(turnRunStore, conversationId))
                 console.log('[AgentStream] Loaded metadata for conversation:', conversationId, resp)
             } catch (e) {
                 console.warn('[AgentStream] Failed to load conversation metadata:', e)
