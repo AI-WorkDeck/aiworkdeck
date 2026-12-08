@@ -3379,14 +3379,23 @@ public class AgentOrchestrator {
                     String displayName = toolRegistry.resolve(req.name())
                             .map(ToolRegistry.RegisteredTool::displayName)
                             .orElse(req.name());
-                    sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
-                            displayName.replace("\"", "'"), req.name(),
-                            AgentTagProtocol.escape(truncate(req.arguments(), 200))));
+                    // 模型把回复标签当工具调（dev-board#2110：DeepSeek 原生调 "artifact" 交计划）：
+                    // 不是用户要的一步操作，不进过程卡与历史（否则显示成失败步骤、计划标题变红），
+                    // 只回喂模型一句「把标签写进回复正文」。
+                    boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
+                    if (!replyTagCall) {
+                        sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
+                                displayName.replace("\"", "'"), req.name(),
+                                AgentTagProtocol.escape(truncate(req.arguments(), 200))));
+                    }
 
                     String result;
                     boolean success;
                     AskUserQuestion confirmGate = null;
-                    if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
+                    if (replyTagCall) {
+                        result = replyTagCallCorrection(req.name());
+                        success = false;
+                    } else if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
                         result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
                         success = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
@@ -3442,7 +3451,7 @@ public class AgentOrchestrator {
                     // 先落执行日志再入栈：入栈那步一旦抛异常（历史上就是上面的 ensureNotBlank），
                     // 排在它后面的 append 不会执行，崩溃轮的过程卡整段丢失、历史里无从回放
                     int persistedToolLimit = toolOutputDisplayLimit(req.name());
-                    appendBoundedExecutionLog(executionLog, String.format(
+                    if (!replyTagCall) appendBoundedExecutionLog(executionLog, String.format(
                         "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                         displayName.replace("\"", "'"), req.name(),
                         AgentTagProtocol.escape(truncate(req.arguments(), persistedToolLimit)), nativeToolStatus,
@@ -3450,7 +3459,7 @@ public class AgentOrchestrator {
 
                     // 载荷先截断再中和：截断口径按原文字数（与前端「...(截断)」提示一致），
                     // 中和只保证载荷不会顶掉外层标签（AgentTagProtocol，两侧契约）
-                    sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
+                    if (!replyTagCall) sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
                             nativeToolStatus,
                             AgentTagProtocol.escape(truncate(result, toolOutputDisplayLimit(req.name())))));
 
@@ -5741,6 +5750,15 @@ public class AgentOrchestrator {
         if (attrs == null) return null;
         java.util.regex.Matcher m = attr.matcher(attrs);
         return m.find() ? m.group(1) : null;
+    }
+
+    /** 回复标签被当成原生工具调用时回喂模型的纠正（只给模型看，不进过程卡）。 */
+    static String replyTagCallCorrection(String tag) {
+        return "Error: '" + tag + "' is not a tool and nothing was executed. It is a reply tag: write <" + tag
+                + " ...>...</" + tag + "> directly in your reply text"
+                + ("artifact".equals(tag)
+                        ? ", e.g. <artifact type=\"implementation_plan\" name=\"...\">plan text</artifact>."
+                        : ".");
     }
 
     /**
