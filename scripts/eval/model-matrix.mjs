@@ -615,7 +615,7 @@ class Instance {
 
   // 发一条消息，消费 SSE 直到 bubble_end（真实的「本轮结束」事件）；无任何固定静默等待
   // conversationId 给出时在同一会话里续一轮（followUps：脚本化的第二条用户消息）
-  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0, skillIds = null } = {}) {
+  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0, skillIds = null, clientCapability = 'none' } = {}) {
     const ac = new AbortController()
     const events = []
     let text_ = '', status = null, error = null, ask = null
@@ -652,8 +652,9 @@ class Instance {
       })()
     })
     const logOffset = fs.statSync(this.logFile).size
-    // skillIds：像诉讼图面板那样每轮显式挂 skill（sentence.skillIds）
-    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability: 'none', appLanguage: this.profile.lang, ...(skillIds ? { skillIds } : {}) })
+    // skillIds：像诉讼图面板那样每轮显式挂 skill（sentence.skillIds）；clientCapability：面板跑在带 LOWA 宿主的工作台里，
+    // litigation_* 声明 requiresHost=LOWA，API 句默认 none 时这类工具根本不下发（sentence.clientCapability）
+    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability, appLanguage: this.profile.lang, ...(skillIds ? { skillIds } : {}) })
     if (r?.status === 'error' || r?._status >= 400) { ac.abort(); return { status: 'rejected', error: JSON.stringify(r).slice(0, 300), conversationId, events, durationMs: Date.now() - t0, logOffset } }
     // 中途取消（robustness 句的 cancelAfterMs）：像用户点「停止」一样调取消接口，记下从取消到本轮收尾的耗时
     let cancelSentAt = 0
@@ -774,7 +775,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     if (sentence.fault && opts.proxy) opts.proxy.faults.push({ ...sentence.fault })
     let c = needsEditor(sentence)
       ? await inst.chatInEditor(opts.browser, pid, sentence, hostFileName(sentence), opts.runTimeout)
-      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0, skillIds: sentence.skillIds })
+      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0, skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
     const firstTurn = { status: c.status, error: c.error, cancelLatencyMs: c.cancelLatencyMs ?? null }
     // followUps（仅 API 句）：本轮以 whenStatus 结束时，在同一会话里发下一条脚本化的用户消息，每条最多用一次、按顺序。
     // 上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答（Selected: - <text>），否则作为普通消息发出。
@@ -782,7 +783,7 @@ async function runOne(inst, sentence, runIdx, opts) {
     const turnOffsets = [] // 第 2 轮起每轮开始时的日志位置：多轮句按「第 3 轮及以后」单算 XML 回合（长对话退化成文字调用，#1995）
     for (const f of needsEditor(sentence) ? [] : sentence.followUps || []) {
       if (c.status !== f.whenStatus) continue
-      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId, { skillIds: sentence.skillIds })
+      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId, { skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
       turnOffsets.push(next.logOffset)
       turns++
       c = { ...next, logOffset: c.logOffset, events: [...c.events, ...next.events], durationMs: c.durationMs + next.durationMs, cancelLatencyMs: c.cancelLatencyMs }

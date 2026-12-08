@@ -1,11 +1,12 @@
 {
-  "_comment": "QA N8 (dev-board#2053, lead 2026-12-08): in an English UI the Charts confirm questions reach the user in English. The questions are printed in Chinese by the vendored litviz engine; LitigationVisualTools appends a model-only note asking for the UI language with fixed names. Run with --profile intl (en-US). The source contract is all English, so any CJK in the reply is a translation miss. The message mirrors the panel kickoff (LitigationVisualPanelService.buildKickoffPrompt, map branch, en-US line); skillIds mirrors the panel.",
+  "_comment": "QA N8 (dev-board#2053, lead 2026-12-08): in an English UI the Charts confirm questions reach the user in English. The questions are printed in Chinese by the vendored litviz engine; LitigationVisualTools appends a model-only note asking for the UI language with fixed names. Run with --profile intl (en-US). The source contract is all English, so any CJK in the reply is a translation miss. The message mirrors the panel kickoff (LitigationVisualPanelService.buildKickoffPrompt, map branch, en-US line); skillIds and clientCapability=lowa mirror the panel (litigation_* require a LOWA host; the checkpoint step only reads, so no editor is started).",
   "sentences": [
     {
       "id": "charts-en-checkpoint-questions",
       "text": "诉讼可视化：请出一张关系图。\n材料范围：supply-agreement-en.docx\n\n请按这条工具链来，不要改顺序：\n1. 用 extract_file_text / search_project_files 通读材料做抽取，把语义地图 JSON 想清楚。它只作为下一步的工具参数存在，不要把它写进回复。\n2. 调 litigation_checkpoint（语义地图作参数直接传进去），把它返回的三个确认问题原样发给我，然后停下等我回复。\n3. 我回复后，把答复回填进同一份 JSON 的 checkpoint 字段，必须再调用一次 litigation_render 出图。\n\nI use the app in English: write every reply and every question to me in English (quotations from the case materials stay as written).\n\n本轮只有两种正确的结束方式：一是调用 litigation_checkpoint 之后，把它返回的三个确认问题原样发给我、停下等我回复；二是我确认之后 litigation_render 成功返回，你再交付说明。",
       "hostState": "nofile",
       "skillIds": ["litigation-visual"],
+      "clientCapability": "lowa",
       "seed": {
         "skills": ["litigation-visual"],
         "files": [{ "name": "supply-agreement-en.docx", "fixture": "supply-agreement-en.docx" }]

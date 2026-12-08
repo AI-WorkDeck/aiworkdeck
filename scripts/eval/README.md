@@ -89,6 +89,8 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
   "requiresPlugin": "desensitize",  // 可选：实例 plugins/ 里没有该插件时整句 SKIPPED（报告里写明原因）
   "installPlugins": ["lawfirm-management"], // 可选：启动实例前把 official-plugins/<id> 按广场安装的落盘形态（manifest/web/l10n/skills）拷进实例 plugins/
   "task": true,                     // 可选：多步任务（只按结果判分），报告里单列「多步任务」表
+  "skillIds": ["litigation-visual"], // 可选：每轮请求显式挂的 skill（像诉讼图面板那样）；配合 seed.skills 先启用
+  "clientCapability": "lowa",       // 可选，默认 none：API 句上报的客户端宿主。litigation_* 声明 requiresHost=LOWA，面板类句子填 lowa
   "followUps": [{ "whenStatus": "awaiting_input", "text": "执行" }], // 可选，仅 API 句：本轮以 whenStatus 结束时在同一会话里再发一条（按顺序、每条最多一次）；上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答「Selected: - 执行」，否则作为普通消息
   "seed": {
     "projectName": "星河科技买卖合同纠纷",        // 可选：当前项目名（默认 matrix-<id>-<时间>）
@@ -96,6 +98,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
     "folders": ["归档"],
     "files": [{ "name": "合同.docx", "fixture": "contract.docx", "folder": "归档" /* 可选 */ }],
     "tasks": [{ "title": "提交答辩状", "dueInDays": 1 }],
+    "skills": ["litigation-visual"],   // 可选：以实例 admin（SECURITY_ADMIN_INITIAL_PASSWORD）启用的 skill，reset 时停用
     "memory": [{ "key": "客户偏好", "content": "客户偏好周五开会", "type": "preference", "scope": "user" }]
   },
   "expect": {
