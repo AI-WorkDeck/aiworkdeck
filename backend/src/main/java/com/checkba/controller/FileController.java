@@ -658,6 +658,8 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getFileText(
             @PathVariable("fileId") Long fileId,
             @RequestParam(value = "token", required = false) String token,
+            // purpose=read：朗读口径（接受修订、无 ⟦⟧ 标记、无批注），文本转语音导入用
+            @RequestParam(value = "purpose", required = false) String purpose,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
         try {
             Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
@@ -668,7 +670,9 @@ public class FileController {
                 return ResponseEntity.status(403).body(Map.of("code", -1, "message", com.checkba.service.ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             }
 
-            String text = extractDocumentText(fileOpt.get());
+            String text = "read".equals(purpose)
+                    ? documentTextService.extractReadingText(fileOpt.get())
+                    : extractDocumentText(fileOpt.get());
 
             return ResponseEntity.ok(Map.of("code", 0, "data", text));
         } catch (Exception e) {

@@ -2691,10 +2691,10 @@ export function resolvePluginEntryUrl(pluginId, entry) {
   return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/${rel}`
 }
 
-// 获取文件文本内容
-export function getFileText(fileId) {
+// 获取文件文本内容。purpose 'read' = 朗读口径：接受修订、无 ⟦⟧ 标记、无批注（文本转语音导入）
+export function getFileText(fileId, purpose) {
   return request({
-    url: `/api/files/${fileId}/text`,
+    url: `/api/files/${fileId}/text${purpose === 'read' ? '?purpose=read' : ''}`,
     method: 'GET',
   });
 }
