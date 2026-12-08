@@ -7400,6 +7400,12 @@ const EXEC = {
       if (mode === 'balloons' && !supportsReviewGeometry()) return tableFail('当前编辑器引擎不支持批注框修订，请更新编辑器后使用。');
       if (mode === 'balloons' && !installReviewCommentInterceptor(ctrl)) return tableFail('批注输入通道不可用，请重新打开文档后重试。');
       const applied = applyRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
+      // dev-board#2048: switching through the final view merges paragraphs whose marks are
+      // deleted. Back-to-back switches leave the parked inline index stale: reads come back
+      // empty and the next export_document (autosave) fails with "unaligned accesses".
+      // Settle the layout and rebuild from scratch, as export_pdf does (#2037).
+      withViewOnlyChange(function () { try { xModel.refresh(); } catch (e) {} invalidateParaIndex(); });
+      retireParkedParaIndexes();
       applied.success = true;
       return applied;
     }
