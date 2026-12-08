@@ -18,7 +18,9 @@ function anchorsOf(path) {
   const seen = new Map();
   const out = new Set();
   for (const m of text.matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)) {
-    const base = m[1].replace(/<[^>]+>/g, '').toLowerCase().trim()
+    let heading = m[1];
+    for (let prev; prev !== heading;) { prev = heading; heading = heading.replace(/<[^>]*>/g, ''); }
+    const base = heading.toLowerCase().trim()
       .replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
