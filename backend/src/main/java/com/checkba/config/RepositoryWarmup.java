@@ -4,7 +4,7 @@ package com.checkba.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.EventListener;
@@ -22,7 +22,8 @@ import java.util.List;
  * (DesktopContextSmokeTest initializes every repository).
  */
 @Component
-@ConditionalOnProperty(name = "spring.data.jpa.repositories.bootstrap-mode", havingValue = "lazy")
+// awd.repository-warmup.enabled=false only for DesktopRepositoryWarmupRaceTest, which needs repositories still cold.
+@ConditionalOnExpression("'${spring.data.jpa.repositories.bootstrap-mode:default}' == 'lazy' and ${awd.repository-warmup.enabled:true}")
 public class RepositoryWarmup {
     private static final Logger log = LoggerFactory.getLogger(RepositoryWarmup.class);
     private final ConfigurableApplicationContext context;
