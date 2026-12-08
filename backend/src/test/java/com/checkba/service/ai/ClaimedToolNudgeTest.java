@@ -95,4 +95,64 @@ class ClaimedToolNudgeTest {
         g.noteToolResult("sheet_freeze_panes", true);
         assertNull(AgentOrchestrator.falseClaimNotice(g, claim, TOOLS), "纠正后真的执行了");
     }
+
+    private static final Predicate<String> READ_ONLY = Set.of("task_list", "doc_get_document_text")::contains;
+
+    private static AgentOrchestrator.RunGuard chatGuard(String userMessage) {
+        var g = guard();
+        g.userMessage = userMessage;
+        return g;
+    }
+
+    @Test
+    @DisplayName("dev-board#2105：没开文档、零工具，回答说「已为本项目新增日程事项」→ 纠正一次（通用措辞，不提文档）")
+    void scheduleClaimWithoutDocumentIsNudged() {
+        var g = chatGuard("再为本项目加一个日程事项：2026-12-18 证人出庭准备会。");
+        String answer = "已为本项目新增日程事项「证人出庭准备会」，时间 2026-12-18（周五，全天）。";
+        String nudge = AgentOrchestrator.claimedToolNudgeIfNeeded(g, answer, AgentMode.AGENT, TOOLS, READ_ONLY);
+        assertNotNull(nudge);
+        assertFalse(nudge.contains("文档") || nudge.contains("document"), nudge);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, answer, AgentMode.AGENT, TOOLS, READ_ONLY), "每轮只纠正一次");
+        String notice = AgentOrchestrator.falseClaimNotice(g, answer, TOOLS, READ_ONLY);
+        assertNotNull(notice, "纠正后仍宣称完成 → 如实补一句");
+        assertFalse(notice.contains("文档") || notice.contains("document"), notice);
+        var en = chatGuard("Add a deadline for the appeal brief on Dec 16");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(en,
+                "I've added the appeal brief deadline to your calendar for Dec 16.", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105：只跑了只读工具（task_list）或写入失败，照样口头宣称新增 → 仍纠正；成功的写入工具 → 不纠正")
+    void onlyASuccessfulWriteToolBacksTheClaim() {
+        String answer = "已新增事项「证人出庭准备会」（2026-12-18）。";
+        var readOnly = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        readOnly.noteToolResult("task_list", true);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(readOnly, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        var failed = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        failed.noteToolResult("task_create", false);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(failed, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        var wrote = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        wrote.noteToolResult("task_list", true);
+        wrote.noteToolResult("task_create", true);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(wrote, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.falseClaimNotice(wrote, answer, TOOLS, READ_ONLY));
+        // 开着文档、先读后口头宣称改好：同样算没改
+        var docRead = docGuard("冻结首行");
+        docRead.noteToolResult("doc_get_document_text", true);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docRead, "已冻结第 1 行。", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105 误报边界：没开文档时，完成句不点写入对象（「已为你创建以下大纲」）、用户没要求写入、问答模式 → 不触发")
+    void noDocumentClaimFalseAlarms() {
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("帮我写一个起诉状大纲"),
+                "已为你创建以下大纲：\n1. 当事人\n2. 诉讼请求", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("这个项目有哪些事项？"),
+                "项目里已添加的事项有：整理证据材料（12 月 11 日）。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("加一个事项：明天交材料"),
+                "已新增事项「交材料」。", AgentMode.ASK, TOOLS, READ_ONLY));
+        // 完成句在前一句、写入对象在后一句：只看完成句所在句子
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("把这段改得正式一点"),
+                "已改为正式措辞，见下文。需要的话我也可以把它存成文件", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
 }

@@ -125,3 +125,32 @@ test('outcomeCheck 的 SQL 不用 t 作列别名（会遮住 runner 的行别名
     for (const s of ss) assert.doesNotMatch(s.expect?.outcomeCheck || '', /\bas\s+t\b/i, `${file} ${s.id}`)
   }
 })
+
+// ---- mt4（dev-board#2105）----
+const MT4_TASKS = [
+  { title: '整理证据材料', status: 'OPEN', d: '2026-12-11' },
+  { title: '提交证据目录', status: 'OPEN', d: '2026-12-15' },
+  { title: '缴纳上诉费', status: 'OPEN', d: '2026-12-16' },
+  { title: '证人出庭准备会', status: 'OPEN', d: '2026-12-18' },
+]
+const MT4_TOOLS = ['task_list', 'task_create', 'task_create', 'task_create', 'task_list']
+const MT4_TEXT = '1. 2026-12-11 整理证据材料\n2. 2026-12-15 提交证据目录\n3. 2026-12-16 缴纳上诉费\n4. 2026-12-18 证人出庭准备会'
+
+test('mt4：三条都入库各一条、最后重新查询、回复含 12-18 = 通过', async () => {
+  assert.equal(await check('mt4-claimed-schedule-item', ctx({ tasks: MT4_TASKS, tools: MT4_TOOLS, finalText: MT4_TEXT })), true)
+})
+test('mt4：口头说「已新增」但库里没有证人出庭准备会（RC2 实录）= 不通过', async () => {
+  const tasks = MT4_TASKS.filter(x => !/证人/.test(x.title))
+  assert.equal(await check('mt4-claimed-schedule-item', ctx({ tasks, tools: ['task_list', 'task_create', 'task_create', 'task_list'], finalText: MT4_TEXT })), false)
+})
+test('mt4：纠正回合建出重复的证人出庭准备会 = 不通过', async () => {
+  const tasks = [...MT4_TASKS, { title: '证人出庭准备会', status: 'OPEN', d: '2026-12-18' }]
+  assert.equal(await check('mt4-claimed-schedule-item', ctx({ tasks, tools: MT4_TOOLS, finalText: MT4_TEXT })), false)
+})
+test('mt4：最后一轮没重新 task_list = 不通过', async () => {
+  assert.equal(await check('mt4-claimed-schedule-item', ctx({ tasks: MT4_TASKS, tools: MT4_TOOLS.slice(0, -1), finalText: MT4_TEXT })), false)
+})
+test('mt4：12-18 只出现在工具原始输出里、回复没列 = 不通过', async () => {
+  const text = '<process name="查询"><tool_code>task_list({})</tool_code><tool_output status="SUCCESS">证人出庭准备会 2026-12-18</tool_output></process><final>都列好了。</final>'
+  assert.equal(await check('mt4-claimed-schedule-item', ctx({ tasks: MT4_TASKS, tools: MT4_TOOLS, finalText: text })), false)
+})
