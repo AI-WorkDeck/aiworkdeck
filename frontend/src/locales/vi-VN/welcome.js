@@ -7,7 +7,7 @@ export default {
   "recent": "Gần đây",
   "guides": "Hướng dẫn từng bước",
   "openFile": "Mở tệp…",
-  "connectTeamServer": "Kết nối với máy chủ nhóm",
+  "connectTeamServer": "Tham gia hoặc tạo nhóm",
   "enterWithAccessCode": "Mở hồ sơ bằng mã truy cập (khách hàng)",
   "more": "Xem thêm…",
   "recentLoading": "Đang tải…",

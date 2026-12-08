@@ -8,7 +8,7 @@ export default {
   recent: 'Recent',
   guides: 'Walkthroughs',
   openFile: 'Open File…',
-  connectTeamServer: 'Connect to a Team Server',
+  connectTeamServer: "Join or create a team",
   enterWithAccessCode: 'Open a Matter with an Access Code (Client)',
   more: 'More…',
   recentLoading: 'Loading…',

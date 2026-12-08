@@ -7,7 +7,7 @@ export default {
   "recent": "Recientes",
   "guides": "Tutoriales guiados",
   "openFile": "Abrir archivo…",
-  "connectTeamServer": "Conectar a un servidor de equipo",
+  "connectTeamServer": "Unirse a un equipo o crearlo",
   "enterWithAccessCode": "Abrir un asunto con un código de acceso (cliente)",
   "more": "Más…",
   "recentLoading": "Cargando…",

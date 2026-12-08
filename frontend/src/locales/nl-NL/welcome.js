@@ -7,7 +7,7 @@ export default {
   "recent": "Onlangs geopend",
   "guides": "Instructievideo's",
   "openFile": "Bestand openen…",
-  "connectTeamServer": "Verbinden met een teamserver",
+  "connectTeamServer": "Lid worden van een team of er een maken",
   "enterWithAccessCode": "Een dossier openen met een toegangscode (client)",
   "more": "Meer…",
   "recentLoading": "Laden…",
