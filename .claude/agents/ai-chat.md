@@ -30,6 +30,8 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 未连接账户时动态目录会返回 4011（dev-board#1640）。ChatInterface 挂载及账户/设置变动后的目录预载、AdminPane 初始化及保存设置后的目录刷新都必须传 `accountPrompt:false`，仍 reject 并保留读取失败记录，不可让后台预载遮住本地文档或设置页。用户主动使用 AI 继续走 `ensureAiAccount`；诉讼生成的主动选模请求保留默认账户提示；登录成功后的账户事件继续刷新聊天目录。正式安装包回归检查每种文档路径和全应用设置入口是否出现非预期登录遮罩，不得绕过遮罩在后台注入内容后声称交互通过。
 
+- **自动补全审读模型的告知（patrol 20261202-2010）**：`ChatModelFactory.automaticWritingReviewModelNames()` 与 `getAutomaticWritingReviewModel` 共用同一判据（`bailianWritingReview()`），经 `/api/ai/config` 的 `writingReviewModels` 下发；面板文案 `editor.writingAssist.policy` / `editor.inlineReview.autocompleteHint` 用 `{reviewers}` 占位，`utils/writingReviewModels.js` 按 Intl.ListFormat 填，配置未到或失败时列出全部可能的审读模型（宁多勿漏）。不要在文案里写死模型名。
+
 ## 法律资料卡与案例检索（2026-10-29，dev-board#1611）
 
 - `LegalTools.case_search(query)` 通过既有 `PkulawChannel` 调用 `pkulaw-case-semantic/search_case`（参数 `text`），平台与自备渠道继续由原通道分流，未接入处罚专用接口。`case_search` 属 `legal` 类目，案例/判例/判决书及英文 case law/judgment 触发披露；法宝不可用时与法规工具共同隐藏。

@@ -61,7 +61,6 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
       })),
     } }
   }
-  const labels = writingAssistanceLabels(translate)
   let seedComplete = false, seedTimer = null
   // localAuto：输入时自动显示本地候选（问题 81），默认关
   let preferences = { enabled: true, localAuto: false, learning: true, hints: true }
@@ -111,6 +110,8 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
       return { ...known, ...item, kind, uses: Math.max(item.uses || 0, usesByText.get(item.text) || 0) }
     })
     if (!disposed) {
+      // 每次下发现算：审读模型名（{reviewers}）随 /api/ai/config 晚到，首发之后要能更新
+      const labels = writingAssistanceLabels(translate)
       send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session, writable, language, ...(labels ? { labels } : {}), items: [...enriched, ...items] } })
       reportState()
     }

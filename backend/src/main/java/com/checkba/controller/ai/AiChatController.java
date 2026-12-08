@@ -320,6 +320,8 @@ public class AiChatController {
         config.put("platformAiAvailable",
                 platformAiChannel.availableFor(AuthController.getUserIdFromSession(sessionId)));
         config.put("contextLimits", contextLimits());
+        // 自动补全的两个审读模型：面板里的告知文案按它填，不在前端写死（patrol 20261202-2010）
+        config.put("writingReviewModels", chatModelFactory.automaticWritingReviewModelNames());
         return ResponseEntity.ok(config);
     }
 
