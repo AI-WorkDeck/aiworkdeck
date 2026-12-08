@@ -2005,13 +2005,36 @@ public class AgentOrchestrator {
                     fileName = target.getName();
                 }
             }
+            // 巡检 1202-2230：write_file mode=overwrite 改的是 fileId 指的那份已有文本文件（.md/.txt），
+            // 不是新建——@ToolMeta 的 ADDED / fileArg=fileName 只描述 create 模式。按 id 报真名与 MODIFIED，
+            // 否则改动卡片写「当前文档 · 已新建」、计数「新建 1」。
+            String effect = meta.fileEffect();
+            if (isTextOverwrite(toolName, argsJson)) {
+                effect = "MODIFIED";
+                com.checkba.model.entity.ProjectFile target = fileByIdArg(argsJson);
+                if (target != null) {
+                    fileId = target.getId();
+                    fileName = target.getName();
+                }
+            }
             if (fileName == null || fileName.isEmpty()) {
                 // 说不出是哪份文件时用与给模型的反馈同一口径的「当前文档」；
                 // 它仍要发出去——检查点与改动卡片都靠这条 MODIFIED
                 fileName = activeDocDisplayName(null);
             }
             notifyFileChange(conversationId, fileName, fileId, generated != null && "doc_start_stream".equals(toolName)
-                    && extractArg(argsJson, "fileId") == null ? "ADDED" : meta.fileEffect(), projectId, guard);
+                    && extractArg(argsJson, "fileId") == null ? "ADDED" : effect, projectId, guard);
+        }
+    }
+
+    /** write_file 的整篇覆盖模式：改已有文本文件，不是新建（巡检 1202-2230）。 */
+    static boolean isTextOverwrite(String toolName, String argsJson) {
+        if (!"write_file".equals(toolName) || argsJson == null) return false;
+        try {
+            String mode = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("mode");
+            return mode != null && "overwrite".equalsIgnoreCase(mode.trim());
+        } catch (Exception e) {
+            return false;
         }
     }
 
