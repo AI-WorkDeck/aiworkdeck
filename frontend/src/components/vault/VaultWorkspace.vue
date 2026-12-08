@@ -147,6 +147,7 @@ import MarkdownIt from 'markdown-it'
 import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
 import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
 import {
@@ -231,7 +232,7 @@ export default {
   },
   created() {
     // 每篇笔记一个适配器（makeAdapter），这里只建共用的编辑器扩展与预览渲染
-    const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+    const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true })).use(taskListPlugin)
     md.use(wikiLinkPlugin, { rawUrl: (target) => this.embedUrl(target) })
     this._embedCache = {}
     this._editor = null

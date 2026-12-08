@@ -3,6 +3,7 @@
 
 import MarkdownIt from 'markdown-it'
 import { wikiLinkPlugin } from './vaultWikiLink.js'
+import { taskListPlugin } from './markdownTaskList.js'
 
 /**
  * 全仓唯一的 markdown-it 实例（dev-board#750）。
@@ -74,6 +75,7 @@ export function withExternalLinkAttrs(instance) {
   return instance
 }
 withExternalLinkAttrs(md)
+md.use(taskListPlugin)
 
 // AI 回答里引用团队知识库笔记的 [[笔记名]]（A3，dev-board#1998）：env.vaultLinks 为真时渲染成可点链接
 // （<a class="vault-link" data-vault-target>，由 MarkdownPreview 交给宿主打开），否则原样输出文字。

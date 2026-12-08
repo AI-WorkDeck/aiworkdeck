@@ -178,6 +178,7 @@
 <script>
 import MarkdownIt from 'markdown-it'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { wikiLinkPlugin } from '@/utils/vaultLinks.js'
 import { host } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -234,7 +235,7 @@ export default {
     },
   },
   created() {
-    this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+    this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true })).use(taskListPlugin)
     this._md.use(wikiLinkPlugin, { rawUrl: (target) => vaultRawUrl(target) })
   },
   async mounted() {
