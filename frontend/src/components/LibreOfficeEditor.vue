@@ -121,6 +121,8 @@
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
+        <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
+        <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
       </view>
     </view>
@@ -236,7 +238,7 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
 import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt } from '@/utils/editorAuthor.js'
@@ -439,6 +441,7 @@ export default {
       passwordAttempts: 0,
       // 带密码的旧格式已打开（只读）：另存副本的目标扩展名 docx/xlsx/pptx，否则 ''
       legacyProtected: '',
+      binRestoreBusy: false,
       // Office 97 之前的格式（Word 2/6/95、Excel 5/95，台账 B10）：只读打开，修改另存为副本，原件不写
       legacyImport: false,
       legacyCopyBusy: false,
@@ -506,7 +509,7 @@ export default {
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
-      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed') return this.$t('editor.status.' + this.statusKey)
+      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
       return this.$t('editor.status.' + (this.file.fileSize > 0 || this._savedOnce ? 'saved' : 'noPendingChanges'))
@@ -2360,7 +2363,7 @@ export default {
       if (this._checkpointRestoreId !== restoreId || this.saving) return false
       // A timed-out upload may still be writing server-side. Do not overwrite
       // storage on the strength of saving=false after an uncertain result.
-      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed') return false
+      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return false
       if (!this.ready || this.executor !== executor || !this.file || String(this.file.id) !== String(fileId)) {
         this._reloading = false
         return false
@@ -3126,7 +3129,10 @@ export default {
         // 不是网络问题；改动留脏，对账把这一行改指到新路径之后「重试保存」即可落到新文件。
         // 404 = 对账认不出新位置、这一行已出索引（外部删除不进回收站，dev-board#903）——
         // 对已装载的文档同样是「被移走了」，落到同一状态才有「另存为…」出口。
-        this.statusKey = e && (e.status === 409 || e.status === 404) ? 'movedSaveFailed' : 'saveFailed'
+        // 文件（或它所在的文件夹）已移入回收站（dev-board#2024）：后端拒收且一个字节不写。
+        // 改动留在编辑器里不丢，提示条给「还原」（还原后补存这些改动）与「关闭」。
+        this.statusKey = e?.reason === 'FILE_IN_RECYCLE_BIN' ? 'binnedSaveFailed'
+          : e && (e.status === 409 || e.status === 404) ? 'movedSaveFailed' : 'saveFailed'
         // 自动重试资格（B7）：引擎导出超时（导出可能仍在跑，重试前先等它结清）、服务端明确
         // 未开始写入、或上传阶段的网络/超时/5xx（结果不明，靠 saveSeq 围栏挡住迟到旧稿）。
         if (uploadRecoverySeq === null && e?.code === 'EDITOR_RESULT_TIMEOUT') {
@@ -3331,6 +3337,37 @@ export default {
         return u8
       }
     },
+    // 「此文件在回收站」提示条的「还原」（dev-board#2024）：从最上层仍在回收站的祖先文件夹
+    // 开始还原（后端还原只向下级联，单还原文件会挂在看不见的文件夹下），成功后补存改动。
+    async restoreFromBin() {
+      const f = this.file, projectId = this.projectId
+      if (!f?.id || this.binRestoreBusy) return false
+      this.binRestoreBusy = true
+      try {
+        let target = f.id
+        for (let hop = 0, id = f.parentId; id != null && id !== 0 && hop < 64; hop++) {
+          const res = await getFileDetail(projectId, id)
+          const row = res && res.data !== undefined ? res.data : res
+          if (!row || !row.isDeleted) break
+          target = row.id
+          id = row.parentId
+        }
+        await restoreFile(projectId, target)
+        try { uni.$emit('awd:file-restored', { projectId, fileId: target }) } catch (e) { /* ignore */ }
+        uni.showToast({ title: this.$t('editor.restoredFromBin'), icon: 'none' })
+        if (this.file?.id === f.id && this.statusKey === 'binnedSaveFailed') this.statusKey = 'ready'
+        return this.dirty ? this.retrySave() : true
+      } catch (e) {
+        uni.showToast({ title: this.$t('editor.restoreFromBinFailed', { reason: errorText(e) }), icon: 'none' })
+        return false
+      } finally {
+        this.binRestoreBusy = false
+      }
+    },
+    closeBinnedTab() {
+      if (!this.file?.id) return
+      try { uni.$emit('awd:close-file-tab', { projectId: this.projectId, fileId: this.file.id }) } catch (e) { /* ignore */ }
+    },
     // Authed multipart POST — the upload twin of fetchArrayBuffer (backend
     // contract: POST /api/files/{fileId}/upload, part name "file").
     async uploadBytes(url, u8, filename) {
@@ -3355,6 +3392,7 @@ export default {
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
             status: xhr.status, backendUnavailable: xhr.status >= 500, saveNotPublished,
             staleSave: xhr.status === 409 && response?.reason === 'STALE_SAVE',
+            reason: response?.reason || undefined,
           }))
         }
         xhr.onerror = () => reject(Object.assign(new Error('网络错误 / network error'), { backendUnavailable: true }))

@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "فشلت عملية الحذف، يرجى المحاولة مرة أخرى",
   "opFailed": "فشلت العملية",
   "movedToRecycleBin": "تم النقل إلى سلة المحذوفات",
+  "deleteBlockedUnsaved": "تعذّر حفظ التغييرات على \"{name}\"، لذا لم يُنقل أي شيء إلى سلة المحذوفات. حاول مرة أخرى.",
   "permDeleteSuccess": "تم الحذف نهائيًا",
   "deleteFailed": "فشل الحذف",
   "systemTrashFailed": "تعذر النقل إلى سلة المهملات في النظام؛ لا يزال العنصر موجودًا في سلة المحذوفات",

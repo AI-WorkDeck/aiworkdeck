@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "การลบไม่สำเร็จ โปรดลองอีกครั้ง",
   "opFailed": "การดำเนินการไม่สำเร็จ",
   "movedToRecycleBin": "ย้ายไปยังถังรีไซเคิลแล้ว",
+  "deleteBlockedUnsaved": "บันทึกการแก้ไขของ \"{name}\" ไม่ได้ จึงไม่ได้ย้ายสิ่งใดไปยังถังรีไซเคิล โปรดลองอีกครั้ง",
   "permDeleteSuccess": "ลบถาวรแล้ว",
   "deleteFailed": "ลบไม่สำเร็จ",
   "systemTrashFailed": "ไม่สามารถย้ายไปยังถังขยะของระบบได้ รายการยังอยู่ในถังรีไซเคิล",

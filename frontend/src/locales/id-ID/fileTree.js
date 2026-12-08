@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Operasi penghapusan gagal, silakan coba lagi",
   "opFailed": "Operasi gagal",
   "movedToRecycleBin": "Dipindahkan ke tempat sampah",
+  "deleteBlockedUnsaved": "Perubahan pada \"{name}\" tidak dapat disimpan, jadi tidak ada yang dipindahkan ke tempat sampah. Coba lagi.",
   "permDeleteSuccess": "Dihapus secara permanen",
   "deleteFailed": "Gagal menghapus",
   "systemTrashFailed": "Tidak dapat memindahkan ke Trash sistem; item masih berada di tempat sampah",

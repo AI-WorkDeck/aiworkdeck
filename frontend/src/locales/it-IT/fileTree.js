@@ -146,6 +146,7 @@ export default {
   "deleteOpFailedRetry": "Operazione di eliminazione non riuscita, riprova",
   "opFailed": "Operazione non riuscita",
   "movedToRecycleBin": "Spostato nel cestino",
+  "deleteBlockedUnsaved": "Non è stato possibile salvare le modifiche a «{name}», quindi nulla è stato spostato nel cestino. Riprova.",
   "permDeleteSuccess": "Eliminato definitivamente",
   "deleteFailed": "Eliminazione non riuscita",
   "systemTrashFailed": "Impossibile spostare nel Cestino di sistema; l'elemento è ancora nel cestino",
