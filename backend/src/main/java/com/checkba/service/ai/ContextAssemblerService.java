@@ -116,6 +116,17 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    /**
+     * 历史回放里哪些工具的结果原文保留（只读工具，dev-board#1981 mt3）。字段注入 + required=false + @Lazy：
+     * 与上面同一口径，不动构造器；null 时一律不保留（即 #1995 的行为）。
+     */
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private ToolRegistry toolRegistry;
+
+    /** 最近几条 AI 回复回放只读工具结果原文（更早的只留工具名与状态）。 */
+    static final int QUOTED_REPLIES = 3;
+
     /** 团队知识库的自动检索（A3，dev-board#1998）；字段注入 + required=false，与上面同一口径。 */
     @Autowired(required = false)
     private com.checkba.service.vault.VaultKnowledgeService vaultKnowledgeService;
@@ -562,6 +573,7 @@ public class ContextAssemblerService {
 - **Main Answer**: MUST be inside `<final>...</final>` tag.
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
+- **Document facts come from source text**: state a document's terms, dates, amounts, clause numbers or dispute forum only from its text visible in this conversation (a result in this turn, or an earlier result quoted as data); if it is not visible, read the document again before answering or writing.
 - **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules
@@ -1195,6 +1207,11 @@ public class ContextAssemblerService {
         java.util.List<dev.langchain4j.data.message.ChatMessage> historyMessages = new java.util.ArrayList<>();
         dev.langchain4j.data.message.UserMessage continuationTask = null;
         boolean continuing = isContinuationPrompt(userPrompt);
+        int assistantLeft = 0;
+        for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
+            if ("ASSISTANT".equalsIgnoreCase(entity.role())) assistantLeft++;
+        }
+        ToolRegistry registry = this.toolRegistry;
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
             String content = entity.content();
             if (content == null || content.isBlank()) {
@@ -1219,7 +1236,11 @@ public class ContextAssemblerService {
                 historyMessages.add(historicalUser);
                 if (continuing && !isContinuationPrompt(entity.content())) continuationTask = historicalUser;
             } else if ("ASSISTANT".equalsIgnoreCase(entity.role())) {
-                historyMessages.add(dev.langchain4j.data.message.AiMessage.from(HistoryReplayShape.forModel(content)));
+                // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）
+                boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
+                historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
+                        ? HistoryReplayShape.forModel(content, registry::isReadOnlyTool)
+                        : HistoryReplayShape.forModel(content)));
             }
         }
         
@@ -2535,6 +2556,7 @@ public class ContextAssemblerService {
 - **Main Answer**: MUST be inside `<final>...</final>` tag.
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
+- **Document facts come from source text**: state a document's terms, dates, amounts, clause numbers or dispute forum only from its text visible in this conversation (a result in this turn, or an earlier result quoted as data); if it is not visible, read the document again before answering or writing.
 - **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules

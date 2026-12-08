@@ -61,4 +61,47 @@ class HistoryReplayShapeTest {
         assertTrue(HistoryReplayShape.toolNamesIn("The term is 12 months.").isEmpty());
         assertTrue(HistoryReplayShape.toolNamesIn(null).isEmpty());
     }
+
+    private static final String CONTRACT = "第三条 甲方应在收到货物后 7 日内验收。第四条 任一方违约，应按合同总价的 50% 支付违约金。"
+            + "第五条 因本合同引起的争议，提交示范仲裁委员会仲裁。";
+
+    @Test
+    void readResultsAreQuotedAsPlainDataWritesStayNameAndStatus() {
+        String stored = "<process name=\"读取\"><tool_code>extract_file_text({\"fileId\": 7})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">" + CONTRACT + "</tool_output></process>\n"
+                + "<process name=\"建事项\"><tool_code>task_create({\"title\": \"验收\"})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">已创建事项 id=3</tool_output></process>\n第四条约定的违约金是合同总价的 50%。";
+        String replay = HistoryReplayShape.forModel(stored, n -> n.equals("extract_file_text"));
+        assertTrue(replay.startsWith("第四条约定的违约金是合同总价的 50%。"), replay);
+        assertTrue(replay.contains("[Earlier result of extract_file_text, as read then:]\n" + CONTRACT + "\n[End of earlier result]"), replay);
+        assertFalse(replay.contains("已创建事项 id=3"), "write results are not quoted: " + replay);
+        assertTrue(replay.contains("task_create (SUCCESS)"), replay);
+        assertFalse(replay.contains("<tool_code") || replay.contains("<tool_output") || replay.contains("<process")
+                || replay.contains("extract_file_text({"), "no markup or call syntax: " + replay);
+        assertEquals(java.util.List.of("extract_file_text", "task_create"), HistoryReplayShape.toolNamesIn(replay),
+                "the quoted text does not change which tools the note names");
+        // without the predicate (older replies / no registry) nothing is quoted: #1995 behaviour
+        assertFalse(HistoryReplayShape.forModel(stored).contains("示范仲裁委员会"));
+    }
+
+    @Test
+    void failedReadsAreNotQuotedAndLongResultsAreCutWithAnExcerptLabel() {
+        String failed = "<process name=\"读取\"><tool_code>extract_file_text({})</tool_code>"
+                + "<tool_output status=\"FAILURE\">文件不存在</tool_output></process>\n没找到。";
+        assertFalse(HistoryReplayShape.forModel(failed, n -> true).contains("Earlier result of"));
+
+        String big = "甲".repeat(HistoryReplayShape.QUOTE_PER_RESULT + 500);
+        String block = "<process name=\"读取\"><tool_code>extract_file_text({})</tool_code><tool_output status=\"SUCCESS\">"
+                + big + "</tool_output></process>\n";
+        String replay = HistoryReplayShape.forModel(block + block + block + "好的。", n -> true);
+        assertTrue(replay.contains("[Earlier result of extract_file_text, excerpt; re-read the file for the rest:]"), replay);
+        int quotedChars = replay.length() - replay.replace("甲", "").length();
+        assertTrue(quotedChars <= HistoryReplayShape.QUOTE_PER_REPLY, "per-reply cap: " + quotedChars);
+        assertTrue(quotedChars >= HistoryReplayShape.QUOTE_PER_RESULT, "at least one full-size excerpt: " + quotedChars);
+
+        String storedCut = "<process name=\"读取\"><tool_code>extract_file_text({})</tool_code><tool_output status=\"SUCCESS\">"
+                + CONTRACT + "...(truncated)</tool_output></process>\n好的。";
+        assertTrue(HistoryReplayShape.forModel(storedCut, n -> true).contains("excerpt; re-read the file for the rest"),
+                "a result already cut when it was stored is labelled an excerpt too");
+    }
 }
