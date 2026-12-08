@@ -198,8 +198,6 @@ export default {
   "weekKpiHours": "ชั่วโมงที่บันทึกอัตโนมัติสัปดาห์นี้",
   "weekKpiHoursLastWeek": "ชั่วโมงที่บันทึกอัตโนมัติสัปดาห์ที่แล้ว",
   "weekKpiHoursCaption": "เวลาทำงานที่แอปบันทึกให้อัตโนมัติ",
-  "weekKpiAiEdits": "จำนวนการแก้ไขโดย AI",
-  "weekKpiAiEditsCaption": "นับการแก้ไขโดย AI ที่คงอยู่ในเอกสารในช่วง 7 วันที่ผ่านมา ไม่ใช่จำนวนเอกสาร",
   "weekKpiUnassigned": "งานที่ยังไม่มอบหมาย",
   "weekColMember": "สมาชิก",
   "weekColDays": "จ.-ศ.",

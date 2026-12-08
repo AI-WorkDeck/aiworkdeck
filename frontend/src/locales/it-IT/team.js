@@ -197,8 +197,6 @@ export default {
   "weekKpiHours": "Ore registrate automaticamente questa settimana",
   "weekKpiHoursLastWeek": "Ore registrate automaticamente la settimana scorsa",
   "weekKpiHoursCaption": "Tempo attivo registrato automaticamente dall'app",
-  "weekKpiAiEdits": "Revisioni IA",
-  "weekKpiAiEditsCaption": "Conta le modifiche IA conservate nei documenti negli ultimi 7 giorni, non il numero di documenti",
   "weekKpiUnassigned": "Attività non assegnate",
   "weekColMember": "Membro",
   "weekColDays": "Lun-Ven",

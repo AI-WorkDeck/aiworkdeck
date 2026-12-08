@@ -13,3 +13,10 @@ test('local stats shows AI edit actions but no manual edit tile', () => {
   assert.doesNotMatch(pane, /editorActions\.human/)
   assert.doesNotMatch(pane, /kpiHumanEdits/)
 })
+
+const week = readFileSync(new URL('../../src/components/admin/TeamWeekBoard.vue', import.meta.url), 'utf8')
+
+test('team week board has no AI edits tile (agentEditActions is always 0)', () => {
+  assert.doesNotMatch(week, /agentEditActions/)
+  assert.doesNotMatch(week, /weekKpiAiEdits/)
+})
