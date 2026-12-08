@@ -156,4 +156,100 @@ class PlatformCreditsGateTest {
         assertFalse(e.getMessage().contains("未授权"));
         assertFalse(e.getMessage().contains("请先"));
     }
+
+    // ---- QA N1 (rc-0.94.0): ~4 in 10 sends failed because each send after a minute re-checked the
+    // balance synchronously against a sometimes-slow website. ----
+
+    private long now = 1_000_000L;
+    private final java.util.List<Runnable> background = new java.util.ArrayList<>();
+
+    private PlatformCreditsGate clockedGate() {
+        return new PlatformCreditsGate(accountService, channel, () -> now, background::add);
+    }
+
+    @Test
+    @DisplayName("N1: a recently confirmed balance lets the send go at once; the re-check runs in the background")
+    void staleButRecentBalanceDoesNotBlockTheSend() {
+        websiteReports(1234);
+        PlatformCreditsGate g = clockedGate();
+        g.ensureCredits(1L);
+        verify(accountService, times(1)).fetchAiUsage();
+
+        now += 5 * 60_000L; // five minutes later: website now hangs
+        when(accountService.fetchAiUsage()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"));
+        assertDoesNotThrow(() -> g.ensureCredits(1L));
+        verify(accountService, times(1)).fetchAiUsage(); // nothing on the send path
+        assertEquals(1, background.size());
+
+        assertDoesNotThrow(() -> g.ensureCredits(1L)); // a refresh is already in flight: no second one
+        assertEquals(1, background.size());
+        background.get(0).run(); // fails quietly, keeps the confirmed balance
+        assertDoesNotThrow(() -> g.ensureCredits(1L));
+    }
+
+    @Test
+    @DisplayName("N1: the background re-check that finds zero blocks the next send")
+    void backgroundRefreshFindingZeroBlocksNextSend() {
+        websiteReports(1234);
+        PlatformCreditsGate g = clockedGate();
+        g.ensureCredits(1L);
+        now += 2 * 60_000L;
+        g.ensureCredits(1L);
+        websiteReports(0);
+        background.get(0).run();
+
+        AccountException e = assertThrows(AccountException.class, () -> g.ensureCredits(1L));
+        assertEquals("no_credits", e.getReason());
+    }
+
+    @Test
+    @DisplayName("N1: a balance that is too old is checked before spending, with one retry on a network failure")
+    void oldBalanceIsCheckedSynchronouslyWithOneRetry() {
+        websiteReports(1234);
+        PlatformCreditsGate g = clockedGate();
+        g.ensureCredits(1L);
+        now += 60 * 60_000L;
+        Map<String, Object> ok = new HashMap<>();
+        ok.put("creditsCents", 500);
+        when(accountService.fetchAiUsage())
+                .thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"))
+                .thenReturn(ok);
+
+        assertDoesNotThrow(() -> g.ensureCredits(1L));
+        verify(accountService, times(3)).fetchAiUsage();
+        assertTrue(background.isEmpty());
+    }
+
+    @Test
+    @DisplayName("N1: the first send retries once on a network failure, and two failures still block")
+    void firstSendRetriesOnceThenBlocks() {
+        Map<String, Object> ok = new HashMap<>();
+        ok.put("creditsCents", 500);
+        when(accountService.fetchAiUsage())
+                .thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"))
+                .thenReturn(ok);
+        assertDoesNotThrow(() -> clockedGate().ensureCredits(1L));
+
+        reset(accountService);
+        when(accountService.accountFingerprintOrNull()).thenReturn("acct-a");
+        when(accountService.fetchAiUsage()).thenThrow(new AccountException(AccountException.Kind.NETWORK, "timeout"));
+        assertThrows(AccountException.class, () -> clockedGate().ensureCredits(1L));
+        verify(accountService, times(2)).fetchAiUsage();
+    }
+
+    @Test
+    @DisplayName("N1: a background result for a previous account is discarded")
+    void backgroundRefreshForPreviousAccountIsDiscarded() {
+        websiteReports(1234);
+        PlatformCreditsGate g = clockedGate();
+        g.ensureCredits(1L);
+        now += 2 * 60_000L;
+        g.ensureCredits(1L);
+        when(accountService.accountFingerprintOrNull()).thenReturn("acct-b");
+        websiteReports(0);
+        background.get(0).run(); // must not record acct-b's balance as acct-a's or vice versa
+        websiteReports(777);
+        assertDoesNotThrow(() -> g.ensureCredits(1L)); // acct-b is checked fresh
+        verify(accountService, times(3)).fetchAiUsage();
+    }
 }
