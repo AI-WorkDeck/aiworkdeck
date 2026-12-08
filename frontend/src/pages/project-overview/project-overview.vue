@@ -2581,6 +2581,7 @@
 <script>
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { readEditorChatContext } from '@/utils/chatEditorContext.js'
 import { unseenMergeNeighborNotices, MERGE_NEIGHBORS_EVENT } from '@/utils/mergeNeighborNotices.js'
 import CrossBorderConsentCard from '@/components/account/CrossBorderConsentCard.vue'
 import ScratchTransferDialog from '@/components/project-home/ScratchTransferDialog.vue'
@@ -8169,17 +8170,10 @@ export default {
             }
         }
         else if (useEditor && this.useLibreEditor(file) && this.libreOfficeActive && this.libreOfficeExecutor) {
-            try {
-                 const sel = await this.libreOfficeExecutor.executeCommand('get_selection', {})
-                 context.selectionText = this.normalizeContextText((sel && sel.text) || '', 1500)
-            } catch(e) {}
-            try {
-                 const doc = await this.libreOfficeExecutor.executeCommand('get_document_text', {})
-                 const docText = doc && Array.isArray(doc.paragraphs)
-                   ? doc.paragraphs.map(p => (p && (p.text !== undefined ? p.text : p)) || '').join('\n')
-                   : (doc && doc.text) || ''
-                 context.documentText = this.normalizeContextText(docText, 8000)
-            } catch(e) {}
+            // 最终文本语义：修订删除的字不进对话上下文（dev-board#2127）
+            const read = await readEditorChatContext((action, params) => this.libreOfficeExecutor.executeCommand(action, params))
+            context.selectionText = this.normalizeContextText(read.selectionText, 1500)
+            context.documentText = this.normalizeContextText(read.documentText, 8000)
         }
 
         // Fallback or Summary
