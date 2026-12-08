@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Urus Fon Setempat...",
     "savedToast": "Disimpan. Terpakai pada dokumen yang baharu dibuka"
   },
+  "reviewBalloons": {
+    "title": "Komen dan perubahan",
+    "overview": "Senarai semakan",
+    "insert": "Disisipkan",
+    "delete": "Dipadam",
+    "replace": "Diganti",
+    "table": "Jadual",
+    "comment": "Komen",
+    "edit": "Edit",
+    "remove": "Padam",
+    "save": "Simpan",
+    "cancel": "Batal",
+    "more": "Sesetengah item semakan tidak dipaparkan.",
+    "failed": "Tidak dapat mengemas kini semakan. Cuba lagi.",
+    "empty": "Tiada komen atau perubahan",
+    "other": "Perubahan",
+    "meName": "{name} (Saya)",
+    "resolve": "Selesaikan",
+    "reopen": "Buka semula",
+    "refresh": "Muat semula semakan"
+  },
   "semanticWriting": {
     "staleError": "Teks dokumen atau kedudukan kursor telah berubah. Sila jana semula cadangan.",
     "maxFourMaterialsError": "Pilih sehingga 4 bahan projek.",

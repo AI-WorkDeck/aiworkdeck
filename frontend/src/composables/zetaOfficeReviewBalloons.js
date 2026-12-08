@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { groupRevisions } from '../utils/reviewGrouping.js'
+import { reviewLabels } from './reviewLabels.js'
 
 // Keep collision layout in document space. Re-running it in viewport space
 // would pin cards to the top when the document scrolls underneath them.
@@ -13,11 +14,9 @@ export function positionReviewCards(items, gap = 12) {
   })
 }
 
-export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh' }) {
-  const doc = canvas.ownerDocument, win = doc.defaultView, en = Boolean(locale && !String(locale).startsWith('zh'))
-  const labels = en
-    ? { title: 'Comments & changes', overview: 'Review list', moveFrom: 'Moved from', moveTo: 'Moved to', insert: 'Inserted', delete: 'Deleted', replace: 'Replaced', table: 'Table', comment: 'Comment', accept: 'Accept', reject: 'Reject', resolve: 'Resolve', reopen: 'Reopen', edit: 'Edit', remove: 'Delete', save: 'Save', cancel: 'Cancel', more: 'Some review items are not displayed.', failed: 'Could not update review. Try again.', empty: 'No comments or changes', other: 'Change', format: 'Formatting', paraFormat: 'Paragraph formatting', unknown: 'Unknown author' }
-    : { title: '批注与修订', overview: '审阅列表', moveFrom: '移出', moveTo: '移入', insert: '插入', delete: '删除', replace: '替换', table: '表格', comment: '批注', accept: '接受', reject: '拒绝', resolve: '解决', reopen: '重新打开', edit: '编辑', remove: '删除', save: '保存', cancel: '取消', more: '部分审阅条目暂未显示。', failed: '审阅更新失败，请重试。', empty: '暂无批注或修订', other: '更改', format: '格式', paraFormat: '段落格式', unknown: '未知作者' }
+export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh', dictionary = null }) {
+  const doc = canvas.ownerDocument, win = doc.defaultView
+  const labels = reviewLabels(locale, dictionary)
   const root = doc.createElement('div'); root.className = 'awd-review-balloons'; root.hidden = true
   const style = doc.createElement('style'); style.textContent = `
     /* 色值全部走 editor.html 头部那套 --awd-*（本页是独立 document，宿主令牌继承不过来，
@@ -53,7 +52,7 @@ export function attachReviewBalloons({ canvas, execute, transport, locale = 'zh'
   const notice = doc.createElement('div'); notice.className = 'awd-rb-notice'; notice.hidden = true
   notice.setAttribute('role', 'status')
   const noticeText = doc.createElement('span'); noticeText.className = 'awd-rb-notice-text'
-  const retry = doc.createElement('button'); retry.textContent = en ? 'Refresh review' : '刷新审阅'
+  const retry = doc.createElement('button'); retry.textContent = labels.refresh
   retry.onclick = () => { actionFailure = ''; showNotice(''); refreshNow() }
   notice.append(noticeText, retry)
   root.append(svg, list, notice); doc.head.append(style); doc.body.append(root)

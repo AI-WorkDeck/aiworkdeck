@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Gestisci caratteri locali...",
     "savedToast": "Salvato. Si applica ai documenti aperti successivamente"
   },
+  "reviewBalloons": {
+    "title": "Commenti e modifiche",
+    "overview": "Elenco revisioni",
+    "insert": "Inserito",
+    "delete": "Eliminato",
+    "replace": "Sostituito",
+    "table": "Tabella",
+    "comment": "Commento",
+    "edit": "Modifica",
+    "remove": "Elimina",
+    "save": "Salva",
+    "cancel": "Annulla",
+    "more": "Alcuni elementi di revisione non sono visualizzati.",
+    "failed": "Impossibile aggiornare la revisione. Riprova.",
+    "empty": "Nessun commento o modifica",
+    "other": "Modifica",
+    "meName": "{name} (io)",
+    "resolve": "Risolvi",
+    "reopen": "Riapri",
+    "refresh": "Aggiorna revisione"
+  },
   "semanticWriting": {
     "staleError": "Il testo del documento o la posizione del cursore è cambiata. Rigenera i suggerimenti.",
     "maxFourMaterialsError": "Seleziona fino a 4 materiali del progetto.",

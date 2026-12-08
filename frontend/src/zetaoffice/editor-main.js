@@ -425,8 +425,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
 })).then((endpoint) => {
   if (engineFailed) { endpoint.dispose(); return }
   let semanticWriting = null
-  reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh' })
-  reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh' })
+  reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
+  reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
   // A layout result can arrive while the host has already started another UNO
   // command. Never resize the Qt canvas during import/export or an edit.
   const executeWithReview = endpoint.executor.executeCommand.bind(endpoint.executor)

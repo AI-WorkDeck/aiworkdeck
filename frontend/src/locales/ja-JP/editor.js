@@ -934,6 +934,27 @@ export default {
     "manageEntry": "ローカルフォントを管理...",
     "savedToast": "保存しました。新しく開く文書から適用されます"
   },
+  "reviewBalloons": {
+    "title": "コメントと変更履歴",
+    "overview": "校閲一覧",
+    "insert": "挿入",
+    "delete": "削除",
+    "replace": "置換",
+    "table": "表",
+    "comment": "コメント",
+    "edit": "編集",
+    "remove": "削除",
+    "save": "保存",
+    "cancel": "キャンセル",
+    "more": "一部の校閲項目は表示されていません。",
+    "failed": "校閲を更新できませんでした。もう一度お試しください。",
+    "empty": "コメントや変更はありません",
+    "other": "変更",
+    "meName": "{name}（自分）",
+    "resolve": "解決",
+    "reopen": "再開",
+    "refresh": "校閲を更新"
+  },
   "semanticWriting": {
     "staleError": "本文またはカーソル位置が変更されました。提案を再生成してください。",
     "maxFourMaterialsError": "プロジェクト資料は最大4件まで選択できます。",

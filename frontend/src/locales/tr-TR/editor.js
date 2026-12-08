@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Yerel Yazı Tiplerini Yönet...",
     "savedToast": "Kaydedildi. Yeni açılan belgelere uygulanır"
   },
+  "reviewBalloons": {
+    "title": "Yorumlar ve değişiklikler",
+    "overview": "İnceleme listesi",
+    "insert": "Eklendi",
+    "delete": "Silindi",
+    "replace": "Değiştirildi",
+    "table": "Tablo",
+    "comment": "Yorum",
+    "edit": "Düzenle",
+    "remove": "Sil",
+    "save": "Kaydet",
+    "cancel": "İptal",
+    "more": "Bazı inceleme öğeleri gösterilmiyor.",
+    "failed": "İnceleme güncellenemedi. Yeniden deneyin.",
+    "empty": "Yorum veya değişiklik yok",
+    "other": "Değişiklik",
+    "meName": "{name} (ben)",
+    "resolve": "Çöz",
+    "reopen": "Yeniden aç",
+    "refresh": "İncelemeyi yenile"
+  },
   "semanticWriting": {
     "staleError": "Belge metni veya imleç konumu değişti. Lütfen önerileri yeniden oluşturun.",
     "maxFourMaterialsError": "En fazla 4 proje materyali seçin.",

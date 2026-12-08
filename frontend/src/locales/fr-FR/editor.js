@@ -934,6 +934,27 @@ export default {
     "manageEntry": "Gérer les polices locales...",
     "savedToast": "Enregistré. S’applique aux prochains documents ouverts"
   },
+  "reviewBalloons": {
+    "title": "Commentaires et modifications",
+    "overview": "Liste de révision",
+    "insert": "Inséré",
+    "delete": "Supprimé",
+    "replace": "Remplacé",
+    "table": "Tableau",
+    "comment": "Commentaire",
+    "edit": "Modifier",
+    "remove": "Supprimer",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "more": "Certains éléments de révision ne sont pas affichés.",
+    "failed": "Impossible de mettre à jour la révision. Réessayez.",
+    "empty": "Aucun commentaire ni modification",
+    "other": "Modification",
+    "meName": "{name} (moi)",
+    "resolve": "Résoudre",
+    "reopen": "Rouvrir",
+    "refresh": "Actualiser la révision"
+  },
   "semanticWriting": {
     "staleError": "Le texte du document ou la position du curseur a changé. Veuillez régénérer les suggestions.",
     "maxFourMaterialsError": "Sélectionnez jusqu’à 4 pièces du projet.",
