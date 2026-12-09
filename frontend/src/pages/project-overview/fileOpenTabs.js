@@ -7,7 +7,7 @@
 import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail } from '@/services/api.js'
 import { activityTracker } from '@/utils/activityTracker.js'
 import { ICONS as GLYPHS, fileGlyph } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { fileKindClass } from './fileKind.js'
 import { findChatFile, isCurrentDocSentinel, matchesActiveTab } from '@/utils/chatFileChange.js'
 import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
@@ -650,7 +650,14 @@ export const fileOpenTabsMethods = {
       if (!file) return null
       const pid = file.pluginId || (file.marketSpec && file.marketSpec.kind === 'plugin' ? file.marketSpec.id : null)
       if (!pid) return null
-      return typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(pid) : null
+      const mapped = typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(pid) : null
+      // dev-board#2134: no host glyph -> the rail item's manifest icon URL (installed, enabled plugins only)
+      const rail = mapped ? null : (this.dynamicPlugins || []).find(p => p && p.pluginId === pid)
+      return usablePluginAvatar(mapped || (rail && rail.avatarUrl) || null)
+    },
+
+    markPluginIconBroken(url) {
+      markPluginIconBroken(url)
     },
 
     /** 标签页图标的 SVG path 集合（界面禁用 emoji，图标一律 stroke 线性 SVG） */

@@ -7,6 +7,7 @@
 // 2. 工具/协作型插件（如「尽调报告」「项目沟通」「腾讯会议」）使用各自语义鲜明的线性 SVG 路径，
 //    严禁让多个插件回退到同一把默认拼图/积木图标（dev-board#1276）。
 
+import { reactive } from 'vue'
 import { ICONS } from './icons.js'
 
 export const PLUGIN_AVATAR_URLS = Object.freeze({
@@ -88,4 +89,25 @@ export function getPluginGlyphPaths(pluginId) {
  */
 export function getPluginRailSvgPaths(pluginId) {
   return getPluginGlyphPaths(pluginId).map((d) => ({ d }))
+}
+
+// dev-board#2134: plugins without an entry above fall back to their own manifest `icon`, served from inside the
+// plugin package by GET /api/plugin-web/<id>/__icon and shown with <image>/<img> (never inline SVG markup).
+// Older registry manifests put an emoji in `icon`; only a relative image path inside the package counts.
+const PACKAGE_ICON_PATH = /^(?!\/)(?!.*\.\.)[A-Za-z0-9_./-]{1,200}\.(png|jpe?g|webp|gif|svg)$/i
+
+export function isPackageIconPath(icon) {
+  return typeof icon === 'string' && PACKAGE_ICON_PATH.test(icon)
+}
+
+/** Icon URLs that failed to load this session; templates drop back to the glyph for them. */
+export const brokenPluginIcons = reactive(new Set())
+
+export function markPluginIconBroken(url) {
+  if (url) brokenPluginIcons.add(url)
+}
+
+/** The avatar to render: null when absent or known broken, so the glyph (generic grid at worst) shows instead. */
+export function usablePluginAvatar(url) {
+  return url && !brokenPluginIcons.has(url) ? url : null
 }

@@ -386,7 +386,7 @@
           @contextmenu="openDockMenu(p.key, $event, true)"
         >
           <view v-if="p.avatarUrl" class="rail-icon-wrapper rail-avatar-wrapper">
-            <image :src="p.avatarUrl" class="rail-plugin-avatar" mode="aspectFill" />
+            <image :src="p.avatarUrl" class="rail-plugin-avatar" mode="aspectFill" @error="p.avatarUrl = null" />
           </view>
           <view v-else-if="p.svgPaths" class="rail-icon-wrapper">
             <svg class="rail-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -1052,7 +1052,7 @@
                       @drop.prevent="onTabDropOnItem($event, file, 'left')"
                       @dragend="onTabDragEnd"
                     >
-                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" />
+                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -1096,7 +1096,7 @@
                       @drop.prevent="onTabDropOnItem($event, file, 'right')"
                       @dragend="onTabDragEnd"
                     >
-                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" />
+                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -2723,7 +2723,8 @@ import {
   resolveSessionEnd,
   getTaskProjectOptions, // ui.openWorkspace({ projectId }): the user's own projects (membership)
   resolveVaultLink, // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
-  getLocalIdentityStatus // shell-first launch (dev-board#2055 S2a): the identity check runs once the backend is up
+  getLocalIdentityStatus, // shell-first launch (dev-board#2055 S2a): the identity check runs once the backend is up
+  resolvePluginIconUrl // dev-board#2134: manifest icon fallback for plugins without a host glyph
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
@@ -8994,7 +8995,7 @@ export default {
               // 纯工具/skill 插件不给位图，改由 rail 用统一的 SVG 兜底（见模板 svgFallback）。
               icon: null,
               activeIcon: null,
-              avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null,
+              avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null) || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(p.id, p.icon) : null),
               svgPaths: typeof getPluginRailSvgPaths === 'function' ? getPluginRailSvgPaths(p.id) : null,
               isDynamic: true,
               // 有真正的前端入口才走 iframe（PluginPane）；纯工具/skill 插件走宿主渲染的

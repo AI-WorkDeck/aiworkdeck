@@ -13,6 +13,7 @@ import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/ut
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
 import { noticeLocalOnly } from '@/utils/localOnlyNotice.js'
+import { isPackageIconPath } from '@/config/pluginIcons.js'
 import { subscribeProjectFileChanges } from '@/utils/projectFileChanges.js'
 
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
@@ -2698,6 +2699,13 @@ export function resolvePluginEntryUrl(pluginId, entry) {
     .split('/').filter(Boolean).map(encodeURIComponent).join('/')
   if (!rel) return ''
   return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/${rel}`
+}
+
+// dev-board#2134: the plugin's own manifest icon (relative image path inside its package), or null.
+export function resolvePluginIconUrl(pluginId, icon) {
+  if (!pluginId || !isPackageIconPath(icon)) return null
+  const baseUrl = getApiBaseUrl() || ''
+  return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/__icon`
 }
 
 // 获取文件文本内容。purpose 'read' = 朗读口径：接受修订、无 ⟦⟧ 标记、无批注（文本转语音导入）

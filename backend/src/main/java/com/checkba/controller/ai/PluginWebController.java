@@ -124,6 +124,35 @@ public class PluginWebController {
     }
 
     /**
+     * The plugin's manifest {@code icon} from its own package, for the host's rail / tab / Marketplace fallback
+     * (the host shows it with {@code <img>}). More specific than {@code /{id}/**}, so it never reaches web/ lookup.
+     */
+    @GetMapping("/{id}/__icon")
+    public ResponseEntity<byte[]> icon(@PathVariable("id") String id) {
+        // Deliberately no isEnabled check (unlike serve): the Marketplace lists installed-but-disabled plugins too.
+        if (id == null || !PLUGIN_ID.matcher(id).matches() || pluginService.getPlugin(id) == null) {
+            return ResponseEntity.notFound().build();
+        }
+        File file = pluginService.resolvePackageIcon(id);
+        if (file == null) {
+            return ResponseEntity.notFound().build();
+        }
+        byte[] body;
+        try {
+            body = Files.readAllBytes(file.toPath());
+        } catch (Exception e) {
+            log.warn("Failed to read plugin icon {}: {}", id, e.getMessage());
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, contentTypeOf(file.getName()))
+                .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300")
+                .body(body);
+    }
+
+    /**
      * 取出 {@code /api/plugin-web/<id>/} 之后的子路径。
      *
      * <p>从原始 URI 自己切而不用 {@code **} 通配变量：Spring 对通配段的解码时机随
