@@ -19,11 +19,16 @@ import {
  * - 热切换：调 `applyI18nLocale(lang)` 或 `setAppLanguage(lang)` 即刻切换 `i18n.global.locale` 与 `<html lang/dir>`，无需刷新页面
  */
 
+// dev-board#2141: only the fallback chain (zh-CN, en-US) is bundled eagerly. The other 18 locales were ~8 MB of the
+// client-portal first load; each is now its own chunk, loaded when it is first used (startup waits for the saved one).
 let localeModules = {}
+let lazyLocaleLoaders = {}
 try {
-  localeModules = import.meta.glob('../locales/*/*.js', { eager: true })
+  localeModules = import.meta.glob(['../locales/zh-CN/*.js', '../locales/en-US/*.js'], { eager: true })
+  lazyLocaleLoaders = import.meta.glob(['../locales/*/*.js', '!../locales/zh-CN/*.js', '!../locales/en-US/*.js'])
 } catch (e) {
   localeModules = globalThis.__AWD_LOCALE_GLOB__ || {}
+  lazyLocaleLoaders = globalThis.__AWD_LOCALE_LAZY__ || {}
 }
 
 export const LOCALE_FALLBACK_MAP = {
@@ -60,6 +65,40 @@ export const i18n = createI18n({
   messages: buildMessages(localeModules),
 })
 
+const localeLoads = new Map()
+const loadedLocales = new Set()
+let requestedLocale = null
+
+/** Loads a lazily bundled locale into vue-i18n once; resolves at once for eager or unknown locales. */
+export function ensureLocaleMessages(code) {
+  if (localeLoads.has(code)) return localeLoads.get(code)
+  const entries = Object.entries(lazyLocaleLoaders).filter(([path]) => path.includes(`/locales/${code}/`))
+  const load = !entries.length ? Promise.resolve()
+    : Promise.all(entries.map(([path, loader]) => loader().then(mod => [path, mod])))
+      .then(loaded => { i18n.global.setLocaleMessage(code, buildMessages(Object.fromEntries(loaded))[code] || {}); loadedLocales.add(code) })
+      .catch((e) => { localeLoads.delete(code); throw e })
+  localeLoads.set(code, load)
+  return load
+}
+
+function setActiveLocale(target) {
+  if (i18n.global.locale && typeof i18n.global.locale === 'object' && 'value' in i18n.global.locale) {
+    i18n.global.locale.value = target
+  } else {
+    i18n.global.locale = target
+  }
+}
+
+/**
+ * Settles when the saved language is ready, or after `capMs` (a slow chunk must not hold the first screen; the
+ * messages then swap in reactively). main.js defers the first mount on it, so the first screen doesn't flash the
+ * fallback language. Never rejects.
+ */
+export function initialLocaleReady(capMs = 4000) {
+  const ready = ensureLocaleMessages(i18n.global.locale).catch(() => {})
+  return Promise.race([ready, new Promise(resolve => setTimeout(resolve, capMs))])
+}
+
 registerReactiveLocaleTracker(() => (
   i18n.global.locale && typeof i18n.global.locale === 'object' && 'value' in i18n.global.locale
     ? i18n.global.locale.value
@@ -81,12 +120,12 @@ export function t(key, params, plural) {
 export function applyI18nLocale(lang) {
   const resolved = normalizeLocaleCode(lang) || getAppLanguage()
   const target = SUPPORTED_LOCALES.includes(resolved) ? resolved : 'en-US'
-  if (i18n.global.locale && typeof i18n.global.locale === 'object' && 'value' in i18n.global.locale) {
-    i18n.global.locale.value = target
-  } else {
-    i18n.global.locale = target
-  }
   syncDocumentLang(target)
+  // A not-yet-loaded locale switches once its chunk is in (a few ms locally); a failed load keeps the current one.
+  requestedLocale = target
+  const apply = () => { if (requestedLocale === target) setActiveLocale(target) }
+  if (loadedLocales.has(target) || !Object.keys(lazyLocaleLoaders).some(path => path.includes(`/locales/${target}/`))) apply()
+  else ensureLocaleMessages(target).then(apply, () => {})
   return target
 }
 
