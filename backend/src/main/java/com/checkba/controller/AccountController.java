@@ -316,7 +316,7 @@ public class AccountController {
     public Map<String, Object> disconnect(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireUser(sessionId);
-        Map<String, Object> status = accountService.disconnect();
+        Map<String, Object> status = accountService.signOut();
         Map<String, Object> data = new LinkedHashMap<>(status);
         String fallback = accountSwitchCleanup.afterDisconnect();
         if (fallback != null) {

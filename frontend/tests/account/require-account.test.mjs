@@ -167,6 +167,17 @@ test('接线：退出登录只断开账户，不 reLaunch、不解除授权', ()
   assert.match(req, /awd:entitlements-changed/)
 })
 
+test('接线：官网没吊销本机 Key 时，退出后提示去官网移除设备（dev-board#2159）', () => {
+  const src = read('utils/signOut.js')
+  const branch = src.slice(src.indexOf('keyRevoked === false'))
+  assert.ok(src.includes('result.keyRevoked === false'), '只在后端明确说没吊销时提示')
+  assert.match(branch, /showModal\(\{[\s\S]*shell\.signOutDeviceLeftTitle[\s\S]*shell\.signOutDeviceLeftContent/)
+  for (const loc of fs.readdirSync(path.join(SRC, 'locales')).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    const shell = read(`locales/${loc}/shell.js`)
+    assert.ok(/signOutDeviceLeftTitle/.test(shell) && /signOutDeviceLeftContent/.test(shell), `${loc} 缺退出提示文案`)
+  }
+})
+
 test('接线：七个触发点都走 requireAccount', () => {
   const need = {
     'components/ChatInterface.vue': "reason: 'ai'",

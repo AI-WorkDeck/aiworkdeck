@@ -115,6 +115,8 @@ public class AccountService {
                             "Invalid account key format; it must start with awdk_ (generate one on the website account page under \"Desktop Connection\")"));
         }
         Map<String, Object> me = getJson("/api/account/me", key);
+        // 换号 / 重新登录拿到新 Key：旧 Key 不再有人用，让官网吊销它（dev-board#2159）
+        ConnectionSnapshot replaced = connectionSnapshot();
 
         State state = new State();
         state.key = key;
@@ -125,6 +127,7 @@ public class AccountService {
         state.lastSyncAt = state.connectedAt;
         state.site = siteProfileService.currentSite();
         saveState(state);
+        if (replaced.key() != null && !replaced.key().equals(key)) revokeOnSite(replaced);
         // 在这个站点上登录成功 = 选了这个站点（dev-board#1899）；所有登录方式都经过这里
         siteProfileService.recordCurrentIfUnchosen("user");
         connectionVersion++;
@@ -139,6 +142,37 @@ public class AccountService {
         }
         log.info("已连接 AI WorkDeck 账户: {}", state.username);
         return status();
+    }
+
+    /**
+     * 用户主动断开 / 退出登录（dev-board#2159）：先让官网吊销本机这把 awdk_，再删本地凭据。
+     * 用户断开一台丢失的电脑时，期望这把 Key 立刻失效，而不只是本机忘掉它。
+     * 官网连不上或尚无该接口时照样断开本地；结果里 {@code keyRevoked=false}，前端据此提示去官网移除设备。
+     * 网络请求不持有本对象的锁。
+     */
+    public Map<String, Object> signOut() {
+        ConnectionSnapshot connection = connectionSnapshot();
+        boolean revoked = revokeOnSite(connection);
+        Map<String, Object> result = new HashMap<>(disconnect());
+        result.put("keyRevoked", revoked);
+        return result;
+    }
+
+    /**
+     * 让官网吊销快照里那把 Key（快照带着它所属站点的地址，换站点后也打回原站点）。
+     * 200 = 已吊销；401 = 这把 Key 在官网已经无效。两者都算「已失效」。
+     */
+    public boolean revokeOnSite(ConnectionSnapshot connection) {
+        if (connection == null || connection.key() == null) return true;
+        try {
+            AccountTransport.Reply reply = transport.send("POST",
+                    connection.baseUrl() + "/api/account/keys/self/revoke", connection.key(), "{}");
+            if (reply.status() == 200 || reply.status() == 401) return true;
+            log.warn("断开连接：官网未吊销本机 Key（HTTP {}），仅删除本地凭据", reply.status());
+        } catch (RuntimeException e) {
+            log.warn("断开连接：吊销本机 Key 失败（{}），仅删除本地凭据", e.toString());
+        }
+        return false;
     }
 
     /** 断开账户连接：删除本地凭据。调用方负责一并清掉权益缓存与平台 AI Key 缓存。 */

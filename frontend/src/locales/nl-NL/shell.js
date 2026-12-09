@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "Afgemeld op deze computer",
+  "signOutDeviceLeftContent": "De AI WorkDeck-website was niet bereikbaar, dus deze computer staat mogelijk nog onder ‘Verbonden apparaten’ op uw accountpagina. Gebruikt u hem niet meer, verwijder hem daar dan.",
   "updatePreparing": "Update wordt gecontroleerd en voorbereid…",
   "updatePreparingMount": "Update voorbereiden: installatiepakket koppelen (duurt meestal enkele minuten)…",
   "updatePreparingPackage": "Update voorbereiden: bestanden verpakken (duurt meestal enkele minuten)…",

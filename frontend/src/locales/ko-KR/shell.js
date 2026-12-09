@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "이 컴퓨터에서 로그아웃했습니다",
+  "signOutDeviceLeftContent": "AI WorkDeck 웹사이트에 연결할 수 없어 이 컴퓨터가 웹사이트 계정 페이지의 «연결된 기기»에 아직 표시될 수 있습니다. 더 이상 사용하지 않는다면 그곳에서 제거하세요.",
   "updatePreparing": "업데이트 확인 및 준비 중…",
   "updatePreparingMount": "업데이트 준비 중: 설치 파일 마운트 중(보통 몇 분 걸립니다)…",
   "updatePreparingPackage": "업데이트 준비 중: 파일 패키징 중(보통 몇 분 걸립니다)…",

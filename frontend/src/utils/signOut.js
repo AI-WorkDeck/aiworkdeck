@@ -80,6 +80,15 @@ export async function signOut() {
     connected: false,
     aiProviderFallback: (result && result.aiProviderFallback) || '',
   })
-  uni.showToast({ title: t('account.loginDialog.signedOutToast'), icon: 'none' })
+  if (result && result.keyRevoked === false) {
+    // 官网没吊销掉本机 Key（离线等，dev-board#2159）：本机已退出，但要告诉用户去官网移除这台设备
+    uni.showModal({
+      title: t('shell.signOutDeviceLeftTitle'),
+      content: t('shell.signOutDeviceLeftContent'),
+      showCancel: false,
+    })
+  } else {
+    uni.showToast({ title: t('account.loginDialog.signedOutToast'), icon: 'none' })
+  }
   return true
 }
