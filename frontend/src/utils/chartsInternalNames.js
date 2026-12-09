@@ -7,7 +7,9 @@
 
 const WORKING_FILE = /\b(?:verdicts|parts|skeleton|items|scope|scope_sids|trace|state|capacity)\.(?:json|txt)\b/g
 const CHECK_CODE = /\bcheck_[a-z][a-z0-9_]*\b/g
-const FILE_ID = /\s*[（(]?\s*\b(?:file_?id|fileId)\s*[=:：]\s*\d+\s*[)）]?/gi
+const FILE_ID = /\s*[（(]?\s*\b(?:file|folder)_?id\s*[=:：]\s*\d+\s*[)）]?/gi
+// B5-2132: '(folder 152)' in the delivery note
+const FOLDER_REF = /\s*[（(]\s*(?:folder|文件夹|資料夾)\s*#?\d+\s*[)）]/gi
 
 /**
  * @param {string} text
@@ -19,4 +21,5 @@ export function humanizeChartsInternals(text, labels) {
     .replace(WORKING_FILE, labels.workingFile)
     .replace(CHECK_CODE, labels.check)
     .replace(FILE_ID, '')
+    .replace(FOLDER_REF, '')
 }

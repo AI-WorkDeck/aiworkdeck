@@ -294,7 +294,8 @@ export default {
     latestReply() {
       const messages = this.generation.messages || []
       const latest = messages[messages.length - 1]
-      return latest?.role === 'ASSISTANT' ? latest.content : ''
+      // B5-2132: the delivery note after the last tool call; the narration stays in the conversation below
+      return latest?.role === 'ASSISTANT' ? latest.reply || latest.content : ''
     },
     canSendFollowUp() {
       return this.generation.phase === 'completed' && !this.starting && !this.generationLoading

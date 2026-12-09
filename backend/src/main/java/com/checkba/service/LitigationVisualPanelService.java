@@ -386,7 +386,10 @@ public class LitigationVisualPanelService {
     static final String PLAIN_WORDS =
             "\n\n你在工具调用之间写的每一句话我都会在图表对话里看到：用律师听得懂的话说进展"
                     + "（例如「材料已读完，正在逐句判断哪些是已发生的事实」），"
-                    + "不要写工具名、阶段名、中间文件名（如 verdicts.json、scope.txt）、校验名（check_ 开头）或文件 ID。";
+                    + "不要写工具名、阶段名、中间文件名（如 verdicts.json、scope.txt）、校验名（check_ 开头）或文件/文件夹 ID。"
+                    // B5-2132：交付说明里出现「The user left the accent choice to me」「the pipeline requires me」「21-character limit」
+                    + "直接对律师说话（称「您」，不说「用户」）；不讲工具、管线或渲染器怎么工作、有什么要求或字数限制，"
+                    + "只说这对图意味着什么（例如「最后一条太长，删掉了『被告仍未付款』几个字」）；出错重试一句带过。";
 
     /** 时间轴大师那条管线的同款判据：中途的勾选清单同样是合法的停下点。 */
     private static final String COMPLETION_CRITERION_TIMELINE =

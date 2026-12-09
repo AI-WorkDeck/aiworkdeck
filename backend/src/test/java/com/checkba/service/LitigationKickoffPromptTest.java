@@ -87,7 +87,9 @@ class LitigationKickoffPromptTest {
         for (String hint : new String[]{"事实经过时间轴", "股权控制结构树"}) {
             String p = SVC.buildKickoffPrompt("本项目全部材料", hint).trim();
             assertTrue(p.contains(LitigationVisualPanelService.PLAIN_WORDS.trim()), hint);
-            assertTrue(p.contains("verdicts.json") && p.contains("check_") && p.contains("文件 ID"), hint);
+            assertTrue(p.contains("verdicts.json") && p.contains("check_") && p.contains("文件夹 ID"), hint);
+            // B5-2132：交付说明对律师说话，不讲管线要求和字数限制
+            assertTrue(p.contains("不说「用户」") && p.contains("字数限制"), hint);
             assertFalse(lastParagraph(p).contains("律师听得懂"), "the completion criterion keeps the last place: " + hint);
         }
     }
