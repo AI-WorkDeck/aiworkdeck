@@ -312,7 +312,7 @@
             </view>
             <view class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvId') }}</text><text class="mdp-v mono">{{ spec.id }}</text></view>
             <view v-if="display.version" class="mdp-kv-row"><text class="mdp-k">{{ installedInfo ? $t('market.installedVersion') : $t('market.kvVersion') }}</text><text class="mdp-v">v{{ display.version }}</text></view>
-            <view v-if="installedInfo && marketInfo && marketInfo.version && !marketInfo.bundled && !isBuiltinRedaction" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.latestVersion') }}</text><text class="mdp-v">v{{ marketInfo.version }}</text></view>
+            <view v-if="installedInfo && marketInfo && marketInfo.version && !marketInfo.bundled && !isBuiltinRedaction" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.latestVersion') }}</text><text class="mdp-v">{{ latestVersionText }}</text></view>
             <view v-if="display.author" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvAuthor') }}</text><text class="mdp-v">{{ display.author }}</text></view>
             <view v-if="display.license" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvLicense') }}</text><text class="mdp-v">{{ display.license }}</text></view>
             <view v-if="display.updatedAt" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvUpdatedAt') }}</text><text class="mdp-v">{{ display.updatedAt }}</text></view>
@@ -346,7 +346,7 @@ import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPlugin
 import { buildVoiceGroupSkill } from '@/config/leftSidebarPlugins.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { formatPrice, isPaid, paidState, priceCentsOf, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '@/utils/marketUpdates.js'
 import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApproval.js'
 import PluginConnectionSettings from '@/components/PluginConnectionSettings.vue'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -532,6 +532,11 @@ export default {
       const m = this.marketInfo
       if (this.spec.kind !== 'plugin' || !m || !m.requiresHostVersion) return false
       return !this.installedInfo || m.version !== this.installedInfo.version
+    },
+    // dev-board#2170: a registry entry older than (or equal to) the installed version is not "latest"; same comparison as the badges and Update all
+    latestVersionText() {
+      const latest = this.marketInfo && this.marketInfo.version
+      return isNewerVersion(latest, this.installedInfo && this.installedInfo.version) ? 'v' + latest : this.$t('market.upToDate')
     },
     pluginUpdateAvailable() {
       return this.spec.kind === 'plugin' && isPluginUpdateAvailable(this.marketInfo, this.installedInfo)
