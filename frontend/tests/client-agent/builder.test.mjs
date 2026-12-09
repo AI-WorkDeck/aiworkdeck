@@ -109,6 +109,9 @@ test('intl site hides the builder entry until case.workdeck.ai exists (#1991)', 
   const overview = source('pages/project-overview/project-overview.vue')
   assert.match(overview, /v-if="hasNamedProject && !isClientView && clientAgentAvailable"[^>]*@click\.stop="openClientAgentTab"/)
   assert.match(overview, /this\.licenseSite = \(status && status\.site\) \|\| ''/)
+  // The template flag must be a real computed on the workbench (an undefined name hides the entry on every site).
+  assert.match(overview, /computed: \{\n    clientAgentAvailable\(\) \{\n      return clientAgentBuilderAvailable\(this\.licenseSite\)/)
+  assert.match(overview, /import \{ clientAgentTabMethods, clientAgentBuilderAvailable \} from '\.\/clientAgentTab\.js'/)
 })
 
 test('no AI access on the case library: the publisher reconnects from the notice, not by signing in again (dev-board#2001)', async () => {

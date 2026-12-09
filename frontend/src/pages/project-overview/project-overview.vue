@@ -3391,6 +3391,9 @@ export default {
     }
   },
   computed: {
+    clientAgentAvailable() {
+      return clientAgentBuilderAvailable(this.licenseSite)
+    },
     // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
     recordingToggleLabel() {
       return this.$t(this.isRecording ? 'workbench.pauseActivityLog' : 'workbench.resumeActivityLog')
