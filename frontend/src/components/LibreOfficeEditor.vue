@@ -131,7 +131,7 @@
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
-      <text>{{ engineNotice }}</text>
+      <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
     <view v-if="inputError" class="libre-input-error" role="alert">
@@ -174,6 +174,14 @@
           @drop.prevent="onEvidenceDrop"
         >
           <text class="libre-evidence-hint">{{ $t('workbench.evidence.dropHint') }}</text>
+        </view>
+        <!-- 硬上限换引擎（dev-board#2174）：盖住画布接住键盘，打的字先显示在这里，换好后放回文档 -->
+        <view v-if="memoryRenewing" class="libre-memory-renew" role="status" @tap="focusRenewInput">
+          <view class="libre-memory-renew-card">
+            <text class="libre-memory-renew-title">{{ $t('editor.engineOptimizing') }}</text>
+            <textarea ref="renewInput" v-model="renewTyped" class="libre-memory-renew-input" :maxlength="-1"
+                      :placeholder="$t('editor.engineOptimizingHint')" />
+          </view>
         </view>
         <view class="libre-float">
           <view v-if="displayStatus && !loadingOverlayVisible" class="libre-pill" :class="{ error: isError }">
@@ -319,6 +327,18 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // AI 命令在飞（修订风暴）时仍按旧的 60s 上限：每 10s 硬塞一次全文导出会把风暴中的
 // 滚动重新冻住（见 autoSave 注释）；用户自己打字停顿时才用 10s。
 const FORCE_SAVE_DIRTY_AGE_BUSY_MS = 60000
+// 引擎堆硬上限（dev-board#2174）：一直在打字或撤销时 8 秒安静门永远不开，堆会一路涨到 1 GB 中止、
+// 丢掉上次保存之后的输入。越过 recycleAt 后改为每 3 秒量一次；到 hardAt 不再等安静：先把键盘从引擎
+// 挪到宿主（字先记在宿主）→ 确认保存成功 → 换引擎 → 把记下的字放回原处。
+const ENGINE_HEAP_HARD_AT = 0.85
+const ENGINE_HEAP_WATCH_MS = 3000
+// 保存失败等原因放弃这一次时，30 秒内不再挡键盘重试（免得每 3 秒挡一下）。
+const ENGINE_CEILING_RETRY_MS = 30000
+async function waitFor(cond, timeoutMs) {
+  const until = Date.now() + timeoutMs
+  while (!cond() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+  return cond()
+}
 
 export default {
   name: 'LibreOfficeEditor',
@@ -374,6 +394,9 @@ export default {
       inlineReviewState: null,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
+      memoryRenewing: false,
+      renewTyped: '',
       // 有据续写（dev-board#748）：面板长在客体页里，宿主只持有它上报的两个位——
       // 这份文档有没有这项能力（非 Writer / 只读 / 未就绪时为假）、面板此刻开着没有。
       // 不在本地乐观翻：客体里的「关闭」与 Esc 也走同一条回报，两边才不会漂。
@@ -708,6 +731,8 @@ export default {
     clearTimeout(this._provRetryTimer)
     clearTimeout(this._renewTimer)
     clearTimeout(this._heapTimer)
+    clearTimeout(this._heapWatchTimer)
+    clearTimeout(this._ceilingGuardTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -1746,36 +1771,124 @@ export default {
     // 引擎堆固定 1 GB，LibreOffice 原生侧有收不回的小泄漏（长文档逐段读约 0.9 KB/段、每次装载约
     // 22 MB），只有换一台新引擎才收得回。保存成功后量一下堆的高水位（不分配内存的扫描），过阈值就在
     // 安静、已全部保存、不在输入法组字中的时刻换新引擎、重装刚保存的内容、恢复阅读位置。
-    // 阈值与量的间隔可以不发版调整：localStorage「awd.engineHeap」= {"recycleAt":0.7,"checkEveryMs":60000}。
+    // 阈值与量的间隔可以不发版调整：localStorage「awd.engineHeap」= {"recycleAt":0.7,"checkEveryMs":60000,"hardAt":0.85}。
     engineHeapPolicy() {
       let o = null
       try { o = JSON.parse(globalThis.localStorage?.getItem('awd.engineHeap') || 'null') } catch (e) { o = null }
-      const at = Number(o && o.recycleAt), every = Number(o && o.checkEveryMs)
-      return { recycleAt: at > 0 && at <= 1 ? at : 0.7, checkEveryMs: Number.isFinite(every) && every >= 0 ? every : 60000 }
+      const at = Number(o && o.recycleAt), every = Number(o && o.checkEveryMs), hard = Number(o && o.hardAt)
+      return { recycleAt: at > 0 && at <= 1 ? at : 0.7, checkEveryMs: Number.isFinite(every) && every >= 0 ? every : 60000,
+        hardAt: hard > 0 && hard <= 1 ? hard : ENGINE_HEAP_HARD_AT }
     },
-    // 保存流程之外再量：留出 2 s，期间又改了或又在存就不量（量只在干净、空闲时有意义）。
+    // 保存流程之外再量：留出 2 s，期间又在存就不量。高水位只增不减，有未保存的改动时照样量——
+    // 一直在打字的人文档几乎总是脏的，只在干净时量就等于永远不量（dev-board#2174）。
     scheduleEngineHeapCheck() {
       clearTimeout(this._heapTimer)
       this._heapTimer = setTimeout(() => {
         this._heapTimer = null
-        if (!this.dirty && !this.saving && !this._backendHealthDisposed) this.checkEngineHeap()
+        if (!this.saving && !this._backendHealthDisposed) this.checkEngineHeap()
       }, 2000)
     },
     async checkEngineHeap() {
       const policy = this.engineHeapPolicy()
       const executor = this.executor
-      if (!executor || !this.file || this._engineRenewDue || Date.now() - (this._heapCheckedAt || 0) < policy.checkEveryMs) return
+      if (!executor || !this.file || this.memoryRenewing) return
+      // 换新已到期（过了 recycleAt）就不再节流：由 watchEngineHeap 每 3 秒量一次盯着硬上限
+      if (!this._engineRenewDue && Date.now() - (this._heapCheckedAt || 0) < policy.checkEveryMs) return
       this._heapCheckedAt = Date.now()
       let r = null
       try { r = await executor.executeCommand('get_engine_heap', {}, { background: true }) } catch (e) { return }
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
-      if (r.usedBytes / r.limitBytes < policy.recycleAt) return
+      const ratio = r.usedBytes / r.limitBytes
+      if (ratio < policy.recycleAt) return
+      if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }
+      if (this._engineRenewDue) return
       this._engineRenewDue = true
+      this.watchEngineHeap()
       this.tryRenewEngine()
     },
+    // 换新到期但还等不到安静时刻：每 3 秒量一次，到硬上限就走 renewAtCeiling。
+    watchEngineHeap() {
+      clearTimeout(this._heapWatchTimer)
+      this._heapWatchTimer = setTimeout(async () => {
+        this._heapWatchTimer = null
+        if (!this._engineRenewDue || this._backendHealthDisposed) return
+        if (!this.saving && !this._imeComposing) await this.checkEngineHeap()
+        if (this._engineRenewDue && !this._backendHealthDisposed) this.watchEngineHeap()
+      }, ENGINE_HEAP_WATCH_MS)
+    },
+    // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
+    // 1) 键盘从引擎挪到宿主输入框（组字中先等它上屏）；2) 已发进引擎的按键跑完、AI 命令结束；
+    // 3) 保存并确认成功（失败就不换，把记下的字还给当前引擎，30 秒后再试）；4) 换引擎；
+    // 5) afterEngineRenewed 恢复光标后把记下的字放回去（finishCeilingRenew）。
+    async renewAtCeiling() {
+      if (this.memoryRenewing || !this.ready || this.docLoadFailed || this._reloading || this._pendingReload ||
+        this._saveDiscarded || this._checkpointInvalidated || this._backendHealthDisposed) return
+      const executor = this.executor
+      this.memoryRenewing = true
+      this.renewTyped = ''
+      this.appendLog('engine renew: heap over hard ceiling → input held in the host, save, then fresh engine')
+      await waitFor(() => !this._imeComposing, 3000)
+      this.focusRenewInput()
+      // 换不成也不能把键盘永远扣着：2 分钟后无论如何交还，记下的字放进提示里
+      clearTimeout(this._ceilingGuardTimer)
+      this._ceilingGuardTimer = setTimeout(() => { if (this.memoryRenewing) this.finishCeilingRenew(false) }, 120000)
+      let saved = false
+      for (let i = 0; i < 3 && !saved && executor === this.executor; i++) {
+        await waitFor(() => !this._cmdBusy || executor !== this.executor, 20000)
+        // office 线程串行：探针回来 = 之前发进引擎的按键都执行完了；再留 200 ms 让 modified 回到宿主
+        try { await executor.executeCommand('get_doc_kind', {}, { background: true }) } catch (e) { /* 下面按保存结果判断 */ }
+        await new Promise((r) => setTimeout(r, 200))
+        if (executor !== this.executor || this._cmdBusy) continue
+        saved = (await this.flushSave()) === true && !this.dirty && !this._cmdBusy
+      }
+      if (!saved || executor !== this.executor || !this.ready) {
+        this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
+        this.appendLog('engine renew at ceiling: save not confirmed, engine kept; retry in 30 s')
+        if (executor === this.executor && this.ready) await this.finishCeilingRenew(this.docKind === 'writer')
+        return
+      }
+      let position = null
+      try { position = await executor.executeCommand('get_view_position', {}, { background: true }) } catch (e) { position = null }
+      clearTimeout(this._renewTimer)
+      this._renewTimer = null
+      this._engineRenewDue = false
+      this._engineRenewal = { kind: 'renew', ceiling: true, position: position && position.success ? position : null }
+      this._bytesPromise = null
+      this.dlLoaded = 0
+      this.dlTotal = 0
+      this._loadSelfHealed = false
+      await this.remountEditor()
+    },
+    focusRenewInput() {
+      try { if (this.webviewEl && this.webviewEl.blur) this.webviewEl.blur() } catch (e) { /* ignore */ }
+      this.$nextTick(() => {
+        const ref = this.$refs.renewInput
+        const el = ref && (ref.$el || ref)
+        const ta = el && (el.tagName === 'TEXTAREA' ? el : el.querySelector && el.querySelector('textarea'))
+        if (ta) ta.focus()
+      })
+    },
+    // 把换引擎期间记下的字放回文档：Writer 且光标已恢复 → 插在光标处；否则放进提示，用户自己复制。
+    // 放回去的过程中用户可能还在打：循环取到空为止，再同步交还键盘（中间没有可插进来的按键事件）。
+    async finishCeilingRenew(insertable) {
+      clearTimeout(this._ceilingGuardTimer)
+      let notInserted = ''
+      while (this.renewTyped) {
+        const text = this.renewTyped
+        this.renewTyped = ''
+        let r = null
+        if (insertable && !notInserted && this.executor) {
+          try { r = await this.executor.executeCommand('insert_at_cursor', { text }) } catch (e) { r = null }
+        }
+        if (!(r && r.success)) notInserted += text
+      }
+      this.memoryRenewing = false
+      this.focusEditor()
+      if (notInserted) this.engineNotice = [this.engineNotice, this.$t('editor.engineTypedNotInserted', { text: notInserted })].filter(Boolean).join(' ')
+    },
     engineRenewBlocked() {
-      return !this.ready || !this.executor || !this.file || this.docLoadFailed || this.dirty || this.saving ||
+      return !this.ready || !this.executor || !this.file || this.docLoadFailed || this.dirty || this.saving || this.memoryRenewing ||
         this._imeComposing || this._cmdBusy > 0 || this._reloading || this._pendingReload || this._saveDiscarded ||
         this._checkpointInvalidated || this.statusKey !== 'ready' ||
         Date.now() - Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) < 8000
@@ -1807,11 +1920,14 @@ export default {
       this._engineRenewal = null
       this.appendLog('engine renewed (' + renewal.kind + ')')
       if (renewal.kind === 'renew') {
+        let restored = false
         if (renewal.position) {
           let r = null
           try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
           this.appendLog('  view position restored: ' + JSON.stringify(r))
+          restored = !!(r && r.success)
         }
+        if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
         return
       }
@@ -1821,6 +1937,8 @@ export default {
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+      // 硬上限换引擎途中引擎没了：记下的字接在提示后面，不丢
+      if (this.memoryRenewing) await this.finishCeilingRenew(false)
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -3448,6 +3566,10 @@ export default {
 
 <style scoped>
 .libre-input-error { display: flex; align-items: center; gap: 12px; padding: 6px 12px; color: var(--awd-danger); background: var(--awd-surface); font-size: 13px; }
+.libre-memory-renew { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--awd-surface) 70%, transparent); }
+.libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
+.libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
+.libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
 /* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */
