@@ -62,9 +62,9 @@ try {
       check(c.file + ': 幻灯片 16:9（338.67×190.5 mm）', near(pg.width, 338.67, 0.5) && near(pg.height, 190.5, 0.5), JSON.stringify(pg))
       const slide = await ok('slide_get_page', { slideNumber: 1 })
       const kinds = (slide.shapes || []).map((s) => s.kind)
-      // 引擎把副标题装成 presentation.SubtitleShape；worker 的 shapeKind 只认 *TextShape 服务名，
-      // 所以这里报 'text'。版式 0 = 标题版式（AUTOLAYOUT_TITLE），恰好两个占位：标题 + 副标题。
-      check(c.file + ': 首页是标题版式，有标题与副标题占位', slide.layout === 0 && kinds.length === 2 && kinds.includes('title'),
+      // 版式 0 = 标题版式（AUTOLAYOUT_TITLE），恰好两个占位：标题 + 副标题。副标题的类型是
+      // presentation.SubtitleShape，报 'placeholder'，不是普通文本框（dev-board#2150）。
+      check(c.file + ': 首页是标题版式，有标题与副标题占位', slide.layout === 0 && kinds.length === 2 && kinds.includes('title') && kinds.includes('placeholder'),
         JSON.stringify({ layout: slide.layout, layoutName: slide.layoutName, kinds }))
       const wPt = slide.width, hPt = slide.height
       const inside = (slide.shapes || []).every((s) => s.left != null && s.top != null &&
@@ -72,6 +72,20 @@ try {
       check(c.file + ': 占位都在页面内', inside, JSON.stringify((slide.shapes || []).map((s) => [s.kind, s.left, s.top, s.width, s.height])))
       check(c.file + ': 占位内容为空', (slide.shapes || []).every((s) => !s.text), JSON.stringify((slide.shapes || []).map((s) => s.text)))
       await ok('slide_set_shape_text', { slideNumber: 1, shapeName: slide.shapes.find((s) => s.kind === 'title').name, text: '案件概况' })
+      // dev-board#2150：标题+内容版式的正文占位（presentation.OutlinerShape）报 'placeholder'；按 shapeName
+      // 改正文只改到正文，标题不动（AI 改幻灯片的定位不受分类影响）
+      const added = await ok('slide_add_page', { layout: 1 })
+      const body = (added.shapes || []).find((s) => s.kind === 'placeholder')
+      check(c.file + ': 新增标题+内容页，正文占位报 placeholder', !!body && added.shapes.some((s) => s.kind === 'title') &&
+        !added.shapes.some((s) => s.kind === 'text'), JSON.stringify(added.shapes))
+      if (body) {
+        await ok('slide_set_shape_text', { slideNumber: added.slideNumber, shapeName: body.shapeName, text: '争议焦点' })
+        const p2 = await ok('slide_get_page', { slideNumber: added.slideNumber })
+        check(c.file + ': 按 shapeName 写正文，落在正文占位、标题不变',
+          (p2.shapes || []).some((s) => s.kind === 'placeholder' && s.text === '争议焦点') &&
+          (p2.shapes || []).some((s) => s.kind === 'title' && !s.text), JSON.stringify((p2.shapes || []).map((s) => [s.kind, s.text])))
+      }
+      await ok('slide_delete_page', { slideNumber: added.slideNumber })
       const out = await bytesOf('export_document', { name: c.file })
       await ok('load_document', { name: c.file, bytes: out, authorName: '测试用户' })
       const pg2 = await pageOf()
