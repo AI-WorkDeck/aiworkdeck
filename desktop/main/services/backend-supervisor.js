@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const { probeExternalBackendHealth } = require('./backend-service')
+const { isPortOpen } = require('./service-manager')
 
 // 只监督本壳创建的子进程；外部开发后端只检测，不接管、不杀进程。
 class BackendSupervisor {
@@ -116,7 +117,14 @@ class BackendSupervisor {
       }
       if (this.now() < this.graceUntil) return
       this.failures++
-      if (!owned) { this.publish('failed', 'external-backend'); return }
+      if (!owned) {
+        // An adopted backend that has gone away (e.g. an orphan that stopped itself right after this shell adopted
+        // it, dev-board#2112) leaves the port free: start our own. One that still listens may hold the database.
+        const gone = !(await isPortOpen(this.services.ports.backend))
+        if (this.stopped || this.suspended || generation !== this.generation || !current()) return
+        if (gone) { await this.recover(false, true); return }
+        this.publish('failed', 'external-backend'); return
+      }
       if (this.attempts >= this.options.retryDelays.length) { this.publish('failed', 'retry-limit'); return }
       this.publish('degraded', pendingStartup ? 'full-startup-failed' : 'health-check-failed')
       if (this.failures < this.options.failureThreshold) return
@@ -133,16 +141,17 @@ class BackendSupervisor {
     await this.options.onStartupFailure?.(launch, reason)
   }
 
-  recover(manual = true) {
+  // externalGone: the adopted external backend no longer listens; start (adopt-or-spawn) instead of restart.
+  recover(manual = true, externalGone = false) {
     if (this.recovering) return this.recovering
     if (this.stopped || this.suspended) return Promise.resolve({ ok: false, error: 'backend supervision paused' })
     // 故障的复用后端可能仍握着用户数据库，禁止另起 JVM 或按端口杀它。
-    if (!this.services.isOwned('backend')) return Promise.resolve({ ok: false, error: 'external backend is not owned by this application' })
+    if (!externalGone && !this.services.isOwned('backend')) return Promise.resolve({ ok: false, error: 'external backend is not owned by this application' })
     this.generation++
     if (manual) this.attempts = 0
     this.attempts++
-    this.publish('restarting', manual ? 'manual' : 'automatic')
-    this.recovering = this.services.restart('backend').then(async (result) => {
+    this.publish('restarting', externalGone ? 'external-backend-gone' : manual ? 'manual' : 'automatic')
+    this.recovering = (externalGone ? this.services.start('backend') : this.services.restart('backend')).then(async (result) => {
       if (this.stopped || this.suspended) return result
       this.failures = 0
       this.nextAttemptAt = null

@@ -613,3 +613,32 @@ test('startup harness executes the same failure and recovery behavior from CRLF 
     assert.equal(h.handlers.get('checkba:backend-health')().state, owned ? 'healthy' : 'failed')
   }
 })
+
+// dev-board#2112: an orphaned backend exits as soon as its shell is gone (#2162), but a new shell can adopt it in the
+// milliseconds before it exits. When the adopted backend has vanished (nothing listens on its port), the supervisor
+// starts its own instead of staying in failed/external-backend. A backend that still answers is never taken over.
+test('adopted external backend that went away: start our own; one still listening is never taken over', async (t) => {
+  const closed = http.createServer()
+  await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve))
+  const gonePort = closed.address().port
+  await new Promise((resolve) => closed.close(resolve))
+  let owned = false, starts = 0, restarts = 0
+  const h = harness({ ports: { backend: gonePort }, isOwned: () => owned,
+    start: async () => { starts++; owned = true; return { ok: true, fullReady: true } },
+    restart: async () => { restarts++; return { ok: true } } })
+  await h.supervisor.check()
+  assert.equal(starts, 1, 'started its own backend')
+  assert.equal(restarts, 0, 'never stops or restarts what it does not own')
+  assert.equal(h.supervisor.getHealth().state, 'healthy')
+  assert.equal(h.supervisor.getHealth().owned, true)
+
+  const live = http.createServer((req, res) => { res.statusCode = 503; res.end(JSON.stringify({ status: 'DOWN' })) })
+  await new Promise((resolve) => live.listen(0, '127.0.0.1', resolve))
+  t.after(() => { live.closeAllConnections(); live.close() })
+  let liveStarts = 0
+  const held = harness({ ports: { backend: live.address().port }, isOwned: () => false,
+    start: async () => { liveStarts++; return { ok: true } } })
+  await held.supervisor.check()
+  assert.equal(held.supervisor.getHealth().reason, 'external-backend')
+  assert.equal(liveStarts, 0, 'a backend that still answers may hold the database: never start a second JVM')
+})
