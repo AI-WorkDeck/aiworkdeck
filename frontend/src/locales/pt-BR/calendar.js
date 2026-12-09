@@ -32,7 +32,7 @@ export default {
   "save": "Salvar",
   "cancel": "Cancelar",
   "delete": "Excluir",
-  "deleteConfirmTitle": "Excluir evento",
+  "deleteConfirmTitle": "Excluir Tarefa",
   "deleteConfirmContent": "Excluir \"{title}\"?",
   "requiredTitle": "Insira um título",
   "requiredDate": "Selecione uma data",

@@ -32,7 +32,7 @@ export default {
   "save": "บันทึก",
   "cancel": "ยกเลิก",
   "delete": "ลบ",
-  "deleteConfirmTitle": "ลบกำหนดการ",
+  "deleteConfirmTitle": "ลบงาน",
   "deleteConfirmContent": "ลบ \"{title}\" หรือไม่?",
   "requiredTitle": "กรุณาระบุชื่อรายการ",
   "requiredDate": "กรุณาเลือกวันที่",

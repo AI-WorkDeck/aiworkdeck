@@ -32,7 +32,7 @@ export default {
   "save": "Сохранить",
   "cancel": "Отмена",
   "delete": "Удалить",
-  "deleteConfirmTitle": "Удалить событие",
+  "deleteConfirmTitle": "Удалить задачу",
   "deleteConfirmContent": "Удалить «{title}»?",
   "requiredTitle": "Укажите название",
   "requiredDate": "Выберите дату",
