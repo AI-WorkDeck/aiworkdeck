@@ -2,28 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { cursorRectToPixels, nativeCursorRectToPixels } from './zetaOfficeImeOverlay.js'
 import { isFresh, visibleFindings } from '../utils/inlineReviewGrouping.js'
+import editorZh from '../locales/zh-CN/editor.js'
+import editorEn from '../locales/en-US/editor.js'
 
 // 贴边把手：宽度够点中（16px，hover 再宽 4px），高度与浮球同量级。右侧留出引擎
 // 自画的纵向滚动条那一条，把手不压滚动条。
 const DOCK_WIDTH = 16, DOCK_HEIGHT = 48, SCROLLBAR_GUTTER = 18
 
-const LABELS = {
-  zh: {
-    title: 'AI 审校', icon: '审', checking: '正在检查', stale: '正文已变化，等待重新检查', error: '检查暂不可用',
-    open: '打开 AI 审校清单', count: n => `${n} 条提示`,
-    menu: 'AI 审校设置', aiOn: '关闭 AI 审校', aiOff: '开启 AI 审校', runNow: '立即 AI 审校', collapse: '收起到边缘', expand: '展开 AI 审校浮球',
-    autocompleteOn: '自动补全已开启', autocompleteOff: '自动补全已关闭', autocompleteDisable: '关闭自动补全', autocompleteEnable: '开启自动补全', preferenceFailed: '设置未能保存，仍保持原状态，请重试。', autocompleteHint: 'AI 根据上下文建议，会使用 AI 额度；关闭后仍可手动补全。',
-    aiBusy: 'AI 审校中', aiOffState: 'AI 审校已关闭（规则检查照常）',
-    blocked: { DEEP_QUOTA: 'AI 审校已暂停：账户额度不足', DEEP_RATE_LIMITED: 'AI 审校已暂停：模型服务限流', DEEP_MODEL_UNAVAILABLE: 'AI 审校已暂停：当前辅助模型不可用', DEEP_REGION: 'AI 审校已暂停：服务商按地域拒绝', DEEP_SIGNED_OUT: 'AI 审校已暂停：尚未登录' },
-  },
-  en: {
-    title: 'AI review', icon: 'Review', checking: 'Checking…', stale: 'Text changed. Waiting for a fresh check.', error: 'Checks are unavailable',
-    open: 'Open the AI review list', count: n => `${n} suggestions`,
-    menu: 'AI review settings', aiOn: 'Turn AI review off', aiOff: 'Turn AI review on', runNow: 'Run AI review now', collapse: 'Collapse to edge', expand: 'Expand the AI review ball',
-    autocompleteOn: 'Autocomplete is on', autocompleteOff: 'Autocomplete is off', autocompleteDisable: 'Turn autocomplete off', autocompleteEnable: 'Turn autocomplete on', preferenceFailed: 'Could not save the setting. The previous state is unchanged; please retry.', autocompleteHint: 'AI uses context and AI credits to suggest a continuation. Manual completion remains available when off.',
-    aiBusy: 'AI review running', aiOffState: 'AI review is off (rule checks still run)',
-    blocked: { DEEP_QUOTA: 'AI review paused: the account is out of credit', DEEP_RATE_LIMITED: 'AI review paused: the model service is rate limiting', DEEP_MODEL_UNAVAILABLE: 'AI review paused: the auxiliary model is unavailable', DEEP_REGION: 'AI review paused: the provider rejected this network region', DEEP_SIGNED_OUT: 'AI review paused: not signed in' },
-  },
+// Strings live in the locale files (editor.reviewBall, dev-board#2129). `dictionary` is the app locale's
+// block, loaded by the editor page for any of the 20 languages; zh-CN / en-US are built in as the fallback.
+function reviewBallLabels(language, dictionary) {
+  const english = Boolean(language && !String(language).startsWith('zh'))
+  const base = (english ? editorEn : editorZh).reviewBall
+  const t = { ...base, ...(dictionary || {}), blocked: { ...base.blocked, ...(dictionary?.blocked || {}) } }
+  const count = t.count
+  return { ...t, count: n => String(count).replace('{n}', n) }
 }
 
 /**
@@ -43,12 +36,11 @@ const LABELS = {
  * 只露一截可点的把手（.awd-ir-dock），点一下就展开回原位。持久化沿用原来的
  * hidden 偏好（协议字段与存储键都没改，只是语义从「不挂」变成「贴边」）。
  */
-export function attachInlineReview({ canvas, input, execute, transport, language = 'zh-CN', overlayContainer, bounds }) {
+export function attachInlineReview({ canvas, input, execute, transport, language = 'zh-CN', dictionary, overlayContainer, bounds }) {
   const doc = canvas.ownerDocument, view = doc.defaultView
   const viewportBounds = () => bounds?.() || { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight, width: view.innerWidth, height: view.innerHeight }
   const queryRoot = overlayContainer || doc
-  const english = Boolean(language && !String(language).startsWith('zh'))
-  const t = LABELS[english ? 'en' : 'zh']
+  const t = reviewBallLabels(language, dictionary)
   let autocomplete = { session: '', available: false, enabled: false, error: '' }
   let state = { session: '', ai: true, hidden: false, revision: null, status: 'disabled', findings: [], deepStatus: 'idle', autoBlocked: '' }
   let generation = 0, sequence = 0, timer = 0, disposed = false, composing = false, inFlight = false, again = false

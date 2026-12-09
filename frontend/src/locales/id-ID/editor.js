@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Kelola Huruf Lokal...",
     "savedToast": "Tersimpan. Berlaku untuk dokumen yang baru dibuka"
   },
+  "reviewBall": {
+    "title": "Tinjauan AI",
+    "icon": "Tinjau",
+    "checking": "Memeriksa…",
+    "stale": "Teks berubah. Menunggu pemeriksaan baru.",
+    "error": "Pemeriksaan tidak tersedia",
+    "open": "Buka daftar tinjauan AI",
+    "count": "{n} saran",
+    "menu": "Pengaturan tinjauan AI",
+    "aiOn": "Matikan tinjauan AI",
+    "aiOff": "Aktifkan tinjauan AI",
+    "runNow": "Jalankan tinjauan AI sekarang",
+    "collapse": "Ciutkan ke tepi",
+    "expand": "Perluas bola tinjauan AI",
+    "autocompleteOn": "Lengkapi otomatis aktif",
+    "autocompleteOff": "Lengkapi otomatis nonaktif",
+    "autocompleteDisable": "Matikan lengkapi otomatis",
+    "autocompleteEnable": "Aktifkan lengkapi otomatis",
+    "preferenceFailed": "Pengaturan tidak dapat disimpan. Status sebelumnya tidak berubah; silakan coba lagi.",
+    "autocompleteHint": "AI memakai konteks dan kredit AI untuk menyarankan kelanjutan. Pelengkapan manual tetap tersedia saat dinonaktifkan.",
+    "aiBusy": "Tinjauan AI berjalan",
+    "aiOffState": "Tinjauan AI nonaktif (pemeriksaan aturan tetap berjalan)",
+    "blocked": {
+      "DEEP_QUOTA": "Tinjauan AI dijeda: kredit akun habis",
+      "DEEP_RATE_LIMITED": "Tinjauan AI dijeda: layanan model membatasi laju permintaan",
+      "DEEP_MODEL_UNAVAILABLE": "Tinjauan AI dijeda: model pendukung tidak tersedia",
+      "DEEP_REGION": "Tinjauan AI dijeda: penyedia menolak wilayah jaringan ini",
+      "DEEP_SIGNED_OUT": "Tinjauan AI dijeda: belum masuk"
+    }
+  },
   "reviewBalloons": {
     "title": "Komentar dan perubahan",
     "overview": "Daftar tinjauan",

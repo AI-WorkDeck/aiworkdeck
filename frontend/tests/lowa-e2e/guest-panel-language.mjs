@@ -37,6 +37,10 @@ try {
     const rb = await page.evaluate(() => ({ list: document.querySelector('.awd-rb-list')?.getAttribute('aria-label'),
       buttons: [...document.querySelectorAll('.awd-review-balloons button')].map(b => b.textContent) }))
     check(`${label}: review margin labels`, rb.list === dict.reviewBalloons.title && rb.buttons.includes(dict.reviewBalloons.refresh), JSON.stringify(rb))
+    // AI review ball (dev-board#2129): built at attach, hidden until a review session starts; its labels follow applang too.
+    const ball = await page.evaluate(() => ({ icon: document.querySelector('.awd-ir-ball-i')?.textContent,
+      menu: document.querySelector('.awd-ir-ball [aria-label]')?.getAttribute('aria-label') }))
+    check(`${label}: AI review ball labels`, ball.icon === dict.reviewBall.icon && ball.menu === dict.reviewBall.menu, JSON.stringify(ball))
     await page.close()
   }
 } catch (e) {

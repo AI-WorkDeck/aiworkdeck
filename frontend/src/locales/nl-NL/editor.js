@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Lokale lettertypen beheren...",
     "savedToast": "Opgeslagen. Van toepassing op nieuw geopende documenten"
   },
+  "reviewBall": {
+    "title": "AI-controle",
+    "icon": "Check",
+    "checking": "Controleren…",
+    "stale": "Tekst gewijzigd. Wachten op een nieuwe controle.",
+    "error": "Controles zijn niet beschikbaar",
+    "open": "De AI-controlelijst openen",
+    "count": "{n} suggesties",
+    "menu": "Instellingen voor AI-controle",
+    "aiOn": "AI-controle uitschakelen",
+    "aiOff": "AI-controle inschakelen",
+    "runNow": "AI-controle nu uitvoeren",
+    "collapse": "Inklappen naar de rand",
+    "expand": "De AI-controlebol uitklappen",
+    "autocompleteOn": "Autoaanvullen staat aan",
+    "autocompleteOff": "Autoaanvullen staat uit",
+    "autocompleteDisable": "Autoaanvullen uitschakelen",
+    "autocompleteEnable": "Autoaanvullen inschakelen",
+    "preferenceFailed": "De instelling kon niet worden opgeslagen. De vorige status is ongewijzigd; probeer het opnieuw.",
+    "autocompleteHint": "AI gebruikt context en AI-tegoed om een vervolg voor te stellen. Handmatig aanvullen blijft beschikbaar als dit uit staat.",
+    "aiBusy": "AI-controle actief",
+    "aiOffState": "AI-controle staat uit (regelcontroles blijven draaien)",
+    "blocked": {
+      "DEEP_QUOTA": "AI-controle gepauzeerd: het tegoed van het account is op",
+      "DEEP_RATE_LIMITED": "AI-controle gepauzeerd: de modelservice beperkt het aantal verzoeken",
+      "DEEP_MODEL_UNAVAILABLE": "AI-controle gepauzeerd: het hulpmodel is niet beschikbaar",
+      "DEEP_REGION": "AI-controle gepauzeerd: de provider heeft deze netwerkregio geweigerd",
+      "DEEP_SIGNED_OUT": "AI-controle gepauzeerd: niet aangemeld"
+    }
+  },
   "reviewBalloons": {
     "title": "Opmerkingen en wijzigingen",
     "overview": "Revisielijst",

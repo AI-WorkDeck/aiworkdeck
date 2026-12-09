@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Urus Fon Setempat...",
     "savedToast": "Disimpan. Terpakai pada dokumen yang baharu dibuka"
   },
+  "reviewBall": {
+    "title": "Semakan AI",
+    "icon": "Semak",
+    "checking": "Menyemak…",
+    "stale": "Teks berubah. Menunggu semakan baharu.",
+    "error": "Semakan tidak tersedia",
+    "open": "Buka senarai semakan AI",
+    "count": "{n} cadangan",
+    "menu": "Tetapan semakan AI",
+    "aiOn": "Matikan semakan AI",
+    "aiOff": "Hidupkan semakan AI",
+    "runNow": "Jalankan semakan AI sekarang",
+    "collapse": "Runtuhkan ke tepi",
+    "expand": "Kembangkan bebola semakan AI",
+    "autocompleteOn": "Autolengkap dihidupkan",
+    "autocompleteOff": "Autolengkap dimatikan",
+    "autocompleteDisable": "Matikan autolengkap",
+    "autocompleteEnable": "Hidupkan autolengkap",
+    "preferenceFailed": "Tetapan tidak dapat disimpan. Keadaan sebelumnya tidak berubah; sila cuba lagi.",
+    "autocompleteHint": "AI menggunakan konteks dan kredit AI untuk mencadangkan sambungan. Pelengkapan manual kekal tersedia apabila dimatikan.",
+    "aiBusy": "Semakan AI sedang berjalan",
+    "aiOffState": "Semakan AI dimatikan (semakan peraturan masih berjalan)",
+    "blocked": {
+      "DEEP_QUOTA": "Semakan AI dijeda: kredit akaun telah habis",
+      "DEEP_RATE_LIMITED": "Semakan AI dijeda: perkhidmatan model menghadkan kadar permintaan",
+      "DEEP_MODEL_UNAVAILABLE": "Semakan AI dijeda: model sokongan tidak tersedia",
+      "DEEP_REGION": "Semakan AI dijeda: penyedia menolak rantau rangkaian ini",
+      "DEEP_SIGNED_OUT": "Semakan AI dijeda: belum log masuk"
+    }
+  },
   "reviewBalloons": {
     "title": "Komen dan perubahan",
     "overview": "Senarai semakan",

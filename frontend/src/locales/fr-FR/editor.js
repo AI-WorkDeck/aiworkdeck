@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Gérer les polices locales...",
     "savedToast": "Enregistré. S’applique aux prochains documents ouverts"
   },
+  "reviewBall": {
+    "title": "Révision IA",
+    "icon": "Réviser",
+    "checking": "Vérification…",
+    "stale": "Le texte a changé. En attente d’une nouvelle vérification.",
+    "error": "Les vérifications sont indisponibles",
+    "open": "Ouvrir la liste de révision IA",
+    "count": "{n} suggestions",
+    "menu": "Paramètres de la révision IA",
+    "aiOn": "Désactiver la révision IA",
+    "aiOff": "Activer la révision IA",
+    "runNow": "Lancer la révision IA maintenant",
+    "collapse": "Réduire sur le bord",
+    "expand": "Développer la bulle de révision IA",
+    "autocompleteOn": "La saisie semi-automatique est activée",
+    "autocompleteOff": "La saisie semi-automatique est désactivée",
+    "autocompleteDisable": "Désactiver la saisie semi-automatique",
+    "autocompleteEnable": "Activer la saisie semi-automatique",
+    "preferenceFailed": "Impossible d’enregistrer le paramètre. L’état précédent est inchangé ; veuillez réessayer.",
+    "autocompleteHint": "L’IA utilise le contexte et des crédits IA pour suggérer une suite. La complétion manuelle reste disponible lorsque la fonction est désactivée.",
+    "aiBusy": "Révision IA en cours",
+    "aiOffState": "La révision IA est désactivée (les contrôles de règles restent actifs)",
+    "blocked": {
+      "DEEP_QUOTA": "Révision IA suspendue : le compte n’a plus de crédit",
+      "DEEP_RATE_LIMITED": "Révision IA suspendue : le service du modèle limite le débit",
+      "DEEP_MODEL_UNAVAILABLE": "Révision IA suspendue : le modèle auxiliaire est indisponible",
+      "DEEP_REGION": "Révision IA suspendue : le fournisseur a refusé cette région réseau",
+      "DEEP_SIGNED_OUT": "Révision IA suspendue : non connecté"
+    }
+  },
   "reviewBalloons": {
     "title": "Commentaires et modifications",
     "overview": "Liste de révision",

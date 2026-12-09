@@ -932,6 +932,16 @@ export default {
     savedToast: '已保存，新打开的文档生效',
   },
   // Word 审阅侧栏卡片与正文悬停卡片（patrol 1205-1150）；编辑器页按 ?applang= 取词。
+  // AI 审校浮球（编辑器页内，dev-board#2129）：原先在 zetaOfficeInlineReview.js 里只有中 / 英两份。
+  reviewBall: {
+    title: 'AI 审校', icon: '审', checking: '正在检查', stale: '正文已变化，等待重新检查', error: '检查暂不可用',
+    open: '打开 AI 审校清单', count: '{n} 条提示',
+    menu: 'AI 审校设置', aiOn: '关闭 AI 审校', aiOff: '开启 AI 审校', runNow: '立即 AI 审校', collapse: '收起到边缘', expand: '展开 AI 审校浮球',
+    autocompleteOn: '自动补全已开启', autocompleteOff: '自动补全已关闭', autocompleteDisable: '关闭自动补全', autocompleteEnable: '开启自动补全',
+    preferenceFailed: '设置未能保存，仍保持原状态，请重试。', autocompleteHint: 'AI 根据上下文建议，会使用 AI 额度；关闭后仍可手动补全。',
+    aiBusy: 'AI 审校中', aiOffState: 'AI 审校已关闭（规则检查照常）',
+    blocked: { DEEP_QUOTA: 'AI 审校已暂停：账户额度不足', DEEP_RATE_LIMITED: 'AI 审校已暂停：模型服务限流', DEEP_MODEL_UNAVAILABLE: 'AI 审校已暂停：当前辅助模型不可用', DEEP_REGION: 'AI 审校已暂停：服务商按地域拒绝', DEEP_SIGNED_OUT: 'AI 审校已暂停：尚未登录' },
+  },
   reviewBalloons: {
     title: '批注与修订',
     overview: '审阅列表',

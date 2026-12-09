@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Administrar fuentes locales...",
     "savedToast": "Guardado. Se aplica a los documentos que se abran a partir de ahora"
   },
+  "reviewBall": {
+    "title": "Revisión IA",
+    "icon": "Revisar",
+    "checking": "Comprobando…",
+    "stale": "El texto ha cambiado. Esperando una nueva comprobación.",
+    "error": "Las comprobaciones no están disponibles",
+    "open": "Abrir la lista de revisión IA",
+    "count": "{n} sugerencias",
+    "menu": "Ajustes de la revisión IA",
+    "aiOn": "Desactivar la revisión IA",
+    "aiOff": "Activar la revisión IA",
+    "runNow": "Ejecutar la revisión IA ahora",
+    "collapse": "Contraer al borde",
+    "expand": "Expandir la bola de revisión IA",
+    "autocompleteOn": "El autocompletado está activado",
+    "autocompleteOff": "El autocompletado está desactivado",
+    "autocompleteDisable": "Desactivar el autocompletado",
+    "autocompleteEnable": "Activar el autocompletado",
+    "preferenceFailed": "No se pudo guardar el ajuste. El estado anterior no ha cambiado; inténtelo de nuevo.",
+    "autocompleteHint": "La IA usa el contexto y créditos de IA para sugerir una continuación. La compleción manual sigue disponible cuando está desactivado.",
+    "aiBusy": "Revisión IA en curso",
+    "aiOffState": "La revisión IA está desactivada (las comprobaciones de reglas siguen activas)",
+    "blocked": {
+      "DEEP_QUOTA": "Revisión IA en pausa: la cuenta se ha quedado sin crédito",
+      "DEEP_RATE_LIMITED": "Revisión IA en pausa: el servicio del modelo está limitando las solicitudes",
+      "DEEP_MODEL_UNAVAILABLE": "Revisión IA en pausa: el modelo auxiliar no está disponible",
+      "DEEP_REGION": "Revisión IA en pausa: el proveedor ha rechazado esta región de red",
+      "DEEP_SIGNED_OUT": "Revisión IA en pausa: no se ha iniciado sesión"
+    }
+  },
   "reviewBalloons": {
     "title": "Comentarios y cambios",
     "overview": "Lista de revisión",

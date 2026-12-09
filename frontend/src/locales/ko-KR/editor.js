@@ -936,6 +936,36 @@ export default {
     "manageEntry": "로컬 글꼴 관리...",
     "savedToast": "저장되었습니다. 새로 열리는 문서에 적용됩니다"
   },
+  "reviewBall": {
+    "title": "AI 검토",
+    "icon": "검토",
+    "checking": "확인 중…",
+    "stale": "텍스트가 변경되었습니다. 새 확인을 기다리는 중입니다.",
+    "error": "확인을 사용할 수 없습니다",
+    "open": "AI 검토 목록 열기",
+    "count": "제안 {n}건",
+    "menu": "AI 검토 설정",
+    "aiOn": "AI 검토 끄기",
+    "aiOff": "AI 검토 켜기",
+    "runNow": "지금 AI 검토 실행",
+    "collapse": "가장자리로 접기",
+    "expand": "AI 검토 볼 펼치기",
+    "autocompleteOn": "자동 완성이 켜져 있습니다",
+    "autocompleteOff": "자동 완성이 꺼져 있습니다",
+    "autocompleteDisable": "자동 완성 끄기",
+    "autocompleteEnable": "자동 완성 켜기",
+    "preferenceFailed": "설정을 저장하지 못했습니다. 이전 상태는 그대로이며, 다시 시도해 주세요.",
+    "autocompleteHint": "AI가 문맥과 AI 크레딧을 사용해 이어질 내용을 제안합니다. 꺼져 있어도 수동 완성은 사용할 수 있습니다.",
+    "aiBusy": "AI 검토 실행 중",
+    "aiOffState": "AI 검토가 꺼져 있습니다(규칙 검사는 계속 실행됨)",
+    "blocked": {
+      "DEEP_QUOTA": "AI 검토 일시 중지: 계정 크레딧이 소진되었습니다",
+      "DEEP_RATE_LIMITED": "AI 검토 일시 중지: 모델 서비스가 요청 속도를 제한하고 있습니다",
+      "DEEP_MODEL_UNAVAILABLE": "AI 검토 일시 중지: 보조 모델을 사용할 수 없습니다",
+      "DEEP_REGION": "AI 검토 일시 중지: 제공업체가 이 네트워크 지역을 거부했습니다",
+      "DEEP_SIGNED_OUT": "AI 검토 일시 중지: 로그인되어 있지 않습니다"
+    }
+  },
   "reviewBalloons": {
     "title": "메모 및 변경 내용",
     "overview": "검토 목록",

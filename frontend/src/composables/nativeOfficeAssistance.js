@@ -3,6 +3,7 @@
 import { attachInlineReview } from './zetaOfficeInlineReview.js'
 import { attachWritingAssistance } from './zetaOfficeCompletion.js'
 import { attachSemanticWritingPanel } from './semanticWritingPanel.js'
+import { i18n } from '@/i18n/index.js'
 
 // The native editor shares a document with other panes. Keep guest subscriptions,
 // overlays and input ownership inside one model lifetime, as a webview does.
@@ -41,7 +42,9 @@ export function attachNativeOfficeAssistance({ element, canvas, input, execute, 
     language: doc.documentElement.lang || 'zh-CN', overlayContainer: container, bounds }
   const writing = attachWritingAssistance(options)
   const semantic = attachSemanticWritingPanel(options)
-  const review = attachInlineReview(options)
+  // The host's own i18n has every app language loaded; the review ball takes its block directly (dev-board#2129).
+  const locale = String(i18n.global.locale?.value ?? i18n.global.locale ?? '')
+  const review = attachInlineReview({ ...options, dictionary: i18n.global.getLocaleMessage(locale)?.editor?.reviewBall })
   function publishPermission() {
     if (config) dispatch({ __lo: 'lo-relay', type: 'writing-config', config: { ...config, writable: writable && config.writable === true } })
     if (preferences) dispatch({ ...preferences, available: writable && preferences.available === true })

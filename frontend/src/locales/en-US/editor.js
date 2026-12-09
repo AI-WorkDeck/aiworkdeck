@@ -927,6 +927,16 @@ export default {
     savedToast: 'Saved. Applies to newly opened documents',
   },
   // Word 审阅侧栏卡片与正文悬停卡片（patrol 1205-1150）；编辑器页按 ?applang= 取词。
+  // AI review ball on the editor page (dev-board#2129); it used to have only zh / en tables in zetaOfficeInlineReview.js.
+  reviewBall: {
+    title: 'AI review', icon: 'Review', checking: 'Checking…', stale: 'Text changed. Waiting for a fresh check.', error: 'Checks are unavailable',
+    open: 'Open the AI review list', count: '{n} suggestions',
+    menu: 'AI review settings', aiOn: 'Turn AI review off', aiOff: 'Turn AI review on', runNow: 'Run AI review now', collapse: 'Collapse to edge', expand: 'Expand the AI review ball',
+    autocompleteOn: 'Autocomplete is on', autocompleteOff: 'Autocomplete is off', autocompleteDisable: 'Turn autocomplete off', autocompleteEnable: 'Turn autocomplete on',
+    preferenceFailed: 'Could not save the setting. The previous state is unchanged; please retry.', autocompleteHint: 'AI uses context and AI credits to suggest a continuation. Manual completion remains available when off.',
+    aiBusy: 'AI review running', aiOffState: 'AI review is off (rule checks still run)',
+    blocked: { DEEP_QUOTA: 'AI review paused: the account is out of credit', DEEP_RATE_LIMITED: 'AI review paused: the model service is rate limiting', DEEP_MODEL_UNAVAILABLE: 'AI review paused: the auxiliary model is unavailable', DEEP_REGION: 'AI review paused: the provider rejected this network region', DEEP_SIGNED_OUT: 'AI review paused: not signed in' },
+  },
   reviewBalloons: {
     title: 'Comments & changes',
     overview: 'Review list',
