@@ -936,6 +936,36 @@ export default {
     "manageEntry": "ローカルフォントを管理...",
     "savedToast": "保存しました。新しく開く文書から適用されます"
   },
+  "reviewBall": {
+    "title": "AI 校閲",
+    "icon": "校閲",
+    "checking": "確認中…",
+    "stale": "テキストが変更されました。新しい確認を待っています。",
+    "error": "確認を利用できません",
+    "open": "AI 校閲リストを開く",
+    "count": "{n} 件の提案",
+    "menu": "AI 校閲の設定",
+    "aiOn": "AI 校閲をオフにする",
+    "aiOff": "AI 校閲をオンにする",
+    "runNow": "今すぐ AI 校閲を実行",
+    "collapse": "端に折りたたむ",
+    "expand": "AI 校閲ボールを展開する",
+    "autocompleteOn": "オートコンプリートはオンです",
+    "autocompleteOff": "オートコンプリートはオフです",
+    "autocompleteDisable": "オートコンプリートをオフにする",
+    "autocompleteEnable": "オートコンプリートをオンにする",
+    "preferenceFailed": "設定を保存できませんでした。以前の状態は変更されていません。もう一度お試しください。",
+    "autocompleteHint": "AI は文脈と AI クレジットを使って続きを提案します。オフの場合も手動補完は利用できます。",
+    "aiBusy": "AI 校閲を実行中",
+    "aiOffState": "AI 校閲はオフです（ルールチェックは実行されます）",
+    "blocked": {
+      "DEEP_QUOTA": "AI 校閲を一時停止：アカウントのクレジットが不足しています",
+      "DEEP_RATE_LIMITED": "AI 校閲を一時停止：モデルサービスがレート制限をかけています",
+      "DEEP_MODEL_UNAVAILABLE": "AI 校閲を一時停止：補助モデルを利用できません",
+      "DEEP_REGION": "AI 校閲を一時停止：プロバイダーがこのネットワーク地域を拒否しました",
+      "DEEP_SIGNED_OUT": "AI 校閲を一時停止：サインインしていません"
+    }
+  },
   "reviewBalloons": {
     "title": "コメントと変更履歴",
     "overview": "校閲一覧",

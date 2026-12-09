@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Quản lý phông chữ trên máy...",
     "savedToast": "Đã lưu. Áp dụng cho các tài liệu mở mới"
   },
+  "reviewBall": {
+    "title": "Rà soát AI",
+    "icon": "Soát",
+    "checking": "Đang kiểm tra…",
+    "stale": "Văn bản đã thay đổi. Đang chờ lần kiểm tra mới.",
+    "error": "Không thể kiểm tra",
+    "open": "Mở danh sách rà soát AI",
+    "count": "{n} đề xuất",
+    "menu": "Cài đặt rà soát AI",
+    "aiOn": "Tắt rà soát AI",
+    "aiOff": "Bật rà soát AI",
+    "runNow": "Chạy rà soát AI ngay",
+    "collapse": "Thu gọn vào cạnh",
+    "expand": "Mở rộng bóng rà soát AI",
+    "autocompleteOn": "Đã bật tự động hoàn thành",
+    "autocompleteOff": "Đã tắt tự động hoàn thành",
+    "autocompleteDisable": "Tắt tự động hoàn thành",
+    "autocompleteEnable": "Bật tự động hoàn thành",
+    "preferenceFailed": "Không thể lưu cài đặt. Trạng thái trước đó không thay đổi; vui lòng thử lại.",
+    "autocompleteHint": "AI dùng ngữ cảnh và tín dụng AI để gợi ý phần viết tiếp. Vẫn có thể hoàn thành thủ công khi tắt.",
+    "aiBusy": "Rà soát AI đang chạy",
+    "aiOffState": "Rà soát AI đang tắt (kiểm tra quy tắc vẫn chạy)",
+    "blocked": {
+      "DEEP_QUOTA": "Rà soát AI tạm dừng: tài khoản đã hết tín dụng",
+      "DEEP_RATE_LIMITED": "Rà soát AI tạm dừng: dịch vụ mô hình đang giới hạn tốc độ",
+      "DEEP_MODEL_UNAVAILABLE": "Rà soát AI tạm dừng: mô hình phụ trợ không khả dụng",
+      "DEEP_REGION": "Rà soát AI tạm dừng: nhà cung cấp từ chối khu vực mạng này",
+      "DEEP_SIGNED_OUT": "Rà soát AI tạm dừng: chưa đăng nhập"
+    }
+  },
   "reviewBalloons": {
     "title": "Nhận xét và thay đổi",
     "overview": "Danh sách xem xét",

@@ -530,7 +530,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     semanticWriting = attachSemanticWritingPanel({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
       transport: hostTransport, focus: overlay.focus, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.semanticWriting })
     inlineReview = attachInlineReview({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
-      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN' })
+      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.reviewBall })
     window.addEventListener('pagehide', () => { selectionDrag?.destroy(); writingAssistance.destroy(); semanticWriting.destroy(); inlineReview.destroy(); reviewBalloons?.destroy(); reviewHover?.destroy() }, { once: true })
   } catch (e) { console.error('[zeta-editor] IME overlay failed:', e); if (VERIFY) vlog('IME overlay failed: ' + (e && e.message || e)) }
   // 触控板捏合缩放。Chromium 把捏合报成 ctrlKey + wheel；**不拦下来**浏览器就去

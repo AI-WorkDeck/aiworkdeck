@@ -936,6 +936,36 @@ export default {
     "manageEntry": "管理本機字型…",
     "savedToast": "已儲存，新開啟的文件生效"
   },
+  "reviewBall": {
+    "title": "AI 審校",
+    "icon": "審",
+    "checking": "檢查中…",
+    "stale": "文字已變更，等待重新檢查。",
+    "error": "無法進行檢查",
+    "open": "開啟 AI 審校清單",
+    "count": "{n} 項建議",
+    "menu": "AI 審校設定",
+    "aiOn": "關閉 AI 審校",
+    "aiOff": "開啟 AI 審校",
+    "runNow": "立即執行 AI 審校",
+    "collapse": "收合至邊緣",
+    "expand": "展開 AI 審校浮球",
+    "autocompleteOn": "自動補全已開啟",
+    "autocompleteOff": "自動補全已關閉",
+    "autocompleteDisable": "關閉自動補全",
+    "autocompleteEnable": "開啟自動補全",
+    "preferenceFailed": "無法儲存設定，先前的狀態未變更，請重試。",
+    "autocompleteHint": "AI 會使用上下文與 AI 額度來建議後續內容。關閉時仍可手動補全。",
+    "aiBusy": "AI 審校執行中",
+    "aiOffState": "AI 審校已關閉（規則檢查仍會執行）",
+    "blocked": {
+      "DEEP_QUOTA": "AI 審校已暫停：帳號額度已用完",
+      "DEEP_RATE_LIMITED": "AI 審校已暫停：模型服務正在限流",
+      "DEEP_MODEL_UNAVAILABLE": "AI 審校已暫停：輔助模型無法使用",
+      "DEEP_REGION": "AI 審校已暫停：服務供應商拒絕此網路區域",
+      "DEEP_SIGNED_OUT": "AI 審校已暫停：尚未登入"
+    }
+  },
   "reviewBalloons": {
     "title": "批註與修訂",
     "overview": "審閱清單",

@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Gerenciar fontes locais...",
     "savedToast": "Salvo. Aplica-se a documentos abertos a partir de agora"
   },
+  "reviewBall": {
+    "title": "Revisão por IA",
+    "icon": "Revisar",
+    "checking": "Verificando…",
+    "stale": "O texto mudou. Aguardando uma nova verificação.",
+    "error": "As verificações não estão disponíveis",
+    "open": "Abrir a lista de revisão por IA",
+    "count": "{n} sugestões",
+    "menu": "Configurações da revisão por IA",
+    "aiOn": "Desativar a revisão por IA",
+    "aiOff": "Ativar a revisão por IA",
+    "runNow": "Executar a revisão por IA agora",
+    "collapse": "Recolher para a borda",
+    "expand": "Expandir a bolha de revisão por IA",
+    "autocompleteOn": "Preenchimento automático ativado",
+    "autocompleteOff": "Preenchimento automático desativado",
+    "autocompleteDisable": "Desativar o preenchimento automático",
+    "autocompleteEnable": "Ativar o preenchimento automático",
+    "preferenceFailed": "Não foi possível salvar a configuração. O estado anterior não foi alterado; tente novamente.",
+    "autocompleteHint": "A IA usa o contexto e créditos de IA para sugerir uma continuação. O preenchimento manual continua disponível quando desativado.",
+    "aiBusy": "Revisão por IA em andamento",
+    "aiOffState": "Revisão por IA desativada (as verificações de regras continuam)",
+    "blocked": {
+      "DEEP_QUOTA": "Revisão por IA pausada: a conta está sem crédito",
+      "DEEP_RATE_LIMITED": "Revisão por IA pausada: o serviço do modelo está limitando as requisições",
+      "DEEP_MODEL_UNAVAILABLE": "Revisão por IA pausada: o modelo auxiliar está indisponível",
+      "DEEP_REGION": "Revisão por IA pausada: o provedor recusou esta região de rede",
+      "DEEP_SIGNED_OUT": "Revisão por IA pausada: sem login"
+    }
+  },
   "reviewBalloons": {
     "title": "Comentários e alterações",
     "overview": "Lista de revisão",

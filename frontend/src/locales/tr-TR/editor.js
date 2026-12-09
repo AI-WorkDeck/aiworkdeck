@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Yerel Yazı Tiplerini Yönet...",
     "savedToast": "Kaydedildi. Yeni açılan belgelere uygulanır"
   },
+  "reviewBall": {
+    "title": "AI İncelemesi",
+    "icon": "İncele",
+    "checking": "Denetleniyor…",
+    "stale": "Metin değişti. Yeni bir denetim bekleniyor.",
+    "error": "Denetimler kullanılamıyor",
+    "open": "AI inceleme listesini aç",
+    "count": "{n} öneri",
+    "menu": "AI incelemesi ayarları",
+    "aiOn": "AI incelemesini kapat",
+    "aiOff": "AI incelemesini aç",
+    "runNow": "AI incelemesini şimdi çalıştır",
+    "collapse": "Kenara daralt",
+    "expand": "AI inceleme topunu genişlet",
+    "autocompleteOn": "Otomatik tamamlama açık",
+    "autocompleteOff": "Otomatik tamamlama kapalı",
+    "autocompleteDisable": "Otomatik tamamlamayı kapat",
+    "autocompleteEnable": "Otomatik tamamlamayı aç",
+    "preferenceFailed": "Ayar kaydedilemedi. Önceki durum değişmedi; lütfen tekrar deneyin.",
+    "autocompleteHint": "AI, devam önerisi sunmak için bağlamı ve AI kredisini kullanır. Kapalıyken elle tamamlama kullanılabilir.",
+    "aiBusy": "AI incelemesi çalışıyor",
+    "aiOffState": "AI incelemesi kapalı (kural denetimleri çalışmaya devam eder)",
+    "blocked": {
+      "DEEP_QUOTA": "AI incelemesi duraklatıldı: hesabın kredisi tükendi",
+      "DEEP_RATE_LIMITED": "AI incelemesi duraklatıldı: model hizmeti istekleri sınırlıyor",
+      "DEEP_MODEL_UNAVAILABLE": "AI incelemesi duraklatıldı: yardımcı model kullanılamıyor",
+      "DEEP_REGION": "AI incelemesi duraklatıldı: sağlayıcı bu ağ bölgesini reddetti",
+      "DEEP_SIGNED_OUT": "AI incelemesi duraklatıldı: oturum açılmamış"
+    }
+  },
   "reviewBalloons": {
     "title": "Yorumlar ve değişiklikler",
     "overview": "İnceleme listesi",

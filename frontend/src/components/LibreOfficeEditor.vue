@@ -1435,7 +1435,8 @@ export default {
         try { ({ createNativeOfficeSurface } = await import('@/composables/nativeOfficeSurface.js')) }
         catch (error) { await host.zetaoffice.nativeClose(info.sessionId); throw error }
         if (this._backendHealthDisposed) { await host.zetaoffice.nativeClose(info.sessionId); return }
-        const surface = createNativeOfficeSurface({ api: host.zetaoffice, info })
+        const surface = createNativeOfficeSurface({ api: host.zetaoffice, info,
+          reviewBall: this.$i18n.getLocaleMessage(this.$i18n.locale)?.editor?.reviewBall })
         this._nativeSurface = surface
         this.syncNativeWritePermission()
         surface.element.style.width = '100%'

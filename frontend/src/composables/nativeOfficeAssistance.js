@@ -6,7 +6,7 @@ import { attachSemanticWritingPanel } from './semanticWritingPanel.js'
 
 // The native editor shares a document with other panes. Keep guest subscriptions,
 // overlays and input ownership inside one model lifetime, as a webview does.
-export function attachNativeOfficeAssistance({ element, canvas, input, execute, send }) {
+export function attachNativeOfficeAssistance({ element, canvas, input, execute, send, reviewBall = null }) {
   const doc = canvas.ownerDocument, win = doc.defaultView, listeners = new Set()
   const container = doc.createElement('div')
   container.dataset.nativeAssistance = ''
@@ -41,7 +41,8 @@ export function attachNativeOfficeAssistance({ element, canvas, input, execute, 
     language: doc.documentElement.lang || 'zh-CN', overlayContainer: container, bounds }
   const writing = attachWritingAssistance(options)
   const semantic = attachSemanticWritingPanel(options)
-  const review = attachInlineReview(options)
+  // The host passes its own editor.reviewBall block for the app language (dev-board#2129).
+  const review = attachInlineReview({ ...options, dictionary: reviewBall })
   function publishPermission() {
     if (config) dispatch({ __lo: 'lo-relay', type: 'writing-config', config: { ...config, writable: writable && config.writable === true } })
     if (preferences) dispatch({ ...preferences, available: writable && preferences.available === true })

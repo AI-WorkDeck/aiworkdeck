@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Gestisci caratteri locali...",
     "savedToast": "Salvato. Si applica ai documenti aperti successivamente"
   },
+  "reviewBall": {
+    "title": "Revisione IA",
+    "icon": "Rivedi",
+    "checking": "Verifica in corso…",
+    "stale": "Il testo è cambiato. In attesa di una nuova verifica.",
+    "error": "Le verifiche non sono disponibili",
+    "open": "Apri l’elenco della revisione IA",
+    "count": "{n} suggerimenti",
+    "menu": "Impostazioni della revisione IA",
+    "aiOn": "Disattiva la revisione IA",
+    "aiOff": "Attiva la revisione IA",
+    "runNow": "Esegui ora la revisione IA",
+    "collapse": "Comprimi sul bordo",
+    "expand": "Espandi la sfera della revisione IA",
+    "autocompleteOn": "Il completamento automatico è attivo",
+    "autocompleteOff": "Il completamento automatico è disattivato",
+    "autocompleteDisable": "Disattiva il completamento automatico",
+    "autocompleteEnable": "Attiva il completamento automatico",
+    "preferenceFailed": "Impossibile salvare l’impostazione. Lo stato precedente è invariato; riprova.",
+    "autocompleteHint": "L’IA usa il contesto e crediti IA per suggerire una continuazione. Il completamento manuale resta disponibile quando è disattivato.",
+    "aiBusy": "Revisione IA in corso",
+    "aiOffState": "La revisione IA è disattivata (i controlli delle regole restano attivi)",
+    "blocked": {
+      "DEEP_QUOTA": "Revisione IA sospesa: il credito dell’account è esaurito",
+      "DEEP_RATE_LIMITED": "Revisione IA sospesa: il servizio del modello sta limitando le richieste",
+      "DEEP_MODEL_UNAVAILABLE": "Revisione IA sospesa: il modello ausiliario non è disponibile",
+      "DEEP_REGION": "Revisione IA sospesa: il provider ha rifiutato questa area di rete",
+      "DEEP_SIGNED_OUT": "Revisione IA sospesa: accesso non effettuato"
+    }
+  },
   "reviewBalloons": {
     "title": "Commenti e modifiche",
     "overview": "Elenco revisioni",

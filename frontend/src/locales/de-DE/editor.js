@@ -936,6 +936,36 @@ export default {
     "manageEntry": "Lokale Schriftarten verwalten...",
     "savedToast": "Gespeichert. Gilt für neu geöffnete Dokumente"
   },
+  "reviewBall": {
+    "title": "KI-Prüfung",
+    "icon": "Prüfen",
+    "checking": "Wird geprüft…",
+    "stale": "Text geändert. Warte auf eine neue Prüfung.",
+    "error": "Prüfungen sind nicht verfügbar",
+    "open": "KI-Prüfliste öffnen",
+    "count": "{n} Vorschläge",
+    "menu": "Einstellungen der KI-Prüfung",
+    "aiOn": "KI-Prüfung ausschalten",
+    "aiOff": "KI-Prüfung einschalten",
+    "runNow": "KI-Prüfung jetzt ausführen",
+    "collapse": "Am Rand einklappen",
+    "expand": "KI-Prüfkugel ausklappen",
+    "autocompleteOn": "Autovervollständigung ist eingeschaltet",
+    "autocompleteOff": "Autovervollständigung ist ausgeschaltet",
+    "autocompleteDisable": "Autovervollständigung ausschalten",
+    "autocompleteEnable": "Autovervollständigung einschalten",
+    "preferenceFailed": "Einstellung konnte nicht gespeichert werden. Der vorherige Zustand bleibt unverändert; bitte erneut versuchen.",
+    "autocompleteHint": "Die KI nutzt Kontext und KI-Guthaben, um eine Fortsetzung vorzuschlagen. Manuelle Vervollständigung bleibt im ausgeschalteten Zustand verfügbar.",
+    "aiBusy": "KI-Prüfung läuft",
+    "aiOffState": "KI-Prüfung ist ausgeschaltet (Regelprüfungen laufen weiter)",
+    "blocked": {
+      "DEEP_QUOTA": "KI-Prüfung pausiert: Das Guthaben des Kontos ist aufgebraucht",
+      "DEEP_RATE_LIMITED": "KI-Prüfung pausiert: Der Modelldienst begrenzt die Anfragerate",
+      "DEEP_MODEL_UNAVAILABLE": "KI-Prüfung pausiert: Das Hilfsmodell ist nicht verfügbar",
+      "DEEP_REGION": "KI-Prüfung pausiert: Der Anbieter hat diese Netzwerkregion abgelehnt",
+      "DEEP_SIGNED_OUT": "KI-Prüfung pausiert: nicht angemeldet"
+    }
+  },
   "reviewBalloons": {
     "title": "Kommentare und Änderungen",
     "overview": "Prüfliste",
