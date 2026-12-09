@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="!collapsed" class="awd-mask">
+  <view v-awd-modal="() => (collapsed = true)" v-if="!collapsed" class="awd-mask">
     <view class="awd-dialog adopt-dialog">
       <view class="awd-header">
         <text class="awd-title">{{ dialogTitle }}</text>

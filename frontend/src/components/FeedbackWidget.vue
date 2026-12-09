@@ -26,7 +26,7 @@
 -->
 <template>
   <div class="awdfb">
-    <div v-if="open" class="awdfb-mask" @click.self="dismissOutside">
+    <div v-awd-modal v-if="open" class="awdfb-mask" @click.self="dismissOutside">
       <div
         class="awdfb-panel"
         :class="{ 'is-dragging': dragging }"

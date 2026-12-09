@@ -23,6 +23,7 @@ import RechargeDialog from '@/components/RechargeDialog.vue'
 import ProSubscribeDialog from '@/components/ProSubscribeDialog.vue'
 import PluginSubscribeDialog from '@/components/PluginSubscribeDialog.vue'
 import { i18n } from '@/i18n/index.js'
+import { vAwdModal } from '@/utils/modalEscape.js'
 import { getAccountStatus, getCloudAccountGeneration } from '@/services/api.js'
 import { isDesktopHost } from '@/services/host.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -78,6 +79,7 @@ function openDialog({ reason }) {
         onCancel: () => finish({ ok: false }),
       })
       app.use(i18n)
+      app.directive('awd-modal', vAwdModal) // Esc + focus return (dev-board#2154)
       setGlobalOverlay(true, OVERLAY_HOLDER)
       accountLoginOpen.value = true
       app.mount(el)
@@ -221,6 +223,7 @@ export function requirePluginSubscription({ pluginId = 'aifirm-partner' } = {}) 
       'onUpdate:visible': visible => { if (!visible) finish() },
     })
     app.use(i18n)
+    app.directive('awd-modal', vAwdModal) // Esc + focus return (dev-board#2154)
     setGlobalOverlay(true, 'awd-plugin-subscribe')
     app.mount(el)
   } catch (error) {
@@ -259,6 +262,7 @@ export async function requireSubscription({ auto = false } = {}) {
       'onUpdate:visible': visible => { if (!visible) finish() },
     })
     app.use(i18n)
+    app.directive('awd-modal', vAwdModal) // Esc + focus return (dev-board#2154)
     setGlobalOverlay(true, 'awd-account-subscribe')
     app.mount(el)
   } catch (error) {
@@ -294,6 +298,7 @@ export function requireRecharge({ auto = false } = {}) {
   try {
     app = createApp(RechargeDialog, { visible: true, 'onUpdate:visible': visible => { if (!visible) finish() } })
     app.use(i18n)
+    app.directive('awd-modal', vAwdModal) // Esc + focus return (dev-board#2154)
     setGlobalOverlay(true, 'awd-account-recharge')
     app.mount(el)
   } catch (error) {

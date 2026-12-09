@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="vsd-mask" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="vsd-mask" @tap.self="close">
     <view class="vsd-box" role="dialog" :aria-label="$t('vault.saveToVault')">
       <text class="vsd-title">{{ $t('vault.saveToVault') }}</text>
       <text class="vsd-label">{{ $t('vault.noteName') }}</text>

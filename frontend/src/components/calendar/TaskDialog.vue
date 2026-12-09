@@ -18,7 +18,7 @@
   保存中禁止重复提交。
 -->
 <template>
-  <view v-if="visible" class="task-dialog-mask" @tap.self="close">
+  <view v-awd-modal v-if="visible" class="task-dialog-mask" @tap.self="close">
     <view class="task-dialog" role="dialog" aria-modal="true" @tap.stop>
       <view class="td-header">
         <text class="td-title">{{ isEdit ? $t('calendar.dialogEditTitle') : $t('calendar.dialogCreateTitle') }}</text>

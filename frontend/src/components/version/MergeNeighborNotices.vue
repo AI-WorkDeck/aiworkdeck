@@ -11,7 +11,7 @@
       <text class="mnn-text">{{ $t('version.mergeNeighborsNotice', { path: n.path, count: n.neighbors.length }) }}</text>
       <text class="mnn-link" @tap="open(n)">{{ $t('version.mergeNeighborsReview') }}</text>
     </view>
-    <view v-if="sheet" class="awd-mask" @tap.self="sheet = null">
+    <view v-awd-modal="() => (sheet = null)" v-if="sheet" class="awd-mask" @tap.self="sheet = null">
       <view class="awd-dialog mnn-dialog">
         <view class="awd-header">
           <text class="awd-title">{{ $t('version.mergeNeighborsSheetTitle', { path: sheet.path }) }}</text>

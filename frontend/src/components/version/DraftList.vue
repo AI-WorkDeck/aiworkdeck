@@ -14,7 +14,7 @@
       <view class="awd-btn awd-btn-secondary draft-row-btn" @tap="switchTo(d)">{{ $t('version.switchToDraft') }}</view>
     </view>
 
-    <view v-if="naming" class="awd-mask" @tap.self="naming = false">
+    <view v-awd-modal="() => (naming = false)" v-if="naming" class="awd-mask" @tap.self="naming = false">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameDraftTitle') }}</text></view>
         <view class="awd-body">

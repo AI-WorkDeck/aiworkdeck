@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" @click.self="close">
+  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog recharge-dialog">
       <div class="awd-header recharge-header">
         <span class="awd-title">{{ $t('admin.rechargeTitle') }}</span>
@@ -234,6 +234,9 @@ export default {
       this.submitting = true
       try {
         const res = await createAccountRecharge(cents)
+        // Closed (Esc / mask / Close) while the order was being created: don't open the pay page
+        // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
+        if (!this.visible) return
         this.amountCents = (res && res.amount) || cents
         this.outTradeNo = (res && res.outTradeNo) || ''
         if (res && res.present === 'redirect' && res.redirectUrl) {
@@ -251,6 +254,7 @@ export default {
             const QRCode = (await import('qrcode')).default
             this.qrDataUrl = await QRCode.toDataURL(String(codeUrl || qrCode), { margin: 1, width: 200 })
           }
+          if (!this.visible) return
           this.step = 'qrcode'
         }
         if (this.outTradeNo) this.startPolling()

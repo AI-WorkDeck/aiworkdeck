@@ -7,7 +7,7 @@
 -->
 <template>
   <div class="awd-perm-root">
-    <div v-if="visible" class="awd-perm-mask" @click.self="dismissModal">
+    <div v-awd-modal="dismissModal" v-if="visible" class="awd-perm-mask" @click.self="dismissModal">
       <div class="awd-perm-dialog" role="dialog" aria-modal="true">
         <div class="awd-perm-header">
           <div class="awd-perm-header-top">

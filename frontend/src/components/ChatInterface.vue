@@ -26,7 +26,7 @@
       <button v-if="!importBatch.running && !importScanning" type="button" @click="importBatch = null">{{ $t('common.close') }}</button>
     </view>
     <!-- Upload File Modal (reused from FileTree pattern) -->
-    <view v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
+    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
       <view class="awd-dialog awd-dialog-large" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -129,7 +129,7 @@
     </view>
 
     <!-- Folder Selector Popup (Nested) - Matching FileTree design -->
-    <view v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row folder-selector-header">
@@ -196,7 +196,7 @@
     </view>
 
     <!-- Rollback Confirmation Dialog -->
-    <view v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
+    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header warning-header">
           <text class="awd-dialog-title warning-title">{{ rollbackResend ? $t('chat.regenerateConfirmTitle') : $t('chat.rollbackConfirmTitle') }}</text>
@@ -230,7 +230,7 @@
     </view>
 
     <!-- PPT Config Dialog -->
-    <view v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
+    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
            <text class="awd-dialog-title">{{ $t('chat.pptConfigTitle') }}</text>
