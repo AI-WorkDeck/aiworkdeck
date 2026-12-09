@@ -3610,6 +3610,63 @@ function setSlideText(shape, text) {
   }
   return count;
 }
+// 新页的版式标题跟本文档已有内容页的标题一致（dev-board#2151）。引擎导入 pptx 时按「用到的版式」建母版，
+// 标题样式不带字号：新页标题一律 18pt；只用过「标题页」版式的文档（新建演示即是）标题框还落在页面中部、压住正文。
+// 字号字重取最近一张「标题+正文」页的标题；没有就用 44pt（pptx 母版 titleStyle 的常见值，引擎导入时丢了），字重不动。
+// 标题框压住正文时挪到正文上方。
+function matchDeckTitle(page, pageIndex, title, pw, ph) {
+  const typeOf = sh => { try { return String(sh.getShapeType() || ''); } catch (e) { return ''; } };
+  const find = (pg, type) => { for (let i = 0; i < pg.getCount(); i++) { const sh = pg.getByIndex(i); if (typeOf(sh) === type) return sh; } return null; };
+  const T = 'com.sun.star.presentation.TitleTextShape', O = 'com.sun.star.presentation.OutlinerShape';
+  let height = 44, weight = null;
+  try {
+    const pages = xModel.getDrawPages();
+    for (let i = pages.getCount() - 1; i >= 0; i--) {
+      const pg = pages.getByIndex(i);
+      if (i === pageIndex) continue; // UNO 代理不是同一个 JS 对象，=== 比不出同一页
+      const ref = find(pg, T);
+      if (!ref || !find(pg, O) || !shapeText(ref).trim()) continue;
+      const cur = ref.getText().createTextCursor();
+      cur.gotoStart(false); cur.gotoEnd(false);
+      height = Number(cur.getPropertyValue('CharHeight')) || height;
+      weight = Number(cur.getPropertyValue('CharWeight')) || null;
+      break;
+    }
+  } catch (e) {}
+  try {
+    const cur = title.getText().createTextCursor();
+    cur.gotoStart(false); cur.gotoEnd(true);
+    setCharProp(cur, 'CharHeight', height);
+    if (weight != null) setCharProp(cur, 'CharWeight', weight);
+  } catch (e) {}
+  try {
+    const body = find(page, O);
+    if (!body) return;
+    const tp = title.getPosition(), ts = title.getSize(), bp = body.getPosition();
+    if (tp.Y + ts.Height <= bp.Y) return;
+    const top = Math.round(ph * 0.05), gap = Math.round(ph * 0.02);
+    const bs = body.getSize();
+    title.setPosition(new css.awt.Point({ X: bp.X, Y: top }));
+    title.setSize(new css.awt.Size({ Width: bs.Width, Height: Math.max(Math.round(ph * 0.08), bp.Y - top - gap) }));
+  } catch (e) {}
+}
+// 版式正文占位（presentation.OutlinerShape）写文字：项目符号与字体交给主题的大纲样式，只设大纲层级
+// （dev-board#2151）。「- 」行前每 2 个空格或 1 个 Tab 进一级；不带符号的行在第 0 级（版式本身会给符号）。
+function setOutlineText(shape, text) {
+  const items = String(text).split('\n').filter(l => l.trim()).map(l => {
+    const indent = (l.match(/^[ \t]*/)[0] || '').replace(/\t/g, '  ').length;
+    return { level: SLIDE_BULLET_RE.test(l) ? Math.min(8, Math.floor(indent / 2)) : 0, text: l.replace(SLIDE_BULLET_RE, '').trim() };
+  });
+  shape.getText().setString(items.map(i => i.text).join('\n'));
+  const en = shape.getText().createEnumeration();
+  let i = 0;
+  while (en.hasMoreElements() && i < items.length) {
+    const para = en.nextElement();
+    try { para.setPropertyValue('NumberingLevel', shortAny(items[i].level)); } catch (e) {}
+    i++;
+  }
+  return items.length;
+}
 // Calc 当前活动工作表、单元格与选区解析（供 get_ui_state / format_selection / set_paragraph_format / ui_command 共用）
 function cellFormat(ps) {
   if (!ps) return {};
@@ -12871,30 +12928,36 @@ const EXEC = {
             }
           } catch (e) { return partial('restore-title', errStr(e)); }
         }
-        // layout 只在调用方显式给出时才碰这个属性。title/body 走手工 createInstance
-        // 真占位符服务类型（presentation.TitleTextShape / OutlineTextShape）直接
-        // page.add()，**不经过 Layout 属性**——保留 slide_get_page/slide_get_overview
-        // 靠 shapeKind() 识别 'title'/'placeholder' 的既有读取路径不用改；createInstance
-        // 失败（真机未核实这两个服务在未设 Layout 时能否独立
-        // 创建）时回退普通文本框，保证功能不因服务名不可用而整体失败。
-        const layoutIn = p && p.layout != null ? Number(p.layout) : null;
-        if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
+        // 有标题/正文时用版式自带的占位（dev-board#2151）：标题+内容 = 1，只有标题 = 19，与用户手动新增的页
+        // 一样跟随主题的字体、项目符号和版式。原先手工 createInstance('presentation.OutlineTextShape')，
+        // 引擎没有这个服务，静默退成普通文本框。调用方给了 layout 就用它，并填它的占位，不再叠加新形状。
         const wantTitle = p && p.title != null ? String(p.title) : null;
         const wantBody = p && p.body != null ? String(p.body) : null;
+        let layoutIn = p && p.layout != null ? Number(p.layout) : null;
+        if (layoutIn == null && wantBody != null) layoutIn = 1;
+        else if (layoutIn == null && wantTitle != null) layoutIn = 19;
+        if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
         let pw = 25400, ph = 19050; // 10 × 7.5 inches in 1/100 mm
         try { pw = Number(page.getPropertyValue('Width')); ph = Number(page.getPropertyValue('Height')); } catch (e) {}
-        function createPlaceholderShape(service) {
-          try { const s = xModel.createInstance(service); page.add(s); return s; }
-          catch (e) {
-            try { const s2 = xModel.createInstance('com.sun.star.drawing.TextShape'); page.add(s2); return s2; }
-            catch (e2) { return null; }
+        const placeholderOf = (types) => {
+          for (let i = 0; i < page.getCount(); i++) {
+            let sh; try { sh = page.getByIndex(i); } catch (e) { continue; }
+            let type = ''; try { type = String(sh.getShapeType() || ''); } catch (e) {}
+            if (types.includes(type)) return sh;
           }
+          return null;
+        };
+        // 版式里没有对应占位时（例如调用方指定了空白版式）才退回普通文本框
+        function createTextBox() {
+          try { const s = xModel.createInstance('com.sun.star.drawing.TextShape'); page.add(s); return s; }
+          catch (e) { return null; }
         }
         if (wantTitle != null) {
           try {
-            const titleShape = createPlaceholderShape('com.sun.star.presentation.TitleTextShape');
-            if (!titleShape) return partial('create-title');
-            if (titleShape) {
+            let titleShape = placeholderOf(['com.sun.star.presentation.TitleTextShape']);
+            if (!titleShape) {
+              titleShape = createTextBox();
+              if (!titleShape) return partial('create-title');
               titleShape.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.05) }));
               titleShape.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.15) }));
               titleShape.getText().setString(wantTitle);
@@ -12904,17 +12967,22 @@ const EXEC = {
                 setCharProp(cur, 'CharHeight', 28);
                 setCharProp(cur, 'CharWeight', css.awt.FontWeight.BOLD);
               } catch (e) {}
+            } else {
+              titleShape.getText().setString(wantTitle);
+              matchDeckTitle(page, insertIndex, titleShape, pw, ph);
             }
           } catch (e) { return partial('write-title', errStr(e)); }
         }
         if (wantBody != null) {
           try {
-            const bodyShape = createPlaceholderShape('com.sun.star.presentation.OutlineTextShape');
-            if (!bodyShape) return partial('create-body');
-            if (bodyShape) {
-              bodyShape.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
-              bodyShape.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
-              setSlideText(bodyShape, wantBody);
+            const bodyShape = placeholderOf(['com.sun.star.presentation.OutlinerShape', 'com.sun.star.presentation.SubtitleShape']);
+            if (bodyShape) setOutlineText(bodyShape, wantBody);
+            else {
+              const box = createTextBox();
+              if (!box) return partial('create-body');
+              box.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
+              box.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
+              setSlideText(box, wantBody);
             }
           } catch (e) { return partial('write-body', errStr(e)); }
         }

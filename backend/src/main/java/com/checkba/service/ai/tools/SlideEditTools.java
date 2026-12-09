@@ -336,13 +336,14 @@ public class SlideEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "插入幻灯片", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】在第 insertAfterPage 页之后插入一页新幻灯片，不传则插到末尾。\n"
             + "方向要小心：本工具插在第 N 页之后，Office 任务窗格的 office_ppt_add_slide 插在第 N 页之前；同一句「插在第 3 页」两族差一页且不报错，按页码插入前先用 slide_get_overview 核对页序。\n"
-            + "title/body 可选，写在新页的标题/内容占位符。layout（版式常量）独立生效、与 title/body 无关，谨慎使用：多页文档上给已有页设版式，实测有清空相邻页占位符内容的风险，前后用 slide_get_overview 核对。\n"
+            + "title/body 可选，写进新页版式自带的标题/正文占位（与用户手动新增的页一样跟随主题的字体和项目符号）：有正文默认「标题+内容」版式，只有标题默认「仅标题」版式。"
+            + "正文每行一个要点，子要点用「- 」开头并每级缩进两个空格。layout（版式常量）可选，给了就用它并填它的占位；多页文档上谨慎使用，前后用 slide_get_overview 核对。\n"
             + NO_REVISION_NOTE)
     public String slide_add_page(
             @P(value = "【已弃用，等价于 insertAfterPage】插到第 N 页之后，1 开始", required = false) Integer position,
-            @P(value = "版式常量（可选，独立生效，与 title/body 无关；多页文档上谨慎使用，见工具说明）", required = false) Integer layout,
-            @P(value = "标题文字（可选，以文本框形式写在新页顶部）", required = false) String title,
-            @P(value = "正文文字（可选，以文本框形式写在新页中部）", required = false) String body,
+            @P(value = "版式常量（可选；不传时有正文用标题+内容版式，只有标题用仅标题版式；见工具说明）", required = false) Integer layout,
+            @P(value = "标题文字（可选，写进新页的标题占位）", required = false) String title,
+            @P(value = "正文文字（可选，写进新页的正文占位；每行一个要点，子要点「- 」开头、每级缩进两个空格）", required = false) String body,
             @P(value = "新页插到第几页**之后**（页码 1 开始）；不传则插到末尾", required = false) Integer insertAfterPage
     ) {
         Integer after = insertAfterPage != null ? insertAfterPage : position;
