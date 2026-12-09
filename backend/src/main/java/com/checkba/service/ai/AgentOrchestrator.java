@@ -1558,7 +1558,7 @@ public class AgentOrchestrator {
                                            java.util.function.Predicate<String> isTool,
                                            java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null || agentMode == AgentMode.ASK || guard.claimNudged
-                || guard.protocolNudged) {
+                || guard.protocolNudged || forbidsTools(guard.userMessage)) {
             return null;
         }
         java.util.Set<String> named = guard.toolsRun.isEmpty() ? claimedToolNames(content, isTool) : java.util.Set.of();
@@ -1606,9 +1606,20 @@ public class AgentOrchestrator {
             java.util.regex.Pattern.CASE_INSENSITIVE);
     /** 用户这句话本身是不是在要求改文档（「之前加过吗？」这类回顾提问不算）。 */
     private static final java.util.regex.Pattern EDIT_REQUEST = java.util.regex.Pattern.compile(
-            "加|改|删|冻结|插入|设置|设成|设为|调|替换|写|填|排序|合并|移|挪|建|标红|标黄|加粗|拆|缩小|放大|修好|修一下"
+            // 「调用 / 调取 / 调查」不是要改文档（dev-board#2136：「不要调用任何工具」被当成修改请求）
+            "加|改|删|冻结|插入|设置|设成|设为|调(?!用|取|查|阅|研)|替换|写|填|排序|合并|移|挪|建|标红|标黄|加粗|拆|缩小|放大|修好|修一下"
                     + "|\\b(?:add|insert|delete|remove|freeze|update|change|replace|move|set|format|merge|sort|create|rename|resize|fix)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 用户本句明确不让用工具（「不要调用任何工具」「don't use any tools」）。 */
+    private static final java.util.regex.Pattern FORBIDS_TOOLS = java.util.regex.Pattern.compile(
+            "(?:不要|不用|别|勿|无需|不需要|不必|禁止)[^。！？，,\\n]{0,4}?工具"
+                    + "|\\b(?:don'?t|do not|without)\\s+(?:(?:use|using|call|calling|run|running)\\s+)?(?:any\\s+)?tools?\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
+    static boolean forbidsTools(String userMessage) {
+        return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
+    }
 
     /**
      * 零工具轮次里，回答用完成句宣称改了文档：仅在开着文档、用户本句确实在要求修改时成立
@@ -1626,7 +1637,8 @@ public class AgentOrchestrator {
     static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null) return false;
         if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
-        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()) return false;
+        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
+                || forbidsTools(guard.userMessage)) return false;
         String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
         java.util.regex.Matcher claim = EDIT_CLAIM.matcher(prose);
         while (claim.find()) {
@@ -1691,10 +1703,10 @@ public class AgentOrchestrator {
         boolean namesTool = guard.toolsRun.isEmpty() && !claimedToolNames(content, isTool).isEmpty();
         if (!namesTool && !claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
         if (guard.activeDocKind == null) {
-            return LangText.of("\n\n（系统说明：本轮实际上没有执行任何写入，什么都没有保存。请再说一次要做的事，或换个说法让我重试。）",
+            return inUserLanguage(guard, "\n\n（系统说明：本轮实际上没有执行任何写入，什么都没有保存。请再说一次要做的事，或换个说法让我重试。）",
                     "\n\n(System note: nothing was actually written in this turn; nothing was saved. Please repeat the request or rephrase it so I can retry.)");
         }
-        return LangText.of("\n\n（系统说明：本轮实际上没有执行任何修改，文档未变化。请再说一次要改的内容，或换个说法让我重试。）",
+        return inUserLanguage(guard, "\n\n（系统说明：本轮实际上没有执行任何修改，文档未变化。请再说一次要改的内容，或换个说法让我重试。）",
                 "\n\n(System note: no change was actually made in this turn; the document is unchanged. Please repeat the request or rephrase it so I can retry.)");
     }
 
@@ -1718,8 +1730,26 @@ public class AgentOrchestrator {
      */
     static String diagramNotDeliveredNotice(RunGuard guard) {
         if (guard == null || guard.diagramDelivered || !guard.diagramRenderFailed) return null;
-        return LangText.of("\n\n（系统说明：这次没有生成新图——出图没有成功，没有新文件写入项目。上文提到的已有图表是之前生成的，不是这次的成果。可以重试出图。）",
+        return inUserLanguage(guard, "\n\n（系统说明：这次没有生成新图——出图没有成功，没有新文件写入项目。上文提到的已有图表是之前生成的，不是这次的成果。可以重试出图。）",
                 "\n\n(System note: no new diagram was produced this time. Rendering did not succeed and no new file was written to the project. Any existing diagram mentioned above is from an earlier run, not this one. You can retry.)");
+    }
+
+    private static final java.util.regex.Pattern HAN = java.util.regex.Pattern.compile("\\p{IsHan}");
+    private static final java.util.regex.Pattern KANA_HANGUL = java.util.regex.Pattern.compile("[\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]");
+    private static final java.util.regex.Pattern LATIN = java.util.regex.Pattern.compile("\\p{IsLatin}");
+
+    /**
+     * 追加在回答末尾的系统说明跟用户本句的语言走，与回复语言规则（#1999）一致：简体提问给简体、繁体提问给繁体、
+     * 英文提问给英文（dev-board#2136：简体对话里冒出繁体说明——桌面端请求不带界面语言，原先只看全局应用语言）。
+     * 判断不出时用应用语言。
+     */
+    static String inUserLanguage(RunGuard guard, String zh, String en) {
+        String msg = guard == null ? null : guard.userMessage;
+        if (msg == null || msg.isBlank() || KANA_HANGUL.matcher(msg).find()) return LangText.of(zh, en);
+        if (!HAN.matcher(msg).find()) return LATIN.matcher(msg).find() ? en : LangText.of(zh, en);
+        if (!com.checkba.util.ZhHantConverter.toTraditional(msg).equals(msg)) return zh;
+        if (com.checkba.util.ZhHantConverter.looksTraditional(msg)) return com.checkba.util.ZhHantConverter.toTraditional(zh);
+        return LangText.isEnglish() ? zh : LangText.of(zh, en);
     }
 
     /** 用户消息是否含明确的「记住」请求（中文子串匹配，英文按词边界）。 */
