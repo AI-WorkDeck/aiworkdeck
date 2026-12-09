@@ -28,9 +28,12 @@ app.whenReady().then(async () => {
   const dispose = installBackendRequestGate(window.webContents.session, { getState: () => ({ port, launch, closing: false }) })
   try {
     await window.loadURL(`http://127.0.0.1:${port}/`)
+    // dev-board#2164: a slow runner's page load must not use up the deadline the held request is judged by,
+    // and a cancelled request must fail the assertion at once instead of hanging until the watchdog.
+    launch.deadline = Date.now() + 10000
     const outcome = await window.webContents.executeJavaScript(`new Promise(resolve => {
       const request = new XMLHttpRequest(); request.open('GET', '/api/optional'); request.timeout = 50;
-      request.ontimeout = () => resolve('timeout'); request.onload = () => resolve('sent'); request.send();
+      request.ontimeout = () => resolve('timeout'); request.onload = () => resolve('sent'); request.onerror = () => resolve('cancelled'); request.send();
     })`)
     assert.equal(outcome, 'timeout')
     launch.fullReady = true
