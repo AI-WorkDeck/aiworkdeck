@@ -332,6 +332,9 @@ const FORCE_SAVE_DIRTY_AGE_BUSY_MS = 60000
 // 挪到宿主（字先记在宿主）→ 确认保存成功 → 换引擎 → 把记下的字放回原处。
 const ENGINE_HEAP_HARD_AT = 0.85
 const ENGINE_HEAP_WATCH_MS = 3000
+// 低于 recycleAt 时按最快增长（约 16 MB/s：Final 视图连续撤销每次 +8–17 MB）推算多久会到 recycleAt，
+// 到点前再量一次（3–60 秒）。量一次要从 1 GB 顶往下扫零：堆小时约 80 ms，所以低堆时不常量。
+const ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS = 16 * 1048576 / 1000
 // 保存失败等原因放弃这一次时，30 秒内不再挡键盘重试（免得每 3 秒挡一下）。
 const ENGINE_CEILING_RETRY_MS = 30000
 async function waitFor(cond, timeoutMs) {
@@ -1775,7 +1778,8 @@ export default {
     engineHeapPolicy() {
       let o = null
       try { o = JSON.parse(globalThis.localStorage?.getItem('awd.engineHeap') || 'null') } catch (e) { o = null }
-      const at = Number(o && o.recycleAt), every = Number(o && o.checkEveryMs), hard = Number(o && o.hardAt)
+      o = o || {} // 没设置时 Number(null) 是 0，会把 checkEveryMs 的默认 60 s 变成 0（每次保存后都量）
+      const at = Number(o.recycleAt), every = Number(o.checkEveryMs), hard = Number(o.hardAt)
       return { recycleAt: at > 0 && at <= 1 ? at : 0.7, checkEveryMs: Number.isFinite(every) && every >= 0 ? every : 60000,
         hardAt: hard > 0 && hard <= 1 ? hard : ENGINE_HEAP_HARD_AT }
     },
@@ -1785,37 +1789,38 @@ export default {
       clearTimeout(this._heapTimer)
       this._heapTimer = setTimeout(() => {
         this._heapTimer = null
-        if (!this.saving && !this._backendHealthDisposed) this.checkEngineHeap()
+        if (this.saving || this._backendHealthDisposed) return
+        if (Date.now() - (this._heapCheckedAt || 0) >= this.engineHeapPolicy().checkEveryMs) this.checkEngineHeap()
       }, 2000)
     },
+    // 量一次，并按结果排下一次（watchEngineHeap）：过 recycleAt 每 3 秒；低于它按最快增长推算的时间。
     async checkEngineHeap() {
       const policy = this.engineHeapPolicy()
       const executor = this.executor
       if (!executor || !this.file || this.memoryRenewing) return
-      // 换新已到期（过了 recycleAt）就不再节流：由 watchEngineHeap 每 3 秒量一次盯着硬上限
-      if (!this._engineRenewDue && Date.now() - (this._heapCheckedAt || 0) < policy.checkEveryMs) return
       this._heapCheckedAt = Date.now()
       let r = null
       try { r = await executor.executeCommand('get_engine_heap', {}, { background: true }) } catch (e) { return }
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
       const ratio = r.usedBytes / r.limitBytes
-      if (ratio < policy.recycleAt) return
+      this.watchEngineHeap(ratio >= policy.recycleAt ? ENGINE_HEAP_WATCH_MS : Math.max(ENGINE_HEAP_WATCH_MS,
+        Math.min(policy.checkEveryMs, (policy.recycleAt * r.limitBytes - r.usedBytes) / ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS)))
       if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }
-      if (this._engineRenewDue) return
+      if (ratio < policy.recycleAt || this._engineRenewDue) return
       this._engineRenewDue = true
-      this.watchEngineHeap()
       this.tryRenewEngine()
     },
-    // 换新到期但还等不到安静时刻：每 3 秒量一次，到硬上限就走 renewAtCeiling。
-    watchEngineHeap() {
+    // 到点再量；上次量之后没有输入、修改或命令就不量（堆不会自己涨），保存中、组字中、换引擎中顺延。
+    watchEngineHeap(delayMs) {
       clearTimeout(this._heapWatchTimer)
-      this._heapWatchTimer = setTimeout(async () => {
+      this._heapWatchTimer = setTimeout(() => {
         this._heapWatchTimer = null
-        if (!this._engineRenewDue || this._backendHealthDisposed) return
-        if (!this.saving && !this._imeComposing) await this.checkEngineHeap()
-        if (this._engineRenewDue && !this._backendHealthDisposed) this.watchEngineHeap()
-      }, ENGINE_HEAP_WATCH_MS)
+        if (this._backendHealthDisposed) return
+        const quiet = Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) <= (this._heapCheckedAt || 0)
+        if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
+        else this.checkEngineHeap()
+      }, delayMs)
     },
     // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
     // 1) 键盘从引擎挪到宿主输入框（组字中先等它上屏）；2) 已发进引擎的按键跑完、AI 命令结束；

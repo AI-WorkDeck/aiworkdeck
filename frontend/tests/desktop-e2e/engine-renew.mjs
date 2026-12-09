@@ -8,7 +8,8 @@
 //    提示写明恢复到哪一刻、之后的改动没保存上；全程不出现「保存失败」。
 // 3. 硬上限（dev-board#2174）：一直在打字时堆越过硬上限 → 不等 8 秒安静：键盘挪到宿主输入框 → 确认保存 →
 //    换引擎 → 记下的字放回原处。真键盘（经宿主按焦点路由）连续输入编号，换引擎前后一个都不能丢、顺序不乱，
-//    关掉重开后仍在磁盘上。
+//    关掉重开后仍在磁盘上。两种驱动：forced = 阈值压到最低；growth = 默认阈值，引擎里真分配内存
+//    （每 1.5 s 16 MB，约等于 Final 视图每次撤销的增长 db#2173），看默认节奏能不能赶在 1 GB 中止之前换掉。
 // 不碰用户的生产实例：Electron/后端的 home、userData、端口全部在临时目录（同 resize-recenter.mjs）。
 // 先构建本树的 H5、zetaoffice（含 LOWA 资源与 cjk* 字体）与后端 JAR；JAVA_HOME 指向 JDK 21。
 import fs from 'node:fs'
@@ -297,7 +298,7 @@ const FORMATS = {
     position: async name => { const nav = await exec(name, 'office_get_navigation', {}); return exec(name, 'office_activate_item', { id: 3, documentSeq: nav.documentSeq }) },
   },
 }
-const results = { renew: [], crash: null, ceiling: null }
+const results = { renew: [], crash: null, ceiling: {} }
 try {
   await until(async () => (await fetch(base + '/api/admin/wizard')).ok, 120000, 500)
   const dir = path.join(home, 'docs'); fs.mkdirSync(dir)
@@ -306,7 +307,7 @@ try {
   fs.copyFileSync(path.join(root, 'scripts/eval/fixtures/case-ledger.xlsx'), path.join(dir, 'case-ledger.xlsx'))
   fs.copyFileSync(path.join(root, 'scripts/eval/fixtures/case-report.pptx'), path.join(dir, 'case-report.pptx'))
   fs.copyFileSync(path.join(dir, docx), path.join(dir, 'crash-contract.docx'))
-  fs.copyFileSync(path.join(dir, docx), path.join(dir, 'ceiling-contract.docx'))
+  for (const mode of ['forced', 'growth']) fs.copyFileSync(path.join(dir, docx), path.join(dir, `ceiling-${mode}.docx`))
   for (let attempt = 1; ; attempt++) {
     try { evidence.runtime = (await start('warmup')).versions; await openFolder(dir); break }
     catch (error) { if (child) await quit().catch(() => {}); if (attempt >= 3) throw error }
@@ -397,8 +398,8 @@ try {
     assert.equal(results.crash.saveFailedFrames, 0, '「保存失败」 must not flash while recovering')
   }
   // 3. 硬上限（Word）：连续输入中越过硬上限
-  {
-    const name = 'ceiling-contract.docx', file = path.join(dir, name)
+  for (const mode of (process.env.CEILING_ONLY || 'forced,growth').split(',')) {
+    const name = `ceiling-${mode}.docx`, file = path.join(dir, name)
     const vmState = () => page.evaluate((expr, name) => { const e = (0, eval)(expr)(name); return e ? { renewing: !!e.memoryRenewing, held: e.renewTyped || '', active: document.activeElement?.tagName || '' } : null }, editorExpr, name)
     await setPolicy(null)
     await clickOpen(name)
@@ -414,16 +415,31 @@ try {
     let typed = '', stop = false
     const typer = (async () => { for (let i = 100; !stop; i++) { const tok = i + ' '; await page.keyboard.type(tok, { delay: 30 }); typed += tok; await sleep(120) } })()
     await sleep(4000)
-    await setPolicy({ recycleAt: 0.0001, hardAt: 0.0002, checkEveryMs: 0 })
     const t0 = Date.now()
-    await page.evaluate((expr, name) => (0, eval)(expr)(name).checkEngineHeap(), editorExpr, name)
-    await until(async () => (await vmState()).renewing, 15000, 20)
+    let grown = 0, growing = mode === 'growth'
+    const grower = (async () => {
+      while (growing) {
+        if (!(await vmState()).renewing) {
+          await page.evaluate((expr, name) => (0, eval)(expr)(name).webviewEl.executeJavaScript(
+            'void (() => { const n = 16 << 20, p = Module._malloc(n); if (p) Module.HEAPU8.fill(1, p, p + n) })()'), editorExpr, name)
+          grown++
+        }
+        await sleep(1500)
+      }
+    })()
+    if (mode === 'forced') {
+      await setPolicy({ recycleAt: 0.0001, hardAt: 0.0002, checkEveryMs: 0 })
+      await page.evaluate((expr, name) => (0, eval)(expr)(name).checkEngineHeap(), editorExpr, name)
+    }
+    await until(async () => (await vmState()).renewing || (await editorState(name)).webview !== oldEngine, mode === 'growth' ? 240000 : 15000, 20)
+    growing = false
+    await grower
     let maxHeld = '', heldFocus = '', shot = false
     while ((await vmState()).renewing) {
       const s = await vmState()
       if (s.held.length > maxHeld.length) maxHeld = s.held
       if (s.held && !heldFocus) heldFocus = s.active
-      if (s.held.length > 8 && !shot) { shot = true; await page.screenshot({ path: path.join(run, 'ceiling-held.png') }) }
+      if (s.held.length > 8 && !shot) { shot = true; await page.screenshot({ path: path.join(run, `ceiling-${mode}-held.png`) }) }
       if (Date.now() - t0 > 150000) throw new Error('ceiling renew did not finish in 150 s')
       await sleep(50)
     }
@@ -438,24 +454,25 @@ try {
     const live = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 1495, maxParagraphs: 12 }))
     const watch = await page.evaluate(() => window.__r086)
     const state = await editorState(name)
-    const editorLog = await page.evaluate((expr, name) => String((0, eval)(expr)(name).log || '').split('\n').filter(l => /renew|restored|heap|ceiling/.test(l)).slice(-12), editorExpr, name)
+    const editorLog = await page.evaluate((expr, name) => String((0, eval)(expr)(name).log || '').split('\n').filter(l => /renew|restored|heap|ceiling|render-process-gone/.test(l)).slice(-30), editorExpr, name)
     await close(name)
     await clickOpen(name)
     await waitReady(name)
     const reopened = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 1495, maxParagraphs: 12 }))
-    results.ceiling = { renewedMs, engineSwapped: newEngine !== oldEngine, typedChars: typed.length, tokens: typed.trim().split(' ').length,
+    const c = results.ceiling[mode] = { mode, grownMB: grown * 16, renewedMs, engineSwapped: newEngine !== oldEngine, typedChars: typed.length, tokens: typed.trim().split(' ').length,
       heldInHost: maxHeld.length, heldFocus, liveHasAll: live.includes(typed.trim()), reopenedHasAll: reopened.includes(typed.trim()),
       notice: state.notice, toasts: watch.toasts, saveFailedFrames: watch.saveFailed, editorLog }
-    log('ceiling', JSON.stringify(results.ceiling))
+    log('ceiling', JSON.stringify(c))
     await close(name)
-    assert.ok(results.ceiling.engineSwapped, 'the engine was renewed at the ceiling while typing went on')
-    assert.ok(results.ceiling.heldInHost > 0, 'keys typed during the swap went to the host box (test must type through the swap)')
+    assert.ok(c.editorLog.some(l => l.includes('heap over hard ceiling')) && !c.editorLog.some(l => /render-process-gone|crashed/.test(l)), mode + ': planned ceiling renew, no abort: ' + c.editorLog.join(' | '))
+    assert.ok(c.engineSwapped, 'the engine was renewed at the ceiling while typing went on')
+    assert.ok(c.heldInHost > 0, 'keys typed during the swap went to the host box (test must type through the swap)')
     assert.equal(heldFocus, 'TEXTAREA', 'during the swap the keyboard is in the host box')
-    assert.ok(results.ceiling.liveHasAll, 'every typed number is in the document, in order: ' + typed.slice(0, 80))
-    assert.ok(results.ceiling.reopenedHasAll, 'and still there after close + reopen')
-    assert.equal(results.ceiling.notice, '', 'nothing left over for the user to copy')
-    assert.equal(results.ceiling.saveFailedFrames, 0, '「保存失败」 must not flash')
-    assert.ok(results.ceiling.toasts.some(t => /document engine was refreshed|已刷新文档引擎/.test(t)), 'calm notice: ' + JSON.stringify(results.ceiling.toasts))
+    assert.ok(c.liveHasAll, 'every typed number is in the document, in order: ' + typed.slice(0, 80))
+    assert.ok(c.reopenedHasAll, 'and still there after close + reopen')
+    assert.equal(c.notice, '', 'nothing left over for the user to copy')
+    assert.equal(c.saveFailedFrames, 0, '「保存失败」 must not flash')
+    assert.ok(c.toasts.some(t => /document engine was refreshed|已刷新文档引擎/.test(t)), 'calm notice: ' + JSON.stringify(c.toasts))
   }
   write('results.json', results)
   console.log(JSON.stringify({ pass: 1, fail: 0, run }))

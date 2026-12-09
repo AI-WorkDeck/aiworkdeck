@@ -37,7 +37,7 @@ function editor(o = {}) {
     memoryRenewing: false, renewTyped: '', engineNotice: '', _cmdBusy: 0, _heapCheckedAt: 0, heapUsed: 600 * MB,
     log: [], appendLog(m) { this.log.push(m) }, $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
     focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
-    tryRenewEngine() { calls.push('tryRenewEngine') }, watchEngineHeap() { calls.push('watch') },
+    tryRenewEngine() { calls.push('tryRenewEngine') }, watchEngineHeap(ms) { calls.push('watch'); this.nextProbeMs = ms },
     async flushSave() { calls.push('flushSave'); this.dirty = false; return true },
     async remountEditor() { calls.push('remount') },
     ...o,
@@ -57,7 +57,7 @@ function editor(o = {}) {
 
 test('policy: hard ceiling defaults to 0.85 and is adjustable like recycleAt', () => {
   const v = editor()
-  assert.equal(v.engineHeapPolicy().hardAt, 0.85)
+  assert.deepEqual({ ...v.engineHeapPolicy() }, { recycleAt: 0.7, checkEveryMs: 60000, hardAt: 0.85 }, 'no setting = defaults (not checkEveryMs 0)')
   ctx.globalThis.localStorage = { getItem: () => JSON.stringify({ recycleAt: 0.001, hardAt: 0.002, checkEveryMs: 0 }) }
   assert.deepEqual({ ...v.engineHeapPolicy() }, { recycleAt: 0.001, checkEveryMs: 0, hardAt: 0.002 })
   delete ctx.globalThis.localStorage
@@ -72,23 +72,50 @@ test('the heap is measured after a save even when the lawyer has already typed a
   assert.equal(checked, 1)
 })
 
-test('over recycleAt: renew becomes due, hot sampling starts, soft renew still waits for quiet', async () => {
+test('next probe: every 3 s over recycleAt; below it, before the fastest growth (16 MB/s) could reach it, 3-60 s', async () => {
+  const at = async used => { const v = editor({ heapUsed: used * MB, _engineRenewDue: true }); await v.checkEngineHeap(); return Math.round(v.nextProbeMs / 1000) }
+  assert.equal(await at(750), 3)
+  assert.equal(await at(300), 26, '(0.7 x 1024 - 300) MB / 16 MB/s')
+  assert.equal(await at(690), 3, 'close to recycleAt: never below 3 s')
+  assert.equal(await at(10), 44)
+  ctx.globalThis.localStorage = { getItem: () => JSON.stringify({ checkEveryMs: 20000 }) }
+  assert.equal(await at(10), 20, 'checkEveryMs caps the wait')
+  delete ctx.globalThis.localStorage
+})
+
+test('the watch probes only when something happened since the last probe, and never mid-save / mid-composition', () => {
+  const realSetTimeout = ctx.setTimeout
+  ctx.setTimeout = (fn) => { fn(); return 0 }
+  const run = o => { let probes = 0, rearmed = 0; const v = editor({ _heapCheckedAt: 1000, checkEngineHeap() { probes++ }, ...o })
+    v.watchEngineHeap = function (ms) { if (rearmed++ < 1) methods.watchEngineHeap.call(this, ms) }
+    v.watchEngineHeap(3000); return probes }
+  try {
+    assert.equal(run({ _lastInteractionAt: 500, _lastCmdAt: 900 }), 0, 'quiet: the heap cannot have grown')
+    assert.equal(run({ _lastInteractionAt: 2000 }), 1, 'typed since: probe')
+    assert.equal(run({ _lastCmdAt: 2000 }), 1, 'command since: probe')
+    assert.equal(run({ _lastInteractionAt: 2000, saving: true }), 0)
+    assert.equal(run({ _lastInteractionAt: 2000, _imeComposing: true }), 0)
+    assert.equal(run({ _lastInteractionAt: 2000, memoryRenewing: true }), 0)
+  } finally { ctx.setTimeout = realSetTimeout }
+})
+
+test('over recycleAt: renew becomes due, soft renew still waits for quiet', async () => {
   const v = editor({ heapUsed: 750 * MB, renewAtCeiling() { v.calls.push('ceiling') } })
   await v.checkEngineHeap()
   assert.equal(v._engineRenewDue, true)
   assert.deepEqual(v.calls.filter(c => c !== 'get_engine_heap'), ['watch', 'tryRenewEngine'])
 })
 
-test('renew already due: the next sample is not throttled, and over the ceiling it renews without waiting for quiet', async () => {
+test('renew already due and over the ceiling: renews without waiting for quiet', async () => {
   const v = editor({ heapUsed: 900 * MB, _engineRenewDue: true, _heapCheckedAt: Date.now(), renewAtCeiling() { v.calls.push('ceiling') } })
   await v.checkEngineHeap()
-  assert.deepEqual(v.calls, ['get_engine_heap', 'ceiling'])
+  assert.deepEqual(v.calls, ['get_engine_heap', 'watch', 'ceiling'])
 })
 
 test('a heap that jumps straight past the ceiling also goes to the ceiling path', async () => {
   const v = editor({ heapUsed: 880 * MB, renewAtCeiling() { v.calls.push('ceiling') } })
   await v.checkEngineHeap()
-  assert.deepEqual(v.calls, ['get_engine_heap', 'ceiling'])
+  assert.deepEqual(v.calls, ['get_engine_heap', 'watch', 'ceiling'])
 })
 
 test('ceiling order: input held in the host -> engine drained -> save confirmed -> position -> new engine', async () => {
