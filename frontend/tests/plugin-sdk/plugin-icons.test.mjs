@@ -21,3 +21,23 @@ test('baoqingtian uses character avatar while project-im, due-diligence, tencent
   assert.notDeepEqual(tmPaths, defaultPaths, 'tencent-meeting must not fall back to default puzzle icon')
   assert.equal(getPluginRailSvgPaths('project-im').length, imPaths.length)
 })
+
+// dev-board#2134: manifest icon fallback for plugins without a host glyph
+test('only a relative image path inside the package counts as a manifest icon', async () => {
+  const { isPackageIconPath } = await import('../../src/config/pluginIcons.js')
+  for (const ok of ['assets/icon-512.png', 'icon.svg', 'img/logo.WEBP', 'a_b-c/d.jpeg']) assert.equal(isPackageIconPath(ok), true, ok)
+  for (const bad of ['\u{1F4BC}', '', null, undefined, 42, '/etc/x.png', '../x.png', 'a/../../x.png',
+    'https://evil.example/x.png', 'data:image/png;base64,AAAA', 'assets/notes.txt', 'assets/icon.png?x=1', 'C:\\x.png']) {
+    assert.equal(isPackageIconPath(bad), false, String(bad))
+  }
+})
+
+test('a broken icon URL falls back to the glyph (usablePluginAvatar -> null)', async () => {
+  const { usablePluginAvatar, markPluginIconBroken } = await import('../../src/config/pluginIcons.js')
+  const url = '/api/plugin-web/aifirm-partner/__icon'
+  assert.equal(usablePluginAvatar(url), url)
+  assert.equal(usablePluginAvatar(null), null)
+  markPluginIconBroken(url)
+  assert.equal(usablePluginAvatar(url), null)
+  assert.equal(usablePluginAvatar('/static/icons/plugin-baoqingtian.png'), '/static/icons/plugin-baoqingtian.png')
+})

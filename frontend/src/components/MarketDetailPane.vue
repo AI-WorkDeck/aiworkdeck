@@ -6,7 +6,7 @@
       <!-- 头部：图标 + 名称 + 元信息 + 动作（VS Code 扩展详情页结构） -->
       <view class="mdp-head">
         <view class="mdp-glyph" :class="{ 'is-plugin': spec.kind === 'plugin', 'has-avatar': !!headAvatarUrl }">
-          <image v-if="headAvatarUrl" :src="headAvatarUrl" class="mdp-avatar" mode="aspectFill" />
+          <image v-if="headAvatarUrl" :src="headAvatarUrl" class="mdp-avatar" mode="aspectFill" @error="iconBroken(headAvatarUrl)" />
           <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path v-for="(d, gi) in headGlyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -337,11 +337,11 @@ import { errorText } from '@/utils/errorToast.js'
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
 // 装/卸/启停后通过 uni.$emit('awd:market-changed') 通知左栏刷新。
-import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl } from '@/services/api.js'
+import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl, resolvePluginIconUrl } from '@/services/api.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { setActiveSkin, getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { ICONS } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { buildVoiceGroupSkill } from '@/config/leftSidebarPlugins.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { formatPrice, isPaid, paidState, priceCentsOf, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
@@ -508,7 +508,9 @@ export default {
     },
     headAvatarUrl() {
       if (this.spec.kind !== 'plugin') return null
-      return typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(this.spec.id) : null
+      const mapped = typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(this.spec.id) : null
+      // dev-board#2134: installed copy's own manifest icon when there is no host glyph
+      return usablePluginAvatar(mapped || resolvePluginIconUrl(this.spec.id, this.installedInfo && this.installedInfo.icon))
     },
     headGlyph() {
       if (this.spec.kind === 'plugin') {
@@ -714,6 +716,9 @@ export default {
     this.stopPackPoll()
   },
   methods: {
+    iconBroken(url) {
+      markPluginIconBroken(url)
+    },
     builtinPluginName() {
       const builtinKey = this.spec && this.spec.kind === 'plugin' && this.spec.id
         ? BUILTIN_PLUGIN_NAME_KEYS[this.spec.id]

@@ -58,8 +58,8 @@
           class="msb-row"
           @tap="openDetail(row)"
         >
-          <view class="msb-row-glyph" :class="{ 'is-plugin': row.kind === 'plugin' || row.panel, 'has-avatar': !!row.avatarUrl }">
-            <image v-if="row.avatarUrl" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" />
+          <view class="msb-row-glyph" :class="{ 'is-plugin': row.kind === 'plugin' || row.panel, 'has-avatar': !!usableAvatar(row.avatarUrl) }">
+            <image v-if="usableAvatar(row.avatarUrl)" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" @error="iconBroken(row.avatarUrl)" />
             <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -179,8 +179,8 @@
             class="msb-row"
             @tap="openDetail(row)"
           >
-            <view class="msb-row-glyph is-plugin" :class="{ 'has-avatar': !!row.avatarUrl }">
-              <image v-if="row.avatarUrl" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" />
+            <view class="msb-row-glyph is-plugin" :class="{ 'has-avatar': !!usableAvatar(row.avatarUrl) }">
+              <image v-if="usableAvatar(row.avatarUrl)" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" @error="iconBroken(row.avatarUrl)" />
               <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -222,14 +222,14 @@ import { errorText } from '@/utils/errorToast.js'
 // 插件广场左栏面板（VS Code 扩展栏形态）：搜索 + 已安装/Skill 广场/插件广场
 // 两个独立滚动分组的紧凑列表；点行在中栏开详情 tab（emit open-detail），行内快捷安装。
 // 数据与安装链路复用 MarketPane 同一组 services/api.js 封装。
-import { getApiBaseUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
+import { getApiBaseUrl, resolvePluginIconUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
 import AwdInlineError from './AwdInlineError.vue'
 import { pluginUpdates, refreshPluginUpdates } from '@/composables/usePluginUpdates.js'
 import { isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { planMarketUpdates } from '@/utils/marketAutoUpdate.js'
 import { updateAllMarketItems } from '@/composables/useMarketAutoUpdate.js'
 import { ICONS } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { isNewlyAuthored } from '@/utils/authoredSkills.mjs'
@@ -370,7 +370,7 @@ export default {
           id: p.id,
           name: localizedName || p.name || p.id,
           desc: p.description || '',
-          avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null,
+          avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null) || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(p.id, p.icon) : null),
           glyph: typeof getPluginGlyphPaths === 'function' ? getPluginGlyphPaths(p.id) : ICONS.blocks,
           meta: p.version ? ('v' + p.version) : '',
           stateLabel: updatable || held ? this.$t('market.updateAvailable') : (p.enabled ? this.$t('market.enabledTag') : this.$t('market.disabledTag')),
@@ -467,7 +467,9 @@ export default {
           id: m.id,
           name: localizedName || m.name || m.id,
           desc: m.description || '',
-          avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(m.id) : null,
+          // registry `icon` is an emoji: only an installed copy's manifest icon is used (dev-board#2134)
+          avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(m.id) : null)
+            || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(m.id, ((this.plugins || []).find(p => p.id === m.id) || {}).icon) : null),
           glyph: typeof getPluginGlyphPaths === 'function' ? getPluginGlyphPaths(m.id) : ICONS.blocks,
           meta: metaParts.join(' · ') || this.$t('market.pluginLabel'),
           installed: installedIds.has(m.id) || !!m.installed,
@@ -500,6 +502,12 @@ export default {
     uni.$off(APP_LANGUAGE_EVENT, this.reloadAll)
   },
   methods: {
+    usableAvatar(url) {
+      return usablePluginAvatar(url)
+    },
+    iconBroken(url) {
+      markPluginIconBroken(url)
+    },
     /** 内置插件名在中英两种语言下的叫法（搜索用，patrol 1204-0720：英文界面搜「依据」也要找得到） */
     builtinPluginNames(id) {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''

@@ -186,4 +186,70 @@ class PluginWebControllerTest {
         pluginService.init();
         assertEquals(404, get("ghost-plugin", "index.html").getStatusCode().value());
     }
+
+    // ==== manifest icon (rail / tab / Marketplace fallback, dev-board#2134) ====
+
+    private void writeIconPlugin(String id, String iconJson) throws IOException {
+        Path dir = pluginsDir.resolve(id);
+        Files.createDirectories(dir.resolve("assets"));
+        Files.writeString(dir.resolve("manifest.json"), """
+                {
+                  "id": "%s",
+                  "name": "Icon plugin",
+                  "version": "1.0.0",
+                  "icon": %s
+                }
+                """.formatted(id, iconJson), StandardCharsets.UTF_8);
+        Files.write(dir.resolve("assets").resolve("icon-512.png"), new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47});
+        Files.writeString(dir.resolve("assets").resolve("notes.txt"), "not an image", StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("assets").resolve("icon.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>", StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("manifest icon inside the package is served as an image with a locked-down CSP")
+    void servesManifestIcon() throws IOException {
+        writeIconPlugin("icon-plugin", "\"assets/icon-512.png\"");
+        pluginService.init();
+        ResponseEntity<byte[]> resp = controller.icon("icon-plugin");
+        assertEquals(200, resp.getStatusCode().value());
+        assertEquals("image/png", resp.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE));
+        assertEquals("nosniff", resp.getHeaders().getFirst("X-Content-Type-Options"));
+        assertTrue(resp.getHeaders().getFirst("Content-Security-Policy").startsWith("default-src 'none'"));
+        assertEquals(4, resp.getBody().length);
+    }
+
+    @Test
+    @DisplayName("svg icon is served as image/svg+xml (the host shows it with <img>, never inline)")
+    void servesSvgIcon() throws IOException {
+        writeIconPlugin("svg-plugin", "\"assets/icon.svg\"");
+        pluginService.init();
+        ResponseEntity<byte[]> resp = controller.icon("svg-plugin");
+        assertEquals(200, resp.getStatusCode().value());
+        assertEquals("image/svg+xml", resp.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE));
+    }
+
+    @Test
+    @DisplayName("emoji, traversal, absolute, non-image, missing and outside-symlink icons are 404")
+    void rejectsUnsafeOrMissingIcons() throws IOException {
+        String[][] cases = {
+                {"emoji-icon", "\"\\uD83D\\uDCBC\""},
+                {"up-icon", "\"../secret.png\""},
+                {"abs-icon", "\"/etc/passwd.png\""},
+                {"txt-icon", "\"assets/notes.txt\""},
+                {"none-icon", "\"assets/missing.png\""},
+                {"url-icon", "\"https://example.com/a.png\""},
+        };
+        for (String[] c : cases) writeIconPlugin(c[0], c[1]);
+        Path outside = Files.createTempFile("outside", ".png");
+        writeIconPlugin("link-icon", "\"assets/link.png\"");
+        Files.createSymbolicLink(pluginsDir.resolve("link-icon").resolve("assets").resolve("link.png"), outside);
+        pluginService.init();
+        for (String[] c : cases) {
+            assertEquals(404, controller.icon(c[0]).getStatusCode().value(), c[0]);
+        }
+        assertEquals(404, controller.icon("link-icon").getStatusCode().value(), "symlink out of the package");
+        assertEquals(404, controller.icon("ghost-plugin").getStatusCode().value());
+        assertEquals(404, controller.icon("Bad_ID").getStatusCode().value());
+        Files.deleteIfExists(outside);
+    }
 }

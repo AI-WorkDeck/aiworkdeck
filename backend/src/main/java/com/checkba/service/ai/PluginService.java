@@ -19,6 +19,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * Service to manage backend plugins.
@@ -1399,6 +1400,35 @@ public class PluginService {
             return target.isFile() ? target : null;
         } catch (IOException e) {
             log.warn("Plugin web path check failed for '{}': {}", subPath, e.getMessage());
+            return null;
+        }
+    }
+
+    /** manifest.icon a host may show as an image: a relative path inside the package, image extension only. */
+    static final Pattern PACKAGE_ICON_PATH = Pattern.compile("^(?!/)(?!.*\\.\\.)[A-Za-z0-9_./-]{1,200}\\.(?i:png|jpe?g|webp|gif|svg)$");
+    static final long PACKAGE_ICON_MAX_BYTES = 2L * 1024 * 1024;
+
+    /**
+     * The plugin's own manifest icon file (rail / tab / Marketplace fallback for plugins without a host glyph).
+     * Only the file the manifest names, only inside the plugin directory (canonical path), only images up to 2 MB.
+     * Older registry manifests carry an emoji in {@code icon}: that is not a path and yields null.
+     */
+    public File resolvePackageIcon(String pluginId) {
+        PluginMetadata meta = getPlugin(pluginId);
+        File pluginDir = getPluginDir(pluginId);
+        String icon = meta == null ? null : meta.getIcon();
+        if (pluginDir == null || icon == null || !PACKAGE_ICON_PATH.matcher(icon).matches()) {
+            return null;
+        }
+        try {
+            File target = new File(pluginDir, icon);
+            String base = pluginDir.getCanonicalPath() + File.separator;
+            if (!target.getCanonicalPath().startsWith(base) || !target.isFile() || target.length() > PACKAGE_ICON_MAX_BYTES) {
+                return null;
+            }
+            return target;
+        } catch (IOException e) {
+            log.warn("Plugin icon path check failed for '{}': {}", pluginId, e.getMessage());
             return null;
         }
     }
