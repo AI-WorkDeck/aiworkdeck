@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Deshacer (Cmd/Ctrl+Z)",
     "redo": "Rehacer (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Copiar formato: haz clic para aplicarlo una vez, doble clic para seguir aplicándolo (Esc para terminar)",
     "paraStyle": "Estilo de párrafo",
     "font": "Fuente",
     "fontFallback": "Fuente",

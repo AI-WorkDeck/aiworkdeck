@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Αναίρεση (Cmd/Ctrl+Z)",
     "redo": "Επανάληψη (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Πινέλο μορφοποίησης: κάντε κλικ για μία εφαρμογή, διπλό κλικ για συνεχή εφαρμογή (Esc για τερματισμό)",
     "paraStyle": "Στυλ παραγράφου",
     "font": "Γραμματοσειρά",
     "fontFallback": "Γραμματοσειρά",

@@ -809,3 +809,13 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 ## 新文档窗口的原生黑边（dev-board#1688）
 
 空白预热后装载真实文档会创建替换Qt窗口；Fullscreen和UNO窗口几何正确仍可能保留顶部26px、左4px的旧装饰空隙。真实LOWA隔离浏览器已复现，同尺寸resize可清除，viewData和光标几何不变；改宿主底色或反复Fullscreen开关不能作为修复。`set_chrome`实际变更后发一次`ui_layout`，Boot仅在ready且画布非零时同步当前几何；只读可见性查询不发，不恢复周期resize心跳。回归boot-resize与nativeMenuPrune，实测范围见docs/dev-notes/verification/2026-11-04-editor-black-edge.md。
+
+## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
+
+- 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。
+- 引擎：`office_thread.js` 的 `setFormatPainter` 派发引擎自己的 `.uno:FormatPaintbrush`（常驻带 `PersistentCopy`，开关语义：已开先关再开）；状态没有属性可读，`formatPainterOn()` 用一次性 status listener 取 `State`。`get_ui_state.formatPainter` 随常规刷新回报，单次刷完按钮自己熄灭。
+- Esc：开着时 `ui_command escape` 只关格式刷（不投递原生 Esc、不取消选区）；焦点还在宿主工具栏时由 `onDocKeydown` 关。
+- 光标：引擎不给画布设光标（真机读回 `auto`）。`editor-main.js` 按回包里的 `formatPainter` 切 `html.lo-format-painter`，`editor.html` 用 `!important` 换成刷子 SVG（压过选区拖拽写的内联 cursor）；开着时 `zetaOfficeSelectionDrag` 让出按下事件。
+- **已知缺口（跨格式联查）**：Impress 上引擎能上膛（State=true）但刷不上（选中形状点目标、文字编辑态拖选目标都无效，2026-12-09 真引擎探针），所以 PPT 不显示按钮、`ui_command` 报不支持；PDF 无格式概念，不适用。跟进见 dev-board#2168。
+- 回归：`npm run test:lowa-format-painter`（真引擎、真鼠标，结果读导出的 docx `w:rPr/w:jc` 与 xlsx `styles.xml`）；`tests/lowa-unit/nativeKeyDocs.test.mjs` 的 Esc 用例。
+

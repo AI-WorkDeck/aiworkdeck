@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "元に戻す (Cmd/Ctrl+Z)",
     "redo": "やり直す (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "書式のコピー/貼り付け：クリックで 1 回、ダブルクリックで連続して適用（Esc で終了）",
     "paraStyle": "段落スタイル",
     "font": "フォント",
     "fontFallback": "フォント",

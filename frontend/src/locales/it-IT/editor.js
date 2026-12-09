@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Annulla (Cmd/Ctrl+Z)",
     "redo": "Ripeti (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Copia formato: fai clic per applicarlo una volta, doppio clic per continuare (Esc per terminare)",
     "paraStyle": "Stile di paragrafo",
     "font": "Carattere",
     "fontFallback": "Carattere",

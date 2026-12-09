@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Отменить (Cmd/Ctrl+Z)",
     "redo": "Повторить (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Формат по образцу: щелкните, чтобы применить один раз, дважды — чтобы применять несколько раз (Esc — выход)",
     "paraStyle": "Стиль абзаца",
     "font": "Шрифт",
     "fontFallback": "Шрифт",

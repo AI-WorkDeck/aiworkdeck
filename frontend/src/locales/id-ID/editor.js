@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Urungkan (Cmd/Ctrl+Z)",
     "redo": "Ulangi (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Pewarna Format: klik untuk menerapkan sekali, klik dua kali untuk terus menerapkan (Esc untuk berhenti)",
     "paraStyle": "Gaya paragraf",
     "font": "Huruf",
     "fontFallback": "Huruf",

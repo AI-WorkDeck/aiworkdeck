@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Annuler (Cmd/Ctrl+Z)",
     "redo": "Rétablir (Cmd/Ctrl+Maj+Z)",
+    "formatPainter": "Reproduire la mise en forme : cliquez pour l’appliquer une fois, double-cliquez pour continuer (Échap pour arrêter)",
     "paraStyle": "Style de paragraphe",
     "font": "Police",
     "fontFallback": "Police",

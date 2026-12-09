@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Rückgängig (Cmd/Ctrl+Z)",
     "redo": "Wiederholen (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Format übertragen: Klicken für einmal, Doppelklick zum mehrfachen Übertragen (Esc zum Beenden)",
     "paraStyle": "Absatzformat",
     "font": "Schriftart",
     "fontFallback": "Schriftart",

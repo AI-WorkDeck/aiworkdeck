@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Buat asal (Cmd/Ctrl+Z)",
     "redo": "Buat semula (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Pelukis Format: klik untuk menggunakan sekali, dwiklik untuk terus menggunakan (Esc untuk berhenti)",
     "paraStyle": "Gaya perenggan",
     "font": "Fon",
     "fontFallback": "Fon",

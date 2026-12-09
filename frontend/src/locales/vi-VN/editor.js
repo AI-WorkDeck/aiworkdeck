@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Hoàn tác (Cmd/Ctrl+Z)",
     "redo": "Làm lại (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Sao chép định dạng: bấm để áp dụng một lần, bấm đúp để áp dụng liên tục (Esc để dừng)",
     "paraStyle": "Kiểu đoạn văn",
     "font": "Phông chữ",
     "fontFallback": "Phông chữ",

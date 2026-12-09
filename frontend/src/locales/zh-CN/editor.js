@@ -476,6 +476,7 @@ export default {
   toolbar: {
     undo: '撤销 (Cmd/Ctrl+Z)',
     redo: '重做 (Cmd/Ctrl+Shift+Z)',
+    formatPainter: '格式刷：单击刷一次，双击可连续使用（按 Esc 退出）',
     paraStyle: '段落样式',
     font: '字体',
     fontFallback: '字体',

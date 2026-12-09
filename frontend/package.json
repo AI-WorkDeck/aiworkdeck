@@ -97,6 +97,7 @@
     "test:lowa-editor-skin": "node tests/lowa-e2e/editor-skin.mjs",
     "test:lowa-word-review": "node tests/lowa-e2e/word-review.mjs",
     "test:lowa-agent-read-inline": "node tests/lowa-e2e/agent-read-inline-paragraphs.mjs",
+    "test:lowa-format-painter": "node tests/lowa-e2e/format-painter.mjs",
     "test:lowa-revision-view-toggle": "node tests/lowa-e2e/revision-view-toggle.mjs",
     "test:lowa-guest-panel-language": "node tests/lowa-e2e/guest-panel-language.mjs",
     "test:lowa-multilang-fonts": "node tests/lowa-e2e/multilang-fonts.mjs",

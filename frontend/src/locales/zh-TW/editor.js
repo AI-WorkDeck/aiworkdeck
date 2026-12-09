@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "撤銷 (Cmd/Ctrl+Z)",
     "redo": "重做 (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "複製格式：按一下套用一次，按兩下可連續套用（按 Esc 結束）",
     "paraStyle": "段落樣式",
     "font": "字型",
     "fontFallback": "字型",
