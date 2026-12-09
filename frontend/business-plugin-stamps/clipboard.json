@@ -9,7 +9,7 @@
     "821551fbaecf311a7b31fe02bc16f81f276e47bb971a0f9e664238550c00502e  frontend/plugin-app/clipboard/UnlockHint.vue",
     "3415a07bec89dfd253dcf2c9f90003594e6a2045c322053e605178046f29b5b3  frontend/plugin-app/clipboard/api.js",
     "96b9a099801ca663d2dfac05c80e02b8ad3687102830693c03b5e27063b2bb24  frontend/plugin-app/index.html",
-    "8b709bf6d5de446f63b0fe048d70dec4f489dac16f8ee90afdbffe481ad3b320  frontend/plugin-app/main.js",
+    "2983b83a711d9c1bfa1a26642efdc04421fa6c6bf98a7cd2421fefce43dae2cd  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
     "2316842042c7110ed6e7229c1d6133478c922f75045db25efcb16d6c360c022e  frontend/src/components/AwdDialog.vue",
@@ -100,6 +100,7 @@
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  frontend/src/static/iconmark_v2.png",
     "00cfb7f3a2b19f4000d129ee9bc5ee9a352b6b6e2aa67df1eb49403dcbf89742  frontend/src/utils/dialog.js",
     "72801882a91e42e90ca5e5ded1e7df3c87cac2db3c1f13959c163c642d44897c  frontend/src/utils/dialogCore.js",
+    "6d955cb5d227902fa9d07922eb6fb2504f7de0cbd3fb42a3150c06b5130ac685  frontend/src/utils/modalEscape.js",
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "0af1bba832fd59f4509763b11e5dd83d2b27cfda5a5a818e0de06f169aa8f33e  frontend/src/utils/requestGeneration.js",
     "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
@@ -119,12 +120,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "9a7720b3e1571ab2216abcfb7692b07cb7502c262d8a9dfbb89716dc96bbc219  official-plugins/clipboard/web/assets/index-CAhqTVuQ.js",
-    "ddadb04fd247854e770bf3f0067a256d257bec7079b398fe69e51d9c3653e6d9  official-plugins/clipboard/web/assets/index-ukwAFBor.css",
-    "0e554b9678239bf283d55b31cc73a4e2848b95c48ba292f2021df0403bc49a0b  official-plugins/clipboard/web/assets/pages-panel.CsipxXmw.js",
-    "10b28ed06d39a6ee0d9b0e00c957287d2b652f56743c69dd14c4e888d9b06634  official-plugins/clipboard/web/assets/panel-Q8JKbPaG.css",
+    "6c0faa8427284bfe17634b694e5d5e3fb3a5aaf2d511cfe5dce187f1a4fd941e  official-plugins/clipboard/web/assets/index-B9d8cenC.css",
+    "4a7ef0241ac52b90bd8dd57d56c012b5a377adb20858abe243ee8d48c17066a7  official-plugins/clipboard/web/assets/index-YI2IWKS_.js",
+    "969eb38e0192820b9a4317bb6446d1260109cc2c543f8d4a638ac5bdcba09bb8  official-plugins/clipboard/web/assets/pages-panel.DZxFmxH8.js",
+    "613a1119bd3a673a85b09cc3b7bbe3f7bf4ecdc5a184dc01b49162139aea710d  official-plugins/clipboard/web/assets/panel-BGG2lAy7.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/clipboard/web/assets/uni.01746ec0.css",
-    "09c1381d4fcb95a440c3957dff6cc4e8be0d1659c1ccce20d8172a36d231787e  official-plugins/clipboard/web/index.html",
+    "720e6c81035f5c7576d481d32582f3580d2d0ba6d4c3c937cd9813c84c1ff38c  official-plugins/clipboard/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/clipboard/web/static/iconmark_v2.png"
   ]
 }

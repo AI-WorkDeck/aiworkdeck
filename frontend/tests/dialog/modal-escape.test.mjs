@@ -186,3 +186,14 @@ test('hand-drawn host modals carry v-awd-modal (Esc + focus return)', () => {
   const missing = MODALS.filter((f) => !fs.readFileSync(path.join(src, f), 'utf8').includes('v-awd-modal'))
   assert.deepEqual(missing, [])
 })
+
+test('calendar task dialog footer buttons are keyboard buttons, so the delete confirm can give focus back to Delete', () => {
+  // A <view> without tabindex never takes focus on click; the AwdDialog then has nothing to return to.
+  // The calendar plugin compiles its own copy (plugin-app/calendar), so both are checked.
+  for (const f of ['components/calendar/TaskDialog.vue', '../plugin-app/calendar/TaskDialog.vue']) {
+    const footer = fs.readFileSync(path.join(src, f), 'utf8').match(/<view class="td-footer">([\s\S]*?)\n      <\/view>/)[1]
+    const buttons = [...footer.matchAll(/<view [^>]*class="td-btn [^>]*>/g)].map((m) => m[0])
+    assert.ok(buttons.length >= 5, f)
+    for (const b of buttons) assert.match(b, /tabindex="0" role="button" @keydown\.enter\.prevent="[^"]+" @keydown\.space\.prevent="[^"]+"/, `${f}: ${b}`)
+  }
+})
