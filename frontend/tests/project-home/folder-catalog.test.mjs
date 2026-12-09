@@ -5,17 +5,33 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { errorText } from '../_lib/error-text.mjs'
+import { confirmProjectDelete, deleteProjectWithLibrary } from '../../src/utils/caseLibraryDelete.js'
 const source = readFileSync(new URL('../../src/components/welcome/FolderCatalog.vue', import.meta.url), 'utf8')
 function fixture() {
   const calls = [], events = []
   let modal
-  const context = { errorText, renameProject: async (...args) => calls.push(['rename', ...args]), uni: { showToast() {}, showModal(value) { modal = value } } }
+  // dev-board#2143: delete goes through caseLibraryDelete (real helpers); the dialog resolves when the test answers it.
+  const context = {
+    errorText, renameProject: async (...args) => calls.push(['rename', ...args]), uni: { showToast() {} },
+    confirmProjectDelete, deleteProjectWithLibrary,
+    getCloudStatus: async () => ({ data: { linked: false } }), checkCloud: async () => ({}), getCloudMembers: async () => ({}),
+    removeFromCaseLibrary: async (id) => calls.push(['library', id]), showSheet: async () => ({ tapIndex: -1 }),
+    showDialog: (opts) => new Promise((resolve) => { modal = { ...opts, answer: resolve } }),
+  }
   const code = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>')).replace(/^import .*$/gm, '').replace('export default', 'globalThis.component =')
   vm.runInNewContext(code, context)
   const component = context.component
   const state = { ...component.data(), removeProject: async id => { calls.push(['delete', id]); return true }, client: false, projects: [], $t: key => key, $emit: (...args) => events.push(args) }
   for (const [name, method] of Object.entries(component.methods)) state[name] = method.bind(state)
-  return { state, calls, events, modal: () => modal, component }
+  // Open the delete dialog, answer it, and wait for the whole delete to finish.
+  const remove = async (project, answer) => {
+    modal = undefined
+    const run = state.remove(project)
+    for (let i = 0; i < 20 && !modal; i++) await new Promise((r) => setImmediate(r))
+    if (modal) modal.answer(answer)
+    await run
+  }
+  return { state, calls, events, modal: () => modal, component, remove }
 }
 test('all-folder search is case insensitive and keeps full matching entries', () => {
   const {state, component} = fixture()
@@ -32,14 +48,14 @@ test('rename captures identity before blur and reads confirmed input', async () 
   assert.equal(events[0][0], 'renamed'); assert.equal(events[0][1].id,3); assert.equal(events[0][1].name,'After')
 })
 test('delete requires confirmation and emits only after successful deletion', async () => {
-  const {state,calls,events,modal} = fixture()
-  state.remove({id:4}); await modal().success({confirm:false}); assert.equal(calls.length,0)
-  state.remove({id:4}); await modal().success({confirm:true})
+  const {calls,events,modal,remove} = fixture()
+  await remove({id:4}, {confirm:false}); assert.ok(modal()); assert.equal(calls.length,0)
+  await remove({id:4}, {confirm:true})
   assert.deepEqual(calls,[['delete',4]]); assert.deepEqual(events,[['deleted',4]])
 })
 test('CLIENT cannot invoke mutation methods even outside the hidden controls', async () => {
   const {state,calls,modal} = fixture(); state.client = true
-  state.startRename({id:1,name:'x'}); state.remove({id:1}); await state.confirmRename()
+  state.startRename({id:1,name:'x'}); await state.remove({id:1}); await state.confirmRename()
   assert.equal(modal(),undefined); assert.equal(state.renamingId,null); assert.equal(calls.length,0)
 })
 
@@ -71,14 +87,14 @@ test('host catalog request expands welcome list both initially and on repeated r
 })
 
 test('host cancellation leaves the list intact and clears busy state', async () => {
-  const {state,events,modal} = fixture()
+  const {state,events,remove} = fixture()
   state.removeProject = async () => false
-  state.remove({id:4}); await modal().success({confirm:true})
+  await remove({id:4}, {confirm:true})
   assert.deepEqual(events,[]); assert.equal(state.busy,false)
 })
 test('host deletion failure does not announce deletion and can be retried', async () => {
-  const {state,events,modal} = fixture()
+  const {state,events,remove} = fixture()
   state.removeProject = async () => { throw new Error('synthetic failure') }
-  state.remove({id:4}); await modal().success({confirm:true})
+  await remove({id:4}, {confirm:true})
   assert.deepEqual(events,[]); assert.equal(state.busy,false)
 })
