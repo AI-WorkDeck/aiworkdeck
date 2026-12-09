@@ -44,6 +44,22 @@
         {
           "whenStatus": "awaiting_input",
           "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
         }
       ],
       "expect": {
