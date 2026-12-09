@@ -20,7 +20,7 @@ function binTree(bin) {
   const emitted = []
   const deps = {
     restoreFileApi: async () => ({}),
-    findTopmostDeletedAncestor: () => null,
+    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {},
     uni: { showToast() {}, showModal() {} },
   }
   const v = {
@@ -56,7 +56,7 @@ test('a failed restore announces nothing', async () => {
   const { v, emitted } = binTree([{ id: 7, name: 'a.docx' }])
   const failing = treeMethod('restoreFile', {
     restoreFileApi: async () => { throw new Error('boom') },
-    findTopmostDeletedAncestor: () => null, uni: { showToast() {}, showModal() {} },
+    findTopmostDeletedAncestor: () => null, noteLinkedFilesChanged: () => {}, uni: { showToast() {}, showModal() {} },
   }).bind(v)
   const quiet = console.error; console.error = () => {}
   try { await failing(v.recycleBin[0]) } finally { console.error = quiet }

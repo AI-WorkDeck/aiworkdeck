@@ -2361,6 +2361,8 @@ export default {
         const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
         try {
             await restoreFileApi(projectId, item.id)
+            // 事项上的文件链接随之恢复（dev-board#2100）；文件夹的子孙 id 本地不知道，一律作废
+            noteLinkedFilesChanged(projectId, item.isFolder ? null : [item.id])
             // 还原向下级联：文件夹连同回收站里的子孙一起出来；它们若开着回收站版的标签要换新
             const restoredIds = [item.id]
             if (item.isFolder) {
@@ -2375,8 +2377,6 @@ export default {
               }
             }
             this.$emit('file-restored', { ids: restoredIds })
-            // 事项上的文件链接随之恢复（dev-board#2100）；文件夹的子孙 id 本地不知道，一律作废
-            noteLinkedFilesChanged(projectId, item.isFolder ? null : [item.id])
             // Remove from local bin UI
             const idx = this.recycleBin.findIndex(f => f.id === item.id)
             if (idx > -1) {
