@@ -19,7 +19,16 @@ const IDENTIFIERS = new Set([
   '.invite-link-text', '.collab-invite-link-text', '.awd-inline-error-detail', '.cloud-accept-location-path',
   '.vault-setting-path', '.storage-path', '.ch-change-path', '.change-path', '.totp-secret', '.lib-server',
   '.vob-path', '.ip-raw', '.ieb-raw', '#vlog', '.mdp-v.mono', '.sr-meta-value.is-mono',
+  // Office task pane: Git repo label (provider/owner/repo@branch). Plugin web panels: aifirm-partner pay URL.
+  '.link-name', '.url',
 ])
+// Sibling surfaces outside frontend/: the Office/WPS task pane and hand-written plugin web panels
+// (business plugin bundles under web/assets are compiled from frontend/ and checked there).
+const repo = path.resolve(frontend, '..')
+const pluginPanels = () => fs.readdirSync(path.join(repo, 'official-plugins'))
+  .map((id) => path.join(repo, 'official-plugins', id, 'web'))
+  .filter((d) => fs.existsSync(d))
+  .flatMap((d) => fs.readdirSync(d).filter((f) => /\.(css|html)$/.test(f)).map((f) => path.join(d, f)))
 
 function files(dir) {
   return fs.readdirSync(dir, { recursive: true })
@@ -29,7 +38,7 @@ function files(dir) {
 
 test('word-break: break-all only on identifier selectors', () => {
   const offenders = []
-  for (const file of [...files(path.join(frontend, 'src')), ...files(path.join(frontend, 'plugin-app'))]) {
+  for (const file of [...files(path.join(frontend, 'src')), ...files(path.join(frontend, 'plugin-app')), ...files(path.join(repo, 'office-addin/taskpane')), ...pluginPanels()]) {
     // Blank out /* */ comments, keeping line breaks so line numbers still match.
     const lines = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).split('\n')
     lines.forEach((line, i) => {
