@@ -1649,17 +1649,67 @@ public class ProjectRepoService {
         try (Repository repo = open(projectId)) {
             if (repo.resolve("HEAD^{commit}") == null || !MAIN_BRANCH.equals(repo.getBranch())) return false;
             boolean all = true;
+            List<String> written = new ArrayList<>();
             for (var e : pointerPathsAt(repo, "HEAD").entrySet()) {
                 if (!e.getValue().contains(object)) continue;
                 Path target = workTree(projectId).resolve(e.getKey());
-                if (!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) copyBlobAtCommit(projectId, "HEAD", e.getKey(), target);
+                if (!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    copyBlobAtCommit(projectId, "HEAD", e.getKey(), target);
+                    if (writtenAs(target, object)) written.add(e.getKey());
+                }
                 all &= Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS);
             }
+            refreshIndexStat(repo, written);
             return all;
         } catch (IOException | RuntimeException e) {
             log.warn("物化后到的版本对象失败（下一次落库会补上）: project={}", projectId, e);
             return false;
         }
+    }
+
+    /** The bytes on disk are the arrived object (size, then SHA-256); only then may the index call the file clean. */
+    private static boolean writtenAs(Path file, LocalVersionObjectStore.ObjectRef object) {
+        try {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != object.size()) return false;
+            try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                return LocalVersionObjectStore.fingerprint(in).equals(object);
+            }
+        } catch (IOException e) { return false; }
+    }
+
+    /**
+     * The files just written were verified to be HEAD's content (see {@link #writtenAs}), but their index entries still carry the size and time of
+     * the pointer stub the checkout wrote (and then removed) for the placeholder. Status trusts a size difference
+     * without reading content, so the arrived recording showed as a 「修改」 unless the entry happened to be racily
+     * smudged. Record the new file's stat, like {@code git update-index --refresh}, only where the index still
+     * points at HEAD's blob.
+     */
+    private static void refreshIndexStat(Repository repo, List<String> paths) throws IOException {
+        if (paths.isEmpty()) return;
+        ObjectId head = repo.resolve("HEAD^{tree}");
+        if (head == null) return;
+        var index = repo.lockDirCache();
+        try {
+            var editor = index.editor();
+            boolean any = false;
+            for (String path : paths) {
+                var entry = index.getEntry(path);
+                if (entry == null || entry.getStage() != 0) continue;
+                try (TreeWalk walk = TreeWalk.forPath(repo, path, head)) {
+                    if (walk == null || !walk.getObjectId(0).equals(entry.getObjectId())) continue;
+                }
+                Path file = repo.getWorkTree().toPath().resolve(path);
+                long size = Files.size(file);
+                Instant modified = Files.getLastModifiedTime(file, LinkOption.NOFOLLOW_LINKS).toInstant();
+                editor.add(new org.eclipse.jgit.dircache.DirCacheEditor.PathEdit(path) {
+                    @Override public void apply(org.eclipse.jgit.dircache.DirCacheEntry e) {
+                        e.setLength(size); e.setLastModified(modified);
+                    }
+                });
+                any = true;
+            }
+            if (any && !editor.commit()) throw new IOException("Index could not be refreshed");
+        } finally { index.unlock(); }
     }
 
     public void copyBlobAtCommit(long projectId, String ref, String path, Path target) {

@@ -324,6 +324,22 @@ class LargeFileSharingDesktopTest {
         try (var in = Files.newInputStream(sender.workTree(1).resolve("庭审录像.mp4"))) { colleague.objects().importObject(2, big, in); }
         assertEquals(List.of(), colleague.pendingChanges(2), "a placeholder's missing file is not a deletion");
 
+        // On a real machine the recording arrives long after the pull, so its index entry is not racily smudged:
+        // it still holds the pointer stub's size and time. Pin that state; left to timing, this passed only by luck.
+        try (var repo = colleague.open(2)) {
+            var index = repo.lockDirCache();
+            try {
+                int stub = (int) repo.open(index.getEntry("庭审录像.mp4").getObjectId()).getSize();
+                var editor = index.editor();
+                editor.add(new org.eclipse.jgit.dircache.DirCacheEditor.PathEdit("庭审录像.mp4") {
+                    @Override public void apply(org.eclipse.jgit.dircache.DirCacheEntry e) {
+                        e.setLength(stub); e.setLastModified(java.time.Instant.now().minusSeconds(60));
+                    }
+                });
+                assertTrue(editor.commit());
+            } finally { index.unlock(); }
+        }
+
         // The sharer turns backup on and submits; the colleague pulls (no new version, only the object).
         sync(sender, mock(ProjectObjectPlanService.class), true).upload(1, url, "u", token);
         sync(colleague, table).download(2, url, "u", token, "refs/heads/master");
