@@ -6,6 +6,8 @@
 // swaps with rollback, so a failed update keeps the old version. After an update of an enabled plugin we re-read
 // what actually got installed and only re-enable it when it is exactly the version and permissions that were
 // approved (by the user's click, or by the auto-update rule that the permissions did not grow).
+import { isVerdictless, pluginLanded } from './marketActionFailure.js'
+
 const permissionKey = list => [...new Set(Array.isArray(list) ? list : [])].sort().join('\n')
 
 /**
@@ -16,7 +18,12 @@ const permissionKey = list => [...new Set(Array.isArray(list) ? list : [])].sort
  */
 export async function applyPluginUpdate(market, installed, api) {
   const wasEnabled = installed?.enabled === true
-  await api.install(market)
+  try {
+    await api.install(market)
+  } catch (e) {
+    // dev-board#2153: a timeout says nothing about the install; continue if the approved version is there
+    if (!isVerdictless(e) || !await pluginLanded(api.getPlugins, market.id, market.version)) throw e
+  }
   if (!installed || !wasEnabled) return { actual: null, hint: '' }
   let actual = null
   try {

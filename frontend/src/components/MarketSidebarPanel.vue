@@ -222,6 +222,7 @@ import { errorText } from '@/utils/errorToast.js'
 // 插件广场左栏面板（VS Code 扩展栏形态）：搜索 + 已安装/Skill 广场/插件广场
 // 两个独立滚动分组的紧凑列表；点行在中栏开详情 tab（emit open-detail），行内快捷安装。
 // 数据与安装链路复用 MarketPane 同一组 services/api.js 封装。
+import { isVerdictless, marketFailureText, pluginLanded } from '@/utils/marketActionFailure.js'
 import { getApiBaseUrl, resolvePluginIconUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
 import AwdInlineError from './AwdInlineError.vue'
 import { pluginUpdates, refreshPluginUpdates } from '@/composables/usePluginUpdates.js'
@@ -660,14 +661,20 @@ export default {
       if (!ok) return
       this.pluginBusyId = row.id
       try {
-        await (m.bundled ? installBundledPlugin(row.id) : installMarketPlugin(row.id))
-        uni.showToast({ title: this.$t('market.installedNoExecuteHint'), icon: 'none' })
+        try {
+          await (m.bundled ? installBundledPlugin(row.id) : installMarketPlugin(row.id))
+        } catch (e) {
+          // dev-board#2153: a timeout says nothing about the install; continue if it is there
+          if (!isVerdictless(e) || !await pluginLanded(getPlugins, row.id, m.version)) throw e
+        }
         await this.reloadAll()
+        const enabled = this.plugins.find(p => p.id === row.id)?.enabled
+        uni.showToast({ title: this.$t(enabled ? 'market.genericInstalledToast' : 'market.installedNoExecuteHint'), icon: 'none' })
         uni.$emit('awd:market-changed-from-sidebar')
       } catch (e) {
         console.error('安装插件失败:', e)
-        if (isAccountLoginRetry(e)) await this.reloadAll()
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        await this.reloadAll()
+        uni.showToast({ title: marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') }), icon: 'none' })
       } finally {
         this.pluginBusyId = ''
       }
