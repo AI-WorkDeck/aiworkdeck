@@ -38,7 +38,10 @@ spring:
     #   而表的修改序号要到对方提交可见之后才推进——「读 → 等锁 → 再读同一查询」会读到等锁前的旧行
     #   （云端 LawFirmWorkflowService 在 H2 测试库上踩过；桌面端暂存区配额与助手抄送导入也有同形代码）。
     #   PostgreSQL 无此行为。实测（2000 文件项目）关掉后冷打开 +1–2%、文件树 +0.5–1ms、轮询无差异。
-    url: jdbc:h2:file:${user.home}/.aiworkdeck/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE
+    # WRITE_DELAY=100（S2b，lead 12-08 批准）：H2 提交由后台写线程落盘，崩溃 / kill -9 会丢最近一个间隔内的已提交数据。
+    #   默认 500 ms 实测丢约 0.2 s，100 ms 约 0.05 s，延迟与文件大小无可测代价；0 会让文件在批量提交时膨胀
+    #   （15k 次提交 795 MB 对 144 MB）。证据：readiness/specs/S2b-write-delay。每次打开都会重置，所以写在 URL 里。
+    url: jdbc:h2:file:${user.home}/.aiworkdeck/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100
     username: sa
     password:
     hikari:
