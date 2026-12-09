@@ -71,6 +71,7 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - `sheet_read_range`：日期/时间格式的数值回显示文本（`sheetDateText`，按格式键缓存），不再给序列号。`sheet_write_cells` 回执另有 `overwrote`（被替换的原非空值，最多 20 格），模型写错格能看出并写回。
 - Word 导出慢：`repairMoveRangeBookmarks` 每次导出逐条取 redline（本引擎每条 2–7ms），4107 条修订的定稿每次自动保存白耗 10s。改为按「模型 + redline 条数 + 纪元」缓存「无移动」结论：条数只增 0/1 且纪元（接受/拒绝/撤销/重做/重载时递增，见 `noteRedlinesMayHaveBeenRemoved`）未变则跳过。实测同稿保存 11.7s → 首次全扫后约 1s。已知取舍：新插入与既有同文删除配成移动只 +1 条时会漏补一次书签（Word 里显示为删除+插入），正文不丢。
 - 结构改动回执带新现状：slide_add_page/delete/move 返回 `slides`（页码+标题），add_page 另返回新页 `shapes`；sheet_edit_rows_cols 返回 `usedRange` 与 `headerRow`。
+- 插入类操作都要能一步撤销（dev-board#2146）：`XDrawPages.insertNewByIndex` 不记撤销（`pages.remove` 记），所以工具栏「新建幻灯片」（`slide_add_page` 带 layout、不带 title/body）改走原生 `.uno:InsertPage`（`insertPageNatively`），版式设置包在同一个 `enterUndoContext` 里；AI 调用（带 title/body 或不带 layout）仍走 API 插页、结果不变。Excel 新建工作表、Word 插入分页符原本就是一步撤销。真机回归 `tests/lowa-e2e/insert-undo.mjs`（`undo-redo-kinds.mjs` 同步改成「可撤销」）。
 - 冷启动只读预览扩到 PPT（pptx-preview，≤15MB，`PPTX_PREVIEW_MAX_BYTES`），表格仍无预览。
 - 性能实测（引擎内计时，带 CJK 字体，备胎预热后；`frontend/tests/lowa-e2e/open-format-timing.mjs` / `open-format-postload.mjs`，`OPEN_TIMING_FILES` 可传本机文件）：装载 xlsx 5000 行 1.1s、pptx 5MB 1.8s / 14MB 3.9s、docx 3.3MB 2.1s；导出 xlsx 0.26s、pptx 5MB 1.0s / 14MB 2.7s、docx 3.3MB（含 2.6MB PNG）11.5s（Word 导出偏慢，待查）。
 - 地雷：e2e 页面的 CJK 字体从页面同目录取，`dist/zetaoffice` 里没有 cjk* 时中文全走回退，xlsx 装载虚高到 16s；计时必须在页面内做，导出字节经 CDP 回传 node 要多花数秒。图片是 pptx 装载/导出的主要成本（同稿去图后导出 0.2s）；JPEG 原样写回、不重编码。

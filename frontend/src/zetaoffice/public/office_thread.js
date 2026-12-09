@@ -3195,6 +3195,27 @@ function movePageStepwise(page, toIndex, maxSteps) {
 // 已验证可靠），再把此刻排在最后的那一页用 MovePageUp 往前挪一步——等价于把
 // page 换到了最后。返回 page 实际最终落点 index（-1/-2 = 失败，同 movePageStepwise
 // 的错误码）。
+// New Slide from the toolbar goes through Impress's own command (.uno:InsertPage) so the insertion
+// is one native undo step: Undo removes the slide and Redo brings back the same page (QA RC 0.94.0
+// N5, dev-board#2146). XDrawPages.insertNewByIndex records no undo action (r11, tests/lowa-e2e/
+// insert-undo.mjs), so its page could never be undone. Returns the page that now sits right after
+// `afterIndex`, null when the command inserted a page somewhere else, or undefined when it inserted
+// nothing (the caller then falls back to insertNewByIndex).
+function insertPageNatively(pages, afterIndex) {
+  const count = pages.getCount();
+  const anchor = pages.getByIndex(afterIndex);
+  const next = afterIndex + 1 < count ? pages.getByIndex(afterIndex + 1) : null;
+  if (!ctrl || !ctrl.setCurrentPage) return undefined;
+  ctrl.setCurrentPage(anchor);
+  let cur = null; try { cur = ctrl.getCurrentPage(); } catch (e) {}
+  if (!cur || !unoSameDrawPage(cur, anchor)) return undefined;
+  dispatchUno('.uno:InsertPage');
+  const now = pages.getCount();
+  if (now === count) return undefined;
+  if (now !== count + 1) return null;
+  const added = pages.getByIndex(afterIndex + 1);
+  return next && unoSameDrawPage(added, next) ? null : added;
+}
 function movePageTo(page, toIndex, maxSteps) {
   const loc0 = {}; const curIndex = locatePageIndex(page, loc0);
   if (curIndex === -1) return -1;
@@ -12784,15 +12805,31 @@ const EXEC = {
     // Coalesce synchronous structural changes without locking the view controller.
     // Partial insertions must restore the listener and still reach autosave.
     suspendModifyListener();
+    // The toolbar's New Slide (a layout, no title/body) inserts natively and keeps the layout change
+    // in the same undo step. Other calls (AI tools) keep the API insert and its result: a page with no
+    // layout is blank (20), while a native page already carries layout placeholders, and calls with
+    // title/body build their own title/body shapes below.
+    const native = p && p.layout != null && p.title == null && p.body == null && insertIndex >= 1;
+    let um = null;
+    if (native) { try { um = xModel.getUndoManager(); um.enterUndoContext('新建幻灯片'); } catch (e) { um = null; } }
     try {
       let page;
+      if (native) {
+        try { page = insertPageNatively(pages, insertIndex - 1); }
+        catch (e) { page = undefined; }
+        if (page === null) {
+          return slideError('SLIDE_INSERT_PARTIAL', { created: true, stage: 'locate', detail: null, slideNumber: null, retryable: false });
+        }
+      }
       // LO 24.2 InsertSdPage inserts AFTER the supplied 0-based predecessor,
       // despite the XDrawPages method name. Passing the destination shifts it one
       // page too far and needlessly relies on a separate UI selection to move it.
       // Source: LibreOffice/core libreoffice-24-2 sd/source/ui/unoidl/unomodel.cxx.
-      try { page = pages.insertNewByIndex(Math.max(0, insertIndex - 1)); }
-      catch (e) {
-        return slideError('SLIDE_INSERT_UNCERTAIN', { detail: errStr(e), outcomeUnknown: true, retryable: false });
+      if (page === undefined) {
+        try { page = pages.insertNewByIndex(Math.max(0, insertIndex - 1)); }
+        catch (e) {
+          return slideError('SLIDE_INSERT_UNCERTAIN', { detail: errStr(e), outcomeUnknown: true, retryable: false });
+        }
       }
       const partial = (stage, detail) => {
         const actual = page ? locatePageIndex(page) : -1;
@@ -12885,6 +12922,7 @@ const EXEC = {
           note: '新页之后的页码都已后移一位，后续操作以 slides 里的新页码为准；改新页文字用 shapes 里的 shapeName' };
       } catch (e) { return partial('initialize', errStr(e)); }
     } finally {
+      if (um) { try { um.leaveUndoContext(); } catch (e) {} }
       resumeModifyListener();
       // Wake Qt's idle queue after restoring modification reporting.
       Module.resumeMainLoop();
