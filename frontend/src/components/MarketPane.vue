@@ -371,6 +371,7 @@ import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivat
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
 import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { applyPluginUpdate } from '@/utils/pluginUpdateFlow.js'
+import { marketFailureText } from '@/utils/marketActionFailure.js'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -702,10 +703,11 @@ export default {
         console.error('安装插件失败:', e)
         // 后端 4011（价格没查到的降级路径）：api.js 已就地弹过登录层；登录成功就重拉列表，
         // 按钮按新账户的已购状态刷新，toast 里是「已登录，请再操作一次」
-        if (isAccountLoginRetry(e)) await this.loadPluginMarket()
-        this.pluginActionErrors[plugin.id] = isUpdate
-          ? this.$t('market.updateFailed') + (e?.message ? ' ' + e.message : '')
-          : (e?.message || this.$t('market.installFailedNeedAdmin'))
+        // dev-board#2153: always re-read, so the list shows the real state (a timed-out install may have landed;
+        // applyPluginUpdate already continued in that case)
+        await this.reloadAll()
+        const why = marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
+        this.pluginActionErrors[plugin.id] = isUpdate ? this.$t('market.updateFailed') + ' ' + why : why
         uni.showToast({ title: this.pluginActionErrors[plugin.id], icon: 'none' })
       } finally {
         this.pluginBusyId = ''

@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { mergePluginCatalog, isPluginUpdateAvailable } from '../../src/utils/marketUpdates.js'
 import { formatDownloads, isChineseOnly } from '../../src/utils/marketContent.js'
 import { applyPluginUpdate } from '../../src/utils/pluginUpdateFlow.js'
+import { isVerdictless, marketFailureText, pluginLanded } from '../../src/utils/marketActionFailure.js'
 import { APP_LANGUAGE_EVENT } from '../../src/utils/appLanguage.js'
 import { APP_THEME_EVENT } from '../../src/utils/appTheme.js'
 
@@ -30,7 +31,7 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
   const calls = [], toasts = [], confirmations = [], events = []
   const translate = (key, vars = {}) => key + (Object.keys(vars).length ? JSON.stringify(vars) : '')
   const deps = {
-    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly, applyPluginUpdate,
+    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly, applyPluginUpdate, isVerdictless, marketFailureText, pluginLanded,
     refreshEntitlements: async () => { if (state.purchaseOnRefresh) state.remote.purchased = true },
     requireAccount: async () => { state.accountConnected = true; return true },
     errorText: (e, fallback) => e?.message || fallback, console: quiet, PERMISSION_LABELS: { im: 'Chat', file_write: 'Write files' }, CATEGORY_LABELS: {},
@@ -481,4 +482,40 @@ test('detail: an install that comes up enabled (bundled) says "Installed", not "
   await h.install()
   assert.equal(h.error(), '')
   assert.equal(h.toasts.at(-1), 'market.genericInstalledToast')
+})
+
+// dev-board#2153 sibling paths (first-time-right type 1): the Marketplace list (incl. Update all / automatic updates via
+// applyPluginUpdate) had the same fallback.
+const fresh = () => remotePlugin({ installed: false, updatable: false })
+test('list: a timed-out install that landed continues instead of claiming missing admin rights', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: true }
+  await h.install()
+  assert.deepEqual(h.calls[0], ['install', 'project-im'], 'the install really ran')
+  assert.equal(h.error() || '', '')
+  assert.ok(h.toasts.every(t => !t.includes('NeedAdmin')), h.toasts.join(','))
+})
+
+test('list: a timed-out install that did not land reloads and uses the catalogue text', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+})
+
+test('applyPluginUpdate: a timed-out update that landed still re-enables after the permission check', async () => {
+  const calls = []
+  let installed = false
+  const api = {
+    install: async () => { installed = true; throw { errMsg: 'request:fail timeout' } },
+    getPlugins: async () => installed ? [{ id: 'p', version: '2.0.0', permissions: ['a'], enabled: false }] : [],
+    setEnabled: async (id, on) => { calls.push([id, on]) },
+  }
+  const { hint } = await applyPluginUpdate({ id: 'p', version: '2.0.0', permissions: ['a'] }, { id: 'p', version: '1.0.0', enabled: true }, api)
+  assert.equal(hint, '')
+  assert.deepEqual(calls, [['p', true]])
+  await assert.rejects(applyPluginUpdate({ id: 'p', version: '3.0.0', permissions: ['a'] }, null, api), e => e.errMsg === 'request:fail timeout',
+    'not there at the approved version: the failure stands')
+  await assert.rejects(applyPluginUpdate({ id: 'p', version: '2.0.0' }, null, { ...api, install: async () => { throw Object.assign(new Error('nope'), { status: 403 }) } }),
+    /nope/, 'a refusal is a verdict, never re-checked into success')
 })

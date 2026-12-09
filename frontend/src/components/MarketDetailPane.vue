@@ -334,6 +334,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { isVerdictless, marketFailureText } from '@/utils/marketActionFailure.js'
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
 // 装/卸/启停后通过 uni.$emit('awd:market-changed') 通知左栏刷新。
@@ -350,7 +351,7 @@ import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApprov
 import PluginConnectionSettings from '@/components/PluginConnectionSettings.vue'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
-import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
+import { requireAccount } from '@/utils/requireAccount.js'
 import { publishState } from '@/utils/authoredSkills.mjs'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
@@ -1161,15 +1162,14 @@ export default {
      * message used to fall back to it, so a slow network read as a permissions problem.
      */
     actionFailureText(e, needAdminKey) {
-      if (e?.status === 403) return e.message || this.$t(needAdminKey)
-      return errorText(e, this.$t('common.serviceErrorRetryLater'))
+      return marketFailureText(e, { needAdminText: this.$t(needAdminKey), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
     },
     /**
      * The request failed without a verdict (timeout, dropped connection, no HTTP status): reload and report whether
      * the install is there anyway. A backend refusal (HTTP status, business code, account prompt) is a verdict.
      */
     async installLandedDespite(e, landed) {
-      if (!e || e.status || e.code !== undefined || e.accountRequired || isAccountLoginRetry(e) || e.aborted) return false
+      if (!isVerdictless(e)) return false
       await this.reload()
       return !!landed()
     },
