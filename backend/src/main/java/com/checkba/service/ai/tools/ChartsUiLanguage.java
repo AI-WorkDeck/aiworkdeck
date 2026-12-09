@@ -33,7 +33,8 @@ public final class ChartsUiLanguage {
         String lang = locale.englishName();
         // dev-board#2152: the delivery note said "奇川风 (Qichuan) mode"; the glossary below only reaches the questions.
         return "\n\nI use the app in " + lang + ": write every reply and every question to me in " + lang
-                + " (quotations from the case materials stay as written). Call the visual styles Qichuan Style, "
+                + " (quotations from the case materials stay as written), including every progress line; the Chinese "
+                + "examples above show the kind of sentence, not the language. Call the visual styles Qichuan Style, "
                 + "Guizang Style and Line Art, without the Chinese names, not even in brackets.";
     }
 
