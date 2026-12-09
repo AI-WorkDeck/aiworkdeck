@@ -20,8 +20,8 @@ function tree(server) {
     server.files.push(...server.bin.filter((f) => ids.has(f.id)))
     server.bin = server.bin.filter((f) => !ids.has(f.id))
   }
-  const restoreFile = new Function('findTopmostDeletedAncestor', 'restoreFileApi', 'uni',
-    `return async function restoreFile(item) {${method}\n}`)(findTopmostDeletedAncestor, restoreFileApi, { showToast() {}, showModal() {} })
+  const restoreFile = new Function('findTopmostDeletedAncestor', 'restoreFileApi', 'noteLinkedFilesChanged', 'uni',
+    `return async function restoreFile(item) {${method}\n}`)(findTopmostDeletedAncestor, restoreFileApi, () => false, { showToast() {}, showModal() {} })
   const vm = {
     projectId: 1, viewMode: 'recycle', recycleBin: [...server.bin], files: [],
     $t: (k) => k, displayName: (f) => f.name,
