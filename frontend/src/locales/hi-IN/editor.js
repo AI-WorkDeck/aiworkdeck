@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "पूर्ववत करें (Cmd/Ctrl+Z)",
     "redo": "पुनः करें (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "फ़ॉर्मेट पेंटर: एक बार लागू करने के लिए क्लिक करें, लगातार लागू करने के लिए डबल-क्लिक करें (रोकने के लिए Esc)",
     "paraStyle": "अनुच्छेद शैली",
     "font": "फ़ॉन्ट",
     "fontFallback": "फ़ॉन्ट",

@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Desfazer (Cmd/Ctrl+Z)",
     "redo": "Refazer (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Pincel de Formatação: clique para aplicar uma vez, clique duas vezes para continuar aplicando (Esc para parar)",
     "paraStyle": "Estilo do parágrafo",
     "font": "Fonte",
     "fontFallback": "Fonte",

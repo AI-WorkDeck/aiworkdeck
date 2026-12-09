@@ -472,6 +472,7 @@ export default {
   toolbar: {
     undo: 'Undo (Cmd/Ctrl+Z)',
     redo: 'Redo (Cmd/Ctrl+Shift+Z)',
+    formatPainter: 'Format Painter: click to copy formatting once, double-click to keep painting (Esc to stop)',
     paraStyle: 'Paragraph style',
     font: 'Font',
     fontFallback: 'Font',

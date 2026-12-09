@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Geri Al (Cmd/Ctrl+Z)",
     "redo": "Yinele (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Biçim Boyacısı: bir kez uygulamak için tıklayın, sürekli uygulamak için çift tıklayın (durdurmak için Esc)",
     "paraStyle": "Paragraf stili",
     "font": "Yazı Tipi",
     "fontFallback": "Yazı Tipi",

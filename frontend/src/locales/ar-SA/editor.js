@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "تراجع (Cmd/Ctrl+Z)",
     "redo": "إعادة (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "نسخ التنسيق: انقر لتطبيقه مرة واحدة، وانقر نقرًا مزدوجًا لمواصلة التطبيق (Esc للإيقاف)",
     "paraStyle": "نمط الفقرة",
     "font": "الخط",
     "fontFallback": "الخط",

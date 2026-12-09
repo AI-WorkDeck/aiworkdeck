@@ -84,6 +84,8 @@ function build(kind, opts = {}) {
     dispatchUno: (url) => seen.dispatched.push(url),
     UI_COMMANDS: { line_start: '.uno:GoToStartOfLine', page_down: '.uno:PageDown', bold: '.uno:Bold' },
     deselect: () => ({ success: true, name: 'escape', writer: true }),
+    formatPainterOn: () => !!opts.painterOn,
+    setFormatPainter: (mode) => { seen.painter = mode; return { success: true, name: 'format_painter_' + mode, formatPainter: mode !== 'off' } },
     ensureFullScreen: () => { seen.fullScreen = true },
     scheduleNativeKeySelectionRefresh: () => { seen.refreshScheduled++ },
     Module: { resumeMainLoop() {
@@ -162,6 +164,20 @@ test('calc：Esc 之后把被引擎退掉的全屏补回来（非编辑态的 Es
   seen.fullScreen = false
   seen.timers.forEach((fn) => fn())
   assert.equal(seen.fullScreen, true)
+})
+
+test('格式刷开着时 Esc 只关格式刷：不投递原生 Esc、不取消选区（dev-board#2165）', () => {
+  for (const kind of ['writer', 'calc']) {
+    const { EXEC, seen } = build(kind, { painterOn: true })
+    const r = EXEC.ui_command({ name: 'escape' })
+    assert.equal(seen.painter, 'off', kind)
+    assert.equal(r.formatPainter, false, kind)
+    assert.equal(seen.posted.length, 0, kind + ': no native Esc while the painter is on')
+    assert.equal(r.writer, undefined, kind + ': selection is not collapsed')
+  }
+  const { EXEC, seen } = build('writer')
+  EXEC.ui_command({ name: 'format_painter_sticky' })
+  assert.equal(seen.painter, 'sticky')
 })
 
 test('writer：原语照旧走视图光标，一个按键都不投递', () => {

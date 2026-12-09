@@ -1542,6 +1542,43 @@ function ensureFullScreen() {
   try { ctrl.getFrame().getContainerWindow().FullScreen = true; } catch (e) {}
 }
 
+// 格式刷（dev-board#2165）：Writer / Calc 走引擎自己的 .uno:FormatPaintbrush——单次刷完
+// 引擎自己退出；带 PersistentCopy 常驻，直到再派发一次（开关语义）。状态没有属性可读，
+// 只能经 status listener 取一次 State。Impress 上引擎能「上膛」（State=true）却刷不上
+// （2026-12-09 真引擎探针：选中形状点目标、文字编辑态拖选目标都不生效），所以 Impress
+// 一律报不支持，宿主也不显示按钮——不做「看得见、点了没反应」的按钮。
+const FORMAT_PAINTER_URL = '.uno:FormatPaintbrush';
+function formatPainterOn() {
+  if (isImpressDoc()) return false;
+  try {
+    const u = new css.util.URL({ Complete: FORMAT_PAINTER_URL });
+    const h = { val: u };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const url = h.val && h.val.Complete ? h.val : u;
+    const d = ctrl.getFrame().queryDispatch(url, '', 0);
+    if (!d) return false;
+    let on = false;
+    const l = zetajs.unoObject([css.frame.XStatusListener], {
+      statusChanged(e) { try { on = zetajs.fromAny(e.State) === true; } catch (x) {} },
+      disposing() {},
+    });
+    d.addStatusListener(l, url);
+    d.removeStatusListener(l, url);
+    return on;
+  } catch (e) { return false; }
+}
+// mode: 'once'（单击：刷一次）| 'sticky'（双击：常驻）| 'off'（再点一次 / Esc）。
+function setFormatPainter(mode) {
+  const name = 'format_painter_' + mode;
+  if (isImpressDoc()) return { success: false, name: name, formatPainter: false, message: 'format painter is not available in presentations' };
+  if (formatPainterOn()) dispatchUno(FORMAT_PAINTER_URL); // 已在刷：先关掉（随后重开或就此停）
+  if (mode !== 'off') {
+    css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), FORMAT_PAINTER_URL, '', 0,
+      mode === 'sticky' ? [mkProp('PersistentCopy', true)] : []);
+  }
+  return { success: true, name: name, formatPainter: formatPainterOn() };
+}
+
 // 宿主发起的「取消选区」（工具栏 / 菜单，非键盘路径）。**不派发 `.uno:Escape`**
 // （v0.44.1 真机走查 D1 真机实证）：那条槽会把全屏帧退出全屏，而且是异步生效的
 // ——同一条命令里读回 FullScreen 还是 true、几何还没变，下一条命令才看到 785x691
@@ -6737,6 +6774,11 @@ const EXEC = {
   // Overlay shortcut keys (Cmd/Ctrl+A/B/I/U, Home/End) — see UI_COMMANDS.
   ui_command(p) {
     const name = String(p.name || '');
+    if (name === 'format_painter_once' || name === 'format_painter_sticky' || name === 'format_painter_off') {
+      return setFormatPainter(name.slice('format_painter_'.length));
+    }
+    // 格式刷开着时 Esc 只关格式刷（Word 语义），不顺手取消选区。
+    if (name === 'escape' && formatPainterOn()) return setFormatPainter('off');
     if (NATIVE_UI_KEYS[name] && nativeKeyDoc()) {
       const r = postNativeKeys([{ key: NATIVE_UI_KEYS[name], shift: /_sel$/.test(name) }]);
       if (name === 'escape' && isCalcDoc()) restoreFullScreenSoon();
@@ -7111,6 +7153,7 @@ const EXEC = {
         rowHeightPt: selInfo.rowHeightPt,
         colWidthPt: selInfo.colWidthPt,
       };
+      out.formatPainter = formatPainterOn();
       readUndo();
       return out;
     }
@@ -7174,6 +7217,7 @@ const EXEC = {
         shapes: ctx.shapes || [],
       };
       if (selectionOnly) out.scope = 'selection';
+      out.formatPainter = false; // PPT 不支持格式刷（见 setFormatPainter）；给 false 让编辑页把刷子光标收掉
       readUndo();
       return out;
     }
@@ -7277,6 +7321,7 @@ const EXEC = {
       try { u.canRedo = !!um.isRedoPossible(); } catch (e) {}
       if (u.canUndo != null || u.canRedo != null) out.undo = u;
     } catch (e) { out.undoErr = errStr(e); }
+    out.formatPainter = formatPainterOn();
     return out;
   },
   // 段落样式清单（样式下拉）。getElementNames() 给的是**英文程序名**

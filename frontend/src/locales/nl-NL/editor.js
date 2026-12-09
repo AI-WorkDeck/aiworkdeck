@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "Ongedaan maken (Cmd/Ctrl+Z)",
     "redo": "Opnieuw (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "Opmaak kopiëren/plakken: klik om één keer toe te passen, dubbelklik om door te gaan (Esc om te stoppen)",
     "paraStyle": "Alineastijl",
     "font": "Lettertype",
     "fontFallback": "Lettertype",

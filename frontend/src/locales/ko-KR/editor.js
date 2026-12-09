@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "실행 취소 (Cmd/Ctrl+Z)",
     "redo": "다시 실행 (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "서식 복사: 클릭하면 한 번, 두 번 클릭하면 계속 적용 (Esc로 종료)",
     "paraStyle": "단락 스타일",
     "font": "글꼴",
     "fontFallback": "글꼴",

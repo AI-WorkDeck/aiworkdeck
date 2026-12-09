@@ -464,6 +464,7 @@ export default {
   "toolbar": {
     "undo": "เลิกทำ (Cmd/Ctrl+Z)",
     "redo": "ทำซ้ำ (Cmd/Ctrl+Shift+Z)",
+    "formatPainter": "ตัวคัดวางรูปแบบ: คลิกเพื่อใช้หนึ่งครั้ง ดับเบิลคลิกเพื่อใช้ต่อเนื่อง (กด Esc เพื่อหยุด)",
     "paraStyle": "ลักษณะย่อหน้า",
     "font": "ฟอนต์",
     "fontFallback": "ฟอนต์",
