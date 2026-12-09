@@ -123,6 +123,7 @@ export default {
     askLawyer: "मेरे वकील से पूछें",
     askedLawyer: "आपके वकील को भेजा गया",
     lawyerLabel: "वकील · {name}",
+    lawyerOnly: "वकील",
     aiLabel: "{name} (AI)",
     you: "आप",
     failed: "इस प्रश्न का उत्तर नहीं मिला; कृपया दोबारा पूछें",

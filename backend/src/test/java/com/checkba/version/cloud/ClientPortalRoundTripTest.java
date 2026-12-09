@@ -586,6 +586,18 @@ class ClientPortalRoundTripTest {
             JSONObject revokedRead = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET,
                     "/api/dd/requests/" + requestId, clientSession, null).body());
             assertEquals(1, revokedRead.getInt("code"), "旧会话不能继续读取已撤销项目的清单");
+            // dev-board#2144: a removed client's lingering session reaches no other surface either. Before removal the
+            // same session reads the checklist and the assistant; after it, each path answers "revoked" / no access.
+            JSONObject files = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/projects/" + rid + "/files", clientSession, null).body());
+            assertEquals(1, files.getInt("code"), "旧会话不能列出案卷文件: " + files);
+            HttpResponse chat = clientCall(cn.hutool.http.Method.POST, "/api/im/action", clientSession,
+                    JSONUtil.toJsonStr(Map.of("action", "projectGroup", "projectId", rid)));
+            assertEquals("ACCESS_REVOKED", JSONUtil.parseObj(chat.body()).getStr("reason"), "旧会话不能进入项目沟通: " + chat.body());
+            HttpResponse agent = clientCall(cn.hutool.http.Method.GET, "/api/client-agent/portal", clientSession, null);
+            assertEquals(403, agent.getStatus(), "旧会话不能使用 AI 问答助手: " + agent.body());
+            assertEquals("ACCESS_REVOKED", JSONUtil.parseObj(agent.body()).getStr("reason"));
+            JSONObject ddProject = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/dd/projects/" + rid, clientSession, null).body());
+            assertEquals("ACCESS_REVOKED", ddProject.getStr("reason"), "旧会话不能读取尽调清单: " + ddProject);
         }
     }
 }

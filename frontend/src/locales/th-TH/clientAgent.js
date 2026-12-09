@@ -123,6 +123,7 @@ export default {
     askLawyer: "ถามทนายความของฉัน",
     askedLawyer: "ส่งต่อให้ทนายความของคุณแล้ว",
     lawyerLabel: "ทนายความ · {name}",
+    lawyerOnly: "ทนายความ",
     aiLabel: "{name} (AI)",
     you: "คุณ",
     failed: "คำถามนี้ยังไม่ได้รับคำตอบ โปรดถามอีกครั้ง",

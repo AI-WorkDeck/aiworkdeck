@@ -123,6 +123,7 @@ export default {
     askLawyer: "Tanya peguam saya",
     askedLawyer: "Dihantar kepada peguam anda",
     lawyerLabel: "Peguam · {name}",
+    lawyerOnly: "Peguam",
     aiLabel: "{name} (AI)",
     you: "Anda",
     failed: "Soalan ini tidak dijawab; sila tanya semula",
