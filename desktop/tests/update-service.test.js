@@ -644,7 +644,7 @@ function slowFallbackServer(t, routes) {
   const hits = []
   const s = http.createServer((req, res) => {
     hits.push(req.url)
-    const body = routes[req.url]
+    const body = new Map(Object.entries(routes)).get(req.url)
     if (body === undefined) return void res.writeHead(404).end()
     if (typeof body === 'function') return body(req, res)
     res.writeHead(200).end(body)
