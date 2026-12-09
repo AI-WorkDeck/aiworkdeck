@@ -346,3 +346,16 @@ for (const [status, expected] of [['CANCELLED', 'error'], ['INTERRUPTED', 'error
     assert.deepEqual([...new Set(tools().map(i => i.status))], [expected])
   })
 }
+
+test('dev-board#2130: newlines between options do not leave a blank gap in the question text', async () => {
+  const s = stream()
+  const markup = '<question>\nDeep red marks only one spot: the decisive point of this case.\n\n'
+    + '<option>0. No deep red on the whole figure</option>\n\n<option>1. 2023-09-15 statement confirmed</option>\n\n'
+    + '(no reply = I choose one spot and explain why)\n</question>'
+  s.handleEvent('text_delta', JSON.stringify({ content: markup }))
+  s.handleEvent('bubble_end', JSON.stringify({ status: 'awaiting_input' }))
+  await nextTick()
+  const q = s.bubbles.value[0].question
+  assert.equal(q.text, 'Deep red marks only one spot: the decisive point of this case.\n\n(no reply = I choose one spot and explain why)')
+  assert.deepEqual(q.options, ['0. No deep red on the whole figure', '1. 2023-09-15 statement confirmed'])
+})

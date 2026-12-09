@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -209,7 +210,7 @@ class LitigationTimelineFlowTest {
         folder.setId(900L);
         folder.setName("催告经过时间轴");
         folder.setIsFolder(true);
-        when(visual.createFolderTolerant(anyLong(), any(), anyString())).thenReturn(folder);
+        when(visual.diagramFolder(anyLong(), any(), anyString(), any())).thenReturn(folder);
         when(visual.outputParentId(7L, null)).thenReturn(500L);
         when(visual.registerArtifact(anyLong(), anyLong(), any(Path.class), anyString()))
                 .thenAnswer(inv -> {
@@ -232,7 +233,10 @@ class LitigationTimelineFlowTest {
 
         // ---- 三轮勾选。style 故意传空：必须落到奇川风（上游裸默认是歸藏风的坑） ----
         assertTrue(tools.litigation_timeline_step("pick", "全部", null, null).contains("──给你（AI）──"));
-        tools.litigation_timeline_step("span", "全部", null, null);
+        // dev-board#2130：答完第一轮后应用重启，第二轮接着走，不回到「先调 start」
+        forgetInMemorySessions();
+        String spanned = tools.litigation_timeline_step("span", "全部", null, null);
+        assertFalse(spanned.contains("会话不存在"), spanned);
         // 范围内句子直接在 style 的返回里：模型读不到管线临时目录里的 scope.txt（QA N19）
         String styled = tools.litigation_timeline_step("style", "", null, null);
         assertFalse(styled.contains("scope.txt"), styled);
@@ -309,11 +313,47 @@ class LitigationTimelineFlowTest {
         assertTrue(note.contains(".svg") || note.contains("svg"), note);
         assertTrue(note.contains("溯源索引"), "溯源索引（POI 三线表）应随交付生成：" + note);
         // 产出文件夹统一收进根目录下的「诉讼可视化」父文件夹（dev-board#1713）
-        Mockito.verify(visual).createFolderTolerant(Mockito.eq(7L), Mockito.eq(500L), anyString());
+        // dev-board#2130：同名旧图在场时另起「名称 (2)」，所以文件夹按本次产物文件名挑
+        Mockito.verify(visual).diagramFolder(Mockito.eq(7L), Mockito.eq(500L), anyString(),
+                Mockito.argThat(names -> names.stream().anyMatch(n -> n.endsWith(".svg"))));
 
         // ---- 幂等：同一份 items 再渲染一次要被短路 ----
         String again = tools.litigation_timeline_render(7L, "催告经过时间轴", null, null);
         assertTrue(again.contains("[本次调用没有重新出图]"), again);
+    }
+
+    /** 模拟应用重启：会话表在内存里，重启后是空的。 */
+    @SuppressWarnings("unchecked")
+    private static void forgetInMemorySessions() throws Exception {
+        java.lang.reflect.Field f = LitigationTimelineTools.class.getDeclaredField("SESSIONS");
+        f.setAccessible(true);
+        ((Map<String, ?>) f.get(null)).clear();
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：重启后按会话找回时间轴工作目录，渲染序号接着已有的 out-N")
+    void sessionIsFoundAgainAfterARestart() throws Exception {
+        String conv = "tl-restart-" + System.nanoTime();
+        ProjectContextHolder.setConversationId(conv);
+        Path dir = LitigationTimelineTools.stableWorkdir(conv);
+        try {
+            Files.createDirectories(dir.resolve("out-1"));
+            Files.writeString(dir.resolve("state.json"), "{\"stage\":\"span\"}", StandardCharsets.UTF_8);
+            forgetInMemorySessions();
+            LitigationTimelineTools.Session s = LitigationTimelineTools.session();
+            assertNotNull(s, "state.json on disk: the run continues instead of starting over");
+            assertEquals(dir, s.workdir);
+            assertEquals(1, s.renderSeq);
+
+            ProjectContextHolder.setConversationId(conv + "-other");
+            forgetInMemorySessions();
+            assertNull(LitigationTimelineTools.session(), "another conversation never picks up this one's state");
+        } finally {
+            ProjectContextHolder.clear();
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete());
+            }
+        }
     }
 
     @Test

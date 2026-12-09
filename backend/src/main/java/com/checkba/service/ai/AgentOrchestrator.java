@@ -401,6 +401,10 @@ public class AgentOrchestrator {
         final java.util.Set<String> toolsSucceeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「声称做了却没调用」每轮最多纠正一次。 */
         boolean claimNudged;
+        /** 本轮有一次出图真的登记了新文件（或同一份 items 刚出过图），dev-board#2130。 */
+        volatile boolean diagramDelivered;
+        /** 本轮调过出图工具但没登记出任何新文件。 */
+        volatile boolean diagramRenderFailed;
         /**
          * 本轮里带工具调用的那些回合的正文（dev-board#2105 后续）：Haiku 把「已为项目创建了事项…」写在和 task_list
          * 同一回合里，收尾回答只是列表，只查收尾回答就漏了。
@@ -1694,6 +1698,30 @@ public class AgentOrchestrator {
                 "\n\n(System note: no change was actually made in this turn; the document is unchanged. Please repeat the request or rephrase it so I can retry.)");
     }
 
+    /**
+     * 出图结果只认服务端登记的产物 ID（dev-board#2130）：模型说「图已完整保存」不算数。
+     * 同一份 items 的重复调用（UNCHANGED_PREFIX）说明这一份刚出过图，算已交付。
+     */
+    static void noteDiagramRender(RunGuard guard, String toolName, String output) {
+        if (guard == null || !("litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))) return;
+        if (!com.checkba.service.ai.tools.GeneratedFileLocation.createdIds(toolName, output).isEmpty()
+                || (output != null && output.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX))) {
+            guard.diagramDelivered = true;
+        } else {
+            guard.diagramRenderFailed = true;
+        }
+    }
+
+    /**
+     * 本轮出图没成功、也没有任何一次成功时，回答末尾如实补一句（dev-board#2130）。
+     * 不看回答怎么说：真机上模型把项目里一张同名旧图说成「已完整交付」，面板却正确地报了未完成。
+     */
+    static String diagramNotDeliveredNotice(RunGuard guard) {
+        if (guard == null || guard.diagramDelivered || !guard.diagramRenderFailed) return null;
+        return LangText.of("\n\n（系统说明：这次没有生成新图——出图没有成功，没有新文件写入项目。上文提到的已有图表是之前生成的，不是这次的成果。可以重试出图。）",
+                "\n\n(System note: no new diagram was produced this time. Rendering did not succeed and no new file was written to the project. Any existing diagram mentioned above is from an earlier run, not this one. You can retry.)");
+    }
+
     /** 用户消息是否含明确的「记住」请求（中文子串匹配，英文按词边界）。 */
     static boolean isExplicitRememberRequest(String userMessage) {
         return userMessage != null && REMEMBER_REQUEST.matcher(userMessage).find();
@@ -2082,6 +2110,7 @@ public class AgentOrchestrator {
                 }
             } catch (Exception ignored) { /* Older subtask results have no effects. */ }
         }
+        noteDiagramRender(guard, toolName, result.output());
         if (!result.success() || result.tool() == null || result.tool().meta() == null) {
             return;
         }
@@ -4248,6 +4277,12 @@ public class AgentOrchestrator {
                 if (figuresNotice != null) {
                     sendTextDelta(guard, figuresNotice);
                     content = content + figuresNotice;
+                }
+                String diagramNotice = diagramNotDeliveredNotice(guard);
+                if (diagramNotice != null) {
+                    log.warn("Diagram render failed in {} and no diagram was delivered, appending an honest notice", conversationId);
+                    sendTextDelta(guard, diagramNotice);
+                    content = content + diagramNotice;
                 }
                 String notice = falseClaimNotice(guard, content, toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (notice != null) {

@@ -87,7 +87,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
     private static final int MAX_SENTENCE_CHARS = 80_000;
 
     /** 一次时间轴会话：工作目录 + 渲染序号 + 幂等指纹。 */
-    private static final class Session {
+    static final class Session {
         Path workdir;
         int renderSeq;
         String lastRenderFingerprint;
@@ -152,10 +152,13 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
         try {
             // 重新 start = 新开一张图：旧目录整个换掉，不让上一张图的状态渗进来。
-            Session s = new Session();
-            s.workdir = Files.createTempDirectory("litviz-timeline-");
-            Session old = SESSIONS.put(sessionKey(), s);
+            // 先删旧的再建新的：工作目录按会话固定（见 stableWorkdir），新旧可能是同一个路径。
+            String key = sessionKey();
+            Session old = SESSIONS.remove(key);
             if (old != null) deleteTreeQuietly(old.workdir);
+            Session s = new Session();
+            s.workdir = freshWorkdir(key);
+            SESSIONS.put(key, s);
 
             Path materialsDir = s.workdir.resolve("materials");
             Files.createDirectories(materialsDir);
@@ -264,7 +267,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             return "未知阶段『" + stage + "』。可用：" + String.join("、", STEP_STAGES.stream().sorted().toList())
                     + "（读材料用 litigation_timeline_start，出图用 litigation_timeline_render）。";
         }
-        Session s = SESSIONS.get(sessionKey());
+        Session s = session();
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
@@ -407,7 +410,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                     + "rendering", required = false) String modelFilesJson
     ) {
         if (projectId == null) return "Error: projectId is required.";
-        Session s = SESSIONS.get(sessionKey());
+        Session s = session();
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
@@ -465,8 +468,11 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 if (docx != null) paths.add(docx);
             }
 
-            ProjectFile folder = visualTools.createFolderTolerant(
-                    projectId, visualTools.outputParentId(projectId, parentFolderId), safeName);
+            // 同名文件夹里已有同名产物（律师之前出过同名的图）时另起「名称 (2)」，与 litigation_render 同口径：
+            // 硬塞会让每个文件都登记失败、整次「产物未能写入项目」（dev-board#2130）。
+            ProjectFile folder = visualTools.diagramFolder(
+                    projectId, visualTools.outputParentId(projectId, parentFolderId), safeName,
+                    paths.stream().map(p -> p.getFileName().toString()).toList());
             List<String> registered = new ArrayList<>();
             List<ProjectFile> deliveredFiles = new ArrayList<>();
             ProjectFile svg = null;
@@ -742,6 +748,49 @@ public class LitigationTimelineTools implements AgentToolComponent {
             var tcBorders = tcPr.isSetTcBorders() ? tcPr.getTcBorders() : tcPr.addNewTcBorders();
             tcBorders.addNewBottom().setVal(single);
         }
+    }
+
+    /**
+     * 本会话的时间轴工作目录固定在临时目录下、按会话 ID 取名（dev-board#2130）：
+     * 会话表只在内存里，应用重启后清空；目录若是随机名就再也找不回来，模型只能从第一轮重问。
+     * 管线把每一轮的回答都记在 state.json，按固定路径找回目录就能接着上次那一轮往下走。
+     */
+    static Path stableWorkdir(String key) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            return Path.of(System.getProperty("java.io.tmpdir"), "litviz-timeline",
+                    java.util.HexFormat.of().formatHex(h, 0, 16));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static Path freshWorkdir(String key) throws java.io.IOException {
+        if ("-".equals(key)) return Files.createTempDirectory("litviz-timeline-");
+        Path dir = stableWorkdir(key);
+        deleteTreeQuietly(dir);
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    /** 内存里有就用；重启后按固定目录找回（有 state.json 才算一次进行中的时间轴）。 */
+    static Session session() {
+        String key = sessionKey();
+        Session s = SESSIONS.get(key);
+        if (s != null || "-".equals(key)) return s;
+        Path dir = stableWorkdir(key);
+        if (!Files.isRegularFile(dir.resolve("state.json"))) return null;
+        s = new Session();
+        s.workdir = dir;
+        // 渲染序号接着磁盘上已有的 out-N 往下编，不覆盖重启前那一版
+        try (var children = Files.list(dir)) {
+            s.renderSeq = (int) children.filter(c -> c.getFileName().toString().startsWith("out-")).count();
+        } catch (java.io.IOException e) {
+            s.renderSeq = 0;
+        }
+        SESSIONS.put(key, s);
+        log.info("litigation timeline session restored from {}", dir);
+        return s;
     }
 
     private static String sessionKey() {
