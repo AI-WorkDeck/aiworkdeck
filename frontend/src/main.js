@@ -15,6 +15,7 @@ import { codeFromHash } from "./utils/memberLookup.js";
 
 // 客户门户构建（dev-board#1050）：路由起来之前先把 #code= 取走并清掉，见 utils/clientPortal.js
 if (isClientPortalBuild()) capturePortalCode(null, codeFromHash);
+import { vAwdModal } from "./utils/modalEscape.js";
 // #ifdef H5
 import { installUniDialogBridge } from "./utils/dialog.js";
 import { installUniToastBridge } from "./utils/toast.js";
@@ -35,6 +36,9 @@ export function createApp() {
 	app.component("AwdEmptyState", AwdEmptyState);
 	app.component("AwdInlineError", AwdInlineError);
 	app.component("AwdLoadingBlock", AwdLoadingBlock);
+	// 自绘弹窗：Esc 关闭最上层、关闭后焦点回到打开它的元素（dev-board#2154，见 utils/modalEscape.js）。
+	// 单独 createApp 挂载的弹窗（requireAccount / feedbackWidget / permissionOnboarding）各自也注册一遍。
+	app.directive("awd-modal", vAwdModal);
 	// #ifdef H5
 	// uni.showModal / uni.showActionSheet 转发到应用内对话框 AwdDialog（dev-board#849）：
 	// uni-h5 自带的弹窗缺省按钮是写死的英文 OK/Cancel、字体掉到衬线字。

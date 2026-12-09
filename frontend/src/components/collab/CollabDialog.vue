@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="awd-mask collab-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="awd-mask collab-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap.self="close">
     <view class="awd-dialog collab-dialog" @tap.stop>
       <view class="awd-header collab-header">
         <text class="awd-title">{{ $t('version.collabTitle') }}</text>

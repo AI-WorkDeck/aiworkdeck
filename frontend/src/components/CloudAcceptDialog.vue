@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="awd-mask" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="awd-mask" @tap.self="close">
     <view class="awd-dialog">
       <view class="awd-header"><text class="awd-title">{{ $t('version.pullFromLibraryTitle') }}</text></view>
       <view class="awd-body">

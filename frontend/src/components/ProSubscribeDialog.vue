@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" @click.self="close">
+  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
       <div class="awd-header pro-header">
         <div class="pro-title-row">

@@ -2113,7 +2113,7 @@
         @close="vaultSave = { visible: false, name: '', source: null }"
         @saved="onVaultSaved"
       />
-      <view v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2189,13 +2189,13 @@
         @extracted="onArchiveExtracted"
       />
       <!-- 图片预览（剪贴板等）：桌面端 BrowserView 盖 DOM，须走 desktopOverlayActive 守卫 -->
-      <view v-if="imagePreviewUrl" class="image-preview-mask" @tap="closeImagePreview">
+      <view v-awd-modal="closeImagePreview" v-if="imagePreviewUrl" class="image-preview-mask" @tap="closeImagePreview">
         <image class="image-preview-img" :src="imagePreviewUrl" mode="aspectFit"></image>
         <view :title="$t('common.close')" class="image-preview-close" @tap.stop="closeImagePreview">✕</view>
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2322,7 +2322,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2428,7 +2428,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false" />
@@ -2440,7 +2440,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>

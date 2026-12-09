@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="file-picker-mask" @tap="handleCancel">
+  <view v-awd-modal="handleCancel" v-if="visible" class="file-picker-mask" @tap="handleCancel">
     <view class="file-picker-dialog" @tap.stop>
       <view class="dialog-header">
         <text class="dialog-title">{{ title }}</text>

@@ -143,7 +143,8 @@ test('actual account coordinator deduplicates expiry, preserves the warning afte
   const uiSource = readFileSync(new URL('../../src/utils/requireAccount.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/^export \{.*$/gm, '').replace(/export (async function|function|const)/g, '$1')
   const deps = {
-    createApp: (_component, props) => { dialogs.push(props); return { use() {}, mount() {}, unmount() {} } },
+    createApp: (_component, props) => { dialogs.push(props); return { use() {}, directive() {}, mount() {}, unmount() {} } },
+    vAwdModal: {},
     ref: (value) => ({ value }),
     AccountLoginDialog: {}, RechargeDialog: {}, i18n: { global: { t: key => key } },
     showDialog: () => { recoveryDialogs++; return new Promise(resolve => { resolveRecovery = resolve }) }, createAccountGate, reasonFromBackend: value => value,

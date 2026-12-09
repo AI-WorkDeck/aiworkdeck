@@ -64,7 +64,7 @@
 
 
 
-    <div v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
+    <div v-awd-modal="closeCreateModal" v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
       <div class="modal" @click.stop>
         <div class="modal-title">{{ $t('editor.vars.modalTitle') }}</div>
         <div class="modal-subtitle">{{ $t('editor.vars.modalSubtitle') }}</div>

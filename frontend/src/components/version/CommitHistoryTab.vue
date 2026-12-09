@@ -269,7 +269,7 @@
     </view>
 
     <!-- 命名弹窗：与 VersionNodeDetail 同一套文案与形制 -->
-    <view v-if="milestoneNaming" class="ch-mask" @tap.self="milestoneNaming = false">
+    <view v-awd-modal="() => (milestoneNaming = false)" v-if="milestoneNaming" class="ch-mask" @tap.self="milestoneNaming = false">
       <view class="ch-dialog">
         <view class="ch-dialog-head">{{ $t('version.nameMilestoneTitle') }}</view>
         <input v-model="milestoneName" class="ch-input ch-dialog-input" :placeholder="$t('version.milestoneNamePlaceholder')" />
@@ -279,7 +279,7 @@
         </view>
       </view>
     </view>
-    <view v-if="draftNaming" class="ch-mask" @tap.self="draftNaming = false">
+    <view v-awd-modal="() => (draftNaming = false)" v-if="draftNaming" class="ch-mask" @tap.self="draftNaming = false">
       <view class="ch-dialog">
         <view class="ch-dialog-head">{{ $t('version.nameDraftTitle') }}</view>
         <input v-model="draftName" class="ch-input ch-dialog-input" :placeholder="$t('version.draftNamePlaceholder')" />

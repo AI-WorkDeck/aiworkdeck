@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="dlp-mask" @tap="$emit('close')">
+  <view v-awd-modal class="dlp-mask" @tap="$emit('close')">
     <view ref="card" class="dlp-card" role="dialog" aria-modal="true" tabindex="-1" :aria-label="words.title" :style="position" @tap.stop>
       <view class="dlp-head"><strong>{{ words.title }}</strong><button :title="words.close" :aria-label="words.close" @tap="$emit('close')">×</button></view>
       <text v-if="preview.error" class="dlp-note" role="alert">{{ preview.error }}</text>

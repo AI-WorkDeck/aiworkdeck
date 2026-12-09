@@ -190,7 +190,7 @@ test('1204-0250: switching views anchors on today when it is in view, else on th
 
 test('1205-0630: "Open File" only shows when a linked file still exists (both dialogs)', async (t) => {
   for (const path of ['../../plugin-app/calendar/TaskDialog.vue', '../../src/components/calendar/TaskDialog.vue']) {
-    assert.match(read(path), /<view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile\(firstOpenableFileId\)">/, path)
+    assert.match(read(path), /<view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile\(firstOpenableFileId\)"[^>]*>/, path)
     const task = { id: 9, projectId: 7, title: 'Hearing', dueDate: '2026-12-10', files: [{ fileId: 41, fileName: null }] }
     const { vm } = await mountPluginDialog(t, { path, projects, mode: 'edit', task })
     assert.equal(vm.fileChips.length, 1, path)

@@ -15,7 +15,8 @@ function ssrRenderer(template, id) {
   const compiled = compileTemplate({ source: template, filename: id + '.vue', id, ssr: true, ssrCssVars: [] })
   assert.deepEqual(compiled.errors, [])
   const body = compiled.code.replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue').replace(/^import \{([\s\S]*?)\} from "vue\/server-renderer"$/m, 'const {$1} = SSR').replace(/\bas\b/g, ':').replace('export function ssrRender', 'function ssrRender')
-  return new Function('Vue', 'SSR', body + ';return ssrRender')(Vue, SSR)
+  // v-awd-modal (utils/modalEscape.js) is registered by the app; this bare SSR render has none.
+  return new Function('Vue', 'SSR', body + ';return ssrRender')({ ...Vue, resolveDirective: (name) => (name === 'awd-modal' ? {} : Vue.resolveDirective(name)) }, SSR)
 }
 
 const member = { points: '1234.5', cents: 12345, outstandingCents: 300, failedCount: 1, centsPerPoint: 10, levelCode: 'GROWTH', status: 'ACTIVE', aiWorkbench: true, expireAt: '2027-01-01T00:00:00Z', fetchedAt: '2026-11-05T00:00:00Z', rechargeAllowed: false }

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div ref="dialog" class="awd-dialog-mask quick-look-mask" role="dialog" aria-modal="true" :aria-label="file.name" tabindex="-1" @click.self="$emit('close')">
+  <div v-awd-modal ref="dialog" class="awd-dialog-mask quick-look-mask" role="dialog" aria-modal="true" :aria-label="file.name" tabindex="-1" @click.self="$emit('close')">
     <section class="quick-look-window">
       <header class="quick-look-header">
         <span class="quick-look-hint">{{ $t('files.quickLookHint') }}</span>

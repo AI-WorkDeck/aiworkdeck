@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="awd-mask" @tap.self="$emit('close')">
+  <view v-awd-modal class="awd-mask" @tap.self="$emit('close')">
     <view class="awd-dialog detail-dialog">
       <view class="awd-header">
         <text class="awd-title">{{ version.note || version.message }}</text>
@@ -31,7 +31,7 @@
       </view>
     </view>
 
-    <view v-if="milestoneNaming" class="awd-mask" @tap.self="milestoneNaming = false">
+    <view v-awd-modal v-if="milestoneNaming" class="awd-mask" @tap.self="milestoneNaming = false">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameMilestoneTitle') }}</text></view>
         <view class="awd-body">
@@ -48,7 +48,7 @@
       </view>
     </view>
 
-    <view v-if="draftNaming" class="awd-mask" @tap.self="draftNaming = false">
+    <view v-awd-modal v-if="draftNaming" class="awd-mask" @tap.self="draftNaming = false">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameDraftTitle') }}</text></view>
         <view class="awd-body">

@@ -20,7 +20,7 @@
   完成或失败时全局提示。
 -->
 <template>
-  <view class="ocd-mask" @tap.self="onLater">
+  <view v-awd-modal="onLater" class="ocd-mask" @tap.self="onLater">
     <view class="ocd-panel">
       <text class="ocd-title">{{ $t('components.panelTitle') }}</text>
       <text class="ocd-subtitle">{{ $t('components.panelSubtitle') }}</text>

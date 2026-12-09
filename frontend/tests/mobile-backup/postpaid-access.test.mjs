@@ -11,7 +11,9 @@ const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</sc
 const component = new Function(script)()
 const template = source.slice(source.indexOf('<template>') + 10, source.indexOf('\n</template>'))
 const compiled = compile(template, { mode: 'function' }).code
-const ssrRender = new Function('require', compiled)(id => id === 'vue' ? Vue : SSR)
+// v-awd-modal (utils/modalEscape.js) is registered by the app; this bare SSR render has none.
+const VueNoDirective = { ...Vue, resolveDirective: (name) => (name === 'awd-modal' ? {} : Vue.resolveDirective(name)) }
+const ssrRender = new Function('require', compiled)(id => id === 'vue' ? VueNoDirective : SSR)
 async function render(state) {
   const app = Vue.createSSRApp({ ...component, ssrRender, data: () => ({ ...component.data(), open: true, state: { available: true, decided: true, enabled: false, ...state } }) })
   app.config.globalProperties.$t = (key, params) => key + (params ? JSON.stringify(params) : '')
