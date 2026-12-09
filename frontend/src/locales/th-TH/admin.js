@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "กำลังดาวน์โหลดแพตช์ ({name})",
   "updateReady": "เวอร์ชัน {version} พร้อมแล้ว ออกและเปิดใหม่เพื่อใช้งาน",
   "updateCheckFailedMsg": "การตรวจสอบล้มเหลว: {error}",
+  "updateVerifyBlocked": "ไม่สามารถตรวจสอบการอัปเดตบนเครือข่ายนี้ได้",
   "upToDate": "คุณใช้เวอร์ชันล่าสุดแล้ว",
   "restartNowButton": "รีสตาร์ททันทีเพื่อใช้งาน",
   "checkUpdateButton": "ตรวจสอบการอัปเดต",

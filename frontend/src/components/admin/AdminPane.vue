@@ -664,6 +664,7 @@
                     {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
+                  <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
                   <text v-else-if="update.checkedAt && !update.majorAvailable" class="comp-sub">{{ $t('admin.upToDate') }}</text>
                   <view v-if="update.phase === 'downloading' && update.progress && update.progress.total" class="comp-progress">
                     <view

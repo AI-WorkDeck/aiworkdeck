@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "पैच डाउनलोड हो रहा है ({name})",
   "updateReady": "संस्करण {version} तैयार है; इसे लागू करने के लिए ऐप बंद करके दोबारा खोलें",
   "updateCheckFailedMsg": "जाँच विफल: {error}",
+  "updateVerifyBlocked": "इस नेटवर्क पर अपडेट सत्यापित नहीं किए जा सके",
   "upToDate": "आप नवीनतम संस्करण पर हैं",
   "restartNowButton": "लागू करने के लिए अभी रीस्टार्ट करें",
   "checkUpdateButton": "अपडेट की जाँच करें",

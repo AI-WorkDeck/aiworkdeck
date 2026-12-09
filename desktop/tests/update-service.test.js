@@ -812,3 +812,31 @@ test('db#2161: start() removes a leftover full installer unless a Windows instal
   svc = createUpdateService(ctx, {}); svc.start(); svc.stop()
   assert.ok(!fs.existsSync(path.join(dir, 'update.exe')), 'removed once the helper is gone')
 })
+
+test('db#2160: three background manifest rejections in a row set verifyBlocked (calm Settings note); a good check clears it', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const evil = crypto.generateKeyPairSync('ed25519')
+  const manifest = { schema: 1, latestMajor: '0.94', channels: { '0.94': { latest: '0.94.1', components: [] } } }
+  const bad = signedManifestRoutes(manifest, {}, evil.privateKey)
+  const good = signedManifestRoutes(manifest)
+  let current = bad
+  const routes = { '/manifest.json': () => current['/manifest.json'], '/manifest.json.sig': () => current['/manifest.json.sig'] }
+  const { server, origin } = await serve(routes)
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  const phases = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], onEvent: (e) => phases.push(e.state.phase) })
+  t.after(() => svc.stop())
+  let state
+  for (let i = 1; i <= 3; i++) {
+    state = await svc.check()
+    assert.strictEqual(state.phase, 'idle', 'never 「更新未完成」')
+    assert.strictEqual(state.verifyBlocked, i >= 3, `after ${i} rejection(s)`)
+  }
+  assert.ok(!phases.includes('error'))
+  current = good
+  state = await svc.check()
+  assert.strictEqual(state.verifyBlocked, false, 'a verified manifest clears the note')
+  assert.strictEqual(state.error, null)
+})

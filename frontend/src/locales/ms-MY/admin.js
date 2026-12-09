@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Memuat turun tampal ({name})",
   "updateReady": "Versi {version} sedia; keluar dan buka semula untuk menerapkannya",
   "updateCheckFailedMsg": "Semakan gagal: {error}",
+  "updateVerifyBlocked": "Tidak dapat mengesahkan kemas kini pada rangkaian ini",
   "upToDate": "Anda menggunakan versi terkini",
   "restartNowButton": "Mulakan Semula Sekarang untuk Menerapkan",
   "checkUpdateButton": "Semak Kemas Kini",

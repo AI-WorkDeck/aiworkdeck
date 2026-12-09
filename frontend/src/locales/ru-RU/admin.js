@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Скачивание патча ({name})",
   "updateReady": "Версия {version} готова; выйдите и откройте приложение заново для применения",
   "updateCheckFailedMsg": "Ошибка проверки: {error}",
+  "updateVerifyBlocked": "Не удалось проверить обновления в этой сети",
   "upToDate": "Установлена последняя версия",
   "restartNowButton": "Перезапустить сейчас",
   "checkUpdateButton": "Проверить обновления",

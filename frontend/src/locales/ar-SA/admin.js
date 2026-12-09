@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "جارٍ تنزيل التصحيح ({name})",
   "updateReady": "الإصدار {version} جاهز؛ أغلق التطبيق وأعد فتحه لتطبيقه",
   "updateCheckFailedMsg": "فشل التحقق: {error}",
+  "updateVerifyBlocked": "تعذّر التحقق من التحديثات على هذه الشبكة",
   "upToDate": "أنت تستخدم أحدث إصدار",
   "restartNowButton": "إعادة التشغيل الآن للتطبيق",
   "checkUpdateButton": "التحقق من التحديثات",

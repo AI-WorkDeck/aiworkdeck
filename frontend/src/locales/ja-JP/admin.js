@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "パッチをダウンロード中（{name}）",
   "updateReady": "バージョン {version} の準備ができました。終了して再起動すると適用されます",
   "updateCheckFailedMsg": "チェックに失敗しました: {error}",
+  "updateVerifyBlocked": "このネットワークではアップデートを検証できませんでした",
   "upToDate": "最新バージョンを使用しています",
   "restartNowButton": "今すぐ再起動して適用",
   "checkUpdateButton": "アップデートを確認",

@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "패치 다운로드 중({name})",
   "updateReady": "버전 {version}이(가) 준비되었습니다. 종료 후 다시 열면 적용됩니다",
   "updateCheckFailedMsg": "확인 실패: {error}",
+  "updateVerifyBlocked": "이 네트워크에서는 업데이트를 확인할 수 없습니다",
   "upToDate": "최신 버전을 사용 중입니다",
   "restartNowButton": "지금 재시작하여 적용",
   "checkUpdateButton": "업데이트 확인",

@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Patch wordt gedownload ({name})",
   "updateReady": "Versie {version} is klaar; sluit de app af en open deze opnieuw om toe te passen",
   "updateCheckFailedMsg": "Controle mislukt: {error}",
+  "updateVerifyBlocked": "Updates konden op dit netwerk niet worden geverifieerd",
   "upToDate": "U gebruikt de nieuwste versie",
   "restartNowButton": "Nu herstarten om toe te passen",
   "checkUpdateButton": "Controleren op updates",

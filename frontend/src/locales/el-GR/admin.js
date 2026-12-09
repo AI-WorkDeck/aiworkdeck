@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Λήψη ενημέρωσης κώδικα ({name})",
   "updateReady": "Η έκδοση {version} είναι έτοιμη· κλείστε και ανοίξτε ξανά την εφαρμογή για εφαρμογή",
   "updateCheckFailedMsg": "Ο έλεγχος απέτυχε: {error}",
+  "updateVerifyBlocked": "Δεν ήταν δυνατή η επαλήθευση των ενημερώσεων σε αυτό το δίκτυο",
   "upToDate": "Έχετε την πιο πρόσφατη έκδοση",
   "restartNowButton": "Επανεκκίνηση τώρα για εφαρμογή",
   "checkUpdateButton": "Έλεγχος για ενημερώσεις",

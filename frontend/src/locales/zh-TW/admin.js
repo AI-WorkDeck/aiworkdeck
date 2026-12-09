@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "正在下載補丁 （{name}）",
   "updateReady": "新版本 {version} 已就緒，退出再開啟即可生效",
   "updateCheckFailedMsg": "檢查失敗：{error}",
+  "updateVerifyBlocked": "無法在目前網路上驗證更新",
   "upToDate": "已是最新版本",
   "restartNowButton": "立即重啟生效",
   "checkUpdateButton": "檢查更新",
