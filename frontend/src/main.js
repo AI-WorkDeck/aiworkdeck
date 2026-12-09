@@ -9,7 +9,7 @@ import AwdEmptyState from "./components/AwdEmptyState.vue";
 import AwdInlineError from "./components/AwdInlineError.vue";
 import AwdLoadingBlock from "./components/AwdLoadingBlock.vue";
 import { recordFrontendError } from "./utils/errorBuffer.js";
-import { i18n } from "./i18n/index.js";
+import { i18n, initialLocaleReady } from "./i18n/index.js";
 import { isClientPortalBuild, capturePortalCode, portalRoute } from "./utils/clientPortal.js";
 import { codeFromHash } from "./utils/memberLookup.js";
 
@@ -24,6 +24,11 @@ export function createApp() {
 	const app = createSSRApp(App);
 	// i18n（EN 版）：locale 由 utils/appLanguage.js 决定；语言切换走整页 reload
 	app.use(i18n);
+	// dev-board#2141: 18 locales are lazy chunks; hold the first mount until the saved one is in (capped), so the
+	// first screen never flashes the fallback language. uni's H5 entry calls mount() and ignores its return value.
+	const mountNow = app.mount.bind(app);
+	const localeReady = initialLocaleReady();
+	app.mount = (...args) => { localeReady.then(() => mountNow(...args)); };
 	// 编辑器顶栏的外部修订待审条（LibreOfficeEditor 模板内使用）
 	app.component("PendingRevisionBar", PendingRevisionBar);
 	// X-S1：统一的空 / 错误 / 加载态，全局注册，列表与面板直接用

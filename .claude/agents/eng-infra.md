@@ -356,6 +356,11 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 
 每日全量 QA：`scripts/qa-nightly.sh`（crontab，跑在 ~/aiworkdeck-qa/repo 专用克隆，报告 ~/aiworkdeck-qa/reports/，结果写进一条滚动 issue「每日 QA 滚动报告 / nightly QA (rolling)」，标签 bug）。lowa-e2e 与 app-e2e 都是必需检查，逐项记录 `passed / failed / not_run`；只有两项都 passed 才留言并关闭滚动 issue，未运行也按未通过处理。引擎与后端取自已安装 app，后端使用独立 user.home 和端口 19685，不回退个人默认 9696。
 
+## 语言包按需加载（dev-board#2141）
+- `src/i18n/index.js` 只把 zh-CN / en-US（回退链）打进主包；其余 18 种是 `vite.config.js` `manualChunks` 切出的 `locale-<code>` 单个 chunk，首次用到时加载。`main.js` 把首次 `mount` 挂在 `initialLocaleReady()`（最多等 4 s）上，首屏不闪回退语言；热切换等 chunk 到了再切，最后一次请求胜出，加载失败保持原语言。
+- 地雷：业务代码**静态 import** 某个非 zh/en 语言文件会把它拉回主包（门户首屏变大）；需要别的语种请走 `ensureLocaleMessages(code)`。uni H5 的构建 target（chrome87/safari14）不支持顶层 await，别在 i18n 里用。Node 测试用 `globalThis.__AWD_LOCALE_GLOB__` / `__AWD_LOCALE_LAZY__` 注入。
+- 体积（客户门户 0.94.0 → 本改动）：index chunk 11.1 MB → 1.44 MB（gzip 467 KB）。
+
 ## 端口体系（2026-08 起）
 
 - **打包态桌面后端：5269 → 5369 → 5169 → 随机**（`desktop/main/services/backend-service.js` allocateBackendPort：真实 bind 探测；被占时先探 `/api/admin/wizard` 验明是否自家后端，**并对比 build 指纹**（spawn 时注入 `AWD_BACKEND_BUILD`=app.jar 的 size-mtime，wizard 响应 `build` 字段回显，PR#589/dev-board#139：更新后残留的陈旧后端曾被静默复用导致新前端打旧后端 404）——同指纹复用；指纹不一致警告并复用，不能杀非本壳创建的进程（旧进程可能握着 H2 文件锁）；陌生进程降级下一个端口。dev 态不校验指纹（restart-backend.sh 拉起的后端无指纹）。service-manager 的 verifyReuse/reallocatePort 契约即为此加）。实际端口经 BrowserWindow additionalArguments → preload → `window.checkbaDesktop.apiBaseUrl` 注入渲染层，`frontend/src/services/api.js` 最优先读它。
