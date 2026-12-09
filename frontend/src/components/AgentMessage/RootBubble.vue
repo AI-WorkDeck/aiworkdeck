@@ -127,7 +127,7 @@
                   </svg>
                   <span>{{ $t('chat.useInDocument') }}</span>
                </div>
-               <div v-if="showActions" ref="actMenu" class="msg-act-menu" :class="{ below: actMenuBelow }">
+               <div v-if="showActions" ref="actMenu" class="msg-act-menu" :class="{ below: actMenuBelow }" :style="actMenuStyle">
                   <div class="msg-act-item" @click="pickAction('insert')">{{ $t('chat.insertToDocument') }}</div>
                   <div class="msg-act-item" @click="pickAction('replace')">{{ $t('chat.replaceSelection') }}</div>
                   <div class="msg-act-item" @click="pickAction('export')">{{ $t('chat.exportAsWord') }}</div>
@@ -231,7 +231,7 @@ import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
 import { hasUnrecoveredError } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
-import { visibleTop } from '@/utils/visibleTop.js'
+import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
 
 const props = defineProps({
   bubble: { type: Object, required: true },
@@ -298,18 +298,39 @@ function pickAction(type) {
 }
 // 菜单默认向上弹；回答贴着对话区顶部时上面放不下，第一项「插入到当前文档」会被滚动区裁掉（patrol 1202-1550）。
 // 打开后量一下：上方被裁就改向下弹。
+// 菜单是 position: fixed：absolute 时它在回答自己的 overflow:hidden 外框里，向下弹也只露出 12px（QA #2140 复测）。
+// 量好之前先藏着；固定定位不跟着对话滚，所以一滚动 / 改窗口就收起。
 const actMenu = ref(null)
 const actMenuBelow = ref(false)
+const actMenuStyle = ref({ visibility: 'hidden' })
 function toggleActions() {
   showActions.value = !showActions.value
   actMenuBelow.value = false
+  actMenuStyle.value = { visibility: 'hidden' }
   if (showActions.value) nextTick(placeActMenu)
 }
 function placeActMenu() {
   const menu = actMenu.value
-  if (!menu) return
-  if (menu.getBoundingClientRect().top < visibleTop(menu)) actMenuBelow.value = true
+  const trigger = menu?.parentElement?.querySelector('.msg-act-trigger')
+  if (!menu || !trigger) return
+  const r = trigger.getBoundingClientRect()
+  const p = menuPosition({ trigger: r, left: menu.parentElement.getBoundingClientRect().left + 16, height: menu.offsetHeight,
+    bound: visibleTop(trigger), viewportHeight: window.innerHeight })
+  actMenuBelow.value = p.below
+  actMenuStyle.value = { top: p.top + 'px', left: p.left + 'px' }
 }
+function closeActMenu() { showActions.value = false }
+watch(showActions, (open) => {
+  if (typeof window === 'undefined') return
+  const method = open ? 'addEventListener' : 'removeEventListener'
+  window[method]('scroll', closeActMenu, true)
+  window[method]('resize', closeActMenu)
+})
+onBeforeUnmount(() => {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('scroll', closeActMenu, true)
+  window.removeEventListener('resize', closeActMenu)
+})
 
 // ---- 复制 / 重新生成（dev-board#790）----
 // 复制拿的是纯文本化之后的正文：粘进邮件里的不该是 **加粗** 与 <final>（见 utils/chatClipboard.js）。
@@ -603,9 +624,7 @@ function isApprovalPending(art) {
 }
 
 .msg-act-menu {
-  position: absolute;
-  left: 16px;
-  bottom: calc(100% - 2px);
+  position: fixed; /* coordinates from placeActMenu: escapes the answer's overflow:hidden wrapper */
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
   border-radius: var(--awd-radius-dialog);
@@ -615,10 +634,6 @@ function isApprovalPending(art) {
   min-width: 140px;
 }
 
-.msg-act-menu.below {
-  bottom: auto;
-  top: calc(100% + 2px);
-}
 
 .msg-act-item {
   font-size: var(--awd-panel-fs);
