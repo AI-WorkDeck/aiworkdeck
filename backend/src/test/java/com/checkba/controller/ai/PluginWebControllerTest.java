@@ -216,6 +216,17 @@ class PluginWebControllerTest {
         assertEquals("nosniff", resp.getHeaders().getFirst("X-Content-Type-Options"));
         assertTrue(resp.getHeaders().getFirst("Content-Security-Policy").startsWith("default-src 'none'"));
         assertEquals(4, resp.getBody().length);
+        assertEquals("private, max-age=300", resp.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
+    }
+
+    @Test
+    @DisplayName("a disabled plugin's icon is still served (Marketplace lists installed-but-disabled plugins)")
+    void disabledPluginIconIsServed() throws IOException {
+        writeIconPlugin("off-icon", "\"assets/icon-512.png\"");
+        settingStore.put(PluginService.DISABLED_KEY, "[\"off-icon\"]");
+        pluginService.init();
+        assertFalse(pluginService.isEnabled("off-icon"));
+        assertEquals(200, controller.icon("off-icon").getStatusCode().value());
     }
 
     @Test

@@ -129,6 +129,7 @@ public class PluginWebController {
      */
     @GetMapping("/{id}/__icon")
     public ResponseEntity<byte[]> icon(@PathVariable("id") String id) {
+        // Deliberately no isEnabled check (unlike serve): the Marketplace lists installed-but-disabled plugins too.
         if (id == null || !PLUGIN_ID.matcher(id).matches() || pluginService.getPlugin(id) == null) {
             return ResponseEntity.notFound().build();
         }
@@ -147,7 +148,7 @@ public class PluginWebController {
                 .header(HttpHeaders.CONTENT_TYPE, contentTypeOf(file.getName()))
                 .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
                 .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=300")
                 .body(body);
     }
 
