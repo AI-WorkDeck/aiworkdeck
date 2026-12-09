@@ -829,7 +829,7 @@
               <text aria-hidden="true">›</text>
             </component>
             <!-- dev-board#1896：用知识库为这份案卷的受邀客户搭建 AI 问答助手（未放进案件库也能先搭建和测试） -->
-            <component v-if="hasNamedProject && !isClientView" :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('client-agent') === 'active' }" :aria-current="workspaceTabState('client-agent') === 'active' ? 'page' : undefined" @click.stop="openClientAgentTab">
+            <component v-if="hasNamedProject && !isClientView && clientAgentAvailable" :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('client-agent') === 'active' }" :aria-current="workspaceTabState('client-agent') === 'active' ? 'page' : undefined" @click.stop="openClientAgentTab">
               <text class="dd-client-nav-label">{{ $t('clientAgent.entry') }}</text>
               <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('client-agent')) }}</text>
               <text aria-hidden="true">›</text>
@@ -2778,7 +2778,7 @@ import DdRequestEditor from '@/components/DdRequestEditor.vue'
 import DdClientWorkspace from '@/components/dd/DdClientWorkspace.vue'
 import { ddClientTabMethods } from './ddClientTab.js'
 import ClientAgentBuilder from '@/components/client-agent/ClientAgentBuilder.vue'
-import { clientAgentTabMethods } from './clientAgentTab.js'
+import { clientAgentTabMethods, clientAgentBuilderAvailable } from './clientAgentTab.js'
 import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import { vaultTabMethods } from './vaultTab.js'
@@ -3026,6 +3026,7 @@ export default {
 
       // 授权状态（试用版标识，商业化解锁门）
       licenseMode: '',
+      licenseSite: '',
       showTrialInfo: false,
       showConsentPrompt: false,
       consentPromptSite: '',
@@ -5326,6 +5327,7 @@ export default {
         const [status, account] = await Promise.all([getLicenseStatus(), getAccountStatus()])
         if (requestId !== this._accountStateRequest || generation !== getCloudAccountGeneration()) return
         this.licenseMode = (status && status.mode) || ''
+        this.licenseSite = (status && status.site) || ''
         // 只有账户状态决定是否已登录，不能用尚在宽限期的授权票据代替。
         this.accountConnected = !!account?.connected
         this.accountStateKnown = true
