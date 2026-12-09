@@ -87,7 +87,7 @@ public class MemoryDocumentService {
 
     private List<MemorySpaceView> listLocalSpaces(Long userId, Long projectId) {
         List<MemorySpaceView> result = new ArrayList<>(4);
-        MemoryDocumentSpace user = ensureSpace("user", String.valueOf(userId), LangText.of("个人记忆", "Personal Memory"));
+        MemoryDocumentSpace user = ensureSpace("user", String.valueOf(userId), personalMemoryLabel());
         result.add(view(user, true, true, true, null));
 
         if (projectId == null) {
@@ -105,7 +105,7 @@ public class MemoryDocumentService {
             Project project = projects.findById(projectId)
                     .orElseThrow(() -> bad(LangText.of("项目不存在", "Project not found")));
             MemoryDocumentSpace projectSpace = ensureSpace("project", String.valueOf(projectId),
-                    project.getName() == null || project.getName().isBlank() ? LangText.of("项目记忆", "Project Memory") : project.getName());
+                    project.getName() == null || project.getName().isBlank() ? projectMemoryLabel() : project.getName());
             // The label is set when the space is created; follow later renames so Settings and
             // the model's "## <matter> [project]" heading use the current name (patrol 1205-0310).
             if (project.getName() != null && !project.getName().isBlank()
@@ -223,7 +223,7 @@ public class MemoryDocumentService {
         Optional<MemoryDocument> existing = documents.findBySourceMemoryUid(entry.getUid());
         if (existing.isPresent() && existing.get().isDeleted()) return null;
         MemoryDocumentSpace space = ensureSpace(userScope ? "user" : "project", String.valueOf(owner),
-                userScope ? "个人记忆" : projects.findById(owner).map(Project::getName).orElse("项目记忆"));
+                userScope ? personalMemoryLabel() : projects.findById(owner).map(Project::getName).filter(n -> !n.isBlank()).orElseGet(MemoryDocumentService::projectMemoryLabel));
         String path = documentPath(entry);
         String content = documentContent(entry);
         validatePath(path);
@@ -384,8 +384,11 @@ public class MemoryDocumentService {
         MemoryDocument index = current == null ? new MemoryDocument() : current;
         index.setSpaceId(space.getId());
         index.setPath(INDEX_PATH);
-        index.setTitle(space.getLabel());
-        index.setContent("# " + space.getLabel() + "\n\n" + LINKS_START + "\n" + LINKS_END + "\n");
+        // The heading follows the UI language at creation (the stored space label may be from
+        // another language). Existing files are never rewritten (dev-board#2139).
+        String heading = indexHeading(space);
+        index.setTitle(heading);
+        index.setContent("# " + heading + "\n\n" + LINKS_START + "\n" + LINKS_END + "\n");
         index.setDeleted(false);
         index.setRevision(current == null ? 1 : current.getRevision() + 1);
         index.setUpdatedAt(LocalDateTime.now());
@@ -532,6 +535,35 @@ public class MemoryDocumentService {
         if (matcher.find() && !matcher.group(1).isBlank()) return matcher.group(1).trim();
         String name = path.substring(path.lastIndexOf('/') + 1, path.length() - 3);
         return name.isBlank() ? "记忆" : name;
+    }
+
+    // Same wording as the workbench's common.serverLabelPersonalMemory / serverLabelProjectMemory,
+    // so a new remember.md heading matches what the UI calls the space (dev-board#2139).
+    private static final Map<String, String> PERSONAL_MEMORY = Map.ofEntries(
+            Map.entry("zh-CN", "个人记忆"), Map.entry("zh-TW", "個人記憶"), Map.entry("en-US", "Personal memory"),
+            Map.entry("ja-JP", "個人メモリ"), Map.entry("ko-KR", "개인 메모리"), Map.entry("th-TH", "หน่วยความจำส่วนตัว"),
+            Map.entry("ms-MY", "Memori peribadi"), Map.entry("id-ID", "Memori pribadi"), Map.entry("vi-VN", "Bộ nhớ cá nhân"),
+            Map.entry("fr-FR", "Mémoire personnelle"), Map.entry("de-DE", "Persönliches Gedächtnis"), Map.entry("es-ES", "Memoria personal"),
+            Map.entry("pt-BR", "Memória pessoal"), Map.entry("it-IT", "Memoria personale"), Map.entry("ru-RU", "Личная память"),
+            Map.entry("el-GR", "Προσωπική μνήμη"), Map.entry("tr-TR", "Kişisel bellek"), Map.entry("nl-NL", "Persoonlijk geheugen"),
+            Map.entry("hi-IN", "व्यक्तिगत मेमोरी"), Map.entry("ar-SA", "الذاكرة الشخصية"));
+    private static final Map<String, String> PROJECT_MEMORY = Map.ofEntries(
+            Map.entry("zh-CN", "项目记忆"), Map.entry("zh-TW", "專案記憶"), Map.entry("en-US", "Project memory"),
+            Map.entry("ja-JP", "プロジェクトメモリ"), Map.entry("ko-KR", "프로젝트 메모리"), Map.entry("th-TH", "หน่วยความจำโครงการ"),
+            Map.entry("ms-MY", "Memori projek"), Map.entry("id-ID", "Memori proyek"), Map.entry("vi-VN", "Bộ nhớ dự án"),
+            Map.entry("fr-FR", "Mémoire du projet"), Map.entry("de-DE", "Projektgedächtnis"), Map.entry("es-ES", "Memoria del proyecto"),
+            Map.entry("pt-BR", "Memória do projeto"), Map.entry("it-IT", "Memoria del progetto"), Map.entry("ru-RU", "Память проекта"),
+            Map.entry("el-GR", "Μνήμη έργου"), Map.entry("tr-TR", "Proje belleği"), Map.entry("nl-NL", "Projectgeheugen"),
+            Map.entry("hi-IN", "प्रोजेक्ट मेमोरी"), Map.entry("ar-SA", "ذاكرة المشروع"));
+
+    static String personalMemoryLabel() { return LangText.of(PERSONAL_MEMORY); }
+    static String projectMemoryLabel() { return LangText.of(PROJECT_MEMORY); }
+
+    /** Personal: fixed vocabulary in the current UI language. Project: the matter name (stored label). */
+    static String indexHeading(MemoryDocumentSpace space) {
+        if ("user".equals(space.getScope())) return personalMemoryLabel();
+        String label = space.getLabel();
+        return label == null || label.isBlank() ? projectMemoryLabel() : label;
     }
 
     private static String replaceManagedLinks(String content, String block) {
