@@ -1223,7 +1223,7 @@ export default {
   font-size: 22rpx;
   line-height: 1.5;
   color: var(--awd-text);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .elc-copy {
@@ -1413,7 +1413,7 @@ export default {
   color: var(--awd-text);
   line-height: 1.6;
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .preview-unsupported {

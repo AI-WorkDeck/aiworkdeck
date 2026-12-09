@@ -1755,10 +1755,11 @@ export default {
 .mdp-v {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 
   &.mono {
     font-family: 'JetBrains Mono', Menlo, Consolas, monospace;
+    word-break: break-all;
   }
 }
 

@@ -4499,7 +4499,7 @@ $brand-accent: $brand-mint;
   line-height: 1.6;
   color: var(--awd-text-2);
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   max-height: 260px;
   overflow: auto;
 }

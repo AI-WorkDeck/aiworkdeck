@@ -170,7 +170,7 @@ export default {
 
 .ieb-kv { display: flex; gap: 8px; align-items: flex-start; }
 .ieb-k { flex: none; width: 78px; font-size: 11px; color: var(--awd-text-3); line-height: 1.6; }
-.ieb-v { flex: 1; min-width: 0; font-size: 11px; color: var(--awd-text); line-height: 1.6; word-break: break-all; }
+.ieb-v { flex: 1; min-width: 0; font-size: 11px; color: var(--awd-text); line-height: 1.6; word-break: normal; overflow-wrap: anywhere; }
 
 .ieb-sub { margin-top: 4px; font-size: 10px; font-weight: 700; color: var(--awd-text-3); }
 .ieb-title { font-size: 12px; font-weight: 600; color: var(--awd-text); line-height: 1.5; }

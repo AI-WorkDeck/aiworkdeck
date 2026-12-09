@@ -926,7 +926,7 @@ function pickAudioMime() {
   line-height: 1.5;
   color: var(--awd-text-2);
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .awdfb-result {
@@ -978,7 +978,7 @@ function pickAudioMime() {
   font-size: var(--awd-panel-fs);
   line-height: 1.5;
   color: var(--awd-text);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .awdfb-mine-status {
@@ -1059,7 +1059,7 @@ function pickAudioMime() {
   color: var(--awd-text-2);
   flex: 1;
   min-width: 0;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .awdfb-status.err {

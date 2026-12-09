@@ -201,7 +201,7 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .collab-chip-text {
-  /* C43 follow-up: a one-line clamp with break-all instead of nowrap + ellipsis. Its min-content is one character,
+  /* C43 follow-up: a one-line clamp with overflow-wrap: anywhere instead of nowrap + ellipsis. Its min-content is one character,
      so the title row can give way by the chip (「暂时连不上…」) before the meta; nowrap made the chip's full text the
      row's minimum and the meta collapsed first. */
   display: -webkit-box;
@@ -210,7 +210,7 @@ $color-accent: var(--awd-mint); // Mint Green
   min-width: 0;
   overflow: hidden;
   white-space: normal;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   font-size: 12px;
 }
 
@@ -2984,8 +2984,7 @@ $color-accent: var(--awd-mint); // Mint Green
   color: var(--awd-text);
   outline: none;
   white-space: pre-wrap;
-  word-wrap: break-word;
-  word-break: break-all; /* Force break to prevent horizontal scroll */
+  word-break: normal; overflow-wrap: anywhere; /* wrap at words; break long tokens only to prevent horizontal scroll */
   text-align: justify;
   overflow-x: hidden;
 }

@@ -1153,7 +1153,7 @@ export default {
 .ch-detail-meta { font-size: 11.5px; color: var(--awd-text-3); margin-top: 6px; }
 .ch-detail-row { display: flex; gap: 8px; margin-top: 10px; }
 .ch-detail-key { font-size: 11.5px; color: var(--awd-text-3); flex-shrink: 0; width: 48px; }
-.ch-detail-val { font-size: 11.5px; color: var(--awd-text-2); flex: 1; min-width: 0; word-break: break-all; }
+.ch-detail-val { font-size: 11.5px; color: var(--awd-text-2); flex: 1; min-width: 0; word-break: normal; overflow-wrap: anywhere; }
 .ch-resolution { font-size: 11.5px; color: var(--awd-text-2); line-height: 1.7; }
 .ch-detail-sub {
   margin-top: 14px; padding-bottom: 6px; font-size: 11px; font-weight: 700; color: var(--awd-text-3);

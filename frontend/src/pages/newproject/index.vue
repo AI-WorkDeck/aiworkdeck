@@ -650,7 +650,7 @@ export default {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   margin-bottom: 16px;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .naming-input {

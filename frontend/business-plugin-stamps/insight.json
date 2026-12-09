@@ -14,7 +14,7 @@
     "9a3ac27c4af177e9d9b498e5b2c89bd6987cd5c4b1cd13a5169806c1b0491675  frontend/src/components/AwdDialogHost.vue",
     "7468eab67f64246b6cf46abf139feeb0394c016342ef374fb87e2b309d211b4c  frontend/src/components/ContractReviewPane.vue",
     "12a3cfc3b8291547c023743766b29c46b4711a8b370ebfbd116e7f6168f4b9e6  frontend/src/components/InsightPane.vue",
-    "6ca119770e97a46fa53823dd0fd650f4fbc3ebc9d6e5d9e6a6120ea3f30d1d35  frontend/src/components/insight-pane.scss",
+    "22cbeb05fd30dcafc4a17c09d34e34b9e5fbcec1fb94d37bd78d1a6803bdeb22  frontend/src/components/insight-pane.scss",
     "eecf435d53d415d63eee209edc63fb173a72b84e24b4d45488b5b780b4e7088c  frontend/src/locales/ar-SA/account.js",
     "b147c91ad5d62a688bc26cbd4a35458d1d3d64f5a91d56029056476f9d45f754  frontend/src/locales/ar-SA/common.js",
     "178d61117c24a735367dfdbfdb6b14bc0b3f4c490a2ac77e5a2549e939565b49  frontend/src/locales/ar-SA/contractReview.js",
@@ -120,12 +120,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "6c0faa8427284bfe17634b694e5d5e3fb3a5aaf2d511cfe5dce187f1a4fd941e  official-plugins/insight/web/assets/index-B9d8cenC.css",
-    "a885495a8a1aee7b801dd1e1d4fcee5eea2ee0cebc230b0adf2e4d02c23dbbbd  official-plugins/insight/web/assets/index-DNmQKVJj.js",
-    "d3f723c6e32a2b46b00b66b1a6cd5d043571e40cf43e17de66dbf7712ad0f0ae  official-plugins/insight/web/assets/pages-panel.T5vK9QWf.js",
-    "2c273ca7f4f4016d2fbd8936dc09271a49dd89ed0fbc7ee6dcb0fafb7ff9d5e3  official-plugins/insight/web/assets/panel-Bbkm_D5a.css",
+    "bd9b04951f8925073c00571d3e968e6f6568726aeb87a1e929dbbf4d15b83c5b  official-plugins/insight/web/assets/index-4FXWqGJl.css",
+    "32bfdefd6115eed45d4a305062283f7b05bde093ed4c3e4318335397fd76791a  official-plugins/insight/web/assets/index-R9_75a3l.js",
+    "608872cbb79a0b3a1e16d549207d4c3c5c25ff4e379ade47b3d625e7f1800eba  official-plugins/insight/web/assets/pages-panel.CnsdP8Z2.js",
+    "2fe4aa007a3dce985e5bc6b9875afa8b498c07170f0c32903a4b751604322f25  official-plugins/insight/web/assets/panel-CekqNuHT.css",
     "1a129d565345c43510ac1d2286eb238219f178b3bcddbb1137b75f67d4fef731  official-plugins/insight/web/assets/uni.0889007c.css",
-    "f0f6242ddc56b960a5622ddd7f2fdb1120ee54e1bf513ccf060874ecf41653c4  official-plugins/insight/web/index.html",
+    "1ea655e2211bbc4365640fe002530f1e8d857ec67db408858d9d5dd0c208b8fe  official-plugins/insight/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/insight/web/static/iconmark_v2.png"
   ]
 }

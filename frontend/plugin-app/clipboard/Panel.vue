@@ -513,7 +513,7 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: normal;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .content-image {

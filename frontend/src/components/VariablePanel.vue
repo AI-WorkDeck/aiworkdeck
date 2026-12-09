@@ -745,7 +745,7 @@ export default {
   border-radius: var(--awd-radius-md);
   flex: 1;
   overflow: hidden;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   line-height: 1.6;
   margin-bottom: 0; /* Remove bottom margin if any */
 }
