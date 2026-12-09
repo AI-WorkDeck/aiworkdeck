@@ -28,7 +28,7 @@ async function fixture({ dense = false, insertOnly = false } = {}) {
 }
 preflight()
 const server = await startServer({ patchServed(url,b) {
-  if(url==='/office_thread.js')return Buffer.from(b.toString().replace('const EXEC = {',`const EXEC = { debug_deleted_paragraph() { xModel.setPropertyValue('RecordChanges', false); const text=xModel.getText(); text.setString(''); const c=text.createTextCursor(); insertTextAtCursor(c, '一段\\n删除段\\n末段'); xModel.setPropertyValue('RecordChanges', true); c.gotoStart(false); c.goRight(3,false); c.goRight(4,true); c.setString(''); invalidateParaIndex(); return {success:true}; }, debug_review_state() { return {success:true, live:ctrl.getViewData(), selection:ctrl.getViewCursor().getString(), revision:currentReviewRevision(), showChanges:readShowChanges(), inMargin:readShowChangesInMargin(), notes:ctrl.getViewSettings().getPropertyValue('ShowAnnotations'), signature:reviewLayoutCache?.signature}; },`))
+  if(url==='/office_thread.js')return Buffer.from(b.toString().replace('    modified() {','    modified() { self.__modCount=(self.__modCount||0)+1;').replace('const READ_ONLY_ACTIONS = new Set([',"const READ_ONLY_ACTIONS = new Set(['debug_review_state', ").replace('const EXEC = {',`const EXEC = { debug_deleted_paragraph() { xModel.setPropertyValue('RecordChanges', false); const text=xModel.getText(); text.setString(''); const c=text.createTextCursor(); insertTextAtCursor(c, '一段\\n删除段\\n末段'); xModel.setPropertyValue('RecordChanges', true); c.gotoStart(false); c.goRight(3,false); c.goRight(4,true); c.setString(''); invalidateParaIndex(); return {success:true}; }, debug_review_state() { return {success:true, live:ctrl.getViewData(), selection:ctrl.getViewCursor().getString(), revision:currentReviewRevision(), showChanges:readShowChanges(), inMargin:readShowChangesInMargin(), notes:ctrl.getViewSettings().getPropertyValue('ShowAnnotations'), signature:reviewLayoutCache?.signature, broadcasts:self.__modCount||0}; },`))
   if(/^\/assets\/editor-.*\.js$/.test(url))return Buffer.from(b.toString().replace(/(['"])get_hyperlink_at_cursor\1/,m=>m+',"debug_review_state","debug_deleted_paragraph"'))
   return b
 }, extraFiles: Object.fromEntries(['cjk.ttc','cjk-serif.otf','cjk-kai.ttf','cjk-fangsong.ttf'].map(f=>['/'+f,'/Applications/AI WorkDeck.app/Contents/Resources/frontend/dist/zetaoffice/'+f]).filter(([,file])=>existsSync(file))) })
@@ -129,6 +129,18 @@ try {
   const secondTop=await page.$eval('.awd-rb-card',n=>n.getBoundingClientRect().top)
   assert.ok(secondTop<firstTop,'balloons scroll with the document')
   console.log('PASS outside-page column, dashed connectors, selection preservation and scroll synchronization')
+  // dev-board#2131: Writer also broadcasts `modified` for layout work (a resize, idle layout of far pages) with no
+  // edit. That must not move the review revision (review actions and completions would be refused as stale);
+  // a real edit still must. The broadcast count proves layout really broadcast here (non-vacuous).
+  const quiet=await ok('debug_review_state')
+  for (const width of [1180,1360]) {
+    await page.setViewport({width,height:900,deviceScaleFactor:dpr})
+    for (let i=0;i<8;i++) { await exec('get_review_layout'); await new Promise(r=>setTimeout(r,120)) } // may report the viewport unavailable mid-resize
+  }
+  const relaid=await ok('debug_review_state')
+  assert.ok(relaid.broadcasts>quiet.broadcasts, 'layout broadcast modified during the resize: '+quiet.broadcasts+' -> '+relaid.broadcasts)
+  assert.equal(relaid.revision, quiet.revision, 'layout-only broadcasts never move the review revision')
+  console.log('PASS layout-only modified broadcasts keep the review revision ('+(relaid.broadcasts-quiet.broadcasts)+' broadcasts)')
   // Writer enumerates comments in field order, not document order: find them by content.
   const listed=(await ok('list_comments')).comments
   const longComment=listed.find(c=>c.content===comment), laterComment=listed.find(c=>c.content==='后页条款批注')
