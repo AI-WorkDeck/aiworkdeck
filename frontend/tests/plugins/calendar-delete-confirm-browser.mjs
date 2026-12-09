@@ -20,6 +20,10 @@ const pluginDir = process.env.CALENDAR_PLUGIN_DIR || resolve(root, '../official-
 const manifest = JSON.parse(await readFile(resolve(pluginDir, 'manifest.json'), 'utf8'))
 const locales = (process.env.LOCALES ? process.env.LOCALES.split(',') : (await readdir(resolve(root, 'src/locales'), { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name)).sort()
 const widths = (process.env.WIDTHS || '760,1600').split(',').map(Number)
+const theme = process.env.THEME || 'light'
+// EXPECT_DIALOG=awd: the confirm must be the host's AwdDialog (plugin-app installs the bridge) with a red
+// danger Delete button.
+const expectDialog = process.env.EXPECT_DIALOG || ''
 // The rail title is the host's calendar.railSchedule, or railScheduleTitle with counts.
 const railName = async locale => (await import(resolve(root, 'src/locales', locale, 'calendar.js'))).default.railSchedule
 const project = { id: 42, name: 'Synthetic matter', userId: 7, myRole: 'OWNER', projectType: 'BLANK' }
@@ -32,7 +36,7 @@ try {
     const page = await browser.newPage(), errors = []
     page.on('pageerror', e => errors.push(e.message))
     await page.setViewport({ width, height: 900 })
-    await page.evaluateOnNewDocument(lang => { if (window !== window.top) return; localStorage.setItem('app_language', lang); localStorage.setItem('awd_app_language', lang); localStorage.setItem('awd_theme', 'light') }, locale)
+    await page.evaluateOnNewDocument((lang, theme) => { if (window !== window.top) return; localStorage.setItem('app_language', lang); localStorage.setItem('awd_app_language', lang); localStorage.setItem('awd_theme', theme) }, locale, theme)
     await page.setRequestInterception(true)
     page.on('request', async req => {
       const url = new URL(req.url()), headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' }
@@ -62,7 +66,7 @@ try {
       else if (url.pathname.includes('/telemetry/settings')) body = { enabled: false }
       return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
     })
-    const tag = locale + '-' + width
+    const tag = locale + '-' + width + (theme === 'light' ? '' : '-' + theme)
     try {
       await page.goto(base + '/#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0', timeout: 90000 })
       const rail = '.left-rail .rail-btn[title^="' + (await railName(locale)) + '"]'
@@ -85,7 +89,7 @@ try {
       for (let i = 0; i < 4 && !bd; i++) {
         await new Promise(r => setTimeout(r, 400))
         await workspace.click('.task-dialog .td-btn-danger')
-        bd = await workspace.waitForSelector('.uni-modal__bd', { visible: true, timeout: 3000 }).catch(() => null)
+        bd = await workspace.waitForSelector('.awd-dlg__body, .uni-modal__bd', { visible: true, timeout: 3000 }).catch(() => null)
       }
       if (!bd) throw new Error('delete confirm did not open')
       await new Promise(r => setTimeout(r, 500)) // fade-in
@@ -108,12 +112,14 @@ try {
           }
         }
         const cs = getComputedStyle(el)
-        return { text, split, wordBreak: cs.wordBreak, overflowWrap: cs.overflowWrap, overflowX: el.scrollWidth - el.clientWidth }
+        const title = (el.closest('.awd-dlg, uni-modal') || document).querySelector('.awd-dlg__title, .uni-modal__title')
+        const box = el.closest('.awd-dlg, uni-modal') || document
+        return { dialog: el.classList.contains('awd-dlg__body') ? 'awd' : 'uni', danger: !!box.querySelector('.awd-dlg__btn--danger'), title: title ? title.textContent.trim() : '', text, split, wordBreak: cs.wordBreak, overflowWrap: cs.overflowWrap, overflowX: el.scrollWidth - el.clientWidth }
       })
       await page.screenshot({ path: out + '/' + tag + '.png' })
       const row = { locale, width, ...check, errors }
       results.push(row)
-      if (check.split.length || check.overflowX > 1 || errors.length) failures.push(row)
+      if (check.split.length || check.overflowX > 1 || errors.length || (expectDialog === 'awd' && (check.dialog !== 'awd' || !check.danger))) failures.push(row)
     } catch (e) {
       await page.screenshot({ path: out + '/' + tag + '-failure.png' }).catch(() => {})
       failures.push({ locale, width, error: e.message, errors })

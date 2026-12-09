@@ -6,9 +6,11 @@
     "c422c30d9d7d39727de6795fc25b1c7363bbda91d626aa055f2b46eb5fa5a8ab  frontend/plugin-app/adapters/bridge.js",
     "11f135550470c728973a3a8ac0d916b778257b83a8f3beee2ba78d1166f23754  frontend/plugin-app/adapters/i18n.js",
     "96b9a099801ca663d2dfac05c80e02b8ad3687102830693c03b5e27063b2bb24  frontend/plugin-app/index.html",
-    "b49cf8b55f0ece12fbe39ad10607c83dd2dfb71943ccf1409a34372db9aeb618  frontend/plugin-app/main.js",
+    "8b709bf6d5de446f63b0fe048d70dec4f489dac16f8ee90afdbffe481ad3b320  frontend/plugin-app/main.js",
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "284b5ce3a4db750809b3dab67ff273165be36642bfefa9f6827f2c39555f7bb4  frontend/scripts/build-business-plugins.mjs",
+    "2316842042c7110ed6e7229c1d6133478c922f75045db25efcb16d6c360c022e  frontend/src/components/AwdDialog.vue",
+    "9a3ac27c4af177e9d9b498e5b2c89bd6987cd5c4b1cd13a5169806c1b0491675  frontend/src/components/AwdDialogHost.vue",
     "517f02d67df672e233ef9762d950b28473374ad150884cf08b0890e473325740  frontend/src/components/FileTypeIcon.vue",
     "f238d6dda36c5fb9aad7c875c58d046f83ccdda1d66a12fb409cd0dfe116b961  frontend/src/components/SearchPanel.vue",
     "f07cd0892ea14eda6fb4101f50f5576cb82e85e6d1008a185d50154441c9de40  frontend/src/components/TagFilter.vue",
@@ -75,6 +77,9 @@
     "f2a6cfac29ff644840cf7b90f543805934a4842c05944091c30d952792b06762  frontend/src/locales/zh-TW/common.js",
     "e6aa9b4a3ca8964584848a7b889f84be966a817d71da82822edd04fb7c167457  frontend/src/locales/zh-TW/files.js",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  frontend/src/static/iconmark_v2.png",
+    "00cfb7f3a2b19f4000d129ee9bc5ee9a352b6b6e2aa67df1eb49403dcbf89742  frontend/src/utils/dialog.js",
+    "72801882a91e42e90ca5e5ded1e7df3c87cac2db3c1f13959c163c642d44897c  frontend/src/utils/dialogCore.js",
+    "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "313bb67b03da12f2548d0319d0ee084df43b839edda3c81d3127cc5f12bcecf1  frontend/src/utils/tagTypes.js",
     "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
     "48adc39ba84658891fe208d805c1dd9241a31dce11102a3f2bc411fa56cd4bb9  sdk/plugin-sdk/awd-plugin-sdk.js"
@@ -93,12 +98,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "40262c47f70b6fe8532dac4732a4949f3680c6b8583d091bdb034bc650636f9c  official-plugins/search/web/assets/index-Cbdmf4rD.js",
-    "e23c81f915ae8ef9fd56fe39dc5c644e7083602c9a6e20f87eedf47e2183d5b7  official-plugins/search/web/assets/index-DIk5Glan.css",
-    "8a325c2f8febfb727eb6a464c4ba7093e53b35ed5ddb39e2a46380cba3600013  official-plugins/search/web/assets/pages-panel.CgU04DaX.js",
-    "316fd180960f10ae5eb6222ddf974113045c4f1b354230ccd9c9d777c7b38756  official-plugins/search/web/assets/panel-Bs8AE0_e.css",
+    "b5ebf5a9182b3db5e1a5e8ea217a7959e95cea3f41142d1c1a6120113da53a73  official-plugins/search/web/assets/index-BMGZ4bsT.js",
+    "ddadb04fd247854e770bf3f0067a256d257bec7079b398fe69e51d9c3653e6d9  official-plugins/search/web/assets/index-ukwAFBor.css",
+    "1f4056f529feee2ef574a73af9da9e897c5e6958051359ee9f5c144f4c88cc15  official-plugins/search/web/assets/pages-panel.DgH1ypbT.js",
+    "6c998bb1ae9baeec9d251688a4aac829c5596dd6653abea032c3031ba96d8d48  official-plugins/search/web/assets/panel-jsPjTmEA.css",
     "24c8786cd8cfc8b22041d6354895fc8bf624298f8b1b73a42feab6ddddcf0677  official-plugins/search/web/assets/uni.415b8a8a.css",
-    "763d7b002b54e3b582af9c01d3028f487dfa9dd81f5b04b907fa5eeba0f2ea15  official-plugins/search/web/index.html",
+    "de2d40f100017e81257726b3a7f9955dd37c8d154cd085f614c267206e124e8d  official-plugins/search/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/search/web/static/iconmark_v2.png"
   ]
 }

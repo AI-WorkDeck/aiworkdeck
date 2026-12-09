@@ -32,7 +32,7 @@ export default {
   "save": "Αποθήκευση",
   "cancel": "Ακύρωση",
   "delete": "Διαγραφή",
-  "deleteConfirmTitle": "Διαγραφή συμβάντος",
+  "deleteConfirmTitle": "Διαγραφή εργασίας",
   "deleteConfirmContent": "Διαγραφή του «{title}»;",
   "requiredTitle": "Εισαγάγετε τίτλο",
   "requiredDate": "Επιλέξτε ημερομηνία",

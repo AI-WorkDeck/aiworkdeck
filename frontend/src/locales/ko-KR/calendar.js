@@ -32,7 +32,7 @@ export default {
   "save": "저장",
   "cancel": "취소",
   "delete": "삭제",
-  "deleteConfirmTitle": "일정 삭제",
+  "deleteConfirmTitle": "작업 삭제",
   "deleteConfirmContent": "\"{title}\"을(를) 삭제하시겠습니까?",
   "requiredTitle": "제목을 입력하세요",
   "requiredDate": "날짜를 선택하세요",

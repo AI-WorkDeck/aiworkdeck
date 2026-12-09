@@ -32,7 +32,7 @@ export default {
   "save": "保存する",
   "cancel": "キャンセル",
   "delete": "削除する",
-  "deleteConfirmTitle": "予定を削除",
+  "deleteConfirmTitle": "タスクを削除",
   "deleteConfirmContent": "「{title}」を削除しますか？",
   "requiredTitle": "件名を入力してください",
   "requiredDate": "日付を選択してください",

@@ -334,6 +334,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { isVerdictless, marketFailureText } from '@/utils/marketActionFailure.js'
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
 // 装/卸/启停后通过 uni.$emit('awd:market-changed') 通知左栏刷新。
@@ -350,7 +351,7 @@ import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApprov
 import PluginConnectionSettings from '@/components/PluginConnectionSettings.vue'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
-import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
+import { requireAccount } from '@/utils/requireAccount.js'
 import { publishState } from '@/utils/authoredSkills.mjs'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
@@ -987,7 +988,7 @@ export default {
       } catch (e) {
         this.packBusy = false
         console.error('安装资源包失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        uni.showToast({ title: this.actionFailureText(e, 'market.installFailedNeedAdmin'), icon: 'none' })
       }
     },
     /**
@@ -1042,7 +1043,8 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载资源包失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
@@ -1091,16 +1093,25 @@ export default {
     async doInstallSkill() {
       if (this.busy) return
       this.busy = true
+      const wasInstalled = !!this.installedInfo
+      const confirmedVersion = this.marketInfo?.version
       try {
-        await installMarketSkill(this.spec.id)
-        uni.showToast({ title: this.installedInfo ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
+        try {
+          await installMarketSkill(this.spec.id)
+        } catch (e) {
+          // Landed = the market version is installed; without a known version, only a fresh install can be judged
+          if (!await this.installLandedDespite(e, () => (confirmedVersion
+            ? this.installedInfo?.version === confirmedVersion
+            : !wasInstalled && !!this.installedInfo))) throw e
+        }
+        uni.showToast({ title: wasInstalled ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
         await this.reload()
         this.notifyChanged()
       } catch (e) {
         console.error('安装 Skill 失败:', e)
-        // 后端 4011 已由 api.js 就地弹过登录层：登录成功就重拉详情，按钮按新账户的已购状态显示
-        if (isAccountLoginRetry(e)) await this.reload()
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        // 后端 4011 已由 api.js 就地弹过登录层：登录成功就重拉详情，按钮按新账户的已购状态显示；其余失败也重拉，显示真实状态
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.installFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
@@ -1140,10 +1151,27 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载 Skill 失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
+    },
+    /**
+     * dev-board#2153: 「需要管理员权限」 only for an actual refusal (HTTP 403). A timeout or a failure without a
+     * message used to fall back to it, so a slow network read as a permissions problem.
+     */
+    actionFailureText(e, needAdminKey) {
+      return marketFailureText(e, { needAdminText: this.$t(needAdminKey), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
+    },
+    /**
+     * The request failed without a verdict (timeout, dropped connection, no HTTP status): reload and report whether
+     * the install is there anyway. A backend refusal (HTTP status, business code, account prompt) is a verdict.
+     */
+    async installLandedDespite(e, landed) {
+      if (!isVerdictless(e)) return false
+      await this.reload()
+      return !!landed()
     },
     async doInstallPlugin() {
       if (this.busy || this.needsPurchase) return
@@ -1174,7 +1202,13 @@ export default {
       this.pluginActionError = ''
       this.pluginActionHint = ''
       try {
-        await (m.bundled ? installBundledPlugin(this.spec.id) : installMarketPlugin(this.spec.id))
+        try {
+          await (m.bundled ? installBundledPlugin(this.spec.id) : installMarketPlugin(this.spec.id))
+        } catch (e) {
+          // dev-board#2153: a timeout or dropped connection says nothing about the install; the backend may have
+          // finished it. Ask for the real state; only an install that is not there is a failure.
+          if (!await this.installLandedDespite(e, () => !!confirmedVersion && this.installedInfo?.version === confirmedVersion)) throw e
+        }
         if (isUpdate) this.installedInfo = { ...this.installedInfo, enabled: false, version: '' }
         // 验签安装始终先禁用；确认新版能力后，只恢复更新前已经启用的插件。
         if (isUpdate && wasEnabled) {
@@ -1201,7 +1235,7 @@ export default {
         }
         await this.reload()
         this.notifyChanged()
-        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedUsableHint'), icon: 'none' })
+        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : (this.installedInfo?.enabled ? 'market.genericInstalledToast' : 'market.installedUsableHint')), icon: 'none' })
         // 新版里有权限升高的工具：更新确认框只列了插件级权限，这里再逐个工具征得同意
         if (this.pendingToolChangeCount) {
           this.busy = false
@@ -1209,10 +1243,10 @@ export default {
         }
       } catch (e) {
         console.error('安装插件失败:', e)
-        if (isAccountLoginRetry(e)) await this.reload()
+        await this.reload()
         this.pluginActionError = isUpdate
-          ? this.$t('market.updateFailed') + (e?.message ? ' ' + e.message : '')
-          : (e?.message || this.$t('market.installFailedNeedAdmin'))
+          ? this.$t('market.updateFailed') + ' ' + this.actionFailureText(e, 'market.installFailedNeedAdmin')
+          : this.actionFailureText(e, 'market.installFailedNeedAdmin')
         uni.showToast({ title: this.pluginActionError, icon: 'none' })
       } finally {
         this.busy = false
@@ -1240,7 +1274,8 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载插件失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }

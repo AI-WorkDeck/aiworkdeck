@@ -32,7 +32,7 @@ export default {
   "save": "Opslaan",
   "cancel": "Annuleren",
   "delete": "Verwijderen",
-  "deleteConfirmTitle": "Gebeurtenis verwijderen",
+  "deleteConfirmTitle": "Taak verwijderen",
   "deleteConfirmContent": "\"{title}\" verwijderen?",
   "requiredTitle": "Voer een titel in",
   "requiredDate": "Kies een datum",

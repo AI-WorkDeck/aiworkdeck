@@ -93,6 +93,27 @@ class SiteSwitchServiceTest {
     }
 
     @Test
+    @DisplayName("切站断开账户时，原站点那把 Key 打回原站点吊销（dev-board#2159）")
+    void switchingRevokesTheOldSiteKeyOnTheOldSite() {
+        Fixture f = fixture(true, true);
+        AccountService.ConnectionSnapshot old = new AccountService.ConnectionSnapshot(CN, "awdk_" + "OldSiteKey0123456789", "fp", 3);
+        when(f.account().connectionSnapshot()).thenReturn(old);
+
+        f.service().switchTo("intl");
+
+        verify(f.account()).revokeOnSite(old);
+        assertEquals(CN, old.baseUrl());
+    }
+
+    @Test
+    @DisplayName("切站时没连账户：不发吊销")
+    void switchingWithoutAccountRevokesNothing() {
+        Fixture f = fixture(false, false);
+        f.service().switchTo("intl");
+        verify(f.account(), org.mockito.Mockito.never()).revokeOnSite(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     @DisplayName("试用码解锁的用户切站：授权票据原样保留，不会被踢回未解锁页")
     void trialTicketSurvivesTheSwitch() {
         Fixture f = fixture(false, false); // deactivateAccountMode 对 trial 返回 false

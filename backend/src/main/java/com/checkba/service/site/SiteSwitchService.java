@@ -100,6 +100,8 @@ public class SiteSwitchService {
         // 先落盘再清理：写盘失败就整个动作放弃，不该留下「凭据清了但站点没换」的中间态
         boolean licenseCleared;
         boolean accountCleared;
+        // 换站点会断开账户：原站点那把 Key 不再有人用，切完后打回原站点吊销（dev-board#2159）
+        AccountService.ConnectionSnapshot previous = accountService.connectionSnapshot();
         synchronized (accountService) {
             synchronized (licenseService) {
                 siteProfileService.persistSelection(siteId);
@@ -108,6 +110,7 @@ public class SiteSwitchService {
             accountCleared = accountService.isConnected();
             accountService.disconnect();
         }
+        if (accountCleared) accountService.revokeOnSite(previous);
         entitlementService.clearAccountCache();
         platformAiChannel.clearCache();
         platformUsageAccountant.resetBaseline();

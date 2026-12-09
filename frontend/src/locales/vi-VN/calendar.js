@@ -32,7 +32,7 @@ export default {
   "save": "Lưu",
   "cancel": "Hủy",
   "delete": "Xóa",
-  "deleteConfirmTitle": "Xóa lịch trình",
+  "deleteConfirmTitle": "Xóa nhiệm vụ",
   "deleteConfirmContent": "Xóa \"{title}\"?",
   "requiredTitle": "Vui lòng nhập tiêu đề",
   "requiredDate": "Vui lòng chọn ngày",

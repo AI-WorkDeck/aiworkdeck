@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "已在本機登出",
+  "signOutDeviceLeftContent": "暫時連不上 AI WorkDeck 官網，這台電腦可能仍顯示在官網帳戶頁的「已連接的裝置」中。如果不再使用這台電腦，請到那裡移除。",
   "updatePreparing": "正在驗證並準備更新…",
   "updatePreparingMount": "正在準備更新：掛載安裝包（通常需要幾分鐘）…",
   "updatePreparingPackage": "正在準備更新：打包更新檔案（通常需要幾分鐘）…",
