@@ -84,6 +84,12 @@ export default {
   deleteConfirmTitle: '确认删除',
   deleteConfirmContent: '确定要删除这个项目吗？删除后无法恢复。',
   deleteAlsoFromLibrary: '同时从团队案件库移除：客户和同事将无法再访问',
+  deleteAlsoFromLibraryClients: '同时从团队案件库移除：受邀客户将无法再访问',
+  deleteAlsoFromLibraryColleagues: '同时从团队案件库移除：{count} 位同事和客户将无法再访问',
+  libraryRemoveFailed: '{reason}。项目还没有删除。',
+  libraryRemoveRetry: '重试',
+  libraryDeleteLocalOnly: '仅删除本机（团队案件库那份保留）',
+  libraryRemoveUnknownReason: '没能从团队案件库移除',
   deleteSuccess: '删除成功',
   deleteFailedRetry: '删除失败，请稍后重试',
 

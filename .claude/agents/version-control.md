@@ -193,8 +193,10 @@ AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/�
   **从团队案件库移除**（dev-board#2143）：`POST /projects/{id}/remove-from-library`（`CloudSyncService.removeFromCaseLibrary`）
   先删案件库那份（服务器只让创建者删；访问码随之作废），成功才删 `ProjectRemote`；连不上或被拒时什么都不改。本机文件不动。
   前端两个删除入口（`ProjectListPane.handleDeleteProject`、`FolderCatalog.remove`）都走 `utils/caseLibraryDelete.js`：
-  连着案件库且是负责人（或角色未知）时确认框多「同时从团队案件库移除」、默认勾上，勾上先移除、失败整个删除中止——
-  只删本机会留下客户还能看的那份。状态里的 `myRole` 是内存缓存，重启后为空，所以先 `check` 一次。
+  连着案件库且是负责人（或角色未知）时确认框多「同时从团队案件库移除」。默认值看案件库名单（lead 12-09）：只有客户→默认勾上；
+  有同事→默认不勾并写明「N 位同事和客户将无法再访问」（一个人整理本机项目不能默认删掉同事在办的案卷）；名单读不到→不勾。
+  勾上先移除；移除失败弹选项表（标题是原因）「重试 / 仅删除本机」，取消（含 Esc）什么都不删。
+  状态里的 `myRole` 是内存缓存，重启后为空，所以先 `check` 一次。
   协作弹窗「案件参与人」里负责人另有显式的「从团队案件库移除」。
   `refreshDisplayName` 改名重桥**不换令牌**（见下方「展示名跟官网走」）。
   两个弹窗在登录层开着时加 `.yield-to-login` 让路，见 licensing-billing.md `accountLoginOpen`。

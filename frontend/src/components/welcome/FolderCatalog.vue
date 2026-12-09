@@ -16,8 +16,8 @@
 </template>
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { renameProject, getCloudStatus, checkCloud, removeFromCaseLibrary } from '@/services/api.js'
-import { showDialog } from '@/utils/dialog.js'
+import { renameProject, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary } from '@/services/api.js'
+import { showDialog, showSheet } from '@/utils/dialog.js'
 import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
 export default {
   name: 'FolderCatalog',
@@ -46,11 +46,14 @@ export default {
     },
     async remove(project) {
       if (this.client || this.busy) return
-      const { confirm, removeFromLibrary } = await confirmProjectDelete(project.id, { getStatus: getCloudStatus, check: checkCloud, dialog: showDialog, t: (k) => this.$t(k) })
+      const { confirm, removeFromLibrary } = await confirmProjectDelete(project.id, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, dialog: showDialog, t: (k, p) => this.$t(k, p) })
       if (!confirm || this.busy) return
       this.busy = true
       try {
-        const removed = await deleteProjectWithLibrary(project.id, removeFromLibrary, { removeFromCaseLibrary, deleteLocal: this.removeProject })
+        const removed = await deleteProjectWithLibrary(project.id, removeFromLibrary, {
+          removeFromCaseLibrary, deleteLocal: this.removeProject, sheet: showSheet, t: (k, p) => this.$t(k, p),
+          reasonOf: (e) => errorText(e, this.$t('projects.libraryRemoveUnknownReason')),
+        })
         if (removed === false) return
         this.$emit('deleted', project.id)
         uni.showToast({ title: this.$t('projects.deleteSuccess'), icon: 'success' })
