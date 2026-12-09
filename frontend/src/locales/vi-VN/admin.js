@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Đang tải bản vá ({name})",
   "updateReady": "Phiên bản {version} đã sẵn sàng; thoát và mở lại để áp dụng",
   "updateCheckFailedMsg": "Kiểm tra thất bại: {error}",
+  "updateVerifyBlocked": "Không thể xác minh bản cập nhật trên mạng này",
   "upToDate": "Bạn đang sử dụng phiên bản mới nhất",
   "restartNowButton": "Khởi động lại ngay để áp dụng",
   "checkUpdateButton": "Kiểm tra cập nhật",

@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Patch wird heruntergeladen ({name})",
   "updateReady": "Version {version} ist bereit; beenden Sie die App und öffnen Sie sie erneut, um sie anzuwenden",
   "updateCheckFailedMsg": "Prüfung fehlgeschlagen: {error}",
+  "updateVerifyBlocked": "Updates konnten in diesem Netzwerk nicht überprüft werden",
   "upToDate": "Sie verwenden die neueste Version",
   "restartNowButton": "Jetzt neu starten zum Anwenden",
   "checkUpdateButton": "Nach Updates suchen",

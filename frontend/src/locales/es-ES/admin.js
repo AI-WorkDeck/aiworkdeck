@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Descargando parche ({name})",
   "updateReady": "La versión {version} está lista; cierre y vuelva a abrir la aplicación para aplicarla",
   "updateCheckFailedMsg": "Error en la comprobación: {error}",
+  "updateVerifyBlocked": "No se pudieron verificar las actualizaciones en esta red",
   "upToDate": "Está usando la última versión",
   "restartNowButton": "Reiniciar ahora para aplicar",
   "checkUpdateButton": "Buscar actualizaciones",

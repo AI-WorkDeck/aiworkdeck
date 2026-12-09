@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Téléchargement du correctif ({name})",
   "updateReady": "La version {version} est prête ; quittez et rouvrez l'application pour l'appliquer",
   "updateCheckFailedMsg": "Échec de la vérification : {error}",
+  "updateVerifyBlocked": "Impossible de vérifier les mises à jour sur ce réseau",
   "upToDate": "Vous utilisez la dernière version",
   "restartNowButton": "Redémarrer maintenant pour appliquer",
   "checkUpdateButton": "Rechercher des mises à jour",

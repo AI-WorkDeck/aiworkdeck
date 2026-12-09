@@ -307,6 +307,7 @@ export default {
   downloadingPatchComp: '正在下载补丁 （{name}）',
   updateReady: '新版本 {version} 已就绪，退出再打开即可生效',
   updateCheckFailedMsg: '检查失败：{error}',
+  updateVerifyBlocked: "无法在当前网络上验证更新",
   upToDate: '已是最新版本',
   restartNowButton: '立即重启生效',
   checkUpdateButton: '检查更新',

@@ -39,6 +39,7 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
 // D40：清单网络失败（国际站只有 GitHub 一个地址，慢链路首查常超时）后几分钟内再查，最多两次，
 // 否则要等 6 小时下一轮；验签/格式错误不重试（换个时间也不会变成真的）。
 const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
+const VERIFY_BLOCKED_AFTER = 3
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 const MAX_INSTALLER_BYTES = 4 * 1024 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30000
@@ -190,7 +191,8 @@ function createUpdateService(ctx, hooks = {}) {
     available: null,       // { version } 补丁已就绪待重启
     majorAvailable: null,  // { major, page } 新大版本
     progress: null,        // { component, received, total }
-    error: hooks.initialError || null
+    error: hooks.initialError || null,
+    verifyBlocked: false   // db#2160: the manifest was rejected several checks in a row (Settings shows a calm note)
   }
   const disabledReason = updatesDisabledReason(ctx.env || process.env, ctx.argv || process.argv)
   if (disabledReason) state.disabled = true
@@ -198,6 +200,9 @@ function createUpdateService(ctx, hooks = {}) {
   let firstTimer = null
   let checking = null
   let telemetryUrl = null
+  // db#2160: background checks whose manifest is rejected (signature/schema) stay quiet; after this many in a row,
+  // Settings › Updates says calmly that updates could not be verified on this network
+  let rejectedInARow = 0
 
   function logEvent(type, data) {
     const evt = { ts: new Date().toISOString(), type, ...data }
@@ -349,7 +354,9 @@ function createUpdateService(ctx, hooks = {}) {
     }
   }
 
-  async function check() {
+  // interactive: the user pressed Retry and expects an answer; background checks stay quiet when they cannot reach
+  // the manifest (db#2160)
+  async function check({ interactive = false } = {}) {
     if (disabledReason) return snapshot()
     // 没选站之前一次网络都不发（显式覆盖地址的 e2e 除外）
     if (!process.env.CHECKBA_UPDATE_MANIFEST_URL && !chosenSite(ctx.dataDir)) return snapshot()
@@ -362,6 +369,8 @@ function createUpdateService(ctx, hooks = {}) {
       try {
         const manifest = await fetchManifest()
         retryCount = 0
+        rejectedInARow = 0
+        state.verifyBlocked = false
         telemetryUrl = manifest.telemetryUrl || null
         state.checkedAt = new Date().toISOString()
         const myMajor = overlay.majorOf(ctx.appVersion)
@@ -404,8 +413,14 @@ function createUpdateService(ctx, hooks = {}) {
         }
         return snapshot()
       } catch (e) {
-        state.phase = 'error'
         state.error = String(e && e.message ? e.message : e)
+        // db#2160: a background check that could not reach (or trust) the manifest found nothing to install. That is
+        // not an incomplete update: right after a successful update, mainland users whose GitHub check failed saw
+        // 「更新未完成」. Stay idle (the message is kept in state.error and update.log); downloads and preparation
+        // that failed are real failures and still report phase 'error'.
+        state.phase = e && e.manifestFailed && !interactive ? 'idle' : 'error'
+        if (e && e.manifestRejected) rejectedInARow++
+        state.verifyBlocked = rejectedInARow >= VERIFY_BLOCKED_AFTER
         state.progress = null
         logEvent('error', { message: state.error })
         emit('error', { message: state.error })
@@ -418,7 +433,30 @@ function createUpdateService(ctx, hooks = {}) {
     return checking
   }
 
+  // db#2161: a full installer (~500 MB) left from an earlier run is never reused: downloadInstaller always fetches
+  // afresh, macOS ShipIt installs from its own copy, and the Windows helper owns the file only while installing.json
+  // names a live helper. So at startup, unless that helper is still running, the leftover is deleted.
+  function removeStaleInstaller() {
+    const dir = path.join(ctx.dataDir, 'updates', 'installer')
+    try {
+      const lock = path.join(dir, 'installing.json')
+      if (fs.existsSync(lock)) {
+        let pid = null
+        try { pid = JSON.parse(fs.readFileSync(lock, 'utf8')).helperPid } catch (_) { /* unreadable lock: keep everything */ return }
+        try { process.kill(pid, 0); return } catch (_) { /* helper gone: the install finished or failed */ }
+      }
+      for (const name of ['update.dmg', 'update.exe']) {
+        const file = path.join(dir, name)
+        if (!fs.existsSync(file)) continue
+        const size = fs.statSync(file).size
+        fs.rmSync(file, { force: true })
+        logEvent('installer-removed', { file: name, bytes: size })
+      }
+    } catch (e) { logEvent('installer-cleanup-failed', { message: String(e && e.message ? e.message : e) }) }
+  }
+
   function start() {
+    removeStaleInstaller()
     if (disabledReason) { logEvent('disabled', { reason: disabledReason }); return }
     if (!ctx.packaged && !process.env.CHECKBA_UPDATE_MANIFEST_URL) return // dev 态默认不查
     firstTimer = setTimeout(() => { check().catch(() => {}) }, CHECK_DELAY_MS)

@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Yama indiriliyor ({name})",
   "updateReady": "{version} sürümü hazır; uygulamak için çıkıp yeniden açın",
   "updateCheckFailedMsg": "Kontrol başarısız: {error}",
+  "updateVerifyBlocked": "Bu ağda güncellemeler doğrulanamadı",
   "upToDate": "En güncel sürümdesiniz",
   "restartNowButton": "Uygulamak İçin Şimdi Yeniden Başlat",
   "checkUpdateButton": "Güncellemeleri Kontrol Et",

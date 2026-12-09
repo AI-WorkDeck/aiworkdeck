@@ -285,6 +285,7 @@ export default {
   "downloadingPatchComp": "Mengunduh patch ({name})",
   "updateReady": "Versi {version} siap; keluar dan buka kembali untuk menerapkannya",
   "updateCheckFailedMsg": "Pemeriksaan gagal: {error}",
+  "updateVerifyBlocked": "Tidak dapat memverifikasi pembaruan di jaringan ini",
   "upToDate": "Anda menggunakan versi terbaru",
   "restartNowButton": "Mulai Ulang Sekarang untuk Menerapkan",
   "checkUpdateButton": "Periksa Pembaruan",

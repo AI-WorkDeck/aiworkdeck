@@ -307,6 +307,7 @@ export default {
   downloadingPatchComp: 'Downloading patch ({name})',
   updateReady: 'Version {version} is ready; quit and reopen to apply it',
   updateCheckFailedMsg: 'Check failed: {error}',
+  updateVerifyBlocked: "Couldn't verify updates on this network",
   upToDate: 'You are on the latest version',
   restartNowButton: 'Restart Now to Apply',
   checkUpdateButton: 'Check for Updates',
