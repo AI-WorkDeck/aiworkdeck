@@ -6,9 +6,11 @@ package com.checkba.controller;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.AdminAccessService;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.skill.SkillDefinition;
 import com.checkba.service.ai.skill.SkillRegistry;
 import com.checkba.service.pack.ModelPresence;
+import com.checkba.service.pack.PackAutoInstaller;
 import com.checkba.service.pack.NativePackService;
 import com.checkba.service.pack.OptionalComponents;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +36,7 @@ import java.util.regex.Pattern;
  * - GET  /list              已知 pack 的状态（登录）
  * - GET  /{id}/status       单个 pack 的状态（登录）
  * - GET  /{id}/info         最新版本与本平台下载体积（登录，manifest 缓存 5 分钟）
- * - GET  /optional-components 四个可选运行时组件的快照（登录，不发网络请求）
+ * - GET  /optional-components 四个可选运行时组件 + 插件随带资源包的快照（登录，不发网络请求）
  * - POST /{id}/install      异步安装，幂等（admin）
  * - POST /{id}/upgrade      异步追新，有新版才换（admin）
  * - POST /{id}/uninstall    卸载（admin）
@@ -54,6 +56,8 @@ public class PackController {
     private final UserRepository userRepository;
     private final AdminAccessService adminAccessService;
     private final ModelPresence modelPresence;
+    private final PackAutoInstaller packAutoInstaller;
+    private final PluginService pluginService;
 
     @GetMapping("/list")
     public ResponseEntity<Map<String, Object>> list(
@@ -118,7 +122,54 @@ public class PackController {
         result.put("components", optionalComponentViews(packService, modelPresence));
         // 当前构建档位不含的组件（clean 档位）：不进卡片列表，也就不会弹下载；单列出来供界面说明「本版本不含」
         result.put("excludedComponents", excludedComponentViews());
+        // 插件随带、由自动补装管辖的资源包（1202-0650）：出图失败时，这是律师唯一能看到原因并点重试的地方
+        result.put("pluginPacks", pluginPackViews(packAutoInstaller.pluginPackSkills(), packService, this::pluginName));
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * 每个插件随带资源包一行：哪些插件要它、状态（ready / downloading / failed / missing）与体积。
+     * 不提供删除：删了插件立刻会再补下。重试走 {@code POST /{id}/install}。
+     */
+    static List<Map<String, Object>> pluginPackViews(List<SkillDefinition> skills, NativePackService packs,
+                                                     java.util.function.Function<SkillDefinition, String> nameOf) {
+        Map<String, List<String>> pluginsByPack = new java.util.LinkedHashMap<>();
+        for (SkillDefinition skill : skills) {
+            pluginsByPack.computeIfAbsent(skill.getRequiresPack(), k -> new ArrayList<>()).add(nameOf.apply(skill));
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        pluginsByPack.forEach((packId, plugins) -> {
+            NativePackService.PackStatus st = packs.status(packId);
+            NativePackService.Sizes sizes = packs.knownSizes(packId);
+            String state = st.getState();
+            int percent = -1;
+            String view;
+            if (packs.resourceReady(packId)) {
+                view = "ready";
+            } else if (NativePackService.STATE_DOWNLOADING.equals(state) || NativePackService.STATE_VERIFYING.equals(state)
+                    || NativePackService.STATE_INSTALLING.equals(state)) {
+                view = "downloading";
+                if (st.getBytesTotal() > 0) {
+                    percent = (int) Math.min(100, st.getBytesDownloaded() * 100 / st.getBytesTotal());
+                } else if (st.getPhasePercent() >= 0) {
+                    percent = Math.min(100, st.getPhasePercent());
+                }
+            } else if (NativePackService.STATE_FAILED.equals(state) || NativePackService.STATE_REVOKED.equals(state)) {
+                view = "failed";
+            } else {
+                view = "missing";
+            }
+            Map<String, Object> m = new HashMap<>();
+            m.put("packId", packId);
+            m.put("plugins", plugins);
+            m.put("state", view);
+            m.put("percent", percent);
+            m.put("error", "failed".equals(view) ? st.getError() : null);
+            m.put("downloadBytes", sizes.downloadBytes());
+            m.put("unpackedBytes", sizes.unpackedBytes());
+            out.add(m);
+        });
+        return out;
     }
 
     /** 包级可见（无修饰符）纯为单测：不起 Spring 上下文就能核对这份快照的形状。 */
@@ -159,6 +210,14 @@ public class PackController {
             out.add(m);
         }
         return out;
+    }
+
+    /** 插件在当前界面语言下的名称（插件 l10n 表，20 语种）；没有插件表时退回 skill 的中/英文名。 */
+    private String pluginName(SkillDefinition skill) {
+        String fallback = skill.getNameEn() == null || skill.getNameEn().isBlank()
+                ? skill.getName() : LangText.of(skill.getName(), skill.getNameEn());
+        if (fallback == null || fallback.isBlank()) fallback = skill.getId();
+        return pluginService.localizeListing(skill.getId(), "%plugin.name%", fallback);
     }
 
     @PostMapping("/{id}/install")

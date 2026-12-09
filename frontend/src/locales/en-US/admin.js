@@ -271,6 +271,10 @@ export default {
   // Components
   componentsSubtitle: 'On-demand local AI components: the runtime and model are downloaded together, then work offline — nothing leaves this computer',
   loadingDots: 'Loading...',
+  pluginPacksTitle: "Installed with plugins",
+  pluginPacksDescription: "Engines that plugins download for themselves when needed. If a plugin feature fails, check its status here and retry.",
+  pluginPackDownloading: "Downloading {percent}%",
+  pluginPackFailed: "Download failed",
   compServiceRunning: 'Service running',
   compReady: 'Ready',
   compDownloading: 'Downloading',
