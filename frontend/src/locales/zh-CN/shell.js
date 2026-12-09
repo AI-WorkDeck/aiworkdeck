@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
+  signOutDeviceLeftTitle: '已在本机退出登录',
+  signOutDeviceLeftContent: '暂时连不上 AI WorkDeck 官网，这台电脑可能仍显示在官网账户页的“已连接的设备”里。如果不再使用这台电脑，请到那里移除。',
   updatePreparing: '正在验证并准备更新…',
   updatePreparingMount: "正在准备更新：挂载安装包（通常需要几分钟）…",
   updatePreparingPackage: "正在准备更新：打包更新文件（通常需要几分钟）…",
