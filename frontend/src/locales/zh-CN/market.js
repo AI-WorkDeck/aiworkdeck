@@ -126,6 +126,7 @@ export default {
   needsNewerAppShort: '需更新应用',
   installedVersion: '已安装版本',
   latestVersion: '最新版本',
+  upToDate: '已是最新',
   checkForUpdates: '检查更新',
   checkingUpdates: '正在检查更新…',
   updatesChecked: '已检查更新',

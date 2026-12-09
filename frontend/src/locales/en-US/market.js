@@ -124,6 +124,7 @@ export default {
   needsNewerAppShort: 'Needs app update',
   installedVersion: 'Installed version',
   latestVersion: 'Latest version',
+  upToDate: 'Up to date',
   checkForUpdates: 'Check for updates',
   checkingUpdates: 'Checking for updates…',
   updatesChecked: 'Update check complete',

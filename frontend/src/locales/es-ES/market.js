@@ -103,6 +103,7 @@ export default {
   "updateNeedsNewerApp": "La v{version} requiere AI WorkDeck {app} o posterior. Actualice la aplicación",
   "needsNewerAppShort": "Requiere actualizar",
   "installedVersion": "Versión instalada",
+  "upToDate": "Actualizado",
   "latestVersion": "Última versión",
   "checkForUpdates": "Buscar actualizaciones",
   "checkingUpdates": "Buscando actualizaciones…",

@@ -103,6 +103,7 @@ export default {
   "updateNeedsNewerApp": "v{version} memerlukan AI WorkDeck {app} atau lebih baharu. Kemas kini aplikasi",
   "needsNewerAppShort": "Perlu kemas kini",
   "installedVersion": "Versi terpasang",
+  "upToDate": "Sudah terkini",
   "latestVersion": "Versi terkini",
   "checkForUpdates": "Semak kemas kini",
   "checkingUpdates": "Menyemak kemas kini…",
