@@ -519,3 +519,13 @@ test('applyPluginUpdate: a timed-out update that landed still re-enables after t
   await assert.rejects(applyPluginUpdate({ id: 'p', version: '2.0.0' }, null, { ...api, install: async () => { throw Object.assign(new Error('nope'), { status: 403 }) } }),
     /nope/, 'a refusal is a verdict, never re-checked into success')
 })
+
+test('list: the install toast follows the reloaded enabled state (dev-board#2153 toast sibling)', async () => {
+  const off = harness('list', { local: null, remote: fresh() })
+  await off.install()
+  assert.equal(off.toasts.at(-1), 'market.installedEnableHint')
+  const on = harness('list', { local: null, remote: fresh() })
+  on.state.actualInstalled = { enabled: true }
+  await on.install()
+  assert.equal(on.toasts.at(-1), 'market.genericInstalledToast')
+})

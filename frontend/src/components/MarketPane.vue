@@ -686,9 +686,9 @@ export default {
         if (hint) this.pluginActionHints[plugin.id] = this.$t(hint.key) + (hint.detail ? ' ' + hint.detail : '')
         await this.reloadAll()
         this.notifyMarketChanged()
-        uni.showToast({ title: this.pluginActionHints[plugin.id] || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedEnableHint'), icon: 'none' })
-        // 新版里有权限升高的工具：更新确认框只列插件级权限，这里再逐个工具征得同意（批准前后端对 Agent 屏蔽它们）
         const refreshed = this.plugins.find(p => p.id === plugin.id)
+        uni.showToast({ title: this.pluginActionHints[plugin.id] || this.$t(isUpdate ? 'market.updatedToast' : refreshed?.enabled ? 'market.genericInstalledToast' : 'market.installedEnableHint'), icon: 'none' })
+        // 新版里有权限升高的工具：更新确认框只列插件级权限，这里再逐个工具征得同意（批准前后端对 Agent 屏蔽它们）
         if (pendingToolChanges(refreshed).length) {
           try {
             if (await promptToolApproval(refreshed, plugin.name)) {

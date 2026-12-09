@@ -26,11 +26,11 @@ function method(source, name, deps) {
 function harness() {
   let response = []
   let get = async () => response
-  const listeners = new Map(), events = []
+  const listeners = new Map(), events = [], toasts = []
   const uni = {
     $on(name, fn) { const handlers = listeners.get(name) || []; handlers.push(fn); listeners.set(name, handlers) },
     $emit(name) { events.push(name); for (const fn of listeners.get(name) || []) fn() },
-    showToast() {},
+    showToast(options) { toasts.push(options.title) },
     showModal(options) { options.success({ confirm: true }) },
   }
   const deps = {
@@ -68,7 +68,7 @@ function harness() {
   for (const name of ['rescan', 'reloadAll', 'loadInstalled', 'loadMcp', 'loadMarketSkills', 'loadMarketPlugins', 'installPluginRow']) {
     market[name] = method(sidebar, name, deps).bind(market)
   }
-  return { vm, market, events, setResponse(value) { response = value }, setTransport(fn) { get = fn }, async emit(event) { uni.$emit(event); await flush() } }
+  return { vm, market, events, toasts, deps, setResponse(value) { response = value }, setTransport(fn) { get = fn }, async emit(event) { uni.$emit(event); await flush() } }
 }
 
 for (const event of ['awd:market-changed', 'awd:market-changed-from-sidebar']) {
@@ -107,6 +107,16 @@ test('sidebar install notifies the page but does not show the disabled installat
   assert.deepEqual(h.vm.rail.map(p => p.key), ['files'])
   h.setResponse([plugin()]); await h.emit('awd:market-changed')
   assert.equal(h.vm.rail.at(-1).pluginId, 'tencent-meeting')
+})
+
+test('sidebar install toast follows the reloaded enabled state (dev-board#2153 toast sibling)', async () => {
+  const off = harness(); await flush()
+  await off.market.installPluginRow({ id: 'tencent-meeting', raw: plugin() })
+  assert.equal(off.toasts.at(-1), 'market.installedNoExecuteHint')
+  const on = harness(); await flush()
+  on.setTransport(async () => [plugin({ enabled: true })])
+  await on.market.installPluginRow({ id: 'tencent-meeting', raw: plugin() })
+  assert.equal(on.toasts.at(-1), 'market.genericInstalledToast')
 })
 
 test('successful sidebar rescan propagates newly loaded plugins into the rail', async () => {

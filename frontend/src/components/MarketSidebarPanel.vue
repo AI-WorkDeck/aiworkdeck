@@ -667,8 +667,9 @@ export default {
           // dev-board#2153: a timeout says nothing about the install; continue if it is there
           if (!isVerdictless(e) || !await pluginLanded(getPlugins, row.id, m.version)) throw e
         }
-        uni.showToast({ title: this.$t('market.installedNoExecuteHint'), icon: 'none' })
         await this.reloadAll()
+        const enabled = this.plugins.find(p => p.id === row.id)?.enabled
+        uni.showToast({ title: this.$t(enabled ? 'market.genericInstalledToast' : 'market.installedNoExecuteHint'), icon: 'none' })
         uni.$emit('awd:market-changed-from-sidebar')
       } catch (e) {
         console.error('安装插件失败:', e)
