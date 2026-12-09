@@ -3275,12 +3275,17 @@ function isTableShape(shape) {
 }
 // 形状分类，仅用于 slide_get_overview/slide_get_page 的展示与 slide_replace_text
 // 的表格识别；不影响文字读写路径本身（那条走 getText() 统一处理，与分类无关）。
+// 正文/副标题/备注占位的真实类型名是 OutlinerShape / SubtitleShape / NotesShape；副标题连
+// supportsService 都不报，只能看 getShapeType()（真引擎实测，dev-board#2150）。
+const PLACEHOLDER_SHAPE_TYPES = new Set(['com.sun.star.presentation.OutlinerShape',
+  'com.sun.star.presentation.SubtitleShape', 'com.sun.star.presentation.NotesShape']);
 function shapeKind(shape) {
   try {
-    if (shape.supportsService('com.sun.star.presentation.TitleTextShape')) return 'title';
-    if (shape.supportsService('com.sun.star.presentation.OutlineTextShape') ||
-        shape.supportsService('com.sun.star.presentation.SubtitleTextShape') ||
-        shape.supportsService('com.sun.star.presentation.NotesTextShape')) return 'placeholder';
+    let type = ''; try { type = String(shape.getShapeType() || ''); } catch (e) {}
+    if (type === 'com.sun.star.presentation.TitleTextShape' ||
+        shape.supportsService('com.sun.star.presentation.TitleTextShape')) return 'title';
+    if (PLACEHOLDER_SHAPE_TYPES.has(type) ||
+        shape.supportsService('com.sun.star.presentation.OutlinerShape')) return 'placeholder';
     if (shape.supportsService('com.sun.star.drawing.TableShape') || isTableShape(shape)) return 'table';
     if (shape.supportsService('com.sun.star.drawing.GraphicObjectShape')) return 'image';
     if (shape.supportsService('com.sun.star.drawing.TextShape')) return 'text';
