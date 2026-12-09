@@ -56,12 +56,12 @@ const DEBUG_ACTIONS = `
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     let s = content.toString('utf8')
-    for (const anchor of ['const EXEC = {', 'function installModifyListener(model) {', "if (model.isModified()) post('modified');"]) {
+    for (const anchor of ['const EXEC = {', 'function installModifyListener(model) {', "if (modifiedNow) post('modified');"]) {
       if (!s.includes(anchor)) throw new Error('office_thread.js: anchor missing: ' + anchor)
     }
     s = s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG_ACTIONS)
       .replace('function installModifyListener(model) {', 'let MOD_COUNT = 0;\nfunction installModifyListener(model) {')
-      .replace("if (model.isModified()) post('modified');", "if (model.isModified()) { MOD_COUNT++; post('modified'); }")
+      .replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_COUNT++; post('modified'); }")
     return Buffer.from(s, 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {

@@ -4767,9 +4767,17 @@ function installModifyListener(model) {
     // 拖放移动等任何结构或文字变化都对不上，照常作废。读不准一律作废。
     modified() {
       let keep = false;
-      try { keep = !exportInFlight && !viewChangeInFlight && !Object.keys(INFLIGHT).length && indexStillMatchesBody(); } catch (e) { keep = false; }
+      // dev-board#2131：Writer 排版（跳转后在空闲时排远处页面）也会广播 modified，正文一个字没变、
+      // 文档也没被标成已修改（真编辑一定先把 isModified 置 true 再广播）。这种广播若照旧作废索引，
+      // reviewRevision 就会无故前进，修订面板的接受/拒绝、行内补全会被当成「文档已变化」拒掉。
+      // 所以在途只有读命令（白名单）或没有命令时：未修改 = 没有编辑，保留；已修改再按正文比对。
+      // 在途有写命令（或认不出的命令）照旧立即作废。isModified 本来就要读（下面决定是否上报），不多花一次调用。
+      if (exportInFlight || viewChangeInFlight) { invalidateParaIndex(); return; } // 视图切换/导出：原样作废（只读失效），不上报
+      let modifiedNow = true;
+      try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
+      try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
       if (!keep) invalidateParaIndex();
-      try { if (exportInFlight || viewChangeInFlight) return; if (model.isModified()) post('modified'); } catch (e) { /* ignore */ }
+      if (modifiedNow) post('modified');
     },
     disposing() {},
   });
@@ -4953,7 +4961,18 @@ function insertFootnoteImpl(p, isEndnote) {
 // 批间别的命令可能切换修订作者（用户 IME 输入署用户名），所以每批开头重新
 // 设回本命令的作者。
 const CANCELLED = Object.create(null);   // reqId -> true（命令结束时无条件删）
-const INFLIGHT = Object.create(null);    // reqId -> true（只对在飞命令置 cancel，已结束的不留痕）
+const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令置 cancel，已结束的不留痕）
+// 不改文档的读命令，显式白名单（dev-board#2131）：只有在途命令全在这里面，modified 监听器才按正文比对
+// 决定是否保留段落索引。不在名单里的一律按写命令对待（保持原来「在途即作废」）。加名字前先确认它不写模型。
+const READ_ONLY_ACTIONS = new Set([
+  'get_review_layout', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
+  'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state',
+]);
+function onlyReadsInFlight() {
+  for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
+  return true;
+}
 function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); }); }
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
@@ -13761,7 +13780,7 @@ function execCommand(reqId, action, params) {
     finish({ success: false, code: 'DOCUMENT_NOT_READY', message: 'Document is not loaded yet' });
     return;
   }
-  INFLIGHT[reqId] = true;
+  INFLIGHT[reqId] = action;
   if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
   let result;
   try {
