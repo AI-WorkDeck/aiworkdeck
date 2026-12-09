@@ -301,7 +301,8 @@ public class PluginController {
     /**
      * Web 插件桥 ai.request 的服务端落点（规范 v2.7 P2）：插件经平台 Credits 通道调辅助模型，
      * 免带 Key——计费/配额/审计全在宿主。安全闸自上而下对齐 invokeTool：
-     * 登录会话 → 插件启用未封禁 → manifest 声明 {@code ai} 权限（服务端是权威）→ 项目写权限
+     * 登录会话 → 插件启用未封禁 → manifest 声明 {@code ai} 权限（服务端是权威）→ 项目写权限（带了 projectId 才查；
+     * 全局视图不带，按用户记账、不归项目，dev-board#2069）
      * → 长度上限 → 每插件 10 次/分钟频控 → PlatformAiUserScope 里调辅助模型并记账。
      * 响应恒 200：{@code {code:0, text, modelId}} 或 {@code {code:1, error}}。
      */
@@ -322,10 +323,17 @@ public class PluginController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(error(LangText.of("插件未声明 ai 权限", "Plugin does not declare the 'ai' permission")));
         }
+        // A global view (e.g. AI Firm's firm desk) has no project (dev-board#2069): the call is then billed to the
+        // user with no project attribution. Any projectId that is sent must be one the user can write.
         Object pidRaw = body == null ? null : body.get("projectId");
-        Long projectId = pidRaw instanceof Number n ? n.longValue() : null;
-        if (projectId == null || !projectMemberService.hasWritePermission(projectId, userId)) {
+        boolean scoped = pidRaw != null && !"".equals(pidRaw);
+        Long projectId = !scoped ? null : pidRaw instanceof Number n ? Long.valueOf(n.longValue())
+                : pidRaw instanceof String s && s.matches("\\d{1,18}") ? Long.valueOf(s) : null;
+        if (scoped && (projectId == null || !projectMemberService.hasWritePermission(projectId, userId))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("无权限访问该项目", "No access to this project")));
+        }
+        if (body == null) {
+            return ResponseEntity.ok(errorCoded("invalid_params", LangText.of("prompt 不能为空", "prompt is required")));
         }
         String prompt = body.get("prompt") instanceof String s ? s : null;
         String system = body.get("system") instanceof String s ? s : null;
