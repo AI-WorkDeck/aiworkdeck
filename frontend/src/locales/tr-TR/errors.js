@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Dosyalar bu bilgisayara yazılamadı. Disk alanı açın, ardından Yeniden dene'yi seçin.",
   "packFailInterrupted": "Kurulum yarıda kesildi. Tamamlamak için Yeniden dene'yi seçin.",
   "packFailOther": "Kurulum tamamlanmadı. Yeniden dene'yi seçin; sorun sürerse AI WorkDeck'i yeniden başlatın.",
+  "packFailShort": "İndirme başarısız",
   "localServiceDown": "Yerel hizmet hazır değil ya da durdu. Birkaç saniye bekleyin; sorun sürerse AI WorkDeck’i yeniden başlatın.",
   "signInRequired": "Bu özellik için bir AI WorkDeck hesabı gerekir. Giriş yapın, hemen buraya geri döneceksiniz.",
   "sessionExpired": "Oturumunuzun süresi doldu. Yeniden giriş yapın; kaydedilmemiş çalışmanız korunur.",

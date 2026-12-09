@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Couldn't write the files to this computer. Free up disk space, then select Retry.",
   "packFailInterrupted": "The installation was interrupted. Select Retry to finish it.",
   "packFailOther": "The installation didn't finish. Select Retry; if it keeps failing, restart AI WorkDeck.",
+  "packFailShort": "Download failed",
   "localServiceDown": "The local service isn't ready or has stopped. Wait a few seconds; if this keeps happening, restart AI WorkDeck.",
   "signInRequired": "This feature needs an AI WorkDeck account. Sign in and you'll come right back here.",
   "sessionExpired": "Your sign-in has expired. Sign in again; unsaved work is kept.",

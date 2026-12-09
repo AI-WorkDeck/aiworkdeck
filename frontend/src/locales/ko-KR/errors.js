@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "이 컴퓨터에 파일을 쓸 수 없습니다. 디스크 공간을 확보한 뒤 '다시 시도'를 선택하세요.",
   "packFailInterrupted": "설치가 중단되었습니다. '다시 시도'를 선택하면 마저 설치됩니다.",
   "packFailOther": "설치가 완료되지 않았습니다. '다시 시도'를 선택하고, 계속 실패하면 AI WorkDeck을 다시 시작하세요.",
+  "packFailShort": "다운로드 실패",
   "localServiceDown": "로컬 서비스가 준비되지 않았거나 중지되었습니다. 몇 초 기다려 주세요. 계속되면 AI WorkDeck을 다시 시작하세요.",
   "signInRequired": "이 기능은 AI WorkDeck 계정이 필요합니다. 로그인하면 바로 이 화면으로 돌아옵니다.",
   "sessionExpired": "로그인이 만료되었습니다. 다시 로그인하세요. 저장하지 않은 작업은 그대로 유지됩니다.",

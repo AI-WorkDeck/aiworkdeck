@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "文件无法写入本机。腾出磁盘空间后点“重试”。",
   "packFailInterrupted": "安装被中断。点“重试”继续完成。",
   "packFailOther": "安装没有完成。点“重试”；仍不成功请重启 AI WorkDeck。",
+  "packFailShort": "下载失败",
   "localServiceDown": "本机服务还没准备好或已停止。请稍等几秒；如果一直这样，请重启 AI WorkDeck。",
   "signInRequired": "这项功能需要登录 AI WorkDeck 账户。登录后会自动回到这里。",
   "sessionExpired": "登录已过期，请重新登录。没保存的内容不会丢失。",

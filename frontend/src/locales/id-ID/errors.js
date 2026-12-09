@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Tidak dapat menulis file ke komputer ini. Kosongkan ruang disk, lalu pilih Coba lagi.",
   "packFailInterrupted": "Pemasangan terputus. Pilih Coba lagi untuk menyelesaikannya.",
   "packFailOther": "Pemasangan tidak selesai. Pilih Coba lagi; jika terus gagal, mulai ulang AI WorkDeck.",
+  "packFailShort": "Unduhan gagal",
   "localServiceDown": "Layanan lokal belum siap atau sudah berhenti. Tunggu beberapa detik; jika terus terjadi, mulai ulang AI WorkDeck.",
   "signInRequired": "Fitur ini memerlukan akun AI WorkDeck. Masuk, dan Anda akan langsung kembali ke sini.",
   "sessionExpired": "Sesi masuk Anda telah berakhir. Masuk lagi; pekerjaan yang belum disimpan tetap aman.",

@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Impossible d'écrire les fichiers sur cet ordinateur. Libérez de l'espace disque, puis sélectionnez Réessayer.",
   "packFailInterrupted": "L'installation a été interrompue. Sélectionnez Réessayer pour la terminer.",
   "packFailOther": "L'installation n'a pas abouti. Sélectionnez Réessayer ; si l'échec persiste, redémarrez AI WorkDeck.",
+  "packFailShort": "Échec du téléchargement",
   "localServiceDown": "Le service local n’est pas prêt ou s’est arrêté. Patientez quelques secondes ; si cela continue, redémarrez AI WorkDeck.",
   "signInRequired": "Cette fonction nécessite un compte AI WorkDeck. Connectez-vous et vous reviendrez directement ici.",
   "sessionExpired": "Votre session a expiré. Reconnectez-vous ; le travail non enregistré est conservé.",

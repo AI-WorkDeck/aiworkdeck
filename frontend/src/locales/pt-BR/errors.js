@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Não foi possível gravar os arquivos neste computador. Libere espaço em disco e selecione Tentar novamente.",
   "packFailInterrupted": "A instalação foi interrompida. Selecione Tentar novamente para concluí-la.",
   "packFailOther": "A instalação não foi concluída. Selecione Tentar novamente; se continuar falhando, reinicie o AI WorkDeck.",
+  "packFailShort": "Falha no download",
   "localServiceDown": "O serviço local não está pronto ou foi interrompido. Aguarde alguns segundos; se continuar, reinicie o AI WorkDeck.",
   "signInRequired": "Este recurso exige uma conta do AI WorkDeck. Entre e você voltará direto para cá.",
   "sessionExpired": "Sua sessão expirou. Entre novamente; o trabalho não salvo é mantido.",

@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Die Dateien konnten nicht auf diesen Computer geschrieben werden. Geben Sie Speicherplatz frei und wählen Sie dann „Erneut versuchen“.",
   "packFailInterrupted": "Die Installation wurde unterbrochen. Wählen Sie „Erneut versuchen“, um sie abzuschließen.",
   "packFailOther": "Die Installation wurde nicht abgeschlossen. Wählen Sie „Erneut versuchen“; wenn es weiterhin fehlschlägt, starten Sie AI WorkDeck neu.",
+  "packFailShort": "Download fehlgeschlagen",
   "localServiceDown": "Der lokale Dienst ist nicht bereit oder wurde beendet. Warten Sie einige Sekunden; tritt das weiterhin auf, starten Sie AI WorkDeck neu.",
   "signInRequired": "Diese Funktion erfordert ein AI WorkDeck-Konto. Melden Sie sich an, dann kehren Sie direkt hierher zurück.",
   "sessionExpired": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an; nicht gespeicherte Arbeit bleibt erhalten.",

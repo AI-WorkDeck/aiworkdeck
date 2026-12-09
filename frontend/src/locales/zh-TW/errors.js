@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "檔案無法寫入本機。騰出磁碟空間後點「重試」。",
   "packFailInterrupted": "安裝被中斷。點「重試」繼續完成。",
   "packFailOther": "安裝沒有完成。點「重試」；仍不成功請重新啟動 AI WorkDeck。",
+  "packFailShort": "下載失敗",
   "localServiceDown": "本機服務還沒準備好或已停止。請稍候幾秒；如果持續發生，請重新啟動 AI WorkDeck。",
   "signInRequired": "這項功能需要登入 AI WorkDeck 帳戶。登入後會自動回到這裡。",
   "sessionExpired": "登入已過期，請重新登入。尚未儲存的內容不會遺失。",

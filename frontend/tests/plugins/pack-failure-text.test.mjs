@@ -58,3 +58,16 @@ test('the four pack surfaces word failures by code, never the raw error', () => 
     assert.doesNotMatch(src, raw, `${file} still shows the raw backend error`)
   }
 })
+
+// Found on the Neo while running Q rows: the Marketplace sidebar labelled the Charts skill
+// "Downloading" on a fresh install although nothing was downloading (pack not_installed).
+// The label must follow the real pack state from /api/skills/list (packState), not just packReady.
+test('Marketplace sidebar says Downloading only while the pack really downloads', () => {
+  const src = read('src/components/MarketSidebarPanel.vue')
+  const pending = src.match(/const packPending = ([^\n]+)/)
+  assert.ok(pending, 'packPending definition not found')
+  assert.match(pending[1], /packState/, 'packPending must check the real packState')
+  assert.match(src, /packFailed \? this\.\$t\('errors\.packFailShort'\)/, 'failed pack needs its own label')
+  const view = read('../backend/src/main/java/com/checkba/controller/ai/SkillController.java')
+  assert.match(view, /setPackState\(nativePackService\.status\(packId\)\.getState\(\)\)/)
+})

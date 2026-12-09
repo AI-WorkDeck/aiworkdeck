@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Impossibile scrivere i file su questo computer. Libera spazio su disco, poi seleziona Riprova.",
   "packFailInterrupted": "L'installazione è stata interrotta. Seleziona Riprova per completarla.",
   "packFailOther": "L'installazione non è stata completata. Seleziona Riprova; se continua a non riuscire, riavvia AI WorkDeck.",
+  "packFailShort": "Download non riuscito",
   "localServiceDown": "Il servizio locale non è pronto o si è fermato. Attendi qualche secondo; se continua, riavvia AI WorkDeck.",
   "signInRequired": "Questa funzione richiede un account AI WorkDeck. Accedi e tornerai subito qui.",
   "sessionExpired": "La tua sessione è scaduta. Accedi di nuovo; il lavoro non salvato viene conservato.",

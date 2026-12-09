@@ -339,9 +339,12 @@ export default {
         if (s.version) metaParts.push('v' + s.version)
         if (s.author) metaParts.push(s.author)
         if (s.sourcePluginId) metaParts.push(this.$t('market.fromPluginTag'))
-        const packPending = s.packId && s.enabled && s.packReady === false
+        // 资源包没就绪时按真实状态标：在下就「下载中」，失败就「下载失败」，没装就照常显示启用状态（dev-board#2137）
+        const packWaiting = s.packId && s.enabled && s.packReady === false
+        const packPending = packWaiting && ['downloading', 'verifying', 'installing'].includes(s.packState)
+        const packFailed = packWaiting && s.packState === 'failed'
         // 一句话写 Skill：本机刚创建的（24 小时内）标「新建」并排到最前
-        const isNew = !packPending && mode !== 'disabled' && isNewlyAuthored(s)
+        const isNew = !packPending && !packFailed && mode !== 'disabled' && isNewlyAuthored(s)
         const update = this.updatePlanById[s.id + ':skill'] || null
         rows.push({
           kind: 'skill',
@@ -352,10 +355,11 @@ export default {
           meta: metaParts.join(' · '),
           stateLabel: packPending
             ? this.$t('market.packDownloadingShort')
+            : packFailed ? this.$t('errors.packFailShort')
             : isNew ? this.$t('market.newlyCreatedTag')
             : update ? this.$t('market.updateAvailable')
             : this.$t(ACTIVATION_STATE[mode] || 'market.activationStateAuto'),
-          stateClass: packPending ? 'downloading' : isNew ? 'new' : update ? 'update' : (mode === 'disabled' ? 'off' : 'ok'),
+          stateClass: packPending ? 'downloading' : packFailed ? 'failed' : isNew ? 'new' : update ? 'update' : (mode === 'disabled' ? 'off' : 'ok'),
           stateTitle: update && update.status === 'held' ? this.heldReasonText(update) : '',
           isNew,
           raw: s,
@@ -1191,6 +1195,12 @@ export default {
       color: var(--awd-warning-text);
       font-size: var(--awd-panel-fs-meta);
     }
+  }
+
+  /* 资源包下载失败：详情页里有原因和「重试」 */
+  &.failed text {
+    color: var(--awd-danger-text);
+    font-size: var(--awd-panel-fs-meta);
   }
 }
 

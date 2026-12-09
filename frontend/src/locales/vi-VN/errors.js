@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "Không ghi được tệp vào máy tính này. Hãy giải phóng dung lượng ổ đĩa rồi chọn Thử lại.",
   "packFailInterrupted": "Quá trình cài đặt bị gián đoạn. Chọn Thử lại để hoàn tất.",
   "packFailOther": "Cài đặt chưa hoàn tất. Hãy chọn Thử lại; nếu vẫn lỗi, hãy khởi động lại AI WorkDeck.",
+  "packFailShort": "Tải xuống thất bại",
   "localServiceDown": "Dịch vụ cục bộ chưa sẵn sàng hoặc đã dừng. Hãy đợi vài giây; nếu vẫn lặp lại, hãy khởi động lại AI WorkDeck.",
   "signInRequired": "Tính năng này cần có tài khoản AI WorkDeck. Hãy đăng nhập và bạn sẽ quay lại ngay đây.",
   "sessionExpired": "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại; công việc chưa lưu vẫn được giữ.",

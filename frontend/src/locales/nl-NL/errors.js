@@ -11,6 +11,7 @@ export default {
   "packFailDisk": "De bestanden konden niet naar deze computer worden geschreven. Maak schijfruimte vrij en kies daarna Opnieuw proberen.",
   "packFailInterrupted": "De installatie is onderbroken. Kies Opnieuw proberen om haar af te ronden.",
   "packFailOther": "De installatie is niet voltooid. Kies Opnieuw proberen; als het blijft mislukken, start AI WorkDeck opnieuw.",
+  "packFailShort": "Download mislukt",
   "localServiceDown": "De lokale service is niet gereed of is gestopt. Wacht een paar seconden; blijft dit gebeuren, start dan AI WorkDeck opnieuw.",
   "signInRequired": "Voor deze functie is een AI WorkDeck-account nodig. Log in en je komt meteen hier terug.",
   "sessionExpired": "Je sessie is verlopen. Log opnieuw in; niet-opgeslagen werk blijft bewaard.",
