@@ -1652,14 +1652,15 @@ public class NativePackService {
         }
     }
 
-    /** 卸载时连带清掉这个 pack 的安装工作区（含未完成的 .part 断点文件） */
     // ==================== 失败记录（dev-board#2137） ====================
     // packs/.failures/<id>.json：最近一次安装失败的原因代码。名字带点，不会被当成 pack 目录列举；
     // 下一次安装开始、卸载时清掉。只供重启后如实显示「失败 + 重试」，不参与任何安装判据。
 
     private Path failureFile(String packId) {
         if (packId == null || !PACK_ID.matcher(packId).matches()) return null;
-        return packsRoot().resolve(".failures").resolve(packId + ".json");
+        Path dir = packsRoot().resolve(".failures");
+        Path f = dir.resolve(packId + ".json").normalize();
+        return f.startsWith(dir) ? f : null;
     }
 
     private void recordFailure(String packId, String code) {
@@ -1695,6 +1696,7 @@ public class NativePackService {
         }
     }
 
+    /** 卸载时连带清掉这个 pack 的安装工作区（含未完成的 .part 断点文件） */
     private void deleteStaging(String packId) {
         Path staging = packsRoot().resolve(".staging");
         if (!Files.isDirectory(staging)) return;
