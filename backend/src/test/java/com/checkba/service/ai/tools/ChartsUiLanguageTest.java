@@ -37,6 +37,10 @@ class ChartsUiLanguageTest {
             }
             assertTrue(note.contains("not the Chinese ones"), note);
             assertTrue(ChartsUiLanguage.kickoffLanguageLine().contains("to me in English"));
+            // dev-board#2152: the delivery note names the style in English, and "全部" is asked for as "all"
+            String kickoff = ChartsUiLanguage.kickoffLanguageLine();
+            assertTrue(kickoff.contains("Qichuan Style") && kickoff.contains("not even in brackets"), kickoff);
+            assertTrue(note.contains("= reply \"all\""), note);
         });
     }
 
