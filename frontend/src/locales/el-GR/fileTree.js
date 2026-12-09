@@ -41,6 +41,7 @@ export default {
   "confirm": "ΟΚ",
   "confirmDeleteBtn": "Διαγραφή",
   "newFolder": "Νέος φάκελος",
+  "untitledFolder": "Φάκελος χωρίς τίτλο",
   "folderNamePlaceholder": "Εισάγετε όνομα φακέλου",
   "newFileDialogTitle": "Νέο έγγραφο",
   "fileNamePlaceholder": "Εισάγετε όνομα εγγράφου",

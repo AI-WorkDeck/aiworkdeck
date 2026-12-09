@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "削除",
   "newFolder": "新規フォルダー",
+  "untitledFolder": "名称未設定フォルダー",
   "folderNamePlaceholder": "フォルダー名を入力してください",
   "newFileDialogTitle": "新規ドキュメント",
   "fileNamePlaceholder": "ドキュメント名を入力してください",

@@ -41,6 +41,7 @@ export default {
   "confirm": "확인",
   "confirmDeleteBtn": "삭제",
   "newFolder": "새 폴더",
+  "untitledFolder": "제목 없는 폴더",
   "folderNamePlaceholder": "폴더 이름 입력",
   "newFileDialogTitle": "새 문서",
   "fileNamePlaceholder": "문서 이름 입력",

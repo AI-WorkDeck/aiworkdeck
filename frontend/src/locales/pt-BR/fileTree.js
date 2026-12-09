@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Excluir",
   "newFolder": "Nova pasta",
+  "untitledFolder": "Pasta sem título",
   "folderNamePlaceholder": "Digite um nome para a pasta",
   "newFileDialogTitle": "Novo documento",
   "fileNamePlaceholder": "Digite um nome para o documento",

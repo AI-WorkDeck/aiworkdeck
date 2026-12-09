@@ -25,6 +25,7 @@ function tree(server) {
   const vm = {
     projectId: 1, viewMode: 'recycle', recycleBin: [...server.bin], files: [],
     $t: (k) => k, displayName: (f) => f.name,
+    emitted: [], $emit(name, payload) { vm.emitted.push([name, payload]) },
     async loadFiles() {
       if (vm.viewMode === 'recycle') vm.recycleBin = [...server.bin]
       else vm.files = [...server.files]
@@ -42,6 +43,7 @@ test('restoring a folder refreshes the bin, and its restored file shows in Explo
   const vm = tree(server)
   await vm.restoreFile(folder)
   assert.deepEqual(vm.recycleBin.map((f) => f.id), [15], 'the child left the bin with its folder')
+  assert.deepEqual(vm.emitted, [['file-restored', { ids: [35, 36] }]], 'open bin tabs of the folder and its child get swapped')
   vm.viewMode = 'files'
   await vm.loadFiles()
   const shown = computeDisplayFiles({ viewMode: 'files', files: vm.files, recycleBin: vm.recycleBin, hiddenFileIds: [] })

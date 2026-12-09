@@ -797,6 +797,7 @@
             @compare-documents="onCompareDocumentsRequest"
             @files-changed="loadStagingFiles"
             @file-deleted="handleFileDeleted"
+            @file-restored="handleFileRestored"
             :before-soft-delete="flushEditorsBeforeDelete"
             @file-renamed="handleFileRenamed"
             @file-history="onFileHistory"

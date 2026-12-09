@@ -1803,7 +1803,7 @@ export default {
       this.creatingItem = true
       const projectId = Number(this.projectId)
       try {
-        const name = this.uniqueCreateName('Untitled Folder', '', parentId)
+        const name = this.uniqueCreateName(this.$t('fileTree.untitledFolder'), '', parentId)
         const created = await createFolder(projectId, parentId, name)
         if (Number(this.projectId) !== projectId) return
         if (parentId != null && this.showTree) this.expandedFolders.add(parentId)
@@ -2354,6 +2354,20 @@ export default {
         const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
         try {
             await restoreFileApi(projectId, item.id)
+            // 还原向下级联：文件夹连同回收站里的子孙一起出来；它们若开着回收站版的标签要换新
+            const restoredIds = [item.id]
+            if (item.isFolder) {
+              const under = new Set([String(item.id)])
+              for (let grew = true; grew;) {
+                grew = false
+                for (const f of this.recycleBin) {
+                  if (f && f.parentId != null && under.has(String(f.parentId)) && !under.has(String(f.id))) {
+                    under.add(String(f.id)); restoredIds.push(f.id); grew = true
+                  }
+                }
+              }
+            }
+            this.$emit('file-restored', { ids: restoredIds })
             // Remove from local bin UI
             const idx = this.recycleBin.findIndex(f => f.id === item.id)
             if (idx > -1) {
@@ -4400,6 +4414,16 @@ export default {
     // 否则两个监听都在 window 捕获段，一次 Esc 会把确认框和底下的弹窗一起关掉。
     onTagDialogKeydown(e) {
       if (!e || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      // 复制到…/移动到… 选目标文件夹的弹窗同为 awd-dialog-mask，原先只认鼠标（RC1 Explorer 巡检）
+      if (this.showFolderSelector) {
+        // 弹窗内正在给新文件夹起名时，Esc 先归输入框（取消命名），不连弹窗一起关
+        if (this.renamingId != null) return
+        if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
+        e.preventDefault()
+        e.stopPropagation()
+        this.showFolderSelector = false
+        return
+      }
       if (!this.showTagManager && !this.showTagEditDialog) return
       if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
       e.preventDefault()

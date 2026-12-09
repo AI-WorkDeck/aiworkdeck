@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Hapus",
   "newFolder": "Folder Baru",
+  "untitledFolder": "Folder Tanpa Judul",
   "folderNamePlaceholder": "Masukkan nama folder",
   "newFileDialogTitle": "Dokumen Baru",
   "fileNamePlaceholder": "Masukkan nama dokumen",
