@@ -20,7 +20,7 @@
           @tap="space.available && selectSpace(space)"
         >
           <text>{{ spaceLabel(space) }}</text>
-          <text v-if="!space.available" class="space-reason">{{ space.reason || $t('chat.memoryUnavailable') }}</text>
+          <text v-if="!space.available" class="space-reason">{{ reasonText(space.reason, 'chat.memoryUnavailable') }}</text>
         </view>
       </view>
 
@@ -62,7 +62,7 @@
             </view>
             <view v-if="draftTooLarge" class="memory-conflict">{{ $t('chat.memoryTooLarge') }}</view>
             <view v-if="!canWrite" class="memory-readonly">
-              {{ activeSpace.reason || $t('chat.memoryReadOnly') }}
+              {{ reasonText(activeSpace.reason, 'chat.memoryReadOnly') }}
             </view>
             <view v-if="conflict" class="memory-conflict">
               <text>{{ $t('chat.memoryConflict') }}</text>
@@ -102,7 +102,7 @@ import {
   getMemorySpaces,
   saveMemoryFile,
 } from '@/services/api.js'
-import { markdownFileLinks } from '@/composables/memoryBrowserState.mjs'
+import { joinManagedBlock, markdownFileLinks, memoryReasonText, splitManagedBlock } from '@/composables/memoryBrowserState.mjs'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
 const MAX_MEMORY_BYTES = 128 * 1024
@@ -123,6 +123,8 @@ export default {
   data() {
     return {
       spaces: [], activeSpace: null, files: [], current: null, draft: '', serverDraft: '',
+      // remember.md's server-managed topic block, kept out of the editable text (see splitManagedBlock)
+      managedBlock: null,
       loading: false, saving: false, loadError: '', conflict: false,
       showCreate: false, newTopic: '',
       viewGeneration: 0, currentSpaceId: null,
@@ -143,11 +145,16 @@ export default {
     },
     // 与后端 MemoryDocumentService 同一口径：UTF-8 字节数不超过 128 KiB
     draftTooLarge() {
-      return new TextEncoder().encode(this.draft || '').length > MAX_MEMORY_BYTES
+      return new TextEncoder().encode(this.fullDraft).length > MAX_MEMORY_BYTES
     },
+    // What gets saved: the edited text with the hidden topic block put back.
+    fullDraft() {
+      return joinManagedBlock(this.draft, this.managedBlock)
+    },
+    // Includes the hidden topic list, so its topics stay one click away.
     relativeLinks() {
       return this.current
-        ? markdownFileLinks(this.draft, this.current.path, this.files.map((file) => file.path))
+        ? markdownFileLinks(this.fullDraft, this.current.path, this.files.map((file) => file.path))
         : []
     },
   },
@@ -172,6 +179,13 @@ export default {
   },
   methods: {
     serverLabel(text) { return displayServerLabel(this.$t.bind(this), text) },
+    reasonText(reason, fallbackKey) { return memoryReasonText(this.$t.bind(this), reason, fallbackKey) },
+    // Server content -> editable text; remembers the managed block for the next save.
+    takeServerContent(content) {
+      const split = splitManagedBlock(content)
+      this.managedBlock = split.block ? split : null
+      return split.text
+    },
     // 内嵌态从不接触全局 overlay；弹窗态只在目标值与当前持有状态不同时才调用
     // setGlobalOverlay，天然幂等——重复的 open→open 或 close→close 不会
     // 误多算/误多减一次引用计数（见 utils/overlayState.js）。
@@ -269,7 +283,7 @@ export default {
         if (!this.isActiveRequest(spaceId, generation)) return
         this.current = file
         this.currentSpaceId = spaceId
-        this.draft = file.content || ''
+        this.draft = this.takeServerContent(file.content)
         this.serverDraft = this.draft
         this.conflict = false
       } catch (e) {
@@ -331,7 +345,8 @@ export default {
         uni.showToast({ title: this.$t('chat.memoryTooLarge'), icon: 'none' })
         return
       }
-      const content = this.draft
+      const edited = this.draft
+      const content = this.fullDraft
       this.saving = true
       try {
         const file = await saveMemoryFile({
@@ -341,10 +356,10 @@ export default {
           expectedRevision: target.revision,
         })
         if (!this.isCurrentFile(target.spaceId, target.path, target.generation)) return
-        const hasNewerDraft = this.draft !== content
+        const hasNewerDraft = this.draft !== edited
         this.current = file
         this.currentSpaceId = target.spaceId
-        this.serverDraft = file.content || ''
+        this.serverDraft = this.takeServerContent(file.content)
         if (!hasNewerDraft) this.draft = this.serverDraft
         this.conflict = false
         await this.refreshFiles(target.spaceId, target.generation)
@@ -356,7 +371,7 @@ export default {
           const mine = this.draft
           this.current = latest
           this.currentSpaceId = target.spaceId
-          this.serverDraft = latest.content || ''
+          this.serverDraft = this.takeServerContent(latest.content)
           this.draft = mine
           this.conflict = true
         } else if (this.isCurrentFile(target.spaceId, target.path, target.generation)) {

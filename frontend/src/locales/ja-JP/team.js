@@ -210,4 +210,6 @@ export default {
   "weekTitlePlaceholder": "役職（最大 {n} 文字）",
   "weekEmpty": "今週のメンバーデータはありません",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "チーム未所属",
+  "memoryNoFirm": "チームが法律事務所に未所属",
 }

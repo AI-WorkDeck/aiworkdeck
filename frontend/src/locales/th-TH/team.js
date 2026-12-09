@@ -210,4 +210,6 @@ export default {
   "weekTitlePlaceholder": "ตำแหน่ง ไม่เกิน {n} ตัวอักษร",
   "weekEmpty": "ไม่มีข้อมูลสมาชิกสำหรับสัปดาห์นี้",
   "weekHoursShort": "{hours} ชม.",
+  "memoryNoTeam": "ยังไม่มีทีม",
+  "memoryNoFirm": "ทีมยังไม่ได้เข้าร่วมสำนักงานกฎหมาย",
 }

@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Unvan, en fazla {n} karakter",
   "weekEmpty": "Bu hafta için üye verisi yok",
   "weekHoursShort": "{hours} sa",
+  "memoryNoTeam": "Henüz ekip yok",
+  "memoryNoFirm": "Ekip bir büroya bağlı değil",
 }

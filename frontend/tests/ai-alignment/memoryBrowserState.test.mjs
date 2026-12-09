@@ -27,3 +27,48 @@ test('Markdown link extraction ignores images and unsafe links while retaining l
     { label: 'Preferences', path: 'topics/preferences.md' },
   ])
 })
+
+// patrol 1201-2255: the server-managed topic block in remember.md is hidden from the editor
+// and put back on save; reason codes show human labels.
+import { joinManagedBlock, memoryReasonText, splitManagedBlock } from '../../src/composables/memoryBrowserState.mjs'
+
+const BLOCK = '<!-- memory-topics:start -->\n- [Prefs](prefs.md) — tone\n<!-- memory-topics:end -->'
+
+test('the managed topic block is cut out of the editable text and round-trips byte for byte', () => {
+  for (const content of [
+    '# Personal Memory\n' + BLOCK + '\n',
+    '# Personal Memory\n\n' + BLOCK + '\n\nUser note.\n',
+    '# Personal Memory\n' + BLOCK,
+    BLOCK + '\n',
+  ]) {
+    const split = splitManagedBlock(content)
+    assert.ok(!split.text.includes('memory-topics'), JSON.stringify(split.text))
+    assert.equal(joinManagedBlock(split.text, split), content)
+  }
+  assert.equal(splitManagedBlock('# Personal Memory\n' + BLOCK + '\n').text, '# Personal Memory\n')
+})
+
+test('edits after the block keep it in place; edits in front of it move it to the end', () => {
+  const split = splitManagedBlock('# Personal Memory\n' + BLOCK + '\n')
+  assert.equal(joinManagedBlock('# Personal Memory\nPrefers short answers.\n', split),
+    '# Personal Memory\n' + BLOCK + '\nPrefers short answers.\n')
+  assert.equal(joinManagedBlock('# My Memory', split), '# My Memory\n\n' + BLOCK + '\n')
+  assert.equal(joinManagedBlock('', split), '\n' + BLOCK + '\n')
+})
+
+test('files without markers, or with only half of them, are left alone', () => {
+  for (const content of ['# Topic\nBody\n', '<!-- memory-topics:start -->\nno end', '', null]) {
+    const split = splitManagedBlock(content)
+    assert.equal(split.block, null)
+    assert.equal(joinManagedBlock(split.text, split), String(content || ''))
+  }
+})
+
+test('reason codes get human labels; server sentences pass through; unknown codes fall back', () => {
+  const t = (key) => '[' + key + ']'
+  assert.equal(memoryReasonText(t, 'no_team', 'chat.memoryUnavailable'), '[team.memoryNoTeam]')
+  assert.equal(memoryReasonText(t, 'no_firm', 'chat.memoryUnavailable'), '[team.memoryNoFirm]')
+  assert.equal(memoryReasonText(t, 'some_new_code', 'chat.memoryUnavailable'), '[chat.memoryUnavailable]')
+  assert.equal(memoryReasonText(t, '', 'chat.memoryReadOnly'), '[chat.memoryReadOnly]')
+  assert.equal(memoryReasonText(t, 'Not connected to an AI WorkDeck account', 'chat.memoryUnavailable'), 'Not connected to an AI WorkDeck account')
+})

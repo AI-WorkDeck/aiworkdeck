@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Jawatan, maksimum {n} aksara",
   "weekEmpty": "Tiada data ahli untuk minggu ini",
   "weekHoursShort": "{hours} j",
+  "memoryNoTeam": "Belum menyertai pasukan",
+  "memoryNoFirm": "Pasukan belum menyertai firma",
 }

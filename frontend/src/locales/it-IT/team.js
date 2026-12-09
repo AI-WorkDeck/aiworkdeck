@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Ruolo, massimo {n} caratteri",
   "weekEmpty": "Nessun dato dei membri per questa settimana",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "Nessun team per ora",
+  "memoryNoFirm": "Il team non fa parte di uno studio legale",
 }

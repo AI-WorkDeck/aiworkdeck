@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Funktionsbezeichnung, höchstens {n} Zeichen",
   "weekEmpty": "Keine Mitgliederdaten für diese Woche",
   "weekHoursShort": "{hours} Std.",
+  "memoryNoTeam": "Noch kein Team",
+  "memoryNoFirm": "Team gehört zu keiner Kanzlei",
 }

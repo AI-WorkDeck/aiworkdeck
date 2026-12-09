@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "पद, अधिकतम {n} अक्षर",
   "weekEmpty": "इस सप्ताह कोई सदस्य डेटा नहीं",
   "weekHoursShort": "{hours} घं",
+  "memoryNoTeam": "अभी कोई टीम नहीं",
+  "memoryNoFirm": "टीम किसी फ़र्म में नहीं है",
 }

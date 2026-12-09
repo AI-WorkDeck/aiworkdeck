@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Τίτλος θέσης, έως {n} χαρακτήρες",
   "weekEmpty": "Δεν υπάρχουν δεδομένα μελών για αυτή την εβδομάδα",
   "weekHoursShort": "{hours} ώ",
+  "memoryNoTeam": "Δεν ανήκετε σε ομάδα",
+  "memoryNoFirm": "Η ομάδα δεν ανήκει σε εταιρεία",
 }

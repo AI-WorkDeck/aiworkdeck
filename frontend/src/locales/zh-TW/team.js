@@ -210,4 +210,6 @@ export default {
   "weekTitlePlaceholder": "職務，最多 {n} 字",
   "weekEmpty": "本週暫無成員資料",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "尚未加入團隊",
+  "memoryNoFirm": "團隊尚未加入律師事務所",
 }

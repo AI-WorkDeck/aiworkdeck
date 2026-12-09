@@ -210,4 +210,6 @@ export default {
   "weekTitlePlaceholder": "Chức danh, tối đa {n} ký tự",
   "weekEmpty": "Tuần này chưa có dữ liệu thành viên",
   "weekHoursShort": "{hours} giờ",
+  "memoryNoTeam": "Chưa tham gia nhóm",
+  "memoryNoFirm": "Nhóm chưa thuộc công ty luật nào",
 }
