@@ -15,6 +15,14 @@ test('QA N19 narration: file names, check codes and file ids become plain words'
   assert.equal(humanizeChartsInternals('已提交 parts.json，check_head_subsequence 未通过（fileId: 69）', ZH), '已提交 中间结果，自动核对 未通过')
 })
 
+test('folder IDs are dropped from the delivery note (B5-2132)', () => {
+  assert.equal(humanizeChartsInternals('A folder named "时间轴" already exists (folder 152). I will use another name.', EN),
+    'A folder named "时间轴" already exists. I will use another name.')
+  assert.equal(humanizeChartsInternals('已存在同名文件夹（文件夹 152）。', EN), '已存在同名文件夹。')
+  assert.equal(humanizeChartsInternals('saved (folderId=152).', EN), 'saved.')
+  assert.equal(humanizeChartsInternals('The folder 2025 timeline is ready.', EN), 'The folder 2025 timeline is ready.')
+})
+
 test('ordinary text and real document names are untouched', () => {
   for (const s of ['起诉状.docx', 'The parts of the timeline are ready.', 'Please check the items below.', '证据清单.json 已上传']) {
     assert.equal(humanizeChartsInternals(s, EN), s)

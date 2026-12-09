@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatAskUserAnswer } from './askUserAnswer.mjs'
+import { visibleChatTimeline } from '../components/AgentMessage/chatTimeline.mjs'
 
 const ACTIVE = new Set(['starting', 'running', 'waiting', 'checking', 'stopping', 'paused'])
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -46,6 +47,25 @@ function timelineStepQuestion(bubble) {
   return text ? { text, options: [], descriptions: [], answered: false } : null
 }
 
+// B5-2132: the pipeline's numbering hint is Chinese (「报编号即可，可多选，或报「全部」」). The model translates
+// the question but often keeps the hint; outside a Chinese UI drop it to the end of its line.
+const PIPELINE_HINT = /[ \t]*[（(]?[ \t]*报编号即可[^\n]*/g
+
+// The model's text between tool calls is stored as one string. Chat renders each slice beside its tool
+// block; this panel shows plain text, so keep the slices apart (B5-2132: 'render the figureTwo items').
+// The reply is the text after the last tool block: the delivery note, not the narration before it.
+function answerText(bubble) {
+  const content = bubble.content || ''
+  const slices = [], reply = []
+  for (const entry of visibleChatTimeline(bubble)) {
+    if (entry.type === 'execution') reply.length = 0
+    if (entry.type !== 'text') continue
+    const slice = content.slice(entry.start, entry.end).trim()
+    if (slice) { slices.push(slice); reply.push(slice) }
+  }
+  return { content: slices.join('\n\n'), reply: reply.join('\n\n') }
+}
+
 // QA N8 (dev-board#2053): an answer that declines the diagram. Options are written by the model in the
 // UI language, so this matches the stop wording rather than an option index. Narrow on purpose: an
 // unmatched stop still shows the honest failure card; a false match would hide a real failure.
@@ -68,12 +88,15 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
   const pending = (prompt, clientRequestId = uuid(), extra = {}) => ({ ...extra, clientRequestId,
     displayText: extra.displayText || prompt, prompt: `${prompt}\n\n${text('questionProtocol')}` })
   const requireCurrent = () => { if (!current()) throw new Error(text('contextChanged')) }
-  const transcript = () => stream.bubbles.value.map(bubble => ({ role: bubble.role,
-    content: bubble.role === 'USER' ? bubble.displayContent || ''
-      : [bubble.content, bubble.question?.text || checkpointQuestion(bubble)?.text,
-        ...(bubble.artifacts || []).filter(artifact => ['implementation_plan', 'plan'].includes(artifact.type))
-          .map(artifact => artifact.data?.content)].filter(Boolean).join('\n\n').trim()
-  })).filter(message => message.content)
+  const transcript = () => stream.bubbles.value.map(bubble => {
+    if (bubble.role === 'USER') return { role: bubble.role, content: bubble.displayContent || '' }
+    const answer = answerText(bubble)
+    const extra = [bubble.question?.text || checkpointQuestion(bubble)?.text,
+      ...(bubble.artifacts || []).filter(artifact => ['implementation_plan', 'plan'].includes(artifact.type))
+        .map(artifact => artifact.data?.content)]
+    return { role: bubble.role, content: [answer.content, ...extra].filter(Boolean).join('\n\n').trim(),
+      reply: [answer.reply, ...extra].filter(Boolean).join('\n\n').trim() }
+  }).filter(message => message.content)
   const view = () => task ? copy({ messages: transcript(), taskId: task.id, phase: task.phase, message: task.message || '',
     question: task.question || null, startedAt: task.startedAt, resultFileId: task.resultFileId || null }) : { phase: 'idle' }
   // Output from this round, or (for answer rounds) from an earlier round of the same generation.
@@ -266,6 +289,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         const kept = chineseUi() ? '' : q.text.split('\n').filter(line => !LEAKED_GUIDANCE.test(line)).join('\n').trim()
         q = kept ? { ...q, text: kept } : timelineStepQuestion(last())
       }
+      if (q && !q.answered && !chineseUi()) q = { ...q, text: q.text.replace(PIPELINE_HINT, '').trim() }
       if (!q || q.answered) setPhase('failed', text('missingQuestion'))
       else {
         task.question = { ...copy(q), text: q.text,

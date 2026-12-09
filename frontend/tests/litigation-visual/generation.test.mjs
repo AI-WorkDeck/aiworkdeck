@@ -132,6 +132,34 @@ test('in a non-Chinese UI a question that leaks guidance keeps the translated qu
   assert.doesNotMatch(waiting.question.text, /stage=|可以整份还原|给你（AI）/)
 })
 
+test('in a non-Chinese UI the pipeline numbering hint is dropped from a translated question (B5-2132)', async t => {
+  const f = fixture(t, null, { chineseUi: () => false })
+  await f.start()
+  f.event('text_delta', '<question>Which materials should the timeline be built from? (报编号即可，可多选，或报「全部」)\n- [1] 01-complaint.doc</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  assert.equal(waiting.question.text, 'Which materials should the timeline be built from?\n- [1] 01-complaint.doc')
+})
+
+test('narration between tool calls stays apart and the reply is the delivery note after the last tool (B5-2132)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', 'Now I will build the items and render the figure')
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="FAILURE">too long</tool_output></process>')
+  f.event('text_delta', 'Two items were too long; shortening them')
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=2)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', 'The figure is ready in the project.')
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  const reply = done.messages.at(-1)
+  assert.equal(reply.content, 'Now I will build the items and render the figure\n\nTwo items were too long; shortening them\n\nThe figure is ready in the project.')
+  assert.equal(reply.reply, 'The figure is ready in the project.')
+})
+
 test('an empty answer accepts the defaults the question states instead of being rejected (dev-board#1974)', async t => {
   const f = fixture(t)
   await f.start()
@@ -494,7 +522,7 @@ test('completed task restores its own transcript without reopening or sending ag
     { role: 'ASSISTANT', id: 10, content: '<final>Diagram saved.</final>' }] })
   const view = await restored.generation.observe()
   assert.equal(view.phase, 'completed')
-  assert.deepEqual(view.messages, [{ role: 'USER', content: 'Create a diagram' }, { role: 'ASSISTANT', content: 'Diagram saved.' }])
+  assert.deepEqual(view.messages, [{ role: 'USER', content: 'Create a diagram' }, { role: 'ASSISTANT', content: 'Diagram saved.', reply: 'Diagram saved.' }])
   assert.deepEqual(restored.opened, [])
   assert.equal(restored.posts.length, 0)
 })
