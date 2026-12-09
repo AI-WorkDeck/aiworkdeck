@@ -1788,7 +1788,7 @@ ipcMain.handle('checkba:update-status', async () => {
 })
 ipcMain.handle('checkba:update-check', async () => {
   if (!updateService) return { phase: 'error', error: require('./app-language').t({ zh: 'update service 未就绪', en: 'update service not ready' }) }
-  return updateService.check()
+  return updateService.check({ interactive: true }) // the indicator's Retry: a failed check must be shown
 })
 ipcMain.handle('checkba:update-restart', async () => {
   // 补丁已在下载完成时原子激活（overlay.activate），重启后三个 seam 自然读到新版本

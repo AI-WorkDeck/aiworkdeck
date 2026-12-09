@@ -137,9 +137,12 @@ test('验签失败：错误密钥签名的 manifest 被整体拒绝', async (t) 
 
   const svc = createUpdateService(ctx, { extractTar })
   const state = await svc.check()
-  assert.strictEqual(state.phase, 'error')
+  assert.strictEqual(state.phase, 'idle', 'background: nothing to install, no 「更新未完成」 (db#2160)')
   assert.match(state.error, /验签失败/)
   assert.strictEqual(overlay.effectiveVersion(ctx), '0.11.0') // 分毫未动
+  const retry = await svc.check({ interactive: true })
+  assert.strictEqual(retry.phase, 'error')
+  assert.match(retry.error, /验签失败/)
 })
 
 test('组件哈希不符：丢弃整批不激活', async (t) => {
@@ -599,7 +602,8 @@ test('D40：清单网络失败后自动短间隔重试，成功即停', async (t
   const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [30, 30], onEvent: (e) => events.push(e.type) })
   t.after(() => svc.stop())
   const first = await svc.check()
-  assert.strictEqual(first.phase, 'error', 'first manifest fetch fails')
+  assert.strictEqual(first.phase, 'idle', 'a background check that cannot reach the manifest is not an incomplete update (db#2160)')
+  assert.ok(first.error, 'the failure is still recorded')
   await new Promise(r => setTimeout(r, 400))
   assert.strictEqual(hits, 2, 'retried once by itself, then stopped after success')
   assert.ok(events.includes('up-to-date'), events.join(','))
@@ -749,4 +753,62 @@ test('慢镜像被丢弃后，后面的地址连不上：回到慢镜像不设�
   assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
   // both mirrors were dropped by the floor; the faster one is retried first and completes
   assert.deepEqual(hits.filter(h => h.endsWith('.dmg')), ['/slower.dmg', '/mirror.dmg', '/mirror.dmg'])
+})
+
+// db#2160: right after a successful update the relaunched app's check failed (GitHub unreachable from the mainland)
+// and the top bar said 「更新未完成」 with nothing pending.
+test('db#2160: a background check that cannot reach the manifest stays quiet; Retry still reports it', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const { server, origin } = await serve({})            // every URL 404s: the manifest is unreachable
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  const events = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], onEvent: (e) => events.push(e.state.phase) })
+  t.after(() => svc.stop())
+  const background = await svc.check()
+  assert.strictEqual(background.phase, 'idle')
+  assert.strictEqual(background.available, null)
+  assert.ok(!events.includes('error'), 'no error phase is ever broadcast: ' + events.join(','))
+  const retry = await svc.check({ interactive: true })
+  assert.strictEqual(retry.phase, 'error', 'the user asked: a failed check is shown')
+  assert.ok(retry.error)
+})
+
+test('db#2160: a failed installer download is still an incomplete update', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const routes = signedManifestRoutes({ schema: 1, latestMajor: '0.95', channels: { '0.95': { latest: '0.95.0', installers: { 'darwin-arm64': {
+    version: '0.95.0', size: 4, sha256: 'a'.repeat(64), urls: ['/missing.dmg'] } } } } })
+  const { server, origin } = await serve(routes)
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1', platform: 'darwin', arch: 'arm64' }, {
+    extractTar, retryDelaysMs: [], prepareInstaller: async () => {} })
+  t.after(() => svc.stop())
+  const state = await svc.check()
+  assert.strictEqual(state.phase, 'error')
+})
+
+// db#2161: the ~500 MB full installer stayed in updates/installer after the update was installed.
+test('db#2161: start() removes a leftover full installer unless a Windows install helper is still running', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const dir = path.join(root, 'updates', 'installer')
+  const put = (name) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), 'installer-bytes') }
+  const ctx = { packaged: true, dataDir: root, appVersion: '0.94.1', env: { AWD_DISABLE_UPDATES: '1' }, argv: [] }
+
+  put('update.dmg'); put('update.exe')
+  let svc = createUpdateService(ctx, {}); svc.start(); svc.stop()
+  assert.ok(!fs.existsSync(path.join(dir, 'update.dmg')) && !fs.existsSync(path.join(dir, 'update.exe')), 'leftovers removed')
+  assert.match(fs.readFileSync(path.join(root, 'logs', 'update.log'), 'utf8'), /installer-removed/)
+
+  put('update.exe')
+  fs.writeFileSync(path.join(dir, 'installing.json'), JSON.stringify({ helperPid: process.pid }))   // a live helper
+  svc = createUpdateService(ctx, {}); svc.start(); svc.stop()
+  assert.ok(fs.existsSync(path.join(dir, 'update.exe')), 'kept while the install helper runs')
+
+  fs.writeFileSync(path.join(dir, 'installing.json'), JSON.stringify({ helperPid: 2 ** 22 + 12345 }))  // no such process
+  svc = createUpdateService(ctx, {}); svc.start(); svc.stop()
+  assert.ok(!fs.existsSync(path.join(dir, 'update.exe')), 'removed once the helper is gone')
 })
