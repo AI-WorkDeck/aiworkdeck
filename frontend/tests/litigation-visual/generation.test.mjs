@@ -142,6 +142,19 @@ test('in a non-Chinese UI the pipeline numbering hint is dropped from a translat
   assert.equal(waiting.question.text, 'Which materials should the timeline be built from?\n- [1] 01-complaint.doc')
 })
 
+test('a third-person lead-in before the delivery note is not shown as the reply (dev-board#2152)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', "The figure is already saved in the project. The render completed successfully and the user has confirmed delivery as a summary. I'll deliver now.\n\nThe figure is complete and saved to the project.\n\n**Structure**: 12 events.")
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  assert.equal(done.messages.at(-1).reply, 'The figure is complete and saved to the project.\n\n**Structure**: 12 events.')
+})
+
 test('narration between tool calls stays apart and the reply is the delivery note after the last tool (B5-2132)', async t => {
   const f = fixture(t)
   await f.start()

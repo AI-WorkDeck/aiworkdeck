@@ -90,6 +90,8 @@ class LitigationKickoffPromptTest {
             assertTrue(p.contains("verdicts.json") && p.contains("check_") && p.contains("文件夹 ID"), hint);
             // B5-2132：交付说明对律师说话，不讲管线要求和字数限制
             assertTrue(p.contains("不说「用户」") && p.contains("字数限制"), hint);
+            // dev-board#2152：交付说明开头不写「渲染成功、用户已确认、我现在交付」
+            assertTrue(p.contains("第一句就讲这张图") && p.contains("我现在交付"), hint);
             assertFalse(lastParagraph(p).contains("律师听得懂"), "the completion criterion keeps the last place: " + hint);
         }
     }

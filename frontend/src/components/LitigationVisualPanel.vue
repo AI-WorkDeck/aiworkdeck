@@ -375,6 +375,10 @@ export default {
       return humanizeChartsInternals(humanizeToolNames(text, !String(this.$i18n?.locale || '').startsWith('zh')), {
         workingFile: this.$t('panels.litInternalWorkingFile'),
         check: this.$t('panels.litInternalCheck'),
+        // dev-board#2152: outside Chinese UIs the leftover 全部 becomes "all", the reply the tools accept in any language
+        all: String(this.$i18n?.locale || '').startsWith('zh') ? null : 'all',
+        modes: { qichuan: this.$t('panels.litModeQichuan'), guizang: this.$t('panels.litModeGuizang'),
+          lineArt: this.$t('panels.litModeLineArt') },
       })
     },
     // ---- 原生资源包（native pack）状态条 ----

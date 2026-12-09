@@ -31,8 +31,10 @@ public final class ChartsUiLanguage {
         AppLocale locale = LangText.locale();
         if (locale.isChinese()) return "";
         String lang = locale.englishName();
+        // dev-board#2152: the delivery note said "奇川风 (Qichuan) mode"; the glossary below only reaches the questions.
         return "\n\nI use the app in " + lang + ": write every reply and every question to me in " + lang
-                + " (quotations from the case materials stay as written).";
+                + " (quotations from the case materials stay as written). Call the visual styles Qichuan Style, "
+                + "Guizang Style and Line Art, without the Chinese names, not even in brackets.";
     }
 
     /** 非中文界面时返回给模型的转述说明（含分隔线）；中文（简/繁）界面返回空串。 */
@@ -48,7 +50,9 @@ public final class ChartsUiLanguage {
                 + "Use these names: 奇川风 = Qichuan Style (推荐 = recommended), 歸藏风 = Guizang Style, 白描 = Line Art, "
                 + "时间轴 = Timeline, 关系图 = Relationship Map, 流程图 = Flowchart, 层级树 = Hierarchy Tree, "
                 + "对比表 = Comparison Table, 编号型 = Numbered, 日期型 = Dated, 期间型 = Period Chart, "
-                + "让 AI 定 / 让我定 = Let AI decide, 都按默认 = use all defaults. Show only these names, not the Chinese ones, "
+                + "让 AI 定 / 让我定 = Let AI decide, 都按默认 = use all defaults, "
+                // dev-board#2152: hints kept 'or report "全部" for all'
+                + "回「全部」/ 报「全部」 = reply \"all\". Show only these names, not the Chinese ones, "
                 + "and leave out round numbers such as 第三轮.";
     }
 }
