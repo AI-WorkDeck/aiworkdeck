@@ -4,6 +4,13 @@
 export default {
   "offline": "網路連線中斷，請求沒有送出。請檢查網路後點「重試」。",
   "timeout": "等待太久，服務沒有及時回應。請稍後重試；檔案較大時可以拆成幾份再處理。",
+  "packFailNetwork": "連不上下載伺服器。檢查網路後點「重試」。",
+  "packFailIntegrity": "下載內容未通過完整性校驗，沒有安裝任何內容。點「重試」。",
+  "packFailUnsupported": "這個元件暫不支援本機的系統。",
+  "packFailIncompatible": "這個元件需要更新版本的 AI WorkDeck。更新應用程式後再試。",
+  "packFailDisk": "檔案無法寫入本機。騰出磁碟空間後點「重試」。",
+  "packFailInterrupted": "安裝被中斷。點「重試」繼續完成。",
+  "packFailOther": "安裝沒有完成。點「重試」；仍不成功請重新啟動 AI WorkDeck。",
   "localServiceDown": "本機服務還沒準備好或已停止。請稍候幾秒；如果持續發生，請重新啟動 AI WorkDeck。",
   "signInRequired": "這項功能需要登入 AI WorkDeck 帳戶。登入後會自動回到這裡。",
   "sessionExpired": "登入已過期，請重新登入。尚未儲存的內容不會遺失。",

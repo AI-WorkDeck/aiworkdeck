@@ -123,7 +123,7 @@ public class PackController {
         // 当前构建档位不含的组件（clean 档位）：不进卡片列表，也就不会弹下载；单列出来供界面说明「本版本不含」
         result.put("excludedComponents", excludedComponentViews());
         // 插件随带、由自动补装管辖的资源包（1202-0650）：出图失败时，这是律师唯一能看到原因并点重试的地方
-        result.put("pluginPacks", pluginPackViews(packAutoInstaller.pluginPackSkills(), packService, this::pluginName));
+        result.put("pluginPacks", pluginPackViews(packAutoInstaller.componentsPackSkills(), packService, this::pluginName));
         return ResponseEntity.ok(result);
     }
 
@@ -165,6 +165,8 @@ public class PackController {
             m.put("state", view);
             m.put("percent", percent);
             m.put("error", "failed".equals(view) ? st.getError() : null);
+            // 界面按代码用界面语言说明原因；error 只作排查（dev-board#2137）
+            m.put("errorCode", "failed".equals(view) ? st.getErrorCode() : null);
             m.put("downloadBytes", sizes.downloadBytes());
             m.put("unpackedBytes", sizes.unpackedBytes());
             out.add(m);
@@ -298,6 +300,7 @@ public class PackController {
         m.put("bytesDownloaded", st.getBytesDownloaded());
         m.put("bytesTotal", st.getBytesTotal());
         m.put("error", st.getError());
+        m.put("errorCode", st.getErrorCode());
         // 细分阶段与解压/核对进度（dev-board#1015）。phase 取值见 NativePackService.PHASE_*；
         // phasePercent=-1 表示该阶段没有可计量进度；filesDone/filesTotal 按当前阶段计。
         m.put("phase", st.getPhase());

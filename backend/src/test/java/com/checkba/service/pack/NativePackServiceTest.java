@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -739,11 +740,60 @@ class NativePackServiceTest {
         NativePackService.PackStatus st = fresh.status(PACK_ID);
         assertEquals(NativePackService.STATE_FAILED, st.getState());
         assertTrue(st.getError() != null && (st.getError().contains("中断") || st.getError().contains("interrupted")), st.getError());
+        assertEquals(PackFailure.INTERRUPTED, st.getErrorCode());
 
         // 只有下载断点（.part），没开始解压：仍是 not_installed，续传路径不受影响
         FileUtilHolder.del(packsRoot().resolve(".staging").resolve(PACK_ID + "-" + VERSION).resolve("unpack"));
         Files.write(packsRoot().resolve(".staging").resolve(PACK_ID + "-" + VERSION).resolve("litviz.tar.gz.part"), new byte[10]);
         assertEquals(NativePackService.STATE_NOT_INSTALLED, fresh.status(PACK_ID).getState());
+    }
+
+    // ==================== 失败原因代码与重启后的失败记录（dev-board#2137） ====================
+
+    @Test
+    @DisplayName("下载源不通：失败带 network 代码；重启后仍报 failed + network；卸载后回到 not_installed")
+    void networkFailureSurvivesRestartUntilUninstall() {
+        NativePackService svc = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertThrows(RuntimeException.class, () -> svc.install(PACK_ID));
+        assertEquals(NativePackService.STATE_FAILED, svc.status(PACK_ID).getState());
+        assertEquals(PackFailure.NETWORK, svc.status(PACK_ID).getErrorCode());
+
+        NativePackService restarted = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        NativePackService.PackStatus st = restarted.status(PACK_ID);
+        assertEquals(NativePackService.STATE_FAILED, st.getState(), "a failure must not turn into not_installed on restart");
+        assertEquals(PackFailure.NETWORK, st.getErrorCode());
+        assertTrue(restarted.installedPackIds().isEmpty(), "the failure record is not a pack");
+
+        restarted.uninstall(PACK_ID);
+        NativePackService again = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertEquals(NativePackService.STATE_NOT_INSTALLED, again.status(PACK_ID).getState());
+        assertNull(again.status(PACK_ID).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("清单签名不对：失败带 integrity 代码")
+    void badSignatureFailsWithIntegrityCode() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "x".getBytes(StandardCharsets.UTF_8)));
+        publish(primary, archive, "litviz", List.of("*"), false);
+        NativePackService svc = service(publicKeyPem, primary.baseUrl());
+        assertThrows(RuntimeException.class, () -> svc.install(PACK_ID));
+        assertEquals(PackFailure.INTEGRITY, svc.status(PACK_ID).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("失败之后再装成功：失败记录清掉，重启后是 ready")
+    void successfulRetryClearsTheFailureRecord() throws Exception {
+        NativePackService broken = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertThrows(RuntimeException.class, () -> broken.install(PACK_ID));
+
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "x".getBytes(StandardCharsets.UTF_8)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        NativePackService svc = service(publicKeyPem, primary.baseUrl());
+        assertEquals(VERSION, svc.install(PACK_ID));
+
+        NativePackService.PackStatus st = service(publicKeyPem, primary.baseUrl()).status(PACK_ID);
+        assertEquals(NativePackService.STATE_READY, st.getState());
+        assertNull(st.getErrorCode());
     }
 
     // ==================== 进度跨线程可见性 ====================
@@ -756,7 +806,7 @@ class NativePackServiceTest {
         // 不是这里；但 PackStatus 的字段本来就该是 volatile（写者/读者分属不同线程，
         // 普通字段没有 happens-before 保证），顺手钉住这条契约，别被后续改动悄悄剥掉。
         for (String field : new String[] {"id", "state", "installedVersion", "bytesDownloaded", "bytesTotal", "error",
-                "phase", "component", "phasePercent", "filesDone", "filesTotal", "bytesUnpacked", "bytesUnpackTotal"}) {
+                "phase", "component", "phasePercent", "filesDone", "filesTotal", "bytesUnpacked", "bytesUnpackTotal", "errorCode"}) {
             java.lang.reflect.Field f = NativePackService.PackStatus.class.getDeclaredField(field);
             assertTrue(java.lang.reflect.Modifier.isVolatile(f.getModifiers()), "PackStatus." + field + " 应为 volatile");
         }

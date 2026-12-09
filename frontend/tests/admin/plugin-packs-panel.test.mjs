@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { packFailureText } from '../../src/utils/packFailureText.js'
 
 const src = readFileSync(new URL('../../src/components/admin/PluginPacksPanel.vue', import.meta.url), 'utf8')
 const script = src.slice(src.indexOf('<script>') + 8, src.indexOf('</script>'))
@@ -15,7 +16,7 @@ function setup({ list, install = async () => ({ code: 0 }) }) {
   const timers = []
   const sandbox = {
     SettingsSection: {}, optionalComponents: list, packInstall: install,
-    formatBytes: (n) => `${Math.round(n / 1048576)} MB`,
+    formatBytes: (n) => `${Math.round(n / 1048576)} MB`, packFailureText,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length }, clearTimeout: () => {},
   }
   vm.runInNewContext(script, sandbox)
@@ -33,8 +34,10 @@ test('status text covers ready, downloading with percent, failed with reason, an
   assert.equal(instance.statusText(litviz({ state: 'ready' })), 'admin.compReady')
   assert.equal(instance.statusText(litviz({ state: 'downloading', percent: 42 })), 'admin.pluginPackDownloading:{"percent":42}')
   assert.equal(instance.statusText(litviz({ state: 'downloading', percent: -1 })), 'admin.compDownloading')
-  assert.equal(instance.statusText(litviz({ state: 'failed', error: 'mirror timed out' })), 'admin.compError:{"msg":"mirror timed out"}')
-  assert.equal(instance.statusText(litviz({ state: 'failed' })), 'admin.pluginPackFailed')
+  // dev-board#2137: the reason is worded by code in the UI language; the backend's raw text is never shown
+  assert.equal(instance.statusText(litviz({ state: 'failed', error: 'mirror timed out', errorCode: 'network' })), 'errors.packFailNetwork')
+  assert.equal(instance.statusText(litviz({ state: 'failed', error: 'mirror timed out' })), 'errors.packFailOther')
+  assert.equal(instance.statusText(litviz({ state: 'failed' })), 'errors.packFailOther')
   assert.equal(instance.statusText(litviz()), 'admin.compNotDownloaded')
   assert.equal(instance.sizeText(litviz({ state: 'ready' })), '410 MB', 'ready shows size on disk')
   assert.equal(instance.sizeText(litviz()), '120 MB', 'not yet installed shows download size')

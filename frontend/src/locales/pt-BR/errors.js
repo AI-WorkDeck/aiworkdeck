@@ -4,6 +4,13 @@
 export default {
   "offline": "Você está offline, então a solicitação não foi enviada. Verifique sua conexão e selecione “Tentar novamente”.",
   "timeout": "O serviço demorou demais para responder. Tente novamente em instantes; para arquivos grandes, divida-os em partes menores.",
+  "packFailNetwork": "Não foi possível acessar o servidor de download. Verifique sua conexão e selecione Tentar novamente.",
+  "packFailIntegrity": "O download não passou na verificação de integridade, então nada foi instalado. Selecione Tentar novamente.",
+  "packFailUnsupported": "Este componente ainda não está disponível para o sistema deste computador.",
+  "packFailIncompatible": "Este componente precisa de uma versão mais recente do AI WorkDeck. Atualize o aplicativo e tente novamente.",
+  "packFailDisk": "Não foi possível gravar os arquivos neste computador. Libere espaço em disco e selecione Tentar novamente.",
+  "packFailInterrupted": "A instalação foi interrompida. Selecione Tentar novamente para concluí-la.",
+  "packFailOther": "A instalação não foi concluída. Selecione Tentar novamente; se continuar falhando, reinicie o AI WorkDeck.",
   "localServiceDown": "O serviço local não está pronto ou foi interrompido. Aguarde alguns segundos; se continuar, reinicie o AI WorkDeck.",
   "signInRequired": "Este recurso exige uma conta do AI WorkDeck. Entre e você voltará direto para cá.",
   "sessionExpired": "Sua sessão expirou. Entre novamente; o trabalho não salvo é mantido.",

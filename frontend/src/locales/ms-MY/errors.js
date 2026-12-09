@@ -4,6 +4,13 @@
 export default {
   "offline": "Anda di luar talian, jadi permintaan tidak dihantar. Semak sambungan anda, kemudian pilih “Cuba lagi”.",
   "timeout": "Perkhidmatan mengambil masa terlalu lama untuk bertindak balas. Cuba lagi sebentar lagi; untuk fail besar, pecahkan kepada bahagian yang lebih kecil.",
+  "packFailNetwork": "Tidak dapat mencapai pelayan muat turun. Semak sambungan anda, kemudian pilih Cuba semula.",
+  "packFailIntegrity": "Muat turun gagal semakan integriti, jadi tiada apa-apa dipasang. Pilih Cuba semula.",
+  "packFailUnsupported": "Komponen ini belum tersedia untuk sistem komputer ini.",
+  "packFailIncompatible": "Komponen ini memerlukan versi AI WorkDeck yang lebih baharu. Kemas kini aplikasi, kemudian cuba lagi.",
+  "packFailDisk": "Tidak dapat menulis fail ke komputer ini. Kosongkan ruang cakera, kemudian pilih Cuba semula.",
+  "packFailInterrupted": "Pemasangan terganggu. Pilih Cuba semula untuk menyelesaikannya.",
+  "packFailOther": "Pemasangan tidak selesai. Pilih Cuba semula; jika masih gagal, mulakan semula AI WorkDeck.",
   "localServiceDown": "Perkhidmatan setempat belum sedia atau telah berhenti. Tunggu beberapa saat; jika berterusan, mulakan semula AI WorkDeck.",
   "signInRequired": "Ciri ini memerlukan akaun AI WorkDeck. Daftar masuk dan anda akan terus kembali ke sini.",
   "sessionExpired": "Daftar masuk anda telah tamat tempoh. Daftar masuk semula; kerja yang belum disimpan dikekalkan.",

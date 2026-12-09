@@ -4,6 +4,13 @@
 export default {
   "offline": "You're offline, so the request wasn't sent. Check your connection, then select Retry.",
   "timeout": "The service took too long to respond. Try again in a moment; for large files, split them into smaller parts.",
+  "packFailNetwork": "Couldn't reach the download server. Check your connection, then select Retry.",
+  "packFailIntegrity": "The download failed the integrity check, so nothing was installed. Select Retry.",
+  "packFailUnsupported": "This component isn't available for this computer's system yet.",
+  "packFailIncompatible": "This component needs a newer version of AI WorkDeck. Update the app, then try again.",
+  "packFailDisk": "Couldn't write the files to this computer. Free up disk space, then select Retry.",
+  "packFailInterrupted": "The installation was interrupted. Select Retry to finish it.",
+  "packFailOther": "The installation didn't finish. Select Retry; if it keeps failing, restart AI WorkDeck.",
   "localServiceDown": "The local service isn't ready or has stopped. Wait a few seconds; if this keeps happening, restart AI WorkDeck.",
   "signInRequired": "This feature needs an AI WorkDeck account. Sign in and you'll come right back here.",
   "sessionExpired": "Your sign-in has expired. Sign in again; unsaved work is kept.",

@@ -4,6 +4,13 @@
 export default {
   "offline": "网络连接中断，请求没有发出去。请检查网络后点“重试”。",
   "timeout": "等待太久，服务没有及时响应。请稍后重试；文件较大时可以拆成几份再处理。",
+  "packFailNetwork": "连不上下载服务器。检查网络后点“重试”。",
+  "packFailIntegrity": "下载内容未通过完整性校验，没有安装任何内容。点“重试”。",
+  "packFailUnsupported": "这个组件暂不支持本机的系统。",
+  "packFailIncompatible": "这个组件需要更新版本的 AI WorkDeck。更新应用后再试。",
+  "packFailDisk": "文件无法写入本机。腾出磁盘空间后点“重试”。",
+  "packFailInterrupted": "安装被中断。点“重试”继续完成。",
+  "packFailOther": "安装没有完成。点“重试”；仍不成功请重启 AI WorkDeck。",
   "localServiceDown": "本机服务还没准备好或已停止。请稍等几秒；如果一直这样，请重启 AI WorkDeck。",
   "signInRequired": "这项功能需要登录 AI WorkDeck 账户。登录后会自动回到这里。",
   "sessionExpired": "登录已过期，请重新登录。没保存的内容不会丢失。",

@@ -4,6 +4,13 @@
 export default {
   "offline": "Anda sedang offline, jadi permintaan tidak terkirim. Periksa koneksi, lalu pilih “Coba lagi”.",
   "timeout": "Layanan terlalu lama merespons. Coba lagi sebentar lagi; untuk file besar, bagi menjadi bagian yang lebih kecil.",
+  "packFailNetwork": "Tidak dapat menjangkau server unduhan. Periksa koneksi Anda, lalu pilih Coba lagi.",
+  "packFailIntegrity": "Unduhan tidak lolos pemeriksaan integritas, jadi tidak ada yang dipasang. Pilih Coba lagi.",
+  "packFailUnsupported": "Komponen ini belum tersedia untuk sistem komputer ini.",
+  "packFailIncompatible": "Komponen ini memerlukan versi AI WorkDeck yang lebih baru. Perbarui aplikasi, lalu coba lagi.",
+  "packFailDisk": "Tidak dapat menulis file ke komputer ini. Kosongkan ruang disk, lalu pilih Coba lagi.",
+  "packFailInterrupted": "Pemasangan terputus. Pilih Coba lagi untuk menyelesaikannya.",
+  "packFailOther": "Pemasangan tidak selesai. Pilih Coba lagi; jika terus gagal, mulai ulang AI WorkDeck.",
   "localServiceDown": "Layanan lokal belum siap atau sudah berhenti. Tunggu beberapa detik; jika terus terjadi, mulai ulang AI WorkDeck.",
   "signInRequired": "Fitur ini memerlukan akun AI WorkDeck. Masuk, dan Anda akan langsung kembali ke sini.",
   "sessionExpired": "Sesi masuk Anda telah berakhir. Masuk lagi; pekerjaan yang belum disimpan tetap aman.",
