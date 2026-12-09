@@ -12,3 +12,14 @@ export function visibleTop(el, styleOf = getComputedStyle) {
   }
   return top
 }
+
+// Where a floating menu goes, in viewport (position: fixed) coordinates. It opens above its trigger
+// when that fits under `bound` (visibleTop of the trigger), else below; it never runs past the window.
+// Fixed, because an absolute menu is clipped by the answer's own overflow:hidden wrapper whichever
+// way it opens: flipped down under a trigger at the top of the chat it showed a 12px sliver (QA #2140).
+export function menuPosition({ trigger, left, height, bound, viewportHeight, gap = 2 }) {
+  const above = trigger.top - gap - height
+  const below = above < bound
+  const top = below ? Math.min(trigger.bottom + gap, viewportHeight - height - 4) : above
+  return { top: Math.max(0, top), left, below }
+}
