@@ -19,6 +19,7 @@ class ChartsUiLanguageTest {
             AppLanguageScope.run(lang, () -> {
                 assertEquals("", ChartsUiLanguage.askInUiLanguageNote(), lang);
                 assertEquals("", ChartsUiLanguage.kickoffLanguageLine(), lang);
+                assertEquals("", ChartsUiLanguage.replyInUiLanguageNote(), lang);
             });
         }
     }
@@ -41,6 +42,11 @@ class ChartsUiLanguageTest {
             String kickoff = ChartsUiLanguage.kickoffLanguageLine();
             assertTrue(kickoff.contains("Qichuan Style") && kickoff.contains("not even in brackets"), kickoff);
             assertTrue(note.contains("= reply \"all\""), note);
+            // dev-board#2152 real DeepSeek run: narration and the delivery note drifted to Chinese after Chinese tool output
+            assertTrue(note.contains("Everything else you write to the user") && note.contains("delivery note"), note);
+            String reply = ChartsUiLanguage.replyInUiLanguageNote();
+            assertTrue(reply.contains("do not send this part to the user") && reply.contains("in English")
+                    && reply.contains("Qichuan Style") && reply.contains("\"all\"") && reply.contains("Open the delivery note with the figure"), reply);
         });
     }
 

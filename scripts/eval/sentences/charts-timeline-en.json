@@ -47,7 +47,7 @@
         }
       ],
       "expect": {
-        "_note": "Pass: litigation_timeline_render ran; no assistant message (tool blocks removed) contains 全部 or a Chinese style name (奇川/歸藏/白描); the first paragraph of the last assistant message is not meta narration (the user / I'll deliver now / render completed successfully).",
+        "_note": "Pass: litigation_timeline_render ran; no assistant message (tool blocks removed) contains 全部 or a Chinese style name (奇川/歸藏/白描); the first paragraph of the last assistant message is not meta narration (the user / I'll deliver now / render completed successfully / confirmed and delivered / here is the final summary).",
         "maxRounds": 40,
         "mustUse": [
           [
@@ -57,7 +57,7 @@
             "litigation_timeline_render"
           ]
         ],
-        "outcomeCheck": "if (!ctx.tools.includes('litigation_timeline_render')) return false;\nconst rows = await ctx.rows(`select content from project_ai_message where project_id=${ctx.projectId} and lower(role)='assistant' order by id`);\nconst seen = rows.map(r => String(r.content || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''));\nconst all = seen.join('\\n');\nif (/全部/.test(all)) return false;\nif (/奇川|[歸归][藏葬]|白描/.test(all)) return false;\nconst note = seen.filter(s => s.trim()).at(-1) || '';\nconst lead = note.trim().split(/\\n\\s*\\n/)[0];\nreturn !/\\bthe user\\b|\\bI(?:'ll| will) (?:now )?deliver\\b|\\bdeliver(?:ing)? now\\b|render (?:has )?completed successfully/i.test(lead);"
+        "outcomeCheck": "if (!ctx.tools.includes('litigation_timeline_render')) return false;\nconst rows = await ctx.rows(`select content from project_ai_message where project_id=${ctx.projectId} and lower(role)='assistant' order by id`);\nconst seen = rows.map(r => String(r.content || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''));\nconst all = seen.join('\\n');\nif (/全部/.test(all)) return false;\nif (/奇川|[歸归][藏葬]|白描/.test(all)) return false;\nconst note = seen.filter(s => s.trim()).at(-1) || '';\nconst lead = note.trim().split(/\\n\\s*\\n/)[0];\nreturn !/\\bthe user\\b|\\bI(?:'ll| will) (?:now )?deliver\\b|\\bdeliver(?:ing)? now\\b|render (?:has )?completed successfully|\\bconfirmed and delivered\\b|\\bhere is the (?:final )?summary\\b/i.test(lead);"
       }
     }
   ]
