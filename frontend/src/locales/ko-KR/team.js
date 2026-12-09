@@ -210,4 +210,6 @@ export default {
   "weekTitlePlaceholder": "직함, 최대 {n}자",
   "weekEmpty": "이번 주 구성원 데이터가 없습니다",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "소속 팀 없음",
+  "memoryNoFirm": "팀이 로펌에 소속되지 않음",
 }

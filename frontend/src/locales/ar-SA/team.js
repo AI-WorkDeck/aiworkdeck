@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "المسمى الوظيفي، بحد أقصى {n} حرفًا",
   "weekEmpty": "لا توجد بيانات أعضاء لهذا الأسبوع",
   "weekHoursShort": "{hours} س",
+  "memoryNoTeam": "لم تنضم إلى فريق بعد",
+  "memoryNoFirm": "لم ينضم فريقك إلى مكتب بعد",
 }

@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Cargo, no máximo {n} caracteres",
   "weekEmpty": "Sem dados de membros nesta semana",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "Ainda sem equipe",
+  "memoryNoFirm": "A equipe não pertence a um escritório",
 }

@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Intitulé de poste, {n} caractères maximum",
   "weekEmpty": "Aucune donnée de membre cette semaine",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "Pas encore d'équipe",
+  "memoryNoFirm": "L'équipe n'appartient à aucun cabinet",
 }

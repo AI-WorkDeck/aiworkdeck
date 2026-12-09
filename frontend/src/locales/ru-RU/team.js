@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Должность, не более {n} символов",
   "weekEmpty": "Нет данных об участниках за эту неделю",
   "weekHoursShort": "{hours} ч",
+  "memoryNoTeam": "Вы ещё не в команде",
+  "memoryNoFirm": "Команда не входит в фирму",
 }

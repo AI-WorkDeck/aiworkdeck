@@ -209,4 +209,6 @@ export default {
   "weekTitlePlaceholder": "Functietitel, maximaal {n} tekens",
   "weekEmpty": "Geen ledengegevens voor deze week",
   "weekHoursShort": "{hours} u",
+  "memoryNoTeam": "Nog geen team",
+  "memoryNoFirm": "Team hoort niet bij een kantoor",
 }

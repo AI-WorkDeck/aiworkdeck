@@ -246,4 +246,7 @@ export default {
   weekTitlePlaceholder: "职务，最多 {n} 字",
   weekEmpty: "本周暂无成员数据",
   weekHoursShort: "{hours} h",
+  // Settings › Memory: why team/firm memory is unavailable (reason codes no_team / no_firm)
+  memoryNoTeam: '尚未加入团队',
+  memoryNoFirm: '团队尚未加入律所',
 }
