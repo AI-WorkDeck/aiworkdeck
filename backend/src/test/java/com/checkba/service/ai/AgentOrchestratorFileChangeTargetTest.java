@@ -311,6 +311,60 @@ class AgentOrchestratorFileChangeTargetTest {
         assertEquals(null, AgentOrchestrator.textEditTarget("text_find_replace", "not json"));
     }
 
+    @ToolMeta(displayName = "出图", category = "document", fileEffect = "ADDED")
+    public void fakeTimelineRender() {
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：出图失败后回答说「图已完整保存」，回答末尾如实补「这次没有生成新图」")
+    void failedRenderGetsAnHonestNoticeWhateverTheAnswerSays() throws Exception {
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "错误：出图失败：产物未能写入项目。", tool("fakeTimelineRender", "litigation_timeline_render"), true));
+
+        run("conv-2130-a", null, null,
+                call("litigation_timeline_render", "{\"projectId\":7,\"diagramName\":\"买卖合同纠纷事实经过时间轴\"}"),
+                AiMessage.from("<final>该图已完整存在，交付已完成并保存，无需重新生成。</final>"));
+
+        String streamed = String.join("", eventDataAll("text_delta"));
+        assertTrue(streamed.contains("这次没有生成新图") || streamed.contains("no new diagram was produced"), streamed);
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(messageService, org.mockito.Mockito.atLeastOnce())
+                .upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getAllValues().stream().anyMatch(c -> c.contains("这次没有生成新图")
+                || c.contains("no new diagram was produced")), saved.getAllValues().toString());
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：只认登记的产物——成功出图、同一份 items 的短路都算交付；失败后再成功不补说明")
+    void diagramNoticeFollowsTheRenderResultOnly() {
+        com.checkba.model.entity.ProjectFile svg = new com.checkba.model.entity.ProjectFile();
+        svg.setId(901L);
+        svg.setName("时间轴.svg");
+        svg.setProjectId(7L);
+        String delivered = com.checkba.service.ai.tools.GeneratedFileLocation.createdResults(List.of(svg), "[本图已交付]");
+
+        AgentOrchestrator.RunGuard none = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(none), "no render this turn: nothing to say");
+
+        AgentOrchestrator.RunGuard failed = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(failed, "litigation_render", "出图被拦下：标题过长");
+        assertNotNull(AgentOrchestrator.diagramNotDeliveredNotice(failed));
+
+        AgentOrchestrator.RunGuard retried = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(retried, "litigation_timeline_render", "错误：出图失败：产物未能写入项目。");
+        AgentOrchestrator.noteDiagramRender(retried, "litigation_timeline_render", delivered);
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(retried));
+
+        AgentOrchestrator.RunGuard repeat = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(repeat, "litigation_timeline_render",
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "[本图已交付]");
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(repeat));
+
+        AgentOrchestrator.RunGuard other = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(other, "write_file", "Error: x");
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(other));
+    }
+
     private ToolRegistry.RegisteredTool tool(String methodName, String toolName) throws Exception {
         java.lang.reflect.Method m = getClass().getDeclaredMethod(methodName);
         return new ToolRegistry.RegisteredTool(this, m,

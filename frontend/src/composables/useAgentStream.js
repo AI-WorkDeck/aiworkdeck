@@ -2798,7 +2798,8 @@ export function useAgentStream() {
                     const askUser = q.kind === ASK_USER_KIND
                     // 后端对 ask_user 的正文/选项做了协议标签中和（AskUserQuestion.toMarkup），这里还原
                     const clean = (t) => (askUser ? decodeProtocolTags(t || '') : (t || '')).trim()
-                    q.text = clean(q.text)
+                    // 选项之间的换行会拼进正文：两个选项就在问题和「不回 = …」之间留出一大段空白（dev-board#2130）
+                    q.text = clean(q.text).replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, '\n\n')
                     // 选项与说明按下标成对，过滤空选项时必须一起过滤
                     const pairs = q.options.map((o, i) => [clean(o), (q.descriptions || [])[i] || ''])
                         .filter(([o]) => o.length > 0)
