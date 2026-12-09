@@ -1235,7 +1235,7 @@ export default {
         }
         await this.reload()
         this.notifyChanged()
-        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedUsableHint'), icon: 'none' })
+        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : (this.installedInfo?.enabled ? 'market.genericInstalledToast' : 'market.installedUsableHint')), icon: 'none' })
         // 新版里有权限升高的工具：更新确认框只列了插件级权限，这里再逐个工具征得同意
         if (this.pendingToolChangeCount) {
           this.busy = false

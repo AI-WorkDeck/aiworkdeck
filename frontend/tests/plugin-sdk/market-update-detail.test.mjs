@@ -474,3 +474,11 @@ test('detail: an update that timed out but landed continues the normal update fl
   assert.equal(h.state.local.enabled, true)
   assert.equal(h.toasts.at(-1), 'market.updatedToast')
 })
+
+test('detail: an install that comes up enabled (bundled) says "Installed", not "enable it to use"', async () => {
+  const h = harness('detail', { local: null })
+  h.state.actualInstalled = { enabled: true }
+  await h.install()
+  assert.equal(h.error(), '')
+  assert.equal(h.toasts.at(-1), 'market.genericInstalledToast')
+})
