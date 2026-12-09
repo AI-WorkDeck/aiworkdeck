@@ -9,7 +9,7 @@
 (function () {
   'use strict'
   const $ = (id) => document.getElementById(id)
-  const F = { list: [], selected: null, detail: null, catalog: null, brief: {}, review: {}, busy: '', draft: {}, cal: null, projects: null, calErr: {} }
+  const F = { list: [], selected: null, detail: null, catalog: null, brief: {}, briefRun: {}, review: {}, busy: '', draft: {}, cal: null, projects: null, calErr: {} }
   // Unsaved work per matter (notes, memo, ticked documents, consent): the desk's 30-second refresh redraws the
   // detail, so every field writes here as it changes and is restored from here on render. Cleared once sent.
   const draftOf = (id) => (F.draft[id] = F.draft[id] || {})
@@ -112,19 +112,52 @@
   }
 
   // ---- 1. AI pre-call brief ----
+  // The request lives in F.briefRun (one per matter), not in the section: the desk's 30-second refresh redraws the
+  // detail while a paid brief is being prepared, so the redrawn section shows the progress, the result lands in
+  // whichever section is on screen when it arrives, and a second request is never sent while one is in flight.
   function briefSection(m) {
-    const c = m.consult, out = h('div', { class: 'ai-out' })
-    if (F.brief[m.id]) aiText(out, F.brief[m.id])
-    const btn = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', 'data-step': 'brief', on: { click: async () => {
-      btn.disabled = true; out.textContent = t('thinking')
-      try {
-        const docs = (await catalog()).map((x) => `${x.id}: ${D.E.pick(x.title)}`).join('\n')
-        F.brief[m.id] = await ai(`A founder booked a framing call before any drafting.\nTheir words: "${c.topic || c.note || ''}"\nFacts on file: ${JSON.stringify(m.facts || {})}\n\nWrite a pre-call brief: (1) the situation in two lines, (2) a 20-minute agenda, (3) the questions to ask, (4) the likely documents, chosen only from this catalogue:\n${docs}`, 'aifirm-framing-brief')
-        aiText(out, F.brief[m.id])
-        btn.textContent = t('briefAgain'); syncPrimary()
-      } catch (e) { out.textContent = ''; D.fail(e) } finally { btn.disabled = false }
-    } } }, t(F.brief[m.id] ? 'briefAgain' : 'brief'))
-    return section(t('briefTitle'), btn, out)
+    const c = m.consult, out = h('div', { class: 'ai-out', 'data-brief': m.id })
+    const btn = h('button', { type: 'button', class: 'awd-btn awd-btn-sm', 'data-step': 'brief', 'data-brief': m.id, on: { click: () => {
+      if (F.briefRun[m.id]) return
+      F.briefRun[m.id] = (async () => {
+        const docs = (await catalog()).map((x) => `[[${x.id}]]: ${D.E.pick(x.title)}`).join('\n')
+        return ai(`A founder booked a framing call before any drafting.\nTheir words: "${c.topic || c.note || ''}"\nFacts on file: ${JSON.stringify(m.facts || {})}\n\nWrite a pre-call brief: (1) the situation in two lines, (2) a 20-minute agenda, (3) the questions to ask, (4) the likely documents, chosen only from this catalogue and written exactly as their [[id]] marker:\n${docs}`, 'aifirm-framing-brief')
+      })()
+      paintBrief(m.id)
+      F.briefRun[m.id].then((text) => { F.brief[m.id] = text }, (e) => D.fail(e))
+        .finally(() => { delete F.briefRun[m.id]; paintBrief(m.id); syncPrimary() })
+    } } })
+    const sec = section(t('briefTitle'), btn, out)
+    paintBrief(m.id, sec)
+    return sec
+  }
+  // Paints the brief of matter `id` into the section on screen (or `root`, a section not yet attached).
+  function paintBrief(id, root) {
+    const box = root || $('fr-detail'), sel = (k) => box && [...box.querySelectorAll(k + '[data-brief]')].find((e) => e.dataset.brief === id)
+    const out = sel('div'), btn = sel('button')
+    if (!out || !btn) return
+    btn.disabled = !!F.briefRun[id]
+    btn.textContent = t(F.brief[id] ? 'briefAgain' : 'brief')
+    if (F.briefRun[id]) out.textContent = t('thinking')
+    else if (F.brief[id]) aiText(out, briefDocs(F.brief[id]))
+    else out.textContent = ''
+  }
+  // Catalogue ids in the brief read as document names (EN/ZH); an id the catalogue does not know is dropped, never shown.
+  function briefDocs(text) {
+    const byId = new Map((F.catalog || []).map((x) => [x.id, D.E.pick(x.title)]))
+    const ID = /`?\[\[\s*([^\]\n]+?)\s*\]\]`?|`([a-z0-9]+(?:[-_][a-z0-9]+)+)`|\b([a-z0-9]+(?:[-_][a-z0-9]+)+)\b/g
+    const name = (s, a, b, c) => { const id = a || b || c; return byId.has(id) ? byId.get(id) : (a || b) ? '' : s }
+    return text.split('\n').map((line) => {
+      const item = line.match(/^(\s*(?:[-*•]|\d+[.)])\s+)(.*)$/)
+      // A list item that is only an unknown id (optionally with a description) is dropped whole.
+      if (item) {
+        const head = item[2].match(/^(?:\*\*)?`?(?:\[\[\s*([^\]\n]+?)\s*\]\]|([a-z0-9]+(?:[-_][a-z0-9]+)+))`?(?:\*\*)?\s*(?:$|[:—–]|\s-\s|\()/)
+        if (head && !byId.has(head[1] || head[2]) && (head[1] || /-/.test(head[2]) && /^[a-z0-9-]+$/.test(head[2]) && (F.catalog || []).length)) return null
+      }
+      let s = line.replace(ID, name)
+      if (s !== line) s = s.replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.;:])/g, '$1')
+      return item && !s.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/[\s,.;:*`—–-]/g, '') ? null : s
+    }).filter((l) => l !== null).join('\n')
   }
 
   // ---- 2. Confirm a time when the client only proposed some (a booked slot arrives already scheduled) ----
