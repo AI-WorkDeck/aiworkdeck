@@ -155,6 +155,18 @@ test('a third-person lead-in before the delivery note is not shown as the reply 
   assert.equal(done.messages.at(-1).reply, 'The figure is complete and saved to the project.\n\n**Structure**: 12 events.')
 })
 
+test('a "confirmed and delivered, here is the final summary" lead-in is not shown as the reply (dev-board#2152, real DeepSeek)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', 'The figure is confirmed and delivered. Here is the final summary:\n\n**Figure:** Steel supply dispute chronology.')
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.messages.at(-1).reply, '**Figure:** Steel supply dispute chronology.')
+})
+
 test('narration between tool calls stays apart and the reply is the delivery note after the last tool (B5-2132)', async t => {
   const f = fixture(t)
   await f.start()

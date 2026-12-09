@@ -431,7 +431,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             if (fingerprint.equals(s.lastRenderFingerprint) && s.lastRenderNote != null) {
                 return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + s.lastRenderNote
                         + "\n\n[本次调用没有重新出图] 同一份 items 刚出过图，文件都在上面那个文件夹里。"
-                        + "直接把交付说明讲给用户即可。";
+                        + "直接把交付说明讲给用户即可。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             s.renderSeq++;
@@ -441,7 +441,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             if (!r.ok()) {
                 return "出图被拦下：\n" + (text.isBlank() ? errorOf(r) : text)
                         + "\n\n──给你（AI）──按指名的事项改 items.json（超容量就删字、忠实性不过就只删不改），"
-                        + "重新经 modelFilesJson 提交并再调一次本工具。";
+                        + "重新经 modelFilesJson 提交并再调一次本工具。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             JSONArray files = r.raw().getJSONArray("files");
@@ -495,7 +495,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             String note = buildDeliveryNote(text, folder.getName(), folder.getId(), registered);
             s.lastRenderFingerprint = fingerprint;
             s.lastRenderNote = note;
-            return GeneratedFileLocation.createdResults(deliveredFiles, note);
+            return GeneratedFileLocation.createdResults(deliveredFiles, note + ChartsUiLanguage.replyInUiLanguageNote());
         } catch (Exception e) {
             log.error("litigation_timeline_render failed", e);
             return "错误：出图失败：" + e.getMessage();

@@ -54,7 +54,8 @@ const PIPELINE_HINT = /[ \t]*[（(]?[ \t]*报编号即可[^\n]*/g
 // dev-board#2152: the delivery note opened with 'The render completed successfully and the user has confirmed
 // delivery as a summary. I'll deliver now.' Leading paragraphs that talk about the lawyer in the third person or
 // announce the delivery are dropped; the prompt asks for this too. Never drops the last paragraph.
-const META_LEAD = /\bthe user\b|\bI(?:'ll| will) (?:now )?deliver\b|\bdeliver(?:ing)? now\b|用户已|用[户戶]確認|我现在交付|现在交付|現在交付/i
+// Real DeepSeek run 48256927549 also opened with 'The figure is confirmed and delivered. Here is the final summary:'.
+const META_LEAD = /\bthe user\b|\bI(?:'ll| will) (?:now )?deliver\b|\bdeliver(?:ing)? now\b|\bconfirmed and delivered\b|\bhere is the (?:final )?summary\b|用户已|用[户戶]確認|我现在交付|现在交付|現在交付/i
 function dropMetaLead(reply) {
   const paras = reply.split(/\n\s*\n/)
   while (paras.length > 1 && META_LEAD.test(paras[0])) paras.shift()

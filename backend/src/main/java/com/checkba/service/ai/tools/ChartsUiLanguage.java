@@ -33,7 +33,8 @@ public final class ChartsUiLanguage {
         String lang = locale.englishName();
         // dev-board#2152: the delivery note said "奇川风 (Qichuan) mode"; the glossary below only reaches the questions.
         return "\n\nI use the app in " + lang + ": write every reply and every question to me in " + lang
-                + " (quotations from the case materials stay as written). Call the visual styles Qichuan Style, "
+                + " (quotations from the case materials stay as written), including every progress line; the Chinese "
+                + "examples above show the kind of sentence, not the language. Call the visual styles Qichuan Style, "
                 + "Guizang Style and Line Art, without the Chinese names, not even in brackets.";
     }
 
@@ -53,6 +54,27 @@ public final class ChartsUiLanguage {
                 + "让 AI 定 / 让我定 = Let AI decide, 都按默认 = use all defaults, "
                 // dev-board#2152: hints kept 'or report "全部" for all'
                 + "回「全部」/ 报「全部」 = reply \"all\". Show only these names, not the Chinese ones, "
-                + "and leave out round numbers such as 第三轮.";
+                + "and leave out round numbers such as 第三轮." + everythingInUiLanguage(lang);
+    }
+
+    /**
+     * dev-board#2152 (real cn DeepSeek, 2026-12-09): with the note above only about the questions, the model wrote its
+     * own progress lines, the trim confirmation and even the whole delivery note in Chinese right after a Chinese tool
+     * result. This sentence covers everything it writes; {@link #replyInUiLanguageNote()} carries it on the render results.
+     */
+    private static String everythingInUiLanguage(String lang) {
+        return " Everything else you write to the user (progress lines, confirmations, the delivery note) is in " + lang
+                + " too: the tool output is Chinese, the conversation is not. Open the delivery note with the figure "
+                + "itself, not with what was saved, rendered or confirmed.";
+    }
+
+    /** Render results (both routes) in a non-Chinese UI: the reply language and style names; empty in Chinese UIs. */
+    public static String replyInUiLanguageNote() {
+        AppLocale locale = LangText.locale();
+        if (locale.isChinese()) return "";
+        String lang = locale.englishName();
+        return "\n\n────────── For you (AI) only, do not send this part to the user ──────────\n"
+                + "The user's interface language is " + lang + ". Call the styles Qichuan Style, Guizang Style and "
+                + "Line Art, and write \"all\" for 全部." + everythingInUiLanguage(lang);
     }
 }

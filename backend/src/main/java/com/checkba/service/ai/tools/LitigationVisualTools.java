@@ -346,7 +346,7 @@ public class LitigationVisualTools implements AgentToolComponent {
                 return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + st.lastRenderNote
                         + "\n\n[本次调用没有重新出图] 这张图刚刚已经用同一份语义地图出过了，"
                         + "文件都在上面那个文件夹里。不要再调用 litigation_render；"
-                        + "直接把交付说明讲给用户即可。";
+                        + "直接把交付说明讲给用户即可。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             String safeName = sanitize(diagramName, "诉讼图");
@@ -430,7 +430,7 @@ public class LitigationVisualTools implements AgentToolComponent {
                 st.pendingCheckpointQuestions = null;
                 st.checkpointCalls = 0;
             }
-            return GeneratedFileLocation.createdResults(deliveredFiles, note);
+            return GeneratedFileLocation.createdResults(deliveredFiles, note + ChartsUiLanguage.replyInUiLanguageNote());
 
         } catch (IllegalArgumentException e) {
             return "语义地图不是合法 JSON：" + e.getMessage();
