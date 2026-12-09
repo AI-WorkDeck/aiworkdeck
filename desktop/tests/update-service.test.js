@@ -726,3 +726,27 @@ test('最后一个地址不受最低速率约束：慢线路也能下完', async
   assert.equal(state.phase, 'ready', state.error)
   assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
 })
+
+test('慢镜像被丢弃后，后面的地址连不上：回到慢镜像不设下限下完（大陆用户 GitHub 不通）', async (t) => {
+  fastRateRule(t)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'full-slow-back-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const asset = Buffer.from('slow mirror is still better than none')
+  const refused = await new Promise(resolve => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(`http://127.0.0.1:${port}/github.dmg`)) }) })
+  const routes = {}
+  const { origin, hits } = await slowFallbackServer(t, routes)
+  Object.assign(routes, signedManifestRoutes({ schema: 1, latestMajor: '0.12', channels: {
+    '0.12': { latest: '0.12.2', installers: { 'darwin-arm64': { version: '0.12.2', size: asset.length,
+      sha256: crypto.createHash('sha256').update(asset).digest('hex'), urls: [origin + '/slower.dmg', origin + '/mirror.dmg', refused] } } }
+  } }, { '/slower.dmg': dripRoute(asset, 400), '/mirror.dmg': dripRoute(asset, 100) }))
+  testEnv(t, origin, pubPem)
+  const prepared = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0', platform: 'darwin', arch: 'arm64' }, {
+    prepareInstaller: async (file, version) => { prepared.push({ bytes: fs.readFileSync(file), version }) }
+  })
+  const state = await svc.check()
+  assert.equal(state.phase, 'ready', state.error)
+  assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
+  // both mirrors were dropped by the floor; the faster one is retried first and completes
+  assert.deepEqual(hits.filter(h => h.endsWith('.dmg')), ['/slower.dmg', '/mirror.dmg', '/mirror.dmg'])
+})

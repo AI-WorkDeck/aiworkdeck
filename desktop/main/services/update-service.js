@@ -82,8 +82,11 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
     // 任何失败路径都得先关掉已经开出去的写入流：fetchFirst 失败后会用同一个
     // toFile 换下个镜像重试，不关就是每次回退、每个检查周期漏一个 fd。
     let out = null
+    let slowRate = null
     const fail = (e) => {
       if (out) out.destroy()
+      // Dropped by the rate floor: fetchFirst may come back to this source without one.
+      if (slowRate !== null) Object.assign(e, { tooSlow: true, rate: slowRate })
       reject(e)
     }
     const req = mod.get(u, { timeout: timeoutMs }, (res) => {
@@ -103,8 +106,12 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
       if (out) out.on('error', (e) => { req.destroy(e); fail(e) })
       if (minBytesPerSec > 0 && rateWindowMs > 0) {
         let windowStart = 0
+        const started = Date.now()
         const rate = setInterval(() => {
-          if (total - windowStart < minBytesPerSec * rateWindowMs / 1000) req.destroy(new Error(`too slow (< ${minBytesPerSec} B/s): ${url}`))
+          if (total - windowStart < minBytesPerSec * rateWindowMs / 1000) {
+            slowRate = total * 1000 / Math.max(1, Date.now() - started)
+            req.destroy(new Error(`too slow (< ${minBytesPerSec} B/s): ${url}`))
+          }
           windowStart = total
         }, rateWindowMs)
         res.on('close', () => clearInterval(rate))
@@ -133,12 +140,24 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
   })
 }
 
-// 按 urls 顺序尝试（镜像优先、GitHub 兜底）
+// 按 urls 顺序尝试（镜像优先、GitHub 兜底）。A source dropped for being too slow is not lost: if every
+// later source fails too (GitHub is often unreachable from mainland China), the dropped ones are retried
+// with no floor, fastest measured first, so a slow mirror still beats no update.
 async function fetchFirst(urls, opts) {
   let lastErr = null
+  const dropped = []
   for (const [i, url] of urls.entries()) {
     try {
       const r = await fetchUrl(url, i < urls.length - 1 ? { ...FALLBACK_RATE, ...opts } : opts)
+      return { ...r, url }
+    } catch (e) {
+      lastErr = e
+      if (e && e.tooSlow) dropped.push({ url, rate: e.rate })
+    }
+  }
+  for (const { url } of dropped.sort((a, b) => b.rate - a.rate)) {
+    try {
+      const r = await fetchUrl(url, opts)
       return { ...r, url }
     } catch (e) {
       lastErr = e
