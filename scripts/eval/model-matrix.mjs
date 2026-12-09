@@ -401,7 +401,7 @@ class Instance {
       await sleep(2000)
       if (i === 149) throw new Error(`后端 ${this.label} 300 秒内未就绪`)
     }
-    const user = 'matrix_' + Math.random().toString(36).slice(2, 8), password = 'Matrix-Pass-12345'
+    const user = 'matrix_' + crypto.randomBytes(4).toString('hex'), password = 'Matrix-Pass-12345'
     let r = await this.http('POST', '/api/auth/register', { username: user, password, displayName: user })
     if (r?.code !== 0) throw new Error(`注册测试用户失败（${this.label}）：${JSON.stringify(r).slice(0, 200)}`)
     this.sid = r.data.sessionId
