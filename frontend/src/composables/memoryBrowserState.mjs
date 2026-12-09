@@ -72,9 +72,21 @@ export function joinManagedBlock(text, split) {
   return (value.endsWith('\n') || !value ? value : value + '\n') + '\n' + split.block
 }
 
-// Unavailable team/firm memory reports a machine code from the account service; other
-// reasons are already localized server text.
-const REASON_KEYS = { no_team: 'team.memoryNoTeam', no_firm: 'team.memoryNoFirm' }
+// Unavailable tabs report a machine code; text that isn't a code (e.g. from the shared memory
+// service) is shown as given. Every code the backend's MemoryDocumentService / RemoteMemoryOrganizationGateway puts on an unavailable tab
+// (tests/ai-alignment/memory-reason-codes.test.mjs keeps the two sides in step; dev-board#2139).
+export const REASON_KEYS = {
+  no_team: 'team.memoryNoTeam',
+  no_firm: 'team.memoryNoFirm',
+  no_project: 'team.memoryReasonNoProject',
+  project_forbidden: 'team.memoryReasonProjectForbidden',
+  team_unavailable: 'team.memoryReasonTemporarilyUnavailable',
+  firm_unavailable: 'team.memoryReasonTemporarilyUnavailable',
+  shared_unavailable: 'team.memoryReasonTemporarilyUnavailable',
+  not_connected: 'team.memoryReasonNotConnected',
+  shared_unconfigured: 'team.memoryReasonSharedUnconfigured',
+  not_bound: 'team.memoryReasonNotBound',
+}
 export function memoryReasonText(t, reason, fallbackKey) {
   if (!reason) return t(fallbackKey)
   if (REASON_KEYS[reason]) return t(REASON_KEYS[reason])

@@ -212,4 +212,10 @@ export default {
   "weekHoursShort": "{hours} h",
   "memoryNoTeam": "チーム未所属",
   "memoryNoFirm": "チームが法律事務所に未所属",
+  "memoryReasonNoProject": "先にプロジェクトを開いてください",
+  "memoryReasonProjectForbidden": "このプロジェクトへのアクセス権がありません",
+  "memoryReasonTemporarilyUnavailable": "一時的に利用できません",
+  "memoryReasonNotConnected": "AI WorkDeck アカウントにサインインしていません",
+  "memoryReasonSharedUnconfigured": "このサーバーでは設定されていません",
+  "memoryReasonNotBound": "AI WorkDeck アカウントに紐付けられていません",
 }

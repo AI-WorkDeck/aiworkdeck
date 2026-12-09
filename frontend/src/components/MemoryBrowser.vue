@@ -206,8 +206,10 @@ export default {
     // label），跟随界面语言切换；project 空间的 label 是真实项目名，原样展示。
     spaceLabel(space) {
       if (!space) return ''
-      // 项目空间没有项目名时服务端写的是「项目记忆」，同样按界面语言显示
-      return space.scope === 'project' ? (displayServerLabel(this.$t.bind(this), space.label) || this.scopeLabel(space.scope)) : this.scopeLabel(space.scope)
+      // 项目空间没有项目名时服务端写的是「项目记忆」，同样按界面语言显示；
+      // 不可用的项目页签（没开项目 / 无权访问）没有真实项目名，一律用页签词汇（dev-board#2139）
+      if (space.scope !== 'project' || space.available === false) return this.scopeLabel(space.scope)
+      return displayServerLabel(this.$t.bind(this), space.label) || this.scopeLabel(space.scope)
     },
     formatUpdated(value) {
       if (!value) return this.$t('chat.memoryUnknownTime')

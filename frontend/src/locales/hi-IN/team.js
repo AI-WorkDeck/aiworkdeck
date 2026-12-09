@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} घं",
   "memoryNoTeam": "अभी कोई टीम नहीं",
   "memoryNoFirm": "टीम किसी फ़र्म में नहीं है",
+  "memoryReasonNoProject": "पहले कोई प्रोजेक्ट खोलें",
+  "memoryReasonProjectForbidden": "इस प्रोजेक्ट तक पहुँच नहीं है",
+  "memoryReasonTemporarilyUnavailable": "अस्थायी रूप से उपलब्ध नहीं",
+  "memoryReasonNotConnected": "AI WorkDeck खाते में साइन इन नहीं है",
+  "memoryReasonSharedUnconfigured": "इस सर्वर पर सेट अप नहीं है",
+  "memoryReasonNotBound": "AI WorkDeck खाते से लिंक नहीं है",
 }
