@@ -287,7 +287,21 @@ class LargeFileSharingDesktopTest {
     @Test
     @SuppressWarnings("unchecked")
     void whenTheKeptLocalRecordingArrivesTheColleaguesPullWritesItAndNothingIsRecordedAsDeleted(@TempDir Path machines) throws Exception {
-        long remote = 12204L;
+        keptLocalRecordingArrives(machines, 12204L, false);
+    }
+
+    /**
+     * Review of dev-board#2147 (lane B): the index is locked (an external git) when the recording arrives. The file is
+     * written but its stat cannot be refreshed, so the placeholder record stays; the next pull finds the file already
+     * there and must still refresh it, or the spurious 「修改」 sticks for good.
+     */
+    @Test
+    void anArrivalWhoseIndexRefreshFailedIsHealedByTheNextPull(@TempDir Path machines) throws Exception {
+        keptLocalRecordingArrives(machines, 12205L, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void keptLocalRecordingArrives(Path machines, long remote, boolean indexLockedOnce) throws Exception {
         String token = token(remote);
         String url = "http://localhost:" + port + "/git/" + remote + ".git";
 
@@ -342,6 +356,14 @@ class LargeFileSharingDesktopTest {
 
         // The sharer turns backup on and submits; the colleague pulls (no new version, only the object).
         sync(sender, mock(ProjectObjectPlanService.class), true).upload(1, url, "u", token);
+        if (indexLockedOnce) {
+            Path lock = colleague.gitDir(2).resolve("index.lock");
+            Files.writeString(lock, "");
+            try { sync(colleague, table).download(2, url, "u", token, "refs/heads/master"); }
+            finally { Files.delete(lock); }
+            assertTrue(Files.exists(recording), "the file is written even though the index was locked");
+            assertTrue(table.isDeclaredLocalOnly(2L, big), "the record stays until the index is refreshed");
+        }
         sync(colleague, table).download(2, url, "u", token, "refs/heads/master");
         assertArrayEquals(Files.readAllBytes(sender.workTree(1).resolve("庭审录像.mp4")), Files.readAllBytes(recording),
                 "the recording is written into the case folder");

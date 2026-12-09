@@ -1649,17 +1649,17 @@ public class ProjectRepoService {
         try (Repository repo = open(projectId)) {
             if (repo.resolve("HEAD^{commit}") == null || !MAIN_BRANCH.equals(repo.getBranch())) return false;
             boolean all = true;
-            List<String> written = new ArrayList<>();
+            // Every path that holds the object, not only the ones written now: if a refresh failed (index.lock held),
+            // the record stays and the retry finds the file already there; it still needs its stat refreshed.
+            List<String> verified = new ArrayList<>();
             for (var e : pointerPathsAt(repo, "HEAD").entrySet()) {
                 if (!e.getValue().contains(object)) continue;
                 Path target = workTree(projectId).resolve(e.getKey());
-                if (!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    copyBlobAtCommit(projectId, "HEAD", e.getKey(), target);
-                    if (writtenAs(target, object)) written.add(e.getKey());
-                }
+                if (!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) copyBlobAtCommit(projectId, "HEAD", e.getKey(), target);
                 all &= Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+                if (writtenAs(target, object)) verified.add(e.getKey());
             }
-            refreshIndexStat(repo, written);
+            refreshIndexStat(repo, verified);
             return all;
         } catch (IOException | RuntimeException e) {
             log.warn("物化后到的版本对象失败（下一次落库会补上）: project={}", projectId, e);
