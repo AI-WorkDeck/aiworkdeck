@@ -123,6 +123,7 @@ export default {
     askLawyer: "Ρωτήστε τον δικηγόρο μου",
     askedLawyer: "Προωθήθηκε στον δικηγόρο σας",
     lawyerLabel: "Δικηγόρος · {name}",
+    lawyerOnly: "Δικηγόρος",
     aiLabel: "{name} (ΤΝ)",
     you: "Εσείς",
     failed: "Η ερώτηση δεν απαντήθηκε· ρωτήστε ξανά",

@@ -133,7 +133,7 @@ class ClientAgentServiceTest {
         service.resolve(projectId, colleague, ((Number) todo.get(0).get("id")).longValue(), "可以，我们周三面谈。");
         rows = messages(client);
         assertEquals("LAWYER", rows.get(2).get("role"));
-        assertEquals("合成同事", rows.get(2).get("authorName"));
+        assertEquals("合成律师", rows.get(2).get("authorName"), "signed with the assistant's lawyer name (dev-board#2142)");
         assertEquals("可以，我们周三面谈。", rows.get(2).get("text"));
         assertEquals("DONE", service.escalations(projectId, lawyer).get(0).get("status"));
         assertEquals(0, service.mine(colleague).size());
@@ -242,6 +242,44 @@ class ClientAgentServiceTest {
         Map<String, Object> v = service.publish(projectId, lawyer, publishBody("a"));
         assertEquals(2, v.get("version"));
         assertEquals(1, v.get("docCount"));
+    }
+
+    @Autowired com.checkba.repository.ClientAgentMessageRepository messageRows;
+
+    @Test
+    void aClientNeverSeesTheLawyersPhoneOrEmailInAReply() {
+        // dev-board#2142: no lawyer name on the assistant + a website-bridged lawyer whose display name is a masked phone.
+        Long bridged = user("138****8000", "USER");
+        addMember(projectId, bridged, "PARTICIPANT");
+        Map<String, Object> body = Map.of("definition", Map.of("name", "合成问答助手", "greeting", "你好", "folders", List.of("客户须知")),
+                "docs", List.of(Map.of("path", "客户须知/n0.md", "content", "a")));
+        service.publish(projectId, lawyer, body);
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        assertEquals("", service.portal(client).get("lawyerSignature"));
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.OUT_OF_SCOPE, ""));
+        service.ask(client, "问题一", null);
+        service.ask(client, "问题二", null);
+        List<Map<String, Object>> todo = service.escalations(projectId, lawyer);
+
+        service.resolve(projectId, bridged, ((Number) todo.get(1).get("id")).longValue(), "回复一");
+        assertEquals("", messages(client).get(4).get("authorName"), "masked phone is not a name: neutral signature");
+        service.resolve(projectId, colleague, ((Number) todo.get(0).get("id")).longValue(), "回复二");
+        assertEquals("合成同事", messages(client).get(5).get("authorName"), "a real display name is fine");
+
+        // Rows stored before the fix carry the phone: blanked when read.
+        var old = messageRows.findAll().stream().filter(m -> "回复二".equals(m.getText())).findFirst().orElseThrow();
+        old.setAuthorName("138****8000"); messageRows.saveAndFlush(old);
+        assertEquals("", messages(client).get(5).get("authorName"));
+        assertTrue(messages(client).stream().noneMatch(m -> String.valueOf(m.get("authorName")).contains("8000")));
+    }
+
+    @Test
+    void contactDetailsAreNotNames() {
+        for (String v : List.of("138****8000", "13800138000", "+86 138 0013 8000", "lawyer@example.com", "***-***-1234"))
+            assertTrue(com.checkba.service.ContactDetails.looksLike(v), v);
+        for (String v : List.of("", "陆律师", "QA 律师", "Jane Doe", "Room 101", "Lawyer 2"))
+            assertFalse(com.checkba.service.ContactDetails.looksLike(v), v);
     }
 
     Long user(String name, String role) {

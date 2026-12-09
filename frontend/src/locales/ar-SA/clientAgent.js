@@ -123,6 +123,7 @@ export default {
     askLawyer: "اسأل محاميّ",
     askedLawyer: "أُحيل إلى محاميك",
     lawyerLabel: "المحامي · {name}",
+    lawyerOnly: "المحامي",
     aiLabel: "{name} (ذكاء اصطناعي)",
     you: "أنت",
     failed: "لم تتم الإجابة عن هذا السؤال؛ يُرجى طرحه مرة أخرى",

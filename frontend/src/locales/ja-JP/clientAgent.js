@@ -123,6 +123,7 @@ export default {
     askLawyer: "弁護士に依頼",
     askedLawyer: "弁護士に転送しました",
     lawyerLabel: "弁護士 · {name}",
+    lawyerOnly: "弁護士",
     aiLabel: "{name}（AI）",
     you: "あなた",
     failed: "この質問には回答できませんでした。もう一度質問してください",

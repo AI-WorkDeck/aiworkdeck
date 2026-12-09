@@ -80,6 +80,27 @@ class ImClientPortalTest {
     }
 
     @Test
+    void aClientNeverSeesALawyersPhoneAsTheSenderName() {
+        // dev-board#2142: a website-bridged lawyer's display name is the masked phone.
+        Long bridged = user("138****8000", "USER");
+        addMember(projectId, bridged, "PARTICIPANT");
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        String group = id(call(client, "projectGroup", Map.of("projectId", projectId)));
+        call(bridged, "projectGroup", Map.of("projectId", projectId));
+        call(colleague, "projectGroup", Map.of("projectId", projectId));
+        send(bridged, group, "b1", "律师消息");
+        send(colleague, group, "b2", "同事消息");
+        send(client, group, "b3", "客户消息");
+        Map<String, String> seen = new java.util.HashMap<>();
+        for (Map<String, Object> m : messages(client, group)) seen.put(String.valueOf(m.get("text")), String.valueOf(m.get("senderName")));
+        assertEquals("律师", seen.get("律师消息"));
+        assertEquals("合成同事", seen.get("同事消息"));
+        assertEquals("合成客户", seen.get("客户消息"));
+        // The lawyer's own side is unchanged.
+        assertTrue(messages(colleague, group).stream().anyMatch(m -> "138****8000".equals(m.get("senderName"))));
+    }
+
+    @Test
     void codeClientReachesOnlyItsOwnProjectGroup() {
         Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
         String group = id(call(client, "projectGroup", Map.of("projectId", projectId)));

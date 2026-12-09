@@ -123,6 +123,7 @@ export default {
     askLawyer: "Perguntar ao meu advogado",
     askedLawyer: "Encaminhada ao seu advogado",
     lawyerLabel: "Advogado · {name}",
+    lawyerOnly: "Advogado",
     aiLabel: "{name} (IA)",
     you: "Você",
     failed: "Esta pergunta não foi respondida; pergunte novamente",

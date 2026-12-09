@@ -123,6 +123,7 @@ export default {
     askLawyer: "Mijn advocaat vragen",
     askedLawyer: "Doorgestuurd naar uw advocaat",
     lawyerLabel: "Advocaat · {name}",
+    lawyerOnly: "Advocaat",
     aiLabel: "{name} (AI)",
     you: "U",
     failed: "Deze vraag is niet beantwoord; stel haar opnieuw",
