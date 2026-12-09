@@ -46,7 +46,10 @@ async function minimalXlsx(a1) {
 }
 
 preflight()
-const server = await startServer()
+// Serve the worker from source, not dist/zetaoffice: a dist built before the last worker change
+// tests old code (a stale dist failed the New Slide undo check, 3 vs 2, though master was fine).
+const workerSource = path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
+const server = await startServer({ patchServed: (url, bytes) => url.endsWith('/office_thread.js') ? fs.readFileSync(workerSource) : bytes })
 const browser = await launchBrowser(await loadPuppeteer())
 let passed = 0, failed = 0
 function check(label, cond, detail) {
