@@ -271,6 +271,10 @@ export default {
   // 组件管理
   componentsSubtitle: '本地 AI 组件按需下载：一次下好运行时与模型，之后离线可用，数据不出本机',
   loadingDots: '加载中...',
+  pluginPacksTitle: "随插件安装",
+  pluginPacksDescription: "插件自带的运行引擎，按需自动下载。插件功能出错时，可在这里查看状态并重试。",
+  pluginPackDownloading: "正在下载 {percent}%",
+  pluginPackFailed: "下载失败",
   compServiceRunning: '服务运行中',
   compReady: '已就绪',
   compDownloading: '下载中',
