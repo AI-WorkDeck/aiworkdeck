@@ -48,7 +48,8 @@ try {
     assert.ok(!/<a:t>[•\-]\s*<\/a:t>/.test(p) && !/<a:t>[•\-] /.test(p), `${text}: no typed bullet glyph`)
     assert.ok(!p.includes('<a:buNone/>'), `${text}: bullets are not switched off: ${p.slice(0, 300)}`)
     assert.ok(/<a:buChar /.test(p), `${text}: real bullet character: ${p.slice(0, 300)}`)
-    assert.ok(!/<a:buSzPct val="(\d{1,4}|[1-8]\d{4})"/.test(p), `${text}: bullet is not shrunk: ${p.slice(0, 300)}`)
+    // dev-board#2151: the slide_add_page body is the layout's own placeholder, so its bullet size comes from the theme.
+    if (!points.includes(text)) assert.ok(!/<a:buSzPct val="(\d{1,4}|[1-8]\d{4})"/.test(p), `${text}: bullet is not shrunk: ${p.slice(0, 300)}`)
     const indent = Number((p.match(/<a:pPr[^>]*\bindent="(-?\d+)"/) || [])[1] || 0)
     assert.ok(indent < 0, `${text}: hanging indent: ${p.slice(0, 300)}`)
   }

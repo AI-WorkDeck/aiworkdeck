@@ -80,6 +80,7 @@
     "test:lowa-new-document-templates": "node tests/lowa-e2e/new-document-templates.mjs",
     "test:lowa-ppt-move-hidden-chrome": "node tests/lowa-e2e/ppt-move-hidden-chrome.mjs",
     "test:lowa-insert-undo": "node tests/lowa-e2e/insert-undo.mjs",
+    "test:lowa-ppt-ai-slide-body": "node tests/lowa-e2e/ppt-ai-slide-body.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
     "test:lowa-reply": "node tests/lowa-e2e/reply-insertion.mjs",
