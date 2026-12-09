@@ -94,6 +94,26 @@ test('message-center targets open the builder of that case and the tab survives 
   assert.match(source('pages/project-overview/messageCenterTab.js'), /target\.kind === 'client-agent'/)
 })
 
+test('intl site hides the builder entry until case.workdeck.ai exists (#1991)', async () => {
+  const { clientAgentBuilderAvailable, clientAgentTabMethods } = await import('../../src/pages/project-overview/clientAgentTab.js')
+  assert.equal(clientAgentBuilderAvailable('intl'), false)
+  assert.equal(clientAgentBuilderAvailable('cn'), true)
+  assert.equal(clientAgentBuilderAvailable(''), true)
+  const host = (site) => ({ hasNamedProject: true, licenseSite: site, leftFiles: [], rightFiles: [], splitMode: false, focusedPane: 'left', $t: k => k, $nextTick() {}, triggerWorkbenchResize() {} })
+  const intl = host('intl')
+  clientAgentTabMethods.openClientAgentTab.call(intl)
+  assert.equal(intl.leftFiles.length, 0)
+  const cn = host('cn')
+  clientAgentTabMethods.openClientAgentTab.call(cn)
+  assert.equal(cn.leftFiles[0].tabType, 'client-agent')
+  const overview = source('pages/project-overview/project-overview.vue')
+  assert.match(overview, /v-if="hasNamedProject && !isClientView && clientAgentAvailable"[^>]*@click\.stop="openClientAgentTab"/)
+  assert.match(overview, /this\.licenseSite = \(status && status\.site\) \|\| ''/)
+  // The template flag must be a real computed on the workbench (an undefined name hides the entry on every site).
+  assert.match(overview, /computed: \{\n    clientAgentAvailable\(\) \{\n      return clientAgentBuilderAvailable\(this\.licenseSite\)/)
+  assert.match(overview, /import \{ clientAgentTabMethods, clientAgentBuilderAvailable \} from '\.\/clientAgentTab\.js'/)
+})
+
 test('no AI access on the case library: the publisher reconnects from the notice, not by signing in again (dev-board#2001)', async () => {
   let ready = false
   const project = async () => ({ linked: true, remote: { exists: true, status: 'ACTIVE', publishedByMe: true, billingReady: ready } })
