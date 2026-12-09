@@ -249,4 +249,10 @@ export default {
   // Settings › Memory: why team/firm memory is unavailable (reason codes no_team / no_firm)
   memoryNoTeam: '尚未加入团队',
   memoryNoFirm: '团队尚未加入律所',
+  memoryReasonNoProject: '打开项目后可用',
+  memoryReasonProjectForbidden: '无权访问该项目',
+  memoryReasonTemporarilyUnavailable: '暂时不可用',
+  memoryReasonNotConnected: '尚未连接 AI WorkDeck 账户',
+  memoryReasonSharedUnconfigured: '当前服务器未配置',
+  memoryReasonNotBound: '未关联 AI WorkDeck 账户',
 }

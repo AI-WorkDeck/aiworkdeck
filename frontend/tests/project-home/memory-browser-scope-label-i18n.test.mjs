@@ -81,3 +81,13 @@ test('en-US 下不可用的团队/律所记忆显示人话原因，不显示 no_
   assert.equal(vm.reasonText('no_firm', 'chat.memoryUnavailable'), 'Team is not in a firm')
   assert.equal(vm.reasonText('', 'chat.memoryUnavailable'), enChat.memoryUnavailable)
 })
+
+// dev-board#2139: with no project open (or no access) the backend's fallback label is not a matter
+// name, so the tab uses the scope word in the UI language, never "Project Memory".
+test('unavailable project tab uses the scope word, not the server label', () => {
+  const options = loadOptions()
+  const ctx = { $t: translate }
+  ctx.scopeLabel = options.methods.scopeLabel.bind(ctx)
+  const label = options.methods.spaceLabel.call(ctx, { scope: 'project', label: 'Project Memory', available: false, reason: 'no_project' })
+  assert.equal(label, enChat.memoryScopeProject)
+})

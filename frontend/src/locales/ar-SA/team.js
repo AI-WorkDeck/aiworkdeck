@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} س",
   "memoryNoTeam": "لم تنضم إلى فريق بعد",
   "memoryNoFirm": "لم ينضم فريقك إلى مكتب بعد",
+  "memoryReasonNoProject": "افتح مشروعًا أولًا",
+  "memoryReasonProjectForbidden": "لا تملك صلاحية الوصول إلى هذا المشروع",
+  "memoryReasonTemporarilyUnavailable": "غير متوفر مؤقتًا",
+  "memoryReasonNotConnected": "لم يتم تسجيل الدخول إلى حساب AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "غير مُعدّ على هذا الخادم",
+  "memoryReasonNotBound": "غير مرتبط بحساب AI WorkDeck",
 }

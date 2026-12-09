@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} u",
   "memoryNoTeam": "Nog geen team",
   "memoryNoFirm": "Team hoort niet bij een kantoor",
+  "memoryReasonNoProject": "Open eerst een project",
+  "memoryReasonProjectForbidden": "Geen toegang tot dit project",
+  "memoryReasonTemporarilyUnavailable": "Tijdelijk niet beschikbaar",
+  "memoryReasonNotConnected": "Niet aangemeld bij een AI WorkDeck-account",
+  "memoryReasonSharedUnconfigured": "Niet ingesteld op deze server",
+  "memoryReasonNotBound": "Niet gekoppeld aan een AI WorkDeck-account",
 }

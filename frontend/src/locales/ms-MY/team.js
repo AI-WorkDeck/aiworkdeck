@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} j",
   "memoryNoTeam": "Belum menyertai pasukan",
   "memoryNoFirm": "Pasukan belum menyertai firma",
+  "memoryReasonNoProject": "Buka projek dahulu",
+  "memoryReasonProjectForbidden": "Tiada akses kepada projek ini",
+  "memoryReasonTemporarilyUnavailable": "Tidak tersedia buat sementara",
+  "memoryReasonNotConnected": "Tidak log masuk ke akaun AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Tidak disediakan pada pelayan ini",
+  "memoryReasonNotBound": "Tidak dipautkan ke akaun AI WorkDeck",
 }

@@ -80,8 +80,9 @@ public class MemoryDocumentService {
         requireUser(userId);
         List<MemorySpaceView> result = required(transactions.execute(status -> listLocalSpaces(userId, projectId)));
         List<MemorySpaceView> org = organizations.listSpaces(userId);
-        result.add(findOrg(org, "team", LangText.of("团队记忆", "Team Memory"), LangText.of("团队记忆暂不可用", "Team memory is temporarily unavailable")));
-        result.add(findOrg(org, "firm", LangText.of("律所记忆", "Law Firm Memory"), LangText.of("律所记忆暂不可用", "Law firm memory is temporarily unavailable")));
+        // Reasons on unavailable tabs are codes; the workbench words them in the UI language (dev-board#2139).
+        result.add(findOrg(org, "team", LangText.of("团队记忆", "Team Memory"), "team_unavailable"));
+        result.add(findOrg(org, "firm", LangText.of("律所记忆", "Law Firm Memory"), "firm_unavailable"));
         return result;
     }
 
@@ -91,7 +92,7 @@ public class MemoryDocumentService {
         result.add(view(user, true, true, true, null));
 
         if (projectId == null) {
-            result.add(MemorySpaceView.unavailable("project", LangText.of("项目记忆", "Project Memory"), LangText.of("请选择项目", "Please select a project")));
+            result.add(MemorySpaceView.unavailable("project", projectMemoryLabel(), "no_project"));
         } else {
             if (!projectMembers.hasReadPermission(projectId, userId)) {
                 throw denied(LangText.of("无权访问该项目的记忆", "No permission to access this project's memory"));
@@ -99,7 +100,7 @@ public class MemoryDocumentService {
             // Project memory may contain extracts from private staff files. Keep personal
             // memory available without disclosing the project's space id or real label.
             if (projectMembers.isClient(projectId, userId)) {
-                result.add(MemorySpaceView.unavailable("project", LangText.of("项目记忆", "Project Memory"), LangText.of("无权访问该项目的记忆", "No permission to access this project's memory")));
+                result.add(MemorySpaceView.unavailable("project", projectMemoryLabel(), "project_forbidden"));
                 return result;
             }
             Project project = projects.findById(projectId)

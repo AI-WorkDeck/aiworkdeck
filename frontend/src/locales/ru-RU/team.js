@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} ч",
   "memoryNoTeam": "Вы ещё не в команде",
   "memoryNoFirm": "Команда не входит в фирму",
+  "memoryReasonNoProject": "Сначала откройте проект",
+  "memoryReasonProjectForbidden": "Нет доступа к этому проекту",
+  "memoryReasonTemporarilyUnavailable": "Временно недоступно",
+  "memoryReasonNotConnected": "Нет входа в аккаунт AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Не настроено на этом сервере",
+  "memoryReasonNotBound": "Не привязано к аккаунту AI WorkDeck",
 }

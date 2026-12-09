@@ -211,4 +211,10 @@ export default {
   "weekHoursShort": "{hours} sa",
   "memoryNoTeam": "Henüz ekip yok",
   "memoryNoFirm": "Ekip bir büroya bağlı değil",
+  "memoryReasonNoProject": "Önce bir proje açın",
+  "memoryReasonProjectForbidden": "Bu projeye erişiminiz yok",
+  "memoryReasonTemporarilyUnavailable": "Geçici olarak kullanılamıyor",
+  "memoryReasonNotConnected": "AI WorkDeck hesabına giriş yapılmadı",
+  "memoryReasonSharedUnconfigured": "Bu sunucuda ayarlanmamış",
+  "memoryReasonNotBound": "AI WorkDeck hesabına bağlı değil",
 }
