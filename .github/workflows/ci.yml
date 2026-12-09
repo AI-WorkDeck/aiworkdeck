@@ -300,6 +300,9 @@ jobs:
       - name: Inline paragraph reads after an AI final-text read on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-agent-read-inline
+      - name: Format Painter in Word and Excel on the real engine (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-format-painter
 
   frontend:
     name: Frontend (build:h5)
