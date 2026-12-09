@@ -3,6 +3,7 @@
 package com.checkba.service.ai;
 
 import com.checkba.model.ai.AgentMode;
+import com.checkba.service.AppLanguageScope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -94,6 +95,62 @@ class ClaimedToolNudgeTest {
         assertTrue(notice.contains("没有执行") || notice.contains("no change"), notice);
         g.noteToolResult("sheet_freeze_panes", true);
         assertNull(AgentOrchestrator.falseClaimNotice(g, claim, TOOLS), "纠正后真的执行了");
+    }
+
+    // dev-board#2136 实录（conv-a7906a7a，B4删段.docx，界面 zh-CN、全局语言为繁体）：用户不让用工具、只读作答，
+    // 回答如实描述「第二条已被删除」并说明「未执行任何编辑操作」，却被催调工具、末尾还挂了繁体的「沒有執行任何修改」。
+    private static final String READ_ONLY_ASK = "不要调用任何工具。只看本条消息附带的当前文档内容，逐字列出其中所有段落的原文，每段一行，并说明第二条现在的内容。";
+    private static final String READ_ONLY_ANSWER = "<final>文档当前共有 3 段：\n1. 第一条 双方同意按本合同履行。\n2. 第二条（修订中：原文已被删除）\n"
+            + "3. 第三条 争议提交仲裁。\n第二条现在的内容已被删除，显示为删除修订。本次仅读取，未执行任何编辑操作。</final>";
+
+    @Test
+    @DisplayName("dev-board#2136：用户明确不让用工具、只读作答 → 不催调工具，也不补「没改成」的说明")
+    void readOnlyAnswerIsNotAFalseClaim() {
+        AppLanguageScope.run("zh-TW", () -> {
+            var g = docGuard(READ_ONLY_ASK);
+            g.activeDocKind = "word";
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, READ_ONLY_ANSWER, AgentMode.AGENT, TOOLS, READ_ONLY));
+            assertNull(AgentOrchestrator.falseClaimNotice(g, READ_ONLY_ANSWER, TOOLS, READ_ONLY));
+            // 「调用」不是修改请求：去掉「不要用工具」这句，只问内容也不触发
+            var plain = docGuard("调用一下当前文档内容，说明第二条现在的内容。");
+            plain.activeDocKind = "word";
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(plain, READ_ONLY_ANSWER, AgentMode.AGENT, TOOLS, READ_ONLY));
+            // 「不要用工具」本身就排除了修改：问句里带「delete」也不算要改
+            var noTools = docGuard("Don't call any tools. Should we delete clause 2? Just answer from the text.");
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(noTools, "Clause 2 has been deleted in the tracked changes.",
+                    AgentMode.AGENT, TOOLS, READ_ONLY));
+            var withTools = docGuard("Should we delete clause 2?");
+            assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(withTools, "Clause 2 has been deleted in the tracked changes.",
+                    AgentMode.AGENT, TOOLS, READ_ONLY), "对照：没有「不要用工具」时照旧判");
+        });
+        // 真要求修改、零工具却声称改了，仍然纠正
+        var edit = docGuard("把第二条调整为：争议提交仲裁。");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(edit, "<final>已将第二条调整为仲裁条款。</final>", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2136：「没改成」的说明跟用户本句的语言走（简体问简体答、繁体问繁体答、英文问英文答），不看全局语言")
+    void noticeFollowsTheUserLanguage() {
+        String claim = "<final>已将第二条删除。</final>";
+        java.util.function.Function<String, String> notice = msg -> {
+            var g = docGuard(msg);
+            assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, claim, AgentMode.AGENT, TOOLS, READ_ONLY));
+            return AgentOrchestrator.falseClaimNotice(g, claim, TOOLS, READ_ONLY);
+        };
+        AppLanguageScope.run("zh-TW", () -> {
+            String zh = notice.apply("把第二条删除，这条已经没用了。");
+            assertTrue(zh.contains("系统说明") && zh.contains("没有执行任何修改"), zh);
+            String en = notice.apply("Delete the second clause.");
+            assertTrue(en.contains("System note"), en);
+        });
+        AppLanguageScope.run("zh-CN", () -> {
+            String hant = notice.apply("把第二條改成仲裁條款，這條已經沒用了。");
+            assertTrue(hant.contains("系統說明"), hant);
+        });
+        AppLanguageScope.run("en-US", () -> {
+            String zh = notice.apply("把第二条删除。");
+            assertTrue(zh.contains("系统说明"), zh);
+        });
     }
 
     private static final Predicate<String> READ_ONLY = Set.of("task_list", "doc_get_document_text")::contains;
