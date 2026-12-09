@@ -32,7 +32,7 @@ export default {
   "save": "حفظ",
   "cancel": "إلغاء",
   "delete": "حذف",
-  "deleteConfirmTitle": "حذف الحدث",
+  "deleteConfirmTitle": "حذف المهمة",
   "deleteConfirmContent": "هل تريد حذف «{title}»؟",
   "requiredTitle": "يرجى إدخال عنوان",
   "requiredDate": "يرجى اختيار تاريخ",

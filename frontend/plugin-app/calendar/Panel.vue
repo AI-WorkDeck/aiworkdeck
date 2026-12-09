@@ -627,6 +627,7 @@ export default {
       if (!task) return
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
+        danger: true,
         content: this.$t('calendar.deleteConfirmContent', { title: task.title || '' }),
         cancelText: this.$t('calendar.cancel'),
         confirmText: this.$t('calendar.delete'),

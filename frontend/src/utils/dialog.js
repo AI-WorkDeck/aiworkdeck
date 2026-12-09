@@ -120,8 +120,8 @@ export function installUniDialogBridge() {
   if (bridgeInstalled) return
   bridgeInstalled = true
   try {
-    uni.addInterceptor('showModal', { invoke: createModalInvoke(showDialog, t) })
-    uni.addInterceptor('showActionSheet', { invoke: createSheetInvoke(showSheet, t) })
+    uni.addInterceptor('showModal', { invoke: createModalInvoke(showDialog, t, ensureHost) })
+    uni.addInterceptor('showActionSheet', { invoke: createSheetInvoke(showSheet, t, ensureHost) })
   } catch (e) {
     // 接管失败时退回 uni 原生弹窗，至少功能还在
     console.warn('[dialog] uni 弹窗接管失败:', e)

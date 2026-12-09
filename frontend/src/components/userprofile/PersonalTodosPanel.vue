@@ -228,6 +228,7 @@ export default {
     requestDelete(task) {
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
+        danger: true,
         content: this.$t('calendar.deleteConfirmContent', { title: task.title || '' }),
         cancelText: this.$t('common.cancel'),
         confirmText: this.$t('common.delete'),

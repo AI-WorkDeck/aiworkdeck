@@ -37,7 +37,7 @@ export default {
   save: 'Save',
   cancel: 'Cancel',
   delete: 'Delete',
-  deleteConfirmTitle: 'Delete Event',
+  deleteConfirmTitle: 'Delete Task',
   deleteConfirmContent: 'Delete "{title}"?',
   requiredTitle: 'Please enter a title',
   requiredDate: 'Please pick a date',

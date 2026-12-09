@@ -32,7 +32,7 @@ export default {
   "save": "Kaydet",
   "cancel": "İptal",
   "delete": "Sil",
-  "deleteConfirmTitle": "Etkinliği Sil",
+  "deleteConfirmTitle": "Görevi Sil",
   "deleteConfirmContent": "\"{title}\" silinsin mi?",
   "requiredTitle": "Lütfen bir başlık girin",
   "requiredDate": "Lütfen bir tarih seçin",

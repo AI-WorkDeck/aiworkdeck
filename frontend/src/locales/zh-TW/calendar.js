@@ -32,7 +32,7 @@ export default {
   "save": "儲存",
   "cancel": "取消",
   "delete": "刪除",
-  "deleteConfirmTitle": "刪除日程",
+  "deleteConfirmTitle": "刪除事項",
   "deleteConfirmContent": "確定刪除「{title}」嗎？",
   "requiredTitle": "請填寫事項名稱",
   "requiredDate": "請選擇日期",
