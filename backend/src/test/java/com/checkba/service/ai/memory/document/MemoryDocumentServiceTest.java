@@ -521,4 +521,46 @@ class MemoryDocumentServiceTest {
     private static MemorySpaceView space(List<MemorySpaceView> spaces, String scope) {
         return spaces.stream().filter(s -> scope.equals(s.scope())).findFirst().orElseThrow();
     }
+
+    // dev-board#2139: a new remember.md is titled in the UI language at creation, not in the
+    // (possibly Chinese) stored space label; an existing file is never rewritten.
+    private String createdIndexUnder(String lang, long userId, boolean listSpacesUnderSameLanguage) {
+        String[] id = new String[1];
+        Runnable list = () -> id[0] = space(service.listSpaces(userId, null), "user").id();
+        if (listSpacesUnderSameLanguage) com.checkba.service.AppLanguageScope.run(lang, list); else list.run();
+        String[] content = new String[1];
+        com.checkba.service.AppLanguageScope.run(lang, () -> content[0] = service.read(userId, id[0], "remember.md").content());
+        return content[0];
+    }
+
+    @Test
+    void newPersonalIndexHeadingFollowsTheUiLanguage() {
+        assertTrue(createdIndexUnder("en-US", 2139L, true).startsWith("# Personal memory\n"));
+        assertTrue(createdIndexUnder("ja-JP", 2140L, true).startsWith("# 個人メモリ\n"));
+        assertTrue(createdIndexUnder("zh-TW", 2141L, true).startsWith("# 個人記憶\n"));
+    }
+
+    @Test
+    void headingIgnoresAChineseSpaceLabelFrozenBeforeTheLanguageWasKnown() {
+        // Space created with the default (Chinese) language, index first read under English.
+        String content = createdIndexUnder("en-US", 2142L, false);
+        assertTrue(content.startsWith("# Personal memory\n"), content);
+        String id = space(service.listSpaces(2142L, null), "user").id();
+        assertEquals("Personal memory", documents.findBySpaceIdAndPath(id, "remember.md").orElseThrow().getTitle());
+    }
+
+    @Test
+    void chineseUiStillGetsTheChineseHeading() {
+        assertTrue(createdIndexUnder("zh-CN", 2143L, true).startsWith("# 个人记忆\n"));
+    }
+
+    @Test
+    void anExistingIndexIsNotRewrittenWhenTheLanguageChanges() {
+        String before = createdIndexUnder("zh-CN", 2144L, true);
+        String id = space(service.listSpaces(2144L, null), "user").id();
+        String[] after = new String[1];
+        com.checkba.service.AppLanguageScope.run("en-US", () -> after[0] = service.read(2144L, id, "remember.md").content());
+        assertEquals(before, after[0]);
+        assertTrue(after[0].startsWith("# 个人记忆\n"));
+    }
 }
