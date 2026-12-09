@@ -346,6 +346,36 @@ public class CloudSyncService {
         }
     }
 
+    /**
+     * dev-board#2143 (privacy): takes this case off the client case library. The case server deletes the remote copy
+     * with its members and access codes, so invited clients lose access at once; then the local binding goes (the
+     * local case and its files stay). Only the remote owner may do this (the case server checks). Fails closed: if
+     * the server refuses or can't be reached, nothing changes locally and the caller must not delete the local case.
+     */
+    public void removeFromCaseLibrary(long projectId, Long userId) {
+        ReentrantLock lock = sessionService.repoLock(projectId);
+        lock.lock();
+        try {
+            ProjectRemote remote = requireRemoteBinding(projectId);
+            CloudConnection conn = ownedConnection(remote.getConnectionId(), userId);
+            JSONObject resp;
+            try {
+                resp = JSONUtil.parseObj(httpDelete(conn.getServerUrl() + "/api/projects/" + remote.getRemoteProjectId(), conn.getDeviceToken()));
+            } catch (RuntimeException unreachable) {
+                throw VersionException.userFacing(LangText.of("连不上团队案件库，没有移除，请稍后再试",
+                        "Couldn't reach the Team Case Library; nothing was removed. Please try again later"));
+            }
+            if (resp.getInt("code", 1) != 0) {
+                throw VersionException.userFacing(LangText.of("没能从团队案件库移除：" + resp.getStr("message", "请重试"),
+                        "Couldn't remove it from the Team Case Library: " + resp.getStr("message", "please try again")));
+            }
+            remoteRepository.delete(remote);
+            remoteNameCache.remove(projectId);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public java.util.List<CloudConnection> listConnections(Long userId) {
         return connectionRepository.findByUserId(userId);
     }

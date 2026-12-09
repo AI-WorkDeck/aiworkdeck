@@ -19,6 +19,8 @@
     :editable="!!current.opts.editable"
     :placeholder-text="current.opts.placeholderText || ''"
     :check-label="current.opts.checkLabel || ''"
+    :option-label="current.opts.optionLabel || ''"
+    :option-checked="!!current.opts.optionChecked"
     :item-list="current.opts.itemList || []"
     :item-color="current.opts.itemColor || ''"
     @close="onClose"

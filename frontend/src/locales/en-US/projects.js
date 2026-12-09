@@ -82,6 +82,13 @@ export default {
   renameFailed: 'Failed to rename',
   deleteConfirmTitle: 'Confirm Deletion',
   deleteConfirmContent: 'Are you sure you want to delete this project? This cannot be undone.',
+  deleteAlsoFromLibrary: 'Also remove from the Team Case Library: clients and colleagues lose access',
+  deleteAlsoFromLibraryClients: 'Also remove from the Team Case Library: invited clients lose access',
+  deleteAlsoFromLibraryColleagues: 'Also remove from the Team Case Library: colleagues ({count}) and clients lose access',
+  libraryRemoveFailed: '{reason}. The project has not been deleted.',
+  libraryRemoveRetry: 'Try again',
+  libraryDeleteLocalOnly: 'Delete only on this computer (keep the Team Case Library copy)',
+  libraryRemoveUnknownReason: 'Couldn\'t remove it from the Team Case Library',
   deleteSuccess: 'Deleted',
   deleteFailedRetry: 'Failed to delete. Please try again later',
 

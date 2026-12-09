@@ -57,6 +57,9 @@ export function normalizeModalOptions(opts, translate) {
     placeholderText: text(o.placeholderText),
     // 勾上才能确认的告知项（不预勾选）；空串 = 没有
     checkLabel: text(o.checkLabel),
+    // 可选的附带动作勾选项（不挡确认）；optionChecked 是初值
+    optionLabel: text(o.optionLabel),
+    optionChecked: o.optionChecked === true,
   }
 }
 

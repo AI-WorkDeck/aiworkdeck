@@ -80,6 +80,17 @@
           />
           <span class="awd-dlg__check-label">{{ checkLabel }}</span>
         </component>
+        <!-- 可选的附带动作（如「同时从客户案件库移除」）：不挡确认，按调用方给的初值勾选 -->
+        <component :is="'label'" v-if="optionLabel && !editable" class="awd-dlg__check awd-dlg__option">
+          <component
+            :is="'input'"
+            type="checkbox"
+            class="awd-dlg__check-box"
+            :checked="optionOn"
+            @change="optionOn = $event.target.checked"
+          />
+          <span class="awd-dlg__check-label">{{ optionLabel }}</span>
+        </component>
         <div class="awd-dlg__actions">
           <component
             :is="'button'"
@@ -123,6 +134,9 @@ export default {
     placeholderText: { type: String, default: '' },
     // 非空时多一个勾选项，勾上才能确认（不预勾选）
     checkLabel: { type: String, default: '' },
+    // 非空时多一个可选勾选项，结果里带 option（不影响能否确认）
+    optionLabel: { type: String, default: '' },
+    optionChecked: { type: Boolean, default: false },
     itemList: { type: Array, default: () => [] },
     itemColor: { type: String, default: '' },
   },
@@ -137,6 +151,7 @@ export default {
       closed: false,
       restoreFocusTo: null,
       checked: false,
+      optionOn: this.optionChecked,
     }
   },
   computed: {
@@ -247,7 +262,7 @@ export default {
     },
     confirm() {
       if (this.needsCheck && !this.checked) return
-      this.finish({ confirm: true, cancel: false, content: this.draft })
+      this.finish({ confirm: true, cancel: false, content: this.draft, option: this.optionOn })
     },
     cancel() {
       this.finish(this.kind === 'sheet' ? { tapIndex: -1 } : { confirm: false, cancel: true })
