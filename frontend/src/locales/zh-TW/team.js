@@ -212,10 +212,10 @@ export default {
   "weekHoursShort": "{hours} h",
   "memoryNoTeam": "尚未加入團隊",
   "memoryNoFirm": "團隊尚未加入律師事務所",
-  "memoryReasonNoProject": "請先開啟專案",
+  "memoryReasonNoProject": "開啟專案後可用",
   "memoryReasonProjectForbidden": "無權存取該專案",
   "memoryReasonTemporarilyUnavailable": "暫時不可用",
-  "memoryReasonNotConnected": "未登入 AI WorkDeck 帳戶",
+  "memoryReasonNotConnected": "尚未連接 AI WorkDeck 帳戶",
   "memoryReasonSharedUnconfigured": "目前伺服器未設定",
   "memoryReasonNotBound": "未關聯 AI WorkDeck 帳戶",
 }
