@@ -537,7 +537,7 @@ export default {
 .adopt-orphan-hint { font-size: 13.5px; color: var(--awd-danger-text); line-height: 1.6; }
 .adopt-row { padding: 14px 0; border-bottom: 1px solid var(--awd-border-subtle); }
 .adopt-row-main { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.adopt-row-name { font-size: 13.5px; color: var(--awd-text); word-break: break-all; }
+.adopt-row-name { font-size: 13.5px; color: var(--awd-text); word-break: normal; overflow-wrap: anywhere; }
 .adopt-row-compare { font-size: 12px; color: var(--awd-accent-text); text-decoration: underline; cursor: pointer; flex-shrink: 0; margin-left: 12px; }
 .adopt-row-choices { display: flex; flex-direction: column; gap: 6px; }
 /* 逐份说明（「已合并：…」「同一段两边都改了 · 2 处」）：这一行是律师判断
@@ -558,7 +558,7 @@ export default {
 .merge-cell-pick.checked { border-color: var(--awd-accent); background: var(--awd-accent-soft); }
 .merge-cell-side { font-size: 12px; color: var(--awd-text-2); }
 .merge-cell-pick.checked .merge-cell-side { color: var(--awd-accent-text); font-weight: 600; }
-.merge-cell-text { font-size: 12.5px; color: var(--awd-text); line-height: 1.5; word-break: break-all; }
+.merge-cell-text { font-size: 12.5px; color: var(--awd-text); line-height: 1.5; word-break: normal; overflow-wrap: anywhere; }
 .merge-cell-confirm { align-self: flex-start; }
 .radio-item {
   display: flex; flex-direction: column; gap: 2px; cursor: pointer;

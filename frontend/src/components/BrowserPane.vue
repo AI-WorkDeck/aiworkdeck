@@ -1290,7 +1290,7 @@ export default {
 .bce-detail {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-3);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   max-width: 420px;
 }
 
@@ -1338,7 +1338,7 @@ export default {
 .ble-detail {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-3);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   max-width: 420px;
 }
 

@@ -979,7 +979,7 @@ export default {
 .collab-dot-green { background: var(--awd-accent); }
 .collab-state-text { font-size: var(--awd-font-size-reading); font-weight: 600; color: var(--awd-text); }
 .collab-meta { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
-.collab-meta-line { font-size: var(--awd-font-size-body); color: var(--awd-text-2); word-break: break-all; }
+.collab-meta-line { font-size: var(--awd-font-size-body); color: var(--awd-text-2); word-break: normal; overflow-wrap: anywhere; }
 
 .collab-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
 .collab-empty-action { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -1003,7 +1003,7 @@ export default {
   background: var(--awd-surface); box-sizing: border-box; flex-shrink: 0;
 }
 .collab-picker-item.checked .collab-radio-dot { border-color: var(--awd-accent); background: var(--awd-accent); }
-.collab-picker-text { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: break-all; }
+.collab-picker-text { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: normal; overflow-wrap: anywhere; }
 .collab-picker-hint { font-size: var(--awd-panel-fs); color: var(--awd-text-3); margin-left: 4px; }
 
 .member-candidate {

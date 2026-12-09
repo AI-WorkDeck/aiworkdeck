@@ -125,7 +125,7 @@ export default {
   border-left: 2px solid var(--awd-border-strong);
   padding-left: 6px;
   line-height: 1.5;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 .prc-lost { font-size: 10px; color: var(--awd-warning-text); }
 .prc-body { font-size: 12px; color: var(--awd-text); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
