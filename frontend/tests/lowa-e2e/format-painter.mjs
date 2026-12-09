@@ -32,17 +32,24 @@ async function gridXlsx() {
   return Array.from(await zip.generateAsync({ type: 'uint8array' }))
 }
 
-// docx：第 index 段的首个 run 的 rPr 与段落 jc。
+// docx：第 index 段所有带文字 run 的格式与段落 jc。bold/color 要求每个 run 都一致
+// （刷子只刷到半段不算过）；painted = 任一 run 带上了源格式（「没刷」的断言用它）。
 async function docxPara(bytes, index) {
   const xml = await (await JSZip.loadAsync(Buffer.from(bytes))).file('word/document.xml').async('string')
   const paras = xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []
   const p = paras[index] || ''
-  const run = (p.match(/<w:r>[\s\S]*?<\/w:r>|<w:r [\s\S]*?<\/w:r>/) || [''])[0]
-  const rPr = (run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/) || [''])[0]
+  const runs = (p.match(/<w:r>[\s\S]*?<\/w:r>|<w:r [\s\S]*?<\/w:r>/g) || []).filter(r => /<w:t[ >]/.test(r))
+  const fmt = runs.map(r => {
+    const rPr = (r.match(/<w:rPr>[\s\S]*?<\/w:rPr>/) || [''])[0]
+    return { bold: /<w:b\/>|<w:b w:val="(true|1)"\/>/.test(rPr), color: (rPr.match(/<w:color w:val="([0-9A-Fa-f]{6})"/) || [])[1] || null }
+  })
+  const colors = [...new Set(fmt.map(f => f.color))]
   return {
-    text: (p.match(/<w:t[^>]*>([^<]*)<\/w:t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join(''),
-    bold: /<w:b\/>|<w:b w:val="(true|1)"\/>/.test(rPr),
-    color: (rPr.match(/<w:color w:val="([0-9A-Fa-f]{6})"/) || [])[1] || null,
+    text: [...p.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join(''),
+    runs: fmt.length,
+    bold: fmt.length > 0 && fmt.every(f => f.bold),
+    color: colors.length === 1 ? colors[0] : null,
+    painted: fmt.some(f => f.bold || f.color === 'FF0000'),
     jc: (p.match(/<w:jc w:val="(\w+)"/) || [])[1] || null,
   }
 }
@@ -107,7 +114,8 @@ try {
   const spans = []
   for (let i = 1; i <= 6; i++) spans.push(await paraSpan(i))
   const sourceCaret = async () => { await ok('select_paragraph', { index: 0 }); await ok('collapse_selection', { to: 'start' }) }
-  const drag = async ([a, b]) => { await page.mouse.move(a.x + 1, a.y); await page.mouse.down(); await page.mouse.move(b.x - 1, b.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
+  // 从文字左侧外 4px 拖到右侧外 4px：落点在字形里会让首字落在选区外（CI 字体与本机不同时见过）。
+  const drag = async ([a, b]) => { await page.mouse.move(a.x - 4, a.y); await page.mouse.down(); await page.mouse.move(b.x + 4, b.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
 
   await sourceCaret()
   check('word: painter off at start', (await painter()) === false)
@@ -121,7 +129,7 @@ try {
   let bytes = await exportBytes('format-painter-once.docx')
   let p1 = await docxPara(bytes, 1), p2 = await docxPara(bytes, 2)
   check('word: target 1 got bold + red + centred (character and paragraph format)', p1.bold && p1.color === 'FF0000' && p1.jc === 'center', p1)
-  check('word: second drag after a single click paints nothing', !p2.bold && p2.color !== 'FF0000' && p2.jc !== 'center', p2)
+  check('word: second drag after a single click paints nothing', !p2.painted && p2.jc !== 'center', p2)
 
   // sticky: three targets, then Esc
   await sourceCaret()
@@ -137,7 +145,7 @@ try {
   const painted = await Promise.all([2, 3, 4].map(i => docxPara(bytes, i)))
   check('word: sticky painted all three targets', painted.every(p => p.bold && p.color === 'FF0000' && p.jc === 'center'), painted)
   const p5 = await docxPara(bytes, 5)
-  check('word: nothing painted after Esc', !p5.bold && p5.jc !== 'center', p5)
+  check('word: nothing painted after Esc', !p5.painted && p5.jc !== 'center', p5)
 
   // sticky ended by a second click (format_painter_off)
   await sourceCaret()
@@ -147,13 +155,13 @@ try {
   await drag(spans[5])
   bytes = await exportBytes('format-painter-off.docx')
   const p6 = await docxPara(bytes, 6)
-  check('word: nothing painted after the second click', !p6.bold && p6.jc !== 'center', p6)
+  check('word: nothing painted after the second click', !p6.painted && p6.jc !== 'center', p6)
 
   // one Undo = one paint
   await ok('undo')
   bytes = await exportBytes('format-painter-undo.docx')
   const u3 = await docxPara(bytes, 3), u4 = await docxPara(bytes, 4)
-  check('word: one Undo reverts only the last paint', !u4.bold && u4.jc !== 'center' && u3.bold && u3.jc === 'center', { u3, u4 })
+  check('word: one Undo reverts only the last paint', !u4.painted && u4.jc !== 'center' && u3.bold && u3.jc === 'center', { u3, u4 })
 
   // reopen: formatting kept, painter off
   await ok('load_document', { name: 'format-painter-reopen.docx', bytes })
