@@ -624,3 +624,129 @@ test('D40：验签失败不触发短间隔重试', async (t) => {
   await new Promise(r => setTimeout(r, 300))
   assert.strictEqual(hits, 1, 'a bad signature is not retried early')
 })
+
+// 0.94.0: the cn mirror sent installers at ~13 KB/s. A steady trickle never trips the 30 s socket idle timeout,
+// so the client never moved on to GitHub. A source with a fallback after it must give way when it is too slow.
+function dripRoute(body, everyMs) {
+  return (req, res) => {
+    res.writeHead(200, { 'content-length': body.length })
+    let i = 0
+    const timer = setInterval(() => {
+      if (res.destroyed) return clearInterval(timer)
+      res.write(body.subarray(i, i + 1))
+      if (++i >= body.length) { clearInterval(timer); res.end() }
+    }, everyMs)
+    res.on('close', () => clearInterval(timer))
+  }
+}
+
+function slowFallbackServer(t, routes) {
+  const hits = []
+  const s = http.createServer((req, res) => {
+    hits.push(req.url)
+    const body = new Map(Object.entries(routes)).get(req.url)
+    if (body === undefined) return void res.writeHead(404).end()
+    if (typeof body === 'function') return body(req, res)
+    res.writeHead(200).end(body)
+  })
+  return new Promise(resolve => s.listen(0, '127.0.0.1', () => {
+    t.after(() => { s.closeAllConnections(); s.close() })
+    resolve({ origin: `http://127.0.0.1:${s.address().port}`, hits })
+  }))
+}
+
+function fastRateRule(t) {
+  const { FALLBACK_RATE } = require('../main/services/update-service')
+  const saved = { ...FALLBACK_RATE }
+  Object.assign(FALLBACK_RATE, { minBytesPerSec: 20, rateWindowMs: 300 })
+  t.after(() => Object.assign(FALLBACK_RATE, saved))
+}
+
+test('完整更新：慢镜像（持续细流）低于最低速率时换下一个地址，哈希照验', async (t) => {
+  fastRateRule(t)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'full-slow-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const asset = Buffer.from('synthetic signed installer, a slow mirror must not hold it hostage')
+  const routes = {}
+  const { origin, hits } = await slowFallbackServer(t, routes)
+  Object.assign(routes, signedManifestRoutes({ schema: 1, latestMajor: '0.12', channels: {
+    '0.12': { latest: '0.12.2', installers: { 'darwin-arm64': { version: '0.12.2', size: asset.length,
+      sha256: crypto.createHash('sha256').update(asset).digest('hex'), urls: [origin + '/mirror.dmg', origin + '/github.dmg'] } } }
+  } }, { '/mirror.dmg': dripRoute(asset, 100), '/github.dmg': asset }))
+  testEnv(t, origin, pubPem)
+  const prepared = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0', platform: 'darwin', arch: 'arm64' }, {
+    prepareInstaller: async (file, version) => { prepared.push({ bytes: fs.readFileSync(file), version }) }
+  })
+  const started = Date.now()
+  const state = await svc.check()
+  assert.equal(state.phase, 'ready', state.error)
+  assert.ok(hits.includes('/github.dmg'), 'fell back to the next URL')
+  assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
+  assert.ok(Date.now() - started < 3000, 'did not wait for the trickle to finish')
+})
+
+test('补丁：慢镜像低于最低速率时换下一个地址，sha256 照验', async (t) => {
+  fastRateRule(t)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-slow-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const ctx = { packaged: true, dataDir: root, appVersion: '0.11.0' }
+  const jarTar = makeTarGz({ 'app.jar': 'patched-jar-bytes' }, root)
+  const routes = {}
+  const { origin, hits } = await slowFallbackServer(t, routes)
+  Object.assign(routes, signedManifestRoutes({ schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.2', components: [
+    { name: 'backend-app', version: '0.11.2', sha256: crypto.createHash('sha256').update(jarTar).digest('hex'), size: jarTar.length,
+      urls: [origin + '/mirror.tar.gz', origin + '/github.tar.gz'] }
+  ] } } }, { '/mirror.tar.gz': dripRoute(jarTar, 100), '/github.tar.gz': jarTar }))
+  testEnv(t, origin, pubPem)
+  const svc = createUpdateService(ctx, { extractTar })
+  const state = await svc.check()
+  assert.equal(state.phase, 'ready', state.error)
+  assert.ok(hits.includes('/github.tar.gz'), 'fell back to the next URL')
+  assert.strictEqual(fs.readFileSync(path.join(overlay.componentDir(ctx, 'backend-app'), 'app.jar'), 'utf8'), 'patched-jar-bytes')
+})
+
+test('最后一个地址不受最低速率约束：慢线路也能下完', async (t) => {
+  fastRateRule(t)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'full-slow-last-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const asset = Buffer.from('slow but only source')
+  const routes = {}
+  const { origin } = await slowFallbackServer(t, routes)
+  Object.assign(routes, signedManifestRoutes({ schema: 1, latestMajor: '0.12', channels: {
+    '0.12': { latest: '0.12.2', installers: { 'darwin-arm64': { version: '0.12.2', size: asset.length,
+      sha256: crypto.createHash('sha256').update(asset).digest('hex'), urls: [origin + '/only.dmg'] } } }
+  } }, { '/only.dmg': dripRoute(asset, 60) }))
+  testEnv(t, origin, pubPem)
+  const prepared = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0', platform: 'darwin', arch: 'arm64' }, {
+    prepareInstaller: async (file, version) => { prepared.push({ bytes: fs.readFileSync(file), version }) }
+  })
+  const state = await svc.check()
+  assert.equal(state.phase, 'ready', state.error)
+  assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
+})
+
+test('慢镜像被丢弃后，后面的地址连不上：回到慢镜像不设下限下完（大陆用户 GitHub 不通）', async (t) => {
+  fastRateRule(t)
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'full-slow-back-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const asset = Buffer.from('slow mirror is still better than none')
+  const refused = await new Promise(resolve => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const port = s.address().port; s.close(() => resolve(`http://127.0.0.1:${port}/github.dmg`)) }) })
+  const routes = {}
+  const { origin, hits } = await slowFallbackServer(t, routes)
+  Object.assign(routes, signedManifestRoutes({ schema: 1, latestMajor: '0.12', channels: {
+    '0.12': { latest: '0.12.2', installers: { 'darwin-arm64': { version: '0.12.2', size: asset.length,
+      sha256: crypto.createHash('sha256').update(asset).digest('hex'), urls: [origin + '/slower.dmg', origin + '/mirror.dmg', refused] } } }
+  } }, { '/slower.dmg': dripRoute(asset, 400), '/mirror.dmg': dripRoute(asset, 100) }))
+  testEnv(t, origin, pubPem)
+  const prepared = []
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0', platform: 'darwin', arch: 'arm64' }, {
+    prepareInstaller: async (file, version) => { prepared.push({ bytes: fs.readFileSync(file), version }) }
+  })
+  const state = await svc.check()
+  assert.equal(state.phase, 'ready', state.error)
+  assert.deepEqual(prepared, [{ bytes: asset, version: '0.12.2' }])
+  // both mirrors were dropped by the floor; the faster one is retried first and completes
+  assert.deepEqual(hits.filter(h => h.endsWith('.dmg')), ['/slower.dmg', '/mirror.dmg', '/mirror.dmg'])
+})

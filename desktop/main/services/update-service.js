@@ -42,6 +42,10 @@ const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 const MAX_INSTALLER_BYTES = 4 * 1024 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30000
+// FETCH_TIMEOUT_MS is a socket idle timeout: a mirror trickling at 13 KB/s (cn, 0.94.0: ~10 h for the dmg)
+// never trips it. A source that has another URL after it must deliver at least minBytesPerSec in every
+// rateWindowMs, or it is dropped for the next one. The last URL has no floor, so a slow line still updates.
+const FALLBACK_RATE = { minBytesPerSec: 64 * 1024, rateWindowMs: 30000 }
 
 // 0.91.0：没选站（全新安装还没出现 site.json）之前不查更新——新装的本来就是最新版，
 // 也不该让海外用户第一次启动就先连大陆域名；选了国际站的从 GitHub Release 取 manifest。
@@ -70,7 +74,7 @@ function publicKey() {
 
 // GET 一个 URL，跟随最多 5 次重定向（GitHub Release asset 会 302 到对象存储）。
 // 可选边下边写文件 + sha256 边算，避免大文件驻留内存。
-function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutMs = FETCH_TIMEOUT_MS, redirects = 0, onBytes = null } = {}) {
+function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutMs = FETCH_TIMEOUT_MS, redirects = 0, onBytes = null, minBytesPerSec = 0, rateWindowMs = 0 } = {}) {
   return new Promise((resolve, reject) => {
     let u
     try { u = new URL(url) } catch (e) { return reject(new Error(`bad url: ${url}`)) }
@@ -78,15 +82,18 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
     // 任何失败路径都得先关掉已经开出去的写入流：fetchFirst 失败后会用同一个
     // toFile 换下个镜像重试，不关就是每次回退、每个检查周期漏一个 fd。
     let out = null
+    let slowRate = null
     const fail = (e) => {
       if (out) out.destroy()
+      // Dropped by the rate floor: fetchFirst may come back to this source without one.
+      if (slowRate !== null) Object.assign(e, { tooSlow: true, rate: slowRate })
       reject(e)
     }
     const req = mod.get(u, { timeout: timeoutMs }, (res) => {
       const sc = res.statusCode || 0
       if (sc >= 300 && sc < 400 && res.headers.location && redirects < 5) {
         res.resume()
-        return resolve(fetchUrl(new URL(res.headers.location, url).toString(), { toFile, maxBytes, timeoutMs, redirects: redirects + 1, onBytes }))
+        return resolve(fetchUrl(new URL(res.headers.location, url).toString(), { toFile, maxBytes, timeoutMs, redirects: redirects + 1, onBytes, minBytesPerSec, rateWindowMs }))
       }
       if (sc !== 200) {
         res.resume()
@@ -97,6 +104,18 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
       const chunks = []
       out = toFile ? fs.createWriteStream(toFile) : null
       if (out) out.on('error', (e) => { req.destroy(e); fail(e) })
+      if (minBytesPerSec > 0 && rateWindowMs > 0) {
+        let windowStart = 0
+        const started = Date.now()
+        const rate = setInterval(() => {
+          if (total - windowStart < minBytesPerSec * rateWindowMs / 1000) {
+            slowRate = total * 1000 / Math.max(1, Date.now() - started)
+            req.destroy(new Error(`too slow (< ${minBytesPerSec} B/s): ${url}`))
+          }
+          windowStart = total
+        }, rateWindowMs)
+        res.on('close', () => clearInterval(rate))
+      }
       res.on('data', (c) => {
         total += c.length
         if (total > maxBytes) {
@@ -121,10 +140,22 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
   })
 }
 
-// 按 urls 顺序尝试（镜像优先、GitHub 兜底）
+// 按 urls 顺序尝试（镜像优先、GitHub 兜底）。A source dropped for being too slow is not lost: if every
+// later source fails too (GitHub is often unreachable from mainland China), the dropped ones are retried
+// with no floor, fastest measured first, so a slow mirror still beats no update.
 async function fetchFirst(urls, opts) {
   let lastErr = null
-  for (const url of urls) {
+  const dropped = []
+  for (const [i, url] of urls.entries()) {
+    try {
+      const r = await fetchUrl(url, i < urls.length - 1 ? { ...FALLBACK_RATE, ...opts } : opts)
+      return { ...r, url }
+    } catch (e) {
+      lastErr = e
+      if (e && e.tooSlow) dropped.push({ url, rate: e.rate })
+    }
+  }
+  for (const { url } of dropped.sort((a, b) => b.rate - a.rate)) {
     try {
       const r = await fetchUrl(url, opts)
       return { ...r, url }
@@ -408,4 +439,4 @@ function createUpdateService(ctx, hooks = {}) {
   return { start, stop, check, getState: snapshot, logEvent }
 }
 
-module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls }
+module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls }
