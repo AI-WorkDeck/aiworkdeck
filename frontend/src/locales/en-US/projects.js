@@ -82,6 +82,7 @@ export default {
   renameFailed: 'Failed to rename',
   deleteConfirmTitle: 'Confirm Deletion',
   deleteConfirmContent: 'Are you sure you want to delete this project? This cannot be undone.',
+  deleteAlsoFromLibrary: 'Also remove from the Team Case Library: clients and colleagues lose access',
   deleteSuccess: 'Deleted',
   deleteFailedRetry: 'Failed to delete. Please try again later',
 

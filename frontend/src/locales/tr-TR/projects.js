@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Yeniden adlandırılamadı",
   "deleteConfirmTitle": "Silmeyi Onayla",
   "deleteConfirmContent": "Bu projeyi silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.",
+  "deleteAlsoFromLibrary": "Takım Dava Kütüphanesinden de kaldır: müvekkiller ve meslektaşlar erişimi kaybeder",
   "deleteSuccess": "Silindi",
   "deleteFailedRetry": "Silinemedi. Lütfen daha sonra tekrar deneyin",
   "backToList": "Projelere Dön",

@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Rinomina non riuscita",
   "deleteConfirmTitle": "Conferma eliminazione",
   "deleteConfirmContent": "Vuoi davvero eliminare questo progetto? Questa azione non può essere annullata.",
+  "deleteAlsoFromLibrary": "Rimuovi anche dalla Raccolta fascicoli del team: clienti e colleghi perdono l'accesso",
   "deleteSuccess": "Eliminato",
   "deleteFailedRetry": "Eliminazione non riuscita. Riprova più tardi",
   "backToList": "Torna ai progetti",

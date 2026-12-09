@@ -204,6 +204,19 @@ public class CloudController {
     }
 
     /**
+     * dev-board#2143: take the case off the client case library (revokes every client code); the local case stays.
+     * The desktop calls this before deleting a shared case when the lawyer keeps "also remove" checked.
+     */
+    @PostMapping("/projects/{projectId}/remove-from-library")
+    public ResponseEntity<Map<String, Object>> removeFromLibrary(
+            @PathVariable Long projectId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireWriteMember(projectId, sessionId);
+        cloudSyncService.removeFromCaseLibrary(projectId, userId);
+        return ok(Map.of());
+    }
+
+    /**
      * C12: local-only files of the case for the file tree: {fileId?, path, name, mine, sharedBy?}. The sharer's own
      * show 「仅在本机（未共享）」; colleagues' show 「仅在 X 的电脑上」 and can't be opened (no bytes here).
      */

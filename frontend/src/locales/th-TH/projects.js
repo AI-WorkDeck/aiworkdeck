@@ -73,6 +73,7 @@ export default {
   "renameFailed": "การเปลี่ยนชื่อล้มเหลว",
   "deleteConfirmTitle": "ยืนยันการลบ",
   "deleteConfirmContent": "คุณแน่ใจหรือไม่ว่าต้องการลบโปรเจกต์นี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
+  "deleteAlsoFromLibrary": "นำออกจากคลังคดีของทีมด้วย: ลูกค้าและเพื่อนร่วมงานจะเข้าถึงไม่ได้อีก",
   "deleteSuccess": "ลบแล้ว",
   "deleteFailedRetry": "การลบล้มเหลว กรุณาลองใหม่ภายหลัง",
   "backToList": "กลับไปที่โปรเจกต์",

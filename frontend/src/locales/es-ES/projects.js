@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Error al renombrar",
   "deleteConfirmTitle": "Confirmar eliminación",
   "deleteConfirmContent": "¿Seguro que quieres eliminar este proyecto? Esta acción no se puede deshacer.",
+  "deleteAlsoFromLibrary": "Quitar también de la Biblioteca de expedientes del equipo: clientes y colegas pierden el acceso",
   "deleteSuccess": "Eliminado",
   "deleteFailedRetry": "Error al eliminar. Inténtalo de nuevo más tarde",
   "backToList": "Volver a Proyectos",

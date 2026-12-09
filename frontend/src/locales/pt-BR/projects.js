@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Falha ao renomear",
   "deleteConfirmTitle": "Confirmar exclusão",
   "deleteConfirmContent": "Tem certeza de que deseja excluir este projeto? Esta ação não pode ser desfeita.",
+  "deleteAlsoFromLibrary": "Remover também da Biblioteca de Casos da Equipe: clientes e colegas perdem o acesso",
   "deleteSuccess": "Excluído",
   "deleteFailedRetry": "Falha ao excluir. Tente novamente mais tarde",
   "backToList": "Voltar para os projetos",

@@ -73,6 +73,7 @@ export default {
   "renameFailed": "名前の変更に失敗しました",
   "deleteConfirmTitle": "削除の確認",
   "deleteConfirmContent": "このプロジェクトを削除してもよろしいですか?この操作は元に戻せません。",
+  "deleteAlsoFromLibrary": "チーム案件ライブラリからも削除する：クライアントと同僚はアクセスできなくなります",
   "deleteSuccess": "削除しました",
   "deleteFailedRetry": "削除に失敗しました。後でもう一度お試しください",
   "backToList": "プロジェクトに戻る",

@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Đổi tên thất bại",
   "deleteConfirmTitle": "Xác nhận xóa",
   "deleteConfirmContent": "Bạn có chắc chắn muốn xóa dự án này không? Hành động này không thể hoàn tác.",
+  "deleteAlsoFromLibrary": "Đồng thời xóa khỏi Thư viện vụ án nhóm: khách hàng và đồng nghiệp sẽ mất quyền truy cập",
   "deleteSuccess": "Đã xóa",
   "deleteFailedRetry": "Xóa thất bại. Vui lòng thử lại sau",
   "backToList": "Quay lại Dự án",

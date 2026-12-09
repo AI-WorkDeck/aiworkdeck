@@ -4636,6 +4636,12 @@ export function acceptCloudProject(connectionId, remoteProjectId, localRoot) {
   })
 }
 
+// dev-board#2143：从团队案件库删除这份案卷（访问码随之作废，客户和同事都无法再打开）并拆掉本机绑定；
+// 本机文件不动。只有负责人能做；连不上或被拒时什么都不改，报错原样抛出
+export function removeFromCaseLibrary(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
+}
+
 export function getCloudStatus(projectId) {
   return observeCloudConnectivity(projectId, 'status', () =>
     request({ url: `/api/cloud/projects/${projectId}/status`, method: 'GET' }))

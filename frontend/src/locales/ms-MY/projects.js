@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Gagal menukar nama",
   "deleteConfirmTitle": "Sahkan Pemadaman",
   "deleteConfirmContent": "Adakah anda pasti mahu memadamkan projek ini? Tindakan ini tidak boleh dibatalkan.",
+  "deleteAlsoFromLibrary": "Alih keluar juga daripada Pustaka Kes Pasukan: pelanggan dan rakan sekerja hilang akses",
   "deleteSuccess": "Dipadamkan",
   "deleteFailedRetry": "Gagal memadamkan. Sila cuba lagi kemudian",
   "backToList": "Kembali ke Projek",

@@ -68,6 +68,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -214,6 +215,8 @@ class ClientPortalRoundTripTest {
                 .filter(r -> r.getProjectId().equals(i.getArgument(0))).findFirst());
         when(remoteRepo.findByConnectionId(any())).thenAnswer(i -> remotes.values().stream()
                 .filter(r -> r.getConnectionId().equals(i.getArgument(0))).toList());
+        org.mockito.Mockito.doAnswer(i -> { remotes.remove(((ProjectRemote) i.getArgument(0)).getId()); return null; })
+                .when(remoteRepo).delete(any(ProjectRemote.class));
 
         try {
             Files.createDirectories(root.resolve("projects/7"));
@@ -332,6 +335,55 @@ class ClientPortalRoundTripTest {
     }
 
     // ---- 测试 ---------------------------------------------------------------
+
+    /**
+     * dev-board#2143 (privacy): "Remove from client library" (also offered when deleting a shared case) deletes the
+     * case-library copy, so every client code and session stops working, and unbinds the local case. A refusal from
+     * the case server changes nothing locally (the desktop then must not delete the local case either).
+     */
+    @Test
+    void removingTheCaseFromTheClientLibraryEndsClientAccess(@TempDir Path desktopRoot) throws Exception {
+        userService.register("lawyerB", "pw123456", "律师乙");
+        CloudSyncService cloud = desktopCloud(desktopRoot);
+        CloudConnection conn = cloud.connect(serverUrl(), "lawyerB", "pw123456", "测试机", LOCAL_USER);
+        long rid = ((Number) cloud.shareToCloud(LOCAL_PROJECT, conn.getId(), LOCAL_USER).get("remoteProjectId")).longValue();
+        ProjectMemberService pms = mock(ProjectMemberService.class);
+        when(pms.hasReadPermission(LOCAL_PROJECT, LOCAL_USER)).thenReturn(true);
+        when(pms.hasWritePermission(LOCAL_PROJECT, LOCAL_USER)).thenReturn(true);
+        when(pms.isClient(LOCAL_PROJECT, LOCAL_USER)).thenReturn(false);
+        CloudController cloudController = new CloudController(cloud, null, pms, null, null);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(LOCAL_USER);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> invite = (Map<String, Object>) cloudController
+                    .inviteClient(LOCAL_PROJECT, Map.of("clientName", "合成客户"), "s").getBody().get("data");
+            String code = (String) invite.get("accessCode");
+            JSONObject login = clientLogin(code);
+            assertEquals(0, login.getInt("code"), login.toString());
+            String clientSession = login.getJSONObject("data").getStr("sessionId");
+            assertEquals(1, JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET, "/api/projects/my", clientSession, null).body()).size());
+
+            // A refusal (here: a remote id that isn't ours) leaves everything as it was.
+            ProjectRemoteRepository remotes = (ProjectRemoteRepository) org.springframework.test.util.ReflectionTestUtils.getField(cloud, "remoteRepository");
+            ProjectRemote binding = remotes.findByProjectId(LOCAL_PROJECT).orElseThrow();
+            binding.setRemoteProjectId("999999");
+            assertThrows(RuntimeException.class, () -> cloudController.removeFromLibrary(LOCAL_PROJECT, "s"));
+            assertTrue(remotes.findByProjectId(LOCAL_PROJECT).isPresent(), "a refused removal keeps the binding");
+            binding.setRemoteProjectId(String.valueOf(rid));
+            assertEquals(0, clientLogin(code).getInt("code"), "and the client still has access (nothing was removed)");
+
+            assertEquals(0, cloudController.removeFromLibrary(LOCAL_PROJECT, "s").getBody().get("code"));
+            assertEquals(false, cloud.cloudStatus(LOCAL_PROJECT, LOCAL_USER).get("linked"), "the local case is unbound");
+            assertEquals(1, clientLogin(code).getInt("code"), "the access code no longer works");
+            assertEquals(0, JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET, "/api/projects/my", clientSession, null).body()).size(),
+                    "the old client session sees no case");
+            JSONObject read = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/dd/projects/" + rid, clientSession, null).body());
+            assertEquals(1, read.getInt("code"), "the old client session reads nothing: " + read);
+            JSONObject lawyerRead = JSONUtil.parseObj(clientCall(cn.hutool.http.Method.GET, "/api/projects/" + rid, conn.getDeviceToken(), null).body());
+            assertEquals(1, lawyerRead.getInt("code", 1), "the remote copy is gone: " + lawyerRead);
+            assertTrue(Files.exists(desktopRoot.resolve("projects/7/委托合同.txt")), "local files stay");
+        }
+    }
 
     @Test
     void lawyerSharesInvitesClientChecklistAndRevokeRoundTrip(@TempDir Path desktopRoot) throws Exception {

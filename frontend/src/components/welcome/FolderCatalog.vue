@@ -16,7 +16,9 @@
 </template>
 <script>
 import { errorText } from '@/utils/errorToast.js'
-import { renameProject } from '@/services/api.js'
+import { renameProject, getCloudStatus, checkCloud, removeFromCaseLibrary } from '@/services/api.js'
+import { showDialog } from '@/utils/dialog.js'
+import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
 export default {
   name: 'FolderCatalog',
   props: { projects: { type: Array, default: () => [] }, client: Boolean, removeProject: { type: Function, required: true } },
@@ -42,24 +44,20 @@ export default {
       } catch (e) { uni.showToast({ title: this.$t('projects.renameFailed'), icon: 'none' }) }
       finally { this.busy = false }
     },
-    remove(project) {
+    async remove(project) {
       if (this.client || this.busy) return
-      uni.showModal({
-        title: this.$t('projects.deleteConfirmTitle'), content: this.$t('projects.deleteConfirmContent'),
-        cancelText: this.$t('projects.cancel'), confirmText: this.$t('projects.confirm'),
-        success: async result => {
-          if (!result.confirm || this.busy) return
-          this.busy = true
-          try {
-            const removed = await this.removeProject(project.id)
-            if (removed === false) return
-            this.$emit('deleted', project.id)
-            uni.showToast({ title: this.$t('projects.deleteSuccess'), icon: 'success' })
-          } catch (e) { uni.showToast({ title: errorText(e, this.$t('projects.deleteFailedRetry')), icon: 'none' }) }
-          finally { this.busy = false }
-        },
-      })
+      const { confirm, removeFromLibrary } = await confirmProjectDelete(project.id, { getStatus: getCloudStatus, check: checkCloud, dialog: showDialog, t: (k) => this.$t(k) })
+      if (!confirm || this.busy) return
+      this.busy = true
+      try {
+        const removed = await deleteProjectWithLibrary(project.id, removeFromLibrary, { removeFromCaseLibrary, deleteLocal: this.removeProject })
+        if (removed === false) return
+        this.$emit('deleted', project.id)
+        uni.showToast({ title: this.$t('projects.deleteSuccess'), icon: 'success' })
+      } catch (e) { uni.showToast({ title: errorText(e, this.$t('projects.deleteFailedRetry')), icon: 'none' }) }
+      finally { this.busy = false }
     },
+
   },
 }
 </script>

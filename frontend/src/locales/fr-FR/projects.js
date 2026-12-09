@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Échec du renommage",
   "deleteConfirmTitle": "Confirmer la suppression",
   "deleteConfirmContent": "Voulez-vous vraiment supprimer ce projet ? Cette action est irréversible.",
+  "deleteAlsoFromLibrary": "Retirer aussi de la bibliothèque de dossiers d'équipe : clients et collègues perdent l'accès",
   "deleteSuccess": "Supprimé",
   "deleteFailedRetry": "Échec de la suppression. Veuillez réessayer plus tard",
   "backToList": "Retour aux projets",

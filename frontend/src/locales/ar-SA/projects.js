@@ -73,6 +73,7 @@ export default {
   "renameFailed": "فشلت إعادة التسمية",
   "deleteConfirmTitle": "تأكيد الحذف",
   "deleteConfirmContent": "هل أنت متأكد من أنك تريد حذف هذا المشروع؟ لا يمكن التراجع عن هذا الإجراء.",
+  "deleteAlsoFromLibrary": "الإزالة أيضًا من مكتبة قضايا الفريق: سيفقد العملاء والزملاء الوصول",
   "deleteSuccess": "محذوف",
   "deleteFailedRetry": "فشل الحذف. يرجى المحاولة لاحقًا",
   "backToList": "العودة إلى المشاريع",

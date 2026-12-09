@@ -198,6 +198,10 @@
                 <text v-if="m.userId != null" class="collab-member-remove" @tap="onRevokeClient(m)">{{ $t('version.revokeClientAccess') }}</text>
               </view>
             </view>
+            <!-- dev-board#2143：负责人可把这份案卷整个从团队案件库移除（所有访问码作废、本机文件不动） -->
+            <view v-if="viewerRole === 'OWNER' && !(cloud && cloud.removed)" class="collab-library-remove">
+              <text class="collab-member-remove" @tap="onRemoveFromLibrary">{{ $t('version.removeFromLibrary') }}</text>
+            </view>
 
             <!-- 加人分两步：先按手机号/邮箱查出是谁，看清头像姓名再确认加入。
                  号码打错一位就把陌生人加进案卷，而案卷里是客户材料——这一步是唯一的可核对环节。 -->
@@ -346,8 +350,9 @@ import {
   listCloudConnections,
   shareProjectToCloud, uploadToCloud, updateFromCloud, checkCloud, getVersionStatus,
   getCloudMembers, addCloudMember, lookupCloudMember, getOfficialCloud, removeCloudMember, changeCloudMemberRole,
-  reconnectOfficialCloud, unbindCloudProject,
+  reconnectOfficialCloud, unbindCloudProject, removeFromCaseLibrary,
 } from '@/services/api.js'
+import { showDialog } from '@/utils/dialog.js'
 import { showPulled } from '@/utils/pullNotice.js'
 import { roleLabel, ASSIGNABLE_ROLES } from '@/config/memberRoles.js'
 import {
@@ -536,6 +541,24 @@ export default {
           }
         },
       })
+    },
+    async onRemoveFromLibrary() {
+      const r = await showDialog({
+        title: this.$t('version.removeFromLibrary'),
+        content: this.$t('version.removeFromLibraryConfirm'),
+        confirmText: this.$t('version.removeFromLibrary'),
+        danger: true,
+      })
+      if (!r.confirm) return
+      try {
+        await removeFromCaseLibrary(this.projectId)
+        uni.showToast({ title: this.$t('version.removedFromLibrary'), icon: 'none' })
+        this.$emit('members-changed')
+        this.$emit('changed')
+        this.close()
+      } catch (e) {
+        uni.showToast({ title: errorText(e, this.$t('version.removeFromLibraryFailed')), icon: 'none' })
+      }
     },
     close() {
       this.$emit('update:visible', false)
@@ -1009,6 +1032,7 @@ export default {
 .collab-member-role { font-size: var(--awd-panel-fs); color: var(--awd-text-2); }
 .collab-member-role-select { min-width: 112px; font-size: var(--awd-panel-fs); }
 .collab-member-remove { font-size: var(--awd-panel-fs); color: var(--awd-danger-text); cursor: pointer; margin-left: 12px; }
+.collab-library-remove { display: flex; justify-content: flex-end; margin-top: 8px; }
 
 /* 查不到人的那一块：与候选人卡片同一个盒子形制——两者在同一个位置轮流出现，
    换一种边框会看着像界面跳了一下 */

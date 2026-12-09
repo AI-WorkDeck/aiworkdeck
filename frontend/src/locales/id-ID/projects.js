@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Gagal mengganti nama",
   "deleteConfirmTitle": "Konfirmasi Penghapusan",
   "deleteConfirmContent": "Apakah Anda yakin ingin menghapus proyek ini? Tindakan ini tidak dapat dibatalkan.",
+  "deleteAlsoFromLibrary": "Hapus juga dari Pustaka Kasus Tim: klien dan rekan kerja kehilangan akses",
   "deleteSuccess": "Dihapus",
   "deleteFailedRetry": "Gagal menghapus. Silakan coba lagi nanti",
   "backToList": "Kembali ke Proyek",

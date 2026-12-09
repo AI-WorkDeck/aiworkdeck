@@ -73,6 +73,7 @@ export default {
   "renameFailed": "重新命名失敗",
   "deleteConfirmTitle": "確認刪除",
   "deleteConfirmContent": "確定要刪除這個專案嗎？刪除後無法恢復。",
+  "deleteAlsoFromLibrary": "同時從團隊案件庫移除：客戶和同事將無法再存取",
   "deleteSuccess": "刪除成功",
   "deleteFailedRetry": "刪除失敗，請稍後重試",
   "backToList": "返回專案列表",

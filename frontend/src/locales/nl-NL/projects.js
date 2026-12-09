@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Hernoemen mislukt",
   "deleteConfirmTitle": "Verwijdering bevestigen",
   "deleteConfirmContent": "Weet u zeker dat u dit project wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
+  "deleteAlsoFromLibrary": "Ook verwijderen uit de Teamdossierbibliotheek: cliënten en collega’s verliezen de toegang",
   "deleteSuccess": "Verwijderd",
   "deleteFailedRetry": "Verwijderen mislukt. Probeer het later opnieuw",
   "backToList": "Terug naar projecten",

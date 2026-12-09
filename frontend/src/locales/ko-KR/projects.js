@@ -73,6 +73,7 @@ export default {
   "renameFailed": "이름 변경 실패",
   "deleteConfirmTitle": "삭제 확인",
   "deleteConfirmContent": "이 프로젝트를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+  "deleteAlsoFromLibrary": "팀 케이스 라이브러리에서도 제거: 고객과 동료가 더 이상 접근할 수 없습니다",
   "deleteSuccess": "삭제됨",
   "deleteFailedRetry": "삭제에 실패했습니다. 나중에 다시 시도해 주세요",
   "backToList": "프로젝트로 돌아가기",

@@ -73,6 +73,7 @@ export default {
   "renameFailed": "Umbenennen fehlgeschlagen",
   "deleteConfirmTitle": "Löschen bestätigen",
   "deleteConfirmContent": "Möchten Sie dieses Projekt wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
+  "deleteAlsoFromLibrary": "Auch aus der Team-Aktenbibliothek entfernen: Mandanten und Kollegen verlieren den Zugriff",
   "deleteSuccess": "Gelöscht",
   "deleteFailedRetry": "Löschen fehlgeschlagen. Bitte versuchen Sie es später erneut",
   "backToList": "Zurück zu den Projekten",

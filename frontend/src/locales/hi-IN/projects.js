@@ -73,6 +73,7 @@ export default {
   "renameFailed": "नाम बदलने में विफल",
   "deleteConfirmTitle": "हटाने की पुष्टि करें",
   "deleteConfirmContent": "क्या आप वाकई इस प्रोजेक्ट को हटाना चाहते हैं? इसे पूर्ववत नहीं किया जा सकता।",
+  "deleteAlsoFromLibrary": "टीम केस लाइब्रेरी से भी हटाएँ: क्लाइंट्स और सहकर्मी पहुँच खो देंगे",
   "deleteSuccess": "हटा दिया गया",
   "deleteFailedRetry": "हटाने में विफल। कृपया बाद में पुनः प्रयास करें",
   "backToList": "प्रोजेक्ट्स पर वापस जाएँ",
