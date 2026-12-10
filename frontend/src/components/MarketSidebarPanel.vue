@@ -431,7 +431,9 @@ export default {
         const metaParts = []
         // Q1 follow-up: same "In Chinese" tag as the full Marketplace page, first so truncation keeps it
         if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
-        if (m.version) metaParts.push('v' + m.version)
+        // dev-board#2170: an installed row shows the installed version, never a lower registry one next to 已装
+        const shownVersion = (m.installed && (this.skills.find(s => s.id === m.id) || {}).version) || m.version
+        if (shownVersion) metaParts.push('v' + shownVersion)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         // X53: plural-aware count ("1 download"), compact number in the UI language
         const dl = formatDownloads(m.downloads, this.$i18n && this.$i18n.locale)
@@ -460,7 +462,9 @@ export default {
       const rows = this.marketPlugins.map(m => {
         const metaParts = []
         if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
-        if (m.version) metaParts.push('v' + m.version)
+        // dev-board#2170: an installed row shows the installed version, never a lower registry one next to 已装
+        const shownVersion = ((this.plugins || []).find(p => p.id === m.id) || {}).version || m.version
+        if (shownVersion) metaParts.push('v' + shownVersion)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         const author = m.authorDisplayName || m.author
         if (author) metaParts.push(author)
