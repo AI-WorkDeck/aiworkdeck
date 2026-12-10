@@ -41,4 +41,20 @@ function cleanUpdateFeed() {
   return { manifestUrl, publicKeyPem }
 }
 
-module.exports = { CLEAN_EXCLUDED_SERVICES, profileName, isClean, isServiceExcluded, cleanUpdateFeed }
+// 拼写检查词典（dev-board#1941 / #2225）：Windows/Linux 的 Chromium 对系统原生拼写检查不支持的语言，
+// 会从 Google CDN（redirector.gvt1.com）下载 Hunspell .bdic——一条 PRIVACY 未声明的出站请求。
+// clean 包把每个 session 的词典下载地址指到不可达的本机端口：下载失败，原生拼写检查照常工作。
+const CLEAN_SPELLCHECK_DICTIONARY_URL = 'http://127.0.0.1:9/'
+
+/** clean 包：所有 session（含 defaultSession、浏览器面板分区）的词典下载都不出本机。返回是否生效。 */
+function guardSpellcheckDictionaryDownloads(app) {
+  if (!isClean()) return false
+  const apply = (s) => {
+    try { s.setSpellCheckerDictionaryDownloadURL(CLEAN_SPELLCHECK_DICTIONARY_URL) } catch (e) { /* macOS 用系统词典，无此下载 */ }
+  }
+  app.on('session-created', apply)
+  app.whenReady().then(() => apply(require('electron').session.defaultSession))
+  return true
+}
+
+module.exports = { CLEAN_EXCLUDED_SERVICES, CLEAN_SPELLCHECK_DICTIONARY_URL, profileName, isClean, isServiceExcluded, cleanUpdateFeed, guardSpellcheckDictionaryDownloads }
