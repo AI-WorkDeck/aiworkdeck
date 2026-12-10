@@ -311,7 +311,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
     private static final Pattern OPTION_NO = Pattern.compile("(\\d+)\\s*·");
 
     /**
-     * 勾选清单的选项由代码列好，模型原样搬（dev-board#2157）：模型自己写选项时，第一轮只剩
+     * 勾选清单的选项由代码列好，模型原样搬（dev-board#2130）：模型自己写选项时，第一轮只剩
      * 「1」到「17」，卡片和对话里都看不到材料名。选项写成「编号 · 名称」，答复由
      * {@link #normalizeAnswer} 取回编号。只认 pick/span（材料、时间段、风格清单）与 offer（部分清单），
      * offer 输出里另有「[句号] 原句」的边界句列表，不是选项，所以 offer 只认「N. 名称　（」行。

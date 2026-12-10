@@ -33,6 +33,8 @@ monorepo `new-litigation-visualization` 并新增时间轴大师模块；我们 
 AUTHOR.md CHANGELOG.md`；时间轴大师另有 `docs/adr/`（决策记录，升级前值得读）与
 `README.md`、`HANDOVER.md`、`RELAY-*.md`。
 
+2026-12-10：`docs/adr/` 此前被仓库根 `.gitignore` 的 `docs/` 静默丢掉（上游 run_checks 的 ADR 守卫因此在每次检出都红）；已按 vendor commit 补齐 9 个文件，`.gitignore` 加 `!litviz/skills/*/docs/` 防再丢。CI 的「Litviz engine tests」job 从此跑 litviz 全部测试。
+
 2026-11-11 起另拷两个模块的 `assets/README.md`（「这些图是给人看的，模型不要读」告示，上游有回归守卫查它）。
 时间轴大师上游本身没有 `LICENSE` 文件，由上游仓库根的 AGPL 全文覆盖；本仓库根 `LICENSE` 同为 AGPL-3.0 全文，`REUSE.toml` 登记其版权与许可。
 

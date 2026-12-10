@@ -172,6 +172,7 @@ jobs:
     outputs:
       dpia: ${{ steps.scope.outputs.dpia }}
       pptx: ${{ steps.scope.outputs.pptx }}
+      litviz: ${{ steps.scope.outputs.litviz }}
       lowa: ${{ steps.scope.outputs.lowa }}
     steps:
       - id: scope
@@ -183,6 +184,7 @@ jobs:
           wf='^[.]github/workflows/ci[.]yml$'
           if grep -Eq "^official-plugins/dpia-workbench/|^frontend/tests/plugin-sdk/dpia|$wf" /tmp/changed; then echo dpia=true; else echo dpia=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^pptx-service/|$wf" /tmp/changed; then echo pptx=true; else echo pptx=false; fi >> "$GITHUB_OUTPUT"
+          if grep -Eq "^litviz/|$wf" /tmp/changed; then echo litviz=true; else echo litviz=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^frontend/src/|^frontend/tests/lowa-|^backend/src/main/resources/new-document/|^frontend/package|^frontend/vite|^desktop/scripts/fetch-lowa-assets[.]js|^desktop/lowa-build/|^fixtures/contracts/|^[.]github/workflows/desktop-build[.]yml$|$wf" /tmp/changed; then echo lowa=true; else echo lowa=false; fi >> "$GITHUB_OUTPUT"
 
   dpia-reports:
@@ -514,6 +516,39 @@ jobs:
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs
+
+  litviz:
+    # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH
+    # regression tests, and both upstream suites (test_cli.py runs them). Never ran in CI before (dev-board#2130 follow-up).
+    # Test-only dependencies mirror upstream's checks.yml; LibreOffice is left out (slow install), so the one
+    # real-render test skips itself, and rsvg-convert (librsvg2-bin, the engine's first PNG choice) makes the PNGs. Same job-level gate as pptx-service.
+    name: Litviz engine tests
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.litviz == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install test-only dependencies (as upstream checks.yml)
+        run: |
+          sudo apt-get update && sudo apt-get install -y graphviz fonts-noto-cjk poppler-utils librsvg2-bin
+          python -m pip install --quiet pillow python-docx reportlab openpyxl numpy img2pdf
+          npm install -g docx@9
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: CLI contract + upstream suites
+        run: python litviz/tests/test_cli.py
+      - name: AWD-PATCH regression tests
+        run: |
+          for t in litviz/tests/test_*.py; do
+            [ "$t" = litviz/tests/test_cli.py ] && continue
+            echo "== $t"; python "$t"
+          done
 
   pptx-service:
     # 随包的 PPT 服务（上游 banana-slides 的 vendored 代码）单元测试；此前 CI 完全没跑过，
