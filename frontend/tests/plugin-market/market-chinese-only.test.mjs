@@ -40,7 +40,7 @@ test('side pane Available skills and plugins carry the tag first in the meta lin
     const body = side.slice(side.indexOf(builder), side.indexOf('return kw', side.indexOf(builder)))
     const tag = body.indexOf("if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))")
     assert.ok(tag > 0, builder)
-    assert.ok(tag < body.indexOf("metaParts.push('v' + m.version)"), builder)
+    assert.ok(tag < body.indexOf("metaParts.push('v' + shownVersion)"), builder)
   }
 })
 
