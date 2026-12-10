@@ -342,6 +342,19 @@ async function waitFor(cond, timeoutMs) {
   while (!cond() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
   return cond()
 }
+// Slow exports (dev-board#2169): an export that blocks the office thread for 250 ms or more
+// must not start while the user is typing or within 3.5 s of the last key (a key 0-3 s after
+// a pause must land at once). The crash-loss ceiling then rises to max(60 s, 4x export).
+// Small documents (export < 250 ms) keep the 1.5 s idle gate and the 10 s ceiling.
+const SLOW_EXPORT_MS = 250
+const SLOW_EXPORT_IDLE_MS = 3500
+function autoSaveGate(lastExportMs, cmdBusy) {
+  const exportMs = Number(lastExportMs) || 0
+  const slow = exportMs >= SLOW_EXPORT_MS
+  const idleMs = slow ? Math.max(SLOW_EXPORT_IDLE_MS, autoSaveIdleMs(exportMs)) : autoSaveIdleMs(exportMs)
+  const base = cmdBusy || slow ? FORCE_SAVE_DIRTY_AGE_BUSY_MS : FORCE_SAVE_DIRTY_AGE_MS
+  return { idleMs, forceAfterMs: Math.max(base, 4 * exportMs) }
+}
 
 export default {
   name: 'LibreOfficeEditor',
@@ -2943,11 +2956,10 @@ export default {
       const sinceCmd = Date.now() - Math.max(this._lastCmdAt || 0, this._lastInteractionAt || 0)
       // 大文档整篇导出本身就要十几秒（150 页基准 12–17s），期间输入冻住；上限至少取
       // 上次导出耗时的 4 倍，冻住的时间不超过编辑时间的约五分之一。
-      const forceAfter = Math.max(this._cmdBusy > 0 ? FORCE_SAVE_DIRTY_AGE_BUSY_MS : FORCE_SAVE_DIRTY_AGE_MS, 4 * (this._lastExportMs || 0))
       // 空闲门随导出耗时伸缩（office-tier1 O8）：14MB 演示文稿一次导出冻住 2.5–4s，固定 1.5s 空闲门让
       // 每次停笔都触发一次冻结（逐字慢打实测每键 ~3.4s 才上屏）。改为上次导出耗时的 2 倍、夹在 1.5–8s；
-      // 小文件不变。崩溃丢失上限仍由 forceAfter 兜底。
-      const idleNeeded = autoSaveIdleMs(this._lastExportMs)
+      // 小文件不变。崩溃丢失上限仍由 forceAfter 兜底。慢导出（≥250ms）另见 autoSaveGate（dev-board#2169）。
+      const { idleMs: idleNeeded, forceAfterMs: forceAfter } = autoSaveGate(this._lastExportMs, this._cmdBusy > 0)
       if ((this._cmdBusy > 0 || sinceCmd < idleNeeded) && dirtyAge < forceAfter) {
         clearTimeout(this._saveTimer)
         this._saveTimer = setTimeout(() => this.autoSave(), 2000)
