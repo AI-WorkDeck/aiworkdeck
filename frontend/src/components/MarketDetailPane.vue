@@ -89,7 +89,7 @@
                   <text>{{ packProgressText }}</text>
                 </view>
                 <template v-else-if="packId && packFailed">
-                  <text class="mdp-pack-error">{{ (packStatusInfo && packStatusInfo.error) || $t('market.packInstallFailedShort') }}</text>
+                  <text class="mdp-pack-error">{{ packFailureText($t, packStatusInfo) }}</text>
                   <view class="mdp-btn" :class="{ busy: packBusy }" @tap="doInstallPack">
                     <text>{{ $t('common.retry') }}</text>
                   </view>
@@ -334,6 +334,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { packFailureText } from '@/utils/packFailureText.js'
 import { isVerdictless, marketFailureText } from '@/utils/marketActionFailure.js'
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
@@ -722,6 +723,7 @@ export default {
     this.stopPackPoll()
   },
   methods: {
+    packFailureText(t, status) { return packFailureText(t, status) },
     iconBroken(url) {
       markPluginIconBroken(url)
     },

@@ -78,6 +78,27 @@ public class PackAutoInstaller {
         return out;
     }
 
+    /**
+     * 设置 › 组件「随插件安装」一栏：{@link #pluginPackSkills()} 之外，再加上插件已启用、资源包已经
+     * 在下载 / 失败过 / 装好了的 skill（dev-board#2137，NB-2137）。默认关闭的 seed 不在自动补装之列
+     * （#1299），用户在图表面板里点了「安装」之后，这一栏也要能看到进度、失败原因与重试。
+     * 只影响显示，自动补装的判据与隐藏偏好都不动。
+     */
+    public List<SkillDefinition> componentsPackSkills() {
+        List<SkillDefinition> out = new ArrayList<>(pluginPackSkills());
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        for (SkillDefinition s : out) listed.add(s.getId());
+        for (SkillDefinition skill : skillRegistry.getSkills()) {
+            String packId = skill.getRequiresPack();
+            if (packId == null || packId.isBlank() || listed.contains(skill.getId())) continue;
+            if (OptionalComponents.isOptionalRuntime(packId)) continue;
+            if (!skillRegistry.isEnabled(skill.getId())) continue;
+            if (NativePackService.STATE_NOT_INSTALLED.equals(packService.status(packId).getState())) continue;
+            out.add(skill);
+        }
+        return out;
+    }
+
     /** 对每个「声明了 requires_pack 且已启用、但资源不在场」的 skill 触发一次安装。 */
     public List<String> checkAndInstall() {
         if (!props.isEnabled()) return List.of();

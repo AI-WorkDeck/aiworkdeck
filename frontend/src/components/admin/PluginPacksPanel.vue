@@ -30,6 +30,7 @@
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import { optionalComponents, packInstall } from '@/services/api.js'
 import { formatBytes } from '@/utils/chatContextLimits.js'
+import { packFailureText } from '@/utils/packFailureText.js'
 
 const POLL_MS = 2000
 
@@ -45,7 +46,7 @@ export default {
       if (pack.state === 'downloading') {
         return pack.percent >= 0 ? this.$t('admin.pluginPackDownloading', { percent: pack.percent }) : this.$t('admin.compDownloading')
       }
-      if (pack.state === 'failed') return pack.error ? this.$t('admin.compError', { msg: pack.error }) : this.$t('admin.pluginPackFailed')
+      if (pack.state === 'failed') return packFailureText(this.$t.bind(this), pack)
       return this.$t('admin.compNotDownloaded')
     },
     sizeText(pack) {
