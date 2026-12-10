@@ -350,6 +350,11 @@ function createMockLibreOfficeTree(rootDir, { use242Layout = false } = {}) {
     ].join('\n')
   )
 
+  // r13 (dev-board#2210, dev-board#2208): anchors of the mark-keeping and drag-replay patches
+  writeFileEnsured(path.join(rootDir, 'sw/source/core/doc/docredln.cxx'), "#include <algorithm>\n#include <limits>\n#include <utility>\n\nvoid SwRangeRedline::MoveToSection()\n{\n    if( !m_oContentSect )\n    {\n        auto [pStt, pEnd] = StartEnd(); // SwPosition*\n\n        SwDoc& rDoc = GetDoc();\n    }\n}\n\nvoid SwRangeRedline::MoveFromSection(size_t nMyPos)\n{\n    if( m_oContentSect )\n    {\n        for( auto& pItem : aBeforeArr )\n            *pItem = *Start();\n        for( auto& pItem : aBehindArr )\n            *pItem = *End();\n    }\n    else\n        InvalidateRange(Invalidation::Add);\n}\n")
+  writeFileEnsured(path.join(rootDir, 'sw/source/uibase/inc/edtwin.hxx'), "#include <vcl/DocWindow.hxx>\nclass SwEditWin\n{\n    std::optional<Point>                m_xRowColumnSelectionStart; // save position where table row/column selection has been started\n};\n")
+  writeFileEnsured(path.join(rootDir, 'sw/source/uibase/docvw/edtwin.cxx'), "void SwEditWin::MouseButtonDown(const MouseEvent& _rMEvt)\n{\n    if (bIsOleActive && vcl::IsInPopupMenuExecute())\n        return;\n\n    MouseEvent aMEvt(_rMEvt);\n}\n\nvoid SwEditWin::MouseMove(const MouseEvent& _rMEvt)\n{\n    SwWrtShell &rSh = m_rView.GetWrtShell();\n    if( rSh.ActionPend() )\n        return ;\n}\n\nvoid SwEditWin::MouseButtonUp(const MouseEvent& rMEvt)\n{\n    // only process MouseButtonUp when the Down went to that windows as well.\n    if ( !m_bMBPressed )\n    {\n    // Undo for the watering can is already in CommandHdl\n    // that's the way it should be!\n\n        return;\n    }\n}\n\nvoid SwEditWin::LoseFocus()\n{\n}\n")
+
   // Mock instdir/share/extensions for slim_dictionaries verification
   writeFileEnsured(path.join(rootDir, 'instdir/share/extensions/dict-en/en_US.aff'), 'SET UTF-8\n')
   writeFileEnsured(path.join(rootDir, 'instdir/share/extensions/dict-en/Lightproof.py'), 'import uno\n')
@@ -450,6 +455,7 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     assert.match(gbuildMk, /"ClassHandle"\$\(COMMA\)"FS"\$\(COMMA\)"callMain"\$\(COMMA\)"specialHTMLTargets"\]/)
     // A1 (dev-board#1939): fixed 2 GB heap (not more: >2 GB turns on unsigned-pointer mode) and the sbrk export
     assert.match(gbuildMk, /^gb_EMSCRIPTEN_LDFLAGS \+= -s TOTAL_MEMORY=2GB$/m)
+    assert.equal(gbuildMk.split('--emit-symbol-map').length - 1, 1)
     assert.doesNotMatch(gbuildMk, /TOTAL_MEMORY=1GB|ALLOW_MEMORY_GROWTH/)
     const exportsList = readLf(path.join(tmpDir, 'desktop/util/Executable_soffice_bin-emscripten-exports'))
     assert.equal(exportsList.split('\n').filter((l) => l === '_emscripten_get_sbrk_ptr').length, 1)
@@ -538,6 +544,17 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     )
     assert.doesNotMatch(manifestXml, /Lightproof\.components/)
     assert.match(manifestXml, /en_US\.aff/)
+
+    // r13: every boundary is kept before the move and restored after it; the dropped drag move is replayed
+    const redln = readLf(path.join(tmpDir, 'sw/source/core/doc/docredln.cxx'))
+    assert.equal(redln.split('lcl_awdKeepMarks( rDoc, pStt, pEnd ); // AWD dev-board#2210').length, 2)
+    assert.equal(redln.split('lcl_awdRestoreMarks( rDoc ); // AWD dev-board#2210').length, 2)
+    assert.match(redln, /#include <optional>/)
+    const editWin = readLf(path.join(tmpDir, 'sw/source/uibase/docvw/edtwin.cxx'))
+    assert.match(editWin, /m_oAwdPendingMove = _rMEvt;/)
+    assert.match(editWin, /MouseMove\(aAwdMove\);/)
+    assert.equal(editWin.split('m_oAwdPendingMove.reset();').length - 1, 5)
+    assert.match(readLf(path.join(tmpDir, 'sw/source/uibase/inc/edtwin.hxx')), /std::optional<MouseEvent>\s+m_oAwdPendingMove;/)
 
     const afterRun1 = snapshotFiles(tmpDir)
 
