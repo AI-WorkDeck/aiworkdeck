@@ -14,6 +14,10 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 职责边界：插件广场页面、在线广场 registry 同步与安装。skill 的解析/注入机制属 plugin-system 领域；官网仓库（website/）不在本仓库。
 
+## 企业洁净版不含的插件（dev-board#1941 A3 a）
+
+`AWD_BUILD_PROFILE=clean` 时 `BuildProfile.excludesPlugin` 对 `litigation-visual`、`dpia-workbench` 为真（与 `legal/licence-policy.json` 的 `profiles.clean.excludePlugins` 一致，`CleanBuildGatingTest` 守）：广场列表给 `notIncluded:true`，三处市场界面（MarketPane / MarketSidebarPanel / MarketDetailPane）显示「本版本不含」且不给安装/更新按钮；`PluginMarketService.install` 在连站之前就拒绝；`PluginBundledInstaller.available()` 跳过；`after-pack.js` 在 clean 安装包里删掉对应的 `official-plugins/<id>`。`excludePacks` 的 `litigation-visual` 经 `OptionalComponents.isExcludedPack` 让所有 pack 安装/升级入口拒绝。
+
 ## 关键文件
 
 **前端（2026-08 二改：VS Code 扩展栏形态，主入口）**

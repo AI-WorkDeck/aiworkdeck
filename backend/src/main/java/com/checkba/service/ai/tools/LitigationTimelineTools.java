@@ -63,6 +63,12 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class LitigationTimelineTools implements AgentToolComponent {
 
+    /** 企业洁净版不含诉讼可视化（litviz 为 AGPL-3.0-only）：整组不下发给模型（dev-board#1941）。 */
+    @Override
+    public boolean isAvailable() {
+        return !com.checkba.service.pack.BuildProfile.excludesPlugin("litigation-visual");
+    }
+
     // 文档 Generator 元数据（可溯源性设计规范附录 B4）：只写 docProps/app.xml 的
     // Application，不含任何用户身份。required = false 是给手工 new 出来的单测留的口子。
     @org.springframework.beans.factory.annotation.Autowired(required = false)

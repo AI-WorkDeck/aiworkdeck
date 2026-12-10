@@ -34,6 +34,7 @@ public class PluginBundledInstaller {
         if (source == null || !Files.isDirectory(source)) return List.of();
         List<Map<String, Object>> result = new ArrayList<>();
         for (String id : new TreeSet<>(IDS)) {
+            if (com.checkba.service.pack.BuildProfile.excludesPlugin(id)) continue; // dev-board#1941
             Path manifest = source.resolve(id).resolve("manifest.json");
             if (!Files.isRegularFile(manifest)) continue;
             try {

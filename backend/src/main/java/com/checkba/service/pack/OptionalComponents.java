@@ -53,7 +53,7 @@ public final class OptionalComponents {
     /** 这个 pack 属于当前档位拿掉的组件：不下载、不安装、不升级。 */
     public static boolean isExcludedPack(String packId) {
         Entry e = byPackId(packId);
-        return e != null && e.excluded();
+        return (e != null && e.excluded()) || BuildProfile.excludesPack(packId);
     }
 
     /** 给 AI 的统一说明：本版本不含该功能，没有可下载的组件，也不要换别的方式硬做。 */

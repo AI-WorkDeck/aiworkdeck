@@ -16,6 +16,10 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
 
 **绝对不要让模型手写 SVG 坐标。**
 
+## 企业洁净版（dev-board#1941）
+
+clean 档位整块不含诉讼可视化（litviz 为 AGPL-3.0-only）：插件不随包、`litigation-visual` pack 不下载、`LitigationVisualTools` / `LitigationTimelineTools` 的 `isAvailable()` 为 false 不下发给模型、广场显示「本版本不含」。判据 `BuildProfile.excludesPlugin/excludesPack`，清单在 `legal/licence-policy.json`。
+
 ## 关键文件
 
 **引擎（vendor，别手改）**
