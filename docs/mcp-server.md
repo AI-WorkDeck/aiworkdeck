@@ -3,6 +3,8 @@
 
 # Use AI WorkDeck from Claude Code, Cursor, Windsurf, Zed, Cline and other MCP clients
 
+[![AI-WorkDeck/aiworkdeck MCP server](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck/badges/score.svg)](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck)
+
 AI WorkDeck runs a local [MCP](https://modelcontextprotocol.io) server. When you turn it on, an agent on your own
 computer (Claude Code, Cursor, Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
 your projects and **propose** edits to Word documents. Proposals never touch the file. You review them in AI WorkDeck,
