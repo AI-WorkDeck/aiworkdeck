@@ -520,11 +520,12 @@ function deleteKey(forward, dispatch) {
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   }
-  const target = charBeforeHiddenMark(forward) || selectionBeforeHiddenMark(forward);
+  const target = charBeforeHiddenMark(forward);
   if (target) {
     try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
     finally { releaseUno(target.range); }
-  } else textOnlyIf(inPara, dispatch);
+  } else if (!ctrl.getViewCursor().isCollapsed()) acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true);
+  else textOnlyIf(inPara, dispatch);
 }
 // dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
 // before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
@@ -578,15 +579,19 @@ function selectionBeforeHiddenMark(forward) {
     body = xModel.getText();
     c = body.createTextCursorByRange(vc);
     cStart = c.getStart(); cEnd = c.getEnd();
-    if (!hiddenMarkAfter(body, cStart, cEnd)) return null;
+    if (!hiddenMarkAfter(body, cStart, cEnd, true)) return null;
     keep = true;
     return { range: c, ch: null, forward: forward };
   } catch (e) { return null; }
   finally { releaseUno(cEnd, cStart, body); if (!keep) releaseUno(c); }
 }
 // Is there a hidden deleted paragraph mark after `start`, up to the end of the paragraph holding `end` (or `start`)?
-// Reads only the text portions of those (hidden-view) paragraphs.
-function hiddenMarkAfter(body, start, end) {
+// Reads only the text portions of those (hidden-view) paragraphs. A key's character must come before the mark (a
+// deletion starting at the caret is the engine's); a selection may start right at it (Shift+Right from the join), and
+// any deletion whose hidden text holds a break is enough. The detour is correct for any selection and costs only the
+// view switch, so a selection over more than SELECTION_SCAN_PARAS paragraphs takes it without reading them all.
+const SELECTION_SCAN_PARAS = 40;
+function hiddenMarkAfter(body, start, end, selection) {
   let rest = null, paras = null;
   try {
     rest = body.createTextCursorByRange(start);
@@ -594,12 +599,13 @@ function hiddenMarkAfter(body, start, end) {
     rest.gotoEndOfParagraph(true);
     paras = rest.createEnumeration();
     const open = {};
-    let seen = 0;
+    let seen = 0, n = 0;
     while (paras.hasMoreElements()) {
       let para = null, portions = null;
       try {
         para = paras.nextElement();
         if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (selection && ++n > SELECTION_SCAN_PARAS) return true;
         portions = para.createEnumeration();
         while (portions.hasMoreElements()) {
           const t = portions.nextElement();
@@ -608,7 +614,9 @@ function hiddenMarkAfter(body, start, end) {
             if (type === 'Text') { seen += String(t.getString()).length; continue; }
             if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
             const id = String(t.getPropertyValue('RedlineIdentifier'));
-            if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = hiddenTextHoldsBreak(t); } else delete open[id];
+            if (!t.getPropertyValue('IsStart')) { delete open[id]; continue; }
+            if (selection) { if (hiddenTextHoldsBreak(t)) return true; continue; }
+            if (seen > 0) open[id] = hiddenTextHoldsBreak(t);
           } finally { releaseUno(t); }
         }
       } finally { releaseUno(portions, para); }
@@ -617,11 +625,75 @@ function hiddenMarkAfter(body, start, end) {
     return false;
   } finally { releaseUno(paras, rest); }
 }
-// Runs a selection edit (fn) in the inline view when the selection reaches a hidden deleted mark; else as is.
-function acrossHiddenMark(fn) {
+// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark; else as is.
+// Final view: in the inline view (deleteInline). Margin/balloons: the engine deletes each piece of the selection between
+// hidden marks correctly there and undoes it in place, so the pieces are deleted in that view (deleteAroundMarks). An
+// inline-recorded entry among margin-recorded ones shifts their undo by the hidden text (QA: Cmd+Z replayed one
+// paragraph up and split it), and a margin-recorded entry undone inline hangs (#587). Only a selection too long to scan
+// takes the inline detour there. deleteOnly: the pieces are the whole edit (a key); else fn runs after them at the
+// caret they leave (type-over, paste/replace).
+function acrossHiddenMark(fn, title, deleteOnly) {
   const target = selectionBeforeHiddenMark(false);
   if (!target) return fn();
-  try { return deleteInline(target, fn); } finally { releaseUno(target.range); }
+  try {
+    if (readShowChangesInMargin() === true) {
+      const marks = marksInside(target.range);
+      if (marks && !marks.length) return fn();   // the mark only touches an edge: the engine handles that
+      if (marks) return deleteAroundMarks(target.range, marks, fn, title, deleteOnly);
+    }
+    return deleteInline(target, fn, title);
+  } finally { releaseUno(target.range); }
+}
+// Starts of the hidden deleted marks strictly inside `range` (margin views), or null when the range spans more than
+// SELECTION_SCAN_PARAS paragraphs or cannot be read.
+function marksInside(range) {
+  let body = null, cur = null, s = null, e = null, paras = null;
+  const marks = [];
+  try {
+    body = xModel.getText(); s = range.getStart(); e = range.getEnd();
+    cur = body.createTextCursorByRange(s); cur.gotoRange(e, true);
+    paras = cur.createEnumeration();
+    let n = 0;
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (++n > SELECTION_SCAN_PARAS) { releaseUno.apply(null, marks); marks.length = 0; return null; }
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          let at = null, keep = false;
+          try {
+            if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete'
+              || !t.getPropertyValue('IsStart') || !hiddenTextHoldsBreak(t)) continue;
+            at = t.getStart();
+            if (body.compareRegionStarts(s, at) === 0 || body.compareRegionStarts(e, at) === 0) continue;
+            marks.push(at); keep = true;
+          } finally { releaseUno(t); if (!keep) releaseUno(at); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    return marks;
+  } catch (err) { releaseUno.apply(null, marks); return null; }
+  finally { releaseUno(paras, cur, e, s, body); }
+}
+function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
+  const body = xModel.getText(), vc = ctrl.getViewCursor();
+  const bounds = [range.getStart()].concat(marks, [range.getEnd()]);
+  let um = null;
+  try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
+  try {
+    for (let i = bounds.length - 1; i > 0; i--) {   // last piece first: earlier boundaries stay where they are
+      const c = body.createTextCursorByRange(bounds[i - 1]);
+      try { c.gotoRange(bounds[i], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
+    }
+    vc.gotoRange(bounds[bounds.length - 1], false);
+    return deleteOnly ? { success: true } : fn();
+  } finally {
+    if (um) { try { um.leaveUndoContext(); } catch (e) {} }
+    releaseUno.apply(null, bounds.concat([body]));
+  }
 }
 // A failed or missing read counts as a break: the detour deletes the same character either way.
 function hiddenTextHoldsBreak(portion) {
@@ -657,7 +729,7 @@ function oneCharAtEdge(range, ch) {
     return null;
   } catch (e) { return null; } finally { releaseUno(start, end, body); }
 }
-function deleteInline(target, fn) {
+function deleteInline(target, fn, title) {
   const back = revisionViewState().mode;
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
   try {
@@ -672,7 +744,7 @@ function deleteInline(target, fn) {
     // one undo entry for the whole edit (paste/replace writes a delete and an insert): margin views can only take an
     // inline-recorded entry back through the inline view, and only the top entry is remembered
     let um = null;
-    try { um = xModel.getUndoManager(); um.enterUndoContext('删除'); } catch (e) { um = null; }
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
     let out;
     try { out = fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
@@ -1507,7 +1579,7 @@ function typeOverSelection(vc, replace, title, insert) {
     } finally {
       if (um) { try { um.leaveUndoContext(); } catch (e) {} }
     }
-  });
+  }, title || '输入');
 }
 
 // 用户在超链接末尾接着打字：新字不能沿用链接的字符样式（教程反馈 82）。
@@ -4859,21 +4931,24 @@ function withViewOnlyChange(fn) {
 // margin views therefore run in the inline view (runRevisionResolution) and
 // their undo entries are remembered; undo/redo take the same inline detour
 // only while such an entry is on top. Every other entry undoes where it is.
-const inlineUndoEntries = { undo: null, redo: null };
+// A stack per side: several inline-recorded entries can sit on the stack at once (dev-board#2234: two detoured
+// selection edits in a row), and undoing any of them in the margin view is the #587 hang.
+const inlineUndoEntries = { undo: [], redo: [] };
 function topUndoEntry(um, kind) {
   const titles = kind === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles();
   return { model: xModel, depth: titles.length, title: titles.length ? String(titles[0]) : '' };
 }
 function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.depth === b.depth && a.title === b.title; }
 function rememberInlineUndo() {
-  try { inlineUndoEntries.undo = topUndoEntry(xModel.getUndoManager(), 'undo'); inlineUndoEntries.redo = null; } catch (e) {}
+  try { inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
 }
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
   noteRedlinesMayHaveBeenRemoved();
   const other = kind === 'undo' ? 'redo' : 'undo';
-  const detour = isWriterDoc() && readShowChangesInMargin() === true
-    && sameUndoEntry(inlineUndoEntries[kind], topUndoEntry(um, kind));
+  const top = isWriterDoc() && readShowChangesInMargin() === true ? topUndoEntry(um, kind) : null;
+  const at = top ? inlineUndoEntries[kind].findIndex(function (e) { return sameUndoEntry(e, top); }) : -1;
+  const detour = at >= 0;
   // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
@@ -4884,8 +4959,8 @@ function undoStep(um, kind, run) {
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
   try { step(); }
   finally { withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} }); }
-  inlineUndoEntries[other] = topUndoEntry(um, other);
-  inlineUndoEntries[kind] = null;
+  inlineUndoEntries[kind].splice(at, 1);
+  inlineUndoEntries[other].push(topUndoEntry(um, other));
 }
 
 // reserveGutter: only a user switch into balloons from another mode. Internal
@@ -6768,7 +6843,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); }
-    });
+    }, p && p.clipboard ? '粘贴' : '替换');
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -8708,7 +8783,8 @@ const EXEC = {
     const vc = ctrl.getViewCursor();
     const had = (vc.getString() || '');
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    acrossHiddenMark(function () { vc.setString(''); });
+    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true);
+    if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
   // [格式] character formatting on the CURRENT selection (select first, then

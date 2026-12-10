@@ -79,8 +79,8 @@ const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remember
   }
   const other = kind === 'undo' ? 'redo' : 'undo'
   const run = () => { seen.runs++; if (listenerOff > 0) seen.runsWithListenerOff++; titles[other].unshift(titles[kind].shift()) }
-  const entries = { undo: null, redo: null }
-  if (remembered) entries[kind] = { model: foreignModel ? { refresh() {} } : xModel, ...remembered }
+  const entries = { undo: [], redo: [] }
+  if (remembered) entries[kind].push({ model: foreignModel ? { refresh() {} } : xModel, ...remembered })
   const step = new Function(
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
@@ -101,8 +101,8 @@ test('undo detours through the inline view while the remembered resolution is on
   assert.deepEqual(seen.modes, ['all', 'balloons'], 'undo runs in the view that recorded the edit')
   assert.equal(seen.runsWithListenerOff, 1, 'the step runs with the modify listener off (dev-board#2173)')
   assert.equal(modeNow(), 'balloons')
-  assert.equal(entries.undo, null, 'the entry left the undo stack')
-  assert.deepEqual(entries.redo, { model: xModel, depth: 1, title: RESOLUTION }, 'and is now remembered for redo')
+  assert.deepEqual(entries.undo, [], 'the entry left the undo stack')
+  assert.deepEqual(entries.redo, [{ model: xModel, depth: 1, title: RESOLUTION }], 'and is now remembered for redo')
 })
 
 test('redo takes the same detour and hands the entry back to undo', () => {
@@ -111,8 +111,8 @@ test('redo takes the same detour and hands the entry back to undo', () => {
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, ['all', 'balloons'])
   assert.equal(modeNow(), 'balloons')
-  assert.equal(entries.redo, null)
-  assert.deepEqual(entries.undo, { model: xModel, depth: 1, title: RESOLUTION })
+  assert.deepEqual(entries.redo, [])
+  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: RESOLUTION }])
 })
 
 test('undo stays put when nothing was recorded in a margin view', () => {
@@ -157,4 +157,30 @@ test('undo never touches views outside Writer', () => {
   step()
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, [])
+})
+
+// dev-board#2234: two inline-recorded entries on the stack at once (two detoured selection edits in a row). Undoing the
+// lower one in the margin view is the #587 hang, so every remembered entry detours, not just the latest.
+test('two remembered entries: both undo and both redo through the inline view', () => {
+  const seen = { modes: [] }
+  let mode = 'balloons'
+  const xModel = { refresh() {} }
+  const titles = { undo: ['删除', '输入'], redo: [] }
+  const um = { getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }
+  const entries = { undo: [{ model: xModel, depth: 1, title: '输入' }, { model: xModel, depth: 2, title: '删除' }], redo: [] }
+  const step = new Function(
+    'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
+    'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
+    'suspendModifyListener', 'resumeModifyListener',
+    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('undoStep')};return undoStep`)(
+    () => true, () => true, entries, () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next }, xModel,
+    () => {}, () => {}, () => {})
+  const run = (kind) => () => { const other = kind === 'undo' ? 'redo' : 'undo'; seen.modes.push('run:' + kind); titles[other].unshift(titles[kind].shift()) }
+  step(um, 'undo', run('undo')); step(um, 'undo', run('undo'))
+  assert.deepEqual(seen.modes, ['all', 'run:undo', 'balloons', 'all', 'run:undo', 'balloons'], 'both undos run inline')
+  assert.deepEqual(entries.undo, []); assert.equal(entries.redo.length, 2)
+  seen.modes.length = 0
+  step(um, 'redo', run('redo')); step(um, 'redo', run('redo'))
+  assert.deepEqual(seen.modes, ['all', 'run:redo', 'balloons', 'all', 'run:redo', 'balloons'], 'both redos run inline')
+  assert.equal(entries.undo.length, 2); assert.deepEqual(entries.redo, [])
 })

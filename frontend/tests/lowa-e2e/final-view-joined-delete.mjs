@@ -56,6 +56,7 @@ const DEBUG = String.raw`
     const vc = ctrl.getViewCursor(); vc.gotoRange(a, false); vc.gotoRange(b, true);
     return { success: true, selected: String(vc.getString()) };
   },
+  debug_undo_title() { const um = xModel.getUndoManager(); return { success: true, title: um.isUndoPossible() ? String(um.getCurrentUndoActionTitle()) : '' }; },
   debug_view() { return { success: true, sc: readShowChanges(), m: readShowChangesInMargin() }; },
   debug_detours() { return { success: true, n: self.__detours || 0 }; },
   debug_select(p) {
@@ -66,16 +67,16 @@ const DEBUG = String.raw`
     return { success: true, selected: String(vc.getString()) };
   },
 `
-const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2']
+const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2', 'debug_undo_title']
 // The saved .docx, paragraphs J..J+2: the paragraph-mark deletion's author and each run as [kind, author, text].
-function savedParas(bytes) {
+function savedParas(bytes, from = FILL + 2, to = FILL + 5) {
   const f = path.join(dir, 'saved.docx')
   fs.writeFileSync(f, Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes)))
   return JSON.parse(execFileSync('python3', ['-I', '-c', `
 import zipfile, re, sys, json
 d = zipfile.ZipFile(sys.argv[1]).read('word/document.xml').decode()
 out = []
-for p in re.findall(r'<w:p[ >].*?</w:p>', d, re.S)[${FILL + 2}:${FILL + 5}]:
+for p in re.findall(r'<w:p[ >].*?</w:p>', d, re.S)[int(sys.argv[2]):int(sys.argv[3])]:
   ppr = re.search(r'<w:pPr>.*?</w:pPr>', p, re.S)
   m = re.search(r'<w:del [^>]*w:author="([^"]*)"', ppr.group(0)) if ppr else None
   runs = []
@@ -85,16 +86,16 @@ for p in re.findall(r'<w:p[ >].*?</w:p>', d, re.S)[${FILL + 2}:${FILL + 5}]:
     else: runs.append(['live', '', ''.join(re.findall(r'<w:t[^>]*>([^<]*)', r.group(0)))])
   out.append({'mark': m.group(1) if m else None, 'runs': runs})
 print(json.dumps(out, ensure_ascii=False))
-`, f]).toString())
+`, f, String(from), String(to)]).toString())
 }
 const textOf = (para, kind, notAuthor) => para.runs.filter(r => r[0] === kind && r[1] !== notAuthor).map(r => r[2]).join('')
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
-    if (!s.includes('function deleteInline(target, fn) {')) throw new Error('office_thread.js: deleteInline missing')
+    if (!/function deleteInline\(target, fn(, title)?\) \{/.test(s)) throw new Error('office_thread.js: deleteInline missing')
     return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG)
-      .replace('function deleteInline(target, fn) {', 'function deleteInline(target, fn) {\n  self.__detours = (self.__detours || 0) + 1;'), 'utf8')
+      .replace(/function deleteInline\(target, fn(, title)?\) \{/, (m) => m + '\n  self.__detours = (self.__detours || 0) + 1;'), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const list = NAMES.map(n => `'${n}'`).join(','), dq = NAMES.map(n => `"${n}"`).join(',')
@@ -121,7 +122,7 @@ const server = await startServer({ patchServed })
 const browser = await launchBrowser(await loadPuppeteer())
 let failures = 0
 try {
-  const page = await openEditor(browser)
+  let page = await openEditor(browser)   // let: the known-hang rows at the end each get a fresh editor
   const exec = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
   const ok = async (a, p) => { const r = await exec(a, p); assert.notEqual(r && r.success, false, a + ' ' + JSON.stringify(r)); return r }
   const read = async () => (await ok('get_document_text', { startParagraph: 0, maxParagraphs: 200 })).paragraphs.map(p => p.text)
@@ -242,6 +243,7 @@ try {
     for (const para of sv) assert.equal(textOf(para, 'del', '') .length, textOf(para, 'del', REVIEWER).length, 'saved: no text filed as deleted by the reviewer')
     assert.equal(textOf(sv[2], 'live'), P5, 'saved: P5 untouched')
   }
+  const TITLES = { Backspace: '删除', Delete: '删除', 'type over': '输入', 'paste/replace': '替换', 'tool delete_selection': '删除' }
   const OPS = {
     Backspace: (x) => x('delete_backward', {}),
     Delete: (x) => x('delete_forward', {}),
@@ -256,6 +258,7 @@ try {
       await op(ok)
       const typed = /type|paste/.test(opName) ? 'X' : ''
       assert.equal((await read())[J], '第三段：争议提交' + typed + P4.slice(2), 'visible text after the edit')
+      assert.equal((await ok('debug_undo_title')).title, TITLES[opName], 'the undo entry is labelled for the operation')
       const v1 = await ok('debug_view')
       assert.deepEqual([v1.sc, v1.m], [v0.sc, v0.m], 'the view the user was in comes back')
       const sv = await saved()
@@ -273,6 +276,40 @@ try {
       markKept(await saved())
     })
   }
+  // Q (db#2234, packaged baseline): after case (b), Cmd+Z replayed at a shifted position and split the paragraph above
+  // (F39 in Q's file), Cmd+Shift+Z then truncated it. Undo x3 must give back the whole original file, redo x3 the edited
+  // one, paragraph by paragraph (every paragraph, every run, every author).
+  const savedAll = async () => savedParas((await ok('export_document', { name: 'saved.docx' })).bytes, 0, 100000)
+  for (const view of ['margin', 'balloons']) {
+    await check(`${view} tracked, reviewer's mark: Q's (b) then undo x3 / redo x3 restore the whole file exactly`, async () => {
+      await setupReviewer(view)
+      const orig = await savedAll()
+      await ok('debug_caret', { index: J, offset: 10 }); await ok('delete_backward', {})
+      await ok('debug_caret', { index: J, offset: 9 }); await ok('delete_forward', {})
+      await ok('debug_select', { index: J, from: 7, to: 10 }); await ok('delete_backward', {})
+      const edited = await savedAll()
+      for (let k = 0; k < 3; k++) await ok('undo', {})
+      assert.deepEqual(await savedAll(), orig, 'after undo x3 the file equals the original (no shifted replay, F79 intact)')
+      assert.equal((await read())[J], P3 + P4)
+      for (let k = 0; k < 3; k++) await ok('redo', {})
+      assert.deepEqual(await savedAll(), edited, 'after redo x3 the file equals the edited one')
+      assert.equal((await read())[J], '第三段：争议提段：本合同自签署之日起生效。')
+    })
+  }
+  // an entry recorded where the user is, then a detoured one: both undo and redo in order, the whole file exact
+  for (const view of ['final', 'margin', 'balloons']) {
+    await check(`${view} tracked, reviewer's mark: Backspace in P1, then selection across + type over, undo x2 / redo x2 exact`, async () => {
+      await setupReviewer(view)
+      const orig = await savedAll()
+      await ok('debug_caret', { index: J - 2, offset: 4 }); await ok('delete_backward', {})
+      await ok('debug_select', { index: J, from: 8, to: 12 }); await ok('insert_at_cursor', { text: 'X', replaceSelection: true })
+      const edited = await savedAll()
+      await ok('undo', {}); await ok('undo', {})
+      assert.deepEqual(await savedAll(), orig, 'after undo x2 the file equals the original')
+      await ok('redo', {}); await ok('redo', {})
+      assert.deepEqual(await savedAll(), edited, 'after redo x2 the file equals the edited one')
+    })
+  }
   for (const view of ['margin', 'balloons']) {
     await check(`${view} tracked, reviewer's mark: Backspace 裁, Delete 第, then selection across + Backspace keeps every deletion (Q's (b))`, async () => {
       await setupReviewer(view)
@@ -287,6 +324,48 @@ try {
       assert.equal(textOf(sv[0], 'del', REVIEWER), '交仲裁', 'saved P3: 裁 (earlier key) and 交仲 tracked')
       assert.equal(textOf(sv[1], 'del', REVIEWER), '第四', 'saved P4: 第 (earlier key) and 四 tracked')
       assert.equal(textOf(sv[1], 'live'), '段：本合同自签署之日起生效。', 'saved P4: the rest stays live')
+    })
+  }
+
+  // E review (#2271): two detoured edits in a row leave two inline-recorded entries; undoing the lower one in a margin
+  // view was the #587 hang. Both undo and both redo must go inline, the engine must stay alive, the file must match.
+  for (const view of ['margin', 'balloons']) {
+    await check(`${view} tracked, reviewer's mark: two detoured edits, undo x2, redo x2 (no hang, file back)`, async () => {
+      await setupReviewer(view)
+      await ok('debug_select', { index: J, from: 8, to: 12 }); await ok('delete_backward', {})
+      const one = '第三段：争议提交' + P4.slice(2)
+      assert.equal((await read())[J], one)
+      await ok('debug_select', { index: J, from: 7, to: 9 }); await ok('insert_at_cursor', { text: 'Y', replaceSelection: true })
+      const two = '第三段：争议提Y' + P4.slice(3)
+      assert.equal((await read())[J], two)
+      await ok('undo', {}); assert.equal((await read())[J], one, 'undo 1')
+      await ok('undo', {}); assert.equal((await read())[J], P3 + P4, 'undo 2')
+      const su = await saved()
+      assert.equal(su[0].mark, REVIEWER); assert.equal(textOf(su[0], 'del', REVIEWER) + textOf(su[1], 'del', REVIEWER), '', 'file back to the original')
+      await ok('redo', {}); assert.equal((await read())[J], one, 'redo 1')
+      await ok('redo', {}); assert.equal((await read())[J], two, 'redo 2')
+      const sr = await saved()
+      markKept(sr)
+      assert.equal(textOf(sr[0], 'del', REVIEWER), '交仲裁', 'saved P3 after redo'); assert.equal(textOf(sr[1], 'del', REVIEWER), '第四段', 'saved P4 after redo')
+      const v = await ok('debug_view'); assert.equal(v.m, true, 'still in the margin view')
+    })
+  }
+  // E review: a selection that starts exactly at the hidden mark (Shift+Right from the join) or ends exactly at it
+  const EDGES = [
+    ['starting at the mark (第四)', 10, 12, '第三段：争议提交仲裁' + P4.slice(2), '', '第四'],
+    ['ending at the mark (仲裁)', 8, 10, '第三段：争议提交' + P4, '仲裁', ''],
+  ]
+  for (const view of ['margin', 'balloons', 'final']) for (const [tag, from, to, want, d3, d4] of EDGES) for (const opName of ['Backspace', 'type over']) {
+    await check(`${view} tracked, reviewer's mark: selection ${tag} + ${opName} keeps the mark deletion`, async () => {
+      await setupReviewer(view)
+      await ok('debug_select', { index: J, from, to })
+      await OPS[opName](ok)
+      const typed = opName === 'type over' ? 'X' : ''
+      const shown = (await read())[J]
+      assert.equal(shown, want.slice(0, from === 10 ? 10 : 8) + typed + want.slice(from === 10 ? 10 : 8), 'visible text')
+      const sv = await saved()
+      markKept(sv)
+      assert.equal(textOf(sv[0], 'del', REVIEWER), d3, 'saved P3 deletions'); assert.equal(textOf(sv[1], 'del', REVIEWER), d4, 'saved P4 deletions')
     })
   }
 
@@ -326,12 +405,63 @@ try {
     await inlineStillTracked()
   })
 
+  // Multi-paragraph selections, undo/redo whole-file exact (lead, db#2234 round 2). Clean doc: live marks only, every
+  // view, no detour. Reviewer doc: 28 paragraphs ending inside P4, crossing 27 live marks and the reviewer's hidden one
+  // (under the scan cap: Margin/balloons delete the pieces in place, Final detours inline).
+  const loadBase = async (view) => {
+    assert.equal((await exec('load_document', { name: 'base.docx', bytes: Array.from(fs.readFileSync(basePath)) })).kind, 'writer')
+    await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view }); await read()
+  }
+  const roundTrip = async (op) => {
+    const orig = await savedAll()
+    if (op === 'type over') await ok('insert_at_cursor', { text: 'X', replaceSelection: true }); else await ok('delete_backward', {})
+    const edited = await savedAll()
+    assert.notDeepEqual(edited, orig, 'the edit changed the file')
+    await ok('undo', {})
+    assert.deepEqual(await savedAll(), orig, 'undo gives back the whole original file')
+    await ok('redo', {})
+    assert.deepEqual(await savedAll(), edited, 'redo gives back the whole edited file')
+  }
+  // Known engine hang, the same on master (dev-board#2237): in Margin/balloons, redo of a type-over on a multi-paragraph
+  // selection never returns. Those rows run last, each in a fresh editor, as strict XFAILs: an unexpected pass fails
+  // the run, so the fix of #2237 shows up here.
+  const knownHang = (view, op) => (view === 'margin' || view === 'balloons') && op === 'type over'
+  const MULTI = []
+  for (const view of ['all', 'final', 'margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
+    MULTI.push([view, op, `${view} tracked, clean doc: 30-paragraph selection + ${op}, undo/redo whole file exact`, async () => {
+      await loadBase(view)
+      await ok('debug_select2', { a: 10, ao: 3, b: 39, bo: 3 })
+      await roundTrip(op)
+    }])
+  }
+  for (const view of ['final', 'margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
+    MULTI.push([view, op, `${view} tracked, reviewer's mark: 28-paragraph selection across it + ${op}, undo/redo whole file exact`, async () => {
+      await setupReviewer(view)
+      await ok('debug_select2', { a: J - 27, ao: 2, b: J, bo: P3.length + 4 })
+      await roundTrip(op)
+      assert.equal((await read())[J - 27].slice(0, 2), 'F5', 'the selection start paragraph survives in view')
+    }])
+  }
+  for (const [view, op, name, fn] of MULTI) if (!knownHang(view, op)) await check(name, fn)
+
   if (process.env.SHOT_DIR) {
     await setup('final', true)
     await ok('debug_caret', { index: J, offset: 6 })
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'final-before.png') })
     await ok('delete_backward', {})
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'final-after.png') })
+  }
+  // last: a known hang leaves that editor dead
+  for (const [view, op, name, fn] of MULTI) {
+    if (!knownHang(view, op)) continue
+    await page.close(); page = await openEditor(browser)
+    await fn().then(
+      () => { failures++; console.log(`  XPASS ${name}  (db#2237 fixed? make this row a normal check)`) },
+      (e) => {
+        // only the known failure counts as expected: redo never returning
+        if (/^redo .*EDITOR_RESULT_TIMEOUT/.test(e.message)) console.log(`  XFAIL ${name}  (known, db#2237, redo hangs, same on master)`)
+        else { failures++; console.log(`  FAIL ${name}: ${e.message.split('\n').slice(0, 6).join(' / ')}`) }
+      })
   }
 } finally { await browser.close(); server.close() }
 if (failures) { console.error(failures + ' failed'); process.exit(1) }
