@@ -5,6 +5,7 @@ package com.checkba.service.team;
 
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.account.AccountService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,10 @@ import java.util.Map;
  *   <li>确实在某个团队里 —— 不在团队里上报没有任何接收方，白发一次请求还平添一条服务端记录。</li>
  * </ol>
  *
+ * <p>功能开关 {@code team.usage.firm-opt-in.enabled}（默认关，dev-board#1890）打开后多一道
+ * <b>律所级同意</b>：官网下发的 {@code team.workloadBoardEnabled} 不是 true 就不发（reason
+ * {@code firm_not_opted_in}）。官网还没上这个字段之前开关保持关，行为与之前完全一样。
+ *
  * <p>今天永远不传：当天还没过完，聚合出来的是半天数据，传上去下次还得覆盖。
  *
  * <p>四道闸之后还有一关，形态不同所以不并进上面那张表：<b>项目名的一次性确认</b>
@@ -48,6 +53,9 @@ public class TeamUsageUploadService {
     private final LocalIdentityService localIdentityService;
     private final TeamSettingsCache teamSettingsCache;
     private final TeamProjectNameNotice projectNameNotice;
+    /** 律所级同意这道闸是否生效。不进构造器：加参数会牵动所有构造本服务的测试。 */
+    @Value("${team.usage.firm-opt-in.enabled:false}")
+    private boolean firmOptInRequired;
 
     public TeamUsageUploadService(TeamUsageSettings settings,
                                   TeamUsageRollupService rollupService,
@@ -155,6 +163,21 @@ public class TeamUsageUploadService {
         projectNameNotice.decide(granted);
     }
 
+    /**
+     * 律所级同意的状态（设置页用）：{@code required} = 这一关是否生效，
+     * {@code enabled} = 本所是否已开启工作量看板（最近一次拉团队信息时的快照）。
+     */
+    public Map<String, Object> firmOptInStatus() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("required", firmOptInRequired);
+        out.put("enabled", teamSettingsCache.workloadBoardEnabled());
+        return out;
+    }
+
+    void setFirmOptInRequired(boolean required) {
+        this.firmOptInRequired = required;
+    }
+
     /** 退出团队 / 换账户后回到「没决定过」——听众换了，必须重新问一次。 */
     public void resetProjectNameNotice() {
         projectNameNotice.reset();
@@ -192,6 +215,10 @@ public class TeamUsageUploadService {
         if (!localIdentityService.isLocalMode()) throw new SkippedException("not_local_mode");
         if (!accountService.isConnected()) throw new SkippedException("not_connected");
         if (!hasTeam()) throw new SkippedException("no_team");
+        // 律所级同意（dev-board#1890）：hasTeam() 刚用权威值刷新过缓存，这里读到的是本轮的真值
+        if (firmOptInRequired && !teamSettingsCache.workloadBoardEnabled()) {
+            throw new SkippedException("firm_not_opted_in");
+        }
 
         Long userId = localIdentityService.localUserId();
         LocalDate today = LocalDate.now();

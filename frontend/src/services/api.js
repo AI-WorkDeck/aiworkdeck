@@ -3436,6 +3436,16 @@ export function updateFirm(name) {
   }).then(unwrapEnvelope);
 }
 
+// 本所工作量看板开关（总部 OWNER/ADMIN，dev-board#1890）。能不能改由官网判。
+export function updateFirmWorkloadBoard(enabled) {
+  return request({
+    url: '/api/account/team/firm',
+    method: 'PUT',
+    data: { workloadBoardEnabled: !!enabled },
+    header: { 'Content-Type': 'application/json' },
+  }).then(unwrapEnvelope);
+}
+
 export function regenerateFirmJoinCode() {
   return request({
     url: '/api/account/team/firm/join-code/regenerate',

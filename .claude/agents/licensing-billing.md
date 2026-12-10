@@ -1416,6 +1416,12 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
 - 前端 `components/admin/TeamWeekBoard.vue`（TeamPanel 在 scope=team、range=7 时渲染）+ 纯函数 `utils/teamWeek.js`。**负荷口径按「已结束的工作日」**：上报只覆盖昨天及更早，今天的工时永远不在数据里，算进分母会让每周一全员「有余力」；周一本周还没有过完的工作日，改看上周一至周五（`boardWeek`，标题与工时 KPI 换成「上周」并加一行说明；7 天档的窗口够不着上周一，`TeamPanel` 周一另取一次 30 天档的成员日数据传给看板，dev-board#1713），看板注明「数据截至昨天」。「AI 修订次数」是最近 7 天保留在文档里的 AI 编辑动作数，不是文档篇数，文案必须这么写。
 - 验证：`node --test frontend/tests/team/team-week.test.mjs`；`TeamUsageRollupServiceTest`；官网 `npm run test:team`。
 
+### 律所级同意（2026-11-30，dev-board#1890，设计 `rfcs/2026-11-30-team-workload-board.md`）
+
+- 功能开关 `team.usage.firm-opt-in.enabled`（`@Value`，**默认关**；官网上线 `team.workloadBoardEnabled` 后才改默认）。打开后上报多第五道闸：`TeamSettingsCache.workloadBoardEnabled()` 不是 true 就跳过，reason `firm_not_opted_in`。**缺字段 = 没开**（与「共享项目名」缺字段 = true 相反，别抄错），`remember` 每次覆盖、`clear` 回 false。
+- `firmOptIn:{required,enabled}` 挂在 `GET /team/usage-sharing`；`required=false` 时 `TeamPanel` 整块不渲染。管理者开关：入所走 `PUT /team/firm {workloadBoardEnabled}`（`AccountService.updateFirmWorkloadBoard`），未入所走 `PUT /team` 白名单字段；判权在官网，`canManageWorkloadBoard` 只管显示。
+- 回归：`TeamSettingsCacheTest`、`TeamUsageUploadServiceTest` 的 firm* 三条、`AccountControllerTeamTest.workloadBoardSwitchIsForwarded`、`frontend/tests/team/team-firm-optin-source.test.mjs`。
+
 ### 三层结构与加入流程（设计 §10）
 
 ```

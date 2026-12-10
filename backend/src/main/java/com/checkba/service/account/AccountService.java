@@ -1202,6 +1202,11 @@ public class AccountService {
                 Map.of("name", name == null ? "" : name.trim()));
     }
 
+    /** PATCH /api/account/team/firm —— 本所工作量看板开关（总部 OWNER/ADMIN，dev-board#1890）。 */
+    public Map<String, Object> updateFirmWorkloadBoard(boolean enabled) {
+        return sendJson("PATCH", "/api/account/team/firm", Map.of("workloadBoardEnabled", enabled));
+    }
+
     /** POST /api/account/team/firm/join-code/regenerate —— 重置律所邀请码。 */
     public Map<String, Object> regenerateFirmJoinCode() {
         return sendJson("POST", "/api/account/team/firm/join-code/regenerate", Map.of());
