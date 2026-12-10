@@ -43,6 +43,9 @@ import java.util.Optional;
 @RequestMapping("/api/files")
 public class FileController {
 
+    @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
+    private boolean localMode;
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FileController.class);
 
     @Autowired
@@ -119,6 +122,8 @@ public class FileController {
     public ResponseEntity<Map<String, Object>> getLocalPath(
             @PathVariable("fileId") Long fileId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionHeader) {
+        // 服务器的磁盘路径对远端用户没有用处，只会泄露服务器目录结构：仅桌面单机模式提供
+        if (!localMode) return ResponseEntity.notFound().build();
         Optional<ProjectFile> pfOpt = projectFileRepository.findById(fileId);
         if (pfOpt.isEmpty()) {
             return ResponseEntity.ok(Map.of("code", 1, "message", com.checkba.service.LangText.of("文件不存在", "File not found")));

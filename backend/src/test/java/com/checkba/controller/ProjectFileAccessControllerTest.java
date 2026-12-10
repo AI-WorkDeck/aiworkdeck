@@ -39,6 +39,7 @@ class ProjectFileAccessControllerTest {
         ReflectionTestUtils.setField(downloads, "projectFileRepository", files);
         ReflectionTestUtils.setField(downloads, "fileAccess", access);
         ReflectionTestUtils.setField(downloads, "documentTextService", text);
+        ReflectionTestUtils.setField(downloads, "localMode", true);
         mvc = MockMvcBuilders.standaloneSetup(downloads, new DdController(dd, mock(com.checkba.service.DdWorkflowService.class), members, access),
                 new ProjectFileController(service, members, access, null, null, null, null)).build();
     }
@@ -56,6 +57,13 @@ class ProjectFileAccessControllerTest {
             mvc.perform(get("/api/dd/items/20/file").param("token", "s"))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(ProjectFileAccessService.UNAVAILABLE_MESSAGE));
             verifyNoInteractions(text); verify(dd, never()).loadStored(any());
+        }
+    }
+    @Test void localPathIsNotServedInServerMode() throws Exception {
+        ReflectionTestUtils.setField(downloads, "localMode", false);
+        try (var auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(2L);
+            mvc.perform(get("/api/files/1/local-path").header("X-Session-Id", "s")).andExpect(status().isNotFound());
         }
     }
     @Test void clientsReadOwnUploadsOrExplicitlyVisibleFiles() throws Exception {
