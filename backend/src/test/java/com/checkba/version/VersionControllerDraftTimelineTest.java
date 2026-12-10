@@ -94,7 +94,8 @@ class VersionControllerDraftTimelineTest {
 
             Map<String, Object> data = body(controller.draftTimeline(PROJECT_ID, DRAFT_ID, 50, "sess"));
 
-            assertEquals(commits, data.get("versions"));
+            assertEquals(commits, ((List<?>) data.get("versions")).stream()
+                    .map(v -> ((VersionController.TimelineEntry) v).entry()).toList());
             // 沿这一稿自己的分支 walk，不是主线 HEAD——传错 ref 会把主线历史当成稿历史返回
             verify(repoService).log(PROJECT_ID, "draft/1000", 50);
             verify(repoService, never()).log(eq(PROJECT_ID), eq("HEAD"), anyInt());

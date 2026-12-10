@@ -382,7 +382,7 @@ public class VersionController {
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(required = false) Long fileId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMember(projectId, sessionId);
+        Long userId = requireMember(projectId, sessionId);
         // 未开启版本记录不是错误：新建项目十有八九没开，概览页的动态块第一天就会撞上。
         // 不早退的话这里会掉进 VersionException 的通用信封（「版本记录操作失败，请重试」），
         // 概览页只能把「还没有版本记录」显示成「读取失败」。
@@ -401,7 +401,7 @@ public class VersionController {
         } else {
             entries = repoService.log(projectId, "HEAD", limit);
         }
-        return ok(Map.of("versions", withRemoteNames(projectId, entries)));
+        return ok(Map.of("versions", withSelf(projectId, userId, withRemoteNames(projectId, entries))));
     }
 
     @GetMapping("/versions/{sha}/changes")
@@ -645,6 +645,18 @@ public class VersionController {
         return entries.stream()
                 .map(e -> e.withAuthorName(VersionAuthorResolver.preferredAuthorName(e, names)))
                 .toList();
+    }
+
+    /**
+     * 时间线的一行：VersionEntry 原样平铺，外加 {@code self}（这一版是不是当前用户交的）。
+     * 署名可能是打码手机号/邮箱、前端不显示，没有 self 就只能一律写成「同事」，
+     * 把用户自己的版本也标成同事（dev-board#2054，0.94.1 RC）。判法与历史接口同一个 isSelf。
+     */
+    public record TimelineEntry(@com.fasterxml.jackson.annotation.JsonUnwrapped VersionEntry entry, boolean self) {}
+
+    private List<TimelineEntry> withSelf(long projectId, Long userId, List<VersionEntry> entries) {
+        VersionAuthorResolver.SelfIdentity me = selfIdentity(projectId, userId);
+        return entries.stream().map(e -> new TimelineEntry(e, isSelf(e, me))).toList();
     }
 
     /** 「我是谁」的一次性快照；resolver 缺席或算不出来时为 null（此后一律判否）。 */
@@ -1285,7 +1297,7 @@ public class VersionController {
             @PathVariable Long draftId,
             @RequestParam(defaultValue = "50") int limit,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMember(projectId, sessionId);
+        Long userId = requireMember(projectId, sessionId);
         if (!repoService.isInitialized(projectId)) {
             return ok(Map.of("versions", List.of()));
         }
@@ -1297,7 +1309,7 @@ public class VersionController {
             return ok(Map.of("versions", List.of()));
         }
         List<VersionEntry> entries = repoService.log(projectId, draft.getBranchName(), limit);
-        return ok(Map.of("versions", withRemoteNames(projectId, entries)));
+        return ok(Map.of("versions", withSelf(projectId, userId, withRemoteNames(projectId, entries))));
     }
 
     @PostMapping("/draft/{id}/switch")

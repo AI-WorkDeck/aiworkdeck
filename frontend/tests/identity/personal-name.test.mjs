@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { personalName, PLACEHOLDER_AUTHOR_NAMES, createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
+import { versionAuthorLabel } from '../../src/utils/versionAuthor.js'
 
 const src = (p) => readFileSync(new URL(`../../src/${p}`, import.meta.url), 'utf8')
 
@@ -71,6 +72,24 @@ test('db#2167: masked identifiers never name anyone in shared or outgoing text',
   assert.doesNotMatch(src('components/client-agent/ClientAgentBuilder.vue'), /name: remote\.publishedBy \|\|/)
   assert.match(src('pages/project-overview/project-overview.vue'), /owner && personalName\(owner\.displayName \|\| owner\.nickname\)/)
   assert.match(src('components/version/CommitHistoryTab.vue'), /personalName\(e\.authorName\)/)
-  assert.match(src('components/version/VersionTimeline.vue'), /authorLabel\(group\.head\.authorName\)/)
-  assert.match(src('components/version/VersionNodeDetail.vue'), /authorLabel\(version\.authorName\)/)
+  // dev-board#2054 (0.94.1 RC row 4): the label needs the whole row (self), not just the name
+  const tl = src('components/version/VersionTimeline.vue')
+  assert.match(tl, /authorLabel\(group\.head\)/)
+  assert.match(tl, /authorLabel\(dv\)/)
+  assert.match(src('components/version/VersionNodeDetail.vue'), /authorLabel\(version\)/)
+  for (const f of ['components/version/VersionTimeline.vue', 'components/version/VersionNodeDetail.vue']) {
+    assert.match(src(f), /versionAuthorLabel\(e, /, f)
+  }
+  assert.match(src('components/project-home/ConversationList.vue'), /personalName\(c\.ownerName\)/)
+  assert.match(src('components/VariablePanel.vue'), /personalName\(it\.creatorName\)/)
+})
+
+test('db#2054: your own versions are "you", never "colleague"; nobody is named by a phone or email', () => {
+  const t = (k, p) => ({ 'account.defaultUserName': '用户', 'version.unnamedColleague': '同事', 'version.authorYou': `${p && p.name}（你）` })[k]
+  assert.equal(versionAuthorLabel({ authorName: '138****8000', self: true }, t), '用户（你）')
+  assert.equal(versionAuthorLabel({ authorName: 'qa.neo@example.com', self: true }, t), '用户（你）')
+  assert.equal(versionAuthorLabel({ authorName: '陆知微', self: true }, t), '陆知微（你）')
+  assert.equal(versionAuthorLabel({ authorName: '律师乙', self: false }, t), '律师乙')
+  assert.equal(versionAuthorLabel({ authorName: '139****0000', self: false }, t), '同事')
+  assert.equal(versionAuthorLabel({ authorName: '139****0000' }, t), '同事')
 })
