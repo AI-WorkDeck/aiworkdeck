@@ -193,6 +193,7 @@
             <component :is="'button'" type="button" v-if="row.updatable" class="msb-row-install msb-row-update" :title="$t('market.updateToVersion', { version: row.raw.version })" @click.stop="openDetail(row)"><text>{{ $t('market.update') }}</text></component>
             <view v-else-if="row.installed" class="msb-row-state ok"><text>{{ $t('market.installedShort') }}</text></view>
             <view v-else-if="row.needsNewerApp" class="msb-row-state off" :title="$t('market.installNeedsNewerApp', { app: row.raw.requiresHostVersion })" @tap.stop="openDetail(row)"><text>{{ $t('market.needsNewerAppShort') }}</text></view>
+            <view v-else-if="row.notIncluded" class="msb-row-state off" @tap.stop="openDetail(row)"><text>{{ $t('components.notIncludedState') }}</text></view>
             <view
               v-else-if="row.canInstall"
               class="msb-row-install"
@@ -485,8 +486,10 @@ export default {
           updatable: isPluginUpdateAvailable(m, this.plugins.find(p => p.id === m.id)),
           paidState: state,
           // W39: a version this app is too old for is not installable from the row; the detail explains why
-          canInstall: canInstall(state) && !m.requiresHostVersion,
+          canInstall: canInstall(state) && !m.requiresHostVersion && !m.notIncluded,
           needsNewerApp: !!m.requiresHostVersion && !(installedIds.has(m.id) || !!m.installed),
+          // dev-board#1941: the Clean Enterprise Build leaves this plugin out; listed, never installable
+          notIncluded: !!m.notIncluded && !(installedIds.has(m.id) || !!m.installed),
           raw: m,
         }
       })

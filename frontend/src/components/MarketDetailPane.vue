@@ -144,7 +144,7 @@
             <!-- 插件：安装（带权限确认）/ 启停 / 卸载 -->
             <template v-else>
               <view
-                v-if="marketInfo && !installedInfo && !needsPurchase && !hostUpdateNeeded"
+                v-if="marketInfo && !installedInfo && !needsPurchase && !hostUpdateNeeded && !marketInfo.notIncluded"
                 class="mdp-btn primary"
                 :class="{ busy }"
                 @tap="doInstallPlugin"
@@ -178,6 +178,8 @@
           </view>
 
           <!-- W39: this version needs a newer app; installing would be refused by the install gate anyway -->
+          <!-- dev-board#1941: the Clean Enterprise Build leaves this plugin out; the install gate refuses it too -->
+          <text v-if="spec.kind === 'plugin' && marketInfo && marketInfo.notIncluded && !installedInfo" class="mdp-purchase-hint" role="note">{{ $t('components.notIncludedState') }}</text>
           <text v-if="hostUpdateNeeded" class="mdp-purchase-hint mdp-host-update" role="note">{{ installedInfo ? $t('market.updateNeedsNewerApp', { version: marketInfo.version, app: marketInfo.requiresHostVersion }) : $t('market.installNeedsNewerApp', { app: marketInfo.requiresHostVersion }) }}</text>
           <text v-if="pluginActionError" class="mdp-purchase-hint" role="alert">{{ pluginActionError }}</text>
           <text v-if="pluginActionHint" class="mdp-purchase-hint" role="status">{{ pluginActionHint }}</text>

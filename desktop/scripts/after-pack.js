@@ -129,14 +129,40 @@ async function buildCdsForPackage(context, resourcesDir, build = require('./back
     return build(resourcesDir);
 }
 
+/**
+ * Clean Enterprise Build (dev-board#1941): the plugins the clean profile leaves out
+ * (legal/licence-policy.json profiles.clean.excludePlugins) are removed from the bundled
+ * official-plugins before signing. The profile comes from -c.extraMetadata.awdBuildProfile,
+ * the same flag the app reads at runtime. Standard builds are untouched.
+ */
+function pruneExcludedPlugins(context, resourcesDir,
+        excluded = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
+    const profile = String(context.packager?.config?.extraMetadata?.awdBuildProfile || 'standard').trim().toLowerCase();
+    if (profile !== 'clean') return [];
+    const root = path.join(resourcesDir, 'official-plugins');
+    if (!fs.existsSync(root)) throw new Error(`bundled official-plugins not found: ${root}`);
+    const removed = [];
+    for (const id of excluded) {
+        const dir = path.join(root, id);
+        if (!fs.existsSync(dir)) continue;
+        fs.rmSync(dir, { recursive: true, force: true });
+        removed.push(id);
+    }
+    for (const id of excluded) if (fs.existsSync(path.join(root, id))) throw new Error(`clean build still bundles ${id}`);
+    console.log(`  • clean profile: removed bundled plugins ${removed.join(', ') || '(none present)'}`);
+    return removed;
+}
+
 /** electron-builder afterPack 钩子。 */
 module.exports = async (context) => {
     if (context.electronPlatformName !== 'darwin') {
+        pruneExcludedPlugins(context, path.join(context.appOutDir, 'resources'));
         await buildCdsForPackage(context, path.join(context.appOutDir, 'resources'));
         return;
     }
 
     const appDir = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+    pruneExcludedPlugins(context, path.join(appDir, 'Contents', 'Resources'));
     const writable = makeJreLegalFilesOwnerWritable(path.join(appDir, 'Contents/Resources/jre/legal'));
     console.log(`  • prepare JRE legal permissions  ownerWritable=${writable}`);
     const resourcesDir = path.join(
@@ -154,3 +180,4 @@ module.exports = async (context) => {
 module.exports.pruneFrameworkLocales = pruneFrameworkLocales;
 module.exports.KEEP_LPROJ = KEEP_LPROJ;
 module.exports.buildCdsForPackage = buildCdsForPackage;
+module.exports.pruneExcludedPlugins = pruneExcludedPlugins;

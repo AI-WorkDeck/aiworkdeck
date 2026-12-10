@@ -41,6 +41,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class LitigationVisualTools implements AgentToolComponent {
 
+    /** 企业洁净版不含诉讼可视化（litviz 为 AGPL-3.0-only）：整组不下发给模型（dev-board#1941）。 */
+    @Override
+    public boolean isAvailable() {
+        return !com.checkba.service.pack.BuildProfile.excludesPlugin("litigation-visual");
+    }
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LitigationVisualTools.class);
 
     private static final Long AGENT_USER_ID = 10001L;

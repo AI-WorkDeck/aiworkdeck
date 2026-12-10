@@ -117,7 +117,8 @@ export function readComponents(sbom, source) {
     for (const c of list || []) {
       out.push({
         name: c.name, version: c.version || '', purl: c.purl || '', source,
-        service: prop(c, 'awd:service') || '', licenses: licenseStrings(c)
+        service: prop(c, 'awd:service') || '', pack: prop(c, 'awd:pack') || '', plugin: prop(c, 'awd:plugin') || '',
+        licenses: licenseStrings(c)
       });
       walk(c.components);
     }
@@ -128,15 +129,19 @@ export function readComponents(sbom, source) {
 
 const keyOf = (c) => c.name.toLowerCase();
 
-// `profile` is a policy.profiles entry: { excludeServices, accept: [{ name, reason, status }] }.
+// `profile` is a policy.profiles entry: { excludeServices, excludePacks, excludePlugins, accept: [{ name, reason, status }] }.
+// status 'excluded' documents a component the profile leaves out (by service, pack or plugin); if such a component
+// is still in the evaluated set the exclusion is not real and the run fails (dev-board#1941).
 export function evaluate(components, policy, profile = {}) {
   const overrides = policy.overrides || {};
   const exService = new Set(profile.excludeServices || []);
+  const exPack = new Set(profile.excludePacks || []);
+  const exPlugin = new Set(profile.excludePlugins || []);
   const accept = new Map((profile.accept || []).map((a) => [a.name.toLowerCase(), a]));
-  const res = { checked: 0, excluded: 0, failures: [], waived: [], lgpl: [], unknown: [], reciprocal: 0 };
+  const res = { checked: 0, excluded: 0, failures: [], waived: [], lgpl: [], unknown: [], reciprocal: 0, notExcluded: [] };
   const seen = new Set();
   for (const c of components) {
-    if (exService.has(c.service)) { res.excluded++; continue; }
+    if (exService.has(c.service) || exPack.has(c.pack) || exPlugin.has(c.plugin)) { res.excluded++; continue; }
     const dedupe = `${keyOf(c)}@${c.version}|${c.licenses.join(',')}`;
     if (seen.has(dedupe)) continue;
     seen.add(dedupe);
@@ -147,7 +152,8 @@ export function evaluate(components, policy, profile = {}) {
     const row = { name: c.name, version: c.version, licenses, source: c.source, service: c.service };
     if (level === 'strong') {
       const a = accept.get(keyOf(c));
-      if (a) res.waived.push({ ...row, reason: a.reason, status: a.status || 'accepted' });
+      if (a && a.status === 'excluded') res.notExcluded.push({ ...row, reason: a.reason });
+      else if (a) res.waived.push({ ...row, reason: a.reason, status: a.status || 'accepted' });
       else res.failures.push(row);
     } else if (level === 'lgpl') res.lgpl.push(row);
     else if (level === 'unknown') res.unknown.push(row);
@@ -191,7 +197,8 @@ export function run(argv, log = console.log) {
   if (pending.length) { log(`PENDING owner decision (${pending.length}, strong copyleft kept only until decided):`); pending.forEach((r) => log(fmt(r) + `\n    reason: ${r.reason}`)); }
   if (res.lgpl.length) { log(`FLAG LGPL (${res.lgpl.length}):`); res.lgpl.forEach((r) => log(fmt(r))); }
   if (res.unknown.length) { log(`UNKNOWN licence (${res.unknown.length}):`); res.unknown.forEach((r) => log(fmt(r))); }
-  let bad = res.failures.length;
+  let bad = res.failures.length + res.notExcluded.length;
+  if (res.notExcluded.length) { log(`FAIL listed as excluded but still in the build (${res.notExcluded.length}):`); res.notExcluded.forEach((r) => log(fmt(r))); }
   if (res.failures.length) { log(`FAIL strong copyleft not accepted (${res.failures.length}):`); res.failures.forEach((r) => log(fmt(r))); }
   if (args.strict) bad += pending.length;
   if (args.failOnLgpl) bad += res.lgpl.length;

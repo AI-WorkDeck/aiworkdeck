@@ -156,6 +156,8 @@ public class PluginMarketService {
         private String minHostVersion;
         /** W39: set (to minHostVersion) only when this app is too old to install that version; never taken from the registry. */
         private String requiresHostVersion;
+        /** dev-board#1941: this edition (Clean Enterprise Build) leaves the plugin out; shown, never installable. */
+        private boolean notIncluded;
     }
 
     private String currentRegistryUrl() {
@@ -182,6 +184,7 @@ public class PluginMarketService {
             throw new IllegalStateException(LangText.of("注册表返回内容无法解析: ", "Failed to parse registry response: ") + e.getMessage());
         }
         list.removeIf(view -> PluginService.isRetired(view.getId()));
+        for (MarketPluginView view : list) view.setNotIncluded(com.checkba.service.pack.BuildProfile.excludesPlugin(view.getId()));
         for (MarketPluginView view : list) {
             view.setSearchTerms(MarketSearchTerms.of(view.getI18n(), view.getName(), view.getDescription()));
             if (view.getId() != null) {
@@ -257,6 +260,11 @@ public class PluginMarketService {
      * @throws IllegalStateException 未配置公钥 / 注册表不可达 / 付费项未连接账户或未购买 / 验签失败 / 哈希不匹配 / 落盘失败
      */
     public synchronized String install(String id) {
+        // dev-board#1941: refused before any registry contact
+        if (com.checkba.service.pack.BuildProfile.excludesPlugin(id)) {
+            throw new IllegalStateException(LangText.of("本版本（企业洁净版）不包含该插件，无法安装",
+                    "This plugin is not included in this edition (Clean Enterprise Build) and cannot be installed"));
+        }
         var connection = purchaseGate.connectionSnapshot();
         String registryUrl = currentRegistryUrl();
         purchaseGate.assertConnection(connection);

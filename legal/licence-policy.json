@@ -1,5 +1,5 @@
 {
-  "$comment": "Policy for scripts/licence-gate/licence-gate.mjs (dev-board#1941). 'overrides' fix licences that a registry does not publish. A profile lists the services it leaves out and the strong-copyleft (AGPL/GPL/SSPL) components it knowingly keeps. status 'accepted' = documented in THIRD-PARTY-COMPONENTS.md; 'pending' = waiting for an owner decision, fails under --strict. Adding a copyleft dependency without a row here fails CI.",
+  "$comment": "Policy for scripts/licence-gate/licence-gate.mjs (dev-board#1941). 'overrides' fix licences that a registry does not publish. A profile lists the services it leaves out and the strong-copyleft (AGPL/GPL/SSPL) components it knowingly keeps. status 'accepted' = documented in THIRD-PARTY-COMPONENTS.md; 'pending' = waiting for an owner decision, fails under --strict; 'excluded' = left out by excludeServices/excludePacks/excludePlugins, and the run fails if the component is still present. Adding a copyleft dependency without a row here fails CI.",
   "overrides": {
     "azure-core": { "license": "MIT", "reason": "Azure SDK for Python, MIT; the PyPI metadata of 1.41.0 carries no licence field." },
     "azure-identity": { "license": "MIT", "reason": "Azure SDK for Python, MIT; older PyPI metadata has no licence field." },
@@ -35,10 +35,12 @@
     },
     "clean": {
       "excludeServices": ["pptx-service", "kokoro-service"],
+      "excludePacks": ["litigation-visual"],
+      "excludePlugins": ["litigation-visual", "dpia-workbench"],
       "accept": [
-        { "name": "mqc-litigation-visual-redraw", "status": "pending", "reason": "Owner decision D2: third-party AGPL-3.0-only code run by the litigation-visual feature. Options: ask the author for a permissive/dual licence, or leave litviz out of the clean build." },
-        { "name": "mqc-timeline-master", "status": "pending", "reason": "Owner decision D2, same as mqc-litigation-visual-redraw." },
-        { "name": "dsh-dpia-workbench", "status": "pending", "reason": "Owner decision D2: optional marketplace plugin with vendored AGPL-3.0-only upstream; decide whether the clean build offers the plugin." }
+        { "name": "mqc-litigation-visual-redraw", "status": "excluded", "reason": "Left out of the clean build (lead plan for #1941, 2026-12-10): the litigation-visual plugin is not bundled and its native pack is never downloaded; the app says the feature is not included in this edition." },
+        { "name": "mqc-timeline-master", "status": "excluded", "reason": "As mqc-litigation-visual-redraw (same litigation-visual pack)." },
+        { "name": "dsh-dpia-workbench", "status": "excluded", "reason": "Left out of the clean build (lead plan for #1941, 2026-12-10): the DPIA Workbench market entry is shown as not included in this edition and cannot be installed." }
       ]
     }
   }

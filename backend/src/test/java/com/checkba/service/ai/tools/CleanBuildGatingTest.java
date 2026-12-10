@@ -77,6 +77,43 @@ class CleanBuildGatingTest {
     }
 
     @Test
+    @DisplayName("#1941 (a): the excluded packs and plugins are exactly the ones legal/licence-policy.json lists")
+    void excludedPacksAndPluginsMatchTheLicencePolicy() throws Exception {
+        JsonNode policy = new ObjectMapper().readTree(Files.readString(Path.of("..", "legal", "licence-policy.json")));
+        Set<String> packs = new HashSet<>(), plugins = new HashSet<>();
+        policy.at("/profiles/clean/excludePacks").forEach(n -> packs.add(n.asText()));
+        policy.at("/profiles/clean/excludePlugins").forEach(n -> plugins.add(n.asText()));
+        assertEquals(packs, BuildProfile.CLEAN_EXCLUDED_PACKS);
+        assertEquals(plugins, BuildProfile.CLEAN_EXCLUDED_PLUGINS);
+    }
+
+    @Test
+    @DisplayName("#1941 (a): clean leaves out litigation visualization and the DPIA plugin; standard keeps them")
+    void litigationVisualAndDpiaAreNotIncluded(@org.junit.jupiter.api.io.TempDir Path bundled) throws Exception {
+        assertTrue(OptionalComponents.isExcludedPack("litigation-visual"));
+        assertFalse(org.mockito.Mockito.mock(LitigationVisualTools.class, org.mockito.Mockito.CALLS_REAL_METHODS).isAvailable());
+        assertFalse(org.mockito.Mockito.mock(LitigationTimelineTools.class, org.mockito.Mockito.CALLS_REAL_METHODS).isAvailable());
+        for (String id : List.of("search", "litigation-visual")) {
+            Files.createDirectories(bundled.resolve(id));
+            Files.writeString(bundled.resolve(id).resolve("manifest.json"), "{\"id\":\"" + id + "\",\"version\":\"1.0.0\"}");
+        }
+        var installer = new com.checkba.service.ai.PluginBundledInstaller(
+                org.mockito.Mockito.mock(com.checkba.service.SystemSettingService.class), bundled.toString(), bundled.resolve("out").toString());
+        assertEquals(List.of("search"), installer.available().stream().map(m -> m.get("id")).toList());
+        var market = org.mockito.Mockito.mock(com.checkba.service.ai.PluginMarketService.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        for (String id : List.of("litigation-visual", "dpia-workbench")) {
+            var e = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> market.install(id));
+            assertTrue(e.getMessage().contains("Clean Enterprise Build") || e.getMessage().contains("企业洁净版"), e.getMessage());
+        }
+
+        System.clearProperty(BuildProfile.PROPERTY);
+        if (System.getenv(BuildProfile.ENV) != null) return;
+        assertFalse(OptionalComponents.isExcludedPack("litigation-visual"));
+        assertTrue(org.mockito.Mockito.mock(LitigationVisualTools.class, org.mockito.Mockito.CALLS_REAL_METHODS).isAvailable());
+        assertEquals(List.of("litigation-visual", "search"), installer.available().stream().map(m -> m.get("id")).toList());
+    }
+
+    @Test
     @DisplayName("standard profile by default; the switch reads the system property and is case-insensitive")
     void profileSwitch() {
         assertTrue(BuildProfile.isClean());

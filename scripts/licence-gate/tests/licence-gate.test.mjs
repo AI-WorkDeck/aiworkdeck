@@ -93,6 +93,18 @@ test('a profile drops the services it excludes', () => {
   assert.match(keep.out, /0 excluded/);
 });
 
+test('a profile drops the packs and plugins it excludes (dev-board#1941)', () => {
+  const r = gate('--profile', 'packs', '--strict', fx('excluded-pack.cdx.json'));
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /1 components checked, 2 excluded by profile/);
+});
+
+test('a row marked excluded fails when its component is still in the build', () => {
+  const r = gate('--profile', 'claimsOnly', fx('excluded-pack.cdx.json'));
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /listed as excluded but still in the build \(2\)/);
+});
+
 test('accepted copyleft passes, pending copyleft fails only under --strict', () => {
   const both = [fx('agpl-in-clean.cdx.json'), fx('gpl-and-sspl.cdx.json')];
   const r = gate('--profile', 'waived', ...both);
@@ -112,10 +124,13 @@ test('repository policy: clean drops pptx-service, every override has a reason, 
   assert.ok(policy.profiles.clean.excludeServices.includes('pptx-service'));
   for (const [name, o] of Object.entries(policy.overrides)) assert.ok(o.license && o.reason, name);
   for (const [pname, p] of Object.entries(policy.profiles)) {
-    for (const a of p.accept) assert.ok(['accepted', 'pending'].includes(a.status) && a.reason, `${pname}/${a.name}`);
+    for (const a of p.accept) assert.ok(['accepted', 'pending', 'excluded'].includes(a.status) && a.reason, `${pname}/${a.name}`);
   }
-  // Nothing accepted in "standard" may be silently missing from "clean" unless clean excludes its service.
-  assert.equal(policy.profiles.clean.accept.every((a) => a.status === 'pending'), true);
+  // Nothing accepted in "standard" may be silently kept in "clean": clean rows are pending or excluded.
+  assert.equal(policy.profiles.clean.accept.every((a) => ['pending', 'excluded'].includes(a.status)), true);
+  // dev-board#1941 (a): the clean build leaves out litigation visualization and the DPIA plugin.
+  assert.deepEqual(policy.profiles.clean.excludePacks, ['litigation-visual']);
+  assert.deepEqual([...policy.profiles.clean.excludePlugins].sort(), ['dpia-workbench', 'litigation-visual']);
 });
 
 test('every standard-profile accepted component is named in THIRD-PARTY-COMPONENTS.md', () => {
