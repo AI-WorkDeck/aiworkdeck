@@ -476,6 +476,28 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 return true;
             });
         }
+        // 出字后停滞换家（dev-board#2233）：与上面的首字节前换家各用一次。只在知道是哪家停滞时重发，
+        // 所以不经 OpenRouter 的通道（百炼等上游不报供应商）天然不触发；平台账户 Key（awdai_）的网关不认 provider，排除。
+        if (maxOutputTokens == null && requestId == null && handler instanceof ReasoningStreamingHandler srh) {
+            final String stallBody = body;
+            AtomicBoolean stallUsed = new AtomicBoolean(false);
+            srh.bindStallRequeue(() -> {
+                StreamSession old = inflight.session;
+                String from = old.provider;
+                if (inflight.cancelled || from == null || from.isBlank() || !stallUsed.compareAndSet(false, true)) return false;
+                if (!old.supersede()) return false;   // 已到终态，不再重发
+                inflight.call.cancel();
+                StreamSession next = new StreamSession(handler, false);
+                next.offerTools(toolSpecifications);
+                next.generationTag = generationTag;
+                String retryBody = withProviderRequeue(stallBody, from, providerRouting == null ? null : providerRouting.sort());
+                log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
+                inflight.session = next;
+                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null);
+                if (inflight.cancelled) inflight.call.cancel();
+                return true;
+            });
+        }
         return inflight;
     }
 
