@@ -6,8 +6,8 @@ if ($env:GITHUB_ACTIONS -ne 'true') { throw 'GitHub-hosted runner only' }
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $cdp = Join-Path $PSScriptRoot 'cdp.mjs'
 function Log($m) { $l = "$([DateTime]::UtcNow.ToString('o')) $m"; Add-Content "$Out\timeline.log" $l; Write-Host $l }
-function R([string]$e) { $r = & node $cdp renderer 19190 $e 2>&1; Log "renderer: $e => $r"; return $r }
-function M([string]$e) { $r = & node $cdp main 19191 $e 2>&1; Log "main: $e => $r"; return $r }
+function Ren([string]$e) { $r = & node $cdp renderer 19190 $e 2>&1; Log "renderer: $e => $r"; return $r }
+function Mn([string]$e) { $r = & node $cdp main 19191 $e 2>&1; Log "main: $e => $r"; return $r }
 function Snap([string]$tag) {
   Get-DnsClientCache | Select-Object Entry,Data | Sort-Object Entry -Unique | ConvertTo-Json | Set-Content "$Out\dns-$tag.json"
   Get-ChildItem "$env:APPDATA" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'AI WorkDeck|aiworkdeck' -and $_.Name -match 'Dictionar|\.bdic$' } |
@@ -38,26 +38,26 @@ $app = Start-Process $exe -ArgumentList $appArgs -PassThru
 $deadline = (Get-Date).AddSeconds(240); $ready = $false
 while ((Get-Date) -lt $deadline -and -not $ready) { Start-Sleep 5; try { $ready = ((& node $cdp renderer 19190 'document.readyState==="complete" && document.body.innerText.length>50') -eq 'true') } catch {} }
 Log "renderer ready=$ready"
-M 'process.mainModule.require("electron").app.getVersion()'
-M '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages()}})()'
-M 'process.mainModule.require("electron").app.getLocale()'
+Mn 'process.mainModule.require("electron").app.getVersion()'
+Mn '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages()}})()'
+Mn 'process.mainModule.require("electron").app.getLocale()'
 Log 'idle 120 s (startup window)'; Start-Sleep 120; Snap 'after-startup'
-R 'location.href'
-R 'Array.from(document.querySelectorAll("textarea,[contenteditable=true],input[type=text]")).map(e=>({tag:e.tagName,sc:e.spellcheck,cls:String(e.className).slice(0,60),ph:e.placeholder||""}))'
+Ren 'location.href'
+Ren 'Array.from(document.querySelectorAll("textarea,[contenteditable=true],input[type=text]")).map(e=>({tag:e.tagName,sc:e.spellcheck,cls:String(e.className).slice(0,60),ph:e.placeholder||""}))'
 Log 'type misspelled English + Chinese into the first editable fields'
-R 'TYPE:textarea|teh quick brwon fox recieve the contarct 合同条款'
+Ren 'TYPE:textarea|teh quick brwon fox recieve the contarct 合同条款'
 Start-Sleep 5
-R 'TYPE:[contenteditable=true]|teh quick brwon fox recieve'
+Ren 'TYPE:[contenteditable=true]|teh quick brwon fox recieve'
 Log 'idle 120 s (typing window)'; Start-Sleep 120; Snap 'after-typing'
-M '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages()}})()'
+Mn '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages()}})()'
 # POSITIVE CONTROL (after the measurement, labelled): force en-US so a Hunspell download, if the platform does one,
 # shows up in the same net log. Proves the method can see a dictionary fetch.
 Log 'CONTROL: setSpellCheckerLanguages([en-US])'
-M '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerLanguages(["en-US"]); return s.getSpellCheckerLanguages()})()'
-R 'TYPE:textarea|teh brwon'
+Mn '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerLanguages(["en-US"]); return s.getSpellCheckerLanguages()})()'
+Ren 'TYPE:textarea|teh brwon'
 Start-Sleep 60; Snap 'after-control'
 Log 'quit'
-try { M 'process.mainModule.require("electron").app.exit(0)' } catch {}
+try { Mn 'process.mainModule.require("electron").app.exit(0)' } catch {}
 Start-Sleep 10; Stop-Job $sampler
 Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($install) } | Stop-Process -Force -ErrorAction SilentlyContinue
 $net = Get-Content "$Out\netlog.json" -Raw -ErrorAction SilentlyContinue
