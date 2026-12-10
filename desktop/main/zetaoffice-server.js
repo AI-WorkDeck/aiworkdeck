@@ -102,6 +102,14 @@ function loadLowaEncodings(root) {
 // Proxy a full https URL to res, following up to 4 redirects. Streams the body
 // and forwards the headers that matter for WASM (content-type/encoding/length).
 function proxyUrl(url, res, redirects = 0) {
+  // 洁净版（dev-board#1941）：引擎文件全部内置，缺了就是安装包不完整，不去连 cdn.zetaoffice.net（PRIVACY 未声明）
+  if (require('./services/build-profile').isClean()) {
+    const file = String(url).split('/').pop()
+    console.warn('[zetaoffice] clean build: LOWA file not bundled, CDN fallback refused:', file)
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+      .end('Editor engine file "' + file + '" is missing from this installation. The clean edition never downloads it; reinstall the package.')
+    return
+  }
   let parsedUrl
   try {
     parsedUrl = new URL(url)
