@@ -162,6 +162,9 @@ log "PHASE_6_DONE"
 log "[7] stage artifacts"
 for sym in uno_main '"FS"' callMain specialHTMLTargets; do
   grep -qF "$sym" "$ART/soffice.js" || die "export-missing:$sym"; done
+# A1 (dev-board#1939): 2 GB heap and the O(1) heap-probe export are really in the link
+grep -qF 'INITIAL_MEMORY=Module["INITIAL_MEMORY"]||2147483648' "$ART/soffice.js" || die heap-not-2gb
+grep -qF '_emscripten_get_sbrk_ptr' "$ART/soffice.js" || die export-missing:sbrk
 cp -p "$ART"/soffice.js "$ART"/soffice.wasm "$ART"/soffice.data "$ART"/soffice.data.js.metadata "$OUT/"
 cd "$OUT" && sha256sum soffice.* > sha256.txt && cat sha256.txt
 gzip -kf soffice.wasm soffice.data soffice.js

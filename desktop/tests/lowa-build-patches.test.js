@@ -133,9 +133,15 @@ function createMockLibreOfficeTree(rootDir, { use242Layout = false } = {}) {
     path.join(rootDir, 'solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk'),
     [
       '# Mock EMSCRIPTEN_INTEL_GCC.mk',
+      'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB',
       'gb_LinkTarget_LDFLAGS += -s EXPORTED_RUNTIME_METHODS=["ClassHandle"$(if $(ENABLE_QT6),$(COMMA)"FS"$(COMMA)"callMain"$(COMMA)"specialHTMLTargets")]',
       '',
     ].join('\n')
+  )
+
+  writeFileEnsured(
+    path.join(rootDir, 'desktop/util/Executable_soffice_bin-emscripten-exports'),
+    ['#', '_main', '_libreofficekit_hook', '_lok_preinit', '_malloc', '_free', ''].join('\n')
   )
 
   writeFileEnsured(
@@ -442,6 +448,11 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     // Verify key anchors in patched files
     const gbuildMk = readLf(path.join(tmpDir, 'solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk'))
     assert.match(gbuildMk, /"ClassHandle"\$\(COMMA\)"FS"\$\(COMMA\)"callMain"\$\(COMMA\)"specialHTMLTargets"\]/)
+    // A1 (dev-board#1939): fixed 2 GB heap (not more: >2 GB turns on unsigned-pointer mode) and the sbrk export
+    assert.match(gbuildMk, /^gb_EMSCRIPTEN_LDFLAGS \+= -s TOTAL_MEMORY=2GB$/m)
+    assert.doesNotMatch(gbuildMk, /TOTAL_MEMORY=1GB|ALLOW_MEMORY_GROWTH/)
+    const exportsList = readLf(path.join(tmpDir, 'desktop/util/Executable_soffice_bin-emscripten-exports'))
+    assert.equal(exportsList.split('\n').filter((l) => l === '_emscripten_get_sbrk_ptr').length, 1)
 
     const qtInstanceCxx = readLf(path.join(tmpDir, 'vcl/qt5/QtInstance.cxx'))
     assert.match(qtInstanceCxx, /AAA-CJK\.ttc/)
