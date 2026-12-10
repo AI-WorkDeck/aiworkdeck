@@ -56,7 +56,7 @@
   <g transform="translate(794, 112)">
     <rect x="0" y="0" width="286" height="168" rx="10" fill="#FFFFFF" stroke="#DCD3C2" stroke-width="1"/>
     <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#8A6D3B">03 · 原生 WORD 交付</text>
-    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#153226">字符级修订留痕</text>
+    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#153226">精确修订留痕</text>
 
     <rect x="20" y="68" width="246" height="50" rx="6" fill="#FAF9F5" stroke="#E2DAC8" stroke-width="0.9"/>
     <text x="30" y="88" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="12" fill="#153226">交货期限不晚于 <tspan fill="#9E3F34" text-decoration="line-through">3月15日</tspan> <tspan fill="#1E6044" text-decoration="underline">3月31日</tspan></text>

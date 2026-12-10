@@ -64,7 +64,7 @@
   <g transform="translate(794, 112)">
     <rect x="0" y="0" width="286" height="168" rx="10" fill="#FFFFFF" stroke="#DCD3C2" stroke-width="1"/>
     <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.6" fill="#8A6D3B">03 · NATIVE WORD OUTPUT</text>
-    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="18" fill="#153226">Character-Level Redlines</text>
+    <text x="20" y="54" font-family="Georgia, 'Times New Roman', serif" font-size="18" fill="#153226">Precise Redlines</text>
 
     <!-- Redline specimen box -->
     <rect x="20" y="68" width="246" height="50" rx="6" fill="#FAF9F5" stroke="#E2DAC8" stroke-width="0.9"/>

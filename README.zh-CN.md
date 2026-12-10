@@ -103,7 +103,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/mcp-flow-zh-dark.svg">
-    <img src=".github/assets/readme/mcp-flow-zh-light.svg" alt="本机 MCP 文档修订执行架构：外部 Agent 通过 propose_revision 提交结构化提案，经唯一命中校验后由人工审阅并落为原生 Word 字符级修订。" width="100%">
+    <img src=".github/assets/readme/mcp-flow-zh-light.svg" alt="本机 MCP 文档修订执行架构：外部 Agent 通过 propose_revision 提交结构化提案，经唯一命中校验后由人工审阅并落为原生 Word 精确修订。" width="100%">
   </picture>
 </p>
 
@@ -140,7 +140,7 @@ DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
-- <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出字符级 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
+- <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
 
 <a id="今天已经可以检查什么"></a>
@@ -151,7 +151,7 @@ DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 
 | 基础能力 | 查看实现 |
 |---|---|
-| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中字符级修订、保留痕迹并可从检查点恢复 | [工程深度文章](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md) · [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
+| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中精确修订、保留痕迹并可从检查点恢复 | [工程深度文章](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md) · [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
 | 本机 MCP 文档修订执行（`propose_revision`）与零依赖 stdio 桥接器 | [MCP 快速上手](docs/mcp-server.md) · [stdio 桥接器](tools/mcp-stdio-bridge/) |
 | 能检测锚点变化的依据关联；可扩展的证据提供方接口 | [依据关联契约](docs/EVIDENCE_CONTRACT.md) · [提供方示例](examples/hello-evidence-plugin/) |
 | 基于 Git 的历史、三方文档合并、段落级来源归属 | [版本引擎](backend/src/main/java/com/checkba/version/) |
