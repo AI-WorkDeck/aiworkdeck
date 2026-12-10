@@ -3676,6 +3676,9 @@ function slideTextDetails(shape) {
       const para = en.nextElement();
       const text = String(para.getString() || '');
       const item = { text: text.slice(0, 12000 - chars), formatScope: 'paragraph-defaults', format: slideTextStyle(para), runs: [] };
+      let level = -1; try { const n = Number(para.getPropertyValue('NumberingLevel')); if (Number.isFinite(n)) level = n; } catch (e) {}
+      let isNum = true; try { isNum = para.getPropertyValue('NumberingIsNumber') !== false; } catch (e) {}
+      item.level = Math.max(0, level); item.bullet = level >= 0 && isNum;
       paragraphs.push(item);
       chars += text.length;
       if (chars > 12000) return { paragraphs: paragraphs, truncated: true, available: true };
@@ -3693,38 +3696,61 @@ function slideTextDetails(shape) {
 
 // Slide text: models write list points as "• x" / "- x" lines (patrol 1202-2110).
 // Typed glyphs end up in the text with real bullets off (a:buNone, no hanging
-// indent). When every non-empty line carries a marker, strip the markers and
-// make those paragraphs real list paragraphs. Returns the number of bullets set.
-const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
-function slideBulletLines(text) {
-  const lines = String(text).split('\n');
-  const content = lines.filter(l => l.trim());
-  if (!content.length || !content.every(l => SLIDE_BULLET_RE.test(l))) return null;
-  return lines.map(l => l.replace(SLIDE_BULLET_RE, ''));
+// indent). One contract for every slide text writer (dev-board#2151): a line
+// that starts with a marker is a real list paragraph, each 2 spaces or 1 tab
+// before the marker is one sub-level; a line without a marker is plain text.
+const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
+function slideLines(text) {
+  return String(text).split('\n').map(l => {
+    if (!SLIDE_BULLET_RE.test(l)) return { text: l, bullet: false, level: 0 };
+    const indent = l.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
+    return { text: l.replace(SLIDE_BULLET_RE, ''), bullet: true, level: Math.min(8, Math.floor(indent / 2)) };
+  });
 }
+// Read back what the engine really holds, so the tool result (and the model's summary) states real levels.
+function slideParagraphs(shape) {
+  const out = [];
+  try {
+    const en = shape.getText().createEnumeration();
+    while (en.hasMoreElements() && out.length < 50) {
+      const para = en.nextElement();
+      const text = String(para.getString() || '');
+      if (!text.trim()) continue;
+      let level = -1, bullet = false;
+      // A plain paragraph reopened from .pptx (buNone) reports no level at all.
+      try { const n = Number(para.getPropertyValue('NumberingLevel')); if (Number.isFinite(n)) level = n; } catch (e) {}
+      try { bullet = level >= 0 && para.getPropertyValue('NumberingIsNumber') !== false; } catch (e) {}
+      out.push({ text: text.slice(0, 40), level: Math.max(0, level), bullet: bullet });
+    }
+  } catch (e) {}
+  return out;
+}
+// Plain text box: list paragraphs get their own numbering rule (• level 0, – deeper) and an 18pt hanging indent per level.
 function setSlideText(shape, text) {
-  const bullets = slideBulletLines(text);
-  shape.getText().setString(bullets ? bullets.join('\n') : text);
-  if (!bullets) return 0;
-  let count = 0;
+  const lines = slideLines(text);
+  if (!lines.some(l => l.bullet)) { shape.getText().setString(text); return 0; }
+  shape.getText().setString(lines.map(l => l.text).join('\n'));
+  let count = 0, i = 0;
   const NT = css.style.NumberingType || {};
   const CHAR_SPECIAL = NT.CHAR_SPECIAL != null ? NT.CHAR_SPECIAL : 6;
+  const long = n => new zetajs.Any(zetajs.type.long, n);
   const en = shape.getText().createEnumeration();
-  while (en.hasMoreElements()) {
+  while (en.hasMoreElements() && i < lines.length) {
     const para = en.nextElement();
-    if (!String(para.getString()).trim()) continue;
+    const line = lines[i++];
+    if (!line.bullet || !String(para.getString()).trim()) continue;
+    const margin = ptToMm100(18 * (line.level + 1));
     const rules = para.getPropertyValue('NumberingRules');
     // Impress (EditEngine) rejects a plain JS array here; it needs a typed
     // sequence<PropertyValue> Any, unlike Writer's makeNumberingRules path.
-    const long = n => new zetajs.Any(zetajs.type.long, n);
-    rules.replaceByIndex(0, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
-      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', '•'), mkProp('BulletRelSize', shortAny(100)),
-      mkProp('LeftMargin', long(ptToMm100(18))), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
+    rules.replaceByIndex(line.level, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
+      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', line.level ? '–' : '•'), mkProp('BulletRelSize', shortAny(100)),
+      mkProp('LeftMargin', long(margin)), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
     para.setPropertyValue('NumberingRules', rules);
     // A text box paragraph has outline depth -1, which never shows a bullet.
-    para.setPropertyValue('NumberingLevel', shortAny(0));
+    para.setPropertyValue('NumberingLevel', shortAny(line.level));
     para.setPropertyValue('NumberingIsNumber', true);
-    para.setPropertyValue('ParaLeftMargin', ptToMm100(18));
+    para.setPropertyValue('ParaLeftMargin', margin);
     para.setPropertyValue('ParaFirstLineIndent', -ptToMm100(18));
     count++;
   }
@@ -3771,18 +3797,17 @@ function matchDeckTitle(page, pageIndex, title, pw, ph) {
   } catch (e) {}
 }
 // 版式正文占位（presentation.OutlinerShape）写文字：项目符号与字体交给主题的大纲样式，只设大纲层级
-// （dev-board#2151）。「- 」行前每 2 个空格或 1 个 Tab 进一级；不带符号的行在第 0 级（版式本身会给符号）。
+// （dev-board#2151）。「- 」行是要点，前面每 2 个空格或 1 个 Tab 进一级；不带符号的行是普通文字（关掉版式符号）。
 function setOutlineText(shape, text) {
-  const items = String(text).split('\n').filter(l => l.trim()).map(l => {
-    const indent = (l.match(/^[ \t]*/)[0] || '').replace(/\t/g, '  ').length;
-    return { level: SLIDE_BULLET_RE.test(l) ? Math.min(8, Math.floor(indent / 2)) : 0, text: l.replace(SLIDE_BULLET_RE, '').trim() };
-  });
+  const items = slideLines(text).filter(l => l.text.trim()).map(l => ({ ...l, text: l.text.trim() }));
   shape.getText().setString(items.map(i => i.text).join('\n'));
   const en = shape.getText().createEnumeration();
   let i = 0;
   while (en.hasMoreElements() && i < items.length) {
     const para = en.nextElement();
     try { para.setPropertyValue('NumberingLevel', shortAny(items[i].level)); } catch (e) {}
+    // Set both ways: setString keeps the first paragraph's old bullet state.
+    try { para.setPropertyValue('NumberingIsNumber', items[i].bullet); } catch (e) {}
     i++;
   }
   return items.length;
@@ -12905,12 +12930,17 @@ const EXEC = {
     let bullets = 0;
     try {
       if (previousText !== text) {
-        bullets = setSlideText(rs.shape, text);
+        // A layout body placeholder takes outline levels from the theme, like slide_add_page's body (dev-board#2151).
+        let outline = false; try { outline = rs.shape.supportsService('com.sun.star.presentation.OutlinerShape'); } catch (e) {}
+        if (outline) setOutlineText(rs.shape, text);
+        else bullets = setSlideText(rs.shape, text);
         // Impress setString alone leaves isModified false; trigger the normal autosave listener.
         xModel.setModified(true);
       }
     } catch (e) { return slideFail('写入形状文字失败: ' + errStr(e)); }
-    return bullets ? { success: true, previousText: previousText, bullets: bullets } : { success: true, previousText: previousText };
+    const out = { success: true, previousText: previousText, paragraphs: slideParagraphs(rs.shape) };
+    if (bullets) out.bullets = bullets;
+    return out;
   },
   // [幻灯片·写] 跨页（或限定单页）查找替换文字，覆盖普通文本框与表格单元格。
   // 缺省只替换第一处命中即返回；all=true 替换全部匹配。
@@ -13127,16 +13157,18 @@ const EXEC = {
             }
           } catch (e) { return partial('write-title', errStr(e)); }
         }
+        let bodyParagraphs = null;
         if (wantBody != null) {
           try {
             const bodyShape = placeholderOf(['com.sun.star.presentation.OutlinerShape', 'com.sun.star.presentation.SubtitleShape']);
-            if (bodyShape) setOutlineText(bodyShape, wantBody);
+            if (bodyShape) { setOutlineText(bodyShape, wantBody); bodyParagraphs = slideParagraphs(bodyShape); }
             else {
               const box = createTextBox();
               if (!box) return partial('create-body');
               box.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
               box.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
               setSlideText(box, wantBody);
+              bodyParagraphs = slideParagraphs(box);
             }
           } catch (e) { return partial('write-body', errStr(e)); }
         }
@@ -13146,6 +13178,7 @@ const EXEC = {
         const shapes = [];
         try { for (let i = 0; i < page.getCount(); i++) { const sh = page.getByIndex(i); shapes.push({ shapeName: sh.getName(), kind: shapeKind(sh) }); } } catch (e) {}
         return { success: true, slideNumber: insertIndex + 1, layout: layoutOut, shapes: shapes, slides: slidePageListBrief(),
+          ...(bodyParagraphs ? { paragraphs: bodyParagraphs } : {}),
           note: '新页之后的页码都已后移一位，后续操作以 slides 里的新页码为准；改新页文字用 shapes 里的 shapeName' };
       } catch (e) { return partial('initialize', errStr(e)); }
     } finally {
@@ -13262,7 +13295,7 @@ const EXEC = {
     ensureShapeNames(r0.page);
     let name = ''; try { name = shape.getName(); } catch (e) {}
     try { if (ctrl && ctrl.select) ctrl.select(shape); } catch (e) {}
-    return bullets ? { success: true, shapeName: name, bullets: bullets } : { success: true, shapeName: name };
+    return bullets ? { success: true, shapeName: name, bullets: bullets, paragraphs: slideParagraphs(shape) } : { success: true, shapeName: name };
   },
   // [幻灯片·写] 插入形状：矩形/椭圆/线条走对应 UNO 服务；三角形走 CustomShape +
   // CustomShapeGeometry（Type='triangle' 是 LO 内建的预设几何名，与形状库里的三角形
