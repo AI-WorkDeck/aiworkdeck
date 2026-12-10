@@ -306,6 +306,9 @@ jobs:
       - name: Format Painter in Word and Excel on the real engine (saved-file checks)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-format-painter
+      - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
 
   frontend:
     name: Frontend (build:h5)

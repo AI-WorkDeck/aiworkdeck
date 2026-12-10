@@ -47,7 +47,7 @@ const KEY = { DOWN: 1024, UP: 1025, LEFT: 1026, RIGHT: 1027, HOME: 1028, END: 10
 const SERVICE = { writer: 'com.sun.star.text.TextDocument', calc: 'com.sun.star.sheet.SpreadsheetDocument', impress: 'com.sun.star.presentation.PresentationDocument' }
 
 function build(kind, opts = {}) {
-  const seen = { posted: [], dispatched: [], writerInserts: [], timers: [], fullScreen: true, refreshScheduled: 0, wakes: 0 }
+  const seen = { posted: [], dispatched: [], writerInserts: [], commentSteps: [], timers: [], fullScreen: true, refreshScheduled: 0, wakes: 0 }
   const componentWindow = { name: 'component-window' }
   const container = {}
   Object.defineProperty(container, 'FullScreen', { get: () => seen.fullScreen, set: (v) => { seen.fullScreen = v } })
@@ -82,6 +82,7 @@ function build(kind, opts = {}) {
     verifySnapshot: () => ({}), viewCursorCellName: () => null,
     atHyperlinkEnd: () => false, detachTypedFromHyperlink: () => {},
     dispatchUno: (url) => seen.dispatched.push(url),
+    stepOverCommentEnds: (forward) => seen.commentSteps.push(forward), // dev-board#2180
     UI_COMMANDS: { line_start: '.uno:GoToStartOfLine', page_down: '.uno:PageDown', bold: '.uno:Bold' },
     deselect: () => ({ success: true, name: 'escape', writer: true }),
     formatPainterOn: () => !!opts.painterOn,
@@ -192,6 +193,7 @@ test('writer：原语照旧走视图光标，一个按键都不投递', () => {
   assert.deepEqual(seen.posted, [])
   assert.deepEqual(seen.writerInserts, ['甲乙', '<para>', 'left+'])
   assert.deepEqual(seen.dispatched, ['.uno:SwBackspace', '.uno:Delete', '.uno:GoToStartOfLine'])
+  assert.deepEqual(seen.commentSteps, [false, true], 'Backspace/Delete step over comment end anchors first (dev-board#2180)')
   assert.equal(seen.wakes, 0, 'Writer retains its existing scheduling')
 })
 
