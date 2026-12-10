@@ -9025,6 +9025,7 @@ export default {
               frontendEntry
             }
           })
+          const firstList = !this.dynamicPluginsLoaded
           this.dynamicPluginsLoaded = true
           this.cachedRailPlugins = []
           saveRailPluginCache(uniStorage, this.dynamicPlugins)
@@ -9036,9 +9037,10 @@ export default {
             this.leftPaneKey = this.hasNamedProject ? 'files' : NO_PROJECT_DEFAULT_PANE
             if (!this.leftPaneKey) this.sidebarCollapsed = true
           }
-          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏
+          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏。
+          // 只在第一份清单时对齐：之后的重载（市场装技能、检查更新）没换标签，左栏留在用户放的地方（dev-board#2184）
           if (!this.lastCorePaneKey && this.hasNamedProject && !this.isClientView) this.lastCorePaneKey = 'files'
-          this.syncShellToActiveTab?.()
+          if (firstList) this.syncShellToActiveTab?.()
           this.replayPendingRailTap?.()
           console.log('Dynamic plugins loaded:', this.dynamicPlugins)
         }

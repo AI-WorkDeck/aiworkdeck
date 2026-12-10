@@ -8,9 +8,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { pluginWorkspaceTabMethods } from '../../src/pages/project-overview/pluginWorkspaceTabs.js'
 import { pluginViews, isGlobalPlugin, hasPluginNavigation, hasPluginPanel, isLegacyThemeGallery } from '../../src/utils/pluginViews.js'
+import { shellSideFor, isContextPaneKey } from '../../src/pages/project-overview/shellContext.js'
 
 const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 const sidebar = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
+const panelSwitching = readFileSync(new URL('../../src/pages/project-overview/panelSwitching.js', import.meta.url), 'utf8')
 const flush = () => new Promise(resolve => setImmediate(resolve))
 const quiet = { log() {}, warn() {}, error() {} }
 const plugin = (extra = {}) => ({ id: 'tencent-meeting', name: '腾讯会议', enabled: true, frontendEntry: 'web/index.html', permissions: ['file_read'], ...extra })
@@ -219,3 +221,39 @@ test('already installed legacy skin galleries stay preview-only, while functiona
   h.vm.reconcilePluginTabs()
   assert.deepEqual(h.vm.leftFiles, [])
 })
+
+// dev-board#2184 (Q, HS-3): with the 日程 tab active, installing a skill or 检查更新 in 插件市场 reloads the plugin list,
+// and the reload re-ran the tab -> side-panel sync, throwing the lawyer from 插件市场 to 日程. Only a tab change (or the
+// first plugin list, which is when plugin tabs become recognisable) may move the panel.
+const calendar = () => plugin({ id: 'calendar', name: '日程', frontendEntry: undefined, contributes: { views: [
+  { id: 'calendar-side', placement: 'sidebar', scope: 'project', entry: 'web/side.html' },
+  { id: 'calendar-main', placement: 'workspace', scope: 'project', entry: 'web/index.html' }] } })
+function calendarTabHarness() {
+  const h = harness()
+  const deps = { shellSideFor, isContextPaneKey, workbenchStorageKey: (id, key) => `${id}_${key}`, uni: { setStorageSync() {} } }
+  Object.assign(h.vm, { projectId: 1, isChatMode: false, isClientView: false, sidebarCollapsed: false, shellAutoCollapsed: false,
+    lastCorePaneKey: 'files', shellActiveTab: { id: 't-cal', tabType: 'plugin', pluginId: 'calendar' }, triggerWorkbenchResize() {},
+    $nextTick(fn) { fn() } })
+  h.vm.syncShellToActiveTab = method(panelSwitching, 'syncShellToActiveTab', deps).bind(h.vm)
+  return h
+}
+
+test('first plugin list: the active 日程 tab brings its side panel (the intended sync)', async () => {
+  const h = calendarTabHarness(); h.vm.dynamicPluginsLoaded = false
+  h.setResponse([calendar()]); await h.vm.loadDynamicPlugins()
+  assert.equal(h.vm.leftPaneKey, 'plugin-calendar')
+})
+
+for (const event of ['awd:market-changed', 'awd:market-changed-from-sidebar']) {
+  test(`${event} with the 日程 tab active keeps the side panel on 插件市场 (dev-board#2184)`, async () => {
+    const h = calendarTabHarness(); await flush()
+    h.setResponse([calendar()]); await h.emit(event)
+    h.vm.leftPaneKey = 'market' // the lawyer opens 插件市场 while 日程 stays the active tab
+    for (const list of [[calendar()], [calendar(), plugin()], [calendar()]]) { // install, install, uninstall
+      h.setResponse(list); await h.emit(event)
+      assert.equal(h.vm.leftPaneKey, 'market')
+    }
+    h.vm.syncShellToActiveTab() // the tab watcher on a real tab change still follows
+    assert.equal(h.vm.leftPaneKey, 'plugin-calendar')
+  })
+}
