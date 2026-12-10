@@ -24,12 +24,13 @@ function worker({ writer = true, collapsed = true, foreign = false, cell = false
   const ranges = [{}], retired = []
   const paraIndex = { model: xModel, ranges, total: 1, viewMode: view }
   const spanningDeletionCache = joined === 'unknown' ? { model: xModel, revision: 2, value: false } : { model: xModel, revision: 3, value: joined }
-  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
+  // recordChangesOn false: the dev-board#2209 Final-view detour stays out of these (final-view-joined-delete.test.mjs)
+  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache', 'recordChangesOn',
     `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3;
      ${helpers}
      return { inParagraphDelete, deleteKey, textOnlyIf, depth: () => textOnlyEditDepth, edits: () => textOnlyEdits }`)(
     () => writer, { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)),
-    paraIndex, (r) => retired.push(r), spanningDeletionCache)
+    paraIndex, (r) => retired.push(r), spanningDeletionCache, () => false)
   return { ...fns, released, made, paraIndex, ranges, retired }
 }
 
