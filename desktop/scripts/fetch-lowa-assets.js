@@ -159,6 +159,37 @@ const FONT_PINS = {
 
 const distRoot = path.join(__dirname, '../../frontend/dist/zetaoffice');
 
+// Metric-adjusted copies of the Chinese fonts (dev-board#2231, cjk-metric-fonts.js), derived from the pinned
+// files above after they validate. The output is pinned too: the derivation is deterministic, and a change in
+// it must be reviewed. The OFL text and the modification note ship next to them.
+const { deriveMetricFont, METRIC_FONTS } = require('./cjk-metric-fonts');
+const METRIC_FONT_PINS = {
+  'cjk-song-metric.otf': 'db24cf6c3eb7bd09e4df368bf01a6428743bb9e2ac7365f301ea5bb35babf18a',
+  'cjk-hei-metric.otf':  '62646e966830b9aa77ccd68645755fa799ed2449a40bd9438998313cc15c0a89',
+  'cjk-sans-metric.otf': '56b79e27333697d583ee269b0fca151b0d1b5ace7a82800fae8798842b41bc36',
+};
+const METRIC_FONT_TEXTS = {
+  'cjk-metric-fonts-OFL.txt': path.join(__dirname, 'fonts/OFL-1.1-noto-cjk.txt'),
+  'cjk-metric-fonts-NOTICE.txt': path.join(__dirname, 'fonts/cjk-metric-fonts-NOTICE.txt'),
+};
+function sha256(bytes) { return crypto.createHash('sha256').update(bytes).digest('hex'); }
+function deriveMetricFonts(root = distRoot) {
+  for (const spec of METRIC_FONTS) {
+    const destPath = path.join(root, spec.dest);
+    if (fs.existsSync(destPath) && sha256(fs.readFileSync(destPath)) === METRIC_FONT_PINS[spec.dest]) {
+      console.log('  = ' + spec.dest + ' (cached)');
+      continue;
+    }
+    const out = deriveMetricFont(fs.readFileSync(path.join(root, spec.src)), spec);
+    const got = sha256(out);
+    if (got !== METRIC_FONT_PINS[spec.dest]) throw new Error('validation failed for ' + spec.dest + ': sha256 ' + got + ' != pinned ' + METRIC_FONT_PINS[spec.dest]);
+    fs.writeFileSync(destPath + '.part', out);
+    fs.renameSync(destPath + '.part', destPath);
+    console.log('  + ' + spec.dest + ' (' + spec.family + ', derived from ' + spec.src + ')');
+  }
+  for (const [name, from] of Object.entries(METRIC_FONT_TEXTS)) fs.copyFileSync(from, path.join(root, name));
+}
+
 // serve: 'lowa'   -> served by /lowa/*; stored as received; encoding replayed.
 //        'static' -> served by the plain static handler (no encoding replay), so
 //                    it MUST be identity on disk (we request identity + assert).
@@ -485,6 +516,14 @@ async function fetchAsset(a) {
 }
 
 async function main() {
+  // --fonts-only: just the pinned fonts and their metric copies (a local `npm run build:zetaoffice` empties dist;
+  // without the CJK fonts Chinese text is laid out with an arbitrary fallback and page counts are wrong).
+  if (process.argv.includes('--fonts-only')) {
+    console.log('Fetching the bundled fonts into ' + distRoot);
+    for (const a of ASSETS) if (FONT_PINS[a.dest]) await fetchAsset(a);
+    deriveMetricFonts();
+    return;
+  }
   console.log('Fetching LOWA runtime + CJK font into ' + distRoot);
   if (usingCustomBase) console.log('  LOWA source: ' + LOWA_BASE + ' (LOWA_BASE_URL)');
   // 未设 LOWA_BASE_URL 时拿的是上游通用 zetaoffice_latest，不是发版用的自建 zh-CN 引擎
@@ -507,6 +546,7 @@ async function main() {
     total += size;
     if (a.serve === 'lowa' && enc) encodings[path.basename(a.dest)] = enc;
   }
+  deriveMetricFonts();
   fs.writeFileSync(path.join(distRoot, 'lowa/.encodings.json'), JSON.stringify(encodings) + '\n');
   // Written last: only a complete, validated runtime is ever stamped reusable.
   fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: LOWA_BASE }) + '\n');
@@ -521,4 +561,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts };

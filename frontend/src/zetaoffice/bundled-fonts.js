@@ -8,6 +8,11 @@ export const BUNDLED_FONTS = Object.freeze([
   { url: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif' },
   { url: './cjk-kai.ttf', family: '霞鹜文楷', category: 'kai' },
   { url: './cjk-fangsong.ttf', family: '朱雀仿宋（预览测试版）', category: 'fangsong' },
+  // dev-board#2231: the same Noto glyphs with the line height of the fonts Chinese documents are written in
+  // (desktop/scripts/cjk-metric-fonts.js). Only the 宋体/黑体/微软雅黑 names measured against the real fonts map here.
+  { url: './cjk-song-metric.otf', family: 'AWD Song Metric', category: 'song-metric' },
+  { url: './cjk-hei-metric.otf', family: 'AWD Hei Metric', category: 'hei-metric' },
+  { url: './cjk-sans-metric.otf', family: 'AWD Sans Metric', category: 'sans-metric' },
   // 多语种字体（dev-board#1478）：韩文无衬线/衬线、泰语无衬线/衬线及东南亚/CTL 主流文字
   { url: './cjk-kr.otf', family: 'Noto Sans KR', category: 'kr' },
   { url: './cjk-kr-serif.otf', family: 'Noto Serif KR', category: 'kr-serif' },

@@ -95,6 +95,21 @@ export function buildCjkAliasConf(availableByCategory, systemFamilies) {
   const sansFallback = uniq([avail.sans, avail.kr, avail.kai, ...ctlTail, avail.serif, avail['kr-serif']])
   const serifFallback = uniq([avail.serif, avail['kr-serif'], avail.sans, avail.kr, avail.kai, avail['thai-serif'], ...ctlTail])
   const CJK_ALIAS_GROUPS = [
+    // dev-board#2231: names whose real font was measured (vertical metrics) go to the bundled copy with the same
+    // line height; everything else keeps the unmodified category font. These groups come first: a name is
+    // claimed by the first group that lists it, so without the metric fonts (filtered out below) the same
+    // names still fall to their category groups.
+    // 宋体/新宋体 (one file) and 黑体: 1.0 em lines. Heiti/STHeiti (macOS): 1.0 em as well.
+    { metric: true, target: pickFamily('song-metric', 'serif', 'sans'), fallbacks: serifFallback, hasCategory: Boolean(avail['song-metric']), families: [
+      '宋体', 'SimSun', '新宋体', 'NSimSun',
+    ] },
+    { metric: true, target: pickFamily('hei-metric', 'sans'), fallbacks: sansFallback, hasCategory: Boolean(avail['hei-metric']), families: [
+      '黑体', 'SimHei', '黑体-简', 'Heiti SC', '黑体-繁', 'Heiti TC', '华文黑体', 'STHeiti',
+    ] },
+    // 微软雅黑: 1.32 em lines.
+    { metric: true, target: pickFamily('sans-metric', 'sans'), fallbacks: sansFallback, hasCategory: Boolean(avail['sans-metric']), families: [
+      '微软雅黑', 'Microsoft YaHei', 'Microsoft YaHei UI',
+    ] },
     // 黑体类（中文/日文无衬线）
     { target: pickFamily('sans'), fallbacks: sansFallback, families: [
       '黑体', 'SimHei', '黑体-简', 'Heiti SC', '黑体-繁', 'Heiti TC',
@@ -221,6 +236,9 @@ export function buildCjkAliasConf(availableByCategory, systemFamilies) {
   const bundledSelfChains = [
     { fam: avail.sans, chain: sansFallback },
     { fam: avail.serif, chain: serifFallback },
+    { fam: avail['song-metric'], chain: uniq([avail['song-metric'], ...serifFallback]) },
+    { fam: avail['hei-metric'], chain: uniq([avail['hei-metric'], ...sansFallback]) },
+    { fam: avail['sans-metric'], chain: uniq([avail['sans-metric'], ...sansFallback]) },
     { fam: avail.kai, chain: uniq([avail.kai, ...serifFallback]) },
     { fam: avail.fangsong, chain: uniq([avail.fangsong, ...serifFallback]) },
     { fam: avail.kr, chain: uniq([avail.kr, ...sansFallback]) },
@@ -275,7 +293,7 @@ export function buildCjkAliasConf(availableByCategory, systemFamilies) {
       '  </alias>')
   }
   if (!rules.length) return null
-  const coreTargets = CJK_ALIAS_GROUPS.slice(0, 4).map((g) => g.target).filter(Boolean)
+  const coreTargets = CJK_ALIAS_GROUPS.filter((g) => !g.metric).slice(0, 4).map((g) => g.target).filter(Boolean)
   const conf = '<?xml version="1.0"?>\n' +
     '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">\n' +
     '<fontconfig>\n' + rules.join('\n') + '\n</fontconfig>\n'

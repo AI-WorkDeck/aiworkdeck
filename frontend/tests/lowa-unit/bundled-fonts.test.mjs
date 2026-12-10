@@ -12,12 +12,16 @@ import { BUNDLED_FONTS, bundledFontsFor } from '../../src/zetaoffice/bundled-fon
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-// The list editor-main.js inlined before this change (master 2026-11-25).
+// The list editor-main.js inlined before this change (master 2026-11-25), plus the db#2231 metric fonts.
 const DESKTOP_FONTS = [
   { url: './cjk.ttc', family: 'Noto Sans SC', category: 'sans' },
   { url: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif' },
   { url: './cjk-kai.ttf', family: '霞鹜文楷', category: 'kai' },
   { url: './cjk-fangsong.ttf', family: '朱雀仿宋（预览测试版）', category: 'fangsong' },
+  // dev-board#2231: metric copies (same glyphs, the line height of 宋体/黑体/微软雅黑).
+  { url: './cjk-song-metric.otf', family: 'AWD Song Metric', category: 'song-metric' },
+  { url: './cjk-hei-metric.otf', family: 'AWD Hei Metric', category: 'hei-metric' },
+  { url: './cjk-sans-metric.otf', family: 'AWD Sans Metric', category: 'sans-metric' },
   { url: './cjk-kr.otf', family: 'Noto Sans KR', category: 'kr' },
   { url: './cjk-kr-serif.otf', family: 'Noto Serif KR', category: 'kr-serif' },
   { url: './cjk-thai.ttf', family: 'Noto Sans Thai', category: 'thai' },

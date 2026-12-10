@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2231: metric-adjusted copies of the bundled CJK fonts.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const { deriveMetricFont, METRIC_FONTS, checksum, tableDirectory } = require('../scripts/cjk-metric-fonts')
+const { METRIC_FONT_PINS } = require('../scripts/fetch-lowa-assets')
+
+function nameTable(records) {
+  // Windows (platform 3) strings are UTF-16BE in real fonts; Mac Roman (platform 1) is single-byte.
+  const strings = records.map(([platform, , , , text]) => platform === 3 ? Buffer.from(text, 'utf16le').swap16() : Buffer.from(text, 'latin1'))
+  const head = Buffer.alloc(6 + records.length * 12)
+  head.writeUInt16BE(0, 0); head.writeUInt16BE(records.length, 2); head.writeUInt16BE(head.length, 4)
+  let off = 0
+  records.forEach(([platform, encoding, language, id], i) => {
+    const r = 6 + i * 12
+    head.writeUInt16BE(platform, r); head.writeUInt16BE(encoding, r + 2); head.writeUInt16BE(language, r + 4)
+    head.writeUInt16BE(id, r + 6); head.writeUInt16BE(strings[i].length, r + 8); head.writeUInt16BE(off, r + 10)
+    off += strings[i].length
+  })
+  return Buffer.concat([head, ...strings])
+}
+
+// A minimal OpenType-shaped font: head (upm 2000), hhea, OS/2, name, DSIG, CFF placeholder.
+function fakeFont() {
+  const head = Buffer.alloc(54); head.writeUInt16BE(2000, 18); head.writeUInt32BE(0x12345678, 8)
+  const hhea = Buffer.alloc(36); hhea.writeInt16BE(2320, 4); hhea.writeInt16BE(-576, 6)
+  const os2 = Buffer.alloc(96); os2.writeUInt16BE(2320, 74); os2.writeUInt16BE(576, 76)
+  const tables = {
+    'CFF ': Buffer.from('glyph outlines stay byte-identical'),
+    DSIG: Buffer.alloc(8, 1),
+    'OS/2': os2, head, hhea,
+    name: nameTable([[1, 0, 0, 1, 'Noto Serif SC'], [3, 1, 0x409, 0, '(c) Adobe'], [3, 1, 0x409, 1, 'Noto Serif SC'],
+      [3, 1, 0x409, 7, 'Noto is a trademark of Google Inc.'], [3, 1, 0x409, 13, 'OFL 1.1'], [3, 1, 0x804, 1, 'Noto Serif SC']]),
+  }
+  const tags = Object.keys(tables).sort()
+  const dir = Buffer.alloc(12 + tags.length * 16)
+  dir.writeUInt32BE(0x4f54544f, 0); dir.writeUInt16BE(tags.length, 4)
+  let offset = dir.length
+  const bodies = tags.map((tag, i) => {
+    const t = tables[tag], padded = Buffer.concat([t, Buffer.alloc((4 - (t.length % 4)) % 4)])
+    dir.write(tag, 12 + i * 16, 4, 'latin1'); dir.writeUInt32BE(offset, 12 + i * 16 + 8); dir.writeUInt32BE(t.length, 12 + i * 16 + 12)
+    offset += padded.length
+    return padded
+  })
+  return Buffer.concat([dir, ...bodies])
+}
+
+const names = (buf) => {
+  const name = tableDirectory(buf).tables.get('name'), out = []
+  const storage = name.readUInt16BE(4)
+  for (let i = 0; i < name.readUInt16BE(2); i++) {
+    const r = 6 + i * 12, len = name.readUInt16BE(r + 8), off = name.readUInt16BE(r + 10)
+    const raw = name.subarray(storage + off, storage + off + len)
+    const platform = name.readUInt16BE(r)
+    const text = platform === 3 ? Buffer.from(raw).swap16().toString('utf16le') : raw.toString('latin1')
+    out.push({ platform, language: name.readUInt16BE(r + 4), id: name.readUInt16BE(r + 6), text })
+  }
+  return out
+}
+
+test('only the vertical metrics change, scaled to the font units per em', () => {
+  const spec = METRIC_FONTS.find((s) => s.family === 'AWD Song Metric')
+  const out = deriveMetricFont(fakeFont(), spec)
+  const { version, tables } = tableDirectory(out)
+  assert.equal(version, 0x4f54544f)
+  const os2 = tables.get('OS/2'), hhea = tables.get('hhea')
+  assert.deepEqual([os2.readUInt16BE(74), os2.readUInt16BE(76)], [1718, 282]) // 0.859 / 0.141 em of 2000
+  assert.deepEqual([hhea.readInt16BE(4), hhea.readInt16BE(6), hhea.readInt16BE(8)], [1718, -282, 282])
+  assert.equal(tables.get('CFF ').toString(), 'glyph outlines stay byte-identical')
+  assert.ok(!tables.has('DSIG'), 'a signature is invalid once a table changes')
+})
+
+test('renamed in every family field; copyright, trademark and licence records kept', () => {
+  const out = deriveMetricFont(fakeFont(), METRIC_FONTS[0])
+  const n = names(out)
+  for (const id of [1, 4]) assert.deepEqual(n.filter((r) => r.id === id).map((r) => r.text), ['AWD Song Metric', 'AWD Song Metric'])
+  assert.ok(n.filter((r) => r.id === 6).every((r) => r.text === 'AWDSongMetric-Regular'))
+  assert.ok(!n.some((r) => [1, 3, 4, 6, 16, 17].includes(r.id) && /Noto|SimSun|SimHei|YaHei|Song ?ti|Microsoft|Apple/i.test(r.text.replace('AWD Song Metric', '').replace('AWDSongMetric', ''))))
+  assert.equal(n.find((r) => r.id === 0).text, '(c) Adobe')
+  assert.equal(n.find((r) => r.id === 7).text, 'Noto is a trademark of Google Inc.')
+  assert.equal(n.find((r) => r.id === 13).text, 'OFL 1.1')
+  assert.match(n.find((r) => r.id === 10 && r.platform === 3).text, /Modified version of Noto Serif SC 2\.002 .*only the vertical line metrics/)
+  assert.ok(!n.some((r) => r.language === 0x804 && r.id === 1), 'localized family names of the source are not kept')
+})
+
+test('table checksums and head.checkSumAdjustment are valid; the output is deterministic', () => {
+  const out = deriveMetricFont(fakeFont(), METRIC_FONTS[1])
+  const n = out.readUInt16BE(4)
+  for (let i = 0; i < n; i++) {
+    const r = 12 + i * 16, tag = out.toString('latin1', r, r + 4)
+    const offset = out.readUInt32BE(r + 8), length = out.readUInt32BE(r + 12)
+    const t = Buffer.from(out.subarray(offset, offset + length))
+    if (tag === 'head') t.writeUInt32BE(0, 8)
+    assert.equal(out.readUInt32BE(r + 4), checksum(t), tag)
+    assert.equal(offset % 4, 0, tag + ' is 4-byte aligned')
+  }
+  assert.equal(checksum(out), 0xb1b0afba)
+  assert.ok(deriveMetricFont(fakeFont(), METRIC_FONTS[1]).equals(out))
+})
+
+test('the three metric fonts: names and line heights as measured; output pins cover every one', () => {
+  assert.deepEqual(METRIC_FONTS.map((s) => [s.dest, s.family, s.src]), [
+    ['cjk-song-metric.otf', 'AWD Song Metric', 'cjk-serif.otf'],
+    ['cjk-hei-metric.otf', 'AWD Hei Metric', 'cjk.ttc'],
+    ['cjk-sans-metric.otf', 'AWD Sans Metric', 'cjk.ttc'],
+  ])
+  const em = (m) => (m.winAscent + m.winDescent) / 1000
+  assert.deepEqual(METRIC_FONTS.map((s) => em(s.metrics)), [1, 1, 1.32])
+  assert.deepEqual(Object.keys(METRIC_FONT_PINS).sort(), METRIC_FONTS.map((s) => s.dest).sort())
+})
+
+// The real derivation, when the pinned source fonts are baked locally (CI desktop builds, a local fetch).
+const dist = path.join(__dirname, '../../frontend/dist/zetaoffice')
+test('real fonts: the derived bytes match the pins', { skip: !fs.existsSync(path.join(dist, 'cjk.ttc')) && 'source fonts not baked' }, () => {
+  for (const spec of METRIC_FONTS) {
+    const out = deriveMetricFont(fs.readFileSync(path.join(dist, spec.src)), spec)
+    assert.equal(crypto.createHash('sha256').update(out).digest('hex'), METRIC_FONT_PINS[spec.dest], spec.dest)
+  }
+})

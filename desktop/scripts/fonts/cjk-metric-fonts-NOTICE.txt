@@ -1,0 +1,16 @@
+AWD Song Metric, AWD Hei Metric, AWD Sans Metric (cjk-song-metric.otf, cjk-hei-metric.otf, cjk-sans-metric.otf)
+
+These are Modified Versions, under the SIL Open Font License 1.1, of:
+  - Noto Serif SC 2.002 (AWD Song Metric), © 2017-2023 Adobe (http://www.adobe.com/)
+  - Noto Sans SC 2.004 (AWD Hei Metric, AWD Sans Metric), © 2014-2021 Adobe (http://www.adobe.com/)
+Source: https://github.com/notofonts/noto-cjk (tags Serif2.002, Sans2.004). Noto is a trademark of Google Inc.
+
+Modification (AI WorkDeck, dev-board#2231): only the vertical line metrics were changed
+(OS/2 usWinAscent/usWinDescent and hhea ascender/descender/lineGap), so that Chinese documents keep the
+line height and page count of the fonts they were written with. The fonts were renamed as the licence
+requires for Modified Versions. Glyph outlines, character map, advance widths and layout tables are
+unchanged; the copyright notice and licence are kept in each font's name table. The source fonts declare
+no Reserved Font Name.
+
+The licence text is in cjk-metric-fonts-OFL.txt next to this file. The fonts are generated at build time
+by desktop/scripts/cjk-metric-fonts.js from the pinned source files.
