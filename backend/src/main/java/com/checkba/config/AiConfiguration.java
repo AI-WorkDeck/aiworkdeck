@@ -50,12 +50,12 @@ public class AiConfiguration {
             if (orCfg.getApiKey() != null && !orCfg.getApiKey().isBlank()) {
                 log.info("Using OpenRouter-compatible chat model: baseUrl={} model={}",
                         orCfg.getBaseUrl(), orCfg.getDefaultModel());
-                return dev.langchain4j.model.openai.OpenAiChatModel.builder()
+                return com.checkba.service.ai.DsmlSafeChatModel.of(dev.langchain4j.model.openai.OpenAiChatModel.builder()
                         .apiKey(orCfg.getApiKey())
                         .baseUrl(orCfg.getBaseUrl())
                         .modelName(orCfg.getDefaultModel())
                         .timeout(orCfg.getTimeout())
-                        .build();
+                        .build());
             }
             log.warn("provider={} 但 yml 未提供静态 OpenRouter key，兜底 bean 退回 Ollama 占位实例；"
                     + "实际对话由 ChatModelFactory 按 system_setting 里的密钥路由", provider);
@@ -64,11 +64,11 @@ public class AiConfiguration {
         AiModelProperties.Ollama ollamaCfg = aiModelProperties.getOllama();
         log.info("Using Ollama chat model: baseUrl={} model={}",
                 ollamaCfg.getBaseUrl(), ollamaCfg.getModelName());
-        return dev.langchain4j.model.ollama.OllamaChatModel.builder()
+        return com.checkba.service.ai.DsmlSafeChatModel.of(dev.langchain4j.model.ollama.OllamaChatModel.builder()
                 .baseUrl(ollamaCfg.getBaseUrl())
                 .modelName(ollamaCfg.getModelName())
                 .temperature(ollamaCfg.getTemperature())
                 .timeout(ollamaCfg.getTimeout())
-                .build();
+                .build());
     }
 }

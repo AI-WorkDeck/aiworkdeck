@@ -322,19 +322,19 @@ public class ChatModelFactory {
         recordModelUse(target.channel().name(), target.modelId(), false);
         if (target.channel() == AiModelProperties.Provider.MOCK) return MockChatModel.INSTANCE;
         if (target.channel() == AiModelProperties.Provider.OLLAMA) {
-            return OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
+            return DsmlSafeChatModel.of(OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
                     .temperature(aiModelProperties.getOllama().getTemperature()).numPredict(maxOutputTokens)
-                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build();
+                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build());
         }
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
         PlatformAiKeyService.Resolved connection = platform ? platformConnection() : null;
         String key = platform ? connection.apiKey() : resolveOpenRouterApiKey();
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
-        return OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
+        return DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(key).baseUrl(baseUrl).modelName(target.modelId())
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build();
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build());
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -359,7 +359,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(model, modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
     }
 
     /** Optional capture organization: exact auxiliary model, account credits, no provider/model fallback. */
@@ -391,7 +391,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(model, modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
     }
 
     public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
@@ -645,7 +645,8 @@ public class ChatModelFactory {
             String apiKey = resolveOpenRouterApiKey();
             String baseUrl = resolveOpenRouterBaseUrl();
             
-            return OpenAiChatModel.builder()
+            // DeepSeek 写进正文的 DSML 工具调用不原样交给调用方（dev-board#2224）
+            return DsmlSafeChatModel.of(OpenAiChatModel.builder()
                     .apiKey(apiKey)
                     .baseUrl(baseUrl)
                     .modelName(modelId)
@@ -658,7 +659,7 @@ public class ChatModelFactory {
                     //         "HTTP-Referer", "https://checkba.com", // Replace with actual URL
                     //         "X-Title", "Checkba AI WorkDeck"
                     // ))
-                    .build();
+                    .build());
         });
     }
 
@@ -791,14 +792,14 @@ public class ChatModelFactory {
         if (!turnHeaders.isEmpty()) {
             // Q24：轮次里的辅助调用要带本轮计费标记；缓存实例的请求头是固定的，所以这里单独建一个
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
-            return OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
+            return DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build();
+                    .logRequests(false).logResponses(false).build());
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
-            return OpenAiChatModel.builder()
+            return DsmlSafeChatModel.of(OpenAiChatModel.builder()
                     .apiKey(apiKey)
                     .maxRetries(0)
                     // 国内只走可信本站网关；国际只走配置中的 OpenRouter 地址。
@@ -810,7 +811,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build();
+                    .build());
         });
     }
 
@@ -934,12 +935,12 @@ public class ChatModelFactory {
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new Ollama ChatModel instance for: {}", modelName);
             AiModelProperties.Ollama config = aiModelProperties.getOllama();
-            return OllamaChatModel.builder()
+            return DsmlSafeChatModel.of(OllamaChatModel.builder()
                     .baseUrl(resolveOllamaBaseUrl())
                     .modelName(modelName) // use param or config? use param to support multiple local models if needed
                     .temperature(config.getTemperature())
                     .timeout(config.getTimeout())
-                    .build();
+                    .build());
         });
     }
 
