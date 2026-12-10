@@ -198,15 +198,40 @@ test('known 16 GiB device retains prewarming', () => {
   vm.initLibreSpare()
   assert.equal(vm.libreSpares.length, 1)
 })
-test('8 GiB keeps active document and one recent background document; adopted entries leave too', async () => {
-  const vm = vmFor(8 * GiB)
-  const first = add(vm, 'left', 1)
-  vm.libreSpares.push({ key: 1, file: first })
+for (const total of [8 * GiB, 11.9 * GiB]) {
+  test(`below 12 GiB (${total / GiB} GiB) only the active document keeps an engine; adopted entries leave too (dev-board#2218)`, async () => {
+    const vm = vmFor(total)
+    const first = add(vm, 'left', 1)
+    vm.libreSpares.push({ key: 1, file: first })
+    add(vm, 'left', 2)
+    add(vm, 'left', 3)
+    await settle()
+    assert.deepEqual(vm.libreLruKeys, ['left:3'])
+    assert.equal(vm.libreSpares.length, 0)
+  })
+}
+test('at 12 GiB the pool keeps background documents as before (dev-board#2218 boundary)', async () => {
+  const vm = vmFor(12 * GiB)
+  add(vm, 'left', 1)
   add(vm, 'left', 2)
   add(vm, 'left', 3)
   await settle()
-  assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:2'])
-  assert.equal(vm.libreSpares.length, 0)
+  assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:2', 'left:1'])
+})
+test('below 12 GiB switching back saves the document being left before its engine goes (dev-board#2218)', async () => {
+  const vm = vmFor(8 * GiB)
+  const order = []
+  const a = add(vm, 'left', 1, async () => { order.push('save 1'); return true })
+  add(vm, 'left', 2, async () => { order.push('save 2'); return true })
+  await settle()
+  assert.deepEqual(order, ['save 1'])
+  assert.deepEqual(vm.libreLruKeys, ['left:2'])
+  vm.activeFileIdLeft = a.id
+  vm._libreRefs['left:1'] = { file: a, ready: true, flushSave: async () => true }
+  vm.onActiveOfficeFileChanged('left', a)
+  await settle()
+  assert.deepEqual(order, ['save 1', 'save 2'])
+  assert.deepEqual(vm.libreLruKeys, ['left:1'])
 })
 test('two active split documents reserve both slots even when an inactive document is more recent', async () => {
   const vm = vmFor(8 * GiB)
@@ -262,11 +287,12 @@ test('closing another document while a save is pending keeps the newly affordabl
   add(vm, 'left', 2)
   add(vm, 'left', 3)
   assert.equal(typeof finishSave, 'function')
-  vm.leftFiles = vm.leftFiles.filter(file => file.id !== 2)
-  vm.libreLruKeys = vm.libreLruKeys.filter(key => key !== 'left:2')
+  vm.leftFiles = vm.leftFiles.filter(file => file.id !== 3)
+  vm.libreLruKeys = vm.libreLruKeys.filter(key => key !== 'left:3')
+  vm.activeFileIdLeft = 1
   finishSave(true)
   await settle()
-  assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:1'])
+  assert.deepEqual(vm.libreLruKeys, ['left:1'])
 })
 
 test('closing split view does not spend a resident-engine slot on the unmounted right pane', async () => {
@@ -277,13 +303,13 @@ test('closing split view does not spend a resident-engine slot on the unmounted 
   delete vm._libreRefs['right:1']
   const b = add(vm, 'left', 3)
   await settle()
-  assert.ok(vm.libreLruKeys.includes('left:2'))
   for (const file of [a, b]) {
     vm.activeFileIdLeft = file.id
+    vm._libreRefs['left:' + file.id] = { file, ready: true, flushSave: async () => true }
+    if (!vm.libreLruKeys.includes('left:' + file.id)) vm.libreLruKeys.unshift('left:' + file.id)
     vm.onActiveOfficeFileChanged('left', file)
     await settle()
-    assert.ok(vm.libreLruKeys.includes('left:2'))
-    assert.ok(vm.libreLruKeys.includes('left:3'))
+    assert.ok(vm.libreLruKeys.includes('left:' + file.id), 'the active left document keeps the one engine')
   }
 })
 
@@ -302,7 +328,7 @@ test('reopening split view reapplies the budget without changing the remembered 
   delete vm._libreRefs['right:1']
   add(vm, 'left', 3)
   await settle()
-  assert.ok(vm.libreLruKeys.includes('left:2'))
+  assert.ok(!vm.libreLruKeys.includes('left:2'), 'one engine below 12 GiB: the left document being left is released')
   vm.splitMode = true
   onSplitMode.call(vm)
   await settle()
@@ -374,15 +400,15 @@ test('closing the sole Office pane restores prewarming beside a non-Office left 
   assert.equal(vm.libreSpares[0].file, null)
 })
 
-test('acquiring a hidden merge instance under 8 GiB evicts inactive background instances first (#1269 E-3)', async () => {
+test('acquiring a hidden merge instance below 12 GiB evicts inactive background instances first (#1269 E-3)', async () => {
   const vm = vmFor(8 * GiB)
   add(vm, 'left', 1)
-  add(vm, 'left', 2)
-  await settle()
-  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'])
+  vm.libreLruKeys.push('left:9')
+  vm._libreRefs['left:9'] = { file: { id: 9, fileSize: 300 * 1024 }, ready: true, flushSave: async () => true }
+  vm.leftFiles.push(vm._libreRefs['left:9'].file)
   const pending = vm.acquireLibreHiddenInstance({ timeoutMs: 500 })
   await settle()
-  assert.deepEqual(vm.libreLruKeys, ['left:2'], 'inactive background instance should be evicted to free WASM memory before merge')
+  assert.deepEqual(vm.libreLruKeys, ['left:1'], 'inactive background instance should be evicted to free WASM memory before merge')
   const sp = vm.libreSpares.find(s => s.hidden)
   vm.onLibreSpareReady(sp, { executeCommand: async () => ({ success: true }) })
   const handle = await pending
@@ -394,7 +420,6 @@ test('failed eviction schedules a bounded retry that evicts once save succeeds (
   let allowSave = false
   add(vm, 'left', 1, async () => allowSave)
   add(vm, 'left', 2)
-  add(vm, 'left', 3)
   await settle()
   assert.ok(vm.libreLruKeys.includes('left:1'), 'retained while save fails')
   assert.equal(vm._libreEvictRetryCounts['left:1'], 1, 'retry scheduled')

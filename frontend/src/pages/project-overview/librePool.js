@@ -20,8 +20,13 @@ import { backendWait } from '../launch/shellBoot.js'
 // 权重 1 处理，退化成旧的"按数量"语义，不会异常淘汰。
 const LIBRE_SIZE_UNIT_BYTES = 2 * 1024 * 1024
 const LIBRE_WEIGHT_BUDGET = 6
-const LOW_MEMORY_BYTES = 8 * 1024 ** 3
-const LOW_MEMORY_INSTANCE_BUDGET = 2
+// dev-board#2218: below 12 GiB (8 GB laptops are the KW and many AWD users' machines) keep ONE
+// engine: the active document only (split view: its two active documents), no background document,
+// no spare beside it. Each engine costs about 1.05 GB commit on Windows (r11) or about 1.4 GB working
+// set; the price is a cold open (about 2.3 s) every time the user switches back to another document.
+// The document being left is saved first through the eviction flushSave chain, as before.
+const LOW_MEMORY_BYTES = 12 * 1024 ** 3
+const LOW_MEMORY_INSTANCE_BUDGET = 1
 // 备胎延迟建：避开项目打开期（文件树/面板初始化）的资源竞争，同时尽早预热，
 // 让首开文档免整链冷启动。原 4s 偏长，用户常在 4s 内就点开第一份文档。
 const LIBRE_SPARE_DELAY_MS = 2000
@@ -30,7 +35,7 @@ const LIBRE_SPARE_IDLE_MS = 2000
 // 只开着一份文档时是否在旁边留备胎，按机器内存分（dev-board#1939）。一套空闲备胎约 1.4 GB
 // 工作集，换第二份文档冷开约 2.3 s → 0.6 s（真机实测）。物理内存 < 32 GiB（或未知）：一份
 // 文档时不留，开到第二份再补；≥ 32 GiB（1.4 GB 占比小，CEO 2026-12-04 定）：照旧在第一份文档就绪、用户停手后后台补（延迟 +
-// 空闲等待见 scheduleLibreSpare）。没有文档时各档都照旧预热（首开最常见）。≤ 8 GiB 另有更紧的
+// 空闲等待见 scheduleLibreSpare）。没有文档时各档都照旧预热（首开最常见）。≤ 12 GiB 另有更紧的
 // useConservativeLibrePool。
 const SPARE_BESIDE_ONE_DOC_MIN_BYTES = 32 * 1024 ** 3
 // 宿主页自己的输入（缩略图栏切页、工作表标签、面板）不经编辑器 iframe，单靠编辑器上报的
@@ -46,7 +51,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 // 用宿主真实物理内存，旧壳/网页缺失时保守处理，不依赖浏览器截断的 deviceMemory。
 function useConservativeLibrePool() {
     const total = Number(host.systemMemory?.totalBytes)
-    return !Number.isFinite(total) || total <= LOW_MEMORY_BYTES
+    return !Number.isFinite(total) || total < LOW_MEMORY_BYTES
 }
 
 function keepsSpareBesideOneDocument() {
