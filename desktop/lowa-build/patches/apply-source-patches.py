@@ -70,6 +70,14 @@ def patch_engine_heap_2gb(core):
         'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\n',
         'engine heap 2GB',
     )
+    # r13: a wasm symbol map (function index -> name) next to the build, so a stack
+    # taken from a hung engine over CDP ($funcNNN frames) can be read. Not shipped.
+    patch(
+        f'{core}/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\n',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\ngb_EMSCRIPTEN_LDFLAGS += --emit-symbol-map\n',
+        'wasm symbol map',
+    )
     patch(
         f'{core}/desktop/util/Executable_soffice_bin-emscripten-exports',
         '_malloc\n_free\n',
