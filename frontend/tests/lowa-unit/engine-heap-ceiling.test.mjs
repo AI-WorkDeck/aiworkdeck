@@ -287,3 +287,30 @@ test('Q R2: crash recovery also returns to the revision view; non-Writer documen
 test('Q R3: a later edit that lands clears a stale editor-timeout bar', () => {
   assert.match(src, /msg\.type === 'modified'\) \{\n\s+\/\/[^\n]*\n\s+if \(this\.inputError\) this\.inputError = ''/)
 })
+
+test('lane E v9: after the 2-minute guard, the ceiling waits 30 s and a re-entered run never wakes the stalled one', async () => {
+  let guard = null, releaseOld = null, saves = 0
+  const realSetTimeout = ctx.setTimeout
+  ctx.setTimeout = (fn, ms) => { if (ms === 120000) { guard = fn; return 0 } return realSetTimeout(fn, ms) }
+  try {
+    const v = editor({
+      async flushSave() {
+        v.calls.push('flushSave')
+        if (++saves === 1) return new Promise((r) => { releaseOld = () => { v.dirty = false; r(true) } }) // the hung save
+        v.dirty = false
+        return true
+      },
+    })
+    const old = v.renewAtCeiling()
+    while (!releaseOld) await new Promise((r) => realSetTimeout(r, 5))
+    await guard()
+    assert.equal(v.memoryRenewing, false, 'the guard hands the keyboard back')
+    assert.ok(v._ceilingRetryAt > Date.now() + 25000, 'the next heap check must not capture the keyboard again at once')
+    v.dirty = true
+    await v.renewAtCeiling() // the ceiling comes back later (same engine)
+    assert.equal(v.calls.filter((c) => c === 'remount').length, 1)
+    releaseOld()
+    await old
+    assert.equal(v.calls.filter((c) => c === 'remount').length, 1, 'the stalled first run must not remount a second time')
+  } finally { ctx.setTimeout = realSetTimeout }
+})

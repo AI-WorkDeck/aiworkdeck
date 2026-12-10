@@ -1832,6 +1832,8 @@ export default {
       if (this.memoryRenewing || !this.ready || this.docLoadFailed || this._reloading || this._pendingReload ||
         this._saveDiscarded || this._checkpointInvalidated || this._backendHealthDisposed) return
       const executor = this.executor
+      // 每一轮一个编号：守卫交还后又进来的新一轮不能让卡住的旧一轮「活过来」（lane E v9 审查）
+      const run = this._ceilingRun = (this._ceilingRun || 0) + 1
       this.memoryRenewing = true
       this.renewTyped = ''
       this.appendLog('engine renew: heap over hard ceiling → input held in the host, save, then fresh engine')
@@ -1841,8 +1843,13 @@ export default {
       // 守卫交还之后本流程必须作废（每个 await 之后查 memoryRenewing）：否则之后的保存成功仍会换引擎，
       // 把交还键盘后新打的字连同旧引擎一起丢掉（lane E 审查）。
       clearTimeout(this._ceilingGuardTimer)
-      this._ceilingGuardTimer = setTimeout(() => { if (this.memoryRenewing) this.finishCeilingRenew(false) }, 120000)
-      const live = () => this.memoryRenewing && executor === this.executor
+      // 交还时堆还在上限之上：30 秒内不再抢键盘，否则下一次探针马上又把键盘扣走
+      this._ceilingGuardTimer = setTimeout(() => {
+        if (!this.memoryRenewing || run !== this._ceilingRun) return
+        this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
+        return this.finishCeilingRenew(false)
+      }, 120000)
+      const live = () => this.memoryRenewing && run === this._ceilingRun && executor === this.executor
       let position = null, saved = false
       for (let i = 0; i < 3 && !saved && live(); i++) {
         await waitFor(() => !this._cmdBusy || !live(), 20000)
@@ -1856,7 +1863,7 @@ export default {
         // 取位置这一下里又有命令（工具栏、doc_*）开始或又改了：再存一轮，不能把它连旧引擎丢掉
         saved = live() && !this.dirty && !this._cmdBusy
       }
-      if (!this.memoryRenewing) return // 守卫已经交还键盘并处理了记下的字
+      if (!this.memoryRenewing || run !== this._ceilingRun) return // 守卫已经交还键盘并处理了记下的字（或已有新一轮）
       if (!saved || executor !== this.executor || !this.ready) {
         this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
         this.appendLog('engine renew at ceiling: save not confirmed, engine kept; retry in 30 s')
@@ -1890,6 +1897,7 @@ export default {
     // 放回去的过程中用户可能还在打：每轮只放新打的尾巴，直到没有新字，再同步交还键盘（中间没有可插进来
     // 的按键事件）。不能边放边清空输入框：uni 的 textarea 自己留着一份值，清空后会把旧值再 v-model 回来，
     // 同一段字就被放进去两三遍（真机实测）。输入框随 memoryRenewing 关掉之后才清。
+    // 已知边角（lane E v9）：放回过程中在输入框里退格删掉已放进去的字，文档里那部分不会跟着删。
     async finishCeilingRenew(insertable) {
       clearTimeout(this._ceilingGuardTimer)
       let done = 0, notInserted = ''
