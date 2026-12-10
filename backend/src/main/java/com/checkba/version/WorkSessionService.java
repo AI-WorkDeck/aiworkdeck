@@ -5,6 +5,8 @@ package com.checkba.version;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.AppLanguageScope;
+import com.checkba.service.AppLanguageService;
 import com.checkba.service.LangText;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.TaskScheduler;
@@ -123,12 +125,21 @@ public class WorkSessionService {
      * diskScan：信号来自对账扫盘（外部改动、或版本操作自己切分支改写了文件的修改时间）。
      * 这种信号只在工作区相对 HEAD 真有改动时才开新工作段（QA D10）。
      */
-    private record PendingActor(Long userId, String userName, boolean diskScan) {
+    private record PendingActor(Long userId, String userName, boolean diskScan, String language) {
+        /** language: the UI language of the request that sent the signal (null on threads without one). */
+        PendingActor(Long userId, String userName, boolean diskScan) {
+            this(userId, userName, diskScan, AppLanguageScope.current());
+        }
         PendingActor(Long userId, String userName) { this(userId, userName, false); }
     }
 
-    /** 结束工作把工作段并回主线成功后发布，供 CloudSyncService（同包）监听触发自动上传。 */
-    public record MainlineMergedEvent(long projectId) {}
+    /**
+     * 结束工作把工作段并回主线成功后发布，供 CloudSyncService（同包）监听触发自动上传。
+     * language: the ending user's UI language; the async upload re-enters it (dev-board#2198).
+     */
+    public record MainlineMergedEvent(long projectId, String language) {
+        public MainlineMergedEvent(long projectId) { this(projectId, AppLanguageScope.current()); }
+    }
 
     /**
      * 还没开版本记录的项目收到了第一个变更信号（dev-board#438）。由
@@ -562,8 +573,9 @@ public class WorkSessionService {
     private void deferSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         // An ordinary signal waiting in the queue must not be downgraded by a later scan signal.
-        deferredSignals.merge(projectId, actor, (old, next) -> !old.diskScan() && next.diskScan()
-                ? new PendingActor(next.userId(), next.userName()) : next);
+        // A signal without a language (scan thread) keeps the language of the one it replaces.
+        deferredSignals.merge(projectId, actor, (old, next) -> new PendingActor(next.userId(), next.userName(),
+                old.diskScan() && next.diskScan(), next.language() != null ? next.language() : old.language()));
         scheduleSignal(projectId);
     }
 
@@ -628,7 +640,7 @@ public class WorkSessionService {
                 sessionRepository.save(session);
             }
         }
-        actors.put(projectId, actor);
+        rememberActor(projectId, actor);
         scheduleDebounceCommit(projectId);
         if (!draft) armIdleTimer(projectId, sessionId);
     }
@@ -644,7 +656,8 @@ public class WorkSessionService {
                     PendingActor a = actors.get(projectId);
                     if (a == null) return;
                     try {
-                        commitNow(projectId, a.userId(), a.userName(), null);
+                        AppLanguageScope.run(backgroundLanguage(a),
+                                () -> commitNow(projectId, a.userId(), a.userName(), null));
                         autosaveFailureStreak.remove(projectId);
                     } catch (Exception e) {
                         int streak = autosaveFailureStreak.merge(projectId, 1, Integer::sum);
@@ -710,7 +723,7 @@ public class WorkSessionService {
             Long userId = a != null ? a.userId() : null;
             String userName = a != null ? a.userName() : null;
             Long endingId = current.get().getId();
-            endSession(projectId, userId, userName, null);
+            AppLanguageScope.run(backgroundLanguage(a), () -> endSession(projectId, userId, userName, null));
             markIdleEnded(endingId);
             log.info("空闲超时自动结束一段工作: project={}", projectId);
         } catch (Exception e) {
@@ -718,6 +731,25 @@ public class WorkSessionService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Records who will sign the next autosave. A signal from a thread without a UI language
+     * (disk scan, deferred dispatch) keeps the language already known for this project.
+     */
+    private void rememberActor(long projectId, PendingActor actor) {
+        actors.merge(projectId, actor, (old, next) -> next.language() != null || old.language() == null ? next
+                : new PendingActor(next.userId(), next.userName(), next.diskScan(), old.language()));
+    }
+
+    /**
+     * Language for titles written off the request thread (autosave, idle end; dev-board#2198):
+     * the signalling user's UI language, else the stored app language, else English — never a zh default.
+     */
+    static String backgroundLanguage(PendingActor actor) {
+        if (actor != null && actor.language() != null) return actor.language();
+        String configured = LangText.configuredLanguage();
+        return configured != null ? configured : AppLanguageService.EN_US;
     }
 
     /** 给刚被空闲定时器结束的段打标记（只在合并成功、段已不再 ACTIVE 时打）。 */
@@ -785,7 +817,7 @@ public class WorkSessionService {
         WorkSession saved = sessionRepository.save(s);
         log.info("开始一段工作: project={}, branch={}", projectId, branch);
 
-        actors.put(projectId, new PendingActor(userId, userName));
+        rememberActor(projectId, new PendingActor(userId, userName));
         armIdleTimer(projectId, saved.getId());
         return saved;
     }
@@ -1720,7 +1752,7 @@ public class WorkSessionService {
             // 校验会兜住，但没必要一开始就制造这个陈旧定时器）。
             if (!onDraftBranch(projectId)) {
                 activeSession(projectId).ifPresent(s -> {
-                    actors.put(projectId, new PendingActor(userId, userName));
+                    rememberActor(projectId, new PendingActor(userId, userName));
                     armIdleTimer(projectId, s.getId());
                 });
             }
@@ -1832,7 +1864,7 @@ public class WorkSessionService {
             LineSwitchResult result = dockAndSwitchTo(projectId, target, userId, userName);
 
             activeWork.ifPresent(s -> {
-                actors.put(projectId, new PendingActor(userId, userName));
+                rememberActor(projectId, new PendingActor(userId, userName));
                 armIdleTimer(projectId, s.getId());
             });
 

@@ -1649,7 +1649,7 @@ public class CloudSyncService {
     @Async("taskExecutor")
     public void onMainlineMerged(WorkSessionService.MainlineMergedEvent event) {
         try {
-            uploadToCloud(event.projectId(), true);
+            com.checkba.service.AppLanguageScope.run(event.language(), () -> uploadToCloud(event.projectId(), true));
         } catch (Exception e) {
             log.warn("自动上传异常（已吞）: project={}", event.projectId(), e);
         }
