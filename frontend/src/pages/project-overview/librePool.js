@@ -30,6 +30,14 @@ const LOW_MEMORY_INSTANCE_BUDGET = 2
 // macOS and Linux keep the budget above: on an 8 GB Mac the second engine caused no swap pressure,
 // so a cold open on every switch would cost users time for nothing they feel (lead, 2026-12-10).
 const WINDOWS_ONE_ENGINE_BELOW_BYTES = 12 * 1024 ** 3
+// dev-board#2218 adaptive (lead, 2026-12-11, after KW r7: every switch back cost ~15 s before the document
+// was editable): while the machine has room, keep the previous document's engine too, so flipping between
+// two contracts stays instant; evict it only under pressure. Room = available physical memory for the next
+// cold engine (~1.05 GB commit) plus a margin, and system commit below 75%. Re-checked every 30 s while a
+// background engine is resident. Shells without a live sample keep the strict one-engine budget.
+const KEEP_PREVIOUS_MIN_AVAILABLE_BYTES = 2 * 1024 ** 3
+const KEEP_PREVIOUS_MAX_COMMIT_RATIO = 0.75
+const MEMORY_PRESSURE_CHECK_MS = 30000
 // 备胎延迟建：避开项目打开期（文件树/面板初始化）的资源竞争，同时尽早预热，
 // 让首开文档免整链冷启动。原 4s 偏长，用户常在 4s 内就点开第一份文档。
 const LIBRE_SPARE_DELAY_MS = 2000
@@ -60,6 +68,20 @@ function useConservativeLibrePool() {
 function windowsOneEngine() {
     const total = Number(host.systemMemory?.totalBytes)
     return host.chrome?.platform === 'win32' && Number.isFinite(total) && total < WINDOWS_ONE_ENGINE_BELOW_BYTES
+}
+
+function windowsRoomForPreviousEngine() {
+    const sample = typeof host.systemMemory?.sample === 'function' ? host.systemMemory.sample() : null
+    const available = Number(sample?.availableBytes)
+    if (!Number.isFinite(available) || available < KEEP_PREVIOUS_MIN_AVAILABLE_BYTES) return false
+    const used = Number(sample.commitUsedBytes)
+    const limit = Number(sample.commitLimitBytes)
+    return !(Number.isFinite(used) && Number.isFinite(limit) && limit > 0 && used / limit > KEEP_PREVIOUS_MAX_COMMIT_RATIO)
+}
+
+function libreInstanceBudget() {
+    if (!windowsOneEngine()) return LOW_MEMORY_INSTANCE_BUDGET
+    return windowsRoomForPreviousEngine() ? LOW_MEMORY_INSTANCE_BUDGET : 1
 }
 
 function keepsSpareBesideOneDocument() {
@@ -470,6 +492,28 @@ export const librePoolMethods = {
             acc += (k === key ? libreInstanceWeight(fileSize) : this.libreWeightOf(k))
             if (acc > LIBRE_WEIGHT_BUDGET || this.exceedsLibreInstanceBudget(k)) this.evictLibreInstance(k)
         }
+        this.scheduleLibrePressureCheck()
+    },
+    // dev-board#2218: a background engine kept because there was room goes once memory gets tight.
+    // Armed only on Windows below 12 GiB while such an engine is resident. When memory is tight it
+    // evicts once and stops (a failed save keeps the copy; scheduleLibreEvictRetry bounds the retries).
+    scheduleLibrePressureCheck() {
+        clearTimeout(this._librePressureTimer)
+        this._librePressureTimer = null
+        if (!windowsOneEngine()) return
+        const active = (k) => k === 'left:' + this.activeFileIdLeft || (this.splitMode && k === 'right:' + this.activeFileIdRight)
+        if (!this.libreLruKeys.some(k => !active(k) && this.isLibreKeyOpen(k))) return
+        if (!windowsRoomForPreviousEngine()) return
+        this._librePressureTimer = setTimeout(() => {
+            this._librePressureTimer = null
+            if (windowsRoomForPreviousEngine()) {
+                this.scheduleLibrePressureCheck()
+                return
+            }
+            for (const k of this.libreLruKeys.slice()) {
+                if (this.exceedsLibreInstanceBudget(k)) this.evictLibreInstance(k)
+            }
+        }, MEMORY_PRESSURE_CHECK_MS)
     },
     // 活动窗格优先占名额，其余名额留给最近使用的后台文档。
     // 分屏时较旧的活动文档也必须先占名额，不能因其 LRU 排名低多留下一个后台实例。
@@ -483,7 +527,7 @@ export const librePoolMethods = {
         const hiddenCount = Array.isArray(this.libreSpares) ? this.libreSpares.filter(sp => sp && sp.hidden).length : 0
         const inactive = residentKeys.filter(k => !active(k))
         const index = inactive.indexOf(key)
-        return index >= Math.max(0, (windowsOneEngine() ? 1 : LOW_MEMORY_INSTANCE_BUDGET) - activeCount - hiddenCount)
+        return index >= Math.max(0, libreInstanceBudget() - activeCount - hiddenCount)
     },
     // key 对应实例的体积权重：从已挂载的 _libreRefs 反查 file.fileSize；拿不到
     // （未挂载/无体积信息）按最小权重 1 处理。
