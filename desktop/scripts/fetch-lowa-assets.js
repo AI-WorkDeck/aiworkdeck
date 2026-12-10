@@ -263,17 +263,11 @@ function checkSha(bytes, a) {
   if (got !== pin.sha256) throw new Error('validation failed for ' + a.dest + ': sha256 ' + got + ' != pinned ' + pin.sha256);
 }
 
-// A connection that goes silent mid-body never errors on its own: CI once sat 20 min
-// in this step until the job was cancelled, and the retry below never got a turn.
-// No bytes for IDLE_MS -> fail this attempt (a slow but flowing download is fine).
-const IDLE_MS = Number(process.env.LOWA_FETCH_IDLE_MS) || 60000;
-
 // GET with up to 5 redirects; resolves {encoding, body:Buffer}.
 function get(url, headers, redirects = 0) {
   const mod = url.startsWith('http://') ? http : https;
   return new Promise((resolve, reject) => {
     const req = mod.request(url, { method: 'GET', headers }, (res) => {
-      res.on('aborted', () => reject(new Error('GET ' + url + ' -> connection aborted mid-body')));
       const sc = res.statusCode || 0;
       if (sc >= 300 && sc < 400 && res.headers.location && redirects < 5) {
         res.resume();
@@ -295,10 +289,6 @@ function get(url, headers, redirects = 0) {
         resolve({ encoding: res.headers['content-encoding'] || null, body });
       });
       res.on('error', reject);
-    });
-    req.setTimeout(IDLE_MS, () => {
-      reject(new Error('GET ' + url + ' -> stalled: no data for ' + Math.round(IDLE_MS / 1000) + ' s'));
-      req.destroy();
     });
     req.on('error', reject);
     req.end();
@@ -365,23 +355,6 @@ function applyTransform(a, bytes, enc) {
   return { bytes: changed ? Buffer.from(out, 'utf8') : bytes, enc: changed ? null : enc };
 }
 
-// Which base the on-disk runtime came from (lowa/.source.json, written after a
-// complete fetch). A custom LOWA_BASE_URL used to force a re-download on every run
-// in case the files on disk were a different engine; but CI always sets it, so its
-// restored actions/cache never covered the 42 MB runtime (8-16 min per real-engine
-// job, dev-board#2128). Published engine paths are versioned and never overwritten
-// (deploy/publish-lowa-engine.sh), so files stamped with the SAME http(s) base are
-// that engine. A file:// base is a local build being iterated on: always re-read.
-const SOURCE_STAMP = 'lowa/.source.json';
-function runtimeReusable(stamp, base) {
-  return !!stamp && stamp.base === base && /^https?:\/\//.test(base);
-}
-function loadSourceStamp() {
-  try { return JSON.parse(fs.readFileSync(path.join(distRoot, SOURCE_STAMP), 'utf8')); }
-  catch (e) { return null; }
-}
-const reuseCustomRuntime = usingCustomBase && runtimeReusable(loadSourceStamp(), LOWA_BASE);
-
 // If an on-disk file already decodes + validates, return {enc} (the encoding it
 // was stored with, for re-recording); else null (re-download).
 function cachedOk(destPath, a) {
@@ -398,10 +371,11 @@ function cachedOk(destPath, a) {
 // (null = identity), used to build the sidecar.
 async function fetchAsset(a) {
   const destPath = path.join(distRoot, a.dest);
-  // A custom LOWA_BASE_URL reuses the runtime on disk only when it is stamped with
-  // that same versioned base (see runtimeReusable). Fonts are independent of
-  // LOWA_BASE_URL and sha256-pinned, so they may be reused on either path.
-  if ((!usingCustomBase || reuseCustomRuntime || FONT_PINS[a.dest]) && fs.existsSync(destPath)) {
+  // Cache only on the default path; a custom LOWA_BASE_URL may point at a
+  // different engine than whatever is already on disk, so always re-fetch. Fonts
+  // are independent of LOWA_BASE_URL and sha256-pinned, so they may be reused
+  // (CI restores them from actions/cache) on either path.
+  if ((!usingCustomBase || FONT_PINS[a.dest]) && fs.existsSync(destPath)) {
     const hit = cachedOk(destPath, a);
     if (hit) {
       if (a.transform) {
@@ -463,10 +437,6 @@ async function main() {
   // self-hosted identity engine records nothing (served raw) while the CDN's
   // brotli files record 'br'. zetaoffice-server.js replays these on serve;
   // without it the browser would get brotli bytes as raw wasm and fail to boot.
-  // Not reusing: drop any old stamp before the first byte lands, so a fetch that
-  // dies half way never leaves mixed files labelled as the previous engine.
-  if (usingCustomBase && !reuseCustomRuntime) fs.rmSync(path.join(distRoot, SOURCE_STAMP), { force: true });
-  else if (reuseCustomRuntime) console.log('  runtime on disk is stamped ' + LOWA_BASE + ': reusing what validates');
   let total = 0;
   const encodings = {};
   for (const a of ASSETS) {
@@ -475,8 +445,6 @@ async function main() {
     if (a.serve === 'lowa' && enc) encodings[path.basename(a.dest)] = enc;
   }
   fs.writeFileSync(path.join(distRoot, 'lowa/.encodings.json'), JSON.stringify(encodings) + '\n');
-  // Written last: only a complete, validated runtime is ever stamped reusable.
-  fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: LOWA_BASE }) + '\n');
 
   console.log('LOWA + font baked: ' + (total / 1048576).toFixed(1) + ' MB total under ' + distRoot);
   console.log('  encodings: ' + JSON.stringify(encodings));
@@ -488,4 +456,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get };
+module.exports = { checkMagic };
