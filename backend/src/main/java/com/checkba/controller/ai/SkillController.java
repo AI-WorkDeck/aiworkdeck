@@ -58,6 +58,35 @@ public class SkillController {
         this.builtinWorkflowVersionService = builtinWorkflowVersionService;
     }
 
+    @Autowired(required = false)
+    private com.checkba.service.ProjectMemberService projectMemberService;
+
+    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
+        this.projectMemberService = projectMemberService;
+    }
+
+    /**
+     * Built-in workflow versions belong to the signed-in user; a projectId selects that project's choice,
+     * so it needs read (list) or write (save/select/delete) permission on the project. Null = allowed.
+     */
+    private ResponseEntity<Map<String, Object>> workflowAccessDenied(Long userId, String projectId, boolean write) {
+        if (userId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error(LangText.of("请先登录", "Please sign in first")));
+        }
+        if (projectId == null || projectId.isBlank()) return null;
+        Long pid;
+        try {
+            pid = Long.valueOf(projectId.trim());
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body(error(LangText.of("项目编号无效", "Invalid project ID")));
+        }
+        boolean allowed = projectMemberService != null && (write
+                ? projectMemberService.hasWritePermission(pid, userId)
+                : projectMemberService.hasReadPermission(pid, userId));
+        return allowed ? null : ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(error(LangText.of("无权限访问该项目", "No access to this project")));
+    }
+
     /** 本机创建 Skill 的发布与台账（一句话写 Skill）。缺席时「发布」不可用、列表照常。 */
     @Autowired(required = false)
     private com.checkba.service.ai.skill.SkillAuthoringService skillAuthoringService;
@@ -138,6 +167,8 @@ public class SkillController {
             return ResponseEntity.ok(empty);
         }
         Long userId = AuthController.getUserIdFromSession(sessionId);
+        ResponseEntity<Map<String, Object>> denied = workflowAccessDenied(userId, projectId, false);
+        if (denied != null) return denied;
         Map<String, Object> result = ok();
         result.put("workflows", builtinWorkflowVersionService.listWorkflowStates(userId, projectId));
         return ResponseEntity.ok(result);
@@ -160,6 +191,8 @@ public class SkillController {
         String effectiveProjectId = (body != null && body.getProjectId() != null && !body.getProjectId().isBlank())
                 ? body.getProjectId()
                 : queryProjectId;
+        ResponseEntity<Map<String, Object>> denied = workflowAccessDenied(userId, effectiveProjectId, true);
+        if (denied != null) return denied;
         try {
             var updated = builtinWorkflowVersionService.saveCustomVersion(userId, effectiveProjectId, skillId, body);
             Map<String, Object> result = ok();
@@ -190,6 +223,8 @@ public class SkillController {
                 : queryProjectId;
         String versionId = body != null ? body.getVersionId() : null;
         String scope = body != null ? body.getScope() : null;
+        ResponseEntity<Map<String, Object>> denied = workflowAccessDenied(userId, effectiveProjectId, true);
+        if (denied != null) return denied;
         try {
             var updated = builtinWorkflowVersionService.selectVersion(userId, effectiveProjectId, skillId, versionId, scope);
             Map<String, Object> result = ok();
@@ -219,6 +254,8 @@ public class SkillController {
         String effectiveProjectId = (body != null && body.get("projectId") != null && !body.get("projectId").isBlank())
                 ? body.get("projectId")
                 : queryProjectId;
+        ResponseEntity<Map<String, Object>> denied = workflowAccessDenied(userId, effectiveProjectId, true);
+        if (denied != null) return denied;
         try {
             var updated = builtinWorkflowVersionService.deleteCustomVersion(userId, effectiveProjectId, skillId, versionId);
             Map<String, Object> result = ok();
