@@ -4,8 +4,11 @@
 // Downloads the pinned editor engine (+ fonts) into frontend/dist/zetaoffice with mirror fallback and
 // checksum verification. Wraps desktop/scripts/fetch-lowa-assets.js (which validates the bytes and the fonts).
 //   1. sources, in order: $LOWA_BASE_URL (if set), the pinned host (www.aiworkdeck.com),
-//      the intl mirror www.workdeck.ai. (Measured from a GitHub runner on 2026-12-04: pinned host ~8 s for engine + fonts, intl mirror 144 s.) A source that stalls past DEMO_ENGINE_TIMEOUT seconds (default 240) is
-//      abandoned for the next one; the downloader keeps what it already validated.
+//      the intl mirror www.workdeck.ai. (Measured from a GitHub runner on 2026-12-04: pinned host ~8 s for engine + fonts, intl mirror 144 s.)
+//      A source is abandoned for the next one when the downloader gives up on it: no data for LOWA_FETCH_IDLE_MS
+//      (60 s) after its retries. There is no total time limit by default: on a mainland line (dev-board#1940,
+//      2026-12-10) the engine flowed at ~160 KB/s and a fixed 240 s limit killed both sources mid-download.
+//      DEMO_ENGINE_TIMEOUT=<seconds> sets a per-source cap if you want one. Validated fonts are kept across sources.
 //   2. the result is compared with demo/lowa-engine.sha256.json. A pin that is not listed warns, or fails
 //      when DEMO_STRICT_ENGINE=1 (CI), so an engine bump cannot ship an unchecked engine into the demo.
 // usage: node demo/tools/fetch-lowa.mjs [--print-pins]
@@ -40,7 +43,7 @@ if (process.argv.includes('--print-pins')) {
 }
 
 const sources = [process.env.LOWA_BASE_URL, pin, `https://www.workdeck.ai/${pinPath}/`].filter(Boolean)
-const budget = Number(process.env.DEMO_ENGINE_TIMEOUT || 240) * 1000
+const budget = Number(process.env.DEMO_ENGINE_TIMEOUT) * 1000 || undefined // undefined = no cap; stalls are handled by the downloader
 fs.mkdirSync(path.join(ROOT, 'frontend/dist/zetaoffice'), { recursive: true })
 let ok = false
 for (const base of [...new Set(sources)]) {
