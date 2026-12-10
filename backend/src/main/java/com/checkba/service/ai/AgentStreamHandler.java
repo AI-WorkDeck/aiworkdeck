@@ -100,6 +100,13 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     private volatile int requeueAfterSeconds = 0;
     private final java.util.concurrent.atomic.AtomicBoolean requeueFired =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    // 出字后停滞换家（dev-board#2233）：只在一次回合的第一轮由编排器放行；一轮只换一次；
+    // 正文里出现过任何非空白字符（聊天、编辑器流、隐藏标签都算）就不换——重发会让用户或文档里出现两遍。
+    private volatile java.util.function.BooleanSupplier stallRequeue = null;
+    private volatile boolean stallRequeueAllowed = false;
+    private final java.util.concurrent.atomic.AtomicBoolean stallRequeueFired =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final java.util.concurrent.atomic.AtomicInteger contentCharsSeen = new java.util.concurrent.atomic.AtomicInteger();
     // 可注入时钟：测试不真睡 30 秒
     private volatile java.util.function.LongSupplier nanoClock = System::nanoTime;
 
@@ -162,8 +169,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             long idleSec = (now() - (started ? lastByteNanos : lastActivityNanos)) / 1_000_000_000L;
             int limitSec = started ? inactivitySeconds : firstTokenSeconds;
             if (idleSec >= limitSec) {
-                log.warn("Stream {} for {}s (limit {}s) for {}, terminating round via watchdog",
-                        started ? "stalled" : "produced no token", idleSec, limitSec, conversationId);
+                if (started && checkStallRequeue(idleSec)) return;
+                log.warn("Stream {} for {}s (limit {}s) for {} (provider={}, content chars={}), terminating round via watchdog",
+                        started ? "stalled" : "produced no token", idleSec, limitSec, conversationId,
+                        providerForLog(), contentCharsSeen.get());
                 onError(new java.util.concurrent.TimeoutException(started
                         ? com.checkba.service.LangText.of(
                                 "流式响应停滞超过 " + limitSec + " 秒",
@@ -293,6 +302,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             lastByteNanos = lastActivityNanos;
             streamedAnyToken = true;
             noteFirstByte("token");
+            if (!token.isBlank()) contentCharsSeen.addAndGet(token.strip().length());
         }
         if (token != null) {
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
@@ -361,6 +371,38 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     public void bindProviderRequeue(int afterSeconds, java.util.function.BooleanSupplier requeue) {
         this.requeueAfterSeconds = afterSeconds;
         this.providerRequeue = requeue;
+    }
+
+    @Override
+    public void bindStallRequeue(java.util.function.BooleanSupplier requeue) {
+        this.stallRequeue = requeue;
+    }
+
+    /** 编排器按轮次放行「出字后停滞换家」：只有一次回合的第一轮为 true（dev-board#2233）。 */
+    public void setStallRequeueAllowed(boolean allowed) {
+        this.stallRequeueAllowed = allowed;
+    }
+
+    /**
+     * 出字后停滞判定（看门狗到时限时调；测试直接调）。命中且通道确实重发了返回 true，看门狗不再报错。
+     *
+     * <p>条件缺一不可：编排器放行（第一轮）、通道给了动作、本轮还没换过、正文没出过非空白字符。
+     * 思考增量不拦：重发后思考卡会再出一段，只是多看一遍，不会写进正文或文档。
+     */
+    boolean checkStallRequeue(long idleSec) {
+        java.util.function.BooleanSupplier action = stallRequeue;
+        if (action == null || !stallRequeueAllowed || stallRequeueFired.get()) return false;
+        if (terminated.get() || cancelled() || contentCharsSeen.get() > 0) return false;
+        if (!stallRequeueFired.compareAndSet(false, true)) return false;
+        String from = providerForLog();
+        if (!action.getAsBoolean()) return false;
+        log.warn("Stream conv={} model={} provider={} stalled for {}s with no content shown, requeued on another provider",
+                conversationId, modelId, from, idleSec);
+        lastActivityNanos = now();
+        lastByteNanos = lastActivityNanos;
+        upstreamProvider = null;
+        sendSse("provider_retry", "{\"from\":\"" + escapeJson(from) + "\"}");
+        return true;
     }
 
     /**

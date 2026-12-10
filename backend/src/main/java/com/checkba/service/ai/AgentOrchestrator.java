@@ -4671,6 +4671,8 @@ public class AgentOrchestrator {
             guard.llmRounds++;
             telemetryTurnTracker.noteRound(conversationId);
         }
+        // 出字后停滞换家只给一次回合的第一轮（dev-board#2233）：后续轮次已有工具结果与正文在前，换家代价与风险都更大
+        handler.setStallRequeueAllowed(guard != null && guard.llmRounds == 1);
         log.info("[Round] conv={} depth={} round={} tools={} trimmed={} expanded={} messages={} toolsHash={} toolsOrderHash={}",
                 conversationId, depth, guard == null ? -1 : guard.llmRounds, visible.size(),
                 guard == null ? 0 : guard.roundTrimmed,

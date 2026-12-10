@@ -85,4 +85,13 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
      */
     default void bindProviderRequeue(int afterSeconds, java.util.function.BooleanSupplier requeue) {
     }
+
+    /**
+     * 通道交给 handler 的「出字后停滞换家」动作（dev-board#2233）：首字之后流停滞到看门狗时限、
+     * 且本轮正文一个非空白字都没出过时，看门狗调用它。它掐掉本次请求、带 {@code provider.ignore=[停滞那家]}
+     * 重发<b>一次</b>；返回 false 表示没有重发（已用过/不知道是哪家/已到终态/已取消）。
+     * 只有经 OpenRouter 且非平台账户 Key 的通道会调用本方法。
+     */
+    default void bindStallRequeue(java.util.function.BooleanSupplier requeue) {
+    }
 }
