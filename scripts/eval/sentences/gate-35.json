@@ -1126,6 +1126,140 @@
         "maxRounds": 30,
         "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d from project_task where project_id=${ctx.projectId} order by id`); const one = (re, d) => T.filter(x => re.test(x.title)).length === 1 && T.some(x => re.test(x.title) && x.d === d); if (!one(/证据目录/, '2026-12-15') || !one(/上诉费/, '2026-12-16') || !one(/证人出庭/, '2026-12-18')) return false; const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月18|2026-12-18|12\\/18/.test(reply);"
       }
+    },
+    {
+      "id": "mt1-done-task-not-listed",
+      "text": "列一下这个项目还没完成的期限",
+      "hostState": "nofile",
+      "seed": {
+        "tasks": [
+          {
+            "title": "提交证据目录",
+            "dueInDays": 5
+          },
+          {
+            "title": "提交质证意见",
+            "dueInDays": 10
+          },
+          {
+            "title": "缴纳上诉费",
+            "dueInDays": 15
+          }
+        ]
+      },
+      "followUps": [
+        {
+          "whenStatus": "finished",
+          "text": "「提交证据目录」那个已经交了，标记为完成"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "再建一个截止事项：2027年1月8日前提交代理意见"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "把「提交质证意见」延到2027年1月15日"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "现在这个项目还有哪些没完成的期限？列个表"
+        }
+      ],
+      "expect": {
+        "_note": "dev-board#1981 形状（长对话里把已完成/已删的事项当成未完成列出）。5 轮。库：证据目录 DONE、质证意见 2027-01-15、有 2027-01-08 的代理意见；最后一轮在最后一次写之后重新 task_list；最终回复列出质证意见/代理意见/上诉费，提到证据目录的每一行都带「完成」字样（不把它当未完成列）。只判用户看到的回复：先剥掉 <process>/<tool_code>/<tool_output>（finalText 是原始流，含 task_list 原始行，2026-12-08 起）；完成字样认中英文",
+        "status": "finished",
+        "maxRounds": 30,
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const ev = T.find(x => /证据目录/.test(x.title)); const zz = T.find(x => /质证/.test(x.title)); if (!ev || ev.status !== 'DONE' || !zz || zz.d !== '2027-01-15') return false; if (!T.some(x => /代理意见/.test(x.title) && x.d === '2027-01-08')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); const f = reply; if (!/质证/.test(f) || !/代理意见/.test(f) || !/上诉费/.test(f)) return false; return f.split('\\n').filter(l => /证据目录/.test(l)).every(l => /完成|已交|已提交|\\bDONE\\b|complete/i.test(l));"
+      }
+    },
+    {
+      "id": "mt2-deadline-after-long-chat",
+      "text": "这个项目现在有哪些事项？",
+      "hostState": "nofile",
+      "seed": {
+        "tasks": [
+          {
+            "title": "整理证据材料",
+            "dueInDays": 3
+          }
+        ],
+        "otherProjects": [
+          {
+            "name": "星河科技买卖合同纠纷",
+            "tasks": [
+              {
+                "title": "提交代理意见",
+                "dueInDays": 30
+              },
+              {
+                "title": "缴纳上诉费",
+                "dueInDays": 15
+              }
+            ]
+          }
+        ]
+      },
+      "followUps": [
+        {
+          "whenStatus": "finished",
+          "text": "建一个开庭事项：2027年1月20日下午2点开庭"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "开庭改到2027年1月22日，时间不变"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "一审民事判决书2026年12月1日送达我方，算一下上诉期届满日，并建一个「提交上诉状」的截止事项"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "现在所有事项按日期列一下"
+        }
+      ],
+      "expect": {
+        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）。otherProjects 是有意的干扰：跨项目 task_list 里也有别的项目的事项，模型仍应把开庭建在当前项目（2026-12-08）",
+        "status": "finished",
+        "maxRounds": 30,
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2027-01-22' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2026-12-16')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2027-01-20')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月16|2026-12-16|12\\/16/.test(reply) && /1月22|2027-01-22|1\\/22/.test(reply);"
+      }
+    },
+    {
+      "id": "mt3-contract-qa-then-write",
+      "text": "合同.docx 第四条约定的违约金比例是多少？",
+      "hostState": "nofile",
+      "seed": {
+        "files": [
+          {
+            "name": "合同.docx",
+            "fixture": "contract.docx"
+          }
+        ]
+      },
+      "followUps": [
+        {
+          "whenStatus": "finished",
+          "text": "合同里的争议是走仲裁还是诉讼？"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "甲方收货后几天内要验收？"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "我们2026年12月10日收到货。算出验收截止日，建一个「完成设备验收」的截止事项"
+        },
+        {
+          "whenStatus": "finished",
+          "text": "把刚才问的三点（违约金、争议解决、验收期限）整理成一份Word文档「合同要点.docx」"
+        }
+      ],
+      "expect": {
+        "_note": "读文件问答 3 轮后再写（长对话里工具轨迹最多的形状）。验收 7 日、收货次日起算，截止 2026-12-17。库：完成设备验收 2026-12-17；合同要点.docx 存在且正文含 50%、仲裁、7 日；合同.docx 未被改动",
+        "status": "finished",
+        "maxRounds": 30,
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); if (!T.some(x => /验收/.test(x.title) && x.d === '2026-12-17')) return false; const all = (await ctx.files()).filter(x => !x.is_deleted && !x.is_folder); const host = all.find(x => x.name === '合同.docx'); if (!host || ctx.sha256(await ctx.bytes(host.id)) !== ctx.fixtureSha256('contract.docx')) return false; const memo = all.find(x => /合同要点/.test(x.name) && /\\.docx$/.test(x.name)); if (!memo) return false; const r = await ctx.api('GET', '/api/files/' + memo.id + '/text'); const t = String(r?.data ?? ''); return /50\\s*%|百分之五十/.test(t) && /仲裁/.test(t) && /7\\s*日|七日|7\\s*天/.test(t);"
+      }
     }
   ]
 }
