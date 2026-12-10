@@ -98,7 +98,7 @@ Curious how others are handling reviewable Office/Word edits from coding agents.
   ```text
   Author here. I'm a practicing lawyer who started building an open-source workspace for document-heavy matters because chat boxes break down the moment you have 100 files, citations, and real `.docx` tracked changes.
 
-  Embedding LibreOffice compiled to WebAssembly (building on Allotropia's zetaoffice branch) solved `.docx` round-trip fidelity, but surfaced a very specific set of systems problems: Embind ASSERTIONS burning ~40% CPU on stack traces, hitting the 1 GB WASM heap ceiling after ~30 autosaves, Qt WASM vs. LibreOffice DPR divergence across monitors, and why `70% -> 30%` breaks naive character diffs.
+  Embedding LibreOffice compiled to WebAssembly (building on Allotropia's zetaoffice branch) gave us native `.docx` editing with tracked changes, but surfaced a very specific set of systems problems: Embind ASSERTIONS burning ~40% CPU on stack traces, hitting the 1 GB WASM heap ceiling after ~30 autosaves, Qt WASM vs. LibreOffice DPR divergence across monitors, and why `70% -> 30%` breaks naive character diffs.
 
   Every benchmark and regression test mentioned in the write-up is in the repo. Happy to answer questions about the WASM/UNO bridge, the OOXML `w:date` quirks, or the local MCP proposal gate.
   ```

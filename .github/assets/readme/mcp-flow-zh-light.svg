@@ -63,6 +63,6 @@
     <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#5D7468">w:del / w:ins · Claude Code · MCP</text>
 
     <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#4B6357">• 内嵌 LibreOffice WASM 引擎实时渲染</text>
-    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#4B6357">• 回传 Microsoft Word / WPS 格式无损</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#4B6357">• Word 原生修订，可直接在 Word 中打开</text>
   </g>
 </svg>
