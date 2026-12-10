@@ -6,6 +6,9 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { mkdtempSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
 
 const BRIDGE = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
@@ -153,4 +156,17 @@ test('propose_revision round trip: request reaches the server unchanged, reply r
     assert.equal(reply.result.isError, false)
     assert.match(reply.result.content[0].text, /Queued 1 edit for review/)
   })
+})
+
+test('runs when started through an npm bin symlink (npx -y @aiworkdeck/mcp-stdio-bridge)', async () => {
+  // npm links node_modules/.bin/<name> to bridge.mjs; a main-module check on the unresolved path never ran main() (0.1.0).
+  const link = join(mkdtempSync(join(tmpdir(), 'awd-bridge-bin-')), 'aiworkdeck-mcp-stdio-bridge')
+  symlinkSync(BRIDGE, link)
+  const child = spawn(process.execPath, [link], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: 'https://example.com/mcp' } })
+  let err = ''
+  child.stderr.on('data', (d) => { err += d })
+  child.stdin.end('{}\n')
+  const code = await new Promise((r) => child.on('close', r))
+  assert.equal(code, 2)
+  assert.match(err, /loopback/)
 })

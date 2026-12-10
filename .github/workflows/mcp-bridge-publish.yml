@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Publish @aiworkdeck/mcp-stdio-bridge to npm with a provenance attestation (dev-board#1942, 90-day A4; owner approved 2026-12-10).
+# Trigger: push the tag mcp-stdio-bridge-v<version>; <version> must equal tools/mcp-stdio-bridge/package.json.
+# Auth: npm trusted publishing (GitHub OIDC). No npm token is stored in this repository.
+# One-time setup by the npm package owner on npmjs.com: @aiworkdeck/mcp-stdio-bridge → Settings → Trusted publisher →
+# GitHub Actions, organization AI-WorkDeck, repository aiworkdeck, workflow file mcp-bridge-publish.yml (no environment).
+name: Publish MCP stdio bridge
+on:
+  push:
+    tags: ['mcp-stdio-bridge-v*']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: mcp-bridge-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/mcp-stdio-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: 'https://registry.npmjs.org'
+      - name: npm with trusted publishing support (>= 11.5.1)
+        run: npm install -g npm@11
+      - name: Tag matches the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="mcp-stdio-bridge-v$(node -p "require('./package.json').version")"
+          if [ "$TAG" != "$want" ]; then echo "tag $TAG does not match package.json ($want)"; exit 1; fi
+      - name: Bridge tests
+        run: node --test bridge.test.mjs
+      - name: Publish with provenance
+        run: npm publish --provenance --access public
