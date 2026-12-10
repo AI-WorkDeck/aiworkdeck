@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Willkommensseite beim Start anzeigen",
   "telemetryNotice": "Anonyme Nutzungsstatistiken sind aktiviert. Sie können sie in den Einstellungen deaktivieren",
   "componentsNotice": "Optionale Komponenten (Folien, Texterkennung, Sprache) können heruntergeladen werden.",
+  "componentsNoticeNoSlides": "Optionale Komponenten (Texterkennung, Spracherkennung) können heruntergeladen werden.",
   "componentsNoticeReview": "Ansehen",
   "componentsNoticeDismiss": "Hinweis ausblenden",
   "telemetryNoticeDismiss": "Nicht mehr anzeigen",

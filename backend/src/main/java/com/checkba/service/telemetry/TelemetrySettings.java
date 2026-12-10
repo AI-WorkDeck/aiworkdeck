@@ -4,13 +4,14 @@
 package com.checkba.service.telemetry;
 
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.pack.BuildProfile;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 
 /**
  * 埋点上报开关（设计 §5.7）。语义：只控制「出本机」，本地账本永远记录。
- * - telemetry.rollup.enabled 缺省 true：分享匿名日聚合计数
+ * - telemetry.rollup.enabled 缺省 true：分享匿名日聚合计数；洁净版（dev-board#1941）缺省 false，律所采购要的是主动开启
  * - telemetry.events.enabled 缺省 false：分享脱敏事件流（Tier 2）
  */
 @Service
@@ -28,7 +29,7 @@ public class TelemetrySettings {
     }
 
     public boolean rollupEnabled() {
-        return Boolean.parseBoolean(settings.get(KEY_ROLLUP, "true"));
+        return Boolean.parseBoolean(settings.get(KEY_ROLLUP, BuildProfile.isClean() ? "false" : "true"));
     }
 
     public boolean eventsEnabled() {

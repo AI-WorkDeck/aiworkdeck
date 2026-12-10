@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Показывать страницу приветствия при запуске",
   "telemetryNotice": "Анонимная статистика использования включена. Её можно отключить в настройках",
   "componentsNotice": "Доступны дополнительные компоненты для загрузки (слайды, OCR, речь).",
+  "componentsNoticeNoSlides": "Доступны дополнительные компоненты для загрузки (OCR, распознавание речи).",
   "componentsNoticeReview": "Посмотреть",
   "componentsNoticeDismiss": "Скрыть",
   "telemetryNoticeDismiss": "Больше не показывать",

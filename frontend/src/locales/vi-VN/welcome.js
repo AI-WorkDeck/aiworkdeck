@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Hiển thị trang chào mừng khi khởi động",
   "telemetryNotice": "Thống kê sử dụng ẩn danh đang được bật. Bạn có thể tắt trong Cài đặt",
   "componentsNotice": "Có các thành phần tùy chọn để tải xuống (trang chiếu, OCR, giọng nói).",
+  "componentsNoticeNoSlides": "Có các thành phần tùy chọn để tải xuống (OCR, nhận dạng giọng nói).",
   "componentsNoticeReview": "Xem",
   "componentsNoticeDismiss": "Bỏ qua",
   "telemetryNoticeDismiss": "Không hiển thị lại",

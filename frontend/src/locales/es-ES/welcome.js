@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Mostrar la página de bienvenida al iniciar",
   "telemetryNotice": "Las estadísticas de uso anónimas están activadas. Puede desactivarlas en Configuración",
   "componentsNotice": "Hay componentes opcionales para descargar (diapositivas, OCR, voz).",
+  "componentsNoticeNoSlides": "Hay componentes opcionales para descargar (OCR, reconocimiento de voz).",
   "componentsNoticeReview": "Ver",
   "componentsNoticeDismiss": "Descartar",
   "telemetryNoticeDismiss": "No mostrar de nuevo",

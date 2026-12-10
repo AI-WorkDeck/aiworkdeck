@@ -25,6 +25,7 @@ export default {
   showOnStartup: '启动时显示欢迎页',
   telemetryNotice: '已开启匿名使用统计，可在设置中关闭',
   componentsNotice: "有可选组件可以下载（幻灯片、扫描件识别、语音）。",
+  componentsNoticeNoSlides: "有可选组件可以下载（扫描件识别、语音识别）。",
   componentsNoticeReview: "查看",
   componentsNoticeDismiss: "不再提示",
   telemetryNoticeDismiss: '不再提示',

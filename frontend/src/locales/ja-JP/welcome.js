@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "起動時にウェルカムページを表示",
   "telemetryNotice": "匿名の利用統計が有効になっています。設定でオフにできます",
   "componentsNotice": "オプションのコンポーネント（スライド、OCR、音声）をダウンロードできます。",
+  "componentsNoticeNoSlides": "オプションのコンポーネント（OCR、音声認識）をダウンロードできます。",
   "componentsNoticeReview": "確認する",
   "componentsNoticeDismiss": "閉じる",
   "telemetryNoticeDismiss": "今後表示しない",
