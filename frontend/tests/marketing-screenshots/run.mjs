@@ -64,7 +64,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function api(ep, opts = {}) {
   const r = await fetch(BACKEND + ep, {
     method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json' },
+    // Seed like the real client: it declares the UI language on every call, and the backend writes
+    // background version titles (「初始版本」, autosaves) in the language of the change (dev-board#2198).
+    headers: { 'Content-Type': 'application/json', 'X-App-Language': 'zh-CN' },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   if (!r.ok) throw new Error(`${opts.method || 'GET'} ${ep} -> HTTP ${r.status}`)
@@ -88,7 +90,7 @@ async function seedDemoProject() {
     for (let attempt = 1; ; attempt++) {
       const form = new FormData()
       form.append('file', new Blob([bytes]), name)
-      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', body: form })
+      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
       if (r.status === 423 && attempt < 60) { await sleep(500); continue }
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || j.code !== 0) throw new Error('写字节失败: ' + name + ' HTTP ' + r.status)

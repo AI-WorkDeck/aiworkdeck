@@ -119,7 +119,8 @@ function mkApi(base) {
   const call = async (ep, opts = {}) => {
     const r = await fetch(base + ep, {
       method: opts.method || 'GET',
-      headers: { 'Content-Type': 'application/json', ...(call.sid ? { 'X-Session-Id': call.sid } : {}) },
+      // 真客户端每个请求都带 X-App-Language；不带时后台标题回落英文（dev-board#2198）
+      headers: { 'Content-Type': 'application/json', 'X-App-Language': 'zh-CN', ...(call.sid ? { 'X-Session-Id': call.sid } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     })
     return r.json().catch(() => null)
@@ -142,7 +143,8 @@ const QA = { project: 'QA走查_' + ts, sid: null }
 async function api(ep, opts = {}) {
   const r = await fetch(BACKEND + ep, {
     method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json', ...(QA.sid ? { 'X-Session-Id': QA.sid } : {}) },
+    // 本套件中文基线：与真客户端一样带 X-App-Language，自动开启的「初始版本」才是中文（dev-board#2198）
+    headers: { 'Content-Type': 'application/json', 'X-App-Language': 'zh-CN', ...(QA.sid ? { 'X-Session-Id': QA.sid } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   return r.json().catch(() => null)

@@ -49,6 +49,11 @@ public class AppLanguageService {
         return normalized != null ? normalized : ZH_CN;
     }
 
+    /** The language a user explicitly stored in system_setting, or null when none was stored (no zh default). */
+    public String configuredLanguage() {
+        return AppLocale.normalize(settings.get(KEY, null));
+    }
+
     public AppLocale locale() {
         return AppLocale.fromCode(language());
     }

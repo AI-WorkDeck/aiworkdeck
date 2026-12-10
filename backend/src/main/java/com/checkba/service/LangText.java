@@ -63,6 +63,20 @@ public final class LangText {
         }
     }
 
+    /**
+     * Stored app language, or null when none was stored or the service isn't registered.
+     * Background work with no captured user language uses this, then English (never a zh default).
+     */
+    public static String configuredLanguage() {
+        AppLanguageService svc = languageService;
+        if (svc == null) return null;
+        try {
+            return svc.configuredLanguage();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public static AppLocale locale() {
         return AppLocale.fromCode(localeCode());
     }
