@@ -11,12 +11,14 @@ on:
       - 'demo/**'
       - 'fixtures/evidence-demo-1076/**'
       - '.github/workflows/demo.yml'
+      - '.github/actions/maven-setup/ci-settings.xml'
   push:
     branches: [master]
     paths:
       - 'demo/**'
       - 'fixtures/evidence-demo-1076/**'
       - '.github/workflows/demo.yml'
+      - '.github/actions/maven-setup/ci-settings.xml'
   release:
     types: [published]
   workflow_dispatch:

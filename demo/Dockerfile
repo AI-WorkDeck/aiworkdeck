@@ -13,10 +13,14 @@ COPY backend backend
 COPY sdk/plugin-sdk sdk/plugin-sdk
 COPY official-plugins/lawfirm-management official-plugins/lawfirm-management
 COPY demo/tools/maven-cn.xml demo/tools/maven-cn.xml
+COPY .github/actions/maven-setup/ci-settings.xml demo/tools/maven-fallback.xml
 # DEMO_MIRROR=cn: Maven and npm downloads go through mainland mirrors (docs/demo.md, "In mainland China").
+# Otherwise Maven Central first, Google's Central mirror when Central fails (HTTP 429 on busy CI runners,
+# master Demo run 48574109848), with CI's short retries.
 ARG DEMO_MIRROR=
+ENV MAVEN_ARGS="-Daether.connector.http.retryHandler.count=1 -Daether.connector.http.retryHandler.interval=1000 -Daether.connector.http.retryHandler.serviceUnavailable=429,503"
 RUN --mount=type=cache,target=/root/.m2 \
-    MVN_SETTINGS=; [ "$DEMO_MIRROR" = cn ] && MVN_SETTINGS="-s demo/tools/maven-cn.xml"; \
+    MVN_SETTINGS="-s demo/tools/maven-fallback.xml"; [ "$DEMO_MIRROR" = cn ] && MVN_SETTINGS="-s demo/tools/maven-cn.xml"; \
     mvn -B -q $MVN_SETTINGS -f backend/plugin-api/pom.xml install -DskipTests \
  && mvn -B -q $MVN_SETTINGS -f backend/pom.xml -DskipTests package \
  && cp backend/target/backend-*.jar /backend.jar
