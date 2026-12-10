@@ -183,7 +183,7 @@ try {
     const d = await zip.file('word/document.xml').async('string')
     const n = (re) => (d.match(re) || []).length
     const m = d.match(/<w:commentRangeStart\b[^>]*>([\s\S]*?)<w:commentRangeEnd\b/)
-    const covered = m ? (m[1].match(/<w:(?:t|delText)\b[^>]*>([^<]*)</g) || []).map((x) => x.replace(/<[^>]*>/, '').replace(/<$/, '')).join('') : null
+    const covered = m ? [...m[1].matchAll(/<w:(?:t|delText)\b[^>]*>([^<]*)</g)].map((x) => x[1]).join('') : null
     return { rangeStart: n(/<w:commentRangeStart\b/g), rangeEnd: n(/<w:commentRangeEnd\b/g), reference: n(/<w:commentReference\b/g), covered }
   }
   const intact = (st) => st.rangeStart === 1 && st.rangeEnd === 1 && st.reference === 1 && st.covered === '定型'
