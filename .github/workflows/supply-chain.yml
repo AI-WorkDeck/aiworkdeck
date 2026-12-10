@@ -134,8 +134,9 @@ jobs:
         run: node scripts/licence-gate/licence-gate.mjs --profile standard legal/bundled-components.cdx.json sbom/backend-maven.cdx.json sbom/lic-*.cdx.json
       - name: Gate, clean build (no AGPL/GPL/SSPL outside the documented pending items)
         run: node scripts/licence-gate/licence-gate.mjs --profile clean legal/bundled-components.cdx.json sbom/backend-maven-clean.cdx.json sbom/lic-*.cdx.json
-      - name: Outstanding owner decisions (clean build, strict, informational)
-        continue-on-error: true
+      - name: Gate, clean build strict (no pending owner decision may ship)
+        # Blocking since A3 (dev-board#1941): the three pending AGPL rows (litigation-visual, timeline, DPIA) are
+        # now excluded from clean (#2214), so a new 'pending' row or a copyleft package back in clean fails CI.
         run: node scripts/licence-gate/licence-gate.mjs --profile clean --strict legal/bundled-components.cdx.json sbom/backend-maven-clean.cdx.json sbom/lic-*.cdx.json
 
   clean-python-set:
