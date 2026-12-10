@@ -78,6 +78,12 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     private volatile boolean streamedAnyReasoning = false;
     // 最近一次流活动时间（onNext / onReasoning / onKeepAlive 刷新），看门狗据此判定"流停滞"
     private volatile long lastActivityNanos = System.nanoTime();
+    // 最近一次「真字节」（非空正文、非空思考、原生工具参数增量）的时间。流开始之后看门狗只认它：
+    // OpenRouter 的保活注释和空 content 分片在供应商中途断供时照样每几秒一行，若也算活动，
+    // 停滞时限永远到不了，会话一直转圈直到用户手动停止（dev-board#2213）。
+    private volatile long lastByteNanos = System.nanoTime();
+    // 是否收到过原生工具参数增量：与正文/思考一样算「流已开始」（只影响时限选择，不影响可否重放）
+    private volatile boolean streamedAnyToolCall = false;
     // 本轮请求发出的时刻（armInactivityWatchdog 设定）与「首字已记过账」闩，用于 TTFT 日志
     private volatile long roundStartNanos = 0L;
     private volatile boolean ttftLogged = false;
@@ -140,15 +146,20 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
      */
     public void armInactivityWatchdog(int firstTokenSeconds, int inactivitySeconds) {
         lastActivityNanos = now();
+        lastByteNanos = lastActivityNanos;
         // TTFT 的零点（dev-board#729 ⑥）：看门狗上弦的位置正好是「工具准备与本地压缩都做完、
         // 马上要发请求」那一刻，与 runLoop 里 generate 的调用点只隔几行，是最诚实的起算点。
         roundStartNanos = lastActivityNanos;
         ttftLogged = false;
-        watchdogFuture = WATCHDOG.scheduleWithFixedDelay(() -> {
+        // 看门狗跑在自己的调度线程上，本轮的 AppLanguageScope 跟不过来：不带上的话，到点终止的错误文案、
+        // 换家提示和编排器在 onError 里落库的中断标记都会退回全局语言（英文会话里出现中文，dev-board#2213）
+        final String turnLanguage = com.checkba.service.AppLanguageScope.current();
+        Runnable tick = () -> {
             if (terminated.get()) return;
             if (checkProviderRequeue()) return;
-            long idleSec = (now() - lastActivityNanos) / 1_000_000_000L;
-            boolean started = streamedAnyToken || streamedAnyReasoning;
+            boolean started = streamedAnyToken || streamedAnyReasoning || streamedAnyToolCall;
+            // 首字节前认保活（排队、静默思考都正常，换家由 checkProviderRequeue 处理）；开始之后只认真字节
+            long idleSec = (now() - (started ? lastByteNanos : lastActivityNanos)) / 1_000_000_000L;
             int limitSec = started ? inactivitySeconds : firstTokenSeconds;
             if (idleSec >= limitSec) {
                 log.warn("Stream {} for {}s (limit {}s) for {}, terminating round via watchdog",
@@ -161,7 +172,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
                                 "模型 " + limitSec + " 秒内没有返回任何内容",
                                 "Model returned nothing within " + limitSec + " seconds")));
             }
-        }, 5, 5, java.util.concurrent.TimeUnit.SECONDS);
+        };
+        watchdogFuture = WATCHDOG.scheduleWithFixedDelay(
+                () -> com.checkba.service.AppLanguageScope.run(turnLanguage, tick),
+                5, 5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**
@@ -276,6 +290,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (terminated.get() || cancelled()) return;
         lastActivityNanos = now();
         if (token != null && !token.isEmpty()) {
+            lastByteNanos = lastActivityNanos;
             streamedAnyToken = true;
             noteFirstByte("token");
         }
@@ -313,6 +328,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     public void onReasoning(String reasoningDelta) {
         if (terminated.get() || cancelled() || reasoningDelta == null || reasoningDelta.isEmpty()) return;
         lastActivityNanos = now();
+        lastByteNanos = lastActivityNanos;
         streamedAnyReasoning = true;
         noteFirstByte("reasoning");
         if (onReasoning != null) {
@@ -326,6 +342,14 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
      *
      * <p>取消之后不再刷新——这一轮正在收尾，没有理由再替它续命。
      */
+    @Override
+    public void onToolCallDelta() {
+        if (terminated.get() || cancelled()) return;
+        lastActivityNanos = now();
+        lastByteNanos = lastActivityNanos;
+        streamedAnyToolCall = true;
+    }
+
     @Override
     public void onKeepAlive() {
         if (terminated.get() || cancelled()) return;
@@ -348,7 +372,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     boolean checkProviderRequeue() {
         java.util.function.BooleanSupplier action = providerRequeue;
         if (action == null || requeueAfterSeconds <= 0 || requeueFired.get()) return false;
-        if (terminated.get() || cancelled() || streamedAnyToken || streamedAnyReasoning || !keepAliveSeen) return false;
+        if (terminated.get() || cancelled() || streamedAnyToken || streamedAnyReasoning || streamedAnyToolCall || !keepAliveSeen) return false;
         if (roundStartNanos == 0L) return false;
         long waitedSec = (now() - roundStartNanos) / 1_000_000_000L;
         if (waitedSec < requeueAfterSeconds) return false;

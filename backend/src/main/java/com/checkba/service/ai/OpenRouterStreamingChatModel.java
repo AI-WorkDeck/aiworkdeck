@@ -1051,6 +1051,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     if (!delta.content().isEmpty()) sawContent = true;
                     handler.onNext(delta.content());
                 }
+                if (delta != null && delta.toolCalls() != null && !delta.toolCalls().isEmpty() && reasoningHandler != null) {
+                    reasoningHandler.onToolCallDelta();
+                }
             }
             if (reasoningHandler != null) {
                 String reasoning = reasoningDeltaOf(root);

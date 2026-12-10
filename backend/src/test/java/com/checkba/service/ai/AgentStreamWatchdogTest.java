@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -65,5 +66,70 @@ class AgentStreamWatchdogTest {
         assertFalse(fired.await(12, TimeUnit.SECONDS),
                 "流已经开始了就该按停滞时限判定；用首字节时限会把正在生成长工具参数的正常轮次误杀");
         assertTrue(handler.hasStreamedTokens());
+    }
+
+    @Test
+    @DisplayName("流开始后供应商断供、只剩保活与空分片：停滞时限照样到点终止（dev-board#2213）")
+    void keepAlivesDoNotKeepAStalledStreamAlive() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = handlerWithErrorSink(err, fired);
+
+        handler.armInactivityWatchdog(1, 2);
+        handler.onNext("好");
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && fired.getCount() > 0) {
+            handler.onKeepAlive();   // ": OPENROUTER PROCESSING"
+            handler.onNext("");      // 空 content 分片
+            fired.await(300, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(0, fired.getCount(),
+                "已经吐过字之后，保活和空分片不能替断供的供应商续命，否则会话一直转圈直到用户手动停止");
+        assertTrue(err.get() instanceof java.util.concurrent.TimeoutException);
+    }
+
+    @Test
+    @DisplayName("只有原生工具参数分片在流：算活动，不被首字节时限误杀（dev-board#2213）")
+    void toolCallDeltasCountAsActivity() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = handlerWithErrorSink(err, fired);
+
+        handler.armInactivityWatchdog(1, 3);
+        long until = System.currentTimeMillis() + 9000;
+        while (System.currentTimeMillis() < until && fired.getCount() > 0) {
+            handler.onToolCallDelta();
+            fired.await(300, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(1, fired.getCount(), () -> "长工具参数还在流就不该被终止：" + err.get());
+    }
+
+    @Test
+    @DisplayName("英文会话里停滞：看门狗线程沿用本轮语言，错误文案与落库标记都是英文（dev-board#2213）")
+    void stallInAnEnglishTurnReportsInEnglish() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        AtomicReference<String> langInCallback = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = new AgentStreamHandler(
+                mock(SseEmitterService.class), "conv-watchdog-en",
+                mock(TokenUsageService.class), "1", 1L, "deepseek/deepseek-v4-flash", 0L);
+        handler.setOnError(e -> {
+            err.set(e);
+            // 编排器的出错收尾（含落库的中断标记）就跑在这个回调里，它读到的语言决定用户看到什么
+            langInCallback.set(com.checkba.service.AppLanguageScope.current());
+            fired.countDown();
+        });
+
+        // 与 AgentOrchestrator 一样：本轮在请求语言的作用域里上弦（LangText 未登记时全局默认是中文）
+        com.checkba.service.AppLanguageScope.run("en-US", () -> {
+            handler.armInactivityWatchdog(1, 2);
+            handler.onNext("Hi");
+        });
+        assertTrue(fired.await(15, TimeUnit.SECONDS), "停滞应当到点终止");
+        String msg = err.get().getMessage();
+        assertTrue(msg.startsWith("Streaming response stalled"), "英文会话的错误文案必须是英文：" + msg);
+        assertFalse(msg.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN),
+                "不能混入中文：" + msg);
+        assertEquals("en-US", langInCallback.get(), "出错收尾要在本轮语言里跑，落库标记才是英文");
     }
 }
