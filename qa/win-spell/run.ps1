@@ -31,7 +31,7 @@ $sampler = Start-Job -ArgumentList $install, "$Out\tcp.log" -ScriptBlock { param
     }
     Start-Sleep -Milliseconds 500
   } }
-$appArgs = @('--remote-debugging-port=19190', '--inspect=127.0.0.1:19191', "--log-net-log=`"$Out\netlog.json`"", '--net-log-capture-mode=Everything')
+$appArgs = @('--remote-debugging-port=19190', '--inspect=127.0.0.1:19191', "--log-net-log=`"$Out\netlog.json`"", '--net-log-capture-mode=Default')
 if ($Docx) { $appArgs += "`"$Docx`"" }
 Log 'launch (first launch, signed out)'
 $app = Start-Process $exe -ArgumentList $appArgs -PassThru
@@ -45,17 +45,33 @@ Log 'idle 120 s (startup window)'; Start-Sleep 120; Snap 'after-startup'
 QRend 'location.href'
 QRend 'Array.from(document.querySelectorAll("textarea,[contenteditable=true],input[type=text]")).map(e=>({tag:e.tagName,sc:e.spellcheck,cls:String(e.className).slice(0,60),ph:e.placeholder||""}))'
 Log 'type misspelled English + Chinese into the first editable fields'
-QRend 'TYPE:textarea|teh quick brwon fox recieve the contarct 合同条款'
+QRend 'TYPE:textarea|teh quick brwon fox recieve the contarct 合同条款'  # no textarea in AWD 0.94 (chat input is contenteditable); kept for other builds
 Start-Sleep 5
 QRend 'TYPE:[contenteditable=true]|teh quick brwon fox recieve'
 Log 'idle 120 s (typing window)'; Start-Sleep 120; Snap 'after-typing'
-QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages()}})()'
-# POSITIVE CONTROL (after the measurement, labelled): force en-US so a Hunspell download, if the platform does one,
-# shows up in the same net log. Proves the method can see a dictionary fetch.
-Log 'CONTROL: setSpellCheckerLanguages([en-US])'
-QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerLanguages(["en-US"]); return s.getSpellCheckerLanguages()})()'
-QRend 'TYPE:textarea|teh brwon'
+QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; return {enabled:s.isSpellCheckerEnabled(), langs:s.getSpellCheckerLanguages(), available:s.availableSpellCheckerLanguages.length}})()'
+# PROOF THE CHECKER RUNS: right-click the misspelled first word "teh" in the chat input; the context-menu params
+# carry misspelledWord + suggestions only if a spellchecker (native or Hunspell) actually checked the text.
+QMain '(()=>{const {webContents}=process.mainModule.require("electron"); globalThis.__qcm=[]; for (const w of webContents.getAllWebContents()) w.on("context-menu",(e,p)=>globalThis.__qcm.push({url:w.getURL().slice(0,60),word:p.misspelledWord,sugg:p.dictionarySuggestions})); return webContents.getAllWebContents().length})()'
+$rect = QRend '(()=>{const e=document.querySelector("[contenteditable=true]"); const r=e.getBoundingClientRect(); return Math.round(r.left+8)+","+Math.round(r.top+12)})()'
+$xy = ($rect -replace '"','').Split(',')
+QMain "(()=>{const w=process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].webContents; for (const t of ['mouseDown','mouseUp']) w.sendInputEvent({type:t,x:$($xy[0]),y:$($xy[1]),button:'right',clickCount:1}); return 'right-clicked'})()"
+Start-Sleep 3
+QMain 'JSON.stringify(globalThis.__qcm)'
+QRend 'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))'
+# POSITIVE CONTROL (after the measurement, labelled): point the Hunspell download URL at a local logger and ask for
+# de-DE. If this platform's checker downloads dictionaries, the logger sees a GET for a .bdic; if it uses the
+# Windows native checker, no request arrives. Nothing leaves the runner in this step.
+$listener = Start-Job -ArgumentList "$Out\control-http.log" -ScriptBlock { param($log)
+  $l = [System.Net.HttpListener]::new(); $l.Prefixes.Add('http://127.0.0.1:19199/'); $l.Start()
+  while ($true) { $c = $l.GetContext(); Add-Content $log "$([DateTime]::UtcNow.ToString('o')) $($c.Request.HttpMethod) $($c.Request.Url)"; $c.Response.StatusCode = 404; $c.Response.Close() } }
+Start-Sleep 2
+Log 'CONTROL: setSpellCheckerDictionaryDownloadURL(local logger) + languages [de-DE]'
+QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:19199/"); s.setSpellCheckerLanguages(["de-DE"]); return s.getSpellCheckerLanguages()})()'
+QRend 'TYPE:[contenteditable=true]| Vertrag Schadensersaz'
 Start-Sleep 60; Snap 'after-control'
+Log "control-http.log: $(Get-Content "$Out\control-http.log" -Raw -ErrorAction SilentlyContinue)"
+Stop-Job $listener
 Log 'quit'
 try { QMain 'process.mainModule.require("electron").app.exit(0)' } catch {}
 Start-Sleep 10; Stop-Job $sampler
