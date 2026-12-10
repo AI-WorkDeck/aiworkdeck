@@ -12,10 +12,11 @@
 ## Pre-Launch Gate (Verify Before Firing Wave 1)
 
 1. Merge the Phase 0 PR (GHCR demo workflow + upgraded READMEs + engineering essay + npm-ready bridge) and verify `ghcr.io/ai-workdeck/aiworkdeck-demo:latest` is **public** on GHCR (`docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest` starts cleanly).
-2. Publish `@aiworkdeck/mcp-stdio-bridge@0.1.0` to npm:
+2. Done 2026-12-10: `@aiworkdeck/mcp-stdio-bridge@0.1.1` is on npm, published by npm trusted publishing (tag `mcp-stdio-bridge-v0.1.1`, workflow `mcp-bridge-publish.yml`) with a provenance attestation. Check before the launch:
    ```bash
-   cd tools/mcp-stdio-bridge && npm login && npm publish --access public
+   npm view @aiworkdeck/mcp-stdio-bridge@0.1.1 version dist.attestations.provenance
    ```
+   Later versions: bump `tools/mcp-stdio-bridge/package.json` and push the matching tag. Never publish with `npm login` or a token.
 3. Verify HN account health before submitting either HN strike (do **not** submit from a shadow-dead account; confirm `hanzewei_asa` appeal status first).
 4. Record the 45-second English MCP demo clip (shot list below) on clean desktop v0.93.0+ with the fictional US–Asia supply agreement.
 
@@ -36,7 +37,7 @@
 - **Name**: `AI WorkDeck Local MCP Server`
 - **One-liner**: `Local-first MCP server that lets Claude Code, Cursor, and Claude Desktop read project files and propose reviewable Word (.docx) tracked changes (w:ins / w:del) without overwriting the file.`
 - **Repo / Docs**: `https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md`
-- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge`)
+- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge@0.1.1`)
 - **Key Tools**: `list_projects`, `list_project_files`, `read_file`, `search_project`, `propose_revision`
 
 ### 1.3 Reddit Native Post (`r/ClaudeAI` or `r/cursor` — pick one per week)
