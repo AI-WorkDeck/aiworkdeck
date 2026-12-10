@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const LOWA_DIR = path.join(ROOT, 'frontend/dist/zetaoffice/lowa')
@@ -38,25 +38,32 @@ function verify() {
   console.log('engine checksums OK')
 }
 
-if (process.argv.includes('--print-pins')) {
-  console.log(JSON.stringify({ [pinPath]: Object.fromEntries(FILES.map((f) => [f, sha(f)])) }, null, 2)); process.exit(0)
+// Per-source time limit for the downloader: none unless DEMO_ENGINE_TIMEOUT is set (dev-board#1940).
+export function engineSourceTimeoutMs(env) {
+  return Number(env.DEMO_ENGINE_TIMEOUT) * 1000 || undefined
 }
 
-const sources = [process.env.LOWA_BASE_URL, pin, `https://www.workdeck.ai/${pinPath}/`].filter(Boolean)
-const budget = Number(process.env.DEMO_ENGINE_TIMEOUT) * 1000 || undefined // undefined = no cap; stalls are handled by the downloader
-fs.mkdirSync(path.join(ROOT, 'frontend/dist/zetaoffice'), { recursive: true })
-let ok = false
-for (const base of [...new Set(sources)]) {
-  const t0 = Date.now()
-  console.log(`engine: trying ${base}`)
-  const r = spawnSync('node', [path.join(ROOT, 'desktop/scripts/fetch-lowa-assets.js')], {
-    stdio: 'inherit', timeout: budget, env: { ...process.env, LOWA_BASE_URL: base },
-  })
-  const secs = ((Date.now() - t0) / 1000).toFixed(0)
-  if (r.status === 0) {
-    try { verify(); console.log(`engine: ${base} done in ${secs}s`); ok = true; break }
-    catch (e) { console.error(`engine: ${base} failed verification: ${e.message}`) }
-  } else console.error(`engine: ${base} failed or timed out after ${secs}s`)
-  fs.rmSync(LOWA_DIR, { recursive: true, force: true }) // never keep unverified bytes
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--print-pins')) {
+    console.log(JSON.stringify({ [pinPath]: Object.fromEntries(FILES.map((f) => [f, sha(f)])) }, null, 2)); process.exit(0)
+  }
+
+  const sources = [process.env.LOWA_BASE_URL, pin, `https://www.workdeck.ai/${pinPath}/`].filter(Boolean)
+  const budget = engineSourceTimeoutMs(process.env)
+  fs.mkdirSync(path.join(ROOT, 'frontend/dist/zetaoffice'), { recursive: true })
+  let ok = false
+  for (const base of [...new Set(sources)]) {
+    const t0 = Date.now()
+    console.log(`engine: trying ${base}`)
+    const r = spawnSync('node', [path.join(ROOT, 'desktop/scripts/fetch-lowa-assets.js')], {
+      stdio: 'inherit', timeout: budget, env: { ...process.env, LOWA_BASE_URL: base },
+    })
+    const secs = ((Date.now() - t0) / 1000).toFixed(0)
+    if (r.status === 0) {
+      try { verify(); console.log(`engine: ${base} done in ${secs}s`); ok = true; break }
+      catch (e) { console.error(`engine: ${base} failed verification: ${e.message}`) }
+    } else console.error(`engine: ${base} failed or timed out after ${secs}s`)
+    fs.rmSync(LOWA_DIR, { recursive: true, force: true }) // never keep unverified bytes
+  }
+  if (!ok) { console.error('engine: no source worked'); process.exit(1) }
 }
-if (!ok) { console.error('engine: no source worked'); process.exit(1) }
