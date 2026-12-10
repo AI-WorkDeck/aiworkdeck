@@ -70,6 +70,10 @@ class PluginUninstallSkillsTest {
     }
 
     private record Stack(PluginService plugins, SkillRegistry skills, PluginMarketService market, SkillController controller) {
+        boolean lists(String id) {
+            return controller.listSkills().stream().anyMatch(v -> v.getId().equals(id));
+        }
+
         List<String> enabledSkills() {
             return controller.listSkills().stream().filter(v -> v.isEnabled()).map(v -> v.getId()).sorted().toList();
         }
@@ -101,11 +105,15 @@ class PluginUninstallSkillsTest {
 
         app.market().uninstall("litigation-visual");
         assertEquals(List.of(), app.enabledSkills(), "gone right away, without a reload");
+        assertFalse(app.lists("litigation-visual"), "not even listed as Off under Installed › Skills");
         assertFalse(app.skills().isAvailable(app.skills().getSkill("litigation-visual").orElseThrow()),
                 "the chat can no longer call it");
         app.skills().rescan();
         assertEquals(List.of(), app.enabledSkills(), "gone after a reload");
-        assertEquals(List.of(), start(settings).enabledSkills(), "gone after a restart");
+        assertFalse(app.lists("litigation-visual"), "not listed after a reload");
+        Stack afterRestart = start(settings);
+        assertEquals(List.of(), afterRestart.enabledSkills(), "gone after a restart");
+        assertFalse(afterRestart.lists("litigation-visual"), "not listed after a restart");
 
         writeLitigationPlugin();
         Stack restarted = start(settings);

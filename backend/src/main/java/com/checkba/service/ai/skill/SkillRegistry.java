@@ -305,6 +305,16 @@ public class SkillRegistry {
     }
 
     /**
+     * The plugin that owns this host-provided skill is not installed and the skill is off: the uninstall took it,
+     * so Installed › Skills leaves it out (dev-board#2176). Installing the plugin brings it back; turning the skill's
+     * own switch on again (legacy installs without the Web plugin) shows it too.
+     */
+    public boolean isLeftBehindByUninstalledPlugin(SkillDefinition skill) {
+        return isHostSkillOwnedByPlugin(skill) && pluginService.getPlugin(skill.getId()) == null
+                && !isEnabled(skill.getId());
+    }
+
+    /**
      * Uninstalling a plugin takes its skills (dev-board#2176). Skills shipped inside the plugin leave with its
      * directory; a host-provided skill the plugin took over stays on disk and would fall back to its own switch,
      * which the skill detail's Install may have turned on. Turn that switch off so the skill stays gone across
