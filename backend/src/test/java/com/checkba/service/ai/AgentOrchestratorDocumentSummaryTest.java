@@ -234,20 +234,48 @@ class AgentOrchestratorDocumentSummaryTest {
     }
     @Test
     void summaryNativeToolIsNotExecutedOrPersistedAsACall() {
-        ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), startStream());
-        assertEquals(3, model.calls.get());
+        ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), startStream(), startStream());
+        assertEquals(4, model.calls.get(), "one tool-free retry, then the honest notice");
+        assertTrue(model.seenTools.get(3).isEmpty());
         verify(toolRegistry, times(1)).execute(any(), any(), any());
         assertTrue(persisted().contains("未能生成完整的修改说明"));
     }
 
     @Test
     void summaryXmlToolAndArtifactNeverExecute() {
-        run(startStream(), AiMessage.from("信件正文。"), AiMessage.from(
-                "<tool_code>doc_start_stream()</tool_code><artifact type=\"implementation_plan\">重写</artifact>"));
+        AiMessage xmlCall = AiMessage.from(
+                "<tool_code>doc_start_stream()</tool_code><artifact type=\"implementation_plan\">重写</artifact>");
+        run(startStream(), AiMessage.from("信件正文。"), xmlCall, xmlCall);
         verify(toolRegistry, times(1)).execute(any(), any(), any());
         assertTrue(persisted().contains("未能生成完整的修改说明"));
         assertFalse(eventText("text_delta").contains("重写"));
         assertFalse(eventText("bubble_end").contains("awaiting_approval"));
+    }
+
+    @Test
+    void dsmlSummaryRetriesOnceWithoutToolsThenShowsTheRealSummary() {
+        ScriptModel model = run(startStream(), AiMessage.from("信件正文。"),
+                AiMessage.from(DsmlToolCallsTest.RECORDED), AiMessage.from("<final>调整了开头和结尾。</final>"));
+        assertEquals(4, model.calls.get());
+        assertTrue(model.seenTools.get(3).isEmpty(), "the retry is tool-free too");
+        List<ChatMessage> retryInput = model.seenMessages.get(3);
+        assertTrue(((UserMessage) retryInput.get(retryInput.size() - 1)).singleText().contains("刚才的工具调用没有执行"));
+        assertTrue(eventText("text_delta").contains("调整了开头和结尾"));
+        assertTrue(persisted().contains("<final>调整了开头和结尾。</final>"));
+        assertFalse(persisted().contains("未能生成完整的修改说明"));
+        assertFalse(persisted().contains("DSML"));
+        verify(toolRegistry, times(1)).execute(any(), any(), any());
+    }
+
+    @Test
+    void dsmlTwiceKeepsTheHonestNoticeAndNoMarkup() {
+        AiMessage dsml = AiMessage.from(DsmlToolCallsTest.RECORDED);
+        ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), dsml, dsml);
+        assertEquals(4, model.calls.get(), "exactly one retry");
+        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertFalse(persisted().contains("DSML"));
+        assertFalse(eventText("text_delta").contains("DSML"));
+        verify(toolRegistry, times(1)).execute(any(), any(), any());
     }
 
     @Test
@@ -308,10 +336,12 @@ class AgentOrchestratorDocumentSummaryTest {
     void summaryOnlyFlagSurvivesRestartSnapshot() {
         AgentOrchestrator.RunGuard original = new AgentOrchestrator.RunGuard("c", "r", 1);
         original.documentSummaryOnly = true;
+        original.documentSummaryRetried = true;
         var snapshot = ReflectionTestUtils.invokeMethod(orchestrator, "snapshotRestartGuard", original);
         AgentOrchestrator.RunGuard restored = new AgentOrchestrator.RunGuard("c", "r", 1);
         ReflectionTestUtils.invokeMethod(orchestrator, "restoreRestartGuard", restored, snapshot);
         assertTrue(restored.documentSummaryOnly);
+        assertTrue(restored.documentSummaryRetried);
     }
 
     @Test
