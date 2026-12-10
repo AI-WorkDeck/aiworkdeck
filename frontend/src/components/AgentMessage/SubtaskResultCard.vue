@@ -85,7 +85,7 @@ const toolChips = computed(() => {
 
 const roundsText = computed(() => {
   const n = Number(props.result?.rounds)
-  return Number.isFinite(n) && n > 0 ? t('chat.roundsN', { n }) : t('chat.unknown')
+  return Number.isFinite(n) && n > 0 ? t('chat.roundsN', { n }, n) : t('chat.unknown')
 })
 
 // model / modelId 两个字段名都认：后端今天还没在 SubAgentResult 里带模型 ID，
