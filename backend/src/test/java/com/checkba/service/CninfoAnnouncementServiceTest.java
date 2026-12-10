@@ -91,8 +91,30 @@ class CninfoAnnouncementServiceTest {
     @Test
     void pdfUrlJoinsStaticBase() {
         Announcement a = ann("关于召开2026年第一次临时股东会的通知", "2025-12-25");
-        assertEquals("http://static.cninfo.com.cn/finalpage/2025-12-25/x.PDF", a.pdfUrl());
+        assertEquals("https://static.cninfo.com.cn/finalpage/2025-12-25/x.PDF", a.pdfUrl());
         Announcement empty = new Announcement("t", 0L, null, null, null, null);
         assertNull(empty.pdfUrl());
+    }
+
+    @Test
+    void everyCninfoUrlIsHttps() throws Exception {
+        int urls = 0;
+        for (java.lang.reflect.Field f : CninfoAnnouncementService.class.getDeclaredFields()) {
+            if (f.getType() != String.class || !java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+            f.setAccessible(true);
+            Object v = f.get(null);
+            if (v instanceof String s && s.contains("://")) {
+                urls++;
+                assertTrue(s.startsWith("https://"), f.getName() + " must be https: " + s);
+            }
+        }
+        assertEquals(4, urls, "stock lists (2), announcement query, static file base");
+    }
+
+    @Test
+    void plainHttpDownloadIsRefusedBeforeAnyRequest() {
+        java.io.IOException e = assertThrows(java.io.IOException.class,
+                () -> new CninfoAnnouncementService().downloadPdf("http://static.cninfo.com.cn/finalpage/x.PDF"));
+        assertTrue(e.getMessage().contains("HTTPS"));
     }
 }
