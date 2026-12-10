@@ -293,6 +293,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
@@ -842,7 +843,8 @@ export default {
       return historyMergeLines((k, p) => this.$t(k, p), e, this.sideNamesOf(e))
     },
     authorText(e) {
-      const name = (e.authorName || '').trim() || this.$t('version.unnamedColleague')
+      // 打码手机号/邮箱不当作者名显示（dev-board#2167）
+      const name = personalName(e.authorName) || this.$t(e.self ? 'account.defaultUserName' : 'version.unnamedColleague')
       return e.self ? this.$t('version.authorYou', { name }) : name
     },
     timeOf(when) {

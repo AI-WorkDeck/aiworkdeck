@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Speichern…",
   "nicknameSaveFailed": "Speichern fehlgeschlagen: {message}",
   "nicknameTooLong": "Ein Name kann höchstens 24 Zeichen lang sein",
+  "nicknameNotAName": "Geben Sie einen Namen ein, keine E-Mail-Adresse oder Telefonnummer",
   "nicknameEditAction": "Ändern",
   "nicknameAccountHint": "Beim Speichern wird Ihr AI WorkDeck-Konto überall umbenannt, auch auf der Website.",
   "redlineAuthorLabel": "Name für Änderungen und Kommentare",

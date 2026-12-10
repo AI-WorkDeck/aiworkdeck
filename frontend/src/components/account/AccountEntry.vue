@@ -91,7 +91,7 @@
     <view v-if="menuOpen" class="account-entry-mask" @tap.stop="menuOpen = false"></view>
     <view v-if="menuOpen" class="avatar-menu account-entry-menu" role="group" :aria-label="$t('workbench.accountMenu')">
       <view class="avatar-menu-user">
-        <text class="avatar-menu-name">{{ displayName || $t('workbench.me') }}</text>
+        <text class="avatar-menu-name">{{ shownName }}</text>
       </view>
       <view v-if="!clientView" class="avatar-menu-item avatar-menu-messages" role="button" tabindex="0" @tap.stop="emitAndClose('messages')" @keydown.enter.stop.prevent="emitAndClose('messages')" @keydown.space.stop.prevent="emitAndClose('messages')">
         <text>{{ $t('messageCenter.title') }}</text>
@@ -124,6 +124,7 @@ import { ICONS } from '@/config/icons.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { ACCOUNT_CHANGED_EVENT, isAccountSessionExpired } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
+import { personalName } from '@/utils/editorAuthor.js'
 
 let accountEntrySequence = 0
 
@@ -157,6 +158,10 @@ export default {
   computed: {
     ICONS() {
       return ICONS
+    },
+    // 邮箱、手机号、免登占位名都不是名字：与设置页同一条规则、同一个兜底（dev-board#2054）
+    shownName() {
+      return personalName(this.displayName) || this.$t('account.defaultUserName')
     },
     signedIn() {
       if (this.authExpired) return false

@@ -16,6 +16,7 @@ import * as SsrRuntime from 'vue/server-renderer'
 import { renderToString } from 'vue/server-renderer'
 import { setGlobalOverlay, globalOverlayActive } from '../../src/utils/overlayState.js'
 import { ICONS } from '../../src/config/icons.js'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 const ACCOUNT_CHANGED_EVENT = 'awd:account-changed'
 const SFC = fs.readFileSync(new URL('../../src/components/account/AccountEntry.vue', import.meta.url), 'utf8')
@@ -51,7 +52,7 @@ function buildComponent() {
     .replace(/export\s+default/, 'return')
   // eslint-disable-next-line no-new-func
   // AvatarInitial 只在模板里用（首字母/中性图标，tests/identity/avatar-initial.test.mjs 单测），这里给个空组件
-  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', 'AvatarInitial', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false, { render: () => null })
+  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', 'AvatarInitial', 'personalName', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false, { render: () => null }, personalName)
   return { ...options, ssrRender }
 }
 

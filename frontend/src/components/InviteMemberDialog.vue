@@ -279,6 +279,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
   addProjectMember, lookupProjectMember, inviteClient,
@@ -438,7 +439,8 @@ export default {
     // 与 CollabDialog.inviteText 同源同键：有/无邀请人分两个键，
     // 英文人名后要空格，单键拼 {inviter} 在两种语言里无法同时成立。
     inviteText() {
-      const inviter = this.inviterName || ''
+      // 打码手机号/邮箱不当邀请人名字：这段话会被复制发给同事（dev-board#2167）
+      const inviter = personalName(this.inviterName)
       return inviter
         ? this.$t('version.inviteTextOfficial', { inviter, project: this.projectName })
         : this.$t('version.inviteTextOfficialNoInviter', { project: this.projectName })

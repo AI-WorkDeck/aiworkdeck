@@ -252,7 +252,7 @@ import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
 import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
-import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt } from '@/utils/editorAuthor.js'
+import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
 import { host } from '@/services/host.js'
 import { watchDownloadDone, displayName } from '@/utils/downloadDone.js'
 import { anchorHash } from '@/utils/anchorHash.js'
@@ -849,6 +849,8 @@ export default {
       const next = String((e && e.detail && e.detail.value) || this.authorPromptInput || '').trim()
       if (!next) { this.authorPromptError = this.$t('editor.authorPrompt.empty'); return }
       if (next.length > MAX_REDLINE_AUTHOR_CHARS) { this.authorPromptError = this.$t('account.nicknameTooLong'); return }
+      // 邮箱、手机号、占位名不当署名（与个人设置同一条规则，dev-board#2054）
+      if (!personalName(next)) { this.authorPromptError = this.$t('account.nicknameNotAName'); return }
       try { uni.setStorageSync(REDLINE_AUTHOR_KEY, next) } catch (err) { /* storage 不可用时只是不生效 */ }
       this.authorPromptError = ''
       this.authorPromptNeeded = false

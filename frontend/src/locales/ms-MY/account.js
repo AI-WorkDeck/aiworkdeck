@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Sedang menyimpan…",
   "nicknameSaveFailed": "Simpan gagal: {message}",
   "nicknameTooLong": "Nama tidak boleh melebihi 24 aksara",
+  "nicknameNotAName": "Masukkan nama, bukan alamat e-mel atau nombor telefon",
   "nicknameEditAction": "Tukar",
   "nicknameAccountHint": "Menyimpan akan menukar nama akaun AI WorkDeck anda di semua tempat, termasuk di laman web.",
   "redlineAuthorLabel": "Nama pada perubahan dan ulasan",
