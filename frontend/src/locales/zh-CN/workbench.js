@@ -139,6 +139,7 @@ export default {
   managerLabel: '负责人：{name}',
   me: '我',
   listedCompanyLabel: '上市公司：{name}',
+  clientLabel: '客户：{name}',
   createdAtLabel: '创建时间：{time}',
   // 顶栏右侧
   accountUsage: '账户与余额',

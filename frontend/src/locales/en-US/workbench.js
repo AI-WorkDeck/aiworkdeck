@@ -139,6 +139,7 @@ export default {
   managerLabel: 'Lead: {name}',
   me: 'Me',
   listedCompanyLabel: 'Listed Company: {name}',
+  clientLabel: 'Client: {name}',
   createdAtLabel: 'Created: {time}',
   // Top bar right side
   accountUsage: 'Account & Balance',

@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Verantwoordelijke: {name}",
   "me": "Ik",
   "listedCompanyLabel": "Beursgenoteerd bedrijf: {name}",
+  "clientLabel": "Cliënt: {name}",
   "createdAtLabel": "Gemaakt: {time}",
   "accountUsage": "Account & saldo",
   "accountConnected": "Account verbonden",

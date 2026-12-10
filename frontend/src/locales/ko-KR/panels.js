@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "기록 시작",
   "vlUnnamedProject": "제목 없는 프로젝트",
   "vlProjectTypePending": "프로젝트 유형이 설정되지 않았습니다",
-  "vlListedCompanyLine": "상장 회사: {name}",
   "vlTargetCompanyLine": "대상 회사: {name}",
   "vlAddVariable": "변수 추가",
   "vlGoBack": "뒤로",

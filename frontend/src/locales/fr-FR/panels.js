@@ -456,7 +456,6 @@ export default {
   "cpStartCapture": "Démarrer l’enregistrement",
   "vlUnnamedProject": "Projet sans titre",
   "vlProjectTypePending": "Type de projet non défini",
-  "vlListedCompanyLine": "Société cotée : {name}",
   "vlTargetCompanyLine": "Société cible : {name}",
   "vlAddVariable": "Ajouter une variable",
   "vlGoBack": "Retour",

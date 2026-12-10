@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Mula Merekod",
   "vlUnnamedProject": "Projek Tanpa Tajuk",
   "vlProjectTypePending": "Jenis projek tidak ditetapkan",
-  "vlListedCompanyLine": "Syarikat Tersenarai: {name}",
   "vlTargetCompanyLine": "Syarikat Sasaran: {name}",
   "vlAddVariable": "Tambah Pemboleh Ubah",
   "vlGoBack": "Kembali",

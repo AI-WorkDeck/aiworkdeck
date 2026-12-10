@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Penanggung Jawab: {name}",
   "me": "Saya",
   "listedCompanyLabel": "Perusahaan Terdaftar: {name}",
+  "clientLabel": "Klien: {name}",
   "createdAtLabel": "Dibuat: {time}",
   "accountUsage": "Akun & saldo",
   "accountConnected": "Akun Terhubung",

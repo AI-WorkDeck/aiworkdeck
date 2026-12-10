@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Responsabile: {name}",
   "me": "Io",
   "listedCompanyLabel": "Società quotata: {name}",
+  "clientLabel": "Cliente: {name}",
   "createdAtLabel": "Creato: {time}",
   "accountUsage": "Account e saldo",
   "accountConnected": "Account connesso",

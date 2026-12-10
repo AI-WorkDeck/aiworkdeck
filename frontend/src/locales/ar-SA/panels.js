@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "بدء التسجيل",
   "vlUnnamedProject": "مشروع بدون عنوان",
   "vlProjectTypePending": "لم يتم تعيين نوع المشروع",
-  "vlListedCompanyLine": "الشركة المدرجة: {name}",
   "vlTargetCompanyLine": "الشركة المستهدفة: {name}",
   "vlAddVariable": "إضافة متغير",
   "vlGoBack": "رجوع",
