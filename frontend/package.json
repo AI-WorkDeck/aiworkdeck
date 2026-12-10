@@ -82,6 +82,7 @@
     "test:lowa-ppt-move-hidden-chrome": "node tests/lowa-e2e/ppt-move-hidden-chrome.mjs",
     "test:lowa-insert-undo": "node tests/lowa-e2e/insert-undo.mjs",
     "test:lowa-final-view-edit-signals": "node tests/lowa-e2e/final-view-edit-signals.mjs",
+    "test:lowa-final-view-joined-delete": "node tests/lowa-e2e/final-view-joined-delete.mjs",
     "test:lowa-ppt-ai-slide-body": "node tests/lowa-e2e/ppt-ai-slide-body.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",

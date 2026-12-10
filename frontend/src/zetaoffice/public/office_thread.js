@@ -520,7 +520,104 @@ function deleteKey(forward, dispatch) {
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   }
-  textOnlyIf(inPara, dispatch);
+  const target = charBeforeHiddenMark(forward);
+  if (target) {
+    try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
+    finally { releaseUno(target.range); }
+  } else textOnlyIf(inPara, dispatch);
+}
+// dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
+// before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
+// still moves. Text after the hidden mark, Margin view, untracked keys and a hidden deleted word are fine.
+// Such a key deletes in the inline view, where the engine takes it, and the view comes back. Final view keeps hidden
+// text out of the body, so the character the key means is the one next to the caret there; the inline view puts
+// deleted text (an earlier key's, or the mark) back beside the caret. So the character is selected in Final view,
+// the selection is carried through the switch, and exactly that selection is deleted.
+// The check reads only the text portions from that character to the paragraph end, never the document's redlines.
+// A Delete redline that starts after the character and does not end there is a candidate; Final view also drops the
+// end of a deletion that stops at the paragraph end, so the candidate's hidden text must hold a paragraph break.
+function charBeforeHiddenMark(forward) {
+  if (!isWriterDoc() || !recordChangesOn() || readShowChanges() !== false || readShowChangesInMargin() === true) return null;
+  let body = null, c = null, cStart = null, rest = null, paras = null, para = null, portions = null, keep = false;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (!vc.isCollapsed()) return null;
+    try { if (vc.getPropertyValue('Cell')) return null; } catch (e) { /* no cell property: body text */ }
+    body = xModel.getText();
+    c = body.createTextCursorByRange(vc);
+    if (forward ? c.isEndOfParagraph() : c.isStartOfParagraph()) return null;   // a paragraph join: the engine takes it
+    if (!(forward ? c.goRight(1, true) : c.goLeft(1, true))) return null;
+    const ch = String(c.getString());
+    if (ch.length !== 1) return null;
+    cStart = c.getStart();
+    rest = body.createTextCursorByRange(cStart);
+    rest.gotoEndOfParagraph(true);
+    paras = rest.createEnumeration();
+    if (!paras.hasMoreElements()) return null;
+    para = paras.nextElement();
+    portions = para.createEnumeration();
+    const open = {};
+    let seen = 0;
+    while (portions.hasMoreElements()) {
+      const t = portions.nextElement();
+      try {
+        const type = String(t.getPropertyValue('TextPortionType'));
+        if (type === 'Text') { seen += String(t.getString()).length; continue; }
+        if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+        const id = String(t.getPropertyValue('RedlineIdentifier'));
+        if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = hiddenTextHoldsBreak(t); } else delete open[id];
+      } finally { releaseUno(t); }
+    }
+    for (const k in open) if (open[k]) { keep = true; return { range: c, ch: ch, forward: forward }; }
+    return null;
+  } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
+  finally { releaseUno(portions, para, paras, rest, cStart, body); if (!keep) releaseUno(c); }
+}
+// A failed or missing read counts as a break: the detour deletes the same character either way.
+function hiddenTextHoldsBreak(portion) {
+  let t = null, en = null, first = null, second = null;
+  try {
+    t = portion.getPropertyValue('RedlineText');
+    if (!t) return true;
+    en = t.createEnumeration();
+    if (en.hasMoreElements()) first = en.nextElement();
+    if (en.hasMoreElements()) second = en.nextElement();
+    return !!second;
+  } catch (e) { return true; } finally { releaseUno(second, first, en, t); }
+}
+function oneCharAtEdge(range, ch) {
+  const body = xModel.getText();
+  let start = null, end = null;
+  try {
+    if (String(range.getString()) === ch) return body.createTextCursorByRange(range);
+    start = range.getStart();
+    const head = body.createTextCursorByRange(start);
+    head.goRight(1, true);
+    if (String(head.getString()) === ch) return head;
+    releaseUno(head);
+    end = range.getEnd();
+    const tail = body.createTextCursorByRange(end);
+    tail.goLeft(1, true);
+    if (String(tail.getString()) === ch) return tail;
+    releaseUno(tail);
+    return null;
+  } catch (e) { return null; } finally { releaseUno(start, end, body); }
+}
+function deleteInline(target, fn) {
+  withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
+  try {
+    // The text the switch brings back (the mark, an earlier key's deletion) can land on an edge of the selection and
+    // widen it. Take the one character Final view showed from the matching edge; if neither edge holds it, do nothing
+    // rather than delete text the lawyer did not see.
+    const one = oneCharAtEdge(target.range, target.ch);
+    if (!one) return;
+    const vc = ctrl.getViewCursor();
+    let s = null, e = null;
+    try { s = one.getStart(); e = one.getEnd(); vc.gotoRange(s, false); vc.gotoRange(e, true); } finally { releaseUno(s, e, one); }
+    fn();
+    // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
+    if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
+  } finally { withViewOnlyChange(function () { applyRevisionView('final'); try { xModel.refresh(); } catch (e) {} }); }
 }
 function textOnlyIf(textOnly, fn) {
   if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
