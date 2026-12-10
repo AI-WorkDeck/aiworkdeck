@@ -19,7 +19,7 @@ Connects stdio-only MCP clients (Claude Desktop, Cursor, and custom agents) to t
   "mcpServers": {
     "aiworkdeck": {
       "command": "npx",
-      "args": ["-y", "@aiworkdeck/mcp-stdio-bridge"],
+      "args": ["-y", "@aiworkdeck/mcp-stdio-bridge@0.1.1"],
       "env": {
         "AWD_MCP_TOKEN": "awdm_...",
         "AWD_MCP_URL": "http://127.0.0.1:5269/mcp"
