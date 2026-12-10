@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "本次工作尚未提交到團隊案件庫",
   "loadingHistory": "正在讀取版本記錄…",
   "loadFailedDesc": "版本記錄讀取失敗，請稍後重試。",
+  "foreignRepositoryDesc": "這個專案的版本記錄目錄屬於另一個專案（{path}）。為保護您的檔案，版本記錄已暫停，資料夾裡沒有任何變動。請將該目錄移到別處或改名，然後重新開啟專案，系統會為本專案建立新的版本記錄。",
   "notEnabledTitle": "這個專案沒有開啟版本記錄",
   "notEnabledDesc": "可能是你自己關掉了，也可能是這個專案的資料夾太大，沒有自動開啟。點下面的按鈕可以隨時開啟。",
   "enable": "開啟版本記錄",

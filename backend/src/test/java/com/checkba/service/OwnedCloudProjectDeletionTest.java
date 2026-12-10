@@ -34,7 +34,7 @@ class OwnedCloudProjectDeletionTest {
   remotes=mock(ProjectRemoteRepository.class);quota=mock(CloudStorageQuotaService.class);events=mock(ApplicationEventPublisher.class);
   var users=mock(UserRepository.class);when(users.lockStorageOwner(7L)).thenReturn(Optional.of(new User()));
   var resolver=mock(ProjectStorageResolver.class);when(resolver.globalRoot()).thenReturn(cloud);when(resolver.projectRoot(1L)).thenReturn(projectDir);
-  var repo=mock(ProjectRepoService.class,RETURNS_DEEP_STUBS);when(repo.gitDir(1L)).thenReturn(gitDir);when(repo.objects().projectRoot(1L)).thenReturn(cloud.resolve("version-objects/project-1"));
+  var repo=mock(ProjectRepoService.class,RETURNS_DEEP_STUBS);when(repo.gitDir(1L)).thenReturn(gitDir);when(repo.ownsRepository(1L)).thenReturn(true);when(repo.objects().projectRoot(1L)).thenReturn(cloud.resolve("version-objects/project-1"));
   var memory=mock(MemoryRepoService.class);when(memory.gitDir(anyString())).thenReturn(memoryDir);when(memory.workTree(anyString())).thenReturn(memoryWork);
   service=new ProjectService(projects,members,users,files,mock(ProjectProfileFieldRepository.class),mock(TushareService.class),mock(ProjectVariableService.class),mock(com.checkba.service.telemetry.TelemetryService.class),resolver,repo,memory,mock(MemoryRemoteRepository.class),mock(CompletionEntryRepository.class),events);
   var sessions=mock(WorkSessionService.class);doAnswer(c->{c.<Runnable>getArgument(1).run();return null;}).when(sessions).runProjectDeletion(anyLong(),any());

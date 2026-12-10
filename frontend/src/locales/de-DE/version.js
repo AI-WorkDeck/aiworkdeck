@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Diese Arbeit wurde noch nicht an die Team-Aktenbibliothek übermittelt",
   "loadingHistory": "Versionsverlauf wird geladen…",
   "loadFailedDesc": "Versionsverlauf konnte nicht geladen werden. Bitte versuchen Sie es später erneut.",
+  "foreignRepositoryDesc": "Der Ordner für den Versionsverlauf dieses Projekts gehört zu einem anderen Projekt ({path}). Der Versionsverlauf ist zum Schutz Ihrer Dateien angehalten; in Ihrem Ordner wurde nichts geändert. Verschieben oder benennen Sie diesen Ordner um und öffnen Sie das Projekt erneut, um einen neuen Verlauf zu beginnen.",
   "notEnabledTitle": "Versionsverlauf ist für dieses Projekt deaktiviert",
   "notEnabledDesc": "Entweder haben Sie ihn ausgeschaltet, oder der Ordner dieses Projekts war zu groß für eine automatische Aktivierung. Über die Schaltfläche unten können Sie ihn jederzeit einschalten.",
   "enable": "Versionsverlauf einschalten",

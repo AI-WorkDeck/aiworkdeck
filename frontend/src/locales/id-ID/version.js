@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Pekerjaan ini belum dikirim ke Pustaka Kasus Tim",
   "loadingHistory": "Memuat riwayat versi…",
   "loadFailedDesc": "Gagal memuat riwayat versi. Silakan coba lagi nanti.",
+  "foreignRepositoryDesc": "Folder riwayat versi proyek ini milik proyek lain ({path}). Riwayat versi dijeda untuk melindungi file Anda; tidak ada yang diubah di folder Anda. Pindahkan atau ganti nama folder tersebut, lalu buka kembali proyek untuk memulai riwayat baru.",
   "notEnabledTitle": "Riwayat Versi dinonaktifkan untuk proyek ini",
   "notEnabledDesc": "Anda mematikannya, atau folder proyek ini terlalu besar untuk mengaktifkannya secara otomatis. Anda dapat mengaktifkannya kapan saja dengan tombol di bawah.",
   "enable": "Aktifkan Riwayat Versi",

@@ -1418,6 +1418,7 @@ public class VersionController {
      */
     @ExceptionHandler(VersionException.class)
     public ResponseEntity<Map<String, Object>> onVersionError(VersionException e) {
+        e = VersionException.surfaceForeignRepository(e);
         // C45: 「正在整理版本」 (VERSION_BUSY) is an expected answer while a share or sync holds the case; the page polls
         // status every few hundred ms then. Not an error: no stack, no telemetry error.
         if ("VERSION_BUSY".equals(e.getKind())) {
@@ -1429,6 +1430,7 @@ public class VersionController {
         String message = e.isUserFacing() ? e.getMessage() : LangText.of("版本记录操作失败，请重试", "Version history operation failed — please try again");
         Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of("code", 1, "message", message));
         if (e.getKind() != null) body.put("kind", e.getKind());
+        if (e.getRepoPath() != null) body.put("repoPath", e.getRepoPath());
         return ResponseEntity.ok(body);
     }
 

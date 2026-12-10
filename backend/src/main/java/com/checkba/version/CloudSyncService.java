@@ -586,6 +586,8 @@ public class CloudSyncService {
 
         ReentrantLock lock = sessionService.repoLock(localProjectId);
         lock.lock();
+        // 克隆之前就在的 gitDir 不是这次取回建的（另一份数据库留下的历史，dev-board#2204）：失败清理不许删它
+        boolean gitDirExisted = Files.exists(repoService.gitDir(localProjectId), java.nio.file.LinkOption.NOFOLLOW_LINKS);
         try {
             // 本地 Project 行已经落库：往后任何一步失败都会留下打不开的幽灵项目
             // （DB 行 + 磁盘目录），整段包 try/catch 补偿清理，再原样重抛。
@@ -632,7 +634,7 @@ public class CloudSyncService {
                 result.put("localProjectId", localProjectId);
                 return result;
             } catch (RuntimeException e) {
-                cleanupFailedClone(localProjectId, project, target);
+                cleanupFailedClone(localProjectId, project, target, gitDirExisted);
                 throw e;
             }
         } finally {
@@ -642,7 +644,7 @@ public class CloudSyncService {
 
     /** 接入失败留下的本地半成品：删本地 Project 行 + 递归删 gitDir/workTree，清理失败只 log.warn，不掩盖原异常。 */
     private void cleanupFailedClone(long localProjectId, Project project,
-                                    com.checkba.service.LocalProjectService.CloneTarget target) {
+                                    com.checkba.service.LocalProjectService.CloneTarget target, boolean gitDirExisted) {
         // 路径先算好再删项目行：workTree 按项目行的 localRoot 解析，行删了就解析回托管目录
         Path gitDir = repoService.gitDir(localProjectId);
         Path workTree = target != null ? target.root() : repoService.workTree(localProjectId);
@@ -653,7 +655,7 @@ public class CloudSyncService {
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }
-        deleteDirectoryQuietly(localProjectId, gitDir);
+        if (!gitDirExisted) deleteDirectoryQuietly(localProjectId, gitDir);
         if (target != null && !target.created()) {
             // 用户自己选的、原本就存在的空文件夹：清掉取回写进去的东西，文件夹本身留着
             deleteChildrenQuietly(localProjectId, workTree);

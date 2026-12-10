@@ -438,11 +438,13 @@ public class CloudController {
      */
     @ExceptionHandler(VersionException.class)
     public ResponseEntity<Map<String, Object>> onVersionError(VersionException e) {
+        e = com.checkba.version.VersionException.surfaceForeignRepository(e);
         log.warn("云端协作操作失败", e);
         String message = e.isUserFacing() ? e.getMessage() : LangText.of("这次协作操作没能完成，请稍后重试", "This collaboration action didn't finish — please try again later");
         Map<String, Object> body = new java.util.LinkedHashMap<>(Map.of("code", 1, "message", message));
         // kind（如 CLOUD_RECONNECT_REQUIRED）让前端给出对应的动作按钮，同 VersionController
         if (e.getKind() != null) body.put("kind", e.getKind());
+        if (e.getRepoPath() != null) body.put("repoPath", e.getRepoPath());
         return ResponseEntity.ok(body);
     }
 

@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Dit werk is nog niet ingediend bij de Teamdossierbibliotheek",
   "loadingHistory": "Versiegeschiedenis laden…",
   "loadFailedDesc": "Kan versiegeschiedenis niet laden. Probeer het later opnieuw.",
+  "foreignRepositoryDesc": "De map met de versiegeschiedenis van dit project hoort bij een ander project ({path}). De versiegeschiedenis is gepauzeerd om uw bestanden te beschermen; er is niets in uw map gewijzigd. Verplaats of hernoem die map en open het project opnieuw om een nieuwe geschiedenis te starten.",
   "notEnabledTitle": "Versiegeschiedenis staat uit voor dit project",
   "notEnabledDesc": "Je hebt het uitgezet, of de map van dit project was te groot om het automatisch in te schakelen. Je kunt het op elk moment inschakelen met de knop hieronder.",
   "enable": "Versiegeschiedenis inschakelen",

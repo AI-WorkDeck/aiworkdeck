@@ -476,6 +476,8 @@ async function request(options) {
               bizErr.canUseOwnKey = res.data.canUseOwnKey !== false;
             }
             if (res.data.kind) bizErr.kind = res.data.kind;
+            // dev-board#2204: FOREIGN_REPOSITORY names the folder; the UI words come from the locale, the path from here
+            if (res.data.repoPath) bizErr.repoPath = res.data.repoPath;
             if (isCreditsRequired(bizErr) && options.accountPrompt !== false) {
               // The rejected operation never ran. Opening the wallet must not turn it into success.
               import('@/utils/requireAccount.js')

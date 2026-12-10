@@ -126,8 +126,10 @@ class CloudCloneReadOnlyTest {
     @ParameterizedTest @ValueSource(ints={0,1})
     void readonlyLegacyOrMissingManifestRefusesAndCleansUp(int version) throws Exception {
         current=version==0?null:new TreeManifest(version,List.of());
-        Files.createDirectories(temp.resolve("git"));Files.createDirectories(temp.resolve("work"));
-        Files.writeString(temp.resolve("work/partial.txt"),"synthetic partial clone");
+        // The clone itself creates gitDir (dev-board#2204: cleanup only deletes a gitDir this clone created).
+        doAnswer(inv->{Files.createDirectories(temp.resolve("git"));Files.createDirectories(temp.resolve("work"));
+            Files.writeString(temp.resolve("work/partial.txt"),"synthetic partial clone");return null;})
+            .when(repo).cloneFromRemote(anyLong(),anyString(),any(),any(),any());
         VersionException e=assertThrows(VersionException.class,()->cloud.cloneFromCloud(1L,5L,42L));
         assertEquals(0,posts);assertTrue(e.isUserFacing());
         verify(projects).delete(any(Project.class));verify(remotes,never()).save(any());
