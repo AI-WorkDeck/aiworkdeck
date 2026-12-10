@@ -17,6 +17,12 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - **后台写作调用**（设置/词表/学习/自动补全）`accountPrompt:false`：会话失效时静默失败，不在打字途中弹登录框；改写/采用等主动操作照常提示。
 - 待办：三个写作辅助宿主各自分页通读全文（大文档 Word 主因），宜按 revision 共享一次读取；PPT 缩略图与备胎启动在打开后 10s 内与交互争 worker。
 
+## 批注范围的结尾锚点（dev-board#2180，2026-12-10）
+
+- 带范围的批注在正文里有一个不可见的结尾锚点字符（文本段类型 `AnnotationEnd`）。Writer 自己的退格/删除把它当普通字符删：不跟踪修订时整条批注消失，跟踪修订时批注丢范围（docx 里没有 commentRangeStart/End）。
+- worker `delete_backward` / `delete_forward` 先 `stepOverCommentEnds`：光标贴着锚点就跨过去再交给引擎。**光标不一定是折叠的**：新建批注后点回正文、点在批注文字末尾，视图光标可能是「只选中锚点」的不可见选区（getString 为空），必须先收拢再跨（RC 0.94.1 退回，Q 的真实审阅稿）。
+- 回归：`test:lowa-comment-anchor-keys`，含 Q 的审阅稿夹具 `tests/lowa-e2e/fixtures/review-tracked-comment.docx`（同段有他人修订）与鼠标点击路径。
+
 ## 新建文档的随包模板（dev-board#2022，2026-12-07）
 
 「新建 Word/Excel/PPT」由后端 `LocalFileStorageService.createFromTemplate` 复制 `backend/src/main/resources/new-document/` 的随包模板（安装包里原来没有 `docs/template.docx`，旧的裸 `XWPFDocument` 没有页面尺寸，引擎按 Letter 落盘；表格 Letter；演示 4:3 且首页空白）。纸张由 `NewDocumentTemplates.paperFor(地区, 界面语言)` 决定：桌面版取操作系统地区（JVM `Locale.Category.FORMAT`），在 `LETTER_REGIONS`（美、加、墨、菲等）里用 Letter，其他已知地区一律 A4；地区未知（云端进程）才看界面语言，en-US → Letter。页边距 2.54 cm（= 页面设置「常规」），字体未定（仍是引擎默认，E2 另议）。演示文稿 16:9、首页标题版式带空标题/副标题占位。服务器显式配置的 `storage.local.template-path` 文件存在时仍优先用于 .docx（源码目录下跑后端会用到仓库里的 `docs/template.docx`，是 A4）。

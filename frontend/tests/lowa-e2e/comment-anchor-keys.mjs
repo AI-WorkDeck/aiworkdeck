@@ -99,6 +99,77 @@ try {
       check(label + ': saved docx keeps the range', counts.rangeStart === 1 && counts.rangeEnd === 1 && counts.reference === 1 && counts.comments === 1, counts)
     }
   }
+
+  // RC 0.94.1 send-back (Q, row 2): the real review document (another author's tracked delete + insert in the
+  // same paragraph, 80+ revisions). After a comment on 定型, a click right after 型 can leave the view cursor as an
+  // invisible selection of just the comment's end anchor; the key then deleted that selection (= the anchor).
+  // Both ways into that state: the user's click, and the same selection made by the API (no mouse geometry).
+  const QA_DOC = Array.from(fs.readFileSync(fileURLToPath(new URL('./fixtures/review-tracked-comment.docx', import.meta.url))))
+  const toScreen = (c) => page.evaluate((c2) => { const r = document.querySelector('#qtcanvas').getBoundingClientRect(), s = r.width / c2.frameWidth
+    return { x: r.left + c2.x * s, y: r.top + Math.max(0, r.height - c2.frameHeight * s) + (c2.y + c2.height / 2) * s } }, c)
+  const caretText = async () => { const c = await exec('get_cursor_context', { radius: 2 }); return c && c.success !== false ? c.before + '|' + c.after : '' }
+  const caretAfterXing = async () => {
+    const at = (await ok('get_paragraph', { index: 2 })).text.indexOf('定型')
+    await ok('select_paragraph', { index: 2 }); await ok('collapse_selection', { to: 'start' })
+    for (let i = 0; i < at + 2; i++) await ok('move_cursor', { dir: 'right' })
+    return at
+  }
+  const commentOnDingXing = async (mode) => {
+    await ok('load_document', { name: 'review.docx', bytes: QA_DOC })
+    await new Promise((r) => setTimeout(r, 1000))
+    await ok('set_track_changes', { on: mode.track }); await ok('set_revision_view', { mode: mode.view })
+    const at = await caretAfterXing()
+    const before = await toScreen((await ok('get_cursor_rect')).nativeCaret)
+    await ok('select_paragraph', { index: 2 }); await ok('collapse_selection', { to: 'start' })
+    for (let i = 0; i < at; i++) await ok('move_cursor', { dir: 'right' })
+    for (let i = 0; i < 2; i++) await ok('move_cursor', { dir: 'right', extend: true })
+    await ok('add_comment_at_selection', { comment: 'QA RC 批注 2204' })
+    await new Promise((r) => setTimeout(r, 500))
+    // The new comment has the keyboard; one click into the page text hands it back to the body (the comment
+    // margin moved the page, so this lands somewhere in the text, not at 型).
+    await page.mouse.click(before.x, before.y + 24)
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  // [key, text edit when the deletion is visible, anchor text when it is]. Tracked All view: text and anchor unchanged.
+  const QA_KEYS = [['Backspace', ['定型号', '定号'], '定'], ['Delete', ['型号的', '型的'], '定型']]
+  for (const mode of MODES) {
+    for (const [key, text, anchor] of QA_KEYS) {
+      for (const via of ['click', 'api']) {
+        const label = `review document, ${mode.name}: ${via === 'click' ? 'click after 型' : 'anchor-only selection'} + ${key}`
+        await commentOnDingXing(mode)
+        if (via === 'click') {
+          // Read where the caret after 型 is drawn now, then click exactly there.
+          await caretAfterXing()
+          const p = await toScreen((await ok('get_cursor_rect')).nativeCaret)
+          let placed = false
+          for (const dy of [0, 24, 16, 32, 8, -8, 40]) {
+            await ok('goto', { type: 'start' }); await page.mouse.click(p.x, p.y + dy); await new Promise((r) => setTimeout(r, 300))
+            if (/型\|号/.test(await caretText())) { placed = true; break }
+          }
+          check(label + ': click put the caret after 型', placed, await caretText())
+          if (!placed) continue
+        } else {
+          // The anchor sits right after 型: select just it (an empty-looking selection, as the click leaves it).
+          await caretAfterXing()
+          const sel = await ok('move_cursor', { dir: 'right', extend: true })
+          check(label + ': selection holds only the anchor', (await ok('get_selection')).text === '', sel)
+        }
+        const base = (await ok('get_paragraph', { index: 2 })).text
+        await page.focus('[data-lo-ime]')
+        await page.keyboard.press(key)
+        await new Promise((r) => setTimeout(r, 400))
+        await ok('get_doc_kind')
+        const shown = mode.track && mode.view === 'all' // the deletion stays visible as a tracked change
+        const want = shown ? base : base.replace(text[0], text[1])
+        const para = (await ok('get_paragraph', { index: 2 })).text
+        check(label + ': text', para === want, { para, want })
+        const lc = await ok('list_comments')
+        check(label + ': comment kept with its text range', lc.count === 1 && lc.comments[0].anchorText === (shown ? '定型' : anchor), lc.comments)
+        const counts = await docxCounts(await exportBytes())
+        check(label + ': saved docx keeps the range', counts.rangeStart === 1 && counts.rangeEnd === 1 && counts.reference === 1 && counts.comments === 1, counts)
+      }
+    }
+  }
 } finally { await browser.close(); server.close() }
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)

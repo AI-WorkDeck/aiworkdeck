@@ -1633,11 +1633,36 @@ function commentEndBeside(vc, forward) {
   } finally { releaseUno.apply(null, own); }
   return false;
 }
+// A click right after a comment's text can leave the view cursor as an invisible selection of just that
+// anchor (RC 0.94.1 send-back: caret shown after 型, getString() ''). The key would then delete the selection,
+// i.e. the anchor. Such a selection holds no visible text, only AnnotationEnd portions.
+function onlyCommentEnds(vc) {
+  const own = [];
+  const keep = (o) => { own.push(o); return o; };
+  try {
+    if (String(vc.getString() || '') !== '') return false;
+    const c = keep(keep(vc.getText()).createTextCursorByRange(vc));
+    const paras = keep(c.createEnumeration());
+    let seen = 0;
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        if (String(keep(portions.nextElement()).getPropertyValue('TextPortionType')) !== 'AnnotationEnd') return false;
+        seen++;
+      }
+    }
+    return seen > 0;
+  } catch (e) { return false; /* frame, drawing object, table selection: leave the key alone */
+  } finally { releaseUno.apply(null, own); }
+}
 function stepOverCommentEnds(forward) {
   if (!isWriterDoc()) return;
   const vc = ctrl.getViewCursor();
   try {
-    if (!vc.isCollapsed()) return;
+    if (!vc.isCollapsed()) {
+      if (!onlyCommentEnds(vc)) return;
+      if (forward) vc.collapseToStart(); else vc.collapseToEnd();
+    }
     // Several comments can end at the same place; the bound only guards against a cursor that does not move.
     for (let i = 0; i < 16 && commentEndBeside(vc, forward); i++) {
       if (!(forward ? vc.goRight(1, false) : vc.goLeft(1, false))) return;
