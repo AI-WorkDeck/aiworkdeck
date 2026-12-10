@@ -96,8 +96,11 @@ function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
 // mac/linux commit lazily, so they take r12. Evidence: CI run 48458405389
 // (branch e/a1-wincommit), notes in ops readiness/qa/a1-heap/wincommit-probe-run48458405389.txt.
 // Desktop builds run natively per OS, so the build platform is the target.
+// From r14 every engine build also ships a 1 GB relink of the same tree ("-1g"),
+// so Windows gets the same fixes (dev-board#2210).
 function engineBaseFor(base, platform) {
-  return platform === 'win32' ? base.replace(/-zh-r12\/$/, '-zh-r11/') : base;
+  if (platform !== 'win32') return base;
+  return base.replace(/-zh-r12\/$/, '-zh-r11/').replace(/-zh-r(1[4-9]|[2-9]\d)\/$/, '-zh-r$1-1g/');
 }
 
 // Content-encodings we know how to decode (for the magic check) AND replay (via
