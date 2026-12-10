@@ -417,6 +417,7 @@ public class PluginDevService {
         }
         FileUtil.del(dir);
         pluginService.rescan();
+        pluginService.releaseSkillsOfUninstalled(id);
         log.info("Dev plugin uninstalled: {}", id);
     }
 

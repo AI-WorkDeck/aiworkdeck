@@ -244,6 +244,13 @@ public class PluginService {
         this.toolRegistry = toolRegistry;
     }
 
+    /** After a plugin's directory is removed and rescanned: let it take its skills along (dev-board#2176). */
+    public void releaseSkillsOfUninstalled(String pluginId) {
+        if (skillRegistry != null) {
+            skillRegistry.disableSkillsOfUninstalledPlugin(pluginId);
+        }
+    }
+
     /** 供测试直接装配 SkillRegistry（生产环境由 Spring 按上面的 @Autowired 字段注入）。 */
     void setSkillRegistry(com.checkba.service.ai.skill.SkillRegistry skillRegistry) {
         this.skillRegistry = skillRegistry;
