@@ -35,6 +35,13 @@ public class AiProviderRoutingProperties {
     /** 首选供应商失败时是否允许 OpenRouter 自己换家。 */
     private boolean allowFallbacks = true;
 
+    /**
+     * 只发零留存（ZDR）端点的模型（dev-board#2233 讨论）：列在这里的模型请求体带 {@code provider.zdr=true}，
+     * OpenRouter 只把请求路由到不留存提示的端点。<b>与 {@link #enabled}、思考型名单都无关</b>，逐模型生效。
+     * 默认空 = 关，请求体与改动前逐字一致。只列确认有 ZDR 端点的模型：没有 ZDR 端点的模型会直接无路可走、整条报错。
+     */
+    private List<String> zdrModels = new ArrayList<>();
+
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getSort() { return sort; }
@@ -43,4 +50,12 @@ public class AiProviderRoutingProperties {
     public void setQuantizations(List<String> quantizations) { this.quantizations = quantizations; }
     public boolean isAllowFallbacks() { return allowFallbacks; }
     public void setAllowFallbacks(boolean allowFallbacks) { this.allowFallbacks = allowFallbacks; }
+    public List<String> getZdrModels() { return zdrModels; }
+    public void setZdrModels(List<String> zdrModels) { this.zdrModels = zdrModels; }
+
+    /** 该模型是否只走零留存端点。 */
+    public boolean zdr(String modelId) {
+        return modelId != null && zdrModels != null && zdrModels.stream()
+                .anyMatch(m -> m != null && m.trim().equalsIgnoreCase(modelId.trim()));
+    }
 }

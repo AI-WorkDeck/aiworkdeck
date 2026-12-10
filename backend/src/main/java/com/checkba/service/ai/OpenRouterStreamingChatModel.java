@@ -209,9 +209,19 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * @param quantizations     允许的量化档（OpenRouter 枚举值）；空 = 不限制
      * @param allowFallbacks    首选供应商失败时是否允许 OpenRouter 自己换家
      * @param requeueAfterSeconds 首字节前只收到保活多少秒后换家重发；0 = 不重发
+     * @param zdr               只走零留存（ZDR）端点：请求体带 {@code provider.zdr=true}
      */
     public record ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
-                                  int requeueAfterSeconds) {
+                                  int requeueAfterSeconds, boolean zdr) {
+        public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
+                               int requeueAfterSeconds) {
+            this(sort, quantizations, allowFallbacks, requeueAfterSeconds, false);
+        }
+
+        /** 只要求零留存、不带其它路由偏好（名单外模型用）：请求体只多 {@code provider.zdr=true}。 */
+        static ProviderRouting zdrOnly() {
+            return new ProviderRouting(null, List.of(), true, 0, true);
+        }
     }
 
     public OpenRouterStreamingChatModel(String apiKey, String baseUrl, String modelName, Duration timeout,
@@ -615,6 +625,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 }
             }
             p.put("allow_fallbacks", routing.allowFallbacks());
+            if (routing.zdr()) p.put("zdr", true);
             root.set("provider", p);
             return LENIENT.writeValueAsString(root);
         } catch (IOException | ClassCastException e) {

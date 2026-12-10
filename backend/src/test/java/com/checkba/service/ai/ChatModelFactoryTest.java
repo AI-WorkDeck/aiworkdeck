@@ -760,6 +760,46 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    @DisplayName("零留存（zdr-models）：默认关；列入的模型逐个带 zdr，与路由开关和思考型名单无关；非自动写作也带")
+    void zdrIsPerModelOffByDefaultAndIndependentOfTheReasoningList() {
+        com.checkba.config.AiReasoningProperties reasoning = new com.checkba.config.AiReasoningProperties();
+        reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
+        factory.setReasoningPropertiesForTest(reasoning);
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setEnabled(true);
+        factory.setProviderRoutingForTest(routing, 30);
+        properties.setProvider(AiModelProperties.Provider.OPENROUTER);
+        String flash = "deepseek/deepseek-v4-flash";
+
+        assertTrue(routing.getZdrModels().isEmpty(), "默认关");
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting());
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting("latency", java.util.List.of(), true, 30, false),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting());
+
+        routing.setZdrModels(java.util.List.of(" DeepSeek/DeepSeek-V4-Flash ", "moonshotai/kimi-k3"));
+        factory.clearCache();
+        OpenRouterStreamingChatModel.ProviderRouting flashRoute =
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting();
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, true), flashRoute,
+                "名单外模型只带 zdr：不排序、不过滤量化、不开首字节换家");
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting("latency", java.util.List.of(), true, 30, true),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting());
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("qwen/qwen3.7-flash")).providerRouting(),
+                "没列入的模型不带（没有 ZDR 端点的模型带了会整条报错）");
+
+        routing.setEnabled(false);
+        factory.clearCache();
+        assertEquals(flashRoute, ((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting(),
+                "路由开关只管排序/量化，不管零留存");
+        assertTrue(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting().zdr());
+
+        setDbProvider("OPENROUTER");
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
+        assertEquals(flashRoute, factory.getWritingModel(java.time.Duration.ofSeconds(2)).providerRouting(),
+                "非自动写作不带排序偏好，但零留存照带");
+    }
+
+    @Test
     @DisplayName("思考强度名单为空或未注入配置：一个模型都不带")
     void reasoningEffortAbsentWithoutConfiguration() {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);

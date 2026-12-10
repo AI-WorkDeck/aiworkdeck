@@ -475,7 +475,14 @@ public class ChatModelFactory {
         recordModelUse(target.channel().name(), target.modelId(), true);
         return new OpenRouterStreamingChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
-                automatic && !(platform && connection.bailian()) ? providerRoutingFor(target.modelId()) : null);
+                platform && connection.bailian() ? null : automatic ? providerRoutingFor(target.modelId())
+                        : zdrRoutingFor(target.modelId()));
+    }
+
+    /** 非自动写作（评审/辅助模型）不带排序偏好，但零留存是数据承诺，照样带（只 {@code provider.zdr=true}）。 */
+    private OpenRouterStreamingChatModel.ProviderRouting zdrRoutingFor(String modelId) {
+        com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
+        return r != null && r.zdr(modelId) ? OpenRouterStreamingChatModel.ProviderRouting.zdrOnly() : null;
     }
 
     private static java.time.Duration remainingTimeout(java.time.Duration budget, long started) {
@@ -873,14 +880,20 @@ public class ChatModelFactory {
         this.firstByteRequeueSeconds = requeueSeconds;
     }
 
-    /** 该模型的供应商路由偏好；只对思考型模型名单生效，关闭/名单外返回 null。 */
+    /**
+     * 该模型的供应商路由偏好；排序/量化/换家只对思考型模型名单生效。零留存（{@code zdr-models}）逐模型生效，
+     * 与开关和名单无关：名单外的 ZDR 模型只带 {@code provider.zdr=true}。都不适用时返回 null。
+     */
     OpenRouterStreamingChatModel.ProviderRouting providerRoutingFor(String modelId) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         com.checkba.config.AiReasoningProperties reasoning = reasoningProperties;
-        if (r == null || !r.isEnabled() || reasoning == null || !reasoning.listed(modelId)) return null;
+        boolean zdr = r != null && r.zdr(modelId);
+        if (r == null || !r.isEnabled() || reasoning == null || !reasoning.listed(modelId)) {
+            return zdr ? OpenRouterStreamingChatModel.ProviderRouting.zdrOnly() : null;
+        }
         return new OpenRouterStreamingChatModel.ProviderRouting(r.getSort(),
                 r.getQuantizations() == null ? java.util.List.of() : java.util.List.copyOf(r.getQuantizations()),
-                r.isAllowFallbacks(), Math.max(0, firstByteRequeueSeconds));
+                r.isAllowFallbacks(), Math.max(0, firstByteRequeueSeconds), zdr);
     }
 
     /**

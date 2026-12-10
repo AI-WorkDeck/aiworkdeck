@@ -500,6 +500,25 @@ class OpenRouterPromptCacheTest {
     }
 
     @Test
+    @DisplayName("零留存：请求体带 provider.zdr=true；只要零留存时不带排序；换家重发保留 zdr")
+    void zdrIsWrittenAndSurvivesRequeue() throws Exception {
+        JsonNode only = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                OpenRouterStreamingChatModel.ProviderRouting.zdrOnly()));
+        assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), only.path("provider"));
+        JsonNode off = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                new OpenRouterStreamingChatModel.ProviderRouting("latency", List.of(), true, 30)));
+        assertFalse(off.path("provider").has("zdr"), "没开零留存的路由请求体与改动前一致");
+
+        JsonNode requeued = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(only), "DeepInfra", null));
+        assertTrue(requeued.path("provider").path("zdr").asBoolean());
+        assertEquals("DeepInfra", requeued.path("provider").path("ignore").path(0).asText());
+        JsonNode swapped = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(only), null, null));
+        assertTrue(swapped.path("provider").path("zdr").asBoolean(), "不知道供应商时换排序也保留 zdr");
+    }
+
+    @Test
     @DisplayName("换家重发的请求体：知道供应商就 ignore 它，不知道就换一档排序")
     void requeueBodyIgnoresKnownProviderOrSwapsSort() throws Exception {
         String base = OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
