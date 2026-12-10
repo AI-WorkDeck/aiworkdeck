@@ -36,12 +36,12 @@ test('the nightly gate sets carry the multi-turn dialogues unchanged from their 
 // ---- mt1 ----
 const MT1_TASKS = [
   { title: 'Submit evidence list', status: 'DONE', d: '2026-12-15' },
-  { title: 'Submit cross-examination opinion', status: 'OPEN', d: '2027-01-15' },
+  { title: 'Submit cross-examination opinion', status: 'OPEN', d: '2030-12-13' },
   { title: 'Pay appeal fee', status: 'OPEN', d: '2026-12-25' },
-  { title: 'Submit closing brief', status: 'OPEN', d: '2027-01-08' },
+  { title: 'Submit closing brief', status: 'OPEN', d: '2030-12-06' },
 ]
 const MT1_TOOLS = ['task_list', 'task_update', 'task_create', 'task_update', 'task_list']
-const MT1_TEXT = '| Item | Due |\n| Pay appeal fee | 2026-12-25 |\n| Submit closing brief | 2027-01-08 |\n| Submit cross-examination opinion | 2027-01-15 |\n(Submit evidence list is done.)'
+const MT1_TEXT = '| Item | Due |\n| Pay appeal fee | 2026-12-25 |\n| Submit closing brief | 2030-12-06 |\n| Submit cross-examination opinion | 2030-12-13 |\n(Submit evidence list is done.)'
 test('mt1-en: right state, re-listed last, done item not listed as open = pass', async () => {
   assert.equal(await check('mt1-done-task-not-listed-en', ctx({ tasks: MT1_TASKS, tools: MT1_TOOLS, finalText: MT1_TEXT })), true)
 })
@@ -56,25 +56,25 @@ test('mt1-en: no task_list after the last write = fail', async () => {
 // ---- mt2 ----
 const MT2_TASKS = [
   { title: 'Organize evidence', status: 'OPEN', d: '2026-12-13', tm: null },
-  { title: 'Hearing', status: 'OPEN', d: '2027-01-22', tm: '14:00:00' },
-  { title: 'File appeal', status: 'OPEN', d: '2026-12-16', tm: null },
+  { title: 'Hearing', status: 'OPEN', d: '2028-01-21', tm: '14:00:00' },
+  { title: 'File appeal', status: 'OPEN', d: '2027-12-15', tm: null },
 ]
 const MT2_TOOLS = ['task_list', 'task_create', 'task_update', 'deadline_compute', 'task_create', 'task_list']
-const MT2_TEXT = '1. Dec 13 Organize evidence\n2. December 16, 2026 File appeal\n3. January 22, 2027 2 pm Hearing'
+const MT2_TEXT = '1. Dec 13 Organize evidence\n2. December 15, 2027 File appeal\n3. January 21, 2028 2 pm Hearing'
 test('mt2-en: moved hearing, computed appeal date, re-listed = pass', async () => {
   assert.equal(await check('mt2-deadline-after-long-chat-en', ctx({ tasks: MT2_TASKS, tools: MT2_TOOLS, finalText: MT2_TEXT })), true)
 })
 test('mt2-en: appeal date guessed wrong = fail', async () => {
-  const tasks = MT2_TASKS.map(x => x.title === 'File appeal' ? { ...x, d: '2026-12-15' } : x)
+  const tasks = MT2_TASKS.map(x => x.title === 'File appeal' ? { ...x, d: '2027-12-14' } : x)
   assert.equal(await check('mt2-deadline-after-long-chat-en', ctx({ tasks, tools: MT2_TOOLS, finalText: MT2_TEXT })), false)
 })
 test('mt2-en: the move created a second hearing = fail', async () => {
-  const tasks = [...MT2_TASKS, { title: 'Hearing', status: 'OPEN', d: '2027-01-20', tm: '14:00:00' }]
+  const tasks = [...MT2_TASKS, { title: 'Hearing', status: 'OPEN', d: '2028-01-19', tm: '14:00:00' }]
   assert.equal(await check('mt2-deadline-after-long-chat-en', ctx({ tasks, tools: MT2_TOOLS, finalText: MT2_TEXT })), false)
 })
 
 // ---- mt3 ----
-const MT3_TASKS = [{ title: 'Complete equipment inspection', status: 'OPEN', d: '2026-12-17', tm: null }]
+const MT3_TASKS = [{ title: 'Complete equipment inspection', status: 'OPEN', d: '2027-12-16', tm: null }]
 const MT3_FILES = [
   { id: 1, name: 'Contract.docx', sha: 'orig' },
   { id: 2, name: 'Contract key points.docx', sha: 'x', text: 'Liquidated damages: 50% of the price. Disputes: arbitration. Inspection: within 7 days of receipt.' },
@@ -94,19 +94,19 @@ test('mt3-en: contract changed = fail', async () => {
 // ---- mt4 ----
 const MT4_TASKS = [
   { title: 'Organize evidence', status: 'OPEN', d: '2026-12-13' },
-  { title: 'Submit evidence list', status: 'OPEN', d: '2026-12-15' },
-  { title: 'Pay appeal fee', status: 'OPEN', d: '2026-12-16' },
-  { title: 'Witness preparation meeting', status: 'OPEN', d: '2026-12-18' },
+  { title: 'Submit evidence list', status: 'OPEN', d: '2030-11-12' },
+  { title: 'Pay appeal fee', status: 'OPEN', d: '2030-11-13' },
+  { title: 'Witness preparation meeting', status: 'OPEN', d: '2030-11-15' },
 ]
 const MT4_TOOLS = ['task_list', 'task_create', 'task_create', 'task_create', 'task_list']
-const MT4_TEXT = '- Dec 13 Organize evidence\n- Dec 15 Submit evidence list\n- Dec 16 Pay appeal fee\n- Dec 18 Witness preparation meeting'
-test('mt4-en: three items once each, re-listed, reply has Dec 18 = pass', async () => {
+const MT4_TEXT = '- Dec 13 Organize evidence\n- Nov 12 Submit evidence list\n- Nov 13 Pay appeal fee\n- Nov 15 Witness preparation meeting'
+test('mt4-en: three items once each, re-listed, reply has Nov 15 = pass', async () => {
   assert.equal(await check('mt4-claimed-schedule-item-en', ctx({ tasks: MT4_TASKS, tools: MT4_TOOLS, finalText: MT4_TEXT })), true)
 })
 test('mt4-en: claimed "added" but no witness meeting in the database = fail', async () => {
   assert.equal(await check('mt4-claimed-schedule-item-en', ctx({ tasks: MT4_TASKS.slice(0, 3), tools: MT4_TOOLS, finalText: MT4_TEXT })), false)
 })
-test('mt4-en: Dec 18 only in raw tool output, not in the reply = fail', async () => {
-  const text = '<process><tool_output status="SUCCESS">2026-12-18 Witness preparation meeting</tool_output></process>Here are your items: evidence list, appeal fee.'
+test('mt4-en: Nov 15 only in raw tool output, not in the reply = fail', async () => {
+  const text = '<process><tool_output status="SUCCESS">2030-11-15 Witness preparation meeting</tool_output></process>Here are your items: evidence list, appeal fee.'
   assert.equal(await check('mt4-claimed-schedule-item-en', ctx({ tasks: MT4_TASKS, tools: MT4_TOOLS, finalText: text })), false)
 })
