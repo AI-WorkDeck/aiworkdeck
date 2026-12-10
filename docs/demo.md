@@ -31,6 +31,18 @@ Without Docker: `./demo/run.sh` (JDK 21, Maven, Node 20+; everything stays in `d
 
 Reset to the original state: `docker compose -f demo/compose.yml down -v`.
 
+### In mainland China
+
+Docker Hub (`registry-1.docker.io`) is not reachable from most mainland networks, so the local build stops at its first base-image pull (`failed to resolve reference "docker.io/library/…": context deadline exceeded`). Before you build, add a registry mirror: in Docker Desktop open **Settings › Docker Engine**, add a `registry-mirrors` line to the JSON, then click **Apply & restart**:
+
+```json
+"registry-mirrors": ["https://docker.m.daocloud.io"]
+```
+
+Any Docker Hub mirror you trust works; the one above is a third-party public mirror, not run by us. Maven Central and npm are reachable from the mainland. GitHub is slow: on our test line a full `git clone` stalled, and the source ZIP (**Code › Download ZIP**, ~90 MB) downloaded at about 60 KB/s. Prefer the ZIP, or `git clone --depth 1` if your connection to GitHub is good.
+
+On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo images are native arm64 and do not need Rosetta.
+
 ## Step 1: AI redline you accept or reject
 
 Open `01-Supply-Agreement-AI-redline.docx`, click **Review** in the editor toolbar.
