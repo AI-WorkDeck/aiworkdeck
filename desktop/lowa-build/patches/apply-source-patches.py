@@ -54,6 +54,30 @@ def patch(path, old, new, label, optional=False):
     return True
 
 
+# ---- A1 (dev-board#1939): 2 GB engine heap + O(1) heap probe ----------------
+# The fixed 1 GB heap is reached on long sessions (LibreOffice leaks ~22 MB per load
+# and ~0.9 KB per paragraph read); the host then has to swap in a fresh engine. 2 GB
+# halves that. Exactly 2 GB keeps every address below 2^31, so emscripten does not
+# switch on CAN_ADDRESS_2GB (only for MAXIMUM_MEMORY > 2 GB) and hand-written JS that
+# treats pointers as signed stays correct. No memory growth: shared memory + growth
+# would replace the HEAP views the worker and zetajs hold.
+# emscripten_get_sbrk_ptr lets the worker read the heap top in O(1) instead of scanning
+# down from the top of memory (the scan cost grows with the heap size).
+def patch_engine_heap_2gb(core):
+    patch(
+        f'{core}/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB\n',
+        'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB\n',
+        'engine heap 2GB',
+    )
+    patch(
+        f'{core}/desktop/util/Executable_soffice_bin-emscripten-exports',
+        '_malloc\n_free\n',
+        '_malloc\n_free\n_emscripten_get_sbrk_ptr\n',
+        'export emscripten_get_sbrk_ptr',
+    )
+
+
 # ---- Helper: resolve frmpaint.cxx path (text/ vs layout/) --------------------
 def resolve_frmpaint_paths(core):
     candidates = [
@@ -1671,6 +1695,7 @@ def main(argv=None):
     patch_dark_page_text(CORE)
     patch_dark_ruler(CORE)
     patch_dark_scrollbars(CORE)
+    patch_engine_heap_2gb(CORE)
 
     if args.slim_dictionaries or os.path.isdir(f'{CORE}/instdir/share/extensions'):
         slim_dictionaries(CORE, keep_langs=keep_langs)

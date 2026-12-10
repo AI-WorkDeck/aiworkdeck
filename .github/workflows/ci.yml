@@ -232,7 +232,7 @@ jobs:
     timeout-minutes: 25
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
-      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
+      LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r12/
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

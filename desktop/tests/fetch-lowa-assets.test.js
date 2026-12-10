@@ -42,3 +42,19 @@ test('wasm: magic 错误时不论大小都被拒（既有行为不受影响）',
   const buf = Buffer.alloc(4096, 0)
   assert.throws(() => checkMagic(buf, 'wasm', 'lowa/soffice.wasm'), /validation failed/)
 })
+
+// dev-board#1939 A1: Windows keeps the 1 GB engine (r11) when the pin is the 2 GB r12.
+// V8 on Windows commits the whole fixed wasm memory per renderer; mac/linux commit lazily.
+test('engineBaseFor: Windows maps an r12 pin to its r11 sibling; mac/linux keep r12', () => {
+  const { engineBaseFor } = require('../scripts/fetch-lowa-assets')
+  const r12 = 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r12/'
+  const r11 = 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/'
+  assert.strictEqual(engineBaseFor(r12, 'win32'), r11)
+  assert.strictEqual(engineBaseFor('https://www.workdeck.ai/lowa-engine/24.2.8-zh-r12/', 'win32'), 'https://www.workdeck.ai/lowa-engine/24.2.8-zh-r11/')
+  assert.strictEqual(engineBaseFor(r12, 'darwin'), r12)
+  assert.strictEqual(engineBaseFor(r12, 'linux'), r12)
+  // anything that is not an r12 pin is left alone on every platform
+  assert.strictEqual(engineBaseFor(r11, 'win32'), r11)
+  assert.strictEqual(engineBaseFor('https://cdn.zetaoffice.net/zetaoffice_latest/', 'win32'), 'https://cdn.zetaoffice.net/zetaoffice_latest/')
+  assert.strictEqual(engineBaseFor('file:///tmp/lowa-out/', 'win32'), 'file:///tmp/lowa-out/')
+})
