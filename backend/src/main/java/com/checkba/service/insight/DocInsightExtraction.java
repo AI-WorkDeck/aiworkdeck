@@ -199,7 +199,7 @@ final class DocInsightExtraction {
      * 在合同里满地都是，不限定就会把它们全当法规去打法宝。
      */
     static final Pattern LAW_TITLE = Pattern.compile(
-            "《([^《》]{2,60}?(?:法|条例|办法|规定|规则|细则|解释|准则|通知|意见|决定|批复|公告|标准|指引))》"
+            "《([^《》]{2,60}?(?:法|(?<=法)典|条例|办法|规定|规则|细则|解释|准则|通知|意见|决定|批复|公告|标准|指引))》"
                     + "(?:\\s*第([一二三四五六七八九十百千零〇\\d]{1,10})条)?");
 
     /**
@@ -239,11 +239,31 @@ final class DocInsightExtraction {
         return out;
     }
 
-    /** 取匹配前后各 30 字符作为出处引文（逐字，前端要拿它定位）。 */
-    private static String around(String text, int start, int end) {
-        int from = Math.max(0, start - 30);
-        int to = Math.min(text.length(), end + 30);
-        return text.substring(from, to);
+    /** 出处向前、向后最多各取多少字符找句界（找不到句界就在这里截断）。 */
+    static final int SENTENCE_REACH = 60;
+
+    /**
+     * 出处引文 = 匹配所在的<b>那一句</b>（逐字，前端要拿它定位）。句界是 。！？；和换行。
+     * 以前取前后各 30 字符，会在词中间截断并串进相邻的引用（P-2094：「成样本）…根据《民法」），
+     * 引用校验再拿这段去按内容定位，定位到的就是邻句的条文。
+     */
+    static String around(String text, int start, int end) {
+        int floor = Math.max(0, start - SENTENCE_REACH);
+        int from = floor;
+        for (int i = start - 1; i >= floor; i--) {
+            if (isSentenceEnd(text.charAt(i))) { from = i + 1; break; }
+        }
+        int ceil = Math.min(text.length(), end + SENTENCE_REACH);
+        int to = ceil;
+        for (int i = end; i < ceil; i++) {
+            if (isSentenceEnd(text.charAt(i))) { to = text.charAt(i) == '\n' || text.charAt(i) == '\r' ? i : i + 1; break; }
+        }
+        return text.substring(from, to).strip();
+    }
+
+    private static boolean isSentenceEnd(char c) {
+        return c == '。' || c == '！' || c == '？' || c == '；' || c == '!' || c == '?' || c == ';'
+                || c == '\n' || c == '\r';
     }
 
     // ---------------------------------------------------------------- 构造与归一
@@ -339,10 +359,7 @@ final class DocInsightExtraction {
                 continue;
             }
             for (Mention mention : e.mentions()) {
-                if (prior.mentions().size() >= maxMentions) break;
-                if (prior.mentions().stream().noneMatch(x -> x.quote().equals(mention.quote()))) {
-                    prior.mentions().add(mention);
-                }
+                addMention(prior.mentions(), mention, maxMentions);
             }
             if (e.name() != null && e.name().length() > prior.name().length()) {
                 byKey.put(key, new RawEntity(e.kind(), e.name(), e.normKey(),
@@ -354,5 +371,20 @@ final class DocInsightExtraction {
         }
         List<RawEntity> out = new ArrayList<>(byKey.values());
         return out.size() <= maxEntities ? out : out.subList(0, maxEntities);
+    }
+
+    /**
+     * 同一处出现只记一次：正则扫到的整句与模型摘的片段常常是同一处的长短两种写法，
+     * 一条包含另一条（忽略空白）就算同一处，留更长的那条。以前只按全等去重，
+     * 每条法条都显示「2 处」（P-2094）。
+     */
+    private static void addMention(List<Mention> into, Mention mention, int maxMentions) {
+        String key = EvidenceChecks.compact(mention.quote());
+        for (int i = 0; i < into.size(); i++) {
+            String have = EvidenceChecks.compact(into.get(i).quote());
+            if (have.contains(key)) return;
+            if (key.contains(have)) { into.set(i, mention); return; }
+        }
+        if (into.size() < maxMentions) into.add(mention);
     }
 }

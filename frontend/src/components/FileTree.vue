@@ -9,10 +9,10 @@
          Esc 不关（BUG-10，v0.49.0 真机批次 I）。 -->
 
     <!-- 4. Manage Tags Modal -->
-    <view v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
+    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
-          <view class="header-row">
+          <view class="header-row is-stacked">
             <text class="awd-dialog-title">{{ $t('fileTree.manageTags') }}</text>
             <text class="awd-dialog-subtitle">{{ targetFileForTags ? targetFileForTags.name : '' }}</text>
           </view>
@@ -49,20 +49,20 @@
            </view>
         </view>
         <view class="awd-dialog-footer">
-          <view class="awd-btn awd-btn-primary" @tap="showTagEditDialog = false">{{ $t('fileTree.done') }}</view>
+          <view class="awd-btn awd-btn-primary" @tap="finishTagEdit">{{ $t('fileTree.done') }}</view>
         </view>
       </view>
     </view>
 
     <!-- 5. Tag Manager (Global) -->
-    <view v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
+    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
        <view @tap.stop>
           <TagManager :project-id="projectId" @close="showTagManager = false" />
        </view>
     </view>
 
     <!-- 6. Folder Selector Popup (Nested) -->
-    <view v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -922,7 +922,7 @@ import TagChip from '@/components/TagChip.vue'
 import TagFilter from '@/components/TagFilter.vue'
 import TagSelector from '@/components/TagSelector.vue'
 import TagManager from '@/components/TagManager.vue'
-import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
+import { taskStore, loadProjectTasks, noteLinkedFilesChanged } from '@/utils/taskStore.js'
 import { pendingRevisionsOf, startRevisionRefresh } from '@/utils/pendingRevisionStore.js'
 import { countsByFile } from '@/utils/pendingRevision.js'
 import { isDone, dueBadge, compareDue, taskFileIds } from '@/components/calendar/taskUtils.js'
@@ -1803,7 +1803,7 @@ export default {
       this.creatingItem = true
       const projectId = Number(this.projectId)
       try {
-        const name = this.uniqueCreateName('Untitled Folder', '', parentId)
+        const name = this.uniqueCreateName(this.$t('fileTree.untitledFolder'), '', parentId)
         const created = await createFolder(projectId, parentId, name)
         if (Number(this.projectId) !== projectId) return
         if (parentId != null && this.showTree) this.expandedFolders.add(parentId)
@@ -2055,6 +2055,7 @@ export default {
         // 树只是这份文件名的其中一处：已开的标签、窗口标题、底栏、AI「当前文档」
         // 都各自持有自己的一份文件对象，只刷树不会让它们跟着变（dev-board#882）。
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({ title: this.$t('fileTree.renameSuccess'), icon: 'success' })
       } catch (error) {
         console.error('重命名失败:', error)
@@ -2093,6 +2094,7 @@ export default {
         this.renameValue = ''
         await this.loadFiles()
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({
           title: this.$t('fileTree.renameSuccess'),
           icon: 'success'
@@ -2196,6 +2198,7 @@ export default {
       
       // Emit events：带上子孙，工作台据此关掉文件夹里已打开的标签
       this.$emit('file-deleted', { ids })
+      noteLinkedFilesChanged(this.projectId, ids)
 
       if (this.selectedFileId === item.id) {
         this.selectedFileId = null
@@ -2254,6 +2257,7 @@ export default {
             if (item.isFolder && this.viewMode === 'recycle') await this.loadFiles()
             uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
             this.$emit('file-deleted', { ids: [item.id] })
+            noteLinkedFilesChanged(this.projectId, [item.id])
         } catch (e) {
              if (e.statusCode === 404 || e.status === 404) {
                console.warn('文件已不存在(彻底删除)，视为成功:', item.id)
@@ -2263,6 +2267,7 @@ export default {
                }
                uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
                this.$emit('file-deleted', { ids: [item.id] })
+               noteLinkedFilesChanged(this.projectId, [item.id])
              } else {
                uni.showToast({ title: this.$t(e && e.trashFailed ? 'fileTree.systemTrashFailed' : 'fileTree.deleteFailed'), icon: 'none' })
              }
@@ -2308,6 +2313,7 @@ export default {
               uni.showToast({ title: this.$t('fileTree.permDeleted'), icon: 'success' })
             }
             this.$emit('file-deleted', { ids: succeededIds })
+            noteLinkedFilesChanged(this.projectId, succeededIds)
         } else {
             // Soft Batch Delete
              const subtree = collectSubtreeIds(ids, this.allFiles)
@@ -2322,6 +2328,7 @@ export default {
              await this.loadFiles()
              uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
              this.$emit('file-deleted', { ids: subtree })
+             noteLinkedFilesChanged(this.projectId, subtree)
         }
         this.clearChecked()
     },
@@ -2354,6 +2361,22 @@ export default {
         const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
         try {
             await restoreFileApi(projectId, item.id)
+            // 事项上的文件链接随之恢复（dev-board#2100）；文件夹的子孙 id 本地不知道，一律作废
+            noteLinkedFilesChanged(projectId, item.isFolder ? null : [item.id])
+            // 还原向下级联：文件夹连同回收站里的子孙一起出来；它们若开着回收站版的标签要换新
+            const restoredIds = [item.id]
+            if (item.isFolder) {
+              const under = new Set([String(item.id)])
+              for (let grew = true; grew;) {
+                grew = false
+                for (const f of this.recycleBin) {
+                  if (f && f.parentId != null && under.has(String(f.parentId)) && !under.has(String(f.id))) {
+                    under.add(String(f.id)); restoredIds.push(f.id); grew = true
+                  }
+                }
+              }
+            }
+            this.$emit('file-restored', { ids: restoredIds })
             // Remove from local bin UI
             const idx = this.recycleBin.findIndex(f => f.id === item.id)
             if (idx > -1) {
@@ -4400,6 +4423,16 @@ export default {
     // 否则两个监听都在 window 捕获段，一次 Esc 会把确认框和底下的弹窗一起关掉。
     onTagDialogKeydown(e) {
       if (!e || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      // 复制到…/移动到… 选目标文件夹的弹窗同为 awd-dialog-mask，原先只认鼠标（RC1 Explorer 巡检）
+      if (this.showFolderSelector) {
+        // 弹窗内正在给新文件夹起名时，Esc 先归输入框（取消命名），不连弹窗一起关
+        if (this.renamingId != null) return
+        if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
+        e.preventDefault()
+        e.stopPropagation()
+        this.showFolderSelector = false
+        return
+      }
       if (!this.showTagManager && !this.showTagEditDialog) return
       if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
       e.preventDefault()
@@ -4432,6 +4465,11 @@ export default {
        } catch (e) {
          uni.showToast({ title: 'Failed to add tag', icon: 'none' })
        }
+    },
+    // patrol 20261202-0150: Done applies a typed-but-unconfirmed tag instead of discarding it
+    finishTagEdit() {
+      this.$refs.tagSelector?.commitPending?.()
+      this.showTagEditDialog = false
     },
     async handleCreateNewTag(payload) {
        // payload can be string (legacy) or { name, color, type } object
@@ -5754,6 +5792,11 @@ export default {
   display: flex;
   align-items: center;
   width: 100%;
+}
+/* patrol 20261202-0150: Manage Tags title and file name ran together on one line */
+.header-row.is-stacked {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .new-folder-btn {

@@ -12,6 +12,8 @@
 // inline（默认）模式只有位置，真实悬停命中后才读取该条元数据。启动、滚动及
 // 文档变化只清缓存，不让后台全文扫描挡住正文的首次绘制。
 
+import { reviewLabels } from './reviewLabels.js'
+
 export function hoverViewportMetrics(canvasRect, view) {
   if (!canvasRect || !view?.frameWidth || !view.viewport || !(view.right > view.left)) return null
   const nativeScale = canvasRect.width / view.frameWidth
@@ -40,34 +42,29 @@ export function hitTestRevision(clientX, clientY, items, metrics, pad = 4) {
   return null
 }
 
-const TYPE_LABELS = {
-  zh: { Insert: '插入', Delete: '删除', Format: '格式', ParagraphFormat: '段落格式', TextTable: '表格', other: '更改' },
-  en: { Insert: 'Inserted', Delete: 'Deleted', Format: 'Formatting', ParagraphFormat: 'Paragraph formatting', TextTable: 'Table', other: 'Change' },
-}
-export function revisionTypeLabel(type, locale = 'zh') {
-  const loc = String(locale || 'zh')
-  const labels = TYPE_LABELS[loc && !loc.startsWith('zh') ? 'en' : 'zh']
+// Type names and the author line come from the locale files (patrol 1205-1150); `labels` is reviewLabels().
+export function revisionTypeLabel(type, locale = 'zh', labels = reviewLabels(locale)) {
   const t = String(type || '')
-  return labels[t] || t || labels.other
+  const names = { Insert: labels.insert, Delete: labels.delete, Format: labels.format, ParagraphFormat: labels.paraFormat, TextTable: labels.table }
+  return names[t] || t || labels.other
 }
 
 // 气片数据：作者与 selfAuthor（worker 的 humanAuthor）同名且非空 → 「（我）」。
-export function revisionHoverCard(item, selfAuthor, locale = 'zh') {
+export function revisionHoverCard(item, selfAuthor, locale = 'zh', labels = reviewLabels(locale)) {
   const d = item?.data || {}
   const author = String(d.author || '')
   const mine = !!author && author === selfAuthor && author !== 'AI WorkDeck'
   const text = String(d.text || d.description || '')
-  const loc = String(locale || 'zh')
-  const en = Boolean(loc && !loc.startsWith('zh'))
   return {
-    type: revisionTypeLabel(d.type, locale),
-    author: author ? (mine ? author + (en ? ' (Me)' : '（我）') : author) : (en ? 'Unknown author' : '未知作者'),
+    type: revisionTypeLabel(d.type, locale, labels),
+    author: author ? (mine ? labels.meName.replace('{name}', author) : author) : labels.unknown,
     date: String(d.date || ''),
     text: text.length > 80 ? text.slice(0, 80) + '…' : text,
   }
 }
 
-export function attachReviewHover({ canvas, execute, locale = 'zh' }) {
+export function attachReviewHover({ canvas, execute, locale = 'zh', dictionary = null }) {
+  const labels = reviewLabels(locale, dictionary)
   const doc = canvas.ownerDocument, win = doc.defaultView
   let disposed = false, suspended = 0
   let layout = null, metadata = new Map(), generation = 0, pointer = null
@@ -117,7 +114,7 @@ export function attachReviewHover({ canvas, execute, locale = 'zh' }) {
         }
         item = { ...item, data: detail }
       }
-      const card = revisionHoverCard(item, layout.selfAuthor, locale)
+      const card = revisionHoverCard(item, layout.selfAuthor, locale, labels)
       const meta = doc.createElement('div'); meta.className = 'awd-rh-meta'
       const type = doc.createElement('strong'); type.textContent = card.type
       const author = doc.createElement('span'); author.textContent = card.author

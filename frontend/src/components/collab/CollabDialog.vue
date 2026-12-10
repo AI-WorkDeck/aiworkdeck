@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="awd-mask collab-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="awd-mask collab-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap.self="close">
     <view class="awd-dialog collab-dialog" @tap.stop>
       <view class="awd-header collab-header">
         <text class="awd-title">{{ $t('version.collabTitle') }}</text>
@@ -167,7 +167,7 @@
             <view v-else-if="!members.length" class="collab-note">{{ $t('version.onlyYouInCaseFile') }}</view>
             <view v-else class="collab-member-list">
               <view v-for="m in lawyerMembers" :key="m.username || m.id" class="collab-member-row">
-                <text class="collab-member-name">{{ m.displayName || $t('version.unnamedColleague') }}</text>
+                <text class="collab-member-name">{{ personalName(m.displayName) || $t('version.unnamedColleague') }}</text>
                 <!-- C9：能改的人显示一个小选择器（矩阵同案件库：负责人改任何律师；管理员只在协作人/只读之间改） -->
                 <AwdSelect
                   v-if="roleOptionsFor(m).length"
@@ -193,10 +193,14 @@
             <view v-if="clientMembers.length" class="collab-member-list collab-client-list">
               <text class="collab-label">{{ $t('version.clientsInCaseFile', { count: clientMembers.length }) }}</text>
               <view v-for="m in clientMembers" :key="'c-' + (m.userId || m.id)" class="collab-member-row">
-                <text class="collab-member-name">{{ m.displayName || $t('version.unnamedClient') }}</text>
+                <text class="collab-member-name">{{ personalName(m.displayName) || $t('version.unnamedClient') }}</text>
                 <text class="collab-member-role">{{ clientMetaText(m) }}</text>
                 <text v-if="m.userId != null" class="collab-member-remove" @tap="onRevokeClient(m)">{{ $t('version.revokeClientAccess') }}</text>
               </view>
+            </view>
+            <!-- dev-board#2143：负责人可把这份案卷整个从团队案件库移除（所有访问码作废、本机文件不动） -->
+            <view v-if="viewerRole === 'OWNER' && !(cloud && cloud.removed)" class="collab-library-remove">
+              <text class="collab-member-remove" @tap="onRemoveFromLibrary">{{ $t('version.removeFromLibrary') }}</text>
             </view>
 
             <!-- 加人分两步：先按手机号/邮箱查出是谁，看清头像姓名再确认加入。
@@ -339,6 +343,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 const isClientRole = (role) => typeof role === 'string' && role.startsWith('CLIENT')
 import { errorText } from '@/utils/errorToast.js'
@@ -346,8 +351,9 @@ import {
   listCloudConnections,
   shareProjectToCloud, uploadToCloud, updateFromCloud, checkCloud, getVersionStatus,
   getCloudMembers, addCloudMember, lookupCloudMember, getOfficialCloud, removeCloudMember, changeCloudMemberRole,
-  reconnectOfficialCloud, unbindCloudProject,
+  reconnectOfficialCloud, unbindCloudProject, removeFromCaseLibrary,
 } from '@/services/api.js'
+import { showDialog } from '@/utils/dialog.js'
 import { showPulled } from '@/utils/pullNotice.js'
 import { roleLabel, ASSIGNABLE_ROLES } from '@/config/memberRoles.js'
 import {
@@ -489,7 +495,8 @@ export default {
     // 界面上已经没有「填服务器地址」这一步（自建部署由 cloud.collab.base-url 指过来），
     // 所以话术只剩一种：同事用自己的 AI WorkDeck 账号登录桌面端就有这个库。
     inviteText() {
-      const inviter = this.inviterName || ''
+      // 打码手机号/邮箱不当邀请人名字：这段话会被复制发给同事（dev-board#2167）
+      const inviter = personalName(this.inviterName)
       // 有/无邀请人分两个键：英文人名后要空格，单键拼 {inviter} 在两种语言里无法同时成立。
       return inviter
         ? this.$t('version.inviteTextOfficial', { inviter, project: this.projectName })
@@ -511,6 +518,7 @@ export default {
     },
   },
   methods: {
+    personalName,
     roleLabel,
     clientMetaText(m) {
       const parts = []
@@ -536,6 +544,24 @@ export default {
           }
         },
       })
+    },
+    async onRemoveFromLibrary() {
+      const r = await showDialog({
+        title: this.$t('version.removeFromLibrary'),
+        content: this.$t('version.removeFromLibraryConfirm'),
+        confirmText: this.$t('version.removeFromLibrary'),
+        danger: true,
+      })
+      if (!r.confirm) return
+      try {
+        await removeFromCaseLibrary(this.projectId)
+        uni.showToast({ title: this.$t('version.removedFromLibrary'), icon: 'none' })
+        this.$emit('members-changed')
+        this.$emit('changed')
+        this.close()
+      } catch (e) {
+        uni.showToast({ title: errorText(e, this.$t('version.removeFromLibraryFailed')), icon: 'none' })
+      }
     },
     close() {
       this.$emit('update:visible', false)
@@ -956,7 +982,7 @@ export default {
 .collab-dot-green { background: var(--awd-accent); }
 .collab-state-text { font-size: var(--awd-font-size-reading); font-weight: 600; color: var(--awd-text); }
 .collab-meta { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
-.collab-meta-line { font-size: var(--awd-font-size-body); color: var(--awd-text-2); word-break: break-all; }
+.collab-meta-line { font-size: var(--awd-font-size-body); color: var(--awd-text-2); word-break: normal; overflow-wrap: anywhere; }
 
 .collab-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
 .collab-empty-action { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -980,7 +1006,7 @@ export default {
   background: var(--awd-surface); box-sizing: border-box; flex-shrink: 0;
 }
 .collab-picker-item.checked .collab-radio-dot { border-color: var(--awd-accent); background: var(--awd-accent); }
-.collab-picker-text { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: break-all; }
+.collab-picker-text { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: normal; overflow-wrap: anywhere; }
 .collab-picker-hint { font-size: var(--awd-panel-fs); color: var(--awd-text-3); margin-left: 4px; }
 
 .member-candidate {
@@ -1009,6 +1035,7 @@ export default {
 .collab-member-role { font-size: var(--awd-panel-fs); color: var(--awd-text-2); }
 .collab-member-role-select { min-width: 112px; font-size: var(--awd-panel-fs); }
 .collab-member-remove { font-size: var(--awd-panel-fs); color: var(--awd-danger-text); cursor: pointer; margin-left: 12px; }
+.collab-library-remove { display: flex; justify-content: flex-end; margin-top: 8px; }
 
 /* 查不到人的那一块：与候选人卡片同一个盒子形制——两者在同一个位置轮流出现，
    换一种边框会看着像界面跳了一下 */

@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" đã có lớp văn bản và có thể tìm kiếm; không tạo tệp mới",
   "ocrStopped": "Đã dừng; {count} tệp chưa xử lý",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Thao tác thẻ",
+    "close": "Đóng",
+    "closeOthers": "Đóng các thẻ khác",
+    "closeRight": "Đóng các thẻ bên phải",
+    "closeAll": "Đóng tất cả"
+  },
+  "rightPaneHint": "Kéo một thẻ vào đây, hoặc nhấp vào ô này rồi mở tệp từ Trình khám phá.",
 }

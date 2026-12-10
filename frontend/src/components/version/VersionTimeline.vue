@@ -42,7 +42,7 @@
             <text v-if="group.head.milestone" class="milestone-flag">{{ $t('version.milestoneFlag') }}</text>
             {{ group.head.milestone || titleOf(group.head) }}
           </view>
-          <view class="node-meta">{{ group.head.authorName }} · {{ timeOf(group.head) }}</view>
+          <view class="node-meta">{{ authorLabel(group.head) }} · {{ timeOf(group.head) }}</view>
         </view>
 
         <view
@@ -95,7 +95,7 @@
               </view>
               <view class="draft-node-main">
                 <view class="draft-node-title">{{ titleOf(dv) }}</view>
-                <view class="draft-node-meta">{{ dv.authorName }} · {{ timeOf(dv) }}</view>
+                <view class="draft-node-meta">{{ authorLabel(dv) }} · {{ timeOf(dv) }}</view>
               </view>
             </view>
           </view>
@@ -117,6 +117,7 @@
 </template>
 
 <script>
+import { versionAuthorLabel } from '@/utils/versionAuthor.js'
 import { getVersionTimeline, getDraftTimeline } from '@/services/api.js'
 import VersionNodeDetail from './VersionNodeDetail.vue'
 import { formatDateTime } from '@/utils/projectHomeFormat.js'
@@ -166,6 +167,9 @@ export default {
     this.load()
   },
   methods: {
+    authorLabel(e) {
+      return versionAuthorLabel(e, (k, p) => this.$t(k, p))
+    },
     // fileFilter 每变一次就重新 load()，前一次在途的请求不会被取消。先点文件过滤、
     // 紧接着点「查看全部」时，两个请求带着不同 fileId 前后脚发出，先发的那个若后回，
     // 会把已经渲染好的全量时间线覆盖成过滤结果——列表内容和当前过滤状态对不上，

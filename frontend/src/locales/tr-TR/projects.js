@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Yeniden adlandırılamadı",
   "deleteConfirmTitle": "Silmeyi Onayla",
   "deleteConfirmContent": "Bu projeyi silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.",
+  "deleteAlsoFromLibrary": "Takım Dava Kütüphanesinden de kaldır: müvekkiller ve meslektaşlar erişimi kaybeder",
+  "deleteAlsoFromLibraryClients": "Takım Dava Kütüphanesinden de kaldır: davet edilen müvekkiller erişimi kaybeder",
+  "deleteAlsoFromLibraryColleagues": "Takım Dava Kütüphanesinden de kaldır: meslektaşlar ({count}) ve müvekkiller erişimi kaybeder",
+  "libraryRemoveFailed": "{reason}. Proje silinmedi.",
+  "libraryRemoveRetry": "Tekrar dene",
+  "libraryDeleteLocalOnly": "Yalnızca bu bilgisayarda sil (kütüphanedeki kopya kalır)",
+  "libraryRemoveUnknownReason": "Takım Dava Kütüphanesinden kaldırılamadı",
   "deleteSuccess": "Silindi",
   "deleteFailedRetry": "Silinemedi. Lütfen daha sonra tekrar deneyin",
   "backToList": "Projelere Dön",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Bu bilgisayar · Açmaya hazır",
   "catalogOtherDevice": "başka bir bilgisayar",
   "catalogDeviceAvailable": "Kullanılabilir · {device}",
-  "catalogDeviceUnavailable": "Bilgisayarı aç · {device}",
+  "catalogDeviceUnavailable": "Bilgisayar bekleniyor · {device}",
   "catalogLoadingFiles": "Dosyalar yükleniyor. Bu listeyi kapatabilir veya başka bir proje seçebilirsiniz.",
   "catalogCancelled": "Beklemekten vazgeçildi",
   "catalogDeviceUnavailableHelp": "{device} üzerinde AI WorkDeck'i açın, ardından dosyaları almak için yenileyin.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Burada",
   "catalogAvailabilityCloud": "Bulut",
   "catalogAvailabilityRemote": "Kullanılabilir",
-  "catalogAvailabilityWaiting": "Bilgisayarı aç"
+  "catalogAvailabilityWaiting": "Bilgisayar bekleniyor"
 }

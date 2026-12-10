@@ -20,6 +20,8 @@ import { isSameFileChange } from '../../src/utils/chatFileChange.js'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'
+import { cutTail, trimRestart } from '../../src/utils/continueSeam.js'
+import { newConversationId } from '../../src/utils/conversationId.js'
 import { createLegacyAskUserMarkup } from '../../src/composables/legacyAskUserMarkup.mjs'
 import { isUserQuestionAwaiting } from '../../src/composables/awaitingInput.mjs'
 
@@ -38,6 +40,7 @@ const DEPS = {
   decodeProtocolTagsIncremental,
   t: (key) => key,
   nextBubbleId,
+  newConversationId,
   captureChatTimeline,
   documentEditedFromProcesses,
   // taskStore 带 @/ 别名进不了 node：桩掉（N3 的判定与广播在 tests/calendar/schedule-rc094.test.mjs 单测）
@@ -68,6 +71,8 @@ const DEPS = {
   isAccountRequired,
   isCreditsRequired,
   toUserMessage,
+  cutTail,
+  trimRestart,
   bqtErrorCode,
   bqtErrorMessage,
 }

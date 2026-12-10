@@ -244,4 +244,23 @@ class CapabilitySlotRegistryTest {
         registry.setDevMode(false);
         assertFalse(registry.devMode());
     }
+
+    @Test
+    @DisplayName("巡检 1202-0610：内置不在场而资源包可用时，「当前」报资源包，不报不可用的内置")
+    void inUseReportsThePackWhenBuiltinIsMissing() throws Exception {
+        Path packDir = tmp.resolve("packinuse");
+        Files.createDirectories(packDir);
+        Files.writeString(packDir.resolve("cli.py"), "# pack\n");
+        assertEquals("builtin", registry.inUseRef(SLOT), "nothing installed: still builtin");
+
+        when(packService.componentDir("litigation-visual", "litviz")).thenReturn(Optional.of(packDir));
+        assertEquals("pack:litigation-visual", registry.inUseRef(SLOT));
+        assertEquals("builtin", registry.effectiveRef(SLOT), "the stored selection is unchanged");
+
+        Path builtin = tmp.resolve("builtin-present");
+        Files.createDirectories(builtin);
+        Files.writeString(builtin.resolve("cli.py"), "# builtin\n");
+        registry.registerBuiltin(SLOT, () -> builtin);
+        assertEquals("builtin", registry.inUseRef(SLOT), "a present builtin stays current");
+    }
 }

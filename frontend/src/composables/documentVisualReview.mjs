@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { normalizePdfBytes, bytesToBase64, MAX_EXPORT_PDF_BYTES } from '../pages/project-overview/agentPdfExport.js'
+import { markdownToPlainText } from '../utils/markdownPlain.js'
 
 export function visualPageRange(value) {
   const m = /^\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*$/.exec(value || '')
@@ -28,19 +29,23 @@ export async function runDocumentVisualReview({ execute, request, dialog, busy, 
       return r.revision
     }
     const revision = await readRevision()
-    const pdf = await execute('export_pdf', {})
+    // Final view: pending tracked changes are laid out as accepted, so the markup
+    // itself is not reported as overlap (patrol 1203-1610). Display only; the document is unchanged.
+    const pdf = await execute('export_pdf', { finalView: true })
     if (!pdf?.success) throw new Error(pdf?.message || t('exportFailed'))
     const bytes = normalizePdfBytes(pdf.bytes)
     if (!bytes?.length || bytes.length > MAX_EXPORT_PDF_BYTES) throw new Error(t('sizeLimit'))
     if (await readRevision() !== revision) throw new Error(t('stale'))
-    const raw = await request({ docFileId: fileId, base64: bytesToBase64(bytes), ...range, confirmed: true, revision })
+    const raw = await request({ docFileId: fileId, base64: bytesToBase64(bytes), ...range, confirmed: true, revision, revisionsHidden: Number(pdf.revisionsHidden) || 0 })
     const result = raw?.data || raw
     if (!current() || await readRevision() !== revision || result?.revision !== revision) throw new Error(t('stale'))
     if (!result?.report || !Array.isArray(result.checkedPages) || !result.checkedPages.length) throw new Error(t('empty'))
     busy(false)
     if (!current()) throw new Error(t('stale'))
     await dialog({ title: t('title'), content: t('scope', { pages: result.checkedPages.join(', '), total: result.totalPages })
-      + '\n' + (result.complete ? t('allPages') : t('partial')) + '\n\n' + result.report, showCancel: false })
+      + '\n' + (result.complete ? t('allPages') : t('partial'))
+      + (pdf.revisionsHidden > 0 ? '\n' + t('finalView', { count: pdf.revisionsHidden }) : '')
+      + '\n\n' + markdownToPlainText(result.report), showCancel: false })
     return true
   } catch (error) {
     busy(false)

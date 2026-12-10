@@ -47,7 +47,7 @@
 .irp-bucket { flex: none; padding: 0 6px; border-radius: 999px; font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-2); background: var(--awd-surface-2); }
 .irp-quote { display: block; margin-top: 5px; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2);
-  word-break: break-all; }
+  word-break: normal; overflow-wrap: anywhere; }
 .irp-text { display: block; margin-top: 5px; font-size: var(--awd-panel-fs); line-height: 1.6; color: var(--awd-text); }
 .irp-related { display: flex; align-items: center; justify-content: space-between; gap: 6px;
   margin-top: 5px; padding-left: 7px; border-left: 1px solid var(--awd-border); }

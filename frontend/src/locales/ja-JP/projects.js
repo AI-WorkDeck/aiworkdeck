@@ -73,6 +73,13 @@ export default {
   "renameFailed": "名前の変更に失敗しました",
   "deleteConfirmTitle": "削除の確認",
   "deleteConfirmContent": "このプロジェクトを削除してもよろしいですか?この操作は元に戻せません。",
+  "deleteAlsoFromLibrary": "チーム案件ライブラリからも削除する：クライアントと同僚はアクセスできなくなります",
+  "deleteAlsoFromLibraryClients": "チーム案件ライブラリからも削除する：招待したクライアントはアクセスできなくなります",
+  "deleteAlsoFromLibraryColleagues": "チーム案件ライブラリからも削除する：同僚（{count} 人）とクライアントはアクセスできなくなります",
+  "libraryRemoveFailed": "{reason}。プロジェクトはまだ削除されていません。",
+  "libraryRemoveRetry": "再試行",
+  "libraryDeleteLocalOnly": "このコンピューターからのみ削除（チーム案件ライブラリのコピーは残す）",
+  "libraryRemoveUnknownReason": "チーム案件ライブラリから削除できませんでした",
   "deleteSuccess": "削除しました",
   "deleteFailedRetry": "削除に失敗しました。後でもう一度お試しください",
   "backToList": "プロジェクトに戻る",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "このコンピューター · 開く準備ができました",
   "catalogOtherDevice": "別のコンピューター",
   "catalogDeviceAvailable": "利用可能 · {device}",
-  "catalogDeviceUnavailable": "コンピューターを開く · {device}",
+  "catalogDeviceUnavailable": "コンピューターの起動待ち · {device}",
   "catalogLoadingFiles": "ファイルを読み込み中です。このリストを閉じたり、別のプロジェクトを選択したりできます。",
   "catalogCancelled": "待機を停止しました",
   "catalogDeviceUnavailableHelp": "{device} で AI WorkDeck を開き、更新してファイルを取得してください。",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "ここ",
   "catalogAvailabilityCloud": "クラウド",
   "catalogAvailabilityRemote": "利用可能",
-  "catalogAvailabilityWaiting": "コンピューターを開く"
+  "catalogAvailabilityWaiting": "コンピューターの起動待ち"
 }

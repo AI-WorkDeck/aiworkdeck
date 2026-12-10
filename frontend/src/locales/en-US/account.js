@@ -155,6 +155,7 @@ export default {
   nicknameSaving: 'Saving…',
   nicknameSaveFailed: 'Save failed: {message}',
   nicknameTooLong: 'A name can be at most 24 characters',
+  nicknameNotAName: 'Enter a name, not an email address or phone number',
   nicknameEditAction: 'Change',
   nicknameAccountHint: 'Saving renames your AI WorkDeck account everywhere, including the website.',
   redlineAuthorLabel: 'Name on tracked changes and comments',

@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "歸藏風",
   "litModeLineArt": "白描",
   "litUnavailableFallback": "出圖環境不可用",
+  "litInternalWorkingFile": "中間結果",
+  "litInternalCheck": "自動核對",
   "litStartFailedFallback": "啟動失敗",
   "litHandEditedConfirmTitle": "確認覆蓋目前圖形",
   "litHandEditedConfirmBody": "換成{mode}會用語義地圖重新畫一遍，你在 draw.io 裡做的修改會被覆蓋。繼續嗎？",

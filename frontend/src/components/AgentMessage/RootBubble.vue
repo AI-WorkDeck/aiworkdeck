@@ -119,7 +119,7 @@
                  菜单向上弹，透明遮罩点外即收。按需展示：本轮已经改过文档、正在反问、
                  或只是一句回执时都不出（判据在 utils/useInDocumentVisibility.js，dev-board#728）。 -->
             <div v-if="showUseInDocument" class="message-actions">
-               <div class="msg-act-trigger" :class="{ active: showActions }" @click.stop="showActions = !showActions">
+               <div class="msg-act-trigger" :class="{ active: showActions }" @click.stop="toggleActions">
                   <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
                      <polyline points="14 2 14 8 20 8"></polyline>
@@ -127,7 +127,7 @@
                   </svg>
                   <span>{{ $t('chat.useInDocument') }}</span>
                </div>
-               <div v-if="showActions" class="msg-act-menu">
+               <div v-if="showActions" ref="actMenu" class="msg-act-menu" :class="{ below: actMenuBelow }" :style="actMenuStyle">
                   <div class="msg-act-item" @click="pickAction('insert')">{{ $t('chat.insertToDocument') }}</div>
                   <div class="msg-act-item" @click="pickAction('replace')">{{ $t('chat.replaceSelection') }}</div>
                   <div class="msg-act-item" @click="pickAction('export')">{{ $t('chat.exportAsWord') }}</div>
@@ -204,7 +204,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, watch, inject } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, inject } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import TodoProgressCard from './TodoProgressCard.vue'
 import ProcessCard from './ProcessCard.vue'
@@ -228,8 +228,10 @@ import { APPROVAL_PLAN_TYPES } from './chatTurns.mjs'
 import { shouldShowUseInDocument } from '@/utils/useInDocumentVisibility.js'
 import { answerPlainText, copyToClipboard } from '@/utils/chatClipboard.js'
 import { toolDisplayName, humanizeToolNames } from '@/utils/toolDisplayNames.js'
+import { hasUnrecoveredError } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
+import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
 
 const props = defineProps({
   bubble: { type: Object, required: true },
@@ -294,6 +296,41 @@ function pickAction(type) {
   showActions.value = false
   sendAction(type)
 }
+// 菜单默认向上弹；回答贴着对话区顶部时上面放不下，第一项「插入到当前文档」会被滚动区裁掉（patrol 1202-1550）。
+// 打开后量一下：上方被裁就改向下弹。
+// 菜单是 position: fixed：absolute 时它在回答自己的 overflow:hidden 外框里，向下弹也只露出 12px（QA #2140 复测）。
+// 量好之前先藏着；固定定位不跟着对话滚，所以一滚动 / 改窗口就收起。
+const actMenu = ref(null)
+const actMenuBelow = ref(false)
+const actMenuStyle = ref({ visibility: 'hidden' })
+function toggleActions() {
+  showActions.value = !showActions.value
+  actMenuBelow.value = false
+  actMenuStyle.value = { visibility: 'hidden' }
+  if (showActions.value) nextTick(placeActMenu)
+}
+function placeActMenu() {
+  const menu = actMenu.value
+  const trigger = menu?.parentElement?.querySelector('.msg-act-trigger')
+  if (!menu || !trigger) return
+  const r = trigger.getBoundingClientRect()
+  const p = menuPosition({ trigger: r, left: menu.parentElement.getBoundingClientRect().left + 16, height: menu.offsetHeight,
+    bound: visibleTop(trigger), viewportHeight: window.innerHeight })
+  actMenuBelow.value = p.below
+  actMenuStyle.value = { top: p.top + 'px', left: p.left + 'px' }
+}
+function closeActMenu() { showActions.value = false }
+watch(showActions, (open) => {
+  if (typeof window === 'undefined') return
+  const method = open ? 'addEventListener' : 'removeEventListener'
+  window[method]('scroll', closeActMenu, true)
+  window[method]('resize', closeActMenu)
+})
+onBeforeUnmount(() => {
+  if (typeof window === 'undefined') return
+  window.removeEventListener('scroll', closeActMenu, true)
+  window.removeEventListener('resize', closeActMenu)
+})
 
 // ---- 复制 / 重新生成（dev-board#790）----
 // 复制拿的是纯文本化之后的正文：粘进邮件里的不该是 **加粗** 与 <final>（见 utils/chatClipboard.js）。
@@ -380,7 +417,8 @@ const toggleEntry = (entry, index) => {
   emit('reading-interaction')
   entryToggles.value = { ...entryToggles.value, [entry.key]: { active: opensByDefault(entry, index), expanded: !isExpanded(entry, index) } }
 }
-const hasError = entry => entry.type === 'execution' && entry.procs.some(proc => (proc.items || []).some(item => item.status === 'error'))
+// 失败后同名工具又成功了不算（dev-board#2086）：展开里那条失败照旧可见
+const hasError = entry => entry.type === 'execution' && hasUnrecoveredError(entry.procs)
 const activityLabel = (entry, index) => {
   if (entry.type === 'plan') return t('chat.timelinePlan', { done: entry.data.filter(todo => todo.status === 'completed').length, total: entry.data.length })
   const count = entry.procs.reduce((n, proc) => n + (proc.items || []).filter(item => item.type === 'tool').length, 0) || entry.procs.length
@@ -395,8 +433,12 @@ const activityLabel = (entry, index) => {
       sec: running.startTime ? Math.max(0, Math.round((now.value - running.startTime) / 1000)) : 0
     })
   }
-  if (hasError(entry)) return t('chat.timelineExecutionError', { n: count })
-  return t(isActive(entry, index) ? 'chat.timelineExecuting' : 'chat.timelineExecuted', { n: count })
+  if (hasError(entry)) return t('chat.timelineExecutionError', { n: count }, count)
+  // 计划停机等审批（dev-board#2110）：这一轮只做了准备，「已执行 N 项操作」会被读成计划已经跑了
+  if (!isActive(entry, index) && timeline.value.some(e => e.type === 'artifact' && isApprovalPending(e.data))) {
+    return t('chat.timelineAwaitingApproval', { n: count }, count)
+  }
+  return isActive(entry, index) ? t('chat.timelineExecuting', { n: count }, count) : t('chat.timelineExecuted', { n: count }, count)
 }
 
 // ---- 审批卡视觉强调 ----
@@ -582,9 +624,7 @@ function isApprovalPending(art) {
 }
 
 .msg-act-menu {
-  position: absolute;
-  left: 16px;
-  bottom: calc(100% - 2px);
+  position: fixed; /* coordinates from placeActMenu: escapes the answer's overflow:hidden wrapper */
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
   border-radius: var(--awd-radius-dialog);
@@ -593,6 +633,7 @@ function isApprovalPending(art) {
   z-index: 99;
   min-width: 140px;
 }
+
 
 .msg-act-item {
   font-size: var(--awd-panel-fs);

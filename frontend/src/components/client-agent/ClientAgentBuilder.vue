@@ -28,10 +28,10 @@
         {{ $t('clientAgent.billingNotReady') }}
         <component :is="'button'" type="button" class="ca-btn" :disabled="busy" @click="reconnect">{{ reconnecting ? $t('clientAgent.reconnecting') : $t('clientAgent.reconnect') }}</component>
       </template>
-      <template v-else>{{ $t('clientAgent.billingNotReadyOther', { name: remote.publishedBy || '' }) }}</template>
+      <template v-else>{{ $t('clientAgent.billingNotReadyOther', { name: personalName(remote.publishedBy) || $t('account.defaultUserName') }) }}</template>
     </p>
     <p v-if="remote && remote.exists" class="ca-meta">
-      {{ $t('clientAgent.publishedInfo', { count: remote.docCount, time: formatTime(remote.publishedAt), name: remote.publishedBy || '' }) }}
+      {{ $t('clientAgent.publishedInfo', { count: remote.docCount, time: formatTime(remote.publishedAt), name: personalName(remote.publishedBy) || $t('account.defaultUserName') }) }}
       · {{ $t('clientAgent.billingNote') }}
     </p>
 
@@ -157,6 +157,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import {
   clientAgentFolders, clientAgentProject, saveClientAgentDraft, testClientAgent, publishClientAgent,
   setClientAgentStatus, deleteClientAgent, clientAgentEscalations, resolveClientAgentEscalation,
@@ -192,6 +193,7 @@ export default {
   },
   beforeUnmount() { clearInterval(this.todoTimer); this.saveDraft(false) },
   methods: {
+    personalName,
     async load() {
       this.loadError = ''
       try {

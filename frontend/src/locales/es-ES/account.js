@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Guardando…",
   "nicknameSaveFailed": "Error al guardar: {message}",
   "nicknameTooLong": "Un nombre puede tener como máximo 24 caracteres",
+  "nicknameNotAName": "Introduce un nombre, no una dirección de correo ni un número de teléfono",
   "nicknameEditAction": "Cambiar",
   "nicknameAccountHint": "Al guardar, se cambia el nombre de su cuenta de AI WorkDeck en todas partes, incluido el sitio web.",
   "redlineAuthorLabel": "Nombre en cambios y comentarios",

@@ -33,7 +33,7 @@ Your response MUST follow this exact sequence. Output **RAW XML** tags directly 
 
 <!-- awd:protocol:native -->
 ## Output Structure
-调用工具只走函数调用（function calling）接口：**不要把工具调用写成文字**——写在正文里的任何标签或 JSON 形式的「调用」都不会被执行，动作等于没做。调用前可以用一句话说明正在做什么。
+调用工具只走函数调用（function calling）接口：**不要把工具调用写成文字**——写在正文里的任何标签或 JSON 形式的「调用」都不会被执行，动作等于没做。调用前可以用一句话说明正在做什么，用用户的话描述动作（如「新增一页」），不写工具名。
 每一轮都必须以工具调用、提问或回答收尾，不能只写一段分析就结束。
 回答用下面的标签，直接输出原始标签，不要用 markdown 代码块包裹（no \`\`\`xml）。
 

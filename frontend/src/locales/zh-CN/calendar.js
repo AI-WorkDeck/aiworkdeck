@@ -37,7 +37,7 @@ export default {
   save: '保存',
   cancel: '取消',
   delete: '删除',
-  deleteConfirmTitle: '删除日程',
+  deleteConfirmTitle: '删除事项',
   deleteConfirmContent: '确定删除“{title}”吗？',
   requiredTitle: '请填写事项名称',
   requiredDate: '请选择日期',

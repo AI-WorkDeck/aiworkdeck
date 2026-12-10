@@ -46,4 +46,49 @@ class PackAutoInstallerTest {
         verify(packs, never()).installAsync(eq("kokoro-runtime"), any());
         verify(packs).installAsync(eq("litigation-visual"), any());
     }
+
+    @Test
+    @DisplayName("设置 › 组件「随插件安装」与自动补装同一判据：只列已启用、声明了 pack、且不是可选组件的 skill（1202-0650）")
+    void pluginPackSkillsMatchAutoInstallScope() {
+        NativePackService packs = mock(NativePackService.class);
+        SkillRegistry skills = mock(SkillRegistry.class);
+        when(skills.isPackAutoInstallEnabled(anyString())).thenReturn(true);
+        when(skills.isPackAutoInstallEnabled("disabled-plugin")).thenReturn(false);
+        when(skills.getSkills()).thenReturn(List.of(
+                skill("text-to-speech", "kokoro-runtime"),
+                skill("plain-skill", null),
+                skill("disabled-plugin", "other-pack"),
+                skill("litigation-visual", "litigation-visual")));
+
+        List<SkillDefinition> listed = new PackAutoInstaller(new PackProperties(), packs, skills).pluginPackSkills();
+
+        assertEquals(List.of("litigation-visual"), listed.stream().map(SkillDefinition::getId).toList());
+    }
+
+    @Test
+    @DisplayName("组件「随插件安装」也列出插件已启用、资源包在下载 / 失败过 / 已装的 skill，即便它不在自动补装之列（dev-board#2137）")
+    void componentsListAlsoShowsExplicitlyInstalledPacks() {
+        NativePackService packs = mock(NativePackService.class);
+        SkillRegistry skills = mock(SkillRegistry.class);
+        when(skills.getSkills()).thenReturn(List.of(
+                skill("litigation-visual", "litigation-visual"),
+                skill("never-installed", "quiet-pack"),
+                skill("plugin-off", "off-pack"),
+                skill("text-to-speech", "kokoro-runtime")));
+        when(skills.isPackAutoInstallEnabled(anyString())).thenReturn(false);
+        when(skills.isEnabled(anyString())).thenReturn(true);
+        when(skills.isEnabled("plugin-off")).thenReturn(false);
+        when(packs.status(anyString())).thenAnswer(call -> {
+            NativePackService.PackStatus st = new NativePackService.PackStatus();
+            String id = call.getArgument(0);
+            if (!"quiet-pack".equals(id)) st.setState(NativePackService.STATE_FAILED);
+            return st;
+        });
+
+        PackAutoInstaller installer = new PackAutoInstaller(new PackProperties(), packs, skills);
+
+        assertEquals(List.of(), installer.pluginPackSkills(), "background downloads are unchanged");
+        assertEquals(List.of("litigation-visual"),
+                installer.componentsPackSkills().stream().map(SkillDefinition::getId).toList());
+    }
 }

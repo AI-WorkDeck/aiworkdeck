@@ -232,7 +232,9 @@ import { errorText } from '@/utils/errorToast.js'
  * 首次登录的「可选组件」面板随启动落点一起搬去了工作台的 onLoad（本面板不一定是启动时
  * 挂着的那个左栏面板）；当日事项摘要同理搬去工作台 mounted。
  */
-import { getMyProjects, deleteProject, renameProject, getProjectMembers, removeProjectMember, getCurrentUser as getCurrentUserApi } from '@/services/api.js'
+import { getMyProjects, deleteProject, renameProject, getProjectMembers, removeProjectMember, getCurrentUser as getCurrentUserApi, getCloudStatus, checkCloud, getCloudMembers, removeFromCaseLibrary } from '@/services/api.js'
+import { showDialog, showSheet } from '@/utils/dialog.js'
+import { confirmProjectDelete, deleteProjectWithLibrary } from '@/utils/caseLibraryDelete.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { getProjectTypeLabel } from '@/config/projectTypes.js'
 import { roleLabel, ROLE_LABELS } from '@/config/memberRoles.js'
@@ -635,36 +637,33 @@ export default {
       if (localProjectId) this.goToProject(localProjectId)
     },
     async handleDeleteProject(projectId) {
-      uni.showModal({
-        title: this.$t('projects.deleteConfirmTitle'),
-        content: this.$t('projects.deleteConfirmContent'),
-        cancelText: this.$t('projects.cancel'),
-        confirmText: this.$t('projects.confirm'),
-        success: async (res) => {
-          if (res.confirm) {
-            this.deletingProjectId = projectId
-            try {
-              await deleteProject(projectId)
-              uni.showToast({ title: this.$t('projects.deleteSuccess'), icon: 'success', duration: 2000 })
-              if (this.currentProjectId != null && Number(projectId) === Number(this.currentProjectId)) {
-                this.leaveDeletedProject()
-                return
-              }
-              await this.loadProjects()
-            } catch (error) {
-              console.error('删除项目失败:', error)
-              uni.showToast({
-                title: errorText(error, this.$t('projects.deleteFailedRetry')),
-                icon: 'none',
-                duration: 2000,
-              })
-            } finally {
-              this.deletingProjectId = null
-            }
-          }
-        },
-      })
+      const { confirm, removeFromLibrary } = await confirmProjectDelete(projectId, { getStatus: getCloudStatus, check: checkCloud, getMembers: getCloudMembers, dialog: showDialog, t: (k, p) => this.$t(k, p) })
+      if (!confirm) return
+      this.deletingProjectId = projectId
+      try {
+        const deleted = await deleteProjectWithLibrary(projectId, removeFromLibrary, {
+          removeFromCaseLibrary, deleteLocal: deleteProject, sheet: showSheet, t: (k, p) => this.$t(k, p),
+          reasonOf: (e) => errorText(e, this.$t('projects.libraryRemoveUnknownReason')),
+        })
+        if (deleted === false) return
+        uni.showToast({ title: this.$t('projects.deleteSuccess'), icon: 'success', duration: 2000 })
+        if (this.currentProjectId != null && Number(projectId) === Number(this.currentProjectId)) {
+          this.leaveDeletedProject()
+          return
+        }
+        await this.loadProjects()
+      } catch (error) {
+        console.error('删除项目失败:', error)
+        uni.showToast({
+          title: errorText(error, this.$t('projects.deleteFailedRetry')),
+          icon: 'none',
+          duration: 2000,
+        })
+      } finally {
+        this.deletingProjectId = null
+      }
     },
+
     // 删掉的正是工作台当前打开的项目：回到无项目态外壳（不带 id）。
     leaveDeletedProject() {
       const url = '/pages/project-overview/project-overview'

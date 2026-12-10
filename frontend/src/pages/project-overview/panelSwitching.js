@@ -78,9 +78,10 @@ export const panelSwitchingMethods = {
         // 关标签时的兜底（fileOpenTabs.js）与存量本地存储都还读它。
       }
 
-      // C16 (retest 0.91.1): on a lawyer's own shared case the pane leads with 「这份案卷的客户」; opening the client
-      // join page (「输入访问码 · 加入项目」) there sent the lawyer to the client side. It stays one click away in the pane.
-      if (key === 'dd-client' && !(this.hasNamedProject && this.collabLinked && !this.isClientView)) this.openDdClientTab()
+      // C16 (retest 0.91.1): on a lawyer's own case the pane leads with the lawyer side (「这份案卷的客户」when shared,
+      // the client Q&A assistant); opening the client join page (「输入访问码 · 加入项目」) there sent the lawyer to the
+      // client side. Patrol 1202-0045: same for a case not shared yet. It stays one click away in the pane.
+      if (key === 'dd-client' && !(this.hasNamedProject && !this.isClientView)) this.openDdClientTab()
 
       // 插件的 rail 入口 = 聚焦或打开它唯一的工作区标签（dev-board#2055），左栏随后由 syncShellToActiveTab 跟随标签；
       // 再点一次是收起，不重开标签

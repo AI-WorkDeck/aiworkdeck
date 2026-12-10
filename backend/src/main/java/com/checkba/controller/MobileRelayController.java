@@ -154,6 +154,14 @@ public class MobileRelayController {
                 "totalCount", result.totalCount(), "truncated", result.truncated());
     }
 
+    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups. */
+    @DeleteMapping("/projects")
+    public Map<String, Object> removeDirectoryEntry(
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestParam String deviceId, @RequestParam String projectKey) {
+        return Map.of("code", 0, "backupsQueued", store.removeDirectoryEntry(requireUser(sessionId), deviceId, projectKey));
+    }
+
     /** 手机端：该账号全部设备的项目目录并集（裸数组）。 */
     @GetMapping("/projects")
     public List<Map<String, Object>> listDirectory(

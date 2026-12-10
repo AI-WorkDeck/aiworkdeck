@@ -81,16 +81,17 @@ export async function mountPermissionOnboarding() {
   }
   if (document.getElementById(CONTAINER_ID)) return
   try {
-    const [{ createApp }, { default: PermissionOnboardingModal }, { i18n }] = await Promise.all([
+    const [{ createApp }, { default: PermissionOnboardingModal }, { i18n }, { vAwdModal }] = await Promise.all([
       import('vue'),
       import('@/components/PermissionOnboardingModal.vue'),
       import('@/i18n'),
+      import('@/utils/modalEscape.js'),
     ])
     if (mounted || document.getElementById(CONTAINER_ID)) return
     const el = document.createElement('div')
     el.id = CONTAINER_ID
     document.body.appendChild(el)
-    createApp(PermissionOnboardingModal).use(i18n).mount(el)
+    createApp(PermissionOnboardingModal).use(i18n).directive('awd-modal', vAwdModal).mount(el)
     mounted = true
   } catch (e) {
     console.warn('[permissions] 权限引导浮层挂载失败:', e)

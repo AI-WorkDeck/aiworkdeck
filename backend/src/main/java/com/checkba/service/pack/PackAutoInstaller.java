@@ -57,10 +57,13 @@ public class PackAutoInstaller {
         scheduler.schedule(this::checkAndInstall, DELAY_SECONDS, TimeUnit.SECONDS);
     }
 
-    /** 对每个「声明了 requires_pack 且已启用、但资源不在场」的 skill 触发一次安装。 */
-    public List<String> checkAndInstall() {
-        if (!props.isEnabled()) return List.of();
-        List<String> triggered = new ArrayList<>();
+    /**
+     * 自动补装管辖的「插件随带资源包」：已启用、声明了 requires_pack、且不是可选组件的 skill。
+     * 设置 › 组件的「随插件安装」一栏与 {@link #checkAndInstall} 共用这一个判据（1202-0650），
+     * 用户在那里看到的正是这里会去补下的东西。
+     */
+    public List<SkillDefinition> pluginPackSkills() {
+        List<SkillDefinition> out = new ArrayList<>();
         for (SkillDefinition skill : skillRegistry.getSkills()) {
             String packId = skill.getRequiresPack();
             if (packId == null || packId.isBlank()) continue;
@@ -70,6 +73,38 @@ public class PackAutoInstaller {
             // enabled_by_default: true）就在后端启动 10 秒后无声开跑。
             // 它们的入口是首次登录的「可选组件」面板与各功能触发点的提示。
             if (OptionalComponents.isOptionalRuntime(packId)) continue;
+            out.add(skill);
+        }
+        return out;
+    }
+
+    /**
+     * 设置 › 组件「随插件安装」一栏：{@link #pluginPackSkills()} 之外，再加上插件已启用、资源包已经
+     * 在下载 / 失败过 / 装好了的 skill（dev-board#2137，NB-2137）。默认关闭的 seed 不在自动补装之列
+     * （#1299），用户在图表面板里点了「安装」之后，这一栏也要能看到进度、失败原因与重试。
+     * 只影响显示，自动补装的判据与隐藏偏好都不动。
+     */
+    public List<SkillDefinition> componentsPackSkills() {
+        List<SkillDefinition> out = new ArrayList<>(pluginPackSkills());
+        java.util.Set<String> listed = new java.util.HashSet<>();
+        for (SkillDefinition s : out) listed.add(s.getId());
+        for (SkillDefinition skill : skillRegistry.getSkills()) {
+            String packId = skill.getRequiresPack();
+            if (packId == null || packId.isBlank() || listed.contains(skill.getId())) continue;
+            if (OptionalComponents.isOptionalRuntime(packId)) continue;
+            if (!skillRegistry.isEnabled(skill.getId())) continue;
+            if (NativePackService.STATE_NOT_INSTALLED.equals(packService.status(packId).getState())) continue;
+            out.add(skill);
+        }
+        return out;
+    }
+
+    /** 对每个「声明了 requires_pack 且已启用、但资源不在场」的 skill 触发一次安装。 */
+    public List<String> checkAndInstall() {
+        if (!props.isEnabled()) return List.of();
+        List<String> triggered = new ArrayList<>();
+        for (SkillDefinition skill : pluginPackSkills()) {
+            String packId = skill.getRequiresPack();
             if (packService.resourceReady(packId)) continue;
             try {
                 packService.installAsync(packId, () -> skillRegistry.isPackAutoInstallEnabled(skill.getId()));

@@ -41,6 +41,7 @@ export default {
   "confirm": "OK",
   "confirmDeleteBtn": "Supprimer",
   "newFolder": "Nouveau dossier",
+  "untitledFolder": "Dossier sans titre",
   "folderNamePlaceholder": "Saisissez un nom de dossier",
   "newFileDialogTitle": "Nouveau document",
   "fileNamePlaceholder": "Saisissez un nom de document",

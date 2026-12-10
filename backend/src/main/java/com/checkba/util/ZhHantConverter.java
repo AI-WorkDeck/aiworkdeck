@@ -16,6 +16,7 @@ public final class ZhHantConverter {
 
     private static final Map<String, String> PHRASE_MAP;
     private static final Map<Character, Character> CHAR_MAP;
+    private static final java.util.Set<Character> TRADITIONAL_CHARS;
 
     static {
         Map<String, String> phrases = new LinkedHashMap<>();
@@ -118,9 +119,24 @@ public final class ZhHantConverter {
             chars.putIfAbsent(extraPairs.charAt(i), extraPairs.charAt(i + 1));
         }
         CHAR_MAP = Collections.unmodifiableMap(chars);
+        java.util.Set<Character> traditional = new java.util.HashSet<>(chars.values());
+        traditional.removeAll(chars.keySet());
+        TRADITIONAL_CHARS = Collections.unmodifiableSet(traditional);
     }
 
     private ZhHantConverter() {
+    }
+
+    /**
+     * True when the text contains a Traditional-only character this converter knows (dev-board#2136).
+     */
+    public static boolean looksTraditional(String text) {
+        if (text == null) return false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (TRADITIONAL_CHARS.contains(c)) return true;
+        }
+        return false;
     }
 
     /**

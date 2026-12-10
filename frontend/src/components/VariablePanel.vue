@@ -17,7 +17,7 @@
                 <div class="var-card-header">
                   <div class="var-info">
                     <div class="var-name" :title="it.name">{{ it.name }}</div>
-                    <div class="var-creator">{{ it.creatorName || (it.scope === 'U' ? 'User' : 'Project') }}</div>
+                    <div class="var-creator">{{ creatorLabel(it) }}</div>
                     <span class="var-time-top">{{ formatUpdateTime(it.updatedAt) }}</span>
                   </div>
                   <div class="var-actions-top">
@@ -64,7 +64,7 @@
 
 
 
-    <div v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
+    <div v-awd-modal="closeCreateModal" v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
       <div class="modal" @click.stop>
         <div class="modal-title">{{ $t('editor.vars.modalTitle') }}</div>
         <div class="modal-subtitle">{{ $t('editor.vars.modalSubtitle') }}</div>
@@ -90,6 +90,7 @@ import {
   deleteUserVariable
 } from '@/services/api.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
+import { personalName } from '@/utils/editorAuthor.js'
 
 export default {
   props: {
@@ -205,6 +206,10 @@ export default {
     this.refresh()
   },
   methods: {
+    // 打码手机号/邮箱不当创建人名字显示（dev-board#2054）
+    creatorLabel(it) {
+      return personalName(it.creatorName) || (it.scope === 'U' ? 'User' : 'Project')
+    },
     switchScope(scope) {
       this.activeScope = scope
       this.refresh()
@@ -745,7 +750,7 @@ export default {
   border-radius: var(--awd-radius-md);
   flex: 1;
   overflow: hidden;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   line-height: 1.6;
   margin-bottom: 0; /* Remove bottom margin if any */
 }

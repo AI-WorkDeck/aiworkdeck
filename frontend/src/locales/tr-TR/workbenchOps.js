@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" zaten metin katmanına sahip ve aranabilir; yeni dosya oluşturulmadı",
   "ocrStopped": "Durduruldu; {count} dosya işlenmedi",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Sekme işlemleri",
+    "close": "Kapat",
+    "closeOthers": "Diğerlerini kapat",
+    "closeRight": "Sağdaki sekmeleri kapat",
+    "closeAll": "Tümünü kapat"
+  },
+  "rightPaneHint": "Bir sekmeyi buraya sürükleyin ya da bu bölmeye tıklayıp Gezgin'den bir dosya açın.",
 }

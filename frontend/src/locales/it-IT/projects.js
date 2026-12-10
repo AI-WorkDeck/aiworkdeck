@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Rinomina non riuscita",
   "deleteConfirmTitle": "Conferma eliminazione",
   "deleteConfirmContent": "Vuoi davvero eliminare questo progetto? Questa azione non può essere annullata.",
+  "deleteAlsoFromLibrary": "Rimuovi anche dalla Raccolta fascicoli del team: clienti e colleghi perdono l'accesso",
+  "deleteAlsoFromLibraryClients": "Rimuovi anche dalla Raccolta fascicoli del team: i clienti invitati perdono l'accesso",
+  "deleteAlsoFromLibraryColleagues": "Rimuovi anche dalla Raccolta fascicoli del team: colleghi ({count}) e clienti perdono l'accesso",
+  "libraryRemoveFailed": "{reason}. Il progetto non è stato eliminato.",
+  "libraryRemoveRetry": "Riprova",
+  "libraryDeleteLocalOnly": "Elimina solo su questo computer (mantieni la copia nella Raccolta)",
+  "libraryRemoveUnknownReason": "Impossibile rimuoverlo dalla Raccolta fascicoli del team",
   "deleteSuccess": "Eliminato",
   "deleteFailedRetry": "Eliminazione non riuscita. Riprova più tardi",
   "backToList": "Torna ai progetti",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Questo computer · Pronto da aprire",
   "catalogOtherDevice": "un altro computer",
   "catalogDeviceAvailable": "Disponibile · {device}",
-  "catalogDeviceUnavailable": "Apri computer · {device}",
+  "catalogDeviceUnavailable": "In attesa del computer · {device}",
   "catalogLoadingFiles": "Caricamento dei file. Puoi chiudere questo elenco o selezionare un altro progetto.",
   "catalogCancelled": "Attesa interrotta",
   "catalogDeviceUnavailableHelp": "Apri AI WorkDeck su {device}, quindi aggiorna per recuperare i file.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Qui",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Disponibile",
-  "catalogAvailabilityWaiting": "Apri computer"
+  "catalogAvailabilityWaiting": "In attesa del computer"
 }

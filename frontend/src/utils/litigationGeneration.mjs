@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { formatAskUserAnswer } from './askUserAnswer.mjs'
+import { visibleChatTimeline } from '../components/AgentMessage/chatTimeline.mjs'
 
 const ACTIVE = new Set(['starting', 'running', 'waiting', 'checking', 'stopping', 'paused'])
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -46,11 +47,46 @@ function timelineStepQuestion(bubble) {
   return text ? { text, options: [], descriptions: [], answered: false } : null
 }
 
+// B5-2132: the pipeline's numbering hint is Chinese (「报编号即可，可多选，或报「全部」」). The model translates
+// the question but often keeps the hint; outside a Chinese UI drop it to the end of its line.
+const PIPELINE_HINT = /[ \t]*[（(]?[ \t]*报编号即可[^\n]*/g
+
+// dev-board#2152: the delivery note opened with 'The render completed successfully and the user has confirmed
+// delivery as a summary. I'll deliver now.' Leading paragraphs that talk about the lawyer in the third person or
+// announce the delivery are dropped; the prompt asks for this too. Never drops the last paragraph.
+// Real DeepSeek run 48256927549 also opened with 'The figure is confirmed and delivered. Here is the final summary:'.
+const META_LEAD = /\bthe user\b|\bI(?:'ll| will) (?:now )?deliver\b|\bdeliver(?:ing)? now\b|\bconfirmed and delivered\b|\bhere is the (?:final )?summary\b|用户已|用[户戶]確認|我现在交付|现在交付|現在交付/i
+function dropMetaLead(reply) {
+  const paras = reply.split(/\n\s*\n/)
+  while (paras.length > 1 && META_LEAD.test(paras[0])) paras.shift()
+  return paras.join('\n\n')
+}
+
+// The model's text between tool calls is stored as one string. Chat renders each slice beside its tool
+// block; this panel shows plain text, so keep the slices apart (B5-2132: 'render the figureTwo items').
+// The reply is the text after the last tool block: the delivery note, not the narration before it.
+function answerText(bubble) {
+  const content = bubble.content || ''
+  const slices = [], reply = []
+  for (const entry of visibleChatTimeline(bubble)) {
+    if (entry.type === 'execution') reply.length = 0
+    if (entry.type !== 'text') continue
+    const slice = content.slice(entry.start, entry.end).trim()
+    if (slice) { slices.push(slice); reply.push(slice) }
+  }
+  return { content: slices.join('\n\n'), reply: dropMetaLead(reply.join('\n\n')) }
+}
+
+// QA N8 (dev-board#2053): an answer that declines the diagram. Options are written by the model in the
+// UI language, so this matches the stop wording rather than an option index. Narrow on purpose: an
+// unmatched stop still shows the honest failure card; a false match would hide a real failure.
+const STOP_CHOICE = /不出图|不画了|不用画|不要画|先不画|不生成|don'?t\s+(?:draw|make|create|generate)|do\s+not\s+(?:draw|make|create|generate)|no\s+(?:diagram|chart|figure)\b/i
+
 // Owns a dedicated native Agent stream, never a ChatInterface or its preferences.
 // Persist the submission ID before sending: a lost HTTP receipt is retried through
 // the existing inbox idempotency boundary, not by starting another conversation.
 export function createLitigationGeneration({ stream, api, storage, isCurrent, openFile, changed,
-  text, uuid = () => crypto.randomUUID(), now = () => Date.now() }) {
+  text, chineseUi = () => true, uuid = () => crypto.randomUUID(), now = () => Date.now() }) {
   stream.setConversationScope('litigation-visual')
   let task = null
   let disposed = false
@@ -63,14 +99,20 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
   const pending = (prompt, clientRequestId = uuid(), extra = {}) => ({ ...extra, clientRequestId,
     displayText: extra.displayText || prompt, prompt: `${prompt}\n\n${text('questionProtocol')}` })
   const requireCurrent = () => { if (!current()) throw new Error(text('contextChanged')) }
-  const transcript = () => stream.bubbles.value.map(bubble => ({ role: bubble.role,
-    content: bubble.role === 'USER' ? bubble.displayContent || ''
-      : [bubble.content, bubble.question?.text || checkpointQuestion(bubble)?.text,
-        ...(bubble.artifacts || []).filter(artifact => ['implementation_plan', 'plan'].includes(artifact.type))
-          .map(artifact => artifact.data?.content)].filter(Boolean).join('\n\n').trim()
-  })).filter(message => message.content)
+  const transcript = () => stream.bubbles.value.map(bubble => {
+    if (bubble.role === 'USER') return { role: bubble.role, content: bubble.displayContent || '' }
+    const answer = answerText(bubble)
+    const extra = [bubble.question?.text || checkpointQuestion(bubble)?.text,
+      ...(bubble.artifacts || []).filter(artifact => ['implementation_plan', 'plan'].includes(artifact.type))
+        .map(artifact => artifact.data?.content)]
+    return { role: bubble.role, content: [answer.content, ...extra].filter(Boolean).join('\n\n').trim(),
+      reply: [answer.reply, ...extra].filter(Boolean).join('\n\n').trim() }
+  }).filter(message => message.content)
   const view = () => task ? copy({ messages: transcript(), taskId: task.id, phase: task.phase, message: task.message || '',
     question: task.question || null, startedAt: task.startedAt, resultFileId: task.resultFileId || null }) : { phase: 'idle' }
+  // Output from this round, or (for answer rounds) from an earlier round of the same generation.
+  const hasOutput = () => !!(task.outputIds.length || stream.fileChanges.value.length
+    || (task.intent !== 'message' && task.deliveredIds?.length))
   const setPhase = (phase, message = '') => { task.phase = phase; task.message = message; persist() }
 
   stream.onClientAction(action => {
@@ -137,7 +179,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (last()?.question && !last().question.answered) {
           stream.agentAwaitingInput.value = true
           setPhase('running')
-        } else if (task.outputIds.length || stream.fileChanges.value.length) {
+        } else if (hasOutput()) {
           stream.agentRunStatus.value = 'FINISHED'
           setPhase('running')
         } else setPhase('paused', text('paused'))
@@ -169,7 +211,11 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (!current() || task !== captured) return
         // A pre-existing gallery entry, or another concurrent task's new diagram,
         // must not turn a failed generation into success. Correlate actual file IDs.
-        const ids = new Set([...task.outputIds, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
+        // A diagram an earlier answer round of this generation delivered still counts: the model may
+        // deliver and then ask (QA 0.94.1 N19: round 9 wrote the files and asked, round 10 only replied).
+        // A free-form follow-up (intent 'message') must not re-certify an old diagram.
+        const earlier = task.intent === 'message' ? [] : task.deliveredIds || []
+        const ids = new Set([...task.outputIds, ...earlier, ...stream.fileChanges.value.map(f => String(f.fileId || ''))])
         const changedNames = stream.fileChanges.value.map(f => f.fileName).filter(Boolean)
         const diagram = diagrams.find(d => [d.drawioFileId, d.svgFileId, d.pngFileId].some(id => id && ids.has(String(id)))
           || (!task.baselineFolders?.includes(String(d.folderId)) && changedNames.some(name => name === d.name || name.startsWith(d.name + '.'))))
@@ -177,6 +223,11 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
           if (task.intent === 'message' && last()?.content?.trim()) {
             task.question = null
             setPhase('completed')
+            return
+          }
+          if (task.declined) {
+            task.question = null
+            setPhase('cancelled')
             return
           }
           setPhase('failed', text('noDiagram'))
@@ -232,11 +283,24 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         if (task.questionRecovered !== round) {
           task.questionRecovered = round
           try { await recover(); requireCurrent() } catch { if (!current()) return view() }
+          // The server already has the answer (last message is the user's, or the run is going): the
+          // awaiting signal was the previous round's. "Failed" is terminal and would hide the result
+          // this round still delivers (patrol 1203-1630, 1205-1350).
+          if (stream.isStreaming.value || stream.agentRunStatus.value === 'RUNNING' || last()?.role === 'USER') {
+            setPhase('running')
+            return view()
+          }
           q = last()?.question
         }
         if (!q || q.answered) q = proseQuestion(last())
       }
-      if (q && !q.answered && LEAKED_GUIDANCE.test(q.text)) q = timelineStepQuestion(last())
+      if (q && !q.answered && LEAKED_GUIDANCE.test(q.text)) {
+        // The step list is printed by the pipeline in Chinese. In other UI languages keep the model's
+        // translated question and drop only the leaked lines (QA N8); fall back to the list if nothing is left.
+        const kept = chineseUi() ? '' : q.text.split('\n').filter(line => !LEAKED_GUIDANCE.test(line)).join('\n').trim()
+        q = kept ? { ...q, text: kept } : timelineStepQuestion(last())
+      }
+      if (q && !q.answered && !chineseUi()) q = { ...q, text: q.text.replace(PIPELINE_HINT, '').trim() }
       if (!q || q.answered) setPhase('failed', text('missingQuestion'))
       else {
         task.question = { ...copy(q), text: q.text,
@@ -245,7 +309,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
       }
     } else if (status === 'FINISHED' && !stream.isStreaming.value) await checkResult()
     else if (!status && !stream.isStreaming.value) {
-      if (task.outputIds.length || stream.fileChanges.value.length) await checkResult()
+      if (hasOutput()) await checkResult()
       else setPhase(task.accepted ? 'paused' : 'failed', text(task.accepted ? 'paused' : 'failed'))
     } else if (status === 'RUNNING' || stream.isStreaming.value) {
       setPhase('running', stream.linkStatus.value.state === 'reconnecting' ? text('reconnect') : '')
@@ -363,6 +427,7 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         const message = String(params.message || '').trim().slice(0, 4000)
         if (!message) throw new Error(text('emptyAnswer'))
         task.pending = pending(message)
+        task.declined = false
         task.intent = 'message'
         task.accepted = false
         task.question = null
@@ -379,12 +444,15 @@ export function createLitigationGeneration({ stream, api, storage, isCurrent, op
         task.pending = pending(formatted.prompt, uuid(), { displayText: formatted.displayText })
         task.accepted = false
         task.question = null
+        task.declined = STOP_CHOICE.test([...selected, other].join(' '))
       } else if (operation === 'continue') {
         if (!['failed', 'paused'].includes(task.phase)) return view()
         if (task.phase === 'failed') return generate(task.input)
         if (task.accepted) { task.pending = pending(text('continuePrompt'), uuid(), { displayText: text('continueDisplay') }); task.accepted = false }
         if (!task.pending) return generate(task.input)
       } else throw new Error('Unknown litigation operation')
+      task.deliveredIds = [...new Set([...(task.deliveredIds || []), ...task.outputIds,
+        ...stream.fileChanges.value.map(f => String(f.fileId || '')).filter(Boolean)])]
       task.outputIds = []
       task.opened = false
       task.round = (task.round || 1) + 1

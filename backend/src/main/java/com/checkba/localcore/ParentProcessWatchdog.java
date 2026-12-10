@@ -31,13 +31,19 @@ public class ParentProcessWatchdog {
     @EventListener(ApplicationReadyEvent.class)
     public void onStartup() {
         watch(System.getenv(ENV), () -> {
-            log.warn("desktop shell process exited, shutting down backend");
+            log.warn("desktop shell process {} is gone, shutting down backend", System.getenv(ENV));
             int code = SpringApplication.exit(context, () -> 0);
             System.exit(code);
         });
     }
 
-    /** @return 是否已开始监视；pid 非法或该进程已不存在时什么都不做。 */
+    /**
+     * @return 是否已接管（开始监视，或壳已不在而立即触发）；未设或非法 pid 时什么都不做。
+     *
+     * <p>壳在后端启动途中就退出了（到 ready 时 pid 已不存在），这正是孤儿后端的来路：以前这里
+     * 直接放弃监视，孤儿一直占着 local.mv.db 和端口；新壳若在同一端口上找到它会当外部后端复用，
+     * DesktopDatabaseLockGuard 不会运行，退出时也没人停它（dev-board#2112）。现在立即退出。
+     */
     static boolean watch(String rawPid, Runnable onExit) {
         if (rawPid == null || rawPid.isBlank()) return false;
         long pid;
@@ -46,8 +52,12 @@ public class ParentProcessWatchdog {
         } catch (NumberFormatException e) {
             return false;
         }
+        if (pid <= 0) return false;
         Optional<ProcessHandle> parent = ProcessHandle.of(pid);
-        if (parent.isEmpty() || !parent.get().isAlive()) return false;
+        if (parent.isEmpty() || !parent.get().isAlive()) {
+            onExit.run();
+            return true;
+        }
         parent.get().onExit().thenRun(onExit);
         return true;
     }

@@ -22,9 +22,16 @@ const NAME_KEYS = ['displayName', 'nickname', 'name']
 export const REDLINE_AUTHOR_KEY = 'awd_redline_author'
 export const MAX_REDLINE_AUTHOR_CHARS = 24
 
-// 桌面免登时后端给的占位展示名（LocalIdentityService.LOCAL_DISPLAY_NAME 及其英文输出）。
-// 它不是人名：落进交给对方的修订里就是「Local user」（D8）。
-export const PLACEHOLDER_AUTHOR_NAMES = Object.freeze(['本机用户', 'Local user'])
+// 桌面免登时后端给的占位展示名（LocalIdentityService.LOCAL_DISPLAY_NAMES，按界面语言输出）。
+// 它不是人名：落进交给对方的修订里就是「Local user」（D8）。后端按界面语言输出，所以每种语言的
+// 写法都要认（dev-board#2054）；tests/identity/personal-name.test.mjs 逐条对照 Java 那张表。
+export const PLACEHOLDER_AUTHOR_NAMES = Object.freeze([
+  '本机用户', '本機用戶', 'Local user', 'ローカルユーザー', '로컬 사용자', 'ผู้ใช้ในเครื่อง',
+  'Pengguna tempatan', 'Pengguna lokal', 'Người dùng cục bộ', 'Utilisateur local',
+  'Lokaler Benutzer', 'Usuario local', 'Usuário local', 'Utente locale',
+  'Локальный пользователь', 'Τοπικός χρήστης', 'Yerel kullanıcı', 'Lokale gebruiker',
+  'स्थानीय उपयोगकर्ता', 'مستخدم محلي',
+])
 
 /** 这个署名是不是免登占位名（不是用户自己的名字）。 */
 export function isPlaceholderAuthor(name) {
@@ -51,6 +58,17 @@ export function isContactIdentifier(name) {
   if (/^[^\s@]+@[^\s@]+$/.test(v)) return true
   const compact = v.replace(/[\s\-()+]/g, '')
   return /^[\d*]{7,}$/.test(compact) && (compact.match(/\d/g) || []).length >= 4
+}
+
+/**
+ * 能当「这个人的名字」显示的展示名：空、邮箱/手机号（含打码）、任何语言的免登占位名都回空串，
+ * 调用方统一显示 $t('account.defaultUserName')。顶栏、设置、个人资料、账户卡共用这一条，
+ * 同一个账户在各处显示同一个名字（dev-board#2054）。
+ */
+export function personalName(name) {
+  const v = String(name == null ? '' : name).trim()
+  if (!v || isContactIdentifier(v) || isPlaceholderAuthor(v)) return ''
+  return v
 }
 
 /** 按来源顺序取第一个非空展示名（跳过邮箱/手机号）；都没有回空串。 */
@@ -85,7 +103,8 @@ export function createAuthorNameResolver(deps) {
   let inflight = null
   let tried = false
   const current = () => {
-    const override = String(readOverride() || '').trim()
+    // 旧版本可能已经存过邮箱/手机号当署名：读出口同样过滤（dev-board#2054）
+    const override = personalName(readOverride())
     if (override) return override
     const fresh = pickAuthorName(remote)
     if (fresh && !isPlaceholderAuthor(fresh)) return fresh

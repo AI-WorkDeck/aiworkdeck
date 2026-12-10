@@ -4,7 +4,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 const source = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
-const locators = source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
+// releaseUno lives outside this slice; the fakes here own no engine objects (dev-board#2166).
+const locators = 'function releaseUno() {}\n' + source.slice(source.indexOf('function paraKeyOf('), source.indexOf('// 把视图光标摆到'))
 const compareRanges = new Function(source.slice(source.indexOf('function rangeStartsEqual('), source.indexOf('// ---- 批注↔修订')) + ';return rangeStartsEqual')()
 const listing = source.slice(source.indexOf('  list_revisions(p) {'), source.indexOf('  goto_revision(p) {'))
 

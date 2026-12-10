@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "सेवा प्रारंभ हो गई (कार्यक्षमता अभी सत्यापित नहीं)",
   "errorServiceUnavailable": "घटक सेवा प्रारंभ नहीं हो सकी। इंस्टॉलेशन जांचें और पुनः प्रयास करें।",
   "stateDownloadingRuntime": "रनटाइम डाउनलोड हो रहा है {percent}%",
+  "downloadSource": "स्रोत {source} · {rate}",
   "stateDownloadingModel": "मॉडल डाउनलोड हो रहा है {percent}%",
   "stateStartingService": "घटक प्रारंभ किया जा रहा है…",
   "stateVerifyingRuntime": "डाउनलोड सत्यापित किया जा रहा है…",

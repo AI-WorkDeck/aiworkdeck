@@ -205,3 +205,7 @@ test('server 429 rate limit: waits the retry hint and finishes the file instead 
   assert.deepEqual(waits, [1000], 'waits at least one second')
   assert.deepEqual(calls.find(c => c[0] === 'clipboard').slice(1, 2), ['【s1.pdf】\nT1\n\n【s2.pdf】\nT2'])
 })
+
+test('#1941: a not-included result is worded with the shared "not included in this edition" string', () => {
+  assert.match(source, /f\.reason === 'notIncluded' \? this\.\$t\('components\.notIncludedState'\)/)
+})

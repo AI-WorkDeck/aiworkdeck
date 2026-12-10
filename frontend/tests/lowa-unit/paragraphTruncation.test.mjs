@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 function workerMethods(paragraph) {
-  const realm = vm.createContext({
+  const realm = vm.createContext({ releaseUno() {},
     xModel: { createSearchDescriptor: () => ({ setSearchString() {}, setPropertyValue() {} }),
       findFirst: () => ({ getString: () => '旧' }), findNext: () => null, setPropertyValue() {} },
     anchorBookmark: () => 'anchor', contextAround: () => ({ before: '', after: '' }),

@@ -16,6 +16,7 @@ import * as SsrRuntime from 'vue/server-renderer'
 import { renderToString } from 'vue/server-renderer'
 import { setGlobalOverlay, globalOverlayActive } from '../../src/utils/overlayState.js'
 import { ICONS } from '../../src/config/icons.js'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 const ACCOUNT_CHANGED_EVENT = 'awd:account-changed'
 const SFC = fs.readFileSync(new URL('../../src/components/account/AccountEntry.vue', import.meta.url), 'utf8')
@@ -51,7 +52,7 @@ function buildComponent() {
     .replace(/export\s+default/, 'return')
   // eslint-disable-next-line no-new-func
   // AvatarInitial 只在模板里用（首字母/中性图标，tests/identity/avatar-initial.test.mjs 单测），这里给个空组件
-  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', 'AvatarInitial', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false, { render: () => null })
+  const options = new Function('ICONS', 'ACCOUNT_CHANGED_EVENT', 'setGlobalOverlay', 'isAccountSessionExpired', 'AvatarInitial', 'personalName', script)(ICONS, ACCOUNT_CHANGED_EVENT, setGlobalOverlay, () => false, { render: () => null }, personalName)
   return { ...options, ssrRender }
 }
 
@@ -275,4 +276,27 @@ test('confirmed expiry hides a cached avatar, survives stale props, and resets o
   uni.$emit(ACCOUNT_CHANGED_EVENT, { connected: true })
   assert.equal(vm.signedIn, true)
   assert.equal(vm.authExpired, false)
+})
+
+// QA N17 (S2a shell-first launch): until the host has read the account status once, the top bar showed 「登录」
+// to a signed-in user for ~5 s. pending renders one inert placeholder: no sign-in button, no avatar, no settings.
+test('pending: neither 「登录」 nor an avatar, one inert placeholder', async () => {
+  installBus()
+  for (const loggedIn of [false, true]) {
+    const html = await renderHtml({ loggedIn, pending: true }, null)
+    assert.doesNotMatch(html, /welcome\.signIn/, 'no sign-in label while pending')
+    assert.doesNotMatch(html, /header-login-btn|signed-out-settings|signed-out-messages/)
+    assert.match(html, /avatar-btn is-pending/)
+    assert.match(html, /aria-busy="true"/)
+  }
+  const after = await renderHtml({ loggedIn: false, pending: false }, null)
+  assert.match(after, /header-login-btn/, 'once known and signed out: the sign-in button as before')
+})
+
+test('host: pending until the first account-status read, and a failed read ends it too', () => {
+  const host = read('pages/project-overview/project-overview.vue')
+  assert.match(host, /:pending="accountEntryPending"/)
+  assert.match(host, /accountEntryPending\(\) \{\s*return isDesktopHost\(\) && !this\.accountStateKnown/)
+  const load = host.slice(host.indexOf('async loadLicenseMode()'), host.indexOf('async loadLicenseMode()') + 2400)
+  assert.equal((load.match(/this\.accountStateKnown = true/g) || []).length, 2, 'set on success and on a failed read')
 })

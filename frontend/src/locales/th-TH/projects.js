@@ -73,6 +73,13 @@ export default {
   "renameFailed": "การเปลี่ยนชื่อล้มเหลว",
   "deleteConfirmTitle": "ยืนยันการลบ",
   "deleteConfirmContent": "คุณแน่ใจหรือไม่ว่าต้องการลบโปรเจกต์นี้? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
+  "deleteAlsoFromLibrary": "นำออกจากคลังคดีของทีมด้วย: ลูกค้าและเพื่อนร่วมงานจะเข้าถึงไม่ได้อีก",
+  "deleteAlsoFromLibraryClients": "นำออกจากคลังคดีของทีมด้วย: ลูกค้าที่ได้รับเชิญจะเข้าถึงไม่ได้อีก",
+  "deleteAlsoFromLibraryColleagues": "นำออกจากคลังคดีของทีมด้วย: เพื่อนร่วมงาน ({count}) และลูกค้าจะเข้าถึงไม่ได้อีก",
+  "libraryRemoveFailed": "{reason} ยังไม่ได้ลบโปรเจกต์",
+  "libraryRemoveRetry": "ลองอีกครั้ง",
+  "libraryDeleteLocalOnly": "ลบเฉพาะในคอมพิวเตอร์เครื่องนี้ (เก็บสำเนาในคลังคดีของทีมไว้)",
+  "libraryRemoveUnknownReason": "นำออกจากคลังคดีของทีมไม่สำเร็จ",
   "deleteSuccess": "ลบแล้ว",
   "deleteFailedRetry": "การลบล้มเหลว กรุณาลองใหม่ภายหลัง",
   "backToList": "กลับไปที่โปรเจกต์",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "คอมพิวเตอร์เครื่องนี้ · พร้อมเปิด",
   "catalogOtherDevice": "คอมพิวเตอร์เครื่องอื่น",
   "catalogDeviceAvailable": "พร้อมใช้งาน · {device}",
-  "catalogDeviceUnavailable": "เปิดคอมพิวเตอร์ · {device}",
+  "catalogDeviceUnavailable": "รอคอมพิวเตอร์ · {device}",
   "catalogLoadingFiles": "กำลังโหลดไฟล์ คุณสามารถปิดรายการนี้หรือเลือกโครงการอื่นได้",
   "catalogCancelled": "หยุดรอแล้ว",
   "catalogDeviceUnavailableHelp": "เปิด AI WorkDeck บน {device} จากนั้นรีเฟรชเพื่อดึงไฟล์",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "ที่นี่",
   "catalogAvailabilityCloud": "คลาวด์",
   "catalogAvailabilityRemote": "พร้อมใช้งาน",
-  "catalogAvailabilityWaiting": "เปิดคอมพิวเตอร์"
+  "catalogAvailabilityWaiting": "รอคอมพิวเตอร์"
 }

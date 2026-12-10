@@ -236,6 +236,30 @@ class AgentOrchestratorBlankToolOutputTest {
     }
 
     @Test
+    @DisplayName("原生调用名是回复标签（artifact）：不显示成失败步骤，回喂模型一句「写进回复」的纠正（dev-board#2110）")
+    void nativeCallNamedAfterReplyTagIsCorrectedNotShownAsFailedStep() {
+        ScriptModel model = run("conv-tag-call",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("a1").name("artifact")
+                        .arguments("{\"type\": \"implementation_plan\", \"name\": \"计划\"}").build())),
+                AiMessage.from("<final>已按要求写好计划。</final>"));
+
+        assertEquals(2, model.calls.get(), "纠正后模型要再来一轮");
+        verify(toolRegistry, org.mockito.Mockito.never()).execute(any(), any(), any());
+        ToolExecutionResultMessage toolResult = model.lastMessages.stream()
+                .filter(ToolExecutionResultMessage.class::isInstance)
+                .map(ToolExecutionResultMessage.class::cast)
+                .findFirst().orElse(null);
+        assertNotNull(toolResult, "原生 tool_call 必须有配对结果");
+        assertTrue(toolResult.text().contains("<artifact"), "要告诉模型把标签写进回复正文：" + toolResult.text());
+        assertTrue(sseData.stream().noneMatch(d -> d != null && (d.contains("FAILURE") || d.contains("<tool_code>artifact"))),
+                "不许给用户一个失败的「artifact」步骤（计划标题因此变红）：" + sseData);
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getAllValues().stream().noneMatch(c -> c.contains("<tool_code>artifact")),
+                "历史回放同样不许出现这一步");
+    }
+
+    @Test
     @DisplayName("onComplete 异常：执行日志与错误摘要必须落库，历史里看得见「执行中断」")
     void onCompleteFailurePersistsExecutionLog() {
         when(toolRegistry.execute(any(), any(), any()))

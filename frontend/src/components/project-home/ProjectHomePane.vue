@@ -44,6 +44,8 @@
           :background-runs="backgroundRuns"
           :loading="activityLoading"
           :unavailable="activityUnavailable"
+          :conversations="conversations"
+          @open-conversation="$emit('open-conversation', $event)"
         />
       </view>
 

@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Gaya Guizang",
   "litModeLineArt": "Seni Garisan",
   "litUnavailableFallback": "Penjanaan rajah tidak tersedia",
+  "litInternalWorkingFile": "nota kerja",
+  "litInternalCheck": "semakan automatik",
   "litStartFailedFallback": "Gagal dimulakan",
   "litHandEditedConfirmTitle": "Sahkan penggantian rajah semasa",
   "litHandEditedConfirmBody": "Beralih ke {mode} akan melukis semula rajah daripada peta semantik, menulis ganti perubahan yang anda buat dalam draw.io. Teruskan?",

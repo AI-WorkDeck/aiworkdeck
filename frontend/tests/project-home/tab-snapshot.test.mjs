@@ -294,3 +294,14 @@ test('resolveLocalizedTabName：覆盖所有内置标签类型与插件标签，
   )
   assert.equal(resolveLocalizedTabName(doc(1), tr), null, '用户文档标签保持文件名')
 })
+
+test('restore：文件标签补回当前项目 id（快照不存；压缩包预览按 file.projectId 拼 URL，patrol 1204-1300）', () => {
+  const snap = serialize([doc(27, '巡检证据.zip'), web], [], 27, null)
+  assert.equal(snap.left[0].projectId, undefined)
+  const r = restore(snap, { projectId: 1 })
+  assert.equal(r.leftFiles[0].projectId, 1)
+  assert.equal(r.leftFiles[1].projectId, undefined, '只补文件标签')
+  const kept = restore(snap, { projectId: 1, fileExists: () => true, resolveFile: (id) => ({ id, name: 'z.zip', projectId: 9 }) })
+  assert.equal(kept.leftFiles[0].projectId, 1, '快照按项目分键存，当前项目即文件所属项目')
+  assert.equal(restore(snap, {}).leftFiles[0].projectId, undefined)
+})

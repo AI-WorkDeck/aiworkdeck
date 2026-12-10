@@ -171,16 +171,16 @@
         </view>
       </view>
 
-      <!-- 7. 页脚 -->
+      <!-- 7. 页脚。按钮可聚焦（tabindex + Enter/Space），删除确认关闭后焦点才能回到「删除」（dev-board#2154） -->
       <view class="td-footer">
-        <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete">{{ $t('calendar.delete') }}</view>
+        <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete" tabindex="0" role="button" @keydown.enter.prevent="handleDelete" @keydown.space.prevent="handleDelete">{{ $t('calendar.delete') }}</view>
         <!-- 关联文件全被删了（芯片显示「文件已删除」）就不给一个点了没反应的「打开文件」（巡检 1205-0630） -->
-        <view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
-        <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject">{{ $t('calendar.openProject') }}</view>
+        <view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)" tabindex="0" role="button" @keydown.enter.prevent="openFile(firstOpenableFileId)" @keydown.space.prevent="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
+        <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject" tabindex="0" role="button" @keydown.enter.prevent="openProject" @keydown.space.prevent="openProject">{{ $t('calendar.openProject') }}</view>
         <view class="td-spacer"></view>
         <text class="td-hint">{{ $t('calendar.saveShortcutHint') }}</text>
-        <view class="td-btn td-btn-secondary" @tap="close">{{ $t('calendar.cancel') }}</view>
-        <view class="td-btn td-btn-primary" :class="{ 'is-disabled': busy }" @tap="submit">{{ busy ? $t('calendar.saving') : $t('calendar.save') }}</view>
+        <view class="td-btn td-btn-secondary" @tap="close" tabindex="0" role="button" @keydown.enter.prevent="close" @keydown.space.prevent="close">{{ $t('calendar.cancel') }}</view>
+        <view class="td-btn td-btn-primary" :class="{ 'is-disabled': busy }" @tap="submit" tabindex="0" role="button" @keydown.enter.prevent="submit" @keydown.space.prevent="submit">{{ busy ? $t('calendar.saving') : $t('calendar.save') }}</view>
       </view>
     </view>
 
@@ -625,6 +625,7 @@ export default {
       const task = this.task
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
+        danger: true,
         content: this.$t('calendar.deleteConfirmContent', { title: task.title || '' }),
         cancelText: this.$t('calendar.cancel'),
         confirmText: this.$t('calendar.delete'),

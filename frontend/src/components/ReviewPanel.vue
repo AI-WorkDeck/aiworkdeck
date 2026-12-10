@@ -900,7 +900,7 @@ export default {
 .rp-tag.link { background: var(--awd-accent-wash); color: var(--awd-accent-text); }
 .rp-tag.done { background: var(--awd-surface-2); color: var(--awd-text-2); }
 .rp-date { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); margin-left: auto; }
-.rp-text { display: block; font-size: var(--awd-font-size-body); color: var(--awd-text); line-height: 1.5; word-break: break-all; }
+.rp-text { display: block; font-size: var(--awd-font-size-body); color: var(--awd-text); line-height: 1.5; word-break: normal; overflow-wrap: anywhere; }
 .rp-text.del { text-decoration: line-through; color: var(--awd-danger-text); }
 .rp-text.ins { text-decoration: underline; color: var(--awd-accent-text); }
 .rp-text.mov { color: var(--awd-accent-text); text-decoration-style: double; }
@@ -934,7 +934,7 @@ export default {
 .rp-three { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 2px; }
 .rp-three-col { padding: 5px 7px; border-radius: var(--awd-radius-md); background: var(--awd-surface-2); }
 .rp-three-h { display: block; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); margin-bottom: 2px; }
-.rp-three-t { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); line-height: 1.45; word-break: break-all; }
+.rp-three-t { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); line-height: 1.45; word-break: normal; overflow-wrap: anywhere; }
 /* 溯源列表：一行一段，上面是段落首 40 字，下面是它的出处。 */
 .rp-prov { cursor: pointer; }
 .rp-prov-sum { padding: 8px 10px; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); }

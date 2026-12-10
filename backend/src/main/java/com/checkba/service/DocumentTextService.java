@@ -85,6 +85,37 @@ public class DocumentTextService {
      * <p>按 (fileId 或路径, 物理文件 mtime, 长度) 命中小容量 LRU；mtime/长度取不到
      *（某些 Resource 实现不支持）时一律当缓存未命中处理，宁可重抽一次也不给出陈旧正文。
      */
+    /** 未接受修订的 w:ins / w:del 起始标签（不含 w:delText、w:insideH 之类同前缀元素）。 */
+    private static final java.util.regex.Pattern PENDING_REVISION = java.util.regex.Pattern.compile("<w:(?:ins|del)[\\s>/]");
+
+    /**
+     * docx 正文里还没接受或拒绝的修订数（巡检 1203-0250）。{@link #extractText} 读的是「全部接受」后的文字，
+     * 按标准审查时结论可能建立在未接受的修订上，调用方据此提示用户。读不到或不是 docx 时返回 0，不影响主流程。
+     */
+    public int pendingTrackedChanges(ProjectFile file) {
+        try {
+            Resource resource = storageServiceFactory.getStorageService().load(resolvePath(file));
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(resource.getInputStream())) {
+                for (java.util.zip.ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                    if ("word/document.xml".equals(entry.getName())) {
+                        return countPendingRevisions(new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 计数只是提示，读不到不挡审查
+        }
+        return 0;
+    }
+
+    static int countPendingRevisions(String documentXml) {
+        if (documentXml == null || documentXml.isEmpty()) return 0;
+        java.util.regex.Matcher m = PENDING_REVISION.matcher(documentXml);
+        int n = 0;
+        while (m.find()) n++;
+        return n;
+    }
+
     public String extractText(ProjectFile file) throws IOException, TikaException {
         if (SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath()))
             throw new IOException(SensitiveRecoveryKit.aiReadNotice());

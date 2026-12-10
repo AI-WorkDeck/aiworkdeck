@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Kaydediliyor…",
   "nicknameSaveFailed": "Kaydetme başarısız: {message}",
   "nicknameTooLong": "İsim en fazla 24 karakter olabilir",
+  "nicknameNotAName": "E-posta adresi veya telefon numarası değil, bir ad girin",
   "nicknameEditAction": "Değiştir",
   "nicknameAccountHint": "Kaydettiğinizde AI WorkDeck hesabınızın adı web sitesi dahil her yerde değişir.",
   "redlineAuthorLabel": "Değişiklik ve açıklamalardaki ad",

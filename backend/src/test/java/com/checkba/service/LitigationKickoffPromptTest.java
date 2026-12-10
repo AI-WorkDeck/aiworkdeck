@@ -80,4 +80,30 @@ class LitigationKickoffPromptTest {
         assertTrue(tail.contains("litigation_timeline_render"), "末位要给出 render 这个完成判据");
         assertTrue(tail.contains("停下等我回复"), "勾选清单那一停同样是合法结束方式");
     }
+
+    /** dev-board#2115（QA N19）：图表对话显示模型的每句叙述，两条路都要求说平常话，且不占末位。 */
+    @Test
+    void bothRoutesAskForPlainWordsBeforeTheCompletionCriterion() {
+        for (String hint : new String[]{"事实经过时间轴", "股权控制结构树"}) {
+            String p = SVC.buildKickoffPrompt("本项目全部材料", hint).trim();
+            assertTrue(p.contains(LitigationVisualPanelService.PLAIN_WORDS.trim()), hint);
+            assertTrue(p.contains("verdicts.json") && p.contains("check_") && p.contains("文件夹 ID"), hint);
+            // B5-2132：交付说明对律师说话，不讲管线要求和字数限制
+            assertTrue(p.contains("不说「用户」") && p.contains("字数限制"), hint);
+            // dev-board#2152：交付说明开头不写「渲染成功、用户已确认、我现在交付」
+            assertTrue(p.contains("第一句就讲这张图") && p.contains("我现在交付"), hint);
+            assertFalse(lastParagraph(p).contains("律师听得懂"), "the completion criterion keeps the last place: " + hint);
+        }
+    }
+
+    /** dev-board#2152（真 DeepSeek）：英文界面的语言行在中文示例句之后、完成判据之前；中文界面没有语言行。 */
+    @Test
+    void englishLanguageLineFollowsThePlainWordsExamples() {
+        for (String hint : new String[]{"事实经过时间轴", "股权控制结构树"}) {
+            String en = com.checkba.service.AppLanguageScope.call("en-US", () -> SVC.buildKickoffPrompt("本项目全部材料", hint));
+            int plain = en.indexOf(LitigationVisualPanelService.PLAIN_WORDS.trim()), lang = en.indexOf("I use the app in English");
+            assertTrue(plain >= 0 && lang > plain, hint);
+            assertTrue(en.contains("not the language") && en.indexOf("本轮只有两种正确的结束方式") > lang, hint);
+        }
+    }
 }

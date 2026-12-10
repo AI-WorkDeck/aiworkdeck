@@ -51,7 +51,9 @@ public final class LocalCoreBootstrap implements ApplicationListener<Application
     private static final Set<String> URL_OPTIONS = Set.of("MODE", "DATABASE_TO_LOWER", "DEFAULT_NULL_ORDERING",
             "NON_KEYWORDS", "AUTO_SERVER", "AUTO_SERVER_PORT", "IFEXISTS", "DB_CLOSE_ON_EXIT", "LOCK_TIMEOUT",
             // S22：桌面库关掉 H2 结果复用（application-desktop.yml）
-            "OPTIMIZE_REUSE_RESULTS");
+            "OPTIMIZE_REUSE_RESULTS",
+            // S2b：崩溃丢失窗口 500 → 100 ms（readiness/specs/S2b-write-delay）
+            "WRITE_DELAY");
 
     public interface Callbacks {
         /** Pending durable writes must be recovered even when the experiment is disabled. */

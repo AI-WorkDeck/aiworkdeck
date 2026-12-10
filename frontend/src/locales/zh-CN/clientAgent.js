@@ -123,6 +123,7 @@ export default {
     askLawyer: '请律师处理',
     askedLawyer: '已转给律师',
     lawyerLabel: '律师 · {name}',
+    lawyerOnly: '律师',
     aiLabel: '{name}（AI）',
     you: '你',
     failed: '这个问题没有答完，请重新提问',

@@ -163,7 +163,7 @@ public class ContractReviewService {
                 runs.saveAndFlush(row);
             });
             if (actionable != null) throw actionable;
-            return runView(row, isStale(row, file));
+            return runView(row, isStale(row, file), file);
         } finally { inFlight.remove(key); }
     }
 
@@ -171,7 +171,7 @@ public class ContractReviewService {
         access(userId, projectId, false);
         ProjectFile file = document(userId, projectId, docFileId);
         return runs.findFirstByProjectIdAndDocFileIdOrderByIdDesc(projectId, docFileId)
-                .map(row -> runView(row, isStale(row, file))).orElse(null);
+                .map(row -> runView(row, isStale(row, file), file)).orElse(null);
     }
 
     private boolean isStale(ContractReviewRun row, ProjectFile file) {
@@ -223,10 +223,11 @@ public class ContractReviewService {
                 row.getConfirmedAt(), row.getUpdatedAt());
     }
 
-    private RunView runView(ContractReviewRun row, boolean stale) {
+    // pendingTrackedChanges 读当前文件：结果未过期（stale=false）时就是审查时那份文字的修订数（巡检 1203-0250）
+    private RunView runView(ContractReviewRun row, boolean stale, ProjectFile file) {
         return new RunView(row.getId(), row.getDocFileId(), fromJson(row.getStandardJson(), new TypeReference<StandardView>() {}),
                 row.getStatus(), fromJson(row.getResultsJson(), new TypeReference<List<Result>>() {}), row.getDocumentHash(),
-                stale, row.getStartedAt(), row.getFinishedAt(), row.getError());
+                stale, row.getStartedAt(), row.getFinishedAt(), row.getError(), texts.pendingTrackedChanges(file));
     }
     private String json(Object value) {
         try { return mapper.writeValueAsString(value); }

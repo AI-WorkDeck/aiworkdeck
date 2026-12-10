@@ -3,6 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { joinManagedBlock, memoryReasonText, splitManagedBlock } from '../../src/composables/memoryBrowserState.mjs'
 
 const source = readFileSync(
   new URL('../../src/components/MemoryBrowser.vue', import.meta.url), 'utf8')
@@ -16,15 +17,17 @@ function deferred() {
 function loadOptions(api, uni, setGlobalOverlay) {
   const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*'@\/services\/api\.js'\s*/, '')
-    .replace(/import\s*\{\s*markdownFileLinks\s*\}\s*from\s*'@\/composables\/memoryBrowserState\.mjs'\s*/, '')
+    .replace(/import\s*\{[^}]*\}\s*from\s*'@\/composables\/memoryBrowserState\.mjs'\s*/, '')
     .replace(/import\s*\{\s*setGlobalOverlay\s*\}\s*from\s*'@\/utils\/overlayState\.js'\s*/, '')
     .replace(/export\s+default/, 'return')
   return new Function(
     'deleteMemoryFile', 'downloadMemoryFile', 'getMemoryFile', 'getMemoryFiles',
-    'getMemorySpaces', 'saveMemoryFile', 'markdownFileLinks', 'setGlobalOverlay', 'uni', script,
+    'getMemorySpaces', 'saveMemoryFile', 'markdownFileLinks', 'joinManagedBlock', 'memoryReasonText', 'splitManagedBlock',
+    'setGlobalOverlay', 'uni', script,
   )(
     api.deleteMemoryFile, api.downloadMemoryFile, api.getMemoryFile, api.getMemoryFiles,
-    api.getMemorySpaces, api.saveMemoryFile, () => [], setGlobalOverlay, uni,
+    api.getMemorySpaces, api.saveMemoryFile, () => [], joinManagedBlock, memoryReasonText, splitManagedBlock,
+    setGlobalOverlay, uni,
   )
 }
 
@@ -328,4 +331,33 @@ test('the template gates the mask, header, and close button on !inline so the se
   assert.match(template, /:class="inline \? 'memory-inline' : 'memory-mask'"/)
   assert.match(template, /:class="inline \? 'memory-panel-inline' : 'memory-dialog'"/)
   assert.match(template, /<view v-if="!inline" class="memory-header">/)
+})
+
+// patrol 1201-2255: remember.md shows no internal markers, and saving puts the topic block back.
+test('remember.md opens without the managed markers and saves with them restored', async () => {
+  const stored = '# Personal Memory\n<!-- memory-topics:start -->\n- [Prefs](prefs.md)\n<!-- memory-topics:end -->\n'
+  const saved = []
+  const api = {
+    getMemoryFiles: async () => [{ path: 'remember.md' }, { path: 'prefs.md' }],
+    getMemoryFile: async () => ({ path: 'remember.md', content: stored, revision: 1, writable: true }),
+    saveMemoryFile: async (req) => { saved.push(req); return { path: 'remember.md', content: req.content, revision: 2, writable: true } },
+  }
+  const vm = makeVm(api)
+  vm.activeSpace = space('personal')
+  await vm.openFile('remember.md')
+  assert.equal(vm.draft, '# Personal Memory\n')
+  assert.equal(vm.hasUnsavedChanges, false)
+  vm.draft = '# Personal Memory\nPrefers short answers.\n'
+  await vm.saveCurrent()
+  assert.equal(saved.length, 1)
+  assert.equal(saved[0].content, '# Personal Memory\n<!-- memory-topics:start -->\n- [Prefs](prefs.md)\n<!-- memory-topics:end -->\nPrefers short answers.\n')
+  assert.equal(vm.draft, '# Personal Memory\nPrefers short answers.\n')
+  assert.equal(vm.hasUnsavedChanges, false)
+})
+
+test('unavailable team and firm scopes show labels, not the raw reason codes', () => {
+  const vm = makeVm({})
+  assert.equal(vm.reasonText('no_team', 'chat.memoryUnavailable'), 'team.memoryNoTeam')
+  assert.equal(vm.reasonText('no_firm', 'chat.memoryUnavailable'), 'team.memoryNoFirm')
+  assert.ok(!/space\.reason \|\|/.test(source) && !/activeSpace\.reason \|\|/.test(source), 'template still prints a raw reason')
 })

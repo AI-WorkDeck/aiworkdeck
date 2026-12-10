@@ -123,6 +123,7 @@ export default {
     askLawyer: "Avukatıma sor",
     askedLawyer: "Avukatınıza iletildi",
     lawyerLabel: "Avukat · {name}",
+    lawyerOnly: "Avukat",
     aiLabel: "{name} (YZ)",
     you: "Siz",
     failed: "Bu soru yanıtlanamadı; lütfen tekrar sorun",

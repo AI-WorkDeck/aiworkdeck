@@ -76,6 +76,7 @@
 import { EditorState, Compartment } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { search, searchKeymap, openSearchPanel } from '@codemirror/search'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags as hlTags } from '@lezer/highlight'
 import { markdown } from '@codemirror/lang-markdown'
@@ -85,6 +86,7 @@ import { html } from '@codemirror/lang-html'
 import { css } from '@codemirror/lang-css'
 import MarkdownIt from 'markdown-it'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { handleRenderedLinkClick } from '@/utils/externalLink.js'
 import { getFileBytesUrl, getFileWriteUrl, getCloudWriteHeaders } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
@@ -381,6 +383,27 @@ export default {
       return text
     },
 
+    // CodeMirror search panel phrases → editor.plainText.search.* (CodeMirror fills "$" itself)
+    searchPhrases() {
+      const t = k => this.$t('editor.plainText.search.' + k)
+      return {
+        'Find': t('find'), 'Replace': t('replace'), 'next': t('next'), 'previous': t('previous'),
+        'all': t('all'), 'match case': t('matchCase'), 'by word': t('byWord'), 'regexp': t('regexp'),
+        'replace': t('replaceOne'), 'replace all': t('replaceAll'), 'close': t('close'),
+        'current match': t('currentMatch'), 'on line': t('onLine'),
+        'replaced $ matches': this.$t('editor.plainText.search.replacedMatches', { count: '$' }),
+        'replaced match on line $': this.$t('editor.plainText.search.replacedMatchOnLine', { line: '$' }),
+        'Go to line': t('goToLine'), 'go': t('go'),
+      }
+    },
+
+    // Edit › Find and Replace (wb:find) on a text tab
+    openSearch() {
+      if (!this._view) return false
+      openSearchPanel(this._view)
+      return true
+    },
+
     mountEditor(text) {
       const host = this.$refs.cmHost
       if (!host) return
@@ -389,7 +412,10 @@ export default {
         highlightActiveLine(),
         highlightActiveLineGutter(),
         history(),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        // patrol 20261204-1540: Find/Replace (⌘F) inside .txt/.md, panel text in the UI language
+        EditorState.phrases.of(this.searchPhrases()),
+        search({ top: true }),
+        keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.lineWrapping,
         syntaxHighlighting(getPtxHighlightStyle()),
         EditorView.updateListener.of((update) => {
@@ -412,7 +438,21 @@ export default {
           '.cm-gutters': { backgroundColor: 'var(--awd-surface-2)', color: 'var(--awd-text-3)', border: 'none', borderRight: '1px solid var(--awd-border-subtle)' },
           '.cm-activeLine': { backgroundColor: 'var(--awd-accent-wash)' },
           '.cm-activeLineGutter': { backgroundColor: 'var(--awd-accent-wash)' },
-          '&.cm-focused': { outline: 'none' }
+          '&.cm-focused': { outline: 'none' },
+          // search panel (patrol 20261204-1540): app controls instead of raw browser buttons
+          '.cm-panels': { backgroundColor: 'var(--awd-surface-2)', color: 'var(--awd-text)', fontFamily: 'inherit' },
+          '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--awd-border-subtle)' },
+          '.cm-search': { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--awd-space-2)', padding: 'var(--awd-space-2) var(--awd-space-3)', paddingInlineEnd: 'var(--awd-space-7)', fontSize: 'var(--awd-font-size-body)' },
+          '.cm-search br': { flexBasis: '100%', height: 0 },
+          '.cm-search .cm-textfield': { margin: 0, height: 'var(--awd-control-height)', padding: '0 var(--awd-space-2)', border: '1px solid var(--awd-border)', borderRadius: 'var(--awd-radius-sm)', backgroundColor: 'var(--awd-surface)', color: 'var(--awd-text)', fontSize: 'inherit', minWidth: '180px' },
+          '.cm-search .cm-textfield:focus': { outline: 'none', borderColor: 'var(--awd-accent)' },
+          '.cm-search .cm-button': { margin: 0, height: 'var(--awd-control-height)', padding: '0 var(--awd-space-3)', border: '1px solid var(--awd-border)', borderRadius: 'var(--awd-radius-sm)', backgroundImage: 'none', backgroundColor: 'var(--awd-surface)', color: 'var(--awd-text)', fontSize: 'inherit', cursor: 'pointer' },
+          '.cm-search .cm-button:hover': { borderColor: 'var(--awd-border-strong)' },
+          '.cm-search label': { display: 'inline-flex', alignItems: 'center', gap: 'var(--awd-space-1)', color: 'var(--awd-text-2)', fontSize: 'inherit', margin: 0 },
+          '.cm-search input[type=checkbox]': { accentColor: 'var(--awd-accent)', margin: 0 },
+          '.cm-search button[name=close]': { insetInlineEnd: 'var(--awd-space-3)', top: 'var(--awd-space-2)', color: 'var(--awd-text-3)', fontSize: 'var(--awd-font-size-title)', cursor: 'pointer' },
+          '.cm-searchMatch': { backgroundColor: 'var(--awd-warning-soft)' },
+          '.cm-searchMatch-selected': { backgroundColor: 'var(--awd-accent-wash)', outline: '1px solid var(--awd-accent)' }
         })
       ]
       const lang = this.languageExtension()
@@ -838,7 +878,7 @@ export default {
     renderPreview() {
       if (!this._md) {
         // html:false —— 渲染结果直接进 v-html，放行原始 HTML 等于存储型 XSS（同 MarkdownPreview）
-        this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+        this._md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true })).use(taskListPlugin)
       }
       this.previewHtml = this._vault && this._vault.renderPreview
         ? this._vault.renderPreview(this.getText())

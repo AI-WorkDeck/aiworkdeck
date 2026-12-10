@@ -581,6 +581,56 @@ class WorkSessionServiceTest {
         assertFalse(s.getTitle().isBlank(), "空闲自动结束也要走默认命名");
     }
 
+    /** dev-board#2198: autosave and idle end run off the request thread; titles follow the user's UI language. */
+    @Test
+    void backgroundAutosaveAndIdleEndUseTheSignallingUsersLanguage() throws Exception {
+        List<Object> events = Collections.synchronizedList(new ArrayList<>());
+        WorkSessionService bg = new WorkSessionService(repoSvc, manifestSvc, sessionRepo, scheduler, fileRepo, events::add);
+        bg.setDebounceMillis(50);
+        bg.setIdleEndMillis(600);
+        Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
+        com.checkba.service.AppLanguageScope.run("en-US", () -> bg.onChangeSignal(7L, 1L, "Tester"));
+
+        WorkSession s = awaitMerged();
+        assertEquals("Edited \"合同\"", s.getTitle());
+        List<String> messages = repoSvc.log(7L, repoSvc.mainBranch(), 100).stream().map(VersionEntry::message).toList();
+        assertTrue(messages.contains("Edited \"合同\""), "" + messages);
+        assertTrue(messages.stream().noneMatch(m -> m.contains("修改了")), "no Chinese titles for an English user: " + messages);
+        assertTrue(events.contains(new WorkSessionService.MainlineMergedEvent(7L, "en-US")),
+                "the async upload after the merge must keep the language: " + events);
+    }
+
+    /** dev-board#2198: nothing known about the language (no request scope, nothing stored) means English, never zh. */
+    @Test
+    void backgroundTitlesWithoutAnyLanguageFallBackToEnglish() throws Exception {
+        svc.setDebounceMillis(50);
+        svc.setIdleEndMillis(600);
+        Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
+        svc.onChangeSignal(7L, 1L, "Tester");
+        assertEquals("Edited \"合同\"", awaitMerged().getTitle());
+    }
+
+    /** A Chinese user stays Chinese even when a later disk-scan signal (no request language) resets the timers. */
+    @Test
+    void languagelessDiskScanKeepsTheLanguageOfTheEarlierSignal() throws Exception {
+        svc.setDebounceMillis(50);
+        svc.setIdleEndMillis(600);
+        Files.writeString(root.resolve("projects/7/合同.txt"), "二稿");
+        com.checkba.service.AppLanguageScope.run("zh-CN", () -> svc.onChangeSignal(7L, 1L, "陆知微"));
+        svc.onDiskScanSignal(7L, 1L, "陆知微");
+        assertEquals("修改了《合同》", awaitMerged().getTitle());
+    }
+
+    private WorkSession awaitMerged() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline && sessions.values().stream()
+                .noneMatch(x -> x.getStatus() == WorkSession.Status.MERGED)) {
+            Thread.sleep(20);
+        }
+        return sessions.values().stream().filter(x -> x.getStatus() == WorkSession.Status.MERGED)
+                .findFirst().orElseThrow(() -> new AssertionError("idle end did not merge: " + sessions.values()));
+    }
+
     @Test
     void idleAutoEndMarksSessionAndKeepsLastActivityTime() throws Exception {
         svc.setIdleEndMillis(200);

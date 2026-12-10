@@ -47,7 +47,7 @@ const KEY = { DOWN: 1024, UP: 1025, LEFT: 1026, RIGHT: 1027, HOME: 1028, END: 10
 const SERVICE = { writer: 'com.sun.star.text.TextDocument', calc: 'com.sun.star.sheet.SpreadsheetDocument', impress: 'com.sun.star.presentation.PresentationDocument' }
 
 function build(kind, opts = {}) {
-  const seen = { posted: [], dispatched: [], writerInserts: [], timers: [], fullScreen: true, refreshScheduled: 0, wakes: 0 }
+  const seen = { posted: [], dispatched: [], writerInserts: [], commentSteps: [], timers: [], fullScreen: true, refreshScheduled: 0, wakes: 0 }
   const componentWindow = { name: 'component-window' }
   const container = {}
   Object.defineProperty(container, 'FullScreen', { get: () => seen.fullScreen, set: (v) => { seen.fullScreen = v } })
@@ -82,8 +82,11 @@ function build(kind, opts = {}) {
     verifySnapshot: () => ({}), viewCursorCellName: () => null,
     atHyperlinkEnd: () => false, detachTypedFromHyperlink: () => {},
     dispatchUno: (url) => seen.dispatched.push(url),
+    stepOverCommentEnds: (forward) => seen.commentSteps.push(forward), // dev-board#2180
     UI_COMMANDS: { line_start: '.uno:GoToStartOfLine', page_down: '.uno:PageDown', bold: '.uno:Bold' },
     deselect: () => ({ success: true, name: 'escape', writer: true }),
+    formatPainterOn: () => !!opts.painterOn,
+    setFormatPainter: (mode) => { seen.painter = mode; return { success: true, name: 'format_painter_' + mode, formatPainter: mode !== 'off' } },
     ensureFullScreen: () => { seen.fullScreen = true },
     scheduleNativeKeySelectionRefresh: () => { seen.refreshScheduled++ },
     Module: { resumeMainLoop() {
@@ -164,6 +167,20 @@ test('calc：Esc 之后把被引擎退掉的全屏补回来（非编辑态的 Es
   assert.equal(seen.fullScreen, true)
 })
 
+test('格式刷开着时 Esc 只关格式刷：不投递原生 Esc、不取消选区（dev-board#2165）', () => {
+  for (const kind of ['writer', 'calc']) {
+    const { EXEC, seen } = build(kind, { painterOn: true })
+    const r = EXEC.ui_command({ name: 'escape' })
+    assert.equal(seen.painter, 'off', kind)
+    assert.equal(r.formatPainter, false, kind)
+    assert.equal(seen.posted.length, 0, kind + ': no native Esc while the painter is on')
+    assert.equal(r.writer, undefined, kind + ': selection is not collapsed')
+  }
+  const { EXEC, seen } = build('writer')
+  EXEC.ui_command({ name: 'format_painter_sticky' })
+  assert.equal(seen.painter, 'sticky')
+})
+
 test('writer：原语照旧走视图光标，一个按键都不投递', () => {
   const { EXEC, seen } = build('writer')
   assert.equal(EXEC.insert_at_cursor({ text: '甲乙' }).success, true)
@@ -176,6 +193,7 @@ test('writer：原语照旧走视图光标，一个按键都不投递', () => {
   assert.deepEqual(seen.posted, [])
   assert.deepEqual(seen.writerInserts, ['甲乙', '<para>', 'left+'])
   assert.deepEqual(seen.dispatched, ['.uno:SwBackspace', '.uno:Delete', '.uno:GoToStartOfLine'])
+  assert.deepEqual(seen.commentSteps, [false, true], 'Backspace/Delete step over comment end anchors first (dev-board#2180)')
   assert.equal(seen.wakes, 0, 'Writer retains its existing scheduling')
 })
 

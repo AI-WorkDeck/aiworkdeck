@@ -5,7 +5,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createI18n } from 'vue-i18n'
 import { marketSearchMatches } from '../../src/utils/marketContent.js'
+import zhCalendar from '../../src/locales/zh-CN/calendar.js'
+import enCalendar from '../../src/locales/en-US/calendar.js'
 
 // what the desktop backend sends in an English UI for the live registry entry (name localised, searchTerms not)
 const divorceEn = {
@@ -30,4 +33,18 @@ test('market search: the side panel and the full Marketplace page both use it', 
   assert.equal((panel.match(/marketSearchMatches\(kw, r\.raw/g) || []).length, 3, 'installed, market skills, market plugins')
   assert.match(panel, /builtinPluginNames\(id\)[\s\S]{0,300}\['zh-CN', 'en-US'\]/)
   assert.match(page, /return marketSearchMatches\(kw, m\)/)
+})
+
+test('market search: built-in plugin names resolve in both languages through the real vue-i18n (English UI finds 日程)', () => {
+  // the real-UI patrol re-check on 12-08: t(key, 'zh-CN') returned the English name, so 日程 found nothing
+  const panel = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
+  const keys = panel.match(/const BUILTIN_PLUGIN_NAME_KEYS = (\{[\s\S]*?\n\})/)[1]
+  const method = panel.match(/builtinPluginNames\(id\) (\{[\s\S]*?\n    \})/)[1]
+  const builtinPluginNames = new Function('BUILTIN_PLUGIN_NAME_KEYS', `return function (id) ${method}`)(new Function(`return ${keys}`)())
+  const i18n = createI18n({ legacy: true, locale: 'en-US', fallbackLocale: 'zh-CN', messages: { 'zh-CN': { calendar: zhCalendar }, 'en-US': { calendar: enCalendar } } })
+  const vm = { $t: (...a) => i18n.global.t(...a) }
+  const names = builtinPluginNames.call(vm, 'calendar')
+  assert.ok(names.includes(zhCalendar.railSchedule), JSON.stringify(names))
+  assert.ok(names.includes(enCalendar.railSchedule), JSON.stringify(names))
+  assert.ok(marketSearchMatches('日程', { id: 'calendar', name: 'Schedule' }, ['Schedule'], names))
 })

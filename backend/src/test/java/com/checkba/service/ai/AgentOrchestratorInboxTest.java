@@ -76,6 +76,8 @@ class AgentOrchestratorInboxTest {
         inbox = new AgentInboxService(repo, sse, runState);
 
         modelFactory = mock(ChatModelFactory.class);
+        // OpenRouter / intl channel: decision assist is available (patrol 1203-0430 gates it off on Bailian)
+        when(modelFactory.decisionAssistAvailable()).thenReturn(true);
         messageService = mock(ProjectAiMessageService.class);
         // dev-board#729 ⑤：编排器改用 countByConversationId 判首轮；mock 默认回 0 会误判首轮、起异步标题线程
         // 与下一次 when(...) 打架（CI 上 Mockito WrongTypeOfReturnValue）。计数跟随 list 桩，保持各用例原语义。
@@ -677,6 +679,17 @@ class AgentOrchestratorInboxTest {
         verify(modelFactory, times(3)).getStreamingChatModel(MODEL); // initial selection + two paid rounds
     }
 
+    /** Patrol 1203-0430: on the China platform (Bailian) decision assistance never runs, even if an old client sends it on. */
+    @Test void optedInDecisionNeverRunsWhereItIsUnavailable() {
+        var decision = installDecision();
+        when(modelFactory.decisionAssistAvailable()).thenReturn(false);
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("done")));
+        var request = request("synthetic original input", "enabled", "steer");
+        request.setDecisionAssistEnabled(true);
+        orchestrator.handleUserMessage(request, 7L);
+        verify(decision, never()).select(any(), any(), any());
+    }
+
     @Test void cancelledDecisionCannotStartMainGenerationOrAffectNextRun() throws Exception {
         var decision = installDecision();
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
@@ -816,6 +829,22 @@ class AgentOrchestratorInboxTest {
         verify(tools, times(1)).execute(eq("write_clause"), anyString(), any());
         verify(messageService, times(1)).saveMessage(eq("42"), eq(7L), eq(CONV), eq("USER"), any(), any(), any());
         verify(assembler, times(1)).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    /** QA N23 (dev-board#2125): a Charts conversation interrupted by a restart must not be restored into the main pane. */
+    @Test
+    void scopedConversationIsNotOfferedToTheWorkbenchAfterRestart() {
+        durableRunStates();
+        var item = inbox.submit(request("Draw the fact timeline", "restart", "steer"), 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("Applied once", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("write_clause", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        assertEquals(1, orchestrator.pendingRestarts(7L).size(), "an unscoped chat is offered");
+        when(messageService.conversationScopeOf(CONV)).thenReturn("litigation-visual");
+        assertTrue(orchestrator.pendingRestarts(7L).isEmpty(), "the Charts panel restores its own conversation");
     }
 
     @Test

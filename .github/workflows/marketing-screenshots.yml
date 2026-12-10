@@ -151,8 +151,11 @@ jobs:
           AI_SKILLS_REGISTRYURL="http://127.0.0.1:$SHOTS_PORT/registry/skills" \
           AI_PLUGINS_REGISTRYURL="http://127.0.0.1:$SHOTS_PORT/registry/plugins" \
           nohup java -Duser.home="$H" -jar "$H/app.jar" > "$H/stdout.log" 2>&1 &
+          # Wait for full readiness (after CommandLineRunners), like the desktop shell does. /api/auth/me answers
+          # earlier: a request before DataInitializer creates a separate "local" user next to admin, so the
+          # dashboards showed one extra lawyer depending on start-up timing.
           for i in $(seq 1 90); do
-            curl -sf "$SHOTS_BACKEND/api/auth/me" > /dev/null && exit 0
+            curl -sf "$SHOTS_BACKEND/api/desktop/health" > /dev/null && exit 0
             sleep 2
           done
           tail -n 80 "$H/stdout.log"

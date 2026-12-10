@@ -94,6 +94,7 @@ public class MobileRelayClientService {
     private final AtomicBoolean assistantSyncRunning = new AtomicBoolean();
 
     @Autowired(required=false) private com.checkba.version.objects.LocalVersionObjectStore versionObjectStore;
+    @Autowired(required=false) private MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     private final AtomicBoolean versionBackupRunning = new AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicLong versionBackupGeneration = new java.util.concurrent.atomic.AtomicLong();
     private volatile String versionBackupScope;
@@ -671,6 +672,8 @@ public class MobileRelayClientService {
     private final AtomicBoolean hotLoopRunning = new AtomicBoolean(false);
     /** 热窗口专用单线程 executor（daemon，惰性创建），不占用 @Scheduled 的调度线程。 */
     private volatile ExecutorService hotExecutor;
+    /** 关停位（{@link #shutdown()}）：置位后热循环不再起，在跑的下一轮即退出。 */
+    private volatile boolean closed = false;
     /** 热窗口时长与轮询间隔：包可见非 final，测试用短值覆盖，避免真睡 120 秒。 */
     static long TRANSFER_HOT_WINDOW_MS = 120_000L;
     static long TRANSFER_HOT_POLL_INTERVAL_MS = 5_000L;
@@ -984,11 +987,42 @@ public class MobileRelayClientService {
         return envelope.path("data");
     }
 
+    /**
+     * dev-board#2189: projects deleted here leave the cloud directory by key (the empty-list guard never lets the
+     * last one go). Runs before every push, so the catalogue Refresh sees it at once. Failure keeps the marker.
+     */
+    private void purgeDeletedDirectoryEntries() {
+        if (directoryPurgeMarkers == null) return;
+        List<Long> pending;
+        try { pending = directoryPurgeMarkers.pending(); }
+        catch (IOException e) { log.warn("Deleted-project directory marker list unreadable: {}", e.toString()); return; }
+        for (Long projectId : pending) {
+            try {
+                // Still here: the delete has not committed yet (or rolled back). Keep the marker, never clear it early.
+                if (projectRepository.existsById(projectId)) continue;
+                HttpResponse<String> response = authed("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
+                        + "&projectKey=" + projectId, null);
+                if (!okEnvelope(response)) {
+                    log.info("Deleted project not yet removed from the cloud directory (HTTP {}), will retry: project={}",
+                            response == null ? -1 : response.statusCode(), projectId);
+                    continue;
+                }
+                directoryPurgeMarkers.clear(projectId);
+                lastPushedHash = null;
+                log.info("Deleted project removed from the cloud directory: project={}", projectId);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+            }
+        }
+    }
+
     /** 项目目录推送：启动后 45 秒首推，此后每 10 分钟（清单无变化则跳过出站）。 */
     @Scheduled(initialDelay = 45_000, fixedDelay = 600_000)
     public void pushDirectory() {
         if (!active()) return;
         try {
+            purgeDeletedDirectoryEntries();
             Long userId = localIdentityService.localUserId();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();
@@ -1843,6 +1877,7 @@ public class MobileRelayClientService {
      * 再次命中热窗口只会顺延 transferHotUntil，不会再启动第二条循环。
      */
     private void enterHotWindow() {
+        if (closed) return;
         transferHotUntil = System.currentTimeMillis() + TRANSFER_HOT_WINDOW_MS;
         if (hotLoopRunning.compareAndSet(false, true)) {
             ensureHotExecutor().submit(this::runHotLoop);
@@ -1869,7 +1904,7 @@ public class MobileRelayClientService {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (!active() || System.currentTimeMillis() >= transferHotUntil) return;
+                if (closed || !active() || System.currentTimeMillis() >= transferHotUntil) return;
                 pollTransferCommands();
             }
         } finally {
@@ -1895,8 +1930,20 @@ public class MobileRelayClientService {
         doorbellExecutor().submit(this::runDoorbell);
     }
 
-    /** 关停门铃：进程收尾与测试收尾都用它，别让 daemon 线程带着退避循环活过来源对象。 */
+    /**
+     * 关停全部后台循环（热轮询、门铃、取件）：进程收尾与测试收尾都用它（dev-board#2107）。
+     * 热循环每轮会按当时的窗口常量顺延截止时间，不关停就可能对着早已关掉的端口再轮询两分钟；
+     * 该端口被后面别的测试的本地服务器复用时，请求就打到人家身上。
+     */
     @jakarta.annotation.PreDestroy
+    void shutdown() {
+        closed = true;
+        stopDoorbell();
+        ExecutorService hot = hotExecutor;
+        if (hot != null) hot.shutdownNow();
+    }
+
+    /** 关停门铃：别让 daemon 线程带着退避循环活过来源对象。 */
     void stopDoorbell() {
         doorbellStopped = true;
         ExecutorService executor = doorbellExecutor;

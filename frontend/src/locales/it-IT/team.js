@@ -209,4 +209,12 @@ export default {
   "weekTitlePlaceholder": "Ruolo, massimo {n} caratteri",
   "weekEmpty": "Nessun dato dei membri per questa settimana",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "Nessun team per ora",
+  "memoryNoFirm": "Il team non fa parte di uno studio legale",
+  "memoryReasonNoProject": "Apri prima un progetto",
+  "memoryReasonProjectForbidden": "Nessun accesso a questo progetto",
+  "memoryReasonTemporarilyUnavailable": "Temporaneamente non disponibile",
+  "memoryReasonNotConnected": "Non connesso a un account AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Non configurato su questo server",
+  "memoryReasonNotBound": "Non collegato a un account AI WorkDeck",
 }

@@ -6,11 +6,12 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mergeMembers } from '../../src/utils/mergeMembers.js'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 const start = page.indexOf('    projectLeadName() {')
 const end = page.indexOf('\n    },', start)
-const projectLeadName = new Function('return {' + page.slice(start, end + 6) + '}')().projectLeadName
+const projectLeadName = new Function('personalName', 'return {' + page.slice(start, end + 6) + '}')(personalName).projectLeadName
 
 test('C6: header names the case owner, not the local user who pulled it', () => {
   // C43 follow-up: the header renders leadParts (label and name split from workbench.managerLabel)

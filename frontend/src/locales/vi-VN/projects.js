@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Đổi tên thất bại",
   "deleteConfirmTitle": "Xác nhận xóa",
   "deleteConfirmContent": "Bạn có chắc chắn muốn xóa dự án này không? Hành động này không thể hoàn tác.",
+  "deleteAlsoFromLibrary": "Đồng thời xóa khỏi Thư viện vụ án nhóm: khách hàng và đồng nghiệp sẽ mất quyền truy cập",
+  "deleteAlsoFromLibraryClients": "Đồng thời xóa khỏi Thư viện vụ án nhóm: khách hàng được mời sẽ mất quyền truy cập",
+  "deleteAlsoFromLibraryColleagues": "Đồng thời xóa khỏi Thư viện vụ án nhóm: đồng nghiệp ({count}) và khách hàng sẽ mất quyền truy cập",
+  "libraryRemoveFailed": "{reason}. Dự án chưa bị xóa.",
+  "libraryRemoveRetry": "Thử lại",
+  "libraryDeleteLocalOnly": "Chỉ xóa trên máy tính này (giữ bản trong Thư viện vụ án nhóm)",
+  "libraryRemoveUnknownReason": "Không thể xóa khỏi Thư viện vụ án nhóm",
   "deleteSuccess": "Đã xóa",
   "deleteFailedRetry": "Xóa thất bại. Vui lòng thử lại sau",
   "backToList": "Quay lại Dự án",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Máy tính này · Sẵn sàng mở",
   "catalogOtherDevice": "máy tính khác",
   "catalogDeviceAvailable": "Khả dụng · {device}",
-  "catalogDeviceUnavailable": "Mở máy tính · {device}",
+  "catalogDeviceUnavailable": "Đang chờ máy tính · {device}",
   "catalogLoadingFiles": "Đang tải tệp. Bạn có thể đóng danh sách này hoặc chọn dự án khác.",
   "catalogCancelled": "Đã ngừng chờ",
   "catalogDeviceUnavailableHelp": "Mở AI WorkDeck trên {device}, sau đó làm mới để lấy tệp.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Tại đây",
   "catalogAvailabilityCloud": "Đám mây",
   "catalogAvailabilityRemote": "Khả dụng",
-  "catalogAvailabilityWaiting": "Mở máy tính"
+  "catalogAvailabilityWaiting": "Đang chờ máy tính"
 }

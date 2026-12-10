@@ -570,7 +570,7 @@ export default {
 
 .line-content {
   flex: 1;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 /* Loading & Error */

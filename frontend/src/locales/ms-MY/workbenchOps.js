@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "\"{name}\" sudah mempunyai lapisan teks dan boleh dicari; tiada fail baharu dibuat",
   "ocrStopped": "Dihentikan; {count} fail tidak diproses",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Tindakan tab",
+    "close": "Tutup",
+    "closeOthers": "Tutup yang lain",
+    "closeRight": "Tutup tab di sebelah kanan",
+    "closeAll": "Tutup semua"
+  },
+  "rightPaneHint": "Seret tab ke sini, atau klik anak tetingkap ini dan buka fail daripada Penjelajah.",
 }

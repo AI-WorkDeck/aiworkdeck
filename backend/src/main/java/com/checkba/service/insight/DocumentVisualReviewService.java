@@ -30,7 +30,8 @@ public class DocumentVisualReviewService {
     private final TokenUsageService usage;
     private final Set<String> running = ConcurrentHashMap.newKeySet();
 
-    public record Request(Long docFileId, String base64, int startPage, int endPage, boolean confirmed, long revision) {}
+    /** revisionsHidden: pending tracked changes the client rendered as accepted (final view). */
+    public record Request(Long docFileId, String base64, int startPage, int endPage, boolean confirmed, long revision, int revisionsHidden) {}
     public record Result(String report, List<Integer> checkedPages, int totalPages, boolean complete, long revision) {}
 
     public Result review(Long userId, Long projectId, Request req) throws Exception {
@@ -57,6 +58,14 @@ public class DocumentVisualReviewService {
         } finally { running.remove(key); }
     }
 
+    /** Report language follows the app language (all 20 locales); plain text because the result is shown in a dialog. */
+    static String replyRule() {
+        var locale = LangText.locale();
+        if (locale == com.checkba.util.AppLocale.ZH_CN) return "用简洁中文纯文本回复，不用 Markdown 符号。";
+        if (locale == com.checkba.util.AppLocale.ZH_TW) return "用簡潔繁體中文純文字回覆，不用 Markdown 符號。";
+        return "Reply concisely in " + locale.englishName() + " (" + locale.nativeName() + ") as plain text without Markdown symbols.";
+    }
+
     private Result inspect(Long userId, Long projectId, Request req, byte[] bytes) throws java.io.IOException {
         String modelId = auxiliary.auxModelId();
         if (!models.effectiveModelSupportsVision(modelId))
@@ -71,7 +80,8 @@ public class DocumentVisualReviewService {
                     + "重点查自动编号与手写序号叠加、编号混用、文字重叠或截断、异常空白、表格越界。"
                     + "逐项列出实际页码、可见证据和修改建议；不改正文，不下法律结论，不把合法多级编号、日期、金额当成重复编号。"
                     + "只针对提供的图片；看不清明确说无法判断。未发现问题也不得声称整份文档正确。"
-                    + LangText.of("用简洁中文回复。", "Reply concisely in English.")));
+                    + (req.revisionsHidden() > 0 ? "页面按最终稿显示（" + req.revisionsHidden() + " 处未处理修订按已接受排版），不要把修订痕迹当版面问题，也不要建议处理修订。" : "")
+                    + replyRule()));
             var renderer = new PDFRenderer(pdf);
             renderer.setSubsamplingAllowed(true);
             for (int page = req.startPage(); page <= Math.min(total, req.endPage()); page++) {

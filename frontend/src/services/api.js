@@ -13,6 +13,7 @@ import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/ut
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
 import { noticeLocalOnly } from '@/utils/localOnlyNotice.js'
+import { isPackageIconPath } from '@/config/pluginIcons.js'
 import { subscribeProjectFileChanges } from '@/utils/projectFileChanges.js'
 
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
@@ -2700,6 +2701,13 @@ export function resolvePluginEntryUrl(pluginId, entry) {
   return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/${rel}`
 }
 
+// dev-board#2134: the plugin's own manifest icon (relative image path inside its package), or null.
+export function resolvePluginIconUrl(pluginId, icon) {
+  if (!pluginId || !isPackageIconPath(icon)) return null
+  const baseUrl = getApiBaseUrl() || ''
+  return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/__icon`
+}
+
 // 获取文件文本内容。purpose 'read' = 朗读口径：接受修订、无 ⟦⟧ 标记、无批注（文本转语音导入）
 export function getFileText(fileId, purpose) {
   return request({
@@ -4626,6 +4634,12 @@ export function acceptCloudProject(connectionId, remoteProjectId, localRoot) {
     read: () => request({ url: '/api/cloud/connections', method: 'GET', timeout: 4000 }),
     show: () => {}, hide: () => {}, t,
   })
+}
+
+// dev-board#2143：从团队案件库删除这份案卷（访问码随之作废，客户和同事都无法再打开）并拆掉本机绑定；
+// 本机文件不动。只有负责人能做；连不上或被拒时什么都不改，报错原样抛出
+export function removeFromCaseLibrary(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
 export function getCloudStatus(projectId) {

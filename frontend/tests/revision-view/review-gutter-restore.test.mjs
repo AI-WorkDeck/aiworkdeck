@@ -34,11 +34,11 @@ function view() {
       setPropertyValue(name, value) { assert.equal(name, 'AwdReviewSidebarWidth'); state.writes.push(value); state.width = value },
     },
     shortAny: n => ({ val: n }), errStr: String, dispatchUno() { throw new Error('toggle not expected') },
-    installReviewCommentInterceptor: () => true, supportsReviewGeometry: () => true, invalidateParaIndex() {},
+    installReviewCommentInterceptor: () => true, supportsReviewGeometry: () => true, invalidateParaIndex() {}, retireParkedParaIndexes() { state.retired = (state.retired || 0) + 1 },
     isWriterDoc: () => true, isReviewWritable: () => true, viewChangeInFlight: 0,
     // These fixtures are all about documents that DO carry tracked changes; the
     // redline-free shortcut (dev-board#725) is covered by lowa-e2e.
-    hasAnyRedline: () => true,
+    hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false,
     agentViewPending: null,
     tableFail: message => ({ success: false, message }),
   })
@@ -112,4 +112,19 @@ test('choosing balloons again while already in balloons keeps the host gutter', 
   assert.equal(v.run("actions.set_revision_view({ mode: 'all' })").success, true)
   assert.equal(v.run("actions.set_revision_view({ mode: 'balloons' })").success, true)
   assert.deepEqual(v.state.writes, [280], 'a real switch from another mode reserves the default again')
+})
+
+// dev-board#2048: a user switch through the final view merges paragraphs whose marks are
+// deleted; reusing the parked inline index afterwards read empty text and broke the next export.
+test('a user view switch refreshes the layout and drops every parked paragraph index', () => {
+  const v = view()
+  for (const mode of ['final', 'all']) {
+    const before = { refreshes: v.state.refreshes, retired: v.state.retired || 0 }
+    assert.equal(v.run(`actions.set_revision_view({ mode: '${mode}' })`).success, true)
+    assert.equal(v.state.refreshes, before.refreshes + 1, mode + ': layout refreshed after the switch')
+    assert.equal(v.state.retired, before.retired + 1, mode + ': parked indexes retired')
+  }
+  const reads = { refreshes: v.state.refreshes, retired: v.state.retired }
+  assert.equal(v.run('actions.set_revision_view({})').mode, 'all')
+  assert.deepEqual({ refreshes: v.state.refreshes, retired: v.state.retired }, reads, 'a state read changes nothing')
 })

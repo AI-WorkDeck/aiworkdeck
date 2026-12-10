@@ -209,4 +209,12 @@ export default {
   "weekTitlePlaceholder": "Τίτλος θέσης, έως {n} χαρακτήρες",
   "weekEmpty": "Δεν υπάρχουν δεδομένα μελών για αυτή την εβδομάδα",
   "weekHoursShort": "{hours} ώ",
+  "memoryNoTeam": "Δεν ανήκετε σε ομάδα",
+  "memoryNoFirm": "Η ομάδα δεν ανήκει σε εταιρεία",
+  "memoryReasonNoProject": "Ανοίξτε πρώτα ένα έργο",
+  "memoryReasonProjectForbidden": "Δεν έχετε πρόσβαση σε αυτό το έργο",
+  "memoryReasonTemporarilyUnavailable": "Προσωρινά μη διαθέσιμο",
+  "memoryReasonNotConnected": "Δεν έχετε συνδεθεί σε λογαριασμό AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Δεν έχει ρυθμιστεί σε αυτόν τον διακομιστή",
+  "memoryReasonNotBound": "Δεν έχει συνδεθεί με λογαριασμό AI WorkDeck",
 }

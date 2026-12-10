@@ -129,6 +129,32 @@ public class MobileRelayStoreService {
 
     @Autowired(required = false)
     private com.checkba.repository.MobileProjectManifestRepository directoryManifests;
+    @Autowired(required = false)
+    private com.checkba.repository.MobileFileBackupRepository fileBackups;
+
+    /**
+     * dev-board#2189: the desktop deleted this project. Its directory row, file snapshot and file backups go,
+     * so the account catalogue stops offering it. Targeted by key, so the empty-list guard in
+     * replaceDirectory stays. Backups are queued for deletion whatever the consent state; the existing
+     * cleaner deletes the bytes. Returns the number of backups queued.
+     */
+    @Transactional
+    public int removeDirectoryEntry(Long userId, String deviceId, String projectKey) {
+        requireDeviceId(deviceId);
+        if (projectKey == null || projectKey.isBlank()) throw new IllegalArgumentException("projectKey required");
+        if (cloudUsers != null) cloudUsers.lockStorageOwner(userId);
+        dirRepository.deleteByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey);
+        if (directoryManifests != null)
+            directoryManifests.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey).ifPresent(directoryManifests::delete);
+        int queued = 0;
+        if (fileBackups != null) for (var row : fileBackups.findByUserIdAndDeviceIdAndProjectKey(userId, deviceId, projectKey)) {
+            if (row.isPendingDeletion()) continue;
+            row.setPendingDeletion(true); fileBackups.save(row); queued++;
+        }
+        log.info("[audit] mobile directory entry removed after desktop project delete: userId={}, deviceId={}, projectKey={}, backupsQueued={}",
+                userId, deviceId, projectKey, queued);
+        return queued;
+    }
 
     public record DirEntry(String key, String name, String projectUid, Long cloudProjectId, String projectType, Boolean owned) {
         public DirEntry(String key, String name, String projectUid, Long cloudProjectId) { this(key, name, projectUid, cloudProjectId, null, null); }

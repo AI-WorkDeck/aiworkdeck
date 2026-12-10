@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
+  signOutDeviceLeftTitle: 'Signed out on this computer',
+  signOutDeviceLeftContent: 'The AI WorkDeck website couldn\'t be reached, so this computer may still appear under Connected devices on your website account page. If you no longer use it, remove it there.',
   updatePreparing: 'Verifying and preparing update…',
   updatePreparingMount: "Preparing update: mounting installer (usually takes a few minutes)…",
   updatePreparingPackage: "Preparing update: packaging files (usually takes a few minutes)…",

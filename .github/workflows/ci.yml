@@ -172,6 +172,7 @@ jobs:
     outputs:
       dpia: ${{ steps.scope.outputs.dpia }}
       pptx: ${{ steps.scope.outputs.pptx }}
+      litviz: ${{ steps.scope.outputs.litviz }}
       lowa: ${{ steps.scope.outputs.lowa }}
     steps:
       - id: scope
@@ -183,6 +184,7 @@ jobs:
           wf='^[.]github/workflows/ci[.]yml$'
           if grep -Eq "^official-plugins/dpia-workbench/|^frontend/tests/plugin-sdk/dpia|$wf" /tmp/changed; then echo dpia=true; else echo dpia=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^pptx-service/|$wf" /tmp/changed; then echo pptx=true; else echo pptx=false; fi >> "$GITHUB_OUTPUT"
+          if grep -Eq "^litviz/|$wf" /tmp/changed; then echo litviz=true; else echo litviz=false; fi >> "$GITHUB_OUTPUT"
           if grep -Eq "^frontend/src/|^frontend/tests/lowa-|^backend/src/main/resources/new-document/|^frontend/package|^frontend/vite|^desktop/scripts/fetch-lowa-assets[.]js|^desktop/lowa-build/|^fixtures/contracts/|^[.]github/workflows/desktop-build[.]yml$|$wf" /tmp/changed; then echo lowa=true; else echo lowa=false; fi >> "$GITHUB_OUTPUT"
 
   dpia-reports:
@@ -228,7 +230,8 @@ jobs:
     needs: paths
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Cache hit: ~3 min. Cold (new engine version): ~1 min setup + fetch capped at 15 + ~2 min tests (dev-board#2128).
+    timeout-minutes: 25
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
@@ -245,16 +248,31 @@ jobs:
       - name: Build the editor bundle
         working-directory: frontend
         run: npm run build:zetaoffice
-      - name: Cache LOWA runtime and fonts
-        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates cached bytes.
-        uses: actions/cache@v4
+      - name: Restore LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates
+        # cached bytes and reuses the runtime only when it is stamped with this same versioned
+        # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
+        id: lowa-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             frontend/dist/zetaoffice/lowa
             frontend/dist/zetaoffice/cjk*
-          key: lowa-runtime-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          restore-keys: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-
       - name: Fetch LOWA runtime
+        # A cold fetch of the 42 MB runtime takes 5-10 min from the runners; stalls now fail and retry.
+        timeout-minutes: 15
         run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Save LOWA runtime and fonts
+        # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
+        if: steps.lowa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
       - name: Revision round trip on the real engine
         working-directory: frontend
         env:
@@ -269,9 +287,33 @@ jobs:
       - name: PPT slide move keeps native chrome hidden on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
+      - name: New slide, new sheet and page break are each one Undo step on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-insert-undo
+      - name: Edits in a heavily tracked document post one modified each, with no per-redline listener storm, in all three views
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-edit-signals
+      - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body
       - name: File-tree PDF via the built-in engine prints the final version
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-pdf-final-view
+      - name: Word review balloons, anchors and final-text paragraph reads on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-word-review
+      - name: Inline paragraph reads after an AI final-text read on the real engine
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-agent-read-inline
+      - name: Format Painter in Word and Excel on the real engine (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-format-painter
+      - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
+      - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved
 
   frontend:
     name: Frontend (build:h5)
@@ -324,7 +366,7 @@ jobs:
         working-directory: frontend
         run: npm run test:standalone
       - name: Test shared, eval and official-plugin helper suites
-        run: node --test shared/tests/*.test.mjs scripts/eval/*.test.mjs official-plugins/aifirm-partner/tests/plugin.test.mjs official-plugins/dpia-workbench/tests/adapter.test.mjs official-plugins/pitch-materials/tests/core.test.mjs official-plugins/pitch-materials/tests/l10n.test.mjs
+        run: node --test shared/tests/*.test.mjs scripts/eval/*.test.mjs official-plugins/aifirm-partner/tests/*.test.mjs official-plugins/dpia-workbench/tests/adapter.test.mjs official-plugins/pitch-materials/tests/core.test.mjs official-plugins/pitch-materials/tests/l10n.test.mjs
       - name: Test built-in Tencent Meeting request and UI contracts
         run: node --test frontend/tests/tmeet/*.test.mjs
       - name: Check emit/binding contracts
@@ -432,7 +474,7 @@ jobs:
         run: npm run test:completion
       - name: Continue a cut-off answer (X39)
         working-directory: frontend
-        run: node --test tests/chat/*.test.mjs
+        run: node --test tests/chat/*.test.mjs tests/continue-seam/*.test.mjs
 
       - name: Document insight and link preview tests
         working-directory: frontend
@@ -474,6 +516,39 @@ jobs:
       - name: No remote resources fetched by the built app at launch (D7)
         working-directory: frontend
         run: node scripts/check-dist-egress.mjs
+
+  litviz:
+    # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH
+    # regression tests, and both upstream suites (test_cli.py runs them). Never ran in CI before (dev-board#2130 follow-up).
+    # Test-only dependencies mirror upstream's checks.yml; LibreOffice is left out (slow install), so the one
+    # real-render test skips itself, and rsvg-convert (librsvg2-bin, the engine's first PNG choice) makes the PNGs. Same job-level gate as pptx-service.
+    name: Litviz engine tests
+    needs: paths
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.litviz == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install test-only dependencies (as upstream checks.yml)
+        run: |
+          sudo apt-get update && sudo apt-get install -y graphviz fonts-noto-cjk poppler-utils librsvg2-bin
+          python -m pip install --quiet pillow python-docx reportlab openpyxl numpy img2pdf
+          npm install -g docx@9
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+      - name: CLI contract + upstream suites
+        run: python litviz/tests/test_cli.py
+      - name: AWD-PATCH regression tests
+        run: |
+          for t in litviz/tests/test_*.py; do
+            [ "$t" = litviz/tests/test_cli.py ] && continue
+            echo "== $t"; python "$t"
+          done
 
   pptx-service:
     # 随包的 PPT 服务（上游 banana-slides 的 vendored 代码）单元测试；此前 CI 完全没跑过，

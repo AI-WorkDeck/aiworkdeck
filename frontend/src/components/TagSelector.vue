@@ -8,6 +8,7 @@
         class="tag-input"
         :placeholder="$t('files.addTagPlaceholder')"
         @focus="showDropdown = true"
+        @confirm="commitPending"
         confirm-type="done"
       />
       <text :title="$t('common.clear')" v-if="searchText" class="clear-icon" @click.stop="searchText = ''">
@@ -225,6 +226,26 @@ export default {
       this.pendingTagName = '';
       this.selectedType = TAG_TYPE_NORMAL;
       this.selectedColor = TAG_TYPE_DEFAULT_COLORS[TAG_TYPE_NORMAL];
+    },
+    // patrol 20261202-0150: Enter (and the dialog's Done, via ref) used to drop typed text.
+    // Exact name → apply that tag; no match → create it with the default type/colour;
+    // create form open → finish it with the chosen type/colour. Partial matches stay a choice.
+    commitPending() {
+      if (this.isCreatingTag) { this.confirmCreate(); return true; }
+      const name = (this.searchText || '').trim();
+      if (!name) return false;
+      const lower = name.toLowerCase();
+      const exact = this.filteredTags.find(t => (t.name || '').toLowerCase() === lower);
+      if (exact) { this.selectTag(exact); return true; }
+      if (this.availableTags.some(t => (t.name || '').toLowerCase() === lower)) {
+        // already on this file: nothing to add, just clear the box
+        this.searchText = '';
+        return false;
+      }
+      if (this.filteredTags.length > 0) return false;
+      this.pendingTagName = name;
+      this.confirmCreate();
+      return true;
     },
     openManager() {
       this.$emit('manage');

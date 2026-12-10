@@ -45,3 +45,25 @@ test('wiring: answer text, copied text and question cards go through the guard',
   assert.match(bubble, /answerPlainText\(humanizeToolNames\(legalReadableText\(/)
   assert.match(card, /<MarkdownPreview :content="humanizeToolNames\(text\)" \/>/)
 })
+
+test('Charts plugin panel: language comes from the caller, missing locale keys never reach the user', () => {
+  // App language setting says Chinese, the plugin iframe's i18n says English: the caller's flag wins.
+  assert.equal(zh.humanizeToolNames('Not calling litigation_render.', true), 'Not calling ' + en.toolDisplayName('litigation_render') + '.')
+  assert.equal(en.humanizeToolNames('未调用 litigation_render。', false), '未调用 ' + zh.toolDisplayName('litigation_render') + '。')
+  // Business-plugin bundles ship only some locale namespaces; vue-i18n then returns the key itself.
+  const plugin = vm.createContext({ isEnglish: () => true, t: key => key })
+  vm.runInContext(source, plugin)
+  const out = plugin.humanizeToolNames('Used `deadline_compute` first.')
+  assert.ok(!out.includes('editor.officeToolNames') && !out.includes('deadline_compute'), out)
+})
+
+test('wiring: Charts panel model text goes through the guard with the panel locale', () => {
+  const panel = readFileSync(new URL('../../src/components/LitigationVisualPanel.vue', import.meta.url), 'utf8')
+  assert.match(panel, /humanizeToolNames\(text, !String\(this\.\$i18n\?\.locale \|\| ''\)\.startsWith\('zh'\)\)/)
+  for (const shown of ['humanized(generation.message)', 'humanized(generation.question.text)', 'humanized(option)',
+    'humanized(generation.question.descriptions[index])', 'humanized(latestReply)', 'humanized(message.content)']) {
+    assert.ok(panel.includes(shown), shown)
+  }
+  // The answer sent back is the original option text, not the display text.
+  assert.match(panel, /selectAnswer\(option\)/)
+})

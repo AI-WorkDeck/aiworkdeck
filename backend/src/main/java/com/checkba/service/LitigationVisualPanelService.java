@@ -379,6 +379,20 @@ public class LitigationVisualPanelService {
                     + "二是我确认之后 litigation_render 成功返回，你再交付说明。"
                     + "除此之外不要用总结、表格或 <final> 结束本轮。";
 
+    /**
+     * 图表对话把模型在工具调用之间写的每一句话都显示给律师（dev-board#2115，QA N19：叙述里满是
+     * scope.txt、verdicts.json、check_classify、offer 阶段、fileId=69）。放在完成判据之前：末位留给判据。
+     */
+    static final String PLAIN_WORDS =
+            "\n\n你在工具调用之间写的每一句话我都会在图表对话里看到：用律师听得懂的话说进展"
+                    + "（例如「材料已读完，正在逐句判断哪些是已发生的事实」），"
+                    + "不要写工具名、阶段名、中间文件名（如 verdicts.json、scope.txt）、校验名（check_ 开头）或文件/文件夹 ID。"
+                    // B5-2132：交付说明里出现「The user left the accent choice to me」「the pipeline requires me」「21-character limit」
+                    + "直接对律师说话（称「您」，不说「用户」）；不讲工具、管线或渲染器怎么工作、有什么要求或字数限制，"
+                    + "只说这对图意味着什么（例如「最后一条太长，删掉了『被告仍未付款』几个字」）；出错重试一句带过。"
+                    // dev-board#2152：交付说明开头出现「The render completed successfully and the user has confirmed … I'll deliver now.」
+                    + "交付说明第一句就讲这张图，不写「图已保存、渲染成功、用户已确认、我现在交付」这类过渡或自述。";
+
     /** 时间轴大师那条管线的同款判据：中途的勾选清单同样是合法的停下点。 */
     private static final String COMPLETION_CRITERION_TIMELINE =
             "\n\n本轮只有两种正确的结束方式：一是把工具列出的勾选清单用 <question>+<option> "
@@ -413,6 +427,9 @@ public class LitigationVisualPanelService {
             sb.append("\n3. 最后用 litigation_timeline_render 出图。");
             sb.append("\n中间产物（verdicts/parts/skeleton/items）一律经工具参数提交，"
                     + "不要用 write_file 存成项目文件。");
+            // dev-board#2152（真 DeepSeek）：语言行放在 PLAIN_WORDS 之后——放前面时模型照抄后面的中文示例句开场
+            sb.append(PLAIN_WORDS);
+            sb.append(com.checkba.service.ai.tools.ChartsUiLanguage.kickoffLanguageLine());
             sb.append(COMPLETION_CRITERION_TIMELINE);
             return sb.toString();
         }
@@ -431,6 +448,8 @@ public class LitigationVisualPanelService {
         sb.append("\n4. 出图成功后再向我交付说明。");
         sb.append("\n\n语义地图全程作为工具参数内联传递：不要用 write_file 把它存成项目文件，");
         sb.append("也不要用 read_file 读回来。原文逐字保留，不要改动任何表述。");
+        sb.append(PLAIN_WORDS);
+        sb.append(com.checkba.service.ai.tools.ChartsUiLanguage.kickoffLanguageLine());
         sb.append(COMPLETION_CRITERION_MAP);
         return sb.toString();
     }

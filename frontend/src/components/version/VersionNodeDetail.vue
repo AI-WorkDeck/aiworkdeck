@@ -1,13 +1,13 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="awd-mask" @tap.self="$emit('close')">
+  <view v-awd-modal class="awd-mask" @tap.self="$emit('close')">
     <view class="awd-dialog detail-dialog">
       <view class="awd-header">
         <text class="awd-title">{{ version.note || version.message }}</text>
       </view>
       <view class="awd-body">
-        <view class="detail-meta">{{ version.authorName }} · {{ when }}</view>
+        <view class="detail-meta">{{ authorLabel(version) }} · {{ when }}</view>
         <view v-if="loadError" class="detail-error">
           <text class="detail-error-desc">{{ $t('version.changesLoadFailedDesc') }}</text>
           <text class="detail-error-retry" @tap="load">{{ $t('common.retry') }}</text>
@@ -31,7 +31,7 @@
       </view>
     </view>
 
-    <view v-if="milestoneNaming" class="awd-mask" @tap.self="milestoneNaming = false">
+    <view v-awd-modal v-if="milestoneNaming" class="awd-mask" @tap.self="milestoneNaming = false">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameMilestoneTitle') }}</text></view>
         <view class="awd-body">
@@ -48,7 +48,7 @@
       </view>
     </view>
 
-    <view v-if="draftNaming" class="awd-mask" @tap.self="draftNaming = false">
+    <view v-awd-modal v-if="draftNaming" class="awd-mask" @tap.self="draftNaming = false">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameDraftTitle') }}</text></view>
         <view class="awd-body">
@@ -68,6 +68,7 @@
 </template>
 
 <script>
+import { versionAuthorLabel } from '@/utils/versionAuthor.js'
 import { getVersionChanges } from '@/services/api.js'
 import { createVersionActions } from '@/composables/useVersionActions.js'
 
@@ -122,6 +123,9 @@ export default {
     window.removeEventListener('keydown', this.onKeydown, true)
   },
   methods: {
+    authorLabel(e) {
+      return versionAuthorLabel(e, (k, p) => this.$t(k, p))
+    },
     onKeydown(e) {
       if (e.key !== 'Escape') return
       // 全局确认框（「退回到这一版」的二次确认）开着时让它先处理

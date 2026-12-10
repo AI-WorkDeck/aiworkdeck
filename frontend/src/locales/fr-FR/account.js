@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Enregistrement en cours…",
   "nicknameSaveFailed": "Échec de l'enregistrement : {message}",
   "nicknameTooLong": "Un nom peut contenir au maximum 24 caractères",
+  "nicknameNotAName": "Saisissez un nom, pas une adresse e-mail ni un numéro de téléphone",
   "nicknameEditAction": "Modifier",
   "nicknameAccountHint": "L'enregistrement renomme votre compte AI WorkDeck partout, y compris sur le site web.",
   "redlineAuthorLabel": "Nom sur les modifications suivies et commentaires",

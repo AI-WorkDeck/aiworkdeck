@@ -12,7 +12,7 @@ for (const repeated of [false, true]) test(`guest exit settles an unlimited comp
   const executor = createRelayExecutor({ send() {}, subscribe: () => () => {} })
   const pending = executor.executeCommand('build_comparison_document', {}, { waitForCompletion: true })
   let restarts = 0
-  const vm = { executor, _guestGoneAt: repeated ? Date.now() : null, appendLog() {}, remountEditor: async () => { restarts++ } }
+  const vm = { executor, _guestGoneAt: repeated ? Date.now() : null, appendLog() {}, currentRevisionView: () => null, remountEditor: async () => { restarts++ } }
   await method.call(vm, 'crashed')
   assert.equal((await pending).code, 'EDITOR_DISPOSED')
   assert.equal(restarts, repeated ? 0 : 1)

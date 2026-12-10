@@ -64,7 +64,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function api(ep, opts = {}) {
   const r = await fetch(BACKEND + ep, {
     method: opts.method || 'GET',
-    headers: { 'Content-Type': 'application/json' },
+    // Seed like the real client: it declares the UI language on every call, and the backend writes
+    // background version titles (「初始版本」, autosaves) in the language of the change (dev-board#2198).
+    headers: { 'Content-Type': 'application/json', 'X-App-Language': 'zh-CN' },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   })
   if (!r.ok) throw new Error(`${opts.method || 'GET'} ${ep} -> HTTP ${r.status}`)
@@ -88,20 +90,23 @@ async function seedDemoProject() {
     for (let attempt = 1; ; attempt++) {
       const form = new FormData()
       form.append('file', new Blob([bytes]), name)
-      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', body: form })
+      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
       if (r.status === 423 && attempt < 60) { await sleep(500); continue }
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || j.code !== 0) throw new Error('写字节失败: ' + name + ' HTTP ' + r.status)
       break
     }
   }
-  // 版本记录会在后台把这批改动自动记一笔；等它落定再截，否则底栏「N 个文件待提交」与
-  // 「改动已自动记录」随时序来回变。
+  // 版本记录会在后台把这批改动自动记一笔；等它落定再截，否则底栏数字与概览「动态」随时序变。
+  // 落定 = 时间线上有了这笔自动记录（初始版本 + 1）且底栏数字 = 这批文件数。changedCount 是
+  // 「上个版本之后改动了的文件」（工作区 ∪ 工作段已自动存档的，dev-board#2106），自动存档后不再归零。
   const settleStart = Date.now()
   const deadline = settleStart + 180000
   for (;;) {
     const s = await api('/api/projects/' + proj.id + '/version/status')
-    if (s && s.data && s.data.changedCount === 0) break
+    const tl = await api('/api/projects/' + proj.id + '/version/timeline?limit=5').catch(() => null)
+    const versions = (tl && tl.data && tl.data.versions) || []
+    if (s && s.data && s.data.changedCount === files.length && versions.length >= 2) break
     if (Date.now() > deadline) throw new Error('版本记录 180s 内未落定: ' + JSON.stringify(s).slice(0, 200))
     await sleep(1000)
   }
@@ -336,6 +341,10 @@ const SHOTS = [
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '客户协作')
+      // Patrol 1202-0045: in the lawyer's own case the Clients rail keeps the lawyer side; the client join page
+      // is the 「受邀项目」 entry at the bottom of that pane.
+      await page.waitForSelector('.dd-client-joined', { timeout: 20000 })
+      await page.click('button.dd-client-joined')
       await waitText(page, '律师发送的访问码')
       // The join form renders before the connection list has loaded; until it has, a 「正在加载」 line sits
       // under it, so the shot depended on timing (POLISH X52: 14086 vs 15846 px on the same code).

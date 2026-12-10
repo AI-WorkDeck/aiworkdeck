@@ -209,4 +209,12 @@ export default {
   "weekTitlePlaceholder": "Funktionsbezeichnung, höchstens {n} Zeichen",
   "weekEmpty": "Keine Mitgliederdaten für diese Woche",
   "weekHoursShort": "{hours} Std.",
+  "memoryNoTeam": "Noch kein Team",
+  "memoryNoFirm": "Team gehört zu keiner Kanzlei",
+  "memoryReasonNoProject": "Öffnen Sie zuerst ein Projekt",
+  "memoryReasonProjectForbidden": "Kein Zugriff auf dieses Projekt",
+  "memoryReasonTemporarilyUnavailable": "Vorübergehend nicht verfügbar",
+  "memoryReasonNotConnected": "Nicht bei einem AI WorkDeck-Konto angemeldet",
+  "memoryReasonSharedUnconfigured": "Auf diesem Server nicht eingerichtet",
+  "memoryReasonNotBound": "Nicht mit einem AI WorkDeck-Konto verknüpft",
 }

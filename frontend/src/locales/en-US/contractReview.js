@@ -37,6 +37,7 @@ export default {
   "noResults": "No review record for this document yet.",
   "reviewedAt": "Reviewed at: {time}",
   "stale": "The document has changed since this review. These results describe an earlier version; run a new review.",
+  "pendingChanges": "The document still has {count} tracked change that is not accepted or rejected. These results read the text as if it were accepted; if it is rejected, the conclusion may differ. Resolve it and review again for a final check. | The document still has {count} tracked changes that are not accepted or rejected. These results read the text as if they were all accepted; if any are rejected, the conclusion may differ. Resolve them and review again for a final check.",
   "snapshotHint": "Results retain the standard version and rule snapshot used, and apply only to the document saved at review time.",
   "locate": "Source text at review time; click to find it in the current document, which may have changed",
   "noQuote": "No source text available to locate.",

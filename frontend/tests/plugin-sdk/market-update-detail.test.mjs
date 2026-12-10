@@ -3,9 +3,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '../../src/utils/marketUpdates.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '../../src/utils/marketUpdates.js'
 import { formatDownloads, isChineseOnly } from '../../src/utils/marketContent.js'
 import { applyPluginUpdate } from '../../src/utils/pluginUpdateFlow.js'
+import { isVerdictless, marketFailureText, pluginLanded } from '../../src/utils/marketActionFailure.js'
 import { APP_LANGUAGE_EVENT } from '../../src/utils/appLanguage.js'
 import { APP_THEME_EVENT } from '../../src/utils/appTheme.js'
 
@@ -30,10 +31,10 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
   const calls = [], toasts = [], confirmations = [], events = []
   const translate = (key, vars = {}) => key + (Object.keys(vars).length ? JSON.stringify(vars) : '')
   const deps = {
-    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly, applyPluginUpdate,
+    mergePluginCatalog, isPluginUpdateAvailable, paidState, canInstall, formatDownloads, isChineseOnly, applyPluginUpdate, isVerdictless, marketFailureText, pluginLanded,
     refreshEntitlements: async () => { if (state.purchaseOnRefresh) state.remote.purchased = true },
     requireAccount: async () => { state.accountConnected = true; return true },
-    errorText: (e, fallback) => fallback, console: quiet, PERMISSION_LABELS: { im: 'Chat', file_write: 'Write files' }, CATEGORY_LABELS: {},
+    errorText: (e, fallback) => e?.message || fallback, console: quiet, PERMISSION_LABELS: { im: 'Chat', file_write: 'Write files' }, CATEGORY_LABELS: {},
     uni: {
       showModal(options) { confirmations.push(options); options.success({ confirm }) },
       showToast(options) { toasts.push(options.title) },
@@ -49,6 +50,7 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
     installMarketPlugin: async id => {
       calls.push(['install', id])
       if (state.installFails) throw Error('signature rejected')
+      if (state.installThrows) { const e = state.installThrows; if (e.landed) state.local = localPlugin({ version: state.remote.version, permissions: [...state.remote.permissions], enabled: false }); throw e.error }
       state.local = localPlugin({ version: state.remote.version, permissions: [...state.remote.permissions], enabled: false, ...state.actualInstalled })
     },
     installBundledPlugin: async id => { calls.push(['bundled', id]); throw Error('must not install an older bundled copy') },
@@ -67,13 +69,13 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
     installedInfo: state.local && structuredClone(state.local), marketInfo: structuredClone(state.remote),
     busy: false, pluginBusyId: '', pluginActionError: '', pluginActionHint: '',
     reloadGeneration: 0, contributionGeneration: 0, settingsGeneration: 0,
-    pluginActionErrors: {}, pluginActionHints: {}, plugins: state.local ? [structuredClone(state.local)] : [],
+    pluginActionErrors: {}, pluginActionHints: {}, pluginFailedTargets: {}, plugins: state.local ? [structuredClone(state.local)] : [],
     loadContribution: async () => {}, stopPackPoll() {},
     loadSkills: async () => {}, loadMarket: async () => {},
   }
   const source = kind === 'detail' ? detail : pane
   const names = kind === 'detail'
-    ? ['reload', 'loadContribution', 'notifyChanged', 'doInstallPlugin', 'onPluginToggle', 'onPurchasedRefresh', 'loginThenContinue', 'reviewToolChanges']
+    ? ['reload', 'loadContribution', 'notifyChanged', 'doInstallPlugin', 'actionFailureText', 'installLandedDespite', 'onPluginToggle', 'onPurchasedRefresh', 'loginThenContinue', 'reviewToolChanges', 'onOtherSurfaceAction']
     : ['reloadAll', 'loadPlugins', 'loadPluginMarket', 'installPlugin', 'notifyMarketChanged', 'installedPluginVersion', 'pluginUpdateAvailable', 'onToggle', 'permissionLabel', 'marketAction', 'refreshPluginPurchase', 'loginThenInstall']
   for (const name of names) vm[name] = method(source, name, deps).bind(vm)
   if (kind === 'detail') {
@@ -207,7 +209,7 @@ for (const kind of ['detail', 'pane']) {
     await h.install()
     assert.match(h.error(), /market.updateFailed.*signature rejected/)
     assert.equal(h.state.local.version, '0.1.1')
-    assert.equal(h.events.length, 0)
+    assert.equal(h.events.filter(e => e.event !== 'awd:market-action').length, 0, 'nothing changed, so no change event')
     assert.ok(h.toasts.every(t => !t.includes('updatedToast')))
     h.state.installFails = false
     await h.install()
@@ -423,4 +425,222 @@ test('toggling while settings are loading keeps the in-flight settings response'
   assert.deepEqual(h.vm.pluginSettings, [{ key: 'endpoint', value: 'saved' }])
   assert.deepEqual(h.vm.settingsDraft, { endpoint: 'saved' })
   assert.deepEqual(h.vm.ownThemes, [{ pluginId: 'project-im', id: 'theme' }])
+})
+
+// dev-board#2153: aifirm-partner 1.0.10 installed in the backend, but the request timed out on a slow network and the
+// detail page said 「需要管理员权限」 and stayed stale.
+const timeout = () => Object.assign({}, { errMsg: 'request:fail timeout' })
+
+test('detail: an install that timed out but landed shows the real installed state, not a permissions error', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: true }
+  await h.install()
+  assert.equal(h.error(), '')
+  assert.equal(h.vm.installedInfo.version, '0.2.0')
+  assert.equal(h.toasts.at(-1), 'market.installedUsableHint')
+  assert.ok(h.toasts.every(t => !t.includes('installFailedNeedAdmin')))
+  assert.equal(h.events.length, 1, 'the market list is told about the install')
+})
+
+test('detail: an install that timed out and did not land says so, reloads, and never claims missing admin rights', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: false }
+  let reloads = 0
+  const getPlugins = h.state.getPlugins
+  h.state.getPlugins = async () => { reloads++; return getPlugins ? getPlugins() : [] }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+  assert.ok(!h.error().includes('NeedAdmin'))
+  assert.equal(h.vm.installedInfo, null)
+  assert.ok(reloads >= 1, 'the page re-reads the real state')
+})
+
+test('detail: only an actual 403 reads as missing administrator rights', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: Object.assign(new Error(''), { status: 403 }), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'market.installFailedNeedAdmin')
+  const refused = harness('detail', { local: null })
+  refused.state.installThrows = { error: Object.assign(new Error('Administrator permission required'), { status: 403 }), landed: true }
+  await refused.install()
+  assert.equal(refused.error(), 'Administrator permission required', 'a refusal is a verdict: no re-check turns it into success')
+})
+
+test('detail: an update that timed out but landed continues the normal update flow (re-enable after the check)', async () => {
+  const h = harness('detail')
+  h.state.installThrows = { error: timeout(), landed: true }
+  await h.install()
+  assert.equal(h.error(), '')
+  assert.equal(h.state.local.version, '0.2.0')
+  assert.equal(h.state.local.enabled, true)
+  assert.equal(h.toasts.at(-1), 'market.updatedToast')
+})
+
+test('detail: an install that comes up enabled (bundled) says "Installed", not "enable it to use"', async () => {
+  const h = harness('detail', { local: null })
+  h.state.actualInstalled = { enabled: true }
+  await h.install()
+  assert.equal(h.error(), '')
+  assert.equal(h.toasts.at(-1), 'market.genericInstalledToast')
+})
+
+// dev-board#2153 sibling paths (first-time-right type 1): the Marketplace list (incl. Update all / automatic updates via
+// applyPluginUpdate) had the same fallback.
+const fresh = () => remotePlugin({ installed: false, updatable: false })
+test('list: a timed-out install that landed continues instead of claiming missing admin rights', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: true }
+  await h.install()
+  assert.deepEqual(h.calls[0], ['install', 'project-im'], 'the install really ran')
+  assert.equal(h.error() || '', '')
+  assert.ok(h.toasts.every(t => !t.includes('NeedAdmin')), h.toasts.join(','))
+})
+
+test('list: a timed-out install that did not land reloads and uses the catalogue text', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+})
+
+test('applyPluginUpdate: a timed-out update that landed still re-enables after the permission check', async () => {
+  const calls = []
+  let installed = false
+  const api = {
+    install: async () => { installed = true; throw { errMsg: 'request:fail timeout' } },
+    getPlugins: async () => installed ? [{ id: 'p', version: '2.0.0', permissions: ['a'], enabled: false }] : [],
+    setEnabled: async (id, on) => { calls.push([id, on]) },
+  }
+  const { hint } = await applyPluginUpdate({ id: 'p', version: '2.0.0', permissions: ['a'] }, { id: 'p', version: '1.0.0', enabled: true }, api)
+  assert.equal(hint, '')
+  assert.deepEqual(calls, [['p', true]])
+  await assert.rejects(applyPluginUpdate({ id: 'p', version: '3.0.0', permissions: ['a'] }, null, api), e => e.errMsg === 'request:fail timeout',
+    'not there at the approved version: the failure stands')
+  await assert.rejects(applyPluginUpdate({ id: 'p', version: '2.0.0' }, null, { ...api, install: async () => { throw Object.assign(new Error('nope'), { status: 403 }) } }),
+    /nope/, 'a refusal is a verdict, never re-checked into success')
+})
+
+test('list: the install toast follows the reloaded enabled state (dev-board#2153 toast sibling)', async () => {
+  const off = harness('list', { local: null, remote: fresh() })
+  await off.install()
+  assert.equal(off.toasts.at(-1), 'market.installedEnableHint')
+  const on = harness('list', { local: null, remote: fresh() })
+  on.state.actualInstalled = { enabled: true }
+  await on.install()
+  assert.equal(on.toasts.at(-1), 'market.genericInstalledToast')
+})
+
+// dev-board#2170: the detail's "Latest version" never shows a registry version lower than (or equal to) the
+// installed one; it uses the same comparison as the update badges and Update all.
+test('detail: Latest version shows Up to date unless the registry version is strictly newer', () => {
+  const text = method(detail, 'latestVersionText', { isNewerVersion })
+  const row = (installed, latest) => text.call({ $t: k => k, installedInfo: { version: installed }, marketInfo: { version: latest } })
+  assert.equal(row('1.0.20', '1.0.14'), 'market.upToDate', 'cn litigation-visual on build 7: lower registry entry')
+  assert.equal(row('1.0.20', '1.0.20'), 'market.upToDate')
+  assert.equal(row('1.0.14', '1.0.20'), 'v1.0.20', 'a genuinely newer version still shows')
+  assert.equal(row('1.0.9', '1.0.10'), 'v1.0.10', 'numeric, not string, comparison')
+  // R2: wherever the row says Up to date, the Update badge/button and Update all agree (no update offered).
+  for (const [i, l] of [['1.0.20', '1.0.14'], ['1.0.20', '1.0.20'], ['1.0.14', '1.0.20']]) {
+    assert.equal(row(i, l) !== 'market.upToDate', isPluginUpdateAvailable({ version: l }, { version: i }), `${i} vs ${l}`)
+  }
+})
+
+test('list: the installed card note uses the same Latest rule (dev-board#2170 sibling)', () => {
+  const vm = { $t: k => k, plugins: [{ id: 'lv', version: '1.0.20' }] }
+  vm.installedPluginVersion = method(pane, 'installedPluginVersion', {}).bind(vm)
+  const text = method(pane, 'latestVersionText', { isNewerVersion }).bind(vm)
+  assert.equal(text({ id: 'lv', version: '1.0.14' }), 'market.upToDate')
+  assert.equal(text({ id: 'lv', version: '1.0.21' }), 'v1.0.21')
+})
+
+test('list: an installed card never prints the bare registry version next to the Installed/Latest note (dev-board#2170 review)', () => {
+  const idLine = pane.match(/<text class="card-id">(\{\{ m\.id \}\}[\s\S]*?)<\/text>/)
+  assert.ok(idLine, 'card-id line found')
+  // The registry version may only appear when there is no installed version (then the note line is absent).
+  assert.match(idLine[1], /installedPluginVersion\(m\) \? '' : ' · v' \+ \(m\.version \|\| '1\.0\.0'\)/)
+  assert.doesNotMatch(idLine[1].replace(/installedPluginVersion\(m\) \? '' : ' · v' \+ \(m\.version \|\| '1\.0\.0'\)/, ''), /m\.version/)
+})
+
+test('list: a plugin installed locally reads Installed (no dead Install button) even when its catalogue entry leaves installed unset (dev-board#2170 sibling)', () => {
+  assert.match(pane, /<view v-for="m in pluginCards" :key="m\.id" class="ed-card">/, 'plugin cards render from pluginCards')
+  const cards = method(pane, 'pluginCards', {})
+  const vm = { plugins: [{ id: 'calendar', version: '1.1.16' }], marketPlugins: [{ id: 'calendar', version: '1.1.16' }, { id: 'voice', version: '1.0.23' }, { id: 'lv', version: '1.0.24', installed: true }] }
+  const out = cards.call(vm)
+  assert.equal(out[0].installed, true, 'bundled entry with a local install (offline registry) is installed')
+  assert.equal(out[1].installed, undefined, 'not installed locally stays as is')
+  assert.equal(out[2], vm.marketPlugins[2], 'entries already marked installed are untouched')
+})
+
+// dev-board#2153 R3 (Q, build 9, send-back type 4): a held install timed out on the detail page, the lawyer retried from
+// the left list, the retry installed, but the detail kept 「暂时连不上插件广场」 under the toggle and showed 加载失败
+// (not progress) during the retry.
+test('detail: a failed install line clears once a later reload shows the plugin installed (retry from the list)', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: true })
+  assert.equal(h.vm.busy, true, 'the detail shows progress while the list installs')
+  assert.equal(h.error(), '', 'no old failure while the retry runs')
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.vm.onOtherSurfaceAction({ id: 'project-im', busy: false })
+  assert.equal(h.vm.busy, false)
+  assert.equal(h.vm.installedInfo.version, '0.2.0')
+  assert.equal(h.error(), '')
+})
+
+test('detail: the stale failure also clears on a plain refresh (sidebar change event) once the install landed', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.ok(h.error())
+  await h.reload()
+  assert.ok(h.error(), 'still not installed: the failure stays')
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.reload()
+  assert.equal(h.error(), '')
+})
+
+test('detail: a failed update stays visible while the old version is still installed', async () => {
+  const h = harness('detail', { installFails: true })
+  await h.install()
+  assert.match(h.error(), /market.updateFailed/)
+  await h.reload()
+  assert.match(h.error(), /market.updateFailed/, 'reload alone does not hide a real update failure')
+})
+
+test('detail: another item being installed elsewhere, or the detail already busy, changes nothing', () => {
+  const h = harness('detail', { local: null })
+  h.vm.pluginActionError = 'x'
+  h.vm.onOtherSurfaceAction({ id: 'other', busy: true })
+  assert.equal(h.vm.busy, false)
+  assert.equal(h.error(), 'x')
+  h.vm.busy = true
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: true })
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: false })
+  assert.equal(h.vm.busy, true, 'its own install keeps the busy state')
+})
+
+test('list (sibling): a failed install line clears once a reload shows it installed; the list announces start and end', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+  assert.deepEqual(h.events.filter(e => e.event === 'awd:market-action').length, 2)
+  await h.reload()
+  assert.ok(h.error())
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.reload()
+  assert.equal(h.error(), '')
+})
+
+test('sidebar install announces start and end to the open detail', () => {
+  const side = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
+  for (const fn of ['installPluginRow', 'installSkillRow']) {
+    const body = side.slice(side.indexOf('async ' + fn + '('), side.indexOf('\n    },', side.indexOf('async ' + fn + '(')))
+    assert.match(body, /\$emit\('awd:market-action', \{ id: row\.id, busy: true \}\)/, fn)
+    assert.match(body, /finally \{[\s\S]*\$emit\('awd:market-action', \{ id: row\.id, busy: false \}\)/, fn)
+  }
+  assert.match(detail, /uni\.\$on\('awd:market-action', this\.onOtherSurfaceAction\)/)
+  assert.match(detail, /uni\.\$off\('awd:market-action', this\.onOtherSurfaceAction\)/)
 })

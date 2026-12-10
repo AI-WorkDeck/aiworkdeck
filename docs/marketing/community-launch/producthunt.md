@@ -16,7 +16,7 @@ AI WorkDeck is an open-source workspace shaped by everyday legal work and collea
 
 ## Maker comment
 
-Hi Product Hunt — I'm Zewei, a practicing lawyer and a partner at Beijing Redsunny Law. Previously, I worked at King & Wood Mallesons, where I supported projects with the legal technology team. I also co-authored a book on legal technology in the era of large language models.
+Hi Product Hunt — I'm Zewei, a practicing lawyer and a partner at Beijing Redsunny Law. Previously, I worked at King & Wood, where I supported projects with the legal technology team. I also co-authored a book on legal technology in the era of large language models.
 
 AI WorkDeck grew out of everyday legal work and conversations with colleagues: reviewing a proposed clause, checking the material behind a finding, and keeping track of revisions across a matter. Those practical needs and colleagues' feedback continue to shape the project.
 

@@ -31,6 +31,7 @@ export default {
   decisionAssistMaterials: 'Attachments, chat history and document bodies are not separately included for tool preselection. Content you paste or write into the current input is still sent.',
   decisionAssistFallback: 'Only helps preselect tool categories; your chosen main model stays the same. Each decision waits at most 2.5 seconds. Low confidence, timeouts or unavailability keep the original workflow.',
   decisionAssistLocal: 'A local model is selected: no tool preselection runs, no content is sent out and no extra charges apply.',
+  decisionAssistUnavailable: 'Not available on the China platform channel: no tool preselection runs, no content is sent out and no extra charges apply.',
 
   activityBackToLatest: 'Back to latest',
   attentionLocatorQuestion: '{n} awaiting your answer',
@@ -399,10 +400,11 @@ export default {
   exportAsWord: 'Export as Word',
   stepN: 'Step {n}',
   timelinePlan: 'Plan · {done}/{total}',
-  timelineExecuting: 'Running {n} operations',
+  timelineExecuting: 'Running {n} operation | Running {n} operations',
   timelineExecutingTool: '{name}... {sec}s',
-  timelineExecuted: 'Ran {n} operations',
-  timelineExecutionError: '{n} operations · Needs attention',
+  timelineExecuted: 'Ran {n} operation | Ran {n} operations',
+  timelineExecutionError: '{n} operation · Needs attention | {n} operations · Needs attention',
+  timelineAwaitingApproval: '{n} operation · Waiting for your approval | {n} operations · Waiting for your approval',
   stepsGroup: 'Steps',
   approvalNeededFlag: 'Action Needed',
   // ---- Copy (dev-board#790) ----
@@ -464,7 +466,7 @@ export default {
   toolsUsed: 'Tools used',
   noToolsUsed: 'No tools called (answered from the task description alone)',
   roundsLabel: 'Rounds',
-  roundsN: '{n} rounds',
+  roundsN: '{n} round | {n} rounds',
   unknown: 'Unknown',
   actualModel: 'Actual model',
   subtaskIdLabel: 'Subtask ID',
@@ -491,6 +493,9 @@ export default {
   // Plan review (dev-board#1022)
   openRevisionBtn: 'Open Revision',
   reviewInProgress: 'Revising · {hunks} change(s) · {comments} comment(s)',
+  planReviewUnsubmittedTitle: 'The plan is still being revised',
+  planReviewUnsubmittedContent: 'The review tab has {hunks} change(s) and {comments} comment(s) that are not submitted. Proceed here runs the original plan without them. To include them, use "{submit}" in the review tab.',
+  planReviewUnsubmittedConfirm: 'Run original plan',
   reviewFileMissing: 'Cannot find the project file for this plan. Revise it in the card instead.',
   reviewConversationSwitchFailed: 'Could not switch back to the conversation of this plan. The revision was not sent.',
   // Smart Mode (dev-board#1434)

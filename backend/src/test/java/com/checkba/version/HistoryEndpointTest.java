@@ -244,6 +244,38 @@ class HistoryEndpointTest {
         when(sessionService.listDrafts(PROJECT)).thenReturn(List.of(d));
     }
 
+    // ---------- 时间线的 self（dev-board#2054，0.94.1 RC row 4） ----------
+
+    /** 走 Spring 同一套 Jackson 序列化：self 平铺在版本行上，原有字段一个不少。 */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> timelineRow(ResponseEntity<Map<String, Object>> res, String sha) {
+        Object versions = data(res).get("versions");
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        List<Map<String, Object>> rows = mapper.convertValue(versions, List.class);
+        return rows.stream().filter(r -> sha.equals(r.get("sha"))).findFirst()
+                .orElseThrow(() -> new AssertionError("时间线里没有 " + sha));
+    }
+
+    @Test
+    @DisplayName("时间线与稿时间线都标出哪一版是我交的：署名是打码手机号时前端才不会把我写成「同事」")
+    void timelinesMarkMyOwnVersions() throws Exception {
+        String mine = commit("我这边改的", "核对注册资本", "session");
+        String theirs = commitAs("合同.txt", "同事改的", "同事的意见", "律师乙", "lvshiyi@collab.aiworkdeck.local");
+
+        Map<String, Object> mineRow = timelineRow(controller.timeline(PROJECT, 50, null, "sess"), mine);
+        assertEquals(Boolean.TRUE, mineRow.get("self"), "我自己交的那版");
+        assertEquals("陆知微", mineRow.get("authorName"), "原有字段照旧平铺");
+        assertEquals(Boolean.FALSE, timelineRow(controller.timeline(PROJECT, 50, null, "sess"), theirs).get("self"));
+
+        try (var r = repoSvc.open(PROJECT); Git g = new Git(r)) {
+            g.branchCreate().setName("draft/9").setStartPoint(theirs).call();
+        }
+        haveOneDraft("draft/9", "试验稿");
+        var draft = controller.draftTimeline(PROJECT, 3L, 50, "sess");
+        assertEquals(Boolean.TRUE, timelineRow(draft, mine).get("self"));
+        assertEquals(Boolean.FALSE, timelineRow(draft, theirs).get("self"));
+    }
+
     // ---------- 类型判定 ----------
 
     @Test

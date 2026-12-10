@@ -147,6 +147,7 @@ import MarkdownIt from 'markdown-it'
 import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
+import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
 import { wikiLinkPlugin, vaultEditorExtensions } from '@/utils/vaultLinks.js'
 import {
@@ -231,7 +232,7 @@ export default {
   },
   created() {
     // 每篇笔记一个适配器（makeAdapter），这里只建共用的编辑器扩展与预览渲染
-    const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true }))
+    const md = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true, typographer: true })).use(taskListPlugin)
     md.use(wikiLinkPlugin, { rawUrl: (target) => this.embedUrl(target) })
     this._embedCache = {}
     this._editor = null
@@ -673,7 +674,7 @@ export default {
 .vault-sync-dot.s-offline, .vault-sync-dot.s-paused { background: var(--awd-warning-text); }
 .vault-sync-dot.s-error, .vault-sync-dot.s-no_access { background: var(--awd-danger-text); }
 .vault-sync-issues { margin: 0 8px 6px; display: flex; flex-direction: column; gap: 2px; }
-.vault-sync-issue { font-size: 11px; color: var(--awd-text-2); cursor: pointer; word-break: break-all; }
+.vault-sync-issue { font-size: 11px; color: var(--awd-text-2); cursor: pointer; word-break: normal; overflow-wrap: anywhere; }
 .vault-sync-issue.warn { color: var(--awd-warning-text); cursor: default; }
 .vault-row-lock { display: flex; color: var(--awd-text-3); }
 .vault-aside-tabs { display: flex; gap: 10px; margin-bottom: 4px; }
@@ -692,7 +693,7 @@ export default {
 .vault-aside-hint { margin-top: auto; font-size: 11px; color: var(--awd-text-3); padding-top: 12px; }
 .vault-hit { padding: 5px 6px; border-radius: 4px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
 .vault-hit:hover { background: var(--awd-accent-wash); }
-.vault-hit-name { font-size: 12px; color: var(--awd-text); word-break: break-all; }
+.vault-hit-name { font-size: 12px; color: var(--awd-text); word-break: normal; overflow-wrap: anywhere; }
 .vault-hit-name.unresolved { color: var(--awd-text-3); font-style: italic; }
 .vault-hit-snip { font-size: 11px; color: var(--awd-text-3); word-break: break-word; }
 .vault-empty { padding: 12px 8px; font-size: 12px; color: var(--awd-text-3); display: flex; flex-direction: column; gap: 6px; }

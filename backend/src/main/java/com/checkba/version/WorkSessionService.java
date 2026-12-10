@@ -5,6 +5,8 @@ package com.checkba.version;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.AppLanguageScope;
+import com.checkba.service.AppLanguageService;
 import com.checkba.service.LangText;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.TaskScheduler;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -122,12 +125,21 @@ public class WorkSessionService {
      * diskScan：信号来自对账扫盘（外部改动、或版本操作自己切分支改写了文件的修改时间）。
      * 这种信号只在工作区相对 HEAD 真有改动时才开新工作段（QA D10）。
      */
-    private record PendingActor(Long userId, String userName, boolean diskScan) {
+    private record PendingActor(Long userId, String userName, boolean diskScan, String language) {
+        /** language: the UI language of the request that sent the signal (null on threads without one). */
+        PendingActor(Long userId, String userName, boolean diskScan) {
+            this(userId, userName, diskScan, AppLanguageScope.current());
+        }
         PendingActor(Long userId, String userName) { this(userId, userName, false); }
     }
 
-    /** 结束工作把工作段并回主线成功后发布，供 CloudSyncService（同包）监听触发自动上传。 */
-    public record MainlineMergedEvent(long projectId) {}
+    /**
+     * 结束工作把工作段并回主线成功后发布，供 CloudSyncService（同包）监听触发自动上传。
+     * language: the ending user's UI language; the async upload re-enters it (dev-board#2198).
+     */
+    public record MainlineMergedEvent(long projectId, String language) {
+        public MainlineMergedEvent(long projectId) { this(projectId, AppLanguageScope.current()); }
+    }
 
     /**
      * 还没开版本记录的项目收到了第一个变更信号（dev-board#438）。由
@@ -137,7 +149,12 @@ public class WorkSessionService {
      * 反过来注入进来就是一圈构造器循环依赖。事件把方向捋直了——本服务只管发信号，
      * 谁去开、开不开由那边裁决。
      */
-    public record AutoEnableRequest(long projectId, Long userId, String userName) {}
+    /** language: UI language of the signal that asked (the initial-version commit is written off-thread). */
+    public record AutoEnableRequest(long projectId, Long userId, String userName, String language) {
+        public AutoEnableRequest(long projectId, Long userId, String userName) {
+            this(projectId, userId, userName, AppLanguageScope.current());
+        }
+    }
 
     /** 结束工作等仓库锁的上限（dev-board#2033）；包可见供单测缩短。 */
     long endSessionLockWaitMs = 15_000;
@@ -276,9 +293,9 @@ public class WorkSessionService {
     }
 
     /** 发一个自动开启请求，绝不让它影响调用方（改动信号是主流程的旁路，见类注释）。 */
-    private void requestAutoEnable(long projectId, Long userId, String userName) {
+    private void requestAutoEnable(long projectId, Long userId, String userName, String language) {
         try {
-            eventPublisher.publishEvent(new AutoEnableRequest(projectId, userId, userName));
+            eventPublisher.publishEvent(new AutoEnableRequest(projectId, userId, userName, language));
         } catch (Exception e) {
             log.debug("发起自动开启版本记录失败（已忽略）: project={}", projectId, e);
         }
@@ -561,8 +578,9 @@ public class WorkSessionService {
     private void deferSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         // An ordinary signal waiting in the queue must not be downgraded by a later scan signal.
-        deferredSignals.merge(projectId, actor, (old, next) -> !old.diskScan() && next.diskScan()
-                ? new PendingActor(next.userId(), next.userName()) : next);
+        // A signal without a language (scan thread) keeps the language of the one it replaces.
+        deferredSignals.merge(projectId, actor, (old, next) -> new PendingActor(next.userId(), next.userName(),
+                old.diskScan() && next.diskScan(), next.language() != null ? next.language() : old.language()));
         scheduleSignal(projectId);
     }
 
@@ -605,7 +623,7 @@ public class WorkSessionService {
     private void applyChangeSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         if (!repoService.isInitialized(projectId)) {
-            requestAutoEnable(projectId, actor.userId(), actor.userName());
+            requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
             return;
         }
         if (awaitingAdoptResolution(projectId)) return;
@@ -627,7 +645,7 @@ public class WorkSessionService {
                 sessionRepository.save(session);
             }
         }
-        actors.put(projectId, actor);
+        rememberActor(projectId, actor);
         scheduleDebounceCommit(projectId);
         if (!draft) armIdleTimer(projectId, sessionId);
     }
@@ -643,7 +661,8 @@ public class WorkSessionService {
                     PendingActor a = actors.get(projectId);
                     if (a == null) return;
                     try {
-                        commitNow(projectId, a.userId(), a.userName(), null);
+                        AppLanguageScope.run(backgroundLanguage(a),
+                                () -> commitNow(projectId, a.userId(), a.userName(), null));
                         autosaveFailureStreak.remove(projectId);
                     } catch (Exception e) {
                         int streak = autosaveFailureStreak.merge(projectId, 1, Integer::sum);
@@ -709,7 +728,7 @@ public class WorkSessionService {
             Long userId = a != null ? a.userId() : null;
             String userName = a != null ? a.userName() : null;
             Long endingId = current.get().getId();
-            endSession(projectId, userId, userName, null);
+            AppLanguageScope.run(backgroundLanguage(a), () -> endSession(projectId, userId, userName, null));
             markIdleEnded(endingId);
             log.info("空闲超时自动结束一段工作: project={}", projectId);
         } catch (Exception e) {
@@ -717,6 +736,29 @@ public class WorkSessionService {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Records who will sign the next autosave. A signal from a thread without a UI language
+     * (disk scan, deferred dispatch) keeps the language already known for this project.
+     */
+    private void rememberActor(long projectId, PendingActor actor) {
+        actors.merge(projectId, actor, (old, next) -> next.language() != null || old.language() == null ? next
+                : new PendingActor(next.userId(), next.userName(), next.diskScan(), old.language()));
+    }
+
+    /**
+     * Language for titles written off the request thread (autosave, idle end; dev-board#2198):
+     * the signalling user's UI language, else the stored app language, else English — never a zh default.
+     */
+    static String backgroundLanguage(PendingActor actor) {
+        return backgroundLanguage(actor != null ? actor.language() : null);
+    }
+
+    static String backgroundLanguage(String captured) {
+        if (captured != null) return captured;
+        String configured = LangText.configuredLanguage();
+        return configured != null ? configured : AppLanguageService.EN_US;
     }
 
     /** 给刚被空闲定时器结束的段打标记（只在合并成功、段已不再 ACTIVE 时打）。 */
@@ -784,7 +826,7 @@ public class WorkSessionService {
         WorkSession saved = sessionRepository.save(s);
         log.info("开始一段工作: project={}, branch={}", projectId, branch);
 
-        actors.put(projectId, new PendingActor(userId, userName));
+        rememberActor(projectId, new PendingActor(userId, userName));
         armIdleTimer(projectId, saved.getId());
         return saved;
     }
@@ -812,17 +854,43 @@ public class WorkSessionService {
                 return new ExitStatus(true, active.isPresent(), 0, draft, true);
             }
             // One working-tree scan; unlike pendingChangesLocked this must not schedule ingestion.
-            Set<String> paths = new HashSet<>();
-            repoService.pendingChanges(projectId).forEach(change -> paths.add(change.path()));
-            if (active.isPresent()) {
-                // Autosaved work already lives in HEAD, but still awaits the same endSession merge.
-                String base = repoService.mergeBase(projectId, repoService.mainBranch(), active.get().getBranchName());
-                if (base == null) throw VersionException.userFacing(LangText.of(
-                        "无法检查本次工作的版本基线，请稍后重试", "Unable to check the work session baseline; please try again shortly"));
-                repoService.diffNameStatus(projectId, base, "HEAD").forEach(change -> paths.add(change.path()));
+            return new ExitStatus(true, active.isPresent(), changedFileCount(projectId, active, true), draft, false);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Files the next version would contain: the working tree plus, in a work session, what autosave
+     * already committed on its branch ({@code .awd/} excluded). The quit dialog and the status bar
+     * both count this set, so they never disagree (RC3: dialog said 7, status bar 1). Caller holds the lock.
+     */
+    private long changedFileCount(long projectId, Optional<WorkSession> active, boolean requireBase) {
+        Set<String> paths = new HashSet<>();
+        repoService.pendingChanges(projectId).forEach(change -> paths.add(change.path()));
+        if (active.isPresent()) {
+            // Autosaved work already lives in HEAD, but still awaits the same endSession merge.
+            String base = repoService.mergeBase(projectId, repoService.mainBranch(), active.get().getBranchName());
+            if (base == null && requireBase) throw VersionException.userFacing(LangText.of(
+                    "无法检查本次工作的版本基线，请稍后重试", "Unable to check the work session baseline; please try again shortly"));
+            if (base != null) repoService.diffNameStatus(projectId, base, "HEAD").forEach(change -> paths.add(change.path()));
+        }
+        return paths.stream().filter(path -> !path.startsWith(".awd/")).count();
+    }
+
+    /** The status bar's "N files changed": same set as {@link #exitStatus}; like /status it never waits for the lock. */
+    public long changedCountLocked(long projectId) {
+        ReentrantLock lock = repoLock(projectId);
+        if (!lock.tryLock()) throw VersionException.busy(LangText.of(
+                "正在整理版本，请稍后重试", "Version history is busy; please try again shortly"));
+        try {
+            schedulePendingIngest(projectId);
+            if (repoService.repositoryMerging(projectId)) {
+                return repoService.pendingChanges(projectId).stream().filter(c -> !c.path().startsWith(".awd/")).count();
             }
-            long count = paths.stream().filter(path -> !path.startsWith(".awd/")).count();
-            return new ExitStatus(true, active.isPresent(), count, draft, false);
+            Optional<WorkSession> active = activeDraftOnBranch(projectId).isPresent()
+                    ? Optional.empty() : activeSession(projectId);
+            return changedFileCount(projectId, active, false);
         } finally {
             lock.unlock();
         }
@@ -1166,8 +1234,9 @@ public class WorkSessionService {
             if (!onDraftBranch(projectId)) {
                 ensureSession(projectId, userId, userName);
             }
-            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-            String msg = message != null ? message : describePendingChanges(projectId);
+            TreeManifest tree = manifestService.capture(projectId);
+            manifestService.writeToWorkTree(projectId, tree);
+            String msg = message != null ? message : describePendingChanges(projectId, tree);
             return repoService.commitAll(projectId, msg, "auto", null, userName, email(projectId, userId, userName));
         } finally {
             lock.unlock();
@@ -1212,7 +1281,8 @@ public class WorkSessionService {
             }
             // 清单要在判据之前写：只动了文件树的那种改动（软删除进回收站不碰磁盘文件）
             // 只体现在 .awd/tree.json 上，先写才看得见。
-            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
+            TreeManifest tree = manifestService.capture(projectId);
+            manifestService.writeToWorkTree(projectId, tree);
             List<FileChange> changes;
             boolean changesKnown;
             try {
@@ -1231,7 +1301,7 @@ public class WorkSessionService {
                 ensureSession(projectId, userId, AI_AUTHOR_NAME);
             }
             sessionChangedProjects.add(projectId);
-            String msg = changesKnown ? describeChanges(changes)
+            String msg = changesKnown ? describeChanges(projectId, changes, tree)
                     : LangText.of("修改了项目文件", "Edited project files");
             return repoService.commitAll(projectId, msg, "auto", null,
                     AI_AUTHOR_NAME, AI_AUTHOR_EMAIL);
@@ -1691,7 +1761,7 @@ public class WorkSessionService {
             // 校验会兜住，但没必要一开始就制造这个陈旧定时器）。
             if (!onDraftBranch(projectId)) {
                 activeSession(projectId).ifPresent(s -> {
-                    actors.put(projectId, new PendingActor(userId, userName));
+                    rememberActor(projectId, new PendingActor(userId, userName));
                     armIdleTimer(projectId, s.getId());
                 });
             }
@@ -1803,7 +1873,7 @@ public class WorkSessionService {
             LineSwitchResult result = dockAndSwitchTo(projectId, target, userId, userName);
 
             activeWork.ifPresent(s -> {
-                actors.put(projectId, new PendingActor(userId, userName));
+                rememberActor(projectId, new PendingActor(userId, userName));
                 armIdleTimer(projectId, s.getId());
             });
 
@@ -2261,8 +2331,9 @@ public class WorkSessionService {
         if (onDraftBranch(projectId) || activeSession(projectId).isPresent()) {
             commitNow(projectId, userId, userName, null);
         } else if (!repoService.pendingChanges(projectId).isEmpty()) {
-            manifestService.writeToWorkTree(projectId, manifestService.capture(projectId));
-            String msg = describePendingChanges(projectId);
+            TreeManifest tree = manifestService.capture(projectId);
+            manifestService.writeToWorkTree(projectId, tree);
+            String msg = describePendingChanges(projectId, tree);
             repoService.commitAll(projectId, msg, "auto", null, userName, email(projectId, userId, userName));
         }
     }
@@ -2448,6 +2519,61 @@ public class WorkSessionService {
                         + (others == 1 ? " more file" : " more files"));
     }
 
+    /**
+     * 只动了文件树清单（软删除进回收站、从回收站恢复）时，文件名只在清单里：拿 HEAD 的清单
+     * 与这次采集的比，说清楚是哪份文件（巡检 1205-0750）。比不出来仍是「整理了文件结构」。
+     */
+    private String describeChanges(long projectId, List<FileChange> changes, TreeManifest after) {
+        String generic = describeChanges(changes);
+        if (after == null || !changes.stream().allMatch(c -> c.path().startsWith(".awd/"))) return generic;
+        try {
+            String tree = describeTreeChange(manifestService.readAtRef(projectId, "HEAD"), after);
+            return tree != null ? tree : generic;
+        } catch (Exception e) {
+            log.debug("比对文件树清单失败，用通用描述: project={}", projectId, e);
+            return generic;
+        }
+    }
+
+    /** 移入回收站 / 从回收站恢复的节点（父节点同批的只算父节点）；两种都有或都没有时返回 null。 */
+    static String describeTreeChange(TreeManifest before, TreeManifest after) {
+        if (before == null || before.nodes() == null || after == null || after.nodes() == null) return null;
+        Map<String, TreeManifest.Node> old = new HashMap<>();
+        for (TreeManifest.Node n : before.nodes()) if (nodeKey(n) != null) old.put(nodeKey(n), n);
+        List<TreeManifest.Node> trashed = new ArrayList<>();
+        List<TreeManifest.Node> restored = new ArrayList<>();
+        for (TreeManifest.Node n : after.nodes()) {
+            TreeManifest.Node was = nodeKey(n) == null ? null : old.get(nodeKey(n));
+            if (was == null || was.isDeleted() == n.isDeleted()) continue;
+            (n.isDeleted() ? trashed : restored).add(n);
+        }
+        if (trashed.isEmpty() == restored.isEmpty()) return null;
+        List<TreeManifest.Node> moved = trashed.isEmpty() ? restored : trashed;
+        Set<String> keys = new HashSet<>();
+        for (TreeManifest.Node n : moved) keys.add(nodeKey(n));
+        List<String> names = moved.stream()
+                .filter(n -> !keys.contains(n.parentUid() != null ? n.parentUid() : String.valueOf(n.parentId())))
+                .map(n -> displayName(n.name() == null ? "" : n.name()))
+                .toList();
+        if (names.isEmpty()) return null;
+        String first = names.get(0);
+        int others = names.size() - 1;
+        if (!trashed.isEmpty()) {
+            return others == 0
+                    ? LangText.of("把《" + first + "》移入了回收站", "Moved \"" + first + "\" to the Recycle Bin")
+                    : LangText.of("把《" + first + "》等 " + names.size() + " 项移入了回收站",
+                            "Moved \"" + first + "\" and " + others + " more to the Recycle Bin");
+        }
+        return others == 0
+                ? LangText.of("从回收站恢复了《" + first + "》", "Restored \"" + first + "\" from the Recycle Bin")
+                : LangText.of("从回收站恢复了《" + first + "》等 " + names.size() + " 项",
+                        "Restored \"" + first + "\" and " + others + " more from the Recycle Bin");
+    }
+
+    private static String nodeKey(TreeManifest.Node n) {
+        return n.uid() != null ? n.uid() : n.id() == null ? null : String.valueOf(n.id());
+    }
+
     /** 取文件名并去掉扩展名——律师习惯说《股权转让协议》，不说 .docx。 */
     private static String displayName(String path) {
         String name = path.substring(path.lastIndexOf('/') + 1);
@@ -2455,9 +2581,9 @@ public class WorkSessionService {
         return dot > 0 ? name.substring(0, dot) : name;
     }
 
-    private String describePendingChanges(long projectId) {
+    private String describePendingChanges(long projectId, TreeManifest tree) {
         try {
-            return describeChanges(repoService.pendingChanges(projectId));
+            return describeChanges(projectId, repoService.pendingChanges(projectId), tree);
         } catch (Exception e) {
             log.warn("生成变更描述失败: project={}", projectId, e);
             return LangText.of("修改了项目文件", "Edited project files");

@@ -57,6 +57,9 @@ export function normalizeModalOptions(opts, translate) {
     placeholderText: text(o.placeholderText),
     // 勾上才能确认的告知项（不预勾选）；空串 = 没有
     checkLabel: text(o.checkLabel),
+    // 可选的附带动作勾选项（不挡确认）；optionChecked 是初值
+    optionLabel: text(o.optionLabel),
+    optionChecked: o.optionChecked === true,
   }
 }
 
@@ -106,9 +109,13 @@ export function settleUniCall(args, ok, res) {
  * uni.addInterceptor('showModal', { invoke }) 的 invoke。
  * 返回 false = 让 uni 放弃原生弹窗（uni-h5 queue()：invoke 返回 false 即中止调用），
  * 回调由这里按原形状补发。`show(normalized)` 须返回 Promise<{confirm, content?}>。
+ * `ready`（可选）：应用内对话框挂不上时返回 false，此时放行 uni 原生弹窗。
  */
-export function createModalInvoke(show, translate) {
+export function createModalInvoke(show, translate, ready) {
   return function invokeShowModal(args) {
+    // `ready()` false (the in-app dialog can't mount): return true so uni shows its own modal —
+    // never resolve as a silent cancel the user never saw.
+    if (ready && !ready()) return true
     const opts = normalizeModalOptions(args, translate)
     Promise.resolve(show(opts)).then((r) => settleUniCall(args, true, toUniModalResult(r, opts.editable)))
     return false
@@ -116,8 +123,9 @@ export function createModalInvoke(show, translate) {
 }
 
 /** uni.addInterceptor('showActionSheet', { invoke }) 的 invoke。`show` 返回 Promise<{tapIndex}>。 */
-export function createSheetInvoke(show, translate) {
+export function createSheetInvoke(show, translate, ready) {
   return function invokeShowActionSheet(args) {
+    if (ready && !ready()) return true
     const opts = normalizeSheetOptions(args, translate)
     if (!opts) {
       settleUniCall(args, false, { errMsg: 'showActionSheet:fail parameter error: parameter.itemList should be a non-empty Array' })

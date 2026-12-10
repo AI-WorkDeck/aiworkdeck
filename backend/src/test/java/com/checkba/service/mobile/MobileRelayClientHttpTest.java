@@ -273,8 +273,12 @@ class MobileRelayClientHttpTest {
         desktopRefHandler = mock(DesktopRefHandler.class);
     }
 
+    /** 本类建的每个服务都在收尾关停后台循环（dev-board#2107），否则热轮询会活过本测试打到别人的端口。 */
+    private final List<MobileRelayClientService> created = new ArrayList<>();
+
     @AfterEach
     void tearDown() {
+        created.forEach(MobileRelayClientService::shutdown);
         server.stop(0);
         // 热窗口测试会调低这两个包可见常量，不重置会污染后面的测试（真等 120 秒才退出循环）
         MobileRelayClientService.TRANSFER_HOT_WINDOW_MS = 120_000L;
@@ -293,10 +297,15 @@ class MobileRelayClientHttpTest {
     }
 
     private MobileRelayClientService service() {
-        return new MobileRelayClientService(true, true, baseUrl,
+        return track(new MobileRelayClientService(true, true, baseUrl,
                 "https://www.aiworkdeck.com", stateDir.toString(),
                 accountService, localIdentityService, projectRepository,
-                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler);
+                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
+    }
+
+    private MobileRelayClientService track(MobileRelayClientService service) {
+        created.add(service);
+        return service;
     }
 
     private static String readBody(InputStream in) throws java.io.IOException {
@@ -313,9 +322,9 @@ class MobileRelayClientHttpTest {
     }
 
     @Test void relayDestinationFollowsCurrentAccountSiteAndRejectsLookalikeHost() {
-        var client = new MobileRelayClientService(true, true, "", "https://www.aiworkdeck.com",
+        var client = track(new MobileRelayClientService(true, true, "", "https://www.aiworkdeck.com",
                 stateDir.toString(), accountService, localIdentityService, projectRepository,
-                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler);
+                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
         assertEquals("https://addin.aiworkdeck.com", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://www.aiworkdeck.com"));
         assertEquals("https://addin.workdeck.ai", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://workdeck.ai"));
         assertEquals("https://addin.aiworkdeck.com", org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "relayBaseUrl", "https://workdeck.ai.evil.test"));
@@ -520,6 +529,43 @@ class MobileRelayClientHttpTest {
 
         assertTrue(dirBodies.isEmpty(), "空清单不该出站——那会顶掉真桌面端的云端目录");
         assertTrue(bridgeBodies.isEmpty(), "没有出站需求就不该触发桥接");
+    }
+
+    /**
+     * dev-board#2189: deleting the last project left it in the account catalogue, because an empty list is never
+     * pushed. The deleted key is removed by a targeted DELETE before the push; a failure keeps the marker.
+     */
+    @Test
+    void deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried(@TempDir Path dataRoot) throws Exception {
+        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of());
+        when(projectRepository.existsById(5L)).thenReturn(false);
+        when(projectRepository.existsById(42L)).thenReturn(true);
+        var resolver = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(resolver.globalRoot()).thenReturn(dataRoot);
+        var markers = new MobileDirectoryPurgeMarkers(resolver);
+        markers.mark(5L); markers.mark(42L);
+        List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger status = new AtomicInteger(404);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            calls.add(ex.getRequestMethod() + " " + ex.getRequestURI().getQuery());
+            if (status.get() == 200) respond(ex, 200, "{\"code\":0,\"backupsQueued\":2}");
+            else respond(ex, status.get(), "{}");
+        });
+        var client = service();
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "directoryPurgeMarkers", markers);
+
+        client.pushDirectory(); // older cloud without the endpoint
+        assertEquals(1, calls.size(), calls.toString());
+        assertTrue(calls.get(0).startsWith("DELETE deviceId=") && calls.get(0).endsWith("&projectKey=5"), calls.toString());
+        assertEquals(List.of(5L, 42L), markers.pending(), "a failed removal is kept; a project that still exists (delete not committed) is not sent");
+
+        status.set(200);
+        client.pushDirectory();
+        assertEquals(2, calls.size(), "only the DELETE; an empty list is still never pushed: " + calls);
+        assertEquals(List.of(42L), markers.pending());
+        client.pushDirectory();
+        assertEquals(2, calls.size(), "nothing left to remove");
     }
 
     private void statusFixture(String key) {
@@ -947,10 +993,10 @@ class MobileRelayClientHttpTest {
         assertTrue(dirBodies.isEmpty());
 
         when(accountService.currentKeyOrNull()).thenReturn("awdk_test_key");
-        MobileRelayClientService notLocal = new MobileRelayClientService(true, false, baseUrl,
+        MobileRelayClientService notLocal = track(new MobileRelayClientService(true, false, baseUrl,
                 "https://www.aiworkdeck.com", stateDir.toString(),
                 accountService, localIdentityService, projectRepository,
-                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler);
+                projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
         notLocal.pushDirectory();
         assertTrue(dirBodies.isEmpty(), "非 local-mode（云端/团队服务器）绝不出站");
     }
@@ -1095,6 +1141,28 @@ class MobileRelayClientHttpTest {
             Thread.sleep(20);
         }
         assertTrue(transferCommandsRequests.get() >= 2, "热窗口内应至少再拉一次 /commands");
+    }
+
+    @Test
+    @DisplayName("shutdown()：热循环立即停，不再对服务器发 /commands（dev-board#2107：曾对已关端口续轮询两分钟，打到后面测试的服务器）")
+    void shutdownStopsTheHotLoop() throws Exception {
+        MobileRelayClientService.TRANSFER_HOT_WINDOW_MS = 60_000L;
+        MobileRelayClientService.TRANSFER_HOT_POLL_INTERVAL_MS = 30L;
+        transferCommandsJson = "{\"code\":0,\"commands\":[],\"hot\":true}";
+        MobileRelayClientService svc = service();
+        svc.pollInbox();
+        long deadline = System.currentTimeMillis() + 2000;
+        while (transferCommandsRequests.get() < 3 && System.currentTimeMillis() < deadline) Thread.sleep(20);
+        assertTrue(transferCommandsRequests.get() >= 3, "前提：热循环在跑");
+
+        svc.shutdown();
+        Thread.sleep(150); // 至多一轮已在途的请求落地
+        int afterShutdown = transferCommandsRequests.get();
+        Thread.sleep(400); // 十几个轮询间隔
+        assertEquals(afterShutdown, transferCommandsRequests.get(), "shutdown 之后热循环仍在轮询");
+        svc.pollInbox();
+        Thread.sleep(150);
+        assertEquals(afterShutdown + 1, transferCommandsRequests.get(), "关停后一次显式轮询不应再拉起热循环");
     }
 
     // ==================== 插件文档镜像（dev-board#299） ====================

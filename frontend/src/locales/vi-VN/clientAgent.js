@@ -123,6 +123,7 @@ export default {
     askLawyer: "Hỏi luật sư của tôi",
     askedLawyer: "Đã chuyển cho luật sư của bạn",
     lawyerLabel: "Luật sư · {name}",
+    lawyerOnly: "Luật sư",
     aiLabel: "{name} (AI)",
     you: "Bạn",
     failed: "Câu hỏi này chưa được trả lời; vui lòng hỏi lại",

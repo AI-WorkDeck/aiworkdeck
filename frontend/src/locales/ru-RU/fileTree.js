@@ -41,6 +41,7 @@ export default {
   "confirm": "ОК",
   "confirmDeleteBtn": "Удалить",
   "newFolder": "Новая папка",
+  "untitledFolder": "Папка без названия",
   "folderNamePlaceholder": "Введите имя папки",
   "newFileDialogTitle": "Новый документ",
   "fileNamePlaceholder": "Введите имя документа",

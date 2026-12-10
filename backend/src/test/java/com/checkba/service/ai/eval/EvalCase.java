@@ -106,7 +106,7 @@ public class EvalCase {
         public String fileType;
     }
 
-    /** 一轮预录模型输出：text（XML 协议整段文本）或 toolCalls（原生 function calling），二选一 */
+    /** 一轮预录模型输出：text（XML 协议整段文本）或 toolCalls（原生 function calling）；两者都给 = 原生调用附带正文 */
     public static class Turn {
         public String text;
         public List<NativeCall> toolCalls;

@@ -574,7 +574,7 @@ public class ContextAssemblerService {
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
 - **Document facts come from source text**: state a document's terms, dates, amounts, clause numbers or dispute forum only from its text visible in this conversation (a result in this turn, or an earlier result quoted as data); if it is not visible, read the document again before answering or writing.
-- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
+- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) or internal file ids in `<final>`, `<question>`, `<walkthrough>` or `<artifact>` (plans are saved as project files the user and others read); say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules
 - When creating an artifact, you MUST include a `name` attribute with a specific, descriptive name (max 15 chars).
@@ -1236,10 +1236,12 @@ public class ContextAssemblerService {
                 historyMessages.add(historicalUser);
                 if (continuing && !isContinuationPrompt(entity.content())) continuationTask = historicalUser;
             } else if ("ASSISTANT".equalsIgnoreCase(entity.role())) {
-                // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）
+                // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）；
+                // 时间轴管线的结果同样保留：每问一轮就是新回合，句子清单丢了图就出不来（QA N19）
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
                 historyMessages.add(dev.langchain4j.data.message.AiMessage.from(quote
-                        ? HistoryReplayShape.forModel(content, registry::isReadOnlyTool)
+                        ? HistoryReplayShape.forModel(content, name -> registry.isReadOnlyTool(name)
+                                || HistoryReplayShape.PIPELINE_RESULT_TOOLS.contains(name))
                         : HistoryReplayShape.forModel(content)));
             }
         }
@@ -2454,7 +2456,9 @@ public class ContextAssemblerService {
 
 1. **MANDATORY PLANNING** - 必须先生成计划：
    - 对于任何非简单问答的请求，你必须先输出 `<artifact type="implementation_plan">`
-   - 计划必须详细列出将要执行的步骤、使用的工具、预期产出
+   - 计划必须详细列出将要执行的步骤和预期产出
+   - 计划会存成项目文件，用户和同事、客户都可能读到：用用户这一轮说话的语言写，写律师看得懂的话；
+     不写工具名、函数名、参数名或文件 id（如 extract_file_text、fileId=31），也不写「如果工具不在清单里就先查找」这类内部说明
    - 输出计划后立即停止，等待用户确认
 
 2. **NO EXECUTION UNTIL APPROVED** - 未经确认不得执行：
@@ -2472,8 +2476,8 @@ public class ContextAssemblerService {
    [描述要完成什么]
    
    ## 执行步骤
-   1. [步骤1描述] - 使用工具: xxx
-   2. [步骤2描述] - 使用工具: xxx
+   1. [步骤1：用平常的话说要做什么，例如「通读合同第二条付款条款」]
+   2. [步骤2：例如「在条款末尾加一句验收期约定，以修订方式标出」]
    3. ...
    
    ## 预期产出
@@ -2557,7 +2561,7 @@ public class ContextAssemblerService {
 - **Walkthrough**: ONLY for process summary. NEVER duplicate main answer here. Do NOT output it at all when you output `implementation_plan`.
 - **Forbidden**: Do NOT use `type="summary"` or `type="walkthrough"` as artifact types.
 - **Document facts come from source text**: state a document's terms, dates, amounts, clause numbers or dispute forum only from its text visible in this conversation (a result in this turn, or an earlier result quoted as data); if it is not visible, read the document again before answering or writing.
-- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) in `<final>`, `<question>` or `<walkthrough>`; say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
+- **Plain words to the user**: never write the identifiers of your tools, functions or parameters (the snake_case or camelCase names you call) or internal file ids in `<final>`, `<question>`, `<walkthrough>` or `<artifact>` (plans are saved as project files the user and others read); say what you did or will do in ordinary language, e.g. "I updated the schedule" or "I noted it in my progress list".
 
 ## Artifact Naming Rules
 - When creating an artifact, you MUST include a `name` attribute with a specific, descriptive name (max 15 chars).
@@ -2616,7 +2620,9 @@ public class ContextAssemblerService {
 
 1. **MANDATORY PLANNING** - a plan must come first:
    - For any request beyond simple Q&A, you MUST first output `<artifact type="implementation_plan">`
-   - The plan MUST spell out the steps to be executed, the tools to be used, and the expected deliverables
+   - The plan MUST spell out the steps to be executed and the expected deliverables
+   - The plan is saved as a project file that the user, colleagues and clients may read: write it in the language the user wrote in this turn,
+     in words a lawyer understands; no tool, function or parameter names or file ids (e.g. extract_file_text, fileId=31), and no internal notes such as "if the tool is not listed I will look it up first"
    - After outputting the plan, stop immediately and wait for the user's confirmation
 
 2. **NO EXECUTION UNTIL APPROVED** - do not execute before confirmation:
@@ -2634,8 +2640,8 @@ public class ContextAssemblerService {
    [What is to be accomplished]
 
    ## Steps
-   1. [Step 1 description] - tools: xxx
-   2. [Step 2 description] - tools: xxx
+   1. [Step 1 in plain words, e.g. "Read the payment terms in Article 2"]
+   2. [Step 2, e.g. "Add an acceptance period at the end of that article as a tracked change"]
    3. ...
 
    ## Expected Deliverables

@@ -10,7 +10,7 @@ import { getWriterViewOptions } from '../utils/editorViewPrefs.js'
 
 // Implements the existing lo-relay transport. There is no HTTP publication here:
 // export_document returns bytes to LibreOfficeEditor's ordinary save pipeline.
-export function createNativeOfficeSurface({ api, info, document: doc = document }) {
+export function createNativeOfficeSurface({ api, info, document: doc = document, reviewBall = null }) {
   const element = doc.createElement('div'), layer = doc.createElement('div'), canvas = doc.createElement('canvas')
   Object.assign(element.style, { overflow: 'auto', position: 'relative', background: 'var(--awd-canvas)', color: 'var(--awd-text)', fontFamily: 'inherit' })
   Object.assign(layer.style, { position: 'relative', margin: '0 auto' })
@@ -347,7 +347,7 @@ export function createNativeOfficeSurface({ api, info, document: doc = document 
           if (!current()) throw Error('STALE_DOCUMENT_ASSISTANCE')
           return result
         }
-        assistance = attachNativeOfficeAssistance({ element, canvas, input, send: emit, execute: executeOwned })
+        assistance = attachNativeOfficeAssistance({ element, canvas, input, send: emit, execute: executeOwned, reviewBall })
         assistance.setWritable(!owner.readOnly)
         rulers = attachNativeDocumentRulers({ element, horizontal: horizontalRuler, vertical: verticalRuler, input,
           model: () => model, viewport: metrics,

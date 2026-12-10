@@ -19,7 +19,7 @@
   （utils/accountConsent.js，原 completeSetup 的那一半）；首启向导提交整段删掉（后端 DataInitializer 接管）。
 -->
 <template>
-  <div :class="variant === 'dialog' ? 'awd-login-mask' : 'awd-login-inline'" @keydown.esc="onEsc">
+  <div :class="variant === 'dialog' ? 'awd-login-mask' : 'awd-login-inline'" v-awd-modal="variant === 'dialog' ? onEsc : false">
     <div
       ref="card"
       class="unlock-card"

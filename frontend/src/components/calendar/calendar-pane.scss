@@ -634,7 +634,7 @@
 
   :deep(.fc-timegrid-event .fc-awd-ev-title) {
     white-space: normal;
-    word-break: break-all;
+    word-break: normal; overflow-wrap: anywhere;
     flex-basis: 100%;
   }
 

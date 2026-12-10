@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "“{name}” heeft al een tekstlaag en is doorzoekbaar; er is geen nieuw bestand gemaakt",
   "ocrStopped": "Gestopt; {count} bestand(en) niet verwerkt",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Tabbladacties",
+    "close": "Sluiten",
+    "closeOthers": "Andere sluiten",
+    "closeRight": "Tabbladen rechts sluiten",
+    "closeAll": "Alles sluiten"
+  },
+  "rightPaneHint": "Sleep een tabblad hierheen, of klik in dit deelvenster en open een bestand vanuit de Verkenner.",
 }

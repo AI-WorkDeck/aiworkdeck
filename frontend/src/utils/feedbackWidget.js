@@ -12,6 +12,7 @@
 import { createApp } from 'vue'
 import FeedbackWidget from '@/components/FeedbackWidget.vue'
 import { i18n } from '@/i18n'
+import { vAwdModal } from '@/utils/modalEscape.js'
 
 const CONTAINER_ID = 'awd-feedback-widget'
 
@@ -26,7 +27,7 @@ export function mountFeedbackWidget() {
     el.id = CONTAINER_ID
     document.body.appendChild(el)
     // 独立 app 实例，主 app 的 app.use(i18n) 覆盖不到这里，得自己挂一遍才有 this.$t
-    createApp(FeedbackWidget).use(i18n).mount(el)
+    createApp(FeedbackWidget).use(i18n).directive('awd-modal', vAwdModal).mount(el)
     mounted = true
   } catch (e) {
     // 反馈入口挂不上不能影响应用本身

@@ -236,4 +236,13 @@ export default {
   weekTitlePlaceholder: "Job title, up to {n} characters",
   weekEmpty: "No member data for this week",
   weekHoursShort: "{hours} h",
+  // Settings › Memory: why team/firm memory is unavailable (reason codes no_team / no_firm)
+  memoryNoTeam: 'Not in a team yet',
+  memoryNoFirm: 'Team is not in a firm',
+  memoryReasonNoProject: 'Open a project first',
+  memoryReasonProjectForbidden: 'No access to this project',
+  memoryReasonTemporarilyUnavailable: 'Temporarily unavailable',
+  memoryReasonNotConnected: 'Not signed in to an AI WorkDeck account',
+  memoryReasonSharedUnconfigured: 'Not set up on this server',
+  memoryReasonNotBound: 'Not linked to an AI WorkDeck account',
 }

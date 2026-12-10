@@ -41,6 +41,7 @@ export default {
   "confirm": "確定",
   "confirmDeleteBtn": "確定刪除",
   "newFolder": "新建資料夾",
+  "untitledFolder": "未命名資料夾",
   "folderNamePlaceholder": "請輸入資料夾名稱",
   "newFileDialogTitle": "新建文件",
   "fileNamePlaceholder": "請輸入文件名稱",

@@ -269,7 +269,7 @@
     </view>
 
     <!-- 命名弹窗：与 VersionNodeDetail 同一套文案与形制 -->
-    <view v-if="milestoneNaming" class="ch-mask" @tap.self="milestoneNaming = false">
+    <view v-awd-modal="() => (milestoneNaming = false)" v-if="milestoneNaming" class="ch-mask" @tap.self="milestoneNaming = false">
       <view class="ch-dialog">
         <view class="ch-dialog-head">{{ $t('version.nameMilestoneTitle') }}</view>
         <input v-model="milestoneName" class="ch-input ch-dialog-input" :placeholder="$t('version.milestoneNamePlaceholder')" />
@@ -279,7 +279,7 @@
         </view>
       </view>
     </view>
-    <view v-if="draftNaming" class="ch-mask" @tap.self="draftNaming = false">
+    <view v-awd-modal="() => (draftNaming = false)" v-if="draftNaming" class="ch-mask" @tap.self="draftNaming = false">
       <view class="ch-dialog">
         <view class="ch-dialog-head">{{ $t('version.nameDraftTitle') }}</view>
         <input v-model="draftName" class="ch-input ch-dialog-input" :placeholder="$t('version.draftNamePlaceholder')" />
@@ -293,6 +293,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
@@ -842,7 +843,8 @@ export default {
       return historyMergeLines((k, p) => this.$t(k, p), e, this.sideNamesOf(e))
     },
     authorText(e) {
-      const name = (e.authorName || '').trim() || this.$t('version.unnamedColleague')
+      // 打码手机号/邮箱不当作者名显示（dev-board#2167）
+      const name = personalName(e.authorName) || this.$t(e.self ? 'account.defaultUserName' : 'version.unnamedColleague')
       return e.self ? this.$t('version.authorYou', { name }) : name
     },
     timeOf(when) {
@@ -1153,7 +1155,7 @@ export default {
 .ch-detail-meta { font-size: 11.5px; color: var(--awd-text-3); margin-top: 6px; }
 .ch-detail-row { display: flex; gap: 8px; margin-top: 10px; }
 .ch-detail-key { font-size: 11.5px; color: var(--awd-text-3); flex-shrink: 0; width: 48px; }
-.ch-detail-val { font-size: 11.5px; color: var(--awd-text-2); flex: 1; min-width: 0; word-break: break-all; }
+.ch-detail-val { font-size: 11.5px; color: var(--awd-text-2); flex: 1; min-width: 0; word-break: normal; overflow-wrap: anywhere; }
 .ch-resolution { font-size: 11.5px; color: var(--awd-text-2); line-height: 1.7; }
 .ch-detail-sub {
   margin-top: 14px; padding-bottom: 6px; font-size: 11px; font-weight: 700; color: var(--awd-text-3);

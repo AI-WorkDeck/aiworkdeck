@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -442,6 +443,88 @@ class NativePackServiceTest {
         assertTrue(svc.isReady(PACK_ID));
     }
 
+    @Test
+    @DisplayName("活着但涓流的源：过了预热、窗口内低于吞吐下限就换源，保留 .part 续传（dev-board#2082）")
+    void slowButAliveSourceFailsOverAndResumes() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(200_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        publish(secondary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 4_000); // 4 KB/s: 200 KB would take ~50 s
+
+        NativePackService svc = serviceWithFloor(32_000, primary.baseUrl(), secondary.baseUrl());
+        long start = System.nanoTime();
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10), "must not wait for the slow source");
+        assertEquals(1, secondary.rangeServed.size(), "second source resumes the kept .part");
+        assertTrue(Long.parseLong(secondary.rangeServed.get(0).replaceAll("\\D", "")) > 0, secondary.rangeServed.toString());
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count(), "the slow source is not retried");
+    }
+
+    @Test
+    @DisplayName("所有源都慢：不判失败，留在测得最快的源上下完（dev-board#2082）")
+    void allSourcesSlowStillFinishesOnTheFastestOne() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(60_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        publish(secondary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 6_000);
+        secondary.throttle.put(path, 12_000);
+
+        NativePackService svc = serviceWithFloor(1_000_000, primary.baseUrl(), secondary.baseUrl());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(30), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        var archiveRequests = secondary.requests.stream().filter(r -> r.path().equals(path)).toList();
+        assertEquals(2, archiveRequests.size(), "secondary judged slow once, then chosen again as the fastest: " + archiveRequests);
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count());
+    }
+
+    @Test
+    @DisplayName("只有一个源：再慢也不因吞吐放弃（dev-board#2082）")
+    void singleSlowSourceIsNeverAbandonedForSpeed() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(30_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 10_000);
+
+        NativePackService svc = serviceWithFloor(1_000_000, primary.baseUrl());
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        assertTrue(svc.isReady(PACK_ID));
+        assertEquals(1, primary.requests.stream().filter(r -> r.path().equals(path)).count());
+    }
+
+    @Test
+    @DisplayName("下载中状态带当前源与速率，供界面显示（dev-board#2082）")
+    void statusShowsSourceAndRateWhileDownloading() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("lib.bin", incompressible(40_000)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        String path = "/" + PACK_ID + "/" + VERSION + "/litviz.tar.gz";
+        primary.throttle.put(path, 20_000);
+
+        NativePackService svc = serviceWithFloor(0, primary.baseUrl());
+        String host = primary.baseUrl().replaceFirst("^http://", "").replaceFirst("/.*$", "");
+        java.util.concurrent.atomic.AtomicReference<String> seenSource = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicLong seenRate = new java.util.concurrent.atomic.AtomicLong();
+        Thread poller = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                var st = svc.status(PACK_ID);
+                if (st.getSource() != null) seenSource.set(st.getSource());
+                seenRate.accumulateAndGet(st.getBytesPerSecond(), Math::max);
+                try { Thread.sleep(20); } catch (InterruptedException e) { return; }
+            }
+        });
+        poller.start();
+        try {
+            org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> svc.install(PACK_ID));
+        } finally {
+            poller.interrupt();
+            poller.join();
+        }
+        assertEquals(host, seenSource.get());
+        assertTrue(seenRate.get() > 5_000 && seenRate.get() < 60_000, "rate near the 20 KB/s throttle: " + seenRate.get());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void queuedAutomaticInstallRespectsUninstallButManualInstallStillWorks(boolean manualWhileQueued) throws Exception {
@@ -657,11 +740,60 @@ class NativePackServiceTest {
         NativePackService.PackStatus st = fresh.status(PACK_ID);
         assertEquals(NativePackService.STATE_FAILED, st.getState());
         assertTrue(st.getError() != null && (st.getError().contains("中断") || st.getError().contains("interrupted")), st.getError());
+        assertEquals(PackFailure.INTERRUPTED, st.getErrorCode());
 
         // 只有下载断点（.part），没开始解压：仍是 not_installed，续传路径不受影响
         FileUtilHolder.del(packsRoot().resolve(".staging").resolve(PACK_ID + "-" + VERSION).resolve("unpack"));
         Files.write(packsRoot().resolve(".staging").resolve(PACK_ID + "-" + VERSION).resolve("litviz.tar.gz.part"), new byte[10]);
         assertEquals(NativePackService.STATE_NOT_INSTALLED, fresh.status(PACK_ID).getState());
+    }
+
+    // ==================== 失败原因代码与重启后的失败记录（dev-board#2137） ====================
+
+    @Test
+    @DisplayName("下载源不通：失败带 network 代码；重启后仍报 failed + network；卸载后回到 not_installed")
+    void networkFailureSurvivesRestartUntilUninstall() {
+        NativePackService svc = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertThrows(RuntimeException.class, () -> svc.install(PACK_ID));
+        assertEquals(NativePackService.STATE_FAILED, svc.status(PACK_ID).getState());
+        assertEquals(PackFailure.NETWORK, svc.status(PACK_ID).getErrorCode());
+
+        NativePackService restarted = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        NativePackService.PackStatus st = restarted.status(PACK_ID);
+        assertEquals(NativePackService.STATE_FAILED, st.getState(), "a failure must not turn into not_installed on restart");
+        assertEquals(PackFailure.NETWORK, st.getErrorCode());
+        assertTrue(restarted.installedPackIds().isEmpty(), "the failure record is not a pack");
+
+        restarted.uninstall(PACK_ID);
+        NativePackService again = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertEquals(NativePackService.STATE_NOT_INSTALLED, again.status(PACK_ID).getState());
+        assertNull(again.status(PACK_ID).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("清单签名不对：失败带 integrity 代码")
+    void badSignatureFailsWithIntegrityCode() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "x".getBytes(StandardCharsets.UTF_8)));
+        publish(primary, archive, "litviz", List.of("*"), false);
+        NativePackService svc = service(publicKeyPem, primary.baseUrl());
+        assertThrows(RuntimeException.class, () -> svc.install(PACK_ID));
+        assertEquals(PackFailure.INTEGRITY, svc.status(PACK_ID).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("失败之后再装成功：失败记录清掉，重启后是 ready")
+    void successfulRetryClearsTheFailureRecord() throws Exception {
+        NativePackService broken = service(publicKeyPem, "http://127.0.0.1:1/plugin-packs");
+        assertThrows(RuntimeException.class, () -> broken.install(PACK_ID));
+
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "x".getBytes(StandardCharsets.UTF_8)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        NativePackService svc = service(publicKeyPem, primary.baseUrl());
+        assertEquals(VERSION, svc.install(PACK_ID));
+
+        NativePackService.PackStatus st = service(publicKeyPem, primary.baseUrl()).status(PACK_ID);
+        assertEquals(NativePackService.STATE_READY, st.getState());
+        assertNull(st.getErrorCode());
     }
 
     // ==================== 进度跨线程可见性 ====================
@@ -674,7 +806,7 @@ class NativePackServiceTest {
         // 不是这里；但 PackStatus 的字段本来就该是 volatile（写者/读者分属不同线程，
         // 普通字段没有 happens-before 保证），顺手钉住这条契约，别被后续改动悄悄剥掉。
         for (String field : new String[] {"id", "state", "installedVersion", "bytesDownloaded", "bytesTotal", "error",
-                "phase", "component", "phasePercent", "filesDone", "filesTotal", "bytesUnpacked", "bytesUnpackTotal"}) {
+                "phase", "component", "phasePercent", "filesDone", "filesTotal", "bytesUnpacked", "bytesUnpackTotal", "errorCode"}) {
             java.lang.reflect.Field f = NativePackService.PackStatus.class.getDeclaredField(field);
             assertTrue(java.lang.reflect.Modifier.isVolatile(f.getModifiers()), "PackStatus." + field + " 应为 volatile");
         }
@@ -1232,6 +1364,22 @@ class NativePackServiceTest {
         return new TestPackService(p, publicKeyPem, "0.21.0");
     }
 
+    /** Small windows so the throughput rule (dev-board#2082) fires in about a second. */
+    private NativePackService serviceWithFloor(long floorBytesPerSecond, String... baseUrls) {
+        PackProperties p = props(baseUrls);
+        p.setReadIdleTimeoutMs(5_000);
+        p.setMinBytesPerSecond(floorBytesPerSecond);
+        p.setSlowWarmupMs(200);
+        p.setSlowWindowMs(600);
+        return new TestPackService(p, publicKeyPem, "0.21.0");
+    }
+
+    private static byte[] incompressible(int size) {
+        byte[] b = new byte[size];
+        new java.util.Random(42).nextBytes(b);
+        return b;
+    }
+
     private static final class FileUtilHolder {
         static void del(Path p) {
             cn.hutool.core.io.FileUtil.del(p.toFile());
@@ -1438,6 +1586,8 @@ class NativePackServiceTest {
         final List<String> rangeServed = new CopyOnWriteArrayList<>();
         /** path -> 先发多少字节再吊住（0 = 只发响应头）；模拟半开连接 */
         final Map<String, Integer> hangAfter = new java.util.concurrent.ConcurrentHashMap<>();
+        /** path -> 字节/秒：活着但涓流的源（dev-board#2082），每 50 ms 发一小块并 flush */
+        final Map<String, Integer> throttle = new java.util.concurrent.ConcurrentHashMap<>();
         private final CountDownLatch release = new CountDownLatch(1);
         private final HttpServer server;
 
@@ -1507,6 +1657,26 @@ class NativePackServiceTest {
                 ex.sendResponseHeaders(206, slice.length);
             } else {
                 ex.sendResponseHeaders(200, slice.length);
+            }
+            Integer rate = throttle.get(path);
+            if (rate != null) {
+                int chunk = Math.max(1, rate / 20);
+                try (OutputStream out = ex.getResponseBody()) {
+                    for (int i = 0; i < slice.length; i += chunk) {
+                        out.write(slice, i, Math.min(chunk, slice.length - i));
+                        out.flush();
+                        try {
+                            Thread.sleep(50);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            return;
+                        }
+                    }
+                } catch (IOException clientClosed) {
+                    // the client gave up on this source: expected for a slow source
+                }
+                ex.close();
+                return;
             }
             try (OutputStream out = ex.getResponseBody()) {
                 out.write(slice);

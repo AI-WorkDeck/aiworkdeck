@@ -22,7 +22,7 @@ test('the folder dialog says whether it copies or moves, and how many', () => {
   assert.match(src, /<text class="awd-dialog-title">\{\{ folderSelectorTitle \}\}<\/text>/)
 })
 
-test('English "N files changed" has a plural form', async () => {
+test('English "N files changed since the last version" has a plural form and says what it counts', async () => {
   const { default: version } = await import('../../src/locales/en-US/version.js')
-  assert.deepEqual(version.pendingFileCount.split(' | '), ['{count} file changed', '{count} files changed'])
+  assert.deepEqual(version.pendingFileCount.split(' | '), ['{count} file changed since the last version', '{count} files changed since the last version'])
 })

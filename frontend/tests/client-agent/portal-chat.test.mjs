@@ -15,7 +15,7 @@ async function chat(api = {}) {
     errorTextFor: (e, fallback) => fallback,
     isRawTechnicalText: () => false,
   })
-  const vm = instance(opts, { $t: await translator(), connectionId: 'portal-1', info: { name: '合成问答助手', lawyerName: '陆律师', greeting: '你好' }, $emit: (...a) => calls.push(a) })
+  const vm = instance(opts, { $t: await translator(), connectionId: 'portal-1', info: { name: '合成问答助手', lawyerName: '陆律师', lawyerSignature: '陆律师', greeting: '你好' }, $emit: (...a) => calls.push(a) })
   vm.schedule = () => {}
   return { vm, calls }
 }
@@ -26,6 +26,13 @@ test('every line says who wrote it: the client, the AI (named as AI) or the lawy
   assert.equal(vm.author({ role: 'AI', authorName: '合成问答助手' }), '合成问答助手（AI）')
   assert.equal(vm.author({ role: 'LAWYER', authorName: '陆知微' }), '律师 · 陆知微')
   assert.equal(vm.author({ role: 'LAWYER' }), '律师 · 陆律师')
+})
+
+test('with no lawyer name the reply is signed neutrally, never "律师 · 律师" (dev-board#2142)', async () => {
+  const { vm } = await chat()
+  vm.info = { ...vm.info, lawyerName: '律师', lawyerSignature: '' }
+  assert.equal(vm.author({ role: 'LAWYER', authorName: '' }), '律师')
+  assert.equal(vm.author({ role: 'LAWYER', authorName: '陆知微' }), '律师 · 陆知微')
 })
 
 test('a question shows at once; the pending answer is re-read until it is done', async () => {

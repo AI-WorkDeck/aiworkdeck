@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { cutTail, trimRestart } from '@/utils/continueSeam.js'
+import { newConversationId } from '@/utils/conversationId.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
@@ -933,6 +935,9 @@ export function useAgentStream() {
                 bubble.errorNotice = null
                 bubble.continuing = true
                 bubble.continueSeam = true
+                // QA N11/N20：续写开头若把断开的那一行（或它所在的整条）重写一遍，去掉重复的部分
+                bubble.seamCut = cutTail(bubble.content)
+                bubble.seamBuf = ''
                 bubble.isStreaming = true
                 if (bubble.thinking) { bubble.thinking.status = 'thinking'; bubble.thinking.startTime = Date.now() }
                 currentAssistantBubble.value = bubble
@@ -965,7 +970,7 @@ export function useAgentStream() {
 
         // 3. Ensure Conversation
         if (!currentConversationId.value) {
-            currentConversationId.value = `conv-${Date.now()}`
+            currentConversationId.value = newConversationId()
         }
         const conversationId = currentConversationId.value
         let chatAnswered = false
@@ -2464,7 +2469,7 @@ export function useAgentStream() {
         } else if (activeTag === 'walkthrough') {
             bubble.walkthrough += text
         } else if (activeTag === 'final') {
-            bubble.content += text
+            appendAnswerText(bubble, text)
         } else if (activeTag === 'question') {
             // 反问正文进结构化字段而不是 content：问题卡要把正文与选项分开渲染，
             // 并且答案是「下一轮普通用户消息」，正文混进 content 后无法只封问题卡
@@ -2493,8 +2498,27 @@ export function useAgentStream() {
                 return
             }
 
-            bubble.content += text
+            appendAnswerText(bubble, text)
         }
+    }
+
+    // QA N11（continueSeam.js）：续写开头先攒着，直到能判断它是不是把断开的那一行重写了一遍
+    const appendAnswerText = (bubble, text) => {
+        if (bubble.seamCut == null) { bubble.content += text; return }
+        bubble.seamBuf += text
+        const r = trimRestart(bubble.seamCut, bubble.seamBuf, false)
+        if (r.pending) return
+        bubble.content += r.text
+        bubble.seamCut = null
+        bubble.seamBuf = ''
+    }
+    const flushSeam = (bubble) => {
+        if (!bubble || bubble.seamCut == null) return
+        const cut = bubble.seamCut
+        const buf = bubble.seamBuf || ''
+        bubble.seamCut = null
+        bubble.seamBuf = ''
+        if (buf) bubble.content += trimRestart(cut, buf).text
     }
 
     // 根级思考收敛：首个可见产出（标题/过程/正文）出现时，思考阶段自然结束。
@@ -2523,6 +2547,8 @@ export function useAgentStream() {
     const handleTag = (tagName, isClose, attrs, fullTag) => {
         const bubble = currentAssistantBubble.value
         if (!bubble) return
+        // 续写开头还没判完就来了别的标签（工具过程、</final>…）：按现有文字定案
+        if (bubble.seamCut != null && !(tagName === 'final' && !isClose)) flushSeam(bubble)
 
         // Extract attributes
         let attributes = {}
@@ -2772,7 +2798,8 @@ export function useAgentStream() {
                     const askUser = q.kind === ASK_USER_KIND
                     // 后端对 ask_user 的正文/选项做了协议标签中和（AskUserQuestion.toMarkup），这里还原
                     const clean = (t) => (askUser ? decodeProtocolTags(t || '') : (t || '')).trim()
-                    q.text = clean(q.text)
+                    // 选项之间的换行会拼进正文：两个选项就在问题和「不回 = …」之间留出一大段空白（dev-board#2130）
+                    q.text = clean(q.text).replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, '\n\n')
                     // 选项与说明按下标成对，过滤空选项时必须一起过滤
                     const pairs = q.options.map((o, i) => [clean(o), (q.descriptions || [])[i] || ''])
                         .filter(([o]) => o.length > 0)
@@ -2855,6 +2882,7 @@ export function useAgentStream() {
     const flushRemainingBuffer = () => {
         consumeLegacyAskUserParts(legacyAskUserMarkup.push('', true), !stripFences)
         flushRemainingParserBuffer()
+        flushSeam(currentAssistantBubble.value)
     }
 
     // --- XML STREAM PROCESSOR ---

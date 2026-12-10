@@ -15,7 +15,10 @@
     </view>
 
     <view v-else class="activity-rows">
-      <view v-for="row in rows" :key="row.key" class="activity-row">
+      <view v-for="row in rows" :key="row.key" class="activity-row" :class="{ 'is-link': row.conversationId }"
+        :role="row.conversationId ? 'button' : undefined" :tabindex="row.conversationId ? 0 : undefined"
+        @tap="row.conversationId && $emit('open-conversation', row.conversationId)"
+        @keydown.enter="row.conversationId && $emit('open-conversation', row.conversationId)">
         <view class="activity-dot" :class="row.dotClass"></view>
         <view class="activity-body">
           <text class="activity-title">{{ row.title }}</text>
@@ -47,15 +50,25 @@ export default {
     backgroundRuns: { type: Array, default: () => [] },
     loading: { type: Boolean, default: false },
     unavailable: { type: Boolean, default: false },
+    // 概览页已加载的 AI 对话：后台任务按 conversationId 对上标题，可点开（巡检 1203-0510）。
+    // 对不上的（诉讼可视化等专属会话不进普通历史）保持原样、不可点，不能交给普通 AI 面板接管。
+    conversations: { type: Array, default: () => [] },
   },
+  emits: ['open-conversation'],
   computed: {
     rows() {
-      const runs = (this.backgroundRuns || []).map((r) => ({
-        key: 'run-' + r.conversationId,
-        title: this.$t('projects.aiTaskLabel', { status: runStatusLabel(r.status) || this.$t('projects.runFinished') }),
-        time: formatDateTime(r.updatedAt),
-        dotClass: runStatusDotClass(r.status),
-      }))
+      const titles = new Map((this.conversations || []).map((c) => [String(c.conversationId), c.title]))
+      const runs = (this.backgroundRuns || []).map((r) => {
+        const label = this.$t('projects.aiTaskLabel', { status: runStatusLabel(r.status) || this.$t('projects.runFinished') })
+        const name = titles.get(String(r.conversationId))
+        return {
+          key: 'run-' + r.conversationId,
+          title: name ? label + ' · ' + name : label,
+          time: formatDateTime(r.updatedAt),
+          dotClass: runStatusDotClass(r.status),
+          conversationId: name ? r.conversationId : null,
+        }
+      })
       const vers = (this.versions || []).map((v) => ({
         key: 'ver-' + v.sha,
         title: versionTitle(v),
@@ -95,6 +108,15 @@ export default {
   gap: 10px;
   padding: 8px 0;
   border-bottom: 1px solid var(--awd-border-subtle);
+}
+
+.activity-row.is-link {
+  cursor: pointer;
+}
+
+.activity-row.is-link:hover .activity-title,
+.activity-row.is-link:focus-visible .activity-title {
+  color: var(--awd-accent);
 }
 
 .activity-row:last-child {

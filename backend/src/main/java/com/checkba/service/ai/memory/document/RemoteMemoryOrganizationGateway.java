@@ -48,7 +48,7 @@ public class RemoteMemoryOrganizationGateway implements MemoryOrganizationGatewa
     @Override
     public List<MemorySpaceView> listSpaces(Long userId) {
         Identity identity = identity(userId);
-        if (identity == null) return unavailableSpaces(unavailableReason());
+        if (identity == null) return unavailableSpaces(unavailableCode());
         try {
             Object data = request(identity, "GET", "/spaces", null, null);
             List<Map<String, Object>> rows = mapper.convertValue(data, new TypeReference<>() {});
@@ -62,7 +62,7 @@ public class RemoteMemoryOrganizationGateway implements MemoryOrganizationGatewa
             }
             return result;
         } catch (RuntimeException e) {
-            return unavailableSpaces(LangText.of("共享记忆服务暂时不可用", "Shared memory service is temporarily unavailable"));
+            return unavailableSpaces("shared_unavailable");
         }
     }
 
@@ -162,6 +162,13 @@ public class RemoteMemoryOrganizationGateway implements MemoryOrganizationGatewa
         headers.put("X-Internal-Secret", sharedSecret);
         headers.put("X-Requester-Account-Id", binding.get().getExternalAccountId());
         return new Identity(sharedBaseUrl + "/api/internal/memory", Map.copyOf(headers), null);
+    }
+
+    /** Same cases as {@link #unavailableReason()}, as codes for the tabs (the workbench words them; dev-board#2139). */
+    private String unavailableCode() {
+        if (localMode) return "not_connected";
+        if (sharedBaseUrl.isBlank() || sharedSecret.isBlank()) return "shared_unconfigured";
+        return "not_bound";
     }
 
     private String unavailableReason() {

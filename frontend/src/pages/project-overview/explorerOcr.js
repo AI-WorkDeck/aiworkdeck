@@ -127,7 +127,9 @@ export default {
         }
       }
       for (const f of summary.failed) {
-        const why = f.reason === 'localOnly' ? this.$t('workbenchOps.ocrLocalOnly') : (f.error || this.$t('workbenchOps.recognizeFailed'))
+        const why = f.reason === 'localOnly' ? this.$t('workbenchOps.ocrLocalOnly')
+          : f.reason === 'notIncluded' ? this.$t('components.notIncludedState')
+          : (f.error || this.$t('workbenchOps.recognizeFailed'))
         lines.push(this.$t('workbenchOps.ocrFailedItem', { name: f.name, reason: why }))
       }
       for (const r of summary.alreadySearchable || []) lines.push(this.$t('workbenchOps.ocrAlreadySearchable', { name: r.item.name }))

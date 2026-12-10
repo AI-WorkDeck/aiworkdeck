@@ -410,6 +410,7 @@ opaque origin 使然，不能靠 `event.origin` 判断。
 - `prompt + system` 合计 ≤ 16000 字符；每插件 **10 次/分钟**（`quota_exceeded`）；
 - 服务端落点 `POST /api/plugins/{id}/ai/complete`（§8.7 同款安全闸：登录 → 插件启用未封禁 →
   manifest 声明 `ai` → 项目写权限 → 长度/频控 → 平台通道余额闸与记账全部继承既有链路）；
+- 项目视图带当前 projectId，查项目写权限；`scope: "global"` 视图不带项目，同样可用，按用户记账、不归项目（宿主 0.94.1 起，dev-board#2069；此前全局视图一律「No access to this project」）；
 - v1 刻意不开模型选择与流式——放宽走 `x-` 实验通道（§12.4）验证后再转正；
 - 分工：**要工具、要落文档、要让用户看见过程 → `chat.send`；面板内一次性静默推理 → `ai.request`**。
 

@@ -210,4 +210,12 @@ export default {
   "weekTitlePlaceholder": "Chức danh, tối đa {n} ký tự",
   "weekEmpty": "Tuần này chưa có dữ liệu thành viên",
   "weekHoursShort": "{hours} giờ",
+  "memoryNoTeam": "Chưa tham gia nhóm",
+  "memoryNoFirm": "Nhóm chưa thuộc công ty luật nào",
+  "memoryReasonNoProject": "Hãy mở một dự án trước",
+  "memoryReasonProjectForbidden": "Không có quyền truy cập dự án này",
+  "memoryReasonTemporarilyUnavailable": "Tạm thời không khả dụng",
+  "memoryReasonNotConnected": "Chưa đăng nhập tài khoản AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Chưa được thiết lập trên máy chủ này",
+  "memoryReasonNotBound": "Chưa liên kết với tài khoản AI WorkDeck",
 }

@@ -16,6 +16,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -85,6 +86,27 @@ class VersionAutoEnableTest {
         sessionService.onChangeSignal(projectId, 9100L, "陆知微");
 
         assertTrue(awaitInitialized(projectId), "存量项目的第一个变更信号应惰性开启版本记录");
+    }
+
+    /** dev-board#2198: the initial-version commit is written on the executor thread; it keeps the asker's UI language. */
+    @Test
+    void initialVersionTitleFollowsTheSignallingUsersLanguage() throws IOException {
+        long en = seedProjectRowOnly("auto-enable-en");
+        long zh = seedProjectRowOnly("自动开启-中文");
+        for (long id : new long[] {en, zh}) {
+            Files.createDirectories(storageResolver.projectRoot(id));
+            Files.writeString(storageResolver.projectRoot(id).resolve("contract.txt"), "draft");
+        }
+        com.checkba.service.AppLanguageScope.run("en-US", () -> sessionService.onChangeSignal(en, 9100L, "Dana Reed"));
+        com.checkba.service.AppLanguageScope.run("zh-CN", () -> sessionService.onChangeSignal(zh, 9100L, "陆知微"));
+        assertTrue(awaitInitialized(en) && awaitInitialized(zh));
+        assertEquals("Initial version", firstMessage(en));
+        assertEquals("初始版本", firstMessage(zh));
+    }
+
+    private String firstMessage(long projectId) {
+        List<VersionEntry> log = repoService.log(projectId, repoService.mainBranch(), 50);
+        return log.get(log.size() - 1).message().lines().findFirst().orElse("");
     }
 
     @Test

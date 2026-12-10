@@ -24,6 +24,12 @@ export default {
   restartCancel: 'Not now',
   restartTask: 'Task {id}',
 
+  shellStart: {
+    slow: "Still starting (first launch after an update can take longer)",
+    details: "Details",
+    hideDetails: "Hide details",
+    detailsBody: "AI WorkDeck runs a local service on this computer. It usually starts within seconds; after an update it can take up to a minute. If it has not started after 90 seconds, you will be offered a retry.",
+  },
   backendHealth: {
     externalUnavailable: 'Existing local service unavailable; check the app that started it',
     startupFailed: 'Local service failed to start; reopen the app',
@@ -129,7 +135,6 @@ export default {
   projectHome: 'Project Overview',
   allProjects: 'All Projects…',
   closeProject: "Close Project",
-  statusInProgress: 'In Progress',
   collab: 'Collaboration',
   managerLabel: 'Lead: {name}',
   me: 'Me',
@@ -381,6 +386,9 @@ export default {
   shareClipboardHint: 'File copied. Switch to WeChat, pick a chat and press Ctrl+V to send',
   recordingStarted: 'Logging started',
   recordingStopped: 'Logging stopped',
+  pauseActivityLog: "Pause activity logging",
+  resumeActivityLog: "Resume activity logging",
+  recordingActiveTip: "Your time in files and web pages is logged on this computer, ready to import as time entries. Click to see the log; pause it with the record button on the top bar.",
   recordingDefaultOnTitle: 'Activity Log is on by default',
   recordingDefaultOnBody: 'Time spent in files and web pages is now logged per project automatically, ready to import as time entries at month end. To stop, click Activity Log on the top bar (in the ⋯ menu on narrow windows).',
   insertedToDoc: 'Inserted into document',
@@ -444,6 +452,7 @@ export default {
     untitledDocument: 'Untitled document',
     untitledMarkdown: 'Untitled Markdown',
     closeCanvas: 'Hide canvas',
+    showCanvas: 'Show canvas',
     expandSidebar: 'Expand sidebar',
     collapseSidebar: 'Collapse sidebar',
     newChat: 'New chat',

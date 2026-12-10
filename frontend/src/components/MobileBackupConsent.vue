@@ -4,7 +4,7 @@
   <view class="mobile-backup">
     <button v-if="state?.available" class="backup-trigger" role="button" tabindex="0" @keydown.enter.prevent="open = true; refresh()" @keydown.space.prevent="open = true; refresh()" @click="open = true; refresh()">{{ $t('workbench.mobileBackup.title') }} · {{ $t('workbench.mobileBackup.' + backupLabel) }}</button>
     <Teleport to="body">
-      <div v-if="open && state?.available" class="backup-overlay" @keydown.esc.prevent="close" @keydown.tab="trapFocus">
+      <div v-if="open && state?.available" class="backup-overlay" v-awd-modal="close" @keydown.tab="trapFocus">
         <section class="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-title" tabindex="-1" ref="dialog">
           <h2 id="backup-title">{{ $t('workbench.mobileBackup.title') }}</h2>
           <template v-if="state.enabled">
@@ -38,7 +38,7 @@
       </div>
       <!-- C53: opened on purpose (e.g. from the large-file dialog) but the cloud service can't be reached: say so
            instead of opening nothing. No consent is implied; 重试 re-reads the state. -->
-      <div v-else-if="open && unreachable" class="backup-overlay" @keydown.esc.prevent="closeUnreachable">
+      <div v-else-if="open && unreachable" class="backup-overlay" v-awd-modal="closeUnreachable">
         <section class="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-title-unreachable" tabindex="-1">
           <h2 id="backup-title-unreachable">{{ $t('workbench.mobileBackup.title') }}</h2>
           <p role="alert" class="backup-error">{{ $t('workbench.mobileBackup.unreachable') }}</p>

@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Guizang Stili",
   "litModeLineArt": "Çizgi Sanatı",
   "litUnavailableFallback": "Diyagram oluşturma kullanılamıyor",
+  "litInternalWorkingFile": "çalışma notları",
+  "litInternalCheck": "otomatik bir kontrol",
   "litStartFailedFallback": "Başlatılamadı",
   "litHandEditedConfirmTitle": "Mevcut diyagramın değiştirilmesini onayla",
   "litHandEditedConfirmBody": "{mode} moduna geçmek, diyagramı anlamsal haritadan yeniden çizer ve draw.io'da yaptığınız değişikliklerin üzerine yazar. Devam edilsin mi?",

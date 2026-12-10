@@ -33,7 +33,7 @@
     </template>
     <text class="session-help">{{ $t('version.commitHistoryHelp') }}</text>
 
-    <view v-if="naming" class="awd-mask" @tap.self="!busy && (naming = false)">
+    <view v-awd-modal="() => !busy && (naming = false)" v-if="naming" class="awd-mask" @tap.self="!busy && (naming = false)">
       <view class="awd-dialog">
         <view class="awd-header"><text class="awd-title">{{ $t('version.nameSessionTitle') }}</text></view>
         <view class="awd-body">

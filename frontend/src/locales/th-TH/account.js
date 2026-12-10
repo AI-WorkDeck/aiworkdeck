@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "กำลังบันทึก…",
   "nicknameSaveFailed": "บันทึกไม่สำเร็จ: {message}",
   "nicknameTooLong": "ชื่อต้องมีความยาวไม่เกิน 24 ตัวอักษร",
+  "nicknameNotAName": "กรุณากรอกชื่อ ไม่ใช่อีเมลหรือหมายเลขโทรศัพท์",
   "nicknameEditAction": "เปลี่ยน",
   "nicknameAccountHint": "การบันทึกจะเปลี่ยนชื่อบัญชี AI WorkDeck ของคุณทุกที่ รวมถึงบนเว็บไซต์",
   "redlineAuthorLabel": "ชื่อในการแก้ไขที่ติดตามและความคิดเห็น",

@@ -106,7 +106,7 @@
     </view>
 
     <!-- 新建项目文件夹：命名弹窗 -->
-    <view v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
+    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
       <view class="naming-dialog">
         <text class="naming-title">{{ $t('account.createFolderDialogTitle') }}</text>
         <text class="naming-location">{{ $t('account.locationLabel', { path: namingParentDir }) }}</text>
@@ -650,7 +650,7 @@ export default {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   margin-bottom: 16px;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .naming-input {

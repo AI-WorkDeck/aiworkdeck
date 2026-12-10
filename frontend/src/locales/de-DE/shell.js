@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "Auf diesem Computer abgemeldet",
+  "signOutDeviceLeftContent": "Die AI WorkDeck-Website war nicht erreichbar. Dieser Computer wird daher möglicherweise noch unter „Verbundene Geräte“ auf Ihrer Kontoseite der Website angezeigt. Wenn Sie ihn nicht mehr verwenden, entfernen Sie ihn dort.",
   "updatePreparing": "Update wird überprüft und vorbereitet…",
   "updatePreparingMount": "Update wird vorbereitet: Installationspaket wird eingebunden (dauert meist einige Minuten)…",
   "updatePreparingPackage": "Update wird vorbereitet: Dateien werden gepackt (dauert meist einige Minuten)…",

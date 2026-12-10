@@ -35,7 +35,7 @@ function methods(paragraphs) {
   const cursor = { getStart() {}, getEnd() {}, getString: () => '😀', isCollapsed: () => false };
   const realm = vm.createContext({ paragraphNumberingOf, paraAt: i => paragraphs[i],
     withParaIndex: f => f({ total: paragraphs.length, ranges: paragraphs }), currentReviewRevision: () => 7,
-    completionGuard: () => null, ctrl: { getViewCursor: () => cursor }, rangeLocator: () => ({ paraKey: 0, start: 5 }),
+    completionGuard: () => null, ctrl: { getViewCursor: () => cursor }, rangeLocator: () => ({ paraKey: 0, start: 5 }), locateRange: () => ({ paraKey: 0, start: 5 }),
     paragraphTextOf: () => paragraphs[0].getString(), EXEC: { get_cursor_rect: () => ({}) },
   });
   const slices = [['get_paragraph(p)', '  // [verified-extend] modify'], ['get_document_text(p)', '  // [感知] what'],

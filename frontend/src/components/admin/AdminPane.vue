@@ -40,7 +40,7 @@
                 </view>
               </view>
               <view class="sidebar-user-info">
-                <text class="user-name">{{ userInfo.displayName || $t('account.defaultUserName') }}</text>
+                <text class="user-name">{{ shownName(userInfo.displayName) }}</text>
               </view>
             </view>
             <!-- 三组：「个人」、「系统」（原系统设置各分区）与垫底的「我的工作」（原个人中心的工作记录等四栏）。
@@ -184,7 +184,7 @@
         </scroll-view>
 
         <scroll-view v-else-if="activeNav === 'mcp'" scroll-y class="config-scroll">
-          <McpConnectionsPanel />
+          <McpConnectionsPanel :focus-id="initialService" />
         </scroll-view>
 
         <!-- 账户与用量（仅桌面端：连接 AI WorkDeck 账户、余额） -->
@@ -440,7 +440,7 @@
                       <AvatarInitial :name="account.displayName" text-class="account-avatar-text" />
                     </view>
                     <view class="account-identity">
-                      <text class="provider-name">{{ account.displayName || $t('admin.accountTitle') }}</text>
+                      <text class="provider-name">{{ shownName(account.displayName) }}</text>
                       <text v-if="accountPlanLabel" class="account-sub">{{ accountPlanLabel }}</text>
                     </view>
                     <view class="account-actions">
@@ -636,6 +636,7 @@
                 <OptionalComponentCard :item="item" :selectable="false" />
               </view>
           </SettingsSection>
+          <PluginPacksPanel />
           <ExternalDependenciesPanel />
         </scroll-view>
 
@@ -663,6 +664,7 @@
                     {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
+                  <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
                   <text v-else-if="update.checkedAt && !update.majorAvailable" class="comp-sub">{{ $t('admin.upToDate') }}</text>
                   <view v-if="update.phase === 'downloading' && update.progress && update.progress.total" class="comp-progress">
                     <view
@@ -1140,6 +1142,7 @@ import OcrRoutingSettings from '@/components/admin/OcrRoutingSettings.vue'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
+import PluginPacksPanel from '@/components/admin/PluginPacksPanel.vue'
 import MemoryBrowser from '@/components/MemoryBrowser.vue'
 import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
@@ -1150,6 +1153,7 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { matterTypeLabel } from '@/config/matterTypes.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
+import { personalName } from '@/utils/editorAuthor.js'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { openPermissionOnboarding, normalizePermissionItems } from '@/utils/permissionOnboarding.js'
 
@@ -1213,7 +1217,7 @@ export default {
     OcrRoutingSettings,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
-    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel,
+    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
   },
   /**
@@ -1758,6 +1762,8 @@ export default {
     this._onIdentityUpdated = () => {
       this.loadUserInfo()
       this.loadAccountProfile()
+      // 账户卡的名字读的是 /api/account/status，不重拉就一直显示改名前的（dev-board#2054）
+      if (this.isDesktop) this.loadAccount()
     }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
@@ -1821,6 +1827,10 @@ export default {
     }
   },
   methods: {
+    // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
+    shownName(name) {
+      return personalName(name) || this.$t('account.defaultUserName')
+    },
     // 律所审计日志（S20）：问一次服务端「我是不是律所管理员」。未连接账户、不在律所、
     // 服务器没开名录都只是不显示这一栏，不提示、不弹登录层。
     probeFirmAudit() {
@@ -4496,7 +4506,7 @@ $brand-accent: $brand-mint;
   line-height: 1.6;
   color: var(--awd-text-2);
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   max-height: 260px;
   overflow: auto;
 }

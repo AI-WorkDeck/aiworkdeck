@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Đang lưu…",
   "nicknameSaveFailed": "Lưu thất bại: {message}",
   "nicknameTooLong": "Tên có tối đa 24 ký tự",
+  "nicknameNotAName": "Hãy nhập tên, không phải địa chỉ email hay số điện thoại",
   "nicknameEditAction": "Đổi",
   "nicknameAccountHint": "Khi lưu, tên tài khoản AI WorkDeck của bạn sẽ đổi ở mọi nơi, kể cả trên trang web.",
   "redlineAuthorLabel": "Tên trên thay đổi và nhận xét",

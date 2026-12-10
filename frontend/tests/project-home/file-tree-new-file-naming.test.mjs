@@ -14,7 +14,7 @@
 // <script> 整段抠出来真跑，而不是只测一个孤立的纯函数。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const SRC = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 
@@ -127,16 +127,32 @@ test('有贡献模板时，actionsheet 第一项「空白文档」同样先弹�
   assert.equal(vm.calls.createFile.length, 0)
 })
 
-test('新建文件夹直接建 Untitled Folder，不弹命名框，并避开同目录重名', async () => {
-  const vm = makeVm()
-  vm.allFiles = [
-    { id: 1, parentId: null, name: 'Untitled Folder', isFolder: true },
-    { id: 2, parentId: null, name: 'Untitled Folder 2', isFolder: true },
-    { id: 3, parentId: 7, name: 'Untitled Folder 3', isFolder: true },
-  ]
-  await vm.handleCreateFolder()
-  assert.equal(vm.calls.dialogs.length, 0)
-  assert.equal(vm.calls.createFolder[0][2], 'Untitled Folder 3')
+// RC1 Explorer 巡检：中文界面里默认名曾写死英文「Untitled Folder」；默认名随界面语言走 fileTree.untitledFolder
+const untitledFolder = { 'zh-CN': '未命名文件夹', 'en-US': 'Untitled Folder' }
+for (const [locale, base] of Object.entries(untitledFolder)) {
+  test(`新建文件夹直接建界面语言的默认名（${locale}），不弹命名框，并避开同目录重名`, async () => {
+    const vm = makeVm()
+    vm.$t = (k) => (k === 'fileTree.untitledFolder' ? base : k)
+    vm.allFiles = [
+      { id: 1, parentId: null, name: base, isFolder: true },
+      { id: 2, parentId: null, name: `${base} 2`, isFolder: true },
+      { id: 3, parentId: 7, name: `${base} 3`, isFolder: true },
+    ]
+    await vm.handleCreateFolder()
+    assert.equal(vm.calls.dialogs.length, 0)
+    assert.equal(vm.calls.createFolder[0][2], `${base} 3`)
+  })
+}
+
+test('每个语种都有 fileTree.untitledFolder，且非英文语种不再沿用英文默认名', async () => {
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
+  assert.equal(locales.length, 20)
+  for (const locale of locales) {
+    const { default: ns } = await import(new URL(`${locale}/fileTree.js`, dir))
+    assert.ok(ns.untitledFolder, `${locale} lacks fileTree.untitledFolder`)
+    if (locale !== 'en-US') assert.notEqual(ns.untitledFolder, 'Untitled Folder', locale)
+  }
 })
 
 for (const type of ['pptx', 'xlsx']) {

@@ -6,7 +6,10 @@
       <text>{{ $t('editor.navigation.slides') }}</text><text class="office-nav-count">{{ items.length || '—' }}</text>
     </view>
     <view ref="list" class="office-nav-list" role="tablist" :aria-orientation="kind === 'calc' ? 'horizontal' : 'vertical'" @scroll="loadVisibleThumbnails">
-      <button v-for="(item, index) in items" :key="item.id" type="button" role="tab"
+      <template v-for="(item, index) in items" :key="item.id">
+      <input v-if="renaming === item.id" ref="renameInput" v-model="renameText" class="office-nav-rename" maxlength="31"
+             :aria-label="$t('editor.toolbar.calcSheetRename')" @keydown.enter.prevent="commitRename" @keydown.esc.prevent="cancelRename" @blur="commitRename" />
+      <button v-else type="button" role="tab"
               class="office-nav-item" :class="{ selected: item.id === activeId }"
               :aria-selected="item.id === activeId" :tabindex="item.id === activeId ? 0 : -1"
               :title="item.name" :aria-label="kind === 'impress' ? $t('editor.navigation.slideLabel', { n: index + 1, name: item.name }) : item.name"
@@ -20,6 +23,12 @@
         </template>
         <text v-else class="office-nav-sheet-name">{{ item.name }}</text>
       </button>
+      </template>
+    </view>
+    <!-- 巡检 20261203-0330：表格用户先右键/双击工作表标签；改名、删除不再只藏在工具栏菜单里。 -->
+    <view v-if="sheetMenu" class="office-nav-menu" role="menu" :style="{ left: sheetMenu.x + 'px', top: sheetMenu.y + 'px' }" @contextmenu.prevent>
+      <button type="button" role="menuitem" class="office-nav-menu-item" @click="startRename(sheetMenu.item)">{{ $t('editor.toolbar.calcSheetRename') }}</button>
+      <button v-if="items.length > 1" type="button" role="menuitem" class="office-nav-menu-item danger" @click="deleteSheet(sheetMenu.item)">{{ $t('editor.toolbar.calcSheetDelete') }}</button>
     </view>
     <button v-if="kind === 'calc' && writable" type="button" role="button" tabindex="0" class="office-nav-add" :title="$t('editor.toolbar.calcSheetAdd')" :aria-label="$t('editor.toolbar.calcSheetAdd')" @click="$emit('add-sheet')" @keydown="onActionKey($event, 'add-sheet')">+</button>
     <view v-if="loading || error" class="office-nav-status" role="status">
@@ -39,9 +48,9 @@ export default {
     currentItem: Object, structureKey: Number, canBackgroundWork: Function,
     active: { type: Boolean, default: true }, writable: Boolean,
   },
-  emits: ['navigate', 'add-sheet'],
+  emits: ['navigate', 'add-sheet', 'rename-sheet', 'delete-sheet'],
   data() {
-    return { items: [], activeId: null, documentSeq: null, thumbnails: {}, thumbnailErrors: {}, loading: true, error: '' }
+    return { items: [], activeId: null, documentSeq: null, thumbnails: {}, thumbnailErrors: {}, loading: true, error: '', sheetMenu: null, renaming: null, renameText: '' }
   },
   watch: {
     executor() {
@@ -84,8 +93,15 @@ export default {
     this._disposed = false
     this.refresh()
     window.addEventListener('resize', this.loadVisibleThumbnails)
+    this._listEl = this.element(this.$refs.list)
+    this._onListMenu = e => this.openSheetMenu(e, this.tabAt(e))
+    this._onListDblClick = e => this.startRename(this.tabAt(e))
+    this._listEl?.addEventListener?.('contextmenu', this._onListMenu)
+    this._listEl?.addEventListener?.('dblclick', this._onListDblClick)
   },
   beforeUnmount() {
+    this._listEl?.removeEventListener?.('contextmenu', this._onListMenu)
+    this._listEl?.removeEventListener?.('dblclick', this._onListDblClick)
     this._disposed = true
     this._readSeq++
     clearTimeout(this._refreshTimer)
@@ -93,6 +109,7 @@ export default {
     clearTimeout(this._thumbRetryTimer)
     this.clearThumbnails()
     window.removeEventListener('resize', this.loadVisibleThumbnails)
+    this.closeSheetMenu()
   },
   methods: {
     element(ref) { return ref?.$el || ref },
@@ -219,6 +236,63 @@ export default {
         return false
       } finally { if (activationSeq === this._activationSeq) this._switching = false }
     },
+    // 工作表标签右键菜单 / 双击改名（只读文档、演示文稿不开）。执行仍走工具栏同一条 sheet_manage_sheets，
+    // 删除照旧先确认（dev-board#2024）。
+    // uni H5 renders <button> and <view> as components that do not forward contextmenu/dblclick,
+    // so native listeners on the list element (bound in mounted) resolve the tab from the target.
+    tabAt(event) {
+      const tab = event?.target?.closest?.('.office-nav-item')
+      const tabs = tab ? [...this.element(this.$refs.list)?.querySelectorAll('.office-nav-item') || []] : []
+      const shown = this.items.filter(item => item.id !== this.renaming) // the rename box replaces its tab
+      return shown[tabs.indexOf(tab)] || null
+    },
+    openSheetMenu(event, item) {
+      if (this.kind !== 'calc' || !this.writable || !item) return
+      event.preventDefault()
+      this.closeSheetMenu()
+      this.sheetMenu = { item, x: event.clientX, y: event.clientY }
+      // Like Excel, right-click selects the tab, so "Delete current sheet" names the sheet the user sees.
+      if (item.id !== this.activeId) void this.activate(item)
+      this._menuOutside = (e) => {
+        if (e.type === 'keydown' ? e.key === 'Escape' : !this.element(this.$el)?.querySelector('.office-nav-menu')?.contains(e.target)) this.closeSheetMenu()
+      }
+      document.addEventListener('pointerdown', this._menuOutside, true)
+      document.addEventListener('keydown', this._menuOutside, true)
+    },
+    closeSheetMenu() {
+      this.sheetMenu = null
+      if (!this._menuOutside) return
+      document.removeEventListener('pointerdown', this._menuOutside, true)
+      document.removeEventListener('keydown', this._menuOutside, true)
+      this._menuOutside = null
+    },
+    async startRename(item) {
+      this.closeSheetMenu()
+      if (this.kind !== 'calc' || !this.writable || !item) return
+      this.renaming = item.id
+      this.renameText = item.name
+      await this.$nextTick()
+      const el = this.renameField()
+      el?.focus?.(); el?.select?.()
+    },
+    renameField() {
+      const wrapper = this.element([].concat(this.$refs.renameInput || [])[0])
+      return wrapper?.querySelector?.('input') || wrapper // uni H5 wraps the native input
+    },
+    commitRename() {
+      if (this.renaming == null) return
+      const item = this.items.find(i => i.id === this.renaming)
+      // uni's input updates v-model on a throttle: a quick Enter would commit a stale prefix.
+      const live = this.renameField()?.value
+      const newName = String(typeof live === 'string' ? live : this.renameText || '').trim()
+      this.renaming = null
+      if (item && newName && newName !== item.name) this.$emit('rename-sheet', item.name, newName)
+    },
+    cancelRename() { this.renaming = null },
+    deleteSheet(item) {
+      this.closeSheetMenu()
+      if (item && this.items.length > 1) this.$emit('delete-sheet', item.name)
+    },
     onActionKey(event, action) {
       if (event.key !== 'Enter' && event.key !== ' ') return
       event.preventDefault()
@@ -324,6 +398,12 @@ export default {
 .calc .office-nav-item:hover { background: var(--awd-surface-2); }
 .calc .office-nav-item.selected { color: var(--awd-accent-text); background: var(--awd-accent-soft); border-bottom-color: var(--awd-mint); font-weight: 600; }
 .office-nav-sheet-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.office-nav-rename { flex: 0 0 auto; width: 140px; height: 24px; margin: 0 4px; padding: 0 6px; box-sizing: border-box; border: 1px solid var(--awd-mint); border-radius: 4px; background: var(--awd-surface); color: var(--awd-text); font-size: var(--awd-panel-fs-meta); }
+.office-nav-menu { position: fixed; z-index: 1000; transform: translateY(-100%); min-width: 120px; padding: 4px 0; background: var(--awd-surface); border: 1px solid var(--awd-border); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .16); display: flex; flex-direction: column; }
+.office-nav-menu-item { margin: 0; padding: 6px 14px; background: transparent; border: 0; border-radius: 0; font: inherit; font-size: var(--awd-panel-fs-meta); color: var(--awd-text); text-align: left; line-height: 1.4; cursor: pointer; }
+.office-nav-menu-item::after { border: 0; }
+.office-nav-menu-item:hover { background: var(--awd-surface-2); }
+.office-nav-menu-item.danger { color: var(--awd-danger-text); }
 .office-nav-add { display: flex; align-items: center; justify-content: center; flex: 0 0 26px; width: 26px; height: 26px; padding: 0; margin: 0; border: 0; border-radius: var(--awd-radius-sm); background: transparent; color: var(--awd-text-2); font-size: var(--awd-panel-fs); line-height: 1; cursor: pointer; }
 .office-nav-add:hover { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
 .office-nav-item:focus-visible, .office-nav-add:focus-visible, .office-nav-retry:focus-visible { outline: 2px solid var(--awd-mint); outline-offset: -2px; }

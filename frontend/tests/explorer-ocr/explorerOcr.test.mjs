@@ -91,6 +91,9 @@ test('a server-side cancelled status (cancel arrived mid-file) also ends the bat
 test('local-only preference fails that file with a reason; fatal config errors stop the batch', async () => {
   const local = await runOcrBatch({ items: [f(1, 'a.png')], recognize: fakeServer(() => ({ status: 'local_only' })).recognize })
   assert.equal(summarizeOcrBatch(local).failed[0].reason, 'localOnly')
+  // dev-board#1941: Clean Enterprise Build, layout Word of a text PDF is not included
+  const clean = await runOcrBatch({ items: [f(1, 'a.pdf')], recognize: fakeServer(() => ({ status: 'not_included' })).recognize })
+  assert.equal(summarizeOcrBatch(clean).failed[0].reason, 'notIncluded')
   const notConfigured = Object.assign(new Error('OCR 未配置'), { featureNotConfigured: true })
   const { calls, recognize } = fakeServer(() => notConfigured)
   const batch = await runOcrBatch({ items: [f(1, 'a.png'), f(2, 'b.png')], recognize, isFatal: e => !!e.featureNotConfigured })

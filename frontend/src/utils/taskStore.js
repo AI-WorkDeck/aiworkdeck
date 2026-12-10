@@ -329,6 +329,25 @@ export function noteTasksChangedElsewhere() {
   emit({ kind: 'external' })
 }
 
+/**
+ * 资源管理器删除 / 还原 / 改名了文件（dev-board#2100）：事项上的文件名与「文件已删除」是后端按库现查的，
+ * 缓存里的那份不会跟着变，开着的日程标签（keep-alive）就一直显示旧名和点了没反应的「打开文件」。
+ * 有缓存事项挂着这些文件时作废缓存并广播 external；fileIds 为空（如还原文件夹，子孙 id 本地不知道）一律作废。
+ * 返回是否作废。
+ */
+export function noteLinkedFilesChanged(projectId, fileIds) {
+  const ids = (fileIds || []).filter((id) => id != null).map(String)
+  if (ids.length) {
+    const entry = taskStore.byProject[String(projectId)]
+    const lists = [entry && entry.loadedAt ? entry.list : [], taskStore.global.list || []]
+    const linked = new Set(ids)
+    const hit = lists.some((list) => list.some((t) => taskFileIds(t).some((id) => linked.has(id))))
+    if (!hit) return false
+  }
+  noteTasksChangedElsewhere()
+  return true
+}
+
 /** 订阅变更（created/updated/deleted/external/project-loaded/global-loaded/summary-loaded）。返回退订函数。 */
 export function subscribe(fn) {
   if (typeof fn !== 'function') return () => {}

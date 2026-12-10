@@ -184,7 +184,7 @@
           </view>
 
           <view v-else class="card-grid">
-            <view v-for="m in marketPlugins" :key="m.id" class="ed-card">
+            <view v-for="m in pluginCards" :key="m.id" class="ed-card">
               <view class="card-head">
                 <view class="head-text">
                   <view class="kicker">
@@ -202,14 +202,15 @@
                     </template>
                   </view>
                   <text class="card-title">{{ m.name || m.id }}</text>
-                  <text class="card-id">{{ m.id }} · v{{ m.version || '1.0.0' }} · {{ formatSize(m.size) }} · {{ priceTag(m) }}</text>
-                  <text v-if="installedPluginVersion(m)" class="card-note">{{ $t('market.installedVersion') }} v{{ installedPluginVersion(m) }} · {{ $t('market.latestVersion') }} v{{ m.version }}</text>
+                  <text class="card-id">{{ m.id }}{{ installedPluginVersion(m) ? '' : ' · v' + (m.version || '1.0.0') }} · {{ formatSize(m.size) }} · {{ priceTag(m) }}</text>
+                  <text v-if="installedPluginVersion(m)" class="card-note">{{ $t('market.installedVersion') }} v{{ installedPluginVersion(m) }} · {{ $t('market.latestVersion') }} {{ latestVersionText(m) }}</text>
+                  <text v-if="m.notIncluded && !m.installed" class="card-note">{{ $t('components.notIncludedState') }}</text>
                   <text v-if="m.requiresHostVersion" class="card-note">{{ m.installed ? $t('market.updateNeedsNewerApp', { version: m.version, app: m.requiresHostVersion }) : $t('market.installNeedsNewerApp', { app: m.requiresHostVersion }) }}</text>
                 </view>
                 <view class="card-actions">
                   <component
                     :is="'button'"
-                    v-if="marketAction(m, pluginUpdateAvailable(m)) === 'install' && (!m.installed || pluginUpdateAvailable(m)) && !(m.requiresHostVersion && !m.installed)"
+                    v-if="marketAction(m, pluginUpdateAvailable(m)) === 'install' && (!m.installed || pluginUpdateAvailable(m)) && !(m.requiresHostVersion && !m.installed) && !m.notIncluded"
                     type="button"
                     class="act-primary"
                     :class="{ 'is-busy': !!pluginBusyId }"
@@ -371,7 +372,8 @@ import { getPlugins, setPluginEnabled, rescanPlugins, getSkills, setSkillActivat
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
 import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { applyPluginUpdate } from '@/utils/pluginUpdateFlow.js'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { marketFailureText } from '@/utils/marketActionFailure.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -461,6 +463,8 @@ export default {
       marketPluginError: '',
       pluginBusyId: '',
       pluginActionErrors: {},
+      // dev-board#2153 R3: version each failed install was for; a reload that shows it installed clears the error
+      pluginFailedTargets: {},
       pluginActionHints: {},
       // 是否已连接官网账户；随广场列表响应下发（付费未购项据此在「购买」与「需连接账户」之间选）
       accountConnected: false,
@@ -470,6 +474,12 @@ export default {
     }
   },
   computed: {
+    // Plugin cards: an entry is installed when the local plugin list has it, even if the
+    // catalogue entry (bundled list offline, or the registry) leaves installed unset (dev-board#2170).
+    pluginCards() {
+      const local = new Set((this.plugins || []).map(p => p.id))
+      return this.marketPlugins.map(m => (m.installed === true || !local.has(m.id) ? m : { ...m, installed: true }))
+    },
     TABS() {
       return TABS.map(tab => ({ key: tab.key, label: tab.label }))
     },
@@ -536,7 +546,13 @@ export default {
       uni.navigateTo({ url: '/pages/admin/admin?nav=workflows' })
     },
     reloadAll() {
-      return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()])
+      return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()]).then((r) => {
+        for (const [id, target] of Object.entries(this.pluginFailedTargets)) {
+          const now = this.plugins.find(p => p.id === id)
+          if (now && (target === '*' || now.version === target)) { this.pluginActionErrors[id] = ''; delete this.pluginFailedTargets[id] }
+        }
+        return r
+      })
     },
     tabCount(key) {
       // X57: an unreachable catalogue has no count; the plugin tab still lists the bundled plugins it shows
@@ -623,6 +639,10 @@ export default {
       if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
       return (bytes / 1024 / 1024).toFixed(2) + ' MB'
     },
+    // dev-board#2170: never print a registry version lower than (or equal to) the installed one as "latest"
+    latestVersionText(plugin) {
+      return isNewerVersion(plugin.version, this.installedPluginVersion(plugin)) ? 'v' + plugin.version : this.$t('market.upToDate')
+    },
     installedPluginVersion(plugin) {
       return this.plugins.find(p => p.id === plugin.id)?.version || plugin.installedVersion || ''
     },
@@ -674,6 +694,8 @@ export default {
       if (!ok) { this.pluginBusyId = ''; return }
       this.pluginActionErrors[plugin.id] = ''
       this.pluginActionHints[plugin.id] = ''
+      delete this.pluginFailedTargets[plugin.id]
+      uni.$emit('awd:market-action', { id: plugin.id, busy: true })
       try {
         // dev-board#2034: same path as Update all / automatic updates (utils/pluginUpdateFlow.js)
         const { actual, hint } = await applyPluginUpdate({ ...plugin, version: confirmedVersion, permissions: [...(plugin.permissions || [])] }, isUpdate ? installed || { enabled: false } : null, {
@@ -685,9 +707,9 @@ export default {
         if (hint) this.pluginActionHints[plugin.id] = this.$t(hint.key) + (hint.detail ? ' ' + hint.detail : '')
         await this.reloadAll()
         this.notifyMarketChanged()
-        uni.showToast({ title: this.pluginActionHints[plugin.id] || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedEnableHint'), icon: 'none' })
-        // 新版里有权限升高的工具：更新确认框只列插件级权限，这里再逐个工具征得同意（批准前后端对 Agent 屏蔽它们）
         const refreshed = this.plugins.find(p => p.id === plugin.id)
+        uni.showToast({ title: this.pluginActionHints[plugin.id] || this.$t(isUpdate ? 'market.updatedToast' : refreshed?.enabled ? 'market.genericInstalledToast' : 'market.installedEnableHint'), icon: 'none' })
+        // 新版里有权限升高的工具：更新确认框只列插件级权限，这里再逐个工具征得同意（批准前后端对 Agent 屏蔽它们）
         if (pendingToolChanges(refreshed).length) {
           try {
             if (await promptToolApproval(refreshed, plugin.name)) {
@@ -702,17 +724,32 @@ export default {
         console.error('安装插件失败:', e)
         // 后端 4011（价格没查到的降级路径）：api.js 已就地弹过登录层；登录成功就重拉列表，
         // 按钮按新账户的已购状态刷新，toast 里是「已登录，请再操作一次」
-        if (isAccountLoginRetry(e)) await this.loadPluginMarket()
-        this.pluginActionErrors[plugin.id] = isUpdate
-          ? this.$t('market.updateFailed') + (e?.message ? ' ' + e.message : '')
-          : (e?.message || this.$t('market.installFailedNeedAdmin'))
+        // dev-board#2153: always re-read, so the list shows the real state (a timed-out install may have landed;
+        // applyPluginUpdate already continued in that case)
+        await this.reloadAll()
+        const why = marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
+        this.pluginActionErrors[plugin.id] = isUpdate ? this.$t('market.updateFailed') + ' ' + why : why
+        this.pluginFailedTargets[plugin.id] = confirmedVersion || '*'
         uni.showToast({ title: this.pluginActionErrors[plugin.id], icon: 'none' })
       } finally {
         this.pluginBusyId = ''
+        uni.$emit('awd:market-action', { id: plugin.id, busy: false })
       }
     },
     async uninstallPlugin(plugin) {
       if (this.pluginBusyId) return
+      // patrol 20261202-1130: uninstall used to run on one click (install asks first); plugin data in settings is kept
+      const ok = await new Promise(resolve => {
+        uni.showModal({
+          title: this.$t('market.confirmUninstallPluginTitle'),
+          content: this.$t('market.confirmUninstallPluginContent', { name: plugin.name || plugin.id }),
+          confirmText: this.$t('market.uninstallBtn'),
+          cancelText: this.$t('market.cancelBtn'),
+          success: r => resolve(r.confirm),
+          fail: () => resolve(false),
+        })
+      })
+      if (!ok) return
       this.pluginBusyId = plugin.id
       try {
         await uninstallMarketPlugin(plugin.id)
@@ -831,6 +868,7 @@ export default {
     async installSkill(skill) {
       if (this.marketBusyId) return
       this.marketBusyId = skill.id
+      uni.$emit('awd:market-action', { id: skill.id, busy: true })
       try {
         await installMarketSkill(skill.id)
         uni.showToast({ title: skill.installed ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
@@ -843,6 +881,7 @@ export default {
         uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
       } finally {
         this.marketBusyId = ''
+        uni.$emit('awd:market-action', { id: skill.id, busy: false })
       }
     },
     async uninstallSkill(skill) {
@@ -1442,9 +1481,9 @@ $gray-light: var(--awd-surface-3);
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Wraps: the Installed/Latest versions and the "needs a newer app" note must stay readable (dev-board#2170). */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .card-actions {

@@ -45,6 +45,7 @@ export default {
   confirmDeleteBtn: 'Delete',
   // New folder
   newFolder: 'New Folder',
+  untitledFolder: 'Untitled Folder',
   folderNamePlaceholder: 'Enter a folder name',
   newFileDialogTitle: 'New Document',
   fileNamePlaceholder: 'Enter a document name',

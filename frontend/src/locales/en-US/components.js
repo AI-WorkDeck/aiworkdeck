@@ -24,6 +24,7 @@ export default {
   stateServiceStarted: 'Service started (function not yet verified)',
   errorServiceUnavailable: 'The component service could not start. Check the installation and retry.',
   stateDownloadingRuntime: 'Downloading runtime {percent}%',
+  downloadSource: 'From {source} · {rate}',
   stateDownloadingModel: 'Downloading model {percent}%',
   stateStartingService: 'Starting the component…',
   stateVerifyingRuntime: 'Verifying the download…',

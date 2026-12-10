@@ -10,7 +10,7 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
   const bookmarks = new Map()
   const range = { getString: () => text, getText: () => story }
   const story = { insertTextContent: (_, bm) => bookmarks.set(bm.getName(), bm), removeTextContent: bm => bookmarks.delete(bm.getName()) }
-  const realm = vm.createContext({ anchorSeq: 0,
+  const realm = vm.createContext({ anchorSeq: 0, releaseUno() {},
     xModel: {
       createInstance: () => { let name; return { setName: n => { name = n }, getName: () => name, getAnchor: () => range } },
       getBookmarks: () => ({ hasByName: n => bookmarks.has(n), getByName: n => bookmarks.get(n), getElementNames: () => [...bookmarks.keys()] }),

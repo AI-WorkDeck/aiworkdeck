@@ -41,6 +41,7 @@ export default {
   "confirm": "ตกลง",
   "confirmDeleteBtn": "ลบ",
   "newFolder": "โฟลเดอร์ใหม่",
+  "untitledFolder": "โฟลเดอร์ไม่มีชื่อ",
   "folderNamePlaceholder": "ป้อนชื่อโฟลเดอร์",
   "newFileDialogTitle": "เอกสารใหม่",
   "fileNamePlaceholder": "ป้อนชื่อเอกสาร",

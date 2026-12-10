@@ -276,6 +276,8 @@ public class NativePackService {
         private volatile long bytesDownloaded;
         private volatile long bytesTotal;
         private volatile String error;
+        /** 失败原因代码（{@link PackFailure} 常量）；界面按它用界面语言说明原因，error 留作排查（dev-board#2137） */
+        private volatile String errorCode;
         /** 细分阶段（{@code PHASE_*}）；state 保持旧枚举不变，老调用方照旧可用 */
         private volatile String phase;
         /** 正在处理的组件名（manifest 的 name） */
@@ -290,6 +292,9 @@ public class NativePackService {
         private volatile long bytesUnpacked;
         /** manifest 声明的解压后总字节数；老 manifest 没有该字段时为 0（未知） */
         private volatile long bytesUnpackTotal;
+        /** 当前下载源的主机名（界面显示「从哪里下」），以及最近窗口的下载速率（字节/秒）。dev-board#2082 */
+        private volatile String source;
+        private volatile long bytesPerSecond;
 
         public String getId() { return id; }
         public void setId(String id) { this.id = id; }
@@ -303,6 +308,8 @@ public class NativePackService {
         public void setBytesTotal(long bytesTotal) { this.bytesTotal = bytesTotal; }
         public String getError() { return error; }
         public void setError(String error) { this.error = error; }
+        public String getErrorCode() { return errorCode; }
+        public void setErrorCode(String errorCode) { this.errorCode = errorCode; }
         public String getPhase() { return phase; }
         public void setPhase(String phase) { this.phase = phase; }
         public String getComponent() { return component; }
@@ -317,6 +324,10 @@ public class NativePackService {
         public void setBytesUnpacked(long bytesUnpacked) { this.bytesUnpacked = bytesUnpacked; }
         public long getBytesUnpackTotal() { return bytesUnpackTotal; }
         public void setBytesUnpackTotal(long bytesUnpackTotal) { this.bytesUnpackTotal = bytesUnpackTotal; }
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public long getBytesPerSecond() { return bytesPerSecond; }
+        public void setBytesPerSecond(long bytesPerSecond) { this.bytesPerSecond = bytesPerSecond; }
     }
 
     private record CachedManifest(Manifest manifest, long fetchedAt) {}
@@ -400,6 +411,16 @@ public class NativePackService {
             st.setState(STATE_FAILED);
             st.setPhase(PHASE_FAILED);
             st.setError(LangText.of("安装被中断，请重试", "Installation was interrupted; please retry"));
+            st.setErrorCode(PackFailure.INTERRUPTED);
+        } else if (STATE_NOT_INSTALLED.equals(st.getState())) {
+            // 上一次安装失败、之后重启过：失败只活在内存里的话，重启后这里会报 not_installed，
+            // 设置 › 组件那一栏随之消失，用户看不到原因也找不到重试（dev-board#2137，Q 第 5 行）
+            String code = readFailure(packId);
+            if (code != null) {
+                st.setState(STATE_FAILED);
+                st.setPhase(PHASE_FAILED);
+                st.setErrorCode(code);
+            }
         }
         return st;
     }
@@ -599,7 +620,9 @@ public class NativePackService {
                 if (isInFlight(st.getState())) {
                     st.setPhase(PHASE_FAILED);
                     st.setError(describe(t));
+                    st.setErrorCode(PackFailure.codeOf(t));
                     st.setState(STATE_FAILED);
+                    recordFailure(packId, st.getErrorCode());
                 }
             } finally {
                 inFlight.remove(packId, st);
@@ -660,6 +683,8 @@ public class NativePackService {
                 st.setState(STATE_DOWNLOADING);
                 st.setPhase(PHASE_DOWNLOADING);
                 st.setError(null);
+                st.setErrorCode(null);
+                clearFailure(packId);
                 String version = doInstall(packId, st);
                 st.setState(STATE_READY);
                 st.setPhase(PHASE_READY);
@@ -677,11 +702,13 @@ public class NativePackService {
                 JSONObject current = readCurrent(packId);
                 st.setPhase(PHASE_FAILED);
                 st.setError(describe(e));
+                st.setErrorCode(PackFailure.codeOf(e));
                 if (current != null && current.getBool("revoked", false)) {
                     st.setState(STATE_REVOKED);
                     st.setInstalledVersion(current.getStr("version"));
                 } else {
                     st.setState(STATE_FAILED);
+                    recordFailure(packId, st.getErrorCode());
                 }
                 if (e instanceof Error) {
                     log.error("Pack {} install aborted by {}", packId, e.toString(), e);
@@ -698,7 +725,7 @@ public class NativePackService {
 
         List<Component> components = componentsForPlatform(m);
         if (components.isEmpty()) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.UNSUPPORTED, LangText.of(
                     "资源包 " + packId + " 没有适用于当前平台（" + platform() + "）的组件",
                     "Pack " + packId + " has no component for this platform (" + platform() + ")"));
         }
@@ -722,7 +749,7 @@ public class NativePackService {
             FileUtil.del(unpack.toFile());
             Files.createDirectories(unpack);
         } catch (IOException e) {
-            throw new IllegalStateException(LangText.of("创建安装工作区失败: ", "Failed to create staging area: ") + e.getMessage());
+            throw new PackFailure(PackFailure.DISK, LangText.of("创建安装工作区失败: ", "Failed to create staging area: ") + e.getMessage());
         }
 
         st.setBytesTotal(totalSize(components));
@@ -785,7 +812,7 @@ public class NativePackService {
             Files.writeString(versionDir.resolve(COMPLETE_MARKER), m.version(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             FileUtil.del(versionDir.toFile());
-            throw new IllegalStateException(LangText.of("安装落盘失败: ", "Failed to finalize installation: ") + e.getMessage());
+            throw new PackFailure(PackFailure.DISK, LangText.of("安装落盘失败: ", "Failed to finalize installation: ") + e.getMessage());
         }
         st.setFilesDone(st.getFilesTotal());
 
@@ -896,6 +923,7 @@ public class NativePackService {
                 // 卸载本该是幂等的收口动作——不能因为"没装成功"就拒绝清理，把用户卡在
                 // 「装不上、卸不掉」的死循环里（见 416 断点续传死循环的排查记录）。
                 deleteStaging(packId);
+                clearFailure(packId);
                 statuses.remove(packId);
                 manifestCache.remove(packId);
                 log.info("Pack {} was never installed; cleared staging leftovers only", packId);
@@ -903,6 +931,7 @@ public class NativePackService {
             }
             FileUtil.del(dir.toFile());
             deleteStaging(packId);
+            clearFailure(packId);
             statuses.remove(packId);
             manifestCache.remove(packId);
             log.info("Uninstalled native pack {}", packId);
@@ -925,11 +954,28 @@ public class NativePackService {
         enterPhase(st, PHASE_DOWNLOADING, packId, version, c.name());
         List<String> sources = sourceUrls(packId, version, c);
         if (sources.isEmpty()) {
-            throw new IllegalStateException(LangText.of("没有可用的下载源", "No download source configured"));
+            throw new PackFailure(PackFailure.NO_SOURCE, LangText.of("没有可用的下载源", "No download source configured"));
         }
         String lastError = null;
-        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            String url = sources.get(attempt % sources.size());
+        // 慢源（dev-board#2082）：被判过慢的源本轮不再轮到，直到所有源都被判过慢——那时关掉吞吐下限，
+        // 留在测得最快的源上下完。慢判定不算失败次数：每个源最多被判一次，循环有界。
+        int distinctSources = new java.util.HashSet<>(sources).size();
+        java.util.Set<String> slow = new java.util.HashSet<>();
+        java.util.Map<String, Long> rates = new java.util.HashMap<>();
+        int failures = 0;
+        boolean lastMismatch = false;
+        int next = 0;
+        while (failures < MAX_ATTEMPTS) {
+            boolean floorOff = distinctSources == 1 || slow.size() >= distinctSources;
+            String url;
+            if (floorOff && !rates.isEmpty()) {
+                url = sources.stream().max(java.util.Comparator.comparingLong(u -> rates.getOrDefault(u, -1L))).orElseThrow();
+            } else {
+                String candidate;
+                do { candidate = sources.get(next++ % sources.size()); } while (slow.contains(candidate));
+                url = candidate;
+            }
+            long floor = floorOff ? 0 : props.getMinBytesPerSecond();
             try {
                 // 构造性防御：本地残留 .part 已经不小于 manifest 声明的组件大小，继续带着
                 // 这段 Range 请求必然越界（服务器如实回 416）——直接清空重下，不必先挨一次 416。
@@ -939,7 +985,7 @@ public class NativePackService {
                 if (!PHASE_DOWNLOADING.equals(st.getPhase())) {
                     enterPhase(st, PHASE_DOWNLOADING, packId, version, c.name());
                 }
-                fetchToFile(url, part, st, baseBytes);
+                fetchToFile(url, part, st, baseBytes, floor);
                 st.setState(STATE_VERIFYING);
                 enterPhase(st, PHASE_VERIFYING, packId, version, c.name());
                 String actual = sha256Hex(part);
@@ -952,22 +998,37 @@ public class NativePackService {
                         packId, c.name(), url, c.sha256(), actual);
                 FileUtil.del(part.toFile());
                 lastError = LangText.of("下载内容与签名清单不符", "Downloaded content does not match the signed manifest");
+                lastMismatch = true;
                 st.setState(STATE_DOWNLOADING);
+                failures++;
+            } catch (SlowSourceException e) {
+                // 保留 .part：下一个源带 Range 续传
+                slow.add(url);
+                lastMismatch = false;
+                rates.put(url, e.bytesPerSecond);
+                lastError = e.getMessage();
+                log.warn("Pack {} component {} download from {} too slow ({} KB/s); trying the next source",
+                        packId, c.name(), url, e.bytesPerSecond / 1024);
             } catch (NonResumableHttpException e) {
+                lastMismatch = false;
                 // 4xx（含越界 Range → 416）不是网络抖动：fetchToFile 已经删掉 .part，
                 // 下一次尝试（哪怕就在这轮循环里）会发一次不带 Range 的全量请求，
                 // 不必等用户再点一次「安装」才能自愈。
                 lastError = e.getMessage();
                 log.warn("Pack {} component {} download from {} rejected ({}); restarting full download",
                         packId, c.name(), url, e.getMessage());
+                failures++;
             } catch (IOException | InterruptedException e) {
                 // 网络中断：保留 .part，下次续传
+                lastMismatch = false;
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 lastError = e.getMessage();
                 log.warn("Pack {} component {} download from {} failed: {}", packId, c.name(), url, e.getMessage());
+                failures++;
             }
         }
-        throw new IllegalStateException(LangText.of("组件下载失败: ", "Component download failed: ")
+        throw new PackFailure(lastMismatch ? PackFailure.INTEGRITY : PackFailure.NETWORK,
+                LangText.of("组件下载失败: ", "Component download failed: ")
                 + c.name() + " (" + lastError + ")");
     }
 
@@ -975,8 +1036,10 @@ public class NativePackService {
      * 一次下载尝试，带 HTTP Range 断点续传：本地已有 N 字节就带 {@code Range: bytes=N-}；
      * 服务器不回 206（不支持 Range，或返回了整体 200）则从头重写。
      */
-    private void fetchToFile(String url, Path part, PackStatus st, long baseBytes)
+    private void fetchToFile(String url, Path part, PackStatus st, long baseBytes, long floorBytesPerSecond)
             throws IOException, InterruptedException {
+        st.setSource(sourceHost(url));
+        st.setBytesPerSecond(0);
         long have = sizeOf(part);
         HttpResponse<InputStream> resp = httpGetRange(url, have);
         int status = resp.statusCode();
@@ -998,19 +1061,54 @@ public class NativePackService {
         }
 
         Files.createDirectories(part.getParent());
+        long declared = resp.headers().firstValueAsLong("Content-Length").orElse(-1L);
         long written = have;
         InputStream body = resp.body();
         long idleMs = props.getReadIdleTimeoutMs();
-        AtomicLong lastByteAt = new AtomicLong(System.nanoTime());
+        long windowMs = props.getSlowWindowMs();
+        long warmupMs = props.getSlowWarmupMs();
+        long startedAt = System.nanoTime();
+        AtomicLong lastByteAt = new AtomicLong(startedAt);
+        AtomicLong attemptBytes = new AtomicLong();
         AtomicBoolean idleTimedOut = new AtomicBoolean(false);
+        AtomicBoolean tooSlow = new AtomicBoolean(false);
+        AtomicLong measuredRate = new AtomicLong();
         ScheduledFuture<?> guard = null;
-        if (idleMs > 0) {
-            long period = Math.max(50L, Math.min(1000L, idleMs / 5));
+        if (idleMs > 0 || windowMs > 0) {
+            long shortest = Math.min(idleMs > 0 ? idleMs : Long.MAX_VALUE, windowMs > 0 ? windowMs : Long.MAX_VALUE);
+            long period = Math.max(50L, Math.min(1000L, shortest / 5));
+            long windowNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(windowMs, 0));
+            long judgeAfter = TimeUnit.MILLISECONDS.toNanos(Math.max(warmupMs, 0)) + windowNanos;
+            // 只在看门狗线程里读写：滑动窗口的 (时刻, 本次已收字节) 采样
+            java.util.ArrayDeque<long[]> samples = new java.util.ArrayDeque<>();
             guard = readWatchdog.scheduleAtFixedRate(() -> {
-                if (System.nanoTime() - lastByteAt.get() >= TimeUnit.MILLISECONDS.toNanos(idleMs)
+                long now = System.nanoTime();
+                boolean abort = false;
+                if (idleMs > 0 && now - lastByteAt.get() >= TimeUnit.MILLISECONDS.toNanos(idleMs)
                         && idleTimedOut.compareAndSet(false, true)) {
+                    abort = true;
+                }
+                if (windowMs > 0) {
+                    samples.addLast(new long[]{now, attemptBytes.get()});
+                    // 窗口起点：丢掉比 now - window 更早、且后面还有同样早的采样
+                    while (samples.size() > 1) {
+                        long[] head = samples.removeFirst();
+                        long[] second = samples.peekFirst();
+                        if (now - second[0] < windowNanos) { samples.addFirst(head); break; }
+                    }
+                    long[] first = samples.peekFirst();
+                    double seconds = (now - first[0]) / 1e9;
+                    long rate = seconds > 0 ? (long) ((attemptBytes.get() - first[1]) / seconds) : 0;
+                    measuredRate.set(rate);
+                    st.setBytesPerSecond(rate);
+                    if (floorBytesPerSecond > 0 && now - startedAt >= judgeAfter && now - first[0] >= windowNanos
+                            && rate < floorBytesPerSecond && !idleTimedOut.get() && tooSlow.compareAndSet(false, true)) {
+                        abort = true;
+                    }
+                }
+                if (abort) {
                     // 关流让阻塞的 read 返回；JDK 的响应流被关后 read 可能直接返回 -1
-                    // 而不是抛异常，所以下面一律以 idleTimedOut 为准判「中断」而不是「读完」
+                    // 而不是抛异常，所以下面一律以标志位为准判「中断」而不是「读完」
                     try {
                         body.close();
                     } catch (IOException ignored) {
@@ -1028,16 +1126,44 @@ public class NativePackService {
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
                 written += n;
+                attemptBytes.addAndGet(n);
                 lastByteAt.set(System.nanoTime());
                 st.setBytesDownloaded(baseBytes + written);
             }
         } catch (IOException e) {
             if (idleTimedOut.get()) throw readIdleTimeout(url, idleMs, e);
+            if (tooSlow.get()) throw new SlowSourceException(url, measuredRate.get(), windowMs);
             throw e;
         } finally {
             if (guard != null) guard.cancel(false);
         }
         if (idleTimedOut.get()) throw readIdleTimeout(url, idleMs, null);
+        // The verdict can race the last read: a body that arrived in full is a finished download, not a slow one.
+        if (tooSlow.get() && !(declared >= 0 && written - have == declared)) {
+            throw new SlowSourceException(url, measuredRate.get(), windowMs);
+        }
+    }
+
+    /** 源还活着但速率持续低于下限（dev-board#2082）：保留 .part，换下一个源续传。 */
+    static final class SlowSourceException extends IOException {
+        final long bytesPerSecond;
+        SlowSourceException(String url, long bytesPerSecond, long windowMs) {
+            super(LangText.of(
+                    "下载过慢：" + (windowMs / 1000) + " 秒内平均 " + (bytesPerSecond / 1024) + " KB/s",
+                    "Download too slow: " + (bytesPerSecond / 1024) + " KB/s over " + (windowMs / 1000) + "s")
+                    + " (" + url + ")");
+            this.bytesPerSecond = bytesPerSecond;
+        }
+    }
+
+    /** 界面上显示的下载源：主机名（测试桩带端口时一并显示）。 */
+    static String sourceHost(String url) {
+        try {
+            java.net.URI uri = java.net.URI.create(url);
+            return uri.getPort() > 0 ? uri.getHost() + ":" + uri.getPort() : uri.getHost();
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private IOException readIdleTimeout(String url, long idleMs, IOException cause) {
@@ -1102,19 +1228,19 @@ public class NativePackService {
                 continue;
             }
             if (!verifySignature(raw, new String(sig, StandardCharsets.UTF_8))) {
-                throw new IllegalStateException(LangText.of(
+                throw new PackFailure(PackFailure.INTEGRITY, LangText.of(
                         "资源包清单签名验证失败，已中止（来源可能被篡改）",
                         "Pack manifest signature verification failed; aborted (the source may have been tampered with)"));
             }
             Manifest m = parseManifest(raw);
             if (!packId.equals(m.id())) {
-                throw new IllegalStateException(LangText.of(
+                throw new PackFailure(PackFailure.INTEGRITY, LangText.of(
                         "清单里的 id 与请求不符: ", "Manifest id does not match the request: ") + m.id());
             }
             latestVersions.put(packId, m.version());
             return m;
         }
-        throw new IllegalStateException(LangText.of("资源包清单不可达: ", "Pack manifest unreachable: ")
+        throw new PackFailure(PackFailure.NETWORK, LangText.of("资源包清单不可达: ", "Pack manifest unreachable: ")
                 + packId + (lastError == null ? "" : " (" + lastError + ")"));
     }
 
@@ -1176,12 +1302,12 @@ public class NativePackService {
     /** schema / engineApi / minAppVersion 三道兼容闸 */
     private void checkCompatibility(Manifest m) {
         if (m.schema() != SUPPORTED_SCHEMA) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包清单版本不受支持（schema=" + m.schema() + "），请升级应用",
                     "Unsupported pack manifest schema (" + m.schema() + "); please upgrade the app"));
         }
         if (m.engineApi() != SUPPORTED_ENGINE_API) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包引擎契约版本不受支持（engineApi=" + m.engineApi() + "），请升级应用",
                     "Unsupported pack engine API (" + m.engineApi() + "); please upgrade the app"));
         }
@@ -1194,7 +1320,7 @@ public class NativePackService {
             return;
         }
         if (compareSemver(appVersion, min) < 0) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包需要应用 " + min + " 及以上（当前 " + appVersion + "），请先升级应用",
                     "This pack requires app version " + min + " or newer (current " + appVersion + "); please upgrade first"));
         }
@@ -1523,6 +1649,50 @@ public class NativePackService {
             }
         } catch (IOException e) {
             throw new IllegalStateException(LangText.of("写入资源包指针失败: ", "Failed to write the pack pointer: ") + e.getMessage());
+        }
+    }
+
+    // ==================== 失败记录（dev-board#2137） ====================
+    // packs/.failures/<id>.json：最近一次安装失败的原因代码。名字带点，不会被当成 pack 目录列举；
+    // 下一次安装开始、卸载时清掉。只供重启后如实显示「失败 + 重试」，不参与任何安装判据。
+
+    private Path failureFile(String packId) {
+        if (packId == null || !PACK_ID.matcher(packId).matches()) return null;
+        Path dir = packsRoot().resolve(".failures");
+        Path f = dir.resolve(packId + ".json").normalize();
+        return f.startsWith(dir) ? f : null;
+    }
+
+    private void recordFailure(String packId, String code) {
+        Path f = failureFile(packId);
+        if (f == null) return;
+        try {
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, JSONUtil.createObj().set("code", code).set("at", Instant.now().toString()).toString(),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.warn("记录资源包 {} 安装失败原因未成功: {}", packId, e.getMessage());
+        }
+    }
+
+    private String readFailure(String packId) {
+        Path f = failureFile(packId);
+        if (f == null || !Files.isRegularFile(f)) return null;
+        try {
+            String code = JSONUtil.parseObj(Files.readString(f, StandardCharsets.UTF_8)).getStr("code");
+            return code == null || code.isBlank() ? PackFailure.OTHER : code;
+        } catch (Exception e) {
+            return PackFailure.OTHER;
+        }
+    }
+
+    private void clearFailure(String packId) {
+        Path f = failureFile(packId);
+        if (f == null) return;
+        try {
+            Files.deleteIfExists(f);
+        } catch (IOException e) {
+            log.warn("清除资源包 {} 失败记录未成功: {}", packId, e.getMessage());
         }
     }
 

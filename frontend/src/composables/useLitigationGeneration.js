@@ -4,6 +4,7 @@ import { getCurrentInstance, onBeforeUnmount } from 'vue'
 import { useAgentStream } from './useAgentStream.js'
 import { createLitigationGeneration } from '@/utils/litigationGeneration.mjs'
 import { getCurrentUser } from '@/utils/auth.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
 import { getApiBaseUrl, getCloudAccountGeneration, getAccountStatus, getPlugins, getSkills,
   getLitigationKickoffPrompt, getLitigationDiagrams, issueAgentConversation, getAiHistory,
@@ -46,7 +47,8 @@ export function useLitigationGeneration() {
         account.accountId || account.username || 'local'])}`
       controller = createLitigationGeneration({ stream, isCurrent: () => alive && identity() === captured,
         storage: { load: () => uni.getStorageSync(key) || null, save: value => uni.setStorageSync(key, value) },
-        text, openFile: fileId => vm.handleLitigationOpenFile({ fileId }),
+        text, chineseUi: () => /^zh/i.test(getAppLanguage() || ''),
+        openFile: fileId => vm.handleLitigationOpenFile({ fileId }),
         changed: () => uni.$emit('awd:files-changed', { projectId }),
         api: { projectId, authorize, inbox: getAgentInbox,
           kickoff: input => getLitigationKickoffPrompt(projectId, input),

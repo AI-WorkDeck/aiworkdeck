@@ -123,6 +123,17 @@ class ChatModelFactoryTest {
         assertEquals(java.util.List.of("Kimi K3", "Qwen3.8 Max"), factory.automaticWritingReviewModelNames());
     }
 
+    /** Patrol 20261203-0430: decision assistance was offered on the China platform, where PRIVACY.md says it never runs. */
+    @Test
+    void decisionAssistIsUnavailableOnTheBailianChannel() {
+        setDbProvider("AWD_CLOUD");
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", mock(PlatformModelCatalog.class));
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        assertFalse(factory.decisionAssistAvailable());
+        when(platformAiChannel.isBailian()).thenReturn(false);
+        assertTrue(factory.decisionAssistAvailable());
+    }
+
     @Test
     void decisionUsesSnapshotProviderEvenIfTheCurrentSiteHasChanged() {
         setDbProvider("AWD_CLOUD");

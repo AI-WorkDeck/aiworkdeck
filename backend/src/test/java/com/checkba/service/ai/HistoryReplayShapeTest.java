@@ -11,6 +11,41 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HistoryReplayShapeTest {
 
+    /**
+     * QA N19 retest on #2125: the quoted step results carried their guidance for the model ("──给你（AI）── … 用
+     * <question>+<option> 原样转述"), DeepSeek copied it into its reply, and the panel showed it as a confirm card
+     * ("+" with an option ending "[End of earlier result]", and " you send. Keep every number…"). Only the data is quoted.
+     */
+    @Test
+    void quotedPipelineResultsLeaveTheirGuidanceForTheModelBehind() {
+        String[] guidance = {
+                "\n\n──给你（AI）──上面若含要问用户的清单，用 &lt;question>+&lt;option> 原样转述后停下等回复；\n「下一步」提示是给你的，按它走。",
+                "\n\n\n────────── 以下是给你（AI）的执行指引，不要发给用户 ──────────\n这是时间轴大师管线：句子清单在上面。",
+                "\n\n────────── For you (AI) only, do not send this part to the user ──────────\n"
+                        + "put them to the user in English, in the &lt;question> you send. Keep every number."};
+        for (String g : guidance) {
+            String stored = "<process name=\"x\"><tool_code>litigation_timeline_step({})</tool_code>"
+                    + "<tool_output status=\"SUCCESS\">请勾选要画的部分：\n1 起诉经过\n2 合同履行" + g + "</tool_output></process>";
+            String out = HistoryReplayShape.forModel(stored, HistoryReplayShape.PIPELINE_RESULT_TOOLS::contains);
+            assertTrue(out.contains("[Earlier result of litigation_timeline_step, as read then:]\n请勾选要画的部分：\n1 起诉经过\n2 合同履行\n[End of earlier result]"), out);
+            assertFalse(out.contains("给你（AI）") || out.contains("For you (AI)") || out.contains("question>") || out.contains("option>"), out);
+        }
+        // read tools are quoted whole, as before
+        String read = "<process name=\"x\"><tool_code>extract_file_text({})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">第一条\n──给你（AI）── 不是指引，是原文</tool_output></process>";
+        assertTrue(HistoryReplayShape.forModel(read, n -> true).contains("──给你（AI）── 不是指引，是原文"));
+    }
+
+    /** QA N19: a cut pipeline result must not tell the model to "re-read": re-running start opens a new chart. */
+    @Test
+    void cutPipelineResultIsLabelledWithoutAReRead() {
+        String stored = "<process name=\"x\"><tool_code>litigation_timeline_start({})</tool_code>"
+                + "<tool_output status=\"SUCCESS\">[0] 第一句。...(截断)</tool_output></process>";
+        String out = HistoryReplayShape.forModel(stored, HistoryReplayShape.PIPELINE_RESULT_TOOLS::contains);
+        assertTrue(out.contains("[Earlier result of litigation_timeline_start, excerpt (cut when it was saved):]\n[0] 第一句。"), out);
+        assertFalse(out.contains("re-read the file"), out);
+    }
+
     @Test
     void plainAnswersAndContractPlaceholdersAreUntouched() {
         String plain = "The term is 12 months.";

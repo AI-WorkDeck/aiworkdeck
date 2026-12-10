@@ -173,6 +173,11 @@ public class ProjectRagService {
                     for (Path segment : rel) {
                         if (segment.toString().startsWith(".")) return false;
                     }
+                    // dev-board#2084: 项目根下的 AI 助手文件夹（计划/任务清单）不进检索上下文。
+                    if (rel.getNameCount() > 1
+                            && com.checkba.service.AiAssistantFiles.FOLDER_NAME.equals(rel.getName(0).toString())) {
+                        return false;
+                    }
 
                     // If prefix is specified, filter by it
                     if (filenamePrefix != null) {

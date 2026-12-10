@@ -210,4 +210,12 @@ export default {
   "weekTitlePlaceholder": "職務，最多 {n} 字",
   "weekEmpty": "本週暫無成員資料",
   "weekHoursShort": "{hours} h",
+  "memoryNoTeam": "尚未加入團隊",
+  "memoryNoFirm": "團隊尚未加入律師事務所",
+  "memoryReasonNoProject": "開啟專案後可用",
+  "memoryReasonProjectForbidden": "無權存取該專案",
+  "memoryReasonTemporarilyUnavailable": "暫時不可用",
+  "memoryReasonNotConnected": "尚未連接 AI WorkDeck 帳戶",
+  "memoryReasonSharedUnconfigured": "目前伺服器未設定",
+  "memoryReasonNotBound": "未關聯 AI WorkDeck 帳戶",
 }

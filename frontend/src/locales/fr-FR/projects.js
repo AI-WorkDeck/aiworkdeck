@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Échec du renommage",
   "deleteConfirmTitle": "Confirmer la suppression",
   "deleteConfirmContent": "Voulez-vous vraiment supprimer ce projet ? Cette action est irréversible.",
+  "deleteAlsoFromLibrary": "Retirer aussi de la bibliothèque de dossiers d'équipe : clients et collègues perdent l'accès",
+  "deleteAlsoFromLibraryClients": "Retirer aussi de la bibliothèque de dossiers d'équipe : les clients invités perdent l'accès",
+  "deleteAlsoFromLibraryColleagues": "Retirer aussi de la bibliothèque de dossiers d'équipe : collègues ({count}) et clients perdent l'accès",
+  "libraryRemoveFailed": "{reason}. Le projet n'a pas été supprimé.",
+  "libraryRemoveRetry": "Réessayer",
+  "libraryDeleteLocalOnly": "Supprimer uniquement sur cet ordinateur (garder la copie de la bibliothèque d'équipe)",
+  "libraryRemoveUnknownReason": "Impossible de le retirer de la bibliothèque de dossiers d'équipe",
   "deleteSuccess": "Supprimé",
   "deleteFailedRetry": "Échec de la suppression. Veuillez réessayer plus tard",
   "backToList": "Retour aux projets",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Cet ordinateur · Prêt à ouvrir",
   "catalogOtherDevice": "un autre ordinateur",
   "catalogDeviceAvailable": "Disponible · {device}",
-  "catalogDeviceUnavailable": "Ouvrir l'ordinateur · {device}",
+  "catalogDeviceUnavailable": "En attente de l'ordinateur · {device}",
   "catalogLoadingFiles": "Chargement des fichiers. Vous pouvez fermer cette liste ou sélectionner un autre projet.",
   "catalogCancelled": "Attente interrompue",
   "catalogDeviceUnavailableHelp": "Ouvrez AI WorkDeck sur {device}, puis actualisez pour récupérer les fichiers.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Ici",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Disponible",
-  "catalogAvailabilityWaiting": "Ouvrir l'ordinateur"
+  "catalogAvailabilityWaiting": "En attente de l'ordinateur"
 }

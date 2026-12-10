@@ -108,6 +108,8 @@ public class ImageAssetTools implements AgentToolComponent {
         try {
             if (!client.isHealthy()) {
                 String missing = pptx.promptComponentIfMissing("image_generate_asset");
+                // 洁净版：没有安装入口可显示，原样说「本版本不含」（dev-board#1941）
+                if (missing != null && PptxTools.notIncludedInThisEdition() != null) return missing;
                 if (missing != null)
                     return LangText.of(
                             "图片生成组件尚未安装，已显示安装入口；安装完成后继续原任务",

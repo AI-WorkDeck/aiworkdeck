@@ -3,6 +3,7 @@
 package com.checkba.service.ai;
 
 import com.checkba.model.ai.AgentMode;
+import com.checkba.service.AppLanguageScope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -94,5 +95,172 @@ class ClaimedToolNudgeTest {
         assertTrue(notice.contains("没有执行") || notice.contains("no change"), notice);
         g.noteToolResult("sheet_freeze_panes", true);
         assertNull(AgentOrchestrator.falseClaimNotice(g, claim, TOOLS), "纠正后真的执行了");
+    }
+
+    // dev-board#2136 实录（conv-a7906a7a，B4删段.docx，界面 zh-CN、全局语言为繁体）：用户不让用工具、只读作答，
+    // 回答如实描述「第二条已被删除」并说明「未执行任何编辑操作」，却被催调工具、末尾还挂了繁体的「沒有執行任何修改」。
+    private static final String READ_ONLY_ASK = "不要调用任何工具。只看本条消息附带的当前文档内容，逐字列出其中所有段落的原文，每段一行，并说明第二条现在的内容。";
+    private static final String READ_ONLY_ANSWER = "<final>文档当前共有 3 段：\n1. 第一条 双方同意按本合同履行。\n2. 第二条（修订中：原文已被删除）\n"
+            + "3. 第三条 争议提交仲裁。\n第二条现在的内容已被删除，显示为删除修订。本次仅读取，未执行任何编辑操作。</final>";
+
+    @Test
+    @DisplayName("dev-board#2136：用户明确不让用工具、只读作答 → 不催调工具，也不补「没改成」的说明")
+    void readOnlyAnswerIsNotAFalseClaim() {
+        AppLanguageScope.run("zh-TW", () -> {
+            var g = docGuard(READ_ONLY_ASK);
+            g.activeDocKind = "word";
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, READ_ONLY_ANSWER, AgentMode.AGENT, TOOLS, READ_ONLY));
+            assertNull(AgentOrchestrator.falseClaimNotice(g, READ_ONLY_ANSWER, TOOLS, READ_ONLY));
+            // 「调用」不是修改请求：去掉「不要用工具」这句，只问内容也不触发
+            var plain = docGuard("调用一下当前文档内容，说明第二条现在的内容。");
+            plain.activeDocKind = "word";
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(plain, READ_ONLY_ANSWER, AgentMode.AGENT, TOOLS, READ_ONLY));
+            // 「不要用工具」本身就排除了修改：问句里带「delete」也不算要改
+            var noTools = docGuard("Don't call any tools. Should we delete clause 2? Just answer from the text.");
+            assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(noTools, "Clause 2 has been deleted in the tracked changes.",
+                    AgentMode.AGENT, TOOLS, READ_ONLY));
+            var withTools = docGuard("Should we delete clause 2?");
+            assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(withTools, "Clause 2 has been deleted in the tracked changes.",
+                    AgentMode.AGENT, TOOLS, READ_ONLY), "对照：没有「不要用工具」时照旧判");
+        });
+        // 真要求修改、零工具却声称改了，仍然纠正
+        var edit = docGuard("把第二条调整为：争议提交仲裁。");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(edit, "<final>已将第二条调整为仲裁条款。</final>", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2136：「没改成」的说明跟用户本句的语言走（简体问简体答、繁体问繁体答、英文问英文答），不看全局语言")
+    void noticeFollowsTheUserLanguage() {
+        String claim = "<final>已将第二条删除。</final>";
+        java.util.function.Function<String, String> notice = msg -> {
+            var g = docGuard(msg);
+            assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, claim, AgentMode.AGENT, TOOLS, READ_ONLY));
+            return AgentOrchestrator.falseClaimNotice(g, claim, TOOLS, READ_ONLY);
+        };
+        AppLanguageScope.run("zh-TW", () -> {
+            String zh = notice.apply("把第二条删除，这条已经没用了。");
+            assertTrue(zh.contains("系统说明") && zh.contains("没有执行任何修改"), zh);
+            String en = notice.apply("Delete the second clause.");
+            assertTrue(en.contains("System note"), en);
+        });
+        AppLanguageScope.run("zh-CN", () -> {
+            String hant = notice.apply("把第二條改成仲裁條款，這條已經沒用了。");
+            assertTrue(hant.contains("系統說明"), hant);
+        });
+        AppLanguageScope.run("en-US", () -> {
+            String zh = notice.apply("把第二条删除。");
+            assertTrue(zh.contains("系统说明"), zh);
+        });
+    }
+
+    private static final Predicate<String> READ_ONLY = Set.of("task_list", "doc_get_document_text")::contains;
+
+    private static AgentOrchestrator.RunGuard chatGuard(String userMessage) {
+        var g = guard();
+        g.userMessage = userMessage;
+        return g;
+    }
+
+    @Test
+    @DisplayName("dev-board#2105：没开文档、零工具，回答说「已为本项目新增日程事项」→ 纠正一次（通用措辞，不提文档）")
+    void scheduleClaimWithoutDocumentIsNudged() {
+        var g = chatGuard("再为本项目加一个日程事项：2026-12-18 证人出庭准备会。");
+        String answer = "已为本项目新增日程事项「证人出庭准备会」，时间 2026-12-18（周五，全天）。";
+        String nudge = AgentOrchestrator.claimedToolNudgeIfNeeded(g, answer, AgentMode.AGENT, TOOLS, READ_ONLY);
+        assertNotNull(nudge);
+        assertFalse(nudge.contains("文档") || nudge.contains("document"), nudge);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, answer, AgentMode.AGENT, TOOLS, READ_ONLY), "每轮只纠正一次");
+        String notice = AgentOrchestrator.falseClaimNotice(g, answer, TOOLS, READ_ONLY);
+        assertNotNull(notice, "纠正后仍宣称完成 → 如实补一句");
+        assertFalse(notice.contains("文档") || notice.contains("document"), notice);
+        var en = chatGuard("Add a deadline for the appeal brief on Dec 16");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(en,
+                "I've added the appeal brief deadline to your calendar for Dec 16.", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105：只跑了只读工具（task_list）或写入失败，照样口头宣称新增 → 仍纠正；成功的写入工具 → 不纠正")
+    void onlyASuccessfulWriteToolBacksTheClaim() {
+        String answer = "已新增事项「证人出庭准备会」（2026-12-18）。";
+        var readOnly = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        readOnly.noteToolResult("task_list", true);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(readOnly, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        var failed = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        failed.noteToolResult("task_create", false);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(failed, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        var wrote = chatGuard("加一个事项：2026-12-18 证人出庭准备会");
+        wrote.noteToolResult("task_list", true);
+        wrote.noteToolResult("task_create", true);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(wrote, answer, AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.falseClaimNotice(wrote, answer, TOOLS, READ_ONLY));
+        // 开着文档、先读后口头宣称改好：同样算没改
+        var docRead = docGuard("冻结首行");
+        docRead.noteToolResult("doc_get_document_text", true);
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docRead, "已冻结第 1 行。", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105 误报边界：没开文档时，完成句不点写入对象（「已为你创建以下大纲」）、用户没要求写入、问答模式 → 不触发")
+    void noDocumentClaimFalseAlarms() {
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("帮我写一个起诉状大纲"),
+                "已为你创建以下大纲：\n1. 当事人\n2. 诉讼请求", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("这个项目有哪些事项？"),
+                "项目里已添加的事项有：整理证据材料（12 月 11 日）。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("加一个事项：明天交材料"),
+                "已新增事项「交材料」。", AgentMode.ASK, TOOLS, READ_ONLY));
+        // lead 2026-12-08：用户提问、回答说「已完成分析」——没有要写入的东西，开不开文档都不触发
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("这个项目的诉讼风险大吗？"),
+                "已完成分析：主要风险在于证据不足，建议补充银行流水。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(docGuard("这份合同有什么风险？"),
+                "已完成分析，主要风险如下：1. 违约金过高；2. 管辖约定不明。", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("帮我写一段对证人证言的分析"),
+                "已完成分析，以下是对证人证言的分析：证人与原告存在利害关系……", AgentMode.AGENT, TOOLS, READ_ONLY));
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("Is the appeal deadline already set?"),
+                "I've completed the analysis: the deadline is 15 days after service.", AgentMode.AGENT, TOOLS, READ_ONLY));
+        // 完成句在前一句、写入对象在后一句：只看完成句所在句子
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard("把这段改得正式一点"),
+                "已改为正式措辞，见下文。需要的话我也可以把它存成文件", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105 后续：声称写入写在带只读调用的回合里（收尾只是列表）→ 本轮各回合正文合起来查，照样纠正")
+    void claimInAToolRoundIsNudged() {
+        var g = chatGuard("再为本项目加一个日程事项：2026-12-18 证人出庭准备会。");
+        g.noteToolResult("task_list", true);
+        String toolRound = "已为项目创建了事项：\n\n- **证人出庭准备会** — 截止日期 2026年12月18日\n\n该事项已添加到项目日程中。\n";
+        String finalList = "您的项目现在共有 2 项事项：整理证据材料、证人出庭准备会。";
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(chatGuard(g.userMessage), finalList, AgentMode.AGENT, TOOLS, READ_ONLY),
+                "只看收尾回答：列表里没有完成句（这正是实录漏掉的原因）");
+        assertNotNull(AgentOrchestrator.claimedToolNudgeIfNeeded(g, toolRound + finalList, AgentMode.AGENT, TOOLS, READ_ONLY));
+        // 工具回合里的「我来创建」是意图不是完成句；真的写成功了也不纠正
+        var intent = chatGuard("建一个事项：2026-12-15 提交证据目录");
+        intent.noteToolResult("task_create", true);
+        assertNull(AgentOrchestrator.claimedToolNudgeIfNeeded(intent,
+                "我来为这个项目创建事项。\n已创建事项「提交证据目录」。", AgentMode.AGENT, TOOLS, READ_ONLY));
+    }
+
+    @Test
+    @DisplayName("dev-board#2105 后续：要列事项、本轮没成功调 task_list → 纠正一次；调过了、不是列清单的请求、问答模式 → 不触发")
+    void relistWithoutTaskListIsNudged() {
+        var g = chatGuard("现在所有事项按日期列一下");
+        String nudge = AgentOrchestrator.relistNudgeIfNeeded(g, AgentMode.AGENT);
+        assertNotNull(nudge);
+        assertFalse(nudge.contains("task_list"), "不点工具名：" + nudge);
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(g, AgentMode.AGENT), "每轮只纠正一次");
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("这个项目现在有哪些事项？"), AgentMode.AGENT));
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("List all tasks by date"), AgentMode.AGENT));
+        var listed = chatGuard("现在所有事项按日期列一下");
+        listed.noteToolResult("task_list", true);
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(listed, AgentMode.AGENT));
+        var failed = chatGuard("现在所有事项按日期列一下");
+        failed.noteToolResult("task_list", false);
+        assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(failed, AgentMode.AGENT), "查询失败不算查过");
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("建一个事项：2026-12-15 提交证据目录"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("把合同第三条列一下要点"), AgentMode.AGENT));
+        // 起草清单不是查现有事项（回放用例 task-list-artifact-saved / subagent-recursion-refused-native）
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("帮我列一个对目标公司做法律尽调的任务清单"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("调研数据出境合规要求并整理清单，可以拆成子任务做"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("Make a list of tasks for the due diligence"), AgentMode.AGENT));
+        assertNull(AgentOrchestrator.relistNudgeIfNeeded(chatGuard("现在所有事项按日期列一下"), AgentMode.ASK));
     }
 }

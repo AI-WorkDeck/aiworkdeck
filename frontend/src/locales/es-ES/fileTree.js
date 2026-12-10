@@ -41,6 +41,7 @@ export default {
   "confirm": "Aceptar",
   "confirmDeleteBtn": "Eliminar",
   "newFolder": "Nueva carpeta",
+  "untitledFolder": "Carpeta sin título",
   "folderNamePlaceholder": "Introduzca un nombre de carpeta",
   "newFileDialogTitle": "Nuevo documento",
   "fileNamePlaceholder": "Introduzca un nombre de documento",

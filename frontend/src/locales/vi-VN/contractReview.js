@@ -38,6 +38,7 @@ export default {
   "noResults": "Chưa có bản ghi rà soát nào cho tài liệu này.",
   "reviewedAt": "Rà soát lúc: {time}",
   "stale": "Tài liệu đã thay đổi kể từ lần rà soát này. Kết quả dưới đây thuộc về phiên bản trước; hãy chạy lượt rà soát mới.",
+  "pendingChanges": "Tài liệu vẫn còn {count} thay đổi được theo dõi chưa được chấp nhận hay từ chối. Kết quả này đọc văn bản như thể tất cả đã được chấp nhận; nếu có thay đổi bị từ chối, kết luận có thể khác. Hãy xử lý các thay đổi rồi xem xét lại để có kết quả cuối cùng.",
   "snapshotHint": "Kết quả lưu giữ phiên bản tiêu chuẩn và bản chụp quy tắc đã dùng, chỉ áp dụng cho tài liệu đã lưu tại thời điểm rà soát.",
   "locate": "Văn bản gốc lúc rà soát; nhấp để tìm trong tài liệu hiện tại (nội dung có thể đã thay đổi)",
   "noQuote": "Không có văn bản gốc để định vị.",

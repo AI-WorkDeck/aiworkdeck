@@ -60,9 +60,9 @@ const rechargeSource = readFileSync(new URL('../../src/utils/requireAccount.js',
 test('recharge dialog is mounted once, closes cleanly, and only automatic prompts have cooldown', async () => {
   let props, mounts = 0, removals = 0
   const overlays = []
-  const requireRecharge = new Function('document', 'createApp', 'RechargeDialog', 'i18n', 'setGlobalOverlay', rechargeSource + '\nreturn requireRecharge')(
+  const requireRecharge = new Function('document', 'createApp', 'RechargeDialog', 'i18n', 'setGlobalOverlay', 'vAwdModal', rechargeSource + '\nreturn requireRecharge')(
     { body: { appendChild() {} }, createElement: () => ({ remove() { removals++ } }) },
-    (component, options) => { props = options; return { use() {}, mount() { mounts++ }, unmount() {} } },
+    (component, options) => { props = options; return { use() {}, directive() {}, mount() { mounts++ }, unmount() {} } },
     {}, {}, (...args) => overlays.push(args))
   const first = requireRecharge({ auto: true })
   assert.equal(requireRecharge({ auto: true }), first)

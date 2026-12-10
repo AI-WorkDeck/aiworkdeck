@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { classifySelectionLookup, resolveSelectionLookupText } from '../utils/selectionLookup.js'
 import { crossMatterEntries, extractCompletionEntries, matchCompletionItems } from '../utils/completionLexicon.js'
-import { WRITING_ASSISTANCE_CSS, renderCompletionOption } from './writingAssistancePresentation.js'
+import { EDITOR_SHEET_EVENT, WRITING_ASSISTANCE_CSS, renderCompletionOption } from './writingAssistancePresentation.js'
 
 // 英文兜底。实际文案由宿主用 t() 生成、随 writing-config 的 labels 下发（教程反馈 48），
 // 客体页不 import 语言包；收到之前（或宿主缺词）才用这一份。
@@ -100,6 +100,8 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
     root.hidden = false
     input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); input.removeAttribute('aria-controls')
     mode = kind; panelPoint = point; panel.dataset.mode = kind; setPanelOpen(SETTINGS_MODES.includes(kind)); panel.replaceChildren(); panel.hidden = false
+    // 编辑器里的设置类面板一次只开一个：开自动补全设置时让「有据续写」面板关掉，反之亦然（patrol 1202-2010a）
+    if (SETTINGS_MODES.includes(kind)) doc.dispatchEvent(new doc.defaultView.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'completion' } }))
     panel.setAttribute('role', kind === 'suggest' ? 'presentation' : 'dialog'); panel.setAttribute('aria-label', title)
     const head = doc.createElement('div'); head.className = 'awd-wa-heading'; panel.appendChild(head)
     const label = doc.createElement('strong'); label.textContent = title; head.appendChild(label)
@@ -608,6 +610,8 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
   input.addEventListener('contextmenu', contextMenu)
   doc.addEventListener('mousedown', pointer, true)
   root.addEventListener('keydown', panelKeydown)
+  const otherSheetOpened = (e) => { if (e.detail?.owner !== 'completion' && SETTINGS_MODES.includes(mode)) invalidate() }
+  doc.addEventListener(EDITOR_SHEET_EVENT, otherSheetOpened)
   report()
   return { committed, keydown, invalidate, cursorMoved, reposition: resized,
     destroy() {
@@ -616,6 +620,7 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
       for (const p of pending.values()) { clearTimeout(p.timeout); p.reject(new Error(t.stale)) }; pending.clear()
       input.removeEventListener('compositionstart', startComposition); input.removeEventListener('compositionend', endComposition); input.removeEventListener('blur', blur)
       input.removeEventListener('focus', refreshOnFocus)
+      doc.removeEventListener(EDITOR_SHEET_EVENT, otherSheetOpened)
       canvas.removeEventListener('mousedown', moved); canvas.removeEventListener('wheel', moved); canvas.removeEventListener('contextmenu', contextMenu); input.removeEventListener('contextmenu', contextMenu); doc.removeEventListener('mousedown', pointer, true)
       view.removeEventListener('resize', resized)
       root.remove(); style.remove()

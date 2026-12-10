@@ -130,6 +130,35 @@ public class DocumentCheckpointService {
         }
     }
 
+    /**
+     * AI 直接写过字节的文本文件（write_file overwrite / text_find_replace）：写完时的内容摘要。
+     * 撤销前比一次：文件此后又被改过（用户在编辑器里接着改、别的工具写过），就不覆盖，
+     * 告诉用户去「版本」里处理——撤销不能悄悄抹掉 AI 之后的人工修改（dev-board#2087）。
+     * Word/Excel/PPT 不登记：编辑器会把 AI 的改动异步自动保存，字节摘要对不上不代表有人改过。
+     */
+    private final Map<String, Map<Long, String>> aiWrittenDigests = new ConcurrentHashMap<>();
+
+    static final String CHANGED_AFTER_AI_ZH = "这个文件在 AI 修改之后又被改过，为免丢掉这些修改，没有恢复。需要时请在「版本」中找回 AI 修改之前的内容。";
+    static final String CHANGED_AFTER_AI_EN = "This file was changed after the AI edit, so it was not restored, to keep those changes. Use Versions to get back the content from before the AI edit if you need it.";
+
+    /** AI 刚把文本文件写成功：记下此刻的内容摘要（没有快照的文件不记，撤销也不会碰它）。 */
+    public void noteAiWrite(String conversationId, Long fileId) {
+        if (conversationId == null || fileId == null) return;
+        Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
+        if (perFile == null || !perFile.containsKey(fileId)) return;
+        try {
+            byte[] bytes = projectFileService.getFileBytes(fileId);
+            if (bytes == null) return;
+            aiWrittenDigests.computeIfAbsent(conversationId, k -> new ConcurrentHashMap<>()).put(fileId, digest(bytes));
+        } catch (Exception e) {
+            log.warn("Failed to record AI-written digest for conv={}, fileId={}", conversationId, fileId, e);
+        }
+    }
+
+    private static String digest(byte[] bytes) throws java.security.NoSuchAlgorithmException {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
     /** 一个文件没能恢复的原因。missing=true 表示文件已被删除（没有可写回的位置）。 */
     public record RestoreFailure(Long fileId, String name, String error, boolean missing) {}
 
@@ -236,6 +265,17 @@ public class DocumentCheckpointService {
                     continue;
                 }
                 name = file.getName();
+                String aiDigest = aiWrittenDigests.getOrDefault(conversationId, Map.of()).get(cp.fileId());
+                if (aiDigest != null) {
+                    byte[] now = projectFileService.getFileBytes(cp.fileId());
+                    if (now == null || !aiDigest.equals(digest(now))) {
+                        failures.add(new RestoreFailure(cp.fileId(), name,
+                                com.checkba.service.LangText.of(CHANGED_AFTER_AI_ZH, CHANGED_AFTER_AI_EN), false));
+                        log.info("Checkpoint not restored, file changed after the AI write: conv={}, fileId={}",
+                                conversationId, cp.fileId());
+                        continue;
+                    }
+                }
                 // Pause autosave and drain uploads before changing authoritative bytes.
                 // A later reload alone cannot undo an old upload racing this write.
                 needsAbort = true; // also abort a prepare whose acknowledgement timed out
@@ -295,6 +335,7 @@ public class DocumentCheckpointService {
      * 不能因为存储抖动挡住新一轮的正常执行。
      */
     public void clearForNewRun(String conversationId) {
+        aiWrittenDigests.remove(conversationId);
         Map<Long, Checkpoint> perFile = checkpoints.remove(conversationId);
         if (perFile == null || perFile.isEmpty()) {
             return;

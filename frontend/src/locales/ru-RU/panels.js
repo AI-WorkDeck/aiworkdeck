@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Стиль Гуицан",
   "litModeLineArt": "Линейная графика",
   "litUnavailableFallback": "Создание диаграмм недоступно",
+  "litInternalWorkingFile": "рабочие заметки",
+  "litInternalCheck": "автоматическая проверка",
   "litStartFailedFallback": "Не удалось запустить",
   "litHandEditedConfirmTitle": "Подтвердите замену текущей диаграммы",
   "litHandEditedConfirmBody": "Переключение на {mode} перерисует диаграмму на основе семантической карты и перезапишет внесённые вами изменения в draw.io. Продолжить?",

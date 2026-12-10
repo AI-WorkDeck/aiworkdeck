@@ -29,6 +29,7 @@ import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
 import { attachWritingAssistance } from '../composables/zetaOfficeCompletion.js'
 import { attachSemanticWritingPanel } from '../composables/semanticWritingPanel.js'
+import { loadGuestEditorDictionary } from './guestLocale.js'
 import { attachInlineReview } from '../composables/zetaOfficeInlineReview.js'
 // 光标邻域半径的单一出处：宿主侧 matchEntityAt 用同一个默认值做窗口截取，
 // 两边不一致会让「实体名明明就在光标上却匹配不到」（纯数据模块，不带 Vue/uni）。
@@ -89,6 +90,9 @@ function pickTransport() {
 // Runtime-configurable asset locations (query string), so the same bundle works
 // against the CDN LOWA in dev and a self-hosted bundle in the packaged app.
 const q = new URLSearchParams(location.search)
+// The app locale's editor dictionary for self-drawn panels; resolves long before the engine boots and they attach.
+let guestEditorDictionary = null
+if (q.get('applang')) loadGuestEditorDictionary(q.get('applang')).then(d => { guestEditorDictionary = d })
 const VERIFY = q.get('verify') === '1'
 
 // ---- 深浅主题（dev-board#273）----------------------------------------------
@@ -96,6 +100,18 @@ const VERIFY = q.get('verify') === '1'
 // 切换主题时经 lo-relay 推 {type:'set-theme'}。页面底色走 class，引擎的
 // AppBackground 走 set_app_theme 命令——executor 就绪前先记账，ready 后补一发。
 let currentTheme = q.get('theme') === 'dark' ? 'dark' : 'light'
+// Theme skins (patrol 1205-1610): the host's set-theme carries the skin's --awd-* overrides for the current
+// mode; they go inline on <html>, over this page's own token table. {} or none restores the defaults.
+let skinTokenKeys = []
+const SKIN_VALUE = /^[^;{}<>]{1,200}$/
+function applySkinTokens(tokens) {
+  const style = document.documentElement.style
+  for (const key of skinTokenKeys) style.removeProperty(key)
+  skinTokenKeys = []
+  for (const [key, value] of Object.entries(tokens && typeof tokens === 'object' ? tokens : {})) {
+    if (/^--awd-[a-z0-9-]+$/.test(key) && typeof value === 'string' && SKIN_VALUE.test(value)) { style.setProperty(key, value); skinTokenKeys.push(key) }
+  }
+}
 let themeExecutor = null
 function applyTheme(theme) {
   currentTheme = theme === 'dark' ? 'dark' : 'light'
@@ -321,7 +337,7 @@ let cursorInFlight = false
 try {
   hostTransport.subscribe((msg) => {
     if (!msg || msg.__lo !== 'lo-relay') return
-    if (msg.type === 'set-theme') { applyTheme(msg.theme); return }
+    if (msg.type === 'set-theme') { applyTheme(msg.theme); applySkinTokens(msg.tokens); return }
     if (msg.type !== 'insight-sub') return
     insightSub = !!msg.enabled
   })
@@ -421,11 +437,17 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
 })).then((endpoint) => {
   if (engineFailed) { endpoint.dispose(); return }
   let semanticWriting = null
-  reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh' })
-  reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh' })
+  reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
+  reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
   // A layout result can arrive while the host has already started another UNO
   // command. Never resize the Qt canvas during import/export or an edit.
   const executeWithReview = endpoint.executor.executeCommand.bind(endpoint.executor)
+  // 格式刷（dev-board#2165）：引擎不给画布设光标，开着时由本页换成刷子光标（editor.html
+  // 的 .lo-format-painter 规则）。状态以 worker 回包为准：get_ui_state / ui_command 都带 formatPainter。
+  const syncFormatPainterCursor = (res) => {
+    if (res && typeof res.formatPainter === 'boolean') document.documentElement.classList.toggle('lo-format-painter', res.formatPainter)
+    return res
+  }
   endpoint.executor.executeCommand = async (action, params, callOpts) => {
     if (['capture_writing_context', 'accept_writing_suggestion'].includes(action) && semanticWriting?.isComposing())
       return { success: false, available: false, reason: 'composing', error: 'composing', message: '请先完成当前输入，再生成或采用建议。' }
@@ -434,7 +456,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       if (params?.selectionRects === true || r?.collapsed) selectionDrag?.updateFromCursorRaw(r)
       return r
     }
-    if (/^(get_|list_)/.test(action) || action === 'stash_selection_for_drag' || action === 'capture_writing_context' || action === 'set_review_balloons' || (action === 'set_revision_view' && !params?.mode)) return executeWithReview(action, params, callOpts)
+    if (/^(get_|list_)/.test(action) || action === 'stash_selection_for_drag' || action === 'capture_writing_context' || action === 'set_review_balloons' || (action === 'set_revision_view' && !params?.mode)) return syncFormatPainterCursor(await executeWithReview(action, params, callOpts))
     reviewBalloons.suspend(action)
     reviewHover.suspend()
     try {
@@ -442,7 +464,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
         selectionDrag?.refreshSelection(20)
       }
-      return res
+      return syncFormatPainterCursor(res)
     }
     finally { reviewBalloons.resume(); reviewHover.resume() }
   }
@@ -512,9 +534,9 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       transport: hostTransport, focus: overlay.focus, language: q.get('uilang') || 'zh-CN',
     })
     semanticWriting = attachSemanticWritingPanel({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
-      transport: hostTransport, focus: overlay.focus })
+      transport: hostTransport, focus: overlay.focus, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.semanticWriting })
     inlineReview = attachInlineReview({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
-      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN' })
+      execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.reviewBall })
     window.addEventListener('pagehide', () => { selectionDrag?.destroy(); writingAssistance.destroy(); semanticWriting.destroy(); inlineReview.destroy(); reviewBalloons?.destroy(); reviewHover?.destroy() }, { once: true })
   } catch (e) { console.error('[zeta-editor] IME overlay failed:', e); if (VERIFY) vlog('IME overlay failed: ' + (e && e.message || e)) }
   // 触控板捏合缩放。Chromium 把捏合报成 ctrlKey + wheel；**不拦下来**浏览器就去

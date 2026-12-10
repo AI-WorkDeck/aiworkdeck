@@ -45,6 +45,7 @@
 // 「新对话」（清洗兜底与 LLM 生成失败同文案，无法区分，照常显示不特判）。
 import { formatDateTime, runStatusLabel, runStatusDotClass, hasConversationPreview } from '@/utils/projectHomeFormat.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
+import { personalName } from '@/utils/editorAuthor.js'
 
 export default {
   name: 'ConversationList',
@@ -68,7 +69,8 @@ export default {
       return sourceChannelLabel(sourceChannel)
     },
     metaOf(c) {
-      return [c.ownerName, formatDateTime(c.updatedAt)].filter(Boolean).join(' · ')
+      // 打码手机号/邮箱不当发起人名字显示，名字缺省时只留时间（dev-board#2054）
+      return [personalName(c.ownerName), formatDateTime(c.updatedAt)].filter(Boolean).join(' · ')
     },
     // 翻页游标要等响应回来才更新，连点两下会用同一份游标取回同一页拼进列表，
     // 于是同一个 conversationId 出现两次，v-for 的 :key 撞车、卡片重复渲染。

@@ -51,3 +51,25 @@ test('closing the editor during a revision read prevents charges or a stale repo
     assert.equal(f.messages.length, 2)
   }
 })
+// Patrol 1202-1930 / 1203-1610: check the final view (pending tracked changes laid out as
+// accepted), tell the user and the backend how many were hidden, and show plain text.
+test('checks the final view, reports hidden tracked changes and strips Markdown', async () => {
+  const f = fixture(); const exportParams = []
+  const execute = f.args.execute
+  f.args.execute = async (action, params) => {
+    if (action === 'export_pdf') { exportParams.push(params); return { success: true, bytes: [37,80,68,70], revisionsHidden: 20 } }
+    return execute(action, params)
+  }
+  f.args.request = async data => { f.requests.push(data); return { revision: 1, report: '**Issue 1** on page 2: `第五条` spacing', checkedPages: [2], totalPages: 2, complete: true } }
+  assert.equal(await runDocumentVisualReview(f.args), true)
+  assert.deepEqual(exportParams, [{ finalView: true }])
+  assert.equal(f.requests[0].revisionsHidden, 20)
+  const shown = f.messages.at(-1).content
+  assert.match(shown, /finalView\{"count":20\}/)
+  assert.match(shown, /Issue 1 on page 2: 第五条 spacing/)
+  assert.doesNotMatch(shown, /\*\*|`/)
+})
+test('no tracked changes: no final-view note, and the backend gets 0', async () => {
+  const f = fixture(); assert.equal(await runDocumentVisualReview(f.args), true)
+  assert.equal(f.requests[0].revisionsHidden, 0); assert.doesNotMatch(f.messages.at(-1).content, /finalView/)
+})

@@ -209,4 +209,12 @@ export default {
   "weekTitlePlaceholder": "Jabatan, maksimal {n} karakter",
   "weekEmpty": "Belum ada data anggota minggu ini",
   "weekHoursShort": "{hours} j",
+  "memoryNoTeam": "Belum bergabung dalam tim",
+  "memoryNoFirm": "Tim belum bergabung dengan firma",
+  "memoryReasonNoProject": "Buka proyek terlebih dahulu",
+  "memoryReasonProjectForbidden": "Tidak ada akses ke proyek ini",
+  "memoryReasonTemporarilyUnavailable": "Untuk sementara tidak tersedia",
+  "memoryReasonNotConnected": "Belum masuk ke akun AI WorkDeck",
+  "memoryReasonSharedUnconfigured": "Belum disiapkan di server ini",
+  "memoryReasonNotBound": "Belum ditautkan ke akun AI WorkDeck",
 }

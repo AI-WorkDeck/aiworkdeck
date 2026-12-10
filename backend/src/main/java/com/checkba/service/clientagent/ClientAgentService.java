@@ -201,7 +201,7 @@ public class ClientAgentService {
                 ClientAgentMessage m = new ClientAgentMessage();
                 m.setAgentId(e.getAgentId()); m.setProjectId(projectId); m.setClientUserId(e.getClientUserId());
                 m.setRole("LAWYER"); m.setText(text); m.setStatus("done"); m.setEscalationId(e.getId());
-                m.setAuthorName(clip(displayName(userId), 100)); m.setCreatedAt(now);
+                m.setAuthorName(clip(lawyerSignature(e.getAgentId(), userId), 100)); m.setCreatedAt(now);
                 messages.save(m);
                 e.setReply(text);
             }
@@ -280,6 +280,7 @@ public class ClientAgentService {
         out.put("name", def.displayName());
         out.put("greeting", def.greeting());
         out.put("lawyerName", def.lawyerLabel());
+        out.put("lawyerSignature", lawyerSignature(agent, null));
         return out;
     }
 
@@ -385,7 +386,9 @@ public class ClientAgentService {
         out.put("outcome", m.getOutcome());
         out.put("reason", m.getReason());
         out.put("escalated", m.getEscalationId() != null);
-        out.put("authorName", "CLIENT".equals(m.getRole()) ? null : m.getAuthorName());
+        // dev-board#2142: a client never sees a lawyer's phone or email, even masked; older rows are blanked on read.
+        out.put("authorName", "CLIENT".equals(m.getRole()) ? null
+                : "LAWYER".equals(m.getRole()) && com.checkba.service.ContactDetails.looksLike(m.getAuthorName()) ? "" : m.getAuthorName());
         List<String> sources = m.getSourcesJson() == null ? List.of() : readList(m.getSourcesJson());
         out.put("sources", sources.stream().map(ClientAgentKnowledge::title).toList());
         out.put("createdAt", m.getCreatedAt().toString());
@@ -535,6 +538,22 @@ public class ClientAgentService {
     private String displayName(Long userId) {
         return userId == null ? "" : users.findById(userId).map(u -> u.getDisplayName() != null && !u.getDisplayName().isBlank()
                 ? u.getDisplayName() : Objects.toString(u.getUsername(), "")).orElse("");
+    }
+
+    /**
+     * dev-board#2142: how a lawyer's reply is signed for the client. The assistant's lawyer name first, then the lawyer's
+     * display name if it is a name (a website-bridged account's display name is its masked phone), else blank: the portal
+     * then shows a neutral "Lawyer". Never the username, phone or email.
+     */
+    private String lawyerSignature(Long agentId, Long lawyerUserId) {
+        return lawyerSignature(agentId == null ? null : agents.findById(agentId).orElse(null), lawyerUserId);
+    }
+
+    private String lawyerSignature(ClientAgent agent, Long lawyerUserId) {
+        String named = agent == null ? "" : Objects.toString(definition(agent).lawyerName(), "").strip();
+        if (!named.isEmpty() && !com.checkba.service.ContactDetails.looksLike(named)) return named;
+        String shown = lawyerUserId == null ? "" : users.findById(lawyerUserId).map(u -> Objects.toString(u.getDisplayName(), "").strip()).orElse("");
+        return com.checkba.service.ContactDetails.looksLike(shown) ? "" : shown;
     }
 
     private IllegalArgumentException notPublished() {

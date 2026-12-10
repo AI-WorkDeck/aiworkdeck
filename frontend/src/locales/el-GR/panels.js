@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Στυλ Guizang",
   "litModeLineArt": "Γραμμική τέχνη",
   "litUnavailableFallback": "Η δημιουργία διαγραμμάτων δεν είναι διαθέσιμη",
+  "litInternalWorkingFile": "σημειώσεις εργασίας",
+  "litInternalCheck": "ένας αυτόματος έλεγχος",
   "litStartFailedFallback": "Αποτυχία εκκίνησης",
   "litHandEditedConfirmTitle": "Επιβεβαίωση αντικατάστασης του τρέχοντος διαγράμματος",
   "litHandEditedConfirmBody": "Η μετάβαση σε {mode} θα επανασχεδιάσει το διάγραμμα από τον σημασιολογικό χάρτη, αντικαθιστώντας τις αλλαγές που κάνατε στο draw.io. Να συνεχιστεί;",

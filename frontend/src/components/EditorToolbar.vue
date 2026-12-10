@@ -7,7 +7,7 @@
       <button class="etb-btn etb-show-btn" :disabled="slideshowBusy || slideshowNumber <= 1" :title="$t('editor.toolbar.impressPrevSlide')" :aria-label="$t('editor.toolbar.impressPrevSlide')" @click="controlSlideshow('previous')">‹</button>
       <text class="etb-tx sm">{{ $t('editor.toolbar.impressSlideCounter', { n: slideshowNumber, total: slideshowCount }) }}</text>
       <button class="etb-btn etb-show-btn" :disabled="slideshowBusy || slideshowNumber >= slideshowCount" :title="$t('editor.toolbar.impressNextSlide')" :aria-label="$t('editor.toolbar.impressNextSlide')" @click="controlSlideshow('next')">›</button>
-      <button class="etb-btn wide etb-show-btn" :disabled="slideshowBusy" @click="controlSlideshow('end')">{{ $t('editor.toolbar.impressEndShow') }}</button>
+      <button class="etb-btn wide etb-show-btn" :disabled="slideshowBusy" :title="$t('editor.toolbar.impressEndShowTitle')" @click="controlSlideshow('end')">{{ $t('editor.toolbar.impressEndShow') }}</button>
       <text v-if="slideshowBusy" role="status" class="etb-tx sm">{{ $t('editor.toolbar.impressShowBusy') }}</text>
       <text v-if="slideshowError" role="alert" class="etb-err">{{ slideshowError }}</text>
     </view>
@@ -32,11 +32,16 @@
         <view class="etb-btn" :class="{ off: redoDisabled }" :title="$t('editor.toolbar.redo')" @tap.stop="run('redo')">
           <svg class="etb-ico" viewBox="0 0 24 24" fill="none"><path v-for="(d,i) in ICONS.redo" :key="i" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </view>
+        <!-- 格式刷（dev-board#2165）：单击刷一次，双击常驻，再点一次或 Esc 退出（Word 语义）。
+             PPT 引擎「上膛」了却刷不上，所以演示文稿不显示，见 office_thread.js setFormatPainter。 -->
+        <view v-if="!isImpress" class="etb-btn etb-painter" :class="{ on: painterOn }" :title="$t('editor.toolbar.formatPainter')" @tap.stop="tapFormatPainter">
+          <svg class="etb-ico" viewBox="0 0 24 24" fill="none"><path v-for="(d,i) in ICONS.formatPainter" :key="i" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </view>
         <view class="etb-sep"></view>
 
         <!-- PPT (impress) 幻灯片导航与新建（ElyOffice slides.rs） -->
         <template v-if="isImpress">
-          <button class="etb-btn wide etb-show-btn" :disabled="!executor" @click.stop="controlSlideshow('start')">{{ $t('editor.toolbar.impressStartShow') }}</button>
+          <button class="etb-btn wide etb-show-btn" :disabled="!executor" :title="$t('editor.toolbar.impressStartShowTitle')" @click.stop="controlSlideshow('start')">{{ $t('editor.toolbar.impressStartShow') }}</button>
           <view class="etb-btn" :class="{ off: (impressState.slideNumber || 1) <= 1 }" :title="$t('editor.toolbar.impressPrevSlide')" @tap.stop="prevSlide">
             <text class="etb-tx b">‹</text>
           </view>
@@ -692,8 +697,8 @@
               </view>
               <view class="etb-inline-row">
                 <input class="etb-input" v-model="calcRenameText" :placeholder="$t('editor.toolbar.calcSheetRenamePh')" @click.stop />
-                <text class="etb-form-b ok sm" @tap.stop="renameCalcSheet">{{ $t('editor.toolbar.calcSheetRename') }}</text>
-                <text v-if="(calcState.sheets || []).length > 1" class="etb-form-b sm danger" @tap.stop="deleteCalcSheet">{{ $t('editor.toolbar.calcSheetDelete') }}</text>
+                <text class="etb-form-b ok sm" @tap.stop="renameCalcSheet()">{{ $t('editor.toolbar.calcSheetRename') }}</text>
+                <text v-if="(calcState.sheets || []).length > 1" class="etb-form-b sm danger" @tap.stop="deleteCalcSheet()">{{ $t('editor.toolbar.calcSheetDelete') }}</text>
               </view>
               <view class="etb-menu-sep"></view>
               <text class="etb-pg-sec">{{ $t('editor.toolbar.calcSheetProtectSection') }}</text>
@@ -1091,6 +1096,7 @@ import SystemFontsPanel from './SystemFontsPanel.vue'
 const ICONS = {
   undo: ['M9 14 4 9l5-5', 'M4 9h10a6 6 0 0 1 0 12h-3'],
   redo: ['M15 14l5-5-5-5', 'M20 9H10a6 6 0 0 0 0 12h3'],
+  formatPainter: ['M5 3h11v5H5z', 'M16 5.5h3v5h-8v3', 'M9.75 13.5h2.5V21h-2.5z'],
   marker: ['M4 20h5', 'M9 16l-3 4', 'M12.5 4.5l7 7-6 6-7-7z', 'M10 17l-3 3'],
   clear: ['M6 5h13', 'M9 5l6 14', 'M4 19h7'],
   alignLeft: ['M4 6h16', 'M4 10h10', 'M4 14h16', 'M4 18h10'],
@@ -1231,6 +1237,8 @@ const SHAPE_SWATCHES = ['#1E293B', '#2563EB', '#2E5A50', '#DC2626', '#D97706', '
 // dev-board#1973：右侧 Writer 审阅/写作一排约 550px，格式区要放下撤销…加粗/斜体/下划线与「插入」
 // 还得 ~700px；工具栏比这两者之和窄就把右侧一排收成「审阅 ⌄」下拉。
 const COMPACT_TOOLBAR_PX = 1240
+// 格式刷：两次点击间隔在此之内算双击（常驻）。与系统默认双击间隔同量级。
+const PAINTER_DOUBLE_MS = 450
 // A1 记法的列字母 ⇄ 0 起列号（快捷函数定位结果格用）
 function quickColIndex(letters) {
   let n = 0
@@ -1248,7 +1256,7 @@ const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, un
 export default {
   name: 'EditorToolbar',
   components: { ParagraphFormatPanel, SystemFontsPanel },
-  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format'],
+  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format', 'slideshow'],
   props: {
     // 文档类型：'writer' | 'calc' | 'impress'（默认 'writer' 保持旧测试兼容）
     docKind: { type: String, default: 'writer' },
@@ -1403,6 +1411,7 @@ export default {
         : this.$t('editor.toolbar.matchTotal', { total })
     },
     // 读不到撤销可用性时**不置灰**——宁可多点一下，也不要把能用的功能锁死
+    painterOn() { return !this.isImpress && this.state.formatPainter === true },
     undoDisabled() { return this.state.undo ? this.state.undo.canUndo === false : false },
     redoDisabled() { return this.state.undo ? this.state.undo.canRedo === false : false },
     styleLabel() { return this.localStyleName(this.state.paragraph.styleName || '') || this.$t('editor.toolbar.paraStyle') },
@@ -1482,6 +1491,7 @@ export default {
     disposeSlideshow() {
       clearTimeout(this._slideshowTimer)
       const owner = this._slideshowOwner
+      if (owner) this.$emit('slideshow', { phase: 'ended' })
       this._slideshowOwner = null
       this.slideshowRunning = false
       this.slideshowBusy = false
@@ -1510,6 +1520,8 @@ export default {
         this.slideshowNumber = this.impressState.slideNumber || 1
         this.slideshowCount = this.impressState.slideCount || 1
         this._slideshowOwner = { executor: this.executor }
+        // Synchronously, inside the click: full screen needs the user gesture (patrol 1202-2210).
+        this.$emit('slideshow', { phase: 'starting' })
       }
       const owner = this._slideshowOwner
       owner.flight = true
@@ -1528,7 +1540,7 @@ export default {
       if (!result?.success) {
         this.slideshowError = this.$t('editor.toolbar.opFailed')
         if (operation === 'start') {
-          this.disposeSlideshow()
+          this.disposeSlideshow() // emits 'ended'
           uni.showToast({ title: this.$t('editor.toolbar.opFailed'), icon: 'none' })
           return
         }
@@ -1536,6 +1548,7 @@ export default {
         this.slideshowRunning = result.running
         this.slideshowNumber = result.slideNumber || this.slideshowNumber
         this.slideshowCount = result.slideCount || this.slideshowCount
+        this.$emit('slideshow', { phase: result.running ? 'running' : 'ended', slideNumber: this.slideshowNumber, slideCount: this.slideshowCount })
         if (!result.running) {
           this._slideshowOwner = null
           await this.refresh()
@@ -1719,7 +1732,25 @@ export default {
       if (root && typeof root.contains === 'function' && root.contains(e.target)) return
       this.closeMenus()
     },
+    // 单击：刷一次（引擎刷完自己退出）；在双击间隔内再点：升级为常驻；开着时再点：关闭。
+    tapFormatPainter() {
+      this.closeMenus()
+      const now = Date.now()
+      const quick = now - (this._painterTapAt || 0) < PAINTER_DOUBLE_MS && this._painterMode === 'once'
+      const mode = quick ? 'sticky' : (this.painterOn ? 'off' : 'once')
+      this._painterTapAt = mode === 'once' ? now : 0
+      this._painterMode = mode
+      return this.setFormatPainter(mode)
+    },
+    async setFormatPainter(mode) {
+      const r = await this.call('ui_command', { name: 'format_painter_' + mode })
+      if (r && typeof r.formatPainter === 'boolean') this.state = { ...this.state, formatPainter: r.formatPainter }
+      if (mode !== 'off') this.focusEditorAfterSubmit()
+      return r
+    },
+    // 焦点还停在宿主（刚点完工具栏）时按 Esc，同样关掉格式刷。
     onDocKeydown(e) {
+      if (e.key === 'Escape' && this.painterOn) { e.preventDefault(); void this.setFormatPainter('off'); return }
       if (e.key === 'Escape' && this.slideshowRunning) { e.preventDefault(); this.controlSlideshow('end'); return }
       if (e.key === 'Escape' && this.menu) this.closeMenus()
     },
@@ -2447,18 +2478,19 @@ export default {
       while (existing.has('Sheet' + idx)) idx++
       return this.runCalcOp('sheet_manage_sheets', { action: 'add', name: 'Sheet' + idx })
     },
-    renameCalcSheet() {
-      const newName = String(this.calcRenameText || '').trim()
+    // name/newName：工作表标签右键或双击改名（巡检 20261203-0330）；不传 = 菜单里改当前表。
+    renameCalcSheet(name, newName) {
+      newName = String(newName == null ? this.calcRenameText || '' : newName).trim()
       if (!newName) { this.calcErr = this.$t('editor.toolbar.textRequired'); return null }
       return this.runCalcOp('sheet_manage_sheets', {
         action: 'rename',
-        name: (this.calcState && this.calcState.sheet) || '',
+        name: name || (this.calcState && this.calcState.sheet) || '',
         newName,
       }, true)
     },
     // 删除工作表连同其上全部数据，原先一点就删（巡检 20261204-1720，dev-board#2024）：先确认。
-    deleteCalcSheet() {
-      const name = (this.calcState && this.calcState.sheet) || ''
+    deleteCalcSheet(sheet) {
+      const name = sheet || (this.calcState && this.calcState.sheet) || ''
       return new Promise((resolve) => uni.showModal({
         title: this.$t('editor.toolbar.calcSheetDeleteConfirmTitle'),
         content: this.$t('editor.toolbar.calcSheetDeleteConfirm', { name }),

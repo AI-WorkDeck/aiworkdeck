@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Αποτυχία μετονομασίας",
   "deleteConfirmTitle": "Επιβεβαίωση διαγραφής",
   "deleteConfirmContent": "Είστε βέβαιοι ότι θέλετε να διαγράψετε αυτό το έργο; Η ενέργεια δεν μπορεί να αναιρεθεί.",
+  "deleteAlsoFromLibrary": "Αφαίρεση και από τη Βιβλιοθήκη Υποθέσεων της Ομάδας: πελάτες και συνάδελφοι χάνουν την πρόσβαση",
+  "deleteAlsoFromLibraryClients": "Αφαίρεση και από τη Βιβλιοθήκη Υποθέσεων της Ομάδας: οι προσκεκλημένοι πελάτες χάνουν την πρόσβαση",
+  "deleteAlsoFromLibraryColleagues": "Αφαίρεση και από τη Βιβλιοθήκη Υποθέσεων της Ομάδας: συνάδελφοι ({count}) και πελάτες χάνουν την πρόσβαση",
+  "libraryRemoveFailed": "{reason}. Το έργο δεν διαγράφηκε.",
+  "libraryRemoveRetry": "Δοκιμάστε ξανά",
+  "libraryDeleteLocalOnly": "Διαγραφή μόνο σε αυτόν τον υπολογιστή (το αντίγραφο της Βιβλιοθήκης παραμένει)",
+  "libraryRemoveUnknownReason": "Δεν ήταν δυνατή η αφαίρεση από τη Βιβλιοθήκη Υποθέσεων της Ομάδας",
   "deleteSuccess": "Διαγράφηκε",
   "deleteFailedRetry": "Αποτυχία διαγραφής. Δοκιμάστε ξανά αργότερα",
   "backToList": "Επιστροφή στα Έργα",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Αυτός ο υπολογιστής · Έτοιμο για άνοιγμα",
   "catalogOtherDevice": "άλλος υπολογιστής",
   "catalogDeviceAvailable": "Διαθέσιμο · {device}",
-  "catalogDeviceUnavailable": "Άνοιγμα υπολογιστή · {device}",
+  "catalogDeviceUnavailable": "Αναμονή για υπολογιστή · {device}",
   "catalogLoadingFiles": "Φόρτωση αρχείων. Μπορείτε να κλείσετε αυτή τη λίστα ή να επιλέξετε another έργο.",
   "catalogCancelled": "Η αναμονή διακόπηκε",
   "catalogDeviceUnavailableHelp": "Ανοίξτε το AI WorkDeck στη συσκευή {device} και μετά ανανεώστε για να ανακτήσετε τα αρχεία.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Εδώ",
   "catalogAvailabilityCloud": "Σύννεφο",
   "catalogAvailabilityRemote": "Διαθέσιμο",
-  "catalogAvailabilityWaiting": "Άνοιγμα υπολογιστή"
+  "catalogAvailabilityWaiting": "Αναμονή για υπολογιστή"
 }

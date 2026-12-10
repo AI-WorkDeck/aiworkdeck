@@ -367,6 +367,20 @@ public class ProjectAiMessageService {
 
     /** Reclassify only the explicit, owned workflow conversation; never infer it from its title. */
     @org.springframework.transaction.annotation.Transactional
+    /**
+     * 会话已归属另一个项目（dev-board#2094）：首条消息的项目，或尚无消息时签发登记的项目，
+     * 与请求的项目不同。会话 ID 不随项目隔离，若不拦，同一用户可以拿项目 A 的会话在项目 B
+     * 里续写，计划文件夹、历史回放与工具结果就会跨项目（#2091 堵的是文件夹这一头）。
+     * 新会话（无消息、无登记项目）和无项目的旧消息不算，口径同 {@link #adoptConversationScope}。
+     */
+    public boolean isConversationOfAnotherProject(String conversationId, Long projectId) {
+        if (conversationId == null || projectId == null) return false;
+        Long ownerProject = repository.findFirstByConversationId(conversationId)
+                .map(ProjectAiMessage::getProjectId)
+                .orElseGet(() -> conversationIssuanceService.projectOf(conversationId));
+        return ownerProject != null && !ownerProject.equals(projectId);
+    }
+
     public boolean adoptConversationScope(String conversationId, Long userId, Long projectId, String scope) {
         scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(scope);
         if (scope == null || !canUseConversation(conversationId, userId)) return false;
@@ -750,6 +764,29 @@ public class ProjectAiMessageService {
     }
 
     /**
+     * 预览是一行纯文字（巡检 1205-0750）：表格分隔行整行去掉、竖线变空格，
+     * 标题井号、列表符号与复选框、引用号、行内代码与链接记号都去掉，只留字。
+     * 必须在合并空白之前按行做——合并之后就分不清行首了。
+     */
+    static String flattenMarkdown(String text) {
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\\R", -1)) {
+            String bare = line.replaceAll("\\s", "");
+            if (bare.startsWith("```")) continue;
+            if (bare.contains("---") && bare.chars().allMatch(c -> c == '|' || c == ':' || c == '-')) continue;
+            String l = line
+                .replaceAll("^\\s*#{1,6}\\s+", "")
+                .replaceAll("^\\s*>\\s?", "")
+                .replaceAll("^\\s*(?:[-*+]|\\d+[.)])\\s+(?:\\[[ xX]\\] )?", "")
+                .replaceAll("\\[([^\\[\\]]{0,200})\\]\\([^()\\s]{0,500}\\)", "$1")
+                .replaceAll("`([^`]{0,200})`", "$1")
+                .replace("|", " ");
+            out.append(l).append('\n');
+        }
+        return out.toString();
+    }
+
+    /**
      * 提取有意义的预览内容，优先从 <final> 标签中提取，
      * 过滤掉 tool_code, tool_output, thinking, process 等技术性标签内容
      */
@@ -764,7 +801,7 @@ public class ProjectAiMessageService {
         if (finalMatcher.find()) {
             String finalContent = finalMatcher.group(1).trim();
             // 清理 final 内容中的 markdown 和多余空白
-            finalContent = finalContent
+            finalContent = flattenMarkdown(finalContent)
                 .replaceAll("```[a-z]*\\n?", "")
                 .replaceAll("\\*\\*", "")
                 .replaceAll("\\s+", " ")
@@ -783,7 +820,8 @@ public class ProjectAiMessageService {
             .replaceAll("(?s)<tool_output[^>]*>.*?</tool_output>", "")
             .replaceAll("(?s)<artifact[^>]*>.*?</artifact>", "")
             .replaceAll("(?s)<root_bubble[^>]*>.*?</root_bubble>", "")
-            .replaceAll("<[^>]+>", "") // 移除任何剩余的标签
+            .replaceAll("<[^>]+>", ""); // 移除任何剩余的标签
+        cleaned = flattenMarkdown(cleaned)
             .replaceAll("```[a-z]*\\n?", "") // 移除代码块标记
             .replaceAll("\\*\\*", "") // 移除加粗标记
             .replaceAll("\\s+", " ") // 合并多余空白

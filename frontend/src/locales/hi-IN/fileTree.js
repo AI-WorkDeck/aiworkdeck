@@ -41,6 +41,7 @@ export default {
   "confirm": "ठीक है",
   "confirmDeleteBtn": "हटाएँ",
   "newFolder": "नया फ़ोल्डर",
+  "untitledFolder": "बिना शीर्षक फ़ोल्डर",
   "folderNamePlaceholder": "फ़ोल्डर का नाम दर्ज करें",
   "newFileDialogTitle": "नया दस्तावेज़",
   "fileNamePlaceholder": "दस्तावेज़ का नाम दर्ज करें",

@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Error al renombrar",
   "deleteConfirmTitle": "Confirmar eliminación",
   "deleteConfirmContent": "¿Seguro que quieres eliminar este proyecto? Esta acción no se puede deshacer.",
+  "deleteAlsoFromLibrary": "Quitar también de la Biblioteca de expedientes del equipo: clientes y colegas pierden el acceso",
+  "deleteAlsoFromLibraryClients": "Quitar también de la Biblioteca de expedientes del equipo: los clientes invitados pierden el acceso",
+  "deleteAlsoFromLibraryColleagues": "Quitar también de la Biblioteca de expedientes del equipo: colegas ({count}) y clientes pierden el acceso",
+  "libraryRemoveFailed": "{reason}. El proyecto no se ha eliminado.",
+  "libraryRemoveRetry": "Reintentar",
+  "libraryDeleteLocalOnly": "Eliminar solo en este equipo (conservar la copia de la Biblioteca)",
+  "libraryRemoveUnknownReason": "No se pudo quitar de la Biblioteca de expedientes del equipo",
   "deleteSuccess": "Eliminado",
   "deleteFailedRetry": "Error al eliminar. Inténtalo de nuevo más tarde",
   "backToList": "Volver a Proyectos",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Este equipo · Listo para abrir",
   "catalogOtherDevice": "otro equipo",
   "catalogDeviceAvailable": "Disponible · {device}",
-  "catalogDeviceUnavailable": "Equipo abierto · {device}",
+  "catalogDeviceUnavailable": "Esperando al equipo · {device}",
   "catalogLoadingFiles": "Cargando archivos. Puede cerrar esta lista o seleccionar otro proyecto.",
   "catalogCancelled": "Se detuvo la espera",
   "catalogDeviceUnavailableHelp": "Abra AI WorkDeck en {device} y actualice para recuperar los archivos.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Aquí",
   "catalogAvailabilityCloud": "Nube",
   "catalogAvailabilityRemote": "Disponible",
-  "catalogAvailabilityWaiting": "Abrir equipo"
+  "catalogAvailabilityWaiting": "Esperando al equipo"
 }

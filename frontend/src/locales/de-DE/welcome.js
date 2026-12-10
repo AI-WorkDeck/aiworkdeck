@@ -7,7 +7,7 @@ export default {
   "recent": "Zuletzt verwendet",
   "guides": "Einführungen",
   "openFile": "Datei öffnen…",
-  "connectTeamServer": "Mit einem Teamserver verbinden",
+  "connectTeamServer": "Team beitreten oder erstellen",
   "enterWithAccessCode": "Mandat mit Zugangscode öffnen (Mandant)",
   "more": "Mehr…",
   "recentLoading": "Wird geladen…",

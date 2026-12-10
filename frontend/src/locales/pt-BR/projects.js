@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Falha ao renomear",
   "deleteConfirmTitle": "Confirmar exclusão",
   "deleteConfirmContent": "Tem certeza de que deseja excluir este projeto? Esta ação não pode ser desfeita.",
+  "deleteAlsoFromLibrary": "Remover também da Biblioteca de Casos da Equipe: clientes e colegas perdem o acesso",
+  "deleteAlsoFromLibraryClients": "Remover também da Biblioteca de Casos da Equipe: os clientes convidados perdem o acesso",
+  "deleteAlsoFromLibraryColleagues": "Remover também da Biblioteca de Casos da Equipe: colegas ({count}) e clientes perdem o acesso",
+  "libraryRemoveFailed": "{reason}. O projeto não foi excluído.",
+  "libraryRemoveRetry": "Tentar novamente",
+  "libraryDeleteLocalOnly": "Excluir só neste computador (manter a cópia da Biblioteca)",
+  "libraryRemoveUnknownReason": "Não foi possível remover da Biblioteca de Casos da Equipe",
   "deleteSuccess": "Excluído",
   "deleteFailedRetry": "Falha ao excluir. Tente novamente mais tarde",
   "backToList": "Voltar para os projetos",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Este computador · Pronto para abrir",
   "catalogOtherDevice": "outro computador",
   "catalogDeviceAvailable": "Disponível · {device}",
-  "catalogDeviceUnavailable": "Abrir computador · {device}",
+  "catalogDeviceUnavailable": "Aguardando o computador · {device}",
   "catalogLoadingFiles": "Carregando arquivos. Você pode fechar esta lista ou selecionar outro projeto.",
   "catalogCancelled": "Espera interrompida",
   "catalogDeviceUnavailableHelp": "Abra o AI WorkDeck em {device} e atualize para recuperar os arquivos.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Aqui",
   "catalogAvailabilityCloud": "Nuvem",
   "catalogAvailabilityRemote": "Disponível",
-  "catalogAvailabilityWaiting": "Abrir computador"
+  "catalogAvailabilityWaiting": "Aguardando o computador"
 }

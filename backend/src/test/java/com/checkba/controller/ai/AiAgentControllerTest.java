@@ -83,6 +83,28 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("dev-board#2094：项目 A 的会话带着项目 B 发来，403 且不进收件箱；同项目续写照常")
+    void conversationOfAnotherProjectIsRefusedBeforeTheInbox() {
+        var req = new AiAgentController.AgentChatRequest();
+        req.setProjectId(43L); req.setConversationId("conv-a"); req.setMessage("hello");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(43L, 7L)).thenReturn(true);
+            when(messageService.canUseConversation("conv-a", 7L)).thenReturn(true);
+            when(messageService.isConversationOfAnotherProject("conv-a", 43L)).thenReturn(true);
+            assertEquals(403, controller.startSession(req, "s", null).getStatusCode().value());
+            org.mockito.Mockito.verifyNoInteractions(inboxService);
+            org.mockito.Mockito.verifyNoInteractions(agentOrchestrator);
+
+            when(messageService.isConversationOfAnotherProject("conv-a", 43L)).thenReturn(false);
+            var item = new com.checkba.model.entity.AgentInboxItem(); item.setId("same-project");
+            when(inboxService.submit(req, 7L)).thenReturn(item);
+            assertEquals(200, controller.startSession(req, "s", null).getStatusCode().value());
+            verify(inboxService).submit(req, 7L);
+        }
+    }
+
+    @Test
     @DisplayName("X39：只有会话最后一条中途断开的回答能续写，否则 409 且不进收件箱")
     void continueTurnIsRefusedUnlessTheLastAnswerWasCutOff() {
         var req = new AiAgentController.AgentChatRequest();

@@ -42,6 +42,14 @@ class DecisionAssistServiceTest {
         serverPool = Executors.newCachedThreadPool();
         server.setExecutor(serverPool);
         server.createContext("/", exchange -> {
+            // The ephemeral port may be reused from an earlier test whose background pollers in the same JVM
+            // still target it (e.g. MobileRelayClientService's GET /api/mobile/transfer/commands); a decision
+            // request is always a POST to .../api/alpha/decisions, so stray traffic is refused, not counted.
+            if (!"POST".equals(exchange.getRequestMethod())
+                    || !exchange.getRequestURI().getPath().endsWith("/api/alpha/decisions")) {
+                try { exchange.sendResponseHeaders(404, -1); } finally { exchange.close(); }
+                return;
+            }
             requests.incrementAndGet();
             requestedPath.set(exchange.getRequestURI().getPath());
             started.countDown();
@@ -131,6 +139,17 @@ class DecisionAssistServiceTest {
             assertTrue(choose(context).isEmpty());
         } finally { pool.shutdownNow(); }
         assertEquals(1, requests.get());
+    }
+
+    @Test void strayTrafficOnReusedPortIsNotCountedAsADecisionRequest() throws Exception {
+        // Reproduces master CI 48058309920: a leaked mobile-sync poller hit this test server's reused port.
+        var stray = (java.net.HttpURLConnection) java.net.URI.create("http://127.0.0.1:"
+                + server.getAddress().getPort() + "/api/mobile/transfer/commands?deviceId=synthetic").toURL().openConnection();
+        stray.setConnectTimeout(2000);
+        stray.setReadTimeout(2000);
+        assertEquals(404, stray.getResponseCode());
+        stray.disconnect();
+        assertEquals(0, requests.get());
     }
 
     @Test void oversizedInputDoesNotResolveCredentials() {
