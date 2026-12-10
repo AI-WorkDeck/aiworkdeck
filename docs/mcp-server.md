@@ -103,7 +103,7 @@ The bridge only talks to loopback URLs and signs proposals with the client name 
 | `search_project` | read | Full-text search in a project |
 | `propose_revision` | write (proposal only) | Queue edits to a `.docx`/`.doc` for review |
 
-Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by `tools/list`.
+Plus more AI WorkDeck tools listed by `tools/list`: read-only ones (memory, evidence, search...) and four that change workbench data but never document text (`task_create`, `task_update`, `tag_file`, `create_folder`).
 
 `propose_revision(fileId, baseVersion, edits[{find, replace, reason}])`:
 
