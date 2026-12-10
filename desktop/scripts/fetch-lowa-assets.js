@@ -321,7 +321,7 @@ function get(url, headers, redirects = 0) {
       res.on('error', reject);
     });
     req.setTimeout(IDLE_MS, () => {
-      reject(new Error('GET ' + url + ' -> stalled: no data for ' + Math.round(IDLE_MS / 1000) + ' s'));
+      reject(new Error('GET ' + url + ' -> stalled: no data for ' + (IDLE_MS % 1000 ? IDLE_MS + ' ms' : IDLE_MS / 1000 + ' s')));
       req.destroy();
     });
     req.on('error', reject);
