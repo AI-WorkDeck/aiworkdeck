@@ -6396,6 +6396,7 @@ function resolveRedlinesWhere(pred, action) {
   if (sig(cur.rest) !== restSig) return { success: false, message: 'other tracked changes were altered' };
   return { success: true, action: action, resolved: resolved, kept: cur.rest.length };
 }
+const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
 const EXEC = {
   get_review_layout(p) { return reviewLayout(p); },
   set_review_balloons(p) {
@@ -8520,13 +8521,16 @@ const EXEC = {
   // [diagnostic] the font families the engine actually registered (device font
   // list). Ground truth for the CJK font-injection/alias chain — a family
   // missing here can only ever render via an alias to one that is present.
-  list_fonts() {
+  // The metric faces (AWD … Metric, dev-board#2231; bundled-fonts.js HIDDEN_FONT_FAMILIES) only stand in for
+  // 宋体/黑体/微软雅黑 and are never listed: a picked name would be written into the document. includeHidden: tests.
+  list_fonts(p) {
+    const showHidden = !!(p && p.includeHidden === true);
     try {
       const toolkit = css.awt.Toolkit.create(context);
       const dev = toolkit.createScreenCompatibleDevice(0, 0);
       const fds = dev.getFontDescriptors();
       const names = {};
-      for (let i = 0; i < fds.length; i++) { names[fds[i].Name] = true; }
+      for (let i = 0; i < fds.length; i++) { if (showHidden || !HIDDEN_FONT_NAME.test(fds[i].Name)) names[fds[i].Name] = true; }
       const families = Object.keys(names).sort();
       return { success: true, count: families.length, families: families };
     } catch (e) { return { success: false, message: errStr(e) }; }
