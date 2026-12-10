@@ -66,7 +66,7 @@ transport:
 { "servers": { "aiworkdeck": { "type": "http", "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
 ```
 
-The stdio bridge below works there too: same `servers` key, with `"type": "stdio"`, `command`, `args` and `env`. Changes proposed from VS Code are signed `vscode-agent-host · MCP`.
+The stdio bridge below works there too: same `servers` key, with `"type": "stdio"`, `command`, `args` and `env`. Changes proposed from VS Code are signed `VS Code · MCP`.
 
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
@@ -120,6 +120,11 @@ Plus more AI WorkDeck tools listed by `tools/list`: read-only ones (memory, evid
 Files with pending proposals show a badge in the file tree. Open the file: the bar above the editor lists each
 proposal with its source and edits. **Accept** applies the edits as tracked changes (all or nothing; a stale proposal
 is not applied), **Reject** deletes the proposal.
+
+The signature is the name the client reports in `initialize`, plus ` · MCP`. Known clients get a friendly name
+(`claude-code` → `Claude Code`, `vscode-agent-host` → `VS Code`); other names are kept as sent, including spaces
+(`Visual Studio Code · MCP`). Only letters, digits, `.`, `_`, `-` and single spaces are kept, up to 40 characters, and
+anything after `/` or `(` (a version, for example) is dropped. A client with no usable name is signed as AI WorkDeck.
 
 ## Security notes
 
