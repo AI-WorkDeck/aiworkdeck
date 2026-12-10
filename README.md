@@ -20,7 +20,6 @@
 
 <p align="center">
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/releases/latest"><img src="https://img.shields.io/github/v/release/AI-WorkDeck/aiworkdeck?cacheSeconds=3600" alt="Latest release"></a>
-  <a href="https://github.com/AI-WorkDeck/aiworkdeck/stargazers"><img src="https://img.shields.io/github/stars/AI-WorkDeck/aiworkdeck" alt="GitHub stars"></a>
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml"><img src="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="legal/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="AGPL-3.0-or-later"></a>
   <br>
@@ -28,9 +27,35 @@
 </p>
 
 <p align="center">
-  <a href="https://workdeck.ai/api/video?id=promo-en"><img src=".github/assets/readme/hero-en.webp" alt="The real AI WorkDeck interface: case files on the left, a draft complaint in the middle, the AI assistant on the right. Click to watch the 2-minute film." width="100%"></a>
-  <br><sub>▶ Click the screenshot to watch the 2-minute film. Real interface; the matter is fictional.</sub>
+  <a href="https://youtu.be/pr59V43kZFE"><img src=".github/assets/readme/hero-mcp-redline-en.webp" alt="Real captures, no mock-ups: Claude Code proposes edits to a supply agreement over MCP, AI WorkDeck shows the proposal for review, and after Accept the same .docx opens in Microsoft Word with a tracked change signed Claude Code · MCP." width="100%"></a>
+  <br><sub>Real captures: Claude Code → AI WorkDeck → Microsoft Word. ▶ <a href="https://youtu.be/pr59V43kZFE">45-second demo</a> · <a href="https://workdeck.ai/api/video?id=promo-en">2-minute film</a>. The matter is fictional.</sub>
 </p>
+
+<a id="quickstart"></a>
+
+## Quickstart: Claude Code → Word redlines
+
+1. Install the [desktop app](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) (macOS / Windows) and open a matter folder with your `.docx` files, or use the fictional supply dispute in [`demo/seed/en`](demo/seed/en).
+2. Turn on **Settings → MCP → Local MCP service** and copy the token (`awdm_...`).
+3. Connect Claude Code:
+
+```bash
+claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.1
+```
+
+Timed on a Mac with v0.94.1: once the service is on, connecting and getting the first answer takes under 30 seconds. Then paste a prompt:
+
+| Prompt | What happens |
+|---|---|
+| `List my AI WorkDeck projects and the Word files in each.` | Reads your matters. Nothing changes. |
+| `Search my Supply Dispute project for "liquidated damages" and quote each hit with its file name.` | Searches the whole matter and quotes each hit. |
+| `Read 01-Supply-Agreement.docx and summarise the delivery and payment terms in five bullets.` | Reads one document and summarises it. |
+| `Read 04-Correspondence.docx and list every deadline or notice period it mentions, with the date and who has to act.` | Pulls dates and duties out of letters. |
+| `Compare clauses 3.2 and 8.2 of 01-Supply-Agreement.docx with 02-Amendment-No-1.docx and propose minimal tracked changes in AI WorkDeck, with a reason for each edit.` | Proposes redlines. They wait in AI WorkDeck for your Accept or Reject. |
+| `In 01-Supply-Agreement.docx, propose a tracked change that adds one sentence to Article 7 so that confidentiality survives termination for three years.` | Drafts one clause as a tracked insertion. |
+| `Check 01-Supply-Agreement.docx for defined terms that are used inconsistently and propose tracked-change fixes, one reason per edit. If there are none, say so and change nothing.` | Proofreads defined terms; changes nothing when they are consistent. |
+
+Every prompt above was run in Claude Code against the demo matter. The agent only proposes; the file changes when you click Accept, and Word then shows a tracked change signed `Claude Code · MCP`.
 
 ## Why an IDE
 
@@ -71,9 +96,9 @@ Just a quick question? Switch to chat mode. For the longer argument, read [our t
 
 <sub>All screenshots use fictional demo matters. The interface ships in 20 languages.</sub>
 
-## Use with Claude Code, Cursor, or any MCP client
+## How the MCP connection works
 
-AI WorkDeck runs a loopback-only [Model Context Protocol](https://modelcontextprotocol.io) server (`http://127.0.0.1:5269/mcp`) so your existing coding or reasoning agent can read a matter and **propose** `.docx` edits without ever touching the file directly.
+AI WorkDeck runs a loopback-only [Model Context Protocol](https://modelcontextprotocol.io) server (`http://127.0.0.1:5269/mcp`). Your agent reads the matter and **proposes** `.docx` edits; it never writes the file itself.
 
 <p align="center">
   <picture>
@@ -82,13 +107,7 @@ AI WorkDeck runs a loopback-only [Model Context Protocol](https://modelcontextpr
   </picture>
 </p>
 
-Enable **Settings → MCP → Local MCP service** in the desktop app, copy the one-time token, and connect in one command:
-
-```bash
-claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
-```
-
-Cursor, Codex, and stdio-only clients (Claude Desktop via the bundled zero-dependency bridge) are supported out of the box. Every accepted proposal is signed with the originating client (for example `Claude Code · MCP`) and counted as an AI change in the review panel. Full guide: [MCP server quickstart →](docs/mcp-server.md)
+Clients that speak HTTP can skip the bridge: `claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`. Cursor, Codex, Windsurf, Zed, Cline and Claude Desktop configs are in the [MCP server guide →](docs/mcp-server.md)
 
 ## Video tutorials
 
