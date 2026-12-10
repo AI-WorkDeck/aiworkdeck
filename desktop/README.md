@@ -54,7 +54,7 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 - **CI**：Actions 手动运行 Desktop Build，`build_profile = clean`。后端 jar 带 `-Dawd.clean=true`（不含 MySQL 驱动），安装包经 `extraMetadata.awdBuildProfile=clean` 写入标记。
 - **本地**：`mvn -Dawd.clean=true ... package`，出包时加 `-c.extraMetadata.awdBuildProfile=clean`；`prepare-python-service.js` 在该变量下拒绝 `pptx-service` / `kokoro-service`。
 - **拿掉什么**：`pptx-service`（AGPL，含 PyMuPDF）与 `kokoro-service`（GPL 的 phonemizer-fork、espeak-ng）。清单只有一份事实来源 `legal/licence-policy.json` 的 `profiles.clean.excludeServices`，`main/services/build-profile.js`、`BuildProfile.java` 与许可闸各有一份镜像，测试守着一致。
-- **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、语音合成不再下发给模型（pptx_* 与图片素材工具整组隐藏），设置 → 组件管理里以「本版本不含」只读卡片说明；本地扫描件 OCR 保留，由后端直连 mineru-service（`EXTERNAL_MINERU_SERVICE_BASE_URL`）。
+- **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、语音合成不再下发给模型（pptx_* 与图片素材工具整组隐藏），设置 → 组件管理里以「本版本不含」只读卡片说明；本地扫描件 OCR 保留，由后端直连 mineru-service（`EXTERNAL_MINERU_SERVICE_BASE_URL`）。凡是用到这两个组件的入口都说「本版本不含」，不弹下载、不说「稍后重试」：右键「导出 Word（保留版式）」对有文字层的 PDF 直接提示本版本不含（不再悄悄存成纯文字版），`pdf_to_word` 只提供需用户同意的结构级转换（#2217）。朗读面板改用操作系统自带的本机语音（Web Speech API，只列 `localService` 音色，不出网），只能播放、不能导出音频；系统没有本机音色时显示「本版本不含」，不出现下载按钮。
 - **更新**：clean 安装包不查标准版的公网更新源（它发的是标准版，装上去会把拿掉的侧车换回来），只认打包时写进 package.json 的 `awdUpdateManifestUrl`（CI 默认 `https://www.aiworkdeck.com/update/desktop-clean/manifest.json`，可用仓库变量 `CLEAN_UPDATE_MANIFEST_URL` 改）和可选公钥 `awdUpdatePubkey`（仓库变量 `CLEAN_UPDATE_PUBKEY`，Ed25519 SPKI base64）；没有标记就不更新。签名清单必须写 `"profile": "clean"`，标准版清单（无 profile）洁净版不收，反之亦然。排障仍可用 `CHECKBA_UPDATE_MANIFEST_URL` 显式覆盖。
 - **许可闸**：`node scripts/licence-gate/licence-gate.mjs --profile clean ...`，见 `legal/THIRD-PARTY-COMPONENTS.md`。
 

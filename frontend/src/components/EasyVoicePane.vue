@@ -102,7 +102,7 @@
           class="reading-segment" :class="{ active: index === reading.currentIndex }"
           :aria-current="index === reading.currentIndex ? 'true' : undefined"><text>{{ segment }}</text></view>
       </scroll-view>
-      <view class="export-area">
+      <view v-if="!systemSpeech" class="export-area">
         <button class="ev-btn download-link secondary" role="button" :tabindex="reading.exportBuffer ? 0 : -1"
           :disabled="!reading.exportBuffer" :aria-disabled="!reading.exportBuffer" @tap="downloadAudio"
           @keydown="onActionKey($event, downloadAudio, !reading.exportBuffer)">
@@ -121,6 +121,7 @@ import { ICONS } from '@/config/icons.js'
 import { host } from '@/services/host.js'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { createTtsReader } from '@/utils/ttsReader.js'
+import { createSystemSpeechReader, listSystemVoices } from '@/utils/ttsSystemReader.js'
 import { hasTtsText, defaultTtsVoice } from '@/utils/ttsText.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 
@@ -154,6 +155,8 @@ export default {
       runtimeInstalled: true,
       componentItem: null,
       installing: false,
+      // Clean Enterprise Build (dev-board#1941): no Kokoro; read aloud with the system's on-device voices
+      systemSpeech: false,
       // 应用级下载单例（dev-board#581）：别的入口正在下的，这里接上同一份进度
       controller: componentDownloads,
       // 100 = 原速；仅影响播放，完整下载仍为原速 WAV。
@@ -186,7 +189,7 @@ export default {
     },
     /** 浏览器态没有 host.model，下载入口整块不出现（那儿也没有本机引擎可言）。 */
     canDownloadModel() {
-      return !!host.model && !(this.runtimeInstalled && this.modelState === 'installed')
+      return !this.systemSpeech && !!host.model && !(this.runtimeInstalled && this.modelState === 'installed')
     },
     modelDownloading() {
       return this.installing || this.modelState === 'downloading'
@@ -203,6 +206,7 @@ export default {
      * - 都装了：点「重新检测」把服务拉起来
      */
     gateMessage() {
+      if (this.systemSpeech) return this.$t('components.notIncludedState')
       if (!host.model) return this.$t('panels.evNoVoicesNoticeWeb')
       if (!this.runtimeInstalled) return this.$t('panels.evRuntimeMissing')
       if (this.modelState === 'installed') return this.$t('panels.evEngineNotRunning')
@@ -238,25 +242,7 @@ export default {
       this._motionChanged()
       this._motionQuery.addEventListener('change', this._motionChanged)
     }
-    this._reader = createTtsReader({
-      generate: generateTtsAudio,
-      onChange: state => {
-        if (this._unmounted) return
-        const previous = this.reading.currentIndex
-        this.reading = state
-        if (state.status === 'playing') this.readingError = ''
-        if (state.currentIndex !== previous) {
-          if (state.currentIndex >= 0) this.$emit('highlight-sentence', state.segments[state.currentIndex].trim())
-          else this.$emit('clear-highlight')
-        }
-      },
-      onError: (error, phase) => {
-        if (this._unmounted) return
-        this.readingError = phase
-        if (error && error.featureNotConfigured) promptFeatureNotConfigured(error)
-        else uni.showToast({ title: this.$t(phase === 'playback' ? 'panels.evCannotPlay' : 'panels.evGenerateFailed'), icon: 'none' })
-      }
-    })
+    this._reader = this.createReader()
     this.fetchVoices()
     this.loadModelState()
     // 下载进度直接订阅主进程，与「组件管理」页同一条事件流：
@@ -290,6 +276,36 @@ export default {
     }
   },
   methods: {
+    createReader() {
+      const callbacks = {
+        onChange: state => {
+          if (this._unmounted) return
+          const previous = this.reading.currentIndex
+          this.reading = state
+          if (state.status === 'playing') this.readingError = ''
+          if (state.currentIndex !== previous) {
+            if (state.currentIndex >= 0) this.$emit('highlight-sentence', state.segments[state.currentIndex].trim())
+            else this.$emit('clear-highlight')
+          }
+        },
+        onError: (error, phase) => {
+          if (this._unmounted) return
+          this.readingError = phase
+          if (error && error.featureNotConfigured) promptFeatureNotConfigured(error)
+          else uni.showToast({ title: this.$t(phase === 'playback' ? 'panels.evCannotPlay' : 'panels.evGenerateFailed'), icon: 'none' })
+        }
+      }
+      if (this.systemSpeech) return createSystemSpeechReader({ synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance, ...callbacks })
+      return createTtsReader({ generate: generateTtsAudio, ...callbacks })
+    },
+    useSystemSpeech() {
+      this.systemSpeech = true
+      this._reader?.destroy()
+      this._reader = this.createReader()
+      this.voicesLoaded = false
+      this.voices = []
+      return this.fetchVoices()
+    },
     onTextInput(event) {
       // Native input avoids Uni's delayed input/model updates in both directions.
       if (typeof event.target?.value === 'string') this.text = event.target.value
@@ -326,10 +342,16 @@ export default {
        this.selectedVoiceName = voice.name
     },
     async fetchVoices() {
+      // a Kokoro answer that lands after the switch to system voices (clean build) is stale: drop it
+      const system = this.systemSpeech
+      const stale = () => system !== this.systemSpeech
       try {
         console.log('[EasyVoicePane] Fetching voices...')
-        const res = await getTtsVoices()
+        const res = system
+          ? await listSystemVoices(typeof window !== 'undefined' ? window.speechSynthesis : null)
+          : await getTtsVoices()
         console.log('[EasyVoicePane] Voices response:', res)
+        if (stale()) return
         
         if (res && Array.isArray(res)) {
             this.voices = res
@@ -343,11 +365,12 @@ export default {
             console.warn('[EasyVoicePane] Invalid voices response format', res)
         }
       } catch (e) {
+        if (stale()) return
         console.error('[EasyVoicePane] Failed to load voices', e)
         uni.showToast({ title: this.$t('panels.evLoadVoicesFailed'), icon: 'none' })
       } finally {
         // 与「还没问过」区分开：空列表 = 引擎没起来，要在合成之前就说出来
-        this.voicesLoaded = true
+        if (!stale()) this.voicesLoaded = true
       }
     },
     onRateChange(e) {
@@ -376,6 +399,11 @@ export default {
           if (comp.sizeHint) this.modelSizeHint = comp.sizeHint
         }
         await this.controller.load()
+        // Clean Enterprise Build (dev-board#1941): Kokoro is left out; read aloud with on-device system voices
+        if (!this.systemSpeech && (this.controller.state.excluded || []).some(e => e.packId === TTS_PACK_ID)) {
+          this.useSystemSpeech()
+          return
+        }
         const item = this.controller.state.items.find(i => i.packId === TTS_PACK_ID)
         if (item) {
           await this.controller.fillSizes(item)
