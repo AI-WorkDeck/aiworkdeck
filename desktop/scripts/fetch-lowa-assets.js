@@ -79,7 +79,7 @@ const LOWA_CDN = 'https://cdn.zetaoffice.net/zetaoffice_latest/';
 // unset env keeps the build byte-identical). LOWA_BASE_URL self-hosts a custom
 // build — an https/http URL (e.g. Aliyun OSS) or a file:// directory. We force a
 // trailing slash so `base + 'soffice.js'` always joins correctly.
-const LOWA_BASE = withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN);
+const LOWA_BASE = engineBaseFor(withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN), process.platform);
 const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 // LOWA_FONT_BASE (optional): a copy of the pinned fonts, stored under their dist names (cjk-kai.ttf, …, the
 // Fangsong ttf already extracted). Tried first for every pinned font; a miss, stall or sha mismatch falls back to
@@ -88,6 +88,17 @@ const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
 function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
+
+// Windows (AWD and KW) keeps the 1 GB engine r11 when the pin is the 2 GB r12
+// (dev-board#1939 A1, lead decision 2026-12-10). V8 on Windows commits the whole
+// fixed shared wasm memory per renderer up front: ~1,050 MB at 1 GB vs ~2,080 MB
+// at 2 GB (3 renderers: +3.2 GB vs +6.2 GB system commit; working set the same).
+// mac/linux commit lazily, so they take r12. Evidence: CI run 48458405389
+// (branch e/a1-wincommit), notes in ops readiness/qa/a1-heap/wincommit-probe-run48458405389.txt.
+// Desktop builds run natively per OS, so the build platform is the target.
+function engineBaseFor(base, platform) {
+  return platform === 'win32' ? base.replace(/-zh-r12\/$/, '-zh-r11/') : base;
+}
 
 // Content-encodings we know how to decode (for the magic check) AND replay (via
 // the sidecar). Anything else trips the build rather than shipping bytes the
@@ -521,4 +532,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, engineBaseFor };
