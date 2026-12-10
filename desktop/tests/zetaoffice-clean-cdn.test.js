@@ -29,8 +29,18 @@ test('洁净版：缺内置 LOWA 文件时本地 404，不连 cdn.zetaoffice.net
   const electronId = require.resolve('electron')
   const saved = require.cache[electronId]
   require.cache[electronId] = { id: electronId, filename: electronId, loaded: true,
-    exports: { app: { isPackaged: false, getVersion: () => '0.0.0', getPath: () => root } } }
+    exports: { app: { isPackaged: true, getVersion: () => '0.0.0', getPath: () => root } } }
   t.after(() => { if (saved) require.cache[electronId] = saved; else delete require.cache[electronId] })
+  // 打包态 + 空的 resourcesPath：编辑器根是空临时目录，与 CI 是否已把 LOWA 烘进 frontend/dist 无关
+  // （Windows 构建任务先跑 fetch-lowa-assets，开发树里真有 soffice.wasm，会直接本地 200）
+  const savedResources = process.resourcesPath
+  const savedHome = process.env.AWD_HOME
+  process.resourcesPath = root
+  process.env.AWD_HOME = root
+  t.after(() => {
+    process.resourcesPath = savedResources
+    if (savedHome === undefined) delete process.env.AWD_HOME; else process.env.AWD_HOME = savedHome
+  })
 
   const savedProfile = process.env.AWD_BUILD_PROFILE
   process.env.AWD_BUILD_PROFILE = 'clean'
@@ -54,6 +64,7 @@ test('洁净版：缺内置 LOWA 文件时本地 404，不连 cdn.zetaoffice.net
   const { startEditorServer } = require('../main/zetaoffice-server')
   const { origin } = await startEditorServer()
   const r = await get(origin + '/lowa/soffice.wasm')
+  assert.deepEqual(outbound, [], '洁净版不应发出任何出站请求')
   assert.equal(r.status, 404)
   assert.match(r.body, /missing from this installation/)
   assert.match(r.body, /soffice\.wasm/)
