@@ -5468,7 +5468,7 @@ const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令
 // 不改文档的读命令，显式白名单（dev-board#2131）：只有在途命令全在这里面，modified 监听器才按正文比对
 // 决定是否保留段落索引。不在名单里的一律按写命令对待（保持原来「在途即作废」）。加名字前先确认它不写模型。
 const READ_ONLY_ACTIONS = new Set([
-  'get_review_layout', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
+  'get_review_layout', 'get_comment_shading', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
   'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
   'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state',
 ]);
@@ -5845,6 +5845,31 @@ function supportsReviewGeometry() {
 // live, and metadata is reused by native identity (redline GetId, comment id)
 // until a fresh read. pending = known cards on pages not laid out yet (they keep
 // the gutter); unread = native items the cache has not read (refresh when idle).
+// dev-board#2199: comment range shading. The engine (r14+) reports each ranged comment's line
+// rectangles in AwdReviewGeometry ("commentRects": true). They are document twips, so scrolling and
+// zoom only move the view: the geometry (which also lays out every revision anchor) is read again
+// only after an edit or a view-mode change; the view itself is the cheap per-call part. A plain UI
+// read: it runs in the user's own view, never through the final-text guard.
+let commentShadingCache = null;
+function commentShading() {
+  if (!isWriterDoc() || !supportsReviewGeometry()) { commentShadingCache = null; return { success: true, available: false, comments: [] }; }
+  const mode = revisionViewState().mode, revision = currentReviewRevision();
+  let cache = commentShadingCache;
+  if (!cache || cache.docSeq !== docSeq || cache.mode !== mode || cache.revision !== revision) {
+    const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
+    if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
+    const supported = geometry.commentRects === true;
+    const comments = !supported ? [] : geometry.comments
+      .filter(c => c.available !== false && Array.isArray(c.rects) && c.rects.length)
+      .map(c => ({ id: String(c.name || ('postit:' + c.id)), rects: c.rects.map(r => [r.x, r.y, r.width, r.height]) }));
+    cache = commentShadingCache = { docSeq: docSeq, mode: mode, revision: revision, supported: supported, comments: comments };
+  }
+  const live = ctrl.getViewData(), v = String(live).split(';').map(Number);
+  const rect = readNativeCaretRect(ctrl.getFrame(), live, 12);
+  if (!rect) return { success: false, message: 'Document viewport unavailable' };
+  return { success: true, available: true, supported: cache.supported, comments: cache.comments,
+    view: { left: v[3], top: v[4], right: v[5], bottom: v[6], ...rect } };
+}
 function reviewLayout(p) {
   if (!isWriterDoc() || !supportsReviewGeometry()) {
     reviewLayoutCache = null;
@@ -6398,6 +6423,7 @@ function resolveRedlinesWhere(pred, action) {
 }
 const EXEC = {
   get_review_layout(p) { return reviewLayout(p); },
+  get_comment_shading() { return commentShading(); },
   set_review_balloons(p) {
     if (!isWriterDoc() || !supportsReviewGeometry()) return { success: true, available: false };
     if (p.enabled && !installReviewCommentInterceptor(ctrl)) return tableFail('批注输入通道不可用，请重新打开文档后重试。');
@@ -11585,21 +11611,26 @@ const EXEC = {
   },
   // [溯源光标条] 演示文稿里的「当前这一页」（1 基，与 slide_goto 同口径）。
   // ---- 引擎换新（R-086）：堆高水位与视图位置 ----------------------------------
-  // 引擎堆固定 1 GB，LibreOffice 原生侧有收不回的小泄漏（逐段枚举约 0.9 KB/段、每次装载约 22 MB），
-  // 只有换一台新引擎才能收回。宿主在保存后量一下，过阈值就在安静、已全部保存的时刻换引擎。
-  // 量法不分配内存：wasm 内存初始全零、dlmalloc 只往上长，从顶往下找最后一个非零页就是高水位。
-  // 绝不能用 malloc 探——堆快满时探针本身就会让引擎 OOM 中止。
+  // 引擎堆大小固定（r11 1 GB，r12 起 2 GB，dev-board#1939），LibreOffice 原生侧有收不回的小泄漏（逐段枚举约
+  // 0.9 KB/段、每次装载约 22 MB），只有换一台新引擎才能收回。宿主在保存后量一下，过阈值就在安静、已全部保存的
+  // 时刻换引擎。量法不分配内存——绝不能用 malloc 探，堆快满时探针本身就会让引擎 OOM 中止。
+  // r12 起引擎导出 emscripten_get_sbrk_ptr：直接读堆顶，O(1)。r11 没有这个导出：wasm 内存初始全零、dlmalloc
+  // 只往上长，从顶往下找最后一个非零页就是高水位（堆小时 1 GB 约 80 ms，耗时随堆大小增长）。
   get_engine_heap() {
     const heap = Module.HEAPU8;
     if (!heap || !heap.buffer) return { success: false, message: 'engine heap unavailable' };
     const u = new Uint32Array(heap.buffer);
+    if (typeof Module._emscripten_get_sbrk_ptr === 'function') {
+      const top = u[Module._emscripten_get_sbrk_ptr() >>> 2] >>> 0;
+      if (top > 0 && top <= u.length * 4) return { success: true, usedBytes: top, limitBytes: u.length * 4, method: 'sbrk' };
+    }
     const PAGE = 16384; // 64 KB in 32-bit words
     let used = 0;
     for (let pg = Math.floor(u.length / PAGE) - 1; pg >= 0 && !used; pg--) {
       const base = pg * PAGE;
       for (let i = base + PAGE - 1; i >= base; i--) if (u[i] !== 0) { used = (i + 1) * 4; break; }
     }
-    return { success: true, usedBytes: used, limitBytes: u.length * 4 };
+    return { success: true, usedBytes: used, limitBytes: u.length * 4, method: 'scan' };
   },
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；

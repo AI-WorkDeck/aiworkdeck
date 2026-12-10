@@ -111,8 +111,11 @@ try {
   assert.ok(liveEnd - liveStart <= 200, `live zetajs proxies grew ${liveStart} → ${liveEnd} over ${CYCLES} cycles; retired paragraph proxies are not released`)
   const heap = await ok('get_engine_heap', {})
   const usedMB = heap.usedBytes / 1048576
-  console.log(JSON.stringify({ gaugeUsedMB: +usedMB.toFixed(1), probeTopMB: +topEnd.toFixed(1), gaugeLimitMB: heap.limitBytes / 1048576 }))
-  assert.equal(heap.limitBytes, 1024 * 1048576, 'engine heap limit')
+  console.log(JSON.stringify({ gaugeUsedMB: +usedMB.toFixed(1), probeTopMB: +topEnd.toFixed(1), gaugeLimitMB: heap.limitBytes / 1048576, method: heap.method }))
+  // r11 = 1 GB without the sbrk export (scan); r12 = 2 GB with it (O(1) sbrk read), dev-board#1939.
+  const sbrk = await page.evaluate(() => typeof globalThis.Module._emscripten_get_sbrk_ptr === 'function')
+  assert.equal(heap.limitBytes, (sbrk ? 2048 : 1024) * 1048576, 'engine heap limit')
+  assert.equal(heap.method, sbrk ? 'sbrk' : 'scan', 'get_engine_heap method')
   // 高水位扫描只读不分配：探针那块 16 MB 释放后尾部留有空闲块标记，所以高水位落在探针顶附近；
   // 必须在探针顶之下 48 MB 到之上 1 MB 之间。
   assert.ok(usedMB <= topEnd + 1 && usedMB >= topEnd - 48, `get_engine_heap ${usedMB.toFixed(1)} MB vs probe top ${topEnd.toFixed(1)} MB`)

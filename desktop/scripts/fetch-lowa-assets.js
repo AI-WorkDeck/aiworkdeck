@@ -79,7 +79,7 @@ const LOWA_CDN = 'https://cdn.zetaoffice.net/zetaoffice_latest/';
 // unset env keeps the build byte-identical). LOWA_BASE_URL self-hosts a custom
 // build — an https/http URL (e.g. Aliyun OSS) or a file:// directory. We force a
 // trailing slash so `base + 'soffice.js'` always joins correctly.
-const LOWA_BASE = withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN);
+const LOWA_BASE = engineBaseFor(withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN), process.platform);
 const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 // LOWA_FONT_BASE (optional): a copy of the pinned fonts, stored under their dist names (cjk-kai.ttf, …, the
 // Fangsong ttf already extracted). Tried first for every pinned font; a miss, stall or sha mismatch falls back to
@@ -88,6 +88,20 @@ const usingCustomBase = LOWA_BASE !== LOWA_CDN;
 const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
 function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
+
+// Windows (AWD and KW) keeps the 1 GB engine r11 when the pin is the 2 GB r12
+// (dev-board#1939 A1, lead decision 2026-12-10). V8 on Windows commits the whole
+// fixed shared wasm memory per renderer up front: ~1,050 MB at 1 GB vs ~2,080 MB
+// at 2 GB (3 renderers: +3.2 GB vs +6.2 GB system commit; working set the same).
+// mac/linux commit lazily, so they take r12. Evidence: CI run 48458405389
+// (branch e/a1-wincommit), notes in ops readiness/qa/a1-heap/wincommit-probe-run48458405389.txt.
+// Desktop builds run natively per OS, so the build platform is the target.
+// From r14 every engine build also ships a 1 GB relink of the same tree ("-1g"),
+// so Windows gets the same fixes (dev-board#2210).
+function engineBaseFor(base, platform) {
+  if (platform !== 'win32') return base;
+  return base.replace(/-zh-r12\/$/, '-zh-r11/').replace(/-zh-r(1[4-9]|[2-9]\d)\/$/, '-zh-r$1-1g/');
+}
 
 // Content-encodings we know how to decode (for the magic check) AND replay (via
 // the sidecar). Anything else trips the build rather than shipping bytes the
@@ -488,9 +502,9 @@ async function main() {
   console.log('Fetching LOWA runtime + CJK font into ' + distRoot);
   if (usingCustomBase) console.log('  LOWA source: ' + LOWA_BASE + ' (LOWA_BASE_URL)');
   // 未设 LOWA_BASE_URL 时拿的是上游通用 zetaoffice_latest，不是发版用的自建 zh-CN 引擎
-  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r11）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
+  // （desktop-build.yml / model-matrix.yml 固定 24.2.8-zh-r12；Windows 取 r11）。本地测性能或对拍时会量错引擎（office-tier1 O8 实踩）。
   else console.warn('  ⚠ LOWA_BASE_URL is unset: fetching the generic upstream engine (' + LOWA_CDN + '), NOT the production build.\n' +
-    '    For production parity use LOWA_BASE_URL=https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/ (the pin in .github/workflows/desktop-build.yml).');
+    '    For production parity use LOWA_BASE_URL=https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r12/ (the pin in .github/workflows/desktop-build.yml).');
 
   // Build the sidecar from the encoding ACTUALLY stored per file, so a
   // self-hosted identity engine records nothing (served raw) while the CDN's
@@ -521,4 +535,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, engineBaseFor };

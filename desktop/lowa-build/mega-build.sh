@@ -162,8 +162,34 @@ log "PHASE_6_DONE"
 log "[7] stage artifacts"
 for sym in uno_main '"FS"' callMain specialHTMLTargets; do
   grep -qF "$sym" "$ART/soffice.js" || die "export-missing:$sym"; done
+# A1 (dev-board#1939): 2 GB heap and the O(1) heap-probe export are really in the link
+grep -qF 'INITIAL_MEMORY=Module["INITIAL_MEMORY"]||2147483648' "$ART/soffice.js" || die heap-not-2gb
+grep -qF '_emscripten_get_sbrk_ptr' "$ART/soffice.js" || die export-missing:sbrk
 cp -p "$ART"/soffice.js "$ART"/soffice.wasm "$ART"/soffice.data "$ART"/soffice.data.js.metadata "$OUT/"
 cd "$OUT" && sha256sum soffice.* > sha256.txt && cat sha256.txt
 gzip -kf soffice.wasm soffice.data soffice.js
 ls -la "$OUT"
+SYM=$(find workdir instdir -name 'soffice.js.symbols' -newer "$ART/soffice.data.js.metadata" 2>/dev/null | head -1)
+[ -n "$SYM" ] && cp -p "$SYM" "$OUT/soffice.js.symbols" || log "symbol-map-missing (not fatal)"
 log "MEGA_ALL_DONE"
+
+# ---------- Phase 8 (r13): 1 GB variant for Windows/KW and the web demo ----------
+# Same objects, relinked with TOTAL_MEMORY=1GB (V8 on Windows commits the whole fixed
+# wasm memory per renderer). soffice.data is heap-independent and reused from above.
+# A failure here never touches the 2 GB artifacts in $OUT.
+log "[8] relink 1 GB variant"
+cd "$ROOT/core"
+sed -i 's/^gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=2GB$/gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB/' solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
+grep -qx 'gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB' solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk || { log "MEGA_1G_FAILED mk-sed"; exit 0; }
+find workdir instdir \( -name 'soffice.wasm' -o -name 'soffice.js' -o -name 'soffice.js.symbols' \) -delete
+make -j"$(nproc)" > /root/make8.log 2>&1 || { tail -30 /root/make8.log; log "MEGA_1G_FAILED make"; exit 0; }
+grep -qF 'INITIAL_MEMORY=Module["INITIAL_MEMORY"]||1073741824' "$ART/soffice.js" || { log "MEGA_1G_FAILED heap-not-1gb"; exit 0; }
+grep -qF '_emscripten_get_sbrk_ptr' "$ART/soffice.js" || { log "MEGA_1G_FAILED export-missing:sbrk"; exit 0; }
+mkdir -p "$OUT/1g"
+cp -p "$ART"/soffice.js "$ART"/soffice.wasm "$OUT/1g/"
+cp -p "$OUT"/soffice.data "$OUT"/soffice.data.js.metadata "$OUT/1g/"
+SYM=$(find workdir instdir -name 'soffice.js.symbols' 2>/dev/null | head -1)
+[ -n "$SYM" ] && cp -p "$SYM" "$OUT/1g/soffice.js.symbols"
+cd "$OUT/1g" && sha256sum soffice.* > sha256.txt && cat sha256.txt
+gzip -kf soffice.wasm soffice.data soffice.js
+log "MEGA_1G_DONE"
