@@ -8,9 +8,9 @@ anyio==4.14.2
     # via
     #   httpx
     #   starlette
-av==18.1.0
+av==18.1.1
     # via faster-whisper
-certifi==2026.7.22
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -28,7 +28,7 @@ fastapi==0.141.1
     # via -r requirements.in
 faster-whisper==1.2.1
     # via -r requirements.in
-filelock==3.32.3
+filelock==4.4.2
     # via huggingface-hub
 flatbuffers==25.12.19
     # via onnxruntime
@@ -80,7 +80,7 @@ pyyaml==6.0.3
     # via
     #   ctranslate2
     #   huggingface-hub
-setuptools==84.0.0
+setuptools==84.2.1
     # via ctranslate2
 starlette==1.6.0
     # via fastapi
