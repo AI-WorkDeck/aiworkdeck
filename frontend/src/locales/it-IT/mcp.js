@@ -88,7 +88,7 @@ export default {
   "localWarn": "Il token viene mostrato una sola volta: copialo subito. Riattivando il servizio viene emesso un nuovo token e il precedente smette di funzionare.",
   "localClaude": "Comando Claude Code",
   "localCodex": "Configurazione Codex (~/.codex/config.toml)",
-  "localCursor": "Configurazione Cursor (~/.cursor/mcp.json)",
+  "localCursor": "Configurazione Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop e altri client stdio (claude_desktop_config.json)",
   "localCopy": "Copia"
 }

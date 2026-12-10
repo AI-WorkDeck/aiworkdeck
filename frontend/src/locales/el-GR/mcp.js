@@ -88,7 +88,7 @@ export default {
   "localWarn": "Το διακριτικό εμφανίζεται μόνο μία φορά, αντιγράψτε το τώρα. Η νέα ενεργοποίηση εκδίδει νέο διακριτικό και το παλιό παύει να ισχύει.",
   "localClaude": "Εντολή Claude Code",
   "localCodex": "Ρύθμιση Codex (~/.codex/config.toml)",
-  "localCursor": "Ρύθμιση Cursor (~/.cursor/mcp.json)",
+  "localCursor": "Ρύθμιση Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop και άλλοι πελάτες stdio (claude_desktop_config.json)",
   "localCopy": "Αντιγραφή"
 }
