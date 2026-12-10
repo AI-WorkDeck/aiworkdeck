@@ -942,7 +942,10 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             dev.langchain4j.model.output.Response<AiMessage> response, java.util.Set<String> offeredTools) {
         AiMessage message = response.content();
         if (message == null || !DsmlToolCalls.mayContain(message.text())) return response;
-        DsmlToolCalls.Rewritten r = DsmlToolCalls.rewrite(message.text(), offeredTools);
+        // 同一条消息已有原生调用：正文里的 DSML 只是回声，剥掉、不还原，免得同一调用执行两遍
+        DsmlToolCalls.Rewritten r = message.hasToolExecutionRequests()
+                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.strip(message.text()), List.of())
+                : DsmlToolCalls.rewrite(message.text(), offeredTools);
         if (!r.changed(message.text())) return response;
         List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests = new java.util.ArrayList<>();
         if (message.hasToolExecutionRequests()) requests.addAll(message.toolExecutionRequests());

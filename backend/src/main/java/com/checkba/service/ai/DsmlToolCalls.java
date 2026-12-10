@@ -98,6 +98,18 @@ public final class DsmlToolCalls {
      * 未闭合的块（流被截断）只认其中完整的 invoke，其余丢弃。
      */
     public static Rewritten rewrite(String text, Set<String> nativeNames) {
+        return rewrite(text, nativeNames, false);
+    }
+
+    /**
+     * 整段剥掉 DSML 块、一个调用也不还原。用于模型同一条消息里已经发了原生调用的情形：这时正文里的 DSML 是那次调用的
+     * 回声（Q 2026-12-10 实录：正文两段截断的 doc_start_stream DSML + 一个原生 doc_start_stream），还原就会执行两遍。
+     */
+    public static String strip(String text) {
+        return rewrite(text, Set.of(), true).text();
+    }
+
+    private static Rewritten rewrite(String text, Set<String> nativeNames, boolean dropAll) {
         if (!mayContain(text)) return new Rewritten(text == null ? "" : text, List.of());
         String visible = blankCodeSpans(text);
         StringBuilder out = new StringBuilder();
@@ -107,7 +119,7 @@ public final class DsmlToolCalls {
         while (pos < text.length() && open.find(pos)) {
             int end = blockEnd(visible, open);
             out.append(text, pos, open.start());
-            out.append(convert(text.substring(open.start(), end), nativeNames, natives));
+            if (!dropAll) out.append(convert(text.substring(open.start(), end), nativeNames, natives));
             pos = end;
         }
         out.append(text.substring(pos));

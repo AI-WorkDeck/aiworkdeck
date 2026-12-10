@@ -392,4 +392,50 @@ class OpenRouterStreamingChatModelTest {
         assertFalse(m.hasToolExecutionRequests(), m::toString);
         assertEquals("我先通读一遍。\n" + xml, m.text());
     }
+
+    private static String nativeDocStartStream() {
+        return chunk("{\"tool_calls\":[{\"index\":0,\"id\":\"call_597e\",\"type\":\"function\","
+                + "\"function\":{\"name\":\"doc_start_stream\",\"arguments\":\"{\\\"fileId\\\":1,\\\"fileName\\\":\\\"QA2213.docx\\\"}\"}}]}", null);
+    }
+
+    @Test
+    @DisplayName("Q 实录（2026-12-10 master）：正文两段截断的 DSML + 同一条消息里的原生调用——只留原生那一个，正文只剩开场白")
+    void recordedTruncatedDsmlBesideNativeCallKeepsOnlyTheNativeCall() throws Exception {
+        String text = new String(getClass().getResourceAsStream("/dsml/q-2213-native-plus-dsml.txt").readAllBytes(),
+                StandardCharsets.UTF_8);
+        serveStream(contentChunks(text, 9) + nativeDocStartStream() + chunk("{}", "tool_calls") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("起草起诉状")),
+                List.of(ToolSpecification.builder().name("doc_start_stream").description("stream").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        assertEquals("文档当前为空白，我直接用流式写入起草起诉状。\n\n", c.content.toString());
+        AiMessage m = c.done.get().content();
+        assertEquals(1, m.toolExecutionRequests().size(), m::toString);
+        assertEquals("call_597e", m.toolExecutionRequests().get(0).id());
+        assertFalse(m.text() != null && m.text().contains("DSML"), m::toString);
+    }
+
+    @Test
+    @DisplayName("完整的 DSML 调用 + 同一调用的原生版本：只执行一次（回声不还原），正文不留协议原文")
+    void completeDsmlEchoOfANativeCallIsNotRestoredTwice() throws Exception {
+        String echo = "开始写入。\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"doc_start_stream\">\n"
+                + "<｜DSML｜parameter name=\"fileId\" string=\"false\">1</｜DSML｜parameter>\n"
+                + "<｜DSML｜parameter name=\"fileName\" string=\"true\">QA2213.docx</｜DSML｜parameter>\n"
+                + "</｜DSML｜invoke>\n</｜DSML｜tool_calls>";
+        serveStream(contentChunks(echo, 6) + nativeDocStartStream() + chunk("{}", "tool_calls") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("起草起诉状")),
+                List.of(ToolSpecification.builder().name("doc_start_stream").description("stream").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        AiMessage m = c.done.get().content();
+        assertEquals(1, m.toolExecutionRequests().size(), () -> "同一调用不许执行两遍：" + m);
+        assertEquals("开始写入。\n", m.text());
+        assertEquals("开始写入。\n", c.content.toString());
+    }
 }
