@@ -15,6 +15,8 @@ public class VersionException extends RuntimeException {
 
     private final boolean userFacing;
     private final String kind;
+    /** FOREIGN_REPOSITORY 时那个版本库目录：前端按界面语言自己组句，路径单独给（dev-board#2204）。 */
+    private String repoPath;
 
     public VersionException(String message, Throwable cause) {
         super(message, cause);
@@ -37,6 +39,29 @@ public class VersionException extends RuntimeException {
     /** 业务性错误：message 本身就是写给律师看的话术，可以原样回显给前端。 */
     public static VersionException userFacing(String message) {
         return new VersionException(message, true, null);
+    }
+
+    /** 版本库属于另一个项目（dev-board#2204）。 */
+    public static final String KIND_FOREIGN_REPOSITORY = "FOREIGN_REPOSITORY";
+
+    static VersionException foreignRepository(String message, String repoPath) {
+        VersionException e = new VersionException(message, true, KIND_FOREIGN_REPOSITORY);
+        e.repoPath = repoPath;
+        return e;
+    }
+
+    public String getRepoPath() { return repoPath; }
+
+    /**
+     * 「版本库属于另一个项目」是律师唯一能自己处理的那句话（移走目录再重开），但打开仓库的调用链里
+     * 有不少 {@code catch (Exception) → new VersionException(...)} 的再包装，会把它吞成笼统的「请重试」。
+     * 回显前沿 cause 链找它；找不到原样返回 {@code e}。
+     */
+    public static VersionException surfaceForeignRepository(VersionException e) {
+        for (Throwable t = e; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof VersionException v && KIND_FOREIGN_REPOSITORY.equals(v.getKind())) return v;
+        }
+        return e;
     }
 
     /**

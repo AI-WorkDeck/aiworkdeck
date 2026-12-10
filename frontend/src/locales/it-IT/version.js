@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Questo lavoro non è stato ancora inviato alla Raccolta fascicoli del team",
   "loadingHistory": "Caricamento della cronologia versioni in corso…",
   "loadFailedDesc": "Impossibile caricare la cronologia delle versioni. Riprova più tardi.",
+  "foreignRepositoryDesc": "La cartella della cronologia delle versioni di questo progetto appartiene a un altro progetto ({path}). La cronologia delle versioni è sospesa per proteggere i tuoi file; nella tua cartella non è stato modificato nulla. Sposta o rinomina quella cartella, quindi riapri il progetto per avviare una nuova cronologia.",
   "notEnabledTitle": "La Cronologia versioni è disattivata per questo progetto",
   "notEnabledDesc": "L'hai disattivata tu, oppure la cartella di questo progetto era troppo grande per attivarla automaticamente. Puoi attivarla in qualsiasi momento con il pulsante qui sotto.",
   "enable": "Attiva Cronologia versioni",

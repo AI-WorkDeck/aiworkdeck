@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Bu çalışma Ekip Dava Kütüphanesi'ne gönderilmedi",
   "loadingHistory": "Sürüm geçmişi yükleniyor…",
   "loadFailedDesc": "Sürüm geçmişi yüklenemedi. Lütfen daha sonra tekrar deneyin.",
+  "foreignRepositoryDesc": "Bu projenin sürüm geçmişi klasörü başka bir projeye ait ({path}). Dosyalarınızı korumak için sürüm geçmişi duraklatıldı; klasörünüzde hiçbir şey değiştirilmedi. Bu klasörü taşıyın veya yeniden adlandırın, ardından yeni bir geçmiş başlatmak için projeyi yeniden açın.",
   "notEnabledTitle": "Bu proje için Sürüm Geçmişi kapalı",
   "notEnabledDesc": "Ya siz kapattınız ya da bu projenin klasörü otomatik olarak açılamayacak kadar büyüktü. Aşağıdaki düğme ile istediğiniz zaman açabilirsiniz.",
   "enable": "Sürüm Geçmişini Aç",

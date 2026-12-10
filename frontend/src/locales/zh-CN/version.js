@@ -53,6 +53,7 @@ export default {
   // ---- VersionPanel.vue ----
   loadingHistory: '正在读取版本记录…',
   loadFailedDesc: '版本记录读取失败，请稍后重试。',
+  foreignRepositoryDesc: '这个项目的版本记录目录属于另一个项目（{path}）。为保护您的文件，版本记录已暂停，文件夹里没有任何改动。请把该目录移到别处或改名，然后重新打开项目，系统会为本项目新建版本记录。',
   notEnabledTitle: '这个项目没有开启版本记录',
   notEnabledDesc: '可能是你自己关掉了，也可能是这个项目的文件夹太大，没有自动开启。点下面的按钮可以随时开启。',
   enable: '开启版本记录',

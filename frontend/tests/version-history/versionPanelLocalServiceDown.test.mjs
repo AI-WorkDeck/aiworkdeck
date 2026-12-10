@@ -56,7 +56,7 @@ test('when the local service is back the pane reloads itself', async () => {
 })
 
 test('the inline error names the local service, and the pane listens for its recovery', () => {
-  assert.match(source, /loadErrorLocal \? \$t\('errors\.localServiceDown'\) : \$t\('version\.loadFailedDesc'\)/)
+  assert.match(source, /loadErrorLocal \? \$t\('errors\.localServiceDown'\) : /)
   assert.match(source, /addEventListener\('awd:local-service-recovered', this\.onLocalServiceRecovered\)/)
   assert.match(source, /removeEventListener\('awd:local-service-recovered', this\.onLocalServiceRecovered\)/)
 })

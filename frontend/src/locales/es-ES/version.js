@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Este trabajo aún no se ha enviado a la Biblioteca de expedientes del equipo",
   "loadingHistory": "Cargando historial de versiones…",
   "loadFailedDesc": "No se pudo cargar el historial de versiones. Inténtelo de nuevo más tarde.",
+  "foreignRepositoryDesc": "La carpeta del historial de versiones de este proyecto pertenece a otro proyecto ({path}). El historial de versiones está en pausa para proteger sus archivos; no se ha modificado nada en su carpeta. Mueva o cambie el nombre de esa carpeta y vuelva a abrir el proyecto para iniciar un historial nuevo.",
   "notEnabledTitle": "El historial de versiones está desactivado en este proyecto",
   "notEnabledDesc": "O bien lo desactivó usted mismo, o la carpeta de este proyecto era demasiado grande para activarlo automáticamente. Puede activarlo en cualquier momento con el botón de abajo.",
   "enable": "Activar historial de versiones",

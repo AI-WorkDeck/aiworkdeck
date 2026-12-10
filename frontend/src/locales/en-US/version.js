@@ -54,6 +54,7 @@ export default {
   // ---- VersionPanel.vue ----
   loadingHistory: 'Loading version history…',
   loadFailedDesc: 'Failed to load version history. Please try again later.',
+  foreignRepositoryDesc: 'This project\'s version-history folder belongs to a different project ({path}). Version history is paused to protect your files; nothing in your folder was changed. Move or rename that folder, then reopen the project to start a new history for it.',
   notEnabledTitle: 'Version History is off for this project',
   notEnabledDesc: 'Either you turned it off, or this project’s folder was too large to turn it on automatically. You can turn it on any time with the button below.',
   enable: 'Turn On Version History',
