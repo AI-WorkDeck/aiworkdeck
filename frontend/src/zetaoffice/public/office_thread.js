@@ -4477,10 +4477,15 @@ function undoStep(um, kind, run) {
   const other = kind === 'undo' ? 'redo' : 'undo';
   const detour = isWriterDoc() && readShowChangesInMargin() === true
     && sameUndoEntry(inlineUndoEntries[kind], topUndoEntry(um, kind));
-  if (!detour) { run(); return; }
+  // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
+  // brings back each redline it touched), and each write calls back into the JS modify listener.
+  // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
+  // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
+  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
+  if (!detour) { step(); return; }
   const before = revisionViewState().mode;
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
-  try { run(); }
+  try { step(); }
   finally { withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} }); }
   inlineUndoEntries[other] = topUndoEntry(um, other);
   inlineUndoEntries[kind] = null;
