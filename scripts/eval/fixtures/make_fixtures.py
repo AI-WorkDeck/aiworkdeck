@@ -209,3 +209,33 @@ write('contract-huge.docx', ''.join(huge))
 
 # 损坏的 .docx（不是 zip）：工具失败句用，模型/产品应如实说明打不开，不得卡住或吐异常原文
 open(os.path.join(HERE, 'corrupt.docx'), 'wb').write(b'PK\x03\x04' + bytes((i * 37) % 251 for i in range(4096)))
+
+# English supply agreement with four parties (QA N8 Charts sentence, dev-board#2053): the en-US UI must get
+# English confirm questions. All-English source, so any CJK in the reply is a translation miss.
+write('supply-agreement-en.docx', ''.join([
+    p('SUPPLY AGREEMENT (fictitious sample)'),
+    p('Buyer: Northwind Precision Manufacturing Ltd. Seller: Bluestone Smart Devices Co. Guarantor: Harbor Capital Holdings Inc., parent company of the Seller. Logistics agent: Swift Freight Services LLC, appointed by the Seller.'),
+    p('1. Subject matter: the Seller sells 1,000 sensors to the Buyer for a total price of USD 120,000.'),
+    p('2. Delivery: the Seller delivers through Swift Freight Services LLC by 15 March 2026; the Buyer inspects within 7 days of receipt.'),
+    p('3. Guarantee: Harbor Capital Holdings Inc. guarantees the Seller\'s obligations up to USD 60,000.'),
+    p('4. Penalty: a party in breach pays 20% of the total price to the other party.'),
+    p('5. Disputes: any dispute is submitted to arbitration under the rules of the Sample Arbitration Centre.'),
+]))
+
+# 虚构采购合同纠纷起诉状（dev-board#2152，事实时间轴真模型句 charts-timeline-en）：十个带日期的事件，走时间轴大师管线。
+# 刻意不含「全部」和任何风格名（奇川/歸藏/白描）：回复里出现它们只能是模型或管线漏出的，不是引用材料。
+write('purchase-dispute-complaint.docx', ''.join([
+    p('民事起诉状（虚构示范）'),
+    p('原告：示范精密制造有限公司。被告：样例原料供应有限公司。'),
+    p('事实与理由：'),
+    p('2023年3月8日，原告与被告签订《原材料采购合同》，约定被告分三批供应钢材，合同总价1500000元，原告在每批货物验收合格后30日内付款。'),
+    p('2023年4月2日，被告交付第一批钢材，原告当日验收合格。'),
+    p('2023年4月28日，原告支付第一批货款500000元。'),
+    p('2023年6月15日，被告交付第二批钢材，原告验收时发现其中部分钢材硬度不达标，当日书面通知被告。'),
+    p('2023年6月20日，双方现场复检，确认第二批中有200吨不合格，被告承诺十日内更换。'),
+    p('2023年7月10日，被告仍未更换不合格钢材，原告发函催告。'),
+    p('2023年8月5日，被告交付第三批钢材，原告验收合格。'),
+    p('2023年9月1日，原告支付第三批货款500000元，并书面通知被告暂缓支付第二批货款，待更换完成后再付。'),
+    p('2023年11月18日，被告来函要求原告支付第二批货款，并拒绝更换不合格钢材。'),
+    p('2024年1月9日，原告委托律师向被告发送律师函，要求更换不合格钢材并赔偿停工损失180000元，被告至今未予答复。'),
+]))

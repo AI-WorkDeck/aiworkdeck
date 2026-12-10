@@ -38,6 +38,7 @@ export default {
   "noResults": "Belum ada rekod semakan untuk dokumen ini.",
   "reviewedAt": "Disemak pada: {time}",
   "stale": "Dokumen telah berubah sejak semakan ini. Keputusan ini menerangkan versi terdahulu; jalankan semakan baharu.",
+  "pendingChanges": "Dokumen masih mempunyai {count} perubahan terjejak yang belum diterima atau ditolak. Keputusan ini membaca teks seolah-olah semuanya diterima; jika ada yang ditolak, kesimpulan mungkin berbeza. Selesaikan perubahan itu dan semak semula untuk keputusan muktamad.",
   "snapshotHint": "Keputusan mengekalkan versi piawaian dan gambar peraturan yang digunakan, serta hanya terpakai pada dokumen yang disimpan semasa semakan.",
   "locate": "Teks asal semasa semakan; klik untuk mencarinya dalam dokumen semasa yang mungkin telah berubah",
   "noQuote": "Tiada teks asal tersedia untuk dikesan.",

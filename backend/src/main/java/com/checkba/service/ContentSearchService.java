@@ -95,7 +95,16 @@ public class ContentSearchService {
         return searchContent(projectId, request, context == null ? null : context.userId());
     }
 
+    /** AI 工具、外部 MCP、插件走这里：AI 助手文件不进检索结果（dev-board#2084）。 */
     public SearchResult searchContent(Long projectId, SearchRequest request, Long userId) {
+        return searchContent(projectId, request, userId, false);
+    }
+
+    /**
+     * @param includeAiAssistantFiles 只有律师自己的搜索面板传 true（与资源管理器一致，能搜到自己的计划）；
+     *        AI 检索上下文一律不含 AI 助手文件，免得把自己的计划当成案卷材料引用。
+     */
+    public SearchResult searchContent(Long projectId, SearchRequest request, Long userId, boolean includeAiAssistantFiles) {
         if (userId == null) throw new IllegalArgumentException("请先登录");
         String query = request.getQuery() != null ? request.getQuery().trim() : "";
         boolean hasQuery = !query.isEmpty();
@@ -147,12 +156,15 @@ public class ContentSearchService {
             }
         }
         final Set<Long> finalAllowedFileIds = allowedFileIds;
+        final Set<Long> aiAssistant = includeAiAssistantFiles ? Set.of()
+                : AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
         
         // 获取项目所有可搜索文件
         // 标签筛选支持所有文件格式及文件名匹配，显式选择的文件类型仍须生效。
         List<ProjectFile> files = projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId)
             .stream()
             .filter(fileAccess.readFilterForProject(projectId, userId))
+            .filter(f -> !aiAssistant.contains(f.getId()))
             .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && !"folder".equals(f.getFileType()))
             .filter(f -> hasTagFilter || isSearchableType(f.getFileType()))
             .filter(f -> matchesTypeFilter(f, request.getFileTypes()))

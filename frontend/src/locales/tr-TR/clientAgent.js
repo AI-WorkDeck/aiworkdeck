@@ -25,7 +25,12 @@ export default {
   notLinked: "Bu dosya henüz Takım Dosya Kitaplığı'nda değil. Şimdi oluşturup test edebilirsiniz; müvekkillere yayımlamak için dosyayı kitaplığa ekleyin ve müvekkilleri davet edin.",
   remoteUnsupported: "Dosya kitaplığı henüz Müvekkil Soru-Cevap Asistanı'nı desteklemiyor; şimdilik yalnızca oluşturup test edebilirsiniz.",
   remoteUnreachable: "Dosya kitaplığına şu anda ulaşılamıyor, bu yüzden yayın durumu okunamadı.",
-  billingNotReady: "Yayımlayanın hesabında dosya kitaplığı için henüz yapay zekâ erişimi yok; bu yüzden tüm müvekkil soruları size yönlendirilir. Bu bilgisayarda hesabınıza yeniden giriş yapın, ardından tekrar yayımlayın.",
+  billingNotReady: "Dava kitaplığının henüz hesabınız için yapay zekâ erişimi yok; bu yüzden tüm müvekkil soruları size gelir. Dava kitaplığına yeniden bağlanmak genellikle sorunu çözer.",
+  billingNotReadyOther: "Yayımlayan kişinin hesabının dava kitaplığında henüz yapay zekâ erişimi yok; bu yüzden tüm müvekkil soruları avukata gider. {name} kişisinden bu asistanı açıp Yeniden bağlan'a tıklamasını isteyin.",
+  reconnect: "Yeniden bağlan",
+  reconnecting: "Yeniden bağlanıyor…",
+  reconnectedReady: "Yeniden bağlandı. Müvekkil sorularını artık önce yapay zekâ asistanı yanıtlıyor",
+  reconnectedNotReady: "Yeniden bağlandı ancak dava kitaplığının hâlâ yapay zekâ erişimi yok. Daha sonra yeniden deneyin veya bize ulaşın",
   billingNote: "Müvekkil sorularının yapay zekâ maliyeti, yayımlayanın hesap kredilerinden düşülür.",
   steps: {
     identity: "Ad ve karşılama",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Yüklenemedi; lütfen daha sonra tekrar deneyin",
     actionFailed: "İşlem başarısız oldu; lütfen daha sonra tekrar deneyin",
+    reconnectFailed: "Yeniden bağlanılamadı; lütfen daha sonra tekrar deneyin",
   },
   portal: {
     tab: "Yapay Zekâ Asistanı",
@@ -117,6 +123,7 @@ export default {
     askLawyer: "Avukatıma sor",
     askedLawyer: "Avukatınıza iletildi",
     lawyerLabel: "Avukat · {name}",
+    lawyerOnly: "Avukat",
     aiLabel: "{name} (YZ)",
     you: "Siz",
     failed: "Bu soru yanıtlanamadı; lütfen tekrar sorun",

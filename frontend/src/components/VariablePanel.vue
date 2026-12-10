@@ -64,7 +64,7 @@
 
 
 
-    <div v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
+    <div v-awd-modal="closeCreateModal" v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
       <div class="modal" @click.stop>
         <div class="modal-title">{{ $t('editor.vars.modalTitle') }}</div>
         <div class="modal-subtitle">{{ $t('editor.vars.modalSubtitle') }}</div>
@@ -745,7 +745,7 @@ export default {
   border-radius: var(--awd-radius-md);
   flex: 1;
   overflow: hidden;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   line-height: 1.6;
   margin-bottom: 0; /* Remove bottom margin if any */
 }

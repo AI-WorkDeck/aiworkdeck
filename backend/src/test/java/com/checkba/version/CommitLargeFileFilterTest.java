@@ -240,6 +240,11 @@ class CommitLargeFileFilterTest {
         assertFalse(Files.exists(service.gitDir(7)));
         assertEquals("private recording", Files.readString(file));
         assertEquals(1, service.objects().list(8).size());
+        // dev-board#2028: the cloud copies of project 7's history must go too; the marker survives restarts
+        assertEquals(java.util.List.of(7L), service.objects().pendingCloudPurges());
+        assertEquals(java.util.List.of(8L), service.objects().projectIds(), "the marker is not a project");
+        service.objects().clearCloudPurge(7);
+        assertEquals(java.util.List.of(), service.objects().pendingCloudPurges());
     }
 
     @Test void onlyExplicitRecoveryFetchesMissingObjectsAndVerifiesDownloadedBytes() throws Exception {

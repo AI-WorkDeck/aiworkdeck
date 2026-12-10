@@ -89,4 +89,12 @@ export default {
   "ocrAlreadySearchable": "«{name}» ha già un livello di testo ed è ricercabile; non è stato creato alcun nuovo file",
   "ocrStopped": "Interrotto; {count} file non elaborati",
   "subscribeProBtn": "Pro ¥9.9",
+  "tabMenu": {
+    "aria": "Azioni scheda",
+    "close": "Chiudi",
+    "closeOthers": "Chiudi le altre",
+    "closeRight": "Chiudi le schede a destra",
+    "closeAll": "Chiudi tutte"
+  },
+  "rightPaneHint": "Trascina qui una scheda, oppure fai clic su questo riquadro e apri un file da Esplora.",
 }

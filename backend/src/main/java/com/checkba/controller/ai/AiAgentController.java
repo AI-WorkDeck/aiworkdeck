@@ -241,6 +241,12 @@ public class AiAgentController {
         if (!canUseConversation(request.getConversationId(), userId)) {
             return chatError(403, LangText.of("无权操作该会话", "You do not have permission for this conversation"));
         }
+        // 会话只在它所属的项目里续写（dev-board#2094）：项目读权限 + 会话作者两道闸都过了，
+        // 也不能把项目 A 的会话带到项目 B 里接着跑
+        if (messageService.isConversationOfAnotherProject(request.getConversationId(), request.getProjectId())) {
+            return chatError(403, LangText.of("该对话属于另一个项目，请在原项目中继续",
+                    "This conversation belongs to another project; continue it there"));
+        }
         String scope;
         try {
             scope = com.checkba.service.ai.ConversationIssuanceService.normalizeScope(request.getConversationScope());

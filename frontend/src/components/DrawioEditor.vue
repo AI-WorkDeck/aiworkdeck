@@ -198,7 +198,11 @@ export default {
     // 用 URL 参数 pv=0 而不是 invokeAction('pageView')：后者是开关切换，状态不确定。
     // 网页与桌面两个宿主的 URL 各自拼（host.js / drawio-server.js），统一在这里补。
     withEditorParams(url) {
-      if (!url || /[?&]pv=/.test(url)) return url
+      if (!url) return url
+      // 宿主给的是 lang=zh。打包只带 zh 与英文词条（fetch-drawio-assets.js），中文界面用 zh，其余一律英文（巡检 1203-1230）
+      const lang = String(this.$i18n?.locale || '').startsWith('zh') ? 'zh' : 'en'
+      url = url.replace(/([?&]lang=)[^&]*/, `$1${lang}`)
+      if (/[?&]pv=/.test(url)) return url
       return url + (url.includes('?') ? '&' : '?') + 'pv=0'
     },
 

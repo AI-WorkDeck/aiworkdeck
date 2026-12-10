@@ -8,6 +8,7 @@ import com.checkba.exception.UnauthorizedException;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -25,6 +26,7 @@ class MobileVersionObjectControllerTest {
             assertThrows(UnauthorizedException.class,()->controller.versionObjectPart(null,"a".repeat(64),0,"device","42",2,"b".repeat(64),new MockHttpServletRequest()));
             assertThrows(UnauthorizedException.class,()->controller.completeVersionObject(null,"a".repeat(64),"device","42",2));
             assertThrows(UnauthorizedException.class,()->controller.versionObjectContent(null,"a".repeat(64),0,"device","42"));
+            assertThrows(UnauthorizedException.class,()->controller.purgeVersionObjects(null,"device","42"));
             verifyNoInteractions(objects);
         }
     }
@@ -67,6 +69,14 @@ class MobileVersionObjectControllerTest {
             controller.versionObjectPart("session","a".repeat(64),0,"device","42",5,"b".repeat(64),request);
             assertTrue(eofBeforePut.get(),"请求体应在 put（事务+属主锁）开始前读完");
             assertArrayEquals(payload,seen.get());
+        }
+    }
+    @Test void purgeIsScopedToTheSessionsOwnAccount() {
+        try(var auth=mockStatic(AuthController.class)) {
+            auth.when(()->AuthController.getUserIdFromSession("session")).thenReturn(7L);
+            when(objects.purgeProject(7L,"device","42")).thenReturn(3);
+            assertEquals(Map.of("pendingDeletion",3),controller.purgeVersionObjects("session","device","42"));
+            verify(objects).purgeProject(7L,"device","42");
         }
     }
 }

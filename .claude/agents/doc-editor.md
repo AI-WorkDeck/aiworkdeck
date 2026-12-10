@@ -17,6 +17,18 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - **后台写作调用**（设置/词表/学习/自动补全）`accountPrompt:false`：会话失效时静默失败，不在打字途中弹登录框；改写/采用等主动操作照常提示。
 - 待办：三个写作辅助宿主各自分页通读全文（大文档 Word 主因），宜按 revision 共享一次读取；PPT 缩略图与备胎启动在打开后 10s 内与交互争 worker。
 
+## 新建文档的随包模板（dev-board#2022，2026-12-07）
+
+「新建 Word/Excel/PPT」由后端 `LocalFileStorageService.createFromTemplate` 复制 `backend/src/main/resources/new-document/` 的随包模板（安装包里原来没有 `docs/template.docx`，旧的裸 `XWPFDocument` 没有页面尺寸，引擎按 Letter 落盘；表格 Letter；演示 4:3 且首页空白）。纸张由 `NewDocumentTemplates.paperFor(地区, 界面语言)` 决定：桌面版取操作系统地区（JVM `Locale.Category.FORMAT`），在 `LETTER_REGIONS`（美、加、墨、菲等）里用 Letter，其他已知地区一律 A4；地区未知（云端进程）才看界面语言，en-US → Letter。页边距 2.54 cm（= 页面设置「常规」），字体未定（仍是引擎默认，E2 另议）。演示文稿 16:9、首页标题版式带空标题/副标题占位。服务器显式配置的 `storage.local.template-path` 文件存在时仍优先用于 .docx（源码目录下跑后端会用到仓库里的 `docs/template.docx`，是 A4）。
+- 模板由 `NewDocumentTemplatesGenerator`（测试树，`-Dawd.regenNewDocTemplates=true`）生成，别手改。POI 从版式复制占位时会带上「单击此处编辑…」提示字，生成器清空并补一个空 `<a:p>`。
+- 地雷：引擎把副标题装成 `presentation.SubtitleShape`，worker `shapeKind` 只认 `*TextShape` 服务名，报成 `'text'`（大纲占位 `OutlinerShape` 同理）。
+- 回归：`mvn -Dtest=NewDocumentTemplatesTest,BlankOfficeTemplateTest test`；真引擎 `npm run test:lowa-new-document-templates`（Word/Excel 打开、编辑、导出重开、转 PDF 的纸张；PPT 16:9 与占位；`NEW_DOC_TEMPLATE_DIR` 指向旧模板即转红）。
+
+## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
+
+FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算出被删项连同文件夹子孙（`collectSubtreeIds`），经 `beforeSoftDelete` 钩子让工作台把其中已打开、未落盘的 Office/纯文本/draw.io 编辑器先存掉（`utils/deletedFileTabs.js`，判据同 closeFile；存不下就不删并提示），删除后 `file-deleted` 带子孙 id，标签全部关掉。后端对回收站文件的保存回 409 `reason:"FILE_IN_RECYCLE_BIN"`（awd backend，dev-board#2021），LibreOfficeEditor 落成 `binnedSaveFailed`（不是 movedSaveFailed）：改动留在编辑器、保存暂停，提示条「还原」（从最上层仍在回收站的祖先文件夹还原，再补存）/「关闭」（`awd:close-file-tab`）。Word/Excel/PPT 共用此路径；PDF 预览不保存，只随删除关标签；纯文本/draw.io 被拒收时仍是通用保存失败。Excel「删除当前表」先确认。
+- 回归：`tests/project-home/recycle-bin-open-tabs.test.mjs`、`tests/toolbar/calc-delete-sheet-confirm.test.mjs`。
+
 ## 备胎只在多文档时补、不再 warm_engine（dev-board#1939，2026-12-04）
 
 `librePool.js`：物理内存 < 32 GiB（或未知）时，只开着一份文档（`libreDocumentInstanceCount()===1`，原生 DOCX 不计）时不补空白备胎（≥ 32 GiB 照旧在首份文档就绪、停手后补，`singleDocumentWithoutSpare`），并卸掉已有的空白备胎；没有文档时照旧预热，开到第二份文档后照旧补。实测（真 Electron 隐藏窗口，同文件同机，单轮）：一份文档时整机 4466 → 3046 MiB，回到一份文档 4146 → 2172 MiB；代价是第二份文档冷开 615 ms → 2875 ms（仅一次）。`LibreOfficeEditor` 不再对空白备胎发 `warm_engine`：r11 上首开只快约 75 ms（docx/pptx/xlsx 同），却多占约 90 MiB、后台跑约 1.3 s（`desktop/scripts/bench-lowa.js` 的 spare* 字段）。worker 的 `warm_engine` 保留给 `open-format-timing.mjs` 对比用。
@@ -37,9 +49,12 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 ## 引擎堆 1 GB 与换引擎（R-086 浸泡，2026-11-14）
 - 现象：150 页合同（修订开启）在可见标签上每轮自动保存漏约 10 MB，约 30 轮引擎 OOM 中止；中止后画布停在最后一帧像能编辑，保存永远失败。
 - 根因三层：① zetajs 代理只在 V8 GC 时释放（FinalizationRegistry），worker JS 堆小到几乎不 GC → 加 `zetajs.release()`，段落索引换下的旧数组在无命令在途时显式释放；② 宿主 `__agent` 读切修订视图再切回，每次切都清索引 → 索引按视图存放（`parkedParaIndexes`），正文没变（`reviewRevision`）就原样取回；③ **LibreOffice 原生侧**逐段 `nextElement` 约 0.9 KB/段、每次 `load_document` 约 22 MB 收不回（释放代理、重装文档都收不回）→ 宿主兜底：保存后 `get_engine_heap`（不分配内存的高水位扫描，**绝不用 malloc 探**），过阈值在安静、已全部保存、不在输入法组字时换新引擎并恢复光标位置（`get_view_position`/`restore_view_position`）。
-- 地雷：控制器 `restoreViewData` 运行期调用不生效，位置一律按光标恢复。阈值/间隔可不发版调：localStorage `awd.engineHeap` = `{"recycleAt":0.7,"checkEveryMs":60000}`。
+- 地雷：控制器 `restoreViewData` 运行期调用不生效，位置一律按光标恢复。阈值/间隔可不发版调：localStorage `awd.engineHeap` = `{"recycleAt":0.7,"checkEveryMs":60000,"hardAt":0.85}`。
+- 硬上限（dev-board#2174）：一直在打字/撤销时 8 秒安静门永远不开。堆在脏文档上也量；过 recycleAt 后每 3 s 量一次（`watchEngineHeap`）；到 hardAt 走 `renewAtCeiling`：键盘挪到宿主输入框（`memoryRenewing`/`renewTyped`）→ 探针排空引擎 + 等 AI 命令 → `flushSave` 确认成功 → 换引擎 → `finishCeilingRenew` 在恢复的光标处补回记下的字（Writer；Excel/PPT 或位置没恢复则放进 `engineNotice` 供复制）。保存没确认就不换、字还给原引擎、30 s 后再试。软换新在 `memoryRenewing` 期间被挡住。
 - 引擎中止（`engine-failed`）与渲染进程没了走同一条恢复：换引擎重装最后一次保存的内容，`engineNotice` 写明恢复到哪一刻、之后的改动没保存上；进行中的保存不落 saveFailed。
-- 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复）。即时审校停笔重读 2.5 s → 5 s。
+- 地雷（dev-board#2166）：worker 里自己建的 UNO 游标/区域（循环里尤其）用完必须 `releaseUno(...)`；缓存（locator cache）用完 `releaseLocatorCache`。漏掉的代理等不到 GC，最终稿视图下每次编辑都要多付它们的代价，自动保存一轮比一轮慢，人手打字约 1 分钟引擎中止（120 处修订即可复现）。守卫 `final-view-edit-signals.mjs`（不强制 GC：活代理/次 + 多次导出后退格 ≤ 2×新开）。
+- 地雷：测试里强制 GC 只能发给 zetajs 所在的 `em-pthread_1`（按 target title 选）；对 `em-pthread_2` 发任何 CDP 调用（连 evaluate）渲染进程直接退出。强制 GC 后只能抓「仍被引用」的泄漏，未释放但已无引用的代理会被回收，那类靠上面的不强制 GC 守卫。
+- 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复 + 连续输入中撞硬上限一字不丢）；单测 `tests/lowa-unit/engine-heap-ceiling.test.mjs`。即时审校停笔重读 2.5 s → 5 s。
 
 ## 只打开不许写盘（台账 B10，2026-11-14）
 
@@ -55,10 +70,11 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 - Impress 部分 UNO 写入（slide_write_notes、slide_format_text 等）不置 modified、不发修改事件 → 宿主不自动保存、关掉即丢。`execCommand` 末尾 `markSlideWriteModified` 对成功的 slide_* 写命令统一标脏（读类按 `SLIDE_READ_ACTION_RE` 排除）。
 - 文字颜色与主题色：pptx/docx 文字常带主题色，只写 CharColor 导出仍是 schemeClr。统一走 `setCharColor`（同时 CharColorTheme=-1）。Calc 单元格区域没有 CharColorTheme，CharComplexColor 断不开；`setCalcFontColor` 走 `.uno:Color` 派发（实测导出 rgb），失败退回属性写入。
 - `sheet_write_cells` 字符串类型判定 `sheetTypedInput`：>15 位数字串（身份证/银行卡）保文本；千分位、¥金额、百分比、ISO/年月日日期写数值，「常规」格式时配格式；3/4、TRUE、12:30、001 不猜。回执新增 `cellsAfterWrite`（首行、末行、公式格的地址=值）。
-- `slide_move_page`：.uno:MovePage* 是界面派发，两种静默失效——刚插页/刚打开时（让出事件循环重试最多约 1.5s 可恢复）；宿主把菜单栏、状态栏、工具栏三样同时藏掉后一律失效（任两样都正常），`slideMoveRetry` 先把状态栏显示再藏回一次即恢复，此后一直正常。真机矩阵 p07 由 0/4 → 4/4。
+- `slide_move_page`：.uno:MovePage* 是界面派发，两种静默失效——刚插页/刚打开时（让出事件循环重试最多约 1.5s 可恢复）；宿主把菜单栏、状态栏、工具栏三样同时藏掉后（set_chrome 此时整个 LayoutManager 不可见）一律失效。`slideMoveRetry` 进入重试时 `showHiddenLayout()` 打开 LayoutManager，整轮重试（最多约 1.5s）都开着，在 finally 里藏回；只在单次派发那一下打开不够（2026-12-08 新模板下 5/5 移页落空）。**地雷（dev-board#2023）**：旧做法「显示状态栏再藏回」借的是 set_chrome 显示任一项就 `setVisible(true)`、藏回单项却不 `setVisible(false)` 的副作用，LayoutManager 从此可见，原生「幻灯片」窗格和属性侧栏露在编辑器里；别再用局部 set_chrome 开关来「唤醒」派发。回归 `npm run test:lowa-ppt-move-hidden-chrome`（`PPT_MOVE_WORKER=dist` 旧 worker 负对照即红）。真机矩阵 p07 由 0/4 → 4/4。
 - `sheet_read_range`：日期/时间格式的数值回显示文本（`sheetDateText`，按格式键缓存），不再给序列号。`sheet_write_cells` 回执另有 `overwrote`（被替换的原非空值，最多 20 格），模型写错格能看出并写回。
 - Word 导出慢：`repairMoveRangeBookmarks` 每次导出逐条取 redline（本引擎每条 2–7ms），4107 条修订的定稿每次自动保存白耗 10s。改为按「模型 + redline 条数 + 纪元」缓存「无移动」结论：条数只增 0/1 且纪元（接受/拒绝/撤销/重做/重载时递增，见 `noteRedlinesMayHaveBeenRemoved`）未变则跳过。实测同稿保存 11.7s → 首次全扫后约 1s。已知取舍：新插入与既有同文删除配成移动只 +1 条时会漏补一次书签（Word 里显示为删除+插入），正文不丢。
 - 结构改动回执带新现状：slide_add_page/delete/move 返回 `slides`（页码+标题），add_page 另返回新页 `shapes`；sheet_edit_rows_cols 返回 `usedRange` 与 `headerRow`。
+- 插入类操作都要能一步撤销（dev-board#2146）：`XDrawPages.insertNewByIndex` 不记撤销（`pages.remove` 记），所以工具栏「新建幻灯片」（`slide_add_page` 带 layout、不带 title/body）改走原生 `.uno:InsertPage`（`insertPageNatively`），版式设置包在同一个 `enterUndoContext` 里；AI 调用（带 title/body 或不带 layout）仍走 API 插页、结果不变。Excel 新建工作表、Word 插入分页符原本就是一步撤销。真机回归 `tests/lowa-e2e/insert-undo.mjs`（`undo-redo-kinds.mjs` 同步改成「可撤销」）。
 - 冷启动只读预览扩到 PPT（pptx-preview，≤15MB，`PPTX_PREVIEW_MAX_BYTES`），表格仍无预览。
 - 性能实测（引擎内计时，带 CJK 字体，备胎预热后；`frontend/tests/lowa-e2e/open-format-timing.mjs` / `open-format-postload.mjs`，`OPEN_TIMING_FILES` 可传本机文件）：装载 xlsx 5000 行 1.1s、pptx 5MB 1.8s / 14MB 3.9s、docx 3.3MB 2.1s；导出 xlsx 0.26s、pptx 5MB 1.0s / 14MB 2.7s、docx 3.3MB（含 2.6MB PNG）11.5s（Word 导出偏慢，待查）。
 - 地雷：e2e 页面的 CJK 字体从页面同目录取，`dist/zetaoffice` 里没有 cjk* 时中文全走回退，xlsx 装载虚高到 16s；计时必须在页面内做，导出字节经 CDP 回传 node 要多花数秒。图片是 pptx 装载/导出的主要成本（同稿去图后导出 0.2s）；JPEG 原样写回、不重编码。
@@ -384,7 +400,9 @@ Writer 切换修订显示会发出大量 `Modify` 通知，不能一律算真实
 - **分级超时三处同表**（改一处同步另两处）：`libreofficeExecutorClient.js` / `zetaOfficeRelay.js` 的 `ACTION_BUDGET_MS`（load/export 180s；find_replace / apply_house_style / apply_style_profile / resolve_all_revisions / resolve_revisions / insert_table 120s）与后端 `EditorBridgeService.ACTION_TIMEOUT_SECONDS`（默认 30s）。
 - **原生列表编号读取**（dev-board#1176）：`get_document_text` 的每段、`get_paragraph`、`get_review_context` 共用 `paragraphNumberingOf`，新增 `numbering={available,label,listId,level,hasLabel}`。分别读 UNO `ListLabelString` / `ListId` / `NumberingLevel` / `NumberingIsNumber`，不遍历 `NumberingRules`。四项成功且类型有效才 `available:true`；失败是 `available:false` + 其余全 `null`，不能当作无列表。`level` 为 0 基；`hasLabel` 只表示有标签，不表示数字型。r5 实测：普通段 `label/listId` 均空、`level:0,hasLabel:false`；数字列表 `label:"1."` 且 `listId` 非空；bullet 的 `label` **为空**但 `listId` 非空且 `hasLabel:true`。显示标签始终与 `text` 分开，不拼进正文，不改变段号、UTF-16 偏移或编辑锚点；列表 ID 只用于当前快照内分组，不是跨重载稳定 ID。单测 `node --test tests/lowa-unit/paragraph-numbering.test.mjs`；真引擎 `node tests/lowa-e2e/paragraph-numbering.mjs`（可用 `LOWA_ENGINE_DIR` / `LOWA_FONT_DIR` 指向外置资产），仅用合成文档核验三个接口、正文双序号、bullet、光标/撤销/dirty 状态与 DOCX 重开。
 - **段落索引缓存** `paraIndex`（`buildParaIndex` 一次枚举存每段 XTextRange）：`get_document_text` / `get_paragraph` / `modify_paragraph` / `select_paragraph` / `eachParagraph` 全走它，150 页二次读从 2s 降到毫秒级。失效：modified 监听器（主闸）、`verifySnapshot()`、undo/redo、索引绑定 `xModel` 引用（换文档自然重建）。`withParaIndex(fn)` 里 **fn 只许读**——段落对象失效抛异常时会重建再调一次；写原语先 `paraAt(idx)` 拿段落再在外面改。
+- **地雷（dev-board#2126）**：稿子里有整段（连段落标记）修订删除时，AI 最终文本守卫（`runAgentCommandInMarginView`）切隐藏修订再切回、故意不 `refresh()`，之后那一段的段落对象读出来是空串，**重新枚举拿到的也是同一个坏对象**（不只是暂存索引的问题）。守卫在这种稿子上记 `inlineReflowOwed`，下一次在内联视图 `buildParaIndex` 前重排一次（不动视口）；没人读内联就不排。别把重排挪回守卫里——那是 35/180ms 节拍的常态路径。回归 `npm run test:lowa-agent-read-inline`、`npm run test:lowa-word-review`（两者都在 CI 真引擎任务里）。
 - **大文档基线组** `npm run test:lowa-big`（`tests/lowa-e2e/big-doc.mjs`，夹具 `fixtures/gen-big-doc.py` 生成到 `$TMPDIR`）：150 页 / 30 表 / 20 图，六项硬阈三次中位数；改 worker 的全文路径后必跑，数字表在 `tests/lowa-e2e/README.md`。
+- **排版广播不等于编辑（dev-board#2131）**：Writer 在空闲排版（跳转后排远处页面、窗口改尺寸）时也广播 `modified`，正文没变、`isModified()` 仍是 false。原监听器只在「没有命令在途」时按正文比对保留索引，读命令在途（`get_review_layout` 等）或还没建索引时一律作废 → `reviewRevision` 无故前进 → 修订面板接受/拒绝、行内补全报「文档已变化」，CI 的 word-review 也因此随机红（6 vs 4）。现在：在途全是 `READ_ONLY_ACTIONS` 白名单里的读命令（或没有命令）时，未修改即保留，已修改再比对正文；写命令/名单外命令在途照旧立即作废；导出与视图切换先返回。`INFLIGHT[reqId]` 存命令名。加白名单前确认该命令不写模型。回归：`word-review.mjs` 改窗口尺寸的排版广播断言（主干 worker 上 8≠6）。注意 open-not-dirty / big-doc / edit-after-save / sheet-image / run.mjs 按 `if (modifiedNow) post('modified');` 这一行打桩计数，改这行要同步改它们。
 - **写入慢的真根因是 JS 实现的 XModifyListener**（2026-08-22 探针实证）：只要装着它，引擎每条文档写入（一条 `setPropertyValue` / `setString`）都回调进 JS 一次，一次约 35ms，与回调体做什么无关（空函数体同样 35ms）；摘掉后同一条写入 0.1ms，读操作（getString/getPropertyValue）本来就只要 0.06ms。与 RecordChanges 开关、`lockControllers`、undo 都无关。所以 **批量写命令必须包在 `lockModel()/unlockModel()` 里**——它除了锁控制器还会 `suspendModifyListener()`（摘下监听器，结束装回并补发一次 `modified`）。**两者都是深度计数**：`batchBreak` 取消返回前已解过一次锁，调用方的 `finally { unlockModel() }` 再解一次不会让 `removeActionLock/unlockControllers` 下溢（下溢会让 `hasControllersLocked()` 余生恒 true，PR#554 复核抓到）。`cancel` 只对 `INFLIGHT` 里的 reqId 置位，已结束的返回 `stale:true` 不留 `CANCELLED` 痕迹；lowa-e2e 组 28 断言取消后锁平衡、文档可编辑、`modified` 仍触发；`resolve_all_revisions` 只摘监听器不锁控制器（派发走视图）。`applyHouseChar/applyHousePara` 同时改成 `setPropertyValues` 批写，对象不支持或被拒时自动退回逐个写。
 - **find_replace 全部替换走原生 `XReplaceable.replaceAll`**（`nativeTrackedReplaceAll`）：150 命中 0.16s（逐命中 15-20s），RecordChanges 开着时同样每命中一条删除+一条插入修订。为保住 PR#188 的字符级颗粒度，先掐掉 findText/replaceText 的公共前后缀，用正则 `(?<=前缀)中段(?=后缀)` 只替差异中段（替换串里 `\ & $` 要转义，`replaceEscape`）。**引擎不接受零宽匹配**：纯插入型（验收后→验收合格后）回退逐命中路径，进度/取消只在该路径出现。
 
@@ -464,6 +482,7 @@ Writer 切换修订显示会发出大量 `Modify` 通知，不能一律算真实
 - **宿主弹窗挡不住键盘，焦点会 Tab 进编辑器 webview（dev-board#883，S1）**：自绘弹窗（.awd-mask / .awd-dialog-mask …）只有 fixed 遮罩没有焦点圈，按钮多是 <view>（不可聚焦），Tab 沿宿主文档顺序落到 <webview>/<iframe>，字带修订写进背景文档并被自动保存。公共层修在 `utils/modalFocusGuard.js`（App.vue onLaunch 装一次）：只认几何——可见框体被一个 position:fixed 的层五点全盖住，就把 Tab 圈在那一层、把闯进框体的焦点拉回、弹窗在打字中弹出时把焦点拉出框体并在关闭后还回。监听挂 document 捕获段，AwdDialog（window 捕获段自带焦点圈）先处理即让路。客体侧 `zetaOfficeImeOverlay` 在窗口拿回焦点且页内无焦点时把键盘交给覆盖层（否则还回框体后打字无处可去）。**别改成隐藏 webview**（#539/#503）。回归 `npm run test:lowa-modal-keyboard`（真引擎 iframe 壳，Electron webview 未覆盖）+ `tests/lowa-unit/modalFocusGuardWiring.test.mjs`。
 - **新建文档（后端 0 字节）也要下发署名（dev-board#881）**：worker 的 humanAuthor 只由 load_document 设置，`loadDocument()` 的空字节分支原来一条命令都不发，新建文档里用户的修订全署「未知作者」、面板「我 0」。现在该分支补一条不带 bytes 的 `load_document {authorName}`。回归 `tests/project-home/libre-redline-author.test.mjs` + redline-author.mjs 组 5。
 - **原生「直接导出 PDF / 导出为 PDF…」与工具栏 PDF 图标在 WASM 里静默失败（dev-board#886）**：派发不弹文件选择器也不出文件（探针：ExportDirectToPDF State=FAILURE、ExportToPDF Result=false）。worker 派发拦截器（installReviewCommentInterceptor）把两条命令转成 `export-pdf-request` → editor-main 转发 → `LibreOfficeEditor.exportPdf()` 调 `export_pdf`（writer/calc/impress_pdf_Export，private:stream，复原 modified）→ blob + a[download] 下载 + 提示。`export_pdf` 已入 EDITOR_ACTIONS 与三处超时表（180s）。回归 `npm run test:lowa-pdf-export`。
+- **文件树「转 PDF」内置引擎兜底按最终稿排版（dev-board#1967）**：`resumePdfExport` 调 `exportPdf({ finalView: true })` → `export_pdf({ finalView })`；Word 里有未处理修订且不在最终稿视图时，`applyRevisionView('final')` + `refresh()` → 导出 → `applyRevisionView(原视图)` + `refresh()`（同 `withInlineMarkupForExport` 的反向），全程 `exportInFlight`（refresh 会广播 modified）。**地雷**：经最终稿视图重排后所有缓存段落区间（含 park 起来的内联视图索引）都会读成空串、再读会把引擎搞坏（下一次 docx 导出抛 emscripten「unaligned accesses」），所以还原后必须 `invalidateParaIndex()` + `retireParkedParaIndexes()`。回报 `revisionsHidden`，成功提示带 `fileTree.pdfFinalViewNote`。工具栏/菜单的导出 PDF 仍按用户当前视图。Calc/Impress 不碰任何修订属性。回归 `npm run test:lowa-pdf-final-view`（夹具：整段修订删除，显示修订 4 页 vs 最终稿 1 页）。
 
 - **Writer 缓存光标的屏幕坐标，只在「读正文」时按当时的视图几何重算（dev-board#725，2026-09-20 真机 r5 实测）**：`ctrl.getViewData()` 的 caretX / `get_cursor_rect().nativeCaret` 都读这份缓存。光切视图**不会**重算（`set_revision_view final` 前后 caretX 纹丝不动），`xModel.refresh()` 也**不会**；真正触发重算的是段落枚举 / `getString()` 这类正文读取，用的是**那一刻**的视图几何。后果：任何「切视图 → 读正文 → 切回来」的包装，命令返回之后光标就停在另一种几何里——带删除修订的段落上实测左移 2142 twip，而 IME 输入框、系统候选窗、预览条全按这个坐标摆。所以这类包装**必须在还原视图之后补一次正文读**（`paragraphTextOf(ctrl.getViewCursor())` 就够，一段而已）。别指望 `refresh()` 顺带把它带回来——实测不带。
 - **改 `runAgentCommandInMarginView` 的跳过条件，必须同步改 `completionGuard()`（同上，改造时自己踩的）**：守卫负责把视图切到最终文本语义，`completionGuard()` 负责「不是最终文本语义就拒绝」。给守卫加了「没有修订就整段跳过」之后，无修订文档的 `mode` 一直是 `'all'`，`completionGuard()` 照旧拒绝，于是**起草场景下补全与即时审校全部回 `inline-revisions`**。两者是一对，判据必须一致。
@@ -793,3 +812,13 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 ## 新文档窗口的原生黑边（dev-board#1688）
 
 空白预热后装载真实文档会创建替换Qt窗口；Fullscreen和UNO窗口几何正确仍可能保留顶部26px、左4px的旧装饰空隙。真实LOWA隔离浏览器已复现，同尺寸resize可清除，viewData和光标几何不变；改宿主底色或反复Fullscreen开关不能作为修复。`set_chrome`实际变更后发一次`ui_layout`，Boot仅在ready且画布非零时同步当前几何；只读可见性查询不发，不恢复周期resize心跳。回归boot-resize与nativeMenuPrune，实测范围见docs/dev-notes/verification/2026-11-04-editor-black-edge.md。
+
+## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
+
+- 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。
+- 引擎：`office_thread.js` 的 `setFormatPainter` 派发引擎自己的 `.uno:FormatPaintbrush`（常驻带 `PersistentCopy`，开关语义：已开先关再开）；状态没有属性可读，`formatPainterOn()` 用一次性 status listener 取 `State`。`get_ui_state.formatPainter` 随常规刷新回报，单次刷完按钮自己熄灭。
+- Esc：开着时 `ui_command escape` 只关格式刷（不投递原生 Esc、不取消选区）；焦点还在宿主工具栏时由 `onDocKeydown` 关。
+- 光标：引擎不给画布设光标（真机读回 `auto`）。`editor-main.js` 按回包里的 `formatPainter` 切 `html.lo-format-painter`，`editor.html` 用 `!important` 换成刷子 SVG（压过选区拖拽写的内联 cursor）；开着时 `zetaOfficeSelectionDrag` 让出按下事件。
+- **已知缺口（跨格式联查）**：Impress 上引擎能上膛（State=true）但刷不上（选中形状点目标、文字编辑态拖选目标都无效，2026-12-09 真引擎探针），所以 PPT 不显示按钮、`ui_command` 报不支持；PDF 无格式概念，不适用。跟进见 dev-board#2168。
+- 回归：`npm run test:lowa-format-painter`（真引擎、真鼠标，结果读导出的 docx `w:rPr/w:jc` 与 xlsx `styles.xml`）；`tests/lowa-unit/nativeKeyDocs.test.mjs` 的 Esc 用例。
+

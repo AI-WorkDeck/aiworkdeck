@@ -618,7 +618,7 @@ try {
         ['open-folder', '文件夹'],
         ['open-file', '打开文件'],
         ['pull-case', '从团队案件库取一份案卷'],
-        ['connect-team', '连接团队服务器'],
+        ['connect-team', '加入或创建团队'],
         ['access-code', '凭访问码进入案卷'],
       ]
       if (items.length !== want.length) throw new Error('Start 应当恰好六项，实际: ' + JSON.stringify(items))

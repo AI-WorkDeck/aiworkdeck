@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// dev-board#2055 S2a (spec readiness/specs/S2-cold-start.md): shell-first cold start. A desktop that has shown the
+// workbench before goes there at once; the backend wait (same probe, same deadline) moves into one shared promise;
+// a backend that never comes up still ends on the launch failure page.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { waitBackend, startBackendWait, backendWait, resetBackendWait } from '../../src/pages/launch/shellBoot.js'
+
+const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms } } }
+
+test('the wait resolves with the first answer and tells the page once that it is still booting', async () => {
+  const c = clock(); let calls = 0; let told = 0
+  const status = await waitBackend({ ...c, probe: async () => { if (++calls < 4) throw new Error('refused'); return { unlocked: true } }, onWaiting: () => told++ })
+  assert.deepEqual(status, { unlocked: true })
+  assert.equal(calls, 4)
+  assert.equal(told, 1)
+})
+
+test('a backend that never answers ends in null at the same 90 s deadline', async () => {
+  const c = clock()
+  const status = await waitBackend({ ...c, probe: async () => { throw new Error('refused') } })
+  assert.equal(status, null)
+  assert.ok(c.now() >= 90000 && c.now() < 90000 + 1500)
+})
+
+test('one shared wait: the workbench sees the wait the launch page started, and nothing once it settled', async () => {
+  resetBackendWait()
+  assert.equal(backendWait(), null, 'not launched shell-first: the workbench does not wait')
+  let release
+  const gate = new Promise((r) => { release = r })
+  const w = startBackendWait({ probe: () => gate, sleep: async () => {} })
+  assert.equal(startBackendWait({ probe: async () => 'second', sleep: async () => {} }), w, 'idempotent while running')
+  assert.equal(backendWait(), w)
+  release({ ok: 1 })
+  assert.deepEqual(await w, { ok: 1 })
+  await Promise.resolve()
+  assert.equal(backendWait(), null)
+})
+
+const launch = readFileSync(new URL('../../src/pages/launch/launch.vue', import.meta.url), 'utf8')
+const boot = launch.slice(launch.indexOf('async boot() {'), launch.indexOf('backendWaitOptions(onWaiting) {'))
+
+test('launch: shell first only on the first boot of a machine that has shown the workbench, after the host check', () => {
+  const shellFirst = boot.indexOf('if (firstBoot && hasRailPluginCache(uniStorage)) {')
+  assert.ok(shellFirst > 0)
+  assert.ok(shellFirst > boot.indexOf("hostKind === 'bridge-missing'"), 'browser and bridge-missing routing come first')
+  assert.ok(shellFirst < boot.indexOf('await this.waitLicenseStatus()'), 'classic wait (first install, Retry) unchanged after it')
+  assert.match(boot.slice(shellFirst, shellFirst + 300), /startBackendWait\(this\.backendWaitOptions\(\)\)[\s\S]*reLaunch\(\{ url: '\/pages\/project-overview\/project-overview' \}\)/)
+})
+
+test('launch: ?failed=1 shows the failure page without polling, and Retry takes the classic path', () => {
+  const onLoad = launch.slice(launch.indexOf('onLoad(query) {'), launch.indexOf('beforeUnmount() {'))
+  assert.match(onLoad, /query\.failed === '1'[\s\S]*this\.bootCount = 1[\s\S]*this\.failed = true[\s\S]*return/)
+})
+
+const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+
+test('workbench: a failed shell-first wait goes to the launch failure page; success runs the identity check', () => {
+  const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
+  assert.match(m, /const wait = backendWait\(\)/)
+  assert.match(m, /if \(!status\) \{ this\.leaveWorkbench\('\/pages\/launch\/launch\?failed=1'\)/)
+  assert.match(m, /getLocalIdentityStatus\(\)[\s\S]*needsSelection[\s\S]*\/pages\/identity\/identity/)
+  assert.match(page, /onLoad\(query\) \{\n\s*this\.initializeChatViewMode\?\.\(query \|\| \{\}\)\n\s*this\.startShellFirst\?\.\(\)/)
+})
+
+test('the blank LOWA spare waits for the backend during a shell-first launch, then schedules as usual', async () => {
+  const source = readFileSync(new URL('../../src/pages/project-overview/librePool.js', import.meta.url), 'utf8')
+  const body = source.replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export const librePoolMethods = \{/, 'return {')
+  let release
+  let wait = new Promise((r) => { release = r })
+  const timers = []
+  const methods = new Function('host', 'isDesktopHost', 'setTimeout', 'clearTimeout', 'backendWait', body)(
+    { systemMemory: { totalBytes: 32 * 1024 ** 3 } }, () => true, (fn) => { timers.push(fn); return timers.length }, () => {}, () => wait)
+  const vm = { libreSpares: [], libreLruKeys: [], leftFiles: [], rightFiles: [], activeFileIdLeft: null, activeFileIdRight: null, splitMode: false, _libreRefs: {}, useLibreEditor: () => true }
+  for (const [name, fn] of Object.entries(methods)) vm[name] = fn.bind(vm)
+  vm.scheduleLibreSpare(); vm.scheduleLibreSpare()
+  assert.equal(timers.length, 0, 'no spare timer while the backend starts')
+  wait = null
+  release({ ok: 1 })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(timers.length, 1, 'one spare scheduled once the backend is up (no duplicates from repeated calls)')
+})
+
+function libreHarness(getWait) {
+  const source = readFileSync(new URL('../../src/pages/project-overview/librePool.js', import.meta.url), 'utf8')
+  const body = source.replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace(/export const librePoolMethods = \{/, 'return {')
+  const timers = []
+  const methods = new Function('host', 'isDesktopHost', 'setTimeout', 'clearTimeout', 'backendWait', body)(
+    { systemMemory: { totalBytes: 32 * 1024 ** 3 } }, () => true, (fn) => { timers.push(fn); return timers.length }, () => {}, getWait)
+  const vm = { libreSpares: [], libreLruKeys: [], leftFiles: [], rightFiles: [], activeFileIdLeft: null, activeFileIdRight: null, splitMode: false, _libreRefs: {}, useLibreEditor: () => true }
+  for (const [name, fn] of Object.entries(methods)) vm[name] = fn.bind(vm)
+  return { vm, timers }
+}
+
+test('Word, PPT or Excel opened during the boot wait opens cold (no spare to wait for), and settling adds no duplicate spare', async () => {
+  let reject
+  let wait = new Promise((_, r) => { reject = r })
+  const { vm, timers } = libreHarness(() => wait)
+  vm.scheduleLibreSpare()
+  for (const name of ['合同.docx', '演示.pptx', '台账.xlsx']) {
+    const file = { id: name, name, fileSize: 128 }
+    vm.maybeAdoptLibreSpare(file)
+    assert.equal(vm.libreSpares.length, 0, `${name}: nothing to adopt, the editor component boots its own engine`)
+  }
+  // The boot wait settles even by rejection; the reschedule runs through the normal guards.
+  wait = null
+  reject(new Error('boot failed'))
+  await new Promise((r) => setImmediate(r))
+  assert.equal(timers.length, 1)
+  timers.pop()() // idle check → initLibreSpare
+  assert.equal(vm.libreSpares.length, 1)
+  vm.scheduleLibreSpare(); for (const fn of timers.splice(0)) fn()
+  assert.equal(vm.libreSpares.filter((sp) => !sp.file).length, 1, 'an idle spare already exists: no second one')
+})
+
+test('a restored plugin tab shows a skeleton while the backend starts, the retry prompt only after (both panes)', () => {
+  const branches = page.split('class="pane-content plugin-workspace-pending"').slice(1)
+  assert.equal(branches.length, 2)
+  for (const b of branches) {
+    const block = b.slice(0, b.indexOf('</template>'))
+    assert.match(block, /^ :class="\{ 'is-starting': backendStarting \}">/)
+    assert.ok(block.indexOf('v-if="backendStarting" class="plugin-workspace-skeleton"') < block.indexOf("panels.pgWorkspaceRetry"))
+    assert.match(block, /<template v-else>[\s\S]*pgWorkspacePending[\s\S]*pgWorkspaceRetry/)
+  }
+  const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
+  assert.match(m, /this\.backendStarting = true\n[\s\S]*?wait\.then\(async \(status\) => \{\n\s*this\.backendStarting = false/)
+})
+
+test('a shell-first launch still waiting after 15 s shows a calm notice with details; the deadline is unchanged', () => {
+  assert.match(page, /const SHELL_SLOW_START_MS = 15000/)
+  const m = page.slice(page.indexOf('startShellFirst() {'), page.indexOf('replayPendingRailTap() {'))
+  assert.match(m, /setTimeout\(\(\) => \{ if \(this\.backendStarting\) this\.shellSlowStart = true \}, SHELL_SLOW_START_MS\)/)
+  assert.match(m, /this\.backendStarting = false\n\s*clearTimeout\(this\._shellSlowTimer\)\n\s*this\.shellSlowStart = false/)
+  const notice = page.slice(page.indexOf('v-if="shellSlowStart"'), page.indexOf('<!-- 主体布局 -->'))
+  assert.match(notice, /role="status" aria-live="polite"/)
+  assert.match(notice, /workbench\.shellStart\.slow[\s\S]*aria-expanded[\s\S]*workbench\.shellStart\.detailsBody/)
+  assert.match(launch, /deadlineMs: emulated \? 90000 \* 8 : 90000/, 'hard timeout and failure page unchanged')
+})

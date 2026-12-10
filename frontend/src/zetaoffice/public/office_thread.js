@@ -100,7 +100,9 @@ function anchorBookmark(range) {
   // XText。正文 XText 只接受属于自己的区间，range 在表格单元格（或页眉/脚注等别的
   // story）里时 body.insertTextContent(range,…) 抛 RuntimeException，find_text_locations
   // 的 anchorId 就成了 null，AI 的 set_selection / replace_at_position 在表格里够不着。
-  range.getText().insertTextContent(range, bm, true); // bAbsorb: bookmark spans the range
+  const owner = range.getText();
+  try { owner.insertTextContent(range, bm, true); } // bAbsorb: bookmark spans the range
+  finally { releaseUno(owner); }
   // 必须回读引擎真正给的名字，不能把「申请的名字」当成「拿到的名字」（dev-board#788）：
   // 文档里已存在同名书签时 LO 不报错，而是**静默改名**（zh-CN 引擎实测改成
   // 「__ai_anchor_1 副本 1」），此时 anchorRange('__ai_anchor_1') 解析到的是那个**旧**
@@ -109,6 +111,7 @@ function anchorBookmark(range) {
   // 是 worker 级计数器、每开一个 webview 都从 0 重来。下面 dropAiAnchors() 在换文档时
   // 清掉陈旧锚点是主闸，这里的回读是第二道闸。
   const real = String(bm.getName() || name);
+  releaseUno(bm); // only this handle: the bookmark stays in the document
   anchorTexts.set(real, range.getString());
   return real;
 }
@@ -129,6 +132,44 @@ function dropAiAnchors() {
     }
   }
   return n;
+}
+// 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
+// （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
+// 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
+function withoutAiAnchors(fn) {
+  if (!isWriterDoc()) return fn();
+  const bms = xModel.getBookmarks();
+  const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
+  if (!names.length) return fn();
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked();
+  let recording = false;
+  try { recording = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
+  if (ownsUndoLock) undo.lock();
+  const lifted = [];
+  try {
+    if (recording) xModel.setPropertyValue('RecordChanges', false);
+    const body = xModel.getText();
+    for (const name of names) {
+      const bm = bms.getByName(name), anchor = bm.getAnchor(), owner = anchor.getText();
+      lifted.push({ name: String(name), owner: owner, cursor: owner.createTextCursorByRange(anchor) });
+      body.removeTextContent(bm);
+      releaseUno(bm, anchor);
+    }
+    return fn();
+  } finally {
+    for (const it of lifted) {
+      try {
+        const bm = xModel.createInstance('com.sun.star.text.Bookmark');
+        bm.setName(it.name);
+        it.owner.insertTextContent(it.cursor, bm, true);
+        if (String(bm.getName()) !== it.name) anchorTexts.delete(it.name);
+        releaseUno(bm);
+      } catch (e) { anchorTexts.delete(it.name); }
+      releaseUno(it.cursor, it.owner);
+    }
+    try { if (recording) xModel.setPropertyValue('RecordChanges', true); } catch (e) {}
+    if (ownsUndoLock) undo.unlock();
+  }
 }
 function anchorRange(name) {
   const bms = xModel.getBookmarks();
@@ -285,27 +326,34 @@ function parseVarFieldName(name) {
 function contextAround(range, radius) {
   const n = Math.max(1, Math.min(Number(radius) || 50, 200));
   const out = { before: '', after: '' };
+  let t = null, s0 = null, e0 = null, b = null, a = null;
   try {
-    const t = range.getText();
-    const b = t.createTextCursorByRange(range.getStart());
+    t = range.getText();
+    s0 = range.getStart();
+    b = t.createTextCursorByRange(s0);
     b.goLeft(n, true);
     out.before = b.getString();
-    const a = t.createTextCursorByRange(range.getEnd());
+    e0 = range.getEnd();
+    a = t.createTextCursorByRange(e0);
     a.goRight(n, true);
     out.after = a.getString();
   } catch (e) { out.ctxErr = errStr(e); }
+  finally { releaseUno(b, a, s0, e0, t); } // a live cursor is a mark the engine updates on every later edit (dev-board#2166)
   return out;
 }
 // The paragraph text enclosing a range (start point), for match disambiguation
 // and post-edit verification. XParagraphCursor via createTextCursorByRange.
 function paragraphTextOf(range) {
+  let t = null, s0 = null, cur = null;
   try {
-    const t = range.getText();
-    const cur = t.createTextCursorByRange(range.getStart());
+    t = range.getText();
+    s0 = range.getStart();
+    cur = t.createTextCursorByRange(s0);
     cur.gotoStartOfParagraph(false);
     cur.gotoEndOfParagraph(true);
     return cur.getString();
   } catch (e) { return null; }
+  finally { releaseUno(cur, s0, t); }
 }
 // Keep the rendered list label separate from text: all text offsets remain UTF-16
 // offsets into the unprefixed paragraph. NumberingIsNumber means a label is shown,
@@ -375,6 +423,14 @@ function releaseRetiredParaRanges() {
 // 有没有删到段落标记的删除型修订（最终稿视图会因此合并段落）。按模型位置比较，与当前显示视图无关；
 // 按（模型, 正文版本）缓存。读不准时按「有」处理——宁可多重建一次索引，也不复用可能失效的段落对象。
 let spanningDeletionCache = { model: null, revision: -1, value: false };
+// dev-board#2166：逐条修订扫描时拿到的 UNO 对象（修订、RedlineStart/End 区间、文本光标）要当场释放。
+// 只等 JS 垃圾回收的话，worker 的 JS 堆很小、很少回收，这些对象在引擎里一直挂着（区间=书签，光标=
+// 注册在文档上的游标）；最终稿视图下每次编辑引擎都要逐个照顾它们。每次导出（自动保存）扫一遍就多挂
+// 上千个，实测每多 4 次自动保存，一次退格就慢约 80 ms，一个会话下来单键超过 1 s。
+function releaseUno() {
+  if (!zetajs || typeof zetajs.release !== 'function') return;
+  for (let i = 0; i < arguments.length; i++) { const o = arguments[i]; if (o) { try { zetajs.release(o); } catch (e) { /* already gone */ } } }
+}
 function hasParagraphSpanningDeletion() {
   if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision) return spanningDeletionCache.value;
   let value = false;
@@ -382,19 +438,24 @@ function hasParagraphSpanningDeletion() {
     const body = xModel.getText();
     const spans = function (from, to) {
       const c = body.createTextCursorByRange(from);
-      c.gotoEndOfParagraph(false);
-      return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
+      try {
+        c.gotoEndOfParagraph(false);
+        return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
+      } finally { releaseUno(c); }
     };
     const en = xModel.getRedlines().createEnumeration();
     while (!value && en.hasMoreElements()) {
       const r = en.nextElement();
-      let type = '';
-      try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
-      if (type !== 'Delete') continue;
-      const rs = r.getPropertyValue('RedlineStart'), re = r.getPropertyValue('RedlineEnd');
-      if (!rs || !re) continue;
-      try { value = spans(rs, re) || spans(re, rs); }
-      catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+      let rs = null, re = null;
+      try {
+        let type = '';
+        try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
+        if (type !== 'Delete') continue;
+        rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
+        if (!rs || !re) continue;
+        try { value = spans(rs, re) || spans(re, rs); }
+        catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+      } finally { releaseUno(r, rs, re); }
     }
   } catch (e) { value = true; }
   spanningDeletionCache = { model: xModel, revision: reviewRevision, value: value };
@@ -404,6 +465,7 @@ function hasParagraphSpanningDeletion() {
 // 跟着内容走，索引照样可用。只前进正文版本号（补全令牌、宿主的版本围栏照常失效），不重建索引：
 // 重建 1800 段要半秒，期间 office 线程被占住，律师打的字排在后面上屏。
 let textOnlyEditDepth = 0;
+let textOnlyEdits = 0; // counts text-only inserts, so a suspended listener's one deferred invalidation keeps their meaning
 // ---- 宿主整篇读的「最终文本」不切视图（台账 B11）-------------------------------
 // 即时审校/写作辅助要读「改后的样子」。原做法是读前把修订显示切到「隐藏删除」、读完切回：
 // 改过稿子之后这一切换要整篇重排（150 页实测 ~600 ms），期间 office 线程占住，律师打的字排在后面。
@@ -435,9 +497,9 @@ function bodyFinalTextCuts() {
   const cuts = new Map();
   let fallback = null;
   const add = (key, from, to) => { if (!cuts.has(key)) cuts.set(key, []); cuts.get(key).push([from, to]); };
+  const cache = {};
   try {
     const en = xModel.getRedlines().createEnumeration();
-    const cache = {};
     while (!fallback && en.hasMoreElements()) {
       const r = en.nextElement();
       let type = '';
@@ -458,6 +520,7 @@ function bodyFinalTextCuts() {
       add(lo.paraKey, lo.start, hi.start);
     }
   } catch (e) { fallback = 'error: ' + errStr(e); }
+  finally { releaseLocatorCache(cache); }
   if (fallback) log('bulk final text: falls back to the view switch for this document (' + fallback + ')');
   finalTextCuts = { model: xModel, revision: rev, cuts: cuts, fallback: fallback };
   return finalTextCuts;
@@ -492,7 +555,9 @@ function invalidateParaIndex() {
   // 最终稿/页边视图里，删到段落标记的修订会让引擎把段落合并显示；在那种视图里枚举出的段落对象，
   // 视图来回切过之后再读会变成空串、按段号写会失败（0.85.3）。所以：内联视图（all）的索引照存；
   // 其他视图的索引只有在稿子里没有跨段删除（不会合并）时才存，否则用完即弃、下次重建。
-  const mergedView = paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
+  // 只有只读失效（视图切换/导出）才用得上：编辑引起的失效走下面的 else 分支，不停放索引。hasParagraphSpanningDeletion
+  // 要逐条走修订，最终稿视图每次编辑会广播上千次 modified，每次都算一遍就是修订数 × 广播数（dev-board#2166）。
+  const mergedView = viewOnly && paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
   if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision && !mergedView) {
     const key = paraIndex.viewKey;
     retireRanges(parkedParaIndexes.has(key) ? parkedParaIndexes.get(key).ranges : null);
@@ -505,9 +570,22 @@ function invalidateParaIndex() {
   // 此窗口不可能插入人工编辑，补全令牌保留，接受时仍完整核对模型/位置/原文。
   if (!viewOnly) { completionSnapshot = null; reviewRevision++; retireParkedParaIndexes(); }
 }
+// AI 的最终文本守卫切隐藏修订再切回时故意不 refresh（常态路径，见 runAgentCommandInMarginView）。
+// 但稿子里有整段被删（删到段落标记）时，切回内联后那一段的段落对象读出来是空串，重新枚举拿到的
+// 也是同一个坏对象，要整份重排一次才好（AI 读一趟之后 [一段,删除段,末段] 变成 [一段,'',末段]；
+// dev-board#2126）。所以守卫只记一笔，等下一次真要在内联视图里建索引时再排一次——没人读内联就不排。
+let inlineReflowOwed = null; // the model whose inline paragraph objects need one refresh before enumeration
 function buildParaIndex() {
   retireRanges(paraIndex.ranges); // a different model's index is replaced without invalidateParaIndex
   paraIndex.ranges = null;
+  if (inlineReflowOwed) {
+    const owed = inlineReflowOwed === xModel;
+    inlineReflowOwed = null;
+    if (owed && revisionViewState().mode === 'all') {
+      withViewOnlyChange(function () { try { xModel.refresh(); } catch (e) {} });
+      retireParkedParaIndexes();
+    }
+  }
   const key = paraViewKey();
   const parked = parkedParaIndexes.get(key);
   if (parked) {
@@ -736,7 +814,8 @@ function rangeStartsEqual(a, b, body) {
 // 表格单元格、页眉页脚里的区间跨 story，body.compareRegionStarts 会抛
 // IllegalArgumentException——那种情况回 null，宿主据此不做关联（宁可不挂，不猜）。
 function paraKeyOf(body, start, cache) {
-  return withParaIndex(function (ix) {
+  const temps = []; // without a cache, boundary ranges are this call's own (dev-board#2166)
+  try { return withParaIndex(function (ix) {
     if (!ix.total) return -1;
     // Bind the per-list cache to this index, including withParaIndex's retry
     // after a stale range. Native boundary proxies are expensive to recreate.
@@ -747,7 +826,7 @@ function paraKeyOf(body, start, cache) {
       cache.lastParagraph = null;
     }
     function boundary(index, edge) {
-      if (!cache) return edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd();
+      if (!cache) { const b = edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd(); temps.push(b); return b; }
       let saved = cache.boundaries.get(index);
       if (!saved) { saved = {}; cache.boundaries.set(index, saved); }
       if (!saved[edge]) saved[edge] = edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd();
@@ -773,7 +852,7 @@ function paraKeyOf(body, start, cache) {
     const key = body.compareRegionEnds(paragraphEnd, start) <= 0 ? lo : -1;
     if (cache && key >= 0) cache.lastParagraph = { key: key, start: boundary(lo, 'start'), end: paragraphEnd };
     return key;
-  });
+  }); } finally { releaseUno.apply(null, temps); }
 }
 // A private text cursor, never the live selection. Call only after paraKeyOf
 // has confirmed that the start belongs to the body; foreign stories keep their
@@ -784,21 +863,39 @@ function reviewBodyCursorAt(cache, start) {
   return cache.cursor;
 }
 function rangeLocator(start, end, cache, spanLength) {
+  const temps = []; // without a cache, the body, text and cursors are this call's own (dev-board#2166)
   try {
     const body = cache ? (cache.body || (cache.body = xModel.getText())) : xModel.getText();
+    if (!cache) temps.push(body);
     const paraKey = cache && cache.currentStart === start ? cache.currentParaKey : paraKeyOf(body, start, cache);
     if (!(paraKey >= 0)) return null;
     const txt = cache ? body : start.getText();
     const head = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start);
+    if (!cache) temps.push(txt, head);
     head.gotoStartOfParagraph(true);
     const off = String(head.getString() || '').length;
     let len = 0;
     // 正文流里的宽度。页边显示模式下删除型在流里是零宽（文本被移进 redline
     // 对象），start === end 是正常结果，不是取失败。
     if (spanLength != null) len = spanLength;
-    else try { const span = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start); span.gotoRange(end, true); len = String(span.getString() || '').length; } catch (e) {}
+    else try { const span = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start); if (!cache) temps.push(span); span.gotoRange(end, true); len = String(span.getString() || '').length; } catch (e) {}
     return { paraKey: paraKey, start: off, end: off + len };
   } catch (e) { return null; }
+  finally { releaseUno.apply(null, temps); }
+}
+// dev-board#2166：定位缓存里的段落边界区间和复用光标都是引擎侧对象，列表读完就释放（见 releaseUno）。
+// 审阅面板每次停手都要读一遍，不放的话每读一次就多挂几千个区间，最终稿视图下编辑越来越慢。
+function releaseLocatorCache(cache) {
+  if (!cache) return;
+  if (cache.boundaries) for (const saved of cache.boundaries.values()) releaseUno(saved.start, saved.end);
+  releaseUno(cache.cursor, cache.body);
+  cache.boundaries = null; cache.cursor = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
+}
+// rangeLocator for a range's own start (and end unless collapsed), freeing the two range handles it reads.
+function locateRange(range, collapsed) {
+  let start = null, end = null;
+  try { start = range.getStart(); end = collapsed ? start : range.getEnd(); return rangeLocator(start, end); }
+  finally { releaseUno(start, collapsed ? null : end); }
 }
 function applyLocator(it, start, end, cache, spanLength) {
   const loc = rangeLocator(start, end, cache, spanLength);
@@ -1511,6 +1608,43 @@ function dispatchUno(url) {
   css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), url, '', 0, []);
 }
 
+// dev-board#2180: a comment's range ends in an invisible anchor character (text portion
+// "AnnotationEnd"). Writer's own Backspace/Delete treat it as a character, so with the caret next to
+// it one key press deletes the anchor: untracked, the whole comment silently disappears; tracked,
+// the comment loses its range (docx: no commentRangeStart/End). Word deletes the visible character
+// and keeps the comment. So, before a caret Backspace/Delete, step the caret over such anchors.
+// Runs on every Backspace/Delete: release every UNO handle it takes (dev-board#2166 class leak).
+function commentEndBeside(vc, forward) {
+  const own = [];
+  const keep = (o) => { own.push(o); return o; };
+  try {
+    const text = keep(vc.getText());
+    const c = keep(text.createTextCursorByRange(keep(vc.getEnd())));
+    if (!(forward ? c.goRight(1, true) : c.goLeft(1, true))) return false;
+    if (String(c.getString() || '') !== '') return false; // a visible character or a paragraph break
+    const paras = keep(c.createEnumeration());
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        if (String(keep(portions.nextElement()).getPropertyValue('TextPortionType')) === 'AnnotationEnd') return true;
+      }
+    }
+  } catch (e) { /* not in running text (frame, drawing object): leave the key alone */
+  } finally { releaseUno.apply(null, own); }
+  return false;
+}
+function stepOverCommentEnds(forward) {
+  if (!isWriterDoc()) return;
+  const vc = ctrl.getViewCursor();
+  try {
+    if (!vc.isCollapsed()) return;
+    // Several comments can end at the same place; the bound only guards against a cursor that does not move.
+    for (let i = 0; i < 16 && commentEndBeside(vc, forward); i++) {
+      if (!(forward ? vc.goRight(1, false) : vc.goLeft(1, false))) return;
+    }
+  } finally { releaseUno(vc); }
+}
+
 // 顶层窗口钉死全屏。画布里只该有正文——不是全屏的 VCL 顶层窗口会画出自己的标题栏
 // （「未命名 1 — ZetaOffice Writer」）和边框，正文缩在那个小窗里，用户以为编辑器坏了。
 // boot 与换文档（retarget）各调一次，这是全屏的唯一出处。
@@ -1527,6 +1661,43 @@ function dispatchUno(url) {
 //      宿主一 stopPropagation 它就收不到了。
 function ensureFullScreen() {
   try { ctrl.getFrame().getContainerWindow().FullScreen = true; } catch (e) {}
+}
+
+// 格式刷（dev-board#2165）：Writer / Calc 走引擎自己的 .uno:FormatPaintbrush——单次刷完
+// 引擎自己退出；带 PersistentCopy 常驻，直到再派发一次（开关语义）。状态没有属性可读，
+// 只能经 status listener 取一次 State。Impress 上引擎能「上膛」（State=true）却刷不上
+// （2026-12-09 真引擎探针：选中形状点目标、文字编辑态拖选目标都不生效），所以 Impress
+// 一律报不支持，宿主也不显示按钮——不做「看得见、点了没反应」的按钮。
+const FORMAT_PAINTER_URL = '.uno:FormatPaintbrush';
+function formatPainterOn() {
+  if (isImpressDoc()) return false;
+  try {
+    const u = new css.util.URL({ Complete: FORMAT_PAINTER_URL });
+    const h = { val: u };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const url = h.val && h.val.Complete ? h.val : u;
+    const d = ctrl.getFrame().queryDispatch(url, '', 0);
+    if (!d) return false;
+    let on = false;
+    const l = zetajs.unoObject([css.frame.XStatusListener], {
+      statusChanged(e) { try { on = zetajs.fromAny(e.State) === true; } catch (x) {} },
+      disposing() {},
+    });
+    d.addStatusListener(l, url);
+    d.removeStatusListener(l, url);
+    return on;
+  } catch (e) { return false; }
+}
+// mode: 'once'（单击：刷一次）| 'sticky'（双击：常驻）| 'off'（再点一次 / Esc）。
+function setFormatPainter(mode) {
+  const name = 'format_painter_' + mode;
+  if (isImpressDoc()) return { success: false, name: name, formatPainter: false, message: 'format painter is not available in presentations' };
+  if (formatPainterOn()) dispatchUno(FORMAT_PAINTER_URL); // 已在刷：先关掉（随后重开或就此停）
+  if (mode !== 'off') {
+    css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), FORMAT_PAINTER_URL, '', 0,
+      mode === 'sticky' ? [mkProp('PersistentCopy', true)] : []);
+  }
+  return { success: true, name: name, formatPainter: formatPainterOn() };
 }
 
 // 宿主发起的「取消选区」（工具栏 / 菜单，非键盘路径）。**不派发 `.uno:Escape`**
@@ -3117,14 +3288,29 @@ function locatePageIndex(page, out) {
 // （office-tier1 实测：插页后立即移页原地不动，等 1.5s 再移就成）。没挪到位时让出事件循环再试，
 // 最多约 1.5s；仍失败才如实报错。
 //
-// 另一种静默失效（office-tier1 实测）：宿主把菜单栏、状态栏、工具栏三样**同时**藏掉后，
-// .uno:MovePage* 派发一律不生效（任两样藏掉都正常）；把状态栏显示一下再藏回去即恢复，且之后一直正常。
-// 所以第一次没挪动时先做这一步（每份文档至多一次、状态栏一闪），再按上面的节奏重试。
+// 另一种静默失效（office-tier1 实测）：宿主把菜单栏、状态栏、工具栏三样**同时**藏掉后
+// （set_chrome 此时把整个 LayoutManager 设为不可见），.uno:MovePage* 派发一律不生效。
+//
+// 旧做法（把状态栏显示一下再藏回去）靠的其实是 set_chrome 的副作用：显示任一项会
+// lm.setVisible(true)，藏回状态栏却不会再 setVisible(false)——LayoutManager 从此一直可见，
+// 宿主靠它藏住的原生「幻灯片」窗格和属性侧栏就整片露出来，且关掉弹层也不消失
+// （巡检 20261206-0330，dev-board#2023）。现在只在重试移页期间打开 LayoutManager（不靠状态栏副作用），重试结束——无论成败——立即藏回。
+function showHiddenLayout() {
+  let lm = null;
+  try { lm = ctrl.getFrame().getPropertyValue('LayoutManager'); } catch (e) { return null; }
+  try { if (!lm || lm.isVisible()) return null; lm.setVisible(true); return lm; } catch (e) { return null; }
+}
 async function slideMoveRetry(page, from, to, toIndex) {
+  const shownLayout = showHiddenLayout();
+  try {
+    return await slideMoveRetryInner(page, from, to, toIndex);
+  } finally {
+    if (shownLayout) { try { shownLayout.setVisible(false); } catch (e) {} }
+  }
+}
+async function slideMoveRetryInner(page, from, to, toIndex) {
   let finalIndex = -1;
   try {
-    const shown = EXEC.set_chrome({ statusbar: true });
-    if (shown && shown.applied && shown.applied.statusbar === true) EXEC.set_chrome({ statusbar: false });
     finalIndex = movePageTo(page, toIndex);
     if (finalIndex === toIndex) {
       return { success: true, from: from + 1, to: to, slides: slidePageListBrief(), note: '页码已重排，后续操作以 slides 里的新页码为准' };
@@ -3167,6 +3353,27 @@ function movePageStepwise(page, toIndex, maxSteps) {
 // 已验证可靠），再把此刻排在最后的那一页用 MovePageUp 往前挪一步——等价于把
 // page 换到了最后。返回 page 实际最终落点 index（-1/-2 = 失败，同 movePageStepwise
 // 的错误码）。
+// New Slide from the toolbar goes through Impress's own command (.uno:InsertPage) so the insertion
+// is one native undo step: Undo removes the slide and Redo brings back the same page (QA RC 0.94.0
+// N5, dev-board#2146). XDrawPages.insertNewByIndex records no undo action (r11, tests/lowa-e2e/
+// insert-undo.mjs), so its page could never be undone. Returns the page that now sits right after
+// `afterIndex`, null when the command inserted a page somewhere else, or undefined when it inserted
+// nothing (the caller then falls back to insertNewByIndex).
+function insertPageNatively(pages, afterIndex) {
+  const count = pages.getCount();
+  const anchor = pages.getByIndex(afterIndex);
+  const next = afterIndex + 1 < count ? pages.getByIndex(afterIndex + 1) : null;
+  if (!ctrl || !ctrl.setCurrentPage) return undefined;
+  ctrl.setCurrentPage(anchor);
+  let cur = null; try { cur = ctrl.getCurrentPage(); } catch (e) {}
+  if (!cur || !unoSameDrawPage(cur, anchor)) return undefined;
+  dispatchUno('.uno:InsertPage');
+  const now = pages.getCount();
+  if (now === count) return undefined;
+  if (now !== count + 1) return null;
+  const added = pages.getByIndex(afterIndex + 1);
+  return next && unoSameDrawPage(added, next) ? null : added;
+}
 function movePageTo(page, toIndex, maxSteps) {
   const loc0 = {}; const curIndex = locatePageIndex(page, loc0);
   if (curIndex === -1) return -1;
@@ -3247,12 +3454,17 @@ function isTableShape(shape) {
 }
 // 形状分类，仅用于 slide_get_overview/slide_get_page 的展示与 slide_replace_text
 // 的表格识别；不影响文字读写路径本身（那条走 getText() 统一处理，与分类无关）。
+// 正文/副标题/备注占位的真实类型名是 OutlinerShape / SubtitleShape / NotesShape；副标题连
+// supportsService 都不报，只能看 getShapeType()（真引擎实测，dev-board#2150）。
+const PLACEHOLDER_SHAPE_TYPES = new Set(['com.sun.star.presentation.OutlinerShape',
+  'com.sun.star.presentation.SubtitleShape', 'com.sun.star.presentation.NotesShape']);
 function shapeKind(shape) {
   try {
-    if (shape.supportsService('com.sun.star.presentation.TitleTextShape')) return 'title';
-    if (shape.supportsService('com.sun.star.presentation.OutlineTextShape') ||
-        shape.supportsService('com.sun.star.presentation.SubtitleTextShape') ||
-        shape.supportsService('com.sun.star.presentation.NotesTextShape')) return 'placeholder';
+    let type = ''; try { type = String(shape.getShapeType() || ''); } catch (e) {}
+    if (type === 'com.sun.star.presentation.TitleTextShape' ||
+        shape.supportsService('com.sun.star.presentation.TitleTextShape')) return 'title';
+    if (PLACEHOLDER_SHAPE_TYPES.has(type) ||
+        shape.supportsService('com.sun.star.presentation.OutlinerShape')) return 'placeholder';
     if (shape.supportsService('com.sun.star.drawing.TableShape') || isTableShape(shape)) return 'table';
     if (shape.supportsService('com.sun.star.drawing.GraphicObjectShape')) return 'image';
     if (shape.supportsService('com.sun.star.drawing.TextShape')) return 'text';
@@ -3502,6 +3714,9 @@ function slideTextDetails(shape) {
       const para = en.nextElement();
       const text = String(para.getString() || '');
       const item = { text: text.slice(0, 12000 - chars), formatScope: 'paragraph-defaults', format: slideTextStyle(para), runs: [] };
+      let level = -1; try { const n = Number(para.getPropertyValue('NumberingLevel')); if (Number.isFinite(n)) level = n; } catch (e) {}
+      let isNum = true; try { isNum = para.getPropertyValue('NumberingIsNumber') !== false; } catch (e) {}
+      item.level = Math.max(0, level); item.bullet = level >= 0 && isNum;
       paragraphs.push(item);
       chars += text.length;
       if (chars > 12000) return { paragraphs: paragraphs, truncated: true, available: true };
@@ -3517,6 +3732,124 @@ function slideTextDetails(shape) {
   } catch (e) { return { paragraphs: paragraphs, truncated: true, available: false }; }
 }
 
+// Slide text: models write list points as "• x" / "- x" lines (patrol 1202-2110).
+// Typed glyphs end up in the text with real bullets off (a:buNone, no hanging
+// indent). One contract for every slide text writer (dev-board#2151): a line
+// that starts with a marker is a real list paragraph, each 2 spaces or 1 tab
+// before the marker is one sub-level; a line without a marker is plain text.
+const SLIDE_BULLET_RE = /^[ \t]*[•·●▪◦‣\-*–][ \t ]+/;
+function slideLines(text) {
+  return String(text).split('\n').map(l => {
+    if (!SLIDE_BULLET_RE.test(l)) return { text: l, bullet: false, level: 0 };
+    const indent = l.match(/^[ \t]*/)[0].replace(/\t/g, '  ').length;
+    return { text: l.replace(SLIDE_BULLET_RE, ''), bullet: true, level: Math.min(8, Math.floor(indent / 2)) };
+  });
+}
+// Read back what the engine really holds, so the tool result (and the model's summary) states real levels.
+function slideParagraphs(shape) {
+  const out = [];
+  try {
+    const en = shape.getText().createEnumeration();
+    while (en.hasMoreElements() && out.length < 50) {
+      const para = en.nextElement();
+      const text = String(para.getString() || '');
+      if (!text.trim()) continue;
+      let level = -1, bullet = false;
+      // A plain paragraph reopened from .pptx (buNone) reports no level at all.
+      try { const n = Number(para.getPropertyValue('NumberingLevel')); if (Number.isFinite(n)) level = n; } catch (e) {}
+      try { bullet = level >= 0 && para.getPropertyValue('NumberingIsNumber') !== false; } catch (e) {}
+      out.push({ text: text.slice(0, 40), level: Math.max(0, level), bullet: bullet });
+    }
+  } catch (e) {}
+  return out;
+}
+// Plain text box: list paragraphs get their own numbering rule (• level 0, – deeper) and an 18pt hanging indent per level.
+function setSlideText(shape, text) {
+  const lines = slideLines(text);
+  if (!lines.some(l => l.bullet)) { shape.getText().setString(text); return 0; }
+  shape.getText().setString(lines.map(l => l.text).join('\n'));
+  let count = 0, i = 0;
+  const NT = css.style.NumberingType || {};
+  const CHAR_SPECIAL = NT.CHAR_SPECIAL != null ? NT.CHAR_SPECIAL : 6;
+  const long = n => new zetajs.Any(zetajs.type.long, n);
+  const en = shape.getText().createEnumeration();
+  while (en.hasMoreElements() && i < lines.length) {
+    const para = en.nextElement();
+    const line = lines[i++];
+    if (!line.bullet || !String(para.getString()).trim()) continue;
+    const margin = ptToMm100(18 * (line.level + 1));
+    const rules = para.getPropertyValue('NumberingRules');
+    // Impress (EditEngine) rejects a plain JS array here; it needs a typed
+    // sequence<PropertyValue> Any, unlike Writer's makeNumberingRules path.
+    rules.replaceByIndex(line.level, new zetajs.Any(zetajs.type.sequence(zetajs.type.struct(css.beans.PropertyValue)), [
+      mkProp('NumberingType', shortAny(CHAR_SPECIAL)), mkProp('BulletChar', line.level ? '–' : '•'), mkProp('BulletRelSize', shortAny(100)),
+      mkProp('LeftMargin', long(margin)), mkProp('FirstLineOffset', long(-ptToMm100(18)))]));
+    para.setPropertyValue('NumberingRules', rules);
+    // A text box paragraph has outline depth -1, which never shows a bullet.
+    para.setPropertyValue('NumberingLevel', shortAny(line.level));
+    para.setPropertyValue('NumberingIsNumber', true);
+    para.setPropertyValue('ParaLeftMargin', margin);
+    para.setPropertyValue('ParaFirstLineIndent', -ptToMm100(18));
+    count++;
+  }
+  return count;
+}
+// 新页的版式标题跟本文档已有内容页的标题一致（dev-board#2151）。引擎导入 pptx 时按「用到的版式」建母版，
+// 标题样式不带字号：新页标题一律 18pt；只用过「标题页」版式的文档（新建演示即是）标题框还落在页面中部、压住正文。
+// 字号字重取最近一张「标题+正文」页的标题；没有就用 44pt（pptx 母版 titleStyle 的常见值，引擎导入时丢了），字重不动。
+// 标题框压住正文时挪到正文上方。
+function matchDeckTitle(page, pageIndex, title, pw, ph) {
+  const typeOf = sh => { try { return String(sh.getShapeType() || ''); } catch (e) { return ''; } };
+  const find = (pg, type) => { for (let i = 0; i < pg.getCount(); i++) { const sh = pg.getByIndex(i); if (typeOf(sh) === type) return sh; } return null; };
+  const T = 'com.sun.star.presentation.TitleTextShape', O = 'com.sun.star.presentation.OutlinerShape';
+  let height = 44, weight = null;
+  try {
+    const pages = xModel.getDrawPages();
+    for (let i = pages.getCount() - 1; i >= 0; i--) {
+      const pg = pages.getByIndex(i);
+      if (i === pageIndex) continue; // UNO 代理不是同一个 JS 对象，=== 比不出同一页
+      const ref = find(pg, T);
+      if (!ref || !find(pg, O) || !shapeText(ref).trim()) continue;
+      const cur = ref.getText().createTextCursor();
+      cur.gotoStart(false); cur.gotoEnd(false);
+      height = Number(cur.getPropertyValue('CharHeight')) || height;
+      weight = Number(cur.getPropertyValue('CharWeight')) || null;
+      break;
+    }
+  } catch (e) {}
+  try {
+    const cur = title.getText().createTextCursor();
+    cur.gotoStart(false); cur.gotoEnd(true);
+    setCharProp(cur, 'CharHeight', height);
+    if (weight != null) setCharProp(cur, 'CharWeight', weight);
+  } catch (e) {}
+  try {
+    const body = find(page, O);
+    if (!body) return;
+    const tp = title.getPosition(), ts = title.getSize(), bp = body.getPosition();
+    if (tp.Y + ts.Height <= bp.Y) return;
+    const top = Math.round(ph * 0.05), gap = Math.round(ph * 0.02);
+    const bs = body.getSize();
+    title.setPosition(new css.awt.Point({ X: bp.X, Y: top }));
+    title.setSize(new css.awt.Size({ Width: bs.Width, Height: Math.max(Math.round(ph * 0.08), bp.Y - top - gap) }));
+  } catch (e) {}
+}
+// 版式正文占位（presentation.OutlinerShape）写文字：项目符号与字体交给主题的大纲样式，只设大纲层级
+// （dev-board#2151）。「- 」行是要点，前面每 2 个空格或 1 个 Tab 进一级；不带符号的行是普通文字（关掉版式符号）。
+function setOutlineText(shape, text) {
+  const items = slideLines(text).filter(l => l.text.trim()).map(l => ({ ...l, text: l.text.trim() }));
+  shape.getText().setString(items.map(i => i.text).join('\n'));
+  const en = shape.getText().createEnumeration();
+  let i = 0;
+  while (en.hasMoreElements() && i < items.length) {
+    const para = en.nextElement();
+    try { para.setPropertyValue('NumberingLevel', shortAny(items[i].level)); } catch (e) {}
+    // Set both ways: setString keeps the first paragraph's old bullet state.
+    try { para.setPropertyValue('NumberingIsNumber', items[i].bullet); } catch (e) {}
+    i++;
+  }
+  return items.length;
+}
 // Calc 当前活动工作表、单元格与选区解析（供 get_ui_state / format_selection / set_paragraph_format / ui_command 共用）
 function cellFormat(ps) {
   if (!ps) return {};
@@ -4244,10 +4577,15 @@ function undoStep(um, kind, run) {
   const other = kind === 'undo' ? 'redo' : 'undo';
   const detour = isWriterDoc() && readShowChangesInMargin() === true
     && sameUndoEntry(inlineUndoEntries[kind], topUndoEntry(um, kind));
-  if (!detour) { run(); return; }
+  // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
+  // brings back each redline it touched), and each write calls back into the JS modify listener.
+  // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
+  // batch commands do. Measured on tracked-1000 in Final view: undo 1.8 s -> 90 ms, heap +29 -> +14 MB.
+  const step = function () { suspendModifyListener(); try { run(); } finally { resumeModifyListener(); } };
+  if (!detour) { step(); return; }
   const before = revisionViewState().mode;
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
-  try { run(); }
+  try { step(); }
   finally { withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} }); }
   inlineUndoEntries[other] = topUndoEntry(um, other);
   inlineUndoEntries[kind] = null;
@@ -4700,9 +5038,17 @@ function installModifyListener(model) {
     // 拖放移动等任何结构或文字变化都对不上，照常作废。读不准一律作废。
     modified() {
       let keep = false;
-      try { keep = !exportInFlight && !viewChangeInFlight && !Object.keys(INFLIGHT).length && indexStillMatchesBody(); } catch (e) { keep = false; }
+      // dev-board#2131：Writer 排版（跳转后在空闲时排远处页面）也会广播 modified，正文一个字没变、
+      // 文档也没被标成已修改（真编辑一定先把 isModified 置 true 再广播）。这种广播若照旧作废索引，
+      // reviewRevision 就会无故前进，修订面板的接受/拒绝、行内补全会被当成「文档已变化」拒掉。
+      // 所以在途只有读命令（白名单）或没有命令时：未修改 = 没有编辑，保留；已修改再按正文比对。
+      // 在途有写命令（或认不出的命令）照旧立即作废。isModified 本来就要读（下面决定是否上报），不多花一次调用。
+      if (exportInFlight || viewChangeInFlight) { invalidateParaIndex(); return; } // 视图切换/导出：原样作废（只读失效），不上报
+      let modifiedNow = true;
+      try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
+      try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
       if (!keep) invalidateParaIndex();
-      try { if (exportInFlight || viewChangeInFlight) return; if (model.isModified()) post('modified'); } catch (e) { /* ignore */ }
+      if (modifiedNow) post('modified');
     },
     disposing() {},
   });
@@ -4886,7 +5232,18 @@ function insertFootnoteImpl(p, isEndnote) {
 // 批间别的命令可能切换修订作者（用户 IME 输入署用户名），所以每批开头重新
 // 设回本命令的作者。
 const CANCELLED = Object.create(null);   // reqId -> true（命令结束时无条件删）
-const INFLIGHT = Object.create(null);    // reqId -> true（只对在飞命令置 cancel，已结束的不留痕）
+const INFLIGHT = Object.create(null);    // reqId -> action（只对在飞命令置 cancel，已结束的不留痕）
+// 不改文档的读命令，显式白名单（dev-board#2131）：只有在途命令全在这里面，modified 监听器才按正文比对
+// 决定是否保留段落索引。不在名单里的一律按写命令对待（保持原来「在途即作废」）。加名字前先确认它不写模型。
+const READ_ONLY_ACTIONS = new Set([
+  'get_review_layout', 'get_review_context', 'list_revisions', 'list_comments', 'goto_comment', 'goto_revision',
+  'get_cursor_rect', 'get_cursor_context', 'get_selection', 'get_view_position', 'get_outline', 'get_paragraph',
+  'get_document_text', 'get_doc_kind', 'get_engine_heap', 'get_ui_state',
+]);
+function onlyReadsInFlight() {
+  for (const id in INFLIGHT) if (!READ_ONLY_ACTIONS.has(INFLIGHT[id])) return false;
+  return true;
+}
 function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); }); }
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
@@ -5168,7 +5525,7 @@ function checkCompletion(token, snapshot) {
 // document title. Plain legal headings count even when no heading style exists.
 function writingSectionOf(range) {
   try {
-    const locator = rangeLocator(range.getStart(), range.getStart());
+    const locator = locateRange(range, true);
     if (!locator || locator.paraKey < 0) return null;
     return withParaIndex(function (ix) {
       const index = locator.paraKey;
@@ -5750,17 +6107,19 @@ function clearPendingWith(getPara) {
 function resolveRedlinesWhere(pred, action) {
   const body = xModel.getText();
   const snapshot = function () {
-    const hit = [], rest = [];
-    const en = xModel.getRedlines().createEnumeration();
-    while (en.hasMoreElements()) {
-      const r = en.nextElement();
-      const x = { r: r, id: '', type: '', author: '', startKey: -1, endKey: -1, mark: false };
-      try { x.author = String(r.getPropertyValue('RedlineAuthor') || ''); x.id = String(r.getPropertyValue('RedlineIdentifier') || ''); x.type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) {}
-      try { x.startKey = paraKeyOf(body, r.getPropertyValue('RedlineStart'), {}); } catch (e) {}
-      try { x.endKey = paraKeyOf(body, r.getPropertyValue('RedlineEnd'), {}); } catch (e) {}
-      x.mark = x.startKey !== x.endKey;
-      (pred(x) ? hit : rest).push(x);
-    }
+    const hit = [], rest = [], cache = {};
+    try {
+      const en = xModel.getRedlines().createEnumeration();
+      while (en.hasMoreElements()) {
+        const r = en.nextElement();
+        const x = { r: r, id: '', type: '', author: '', startKey: -1, endKey: -1, mark: false };
+        try { x.author = String(r.getPropertyValue('RedlineAuthor') || ''); x.id = String(r.getPropertyValue('RedlineIdentifier') || ''); x.type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) {}
+        try { x.startKey = paraKeyOf(body, r.getPropertyValue('RedlineStart'), cache); } catch (e) {}
+        try { x.endKey = paraKeyOf(body, r.getPropertyValue('RedlineEnd'), cache); } catch (e) {}
+        x.mark = x.startKey !== x.endKey;
+        (pred(x) ? hit : rest).push(x);
+      }
+    } finally { releaseLocatorCache(cache); }
     return { hit: hit, rest: rest };
   };
   const sig = function (list) { return list.map(function (x) { return x.id + '|' + x.type + '|' + x.author; }).sort().join('\n'); };
@@ -5803,7 +6162,7 @@ const EXEC = {
     if (reason) return Object.assign(completionUnavailable(reason), { revision: currentReviewRevision() });
     try {
       const vc = ctrl.getViewCursor();
-      const locator = rangeLocator(vc.getStart(), vc.getEnd());
+      const locator = locateRange(vc, false);
       if (!locator) return Object.assign(completionUnavailable('body-only'), { revision: currentReviewRevision() });
       const text = paragraphTextOf(vc);
       if (text == null) return Object.assign(completionUnavailable('unavailable-context'), { revision: currentReviewRevision() });
@@ -6008,7 +6367,7 @@ const EXEC = {
     let collapsed = false;
     try { collapsed = vc.isCollapsed(); } catch (e) {}
     const textOnly = collapsed && text.length > 0 && !/[\r\n\u2028\u2029]/.test(text) && !MD_MARKER_RE.test(text);
-    if (textOnly) textOnlyEditDepth++;
+    if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
     try {
     return typeOverSelection(vc, !!p.replaceSelection, '输入', function () {
       vc.collapseToEnd();
@@ -6260,6 +6619,10 @@ const EXEC = {
       }
       return item;
     });
+    // XSearchable hits stay live marks the engine updates on every later edit until released (dev-board#2166).
+    // Fallback ranges can be the shared paragraph index's own objects: never release those.
+    if (!fallbackMetas.length) releaseUno.apply(null, ranges);
+    releaseUno(hit);
     const res = { success: true, count: matches.length, matches: matches };
     if (truncated) { res.truncated = true; res.note = '匹配超过 50 个，仅返回前 50——请用更长的关键词缩小范围，或用 find_replace 批量处理'; }
     return res;
@@ -6534,11 +6897,13 @@ const EXEC = {
       return { success: true };
     }
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'BACKSPACE', ch: '\b' }]);
+    stepOverCommentEnds(false);
     dispatchUno('.uno:SwBackspace');
     return { success: true };
   },
   delete_forward() {
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'DELETE', ch: String.fromCharCode(127) }]);
+    stepOverCommentEnds(true);
     dispatchUno('.uno:Delete');
     return { success: true };
   },
@@ -6568,6 +6933,11 @@ const EXEC = {
   // Overlay shortcut keys (Cmd/Ctrl+A/B/I/U, Home/End) — see UI_COMMANDS.
   ui_command(p) {
     const name = String(p.name || '');
+    if (name === 'format_painter_once' || name === 'format_painter_sticky' || name === 'format_painter_off') {
+      return setFormatPainter(name.slice('format_painter_'.length));
+    }
+    // 格式刷开着时 Esc 只关格式刷（Word 语义），不顺手取消选区。
+    if (name === 'escape' && formatPainterOn()) return setFormatPainter('off');
     if (NATIVE_UI_KEYS[name] && nativeKeyDoc()) {
       const r = postNativeKeys([{ key: NATIVE_UI_KEYS[name], shift: /_sel$/.test(name) }]);
       if (name === 'escape' && isCalcDoc()) restoreFullScreenSoon();
@@ -6736,17 +7106,23 @@ const EXEC = {
     try { collapsed = (vc.getString() || '').length === 0; } catch (e) {}
     let curIdx = -1;
     for (let i = 0; i < all.length; i++) {
+      let owner = null;
       try {
-        const c = all[i].getText().compareRegionStarts(all[i], vc);
+        owner = all[i].getText();
+        const c = owner.compareRegionStarts(all[i], vc);
         if (c > 0) curIdx = i;                       // 严格在光标前 = 已越过
         else if (c === 0 && !collapsed) curIdx = i;  // 起点相同且选中着 = 当前这一处
       } catch (e) {}
+      finally { releaseUno(owner); }
     }
     const n = all.length;
     const target = dir === 'prev'
       ? (curIdx <= 0 ? n - 1 : curIdx - 1)
       : (curIdx < 0 ? 0 : (curIdx + 1) % n);
-    if (!selectVisibly(all[target])) return tableFail('无法选中该匹配');
+    const selected = selectVisibly(all[target]);
+    releaseUno.apply(null, all); // search hits stay live marks until released (dev-board#2166)
+    releaseUno(hit);
+    if (!selected) return tableFail('无法选中该匹配');
     return { success: true, found: true, index: target + 1, total: n, truncated: n >= 500 };
   },
   // 视图缩放（触控板捏合 / Cmd+加减号 / 工具栏缩放控件）。
@@ -6942,6 +7318,7 @@ const EXEC = {
         rowHeightPt: selInfo.rowHeightPt,
         colWidthPt: selInfo.colWidthPt,
       };
+      out.formatPainter = formatPainterOn();
       readUndo();
       return out;
     }
@@ -7005,6 +7382,7 @@ const EXEC = {
         shapes: ctx.shapes || [],
       };
       if (selectionOnly) out.scope = 'selection';
+      out.formatPainter = false; // PPT 不支持格式刷（见 setFormatPainter）；给 false 让编辑页把刷子光标收掉
       readUndo();
       return out;
     }
@@ -7108,6 +7486,7 @@ const EXEC = {
       try { u.canRedo = !!um.isRedoPossible(); } catch (e) {}
       if (u.canUndo != null || u.canRedo != null) out.undo = u;
     } catch (e) { out.undoErr = errStr(e); }
+    out.formatPainter = formatPainterOn();
     return out;
   },
   // 段落样式清单（样式下拉）。getElementNames() 给的是**英文程序名**
@@ -7346,6 +7725,12 @@ const EXEC = {
       if (mode === 'balloons' && !supportsReviewGeometry()) return tableFail('当前编辑器引擎不支持批注框修订，请更新编辑器后使用。');
       if (mode === 'balloons' && !installReviewCommentInterceptor(ctrl)) return tableFail('批注输入通道不可用，请重新打开文档后重试。');
       const applied = applyRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
+      // dev-board#2048: switching through the final view merges paragraphs whose marks are
+      // deleted. Back-to-back switches leave the parked inline index stale: reads come back
+      // empty and the next export_document (autosave) fails with "unaligned accesses".
+      // Settle the layout and rebuild from scratch, as export_pdf does (#2037).
+      withViewOnlyChange(function () { try { xModel.refresh(); } catch (e) {} invalidateParaIndex(); });
+      retireParkedParaIndexes();
       applied.success = true;
       return applied;
     }
@@ -7778,7 +8163,7 @@ const EXEC = {
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
     try {
-      withInlineMarkupForExport(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); });
+      withInlineMarkupForExport(function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); });
     } finally {
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
@@ -7802,8 +8187,11 @@ const EXEC = {
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
   // MEMFS（pthread 读不回），也同样复原 modified 标志、导出期间闭掉 modified 上报，
-  // 否则一次导出就触发一轮自动保存。版面按用户当前看到的显示方式导出，与原生一致。
-  export_pdf() {
+  // 否则一次导出就触发一轮自动保存。版面按用户当前看到的显示方式导出，与原生一致；
+  // finalView（文件树「转 PDF」的内置引擎兜底，dev-board#1967）按最终稿排版：Word 里
+  // 有未处理修订且正显示修订时临时隐去、导完原样还回（只动显示，不碰修订、不标脏），
+  // 与 soffice 路径（DocxFinalView）同一口径，回报 revisionsHidden 供提示。
+  export_pdf(p) {
     const filter = { writer: 'writer_pdf_Export', calc: 'calc_pdf_Export', impress: 'impress_pdf_Export' }[docKindOf()];
     if (!filter) return { success: false, error: '当前文档类型不支持导出 PDF', message: '当前文档类型不支持导出 PDF' };
     const chunks = [];
@@ -7817,12 +8205,40 @@ const EXEC = {
       closeOutput() {},
     });
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
+    const revisionsHidden = p && p.finalView && filter === 'writer_pdf_Export' ? countRedlines() : 0;
+    // Same round trip as withInlineMarkupForExport, mirrored: the PDF consumes the layout,
+    // so refresh after each switch (without it Writer's text reads and the next DOCX export
+    // see a half-restored document).
+    const viewBefore = revisionsHidden > 0 ? revisionViewState().mode : 'final';
+    const hideMarkup = viewBefore !== 'final';
+    // Also covers the view switches: refresh() would otherwise report the document modified.
     exportInFlight = true;
+    if (hideMarkup) {
+      const st = applyRevisionView('final');
+      try { xModel.refresh(); } catch (e) {}
+      if (st.mode !== 'final') {
+        applyRevisionView(viewBefore);
+        try { xModel.refresh(); } catch (e) {}
+        invalidateParaIndex(); retireParkedParaIndexes();
+        try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
+        exportInFlight = false;
+        return { success: false, error: 'PDF 导出失败：无法按最终稿排版', message: 'PDF 导出失败：无法按最终稿排版' };
+      }
+    }
     try {
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
     } finally {
+      if (hideMarkup) {
+        const st = applyRevisionView(viewBefore);
+        try { xModel.refresh(); } catch (e) {}
+        // A relayout through the final view (deleted paragraph marks merge paragraphs) leaves
+        // every cached paragraph range stale, the parked inline one included: reading those
+        // returns empty strings and then breaks the engine. Rebuild from scratch next time.
+        invalidateParaIndex(); retireParkedParaIndexes();
+        if (st.mode !== viewBefore) log('export_pdf: 修订显示未能还原 / could not restore tracked-change view ' + viewBefore + ' (now ' + st.mode + ')');
+      }
       try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
       exportInFlight = false;
     }
@@ -7830,8 +8246,8 @@ const EXEC = {
     const u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
-    log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + ')');
-    return { success: true, size: u8.length, bytes: u8 };
+    log('export_pdf: 已导出 PDF / exported (' + u8.length + ' bytes, filter=' + filter + (revisionsHidden ? ', final view, ' + revisionsHidden + ' revisions hidden' : '') + ')');
+    return { success: true, size: u8.length, bytes: u8, revisionsHidden: revisionsHidden };
   },
   // [diagnostic #66] report the resolved UI locale (ooLocale) so the host/verify
   // panel can confirm whether the injected zh-CN langpack took effect.
@@ -9937,6 +10353,7 @@ const EXEC = {
         out.push(it);
       }
     } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
     // Only infer an imported table operation when every nonempty cell is covered in
     // full, with exactly the same author/type/engine timestamp. Partial cell edits
     // and unrelated same-minute changes stay separate.
@@ -10074,12 +10491,12 @@ const EXEC = {
   list_comments(p) {
     const limit = Math.max(1, Math.min(500, Number(p && p.limit) || 200));
     const locate = !(p && p.locate === false);   // see list_revisions
-    const out = [];
+    const out = [], locatorCache = {};
     try {
       const en = xModel.getTextFields().createEnumeration();
       while (en.hasMoreElements() && out.length < limit) {
         const f = en.nextElement();
-        if (!(f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation'))) continue;
+        if (!(f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation'))) { releaseUno(f); continue; }
         const it = { index: out.length };
         try { it.id = commentIdOf(f); } catch (e) {}
         try { it.author = f.getPropertyValue('Author'); } catch (e) {}
@@ -10089,17 +10506,21 @@ const EXEC = {
           if (d) { it.date = d.Year + '-' + pad2(d.Month) + '-' + pad2(d.Day) + ' ' + pad2(d.Hours) + ':' + pad2(d.Minutes); it.timestamp = it.date + ':' + pad2(d.Seconds) + '.' + (d.NanoSeconds || 0); }
         } catch (e) {}
         try { it.resolved = !!f.getPropertyValue('Resolved'); } catch (e) { it.resolved = false; }
+        let a = null, as = null, ae = null;
         try {
-          const a = f.getAnchor();
+          a = f.getAnchor();
           it.anchorText = String(a.getString() || '');
           if (locate) {
             it.paragraph = (paragraphTextOf(a) || '').slice(0, 120);
-            applyLocator(it, a.getStart(), a.getEnd());   // 与 list_revisions 同一坐标系
+            as = a.getStart(); ae = a.getEnd();
+            applyLocator(it, as, ae, locatorCache);   // 与 list_revisions 同一坐标系
           }
         } catch (e) {}
+        finally { releaseUno(ae, as, a, f); } // the anchor is a live mark (dev-board#2166)
         out.push(it);
       }
     } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
     return { success: true, count: out.length, comments: out, revision: currentReviewRevision(), documentSeq: docSeq };
   },
   goto_comment(p) {
@@ -10530,7 +10951,9 @@ const EXEC = {
     const formatRefs = formatOnlyOrds.map(function (ord) { return { ord: ord, para: paraAt(curParaIndexOf(ord)) }; });
     const keyNow = function (para, fallback) {
       if (!para) return fallback;
-      try { const k = paraKeyOf(xModel.getText(), para.getStart(), {}); return k >= 0 ? k : fallback; } catch (e) { return fallback; }
+      let body = null, at = null;
+      try { body = xModel.getText(); at = para.getStart(); const k = paraKeyOf(body, at); return k >= 0 ? k : fallback; } catch (e) { return fallback; }
+      finally { releaseUno(body, at); }
     };
 
     // ④ 重放另一侧的改动（从后往前，前面的段序才不会漂）。正文段落整段以另一侧为准，连同它的
@@ -10891,7 +11314,7 @@ const EXEC = {
     try {
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
-        const loc = rangeLocator(vc.getStart(), vc.getStart());
+        const loc = locateRange(vc, true);
         if (loc) { out.paragraph = loc.paraKey; out.offset = loc.start; }
       } else if (isCalcDoc()) {
         const cell = EXEC.sheet_get_active_cell();
@@ -12542,14 +12965,20 @@ const EXEC = {
     if (rs.error) return slideFail(rs.error);
     const text = p && p.text != null ? String(p.text) : '';
     let previousText = ''; try { previousText = shapeText(rs.shape); } catch (e) {}
+    let bullets = 0;
     try {
       if (previousText !== text) {
-        rs.shape.getText().setString(text);
+        // A layout body placeholder takes outline levels from the theme, like slide_add_page's body (dev-board#2151).
+        let outline = false; try { outline = rs.shape.supportsService('com.sun.star.presentation.OutlinerShape'); } catch (e) {}
+        if (outline) setOutlineText(rs.shape, text);
+        else bullets = setSlideText(rs.shape, text);
         // Impress setString alone leaves isModified false; trigger the normal autosave listener.
         xModel.setModified(true);
       }
     } catch (e) { return slideFail('写入形状文字失败: ' + errStr(e)); }
-    return { success: true, previousText: previousText };
+    const out = { success: true, previousText: previousText, paragraphs: slideParagraphs(rs.shape) };
+    if (bullets) out.bullets = bullets;
+    return out;
   },
   // [幻灯片·写] 跨页（或限定单页）查找替换文字，覆盖普通文本框与表格单元格。
   // 缺省只替换第一处命中即返回；all=true 替换全部匹配。
@@ -12660,15 +13089,31 @@ const EXEC = {
     // Coalesce synchronous structural changes without locking the view controller.
     // Partial insertions must restore the listener and still reach autosave.
     suspendModifyListener();
+    // The toolbar's New Slide (a layout, no title/body) inserts natively and keeps the layout change
+    // in the same undo step. Other calls (AI tools) keep the API insert and its result: a page with no
+    // layout is blank (20), while a native page already carries layout placeholders, and calls with
+    // title/body build their own title/body shapes below.
+    const native = p && p.layout != null && p.title == null && p.body == null && insertIndex >= 1;
+    let um = null;
+    if (native) { try { um = xModel.getUndoManager(); um.enterUndoContext('新建幻灯片'); } catch (e) { um = null; } }
     try {
       let page;
+      if (native) {
+        try { page = insertPageNatively(pages, insertIndex - 1); }
+        catch (e) { page = undefined; }
+        if (page === null) {
+          return slideError('SLIDE_INSERT_PARTIAL', { created: true, stage: 'locate', detail: null, slideNumber: null, retryable: false });
+        }
+      }
       // LO 24.2 InsertSdPage inserts AFTER the supplied 0-based predecessor,
       // despite the XDrawPages method name. Passing the destination shifts it one
       // page too far and needlessly relies on a separate UI selection to move it.
       // Source: LibreOffice/core libreoffice-24-2 sd/source/ui/unoidl/unomodel.cxx.
-      try { page = pages.insertNewByIndex(Math.max(0, insertIndex - 1)); }
-      catch (e) {
-        return slideError('SLIDE_INSERT_UNCERTAIN', { detail: errStr(e), outcomeUnknown: true, retryable: false });
+      if (page === undefined) {
+        try { page = pages.insertNewByIndex(Math.max(0, insertIndex - 1)); }
+        catch (e) {
+          return slideError('SLIDE_INSERT_UNCERTAIN', { detail: errStr(e), outcomeUnknown: true, retryable: false });
+        }
       }
       const partial = (stage, detail) => {
         const actual = page ? locatePageIndex(page) : -1;
@@ -12705,30 +13150,36 @@ const EXEC = {
             }
           } catch (e) { return partial('restore-title', errStr(e)); }
         }
-        // layout 只在调用方显式给出时才碰这个属性。title/body 走手工 createInstance
-        // 真占位符服务类型（presentation.TitleTextShape / OutlineTextShape）直接
-        // page.add()，**不经过 Layout 属性**——保留 slide_get_page/slide_get_overview
-        // 靠 shapeKind() 识别 'title'/'placeholder' 的既有读取路径不用改；createInstance
-        // 失败（真机未核实这两个服务在未设 Layout 时能否独立
-        // 创建）时回退普通文本框，保证功能不因服务名不可用而整体失败。
-        const layoutIn = p && p.layout != null ? Number(p.layout) : null;
-        if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
+        // 有标题/正文时用版式自带的占位（dev-board#2151）：标题+内容 = 1，只有标题 = 19，与用户手动新增的页
+        // 一样跟随主题的字体、项目符号和版式。原先手工 createInstance('presentation.OutlineTextShape')，
+        // 引擎没有这个服务，静默退成普通文本框。调用方给了 layout 就用它，并填它的占位，不再叠加新形状。
         const wantTitle = p && p.title != null ? String(p.title) : null;
         const wantBody = p && p.body != null ? String(p.body) : null;
+        let layoutIn = p && p.layout != null ? Number(p.layout) : null;
+        if (layoutIn == null && wantBody != null) layoutIn = 1;
+        else if (layoutIn == null && wantTitle != null) layoutIn = 19;
+        if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
         let pw = 25400, ph = 19050; // 10 × 7.5 inches in 1/100 mm
         try { pw = Number(page.getPropertyValue('Width')); ph = Number(page.getPropertyValue('Height')); } catch (e) {}
-        function createPlaceholderShape(service) {
-          try { const s = xModel.createInstance(service); page.add(s); return s; }
-          catch (e) {
-            try { const s2 = xModel.createInstance('com.sun.star.drawing.TextShape'); page.add(s2); return s2; }
-            catch (e2) { return null; }
+        const placeholderOf = (types) => {
+          for (let i = 0; i < page.getCount(); i++) {
+            let sh; try { sh = page.getByIndex(i); } catch (e) { continue; }
+            let type = ''; try { type = String(sh.getShapeType() || ''); } catch (e) {}
+            if (types.includes(type)) return sh;
           }
+          return null;
+        };
+        // 版式里没有对应占位时（例如调用方指定了空白版式）才退回普通文本框
+        function createTextBox() {
+          try { const s = xModel.createInstance('com.sun.star.drawing.TextShape'); page.add(s); return s; }
+          catch (e) { return null; }
         }
         if (wantTitle != null) {
           try {
-            const titleShape = createPlaceholderShape('com.sun.star.presentation.TitleTextShape');
-            if (!titleShape) return partial('create-title');
-            if (titleShape) {
+            let titleShape = placeholderOf(['com.sun.star.presentation.TitleTextShape']);
+            if (!titleShape) {
+              titleShape = createTextBox();
+              if (!titleShape) return partial('create-title');
               titleShape.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.05) }));
               titleShape.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.15) }));
               titleShape.getText().setString(wantTitle);
@@ -12738,17 +13189,24 @@ const EXEC = {
                 setCharProp(cur, 'CharHeight', 28);
                 setCharProp(cur, 'CharWeight', css.awt.FontWeight.BOLD);
               } catch (e) {}
+            } else {
+              titleShape.getText().setString(wantTitle);
+              matchDeckTitle(page, insertIndex, titleShape, pw, ph);
             }
           } catch (e) { return partial('write-title', errStr(e)); }
         }
+        let bodyParagraphs = null;
         if (wantBody != null) {
           try {
-            const bodyShape = createPlaceholderShape('com.sun.star.presentation.OutlineTextShape');
-            if (!bodyShape) return partial('create-body');
-            if (bodyShape) {
-              bodyShape.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
-              bodyShape.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
-              bodyShape.getText().setString(wantBody);
+            const bodyShape = placeholderOf(['com.sun.star.presentation.OutlinerShape', 'com.sun.star.presentation.SubtitleShape']);
+            if (bodyShape) { setOutlineText(bodyShape, wantBody); bodyParagraphs = slideParagraphs(bodyShape); }
+            else {
+              const box = createTextBox();
+              if (!box) return partial('create-body');
+              box.setPosition(new css.awt.Point({ X: Math.round(pw * 0.08), Y: Math.round(ph * 0.25) }));
+              box.setSize(new css.awt.Size({ Width: Math.round(pw * 0.84), Height: Math.round(ph * 0.65) }));
+              setSlideText(box, wantBody);
+              bodyParagraphs = slideParagraphs(box);
             }
           } catch (e) { return partial('write-body', errStr(e)); }
         }
@@ -12758,9 +13216,11 @@ const EXEC = {
         const shapes = [];
         try { for (let i = 0; i < page.getCount(); i++) { const sh = page.getByIndex(i); shapes.push({ shapeName: sh.getName(), kind: shapeKind(sh) }); } } catch (e) {}
         return { success: true, slideNumber: insertIndex + 1, layout: layoutOut, shapes: shapes, slides: slidePageListBrief(),
+          ...(bodyParagraphs ? { paragraphs: bodyParagraphs } : {}),
           note: '新页之后的页码都已后移一位，后续操作以 slides 里的新页码为准；改新页文字用 shapes 里的 shapeName' };
       } catch (e) { return partial('initialize', errStr(e)); }
     } finally {
+      if (um) { try { um.leaveUndoContext(); } catch (e) {} }
       resumeModifyListener();
       // Wake Qt's idle queue after restoring modification reporting.
       Module.resumeMainLoop();
@@ -12859,7 +13319,8 @@ const EXEC = {
       shape.setSize(new css.awt.Size({ Width: ptToMm100(widthPt), Height: ptToMm100(heightPt) }));
       shape.setPosition(new css.awt.Point({ X: ptToMm100(leftPt), Y: ptToMm100(topPt) }));
     } catch (e) { return slideFail('设置文本框位置尺寸失败: ' + errStr(e)); }
-    try { shape.getText().setString(text); } catch (e) { return slideFail('写入文本框文字失败: ' + errStr(e)); }
+    let bullets = 0;
+    try { bullets = setSlideText(shape, text); } catch (e) { return slideFail('写入文本框文字失败: ' + errStr(e)); }
     if (p && (p.fontSize != null || p.bold != null || p.color != null)) {
       try {
         const cur = shape.getText().createTextCursor();
@@ -12872,7 +13333,7 @@ const EXEC = {
     ensureShapeNames(r0.page);
     let name = ''; try { name = shape.getName(); } catch (e) {}
     try { if (ctrl && ctrl.select) ctrl.select(shape); } catch (e) {}
-    return { success: true, shapeName: name };
+    return bullets ? { success: true, shapeName: name, bullets: bullets, paragraphs: slideParagraphs(shape) } : { success: true, shapeName: name };
   },
   // [幻灯片·写] 插入形状：矩形/椭圆/线条走对应 UNO 服务；三角形走 CustomShape +
   // CustomShapeGeometry（Type='triangle' 是 LO 内建的预设几何名，与形状库里的三角形
@@ -13540,6 +14001,7 @@ function runAgentCommandInMarginView(action, fn) {
   const restore = function () {
     if (before !== 'all' || model !== xModel) return;
     withViewOnlyChange(function () { applyRevisionView(before); });
+    if (hasParagraphSpanningDeletion()) inlineReflowOwed = xModel;
     // Writer 把光标的屏幕坐标缓存着，只在下一次**读正文**时按当时的视图几何重算。
     // 这条命令最后一次读正文发生在最终文本视图里，所以不在这儿补一次读，光标就
     // 一直画在「删除文字被藏起来」的位置上——IME 输入框、系统候选窗和闪烁的光标
@@ -13654,7 +14116,7 @@ function execCommand(reqId, action, params) {
     finish({ success: false, code: 'DOCUMENT_NOT_READY', message: 'Document is not loaded yet' });
     return;
   }
-  INFLIGHT[reqId] = true;
+  INFLIGHT[reqId] = action;
   if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
   let result;
   try {
@@ -13674,7 +14136,8 @@ function execCommand(reqId, action, params) {
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      return trackWrite ? runTracked(function () { return fn(p); }) : fn(p);
+      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
+      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, action === 'insert_at_cursor') : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
@@ -13690,6 +14153,30 @@ function execCommand(reqId, action, params) {
   } else {
     finish(result);
   }
+}
+
+// dev-board#2166（owner 反馈：修订多时最终稿视图下删除、剪切、退格很慢）：最终稿视图隐藏修订，每次编辑引擎都会
+// 把每条修订重新过一遍，每过一条就回调一次 JS 的 XModifyListener（约 1 ms，成本在跨界本身，见 suspendModifyListener）。
+// 1000 处修订时一次退格约 790 次回调。键盘的退格/删除/剪切（先复制再 delete_backward）、粘贴、回车、输入和 AI 的
+// 单次编辑都经这里：执行期间摘下监听器，结束装回并补发一次 modified——宿主只要「改过了」这一个信号。只限 Writer：
+// Calc/Impress 的按键走 postNativeKeys，异步发回主线程，摘监听器盖不住。
+const SINGLE_EDIT_ACTIONS = new Set(['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_paragraph', 'insert_at_cursor']);
+// With the listener attached, a text-only insert's callbacks all fire inside textOnlyEditDepth and only advance the
+// revision, keeping the paragraph index (台账 B11). The one deferred invalidation must keep that meaning, or every
+// typed run retires the live and parked indexes and the next read rebuilds both.
+function withModifySuspended(fn, mayBeTextOnly) {
+  const edits0 = textOnlyEdits;
+  const resume = function () {
+    if (!(mayBeTextOnly && textOnlyEdits !== edits0)) { resumeModifyListener(); return; }
+    textOnlyEditDepth++;
+    try { resumeModifyListener(); } finally { textOnlyEditDepth--; }
+  };
+  suspendModifyListener();
+  let r;
+  try { r = fn(); } catch (e) { resume(); throw e; }
+  if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
+  resume();
+  return r;
 }
 
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。

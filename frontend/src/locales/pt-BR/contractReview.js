@@ -38,6 +38,7 @@ export default {
   "noResults": "Ainda não há registro de revisão para este documento.",
   "reviewedAt": "Revisado em: {time}",
   "stale": "O documento foi alterado desde esta revisão. Estes resultados descrevem uma versão anterior; execute uma nova revisão.",
+  "pendingChanges": "O documento ainda tem {count} alteração(ões) controlada(s) não aceita(s) nem rejeitada(s). Estes resultados leem o texto como se todas fossem aceitas; se alguma for rejeitada, a conclusão pode mudar. Resolva-as e revise novamente para um resultado final.",
   "snapshotHint": "Os resultados mantêm a versão do padrão e o instantâneo das regras utilizados, aplicando-se apenas ao documento salvo no momento da revisão.",
   "locate": "Texto original no momento da revisão; clique para localizá-lo no documento atual, que pode ter mudado",
   "noQuote": "Nenhum texto original disponível para localizar.",

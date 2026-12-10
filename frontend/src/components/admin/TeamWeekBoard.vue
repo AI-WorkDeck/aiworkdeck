@@ -38,11 +38,6 @@
         <text class="week-kpi-sub">{{ $t('team.weekKpiHoursCaption') }}</text>
       </view>
       <view class="week-kpi">
-        <text class="week-kpi-value">{{ kpi.agentEditActions || 0 }}</text>
-        <text class="week-kpi-label">{{ $t('team.weekKpiAiEdits') }}</text>
-        <text class="week-kpi-sub">{{ $t('team.weekKpiAiEditsCaption') }}</text>
-      </view>
-      <view class="week-kpi">
         <text class="week-kpi-value">{{ kpi.unassignedTasks || 0 }}</text>
         <text class="week-kpi-label">{{ $t('team.weekKpiUnassigned') }}</text>
       </view>

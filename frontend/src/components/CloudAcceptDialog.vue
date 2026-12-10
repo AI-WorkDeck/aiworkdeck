@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="awd-mask" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="awd-mask" @tap.self="close">
     <view class="awd-dialog">
       <view class="awd-header"><text class="awd-title">{{ $t('version.pullFromLibraryTitle') }}</text></view>
       <view class="awd-body">
@@ -223,7 +223,7 @@ export default {
 }
 .cloud-project-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cloud-project-role { font-size: var(--awd-panel-fs); color: var(--awd-text-3); }
-.cloud-project-name { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: break-all; }
+.cloud-project-name { font-size: var(--awd-font-size-body); color: var(--awd-text); word-break: normal; overflow-wrap: anywhere; }
 .cloud-accept-location {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
   padding-bottom: 12px; margin-bottom: 8px; border-bottom: 1px solid var(--awd-border);

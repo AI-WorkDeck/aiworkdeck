@@ -14,8 +14,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -150,8 +152,12 @@ class LitigationVisualFlowTest {
             LitigationVisualService.Result r = svc.checkpoint(tmp, null);
             assumeTrue(r.ok(), "引擎不可用");
             String engine = r.raw().getStr("questions", "");
-            assertTrue(tools.litigation_checkpoint(MAP, null).startsWith(engine),
-                    "三问必须是脚本原样返回的那一份");
+            // 唯一的改写：第④问的「不回 =」换成本产品真正的默认格式（dev-board#2122），其余一字不改
+            assertTrue(tools.litigation_checkpoint(MAP, null)
+                            .startsWith(LitigationVisualTools.withDeliveredDefaultFormats(engine)),
+                    "三问必须是脚本原样返回的那一份（只改默认格式那一句）");
+            assertEquals(engine.length() - "1,3（SVG + PPTX）".length() + "1,2,5（SVG + PNG + drawio）".length(),
+                    LitigationVisualTools.withDeliveredDefaultFormats(engine).length(), "只改那一句，不动别处");
         } finally {
             Files.deleteIfExists(tmp);
         }
@@ -241,5 +247,28 @@ class LitigationVisualFlowTest {
         com.checkba.model.entity.ProjectFile reused = t.diagramFolder(7L, 300L, "流程图",
                 java.util.List.of("流程图.svg", "流程图.drawio"));
         org.junit.jupiter.api.Assertions.assertEquals(501L, reused.getId());
+    }
+
+    @Test
+    @DisplayName("格式问的「不回 =」等于不传 formats 时真正交付的格式（dev-board#2122）")
+    void statedDefaultFormatsAreWhatIsDelivered() {
+        requireRuntime();
+        ProjectContextHolder.setConversationId("conv-flow-formats");
+
+        String out = tools.litigation_checkpoint(MAP, null);
+        // 卡上的编号顺序就是上游 FORMAT_MENU：对着真脚本的输出核，上游改了菜单这里会红
+        java.util.regex.Matcher menu = java.util.regex.Pattern
+                .compile("(?m)^\\s+([1-9])\\u3000(\\S+)\\u3000").matcher(out.substring(out.indexOf("④")));
+        List<String> menuKeys = new java.util.ArrayList<>();
+        while (menu.find()) menuKeys.add(menu.group(2).toLowerCase(java.util.Locale.ROOT));
+        assertEquals(LitigationVisualTools.FORMAT_MENU_KEYS, menuKeys, out);
+
+        java.util.regex.Matcher stated = java.util.regex.Pattern.compile("不回 = ([0-9,]+)（[^）]*）[^\\n]*全部").matcher(out);
+        assertTrue(stated.find(), out);
+        List<String> statedKeys = new java.util.ArrayList<>();
+        for (String n : stated.group(1).split(",")) statedKeys.add(menuKeys.get(Integer.parseInt(n) - 1));
+        assertEquals(List.of(LitigationVisualTools.DEFAULT_FORMATS.split(",")), statedKeys, out);
+        assertTrue(out.contains("不回 = 1,2,5（SVG + PNG + drawio）"), out);
+        assertFalse(out.contains("SVG + PPTX"), out);
     }
 }

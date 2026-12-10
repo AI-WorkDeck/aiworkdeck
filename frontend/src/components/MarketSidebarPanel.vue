@@ -19,6 +19,9 @@
         <text class="msb-sec-title">{{ $t('market.tabInstalled') }}</text>
         <text class="msb-sec-count">{{ installedRows.length + installedMcpRows.length }}</text>
         <view class="msb-sec-spacer"></view>
+        <!-- dev-board#2034：全部更新（只跑无需确认的；要新权限 / 要新版应用的留在行上「有更新」） -->
+        <component :is="'button'" v-if="readyUpdateCount" type="button" class="msb-update-all" data-update-all
+          :disabled="updatingAll" :title="$t('market.updateAllTitle')" @click.stop="updateAll">{{ $t('market.updateAllBtn', { n: readyUpdateCount }) }}</component>
         <view class="msb-sec-action" :title="$t('market.rescanTooltip')" @tap.stop="rescan">
           <svg class="msb-sec-action-icon" :class="{ spinning: rescanning }" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path v-for="(d, gi) in ICONS.refresh" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -55,8 +58,8 @@
           class="msb-row"
           @tap="openDetail(row)"
         >
-          <view class="msb-row-glyph" :class="{ 'is-plugin': row.kind === 'plugin' || row.panel, 'has-avatar': !!row.avatarUrl }">
-            <image v-if="row.avatarUrl" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" />
+          <view class="msb-row-glyph" :class="{ 'is-plugin': row.kind === 'plugin' || row.panel, 'has-avatar': !!usableAvatar(row.avatarUrl) }">
+            <image v-if="usableAvatar(row.avatarUrl)" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" @error="iconBroken(row.avatarUrl)" />
             <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
@@ -66,7 +69,7 @@
             <text v-if="row.desc" class="msb-row-desc">{{ row.desc }}</text>
             <text class="msb-row-meta">{{ row.meta }}</text>
           </view>
-          <view class="msb-row-state" :class="row.stateClass">
+          <view class="msb-row-state" :class="row.stateClass" :title="row.stateTitle || null">
             <text>{{ row.stateLabel }}</text>
           </view>
         </view>
@@ -114,7 +117,8 @@
         <template v-if="marketTab === 'mcp'">
           <view class="msb-builtin-note"><text>{{ $t('mcp.description') }}</text><text class="msb-builtin-action" @tap="openMcpSettings">{{ $t('mcp.add') }}</text></view>
           <view v-if="mcpError" class="msb-empty msb-error" role="alert">{{ mcpError }}</view>
-          <view v-for="row in mcpRows" :key="row.id" class="msb-row" @tap="openMcpSettings">
+          <view v-for="row in mcpRows" :key="row.id" class="msb-row" @tap="openMcpSettings(row)">
+            <view class="msb-row-glyph"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" /></svg></view>
             <view class="msb-row-main"><text class="msb-row-name">{{ row.name }}</text><text class="msb-row-desc">{{ row.meta }}</text></view>
             <text class="msb-row-state">{{ $t('mcp.configure') }}</text>
           </view>
@@ -175,8 +179,8 @@
             class="msb-row"
             @tap="openDetail(row)"
           >
-            <view class="msb-row-glyph is-plugin" :class="{ 'has-avatar': !!row.avatarUrl }">
-              <image v-if="row.avatarUrl" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" />
+            <view class="msb-row-glyph is-plugin" :class="{ 'has-avatar': !!usableAvatar(row.avatarUrl) }">
+              <image v-if="usableAvatar(row.avatarUrl)" :src="row.avatarUrl" class="msb-row-avatar" mode="aspectFill" @error="iconBroken(row.avatarUrl)" />
               <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in row.glyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -189,6 +193,7 @@
             <component :is="'button'" type="button" v-if="row.updatable" class="msb-row-install msb-row-update" :title="$t('market.updateToVersion', { version: row.raw.version })" @click.stop="openDetail(row)"><text>{{ $t('market.update') }}</text></component>
             <view v-else-if="row.installed" class="msb-row-state ok"><text>{{ $t('market.installedShort') }}</text></view>
             <view v-else-if="row.needsNewerApp" class="msb-row-state off" :title="$t('market.installNeedsNewerApp', { app: row.raw.requiresHostVersion })" @tap.stop="openDetail(row)"><text>{{ $t('market.needsNewerAppShort') }}</text></view>
+            <view v-else-if="row.notIncluded" class="msb-row-state off" @tap.stop="openDetail(row)"><text>{{ $t('components.notIncludedState') }}</text></view>
             <view
               v-else-if="row.canInstall"
               class="msb-row-install"
@@ -218,17 +223,20 @@ import { errorText } from '@/utils/errorToast.js'
 // 插件广场左栏面板（VS Code 扩展栏形态）：搜索 + 已安装/Skill 广场/插件广场
 // 两个独立滚动分组的紧凑列表；点行在中栏开详情 tab（emit open-detail），行内快捷安装。
 // 数据与安装链路复用 MarketPane 同一组 services/api.js 封装。
-import { getApiBaseUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
+import { isVerdictless, marketFailureText, pluginLanded } from '@/utils/marketActionFailure.js'
+import { getApiBaseUrl, resolvePluginIconUrl, getCloudAccountGeneration, getMcpConnections, installBundledPlugin, getPlugins, getSkills, getSkillMarket, installMarketSkill, installMarketPlugin, rescanPlugins, rescanSkills } from '@/services/api.js'
 import AwdInlineError from './AwdInlineError.vue'
 import { pluginUpdates, refreshPluginUpdates } from '@/composables/usePluginUpdates.js'
 import { isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { planMarketUpdates } from '@/utils/marketAutoUpdate.js'
+import { updateAllMarketItems } from '@/composables/useMarketAutoUpdate.js'
 import { ICONS } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { isNewlyAuthored } from '@/utils/authoredSkills.mjs'
 import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { formatDownloads, isChineseOnly } from '@/utils/marketContent.js'
+import { formatDownloads, isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
@@ -261,6 +269,8 @@ const CATEGORY_GLYPHS = {
   other: ICONS.catOther,
 }
 
+// Plugin permission ids → the labels the install/update confirmations use (dev-board#2034 held reason)
+const HELD_PERMISSION_KEYS = { file_read: 'permFileRead', file_write: 'permFileWrite', network: 'permNetwork', im: 'permIm', notifications: 'permNotifications', editor: 'permEditor', ai: 'permAi', speech: 'permSpeech', tasks: 'permTasks', clipboard: 'permClipboard', lawfirm: 'permLawfirm', worklog_read: 'permWorklogRead' }
 const CATEGORY_KEYS = {
   contract: 'market.catContract',
   litigation: 'market.catLitigation',
@@ -300,12 +310,19 @@ export default {
       marketBusyId: '',
       pluginBusyId: '',
       rescanning: false,
+      updatingAll: false,
       // 是否已连接官网账户；随广场列表响应一起下发（付费未购项据此显示「购买」还是「需连接账户」）
       accountConnected: false,
     }
   },
   computed: {
     marketPlugins() { return this.pluginUpdateState.catalog },
+    // dev-board#2034: computed from the lists this panel already loads; no extra requests
+    updatePlan() {
+      return planMarketUpdates({ pluginCatalog: this.marketPlugins, installedPlugins: this.plugins, skillMarket: this.marketSkills, installedSkills: this.skills })
+    },
+    updatePlanById() { return Object.fromEntries(this.updatePlan.map(item => [item.id + ':' + item.kind, item])) },
+    readyUpdateCount() { return this.updatePlan.filter(item => item.status === 'ready').length },
     marketPluginLoading() { return this.pluginUpdateState.checking },
     marketPluginError() { return this.pluginUpdateState.error },
     ICONS() {
@@ -323,9 +340,13 @@ export default {
         if (s.version) metaParts.push('v' + s.version)
         if (s.author) metaParts.push(s.author)
         if (s.sourcePluginId) metaParts.push(this.$t('market.fromPluginTag'))
-        const packPending = s.packId && s.enabled && s.packReady === false
+        // 资源包没就绪时按真实状态标：在下就「下载中」，失败就「下载失败」，没装就照常显示启用状态（dev-board#2137）
+        const packWaiting = s.packId && s.enabled && s.packReady === false
+        const packPending = packWaiting && ['downloading', 'verifying', 'installing'].includes(s.packState)
+        const packFailed = packWaiting && s.packState === 'failed'
         // 一句话写 Skill：本机刚创建的（24 小时内）标「新建」并排到最前
-        const isNew = !packPending && mode !== 'disabled' && isNewlyAuthored(s)
+        const isNew = !packPending && !packFailed && mode !== 'disabled' && isNewlyAuthored(s)
+        const update = this.updatePlanById[s.id + ':skill'] || null
         rows.push({
           kind: 'skill',
           id: s.id,
@@ -335,9 +356,12 @@ export default {
           meta: metaParts.join(' · '),
           stateLabel: packPending
             ? this.$t('market.packDownloadingShort')
+            : packFailed ? this.$t('errors.packFailShort')
             : isNew ? this.$t('market.newlyCreatedTag')
+            : update ? this.$t('market.updateAvailable')
             : this.$t(ACTIVATION_STATE[mode] || 'market.activationStateAuto'),
-          stateClass: packPending ? 'downloading' : isNew ? 'new' : (mode === 'disabled' ? 'off' : 'ok'),
+          stateClass: packPending ? 'downloading' : packFailed ? 'failed' : isNew ? 'new' : update ? 'update' : (mode === 'disabled' ? 'off' : 'ok'),
+          stateTitle: update && update.status === 'held' ? this.heldReasonText(update) : '',
           isNew,
           raw: s,
         })
@@ -345,21 +369,23 @@ export default {
       for (const p of this.plugins) {
         const latest = (this.marketPlugins || []).find(item => item.id === p.id)
         const updatable = isPluginUpdateAvailable(latest, p)
+        const held = this.updatePlanById[p.id + ':plugin']?.status === 'held' ? this.updatePlanById[p.id + ':plugin'] : null
         const localizedName = typeof this.builtinPluginName === 'function' ? this.builtinPluginName(p.id) : ''
         rows.push({
           kind: 'plugin',
           id: p.id,
           name: localizedName || p.name || p.id,
           desc: p.description || '',
-          avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null,
+          avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null) || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(p.id, p.icon) : null),
           glyph: typeof getPluginGlyphPaths === 'function' ? getPluginGlyphPaths(p.id) : ICONS.blocks,
           meta: p.version ? ('v' + p.version) : '',
-          stateLabel: updatable ? this.$t('market.updateAvailable') : (p.enabled ? this.$t('market.enabledTag') : this.$t('market.disabledTag')),
-          stateClass: updatable ? 'update' : (p.enabled ? 'ok' : 'off'),
+          stateLabel: updatable || held ? this.$t('market.updateAvailable') : (p.enabled ? this.$t('market.enabledTag') : this.$t('market.disabledTag')),
+          stateClass: updatable || held ? 'update' : (p.enabled ? 'ok' : 'off'),
+          stateTitle: held ? this.heldReasonText(held) : '',
           raw: p,
         })
       }
-      return kw ? rows.filter(r => (r.name + ' ' + r.id + ' ' + r.desc).toLowerCase().includes(kw)) : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc], r.kind === 'plugin' ? this.builtinPluginNames(r.id) : [])) : rows
     },
     /** 「已安装」子分组：插件由插件注册表提供；Skill 是 AI 工作方法。 */
     installedPluginRows() {
@@ -371,7 +397,8 @@ export default {
     },
     /** 标签顺序：插件在前、Skill 在后，与 MarketPane.vue 已安装 tab 一致。 */
     installedMcpRows() {
-      return this.mcpRows.filter(r => Number(r.raw.revision) > 0 || r.raw.saved || r.raw.configured)
+      // 走官方通道的连接器（企查查 / 北大法宝）AI 已经在用，同样算「已安装」（patrol 1205-1710：原来显示 MCP 0）
+      return this.mcpRows.filter(r => Number(r.raw.revision) > 0 || r.raw.saved || r.raw.configured || r.raw.source === 'official')
     },
     installedGroups() {
       return [
@@ -405,7 +432,9 @@ export default {
         const metaParts = []
         // Q1 follow-up: same "In Chinese" tag as the full Marketplace page, first so truncation keeps it
         if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
-        if (m.version) metaParts.push('v' + m.version)
+        // dev-board#2170: an installed row shows the installed version, never a lower registry one next to 已装
+        const shownVersion = (m.installed && (this.skills.find(s => s.id === m.id) || {}).version) || m.version
+        if (shownVersion) metaParts.push('v' + shownVersion)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         // X53: plural-aware count ("1 download"), compact number in the UI language
         const dl = formatDownloads(m.downloads, this.$i18n && this.$i18n.locale)
@@ -426,12 +455,7 @@ export default {
           raw: m,
         }
       })
-      return kw
-        ? rows.filter(r => {
-            const hay = [r.name, r.id, r.desc, ...((r.raw.triggers) || [])].filter(Boolean).join(' ').toLowerCase()
-            return hay.includes(kw)
-          })
-        : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc])) : rows
     },
     pluginRows() {
       const kw = this.searchText.trim().toLowerCase()
@@ -439,7 +463,9 @@ export default {
       const rows = this.marketPlugins.map(m => {
         const metaParts = []
         if (isChineseOnly(m, this.$i18n && this.$i18n.locale)) metaParts.push(this.$t('market.contentInChinese'))
-        if (m.version) metaParts.push('v' + m.version)
+        // dev-board#2170: an installed row shows the installed version, never a lower registry one next to 已装
+        const shownVersion = ((this.plugins || []).find(p => p.id === m.id) || {}).version || m.version
+        if (shownVersion) metaParts.push('v' + shownVersion)
         if (m.bundled) metaParts.push(this.$t('pluginPlatform.bundled'))
         const author = m.authorDisplayName || m.author
         if (author) metaParts.push(author)
@@ -451,19 +477,23 @@ export default {
           id: m.id,
           name: localizedName || m.name || m.id,
           desc: m.description || '',
-          avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(m.id) : null,
+          // registry `icon` is an emoji: only an installed copy's manifest icon is used (dev-board#2134)
+          avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(m.id) : null)
+            || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(m.id, ((this.plugins || []).find(p => p.id === m.id) || {}).icon) : null),
           glyph: typeof getPluginGlyphPaths === 'function' ? getPluginGlyphPaths(m.id) : ICONS.blocks,
           meta: metaParts.join(' · ') || this.$t('market.pluginLabel'),
           installed: installedIds.has(m.id) || !!m.installed,
           updatable: isPluginUpdateAvailable(m, this.plugins.find(p => p.id === m.id)),
           paidState: state,
           // W39: a version this app is too old for is not installable from the row; the detail explains why
-          canInstall: canInstall(state) && !m.requiresHostVersion,
+          canInstall: canInstall(state) && !m.requiresHostVersion && !m.notIncluded,
           needsNewerApp: !!m.requiresHostVersion && !(installedIds.has(m.id) || !!m.installed),
+          // dev-board#1941: the Clean Enterprise Build leaves this plugin out; listed, never installable
+          notIncluded: !!m.notIncluded && !(installedIds.has(m.id) || !!m.installed),
           raw: m,
         }
       })
-      return kw ? rows.filter(r => (r.name + ' ' + r.id + ' ' + r.desc).toLowerCase().includes(kw)) : rows
+      return kw ? rows.filter(r => marketSearchMatches(kw, r.raw, [r.name, r.desc], this.builtinPluginNames(r.id))) : rows
     },
   },
   mounted() {
@@ -484,6 +514,31 @@ export default {
     uni.$off(APP_LANGUAGE_EVENT, this.reloadAll)
   },
   methods: {
+    usableAvatar(url) {
+      return usablePluginAvatar(url)
+    },
+    iconBroken(url) {
+      markPluginIconBroken(url)
+    },
+    /** 内置插件名在中英两种语言下的叫法（搜索用，patrol 1204-0720：英文界面搜「依据」也要找得到） */
+    builtinPluginNames(id) {
+      const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
+      if (!labelKey || typeof this.$t !== 'function') return []
+      // vue-i18n：t(key, 'zh-CN') 在 legacy 模式下按当前界面语言取词，换语言要走第三参 { locale }
+      return ['zh-CN', 'en-US'].map(locale => this.$t(labelKey, {}, { locale })).filter(val => val && val !== labelKey)
+    },
+    heldReasonText(item) {
+      return item.reason === 'appVersion'
+        ? this.$t('market.heldNeedsNewerApp')
+        : this.$t('market.heldNewPermissions', { list: (item.added || []).map(p => HELD_PERMISSION_KEYS[p] ? this.$t('market.' + HELD_PERMISSION_KEYS[p]) : p).join(this.$t('market.listSeparator')) })
+    },
+    async updateAll() {
+      if (this.updatingAll) return
+      this.updatingAll = true
+      try { await updateAllMarketItems() }
+      catch (e) { uni.showToast({ title: errorText(e, this.$t('market.updateFailed')), icon: 'none' }) }
+      finally { this.updatingAll = false; await this.reloadAll() }
+    },
     builtinPluginName(id) {
       const labelKey = id ? BUILTIN_PLUGIN_NAME_KEYS[id] : ''
       if (!labelKey || typeof this.$t !== 'function') return ''
@@ -496,7 +551,7 @@ export default {
     openDetail(row) {
       // group: 「语音」合并插件条目——详情页据此按本机成员 skill 合成视图，
       // 不去在线广场按这个 id 查（'voice' 不是 registry 里的条目）
-      if (row.kind === 'mcp') { this.openMcpSettings(); return }
+      if (row.kind === 'mcp') { this.openMcpSettings(row); return }
       this.$emit('open-detail', { kind: row.kind, id: row.id, name: row.name, group: !!row.group })
     },
     // 购买走系统浏览器：支付要用用户已登录的浏览器会话，内嵌 tab 里付不了
@@ -520,9 +575,11 @@ export default {
       if (fresh.kind === 'skill') await this.installSkillRow(fresh)
       else await this.installPluginRow(fresh)
     },
-    openMcpSettings() {
-      if (this.openSettingsTab) this.openSettingsTab({ nav: 'mcp' })
-      else uni.navigateTo({ url: '/pages/admin/admin?nav=mcp' })
+    // 「配置」带上连接器 id：设置页滚到那张卡并点亮它，而不是停在页顶（patrol 1205-1710）
+    openMcpSettings(row) {
+      const service = row && row.kind === 'mcp' ? row.id : ''
+      if (this.openSettingsTab) this.openSettingsTab({ nav: 'mcp', service })
+      else uni.navigateTo({ url: '/pages/admin/admin?nav=mcp' + (service ? '&service=' + encodeURIComponent(service) : '') })
     },
     mcpIdentity() { return JSON.stringify([getApiBaseUrl(), getCurrentUser()?.id, getCloudAccountGeneration()]) },
     checkMcpIdentity() {
@@ -578,6 +635,7 @@ export default {
     async installSkillRow(row) {
       if (this.marketBusyId) return
       this.marketBusyId = row.id
+      uni.$emit('awd:market-action', { id: row.id, busy: true })
       try {
         await installMarketSkill(row.id)
         uni.showToast({ title: this.$t('market.genericInstalledToast'), icon: 'none' })
@@ -590,6 +648,7 @@ export default {
         uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
       } finally {
         this.marketBusyId = ''
+        uni.$emit('awd:market-action', { id: row.id, busy: false })
       }
     },
     async installPluginRow(row) {
@@ -614,17 +673,25 @@ export default {
       })
       if (!ok) return
       this.pluginBusyId = row.id
+      uni.$emit('awd:market-action', { id: row.id, busy: true })
       try {
-        await (m.bundled ? installBundledPlugin(row.id) : installMarketPlugin(row.id))
-        uni.showToast({ title: this.$t('market.installedNoExecuteHint'), icon: 'none' })
+        try {
+          await (m.bundled ? installBundledPlugin(row.id) : installMarketPlugin(row.id))
+        } catch (e) {
+          // dev-board#2153: a timeout says nothing about the install; continue if it is there
+          if (!isVerdictless(e) || !await pluginLanded(getPlugins, row.id, m.version)) throw e
+        }
         await this.reloadAll()
+        const enabled = this.plugins.find(p => p.id === row.id)?.enabled
+        uni.showToast({ title: this.$t(enabled ? 'market.genericInstalledToast' : 'market.installedNoExecuteHint'), icon: 'none' })
         uni.$emit('awd:market-changed-from-sidebar')
       } catch (e) {
         console.error('安装插件失败:', e)
-        if (isAccountLoginRetry(e)) await this.reloadAll()
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        await this.reloadAll()
+        uni.showToast({ title: marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') }), icon: 'none' })
       } finally {
         this.pluginBusyId = ''
+        uni.$emit('awd:market-action', { id: row.id, busy: false })
       }
     },
     async rescan() {
@@ -671,6 +738,8 @@ export default {
   background: transparent;
 }
 
+.msb-update-all { margin-inline-end: 6px; padding: 2px 8px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); background: var(--awd-surface); color: var(--awd-text); font-size: var(--awd-panel-fs-meta); line-height: 16px; cursor: pointer; white-space: nowrap; }
+.msb-update-all:disabled { opacity: .55; cursor: default; }
 .msb-search {
   display: flex;
   align-items: center;
@@ -1137,6 +1206,12 @@ export default {
       color: var(--awd-warning-text);
       font-size: var(--awd-panel-fs-meta);
     }
+  }
+
+  /* 资源包下载失败：详情页里有原因和「重试」 */
+  &.failed text {
+    color: var(--awd-danger-text);
+    font-size: var(--awd-panel-fs-meta);
   }
 }
 

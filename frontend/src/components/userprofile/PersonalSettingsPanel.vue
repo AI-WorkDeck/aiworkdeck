@@ -30,6 +30,14 @@
         <text class="bind-tip">{{ $t('account.exitAutoScanHint') }}</text>
       </SettingsSection>
 
+      <!-- dev-board#2034：插件与 Skill 自动更新（默认开） -->
+      <SettingsSection v-if="isDesktop" :title="$t('market.autoUpdateGroupTitle')">
+        <SettingsRow :label="$t('market.autoUpdateLabel')">
+          <AwdSwitch :checked="marketAutoUpdate" :aria-label="$t('market.autoUpdateLabel')" @change="onMarketAutoUpdateChange" />
+        </SettingsRow>
+        <text class="bind-tip">{{ $t('market.autoUpdateHint') }}</text>
+      </SettingsSection>
+
       <SettingsSection :title="$t('account.basicInfoGroupTitle')">
         <!-- 姓名引导（Spec §6）：手机号注册的默认展示名是打码手机号，
              而同事在案卷参与人列表、时间线、批注作者里看到的就是这个字段 -->
@@ -39,7 +47,7 @@
         <SettingsRow :label="$t('account.avatarLabel')">
           <view class="avatar-preview tappable" @tap="onAvatarTap">
             <image v-if="userInfo.avatarUrl" class="avatar-image" :src="userInfo.avatarUrl" mode="aspectFill" />
-            <text v-else class="avatar-char">{{ getInitial(userInfo.displayName) || 'U' }}</text>
+            <AvatarInitial v-else :name="userInfo.displayName" text-class="avatar-char" />
           </view>
           <!-- 删除只有官网那条路有对应端点（DELETE /api/account/avatar）；
                自建服务器只有上传，没有删除，就不画这个入口 -->
@@ -48,22 +56,32 @@
           </text>
         </SettingsRow>
         <SettingsRow :label="$t('account.nicknameLabel')">
-          <!-- 自建服务器（非 local-mode / 未连接账户）服务端没有改名接口，保持只读 -->
-          <input
-            v-if="canEditProfile"
-            class="bind-input"
-            v-model="displayNameInput"
-            maxlength="48"
-            :focus="displayNameFocus"
-            :disabled="displayNameSaving"
-            :placeholder="$t('account.nicknamePlaceholder')"
-            @blur="saveDisplayName"
-            @confirm="saveDisplayName"
-          />
-          <text v-else class="form-value">{{ userInfo.displayName }}</text>
-          <text v-if="displayNameSaving" class="bind-link">{{ $t('account.nicknameSaving') }}</text>
+          <!-- 自建服务器（非 local-mode / 未连接账户）服务端没有改名接口，保持只读。
+               改名会改掉官网账户上的名字，所以是显式编辑：点「修改」→ 保存 / 取消；失焦不保存（item 6） -->
+          <template v-if="canEditProfile && displayNameEditing">
+            <input
+              class="bind-input"
+              v-model="displayNameInput"
+              maxlength="48"
+              :focus="displayNameFocus"
+              :disabled="displayNameSaving"
+              :placeholder="$t('account.nicknamePlaceholder')"
+              @confirm="saveDisplayName"
+              @keydown.esc="cancelDisplayNameEdit"
+            />
+            <text v-if="displayNameSaving" class="bind-link">{{ $t('account.nicknameSaving') }}</text>
+            <template v-else>
+              <text class="bind-link" role="button" tabindex="0" @tap="saveDisplayName()" @keydown.enter="saveDisplayName()">{{ $t('common.save') }}</text>
+              <text class="bind-link" role="button" tabindex="0" @tap="cancelDisplayNameEdit" @keydown.enter="cancelDisplayNameEdit">{{ $t('common.cancel') }}</text>
+            </template>
+          </template>
+          <template v-else>
+            <text class="form-value">{{ personalName(userInfo.displayName) || $t('account.defaultUserName') }}</text>
+            <text v-if="canEditProfile" class="bind-link" role="button" tabindex="0" @tap="startDisplayNameEdit" @keydown.enter="startDisplayNameEdit">{{ $t('account.nicknameEditAction') }}</text>
+          </template>
         </SettingsRow>
         <text v-if="displayNameError" class="form-error">{{ displayNameError }}</text>
+        <text v-else-if="displayNameEditing" class="form-hint">{{ $t('account.nicknameAccountHint') }}</text>
         <!-- 修订与批注署名：只存本机，设了就优先于昵称（editorAuthor.js REDLINE_AUTHOR_KEY） -->
         <SettingsRow :label="$t('account.redlineAuthorLabel')">
           <input
@@ -214,7 +232,7 @@ import {
 } from '@/services/api.js'
 import { loadIdentityProfile, PROFILE_SOURCE } from '@/services/accountProfile.js'
 import { submittedInputValue } from '@/utils/identityProfile.js'
-import { REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS } from '@/utils/editorAuthor.js'
+import { REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, personalName } from '@/utils/editorAuthor.js'
 
 function readRedlineAuthor() {
   try { return String(uni.getStorageSync(REDLINE_AUTHOR_KEY) || '') } catch (e) { return '' }
@@ -231,13 +249,14 @@ import { getCurrentUser, setSessionUser } from '@/utils/auth.js'
 import { signOut } from '@/utils/signOut.js'
 import { getAppLanguage, setAppLanguage, getLocaleEntry, LOCALE_REGISTRY } from '@/utils/appLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { shouldScanProjectsOnExit, setScanProjectsOnExit } from '@/utils/projectExitPreferences.js'
+import { isMarketAutoUpdateOn, setMarketAutoUpdate } from '@/utils/marketAutoUpdate.js'
 
 export default {
   name: 'PersonalSettingsPanel',
-  components: { AwdSwitch, LanguagePicker, SettingsSection, SettingsRow },
+  components: { AvatarInitial, AwdSwitch, LanguagePicker, SettingsSection, SettingsRow },
   computed: {
     isDesktop() {
       return isDesktopHost()
@@ -268,6 +287,7 @@ export default {
       displayNameSaving: false,
       displayNameError: '',
       displayNameFocus: false,
+      displayNameEditing: false,
       avatarBusy: false,
 
       // 授权状态（桌面端）：{ unlocked, mode, plan, activatedAt?, accountConnected, edition }
@@ -282,6 +302,7 @@ export default {
       // 选项标签用各自母语，刻意不随语言翻译。
       appLanguage: getAppLanguage(),
       exitAutoScan: shouldScanProjectsOnExit(),
+      marketAutoUpdate: isMarketAutoUpdateOn(),
       appLanguageOptions: (Array.isArray(LOCALE_REGISTRY) ? LOCALE_REGISTRY : []).map((entry) => ({
         value: entry.code,
         label: entry.nativeName,
@@ -345,8 +366,6 @@ export default {
     }
   },
   methods: {
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     async loadUserInfo() {
       const user = getCurrentUser()
       if (user) {
@@ -387,8 +406,22 @@ export default {
         return
       }
       this._pendingNameFocus = false
+      this.startDisplayNameEdit()
+    },
+    personalName,
+    startDisplayNameEdit() {
+      // 官网给的默认名是邮箱/打码手机号时不预填：那不是名字，让用户直接写自己的（dev-board#2054）
+      this.displayNameInput = personalName(this.userInfo.displayName)
+      this.displayNameError = ''
+      this.displayNameEditing = true
       this.displayNameFocus = false
       this.$nextTick(() => { this.displayNameFocus = true })
+    },
+    cancelDisplayNameEdit() {
+      if (this.displayNameSaving) return
+      this.displayNameInput = this.userInfo.displayName || ''
+      this.displayNameError = ''
+      this.displayNameEditing = false
     },
     /**
      * 存昵称。@blur 与 @confirm 都会调到这里（回车之后紧接着失焦），
@@ -398,6 +431,11 @@ export default {
       const next = String(submittedInputValue(e, this.redlineAuthorInput) || '').trim()
       if (next.length > MAX_REDLINE_AUTHOR_CHARS) {
         this.redlineAuthorError = this.$t('account.nicknameTooLong')
+        return
+      }
+      // 署名会落进交给对方的文档：邮箱、手机号、占位名一律不收（与昵称同一条规则，dev-board#2054）
+      if (next && !personalName(next)) {
+        this.redlineAuthorError = this.$t('account.nicknameNotAName')
         return
       }
       this.redlineAuthorError = ''
@@ -418,10 +456,16 @@ export default {
         // 清空不算「改成空名」：空展示名同事那边照样看不出是谁，回落到原值
         this.displayNameInput = current
         this.displayNameError = ''
+        this.displayNameEditing = false
         return
       }
       if (next.length > 24) {
         this.displayNameError = this.$t('account.nicknameTooLong')
+        return
+      }
+      // 邮箱、手机号、「本机用户」这类占位名存上去，顶栏与修订署名都不会当名字用（dev-board#2054）
+      if (!personalName(next)) {
+        this.displayNameError = this.$t('account.nicknameNotAName')
         return
       }
       this.displayNameSaving = true
@@ -431,6 +475,7 @@ export default {
         const saved = (data && data.displayName) || next
         this.userInfo = { ...this.userInfo, displayName: saved }
         this.displayNameInput = saved
+        this.displayNameEditing = false
         setSessionUser(this.userInfo)
         // displayNameIsDefault 跟着变（引导条随之消失），所以要重拉而不是本地推断
         await this.loadAccountProfile()
@@ -585,6 +630,10 @@ export default {
     // 与应用菜单「退出登录…」共用一份，别在这里另写一条会漂的。
     handleLogout() {
       signOut()
+    },
+    onMarketAutoUpdateChange(next) {
+      setMarketAutoUpdate(next)
+      this.marketAutoUpdate = isMarketAutoUpdateOn()
     },
     onExitAutoScanChange(next) {
       setScanProjectsOnExit(next)

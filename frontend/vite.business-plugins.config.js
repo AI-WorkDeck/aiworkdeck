@@ -4,15 +4,19 @@ import { defineConfig } from 'vite'
 import uni from '@dcloudio/vite-plugin-uni'
 import { resolve } from 'node:path'
 import { readdir } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { baseCompile } from '@intlify/message-compiler'
 import { SUPPORTED_LOCALE_CODES } from './src/locales/registry.js'
+import { collectInputs, tmpInputsPath } from './scripts/business-plugin-stamp.mjs'
 // Vite module IDs use forward slashes even when node:path resolves Windows paths.
 const normalizePath = path => path.replace(/\\/g, '/')
 const root = normalizePath(resolve(__dirname))
 const panels = { search: 'components/SearchPanel.vue', desensitize: 'components/DesensitizePane.vue', 'litigation-visual': 'components/LitigationVisualPanel.vue', insight: '../plugin-app/insight/Panel.vue', voice: '../plugin-app/voice/Panel.vue', calendar: '../plugin-app/calendar/Panel.vue', favorites: '../plugin-app/favorites/Panel.vue', clipboard: '../plugin-app/clipboard/Panel.vue' }
 const id = process.env.AWD_BUSINESS_PLUGIN
 if (!panels[id]) throw new Error('Unknown business plugin: ' + id)
+// Files read outside the module graph (config imports, inlined locales) for the freshness stamp.
+const stampExtras = [resolve(root, 'src/locales/registry.js')]
 export default defineConfig({
   root: resolve(root, 'plugin-app'),
   base: './',
@@ -40,7 +44,10 @@ export default defineConfig({
         locales[language] = {}
         const dir = resolve(root, 'src/locales', language)
         const files = pluginNamespaces ? pluginNamespaces.map(ns => ns + '.js') : (await readdir(dir)).filter(f => f.endsWith('.js'))
-        for (const file of files) locales[language][file.slice(0, -3)] = (await import(pathToFileURL(resolve(dir, file)).href)).default
+        for (const file of files) {
+          stampExtras.push(resolve(dir, file))
+          locales[language][file.slice(0, -3)] = (await import(pathToFileURL(resolve(dir, file)).href)).default
+        }
       }
       return 'export default ' + compile(locales)
     },
@@ -53,6 +60,9 @@ export default defineConfig({
           : /^i18n(?:\/index\.js)?$/.test(path) ? resolve(root, 'plugin-app/adapters/i18n.js') : resolve(root, 'src', path)
         return quote + normalizePath(target) + quote
       })
+    },
+    buildEnd(error) {
+      if (!error) writeFileSync(tmpInputsPath(id), JSON.stringify(collectInputs([...this.getModuleIds()], stampExtras)))
     },
     generateBundle(_options, bundle) {
       // Uni includes an unused remote pull-to-refresh decoration. Packaged

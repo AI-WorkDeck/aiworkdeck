@@ -23,6 +23,7 @@ export default {
   "stateServiceStarted": "서비스 시작됨(기능 미확인)",
   "errorServiceUnavailable": "구성 요소 서비스를 시작할 수 없습니다. 설치 상태를 확인하고 다시 시도하세요.",
   "stateDownloadingRuntime": "런타임 다운로드 중 {percent}%",
+  "downloadSource": "다운로드 위치 {source} · {rate}",
   "stateDownloadingModel": "모델 다운로드 중 {percent}%",
   "stateStartingService": "구성 요소 시작 중…",
   "stateVerifyingRuntime": "다운로드 검증 중…",

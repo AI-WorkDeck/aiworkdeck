@@ -36,14 +36,11 @@
                   mode="aspectFill"
                 />
                 <view v-else class="user-avatar-placeholder">
-                  <text class="avatar-text">{{ getInitial(userInfo.displayName) || 'U' }}</text>
+                  <AvatarInitial :name="userInfo.displayName" text-class="avatar-text" />
                 </view>
               </view>
               <view class="sidebar-user-info">
-                <text class="user-name">{{ userInfo.displayName || $t('account.defaultUserName') }}</text>
-                <view class="user-role-tag">
-                  <text class="role-text">{{ $t('account.standardUserRole') }}</text>
-                </view>
+                <text class="user-name">{{ shownName(userInfo.displayName) }}</text>
               </view>
             </view>
             <!-- 三组：「个人」、「系统」（原系统设置各分区）与垫底的「我的工作」（原个人中心的工作记录等四栏）。
@@ -132,7 +129,7 @@
                 <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
               </view>
               <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
-              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="catalogDefaultModel ? $t('admin.effectiveDefaultModel', { model: catalogDefaultModel }) : ''">
+              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
                 <AwdSelect
                   class="mode-picker"
                   :range="modelLabels('defaultModel')"
@@ -187,7 +184,7 @@
         </scroll-view>
 
         <scroll-view v-else-if="activeNav === 'mcp'" scroll-y class="config-scroll">
-          <McpConnectionsPanel />
+          <McpConnectionsPanel :focus-id="initialService" />
         </scroll-view>
 
         <!-- 账户与用量（仅桌面端：连接 AI WorkDeck 账户、余额） -->
@@ -440,10 +437,10 @@
                   </view>
                   <view class="account-row">
                     <view class="account-avatar">
-                      <text class="account-avatar-text">{{ getInitial(account.displayName) || 'U' }}</text>
+                      <AvatarInitial :name="account.displayName" text-class="account-avatar-text" />
                     </view>
                     <view class="account-identity">
-                      <text class="provider-name">{{ account.displayName || $t('admin.accountTitle') }}</text>
+                      <text class="provider-name">{{ shownName(account.displayName) }}</text>
                       <text v-if="accountPlanLabel" class="account-sub">{{ accountPlanLabel }}</text>
                     </view>
                     <view class="account-actions">
@@ -639,6 +636,7 @@
                 <OptionalComponentCard :item="item" :selectable="false" />
               </view>
           </SettingsSection>
+          <PluginPacksPanel />
           <ExternalDependenciesPanel />
         </scroll-view>
 
@@ -666,6 +664,7 @@
                     {{ $t('admin.updateReady', { version: update.available && update.available.version }) }}
                   </text>
                   <text v-else-if="update.phase === 'error'" class="comp-error">{{ $t('admin.updateCheckFailedMsg', { error: update.error }) }}</text>
+                  <text v-else-if="update.verifyBlocked" class="comp-sub">{{ $t('admin.updateVerifyBlocked') }}</text>
                   <text v-else-if="update.checkedAt && !update.majorAvailable" class="comp-sub">{{ $t('admin.upToDate') }}</text>
                   <view v-if="update.phase === 'downloading' && update.progress && update.progress.total" class="comp-progress">
                     <view
@@ -790,10 +789,6 @@
                   <view class="telemetry-kpi">
                     <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.agent || 0 }}</text>
                     <text class="telemetry-kpi-label">{{ $t('admin.kpiAgentEdits') }}</text>
-                  </view>
-                  <view class="telemetry-kpi">
-                    <text class="telemetry-kpi-num">{{ telemetrySummary.editorActions.human || 0 }}</text>
-                    <text class="telemetry-kpi-label">{{ $t('admin.kpiHumanEdits') }}</text>
                   </view>
                 </view>
                 <view
@@ -1119,7 +1114,7 @@ import {
   firmCloudAction,
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
@@ -1147,6 +1142,7 @@ import OcrRoutingSettings from '@/components/admin/OcrRoutingSettings.vue'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
+import PluginPacksPanel from '@/components/admin/PluginPacksPanel.vue'
 import MemoryBrowser from '@/components/MemoryBrowser.vue'
 import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
@@ -1157,6 +1153,7 @@ import SettingsRow from '@/components/settings/SettingsRow.vue'
 import { matterTypeLabel } from '@/config/matterTypes.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
+import { personalName } from '@/utils/editorAuthor.js'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { openPermissionOnboarding, normalizePermissionItems } from '@/utils/permissionOnboarding.js'
 
@@ -1214,12 +1211,13 @@ export function resolveAdminNavKey(key) {
 export default {
   name: 'AdminPane',
   components: {
+    AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
-    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel,
+    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
   },
   /**
@@ -1365,6 +1363,8 @@ export default {
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
       modelCatalogError: '',
+      // 对话框在本机选的模型（ai_selected_model）。聊天每轮按它发，优先于默认模型（巡检 1203-1530）
+      composerModelId: '',
       modelCatalogNeedsSignIn: false,
       // 平台 AI 通道是否可选（= 是否已连接账户），来自 /api/account/status
       platformAiAvailable: false,
@@ -1668,6 +1668,20 @@ export default {
     catalogDefaultModel() {
       return (this.modelCatalog && this.modelCatalog.defaultModel) || ''
     },
+    // 只说默认模型会误导：对话框选了具体模型或「智能模式」时，聊天根本不用它。
+    // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
+    defaultModelHint() {
+      const lines = []
+      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      const picked = this.composerModelId
+      if (picked === 'auto') {
+        lines.push(this.$t('admin.composerAutoOverride'))
+      } else if (picked && picked !== this.catalogDefaultModel) {
+        const hit = this.catalogModels.find((m) => m.id === picked)
+        lines.push(this.$t('admin.composerModelOverride', { model: hit ? hit.name : picked }))
+      }
+      return lines.join('\n')
+    },
     walletCircleFirm() {
       return (this.walletData && this.walletData.circleFirm)
         || (this.accountPlatform && this.accountPlatform.circleFirm)
@@ -1697,6 +1711,8 @@ export default {
       immediate: true,
       handler(key) {
         if (key === 'personal_settings' && this.isDesktop && this.accountLoadState !== 'ready' && typeof this.loadAccount === 'function') this.loadAccount()
+        // 嵌在工作台里时整页是一个滚动容器：换分区不回顶，短页面整块落在视口上方，看着像空白（巡检 1205-0250）
+        if (this.embedded && this.$el && this.$el.scrollTop) this.$el.scrollTop = 0
       },
     },
     /*
@@ -1739,10 +1755,15 @@ export default {
       }
     }
     uni.$on('awd:wallet-refresh', this._onWalletRefresh)
+    this.readComposerModel()
+    this._onComposerModelChanged = () => this.readComposerModel()
+    uni.$on('awd:composer-model-changed', this._onComposerModelChanged)
     // 个人设置那边改了昵称/头像：侧栏用户卡与账户卡都要跟着变（同一份权威源）
     this._onIdentityUpdated = () => {
       this.loadUserInfo()
       this.loadAccountProfile()
+      // 账户卡的名字读的是 /api/account/status，不重拉就一直显示改名前的（dev-board#2054）
+      if (this.isDesktop) this.loadAccount()
     }
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
@@ -1784,6 +1805,10 @@ export default {
     }
     // 记忆改为内嵌后本组件不再持有全局 overlay（dev-board#879）；弹窗态的
     // MemoryBrowser 自己按实例键释放，这里不能再无条件清空别的浮层的持有。
+    if (this._onComposerModelChanged) {
+      uni.$off('awd:composer-model-changed', this._onComposerModelChanged)
+      this._onComposerModelChanged = null
+    }
     if (this._onWalletRefresh) {
       uni.$off('awd:wallet-refresh', this._onWalletRefresh)
       this._onWalletRefresh = null
@@ -1802,6 +1827,10 @@ export default {
     }
   },
   methods: {
+    // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
+    shownName(name) {
+      return personalName(name) || this.$t('account.defaultUserName')
+    },
     // 律所审计日志（S20）：问一次服务端「我是不是律所管理员」。未连接账户、不在律所、
     // 服务器没开名录都只是不显示这一栏，不提示、不弹登录层。
     probeFirmAudit() {
@@ -2017,8 +2046,6 @@ export default {
         },
       })
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     /**
      * 侧栏用户卡的数据 + 「系统」组的可见性。先用缓存的登录用户渲染，再拉
      * /api/auth/me 校正（缓存的登录响应里没有 isAdmin 这类字段）。
@@ -2485,6 +2512,14 @@ export default {
       }
     },
     // ---------- 模型目录与区域 ----------
+    readComposerModel() {
+      try {
+        const v = uni.getStorageSync('ai_selected_model')
+        this.composerModelId = typeof v === 'string' ? v.trim() : ''
+      } catch (e) {
+        this.composerModelId = ''
+      }
+    },
     async loadModelCatalog() {
       if (this._modelCatalogDisposed) return
       try {
@@ -3234,19 +3269,6 @@ $brand-accent: $brand-mint;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.user-role-tag {
-    align-self: flex-start;
-    background: var(--awd-surface-2);
-    padding: 1px 8px;
-    border-radius: 999px;
-}
-
-.role-text {
-    font-size: var(--awd-panel-fs-meta);
-    color: var(--awd-text-2);
-    font-weight: 500;
 }
 
 /* 关于（AGPL §0 告示）。次级文字色 + 小字：不抢眼，但常在、不可关闭、可选中可点。
@@ -4484,7 +4506,7 @@ $brand-accent: $brand-mint;
   line-height: 1.6;
   color: var(--awd-text-2);
   white-space: pre-wrap;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
   max-height: 260px;
   overflow: auto;
 }

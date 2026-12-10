@@ -5,16 +5,18 @@
 // 喂的是**真实现**——判据走样的话这份用例就白测了。
 import { readFileSync } from 'node:fs'
 import * as grouping from '../../src/utils/inlineReviewGrouping.js'
+import { writingReviewersText } from '../../src/utils/writingReviewModels.js'
 
 const SRC = readFileSync(new URL('../../src/components/InlineReviewPanel.vue', import.meta.url), 'utf8')
 
 export function makeInlineReviewComponent() {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
-  const names = Object.keys(grouping)
+  const deps = { ...grouping, writingReviewersText, getAppLanguage: () => 'en-US' }
+  const names = Object.keys(deps)
   // eslint-disable-next-line no-new-func
   const factory = new Function(...names, script.replace('export default', 'return'))
-  return factory(...names.map((n) => grouping[n]))
+  return factory(...names.map((n) => deps[n]))
 }
 
 /** props 直接铺到 this 上；computed 挂成不带缓存的取值器，改完 data 立刻读到新值。 */

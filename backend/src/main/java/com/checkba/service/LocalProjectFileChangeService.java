@@ -37,6 +37,7 @@ public class LocalProjectFileChangeService {
 
     public SseEmitter connect(Long projectId, Long userId) {
         SseEmitter emitter = new SseEmitter(0L);
+        if (closing) { emitter.complete(); return emitter; }
         Subscription subscription = new Subscription(projectId, userId);
         subscriptions.put(emitter, subscription);
         emitter.onCompletion(() -> subscriptions.remove(emitter));
@@ -74,6 +75,16 @@ public class LocalProjectFileChangeService {
     private void close(SseEmitter emitter) {
         subscriptions.remove(emitter);
         try { emitter.complete(); } catch (Exception ignored) { }
+    }
+
+    private volatile boolean closing;
+
+    // 桌面退出（dev-board#2103）：ContextClosedEvent 在 Web 服务器优雅停机阶段之前发布。此刻不收尾长连接，
+    // 优雅停机会把它们当「进行中的请求」一直等满 timeout-per-shutdown-phase（30 s）。@PreDestroy 太晚。
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void closeAllOnShutdown() {
+        closing = true;
+        shutdown();
     }
 
     @PreDestroy

@@ -196,3 +196,45 @@ test('I-3 ChatInterface：没有消息 → ack(false)，不发', async () => {
   assert.deepEqual(acks, [false])
   assert.deepEqual(sent, [])
 })
+
+// ---- 巡检 1204-2110：审阅里有未提交的改动/批注时，卡片「按此推进」先确认，不静默丢掉修订 ----
+function loadApprovePlain() {
+  const m = CARD.match(/\n {4}approvePlain\(\) \{([\s\S]*?)\n {4}\},\n {4}emitApprovePlain\(\) \{/)
+  assert.ok(m, '找不到 approvePlain')
+  // eslint-disable-next-line no-new-func
+  return new Function('uni', 'return function () {' + m[1] + '\n}')
+}
+function cardVm(review) {
+  const calls = []
+  const vm = {
+    localResolved: false,
+    reviewInProgress: !!review,
+    ownReviewState: review,
+    $t: (k, p) => (p ? k + JSON.stringify(p) : k),
+    emitApprovePlain() { calls.push('approve'); this.localResolved = true }
+  }
+  return { vm, calls }
+}
+test('1204-2110: review open with unsubmitted edits -> Proceed asks first; cancel keeps the card', () => {
+  const modals = []
+  const uni = { showModal: (o) => modals.push(o) }
+  const { vm, calls } = cardVm({ status: 'open', hunks: 2, comments: 1 })
+  loadApprovePlain()(uni).call(vm)
+  assert.equal(calls.length, 0, 'must not send the original plan before the user confirms')
+  assert.equal(modals.length, 1)
+  assert.match(modals[0].content, /chat\.planReviewUnsubmittedContent/)
+  assert.match(modals[0].content, /"hunks":2/)
+  assert.match(modals[0].content, /editor\.planReview\.submit/)
+  modals[0].success({ confirm: false })
+  assert.equal(calls.length, 0)
+  modals[0].success({ confirm: true })
+  assert.deepEqual(calls, ['approve'])
+})
+test('1204-2110: no review, or a review with nothing changed -> Proceed goes straight through', () => {
+  const uni = { showModal: () => assert.fail('no dialog expected') }
+  for (const review of [null, { status: 'open', hunks: 0, comments: 0 }]) {
+    const { vm, calls } = cardVm(review)
+    loadApprovePlain()(uni).call(vm)
+    assert.deepEqual(calls, ['approve'])
+  }
+})

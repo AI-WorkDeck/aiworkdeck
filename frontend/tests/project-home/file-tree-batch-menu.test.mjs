@@ -18,7 +18,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { collapseToTopmostSelected, summarizeDeleteResults } from '../../src/utils/fileTreeRecycle.js'
+import { collapseToTopmostSelected, summarizeDeleteResults, collectSubtreeIds } from '../../src/utils/fileTreeRecycle.js'
 
 const SRC = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 const TAG_SELECTOR = readFileSync(new URL('../../src/components/TagSelector.vue', import.meta.url), 'utf8')
@@ -27,15 +27,15 @@ const EN = readFileSync(new URL('../../src/locales/en-US/fileTree.js', import.me
 
 const IMPORT_NAMES = [
   'getProjectFiles', 'createFolder', 'createFile', 'renameFile', 'deleteFile', 'deleteFilePerm',
-  'restoreFileApi', 'getRecycleBinFiles', 'moveFile', 'batchDeleteFiles', 'batchMoveFiles',
+  'restoreFileApi', 'noteLinkedFilesChanged', 'getRecycleBinFiles', 'moveFile', 'batchDeleteFiles', 'batchMoveFiles',
   'batchCopyFiles', 'getApiBaseUrl', 'getContributedTemplates', 'createFileFromContributedTemplate',
-  'getSessionId', 'host', 'findTopmostDeletedAncestor', 'summarizeDeleteResults', 'collapseToTopmostSelected',
+  'getSessionId', 'host', 'findTopmostDeletedAncestor', 'summarizeDeleteResults', 'collapseToTopmostSelected', 'collectSubtreeIds',
   'groupByParent', 'buildTreeFromGroups', 'evidenceRefCounts', 'createRefCountsFetcher',
   'warmDragImage', 'applyDragImage', 'FileTypeIcon', 'TagChip', 'TagFilter', 'TagSelector',
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile',
   'nativeDataTransfer', 'isExternalFileDrag', 'claimExternalDrop', 'isTranscribableMediaItem',
-  'showDialog',
+  'showDialog', 'taskStore',
 ]
 
 const FILES = [
@@ -49,6 +49,7 @@ function makeVm({ replies = [] } = {}) {
   const calls = { batchDeleteFiles: [], batchCopyFiles: [], batchMoveFiles: [], deleteFilePerm: [], dialogs: [], emits: [], toasts: [], clipboard: [] }
   const queue = [...replies]
   const stubs = {
+    taskStore: { byProject: {} },
     batchDeleteFiles: async (...a) => { calls.batchDeleteFiles.push(a) },
     batchCopyFiles: async (...a) => { calls.batchCopyFiles.push(a) },
     batchMoveFiles: async (...a) => { calls.batchMoveFiles.push(a) },
@@ -56,6 +57,7 @@ function makeVm({ replies = [] } = {}) {
     deleteFilePerm: async (...a) => { calls.deleteFilePerm.push(a) },
     collapseToTopmostSelected,
     summarizeDeleteResults,
+    collectSubtreeIds,
     showDialog: async (opts) => {
       calls.dialogs.push(opts)
       return queue.length ? queue.shift() : { confirm: false, cancel: true }
@@ -516,10 +518,10 @@ test('#988 回收站：逐个勾 c、d 后文件夹显示已勾但集合只有 c
   assert.equal(vm.getCheckState(BIN[0]), 'checked')
   assert.deepEqual(vm.checkedIds.sort((a, b) => a - b), [3, 4])
 
+  // 巡检 1202-0230：回收站右键只给「还原 / 彻底删除」（不再有加入对话等正常文件操作），仍作用于整组勾选
   vm.handleContextMenu(BIN[2], rightClick())
-  vm.handleContextAddToAi()
-  const added = vm.calls.emits.find(e => e[0] === 'add-to-ai')[1].map(f => f.id).sort((a, b) => a - b)
-  assert.deepEqual(added, [3, 4], '回收站节点不在 allFiles，右键作用项要从 recycleBin 找')
+  assert.deepEqual(vm.recycleMenu.selectionIds.map(Number).sort((a, b) => a - b), [3, 4], '回收站多选右键作用于整组')
+  vm.closeRecycleMenu()
 
   vm.openBatchAction('delete')
   await tick(); await tick()
@@ -643,4 +645,35 @@ test('#988 整个文件夹勾着后文件树新增了文件：工具栏复制 / 
   vm.pendingBatchAction = 'move'
   await vm.executeBatchAction()
   assert.deepEqual(vm.calls.batchMoveFiles[0][1].map(Number).sort((a, b) => a - b), [11, 12])
+})
+
+// ---------------- RC1 Explorer: Esc on Copy to… / Move to… ----------------
+
+test('RC1 复制到…/移动到… 选文件夹弹窗按 Esc 关闭', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  globalThis.document = { querySelector: () => null }
+  const e = esc()
+  try { vm.onTagDialogKeydown(e) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, false)
+  assert.equal(e.defaultPrevented, true)
+})
+
+test('RC1 弹窗里正给新文件夹起名时，Esc 留给输入框，不关弹窗', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  vm.renamingId = 55
+  globalThis.document = { querySelector: () => null }
+  const e = esc()
+  try { vm.onTagDialogKeydown(e) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, true)
+  assert.equal(e.defaultPrevented, false)
+})
+
+test('RC1 上面叠着确认框（awd-dlg-mask）时 Esc 归确认框', () => {
+  const vm = makeVm()
+  vm.showFolderSelector = true
+  globalThis.document = { querySelector: () => ({}) }
+  try { vm.onTagDialogKeydown(esc()) } finally { delete globalThis.document }
+  assert.equal(vm.showFolderSelector, true)
 })

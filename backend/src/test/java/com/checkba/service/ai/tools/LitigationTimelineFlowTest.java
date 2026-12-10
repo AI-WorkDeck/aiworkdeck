@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,6 +109,13 @@ class LitigationTimelineFlowTest {
         assertTrue(g.contains("write_file"));
         assertTrue(g.contains("子序列"));
         assertTrue(LitigationTimelineTools.STEP_GUIDANCE.contains("<question>"));
+        // HistoryReplayShape cuts quoted pipeline results at this marker line: keep every guidance block starting with one
+        for (String block : new String[]{LitigationTimelineTools.START_GUIDANCE, LitigationTimelineTools.STEP_GUIDANCE}) {
+            assertTrue(java.util.regex.Pattern.compile("(?m)^[ \\t]*─{2,}[^\\n]*?给你（AI）").matcher(block).find(), block);
+        }
+        // dev-board#2115：每步返回都重申「写给用户的话不提内部名」，模型最后读到的就是它
+        assertTrue(LitigationTimelineTools.STEP_GUIDANCE.contains("check_")
+                && LitigationTimelineTools.STEP_GUIDANCE.contains("verdicts.json"));
     }
 
     @Test
@@ -202,7 +210,7 @@ class LitigationTimelineFlowTest {
         folder.setId(900L);
         folder.setName("催告经过时间轴");
         folder.setIsFolder(true);
-        when(visual.createFolderTolerant(anyLong(), any(), anyString())).thenReturn(folder);
+        when(visual.diagramFolder(anyLong(), any(), anyString(), any())).thenReturn(folder);
         when(visual.outputParentId(7L, null)).thenReturn(500L);
         when(visual.registerArtifact(anyLong(), anyLong(), any(Path.class), anyString()))
                 .thenAnswer(inv -> {
@@ -225,8 +233,16 @@ class LitigationTimelineFlowTest {
 
         // ---- 三轮勾选。style 故意传空：必须落到奇川风（上游裸默认是歸藏风的坑） ----
         assertTrue(tools.litigation_timeline_step("pick", "全部", null, null).contains("──给你（AI）──"));
-        tools.litigation_timeline_step("span", "全部", null, null);
-        tools.litigation_timeline_step("style", "", null, null);
+        // dev-board#2130：答完第一轮后应用重启，第二轮接着走，不回到「先调 start」
+        forgetInMemorySessions();
+        String spanned = tools.litigation_timeline_step("span", "全部", null, null);
+        assertFalse(spanned.contains("会话不存在"), spanned);
+        // 范围内句子直接在 style 的返回里：模型读不到管线临时目录里的 scope.txt（QA N19）
+        String styled = tools.litigation_timeline_step("style", "", null, null);
+        assertFalse(styled.contains("scope.txt"), styled);
+        for (Map.Entry<Integer, String> e : sentences.entrySet()) {
+            assertTrue(styled.contains("[" + e.getKey() + "] "), "in-scope sentence " + e.getKey() + " inline: " + styled);
+        }
 
         // ---- 模型产出：verdicts + parts 随 offer 提交 ----
         Pattern dateRe = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
@@ -292,14 +308,74 @@ class LitigationTimelineFlowTest {
         String note = tools.litigation_timeline_render(7L, "催告经过时间轴", null,
                 JSONUtil.toJsonStr(Map.of("items.json", items)));
         assertTrue(note.contains("[本图已交付]"), note);
+        // dev-board#2114：交付即本轮结尾，不再挂 <question>
+        assertTrue(note.contains(LitigationVisualTools.DELIVERY_ENDS_THE_TURN), note);
         assertTrue(note.contains(".svg") || note.contains("svg"), note);
         assertTrue(note.contains("溯源索引"), "溯源索引（POI 三线表）应随交付生成：" + note);
         // 产出文件夹统一收进根目录下的「诉讼可视化」父文件夹（dev-board#1713）
-        Mockito.verify(visual).createFolderTolerant(Mockito.eq(7L), Mockito.eq(500L), anyString());
+        // dev-board#2130：同名旧图在场时另起「名称 (2)」，所以文件夹按本次产物文件名挑
+        Mockito.verify(visual).diagramFolder(Mockito.eq(7L), Mockito.eq(500L), anyString(),
+                Mockito.argThat(names -> names.stream().anyMatch(n -> n.endsWith(".svg"))));
 
         // ---- 幂等：同一份 items 再渲染一次要被短路 ----
         String again = tools.litigation_timeline_render(7L, "催告经过时间轴", null, null);
         assertTrue(again.contains("[本次调用没有重新出图]"), again);
+    }
+
+    /** 模拟应用重启：会话表在内存里，重启后是空的。 */
+    @SuppressWarnings("unchecked")
+    private static void forgetInMemorySessions() throws Exception {
+        java.lang.reflect.Field f = LitigationTimelineTools.class.getDeclaredField("SESSIONS");
+        f.setAccessible(true);
+        ((Map<String, ?>) f.get(null)).clear();
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：重启后按会话找回时间轴工作目录，渲染序号接着已有的 out-N")
+    void sessionIsFoundAgainAfterARestart() throws Exception {
+        String conv = "tl-restart-" + System.nanoTime();
+        ProjectContextHolder.setConversationId(conv);
+        Path dir = LitigationTimelineTools.stableWorkdir(conv);
+        try {
+            Files.createDirectories(dir.resolve("out-1"));
+            Files.writeString(dir.resolve("state.json"), "{\"stage\":\"span\"}", StandardCharsets.UTF_8);
+            forgetInMemorySessions();
+            LitigationTimelineTools.Session s = LitigationTimelineTools.session();
+            assertNotNull(s, "state.json on disk: the run continues instead of starting over");
+            assertEquals(dir, s.workdir);
+            assertEquals(1, s.renderSeq);
+
+            ProjectContextHolder.setConversationId(conv + "-other");
+            forgetInMemorySessions();
+            assertNull(LitigationTimelineTools.session(), "another conversation never picks up this one's state");
+        } finally {
+            ProjectContextHolder.clear();
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("scope.txt 的句子嵌进阶段返回，指向文件的行去掉；没有文件时原样返回（QA N19）")
+    void scopeSentencesAreInlinedInPlaceOfTheFilePointer() throws Exception {
+        Path dir = Files.createTempDirectory("tl-scope-");
+        try {
+            String text = "已选：奇川风\n\n勾选范围是全部材料，共 2 句。\n"
+                    + "  句子全文（带原句号）：scope.txt　　句号清单：scope_sids.json\n"
+                    + "  读 scope.txt 逐句判定；不必读 state.json，也不必自己重算范围。\n然后跑：pipeline offer";
+            assertEquals(text, LitigationTimelineTools.inlineScopeSentences(dir, text), "no scope.txt yet: unchanged");
+            Files.writeString(dir.resolve("scope.txt"), "[0] 第一句。\n[3] 第四句。\n", StandardCharsets.UTF_8);
+            String out = LitigationTimelineTools.inlineScopeSentences(dir, text);
+            assertFalse(out.contains("scope.txt"), out);
+            assertTrue(out.contains("[0] 第一句。\n[3] 第四句。"), out);
+            assertTrue(out.indexOf("共 2 句") < out.indexOf("[0] 第一句") && out.indexOf("[3] 第四句") < out.indexOf("然后跑"), out);
+            assertEquals("别的阶段", LitigationTimelineTools.inlineScopeSentences(dir, "别的阶段"));
+        } finally {
+            try (var walk = Files.walk(dir)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+            }
+        }
     }
 
     @Test
@@ -449,5 +525,44 @@ class LitigationTimelineFlowTest {
             }
         }
         return out;
+    }
+
+    @Test
+    void deliveredPngDropsThePipelinesPngMissLine() {
+        // pipeline.py 的「可编辑格式」清单：f"  {_f:<11}{name or '（未生成）':<34}{_note}"
+        String pipeline = "可编辑格式：\n"
+                + String.format("  %-11s%-34s%s%n", "SVG", "案件时间轴.svg", "母版")
+                + String.format("  %-11s%-34s%s%n", "PNG", "（未生成）", "未生成：本机没有能出 PNG 的工具。")
+                + String.format("  %-11s%-34s%s%n", "PPTX", "（未生成）", "未生成：python-pptx missing")
+                + "核对清单（图上从先到后）：\n";
+        String cleaned = LitigationTimelineTools.withoutPipelinePngMiss(pipeline);
+        assertFalse(cleaned.contains("PNG"), cleaned);
+        // 其他格式的「未生成」照实保留：那些确实没出
+        assertTrue(cleaned.contains("PPTX") && cleaned.contains("python-pptx missing"), cleaned);
+        assertTrue(cleaned.contains("案件时间轴.svg") && cleaned.contains("核对清单"), cleaned);
+        // 管线出了 PNG 的那行不动
+        String ok = String.format("  %-11s%-34s%s%n", "PNG", "案件时间轴.png", "位图预览与归档（cairosvg）");
+        assertEquals(ok, LitigationTimelineTools.withoutPipelinePngMiss(ok));
+    }
+
+    @Test
+    @DisplayName("勾选清单的选项由代码列出「编号 · 名称」，答复取回编号（dev-board#2130：第一轮只剩 1–17）")
+    void checklistOptionsCarryNamesAndAnswersMapBack() {
+        String pick = "第一轮 · 制作图表的材料来源（2 份）\n\n  [1] 买卖合同\n      12 句，其中 3 句带日期　2022.11 至 2023.02\n"
+                + "      首句：甲乙双方签订本合同\n\n  [2] 起诉状\n      30 句\n\n  [全部] 全部材料\n";
+        String opts = LitigationTimelineTools.optionLines("pick", pick);
+        assertTrue(opts.contains("<option>1 · 买卖合同</option>\n<option>2 · 起诉状</option>\n<option>全部材料</option>"), opts);
+
+        String offer = "  1. 合同签订与履行　（日期型）\n     213 句，其中 7 句是事实\n     首：甲\n     末：乙\n\n"
+                + "  2. 诉讼经过　（编号型）\n\n另有 1 句……未纳入：\n  [40] 2023年1月5日原告起诉\n";
+        String o2 = LitigationTimelineTools.optionLines("offer", offer);
+        assertTrue(o2.contains("<option>1 · 合同签订与履行</option>\n<option>2 · 诉讼经过</option>\n<option>全部</option>"), o2);
+        assertFalse(o2.contains("40"), "边界句列表不是选项：" + o2);
+        assertEquals("", LitigationTimelineTools.optionLines("scope", pick), "只在勾选阶段列选项");
+
+        assertEquals("1,2", LitigationTimelineTools.normalizeAnswer("pick", "1 · 买卖合同, 2 · 起诉状"));
+        assertEquals("2", LitigationTimelineTools.normalizeAnswer("budget", "2 · 诉讼经过"));
+        assertEquals("3", LitigationTimelineTools.normalizeAnswer("mark", "3 · 2022年11月3日"));
+        assertEquals("1", LitigationTimelineTools.normalizeAnswer("style", "1 · 奇川风"));
     }
 }

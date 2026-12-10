@@ -20,9 +20,10 @@
       </div>
       <p v-if="!loading && !listFailed && !visibleRows.length">{{ $t('version.noActiveSession') }}</p>
       <footer>
-        <component :is="'button'" class="project-exit-button" type="button" :disabled="busy" @click="$emit('close', false)">{{ $t('common.cancel') }}</component>
+        <!-- dev-board#2033: Cancel and Quit directly are never disabled — a hung version save must not trap the user. -->
+        <component :is="'button'" class="project-exit-button" type="button" data-exit-cancel @click="$emit('close', false)">{{ $t('common.cancel') }}</component>
         <component :is="'button'" class="project-exit-button" v-if="listFailed || rows.some(row => ['failed', 'conflict', 'uncertain'].includes(row.state))" type="button" :disabled="busy || loading" @click="retry">{{ $t('common.retry') }}</component>
-        <component :is="'button'" class="project-exit-button" type="button" :disabled="busy || hasUncertain" @click="$emit('close', true)">{{ $t('version.exitSkip') }}</component>
+        <component :is="'button'" class="project-exit-button" type="button" data-exit-skip @click="quitNow">{{ $t('version.exitSkip') }}</component>
         <component :is="'button'" class="project-exit-button" type="button" :disabled="loading || busy || hasUncertain || !hasSelection" @click="submit">{{ $t('version.exitProjectsCommit') }}</component>
       </footer>
     </section>
@@ -31,6 +32,8 @@
 <script>
 import { getMyProjects, getVersionExitProjects, getVersionExitStatus, endWorkSession } from '@/services/api.js'
 import { inspectExitProject, commitExitProjects, pendingExitProjects, settleExitCommit, selectExitProjectRows } from '@/utils/projectExitState.js'
+const EXIT_COMMIT_TIMEOUT_MS = 45000
+const QUIT_GRACE_MS = 3000
 export default {
   props: { isCurrent: { type: Function, required: true } },
   emits: ['close'],
@@ -45,7 +48,7 @@ export default {
     this._keyHandler = event => {
       if (!['Escape', 'Tab'].includes(event.key)) return
       event.stopImmediatePropagation()
-      if (event.key === 'Escape') { event.preventDefault(); if (!this.busy) this.$emit('close', false); return }
+      if (event.key === 'Escape') { event.preventDefault(); this.$emit('close', false); return }
       const buttons = [...this.$refs.panel.querySelectorAll('button:not(:disabled),input:not(:disabled)')]
       const index = buttons.indexOf(document.activeElement)
       event.preventDefault()
@@ -117,12 +120,22 @@ export default {
         await this.submit()
       }
     },
-    commit: async (id, requestId) => (await endWorkSession(id, '', requestId))?.data,
+    // A commit that outlives EXIT_COMMIT_TIMEOUT_MS becomes an unconfirmed row with Retry (the receipt keeps retries idempotent).
+    commit: async (id, requestId) => (await endWorkSession(id, '', requestId, { timeout: EXIT_COMMIT_TIMEOUT_MS }))?.data,
+    // Quit directly skips the version save. Files were flushed before this dialog opened and are flushed
+    // again after it closes; an in-flight save only gets a short grace so a nearly-done commit can land.
+    async quitNow() {
+      if (this.busy && this._inflight) await Promise.race([this._inflight, new Promise(resolve => setTimeout(resolve, QUIT_GRACE_MS))])
+      this.$emit('close', true)
+    },
     async submit() {
       if (this.busy || this.loading || this.hasUncertain || !this.hasSelection) return
       this.busy = true; this.commitFailed = false
-      const ok = await commitExitProjects(this.rows, this.commit, this.readStatus, this.isCurrent)
+      this._inflight = commitExitProjects(this.rows, this.commit, this.readStatus, this.isCurrent)
+      const ok = await this._inflight
+      this._inflight = null
       this.busy = false
+      if (this._disposed) return
       if (ok) this.$emit('close', true)
       else this.commitFailed = true
     },

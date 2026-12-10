@@ -63,6 +63,12 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class LitigationTimelineTools implements AgentToolComponent {
 
+    /** 企业洁净版不含诉讼可视化（litviz 为 AGPL-3.0-only）：整组不下发给模型（dev-board#1941）。 */
+    @Override
+    public boolean isAvailable() {
+        return !com.checkba.service.pack.BuildProfile.excludesPlugin("litigation-visual");
+    }
+
     // 文档 Generator 元数据（可溯源性设计规范附录 B4）：只写 docProps/app.xml 的
     // Application，不含任何用户身份。required = false 是给手工 new 出来的单测留的口子。
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -87,7 +93,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
     private static final int MAX_SENTENCE_CHARS = 80_000;
 
     /** 一次时间轴会话：工作目录 + 渲染序号 + 幂等指纹。 */
-    private static final class Session {
+    static final class Session {
         Path workdir;
         int renderSeq;
         String lastRenderFingerprint;
@@ -152,10 +158,13 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
         try {
             // 重新 start = 新开一张图：旧目录整个换掉，不让上一张图的状态渗进来。
-            Session s = new Session();
-            s.workdir = Files.createTempDirectory("litviz-timeline-");
-            Session old = SESSIONS.put(sessionKey(), s);
+            // 先删旧的再建新的：工作目录按会话固定（见 stableWorkdir），新旧可能是同一个路径。
+            String key = sessionKey();
+            Session old = SESSIONS.remove(key);
             if (old != null) deleteTreeQuietly(old.workdir);
+            Session s = new Session();
+            s.workdir = freshWorkdir(key);
+            SESSIONS.put(key, s);
 
             Path materialsDir = s.workdir.resolve("materials");
             Files.createDirectories(materialsDir);
@@ -219,13 +228,13 @@ public class LitigationTimelineTools implements AgentToolComponent {
             }
 
             StringBuilder sb = new StringBuilder();
-            sb.append(r.raw().getStr("text", "")).append("\n\n");
+            sb.append(ChartsUiLanguage.stripRoundOrdinals(r.raw().getStr("text", ""))).append("\n\n");
             if (!unreadable.isEmpty()) {
                 sb.append("以下材料本轮没有读入：").append(String.join("；", unreadable))
                   .append("\n需要它们的话，按上面列出的原因处理后再重新 litigation_timeline_start。\n\n");
             }
             sb.append("── 句子清单（后面所有判定都按这些编号对账）──\n").append(sentenceList);
-            sb.append(START_GUIDANCE);
+            sb.append(START_GUIDANCE).append(ChartsUiLanguage.askInUiLanguageNote());
             return sb.toString();
         } catch (Exception e) {
             log.error("litigation_timeline_start failed", e);
@@ -264,7 +273,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             return "未知阶段『" + stage + "』。可用：" + String.join("、", STEP_STAGES.stream().sorted().toList())
                     + "（读材料用 litigation_timeline_start，出图用 litigation_timeline_render）。";
         }
-        Session s = SESSIONS.get(sessionKey());
+        Session s = session();
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
@@ -288,11 +297,41 @@ public class LitigationTimelineTools implements AgentToolComponent {
                         + "\n\n──给你（AI）──按上面指名的问题修正后重试本阶段；"
                         + "改模型产出就把修正后的整份 JSON 重新经 modelFilesJson 提交。";
             }
-            return text + STEP_GUIDANCE;
+            // 先去轮次序号再嵌句子：句子是原文，不能被改写（items.json 的 head 要逐字回查）
+            return inlineScopeSentences(s.workdir, ChartsUiLanguage.stripRoundOrdinals(text))
+                    + optionLines(st, text) + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
         } catch (Exception e) {
             log.error("litigation_timeline_step failed: stage={}", st, e);
             return "错误：阶段 " + st + " 执行失败：" + e.getMessage();
         }
+    }
+
+    private static final Pattern BRACKET_ITEM = Pattern.compile("(?m)^  \\[(\\d+|全部)\\] (.+)$");
+    private static final Pattern PART_ITEM = Pattern.compile("(?m)^  (\\d+)\\. (.+?)　（");
+    private static final Pattern OPTION_NO = Pattern.compile("(\\d+)\\s*·");
+
+    /**
+     * 勾选清单的选项由代码列好，模型原样搬（dev-board#2130）：模型自己写选项时，第一轮只剩
+     * 「1」到「17」，卡片和对话里都看不到材料名。选项写成「编号 · 名称」，答复由
+     * {@link #normalizeAnswer} 取回编号。只认 pick/span（材料、时间段、风格清单）与 offer（部分清单），
+     * offer 输出里另有「[句号] 原句」的边界句列表，不是选项，所以 offer 只认「N. 名称　（」行。
+     */
+    static String optionLines(String stage, String text) {
+        if (text == null) return "";
+        List<String> opts = new ArrayList<>();
+        if ("pick".equals(stage) || "span".equals(stage)) {
+            Matcher m = BRACKET_ITEM.matcher(text);
+            while (m.find()) opts.add("全部".equals(m.group(1)) ? m.group(2).trim() : m.group(1) + " · " + m.group(2).trim());
+        } else if ("offer".equals(stage)) {
+            Matcher m = PART_ITEM.matcher(text);
+            while (m.find()) opts.add(m.group(1) + " · " + m.group(2).trim());
+            if (!opts.isEmpty()) { opts.add("全部"); opts.add("你替我定"); }
+        }
+        if (opts.isEmpty()) return "";
+        StringBuilder b = new StringBuilder("\n\n──给你（AI）──问上面这份清单时，选项就是下面这几行，按顺序逐行原样放进 <option>"
+                + "（「编号 · 名称」整行照抄，名称是材料原文，不删不改；非中文界面只翻译不是材料原文的说明字）：\n");
+        for (String o : opts) b.append("<option>").append(o).append("</option>\n");
+        return b.toString();
     }
 
     private static final Pattern ALL_ANSWER = Pattern.compile(
@@ -310,6 +349,8 @@ public class LitigationTimelineTools implements AgentToolComponent {
         String a = answer == null ? "" : answer.trim();
         switch (stage) {
             case "pick", "span", "budget" -> {
+                String picked = optionNumbers(a);
+                if (picked != null) return picked;
                 String bare = a.replaceAll("[\\s\\[\\]【】「」『』\"'“”‘’。.!！]", "").toLowerCase(java.util.Locale.ROOT);
                 if (ALL_ANSWER.matcher(bare).matches()) return "all";
                 if (NUMBER_LIST.matcher(a).matches()) return String.join(",", a.split("[\\s,，、;；]+"));
@@ -329,12 +370,21 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 return null;
             }
             case "mark" -> {
-                return a.isEmpty() ? "0" : a;
+                String picked = optionNumbers(a);
+                return a.isEmpty() ? "0" : picked != null ? picked : a;
             }
             default -> {
                 return a;
             }
         }
+    }
+
+    /** 「1 · 合同.docx, 3 · 答辩状」这类整行选项答复里取回编号；没有「编号 ·」形状时返回 null。 */
+    private static String optionNumbers(String a) {
+        Matcher m = OPTION_NO.matcher(a);
+        List<String> nums = new ArrayList<>();
+        while (m.find()) nums.add(m.group(1));
+        return nums.isEmpty() ? null : String.join(",", nums);
     }
 
     private static final String CN_DIGITS = "〇零○一二三四五六七八九";
@@ -405,7 +455,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                     + "rendering", required = false) String modelFilesJson
     ) {
         if (projectId == null) return "Error: projectId is required.";
-        Session s = SESSIONS.get(sessionKey());
+        Session s = session();
         if (s == null || !Files.isDirectory(s.workdir)) {
             return "时间轴会话不存在或已过期。先调 litigation_timeline_start 读入材料。";
         }
@@ -426,7 +476,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             if (fingerprint.equals(s.lastRenderFingerprint) && s.lastRenderNote != null) {
                 return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + s.lastRenderNote
                         + "\n\n[本次调用没有重新出图] 同一份 items 刚出过图，文件都在上面那个文件夹里。"
-                        + "直接把交付说明讲给用户即可。";
+                        + "直接把交付说明讲给用户即可。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             s.renderSeq++;
@@ -436,7 +486,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             if (!r.ok()) {
                 return "出图被拦下：\n" + (text.isBlank() ? errorOf(r) : text)
                         + "\n\n──给你（AI）──按指名的事项改 items.json（超容量就删字、忠实性不过就只删不改），"
-                        + "重新经 modelFilesJson 提交并再调一次本工具。";
+                        + "重新经 modelFilesJson 提交并再调一次本工具。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             JSONArray files = r.raw().getJSONArray("files");
@@ -463,8 +513,11 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 if (docx != null) paths.add(docx);
             }
 
-            ProjectFile folder = visualTools.createFolderTolerant(
-                    projectId, visualTools.outputParentId(projectId, parentFolderId), safeName);
+            // 同名文件夹里已有同名产物（律师之前出过同名的图）时另起「名称 (2)」，与 litigation_render 同口径：
+            // 硬塞会让每个文件都登记失败、整次「产物未能写入项目」（dev-board#2130）。
+            ProjectFile folder = visualTools.diagramFolder(
+                    projectId, visualTools.outputParentId(projectId, parentFolderId), safeName,
+                    paths.stream().map(p -> p.getFileName().toString()).toList());
             List<String> registered = new ArrayList<>();
             List<ProjectFile> deliveredFiles = new ArrayList<>();
             ProjectFile svg = null;
@@ -487,7 +540,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             String note = buildDeliveryNote(text, folder.getName(), folder.getId(), registered);
             s.lastRenderFingerprint = fingerprint;
             s.lastRenderNote = note;
-            return GeneratedFileLocation.createdResults(deliveredFiles, note);
+            return GeneratedFileLocation.createdResults(deliveredFiles, note + ChartsUiLanguage.replyInUiLanguageNote());
         } catch (Exception e) {
             log.error("litigation_timeline_render failed", e);
             return "错误：出图失败：" + e.getMessage();
@@ -495,6 +548,18 @@ public class LitigationTimelineTools implements AgentToolComponent {
     }
 
     // ==================== 辅助 ====================
+
+    /**
+     * 管线自己的光栅器没出 PNG 时，「可编辑格式」清单里会有一行「PNG （未生成） 未生成：…」；
+     * 随后服务端用 Batik 补出了 .png。交付说明照抄那行，模型就对用户说「PNG 没生成」，
+     * 而文件夹里明明有（dev-board#2114 QA）。已交付 .png 时去掉这一行。
+     */
+    static String withoutPipelinePngMiss(String pipelineText) {
+        return PIPELINE_PNG_MISS.matcher(pipelineText).replaceAll("");
+    }
+
+    private static final java.util.regex.Pattern PIPELINE_PNG_MISS =
+            java.util.regex.Pattern.compile("(?m)^[ \\t]*PNG[ \\t]+[^\\n]*未生成[^\\n]*(?:\\r?\\n|$)");
 
     private String buildDeliveryNote(String pipelineText, String folderName, Long folderId,
                                      List<String> registered) {
@@ -516,11 +581,14 @@ public class LitigationTimelineTools implements AgentToolComponent {
                     + "打印出来可夹在卷宗里逐项核对。\n");
         }
         if (pipelineText != null && !pipelineText.isBlank()) {
-            sb.append("\n管线交付说明：\n").append(LitigationVisualTools.tail(pipelineText, 900)).append("\n");
+            String quoted = registered.stream().anyMatch(n -> n.endsWith(".png"))
+                    ? withoutPipelinePngMiss(pipelineText) : pipelineText;
+            sb.append("\n管线交付说明：\n").append(LitigationVisualTools.tail(quoted, 900)).append("\n");
         }
         sb.append("\n[本图已交付] 不要再调用 litigation_timeline_render（除非用户要求改内容）。"
                 + "向用户交付时说清楚：图种与泳道是算出来的、深红标在哪一处（或未标、是谁定的）、"
-                + "哪些事项出自读图需要用户回原件复核。");
+                + "哪些事项出自读图需要用户回原件复核。")
+          .append(LitigationVisualTools.DELIVERY_ENDS_THE_TURN);
         return sb.toString();
     }
 
@@ -579,6 +647,40 @@ public class LitigationTimelineTools implements AgentToolComponent {
     }
 
     /** 从 state.json 取逐句编号清单（管线只报句数，模型判定要看原句）。 */
+    /**
+     * The scope stage (run by style, or on its own) writes the in-scope sentences to scope.txt in the pipeline's
+     * temp working folder and prints only "读 scope.txt 逐句判定". The upstream pipeline was written for an agent
+     * that reads files; the AWD model cannot read that folder. It went looking for scope.txt, rebuilt the numbering
+     * itself and the chart never finished (QA N19, dev-board#2114). The sentences go into the step result instead,
+     * where the line pointing at the file was. Bounded: scope is a subset of the start list (MAX_SENTENCE_CHARS).
+     */
+    static String inlineScopeSentences(Path workdir, String text) {
+        if (text == null || !text.contains("scope.txt")) return text;
+        Path scope = workdir.resolve("scope.txt");
+        String sentences;
+        try {
+            if (!Files.isRegularFile(scope)) return text;
+            sentences = Files.readString(scope, StandardCharsets.UTF_8).strip();
+        } catch (Exception e) {
+            log.warn("scope.txt unreadable in {}", workdir, e);
+            return text;
+        }
+        if (sentences.isEmpty() || sentences.length() > MAX_SENTENCE_CHARS) return text;
+        StringBuilder out = new StringBuilder(text.length() + sentences.length() + 64);
+        boolean placed = false;
+        for (String line : text.split("\n", -1)) {
+            if (line.contains("scope.txt")) {
+                if (!placed) {
+                    out.append("── 范围内句子（逐句判定只判这些，句号用这里的原句号）──\n").append(sentences).append('\n');
+                    placed = true;
+                }
+                continue;
+            }
+            out.append(line).append('\n');
+        }
+        return out.substring(0, out.length() - 1);
+    }
+
     private static String numberedSentences(Path workdir) {
         try {
             Path state = workdir.resolve("state.json");
@@ -693,6 +795,49 @@ public class LitigationTimelineTools implements AgentToolComponent {
         }
     }
 
+    /**
+     * 本会话的时间轴工作目录固定在临时目录下、按会话 ID 取名（dev-board#2130）：
+     * 会话表只在内存里，应用重启后清空；目录若是随机名就再也找不回来，模型只能从第一轮重问。
+     * 管线把每一轮的回答都记在 state.json，按固定路径找回目录就能接着上次那一轮往下走。
+     */
+    static Path stableWorkdir(String key) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
+            return Path.of(System.getProperty("java.io.tmpdir"), "litviz-timeline",
+                    java.util.HexFormat.of().formatHex(h, 0, 16));
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private static Path freshWorkdir(String key) throws java.io.IOException {
+        if ("-".equals(key)) return Files.createTempDirectory("litviz-timeline-");
+        Path dir = stableWorkdir(key);
+        deleteTreeQuietly(dir);
+        Files.createDirectories(dir);
+        return dir;
+    }
+
+    /** 内存里有就用；重启后按固定目录找回（有 state.json 才算一次进行中的时间轴）。 */
+    static Session session() {
+        String key = sessionKey();
+        Session s = SESSIONS.get(key);
+        if (s != null || "-".equals(key)) return s;
+        Path dir = stableWorkdir(key);
+        if (!Files.isRegularFile(dir.resolve("state.json"))) return null;
+        s = new Session();
+        s.workdir = dir;
+        // 渲染序号接着磁盘上已有的 out-N 往下编，不覆盖重启前那一版
+        try (var children = Files.list(dir)) {
+            s.renderSeq = (int) children.filter(c -> c.getFileName().toString().startsWith("out-")).count();
+        } catch (java.io.IOException e) {
+            s.renderSeq = 0;
+        }
+        SESSIONS.put(key, s);
+        log.info("litigation timeline session restored from {}", dir);
+        return s;
+    }
+
     private static String sessionKey() {
         String cid = com.checkba.service.ai.context.ProjectContextHolder.getConversationId();
         return cid == null || cid.isBlank() ? "-" : cid;
@@ -744,5 +889,6 @@ public class LitigationTimelineTools implements AgentToolComponent {
 
 
             ──给你（AI）──上面若含要问用户的清单，用 <question>+<option> 原样转述后停下等回复；
-            「下一步」提示是给你的，按它走。模型产出一律经 modelFilesJson 提交。""";
+            「下一步」提示是给你的，按它走。模型产出一律经 modelFilesJson 提交。
+            写给用户的话只说进展，直接称「您」，不提阶段名、文件名（如 verdicts.json）、校验名（check_ 开头）、文件/文件夹 ID 或工具的字数限制和要求。""";
 }

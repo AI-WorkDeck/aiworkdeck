@@ -300,3 +300,17 @@ test('a delayed reconciliation cannot clear a newer prepare on the same page', a
   assert.equal(page._checkpointRestores.get('50').restoreId, 'new')
   assert.equal(barriers.checkpointSaveBarrier(page.projectId, 50), newer)
 })
+
+test('dev-board#2087: an open .md tab is paused and reloaded by the same restore handshake', async () => {
+  const calls = []
+  const text = { file: { id: 50, name: 'notes.md' }, async prepareCheckpointRestore() { calls.push('prepare'); return true },
+    async reloadFromBackend(id) { calls.push('reload:' + id); return true }, failCheckpointRestore() { calls.push('fail') } }
+  const vault = { _vault: true, file: { id: 50 }, async prepareCheckpointRestore() { calls.push('vault'); return true },
+    async reloadFromBackend() { calls.push('vault'); return true }, failCheckpointRestore() {} }
+  const { page, replies, run } = fixture([])
+  page._plainTextRefs = { left: text, vault }
+  await run('prepare'); await run('reload')
+  assert.deepEqual(replies.map(r => r[2]), [true, true], JSON.stringify(replies))
+  assert.deepEqual(calls, ['prepare', 'reload:restore-1'])
+  assert.equal(page._checkpointRestores.size, 0)
+})

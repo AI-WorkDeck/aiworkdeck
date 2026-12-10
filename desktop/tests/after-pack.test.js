@@ -163,3 +163,40 @@ test('Mac JRE legal notice permits the real quarantine removal required by ShipI
     assert.strictEqual(removed.status, 0, removed.stderr)
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 })
+
+// Clean Enterprise Build (dev-board#1941): the plugins legal/licence-policy.json leaves out of the clean
+// profile are removed from the bundled official-plugins; a standard build keeps every plugin.
+test('clean profile removes the excluded bundled plugins, standard keeps them', async () => {
+  const policy = require('../../legal/licence-policy.json')
+  assert.deepStrictEqual([...policy.profiles.clean.excludePlugins].sort(), ['dpia-workbench', 'litigation-visual'])
+  for (const profile of ['clean', 'standard']) {
+    const root = mkTmp()
+    try {
+      const plugins = path.join(root, 'resources', 'official-plugins')
+      for (const id of ['search', 'litigation-visual']) {
+        fs.mkdirSync(path.join(plugins, id, 'web'), { recursive: true })
+        fs.writeFileSync(path.join(plugins, id, 'manifest.json'), '{}')
+      }
+      await afterPack({
+        appOutDir: root,
+        electronPlatformName: 'win32',
+        arch: 1,
+        packager: { appInfo: { productFilename: 'AI WorkDeck' }, config: { extraMetadata: { awdBuildProfile: profile } } },
+      })
+      assert.deepStrictEqual(fs.readdirSync(plugins).sort(),
+        profile === 'clean' ? ['search'] : ['litigation-visual', 'search'], profile)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('clean profile fails loudly when the bundled plugin folder is missing', () => {
+  const root = mkTmp()
+  try {
+    const ctx = { packager: { config: { extraMetadata: { awdBuildProfile: 'clean' } } } }
+    assert.throws(() => afterPack.pruneExcludedPlugins(ctx, path.join(root, 'resources')), /official-plugins not found/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

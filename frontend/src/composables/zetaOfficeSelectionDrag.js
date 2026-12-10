@@ -247,7 +247,8 @@ export function attachSelectionDrag({ canvas, execute, onAfterDrop, onLog } = {}
     selectionPointer = ev.button === 0 && !ev.ctrlKey && !ev.metaKey ? { x: ev.clientX, y: ev.clientY } : null
     clearTimeout(refreshTimer)
     refreshTimer = 0
-    if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.detail > 1) {
+    // 格式刷开着（dev-board#2165）：按下是在刷目标，不是搬移选中文字——整条交给引擎。
+    if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.detail > 1 || doc.documentElement.classList.contains('lo-format-painter')) {
       cachedSelectionBoxes = []
       lastCanvasClick = { x: ev.clientX, y: ev.clientY }
       return

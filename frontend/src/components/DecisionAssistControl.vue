@@ -1,21 +1,21 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <details class="decision-assist" :class="{ enabled }">
+  <details class="decision-assist" :class="{ enabled: isOn, unavailable }">
     <summary class="decision-assist-summary">
       <span class="decision-assist-entry">{{ $t('chat.decisionAssistEntry') }}</span>
-      <span class="decision-assist-summary-state">{{ $t(enabled ? 'chat.decisionAssistOn' : 'chat.decisionAssistOff') }}</span>
+      <span class="decision-assist-summary-state">{{ $t(isOn ? 'chat.decisionAssistOn' : 'chat.decisionAssistOff') }}</span>
     </summary>
     <div class="decision-assist-body">
       <button type="button" role="switch" class="decision-assist-switch"
-        :aria-checked="enabled ? 'true' : 'false'" @click="$emit('toggle')">
+        :aria-checked="isOn ? 'true' : 'false'" :disabled="unavailable" :aria-disabled="unavailable ? 'true' : 'false'" @click="!unavailable && $emit('toggle')">
         <span class="decision-assist-track" aria-hidden="true"><span /></span>
         <span class="decision-assist-label">{{ $t('chat.decisionAssistLabel') }}</span>
-        <span class="decision-assist-state">{{ $t(enabled ? 'chat.decisionAssistOn' : 'chat.decisionAssistOff') }}</span>
+        <span class="decision-assist-state">{{ $t(isOn ? 'chat.decisionAssistOn' : 'chat.decisionAssistOff') }}</span>
       </button>
-      <text class="decision-assist-hint">{{ $t(localOnly ? 'chat.decisionAssistLocal' : enabled ? 'chat.decisionAssistOnHint' : 'chat.decisionAssistOffHint') }}</text>
-      <text v-if="!localOnly" class="decision-assist-hint">{{ $t('chat.decisionAssistNextSend') }}</text>
-      <details v-if="!localOnly" class="decision-assist-details">
+      <text class="decision-assist-hint">{{ $t(unavailable ? 'chat.decisionAssistUnavailable' : localOnly ? 'chat.decisionAssistLocal' : enabled ? 'chat.decisionAssistOnHint' : 'chat.decisionAssistOffHint') }}</text>
+      <text v-if="!localOnly && !unavailable" class="decision-assist-hint">{{ $t('chat.decisionAssistNextSend') }}</text>
+      <details v-if="!localOnly && !unavailable" class="decision-assist-details">
         <summary>{{ $t('chat.decisionAssistDetails') }}</summary>
         <text class="decision-assist-hint">{{ $t('chat.decisionAssistData') }}</text>
         <text class="decision-assist-hint">{{ $t('chat.decisionAssistMaterials') }}</text>
@@ -28,8 +28,10 @@
 <script>
 export default {
   name: 'DecisionAssistControl',
-  props: { enabled: { type: Boolean, default: false }, localOnly: { type: Boolean, default: false } },
+  // unavailable（巡检 1203-0430）：国内平台通道不跑决策辅助，开关禁用、按关闭显示，不展示面向 OpenRouter 的数据说明
+  props: { enabled: { type: Boolean, default: false }, localOnly: { type: Boolean, default: false }, unavailable: { type: Boolean, default: false } },
   emits: ['toggle'],
+  computed: { isOn() { return this.enabled && !this.unavailable } },
 }
 </script>
 
@@ -47,6 +49,7 @@ export default {
 .decision-assist-body { padding: 4px 6px 12px 22px; }
 .decision-assist-switch { display: flex; align-items: center; gap: 7px; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--awd-text); font: inherit; font-size: 12px; line-height: 1.5; text-align: left; cursor: pointer; }
 .decision-assist-switch::after { border: 0; }
+.decision-assist-switch:disabled { cursor: not-allowed; opacity: 0.55; }
 .decision-assist-switch:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 3px; }
 .decision-assist-label { flex: 1; min-width: 0; }
 .decision-assist-state { flex-shrink: 0; font-weight: 600; }

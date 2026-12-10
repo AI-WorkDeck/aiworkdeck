@@ -175,7 +175,8 @@
       el('td', {}, c.partnerName || t('client.none')),
       el('td', {}, el('span', { class: c.restricted ? 'badge badge-neutral' : 'badge badge-green' }, t(c.restricted ? 'client.cloud.scope.limited' : 'client.cloud.scope.full')))));
     root.replaceChildren(
-      cloudBar(),
+      // cloudBar() 在未接云时返回 null，replaceChildren 会把它写成文字「null」（QA N15）
+      ...[cloudBar()].filter(Boolean),
       card(t('client.list.title'), t('client.cloud.listHint'),
         el('div', { class: 'client-toolbar' }, search,
           el('button', { type: 'button', id: 'client-new', class: 'primary', onclick: () => openEditor(null) }, t('client.list.new'))),
@@ -217,7 +218,8 @@
       el('td', {}, el('span', { class: staleClass(c.lastInteractionDays) }, lastInteraction(c)))));
 
     root.replaceChildren(
-      cloudBar(),
+      // cloudBar() 在未接云时返回 null，replaceChildren 会把它写成文字「null」（QA N15）
+      ...[cloudBar()].filter(Boolean),
       el('div', { class: 'kpi-grid' },
         kpi(t('client.kpi.clients'), String(tot.clientCount ?? 0), data.restricted ? t('client.kpi.restricted') : t('client.kpi.firm')),
         kpi(t('client.kpi.activeMatters'), String(tot.activeMatterCount ?? 0)),

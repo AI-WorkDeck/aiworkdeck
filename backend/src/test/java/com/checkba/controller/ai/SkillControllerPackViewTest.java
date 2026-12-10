@@ -70,6 +70,7 @@ class SkillControllerPackViewTest {
         assertEquals(1, views.size());
         assertNull(views.get(0).getPackId());
         assertTrue(views.get(0).isPackReady());
+        assertNull(views.get(0).getPackState());
     }
 
     @Test
@@ -86,5 +87,29 @@ class SkillControllerPackViewTest {
         packs.registerBuiltinProbe("litigation-visual", () -> true);
         SkillController.SkillView bundled = controller(packs).listSkills().get(0);
         assertTrue(bundled.isPackReady());
+    }
+
+    @Test
+    @DisplayName("dev-board#2137：packState 如实给出——没装是 not_installed（不是「下载中」），上次失败重启后仍是 failed")
+    void packStateIsTheRealState() throws IOException {
+        writeSkill("packed-skill", "requires_pack: litigation-visual\n");
+        NativePackService packs = packService();
+
+        assertEquals("not_installed", controller(packs).listSkills().get(0).getPackState());
+
+        Path failures = tempDir.resolve("packs").resolve(".failures");
+        Files.createDirectories(failures);
+        Files.writeString(failures.resolve("litigation-visual.json"), "{\"code\":\"network\"}");
+        assertEquals("failed", controller(packService()).listSkills().get(0).getPackState());
+    }
+
+    @Test
+    @DisplayName("patrol 1204-0720：英文界面 name 换成 name_en，中文名与触发词仍在 searchTerms 里")
+    void englishViewKeepsChineseNameForSearch() throws IOException {
+        writeSkill("bilingual", "name_en: Test Skill\ntriggers_en:\n  - test trigger\n");
+        SkillController.SkillView en = com.checkba.service.AppLanguageScope.call("en-US",
+                () -> controller(packService()).listSkills().get(0));
+        assertEquals("Test Skill", en.getName());
+        assertTrue(en.getSearchTerms().containsAll(List.of("测试技能", "触发词", "Test Skill", "test trigger")), String.valueOf(en.getSearchTerms()));
     }
 }

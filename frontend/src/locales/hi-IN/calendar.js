@@ -32,7 +32,7 @@ export default {
   "save": "सहेजें",
   "cancel": "रद्द करें",
   "delete": "हटाएँ",
-  "deleteConfirmTitle": "कार्यक्रम हटाएँ",
+  "deleteConfirmTitle": "कार्य हटाएँ",
   "deleteConfirmContent": "क्या \"{title}\" को हटाना है?",
   "requiredTitle": "कृपया शीर्षक दर्ज करें",
   "requiredDate": "कृपया तारीख चुनें",

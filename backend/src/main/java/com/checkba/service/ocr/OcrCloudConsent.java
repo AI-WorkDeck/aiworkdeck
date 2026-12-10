@@ -65,7 +65,24 @@ public class OcrCloudConsent {
         this.clients = clients;
     }
 
+    /**
+     * Conversation scopes that run in a panel with no chat to show the prompt card (QA N7, rc-0.94.0): a Charts run
+     * stopped on a card that appeared nowhere and ended as "Diagram not completed".
+     */
+    private com.checkba.service.ai.ConversationIssuanceService issuance;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    void setConversationIssuance(com.checkba.service.ai.ConversationIssuanceService issuance) {
+        this.issuance = issuance;
+    }
+
+    private boolean inPanel(String conversation) {
+        return issuance != null && issuance.scopeOf(conversation) != null;
+    }
+
     private boolean canPrompt(String conversation) {
+        if (inPanel(conversation)) return false;
         if (clients == null) return true;
         com.checkba.service.ai.ClientCapabilityService.Capability capability = clients.capabilityOf(conversation);
         return capability == com.checkba.service.ai.ClientCapabilityService.Capability.LOWA
@@ -126,6 +143,7 @@ public class OcrCloudConsent {
                 return askingNote(name);
             }
         }
+        if ("ask".equals(choice) && conversation != null && inPanel(conversation)) return panelNote(name);
         return "local".equals(choice) ? localNote(name) : askNote(name);
     }
 
@@ -218,6 +236,20 @@ public class OcrCloudConsent {
                         + "recognized, uploaded or billed. Tell the user they can right-click the file in the Explorer and choose "
                         + "\"Recognize text (OCR)\" (the result is then available to the AI), or change the setting to "
                         + "\"Allow cloud recognition and billing\". Do not try another way to recognize it.");
+    }
+
+    private static String panelNote(String name) {
+        return LangText.of(
+                "「" + name + "」是图片或扫描件，需要云端文字识别（会上传页面图片并按页计费）；用户的“扫描件识别”设置为“每次询问”，"
+                        + "而本次任务在面板里运行、无法向用户询问，所以本次未识别、未上传、未计费。不要再尝试读取它，用其余材料继续完成任务，"
+                        + "并在交付说明里如实写明这份材料没有参与，以及如何纳入：在资源管理器中右键该文件选择“识别文字（OCR）”后重新生成，"
+                        + "或把“设置 → AI 功能设置 → 扫描件识别”改为“允许云端识别并计费”。",
+                "\"" + name + "\" is an image or scan and needs cloud OCR (page images are uploaded and billed per page). Scanned "
+                        + "Document Recognition is set to \"Ask every time\", and this task runs in a panel that cannot ask the user, so "
+                        + "nothing was recognized, uploaded or billed. Do not try to read it again: finish the task with the other "
+                        + "materials, and in your delivery note say plainly that this file was not included and how to include it: "
+                        + "right-click it in the Explorer, choose \"Recognize text (OCR)\" and generate again, or set Settings → AI → "
+                        + "Scanned Document Recognition to \"Allow cloud recognition and billing\".");
     }
 
     private static String askNote(String name) {

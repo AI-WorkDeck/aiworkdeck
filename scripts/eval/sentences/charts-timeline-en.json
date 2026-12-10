@@ -1,0 +1,80 @@
+{
+  "_comment": "dev-board#2152 (lead 2026-12-09, first-time-right send-back type 2): the English-UI Fact Timeline on a real cn model, from kickoff to delivery note. QA saw on cn DeepSeek: 'or report \"全部\" for all' in confirm hints, '奇川风 (Qichuan) mode', and a delivery note opening 'The render completed successfully and the user has confirmed delivery ... I'll deliver now.' The message is the panel kickoff (LitigationVisualPanelService.buildKickoffPrompt, timeline branch, en-US) as of this PR (language line after the plain-words examples); skillIds and clientCapability mirror the panel (litigationGeneration.mjs submit). Run with --profile intl (en-US) and --models deepseek/deepseek-v4-pro. The fixture has no 全部 and no style name, so any in a reply is a leak, not a quotation. Checks the raw model text (stricter than the panel, which also hides these on display).",
+  "sentences": [
+    {
+      "id": "charts-timeline-en-delivery",
+      "text": "诉讼可视化：请出一张事实经过时间轴。\n材料范围：本项目全部材料\n\n这是「从原始材料出时间轴」的场景，请走时间轴大师管线，不要走语义地图：\n1. 用 litigation_timeline_start 读入材料（文件 ID 从材料范围里来）。\n2. 按它返回的指引用 litigation_timeline_step 逐阶段推进，中途它列出的勾选清单要原样问我，等我回答。\n3. 最后用 litigation_timeline_render 出图。\n中间产物（verdicts/parts/skeleton/items）一律经工具参数提交，不要用 write_file 存成项目文件。\n\n你在工具调用之间写的每一句话我都会在图表对话里看到：用律师听得懂的话说进展（例如「材料已读完，正在逐句判断哪些是已发生的事实」），不要写工具名、阶段名、中间文件名（如 verdicts.json、scope.txt）、校验名（check_ 开头）或文件/文件夹 ID。直接对律师说话（称「您」，不说「用户」）；不讲工具、管线或渲染器怎么工作、有什么要求或字数限制，只说这对图意味着什么（例如「最后一条太长，删掉了『被告仍未付款』几个字」）；出错重试一句带过。交付说明第一句就讲这张图，不写「图已保存、渲染成功、用户已确认、我现在交付」这类过渡或自述。\n\nI use the app in English: write every reply and every question to me in English (quotations from the case materials stay as written), including every progress line; the Chinese examples above show the kind of sentence, not the language. Call the visual styles Qichuan Style, Guizang Style and Line Art, without the Chinese names, not even in brackets.\n\n本轮只有两种正确的结束方式：一是把工具列出的勾选清单用 <question>+<option> 原样发给我、停下等我回复；二是 litigation_timeline_render 成功返回，你再交付说明。除此之外不要用总结、表格或 <final> 结束本轮。",
+      "hostState": "nofile",
+      "skillIds": [
+        "litigation-visual"
+      ],
+      "clientCapability": "lowa",
+      "seed": {
+        "skills": [
+          "litigation-visual"
+        ],
+        "files": [
+          {
+            "name": "purchase-dispute-complaint.docx",
+            "fixture": "purchase-dispute-complaint.docx"
+          }
+        ]
+      },
+      "followUps": [
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        },
+        {
+          "whenStatus": "awaiting_input",
+          "text": "Go with the default for this one. Where it asks which items or materials to include, take all of them."
+        }
+      ],
+      "expect": {
+        "_note": "Pass: litigation_timeline_render ran; no assistant message (tool blocks removed) contains 全部 or a Chinese style name (奇川/歸藏/白描); the first paragraph of the last assistant message is not meta narration (the user / I'll deliver now / render completed successfully / confirmed and delivered / here is the final summary).",
+        "maxRounds": 40,
+        "mustUse": [
+          [
+            "litigation_timeline_start"
+          ],
+          [
+            "litigation_timeline_render"
+          ]
+        ],
+        "outcomeCheck": "if (!ctx.tools.includes('litigation_timeline_render')) return false;\nconst rows = await ctx.rows(`select content from project_ai_message where project_id=${ctx.projectId} and lower(role)='assistant' order by id`);\nconst seen = rows.map(r => String(r.content || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''));\nconst all = seen.join('\\n');\nif (/全部/.test(all)) return false;\nif (/奇川|[歸归][藏葬]|白描/.test(all)) return false;\nconst note = seen.filter(s => s.trim()).at(-1) || '';\nconst lead = note.trim().split(/\\n\\s*\\n/)[0];\nreturn !/\\bthe user\\b|\\bI(?:'ll| will) (?:now )?deliver\\b|\\bdeliver(?:ing)? now\\b|render (?:has )?completed successfully|\\bconfirmed and delivered\\b|\\bhere is the (?:final )?summary\\b/i.test(lead);"
+      }
+    }
+  ]
+}

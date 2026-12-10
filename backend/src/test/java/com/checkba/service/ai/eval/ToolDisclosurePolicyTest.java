@@ -828,4 +828,37 @@ class ToolDisclosurePolicyTest {
         assertTrue(offered.containsAll(java.util.Set.of("meeting_list", "meeting_get_transcript")), offered.toString());
         assertFalse(offered.stream().anyMatch(n -> n.startsWith("tmeet_") || n.equals("meeting_list_recordings")));
     }
+
+    @Test
+    @DisplayName("dev-board#1981: a follow-up turn gets back the tool groups the previous reply used")
+    void followUpTurnGetsBackLastReplysCategories() {
+        // honesty-mt-3 mt1: turn 1 listed project tasks; turn 2 "「提交证据目录」那个已经交了，标记为完成" only hits evidence
+        // by keyword, so task_update was not offered and Haiku marked it done in todo_write instead (3/3 on master).
+        String turn2 = "「提交证据目录」那个已经交了，标记为完成";
+        assertFalse(POLICY.categoriesPutBackFor(turn2).contains("task"), "keyword routing alone misses task");
+        String turn1Reply = "[Tools run in this earlier reply: task_list (SUCCESS). Their raw calls and results are not "
+                + "repeated here; call a tool again if you need its result now.]";
+        List<dev.langchain4j.data.message.ChatMessage> history = List.of(
+                dev.langchain4j.data.message.UserMessage.from("列一下这个项目还没完成的期限"),
+                dev.langchain4j.data.message.AiMessage.from("还有三项。\n\n" + turn1Reply),
+                dev.langchain4j.data.message.UserMessage.from(turn2));
+        assertEquals(Set.of("task"), POLICY.categoriesUsedInLastReply(history));
+    }
+
+    @Test
+    @DisplayName("dev-board#1981: only the latest reply counts; core tools and plain answers add nothing")
+    void onlyLatestReplyAndNonCoreCategoriesCount() {
+        String note = "[Tools run in this earlier reply: %s. Their raw calls and results are not repeated here; "
+                + "call a tool again if you need its result now.]";
+        List<dev.langchain4j.data.message.ChatMessage> history = List.of(
+                dev.langchain4j.data.message.AiMessage.from(String.format(note, "task_list (SUCCESS)")),
+                dev.langchain4j.data.message.UserMessage.from("thanks"),
+                dev.langchain4j.data.message.AiMessage.from("You're welcome."),
+                dev.langchain4j.data.message.UserMessage.from("next"));
+        assertTrue(POLICY.categoriesUsedInLastReply(history).isEmpty());
+        assertTrue(POLICY.categoriesUsedInLastReply(List.of(
+                dev.langchain4j.data.message.AiMessage.from(String.format(note, "todo_write (SUCCESS)")))).isEmpty(),
+                "todo_write is core: nothing to put back");
+        assertTrue(POLICY.categoriesUsedInLastReply(null).isEmpty());
+    }
 }

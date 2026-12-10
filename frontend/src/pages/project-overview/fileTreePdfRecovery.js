@@ -43,7 +43,8 @@ export async function resumePdfExport(vm, file, { timeoutMs = 300000, pollMs = 1
           const executor = editor.executor
           const stillCurrent = () => current() && vm._libreRefs?.[key] === editor && editor.executor === executor && String(editor.file?.id) === String(file.id)
           vm.pdfRecovery = { name: file.name, phase: 'exporting' }
-          const result = await editor.exportPdf({ isCurrent: stillCurrent })
+          // Same as the converter path (dev-board#1967): the file-tree PDF is the final version.
+          const result = await editor.exportPdf({ isCurrent: stillCurrent, finalView: true })
           if (!stillCurrent()) break
           if (result !== true) throw new Error('export failed')
           // This means the Save As flow was started, not that a PDF was saved.

@@ -82,7 +82,7 @@ class MobileWorkspaceSyncHttpTest {
                 account,identity,projects,mock(ProjectFileService.class),mock(StorageServiceFactory.class),mock(ProjectAiMessageService.class),mock(DesktopRefHandler.class));
         ReflectionTestUtils.setField(client,"mobileTasks",tasks);ReflectionTestUtils.setField(client,"mobileProfiles",profiles);
     }
-    @AfterEach void cleanup() {if(server!=null) server.stop(0);}
+    @AfterEach void cleanup() {if(client!=null) client.shutdown();if(server!=null) server.stop(0);}
     @Test void realHttpPublishesCompleteTypedCalendarAndOnlyProjectFactsForSummary() {
         client.syncMobileCalendar();client.syncMobileAssistant();
         assertEquals(1,calendar.size());var event=calendar.get(0).path("events").get(0);

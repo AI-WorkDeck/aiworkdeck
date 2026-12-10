@@ -84,6 +84,39 @@ class MobileVersionObjectServiceTest {
         service.cleanDeleted();assertEquals(1,rows.size());
         doCallRealMethod().when(blobs).deleteQuietly(anyString());service.cleanDeleted();assertTrue(rows.isEmpty());
     }
+    /**
+     * dev-board#2028: "Turn off and delete all history" (and deleting a project) removed only the local copies;
+     * this project's cloud history stayed restorable. Purge is per device + project, owner-only, and works
+     * even after the project's directory row is gone or backup was switched off.
+     */
+    @Test void purgeProjectDeletesOnlyThatProjectsObjectsAndTheirBytes() throws Exception {
+        when(repo.findByUserIdAndDeviceIdAndProjectKey(anyLong(),anyString(),anyString())).thenAnswer(inv->rows.stream()
+                .filter(r->r.getUserId().equals(inv.getArgument(0)) && r.getDeviceId().equals(inv.getArgument(1))
+                        && r.getProjectKey().equals(inv.getArgument(2))).toList());
+        var other=new MobileProjectDir();other.setDeviceId("device");other.setProjectKey("43");
+        var mine=new MobileProjectDir();mine.setDeviceId("device");mine.setProjectKey("42");
+        when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(mine,other));
+        byte[] a={1,2,3};byte[] b={4,5};
+        part(a,0);service.complete(1L,"device","42",hash(a),a.length);
+        service.put(1L,"device","43",hash(b),b.length,0,hash(b),new ByteArrayInputStream(b),b.length);
+        service.complete(1L,"device","43",hash(b),b.length);
+        String kept=rows.stream().filter(r->r.getProjectKey().equals("43") && r.getStoragePath()!=null).findFirst().orElseThrow().getStoragePath();
+        String gone=rows.stream().filter(r->r.getProjectKey().equals("42") && r.getStoragePath()!=null).findFirst().orElseThrow().getStoragePath();
+
+        // another account cannot touch these rows
+        when(users.lockStorageOwner(2L)).thenReturn(Optional.of(new User()));
+        assertEquals(0,service.purgeProject(2L,"device","42"));
+        // the project's directory row may already be gone, and backup may be off: deletion still proceeds
+        when(dirs.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(other));owner.setFileCloudBackupEnabled(false);
+        assertEquals(2,service.purgeProject(1L,"device","42"));
+        owner.setFileCloudBackupEnabled(true);
+        assertTrue(rows.stream().filter(r->r.getProjectKey().equals("43")).noneMatch(MobileVersionObject::isPendingDeletion));
+        service.cleanDeleted();
+        assertTrue(rows.stream().noneMatch(r->r.getProjectKey().equals("42")));
+        assertFalse(blobs.exists(gone));assertTrue(blobs.exists(kept));
+        assertThrows(IllegalArgumentException.class,()->service.purgeProject(1L,"","42"));
+        assertThrows(IllegalArgumentException.class,()->service.purgeProject(1L,"device","x".repeat(65)));
+    }
     @Test void revocationImmediatelyDeniesReadsAndDoesNotDestroyLocalSource() throws Exception {
         byte[] bytes={3,4};part(bytes,0);service.complete(1L,"device","42",hash(bytes),2);
         owner.setFileCloudBackupEnabled(false);service.revoke(1L);

@@ -44,46 +44,58 @@ public class DataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        java.util.Optional<User> existingAdmin = userRepository.findByUsername("admin");
-        boolean freshInstall = existingAdmin.isEmpty();
-        // 创建默认用户 admin（若不存在）。不再打印明文口令到日志。
-        existingAdmin
-                .orElseGet(() -> {
-                    User user = new User();
-                    user.setUsername("admin");
-                    boolean generated = initialPassword == null || initialPassword.isBlank();
-                    String password = generated ? generateInitialPassword() : initialPassword;
-                    user.setPassword(com.checkba.service.UserService.encodePassword(password));
-                    user.setDisplayName("管理员");
-                    user.setCreatedAt(LocalDateTime.now());
-                    user.setUpdatedAt(LocalDateTime.now());
-                    if (localMode) {
-                        // 单机免登模式：不打口令类提示（登录已不存在）
-                        log.info("已创建默认用户 admin（单机模式，作为本机用户的数据宿主）");
-                    } else if (generated) {
-                        log.warn("已创建默认用户 admin，随机初始口令为：{}", password);
-                        log.warn("该口令仅在本次启动日志中出现一次，请立即登录修改，并清理日志。");
-                    } else {
-                        log.info("已创建默认用户 admin（请尽快修改默认密码）");
-                    }
-                    return userRepository.save(user);
-                });
+        ensureDefaultUser();
         // 注意：此前每次启动会把所有项目强行归到 admin 名下——在多用户场景会"抢走"其他用户的项目，
         // 与 ProjectMemberService 等多用户能力冲突，已移除该逻辑。
+
+        if (localMode) {
+            defaultToPlatformChannel();
+        }
+    }
+
+    /**
+     * 找到或创建默认用户 admin；全新安装时同时把向导标记钉成 "false"。
+     *
+     * <p>Web 端口在 CommandLineRunner 之前就开始收请求。全新安装时，赶在 {@link #run} 之前的
+     * 身份请求（LocalIdentityService 解析本机用户）以前会自建一个 username=local 的用户，
+     * {@link #run} 随后再建 admin，一个库里就有了两个用户（dev-board#2102）。两条路径现在都走
+     * 这个方法：同一把锁、只建一次 admin。
+     */
+    public synchronized User ensureDefaultUser() {
+        java.util.Optional<User> existingAdmin = userRepository.findByUsername("admin");
+        if (existingAdmin.isPresent()) {
+            return existingAdmin.get();
+        }
+        // 创建默认用户 admin。不再打印明文口令到日志。
+        User user = new User();
+        user.setUsername("admin");
+        boolean generated = initialPassword == null || initialPassword.isBlank();
+        String password = generated ? generateInitialPassword() : initialPassword;
+        user.setPassword(com.checkba.service.UserService.encodePassword(password));
+        user.setDisplayName("管理员");
+        user.setCreatedAt(LocalDateTime.now());
+        user.setUpdatedAt(LocalDateTime.now());
+        if (localMode) {
+            // 单机免登模式：不打口令类提示（登录已不存在）
+            log.info("已创建默认用户 admin（单机模式，作为本机用户的数据宿主）");
+        } else if (generated) {
+            log.warn("已创建默认用户 admin，随机初始口令为：{}", password);
+            log.warn("该口令仅在本次启动日志中出现一次，请立即登录修改，并清理日志。");
+        } else {
+            log.info("已创建默认用户 admin（请尽快修改默认密码）");
+        }
+        User saved = userRepository.save(user);
 
         // 全新安装：在任何人往 system_setting 写第一行之前，先把向导标记钉成 "false"。
         // 不钉的话 WizardController.isInitialized() 会走"标记不存在 → 表非空即已初始化"
         // 的存量兜底，而首启链上 LocalIdentityService 解析本机身份时就会写下
         // local.identity.selectedUserId 这一行（launch 页查身份在查向导之前），
         // 结果是全新安装反而跳过首启向导：用户没选过 AI 提供商，要到发第一条消息才发现。
-        if (freshInstall && systemSettingService.get(WizardController.KEY_WIZARD_COMPLETED, null) == null) {
+        if (systemSettingService.get(WizardController.KEY_WIZARD_COMPLETED, null) == null) {
             systemSettingService.set(WizardController.KEY_WIZARD_COMPLETED, "false");
             log.info("全新安装：已标记首启向导待运行");
         }
-
-        if (localMode) {
-            defaultToPlatformChannel();
-        }
+        return saved;
     }
 
     /**

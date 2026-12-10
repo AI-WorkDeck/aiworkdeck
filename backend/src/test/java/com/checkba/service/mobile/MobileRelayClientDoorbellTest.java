@@ -185,7 +185,7 @@ class MobileRelayClientDoorbellTest {
     void tearDown() {
         stopping = true;
         transferHold.countDown();
-        service.stopDoorbell();
+        service.shutdown();
         server.stop(0);
     }
 

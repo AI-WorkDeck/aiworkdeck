@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits neste mês ({month})",
   "usageUnavailable": "O consumo deste mês está temporariamente indisponível para leitura; isso não significa que seja zero.",
   "budgetTitle": "Alertas de consumo",
-  "budgetSubtitle": "Defina qualquer um como 0 para desativá-lo. Estes valores definem quando pedimos confirmação, e não um limite rígido.",
+  "budgetSubtitle": "Defina como 0 para desativar. Este valor define quando avisamos você, e não um limite rígido.",
   "budgetLowBalanceLabel": "Avisar quando o saldo cair abaixo de",
   "budgetLowBalanceNote": "Exibe um aviso neste painel quando o saldo fica abaixo deste valor, evitando que uma transcrição pare na metade.",
   "budgetUnit": "Créditos (Credits)",

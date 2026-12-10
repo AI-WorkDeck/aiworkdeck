@@ -234,8 +234,6 @@ export default {
   weekKpiHours: "本周自动记录工时",
   weekKpiHoursLastWeek: "上周自动记录工时",
   weekKpiHoursCaption: "由客户端自动记录的活跃时长",
-  weekKpiAiEdits: "AI 修订次数",
-  weekKpiAiEditsCaption: "最近 7 天保留在文档中的 AI 修改次数，不是文档篇数",
   weekKpiUnassigned: "待分派事项",
   weekColMember: "成员",
   weekColDays: "周一至周五",
@@ -248,4 +246,13 @@ export default {
   weekTitlePlaceholder: "职务，最多 {n} 字",
   weekEmpty: "本周暂无成员数据",
   weekHoursShort: "{hours} h",
+  // Settings › Memory: why team/firm memory is unavailable (reason codes no_team / no_firm)
+  memoryNoTeam: '尚未加入团队',
+  memoryNoFirm: '团队尚未加入律所',
+  memoryReasonNoProject: '打开项目后可用',
+  memoryReasonProjectForbidden: '无权访问该项目',
+  memoryReasonTemporarilyUnavailable: '暂时不可用',
+  memoryReasonNotConnected: '尚未连接 AI WorkDeck 账户',
+  memoryReasonSharedUnconfigured: '当前服务器未配置',
+  memoryReasonNotBound: '未关联 AI WorkDeck 账户',
 }

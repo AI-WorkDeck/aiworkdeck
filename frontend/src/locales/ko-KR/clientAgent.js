@@ -25,7 +25,12 @@ export default {
   notLinked: "이 사건 파일은 아직 팀 사례 라이브러리에 없습니다. 지금은 만들고 테스트할 수 있으며, 사례 라이브러리에 추가하고 고객을 초대한 후에 고객에게 게시할 수 있습니다.",
   remoteUnsupported: "사례 라이브러리가 아직 고객 Q&A 어시스턴트를 지원하지 않아 현재는 만들기와 테스트만 가능합니다.",
   remoteUnreachable: "지금은 사례 라이브러리에 연결할 수 없어 게시 상태를 읽지 못했습니다.",
-  billingNotReady: "게시자의 계정에 사례 라이브러리의 AI 사용량이 아직 활성화되지 않아 모든 고객 질문이 변호사님께 전달됩니다. 이 컴퓨터에서 계정에 다시 로그인한 후 다시 게시해 주세요.",
+  billingNotReady: "사건 라이브러리가 아직 계정의 AI 이용 한도를 받지 못해 고객 질문이 모두 회원님께 전달됩니다. 사건 라이브러리에 다시 연결하면 대개 해결됩니다.",
+  billingNotReadyOther: "게시자 계정이 아직 사건 라이브러리에서 AI를 사용할 수 없어 고객 질문이 모두 변호사에게 전달됩니다. {name} 님에게 이 어시스턴트를 열고 [다시 연결]을 누르도록 요청하세요.",
+  reconnect: "다시 연결",
+  reconnecting: "다시 연결 중…",
+  reconnectedReady: "다시 연결했습니다. 이제 AI 어시스턴트가 고객 질문에 먼저 답합니다",
+  reconnectedNotReady: "다시 연결했지만 사건 라이브러리에 아직 AI 이용 한도가 없습니다. 잠시 후 다시 시도하거나 문의해 주세요",
   billingNote: "고객 질문으로 발생하는 AI 비용은 게시자 계정의 크레딧에서 차감됩니다.",
   steps: {
     identity: "이름과 인사말",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "불러오지 못했습니다. 잠시 후 다시 시도해 주세요",
     actionFailed: "작업에 실패했습니다. 잠시 후 다시 시도해 주세요",
+    reconnectFailed: "다시 연결하지 못했습니다. 잠시 후 다시 시도해 주세요",
   },
   portal: {
     tab: "AI 어시스턴트",
@@ -117,6 +123,7 @@ export default {
     askLawyer: "변호사에게 요청",
     askedLawyer: "변호사에게 전달됨",
     lawyerLabel: "변호사 · {name}",
+    lawyerOnly: "변호사",
     aiLabel: "{name}(AI)",
     you: "나",
     failed: "이 질문에 답변하지 못했습니다. 다시 질문해 주세요",

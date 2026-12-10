@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-<!-- Venture AI 律师端: two panel-only tools (tools.invoke, agent:false) that put a matter's Word file into the open
+<!-- AI Firm: two panel-only tools (tools.invoke, agent:false) that put a matter's Word file into the open
      project and read it back through the host SPI (PluginHost.files()). -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>com.aiworkdeck.plugins</groupId><artifactId>aifirm-partner</artifactId><version>1.0.4</version>
+  <groupId>com.aiworkdeck.plugins</groupId><artifactId>aifirm-partner</artifactId><version>1.0.11</version>
   <properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
   <dependencies>
     <dependency><groupId>com.checkba</groupId><artifactId>plugin-api</artifactId><version>1.4.0</version><scope>provided</scope></dependency>

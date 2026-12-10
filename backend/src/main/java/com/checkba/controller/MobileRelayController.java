@@ -55,6 +55,13 @@ public class MobileRelayController {
         return Map.of("objects",versionObjects.list(requireUser(session),deviceId,projectKey));
     }
 
+    /** dev-board#2028: the desktop deleted this project's history; drop its cloud copies too. */
+    @DeleteMapping("/backup/version-objects")
+    public Map<String,Object> purgeVersionObjects(@RequestHeader(value="X-Session-Id",required=false) String session,
+            @RequestParam String deviceId,@RequestParam String projectKey) {
+        return Map.of("pendingDeletion",versionObjects.purgeProject(requireUser(session),deviceId,projectKey));
+    }
+
     @GetMapping("/backup/version-objects/{sha}")
     public Map<String,Object> versionObjectStatus(@RequestHeader(value="X-Session-Id",required=false) String session,
             @PathVariable String sha,@RequestParam String deviceId,@RequestParam String projectKey,@RequestParam long size) {
@@ -145,6 +152,14 @@ public class MobileRelayController {
         // 不能只看 HTTP 2xx 就当成"全部同步成功"。
         return Map.of("code", 0, "count", result.storedCount(),
                 "totalCount", result.totalCount(), "truncated", result.truncated());
+    }
+
+    /** dev-board#2189: the desktop deleted a project; drop its directory row, snapshot and file backups. */
+    @DeleteMapping("/projects")
+    public Map<String, Object> removeDirectoryEntry(
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestParam String deviceId, @RequestParam String projectKey) {
+        return Map.of("code", 0, "backupsQueued", store.removeDirectoryEntry(requireUser(sessionId), deviceId, projectKey));
     }
 
     /** 手机端：该账号全部设备的项目目录并集（裸数组）。 */

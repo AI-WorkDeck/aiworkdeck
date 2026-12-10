@@ -162,7 +162,7 @@ class MobileRelayClientRefTest {
 
     @AfterEach
     void tearDown() {
-        service.stopDoorbell();
+        service.shutdown();
         streamHold.countDown();
         server.stop(0);
     }

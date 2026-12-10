@@ -6,7 +6,7 @@
       <!-- 头部：图标 + 名称 + 元信息 + 动作（VS Code 扩展详情页结构） -->
       <view class="mdp-head">
         <view class="mdp-glyph" :class="{ 'is-plugin': spec.kind === 'plugin', 'has-avatar': !!headAvatarUrl }">
-          <image v-if="headAvatarUrl" :src="headAvatarUrl" class="mdp-avatar" mode="aspectFill" />
+          <image v-if="headAvatarUrl" :src="headAvatarUrl" class="mdp-avatar" mode="aspectFill" @error="iconBroken(headAvatarUrl)" />
           <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path v-for="(d, gi) in headGlyph" :key="gi" :d="d" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
@@ -89,7 +89,7 @@
                   <text>{{ packProgressText }}</text>
                 </view>
                 <template v-else-if="packId && packFailed">
-                  <text class="mdp-pack-error">{{ (packStatusInfo && packStatusInfo.error) || $t('market.packInstallFailedShort') }}</text>
+                  <text class="mdp-pack-error">{{ packFailureText($t, packStatusInfo) }}</text>
                   <view class="mdp-btn" :class="{ busy: packBusy }" @tap="doInstallPack">
                     <text>{{ $t('common.retry') }}</text>
                   </view>
@@ -144,7 +144,7 @@
             <!-- 插件：安装（带权限确认）/ 启停 / 卸载 -->
             <template v-else>
               <view
-                v-if="marketInfo && !installedInfo && !needsPurchase && !hostUpdateNeeded"
+                v-if="marketInfo && !installedInfo && !needsPurchase && !hostUpdateNeeded && !marketInfo.notIncluded"
                 class="mdp-btn primary"
                 :class="{ busy }"
                 @tap="doInstallPlugin"
@@ -178,6 +178,8 @@
           </view>
 
           <!-- W39: this version needs a newer app; installing would be refused by the install gate anyway -->
+          <!-- dev-board#1941: the Clean Enterprise Build leaves this plugin out; the install gate refuses it too -->
+          <text v-if="spec.kind === 'plugin' && marketInfo && marketInfo.notIncluded && !installedInfo" class="mdp-purchase-hint" role="note">{{ $t('components.notIncludedState') }}</text>
           <text v-if="hostUpdateNeeded" class="mdp-purchase-hint mdp-host-update" role="note">{{ installedInfo ? $t('market.updateNeedsNewerApp', { version: marketInfo.version, app: marketInfo.requiresHostVersion }) : $t('market.installNeedsNewerApp', { app: marketInfo.requiresHostVersion }) }}</text>
           <text v-if="pluginActionError" class="mdp-purchase-hint" role="alert">{{ pluginActionError }}</text>
           <text v-if="pluginActionHint" class="mdp-purchase-hint" role="status">{{ pluginActionHint }}</text>
@@ -194,7 +196,7 @@
 
       <view v-if="loading" class="mdp-loading"><text>{{ $t('market.loadingEllipsis') }}</text></view>
       <view v-else-if="!marketInfo && !installedInfo" class="mdp-loading">
-        <text>{{ loadError ? $t('market.loadFailedPrefix', { error: loadError }) : $t('market.itemNotFound') }}</text>
+        <text>{{ busy ? $t('market.installingEllipsis') : loadError ? $t('market.loadFailedPrefix', { error: loadError }) : $t('market.itemNotFound') }}</text>
       </view>
 
       <template v-else>
@@ -312,7 +314,7 @@
             </view>
             <view class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvId') }}</text><text class="mdp-v mono">{{ spec.id }}</text></view>
             <view v-if="display.version" class="mdp-kv-row"><text class="mdp-k">{{ installedInfo ? $t('market.installedVersion') : $t('market.kvVersion') }}</text><text class="mdp-v">v{{ display.version }}</text></view>
-            <view v-if="installedInfo && marketInfo && marketInfo.version && !marketInfo.bundled && !isBuiltinRedaction" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.latestVersion') }}</text><text class="mdp-v">v{{ marketInfo.version }}</text></view>
+            <view v-if="installedInfo && marketInfo && marketInfo.version && !marketInfo.bundled && !isBuiltinRedaction" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.latestVersion') }}</text><text class="mdp-v">{{ latestVersionText }}</text></view>
             <view v-if="display.author" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvAuthor') }}</text><text class="mdp-v">{{ display.author }}</text></view>
             <view v-if="display.license" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvLicense') }}</text><text class="mdp-v">{{ display.license }}</text></view>
             <view v-if="display.updatedAt" class="mdp-kv-row"><text class="mdp-k">{{ $t('market.kvUpdatedAt') }}</text><text class="mdp-v">{{ display.updatedAt }}</text></view>
@@ -334,23 +336,25 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { packFailureText } from '@/utils/packFailureText.js'
+import { isVerdictless, marketFailureText } from '@/utils/marketActionFailure.js'
 // 插件广场详情 tab（VS Code 扩展详情页形态）。spec = { kind: 'skill'|'plugin', id, name }
 // 由左栏 MarketSidebarPanel 点行打开。自行拉取市场与已安装两份数据合成视图，
 // 装/卸/启停后通过 uni.$emit('awd:market-changed') 通知左栏刷新。
-import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl } from '@/services/api.js'
+import { getBundledPlugins, installBundledPlugin, getPlugins, getSkills, getSkillMarket, getPluginMarket, installMarketSkill, uninstallMarketSkill, publishSkill, installMarketPlugin, uninstallMarketPlugin, setPluginEnabled, setSkillActivation, packStatus, packInfo, packInstall, packUpgrade, packUninstall, getPluginSettings, savePluginSettings, getContributedStyleProfiles, selectContributedStyleProfile, getContributedThemes, selectContributedTheme, resolvePluginEntryUrl, resolvePluginIconUrl } from '@/services/api.js'
 import { APP_LANGUAGE_EVENT, getAppLanguage } from '@/utils/appLanguage.js'
 import { setActiveSkin, getResolvedTheme, collectThemeTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 import { ICONS } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { buildVoiceGroupSkill } from '@/config/leftSidebarPlugins.js'
 import { isAiWorkflowSkill } from '@/utils/chatSelectableSkills.mjs'
 import { formatPrice, isPaid, paidState, priceCentsOf, priceLabel, purchaseUrl } from '@/utils/marketPricing.js'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '@/utils/marketUpdates.js'
 import { pendingToolChanges, promptToolApproval } from '@/utils/pluginToolApproval.js'
 import PluginConnectionSettings from '@/components/PluginConnectionSettings.vue'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
-import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
+import { requireAccount } from '@/utils/requireAccount.js'
 import { publishState } from '@/utils/authoredSkills.mjs'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
@@ -446,6 +450,10 @@ export default {
       installedInfo: null,
       busy: false,
       pluginActionError: '',
+      // dev-board#2153 R3: the version a failed install was for; once a reload shows it installed, the error is stale
+      installFailedTarget: '',
+      // another surface (left list, Marketplace page) is installing this item: show progress here, not the old failure
+      otherSurfaceBusy: false,
       pluginActionHint: '',
       // 是否已连接官网账户；随广场列表响应下发（付费未购项据此在「购买」与「需连接账户」之间选）
       accountConnected: false,
@@ -508,7 +516,9 @@ export default {
     },
     headAvatarUrl() {
       if (this.spec.kind !== 'plugin') return null
-      return typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(this.spec.id) : null
+      const mapped = typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(this.spec.id) : null
+      // dev-board#2134: installed copy's own manifest icon when there is no host glyph
+      return usablePluginAvatar(mapped || resolvePluginIconUrl(this.spec.id, this.installedInfo && this.installedInfo.icon))
     },
     headGlyph() {
       if (this.spec.kind === 'plugin') {
@@ -529,6 +539,11 @@ export default {
       const m = this.marketInfo
       if (this.spec.kind !== 'plugin' || !m || !m.requiresHostVersion) return false
       return !this.installedInfo || m.version !== this.installedInfo.version
+    },
+    // dev-board#2170: a registry entry older than (or equal to) the installed version is not "latest"; same comparison as the badges and Update all
+    latestVersionText() {
+      const latest = this.marketInfo && this.marketInfo.version
+      return isNewerVersion(latest, this.installedInfo && this.installedInfo.version) ? 'v' + latest : this.$t('market.upToDate')
     },
     pluginUpdateAvailable() {
       return this.spec.kind === 'plugin' && isPluginUpdateAvailable(this.marketInfo, this.installedInfo)
@@ -701,6 +716,7 @@ export default {
     this.reload()
     uni.$on('awd:market-changed-from-sidebar', this.reload)
     uni.$on('awd:market-update-checked', this.onUpdatesChecked)
+    uni.$on('awd:market-action', this.onOtherSurfaceAction)
   },
   beforeUnmount() {
     this.reloadGeneration++
@@ -711,9 +727,14 @@ export default {
     uni.$off('awd:account-changed', this.loadContribution)
     uni.$off('awd:market-changed-from-sidebar', this.reload)
     uni.$off('awd:market-update-checked', this.onUpdatesChecked)
+    uni.$off('awd:market-action', this.onOtherSurfaceAction)
     this.stopPackPoll()
   },
   methods: {
+    packFailureText(t, status) { return packFailureText(t, status) },
+    iconBroken(url) {
+      markPluginIconBroken(url)
+    },
     builtinPluginName() {
       const builtinKey = this.spec && this.spec.kind === 'plugin' && this.spec.id
         ? BUILTIN_PLUGIN_NAME_KEYS[this.spec.id]
@@ -726,6 +747,22 @@ export default {
       this.$refs.themePreview?.contentWindow?.postMessage({
         awd: 1, type: 'theme', theme: getResolvedTheme(), tokens: collectThemeTokens(), language: getAppLanguage(),
       }, '*')
+    },
+    onOtherSurfaceAction(p) {
+      if (!p || p.id !== this.spec.id) return
+      if (p.busy) {
+        if (this.busy) return
+        this.busy = true
+        this.otherSurfaceBusy = true
+        this.pluginActionError = ''
+        this.pluginActionHint = ''
+        this.installFailedTarget = ''
+        return
+      }
+      if (!this.otherSurfaceBusy) return
+      this.otherSurfaceBusy = false
+      this.busy = false
+      return this.reload()
     },
     onUpdatesChecked() {
       if (this.loading || this.busy) return
@@ -776,6 +813,11 @@ export default {
         // 本机已装的项即使广场挂了也照常展示（信息来自本地），不必报错打扰
         if (!this.marketInfo && !this.installedInfo && marketError) {
           this.loadError = marketError.message || this.$t('market.marketUnavailableShort')
+        }
+        if (this.installFailedTarget && this.installedInfo &&
+          (this.installFailedTarget === '*' || this.installedInfo.version === this.installFailedTarget)) {
+          this.pluginActionError = ''
+          this.installFailedTarget = ''
         }
       } catch (e) {
         console.error('加载详情失败:', e)
@@ -982,7 +1024,7 @@ export default {
       } catch (e) {
         this.packBusy = false
         console.error('安装资源包失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        uni.showToast({ title: this.actionFailureText(e, 'market.installFailedNeedAdmin'), icon: 'none' })
       }
     },
     /**
@@ -1037,7 +1079,8 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载资源包失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
@@ -1086,16 +1129,25 @@ export default {
     async doInstallSkill() {
       if (this.busy) return
       this.busy = true
+      const wasInstalled = !!this.installedInfo
+      const confirmedVersion = this.marketInfo?.version
       try {
-        await installMarketSkill(this.spec.id)
-        uni.showToast({ title: this.installedInfo ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
+        try {
+          await installMarketSkill(this.spec.id)
+        } catch (e) {
+          // Landed = the market version is installed; without a known version, only a fresh install can be judged
+          if (!await this.installLandedDespite(e, () => (confirmedVersion
+            ? this.installedInfo?.version === confirmedVersion
+            : !wasInstalled && !!this.installedInfo))) throw e
+        }
+        uni.showToast({ title: wasInstalled ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
         await this.reload()
         this.notifyChanged()
       } catch (e) {
         console.error('安装 Skill 失败:', e)
-        // 后端 4011 已由 api.js 就地弹过登录层：登录成功就重拉详情，按钮按新账户的已购状态显示
-        if (isAccountLoginRetry(e)) await this.reload()
-        uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
+        // 后端 4011 已由 api.js 就地弹过登录层：登录成功就重拉详情，按钮按新账户的已购状态显示；其余失败也重拉，显示真实状态
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.installFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
@@ -1135,10 +1187,27 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载 Skill 失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
+    },
+    /**
+     * dev-board#2153: 「需要管理员权限」 only for an actual refusal (HTTP 403). A timeout or a failure without a
+     * message used to fall back to it, so a slow network read as a permissions problem.
+     */
+    actionFailureText(e, needAdminKey) {
+      return marketFailureText(e, { needAdminText: this.$t(needAdminKey), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
+    },
+    /**
+     * The request failed without a verdict (timeout, dropped connection, no HTTP status): reload and report whether
+     * the install is there anyway. A backend refusal (HTTP status, business code, account prompt) is a verdict.
+     */
+    async installLandedDespite(e, landed) {
+      if (!isVerdictless(e)) return false
+      await this.reload()
+      return !!landed()
     },
     async doInstallPlugin() {
       if (this.busy || this.needsPurchase) return
@@ -1168,8 +1237,15 @@ export default {
       if (!ok) { this.busy = false; return }
       this.pluginActionError = ''
       this.pluginActionHint = ''
+      this.installFailedTarget = ''
       try {
-        await (m.bundled ? installBundledPlugin(this.spec.id) : installMarketPlugin(this.spec.id))
+        try {
+          await (m.bundled ? installBundledPlugin(this.spec.id) : installMarketPlugin(this.spec.id))
+        } catch (e) {
+          // dev-board#2153: a timeout or dropped connection says nothing about the install; the backend may have
+          // finished it. Ask for the real state; only an install that is not there is a failure.
+          if (!await this.installLandedDespite(e, () => !!confirmedVersion && this.installedInfo?.version === confirmedVersion)) throw e
+        }
         if (isUpdate) this.installedInfo = { ...this.installedInfo, enabled: false, version: '' }
         // 验签安装始终先禁用；确认新版能力后，只恢复更新前已经启用的插件。
         if (isUpdate && wasEnabled) {
@@ -1196,7 +1272,7 @@ export default {
         }
         await this.reload()
         this.notifyChanged()
-        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : 'market.installedUsableHint'), icon: 'none' })
+        uni.showToast({ title: this.pluginActionHint || this.$t(isUpdate ? 'market.updatedToast' : (this.installedInfo?.enabled ? 'market.genericInstalledToast' : 'market.installedUsableHint')), icon: 'none' })
         // 新版里有权限升高的工具：更新确认框只列了插件级权限，这里再逐个工具征得同意
         if (this.pendingToolChangeCount) {
           this.busy = false
@@ -1204,10 +1280,11 @@ export default {
         }
       } catch (e) {
         console.error('安装插件失败:', e)
-        if (isAccountLoginRetry(e)) await this.reload()
+        await this.reload()
         this.pluginActionError = isUpdate
-          ? this.$t('market.updateFailed') + (e?.message ? ' ' + e.message : '')
-          : (e?.message || this.$t('market.installFailedNeedAdmin'))
+          ? this.$t('market.updateFailed') + ' ' + this.actionFailureText(e, 'market.installFailedNeedAdmin')
+          : this.actionFailureText(e, 'market.installFailedNeedAdmin')
+        this.installFailedTarget = confirmedVersion || '*'
         uni.showToast({ title: this.pluginActionError, icon: 'none' })
       } finally {
         this.busy = false
@@ -1215,6 +1292,18 @@ export default {
     },
     async doUninstallPlugin() {
       if (this.busy) return
+      // patrol 20261202-1130: uninstall used to run on one click (install asks first); plugin data in settings is kept
+      const ok = await new Promise(resolve => {
+        uni.showModal({
+          title: this.$t('market.confirmUninstallPluginTitle'),
+          content: this.$t('market.confirmUninstallPluginContent', { name: this.display.name || this.spec.id }),
+          confirmText: this.$t('market.uninstallBtn'),
+          cancelText: this.$t('market.cancelBtn'),
+          success: r => resolve(r.confirm),
+          fail: () => resolve(false),
+        })
+      })
+      if (!ok) return
       this.busy = true
       try {
         await uninstallMarketPlugin(this.spec.id)
@@ -1223,7 +1312,8 @@ export default {
         this.notifyChanged()
       } catch (e) {
         console.error('卸载插件失败:', e)
-        uni.showToast({ title: errorText(e, this.$t('market.uninstallFailedNeedAdmin')), icon: 'none' })
+        await this.reload()
+        uni.showToast({ title: this.actionFailureText(e, 'market.uninstallFailedNeedAdmin'), icon: 'none' })
       } finally {
         this.busy = false
       }
@@ -1703,10 +1793,11 @@ export default {
 .mdp-v {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 
   &.mono {
     font-family: 'JetBrains Mono', Menlo, Consolas, monospace;
+    word-break: break-all;
   }
 }
 

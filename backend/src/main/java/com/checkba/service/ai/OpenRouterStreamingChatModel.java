@@ -345,6 +345,20 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return send(messages, toolSpecifications, null, handler, toolChoice).firstCall;
     }
 
+    /**
+     * QA-only output cap (QA B5-CONT1): {@code AWD_TEST_AGENT_MAX_OUTPUT_TOKENS} caps requests that set no cap of their
+     * own (the agent turn), so a test can force a length cut and the continue path. Ignored in official release builds
+     * (the desktop shell sets {@code AWD_RELEASE_BUILD}), so an installed app never honours it.
+     */
+    static Integer testOutputCap(java.util.function.UnaryOperator<String> env) {
+        String release = env.apply("AWD_RELEASE_BUILD");
+        if ("true".equalsIgnoreCase(release) || "1".equals(release)) return null;
+        String raw = env.apply("AWD_TEST_AGENT_MAX_OUTPUT_TOKENS");
+        return raw != null && raw.trim().matches("[1-9][0-9]{1,5}") ? Integer.valueOf(raw.trim()) : null;
+    }
+
+    private static final Integer TEST_OUTPUT_CAP = testOutputCap(System::getenv);
+
     private Inflight send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                           Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler, String consultToolChoice) {
         // 分界标记绝不能漏进报文，三条路各自处理（都在序列化之前做）：
@@ -363,6 +377,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             rb.tools(InternalOpenAiHelper.toTools(toolSpecifications, false));
         }
         if (maxOutputTokens != null) rb.maxTokens(maxOutputTokens);
+        else if (TEST_OUTPUT_CAP != null) rb.maxTokens(TEST_OUTPUT_CAP);
         // openai4j 0.23 的 Json 开着 INDENT_OUTPUT（字节码实证），于是每一个请求体都是
         // 缩进过的漂亮 JSON。工具 schema 嵌套很深（tools→function→parameters→properties→
         // 每个参数），缩进在那上面是个大乘数：本机实测 200 个工具的请求体 213110 字节，

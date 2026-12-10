@@ -10,7 +10,9 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.SystemSettingRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.config.DataInitializer;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -118,6 +120,9 @@ public class LocalIdentityService {
     private final SystemSettingRepository systemSettingRepository;
     private final boolean localMode;
 
+    /** 默认用户 admin 的唯一创建入口；手工构造（单元测试）时为 null，退回旧的自建 local。 */
+    private DataInitializer defaultUserSeeder;
+
     /** 解析一次后缓存——localUserId 是全后端每请求热路径。选定身份后由 {@link #select} 失效。 */
     private volatile Resolution cached;
 
@@ -136,6 +141,17 @@ public class LocalIdentityService {
         // 后续显式关闭 local-mode 的集成测试（如 IdorAuthIntegrationTest）全部被解析成
         // 同一个本机用户，越权断言随类执行顺序漂移（Linux CI 红、mac 本地绿）。
         AuthController.registerLocalIdentityService(this);
+    }
+
+    /**
+     * 全新库上，身份请求可能赶在 DataInitializer 建 admin 之前（Web 端口先于 CommandLineRunner
+     * 开始收请求）。那时不能自建 username=local，否则 DataInitializer 随后再建 admin，
+     * 一个库里两个用户（dev-board#2102）。改为走同一个 {@link DataInitializer#ensureDefaultUser}。
+     * setter 注入：保持构造函数签名，不动手工构造本类的测试。
+     */
+    @Autowired(required = false)
+    public void setDefaultUserSeeder(DataInitializer defaultUserSeeder) {
+        this.defaultUserSeeder = defaultUserSeeder;
     }
 
     /**
@@ -258,7 +274,11 @@ public class LocalIdentityService {
             return new Resolution(top.userId(), true);
         }
 
-        // 4. 全空库：复用 DataInitializer 建出的空 admin（零新增行，与 PR-A 行为一致）
+        // 4. 全空库：复用 DataInitializer 建出的空 admin（零新增行，与 PR-A 行为一致）；
+        //    admin 还没建（请求赶在 CommandLineRunner 之前）就由同一入口现建，不另起 local
+        if (defaultUserSeeder != null) {
+            return commit(defaultUserSeeder.ensureDefaultUser());
+        }
         return commit(userRepository.findByUsername("admin").orElseGet(this::createLocalUser));
     }
 

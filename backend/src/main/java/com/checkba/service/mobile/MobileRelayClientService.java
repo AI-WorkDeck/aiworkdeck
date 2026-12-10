@@ -94,6 +94,7 @@ public class MobileRelayClientService {
     private final AtomicBoolean assistantSyncRunning = new AtomicBoolean();
 
     @Autowired(required=false) private com.checkba.version.objects.LocalVersionObjectStore versionObjectStore;
+    @Autowired(required=false) private MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     private final AtomicBoolean versionBackupRunning = new AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicLong versionBackupGeneration = new java.util.concurrent.atomic.AtomicLong();
     private volatile String versionBackupScope;
@@ -424,6 +425,34 @@ public class MobileRelayClientService {
         } finally {Files.deleteIfExists(temporary);}
     }
 
+    /**
+     * dev-board#2028: history deleted on this device (history turned off, project deleted) is purged from the
+     * cloud. A failure keeps the marker for the next run and never blocks other uploads: purging is per project,
+     * and if a re-enabled project's new objects get purged along the way, the loop below re-uploads them.
+     */
+    private void purgeDeletedHistory(CatalogSession session) {
+        List<Long> pending;
+        try { pending=versionObjectStore.pendingCloudPurges(); }
+        catch(IOException e) { log.warn("Version history purge list unreadable: {}", e.toString()); return; }
+        for(Long projectId:pending) {
+            try {
+                requireCatalogAccountScope(session.scope());
+                HttpResponse<String> response=catalogExchange(session,"DELETE","/api/mobile/backup/version-objects?deviceId="
+                        +queryValue(deviceId())+"&projectKey="+projectId,null);
+                if(response.statusCode()!=200) {
+                    log.info("Cloud copies of deleted history not purged yet (HTTP {}), will retry: project={}",response.statusCode(),projectId);
+                    continue;
+                }
+                versionObjectStore.clearCloudPurge(projectId);
+                log.info("Cloud copies of deleted history queued for deletion: project={} rows={}",projectId,
+                        mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
+            } catch(IOException|RuntimeException e) {
+                if(e instanceof java.util.concurrent.CancellationException c) throw c;
+                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,e.toString());
+            }
+        }
+    }
+
     /** Independent worker: immutable bytes are uploaded only after affirmative remote consent. */
     void syncVersionObjectBackups() {
         if(!active() || versionObjectStore==null || !versionBackupRunning.compareAndSet(false,true)) return;
@@ -437,6 +466,7 @@ public class MobileRelayClientService {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
             pushDirectory();requireCatalogAccountScope(session.scope());
+            purgeDeletedHistory(session);
             record LocalObject(long projectId,com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref) {}
             List<LocalObject> local=new ArrayList<>();
             for(Project project:projectRepository.findByUserIdOrderByCreatedAtDesc(localIdentityService.localUserId())) {
@@ -642,6 +672,8 @@ public class MobileRelayClientService {
     private final AtomicBoolean hotLoopRunning = new AtomicBoolean(false);
     /** 热窗口专用单线程 executor（daemon，惰性创建），不占用 @Scheduled 的调度线程。 */
     private volatile ExecutorService hotExecutor;
+    /** 关停位（{@link #shutdown()}）：置位后热循环不再起，在跑的下一轮即退出。 */
+    private volatile boolean closed = false;
     /** 热窗口时长与轮询间隔：包可见非 final，测试用短值覆盖，避免真睡 120 秒。 */
     static long TRANSFER_HOT_WINDOW_MS = 120_000L;
     static long TRANSFER_HOT_POLL_INTERVAL_MS = 5_000L;
@@ -955,11 +987,42 @@ public class MobileRelayClientService {
         return envelope.path("data");
     }
 
+    /**
+     * dev-board#2189: projects deleted here leave the cloud directory by key (the empty-list guard never lets the
+     * last one go). Runs before every push, so the catalogue Refresh sees it at once. Failure keeps the marker.
+     */
+    private void purgeDeletedDirectoryEntries() {
+        if (directoryPurgeMarkers == null) return;
+        List<Long> pending;
+        try { pending = directoryPurgeMarkers.pending(); }
+        catch (IOException e) { log.warn("Deleted-project directory marker list unreadable: {}", e.toString()); return; }
+        for (Long projectId : pending) {
+            try {
+                // Still here: the delete has not committed yet (or rolled back). Keep the marker, never clear it early.
+                if (projectRepository.existsById(projectId)) continue;
+                HttpResponse<String> response = authed("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
+                        + "&projectKey=" + projectId, null);
+                if (!okEnvelope(response)) {
+                    log.info("Deleted project not yet removed from the cloud directory (HTTP {}), will retry: project={}",
+                            response == null ? -1 : response.statusCode(), projectId);
+                    continue;
+                }
+                directoryPurgeMarkers.clear(projectId);
+                lastPushedHash = null;
+                log.info("Deleted project removed from the cloud directory: project={}", projectId);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+            }
+        }
+    }
+
     /** 项目目录推送：启动后 45 秒首推，此后每 10 分钟（清单无变化则跳过出站）。 */
     @Scheduled(initialDelay = 45_000, fixedDelay = 600_000)
     public void pushDirectory() {
         if (!active()) return;
         try {
+            purgeDeletedDirectoryEntries();
             Long userId = localIdentityService.localUserId();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();
@@ -1814,6 +1877,7 @@ public class MobileRelayClientService {
      * 再次命中热窗口只会顺延 transferHotUntil，不会再启动第二条循环。
      */
     private void enterHotWindow() {
+        if (closed) return;
         transferHotUntil = System.currentTimeMillis() + TRANSFER_HOT_WINDOW_MS;
         if (hotLoopRunning.compareAndSet(false, true)) {
             ensureHotExecutor().submit(this::runHotLoop);
@@ -1840,7 +1904,7 @@ public class MobileRelayClientService {
                     Thread.currentThread().interrupt();
                     return;
                 }
-                if (!active() || System.currentTimeMillis() >= transferHotUntil) return;
+                if (closed || !active() || System.currentTimeMillis() >= transferHotUntil) return;
                 pollTransferCommands();
             }
         } finally {
@@ -1866,8 +1930,20 @@ public class MobileRelayClientService {
         doorbellExecutor().submit(this::runDoorbell);
     }
 
-    /** 关停门铃：进程收尾与测试收尾都用它，别让 daemon 线程带着退避循环活过来源对象。 */
+    /**
+     * 关停全部后台循环（热轮询、门铃、取件）：进程收尾与测试收尾都用它（dev-board#2107）。
+     * 热循环每轮会按当时的窗口常量顺延截止时间，不关停就可能对着早已关掉的端口再轮询两分钟；
+     * 该端口被后面别的测试的本地服务器复用时，请求就打到人家身上。
+     */
     @jakarta.annotation.PreDestroy
+    void shutdown() {
+        closed = true;
+        stopDoorbell();
+        ExecutorService hot = hotExecutor;
+        if (hot != null) hot.shutdownNow();
+    }
+
+    /** 关停门铃：别让 daemon 线程带着退避循环活过来源对象。 */
     void stopDoorbell() {
         doorbellStopped = true;
         ExecutorService executor = doorbellExecutor;
@@ -2238,7 +2314,34 @@ public class MobileRelayClientService {
         } else {
             b.method(method, HttpRequest.BodyPublishers.noBody());
         }
-        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        HttpRequest req = b.build();
+        if (!"GET".equals(method)) return http.send(req, HttpResponse.BodyHandlers.ofString());
+        return retryTransientOnce(() -> http.send(req, HttpResponse.BodyHandlers.ofString()));
+    }
+
+    interface HttpCall<T> { T call() throws IOException, InterruptedException; }
+
+    /**
+     * 轮询 GET 遇到「握手被对端掐断 / 没收到任何字节就断开」时立刻再试一次（patrol 20261202-2250）：
+     * 代理或 NAT 在路径上时，每隔一轮就有一次 SSLHandshakeException，状态栏随之闪红「需要处理」。
+     * JDK 只会自动重试复用连接过期这一种情况，新连接握手失败不重试。只重试幂等 GET、只一次；超时不重试（免得翻倍等待）。
+     */
+    static <T> T retryTransientOnce(HttpCall<T> call) throws IOException, InterruptedException {
+        try {
+            return call.call();
+        } catch (IOException e) {
+            if (!droppedByPeer(e)) throw e;
+            log.debug("手机同步：连接被对端断开，立即重试一次: {}", e.toString());
+            return call.call();
+        }
+    }
+
+    /** HttpClient.send 会把底层异常包一层 IOException，所以顺着 cause 找。 */
+    private static boolean droppedByPeer(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof javax.net.ssl.SSLHandshakeException || t instanceof java.io.EOFException) return true;
+        }
+        return false;
     }
 
     private HttpRequest.Builder request(String token, String path) {

@@ -60,7 +60,10 @@ class BlankOfficeTemplateTest {
 
         try (var in = storage.load(key).getInputStream(); XMLSlideShow slides = new XMLSlideShow(in)) {
             assertEquals(1, slides.getSlides().size());
-            assertTrue(slides.getSlides().get(0).getShapes().isEmpty());
+            // 首页是带空标题/副标题占位的标题页（dev-board#2022），Word 模板的文字不能混进来
+            for (var shape : slides.getSlides().get(0).getShapes()) {
+                assertTrue(!(shape instanceof org.apache.poi.xslf.usermodel.XSLFTextShape t) || t.getText().isEmpty());
+            }
         }
     }
 

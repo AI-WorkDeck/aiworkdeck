@@ -413,7 +413,7 @@ public class ChatModelFactory {
             case 1 -> AllowedModels.QWEN_3_8_MAX.getModelId();
             default -> throw new IllegalArgumentException("Unknown automatic writing reviewer");
         };
-        if (usesProviderCatalog() && platformAiChannel.isBailian()) {
+        if (bailianWritingReview()) {
             model = reviewer == 0 ? "qwen3.8-max" : "qwen3.8-flash";
             if (!platformModelCatalog.contains(model)) {
                 throw new com.checkba.service.account.AccountException(
@@ -423,6 +423,29 @@ public class ChatModelFactory {
             }
         }
         return createWritingModel(timeout, true, model);
+    }
+
+    /**
+     * Display names of the two autocomplete reviewers, from the same condition that picks them. The
+     * consent text in the autocomplete panel names these, so it can't drift from where the text goes
+     * (patrol 20261202-2010: the China platform was told "Kimi K3", which it never uses).
+     */
+    public java.util.List<String> automaticWritingReviewModelNames() {
+        return bailianWritingReview() ? java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash")
+                : java.util.List.of("Kimi K3", "Qwen3.8 Max");
+    }
+
+    private boolean bailianWritingReview() {
+        return usesProviderCatalog() && platformAiChannel.isBailian();
+    }
+
+    /**
+     * 决策辅助（工具预选）这个通道上会不会真的跑（巡检 1203-0430）。legal/PRIVACY.md：只走 OpenRouter，
+     * 百炼平台通道不调用 Jev。判据与自动补全审读模型同源（{@link #bailianWritingReview()}），
+     * 经 /api/ai/config 的 decisionAssistAvailable 下发，界面据此禁用开关，编排器据此不建决策上下文。
+     */
+    public boolean decisionAssistAvailable() {
+        return !bailianWritingReview();
     }
 
     private OpenRouterStreamingChatModel createWritingModel(java.time.Duration timeout, boolean automatic, String reviewModel) {

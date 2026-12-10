@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { cutTail, trimRestart } from '@/utils/continueSeam.js'
+import { newConversationId } from '@/utils/conversationId.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
@@ -12,7 +14,8 @@ import { t } from '@/i18n'
 import { captureChatTimeline } from '@/components/AgentMessage/chatTimeline.mjs'
 import { nextBubbleId } from './bubbleId.js'
 import { documentEditedFromProcesses } from '@/utils/useInDocumentVisibility.js'
-import { recallTurnRun, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
+import { tasksWrittenByTools, noteTasksChangedElsewhere } from '@/utils/taskStore.js'
+import { recallTurnRun, restoredTurnUsage, uniTurnRunStore as turnRunStore } from '@/utils/turnCostRuns.js'
 import { cancelledEditedDocument, cancelledNumberingNotice, stopNoticeForCancelled } from '@/utils/agentRunControl.js'
 import { isSameFileChange } from '@/utils/chatFileChange.js'
 import { ASK_USER_KIND, decodeAttr, normalizeAskUserEvent } from '@/utils/askUserAnswer.mjs'
@@ -108,10 +111,12 @@ function parseAccountErrorPayload(dataStr) {
     }
 }
 
+// N9 (rc-0.94.0, lead): the Top Up dialog opens only on a click. An AI run that hits an empty wallet
+// shows the catalogued notice with its Top Up button; only sign-in is still prompted in place.
 function promptAccountAction(payload) {
-    if (!isAccountRequired(payload) && !isCreditsRequired(payload)) return
+    if (!isAccountRequired(payload)) return
     import('@/utils/requireAccount.js')
-        .then((m) => isAccountRequired(payload) ? m.requireAccountFor4011(payload) : m.requireRecharge({ auto: true }))
+        .then((m) => m.requireAccountFor4011(payload))
         .catch((e) => console.warn('[SSE] 账户弹层不可用:', e))
 }
 
@@ -930,6 +935,9 @@ export function useAgentStream() {
                 bubble.errorNotice = null
                 bubble.continuing = true
                 bubble.continueSeam = true
+                // QA N11/N20：续写开头若把断开的那一行（或它所在的整条）重写一遍，去掉重复的部分
+                bubble.seamCut = cutTail(bubble.content)
+                bubble.seamBuf = ''
                 bubble.isStreaming = true
                 if (bubble.thinking) { bubble.thinking.status = 'thinking'; bubble.thinking.startTime = Date.now() }
                 currentAssistantBubble.value = bubble
@@ -962,9 +970,11 @@ export function useAgentStream() {
 
         // 3. Ensure Conversation
         if (!currentConversationId.value) {
-            currentConversationId.value = `conv-${Date.now()}`
+            currentConversationId.value = newConversationId()
         }
         const conversationId = currentConversationId.value
+        let chatAnswered = false
+        let chatAccepted = false
 
         try {
             // 建连与 POST **并行**（dev-board#812 C-04）。
@@ -1027,6 +1037,9 @@ export function useAgentStream() {
                 body: JSON.stringify(payload),
                 signal: messageAbortController.signal
             })
+            // 服务端明确回话了：下面任何一处判「不受理」，库里都还没有这一轮（落库在受理之后）。
+            // 5xx 不算：可能是落库之后才出的意外，重发前仍要走服务端回退
+            chatAnswered = chatResp.status < 500
             // fetch 对 4xx/5xx 不 reject，需显式校验，否则会话过期/后端错误时加载态永久卡死
             if (!chatResp.ok) {
                 // 429 = 服务器按用户限频（server 部署），给可读的「稍候再试」而不是裸状态码
@@ -1056,6 +1069,7 @@ export function useAgentStream() {
             if (!receipt || receipt.status !== 'accepted' || !receipt.messageId) {
                 throw Object.assign(new Error('Chat request not accepted (HTTP ' + chatResp.status + ')'), { status: chatResp.status >= 400 ? chatResp.status : 500 })
             }
+            chatAccepted = true
 
             // The request still belongs to the captured conversation even if the user opened
             // another chat while HTTP was in flight. Return its receipt to the sender, but do
@@ -1099,6 +1113,12 @@ export function useAgentStream() {
             return receipt
 
         } catch (err) {
+            // 服务端回了「不受理」（QA rc-0.94.0 N1：账户调用超时）：这条提问没落库，错误卡上的「重试」
+            // 不能先走服务端回退（无从定位），见 agentRunControl.needsServerRollback。断网不标：可能已落库。
+            if (chatAnswered && !chatAccepted) {
+                const refused = bubbles.value.find((candidate) => candidate.clientRequestId === requestId)
+                if (refused) refused.sendRejected = true
+            }
             if (err.name !== 'AbortError') {
                 const stillCurrent = currentConversationId.value === conversationId
                 if (stillCurrent) error.value = err.message
@@ -1307,7 +1327,12 @@ export function useAgentStream() {
     const handleEvent = (evt, dataStr) => {
         // A paid tool can be blocked while the agent continues with information it already has.
         if (evt === 'account_action_required') {
-            promptAccountAction(parseAccountErrorPayload(dataStr))
+            const payload = parseAccountErrorPayload(dataStr)
+            // N9: no automatic Top Up dialog; the bubble gets the notice with its Top Up button
+            if (isCreditsRequired(payload) && currentAssistantBubble.value && !currentAssistantBubble.value.errorNotice) {
+                currentAssistantBubble.value.errorNotice = toUserMessage(payload, { fallbackKey: 'balanceLow' })
+            }
+            promptAccountAction(payload)
             return
         }
 
@@ -2004,6 +2029,8 @@ export function useAgentStream() {
             }
             // 终态收敛：流结束后不允许任何卡片停留在"执行中/加载中"
             finalizeProcesses(evt === 'error' ? 'error' : 'success')
+            // AI 建/改了事项：打开着的日程标签与徽标要跟着刷新（N3）
+            if (tasksWrittenByTools(currentAssistantBubble.value.processes)) noteTasksChangedElsewhere()
             // 步数超限暂停（后端 status=paused）：置位供 UI 渲染「继续」按钮。
             // 反问停机（status=awaiting_input）走 agentAwaitingInput，不复用「继续」按钮。
             if (evt === 'bubble_end') {
@@ -2052,10 +2079,11 @@ export function useAgentStream() {
                     // 气泡里就地出同意卡（RootBubble），同意后原样重发这一问——不让用户跳去设置页
                     currentAssistantBubble.value.consentRequired = true
                 } else if (isCreditsRequired(accountPayload)) {
-                    // Q29: a catalogued notice with a 充值 button (the auto dialog below is suppressed for 60 s
-                    // after it was closed, so a second failed request used to end in plain text and no way out)
-                    currentAssistantBubble.value.errorNotice = toUserMessage(errMsg, { fallbackKey: 'balanceLow', partial: !!String(currentAssistantBubble.value.content || '').trim() })
-                    promptAccountAction(accountPayload)
+                    // Q29: a catalogued notice with a 充值 button; since N9 it is the only way to Top Up here
+                    const ranBefore = !!String(currentAssistantBubble.value.content || '').trim()
+                    const notice = toUserMessage(errMsg, { fallbackKey: 'balanceLow', partial: ranBefore })
+                    // N9: earlier steps of this turn ran and were charged (the footer shows them); say so
+                    currentAssistantBubble.value.errorNotice = ranBefore && notice.key === 'balanceLow' ? { ...notice, key: 'balanceLowTurn' } : notice
                 } else
                 // 地域拒绝（后端 LlmErrorClassifier.REGION_BLOCKED_MARKER）：上游返回的是一句英文
                 // 「This model is not available in your region」，原样拼给用户等于没有信息。
@@ -2441,7 +2469,7 @@ export function useAgentStream() {
         } else if (activeTag === 'walkthrough') {
             bubble.walkthrough += text
         } else if (activeTag === 'final') {
-            bubble.content += text
+            appendAnswerText(bubble, text)
         } else if (activeTag === 'question') {
             // 反问正文进结构化字段而不是 content：问题卡要把正文与选项分开渲染，
             // 并且答案是「下一轮普通用户消息」，正文混进 content 后无法只封问题卡
@@ -2470,8 +2498,27 @@ export function useAgentStream() {
                 return
             }
 
-            bubble.content += text
+            appendAnswerText(bubble, text)
         }
+    }
+
+    // QA N11（continueSeam.js）：续写开头先攒着，直到能判断它是不是把断开的那一行重写了一遍
+    const appendAnswerText = (bubble, text) => {
+        if (bubble.seamCut == null) { bubble.content += text; return }
+        bubble.seamBuf += text
+        const r = trimRestart(bubble.seamCut, bubble.seamBuf, false)
+        if (r.pending) return
+        bubble.content += r.text
+        bubble.seamCut = null
+        bubble.seamBuf = ''
+    }
+    const flushSeam = (bubble) => {
+        if (!bubble || bubble.seamCut == null) return
+        const cut = bubble.seamCut
+        const buf = bubble.seamBuf || ''
+        bubble.seamCut = null
+        bubble.seamBuf = ''
+        if (buf) bubble.content += trimRestart(cut, buf).text
     }
 
     // 根级思考收敛：首个可见产出（标题/过程/正文）出现时，思考阶段自然结束。
@@ -2500,6 +2547,8 @@ export function useAgentStream() {
     const handleTag = (tagName, isClose, attrs, fullTag) => {
         const bubble = currentAssistantBubble.value
         if (!bubble) return
+        // 续写开头还没判完就来了别的标签（工具过程、</final>…）：按现有文字定案
+        if (bubble.seamCut != null && !(tagName === 'final' && !isClose)) flushSeam(bubble)
 
         // Extract attributes
         let attributes = {}
@@ -2749,7 +2798,8 @@ export function useAgentStream() {
                     const askUser = q.kind === ASK_USER_KIND
                     // 后端对 ask_user 的正文/选项做了协议标签中和（AskUserQuestion.toMarkup），这里还原
                     const clean = (t) => (askUser ? decodeProtocolTags(t || '') : (t || '')).trim()
-                    q.text = clean(q.text)
+                    // 选项之间的换行会拼进正文：两个选项就在问题和「不回 = …」之间留出一大段空白（dev-board#2130）
+                    q.text = clean(q.text).replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, '\n\n')
                     // 选项与说明按下标成对，过滤空选项时必须一起过滤
                     const pairs = q.options.map((o, i) => [clean(o), (q.descriptions || [])[i] || ''])
                         .filter(([o]) => o.length > 0)
@@ -2832,6 +2882,7 @@ export function useAgentStream() {
     const flushRemainingBuffer = () => {
         consumeLegacyAskUserParts(legacyAskUserMarkup.push('', true), !stripFences)
         flushRemainingParserBuffer()
+        flushSeam(currentAssistantBubble.value)
     }
 
     // --- XML STREAM PROCESSOR ---
@@ -3177,12 +3228,11 @@ export function useAgentStream() {
                 if (resp.fileChanges) {
                     fileChanges.value = resp.fileChanges
                 }
-                if (resp.tokenUsage) {
-                    // 重开对话：记得这段对话最近一轮的平台 runId 就补上，页脚照常查实扣金额（cn 随时可查；
-                    // intl 需本次运行里记下的生成 id，重启后查不到就回落「查看用量」）
-                    const runId = recallTurnRun(turnRunStore, conversationId)
-                    tokenUsage.value = runId ? { ...resp.tokenUsage, platform: true, runId } : resp.tokenUsage
-                }
+                // 重开对话：记得这段对话最近一轮的平台 runId 就补上，页脚照常查实扣金额（cn 随时可查；
+                // intl 需本次运行里记下的生成 id，重启后查不到就回落「查看用量」）。
+                // 元数据里的 token 是整段对话的合计，不能当「本轮 N tokens」显示（patrol 1204-0900）：
+                // 没有 runId 时页脚留空，等下一轮跑完再出数。
+                tokenUsage.value = restoredTurnUsage(resp.tokenUsage, recallTurnRun(turnRunStore, conversationId))
                 console.log('[AgentStream] Loaded metadata for conversation:', conversationId, resp)
             } catch (e) {
                 console.warn('[AgentStream] Failed to load conversation metadata:', e)

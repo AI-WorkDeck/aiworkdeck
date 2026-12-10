@@ -77,6 +77,8 @@ export default {
   litModeGuizang: 'Guizang Style',
   litModeLineArt: 'Line Art',
   litUnavailableFallback: 'Diagram generation is unavailable',
+  litInternalWorkingFile: 'working notes',
+  litInternalCheck: 'an automatic check',
   litStartFailedFallback: 'Failed to start',
   litHandEditedConfirmTitle: 'Confirm replacing the current diagram',
   litHandEditedConfirmBody: 'Switching to {mode} will redraw the diagram from the semantic map, overwriting the changes you made in draw.io. Continue?',

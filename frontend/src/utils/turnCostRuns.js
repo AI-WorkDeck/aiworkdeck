@@ -33,3 +33,21 @@ export function recallTurnRun(storage, conversationId) {
   const hit = read(storage).find(e => e[0] === conversationId)
   return hit ? hit[1] : ''
 }
+
+/** Drops the remembered runId (rollback removed that turn, so a reopen must not show its charge as the last turn's). */
+export function forgetTurnRun(storage, conversationId) {
+  const all = read(storage)
+  const next = all.filter(e => e[0] !== conversationId)
+  if (next.length === all.length) return
+  try { storage.set(TURN_RUNS_SLOT, next) } catch (e) { /* unavailable storage: nothing to forget */ }
+}
+
+/**
+ * Footer usage for a reopened conversation (patrol 1204-0900). The metadata carries token sums for the WHOLE
+ * conversation, so they must never be shown as "N tokens this turn": with a remembered platform runId the footer
+ * looks up that turn's charge; without one it stays empty until the next turn runs.
+ */
+export function restoredTurnUsage(conversationUsage, runId) {
+  const zero = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+  return runId && conversationUsage ? { ...conversationUsage, platform: true, runId } : zero
+}

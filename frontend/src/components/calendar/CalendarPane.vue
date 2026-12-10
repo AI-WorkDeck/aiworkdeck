@@ -393,6 +393,8 @@ export default {
     // 缓存按区间合并，取出来的一定是当前区间的最新状态，不存在乱序问题。
     onStoreEvent(ev) {
       if (!ev || ev.kind === 'summary-loaded' || ev.kind === 'project-loaded') return
+      // AI 在后端建/改了事项：缓存已作废，重拉（N3）
+      if (ev.kind === 'external') { this.loadAll(); return }
       this.syncFromStore()
     },
 
@@ -433,6 +435,7 @@ export default {
             borderColor: done ? 'var(--awd-border-strong)' : meta.color,
             textColor: done ? 'var(--awd-text-3)' : 'var(--awd-text)',
             classNames: done ? ['fc-awd-done'] : [],
+            startEditable: !done, // 已完成的事项不许拖改日期（巡检 1205-1850）
             extendedProps: { task: t },
           }
         })
@@ -537,6 +540,7 @@ export default {
       if (!task) return
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
+        danger: true,
         content: this.$t('calendar.deleteConfirmContent', { title: task.title || '' }),
         cancelText: this.$t('calendar.cancel'),
         confirmText: this.$t('calendar.delete'),

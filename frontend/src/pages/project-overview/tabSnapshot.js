@@ -35,7 +35,9 @@ export const TAB_SNAPSHOT_THROTTLE_MS = 300
 export const SINGLETON_TAB_TYPES = ['message-center', 'dd-client', 'client-agent', 'vault', 'welcome', 'calendar', 'admin-settings', 'market-detail', 'commit-history', 'insight-entity', 'legal-reference', 'plugin']
 
 /** 只在有项目时才有意义的标签（文件标签另判） */
-const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity', 'plugin']
+// 'plugin' is not project-only: global plugin views (Schedule, Venture AI) open without a project, and
+// reconcilePluginTabs drops project-scoped ones once the plugin list arrives (dev-board#2055).
+const PROJECT_ONLY_KINDS = ['file', 'dd-request', 'client-agent', 'diff', 'version-compare', 'version-text-diff', 'commit-history', 'insight-entity']
 
 const NUMERIC_ID = /^[1-9][0-9]*$/
 
@@ -210,6 +212,8 @@ function keepTab(t, ctx) {
       // 保留快照里的 id 形态（数字 / 字符串），不重建编辑器实例（同 openFile 的口径）
     }
   }
+  // 快照不存 projectId（按项目分键存），恢复时补回当前项目；压缩包预览等按 file.projectId 拼 URL（patrol 1204-1300）
+  if (kind === 'file' && ctx.projectId != null && base.projectId == null) base.projectId = ctx.projectId
   if (kind === 'diff' && ctx.fileExists) {
     if (!ctx.fileExists(base.diffSource.id) || !ctx.fileExists(base.diffTarget.id)) return null
   }
@@ -222,6 +226,7 @@ function keepTab(t, ctx) {
  * @param opts.hasProject  无项目态只恢复全局标签（默认 true）
  * @param opts.fileExists  (id) => boolean；不传 = 无法核对（列表拉失败），文件标签原样保留
  * @param opts.resolveFile (id) => 最新文件对象；有则用它刷新 name / fileType 等（改名之后不陈旧）
+ * @param opts.projectId   当前项目 id；补到文件标签上（快照里不存）
  */
 export function restore(snapshot, opts = {}) {
   if (!snapshot || typeof snapshot !== 'object' || snapshot.v !== TAB_SNAPSHOT_VERSION) return null
@@ -229,6 +234,7 @@ export function restore(snapshot, opts = {}) {
     hasProject: opts.hasProject !== false,
     fileExists: typeof opts.fileExists === 'function' ? opts.fileExists : null,
     resolveFile: typeof opts.resolveFile === 'function' ? opts.resolveFile : null,
+    projectId: opts.projectId ?? null,
   }
   const seenSingleton = new Set()
   const take = (list) => {
@@ -438,6 +444,7 @@ export const tabSnapshotMethods = {
         hasProject: !!this.hasProject,
         fileExists: index ? (id) => index.has(String(id)) : null,
         resolveFile: index ? (id) => index.get(String(id)) : null,
+        projectId: this.hasProject ? this.projectId : null,
       })
     }
     const any = !!(restored && (restored.leftFiles.length || restored.rightFiles.length))

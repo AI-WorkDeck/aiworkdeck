@@ -6,6 +6,7 @@ package com.checkba.controller;
 import com.checkba.model.entity.TelemetryEvent;
 import com.checkba.repository.TelemetryEventRepository;
 import com.checkba.repository.TokenUsageRepository;
+import com.checkba.service.ai.ClientCapabilityService;
 import com.checkba.service.telemetry.TelemetryService;
 import com.checkba.service.telemetry.TelemetrySettings;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -99,13 +100,16 @@ public class TelemetryController {
         for (TelemetryEvent e : events) {
             Map<String, Object> attrs = parseAttrs(e.getAttrs());
             switch (e.getEventName()) {
-                case "ai.tool" -> inc(byTool, str(attrs.get("toolName")));
+                case "ai.tool" -> {
+                    inc(byTool, str(attrs.get("toolName")));
+                    if (isAiEdit(attrs)) agentEditorActions++;
+                }
                 case "skill.activated" -> inc(bySkill, str(attrs.get("skillId")));
                 case "matter.classified" -> inc(byMatter, str(attrs.get("category")));
                 case "ai.turn" -> inc(byOutcome, str(attrs.get("outcome")));
+                // AI 的编辑按 ai.tool 计（见 isAiEdit）；这里只收人工动作，免得 AI 被记两次。
                 case "editor.action" -> {
-                    if (Boolean.TRUE.equals(attrs.get("agent"))) agentEditorActions++;
-                    else humanEditorActions++;
+                    if (!Boolean.TRUE.equals(attrs.get("agent"))) humanEditorActions++;
                 }
                 default -> { }
             }
@@ -138,6 +142,18 @@ public class TelemetryController {
         r.put("editorActions", Map.of("agent", agentEditorActions, "human", humanEditorActions));
         r.put("tokens", tokensBySource);
         return r;
+    }
+
+    /**
+     * 「AI 编辑动作」= 成功且会改文档/文件的工具调用（巡检 20261205-0350：原先只认前端
+     * editor.action，而桌面端走 webview 中继，那条埋点从不发出，数字恒为 0）。
+     * 写入判据与 bubble_end.documentEdited 同一个（按工具名），再加上声明了 fileEffect 的文件级工具。
+     */
+    static boolean isAiEdit(Map<String, Object> attrs) {
+        if (!Boolean.TRUE.equals(attrs.get("success"))) return false;
+        String tool = str(attrs.get("toolName"));
+        return (tool != null && ClientCapabilityService.isDocumentWritingTool(tool))
+                || str(attrs.get("fileEffect")) != null;
     }
 
     private Map<String, Object> parseAttrs(String json) {

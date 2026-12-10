@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Gagal mengganti nama",
   "deleteConfirmTitle": "Konfirmasi Penghapusan",
   "deleteConfirmContent": "Apakah Anda yakin ingin menghapus proyek ini? Tindakan ini tidak dapat dibatalkan.",
+  "deleteAlsoFromLibrary": "Hapus juga dari Pustaka Kasus Tim: klien dan rekan kerja kehilangan akses",
+  "deleteAlsoFromLibraryClients": "Hapus juga dari Pustaka Kasus Tim: klien yang diundang kehilangan akses",
+  "deleteAlsoFromLibraryColleagues": "Hapus juga dari Pustaka Kasus Tim: rekan kerja ({count}) dan klien kehilangan akses",
+  "libraryRemoveFailed": "{reason}. Proyek belum dihapus.",
+  "libraryRemoveRetry": "Coba lagi",
+  "libraryDeleteLocalOnly": "Hapus hanya di komputer ini (salinan di Pustaka Kasus Tim tetap ada)",
+  "libraryRemoveUnknownReason": "Gagal menghapus dari Pustaka Kasus Tim",
   "deleteSuccess": "Dihapus",
   "deleteFailedRetry": "Gagal menghapus. Silakan coba lagi nanti",
   "backToList": "Kembali ke Proyek",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Komputer ini · Siap dibuka",
   "catalogOtherDevice": "komputer lain",
   "catalogDeviceAvailable": "Tersedia · {device}",
-  "catalogDeviceUnavailable": "Buka komputer · {device}",
+  "catalogDeviceUnavailable": "Menunggu komputer · {device}",
   "catalogLoadingFiles": "Sedang memuat berkas. Anda dapat menutup daftar ini atau memilih proyek lain.",
   "catalogCancelled": "Berhenti menunggu",
   "catalogDeviceUnavailableHelp": "Buka AI WorkDeck di {device}, lalu muat ulang untuk mengambil berkas.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Tersedia",
-  "catalogAvailabilityWaiting": "Buka komputer"
+  "catalogAvailabilityWaiting": "Menunggu komputer"
 }

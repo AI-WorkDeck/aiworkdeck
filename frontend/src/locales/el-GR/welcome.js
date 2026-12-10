@@ -7,7 +7,7 @@ export default {
   "recent": "Πρόσφατα",
   "guides": "Οδηγοί",
   "openFile": "Άνοιγμα αρχείου…",
-  "connectTeamServer": "Σύνδεση σε διακομιστή ομάδας",
+  "connectTeamServer": "Συμμετοχή ή δημιουργία ομάδας",
   "enterWithAccessCode": "Άνοιγμα υπόθεσης με κωδικό πρόσβασης (πελάτης)",
   "more": "Περισσότερα…",
   "recentLoading": "Φόρτωση…",

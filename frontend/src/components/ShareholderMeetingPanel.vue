@@ -100,7 +100,7 @@
   />
 
   <!-- Delete Confirm -->
-  <view class="sm-dialog-mask" v-if="showDeleteDialog" @tap="showDeleteDialog = false">
+  <view v-awd-modal="() => (showDeleteDialog = false)" class="sm-dialog-mask" v-if="showDeleteDialog" @tap="showDeleteDialog = false">
     <view class="sm-dialog-content" @tap.stop>
       <view class="sm-dialog-header"><text class="sm-dialog-title">{{ $t('panels.smDialogTitle') }}</text></view>
       <view class="sm-dialog-body">

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "تم تسجيل الخروج على هذا الكمبيوتر",
+  "signOutDeviceLeftContent": "تعذّر الوصول إلى موقع AI WorkDeck، لذا قد يظل هذا الكمبيوتر ظاهرًا ضمن «الأجهزة المتصلة» في صفحة حسابك على الموقع. إذا لم تعد تستخدمه، فأزِله من هناك.",
   "updatePreparing": "جارٍ التحقق والتحضير للتحديث…",
   "updatePreparingMount": "جارٍ تحضير التحديث: تركيب حزمة التثبيت (يستغرق عادةً بضع دقائق)…",
   "updatePreparingPackage": "جارٍ تحضير التحديث: حزم الملفات (يستغرق عادةً بضع دقائق)…",

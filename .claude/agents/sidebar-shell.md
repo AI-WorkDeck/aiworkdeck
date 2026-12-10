@@ -197,6 +197,16 @@ filelink 点击定位、多 target 弹窗、method 小条；契约见 ai-doc-bri
 
 ## 面板切换状态机
 
+**外壳模型（dev-board#2055，2026-12-07 起，规格 `readiness/specs/S1-shell-model.md`）**：焦点窗格的活跃标签是唯一事实源。纯函数在 `pages/project-overview/shellContext.js`：
+有工作区视图的插件标签是「上下文」（`isContextPlugin`）——左栏显示它的侧视图，没有侧视图就收起（不留空标题）；文件 / 欢迎 / 设置等其它标签把残留的上下文插件面板换回上一个工具面板（`lastCorePaneKey`）。
+工具面板（资源管理器、搜索、版本、插件中心、暂存区）与只有侧视图的插件不随标签动。rail 只高亮一项：`railActive` = 打开着的工具面板，否则当前上下文（面板收起也照亮）。
+`panelSwitching.syncShellToActiveTab` 在焦点标签变化、恢复后、插件清单到达后各跑一次；外壳自己收起的（`shellAutoCollapsed`）换到有面板的上下文再展开，用户手动收起的不动、不改收起偏好；对话模式与客户视角不参与。
+rail 点插件 = 聚焦或打开它唯一的工作区标签，再点一次只收起。`reconcilePluginTabs` 先把旧 `calendar` 标签迁成 `plugin-calendar`，再保证两窗格合计每个插件只一个标签（左侧优先）；全局插件标签在无项目态也恢复（`'plugin'` 不在 `PROJECT_ONLY_KINDS`）。
+这推翻了 #394/#1493「切标签不动左栏」的旧规则，但文件标签映射到上一个工具面板，改文档时左栏照旧不动。回归 `tests/project-home/shell-context.test.mjs`。
+**插件侧视图保活与骨架屏（S1b）**：插件侧视图不再在 `.sidebar-content` 的分支链里按 key 重建，而是在其后的保活池 `sidePluginPool`（最近 4 个，`touchSidePool`）里各挂一个 `PluginPane`，`v-show` 只显示当前那个；池在收起 `v-if` 之外，收起再展开、切到别的面板再回来都不重建 iframe。池显示时 `.sidebar-content` 只 `v-show` 隐藏，FileTree 等照旧常驻。`PluginPane` 每次新会话（`initializeAuthorization`）先显示内联骨架屏（`.plugin-skeleton`；不引组件，插件 SDK 的源码求值测试不认 components），插件发出第一个桥调用或 1.5 秒（`SKELETON_MAX_MS`）后撤掉，不再只显示「正在核验插件状态…」一行字。回归 `tests/project-home/side-view-keepalive.test.mjs`。
+
+**外壳优先冷启动（S2a，规格 `readiness/specs/S2-cold-start.md`）**：桌面端冷启动的大头是内置后端 JVM（Spring 约 5.3 s，异常退出后 H2 锁等待再加约 2.5 s，见 dev-board#2075）。本机显示过工作台（存在 `awd_rail_plugin_cache`）时，`launch.vue` 首次 boot 判定为桌面后直接 `reLaunch` 进工作台，原来的探针与 90 s 死线搬进 `pages/launch/shellBoot.js` 的共享等待（`startBackendWait` / `backendWait`）；首次安装与失败后的「重试」仍走原来的进度条等待。等待期间渲染层发给后端的请求由主进程 `backend-request-gate` 暂扣（不报错），状态栏 `BackendHealthStatus` 显示启动中。等待超过 15 s（`SHELL_SLOW_START_MS`）在顶部出一条平静提示「仍在启动（更新后首次启动可能更久）」+ 详情（`workbench.shellStart.*`，voice 插件打包了 workbench 命名空间，改词条要重建 voice）；等待落空 → `leaveWorkbench('/pages/launch/launch?failed=1')` 回原失败页；成功后才做原来在启动页做的本机工作区选择检查。rail 在插件清单到达前画上次的插件（`railPluginCache.js`，只存画按钮所需字段，不存入口 URL、权限、工具），带 `.is-pending` 置灰；点它只记下（`pendingRailKey`），清单到达且仍含该插件才重放，停用/吊销的插件永远不会从缓存打开。缓存只进 `railDynamicPlugins` → rail，侧栏保活池、标签与桥都只认实时清单。回归 `tests/launch/shell-boot.test.mjs`、`tests/project-home/rail-plugin-cache.test.mjs`。
+
 rail 点击 → toggleLeftPane(key)（:2988）：staging 单独分支 → 把当前 activeFile 存 lastActiveIdsByMode[oldKey]（:3005）→ 同 key 则收/展 sidebarCollapsed（:3011），异 key 则设 leftPaneKey 并展开（:3014）→ 动态插件通过 `openPluginTab(pluginId)` 打开/聚焦工作区单例（dev-board#1143/#1144，左栏仅 `PluginWorkspaceSummary`）→ 恢复该模式记忆的左右 tab（:3029）→ 持久化到 uni.storage（:3055）。
 顶栏三开关都在 $nextTick 调 triggerWorkbenchResize 派发 window resize 让编辑器/iframe 重排；toggleAiPanel 打开时刷新 AI 上下文 + fetchChatHistory。
 
@@ -535,6 +545,8 @@ MarketSidebarPanel / CloudAcceptDialog / api.js 的 401 兜底）同样原样保
 ## 页面路由（frontend/src/pages.json，全部 navigationStyle: custom）
 
 launch（**启动页**）/ unlock / identity / login / newproject / **project-list** / **project-home** / project-overview / variable-library / userprofile / admin / plugin-market / wizard。
+
+**启动页分流（dev-board#2055）**：`pages/launch/launchHost.js` 的 `resolveLaunchHost` 决定宿主。有 `window.checkbaDesktop` 桥即桌面；无桥且非 `file:` 才是浏览器访问团队服务器，去 login。`file:` 页只可能是桌面壳：桥晚到最多等 3 秒，等不到显示启动失败 +「重试」（重载页面让 preload 重跑），**绝不落团队服务器登录页**。回归 `tests/launch/launch-host.test.mjs`。
 
 **术语表（同名不同物，全篇按此读）**：
 
@@ -1116,7 +1128,7 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   形制同 `admin-settings`。`'welcome'` 在 `fileKind.js` 的 `NON_FILE_TAB_TYPES` 里，id 非数字——`isContextEligibleTab` 恒 false，
   不当活跃文档、不能拖进 AI 上下文；标签图标 `GLYPHS.welcome`。左右两条 `v-else-if` 渲染链各一份。
 - 结构：品牌标题 / tagline / lead（取 `onboarding.unlock.brand.*`，即 `design/copy/brand-copy.json` 的逐字副本，不自创）→
-  **开始**（新建项目文件夹 / 打开已有文件夹 / 打开文件…（以所在文件夹入项目并打开该文件，同菜单 `file.openFile`；与打开文件夹同受 `isDesktopFs` 门槛，dev-board#1059）/ 从团队案件库取一份案卷 / 连接团队服务器 / 凭访问码进入案卷）→
+  **开始**（新建项目文件夹 / 打开已有文件夹 / 打开文件…（以所在文件夹入项目并打开该文件，同菜单 `file.openFile`；与打开文件夹同受 `isDesktopFs` 门槛，dev-board#1059）/ 从团队案件库取一份案卷 / 加入或创建团队（团队服务器设置） / 凭访问码进入案卷）→
   **最近**（最多 8 条，最近打开优先、不足按最近活动补齐，规则在 `components/welcome/welcomeRecent.js`；「更多…」开左栏「项目」面板）→
   **上手指南**三张卡（官网 `/start`、`/showcase`、`/plugins`，在工作台内置浏览器标签里开）→ 底部「启动时显示欢迎页」+ 匿名统计提示。
 - 动作归宿：新建 / 打开文件夹 / 打开文件先 `flushBeforeLeaving()` 再 `runCommandById('file.newProject' | 'file.openFolder' | 'file.openFile')`（与菜单「文件」同一条命令）；
@@ -1688,7 +1700,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 宿主发给插件的状态必须复制为可 structured-clone 的普通值，尤其不能直接发送 Vue reactive 的 `projectIds` / `types` 数组；真实 H5 双面板已复现过 `DataCloneError`，状态单测覆盖此回归。
 
-验证：`tests/calendar/workspace-state.test.mjs`、`tests/plugins/collections-services.test.mjs`、`tests/project-home/plugin-workspace-tabs.test.mjs`；`node tests/plugins/calendar-workspace-browser.mjs` 使用两个真实沙箱插件 iframe 和合成 API，覆盖筛选双向联动、3/5 天、日/年切换、关联编辑、刷新失败重试及窄栏。完整 H5 另用 `CALENDAR_WORKBENCH_BASE=http://127.0.0.1:5197 node tests/plugins/calendar-workbench-browser.mjs`（先启动该端口 H5 dev server），实际挂载工作台、PluginPane 与 rail，拦截全部 API 为合成数据，核对两端 revision、关闭再开、单例标签及移除插件入口；截图默认在 `/tmp/calendar-workbench-ui`，可用 `CALENDAR_WORKBENCH_OUT` 改目录。该验证不等于正式客户端/市场安装/真实用户数据验收；包源码修改后需 `node scripts/build-business-plugins.mjs calendar` 同步构建且提高插件版本。
+验证：`tests/calendar/workspace-state.test.mjs`、`tests/plugins/collections-services.test.mjs`、`tests/project-home/plugin-workspace-tabs.test.mjs`；`node tests/plugins/calendar-workspace-browser.mjs` 使用两个真实沙箱插件 iframe 和合成 API，覆盖筛选双向联动、3/5 天、日/年切换、关联编辑、刷新失败重试及窄栏。完整 H5 另用 `CALENDAR_WORKBENCH_BASE=http://127.0.0.1:5197 node tests/plugins/calendar-workbench-browser.mjs`（先启动该端口 H5 dev server），实际挂载工作台、PluginPane 与 rail，拦截全部 API 为合成数据，核对两端 revision、关闭再开、单例标签及移除插件入口；截图默认在 `/tmp/calendar-workbench-ui`，可用 `CALENDAR_WORKBENCH_OUT` 改目录。该验证不等于正式客户端/市场安装/真实用户数据验收；包源码修改后需 `node scripts/build-business-plugins.mjs calendar` 同步构建且提高插件版本。注意插件有自己的 `plugin-app/calendar/TaskDialog.vue`（不是 `components/calendar/TaskDialog.vue`），工作台弹窗的修复要同步移植；#1972 的 expectedUpdatedAt 只改了工作台版，插件在 1.1.8 补上，宿主 `pluginCollectionServices` 放行该字段并把 TASK_CHANGED 转成桥错误码 `task_changed`（dev-board#2044）。
 
 ### 插件入口按声明选择（dev-board#1531）
 

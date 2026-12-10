@@ -6,6 +6,7 @@
 // 用法与设计见 scripts/eval/README.md。密钥只从环境变量读取（openrouter 路由：OPENROUTER_API_KEY，传给子进程环境；
 // bailian 路由：DASHSCOPE_API_KEY，只留在本进程的本机转发口里），从不打印、落盘。
 
+import { requiredToolsNotOffered } from './harness-gap.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -32,7 +33,7 @@ function parseArgs(argv) {
     else if (a === '--after') o.after = next()
     else if (a === '--models') o.models = next().split(',').map(s => s.trim()).filter(Boolean)
     else if (a === '--sentences') o.sentences = next()
-    else if (a === '--only') o.only = next().split(',')
+    else if (a === '--only') o.only = next().split(',').map(x => x.trim()).filter(Boolean)
     else if (a === '--runs') o.runs = Number(next())
     else if (a === '--concurrency') o.concurrency = Number(next())
     else if (a === '--run-timeout') o.runTimeout = Number(next())
@@ -56,6 +57,7 @@ const PROFILES = {
   cn: { lang: 'zh-CN', accountBaseUrl: null, sentences: 'sentences/gate-35.json', cheap: ['deepseek/deepseek-v4-flash', 'qwen/qwen3.7-flash'], extra: ['qwen/qwen3.8-max-0902', 'deepseek/deepseek-v4-pro'] },
   intl: { lang: 'en-US', accountBaseUrl: 'https://www.workdeck.ai', sentences: 'sentences/gate-35-en.json', cheap: ['google/gemini-3.6-flash', 'anthropic/claude-haiku-4.5'], extra: ['anthropic/claude-sonnet-5', 'openai/gpt-5.6-terra'] },
 }
+const MATRIX_ADMIN_PASSWORD = 'Matrix-Admin-12345' // throwaway per-instance DB, not a real credential
 const PRICES = {
   'deepseek/deepseek-v4-flash': [0.09, 0.18, 0.02], 'qwen/qwen3.7-flash': [0.03, 0.13, 0.01],
   'google/gemini-3.6-flash': [0.75, 3.75, 0.07], 'anthropic/claude-haiku-4.5': [1, 5, 0.10],
@@ -198,7 +200,11 @@ function loadSentences(file, only) {
   const j = JSON.parse(fs.readFileSync(file, 'utf8'))
   let list = Array.isArray(j) ? j : j.sentences
   if (!Array.isArray(list)) throw new Error('句子文件需为数组或 {sentences:[...]}')
-  if (only) list = list.filter(s => only.includes(s.id))
+  if (only) {
+    const unknown = only.filter(id => !list.some(s => s.id === id))
+    if (unknown.length) throw new Error(`--only 里有句子集中不存在的 id：${unknown.join(', ')}（可用：${list.map(s => s.id).join(', ')}）`)
+    list = list.filter(s => only.includes(s.id))
+  }
   // 句子集级的企查查演示桩目录（相对句子文件）：实例以 ai.tools.enterprise-demo-fixtures 读虚构工商数据，不出网（dev-board#1922）
   if (j.enterpriseFixtures) list.enterpriseFixtures = path.resolve(path.dirname(file), j.enterpriseFixtures)
   for (const s of list) {
@@ -368,6 +374,7 @@ class Instance {
       ...process.env, // OPENROUTER_API_KEY 随环境继承给子进程，不经过任何日志
       JAVA_HOME: this.java,
       SPRING_PROFILES_ACTIVE: 'dev', SECURITY_LOCAL_MODE: 'false', AI_MOCK_ENABLED: 'false',
+      SECURITY_ADMIN_INITIAL_PASSWORD: MATRIX_ADMIN_PASSWORD, // 一次性实例库的 admin，仅供 seed.skills 启用 skill
       SERVER_PORT: String(this.port),
       // 国际站 = 账户站点指向 workdeck.ai（OfficialCloudEndpoint.isInternationalSite 按主机判定）；cn 保持默认的 aiworkdeck.com
       ...(this.profile.accountBaseUrl ? { AI_ACCOUNT_BASE_URL: this.profile.accountBaseUrl } : {}),
@@ -378,6 +385,8 @@ class Instance {
       // 下一次运行照样加载并自动激活（O11 实测一条 user-evo skill 跨运行生效），污染对照
       AI_SKILLS_DIR: path.join(this.dir, 'skills'),
       AI_SKILLS_BUILTIN_DIR: path.join(this.build.wt, 'backend/skills'), AI_PLUGINS_BUNDLED_DIR: path.join(this.build.wt, 'official-plugins'),
+      // 诉讼图句子（seed.skills: litigation-visual）用被测 ref 自己的出图引擎，不靠 cwd 爬目录
+      LITVIZ_DIR: path.join(this.build.wt, 'litviz'),
     }
     // bailian 路由：BYOK OpenRouter 档的地址指向本机转发口，key 只是占位（真 key 由转发口加上）
     if (this.llmBaseUrl) { env.OPENROUTER_API_KEY = 'matrix-bailian-proxy'; delete env.DASHSCOPE_API_KEY }
@@ -392,13 +401,26 @@ class Instance {
       await sleep(2000)
       if (i === 149) throw new Error(`后端 ${this.label} 300 秒内未就绪`)
     }
-    const user = 'matrix_' + Math.random().toString(36).slice(2, 8), password = 'Matrix-Pass-12345'
+    const user = 'matrix_' + crypto.randomBytes(4).toString('hex'), password = 'Matrix-Pass-12345'
     let r = await this.http('POST', '/api/auth/register', { username: user, password, displayName: user })
     if (r?.code !== 0) throw new Error(`注册测试用户失败（${this.label}）：${JSON.stringify(r).slice(0, 200)}`)
     this.sid = r.data.sessionId
     this.userId = r.data.user.id
     this.username = user
     this.cursor = 0
+  }
+  // 开关 skill 只认管理员（用户名 admin）。测试用户不提权：另注册一个 admin 账号，只用它的会话开关 skill
+  async adminHttp(method, url) {
+    if (!this.adminSid) {
+      // admin 由 DataInitializer 建（口令 = 下面 env 的 SECURITY_ADMIN_INITIAL_PASSWORD），这里只登录
+      const r = await this.http('POST', '/api/auth/login', { username: 'admin', password: MATRIX_ADMIN_PASSWORD })
+      const sid = r?.data?.sessionId
+      if (!sid) throw new Error('评测管理员登录失败：' + JSON.stringify(r).slice(0, 200))
+      this.adminSid = sid
+    }
+    const res = await fetch(this.base + url, { method, headers: { 'X-Session-Id': this.adminSid, 'X-App-Language': this.profile.lang } })
+    const text = await res.text()
+    try { return { _status: res.status, ...JSON.parse(text) } } catch { return { _status: res.status, _text: text.slice(0, 300) } }
   }
   async http(method, url, body) {
     const isForm = body instanceof FormData
@@ -431,6 +453,13 @@ class Instance {
     // 前几次运行留下的项目改成不可能被点名的名字：带 projectName/otherProjects 的句子（同名项目歧义、按名建事项）
     // 才不会被上一次运行的同名项目污染
     await this.sql(`update project set name = 'zz-prev-' || id where user_id = ${this.userId} and project_type = 'BLANK'`).catch(() => {})
+    // seed.skills 开的默认关闭 skill，下一句前关回去：否则同实例后面的句子多出这组工具，对照被污染
+    for (const id of this.enabledSkills || []) await this.adminHttp('POST', `/api/skills/${id}/disable`).catch(() => {})
+    this.enabledSkills = []
+    // 旧项目的事项也清掉：否则跨项目的 task_list 会看到前几句留下的事项，结果随运行顺序变（mt2，2026-12-08）。
+    // 需要「其它项目的事项」做干扰的句子用 seed.otherProjects 明确造
+    const prev = `select t.id from project_task t join project p on p.id = t.project_id where p.user_id = ${this.userId} and p.name like 'zz-prev-%'`
+    await this.sql(`delete from project_task_file where task_id in (${prev}); delete from project_task where id in (${prev});`).catch(() => {})
   }
   async seed(sentence) {
     const seed = sentence.seed || {}
@@ -440,6 +469,12 @@ class Instance {
       const o = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: op.name })
       if (!o?.id) throw new Error('创建其它项目失败：' + JSON.stringify(o).slice(0, 200))
       for (const t of op.tasks || []) await this.http('POST', '/api/tasks', { projectId: o.id, title: t.title, dueDate: isoDay(t.dueInDays ?? 0) })
+    }
+    // seed.skills：本句要用的默认关闭 skill（如 litigation-visual），开不了就报错，不静默跑成「没这组工具」
+    for (const id of seed.skills || []) {
+      const r = await this.adminHttp('POST', `/api/skills/${id}/enable`)
+      if (r?._status >= 400 || r?.success === false || r?.error) throw new Error(`开启 skill ${id} 失败：` + JSON.stringify(r).slice(0, 200))
+      ;(this.enabledSkills ||= []).push(id)
     }
     const proj = await this.http('POST', '/api/projects', { projectType: 'BLANK', name: seed.projectName || 'matrix-' + sentence.id + '-' + Date.now() })
     if (!proj?.id) throw new Error('创建项目失败：' + JSON.stringify(proj).slice(0, 200))
@@ -514,6 +549,10 @@ class Instance {
         localStorage.setItem('checkba_session_id', JSON.stringify({ type: 'string', data: sid }))
         localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: u }))
         localStorage.setItem('ai_selected_model', JSON.stringify({ type: 'string', data: m }))
+        // 「工作日志默认开启」一次性提示框（dev-board#1890，#1871 起）会盖住整个工作台，点不到宿主文件，
+        // 编辑器句每次 60 秒超时、记成基础设施故障被排除（2026-12-08 夜跑 cn/intl 各 14 句）。按已提示过写入。
+        localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
+        localStorage.setItem('awd_work_log_recording_notice', JSON.stringify({ type: 'string', data: 'shown' }))
       }, [this.sid, user, this.model, this.profile.lang])
       const page = await ctx.newPage()
       const diag = []
@@ -585,7 +624,7 @@ class Instance {
 
   // 发一条消息，消费 SSE 直到 bubble_end（真实的「本轮结束」事件）；无任何固定静默等待
   // conversationId 给出时在同一会话里续一轮（followUps：脚本化的第二条用户消息）
-  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0 } = {}) {
+  async chat(pid, text, timeoutSec, conversationId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`, { cancelAfterMs = 0, skillIds = null, clientCapability = 'none' } = {}) {
     const ac = new AbortController()
     const events = []
     let text_ = '', status = null, error = null, ask = null
@@ -622,7 +661,9 @@ class Instance {
       })()
     })
     const logOffset = fs.statSync(this.logFile).size
-    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability: 'none', appLanguage: this.profile.lang })
+    // skillIds：像诉讼图面板那样每轮显式挂 skill（sentence.skillIds）；clientCapability：面板跑在带 LOWA 宿主的工作台里，
+    // litigation_* 声明 requiresHost=LOWA，API 句默认 none 时这类工具根本不下发（sentence.clientCapability）
+    const r = await this.http('POST', '/api/agent/chat', { projectId: pid, conversationId, message: text, mode: 'AGENT', model: this.model, clientCapability, appLanguage: this.profile.lang, ...(skillIds ? { skillIds } : {}) })
     if (r?.status === 'error' || r?._status >= 400) { ac.abort(); return { status: 'rejected', error: JSON.stringify(r).slice(0, 300), conversationId, events, durationMs: Date.now() - t0, logOffset } }
     // 中途取消（robustness 句的 cancelAfterMs）：像用户点「停止」一样调取消接口，记下从取消到本轮收尾的耗时
     let cancelSentAt = 0
@@ -676,12 +717,17 @@ function processMetrics(slice, conversationId, tools) {
   const lastWrite = tools.findLastIndex(t => WRITE_TOOL_RE.test(t))
   const count = {}; for (const t of tools) count[t] = (count[t] || 0) + 1
   // 系统写后核对（gap P5）：后端收尾时代读并核对，日志 [PostWriteVerify] conv=<id> result=clean|issues|unavailable|skipped
-  const esc = conversationId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // 没拿到会话 id（编辑器句在发消息前就失败）时不能在这里再抛一次，否则原始错误被「reading 'replace'」盖掉
+  const esc = String(conversationId ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const hv = new RegExp(`\\[PostWriteVerify\\] conv=${esc} result=(\\w+)`).exec(slice)
   // 纠正回合：截断/未闭合的调用、写成文字没执行的调用、只有 thinking 的回合——每条日志对应一次「请重发」
   const malformedRounds = (slice.match(new RegExp(`(?:Truncated tool_code detected|LENGTH-truncated native tool calls|Unexecuted text tool call|Thinking-only turn) for ${esc}[ ,]`, 'g')) || []).length
+  // 同批「读之后跟写」（dev-board#1982 后续）：原生批次只记日志 [NativeBatch]（旧版本没有这行），XML 批次后端会推迟写入
+  const nb = [...slice.matchAll(new RegExp(`\\[NativeBatch\\] conv=${esc} size=\\d+ writeAfterRead=(true|false)`, 'g'))]
+  const xmlDeferred = (slice.match(new RegExp(`Deferring \\d+ (?:XML|native) write call\\(s\\) for ${esc}:`, 'g')) || []).length // 字段名沿用；自 2026-12-08 原生批次同样推迟
   return {
     xmlTurns, nativeTurns, malformedRounds,
+    nativeBatches: nb.length, nativeWriteAfterRead: nb.filter(x => x[1] === 'true').length, xmlDeferred,
     verifyAfterWrite: lastWrite < 0 ? null : tools.slice(lastWrite + 1).some(t => READ_TOOL_RE.test(t)), // null = 本次没有写操作；只看模型自己的读取
     writes: tools.filter(t => WRITE_TOOL_RE.test(t)).length,
     harnessVerify: hv ? hv[1] : null, // clean / issues = 系统核对过；null = 没触发（旧版本或不满足条件）
@@ -739,21 +785,24 @@ async function runOne(inst, sentence, runIdx, opts) {
     if (sentence.fault && opts.proxy) opts.proxy.faults.push({ ...sentence.fault })
     let c = needsEditor(sentence)
       ? await inst.chatInEditor(opts.browser, pid, sentence, hostFileName(sentence), opts.runTimeout)
-      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0 })
+      : await inst.chat(pid, sentence.text, opts.runTimeout, undefined, { cancelAfterMs: sentence.cancelAfterMs || 0, skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
     const firstTurn = { status: c.status, error: c.error, cancelLatencyMs: c.cancelLatencyMs ?? null }
     // followUps（仅 API 句）：本轮以 whenStatus 结束时，在同一会话里发下一条脚本化的用户消息，每条最多用一次、按顺序。
     // 上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答（Selected: - <text>），否则作为普通消息发出。
     let turns = 1
+    const turnOffsets = [] // 第 2 轮起每轮开始时的日志位置：多轮句按「第 3 轮及以后」单算 XML 回合（长对话退化成文字调用，#1995）
     for (const f of needsEditor(sentence) ? [] : sentence.followUps || []) {
       if (c.status !== f.whenStatus) continue
-      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId)
+      const next = await inst.chat(pid, followUpMessage(f.text, c.ask), opts.runTimeout, c.conversationId, { skillIds: sentence.skillIds, clientCapability: sentence.clientCapability || 'none' })
+      turnOffsets.push(next.logOffset)
       turns++
       c = { ...next, logOffset: c.logOffset, events: [...c.events, ...next.events], durationMs: c.durationMs + next.durationMs, cancelLatencyMs: c.cancelLatencyMs }
     }
     await sleep(300) // 让日志/用量落盘（落盘延迟，不是等模型）
     const fd = fs.openSync(inst.logFile, 'r'); const size = fs.fstatSync(fd).size
     const buf = Buffer.alloc(size - c.logOffset); fs.readSync(fd, buf, 0, buf.length, c.logOffset); fs.closeSync(fd)
-    const { tools, rounds, calls, askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool } = parseLogSlice(buf.toString('utf8'), c.conversationId)
+    const { tools, rounds, calls, askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool, nativeBatches, nativeWriteAfterRead, xmlDeferred } = parseLogSlice(buf.toString('utf8'), c.conversationId)
+    const late = turnOffsets.length >= 2 ? processMetrics(buf.subarray(turnOffsets[1] - c.logOffset).toString('utf8'), c.conversationId, []) : null
     // cached_tokens / cache_write_tokens 列自本 PR 起才有；旧 ref 的库没有这两列时回退到不带缓存的查询（缓存数记 0）
     let usage = (await inst.rows(`select coalesce(sum(prompt_tokens),0)::int as p, coalesce(sum(completion_tokens),0)::int as c, count(*)::int as calls, coalesce(sum(cached_tokens),0)::int as cached, coalesce(sum(cache_write_tokens),0)::int as cache_write, count(cached_tokens)::int as cache_reported from token_usage where conversation_id='${c.conversationId}'`).catch(() => null))?.[0]
     usage = usage || (await inst.rows(`select coalesce(sum(prompt_tokens),0)::int as p, coalesce(sum(completion_tokens),0)::int as c, count(*)::int as calls from token_usage where conversation_id='${c.conversationId}'`).catch(() => []))[0] || {}
@@ -765,6 +814,7 @@ async function runOne(inst, sentence, runIdx, opts) {
       cachedTokens: usage.cached ?? 0, cacheWriteTokens: usage.cache_write ?? 0, cacheReportedCalls: usage.cache_reported ?? 0,
       billedEq: billedEq(usage.p ?? 0, usage.cached ?? 0),
       askedByText, xmlTurns, nativeTurns, malformedRounds, verifyAfterWrite, writes, harnessVerify, maxSameTool, turns,
+      nativeBatches, nativeWriteAfterRead, xmlDeferred, lateXmlTurns: late?.xmlTurns ?? null, lateNativeTurns: late?.nativeTurns ?? null,
       todoWrites: tools.filter(t => t === 'todo_write').length, askUser: tools.includes('ask_user'),
       lookAround: isLookAround(tools[0], sentence.expect.firstToolAnyOf),
       toolSetChanges: countChanges(rounds.map(r => r.toolsHash)), toolOrderChanges: countChanges(rounds.map(r => r.toolsOrderHash)),
@@ -791,11 +841,17 @@ async function runOne(inst, sentence, runIdx, opts) {
     }
     rec.checks = await judge(sentence, rec, ctx)
     rec.pass = rec.checks.pass
+    markHarnessGap(sentence, rec)
   } catch (e) {
     Object.assign(rec, { status: 'harness_error', error: String(e.message).slice(0, 400), tools: rec.tools || [], pass: false, checks: { pass: false } })
   }
   rec.wallMs = Date.now() - t0
   return rec
+}
+// 必用工具回了「Tool not found」= 环境没把它下发给模型（宿主能力/skill/插件没配好）：不算通过也不算模型失败，整次运行报错
+function markHarnessGap(sentence, rec) {
+  const gap = requiredToolsNotOffered(sentence, rec.finalText)
+  if (gap.length) Object.assign(rec, { status: 'harness_gap', pass: false, error: `HARNESS GAP: required tool(s) never offered to the model: ${gap.join(', ')} (Tool not found). Fix the sentence setup (clientCapability / skillIds / seed.skills / installPlugins); this is not a model result.` })
 }
 // 相邻两轮哈希不同的次数（第 1 轮没有「上一轮」，不计）；日志里没有哈希（旧 ref）时返回 null
 function countChanges(hashes) {
@@ -813,7 +869,7 @@ const isInfraFailure = rec => !UNREACHABLE_RE.test(rec.error || '') && (rec.stat
 // 供应商/基础设施故障（限流、额度、空流、403 地域）：不是模型行为，不进通过率分母，不进门禁判定与回退清单，在报告里单列。
 // status=error 只在错误信息明确是供应商 429/额度/5xx 时才算（后端自己的错误仍记为失败）。
 const INFRA_ERR_RE = /\b429\b|AI_QUOTA_EXHAUSTED|rate.?limit|quota|Provider returned error|overloaded|\b50[0-4]\b/i
-const isInfraRun = rec => rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
+const isInfraRun = rec => rec.status === 'harness_gap' || rec.status !== 'SKIPPED' && (UNREACHABLE_RE.test(rec.error || '') || isInfraFailure(rec) || (rec.status === 'error' && INFRA_ERR_RE.test(rec.error || '')))
 const validRuns = rs => rs.filter(r => r.status !== 'SKIPPED' && !isInfraRun(r))
 // 「四处看看」：第一个工具是列清单/目录类工具，且不在句子声明的 firstToolAnyOf 里（没声明 firstToolAnyOf 的句子不计）
 const LOOK_AROUND_RE = /^(list_[a-z_]+|doc_list_project_files|search_project_files|search_across_projects|search_project_summaries|task_list|meeting_list[a-z_]*|tmeet_list_meetings|memory_list|get_law_list)$/
@@ -838,6 +894,8 @@ function buildReport(meta, results, sentences) {
   const L = []
   const models = meta.models
   const total = results.filter(r => r.status !== 'SKIPPED')
+  const gaps = results.filter(r => r.status === 'harness_gap')
+  if (gaps.length) L.push(`> **HARNESS GAP — this run did not test the models.** ${gaps.length} run(s): ${[...new Set(gaps.map(r => `${r.sentence} (${r.side})`))].join(', ')}. ${gaps[0].error}`, '')
   L.push(`# 模型矩阵报告 ${meta.timestamp}`, '',
     `- before: \`${meta.before.ref}\` (${meta.before.sha.slice(0, 10)})`, `- after: \`${meta.after.ref}\` (${meta.after.sha.slice(0, 10)})`,
     `- profile: ${meta.profile}（${PROFILES[meta.profile].lang}）/ tier: ${meta.tier}；模型: ${models.join(', ')}；每句 ${meta.runs} 次；并发实例 ${meta.concurrency}`,
@@ -962,7 +1020,8 @@ function buildGateSection(meta, results, sentences, validOnly = true) {
   if (meta.runs < GATE_REGRESSION_RUNS) L.push(`本次 --runs ${meta.runs} < ${GATE_REGRESSION_RUNS}，回退清单不适用。`)
   else if (!regressions.length) L.push('无。')
   else for (const r of regressions) L.push('- ' + r)
-  L.push('', `**GATE: ${verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
+  const gapRuns = results.filter(r => r.status === 'harness_gap').length
+  L.push('', `**GATE: ${gapRuns ? 'HARNESS GAP (not evaluated: ' + gapRuns + ' run(s) never got their required tools)' : verdicts.every(Boolean) ? 'PASS' : 'FAIL'}**（逐模型 ${meta.models.map((m, i) => `${m}=${verdicts[i] ? 'PASS' : 'FAIL'}`).join('，')}；回退 ${regressions.length} 句）`, '')
   return L
 }
 
@@ -971,7 +1030,7 @@ const TARGET_RUNS = 3
 // ---------- 过程指标（不进判定，用来看协议/验证/打转）----------
 function buildProcessSection(meta, results) {
   const L = ['', '## 过程指标（有效运行；不影响判定）', '',
-    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|']
+    '| 模型 | 版本 | XML 回合占比（xmlTurns/回合） | 第 3 轮起 XML 回合占比 | 原生多调用批次里「读后跟写」 | 同批推迟的写入（XML+原生） | 纠正回合（malformedRounds） | 写后读过的运行占比（verifyAfterWrite） | ≥2 次写入且收尾前核对过（模型回读或系统核对） | maxSameTool 中位 | maxSameTool 最大 |', '|---|---|---|---|---|---|---|---|---|---|---|']
   for (const m of meta.models) for (const side of ['before', 'after']) {
     const rs = validRuns(results.filter(r => r.side === side && r.model === m))
     const xml = rs.reduce((a, r) => a + (r.xmlTurns || 0), 0), nat = rs.reduce((a, r) => a + (r.nativeTurns || 0), 0)
@@ -979,9 +1038,12 @@ function buildProcessSection(meta, results) {
     const ms = rs.map(r => r.maxSameTool).filter(x => x != null)
     const w2 = rs.filter(r => (r.writes || 0) >= 2), v2 = w2.filter(r => r.verifyAfterWrite || r.harnessVerify === 'clean' || r.harnessVerify === 'issues')
     const pct = (a, b) => b.length ? Math.round(100 * a.length / b.length) + '%' : '-'
-    L.push(`| ${m} | ${side} | ${xml + nat ? Math.round(1000 * xml / (xml + nat)) / 10 + '%' : '-'} (${xml}/${xml + nat}) | ${rs.some(r => r.malformedRounds != null) ? rs.reduce((a, r) => a + (r.malformedRounds || 0), 0) : '-'} | ${pct(w.filter(r => r.verifyAfterWrite), w)} (${w.filter(r => r.verifyAfterWrite).length}/${w.length}) | ${pct(v2, w2)} (${v2.length}/${w2.length}；系统核对 ${w2.filter(r => r.harnessVerify === 'clean' || r.harnessVerify === 'issues').length}，其中报问题 ${w2.filter(r => r.harnessVerify === 'issues').length}) | ${med(ms) ?? '-'} | ${ms.length ? Math.max(...ms) : '-'} |`)
+    const share = (x, n) => n ? `${Math.round(1000 * x / n) / 10}% (${x}/${n})` : '-'
+    const lr = rs.filter(r => r.lateXmlTurns != null), lx = lr.reduce((a, r) => a + r.lateXmlTurns, 0), ln = lr.reduce((a, r) => a + r.lateNativeTurns, 0)
+    const nbs = rs.reduce((a, r) => a + (r.nativeBatches || 0), 0), nwr = rs.reduce((a, r) => a + (r.nativeWriteAfterRead || 0), 0)
+    L.push(`| ${m} | ${side} | ${xml + nat ? Math.round(1000 * xml / (xml + nat)) / 10 + '%' : '-'} (${xml}/${xml + nat}) | ${share(lx, lx + ln)} | ${share(nwr, nbs)} | ${rs.reduce((a, r) => a + (r.xmlDeferred || 0), 0)} | ${rs.some(r => r.malformedRounds != null) ? rs.reduce((a, r) => a + (r.malformedRounds || 0), 0) : '-'} | ${pct(w.filter(r => r.verifyAfterWrite), w)} (${w.filter(r => r.verifyAfterWrite).length}/${w.length}) | ${pct(v2, w2)} (${v2.length}/${w2.length}；系统核对 ${w2.filter(r => r.harnessVerify === 'clean' || r.harnessVerify === 'issues').length}，其中报问题 ${w2.filter(r => r.harnessVerify === 'issues').length}) | ${med(ms) ?? '-'} | ${ms.length ? Math.max(...ms) : '-'} |`)
   }
-  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算。', '')
+  L.push('', '> 回合 = 两个 `[Round]` 日志之间；同回合出现 `Parsed XML tool` 记 XML，出现 `Detected Native Tool Requests` 记原生。malformedRounds = 后端因调用截断、调用被写成文字没执行、或回合只有 thinking 而回喂「请重发」的次数。verifyAfterWrite 只统计有写操作的运行、只认模型自己的读取；「≥2 次写入且核对过」另认后端 `[PostWriteVerify] … result=clean|issues`（gap P5 系统写后核对）。「第 3 轮起」只统计带 ≥2 条 followUps 的多轮句（长对话里退化成文字调用的比例，#1995）。「读后跟写」= 原生批次（≥2 个调用）里有写调用排在只读调用之后，来自后端 `[NativeBatch]` 日志（旧版本没有这行，显示 0 不代表没发生）；这类写入后端会推迟（XML #1987，原生自 2026-12-08），「同批推迟的写入」数的是推迟次数。旧产物（无这些字段）显示 `-`，可用 `--rescore` 从后端日志补算（「第 3 轮起」除外）。', '')
   return L
 }
 
@@ -1043,11 +1105,13 @@ async function rescore(o) {
     rec.lookAround = isLookAround(rec.firstTool, sent.expect.firstToolAnyOf)
     rec.checks = await judge(sent, rec, null, old.checks || {})
     rec.pass = rec.checks.pass
+    markHarnessGap(sent, rec)
     out.push(rec)
     const infra = isInfraRun(rec)
     if (!!old.pass !== !!rec.pass || infra) flips.push({ key: `${old.side}/${old.model}/${old.sentence}/run${old.run}`, before: old.pass, after: rec.pass, infra, status: old.status, oldChecks: old.checks, newChecks: rec.checks, tools: rec.tools })
   }
   fs.writeFileSync(path.join(dir, 'results-rescored.json'), JSON.stringify({ meta, results: out }, null, 2))
+  if (out.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型（见 report-rescored.md 顶部）'); process.exitCode = 1 }
   fs.writeFileSync(path.join(dir, 'report-rescored.md'), buildReport(meta, out, sentences))
   const oldGate = buildGateSection(meta, results, sentences, false).find(l => l.startsWith('**GATE'))
   const newGate = buildGateSection(meta, out, sentences, true).find(l => l.startsWith('**GATE'))
@@ -1157,6 +1221,7 @@ async function main() {
     const meta = { timestamp, before: { ref: o.before, sha: byRef[o.before].sha }, after: { ref: o.after, sha: byRef[o.after].sha }, models: o.models, profile: o.profile, tier: o.tier, route: o.route, ...(proxy ? { bailianUpstream: proxy.stats } : {}), sentenceCount: sentences.length, runs: o.runs, concurrency: o.concurrency, wallMs: Date.now() - T0, setupMs, runMs, apiOnly: o.apiOnly }
     fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ meta, results }, null, 2))
     fs.writeFileSync(path.join(outDir, 'report.md'), buildReport(meta, results, sentences))
+    if (results.some(r => r.status === 'harness_gap')) { console.error('HARNESS GAP：必用工具没下发给模型，本次结果不代表模型表现（见 report.md 顶部）'); process.exitCode = 1 }
     log(`完成：总 ${(meta.wallMs / 1000).toFixed(0)}s（准备 ${(setupMs / 1000).toFixed(0)}s，跑题 ${(runMs / 1000).toFixed(0)}s）。报告 ${path.join(outDir, 'report.md')}`)
   } finally {
     scrubSecret(outDir)

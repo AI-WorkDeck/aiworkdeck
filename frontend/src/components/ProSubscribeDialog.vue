@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" @click.self="close">
+  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
       <div class="awd-header pro-header">
         <div class="pro-title-row">
@@ -40,7 +40,7 @@
           </div>
           <div v-else-if="errorMsg" class="pro-error-wrap">
             <span class="pro-error">{{ errorMsg }}</span>
-            <button type="button" class="awd-btn awd-btn-primary pro-retry-btn" @click="startOrder">{{ $t('common.retry') }}</button>
+            <component :is="'button'" type="button" class="awd-btn awd-btn-primary pro-retry-btn" @click="startOrder">{{ $t('common.retry') }}</component>
           </div>
           <div v-else-if="step === 'qrcode'" class="pro-qr-wrap">
             <div class="pro-qr-frame">
@@ -62,13 +62,14 @@
         </div>
       </div>
       <div class="awd-footer">
-        <button
+        <component
+          :is="'button'"
           v-if="!bqtOnly"
           type="button"
           class="awd-btn awd-btn-secondary"
           @click="openWebsiteAccount"
-        >{{ isCnSite ? $t('admin.proSubscribeOpenWeb') : $t('admin.subscriptionManage') }}</button>
-        <button type="button" class="awd-btn awd-btn-secondary" @click="close">{{ $t('common.close') }}</button>
+        >{{ isCnSite ? $t('admin.proSubscribeOpenWeb') : $t('admin.subscriptionManage') }}</component>
+        <component :is="'button'" type="button" class="awd-btn awd-btn-secondary" @click="close">{{ $t('common.close') }}</component>
       </div>
     </div>
   </div>
@@ -76,6 +77,8 @@
 
 <script>
 // Standalone dialog mounted on document.body via requireSubscription: use native HTML tags and @click.
+// Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button
+// (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
 import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance } from '@/services/api.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
 import { siteLinks, accountPageUrl } from '@/utils/siteLinks.js'
@@ -386,17 +389,18 @@ export default {
 }
 .pro-retry-btn { margin-top: 4px; }
 .awd-footer {
-  display: flex; justify-content: flex-end; gap: 10px;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px;
   padding: 14px 24px 18px; border-top: 1px solid var(--awd-border);
 }
+/* 长语种（如 de-DE「Abo und Guthaben-Ausgaben verwalten」）在 360px 宽下换行，不再撑出弹窗 */
 .awd-btn {
-  height: var(--awd-control-height); min-width: 88px; box-sizing: border-box;
-  padding: 0 16px; border: 1px solid transparent; border-radius: var(--awd-radius-md);
+  height: auto; min-height: var(--awd-control-height); min-width: 88px; max-width: 100%; box-sizing: border-box;
+  padding: 6px 16px; margin: 0; border: 1px solid transparent; border-radius: var(--awd-radius-md);
   font-family: var(--awd-font-sans);
   font-size: var(--awd-font-size-body);
   font-weight: 500;
-  line-height: var(--awd-control-height);
-  text-align: center; white-space: nowrap;
+  line-height: 1.3;
+  text-align: center; white-space: normal;
   cursor: pointer; transition: background .15s ease, border-color .15s ease;
 }
 .awd-btn-primary { background: var(--awd-accent); color: var(--awd-text-on-accent); }

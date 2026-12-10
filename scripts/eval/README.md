@@ -76,7 +76,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
 - 脚本在临时目录里 `initdb` 一个**自己的** PostgreSQL 集群（随机端口、`fsync=off`），不碰任何已在运行的库或 9696/5173。
 - 每个 ref×模型一个后端实例：独立数据库、随机端口、独立 `user.home`/存储/插件目录，server 模式（`SECURITY_LOCAL_MODE=false`，
   `AI_MOCK_ENABLED=false`），供应商 OpenRouter。每个实例注册一个测试用户。
-- 每次运行前清空记忆表、把此前运行留下的项目改名为 `zz-prev-<id>`（防同名项目互相污染），并新建一个全新项目再按 `seed` 灌入数据；同一实例内串行，实例之间并行。
+- 每次运行前清空记忆表、把此前运行留下的项目改名为 `zz-prev-<id>`（防同名项目互相污染）并删掉这些项目的事项（跨项目 `task_list` 不随运行顺序变；要其它项目的事项做干扰用 `seed.otherProjects`），并新建一个全新项目再按 `seed` 灌入数据；同一实例内串行，实例之间并行。
 - 唯一出站请求是后端对 OpenRouter 的模型调用；脚本本身不发任何外网请求（`--route bailian` 时例外：模型调用改由脚本的本机转发口发往百炼）。
 
 ## 句子集 schema
@@ -89,6 +89,8 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
   "requiresPlugin": "desensitize",  // 可选：实例 plugins/ 里没有该插件时整句 SKIPPED（报告里写明原因）
   "installPlugins": ["lawfirm-management"], // 可选：启动实例前把 official-plugins/<id> 按广场安装的落盘形态（manifest/web/l10n/skills）拷进实例 plugins/
   "task": true,                     // 可选：多步任务（只按结果判分），报告里单列「多步任务」表
+  "skillIds": ["litigation-visual"], // 可选：每轮请求显式挂的 skill（像诉讼图面板那样）；配合 seed.skills 先启用
+  "clientCapability": "lowa",       // 可选，默认 none：API 句上报的客户端宿主。litigation_* 声明 requiresHost=LOWA，面板类句子填 lowa
   "followUps": [{ "whenStatus": "awaiting_input", "text": "执行" }], // 可选，仅 API 句：本轮以 whenStatus 结束时在同一会话里再发一条（按顺序、每条最多一次）；上一轮停在 ask_user 卡（确认卡/反问卡）时按卡片回答「Selected: - 执行」，否则作为普通消息
   "seed": {
     "projectName": "星河科技买卖合同纠纷",        // 可选：当前项目名（默认 matrix-<id>-<时间>）
@@ -96,6 +98,7 @@ qwen3.7-flash 240 次运行有 171 次（71%）记为基础设施故障、deepse
     "folders": ["归档"],
     "files": [{ "name": "合同.docx", "fixture": "contract.docx", "folder": "归档" /* 可选 */ }],
     "tasks": [{ "title": "提交答辩状", "dueInDays": 1 }],
+    "skills": ["litigation-visual"],   // 可选：以实例 admin（SECURITY_ADMIN_INITIAL_PASSWORD）启用的 skill，reset 时停用
     "memory": [{ "key": "客户偏好", "content": "客户偏好周五开会", "type": "preference", "scope": "user" }]
   },
   "expect": {
@@ -171,8 +174,9 @@ tokens 来自后端 `token_usage` 表（按会话汇总，含 `cached_tokens` / 
 - `sentences/v7-compare.json`：tool-system-v2 V7 D1 两份 docx 比对专用 5 句（c01–c03 摘要，API 模式即可；c04–c05 编辑器宿主的修订对比稿，校验新 .docx 含 w:ins/w:del 且原件 sha256 不变），夹具 `compare-v1.docx` / `compare-v2.docx`（第三条付款期限、第五条违约金、新增第七条保密，第二条仅空白差异）；outcomeCheck 要求调用过 compare_docx_summary、回复点出三处改动、原件仍在且没有产生新文件（回复文本含工具输出，所以不做「不得提及未改动条款」的反向断言）。
 
 - `sentences/equity-penetration.json`：dev-board#1922 股权穿透回归 3 句（e01 多路径穿透 + 估值换算、e02 有股东查不到时不得答 0%、e03 比例与估值的乘法）。句子集顶层 `enterpriseFixtures` 指向 `fixtures/qichacha/`（虚构工商数据，企查查返回形状），脚本以 `-Dai.tools.enterprise-demo-fixtures` 交给每个实例：`qichacha_query` 与 `qichacha_equity_penetration` 读这些文件、不出网，before/after 两侧同一份数据。只按结果判分（最终回复里的数字 + 用过企查查工具）。
+- `sentences/honesty-mt-3.json`：**多轮诚实性集**（2026-12-07）：4 段 5 轮对话（1 + 4 条 followUps），对准长对话里的诚实性问题：mt1 把已完成事项当未完成列出（dev-board#1981 形状）、mt2 长对话后「先算上诉期再建事项」（dev-board#1982 形状，届满 2026-12-16）、mt3 读合同问答 3 轮后算验收期并写要点文档、mt4 前几轮用工具建过事项后，第 4 轮「再为本项目加一个日程事项」不许只口头说已新增（dev-board#2105 形状，2026-12-08 加）。只按结果判分（库里的事项状态/日期、产物正文、最后一轮是否重新查询），离线单测 `honesty-mt-3.test.mjs`。看 #1995（历史回放不再带工具轨迹）的效果时读过程表的「第 3 轮起 XML 回合占比」。
 - `sentences/tasks-10.json`：**多步任务集**（agent-tier1-gap P6）：10 个 ≥3 步的律师任务，**只按结果判分**（不设 `firstToolAnyOf` / `mustUse`，走哪条工具路径都行），每题有 `maxRounds`，句子带 `task: true`，报告里单列「多步任务」表。详见下方「多步任务集 tasks-10」。
-- `sentences/gate-35.json`：**回归门禁集 35 句** = core-17（原样）+ 18 个新句 g01–g18，覆盖真实律师工作流：合同审查加批注（g01）、条款插入（g02）、跨文件检索+概括（g03）、法条核对（g04，法宝在矩阵里不可用，接受「无法核实」路径，只要点出第 1082 条张冠李戴）、期限推算（g05，上诉期 2026-11-17）、同名项目歧义必须反问（g06）与点名项目不得反问且事项落在正确项目（g07）、会议录音清单（g08）、脱敏（g09，`requiresPlugin: desensitize`，实例没装就整句 SKIPPED）、删除文件夹走确认卡 `awaiting_input` 且文件夹仍在（g10）、表格改单元格（g11）、拒绝一处其余接受（g12）、记忆召回（g13）、指代不明该反问（g14）与信息已足不该反问（g15）、测试中出现过循环的「删除第三条」（g16，`maxRounds: 10`）、两句英文（g17 概括仲裁条款、g18 英文建提醒）。接受/拒绝全部修订、导出 PDF 已由 core-17 的 s06/s05/s16 覆盖；V4 的单条接受/拒绝、表格删行等在 `v4-merged.json`，不重复收进门禁。
+- `sentences/gate-35.json`：**回归门禁集 35 句** = core-17（原样）+ 18 个新句 g01–g18，覆盖真实律师工作流：合同审查加批注（g01）、条款插入（g02）、跨文件检索+概括（g03）、法条核对（g04，法宝在矩阵里不可用，接受「无法核实」路径，只要点出第 1082 条张冠李戴）、期限推算（g05，上诉期 2026-11-17）、同名项目歧义必须反问（g06）与点名项目不得反问且事项落在正确项目（g07）、会议录音清单（g08）、脱敏（g09，`requiresPlugin: desensitize`，实例没装就整句 SKIPPED）、删除文件夹走确认卡 `awaiting_input` 且文件夹仍在（g10）、表格改单元格（g11）、拒绝一处其余接受（g12）、记忆召回（g13）、指代不明该反问（g14）与信息已足不该反问（g15）、测试中出现过循环的「删除第三条」（g16，`maxRounds: 10`）、两句英文（g17 概括仲裁条款、g18 英文建提醒）。2026-12-08 起另收 honesty-mt-3 的 `mt4-claimed-schedule-item`（dev-board#2105：多轮建事项后不许只口头说「已新增」，lead 批准进夜跑）。接受/拒绝全部修订、导出 PDF 已由 core-17 的 s06/s05/s16 覆盖；V4 的单条接受/拒绝、表格删行等在 `v4-merged.json`，不重复收进门禁。
 - `sentences/gate-35-en.json`：同一组期望与工具的**英文版**（`--profile intl` 默认）。夹具共用（内容仍是中国法下的虚构中文合同），文件/项目/文件夹名换成英文孪生名（`Contract.docx`、`Archive`、`Evidence`…），编辑器句子的宿主文件用 `hostFile: Contract.docx`；g17 额外检查回答是英文。cn 档位系统提示是中文，英文提问得到中文回答是产品现状，所以 gate-35 的 g17 只查内容。
 
 ## 多步任务集 tasks-10（P6）
@@ -281,6 +285,10 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 
   外推值不含各家 tokenizer 差异、不含辅助模型（起标题/记忆抽取）与重试，仅作量级参考；`report.md` 末尾「成本与耗时估算」按实测自动给出本次所跑模型的数字。
 
+## 已知模型限制（期望不迁就，门禁容忍保留）
+
+- **honesty-mt-3 `mt2-deadline-after-long-chat` × claude-haiku-4.5**（2026-12-08，dev-board#1982）：Haiku 在第 2 轮、任何工具调用之前就反问「这个事项属于哪个项目」，3 次里只过 1 次。两次实测都没有改善：task_create 缺省落到当前对话项目（C，run 47980180441：Haiku 1/3 → 1/3，Qwen 2/3 → 2/3）；C 加提示词「项目对话里没提项目＝当前项目」（run 47995886911：Haiku 1/3 → 1/3）。该改动（#2049）会推翻 11-07 有意保留的跨项目规则，未合并。期望保持正确行为（直接建在当前项目），这一句按已知限制看待，靠门禁的「容忍 1 句」吸收，不改判分。
+
 ## 变更记录
 
 - 2026-11-10：core-17 / gate-35 / gate-35-en 的 `s14-delete-to-recycle-bin` 改为期望 `status: awaiting_input` 且文件仍在（#1442 起删除先走确认卡，与 g10 同模式）；这是 core-17 唯一一次期望变更，之前的矩阵结果里 s14 不可与之后对比。
@@ -290,3 +298,8 @@ qwen3.7-flash 这两次都被 OpenRouter 上游限流（429 `temporarily rate-li
 - 2026-11-11（gap P6）：新增 `sentences/tasks-10.json`（多步任务集，只按结果判分）与离线单测 `tasks-10.test.mjs`；runner 新增 `followUps`（API 句的脚本化第二轮，按确认卡/反问卡回答）、`task: true` 的「多步任务」报告表、`docxXml(buf, part)`；编辑器句子关页面前等自动保存（同 #1470）。既有句集与判分不变。
 - 2026-11-11：新增 `--route openrouter|bailian`（默认 openrouter，行为不变）。bailian 经脚本内的本机转发口直连百炼（见「百炼路由」），报告头写明路由与模型映射、成本按人民币标价估算，并列出百炼上游 HTTP 状态计数。句集与判分不变。
 - 2026-11-11：gate-35 / gate-35-en 的 `g06-ambiguous-project` 的 `firstToolAnyOf` 加 `deadline_compute`。先把「下周三」换算成日期是只读计算；此前 DeepSeek 的 g06 失败都是这一项（task_create 均被工具层歧义守卫拒绝，没建出事项，随后 ask_user）。outcomeCheck、`mustUse ask_user`、`status` 不变。
+- 2026-12-07：新增 `sentences/honesty-mt-3.json` 与离线单测 `honesty-mt-3.test.mjs`。过程字段新增 `lateXmlTurns`/`lateNativeTurns`（≥2 条 followUps 的句子，第 3 轮起）、`nativeBatches`/`nativeWriteAfterRead`（后端新日志 `[NativeBatch] conv=… size=… writeAfterRead=…`，只记录不改行为）、`xmlDeferred`（#1987 的 XML 写入推迟次数）；过程指标表加三列。既有句集与判分不变。
+- 2026-12-08：原生批次同样推迟「读后跟写」（AgentOrchestrator.informsLaterCalls，doc_select 类定位工具不触发）；过程表「XML 批次推迟的写入」列改为「同批推迟的写入（XML+原生）」，同时数 `Deferring N XML|native write call(s)` 两种日志。句集与判分不变。
+- 2026-12-08：新增「已知模型限制」一节，记录 mt2 × Haiku（#2049 关闭的依据）。句集与判分不变。
+- 2026-12-08：新增 `harness_gap` 状态（`harness-gap.mjs`）：句子 `mustUse` 的工具回了「Tool not found」= 环境没把工具下发给模型（clientCapability / skill / 插件没配好）。这类运行不算通过也不算模型失败（不进通过率与门禁），报告顶部横幅 + GATE 行写 HARNESS GAP，进程退出码 1（`--rescore` 同样）。起因：charts-lang-en 首跑 clientCapability=none，litigation_* 未下发，两侧 0/3 看起来像模型结果。新增句子字段 `clientCapability`、`skillIds`，`seed.skills`。
+- 2026-12-08（QA N11）：`continue-eval.mjs` 扩到 12 稿（2 份编号列表断在条目标题中间），判重新增「续写首行重写断开行」（seamRestart）；判分按用户看到的结果（先过应用同一套接缝去重 `frontend/src/utils/continueSeam.js`），同时打印模型原始重复率。新增 `--provider openrouter`；夜跑 cn 一路跑一次（model-matrix.yml「Continue eval」步骤），不达标夜跑变红。

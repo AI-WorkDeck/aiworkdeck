@@ -380,7 +380,7 @@ public class HostServiceRegistry {
         Map<String, Object> params = new LinkedHashMap<>();
         for (String key : List.of("title", "practiceArea", "clientName", "clientCreditCode", "clientRole", "counterpartyName",
                 "counterpartyCreditCode", "relatedParties", "relatedPartyName", "relatedPartyRole", "feeMode",
-                "contractAmountYuan", "disputeTargetYuan", "ethicalWallApplied", "clientWaiverUploaded")) {
+                "contractAmountYuan", "disputeTargetYuan", "ethicalWallApplied", "clientWaiverUploaded", "jurisdiction")) {
             if (a.get(key) != null) params.put(key, a.get(key));
         }
         if (text(a, "clientName") == null && text(a, "counterpartyName") == null && text(a, "relatedPartyName") == null) {

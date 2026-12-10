@@ -7,7 +7,7 @@ import { serializeTab, restore } from '../../src/pages/project-overview/tabSnaps
 import { isContextEligibleTab } from '../../src/pages/project-overview/activeTabContext.js'
 
 const source = readFileSync(new URL('../../src/pages/project-overview/panelSwitching.js', import.meta.url), 'utf8')
-const { panelSwitchingMethods } = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('../../src/utils/pluginViews.js', import.meta.url), 'utf8').replace(/export /g, '') + '\n' + source.replace(/^import .*$/gm, '') + '\nconst migrateLeftPaneKey = key => key; const track = () => {}; const isPaneAllowedWithoutProject = () => false; const workbenchStorageKey = () => "pane";').toString('base64'))
+const { panelSwitchingMethods } = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(new URL('../../src/utils/pluginViews.js', import.meta.url), 'utf8').replace(/export /g, '') + '\n' + readFileSync(new URL('../../src/pages/project-overview/shellContext.js', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/export /g, '') + '\n' + source.replace(/^import .*$/gm, '') + '\nconst migrateLeftPaneKey = key => key; const track = () => {}; const isPaneAllowedWithoutProject = () => false; const workbenchStorageKey = () => "pane";').toString('base64'))
 
 test('rail click opens the plugin workspace instead of only selecting a narrow pane', () => {
   const opened = []
@@ -30,7 +30,9 @@ test('plugin snapshot only keeps identity and is never a document context', () =
   const snapshot = { v: 1, left: [tab], right: [{ ...tab, id: 'duplicate' }], splitMode: true }
   const restored = restore(snapshot)
   assert.equal(restored.leftFiles.length + restored.rightFiles.length, 1)
-  assert.equal(restore(snapshot, { hasProject: false }).leftFiles.length, 0)
+  // dev-board#2055: plugin tabs restore without a project too (global views such as Schedule open there);
+  // reconcilePluginTabs drops project-scoped ones once the plugin list arrives.
+  assert.equal(restore(snapshot, { hasProject: false }).leftFiles.length, 1)
 })
 
 const { pluginWorkspaceTabMethods } = await import('../../src/pages/project-overview/pluginWorkspaceTabs.js')
@@ -181,7 +183,8 @@ test('calendar rail opens its workspace even when it also has a real sidebar', (
   const opened = []
   globalThis.uni = { setStorageSync() {} }
   const vm = { hasProject: true, projectId: 1, leftPaneKey: 'files', lastActiveIdsByMode: { left: {}, right: {} },
-    dynamicPlugins: [{ key: 'plugin-calendar', pluginId: 'calendar', sidebarView: { id: 'sidebar' } }],
+    // Shape of official-plugins/calendar/manifest.json: a sidebar view and a workspace view, both global.
+    dynamicPlugins: [{ key: 'plugin-calendar', pluginId: 'calendar', hasDeclaredViews: true, views: [{ id: 'sidebar', placement: 'sidebar', scope: 'global' }, { id: 'main', placement: 'workspace', scope: 'global' }], sidebarView: { id: 'sidebar', placement: 'sidebar', scope: 'global' }, workspaceView: { id: 'main', placement: 'workspace', scope: 'global' } }],
     openPluginTab: id => opened.push(id), saveActiveIdsByMode() {}, toggleSidebar() {} }
   panelSwitchingMethods.toggleLeftPane.call(vm, 'plugin-calendar')
   assert.equal(vm.leftPaneKey, 'plugin-calendar')
@@ -193,14 +196,14 @@ const declaredPlugin = (placements, scopes = {}) => {
   return { ...plugin('test'), hasDeclaredViews: true, views, sidebarView: views.find(v => v.placement === 'sidebar'), workspaceView: views.find(v => v.placement === 'workspace') }
 }
 
-test('workspace-only rail preserves current panel, while sidebar does not auto-open a tab', () => {
+test('workspace-only rail preserves current panel; a plugin with a workspace opens it from the rail (dev-board#2055)', () => {
   globalThis.uni = { setStorageSync() {} }
   for (const placements of [[], ['workspace'], ['sidebar'], ['sidebar', 'workspace']]) {
     const p = declaredPlugin(placements), opened = []
     const vm = { hasProject: true, leftPaneKey: 'files', sidebarCollapsed: true, dynamicPlugins: [p],
       lastActiveIdsByMode: { left: {}, right: {} }, openPluginTab: id => opened.push(id), saveActiveIdsByMode() {}, toggleSidebar() { this.sidebarCollapsed = !this.sidebarCollapsed } }
     panelSwitchingMethods.toggleLeftPane.call(vm, p.key)
-    assert.deepEqual(opened, placements.length === 1 && placements[0] === 'workspace' ? ['test'] : [])
+    assert.deepEqual(opened, placements.includes('workspace') ? ['test'] : [])
     assert.equal(vm.leftPaneKey, placements.includes('sidebar') ? p.key : 'files')
     assert.equal(vm.sidebarCollapsed, !placements.includes('sidebar'))
   }

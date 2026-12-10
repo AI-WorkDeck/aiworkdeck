@@ -90,6 +90,13 @@ class ScratchTransferServiceTest {
         assertArrayEquals("original".getBytes(),bytes.get(files.findById(newFile).orElseThrow().getFilePath()));
         assertTrue(files.findById(fileId).isPresent());assertEquals(1,messages.findByConversationIdOrderByCreatedAtAsc(conversation).size());
     }
+    /** patrol 20261205-1430: the copy folder had a raw UUID and said "Default workspace". */
+    @Test void copyFolderHasAReadableDatedNameAndRepeatCopiesDoNotCollide() {
+        var first=service.copy(7L,request());var second=service.copy(7L,request());
+        String a=files.findById(first.folderId()).orElseThrow().getName(),b=files.findById(second.folderId()).orElseThrow().getName();
+        String pattern="(从临时工作区复制|Copied from temporary workspace) \\d{4}-\\d{2}-\\d{2} \\d{2}\\.\\d{2}( \\(\\d+\\))?";
+        assertTrue(a.matches(pattern),a);assertTrue(b.matches(pattern),b);assertNotEquals(a,b);
+    }
     @Test void runningConversationIsRejectedBeforeWrites() {
         when(orchestrator.activeRunId(conversation)).thenReturn("running");
         assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));verifyNoInteractions(fileService);
@@ -105,17 +112,30 @@ class ScratchTransferServiceTest {
             throw new StorageException("injected write failure");
         }).when(storage).save(anyString(),any());
         var original=new HashMap<>(bytes);
-        assertThrows(IllegalStateException.class,()->service.copy(7L,request()));
+        assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));
         assertEquals(original.keySet(),bytes.keySet());
         assertTrue(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(target).isEmpty());
         assertTrue(files.findById(fileId).isPresent());
     }
 
+    @Test void missingSourceFileNamesTheFileAndCopiesNothing() { // QA N14
+        bytes.remove("projects/"+source+"/evidence.txt");
+        var request=new ScratchTransferService.Request(source,target,List.of(fileId),List.of());
+        var error=assertThrows(IllegalArgumentException.class,()->service.copy(7L,request));
+        assertTrue(error.getMessage().contains("evidence.txt"),error.getMessage());
+        assertTrue(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(target).isEmpty());
+        assertTrue(files.findById(fileId).isPresent());
+    }
+    @Test void writeFailureMessageNamesTheFile() {
+        doAnswer(i->{throw new StorageException("injected write failure");}).when(storage).save(anyString(),any());
+        var error=assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));
+        assertTrue(error.getMessage().contains("evidence.txt"),error.getMessage());
+    }
     @Test void competingDestinationIsNeverOverwrittenOrDeleted() {
         String[] competing = new String[1];
         doAnswer(i->{competing[0]=i.getArgument(1);bytes.put(competing[0],"other writer".getBytes());throw new StorageException("already exists");})
                 .when(storage).moveNew(anyString(),anyString());
-        assertThrows(IllegalStateException.class,()->service.copy(7L,request()));
+        assertThrows(IllegalArgumentException.class,()->service.copy(7L,request()));
         assertArrayEquals("other writer".getBytes(),bytes.get(competing[0]));
         assertTrue(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(target).isEmpty());
     }

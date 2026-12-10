@@ -25,6 +25,8 @@ test('the page is fitted to the pane once the document has loaded', () => {
 })
 
 test('the English review ball is labelled, not a bare "R"', () => {
-  const ball = read('../../src/composables/zetaOfficeInlineReview.js')
-  assert.match(ball, /title: 'AI review', icon: 'Review'/)
+  // The strings moved to the locale files (dev-board#2129); en-US is also the ball's built-in English fallback.
+  const en = read('../../src/locales/en-US/editor.js')
+  assert.match(en, /reviewBall: \{\n    title: 'AI review', icon: 'Review'/)
+  assert.match(read('../../src/composables/zetaOfficeInlineReview.js'), /\(english \? editorEn : editorZh\)\.reviewBall/)
 })

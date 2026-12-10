@@ -186,4 +186,26 @@ class AskUserQuestionTest {
         assertFalse(AskUserQuestion.isAnswerMessage("我的回答是 <ask_user_answer>"), "只认开头");
         assertFalse(AskUserQuestion.isAnswerMessage(null));
     }
+
+    @Test
+    void fieldsToFillInBecomeAnOpenQuestionNotRadioOptions() {
+        // QA N12: the 项目信息 card listed the fields as radio options; every real answer went through 其他
+        AskUserQuestion q = AskUserQuestion.of("还需要以下项目信息：",
+                "[{\"label\":\"案件名称与事项 — 请在「其他」中填写\"},{\"label\":\"小时费率表\",\"description\":\"请在其他中填写各级律师费率\"},{\"label\":\"预计工时\"}]",
+                false, "项目信息", "ask-n12");
+        assertTrue(q.options().isEmpty(), "fields are not choices");
+        assertFalse(q.multiSelect());
+        assertEquals("还需要以下项目信息：\n- 案件名称与事项\n- 小时费率表\n- 预计工时", q.question());
+
+        AskUserQuestion en = AskUserQuestion.of("I need:", "[\"Client name (type it under Other)\",\"Hourly rate\"]", false, null, "ask-n12e");
+        assertTrue(en.options().isEmpty());
+        assertEquals("I need:\n- Client name\n- Hourly rate", en.question());
+
+        // real choices are untouched, including descriptions that merely mention filling or "other words"
+        AskUserQuestion choice = AskUserQuestion.of("清理指什么？",
+                "[{\"label\":\"删空段落\",\"description\":\"in other words, tidy only\"},{\"label\":\"统一格式\",\"description\":\"按模板统一字体\"}]",
+                false, null, "ask-n12c");
+        assertEquals(2, choice.options().size());
+        assertEquals("清理指什么？", choice.question());
+    }
 }

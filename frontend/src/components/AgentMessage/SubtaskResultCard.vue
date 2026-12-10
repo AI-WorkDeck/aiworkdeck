@@ -186,7 +186,7 @@ const subtaskId = computed(() => {
   font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text);
   line-height: 16px;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .sr-meta-value.is-empty {
@@ -195,6 +195,7 @@ const subtaskId = computed(() => {
 
 .sr-meta-value.is-mono {
   font-family: 'SF Mono', Menlo, Consolas, monospace;
+  word-break: break-all;
   font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-2);
 }

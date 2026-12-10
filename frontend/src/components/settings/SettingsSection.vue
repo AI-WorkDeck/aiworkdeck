@@ -44,6 +44,11 @@ export default {
   overflow: hidden;
 }
 
+/* 区内语言下拉展开时不裁切，否则 21 种语言只露一行（巡检 1203-0010） */
+.awd-set-section:has(.awd-lang-picker.is-open) {
+  overflow: visible;
+}
+
 .awd-set-section-head {
   display: flex;
   flex-wrap: wrap;

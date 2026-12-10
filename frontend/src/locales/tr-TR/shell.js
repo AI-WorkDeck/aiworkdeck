@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "Bu bilgisayarda oturum kapatıldı",
+  "signOutDeviceLeftContent": "AI WorkDeck web sitesine ulaşılamadı; bu nedenle bu bilgisayar, web sitesindeki hesap sayfanızda «Bağlı cihazlar» altında görünmeye devam edebilir. Artık kullanmıyorsanız oradan kaldırın.",
   "updatePreparing": "Güncelleme doğrulanıyor ve hazırlanıyor…",
   "updatePreparingMount": "Güncelleme hazırlanıyor: yükleyici bağlanıyor (genellikle birkaç dakika sürer)…",
   "updatePreparingPackage": "Güncelleme hazırlanıyor: dosyalar paketleniyor (genellikle birkaç dakika sürer)…",

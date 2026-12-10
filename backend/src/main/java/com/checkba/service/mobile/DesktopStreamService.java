@@ -57,11 +57,25 @@ public class DesktopStreamService {
     }
 
     /** 建一条门铃流（不超时，靠 ping 探活）。先连的同键连接收到 superseded 后关闭。 */
+    private volatile boolean closing;
+
+    // 桌面退出（dev-board#2103）：ContextClosedEvent 在 Web 服务器优雅停机阶段之前发布。此刻不收尾长连接，
+    // 优雅停机会把它们当「进行中的请求」一直等满 timeout-per-shutdown-phase（30 s）。@PreDestroy 太晚。
+    @org.springframework.context.event.EventListener(org.springframework.context.event.ContextClosedEvent.class)
+    public void closeAllOnShutdown() {
+        closing = true;
+        for (SseEmitter emitter : new java.util.ArrayList<>(emitters.values())) {
+            try { emitter.complete(); } catch (Exception ignored) { /* 已失效 */ }
+        }
+        emitters.clear();
+    }
+
     public SseEmitter connect(Long userId, String deviceId) {
         String key = key(userId, deviceId);
         // 定时清扫只在 ping 那一轮跑；建连这里再收一次口，免得高频换 deviceId 在两轮之间撑爆
         if (lastSeen.size() >= MAX_LAST_SEEN) pruneLastSeen();
         SseEmitter emitter = new SseEmitter(0L);
+        if (closing) { emitter.complete(); return emitter; }
         // 两参 remove：只在映射仍指向本连接时摘掉——被顶掉的旧连接收尾时不能把新连接一起摘了
         emitter.onCompletion(() -> emitters.remove(key, emitter));
         emitter.onTimeout(() -> emitters.remove(key, emitter));

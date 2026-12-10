@@ -255,6 +255,26 @@ class AiPathOcrConsentTest {
     }
 
     @Test
+    @DisplayName("QA N7：图表（litigation-visual）面板里的运行画不出确认卡：不停轮、不攒卡，告诉模型跳过该文件继续并如实说明")
+    void chartsPanelRunSkipsTheImageAndSaysSo() throws Exception {
+        var issuance = new com.checkba.service.ai.ConversationIssuanceService(false, true);
+        String conv = issuance.issue(USER, 1L, "litigation-visual");
+        consent.setConversationIssuance(issuance);
+        inRun(conv);
+        JsonNode j = om.readTree(crossCheck.casefile_crosscheck(10L));
+        assertNull(consent.drainPending(USER, conv), "no card that nobody can see");
+        String note = j.path("ocrConsentNote").asText();
+        assertTrue(note.contains("面板") && note.contains("没有参与"), j.toString());
+        verify(ocrService, never()).recognizeGeneral(anyString());
+
+        // the chat beside it still asks: unscoped conversations are unchanged
+        String chat = issuance.issue(USER, 1L);
+        inRun(chat);
+        crossCheck.casefile_crosscheck(10L);
+        assertNotNull(consent.drainPending(USER, chat));
+    }
+
+    @Test
     @DisplayName("准备本地引擎：对话里也不弹云端确认卡")
     void localPreferenceNeverPrompts() {
         choose("local", OcrRoutingService.VERSION);

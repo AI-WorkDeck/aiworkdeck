@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="qo-mask" @tap.self="$emit('close')">
+  <view v-awd-modal class="qo-mask" @tap.self="$emit('close')">
     <view class="qo-panel">
       <input
         class="qo-input"

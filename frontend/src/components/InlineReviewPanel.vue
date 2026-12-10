@@ -27,7 +27,7 @@
           {{ $t(autocomplete.enabled ? 'editor.inlineReview.autocompleteDisable' : 'editor.inlineReview.autocompleteEnable') }}
         </button>
       </view>
-      <text class="irp-note">{{ $t('editor.inlineReview.autocompleteHint') }}</text>
+      <text class="irp-note">{{ $t('editor.inlineReview.autocompleteHint', { reviewers: reviewersText() }) }}</text>
       <text v-if="autocomplete.error" class="irp-autocomplete-error" role="status">{{ $t('editor.inlineReview.preferenceFailed') }}</text>
     </view>
 
@@ -100,6 +100,8 @@ import {
   REVIEW_BUCKETS, bucketOf, filterByBucket, countByBucket, visibleFindings,
   isFresh, isLocatable, isApplicable,
 } from '@/utils/inlineReviewGrouping.js'
+import { writingReviewersText } from '@/utils/writingReviewModels.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 
 // 后端 DocInsightService.DEEP_REASON_* 下发的码。表里没有的只显示基础那句，
 // 绝不把码本身露给用户。
@@ -186,6 +188,8 @@ export default {
     ignored() { this.$emit('count', this.all.length) },
   },
   methods: {
+    // 审读模型名由宿主（LibreOfficeEditor）随 /api/ai/config 载入，本组件只读缓存、不发请求
+    reviewersText() { return writingReviewersText(getAppLanguage()) },
     bucketOf,
     locatable(f) { return isLocatable(f) },
     applicable(f) { return isApplicable(f, this.state) },

@@ -3,7 +3,8 @@
 // project-overview.vue 的左栏面板切换状态机：toggleLeftPane / 模式级 tab 记忆持久化。
 // 经展开进组件 methods（纯搬移，Phase 1 外置），`this` 即 project-overview 页面实例。
 
-import { isGlobalPlugin, hasPluginNavigation } from '@/utils/pluginViews.js'
+import { isGlobalPlugin, hasPluginNavigation, canOpenPluginWorkspace } from '@/utils/pluginViews.js'
+import { shellSideFor, isContextPaneKey, isContextPlugin } from './shellContext.js'
 import { migrateLeftPaneKey } from '@/config/leftSidebarPlugins.js'
 import { track } from '@/utils/telemetryClient.js'
 import { isPaneAllowedWithoutProject, workbenchStorageKey } from './noProjectShell.js'
@@ -77,15 +78,42 @@ export const panelSwitchingMethods = {
         // 关标签时的兜底（fileOpenTabs.js）与存量本地存储都还读它。
       }
 
-      // C16 (retest 0.91.1): on a lawyer's own shared case the pane leads with 「这份案卷的客户」; opening the client
-      // join page (「输入访问码 · 加入项目」) there sent the lawyer to the client side. It stays one click away in the pane.
-      if (key === 'dd-client' && !(this.hasNamedProject && this.collabLinked && !this.isClientView)) this.openDdClientTab()
+      // C16 (retest 0.91.1): on a lawyer's own case the pane leads with the lawyer side (「这份案卷的客户」when shared,
+      // the client Q&A assistant); opening the client join page (「输入访问码 · 加入项目」) there sent the lawyer to the
+      // client side. Patrol 1202-0045: same for a case not shared yet. It stays one click away in the pane.
+      if (key === 'dd-client' && !(this.hasNamedProject && !this.isClientView)) this.openDdClientTab()
 
-      if (plugin && !this.sidebarCollapsed && (!plugin.sidebarView || ['calendar', 'tencent-meeting'].includes(plugin.pluginId))) this.openPluginTab(plugin.pluginId)
+      // 插件的 rail 入口 = 聚焦或打开它唯一的工作区标签（dev-board#2055），左栏随后由 syncShellToActiveTab 跟随标签；
+      // 再点一次是收起，不重开标签
+      if (plugin && !this.sidebarCollapsed && isContextPlugin(plugin) && canOpenPluginWorkspace(plugin, this.hasProject && !this.isLooseWorkspace)) this.openPluginTab(plugin.pluginId)
 
       // Persistence：有项目按项目分，无项目落 global_*（此前无项目态写的是 project_null_*）
       uni.setStorageSync(workbenchStorageKey(this.projectId, 'leftPaneKey'), key)
       this.saveActiveIdsByMode()
+    },
+    // 外壳模型（dev-board#2055，readiness/specs/S1-shell-model.md）：焦点窗格的活跃标签决定左栏。
+    // 插件上下文标签 → 它的侧视图；它没有侧视图 → 收起（不留空标题）；其它标签把残留的插件面板换回上一个工具面板。
+    // 外壳自己收起的，换到有面板的上下文再展开；用户手动收起的不动，也不改写收起偏好。对话模式与客户视角不参与。
+    syncShellToActiveTab() {
+      if (!this.dynamicPluginsLoaded || this.isChatMode || this.isClientView) return
+      const before = { key: this.leftPaneKey, collapsed: this.sidebarCollapsed }
+      const side = shellSideFor(this.shellActiveTab, this.dynamicPlugins, { leftPaneKey: this.leftPaneKey, lastCorePaneKey: this.lastCorePaneKey })
+      if (side && side.paneKey === null) {
+        if (isContextPaneKey(this.leftPaneKey, this.dynamicPlugins)) this.leftPaneKey = this.lastCorePaneKey || null
+        if (!this.sidebarCollapsed) {
+          this.sidebarCollapsed = true
+          this.shellAutoCollapsed = true
+        }
+      } else {
+        if (side) this.leftPaneKey = side.paneKey
+        if (this.shellAutoCollapsed && this.leftPaneKey) {
+          this.sidebarCollapsed = false
+          this.shellAutoCollapsed = false
+        }
+      }
+      if (!this.leftPaneKey && !this.sidebarCollapsed) this.sidebarCollapsed = true
+      if (this.leftPaneKey !== before.key && this.leftPaneKey) uni.setStorageSync(workbenchStorageKey(this.projectId, 'leftPaneKey'), this.leftPaneKey)
+      if (this.sidebarCollapsed !== before.collapsed) this.$nextTick(() => this.triggerWorkbenchResize())
     },
     saveActiveIdsByMode() {
       uni.setStorageSync(workbenchStorageKey(this.projectId, 'activeTabsByMode'), this.lastActiveIdsByMode)

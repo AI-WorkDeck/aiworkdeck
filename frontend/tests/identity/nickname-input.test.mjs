@@ -53,3 +53,17 @@ test('资料未就绪时的聚焦请求要挂起，loadAccountProfile 之后兑�
   const load = methodBody(PANEL, 'async loadAccountProfile(')
   assert.match(load, /_pendingNameFocus/, '资料拉回来之后要兑现挂起的聚焦')
 })
+
+// item 6（rc-0.94.0）：昵称会改掉官网账户上的名字，点一下框、打字、失焦就存是误改。
+test('nickname is an explicit edit: Change → Save / Cancel, never saved on blur', () => {
+  const row = PANEL.slice(PANEL.indexOf("$t('account.nicknameLabel')"), PANEL.indexOf("$t('account.redlineAuthorLabel')"))
+  assert.doesNotMatch(row, /@blur="saveDisplayName"/)
+  assert.match(row, /displayNameEditing/)
+  assert.match(row, /startDisplayNameEdit/)
+  assert.match(row, /saveDisplayName\(\)/)
+  assert.match(row, /cancelDisplayNameEdit/)
+  assert.match(row, /account\.nicknameAccountHint/)
+  const cancel = methodBody(PANEL, '    cancelDisplayNameEdit() {')
+  assert.match(cancel, /displayNameEditing = false/)
+  assert.match(cancel, /displayNameInput = this\.userInfo\.displayName/)
+})

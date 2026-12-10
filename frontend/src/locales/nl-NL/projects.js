@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Hernoemen mislukt",
   "deleteConfirmTitle": "Verwijdering bevestigen",
   "deleteConfirmContent": "Weet u zeker dat u dit project wilt verwijderen? Dit kan niet ongedaan worden gemaakt.",
+  "deleteAlsoFromLibrary": "Ook verwijderen uit de Teamdossierbibliotheek: cliënten en collega’s verliezen de toegang",
+  "deleteAlsoFromLibraryClients": "Ook verwijderen uit de Teamdossierbibliotheek: uitgenodigde cliënten verliezen de toegang",
+  "deleteAlsoFromLibraryColleagues": "Ook verwijderen uit de Teamdossierbibliotheek: collega’s ({count}) en cliënten verliezen de toegang",
+  "libraryRemoveFailed": "{reason}. Het project is niet verwijderd.",
+  "libraryRemoveRetry": "Opnieuw proberen",
+  "libraryDeleteLocalOnly": "Alleen op deze computer verwijderen (kopie in de bibliotheek blijft)",
+  "libraryRemoveUnknownReason": "Verwijderen uit de Teamdossierbibliotheek is mislukt",
   "deleteSuccess": "Verwijderd",
   "deleteFailedRetry": "Verwijderen mislukt. Probeer het later opnieuw",
   "backToList": "Terug naar projecten",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Deze computer · Klaar om te openen",
   "catalogOtherDevice": "een andere computer",
   "catalogDeviceAvailable": "Beschikbaar · {device}",
-  "catalogDeviceUnavailable": "Computer openen · {device}",
+  "catalogDeviceUnavailable": "Wacht op computer · {device}",
   "catalogLoadingFiles": "Bestanden worden geladen. U kunt deze lijst sluiten of een ander project selecteren.",
   "catalogCancelled": "Wachten gestopt",
   "catalogDeviceUnavailableHelp": "Open AI WorkDeck op {device} en vernieuw daarna om de bestanden op te halen.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Beschikbaar",
-  "catalogAvailabilityWaiting": "Computer openen"
+  "catalogAvailabilityWaiting": "Wacht op computer"
 }

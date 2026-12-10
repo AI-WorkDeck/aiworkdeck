@@ -35,6 +35,7 @@ export default {
   deleteConfirmItemSoft: 'Are you sure you want to move the selected {kind} "{name}" to the recycle bin?',
   deleteConfirmItemHard: 'Are you sure you want to permanently delete the selected {kind} "{name}"?',
   folderSoftDeleteNote: 'All files inside the folder will also be moved to the recycle bin.',
+  linkedTasksNote: ' Linked open tasks: {count}. Their file link stops working until you restore it from the Recycle Bin.',
   irreversibleNote: 'This action cannot be undone.',
   systemTrashNote: ' The files on disk will be moved to your system Trash (Recycle Bin on Windows), where you can still recover them.',
   deleteConfirmBatchSoft: 'Are you sure you want to move the selected {count} items to the recycle bin?',
@@ -44,6 +45,7 @@ export default {
   confirmDeleteBtn: 'Delete',
   // New folder
   newFolder: 'New Folder',
+  untitledFolder: 'Untitled Folder',
   folderNamePlaceholder: 'Enter a folder name',
   newFileDialogTitle: 'New Document',
   fileNamePlaceholder: 'Enter a document name',
@@ -57,6 +59,8 @@ export default {
   done: 'Done',
   // Folder selector
   selectFolder: 'Select Folder',
+  copyToTitle: 'Copy to… ({count} selected)',
+  moveToTitle: 'Move to… ({count} selected)',
   noOtherFolders: 'No other folders',
   // Context menu
   compareDocuments: 'Compare Documents',
@@ -108,6 +112,7 @@ export default {
   // Tree states
   loading: 'Loading...',
   noFiles: 'No files yet',
+  recycleEmpty: 'Recycle Bin is empty',
   dropToRoot: 'Drop here to move to the root directory',
   dropFilesToRoot: 'Release to import into the project root',
   dropInvalidTarget: 'Unrecognized drop. Drag a file from the explorer or the staging area',
@@ -163,6 +168,7 @@ export default {
   deleteOpFailedRetry: 'Delete operation failed, please try again',
   opFailed: 'Operation failed',
   movedToRecycleBin: 'Moved to recycle bin',
+  deleteBlockedUnsaved: 'Changes to "{name}" could not be saved, so nothing was moved to the recycle bin. Try again.',
   permDeleteSuccess: 'Permanently deleted',
   deleteFailed: 'Failed to delete',
   systemTrashFailed: 'Could not move to the system Trash; the item is still in the recycle bin',

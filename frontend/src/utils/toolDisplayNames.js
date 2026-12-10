@@ -434,14 +434,19 @@ const NAMES = {
 // 语言判定只走应用自己的语言设置（utils/appLanguage.js），不信系统 locale：
 // 此前按 uni.getLocale() 取语言，Electron 常返回 en-*，导致面板里中英文混杂
 //（用户反馈后曾统一写死 zh）。现在 zh/en 两列都在用，随语言设置切换。
-export function toolDisplayName(code) {
+// english 缺省按应用语言设置；插件 iframe 里语言来自宿主上下文（vue-i18n locale），由调用方传入。
+export function toolDisplayName(code, english = isEnglish()) {
   if (!code) return ''
   const m = String(code).match(/^\s*([\w.]+)\s*\(/)
   let name = m ? m[1] : String(code).trim()
   if (name.startsWith('wps_')) name = 'doc_' + name.slice(4) // 灰度别名归一
-  if (LOCALIZED_NAMES[name]) return t(LOCALIZED_NAMES[name])
+  if (LOCALIZED_NAMES[name]) {
+    // 业务插件只打包部分语言命名空间，缺 key 时 t 原样返回 key：落到下面的兜底，不把 key 给用户看
+    const label = t(LOCALIZED_NAMES[name])
+    if (label && label !== LOCALIZED_NAMES[name]) return label
+  }
   const entry = NAMES[name]
-  if (entry) return isEnglish() ? entry.en : entry.zh
+  if (entry) return english ? entry.en : entry.zh
   // 兜底：未收录的代号按 snake_case 分词，至少可读
   return name.replace(/_/g, ' ')
 }
@@ -450,4 +455,23 @@ export function toolRawName(code) {
   if (!code) return ''
   const m = String(code).match(/^\s*([\w.]+)\s*\(/)
   return m ? m[1] : String(code).trim().split(/\s/)[0]
+}
+
+// 回答正文里不出现内部工具代号（QA N8；honesty-mt-3 里 Haiku 对用户说「用 `todo_write` 整表更新」）。
+// 只换收录在本表里的 snake_case 代号（含 wps_ 别名、可带调用括号），整段 ``` 代码块原样保留——
+// 用户自己在聊代码时不误伤。渲染时做，流式每次重绘都重算，代号被拆在两段 token 里也没关系。
+const CALL = /`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(\([^)`\n]*\))?`|\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(\([^)\n]*\))?/g
+
+function knownTool(name) {
+  const n = name.startsWith('wps_') ? 'doc_' + name.slice(4) : name
+  return Object.prototype.hasOwnProperty.call(NAMES, n) || Object.prototype.hasOwnProperty.call(LOCALIZED_NAMES, n)
+}
+
+export function humanizeToolNames(text, english = isEnglish()) {
+  if (!text || text.indexOf('_') < 0) return text
+  return String(text).split(/(```[\s\S]*?(?:```|$))/).map((seg, i) => (i % 2 ? seg : seg.replace(CALL,
+    (m, quoted, quotedCall, bare) => {
+      const name = quoted || bare
+      return knownTool(name) ? toolDisplayName(name, english) : m
+    }))).join('')
 }

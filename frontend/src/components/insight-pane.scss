@@ -95,7 +95,7 @@
 .ip-dot.st-ERROR { background: var(--awd-danger); }
 .ip-name {
   flex: 1; min-width: 0; font-size: var(--awd-panel-fs); color: var(--awd-text); line-height: 1.5;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 .ip-mentions { flex: none; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); }
 .ip-caret { flex: none; width: 12px; text-align: center; font-size: var(--awd-panel-fs); color: var(--awd-text-3); }
@@ -130,13 +130,13 @@
 .ip-detail-err { font-size: var(--awd-panel-fs-meta); color: var(--awd-danger-text); line-height: 1.5; }
 .ip-kv { display: flex; gap: 8px; align-items: flex-start; }
 .ip-k { flex: none; width: 88px; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; }
-.ip-v { flex: 1; min-width: 0; font-size: var(--awd-panel-fs-meta); color: var(--awd-text); line-height: 1.6; word-break: break-all; }
+.ip-v { flex: 1; min-width: 0; font-size: var(--awd-panel-fs-meta); color: var(--awd-text); line-height: 1.6; word-break: normal; overflow-wrap: anywhere; }
 .ip-sub { margin-top: 5px; font-size: var(--awd-panel-fs-sec); font-weight: 700; color: var(--awd-text-2); }
 .ip-title { font-size: var(--awd-panel-fs); font-weight: 600; color: var(--awd-text); line-height: 1.5; }
 .ip-meta { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.5; }
-.ip-para { font-size: var(--awd-panel-fs-meta); color: var(--awd-text); line-height: 1.7; white-space: pre-wrap; word-break: break-all; }
+.ip-para { font-size: var(--awd-panel-fs-meta); color: var(--awd-text); line-height: 1.7; white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; }
 .ip-block { display: flex; flex-direction: column; gap: 2px; }
-.ip-cand { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: break-all; }
+.ip-cand { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: normal; overflow-wrap: anywhere; }
 // 法宝外链（权威条文 / 案号识别 / 引用候选）——点开走宿主的浏览器面板
 .ip-link { font-size: var(--awd-panel-fs-meta); color: var(--awd-accent-text); text-decoration: underline; }
 .ip-fold { text-decoration: none; }
@@ -147,7 +147,7 @@
 // 出处引文：点它在文档里定位过去
 .ip-quote {
   padding: 3px 7px; border-radius: var(--awd-radius-md); background: var(--awd-surface-2);
-  font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: break-all;
+  font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: normal; overflow-wrap: anywhere;
 }
 
 // ---- 一致性发现 ----
@@ -169,7 +169,7 @@
   padding: 4px 7px; border-radius: var(--awd-radius-md); background: var(--awd-bg);
   display: flex; flex-direction: column; gap: 2px;
 }
-.ip-claim-q { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: break-all; }
+.ip-claim-q { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); line-height: 1.6; word-break: normal; overflow-wrap: anywhere; }
 .ip-claim-v { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); }
 // 引用发现：候选条文与「候选可能来自旧版」的提示
 .ip-cite-c {

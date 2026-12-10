@@ -28,4 +28,17 @@ export default defineConfig({
     },
     // 配置静态资源
     publicDir: "static",
+    build: {
+        rollupOptions: {
+            output: {
+                // dev-board#2141: a lazily loaded locale is one chunk (not one per namespace), so switching
+                // language is one request. zh-CN / en-US stay in the main bundle (fallback chain).
+                manualChunks(id) {
+                    const m = id.match(/\/src\/locales\/([a-z]{2}-[A-Z]{2})\//);
+                    if (m && m[1] !== "zh-CN" && m[1] !== "en-US") return `locale-${m[1]}`;
+                    return undefined;
+                },
+            },
+        },
+    },
 });

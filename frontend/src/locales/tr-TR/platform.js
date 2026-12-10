@@ -36,7 +36,7 @@ export default {
   "usageTotal": "Bu ay {credits} Credits ({month})",
   "usageUnavailable": "Bu ayın harcaması geçici olarak okunamıyor; bu sıfır olduğu anlamına gelmez.",
   "budgetTitle": "Harcama uyarıları",
-  "budgetSubtitle": "Kapatmak için ikisinden birini 0 yapın. Bunlar size ne zaman soru soracağımızı belirler; kesin bir üst sınır değildir.",
+  "budgetSubtitle": "Kapatmak için 0 yapın. Size ne zaman uyarı vereceğimizi belirler; kesin bir üst sınır değildir.",
   "budgetLowBalanceLabel": "Bakiye şunun altına düştüğünde uyar",
   "budgetLowBalanceNote": "Bakiye bu tutarın altına düştüğünde bu panelde bir uyarı gösterir, böylece transkripsiyon yarım kalmaz.",
   "budgetUnit": "Kredi (Credits)",

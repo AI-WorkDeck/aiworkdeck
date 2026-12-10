@@ -14,6 +14,8 @@
 // 这也是本文件刻意不 import `@/services/api.js` / `@/utils/host.js` 的原因——
 // 那两个用 @/ 别名，node --test 解析不了；接线留给调用方的 .vue。
 
+import { packFailureText } from '../utils/packFailureText.js'
+
 export const PACK_LOCALE_KEY = {
   'pptx-runtime': 'pptxRuntime',
   'mineru-runtime': 'mineruRuntime',
@@ -94,6 +96,9 @@ export function createOptionalComponentsController(deps) {
     item.stageKey = stage
     item.percent = pct == null ? 0 : pct
     item.percentKnown = pct != null
+    // dev-board#2082：下载段告诉用户正在用哪个源、多快（慢源会被换掉）
+    item.source = stage === 'downloading' ? (st.source || '') : ''
+    item.bytesPerSecond = stage === 'downloading' ? (st.bytesPerSecond || 0) : 0
     const [lo, hi] = RUNTIME_SPAN[stage]
     const within = pct == null ? 0 : pct / 100
     item.runtimePercent = Math.max(item.runtimePercent || 0, Math.round(lo + (hi - lo) * within))
@@ -185,7 +190,8 @@ export function createOptionalComponentsController(deps) {
       if (st.state === 'failed' || st.state === 'revoked') {
         item.phase = 'failed'
         item.stageKey = 'preparing'
-        item.error = st.error || st.state
+        // 失败原因按 errorCode 用界面语言说明，不显示后端异常原文（dev-board#2137）
+        item.error = st.state === 'failed' && deps.t ? packFailureText(deps.t, st) : (st.error || st.state)
         return false
       }
       if (!IN_FLIGHT.has(st.state)) {

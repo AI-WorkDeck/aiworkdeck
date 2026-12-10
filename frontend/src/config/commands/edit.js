@@ -17,7 +17,7 @@ export const EDIT_COMMANDS = [
     label: { zh: '查找和替换…', 'zh-TW': '尋找和取代…', en: 'Find and Replace…' },
     accel: 'CmdOrCtrl+F',
     menu: 'edit', group: 1,
-    when: ['workbench', 'docTab'],
+    when: ['workbench', 'findTab'],
     run: 'wb:find',
   },
 ]

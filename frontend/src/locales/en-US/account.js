@@ -155,6 +155,9 @@ export default {
   nicknameSaving: 'Saving…',
   nicknameSaveFailed: 'Save failed: {message}',
   nicknameTooLong: 'A name can be at most 24 characters',
+  nicknameNotAName: 'Enter a name, not an email address or phone number',
+  nicknameEditAction: 'Change',
+  nicknameAccountHint: 'Saving renames your AI WorkDeck account everywhere, including the website.',
   redlineAuthorLabel: 'Name on tracked changes and comments',
   redlineAuthorPlaceholder: 'Leave blank to use your nickname',
   redlineAuthorHint: 'Applies only to new tracked changes and comments; existing ones keep their author',
@@ -250,7 +253,7 @@ export default {
   // 文档 Generator 元数据开关（可溯源性设计规范附录 B4）
   docGeneratorGroupTitle: 'Document properties',
   docGeneratorLabel: 'Write the product name into saved documents',
-  docGeneratorHint: 'When on, documents you save or export show AI WorkDeck and its version under Properties - Application. This is the standard field Word and WPS also write; it carries no personal information (no author, organisation or machine name). Turn it off if you need to strip document metadata before delivery.',
+  docGeneratorHint: 'When on, documents you save or export show AI WorkDeck and its version under Properties - Application. This is the standard field Word and WPS also write; it carries no personal information (no author, organisation or machine name). Turning it off removes only this field; Author and Last modified by (your name on tracked changes) are not affected by this setting, so check the document properties before delivery if they must be blank.',
   docGeneratorCurrent: 'Currently written: {application}',
   docGeneratorSaveFailed: 'Could not save the setting, please try again',
   logoutGroupTitle: 'Sign-in',

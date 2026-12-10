@@ -17,19 +17,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
+import { collectSubtreeIds } from '../../src/utils/fileTreeRecycle.js'
 const SRC = readFileSync(new URL('../../src/components/FileTree.vue', import.meta.url), 'utf8')
 
 const IMPORT_NAMES = [
   'getProjectFiles', 'createFolder', 'createFile', 'renameFile', 'deleteFile', 'deleteFilePerm',
-  'restoreFileApi', 'getRecycleBinFiles', 'moveFile', 'batchDeleteFiles', 'batchMoveFiles',
+  'restoreFileApi', 'noteLinkedFilesChanged', 'getRecycleBinFiles', 'moveFile', 'batchDeleteFiles', 'batchMoveFiles',
   'batchCopyFiles', 'getApiBaseUrl', 'getContributedTemplates', 'createFileFromContributedTemplate',
-  'getSessionId', 'host', 'findTopmostDeletedAncestor', 'summarizeDeleteResults', 'collapseToTopmostSelected',
+  'getSessionId', 'host', 'findTopmostDeletedAncestor', 'summarizeDeleteResults', 'collapseToTopmostSelected', 'collectSubtreeIds',
   'groupByParent', 'buildTreeFromGroups', 'evidenceRefCounts', 'createRefCountsFetcher',
   'warmDragImage', 'applyDragImage', 'FileTypeIcon', 'TagChip', 'TagFilter', 'TagSelector',
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile',
   'nativeDataTransfer', 'isExternalFileDrag', 'claimExternalDrop', 'isTranscribableMediaItem',
-  'showDialog',
+  'showDialog', 'taskStore',
 ]
 
 // replies：依次回给每一次 showDialog 的结果；dialogs 记下每次弹框的参数
@@ -37,6 +38,7 @@ function makeVm({ replies = [] } = {}) {
   const calls = { deleteFile: [], deleteFilePerm: [], batchDeleteFiles: [], dialogs: [] }
   const queue = [...replies]
   const stubs = {
+    taskStore: { byProject: {} },
     deleteFile: async (...a) => { calls.deleteFile.push(a) },
     deleteFilePerm: async (...a) => { calls.deleteFilePerm.push(a) },
     batchDeleteFiles: async (...a) => { calls.batchDeleteFiles.push(a) },
@@ -46,6 +48,7 @@ function makeVm({ replies = [] } = {}) {
     },
     ICONS: {},
     host: {},
+    collectSubtreeIds,
   }
   const body = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*$/gm, '')

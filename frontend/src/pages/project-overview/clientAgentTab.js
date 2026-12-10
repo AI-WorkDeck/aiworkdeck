@@ -4,9 +4,15 @@
 
 export const CLIENT_AGENT_TAB_ID = 'client-agent'
 
+// The assistant is published to the official case library; the intl one (case.workdeck.ai) does not exist yet,
+// so intl users can build but never publish. Re-enable when case.workdeck.ai exists (#1991 gap list, 0.94.1).
+export function clientAgentBuilderAvailable(site) {
+  return site !== 'intl'
+}
+
 export const clientAgentTabMethods = {
   openClientAgentTab() {
-    if (!this.hasNamedProject) return
+    if (!this.hasNamedProject || !clientAgentBuilderAvailable(this.licenseSite)) return
     for (const pane of ['left', 'right']) {
       const existing = this[pane === 'left' ? 'leftFiles' : 'rightFiles'].find(tab => tab.tabType === 'client-agent')
       if (!existing) continue

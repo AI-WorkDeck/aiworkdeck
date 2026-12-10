@@ -126,6 +126,7 @@ export default {
   needsNewerAppShort: '需更新应用',
   installedVersion: '已安装版本',
   latestVersion: '最新版本',
+  upToDate: '已是最新',
   checkForUpdates: '检查更新',
   checkingUpdates: '正在检查更新…',
   updatesChecked: '已检查更新',
@@ -142,6 +143,8 @@ export default {
   installedEnableHint: '已安装，请在“已安装”中启用',
   installFailedNeedAdmin: '安装失败（需要管理员权限）',
   uninstalledToast: '已卸载',
+  confirmUninstallPluginTitle: "卸载插件？",
+  confirmUninstallPluginContent: "将移除“{name}”及其附带的技能。它在本机保存的数据会保留，重新安装后可继续使用。",
   uninstallFailedNeedAdmin: '卸载失败（需要管理员权限）',
   loadPluginListFailed: '加载插件列表失败',
   enabledToast: '已启用',
@@ -177,7 +180,7 @@ export default {
 
   whenToUse: '什么时候用',
   scenarioLead: '在对话里说出类似这些诉求时，它会自动接管：',
-  scenarioNote: '也可以在输入框用 / 手动选用；生效方式可随时在本页调整。',
+  scenarioNote: '也可以在输入框用 {\'@\'} 手动选用；生效方式可随时在本页调整。',
   declaredCapability: '声明能力',
   providesTools: '提供 {count} 个工具',
   pluginPermissionNote: "Web 插件通过授权接口使用工作台功能；含后端程序的插件还可访问本机资源。随应用提供、本地开发和在线安装是不同来源，请按来源核对。",
@@ -288,5 +291,16 @@ export default {
   toolChangeMcp: "开放给外部 AI 应用（MCP）",
   toolChangeRemoteServer: "改连到另一个 MCP 服务或凭据",
   toolChangeHandler: "改为执行另一项操作",
-  toolChangeSchema: "输入参数有变"
+  toolChangeSchema: "输入参数有变",
+  updateAllBtn: "全部更新 ({n})",
+  updateAllTitle: "更新所有无需确认的插件与技能",
+  updateAllUpdated: "已更新 {n} 项",
+  updateAllFailed: "{n} 项更新失败，仍是旧版本",
+  updateAllNeedsLook: "{n} 项已更新但未启用，请查看",
+  updateAllHeld: "{n} 项需要你确认",
+  heldNeedsNewerApp: "需要更新版本的应用才能装这个版本",
+  heldNewPermissions: "新版本要新的权限：{list}，点开确认后更新",
+  autoUpdateGroupTitle: "插件更新",
+  autoUpdateLabel: "自动更新插件",
+  autoUpdateHint: "有新版本时在后台更新插件和技能。要新权限或需要更新版应用的，会留着等你确认；正在用的插件下次打开时换成新版。"
 }

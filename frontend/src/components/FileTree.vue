@@ -9,10 +9,10 @@
          Esc 不关（BUG-10，v0.49.0 真机批次 I）。 -->
 
     <!-- 4. Manage Tags Modal -->
-    <view v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
+    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
-          <view class="header-row">
+          <view class="header-row is-stacked">
             <text class="awd-dialog-title">{{ $t('fileTree.manageTags') }}</text>
             <text class="awd-dialog-subtitle">{{ targetFileForTags ? targetFileForTags.name : '' }}</text>
           </view>
@@ -49,24 +49,24 @@
            </view>
         </view>
         <view class="awd-dialog-footer">
-          <view class="awd-btn awd-btn-primary" @tap="showTagEditDialog = false">{{ $t('fileTree.done') }}</view>
+          <view class="awd-btn awd-btn-primary" @tap="finishTagEdit">{{ $t('fileTree.done') }}</view>
         </view>
       </view>
     </view>
 
     <!-- 5. Tag Manager (Global) -->
-    <view v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
+    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
        <view @tap.stop>
           <TagManager :project-id="projectId" @close="showTagManager = false" />
        </view>
     </view>
 
     <!-- 6. Folder Selector Popup (Nested) -->
-    <view v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
-            <text class="awd-dialog-title">{{ $t('fileTree.selectFolder') }}</text>
+            <text class="awd-dialog-title">{{ folderSelectorTitle }}</text>
             <view class="new-folder-btn" @tap="handleSelectorCreateFolder">
               <text class="btn-plus">+</text>
               <text>{{ $t('fileTree.newFolder') }}</text>
@@ -414,6 +414,25 @@
         </template>
       </view>
     </view>
+    <!-- 回收站里的右键菜单只给「还原 / 彻底删除」：对已删除的文件提供发送、加入对话、改标签等
+         正常文件的操作既无意义又让人困惑（巡检 1202-0230） -->
+    <view
+      v-if="recycleMenu.visible"
+      class="context-menu-mask"
+      @tap="closeRecycleMenu"
+      @contextmenu.prevent="closeRecycleMenu"
+    >
+      <view class="context-menu recycle-context-menu" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
+        <view class="context-menu-group">
+          <view class="context-menu-item" role="menuitem" @tap="onRecycleMenu('restore')">
+            <text class="context-menu-text">{{ $t('fileTree.restore') }}</text>
+          </view>
+          <view class="context-menu-item context-menu-item-danger" role="menuitem" @tap="onRecycleMenu('delete')">
+            <text class="context-menu-text">{{ $t('fileTree.hardDeleteTitle') }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
     <view v-if="isTagView" class="tag-view-summary" aria-live="polite">
       <component :is="'button'" type="button" class="tag-view-back" @click.stop="setTagView(false)">
         <text aria-hidden="true">‹</text> {{ $t('files.tagViewFolders') }}
@@ -459,7 +478,7 @@
       <AwdLoadingBlock v-if="loading && displayFiles.length === 0" class="tree-loading" :rows="6" :label="$t('fileTree.loading')" />
       <AwdInlineError v-else-if="loadError && displayFiles.length === 0" class="tree-load-error" :error="loadError" @retry="loadFiles" @refresh="loadFiles" />
       <view v-else-if="displayFiles.length === 0" class="tree-empty">
-        <AwdEmptyState class="empty-content" :title="$t(isTagView ? 'files.tagViewNoFiles' : 'fileTree.noFiles')" />
+        <AwdEmptyState class="empty-content" :title="$t(viewMode === 'recycle' ? 'fileTree.recycleEmpty' : isTagView ? 'files.tagViewNoFiles' : 'fileTree.noFiles')" />
         <!-- Root Drop Zone for empty folders -->
         <!-- #ifdef H5 -->
         <view
@@ -881,7 +900,7 @@ import { subscribeLocalProjectFileChanges, getProjectFiles, createFolder, create
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
 import { showDialog } from '@/utils/dialog.js'
-import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles } from '@/utils/fileTreeRecycle.js'
+import { findTopmostDeletedAncestor, summarizeDeleteResults, collapseToTopmostSelected, computeDisplayFiles, collectSubtreeIds } from '@/utils/fileTreeRecycle.js'
 import { groupByParent, buildTreeFromGroups } from '@/utils/fileTreeBuild.js'
 import { evidenceRefCounts } from '@/services/api.js'
 import { createRefCountsFetcher } from '@/utils/fileTreeRefCounts.js'
@@ -903,7 +922,7 @@ import TagChip from '@/components/TagChip.vue'
 import TagFilter from '@/components/TagFilter.vue'
 import TagSelector from '@/components/TagSelector.vue'
 import TagManager from '@/components/TagManager.vue'
-import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
+import { taskStore, loadProjectTasks, noteLinkedFilesChanged } from '@/utils/taskStore.js'
 import { pendingRevisionsOf, startRevisionRefresh } from '@/utils/pendingRevisionStore.js'
 import { countsByFile } from '@/utils/pendingRevision.js'
 import { isDone, dueBadge, compareDue, taskFileIds } from '@/components/calendar/taskUtils.js'
@@ -976,6 +995,12 @@ export default {
     transcribeEnabled: {
       type: Boolean,
       default: false
+    },
+    // 移入回收站之前由工作台把这些文件的已打开编辑器落盘（dev-board#2024）。
+    // 收到将被删除的 id（含文件夹子孙），返回没能落盘的文件名；非空则不删。
+    beforeSoftDelete: {
+      type: Function,
+      default: null
     }
   },
   data() {
@@ -1093,6 +1118,7 @@ export default {
         targetItem: null,
         selectionIds: []
       },
+      recycleMenu: { visible: false, x: 0, y: 0, item: null, selectionIds: [] },
       // Global Drag Support
       isAnyDragging: false,
 
@@ -1112,6 +1138,13 @@ export default {
 
   },
   computed: {
+    // 复制与移动共用「选择文件夹」弹窗：标题写明是哪个动作、几项（巡检 1202-2130）
+    folderSelectorTitle() {
+      const action = this.pendingBatchAction
+      if (action !== 'copy' && action !== 'move') return this.$t('fileTree.selectFolder')
+      const count = (this.contextActionIds || this.normalizedCheckedIds()).length
+      return this.$t(action === 'copy' ? 'fileTree.copyToTitle' : 'fileTree.moveToTitle', { count })
+    },
     // 在访达 / 资源管理器中显示：按平台切文案（Windows 叫资源管理器）
     revealInFolderKey() {
       return revealInFolderKey()
@@ -1443,7 +1476,7 @@ export default {
     uni.$on('archive-drag-end', this._onArchiveDragEnd)
     // 「管理标签」「标签管理」两个内联弹窗的 Esc（v0.49.0 BUG-74）：它们是 awd-dialog-mask，
     // 不走 AwdDialog，只认鼠标；捕获段挂 window，与 TaskDialog 的 attachKeys 同法。
-    this._onTagDialogKeydown = (e) => this.onTagDialogKeydown(e)
+    this._onTagDialogKeydown = (e) => { this.onContextMenuKeydown(e); this.onTagDialogKeydown(e) }
     if (typeof window !== 'undefined') window.addEventListener('keydown', this._onTagDialogKeydown, true)
   },
   beforeUnmount() {
@@ -1770,7 +1803,7 @@ export default {
       this.creatingItem = true
       const projectId = Number(this.projectId)
       try {
-        const name = this.uniqueCreateName('Untitled Folder', '', parentId)
+        const name = this.uniqueCreateName(this.$t('fileTree.untitledFolder'), '', parentId)
         const created = await createFolder(projectId, parentId, name)
         if (Number(this.projectId) !== projectId) return
         if (parentId != null && this.showTree) this.expandedFolders.add(parentId)
@@ -1788,6 +1821,15 @@ export default {
         if (this.revealFile(createdId)) {
           this.activeFolderId = this.selectedFileId
           uni.showToast({ title: this.$t('fileTree.createSuccess'), icon: 'success' })
+          // 建好直接进入行内重命名、默认名全选，敲字即改名（巡检 1204-2250：此前要事后右键重命名）
+          const node = (this.allFiles || []).find(f => String(f.id) === String(createdId))
+          if (node) {
+            this.handleRename(node)
+            this.$nextTick(() => setTimeout(() => {
+              const input = this.$el && this.$el.querySelector && this.$el.querySelector('.rename-input-wrapper input')
+              if (input && typeof input.select === 'function') input.select()
+            }, 0))
+          }
         }
       } catch (error) {
         uni.showToast({ title: errorText(error, this.$t('fileTree.createFailed')), icon: 'none' })
@@ -2013,6 +2055,7 @@ export default {
         // 树只是这份文件名的其中一处：已开的标签、窗口标题、底栏、AI「当前文档」
         // 都各自持有自己的一份文件对象，只刷树不会让它们跟着变（dev-board#882）。
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({ title: this.$t('fileTree.renameSuccess'), icon: 'success' })
       } catch (error) {
         console.error('重命名失败:', error)
@@ -2051,6 +2094,7 @@ export default {
         this.renameValue = ''
         await this.loadFiles()
         this.$emit('file-renamed', { id: fileId, name: finalName })
+        noteLinkedFilesChanged(this.projectId, [fileId])
         uni.showToast({
           title: this.$t('fileTree.renameSuccess'),
           icon: 'success'
@@ -2085,6 +2129,7 @@ export default {
       if (this.deleteIsBatch) {
         content = this.$t(isHard ? 'fileTree.deleteConfirmBatchHard' : 'fileTree.deleteConfirmBatchSoft', { count: this.deleteBatchIds.length })
         if (isHard) content += this.$t(this.trashesToSystem ? 'fileTree.systemTrashNote' : 'fileTree.irreversibleNote')
+        else content += this.linkedTasksNote(this.deleteBatchIds)
       } else if (this.deleteTargetItem) {
         const item = this.deleteTargetItem
         content = this.$t(isHard ? 'fileTree.deleteConfirmItemHard' : 'fileTree.deleteConfirmItemSoft', {
@@ -2092,6 +2137,7 @@ export default {
           name: item.name
         })
         if (item.isFolder && !isHard) content += this.$t('fileTree.folderSoftDeleteNote')
+        if (!isHard) content += this.linkedTasksNote([item.id])
         if (isHard) content += this.$t(this.trashesToSystem ? 'fileTree.systemTrashNote' : 'fileTree.irreversibleNote')
       }
 
@@ -2131,6 +2177,10 @@ export default {
       const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
       if (isNaN(projectId)) throw new Error(this.$t('fileTree.projectIdInvalid'))
 
+      // 删除前：文件夹连同子孙一起算，已打开的先落盘（落不下就不删，改动不能悄悄丢）
+      const ids = collectSubtreeIds([item.id], this.allFiles)
+      if (!(await this.flushBeforeSoftDelete(ids))) return
+
       // 2. Call API (Soft Delete)
       try {
         await deleteFile(projectId, item.id)
@@ -2146,13 +2196,22 @@ export default {
       await this.loadFiles()
       uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
       
-      // Emit events
-      this.$emit('file-deleted', { ids: [item.id] })
+      // Emit events：带上子孙，工作台据此关掉文件夹里已打开的标签
+      this.$emit('file-deleted', { ids })
+      noteLinkedFilesChanged(this.projectId, ids)
 
       if (this.selectedFileId === item.id) {
         this.selectedFileId = null
         this.$emit('file-select', null)
       }
+    },
+
+    async flushBeforeSoftDelete(ids) {
+      if (typeof this.beforeSoftDelete !== 'function') return true
+      const failed = await this.beforeSoftDelete(ids)
+      if (!Array.isArray(failed) || failed.length === 0) return true
+      uni.showToast({ title: this.$t('fileTree.deleteBlockedUnsaved', { name: failed[0] }), icon: 'none' })
+      return false
     },
 
     // Wrapper for perm delete with dialog
@@ -2198,6 +2257,7 @@ export default {
             if (item.isFolder && this.viewMode === 'recycle') await this.loadFiles()
             uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
             this.$emit('file-deleted', { ids: [item.id] })
+            noteLinkedFilesChanged(this.projectId, [item.id])
         } catch (e) {
              if (e.statusCode === 404 || e.status === 404) {
                console.warn('文件已不存在(彻底删除)，视为成功:', item.id)
@@ -2207,6 +2267,7 @@ export default {
                }
                uni.showToast({ title: this.$t('fileTree.permDeleteSuccess'), icon: 'success' })
                this.$emit('file-deleted', { ids: [item.id] })
+               noteLinkedFilesChanged(this.projectId, [item.id])
              } else {
                uni.showToast({ title: this.$t(e && e.trashFailed ? 'fileTree.systemTrashFailed' : 'fileTree.deleteFailed'), icon: 'none' })
              }
@@ -2252,8 +2313,11 @@ export default {
               uni.showToast({ title: this.$t('fileTree.permDeleted'), icon: 'success' })
             }
             this.$emit('file-deleted', { ids: succeededIds })
+            noteLinkedFilesChanged(this.projectId, succeededIds)
         } else {
             // Soft Batch Delete
+             const subtree = collectSubtreeIds(ids, this.allFiles)
+             if (!(await this.flushBeforeSoftDelete(subtree))) return
              try {
                 await batchDeleteFiles(projectId, ids)
              } catch (e) {
@@ -2263,7 +2327,8 @@ export default {
              }
              await this.loadFiles()
              uni.showToast({ title: this.$t('fileTree.movedToRecycleBin'), icon: 'success' })
-             this.$emit('file-deleted', { ids: ids })
+             this.$emit('file-deleted', { ids: subtree })
+             noteLinkedFilesChanged(this.projectId, subtree)
         }
         this.clearChecked()
     },
@@ -2296,15 +2361,35 @@ export default {
         const projectId = typeof this.projectId === 'string' ? Number(this.projectId) : this.projectId
         try {
             await restoreFileApi(projectId, item.id)
+            // 事项上的文件链接随之恢复（dev-board#2100）；文件夹的子孙 id 本地不知道，一律作废
+            noteLinkedFilesChanged(projectId, item.isFolder ? null : [item.id])
+            // 还原向下级联：文件夹连同回收站里的子孙一起出来；它们若开着回收站版的标签要换新
+            const restoredIds = [item.id]
+            if (item.isFolder) {
+              const under = new Set([String(item.id)])
+              for (let grew = true; grew;) {
+                grew = false
+                for (const f of this.recycleBin) {
+                  if (f && f.parentId != null && under.has(String(f.parentId)) && !under.has(String(f.id))) {
+                    under.add(String(f.id)); restoredIds.push(f.id); grew = true
+                  }
+                }
+              }
+            }
+            this.$emit('file-restored', { ids: restoredIds })
             // Remove from local bin UI
             const idx = this.recycleBin.findIndex(f => f.id === item.id)
             if (idx > -1) {
               this.recycleBin.splice(idx, 1)
             }
             uni.showToast({ title: this.$t('fileTree.restored'), icon: 'success' })
-            // If we are viewing files, we might want to refresh, but usually restore is done in recycle view.
+            // 文件夹的还原在后端向下级联：子孙也出了回收站，但本地清单只摘了这一行。
+            // 回收站里的 id 会被资源管理器当成「已删除」藏起来，所以要重拉回收站清单，
+            // 否则子文件既还挂在回收站里，又在资源管理器的文件夹里看不见（巡检 1204-2150）
             if (this.viewMode !== 'recycle') {
                 this.loadFiles()
+            } else if (item.isFolder) {
+                await this.loadFiles()
             }
         } catch (e) {
             console.error('还原失败:', e)
@@ -2785,6 +2870,17 @@ export default {
       }
     },
     handleContextMenu(item, event) {
+      if (this.viewMode === 'recycle') {
+        if (!event || !item) return
+        event.preventDefault()
+        event.stopPropagation()
+        this.closeContextMenu()
+        // 同正常菜单：右键落在多选里的一项上，作用于整组（#988 回收站多选）
+        const current = this.currentSelectedIds()
+        const inSelection = current.length > 1 && current.some(id => String(id) === String(item.id))
+        this.recycleMenu = { visible: true, x: event.clientX || event.pageX || 0, y: event.clientY || event.pageY || 0, item, selectionIds: inSelection ? current.slice() : [item.id] }
+        return
+      }
       // 右键：展开文件夹（保持原有功能）
       if (item && item.isFolder && this.showTree && !this.expandedFolders.has(item.id)) {
         this.toggleFolder(item.id)
@@ -2904,6 +3000,42 @@ export default {
       this.contextMenu.visible = false
       this.contextMenu.targetItem = null
       this.closeCtxSub()
+    },
+    closeRecycleMenu() {
+      this.recycleMenu = { visible: false, x: 0, y: 0, item: null, selectionIds: [] }
+    },
+    async onRecycleMenu(action) {
+      const { item, selectionIds } = this.recycleMenu
+      this.closeRecycleMenu()
+      if (!item) return
+      if (selectionIds.length <= 1) {
+        if (action === 'restore') await this.restoreFile(item)
+        else await this.permDeleteFile(item)
+        return
+      }
+      if (action === 'delete') {
+        this.deleteBatchIds = selectionIds.slice()
+        this.deleteMode = 'hard'
+        this.deleteIsBatch = true
+        await this.showDeleteConfirmDialog()
+        return
+      }
+      // 文件夹的还原向下级联：只还原最上层的选中项，子孙跟着出来
+      for (const id of collapseToTopmostSelected(selectionIds, this.recycleBin).roots) {
+        const target = this.recycleBin.find(f => String(f.id) === String(id))
+        if (target) await this.restoreFile(target)
+      }
+      this.clearChecked()
+    },
+    // Esc 关右键菜单（巡检 1202-2235）。确认框开着时让它先处理
+    onContextMenuKeydown(e) {
+      if (!e || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (!this.contextMenu.visible && !this.recycleMenu.visible) return
+      if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
+      e.preventDefault()
+      e.stopPropagation()
+      this.closeContextMenu()
+      this.closeRecycleMenu()
     },
 
     /** 当前多选：批量选择态读勾选（checkedMap），否则读 ⌘ 加选（multiSelectedIds） */
@@ -4199,6 +4331,16 @@ export default {
     },
 
     // 这份文件的未完成事项数（右键「查看事项 (N)」）
+    // 移入回收站前提醒：有未完成事项挂着这些文件（文件夹连子孙算）时，事项里的文件链接会失效，
+    // 直到从回收站还原（巡检 1205-0630）。按事项去重计数
+    linkedTasksNote(ids) {
+      const entry = taskStore.byProject[String(this.projectId)]
+      const list = (entry && entry.list) || []
+      if (!list.length || !ids || !ids.length) return ''
+      const files = new Set(collectSubtreeIds(ids, this.allFiles).map(String))
+      const count = list.filter(t => t && !isDone(t) && taskFileIds(t).some(id => files.has(String(id)))).length
+      return count ? this.$t('fileTree.linkedTasksNote', { count }) : ''
+    },
     openTaskCount(fileId) {
       const hit = this.fileDueIndex[fileId]
       return hit ? hit.count : 0
@@ -4281,6 +4423,16 @@ export default {
     // 否则两个监听都在 window 捕获段，一次 Esc 会把确认框和底下的弹窗一起关掉。
     onTagDialogKeydown(e) {
       if (!e || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      // 复制到…/移动到… 选目标文件夹的弹窗同为 awd-dialog-mask，原先只认鼠标（RC1 Explorer 巡检）
+      if (this.showFolderSelector) {
+        // 弹窗内正在给新文件夹起名时，Esc 先归输入框（取消命名），不连弹窗一起关
+        if (this.renamingId != null) return
+        if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
+        e.preventDefault()
+        e.stopPropagation()
+        this.showFolderSelector = false
+        return
+      }
       if (!this.showTagManager && !this.showTagEditDialog) return
       if (typeof document !== 'undefined' && document.querySelector('.awd-dlg-mask')) return
       e.preventDefault()
@@ -4313,6 +4465,11 @@ export default {
        } catch (e) {
          uni.showToast({ title: 'Failed to add tag', icon: 'none' })
        }
+    },
+    // patrol 20261202-0150: Done applies a typed-but-unconfirmed tag instead of discarding it
+    finishTagEdit() {
+      this.$refs.tagSelector?.commitPending?.()
+      this.showTagEditDialog = false
     },
     async handleCreateNewTag(payload) {
        // payload can be string (legacy) or { name, color, type } object
@@ -5635,6 +5792,11 @@ export default {
   display: flex;
   align-items: center;
   width: 100%;
+}
+/* patrol 20261202-0150: Manage Tags title and file name ran together on one line */
+.header-row.is-stacked {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .new-folder-btn {

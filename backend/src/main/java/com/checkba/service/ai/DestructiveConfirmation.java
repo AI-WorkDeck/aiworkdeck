@@ -39,7 +39,17 @@ final class DestructiveConfirmation {
     private DestructiveConfirmation() {}
 
     static AskUserQuestion question(String displayName, String argsJson, String id) {
-        String summary = summarizeArgs(argsJson);
+        return question(displayName, argsJson, id, null, null);
+    }
+
+    /**
+     * toolName = move_to_trash 且给了 fileName 解析器时，摘要按人话写文件名与数量（dev-board#2109：
+     * 原来是「targetsJson=1 项（143）」）。解析不到的 id 显示为「#id」。
+     */
+    static AskUserQuestion question(String displayName, String argsJson, String id, String toolName,
+                                    java.util.function.LongFunction<String> fileName) {
+        String summary = "move_to_trash".equals(toolName) && fileName != null
+                ? trashSummary(argsJson, fileName) : summarizeArgs(argsJson);
         String q = LangText.of(
                 "确认执行「" + displayName + "」" + (summary.isEmpty() ? "" : "：" + summary) + "？",
                 "Confirm running \"" + displayName + "\"" + (summary.isEmpty() ? "" : ": " + summary) + "?");
@@ -104,6 +114,37 @@ final class DestructiveConfirmation {
         }
         String more = arr.size() > MAX_ITEMS_SHOWN ? LangText.of(" 等", " etc.") : "";
         return key + "=" + LangText.of(arr.size() + " 项（" + items + more + "）", arr.size() + " item(s) (" + items + more + ")");
+    }
+
+    /** move_to_trash 的 targetsJson：「合同.docx、证据清单.xlsx 等 3 项」；解析失败退回通用摘要。 */
+    static String trashSummary(String argsJson, java.util.function.LongFunction<String> fileName) {
+        JSONArray targets;
+        try {
+            Object raw = JSONUtil.parseObj(argsJson).get("targetsJson");
+            targets = raw instanceof JSONArray a ? a : JSONUtil.parseArray(String.valueOf(raw).strip());
+        } catch (Exception e) {
+            return summarizeArgs(argsJson);
+        }
+        if (targets.isEmpty()) return summarizeArgs(argsJson);
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < Math.min(targets.size(), MAX_ITEMS_SHOWN); i++) {
+            if (i > 0) names.append(LangText.of("、", ", "));
+            names.append(cut(oneLine(targetName(targets.get(i), fileName)), MAX_VALUE_CHARS));
+        }
+        int n = targets.size();
+        if (n <= MAX_ITEMS_SHOWN) return names.toString();
+        return LangText.of(names + " 等 " + n + " 项", names + " and " + (n - MAX_ITEMS_SHOWN) + " more (" + n + " items)");
+    }
+
+    private static String targetName(Object target, java.util.function.LongFunction<String> fileName) {
+        String t = String.valueOf(target).strip();
+        if (t.matches("\\d{1,18}")) {
+            String name = fileName.apply(Long.parseLong(t));
+            return name == null || name.isBlank() ? "#" + t : name;
+        }
+        String path = t.replace('\\', '/').replaceAll("/+$", "");
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 
     private static String oneLine(String s) {

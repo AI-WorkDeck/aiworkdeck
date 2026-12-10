@@ -96,3 +96,11 @@ test('外壳保持浅色：颜色一律走 --awd-* 令牌，不写死色值', ()
   const hardcoded = [...style.matchAll(/:\s*(#[0-9a-fA-F]{3,8})\b/g)].map((m) => m[1])
   assert.deepEqual(hardcoded, [], '写死了色值：' + hardcoded.join(', '))
 })
+
+test('运行时下载中显示当前源与速率（dev-board#2082）', () => {
+  const item = { ...kokoro, phase: 'runtime', stage: 'downloading', percent: 30, source: 'cdn.example.com', bytesPerSecond: 3 * 1048576 }
+  assert.match(card(item).sourceLine, /cdn\.example\.com · 3\.0 MB\/s/)
+  assert.match(card({ ...item, bytesPerSecond: 120 * 1024 }).sourceLine, /120 KB\/s/)
+  assert.equal(card({ ...item, stage: 'extracting' }).sourceLine, '')
+  assert.equal(card({ ...item, source: '' }).sourceLine, '')
+})

@@ -677,7 +677,7 @@ function save() {
   margin: 0 0 8px;
   font-size: 12px;
   color: var(--awd-text-secondary);
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere; /* "Connected to <url>": words stay whole, the URL still wraps */
 }
 
 .tabs {

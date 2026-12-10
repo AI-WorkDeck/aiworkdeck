@@ -11,10 +11,12 @@ preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') {
     const source = bytes.toString()
-    for (const anchor of ['function installModifyListener(model) {', "if (model.isModified()) post('modified');", 'const EXEC = {']) assert.ok(source.includes(anchor), anchor)
+    for (const anchor of ['function installModifyListener(model) {', "if (modifiedNow) post('modified');", 'const EXEC = {']) assert.ok(source.includes(anchor), anchor)
     return Buffer.from(source
       .replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {')
-      .replace("if (model.isModified()) post('modified');", "if (model.isModified()) { MOD_POSTS++; post('modified'); }")
+      .replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_POSTS++; post('modified'); }")
+      // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
+      .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }")
       .replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   }
   if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_open_dirty"'))

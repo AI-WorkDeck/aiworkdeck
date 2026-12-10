@@ -1788,7 +1788,7 @@ ipcMain.handle('checkba:update-status', async () => {
 })
 ipcMain.handle('checkba:update-check', async () => {
   if (!updateService) return { phase: 'error', error: require('./app-language').t({ zh: 'update service 未就绪', en: 'update service not ready' }) }
-  return updateService.check()
+  return updateService.check({ interactive: true }) // the indicator's Retry: a failed check must be shown
 })
 ipcMain.handle('checkba:update-restart', async () => {
   // 补丁已在下载完成时原子激活（overlay.activate），重启后三个 seam 自然读到新版本
@@ -1825,7 +1825,7 @@ ipcMain.handle('checkba:zetaoffice-editor', async (event, options) => {
   return {
     // LO 画布 UI 语言跟随应用语言；只影响新建的编辑器实例（保活池里已 boot 的
     // 实例保持原语言，重启应用后全量生效）。
-    url: editorUrl(origin, { uilang: (typeof require('./app-language').getLowaUiLang === 'function' ? require('./app-language').getLowaUiLang() : require('./app-language').getAppLanguage()) }),
+    url: editorUrl(origin, { uilang: (typeof require('./app-language').getLowaUiLang === 'function' ? require('./app-language').getLowaUiLang() : require('./app-language').getAppLanguage()), applang: require('./app-language').getAppLanguage() }),
     preload: require('url').pathToFileURL(path.join(__dirname, '../preload/zetaoffice-webview-preload.js')).href,
     partition: ZETAOFFICE_PARTITION,
   }

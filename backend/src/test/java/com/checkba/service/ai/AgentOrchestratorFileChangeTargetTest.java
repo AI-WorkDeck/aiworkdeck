@@ -225,6 +225,146 @@ class AgentOrchestratorFileChangeTargetTest {
     public void fakePdfHighlight() {
     }
 
+    /** Same @ToolMeta as FileTools.write_file: the annotation describes create mode only. */
+    @ToolMeta(displayName = "写入文件", category = "file", fileEffect = "ADDED", fileArg = "fileName", refreshFiles = true)
+    public void fakeWriteFile() {
+    }
+
+    @Test
+    @DisplayName("巡检 1202-2230：write_file 整篇覆盖已有 .md 是 MODIFIED，报那份文件的真名与 id，不是「当前文档 · 已新建」")
+    void textOverwriteIsReportedAsModifiedOnTheRealFile() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(31L);
+        f.setName("Untitled Markdown.md");
+        when(projectFileService.getFile(31L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 Untitled Markdown.md（120 字符）。改动已进入版本记录。", tool("fakeWriteFile", "write_file"), true));
+
+        run("conv-2230-a", "31", null,
+                call("write_file", "{\"content\":\"| 诉讼费 | 1200 |\",\"projectId\":1,\"mode\":\"overwrite\",\"fileId\":31}"),
+                AiMessage.from("<final>已更新表格。</final>"));
+
+        List<String> changes = eventDataAll("file_change");
+        assertEquals(1, changes.size(), "应恰好一条 file_change：" + sseEvents);
+        com.fasterxml.jackson.databind.JsonNode d = json(changes.get(0));
+        assertEquals("MODIFIED", d.path("changeType").asText(), changes.get(0));
+        assertEquals("Untitled Markdown.md", d.path("fileName").asText(), changes.get(0));
+        assertEquals(31L, d.path("fileId").asLong(), changes.get(0));
+    }
+
+    @Test
+    @DisplayName("write_file 新建模式仍是 ADDED")
+    void textCreateStaysAdded() throws Exception {
+        assertTrue(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\"overwrite\",\"fileId\":31}"));
+        assertTrue(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\" OVERWRITE \"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "{\"fileName\":\"notes.md\",\"content\":\"x\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "{\"mode\":\"create\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_docx", "{\"mode\":\"overwrite\"}"));
+        assertFalse(AgentOrchestrator.isTextOverwrite("write_file", "not json"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：AI 改写不在编辑器里的 .md 前先建快照，写成功后记下 AI 写入的内容")
+    void textOverwriteOfANonActiveFileIsCheckpointed() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(31L);
+        f.setName("notes.md");
+        when(projectFileService.getFile(31L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 notes.md（12 字符）。改动已进入版本记录。", tool("fakeWriteFile", "write_file"), true));
+
+        run("conv-2087-a", null, null,
+                call("write_file", "{\"content\":\"新内容\",\"mode\":\"overwrite\",\"fileId\":31}"),
+                AiMessage.from("<final>已改写。</final>"));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(checkpointService, toolRegistry);
+        order.verify(checkpointService).ensureCheckpoint("conv-2087-a", 31L);
+        order.verify(toolRegistry).execute(any(), any(), any());
+        order.verify(checkpointService).noteAiWrite("conv-2087-a", 31L);
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：text_find_replace 一处没命中，不记 AI 写入（文件没被 AI 改过）")
+    void textFindReplaceWithoutHitsDoesNotRecordAnAiWrite() throws Exception {
+        com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();
+        f.setId(32L);
+        f.setName("todo.txt");
+        when(projectFileService.getFile(32L)).thenReturn(f);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "未找到 \"甲\"（文件共 3 字符）。",
+                tool("fakeWriteFile", "text_find_replace"), true));
+
+        run("conv-2087-b", null, null,
+                call("text_find_replace", "{\"fileId\":32,\"find\":\"甲\",\"replace\":\"乙\",\"replaceAll\":true}"),
+                AiMessage.from("<final>没有找到。</final>"));
+
+        verify(checkpointService).ensureCheckpoint("conv-2087-b", 32L);
+        verify(checkpointService, org.mockito.Mockito.never()).noteAiWrite(any(), any());
+    }
+
+    @Test
+    void textEditTargetOnlyForTextWrites() {
+        assertEquals(31L, AgentOrchestrator.textEditTarget("write_file", "{\"mode\":\"overwrite\",\"fileId\":31}"));
+        assertEquals(32L, AgentOrchestrator.textEditTarget("text_find_replace", "{\"fileId\":\"32\"}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("write_file", "{\"fileName\":\"a.md\",\"content\":\"x\"}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("doc_find_replace", "{\"fileId\":5}"));
+        assertEquals(null, AgentOrchestrator.textEditTarget("text_find_replace", "not json"));
+    }
+
+    @ToolMeta(displayName = "出图", category = "document", fileEffect = "ADDED")
+    public void fakeTimelineRender() {
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：出图失败后回答说「图已完整保存」，回答末尾如实补「这次没有生成新图」")
+    void failedRenderGetsAnHonestNoticeWhateverTheAnswerSays() throws Exception {
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "错误：出图失败：产物未能写入项目。", tool("fakeTimelineRender", "litigation_timeline_render"), true));
+
+        run("conv-2130-a", null, null,
+                call("litigation_timeline_render", "{\"projectId\":7,\"diagramName\":\"买卖合同纠纷事实经过时间轴\"}"),
+                AiMessage.from("<final>该图已完整存在，交付已完成并保存，无需重新生成。</final>"));
+
+        String streamed = String.join("", eventDataAll("text_delta"));
+        assertTrue(streamed.contains("这次没有生成新图") || streamed.contains("no new diagram was produced"), streamed);
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(messageService, org.mockito.Mockito.atLeastOnce())
+                .upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getAllValues().stream().anyMatch(c -> c.contains("这次没有生成新图")
+                || c.contains("no new diagram was produced")), saved.getAllValues().toString());
+    }
+
+    @Test
+    @DisplayName("dev-board#2130：只认登记的产物——成功出图、同一份 items 的短路都算交付；失败后再成功不补说明")
+    void diagramNoticeFollowsTheRenderResultOnly() {
+        com.checkba.model.entity.ProjectFile svg = new com.checkba.model.entity.ProjectFile();
+        svg.setId(901L);
+        svg.setName("时间轴.svg");
+        svg.setProjectId(7L);
+        String delivered = com.checkba.service.ai.tools.GeneratedFileLocation.createdResults(List.of(svg), "[本图已交付]");
+
+        AgentOrchestrator.RunGuard none = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(none), "no render this turn: nothing to say");
+
+        AgentOrchestrator.RunGuard failed = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(failed, "litigation_render", "出图被拦下：标题过长");
+        assertNotNull(AgentOrchestrator.diagramNotDeliveredNotice(failed));
+
+        AgentOrchestrator.RunGuard retried = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(retried, "litigation_timeline_render", "错误：出图失败：产物未能写入项目。");
+        AgentOrchestrator.noteDiagramRender(retried, "litigation_timeline_render", delivered);
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(retried));
+
+        AgentOrchestrator.RunGuard repeat = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(repeat, "litigation_timeline_render",
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "[本图已交付]");
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(repeat));
+
+        AgentOrchestrator.RunGuard other = new AgentOrchestrator.RunGuard("c", "r", 1L);
+        AgentOrchestrator.noteDiagramRender(other, "write_file", "Error: x");
+        assertEquals(null, AgentOrchestrator.diagramNotDeliveredNotice(other));
+    }
+
     private ToolRegistry.RegisteredTool tool(String methodName, String toolName) throws Exception {
         java.lang.reflect.Method m = getClass().getDeclaredMethod(methodName);
         return new ToolRegistry.RegisteredTool(this, m,

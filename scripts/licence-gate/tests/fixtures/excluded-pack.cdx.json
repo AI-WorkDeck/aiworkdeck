@@ -1,0 +1,9 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "components": [
+    { "type": "library", "name": "pack-engine", "version": "1.0.0", "licenses": [{ "license": { "id": "AGPL-3.0-only" } }], "properties": [{ "name": "awd:pack", "value": "viz" }] },
+    { "type": "library", "name": "plugin-engine", "version": "2.0.0", "licenses": [{ "license": { "id": "AGPL-3.0-only" } }], "properties": [{ "name": "awd:plugin", "value": "extra" }] },
+    { "type": "library", "name": "left-pad", "version": "1.3.0", "licenses": [{ "license": { "id": "MIT" } }] }
+  ]
+}

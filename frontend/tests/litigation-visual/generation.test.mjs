@@ -8,7 +8,7 @@ import { buildAgentStreamFactory } from '../_lib/agent-stream-factory.mjs'
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)) }
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 
-function fixture(t, saved = null) {
+function fixture(t, saved = null, extra = {}) {
   const posts = [], opened = [], connections = []
   let failPost = false, authorized = true, current = true, count = 0, clock = 1000, metadata = null
   let diagrams = [], kickoffWait = null, resultWait = null
@@ -47,7 +47,7 @@ function fixture(t, saved = null) {
   const generation = createLitigationGeneration({ stream, api, isCurrent: () => current,
     storage: { load: () => saved, save: value => { saved = value } },
     text: key => key, uuid: () => `request-${++count}`, now: () => clock,
-    openFile: async id => { opened.push(id) }, changed() {},
+    openFile: async id => { opened.push(id) }, changed() {}, ...extra,
   })
   t.after(() => generation.dispose())
   const start = async () => {
@@ -119,6 +119,72 @@ test('a question that copies the model guidance shows the timeline step list ins
   assert.match(waiting.question.text, /报编号即可/)
 })
 
+test('in a non-Chinese UI a question that leaks guidance keeps the translated question from the model, minus the leak (QA N8)', async t => {
+  const f = fixture(t, null, { chineseUi: () => false })
+  await f.start()
+  const offer = '可以整份还原，也可以只取其中几个部分：\n  1. 签约与交货\n  2. 付款\n──给你（AI）──上面若含要问用户的清单，用 <question>+<option> 原样转述后停下等回复。'
+  f.event('text_delta', `<process><tool_code>litigation_timeline_step(stage="offer")</tool_code><tool_output status="SUCCESS">${offer}</tool_output></process><question>Use the whole material or only some parts?\n1. Signing and delivery\n2. Payment\nReply with numbers (answer goes to stage=budget).</question>`)
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  assert.match(waiting.question.text, /Use the whole material/)
+  assert.match(waiting.question.text, /1\. Signing and delivery/)
+  assert.doesNotMatch(waiting.question.text, /stage=|可以整份还原|给你（AI）/)
+})
+
+test('in a non-Chinese UI the pipeline numbering hint is dropped from a translated question (B5-2132)', async t => {
+  const f = fixture(t, null, { chineseUi: () => false })
+  await f.start()
+  f.event('text_delta', '<question>Which materials should the timeline be built from? (报编号即可，可多选，或报「全部」)\n- [1] 01-complaint.doc</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  assert.equal(waiting.question.text, 'Which materials should the timeline be built from?\n- [1] 01-complaint.doc')
+})
+
+test('a third-person lead-in before the delivery note is not shown as the reply (dev-board#2152)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', "The figure is already saved in the project. The render completed successfully and the user has confirmed delivery as a summary. I'll deliver now.\n\nThe figure is complete and saved to the project.\n\n**Structure**: 12 events.")
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  assert.equal(done.messages.at(-1).reply, 'The figure is complete and saved to the project.\n\n**Structure**: 12 events.')
+})
+
+test('a "confirmed and delivered, here is the final summary" lead-in is not shown as the reply (dev-board#2152, real DeepSeek)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', 'The figure is confirmed and delivered. Here is the final summary:\n\n**Figure:** Steel supply dispute chronology.')
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.messages.at(-1).reply, '**Figure:** Steel supply dispute chronology.')
+})
+
+test('narration between tool calls stays apart and the reply is the delivery note after the last tool (B5-2132)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', 'Now I will build the items and render the figure')
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=1)</tool_code><tool_output status="FAILURE">too long</tool_output></process>')
+  f.event('text_delta', 'Two items were too long; shortening them')
+  f.event('text_delta', '<process><tool_code>litigation_timeline_render(x=2)</tool_code><tool_output status="SUCCESS">ok</tool_output></process>')
+  f.event('text_delta', 'The figure is ready in the project.')
+  f.event('client_action', { action: 'doc_open_file', fileId: 71 })
+  f.set({ diagrams: [{ folderId: 70, name: '合成关系', drawioFileId: 71, svgFileId: 72 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  const reply = done.messages.at(-1)
+  assert.equal(reply.content, 'Now I will build the items and render the figure\n\nTwo items were too long; shortening them\n\nThe figure is ready in the project.')
+  assert.equal(reply.reply, 'The figure is ready in the project.')
+})
+
 test('an empty answer accepts the defaults the question states instead of being rejected (dev-board#1974)', async t => {
   const f = fixture(t)
   await f.start()
@@ -170,6 +236,37 @@ test('finished without output stays visibly failed, including an unrelated galle
   assert.deepEqual((await f.generation.observe()).message, 'noDiagram')
   assert.equal((await f.generation.observe()).phase, 'failed')
   assert.equal(f.opened.length, 0)
+})
+
+// QA N8 (dev-board#2053): the user chose not to draw. No diagram is the outcome they asked for, so the
+// panel shows the neutral stopped state, not the red "Diagram not completed" card.
+for (const [label, choice] of [['zh', '不出图'], ['en', "Don't make the diagram"]]) {
+  test(`a stop choice (${label}) that ends without a diagram shows stopped, not failed`, async t => {
+    const f = fixture(t)
+    await f.start()
+    f.event('text_delta', `<question>出图前请确认<option>按默认出图</option><option>${choice}</option></question>`)
+    f.event('bubble_end', { status: 'awaiting_input' })
+    const waiting = await f.generation.observe()
+    await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { selected: [choice] } })
+    await flush()
+    f.event('text_delta', '好的，这次不出图。')
+    f.event('bubble_end', { status: 'finished' })
+    const done = await f.generation.observe()
+    assert.equal(done.phase, 'cancelled')
+    assert.notEqual(done.message, 'noDiagram')
+  })
+}
+
+test('a normal choice that still ends without a diagram stays failed', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<question>出图前请确认<option>按默认出图</option><option>不出图</option></question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { selected: ['按默认出图'] } })
+  await flush()
+  f.event('bubble_end', { status: 'finished' })
+  assert.equal((await f.generation.observe()).phase, 'failed')
 })
 
 test('lost POST receipt retries the same frozen prompt and request ID rather than a new task', async t => {
@@ -450,7 +547,7 @@ test('completed task restores its own transcript without reopening or sending ag
     { role: 'ASSISTANT', id: 10, content: '<final>Diagram saved.</final>' }] })
   const view = await restored.generation.observe()
   assert.equal(view.phase, 'completed')
-  assert.deepEqual(view.messages, [{ role: 'USER', content: 'Create a diagram' }, { role: 'ASSISTANT', content: 'Diagram saved.' }])
+  assert.deepEqual(view.messages, [{ role: 'USER', content: 'Create a diagram' }, { role: 'ASSISTANT', content: 'Diagram saved.', reply: 'Diagram saved.' }])
   assert.deepEqual(restored.opened, [])
   assert.equal(restored.posts.length, 0)
 })
@@ -517,4 +614,83 @@ test('awaiting input whose reply is only internal tool chatter still fails visib
   const view = await f.generation.observe()
   assert.equal(view.phase, 'failed')
   assert.equal(view.message, 'missingQuestion')
+})
+
+test('a stale awaiting-input signal after the answer keeps the run going, then the diagram completes (patrol 1203-1630, 1205-1350)', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('text_delta', '<question>出图前请确认三件事。不回 = 1,3</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '都按默认' } })
+  await flush()
+  const answerId = f.posts[1].clientRequestId
+  // The server has the answer and is working on it; the stream replays the previous round's stop.
+  f.set({ inbox: { status: 'RUNNING', items: [{ clientRequestId: answerId, state: 'applied' }] },
+    history: [{ role: 'USER', clientRequestId: 'first-request', content: 'synthetic input' },
+      { role: 'ASSISTANT', content: '<question>出图前请确认三件事。不回 = 1,3</question>' },
+      { role: 'USER', clientRequestId: answerId, content: '都按默认' }] })
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const busy = await f.generation.observe()
+  assert.equal(busy.phase, 'running', 'the answered question is not "missing"; the round is still running')
+  // The re-attached connection gets what the server sends for a running round.
+  f.event('state_recovery', { content: '', events: [] })
+  f.event('run_state', { status: 'RUNNING' })
+  f.event('client_action', { action: 'doc_open_file', fileId: 81 })
+  f.set({ diagrams: [{ folderId: 80, name: '履约流程图', drawioFileId: 81, svgFileId: 82 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed')
+  assert.equal(done.resultFileId, 81)
+})
+
+// QA 0.94.1 N19 (#2133 retest, real backend log): round 9 wrote the diagram (doc_open_file 154) and then
+// ended with a <question>; the user answered; round 10 only replied and FINISHED. The answer cleared this
+// round's output IDs, so the check found nothing and the panel failed "Diagram not completed".
+test('a diagram delivered before a closing question still completes after the answer round adds nothing', async t => {
+  let changes = 0
+  const f = fixture(t, null, { changed() { changes++ } })
+  await f.start()
+  f.event('client_action', { action: 'refresh_files' })
+  f.event('client_action', { action: 'doc_open_file', fileId: 154 })
+  f.event('text_delta', '<question>时间轴已交付。还需要调整吗？不回 = 不调整</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  assert.equal(waiting.phase, 'waiting')
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '' } })
+  await flush()
+  f.event('text_delta', '<final>好的，不做调整。</final>')
+  f.set({ diagrams: [{ folderId: 153, name: '买卖合同纠纷事实经过时间轴', drawioFileId: 154, svgFileId: 155 }] })
+  f.event('bubble_end', { status: 'finished' })
+  const done = await f.generation.observe()
+  assert.equal(done.phase, 'completed', done.message)
+  assert.equal(done.resultFileId, 154)
+  assert.deepEqual(f.opened, [154])
+  assert.ok(changes > 0, 'the gallery refreshes without reloading the panel')
+})
+
+// QA 0.94.1: after a restart the same run came back "Generation paused" instead of completed.
+test('restart after the answer round restores the earlier-delivered diagram as completed, not paused', async t => {
+  const f = fixture(t)
+  await f.start()
+  f.event('client_action', { action: 'doc_open_file', fileId: 162 })
+  f.event('text_delta', '<question>时间轴已交付。还需要调整吗？</question>')
+  f.event('bubble_end', { status: 'awaiting_input' })
+  const waiting = await f.generation.observe()
+  await f.generation.request('answer', { taskId: waiting.taskId, questionKey: waiting.question.key, answer: { other: '不用' } })
+  await flush()
+  const answerId = f.posts[1].clientRequestId
+  // The app closes before the reply-only round is observed; on restart the server is idle.
+  const restored = fixture(t, f.saved())
+  restored.set({ inbox: { status: null, items: [{ clientRequestId: answerId, state: 'applied' }] },
+    history: [{ role: 'USER', clientRequestId: 'first-request', content: 'synthetic input' },
+      { role: 'ASSISTANT', id: 20, content: '<question>时间轴已交付。还需要调整吗？</question>' },
+      { role: 'USER', clientRequestId: answerId, content: '不用' },
+      { role: 'ASSISTANT', id: 21, content: '<final>好的。</final>' }],
+    diagrams: [{ folderId: 161, name: '工业原材料采购合同纠纷事实经过时间轴', drawioFileId: 162 }] })
+  const view = await restored.generation.observe()
+  assert.equal(view.phase, 'completed', view.message)
+  assert.equal(view.resultFileId, 162)
+  assert.equal(restored.posts.length, 0, 'nothing is sent again')
 })

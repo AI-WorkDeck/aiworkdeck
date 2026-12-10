@@ -142,3 +142,30 @@ test('cancelled recovery drops late PDF bytes before opening Save As', async () 
   assert.deepEqual(toasts, [])
   assert.equal(vm._pdfExporting, false)
 })
+
+// dev-board#1967 built-in half: the file tree's "Export PDF with built-in engine" asks the
+// engine for the final version and says how many pending tracked changes are not shown.
+// Reverting either (finalView not forwarded, note dropped) turns these red.
+test('finalView is forwarded to export_pdf only when asked; the toolbar export keeps the current view', async () => {
+  const params = []
+  const a = setup({ result: PDF })
+  a.vm.executor = { executeCommand: async (action, p) => { params.push([action, p]); return PDF } }
+  await a.vm.exportPdf({ finalView: true })
+  await a.vm.exportPdf()
+  assert.deepEqual(params, [['export_pdf', { finalView: true }], ['export_pdf', {}]])
+})
+
+test('success toast names the hidden pending changes (browser and desktop)', async () => {
+  const a = setup({ result: { ...PDF, revisionsHidden: 3 } })
+  await a.vm.exportPdf({ finalView: true })
+  assert.match(a.toasts[0], /^editor\.pdfExported.* fileTree\.pdfFinalViewNote\{"n":3\}$/)
+  const fs = desktopFs()
+  const b = setup({ result: { ...PDF, revisionsHidden: 2 }, fs })
+  await b.vm.exportPdf({ finalView: true })
+  fs.emit({ filename: '甲版合同.pdf', state: 'completed', savePath: '/x/甲版合同.pdf' })
+  await tick()
+  assert.match(b.toasts[0], /fileTree\.pdfFinalViewNote\{"n":2\}$/)
+  const c = setup({ result: PDF })
+  await c.vm.exportPdf({ finalView: true })
+  assert.doesNotMatch(c.toasts[0], /pdfFinalViewNote/)
+})

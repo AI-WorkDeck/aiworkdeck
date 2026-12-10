@@ -20,6 +20,7 @@ import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.model.embedding.EmbeddingModel;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
@@ -87,6 +88,13 @@ import static org.mockito.Mockito.*;
 @Import(MobileTransferLoopbackIntegrationTest.NoScheduledJobs.class)
 class MobileTransferLoopbackIntegrationTest {
     private static final Path ROOT = temporaryRoot();
+    /** 本类手建的桌面端服务：收尾关停后台循环（dev-board#2107）。 */
+    private final java.util.List<MobileRelayClientService> desktops = new java.util.ArrayList<>();
+
+    @AfterEach
+    void stopDesktops() {
+        desktops.forEach(MobileRelayClientService::shutdown);
+    }
 
     @DynamicPropertySource
     static void isolatedStorage(DynamicPropertyRegistry properties) {
@@ -176,6 +184,7 @@ class MobileTransferLoopbackIntegrationTest {
         LocalIdentityService identity=mock(LocalIdentityService.class);when(identity.localUserId()).thenReturn(userId);
         MobileRelayClientService desktop=new MobileRelayClientService(true,true,baseURL(),baseURL(),stateDirectory.toString(),
                 account,identity,desktopProjects,desktopFiles,desktopStorage,mock(ProjectAiMessageService.class),mock(DesktopRefHandler.class));
+        desktops.add(desktop);
         ProjectCatalogService desktopCatalog=mock(ProjectCatalogService.class);
         when(desktopCatalog.ensureProjectUid(project)).thenReturn(project.getUid());
         when(desktopCatalog.ensureFileUid(any())).thenAnswer(inv -> ((ProjectFile)inv.getArgument(0)).getUid());
@@ -204,6 +213,23 @@ class MobileTransferLoopbackIntegrationTest {
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
         assertFalse(Files.exists(Path.of(saved.get(0).getStoragePath())));assertArrayEquals(expected,Files.readAllBytes(localFile));
+
+        // dev-board#2189: the desktop deletes its last project. The empty list is never pushed, so the targeted
+        // DELETE must take it out of the account catalogue over the real controller.
+        java.util.function.Supplier<Boolean> listed=() -> { try {
+            for (JsonNode item : json("GET","/api/mobile/catalog",session,null))
+                if (project.getUid().equals(item.path("projectUid").asText())) return true;
+            return false; } catch (Exception e) { throw new IllegalStateException(e); } };
+        assertTrue(listed.get());
+        when(desktopProjects.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(java.util.List.of());
+        when(desktopProjects.existsById(project.getId())).thenReturn(false);
+        com.checkba.storage.ProjectStorageResolver markerRoot=mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(markerRoot.globalRoot()).thenReturn(stateDirectory);
+        MobileDirectoryPurgeMarkers markers=new MobileDirectoryPurgeMarkers(markerRoot);markers.mark(project.getId());
+        org.springframework.test.util.ReflectionTestUtils.setField(desktop,"directoryPurgeMarkers",markers);
+        desktop.pushDirectory();
+        assertFalse(listed.get(),"a project deleted on its only desktop must leave the account catalogue");
+        assertTrue(markers.pending().isEmpty());
     }
 
     @Test
@@ -258,6 +284,7 @@ class MobileTransferLoopbackIntegrationTest {
         MobileRelayClientService desktop = new MobileRelayClientService(true, true, baseURL(), baseURL(),
                 stateDirectory.toString(), account, identity, projects, files, storage,
                 mock(ProjectAiMessageService.class), mock(DesktopRefHandler.class));
+        desktops.add(desktop);
         long oldWindow = MobileRelayClientService.TRANSFER_HOT_WINDOW_MS;
         long oldInterval = MobileRelayClientService.TRANSFER_HOT_POLL_INTERVAL_MS;
         MobileRelayClientService.TRANSFER_HOT_WINDOW_MS = 0;
@@ -330,7 +357,7 @@ class MobileTransferLoopbackIntegrationTest {
             assertNotEquals(0, json("GET", "/api/mobile/transfer/" + rejectedId + "/content", session, null).path("code").asInt());
             holdForOptionalSwiftFixture(desktop, session, deviceId, project, document, expected);
         } finally {
-            desktop.stopDoorbell();
+            desktop.shutdown();
             MobileRelayClientService.TRANSFER_HOT_WINDOW_MS = oldWindow;
             MobileRelayClientService.TRANSFER_HOT_POLL_INTERVAL_MS = oldInterval;
         }

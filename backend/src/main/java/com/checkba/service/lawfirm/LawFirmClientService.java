@@ -180,8 +180,8 @@ public class LawFirmClientService {
                     boolean declinedProspect = "INTAKE".equals(p.getSource()) && Boolean.FALSE.equals(hasLiveIntake.get(p.getId()));
                     Long handler = p.getOwnerUserId() != null ? p.getOwnerUserId() : p.getPartnerUserId();
                     String handlerName = p.getOwnerUserId() != null || p.getOwnerName() != null
-                            ? firstNonBlank(p.getOwnerName(), p.getOwnerUserId() == null ? null : names.get(p.getOwnerUserId()))
-                            : firstNonBlank(p.getPartnerName(), p.getPartnerUserId() == null ? null : names.get(p.getPartnerUserId()));
+                            ? firstNonBlank(com.checkba.util.PersonNames.personName(p.getOwnerName()), p.getOwnerUserId() == null ? null : names.get(p.getOwnerUserId()))
+                            : firstNonBlank(com.checkba.util.PersonNames.personName(p.getPartnerName()), p.getPartnerUserId() == null ? null : names.get(p.getPartnerUserId()));
                     return new LawFirmPartyGraph.Node(p.getId(), p.getName(), p.getCreditCode(),
                             p.isClientParty() && !declinedProspect, p.getClientNo(), handler, handlerName);
                 })
@@ -674,9 +674,9 @@ public class LawFirmClientService {
         m.put("partyType", c.getPartyType());
         m.put("industry", c.getIndustry());
         m.put("ownerUserId", c.getOwnerUserId());
-        m.put("ownerName", firstNonBlank(c.getOwnerName(), c.getOwnerUserId() == null ? null : ledger.names.get(c.getOwnerUserId())));
+        m.put("ownerName", firstNonBlank(com.checkba.util.PersonNames.personName(c.getOwnerName()), c.getOwnerUserId() == null ? null : ledger.names.get(c.getOwnerUserId())));
         m.put("partnerUserId", c.getPartnerUserId());
-        m.put("partnerName", firstNonBlank(c.getPartnerName(), c.getPartnerUserId() == null ? null : ledger.names.get(c.getPartnerUserId())));
+        m.put("partnerName", firstNonBlank(com.checkba.util.PersonNames.personName(c.getPartnerName()), c.getPartnerUserId() == null ? null : ledger.names.get(c.getPartnerUserId())));
         m.put("source", c.getSource());
         m.put("matterCount", (long) matters.size());
         m.put("activeMatterCount", active);
@@ -755,8 +755,7 @@ public class LawFirmClientService {
         Ledger l = new Ledger();
         l.firmWide = access.canViewFirmWide(userId);
         l.users = userRepository.findAll();
-        l.names = new HashMap<>();
-        for (User u : l.users) l.names.put(u.getId(), firstNonBlank(u.getDisplayName(), u.getUsername()));
+        l.names = userNames();
         List<LawFirmMatterIntake> intakes = intakeRepository.findAllByOrderByCreatedAtDescIdDesc();
         List<LawFirmParty> clients = partyRepository.findAllByOrderByIdAsc().stream().filter(LawFirmParty::isClientParty).toList();
         Set<Long> mineClientIds = new LinkedHashSet<>();
@@ -1086,7 +1085,9 @@ public class LawFirmClientService {
 
     private Map<Long, String> userNames() {
         Map<Long, String> m = new HashMap<>();
-        for (User u : userRepository.findAll()) m.put(u.getId(), firstNonBlank(u.getDisplayName(), u.getUsername()));
+        // 打码手机号/邮箱不当人名（QA N15）
+        for (User u : userRepository.findAll()) m.put(u.getId(), firstNonBlank(com.checkba.util.PersonNames.personName(u.getDisplayName()),
+                com.checkba.service.LangText.of("律师 #" + u.getId(), "Lawyer #" + u.getId())));
         return m;
     }
 

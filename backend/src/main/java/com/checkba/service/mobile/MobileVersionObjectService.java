@@ -17,6 +17,7 @@ import java.util.*;
 /** Durable history objects; unrelated to latest-file mobile preview replacement/TTL. */
 @Service
 public class MobileVersionObjectService {
+    private static final org.slf4j.Logger log=org.slf4j.LoggerFactory.getLogger(MobileVersionObjectService.class);
     public static final long PART_BYTES=32L*1024*1024;
     private final UserRepository users;
     private final MobileProjectDirRepository directories;
@@ -200,6 +201,26 @@ public class MobileVersionObjectService {
     private static MobileVersionObject newRow(Long user,String device,String project,String sha,long size,int index) {
         var row=new MobileVersionObject();row.setUserId(user);row.setDeviceId(device);row.setProjectKey(project);
         row.setObjectSha(sha);row.setObjectSize(size);row.setPartIndex(index);row.setUpdatedAt(LocalDateTime.now());return row;
+    }
+    /**
+     * dev-board#2028: the desktop deleted this project's version history (turned history off, or deleted the
+     * project). Every cloud copy uploaded from that device for that project is queued for deletion; the
+     * scheduled cleaner removes the bytes and only then the receipts. Owner-only by construction (rows of the
+     * session's own account). Deliberately no consent or directory check: deleting must work after backup was
+     * switched off and after the project's directory mirror is gone. Returns the number of rows queued.
+     */
+    @Transactional
+    public int purgeProject(Long user,String device,String project) {
+        if (device==null || device.isBlank() || device.length()>64 || project==null || project.isBlank() || project.length()>64)
+            throw new IllegalArgumentException("Invalid version object scope");
+        lock(user);
+        int queued=0;
+        for(var row:objects.findByUserIdAndDeviceIdAndProjectKey(user,device,project)) {
+            if(!row.isPendingDeletion()) {row.setPendingDeletion(true);objects.save(row);}
+            queued++;
+        }
+        log.info("[audit] version history purge requested: user={} device={} project={} rows={}",user,device,project,queued);
+        return queued;
     }
     @Transactional
     public void revoke(Long user) { for(var row:objects.findByUserId(user)) {row.setPendingDeletion(true);objects.save(row);} }

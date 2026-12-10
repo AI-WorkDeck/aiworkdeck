@@ -601,7 +601,11 @@ public class ImService {
             Map<String,Object> result = new LinkedHashMap<>(); result.put("id", m.getId()); result.put("uid", m.getUid());
             result.put("clientMessageId", m.getClientMessageId()); result.put("senderId", m.getSenderId());
             boolean agent = "AGENT".equals(m.getActorType()); result.put("actorType", agent ? "AGENT" : "HUMAN");
-            result.put("senderName", agent ? m.getAgentName() : displayName(senders.get(m.getSenderId())));
+            String senderName = agent ? m.getAgentName() : displayName(senders.get(m.getSenderId()));
+            // dev-board#2142: a client never sees a lawyer's phone/email (a bridged account's display name is its masked phone).
+            if (client && !agent && !clientSenders.contains(m.getSenderId()) && com.checkba.service.ContactDetails.looksLike(senderName))
+                senderName = com.checkba.service.LangText.of("律师", "Lawyer");
+            result.put("senderName", senderName);
             if (agent) result.put("agentName", m.getAgentName());
             else Optional.ofNullable(avatars.get(m.getSenderId())).filter(url -> !url.isBlank()).ifPresent(url -> result.put("senderAvatarUrl", url));
             if (!agent && clientSenders.contains(m.getSenderId())) result.put("fromClient", true);

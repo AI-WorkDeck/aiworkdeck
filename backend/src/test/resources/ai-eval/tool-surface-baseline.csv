@@ -17,30 +17,31 @@
 # 2026-11-12 fix/plugin-tools-discovery：list_tools 描述注明 plugin（插件开发）/ plugin-tools（已装插件的工具）后重测（xlsx 三行此前已漂到 2% 边缘，一并对齐实测）
 # 2026-12-05 dev-board#1985：task_create / task_update 增加必填的 dateBasis + dateSource 与日期规则（typical 档各 +272 token）
 # 2026-12-06 dev-board#1998/#1992：save_memory 描述加「团队规矩 → scope=team/firm」（各行约 +100 token）；同时对齐 master 已漂移的 lowa-xlsx/typical（54 个）与 ask 三行（+19，与本改动无关）
-lowa-docx,neutral,33,7665
-lowa-docx,typical,42,10722
-lowa-docx,worst,35,8002
-lowa-xlsx,neutral,34,8480
-lowa-xlsx,typical,54,13716
-lowa-xlsx,worst,36,8817
-lowa-pptx,neutral,35,8746
-lowa-pptx,typical,40,10715
-lowa-pptx,worst,37,9083
-lowa-nofile,neutral,23,5390
-lowa-nofile,typical,27,7156
-lowa-nofile,worst,25,5727
-office-word,neutral,28,6355
-office-word,typical,32,8121
-office-word,worst,30,6692
-office-excel,neutral,26,6190
-office-excel,typical,30,7956
-office-excel,worst,28,6527
-office-ppt,neutral,25,5947
-office-ppt,typical,29,7713
-office-ppt,worst,27,6284
-none,neutral,19,4522
-none,typical,23,6288
-none,worst,21,4859
+# 2026-12-10 dev-board#2151：slide_set_shape_text / slide_add_text_box 描述加「- 」要点写法与回包 level/bullet 说明（lowa-pptx 三行约 +300 token）；其余非 ask 行各 +28（容差内，这些宿主不下发这两个工具），一并对齐实测
+lowa-docx,neutral,33,7693
+lowa-docx,typical,42,10782
+lowa-docx,worst,35,8030
+lowa-xlsx,neutral,34,8508
+lowa-xlsx,typical,54,13776
+lowa-xlsx,worst,36,8845
+lowa-pptx,neutral,35,9046
+lowa-pptx,typical,40,11047
+lowa-pptx,worst,37,9383
+lowa-nofile,neutral,23,5418
+lowa-nofile,typical,27,7216
+lowa-nofile,worst,25,5755
+office-word,neutral,28,6383
+office-word,typical,32,8181
+office-word,worst,30,6720
+office-excel,neutral,26,6218
+office-excel,typical,30,8016
+office-excel,worst,28,6555
+office-ppt,neutral,25,5975
+office-ppt,typical,29,7773
+office-ppt,worst,27,6312
+none,neutral,19,4550
+none,typical,23,6348
+none,worst,21,4887
 ask,neutral,8,1272
 ask,typical,8,1272
 ask,worst,8,1272

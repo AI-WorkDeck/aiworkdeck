@@ -27,4 +27,18 @@ function isServiceExcluded(service) {
   return isClean() && CLEAN_EXCLUDED_SERVICES.includes(service)
 }
 
-module.exports = { CLEAN_EXCLUDED_SERVICES, profileName, isClean, isServiceExcluded }
+// clean 包自己的更新源（A3 d）：CI 打包时经 extraMetadata 写进 package.json 的 awdUpdateManifestUrl，
+// 可选 awdUpdatePubkey（Ed25519 SPKI 的 base64，一行）。只认安装包里的标记，环境变量改不了；
+// 不是 clean 或没有标记时返回 null（update-service 据此关掉更新，绝不回落到标准版的公网源）。
+function cleanUpdateFeed() {
+  if (!isClean()) return null
+  let pkg = {}
+  try { pkg = require('../../package.json') } catch (e) { /* source tree without it */ }
+  const manifestUrl = typeof pkg.awdUpdateManifestUrl === 'string' ? pkg.awdUpdateManifestUrl.trim() : ''
+  if (!/^https:\/\/\S+$/.test(manifestUrl)) return null
+  const key = typeof pkg.awdUpdatePubkey === 'string' ? pkg.awdUpdatePubkey.trim() : ''
+  const publicKeyPem = key ? `-----BEGIN PUBLIC KEY-----\n${key}\n-----END PUBLIC KEY-----` : null
+  return { manifestUrl, publicKeyPem }
+}
+
+module.exports = { CLEAN_EXCLUDED_SERVICES, profileName, isClean, isServiceExcluded, cleanUpdateFeed }

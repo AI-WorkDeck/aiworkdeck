@@ -240,6 +240,10 @@ public class VaultController {
             if (file == null || !fileAccess.canRead(file, u)) {
                 throw new VaultService.VaultException("forbidden", LangText.of("无权读取该文件", "No access to this file"));
             }
+            // dev-board#2084: 知识库会被搭进客户问答助手（案件库），AI 助手文件不许存进去。
+            if (com.checkba.service.AiAssistantFiles.contains(file, files)) {
+                throw new VaultService.VaultException("forbidden", com.checkba.service.AiAssistantFiles.refusal());
+            }
             String markdown = converter.toMarkdown(file);
             return vault.createUnique(str(body, "folder"), str(body, "name"), markdown);
         });

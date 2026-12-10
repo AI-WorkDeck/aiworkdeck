@@ -9,12 +9,13 @@ import AwdEmptyState from "./components/AwdEmptyState.vue";
 import AwdInlineError from "./components/AwdInlineError.vue";
 import AwdLoadingBlock from "./components/AwdLoadingBlock.vue";
 import { recordFrontendError } from "./utils/errorBuffer.js";
-import { i18n } from "./i18n/index.js";
+import { i18n, initialLocaleReady } from "./i18n/index.js";
 import { isClientPortalBuild, capturePortalCode, portalRoute } from "./utils/clientPortal.js";
 import { codeFromHash } from "./utils/memberLookup.js";
 
 // 客户门户构建（dev-board#1050）：路由起来之前先把 #code= 取走并清掉，见 utils/clientPortal.js
 if (isClientPortalBuild()) capturePortalCode(null, codeFromHash);
+import { vAwdModal } from "./utils/modalEscape.js";
 // #ifdef H5
 import { installUniDialogBridge } from "./utils/dialog.js";
 import { installUniToastBridge } from "./utils/toast.js";
@@ -24,12 +25,20 @@ export function createApp() {
 	const app = createSSRApp(App);
 	// i18n（EN 版）：locale 由 utils/appLanguage.js 决定；语言切换走整页 reload
 	app.use(i18n);
+	// dev-board#2141: 18 locales are lazy chunks; hold the first mount until the saved one is in (capped), so the
+	// first screen never flashes the fallback language. uni's H5 entry calls mount() and ignores its return value.
+	const mountNow = app.mount.bind(app);
+	const localeReady = initialLocaleReady();
+	app.mount = (...args) => { localeReady.then(() => mountNow(...args)); };
 	// 编辑器顶栏的外部修订待审条（LibreOfficeEditor 模板内使用）
 	app.component("PendingRevisionBar", PendingRevisionBar);
 	// X-S1：统一的空 / 错误 / 加载态，全局注册，列表与面板直接用
 	app.component("AwdEmptyState", AwdEmptyState);
 	app.component("AwdInlineError", AwdInlineError);
 	app.component("AwdLoadingBlock", AwdLoadingBlock);
+	// 自绘弹窗：Esc 关闭最上层、关闭后焦点回到打开它的元素（dev-board#2154，见 utils/modalEscape.js）。
+	// 单独 createApp 挂载的弹窗（requireAccount / feedbackWidget / permissionOnboarding）各自也注册一遍。
+	app.directive("awd-modal", vAwdModal);
 	// #ifdef H5
 	// uni.showModal / uni.showActionSheet 转发到应用内对话框 AwdDialog（dev-board#849）：
 	// uni-h5 自带的弹窗缺省按钮是写死的英文 OK/Cancel、字体掉到衬线字。

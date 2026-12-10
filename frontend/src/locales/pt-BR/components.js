@@ -22,6 +22,7 @@ export default {
   "stateServiceStarted": "Serviço iniciado (função ainda não verificada)",
   "errorServiceUnavailable": "O serviço do componente não pôde ser iniciado. Verifique a instalação e tente novamente.",
   "stateDownloadingRuntime": "Baixando ambiente de execução {percent}%",
+  "downloadSource": "De {source} · {rate}",
   "stateDownloadingModel": "Baixando modelo {percent}%",
   "stateStartingService": "Iniciando o componente…",
   "stateVerifyingRuntime": "Verificando o download…",

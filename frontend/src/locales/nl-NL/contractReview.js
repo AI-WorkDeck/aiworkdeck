@@ -38,6 +38,7 @@ export default {
   "noResults": "Nog geen beoordelingsrecord voor dit document.",
   "reviewedAt": "Beoordeeld op: {time}",
   "stale": "Het document is sinds deze beoordeling gewijzigd. Deze resultaten beschrijven een eerdere versie; voer een nieuwe beoordeling uit.",
+  "pendingChanges": "Het document bevat nog {count} bijgehouden wijziging(en) die niet zijn geaccepteerd of geweigerd. Deze resultaten lezen de tekst alsof alles is geaccepteerd; wordt er een geweigerd, dan kan de conclusie anders zijn. Verwerk ze en controleer opnieuw voor een definitief resultaat.",
   "snapshotHint": "De resultaten behouden de gebruikte standaardversie en regelmomentopname en gelden alleen voor het document dat tijdens de beoordeling is opgeslagen.",
   "locate": "Brontekst tijdens beoordeling; klik om deze te zoeken in het huidige document, dat mogelijk is gewijzigd",
   "noQuote": "Geen brontekst beschikbaar om te lokaliseren.",

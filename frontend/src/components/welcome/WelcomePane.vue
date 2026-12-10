@@ -4,7 +4,7 @@
   中栏「欢迎」标签的内容（dev-board#1047，spec 2026-09-29-defer-login-welcome-tab-design §6；结构对齐 VS Code 的 Welcome）。
 
     品牌标题 + tagline / lead（文案全部取 design/copy/brand-copy.json 已有的 onboarding.unlock.brand.*，不自创）
-    开始：新建项目文件夹 / 打开已有文件夹 / 从团队案件库取一份案卷 / 连接团队服务器 / 凭访问码进入案卷（客户）
+    开始：新建项目文件夹 / 打开已有文件夹 / 从团队案件库取一份案卷 / 加入或创建团队 / 凭访问码进入案卷（客户）
     最近：最多 8 条（最近打开优先，不足时按最近活动补齐，规则见 welcomeRecent.js）；「更多…」在本页展开全部目录
     上手指南：三张卡，指向官网现有页面，在工作台内置浏览器标签里打开
     底部：「启动时显示欢迎页」（本机记忆，默认开）+ 匿名使用统计的一行非阻塞提示（关掉后不再出现）
@@ -12,7 +12,7 @@
   动作的归宿：
     - 新建 / 打开文件夹：emit 给宿主，宿主先把编辑器落盘，再跑与菜单「文件」同一条命令（config/commands/file.js）；
     - 取案卷：与项目列表同一个 CloudAcceptDialog；
-    - 连接团队服务器：设置标签的「团队」一栏（注入的 openSettingsTab）；
+    - 加入或创建团队：设置标签的「团队」一栏（注入的 openSettingsTab）。文案按去向写，那一栏没有服务器地址（patrol 20261202-1810）；
     - 凭访问码进入案卷：打开完整工作台的客户协作标签，连接受邀项目而不替换主账号。
     - 进项目：注入的 leaveWorkbench（先落盘再 reLaunch 进带 id 的工作台）。
   客户视图（CLIENT）只看得到 Recent，建项目 / 取案卷 / 连服务器三项对他收起。
@@ -283,11 +283,14 @@ export default {
       return isDesktopHost() && !!(host.fs && host.fs.showOpenDialog)
     },
     guides() {
-      const base = siteBaseUrl()
+      // patrol 20261202-1530: locale-prefixed current paths (the bare /start, /showcase, /plugins only
+      // worked through redirects and always landed on English pages). Site language zh|en, as elsewhere.
+      const locale = (this.$i18n && this.$i18n.locale) || 'zh-CN'
+      const base = siteBaseUrl() + '/' + (String(locale).toLowerCase().startsWith('zh') ? 'zh' : 'en')
       return [
         { key: 'start', title: this.$t('welcome.guideStart'), desc: this.$t('welcome.guideStartDesc'), url: base + '/start' },
-        { key: 'ai-edit', title: this.$t('welcome.guideAiEdit'), desc: this.$t('welcome.guideAiEditDesc'), url: base + '/showcase' },
-        { key: 'plugin', title: this.$t('welcome.guidePlugin'), desc: this.$t('welcome.guidePluginDesc'), url: base + '/plugins' },
+        { key: 'ai-edit', title: this.$t('welcome.guideAiEdit'), desc: this.$t('welcome.guideAiEditDesc'), url: base + '/videos' },
+        { key: 'plugin', title: this.$t('welcome.guidePlugin'), desc: this.$t('welcome.guidePluginDesc'), url: base + '/marketplace/plugins' },
       ]
     },
     telemetryNoticeVisible() {

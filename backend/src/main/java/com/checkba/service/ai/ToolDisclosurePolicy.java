@@ -493,6 +493,12 @@ public class ToolDisclosurePolicy {
         TOOL_KEYWORDS.put("sheet_add_image", List.of("图片", "插图", "照片", "截图", "图像", "logo",
                 ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
                 "image", "images", "picture", "pictures", "photo", "photos", "screenshot"));
+        // 巡检 1203-1310：Word 会话「把关系图.png 插入到当前文档开头」——doc_insert_image 不在核心集，首轮看不到，
+        // 模型先报「这个编辑器不支持插图」（还带出工具名和引擎名），list_tools 后才插成。说法同 sheet_add_image；
+        // 两者按文档类型互斥可见（ClientCapabilityService.visibleForDocKind），同时放回也只会下发对的那一个。
+        TOOL_KEYWORDS.put("doc_insert_image", List.of("图片", "插图", "照片", "截图", "图像", "logo",
+                ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp",
+                "image", "images", "picture", "pictures", "photo", "photos", "screenshot"));
         // 对照卷宗核对（dev-board#1891）：律师的原话是「对照卷宗核对」「和证据核对一下」，只放这一个工具
         TOOL_KEYWORDS.put("casefile_crosscheck", List.of("对照卷宗", "核对卷宗", "卷宗核对", "对照证据", "与证据核对",
                 "和证据核对", "跟证据核对", "对照材料核对", "核对证据", "与卷宗核对", "和卷宗核对",
@@ -839,6 +845,28 @@ public class ToolDisclosurePolicy {
     /** 由 {@code ToolRegistry} 在初始化时调一次（见 {@link #pluginToolNames}）。null 视为没有插件工具。 */
     public void setPluginToolNames(Supplier<Set<String>> source) {
         this.pluginToolNames = source == null ? Set::of : source;
+    }
+
+    /**
+     * 上一条 AI 回复用过的工具类目（dev-board#1981）。「那个已经交了，标记为完成」这类跟进句本身
+     * 没有事项关键词（甚至只命中别的类目，如「证据目录」→ evidence），按关键词预放回就拿不到 task_update；
+     * 模型手里只剩 todo_write，于是把项目事项「完成」在了自己的进度清单里，日程没变。
+     * 早先回放带着工具调用原文，模型还会点名调没下发的 task_update；#1995 回放去掉调用原文后这条路断了。
+     * 只看最近一条 AI 回复，核心集与兜底类目不算。
+     */
+    public Set<String> categoriesUsedInLastReply(List<dev.langchain4j.data.message.ChatMessage> history) {
+        Set<String> out = new LinkedHashSet<>();
+        if (history == null) return out;
+        for (int i = history.size() - 1; i >= 0; i--) {
+            if (history.get(i) instanceof dev.langchain4j.data.message.AiMessage ai) {
+                for (String name : HistoryReplayShape.toolNamesIn(ai.text())) {
+                    String category = categoryOf(name);
+                    if (!"core".equals(category) && !FALLBACK_CATEGORY.equals(category)) out.add(category);
+                }
+                break;
+            }
+        }
+        return out;
     }
 
     /** 这个工具属于哪个类目。核心集里的工具返回 {@code "core"}。全函数，永不返回 null。 */

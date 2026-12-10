@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "สไตล์กุ้ยจาง",
   "litModeLineArt": "ลายเส้น",
   "litUnavailableFallback": "ไม่สามารถสร้างแผนผังได้",
+  "litInternalWorkingFile": "บันทึกการทำงาน",
+  "litInternalCheck": "การตรวจสอบอัตโนมัติ",
   "litStartFailedFallback": "เริ่มต้นไม่สำเร็จ",
   "litHandEditedConfirmTitle": "ยืนยันการแทนที่แผนผังปัจจุบัน",
   "litHandEditedConfirmBody": "การสลับไปยัง {mode} จะวาดแผนผังใหม่จากแผนที่เชิงความหมาย โดยเขียนทับการแก้ไขที่คุณทำไว้ใน draw.io ดำเนินการต่อหรือไม่",

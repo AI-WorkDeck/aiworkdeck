@@ -14,28 +14,32 @@ const SRC = readFileSync(
   new URL('../../src/components/MemoryBrowser.vue', import.meta.url), 'utf8')
 const enChat = (await import('../../src/locales/en-US/chat.js')).default
 const { displayServerLabel } = await import('../../src/utils/serverLabels.js')
+const enTeam = (await import('../../src/locales/en-US/team.js')).default
+const memoryState = await import('../../src/composables/memoryBrowserState.mjs')
 
 function loadOptions() {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*'@\/services\/api\.js'\s*/, '')
-    .replace(/import\s*\{\s*markdownFileLinks\s*\}\s*from\s*'@\/composables\/memoryBrowserState\.mjs'\s*/, '')
+    .replace(/import\s*\{[^}]*\}\s*from\s*'@\/composables\/memoryBrowserState\.mjs'\s*/, '')
     .replace(/import\s*\{\s*setGlobalOverlay\s*\}\s*from\s*'@\/utils\/overlayState\.js'\s*/, '')
     .replace(/import\s*\{\s*displayServerLabel\s*\}\s*from\s*'@\/utils\/serverLabels\.js'\s*/, '')
     .replace(/export\s+default/, 'return')
   return new Function(
     'deleteMemoryFile', 'downloadMemoryFile', 'getMemoryFile', 'getMemoryFiles',
-    'getMemorySpaces', 'saveMemoryFile', 'markdownFileLinks', 'setGlobalOverlay', 'uni', 'displayServerLabel', script,
+    'getMemorySpaces', 'saveMemoryFile', 'markdownFileLinks', 'joinManagedBlock', 'memoryReasonText', 'splitManagedBlock',
+    'setGlobalOverlay', 'uni', 'displayServerLabel', script,
   )(
     async () => {}, async () => {}, async () => {}, async () => [],
-    async () => [], async () => ({}), () => [], () => {}, {}, displayServerLabel,
+    async () => [], async () => ({}), () => [], memoryState.joinManagedBlock, memoryState.memoryReasonText, memoryState.splitManagedBlock,
+    () => {}, {}, displayServerLabel,
   )
 }
 
 // 真的解析 chat.memoryScope* key，而不是把 $t 打桩成回显 key 本身——
 // 这样才能断言渲染出来的确实是英文单词，不是 key 字符串或中文。
 function translate(key, params) {
-  const short = key.startsWith('chat.') ? key.slice('chat.'.length) : key
-  const template = enChat[short]
+  const [ns, short] = key.startsWith('team.') ? [enTeam, key.slice('team.'.length)] : [enChat, key.startsWith('chat.') ? key.slice('chat.'.length) : key]
+  const template = ns[short]
   if (typeof template !== 'string') return key
   return params ? template.replace(/\{(\w+)\}/g, (m, name) => params[name] ?? m) : template
 }
@@ -68,4 +72,22 @@ test('project 空间没有 label 时兜底到 i18n 的 Project', () => {
 test('space 为空时不抛错', () => {
   const vm = makeVm()
   assert.equal(vm.spaceLabel(null), '')
+})
+
+// patrol 1201-2255：团队/律所记忆不可用时，原来把后端的机器码 no_team / no_firm 原样显示。
+test('en-US 下不可用的团队/律所记忆显示人话原因，不显示 no_team / no_firm', () => {
+  const vm = makeVm()
+  assert.equal(vm.reasonText('no_team', 'chat.memoryUnavailable'), 'Not in a team yet')
+  assert.equal(vm.reasonText('no_firm', 'chat.memoryUnavailable'), 'Team is not in a firm')
+  assert.equal(vm.reasonText('', 'chat.memoryUnavailable'), enChat.memoryUnavailable)
+})
+
+// dev-board#2139: with no project open (or no access) the backend's fallback label is not a matter
+// name, so the tab uses the scope word in the UI language, never "Project Memory".
+test('unavailable project tab uses the scope word, not the server label', () => {
+  const options = loadOptions()
+  const ctx = { $t: translate }
+  ctx.scopeLabel = options.methods.scopeLabel.bind(ctx)
+  const label = options.methods.spaceLabel.call(ctx, { scope: 'project', label: 'Project Memory', available: false, reason: 'no_project' })
+  assert.equal(label, enChat.memoryScopeProject)
 })

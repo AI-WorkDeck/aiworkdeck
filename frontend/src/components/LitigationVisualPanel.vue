@@ -71,20 +71,20 @@
     <view v-if="generation.phase !== 'idle'" class="lv-generation" :class="{ failed: generation.phase === 'failed' }" :aria-busy="generationBusy">
       <view class="lv-generation-status" role="status" aria-live="polite">
         <text class="lv-generation-title">{{ generationPhaseLabel }}</text>
-        <text v-if="generation.message" class="lv-generation-message">{{ generation.message }}</text>
+        <text v-if="generation.message" class="lv-generation-message">{{ humanized(generation.message) }}</text>
       </view>
       <text v-if="generationBusy && generation.startedAt" class="lv-generation-meta">{{ $t('panels.litGenerationElapsed', { seconds: generationElapsed }) }}</text>
       <text v-if="generationBusy && generationElapsed >= 45" class="lv-generation-meta">{{ $t('panels.litGenerationSlow') }}</text>
       <text v-if="generationBusy" class="lv-generation-meta">{{ $t('panels.litGenerationBackground') }}</text>
 
       <view v-if="generation.phase === 'waiting' && generation.question" class="lv-question">
-        <text class="lv-question-text">{{ generation.question.text }}</text>
-        <view class="lv-question-options" role="group" :aria-label="generation.question.text">
+        <text class="lv-question-text">{{ humanized(generation.question.text) }}</text>
+        <view class="lv-question-options" role="group" :aria-label="humanized(generation.question.text)">
           <component :is="'button'" v-for="(option, index) in generation.question.options || []" :key="index" type="button"
             class="lv-question-option lv-native-button" :class="{ selected: generationSelected.includes(option) }"
             :aria-pressed="generationSelected.includes(option)" :disabled="starting" @click.stop="selectAnswer(option)">
-            <text>{{ option }}</text>
-            <text v-if="generation.question.descriptions && generation.question.descriptions[index]" class="lv-option-description">{{ generation.question.descriptions[index] }}</text>
+            <text>{{ humanized(option) }}</text>
+            <text v-if="generation.question.descriptions && generation.question.descriptions[index]" class="lv-option-description">{{ humanized(generation.question.descriptions[index]) }}</text>
           </component>
         </view>
         <component :is="'textarea'" class="lv-answer-input" :value="generationOther" :disabled="starting" maxlength="4000" rows="3"
@@ -93,13 +93,13 @@
           {{ $t('panels.litGenerationAnswer') }}
         </component>
       </view>
-      <text v-if="generation.phase === 'completed' && latestReply" class="lv-reply">{{ latestReply }}</text>
+      <text v-if="generation.phase === 'completed' && latestReply" class="lv-reply">{{ humanized(latestReply) }}</text>
       <component :is="'details'" v-if="generation.messages && generation.messages.length" :key="generation.taskId" class="lv-history">
         <component :is="'summary'" class="lv-history-toggle">{{ $t('panels.litGenerationHistory') }}</component>
         <view class="lv-history-messages">
           <view v-for="(message, index) in generation.messages" :key="index" class="lv-history-message">
             <text class="lv-history-role">{{ $t(message.role === 'USER' ? 'panels.litGenerationUser' : 'panels.litGenerationAssistant') }}</text>
-            <text class="lv-history-content">{{ message.content }}</text>
+            <text class="lv-history-content">{{ message.role === 'USER' ? message.content : humanized(message.content) }}</text>
           </view>
         </view>
       </component>
@@ -188,6 +188,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { packFailureText } from '@/utils/packFailureText.js'
 import {
   getLitigationVisualStatus,
   getLitigationDiagrams,
@@ -196,6 +197,8 @@ import {
   packInstall
 } from '@/services/api.js'
 import { t } from '@/i18n'
+import { humanizeToolNames } from '@/utils/toolDisplayNames.js'
+import { humanizeChartsInternals } from '@/utils/chartsInternalNames.js'
 
 // 这个面板只服务诉讼可视化一个功能，资源包 id 与 skill id 同名，见 skill.yml 的 requires_pack
 const PACK_ID = 'litigation-visual'
@@ -292,7 +295,8 @@ export default {
     latestReply() {
       const messages = this.generation.messages || []
       const latest = messages[messages.length - 1]
-      return latest?.role === 'ASSISTANT' ? latest.content : ''
+      // B5-2132: the delivery note after the last tool call; the narration stays in the conversation below
+      return latest?.role === 'ASSISTANT' ? latest.reply || latest.content : ''
     },
     canSendFollowUp() {
       return this.generation.phase === 'completed' && !this.starting && !this.generationLoading
@@ -312,7 +316,7 @@ export default {
       if (!s) return ''
       if (s.state === 'not_installed') return this.$t('panels.litPackNotInstalled')
       if (s.state === 'revoked') return this.$t('panels.litPackRevoked')
-      if (s.state === 'failed') return s.error || this.$t('panels.litPackFailedText')
+      if (s.state === 'failed') return packFailureText(this.$t.bind(this), s)
       const total = s.bytesTotal || 0
       if (total > 0) {
         return this.$t('panels.litPackDownloadingProgress', {
@@ -365,6 +369,19 @@ export default {
     if (this.generationTimer) clearInterval(this.generationTimer)
   },
   methods: {
+    // 模型写给用户的文字不出现内部工具代号（QA N8，同 RootBubble）。语言取面板自己的 i18n locale：
+    // 插件 iframe 里它来自宿主上下文，应用语言设置读不到。选项只改显示，回传的答案仍是原文。
+    // 管线内部名（scope.txt、verdicts.json、check_classify、fileId=…）同样换成平常话（dev-board#2115）
+    humanized(text) {
+      return humanizeChartsInternals(humanizeToolNames(text, !String(this.$i18n?.locale || '').startsWith('zh')), {
+        workingFile: this.$t('panels.litInternalWorkingFile'),
+        check: this.$t('panels.litInternalCheck'),
+        // dev-board#2152: outside Chinese UIs the leftover 全部 becomes "all", the reply the tools accept in any language
+        all: String(this.$i18n?.locale || '').startsWith('zh') ? null : 'all',
+        modes: { qichuan: this.$t('panels.litModeQichuan'), guizang: this.$t('panels.litModeGuizang'),
+          lineArt: this.$t('panels.litModeLineArt') },
+      })
+    },
     // ---- 原生资源包（native pack）状态条 ----
     async refreshPackStatus() {
       const previousState = this.litPackStatus && this.litPackStatus.state

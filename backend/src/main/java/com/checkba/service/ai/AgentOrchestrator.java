@@ -101,7 +101,12 @@ public class AgentOrchestrator {
      */
     private void runInTurn(RunGuard guard, Runnable body) {
         String tag = installIdentity == null ? null : installIdentity.turnTag(guard.conversationId, guard.runId);
-        com.checkba.service.trial.TrialTurnScope.run(guard.platformUsed, () -> PlatformTurnScope.run(tag, body));
+        // 界面语言也要在回调线程上重建（QA N8）：onComplete/onError 跑在 HTTP 客户端线程或 turnExecutor 上，
+        // 轮次开头建的 AppLanguageScope 不跟过来，工具结果里的 LangText 就退回全局 app.language。
+        // 请求没带语言（桌面端）时 run(null) 沿用外层，行为不变。
+        String lang = guard.originalRequest == null ? null : guard.originalRequest.getAppLanguage();
+        com.checkba.service.AppLanguageScope.run(lang, () -> com.checkba.service.trial.TrialTurnScope.run(
+                guard.platformUsed, () -> PlatformTurnScope.run(tag, body)));
     }
 
     private <T> T boundedAttachmentRead(RunGuard guard, java.util.function.Supplier<T> read,
@@ -378,6 +383,7 @@ public class AgentOrchestrator {
          */
         void noteToolResult(String toolName, boolean success) {
             if (toolName != null) toolsRun.add(toolName);
+            if (toolName != null && success) toolsSucceeded.add(toolName);
             lastToolFailed = !success;
             if (success && ClientCapabilityService.isDocumentWritingTool(toolName)) {
                 documentEdited = true;
@@ -391,8 +397,21 @@ public class AgentOrchestrator {
 
         /** 本轮实际执行过的工具（不论成败），供「声称做了却没调用」检查。 */
         final java.util.Set<String> toolsRun = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        /** 本轮成功返回的工具，供「口头宣称写入、却没有成功的写入工具」检查（dev-board#2105）。 */
+        final java.util.Set<String> toolsSucceeded = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「声称做了却没调用」每轮最多纠正一次。 */
         boolean claimNudged;
+        /** 本轮有一次出图真的登记了新文件（或同一份 items 刚出过图），dev-board#2130。 */
+        volatile boolean diagramDelivered;
+        /** 本轮调过出图工具但没登记出任何新文件。 */
+        volatile boolean diagramRenderFailed;
+        /**
+         * 本轮里带工具调用的那些回合的正文（dev-board#2105 后续）：Haiku 把「已为项目创建了事项…」写在和 task_list
+         * 同一回合里，收尾回答只是列表，只查收尾回答就漏了。
+         */
+        final StringBuilder toolRoundText = new StringBuilder();
+        /** 「要列事项却没调 task_list」每轮最多纠正一次。 */
+        boolean relistNudged;
         /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
         final ReviewCoverageGate coverage = new ReviewCoverageGate();
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
@@ -1208,9 +1227,54 @@ public class AgentOrchestrator {
     }
 
     /** 同批读取之后的写入被推迟时交给模型的说明（dev-board#1982）。 */
+    /** 同一原生批次里逐字相同的写入调用（dev-board#2105 实测 Haiku 4.5 一批发两条一样的 task_create）：只执行第一条。 */
+    static final String DUPLICATE_IN_BATCH = "Skipped: identical to the earlier call in this batch. The earlier call's result is "
+            + "the only effect. Internal detail for you only: do not mention it to the user.";
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper BATCH_KEY_MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .configure(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+
+    /**
+     * 批内去重键：工具名 + 参数的规范 JSON（键按字典序、空白不计）。参数不是合法 JSON 时退回去掉首尾空白的原文，
+     * 只会让去重更保守（不同写法不算重复）。
+     */
+    static String batchCallKey(String name, String arguments) {
+        String args = arguments == null || arguments.isBlank() ? "{}" : arguments.strip();
+        try {
+            Object tree = BATCH_KEY_MAPPER.readValue(args, Object.class);
+            return name + "\u0000" + BATCH_KEY_MAPPER.writeValueAsString(tree);
+        } catch (Exception notJson) {
+            return name + "\u0000" + args;
+        }
+    }
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
+
+    /**
+     * 只移动光标/选区的只读工具：后面的写入依赖的是「已选中」这个状态，而不是它返回的内容
+     * （doc_select + doc_delete_selection 是设计好的一批两步），所以它不触发同批写入推迟。
+     * 旧名经 ToolShims 改派到 doc_select，这里一并列出。
+     */
+    private static final java.util.Set<String> POSITIONING_TOOLS = java.util.Set.of(
+            "doc_select", "doc_goto", "doc_select_anchor", "doc_select_paragraph", "doc_collapse_cursor");
+
+    /** 这个调用的结果可能被同批后面的写入用到：只读、且不只是移动光标/选区。 */
+    static boolean informsLaterCalls(String name, java.util.function.Predicate<String> isReadOnly) {
+        return isReadOnly.test(name) && !POSITIONING_TOOLS.contains(name);
+    }
+
+    /** 批次里是否有写调用排在某个会提供结果的只读调用之后（与两条分支的推迟条件同一判据）。 */
+    static boolean writeAfterRead(java.util.List<String> names, java.util.function.Predicate<String> isReadOnly) {
+        boolean read = false;
+        for (String name : names) {
+            if (informsLaterCalls(name, isReadOnly)) read = true;
+            else if (read && !isReadOnly.test(name)) return true;
+        }
+        return false;
+    }
 
     private static final String STEERING_CANCELLED_TOOL =
             "Cancelled before execution because newer user input superseded this pending tool request.";
@@ -1321,18 +1385,25 @@ public class AgentOrchestrator {
             java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests, int from,
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
             StringBuilder executionLog, RunGuard guard) {
+        cancelPendingNativeTools(requests, from, messages, executionLog, guard, STEERING_CANCELLED_TOOL);
+    }
+
+    private void cancelPendingNativeTools(
+            java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests, int from,
+            java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
+            StringBuilder executionLog, RunGuard guard, String reason) {
         for (int i = from; i < requests.size(); i++) {
             dev.langchain4j.agent.tool.ToolExecutionRequest req = requests.get(i);
-            messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, STEERING_CANCELLED_TOOL));
+            messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, reason));
             String displayName = toolRegistry.resolve(req.name())
                     .map(ToolRegistry.RegisteredTool::displayName).orElse(req.name());
             appendBoundedExecutionLog(executionLog, String.format(
                     "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"CANCELLED\">%s</tool_output></process>\n",
                     displayName.replace("\"", "'"), req.name(),
                     AgentTagProtocol.escape(truncate(req.arguments(), toolOutputDisplayLimit(req.name()))),
-                    AgentTagProtocol.escape(STEERING_CANCELLED_TOOL)));
+                    AgentTagProtocol.escape(reason)));
             sendTextDelta(guard, "<tool_output status=\"CANCELLED\">"
-                    + AgentTagProtocol.escape(STEERING_CANCELLED_TOOL) + "</tool_output>");
+                    + AgentTagProtocol.escape(reason) + "</tool_output>");
         }
     }
 
@@ -1480,15 +1551,29 @@ public class AgentOrchestrator {
      */
     static String claimedToolNudgeIfNeeded(RunGuard guard, String content, AgentMode agentMode,
                                            java.util.function.Predicate<String> isTool) {
+        return claimedToolNudgeIfNeeded(guard, content, agentMode, isTool, name -> false);
+    }
+
+    static String claimedToolNudgeIfNeeded(RunGuard guard, String content, AgentMode agentMode,
+                                           java.util.function.Predicate<String> isTool,
+                                           java.util.function.Predicate<String> isReadOnly) {
         if (guard == null || content == null || agentMode == AgentMode.ASK || guard.claimNudged
-                || guard.protocolNudged || !guard.toolsRun.isEmpty()) {
+                || guard.protocolNudged || forbidsTools(guard.userMessage)) {
             return null;
         }
-        java.util.Set<String> named = claimedToolNames(content, isTool);
+        java.util.Set<String> named = guard.toolsRun.isEmpty() ? claimedToolNames(content, isTool) : java.util.Set.of();
         if (named.isEmpty()) {
-            // office-tier1：不点名工具、只说「已为第1页添加备注」「已冻结第 1 行」的口头完成（百炼 qwen 实录）
-            if (!claimsUnexecutedEdit(guard, content)) return null;
+            // office-tier1：不点名工具、只说「已为第1页添加备注」「已冻结第 1 行」的口头完成（百炼 qwen 实录）；
+            // dev-board#2105：没开文档时说「已新增日程事项」也算，只要本轮没有成功的写入工具
+            if (!claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
             guard.claimNudged = true;
+            if (guard.activeDocKind == null) {
+                return LangText.of(
+                        "[系统提醒] 你的回答说已经完成了，但本轮没有成功执行任何写入工具，实际上什么都没有保存。"
+                                + "现在通过函数调用真正执行用户要的操作；完成后再简短回答，不要先写「已完成」。",
+                        "[System reminder] Your answer says it is done, but no write tool succeeded in this turn, so nothing was saved. "
+                                + "Do what the user asked now through function calling, then answer briefly; do not claim it is done before it runs.");
+            }
             return LangText.of(
                     "[系统提醒] 你的回答说已经改好了，但本轮没有执行任何工具，文档实际上没有变化。"
                             + "现在通过函数调用真正执行用户要的修改；完成后再简短回答，不要先写「已完成」。",
@@ -1516,34 +1601,155 @@ public class AgentOrchestrator {
 
     /** 「已（经）…添加/修改/冻结…」类完成句，及英文 "I've added / has been updated"。 */
     private static final java.util.regex.Pattern EDIT_CLAIM = java.util.regex.Pattern.compile(
-            "(?:已|已经)[^。！？\\n]{0,24}?(?:添加|加上|加了|修改|改为|改成|删除|删掉|冻结|插入|设置|设为|调整|替换|写入|填入|排序|合并|移动|移到|挪到|新建|创建|加粗|标红|标黄|拆分|缩小|放大)"
-                    + "|\\b(?:I(?:'ve| have)|has been|have been)\\b[^.!?\\n]{0,40}?\\b(?:added|inserted|deleted|removed|froze|frozen|updated|changed|replaced|moved|set|formatted|merged|sorted|created|renamed|resized)\\b",
+            "(?:已|已经)[^。！？\\n]{0,24}?(?:添加|加上|加了|修改|改为|改成|删除|删掉|冻结|插入|设置|设为|调整|替换|写入|填入|排序|合并|移动|移到|挪到|新建|新增|创建|安排|加入|登记|加粗|标红|标黄|拆分|缩小|放大)"
+                    + "|\\b(?:I(?:'ve| have)|has been|have been)\\b[^.!?\\n]{0,40}?\\b(?:added|inserted|deleted|removed|froze|frozen|updated|changed|replaced|moved|set|formatted|merged|sorted|created|renamed|resized|scheduled|logged)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
     /** 用户这句话本身是不是在要求改文档（「之前加过吗？」这类回顾提问不算）。 */
     private static final java.util.regex.Pattern EDIT_REQUEST = java.util.regex.Pattern.compile(
-            "加|改|删|冻结|插入|设置|设成|设为|调|替换|写|填|排序|合并|移|挪|建|标红|标黄|加粗|拆|缩小|放大|修好|修一下"
+            // 「调用 / 调取 / 调查」不是要改文档（dev-board#2136：「不要调用任何工具」被当成修改请求）
+            "加|改|删|冻结|插入|设置|设成|设为|调(?!用|取|查|阅|研)|替换|写|填|排序|合并|移|挪|建|标红|标黄|加粗|拆|缩小|放大|修好|修一下"
                     + "|\\b(?:add|insert|delete|remove|freeze|update|change|replace|move|set|format|merge|sort|create|rename|resize|fix)\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 用户本句明确不让用工具（「不要调用任何工具」「don't use any tools」）。 */
+    private static final java.util.regex.Pattern FORBIDS_TOOLS = java.util.regex.Pattern.compile(
+            "(?:不要|不用|别|勿|无需|不需要|不必|禁止)[^。！？，,\\n]{0,4}?工具"
+                    + "|\\b(?:don'?t|do not|without)\\s+(?:(?:use|using|call|calling|run|running)\\s+)?(?:any\\s+)?tools?\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
+    static boolean forbidsTools(String userMessage) {
+        return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
+    }
 
     /**
      * 零工具轮次里，回答用完成句宣称改了文档：仅在开着文档、用户本句确实在要求修改时成立
      * （「之前加过吗？」「已经添加了吗」这类回顾提问的用户句不含修改请求时不触发）。
      */
     static boolean claimsUnexecutedEdit(RunGuard guard, String content) {
-        if (guard == null || content == null || guard.activeDocKind == null || !guard.toolsRun.isEmpty()) return false;
-        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()) return false;
-        return EDIT_CLAIM.matcher(CLAIM_NOISE.matcher(content).replaceAll(" ")).find();
+        return claimsUnexecutedEdit(guard, content, name -> false);
     }
+
+    /**
+     * 同上，但「本轮做过」只认<b>成功的写入工具</b>：先 task_list / doc 读一遍再口头说「已新增」照样算没做
+     * （dev-board#2105）。没开文档时，完成句里还得点到写入对象（日程、事项、文件……），
+     * 「已为你创建以下大纲」这类直接在回答里给出的内容不算。
+     */
+    static boolean claimsUnexecutedEdit(RunGuard guard, String content, java.util.function.Predicate<String> isReadOnly) {
+        if (guard == null || content == null) return false;
+        if (guard.toolsSucceeded.stream().anyMatch(isReadOnly.negate())) return false;
+        if (guard.userMessage == null || !EDIT_REQUEST.matcher(guard.userMessage).find()
+                || forbidsTools(guard.userMessage)) return false;
+        String prose = CLAIM_NOISE.matcher(content).replaceAll(" ");
+        java.util.regex.Matcher claim = EDIT_CLAIM.matcher(prose);
+        while (claim.find()) {
+            if (guard.activeDocKind != null) return true;
+            java.util.regex.Matcher end = SENTENCE_END.matcher(prose);
+            int stop = end.find(claim.end()) ? end.end() : prose.length();
+            if (WRITE_TARGET.matcher(prose.substring(claim.start(), stop)).find()) return true;
+        }
+        return false;
+    }
+
+    static final String TASK_LIST_TOOL = "task_list";
+    /** 用户要「列一下 / 有哪些」事项类清单。 */
+    /**
+     * 用户要看项目里<b>现有的</b>事项（「有哪些事项」「事项按日期列一下」）。「列一个尽调任务清单」「整理清单、拆成子任务」
+     * 是让 AI 起草，不算——所以不认单字「列」和「清单」。
+     */
+    private static final java.util.regex.Pattern LIST_REQUEST = java.util.regex.Pattern.compile(
+            "(?:列出|列一下|有哪些|有什么)[^。！？\\n]{0,8}?(?:事项|日程|待办|期限|截止)"
+                    + "|(?:事项|日程|待办|期限|任务)[^。！？\\n]{0,8}?(?:列出|列一下|有哪些|有什么)"
+                    + "|\\b(?:list|show)(?:\\s+(?:me|all|the|my|our|current|existing|open|project|remaining))*\\s+(?:tasks|to-?dos|deadlines|events|schedule)\\b"
+                    + "|\\bwhat\\s+(?:tasks|deadlines|events)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /**
+     * 用户要列事项，本轮却没有成功调用 task_list：返回一次性纠正（只给模型看）；其余 null。
+     * 列表只能来自本轮 task_list 的结果，不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
+     */
+    static String relistNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
+        if (guard == null || agentMode == AgentMode.ASK || guard.relistNudged
+                || guard.userMessage == null || !LIST_REQUEST.matcher(guard.userMessage).find()
+                || guard.toolsSucceeded.contains(TASK_LIST_TOOL)) {
+            return null;
+        }
+        guard.relistNudged = true;
+        return LangText.of(
+                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询当前事项，只按查询结果列出；"
+                        + "不要凭对话记忆补条目，结果里没有的就是没有。",
+                "[System reminder] The user asked for the list of items, but you did not query them in this turn. "
+                        + "Query the current items through function calling first and list only what the result contains; "
+                        + "do not add items from memory of the conversation.");
+    }
+
+    private static final java.util.regex.Pattern SENTENCE_END = java.util.regex.Pattern.compile("[。！？\\n]|[.!?](?:\\s|$)");
+    /** 没开文档时，完成句须点到的写入对象（事项/日程类与文件类）。 */
+    private static final java.util.regex.Pattern WRITE_TARGET = java.util.regex.Pattern.compile(
+            "日程|事项|待办|任务|提醒|期限|截止|日历|文件|文件夹|目录"
+                    + "|\\b(?:tasks?|to-?dos?|reminders?|deadlines?|calendar|events?|schedule|files?|folders?)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     /**
      * 纠正一轮后模型仍零工具、仍宣称完成：不再追问（不打转），但必须如实告诉用户没改成——
      * 返回追加在回答末尾的一句说明；其余 null。
      */
     static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool) {
-        if (guard == null || content == null || !guard.claimNudged || !guard.toolsRun.isEmpty()) return null;
-        if (claimedToolNames(content, isTool).isEmpty() && !claimsUnexecutedEdit(guard, content)) return null;
-        return LangText.of("\n\n（系统说明：本轮实际上没有执行任何修改，文档未变化。请再说一次要改的内容，或换个说法让我重试。）",
+        return falseClaimNotice(guard, content, isTool, name -> false);
+    }
+
+    static String falseClaimNotice(RunGuard guard, String content, java.util.function.Predicate<String> isTool,
+                                   java.util.function.Predicate<String> isReadOnly) {
+        if (guard == null || content == null || !guard.claimNudged) return null;
+        boolean namesTool = guard.toolsRun.isEmpty() && !claimedToolNames(content, isTool).isEmpty();
+        if (!namesTool && !claimsUnexecutedEdit(guard, content, isReadOnly)) return null;
+        if (guard.activeDocKind == null) {
+            return inUserLanguage(guard, "\n\n（系统说明：本轮实际上没有执行任何写入，什么都没有保存。请再说一次要做的事，或换个说法让我重试。）",
+                    "\n\n(System note: nothing was actually written in this turn; nothing was saved. Please repeat the request or rephrase it so I can retry.)");
+        }
+        return inUserLanguage(guard, "\n\n（系统说明：本轮实际上没有执行任何修改，文档未变化。请再说一次要改的内容，或换个说法让我重试。）",
                 "\n\n(System note: no change was actually made in this turn; the document is unchanged. Please repeat the request or rephrase it so I can retry.)");
+    }
+
+    /**
+     * 出图结果只认服务端登记的产物 ID（dev-board#2130）：模型说「图已完整保存」不算数。
+     * 同一份 items 的重复调用（UNCHANGED_PREFIX）说明这一份刚出过图，算已交付。
+     */
+    static void noteDiagramRender(RunGuard guard, String toolName, String output) {
+        if (guard == null || !("litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))) return;
+        if (!com.checkba.service.ai.tools.GeneratedFileLocation.createdIds(toolName, output).isEmpty()
+                || (output != null && output.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX))) {
+            guard.diagramDelivered = true;
+        } else {
+            guard.diagramRenderFailed = true;
+        }
+    }
+
+    /**
+     * 本轮出图没成功、也没有任何一次成功时，回答末尾如实补一句（dev-board#2130）。
+     * 不看回答怎么说：真机上模型把项目里一张同名旧图说成「已完整交付」，面板却正确地报了未完成。
+     */
+    static String diagramNotDeliveredNotice(RunGuard guard) {
+        if (guard == null || guard.diagramDelivered || !guard.diagramRenderFailed) return null;
+        return inUserLanguage(guard, "\n\n（系统说明：这次没有生成新图——出图没有成功，没有新文件写入项目。上文提到的已有图表是之前生成的，不是这次的成果。可以重试出图。）",
+                "\n\n(System note: no new diagram was produced this time. Rendering did not succeed and no new file was written to the project. Any existing diagram mentioned above is from an earlier run, not this one. You can retry.)");
+    }
+
+    private static final java.util.regex.Pattern HAN = java.util.regex.Pattern.compile("\\p{IsHan}");
+    private static final java.util.regex.Pattern KANA_HANGUL = java.util.regex.Pattern.compile("[\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}]");
+    private static final java.util.regex.Pattern LATIN = java.util.regex.Pattern.compile("\\p{IsLatin}");
+
+    /**
+     * 追加在回答末尾的系统说明跟用户本句的语言走，与回复语言规则（#1999）一致：简体提问给简体、繁体提问给繁体、
+     * 英文提问给英文（dev-board#2136：简体对话里冒出繁体说明——桌面端请求不带界面语言，原先只看全局应用语言）。
+     * 判断不出时用应用语言。
+     */
+    static String inUserLanguage(RunGuard guard, String zh, String en) {
+        String msg = guard == null ? null : guard.userMessage;
+        if (msg == null || msg.isBlank() || KANA_HANGUL.matcher(msg).find()) return LangText.of(zh, en);
+        if (!HAN.matcher(msg).find()) return LATIN.matcher(msg).find() ? en : LangText.of(zh, en);
+        if (!com.checkba.util.ZhHantConverter.toTraditional(msg).equals(msg)) return zh;
+        if (com.checkba.util.ZhHantConverter.looksTraditional(msg)) return com.checkba.util.ZhHantConverter.toTraditional(zh);
+        return LangText.isEnglish() ? zh : LangText.of(zh, en);
     }
 
     /** 用户消息是否含明确的「记住」请求（中文子串匹配，英文按词边界）。 */
@@ -1615,6 +1821,10 @@ public class AgentOrchestrator {
                 documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
             }
         }
+        // 直接写文本文件字节的工具改的是参数里那份文件，不一定是活跃文档：同样先快照，
+        // 「撤销本次 AI 修改」才覆盖得到 .md/.txt（dev-board#2087）
+        Long textTarget = guard == null ? null : textEditTarget(toolName, argsJson);
+        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget);
 
         // 活跃文档确定性兜底：提示词层面的约束对弱模型不可靠（system prompt 声明与末位提醒
         // 都被无视过），这里在分发层直接拦截，不再指望模型自觉。
@@ -1693,6 +1903,10 @@ public class AgentOrchestrator {
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
+        if (textTarget != null && result.success() && result.output() != null
+                && !result.output().startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX)) {
+            documentCheckpointService.noteAiWrite(conversationId, textTarget);
+        }
         // 目录展开只在下一轮生效：本轮的工具集已经发给模型了，中途加进去会让
         // 「一轮内工具集不变」那条契约失效（只加不减，所以不会让已宣布的工具消失）。
         noteToolCategoryExpansion(guard, toolName, argsJson, result, disclosedCategories);
@@ -1926,6 +2140,7 @@ public class AgentOrchestrator {
                 }
             } catch (Exception ignored) { /* Older subtask results have no effects. */ }
         }
+        noteDiagramRender(guard, toolName, result.output());
         if (!result.success() || result.tool() == null || result.tool().meta() == null) {
             return;
         }
@@ -1970,13 +2185,48 @@ public class AgentOrchestrator {
                     fileName = target.getName();
                 }
             }
+            // 巡检 1202-2230：write_file mode=overwrite 改的是 fileId 指的那份已有文本文件（.md/.txt），
+            // 不是新建——@ToolMeta 的 ADDED / fileArg=fileName 只描述 create 模式。按 id 报真名与 MODIFIED，
+            // 否则改动卡片写「当前文档 · 已新建」、计数「新建 1」。
+            String effect = meta.fileEffect();
+            if (isTextOverwrite(toolName, argsJson)) {
+                effect = "MODIFIED";
+                com.checkba.model.entity.ProjectFile target = fileByIdArg(argsJson);
+                if (target != null) {
+                    fileId = target.getId();
+                    fileName = target.getName();
+                }
+            }
             if (fileName == null || fileName.isEmpty()) {
                 // 说不出是哪份文件时用与给模型的反馈同一口径的「当前文档」；
                 // 它仍要发出去——检查点与改动卡片都靠这条 MODIFIED
                 fileName = activeDocDisplayName(null);
             }
             notifyFileChange(conversationId, fileName, fileId, generated != null && "doc_start_stream".equals(toolName)
-                    && extractArg(argsJson, "fileId") == null ? "ADDED" : meta.fileEffect(), projectId, guard);
+                    && extractArg(argsJson, "fileId") == null ? "ADDED" : effect, projectId, guard);
+        }
+    }
+
+    /** 直接改写已有文本文件字节的调用要改的那份文件（write_file overwrite / text_find_replace）；其他调用 null。 */
+    static Long textEditTarget(String toolName, String argsJson) {
+        if (!isTextOverwrite(toolName, argsJson) && !"text_find_replace".equals(toolName)) return null;
+        if (argsJson == null) return null;
+        try {
+            Object id = cn.hutool.json.JSONUtil.parseObj(argsJson).get("fileId");
+            return id == null || String.valueOf(id).isBlank() ? null : Long.valueOf(String.valueOf(id).trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** write_file 的整篇覆盖模式：改已有文本文件，不是新建（巡检 1202-2230）。 */
+    static boolean isTextOverwrite(String toolName, String argsJson) {
+        if (!"write_file".equals(toolName) || argsJson == null) return false;
+        try {
+            String mode = cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("mode");
+            return mode != null && "overwrite".equalsIgnoreCase(mode.trim());
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -1985,6 +2235,23 @@ public class AgentOrchestrator {
      * 但「新建并打开一份新文档」的那两个不是——把新文件的改动记在旧文档头上，
      * 改动卡片会把用户带去一份根本没动过的文件。
      */
+    /** 结局未知（编辑器桥超时等）时给模型的末位指令，替换失败指令（dev-board#471）。 */
+    static final String OUTCOME_UNKNOWN_INSTRUCTION = "(CRITICAL INSTRUCTION: The OUTCOME of this tool call is UNKNOWN - it did not confirm success or failure. "
+            + "The editor may still be applying it, and the change may already be in the document. Do NOT send the same call again "
+            + "and do NOT claim it succeeded or that it failed. Tell the user plainly, in ordinary words without tool names, that this step "
+            + "is not confirmed and ask them to check it in the editor before you continue.)";
+
+    /** 工具回执自己声明结局未知（{@code "outcomeUnknown": true}，如 EditorBridgeService.TIMEOUT_RESULT_JSON）。 */
+    static boolean outcomeUnknown(String output) {
+        if (output == null || !output.contains("outcomeUnknown")) return false;
+        try {
+            Object v = cn.hutool.json.JSONUtil.parseObj(output.trim()).get("outcomeUnknown");
+            return Boolean.TRUE.equals(v) || "true".equals(String.valueOf(v));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static boolean actsOnActiveDocument(String toolName) {
         if (toolName == null || NEW_DOCUMENT_TOOL_KINDS.containsKey(toolName)) {
             return false;
@@ -2274,6 +2541,9 @@ public class AgentOrchestrator {
         for (var row : inboxService.restartCheckpoints(userId)) {
             var state = agentRunStateService.get(row.getConversationId());
             if (state == null || state.status() != AgentRunStateService.RunStatus.INTERRUPTED) continue;
+            // 带作用域的会话（图表面板的 litigation-visual）由它自己的面板恢复；交给工作台会被装进主 AI 面板，
+            // 用户在那里续问时作用域不符、连接被拒（QA N23，dev-board#2125）
+            if (messageService.conversationScopeOf(row.getConversationId()) != null) continue;
             var cp = inboxService.restartCheckpoint(row);
             if (!restartAccountMatches(cp)) continue;
             try { requireInboxProjectAccess(row.getProjectId(), userId); }
@@ -2718,7 +2988,9 @@ public class AgentOrchestrator {
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(
                     projectFileService, request.getProjectId(), guard.activeFileId);
-            if (request.isDecisionAssistEnabled() && toolDecisionPolicy != null && agentMode != AgentMode.ASK) {
+            // 巡检 1203-0430：百炼平台通道不跑决策辅助（PRIVACY.md），开关被旧客户端打开也不建上下文
+            if (request.isDecisionAssistEnabled() && toolDecisionPolicy != null && agentMode != AgentMode.ASK
+                    && chatModelFactory.decisionAssistAvailable()) {
                 // Resolve the real channel once for this run; never promote a local run to cloud later.
                 try {
                     guard.decisionContext = new DecisionAssistContext(true, request.getProjectId(), userId,
@@ -2948,7 +3220,7 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
-            prepareToolCategoryPutBack(guard, request.getMessage(), agentMode);
+            prepareToolCategoryPutBack(guard, request.getMessage(), agentMode, messages);
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
             guard.unusableTools = toolRegistry.unusableToolNames();
@@ -3251,12 +3523,21 @@ public class AgentOrchestrator {
             // 1. Check for Native Tool Requests (Priority 1)
             if (aiMessage.hasToolExecutionRequests()) {
                 log.info("Detected Native Tool Requests: {}", aiMessage.toolExecutionRequests());
+                if (aiContent != null && !aiContent.isBlank()) guard.toolRoundText.append(aiContent).append('\n');
 
                 // 打转首次干预的提示语（本轮末位追加一条），null 表示未检出
                 String stuckNudge = null;
 
                 java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeRequests =
                         aiMessage.toolExecutionRequests();
+                // 原生批次里「读之后跟写」有多常见（model-matrix 统计）；这类写入在下面推迟，与 XML 分支相同
+                if (nativeRequests.size() > 1) {
+                    log.info("[NativeBatch] conv={} size={} writeAfterRead={}", conversationId, nativeRequests.size(),
+                            writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
+                                    toolRegistry::isReadOnlyTool));
+                }
+                boolean readInNativeBatch = false;
+                java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)
                 for (int nativeIndex = 0; nativeIndex < nativeRequests.size(); nativeIndex++) {
                     dev.langchain4j.agent.tool.ToolExecutionRequest req = nativeRequests.get(nativeIndex);
@@ -3279,19 +3560,47 @@ public class AgentOrchestrator {
                         handleCancellation(guard, projectId, userId, executionLog);
                         return;
                     }
+                    // 同批里排在只读调用之后的写入（dev-board#1982 后续）：参数是在读到结果之前写的。2026-12-08 实测
+                    // Haiku 4.5 原生同批发 deadline_compute + task_create，日期先猜、还标 dateBasis=COMPUTED。
+                    // 本条及其后全部配上「未执行」结果（原生协议要求每个 tool_call 都有结果），让模型看过结果再重发。
+                    if (readInNativeBatch && !toolRegistry.isReadOnlyTool(req.name())) {
+                        log.warn("Deferring {} native write call(s) for {}: issued in the same batch as earlier reads",
+                                nativeRequests.size() - nativeIndex, conversationId);
+                        cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard,
+                                WRITE_AFTER_READ_DEFERRED);
+                        break;
+                    }
+                    // 同批逐字相同的写入只执行一次（只在这一批里比，跨批、跨轮从不去重）：重复的那条只配结果，不出卡片。
+                    // 编辑器操作（doc_/sheet_/slide_）不去重：它们多是相对操作，「插两个分页符」「撤销两次」就是发两条一样的
+                    if (!toolRegistry.isReadOnlyTool(req.name()) && !ClientCapabilityService.isLowaTool(req.name())
+                            && !writesInBatch.add(batchCallKey(req.name(), req.arguments()))) {
+                        log.warn("Skipping duplicate native write call {} in one batch for {}", req.name(), conversationId);
+                        messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, DUPLICATE_IN_BATCH));
+                        continue;
+                    }
+                    if (informsLaterCalls(req.name(), toolRegistry::isReadOnlyTool)) readInNativeBatch = true;
                     // 面板可见性：原生工具调用复用 <process> XML 协议推送给前端，
                     // 与模型自发的 XML tool_code 走同一套任务卡渲染管线（修复：原生轮次面板无任何输出，看似卡死）
                     String displayName = toolRegistry.resolve(req.name())
                             .map(ToolRegistry.RegisteredTool::displayName)
                             .orElse(req.name());
-                    sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
-                            displayName.replace("\"", "'"), req.name(),
-                            AgentTagProtocol.escape(truncate(req.arguments(), 200))));
+                    // 模型把回复标签当工具调（dev-board#2110：DeepSeek 原生调 "artifact" 交计划）：
+                    // 不是用户要的一步操作，不进过程卡与历史（否则显示成失败步骤、计划标题变红），
+                    // 只回喂模型一句「把标签写进回复正文」。
+                    boolean replyTagCall = AgentTagProtocol.TAGS.contains(req.name()) && !toolRegistry.hasTool(req.name());
+                    if (!replyTagCall) {
+                        sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
+                                displayName.replace("\"", "'"), req.name(),
+                                AgentTagProtocol.escape(truncate(req.arguments(), 200))));
+                    }
 
                     String result;
                     boolean success;
                     AskUserQuestion confirmGate = null;
-                    if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
+                    if (replyTagCall) {
+                        result = replyTagCallCorrection(req.name());
+                        success = false;
+                    } else if (agentMode == AgentMode.ASK && !askAllows(req.name())) {
                         result = "Error: ASK mode permits only read-only attachment, memory and version inspection tools.";
                         success = false;
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
@@ -3347,7 +3656,7 @@ public class AgentOrchestrator {
                     // 先落执行日志再入栈：入栈那步一旦抛异常（历史上就是上面的 ensureNotBlank），
                     // 排在它后面的 append 不会执行，崩溃轮的过程卡整段丢失、历史里无从回放
                     int persistedToolLimit = toolOutputDisplayLimit(req.name());
-                    appendBoundedExecutionLog(executionLog, String.format(
+                    if (!replyTagCall) appendBoundedExecutionLog(executionLog, String.format(
                         "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                         displayName.replace("\"", "'"), req.name(),
                         AgentTagProtocol.escape(truncate(req.arguments(), persistedToolLimit)), nativeToolStatus,
@@ -3355,7 +3664,7 @@ public class AgentOrchestrator {
 
                     // 载荷先截断再中和：截断口径按原文字数（与前端「...(截断)」提示一致），
                     // 中和只保证载荷不会顶掉外层标签（AgentTagProtocol，两侧契约）
-                    sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
+                    if (!replyTagCall) sendTextDelta(guard, String.format("<tool_output status=\"%s\">%s</tool_output>",
                             nativeToolStatus,
                             AgentTagProtocol.escape(truncate(result, toolOutputDisplayLimit(req.name())))));
 
@@ -3448,6 +3757,7 @@ public class AgentOrchestrator {
             // We need to parse this manually because we forced XML output in System Prompt.
             if (xmlToolCallParser.containsToolCall(content)) {
                 log.info("Detected XML Tool Code in content. Parsing...");
+                guard.toolRoundText.append(content).append('\n');
 
                 // 提取LLM选择的process name，用于历史记录保存时保持一致性
                 String llmProcessName = xmlToolCallParser.extractProcessName(content).orElse(null);
@@ -3489,7 +3799,7 @@ public class AgentOrchestrator {
                     }
                     // 同一条文字回复里排在读取/计算之后的写入（dev-board#1982）：参数是在读到结果之前写的
                     // （实录：deadline_compute ×2 与 task_create ×4 同批，期限按猜的年份入库）。先不执行，
-                    // 让模型看过前面的结果再重发。原生批次不受影响。
+                    // 让模型看过前面的结果再重发。原生批次同样推迟（见原生分支）。
                     if (readInXmlBatch && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         log.warn("Deferring {} XML write call(s) for {}: written in the same reply as earlier reads",
                                 xmlCalls.size() - xmlIndex, conversationId);
@@ -3497,7 +3807,7 @@ public class AgentOrchestrator {
                         toolExecuted = true;
                         break;
                     }
-                    if (toolRegistry.isReadOnlyTool(call.toolName())) readInXmlBatch = true;
+                    if (informsLaterCalls(call.toolName(), toolRegistry::isReadOnlyTool)) readInXmlBatch = true;
                     String code = call.rawCode();
                     log.info("Parsed XML tool: {}", call.toolName());
 
@@ -3586,8 +3896,16 @@ public class AgentOrchestrator {
                             // 「说给用户听」的那一步：原文仍然完整留在 Output/日志里，模型自己
                             // 纠错时还是要看得到真实参数名。
                             : "(CRITICAL INSTRUCTION: The tool FAILED - the operation did NOT take effect. Do NOT claim the task is done. Read the Output above, then either fix the call (correct arguments, or verify state with a read-only tool) or use `<final>` to tell the user plainly what failed and why. When explaining to the user, describe the failure in plain language for a non-technical audience — never quote internal tool/function names, parameter names, or call syntax (e.g. `tool_name(param=...)`) from the Output; paraphrase what went wrong and what you will do next instead. Never report success for a failed tool.)";
+                    // dev-board#471：编辑器桥超时回执带 outcomeUnknown=true——后端不再等，不等于没执行。
+                    // 失败指令末位那句「did NOT take effect」会压过回执里「可能已写入、不要重发」，
+                    // 模型原样重发、内容插两遍。结局未知单列第三态：不说成功也不说失败，不重发，如实告诉用户。
+                    String modelStatus = statusPrefix;
+                    if (!xmlToolSuccess && outcomeUnknown(result)) {
+                        modelStatus = "UNKNOWN";
+                        instruction = OUTCOME_UNKNOWN_INSTRUCTION;
+                    }
                     String feedbackMsg = String.format("[System Tool Execution Log]\nTool: %s\nStatus: %s\nOutput: %s\n\n%s",
-                        code, statusPrefix, result, instruction);
+                        code, modelStatus, result, instruction);
 
                     // 防走神注入：任务清单状态随工具反馈一起带回（刚更新清单的轮次不注入）
                     if (!"todo_write".equals(call.toolName())) {
@@ -3823,7 +4141,7 @@ public class AgentOrchestrator {
                         log.info("Updating Conversation Title to: {}", newTitle);
                         try {
                             // Update Folder Name in "AI Assistant Files"
-                            projectFileService.renameConversationFolder(conversationId, newTitle, userId);
+                            projectFileService.renameConversationFolder(Long.valueOf(projectId), conversationId, newTitle, userId);
                         } catch (Exception e) {
                              log.warn("Failed to update conversation folder title", e);
                         }
@@ -3872,10 +4190,23 @@ public class AgentOrchestrator {
             // 3.37 声称做了却没调用：本轮一个工具都没执行，回答却点名了真实工具（「我调用了 save_memory」）。
             // 百炼 qwen 实录（s05 导出 PDF / s11 记住）：只写「已导出 / 已记录」就收尾，「记住」硬保险提醒后仍照写。
             if (!summaryOnly) {
-                String claimNudge = claimedToolNudgeIfNeeded(guard, content, agentMode, toolRegistry::hasTool);
+                String claimNudge = claimedToolNudgeIfNeeded(guard, guard.toolRoundText + content, agentMode,
+                        toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (claimNudge != null) {
                     log.warn("Answer names tools that never ran in {}, injecting one corrective round", conversationId);
                     messages.add(dev.langchain4j.data.message.UserMessage.from(claimNudge));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
+            // 3.375 要列事项却没在本轮调 task_list（dev-board#2105 后续）：Haiku 凭记忆列表，还编进一条库里没有的事项
+            if (!summaryOnly && toolRegistry.hasTool(TASK_LIST_TOOL)) {
+                String relistNudge = relistNudgeIfNeeded(guard, agentMode);
+                if (relistNudge != null) {
+                    log.warn("Task list answered without task_list in {}, injecting one corrective round", conversationId);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(relistNudge));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
                     return;
@@ -3977,7 +4308,13 @@ public class AgentOrchestrator {
                     sendTextDelta(guard, figuresNotice);
                     content = content + figuresNotice;
                 }
-                String notice = falseClaimNotice(guard, content, toolRegistry::hasTool);
+                String diagramNotice = diagramNotDeliveredNotice(guard);
+                if (diagramNotice != null) {
+                    log.warn("Diagram render failed in {} and no diagram was delivered, appending an honest notice", conversationId);
+                    sendTextDelta(guard, diagramNotice);
+                    content = content + diagramNotice;
+                }
+                String notice = falseClaimNotice(guard, content, toolRegistry::hasTool, toolRegistry::isReadOnlyTool);
                 if (notice != null) {
                     log.warn("Answer still claims an edit after the corrective round in {}, appending an honest notice", conversationId);
                     sendTextDelta(guard, notice);
@@ -4102,7 +4439,9 @@ public class AgentOrchestrator {
                     && chatModelFactory.resolveProvider() == com.checkba.config.AiModelProperties.Provider.AWD_CLOUD) {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
-                        LangText.of("AI 额度已用完，这次没有扣费，请充值后重试", "Your AI credit has run out; this request wasn't charged. Top up and retry"),
+                        // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
+                        LangText.of("AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
+                                "Your AI credit has run out, so the AI stopped here. The step that hit the limit wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
                         "no_credits");
             }
             if (accountError != null) {
@@ -4492,7 +4831,8 @@ public class AgentOrchestrator {
      *
      * <p>ASK 模式只下发只读记忆和版本检查工具，裁不裁、放不放回都一样，不做。
      */
-    private void prepareToolCategoryPutBack(RunGuard guard, String userMessage, AgentMode agentMode) {
+    private void prepareToolCategoryPutBack(RunGuard guard, String userMessage, AgentMode agentMode,
+                                            java.util.List<dev.langchain4j.data.message.ChatMessage> history) {
         ToolDisclosurePolicy policy = this.toolDisclosurePolicy;
         if (guard == null || policy == null || agentMode == AgentMode.ASK) {
             return;
@@ -4502,6 +4842,8 @@ public class AgentOrchestrator {
             return;
         }
         java.util.Set<String> putBack = new java.util.LinkedHashSet<>(policy.categoriesPutBackFor(userMessage));
+        // 跟进上一条回复的事（「那个标记为完成」）：上一条回复用过的类目一并放回（dev-board#1981）
+        putBack.addAll(policy.categoriesUsedInLastReply(history));
         for (com.checkba.service.ai.skill.SkillRouter.ActiveSkill skill : skillRouter.activeSkills(guard.runId)) {
             if (skill.definition().getAllowedTools() != null) {
                 guard.skillToolNames.addAll(skill.definition().getAllowedTools());
@@ -5306,7 +5648,12 @@ public class AgentOrchestrator {
         int open = prefix.lastIndexOf("<final>");
         boolean unclosed = open >= 0 && prefix.indexOf("</final>", open) < 0;
         String lead = tail.stripLeading();
-        if (unclosed && lead.startsWith("<final>")) return prefix + lead.substring("<final>".length());
+        boolean opensFinal = lead.startsWith("<final>");
+        // QA N11/N20：续写把断开的那一行（或它所在的整条）重写时去掉重复部分（与前端 continueSeam.js 同一规则）
+        String body = opensFinal ? lead.substring("<final>".length()) : tail;
+        String trimmed = ContinuationSeam.trimRestart(ContinuationSeam.cutTail(prefix), body);
+        if (!trimmed.equals(body)) return prefix + (opensFinal && !unclosed ? "<final>" : "") + trimmed;
+        if (unclosed && opensFinal) return prefix + lead.substring("<final>".length());
         return content;
     }
 
@@ -5630,6 +5977,15 @@ public class AgentOrchestrator {
         return m.find() ? m.group(1) : null;
     }
 
+    /** 回复标签被当成原生工具调用时回喂模型的纠正（只给模型看，不进过程卡）。 */
+    static String replyTagCallCorrection(String tag) {
+        return "Error: '" + tag + "' is not a tool and nothing was executed. It is a reply tag: write <" + tag
+                + " ...>...</" + tag + "> directly in your reply text"
+                + ("artifact".equals(tag)
+                        ? ", e.g. <artifact type=\"implementation_plan\" name=\"...\">plan text</artifact>."
+                        : ".");
+    }
+
     /**
      * 挑回复里要落盘的计划类 artifact（属性顺序不定）：有 implementation_plan 就取第一个
      * implementation_plan（要停机等审批的那份），没有才取第一个 task_list；
@@ -5932,7 +6288,15 @@ public class AgentOrchestrator {
         if (!toolRegistry.requiresConfirmation(toolName)) return null;
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
-        AskUserQuestion question = DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId());
+        Long project;
+        try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
+        catch (NumberFormatException notNumeric) { project = null; }
+        final Long confirmProject = project;
+        AskUserQuestion question = DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
+                fileId -> projectFileService == null || confirmProject == null ? null
+                        : projectFileService.findFile(fileId)
+                                .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
+                                .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
         AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson);
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);

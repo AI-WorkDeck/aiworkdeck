@@ -74,6 +74,10 @@
         {
           "name": "awd:note",
           "value": "Vendored under litviz/skills, litigation-visual pack"
+        },
+        {
+          "name": "awd:pack",
+          "value": "litigation-visual"
         }
       ]
     },
@@ -92,6 +96,10 @@
         {
           "name": "awd:note",
           "value": "Vendored under litviz/skills, litigation-visual pack"
+        },
+        {
+          "name": "awd:pack",
+          "value": "litigation-visual"
         }
       ]
     },
@@ -110,6 +118,10 @@
         {
           "name": "awd:note",
           "value": "Vendored under official-plugins/dpia-workbench/runtime/upstream, optional plugin"
+        },
+        {
+          "name": "awd:plugin",
+          "value": "dpia-workbench"
         }
       ]
     },
@@ -236,6 +248,10 @@
         {
           "name": "awd:note",
           "value": "dot binary and three plugins, litigation-visual pack"
+        },
+        {
+          "name": "awd:pack",
+          "value": "litigation-visual"
         }
       ]
     },
@@ -254,6 +270,10 @@
         {
           "name": "awd:note",
           "value": "draw.io webapp, litigation-visual pack"
+        },
+        {
+          "name": "awd:pack",
+          "value": "litigation-visual"
         }
       ]
     },

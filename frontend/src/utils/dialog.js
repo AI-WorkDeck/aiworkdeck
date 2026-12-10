@@ -88,7 +88,8 @@ function enqueue(kind, opts, fallback) {
 
 /**
  * 确认框。opts：{ title, content, showCancel, confirmText, cancelText, danger,
- * editable, placeholderText, checkLabel }（checkLabel 非空时多一个勾选项，勾上才能确认）（也接受 uni 的 confirmColor，红色映射成 danger）。
+ * editable, placeholderText, checkLabel, optionLabel, optionChecked }（checkLabel 非空时多一个勾选项，勾上才能确认；
+ * optionLabel 非空时多一个可选勾选项，初值 optionChecked，确认时结果带 option）（也接受 uni 的 confirmColor，红色映射成 danger）。
  * 返回 Promise<{ confirm, cancel, content? }>，content 只在 editable 且确认时有。
  */
 export function showDialog(opts = {}) {
@@ -97,6 +98,7 @@ export function showDialog(opts = {}) {
     const confirm = !!(r && r.confirm)
     const res = { confirm, cancel: !confirm }
     if (confirm && o.editable) res.content = String((r && r.content) || '')
+    if (confirm && o.optionLabel) res.option = !!(r && r.option)
     return res
   })
 }
@@ -118,8 +120,8 @@ export function installUniDialogBridge() {
   if (bridgeInstalled) return
   bridgeInstalled = true
   try {
-    uni.addInterceptor('showModal', { invoke: createModalInvoke(showDialog, t) })
-    uni.addInterceptor('showActionSheet', { invoke: createSheetInvoke(showSheet, t) })
+    uni.addInterceptor('showModal', { invoke: createModalInvoke(showDialog, t, ensureHost) })
+    uni.addInterceptor('showActionSheet', { invoke: createSheetInvoke(showSheet, t, ensureHost) })
   } catch (e) {
     // 接管失败时退回 uni 原生弹窗，至少功能还在
     console.warn('[dialog] uni 弹窗接管失败:', e)

@@ -15,6 +15,8 @@ public class CheckbaApplication {
 
     public static void main(String[] args) {
         SpringApplication application = new SpringApplication(CheckbaApplication.class);
+        application.addListeners(new com.checkba.localcore.DesktopDatabaseLockGuard());
+        com.checkba.config.StartupTrace.configure(application);
         com.checkba.localcore.LocalCoreApplication.configure(application);
         application.run(args);
         log.info("Checkba AI Agent Backend is running!");

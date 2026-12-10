@@ -541,6 +541,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
 15. **取件不许在读流的那条线程上跑**（`dispatchNudge`）。一次 PULL/PUSH 的 request 超时给到 10 分钟（200MB），在门铃线程上直接 `pollTransferCommands()` 就等于这十分钟里后来的每一条 nudge 都读不到；而云端 `ReferenceRequestStore.TTL_MS` 只有 60 秒、`isOnline` 仍报在线，于是参考读取被照常受理、然后白等到超时，律师看到的是「桌面端 60 秒内未响应」——桌面端明明连着。按种类各一条任务（`nudgeQueued` 收敛：同种最多一条在跑、一条在排），**固定单线程池同样不行**，那只是把参考读取排到传输后面。护栏 `MobileRelayClientDoorbellTest`。
 16. **换账号必须重建门铃流**（`accountSwitched`）。云端只在**建连那一刻**把流登记在 `(userId, deviceId)` 名下，之后不再鉴权；其余出站都经 `currentToken()` 的换账号守卫自动改投新账号，唯独这条流留在旧账号上，新账号那边 `isOnline` 恒为假，`desk:` 来源整块失效，而且报的是「多半是版本较旧」这种完全不对的诊断。判据是每读到一行比一次 `accountFingerprintOrNull()`（云端 15 秒一个 `ping`，至多晚一个 ping），变了就断开重连，退避按 `REBIND` 走下限。护栏同上。
 17. **手机端能碰到的用户可见报错一律 `LangText.of(zh, en)`**（dev-board#843）。国际版账号的请求带 `X-App-Language: en-US`（#837），`AppLanguageRequestFilter` 只在这一次请求里切英文；写死的中文串会原样漏给英文用户（原始复现：`MailRouter.normalize` 的「邮箱格式不正确」）。登录/发码链路的共享文案在 `AuthAbuseGuard`、`VerificationCodeStore`、`MailRouter`、`SmtpMailGateway`、`TwilioSmsGateway`，新增报错照此包。**例外：「未登录」「请先登录」在抛出点保持中文字面量**——`GlobalExceptionHandler` 靠精确匹配这两个字面量判 4010，翻译放在出口的 `localizedAuthMessage`。面向模型的参考读取结果（`DesktopRefHandler`、`ReferenceRequestStore`）不在此列。护栏 `MobileApiLanguageTest`。
+18. **手建的 `MobileRelayClientService` 必须 `shutdown()`**（dev-board#2107）。不在 Spring 容器里就没人跑 `@PreDestroy`；热轮询每轮按**当时**的窗口常量顺延截止时间，测试收尾把常量调回 120 秒后，它会对已关的本地端口再轮询两分钟，端口被后面测试的 `HttpServer` 复用时请求就打到人家身上（`DecisionAssistServiceTest` 因此红过 master CI）。`shutdown()` 关停热循环 + 门铃 + 取件；守卫 `MobileRelayClientShutdownGuardTest`（扫描测试源码）与 `MobileRelayClientHttpTest.shutdownStopsTheHotLoop`。
 
 ## 验证
 
@@ -593,6 +594,8 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   当前账户/本设备云项目目录→完整状态→分块下载到临时文件→`importObject` 整体验 hash/长度并原子发布；
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
+- **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）。
+- **按项目清除云端历史（dev-board#2028）**：`DELETE /backup/version-objects?deviceId=&projectKey=` → `MobileVersionObjectService.purgeProject`，只动会话本人账号该设备该项目的行，标 pendingDeletion 后由 `cleanDeleted`（60 s）先删字节再删回执；刻意不查备份同意与目录行（关备份后、项目目录镜像已删后仍要能删），日志带 `[audit]`。桌面端：`LocalVersionObjectStore.deleteProject` 先写 `version-objects/.cloud-purge/<projectId>` 标记，`syncVersionObjectBackups` 在上传前逐个 DELETE，200 才清标记；失败保留重试、不阻塞其他上传（误删重新启用项目的新对象会被下一轮补传）。护栏 `MobileVersionObjectServiceTest.purgeProjectDeletesOnlyThatProjectsObjectsAndTheirBytes`、`MobileRelayClientHttpTest.deletedHistoryIsPurgedFromTheCloudAndAFailedPurgeIsRetriedWithoutBlockingUploads`。
 
 ## 2026-11-03 临时项目、转存与订阅接口（dev-board#1655/#1656）
 

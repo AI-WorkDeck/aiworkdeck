@@ -2298,6 +2298,7 @@ public class LawFirmManagementService {
                 .contingencyRateBps(contingencyBps != null ? contingencyBps : 0)
                 .ethicalWallApplied(Boolean.TRUE.equals(boolVal(params.get("ethicalWallApplied"))))
                 .clientWaiverUploaded(Boolean.TRUE.equals(boolVal(params.get("clientWaiverUploaded"))))
+                .jurisdiction(string(params, "jurisdiction", null))
                 .build();
     }
 
@@ -2628,7 +2629,9 @@ public class LawFirmManagementService {
         Map<Long, String> out = new LinkedHashMap<>();
         for (User u : userRepository.findAll()) {
             if (u.getId() != null) {
-                out.put(u.getId(), firstNonBlank(u.getDisplayName(), u.getUsername(), "律师#" + u.getId()));
+                // 打码手机号/邮箱不当人名（QA N15）：没有真名时用「律师 #id」，用户在个人资料里设昵称后即显示真名
+                out.put(u.getId(), firstNonBlank(com.checkba.util.PersonNames.personName(u.getDisplayName()),
+                        com.checkba.service.LangText.of("律师 #" + u.getId(), "Lawyer #" + u.getId())));
             }
         }
         return out;

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  "signOutDeviceLeftTitle": "このコンピューターでログアウトしました",
+  "signOutDeviceLeftContent": "AI WorkDeck のウェブサイトに接続できなかったため、このコンピューターはウェブサイトのアカウントページの「接続済みデバイス」にまだ表示されている可能性があります。今後使わない場合は、そこから削除してください。",
   "updatePreparing": "アップデートを確認・準備しています…",
   "updatePreparingMount": "アップデートを準備中：インストーラをマウントしています（通常は数分かかります）…",
   "updatePreparingPackage": "アップデートを準備中：ファイルをパッケージ化しています（通常は数分かかります）…",

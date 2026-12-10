@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits deze maand ({month})",
   "usageUnavailable": "Het verbruik van deze maand is tijdelijk niet uitleesbaar; dat betekent niet dat het nul is.",
   "budgetTitle": "Verbruiksmeldingen",
-  "budgetSubtitle": "Stel een drempel in op 0 om deze uit te schakelen. Dit bepaalt wanneer we om bevestiging vragen, niet een harde limiet.",
+  "budgetSubtitle": "Stel in op 0 om uit te schakelen. Dit bepaalt wanneer we u waarschuwen, niet een harde limiet.",
   "budgetLowBalanceLabel": "Waarschuw wanneer het saldo daalt onder",
   "budgetLowBalanceNote": "Toont een waarschuwing op dit paneel zodra het saldo onder dit bedrag zakt, zodat een transcriptie niet halverwege stopt.",
   "budgetUnit": "Tegoed (Credits)",

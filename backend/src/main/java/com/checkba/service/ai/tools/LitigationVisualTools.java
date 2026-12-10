@@ -41,6 +41,12 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class LitigationVisualTools implements AgentToolComponent {
 
+    /** 企业洁净版不含诉讼可视化（litviz 为 AGPL-3.0-only）：整组不下发给模型（dev-board#1941）。 */
+    @Override
+    public boolean isAvailable() {
+        return !com.checkba.service.pack.BuildProfile.excludesPlugin("litigation-visual");
+    }
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LitigationVisualTools.class);
 
     private static final Long AGENT_USER_ID = 10001L;
@@ -51,7 +57,36 @@ public class LitigationVisualTools implements AgentToolComponent {
      * 第四件 map.json 不在这个逗号列表里——它由 render 方法单独落盘，
      * 丢了就没法「换风格」时不重新问模型。
      */
-    private static final String DEFAULT_FORMATS = "svg,png,drawio";
+    static final String DEFAULT_FORMATS = "svg,png,drawio";
+
+    /** checkpoint.py 的 FORMAT_MENU 顺序：卡上的编号 1–5 就是这个顺序（测试对着真脚本的输出核）。 */
+    static final List<String> FORMAT_MENU_KEYS = List.of("svg", "png", "pptx", "vsdx", "drawio");
+
+    /**
+     * 上游 checkpoint.py 第④问写死「不回 = 1,3（SVG + PPTX）」，那是上游 render.py 的默认；
+     * 本产品流程图/关系图不传 formats 时按 {@link #DEFAULT_FORMATS} 出（用户反馈「版本太多」后收窄）。
+     * 卡上承诺的默认必须等于实际交付（dev-board#2122：答「都按默认」却没有 PPTX）。
+     * 不给上游打补丁（同 ChartsUiLanguage 的做法），在这里按 DEFAULT_FORMATS 改写那一句。
+     * 时间轴的默认仍是 SVG + PPTX（它自己的管线按卡出图，卡与产物一致）——两种图默认不同，留待统一评审。
+     */
+    static String withDeliveredDefaultFormats(String questions) {
+        if (questions == null) return null;
+        List<String> keys = List.of(DEFAULT_FORMATS.split(","));
+        StringBuilder nums = new StringBuilder();
+        StringBuilder names = new StringBuilder();
+        for (String k : keys) {
+            int i = FORMAT_MENU_KEYS.indexOf(k);
+            if (i < 0) continue;
+            if (nums.length() > 0) { nums.append(','); names.append(" + "); }
+            nums.append(i + 1);
+            names.append("drawio".equals(k) ? "drawio" : k.toUpperCase(java.util.Locale.ROOT));
+        }
+        return DEFAULT_FORMAT_LINE.matcher(questions)
+                .replaceFirst(java.util.regex.Matcher.quoteReplacement("不回 = " + nums + "（" + names + "）"));
+    }
+
+    private static final java.util.regex.Pattern DEFAULT_FORMAT_LINE =
+            java.util.regex.Pattern.compile("不回 = [0-9,]+（[A-Za-z +]+）(?=[^\\n]*全部)");
 
     /**
      * 产物与语义地图的身份标记，写在 wpsFileId 前缀里。
@@ -198,18 +233,19 @@ public class LitigationVisualTools implements AgentToolComponent {
             if (st != null && fingerprint.equals(st.pendingCheckpointFingerprint)
                     && st.pendingCheckpointQuestions != null) {
                 st.checkpointCalls++;
-                return st.pendingCheckpointQuestions + repeatedCheckpointNotice(st.checkpointCalls);
+                return st.pendingCheckpointQuestions + repeatedCheckpointNotice(st.checkpointCalls)
+                        + ChartsUiLanguage.askInUiLanguageNote();
             }
 
             LitigationVisualService.Result r = litviz.checkpoint(tmp, suggest);
             if (!r.ok()) return "错误：生成确认问题失败：" + r.error();
-            String questions = r.raw().getStr("questions", "");
+            String questions = withDeliveredDefaultFormats(r.raw().getStr("questions", ""));
             if (st != null) {
                 st.pendingCheckpointFingerprint = fingerprint;
                 st.pendingCheckpointQuestions = questions;
                 st.checkpointCalls = 1;
             }
-            return questions + CHECKPOINT_NEXT_STEPS;
+            return questions + CHECKPOINT_NEXT_STEPS + ChartsUiLanguage.askInUiLanguageNote();
         } catch (IllegalArgumentException e) {
             return "语义地图不是合法 JSON：" + e.getMessage();
         } catch (Exception e) {
@@ -316,7 +352,7 @@ public class LitigationVisualTools implements AgentToolComponent {
                 return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + st.lastRenderNote
                         + "\n\n[本次调用没有重新出图] 这张图刚刚已经用同一份语义地图出过了，"
                         + "文件都在上面那个文件夹里。不要再调用 litigation_render；"
-                        + "直接把交付说明讲给用户即可。";
+                        + "直接把交付说明讲给用户即可。" + ChartsUiLanguage.replyInUiLanguageNote();
             }
 
             String safeName = sanitize(diagramName, "诉讼图");
@@ -400,7 +436,7 @@ public class LitigationVisualTools implements AgentToolComponent {
                 st.pendingCheckpointQuestions = null;
                 st.checkpointCalls = 0;
             }
-            return GeneratedFileLocation.createdResults(deliveredFiles, note);
+            return GeneratedFileLocation.createdResults(deliveredFiles, note + ChartsUiLanguage.replyInUiLanguageNote());
 
         } catch (IllegalArgumentException e) {
             return "语义地图不是合法 JSON：" + e.getMessage();
@@ -412,6 +448,14 @@ public class LitigationVisualTools implements AgentToolComponent {
             deleteTreeQuietly(work);
         }
     }
+
+    /**
+     * 交付说明就是本轮的结尾。真机上模型交付完常再挂一个 <question>（「要不要调整？」），
+     * 面板就把它渲成一张待答的问题卡，看起来像流程没走完（dev-board#2114，awd shell）。
+     * 时间轴与流程图/关系图两条交付共用这一句。
+     */
+    static final String DELIVERY_ENDS_THE_TURN =
+            "交付说明以陈述结束本轮：不要再用 <question> 追问（例如「要不要调整」），用户要改会自己说。";
 
     // ==================== 辅助 ====================
 
@@ -458,7 +502,8 @@ public class LitigationVisualTools implements AgentToolComponent {
             // 语义地图那句是给 write_file 冲动的另一道闸：它已经随图落盘了。
             sb.append("\n[本图已交付] 不要再调用 litigation_render（除非用户要求改内容或换风格）。"
                     + "语义地图已随图存为 ").append(folder.getName()).append(".map.json，"
-                    + "不需要你另外用 write_file 保存一份。现在把上面的交付说明讲给用户即可。\n");
+                    + "不需要你另外用 write_file 保存一份。现在把上面的交付说明讲给用户即可。")
+              .append(DELIVERY_ENDS_THE_TURN).append("\n");
         }
         return sb.toString();
     }

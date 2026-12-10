@@ -16,6 +16,10 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
 
 **绝对不要让模型手写 SVG 坐标。**
 
+## 企业洁净版（dev-board#1941）
+
+clean 档位整块不含诉讼可视化（litviz 为 AGPL-3.0-only）：插件不随包、`litigation-visual` pack 不下载、`LitigationVisualTools` / `LitigationTimelineTools` 的 `isAvailable()` 为 false 不下发给模型、广场显示「本版本不含」。判据 `BuildProfile.excludesPlugin/excludesPack`，清单在 `legal/licence-policy.json`。
+
 ## 关键文件
 
 **引擎（vendor，别手改）**
@@ -39,7 +43,9 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
 - `litviz/tests/test_cli.py` — 契约测试（含时间轴管线端到端）+ 连带跑上游两套回归。
 - 时间轴材料进管线前去掉待处理修订标记（`DocxPendingRevisionText.stripMarkers`），`pick.name_of` 去「01-」序号与原扩展名、上限 24 字；
   模型把指引照抄进 `<question>`（含 `stage=` 等）时，面板改显该步 `litigation_timeline_step` 输出里给用户的清单（dev-board#1965）。
-  管线各轮提示仍只有中文，英文界面下的多语种化尚未做。
+  管线各轮提示仍由上游脚本生成中文；非中文界面由 `ChartsUiLanguage` 在工具结果末尾附「只给模型」的转述说明（界面语言、编号/默认项/顺序不变、固定译名表），
+  kickoff 加一行语言要求；「第N轮 · 」编号一律去掉只留主题（QA N8，dev-board#2053）。不改上游。非中文界面时面板兜底只删泄漏的指引行、保留模型的译文问题；
+  用户选「不出图」等停止项后无图结束显示中性的已停止（cancelled），不当失败。评测：`scripts/eval/sentences/charts-lang-en.json`（--profile intl）。
 
 **后端**
 - `service/ai/LitigationVisualService.java` — 进程边界：定位 Python 与 litviz 目录、
@@ -126,7 +132,7 @@ JSON 对不对，不取决于模型对像素多聪明——这是上游的核心
 签发接口可携带原 conversationId 显式归类；服务端核对原用户/项目，不按标题猜测或批量改历史。
 每次「开始出图」都新签一个独立会话（dev-board#1713：沿用旧会话会把上一轮的推理带进新确认框），追问（`message`）仍沿用当前会话；左侧默认只呈现当前问题；完整问答在可展开区域回看，
 确认原文与审批内容限高滚动而非截断。`message` 操作只在完成态接受追问，仍逐轮授权并显式挂技能。
-状态为 AWAITING_INPUT 却解析不出结构化问题时，先 recover() 重读历史（每轮一次），仍没有就用最后一条助手气泡正文（剔除指引块与含工具名/协议的行）作自由作答问题，剔完为空才报「没有收到完整问题」。完成态恢复也读取服务端历史；展示使用 displayContent，不能泄露 kickoff/确认协议提示。
+状态为 AWAITING_INPUT 却解析不出结构化问题时，先 recover() 重读历史（每轮一次），仍没有就用最后一条助手气泡正文（剔除指引块与含工具名/协议的行）作自由作答问题，剔完为空才报「没有收到完整问题」。重读后若服务端已收下回答（末条是用户消息或本轮仍在跑），那条等待信号是上一轮的：回到运行中，不报失败——失败是终态，会把本轮随后交付的图连同图廊刷新一起吞掉（巡检 1203-1630、1205-1350）。完成态恢复也读取服务端历史；展示使用 displayContent，不能泄露 kickoff/确认协议提示。
 每轮重置产物信号，历史 fileChanges 按最新请求及助手消息归属核对，不能把上一张图当新成果。
 普通追问有文本回复即可结束，不虚构新增图；实际新图仍须在图廊按文件 ID 验证后打开。
 两种 render 工具只对返回的已登记产物 ID 发新增文件事件，无文件的文本结果不能退回“当前文档”卡。
@@ -266,6 +272,12 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
 
 ## 已知地雷
 
+- **上游管线按「会读文件的 agent」写，AWD 模型读不到管线临时目录**（QA N19，dev-board#2114）：`scope`（style 末尾自动跑）
+  只打印「读 scope.txt 逐句判定」，句子写在临时目录的 scope.txt 里。国内 DeepSeek 第一轮确认后就去找 scope.txt、
+  自己重编句号，图出不来（0.94 前就有）。`LitigationTimelineTools.inlineScopeSentences` 把 scope.txt 的「[i] 句子」
+  嵌进阶段返回、删掉指向文件的行。上游再新增「读某某文件」的打印时，同样要在 Java 层把内容嵌进返回。
+  另：每个阶段都问用户、每次回答是新回合，`litigation_timeline_start/_step` 的结果靠
+  `HistoryReplayShape.PIPELINE_RESULT_TOOLS` 在历史回放里保留（它们不是只读工具，#2036 的只读引用不覆盖）。
 - **出图引擎目录的解析链最前面多了一档「能力槽」**（v2.10 §15，dev-board#497）：
   `LitigationVisualService.resolveLitvizDir(includePack)` 现在先问
   `CapabilitySlotRegistry.resolve("litigation.diagram", includePack)`——用户在设置页
@@ -378,6 +390,11 @@ Python 下限 **3.11**（与打包运行时一致）。引擎曾要 3.12+（PEP 
   从不带 `packId`），仍是「下载文件」兜底。这条不是给 draw.io 专属加的特权——任何后续
   「资源摘出安装包、改走 native pack」的功能点想做到「打不开时能当场装」，都是这个形状：
   IPC/接口把 `packId` 带出来，前端拿它去连 packInstall/packStatus。
+
+- **重启后续跑与「没出图」的如实收尾（dev-board#2130）**：时间轴会话表只在内存里，工作目录原先是随机临时名，应用重启后每一步都报「会话不存在，先调 start」，模型从第一轮重问，接着拿项目里同名旧图的标题出图，同名文件夹里文件全部登记失败（「产物未能写入项目」），最后把旧图说成「已完整交付」。现在：① 工作目录按会话 ID 固定在 `java.io.tmpdir/litviz-timeline/<sha>`，`LitigationTimelineTools.session()` 内存没有时按 state.json 找回，渲染序号接着已有 `out-N`；② 时间轴出图与 `litigation_render` 一样用 `diagramFolder`，同名旧图在场就另起「名称 (2)」；③ 编排器按渲染结果（`GeneratedFileLocation.createdIds` / UNCHANGED_PREFIX）记 `diagramDelivered/diagramRenderFailed`，本轮调过出图却一次没登记出文件，正常收尾时在回答末尾补固定的「这次没有生成新图」说明——不看模型怎么说。回归：`LitigationTimelineFlowTest`（真管线中途清会话表）、`AgentOrchestratorFileChangeTargetTest`。
+- **交付说明里管线那行「PNG （未生成）」（dev-board#2114）**：时间轴管线自己的光栅器出不来 PNG 时，「可编辑格式」清单写「PNG （未生成） 未生成：…」，随后 Batik 补出 .png。交付说明原样引用管线输出，模型就对用户说「PNG 没生成」。已交付 .png 时 `withoutPipelinePngMiss` 去掉这一行，其他格式的「未生成」照实保留。两条交付说明都以 `DELIVERY_ENDS_THE_TURN` 收尾（交付后不再挂 `<question>`）。护栏 `LitigationTimelineFlowTest.deliveredPngDropsThePipelinesPngMissLine`。
+- **勾选卡的选项由代码列（dev-board#2130）**：模型自己写选项时第一轮只剩「1」到「17」、看不到材料名。`LitigationTimelineTools.optionLines` 在 pick/span（`  [N] 名称` 行，含「[全部]」）与 offer（`  N. 名称　（` 行，另加「全部」「你替我定」；offer 里的「[句号] 原句」边界句列表不是选项）的输出后附「──给你（AI）──」选项行 `<option>N · 名称</option>`；答复里的「N ·」由 `normalizeAnswer` 取回编号（pick/span/budget/mark/style 都认）。部分清单空的「首：」「末：」与第五轮同句多项文字一样、半句截断由 litviz [AWD-PATCH 10] 修（`_fill_first_last` / `_event_text`），**这一半随 native pack 发布，不随应用**。要看「这次没有生成新图」说明：在出图前的卡片（图名/重点）停住，把 `<数据目录>/packs/litigation-visual/current` 临时改名再回答，出图即真实失败；看完改回。护栏 `LitigationTimelineFlowTest.checklistOptionsCarryNamesAndAnswersMapBack`、`litviz/tests/test_timeline_checklist_text.py`。
+- **格式问的「不回 =」要等于真实默认（dev-board#2122）**：上游 checkpoint.py 第④问写死「不回 = 1,3（SVG + PPTX）」（上游 render.py 的默认），而流程图/关系图不传 formats 时按 `LitigationVisualTools.DEFAULT_FORMATS`（svg,png,drawio）出，用户答「都按默认」就拿不到卡上说的 PPTX。不给上游打补丁：`withDeliveredDefaultFormats` 按 DEFAULT_FORMATS 与 `FORMAT_MENU_KEYS`（上游菜单顺序）改写那一句；改默认只改常量。时间轴默认仍是 SVG + PPTX（卡与产物一致），两种图默认不同，留待统一评审。护栏 `LitigationVisualFlowTest.statedDefaultFormatsAreWhatIsDelivered`（对着真脚本核菜单顺序与默认）。
 
 ## 验证
 

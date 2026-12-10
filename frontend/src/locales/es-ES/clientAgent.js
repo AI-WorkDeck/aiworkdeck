@@ -25,7 +25,12 @@ export default {
   notLinked: "Este expediente aún no está en la biblioteca de expedientes del equipo. Puede crearlo y probarlo ahora; para publicarlo a los clientes, añádalo a la biblioteca e invítelos.",
   remoteUnsupported: "La biblioteca de expedientes aún no admite el asistente de preguntas y respuestas para clientes; por ahora solo puede crearlo y probarlo.",
   remoteUnreachable: "No se puede acceder a la biblioteca de expedientes en este momento, por lo que no se pudo leer el estado de publicación.",
-  billingNotReady: "La cuenta de quien publica aún no tiene acceso a IA en la biblioteca de expedientes, así que todas las preguntas de los clientes le llegarán a usted. Vuelva a iniciar sesión en su cuenta en este ordenador y publique de nuevo.",
+  billingNotReady: "La biblioteca de casos aún no tiene acceso a IA para tu cuenta, así que todas las preguntas de los clientes te llegan a ti. Volver a conectar con la biblioteca de casos suele solucionarlo.",
+  billingNotReadyOther: "La cuenta de quien publicó aún no tiene acceso a IA en la biblioteca de casos, así que todas las preguntas de los clientes van al abogado. Pide a {name} que abra este asistente y pulse Volver a conectar.",
+  reconnect: "Volver a conectar",
+  reconnecting: "Volviendo a conectar…",
+  reconnectedReady: "Conectado de nuevo. Ahora el asistente de IA responde primero a las preguntas de los clientes",
+  reconnectedNotReady: "Conectado de nuevo, pero la biblioteca de casos sigue sin acceso a IA. Inténtalo más tarde o contáctanos",
   billingNote: "Los costes de IA de las preguntas de los clientes se cargan a los créditos de la cuenta de quien publica.",
   steps: {
     identity: "Nombre y saludo",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "No se pudo cargar; inténtelo de nuevo más tarde",
     actionFailed: "No se pudo completar la acción; inténtelo de nuevo más tarde",
+    reconnectFailed: "No se pudo volver a conectar; inténtalo de nuevo más tarde",
   },
   portal: {
     tab: "Asistente de IA",
@@ -117,6 +123,7 @@ export default {
     askLawyer: "Preguntar a mi abogado",
     askedLawyer: "Trasladada a su abogado",
     lawyerLabel: "Abogado · {name}",
+    lawyerOnly: "Abogado",
     aiLabel: "{name} (IA)",
     you: "Usted",
     failed: "Esta pregunta no se respondió; vuelva a formularla",

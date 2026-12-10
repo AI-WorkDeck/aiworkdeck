@@ -141,6 +141,14 @@ public class AiChatController {
         return conversations;
     }
 
+    /** 历史列表的内容检索：返回本人本项目里问句或回答含 q 的会话 id（patrol 20261202-0450）。 */
+    @GetMapping("/conversations/search")
+    public java.util.List<String> searchConversations(@RequestParam Long projectId, @RequestParam String q,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = AuthController.getUserIdFromSession(sessionId);
+        return projectAiMessageService.searchConversationIds(projectId, userId, q);
+    }
+
     /**
      * 删除整个会话（dev-board#148，Office 插件历史面板）。归属校验同 history；
      * 进行中的会话不许删——先停再删，否则编排器还在往一个不存在的会话里落库。
@@ -320,6 +328,9 @@ public class AiChatController {
         config.put("platformAiAvailable",
                 platformAiChannel.availableFor(AuthController.getUserIdFromSession(sessionId)));
         config.put("contextLimits", contextLimits());
+        // 自动补全的两个审读模型：面板里的告知文案按它填，不在前端写死（patrol 20261202-2010）
+        config.put("writingReviewModels", chatModelFactory.automaticWritingReviewModelNames());
+        config.put("decisionAssistAvailable", chatModelFactory.decisionAssistAvailable());
         return ResponseEntity.ok(config);
     }
 

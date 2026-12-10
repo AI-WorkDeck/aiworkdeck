@@ -114,3 +114,18 @@ test('「修订与批注署名」设了就优先于昵称；清空回落昵称�
   assert.equal(await r.resolve(), '周律师')
   assert.equal(fetched, 2)
 })
+
+// QA N6 (rc-0.94.0): a signed-in account's redline author was its masked email ("l*****@…"),
+// which every recipient of the document sees. Lead decision 2026-12-08: author = the profile
+// display name, never an email or phone, masked or not; with no name, ask once (D8 prompt).
+test('masked or plain email / phone is never a redline author; the next real name wins', async () => {
+  const { needsAuthorPrompt } = await import('../../src/utils/editorAuthor.js')
+  for (const id of ['l*****@gmail.com', 'lu.zhiwei@example.com', '138****1234', '+86 138 0013 8000', '13800138000']) {
+    assert.equal(pickAuthorName({ displayName: id }), '', id)
+    assert.equal(needsAuthorPrompt({ override: '', resolvedName: pickAuthorName({ displayName: id }), dismissed: false }), true, id)
+  }
+  assert.equal(pickAuthorName({ displayName: 'l*****@gmail.com', nickname: '陆知微' }), '陆知微')
+  assert.equal(pickAuthorName({ displayName: '138****1234' }, { displayName: 'Lu Zhiwei' }), 'Lu Zhiwei')
+  // real names that merely contain digits or symbols stay
+  for (const name of ['陆知微', 'Lu Zhiwei', '承办律师 3 组', 'K&L 团队', 'Agent 007']) assert.equal(pickAuthorName({ displayName: name }), name)
+})

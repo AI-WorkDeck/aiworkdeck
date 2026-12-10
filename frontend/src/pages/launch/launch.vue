@@ -27,6 +27,9 @@ import {
 } from '@/services/api.js'
 import { isDesktopHost, host } from '@/services/host.js'
 import { launchProgress, loadExpectedLaunchMs, saveLaunchMs } from './launchProgress.js'
+import { resolveLaunchHost } from './launchHost.js'
+import { startBackendWait, waitBackend } from './shellBoot.js'
+import { hasRailPluginCache } from '../project-overview/railPluginCache.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 
 export default {
@@ -34,6 +37,8 @@ export default {
   data() {
     return {
       failed: false,
+      // 桌面壳页没拿到 preload 桥：重试要重载页面让 preload 重跑
+      bridgeMissing: false,
       statusText: this.$t('onboarding.launch.starting'),
       errorText: this.$t('onboarding.launch.cannotConnect'),
       // 后端启动失败的诊断信息（desktop 端 backend.onStatus 推送），浏览器态始终为空
@@ -46,8 +51,15 @@ export default {
       bootCount: 0,
     }
   },
-  onLoad() {
+  onLoad(query) {
     this.subscribeBackendStatus()
+    // dev-board#2055 S2a: the workbench, launched shell-first, sends us here when the backend never came up.
+    // Show the same failure page as before; Retry then takes the classic (waiting) path.
+    if (query && query.failed === '1') {
+      this.bootCount = 1
+      this.failed = true
+      return
+    }
     this.boot()
   },
   beforeUnmount() {
@@ -67,6 +79,7 @@ export default {
     },
     // 失败态重试：桌面端先让主进程重启后端服务，再重新走一遍启动分流
     async retry() {
+      if (this.bridgeMissing) { location.reload(); return }
       if (this.isDesktop() && host.backend && host.backend.restart) {
         try { await host.backend.restart() } catch (e) { /* 忽略，照常重新轮询 */ }
       }
@@ -90,9 +103,29 @@ export default {
       this.statusText = this.$t('onboarding.launch.starting')
       const firstBoot = this.bootCount++ === 0
 
-      // 非桌面环境（浏览器访问团队服务器）：走原登录流程，一字不动
-      if (!this.isDesktop()) {
+      // 非桌面环境（浏览器访问团队服务器）：走原登录流程，一字不动。
+      // file:// 页只可能是桌面壳：桥晚到就等，等不到报启动失败，不落团队服务器登录页（dev-board#2055）
+      const hostKind = await resolveLaunchHost({
+        hasBridge: () => this.isDesktop(),
+        protocol: typeof location !== 'undefined' ? location.protocol : '',
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      })
+      if (hostKind === 'browser') {
         uni.reLaunch({ url: '/pages/login/login' })
+        return
+      }
+      if (hostKind === 'bridge-missing') {
+        this.bridgeMissing = true
+        this.failed = true
+        return
+      }
+
+      // dev-board#2055 S2a (shell first): a desktop that has shown the workbench before goes there right away; the
+      // workbench draws the last known rail and awaits the same backend probe and deadline. First install and
+      // Retry keep waiting here with the progress bar.
+      if (firstBoot && hasRailPluginCache(uniStorage)) {
+        startBackendWait(this.backendWaitOptions())
+        uni.reLaunch({ url: '/pages/project-overview/project-overview' })
         return
       }
 
@@ -131,24 +164,24 @@ export default {
     // 打包版后端随应用启动需要几秒，轮询直到可达（上限 90 秒）。
     // ARM 版 Windows（Mac 虚拟机）转译运行时主进程看门狗已放宽 8 倍（dev-board#340），
     // 这里同步放宽死线，否则后端还在正常预热就会被判超时（dev-board#341）
+    // Shared with the shell-first launch (shellBoot.js): same probe, same deadline, same emulated-ARM allowance.
+    backendWaitOptions(onWaiting) {
+      const emulated = this.isDesktop() && !!host.winEmulated
+      return {
+        probe: () => getLicenseStatus(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        deadlineMs: emulated ? 90000 * 8 : 90000,
+        stepMs: 1500,
+        onWaiting,
+      }
+    },
     async waitLicenseStatus() {
       const emulated = this.isDesktop() && !!host.winEmulated
-      const deadline = Date.now() + (emulated ? 90000 * 8 : 90000)
-      let shownBooting = false
-      while (Date.now() < deadline) {
-        try {
-          return await getLicenseStatus()
-        } catch (e) {
-          if (!shownBooting) {
-            this.statusText = emulated
-              ? this.$t('onboarding.launch.bootingEmulated')
-              : this.$t('onboarding.launch.bootingLocal')
-            shownBooting = true
-          }
-          await new Promise((resolve) => setTimeout(resolve, 1500))
-        }
-      }
-      return null
+      return waitBackend(this.backendWaitOptions(() => {
+        this.statusText = emulated
+          ? this.$t('onboarding.launch.bootingEmulated')
+          : this.$t('onboarding.launch.bootingLocal')
+      }))
     },
   },
 }

@@ -25,7 +25,12 @@ export default {
   notLinked: "Fail kes ini belum berada dalam Perpustakaan Kes Pasukan. Anda boleh membina dan menguji sekarang; untuk menerbitkan kepada klien, tambahkannya ke perpustakaan dan jemput klien.",
   remoteUnsupported: "Pustaka kes belum menyokong Pembantu Soal Jawab Klien; buat masa ini anda hanya boleh membina dan menguji.",
   remoteUnreachable: "Pustaka kes tidak dapat dicapai sekarang, jadi status penerbitan tidak dapat dibaca.",
-  billingNotReady: "Akaun penerbit belum mempunyai akses AI pada pustaka kes, jadi semua soalan klien akan dihantar kepada anda. Log masuk semula ke akaun anda pada komputer ini, kemudian terbitkan sekali lagi.",
+  billingNotReady: "Pustaka kes belum mempunyai akses AI untuk akaun anda, jadi semua soalan klien akan dihantar kepada anda. Menyambung semula ke pustaka kes biasanya menyelesaikannya.",
+  billingNotReadyOther: "Akaun penerbit belum mempunyai akses AI di pustaka kes, jadi semua soalan klien dihantar kepada peguam. Minta {name} membuka pembantu ini dan klik Sambung semula.",
+  reconnect: "Sambung semula",
+  reconnecting: "Menyambung semula…",
+  reconnectedReady: "Disambung semula. Pembantu AI kini menjawab soalan klien terlebih dahulu",
+  reconnectedNotReady: "Disambung semula, tetapi pustaka kes masih tiada akses AI. Cuba lagi nanti atau hubungi kami",
   billingNote: "Kos AI bagi soalan klien ditolak daripada kredit akaun penerbit.",
   steps: {
     identity: "Nama dan ucapan",
@@ -105,6 +110,7 @@ export default {
   errors: {
     loadFailed: "Gagal dimuatkan; sila cuba lagi kemudian",
     actionFailed: "Tindakan gagal; sila cuba lagi kemudian",
+    reconnectFailed: "Tidak dapat menyambung semula; sila cuba lagi nanti",
   },
   portal: {
     tab: "Pembantu AI",
@@ -117,6 +123,7 @@ export default {
     askLawyer: "Tanya peguam saya",
     askedLawyer: "Dihantar kepada peguam anda",
     lawyerLabel: "Peguam · {name}",
+    lawyerOnly: "Peguam",
     aiLabel: "{name} (AI)",
     you: "Anda",
     failed: "Soalan ini tidak dijawab; sila tanya semula",

@@ -95,6 +95,8 @@ export function isEnabled(cmd, state) {
       case 'project': if (!f.hasProject) return false; break
       case 'tab': if (!f.hasTab) return false; break
       case 'docTab': if (!f.isDocTab) return false; break
+      // Word or a .txt/.md tab (Find works in both; patrol 20261204-1540)
+      case 'findTab': if (!f.isDocTab && !f.isTextTab) return false; break
       case 'split': if (!f.splitMode) return false; break
       case 'notClient': if (s.role === 'CLIENT') return false; break
       case 'aiRunning': if (!f.aiRunning) return false; break

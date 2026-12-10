@@ -36,7 +36,7 @@ export default {
   "usageTotal": "Total bulan ini {credits} Credits ({month})",
   "usageUnavailable": "Penggunaan bulan ini sementara tidak dapat dibaca; itu tidak berarti nilainya nol.",
   "budgetTitle": "Peringatan pengeluaran",
-  "budgetSubtitle": "Atur salah satu ke 0 untuk mematikannya. Ini menentukan kapan kami mengingatkan Anda, bukan batas keras.",
+  "budgetSubtitle": "Atur ke 0 untuk mematikannya. Ini menentukan kapan kami mengingatkan Anda, bukan batas keras.",
   "budgetLowBalanceLabel": "Beri peringatan saat saldo turun di bawah",
   "budgetLowBalanceNote": "Menampilkan peringatan di panel ini saat saldo turun di bawah jumlah ini, agar transkripsi tidak kehabisan saldo di tengah jalan.",
   "budgetUnit": "Unit Credits",

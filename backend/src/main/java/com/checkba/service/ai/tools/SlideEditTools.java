@@ -167,6 +167,11 @@ public class SlideEditTools implements AgentToolComponent {
         return executeEditorCommand("slide_set_transition", params);
     }
 
+    // dev-board#2151: one bullet contract for every slide text writer; the result's paragraphs give real level/bullet.
+    private static final String BULLET_NOTE =
+            "要点写法：「- 」开头的行是真项目符号，每级子要点在「- 」前多缩进两个空格（正文占位按主题显示多级符号）；" +
+            "不带「- 」的行是普通文字、无项目符号。回包 paragraphs 给出每段实际的 level（0 起）与 bullet，向用户总结时以它为准。";
+
     private static final String NO_REVISION_NOTE =
             "PPT 没有修订机制，改动直接生效，无法像 Word 那样在审阅面板里逐条撤销；" +
             "误改请用 doc_restore_checkpoint 回滚到本轮开始前的快照。";
@@ -261,7 +266,7 @@ public class SlideEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "设置形状文字", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】整体覆盖指定形状（文本框/标题/占位符）的文字（不是追加）。形状用 slide_get_page " +
-          "返回的 shapeName 定位——改之前建议先调 slide_get_page 看清该页有哪些形状。" + NO_REVISION_NOTE)
+          "返回的 shapeName 定位——改之前建议先调 slide_get_page 看清该页有哪些形状。" + BULLET_NOTE + NO_REVISION_NOTE)
     public String slide_set_shape_text(
             @P("页码，1 开始") Integer slideNumber,
             @P("形状名，来自 slide_get_page 返回的 shapeName") String shapeName,
@@ -336,13 +341,14 @@ public class SlideEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "插入幻灯片", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】在第 insertAfterPage 页之后插入一页新幻灯片，不传则插到末尾。\n"
             + "方向要小心：本工具插在第 N 页之后，Office 任务窗格的 office_ppt_add_slide 插在第 N 页之前；同一句「插在第 3 页」两族差一页且不报错，按页码插入前先用 slide_get_overview 核对页序。\n"
-            + "title/body 可选，写在新页的标题/内容占位符。layout（版式常量）独立生效、与 title/body 无关，谨慎使用：多页文档上给已有页设版式，实测有清空相邻页占位符内容的风险，前后用 slide_get_overview 核对。\n"
+            + "title/body 可选，写进新页版式自带的标题/正文占位（与用户手动新增的页一样跟随主题的字体和项目符号）：有正文默认「标题+内容」版式，只有标题默认「仅标题」版式。"
+            + "正文每行一个要点，子要点用「- 」开头并每级缩进两个空格。layout（版式常量）可选，给了就用它并填它的占位；多页文档上谨慎使用，前后用 slide_get_overview 核对。\n"
             + NO_REVISION_NOTE)
     public String slide_add_page(
             @P(value = "【已弃用，等价于 insertAfterPage】插到第 N 页之后，1 开始", required = false) Integer position,
-            @P(value = "版式常量（可选，独立生效，与 title/body 无关；多页文档上谨慎使用，见工具说明）", required = false) Integer layout,
-            @P(value = "标题文字（可选，以文本框形式写在新页顶部）", required = false) String title,
-            @P(value = "正文文字（可选，以文本框形式写在新页中部）", required = false) String body,
+            @P(value = "版式常量（可选；不传时有正文用标题+内容版式，只有标题用仅标题版式；见工具说明）", required = false) Integer layout,
+            @P(value = "标题文字（可选，写进新页的标题占位）", required = false) String title,
+            @P(value = "正文文字（可选，写进新页的正文占位）；要点与子要点写法同 slide_set_shape_text：「- 」开头的行是要点、每级子要点前缩进两个空格，不带「- 」的行是普通文字（无项目符号）", required = false) String body,
             @P(value = "新页插到第几页**之后**（页码 1 开始）；不传则插到末尾", required = false) Integer insertAfterPage
     ) {
         Integer after = insertAfterPage != null ? insertAfterPage : position;
@@ -443,7 +449,7 @@ public class SlideEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "插入文本框", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】在指定页插入一个新文本框。位置尺寸单位为磅（pt），不传则用默认值" +
-          "（left/top=100, width=300, height=80）。可选设置字号/加粗/颜色。" + NO_REVISION_NOTE)
+          "（left/top=100, width=300, height=80）。可选设置字号/加粗/颜色。" + BULLET_NOTE + NO_REVISION_NOTE)
     public String slide_add_text_box(
             @P("页码，1 开始") Integer slideNumber,
             @P("文本框文字") String text,

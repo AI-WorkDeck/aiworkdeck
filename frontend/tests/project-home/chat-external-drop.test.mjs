@@ -10,7 +10,7 @@ const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', impo
 const overview = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
 
 function makeChat({ failure = false, folder = false, skipped = 0 } = {}) {
-  const calls = [], attached = [], toasts = [], isUploading = { value: false }
+  const calls = [], attached = [], toasts = [], emitted = [], isUploading = { value: false }
   const host = { fs: {
     getPathForFile: file => file.localPath || '',
     stageDroppedFile: async file => { calls.push(['stage', file]); return { ok: true, path: '/tmp/awd-drop-test/source.txt', token: 'token' } },
@@ -22,11 +22,12 @@ function makeChat({ failure = false, folder = false, skipped = 0 } = {}) {
     return { data: { id: 4, name: folder ? 'folder' : 'source.txt', fileType: folder ? 'folder' : 'txt', isFolder: folder }, importedFileCount: 8, skippedCount: skipped }
   }
   const body = chat.slice(chat.indexOf('    const importBatch ='), chat.indexOf('    // Upload file content to storage'))
-  const names = ['props', 'isUploading', 'host', 'captureDroppedFiles', 'importDroppedFile', 'importLocalFile', 'addFile', 'uni', 't', 'createFile', 'ref', 'computed', 'onBeforeUnmount', 'createImportBatch', 'runImportBatch', 'captureDropEntries', 'walkDropEntries', 'isPreImportReadError']
+  const names = ['props', 'isUploading', 'host', 'captureDroppedFiles', 'importDroppedFile', 'importLocalFile', 'addFile', 'uni', 't', 'createFile', 'ref', 'computed', 'onBeforeUnmount', 'createImportBatch', 'runImportBatch', 'captureDropEntries', 'walkDropEntries', 'isPreImportReadError', 'emit']
   const api = new Function(...names, body + '; return { uploadLocalFilesAndAddContext, importBatch }')(
     { projectId: '42' }, isUploading, host, captureDroppedFiles, importDroppedFile, importLocalFile,
     file => attached.push(file), { showToast: o => toasts.push(o.title) }, key => key,
     () => assert.fail('desktop must never create an empty placeholder'), value => ({ value }), fn => ({ get value() { return fn() } }), () => {}, createImportBatch, runImportBatch, captureDropEntries, walkDropEntries, isPreImportReadError,
+    (event, payload) => emitted.push([event, payload]),
   )
   const handler = overview.slice(overview.indexOf('    handleAiDrop(e) {'), overview.indexOf('    /** 把一份项目文件挂进 AI 上下文'))
   let pending
@@ -36,7 +37,7 @@ function makeChat({ failure = false, folder = false, skipped = 0 } = {}) {
   const vm = { $t: key => key, droppedEntriesHaveDirectory: () => false, $refs: { chatInterface: {
     uploadLocalFilesAndAddContext: files => { pending = api.uploadLocalFilesAndAddContext(files) },
   } } }
-  return { api, calls, attached, toasts, isUploading, drop: async dt => { handleAiDrop.call(vm, { dataTransfer: dt }); await pending } }
+  return { api, calls, attached, toasts, emitted, isUploading, drop: async dt => { handleAiDrop.call(vm, { dataTransfer: dt }); await pending } }
 }
 
 test('AI input items-only File bytes are imported once and attached only after successful copy', async () => {
@@ -91,4 +92,16 @@ test('directory skipped files remain an explicit partial outcome, not a complete
   assert.equal(item.importedFileCount, 8)
   assert.equal(item.skippedCount, 2)
   assert.equal(c.attached[0].isDir, true)
+})
+
+test('QA N13: a batch that lands files (or ends uncertain) asks the workbench to reload the explorer; a clean rejection does not', async () => {
+  const ok = makeChat()
+  await ok.api.uploadLocalFilesAndAddContext([{ name: 'a.txt', size: 1, localPath: '/tmp/awd-drop-test/a.txt' }])
+  assert.deepEqual(ok.emitted, [['files-imported', { projectId: 42 }]])
+  const rejected = makeChat({ failure: Object.assign(new Error('forbidden'), { status: 403 }) })
+  await rejected.api.uploadLocalFilesAndAddContext([{ name: 'denied.txt', size: 1, localPath: '/tmp/awd-drop-test/denied.txt' }])
+  assert.deepEqual(rejected.emitted, [])
+  const unknown = makeChat({ failure: new Error('connection lost') })
+  await unknown.api.uploadLocalFilesAndAddContext([{ name: 'unknown.txt', size: 1, localPath: '/tmp/awd-drop-test/unknown.txt' }])
+  assert.equal(unknown.emitted.length, 1, 'uncertain: the file may be on disk, reload so the tree shows the truth')
 })

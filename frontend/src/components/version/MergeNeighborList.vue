@@ -60,7 +60,7 @@ export default {
 .mnl-by { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); }
 .mnl-col { padding: 5px 7px; margin-top: 4px; border-radius: var(--awd-radius-md); background: var(--awd-surface-2); }
 .mnl-h { display: block; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); margin-bottom: 2px; }
-.mnl-t { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); line-height: 1.45; word-break: break-all; }
+.mnl-t { display: block; font-size: var(--awd-panel-fs); color: var(--awd-text); line-height: 1.45; word-break: normal; overflow-wrap: anywhere; }
 .mnl-d-ins { background: var(--awd-accent-soft); color: var(--awd-accent-text); text-decoration: underline; }
 .mnl-d-del { color: var(--awd-danger-text); text-decoration: line-through; }
 </style>

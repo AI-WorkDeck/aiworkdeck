@@ -180,4 +180,49 @@ class PluginControllerAiCompleteTest {
             verify(auxModel).generate(any(List.class));
         }
     }
+
+    @Test
+    @DisplayName("全局视图不带 projectId：放行，按用户记账、项目为空（dev-board#2069）")
+    void globalViewWithoutProject() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            when(auxModel.generate(any(List.class))).thenReturn(Response.from(AiMessage.from("brief"),
+                    new dev.langchain4j.model.output.TokenUsage(10, 5)));
+            ResponseEntity<Map<String, Object>> res = controller.aiComplete("ai-demo", body(null, "brief"), "s");
+            assertEquals(200, res.getStatusCode().value());
+            assertEquals(0, res.getBody().get("code"));
+            verify(pluginHostFactory).acquireAiQuota("ai-demo");
+            verify(tokenUsageService).recordUsage(org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(7L),
+                    any(), any(), org.mockito.ArgumentMatchers.isNull());
+            verify(projectMemberService, org.mockito.Mockito.never()).hasWritePermission(any(), any());
+        }
+    }
+
+    @Test
+    @DisplayName("带了不可写或不合法的 projectId（数字或字符串）照旧 403：不能靠乱填 id 绕过")
+    void sentProjectStillChecked() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(9L, 7L)).thenReturn(false);
+            Map<String, Object> asString = body(null, "hi");
+            asString.put("projectId", "9");
+            Map<String, Object> garbage = body(null, "hi");
+            garbage.put("projectId", "not-a-project");
+            assertEquals(403, controller.aiComplete("ai-demo", body(9L, "hi"), "s").getStatusCode().value());
+            assertEquals(403, controller.aiComplete("ai-demo", asString, "s").getStatusCode().value());
+            assertEquals(403, controller.aiComplete("ai-demo", garbage, "s").getStatusCode().value());
+            verify(auxModel, org.mockito.Mockito.never()).generate(any(List.class));
+        }
+    }
+
+    @Test
+    @DisplayName("空请求体：200 + invalid_params，不抛异常")
+    void emptyBody() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(7L);
+            ResponseEntity<Map<String, Object>> res = controller.aiComplete("ai-demo", null, "s");
+            assertEquals(200, res.getStatusCode().value());
+            assertEquals("invalid_params", res.getBody().get("errorCode"));
+        }
+    }
 }

@@ -7,7 +7,7 @@ export default {
   "recent": "Недавние",
   "guides": "Пошаговые руководства",
   "openFile": "Открыть файл…",
-  "connectTeamServer": "Подключиться к серверу команды",
+  "connectTeamServer": "Присоединиться к команде или создать её",
   "enterWithAccessCode": "Открыть дело по коду доступа (клиент)",
   "more": "Ещё…",
   "recentLoading": "Загрузка…",

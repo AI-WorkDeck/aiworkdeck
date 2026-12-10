@@ -204,10 +204,14 @@ class SkillMarketServiceTest {
         assertEquals("Legal Ops", en.get(0).getAuthorDisplayName());
         assertEquals("zh", en.get(0).getContentLanguage(), "content language passes through for the In Chinese tag");
         assertEquals("合同审查", en.get(1).getName(), "no en entry: registry text kept");
+        // patrol 1204-0720: an English UI still finds the skill by its Chinese name/trigger, and the reverse
+        assertTrue(en.get(0).getSearchTerms().containsAll(List.of("离婚协议书起草", "离婚协议", "Divorce Agreement Drafter")),
+                "search terms keep the base Chinese text: " + en.get(0).getSearchTerms());
 
         List<SkillMarketService.MarketSkillView> cn = com.checkba.service.AppLanguageScope.call("zh-CN", service::listMarket);
         assertEquals("离婚协议书起草", cn.get(0).getName());
         assertEquals("法务运营组", cn.get(0).getAuthorDisplayName());
+        assertTrue(cn.get(0).getSearchTerms().containsAll(List.of("Divorce Agreement Drafter", "Draft a divorce agreement")));
         List<SkillMarketService.MarketSkillView> tw = com.checkba.service.AppLanguageScope.call("zh-TW", service::listMarket);
         assertEquals("離婚協議書起草", tw.get(0).getName(), "zh-TW ignores i18n.en");
         assertEquals("法務運營組", tw.get(0).getAuthorDisplayName(), "zh-TW converts the curator name (Q, #1851)");
@@ -246,6 +250,35 @@ class SkillMarketServiceTest {
 
         // 重装即更新：同 id 再次安装直接覆盖，不报错
         assertEquals("contract-review", service.install("contract-review"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2034：更新写盘失败时保留旧版本（先写暂存再换入），不留暂存目录、扫描不认点目录")
+    void failedUpdateKeepsTheInstalledVersion() throws IOException {
+        Path skillsDir = tempDir.resolve("skills");
+        StubMarketService service = newService(skillsDir, new PluginService());
+        service.responses.put(REGISTRY_URL + "/contract-review/bundle", bundleJson("contract-review"));
+        service.install("contract-review");
+        Path yml = skillsDir.resolve("contract-review").resolve("skill.yml");
+        String before = Files.readString(yml);
+
+        // prompt.md carries a lone surrogate: UTF-8 encoding fails on the second file of the bundle
+        service.responses.put(REGISTRY_URL + "/contract-review/bundle", """
+                { "id": "contract-review", "version": "2.0.0", "files": {
+                    "skill.yml": "id: contract-review\\nname: 新版\\nversion: 2.0.0\\n",
+                    "prompt.md": "broken \\ud800 text"
+                } }""");
+        assertThrows(IllegalStateException.class, () -> service.install("contract-review"));
+        assertEquals(before, Files.readString(yml), "the installed skill.yml is untouched");
+        try (var stream = Files.list(skillsDir)) {
+            assertEquals(0, stream.filter(p -> p.getFileName().toString().startsWith(".")).count(), "no staging folder left");
+        }
+        // a leftover dot-folder (crash mid-install) is never registered over the real skill
+        Path leftover = Files.createDirectories(skillsDir.resolve(".awd-skill-contract-review-x"));
+        Files.writeString(leftover.resolve("skill.yml"), "id: contract-review\nname: 残留\n");
+        Files.writeString(leftover.resolve("prompt.md"), "x");
+        registry.rescan();
+        assertEquals("在线技能", registry.getSkill("contract-review").orElseThrow().getName());
     }
 
     @Test

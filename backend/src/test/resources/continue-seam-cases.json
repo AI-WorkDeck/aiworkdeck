@@ -1,0 +1,20 @@
+{
+  "_comment": "QA N11/N20 seam trim; a multi-line cut is cutTail() (earlier lines, then the cut line). Shared by ContinuationSeamTest (Java) and frontend/tests/continue-seam/continue-seam.test.mjs: both implementations must give the same out for every case.",
+  "cases": [
+    { "name": "list item title restarted with the same number", "cut": "4. **加入买方单方", "cont": "\n4. **加入买方单方解除权与终止条款**  \n   明确约定卖方根本违约时买方可解除。", "out": "解除权与终止条款**  \n   明确约定卖方根本违约时买方可解除。" },
+    { "name": "restarted as the next number (the N11 shot)", "cut": "2. 设定严格的通知义务与时限", "cont": "\n3. 设定严格的通知义务与时限 主张损失时应先书面通知。", "out": " 主张损失时应先书面通知。" },
+    { "name": "plain line restarted", "cut": "劳动报酬与支付方", "cont": "劳动报酬与支付方式：明确工资构成。", "out": "式：明确工资构成。" },
+    { "name": "English restart", "cut": "3. Set strict notice", "cont": "\n3. Set strict notice duties and deadlines.", "out": " duties and deadlines." },
+    { "name": "proper continuation is untouched", "cut": "4. **加入买方单方", "cont": "解除权与终止条款**\n明确约定。", "out": "解除权与终止条款**\n明确约定。" },
+    { "name": "mid-sentence continuation is untouched", "cut": "第一，违约金过高。建议分两档，并", "cont": "为每档设上限。", "out": "为每档设上限。" },
+    { "name": "cut line too short to judge", "cut": "4. **加", "cont": "\n4. **加入买方单方解除权", "out": "\n4. **加入买方单方解除权" },
+    { "name": "first line shorter than the cut line is not a restart", "cut": "设定严格的通知义务与时限", "cont": "\n设定严格\n其余内容", "out": "\n设定严格\n其余内容" },
+    { "name": "continuation that opens with a tool call is untouched", "cut": "2. 设定严格的通知义务与时限", "cont": "<process name=\"Read\"><tool_code>read_file({})</tool_code></process>", "out": "<process name=\"Read\"><tool_code>read_file({})</tool_code></process>" },
+    { "name": "a different item is untouched", "cut": "2. 设定严格的通知义务与时限", "cont": "\n3. 明确违约金上限。", "out": "\n3. 明确违约金上限。" },
+    { "name": "N20: cut inside the item's explanation, whole item restarted (the k2-seam shot)", "cut": "5. **质量标准与检验**\n明确检验期限与异议方式。\n6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "6. **付款方式与节点**\n   明确预付款比例与尾款条件，应设计成“先验收后付款”的流程。\n7. **违约责任**", "out": "后付款”的流程。\n7. **违约责任**" },
+    { "name": "N20: item restarted under the next number, blank line between", "cut": "2. 设定严格的通知义务与时限\n买方发现质量问题后，应在", "cont": "\n3. 设定严格的通知义务与时限\n\n买方发现质量问题后，应在 7 日内书面通知。", "out": " 7 日内书面通知。" },
+    { "name": "N20: proper continuation of an explanation line is untouched", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "后付款”的流程。\n7. **违约责任**", "out": "后付款”的流程。\n7. **违约责任**" },
+    { "name": "N20: same title but a reworded explanation is not an exact restart", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "\n6. **付款方式与节点**\n约定预付款不超过 30%。", "out": "\n6. **付款方式与节点**\n约定预付款不超过 30%。" },
+    { "name": "N20: the next item after a matching earlier line is untouched", "cut": "6. **付款方式与节点**\n明确预付款比例与尾款条件，应设计成“先验收", "cont": "\n6. **付款方式与节点**\n7. **违约责任**", "out": "\n6. **付款方式与节点**\n7. **违约责任**" }
+  ]
+}

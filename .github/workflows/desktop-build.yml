@@ -61,6 +61,10 @@ permissions:
 
 env:
   BUILD_PROFILE: ${{ inputs.build_profile || 'standard' }}
+  # A3 (d), dev-board#1941: the clean build's own update feed (and optional Ed25519 SPKI key, base64 one line),
+  # stamped into package.json. Empty for standard builds; a clean build never falls back to the commercial feed.
+  CLEAN_UPDATE_MANIFEST_URL: ${{ inputs.build_profile == 'clean' && (vars.CLEAN_UPDATE_MANIFEST_URL || 'https://www.aiworkdeck.com/update/desktop-clean/manifest.json') || '' }}
+  CLEAN_UPDATE_PUBKEY: ${{ inputs.build_profile == 'clean' && vars.CLEAN_UPDATE_PUBKEY || '' }}
 
 jobs:
   # 小版本发布纪律守门（增量更新设计 §2.3）：tag v0.X.Y（Y>0）时校验变更没有
@@ -498,7 +502,7 @@ jobs:
           sudo launchctl limit maxfiles 524288 524288 || true
           ulimit -n 524288 || ulimit -n "$(ulimit -Hn)" || true
           echo "fd soft=$(ulimit -n) hard=$(ulimit -Hn)"
-          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true "-c.extraMetadata.awdBuildProfile=${BUILD_PROFILE:-standard}"
+          npx electron-builder --publish never -c.extraMetadata.awdReleaseBuild=true "-c.extraMetadata.awdBuildProfile=${BUILD_PROFILE:-standard}" "-c.extraMetadata.awdUpdateManifestUrl=$CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$CLEAN_UPDATE_PUBKEY"
       - name: Compress macOS disk image
         if: runner.os == 'macOS'
         working-directory: desktop
@@ -625,7 +629,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         shell: pwsh
         run: |
-          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE"
+          npx electron-builder --dir --arm64 '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE" "-c.extraMetadata.awdUpdateManifestUrl=$env:CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$env:CLEAN_UPDATE_PUBKEY"
           if (-not (Test-Path 'release\win-arm64-unpacked\AI WorkDeck.exe')) { throw 'arm64 unpacked dir missing' }
           Remove-Item -Recurse -Force 'release\win-arm64-unpacked\resources'
           New-Item -ItemType Directory -Force 'build\win\arm64-shell' | Out-Null
@@ -649,7 +653,7 @@ jobs:
           # 未设 AZURE_SIGNING_*（普通 PR / fork PR）时钩子跳过，产物未签名。
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         # pwsh 会把未加引号的 -c.extraMetadata... 在点号处拆开（实测 ENOENT .extraMetadata...），必须整体加引号
-        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE"
+        run: npx electron-builder --publish never '-c.extraMetadata.awdReleaseBuild=true' "-c.extraMetadata.awdBuildProfile=$env:BUILD_PROFILE" "-c.extraMetadata.awdUpdateManifestUrl=$env:CLEAN_UPDATE_MANIFEST_URL" "-c.extraMetadata.awdUpdatePubkey=$env:CLEAN_UPDATE_PUBKEY"
       - name: Regress NSIS known-folder path copy
         if: runner.os == 'Windows'
         shell: pwsh

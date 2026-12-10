@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "귀장 스타일",
   "litModeLineArt": "라인 아트",
   "litUnavailableFallback": "다이어그램 생성을 사용할 수 없습니다",
+  "litInternalWorkingFile": "작업 메모",
+  "litInternalCheck": "자동 검사",
   "litStartFailedFallback": "시작 실패",
   "litHandEditedConfirmTitle": "현재 다이어그램 교체 확인",
   "litHandEditedConfirmBody": "{mode}(으)로 전환하면 시맨틱 맵을 기준으로 다이어그램이 다시 그려지며, draw.io에서 수정한 내용이 덮어써집니다. 계속하시겠습니까?",

@@ -384,4 +384,77 @@ class DocumentCheckpointServiceTest {
         assertEquals(com.checkba.service.LangText.of(DocumentCheckpointService.EDITOR_TIMEOUT_ZH, DocumentCheckpointService.EDITOR_TIMEOUT_EN), error);
         verify(storage, never()).save(eq("projects/1/A.docx"), any());
     }
+
+    /** 字节级假存储：save 记下、load 读回同一份字节，「文件当前内容」也从这里取（dev-board#2087）。 */
+    private java.util.Map<String, byte[]> fakeStorage(Long fileId, String path, byte[] initial) throws Exception {
+        java.util.Map<String, byte[]> blobs = new java.util.concurrent.ConcurrentHashMap<>();
+        blobs.put(path, initial);
+        doAnswer(inv -> {
+            java.io.InputStream in = inv.getArgument(1);
+            blobs.put(inv.getArgument(0), in.readAllBytes());
+            return null;
+        }).when(storage).save(anyString(), any(java.io.InputStream.class));
+        when(storage.load(anyString())).thenAnswer(inv -> new ByteArrayResource(blobs.get((String) inv.getArgument(0))));
+        when(projectFileService.getFileBytes(fileId)).thenAnswer(inv -> blobs.get(path));
+        return blobs;
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：AI 整篇改写 .md 后撤销，文件逐字节回到改写前")
+    void undoRestoresAnAiEditedMarkdownFileByteForByte() throws Exception {
+        String path = "projects/1/notes.md";
+        when(projectFileService.getFile(7L)).thenReturn(fileOf(7L, "notes.md", path));
+        // CRLF、BOM、中文、无结尾换行：任何「按文本重写」都会改掉其中一样
+        byte[] original = "\uFEFF# 案件笔记\r\n- 第一次开庭：12 月 3 日\r\n结尾没有换行".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.util.Map<String, byte[]> blobs = fakeStorage(7L, path, original);
+
+        service.ensureCheckpoint("conv-md", 7L);
+        blobs.put(path, "# AI 改写后的笔记\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); // write_file overwrite
+        service.noteAiWrite("conv-md", 7L);
+
+        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md");
+
+        assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, r.status());
+        assertTrue(r.outcome().failures().isEmpty(), r.outcome().failures().toString());
+        assertEquals(java.util.List.of("notes.md"), r.outcome().restored());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(original, blobs.get(path));
+        assertFalse(service.hasCheckpoint("conv-md"), "全部恢复后清掉快照，再点不会抹掉之后的修改");
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：AI 改写之后用户又改过这份文本，撤销不覆盖，说明原因，快照保留")
+    void undoDoesNotOverwriteAUserEditMadeAfterTheAiWrite() throws Exception {
+        String path = "projects/1/notes.md";
+        when(projectFileService.getFile(7L)).thenReturn(fileOf(7L, "notes.md", path));
+        java.util.Map<String, byte[]> blobs = fakeStorage(7L, path, "原文".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        service.ensureCheckpoint("conv-md", 7L);
+        blobs.put(path, "AI 写的".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        service.noteAiWrite("conv-md", 7L);
+        byte[] userEdited = "AI 写的\n用户接着补的一段".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        blobs.put(path, userEdited); // 编辑器自动保存了用户的修改
+
+        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md");
+
+        assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, r.status());
+        assertTrue(r.outcome().restored().isEmpty(), r.outcome().restored().toString());
+        assertEquals(1, r.outcome().failures().size());
+        assertTrue(r.outcome().failures().get(0).error().contains("又被改过")
+                || r.outcome().failures().get(0).error().contains("changed after the AI edit"), r.outcome().failures().get(0).error());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(userEdited, blobs.get(path), "用户的修改原样保留");
+        verify(editorBridgeService, never()).executeEditorCommand(eq("doc_checkpoint_restore"), any());
+        assertTrue(service.hasCheckpoint("conv-md"), "没恢复成功就保留快照");
+    }
+
+    @Test
+    @DisplayName("没有 AI 写入摘要的快照（Word 等编辑器文档）照旧恢复，不做内容比对")
+    void editorDocumentsAreRestoredWithoutTheDigestCheck() throws Exception {
+        String path = "projects/1/A.docx";
+        when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", path));
+        java.util.Map<String, byte[]> blobs = fakeStorage(1L, path, "before".getBytes());
+        service.ensureCheckpoint("conv-docx", 1L);
+        blobs.put(path, "autosaved after the AI edit".getBytes());
+        assertEquals(java.util.List.of("A.docx"), service.restoreForUser("conv-docx").outcome().restored());
+        org.junit.jupiter.api.Assertions.assertArrayEquals("before".getBytes(), blobs.get(path));
+    }
 }

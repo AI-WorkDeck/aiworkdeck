@@ -43,16 +43,31 @@ jobs:
         run: |
           npm ci
           npm run build:zetaoffice
-      - name: Cache LOWA runtime and fonts
-        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates cached bytes.
-        uses: actions/cache@v4
+      - name: Restore LOWA runtime and fonts
+        # Restored after the build, which empties dist/zetaoffice. The fetch below re-validates
+        # cached bytes and reuses the runtime only when it is stamped with this same versioned
+        # LOWA_BASE_URL (dev-board#2128); restore-keys keep the runtime across fetch-script edits.
+        id: lowa-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             frontend/dist/zetaoffice/lowa
             frontend/dist/zetaoffice/cjk*
-          key: lowa-runtime-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
+          restore-keys: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-
       - name: Fetch LOWA runtime
+        # A cold fetch of the 42 MB runtime takes 5-10 min from the runners; stalls now fail and retry.
+        timeout-minutes: 15
         run: node desktop/scripts/fetch-lowa-assets.js
+      - name: Save LOWA runtime and fonts
+        # Saved right after a good fetch, not at job end: a failing test must not throw the download away.
+        if: steps.lowa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            frontend/dist/zetaoffice/lowa
+            frontend/dist/zetaoffice/cjk*
+          key: lowa-runtime-v2-${{ env.LOWA_BASE_URL }}-${{ hashFiles('desktop/scripts/fetch-lowa-assets.js') }}
       - name: Install desktop dependencies (Electron)
         working-directory: desktop
         run: npm ci

@@ -256,6 +256,7 @@ public class DdMaterialService {
                     line.getCTP().addNewBookmarkEnd().setId(BigInteger.valueOf(bookmarkId++));
                 }
             }
+            com.checkba.util.DocumentGeneratorStamp.clearLibraryAuthor(doc);
             doc.write(raw);
         }
         WordprocessingMLPackage styled = WordprocessingMLPackage.load(new ByteArrayInputStream(raw.toByteArray()));

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="sfp-mask" @tap.self="cancel">
+  <view v-awd-modal v-if="visible" class="sfp-mask" @tap.self="cancel">
     <view class="sfp" role="dialog" aria-modal="true">
       <view class="sfp__head">
         <text class="sfp__title">{{ $t('editor.systemFonts.title') }}</text>

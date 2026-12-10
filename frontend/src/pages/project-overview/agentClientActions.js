@@ -52,6 +52,16 @@ function versionEditorInstances(libreRefs, plainTextRefs) {
         .filter(inst => inst?.file && !inst._vault))]
 }
 
+/**
+ * 检查点恢复要保护并重载的编辑器：LOWA 实例与纯文本编辑器（dev-board#2087：.md/.txt 的「撤销本次 AI 修改」）。
+ * 两种都实现 prepareCheckpointRestore / reloadFromBackend / failCheckpointRestore；
+ * ready/executor 只有 LOWA 有，纯文本编辑器的就绪由它自己的 prepare 判定（phase/_loadOk）。
+ */
+function checkpointEditorInstances(libreRefs, plainTextRefs, fileId) {
+    return versionEditorInstances(libreRefs, plainTextRefs).filter(inst => String(inst.file.id) === String(fileId))
+}
+const isPlainTextEditor = (plainTextRefs, inst) => Object.values(plainTextRefs || {}).includes(inst)
+
 export const agentClientActionMethods = {
     async handleProjectVersionAction(action) {
         if (!this._projectVersionRunner) {
@@ -905,8 +915,7 @@ export const agentClientActionMethods = {
                     !await reconcileCheckpointSaveBarrier(this.projectId, fileId, getCheckpointRestoreWriteState)) {
                     throw new Error(this._docStreamText('checkpointStillRestoringError', '检查点仍在恢复，请稍后重新加载文档'))
                 }
-                const instances = [...new Set(Object.values(this._libreRefs || {}).filter(inst =>
-                    inst && inst.file && String(inst.file.id) === String(fileId)))]
+                const instances = checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId)
                 const active = [this.activeFileIdLeft, this.activeFileIdRight].some(id => String(id) === String(fileId))
                 if (active && !instances.length) throw new Error(this._docStreamText('checkpointEditorNotReadyError', '目标编辑器尚未就绪，未恢复快照'))
                 const barrier = beginCheckpointSaveBarrier(this.projectId, fileId, restoreId)
@@ -928,15 +937,15 @@ export const agentClientActionMethods = {
             } else {
                 if (!entry || entry.restoreId !== restoreId) throw new Error(this._docStreamText('checkpointStateChangedError', '检查点恢复状态已变化，请重新发起恢复'))
                 if (phase === 'reload') {
-                    const current = Object.values(this._libreRefs || {}).filter(inst =>
-                        inst && inst.file && String(inst.file.id) === String(fileId))
+                    const current = checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId)
                     if (entry.barrier.invalidated || current.some(inst => !entry.instances.includes(inst))) {
                         throw new Error(this._docStreamText('checkpointEditorChangedError', '恢复期间目标编辑器已变化，请重新打开文档核对'))
                     }
                     for (const inst of entry.instances) {
-                        if (!current.includes(inst) || !inst.ready || !inst.executor ||
-                            !await inst.reloadFromBackend(restoreId) || !ownsEntry() || entry.barrier.invalidated || !inst.executor ||
-                            !Object.values(this._libreRefs || {}).includes(inst)) {
+                        const lowa = !isPlainTextEditor(this._plainTextRefs, inst)
+                        if (!current.includes(inst) || (lowa && (!inst.ready || !inst.executor)) ||
+                            !await inst.reloadFromBackend(restoreId) || !ownsEntry() || entry.barrier.invalidated || (lowa && !inst.executor) ||
+                            !checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId).includes(inst)) {
                             throw new Error(this._docStreamText('checkpointReloadFailedError', '快照已写回，但编辑器重载失败，请停止编辑并重新打开文档'))
                         }
                     }
@@ -952,8 +961,7 @@ export const agentClientActionMethods = {
             await sendEditorResult(conversationId, requestId, true, { success: true, fileId, phase }, null)
         } catch (error) {
             if (entryOwnedByAction && entry && entry.restoreId === restoreId && ownsEntry()) {
-                const targets = new Set([...entry.instances, ...Object.values(this._libreRefs || {}).filter(inst =>
-                    inst && inst.file && String(inst.file.id) === String(fileId))])
+                const targets = new Set([...entry.instances, ...checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId)])
                 for (const inst of targets) {
                     if (inst.file && String(inst.file.id) === String(fileId) && typeof inst.failCheckpointRestore === 'function') inst.failCheckpointRestore(restoreId)
                 }

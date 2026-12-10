@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed }">
+  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting }">
     <!-- 文件保存状态保持固定位置；加载与其它错误仍走原有浮层。 -->
     <!-- 加载进度面板：引擎启动 + 文档下载/打开是感知最慢的一段（尤其大文档），
          把过程阶段化展示出来（用户反馈：不能更快，也要看得见进展）。 -->
@@ -107,6 +107,7 @@
       @ui-state="onToolbarState"
       @focus-editor="focusEditor"
       @ai-format="onToolbarAiFormat"
+      @slideshow="onSlideshow"
     />
     <!-- 文件保存状态只反映当前编辑内容是否落盘；版本提交与同步在全局面板管理。 -->
     <view v-if="authorPromptVisible" class="libre-author-prompt" role="region" :aria-label="$t('editor.authorPrompt.text')">
@@ -121,6 +122,8 @@
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
         <text v-if="statusKey === 'movedSaveFailed' && !saving" class="libre-save-retry" @tap="saveCopyAs">{{ $t('editor.saveCopyAs') }}</text>
+        <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" :class="{ busy: binRestoreBusy }" @tap="restoreFromBin">{{ $t('editor.restoreFromBin') }}</text>
+        <text v-if="statusKey === 'binnedSaveFailed' && !saving" class="libre-save-retry" @tap="closeBinnedTab">{{ $t('editor.closeBinnedTab') }}</text>
         <text v-if="legacyProtected" class="libre-save-retry libre-legacy-copy" :class="{ busy: legacyCopyBusy }" @tap="saveProtectedCopy">{{ legacyCopyBusy ? $t('editor.legacyProtected.copying') : $t(legacyImport ? 'editor.legacyProtected.saveCopyPlain' : 'editor.legacyProtected.saveCopy', { ext: legacyProtected }) }}</text>
       </view>
     </view>
@@ -128,7 +131,7 @@
     <!-- PendingRevisionBar 在 main.js 全局注册：不进本组件的 script，免得抽取源码构建组件的测试夹具逐个补桩 -->
     <PendingRevisionBar v-if="file && file.id && active" :project-id="projectId" :file-id="file.id" :executor="pendingRevisionExecutor" />
     <view v-if="engineNotice" class="libre-input-error libre-engine-notice" role="alert">
-      <text>{{ engineNotice }}</text>
+      <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
     <view v-if="inputError" class="libre-input-error" role="alert">
@@ -172,6 +175,14 @@
         >
           <text class="libre-evidence-hint">{{ $t('workbench.evidence.dropHint') }}</text>
         </view>
+        <!-- 硬上限换引擎（dev-board#2174）：盖住画布接住键盘，打的字先显示在这里，换好后放回文档 -->
+        <view v-if="memoryRenewing" class="libre-memory-renew" role="status" @tap="focusRenewInput">
+          <view class="libre-memory-renew-card">
+            <text class="libre-memory-renew-title">{{ $t('editor.engineOptimizing') }}</text>
+            <textarea ref="renewInput" v-model="renewTyped" class="libre-memory-renew-input" :maxlength="-1"
+                      :placeholder="$t('editor.engineOptimizingHint')" />
+          </view>
+        </view>
         <view class="libre-float">
           <view v-if="displayStatus && !loadingOverlayVisible" class="libre-pill" :class="{ error: isError }">
             <view v-if="!isError && !ready" class="libre-spin"></view>
@@ -211,6 +222,8 @@
       :refresh-key="uiRefreshKey" :content-key="navigationContentKey" :active="active"
         :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite"
       @navigate="onOfficeNavigate" @add-sheet="$refs.toolbar && $refs.toolbar.addCalcSheet()"
+      @rename-sheet="(name, newName) => $refs.toolbar && $refs.toolbar.renameCalcSheet(name, newName)"
+      @delete-sheet="name => $refs.toolbar && $refs.toolbar.deleteCalcSheet(name)"
     />
   </view>
 </template>
@@ -236,10 +249,10 @@ import ReviewPanel from '@/components/ReviewPanel.vue'
 import OfficeNavigation from '@/components/OfficeNavigation.vue'
 import EditorToolbar from '@/components/EditorToolbar.vue'
 import EvidenceStaleBar from '@/components/EvidenceStaleBar.vue'
-import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath } from '@/services/api.js'
+import { createFile, getCloudWriteHeaders, getCheckpointRestoreWriteState, getFileBytesUrl, getFileWriteUrl, listEvidenceLinks, reportEvidenceAnchors, keepEvidenceAnchor, getCurrentUser as fetchAuthUser, getFileLocalPath, getAiConfig, getFileDetail, restoreFile } from '@/services/api.js'
 import { getAuthHeaders, getCurrentUser } from '@/utils/auth.js'
 import { draftLoadOptions, resolveCurrentUserId } from '@/utils/ownBlankDraft.js'
-import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt } from '@/utils/editorAuthor.js'
+import { createAuthorNameResolver, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, needsAuthorPrompt, personalName } from '@/utils/editorAuthor.js'
 import { host } from '@/services/host.js'
 import { watchDownloadDone, displayName } from '@/utils/downloadDone.js'
 import { anchorHash } from '@/utils/anchorHash.js'
@@ -248,7 +261,7 @@ import { createAnchorChecker, resolveKeepText } from '@/composables/useEvidenceA
 import { EVIDENCE_CHANGED_EVENT } from '@/utils/evidenceEvents.js'
 import { DOC_MUTATED_EVENT } from '@/utils/docEvents.js'
 import { buildAiFormatPrompt, buildAiSelectionRevisePrompt, AI_PROMPT_EVENT } from '@/utils/paragraphFormat.js'
-import { getResolvedTheme, APP_THEME_EVENT } from '@/utils/appTheme.js'
+import { getResolvedTheme, activeSkinTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 // 懒建：只有 PPT 路径会用到（组件脚本在多个测试桩里求值，模块顶层不调导入）
 let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
@@ -258,6 +271,7 @@ import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
+import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
 import { createSemanticWritingHost } from '@/composables/semanticWritingHost.js'
 import { createSlidePreviewCache, fingerprint as previewFingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
 import { getSemanticWritingSettings, saveSemanticWritingSettings, createSemanticWritingSuggestion, getSemanticWritingSuggestion, cancelSemanticWritingSuggestion, acceptSemanticWritingSuggestion } from '@/services/api.js'
@@ -313,6 +327,21 @@ const FORCE_SAVE_DIRTY_AGE_MS = 10000
 // AI 命令在飞（修订风暴）时仍按旧的 60s 上限：每 10s 硬塞一次全文导出会把风暴中的
 // 滚动重新冻住（见 autoSave 注释）；用户自己打字停顿时才用 10s。
 const FORCE_SAVE_DIRTY_AGE_BUSY_MS = 60000
+// 引擎堆硬上限（dev-board#2174）：一直在打字或撤销时 8 秒安静门永远不开，堆会一路涨到 1 GB 中止、
+// 丢掉上次保存之后的输入。越过 recycleAt 后改为每 3 秒量一次；到 hardAt 不再等安静：先把键盘从引擎
+// 挪到宿主（字先记在宿主）→ 确认保存成功 → 换引擎 → 把记下的字放回原处。
+const ENGINE_HEAP_HARD_AT = 0.85
+const ENGINE_HEAP_WATCH_MS = 3000
+// 低于 recycleAt 时按最快增长（约 16 MB/s：Final 视图连续撤销每次 +8–17 MB）推算多久会到 recycleAt，
+// 到点前再量一次（3–60 秒）。量一次要从 1 GB 顶往下扫零：堆小时约 80 ms，所以低堆时不常量。
+const ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS = 16 * 1048576 / 1000
+// 保存失败等原因放弃这一次时，30 秒内不再挡键盘重试（免得每 3 秒挡一下）。
+const ENGINE_CEILING_RETRY_MS = 30000
+async function waitFor(cond, timeoutMs) {
+  const until = Date.now() + timeoutMs
+  while (!cond() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+  return cond()
+}
 
 export default {
   name: 'LibreOfficeEditor',
@@ -368,6 +397,9 @@ export default {
       inlineReviewState: null,
       // 引擎意外停止后已自动恢复：告诉用户恢复到了哪一刻、哪些改动没保存上（R-086）
       engineNotice: '',
+      // 硬上限换引擎期间（dev-board#2174）：键盘在宿主的输入框里，记下的字换好后放回文档
+      memoryRenewing: false,
+      renewTyped: '',
       // 有据续写（dev-board#748）：面板长在客体页里，宿主只持有它上报的两个位——
       // 这份文档有没有这项能力（非 Writer / 只读 / 未就绪时为假）、面板此刻开着没有。
       // 不在本地乐观翻：客体里的「关闭」与 Esc 也走同一条回报，两边才不会漂。
@@ -389,6 +421,7 @@ export default {
       // 一个 selection 事件送过来，覆盖了用户能让光标动起来的所有途径。
       uiRefreshKey: 0,
       navigationCurrentItem: null,
+      presenting: false,
       navigationStructureKey: 0,
       inputError: '',
       navigationContentKey: 0,
@@ -438,6 +471,7 @@ export default {
       passwordAttempts: 0,
       // 带密码的旧格式已打开（只读）：另存副本的目标扩展名 docx/xlsx/pptx，否则 ''
       legacyProtected: '',
+      binRestoreBusy: false,
       // Office 97 之前的格式（Word 2/6/95、Excel 5/95，台账 B10）：只读打开，修改另存为副本，原件不写
       legacyImport: false,
       legacyCopyBusy: false,
@@ -505,7 +539,7 @@ export default {
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
-      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed') return this.$t('editor.status.' + this.statusKey)
+      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
       return this.$t('editor.status.' + (this.file.fileSize > 0 || this._savedOnce ? 'saved' : 'noPendingChanges'))
@@ -685,6 +719,8 @@ export default {
     }
   },
   beforeUnmount() {
+    if (this._onFullscreenChange) document.removeEventListener('fullscreenchange', this._onFullscreenChange)
+    if (this.presenting && typeof document !== 'undefined' && document.fullscreenElement === this.$el) Promise.resolve(document.exitFullscreen()).catch(() => {})
     clearTimeout(this._slidePreviewTimer)
     this.revokeSlidePreviewUrls()
     if (this._onIdentityUpdated) uni.$off('awd:identity-updated', this._onIdentityUpdated)
@@ -698,6 +734,8 @@ export default {
     clearTimeout(this._provRetryTimer)
     clearTimeout(this._renewTimer)
     clearTimeout(this._heapTimer)
+    clearTimeout(this._heapWatchTimer)
+    clearTimeout(this._ceilingGuardTimer)
     this._provSeq = (this._provSeq || 0) + 1
     if (this._writingHost) { this._writingHost.destroy(); this._writingHost = null }
     if (this._inlineReviewHost) { this._inlineReviewHost.destroy(); this._inlineReviewHost = null }
@@ -811,6 +849,8 @@ export default {
       const next = String((e && e.detail && e.detail.value) || this.authorPromptInput || '').trim()
       if (!next) { this.authorPromptError = this.$t('editor.authorPrompt.empty'); return }
       if (next.length > MAX_REDLINE_AUTHOR_CHARS) { this.authorPromptError = this.$t('account.nicknameTooLong'); return }
+      // 邮箱、手机号、占位名不当署名（与个人设置同一条规则，dev-board#2054）
+      if (!personalName(next)) { this.authorPromptError = this.$t('account.nicknameNotAName'); return }
       try { uni.setStorageSync(REDLINE_AUTHOR_KEY, next) } catch (err) { /* storage 不可用时只是不生效 */ }
       this.authorPromptError = ''
       this.authorPromptNeeded = false
@@ -1029,7 +1069,9 @@ export default {
     pushTheme() {
       if (!this._transportSend) return
       try {
-        this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme: getResolvedTheme() })
+        const theme = getResolvedTheme()
+        // tokens: the theme skin's colours (patrol 1205-1610); {} = default skin, the page's own table.
+        this._transportSend({ __lo: 'lo-relay', type: 'set-theme', theme, tokens: activeSkinTokens(theme) })
       } catch (e) { /* 通道没起来：ready 时还会补发一次 */ }
     },
     // 分屏开合后窗格宽度变了：把页面按新宽度收进来（只缩不放，上限是用户自己定的
@@ -1158,7 +1200,7 @@ export default {
       if (!isCurrent()) { this._pdfExporting = false; return false }
       try { uni.showLoading({ title: this.$t('editor.pdfExporting'), mask: false }) } catch (e) { /* ignore */ }
       let res = null, reason = ''
-      try { res = await this.executor.executeCommand('export_pdf', {}) }
+      try { res = await this.executor.executeCommand('export_pdf', options.finalView ? { finalView: true } : {}) }
       catch (e) { reason = (e && e.message) || String(e) }
       try { uni.hideLoading() } catch (e) { /* ignore */ }
       this._pdfExporting = false
@@ -1186,14 +1228,17 @@ export default {
       const done = watchDownloadDone(host.fs, name)
       document.body.appendChild(link); link.click(); link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 60000)
+      // dev-board#1967: say when pending tracked changes were laid out as the final version.
+      const hidden = Number(res && res.revisionsHidden) || 0
+      const doneTitle = (shown) => this.$t('editor.pdfExported', { name: shown }) + (hidden > 0 ? ' ' + this.$t('fileTree.pdfFinalViewNote', { n: hidden }) : '')
       if (!done) {
-        uni.showToast({ title: this.$t('editor.pdfExported', { name }), icon: 'none' })
+        uni.showToast({ title: doneTitle(name), icon: 'none', duration: hidden > 0 ? 5000 : 1500 })
         return true
       }
       done.then((r) => {
         if (!r) return
         if (r.state === 'completed') {
-          uni.showToast({ title: this.$t('editor.pdfExported', { name: displayName(r.savePath, name) }), icon: 'none', duration: 3000 })
+          uni.showToast({ title: doneTitle(displayName(r.savePath, name)), icon: 'none', duration: hidden > 0 ? 5000 : 3000 })
         } else if (r.state === 'interrupted') {
           this.appendLog('PDF 存盘中断 / download interrupted: ' + name)
           uni.showToast({ title: this.$t('editor.pdfExportFailed', { reason: r.state }), icon: 'none' })
@@ -1420,7 +1465,8 @@ export default {
         try { ({ createNativeOfficeSurface } = await import('@/composables/nativeOfficeSurface.js')) }
         catch (error) { await host.zetaoffice.nativeClose(info.sessionId); throw error }
         if (this._backendHealthDisposed) { await host.zetaoffice.nativeClose(info.sessionId); return }
-        const surface = createNativeOfficeSurface({ api: host.zetaoffice, info })
+        const surface = createNativeOfficeSurface({ api: host.zetaoffice, info,
+          reviewBall: this.$i18n.getLocaleMessage(this.$i18n.locale)?.editor?.reviewBall })
         this._nativeSurface = surface
         this.syncNativeWritePermission()
         surface.element.style.width = '100%'
@@ -1547,6 +1593,8 @@ export default {
         } else if (msg.type === 'input-error') {
           this.inputError = String(msg.message || '')
         } else if (msg.type === 'modified') {
+          // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
+          if (this.inputError) this.inputError = ''
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'structure-changed') {
@@ -1730,36 +1778,147 @@ export default {
     // 引擎堆固定 1 GB，LibreOffice 原生侧有收不回的小泄漏（长文档逐段读约 0.9 KB/段、每次装载约
     // 22 MB），只有换一台新引擎才收得回。保存成功后量一下堆的高水位（不分配内存的扫描），过阈值就在
     // 安静、已全部保存、不在输入法组字中的时刻换新引擎、重装刚保存的内容、恢复阅读位置。
-    // 阈值与量的间隔可以不发版调整：localStorage「awd.engineHeap」= {"recycleAt":0.7,"checkEveryMs":60000}。
+    // 阈值与量的间隔可以不发版调整：localStorage「awd.engineHeap」= {"recycleAt":0.7,"checkEveryMs":60000,"hardAt":0.85}。
     engineHeapPolicy() {
       let o = null
       try { o = JSON.parse(globalThis.localStorage?.getItem('awd.engineHeap') || 'null') } catch (e) { o = null }
-      const at = Number(o && o.recycleAt), every = Number(o && o.checkEveryMs)
-      return { recycleAt: at > 0 && at <= 1 ? at : 0.7, checkEveryMs: Number.isFinite(every) && every >= 0 ? every : 60000 }
+      o = o || {} // 没设置时 Number(null) 是 0，会把 checkEveryMs 的默认 60 s 变成 0（每次保存后都量）
+      const at = Number(o.recycleAt), every = Number(o.checkEveryMs), hard = Number(o.hardAt)
+      return { recycleAt: at > 0 && at <= 1 ? at : 0.7, checkEveryMs: Number.isFinite(every) && every >= 0 ? every : 60000,
+        hardAt: hard > 0 && hard <= 1 ? hard : ENGINE_HEAP_HARD_AT }
     },
-    // 保存流程之外再量：留出 2 s，期间又改了或又在存就不量（量只在干净、空闲时有意义）。
+    // 保存流程之外再量：留出 2 s，期间又在存就不量。高水位只增不减，有未保存的改动时照样量——
+    // 一直在打字的人文档几乎总是脏的，只在干净时量就等于永远不量（dev-board#2174）。
     scheduleEngineHeapCheck() {
       clearTimeout(this._heapTimer)
       this._heapTimer = setTimeout(() => {
         this._heapTimer = null
-        if (!this.dirty && !this.saving && !this._backendHealthDisposed) this.checkEngineHeap()
+        if (this.saving || this._backendHealthDisposed) return
+        if (Date.now() - (this._heapCheckedAt || 0) >= this.engineHeapPolicy().checkEveryMs) this.checkEngineHeap()
       }, 2000)
     },
+    // 量一次，并按结果排下一次（watchEngineHeap）：过 recycleAt 每 3 秒；低于它按最快增长推算的时间。
     async checkEngineHeap() {
       const policy = this.engineHeapPolicy()
       const executor = this.executor
-      if (!executor || !this.file || this._engineRenewDue || Date.now() - (this._heapCheckedAt || 0) < policy.checkEveryMs) return
+      if (!executor || !this.file || this.memoryRenewing) return
       this._heapCheckedAt = Date.now()
       let r = null
       try { r = await executor.executeCommand('get_engine_heap', {}, { background: true }) } catch (e) { return }
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
-      if (r.usedBytes / r.limitBytes < policy.recycleAt) return
+      const ratio = r.usedBytes / r.limitBytes
+      this.watchEngineHeap(ratio >= policy.recycleAt ? ENGINE_HEAP_WATCH_MS : Math.max(ENGINE_HEAP_WATCH_MS,
+        Math.min(policy.checkEveryMs, (policy.recycleAt * r.limitBytes - r.usedBytes) / ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS)))
+      if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }
+      if (ratio < policy.recycleAt || this._engineRenewDue) return
       this._engineRenewDue = true
       this.tryRenewEngine()
     },
+    // 到点再量；上次量之后没有输入、修改或命令就不量（堆不会自己涨），保存中、组字中、换引擎中顺延。
+    watchEngineHeap(delayMs) {
+      clearTimeout(this._heapWatchTimer)
+      this._heapWatchTimer = setTimeout(() => {
+        this._heapWatchTimer = null
+        if (this._backendHealthDisposed) return
+        const quiet = Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) <= (this._heapCheckedAt || 0)
+        if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
+        else this.checkEngineHeap()
+      }, delayMs)
+    },
+    // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
+    // 1) 键盘从引擎挪到宿主输入框（组字中先等它上屏）；2) 已发进引擎的按键跑完、AI 命令结束；
+    // 3) 保存并确认成功（失败就不换，把记下的字还给当前引擎，30 秒后再试）；4) 换引擎；
+    // 5) afterEngineRenewed 恢复光标后把记下的字放回去（finishCeilingRenew）。
+    async renewAtCeiling() {
+      if (this.memoryRenewing || !this.ready || this.docLoadFailed || this._reloading || this._pendingReload ||
+        this._saveDiscarded || this._checkpointInvalidated || this._backendHealthDisposed) return
+      const executor = this.executor
+      // 每一轮一个编号：守卫交还后又进来的新一轮不能让卡住的旧一轮「活过来」（lane E v9 审查）
+      const run = this._ceilingRun = (this._ceilingRun || 0) + 1
+      this.memoryRenewing = true
+      this.renewTyped = ''
+      this.appendLog('engine renew: heap over hard ceiling → input held in the host, save, then fresh engine')
+      await waitFor(() => !this._imeComposing, 3000)
+      this.focusRenewInput()
+      // 换不成也不能把键盘永远扣着：2 分钟后无论如何交还，记下的字放进提示里。
+      // 守卫交还之后本流程必须作废（每个 await 之后查 memoryRenewing）：否则之后的保存成功仍会换引擎，
+      // 把交还键盘后新打的字连同旧引擎一起丢掉（lane E 审查）。
+      clearTimeout(this._ceilingGuardTimer)
+      // 交还时堆还在上限之上：30 秒内不再抢键盘，否则下一次探针马上又把键盘扣走
+      this._ceilingGuardTimer = setTimeout(() => {
+        if (!this.memoryRenewing || run !== this._ceilingRun) return
+        this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
+        return this.finishCeilingRenew(false)
+      }, 120000)
+      const live = () => this.memoryRenewing && run === this._ceilingRun && executor === this.executor
+      let position = null, saved = false
+      for (let i = 0; i < 3 && !saved && live(); i++) {
+        await waitFor(() => !this._cmdBusy || !live(), 20000)
+        // office 线程串行：探针回来 = 之前发进引擎的按键都执行完了；再留 200 ms 让 modified 回到宿主
+        try { await executor.executeCommand('get_doc_kind', {}, { background: true }) } catch (e) { /* 下面按保存结果判断 */ }
+        await new Promise((r) => setTimeout(r, 200))
+        if (!live() || this._cmdBusy) continue
+        if (!((await this.flushSave()) === true) || !live()) continue
+        position = null
+        try { position = await executor.executeCommand('get_view_position', {}, { background: true }) } catch (e) { position = null }
+        // 取位置这一下里又有命令（工具栏、doc_*）开始或又改了：再存一轮，不能把它连旧引擎丢掉
+        saved = live() && !this.dirty && !this._cmdBusy
+      }
+      if (!this.memoryRenewing || run !== this._ceilingRun) return // 守卫已经交还键盘并处理了记下的字（或已有新一轮）
+      if (!saved || executor !== this.executor || !this.ready) {
+        this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
+        this.appendLog('engine renew at ceiling: save not confirmed, engine kept; retry in 30 s')
+        if (executor === this.executor && this.ready) await this.finishCeilingRenew(this.docKind === 'writer')
+        return
+      }
+      clearTimeout(this._renewTimer)
+      this._renewTimer = null
+      this._engineRenewDue = false
+      this._engineRenewal = { kind: 'renew', ceiling: true, position: position && position.success ? position : null, revisionView: this.currentRevisionView() }
+      this._bytesPromise = null
+      this.dlLoaded = 0
+      this.dlTotal = 0
+      this._loadSelfHealed = false
+      await this.remountEditor()
+    },
+    // 工具栏读到的修订视图（all / balloons / final）；引擎没了也还在宿主这边
+    currentRevisionView() {
+      return (this.docKind === 'writer' && this.$refs.toolbar?.state?.view?.revisionView) || null
+    },
+    focusRenewInput() {
+      try { if (this.webviewEl && this.webviewEl.blur) this.webviewEl.blur() } catch (e) { /* ignore */ }
+      this.$nextTick(() => {
+        const ref = this.$refs.renewInput
+        const el = ref && (ref.$el || ref)
+        const ta = el && (el.tagName === 'TEXTAREA' ? el : el.querySelector && el.querySelector('textarea'))
+        if (ta) ta.focus()
+      })
+    },
+    // 把换引擎期间记下的字放回文档：Writer 且光标已恢复 → 插在光标处；否则放进提示，用户自己复制。
+    // 放回去的过程中用户可能还在打：每轮只放新打的尾巴，直到没有新字，再同步交还键盘（中间没有可插进来
+    // 的按键事件）。不能边放边清空输入框：uni 的 textarea 自己留着一份值，清空后会把旧值再 v-model 回来，
+    // 同一段字就被放进去两三遍（真机实测）。输入框随 memoryRenewing 关掉之后才清。
+    // 已知边角（lane E v9）：放回过程中在输入框里退格删掉已放进去的字，文档里那部分不会跟着删。
+    async finishCeilingRenew(insertable) {
+      clearTimeout(this._ceilingGuardTimer)
+      let done = 0, notInserted = ''
+      while (this.renewTyped.length > done) {
+        const text = this.renewTyped.slice(done)
+        done = this.renewTyped.length
+        let r = null
+        if (insertable && !notInserted && this.executor) {
+          try { r = await this.executor.executeCommand('insert_at_cursor', { text }) } catch (e) { r = null }
+        }
+        if (!(r && r.success)) notInserted += text
+      }
+      this.memoryRenewing = false
+      this.renewTyped = ''
+      this.focusEditor()
+      if (notInserted) this.engineNotice = [this.engineNotice, this.$t('editor.engineTypedNotInserted', { text: notInserted })].filter(Boolean).join(' ')
+    },
     engineRenewBlocked() {
-      return !this.ready || !this.executor || !this.file || this.docLoadFailed || this.dirty || this.saving ||
+      return !this.ready || !this.executor || !this.file || this.docLoadFailed || this.dirty || this.saving || this.memoryRenewing ||
         this._imeComposing || this._cmdBusy > 0 || this._reloading || this._pendingReload || this._saveDiscarded ||
         this._checkpointInvalidated || this.statusKey !== 'ready' ||
         Date.now() - Math.max(this._lastInteractionAt || 0, this._lastCmdAt || 0) < 8000
@@ -1778,7 +1937,7 @@ export default {
       // 取位置的这一下里用户可能又动了：重新排队，绝不在有未保存改动时换。
       if (executor !== this.executor || this.engineRenewBlocked()) { this._renewTimer = setTimeout(() => this.tryRenewEngine(), 3000); return }
       this._engineRenewDue = false
-      this._engineRenewal = { kind: 'renew', position: position && position.success ? position : null }
+      this._engineRenewal = { kind: 'renew', position: position && position.success ? position : null, revisionView: this.currentRevisionView() }
       this.appendLog('engine renew: heap over threshold → fresh engine with the saved document')
       this._bytesPromise = null // 重装刚保存到后端的内容，不是打开时预取的字节
       this.dlLoaded = 0
@@ -1790,12 +1949,24 @@ export default {
       const renewal = this._engineRenewal
       this._engineRenewal = null
       this.appendLog('engine renewed (' + renewal.kind + ')')
+      // 旧引擎上超时的输入提示不再成立（R3）
+      this.inputError = ''
+      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
+      if (renewal.revisionView && this.docKind === 'writer') {
+        let v = null
+        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, { background: true }) } catch (e) { v = null }
+        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
+        this.uiRefreshKey++
+      }
       if (renewal.kind === 'renew') {
+        let restored = false
         if (renewal.position) {
           let r = null
           try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
           this.appendLog('  view position restored: ' + JSON.stringify(r))
+          restored = !!(r && r.success)
         }
+        if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
         return
       }
@@ -1805,6 +1976,8 @@ export default {
       if (renewal.unsaved) parts.push(this.$t('editor.engineUnsavedLost'))
       // 中日文句号后不加空格
       this.engineNotice = parts.join(/[。！？]$/.test(parts[0]) ? '' : ' ')
+      // 硬上限换引擎途中引擎没了：记下的字接在提示后面，不丢
+      if (this.memoryRenewing) await this.finishCeilingRenew(false)
     },
     // webview 的渲染进程没了（被系统回收 / OOM / 崩溃）。引擎连同文档一起消失，
     // 界面上却什么都看不出来——不重启的话下一条命令要等到 relay 超时才报错。
@@ -1820,7 +1993,7 @@ export default {
       }
       this._guestGoneAt = Date.now()
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0 }
+      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView() }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
@@ -1967,6 +2140,7 @@ export default {
       this.writingAssistanceAvailable = false
       this.writingAssistanceOpen = false
       if (!this.ready || this._reloading || this.docLoadFailed || this.docKind !== 'writer' || !this.file?.id || !this.projectId || !this._transportSend) return
+      loadWritingReviewModels(getAiConfig)
       this._writingHost = createWritingAssistanceHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
@@ -1983,7 +2157,7 @@ export default {
           clear: clearWritingCompletions, lookup: lookupWritingSelection, detail: getDocInsightEntity, learnedDetail: getWritingCompletionDetail },
         openSettings: (opts) => { if (this.openSettingsTab) this.openSettingsTab(opts || {}) },
         openLegalReference: this.openLegalReferenceTab ? (reference) => this.openLegalReferenceTab(reference) : null,
-        translate: (key, params) => this.$t(key, params),
+        translate: (key, params) => this.$t(key, { reviewers: writingReviewersText(getAppLanguage()), ...params }),
         language: getAppLanguage(),
         openAccount: () => requireAccount({ reason: 'gateway', force: true }),
         openRecharge: () => requireRecharge(),
@@ -2358,7 +2532,7 @@ export default {
       if (this._checkpointRestoreId !== restoreId || this.saving) return false
       // A timed-out upload may still be writing server-side. Do not overwrite
       // storage on the strength of saving=false after an uncertain result.
-      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed') return false
+      if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return false
       if (!this.ready || this.executor !== executor || !this.file || String(this.file.id) !== String(fileId)) {
         this._reloading = false
         return false
@@ -2682,6 +2856,34 @@ export default {
         // 此次即时刷新已覆盖此前 modified；避免停笔计时器再重读同一批修订。
         clearTimeout(this._reviewRefreshTimer)
         this.reviewRefreshKey++
+      }
+    },
+    // PPT Present (patrol 1202-2210): the show plays full screen — the editor (toolbar with the show
+    // controls + canvas) fills the screen; the slide strip follows the show. Leaving full screen
+    // (Esc, system gesture) ends the show; ending the show leaves full screen.
+    onSlideshow({ phase, slideNumber, slideCount } = {}) {
+      const el = this.$el
+      if (phase === 'starting') {
+        this.presenting = true
+        if (typeof document !== 'undefined' && !document.fullscreenElement && el?.requestFullscreen) {
+          if (!this._onFullscreenChange) {
+            this._onFullscreenChange = () => {
+              if (this.presenting && document.fullscreenElement !== this.$el) {
+                this.presenting = false
+                this.$refs.toolbar?.controlSlideshow('end')
+              }
+            }
+            document.addEventListener('fullscreenchange', this._onFullscreenChange)
+          }
+          Promise.resolve(el.requestFullscreen()).catch(() => { /* denied: the show still plays in the pane */ })
+        }
+      } else if (phase === 'running') {
+        if (slideNumber) this.navigationCurrentItem = { activeId: slideNumber, itemCount: slideCount }
+      } else if (phase === 'ended') {
+        this.presenting = false
+        if (typeof document !== 'undefined' && document.fullscreenElement && document.fullscreenElement === el) {
+          Promise.resolve(document.exitFullscreen()).catch(() => {})
+        }
       }
     },
     onToolbarState(state) {
@@ -3124,7 +3326,10 @@ export default {
         // 不是网络问题；改动留脏，对账把这一行改指到新路径之后「重试保存」即可落到新文件。
         // 404 = 对账认不出新位置、这一行已出索引（外部删除不进回收站，dev-board#903）——
         // 对已装载的文档同样是「被移走了」，落到同一状态才有「另存为…」出口。
-        this.statusKey = e && (e.status === 409 || e.status === 404) ? 'movedSaveFailed' : 'saveFailed'
+        // 文件（或它所在的文件夹）已移入回收站（dev-board#2024）：后端拒收且一个字节不写。
+        // 改动留在编辑器里不丢，提示条给「还原」（还原后补存这些改动）与「关闭」。
+        this.statusKey = e?.reason === 'FILE_IN_RECYCLE_BIN' ? 'binnedSaveFailed'
+          : e && (e.status === 409 || e.status === 404) ? 'movedSaveFailed' : 'saveFailed'
         // 自动重试资格（B7）：引擎导出超时（导出可能仍在跑，重试前先等它结清）、服务端明确
         // 未开始写入、或上传阶段的网络/超时/5xx（结果不明，靠 saveSeq 围栏挡住迟到旧稿）。
         if (uploadRecoverySeq === null && e?.code === 'EDITOR_RESULT_TIMEOUT') {
@@ -3329,6 +3534,37 @@ export default {
         return u8
       }
     },
+    // 「此文件在回收站」提示条的「还原」（dev-board#2024）：从最上层仍在回收站的祖先文件夹
+    // 开始还原（后端还原只向下级联，单还原文件会挂在看不见的文件夹下），成功后补存改动。
+    async restoreFromBin() {
+      const f = this.file, projectId = this.projectId
+      if (!f?.id || this.binRestoreBusy) return false
+      this.binRestoreBusy = true
+      try {
+        let target = f.id
+        for (let hop = 0, id = f.parentId; id != null && id !== 0 && hop < 64; hop++) {
+          const res = await getFileDetail(projectId, id)
+          const row = res && res.data !== undefined ? res.data : res
+          if (!row || !row.isDeleted) break
+          target = row.id
+          id = row.parentId
+        }
+        await restoreFile(projectId, target)
+        try { uni.$emit('awd:file-restored', { projectId, fileId: target }) } catch (e) { /* ignore */ }
+        uni.showToast({ title: this.$t('editor.restoredFromBin'), icon: 'none' })
+        if (this.file?.id === f.id && this.statusKey === 'binnedSaveFailed') this.statusKey = 'ready'
+        return this.dirty ? this.retrySave() : true
+      } catch (e) {
+        uni.showToast({ title: this.$t('editor.restoreFromBinFailed', { reason: errorText(e) }), icon: 'none' })
+        return false
+      } finally {
+        this.binRestoreBusy = false
+      }
+    },
+    closeBinnedTab() {
+      if (!this.file?.id) return
+      try { uni.$emit('awd:close-file-tab', { projectId: this.projectId, fileId: this.file.id }) } catch (e) { /* ignore */ }
+    },
     // Authed multipart POST — the upload twin of fetchArrayBuffer (backend
     // contract: POST /api/files/{fileId}/upload, part name "file").
     async uploadBytes(url, u8, filename) {
@@ -3353,6 +3589,7 @@ export default {
           reject(Object.assign(new Error('HTTP ' + xhr.status), {
             status: xhr.status, backendUnavailable: xhr.status >= 500, saveNotPublished,
             staleSave: xhr.status === 409 && response?.reason === 'STALE_SAVE',
+            reason: response?.reason || undefined,
           }))
         }
         xhr.onerror = () => reject(Object.assign(new Error('网络错误 / network error'), { backendUnavailable: true }))
@@ -3368,8 +3605,15 @@ export default {
 
 <style scoped>
 .libre-input-error { display: flex; align-items: center; gap: 12px; padding: 6px 12px; color: var(--awd-danger); background: var(--awd-surface); font-size: 13px; }
+.libre-memory-renew { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--awd-surface) 70%, transparent); }
+.libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
+.libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
+.libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
+/* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */
+.libre-editor-wrapper.presenting { background: #000; }
+.libre-editor-wrapper.presenting .office-nav, .libre-editor-wrapper.presenting .libre-save-bar { display: none; }
 /* Floating status pill, pinned over the CANVAS's top-right corner (not the
    wrapper's — the review panel sits to the right and would be covered). No
    layout height is reserved — the document canvas gets the full pane. */

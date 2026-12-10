@@ -39,3 +39,16 @@ test('both rendered-markdown containers delegate link clicks', () => {
   assert.match(editor, /<div class="markdown-body" v-html="previewHtml" @click="onPreviewClick"><\/div>/)
   assert.match(editor, /withExternalLinkAttrs\(new MarkdownIt/)
 })
+
+// Patrol 1203-0050: linkify's fuzzy mode turned file names into links to real domains (.md is Moldova's TLD):
+// 「Untitled Markdown.md」 rendered <a href="http://Markdown.md">. Only scheme links and e-mail addresses link now.
+test('file names that end in a TLD stay text; scheme links and e-mail still link', () => {
+  for (const name of ['notes.md', 'README.md', '起诉状.md', 'app.py', 'demo.zip', 'deck.ai', 'clip.mov']) {
+    assert.doesNotMatch(renderMarkdown(`see ${name} please`), /<a /, name)
+  }
+  assert.match(renderMarkdown('see https://workdeck.ai/x'), /href="https:\/\/workdeck\.ai\/x"/)
+  assert.match(renderMarkdown('mail a@b.com'), /href="mailto:a@b\.com"/)
+  // every other markdown-it instance goes through the same helper (plain-text preview, vault)
+  const other = withExternalLinkAttrs(new MarkdownIt({ html: false, linkify: true }))
+  assert.doesNotMatch(other.render('notes.md'), /<a /)
+})

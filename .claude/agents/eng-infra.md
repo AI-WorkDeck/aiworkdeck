@@ -328,7 +328,7 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
    ③ 后端：`ai.packs.max-archive-entries`（150000）/ `ai.packs.max-unpacked-bytes`（2.5GB）可配置；`PackAutoInstaller` 对四个 runtime pack **不自动补下**（用户要求先提示）；`GET /api/packs/optional-components` 零网络请求，其中 `installed` 按**磁盘**算（`isReady`，dev-board#751）——只看内存态会在 `PackUpdater` 追新途中/追新失败后把装好的包报成未装，面板于是催用户重下；`PptxTools`/`PdfTools` 在服务不可达且 pack 未装时发 SSE `client_action` `component_required`（六字段 packId/service/modelId/sizeMb/features/trigger，前端 ChatInterface 就地拦截，**不进 EDITOR_ACTIONS**）。
    ③b **pptx 与 mineru 两个 pack 是主辅链，不是并列可替换（dev-board#615，2026-09-13 盘点）**：mineru-runtime 只跑 MinerU 官方 `fast_api` 的 `/file_parse`，**Java 侧零直接调用**，全部经 pptx-service 的 `/api/pdf/ocr-markdown` 转发（`file_parser_service.py`）；带文字层 PDF 转 Word 走 pptx-service 的 `pdf2docx`，与 mineru 无关；扫描件两个都要装。「云端 MinerU 兜底」在发行版里不可达：桌面端从不注入 `MINERU_TOKEN`，pptx-service 设置页被 `PPTX_SETTINGS_TOKEN` 恒 403。**`pptx_export_editable`（可编辑导出 beta）已于 dev-board#621 打通本机通路**（此前无 token 必抛、Java 侧静默降级纯图片，从未成功过）：`factories.py` 的门改成「有引擎可用」——本机 MinerU 可达就无 token 构造，两头都没有才抛且信息指向本机引擎；Java 侧 `pptx_export_editable` 先查 pptx-runtime 再查 mineru-runtime，未装发 `component_required`（trigger 同名，文案不含「稍后重试」），mineru-runtime 的 featureKeys 多一条 `pptxEditableExport`。三个地雷：① 提取器 `MinerUElementExtractor` 只认磁盘上的 `layout.json`（`pdf_info[0]` 的 para_blocks/discarded_blocks 带 bbox）与 `*_content_list.json`，**两个都在才算数**；本地 `/file_parse` 的 `layout.json` 等价物是 `middle_json`，必须显式传 `return_middle_json=true`（默认 false，漏了就元素表恒空、静默退回纯图片，这正是原病灶）；② 产物落盘根目录必须用 Flask `UPLOAD_FOLDER`（`_mineru_storage_root()`），桌面注入 `PPTX_DATA_DIR` 后它是 `~/.aiworkdeck/pptx/uploads`，写 `project_root/uploads` 等于写进读不到的地方；③ 纯本机通路下表格以图块放回、背景重绘需要 AI key（`from_defaults` 构造 inpaint provider 时就会要 key），可编辑单元格要靠百度高精度 OCR（外采）——工具描述别承诺「表格可编辑」。真服务用例 `pptx-service/backend/tests/integration/test_editable_export_local_mineru.py`（`MINERU_LOCAL_URL` 门控，不可达即 skip，**不许改成 mock**）。组件显示名：「PPT 生成与 PDF 转 Word」/「扫描件 OCR 引擎（MinerU）」。
    ③c **首次登录「可选组件」面板的两条规矩（dev-board#751）**：面板只列**缺失**的组件，已就绪的收成底部一行灰字（`components.alreadyReady`），`phase === 'ready'` 一律不给复选框、不入批、不进总进度；「要不要弹」记的是**组件集合**（prefs `optionalComponentsPromptedPacks`，并集单调增）而不是大版本号——`optionalComponentsPromptedVersion` 仍写但只留档，只有出现「上次没提示过的缺失组件」才再弹。老标记（只有版本号）视为这批都提示过，由 `project-list` 在不弹时补齐集合。
-   ③d **pack 安装状态契约（dev-board#1015，病灶：Windows 上 pptx-runtime 卡在 99%「正在准备组件…」无报错）**：`/api/packs/{id}/status` 的 `state` 保持老枚举不变，另加 `phase` 细分 `downloading → verifying → extracting → checking → finalizing → ready / failed`，以及 `component`、`phasePercent`（-1=该阶段不可计量；解压按**已消耗压缩字节**占比算，tar 流事先不知条目数）、`filesDone`/`filesTotal`（按当前阶段计：解压为已写文件数、total=0；核对为已比对/清单总数；收尾拷贝兜底时为已拷文件数）、`bytesUnpacked`/`bytesUnpackTotal`（后者取 manifest `unpackedSize`，老 manifest 为 0）。每个子阶段开始打一行 info（pack、版本、组件）。**复核并进解压**：写盘时 `DigestOutputStream` 算 sha256，全部解压后与各组件 `contents.sha256` 逐条比对（缺条目/不符仍拒绝），不再整树重读。**读空闲超时** `ai.packs.read-idle-timeout-ms`（默认 60000）：看门狗线程关响应流，JDK 流被关后 `read` 可能直接返回 -1，所以必须以超时标志判「中断」而不是「读完」，否则会被当成下载完成去比哈希、删掉 .part；请求 `.timeout()` 只管到响应头。**兜 Throwable**：`install()`/`installAsync` 的 Error 也落 `failed`；后端重启后内存态丢失时，`.staging/<id>-<ver>/unpack` 存在且未就绪 → `status()` 报 `failed`「安装被中断，请重试」（只有 .part 时仍是 `not_installed`，续传不受影响）。原子 rename 失败先重试两次（Defender 短暂占句柄）再退化逐文件拷贝。前端 `useOptionalComponents.installPack` 三条出口之外不许转圈：在途中回 `not_installed` → `errorKey=backendRestarted`；`STALL_MS`（3 分钟）内 state/phase/字节/文件数/百分比签名不变 → `errorKey=stalled`；卡片按 `item.stage` 出文案，总进度用 `item.runtimePercent`（阶段百分比会重置，总进度不许回退），对话拦截卡那一句取 `components.chatStage.<item.stageKey>`。前端判出的失败文案经 `deps.t` 取 locale，没注入时回落中文默认句。
+   ③d **pack 安装状态契约（dev-board#1015，病灶：Windows 上 pptx-runtime 卡在 99%「正在准备组件…」无报错）**：`/api/packs/{id}/status` 的 `state` 保持老枚举不变，另加 `phase` 细分 `downloading → verifying → extracting → checking → finalizing → ready / failed`，以及 `component`、`phasePercent`（-1=该阶段不可计量；解压按**已消耗压缩字节**占比算，tar 流事先不知条目数）、`filesDone`/`filesTotal`（按当前阶段计：解压为已写文件数、total=0；核对为已比对/清单总数；收尾拷贝兜底时为已拷文件数）、`bytesUnpacked`/`bytesUnpackTotal`（后者取 manifest `unpackedSize`，老 manifest 为 0）。每个子阶段开始打一行 info（pack、版本、组件）。**复核并进解压**：写盘时 `DigestOutputStream` 算 sha256，全部解压后与各组件 `contents.sha256` 逐条比对（缺条目/不符仍拒绝），不再整树重读。**读空闲超时** `ai.packs.read-idle-timeout-ms`（默认 60000）：看门狗线程关响应流，JDK 流被关后 `read` 可能直接返回 -1，所以必须以超时标志判「中断」而不是「读完」，否则会被当成下载完成去比哈希、删掉 .part；请求 `.timeout()` 只管到响应头。**兜 Throwable**：`install()`/`installAsync` 的 Error 也落 `failed`；后端重启后内存态丢失时，`.staging/<id>-<ver>/unpack` 存在且未就绪 → `status()` 报 `failed`「安装被中断，请重试」（只有 .part 时仍是 `not_installed`，续传不受影响）。原子 rename 失败先重试两次（Defender 短暂占句柄）再退化逐文件拷贝。前端 `useOptionalComponents.installPack` 三条出口之外不许转圈：在途中回 `not_installed` → `errorKey=backendRestarted`；`STALL_MS`（3 分钟）内 state/phase/字节/文件数/百分比签名不变 → `errorKey=stalled`；卡片按 `item.stage` 出文案，总进度用 `item.runtimePercent`（阶段百分比会重置，总进度不许回退），对话拦截卡那一句取 `components.chatStage.<item.stageKey>`。前端判出的失败文案经 `deps.t` 取 locale，没注入时回落中文默认句。**慢源换源（dev-board#2082）**：`ai.packs.min-bytes-per-second`（默认 150 KB/s）、`slow-window-ms`（60000）、`slow-warmup-ms`（15000）。每个源预热期后，滑动窗口速率持续低于下限 → 抛 `SlowSourceException`（IOException 子类，**Content-Length 显示已收全时不抛**），记为慢源并带 .part 续传换下一个源；只有一个不同源、或所有源都判过慢时关下限，在测得最快的源上下完（慢不等于坏，永不因慢放弃唯一的源）。status 多出 `source`（主机名）与 `bytesPerSecond`，卡片下载段显示 `components.downloadSource`。测试：`NativePackServiceTest` 的 StubMirror `throttle` 限速假服务器。
    ④ 发版硬顺序：四个 pack 先经 `pack-release.yml`（runtime 矩阵腿，`app` 只在 mac 腿产一次）+ `deploy/publish-pack.sh` 上两站镜像 verify 通过，再打 `v0.38.0`（runbook：`docs/superpowers/plans/2026-09-09-pack-release-runbook.md`）。补丁组件收敛为 backend-app / frontend-h5 / zetaoffice-wrapper，`pysvc-src` 废除；requirements.lock 改动走 pack 发版。
 
 ## 测试命令总表
@@ -355,6 +355,11 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 **app-e2e 文件编号（dev-board#521）**：`createFile` 新建的测试文件允许 `wpsFileId=null`；J9/J10 的字节覆盖助手必须与 J4/真实编辑器一致，**只用数字 `id`** 调上传端点（dev-board#1035 起 `/api/files/{x}/...` 只认数字主键，前端与 e2e 不再传 `wpsFileId`）。强制要求 `wpsFileId` 会让合法落盘文件被判不存在，随后 MODIFY、分稿与协作步骤连锁失败。
 
 每日全量 QA：`scripts/qa-nightly.sh`（crontab，跑在 ~/aiworkdeck-qa/repo 专用克隆，报告 ~/aiworkdeck-qa/reports/，结果写进一条滚动 issue「每日 QA 滚动报告 / nightly QA (rolling)」，标签 bug）。lowa-e2e 与 app-e2e 都是必需检查，逐项记录 `passed / failed / not_run`；只有两项都 passed 才留言并关闭滚动 issue，未运行也按未通过处理。引擎与后端取自已安装 app，后端使用独立 user.home 和端口 19685，不回退个人默认 9696。
+
+## 语言包按需加载（dev-board#2141）
+- `src/i18n/index.js` 只把 zh-CN / en-US（回退链）打进主包；其余 18 种是 `vite.config.js` `manualChunks` 切出的 `locale-<code>` 单个 chunk，首次用到时加载。`main.js` 把首次 `mount` 挂在 `initialLocaleReady()`（最多等 4 s）上，首屏不闪回退语言；热切换等 chunk 到了再切，最后一次请求胜出，加载失败保持原语言。
+- 地雷：业务代码**静态 import** 某个非 zh/en 语言文件会把它拉回主包（门户首屏变大）；需要别的语种请走 `ensureLocaleMessages(code)`。uni H5 的构建 target（chrome87/safari14）不支持顶层 await，别在 i18n 里用。Node 测试用 `globalThis.__AWD_LOCALE_GLOB__` / `__AWD_LOCALE_LAZY__` 注入。
+- 体积（客户门户 0.94.0 → 本改动）：index chunk 11.1 MB → 1.44 MB（gzip 467 KB）。
 
 ## 端口体系（2026-08 起）
 
@@ -513,11 +518,19 @@ stash 误 pop 之类）之后，5174 上的页面可能变成**整页无样式**
 
 - **`@ActiveProfiles("desktop")` 的 `@SpringBootTest` 必须同时把 `spring.datasource.url` 覆盖成
   `jdbc:h2:mem:`**（写法照 IdorAuthIntegrationTest / DesktopContextSmokeTest）：desktop profile
-  的默认数据源是 `~/.aiworkdeck/local` 文件库且带 `AUTO_SERVER=TRUE`，开发机上测试会直接附着到
-  **正在运行的桌面应用的真实数据库**读写。ChangeSignalWiringTest 曾漏掉这条——它在幽灵项目 7 里
+  的默认数据源是 `~/.aiworkdeck/local` 文件库。原来带 `AUTO_SERVER=TRUE` 时，开发机上测试会直接附着到
+  **正在运行的桌面应用的真实数据库**读写；S2b（dev-board#2075）起改为 `AUTO_SERVER=FALSE`，
+  第二个 JVM 会因文件锁启动失败，但仍不得指向真实库。ChangeSignalWiringTest 曾漏掉这条——它在幽灵项目 7 里
   建「新建文件夹*」再 permDelete，运行中途崩一次就永久残留垃圾行，此后同名检查让本机所有运行
   deterministically 红，还查不出所以然（2026-08-20 实测，dev-board#57）。同病残留的清理配方：
-  H2 Shell 带同一 URL（AUTO_SERVER 允许附着活库）先只读核对 name/created_at/user_id 再删。
+  先退出桌面应用，再用 H2 Shell 带同一 URL 只读核对 name/created_at/user_id 再删（AUTO_SERVER=FALSE
+  后不能再附着活库）。
+- **桌面 H2 不开 AUTO_SERVER（S2b，dev-board#2075，安全 + 冷启动）**：TRUE 会在所有网卡上开 H2 TCP 端口
+  （sa、空密码），异常退出后还要等 `local.lock.db` 老化约 2.5–3.5 s。现在只靠 `local.mv.db` 的系统文件锁，
+  `DesktopDatabaseLockGuard`（Spring 环境就绪、任何连接池之前）处理占用：记录在 `local.backend`
+  的本应用后端且其桌面壳已死 → SIGTERM 优雅退出；其他占用者等 15 s 后明确报错。绝不退回 TRUE。
+  探测锁只能在本 JVM 打开库之前做：POSIX 下关闭同文件的任一 channel 会释放本进程在该文件上的全部锁。
+  H2 提交由后台写线程约 0.5–1 s 落盘，kill -9 会丢最近约 1 s 的已提交数据（与 AUTO_SERVER 无关）。
 - CI 签名→冒烟→打包顺序不可乱（PR#176）。
 - **Windows 上 node:test 的 teardown 删「被本进程 HTTP 服务读流碰过的」临时目录，必须用异步
   `fs.promises.rm(dir, {recursive, force, maxRetries, retryDelay})`，不能用 rmSync**（PR#436，
@@ -665,7 +678,7 @@ stash 误 pop 之类）之后，5174 上的页面可能变成**整页无样式**
 
 `PgVectorConfig` 对非 PostgreSQL JDBC 数据源直接构造既有内存向量存储；H2 不得先调用模型 `dimension()` 或构建 PG 连接再降级。PostgreSQL 仍动态探测并缓存模型维度。`PgVectorConfigTest` 验证 H2 零模型/PG 调用、两个存储的独立检索及 PostgreSQL 原有建库参数。
 
-桌面 profile 的 JPA 仓库使用 `bootstrap-mode: deferred`，配合异步 EntityManagerFactory 初始化；上下文刷新仍校验全部仓库，不使用全局 lazy 或将查询校验转嫁给首次操作。`AsyncExecutorConfig` 的交互池以 `applicationTaskExecutor` 为正式 bean 名、`taskExecutor` 为兼容别名：Spring Boot（3.2.4 起，3.5.16 不变）在多个 `AsyncTaskExecutor` 存在时从 Map 按正式名称选择 JPA bootstrap executor，仅把框架名称设为别名会静默失去异步初始化。不得改池大小或复用 memory/context 池来补这个接线问题。`AsyncExecutorConfigTest` 覆盖实际三池 Map、Boot customizer 选择、别名同实例及三种 `@Async` 调用。延后仓库初始化会使 HTTP 端口和 `SELECT 1` 早于业务初始化完成；启动验收须分别记录 HTTP 健康、Spring Ready 事件与 `ACCEPTING_TRAFFIC`，并验证首次身份、项目及文件读写，不把提前可连通算作完整提速。诊断入口的事件耗时与并发区间不能简单相加成墙钟收益；正式 A/B 仍用出货入口、冻结 JAR 和隔离数据目录。
+桌面 profile 的 JPA 仓库使用 `bootstrap-mode: lazy`（S2b，dev-board#2075，lead 2026-12-08 批准，推翻此前「deferred、上下文刷新时校验全部仓库、不用全局 lazy」的规则）：就绪前只初始化启动路径用到的约 11 个仓库，`RepositoryWarmup` 在 ApplicationReady 后用一个后台低优先级线程初始化其余全部（约 1 s，失败记 ERROR），请求先碰到未预热的仓库时按需初始化（`DesktopRepositoryWarmupRaceTest` 覆盖与预热线程并发）。查询校验的硬门槛在 CI：`DesktopContextSmokeTest.everyRepositoryInitializesUnderTheLazyDesktopBootstrap` 初始化全部仓库，必须保持必过，不得删除或跳过。实测冷启动 Started 5.65–5.71 s → 4.24–4.65 s。`AsyncExecutorConfig` 的交互池以 `applicationTaskExecutor` 为正式 bean 名、`taskExecutor` 为兼容别名：Spring Boot（3.2.4 起，3.5.16 不变）在多个 `AsyncTaskExecutor` 存在时从 Map 按正式名称选择 JPA bootstrap executor，仅把框架名称设为别名会静默失去异步初始化。不得改池大小或复用 memory/context 池来补这个接线问题。`AsyncExecutorConfigTest` 覆盖实际三池 Map、Boot customizer 选择、别名同实例及三种 `@Async` 调用。延后仓库初始化会使 HTTP 端口和 `SELECT 1` 早于业务初始化完成；启动验收须分别记录 HTTP 健康、Spring Ready 事件与 `ACCEPTING_TRAFFIC`，并验证首次身份、项目及文件读写，不把提前可连通算作完整提速。诊断入口的事件耗时与并发区间不能简单相加成墙钟收益；正式 A/B 仍用出货入口、冻结 JAR 和隔离数据目录。
 
 `DesktopHealthController` 只有在 `ApplicationAvailability` 为 `ACCEPTING_TRAFFIC` 且有界数据库探测成功时返回 UP；必要 runner、同步 ready listener 尚未结束或应用正在关闭时返回 503。不要在最高优先级 Ready listener 中提前置位。`DesktopStartupReadinessTest` 使用真实 HTTP 监听与门闩验证未完成/失败启动；其专用配置用 `@TestConfiguration`，避免污染全应用扫描。既有补丁健康判定、回退与退出流程仍消费同一接口。
 
@@ -740,6 +753,8 @@ preload `host.backend.getHealth()` / `onHealthChanged(callback)`；主进程 IPC
 ## 随包业务插件构建（#1340/#1341，待发版）
 
 frontend build:h5前置build:plugins，8个独立Uni/Vite包输出official-plugins/<id>/web，desktop extraResources只带对应manifest/web。后端通过AI_PLUGINS_BUNDLED_DIR读取只读来源，安装到可写plugins目录；OAuth回调由实际分配的后端端口注入AI_PLUGINS_OAUTH_REDIRECT_URI。纯服务端开发显式指定bundled-dir并先构建。QA启动后端必须复制jar到隔离runtime后运行，不可直接运行随后会被Maven改写的target jar；同一target目录不可并行package与test。
+
+业务插件包新鲜度（dev-board#2044）：`npm run build:plugins` 给每个包写 `frontend/business-plugin-stamps/<id>.json`（Vite 实际打进包的源文件与内联语言文件的 sha256、package-lock 依赖版本、产物哈希；不放在插件目录里，免得被打进插件 zip）。CI 的 `frontend/tests/plugins/business-bundle-freshness.test.mjs`（也可 `node frontend/scripts/check-business-plugin-bundles.mjs`）在源文件/语言文件/依赖变了而包没重建时失败：改了 frontend/src、plugin-app 或 locales 后要重建对应包、提交新 stamp，并提高插件版本才会推到已安装租户。构建在 node_modules 与 package-lock 不一致时直接报错（主仓 node_modules 曾停在 vue-i18n 11.4.17，打出的包与锁文件不符），请在本树 `npm ci`，不要软链别的 checkout。
 
 ### 原生组件失败后的立即重试（dev-board#1260）
 

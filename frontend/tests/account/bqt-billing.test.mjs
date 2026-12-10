@@ -8,6 +8,7 @@ import { compileTemplate } from 'vue/compiler-sfc'
 import * as Vue from 'vue'
 import * as SSR from 'vue/server-renderer'
 import { BQT_ERROR_CODES, bqtErrorCode, bqtErrorMessage, isBqtBillingLine, bqtMemberView } from '../../src/utils/bqtBilling.js'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 
@@ -15,7 +16,8 @@ function ssrRenderer(template, id) {
   const compiled = compileTemplate({ source: template, filename: id + '.vue', id, ssr: true, ssrCssVars: [] })
   assert.deepEqual(compiled.errors, [])
   const body = compiled.code.replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue').replace(/^import \{([\s\S]*?)\} from "vue\/server-renderer"$/m, 'const {$1} = SSR').replace(/\bas\b/g, ':').replace('export function ssrRender', 'function ssrRender')
-  return new Function('Vue', 'SSR', body + ';return ssrRender')(Vue, SSR)
+  // v-awd-modal (utils/modalEscape.js) is registered by the app; this bare SSR render has none.
+  return new Function('Vue', 'SSR', body + ';return ssrRender')({ ...Vue, resolveDirective: (name) => (name === 'awd-modal' ? {} : Vue.resolveDirective(name)) }, SSR)
 }
 
 const member = { points: '1234.5', cents: 12345, outstandingCents: 300, failedCount: 1, centsPerPoint: 10, levelCode: 'GROWTH', status: 'ACTIVE', aiWorkbench: true, expireAt: '2027-01-01T00:00:00Z', fetchedAt: '2026-11-05T00:00:00Z', rechargeAllowed: false }
@@ -72,7 +74,7 @@ const accountSection = admin.slice(admin.indexOf('<!-- 未连接：'), admin.ind
 const renderAdmin = ssrRenderer(accountSection, 'admin-bqt')
 async function adminHtml(bqt) {
   const subscription = { active: true, monthlyUsedCents: 0, monthlyLimitCents: 74500, weeklyUsedCents: 0, weeklyLimitCents: 20000 }
-  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionCredits: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
+  const app = Vue.createSSRApp({ ssrRender: renderAdmin, data: () => ({ isDesktop: true, redeemBusy: false, redeemCodeInput: '', walletCircleFirm: null, walletBqtQingtian: null, isBqtBilling: bqt, walletBqtMember: bqt ? bqtMemberView(member) : null, account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', keyPasteOpen: false, accountUsageRows: [], teamLine: {}, accountProfile: {}, subscription, walletBalanceText: '¥123.45', membershipData: null, tierRulesOpen: false, membershipTiers: [], accountPlanLabel: '', entitlementBusy: false, accountPlatformReachable: false, accountPlatform: null }), methods: { shownName: (n) => personalName(n) || 'User', getInitial: () => 'S', formatUsageTime: v => String(v || ''), subscriptionCredits: () => '0', onRedeemCode() {}, onLoginAccount() {}, onLoginForMobile() {}, loadAccount() {}, openMembershipRules() {}, openSubscriptionAccount() {}, onRefreshEntitlements() {}, onSignOut() {} } })
   app.component('SettingsRow', { render() { return Vue.h('div', this.$slots.default?.()) } })
   app.component('SettingsSection', { props: ['title'], render() { return Vue.h('section', [this.title, this.$slots.default?.()]) } })
   app.config.globalProperties.$t = key => key

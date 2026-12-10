@@ -26,7 +26,7 @@
       <button v-if="!importBatch.running && !importScanning" type="button" @click="importBatch = null">{{ $t('common.close') }}</button>
     </view>
     <!-- Upload File Modal (reused from FileTree pattern) -->
-    <view v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
+    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
       <view class="awd-dialog awd-dialog-large" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -129,7 +129,7 @@
     </view>
 
     <!-- Folder Selector Popup (Nested) - Matching FileTree design -->
-    <view v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row folder-selector-header">
@@ -196,7 +196,7 @@
     </view>
 
     <!-- Rollback Confirmation Dialog -->
-    <view v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
+    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header warning-header">
           <text class="awd-dialog-title warning-title">{{ rollbackResend ? $t('chat.regenerateConfirmTitle') : $t('chat.rollbackConfirmTitle') }}</text>
@@ -230,7 +230,7 @@
     </view>
 
     <!-- PPT Config Dialog -->
-    <view v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
+    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
            <text class="awd-dialog-title">{{ $t('chat.pptConfigTitle') }}</text>
@@ -662,7 +662,7 @@
           <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
           <view class="composer-preferences">
           <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" @toggle="toggleDecisionAssist" />
+          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
           </view>
           </details>
        </view>
@@ -1015,7 +1015,7 @@
              </view>
           </details>
           <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" @toggle="toggleDecisionAssist" />
+          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
           </view>
           </details>
        </template>
@@ -1100,12 +1100,13 @@
 </template>
 
 <script>
+import { newConversationId } from '@/utils/conversationId.js'
 import { errorText } from '@/utils/errorToast.js'
 import { selectableChatSkills } from '@/utils/chatSelectableSkills.mjs'
 import { getPendingAgentRestarts, resumeAgentRestart, getCloudAccountGeneration, getTurnCost } from '@/services/api.js'
 import { pollTurnCost } from '@/utils/turnCost.js'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
-import { rememberTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
+import { rememberTurnRun, forgetTurnRun, uniTurnRunStore } from '@/utils/turnCostRuns.js'
 import { fileChangesForBubble, summarizeFileChanges } from '@/utils/chatFileChange.js'
 import RootBubble from './AgentMessage/RootBubble.vue'
 import ChatTurnRail from './AgentMessage/ChatTurnRail.vue'
@@ -1116,7 +1117,7 @@ import BackgroundTaskIndicator from './BackgroundTaskIndicator.vue'
 import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
-import { formatUndoFiles, isEmptyFailedTurn, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -1851,6 +1852,8 @@ export default {
     const persistModelId = (id) => {
       try {
         uni.setStorageSync(MODEL_STORAGE_KEY, id || '')
+        // 设置页的「默认模型」提示要如实反映对话框的当前选择（巡检 1203-1530）
+        uni.$emit?.('awd:composer-model-changed', id || '')
       } catch (e) {
         console.warn('[ChatInterface] 保存模型选择失败:', e)
       }
@@ -2020,6 +2023,8 @@ export default {
     // 本地 Ollama 只支持 ASK：langchain4j 0.36 的 OllamaStreamingChatModel 没有三参
     // generate，选 AGENT/PLAN 会在流式过程中抛英文异常，不如在选择器里就不给
     const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA')
+    // 巡检 1203-0430：决策辅助只走 OpenRouter，国内平台（百炼）通道不跑——后端按同一判据下发；取不到按可用处理
+    const decisionAssistAvailable = ref(true)
     const availableModes = computed(() => {
       const list = isLocalOnlyProvider.value ? ALL_MODES.filter(m => m.id === 'ASK') : ALL_MODES
       return list.map(m => ({ ...m, name: t(m.nameKey), desc: t(m.descKey) }))
@@ -2028,18 +2033,34 @@ export default {
       isLocalOnlyProvider.value ? t('chat.localModeNotice') : ''
     )
 
-    const currentModeId = ref(ALL_MODES[0].id)
+    // 律师刻意选的 Ask / Plan 要跨重载与重启保留（patrol 1205-0330）：之前每次挂载都回到 Agent，
+    // 也就是会直接改文件的那一档，只有角落的小标签变了。口径同上面的模型选择。
+    const MODE_STORAGE_KEY = 'ai_selected_mode'
+    const readPersistedMode = () => {
+      try {
+        const v = uni.getStorageSync(MODE_STORAGE_KEY)
+        return ALL_MODES.find(m => m.id === v) || null
+      } catch (e) {
+        return null
+      }
+    }
+    const initialMode = readPersistedMode() || ALL_MODES[0]
+    const currentModeId = ref(initialMode.id)
     const currentModeName = computed(() => {
       const hit = ALL_MODES.find(m => m.id === currentModeId.value) || ALL_MODES[0]
       return hit ? t(hit.nameKey) : t('chat.modeAgentName')
     })
-    const currentModeIcon = ref(ALL_MODES[0].icon)
+    const currentModeIcon = ref(initialMode.icon)
 
-    const selectMode = (mode) => {
+    // persist=false：系统替用户收回的（本地供应商只能 Ask）不覆盖用户自己的选择
+    const selectMode = (mode, { persist = true } = {}) => {
       console.log('Switching agent mode to:', mode.name)
       currentModeId.value = mode.id
       currentModeIcon.value = mode.icon
       showModeDropdown.value = false
+      if (persist) {
+        try { uni.setStorageSync(MODE_STORAGE_KEY, mode.id) } catch (e) { /* storage 不可用：本次会话仍生效 */ }
+      }
     }
 
     const loadAiProvider = async (generation) => {
@@ -2047,6 +2068,7 @@ export default {
         const res = await getAiConfig()
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         activeProvider.value = res?.activeProvider || ''
+        decisionAssistAvailable.value = res?.decisionAssistAvailable !== false
         // 上下文上限随同一条配置下发（dev-board#801 K21 ⑧）：前端拦截用的数字
         // 与后端真正执行的必须是同一份，各写一份的表现是「界面说还能加、后端已经在丢」
         contextLimits.value = normalizeContextLimits(res?.contextLimits)
@@ -2059,7 +2081,7 @@ export default {
       }
       // 供应商是本地档时把当前模式收回 ASK：默认值是 AGENT，不收就会一发即报错
       if (isLocalOnlyProvider.value && currentModeId.value !== 'ASK') {
-        selectMode(ALL_MODES.find(m => m.id === 'ASK'))
+        selectMode(ALL_MODES.find(m => m.id === 'ASK'), { persist: false })
       }
     }
 
@@ -2338,7 +2360,7 @@ export default {
       showSkillDropdown.value = false
       if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
         const agentMode = availableModes.value.find(m => m.id === 'AGENT')
-        if (agentMode) selectMode(agentMode)
+        if (agentMode) selectMode(agentMode, { persist: false })
       }
       inputPrompt.value = bw.prompt
       // 卡片点名的工作流随这条消息显式带上（skillIds），不靠后端按触发词猜：
@@ -2799,7 +2821,8 @@ export default {
         // 1. 后端：先把原路径整条存档（不可丢），再删掉目标及其之后的记录。
         //    两步在服务端同一个事务里——存档没成就不截断。
         let archived = null
-        if (locator && currentConversationId.value) {
+        // 服务端没受理过的那一轮（QA rc-0.94.0 N1）库里没有，回退无从定位；只在本地撤下再重发
+        if (locator && currentConversationId.value && needsServerRollback({ resend, source })) {
           const res = await rollbackConversation(currentConversationId.value, locator)
           archived = res && (res.archivedConversationId || (res.data && res.data.archivedConversationId))
         }
@@ -2807,6 +2830,9 @@ export default {
         // 2. 在前端删除bubbles（目标一起删——与后端同语义，用户接着在输入框里改了重发）
         chatSuggestions.clear()
         const rolledBackContent = rollbackToMessage(targetIndex)
+        // 回退后没有「本轮」：页脚的用量与记住的 runId 都属于被撤下的那一轮（patrol 1204-0900）
+        tokenUsage.value = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+        forgetTurnRun(uniTurnRunStore, currentConversationId.value)
 
         // 3. 回退：把原文连同那一轮带过的附件标签放回输入框等用户改；
         //    重新生成：原样再问一次，不碰输入框（用户此刻可能已经在里面打了别的东西，
@@ -3010,7 +3036,7 @@ export default {
       const selectedSkillSnapshot = currentSkillIds()
       const decisionAssistSnapshot = syncDecisionAssistPreference()
       const decisionAssistOwnerSnapshot = decisionAssistOwner
-      const conversationId = currentConversationId.value || `conv-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const conversationId = currentConversationId.value || newConversationId()
       if (!currentConversationId.value) setConversationId(conversationId)
 
       // 先定住本次要带走的那几张，再去上传：上传要走网络，其间用户还可能继续粘贴，
@@ -3886,6 +3912,7 @@ export default {
     // 光标前那段 `@xxx`：必须落在同一个文本节点里，且 `@` 前面是行首或空白
     //（插完标签补的那个 &nbsp; 也算空白，所以「标签后面接着打 @」照样能触发）。
     // 内联标签里画出来的那个 `@` 在 contenteditable=false 的 span 里，光标进不去，不会误触发。
+    let skillsLoadedForMention = false
     const detectMention = () => {
       if (!richInput.value) return closeMention()
       const sel = typeof window !== 'undefined' && window.getSelection ? window.getSelection() : null
@@ -3900,6 +3927,9 @@ export default {
       if (!mentionOpen.value) {
         mentionOpen.value = true
         ensureProjectFileIndex()
+        // 「@」写着「引用项目文件或 Skill」：Skill 清单之前只在打开 Skill 下拉时才拉，
+        // 没开过下拉的 @ 只会说「没有匹配的项目文件」（patrol 1205-2010）。第一次 @ 时补拉一次。
+        if (!skillsLoadedForMention) { skillsLoadedForMention = true; loadAvailableSkills() }
       }
     }
 
@@ -4618,6 +4648,8 @@ export default {
       importController = new AbortController()
       const signal = importController.signal
       isUploading.value = true
+      const completedBefore = batch.completed
+      const foldersBefore = batch.folders.size
       const active = (item) => !signal.aborted && importBatch.value === batch && item.state === 'working'
       const ensureActive = (item) => {
         if (!active(item)) throw Object.assign(new Error('importUncertain'), { uncertain: true })
@@ -4670,6 +4702,10 @@ export default {
       } finally {
         if (batch.uncertain && batch.creatingFolder) batch.directoryUncertain = true
         if (importBatch.value === batch) isUploading.value = false
+        // 文件已进项目但资源管理器不知道（QA N13）：本轮落了文件/建了文件夹，或结果不确定，就请工作台重载文件树
+        if (batch.completed > completedBefore || batch.folders.size > foldersBefore || batch.uncertain) {
+          emit('files-imported', { projectId: batch.projectId })
+        }
       }
     }
 
@@ -5054,7 +5090,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
-       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider,
+       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
        chatSuggestions, suggestionEnabled, visibleSuggestion,
        followUpMode,
        toggleFollowUpMode,

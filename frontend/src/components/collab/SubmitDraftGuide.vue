@@ -17,7 +17,7 @@
   只摊开折叠区，不摆步骤——他此刻并没有在交稿，摆一排按钮等于把说明变成了操作。
 -->
 <template>
-  <view v-if="visible" class="awd-mask" @tap.self="close">
+  <view v-awd-modal="close" v-if="visible" class="awd-mask" @tap.self="close">
     <view class="awd-dialog submit-guide" @tap.stop>
       <view class="awd-header">
         <text class="awd-title">{{ titleText }}</text>

@@ -46,7 +46,10 @@ async function minimalXlsx(a1) {
 }
 
 preflight()
-const server = await startServer()
+// Serve the worker from source, not dist/zetaoffice: a dist built before the last worker change
+// tests old code (a stale dist failed the New Slide undo check, 3 vs 2, though master was fine).
+const workerSource = path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
+const server = await startServer({ patchServed: (url, bytes) => url.endsWith('/office_thread.js') ? fs.readFileSync(workerSource) : bytes })
 const browser = await launchBrowser(await loadPuppeteer())
 let passed = 0, failed = 0
 function check(label, cond, detail) {
@@ -128,17 +131,20 @@ try {
     check('redo 同样明确拒绝', re.success === false && re.redone === 0 && /nothing to redo/.test(re.message || ''), JSON.stringify(re))
     check('redo 之后形状文字没有被动过', (await textOf()) === EDIT, await textOf())
 
-    // 结构操作同样没进撤销栈（slide_add_page 的插页走 XDrawPages.insertNewByIndex，
-    // 也是 API 直写）。这一条顺带守住「不会半途改坏」：拒绝了就一页都别动。
+    // 工具栏「新建幻灯片」（不带 title/body）走 Impress 原生 .uno:InsertPage，是一步原生撤销
+    // （QA RC 0.94.0 N5，dev-board#2146；跨格式见 insert-undo.mjs）：undo 撤掉这一页，redo 放回。
     const before = await exec('slide_get_overview')
-    const add = await exec('slide_add_page', { position: 1 })
+    const add = await exec('slide_add_page', { position: 1, layout: 1 }) // 工具栏的原样调用
     check('slide_add_page 插页成功', add.success === true, JSON.stringify(add))
     const mid = await exec('slide_get_overview')
     check('插页后页数 +1（改动确已落地）', mid.slideCount === before.slideCount + 1, mid.slideCount + ' vs ' + before.slideCount)
     const un2 = await exec('undo')
     const after2 = await exec('slide_get_overview')
-    check('结构操作后 undo 也明确拒绝', un2.success === false && un2.undone === 0, JSON.stringify(un2))
-    check('拒绝之后页数原封不动（没有被撤掉一半）', after2.slideCount === mid.slideCount, after2.slideCount + ' vs ' + mid.slideCount)
+    check('新建幻灯片可以撤销', un2.success === true && un2.undone === 1, JSON.stringify(un2))
+    check('撤销之后页数回到插页前', after2.slideCount === before.slideCount, after2.slideCount + ' vs ' + before.slideCount)
+    const re2 = await exec('redo')
+    const after3 = await exec('slide_get_overview')
+    check('重做把这一页放回', re2.success === true && after3.slideCount === mid.slideCount, JSON.stringify(re2) + ' ' + after3.slideCount)
   }
 
   console.log('\n结果 / result: ' + passed + ' passed, ' + failed + ' failed')

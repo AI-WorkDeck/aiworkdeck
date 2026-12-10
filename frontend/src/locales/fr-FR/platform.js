@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits ce mois-ci ({month})",
   "usageUnavailable": "La consommation de ce mois est temporairement illisible ; cela ne signifie pas qu'elle est nulle.",
   "budgetTitle": "Alertes de dépenses",
-  "budgetSubtitle": "Mettez l'un des seuils à 0 pour le désactiver. Ces seuils définissent quand nous vous posons une question, et non un plafond strict.",
+  "budgetSubtitle": "Mettez-le à 0 pour le désactiver. Il définit quand nous vous avertissons, et non un plafond strict.",
   "budgetLowBalanceLabel": "Avertir lorsque le solde passe sous",
   "budgetLowBalanceNote": "Affiche un avertissement sur ce panneau dès que le solde passe sous ce montant, afin qu'une transcription ne s'arrête pas à mi-chemin.",
   "budgetUnit": "Credits (crédits)",

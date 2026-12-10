@@ -137,3 +137,18 @@ test('阶段文案两种语言都齐', () => {
     }
   }
 })
+
+test('下载段带上当前源与速率，离开下载段即清空（dev-board#2082）', async () => {
+  const total = 171000000
+  const seenSrc = []
+  const { d, item } = scripted([
+    { state: 'downloading', phase: 'downloading', bytesDownloaded: total / 4, bytesTotal: total, source: 'a.example', bytesPerSecond: 50000 },
+    { state: 'downloading', phase: 'downloading', bytesDownloaded: total / 2, bytesTotal: total, source: 'b.example', bytesPerSecond: 4000000 },
+    { state: 'installing', phase: 'extracting', bytesDownloaded: total, bytesTotal: total, phasePercent: 40, filesDone: 1 },
+    { state: 'ready', phase: 'ready', bytesDownloaded: total, bytesTotal: total },
+  ])
+  const sleep = d.sleep
+  d.sleep = async () => { seenSrc.push([item.stage, item.source, item.bytesPerSecond]); return sleep() }
+  assert.equal(await createOptionalComponentsController(d).installOne(item), true)
+  assert.deepEqual(seenSrc.slice(0, 3), [['downloading', 'a.example', 50000], ['downloading', 'b.example', 4000000], ['extracting', '', 0]])
+})

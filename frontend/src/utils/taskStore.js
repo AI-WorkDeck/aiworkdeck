@@ -266,7 +266,8 @@ export async function updateTask(id, patch) {
   try {
     res = await apiUpdateTask(id, patch)
   } catch (e) {
-    if (e && e.reason === 'TASK_CHANGED') await reloadLoaded(previous ? previous.projectId : null)
+    // reason from the backend; code via the plugin bridge (calendar plugin, dev-board#2044)
+    if (e && (e.reason === 'TASK_CHANGED' || e.code === 'task_changed')) await reloadLoaded(previous ? previous.projectId : null)
     throw e
   }
   let task = taskOf(res)
@@ -305,7 +306,49 @@ export function tasksForFile(projectId, fileId) {
   return entry.list.filter((t) => taskFileIds(t).includes(target))
 }
 
-/** 订阅变更（created/updated/deleted/project-loaded/global-loaded/summary-loaded）。返回退订函数。 */
+// AI 的 task_create / task_update 在后端直接写库，本 store 不经手，打开着的日程标签与徽标
+// 收不到 created/updated（N3, rc-0.94.0）。工具调用文本形如 `task_create(...)`。
+const TASK_WRITE_CALL = /^(?:\w+\.)?task_(?:create|update)\s*\(/
+
+/** 这一轮里有没有成功的 AI 事项写入（看执行卡里的工具条目）。 */
+export function tasksWrittenByTools(processes) {
+  for (const proc of processes || []) {
+    for (const item of (proc && proc.items) || []) {
+      if (item && item.type === 'tool' && item.status === 'success' && TASK_WRITE_CALL.test(String(item.code || '').trim())) return true
+    }
+  }
+  return false
+}
+
+/**
+ * 事项在别处（AI、另一台设备）被改了：缓存全部作废，广播 external，订阅方各自重拉。
+ */
+export function noteTasksChangedElsewhere() {
+  taskStore.global.loadedAt = 0
+  for (const entry of Object.values(taskStore.byProject)) if (entry) entry.loadedAt = 0
+  emit({ kind: 'external' })
+}
+
+/**
+ * 资源管理器删除 / 还原 / 改名了文件（dev-board#2100）：事项上的文件名与「文件已删除」是后端按库现查的，
+ * 缓存里的那份不会跟着变，开着的日程标签（keep-alive）就一直显示旧名和点了没反应的「打开文件」。
+ * 有缓存事项挂着这些文件时作废缓存并广播 external；fileIds 为空（如还原文件夹，子孙 id 本地不知道）一律作废。
+ * 返回是否作废。
+ */
+export function noteLinkedFilesChanged(projectId, fileIds) {
+  const ids = (fileIds || []).filter((id) => id != null).map(String)
+  if (ids.length) {
+    const entry = taskStore.byProject[String(projectId)]
+    const lists = [entry && entry.loadedAt ? entry.list : [], taskStore.global.list || []]
+    const linked = new Set(ids)
+    const hit = lists.some((list) => list.some((t) => taskFileIds(t).some((id) => linked.has(id))))
+    if (!hit) return false
+  }
+  noteTasksChangedElsewhere()
+  return true
+}
+
+/** 订阅变更（created/updated/deleted/external/project-loaded/global-loaded/summary-loaded）。返回退订函数。 */
 export function subscribe(fn) {
   if (typeof fn !== 'function') return () => {}
   listeners.add(fn)

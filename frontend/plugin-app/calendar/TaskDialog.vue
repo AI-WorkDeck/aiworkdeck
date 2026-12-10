@@ -83,7 +83,9 @@
         <view class="td-row td-cols">
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.dateLabel') }}</text>
-            <AwdDatePicker type="date" v-model="form.dueDate" />
+            <AwdDatePicker type="date" v-model="form.dueDate" :class="{ 'td-invalid': dateMissing }" />
+            <!-- 没日期时 Save 原来只弹一个被弹窗遮住的 toast，看着像没反应（巡检 1202-0850） -->
+            <text v-if="dateMissing" class="td-field-error" role="alert">{{ $t('calendar.requiredDate') }}</text>
           </view>
           <view class="td-col">
             <text class="td-label">{{ $t('calendar.timeField') }}</text>
@@ -169,15 +171,16 @@
         </view>
       </view>
 
-      <!-- 7. 页脚 -->
+      <!-- 7. 页脚。按钮可聚焦（tabindex + Enter/Space），删除确认关闭后焦点才能回到「删除」（dev-board#2154） -->
       <view class="td-footer">
-        <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete">{{ $t('calendar.delete') }}</view>
-        <view v-if="isEdit && fileChips.length" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
-        <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject">{{ $t('calendar.openProject') }}</view>
+        <view v-if="isEdit" class="td-btn td-btn-danger" :class="{ 'is-disabled': busy }" @tap="handleDelete" tabindex="0" role="button" @keydown.enter.prevent="handleDelete" @keydown.space.prevent="handleDelete">{{ $t('calendar.delete') }}</view>
+        <!-- 关联文件全被删了（芯片显示「文件已删除」）就不给一个点了没反应的「打开文件」（巡检 1205-0630） -->
+        <view v-if="isEdit && firstOpenableFileId != null" class="td-btn td-btn-link" @tap="openFile(firstOpenableFileId)" tabindex="0" role="button" @keydown.enter.prevent="openFile(firstOpenableFileId)" @keydown.space.prevent="openFile(firstOpenableFileId)">{{ $t('calendar.openFile') }}</view>
+        <view v-if="isEdit" class="td-btn td-btn-link" @tap="openProject" tabindex="0" role="button" @keydown.enter.prevent="openProject" @keydown.space.prevent="openProject">{{ $t('calendar.openProject') }}</view>
         <view class="td-spacer"></view>
         <text class="td-hint">{{ $t('calendar.saveShortcutHint') }}</text>
-        <view class="td-btn td-btn-secondary" @tap="close">{{ $t('calendar.cancel') }}</view>
-        <view class="td-btn td-btn-primary" :class="{ 'is-disabled': busy }" @tap="submit">{{ busy ? $t('calendar.saving') : $t('calendar.save') }}</view>
+        <view class="td-btn td-btn-secondary" @tap="close" tabindex="0" role="button" @keydown.enter.prevent="close" @keydown.space.prevent="close">{{ $t('calendar.cancel') }}</view>
+        <view class="td-btn td-btn-primary" :class="{ 'is-disabled': busy }" @tap="submit" tabindex="0" role="button" @keydown.enter.prevent="submit" @keydown.space.prevent="submit">{{ busy ? $t('calendar.saving') : $t('calendar.save') }}</view>
       </view>
     </view>
 
@@ -248,6 +251,8 @@ export default {
     projectId: { type: [Number, String], default: null },
     /** 全局创建时可选的项目 [{id, name, myRole?}]，有 myRole 时只留可写的 */
     projects: { type: Array, default: () => [] },
+    /** 新建时项目下拉的首选（工作台当前打开的项目）；不在可选列表里才回落第一项（N10） */
+    preferredProjectId: { type: [Number, String], default: null },
     /** 预置关联文件 id（文件右键「添加事项…」） */
     presetFileIds: { type: Array, default: () => [] },
     /** 预置日期 YYYY-MM-DD（日程页点空白日） */
@@ -262,6 +267,7 @@ export default {
     return {
       form: emptyForm(),
       busy: false,
+      dateMissing: false,
       files: [],
       filesLoading: false,
       members: [],
@@ -363,8 +369,12 @@ export default {
     },
     selectableProjects() {
       // 欢迎页先打开弹窗再异步加载项目；下拉默认显示首项时，表单也必须选中它。
-      if (this.visible && this.showProjectSelect && this.form.projectId == null) this.onProjectChange(0)
+      if (this.visible && this.showProjectSelect && this.form.projectId == null) {
+        const i = this.selectableProjects.findIndex((p) => String(p.id) === String(this.preferredProjectId))
+        this.onProjectChange(i >= 0 ? i : 0)
+      }
     },
+    'form.dueDate'(d) { if (d) this.dateMissing = false },
     'form.dueTime'(t) {
       // 清掉时间 = 变全天；全天没有「提前 30 分 / 1 小时」，退成「准时」（当天 9:00）
       if (!t && (this.form.remindBefore === 30 || this.form.remindBefore === 60)) this.form.remindBefore = 0
@@ -413,7 +423,9 @@ export default {
         form.dueDate = this.presetDate || this.defaultDate || ''
         form.dueTime = this.presetTime || ''
         if (this.showProjectSelect) {
-          const first = this.selectableProjects[0]
+          const preferred = this.preferredProjectId == null || this.preferredProjectId === '' ? null
+            : this.selectableProjects.find((p) => String(p.id) === String(this.preferredProjectId))
+          const first = preferred || this.selectableProjects[0]
           form.projectId = first ? first.id : null
         }
         for (const id of Array.isArray(this.presetFileIds) ? this.presetFileIds : []) {
@@ -421,6 +433,7 @@ export default {
         }
       }
       this.form = form
+      this.dateMissing = false
       this.remindTouched = false
       this.knownNames = names
     },
@@ -547,6 +560,8 @@ export default {
       }
       if (this.isEdit) {
         body.status = this.form.done ? 'DONE' : 'OPEN'
+        // 打开时的版本：事项此后在别处改过（如 AI 改了截止时间），后端拒绝这份旧快照（dev-board#1980/#2044）
+        if (this.task && this.task.updatedAt) body.expectedUpdatedAt = this.task.updatedAt
         return body
       }
       // 新建：空值不传，交给后端默认
@@ -565,6 +580,7 @@ export default {
         return
       }
       if (!this.form.dueDate) {
+        this.dateMissing = true
         uni.showToast({ title: this.$t('calendar.requiredDate'), icon: 'none' })
         return
       }
@@ -583,17 +599,33 @@ export default {
         this.busy = false
         this.close()
       } catch (e) {
+        if (e && e.code === 'task_changed') {
+          this.busy = false
+          this.taskChanged(e)
+          return
+        }
         console.error('[TaskDialog] 保存事项失败', e)
         uni.showToast({ title: (e && e.message) || this.$t('calendar.saveFailed'), icon: 'none' })
       } finally {
         this.busy = false
       }
     },
+    // 事项在打开后已在别处修改：说明没保存、为什么，关掉弹窗（缓存已由 taskStore 重拉），重新打开即是最新内容
+    taskChanged(e) {
+      uni.showModal({
+        title: this.$t('calendar.taskChangedTitle'),
+        content: (e && e.message) || this.$t('calendar.saveFailed'),
+        showCancel: false,
+        confirmText: this.$t('calendar.taskChangedOk'),
+      })
+      this.close()
+    },
     handleDelete() {
       if (this.busy || !this.isEdit) return
       const task = this.task
       uni.showModal({
         title: this.$t('calendar.deleteConfirmTitle'),
+        danger: true,
         content: this.$t('calendar.deleteConfirmContent', { title: task.title || '' }),
         cancelText: this.$t('calendar.cancel'),
         confirmText: this.$t('calendar.delete'),
@@ -830,6 +862,16 @@ export default {
   gap: 6px;
 }
 
+.td-field-error {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-danger-text);
+}
+.td-invalid {
+  outline: 1px solid var(--awd-danger);
+  border-radius: var(--awd-radius-md);
+}
 .td-label {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);

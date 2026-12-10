@@ -31,6 +31,42 @@
           "reason": "documented"
         }
       ]
+    },
+    "packs": {
+      "excludeServices": [],
+      "excludePacks": [
+        "viz"
+      ],
+      "excludePlugins": [
+        "extra"
+      ],
+      "accept": [
+        {
+          "name": "pack-engine",
+          "status": "excluded",
+          "reason": "left out"
+        },
+        {
+          "name": "plugin-engine",
+          "status": "excluded",
+          "reason": "left out"
+        }
+      ]
+    },
+    "claimsOnly": {
+      "excludeServices": [],
+      "accept": [
+        {
+          "name": "pack-engine",
+          "status": "excluded",
+          "reason": "claims"
+        },
+        {
+          "name": "plugin-engine",
+          "status": "excluded",
+          "reason": "claims"
+        }
+      ]
     }
   }
 }

@@ -95,13 +95,16 @@ async function seedDemoProject() {
       break
     }
   }
-  // 版本记录会在后台把这批改动自动记一笔；等它落定再截，否则底栏「N 个文件待提交」与
-  // 「改动已自动记录」随时序来回变。
+  // 版本记录会在后台把这批改动自动记一笔；等它落定再截，否则底栏数字与概览「动态」随时序变。
+  // 落定 = 时间线上有了这笔自动记录（初始版本 + 1）且底栏数字 = 这批文件数。changedCount 是
+  // 「上个版本之后改动了的文件」（工作区 ∪ 工作段已自动存档的，dev-board#2106），自动存档后不再归零。
   const settleStart = Date.now()
   const deadline = settleStart + 180000
   for (;;) {
     const s = await api('/api/projects/' + proj.id + '/version/status')
-    if (s && s.data && s.data.changedCount === 0) break
+    const tl = await api('/api/projects/' + proj.id + '/version/timeline?limit=5').catch(() => null)
+    const versions = (tl && tl.data && tl.data.versions) || []
+    if (s && s.data && s.data.changedCount === files.length && versions.length >= 2) break
     if (Date.now() > deadline) throw new Error('版本记录 180s 内未落定: ' + JSON.stringify(s).slice(0, 200))
     await sleep(1000)
   }
@@ -336,6 +339,10 @@ const SHOTS = [
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '客户协作')
+      // Patrol 1202-0045: in the lawyer's own case the Clients rail keeps the lawyer side; the client join page
+      // is the 「受邀项目」 entry at the bottom of that pane.
+      await page.waitForSelector('.dd-client-joined', { timeout: 20000 })
+      await page.click('button.dd-client-joined')
       await waitText(page, '律师发送的访问码')
       // The join form renders before the connection list has loaded; until it has, a 「正在加载」 line sits
       // under it, so the shot depended on timing (POLISH X52: 14086 vs 15846 px on the same code).

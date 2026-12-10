@@ -2090,7 +2090,10 @@ public class ProjectFileService {
 
     private ProjectFile ensureConversationFolder(Long projectId, Long parentId, String conversationId, Long userId) {
         // 1. Try by wpsFileId (Robust lookup)
-        Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream().findFirst();
+        // 只认本项目的会话夹：同一会话 id 出现在别的项目（id 撞车或跨项目复用）时，
+        // 不能把本项目的计划写进别的项目的文件夹（案卷之间的信息隔离）。
+        Optional<ProjectFile> byWpsId = projectFileRepository.findByWpsFileId(conversationId).stream()
+                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
         if (byWpsId.isPresent() && !Boolean.TRUE.equals(byWpsId.get().getIsDeleted())) {
             return byWpsId.get();
         }
@@ -2126,11 +2129,12 @@ public class ProjectFileService {
     }
     
     @Transactional
-    public void renameConversationFolder(String conversationId, String newTitle, Long userId) {
+    public void renameConversationFolder(Long projectId, String conversationId, String newTitle, Long userId) {
         if (!StringUtils.hasText(newTitle)) return;
         
-        // Find folder by wpsFileId = conversationId
-        Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream().findFirst();
+        // Find folder by wpsFileId = conversationId，只认本项目的（同 ensureConversationFolder）
+        Optional<ProjectFile> folderOpt = projectFileRepository.findByWpsFileId(conversationId).stream()
+                .filter(f -> Objects.equals(projectId, f.getProjectId())).findFirst();
         if (folderOpt.isPresent()) {
             ProjectFile folder = folderOpt.get();
             // Only rename if different
@@ -2360,6 +2364,10 @@ public class ProjectFileService {
         String baseName = pf.getName();
         int dot = baseName.lastIndexOf('.');
         if (dot > 0) baseName = baseName.substring(0, dot);
+        // 整个包只有一个顶层文件夹时，以它为根（不再套一层「包名/顶层名/…」，patrol 20261204-1040）
+        String topFolder = singleTopFolder(pf, bytes);
+        String stripPrefix = topFolder == null ? null : topFolder + "/";
+        if (topFolder != null) baseName = topFolder;
         String folderName = resolveUniqueName(projectId, pf.getParentId(), baseName);
         ProjectFile root = createFolder(projectId, pf.getParentId(), folderName, userId);
 
@@ -2370,6 +2378,10 @@ public class ProjectFileService {
             walkArchive(archiveType(pf), bytes, (path, dir, size, content) -> {
                 String norm = normalizeEntryPath(path);
                 if (norm == null) return;
+                if (stripPrefix != null) {
+                    if (!norm.startsWith(stripPrefix)) return; // 顶层文件夹自身的目录条目
+                    norm = norm.substring(stripPrefix.length());
+                }
                 if (totals[0] + totals[1] >= MAX_ARCHIVE_ENTRIES) throw new IllegalArgumentException(LangText.of("压缩包条目过多（上限 ", "Too many entries in the archive (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
                 String[] segs = norm.split("/");
                 // 逐级确保父文件夹存在（目录条目建到最后一级，文件条目建到倒数第二级）
@@ -2415,6 +2427,27 @@ public class ProjectFileService {
         return root;
     }
 
+    /** 所有条目都在同一个顶层文件夹下时返回该文件夹名，否则 null。 */
+    private String singleTopFolder(ProjectFile pf, byte[] bytes) {
+        String[] top = { null };
+        boolean[] single = { true, false }; // single, sawNested
+        try {
+            walkArchive(archiveType(pf), bytes, (path, dir, size, content) -> {
+                String norm = normalizeEntryPath(path);
+                if (norm == null || !single[0]) return;
+                int slash = norm.indexOf('/');
+                String first = slash < 0 ? norm : norm.substring(0, slash);
+                if (slash < 0 && !dir) { single[0] = false; return; } // 顶层有文件
+                if (slash >= 0) single[1] = true;
+                if (top[0] == null) top[0] = first;
+                else if (!top[0].equals(first)) single[0] = false;
+            });
+        } catch (Exception e) {
+            return null; // 解压主流程会给出正式错误
+        }
+        return single[0] && single[1] ? top[0] : null;
+    }
+
     /**
      * 右键「压缩为 ZIP」：把选中的文件/文件夹（文件夹连子孙）打成一个 zip，存在首项所在目录
      * （重名自动加序号）。单项取其名，多项为「首项名等N项.zip」。条目数与总量沿用解压的护栏。
@@ -2433,6 +2466,13 @@ public class ProjectFileService {
             }
             roots.add(f);
         }
+        // dev-board#2084: AI 助手文件不进压缩包。混在选择里（如根目录全选）就跳过，只选了它们则明确拒绝；
+        // 从上层文件夹往下打包时整棵子树跳过。
+        java.util.Set<Long> aiAssistant = AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
+        roots.removeIf(r -> aiAssistant.contains(r.getId()));
+        if (roots.isEmpty()) {
+            throw new IllegalArgumentException(AiAssistantFiles.refusal());
+        }
         ProjectFile first = roots.get(0);
         String stem = first.getName();
         int dot = Boolean.TRUE.equals(first.getIsFolder()) ? -1 : stem.lastIndexOf('.');
@@ -2448,7 +2488,7 @@ public class ProjectFileService {
             try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                     java.nio.file.Files.newOutputStream(tmp), java.nio.charset.StandardCharsets.UTF_8)) {
                 for (ProjectFile root : roots) {
-                    zipRecursive(zos, root, "", used, totals);
+                    zipRecursive(zos, root, "", used, totals, aiAssistant);
                 }
             }
             long size = java.nio.file.Files.size(tmp);
@@ -2472,7 +2512,7 @@ public class ProjectFileService {
     }
 
     private void zipRecursive(java.util.zip.ZipOutputStream zos, ProjectFile node, String prefix,
-                              java.util.Set<String> used, long[] totals) throws Exception {
+                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip) throws Exception {
         if (++totals[0] > MAX_ARCHIVE_ENTRIES) {
             throw new IllegalArgumentException(LangText.of("文件过多，无法压缩（上限 ", "Too many files to compress (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
         }
@@ -2482,7 +2522,8 @@ public class ProjectFileService {
             zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
             zos.closeEntry();
             for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(node.getProjectId(), node.getId())) {
-                zipRecursive(zos, child, entryName, used, totals);
+                if (skip.contains(child.getId())) continue;
+                zipRecursive(zos, child, entryName, used, totals, skip);
             }
             return;
         }

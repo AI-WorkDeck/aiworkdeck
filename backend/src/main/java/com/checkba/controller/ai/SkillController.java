@@ -76,6 +76,8 @@ public class SkillController {
         /** 英文简介（skill.yml: description_en），英文界面下前端优先用它；缺省回退 description */
         private String descriptionEn;
         private List<String> triggers;
+        /** 搜索用：中英文名称/简介/触发词（patrol 1204-0720）；英文界面下 name 已换成 nameEn，中文名只在这里 */
+        private List<String> searchTerms;
         private List<String> allowedTools;
         private String sourcePluginId;
         private boolean enabled;
@@ -105,6 +107,9 @@ public class SkillController {
          * 随列表一起给，省得前端为每行再打一次 /api/packs/{id}/status。
          */
         private boolean packReady = true;
+        /** 资源包当前状态（NativePackService.PackStatus.state）；无 requires_pack 时为 null。
+         *  广场列表据此只在真在下载时标「下载中」（dev-board#2137）。 */
+        private String packState;
         /** 用户在本机经 AI 创建（skill.yml: authored_locally）；只有这类可以「发布到 Marketplace」。 */
         private boolean authoredLocally;
         /** 本机创建时间（ISO-8601），前端据此显示「新建」角标；非本机创建为 null。 */
@@ -115,7 +120,9 @@ public class SkillController {
 
     @GetMapping("/list")
     public List<SkillView> listSkills() {
-        return skillRegistry.getSkills().stream().map(this::toView).toList();
+        return skillRegistry.getSkills().stream()
+                .filter(skill -> !skillRegistry.isLeftBehindByUninstalledPlugin(skill))
+                .map(this::toView).toList();
     }
 
     /**
@@ -386,6 +393,8 @@ public class SkillController {
         view.setDescription(skill.getDescription());
         view.setDescriptionEn(skill.getDescriptionEn());
         view.setTriggers(skill.getTriggers());
+        view.setSearchTerms(com.checkba.service.ai.MarketSearchTerms.of(null, skill.getName(), skill.getNameEn(),
+                skill.getDescription(), skill.getDescriptionEn(), skill.getTriggers(), skill.getTriggersEn()));
         view.setAllowedTools(skill.getAllowedTools());
         view.setSourcePluginId(skill.getSourcePluginId());
         view.setEnabled(skillRegistry.isEnabled(skill.getId()));
@@ -422,6 +431,7 @@ public class SkillController {
         if (packId != null && !packId.isBlank()) {
             view.setPackId(packId);
             view.setPackReady(nativePackService.resourceReady(packId));
+            view.setPackState(nativePackService.status(packId).getState());
         }
         return view;
     }

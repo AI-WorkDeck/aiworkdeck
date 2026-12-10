@@ -28,6 +28,7 @@ export default {
   stateServiceStarted: '服务已启动（功能待使用验证）',
   errorServiceUnavailable: '组件服务未能启动，请检查组件是否完整后重试。',
   stateDownloadingRuntime: '正在下载运行时 {percent}%',
+  downloadSource: '来源 {source} · {rate}',
   stateDownloadingModel: '正在下载模型 {percent}%',
   stateStartingService: '正在启动组件…',
   // pack 下载完之后的几段（dev-board#1015）：上万个小文件的解压在 Windows 上能走好几分钟，得让人看见它在动

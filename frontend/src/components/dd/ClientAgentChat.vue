@@ -139,7 +139,11 @@ export default {
     kind(m) { return m.role === 'CLIENT' ? 'mine' : m.role === 'LAWYER' ? 'lawyer' : 'ai' },
     author(m) {
       if (m.role === 'CLIENT') return this.$t('clientAgent.portal.you')
-      if (m.role === 'LAWYER') return this.$t('clientAgent.portal.lawyerLabel', { name: m.authorName || this.info.lawyerName || '' })
+      if (m.role === 'LAWYER') {
+        // dev-board#2142: the server never sends a phone/email here; with no name the reply is signed neutrally.
+        const name = m.authorName || this.info.lawyerSignature || ''
+        return name ? this.$t('clientAgent.portal.lawyerLabel', { name }) : this.$t('clientAgent.portal.lawyerOnly')
+      }
       return this.$t('clientAgent.portal.aiLabel', { name: m.authorName || this.info.name || '' })
     },
     scrollToEnd() { this.$nextTick(() => { const el = this.$refs.list; if (el) el.scrollTop = el.scrollHeight }) },

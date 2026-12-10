@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Gagal menukar nama",
   "deleteConfirmTitle": "Sahkan Pemadaman",
   "deleteConfirmContent": "Adakah anda pasti mahu memadamkan projek ini? Tindakan ini tidak boleh dibatalkan.",
+  "deleteAlsoFromLibrary": "Alih keluar juga daripada Pustaka Kes Pasukan: pelanggan dan rakan sekerja hilang akses",
+  "deleteAlsoFromLibraryClients": "Alih keluar juga daripada Pustaka Kes Pasukan: pelanggan yang dijemput hilang akses",
+  "deleteAlsoFromLibraryColleagues": "Alih keluar juga daripada Pustaka Kes Pasukan: rakan sekerja ({count}) dan pelanggan hilang akses",
+  "libraryRemoveFailed": "{reason}. Projek belum dipadam.",
+  "libraryRemoveRetry": "Cuba lagi",
+  "libraryDeleteLocalOnly": "Padam pada komputer ini sahaja (salinan Pustaka Kes Pasukan dikekalkan)",
+  "libraryRemoveUnknownReason": "Tidak dapat mengalih keluar daripada Pustaka Kes Pasukan",
   "deleteSuccess": "Dipadamkan",
   "deleteFailedRetry": "Gagal memadamkan. Sila cuba lagi kemudian",
   "backToList": "Kembali ke Projek",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Komputer ini · Sedia dibuka",
   "catalogOtherDevice": "komputer lain",
   "catalogDeviceAvailable": "Tersedia · {device}",
-  "catalogDeviceUnavailable": "Buka komputer · {device}",
+  "catalogDeviceUnavailable": "Menunggu komputer · {device}",
   "catalogLoadingFiles": "Sedang memuatkan fail. Anda boleh menutup senarai ini atau memilih projek lain.",
   "catalogCancelled": "Berhenti menunggu",
   "catalogDeviceUnavailableHelp": "Buka AI WorkDeck pada {device}, kemudian muat semula untuk mendapatkan fail.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Awan",
   "catalogAvailabilityRemote": "Tersedia",
-  "catalogAvailabilityWaiting": "Buka komputer"
+  "catalogAvailabilityWaiting": "Menunggu komputer"
 }

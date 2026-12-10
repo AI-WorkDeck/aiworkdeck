@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Umbenennen fehlgeschlagen",
   "deleteConfirmTitle": "Löschen bestätigen",
   "deleteConfirmContent": "Möchten Sie dieses Projekt wirklich löschen? Dies kann nicht rückgängig gemacht werden.",
+  "deleteAlsoFromLibrary": "Auch aus der Team-Aktenbibliothek entfernen: Mandanten und Kollegen verlieren den Zugriff",
+  "deleteAlsoFromLibraryClients": "Auch aus der Team-Aktenbibliothek entfernen: eingeladene Mandanten verlieren den Zugriff",
+  "deleteAlsoFromLibraryColleagues": "Auch aus der Team-Aktenbibliothek entfernen: Kollegen ({count}) und Mandanten verlieren den Zugriff",
+  "libraryRemoveFailed": "{reason}. Das Projekt wurde nicht gelöscht.",
+  "libraryRemoveRetry": "Erneut versuchen",
+  "libraryDeleteLocalOnly": "Nur auf diesem Computer löschen (Kopie in der Team-Aktenbibliothek bleibt)",
+  "libraryRemoveUnknownReason": "Entfernen aus der Team-Aktenbibliothek fehlgeschlagen",
   "deleteSuccess": "Gelöscht",
   "deleteFailedRetry": "Löschen fehlgeschlagen. Bitte versuchen Sie es später erneut",
   "backToList": "Zurück zu den Projekten",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Dieser Computer · Bereit zum Öffnen",
   "catalogOtherDevice": "ein anderer Computer",
   "catalogDeviceAvailable": "Verfügbar · {device}",
-  "catalogDeviceUnavailable": "Computer öffnen · {device}",
+  "catalogDeviceUnavailable": "Wartet auf Computer · {device}",
   "catalogLoadingFiles": "Dateien werden geladen. Sie können diese Liste schließen oder ein anderes Projekt auswählen.",
   "catalogCancelled": "Warten beendet",
   "catalogDeviceUnavailableHelp": "Öffnen Sie AI WorkDeck auf {device} und aktualisieren Sie dann, um die Dateien abzurufen.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",
   "catalogAvailabilityRemote": "Verfügbar",
-  "catalogAvailabilityWaiting": "Computer öffnen"
+  "catalogAvailabilityWaiting": "Wartet auf Computer"
 }

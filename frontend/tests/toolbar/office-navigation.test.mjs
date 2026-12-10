@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { isDocMutatingAction } from '../../src/utils/docEvents.js'
 
 const source = readFileSync(new URL('../../src/components/OfficeNavigation.vue', import.meta.url), 'utf8')
+const flush = () => new Promise(r => setTimeout(r, 0))
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 function harness(kind = 'calc', handler = () => {}) {
   const revoked = [], calls = [], events = []
@@ -175,4 +176,53 @@ test('Enter and Space explicitly activate Uni tab buttons and secondary actions'
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(h.vm.error, '')
   assert.equal(prevented, 4)
+})
+
+// 巡检 20261203-0330：工作表标签右键出「改名 / 删除」，双击就地改名；只读文档和演示文稿不开。
+test('sheet tab context menu and double-click rename emit the named sheet', async () => {
+  const listeners = new Set()
+  globalThis.document = { addEventListener: (t, f) => listeners.add(t), removeEventListener: (t, f) => listeners.delete(t) }
+  const h = harness('calc', () => navigation())
+  h.vm.writable = true
+  await h.vm.refresh()
+  const ev = { clientX: 40, clientY: 600, preventDefault() { this.prevented = true } }
+  h.vm.openSheetMenu(ev, h.vm.items[1])
+  assert.equal(ev.prevented, true, 'the browser menu does not open over ours')
+  assert.deepEqual([h.vm.sheetMenu.item.id, h.vm.sheetMenu.x, h.vm.sheetMenu.y], ['Sheet2', 40, 600])
+  await flush()
+  assert.deepEqual(h.calls.filter(c => c.action === 'office_activate_item').map(c => c.params.id), ['Sheet2'], 'right-click selects the tab, as in Excel')
+  assert.deepEqual([...listeners].sort(), ['keydown', 'pointerdown'], 'outside click and Esc close the menu')
+  h.vm.deleteSheet(h.vm.sheetMenu.item)
+  assert.equal(h.vm.sheetMenu, null)
+  assert.equal(listeners.size, 0, 'closing removes the listeners')
+  assert.deepEqual(h.events.filter(e => e[0] !== 'navigate'), [['delete-sheet', 'Sheet2']])
+  h.events.length = 0
+
+  await h.vm.startRename(h.vm.items[0])
+  assert.equal(h.vm.renaming, 'Sheet1'); assert.equal(h.vm.renameText, 'Sheet1')
+  h.vm.renameText = '  费用明细 '
+  h.vm.commitRename()
+  h.vm.commitRename() // blur after Enter: one rename only
+  assert.deepEqual(h.events.filter(e => e[0] !== 'navigate'), [['rename-sheet', 'Sheet1', '费用明细']])
+
+  await h.vm.startRename(h.vm.items[0]); h.vm.renameText = 'x'; h.vm.cancelRename(); h.vm.commitRename()
+  await h.vm.startRename(h.vm.items[0]); h.vm.renameText = '  '; h.vm.commitRename()
+  await h.vm.startRename(h.vm.items[0]); h.vm.renameText = 'Sheet1'; h.vm.commitRename()
+  assert.equal(h.events.filter(e => e[0] !== 'navigate').length, 1, 'Esc, an empty name or the same name rename nothing')
+
+  h.vm.items = h.vm.items.slice(0, 1)
+  h.vm.deleteSheet(h.vm.items[0])
+  assert.equal(h.events.filter(e => e[0] !== 'navigate').length, 1, 'the last sheet cannot be deleted')
+})
+
+test('read-only workbooks and slide strips open no sheet menu and no rename', async () => {
+  for (const [kind, writable] of [['calc', false], ['impress', true]]) {
+    const h = harness(kind, () => navigation())
+    h.vm.writable = writable
+    await h.vm.refresh()
+    const ev = { clientX: 1, clientY: 1, preventDefault() { this.prevented = true } }
+    h.vm.openSheetMenu(ev, h.vm.items[0])
+    await h.vm.startRename(h.vm.items[0])
+    assert.equal(h.vm.sheetMenu, null); assert.equal(h.vm.renaming, null); assert.equal(ev.prevented, undefined, kind + ': native menu untouched')
+  }
 })

@@ -73,6 +73,13 @@ export default {
   "renameFailed": "Не удалось переименовать",
   "deleteConfirmTitle": "Подтвердите удаление",
   "deleteConfirmContent": "Вы уверены, что хотите удалить этот проект? Это действие нельзя отменить.",
+  "deleteAlsoFromLibrary": "Также удалить из библиотеки дел команды: клиенты и коллеги потеряют доступ",
+  "deleteAlsoFromLibraryClients": "Также удалить из библиотеки дел команды: приглашённые клиенты потеряют доступ",
+  "deleteAlsoFromLibraryColleagues": "Также удалить из библиотеки дел команды: коллеги ({count}) и клиенты потеряют доступ",
+  "libraryRemoveFailed": "{reason}. Проект не удалён.",
+  "libraryRemoveRetry": "Повторить",
+  "libraryDeleteLocalOnly": "Удалить только на этом компьютере (копия в библиотеке останется)",
+  "libraryRemoveUnknownReason": "Не удалось удалить из библиотеки дел команды",
   "deleteSuccess": "Удалено",
   "deleteFailedRetry": "Не удалось удалить. Пожалуйста, попробуйте позже",
   "backToList": "Вернуться к проектам",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "Этот компьютер · Готов к открытию",
   "catalogOtherDevice": "другой компьютер",
   "catalogDeviceAvailable": "Доступно · {device}",
-  "catalogDeviceUnavailable": "Открыть компьютер · {device}",
+  "catalogDeviceUnavailable": "Ожидание компьютера · {device}",
   "catalogLoadingFiles": "Загрузка файлов. Вы можете закрыть этот список или выбрать другой проект.",
   "catalogCancelled": "Ожидание остановлено",
   "catalogDeviceUnavailableHelp": "Откройте AI WorkDeck на устройстве {device}, затем обновите страницу, чтобы получить файлы.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "Здесь",
   "catalogAvailabilityCloud": "Облако",
   "catalogAvailabilityRemote": "Доступно",
-  "catalogAvailabilityWaiting": "Открыть компьютер"
+  "catalogAvailabilityWaiting": "Ожидание компьютера"
 }

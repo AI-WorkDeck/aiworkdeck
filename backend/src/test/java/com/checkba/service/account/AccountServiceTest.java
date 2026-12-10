@@ -420,6 +420,81 @@ class AccountServiceTest {
         assertFalse(Files.exists(tempDir.resolve("account.json")));
     }
 
+    @Test
+    @DisplayName("退出登录（dev-board#2159）：先让官网吊销本机这把 Key，再删本地凭据")
+    void signOutRevokesThisKeyOnTheSite() {
+        AccountService service = connected();
+        transport.calls.clear();
+        transport.enqueue(200, "{\"success\":true}");
+        Map<String, Object> status = service.signOut();
+        assertEquals(List.of("POST https://www.aiworkdeck.com/api/account/keys/self/revoke"), transport.calls);
+        assertEquals(KEY, transport.lastBearer, "the revoke is authenticated by the key being revoked");
+        assertEquals(true, status.get("keyRevoked"));
+        assertEquals(false, status.get("connected"));
+        assertFalse(Files.exists(tempDir.resolve("account.json")));
+    }
+
+    @Test
+    @DisplayName("退出登录：官网说 Key 已无效（401）也算已失效")
+    void signOutTreatsUnauthorizedAsGone() {
+        AccountService service = connected();
+        transport.enqueue(401, "{\"error\":\"unauthorized\"}");
+        assertEquals(true, service.signOut().get("keyRevoked"));
+        assertFalse(service.isConnected());
+    }
+
+    @Test
+    @DisplayName("退出登录：离线或官网尚无该接口时照样断开本地，并报告未吊销")
+    void signOutOfflineStillDisconnects() {
+        AccountService service = connected();
+        transport.enqueueNetworkFailure();
+        Map<String, Object> offline = service.signOut();
+        assertEquals(false, offline.get("keyRevoked"));
+        assertFalse(service.isConnected());
+
+        AccountService again = connected();
+        transport.enqueue(404, "{}");
+        assertEquals(false, again.signOut().get("keyRevoked"));
+        assertFalse(again.isConnected());
+    }
+
+    @Test
+    @DisplayName("退出登录：没连账户时不发请求")
+    void signOutWithoutConnectionSendsNothing() {
+        transport = new StubTransport();
+        Map<String, Object> status = service().signOut();
+        assertEquals(true, status.get("keyRevoked"));
+        assertTrue(transport.calls.isEmpty());
+    }
+
+    @Test
+    @DisplayName("换号重新连接：旧 Key 由官网吊销；同一把 Key 重连不吊销")
+    void reconnectWithNewKeyRevokesTheReplacedKey() {
+        AccountService service = connected();
+        transport.calls.clear();
+        transport.enqueue(200, ME).enqueue(200, "{\"success\":true}");
+        String next = "awdk_" + "AnotherKeyMaterial0123456789abcdefghij";
+        service.connect(next);
+        assertEquals(List.of("GET https://www.aiworkdeck.com/api/account/me",
+                "POST https://www.aiworkdeck.com/api/account/keys/self/revoke"), transport.calls);
+        assertEquals(KEY, transport.lastBearer, "the old key revokes itself");
+        assertTrue(service.isConnected());
+
+        transport.calls.clear();
+        transport.enqueue(200, ME);
+        service.connect(next);
+        assertEquals(List.of("GET https://www.aiworkdeck.com/api/account/me"), transport.calls);
+    }
+
+    @Test
+    @DisplayName("换号时官网连不上：新连接照样成功")
+    void reconnectSurvivesRevokeFailure() {
+        AccountService service = connected();
+        transport.enqueue(200, ME).enqueueNetworkFailure();
+        service.connect("awdk_" + "AnotherKeyMaterial0123456789abcdefghij");
+        assertTrue(service.isConnected());
+    }
+
     // ==================== 数据拉取 ====================
 
     @Test
@@ -804,7 +879,7 @@ class AccountServiceTest {
     void trialReportAfterAccountSwitchNeverSendsUnderNewAccount() {
         AccountService service = connected();
         String owner = service.accountFingerprintOrNull();
-        transport.enqueue(200, ME);
+        transport.enqueue(200, ME).enqueue(200, "{\"success\":true}"); // /me, then the replaced key is revoked (dev-board#2159)
         service.connect("awdk_SecondSyntheticAccountKey0123456789");
         int calls = transport.calls.size();
         assertTrue(service.reportTrialTurn(owner, Map.of("turnId", "run-a")).isEmpty());

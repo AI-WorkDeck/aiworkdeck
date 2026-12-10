@@ -31,6 +31,7 @@ export default {
   decisionAssistMaterials: '不会为工具预选额外附带附件、历史会话或文档正文；你粘贴或写在本次输入里的内容仍会发送。',
   decisionAssistFallback: '只辅助预选工具类目，不更换你选定的主模型。单次判断最多等待 2.5 秒；低置信度、超时或不可用时按原流程处理。',
   decisionAssistLocal: '当前使用本地模型，不做工具预选，不外发内容，也不产生额外费用。',
+  decisionAssistUnavailable: '中国大陆平台通道不提供此功能：不做工具预选，不外发内容，也不产生额外费用。',
 
   activityBackToLatest: '回到最新',
   attentionLocatorQuestion: '有 {n} 条待你回答',
@@ -410,6 +411,7 @@ export default {
   timelineExecutingTool: '正在{name} · {sec} 秒',
   timelineExecuted: '已执行 {n} 项操作',
   timelineExecutionError: '{n} 项操作 · 有操作未完成',
+  timelineAwaitingApproval: '{n} 项操作 · 等待你确认计划',
   stepsGroup: '执行过程',
   approvalNeededFlag: '待确认',
   // ---- 复制（dev-board#790）----
@@ -498,6 +500,9 @@ export default {
   // 计划审阅（dev-board#1022）
   openRevisionBtn: '打开修订',
   reviewInProgress: '修订中 · {hunks} 处改动 · {comments} 条批注',
+  planReviewUnsubmittedTitle: '计划还在修订中',
+  planReviewUnsubmittedContent: '审阅标签里有 {hunks} 处改动、{comments} 条批注还没提交。在计划卡上直接推进会按原计划执行，这些修订不会带上。要带上修订，请用审阅标签里的“{submit}”。',
+  planReviewUnsubmittedConfirm: '按原计划执行',
   reviewFileMissing: '找不到这份计划的项目文件，请在卡片内修订',
   reviewConversationSwitchFailed: '无法切回这份计划所在的对话，修订版未发送',
   // 智能模式（dev-board#1434）

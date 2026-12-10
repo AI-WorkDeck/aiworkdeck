@@ -166,3 +166,12 @@ test('a failed refresh does not announce creation success before the new folder 
   assert.deepEqual(calls.scrolls, [])
   assert.deepEqual(calls.toasts.map(toast => toast.title), ['Cannot load files'])
 })
+
+// 巡检 1204-2250：New Folder 一键建出「Untitled Folder」后没有任何命名入口，只能事后右键重命名。
+// 仍不弹命名框（file-tree-new-file-naming 的约定），但建好即进入该行的行内重命名。
+test('a new folder opens straight into inline rename with its default name', async () => {
+  const { vm } = setup(folders(3))
+  await vm.handleCreateFolder()
+  assert.equal(vm.renamingId, 10000)
+  assert.equal(vm.tempRenameValue, vm.$t('fileTree.untitledFolder'))
+})

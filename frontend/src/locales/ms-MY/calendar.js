@@ -32,7 +32,7 @@ export default {
   "save": "Simpan",
   "cancel": "Batal",
   "delete": "Padam",
-  "deleteConfirmTitle": "Padam Acara",
+  "deleteConfirmTitle": "Padam Tugasan",
   "deleteConfirmContent": "Padam \"{title}\"?",
   "requiredTitle": "Sila masukkan tajuk",
   "requiredDate": "Sila pilih tarikh",

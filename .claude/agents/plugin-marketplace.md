@@ -14,6 +14,10 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 
 职责边界：插件广场页面、在线广场 registry 同步与安装。skill 的解析/注入机制属 plugin-system 领域；官网仓库（website/）不在本仓库。
 
+## 企业洁净版不含的插件（dev-board#1941 A3 a）
+
+`AWD_BUILD_PROFILE=clean` 时 `BuildProfile.excludesPlugin` 对 `litigation-visual`、`dpia-workbench` 为真（与 `legal/licence-policy.json` 的 `profiles.clean.excludePlugins` 一致，`CleanBuildGatingTest` 守）：广场列表给 `notIncluded:true`，三处市场界面（MarketPane / MarketSidebarPanel / MarketDetailPane）显示「本版本不含」且不给安装/更新按钮；`PluginMarketService.install` 在连站之前就拒绝；`PluginBundledInstaller.available()` 跳过；`after-pack.js` 在 clean 安装包里删掉对应的 `official-plugins/<id>`。`excludePacks` 的 `litigation-visual` 经 `OptionalComponents.isExcludedPack` 让所有 pack 安装/升级入口拒绝。
+
 ## 关键文件
 
 **前端（2026-08 二改：VS Code 扩展栏形态，主入口）**
@@ -27,6 +31,8 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
   app-e2e J7 直接 goto 这个路由）。**设置页的「插件广场」导航项 2026-08-27（dev-board#206）已删**
   ——入口统一收敛到左 rail 的插件中心，AdminPane 不再 import MarketPane。
   **视觉规范以官网 `aiworkdeckweb/DESIGN.md` 为准**；新两件是浅色工作台密度形态（VS Code 扩展栏/详情页结构 + 产品浅色绿系）。
+- **搜索跨语言（patrol 1204-0720）**：后端列表接口会就地把 name/description 换成界面语言，所以三个视图（`SkillController.SkillView`、`SkillMarketService.MarketSkillView`、`PluginMarketService.MarketPluginView`）在本地化**之前**用 `MarketSearchTerms.of(...)` 收集 base 字段 + 每个 `i18n` 覆盖层，下发 `searchTerms`（只搜不显示）。前端两处搜索（`MarketSidebarPanel.vue`、`MarketPane.vue`）统一走 `utils/marketContent.js` 的 `marketSearchMatches`；内置插件名额外取 zh-CN/en-US 两份词条。注册表的 skill 只带 `en`/`zh-hant` 覆盖层，中文在 base 字段里——别在本地化之后才收集。
+- **全部更新 / 自动更新（dev-board#2034）**：`utils/marketAutoUpdate.js`（纯函数：`planMarketUpdates` 分 ready/held，held 原因 `permissions`=新版要的权限（插件 `permissions` / 技能 `allowedTools`，按集合比）多于已装、`appVersion`=`requiresHostVersion`；`runMarketUpdates` 逐个跑、失败不停；设置键 `awd_market_auto_update` 默认开）。单个更新路径 `utils/pluginUpdateFlow.js` `applyPluginUpdate` 被整页广场「更新」、全部更新、自动更新共用——装完重读，版本+权限集合与批准的一致才重新启用。`composables/useMarketAutoUpdate.js` 在 `awd:market-update-checked` 后后台跑（工作台 mounted 先挂监听再起检查），同一版本自动失败本次会话不再重试，一条汇总 toast。侧栏「已安装」组头 `全部更新 (N)`；held 行显示「有更新」+ 原因 title。技能安装先写暂存目录再逐文件 ATOMIC_MOVE（失败保留旧版），`SkillRegistry` 扫描跳过点目录。MCP 无注册表版本，不参与。
 - `frontend/src/config/icons.js` — `catContract/catLitigation/catCompliance/catResearch/catCorporate/catOffice/catOther` 七枚分类图标，**与官网 `components/skills/CategoryIcon.tsx` 的映射一一对应**，改一边必须同步另一边，否则同一个 Skill 在官网与桌面端长相不同。
 - `frontend/src/services/api.js` :407-485 — plugins、skills、skills/market 三组 HTTP 封装。
 - 入口：**左 rail 插件中心（`leftSidebarPlugins.js` 的 `key:'market'`）是唯一常规入口**；
@@ -87,6 +93,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **卸载意图与自动补装（2026-10-30，dev-board#1642）**：`PackAutoInstaller` 使用 `SkillRegistry.isPackAutoInstallEnabled`，同时检查既有 `ai.skills.disabled` 偏好与实际启用状态。诉讼 Web 插件的可见开关仍由插件控制，不改变 `isEnabled`；资源卸载先写入的 disabled 偏好只阻止后台重新下载，重启后仍生效，插件入口与显式安装 API 保留。`enabled_by_default:false` 的首次 seed 也会阻止后台补装；只有偏好被显式改回 AUTO/MANUAL，才恢复自动修复缺失资源。显式安装 API 不读取该自动补装门禁，也不自行改写偏好。
   自动任务入队后，`NativePackService` 还会在实际执行时、持有卸载共用的 per-pack 锁时复核资格；若已停用则撤掉该次待安装状态，不下载、不写资源。已开始的安装与卸载仍由原有锁串行完成，后续卸载最终删除资源，不另加启停状态或重试。
   用户在旧自动任务尚未执行时明确手动安装，会把同一任务提升为显式请求并重新发布 downloading 状态，供面板立即轮询；提升与取消共用 `inFlight` 锁仲裁。取消先完成时移除旧占用，之后的手装创建新任务；已 ready/failed 但尚未清理的任务也不再去重。旧任务按实例收尾，不能吞掉手动重装意图。
+- **组件「随插件安装」栏与失败原因（2026-12-09，dev-board#2137）**：该栏用 `PackAutoInstaller.componentsPackSkills()`：自动补装之列（`pluginPackSkills()`，判据不变）加上插件已启用、资源包状态不是 `not_installed`（下载中 / 失败 / 已装）的 skill，所以默认关闭的 seed 在用户点「安装」后也能在这里看到进度与重试；隐藏偏好与后台补装都不动。安装失败带 `PackStatus.errorCode`（`PackFailure`：network / integrity / unsupported / incompatible / disk / interrupted / no_source / internal / other），四处界面（组件栏、图表资源条、插件详情、可选组件卡）一律经 `frontend/src/utils/packFailureText.js` 按代码用界面语言说明，`error` 原文只作排查不显示。失败另写 `packs/.failures/<id>.json`，重启后 `status()` 仍报 failed + 代码；下一次安装开始、成功或卸载时清掉。`tests/plugins/pack-failure-text.test.mjs` 核对后端代码、20 语种与四处界面。
 - **轮询响应不得覆盖更新后的状态（2026-10-28，发版门禁 #1589）**：`MarketDetailPane.refreshPackStatus` 发请求时记录 `reloadGeneration`，响应返回时只接受当前轮次；用户确认卸载后，必须先递增轮次并停止轮询，再停用 Skill、删除资源包。仅清除定时器不会取消已经发出的请求：迟到的 `ready` 曾能把卸载后的 `packReady:false` 覆盖成 `true`，甚至再次启用 Skill。正常当前轮次的 `ready` 仍须保留自动启用行为。回归入口：`node --test frontend/tests/litigation-visual/market-pack-state.test.mjs frontend/tests/litigation-visual/packUpdate.test.mjs frontend/tests/plugin-sdk/market-update-detail.test.mjs`；延迟响应行为测试先红后绿，修复后 39/39 通过。本次证据为 `/tmp/office-market-pack-race-red.log`、`/tmp/office-market-pack-race-green.log`。真实浏览器 app-e2e 的 J13 首轮出现卸载后详情仍显示已启用；后续全量 176/176 通过并读回 `packReady:false`，说明异步时序可影响复现，不能仅凭重跑绿判无问题。176 项全量在修复前完成，39 项针对回归在修复后完成；两者不冒称同一代码快照。
 - **版本追新**（dev-board#499，规范 §5.1）：`service/pack/PackUpdater` 启动后 45s + 每 24h
   对「已装好且未被封禁、且不是所有引用它的 skill 都被停用」的 pack 比对 registry 版本，

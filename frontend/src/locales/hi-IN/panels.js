@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Guizang शैली",
   "litModeLineArt": "लाइन आर्ट",
   "litUnavailableFallback": "आरेख निर्माण अनुपलब्ध है",
+  "litInternalWorkingFile": "कार्य नोट्स",
+  "litInternalCheck": "एक स्वचालित जाँच",
   "litStartFailedFallback": "शुरू करने में विफल",
   "litHandEditedConfirmTitle": "वर्तमान आरेख को बदलने की पुष्टि करें",
   "litHandEditedConfirmBody": "{mode} पर स्विच करने से सिमेंटिक मैप से आरेख दोबारा बनाया जाएगा, जिससे आपके draw.io में किए गए बदलाव ओवरराइट हो जाएंगे। जारी रखें?",

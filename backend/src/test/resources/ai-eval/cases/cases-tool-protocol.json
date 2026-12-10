@@ -254,5 +254,232 @@
       ],
       "bubbleEndStatus": "finished"
     }
+  },
+  {
+    "id": "native-batch-identical-writes-run-once",
+    "title": "同一原生批次里两条逐字相同的 task_create（键序不同）只执行一次，重复的那条回「已执行过」（dev-board#2105 Haiku 实录）",
+    "category": "task",
+    "protocol": "native",
+    "nativeProtocol": true,
+    "userInput": "再建一个：2026-12-16 缴纳上诉费",
+    "turns": [
+      {
+        "toolCalls": [
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "缴纳上诉费",
+              "dueDate": "2026-12-16"
+            }
+          },
+          {
+            "name": "task_create",
+            "arguments": {
+              "dueDate": "2026-12-16",
+              "title": "缴纳上诉费"
+            }
+          }
+        ]
+      },
+      {
+        "text": "<final>已新增「缴纳上诉费」（2026-12-16）。</final>"
+      }
+    ],
+    "toolStubs": {
+      "task_create": "已创建事项 #5"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "缴纳上诉费",
+            "dueDate": "2026-12-16"
+          }
+        }
+      ],
+      "promptContains": [
+        "Skipped: identical to the earlier call in this batch"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
+  },
+  {
+    "id": "native-batch-different-writes-both-run",
+    "title": "同一批次里参数不同的两条 task_create 都执行（只去逐字重复）",
+    "category": "task",
+    "protocol": "native",
+    "nativeProtocol": true,
+    "userInput": "建两个事项：12-16 缴纳上诉费，12-18 证人出庭准备会",
+    "turns": [
+      {
+        "toolCalls": [
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "缴纳上诉费",
+              "dueDate": "2026-12-16"
+            }
+          },
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "证人出庭准备会",
+              "dueDate": "2026-12-18"
+            }
+          }
+        ]
+      },
+      {
+        "text": "<final>已新增两项。</final>"
+      }
+    ],
+    "toolStubs": {
+      "task_create": "已创建事项 #5"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "缴纳上诉费",
+            "dueDate": "2026-12-16"
+          }
+        },
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "证人出庭准备会",
+            "dueDate": "2026-12-18"
+          }
+        }
+      ],
+      "promptNotContains": [
+        "Skipped: identical to the earlier call in this batch"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
+  },
+  {
+    "id": "identical-write-in-later-batch-still-runs",
+    "title": "跨批次不去重：后一轮再发同样的 task_create 照常执行（去重只在一批之内）",
+    "category": "task",
+    "protocol": "native",
+    "nativeProtocol": true,
+    "userInput": "再建一个：2026-12-16 缴纳上诉费",
+    "turns": [
+      {
+        "toolCalls": [
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "缴纳上诉费",
+              "dueDate": "2026-12-16"
+            }
+          }
+        ]
+      },
+      {
+        "toolCalls": [
+          {
+            "name": "task_create",
+            "arguments": {
+              "title": "缴纳上诉费",
+              "dueDate": "2026-12-16"
+            }
+          }
+        ]
+      },
+      {
+        "text": "<final>已新增。</final>"
+      }
+    ],
+    "toolStubs": {
+      "task_create": "已创建事项 #5"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "缴纳上诉费",
+            "dueDate": "2026-12-16"
+          }
+        },
+        {
+          "name": "task_create",
+          "argsContain": {
+            "title": "缴纳上诉费",
+            "dueDate": "2026-12-16"
+          }
+        }
+      ],
+      "promptNotContains": [
+        "Skipped: identical to the earlier call in this batch"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
+  },
+  {
+    "id": "native-batch-identical-editor-ops-all-run",
+    "title": "编辑器操作不去重：同一批两条一样的 doc_undo（撤销两次）都执行",
+    "category": "document",
+    "protocol": "native",
+    "activeDocument": {
+      "id": "1001",
+      "name": "股权转让协议.docx",
+      "fileType": "docx"
+    },
+    "userInput": "撤销两次",
+    "turns": [
+      {
+        "toolCalls": [
+          {
+            "name": "doc_undo",
+            "arguments": {
+              "steps": 1
+            }
+          },
+          {
+            "name": "doc_undo",
+            "arguments": {
+              "steps": 1
+            }
+          }
+        ]
+      },
+      {
+        "text": "<final>已撤销两次。</final>"
+      }
+    ],
+    "toolStubs": {
+      "doc_undo": "{\"success\":true,\"undone\":1}"
+    },
+    "expect": {
+      "toolCalls": [
+        {
+          "name": "doc_undo"
+        },
+        {
+          "name": "doc_undo"
+        }
+      ],
+      "promptNotContains": [
+        "Skipped: identical to the earlier call in this batch"
+      ],
+      "structureContains": [
+        "<final>"
+      ],
+      "bubbleEndStatus": "finished"
+    }
   }
 ]

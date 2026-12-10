@@ -36,7 +36,7 @@ export default {
   "usageTotal": "{credits} Credits diesen Monat ({month})",
   "usageUnavailable": "Der Verbrauch dieses Monats kann vorübergehend nicht gelesen werden; das bedeutet nicht, dass er null ist.",
   "budgetTitle": "Ausgabenwarnungen",
-  "budgetSubtitle": "Geben Sie 0 ein, um einen Schwellenwert zu deaktivieren. Damit legen Sie fest, wann wir nachfragen – keine harte Obergrenze.",
+  "budgetSubtitle": "Geben Sie 0 ein, um die Warnung zu deaktivieren. Sie legt fest, wann wir Sie warnen – keine harte Obergrenze.",
   "budgetLowBalanceLabel": "Warnen, wenn das Guthaben fällt unter",
   "budgetLowBalanceNote": "Zeigt in diesem Bereich eine Warnung an, sobald das Guthaben unter diesen Betrag fällt, damit eine Transkription nicht auf halbem Weg abbricht.",
   "budgetUnit": "Credits (Guthaben)",

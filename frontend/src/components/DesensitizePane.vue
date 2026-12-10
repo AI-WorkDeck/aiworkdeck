@@ -75,6 +75,8 @@
         <template v-if="effectiveMode === 'TOKEN' && !mappingExists">
           <view class="section-title">{{ $t('panels.dePassword') }}</view>
           <input v-model="password" :disabled="processing" class="text-input password-input" password :maxlength="1024" :placeholder="$t('panels.dePasswordHint')" />
+          <!-- 生成按钮在空密码时是灰的；没有这行字用户只看到一个点不动的按钮（patrol 20261201-2105） -->
+          <text v-if="!password.trim()" class="help-text" role="status">{{ $t('panels.dePasswordHint') }}</text>
         </template>
         <button class="workdeck-btn workdeck-btn-primary full-width" :loading="processing" :disabled="generateDisabled" role="button" :tabindex="generateDisabled ? -1 : 0" :aria-disabled="generateDisabled || null" @keydown="onActionKey($event, handleGenerate, generateDisabled)" @tap="handleGenerate">{{ $t('panels.deGenerate') }}</button>
         </template>

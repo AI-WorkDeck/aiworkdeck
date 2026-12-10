@@ -23,9 +23,15 @@
     <p v-if="!linked && loaded" class="ca-notice">{{ $t('clientAgent.notLinked') }}</p>
     <p v-else-if="remoteError === 'unsupported'" class="ca-notice">{{ $t('clientAgent.remoteUnsupported') }}</p>
     <p v-else-if="remoteError" class="ca-notice">{{ $t('clientAgent.remoteUnreachable') }}</p>
-    <p v-if="remote && remote.exists && remote.billingReady === false" class="ca-notice is-warning" role="status">{{ $t('clientAgent.billingNotReady') }}</p>
+    <p v-if="remote && remote.exists && remote.billingReady === false" class="ca-notice is-warning" role="status">
+      <template v-if="remote.publishedByMe">
+        {{ $t('clientAgent.billingNotReady') }}
+        <component :is="'button'" type="button" class="ca-btn" :disabled="busy" @click="reconnect">{{ reconnecting ? $t('clientAgent.reconnecting') : $t('clientAgent.reconnect') }}</component>
+      </template>
+      <template v-else>{{ $t('clientAgent.billingNotReadyOther', { name: personalName(remote.publishedBy) || $t('account.defaultUserName') }) }}</template>
+    </p>
     <p v-if="remote && remote.exists" class="ca-meta">
-      {{ $t('clientAgent.publishedInfo', { count: remote.docCount, time: formatTime(remote.publishedAt), name: remote.publishedBy || '' }) }}
+      {{ $t('clientAgent.publishedInfo', { count: remote.docCount, time: formatTime(remote.publishedAt), name: personalName(remote.publishedBy) || $t('account.defaultUserName') }) }}
       · {{ $t('clientAgent.billingNote') }}
     </p>
 
@@ -151,10 +157,12 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import {
   clientAgentFolders, clientAgentProject, saveClientAgentDraft, testClientAgent, publishClientAgent,
   setClientAgentStatus, deleteClientAgent, clientAgentEscalations, resolveClientAgentEscalation,
 } from '@/services/clientAgent.js'
+import { reconnectOfficialCloud } from '@/services/api.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { errorText } from '@/utils/errorToast.js'
 
@@ -168,7 +176,7 @@ export default {
   },
   data: () => ({
     steps: STEPS, step: 0, def: EMPTY(), loaded: false, loadError: '', linked: false, remote: null, remoteError: '',
-    folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false,
+    folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false, reconnecting: false,
     testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null,
   }),
   computed: {
@@ -185,6 +193,7 @@ export default {
   },
   beforeUnmount() { clearInterval(this.todoTimer); this.saveDraft(false) },
   methods: {
+    personalName,
     async load() {
       this.loadError = ''
       try {
@@ -250,6 +259,20 @@ export default {
         uni.showToast({ title: this.$t('clientAgent.publishedToast'), icon: 'none' })
         this.loadTodos()
       } catch (e) { this.toastError(e) } finally { this.busy = false; this.publishing = false }
+    },
+    // dev-board#2001: the case library gets the publisher's AI channel when the account is bridged; signing in
+    // again does not re-bridge, an explicit reconnect does. Then re-read billingReady (computed live on the server).
+    async reconnect() {
+      this.busy = true; this.reconnecting = true
+      try {
+        await reconnectOfficialCloud()
+      } catch (e) {
+        uni.showToast({ title: errorText(e, this.$t('clientAgent.errors.reconnectFailed')), icon: 'none' })
+        return
+      } finally { this.busy = false; this.reconnecting = false }
+      await this.load()
+      const ready = !(this.remote && this.remote.exists && this.remote.billingReady === false)
+      uni.showToast({ title: this.$t(ready ? 'clientAgent.reconnectedReady' : 'clientAgent.reconnectedNotReady'), icon: 'none' })
     },
     async toggleStatus() {
       if (this.busy || !this.remote) return

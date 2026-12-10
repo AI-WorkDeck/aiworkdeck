@@ -29,13 +29,10 @@
                 mode="aspectFill"
               />
               <view v-else class="user-avatar-placeholder">
-                <text class="avatar-text">{{ userDisplayName?.charAt(0) || 'U' }}</text>
+                <AvatarInitial :name="userDisplayName" text-class="avatar-text" />
               </view>
             </view>
             <text class="user-name">{{ userDisplayName }}</text>
-            <view class="user-role-tag">
-              <text class="role-text">{{ $t('account.standardUserRole') }}</text>
-            </view>
           </view>
 
           <view class="user-actions">
@@ -109,7 +106,7 @@
     </view>
 
     <!-- 新建项目文件夹：命名弹窗 -->
-    <view v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
+    <view v-awd-modal="() => (namingVisible = false)" v-if="namingVisible" class="naming-mask" @tap.self="namingVisible = false">
       <view class="naming-dialog">
         <text class="naming-title">{{ $t('account.createFolderDialogTitle') }}</text>
         <text class="naming-location">{{ $t('account.locationLabel', { path: namingParentDir }) }}</text>
@@ -138,8 +135,10 @@ import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { openFolderFlow, createFolderFlow } from '@/utils/ideOpen.js'
 import { host } from '@/services/host.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 
 export default {
+  components: { AvatarInitial },
   data() {
     return {
       userDisplayName: this.$t('account.defaultUserName'),
@@ -376,19 +375,6 @@ export default {
   color: var(--awd-text);
   /* 12px 原本由 @username 那一行的下边距提供，那行随「用户名不当名字显示」去掉了 */
   margin-bottom: 12px;
-}
-
-.user-role-tag {
-  background: var(--awd-accent-soft); /* Forest Light */
-  padding: 4px 12px;
-  border-radius: var(--awd-radius-sm);
-  border: 1px solid var(--awd-accent-soft);
-}
-
-.role-text {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-accent-text);
-  font-weight: 500;
 }
 
 .user-actions {
@@ -664,7 +650,7 @@ export default {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   margin-bottom: 16px;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .naming-input {

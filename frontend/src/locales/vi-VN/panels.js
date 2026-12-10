@@ -78,6 +78,8 @@ export default {
   "litModeGuizang": "Phong cách Guizang",
   "litModeLineArt": "Vẽ nét",
   "litUnavailableFallback": "Tính năng tạo sơ đồ không khả dụng",
+  "litInternalWorkingFile": "ghi chú làm việc",
+  "litInternalCheck": "một bước kiểm tra tự động",
   "litStartFailedFallback": "Khởi động thất bại",
   "litHandEditedConfirmTitle": "Xác nhận thay thế sơ đồ hiện tại",
   "litHandEditedConfirmBody": "Chuyển sang {mode} sẽ vẽ lại sơ đồ từ bản đồ ngữ nghĩa, ghi đè lên các thay đổi bạn đã thực hiện trong draw.io. Tiếp tục?",

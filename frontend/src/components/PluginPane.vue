@@ -16,11 +16,17 @@
       frameborder="0"
       @load="onFrameLoad"
     ></iframe>
-    <view v-else-if="url && isWebPlugin && !authorizationInvalid" class="plugin-error" role="status">
-      <text>{{ $t('panels.ppVerifying') }}</text>
-    </view>
+    <!-- 核验授权期间由下方骨架屏占位（dev-board#2055 S1b），不再只显示一行字 -->
+    <view v-else-if="url && isWebPlugin && !authorizationInvalid" class="plugin-verifying"></view>
     <view v-else class="plugin-error">
       <text>{{ $t(authorizationInvalid ? 'panels.ppAuthorizationChanged' : 'panels.ppLoadFailed') }}</text>
+    </view>
+    <!-- 骨架屏（dev-board#2055 S1b）：从第一帧起盖住空白 iframe，插件发出第一个桥调用或 1.5 秒后撤掉 -->
+    <view v-if="isWebPlugin && !pluginAlive && !authorizationInvalid && !legacyProjectCommunication && !legacyLawfirmWorkflow" class="plugin-skeleton">
+      <!-- 同 AwdLoadingBlock 的行式骨架；不引组件：PluginPane 的源码级测试会剥掉 import 直接求值组件对象 -->
+      <view class="plugin-skeleton-rows" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+        <view v-for="i in 4" :key="i" class="plugin-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+      </view>
     </view>
   </view>
 </template>
@@ -82,6 +88,8 @@ import { setHostEntry } from '@/composables/useHostEntries.js'
 
 /** 桥协议版本 */
 const PROTOCOL = 1
+// 骨架屏最长显示时间：插件一直不发桥调用（纯静态页 / 出错）时也不能永远盖着（dev-board#2055 S1b）
+const SKELETON_MAX_MS = 1500
 
 /** files.read 的文本上限，与 SDK 契约/官网宿主模拟器一致 */
 const READ_LIMIT = 5 * 1024 * 1024
@@ -256,7 +264,9 @@ export default {
       authorizationReady: false,
       installedPluginVersion: '',
       lawfirmWorkflowRequested: false,
-      authorizationInvalid: false
+      authorizationInvalid: false,
+      // 插件已发出第一个桥调用（或骨架屏到时）；之前显示骨架屏
+      pluginAlive: false
     }
   },
   watch: {
@@ -324,7 +334,7 @@ export default {
       uni.$on(source, callback)
       return () => uni.$off(source, callback)
     })
-    this._unsubscribeTasks = subscribeTaskChanges(event => { if (['created', 'updated', 'deleted'].includes(event.kind)) this.forwardEvent('calendar.changed', {}) })
+    this._unsubscribeTasks = subscribeTaskChanges(event => { if (['created', 'updated', 'deleted', 'external'].includes(event.kind)) this.forwardEvent('calendar.changed', {}) })
     this._onFilesChanged = () => this.forwardEvent('files.changed', {})
     this._onDiagramChanged = event => {
       if (event && String(event.projectId) === String(this.projectId) && !event.failed) this.forwardEvent('files.changed', {})
@@ -386,6 +396,7 @@ export default {
     uni.$on('awd:org-changed', this._onOrgChanged)
   },
   beforeUnmount() {
+    clearTimeout(this._skeletonTimer)
     this._authorizationDestroyed = true
     this.authorizationReady = false
     this._collectionEvents?.forEach(off => off())
@@ -414,7 +425,15 @@ export default {
     },
     openPluginUpdate() { uni.$emit('awd:plugin-open-settings', { pluginId: this.pluginId }) },
     // Capture authority before rendering code. Never adopt new privileges into a running iframe.
+    // 每次新会话（挂载 / 换 url / 换插件 / 权限或项目变化，iframe 按代次重建）都从骨架屏开始
+    armSkeleton() {
+      this.pluginAlive = false
+      clearTimeout(this._skeletonTimer)
+      const generation = this.sessionGeneration
+      this._skeletonTimer = setTimeout(() => { if (generation === this.sessionGeneration) this.pluginAlive = true }, SKELETON_MAX_MS)
+    },
     async initializeAuthorization() {
+      this.armSkeleton()
       this.authorizationReady = false
       this.authorizationInvalid = false
       this._pendingSidebarCommand = null
@@ -595,6 +614,8 @@ export default {
       if (!frame || !frame.contentWindow || event.source !== frame.contentWindow) return
       const msg = event.data
       if (!msg || msg.awd !== PROTOCOL || msg.type !== 'call') return
+      // 插件的脚本已经在跑：撤掉骨架屏（在授权往返之前，免得多盖一轮）
+      if (!this.pluginAlive) this.pluginAlive = true
 
       // 发起调用时的代次，await 之后据此判断这条响应还属不属于当前插件
       const generation = this.sessionGeneration
@@ -1380,6 +1401,7 @@ export default {
 
 <style scoped>
 .plugin-pane {
+  position: relative;
   width: 100%;
   height: 100%;
   background-color: var(--awd-surface);
@@ -1407,5 +1429,35 @@ export default {
   color: var(--awd-panel-text-2);
   font-size: var(--awd-panel-fs);
   line-height: 1.5;
+}
+.plugin-verifying {
+  flex: 1;
+}
+
+.plugin-skeleton {
+  position: absolute;
+  inset: 0;
+  background-color: var(--awd-surface);
+  pointer-events: none;
+}
+
+.plugin-skeleton-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.plugin-skeleton-row {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--awd-border-subtle);
+  animation: plugin-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes plugin-skeleton-pulse { 50% { opacity: 0.5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-skeleton-row { animation: none; }
 }
 </style>

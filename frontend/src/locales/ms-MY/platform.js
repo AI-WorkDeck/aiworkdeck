@@ -36,7 +36,7 @@ export default {
   "usageTotal": "Jumlah bulan ini {credits} Credits ({month})",
   "usageUnavailable": "Perbelanjaan bulan ini tidak dapat dibaca buat sementara waktu; itu tidak bermakna ia sifar.",
   "budgetTitle": "Amaran perbelanjaan",
-  "budgetSubtitle": "Tetapkan mana-mana satu kepada 0 untuk mematikannya. Ini menentukan bila kami bertanya kepada anda, bukan had keras.",
+  "budgetSubtitle": "Tetapkan kepada 0 untuk mematikannya. Ini menentukan bila kami memberi amaran kepada anda, bukan had keras.",
   "budgetLowBalanceLabel": "Beri amaran apabila baki jatuh di bawah",
   "budgetLowBalanceNote": "Memaparkan amaran pada panel ini sebaik sahaja baki jatuh di bawah jumlah ini, supaya transkripsi tidak kehabisan baki di pertengahan jalan.",
   "budgetUnit": "Unit Credits",

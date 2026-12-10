@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { classifySelectionLookup, resolveSelectionLookupText } from '../utils/selectionLookup.js'
 import { crossMatterEntries, extractCompletionEntries, matchCompletionItems } from '../utils/completionLexicon.js'
-import { WRITING_ASSISTANCE_CSS, renderCompletionOption } from './writingAssistancePresentation.js'
+import { EDITOR_SHEET_EVENT, WRITING_ASSISTANCE_CSS, renderCompletionOption } from './writingAssistancePresentation.js'
 
 // 英文兜底。实际文案由宿主用 t() 生成、随 writing-config 的 labels 下发（教程反馈 48），
 // 客体页不 import 语言包；收到之前（或宿主缺词）才用这一份。
-const FALLBACK_LABELS = { suggestions: 'Suggestions', manual: 'Show suggestions · Alt+/', noMatch: 'No matching local entries. Keep typing or review learned vocabulary.', acceptKey: 'Accept', chooseKey: 'Select', dismissKey: 'Dismiss', title: 'Autocomplete', close: 'Close', local: 'Local suggestions · Tab accept · Esc dismiss', empty: 'No local suggestions yet. Vocabulary grows as you write.', enabled: 'Automatic semantic suggestions', localAuto: 'Show local suggestions while typing', disable: 'Turn autocomplete off', preferenceFailed: 'Could not save the setting. The previous state is unchanged; please retry.', semantic: 'Suggested continuation', policy: 'After a pause, AI suggests a useful, grounded continuation. Uses your default model to generate, then shares relevant context with Kimi K3 and Qwen3.8 Max for review. Each call uses AI credits. Re-enable in review settings; Alt+/ opens vocabulary manually.', learning: 'Learn from my typing', hints: 'Related information', manage: 'Learned vocabulary', project: 'This project', user: 'My vocabulary', remove: 'Delete', clear: 'Clear learned entries in this scope', confirm: 'Click again to confirm', loading: 'Loading…', stale: 'The cursor or document changed. Select the text again.', detail: 'View saved information', insert: 'Insert the content above', lookup: 'Online lookup (charges may apply)', query: 'Look up information…', otherQueries: 'Other lookups…', company: 'Look up company information', law: 'Look up a law or article', case: 'Look up a case', revise: 'Revise selection with AI…', revisePlaceholder: 'Enter revision instructions, press Enter…', reviseSubmit: 'Send', noDetail: 'No insertable information. Select text and right-click to look it up.', source: 'Source', sourceLine: 'Source: {source}', dateLine: 'Queried on: {date}', error: 'The operation failed. Please try again.', login: 'Sign in', recharge: 'Add credits', saved: 'Inserted. Use Undo to revert.', replaced: 'Replaced. Use Undo to revert.', current: 'Current document', refresh: 'Refresh local vocabulary', contextHint: 'Select text and right-click to look up a company, law or case. Nothing goes online — and nothing can be charged — until you click.', COMPANY: 'Company', PERSON: 'Person', LAW: 'Law', ARTICLE: 'Article', CASE: 'Case', WORD: 'Word', PHRASE: 'Phrase' }
+const FALLBACK_LABELS = { suggestions: 'Suggestions', manual: 'Show suggestions · Alt+/', noMatch: 'No matching local entries. Keep typing or review learned vocabulary.', acceptKey: 'Accept', chooseKey: 'Select', dismissKey: 'Dismiss', title: 'Autocomplete', close: 'Close', local: 'Local suggestions · Tab accept · Esc dismiss', empty: 'No local suggestions yet. Vocabulary grows as you write.', enabled: 'Automatic semantic suggestions', localAuto: 'Show local suggestions while typing', disable: 'Turn autocomplete off', preferenceFailed: 'Could not save the setting. The previous state is unchanged; please retry.', semantic: 'Suggested continuation', policy: 'After a pause, AI suggests a useful, grounded continuation. Uses your default model to generate, then shares relevant context with two review models. Each call uses AI credits. Re-enable in review settings; Alt+/ opens vocabulary manually.', learning: 'Learn from my typing', hints: 'Related information', manage: 'Learned vocabulary', project: 'This project', user: 'My vocabulary', remove: 'Delete', clear: 'Clear learned entries in this scope', confirm: 'Click again to confirm', loading: 'Loading…', stale: 'The cursor or document changed. Select the text again.', detail: 'View saved information', insert: 'Insert the content above', lookup: 'Online lookup (charges may apply)', query: 'Look up information…', otherQueries: 'Other lookups…', company: 'Look up company information', law: 'Look up a law or article', case: 'Look up a case', revise: 'Revise selection with AI…', revisePlaceholder: 'Enter revision instructions, press Enter…', reviseSubmit: 'Send', noDetail: 'No insertable information. Select text and right-click to look it up.', source: 'Source', sourceLine: 'Source: {source}', dateLine: 'Queried on: {date}', error: 'The operation failed. Please try again.', login: 'Sign in', recharge: 'Add credits', saved: 'Inserted. Use Undo to revert.', replaced: 'Replaced. Use Undo to revert.', current: 'Current document', refresh: 'Refresh local vocabulary', contextHint: 'Select text and right-click to look up a company, law or case. Nothing goes online — and nothing can be charged — until you click.', COMPANY: 'Company', PERSON: 'Person', LAW: 'Law', ARTICLE: 'Article', CASE: 'Case', WORD: 'Word', PHRASE: 'Phrase' }
 let instanceSeq = 0
 // Longest selection the right-click lookup menu accepts.
 const CONTEXT_MENU_MAX = 160
@@ -100,6 +100,8 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
     root.hidden = false
     input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); input.removeAttribute('aria-controls')
     mode = kind; panelPoint = point; panel.dataset.mode = kind; setPanelOpen(SETTINGS_MODES.includes(kind)); panel.replaceChildren(); panel.hidden = false
+    // 编辑器里的设置类面板一次只开一个：开自动补全设置时让「有据续写」面板关掉，反之亦然（patrol 1202-2010a）
+    if (SETTINGS_MODES.includes(kind)) doc.dispatchEvent(new doc.defaultView.CustomEvent(EDITOR_SHEET_EVENT, { detail: { owner: 'completion' } }))
     panel.setAttribute('role', kind === 'suggest' ? 'presentation' : 'dialog'); panel.setAttribute('aria-label', title)
     const head = doc.createElement('div'); head.className = 'awd-wa-heading'; panel.appendChild(head)
     const label = doc.createElement('strong'); label.textContent = title; head.appendChild(label)
@@ -608,6 +610,8 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
   input.addEventListener('contextmenu', contextMenu)
   doc.addEventListener('mousedown', pointer, true)
   root.addEventListener('keydown', panelKeydown)
+  const otherSheetOpened = (e) => { if (e.detail?.owner !== 'completion' && SETTINGS_MODES.includes(mode)) invalidate() }
+  doc.addEventListener(EDITOR_SHEET_EVENT, otherSheetOpened)
   report()
   return { committed, keydown, invalidate, cursorMoved, reposition: resized,
     destroy() {
@@ -616,6 +620,7 @@ export function attachWritingAssistance({ canvas, input, execute, transport, foc
       for (const p of pending.values()) { clearTimeout(p.timeout); p.reject(new Error(t.stale)) }; pending.clear()
       input.removeEventListener('compositionstart', startComposition); input.removeEventListener('compositionend', endComposition); input.removeEventListener('blur', blur)
       input.removeEventListener('focus', refreshOnFocus)
+      doc.removeEventListener(EDITOR_SHEET_EVENT, otherSheetOpened)
       canvas.removeEventListener('mousedown', moved); canvas.removeEventListener('wheel', moved); canvas.removeEventListener('contextmenu', contextMenu); input.removeEventListener('contextmenu', contextMenu); doc.removeEventListener('mousedown', pointer, true)
       view.removeEventListener('resize', resized)
       root.remove(); style.remove()

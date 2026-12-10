@@ -113,3 +113,38 @@ export function computeDisplayFiles({ viewMode, files, recycleBin, hiddenFileIds
   const hiddenIds = new Set((hiddenFileIds || []).map(id => Number(id)))
   return (files || []).filter(f => !binIds.has(f.id) && !hiddenIds.has(Number(f.id)) && !hiddenNames.has(f.name))
 }
+
+/**
+ * 被移入回收站的 id 连同其全部子孙（dev-board#2024）。
+ *
+ * 病灶：删除文件夹时 FileTree 只把文件夹自己的 id 发给工作台，关标签按 id 精确匹配——
+ * 文件夹里已打开的文件标签留着、照常编辑并自动保存到回收站里的那份。后端软删除本来就
+ * 级联标记了全部子孙（ProjectFileService.softDeleteRecursive），这里按 allFiles 的
+ * parentId 链在前端算出同一集合。
+ *
+ * @param {Array<number|string>} rootIds 被删除的行
+ * @param {Array<{id: number|string, parentId: number|string|null}>} allFiles 删除前的完整文件清单
+ * @returns {Array} rootIds 加子孙（保持原 id 类型，去重）
+ */
+export function collectSubtreeIds(rootIds, allFiles) {
+  const roots = Array.isArray(rootIds) ? rootIds.filter(id => id != null) : []
+  const children = new Map()
+  for (const f of Array.isArray(allFiles) ? allFiles : []) {
+    if (!f || f.id == null || f.parentId == null) continue
+    const k = String(f.parentId)
+    if (!children.has(k)) children.set(k, [])
+    children.get(k).push(f.id)
+  }
+  const seen = new Set()
+  const out = []
+  const stack = roots.slice()
+  while (stack.length) {
+    const id = stack.pop()
+    const k = String(id)
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(id)
+    for (const c of children.get(k) || []) stack.push(c)
+  }
+  return out
+}

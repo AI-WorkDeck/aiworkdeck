@@ -23,6 +23,7 @@ export default {
   "stateServiceStarted": "服務已啟動（功能待使用驗證）",
   "errorServiceUnavailable": "元件服務未能啟動，請檢查元件是否完整後重試。",
   "stateDownloadingRuntime": "正在下載執行時 {percent}%",
+  "downloadSource": "來源 {source} · {rate}",
   "stateDownloadingModel": "正在下載模型 {percent}%",
   "stateStartingService": "正在啟動元件…",
   "stateVerifyingRuntime": "正在校驗下載內容…",

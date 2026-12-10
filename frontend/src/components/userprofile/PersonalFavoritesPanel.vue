@@ -584,7 +584,7 @@ export default {
   line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  word-break: break-all;
+  word-break: normal; overflow-wrap: anywhere;
 }
 
 .pf-card-foot {

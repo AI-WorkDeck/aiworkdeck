@@ -39,9 +39,14 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
 // D40：清单网络失败（国际站只有 GitHub 一个地址，慢链路首查常超时）后几分钟内再查，最多两次，
 // 否则要等 6 小时下一轮；验签/格式错误不重试（换个时间也不会变成真的）。
 const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
+const VERIFY_BLOCKED_AFTER = 3
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 const MAX_INSTALLER_BYTES = 4 * 1024 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30000
+// FETCH_TIMEOUT_MS is a socket idle timeout: a mirror trickling at 13 KB/s (cn, 0.94.0: ~10 h for the dmg)
+// never trips it. A source that has another URL after it must deliver at least minBytesPerSec in every
+// rateWindowMs, or it is dropped for the next one. The last URL has no floor, so a slow line still updates.
+const FALLBACK_RATE = { minBytesPerSec: 64 * 1024, rateWindowMs: 30000 }
 
 // 0.91.0：没选站（全新安装还没出现 site.json）之前不查更新——新装的本来就是最新版，
 // 也不该让海外用户第一次启动就先连大陆域名；选了国际站的从 GitHub Release 取 manifest。
@@ -57,6 +62,12 @@ function chosenSite(dataDir) {
 
 function manifestUrls(site) {
   if (process.env.CHECKBA_UPDATE_MANIFEST_URL) return [process.env.CHECKBA_UPDATE_MANIFEST_URL]
+  // 洁净版只认安装包里标记的自有更新源，绝不回落到标准版的公网源（A3 d，dev-board#1941）
+  const buildProfile = require('./build-profile')
+  if (buildProfile.isClean()) {
+    const feed = buildProfile.cleanUpdateFeed()
+    return feed ? [feed.manifestUrl] : []
+  }
   if (site === 'intl') return [DEFAULT_MANIFEST_URLS[1]]
   return DEFAULT_MANIFEST_URLS
 }
@@ -65,12 +76,14 @@ function publicKey() {
   // e2e 覆盖：从本机文件读测试公钥；生产路径永远用内置常量
   const f = process.env.CHECKBA_UPDATE_PUBKEY_FILE
   if (f) return crypto.createPublicKey(fs.readFileSync(f, 'utf8'))
+  const feed = require('./build-profile').cleanUpdateFeed()
+  if (feed && feed.publicKeyPem) return crypto.createPublicKey(feed.publicKeyPem)
   return crypto.createPublicKey(UPDATE_PUBKEY_PEM)
 }
 
 // GET 一个 URL，跟随最多 5 次重定向（GitHub Release asset 会 302 到对象存储）。
 // 可选边下边写文件 + sha256 边算，避免大文件驻留内存。
-function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutMs = FETCH_TIMEOUT_MS, redirects = 0, onBytes = null } = {}) {
+function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutMs = FETCH_TIMEOUT_MS, redirects = 0, onBytes = null, minBytesPerSec = 0, rateWindowMs = 0 } = {}) {
   return new Promise((resolve, reject) => {
     let u
     try { u = new URL(url) } catch (e) { return reject(new Error(`bad url: ${url}`)) }
@@ -78,15 +91,18 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
     // 任何失败路径都得先关掉已经开出去的写入流：fetchFirst 失败后会用同一个
     // toFile 换下个镜像重试，不关就是每次回退、每个检查周期漏一个 fd。
     let out = null
+    let slowRate = null
     const fail = (e) => {
       if (out) out.destroy()
+      // Dropped by the rate floor: fetchFirst may come back to this source without one.
+      if (slowRate !== null) Object.assign(e, { tooSlow: true, rate: slowRate })
       reject(e)
     }
     const req = mod.get(u, { timeout: timeoutMs }, (res) => {
       const sc = res.statusCode || 0
       if (sc >= 300 && sc < 400 && res.headers.location && redirects < 5) {
         res.resume()
-        return resolve(fetchUrl(new URL(res.headers.location, url).toString(), { toFile, maxBytes, timeoutMs, redirects: redirects + 1, onBytes }))
+        return resolve(fetchUrl(new URL(res.headers.location, url).toString(), { toFile, maxBytes, timeoutMs, redirects: redirects + 1, onBytes, minBytesPerSec, rateWindowMs }))
       }
       if (sc !== 200) {
         res.resume()
@@ -97,6 +113,18 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
       const chunks = []
       out = toFile ? fs.createWriteStream(toFile) : null
       if (out) out.on('error', (e) => { req.destroy(e); fail(e) })
+      if (minBytesPerSec > 0 && rateWindowMs > 0) {
+        let windowStart = 0
+        const started = Date.now()
+        const rate = setInterval(() => {
+          if (total - windowStart < minBytesPerSec * rateWindowMs / 1000) {
+            slowRate = total * 1000 / Math.max(1, Date.now() - started)
+            req.destroy(new Error(`too slow (< ${minBytesPerSec} B/s): ${url}`))
+          }
+          windowStart = total
+        }, rateWindowMs)
+        res.on('close', () => clearInterval(rate))
+      }
       res.on('data', (c) => {
         total += c.length
         if (total > maxBytes) {
@@ -121,10 +149,22 @@ function fetchUrl(url, { toFile = null, maxBytes = MAX_COMPONENT_BYTES, timeoutM
   })
 }
 
-// 按 urls 顺序尝试（镜像优先、GitHub 兜底）
+// 按 urls 顺序尝试（镜像优先、GitHub 兜底）。A source dropped for being too slow is not lost: if every
+// later source fails too (GitHub is often unreachable from mainland China), the dropped ones are retried
+// with no floor, fastest measured first, so a slow mirror still beats no update.
 async function fetchFirst(urls, opts) {
   let lastErr = null
-  for (const url of urls) {
+  const dropped = []
+  for (const [i, url] of urls.entries()) {
+    try {
+      const r = await fetchUrl(url, i < urls.length - 1 ? { ...FALLBACK_RATE, ...opts } : opts)
+      return { ...r, url }
+    } catch (e) {
+      lastErr = e
+      if (e && e.tooSlow) dropped.push({ url, rate: e.rate })
+    }
+  }
+  for (const { url } of dropped.sort((a, b) => b.rate - a.rate)) {
     try {
       const r = await fetchUrl(url, opts)
       return { ...r, url }
@@ -143,8 +183,9 @@ function updatesDisabledReason(env = process.env, argv = process.argv) {
   if (require('../awd-home').awdHome(env)) return 'AWD_HOME'
   if ((argv || []).some((a) => /^--user-data-dir(=|$)/.test(String(a)))) return 'user-data-dir'
   // 企业洁净版（dev-board#1941）：公网更新源发的是标准版，装上去会把拿掉的 AGPL/GPL 侧车换回来。
-  // 只有显式配置了自己的更新源（CHECKBA_UPDATE_MANIFEST_URL）才更新。
-  if (require('./build-profile').isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL)) return 'clean-build-no-public-feed'
+  // 只有安装包里标记了洁净版自己的更新源（awdUpdateManifestUrl），或显式配置了 CHECKBA_UPDATE_MANIFEST_URL，才更新。
+  const buildProfile = require('./build-profile')
+  if (buildProfile.isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL) && !buildProfile.cleanUpdateFeed()) return 'clean-build-no-public-feed'
   return null
 }
 
@@ -159,7 +200,8 @@ function createUpdateService(ctx, hooks = {}) {
     available: null,       // { version } 补丁已就绪待重启
     majorAvailable: null,  // { major, page } 新大版本
     progress: null,        // { component, received, total }
-    error: hooks.initialError || null
+    error: hooks.initialError || null,
+    verifyBlocked: false   // db#2160: the manifest was rejected several checks in a row (Settings shows a calm note)
   }
   const disabledReason = updatesDisabledReason(ctx.env || process.env, ctx.argv || process.argv)
   if (disabledReason) state.disabled = true
@@ -167,6 +209,9 @@ function createUpdateService(ctx, hooks = {}) {
   let firstTimer = null
   let checking = null
   let telemetryUrl = null
+  // db#2160: background checks whose manifest is rejected (signature/schema) stay quiet; after this many in a row,
+  // Settings › Updates says calmly that updates could not be verified on this network
+  let rejectedInARow = 0
 
   function logEvent(type, data) {
     const evt = { ts: new Date().toISOString(), type, ...data }
@@ -211,6 +256,12 @@ function createUpdateService(ctx, hooks = {}) {
         }
         const parsed = JSON.parse(m.bytes.toString('utf8'))
         if (parsed.schema !== 1) throw Object.assign(new Error(`未知 manifest schema: ${parsed.schema}`), { manifestRejected: true })
+        // 清单档位必须与本机一致（签名覆盖 profile 字段；缺省 = standard）：标准版清单即使被放到洁净版的地址上
+        // 也装不进洁净版，反之亦然（A3 d）
+        const want = require('./build-profile').profileName()
+        if ((parsed.profile || 'standard') !== want) {
+          throw Object.assign(new Error(`manifest profile ${parsed.profile || 'standard'} != ${want}: ${url}`), { manifestRejected: true })
+        }
         return parsed
       } catch (e) {
         lastErr = e
@@ -318,7 +369,9 @@ function createUpdateService(ctx, hooks = {}) {
     }
   }
 
-  async function check() {
+  // interactive: the user pressed Retry and expects an answer; background checks stay quiet when they cannot reach
+  // the manifest (db#2160)
+  async function check({ interactive = false } = {}) {
     if (disabledReason) return snapshot()
     // 没选站之前一次网络都不发（显式覆盖地址的 e2e 除外）
     if (!process.env.CHECKBA_UPDATE_MANIFEST_URL && !chosenSite(ctx.dataDir)) return snapshot()
@@ -331,6 +384,8 @@ function createUpdateService(ctx, hooks = {}) {
       try {
         const manifest = await fetchManifest()
         retryCount = 0
+        rejectedInARow = 0
+        state.verifyBlocked = false
         telemetryUrl = manifest.telemetryUrl || null
         state.checkedAt = new Date().toISOString()
         const myMajor = overlay.majorOf(ctx.appVersion)
@@ -373,8 +428,14 @@ function createUpdateService(ctx, hooks = {}) {
         }
         return snapshot()
       } catch (e) {
-        state.phase = 'error'
         state.error = String(e && e.message ? e.message : e)
+        // db#2160: a background check that could not reach (or trust) the manifest found nothing to install. That is
+        // not an incomplete update: right after a successful update, mainland users whose GitHub check failed saw
+        // 「更新未完成」. Stay idle (the message is kept in state.error and update.log); downloads and preparation
+        // that failed are real failures and still report phase 'error'.
+        state.phase = e && e.manifestFailed && !interactive ? 'idle' : 'error'
+        if (e && e.manifestRejected) rejectedInARow++
+        state.verifyBlocked = rejectedInARow >= VERIFY_BLOCKED_AFTER
         state.progress = null
         logEvent('error', { message: state.error })
         emit('error', { message: state.error })
@@ -387,7 +448,30 @@ function createUpdateService(ctx, hooks = {}) {
     return checking
   }
 
+  // db#2161: a full installer (~500 MB) left from an earlier run is never reused: downloadInstaller always fetches
+  // afresh, macOS ShipIt installs from its own copy, and the Windows helper owns the file only while installing.json
+  // names a live helper. So at startup, unless that helper is still running, the leftover is deleted.
+  function removeStaleInstaller() {
+    const dir = path.join(ctx.dataDir, 'updates', 'installer')
+    try {
+      const lock = path.join(dir, 'installing.json')
+      if (fs.existsSync(lock)) {
+        let pid = null
+        try { pid = JSON.parse(fs.readFileSync(lock, 'utf8')).helperPid } catch (_) { /* unreadable lock: keep everything */ return }
+        try { process.kill(pid, 0); return } catch (_) { /* helper gone: the install finished or failed */ }
+      }
+      for (const name of ['update.dmg', 'update.exe']) {
+        const file = path.join(dir, name)
+        if (!fs.existsSync(file)) continue
+        const size = fs.statSync(file).size
+        fs.rmSync(file, { force: true })
+        logEvent('installer-removed', { file: name, bytes: size })
+      }
+    } catch (e) { logEvent('installer-cleanup-failed', { message: String(e && e.message ? e.message : e) }) }
+  }
+
   function start() {
+    removeStaleInstaller()
     if (disabledReason) { logEvent('disabled', { reason: disabledReason }); return }
     if (!ctx.packaged && !process.env.CHECKBA_UPDATE_MANIFEST_URL) return // dev 态默认不查
     firstTimer = setTimeout(() => { check().catch(() => {}) }, CHECK_DELAY_MS)
@@ -408,4 +492,4 @@ function createUpdateService(ctx, hooks = {}) {
   return { start, stop, check, getState: snapshot, logEvent }
 }
 
-module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls }
+module.exports = { createUpdateService, updatesDisabledReason, fetchUrl, FALLBACK_RATE, UPDATE_PUBKEY_PEM, chosenSite, manifestUrls }

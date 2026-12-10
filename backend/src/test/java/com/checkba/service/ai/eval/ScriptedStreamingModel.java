@@ -109,7 +109,13 @@ public class ScriptedStreamingModel implements StreamingChatLanguageModel {
                         .arguments(call.rawArguments == null ? toJson(call.arguments) : call.rawArguments)
                         .build());
             }
-            handler.onComplete(Response.from(AiMessage.from(requests)));
+            // 同一回合既有正文又有调用（Haiku 实录：「已为项目创建了事项…」+ task_list）：正文照样流出
+            if (turn.text != null && !turn.text.isEmpty()) {
+                handler.onNext(turn.text);
+                handler.onComplete(Response.from(AiMessage.from(turn.text, requests)));
+            } else {
+                handler.onComplete(Response.from(AiMessage.from(requests)));
+            }
         } else {
             String text = (turn.text == null || turn.text.isEmpty()) ? " " : turn.text;
             handler.onNext(text);

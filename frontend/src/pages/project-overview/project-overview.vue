@@ -76,9 +76,6 @@
             </view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
             <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
-            <view v-else-if="hasNamedProject" class="project-status-badge">
-              <text class="status-text">{{ $t('workbench.statusInProgress') }}</text>
-            </view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -223,6 +220,19 @@
             </svg>
           </view>
 
+          <!-- 3b. 对话模式的画布开关：收起画布后从这里展开（patrol 1203-0150：收起后没有回来的路） -->
+          <view
+            v-if="isChatMode && chatHasCanvasTabs"
+            class="top-bar-btn chat-canvas-toggle"
+            :class="{ active: chatCanvasVisible }"
+            @tap="toggleChatCanvas"
+            :title="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" :aria-label="chatCanvasVisible ? $t('workbench.chatMode.closeCanvas') : $t('workbench.chatMode.showCanvas')" role="button"
+          >
+            <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path v-for="(d, gi) in GLYPHS.docText" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </view>
+
           <!-- 4. Split View -->
           <view
             class="top-bar-btn split-btn"
@@ -271,7 +281,8 @@
             class="top-bar-btn"
             :class="{ active: isRecording, recording: isRecording }"
             @tap="toggleRecording"
-            :title="topBarTip($t('workbench.recordActivity'), 'tools.activityRecord')" :aria-label="topBarTip($t('workbench.recordActivity'), 'tools.activityRecord')" role="button"
+            :title="topBarTip(recordingToggleLabel, 'tools.activityRecord')" :aria-label="topBarTip(recordingToggleLabel, 'tools.activityRecord')" role="button"
+            :aria-pressed="isRecording ? 'true' : 'false'"
           >
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in GLYPHS.record" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -288,7 +299,7 @@
                 <text class="theme-menu-text">{{ $t('workbench.browserNewTabHint') }}</text>
               </view>
               <view v-if="hasNamedProject" class="theme-menu-item" :class="{ on: isRecording }" role="menuitem" tabindex="-1" @tap="headerMoreOpen = false; toggleRecording()">
-                <text class="theme-menu-text">{{ $t('workbench.recordActivity') }}</text>
+                <text class="theme-menu-text">{{ recordingToggleLabel }}</text>
               </view>
             </view>
           </view>
@@ -310,6 +321,7 @@
              有无项目两态都渲染，也不按 isClientView 收。 -->
         <AccountEntry
           :logged-in="accountSignedIn"
+          :pending="accountEntryPending"
           :display-name="userDisplayName || (currentUser && currentUser.displayName) || ''"
           :avatar-url="(currentUser && currentUser.avatarUrl) || ''"
           :wallet-visible="walletChipVisible"
@@ -342,6 +354,12 @@
         {{ $t('workbench.restartContinue', { name: task.activeFileName || $t('workbench.restartTask', { id: task.conversationId.slice(-6) }) }) }}
       </button>
     </view>
+    <!-- dev-board#2055 S2a: a shell-first launch still waiting after 15 s — calm notice; the 90 s deadline and the failure page are unchanged -->
+    <view v-if="shellSlowStart" class="restart-recovery shell-slow-start" role="status" aria-live="polite">
+      <text>{{ $t('workbench.shellStart.slow') }}</text>
+      <button class="restart-recovery-action" :aria-expanded="shellSlowDetails ? 'true' : 'false'" @click="shellSlowDetails = !shellSlowDetails">{{ $t(shellSlowDetails ? 'workbench.shellStart.hideDetails' : 'workbench.shellStart.details') }}</button>
+      <text v-if="shellSlowDetails" class="shell-slow-start-detail">{{ $t('workbench.shellStart.detailsBody') }}</text>
+    </view>
     <!-- 主体布局 -->
     <view class="main-layout" :class="{ 'is-compact': isCompactLayout }">
       <!-- Cursor 风格：最左常驻栏（Activity Bar） -->
@@ -357,9 +375,10 @@
           v-for="p in railShownPlugins"
           :key="p.key"
           class="rail-btn"
-          :class="{ active: (p.isDynamic && p.hasDeclaredViews && !p.sidebarView && workspaceTabState('plugin', p.pluginId) === 'active') || ((leftPaneKey === p.key || (p.key === 'files' && isExplorerPane)) && !sidebarCollapsed) || (p.key === 'staging' && stagingPinned), 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
+          :class="{ active: railActive === p.key || (p.key === 'staging' && stagingPinned), 'is-pending': p.pending, 'is-movable': isMovablePanel(p.key), 'is-sortable': !isClientView, 'rail-dragging': draggingRailKey === p.key }"
           :title="(p.labelKey && $t(p.labelKey)) || p.label"
-          :draggable="!isClientView"
+          :aria-busy="p.pending ? 'true' : null"
+          :draggable="!isClientView && !p.pending"
           @tap="onRailBtnTap(p.key)"
           @dragstart="onRailDragStart(p.key, $event)"
           @dragover="onRailDragOver(p.key, $event)"
@@ -367,7 +386,7 @@
           @contextmenu="openDockMenu(p.key, $event, true)"
         >
           <view v-if="p.avatarUrl" class="rail-icon-wrapper rail-avatar-wrapper">
-            <image :src="p.avatarUrl" class="rail-plugin-avatar" mode="aspectFill" />
+            <image :src="p.avatarUrl" class="rail-plugin-avatar" mode="aspectFill" @error="p.avatarUrl = null" />
           </view>
           <view v-else-if="p.svgPaths" class="rail-icon-wrapper">
             <svg class="rail-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -499,7 +518,7 @@
                       }"
                    >
                       <image v-if="member.avatarUrl" :src="member.avatarUrl" class="avatar-img" />
-                      <view v-else class="avatar-placeholder">{{ getInitial(member.displayName) || 'U' }}</view>
+                      <view v-else class="avatar-placeholder"><AvatarInitial :name="member.displayName" /></view>
                    </view>
               </view>
 
@@ -514,7 +533,8 @@
                                    <view class="member-avatar-wrapper">
                                      <image v-if="member.avatarUrl" :src="member.avatarUrl" class="member-avatar-grid" />
                                      <view v-else class="member-avatar-placeholder-grid" :class="{ 'is-client': member.role === 'CLIENT' }">
-                                       {{ member.role === 'CLIENT' ? $t('workbench.clientInitial') : (getInitial(member.displayName) || 'U') }}
+                                       <text v-if="member.role === 'CLIENT'">{{ $t('workbench.clientInitial') }}</text>
+                                       <AvatarInitial v-else :name="member.displayName" />
                                      </view>
                                    </view>
                               </view>
@@ -645,7 +665,8 @@
              面板内部的分组头里，例外随之取消。 -->
         <view v-if="!sidebarCollapsed" class="sidebar-header">
           <view class="sidebar-title-row">
-            <text v-if="!fileBatchMode || leftPaneKey === 'plugin-search'" class="sidebar-title">{{ leftPaneTitle }}</text>
+            <!-- 「全选」只属于资源管理器：批量模式开着切到项目概览等面板时不能留在标题位上（巡检 1202-2230） -->
+            <text v-if="!fileBatchMode || leftPaneKey !== 'files'" class="sidebar-title">{{ leftPaneTitle }}</text>
             <view
               v-else
               class="btn-select-all"
@@ -753,7 +774,8 @@
           </view>
         </view>
 
-        <view v-if="!sidebarCollapsed" class="sidebar-content">
+        <!-- 插件侧视图在下方保活池里渲染（dev-board#2055 S1b）；它显示时这里只隐藏不卸载，FileTree 等照旧常驻 -->
+        <view v-if="!sidebarCollapsed" class="sidebar-content" v-show="!sidePluginShown">
           <FileTree
             v-if="hasNamedProject"
             v-show="leftPaneKey === 'files'"
@@ -775,6 +797,8 @@
             @compare-documents="onCompareDocumentsRequest"
             @files-changed="loadStagingFiles"
             @file-deleted="handleFileDeleted"
+            @file-restored="handleFileRestored"
+            :before-soft-delete="flushEditorsBeforeDelete"
             @file-renamed="handleFileRenamed"
             @file-history="onFileHistory"
             @reveal-file="onRevealFile"
@@ -790,13 +814,14 @@
           />
           <!-- 已自动合入的相邻段落，请过目（版本面板上方；点开一次才消失，与版本入口小角标同源） -->
           <MergeNeighborNotices v-if="leftPaneKey === 'version' && hasNamedProject" :project-id="projectId" />
-          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry">
-            <component :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
+          <view v-if="leftPaneKey === 'dd-client'" class="dd-client-entry" :class="{ 'lawyer-first': hasNamedProject && !isClientView }">
+            <!-- patrol 1202-0045：律师自己的案卷里，律师一侧（本案客户 / 客户问答助手）排在前面，「作为客户受邀的项目」排最后 -->
+            <component :is="'button'" type="button" class="dd-client-nav dd-client-joined" :class="{ active: workspaceTabState('dd-client') === 'active' }" :aria-current="workspaceTabState('dd-client') === 'active' ? 'page' : undefined" @click.stop="openDdClientTab">
               <text class="dd-client-nav-label">{{ $t('ddWorkflow.client.invitedProjects') }}</text>
               <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('dd-client')) }}</text>
               <text aria-hidden="true">›</text>
             </component>
-            <text class="dd-client-nav-hint">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
+            <text class="dd-client-nav-hint dd-client-joined">{{ $t('ddWorkflow.clientWorkspaceHint') }}</text>
             <!-- C16：在自己的案卷里，这里还要能看到并管理这份案卷的客户（上面那一项是「我作为客户受邀的项目」） -->
             <!-- C45: with no client yet, 案件参与人 has nowhere to issue a code; open the invite dialog on 客户 instead -->
             <component v-if="hasNamedProject && collabLinked && !isClientView" :is="'button'" type="button" class="dd-client-nav" @click.stop="projectClientCount ? openCollab('people') : openInviteClient()">
@@ -804,7 +829,7 @@
               <text aria-hidden="true">›</text>
             </component>
             <!-- dev-board#1896：用知识库为这份案卷的受邀客户搭建 AI 问答助手（未放进案件库也能先搭建和测试） -->
-            <component v-if="hasNamedProject && !isClientView" :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('client-agent') === 'active' }" :aria-current="workspaceTabState('client-agent') === 'active' ? 'page' : undefined" @click.stop="openClientAgentTab">
+            <component v-if="hasNamedProject && !isClientView && clientAgentAvailable" :is="'button'" type="button" class="dd-client-nav" :class="{ active: workspaceTabState('client-agent') === 'active' }" :aria-current="workspaceTabState('client-agent') === 'active' ? 'page' : undefined" @click.stop="openClientAgentTab">
               <text class="dd-client-nav-label">{{ $t('clientAgent.entry') }}</text>
               <text class="dd-client-nav-state">{{ $t('panels.workspaceState.' + workspaceTabState('client-agent')) }}</text>
               <text aria-hidden="true">›</text>
@@ -903,22 +928,8 @@
                面板自己不画标题；这里也不套 .dock-tool-pane 的搜索行——它自带头部。 -->
 
           <!-- 动态插件左栏工作区：飞书式双栏导航（通讯录/对话列表/阶段切换/快捷动作），与中栏工作区标签联动 -->
-          <PluginPane
-            v-else-if="activeDynamicPlugin && activeDynamicPlugin.sidebarView"
-            :key="activeDynamicPlugin.pluginId + ':' + activeDynamicPlugin.version + ':' + activeDynamicPlugin.sidebarView.id"
-            :business-actions="pluginBusinessActions"
-            :url="activeDynamicPlugin.sidebarView.url"
-            surface="sidebar"
-            :plugin-id="activeDynamicPlugin.pluginId"
-            :permissions="activeDynamicPlugin.permissions || []"
-            :project-id="activeDynamicPlugin.sidebarView.scope === 'global' ? null : projectId"
-            :open-project-id="pluginViewProjectId"
-            :get-active-editor="getPluginActiveEditor"
-            :active-file-ids="messageActiveFileIds"
-            :add-file-to-ai="onPluginAddFileToAi"
-            :dev-installed="!!activeDynamicPlugin.devInstalled"
-            @files-changed="onArchiveExtracted"
-          />
+          <!-- 插件侧视图：在下方保活池里（链外 v-show），这里只占住分支 -->
+          <template v-else-if="activeDynamicPlugin && activeDynamicPlugin.sidebarView"></template>
           <PluginWorkspaceSummary
             v-else-if="activeDynamicPlugin"
             :plugin="activeDynamicPlugin"
@@ -935,6 +946,30 @@
           </view>
 
 
+        </view>
+
+        <!-- 插件侧视图保活池（dev-board#2055 S1b）：最近用过的 4 个插件侧视图常驻，切面板 / 收起再展开不重建 iframe。
+             放在收起 v-if 之外，收起时只隐藏；插件停用或卸载后从 documentAvailablePlugins 消失即卸载 -->
+        <view
+          v-for="p in sidePluginPool"
+          :key="'side-' + p.pluginId + ':' + p.version + ':' + p.sidebarView.id"
+          v-show="!sidebarCollapsed && activeDynamicPlugin && activeDynamicPlugin.key === p.key"
+          class="sidebar-content sidebar-plugin-kept"
+        >
+          <PluginPane
+            :business-actions="pluginBusinessActions"
+            :url="p.sidebarView.url"
+            surface="sidebar"
+            :plugin-id="p.pluginId"
+            :permissions="p.permissions || []"
+            :project-id="p.sidebarView.scope === 'global' ? null : projectId"
+            :open-project-id="pluginViewProjectId"
+            :get-active-editor="getPluginActiveEditor"
+            :active-file-ids="messageActiveFileIds"
+            :add-file-to-ai="onPluginAddFileToAi"
+            :dev-installed="!!p.devInstalled"
+            @files-changed="onArchiveExtracted"
+          />
         </view>
 
           <!-- 文件拖拽关联（EvidenceLink）：投放区是编辑器画布本身（LibreOfficeEditor
@@ -1011,12 +1046,13 @@
                       @tap="activateTab(file, 'left')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'left')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'left')"
                       @dragstart="onTabDragStart($event, file, 'left')"
                       @dragover.prevent="onTabDragOver($event, file, 'left')"
                       @drop.prevent="onTabDropOnItem($event, file, 'left')"
                       @dragend="onTabDragEnd"
                     >
-                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" />
+                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -1054,12 +1090,13 @@
                       @tap="activateTab(file, 'right')"
                       @mousedown="onTabMouseDown"
                       @auxclick="onTabAuxClick($event, file, 'right')"
+                      @contextmenu.prevent.stop="onTabContextMenu($event, file, 'right')"
                       @dragstart="onTabDragStart($event, file, 'right')"
                       @dragover.prevent="onTabDragOver($event, file, 'right')"
                       @drop.prevent="onTabDropOnItem($event, file, 'right')"
                       @dragend="onTabDragEnd"
                     >
-                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" />
+                      <image v-if="getTabAvatarUrl(file)" :src="getTabAvatarUrl(file)" class="tab-plugin-avatar" mode="aspectFill" @error="markPluginIconBroken(getTabAvatarUrl(file))" />
                       <svg v-else class="tab-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path v-for="(d, gi) in getFileIconPaths(file.fileType, file.tabType, file.pluginId || (file.marketSpec && file.marketSpec.id))" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
@@ -1268,9 +1305,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'left')" />
                   </view>
-                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileLeft && activeFileLeft.tabType === 'plugin' && !leftPluginTabs.some(entry => entry.tab.id === activeFileLeft.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in leftPdfFiles"
@@ -1570,9 +1613,15 @@
                     <BuiltinWorkflowEditor :project-id="projectId" :request="tab.workflowRequest"
                       @close="closeFile(tab.id, 'right')" />
                   </view>
-                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending">
+                  <view v-if="activeFileRight && activeFileRight.tabType === 'plugin' && !rightPluginTabs.some(entry => entry.tab.id === activeFileRight.id)" class="pane-content plugin-workspace-pending" :class="{ 'is-starting': backendStarting }">
+                    <!-- dev-board#2055 S2a: while the backend is still starting this is a wait, not a failure -->
+                    <view v-if="backendStarting" class="plugin-workspace-skeleton" role="status" aria-busy="true" :aria-label="$t('panels.ppVerifying')">
+                      <view v-for="i in 6" :key="i" class="plugin-workspace-skeleton-row" :style="{ width: (92 - (i % 3) * 14) + '%' }"></view>
+                    </view>
+                    <template v-else>
                     <text>{{ $t('panels.pgWorkspacePending') }}</text>
                     <button @tap="loadDynamicPlugins">{{ $t('panels.pgWorkspaceRetry') }}</button>
+                    </template>
                   </view>
                   <PdfPreviewPane
                     v-for="file in rightPdfFiles"
@@ -1753,9 +1802,13 @@
                       @locator-consumed="onLocatorConsumed"
                     />
                   </view>
-                  <view v-else-if="!activeFileRight" class="pane-empty">
+                  <!-- patrol 1203-0410: the idle right pane takes a dropped tab (same as its tab bar) and says how to fill it -->
+                  <view v-else-if="!activeFileRight" class="pane-empty"
+                    @dragover.prevent="onTabDropZoneDragOver('right')"
+                    @drop.prevent="onTabDropOnZone($event, 'right')">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
                     <text class="empty-text">{{ $t('workbench.rightPaneIdle') }}</text>
+                    <text class="empty-sub right-pane-hint">{{ $t('workbenchOps.rightPaneHint') }}</text>
                   </view>
                 </view>
               </view>
@@ -1931,6 +1984,7 @@
                 @menu-state="pushMenuState"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
+                @files-imported="onChatFilesImported"
                 @open-review-tab="handleOpenPlanReviewTab"
                 @open-settings="openSettingsTab"
                 @manage-skills="goToPluginMarket"
@@ -2059,7 +2113,7 @@
         @close="vaultSave = { visible: false, name: '', source: null }"
         @saved="onVaultSaved"
       />
-      <view v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2135,13 +2189,13 @@
         @extracted="onArchiveExtracted"
       />
       <!-- 图片预览（剪贴板等）：桌面端 BrowserView 盖 DOM，须走 desktopOverlayActive 守卫 -->
-      <view v-if="imagePreviewUrl" class="image-preview-mask" @tap="closeImagePreview">
+      <view v-awd-modal="closeImagePreview" v-if="imagePreviewUrl" class="image-preview-mask" @tap="closeImagePreview">
         <image class="image-preview-img" :src="imagePreviewUrl" mode="aspectFit"></image>
         <view :title="$t('common.close')" class="image-preview-close" @tap.stop="closeImagePreview">✕</view>
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2268,7 +2322,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2345,6 +2399,7 @@
 
       <!-- 命令面板（⌥⌘P）：与菜单栏读同一份命令表 -->
       <TabsPlusMenu ref="tabsPlusMenu" @select="onTabsPlusSelect" />
+      <TabContextMenu ref="tabContextMenu" @select="onTabContextSelect" />
       <CommandPalette
         v-if="commandPaletteVisible"
         @run="onCommandPaletteRun"
@@ -2373,7 +2428,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false" />
@@ -2385,7 +2440,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>
@@ -2483,7 +2538,8 @@
         <text class="status-tool-label">{{ t.label }}</text>
       </view>
       <view class="status-sep"></view>
-      <view v-if="isRecording" class="status-item status-recording">
+      <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -2524,8 +2580,10 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { readEditorChatContext } from '@/utils/chatEditorContext.js'
 import { unseenMergeNeighborNotices, MERGE_NEIGHBORS_EVENT } from '@/utils/mergeNeighborNotices.js'
 import CrossBorderConsentCard from '@/components/account/CrossBorderConsentCard.vue'
 import ScratchTransferDialog from '@/components/project-home/ScratchTransferDialog.vue'
@@ -2550,6 +2608,7 @@ import FileTree from '@/components/FileTree.vue'
 import QuickOpenPanel from '@/components/QuickOpenPanel.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
+import TabContextMenu from '@/components/TabContextMenu.vue'
 import AppMenuBar from '@/components/AppMenuBar.vue'
 import DesktopUpdateIndicator from '@/components/DesktopUpdateIndicator.vue'
 import FilePreview from '@/components/FilePreview.vue'
@@ -2573,6 +2632,7 @@ import PlainTextEditor from '@/components/PlainTextEditor.vue'
 // 插件广场 VS Code 形态：左栏列表面板 + 中栏详情 tab（整页 MarketPane 仅存于 admin 独立页）
 import MarketSidebarPanel from '@/components/MarketSidebarPanel.vue'
 import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginUpdates.js'
+import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
@@ -2626,6 +2686,7 @@ import {
   getAiHistory,
 
   getAiConversations,
+  searchAiConversations,
   forkAiConversation, // 插件镜像会话「另起分支继续」（dev-board#298）
   renameAiConversation, // 历史下拉的重命名 / 置顶 / 删除（dev-board#796）
   pinAiConversation,
@@ -2662,7 +2723,9 @@ import {
   resolveCloudMerge,
   resolveSessionEnd,
   getTaskProjectOptions, // ui.openWorkspace({ projectId }): the user's own projects (membership)
-  resolveVaultLink // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
+  resolveVaultLink, // AI 回答里的团队知识库引用 [[笔记名]] → 真实笔记路径（A3）
+  getLocalIdentityStatus, // shell-first launch (dev-board#2055 S2a): the identity check runs once the backend is up
+  resolvePluginIconUrl // dev-board#2134: manifest icon fallback for plugins without a host glyph
 } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { signOut } from '@/utils/signOut.js'
@@ -2675,7 +2738,7 @@ import { remoteAheadText, collabAgeText, COLLAB_FRESH_MS } from '@/utils/collabW
 import { versionEntryState } from '@/utils/versionEntryState.js'
 import { createVersionExitGuard } from '@/utils/versionExitGuard.js'
 import { showSheet } from '@/utils/dialog.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { recordProjectVisit, getRecentProjectIds, syncRecentToMenuFetching } from '@/utils/recentProjects.js'
 import { markdownToPlainText } from '@/utils/markdownPlain.js'
 import { sourceChannelLabel } from '@/utils/conversationSource.js'
@@ -2717,7 +2780,7 @@ import DdRequestEditor from '@/components/DdRequestEditor.vue'
 import DdClientWorkspace from '@/components/dd/DdClientWorkspace.vue'
 import { ddClientTabMethods } from './ddClientTab.js'
 import ClientAgentBuilder from '@/components/client-agent/ClientAgentBuilder.vue'
-import { clientAgentTabMethods } from './clientAgentTab.js'
+import { clientAgentTabMethods, clientAgentBuilderAvailable } from './clientAgentTab.js'
 import VaultWorkspace from '@/components/vault/VaultWorkspace.vue'
 import VaultSaveDialog from '@/components/vault/VaultSaveDialog.vue'
 import { vaultTabMethods } from './vaultTab.js'
@@ -2759,6 +2822,7 @@ import { HOST_REVIEWS_KEY, reviewsEntryMethods } from './reviewsEntry.js'
 import { loadSidebarCollapsed, saveSidebarCollapsed } from './sidebarCollapse.js'
 import { loadLastConversation } from '@/utils/lastConversation.js'
 import { uniStorage } from '@/utils/uniStorage.js'
+import { HIDDEN_SYSTEM_FOLDER_NAMES } from '@/utils/fileTreeBuild.js'
 import { themeSwitchData, themeSwitchMethods, themeSwitchComputed } from './themeSwitch.js'
 import { fileOpenTabsMethods } from './fileOpenTabs.js'
 import { useDocumentMerge } from '@/composables/useDocumentMerge.js'
@@ -2771,9 +2835,15 @@ import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
+import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
+import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
+import { backendWait } from '../launch/shellBoot.js'
+// dev-board#2055 S2a: after this long a shell-first launch tells the user it is still starting (lead: ~15 s)
+const SHELL_SLOW_START_MS = 15000
 import { tmeetTabMethods } from './tmeetTab.js'
 import { tabSnapshotMethods, resolveLocalizedTabName, BUILTIN_PLUGIN_LABEL_KEYS } from './tabSnapshot.js'
 import { APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
+import { markdownToSpeechText } from '@/utils/markdownRenderer.js'
 import { isPaneAllowedWithoutProject, NO_PROJECT_DEFAULT_PANE, NO_PROJECT_PANE_KEYS, workbenchStorageKey } from './noProjectShell.js'
 import WelcomePane from '@/components/welcome/WelcomePane.vue'
 import AccountEntry from '@/components/account/AccountEntry.vue'
@@ -2837,6 +2907,7 @@ export default {
     }
   },
   components: {
+    AvatarInitial,
     MergeNeighborNotices,
     CrossBorderConsentCard,
     ScratchTransferDialog,
@@ -2849,6 +2920,7 @@ export default {
     QuickOpenPanel,
     CommandPalette,
     TabsPlusMenu,
+    TabContextMenu,
     AppMenuBar,
     DesktopUpdateIndicator,
     FileTree,
@@ -2956,12 +3028,15 @@ export default {
 
       // 授权状态（试用版标识，商业化解锁门）
       licenseMode: '',
+      licenseSite: '',
       showTrialInfo: false,
       showConsentPrompt: false,
       consentPromptSite: '',
       // 账户连接状态（商业化 PR-B）：已连接时不再显示任何 chip（「已连接账户」标注已删，dev-board#221），
       // 仍用于压掉「试用版」chip
       accountConnected: false,
+      // 账户状态至少成功读到过一次（壳先行启动时后端未就绪前为 false，顶栏账户入口显示中性占位，QA N17）
+      accountStateKnown: false,
       // 宽限预警（2026-08 官方版必须账户登录）：'legacyTrial' | 'offlineReverify' | ''
       graceKind: '',
       graceDays: 0,
@@ -2994,6 +3069,18 @@ export default {
       sidebarCollapsed: true,
       isCompactLayout: false,
       leftPaneKey: null, // Initialize to null to prevent premature loading
+      // 外壳模型（dev-board#2055）：上一个「工具」面板（资源管理器/搜索/版本…），插件标签以外的标签回到它；
+      // shellAutoCollapsed 记「是外壳因当前标签没有侧视图才收的」，换到有面板的上下文时再展开，用户手动收起的不动
+      lastCorePaneKey: null,
+      // 插件侧视图保活池（S1b）：最近用过的插件面板 key，新的在前
+      sidePluginLru: [],
+      // dev-board#2055 S2a: last known rail plugins (inert) and a rail click made before the live list confirmed it
+      cachedRailPlugins: [],
+      pendingRailKey: null,
+      backendStarting: false,
+      shellSlowStart: false,
+      shellSlowDetails: false,
+      shellAutoCollapsed: false,
       // 「语音」面板内部的 tab（语音合成 / 会议录音）。刻意不持久化：
       // 会议录音那个 tab 是 skill 门控的，记住它会让停用 skill 之后再进来落在
       // 一个不渲染的 tab 上（v-else 兜底能救，但 tab 条上没有高亮项，看着像坏了）。
@@ -3078,8 +3165,10 @@ export default {
       convMenu: { visible: false, chat: null, x: 0, y: 0 },
       loadingHistory: false,
       chatHistoryList: [],
-      // 历史下拉的纯前端过滤（dev-board#796）：按标题/预览子串匹配，不发请求
+      // 历史下拉的过滤（dev-board#796）：标题/预览在前端匹配；正文由后端检索，
+      // 命中的会话 id 放在 historyContentMatches（patrol 20261202-0450）
       historyFilter: '',
+      historyContentMatches: null,
       // 正在行内重命名的会话 id（null = 没有），与它的草稿
       renamingConversationId: null,
       renameDraft: '',
@@ -3304,6 +3393,13 @@ export default {
     }
   },
   computed: {
+    clientAgentAvailable() {
+      return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
+    recordingToggleLabel() {
+      return this.$t(this.isRecording ? 'workbench.pauseActivityLog' : 'workbench.resumeActivityLog')
+    },
     // C16：这份案卷里凭访问码进来的客户人数（案件库名单）
     projectClientCount() {
       return (this.projectMembers || []).filter(m => typeof m?.role === 'string' && m.role.startsWith('CLIENT')).length
@@ -3341,8 +3437,9 @@ export default {
       // mergeMembers lets the library decide once the case is shared, so a colleague's clone names the partner.
       const members = (this.projectMembers || []).filter(Boolean)
       const owner = members.find(m => m.owner === true) || members.find(m => m.role === 'OWNER')
-      const name = owner && (owner.displayName || owner.nickname)
-      return name || (this.project && this.project.manager) || this.userDisplayName || ''
+      // 打码手机号/邮箱不是名字（dev-board#2167）：每个来源都过同一条规则
+      const name = owner && personalName(owner.displayName || owner.nickname)
+      return name || personalName(this.project && this.project.manager) || personalName(this.userDisplayName)
     },
     sidebarShownWidth() { return this.narrowWidthCap.tree ? Math.min(this.sidebarWidth, this.narrowWidthCap.tree) : this.sidebarWidth },
     aiPanelShownWidth() { return this.narrowWidthCap.ai ? Math.min(this.aiPanelWidth, this.narrowWidthCap.ai) : this.aiPanelWidth },
@@ -3459,6 +3556,7 @@ export default {
         const title = (chat.title || '').toLowerCase()
         const preview = (chat.lastMessage || '').toLowerCase()
         return title.includes(keyword) || preview.includes(keyword)
+          || !!this.historyContentMatches?.ids.has(chat.id)
       })
     },
     // 历史入口的聚合状态点：等用户操作(黄) > 运行中(绿) > 跑完未读(蓝)
@@ -3513,12 +3611,12 @@ export default {
       if (user?.role === 'CLIENT') return getPluginsForUser('CLIENT')
       if (!this.hasProject || this.isLooseWorkspace) {
         // 客户协作按钮无项目态不上 rail（面板本身仍可由消息中心等入口打开，见 NO_PROJECT_PANE_KEYS）
-        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key)), ...this.dynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
+        const globals = [...LEFT_SIDEBAR_PLUGINS.filter(p => p.key !== 'dd-client' && isPaneAllowedWithoutProject(p.key)), ...this.railDynamicPlugins.filter(p => hasPluginNavigation(p) && isGlobalPlugin(p))]
         return this.applyRailOrder([...this.applyPanelDocks(globals).filter(p => isPaneAllowedWithoutProject(p.key) || isGlobalPlugin(p)), ...this.hostReviewsRailItems()])
       }
       const base = (user && user.role === 'CLIENT')
         ? getPluginsForUser('CLIENT')
-        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }), ...this.documentAvailablePlugins.filter(p => hasPluginNavigation(p))]
+        : [...getPluginsForUser(user && user.role, { cloudTrack: this.ddCloudTrack }), ...(this.dynamicPluginsLoaded ? this.documentAvailablePlugins : this.railDynamicPlugins).filter(p => hasPluginNavigation(p))]
       // 声明了 requiresSkill 的插件位（诉讼可视化）跟着 skill 启停走：默认不安装，
       // 用户在广场里装了才出现在左栏。
       //
@@ -3636,8 +3734,32 @@ export default {
     isScratchWorkspace() {
       return isScratchProject(this.project)
     },
+    // 外壳模型（dev-board#2055）：焦点窗格的活跃标签是唯一事实源，rail 高亮与左栏跟它走
+    // 保活池里的插件（只留仍可用、确有侧视图的）；sidePluginShown = 当前左栏正显示其中一个
+    sidePluginPool() {
+      return this.sidePluginLru.map(key => this.documentAvailablePlugins.find(p => p.key === key && p.sidebarView && hasPluginPanel(p))).filter(Boolean)
+    },
+    sidePluginShown() {
+      return !!(this.activeDynamicPlugin && this.activeDynamicPlugin.sidebarView)
+    },
+    shellActiveTab() {
+      return this.splitMode && this.focusedPane === 'right' ? this.activeFileRight : this.activeFileLeft
+    },
+    shellActiveTabKey() {
+      const tab = this.shellActiveTab
+      return `${this.viewMode}|${tab ? tab.id : ''}|${this.dynamicPluginsLoaded ? 1 : 0}`
+    },
+    shellContextKey() {
+      return contextPluginOf(this.shellActiveTab, this.dynamicPlugins)?.key || null
+    },
+    railActive() {
+      return railActiveKey({ plugins: this.dynamicPlugins, contextKey: this.shellContextKey, leftPaneKey: this.leftPaneKey, sidebarCollapsed: this.sidebarCollapsed })
+    },
     isChatMode() {
       return this.viewMode === 'chat'
+    },
+    chatHasCanvasTabs() {
+      return hasNonWelcomeOpenTabs([...(this.leftFiles || []), ...(this.rightFiles || [])])
     },
     chatCanvasVisible() {
       return shouldShowChatCanvas({
@@ -3654,6 +3776,10 @@ export default {
     accountSignedIn() {
       if (!isDesktopHost()) return true
       return !!this.accountConnected
+    },
+    /** 桌面端还没读到过账户状态：不能显示「登录」（用户多半已登录，只是后端还在启动），也不能先画头像 */
+    accountEntryPending() {
+      return isDesktopHost() && !this.accountStateKnown
     },
     // 账户下拉里的提醒行（原顶栏两枚 chip）：宽限预警优先，其次试用版
     accountNoticeText() {
@@ -3827,6 +3953,10 @@ export default {
           if (signal.aborted) cancel()
         }),
       }
+    },
+    // dev-board#2055 S2a: until the live list arrives the rail draws the last known plugins, inert (pending look)
+    railDynamicPlugins() {
+      return this.dynamicPluginsLoaded ? this.dynamicPlugins : this.cachedRailPlugins
     },
     documentAvailablePlugins() {
       return this.dynamicPlugins.filter(p => p.pluginId !== 'insight' || this.insightDocFileId)
@@ -4151,8 +4281,10 @@ export default {
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this._stopPluginUpdateChecks?.()
+    this._stopMarketAutoUpdates?.()
     this._ddClientPollStopped = true
     clearTimeout(this._ddClientPollTimer)
+    clearTimeout(this._historySearchTimer)
     this.disposeRestartRecovery()
     unregisterQuitSave(this)
     if (this._onPluginOpenSettings) uni.$off('awd:plugin-open-settings', this._onPluginOpenSettings)
@@ -4202,6 +4334,8 @@ export default {
       uni.$off('awd:open-lawfirm-plugin', this._onOpenLawFirmPlugin)
       this._onOpenLawFirmPlugin = null
     }
+    if (this._onCloseFileTab) { uni.$off('awd:close-file-tab', this._onCloseFileTab); this._onCloseFileTab = null }
+    if (this._onFileRestored) { uni.$off('awd:file-restored', this._onFileRestored); this._onFileRestored = null }
     if (this._onFilesChangedSyncTabs) {
       uni.$off('awd:files-changed', this._onFilesChangedSyncTabs)
       this._onFilesChangedSyncTabs = null
@@ -4348,6 +4482,7 @@ export default {
   },
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
+    this.startShellFirst?.()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -4593,6 +4728,8 @@ export default {
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
+    // dev-board#2034: listen before the first check fires, so automatic updates run after it
+    this._stopMarketAutoUpdates = startMarketAutoUpdates()
     this._stopPluginUpdateChecks = startPluginUpdateChecks()
     startHostEntries()
     this._ddClientPollStopped = false
@@ -4700,6 +4837,18 @@ export default {
       this.scheduleVersionStatusRefresh()
     }
     uni.$on('awd:files-changed', this._onFilesChangedSyncTabs)
+    // 编辑器里「此文件在回收站」提示条的两个出口（dev-board#2024）：关标签 / 还原后刷新文件树。
+    this._onCloseFileTab = (event) => {
+      if (!this.isActiveOverviewInstance() || String(event?.projectId) !== String(this.projectId)) return
+      this.closeFileEverywhere(event.fileId)
+    }
+    uni.$on('awd:close-file-tab', this._onCloseFileTab)
+    this._onFileRestored = (event) => {
+      if (!this.isActiveOverviewInstance() || String(event?.projectId) !== String(this.projectId)) return
+      const tree = this.$refs.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+    }
+    uni.$on('awd:file-restored', this._onFileRestored)
     this._onFileSavedVersion = (event) => {
       if (String(event?.projectId) !== String(this.projectId)) return
       this.scheduleVersionStatusRefresh()
@@ -4980,6 +5129,25 @@ export default {
     this.maybeRegisterOpenWorkbench()
   },
   watch: {
+    activeDynamicPlugin(p) {
+      if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
+    },
+    shellActiveTabKey() { this.syncShellToActiveTab() },
+    // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
+    historyFilter(value) {
+      clearTimeout(this._historySearchTimer)
+      this.historyContentMatches = null // 上一个关键词的命中不能留给这一个
+      const keyword = (value || '').trim()
+      if (!keyword || !this.projectId) return
+      this._historySearchTimer = setTimeout(async () => {
+        try {
+          const ids = await searchAiConversations(this.projectId, keyword)
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = { ids: new Set(Array.isArray(ids) ? ids : []) }
+        } catch (e) {
+          if ((this.historyFilter || '').trim() === keyword) this.historyContentMatches = null
+        }
+      }, 250)
+    },
     // C43 follow-up 2: header content changed (sync state, lead, meta): refit the chip floor
     headerFitKey() { this.$nextTick(() => this.fitHeaderChip()) },
     // 证据标签默认组跟着项目类型走（教程反馈 77）。
@@ -5057,6 +5225,9 @@ export default {
       if (key === 'plugin-insight' && !this.insightDocFileId) this.rightPaneKey = 'ai'
     },
     leftPaneKey(key) {
+      // 外壳模型（dev-board#2055）：记下上一个「工具」面板，插件标签以外的标签回到它。
+      // 插件清单到之前认不出 plugin-* 是不是上下文插件，先不记
+      if (key && (key.startsWith('plugin-') ? this.dynamicPluginsLoaded && !isContextPaneKey(key, this.dynamicPlugins) : true)) this.lastCorePaneKey = key
       if (key === 'plugin-insight' && !this.insightDocFileId) this.leftPaneKey = 'files'
       // Visualization owns its questions and transcript in the left pane.
       // Keep the unrelated chat mounted, but remove the competing input surface.
@@ -5111,8 +5282,6 @@ export default {
         : this.$t('workbench.editorProgressCount', { done: p.done })
       try { uni.showToast({ title, icon: 'none', duration: 1500 }) } catch (e) { /* ignore */ }
     },
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     // 顶栏头像：本地缓存（getCurrentUser，utils/auth.js）只是首屏兜底，
     // local-mode 免登下 checkba_user 永远为空。照 project-list.vue:477-490
     // loadUserInfo 的写法补一次真实接口，成功后与本地缓存合并（接口字段更全），
@@ -5164,8 +5333,10 @@ export default {
         const [status, account] = await Promise.all([getLicenseStatus(), getAccountStatus()])
         if (requestId !== this._accountStateRequest || generation !== getCloudAccountGeneration()) return
         this.licenseMode = (status && status.mode) || ''
+        this.licenseSite = (status && status.site) || ''
         // 只有账户状态决定是否已登录，不能用尚在宽限期的授权票据代替。
         this.accountConnected = !!account?.connected
+        this.accountStateKnown = true
         if (this.accountConnected) this.checkCrossBorderConsentOnce()
         // 宽限预警：后端只在真的需要提醒时才下发这两个字段（存量试用倒计时 /
         // 账户离线复验剩 ≤7 天），不需要提醒时形状与过去一模一样。
@@ -5173,6 +5344,9 @@ export default {
         this.graceDays = Number((status && status.daysRemaining) || 0)
       } catch (e) {
         // 网络故障不等于登录失效；保留最后一次确认的状态。
+        // 一次都没读到过（壳先行时请求被扣到后端就绪后才发，这里失败说明后端起来了却读不到）：
+        // 不再停在占位，回到原来的未登录入口，用户至少能登录 / 进设置。
+        if (requestId === this._accountStateRequest) this.accountStateKnown = true
       }
     },
     // Credits 余额 chip 数据（dev-board#187）。轻端点（后端 TTL 缓存），随 onShow /
@@ -6089,9 +6263,10 @@ export default {
             // Better to call backend always for consistency, or check file extension.
             // Backend endpoint handles doc/docx decoding which is the main point.
 
-            const res = await getFileText(file.id)
+            const res = await getFileText(file.id, 'read')
             if (res && res.code === 0) {
-                const text = res.data
+                // 朗读读的是文字，不是 Markdown 记号（巡检 1203-1050）
+                const text = /\.(md|markdown)$/i.test(file.name || '') ? markdownToSpeechText(res.data) : res.data
                 if (this.easyVoiceImportCallback) {
                     this.easyVoiceImportCallback(text, file.id)
                 }
@@ -7599,10 +7774,15 @@ export default {
 
     toggleSidebar() {
       this.sidebarCollapsed = !this.sidebarCollapsed
+      this.shellAutoCollapsed = false
       saveSidebarCollapsed(uniStorage, this.sidebarCollapsed)
       this.$nextTick(() => this.triggerWorkbenchResize())
     },
 
+    toggleChatCanvas() {
+      this.chatCanvasOpen = !this.chatCanvasVisible
+      this.$nextTick(() => this.triggerWorkbenchResize())
+    },
     toggleAiPanel() {
       // 无项目态右栏 AI 不渲染（会话按项目隔离，spec 2026-09-29 §4），菜单 / 快捷键进来也不开
       if (!this.hasProject) return
@@ -7999,17 +8179,10 @@ export default {
             }
         }
         else if (useEditor && this.useLibreEditor(file) && this.libreOfficeActive && this.libreOfficeExecutor) {
-            try {
-                 const sel = await this.libreOfficeExecutor.executeCommand('get_selection', {})
-                 context.selectionText = this.normalizeContextText((sel && sel.text) || '', 1500)
-            } catch(e) {}
-            try {
-                 const doc = await this.libreOfficeExecutor.executeCommand('get_document_text', {})
-                 const docText = doc && Array.isArray(doc.paragraphs)
-                   ? doc.paragraphs.map(p => (p && (p.text !== undefined ? p.text : p)) || '').join('\n')
-                   : (doc && doc.text) || ''
-                 context.documentText = this.normalizeContextText(docText, 8000)
-            } catch(e) {}
+            // 最终文本语义：修订删除的字不进对话上下文（dev-board#2127）
+            const read = await readEditorChatContext((action, params) => this.libreOfficeExecutor.executeCommand(action, params))
+            context.selectionText = this.normalizeContextText(read.selectionText, 1500)
+            context.documentText = this.normalizeContextText(read.documentText, 8000)
         }
 
         // Fallback or Summary
@@ -8747,6 +8920,38 @@ export default {
        }
        this.pastedImages = [] // Clear images too
     },
+    // dev-board#2055 S2a: launched shell-first, the backend may still be starting. Draw the last known rail, and when
+    // the shared wait settles either run the identity check the launch page used to run, or fall back to the launch
+    // failure page exactly as before. Requests made meanwhile are held by the desktop request gate, not failed.
+    startShellFirst() {
+      this.cachedRailPlugins = loadRailPluginCache(uniStorage, (item) => ({
+        ...item,
+        avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(item.pluginId) : null,
+        svgPaths: typeof getPluginRailSvgPaths === 'function' ? getPluginRailSvgPaths(item.pluginId) : null,
+      }))
+      const wait = backendWait()
+      if (!wait) return
+      this.backendStarting = true
+      this._shellSlowTimer = setTimeout(() => { if (this.backendStarting) this.shellSlowStart = true }, SHELL_SLOW_START_MS)
+      wait.then(async (status) => {
+        this.backendStarting = false
+        clearTimeout(this._shellSlowTimer)
+        this.shellSlowStart = false
+        if (!status) { this.leaveWorkbench('/pages/launch/launch?failed=1'); return }
+        try {
+          const identity = await getLocalIdentityStatus()
+          if (identity && identity.needsSelection) this.leaveWorkbench('/pages/identity/identity')
+        } catch (e) {
+          console.warn('查询本机工作区状态失败（忽略）:', e && e.message)
+        }
+      })
+    },
+    // A cached rail item is inert: its click waits here and replays only if the live list confirms the plugin.
+    replayPendingRailTap() {
+      const key = this.pendingRailKey
+      this.pendingRailKey = null
+      if (key && this.dynamicPlugins.some(p => p.key === key)) this.onRailBtnTap(key)
+    },
     async loadDynamicPlugins() {
       const loadSeq = (this._dynamicPluginsLoadSeq || 0) + 1
       this._dynamicPluginsLoadSeq = loadSeq
@@ -8797,7 +9002,7 @@ export default {
               // 纯工具/skill 插件不给位图，改由 rail 用统一的 SVG 兜底（见模板 svgFallback）。
               icon: null,
               activeIcon: null,
-              avatarUrl: typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null,
+              avatarUrl: (typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(p.id) : null) || (typeof resolvePluginIconUrl === 'function' ? resolvePluginIconUrl(p.id, p.icon) : null),
               svgPaths: typeof getPluginRailSvgPaths === 'function' ? getPluginRailSvgPaths(p.id) : null,
               isDynamic: true,
               // 有真正的前端入口才走 iframe（PluginPane）；纯工具/skill 插件走宿主渲染的
@@ -8821,12 +9026,8 @@ export default {
             }
           })
           this.dynamicPluginsLoaded = true
-          for (const tab of [...this.leftFiles, ...this.rightFiles]) if (tab.tabType === 'calendar') {
-            const oldId = tab.id
-            tab.tabType = 'plugin'; tab.pluginId = 'calendar'; tab.id = 'plugin-calendar'
-            if (this.activeFileIdLeft === oldId) this.activeFileIdLeft = tab.id
-            if (this.activeFileIdRight === oldId) this.activeFileIdRight = tab.id
-          }
+          this.cachedRailPlugins = []
+          saveRailPluginCache(uniStorage, this.dynamicPlugins)
           this.reconcilePluginTabs()
           if (this.pendingCalendarOpen) { const pending = this.pendingCalendarOpen; this.pendingCalendarOpen = null; this.openCalendarTab(pending) }
           if (this.pendingPluginWorkspace) { const pending = this.pendingPluginWorkspace; this.pendingPluginWorkspace = null; this.openPluginTab(pending) }
@@ -8835,10 +9036,17 @@ export default {
             this.leftPaneKey = this.hasNamedProject ? 'files' : NO_PROJECT_DEFAULT_PANE
             if (!this.leftPaneKey) this.sidebarCollapsed = true
           }
+          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏
+          if (!this.lastCorePaneKey && this.hasNamedProject && !this.isClientView) this.lastCorePaneKey = 'files'
+          this.syncShellToActiveTab?.()
+          this.replayPendingRailTap?.()
           console.log('Dynamic plugins loaded:', this.dynamicPlugins)
         }
       } catch (e) {
         console.error('Failed to load dynamic plugins:', e)
+        // Never leave unconfirmed cached items on the rail.
+        this.cachedRailPlugins = []
+        this.pendingRailKey = null
       }
     },
 
@@ -8998,7 +9206,13 @@ export default {
 
     buildExportFolderTree(allFiles) {
       if (!Array.isArray(allFiles) || !allFiles.length) return []
-      const folders = allFiles.filter(f => f && f.isFolder)
+      // 系统文件夹（暂存区等）和它底下的一切不给选：文件树里也是隐藏的（patrol 1202-1550）
+      const hidden = new Set(allFiles.filter(f => f && f.isFolder && HIDDEN_SYSTEM_FOLDER_NAMES.has(f.name)).map(f => f.id))
+      for (let grew = hidden.size > 0; grew;) {
+        grew = false
+        for (const f of allFiles) if (f && f.isFolder && !hidden.has(f.id) && hidden.has(f.parentId)) { hidden.add(f.id); grew = true }
+      }
+      const folders = allFiles.filter(f => f && f.isFolder && !hidden.has(f.id))
       if (!folders.length) return []
 
       const map = new Map()

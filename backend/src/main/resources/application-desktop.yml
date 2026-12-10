@@ -18,20 +18,30 @@ spring:
   data:
     jpa:
       repositories:
-        # 与异步 EntityManagerFactory 初始化配合；上下文刷新时仍校验全部仓库，
-        # 不把查询解析推迟到用户首次操作。健康接口须等应用完整就绪再放行。
-        bootstrap-mode: deferred
+        # LAZY（S2b，dev-board#2075，lead 12-08 批准）：推翻原规则「就绪前校验全部仓库、健康接口等其完成」。
+        # 硬校验改由 CI 承担（DesktopContextSmokeTest 初始化全部仓库，必须保持为必过项）。
+        # 原来 DEFERRED 在就绪前于 main 线程逐个初始化 138 个仓库，
+        # 每次冷启动约 1.3–1.5 s。现在就绪后由 RepositoryWarmup 在后台把其余仓库初始化完，
+        # 查询解析仍在律师第一次操作前完成，坏仓库在启动时记 ERROR；CI 由 DesktopContextSmokeTest
+        # 初始化全部仓库兜底。健康接口照旧等应用就绪再放行。
+        bootstrap-mode: lazy
   datasource:
     driver-class-name: org.h2.Driver
     # H2 文件库：~/.aiworkdeck/local.mv.db
     # MODE=PostgreSQL：兼容实体里的 PG 风格列定义（如 jsonb）
     # NON_KEYWORDS=VALUE：system_setting.value 列与 H2 保留字冲突的豁免
-    # AUTO_SERVER=TRUE：进程重复启动时附着到已有实例而非文件锁报错
+    # AUTO_SERVER=FALSE（S2b，dev-board#2075，安全修复）：原来的 TRUE 会在 localhost 开一个 H2 TCP 端口
+    #   （用户 sa、空密码），本机任何进程都能读写桌面库；异常退出后还要等 local.lock.db 约 2.5 s。
+    #   FALSE 时 H2 只持有 local.mv.db 的系统文件锁，进程一死即释放。旧后端尚未退出的情况由
+    #   DesktopDatabaseLockGuard 处理（等待 → 请孤儿后端优雅退出 → 明确报错），绝不退回 TRUE。
     # OPTIMIZE_REUSE_RESULTS=FALSE（S22）：H2 默认会在同一连接上复用同 SQL 同参数的上次结果，
     #   而表的修改序号要到对方提交可见之后才推进——「读 → 等锁 → 再读同一查询」会读到等锁前的旧行
     #   （云端 LawFirmWorkflowService 在 H2 测试库上踩过；桌面端暂存区配额与助手抄送导入也有同形代码）。
     #   PostgreSQL 无此行为。实测（2000 文件项目）关掉后冷打开 +1–2%、文件树 +0.5–1ms、轮询无差异。
-    url: jdbc:h2:file:${user.home}/.aiworkdeck/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=TRUE;OPTIMIZE_REUSE_RESULTS=FALSE
+    # WRITE_DELAY=100（S2b，lead 12-08 批准）：H2 提交由后台写线程落盘，崩溃 / kill -9 会丢最近一个间隔内的已提交数据。
+    #   默认 500 ms 实测丢约 0.2 s，100 ms 约 0.05 s，延迟与文件大小无可测代价；0 会让文件在批量提交时膨胀
+    #   （15k 次提交 795 MB 对 144 MB）。证据：readiness/specs/S2b-write-delay。每次打开都会重置，所以写在 URL 里。
+    url: jdbc:h2:file:${user.home}/.aiworkdeck/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100
     username: sa
     password:
     hikari:

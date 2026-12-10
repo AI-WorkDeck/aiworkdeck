@@ -15,7 +15,8 @@
       <button :disabled="!!busy || !scopeToken" @click="openImport">{{ $t('mcp.import') }}</button>
     </div>
     <p v-if="busy" role="status">{{ $t(busy === 'test' ? 'mcp.testing' : 'common.loading') }}</p>
-    <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
+    <!-- 表单打开时错误放到表单自己的按钮旁边，不然报在表单上方、看不见（巡检 1202-0330） -->
+    <p v-if="error && !draft && !importOpen" role="alert" class="mcp-error">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <form v-if="importOpen" class="mcp-editor mcp-import">
       <h3>{{ $t('mcp.import') }}</h3>
@@ -23,6 +24,7 @@
       <p class="mcp-note">{{ $t('mcp.commandHint') }}</p>
       <label>{{ $t('mcp.importFile') }}<input ref="importFile" type="file" accept=".json,application/json" :disabled="!!busy" @change="readImportFile" /></label>
       <label>{{ $t('mcp.importJson') }}<textarea v-model="importJson" :disabled="!!busy" rows="7" spellcheck="false" autocomplete="off" dir="ltr" @input="invalidatePreview" /></label>
+      <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
       <div class="mcp-actions">
         <button type="button" :disabled="!!busy || !importJson.trim()" @click="previewImport">{{ $t('mcp.preview') }}</button>
         <button type="button" :disabled="!!busy" @click="closeImport">{{ $t('common.cancel') }}</button>
@@ -84,6 +86,7 @@
         </template>
       </details>
       <p class="mcp-note">{{ $t('mcp.dataNotice') }}</p>
+      <p v-if="error" role="alert" class="mcp-error">{{ error }}</p>
       <div class="mcp-actions">
         <button type="button" :disabled="!!busy || !draft.name.trim() || !(draft.transport === 'stdio' ? draft.command.trim() : draft.url.trim())" @click="save">{{ $t('common.save') }}</button>
         <button type="button" :disabled="!!busy" @click="draft = null">{{ $t('common.cancel') }}</button>
@@ -124,12 +127,15 @@ import { openExternalUrl, openExternalUrlChecked } from '@/utils/externalLink.js
 export default {
   name: 'McpConnectionsPanel',
   components: { LocalMcpServerToggle },
+  // 市场里点某个连接器的「配置」：滚到它的卡片并短暂点亮（patrol 1205-1710）
+  props: { focusId: { type: String, default: '' } },
+  watch: { focusId() { this.focusConnection() } },
   data: () => ({ connections: [], presets: [], draft: null, scopeToken: '', stdioAvailable: false, busy: '', error: '', notice: '', importOpen: false, importJson: '', importPreview: null, selectedIndices: [], oauthLinks: {} }),
   mounted() {
     this._alive = true; this._owner = this.identity(); this._loadVersion = 0; this._importVersion = 0; this.load()
     this._identityTimer = setInterval(() => this.checkIdentity(), 1000)
   },
-  beforeUnmount() { this._alive = false; this.draft = null; this.closeImport(); this.oauthLinks = {}; clearInterval(this._identityTimer); clearTimeout(this._oauthTimer) },
+  beforeUnmount() { this._alive = false; this.draft = null; this.closeImport(); this.oauthLinks = {}; clearInterval(this._identityTimer); clearTimeout(this._oauthTimer); clearTimeout(this._focusTimer) },
   methods: {
     identity() { return JSON.stringify([getApiBaseUrl(), getCurrentUser()?.id, getCloudAccountGeneration()]) },
     current(owner) { return this._alive && this._owner === owner && this.identity() === owner },
@@ -159,8 +165,19 @@ export default {
         if (!this.current(owner) || version !== this._loadVersion) return
         this.scopeToken = res.scopeToken || ''; this.connections = res.connections || []; this.presets = res.presets || []; this.stdioAvailable = res.stdioAvailable === true
         for (const id of Object.keys(this.oauthLinks)) if (!this.connections.some(c => c.id === id && c.oauthStatus?.pending)) delete this.oauthLinks[id]
+        if (!silent) this.$nextTick(() => this.focusConnection())
       } catch (e) { if (this.current(owner) && version === this._loadVersion) this.error = e.message || this.$t('common.failed') }
       finally { if (this.current(owner) && version === this._loadVersion) { if (!silent) this.busy = ''; this.scheduleOAuthPoll() } }
+    },
+    focusConnection() {
+      const id = this.focusId
+      if (!id || !this.$el?.querySelector) return
+      const card = [...this.$el.querySelectorAll('.mcp-card')].find(el => el.dataset.connectionId === id)
+      if (!card) return
+      card.scrollIntoView({ block: 'center' })
+      card.classList.add('is-focused')
+      clearTimeout(this._focusTimer)
+      this._focusTimer = setTimeout(() => card.classList.remove('is-focused'), 2000)
     },
     startAction(action) { ++this._loadVersion; clearTimeout(this._oauthTimer); this.busy = action; this.error = ''; this.notice = '' },
     edit(connection) {
@@ -334,6 +351,7 @@ export default {
 .mcp-note, .mcp-url { color: var(--awd-text-2); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-url { white-space: pre-wrap; unicode-bidi: isolate; }
 .mcp-card, .mcp-editor { padding: 12px 14px; margin-block: 0 12px; border: 1px solid var(--awd-border); border-radius: 8px; background: var(--awd-surface); min-width: 0; }
+.mcp-card.is-focused { border-color: var(--awd-accent-text); box-shadow: 0 0 0 2px var(--awd-accent-soft); transition: box-shadow 0.2s, border-color 0.2s; }
 .mcp-heading, .mcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mcp-actions { margin-block: 8px 0; }
 .mcp-panel > .mcp-actions { margin-block: 0 12px; }

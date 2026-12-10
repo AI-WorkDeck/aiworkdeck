@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" @click.self="close">
+  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog psub-dialog" role="dialog" aria-modal="true">
       <div class="awd-header psub-header">
         <span class="awd-title">{{ $t('pluginPlatform.subscribeTitle') }}</span>
@@ -15,7 +15,7 @@
 
         <div v-else-if="plansError" class="psub-error-wrap">
           <span class="psub-error">{{ plansError }}</span>
-          <button type="button" class="awd-btn awd-btn-primary" @click="loadPlans">{{ $t('common.retry') }}</button>
+          <component :is="'button'" type="button" class="awd-btn awd-btn-primary psub-btn" @click="loadPlans">{{ $t('common.retry') }}</component>
         </div>
 
         <div v-else class="psub-wrap">
@@ -23,35 +23,43 @@
             {{ $t('pluginPlatform.activeUntilBanner', { date: activeExpiryLabel }) }}
           </div>
 
-          <div class="psub-plans">
-            <button
+          <!-- 一行标题（时长）、大号价格、折合每天、省多少一行；推荐小标签压在卡片角上；选中靠描边 + 对勾。
+               卡片用 div[role=radio]：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button
+               （块级、18px、行高 2.56、左右 margin auto），那正是旧版卡片高矮不一、标签糊成一团的原因。 -->
+          <div class="psub-plans" role="radiogroup" :aria-label="$t('pluginPlatform.subscribeTitle')">
+            <div
               v-for="plan in plans"
               :key="plan.skuId"
-              type="button"
+              role="radio"
+              tabindex="0"
               class="psub-plan-card"
-              :class="{ 'is-selected': selectedSkuId === plan.skuId }"
-              :disabled="creating || step !== 'select'"
+              :class="{ 'is-selected': selectedPlan === plan, 'is-disabled': creating || step !== 'select' }"
+              :aria-checked="selectedPlan === plan ? 'true' : 'false'"
+              :aria-disabled="creating || step !== 'select' ? 'true' : 'false'"
               @click="selectPlan(plan.skuId)"
+              @keydown.enter.prevent="selectPlan(plan.skuId)"
+              @keydown.space.prevent="selectPlan(plan.skuId)"
             >
+              <span v-if="plan.period === 'quarterly'" class="psub-plan-badge">{{ $t('pluginPlatform.recommendedBadge') }}</span>
               <div class="psub-plan-top">
-                <span class="psub-plan-name">{{ planDisplayName(plan) }}</span>
-                <span v-if="plan.period === 'quarterly'" class="psub-plan-badge">
-                  {{ $t('pluginPlatform.recommendedBadge') }}
+                <span class="psub-check" aria-hidden="true">
+                  <svg v-if="selectedPlan === plan" viewBox="0 0 16 16" fill="none"><path d="M4 8.5l2.5 2.5L12 5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
                 </span>
+                <span class="psub-plan-name">{{ $t('pluginPlatform.planDuration', { days: plan.days }) }}</span>
               </div>
-              <div class="psub-plan-price">
-                <span class="psub-price-val">{{ formatMoney(plan.amountCents, plan.currency) }}</span>
-                <span class="psub-price-days">{{ $t('pluginPlatform.daysPass', { days: plan.days }) }}</span>
-              </div>
-              <span v-if="planSavingsText(plan)" class="psub-plan-savings">{{ planSavingsText(plan) }}</span>
-            </button>
+              <span class="psub-price-val">{{ formatMoney(plan.amountCents, plan.currency) }}</span>
+              <span class="psub-price-day">{{ $t('pluginPlatform.planPerDay', { amount: perDayLabel(plan) }) }}</span>
+              <span v-if="savingsPercent(plan)" class="psub-plan-savings">{{ $t('pluginPlatform.planSavings', { percent: savingsPercent(plan) }) }}</span>
+            </div>
           </div>
 
           <div class="psub-rules-box">
             <div class="psub-rules-title">{{ $t('pluginPlatform.planRulesTitle') }}</div>
-            <div class="psub-rules-item">{{ $t('pluginPlatform.planRuleMaxThree') }}</div>
-            <div class="psub-rules-item">{{ $t('pluginPlatform.planRuleUnlock') }}</div>
-            <div class="psub-rules-item">{{ $t('pluginPlatform.planRulePrepaid') }}</div>
+            <ul class="psub-rules-list">
+              <li>{{ $t('pluginPlatform.planRuleMaxThree') }}</li>
+              <li>{{ $t('pluginPlatform.planRuleUnlock') }}</li>
+              <li>{{ $t('pluginPlatform.planRulePrepaid') }}</li>
+            </ul>
           </div>
 
           <div v-if="step === 'qrcode'" class="psub-pay-wrap">
@@ -68,12 +76,12 @@
           <div v-else-if="step === 'redirect'" class="psub-pay-wrap">
             <span class="psub-pay-hint">{{ $t('admin.rechargeRedirectHint', { amount: selectedAmountLabel }) }}</span>
             <div class="psub-redirect-actions">
-              <button v-if="redirectUrl" type="button" class="awd-btn awd-btn-secondary" @click="reopenCheckout">
+              <component :is="'button'" v-if="redirectUrl" type="button" class="awd-btn awd-btn-secondary psub-btn" @click="reopenCheckout">
                 {{ $t('pluginPlatform.reopenCheckout') }}
-              </button>
-              <button type="button" class="awd-btn awd-btn-primary" @click="pollNow">
+              </component>
+              <component :is="'button'" type="button" class="awd-btn awd-btn-primary psub-btn" @click="pollNow">
                 {{ $t('pluginPlatform.checkPaymentStatus') }}
-              </button>
+              </component>
             </div>
             <div class="psub-state-wrap">
               <div v-if="!pollTimedOut" class="psub-waiting-dot"></div>
@@ -87,16 +95,17 @@
         </div>
       </div>
       <div class="awd-footer">
-        <button
+        <component :is="'button'" type="button" class="awd-btn awd-btn-secondary psub-btn" @click="close">{{ $t('common.close') }}</component>
+        <component
+          :is="'button'"
           v-if="!loadingPlans && !plansError && step === 'select' && selectedPlan"
           type="button"
-          class="awd-btn awd-btn-primary"
+          class="awd-btn awd-btn-primary psub-btn"
           :disabled="creating"
           @click="startOrder"
         >
           {{ creating ? $t('common.loading') : $t('pluginPlatform.confirmSubscribe', { amount: selectedAmountLabel }) }}
-        </button>
-        <button type="button" class="awd-btn awd-btn-secondary" @click="close">{{ $t('common.close') }}</button>
+        </component>
       </div>
     </div>
   </div>
@@ -104,6 +113,7 @@
 
 <script>
 // Standalone dialog mounted on document.body via requirePluginSubscription: use native HTML elements.
+// Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button.
 import {
   getPluginBillingPlans,
   createPluginSubscriptionOrder,
@@ -142,8 +152,10 @@ export default {
     }
   },
   computed: {
-    isZh() {
-      return String(this.$i18n?.locale || 'en-US').toLowerCase().startsWith('zh')
+    /** 日均价最高的套餐（通常是最短的那张）作为「省多少」的基准 */
+    basePerDayCents() {
+      const rates = this.plans.filter(p => Number(p.days) > 0).map(p => (Number(p.amountCents) || 0) / Number(p.days))
+      return rates.length ? Math.max(...rates) : 0
     },
     selectedPlan() {
       return this.plans.find(p => p.skuId === this.selectedSkuId) || this.plans[0] || null
@@ -220,11 +232,16 @@ export default {
       this.selectedSkuId = skuId
       this.orderError = ''
     },
-    planDisplayName(plan) {
-      return this.isZh ? (plan.nameZh || plan.nameEn) : (plan.nameEn || plan.nameZh)
+    perDayLabel(plan) {
+      const days = Number(plan.days) || 0
+      return days ? this.formatMoney(Math.round((Number(plan.amountCents) || 0) / days), plan.currency) : ''
     },
-    planSavingsText(plan) {
-      return this.isZh ? (plan.savingsNoteZh || '') : (plan.savingsNoteEn || '')
+    /** 比基准日均价省的百分比（整数，不足 1% 返回 0 不显示）；服务端的 savingsNote 只有中英两种，这里按 20 语种自己算 */
+    savingsPercent(plan) {
+      const days = Number(plan.days) || 0
+      if (!days || !this.basePerDayCents) return 0
+      const pct = Math.round((1 - (Number(plan.amountCents) || 0) / days / this.basePerDayCents) * 100)
+      return pct >= 1 ? pct : 0
     },
     formatMoney(amountCents, currency) {
       const n = Number(amountCents) || 0
@@ -361,6 +378,7 @@ export default {
   background: var(--awd-surface); color: var(--awd-text);
   border-radius: var(--awd-radius-dialog); overflow: hidden;
   box-shadow: var(--awd-shadow-lg);
+  font-family: var(--awd-font-sans); line-height: var(--awd-line-height-ui);
 }
 .psub-header {
   display: flex; flex-direction: column; gap: 6px;
@@ -381,38 +399,57 @@ export default {
   background: var(--awd-accent-soft); color: var(--awd-accent-text);
   font-family: var(--awd-font-sans); font-size: var(--awd-panel-fs);
 }
-.psub-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.psub-plans {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  padding-top: 8px; /* 推荐标签压在卡片上沿 */
+}
 .psub-plan-card {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-  padding: 12px 14px; text-align: start; cursor: pointer;
+  position: relative; box-sizing: border-box; min-width: 0;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 14px 16px; text-align: start; cursor: pointer;
   border-radius: var(--awd-radius-md); border: 1.5px solid var(--awd-border);
-  background: var(--awd-surface-2); color: var(--awd-text);
-  transition: border-color .15s ease, background .15s ease;
+  background: var(--awd-surface); color: var(--awd-text);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
-.psub-plan-card.is-selected {
-  border-color: var(--awd-accent); background: var(--awd-surface);
-  box-shadow: 0 0 0 2px var(--awd-accent-soft);
-}
-.psub-plan-card:disabled { opacity: .7; cursor: default; }
-.psub-plan-top { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.psub-plan-name { font-family: var(--awd-font-sans); font-size: var(--awd-font-size-body); font-weight: 600; color: var(--awd-text); }
+.psub-plan-card:hover { border-color: var(--awd-border-strong); }
+.psub-plan-card:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
+.psub-plan-card.is-selected { border-color: var(--awd-accent); box-shadow: 0 0 0 1px var(--awd-accent); }
+.psub-plan-card.is-disabled { opacity: .7; cursor: default; }
 .psub-plan-badge {
-  padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
-  background: var(--awd-accent-soft); color: var(--awd-accent-text);
+  position: absolute; top: -9px; inset-inline-end: 12px;
+  padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  font-size: 11px; font-weight: 600; line-height: 16px;
+  background: var(--awd-accent); color: var(--awd-text-on-accent);
 }
-.psub-plan-price { display: flex; align-items: baseline; gap: 6px; }
-.psub-price-val { font-size: 22px; font-weight: 700; color: var(--awd-accent-text); font-variant-numeric: tabular-nums; }
-.psub-price-days { font-size: var(--awd-panel-fs); color: var(--awd-text-2); }
-.psub-plan-savings { font-size: var(--awd-panel-fs); color: var(--awd-accent-text); }
+.psub-plan-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-width: 0; }
+.psub-check {
+  flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
+  border: 1.5px solid var(--awd-border-strong); color: var(--awd-text-on-accent);
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.psub-check svg { width: 12px; height: 12px; display: block; }
+.is-selected .psub-check { background: var(--awd-accent); border-color: var(--awd-accent); }
+.psub-plan-name {
+  font-family: var(--awd-font-sans); font-size: var(--awd-font-size-body); font-weight: 600;
+  line-height: 1.3; color: var(--awd-text); overflow-wrap: break-word; min-width: 0;
+}
+.psub-price-val {
+  font-size: 26px; font-weight: 700; line-height: 1.15; color: var(--awd-text);
+  font-variant-numeric: tabular-nums;
+}
+.psub-price-day, .psub-plan-savings {
+  font-size: var(--awd-panel-fs); line-height: 1.4; overflow-wrap: break-word; max-width: 100%;
+}
+.psub-price-day { color: var(--awd-text-2); }
+.psub-plan-savings { color: var(--awd-accent-text); font-weight: 600; }
 .psub-rules-box {
-  display: flex; flex-direction: column; gap: 4px;
-  padding: 10px 12px; border-radius: var(--awd-radius-md);
+  padding: 10px 14px; border-radius: var(--awd-radius-md);
   background: var(--awd-surface-2); border: 1px solid var(--awd-border-subtle);
   font-family: var(--awd-font-sans); font-size: var(--awd-panel-fs);
   line-height: var(--awd-line-height-ui); color: var(--awd-text-2);
 }
-.psub-rules-title { font-weight: 600; color: var(--awd-text); margin-bottom: 2px; }
-.psub-rules-item { font-size: var(--awd-panel-fs); color: var(--awd-text-2); line-height: var(--awd-line-height-ui); }
+.psub-rules-title { font-weight: 600; color: var(--awd-text); margin-bottom: 4px; }
+.psub-rules-list { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 2px; }
 .psub-pay-wrap, .psub-error-wrap {
   display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 4px;
 }
@@ -442,20 +479,16 @@ export default {
   color: var(--awd-danger-text); text-align: center;
 }
 .awd-footer {
-  display: flex; justify-content: flex-end; gap: 10px;
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px;
   padding: 14px 24px 18px; border-top: 1px solid var(--awd-border);
 }
-.awd-btn {
-  height: var(--awd-control-height); min-width: 88px; box-sizing: border-box;
-  padding: 0 16px; border: 1px solid transparent; border-radius: var(--awd-radius-md);
-  font-family: var(--awd-font-sans); font-size: var(--awd-font-size-body); font-weight: 500;
-  line-height: var(--awd-control-height); text-align: center; white-space: nowrap; cursor: pointer;
+/* 配色来自 App.vue 的共享 .awd-btn；这里只放开高度，长语种文案换行而不截断 */
+.psub-btn {
+  height: auto; min-height: var(--awd-control-height); min-width: 88px; max-width: 100%;
+  padding: 6px 16px; margin: 0; white-space: normal; line-height: 1.3;
+  font-family: var(--awd-font-sans); font-weight: 500;
 }
-.awd-btn:disabled { opacity: .6; cursor: default; }
-.awd-btn-primary { background: var(--awd-accent); color: var(--awd-text-on-accent); }
-.awd-btn-primary:hover:not(:disabled) { background: var(--awd-accent-hover); }
-.awd-btn-secondary { background: transparent; color: var(--awd-text); border-color: var(--awd-border); }
-.awd-btn-secondary:hover { background: var(--awd-surface-2); }
+.psub-btn:disabled { opacity: .6; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   .psub-waiting-dot { animation: none; }
 }

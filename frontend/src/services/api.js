@@ -13,6 +13,7 @@ import { accountRequiredError, isCreditsRequired, isAccountRequired } from '@/ut
 import { createCloudConnectivity } from '@/utils/cloudConnectivity.js'
 import { withTransferProgress } from '@/utils/transferProgress.js'
 import { noticeLocalOnly } from '@/utils/localOnlyNotice.js'
+import { isPackageIconPath } from '@/config/pluginIcons.js'
 import { subscribeProjectFileChanges } from '@/utils/projectFileChanges.js'
 
 import { createCloudEpochGate, needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
@@ -605,6 +606,15 @@ export function getAiConversations(projectId) {
     url: '/api/ai/conversations',
     method: 'GET',
     params: { projectId }
+  });
+}
+
+// 历史列表「按标题或内容过滤」的内容部分：返回问句或回答含 q 的会话 id（patrol 20261202-0450）
+export function searchAiConversations(projectId, q) {
+  return request({
+    url: '/api/ai/conversations/search',
+    method: 'GET',
+    params: { projectId, q }
   });
 }
 
@@ -2691,10 +2701,17 @@ export function resolvePluginEntryUrl(pluginId, entry) {
   return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/${rel}`
 }
 
-// 获取文件文本内容
-export function getFileText(fileId) {
+// dev-board#2134: the plugin's own manifest icon (relative image path inside its package), or null.
+export function resolvePluginIconUrl(pluginId, icon) {
+  if (!pluginId || !isPackageIconPath(icon)) return null
+  const baseUrl = getApiBaseUrl() || ''
+  return `${baseUrl.replace(/\/$/, '')}/api/plugin-web/${encodeURIComponent(pluginId)}/__icon`
+}
+
+// 获取文件文本内容。purpose 'read' = 朗读口径：接受修订、无 ⟦⟧ 标记、无批注（文本转语音导入）
+export function getFileText(fileId, purpose) {
   return request({
-    url: `/api/files/${fileId}/text`,
+    url: `/api/files/${fileId}/text${purpose === 'read' ? '?purpose=read' : ''}`,
     method: 'GET',
   });
 }
@@ -4297,11 +4314,12 @@ export function getVersionCompare(projectId, from, to) {
   });
 }
 
-export function endWorkSession(projectId, title, requestId) {
+export function endWorkSession(projectId, title, requestId, { timeout } = {}) {
   return request({
     url: `/api/projects/${projectId}/version/session/end`,
     method: 'POST',
-    data: { title: title || '', ...(requestId ? { requestId } : {}) }
+    data: { title: title || '', ...(requestId ? { requestId } : {}) },
+    ...(timeout ? { timeout } : {})
   });
 }
 
@@ -4616,6 +4634,12 @@ export function acceptCloudProject(connectionId, remoteProjectId, localRoot) {
     read: () => request({ url: '/api/cloud/connections', method: 'GET', timeout: 4000 }),
     show: () => {}, hide: () => {}, t,
   })
+}
+
+// dev-board#2143：从团队案件库删除这份案卷（访问码随之作废，客户和同事都无法再打开）并拆掉本机绑定；
+// 本机文件不动。只有负责人能做；连不上或被拒时什么都不改，报错原样抛出
+export function removeFromCaseLibrary(projectId) {
+  return request({ url: `/api/cloud/projects/${projectId}/remove-from-library`, method: 'POST' })
 }
 
 export function getCloudStatus(projectId) {

@@ -32,7 +32,7 @@ Your response MUST follow this exact sequence. Output **RAW XML** tags directly 
 
 <!-- awd:protocol:native -->
 ## Output Structure
-Call tools only through the function-calling interface: **never write a tool call as text** - a "call" written into the answer as tags or JSON is not executed, so the action simply does not happen. You may say in one sentence what you are doing before a call.
+Call tools only through the function-calling interface: **never write a tool call as text** - a "call" written into the answer as tags or JSON is not executed, so the action simply does not happen. You may say in one sentence what you are doing before a call, in the user's words ("adding a slide"), never a tool name.
 Every turn must end with a tool call, a question or the answer; never stop after analysis alone.
 Use the tags below for the answer. Output the raw tags directly - do NOT wrap them in markdown code blocks (no ```xml).
 

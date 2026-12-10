@@ -77,7 +77,7 @@ try {
     assert.equal(creations.at(-1).fileType, type)
   }
   results.push('toolbar: three Office formats reach creation API')
-  for (const name of ['Untitled Folder', 'Untitled Folder 2']) {
+  for (const name of ['未命名文件夹', '未命名文件夹 2']) {
     await page.click('[title="新建文件夹"]')
     await page.waitForFunction(name => document.querySelector('.tree-content').textContent.includes(name), {}, name)
     assert.equal(creations.at(-1).name, name)

@@ -73,6 +73,13 @@ export default {
   "renameFailed": "فشلت إعادة التسمية",
   "deleteConfirmTitle": "تأكيد الحذف",
   "deleteConfirmContent": "هل أنت متأكد من أنك تريد حذف هذا المشروع؟ لا يمكن التراجع عن هذا الإجراء.",
+  "deleteAlsoFromLibrary": "الإزالة أيضًا من مكتبة قضايا الفريق: سيفقد العملاء والزملاء الوصول",
+  "deleteAlsoFromLibraryClients": "الإزالة أيضًا من مكتبة قضايا الفريق: سيفقد العملاء المدعوون الوصول",
+  "deleteAlsoFromLibraryColleagues": "الإزالة أيضًا من مكتبة قضايا الفريق: سيفقد الزملاء ({count}) والعملاء الوصول",
+  "libraryRemoveFailed": "{reason}. لم يُحذف المشروع.",
+  "libraryRemoveRetry": "إعادة المحاولة",
+  "libraryDeleteLocalOnly": "الحذف من هذا الكمبيوتر فقط (الإبقاء على نسخة مكتبة الفريق)",
+  "libraryRemoveUnknownReason": "تعذّرت الإزالة من مكتبة قضايا الفريق",
   "deleteSuccess": "محذوف",
   "deleteFailedRetry": "فشل الحذف. يرجى المحاولة لاحقًا",
   "backToList": "العودة إلى المشاريع",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "هذا الكمبيوتر · جاهز للفتح",
   "catalogOtherDevice": "جهاز كمبيوتر آخر",
   "catalogDeviceAvailable": "متوفر · {device}",
-  "catalogDeviceUnavailable": "فتح الكمبيوتر · {device}",
+  "catalogDeviceUnavailable": "بانتظار الكمبيوتر · {device}",
   "catalogLoadingFiles": "جارٍ تحميل الملفات. يمكنك إغلاق هذه القائمة أو اختيار مشروع آخر.",
   "catalogCancelled": "توقف الانتظار",
   "catalogDeviceUnavailableHelp": "افتح AI WorkDeck على {device}، ثم حدّث الصفحة لاسترداد الملفات.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "هنا",
   "catalogAvailabilityCloud": "السحابة",
   "catalogAvailabilityRemote": "متوفر",
-  "catalogAvailabilityWaiting": "فتح الكمبيوتر"
+  "catalogAvailabilityWaiting": "بانتظار الكمبيوتر"
 }

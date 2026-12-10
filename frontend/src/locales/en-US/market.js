@@ -124,6 +124,7 @@ export default {
   needsNewerAppShort: 'Needs app update',
   installedVersion: 'Installed version',
   latestVersion: 'Latest version',
+  upToDate: 'Up to date',
   checkForUpdates: 'Check for updates',
   checkingUpdates: 'Checking for updates…',
   updatesChecked: 'Update check complete',
@@ -140,6 +141,8 @@ export default {
   installedEnableHint: 'Installed — enable it under "Installed"',
   installFailedNeedAdmin: 'Install failed (administrator permission required)',
   uninstalledToast: 'Uninstalled',
+  confirmUninstallPluginTitle: "Uninstall plugin?",
+  confirmUninstallPluginContent: "{name} will be removed, along with any skills it adds. Data it saved on this computer is kept and comes back if you reinstall it.",
   uninstallFailedNeedAdmin: 'Uninstall failed (administrator permission required)',
   loadPluginListFailed: 'Failed to load plugin list',
   enabledToast: 'Enabled',
@@ -175,7 +178,7 @@ export default {
 
   whenToUse: 'When to Use',
   scenarioLead: 'Say something like this in conversation, and it takes over automatically:',
-  scenarioNote: 'You can also select it manually in the input box with /; activation can be adjusted on this page anytime.',
+  scenarioNote: 'You can also select it manually in the input box with {\'@\'}; activation can be adjusted on this page anytime.',
   declaredCapability: 'Declared Capabilities',
   providesTools: 'Provides {count} tools',
   pluginPermissionNote: "Web plugins use authorized host interfaces; plugins with backend code can also access local resources. Bundled, locally developed and online plugins have different sources. Check the source shown here.",
@@ -286,5 +289,16 @@ export default {
   toolChangeMcp: "exposed to external AI apps (MCP)",
   toolChangeRemoteServer: "now connects to a different MCP server or credential",
   toolChangeHandler: "now runs a different operation",
-  toolChangeSchema: "its inputs changed"
+  toolChangeSchema: "its inputs changed",
+  updateAllBtn: "Update all ({n})",
+  updateAllTitle: "Update every plugin and skill that needs no confirmation",
+  updateAllUpdated: "{n} updated",
+  updateAllFailed: "{n} failed and kept the old version",
+  updateAllNeedsLook: "{n} updated but left off — take a look",
+  updateAllHeld: "{n} need your OK",
+  heldNeedsNewerApp: "This version needs a newer app",
+  heldNewPermissions: "The new version asks for new permissions: {list}. Open it to confirm the update.",
+  autoUpdateGroupTitle: "Plugin updates",
+  autoUpdateLabel: "Update plugins automatically",
+  autoUpdateHint: "Plugins and skills update in the background when a new version is out. Updates that ask for new permissions or need a newer app wait for your OK; a plugin in use switches to the new version the next time you open it."
 }

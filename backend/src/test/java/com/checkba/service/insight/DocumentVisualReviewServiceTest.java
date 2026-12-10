@@ -60,13 +60,33 @@ class DocumentVisualReviewServiceTest {
         }
     }
     DocumentVisualReviewService.Request req(String bytes, int start, int end, boolean confirmed) {
-        return new DocumentVisualReviewService.Request(3L, bytes, start, end, confirmed, 71L);
+        return new DocumentVisualReviewService.Request(3L, bytes, start, end, confirmed, 71L, 0);
     }
     DocumentVisualReviewService.Result review(int start, int end) throws Exception {
         return service.review(9L, 1L, req(pdf, start, end, true));
     }
     void noModel() { verify(model, never()).generate(anyList()); verifyNoInteractions(usage); }
 
+    // Patrol 1202-1930 / 1203-1610: every UI language gets its own report language, in plain
+    // text, and pages rendered in the final view tell the model not to report tracked changes.
+    @Test void reportFollowsTheAppLanguageInPlainTextAndKnowsAboutTheFinalView() throws Exception {
+        assertEquals("用简洁中文纯文本回复，不用 Markdown 符号。", com.checkba.service.AppLanguageScope.call("zh-CN", DocumentVisualReviewService::replyRule));
+        assertTrue(com.checkba.service.AppLanguageScope.call("ja-JP", DocumentVisualReviewService::replyRule).contains("Japanese (日本語)"));
+        assertTrue(com.checkba.service.AppLanguageScope.call("de-DE", DocumentVisualReviewService::replyRule).contains("German"));
+        assertTrue(com.checkba.service.AppLanguageScope.call("en-US", DocumentVisualReviewService::replyRule).contains("English"));
+        when(model.generate(anyList())).thenAnswer(inv -> {
+            List<ChatMessage> messages = inv.getArgument(0);
+            String prompt = ((TextContent) ((UserMessage) messages.get(0)).contents().get(0)).text();
+            assertTrue(prompt.contains("4 处未处理修订按已接受排版"), prompt);
+            assertTrue(prompt.contains("plain text without Markdown"), prompt);
+            return Response.from(AiMessage.from("Page 1 is fine."), tokens);
+        });
+        com.checkba.service.AppLanguageScope.call("fr-FR", () -> {
+            try { return service.review(9L, 1L, new DocumentVisualReviewService.Request(3L, pdf, 1, 1, true, 71L, 4)); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        verify(model, times(1)).generate(anyList());
+    }
     @Test void permissionAndConfirmationAreRequiredBeforeFileOrModelAccess() {
         assertThrows(IllegalArgumentException.class, () -> service.review(null, 1L, req(pdf, 1, 1, true)));
         assertThrows(IllegalArgumentException.class, () -> service.review(8L, 1L, req(pdf, 1, 1, true)));

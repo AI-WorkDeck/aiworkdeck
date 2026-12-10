@@ -32,7 +32,7 @@ export default {
   "save": "Speichern",
   "cancel": "Abbrechen",
   "delete": "Löschen",
-  "deleteConfirmTitle": "Termin löschen",
+  "deleteConfirmTitle": "Aufgabe löschen",
   "deleteConfirmContent": "„{title}“ löschen?",
   "requiredTitle": "Bitte geben Sie einen Titel ein",
   "requiredDate": "Bitte wählen Sie ein Datum",

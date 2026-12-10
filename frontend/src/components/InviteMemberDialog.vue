@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-if="visible" class="workdeck-dialog-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
+  <view v-awd-modal="close" v-if="visible" class="workdeck-dialog-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
     <view class="workdeck-dialog" @tap.stop>
       <view class="workdeck-dialog-header">
         <text class="workdeck-dialog-title">{{ $t('version.addPeopleTitle') }}</text>
@@ -106,7 +106,7 @@
                       @error="avatarBroken = true"
                     />
                     <view v-else class="member-candidate-avatar member-candidate-initial">
-                      {{ getInitial(candidate.displayName) || 'U' }}
+                      <AvatarInitial :name="candidate.displayName" />
                     </view>
                     <view class="member-candidate-id">
                       <text class="member-candidate-name">{{ candidate.displayName || candidate.maskedContact }}</text>
@@ -279,6 +279,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
   addProjectMember, lookupProjectMember, inviteClient,
@@ -287,7 +288,7 @@ import {
   inviteCloudClient, removeCloudMember, reconnectOfficialCloud,
 } from '@/services/api.js'
 import { ASSIGNABLE_ROLES, roleLabel } from '@/config/memberRoles.js'
-import { getInitial } from '@/utils/textInitial.js'
+import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
 import { shareProjectToLibrary, needsCloudReconnect, reconnectRequiredMessage } from '@/utils/cloudShare.js'
@@ -304,7 +305,7 @@ const LOOKUP_DEBOUNCE_MS = 500
 
 export default {
   name: 'InviteMemberDialog',
-  components: { LibraryConnectionList },
+  components: { AvatarInitial, LibraryConnectionList },
   props: {
     visible: {
       type: Boolean,
@@ -438,7 +439,8 @@ export default {
     // 与 CollabDialog.inviteText 同源同键：有/无邀请人分两个键，
     // 英文人名后要空格，单键拼 {inviter} 在两种语言里无法同时成立。
     inviteText() {
-      const inviter = this.inviterName || ''
+      // 打码手机号/邮箱不当邀请人名字：这段话会被复制发给同事（dev-board#2167）
+      const inviter = personalName(this.inviterName)
       return inviter
         ? this.$t('version.inviteTextOfficial', { inviter, project: this.projectName })
         : this.$t('version.inviteTextOfficialNoInviter', { project: this.projectName })
@@ -491,8 +493,6 @@ export default {
   },
   methods: {
     roleLabel,
-    // Options API 模板拿不到裸导入函数，包一层 method 才能在模板里当 getInitial(...) 调用
-    getInitial,
     close() {
       this.$emit('update:visible', false)
       this.$emit('close')

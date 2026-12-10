@@ -238,7 +238,7 @@ class DesktopAssistantCopyImportServiceTest {
                     mock(com.checkba.service.ProjectAiMessageService.class),mock(DesktopRefHandler.class));
             org.springframework.test.util.ReflectionTestUtils.setField(client,"assistantCopyImporter",service);
         }
-        public void close(){server.stop(0);}
+        public void close(){client.shutdown();server.stop(0);}
     }
 
 }

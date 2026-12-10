@@ -73,6 +73,13 @@ export default {
   "renameFailed": "이름 변경 실패",
   "deleteConfirmTitle": "삭제 확인",
   "deleteConfirmContent": "이 프로젝트를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+  "deleteAlsoFromLibrary": "팀 케이스 라이브러리에서도 제거: 고객과 동료가 더 이상 접근할 수 없습니다",
+  "deleteAlsoFromLibraryClients": "팀 케이스 라이브러리에서도 제거: 초대된 고객이 더 이상 접근할 수 없습니다",
+  "deleteAlsoFromLibraryColleagues": "팀 케이스 라이브러리에서도 제거: 동료({count}명)와 고객이 더 이상 접근할 수 없습니다",
+  "libraryRemoveFailed": "{reason}. 프로젝트는 아직 삭제되지 않았습니다.",
+  "libraryRemoveRetry": "다시 시도",
+  "libraryDeleteLocalOnly": "이 컴퓨터에서만 삭제(팀 케이스 라이브러리 사본은 유지)",
+  "libraryRemoveUnknownReason": "팀 케이스 라이브러리에서 제거하지 못했습니다",
   "deleteSuccess": "삭제됨",
   "deleteFailedRetry": "삭제에 실패했습니다. 나중에 다시 시도해 주세요",
   "backToList": "프로젝트로 돌아가기",
@@ -140,7 +147,7 @@ export default {
   "catalogThisComputer": "이 컴퓨터 · 열 준비 완료",
   "catalogOtherDevice": "다른 컴퓨터",
   "catalogDeviceAvailable": "사용 가능 · {device}",
-  "catalogDeviceUnavailable": "컴퓨터 열기 · {device}",
+  "catalogDeviceUnavailable": "컴퓨터 대기 중 · {device}",
   "catalogLoadingFiles": "파일을 로드하는 중입니다. 이 목록을 닫거나 다른 프로젝트를 선택할 수 있습니다.",
   "catalogCancelled": "대기 중지됨",
   "catalogDeviceUnavailableHelp": "{device}에서 AI WorkDeck을 연 후 새로고침하여 파일을 가져오세요.",
@@ -148,5 +155,5 @@ export default {
   "catalogAvailabilityLocal": "여기",
   "catalogAvailabilityCloud": "클라우드",
   "catalogAvailabilityRemote": "사용 가능",
-  "catalogAvailabilityWaiting": "컴퓨터 열기"
+  "catalogAvailabilityWaiting": "컴퓨터 대기 중"
 }

@@ -4,14 +4,15 @@
 // 标签激活与 FileTree 选中同步、关闭（Office 文档出池前先落盘）、可打开性判定与文档对比标签。
 // 经展开进组件 methods（纯搬移，Phase 2 外置），`this` 即 project-overview 页面实例。
 
-import { getProjectFiles, fetchProjectFileBytes, createComparisonFile } from '@/services/api.js'
+import { getProjectFiles, fetchProjectFileBytes, createComparisonFile, getFileDetail } from '@/services/api.js'
 import { activityTracker } from '@/utils/activityTracker.js'
 import { ICONS as GLYPHS, fileGlyph } from '@/config/icons.js'
-import { getPluginAvatarUrl, getPluginGlyphPaths } from '@/config/pluginIcons.js'
+import { getPluginAvatarUrl, getPluginGlyphPaths, usablePluginAvatar, markPluginIconBroken } from '@/config/pluginIcons.js'
 import { fileKindClass } from './fileKind.js'
 import { findChatFile, isCurrentDocSentinel, matchesActiveTab } from '@/utils/chatFileChange.js'
 import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
 import { errorText } from '@/utils/errorToast.js'
+import { flushEditorsForFiles } from '@/utils/deletedFileTabs.js'
 
 // 轻量文本编辑器（PlainTextEditor.vue）承接的扩展名（dev-board#37）。
 // dev-board#61 插件开发形态起收纳代码文件（js/json/html/css 等），供律师直改插件源码。
@@ -39,6 +40,13 @@ function mouseButtonOf(e) {
 // 而它对 id 的形状有硬要求（/^[_a-zA-Z][-_a-zA-Z0-9:]*$/，不合就 console.error 后
 // 什么都不做）。标签 id 五花八门（数字主键、`vcmp-<sha>-<ts>`、`diff-a-b-ts`、
 // 浏览器/设置这类虚拟标签），非法字符统一换成下划线。
+/** 真正横向滚动的容器：内容溢出且 overflow-x 是 auto / scroll（只溢出不滚的元素不算） */
+function isHorizontalScroller(el) {
+  if (!el || !(el.scrollWidth > el.clientWidth + 1)) return false
+  const style = typeof getComputedStyle === 'function' ? getComputedStyle(el) : el.style
+  return !!style && (style.overflowX === 'auto' || style.overflowX === 'scroll')
+}
+
 function tabDomId(pane, fileId) {
   return 'tab-' + pane + '-' + String(fileId == null ? '' : fileId).replace(/[^A-Za-z0-9_-]/g, '_')
 }
@@ -47,7 +55,8 @@ export const fileOpenTabsMethods = {
     handleFileTreeSelect(file) {
       if (!file || file.isFolder) return
       if (this.quickLookFile) { this.quickLookFile = file; return }
-      if (isImagePreview(file)) { this.handleFileTreeNavigate(file); return }
+      // A mouse click opens an image in a tab like any document; only arrow keys
+      // (file-navigate) let an image preview follow the selection.
       this.openFile(file)
     },
 
@@ -134,6 +143,12 @@ export const fileOpenTabsMethods = {
     // Handle file open request from ChatInterface (file changes popup)
     // { name, fileId }：fileId 是后端 file_change 带来的（dev-board#852），按 id 优先、名字其次；
     // 匹配规则在 utils/chatFileChange.js（纯函数，有单测）。
+    // 对话框「+ → 添加文件」导入完：重载资源管理器（QA N13，此前要重开项目才看得到）
+    onChatFilesImported({ projectId } = {}) {
+      if (projectId != null && String(projectId) !== String(this.projectId)) return
+      const tree = this.$refs && this.$refs.fileTree
+      if (tree && typeof tree.loadFiles === 'function') tree.loadFiles()
+    },
     async handleOpenFileFromChat({ name, fileId } = {}) {
       const hasFileId = fileId !== null && fileId !== undefined && fileId !== ''
       if (!name && !hasFileId) return
@@ -143,6 +158,11 @@ export const fileOpenTabsMethods = {
       const active = this.currentActiveTab
       if (matchesActiveTab({ name, fileId }, active)) {
         const pane = (this.rightFiles || []).includes(active) ? 'right' : 'left'
+        // 对话模式收起了画布：卡片的 ↗ 把它展开（patrol 1203-0150）
+        if (this.viewMode === 'chat' && !this.chatCanvasOpen) {
+          this.chatCanvasOpen = true
+          this.$nextTick(() => this.triggerWorkbenchResize())
+        }
         this.activateTab(active, pane)
         return
       }
@@ -255,6 +275,8 @@ export const fileOpenTabsMethods = {
         if (opts.review) tab.review = opts.review
         targetList.push(tab)
       }
+      // 已经是活动标签时 id 不变，watcher 不触发：律师把它滚出了视野再从资源管理器点它，也要滚回来（patrol 1205-0150）
+      if (this[targetIdProp] === tabId) this.ensureActiveTabVisible(targetPane)
       this[targetIdProp] = tabId
 
       const mode = this.leftPaneKey || 'files'
@@ -348,8 +370,10 @@ export const fileOpenTabsMethods = {
       const el = document.getElementById(domId)
       if (!el || typeof el.getBoundingClientRect !== 'function') return false
       // 只在这条标签栏内部往上找，别一路找到页面级的横向滚动容器上去。
+      // 要真能横向滚的那层：.tabs-list 自己也「内容溢出」(scrollWidth > clientWidth) 但不滚，
+      // 拿它当容器量，任何标签都算「看得见」，滚出视野的活动标签就再也滚不回来（patrol 1205-0150）。
       let scroller = el.parentElement
-      while (scroller && !(scroller.scrollWidth > scroller.clientWidth + 1)) {
+      while (scroller && !isHorizontalScroller(scroller)) {
         if (scroller.tagName === 'UNI-SCROLL-VIEW') { scroller = null; break }
         scroller = scroller.parentElement
       }
@@ -362,6 +386,8 @@ export const fileOpenTabsMethods = {
     activateTab(file, pane) {
       // 点击 Tab 时，切换对应窗格的激活文件，并聚焦该窗格
       this.focusPane(pane)
+      // 同上：再点一次已激活的标签（如滚出视野后经键盘/菜单激活）也滚回视野
+      if ((pane === 'left' ? this.activeFileIdLeft : this.activeFileIdRight) === file.id) this.ensureActiveTabVisible(pane)
       if (pane === 'left') {
         this.activeFileIdLeft = file.id
       } else {
@@ -390,6 +416,25 @@ export const fileOpenTabsMethods = {
       }
     },
 
+    // FileTree 移入回收站前的钩子（dev-board#2024）：ids 含文件夹子孙；返回没能落盘的文件名。
+    flushEditorsBeforeDelete(ids) {
+      return flushEditorsForFiles(ids, [
+        ...Object.values(this._libreRefs || {}),
+        ...Object.values(this._plainTextRefs || {}),
+        ...Object.values(this._drawioRefs || {}),
+      ])
+    },
+
+    // 两侧窗格里这份文件的标签都关掉（编辑器「此文件在回收站」提示条的「关闭」）。
+    closeFileEverywhere(fileId) {
+      if (fileId == null) return
+      for (const pane of ['left', 'right']) {
+        const list = pane === 'left' ? this.leftFiles : this.rightFiles
+        const hit = (list || []).find(f => f && String(f.id) === String(fileId))
+        if (hit) this.closeFile(hit.id, pane)
+      }
+    },
+
     handleFileDeleted(payload) {
       if (!payload || !payload.ids || !Array.isArray(payload.ids)) return
       const ids = new Set(payload.ids)
@@ -412,6 +457,34 @@ export const fileOpenTabsMethods = {
       }
     },
 
+    // 从回收站点开的文件，标签里拿的是回收站那份记录；还原后路径变了，标签留着就是空白页
+    // （RC1 Explorer 巡检）。还原成功后关掉这些标签；当时正在看的那个按还原后的新记录重开。
+    async handleFileRestored(payload) {
+      const ids = new Set(((payload && payload.ids) || []).map(String))
+      if (!ids.size) return
+      const projectId = this.projectId
+      const reopen = []
+      for (const pane of ['left', 'right']) {
+        const list = pane === 'left' ? this.leftFiles : this.rightFiles
+        const activeId = pane === 'left' ? this.activeFileIdLeft : this.activeFileIdRight
+        for (const tab of (list || []).slice()) {
+          if (!tab || tab.tabType || !ids.has(String(tab.id))) continue
+          await this.closeFile(tab.id, pane)
+          // 关闭被拦下（未保存改动、用户选择继续编辑）就留着原标签，不重开
+          if (list.includes(tab)) continue
+          if (String(tab.id) === String(activeId)) reopen.push({ id: tab.id, pane })
+        }
+      }
+      for (const { id, pane } of reopen) {
+        let file = null
+        try { file = await getFileDetail(Number(projectId), id) } catch (e) { file = null }
+        if (String(this.projectId) !== String(projectId)) return
+        if (!file || !file.id || file.isDeleted || file.deleted) continue
+        if (this.splitMode) this.focusPane(pane)
+        this.openFile(file)
+      }
+    },
+
     /**
      * 标签条的鼠标中键（dev-board#97）：中键单击 = 点 ×，走同一条 closeFile
      * （含 Office/文本脏改动先落盘、浏览器标签销毁 BrowserView 等既有闸门）。
@@ -427,6 +500,31 @@ export const fileOpenTabsMethods = {
       if (e.preventDefault) e.preventDefault()
       if (e.stopPropagation) e.stopPropagation()
       this.closeFile(file.id, pane)
+    },
+
+    // 标签右键菜单与批量关闭（patrol 1205-0150：开了 30 个标签只能一个个点 ×）
+    onTabContextMenu(e, file, pane) {
+      if (!file) return
+      const list = pane === 'right' ? this.rightFiles : this.leftFiles
+      this._tabContextTarget = { id: file.id, pane }
+      this.$refs.tabContextMenu?.open({ x: e?.clientX ?? 0, y: e?.clientY ?? 0, count: list.length, index: list.findIndex(f => f.id === file.id) })
+    },
+    onTabContextSelect(which) {
+      const target = this._tabContextTarget
+      this._tabContextTarget = null
+      if (target) return this.closeTabsBulk(target.pane, target.id, which)
+    },
+    /**
+     * which: close | others | right | all。逐个走 closeFile：未保存的文档照旧先落盘或询问，
+     * 律师在询问里选「继续编辑」的那一个留下，其余照关。
+     */
+    async closeTabsBulk(pane, anchorId, which) {
+      const list = pane === 'right' ? this.rightFiles : this.leftFiles
+      const idx = list.findIndex(f => f.id === anchorId)
+      if (idx === -1) return
+      const ids = which === 'close' ? [anchorId]
+        : list.filter((f, i) => which === 'all' || (which === 'others' && i !== idx) || (which === 'right' && i > idx)).map(f => f.id)
+      for (const id of ids) await this.closeFile(id, pane)
     },
     async closeFile(fileId, pane) {
       const list = pane === 'left' ? this.leftFiles : this.rightFiles
@@ -508,6 +606,11 @@ export const fileOpenTabsMethods = {
       if (this.isBrowserTab(file) && !this.isOpenInOtherPane(fileId, pane)) {
         this.destroyBrowserView(file.id)
       }
+      // 「只看某文件」是从文件右键「查看事项」进来的一次性视图：关掉日程标签就清掉，
+      // 免得几小时后再开日程时今天的待办被悄悄筛掉（巡检 1205-0850）
+      if (file && file.tabType === 'plugin' && file.pluginId === 'calendar' && !this.isOpenInOtherPane(fileId, pane)) {
+        this.clearCalendarFileFilter()
+      }
 
       const activeId = this[idProp]
 
@@ -547,7 +650,14 @@ export const fileOpenTabsMethods = {
       if (!file) return null
       const pid = file.pluginId || (file.marketSpec && file.marketSpec.kind === 'plugin' ? file.marketSpec.id : null)
       if (!pid) return null
-      return typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(pid) : null
+      const mapped = typeof getPluginAvatarUrl === 'function' ? getPluginAvatarUrl(pid) : null
+      // dev-board#2134: no host glyph -> the rail item's manifest icon URL (installed, enabled plugins only)
+      const rail = mapped ? null : (this.dynamicPlugins || []).find(p => p && p.pluginId === pid)
+      return usablePluginAvatar(mapped || (rail && rail.avatarUrl) || null)
+    },
+
+    markPluginIconBroken(url) {
+      markPluginIconBroken(url)
     },
 
     /** 标签页图标的 SVG path 集合（界面禁用 emoji，图标一律 stroke 线性 SVG） */

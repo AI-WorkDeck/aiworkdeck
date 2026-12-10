@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { rememberTurnRun, recallTurnRun, TURN_RUNS_SLOT, TURN_RUNS_MAX } from '../../src/utils/turnCostRuns.js'
+import { rememberTurnRun, recallTurnRun, forgetTurnRun, restoredTurnUsage, TURN_RUNS_SLOT, TURN_RUNS_MAX } from '../../src/utils/turnCostRuns.js'
 
 const memory = () => { const m = new Map(); return { get: k => m.get(k), set: (k, v) => m.set(k, v), raw: m } }
 
@@ -41,5 +41,26 @@ test('reopen-cost: the footer remembers the platform runId and a reopened conver
   const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
   // remembered where both ids are settled (a new conversation's first turn has no id yet when token_usage arrives)
   assert.match(chat, /turnCost\.value = \{ settling: true \}[\s\S]{0,200}rememberTurnRun\(uniTurnRunStore, conversationId, runId\)/)
-  assert.match(src, /const runId = recallTurnRun\(turnRunStore, conversationId\)\s*\n\s*tokenUsage\.value = runId \? \{ \.\.\.resp\.tokenUsage, platform: true, runId \} : resp\.tokenUsage/)
+  assert.match(src, /tokenUsage\.value = restoredTurnUsage\(resp\.tokenUsage, recallTurnRun\(turnRunStore, conversationId\)\)/)
+})
+
+// patrol 1204-0900: after Roll Back / app restart a platform user saw "39,014 tokens this turn" (then 148,480):
+// the metadata's whole-conversation token sum, shown in the BYOK branch because no runId was attached.
+test('reopen-cost: without a remembered runId the conversation token sum is never shown as this turn', () => {
+  const sum = { promptTokens: 140000, completionTokens: 8480, totalTokens: 148480 }
+  assert.deepEqual(restoredTurnUsage(sum, ''), { promptTokens: 0, completionTokens: 0, totalTokens: 0 })
+  assert.deepEqual(restoredTurnUsage(sum, 'run-a'), { ...sum, platform: true, runId: 'run-a' })
+  assert.equal(restoredTurnUsage(undefined, 'run-a').totalTokens, 0)
+})
+
+test('reopen-cost: rollback clears the footer and forgets the rolled-back turn', () => {
+  const s = memory()
+  rememberTurnRun(s, 'conv-1', 'run-a')
+  rememberTurnRun(s, 'conv-2', 'run-b')
+  forgetTurnRun(s, 'conv-1')
+  assert.equal(recallTurnRun(s, 'conv-1'), '')
+  assert.equal(recallTurnRun(s, 'conv-2'), 'run-b')
+  assert.doesNotThrow(() => forgetTurnRun({ get: () => { throw new Error('x') }, set: () => { throw new Error('y') } }, 'conv-1'))
+  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  assert.match(chat, /rollbackToMessage\(targetIndex\)\s*\n(\s*\/\/.*\n)*\s*tokenUsage\.value = \{ promptTokens: 0, completionTokens: 0, totalTokens: 0 \}\s*\n\s*forgetTurnRun\(uniTurnRunStore, currentConversationId\.value\)/)
 })

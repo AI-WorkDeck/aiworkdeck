@@ -53,7 +53,7 @@ class VersionControllerDraftStatusTest {
             when(projectMemberService.isClient(PROJECT_ID, USER_ID)).thenReturn(false);
             when(repoService.isInitialized(PROJECT_ID)).thenReturn(true);
             when(sessionService.activeSession(PROJECT_ID)).thenReturn(Optional.empty());
-            when(sessionService.pendingChangesLocked(PROJECT_ID)).thenReturn(List.of());
+            when(sessionService.changedCountLocked(PROJECT_ID)).thenReturn(0L);
             when(sessionService.pendingRecovery(PROJECT_ID)).thenReturn(Optional.empty());
 
             var response = controller.status(PROJECT_ID, "sess");

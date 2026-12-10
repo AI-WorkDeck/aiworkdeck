@@ -24,6 +24,12 @@ export default {
   restartCancel: '暂不继续',
   restartTask: '任务 {id}',
 
+  shellStart: {
+    slow: "仍在启动（更新后的首次启动可能需要更久）",
+    details: "详情",
+    hideDetails: "收起详情",
+    detailsBody: "AI WorkDeck 会在本机运行一个本地服务，通常几秒内即可就绪；更新后首次启动可能需要一分钟左右。如果 90 秒后仍未就绪，会提供重试选项。",
+  },
   backendHealth: {
     externalUnavailable: '已有本地服务不可用，请检查启动它的应用',
     startupFailed: '本地服务启动失败，请重新打开应用',
@@ -129,7 +135,6 @@ export default {
   projectHome: '项目概览',
   allProjects: '全部项目…',
   closeProject: "关闭项目",
-  statusInProgress: '进行中',
   collab: '协作',
   managerLabel: '负责人：{name}',
   me: '我',
@@ -379,6 +384,9 @@ export default {
   shareClipboardHint: '文件已复制，切到微信选好对话后按 Ctrl+V 即可发送',
   recordingStarted: '已开始记录',
   recordingStopped: '已停止记录',
+  pauseActivityLog: "暂停工作记录",
+  resumeActivityLog: "继续工作记录",
+  recordingActiveTip: "你在文件和网页上花的时间会记录在本机，可导入为工时。点击查看记录；要暂停，用顶栏的记录按钮。",
   recordingDefaultOnTitle: '工作记录已默认开启',
   recordingDefaultOnBody: '打开文件和网页的时长会按项目自动记进工作记录，月底可直接导入工时。不想记录时，点顶栏的“工作记录”按钮（窗口较窄时在“⋯”菜单里）即可关闭。',
   insertedToDoc: '已插入文档',
@@ -443,6 +451,7 @@ export default {
     untitledDocument: '未命名文稿',
     untitledMarkdown: '未命名 Markdown',
     closeCanvas: '收起画布',
+    showCanvas: '展开画布',
     expandSidebar: '展开侧栏',
     collapseSidebar: '收起侧栏',
     newChat: '新对话',

@@ -71,6 +71,9 @@ class PlatformAiKeyOwnershipTest {
                 return new com.checkba.service.account.AccountTransport.Reply(200,
                         "{\"accountId\":\"" + key + "\",\"username\":\"test\"}");
             }
+            if (url.endsWith("/api/account/keys/self/revoke")) {
+                return new com.checkba.service.account.AccountTransport.Reply(200, "{}");
+            }
             requests.incrementAndGet(); requested.countDown();
             try { if (!release.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("request blocked"); }
             catch (InterruptedException e) { throw new AssertionError(e); }

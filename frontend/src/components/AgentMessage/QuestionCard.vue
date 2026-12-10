@@ -13,7 +13,7 @@
          为空是合法的——正文可能还在 bubble.content 里（旧格式的历史消息），
          那种情况下本卡只负责选项，正文由气泡的 main-content 渲染，不重复显示。 -->
     <div v-if="text" class="q-body">
-      <MarkdownPreview :content="text" />
+      <MarkdownPreview :content="humanizeToolNames(text)" />
     </div>
 
     <!-- ask_user 工具的提问（dev-board#868，对标 Claude Code 的 AskUserQuestion）：
@@ -85,6 +85,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import MarkdownPreview from '../MarkdownPreview.vue'
+import { humanizeToolNames } from '@/utils/toolDisplayNames.js'
 
 const props = defineProps({
   /** <question> 正文（可为空，见模板注释） */
