@@ -149,7 +149,12 @@ public class WorkSessionService {
      * 反过来注入进来就是一圈构造器循环依赖。事件把方向捋直了——本服务只管发信号，
      * 谁去开、开不开由那边裁决。
      */
-    public record AutoEnableRequest(long projectId, Long userId, String userName) {}
+    /** language: UI language of the signal that asked (the initial-version commit is written off-thread). */
+    public record AutoEnableRequest(long projectId, Long userId, String userName, String language) {
+        public AutoEnableRequest(long projectId, Long userId, String userName) {
+            this(projectId, userId, userName, AppLanguageScope.current());
+        }
+    }
 
     /** 结束工作等仓库锁的上限（dev-board#2033）；包可见供单测缩短。 */
     long endSessionLockWaitMs = 15_000;
@@ -288,9 +293,9 @@ public class WorkSessionService {
     }
 
     /** 发一个自动开启请求，绝不让它影响调用方（改动信号是主流程的旁路，见类注释）。 */
-    private void requestAutoEnable(long projectId, Long userId, String userName) {
+    private void requestAutoEnable(long projectId, Long userId, String userName, String language) {
         try {
-            eventPublisher.publishEvent(new AutoEnableRequest(projectId, userId, userName));
+            eventPublisher.publishEvent(new AutoEnableRequest(projectId, userId, userName, language));
         } catch (Exception e) {
             log.debug("发起自动开启版本记录失败（已忽略）: project={}", projectId, e);
         }
@@ -618,7 +623,7 @@ public class WorkSessionService {
     private void applyChangeSignal(long projectId, PendingActor actor) {
         if (deletedProjects.contains(projectId)) return;
         if (!repoService.isInitialized(projectId)) {
-            requestAutoEnable(projectId, actor.userId(), actor.userName());
+            requestAutoEnable(projectId, actor.userId(), actor.userName(), actor.language());
             return;
         }
         if (awaitingAdoptResolution(projectId)) return;
@@ -747,7 +752,11 @@ public class WorkSessionService {
      * the signalling user's UI language, else the stored app language, else English — never a zh default.
      */
     static String backgroundLanguage(PendingActor actor) {
-        if (actor != null && actor.language() != null) return actor.language();
+        return backgroundLanguage(actor != null ? actor.language() : null);
+    }
+
+    static String backgroundLanguage(String captured) {
+        if (captured != null) return captured;
         String configured = LangText.configuredLanguage();
         return configured != null ? configured : AppLanguageService.EN_US;
     }

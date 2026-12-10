@@ -123,13 +123,13 @@ public class VersionLifecycleService {
      */
     @TransactionalEventListener(fallbackExecution = true)
     public void onProjectCreated(ProjectService.ProjectCreatedEvent event) {
-        request(event.projectId(), event.userId(), null);
+        request(event.projectId(), event.userId(), null, com.checkba.service.AppLanguageScope.current());
     }
 
     /** 存量项目的第一个变更信号。 */
     @TransactionalEventListener(fallbackExecution = true)
     public void onAutoEnableRequest(WorkSessionService.AutoEnableRequest event) {
-        request(event.projectId(), event.userId(), event.userName());
+        request(event.projectId(), event.userId(), event.userName(), event.language());
     }
 
     /**
@@ -137,14 +137,16 @@ public class VersionLifecycleService {
      * 而 taskExecutor 是有界队列 + AbortPolicy，每个信号都提交一个任务会把它打爆），
      * 真正的判定与开启在 {@link #autoEnableNow} 里、跑在异步线程上。
      */
-    private void request(long projectId, Long userId, String userName) {
+    private void request(long projectId, Long userId, String userName, String language) {
+        // The 「初始版本」/"Initial version" commit is written on the executor thread: carry the asker's language (dev-board#2198).
+        String lang = WorkSessionService.backgroundLanguage(language);
         if (!autoEnable) return;
         if (refusedTooLarge.contains(projectId)) return;
         if (!inFlight.add(projectId)) return;
         try {
             executor.execute(() -> {
                 try {
-                    autoEnableNow(projectId, userId, userName);
+                    com.checkba.service.AppLanguageScope.run(lang, () -> autoEnableNow(projectId, userId, userName));
                 } finally {
                     inFlight.remove(projectId);
                 }
