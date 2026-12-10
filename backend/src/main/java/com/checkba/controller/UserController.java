@@ -31,6 +31,8 @@ import java.util.Map;
 public class UserController {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(UserController.class);
+    private static final java.util.regex.Pattern AVATAR_FILENAME =
+            java.util.regex.Pattern.compile("^[0-9]+(_[0-9]+)?\\.(png|jpe?g|gif|webp)$");
 
     @Autowired
     private UserService userService;
@@ -117,6 +119,11 @@ public class UserController {
      */
     @GetMapping("/avatar/{filename:.+}")
     public ResponseEntity<Resource> getAvatar(@PathVariable String filename) {
+        // Only names uploadAvatar generates ({userId}_{millis}.{ext}, older {userId}.{ext});
+        // anything else (separators, "..", encoded backslashes) never reaches storage.
+        if (!AVATAR_FILENAME.matcher(filename).matches()) {
+            return ResponseEntity.notFound().build();
+        }
         try {
             String storagePath = "avatars/" + filename;
             Resource resource = getStorageService().load(storagePath);
