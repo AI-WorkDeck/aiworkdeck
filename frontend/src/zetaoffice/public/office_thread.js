@@ -709,6 +709,13 @@ function buildParaIndex() {
   return paraIndex;
 }
 function getParaIndex() { return (paraIndex.ranges && paraIndex.model === xModel) ? paraIndex : buildParaIndex(); }
+// True when getParaIndex() would not enumerate: a live index, or a parked one for this view at the current revision.
+function paraIndexReady() {
+  if (paraIndex.ranges && paraIndex.model === xModel) return true;
+  if (inlineReflowOwed === xModel) return false;
+  const parked = parkedParaIndexes.get(paraViewKey());
+  return !!parked && parked.model === xModel && parked.revision === reviewRevision;
+}
 // fn(index) 只许做读操作——段落对象失效抛异常时会重建索引再调一次 fn。
 function withParaIndex(fn) {
   try { return fn(getParaIndex()); }
@@ -11500,9 +11507,12 @@ const EXEC = {
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；
   // 恢复时把光标放回去，视图随光标滚到那里。
-  get_view_position() {
+  // ifIndexed（dev-board#2193）：宿主每次保存后顺手记一笔，供引擎崩溃后恢复用——这时只在段落索引现成
+  // （当前或停放的、正文没变）时才定位，否则答 indexed:false，绝不为了记位置重建索引（1500 段约 450 ms）。
+  get_view_position(p) {
     const out = { success: true };
     try {
+      if (isWriterDoc() && p && p.ifIndexed && !paraIndexReady()) { out.indexed = false; return out; }
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
         const loc = locateRange(vc, true);
