@@ -6,6 +6,10 @@
 //    换新本身不写盘、旧引擎被换掉。
 // 2. 意外停止：存过一笔、再改一笔（未保存）时让引擎中止 → 自动换引擎恢复；存过的在、没存的不在，
 //    提示写明恢复到哪一刻、之后的改动没保存上；全程不出现「保存失败」。
+// 3. 硬上限（dev-board#2174）：一直在打字时堆越过硬上限 → 不等 8 秒安静：键盘挪到宿主输入框 → 确认保存 →
+//    换引擎 → 记下的字放回原处。真键盘（经宿主按焦点路由）连续输入编号，换引擎前后一个都不能丢、顺序不乱，
+//    关掉重开后仍在磁盘上。两种驱动：forced = 阈值压到最低；growth = 默认阈值，引擎里真分配内存
+//    （每 1.5 s 16 MB，约等于 Final 视图每次撤销的增长 db#2173），看默认节奏能不能赶在 1 GB 中止之前换掉。
 // 不碰用户的生产实例：Electron/后端的 home、userData、端口全部在临时目录（同 resize-recenter.mjs）。
 // 先构建本树的 H5、zetaoffice（含 LOWA 资源与 cjk* 字体）与后端 JAR；JAVA_HOME 指向 JDK 21。
 import fs from 'node:fs'
@@ -57,10 +61,12 @@ const root=${JSON.stringify(root)},home=${JSON.stringify(home)},run=${JSON.strin
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
 fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.versions,pid:process.pid,paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
 app.on('browser-window-created',(_,window)=>window.setContentSize(1400,900));
+// AWD_HIDDEN_WINDOW=1: every window is created hidden and never shown or focused (machines where nothing may open a window).
+if(process.env.AWD_HIDDEN_WINDOW==='1'){const Module=require('module'),electron=require('electron');try{app.dock&&app.dock.hide()}catch(e){}app.focus=()=>{};const BW=new Proxy(electron.BrowserWindow,{construct(T,a){const w=new T({...(a[0]||{}),show:false,paintWhenInitiallyHidden:true});w.show=()=>{};w.showInactive=()=>{};w.focus=()=>{};w.moveTop=()=>{};return w}});const patched=new Proxy(electron,{get(t,k){return k==='BrowserWindow'?BW:t[k]}});const load=Module._load;Module._load=function(r){return r==='electron'?patched:load.apply(this,arguments)}}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.anim){const {BrowserWindow}=require('electron');const [a,b]=c.anim;let i=0;const n=20;const t=setInterval(()=>{i++;const w=Math.round(a[0]+(b[0]-a[0])*i/n),h=Math.round(a[1]+(b[1]-a[1])*i/n);for(const x of BrowserWindow.getAllWindows())x.setContentSize(w,h);if(i>=n)clearInterval(t)},15)}else if(c.size){const {BrowserWindow}=require('electron');for(const w of BrowserWindow.getAllWindows())w.setContentSize(c.size[0],c.size[1])}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
-const env = Object.fromEntries(['PATH', 'LANG', 'LC_ALL', 'JAVA_HOME', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
+const env = Object.fromEntries(['PATH', 'LANG', 'LC_ALL', 'JAVA_HOME', 'TMPDIR', 'AWD_HIDDEN_WINDOW'].filter(k => process.env[k]).map(k => [k, process.env[k]]))
 Object.assign(env, { HOME: home, JAVA_TOOL_OPTIONS: `-Duser.home=${home}`, SPRING_PROFILES_ACTIVE: 'desktop', STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'), SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(ports[0]), CHECKBA_MINERU_PORT: String(ports[1]), CHECKBA_KOKORO_PORT: String(ports[2]), CHECKBA_ASR_PORT: String(ports[3]), CHECKBA_UPDATE_MANIFEST_URL: `http://127.0.0.1:${cdpPort}/updates-disabled`, AIWORKDECK_DESKTOP_DEV: '0' })
 assert.ok(env.JAVA_HOME, 'JAVA_HOME must select JDK 21')
 // Production serves cjk* fonts next to editor.html; without them CJK text takes
@@ -157,6 +163,7 @@ async function start(phase) {
   page = await until(async () => (await browser.pages()).find(p => p.url().includes('/h5/index.html')), 60000)
   await page.evaluate(HOST_INSTRUMENT)
   await page.evaluateOnNewDocument(HOST_INSTRUMENT)
+  if (env.AWD_HIDDEN_WINDOW === '1') await (await page.createCDPSession()).send('Emulation.setFocusEmulationEnabled', { enabled: true })
   const paths = JSON.parse(fs.readFileSync(path.join(run, 'paths.json')))
   assert.ok(Object.values(paths.paths).every(p => p.startsWith(run + path.sep)), 'Electron paths must stay inside the run directory')
   write(`${phase}-paths.json`, paths)
@@ -228,7 +235,10 @@ async function clickOpen(name) {
     const opened = await page.waitForFunction(name => window.__checkbaActiveOverviewVm?.activeFileLeft?.name === name, { timeout: 2500, polling: 20 }, name).then(() => true).catch(() => false)
     if (opened) return { clickAt: clicks[clicks.length - 1], attempts: clicks.length }
   }
-  throw new Error('File tree click did not open ' + name)
+  await page.screenshot({ path: path.join(run, 'click-open-failed.png') }).catch(() => {})
+  const diag = await page.evaluate(() => ({ w: innerWidth, h: innerHeight, focus: document.hasFocus(), visibility: document.visibilityState,
+    top: (() => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return e ? e.className || e.tagName : null })() })).catch(e => String(e))
+  throw new Error('File tree click did not open ' + name + ' ' + JSON.stringify({ pt, diag }))
 }
 // A login prompt can appear over the workbench (AI features without an account);
 // dismiss it the way a user would before clicking the file tree.
@@ -242,8 +252,26 @@ async function dismissLogin() {
   if (pt) { await page.mouse.click(pt.x, pt.y); await sleep(500); return true }
   return false
 }
+// First-run notices (e.g. "Activity Log is on by default") are AwdDialogs over the workbench:
+// press their last action button, as a user would.
+async function dismissNotices() {
+  for (let i = 0; i < 3; i++) {
+    const pt = await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('.awd-dlg__actions .awd-dlg__btn')].filter(b => b.getBoundingClientRect().width)
+      const b = btns[btns.length - 1]
+      if (!b) return null
+      const r = b.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    })
+    if (!pt) return i
+    await page.mouse.click(pt.x, pt.y)
+    await sleep(500)
+  }
+  return 3
+}
 async function primeTree(name) {
   await treePoint(name)
+  await dismissNotices()
   const dismissed = await dismissLogin()
   const pt = await page.evaluate(() => { const r = document.querySelector('.file-tree').getBoundingClientRect(); return { x: r.x + r.width - 20, y: r.y + r.height - 20 } })
   await page.mouse.click(pt.x, pt.y)
@@ -266,7 +294,13 @@ const WATCH = `(() => { window.__r086 = { toasts: [], saveFailed: 0, seen: new S
     if ([...document.querySelectorAll('.libre-save-state.error')].some(e => e.getBoundingClientRect().width)) window.__r086.saveFailed++ }
   setInterval(tick, 50) })()`
 async function waitReady(name, timeout = 240000) {
-  await page.waitForFunction((expr, name) => { const e = (0, eval)(expr)(name); return e && e.ready && e.statusKey === 'ready' && !e.docLoadFailed }, { timeout, polling: 100 }, editorExpr, name)
+  try {
+    await page.waitForFunction((expr, name) => { const e = (0, eval)(expr)(name); return e && e.ready && e.statusKey === 'ready' && !e.docLoadFailed }, { timeout, polling: 100 }, editorExpr, name)
+  } catch (error) {
+    await page.screenshot({ path: path.join(run, 'not-ready.png') }).catch(() => {})
+    const st = await page.evaluate((expr, name) => { const e = (0, eval)(expr)(name); return e ? { ready: e.ready, status: e.statusKey, failed: e.docLoadFailed, log: String(e.log || '').split('\n').slice(-15) } : 'no editor' }, editorExpr, name).catch(e => String(e))
+    throw new Error('editor not ready: ' + name + ' ' + JSON.stringify(st))
+  }
 }
 async function waitSaved(name, file, before) {
   await until(async () => { const s = await editorState(name); return s && !s.dirty && !s.saving && fs.statSync(file).mtimeMs > before }, 60000, 200)
@@ -294,7 +328,9 @@ const FORMATS = {
     position: async name => { const nav = await exec(name, 'office_get_navigation', {}); return exec(name, 'office_activate_item', { id: 3, documentSeq: nav.documentSeq }) },
   },
 }
-const results = { renew: [], crash: null }
+const revView = async name => (await exec(name, 'get_ui_state')).view?.revisionView
+const inputErr = name => page.evaluate((expr, name) => (0, eval)(expr)(name).inputError || '', editorExpr, name)
+const results = { renew: [], crash: null, ceiling: {} }
 try {
   await until(async () => (await fetch(base + '/api/admin/wizard')).ok, 120000, 500)
   const dir = path.join(home, 'docs'); fs.mkdirSync(dir)
@@ -303,6 +339,7 @@ try {
   fs.copyFileSync(path.join(root, 'scripts/eval/fixtures/case-ledger.xlsx'), path.join(dir, 'case-ledger.xlsx'))
   fs.copyFileSync(path.join(root, 'scripts/eval/fixtures/case-report.pptx'), path.join(dir, 'case-report.pptx'))
   fs.copyFileSync(path.join(dir, docx), path.join(dir, 'crash-contract.docx'))
+  for (const mode of ['forced', 'growth']) fs.copyFileSync(path.join(dir, docx), path.join(dir, `ceiling-${mode}.docx`))
   for (let attempt = 1; ; attempt++) {
     try { evidence.runtime = (await start('warmup')).versions; await openFolder(dir); break }
     catch (error) { if (child) await quit().catch(() => {}); if (attempt >= 3) throw error }
@@ -310,8 +347,8 @@ try {
   await primeTree(docx)
   await page.evaluate(WATCH)
 
-  // 1. 换新（三种格式）
-  for (const [name, kind] of [[docx, 'docx'], ['case-ledger.xlsx', 'xlsx'], ['case-report.pptx', 'pptx']]) {
+  // 1. 换新（三种格式）。CEILING_ONLY=… 时只跑第 3 段（调试用）
+  for (const [name, kind] of process.env.CEILING_ONLY ? [] : [[docx, 'docx'], ['case-ledger.xlsx', 'xlsx'], ['case-report.pptx', 'pptx']]) {
     const F = FORMATS[kind], file = path.join(dir, name)
     await setPolicy(null)
     await clickOpen(name)
@@ -357,7 +394,7 @@ try {
   }
 
   // 2. 意外停止（Word）：存过一笔 + 未保存一笔时引擎中止
-  {
+  if (!process.env.CEILING_ONLY) {
     const name = 'crash-contract.docx', file = path.join(dir, name)
     await setPolicy(null)
     await clickOpen(name)
@@ -369,6 +406,9 @@ try {
     await waitSaved(name, file, before)
     const savedSha = sha(file)
     await page.evaluate(() => { window.__r086.toasts.length = 0; window.__r086.saveFailed = 0; window.__r086.seen.clear() })
+    await exec(name, 'set_revision_view', { mode: 'final' })
+    await page.evaluate((expr, name) => { (0, eval)(expr)(name).uiRefreshKey++ }, editorExpr, name)
+    await sleep(1000)
     const unsaved = 'R086-unsaved-' + Date.now().toString(36)
     await exec(name, 'insert_at_cursor', { text: unsaved })
     const dirty = (await editorState(name)).dirty
@@ -383,7 +423,7 @@ try {
     const watch = await page.evaluate(() => window.__r086)
     await page.screenshot({ path: path.join(run, 'crash-recovered.png') })
     results.crash = { dirtyAtAbort: dirty, savedPresent: text.includes(saved), unsavedPresent: text.includes(unsaved), fileSameAsLastSave: sha(file) === savedSha,
-      notice: state.notice, saveFailedFrames: watch.saveFailed, status: state.status }
+      notice: state.notice, saveFailedFrames: watch.saveFailed, status: state.status, viewAfter: await revView(name), inputErrorAfter: await inputErr(name) }
     log('crash', JSON.stringify(results.crash))
     assert.ok(dirty, 'test setup: the second edit must still be unsaved when the engine stops')
     assert.ok(results.crash.savedPresent, 'saved edit missing after recovery')
@@ -391,6 +431,94 @@ try {
     assert.ok(results.crash.fileSameAsLastSave, 'recovery must not write the file')
     assert.ok(/stopped unexpectedly|意外停止/.test(state.notice) && /could not be recovered|未能保存/.test(state.notice), 'notice must say what was restored and that later changes were lost: ' + state.notice)
     assert.equal(results.crash.saveFailedFrames, 0, '「保存失败」 must not flash while recovering')
+    assert.equal(results.crash.viewAfter, 'final', 'Q R2: recovery returns to Final view, not All markup')
+    assert.equal(results.crash.inputErrorAfter, '', 'Q R3: no editor-timeout bar left over')
+  }
+  // 3. 硬上限（Word）：连续输入中越过硬上限
+  for (const mode of (process.env.CEILING_ONLY || 'forced,growth').split(',')) {
+    const name = `ceiling-${mode}.docx`, file = path.join(dir, name)
+    const vmState = () => page.evaluate((expr, name) => { const e = (0, eval)(expr)(name); return e ? { renewing: !!e.memoryRenewing, held: e.renewTyped || '', active: document.activeElement?.tagName || '' } : null }, editorExpr, name)
+    await setPolicy(null)
+    await clickOpen(name)
+    await waitReady(name)
+    await sleep(2000)
+    // Q R2: 用户在「最终稿」里打字，换引擎之后仍是最终稿
+    await exec(name, 'set_revision_view', { mode: 'final' })
+    await page.evaluate((expr, name) => { (0, eval)(expr)(name).uiRefreshKey++ }, editorExpr, name)
+    await sleep(1000)
+    await exec(name, 'select_paragraph', { index: 1500 })
+    await exec(name, 'collapse_selection', { to: 'end' })
+    const { guest } = await findGuest(name)
+    await focusOverlay(name, guest)
+    await page.evaluate(() => { window.__r086.toasts.length = 0; window.__r086.saveFailed = 0; window.__r086.seen.clear() })
+    const oldEngine = (await editorState(name)).webview
+    // 纯数字编号：不触发自动更正/首字母大写，丢一个、乱一个都看得出来
+    let typed = '', stop = false
+    const typer = (async () => { for (let i = 100; !stop; i++) { const tok = i + ' '; await page.keyboard.type(tok, { delay: 30 }); typed += tok; await sleep(120) } })()
+    await sleep(4000)
+    const t0 = Date.now()
+    let grown = 0, growing = mode === 'growth'
+    const grower = (async () => {
+      while (growing) {
+        if (!(await vmState()).renewing) {
+          await page.evaluate((expr, name) => (0, eval)(expr)(name).webviewEl.executeJavaScript(
+            'void (() => { const n = 16 << 20, p = Module._malloc(n); if (p) Module.HEAPU8.fill(1, p, p + n) })()'), editorExpr, name)
+          grown++
+        }
+        await sleep(1500)
+      }
+    })()
+    if (mode === 'forced') {
+      await setPolicy({ recycleAt: 0.0001, hardAt: 0.0002, checkEveryMs: 0 })
+      await page.evaluate((expr, name) => (0, eval)(expr)(name).checkEngineHeap(), editorExpr, name)
+    }
+    await until(async () => (await vmState()).renewing || (await editorState(name)).webview !== oldEngine, mode === 'growth' ? 240000 : 15000, 20)
+    growing = false
+    await grower
+    let maxHeld = '', heldFocus = '', shot = false
+    while ((await vmState()).renewing) {
+      const s = await vmState()
+      if (s.held.length > maxHeld.length) maxHeld = s.held
+      if (s.held && !heldFocus) heldFocus = s.active
+      if (s.held.length > 8 && !shot) { shot = true; await page.screenshot({ path: path.join(run, `ceiling-${mode}-held.png`) }) }
+      if (Date.now() - t0 > 150000) throw new Error('ceiling renew did not finish in 150 s')
+      await sleep(50)
+    }
+    const renewedMs = Date.now() - t0
+    const typedAtSwapEnd = typed.length
+    const newEngine = (await editorState(name)).webview
+    await setPolicy(null)
+    await sleep(4000) // 换好之后继续打几个
+    stop = true
+    await typer
+    const before = fs.statSync(file).mtimeMs
+    await waitSaved(name, file, before)
+    const viewAfter = await revView(name), inputErrorAfter = await inputErr(name)
+    const live = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 1495, maxParagraphs: 12 }))
+    const watch = await page.evaluate(() => window.__r086)
+    const state = await editorState(name)
+    const editorLog = await page.evaluate((expr, name) => String((0, eval)(expr)(name).log || '').split('\n').filter(l => /renew|restored|heap|ceiling|render-process-gone/.test(l)).slice(-30), editorExpr, name)
+    await close(name)
+    await clickOpen(name)
+    await waitReady(name)
+    const reopened = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 1495, maxParagraphs: 12 }))
+    const c = results.ceiling[mode] = { mode, grownMB: grown * 16, renewedMs, engineSwapped: newEngine !== oldEngine, typedChars: typed.length, tokens: typed.trim().split(' ').length,
+      heldInHost: maxHeld.length, heldFocus, held: maxHeld, typedAfterSwap: typed.slice(typedAtSwapEnd),
+      liveSnippet: (() => { const i = live.indexOf('100 '); return i < 0 ? live.slice(0, 600) : live.slice(i, i + 700) })(), liveHasAll: live.includes(typed.trim()), reopenedHasAll: reopened.includes(typed.trim()),
+      notice: state.notice, viewAfter, inputErrorAfter, toasts: watch.toasts, saveFailedFrames: watch.saveFailed, editorLog }
+    log('ceiling', JSON.stringify(c))
+    await close(name)
+    assert.ok(c.editorLog.some(l => l.includes('heap over hard ceiling')) && !c.editorLog.some(l => /render-process-gone|crashed/.test(l)), mode + ': planned ceiling renew, no abort: ' + c.editorLog.join(' | '))
+    assert.ok(c.engineSwapped, 'the engine was renewed at the ceiling while typing went on')
+    assert.ok(c.heldInHost > 0, 'keys typed during the swap went to the host box (test must type through the swap)')
+    assert.equal(heldFocus, 'TEXTAREA', 'during the swap the keyboard is in the host box')
+    assert.ok(c.liveHasAll, 'every typed number is in the document, in order: ' + typed.slice(0, 80))
+    assert.ok(c.reopenedHasAll, 'and still there after close + reopen')
+    assert.equal(c.notice, '', 'nothing left over for the user to copy')
+    assert.equal(c.viewAfter, 'final', 'Q R2: still in Final view after the swap')
+    assert.equal(c.inputErrorAfter, '', 'Q R3: no editor-timeout bar left over')
+    assert.equal(c.saveFailedFrames, 0, '「保存失败」 must not flash')
+    assert.ok(c.toasts.some(t => /document engine was refreshed|已刷新文档引擎/.test(t)), 'calm notice: ' + JSON.stringify(c.toasts))
   }
   write('results.json', results)
   console.log(JSON.stringify({ pass: 1, fail: 0, run }))
