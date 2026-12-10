@@ -56,13 +56,13 @@
   <g transform="translate(794, 112)">
     <rect x="0" y="0" width="286" height="168" rx="10" fill="#152D23" stroke="#28473A" stroke-width="1"/>
     <text x="20" y="28" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.4" fill="#C5B692">03 · 原生 WORD 交付</text>
-    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#F3EFE4">字符级修订留痕</text>
+    <text x="20" y="54" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="18" font-weight="600" fill="#F3EFE4">精确修订留痕</text>
 
     <rect x="20" y="68" width="246" height="50" rx="6" fill="#10231B" stroke="#2A4A3C" stroke-width="0.9"/>
     <text x="30" y="88" font-family="'Songti SC', 'Noto Serif SC', Georgia, serif" font-size="12" fill="#F3EFE4">交货期限不晚于 <tspan fill="#E08276" text-decoration="line-through">3月15日</tspan> <tspan fill="#7AD0A1" text-decoration="underline">3月31日</tspan></text>
     <text x="30" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#8FA99C">w:del / w:ins · Claude Code · MCP</text>
 
     <text x="20" y="138" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#AFC4B8">• 内嵌 LibreOffice WASM 引擎实时渲染</text>
-    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#AFC4B8">• 回传 Microsoft Word / WPS 格式无损</text>
+    <text x="20" y="156" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="12" fill="#AFC4B8">• Word 原生修订，可直接在 Word 中打开</text>
   </g>
 </svg>
