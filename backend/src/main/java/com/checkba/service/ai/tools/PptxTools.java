@@ -78,6 +78,13 @@ public class PptxTools implements AgentToolComponent {
 
     // ==================== 服务检查工具 ====================
 
+    /** 企业洁净版（dev-board#1941）不含 pptx-service：返回「本版本不含」的说明；其它版本返回 null。 */
+    static String notIncludedInThisEdition() {
+        if (!OptionalComponents.byService("pptx-service").excluded()) return null;
+        return OptionalComponents.notIncludedText(
+                "PPT 生成、配图素材生成与 PDF 版式转换", "PPT generation, image-asset generation and PDF layout conversion");
+    }
+
     /**
      * 服务打不通时分两种情况处置：
      * - runtime pack 没装（0.38.0 起新装机器的常态）→ 发 component_required 引导下载，
@@ -89,8 +96,8 @@ public class PptxTools implements AgentToolComponent {
     String promptComponentIfMissing(String trigger) {
         OptionalComponents.Entry e = OptionalComponents.byService("pptx-service");
         // 企业洁净版没有这个组件：没有可下载的包，不弹下载卡片，直接说明「本版本不含」（dev-board#1941）
-        if (e.excluded()) return OptionalComponents.notIncludedText(
-                "PPT 生成、配图素材生成与 PDF 版式转换", "PPT generation, image-asset generation and PDF layout conversion");
+        String notIncluded = notIncludedInThisEdition();
+        if (notIncluded != null) return notIncluded;
         if (packService.isReady(e.packId())) return null;
         long sizeMb = packService.knownSizes(e.packId()).downloadBytes() / (1024 * 1024);
         editorBridgeService.sendComponentRequiredAction(
@@ -229,6 +236,9 @@ public class PptxTools implements AgentToolComponent {
         // 都要在失败时把这个任务标成 failTask，否则 registerTask 登记的这条 RUNNING 永远留在
         // BackgroundTaskService 的三张表里——hasActiveTasks 恒为 true，前端进度卡永远转下去。
         String taskId = null;
+        // 直接调 /api/agent/ppt/generate 也会走到这里：洁净版说「本版本不含」，不说「稍后重试」
+        String notIncluded = notIncludedInThisEdition();
+        if (notIncluded != null) return notIncluded;
         try {
             // 检查服务
             if (!pptxServiceClient.isHealthy()) {
@@ -421,6 +431,8 @@ public class PptxTools implements AgentToolComponent {
             @P(value = "PPTX 服务中的项目 ID（create 返回的），仅 action=refine 用", required = false) String serviceProjectId,
             @P(value = "用户的修改要求，如：'增加一页关于市场分析的内容'、'把第3页和第4页合并'、'删除结论页'，仅 action=refine 用", required = false) String userRequirement
     ) {
+        String notIncluded = notIncludedInThisEdition();
+        if (notIncluded != null) return notIncluded;
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         if ("create".equals(a)) {
             if (topic == null || topic.isBlank()) return "Error: action=create 需要 topic 参数（PPT 主题）";
@@ -514,6 +526,8 @@ public class PptxTools implements AgentToolComponent {
             @P(value = "页码（从 0 开始，可选）。指定后只返回该页（推荐，输出更精简）；传 null 返回全部页", required = false) Integer slideIndex
     ) {
         log.info("Tool: pptx_inspect_format called, fileId={}, slideIndex={}", fileId, slideIndex);
+        String notIncluded = notIncludedInThisEdition();
+        if (notIncluded != null) return notIncluded;
         try {
             ProjectFile file = projectFileService.getFile(fileId);
             if (file == null) {
@@ -559,6 +573,8 @@ public class PptxTools implements AgentToolComponent {
             @P("PPTX 服务中的项目 ID") String serviceProjectId
     ) {
         log.info("Tool: pptx_get_project_pages called, projectId={}", serviceProjectId);
+        String notIncluded = notIncludedInThisEdition();
+        if (notIncluded != null) return notIncluded;
         
         try {
             cn.hutool.json.JSONObject projectInfo = pptxServiceClient.getProjectWithPages(serviceProjectId);

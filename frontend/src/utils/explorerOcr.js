@@ -75,6 +75,8 @@ export async function runOcrBatch({ items, recognize, requestConsent = async () 
       if (status === 'done') results.push({ item, status: 'done', text: data.text || '', file: data.file || null })
       else if (status === 'consent_required') results.push({ item, status: 'skipped' })
       else if (status === 'local_only') results.push({ item, status: 'failed', reason: 'localOnly' })
+      // dev-board#1941: the Clean Enterprise Build has no layout-keeping Word for PDFs with a text layer
+      else if (status === 'not_included') results.push({ item, status: 'failed', reason: 'notIncluded' })
       else if (status === 'cancelled') { cancelled = true; results.push({ item, status: 'notRun' }) }
       else if (status === 'already_searchable') results.push({ item, status: 'alreadySearchable' })
       else if (status === 'layout_unsupported') {

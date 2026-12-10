@@ -179,6 +179,22 @@ class FileOcrServiceExportTest {
         verifyNoInteractions(ocr, pdfOcr);
     }
 
+    @Test
+    void cleanBuildSaysLayoutWordIsNotIncludedInsteadOfSavingATextWordUnderTheLayoutName() throws Exception {
+        // dev-board#1941: the Clean Enterprise Build has no pdf2docx (pptx-service)
+        System.setProperty(com.checkba.service.pack.BuildProfile.PROPERTY, "clean");
+        try {
+            file(12L, "digital.pdf", FileOcrServiceTest.pdf("A perfectly usable text layer with plenty of words in it."));
+            assertEquals("not_included", service.run(7L, 12L, 1L, req(LAYOUT_DOCX, null, null)).status());
+            verify(docx, never()).exportMarkdownToDocx(anyLong(), anyLong(), anyLong(), anyString(), anyString());
+            verifyNoInteractions(exports, ocr, pdfOcr);
+            // the plain text Word still works in clean
+            assertEquals("done", service.run(7L, 12L, 1L, req(DOCX, null, null)).status());
+        } finally {
+            System.clearProperty(com.checkba.service.pack.BuildProfile.PROPERTY);
+        }
+    }
+
     // ---------------------------------------------------------------- local first
 
     @Test

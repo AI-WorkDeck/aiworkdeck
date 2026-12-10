@@ -111,6 +111,23 @@ class ImageAssetToolsTest {
     }
 
     @Test
+    void cleanBuildPassesOnTheNotIncludedNoticeInsteadOfClaimingAnInstallPrompt() {
+        // dev-board#1941: there is nothing to install in the Clean Enterprise Build
+        System.setProperty(com.checkba.service.pack.BuildProfile.PROPERTY, "clean");
+        try {
+            when(client.isHealthy()).thenReturn(false);
+            String notice = PptxTools.notIncludedInThisEdition();
+            when(pptx.promptComponentIfMissing("image_generate_asset")).thenReturn(notice);
+            String r = tools.image_generate_asset("new", "test image", "16:9", null);
+            assertEquals(notice, r);
+            assertFalse(r.contains("安装入口") || r.contains("installation prompt"), r);
+            verify(tasks, never()).saveAndFlush(any());
+        } finally {
+            System.clearProperty(com.checkba.service.pack.BuildProfile.PROPERTY);
+        }
+    }
+
+    @Test
     void successfulSubmissionIsBoundBeforeNetworkCall() {
         when(client.isHealthy()).thenReturn(true);
         when(client.createProject(any())).thenReturn("service-project");
