@@ -171,6 +171,14 @@ class LocalMcpServerToolsTest {
     }
 
     @Test
+    void hostileClientNameCannotCarryMarkupControlOrBidiCharacters() {
+        String hostile = "Evil\u202E<x a=\"1\">&amp;'\u0000\r\n\u0007\u200Bname\u00A0z/1.0";
+        String n = LocalMcpServerTools.sanitizeClient(hostile);
+        assertEquals("Evilx a1amp namez", n);
+        org.junit.jupiter.api.Assertions.assertTrue(n.matches("[A-Za-z0-9._ -]{1,40}"), n);
+    }
+
+    @Test
     void proposeRevisionRejectsMalformedArguments() {
         assertThrows(LocalMcpServerTools.ToolError.class, () -> tools.call("propose_revision",
                 Map.of("fileId", 3, "edits", List.of()), USER));
