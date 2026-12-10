@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""[AWD-PATCH 10] 勾选清单上给用户看的文字（dev-board#2157）。
+"""[AWD-PATCH 10] 勾选清单上给用户看的文字（dev-board#2130）。
 
 部分清单的「首：」「末：」不许是空行；第五轮重点清单里同一句拆出的几项要各显示自己那件事，
 不许一模一样、不许在半句处截断。

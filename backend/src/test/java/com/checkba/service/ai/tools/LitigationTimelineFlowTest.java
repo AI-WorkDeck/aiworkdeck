@@ -546,7 +546,7 @@ class LitigationTimelineFlowTest {
     }
 
     @Test
-    @DisplayName("勾选清单的选项由代码列出「编号 · 名称」，答复取回编号（dev-board#2157：第一轮只剩 1–17）")
+    @DisplayName("勾选清单的选项由代码列出「编号 · 名称」，答复取回编号（dev-board#2130：第一轮只剩 1–17）")
     void checklistOptionsCarryNamesAndAnswersMapBack() {
         String pick = "第一轮 · 制作图表的材料来源（2 份）\n\n  [1] 买卖合同\n      12 句，其中 3 句带日期　2022.11 至 2023.02\n"
                 + "      首句：甲乙双方签订本合同\n\n  [2] 起诉状\n      30 句\n\n  [全部] 全部材料\n";

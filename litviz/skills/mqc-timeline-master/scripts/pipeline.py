@@ -293,7 +293,7 @@ def stage_read(paths):
 # ----------------------------------------------------------------- stage offer
 def _fill_first_last(parts, S, scope):
     """[AWD-PATCH 10] 首末句是代码能算的：模型没写（check_parts 放过空值）时照抄原句补上，
-    否则清单上只剩空的「首：」「末：」两行（dev-board#2157）。"""
+    否则清单上只剩空的「首：」「末：」两行（dev-board#2130）。"""
     for p in parts:
         _in = sorted(s for s in p.get("sids") or [] if s in scope and 0 <= s < len(S))
         if _in:
@@ -310,7 +310,7 @@ def _event_text(e, S):
     """[AWD-PATCH 10] 第五轮清单上这一项的内容：从它自己的日期（raw）起，到所在分句结束。
 
     一句里常有几个日期、几件事（「11月3日签约，11月10日付款」）。照旧取整句的前 26 字，
-    同一句拆出的几项在清单上一模一样、还在半句处截断（dev-board#2157）。
+    同一句拆出的几项在清单上一模一样、还在半句处截断（dev-board#2130）。
     """
     sids = e.get("src_sids") or ([e["src_sid"]] if e.get("src_sid") is not None else [])
     txt = "".join(S[i] for i in sids if 0 <= i < len(S))

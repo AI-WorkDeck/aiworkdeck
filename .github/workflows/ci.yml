@@ -513,7 +513,7 @@ jobs:
 
   litviz:
     # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH
-    # regression tests, and both upstream suites (test_cli.py runs them). Never ran in CI before (dev-board#2157 follow-up).
+    # regression tests, and both upstream suites (test_cli.py runs them). Never ran in CI before (dev-board#2130 follow-up).
     # Test-only dependencies mirror upstream's checks.yml; LibreOffice is left out (slow install), so the one
     # real-render test skips itself. Same job-level gate as pptx-service.
     name: Litviz engine tests

@@ -364,7 +364,7 @@ mqc-litigation-visual-redraw/scripts/render.py` 也直接调它），没有理�
 
 ---
 
-## PATCH 10 · 勾选清单的首末句与重点清单的事项文字（`mqc-timeline-master/scripts/pipeline.py` · `stage_offer()` 调 `_fill_first_last()`；`stage_capacity()` 第五轮用 `_event_text()`，2026-12-10，dev-board#2157）
+## PATCH 10 · 勾选清单的首末句与重点清单的事项文字（`mqc-timeline-master/scripts/pipeline.py` · `stage_offer()` 调 `_fill_first_last()`；`stage_capacity()` 第五轮用 `_event_text()`，2026-12-10，dev-board#2130）
 
 **现象**（Q，build 7，真机 cn DeepSeek）：部分清单的卡片上「首：」「末：」是空行；第五轮重点清单里
 [2]/[3]/[4] 三项显示同一句话，且都在第 26 字处截断。
