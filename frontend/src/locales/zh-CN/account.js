@@ -154,6 +154,7 @@ export default {
   nicknameSaving: '保存中...',
   nicknameSaveFailed: '保存失败：{message}',
   nicknameTooLong: '姓名最多 24 个字',
+  nicknameNotAName: '请填写名字，不要填邮箱或手机号',
   nicknameEditAction: '修改',
   nicknameAccountHint: '保存后会更改你的 AI WorkDeck 账户名称，官网和同事看到的名字也会一起改。',
   redlineAuthorLabel: '修订与批注署名',

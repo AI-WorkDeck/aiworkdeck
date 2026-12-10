@@ -2580,6 +2580,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -3436,8 +3437,9 @@ export default {
       // mergeMembers lets the library decide once the case is shared, so a colleague's clone names the partner.
       const members = (this.projectMembers || []).filter(Boolean)
       const owner = members.find(m => m.owner === true) || members.find(m => m.role === 'OWNER')
-      const name = owner && (owner.displayName || owner.nickname)
-      return name || (this.project && this.project.manager) || this.userDisplayName || ''
+      // 打码手机号/邮箱不是名字（dev-board#2167）：每个来源都过同一条规则
+      const name = owner && personalName(owner.displayName || owner.nickname)
+      return name || personalName(this.project && this.project.manager) || personalName(this.userDisplayName)
     },
     sidebarShownWidth() { return this.narrowWidthCap.tree ? Math.min(this.sidebarWidth, this.narrowWidthCap.tree) : this.sidebarWidth },
     aiPanelShownWidth() { return this.narrowWidthCap.ai ? Math.min(this.aiPanelWidth, this.narrowWidthCap.ai) : this.aiPanelWidth },
