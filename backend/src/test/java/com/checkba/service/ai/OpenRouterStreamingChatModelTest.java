@@ -95,6 +95,7 @@ class OpenRouterStreamingChatModelTest {
         final StringBuilder reasoning = new StringBuilder();
         final AtomicInteger keepAlives = new AtomicInteger();
         final AtomicInteger emptyTokens = new AtomicInteger();
+        final AtomicInteger toolCallDeltas = new AtomicInteger();
         final AtomicReference<Response<AiMessage>> done = new AtomicReference<>();
         final AtomicReference<Throwable> error = new AtomicReference<>();
         final CountDownLatch settled = new CountDownLatch(1);
@@ -105,6 +106,7 @@ class OpenRouterStreamingChatModelTest {
         }
         @Override public void onReasoning(String d) { reasoning.append(d); }
         @Override public void onKeepAlive() { keepAlives.incrementAndGet(); }
+        @Override public void onToolCallDelta() { toolCallDeltas.incrementAndGet(); }
         @Override public void onComplete(Response<AiMessage> r) { done.set(r); settled.countDown(); }
         @Override public void onError(Throwable t) { error.set(t); settled.countDown(); }
 
@@ -129,6 +131,8 @@ class OpenRouterStreamingChatModelTest {
         assertTrue(m.text() != null && m.text().contains("confidentiality"), m::toString);
         assertTrue(m.hasToolExecutionRequests(), m::toString);
         assertEquals("doc_find_text", m.toolExecutionRequests().get(0).name());
+        // 工具参数分片也要报给看门狗（dev-board#2213）：它们不走 onNext
+        assertTrue(c.toolCallDeltas.get() > 0, "tool_calls 增量必须回调 onToolCallDelta");
     }
 
     @Test

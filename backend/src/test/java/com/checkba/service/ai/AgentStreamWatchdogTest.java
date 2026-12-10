@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -65,5 +66,41 @@ class AgentStreamWatchdogTest {
         assertFalse(fired.await(12, TimeUnit.SECONDS),
                 "流已经开始了就该按停滞时限判定；用首字节时限会把正在生成长工具参数的正常轮次误杀");
         assertTrue(handler.hasStreamedTokens());
+    }
+
+    @Test
+    @DisplayName("流开始后供应商断供、只剩保活与空分片：停滞时限照样到点终止（dev-board#2213）")
+    void keepAlivesDoNotKeepAStalledStreamAlive() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = handlerWithErrorSink(err, fired);
+
+        handler.armInactivityWatchdog(1, 2);
+        handler.onNext("好");
+        long until = System.currentTimeMillis() + 15000;
+        while (System.currentTimeMillis() < until && fired.getCount() > 0) {
+            handler.onKeepAlive();   // ": OPENROUTER PROCESSING"
+            handler.onNext("");      // 空 content 分片
+            fired.await(300, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(0, fired.getCount(),
+                "已经吐过字之后，保活和空分片不能替断供的供应商续命，否则会话一直转圈直到用户手动停止");
+        assertTrue(err.get() instanceof java.util.concurrent.TimeoutException);
+    }
+
+    @Test
+    @DisplayName("只有原生工具参数分片在流：算活动，不被首字节时限误杀（dev-board#2213）")
+    void toolCallDeltasCountAsActivity() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = handlerWithErrorSink(err, fired);
+
+        handler.armInactivityWatchdog(1, 3);
+        long until = System.currentTimeMillis() + 9000;
+        while (System.currentTimeMillis() < until && fired.getCount() > 0) {
+            handler.onToolCallDelta();
+            fired.await(300, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(1, fired.getCount(), () -> "长工具参数还在流就不该被终止：" + err.get());
     }
 }

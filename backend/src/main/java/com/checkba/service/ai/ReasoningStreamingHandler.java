@@ -27,9 +27,17 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
     /**
      * 传输层有字节但不是内容：OpenRouter 在模型生成期间每隔几秒发一行
      * {@code : OPENROUTER PROCESSING} 注释保活。它证明「连接活着、上游还在跑」，
-     * 看门狗据此刷新活动时间，不再把静默思考的模型当成死流。
+     * 看门狗据此刷新活动时间，不再把静默思考的模型当成死流——只在首字节之前：流开始之后
+     * 供应商中途断供时保活照发，再认它停滞时限就永远到不了（dev-board#2213）。
      */
     default void onKeepAlive() {
+    }
+
+    /**
+     * 原生工具调用的参数增量（{@code delta.tool_calls}）到了。它不走 {@code onNext}，但同样是模型在干活的真字节：
+     * 长参数（整段文书写进工具参数）可能连续几分钟只有这种分片（dev-board#2213）。
+     */
+    default void onToolCallDelta() {
     }
 
     /**
