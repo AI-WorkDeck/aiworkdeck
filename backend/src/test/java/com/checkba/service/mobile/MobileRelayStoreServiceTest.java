@@ -61,6 +61,10 @@ class MobileRelayStoreServiceTest {
     private MobileDeviceStateRepository deviceStateRepository;
     @Autowired
     private MobileTransferRequestRepository transferRequestRepository;
+    @Autowired
+    private com.checkba.repository.MobileFileBackupRepository fileBackupRepository;
+    @Autowired
+    private com.checkba.repository.MobileProjectManifestRepository manifestRepository;
 
     @TempDir
     Path blobRoot;
@@ -489,5 +493,42 @@ class MobileRelayStoreServiceTest {
         transferRequestRepository.saveAndFlush(transfer);
         MobileMediaInbox landed = store(MEDIA_ID, "fits-now");
         assertNotNull(landed.getId());
+    }
+
+    private com.checkba.model.entity.MobileFileBackup backup(String device, String key, String fileId) {
+        var row = new com.checkba.model.entity.MobileFileBackup();
+        row.setUserId(1L); row.setDeviceId(device); row.setProjectKey(key); row.setFileId(fileId);
+        row.setUid(java.util.UUID.randomUUID().toString()); row.setName(fileId + ".docx"); row.setPath(fileId + ".docx");
+        row.setSha256("0".repeat(64)); row.setSize(1L); row.setStoragePath("mobile-backup/1/" + fileId);
+        row.setUpdatedAt(LocalDateTime.now());
+        return fileBackupRepository.save(row);
+    }
+
+    /** dev-board#2189: the last project deleted on a desktop left its row (empty-list guard) and its backups. */
+    @Test
+    void deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "fileBackups", fileBackupRepository);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "directoryManifests", manifestRepository);
+        service.replaceDirectory(1L, "dev-a", "MacBook", List.of(new MobileRelayStoreService.DirEntry("42", "QA-买卖合同审阅")));
+        service.replaceDirectory(1L, "dev-b", "Win", List.of(new MobileRelayStoreService.DirEntry("42", "other computer")));
+        var snapshot = new com.checkba.model.entity.MobileProjectManifest();
+        snapshot.setUserId(1L); snapshot.setDeviceId("dev-a"); snapshot.setProjectKey("42");
+        snapshot.setPayloadJson("{\"files\":[]}"); snapshot.setUpdatedAt(LocalDateTime.now());
+        manifestRepository.save(snapshot);
+        backup("dev-a", "42", "1"); backup("dev-a", "42", "2"); backup("dev-a", "43", "3"); backup("dev-b", "42", "4");
+
+        // The guard still keeps the row on an empty push; that is why a targeted removal is needed.
+        service.replaceDirectory(1L, "dev-a", "MacBook", List.of());
+        assertEquals(1, dirRepository.findByUserIdAndDeviceId(1L, "dev-a").size());
+
+        assertEquals(2, service.removeDirectoryEntry(1L, "dev-a", "42"));
+
+        assertTrue(dirRepository.findByUserIdAndDeviceId(1L, "dev-a").isEmpty());
+        assertEquals(1, dirRepository.findByUserIdAndDeviceId(1L, "dev-b").size(), "another computer's project stays");
+        assertTrue(manifestRepository.findByUserIdAndDeviceIdAndProjectKey(1L, "dev-a", "42").isEmpty());
+        for (var row : fileBackupRepository.findByUserId(1L))
+            assertEquals(row.getDeviceId().equals("dev-a") && row.getProjectKey().equals("42"), row.isPendingDeletion(), row.getFileId());
+        assertEquals(0, service.removeDirectoryEntry(1L, "dev-a", "42"), "a retried removal is a no-op");
+        assertThrows(IllegalArgumentException.class, () -> service.removeDirectoryEntry(1L, "dev-a", " "));
     }
 }

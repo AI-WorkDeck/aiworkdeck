@@ -531,6 +531,43 @@ class MobileRelayClientHttpTest {
         assertTrue(bridgeBodies.isEmpty(), "没有出站需求就不该触发桥接");
     }
 
+    /**
+     * dev-board#2189: deleting the last project left it in the account catalogue, because an empty list is never
+     * pushed. The deleted key is removed by a targeted DELETE before the push; a failure keeps the marker.
+     */
+    @Test
+    void deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried(@TempDir Path dataRoot) throws Exception {
+        when(projectRepository.findByUserIdOrderByCreatedAtDesc(7L)).thenReturn(List.of());
+        when(projectRepository.existsById(5L)).thenReturn(false);
+        when(projectRepository.existsById(42L)).thenReturn(true);
+        var resolver = mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(resolver.globalRoot()).thenReturn(dataRoot);
+        var markers = new MobileDirectoryPurgeMarkers(resolver);
+        markers.mark(5L); markers.mark(42L);
+        List<String> calls = java.util.Collections.synchronizedList(new ArrayList<>());
+        AtomicInteger status = new AtomicInteger(404);
+        server.removeContext("/api/mobile/projects");
+        server.createContext("/api/mobile/projects", ex -> {
+            calls.add(ex.getRequestMethod() + " " + ex.getRequestURI().getQuery());
+            if (status.get() == 200) respond(ex, 200, "{\"code\":0,\"backupsQueued\":2}");
+            else respond(ex, status.get(), "{}");
+        });
+        var client = service();
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "directoryPurgeMarkers", markers);
+
+        client.pushDirectory(); // older cloud without the endpoint
+        assertEquals(1, calls.size(), calls.toString());
+        assertTrue(calls.get(0).startsWith("DELETE deviceId=") && calls.get(0).endsWith("&projectKey=5"), calls.toString());
+        assertEquals(List.of(5L, 42L), markers.pending(), "a failed removal is kept; a project that still exists (delete not committed) is not sent");
+
+        status.set(200);
+        client.pushDirectory();
+        assertEquals(2, calls.size(), "only the DELETE; an empty list is still never pushed: " + calls);
+        assertEquals(List.of(42L), markers.pending());
+        client.pushDirectory();
+        assertEquals(2, calls.size(), "nothing left to remove");
+    }
+
     private void statusFixture(String key) {
         inboxJson = "[{\"id\":9,\"projectKey\":\"" + key + "\",\"clientMediaId\":\"" + MEDIA_ID + "\","
                 + "\"fileName\":\"现场录音.m4a\",\"mediaType\":\"audio\",\"fileSize\":10,"
