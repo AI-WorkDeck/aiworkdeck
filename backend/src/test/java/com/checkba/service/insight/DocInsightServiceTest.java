@@ -723,10 +723,17 @@ class DocInsightServiceTest {
              "original_text":"公司股东应当遵守法律、行政法规和公司章程，依法行使股东权利。",
              "url":"https://www.pkulaw.com/chl/gsf20","implement_date":"2024-07-01"}
             """;
+    /** 旧版条文，且它的原文正好就是文中这句引文的内容（引用条文第二十条对不上）。 */
     static final String OLD_VERSION_CANDIDATE = """
             {"title":"中华人民共和国公司法（2018 修正）","article_number":"16",
-             "original_text":"公司向其他企业投资或者为他人提供担保，依照公司章程的规定…",
+             "original_text":"本次交易由京微资易科技持有标的公司股权的，依照公司章程的规定…",
              "url":"https://www.pkulaw.com/chl/gsf2018"}
+            """;
+    /** 法宝按内容顺带返回的相邻条文：与引文内容不相干。 */
+    static final String UNRELATED_NEIGHBOUR = """
+            {"title":"中华人民共和国公司法（2023 修订）","article_number":"21",
+             "original_text":"公司股东不得滥用股东权利损害公司或者其他股东的利益。",
+             "url":"https://www.pkulaw.com/chl/gsf21"}
             """;
 
     @Test
@@ -780,6 +787,98 @@ class DocInsightServiceTest {
         assertFalse(f.getDetailJson().contains("numberText"), "条文重编号决定了机械改写条号必然出错");
         // 引用条目本身仍然回填成权威原文
         assertTrue(entityOf(DocInsightEntity.KIND_LAW).getRetrievalJson().contains("authoritative"));
+    }
+
+    @Test
+    @DisplayName("内容定位只返回不相干的相邻条文 → 不报（相邻条文不等于引用有错）")
+    void 相邻条文不是存疑() throws Exception {
+        stubExternalsOk();
+        stubCitation("[" + AUTHORITATIVE + "," + UNRELATED_NEIGHBOUR + "]");
+
+        awaitStatus(newService().startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_DONE);
+        assertTrue(citationFindings().isEmpty(), citationFindings().toString());
+    }
+
+    /** P-2094（Q，RC 0.94.1 真实法宝）：三条正确引用全被标「存疑」、每条「2 处」、出处串到邻句。 */
+    static final String P2094_TEXT = """
+            P-2094 依据核验测试（QA 合成样本）
+            本合同由甲方示例数据科技有限公司与乙方签订。
+            依据《中华人民共和国民法典》第五百七十七条，当事人一方不履行合同义务的，应当承担违约责任。
+            根据《民法典》第五百八十四条，损失赔偿额应当相当于因违约所造成的损失。
+            另依《中华人民共和国公司法》第三条，公司是企业法人。
+            """;
+    static final Map<String, String> CIVIL_CODE = Map.of(
+            "577", "当事人一方不履行合同义务或者履行合同义务不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。",
+            "578", "当事人一方明确表示或者以自己的行为表明不履行合同义务的，对方可以在履行期限届满前请求其承担违约责任。",
+            "584", "当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失，"
+                    + "包括合同履行后可以获得的利益；但是，不得超过违约一方订立合同时预见到或者应当预见到的因违约可能造成的损失。",
+            "186", "因当事人一方的违约行为，损害对方人身权益、财产权益的，受损害方有权选择请求其承担违约责任或者侵权责任。",
+            "3", "公司是企业法人，有独立的法人财产，享有法人财产权。",
+            "585", "当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金，也可以约定因违约产生的损失赔偿额的计算方法。");
+
+    @Test
+    @DisplayName("P-2094：正确引用 + 法宝顺带的相邻条文 → 不报存疑；每条 1 处；出处是本句")
+    void p2094正确引用不报存疑() throws Exception {
+        when(docText.extractText(any())).thenReturn(P2094_TEXT);
+        // 模型那条腿也摘同一处（短片段），与正则整句是同一处出现
+        when(model.generate(anyList())).thenReturn(modelReply("""
+                {"laws":[{"name":"《中华人民共和国民法典》","article":"第五百七十七条","quote":"依据《中华人民共和国民法典》第五百七十七条"},
+                         {"name":"《民法典》","article":"第五百八十四条","quote":"损失赔偿额应当相当于因违约所造成的损失"}]}
+                """));
+        stubExternalsOk();
+        props.setCitationServer(CITATION_SERVER);
+        props.setCitationTool("adjust_provisions");
+        when(mcp.callTool(eq(CITATION_SERVER), eq("adjust_provisions"), anyMap())).thenAnswer(inv -> {
+            Map<?, ?> args = inv.getArgument(2);
+            String no = String.valueOf(((Map<?, ?>) ((List<?>) args.get("userlaw")).get(0)).get("article_number"));
+            String title = no.equals("3") ? "中华人民共和国公司法（2023 修订）" : "中华人民共和国民法典";
+            StringBuilder reply = new StringBuilder("[").append(article(title, no));
+            // 法宝按内容定位时总会顺带几条相邻条文（Q 看到的 578 / 186 / 577）
+            for (String n : List.of("578", "186", "577")) if (!n.equals(no)) reply.append(',').append(article("中华人民共和国民法典", n));
+            return reply.append(']').toString();
+        });
+
+        awaitStatus(newService().startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_DONE);
+
+        assertTrue(citationFindings().isEmpty(), "三条引用都正确，不该有存疑：" + citationFindings());
+        List<DocInsightEntity> laws = entityStore.values().stream()
+                .filter(e -> DocInsightEntity.KIND_LAW.equals(e.getKind())).toList();
+        assertEquals(3, laws.size(), laws.toString());
+        for (DocInsightEntity law : laws) {
+            com.fasterxml.jackson.databind.JsonNode ms = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(law.getMentionsJson());
+            assertEquals(1, ms.size(), law.getName() + " 应当是 1 处：" + law.getMentionsJson());
+            String quote = ms.get(0).get("quote").asText();
+            assertEquals(1, quote.split("《", -1).length - 1, "出处不许串进邻句的引用：" + quote);
+            assertTrue(P2094_TEXT.contains(quote), "出处必须逐字可定位：" + quote);
+        }
+    }
+
+    @Test
+    @DisplayName("P-2094 反例：584 的内容写成第五百八十五条 → 仍报存疑，候选是 584")
+    void 条号写错仍报存疑() throws Exception {
+        when(docText.extractText(any())).thenReturn("根据《民法典》第五百八十五条，损失赔偿额应当相当于因违约所造成的损失。\n");
+        when(model.generate(anyList())).thenReturn(modelReply("{}"));
+        stubExternalsOk();
+        props.setCitationServer(CITATION_SERVER);
+        props.setCitationTool("adjust_provisions");
+        when(mcp.callTool(eq(CITATION_SERVER), eq("adjust_provisions"), anyMap())).thenReturn(
+                "[" + article("中华人民共和国民法典", "585") + "," + article("中华人民共和国民法典", "584") + ","
+                        + article("中华人民共和国民法典", "577") + "]");
+
+        awaitStatus(newService().startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_DONE);
+
+        List<DocInsightFinding> found = citationFindings();
+        assertEquals(1, found.size(), found.toString());
+        assertEquals(DocInsightFinding.KIND_CITATION_MISMATCH, found.get(0).getKind());
+        assertTrue(found.get(0).getDetailJson().contains("\"articleNumber\":\"584\""), found.get(0).getDetailJson());
+        assertFalse(found.get(0).getDetailJson().contains("\"articleNumber\":\"577\""),
+                "只列真正对得上的候选：" + found.get(0).getDetailJson());
+    }
+
+    private static String article(String title, String no) {
+        return "{\"title\":\"" + title + "\",\"article_number\":\"" + no + "\",\"original_text\":\""
+                + CIVIL_CODE.get(no) + "\",\"url\":\"https://www.pkulaw.com/x" + no + "\"}";
     }
 
     @Test
