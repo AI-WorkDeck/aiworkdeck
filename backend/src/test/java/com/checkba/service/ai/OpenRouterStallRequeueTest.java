@@ -195,10 +195,10 @@ class OpenRouterStallRequeueTest {
 
     // ===== 窗口内提前换家（ai.stream.pre-text-stall-seconds） =====
 
-    /** 把时钟拨到首片之后 {@code seconds} 秒，再给真实看门狗（每 5 秒一次）两次轮询的时间。 */
-    private void advanceAndLetTheWatchdogTick(int seconds) throws InterruptedException {
+    /** 把时钟拨到首片之后 {@code seconds} 秒，立即跑一次看门狗判定（不等真实的 5 秒轮询）。 */
+    private void advanceAndTick(Setup s, int seconds) {
         clockOffsetNanos.set(TimeUnit.SECONDS.toNanos(seconds));
-        Thread.sleep(11_000);
+        s.handler().runWatchdogTickForTest();
     }
 
     @Test
@@ -206,8 +206,8 @@ class OpenRouterStallRequeueTest {
     void whitespaceOnlyStallRequeuesAtThePreTextLimit() throws Exception {
         serve("DeepInfra", "\n\n");
         Setup s = startRound("sk-test", true, 45);
-        clockOffsetNanos.set(TimeUnit.SECONDS.toNanos(46));
-        assertTrue(s.settled().await(15, TimeUnit.SECONDS), "提前时限一过就应换家并收尾");
+        advanceAndTick(s, 46);
+        assertTrue(s.settled().await(10, TimeUnit.SECONDS), "提前时限一过就应换家并收尾");
         assertEquals("已建好开庭事项。", s.done().get().content().text().strip());
         assertEquals(2, bodies.size());
         assertEquals("DeepInfra", MAPPER.readTree(bodies.get(1)).path("provider").path("ignore").path(0).asText());
@@ -219,7 +219,7 @@ class OpenRouterStallRequeueTest {
     void belowThePreTextLimitNothingHappens() throws Exception {
         serve("DeepInfra", "\n\n");
         Setup s = startRound("sk-test", true, 45);
-        advanceAndLetTheWatchdogTick(25);   // 拨 25 秒 + 真实约 12 秒，仍低于 45
+        advanceAndTick(s, 40);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
@@ -229,7 +229,7 @@ class OpenRouterStallRequeueTest {
     void zeroTurnsItOff() throws Exception {
         serve("DeepInfra", "\n\n");
         Setup s = startRound("sk-test", true, 0);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
@@ -240,7 +240,7 @@ class OpenRouterStallRequeueTest {
         serveDelta("DeepInfra", "{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"先看一下开庭时间…\"}");
         Setup s = startRound("sk-test", true, 45);
         assertTrue(s.handler().hasStreamedReasoning(), "思考分片应已读到");
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size(), "静默思考不是停滞信号");
         assertEquals(1, s.settled().getCount(), "这一轮还在等");
     }
@@ -250,7 +250,7 @@ class OpenRouterStallRequeueTest {
     void whitespaceThenReasoningIsNotCut() throws Exception {
         serveDelta("DeepInfra", "{\"role\":\"assistant\",\"content\":\"\\n\\n\",\"reasoning\":\"想一想…\"}");
         Setup s = startRound("sk-test", true, 45);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
@@ -261,7 +261,7 @@ class OpenRouterStallRequeueTest {
         serveDelta("DeepInfra", "{\"role\":\"assistant\",\"content\":\"\\n\",\"tool_calls\":[{\"index\":0,\"id\":\"c1\","
                 + "\"type\":\"function\",\"function\":{\"name\":\"task_create\",\"arguments\":\"{\\\"title\\\":\"}}]}");
         Setup s = startRound("sk-test", true, 45);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size(), "工具参数在生成中");
         assertEquals(1, s.settled().getCount());
     }
@@ -271,7 +271,7 @@ class OpenRouterStallRequeueTest {
     void visibleTextStaysOutsideTheWindow() throws Exception {
         serve("DeepInfra", "好的，");
         Setup s = startRound("sk-test", true, 45);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
@@ -281,7 +281,7 @@ class OpenRouterStallRequeueTest {
     void laterRoundStaysOutsideTheWindow() throws Exception {
         serve("DeepInfra", "\n");
         Setup s = startRound("sk-test", false, 45);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
@@ -291,7 +291,7 @@ class OpenRouterStallRequeueTest {
     void noRequeueActionMeansNoEarlyError() throws Exception {
         serve("DeepInfra", "\n");
         Setup s = startRound("awdai_test.sig", true, 45);
-        advanceAndLetTheWatchdogTick(170);
+        advanceAndTick(s, 170);
         assertEquals(1, bodies.size());
         assertEquals(1, s.settled().getCount());
     }
