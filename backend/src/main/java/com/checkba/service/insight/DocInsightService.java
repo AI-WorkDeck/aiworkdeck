@@ -1792,7 +1792,59 @@ public class DocInsightService {
         if (matched == null && candidates.isEmpty()) return null;   // 一条对象都没有：形状不认得
         if (matched != null) storeAuthoritative(row, matched);
         if (!withAnswer || candidates.isEmpty()) return null;
-        return citationMismatch(title, citedArticle, quote, matched, candidates);
+        List<JsonNode> better = betterMatches(clue, matched, candidates);
+        if (better.isEmpty()) return null;
+        return citationMismatch(title, citedArticle, quote, matched, better);
+    }
+
+    /** 引用条文本身与内容线索的字面重合度达到这个比例，就认为引用没错（不再看候选）。 */
+    static final double CITED_TEXT_COVERS = 0.5;
+    /** 候选要报出来，自身重合度至少这么高，且比引用条文高出 {@link #CANDIDATE_MARGIN}。 */
+    static final double CANDIDATE_COVERS = 0.6;
+    static final double CANDIDATE_MARGIN = 0.25;
+
+    /**
+     * 按内容定位的候选里，真正比引用条文<b>更</b>贴合引文内容的那些（按重合度降序）。
+     *
+     * <p>法宝按内容定位总会顺带返回几条相邻条文（P-2094：民法典 577 的引文同时定位到 578），
+     * 以前「有候选就报」，三条正确引用全被标成存疑。现在：引用条文自己的原文能对上线索 → 不报；
+     * 对不上，也只报那些明显对得上的候选。看不到引用条文原文时，同样只报明显对得上的候选。
+     */
+    static List<JsonNode> betterMatches(String clue, JsonNode matched, List<JsonNode> candidates) {
+        Double citedCover = null;
+        if (matched != null && StringUtils.hasText(str(matched, "original_text"))) {
+            citedCover = coverage(clue, str(matched, "original_text"));
+            if (citedCover >= CITED_TEXT_COVERS) return List.of();
+        }
+        double floor = citedCover == null ? CANDIDATE_COVERS : Math.max(CANDIDATE_COVERS, citedCover + CANDIDATE_MARGIN);
+        List<Map.Entry<Double, JsonNode>> scored = new ArrayList<>();
+        for (JsonNode c : candidates) {
+            double cover = coverage(clue, str(c, "original_text"));
+            if (cover >= floor) scored.add(Map.entry(cover, c));
+        }
+        scored.sort((a, b) -> Double.compare(b.getKey(), a.getKey()));
+        return scored.stream().map(Map.Entry::getValue).toList();
+    }
+
+    /** 线索里的相邻两字组有多大比例也出现在条文里（只比汉字、字母、数字）。 */
+    static double coverage(String clue, String articleText) {
+        Set<String> want = bigrams(clue);
+        if (want.isEmpty() || !StringUtils.hasText(articleText)) return 0;
+        Set<String> have = bigrams(articleText);
+        long hit = want.stream().filter(have::contains).count();
+        return (double) hit / want.size();
+    }
+
+    private static Set<String> bigrams(String s) {
+        StringBuilder b = new StringBuilder();
+        String n = s == null ? "" : java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFKC);
+        for (int i = 0; i < n.length(); i++) {
+            char c = n.charAt(i);
+            if (Character.isLetterOrDigit(c)) b.append(c);
+        }
+        Set<String> out = new HashSet<>();
+        for (int i = 0; i + 1 < b.length(); i++) out.add(b.substring(i, i + 2));
+        return out;
     }
 
     /** 权威条文原文回填到 LAW 实体（与法宝检索结果并列，窗格单开一段展示）。 */
