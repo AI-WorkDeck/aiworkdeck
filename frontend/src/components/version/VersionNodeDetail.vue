@@ -7,7 +7,7 @@
         <text class="awd-title">{{ version.note || version.message }}</text>
       </view>
       <view class="awd-body">
-        <view class="detail-meta">{{ authorLabel(version.authorName) }} · {{ when }}</view>
+        <view class="detail-meta">{{ authorLabel(version) }} · {{ when }}</view>
         <view v-if="loadError" class="detail-error">
           <text class="detail-error-desc">{{ $t('version.changesLoadFailedDesc') }}</text>
           <text class="detail-error-retry" @tap="load">{{ $t('common.retry') }}</text>
@@ -68,7 +68,7 @@
 </template>
 
 <script>
-import { personalName } from '@/utils/editorAuthor.js'
+import { versionAuthorLabel } from '@/utils/versionAuthor.js'
 import { getVersionChanges } from '@/services/api.js'
 import { createVersionActions } from '@/composables/useVersionActions.js'
 
@@ -123,9 +123,8 @@ export default {
     window.removeEventListener('keydown', this.onKeydown, true)
   },
   methods: {
-    // 打码手机号/邮箱不当作者名显示（dev-board#2167）
-    authorLabel(name) {
-      return personalName(name) || this.$t('version.unnamedColleague')
+    authorLabel(e) {
+      return versionAuthorLabel(e, (k, p) => this.$t(k, p))
     },
     onKeydown(e) {
       if (e.key !== 'Escape') return
