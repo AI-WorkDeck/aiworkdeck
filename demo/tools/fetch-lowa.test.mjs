@@ -4,7 +4,11 @@
 // dev-board#1940: on a mainland line the engine flowed at ~160 KB/s and a fixed 240 s per-source cap
 // killed both sources mid-download. A source may take as long as it keeps sending data; only silence fails.
 // usage: node --test demo/tools/fetch-lowa.test.mjs
-process.env.LOWA_FETCH_IDLE_MS = '300' // the downloader's no-data window (60 s by default), shortened for the test
+// The downloader's no-data window (60 s by default), shortened for the test. Every timing below keeps a wide margin
+// against it (chunks every window/8, the silent case judged against window + 5 s): a loaded CI runner once stretched a
+// 200 ms gap past a 300 ms window (master 1cc4f9adf, Demo run 48549861237).
+const IDLE = 2000
+process.env.LOWA_FETCH_IDLE_MS = String(IDLE)
 import test from 'node:test'
 import assert from 'node:assert'
 import http from 'node:http'
@@ -29,17 +33,18 @@ test('no total time cap per source unless DEMO_ENGINE_TIMEOUT asks for one', () 
 test('a slow but steady source succeeds even when it takes several idle windows', async () => {
   const t0 = Date.now()
   const { body } = await serve((req, res) => {
-    res.writeHead(200, { 'Content-Length': '8' })
+    res.writeHead(200, { 'Content-Length': '12' })
     let n = 0
-    const tick = setInterval(() => { res.write('z'); if (++n === 8) { clearInterval(tick); res.end() } }, 200) // 1.6 s total, gaps < 300 ms
+    const tick = setInterval(() => { res.write('z'); if (++n === 12) { clearInterval(tick); res.end() } }, IDLE / 8) // 3 s total
   }, (url) => get(url, {}))
-  assert.equal(body.toString(), 'zzzzzzzz')
-  assert.ok(Date.now() - t0 > 1000, 'the download really outlasted the idle window')
+  assert.equal(body.toString(), 'z'.repeat(12))
+  assert.ok(Date.now() - t0 > IDLE, 'the download really outlasted the idle window')
 })
 
 test('a silent source fails after the idle window, not after a long cap', async () => {
   const t0 = Date.now()
   await serve((req, res) => { res.writeHead(200, { 'Content-Length': '1000' }); res.write('z') }, // then silence
-    (url) => assert.rejects(get(url, {}), /stalled/))
-  assert.ok(Date.now() - t0 < 3000, 'failed within the idle window')
+    (url) => assert.rejects(get(url, {}), /stalled: no data for 2 s/))
+  const took = Date.now() - t0
+  assert.ok(took >= IDLE - 50 && took < IDLE + 5000, `failed after the idle window, not after a long cap (${took} ms)`)
 })
