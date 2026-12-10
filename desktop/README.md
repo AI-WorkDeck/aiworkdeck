@@ -55,7 +55,7 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 - **本地**：`mvn -Dawd.clean=true ... package`，出包时加 `-c.extraMetadata.awdBuildProfile=clean`；`prepare-python-service.js` 在该变量下拒绝 `pptx-service` / `kokoro-service`。
 - **拿掉什么**：`pptx-service`（AGPL，含 PyMuPDF）与 `kokoro-service`（GPL 的 phonemizer-fork、espeak-ng）。清单只有一份事实来源 `legal/licence-policy.json` 的 `profiles.clean.excludeServices`，`main/services/build-profile.js`、`BuildProfile.java` 与许可闸各有一份镜像，测试守着一致。
 - **用户看到什么**：这两个组件不出现在「可选组件」里、不下载、不启动；AI 的 PPT 生成、配图素材、PDF 版式转 Word、语音合成不再下发给模型（pptx_* 与图片素材工具整组隐藏），设置 → 组件管理里以「本版本不含」只读卡片说明；本地扫描件 OCR 保留，由后端直连 mineru-service（`EXTERNAL_MINERU_SERVICE_BASE_URL`）。
-- **更新**：clean 安装包不查公网更新源（它发的是标准版，装上去会把拿掉的侧车换回来）；企业自有更新源用 `CHECKBA_UPDATE_MANIFEST_URL` 显式配置。
+- **更新**：clean 安装包不查标准版的公网更新源（它发的是标准版，装上去会把拿掉的侧车换回来），只认打包时写进 package.json 的 `awdUpdateManifestUrl`（CI 默认 `https://www.aiworkdeck.com/update/desktop-clean/manifest.json`，可用仓库变量 `CLEAN_UPDATE_MANIFEST_URL` 改）和可选公钥 `awdUpdatePubkey`（仓库变量 `CLEAN_UPDATE_PUBKEY`，Ed25519 SPKI base64）；没有标记就不更新。签名清单必须写 `"profile": "clean"`，标准版清单（无 profile）洁净版不收，反之亦然。排障仍可用 `CHECKBA_UPDATE_MANIFEST_URL` 显式覆盖。
 - **许可闸**：`node scripts/licence-gate/licence-gate.mjs --profile clean ...`，见 `legal/THIRD-PARTY-COMPONENTS.md`。
 
 ## Notes
