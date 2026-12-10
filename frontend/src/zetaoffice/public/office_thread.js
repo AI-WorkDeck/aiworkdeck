@@ -380,7 +380,7 @@ function paragraphNumberingOf(paragraph) {
 // (2) 索引绑定 xModel 引用，换文档（load_document / 测试探针直接换 xModel）自然
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
-const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '', joined: false };
+const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
 // Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
 let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
@@ -447,7 +447,8 @@ function hasParagraphSpanningDeletion() {
     };
     // Final/Margin view hide a deleted paragraph mark by really joining the two paragraphs, so the position check
     // sees one paragraph there. In those views the redline carries its hidden text instead: a deleted mark shows up as
-    // a second paragraph in it. null = no hidden text (inline view): use the position check (dev-board#2169).
+    // a second paragraph in it. null = no hidden text (inline view): use the position check; a failed read counts as
+    // yes, like every unreliable read here (dev-board#2169).
     const hiddenSpans = function (r) {
       let t = null, ten = null, first = null, second = null;
       try {
@@ -457,24 +458,26 @@ function hasParagraphSpanningDeletion() {
         if (ten.hasMoreElements()) first = ten.nextElement();
         if (ten.hasMoreElements()) second = ten.nextElement();
         return !!second;
-      } catch (e) { return null; } finally { releaseUno(second, first, ten, t); }
+      } catch (e) { return true; } finally { releaseUno(second, first, ten, t); }
     };
     const en = xModel.getRedlines().createEnumeration();
-    while (!value && en.hasMoreElements()) {
-      const r = en.nextElement();
-      let rs = null, re = null;
-      try {
-        let type = '';
-        try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
-        if (type !== 'Delete') continue;
-        const hidden = hiddenSpans(r);
-        if (hidden !== null) { value = hidden; continue; }
-        rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
-        if (!rs || !re) continue;
-        try { value = spans(rs, re) || spans(re, rs); }
-        catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
-      } finally { releaseUno(r, rs, re); }
-    }
+    try {
+      while (!value && en.hasMoreElements()) {
+        const r = en.nextElement();
+        let rs = null, re = null;
+        try {
+          let type = '';
+          try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
+          if (type !== 'Delete') continue;
+          const hidden = hiddenSpans(r);
+          if (hidden !== null) { value = hidden; continue; }
+          rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
+          if (!rs || !re) continue;
+          try { value = spans(rs, re) || spans(re, rs); }
+          catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+        } finally { releaseUno(r, rs, re); }
+      }
+    } finally { releaseUno(en); }
   } catch (e) { value = true; }
   spanningDeletionCache = { model: xModel, revision: reviewRevision, value: value };
   return value;
@@ -505,11 +508,16 @@ function inParagraphDelete(forward) {
 }
 // Final/Margin view join the two paragraphs around a deleted paragraph mark; a new tracked deletion then leaves the
 // joined paragraph's cached object reading '' (typed text does not; e2e final-view-delete-index). Such an index is
-// dropped before the delete and the next reader rebuilds it. paraIndex.joined is decided when the index is built,
-// so the key itself never scans the redlines (dev-board#2166).
+// dropped before the delete and the next reader rebuilds it. Neither the key nor the index build scans the redlines
+// (~850 ms at 1,000 tracked changes, dev-board#2166): they use the cached answer, and an unknown one counts as joined,
+// which is master's behaviour (drop the index). View changes and exports refresh the cache; Enter and deletions
+// inside one paragraph carry it (spanningKeepDepth).
+function knownSpanningOrYes() {
+  return spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision ? spanningDeletionCache.value : true;
+}
 function deleteKey(forward, dispatch) {
   const inPara = inParagraphDelete(forward);
-  if (inPara && paraIndex.joined && paraIndex.ranges && paraIndex.model === xModel) {
+  if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   }
   textOnlyIf(inPara, dispatch);
@@ -519,6 +527,33 @@ function textOnlyIf(textOnly, fn) {
   try { return fn(); } finally { if (textOnly) textOnlyEditDepth--; }
 }
 let textOnlyEdits = 0; // counts text-only inserts, so a suspended listener's one deferred invalidation keeps their meaning
+// dev-board#2169 (c1): Enter and a deletion inside one body paragraph cannot add a deleted paragraph mark, so the
+// cached spanning answer carries to the next revision. Enter is carried only while changes are recorded or deletions
+// are hidden: an untracked break typed inside inline-shown deleted text could leave a deletion across the new mark.
+let spanningKeepDepth = 0;
+function selectionInOneBodyParagraph(vc) {
+  let body = null, s = null, e = null;
+  try {
+    try { if (vc.getPropertyValue('Cell')) return false; } catch (x) { /* no cell property: body text */ }
+    body = xModel.getText(); s = vc.getStart(); e = vc.getEnd();
+    const spans = function (from, to) {
+      const c = body.createTextCursorByRange(from);
+      try { c.gotoEndOfParagraph(false); return body.compareRegionStarts(c, to) === 1; } finally { releaseUno(c); }
+    };
+    return !spans(s, e) && !spans(e, s);
+  } catch (x) { return false; }   // another story, or unreadable
+  finally { releaseUno(e, s, body); }
+}
+function keepsSpanningAnswer(action, p, tracked) {
+  if (action !== 'insert_paragraph' && action !== 'delete_selection') return false;
+  try {
+    const vc = ctrl.getViewCursor();
+    const replaces = action === 'delete_selection' || !!(p && p.replaceSelection);
+    if (replaces && !vc.isCollapsed() && !selectionInOneBodyParagraph(vc)) return false;
+    if (action === 'delete_selection') return true;
+    return tracked || !!xModel.getPropertyValue('RecordChanges') || revisionViewState().mode !== 'all';
+  } catch (e) { return false; }
+}
 // ---- 宿主整篇读的「最终文本」不切视图（台账 B11）-------------------------------
 // 即时审校/写作辅助要读「改后的样子」。原做法是读前把修订显示切到「隐藏删除」、读完切回：
 // 改过稿子之后这一切换要整篇重排（150 页实测 ~600 ms），期间 office 线程占住，律师打的字排在后面。
@@ -625,7 +660,10 @@ function invalidateParaIndex() {
   paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   // 导出同步切换修订显示并恢复 modified 标志，会触发只读的缓存失效；
   // 此窗口不可能插入人工编辑，补全令牌保留，接受时仍完整核对模型/位置/原文。
-  if (!viewOnly) { completionSnapshot = null; reviewRevision++; retireParkedParaIndexes(); }
+  if (!viewOnly) {
+    completionSnapshot = null; reviewRevision++; retireParkedParaIndexes();
+    if (spanningKeepDepth > 0 && spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
+  }
 }
 // AI 的最终文本守卫切隐藏修订再切回时故意不 refresh（常态路径，见 runAgentCommandInMarginView）。
 // 但稿子里有整段被删（删到段落标记）时，切回内联后那一段的段落对象读出来是空串，重新枚举拿到的
@@ -649,7 +687,7 @@ function buildParaIndex() {
     parkedParaIndexes.delete(key);
     if (parked.model === xModel && parked.revision === reviewRevision) {
       paraIndex.ranges = parked.ranges; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
-      paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all'; paraIndex.joined = false;
+      paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all';
       return paraIndex;
     }
     retireRanges(parked.ranges);
@@ -668,7 +706,6 @@ function buildParaIndex() {
   paraIndex.ranges = ranges; paraIndex.total = ranges.length; paraIndex.model = xModel;
   paraIndex.revision = reviewRevision; paraIndex.viewKey = key;
   try { paraIndex.viewMode = revisionViewState().mode; } catch (e) { paraIndex.viewMode = ''; }
-  paraIndex.joined = paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
   return paraIndex;
 }
 function getParaIndex() { return (paraIndex.ranges && paraIndex.model === xModel) ? paraIndex : buildParaIndex(); }
@@ -14291,7 +14328,7 @@ function execCommand(reqId, action, params) {
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
-      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action)) : body();
+      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
@@ -14320,7 +14357,9 @@ const SINGLE_EDIT_ACTIONS = new Set(['delete_backward', 'delete_forward', 'delet
 // With the listener attached, a text-only insert's callbacks all fire inside textOnlyEditDepth and only advance the
 // revision, keeping the paragraph index (台账 B11). The one deferred invalidation must keep that meaning, or every
 // typed run retires the live and parked indexes and the next read rebuilds both.
-function withModifySuspended(fn, mayBeTextOnly) {
+// keepsSpanning: the edit and its deferred invalidation carry the spanning answer (sync edits only; an async one
+// leaves it unknown, which is safe).
+function withModifySuspended(fn, mayBeTextOnly, keepsSpanning) {
   const edits0 = textOnlyEdits;
   const resume = function () {
     if (!(mayBeTextOnly && textOnlyEdits !== edits0)) { resumeModifyListener(); return; }
@@ -14329,10 +14368,13 @@ function withModifySuspended(fn, mayBeTextOnly) {
   };
   suspendModifyListener();
   let r;
-  try { r = fn(); } catch (e) { resume(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
-  resume();
-  return r;
+  if (keepsSpanning) spanningKeepDepth++;
+  try {
+    try { r = fn(); } catch (e) { resume(); throw e; }
+    if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
+    resume();
+    return r;
+  } finally { if (keepsSpanning) spanningKeepDepth--; }
 }
 
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。

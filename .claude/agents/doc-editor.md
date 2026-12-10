@@ -60,6 +60,7 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 引擎中止（`engine-failed`）与渲染进程没了走同一条恢复：换引擎重装最后一次保存的内容，`engineNotice` 写明恢复到哪一刻、之后的改动没保存上；进行中的保存不落 saveFailed。
 - 地雷（dev-board#2166）：worker 里自己建的 UNO 游标/区域（循环里尤其）用完必须 `releaseUno(...)`；缓存（locator cache）用完 `releaseLocatorCache`。漏掉的代理等不到 GC，最终稿视图下每次编辑都要多付它们的代价，自动保存一轮比一轮慢，人手打字约 1 分钟引擎中止（120 处修订即可复现）。守卫 `final-view-edit-signals.mjs`（不强制 GC：活代理/次 + 多次导出后退格 ≤ 2×新开）。
 - 地雷（dev-board#2169）：审阅面板与页边卡片的整表读用 `list_revisions({ sliced: true })`：每 40 ms 让出一次（`REVIEW_READ_SLICE_MS`），期间来键立刻执行；切片之间有编辑、换文档或段落索引失效（`paraIndexEpoch`，导出/切视图也算）就返回 `code: 'REVIEW_READ_SUPERSEDED'`，调用方保留旧数据稍后重读（面板 1 s 后、卡片走 stale → FRESH_DELAY），不许当失败报红条。`reviewLayout` 需要重读元数据时因此返回 Promise。worker 内部的同步调用（AI、快照）不带 sliced，照旧同步。新加的整表读跟同一规则：只在空闲读、切片、跨让出点不留 UNO 句柄。
+- 地雷（dev-board#2169 c1）：段内退格/删除不重建段落索引，但最终稿/页边视图里有「删到段落标记」的修订时要丢掉索引。是否有这种修订只读缓存 `spanningDeletionCache`（`knownSpanningOrYes()`，未知按「有」= 旧行为）；`buildParaIndex` 和按键路径**不许**调 `hasParagraphSpanningDeletion()`（1000 处修订约 850 ms）。缓存只在视图切换/导出时重算；打字、段内删除、回车、段内选区删除把它带到下一版本（`textOnlyEditDepth` / `spanningKeepDepth`）。新增的编辑路径若可能删到段落标记，不许带。
 - 地雷：测试里强制 GC 只能发给 zetajs 所在的 `em-pthread_1`（按 target title 选）；对 `em-pthread_2` 发任何 CDP 调用（连 evaluate）渲染进程直接退出。强制 GC 后只能抓「仍被引用」的泄漏，未释放但已无引用的代理会被回收，那类靠上面的不强制 GC 守卫。
 - 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复 + 连续输入中撞硬上限一字不丢）；单测 `tests/lowa-unit/engine-heap-ceiling.test.mjs`。即时审校停笔重读 2.5 s → 5 s。
 

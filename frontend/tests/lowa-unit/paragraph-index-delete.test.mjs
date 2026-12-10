@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const helpers = source.slice(source.indexOf('function inParagraphDelete('), source.indexOf('let textOnlyEdits = 0;'))
 
-function worker({ writer = true, collapsed = true, foreign = false, cell = false, atStart = false, atEnd = false, joined = false } = {}) {
+// joined: the cached deleted-paragraph-mark answer for the current revision (true/false), or 'unknown' (stale/none).
+function worker({ writer = true, collapsed = true, foreign = false, cell = false, atStart = false, atEnd = false, joined = false, view = 'final' } = {}) {
   const released = [], made = []
   const own = (o) => { made.push(o); return o }
   const vc = { isCollapsed: () => collapsed, getPropertyValue: (n) => (n === 'Cell' && cell ? {} : null) }
@@ -21,13 +22,14 @@ function worker({ writer = true, collapsed = true, foreign = false, cell = false
   })
   const xModel = { getText: () => body }
   const ranges = [{}], retired = []
-  const paraIndex = { model: xModel, ranges, total: 1, joined }
-  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges',
-    `let textOnlyEditDepth = 0, textOnlyEdits = 0;
+  const paraIndex = { model: xModel, ranges, total: 1, viewMode: view }
+  const spanningDeletionCache = joined === 'unknown' ? { model: xModel, revision: 2, value: false } : { model: xModel, revision: 3, value: joined }
+  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
+    `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3;
      ${helpers}
      return { inParagraphDelete, deleteKey, textOnlyIf, depth: () => textOnlyEditDepth, edits: () => textOnlyEdits }`)(
     () => writer, { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)),
-    paraIndex, (r) => retired.push(r))
+    paraIndex, (r) => retired.push(r), spanningDeletionCache)
   return { ...fns, released, made, paraIndex, ranges, retired }
 }
 
@@ -64,18 +66,98 @@ test('a delete in a joined Final/Margin view drops that index first and still ru
   const kept = worker()
   kept.deleteKey(false, () => {})
   assert.equal(kept.paraIndex.ranges, kept.ranges, 'no joined paragraphs: the index survives')
+  const unknown = worker({ joined: 'unknown' })
+  unknown.deleteKey(false, () => {})
+  assert.equal(unknown.paraIndex.ranges, null, 'an unknown answer counts as joined (master behaviour: drop the index)')
+  const inline = worker({ joined: true, view: 'all' })
+  inline.deleteKey(false, () => {})
+  assert.equal(inline.paraIndex.ranges, inline.ranges, 'the inline view never joins paragraphs')
   const seam = worker({ joined: true, atStart: true })
   let depth = -1
   seam.deleteKey(false, () => { depth = seam.depth() })
   assert.equal(depth, 0, 'a paragraph join is never text-only'); assert.equal(seam.paraIndex.ranges, seam.ranges, 'the full path drops it itself')
 })
 
-test('joined is decided when the index is built (readers pay the scan, keys never do)', () => {
+test('neither the index build nor a key scans the redlines (~850 ms at 1,000 tracked changes)', () => {
   const build = source.slice(source.indexOf('function buildParaIndex('), source.indexOf('function getParaIndex('))
-  assert.match(build, /paraIndex\.joined = paraIndex\.viewMode !== 'all' && hasParagraphSpanningDeletion\(\);/)
-  assert.match(build, /paraIndex\.viewMode = 'all'; paraIndex\.joined = false;/, 'a parked inline index is never joined')
+  assert.doesNotMatch(build, /hasParagraphSpanningDeletion/)
   const keys = source.slice(source.indexOf('function inParagraphDelete('), source.indexOf('let textOnlyEdits = 0;'))
   assert.doesNotMatch(keys, /hasParagraphSpanningDeletion|revisionViewState/)
+})
+
+const keepFns = source.slice(source.indexOf('let spanningKeepDepth = 0;'), source.indexOf('// ---- 宿主整篇读'))
+// Cursor fake on positions: paragraph p spans [p*10, p*10+9]; vc start/end are positions (end may precede start).
+function keeper({ start = 12, end = 15, recording = true, view = 'all', cell = false, foreign = false } = {}) {
+  const released = [], made = []
+  const own = (o) => { made.push(o); return o }
+  const vc = {
+    isCollapsed: () => start === end, getPropertyValue: (n) => (n === 'Cell' && cell ? {} : null),
+    getStart: () => own({ pos: start }), getEnd: () => own({ pos: end }),
+  }
+  const body = own({
+    createTextCursorByRange: (r) => { if (foreign) throw Error('IllegalArgumentException'); const c = own({ pos: r.pos, gotoEndOfParagraph: () => { c.pos = Math.floor(c.pos / 10) * 10 + 9 } }); return c },
+    compareRegionStarts: (a, b) => Math.sign(b.pos - a.pos),
+  })
+  const xModel = { getText: () => body, getPropertyValue: (n) => (n === 'RecordChanges' ? recording : null) }
+  const { keepsSpanningAnswer, selectionInOneBodyParagraph } = new Function('ctrl', 'xModel', 'releaseUno', 'revisionViewState',
+    `${keepFns}; return { keepsSpanningAnswer, selectionInOneBodyParagraph }`)(
+    { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)), () => ({ mode: view }))
+  return { keepsSpanningAnswer, selectionInOneBodyParagraph, vc, released, made }
+}
+
+test('Enter and a deletion inside one body paragraph keep the deleted-paragraph-mark answer', () => {
+  assert.equal(keeper().keepsSpanningAnswer('delete_selection', {}, false), true, 'selection inside one paragraph')
+  assert.equal(keeper({ start: 15, end: 12 }).keepsSpanningAnswer('delete_selection', {}, false), true, 'backwards selection')
+  assert.equal(keeper({ end: 19 }).keepsSpanningAnswer('delete_selection', {}, false), true, 'up to the paragraph end, mark excluded')
+  assert.equal(keeper({ start: 13, end: 13 }).keepsSpanningAnswer('insert_paragraph', {}, false), true, 'Enter, recording')
+  assert.equal(keeper({ end: 15 }).keepsSpanningAnswer('insert_paragraph', {}, false), true, 'Enter without replaceSelection collapses first')
+  assert.equal(keeper({ end: 15 }).keepsSpanningAnswer('insert_paragraph', { replaceSelection: true }, false), true)
+  assert.equal(keeper({ start: 13, end: 13, recording: false, view: 'final' }).keepsSpanningAnswer('insert_paragraph', {}, false), true, 'deletions hidden')
+  assert.equal(keeper({ start: 13, end: 13, recording: false }).keepsSpanningAnswer('insert_paragraph', {}, true), true, 'AI write: tracked')
+})
+
+test('everything else leaves the answer unknown (next view change or export rescans)', () => {
+  assert.equal(keeper({ end: 21 }).keepsSpanningAnswer('delete_selection', {}, false), false, 'selection across a mark')
+  assert.equal(keeper({ start: 21, end: 12 }).keepsSpanningAnswer('delete_selection', {}, false), false, 'backwards, across a mark')
+  assert.equal(keeper({ end: 21 }).keepsSpanningAnswer('insert_paragraph', { replaceSelection: true }, false), false)
+  assert.equal(keeper({ start: 13, end: 13, recording: false }).keepsSpanningAnswer('insert_paragraph', {}, false), false,
+    'untracked Enter in the inline view: could land inside shown deleted text')
+  assert.equal(keeper({ cell: true }).keepsSpanningAnswer('delete_selection', {}, false), false, 'table cell')
+  assert.equal(keeper({ foreign: true }).keepsSpanningAnswer('delete_selection', {}, false), false, 'another story')
+  for (const a of ['replace_selection', 'insert_at_cursor', 'delete_backward', 'paste', 'undo']) assert.equal(keeper().keepsSpanningAnswer(a, {}, false), false, a)
+  for (const opts of [{}, { end: 21 }, { foreign: true }]) {
+    const k = keeper(opts); k.selectionInOneBodyParagraph(k.vc)
+    assert.deepEqual(k.made.filter((o) => !k.released.includes(o)), [], 'every UNO object released ' + JSON.stringify(opts))
+  }
+})
+
+test('a kept edit carries the answer through the full-path invalidation; others do not', () => {
+  const fn = source.slice(source.indexOf('function invalidateParaIndex('), source.indexOf('// AI 的最终文本守卫切隐藏修订'))
+  const xModel = {}
+  const run = (keep, cache) => new Function('xModel', 'spanningDeletionCache', 'retireRanges', `
+    let paraIndexEpoch = 0, exportInFlight = false, viewChangeInFlight = false, textOnlyEditDepth = 0, completionSnapshot = 1
+    let reviewRevision = 7, spanningKeepDepth = ${keep}; const paraIndex = { ranges: null }, parkedParaIndexes = new Map()
+    function retireParkedParaIndexes() {}
+    ${fn}
+    invalidateParaIndex(); invalidateParaIndex(); return reviewRevision`)(xModel, cache, () => {})
+  const kept = { model: xModel, revision: 7, value: false }
+  assert.equal(run(1, kept), 9); assert.equal(kept.revision, 9, 'carried across both broadcasts')
+  const plain = { model: xModel, revision: 7, value: false }
+  run(0, plain); assert.equal(plain.revision, 7, 'an unhinted edit leaves it stale')
+  const stale = { model: xModel, revision: 5, value: false }
+  run(1, stale); assert.equal(stale.revision, 5, 'an older answer is not revived')
+})
+
+test('the carry spans the deferred invalidation fired when the listener resumes', () => {
+  const fn = source.slice(source.indexOf('function withModifySuspended('), source.indexOf('// AI 命令里不需要强制留痕的'))
+  const seen = []
+  const w = new Function('log', `let textOnlyEdits = 0, textOnlyEditDepth = 0, spanningKeepDepth = 0
+    function suspendModifyListener() {} function resumeModifyListener() { log('resume', spanningKeepDepth) }
+    ${fn}; return { withModifySuspended, depth: () => spanningKeepDepth }`)((...a) => seen.push(a.join(':')))
+  w.withModifySuspended(() => seen.push('edit:' + w.depth()), false, true)
+  assert.deepEqual(seen, ['edit:1', 'resume:1']); assert.equal(w.depth(), 0)
+  assert.throws(() => w.withModifySuspended(() => { throw Error('engine') }, false, true)); assert.equal(w.depth(), 0)
+  seen.length = 0; w.withModifySuspended(() => {}, false, false); assert.deepEqual(seen, ['resume:0'])
 })
 
 test('a text-only edit carries the deleted-paragraph-mark answer to the next revision (no rescan per key)', () => {
@@ -103,10 +185,9 @@ test('Final/Margin view: a deleted paragraph mark is found through the redline h
     const own = (o) => { made.push(o); return o }
     const enumOf = (items, mine = true) => { const e = { i: 0, hasMoreElements() { return this.i < items.length }, nextElement() { return own(items[this.i++]) } }; return mine ? own(e) : e }
     const body = { createTextCursorByRange: () => own({ gotoEndOfParagraph() {} }), compareRegionStarts: () => -1 }
-    // the outer redline enumeration predates this check and is not released (counted only for the handles below)
     const xModel = { getText: () => body, getRedlines: () => ({ createEnumeration: () => enumOf(redlines.map((r) => ({
-      getPropertyValue: (n) => n === 'RedlineType' ? r.type : n === 'RedlineText' ? (r.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: r.paras }, () => ({}))) })) : own({}),
-    })), false) }) }
+      getPropertyValue: (n) => n === 'RedlineType' ? r.type : n === 'RedlineText' ? (r.broken ? (() => { throw Error('UnknownProperty') })() : r.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: r.paras }, () => ({}))) })) : own({}),
+    }))) }) }
     const value = new Function('xModel', 'releaseUno', `let reviewRevision = 1, spanningDeletionCache = { model: null }
       ${fn}; return hasParagraphSpanningDeletion()`)(xModel, (...o) => released.push(...o.filter(Boolean)))
     return { value, leaked: made.filter((o) => !released.includes(o)).length }
@@ -114,6 +195,7 @@ test('Final/Margin view: a deleted paragraph mark is found through the redline h
   assert.deepEqual(scan([{ type: 'Delete', paras: 1 }, { type: 'Delete', paras: 2 }]), { value: true, leaked: 0 })
   assert.deepEqual(scan([{ type: 'Delete', paras: 1 }, { type: 'Insert' }, { type: 'Delete', paras: 1 }]), { value: false, leaked: 0 })
   assert.deepEqual(scan([{ type: 'Delete', paras: null }]), { value: false, leaked: 0 }, 'inline view: position check')
+  assert.deepEqual(scan([{ type: 'Delete', broken: true }]), { value: true, leaked: 0 }, 'an unreliable read counts as yes')
 })
 
 test('every engine handle the check creates is released (releaseUno rule, dev-board#2166)', () => {
@@ -135,7 +217,7 @@ test('textOnlyIf marks exactly the edit it wraps, also when the edit throws', ()
 })
 
 test('Backspace and Delete may run text-only under the suspended modify listener', () => {
-  assert.match(source, /withModifySuspended\(body, TEXT_ONLY_CAPABLE_ACTIONS\.has\(action\)\)/)
+  assert.match(source, /withModifySuspended\(body, TEXT_ONLY_CAPABLE_ACTIONS\.has\(action\), keepsSpanningAnswer\(action, p, trackWrite\)\)/)
   const set = source.match(/const TEXT_ONLY_CAPABLE_ACTIONS = new Set\(\[([^\]]*)\]\)/)[1]
   for (const a of ['insert_at_cursor', 'delete_backward', 'delete_forward']) assert.ok(set.includes(`'${a}'`), a)
   assert.ok(!set.includes('delete_selection') && !set.includes('insert_paragraph'), 'structure edits stay on the full path')
