@@ -433,12 +433,12 @@ const activityLabel = (entry, index) => {
       sec: running.startTime ? Math.max(0, Math.round((now.value - running.startTime) / 1000)) : 0
     })
   }
-  if (hasError(entry)) return t('chat.timelineExecutionError', { n: count })
+  if (hasError(entry)) return t('chat.timelineExecutionError', { n: count }, count)
   // 计划停机等审批（dev-board#2110）：这一轮只做了准备，「已执行 N 项操作」会被读成计划已经跑了
   if (!isActive(entry, index) && timeline.value.some(e => e.type === 'artifact' && isApprovalPending(e.data))) {
-    return t('chat.timelineAwaitingApproval', { n: count })
+    return t('chat.timelineAwaitingApproval', { n: count }, count)
   }
-  return t(isActive(entry, index) ? 'chat.timelineExecuting' : 'chat.timelineExecuted', { n: count })
+  return isActive(entry, index) ? t('chat.timelineExecuting', { n: count }, count) : t('chat.timelineExecuted', { n: count }, count)
 }
 
 // ---- 审批卡视觉强调 ----
