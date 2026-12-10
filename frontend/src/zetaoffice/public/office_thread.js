@@ -380,7 +380,7 @@ function paragraphNumberingOf(paragraph) {
 // (2) 索引绑定 xModel 引用，换文档（load_document / 测试探针直接换 xModel）自然
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
-const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
+const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '', joined: false };
 // Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
 let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
@@ -445,6 +445,20 @@ function hasParagraphSpanningDeletion() {
         return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
       } finally { releaseUno(c); }
     };
+    // Final/Margin view hide a deleted paragraph mark by really joining the two paragraphs, so the position check
+    // sees one paragraph there. In those views the redline carries its hidden text instead: a deleted mark shows up as
+    // a second paragraph in it. null = no hidden text (inline view): use the position check (dev-board#2169).
+    const hiddenSpans = function (r) {
+      let t = null, ten = null, first = null, second = null;
+      try {
+        t = r.getPropertyValue('RedlineText');
+        if (!t) return null;
+        ten = t.createEnumeration();
+        if (ten.hasMoreElements()) first = ten.nextElement();
+        if (ten.hasMoreElements()) second = ten.nextElement();
+        return !!second;
+      } catch (e) { return null; } finally { releaseUno(second, first, ten, t); }
+    };
     const en = xModel.getRedlines().createEnumeration();
     while (!value && en.hasMoreElements()) {
       const r = en.nextElement();
@@ -453,6 +467,8 @@ function hasParagraphSpanningDeletion() {
         let type = '';
         try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
         if (type !== 'Delete') continue;
+        const hidden = hiddenSpans(r);
+        if (hidden !== null) { value = hidden; continue; }
         rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
         if (!rs || !re) continue;
         try { value = spans(rs, re) || spans(re, rs); }
@@ -467,6 +483,41 @@ function hasParagraphSpanningDeletion() {
 // 跟着内容走，索引照样可用。只前进正文版本号（补全令牌、宿主的版本围栏照常失效），不重建索引：
 // 重建 1800 段要半秒，期间 office 线程被占住，律师打的字排在后面上屏。
 let textOnlyEditDepth = 0;
+// dev-board#2169 (c1): a collapsed Backspace/Delete inside one body paragraph changes no paragraph structure, so,
+// like a typed run, it keeps the paragraph index (one rebuild is ~450 ms at 1,500 paragraphs and the first reader
+// after every key paid it). Model-based, never view-based: in Final view a caret that looks mid-paragraph can sit at
+// the model start of a paragraph whose previous mark is a hidden tracked deletion; isStartOfParagraph sees the model
+// and keeps the full path. Selections, paragraph starts (Backspace) and ends (Delete, also before a table), and
+// anything outside the body text (cells, headers, footnotes) keep the full invalidation.
+function inParagraphDelete(forward) {
+  if (!isWriterDoc()) return false;
+  let body = null, bodyStart = null, c = null;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (!vc.isCollapsed()) return false;
+    body = xModel.getText(); bodyStart = body.getStart();
+    try { body.compareRegionStarts(bodyStart, vc); } catch (e) { return false; }   // another story
+    try { if (vc.getPropertyValue('Cell')) return false; } catch (e) { /* no cell property: body text */ }
+    c = body.createTextCursorByRange(vc);
+    return forward ? !c.isEndOfParagraph() : !c.isStartOfParagraph();
+  } catch (e) { return false; }
+  finally { releaseUno(c, bodyStart, body); }
+}
+// Final/Margin view join the two paragraphs around a deleted paragraph mark; a new tracked deletion then leaves the
+// joined paragraph's cached object reading '' (typed text does not; e2e final-view-delete-index). Such an index is
+// dropped before the delete and the next reader rebuilds it. paraIndex.joined is decided when the index is built,
+// so the key itself never scans the redlines (dev-board#2166).
+function deleteKey(forward, dispatch) {
+  const inPara = inParagraphDelete(forward);
+  if (inPara && paraIndex.joined && paraIndex.ranges && paraIndex.model === xModel) {
+    retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
+  }
+  textOnlyIf(inPara, dispatch);
+}
+function textOnlyIf(textOnly, fn) {
+  if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
+  try { return fn(); } finally { if (textOnly) textOnlyEditDepth--; }
+}
 let textOnlyEdits = 0; // counts text-only inserts, so a suspended listener's one deferred invalidation keeps their meaning
 // ---- 宿主整篇读的「最终文本」不切视图（台账 B11）-------------------------------
 // 即时审校/写作辅助要读「改后的样子」。原做法是读前把修订显示切到「隐藏删除」、读完切回：
@@ -551,6 +602,9 @@ function invalidateParaIndex() {
   const viewOnly = exportInFlight || viewChangeInFlight;
   if (textOnlyEditDepth > 0 && !viewOnly) {
     completionSnapshot = null; reviewRevision++;
+    // A text-only edit (in-paragraph insert or delete) never adds or removes a deleted paragraph mark: carry the
+    // answer forward, or every key in Final view would rescan all redlines (dev-board#2169).
+    if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
     if (paraIndex.ranges && paraIndex.model === xModel) paraIndex.revision = reviewRevision;
     for (const parked of parkedParaIndexes.values()) if (parked.model === xModel) parked.revision = reviewRevision;
     return;
@@ -595,7 +649,7 @@ function buildParaIndex() {
     parkedParaIndexes.delete(key);
     if (parked.model === xModel && parked.revision === reviewRevision) {
       paraIndex.ranges = parked.ranges; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
-      paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all';
+      paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all'; paraIndex.joined = false;
       return paraIndex;
     }
     retireRanges(parked.ranges);
@@ -614,6 +668,7 @@ function buildParaIndex() {
   paraIndex.ranges = ranges; paraIndex.total = ranges.length; paraIndex.model = xModel;
   paraIndex.revision = reviewRevision; paraIndex.viewKey = key;
   try { paraIndex.viewMode = revisionViewState().mode; } catch (e) { paraIndex.viewMode = ''; }
+  paraIndex.joined = paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
   return paraIndex;
 }
 function getParaIndex() { return (paraIndex.ranges && paraIndex.model === xModel) ? paraIndex : buildParaIndex(); }
@@ -6953,13 +7008,13 @@ const EXEC = {
     }
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'BACKSPACE', ch: '\b' }]);
     stepOverCommentEnds(false);
-    dispatchUno('.uno:SwBackspace');
+    deleteKey(false, function () { dispatchUno('.uno:SwBackspace'); });
     return { success: true };
   },
   delete_forward() {
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'DELETE', ch: String.fromCharCode(127) }]);
     stepOverCommentEnds(true);
-    dispatchUno('.uno:Delete');
+    deleteKey(true, function () { dispatchUno('.uno:Delete'); });
     return { success: true };
   },
   // Tab / Shift+Tab（IME 覆盖层转发的唯一 Tab 动作）。Word/Writer 语义：光标在
@@ -14236,7 +14291,7 @@ function execCommand(reqId, action, params) {
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
-      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, action === 'insert_at_cursor') : body();
+      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
@@ -14259,6 +14314,8 @@ function execCommand(reqId, action, params) {
 // 1000 处修订时一次退格约 790 次回调。键盘的退格/删除/剪切（先复制再 delete_backward）、粘贴、回车、输入和 AI 的
 // 单次编辑都经这里：执行期间摘下监听器，结束装回并补发一次 modified——宿主只要「改过了」这一个信号。只限 Writer：
 // Calc/Impress 的按键走 postNativeKeys，异步发回主线程，摘监听器盖不住。
+// Actions that may run as a text-only edit (insert_at_cursor; Backspace/Delete inside one paragraph, dev-board#2169).
+const TEXT_ONLY_CAPABLE_ACTIONS = new Set(['insert_at_cursor', 'delete_backward', 'delete_forward']);
 const SINGLE_EDIT_ACTIONS = new Set(['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_paragraph', 'insert_at_cursor']);
 // With the listener attached, a text-only insert's callbacks all fire inside textOnlyEditDepth and only advance the
 // revision, keeping the paragraph index (台账 B11). The one deferred invalidation must keep that meaning, or every
