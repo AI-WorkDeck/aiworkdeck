@@ -813,7 +813,8 @@ class DocInsightServiceTest {
             "584", "当事人一方不履行合同义务或者履行合同义务不符合约定，造成对方损失的，损失赔偿额应当相当于因违约所造成的损失，"
                     + "包括合同履行后可以获得的利益；但是，不得超过违约一方订立合同时预见到或者应当预见到的因违约可能造成的损失。",
             "186", "因当事人一方的违约行为，损害对方人身权益、财产权益的，受损害方有权选择请求其承担违约责任或者侵权责任。",
-            "3", "公司是企业法人，有独立的法人财产，享有法人财产权。");
+            "3", "公司是企业法人，有独立的法人财产，享有法人财产权。",
+            "585", "当事人可以约定一方违约时应当根据违约情况向对方支付一定数额的违约金，也可以约定因违约产生的损失赔偿额的计算方法。");
 
     @Test
     @DisplayName("P-2094：正确引用 + 法宝顺带的相邻条文 → 不报存疑；每条 1 处；出处是本句")
@@ -851,6 +852,28 @@ class DocInsightServiceTest {
             assertEquals(1, quote.split("《", -1).length - 1, "出处不许串进邻句的引用：" + quote);
             assertTrue(P2094_TEXT.contains(quote), "出处必须逐字可定位：" + quote);
         }
+    }
+
+    @Test
+    @DisplayName("P-2094 反例：584 的内容写成第五百八十五条 → 仍报存疑，候选是 584")
+    void 条号写错仍报存疑() throws Exception {
+        when(docText.extractText(any())).thenReturn("根据《民法典》第五百八十五条，损失赔偿额应当相当于因违约所造成的损失。\n");
+        when(model.generate(anyList())).thenReturn(modelReply("{}"));
+        stubExternalsOk();
+        props.setCitationServer(CITATION_SERVER);
+        props.setCitationTool("adjust_provisions");
+        when(mcp.callTool(eq(CITATION_SERVER), eq("adjust_provisions"), anyMap())).thenReturn(
+                "[" + article("中华人民共和国民法典", "585") + "," + article("中华人民共和国民法典", "584") + ","
+                        + article("中华人民共和国民法典", "577") + "]");
+
+        awaitStatus(newService().startParse(UID, PID, DOC).runId(), DocInsightRun.STATUS_DONE);
+
+        List<DocInsightFinding> found = citationFindings();
+        assertEquals(1, found.size(), found.toString());
+        assertEquals(DocInsightFinding.KIND_CITATION_MISMATCH, found.get(0).getKind());
+        assertTrue(found.get(0).getDetailJson().contains("\"articleNumber\":\"584\""), found.get(0).getDetailJson());
+        assertFalse(found.get(0).getDetailJson().contains("\"articleNumber\":\"577\""),
+                "只列真正对得上的候选：" + found.get(0).getDetailJson());
     }
 
     private static String article(String title, String no) {
