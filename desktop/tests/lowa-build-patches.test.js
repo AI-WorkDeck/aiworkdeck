@@ -832,7 +832,7 @@ test('review geometry comment rects: inserted once into the review geometry, ide
     const once = fs.readFileSync(cxx, 'utf8')
     assert.equal(once.split('void lcl_WriteReviewRangeRects(').length, 2)
     assert.ok(once.indexOf('void lcl_WriteReviewRangeRects(') < once.indexOf('OUString lcl_ReadReviewGeometry('))
-    assert.match(once, /if \(pMark && pMark->IsExpanded\(\)\) \/\/ AWD dev-board#2199\n\s+lcl_WriteReviewRangeRects\(aJson, rShell, pMark->GetMarkStart\(\), pMark->GetMarkEnd\(\)\);/)
+    assert.match(once, /if \(pMark && pMark->IsExpanded\(\)\) \/\/ AWD dev-board#2199\r?\n\s+lcl_WriteReviewRangeRects\(aJson, rShell, pMark->GetMarkStart\(\), pMark->GetMarkEnd\(\)\);/)
     assert.match(once, /aCursor\.FillRects\(\);/)
     assert.equal(once.split('aJson.put("commentRects", true);').length, 2)
     const r2 = run()
