@@ -229,8 +229,37 @@ class AgentOrchestratorDocumentSummaryTest {
 
     @Test
     void noBodyNeverAsksForSummary() {
-        run(startStream(), AiMessage.from("<thinking>隐藏正文</thinking>"));
+        ScriptModel model = run(startStream(), AiMessage.from("<thinking>隐藏正文</thinking>"),
+                AiMessage.from("<thinking>隐藏正文</thinking>"));
+        assertEquals(3, model.calls.get(), "one quiet retry, then the real error; never a summary round");
         assertFalse(eventText("doc_stream_data").contains("隐藏正文"));
+        assertTrue(eventText("error").contains("内容没能写进文档"));
+    }
+
+    // dev-board#2238：流式轮一个字正文都没写进文档——第一次悄悄重来一轮，第二次是真错误、结束本轮
+    @Test
+    void emptyStreamRoundRetriesQuietlyOnceAndTheRetryWritesTheBody() {
+        ScriptModel model = run(startStream(), startStream(), AiMessage.from("信件正文。"),
+                AiMessage.from("<final>写好了。</final>"));
+        assertEquals(4, model.calls.get());
+        List<ChatMessage> retryInput = model.seenMessages.get(2);
+        assertTrue(((UserMessage) retryInput.get(retryInput.size() - 1)).singleText().contains("没有任何正文写进文档"));
+        verify(toolRegistry, times(1)).execute(any(), any(), any()); // the empty round's tool call never runs
+        assertTrue(eventText("doc_stream_data").contains("信件正文"));
+        assertEquals(1, sseEvents.stream().filter("doc_stream_end"::equals).count(), "no failure notice for the retried round");
+        assertFalse(sseEvents.contains("error"));
+        assertTrue(eventText("text_delta").contains("写好了"));
+    }
+
+    @Test
+    void secondEmptyStreamRoundEndsTheTurnWithARealError() {
+        ScriptModel model = run(startStream(), startStream(), startStream());
+        assertEquals(3, model.calls.get(), "no third chance and no improvised insert-tool fallback");
+        verify(toolRegistry, times(1)).execute(any(), any(), any());
+        assertTrue(eventText("error").contains("内容没能写进文档"));
+        assertEquals(1, sseEvents.stream().filter("doc_stream_end"::equals).count());
+        assertTrue(eventText("doc_stream_end").contains("false"));
+        assertFalse(streaming.get());
     }
     @Test
     void summaryNativeToolIsNotExecutedOrPersistedAsACall() {

@@ -451,6 +451,8 @@ public class AgentOrchestrator {
         boolean documentSummaryOnly;
         // The summary-only round answered with a tool call once already; the next one is final (dev-board#2229).
         boolean documentSummaryRetried;
+        // 流式写入轮一个字正文都没落进文档的悄悄重试已用掉（dev-board#2238）：再空一次就是真错误，结束本轮
+        boolean emptyStreamRetried;
         // 上下文溢出后的强制压缩重试次数（每个成功完成的轮次清零；上限 1，压不动就终态）
         int overflowCompactions;
         // 当前活跃文档 ID（来自 activeContext 或 doc_open_file），用于修改前自动创建检查点
@@ -1320,6 +1322,7 @@ public class AgentOrchestrator {
         guard.abandonDecision();
         guard.documentSummaryOnly = false;
         guard.documentSummaryRetried = false;
+        guard.emptyStreamRetried = false;
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -3402,6 +3405,12 @@ public class AgentOrchestrator {
             // 读要在 setStreamingMode(false) 之前：关闭流式不清这个标记，但顺序摆错了容易被后来人改坏
             boolean streamWrote = editorBridgeService.hasStreamedContent(conversationId);
             editorBridgeService.setStreamingMode(conversationId, false);
+            // 流式轮一个字正文都没进文档（dev-board#2238）：第一次悄悄重来一轮（文档保持流式、
+            // 不发 doc_stream_end，用户面前没有失败提示）；第二次是真错误，结束本轮——
+            // 不再放模型改用插入/重写类工具即兴补救（那一路写出过一份夹着 30 个空段的副本）。
+            boolean emptyStream = wasStreaming && !streamWrote;
+            if (wasStreaming && streamWrote) guard.emptyStreamRetried = false;
+            boolean retryEmptyStream = emptyStream && !guard.emptyStreamRetried && !guard.isCancelled();
             // 通知前端流式写入结束：消费端冲掉缓冲后命令 worker 收尾
             //（写掉未换行的尾行/未闭合的尾表并复位 markdown 转换状态机）
             // wrote=false 表示这一轮一个字的正文都没送出去（dev-board#465），前端据此
@@ -3409,10 +3418,13 @@ public class AgentOrchestrator {
             if (wasStreaming) {
                 if (!streamWrote) {
                     log.warn("Streaming round for {} produced no document text (model likely wrapped the body "
-                            + "in a hidden protocol tag or never emitted it)", conversationId);
+                            + "in a hidden protocol tag or never emitted it){}", conversationId,
+                            retryEmptyStream ? "; retrying the round once" : "");
                 }
-                sendRunEvent(guard, "doc_stream_end",
-                        java.util.Map.of("status", "finished", "wrote", streamWrote));
+                if (!retryEmptyStream) {
+                    sendRunEvent(guard, "doc_stream_end",
+                            java.util.Map.of("status", "finished", "wrote", streamWrote));
+                }
             }
 
             // 检查是否被取消
@@ -3424,7 +3436,32 @@ public class AgentOrchestrator {
             
             // 确保在回调线程中也能访问 conversationId（解决 ThreadLocal 线程隔离问题）
             editorBridgeService.setCurrentConversationId(conversationId);
-            
+
+            if (retryEmptyStream) {
+                // 这一轮的回复（多半是又一次 doc_start_stream，或把正文包进了隐藏标签）不入栈、不执行
+                guard.emptyStreamRetried = true;
+                editorBridgeService.setStreamingMode(conversationId, true);
+                messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                        "[系统提醒] 刚才这一轮没有任何正文写进文档，文档仍是空的，流式写入仍然开着。"
+                                + "现在直接输出文书正文（严格 Markdown），不要调用任何工具，不要把正文放进任何标签。",
+                        "[System reminder] Nothing from the last round reached the document; it is still empty and "
+                                + "streaming is still on. Output the document body now as strict Markdown: no tool calls, "
+                                + "and do not put the body inside any tag.")));
+                continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                        depth + 1, executionLog, agentMode, guard);
+                return;
+            }
+            if (emptyStream && !guard.isCancelled()) {
+                log.warn("Streaming round for {} produced no document text twice; ending the turn", conversationId);
+                handleStreamErrorTerminal(guard, projectId, userId,
+                        new IllegalStateException(LangText.of(
+                                "内容没能写进文档：模型连续两次没有输出正文。文档没有被改动，请重发这条消息。",
+                                "The content could not be written into the document: the model produced no body text "
+                                        + "twice. The document was not changed; please send the message again.")),
+                        null, executionLog);
+                return;
+            }
+
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             if (summaryOnly) {
                 // Buffer this round until validated: neither native nor XML tool hallucinations
