@@ -61,6 +61,8 @@ const root=${JSON.stringify(root)},home=${JSON.stringify(home)},run=${JSON.strin
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
 fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.versions,pid:process.pid,paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
 app.on('browser-window-created',(_,window)=>window.setContentSize(1400,900));
+// AWD_HIDDEN_WINDOW=1: every window is created hidden and never shown or focused (machines where nothing may open a window).
+if(process.env.AWD_HIDDEN_WINDOW==='1'){const Module=require('module'),electron=require('electron');try{app.dock&&app.dock.hide()}catch(e){}app.focus=()=>{};const BW=new Proxy(electron.BrowserWindow,{construct(T,a){const w=new T({...(a[0]||{}),show:false,paintWhenInitiallyHidden:true});w.show=()=>{};w.showInactive=()=>{};w.focus=()=>{};w.moveTop=()=>{};return w}});const patched=new Proxy(electron,{get(t,k){return k==='BrowserWindow'?BW:t[k]}});const load=Module._load;Module._load=function(r){return r==='electron'?patched:load.apply(this,arguments)}}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.anim){const {BrowserWindow}=require('electron');const [a,b]=c.anim;let i=0;const n=20;const t=setInterval(()=>{i++;const w=Math.round(a[0]+(b[0]-a[0])*i/n),h=Math.round(a[1]+(b[1]-a[1])*i/n);for(const x of BrowserWindow.getAllWindows())x.setContentSize(w,h);if(i>=n)clearInterval(t)},15)}else if(c.size){const {BrowserWindow}=require('electron');for(const w of BrowserWindow.getAllWindows())w.setContentSize(c.size[0],c.size[1])}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
@@ -161,6 +163,7 @@ async function start(phase) {
   page = await until(async () => (await browser.pages()).find(p => p.url().includes('/h5/index.html')), 60000)
   await page.evaluate(HOST_INSTRUMENT)
   await page.evaluateOnNewDocument(HOST_INSTRUMENT)
+  if (env.AWD_HIDDEN_WINDOW === '1') await (await page.createCDPSession()).send('Emulation.setFocusEmulationEnabled', { enabled: true })
   const paths = JSON.parse(fs.readFileSync(path.join(run, 'paths.json')))
   assert.ok(Object.values(paths.paths).every(p => p.startsWith(run + path.sep)), 'Electron paths must stay inside the run directory')
   write(`${phase}-paths.json`, paths)
