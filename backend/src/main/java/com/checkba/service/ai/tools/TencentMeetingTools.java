@@ -6,6 +6,7 @@ package com.checkba.service.ai.tools;
 import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.repository.TencentMeetingRecordRepository;
 import com.checkba.service.LangText;
+import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.tmeet.TencentMeetingService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,26 +40,15 @@ public class TencentMeetingTools implements AgentToolComponent {
     public String listSynced(Long projectId, String keyword, java.time.LocalDate from, java.time.LocalDate to) {
         log.info("Tool: meeting_list(tencent builtin) projectId={} keyword={}", projectId, keyword);
 
-        List<TencentMeetingRecord> list;
+        // 只列调用者自己同步的会议；优先本项目已绑定的，没有就退回自己的全部（最多 20 条）
+        Long userId = ProjectContextHolder.getUserId();
+        if (userId == null) return "Error: no signed-in user for this request.";
+        List<TencentMeetingRecord> list = keyword != null && !keyword.isBlank()
+                ? recordRepository.findByUserIdAndSubjectContainingIgnoreCaseOrderByStartTimeDesc(userId, keyword.trim())
+                : recordRepository.findByUserIdOrderByStartTimeDesc(userId);
         if (projectId != null) {
-            if (keyword != null && !keyword.isBlank()) {
-                list = recordRepository.findByProjectIdAndSubjectContainingIgnoreCaseOrderByStartTimeDesc(projectId, keyword.trim());
-            } else {
-                list = recordRepository.findByProjectIdOrderByStartTimeDesc(projectId);
-            }
-        } else {
-            list = recordRepository.findAll();
-        }
-
-        if ((list == null || list.isEmpty()) && projectId != null) {
-            list = recordRepository.findAll();
-            if (keyword != null && !keyword.isBlank()) {
-                String kw = keyword.trim().toLowerCase();
-                list = list.stream().filter(m -> m.getSubject() != null && m.getSubject().toLowerCase().contains(kw)).toList();
-            }
-            if (list.size() > 20) {
-                list = list.subList(0, 20);
-            }
+            List<TencentMeetingRecord> inProject = list.stream().filter(m -> projectId.equals(m.getProjectId())).toList();
+            list = !inProject.isEmpty() ? inProject : list.stream().limit(20).toList();
         }
 
         if (list != null && (from != null || to != null)) {
@@ -97,7 +87,9 @@ public class TencentMeetingTools implements AgentToolComponent {
     public String transcript(Long projectId, Long recordId) {
         log.info("Tool: meeting_get_transcript(tencent builtin) projectId={} recordId={}", projectId, recordId);
 
-        Optional<TencentMeetingRecord> opt = recordRepository.findById(recordId);
+        Long userId = ProjectContextHolder.getUserId();
+        Optional<TencentMeetingRecord> opt = userId == null ? Optional.empty()
+                : recordRepository.findById(recordId).filter(r -> userId.equals(r.getUserId()));
         if (opt.isEmpty()) {
             return LangText.of("未找到该腾讯会议记录 (recordId=" + recordId + ")。",
                     "Tencent meeting record not found (recordId=" + recordId + ").");

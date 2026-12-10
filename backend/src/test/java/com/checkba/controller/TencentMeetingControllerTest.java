@@ -7,8 +7,11 @@ import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.model.entity.TencentMeetingSyncConfig;
 import com.checkba.service.tmeet.TencentMeetingService;
 import com.checkba.service.tmeet.dto.TmeetAuthStatus;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.checkba.exception.UnauthorizedException;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import java.util.List;
@@ -22,11 +25,26 @@ class TencentMeetingControllerTest {
 
     private TencentMeetingService tencentMeetingService;
     private TencentMeetingController controller;
+    private MockedStatic<AuthController> auth;
 
     @BeforeEach
     void setUp() {
+        auth = Mockito.mockStatic(AuthController.class);
+        auth.when(() -> AuthController.getUserIdFromSession(Mockito.any())).thenReturn(null);
+        auth.when(() -> AuthController.getUserIdFromSession("s1")).thenReturn(1L);
         tencentMeetingService = Mockito.mock(TencentMeetingService.class);
         controller = new TencentMeetingController(tencentMeetingService);
+    }
+
+    @AfterEach
+    void tearDown() { auth.close(); }
+
+    @Test
+    void anonymousCallerIsRefusedNotTreatedAsUser1() {
+        assertThrows(UnauthorizedException.class, () -> controller.getConfig(null));
+        assertThrows(UnauthorizedException.class, () -> controller.getMeeting(null, 0L));
+        assertThrows(UnauthorizedException.class, () -> controller.startLogin(null));
+        Mockito.verifyNoInteractions(tencentMeetingService);
     }
 
     @Test
@@ -39,7 +57,7 @@ class TencentMeetingControllerTest {
                 .build();
         when(tencentMeetingService.getAuthStatus()).thenReturn(status);
 
-        Map<String, Object> resp = controller.getAuthStatus();
+        Map<String, Object> resp = controller.getAuthStatus("s1");
         assertEquals(0, resp.get("code"));
         assertEquals(status, resp.get("data"));
     }
@@ -53,7 +71,7 @@ class TencentMeetingControllerTest {
 
         when(tencentMeetingService.getOrCreateConfig(anyLong())).thenReturn(cfg);
 
-        Map<String, Object> getResp = controller.getConfig(null);
+        Map<String, Object> getResp = controller.getConfig("s1");
         assertEquals(0, getResp.get("code"));
         assertEquals(cfg, getResp.get("data"));
     }
@@ -69,12 +87,12 @@ class TencentMeetingControllerTest {
         when(tencentMeetingService.buildMinutesKickoffPrompt(record)).thenReturn("腾讯会议纪要：请根据...");
         when(tencentMeetingService.buildTodosKickoffPrompt(record)).thenReturn("腾讯会议待办：请提取...");
 
-        Map<String, Object> minResp = controller.minutesPrompt(null, 10L);
+        Map<String, Object> minResp = controller.minutesPrompt("s1", 10L);
         assertEquals(0, minResp.get("code"));
         Map<?, ?> minData = (Map<?, ?>) minResp.get("data");
         assertEquals("腾讯会议纪要：请根据...", minData.get("prompt"));
 
-        Map<String, Object> todoResp = controller.todosPrompt(null, 10L);
+        Map<String, Object> todoResp = controller.todosPrompt("s1", 10L);
         assertEquals(0, todoResp.get("code"));
         Map<?, ?> todoData = (Map<?, ?>) todoResp.get("data");
         assertEquals("腾讯会议待办：请提取...", todoData.get("prompt"));
