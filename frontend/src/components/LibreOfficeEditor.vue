@@ -356,6 +356,17 @@ function autoSaveGate(lastExportMs, cmdBusy) {
   return { idleMs, forceAfterMs: Math.max(base, 4 * exportMs) }
 }
 
+// dev-board#2196: Writer drops mouse moves while an export runs, so a drag that overlaps an autosave
+// export loses its selection (Format Painter then paints the paragraph only). Autosave never starts
+// while a mouse button is down or within 300 ms of a press; a press with no release is ignored after 30 s.
+const POINTER_SAVE_HOLD_MS = 300
+const POINTER_STUCK_MS = 30000
+function pointerHoldsSave(downAt, upAt, now) {
+  if (!downAt) return false
+  if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
+  return now - downAt < POINTER_SAVE_HOLD_MS
+}
+
 export default {
   name: 'LibreOfficeEditor',
   components: { OfficeNavigation, ReviewPanel, EditorToolbar, EvidenceStaleBar },
@@ -1603,6 +1614,9 @@ export default {
             this._interactionAnnounced = true
             uni.$emit('awd:doc-interaction', { fileId: this.file && this.file.id })
           }
+        } else if (msg.type === 'pointer') {
+          if (msg.down) this._pointerDownAt = Date.now()
+          else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
           this.inputError = String(msg.message || '')
         } else if (msg.type === 'modified') {
@@ -2947,6 +2961,11 @@ export default {
     async autoSave() {
       if (!this.dirty || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       if (this.saving) { this.scheduleAutoSave(); return } // a save is in flight — retry after it
+      if (pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())) {
+        clearTimeout(this._saveTimer)
+        this._saveTimer = setTimeout(() => this.autoSave(), 150)
+        return
+      }
       // 假死根因修复：export_document 是全文档同步序列化，跑在 office 线程上会把
       // Qt 事件循环（滚动/输入/重绘）整段冻住。AI 修订风暴期间 modify 不断，旧的
       // 15s max-wait 会把导出硬塞进风暴中间 → 用户「完全无法滚动的假死」。
