@@ -25,11 +25,28 @@ cd aiworkdeck
 docker compose -f demo/compose.yml up --build
 ```
 
-When the log says `AI WorkDeck demo is ready`, open <http://localhost:8080> and then the project "Demo matter: equipment supply dispute" (the log prints a direct link). The first build downloads Maven and npm dependencies and a ~50 MB editor engine (checksum-verified, from the pinned host with the intl mirror as fallback); later starts take about a minute.
+When the log says `AI WorkDeck demo is ready`, open <http://localhost:8080> and then the project "Demo matter: equipment supply dispute" (the log prints a direct link). The first build downloads Maven and npm dependencies and a ~65 MB editor engine plus its fonts (checksum-verified; tried first from our Beijing mirror, then the pinned host and the intl mirror); later starts take about a minute.
 
 Without Docker: `./demo/run.sh` (JDK 21, Maven, Node 20+; everything stays in `demo/.run/`, never in `~/.aiworkdeck`). `PORT=8081 ./demo/run.sh` changes the port.
 
 Reset to the original state: `docker compose -f demo/compose.yml down -v`.
+
+### In mainland China
+
+Measured on a mainland home line (December 2026, Apple silicon Mac, empty Docker caches): the first `docker compose -f demo/compose.yml up --build` took **about 17 minutes**; a rebuild with warm caches was ready in 16 seconds. The editor engine and fonts come from our Beijing mirror (5 seconds). The time goes to downloading the base images from Docker Hub (about 8 minutes) and Maven dependencies (about 8 minutes). A prebuilt mainland-hosted demo image, which skips the build, is on the way (dev-board#2216).
+
+What you need:
+
+- Docker Hub: add a registry mirror. Without one, the base images did not download at all on our line. In Docker Desktop open **Settings › Docker Engine**, add a `registry-mirrors` line to the JSON, then click **Apply & restart**:
+
+  ```json
+  "registry-mirrors": ["https://docker.m.daocloud.io"]
+  ```
+
+  Any Docker Hub mirror you trust works; the one above is a third-party public mirror, not run by us.
+- Source: the ZIP (**Code › Download ZIP**, ~90 MB) is more reliable than a full `git clone`, which stalled on our line.
+
+On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo images are native arm64 and do not need Rosetta.
 
 ## Step 1: AI redline you accept or reject
 

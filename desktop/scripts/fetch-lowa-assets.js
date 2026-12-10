@@ -81,6 +81,11 @@ const LOWA_CDN = 'https://cdn.zetaoffice.net/zetaoffice_latest/';
 // trailing slash so `base + 'soffice.js'` always joins correctly.
 const LOWA_BASE = withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN);
 const usingCustomBase = LOWA_BASE !== LOWA_CDN;
+// LOWA_FONT_BASE (optional): a copy of the pinned fonts, stored under their dist names (cjk-kai.ttf, …, the
+// Fangsong ttf already extracted). Tried first for every pinned font; a miss, stall or sha mismatch falls back to
+// the upstream URL. The demo build points it at Beijing OSS, because GitHub and jsDelivr stall from mainland China
+// (dev-board#1940). Unset = upstream only, byte-identical to before.
+const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
 function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
 
@@ -120,6 +125,9 @@ const FONT_DEVANAGARI_URL = 'https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@
 // where the primary is jsDelivr, a mirror of the SAME pinned file on
 // raw.githubusercontent.com. jsDelivr intermittently answers 403/5xx, which used
 // to fail unrelated desktop builds; on such a failure we fall back to the mirror.
+// Khmer/Lao are the other way round: primary raw.githubusercontent.com, which stalls
+// from mainland China (dev-board#1940: no data in 25 s), mirror = the same pinned
+// commit on jsDelivr's gh route (answers in ~1 s there; sha256 identical).
 // The sha256 is verified whatever the source, so a mirror (or a moved `@main`)
 // can never silently change the shipped bytes.
 const FONT_PINS = {
@@ -137,8 +145,10 @@ const FONT_PINS = {
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansThai/NotoSansThai-Regular.ttf' },
   'cjk-thai-serif.ttf':  { sha256: '36718303c18459aa1a6010c71566b1487b4385e923cb13e367ff7e7fba218ae0',
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSerifThai/NotoSerifThai-Regular.ttf' },
-  'cjk-khmer.ttf':       { sha256: '5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259' },
-  'cjk-lao.ttf':         { sha256: '4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2' },
+  'cjk-khmer.ttf':       { sha256: '5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259',
+                           mirror: 'https://cdn.jsdelivr.net/gh/notofonts/noto-fonts@ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansKhmer/NotoSansKhmer-Regular.ttf' },
+  'cjk-lao.ttf':         { sha256: '4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2',
+                           mirror: 'https://cdn.jsdelivr.net/gh/notofonts/noto-fonts@ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansLao/NotoSansLao-Regular.ttf' },
   'cjk-myanmar.ttf':     { sha256: '9dd2bc76a822a974efce803a4b07302d14d01d5c1fa9e33a258d15a9cb513a7d',
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansMyanmar/NotoSansMyanmar-Regular.ttf' },
   'cjk-arabic.ttf':      { sha256: 'ceea25b464a656dc3b26849bab9356740401af62aedf1bfa8b7f0d9b75925b1b',
@@ -253,6 +263,20 @@ async function fetchAssetBody(a, headers) {
   catch (e) {
     console.warn('\n  ! ' + a.dest + ': ' + (e.message || e) + '; falling back to ' + pin.mirror);
     return fetchUrlWithRetry(pin.mirror, headers);
+  }
+}
+
+// One attempt at LOWA_FONT_BASE + dest; null (fall back to upstream) unless the bytes match the pin.
+async function fetchFontCopy(a) {
+  if (!FONT_BASE || !FONT_PINS[a.dest]) return null;
+  try {
+    const { encoding, body } = await fetchUrlWithRetry(FONT_BASE + a.dest, { 'Accept-Encoding': 'identity' }, 1);
+    if (encoding) throw new Error('font copy must be identity, got ' + encoding);
+    checkSha(body, a);
+    return body;
+  } catch (e) {
+    console.warn('\n  ! ' + a.dest + ' from font base: ' + (e.message || e) + '; using ' + a.url);
+    return null;
   }
 }
 
@@ -418,6 +442,15 @@ async function fetchAsset(a) {
     }
   }
   process.stdout.write('  ↓ ' + a.dest + ' …');
+  const copy = await fetchFontCopy(a);
+  if (copy) {
+    checkMagic(copy, a.magic, a.dest);
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath + '.part', copy);
+    fs.renameSync(destPath + '.part', destPath);
+    console.log(' ' + (copy.length / 1048576).toFixed(1) + ' MB (font base)');
+    return { size: copy.length, enc: null };
+  }
   // 'static' assets are served without encoding replay, so insist on identity.
   const reqHeaders = a.serve === 'static' ? { 'Accept-Encoding': 'identity' } : {};
   const { encoding, body } = await fetchAssetBody(a, reqHeaders);
@@ -488,4 +521,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS };

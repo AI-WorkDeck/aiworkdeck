@@ -43,6 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Demo tools unit tests
+        run: node --test demo/tools/fetch-lowa.test.mjs
+
       - name: Build and start the demo (cold, no layer cache)
         id: up
         env:
