@@ -4,6 +4,9 @@
 # 「Report a security vulnerability」入口，这里不再重复。
 blank_issues_enabled: false
 contact_links:
+  - name: 快速上手 / Quickstart (Claude Code → Word redlines)
+    url: https://github.com/AI-WorkDeck/aiworkdeck#quickstart
+    about: 让 Claude Code、Cursor 给 Word 提修订；觉得有用，点个 Star 帮更多人找到它 / Claude Code or Cursor proposes Word redlines; if it helps, a Star helps others find it.
   - name: 提问与求助 / Questions & help
     url: https://github.com/AI-WorkDeck/aiworkdeck/discussions/categories/q-a
     about: 使用问题、配置求助请到 Discussions / Ask usage and setup questions in Discussions.
