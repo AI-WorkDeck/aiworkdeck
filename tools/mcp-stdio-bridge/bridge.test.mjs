@@ -170,3 +170,14 @@ test('runs when started through an npm bin symlink (npx -y @aiworkdeck/mcp-stdio
   assert.equal(code, 2)
   assert.match(err, /loopback/)
 })
+
+test('MCP Registry metadata: server.json matches package.json (name ↔ mcpName, versions), so a version bump cannot drift', async () => {
+  const { readFileSync } = await import('node:fs')
+  const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)))
+  const server = JSON.parse(readFileSync(new URL('./server.json', import.meta.url)))
+  assert.equal(server.name, pkg.mcpName)
+  assert.equal(server.version, pkg.version)
+  assert.equal(server.packages[0].identifier, pkg.name)
+  assert.equal(server.packages[0].version, pkg.version)
+  assert.ok(server.description.length <= 100, 'registry schema: description ≤ 100 characters')
+})

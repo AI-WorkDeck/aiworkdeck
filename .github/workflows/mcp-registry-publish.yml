@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# List the MCP stdio bridge in the official MCP Registry (registry.modelcontextprotocol.io) as
+# io.github.AI-WorkDeck/aiworkdeck (dev-board#1952, Wave 3 #1). Manual trigger only: the lead dispatches it after
+# the owner's OK, and only once npm has a bridge version whose package.json carries the matching mcpName
+# (the registry checks that field to verify ownership; 0.1.1 predates it).
+# Auth: GitHub OIDC (`mcp-publisher login github-oidc`). It proves this repository belongs to the AI-WorkDeck org,
+# which grants the io.github.AI-WorkDeck/* namespace. No token is stored in this repository.
+name: Publish to MCP Registry
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: mcp-registry-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.23
+    defaults:
+      run:
+        working-directory: tools/mcp-stdio-bridge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: server.json matches package.json and the published npm package
+        run: |
+          set -euo pipefail
+          name=$(node -p "require('./server.json').name")
+          ver=$(node -p "require('./server.json').version")
+          [ "$name" = "$(node -p "require('./package.json').mcpName")" ] || { echo "server.json name != package.json mcpName"; exit 1; }
+          [ "$ver" = "$(node -p "require('./package.json').version")" ] || { echo "server.json version != package.json version"; exit 1; }
+          [ "$ver" = "$(node -p "require('./server.json').packages[0].version")" ] || { echo "server.json packages[0].version != version"; exit 1; }
+          published=$(npm view "@aiworkdeck/mcp-stdio-bridge@$ver" mcpName 2>/dev/null || true)
+          [ "$published" = "$name" ] || { echo "npm @aiworkdeck/mcp-stdio-bridge@$ver has mcpName '$published', expected '$name': publish that bridge version first (tag mcp-stdio-bridge-v$ver)"; exit 1; }
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - name: Authenticate (GitHub OIDC)
+        run: ./mcp-publisher login github-oidc
+      - name: Publish
+        run: ./mcp-publisher publish
