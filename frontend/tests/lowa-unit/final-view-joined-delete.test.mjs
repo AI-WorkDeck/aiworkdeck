@@ -18,11 +18,11 @@ const INS = (id, start) => ({ type: 'Redline', rtype: 'Insert', id, start })
 // '...甲乙' + hidden deleted mark + '丙...' (one model paragraph in Final view, P4 text continues after the mark).
 const JOINED = [T('甲乙'), DEL('7', true), T('丙丁')]
 
-// view: 'final' | 'margin' | 'all'. edge: caret at the paragraph edge the key would cross. widened: the text the
+// view: 'final' | 'margin' | 'balloons' | 'all'. edge: caret at the paragraph edge the key would cross. widened: the text the
 // inline view puts around the selected character ('' = none; 'head'/'tail' = where the character ends up).
 function rig({
   writer = true, recording = true, view = 'final', collapsed = true, cell = false, edge = false, moves = true,
-  ch = '乙', portions = JOINED, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true,
+  ch = '乙', portions = JOINED, startPara = null, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true,
 } = {}) {
   const made = [], released = [], log = []
   const own = (o) => { made.push(o); return o }
@@ -56,31 +56,39 @@ function rig({
         })
       }
       if (r.kind === 'start' && current !== 'all') {
-        return own({ gotoEndOfParagraph() {}, createEnumeration: () => enumOf([own({ createEnumeration: () => enumOf(portions.map((p) => own({
+        // startPara: the selection starts in an earlier paragraph; the joined one is read only when the cursor reaches
+        // the selection end (gotoRange)
+        let reached = !startPara
+        const paraOf = (items) => own({ supportsService: () => true, createEnumeration: () => enumOf(items.map((p) => own({
           getString: () => p.s || '',
           getPropertyValue: (n) => {
             if (n !== 'RedlineText') return ({ TextPortionType: p.type, RedlineType: p.rtype, RedlineIdentifier: p.id, IsStart: p.start })[n]
             if (p.paras === 'throw') throw Error('UnknownPropertyException')
             return p.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: p.paras }, () => own({}))) })
           },
-        }))) })]) })
+        }))) })
+        return own({ gotoEndOfParagraph() {}, gotoRange() { reached = true },
+          createEnumeration: () => enumOf([...(startPara ? [paraOf(startPara)] : []), ...(reached ? [paraOf(portions)] : [])]) })
       }
       if (r.kind === 'start') return own({ goRight() {}, getString: () => rangeText[0], getStart: () => own({ at: 'hs' }), getEnd: () => own({ at: 'he' }) })
       if (r.kind === 'end') return own({ goLeft() {}, getString: () => rangeText.at(-1), getStart: () => own({ at: 'ts' }), getEnd: () => own({ at: 'te' }) })
       return own({ getString: () => r.getString(), getStart: () => own({ at: 'cs' }), getEnd: () => own({ at: 'ce' }) })
     },
   })
-  const xModel = { getText: () => own(body), refresh: () => log.push('refresh') }
+  const um = { enterUndoContext: () => log.push('undo{'), leaveUndoContext: () => log.push('}undo') }
+  const xModel = { getText: () => own(body), refresh: () => log.push('refresh'), getUndoManager: () => um }
   const paraIndex = { model: null, ranges: null, total: 0, viewMode: view }
   const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
     'recordChangesOn', 'readShowChanges', 'readShowChangesInMargin', 'withViewOnlyChange', 'applyRevisionView',
+    'revisionViewState', 'rememberInlineUndo',
     `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3;
      ${helpers}
-     return { charBeforeHiddenMark, oneCharAtEdge, deleteInline, deleteKey, depth: () => textOnlyEditDepth }`)(
+     return { charBeforeHiddenMark, selectionBeforeHiddenMark, acrossHiddenMark, oneCharAtEdge, deleteInline, deleteKey,
+       depth: () => textOnlyEditDepth }`)(
     () => writer, { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)), paraIndex, () => {},
-    { model: null }, () => recording, () => current === 'all', () => current === 'margin',
+    { model: null }, () => recording, () => current === 'all', () => current === 'margin' || current === 'balloons',
     (fn) => { log.push('viewOnly{'); try { fn() } finally { log.push('}') } },
-    (mode) => { log.push(`view:${mode}`); current = mode })
+    (mode) => { log.push(`view:${mode}`); current = mode }, () => ({ mode: current }), () => log.push('remember'))
   const dispatch = () => {
     log.push(`dispatch@${current}:${vc.collapsed ? 'caret' : 'sel'}:depth${fns.depth()}`)
     if (dispatchThrows) throw Error('engine')
@@ -96,7 +104,7 @@ test('Backspace and Delete before a hidden deleted mark in Final view run on the
     r.deleteKey(forward, r.dispatch)
     assert.deepEqual(r.log, [
       'viewOnly{', 'view:all', 'refresh', '}',
-      'goto:cs:false', 'goto:ce:true', 'dispatch@all:sel:depth1',
+      'goto:cs:false', 'goto:ce:true', 'undo{', 'dispatch@all:sel:depth1', '}undo',
       forward ? 'collapseToEnd' : 'collapseToStart',
       'viewOnly{', 'view:final', 'refresh', '}',
     ], `forward=${forward}`)
@@ -124,7 +132,7 @@ test('the check finds a Delete redline that starts after the character and runs 
 test('everything else leaves the key to the engine untouched', () => {
   const cases = {
     'not Writer': { writer: false }, 'changes not tracked': { recording: false }, 'inline view': { view: 'all' },
-    'Margin view (engine takes it)': { view: 'margin' }, selection: { collapsed: false }, 'table cell': { cell: true },
+    'Margin view (engine takes it)': { view: 'margin' }, 'table cell': { cell: true },
     'paragraph join at the edge': { edge: true }, 'nothing to move over': { moves: false }, 'surrogate pair/field': { ch: '𠀀' },
     'another story': { foreign: true },
   }
@@ -169,4 +177,72 @@ test('the check reads the paragraph portions only, never the document redlines (
   const fn = source.slice(source.indexOf('function charBeforeHiddenMark('), source.indexOf('function oneCharAtEdge('))
   assert.doesNotMatch(fn, /getRedlines|hasParagraphSpanningDeletion/)
   assert.equal(fn.match(/getPropertyValue\('RedlineText'\)/g).length, 1, 'one hidden-text read (hiddenTextHoldsBreak)')
+})
+
+// dev-board#2234 (QA R5): a selection reaching a hidden deleted mark. Final view struck only the part after the mark;
+// Margin/balloons views accepted the other reviewer's mark deletion. Every hidden-redline view detours, deletes the
+// whole selected range as one undo entry, and comes back to the view it was in; margin views remember the entry so
+// undo/redo take it back in the inline view (dev-board#587).
+test('a selection before or across a hidden deleted mark detours in Final, Margin and balloons views', () => {
+  for (const view of ['final', 'margin', 'balloons']) for (const forward of [false, true]) {
+    const r = rig({ view, collapsed: false })
+    r.deleteKey(forward, r.dispatch)
+    assert.deepEqual(r.log, [
+      'viewOnly{', 'view:all', 'refresh', '}',
+      'goto:cs:false', 'goto:ce:true', 'undo{', 'dispatch@all:sel:depth0', '}undo',
+      ...(view === 'final' ? [] : ['remember']),
+      forward ? 'collapseToEnd' : 'collapseToStart',
+      'viewOnly{', `view:${view}`, 'refresh', '}',
+    ], `${view} forward=${forward}`)
+    assert.equal(r.view(), view, `${view} comes back`)
+    assert.deepEqual(r.leaked(), [], `${view}: handles released`)
+  }
+})
+
+test('a selection from an earlier paragraph across the hidden mark detours too', () => {
+  const r = rig({ view: 'margin', collapsed: false, startPara: [T('甲乙')] })
+  const t = r.selectionBeforeHiddenMark(false)
+  assert.ok(t, 'the paragraphs up to the selection end are read'); r.released.push(t.range)
+  assert.deepEqual(r.leaked(), [])
+})
+
+test('a selection with no hidden mark after its start, or outside tracked hidden views, goes to the engine untouched', () => {
+  const cases = {
+    'no redline': { portions: [T('乙丙')] }, 'hidden deleted word only': { portions: [T('乙'), DEL('7', true), T('x'), DEL('7', false)] },
+    'changes not tracked': { recording: false }, 'inline view': { view: 'all' }, 'table cell': { cell: true },
+    'not Writer': { writer: false }, 'another story': { foreign: true },
+  }
+  for (const [name, opts] of Object.entries(cases)) {
+    const r = rig({ ...opts, collapsed: false })
+    assert.equal(r.selectionBeforeHiddenMark(false), null, name)
+    assert.deepEqual(r.leaked(), [], `${name}: handles released`)
+    const k = rig({ ...opts, collapsed: false })
+    k.deleteKey(false, k.dispatch)
+    assert.ok(!k.log.some((l) => l.startsWith('view:')), `${name}: no view switch`)
+  }
+})
+
+test('typing over, paste/replace and the tool delete share the detour and keep their result', () => {
+  for (const view of ['final', 'margin', 'balloons']) {
+    const r = rig({ view, collapsed: false })
+    const out = r.acrossHiddenMark(() => { r.log.push('edit@' + r.view()); return { success: true, inserted: 'X' } })
+    assert.deepEqual(out, { success: true, inserted: 'X' }, view)
+    assert.ok(r.log.includes('edit@all'), `${view}: the edit runs in the inline view`)
+    assert.equal(r.view(), view); assert.deepEqual(r.leaked(), [])
+    const plain = rig({ view, collapsed: false, portions: [T('乙丙')] })
+    assert.deepEqual(plain.acrossHiddenMark(() => { plain.log.push('edit@' + plain.view()); return 7 }), 7)
+    assert.deepEqual(plain.log, ['edit@' + view], `${view}: no mark, no detour`)
+  }
+  const t = rig({ view: 'margin', collapsed: false })
+  assert.throws(() => t.acrossHiddenMark(() => { throw Error('engine') }), /engine/)
+  assert.equal(t.view(), 'margin', 'the view comes back when the edit throws'); assert.ok(t.log.includes('}undo'), 'undo context closed')
+  assert.deepEqual(t.leaked(), [])
+})
+
+test('every selection edit route goes through acrossHiddenMark', () => {
+  const body = (name) => source.slice(source.indexOf(name), source.indexOf('\n  },\n', source.indexOf(name)))
+  assert.match(source.slice(source.indexOf('function typeOverSelection('), source.indexOf('function atHyperlinkEnd(')), /return acrossHiddenMark\(function/)
+  assert.match(body('  replace_selection(p) {'), /return acrossHiddenMark\(function/)
+  assert.match(body('  delete_selection() {'), /acrossHiddenMark\(function \(\) \{ vc\.setString\(''\); \}\)/)
+  assert.match(source.slice(source.indexOf('function deleteKey('), source.indexOf('function finalViewTracked(')), /selectionBeforeHiddenMark\(forward\)/)
 })

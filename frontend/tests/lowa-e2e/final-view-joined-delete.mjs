@@ -17,18 +17,19 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 const FILL = 80   // paragraphs before the case, so the caret sits far down a scrolled page
 const P3 = '第三段：争议提交仲裁', P4 = '第四段：本合同自签署之日起生效。', P5 = '第五段：未尽事宜另行协商。'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-final-view-joined-delete-'))
-const basePath = path.join(dir, 'base.docx')
-execFileSync('python3', ['-I', '-c', `
+const basePath = path.join(dir, 'base.docx'), reviewerPath = path.join(dir, 'reviewer.docx')
+for (const out of [basePath, reviewerPath]) execFileSync('python3', ['-I', '-c', `
 import zipfile, sys
 from xml.sax.saxutils import escape
 paras = ['F%d：填充段落，用来把案例推到页面下方。' % i for i in range(${FILL})] + ['第一段：甲方应按期付款。', '第二段：乙方应按期交货。', '${P3}', '${P4}', '${P5}']
-body = ''.join('<w:p><w:r><w:t xml:space="preserve">' + escape(p) + '</w:t></w:r></w:p>' for p in paras)
+mark = '<w:pPr><w:rPr><w:del w:id="901" w:author="QA Reviewer" w:date="2026-12-10T10:00:00Z"/></w:rPr></w:pPr>'
+body = ''.join('<w:p>' + (mark if len(sys.argv) > 2 and p == '${P3}' else '') + '<w:r><w:t xml:space="preserve">' + escape(p) + '</w:t></w:r></w:p>' for p in paras)
 doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>'
 ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
 rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
 with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('word/document.xml', doc)
-`, basePath])
+`, out, ...(out === reviewerPath ? ['reviewer'] : [])])
 
 // Test-only worker actions: delete one paragraph's mark alone as a tracked change, and park the caret at a model
 // paragraph/offset (paragraph numbers count model paragraphs of the current view).
@@ -47,9 +48,46 @@ const DEBUG = String.raw`
     ctrl.getViewCursor().gotoRange(c, false);
     return { success: true };
   },
+  debug_select2(p) {
+    const text = xModel.getText(), en = text.createEnumeration(); let k = 0; const at = {};
+    while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.a) at.a = el; if (k === p.b) at.b = el; k++; } }
+    const a = text.createTextCursorByRange(at.a.getStart()); a.goRight(p.ao, false);
+    const b = text.createTextCursorByRange(at.b.getStart()); b.goRight(p.bo, false);
+    const vc = ctrl.getViewCursor(); vc.gotoRange(a, false); vc.gotoRange(b, true);
+    return { success: true, selected: String(vc.getString()) };
+  },
+  debug_view() { return { success: true, sc: readShowChanges(), m: readShowChangesInMargin() }; },
   debug_detours() { return { success: true, n: self.__detours || 0 }; },
+  debug_select(p) {
+    const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
+    while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
+    const c = text.createTextCursorByRange(para.getStart()); c.goRight(p.from, false); c.goRight(p.to - p.from, true);
+    const vc = ctrl.getViewCursor(); vc.gotoRange(c.getStart(), false); vc.gotoRange(c.getEnd(), true);
+    return { success: true, selected: String(vc.getString()) };
+  },
 `
-const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours']
+const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2']
+// The saved .docx, paragraphs J..J+2: the paragraph-mark deletion's author and each run as [kind, author, text].
+function savedParas(bytes) {
+  const f = path.join(dir, 'saved.docx')
+  fs.writeFileSync(f, Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes)))
+  return JSON.parse(execFileSync('python3', ['-I', '-c', `
+import zipfile, re, sys, json
+d = zipfile.ZipFile(sys.argv[1]).read('word/document.xml').decode()
+out = []
+for p in re.findall(r'<w:p[ >].*?</w:p>', d, re.S)[${FILL + 2}:${FILL + 5}]:
+  ppr = re.search(r'<w:pPr>.*?</w:pPr>', p, re.S)
+  m = re.search(r'<w:del [^>]*w:author="([^"]*)"', ppr.group(0)) if ppr else None
+  runs = []
+  for r in re.finditer(r'<w:del [^>]*w:author="([^"]*)"[^>/]*>(.*?)</w:del>|<w:ins [^>]*w:author="([^"]*)"[^>/]*>(.*?)</w:ins>|<w:r[ >].*?</w:r>', re.sub(r'<w:pPr>.*?</w:pPr>', '', p, flags=re.S), re.S):
+    if r.group(1) is not None: runs.append(['del', r.group(1), ''.join(re.findall(r'<w:delText[^>]*>([^<]*)', r.group(2)))])
+    elif r.group(3) is not None: runs.append(['ins', r.group(3), ''.join(re.findall(r'<w:t[^>]*>([^<]*)', r.group(4)))])
+    else: runs.append(['live', '', ''.join(re.findall(r'<w:t[^>]*>([^<]*)', r.group(0)))])
+  out.append({'mark': m.group(1) if m else None, 'runs': runs})
+print(json.dumps(out, ensure_ascii=False))
+`, f]).toString())
+}
+const textOf = (para, kind, notAuthor) => para.runs.filter(r => r[0] === kind && r[1] !== notAuthor).map(r => r[2]).join('')
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
@@ -155,12 +193,118 @@ try {
     assert.equal((await ok('debug_detours')).n - d0, 1, 'the joined paragraph still detours')
   })
 
-  // dev-board#2212 is an undo/redo-after-view-change bug: the detoured key's entry must redo in Final view too.
   const inlineStillTracked = async () => {
     await ok('set_revision_view', { mode: 'all' })
     const all = await read()
     assert.equal(all[J], P3, 'All Markup: P3 keeps its text (tracked)'); assert.equal(all[J + 1], P4, 'mark deletion still pending')
   }
+  // QA R5 (db#2209 retest): a selection across or before the hidden mark; only the part after the mark was struck
+  const SELECTS = [
+    ['R5 across the mark (仲裁第四)', 8, 12, '第三段：争议提交' + P4.slice(2), 1],
+    ['before the mark (争议)', 4, 6, '第三段：提交仲裁' + P4, 1],
+    ['after the mark (本合同)', 14, 17, P3 + '第四段：自签署之日起生效。', 0],
+  ]
+  for (const [tag, from, to, want, detours] of SELECTS) for (const fwd of [false, true]) {
+    await check(`final tracked: selection ${tag} + ${fwd ? 'Delete' : 'Backspace'}`, async () => {
+      await setup('final', true)
+      const sel = await ok('debug_select', { index: J, from, to })
+      const y0 = await caretY(), d0 = (await ok('debug_detours')).n
+      await ok(fwd ? 'delete_forward' : 'delete_backward', {})
+      const shown = await read()
+      assert.equal(shown[J], want, 'visible text after the key (selected ' + JSON.stringify(sel.selected) + ')')
+      assert.equal(shown[J + 1], P5, 'next paragraph untouched')
+      assert.equal((await ok('debug_detours')).n - d0, detours, 'detours')
+      assert.ok(Math.abs((await caretY()) - y0) < 40, 'caret stays on the line')
+      await ok('undo', {})
+      assert.equal((await read())[J], P3 + P4, 'one undo takes the whole selection deletion back')
+      await ok('redo', {})
+      assert.equal((await read())[J], want, 'redo')
+      await inlineStillTracked()
+    })
+  }
+
+  // dev-board#2234 (QA R5 in Margin view, P1): with another reviewer's paragraph-mark deletion pending, a selection
+  // across the hidden mark + Backspace silently ACCEPTED that deletion (P3+P4 saved as one paragraph) and, after
+  // earlier keys, dropped their tracked deletions and filed P4's live text under the reviewer. Every selection edit
+  // (keys, typing over, paste/replace, the tool's delete) must keep the mark deletion and the earlier deletions in the
+  // saved file, in every hidden-redline view, and leave the user's view as it was.
+  const REVIEWER = 'QA Reviewer'
+  const setupReviewer = async (view) => {
+    assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(reviewerPath)) })).kind, 'writer')
+    await ok('set_track_changes', { on: true })
+    await ok('set_revision_view', { mode: view })
+    assert.equal((await read())[J], P3 + P4, 'the reviewer fixture shows P3+P4 joined')
+    return ok('debug_view')
+  }
+  const saved = async () => savedParas((await ok('export_document', { name: 'saved.docx' })).bytes)
+  const markKept = (sv) => {
+    assert.equal(sv[0].mark, REVIEWER, 'saved: the reviewer\'s paragraph-mark deletion is still pending (P3 is its own w:p)')
+    for (const para of sv) assert.equal(textOf(para, 'del', '') .length, textOf(para, 'del', REVIEWER).length, 'saved: no text filed as deleted by the reviewer')
+    assert.equal(textOf(sv[2], 'live'), P5, 'saved: P5 untouched')
+  }
+  const OPS = {
+    Backspace: (x) => x('delete_backward', {}),
+    Delete: (x) => x('delete_forward', {}),
+    'type over': (x) => x('insert_at_cursor', { text: 'X', replaceSelection: true }),
+    'paste/replace': (x) => x('replace_selection', { text: 'X' }),
+    'tool delete_selection': (x) => x('delete_selection', {}),
+  }
+  for (const view of ['margin', 'balloons', 'final']) for (const [opName, op] of Object.entries(OPS)) {
+    await check(`${view} tracked, reviewer's mark: selection 仲裁第四 + ${opName} keeps the mark deletion in the file`, async () => {
+      const v0 = await setupReviewer(view)
+      assert.equal((await ok('debug_select', { index: J, from: 8, to: 12 })).selected, '仲裁第四')
+      await op(ok)
+      const typed = /type|paste/.test(opName) ? 'X' : ''
+      assert.equal((await read())[J], '第三段：争议提交' + typed + P4.slice(2), 'visible text after the edit')
+      const v1 = await ok('debug_view')
+      assert.deepEqual([v1.sc, v1.m], [v0.sc, v0.m], 'the view the user was in comes back')
+      const sv = await saved()
+      markKept(sv)
+      assert.equal(textOf(sv[0], 'live'), '第三段：争议提交', 'saved P3 live text'); assert.equal(textOf(sv[0], 'del', REVIEWER), '仲裁', 'saved P3: 仲裁 tracked')
+      assert.equal(textOf(sv[1], 'del', REVIEWER), '第四', 'saved P4: 第四 tracked')
+      assert.equal(sv[1].runs.filter(r => r[0] !== 'del').map(r => r[2]).join(''), typed + P4.slice(2), 'saved P4 live text')
+      await ok('undo', {})
+      assert.equal((await read())[J], P3 + P4, 'one undo takes the whole edit back')
+      const su = await saved()
+      assert.equal(su[0].mark, REVIEWER, 'after undo: mark deletion still pending')
+      assert.equal(textOf(su[0], 'del', REVIEWER) + textOf(su[1], 'del', REVIEWER), '', 'after undo: no tracked deletion left')
+      await ok('redo', {})
+      assert.equal((await read())[J], '第三段：争议提交' + typed + P4.slice(2), 'redo puts the edit back')
+      markKept(await saved())
+    })
+  }
+  for (const view of ['margin', 'balloons']) {
+    await check(`${view} tracked, reviewer's mark: Backspace 裁, Delete 第, then selection across + Backspace keeps every deletion (Q's (b))`, async () => {
+      await setupReviewer(view)
+      await ok('debug_caret', { index: J, offset: 10 }); await ok('delete_backward', {})   // 裁
+      await ok('debug_caret', { index: J, offset: 9 }); await ok('delete_forward', {})     // 第
+      assert.equal((await read())[J], '第三段：争议提交仲四段：本合同自签署之日起生效。')
+      assert.equal((await ok('debug_select', { index: J, from: 7, to: 10 })).selected, '交仲四')
+      await ok('delete_backward', {})
+      assert.equal((await read())[J], '第三段：争议提段：本合同自签署之日起生效。')
+      const sv = await saved()
+      markKept(sv)
+      assert.equal(textOf(sv[0], 'del', REVIEWER), '交仲裁', 'saved P3: 裁 (earlier key) and 交仲 tracked')
+      assert.equal(textOf(sv[1], 'del', REVIEWER), '第四', 'saved P4: 第 (earlier key) and 四 tracked')
+      assert.equal(textOf(sv[1], 'live'), '段：本合同自签署之日起生效。', 'saved P4: the rest stays live')
+    })
+  }
+
+  for (const view of ['margin', 'final']) {
+    await check(`${view} tracked, reviewer's mark: selection from P2 across the hidden mark + Backspace keeps the mark deletion`, async () => {
+      await setupReviewer(view)
+      const sel = await ok('debug_select2', { a: J - 1, ao: 4, b: J, bo: 12 })
+      assert.ok(sel.selected.endsWith('仲裁第四'), 'selected ' + JSON.stringify(sel.selected))
+      await ok('delete_backward', {})
+      const sv = await saved()
+      markKept(sv)
+      assert.equal(textOf(sv[0], 'del', REVIEWER), P3, 'saved P3: all of it tracked')
+      assert.equal(textOf(sv[1], 'del', REVIEWER), '第四', 'saved P4: 第四 tracked')
+      assert.equal(textOf(sv[1], 'live'), P4.slice(2), 'saved P4: the rest stays live')
+    })
+  }
+
+  // dev-board#2212 is an undo/redo-after-view-change bug: the detoured key's entry must redo in Final view too.
   await check('final tracked: undo then redo puts the deletion back', async () => {
     await setup('final', true)
     await ok('debug_caret', { index: J, offset: 6 })

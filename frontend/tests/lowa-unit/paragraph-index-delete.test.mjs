@@ -83,7 +83,9 @@ test('neither the index build nor a key scans the redlines (~850 ms at 1,000 tra
   const build = source.slice(source.indexOf('function buildParaIndex('), source.indexOf('function getParaIndex('))
   assert.doesNotMatch(build, /hasParagraphSpanningDeletion/)
   const keys = source.slice(source.indexOf('function inParagraphDelete('), source.indexOf('let textOnlyEdits = 0;'))
-  assert.doesNotMatch(keys, /hasParagraphSpanningDeletion|revisionViewState/)
+  assert.doesNotMatch(keys, /hasParagraphSpanningDeletion/)
+  // the view mode is read only by a key that takes the hidden-mark detour (dev-board#2209/#2234), never per key
+  assert.deepEqual(keys.match(/function \w+\([^)]*\) \{(?:(?!\nfunction )[\s\S])*?revisionViewState/g).map((m) => m.match(/function (\w+)/)[1]), ['deleteInline'])
 })
 
 const keepFns = source.slice(source.indexOf('let spanningKeepDepth = 0;'), source.indexOf('// ---- 宿主整篇读'))

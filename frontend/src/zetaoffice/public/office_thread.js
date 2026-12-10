@@ -520,7 +520,7 @@ function deleteKey(forward, dispatch) {
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   }
-  const target = charBeforeHiddenMark(forward);
+  const target = charBeforeHiddenMark(forward) || selectionBeforeHiddenMark(forward);
   if (target) {
     try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
     finally { releaseUno(target.range); }
@@ -536,9 +536,21 @@ function deleteKey(forward, dispatch) {
 // The check reads only the text portions from that character to the paragraph end, never the document's redlines.
 // A Delete redline that starts after the character and does not end there is a candidate; Final view also drops the
 // end of a deletion that stops at the paragraph end, so the candidate's hidden text must hold a paragraph break.
+// A selection that reaches a hidden mark goes wrong in both hidden-redline views (QA R5, dev-board#2234): Final view
+// strikes only the text after the mark; Margin view accepts the other reviewer's pending mark deletion and can drop
+// earlier tracked deletions or file live text under that reviewer's name. Backspace/Delete/Cut, typing over the
+// selection, paste/replace and the editing tool's delete all take the same detour (acrossHiddenMark) and delete
+// exactly the selected model range in the inline view; hidden text inside it is already a pending deletion and stays
+// one. The view the user was in comes back.
+function finalViewTracked() {
+  return isWriterDoc() && recordChangesOn() && readShowChanges() === false && readShowChangesInMargin() !== true;
+}
+function hiddenViewTracked() {
+  return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
+}
 function charBeforeHiddenMark(forward) {
-  if (!isWriterDoc() || !recordChangesOn() || readShowChanges() !== false || readShowChangesInMargin() === true) return null;
-  let body = null, c = null, cStart = null, rest = null, paras = null, para = null, portions = null, keep = false;
+  if (!finalViewTracked()) return null;
+  let body = null, c = null, cStart = null, keep = false;
   try {
     const vc = ctrl.getViewCursor();
     if (!vc.isCollapsed()) return null;
@@ -550,28 +562,66 @@ function charBeforeHiddenMark(forward) {
     const ch = String(c.getString());
     if (ch.length !== 1) return null;
     cStart = c.getStart();
-    rest = body.createTextCursorByRange(cStart);
+    if (!hiddenMarkAfter(body, cStart)) return null;
+    keep = true;
+    return { range: c, ch: ch, forward: forward };
+  } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
+  finally { releaseUno(cStart, body); if (!keep) releaseUno(c); }
+}
+function selectionBeforeHiddenMark(forward) {
+  if (!hiddenViewTracked()) return null;
+  let body = null, c = null, cStart = null, cEnd = null, keep = false;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (vc.isCollapsed()) return null;
+    try { if (vc.getPropertyValue('Cell')) return null; } catch (e) { /* no cell property: body text */ }
+    body = xModel.getText();
+    c = body.createTextCursorByRange(vc);
+    cStart = c.getStart(); cEnd = c.getEnd();
+    if (!hiddenMarkAfter(body, cStart, cEnd)) return null;
+    keep = true;
+    return { range: c, ch: null, forward: forward };
+  } catch (e) { return null; }
+  finally { releaseUno(cEnd, cStart, body); if (!keep) releaseUno(c); }
+}
+// Is there a hidden deleted paragraph mark after `start`, up to the end of the paragraph holding `end` (or `start`)?
+// Reads only the text portions of those (hidden-view) paragraphs.
+function hiddenMarkAfter(body, start, end) {
+  let rest = null, paras = null;
+  try {
+    rest = body.createTextCursorByRange(start);
+    if (end) rest.gotoRange(end, true);
     rest.gotoEndOfParagraph(true);
     paras = rest.createEnumeration();
-    if (!paras.hasMoreElements()) return null;
-    para = paras.nextElement();
-    portions = para.createEnumeration();
     const open = {};
     let seen = 0;
-    while (portions.hasMoreElements()) {
-      const t = portions.nextElement();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
       try {
-        const type = String(t.getPropertyValue('TextPortionType'));
-        if (type === 'Text') { seen += String(t.getString()).length; continue; }
-        if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
-        const id = String(t.getPropertyValue('RedlineIdentifier'));
-        if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = hiddenTextHoldsBreak(t); } else delete open[id];
-      } finally { releaseUno(t); }
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          try {
+            const type = String(t.getPropertyValue('TextPortionType'));
+            if (type === 'Text') { seen += String(t.getString()).length; continue; }
+            if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+            const id = String(t.getPropertyValue('RedlineIdentifier'));
+            if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = hiddenTextHoldsBreak(t); } else delete open[id];
+          } finally { releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
     }
-    for (const k in open) if (open[k]) { keep = true; return { range: c, ch: ch, forward: forward }; }
-    return null;
-  } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
-  finally { releaseUno(portions, para, paras, rest, cStart, body); if (!keep) releaseUno(c); }
+    for (const k in open) if (open[k]) return true;
+    return false;
+  } finally { releaseUno(paras, rest); }
+}
+// Runs a selection edit (fn) in the inline view when the selection reaches a hidden deleted mark; else as is.
+function acrossHiddenMark(fn) {
+  const target = selectionBeforeHiddenMark(false);
+  if (!target) return fn();
+  try { return deleteInline(target, fn); } finally { releaseUno(target.range); }
 }
 // A failed or missing read counts as a break: the detour deletes the same character either way.
 function hiddenTextHoldsBreak(portion) {
@@ -584,6 +634,10 @@ function hiddenTextHoldsBreak(portion) {
     if (en.hasMoreElements()) second = en.nextElement();
     return !!second;
   } catch (e) { return true; } finally { releaseUno(second, first, en, t); }
+}
+function wholeRange(range) {
+  const body = xModel.getText();
+  try { return body.createTextCursorByRange(range); } catch (e) { return null; } finally { releaseUno(body); }
 }
 function oneCharAtEdge(range, ch) {
   const body = xModel.getText();
@@ -604,20 +658,29 @@ function oneCharAtEdge(range, ch) {
   } catch (e) { return null; } finally { releaseUno(start, end, body); }
 }
 function deleteInline(target, fn) {
+  const back = revisionViewState().mode;
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
   try {
     // The text the switch brings back (the mark, an earlier key's deletion) can land on an edge of the selection and
     // widen it. Take the one character Final view showed from the matching edge; if neither edge holds it, do nothing
     // rather than delete text the lawyer did not see.
-    const one = oneCharAtEdge(target.range, target.ch);
-    if (!one) return;
+    const one = target.ch == null ? wholeRange(target.range) : oneCharAtEdge(target.range, target.ch);
+    if (!one) return { success: false, message: 'the selection moved; nothing was deleted' };
     const vc = ctrl.getViewCursor();
     let s = null, e = null;
     try { s = one.getStart(); e = one.getEnd(); vc.gotoRange(s, false); vc.gotoRange(e, true); } finally { releaseUno(s, e, one); }
-    fn();
+    // one undo entry for the whole edit (paste/replace writes a delete and an insert): margin views can only take an
+    // inline-recorded entry back through the inline view, and only the top entry is remembered
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext('删除'); } catch (e) { um = null; }
+    let out;
+    try { out = fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+    // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
+    if (back === 'margin' || back === 'balloons') rememberInlineUndo();
     // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
     if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
-  } finally { withViewOnlyChange(function () { applyRevisionView('final'); try { xModel.refresh(); } catch (e) {} }); }
+    return out;
+  } finally { withViewOnlyChange(function () { applyRevisionView(back); try { xModel.refresh(); } catch (e) {} }); }
 }
 function textOnlyIf(textOnly, fn) {
   if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
@@ -1432,17 +1495,19 @@ function typeOverSelection(vc, replace, title, insert) {
   let sel = '';
   if (replace) { try { sel = vc.getString() || ''; } catch (e) { sel = ''; } }
   if (!sel) return insert();
-  let um = null;
-  try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
-  try {
-    try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
-    vc.collapseToEnd();
-    const out = insert();
-    if (out && typeof out === 'object') out.replacedSelection = sel.length;
-    return out;
-  } finally {
-    if (um) { try { um.leaveUndoContext(); } catch (e) {} }
-  }
+  return acrossHiddenMark(function () {
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
+    try {
+      try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
+      vc.collapseToEnd();
+      const out = insert();
+      if (out && typeof out === 'object') out.replacedSelection = sel.length;
+      return out;
+    } finally {
+      if (um) { try { um.leaveUndoContext(); } catch (e) {} }
+    }
+  });
 }
 
 // 用户在超链接末尾接着打字：新字不能沿用链接的字符样式（教程反馈 82）。
@@ -6685,6 +6750,7 @@ const EXEC = {
       return Object.assign(postNativeKeys(keys), { text: rawText });
     }
     const vc = ctrl.getViewCursor();
+    return acrossHiddenMark(function () {
     // One paste may contain hundreds of paragraphs. Batch native layout and
     // JS modify callbacks for the entire replacement, including tracked edits.
     lockModel();
@@ -6702,6 +6768,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); }
+    });
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -8641,7 +8708,7 @@ const EXEC = {
     const vc = ctrl.getViewCursor();
     const had = (vc.getString() || '');
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    vc.setString('');
+    acrossHiddenMark(function () { vc.setString(''); });
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
   // [格式] character formatting on the CURRENT selection (select first, then
