@@ -1,6 +1,6 @@
 {
   "name": "@aiworkdeck/mcp-stdio-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Zero-dependency stdio bridge to the AI WorkDeck local MCP server — lets Claude Desktop, Cursor, and other stdio MCP clients propose reviewable Word (.docx) tracked changes.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/AI-WorkDeck/aiworkdeck.git",
+    "url": "git+https://github.com/AI-WorkDeck/aiworkdeck.git",
     "directory": "tools/mcp-stdio-bridge"
   },
   "homepage": "https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md",
@@ -34,7 +34,8 @@
   },
   "files": [
     "bridge.mjs",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"

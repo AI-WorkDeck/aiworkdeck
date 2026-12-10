@@ -77,6 +77,10 @@ do not need Node.js or a source checkout:
 From a source checkout you can run the same zero-dependency bridge with Node 18+:
 `node tools/mcp-stdio-bridge/bridge.mjs` with the same two `AWD_MCP_*` variables.
 
+The same bridge is published on npm as [`@aiworkdeck/mcp-stdio-bridge`](https://www.npmjs.com/package/@aiworkdeck/mcp-stdio-bridge)
+(releases from 0.1.1 on carry an npm provenance attestation; check with `npm audit signatures`). With Node 18+ use
+`"command": "npx", "args": ["-y", "@aiworkdeck/mcp-stdio-bridge"]` and the same two `AWD_MCP_*` variables.
+
 The bridge only talks to loopback URLs and signs proposals with the client name it receives in `initialize`.
 
 ## 3. Tools

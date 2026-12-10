@@ -14,6 +14,7 @@
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { realpathSync } from 'node:fs'
 
 export const DEFAULT_URL = 'http://127.0.0.1:5269/mcp'
 
@@ -97,6 +98,8 @@ async function main() {
   rl.on('close', () => { queue.then(() => process.exit(0)) })
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+// npm/npx start the bridge through a node_modules/.bin symlink: compare real paths, or main() never runs.
+const realArg = (p) => { try { return realpathSync(p) } catch { return resolve(p) } }
+if (process.argv[1] && realArg(fileURLToPath(import.meta.url)) === realArg(process.argv[1])) {
   main().catch((e) => { process.stderr.write('mcp-stdio-bridge: ' + e.message + '\n'); process.exit(2) })
 }
