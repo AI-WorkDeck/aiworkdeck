@@ -213,6 +213,23 @@ class MobileTransferLoopbackIntegrationTest {
         assertEquals(1,json("GET",preview,session,null).path("code").asInt());
         backupService.cleanDeleted();assertTrue(backupRepository.findByUserId(userId).isEmpty());
         assertFalse(Files.exists(Path.of(saved.get(0).getStoragePath())));assertArrayEquals(expected,Files.readAllBytes(localFile));
+
+        // dev-board#2189: the desktop deletes its last project. The empty list is never pushed, so the targeted
+        // DELETE must take it out of the account catalogue over the real controller.
+        java.util.function.Supplier<Boolean> listed=() -> { try {
+            for (JsonNode item : json("GET","/api/mobile/catalog",session,null))
+                if (project.getUid().equals(item.path("projectUid").asText())) return true;
+            return false; } catch (Exception e) { throw new IllegalStateException(e); } };
+        assertTrue(listed.get());
+        when(desktopProjects.findByUserIdOrderByCreatedAtDesc(userId)).thenReturn(java.util.List.of());
+        when(desktopProjects.existsById(project.getId())).thenReturn(false);
+        com.checkba.storage.ProjectStorageResolver markerRoot=mock(com.checkba.storage.ProjectStorageResolver.class);
+        when(markerRoot.globalRoot()).thenReturn(stateDirectory);
+        MobileDirectoryPurgeMarkers markers=new MobileDirectoryPurgeMarkers(markerRoot);markers.mark(project.getId());
+        org.springframework.test.util.ReflectionTestUtils.setField(desktop,"directoryPurgeMarkers",markers);
+        desktop.pushDirectory();
+        assertFalse(listed.get(),"a project deleted on its only desktop must leave the account catalogue");
+        assertTrue(markers.pending().isEmpty());
     }
 
     @Test

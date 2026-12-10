@@ -71,6 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectDeleteCascadeTest {
 
     @Autowired private ProjectService projectService;
+    @Autowired private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     @Autowired private ProjectRepository projectRepository;
     @Autowired private ProjectMemberRepository memberRepository;
     @Autowired private ProjectFileRepository fileRepository;
@@ -115,6 +116,16 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    /** dev-board#2189: a desktop delete leaves a durable marker so the cloud directory drops the project too. */
+    @Test
+    void deleteProject_marksTheProjectForRemovalFromTheCloudDirectory() throws IOException {
+        Long projectId = seedProject();
+        assertFalse(directoryPurgeMarkers.pending().contains(projectId));
+        projectService.deleteProject(projectId);
+        assertTrue(directoryPurgeMarkers.pending().contains(projectId));
+        directoryPurgeMarkers.clear(projectId);
     }
 
     @Test

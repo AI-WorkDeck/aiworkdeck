@@ -94,6 +94,7 @@ public class MobileRelayClientService {
     private final AtomicBoolean assistantSyncRunning = new AtomicBoolean();
 
     @Autowired(required=false) private com.checkba.version.objects.LocalVersionObjectStore versionObjectStore;
+    @Autowired(required=false) private MobileDirectoryPurgeMarkers directoryPurgeMarkers;
     private final AtomicBoolean versionBackupRunning = new AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicLong versionBackupGeneration = new java.util.concurrent.atomic.AtomicLong();
     private volatile String versionBackupScope;
@@ -986,11 +987,42 @@ public class MobileRelayClientService {
         return envelope.path("data");
     }
 
+    /**
+     * dev-board#2189: projects deleted here leave the cloud directory by key (the empty-list guard never lets the
+     * last one go). Runs before every push, so the catalogue Refresh sees it at once. Failure keeps the marker.
+     */
+    private void purgeDeletedDirectoryEntries() {
+        if (directoryPurgeMarkers == null) return;
+        List<Long> pending;
+        try { pending = directoryPurgeMarkers.pending(); }
+        catch (IOException e) { log.warn("Deleted-project directory marker list unreadable: {}", e.toString()); return; }
+        for (Long projectId : pending) {
+            try {
+                // Still here: the delete has not committed yet (or rolled back). Keep the marker, never clear it early.
+                if (projectRepository.existsById(projectId)) continue;
+                HttpResponse<String> response = authed("DELETE", "/api/mobile/projects?deviceId=" + queryValue(deviceId())
+                        + "&projectKey=" + projectId, null);
+                if (!okEnvelope(response)) {
+                    log.info("Deleted project not yet removed from the cloud directory (HTTP {}), will retry: project={}",
+                            response == null ? -1 : response.statusCode(), projectId);
+                    continue;
+                }
+                directoryPurgeMarkers.clear(projectId);
+                lastPushedHash = null;
+                log.info("Deleted project removed from the cloud directory: project={}", projectId);
+            } catch (Exception e) {
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+            }
+        }
+    }
+
     /** 项目目录推送：启动后 45 秒首推，此后每 10 分钟（清单无变化则跳过出站）。 */
     @Scheduled(initialDelay = 45_000, fixedDelay = 600_000)
     public void pushDirectory() {
         if (!active()) return;
         try {
+            purgeDeletedDirectoryEntries();
             Long userId = localIdentityService.localUserId();
             List<Project> projects = projectRepository.findByUserIdOrderByCreatedAtDesc(userId);
             ObjectNode body = mapper.createObjectNode();

@@ -65,6 +65,8 @@ public class ProjectService {
     private boolean localMode;
     @org.springframework.beans.factory.annotation.Autowired
     private com.checkba.repository.ProjectRemoteRepository cloudProjectRemotes;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.mobile.MobileDirectoryPurgeMarkers directoryPurgeMarkers;
 
     private void assignCloudBillingOwner(Project project, Long userId) {
         if (!localMode && cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
@@ -493,6 +495,11 @@ public class ProjectService {
             deleteDirectoryStrictly(projectDir);
         }
 
+        // dev-board#2189: the account catalogue must drop this desktop project too, even if it was the last one.
+        if (localMode && !cloudCleanup && directoryPurgeMarkers != null) {
+            try { directoryPurgeMarkers.mark(id); }
+            catch (IOException e) { log.warn("项目目录云端清除标记写入失败: project={} ({})", id, e.toString()); }
+        }
         try {
             if (!metadataOnly) projectRepoService.objects().deleteProject(id);
         } catch (IOException e) {
