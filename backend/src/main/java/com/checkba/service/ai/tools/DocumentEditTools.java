@@ -338,6 +338,18 @@ public class DocumentEditTools implements AgentToolComponent {
             ProjectFile createdHere = null;
             String runKey = null;
 
+            // 模型常把「写进这份文档」填成 fileId=null + 打开文档的文件名：照新建处理会因重名
+            // RENAME 出一份「X (1).docx」，用户打开着的那份始终是空的（dev-board#2238）。
+            // 只认本轮活跃文档、名字逐字相同（缺 .docx 时补上），不做相似名匹配。
+            if (fileId == null) {
+                Long active = activeDocumentNamed(fileName, parentFolderId);
+                if (active != null) {
+                    log.info("doc_start_stream: fileName {} is the active document, streaming into id={}",
+                            fileName, active);
+                    fileId = active;
+                }
+            }
+
             // 1. 如果 fileId=null，创建新的空白 docx 文件
             if (fileId == null) {
                 if (fileName == null || fileName.trim().isEmpty()) {
@@ -427,6 +439,28 @@ public class DocumentEditTools implements AgentToolComponent {
             log.error("Failed to start doc stream", e);
             return "Error: " + e.getMessage();
         }
+    }
+
+    /**
+     * fileName 是否就是本轮活跃文档（dev-board#2238）：是则返回它的 ID，否则 null。
+     * 逐字比较（模型漏写 .docx 时补上），只看活跃文档，不碰其他打开的或同目录的相似名文件；
+     * 模型明确给了另一个文件夹（parentFolderId 与活跃文档所在目录不同）时按新建处理。
+     */
+    private Long activeDocumentNamed(String fileName, Long parentFolderId) {
+        if (fileName == null || fileName.isBlank()) return null;
+        ToolContext ctx = ToolContextHolder.get();
+        Long activeId = ctx == null ? null : ctx.activeFileId();
+        if (activeId == null) return null;
+        ProjectFile active = projectFileService.findFile(activeId).orElse(null);
+        if (active == null || Boolean.TRUE.equals(active.getIsDeleted()) || active.getName() == null) return null;
+        String asked = fileName.trim();
+        if (!asked.toLowerCase(java.util.Locale.ROOT).endsWith(".docx")) asked = asked + ".docx";
+        if (!asked.equals(active.getName())) return null;
+        if (parentFolderId != null) {
+            Long askedParent = parentFolderId <= 0 ? null : parentFolderId;
+            if (!java.util.Objects.equals(askedParent, active.getParentId())) return null;
+        }
+        return active.getId();
     }
 
     /**
@@ -550,6 +584,17 @@ public class DocumentEditTools implements AgentToolComponent {
 
     // ==================== 插入和修改 ====================
 
+    private static final java.util.regex.Pattern BLANK_LINE_RUN =
+            java.util.regex.Pattern.compile("\n[ \t\u3000]*\n(?:[ \t\u3000]*\n)*");
+
+    /**
+     * 插入文本里每个换行都成一段：模型按 Markdown 习惯用空行隔段时，一篇文书插进来夹着几十个
+     * 空段落（dev-board#2238，63 段里约 30 个空段）。连续空行收成一个分段，不产生空段落。
+     */
+    static String collapseBlankLines(String text) {
+        return BLANK_LINE_RUN.matcher(text.replace("\r\n", "\n")).replaceAll("\n");
+    }
+
     @ToolMeta(displayName = "插入文本", category = "document", fileEffect = "MODIFIED")
     @Tool("插入文本，以修订模式进行；默认插在光标处，给 anchorId 则插在该锚点前后。\n"
             + "何时用：在某句话前/后插入——先 doc_find_text 取 anchorId，再传 anchorId 与 position（before/after，默认 after），不必先 doc_select(target=anchor)。\n"
@@ -570,6 +615,7 @@ public class DocumentEditTools implements AgentToolComponent {
         if (text == null) {
             return "Error: 缺少必填参数 text。";
         }
+        text = collapseBlankLines(text);
         try {
             if (Boolean.TRUE.equals(newParagraph)) {
                 String to = normalizeInsertPosition(position);

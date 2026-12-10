@@ -1692,7 +1692,8 @@ public class ToolRegistry {
      * 转换失败返回 null（与旧 safeParseXxx 行为一致：记录日志、不抛异常）。
      */
     Object convert(Object raw, Class<?> targetType) {
-        if (raw == null) {
+        // JSON 字面量 null（{"fileId": null}）解析成 JSONNull，不是缺省也不是转换失败（dev-board#2238）
+        if (raw == null || raw instanceof cn.hutool.json.JSONNull) {
             return null;
         }
         // LLM 常把缺省参数写成字符串 "null"/"None"——对非字符串目标统一归一为 null
