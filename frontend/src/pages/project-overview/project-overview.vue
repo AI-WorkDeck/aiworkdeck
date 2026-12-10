@@ -103,7 +103,7 @@
 
             <block v-if="project.listedCompanyName && project.listedCompanyName !== '-'">
                 <text class="meta-divider">|</text>
-                <text class="meta-item" :title="$t('workbench.listedCompanyLabel', { name: project.listedCompanyName })">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
+                <text class="meta-item" :title="companyLine">{{ companyLine }}</text>
             </block>
 
             <block v-if="project.createdAt">
@@ -2862,6 +2862,7 @@ import {
 import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
+import { companyLabelKey } from '@/config/projectTypes.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -3395,6 +3396,9 @@ export default {
   computed: {
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    companyLine() {
+      return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
     },
     // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
     recordingToggleLabel() {

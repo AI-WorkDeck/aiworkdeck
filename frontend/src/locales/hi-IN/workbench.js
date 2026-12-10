@@ -136,6 +136,7 @@ export default {
   "managerLabel": "लीड: {name}",
   "me": "मैं",
   "listedCompanyLabel": "लिस्टेड कंपनी: {name}",
+  "clientLabel": "क्लाइंट: {name}",
   "createdAtLabel": "बनाया गया: {time}",
   "accountUsage": "खाता और शेष राशि",
   "accountConnected": "खाता कनेक्ट है",

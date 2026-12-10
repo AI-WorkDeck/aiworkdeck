@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Ketua: {name}",
   "me": "Saya",
   "listedCompanyLabel": "Syarikat tersenarai: {name}",
+  "clientLabel": "Klien: {name}",
   "createdAtLabel": "Dicipta: {time}",
   "accountUsage": "Akaun & baki",
   "accountConnected": "Akaun Disambung",

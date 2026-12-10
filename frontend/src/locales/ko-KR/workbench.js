@@ -136,6 +136,7 @@ export default {
   "managerLabel": "담당자: {name}",
   "me": "내 정보",
   "listedCompanyLabel": "상장 회사: {name}",
+  "clientLabel": "의뢰인: {name}",
   "createdAtLabel": "생성 시간: {time}",
   "accountUsage": "계정 및 잔액",
   "accountConnected": "계정 연결됨",

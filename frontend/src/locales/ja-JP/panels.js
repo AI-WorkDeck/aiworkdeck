@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "記録を開始",
   "vlUnnamedProject": "無題のプロジェクト",
   "vlProjectTypePending": "プロジェクトタイプが未設定です",
-  "vlListedCompanyLine": "上場企業: {name}",
   "vlTargetCompanyLine": "対象企業: {name}",
   "vlAddVariable": "変数を追加",
   "vlGoBack": "戻る",

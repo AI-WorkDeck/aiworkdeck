@@ -516,7 +516,6 @@ export default {
   // variable-library.vue
   vlUnnamedProject: 'Untitled Project',
   vlProjectTypePending: 'Project type not set',
-  vlListedCompanyLine: 'Listed Company: {name}',
   vlTargetCompanyLine: 'Target Company: {name}',
   vlAddVariable: 'Add Variable',
   vlGoBack: 'Back',

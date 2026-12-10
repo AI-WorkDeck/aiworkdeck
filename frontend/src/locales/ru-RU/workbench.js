@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Руководитель: {name}",
   "me": "Я",
   "listedCompanyLabel": "Публичная компания: {name}",
+  "clientLabel": "Клиент: {name}",
   "createdAtLabel": "Создано: {time}",
   "accountUsage": "Аккаунт и баланс",
   "accountConnected": "Аккаунт подключён",

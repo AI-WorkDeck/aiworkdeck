@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Bắt đầu ghi",
   "vlUnnamedProject": "Dự án chưa có tiêu đề",
   "vlProjectTypePending": "Chưa đặt loại dự án",
-  "vlListedCompanyLine": "Công ty niêm yết: {name}",
   "vlTargetCompanyLine": "Công ty mục tiêu: {name}",
   "vlAddVariable": "Thêm biến",
   "vlGoBack": "Quay lại",
