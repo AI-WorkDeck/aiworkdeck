@@ -5581,6 +5581,9 @@ function reviewLayout(p) {
   if (superseded) {
     // dev-board#2169: an edit landed during the sliced metadata read. Answer positions from what we have
     // (nothing yet: every card counts as unread and keeps the gutter); stale makes the host read again.
+    // A view-only invalidation (export, view round trip) also supersedes the read; then the revision has not
+    // moved, the cached metadata is still exact and the answer is stale:false even for fresh:true. Correct:
+    // nothing changed that a re-read would see.
     if (unusable) cache = { docSeq: docSeq, mode: mode, revisionAtRead: -1, revisions: new Map(), comments: new Map(), truncated: false };
   } else if (read) {
     const revisionAtRead = currentReviewRevision();
@@ -10304,7 +10307,7 @@ const EXEC = {
                 it.tableCells = tableCells[it.tableName] || (tableCells[it.tableName] = table.getCellNames().filter(function (name) { return !!table.getCellByName(name).getString(); }));
               }
             } catch (e) { it.inTable = false; }
-          }
+          } else if (sliced) releaseUno(rs, re);   // only one end: neither becomes lastStart/curEnd
         } catch (e) {}
         if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
@@ -10334,7 +10337,9 @@ const EXEC = {
       // meanwhile waited for all of it. Sliced, the read yields every REVIEW_READ_SLICE_MS, so a key waits for one
       // slice at most. An edit, a document switch or a view-only invalidation (export, view switch) between slices
       // ends the read: rows from two document states never mix. The caller keeps what it has and reads again later.
-      // Nothing it holds survives a yield except the previous row's end (releaseUno rule, dev-board#2166).
+      // Across a yield it keeps only the previous row's end and its locator cache (body, cursor, paragraph boundaries
+      // of an index that cannot change unnoticed: any invalidation ends the read); all are released when it ends
+      // (releaseUno rule, dev-board#2166).
       const model = xModel, seq = docSeq, revision = currentReviewRevision(), epoch = paraIndexEpoch;
       return (async function () {
         let redlines = null;
@@ -10350,7 +10355,10 @@ const EXEC = {
               sliceStart = Date.now();
             }
             const r = redlines.getByIndex(i);
-            try { out.push(readOne(r, i)); } finally { releaseUno(lastStart, r); lastStart = null; }
+            try { out.push(readOne(r, i)); } finally {
+              if (locatorCache.currentStart === lastStart) locatorCache.currentStart = null;
+              releaseUno(lastStart, r); lastStart = null;
+            }
           }
         } catch (e) { return tableFail(errStr(e)); }
         finally { releaseUno(prevEnd, redlines); prevEnd = null; releaseLocatorCache(locatorCache); }

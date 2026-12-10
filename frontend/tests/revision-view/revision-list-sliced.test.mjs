@@ -10,7 +10,7 @@ const realNow = Date.now
 test.afterEach(() => { Date.now = realNow })
 const start = source.indexOf('  list_revisions(p) {'), end = source.indexOf('\n  },', start) + 5
 
-function fixture({ count = 300, msPerRow = 1 } = {}) {
+function fixture({ count = 300, msPerRow = 1, oneEnd = false } = {}) {
   const live = new Set(), released = []
   let now = 0, revision = 5, handles = 0
   const handle = (o) => { o.__h = ++handles; live.add(o.__h); return o }
@@ -19,7 +19,7 @@ function fixture({ count = 300, msPerRow = 1 } = {}) {
   const rows = Array.from({ length: count }, (_, i) => ({ getPropertyValue(name) {
     now += msPerRow / 10   // ten property reads per row
     if (name === 'RedlineStart') return range(i * 10)
-    if (name === 'RedlineEnd') return range(i * 10 + 3)
+    if (name === 'RedlineEnd') return oneEnd && i % 7 === 0 ? null : range(i * 10 + 3)
     return { RedlineIdentifier: 'id' + i, RedlineType: 'Delete', RedlineAuthor: 'R', RedlineMovedID: 0 }[name]
   } }))
   for (const r of rows) handle(r)
@@ -82,14 +82,14 @@ test('a view-only invalidation (export, view switch) between slices also ends th
 })
 
 test('every engine handle the sliced read takes is released, finished or superseded (releaseUno rule)', async () => {
-  for (const editAt of [0, 3]) {
-    const f = fixture({ count: 300 })
+  for (const [editAt, oneEnd] of [[0, false], [3, false], [0, true]]) {
+    const f = fixture({ count: 300, oneEnd })
     const before = new Set(f.live)
     const pending = f.read({ limit: 500, locate: false, sliced: true })
     await f.drain((slice) => { if (slice === editAt) f.edit() })
     await pending
     const leaked = [...f.live].filter((h) => !before.has(h))
-    assert.deepEqual(leaked, [], `editAt ${editAt}: ranges and cursors created by the read are all released`)
+    assert.deepEqual(leaked, [], `editAt ${editAt} oneEnd ${oneEnd}: ranges and cursors created by the read are all released`)
   }
 })
 
