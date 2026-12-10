@@ -26,7 +26,7 @@ const timer = (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 10000) t.unr
 const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, JSON, Math, Number, globalThis: {} })
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
-  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed'].map(body).join(',\n') + '})', ctx)
+  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 
 const MB = 1048576
@@ -34,7 +34,7 @@ function editor(o = {}) {
   const calls = []
   const v = {
     calls, ready: true, file: { id: 7 }, docKind: 'writer', dirty: true, saving: false, docLoadFailed: false, statusKey: 'ready',
-    memoryRenewing: false, renewTyped: '', engineNotice: '', _cmdBusy: 0, _heapCheckedAt: 0, heapUsed: 600 * MB,
+    memoryRenewing: false, renewTyped: '', engineNotice: '', inputError: '', uiRefreshKey: 0, $refs: {}, _cmdBusy: 0, _heapCheckedAt: 0, heapUsed: 600 * MB,
     log: [], appendLog(m) { this.log.push(m) }, $t: (k, p) => k + (p ? JSON.stringify(p) : ''),
     focusRenewInput() { calls.push('blockInput') }, focusEditor() { calls.push('focusEditor') },
     tryRenewEngine() { calls.push('tryRenewEngine') }, watchEngineHeap(ms) { calls.push('watch'); this.nextProbeMs = ms },
@@ -201,6 +201,21 @@ test('held text: Writer with the cursor restored gets it inserted, including key
   assert.equal(v.engineNotice, '')
 })
 
+test('held text is inserted exactly once even when the input box re-emits its old value (uni textarea)', async () => {
+  const v = editor({ memoryRenewing: true, renewTyped: '117 118 ' })
+  const exec = v.executor.executeCommand
+  let n = 0
+  v.executor.executeCommand = async (a, p) => {
+    const r = await exec(a, p)
+    // the box echoes its value back (as uni textarea does after a reset) and the lawyer types one more token
+    if (a === 'insert_at_cursor' && n++ === 0) v.renewTyped = '117 118 119 '
+    return r
+  }
+  await v.finishCeilingRenew(true)
+  assert.equal(v.inserted, '117 118 119 ')
+  assert.equal(v.renewTyped, '')
+})
+
 test('held text: when it cannot be placed (Excel/PPT, position lost) it is shown in the notice, never dropped', async () => {
   const v = editor({ memoryRenewing: true, renewTyped: '第三条' })
   await v.finishCeilingRenew(false)
@@ -225,4 +240,50 @@ test('engine died during a ceiling renew: the crash notice names the restore tim
   await v.afterEngineRenewed()
   assert.match(v.engineNotice, /^editor\.engineRecoveredAt\{"time":".+"\} editor\.engineTypedNotInserted\{"text":"held"\}$/)
   assert.equal(v.memoryRenewing, false)
+})
+
+test('lane E: the 2-minute guard handed the keyboard back mid-save -> the flow stops, no swap afterwards', async () => {
+  const v = editor({
+    async flushSave() { v.calls.push('flushSave'); await v.finishCeilingRenew(false); v.dirty = false; return true },
+  })
+  await v.renewAtCeiling()
+  assert.ok(!v.calls.includes('remount'), 'keys typed after the keyboard came back must not be dropped with the old engine')
+  assert.equal(v.memoryRenewing, false)
+})
+
+test('lane E: a command that starts between the confirmed save and the swap is saved first', async () => {
+  let flushes = 0
+  const v = editor({ async flushSave() { flushes++; v.calls.push('flushSave'); v.dirty = false; return true } })
+  const exec = v.executor.executeCommand
+  let first = true
+  v.executor.executeCommand = async (a, p) => {
+    const r = await exec(a, p)
+    // a toolbar command starts (and dirties the doc) right after the position read
+    if (a === 'get_view_position' && first) { first = false; v._cmdBusy = 1; v.dirty = true; setTimeout(() => { v._cmdBusy = 0 }, 100) }
+    return r
+  }
+  await v.renewAtCeiling()
+  assert.equal(flushes, 2)
+  assert.equal(v.calls.at(-1), 'remount')
+})
+
+test('Q R2: the revision view (Final) is carried through the swap and restored before the cursor and the held text', async () => {
+  const v = editor({ $refs: { toolbar: { state: { view: { revisionView: 'final' } } } } })
+  await v.renewAtCeiling()
+  assert.equal(v._engineRenewal.revisionView, 'final')
+  const w = editor({ memoryRenewing: true, renewTyped: 'x', inputError: 'timeout', _engineRenewal: { ...v._engineRenewal } })
+  await w.afterEngineRenewed()
+  assert.deepEqual(w.calls, ['set_revision_view', 'restore_view_position', 'insert_at_cursor', 'focusEditor'])
+  assert.equal(w.inputError, '', 'Q R3: a timeout bar from the old engine does not survive the swap')
+})
+
+test('Q R2: crash recovery also returns to the revision view; non-Writer documents have none', async () => {
+  const v = editor({ _engineRenewal: { kind: 'crashed', unsaved: true, lastSavedAt: Date.now(), revisionView: 'final' } })
+  await v.afterEngineRenewed()
+  assert.deepEqual(v.calls, ['set_revision_view'])
+  assert.equal(editor({ docKind: 'calc', $refs: { toolbar: { state: { view: { revisionView: 'all' } } } } }).currentRevisionView(), null)
+})
+
+test('Q R3: a later edit that lands clears a stale editor-timeout bar', () => {
+  assert.match(src, /msg\.type === 'modified'\) \{\n\s+\/\/[^\n]*\n\s+if \(this\.inputError\) this\.inputError = ''/)
 })

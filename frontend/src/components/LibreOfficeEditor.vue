@@ -1591,6 +1591,8 @@ export default {
         } else if (msg.type === 'input-error') {
           this.inputError = String(msg.message || '')
         } else if (msg.type === 'modified') {
+          // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
+          if (this.inputError) this.inputError = ''
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'structure-changed') {
@@ -1835,35 +1837,45 @@ export default {
       this.appendLog('engine renew: heap over hard ceiling → input held in the host, save, then fresh engine')
       await waitFor(() => !this._imeComposing, 3000)
       this.focusRenewInput()
-      // 换不成也不能把键盘永远扣着：2 分钟后无论如何交还，记下的字放进提示里
+      // 换不成也不能把键盘永远扣着：2 分钟后无论如何交还，记下的字放进提示里。
+      // 守卫交还之后本流程必须作废（每个 await 之后查 memoryRenewing）：否则之后的保存成功仍会换引擎，
+      // 把交还键盘后新打的字连同旧引擎一起丢掉（lane E 审查）。
       clearTimeout(this._ceilingGuardTimer)
       this._ceilingGuardTimer = setTimeout(() => { if (this.memoryRenewing) this.finishCeilingRenew(false) }, 120000)
-      let saved = false
-      for (let i = 0; i < 3 && !saved && executor === this.executor; i++) {
-        await waitFor(() => !this._cmdBusy || executor !== this.executor, 20000)
+      const live = () => this.memoryRenewing && executor === this.executor
+      let position = null, saved = false
+      for (let i = 0; i < 3 && !saved && live(); i++) {
+        await waitFor(() => !this._cmdBusy || !live(), 20000)
         // office 线程串行：探针回来 = 之前发进引擎的按键都执行完了；再留 200 ms 让 modified 回到宿主
         try { await executor.executeCommand('get_doc_kind', {}, { background: true }) } catch (e) { /* 下面按保存结果判断 */ }
         await new Promise((r) => setTimeout(r, 200))
-        if (executor !== this.executor || this._cmdBusy) continue
-        saved = (await this.flushSave()) === true && !this.dirty && !this._cmdBusy
+        if (!live() || this._cmdBusy) continue
+        if (!((await this.flushSave()) === true) || !live()) continue
+        position = null
+        try { position = await executor.executeCommand('get_view_position', {}, { background: true }) } catch (e) { position = null }
+        // 取位置这一下里又有命令（工具栏、doc_*）开始或又改了：再存一轮，不能把它连旧引擎丢掉
+        saved = live() && !this.dirty && !this._cmdBusy
       }
+      if (!this.memoryRenewing) return // 守卫已经交还键盘并处理了记下的字
       if (!saved || executor !== this.executor || !this.ready) {
         this._ceilingRetryAt = Date.now() + ENGINE_CEILING_RETRY_MS
         this.appendLog('engine renew at ceiling: save not confirmed, engine kept; retry in 30 s')
         if (executor === this.executor && this.ready) await this.finishCeilingRenew(this.docKind === 'writer')
         return
       }
-      let position = null
-      try { position = await executor.executeCommand('get_view_position', {}, { background: true }) } catch (e) { position = null }
       clearTimeout(this._renewTimer)
       this._renewTimer = null
       this._engineRenewDue = false
-      this._engineRenewal = { kind: 'renew', ceiling: true, position: position && position.success ? position : null }
+      this._engineRenewal = { kind: 'renew', ceiling: true, position: position && position.success ? position : null, revisionView: this.currentRevisionView() }
       this._bytesPromise = null
       this.dlLoaded = 0
       this.dlTotal = 0
       this._loadSelfHealed = false
       await this.remountEditor()
+    },
+    // 工具栏读到的修订视图（all / balloons / final）；引擎没了也还在宿主这边
+    currentRevisionView() {
+      return (this.docKind === 'writer' && this.$refs.toolbar?.state?.view?.revisionView) || null
     },
     focusRenewInput() {
       try { if (this.webviewEl && this.webviewEl.blur) this.webviewEl.blur() } catch (e) { /* ignore */ }
@@ -1875,13 +1887,15 @@ export default {
       })
     },
     // 把换引擎期间记下的字放回文档：Writer 且光标已恢复 → 插在光标处；否则放进提示，用户自己复制。
-    // 放回去的过程中用户可能还在打：循环取到空为止，再同步交还键盘（中间没有可插进来的按键事件）。
+    // 放回去的过程中用户可能还在打：每轮只放新打的尾巴，直到没有新字，再同步交还键盘（中间没有可插进来
+    // 的按键事件）。不能边放边清空输入框：uni 的 textarea 自己留着一份值，清空后会把旧值再 v-model 回来，
+    // 同一段字就被放进去两三遍（真机实测）。输入框随 memoryRenewing 关掉之后才清。
     async finishCeilingRenew(insertable) {
       clearTimeout(this._ceilingGuardTimer)
-      let notInserted = ''
-      while (this.renewTyped) {
-        const text = this.renewTyped
-        this.renewTyped = ''
+      let done = 0, notInserted = ''
+      while (this.renewTyped.length > done) {
+        const text = this.renewTyped.slice(done)
+        done = this.renewTyped.length
         let r = null
         if (insertable && !notInserted && this.executor) {
           try { r = await this.executor.executeCommand('insert_at_cursor', { text }) } catch (e) { r = null }
@@ -1889,6 +1903,7 @@ export default {
         if (!(r && r.success)) notInserted += text
       }
       this.memoryRenewing = false
+      this.renewTyped = ''
       this.focusEditor()
       if (notInserted) this.engineNotice = [this.engineNotice, this.$t('editor.engineTypedNotInserted', { text: notInserted })].filter(Boolean).join(' ')
     },
@@ -1912,7 +1927,7 @@ export default {
       // 取位置的这一下里用户可能又动了：重新排队，绝不在有未保存改动时换。
       if (executor !== this.executor || this.engineRenewBlocked()) { this._renewTimer = setTimeout(() => this.tryRenewEngine(), 3000); return }
       this._engineRenewDue = false
-      this._engineRenewal = { kind: 'renew', position: position && position.success ? position : null }
+      this._engineRenewal = { kind: 'renew', position: position && position.success ? position : null, revisionView: this.currentRevisionView() }
       this.appendLog('engine renew: heap over threshold → fresh engine with the saved document')
       this._bytesPromise = null // 重装刚保存到后端的内容，不是打开时预取的字节
       this.dlLoaded = 0
@@ -1924,6 +1939,15 @@ export default {
       const renewal = this._engineRenewal
       this._engineRenewal = null
       this.appendLog('engine renewed (' + renewal.kind + ')')
+      // 旧引擎上超时的输入提示不再成立（R3）
+      this.inputError = ''
+      // 换新/恢复后回到用户原来的修订视图（最终稿不能变回所有标记，R2）；先切视图再恢复光标
+      if (renewal.revisionView && this.docKind === 'writer') {
+        let v = null
+        try { v = await this.executor.executeCommand('set_revision_view', { mode: renewal.revisionView }, { background: true }) } catch (e) { v = null }
+        this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
+        this.uiRefreshKey++
+      }
       if (renewal.kind === 'renew') {
         let restored = false
         if (renewal.position) {
@@ -1959,7 +1983,7 @@ export default {
       }
       this._guestGoneAt = Date.now()
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0 }
+      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView() }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
