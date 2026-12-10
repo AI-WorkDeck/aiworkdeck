@@ -11488,21 +11488,26 @@ const EXEC = {
   },
   // [溯源光标条] 演示文稿里的「当前这一页」（1 基，与 slide_goto 同口径）。
   // ---- 引擎换新（R-086）：堆高水位与视图位置 ----------------------------------
-  // 引擎堆固定 1 GB，LibreOffice 原生侧有收不回的小泄漏（逐段枚举约 0.9 KB/段、每次装载约 22 MB），
-  // 只有换一台新引擎才能收回。宿主在保存后量一下，过阈值就在安静、已全部保存的时刻换引擎。
-  // 量法不分配内存：wasm 内存初始全零、dlmalloc 只往上长，从顶往下找最后一个非零页就是高水位。
-  // 绝不能用 malloc 探——堆快满时探针本身就会让引擎 OOM 中止。
+  // 引擎堆大小固定（r11 1 GB，r12 起 2 GB，dev-board#1939），LibreOffice 原生侧有收不回的小泄漏（逐段枚举约
+  // 0.9 KB/段、每次装载约 22 MB），只有换一台新引擎才能收回。宿主在保存后量一下，过阈值就在安静、已全部保存的
+  // 时刻换引擎。量法不分配内存——绝不能用 malloc 探，堆快满时探针本身就会让引擎 OOM 中止。
+  // r12 起引擎导出 emscripten_get_sbrk_ptr：直接读堆顶，O(1)。r11 没有这个导出：wasm 内存初始全零、dlmalloc
+  // 只往上长，从顶往下找最后一个非零页就是高水位（堆小时 1 GB 约 80 ms，耗时随堆大小增长）。
   get_engine_heap() {
     const heap = Module.HEAPU8;
     if (!heap || !heap.buffer) return { success: false, message: 'engine heap unavailable' };
     const u = new Uint32Array(heap.buffer);
+    if (typeof Module._emscripten_get_sbrk_ptr === 'function') {
+      const top = u[Module._emscripten_get_sbrk_ptr() >>> 2] >>> 0;
+      if (top > 0 && top <= u.length * 4) return { success: true, usedBytes: top, limitBytes: u.length * 4, method: 'sbrk' };
+    }
     const PAGE = 16384; // 64 KB in 32-bit words
     let used = 0;
     for (let pg = Math.floor(u.length / PAGE) - 1; pg >= 0 && !used; pg--) {
       const base = pg * PAGE;
       for (let i = base + PAGE - 1; i >= base; i--) if (u[i] !== 0) { used = (i + 1) * 4; break; }
     }
-    return { success: true, usedBytes: used, limitBytes: u.length * 4 };
+    return { success: true, usedBytes: used, limitBytes: u.length * 4, method: 'scan' };
   },
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；
