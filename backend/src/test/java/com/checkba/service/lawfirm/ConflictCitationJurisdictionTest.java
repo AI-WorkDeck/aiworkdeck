@@ -48,16 +48,28 @@ class ConflictCitationJurisdictionTest {
     }
 
     @Test
-    void usJurisdictionCitesAbaModelRules() {
-        assertThat(clear("en-US", "US").getSummary()).contains("ABA Model Rules 1.7, 1.9 and 1.10").doesNotContain("ACLA");
+    void usJurisdictionShowsNoAbaTextWhileTheDraftIsUnapproved() {
+        // DRAFT flag (dev-board#2016): until Legal Desk and the owner approve the ABA wording, a US matter gets the
+        // neutral wording plus the state note, never the draft ABA citations.
+        assertThat(ConflictCitations.US_CITATIONS_APPROVED).isFalse();
+        assertThat(clear("en-US", "US").getSummary()).startsWith("【G0_CLEAR】Conflict check: ").doesNotContain("ABA").doesNotContain("ACLA");
         LawFirmConflictEngine.ConflictCheckResult r = hit("en-US", "us-ny");
         assertThat(r.getPrimaryRuleCode()).isEqualTo("R1_DIRECT_ADVERSARY");
         assertThat(r.getHits().get(0).getStatutoryCitation())
-                .contains("ABA Model Rules of Professional Conduct 1.7(a)(1)").contains("NY rule").doesNotContain("ACLA");
-        assertThat(r.getSummary()).contains("ABA Model Rules");
+                .startsWith("Current-client conflict rules of your jurisdiction").contains("NY rule")
+                .doesNotContain("ABA").doesNotContain("Model Rule").doesNotContain("ACLA");
+        assertThat(r.getSummary()).doesNotContain("ABA").doesNotContain("Model Rule");
         // 英文界面的摘要不能夹中文规则名
         assertThat(r.getSummary()).contains("Direct conflict between the two sides").doesNotContain("同一或关联争议");
         assertThat(r.getHits().get(0).getActionRequired()).startsWith("Do not open the matter");
+        assertThat(hit("zh-CN", "US").getHits().get(0).getStatutoryCitation()).doesNotContain("美国律师协会").doesNotContain("全国律协");
+    }
+
+    @Test
+    void draftAbaTextIsKeptForReview() {
+        // The draft stays in code for review; it is only shown once US_CITATIONS_APPROVED is true.
+        assertThat(AppLanguageScope.call("en-US", () -> ConflictCitations.us(ConflictCitations.Rule.R1_DIRECT)))
+                .contains("ABA Model Rules of Professional Conduct 1.7(a)(1)");
     }
 
     @Test

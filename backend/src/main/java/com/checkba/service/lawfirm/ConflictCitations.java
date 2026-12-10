@@ -19,9 +19,13 @@ import java.util.Locale;
  * </ul>
  * 未传时：简体中文界面沿用中国口径（既有律所用户不变），其他界面用中性表述——不能在英文的美国场景里引全国律协。
  *
- * <p>DRAFT：美国条文对应关系待执业律师复核。
+ * <p>DRAFT：美国条文对应关系待执业律师复核。复核通过前 {@link #US_CITATIONS_APPROVED} 为 false：美国事项
+ * 只显示中性表述（带州代码时附州规则提示），不显示 ABA 条文（GM 要求放在草稿开关后，dev-board#2016）。
  */
 final class ConflictCitations {
+
+    /** 美国条文（{@link #us}）经 Legal Desk 与所有者审定后改为 true，同时按审定稿更新条文。 */
+    static final boolean US_CITATIONS_APPROVED = false;
 
     enum Rule { R1_DIRECT, R2_RETAINER, Y1_OTHER_MATTER, Y2_FORMER_CLIENT, Y3_AFFILIATE, Y4_INFLIGHT, GRAPH, CLEAR }
 
@@ -49,7 +53,7 @@ final class ConflictCitations {
     String cite(Rule rule) {
         return switch (kind) {
             case PRC -> prc(rule);
-            case US -> us(rule) + stateNote();
+            case US -> (US_CITATIONS_APPROVED ? us(rule) : neutral(rule)) + stateNote();
             case NEUTRAL -> neutral(rule);
         };
     }
@@ -88,7 +92,7 @@ final class ConflictCitations {
         };
     }
 
-    private static String us(Rule rule) {
+    static String us(Rule rule) {
         return switch (rule) {
             case R1_DIRECT -> LangText.of("美国律师协会《职业行为示范规则》第1.7(a)(1)条、第1.7(b)(3)条：同一诉讼中代理一方客户向另一方客户主张权利，不可经同意豁免",
                     "ABA Model Rules of Professional Conduct 1.7(a)(1) and 1.7(b)(3): asserting a claim by one client against another client in the same proceeding is not consentable");
