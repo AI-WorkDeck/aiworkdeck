@@ -26,7 +26,7 @@ const timer = (fn, ms) => { const t = setTimeout(fn, ms); if (ms >= 10000) t.unr
 const ctx = vm.createContext({ setTimeout: timer, clearTimeout, Promise, Date, JSON, Math, Number, globalThis: {} })
 vm.runInContext(moduleSlice('const ENGINE_HEAP_HARD_AT', '\n}\n'), ctx)
 const methods = vm.runInContext('({' + ['engineHeapPolicy', 'scheduleEngineHeapCheck', 'checkEngineHeap', 'watchEngineHeap', 'engineRenewBlocked',
-  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView'].map(body).join(',\n') + '})', ctx)
+  'renewAtCeiling', 'finishCeilingRenew', 'afterEngineRenewed', 'currentRevisionView', 'noteViewPosition', 'onGuestProcessGone'].map(body).join(',\n') + '})', ctx)
 ctx.uni = { showToast() {} }
 
 const MB = 1048576
@@ -313,4 +313,53 @@ test('lane E v9: after the 2-minute guard, the ceiling waits 30 s and a re-enter
     await old
     assert.equal(v.calls.filter((c) => c === 'remount').length, 1, 'the stalled first run must not remount a second time')
   } finally { ctx.setTimeout = realSetTimeout }
+})
+
+// dev-board#2193: after a crash the engine can no longer be asked where the caret was, so the host notes the
+// position after every confirmed save and every healthy heap check, and the recovery puts the caret back there.
+test('db#2193: a noted position is kept per file; an unindexed answer or a file switch mid-call keeps the old one', async () => {
+  const v = editor()
+  await v.noteViewPosition()
+  assert.deepEqual(JSON.parse(JSON.stringify(v._lastViewPosition)), { fileId: 7, position: { success: true, paragraph: 40, offset: 3 } })
+  const params = []
+  const unindexed = editor({ executor: { async executeCommand(a, p) { params.push(p); return { success: true, indexed: false } } }, _lastViewPosition: 'old' })
+  await unindexed.noteViewPosition()
+  assert.equal(unindexed._lastViewPosition, 'old', 'the worker would have had to rebuild the paragraph index')
+  assert.deepEqual(JSON.parse(JSON.stringify(params)), [{ ifIndexed: true }], 'always asks the cheap way')
+  const moved = editor({ _lastViewPosition: 'old' })
+  moved.executor = { async executeCommand() { moved.file = { id: 8 }; return { success: true, paragraph: 1, offset: 0 } } }
+  await moved.noteViewPosition()
+  assert.equal(moved._lastViewPosition, 'old', 'an answer for the previous file is dropped')
+  for (const o of [{ memoryRenewing: true }, { _engineRenewal: { kind: 'renew' } }]) {
+    const busy = editor(o); await busy.noteViewPosition(); assert.equal(busy._lastViewPosition, undefined, JSON.stringify(o))
+  }
+})
+
+test('db#2193: the heap check notes the position only while healthy (renew paths take their own)', async () => {
+  const healthy = editor({ heapUsed: 300 * MB })
+  await healthy.checkEngineHeap(); await new Promise(r => setTimeout(r, 0))
+  assert.ok(healthy.calls.includes('get_view_position'))
+  const high = editor({ heapUsed: 750 * MB })
+  await high.checkEngineHeap(); await new Promise(r => setTimeout(r, 0))
+  assert.ok(!high.calls.includes('get_view_position'))
+  assert.match(body('saveDocument'), /this\._lastSavedAt = Date\.now\(\)\n\s+this\.scheduleEngineHeapCheck\(\)\n\s+this\.noteViewPosition\(\)/, 'noted after every confirmed save')
+})
+
+test('db#2193: a crash carries the last position of this file; recovery restores view, then caret, then the notice', async () => {
+  const v = editor({ dirty: true, _lastSavedAt: Date.now(), _lastViewPosition: { fileId: 7, position: { success: true, paragraph: 1500, offset: 2 } },
+    currentRevisionView: () => 'final' })
+  v.executor.dispose = () => {}
+  await v.onGuestProcessGone('engine aborted')
+  assert.deepEqual(v._engineRenewal.position, { success: true, paragraph: 1500, offset: 2 })
+  assert.equal(v._engineRenewal.revisionView, 'final')
+  const sent = []
+  v.executor = { async executeCommand(a, p) { sent.push([a, p]); return { success: true, restored: true } } }
+  await v.afterEngineRenewed()
+  assert.deepEqual(sent.map(x => x[0]), ['set_revision_view', 'restore_view_position'])
+  assert.deepEqual(sent[1][1], { success: true, paragraph: 1500, offset: 2 })
+  assert.match(v.engineNotice, /engineRecoveredAt.*engineUnsavedLost/, 'the crash notice is unchanged')
+  const other = editor({ _lastViewPosition: { fileId: 99, position: { paragraph: 3 } } })
+  other.executor.dispose = () => {}
+  await other.onGuestProcessGone('engine aborted')
+  assert.equal(other._engineRenewal.position, null, "another file's position is never applied")
 })

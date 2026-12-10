@@ -1835,6 +1835,7 @@ export default {
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
       const ratio = r.usedBytes / r.limitBytes
+      if (ratio < policy.recycleAt) this.noteViewPosition() // 过线后的换新流程自己取位置
       this.watchEngineHeap(ratio >= policy.recycleAt ? ENGINE_HEAP_WATCH_MS : Math.max(ENGINE_HEAP_WATCH_MS,
         Math.min(policy.checkEveryMs, (policy.recycleAt * r.limitBytes - r.usedBytes) / ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS)))
       if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }
@@ -1852,6 +1853,16 @@ export default {
         if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
         else this.checkEngineHeap()
       }, delayMs)
+    },
+    // dev-board#2193：引擎崩溃后已经问不到光标在哪，所以平时（每次保存成功、每次量堆）顺手记一笔，
+    // 崩溃重装后放回去。worker 只在段落索引现成时才答（ifIndexed），不会为记位置重建索引。
+    async noteViewPosition() {
+      const executor = this.executor, fileId = this.file && this.file.id
+      if (!executor || fileId == null || this.memoryRenewing || this._engineRenewal) return
+      let r = null
+      try { r = await executor.executeCommand('get_view_position', { ifIndexed: true }, { background: true }) } catch (e) { return }
+      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || r.indexed === false) return
+      this._lastViewPosition = { fileId, position: r }
     },
     // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
     // 1) 键盘从引擎挪到宿主输入框（组字中先等它上屏）；2) 已发进引擎的按键跑完、AI 命令结束；
@@ -1985,14 +1996,15 @@ export default {
         this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
         this.uiRefreshKey++
       }
+      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
+      let restored = false
+      if (renewal.position) {
+        let r = null
+        try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
+        this.appendLog('  view position restored: ' + JSON.stringify(r))
+        restored = !!(r && r.success)
+      }
       if (renewal.kind === 'renew') {
-        let restored = false
-        if (renewal.position) {
-          let r = null
-          try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
-          this.appendLog('  view position restored: ' + JSON.stringify(r))
-          restored = !!(r && r.success)
-        }
         if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
         return
@@ -2020,7 +2032,9 @@ export default {
       }
       this._guestGoneAt = Date.now()
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView() }
+      const last = this._lastViewPosition
+      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
@@ -3327,6 +3341,7 @@ export default {
         this.appendLog('  ← saved to backend (fileId=' + fileId + ')')
         this._lastSavedAt = Date.now()
         this.scheduleEngineHeapCheck()
+        this.noteViewPosition()
         this.appendLog('[perf] save bytes=' + (u8 ? u8.length : 0) + ' export=' + (tUpload - tExp) + 'ms upload=' + (Date.now() - tUpload) + 'ms total=' + (Date.now() - tExp) + 'ms')
         this._savePaused = false
         this._saveRetryAttempt = 0
