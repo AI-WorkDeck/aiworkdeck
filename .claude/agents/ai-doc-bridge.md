@@ -54,7 +54,7 @@ Word/PPT/Excel 共用此路由；PDF 不借用旧 Office executor。无上下文
 
 LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚点局部编辑 → 回读”；仅明确要求全文统一修改时使用 `doc_find_replace`。正文查找排除删除修订，历史通过 `doc_list_revisions` 单独读，不能凭全文唯一的推测跳过定位。
 
-`anchorBookmark` 按引擎实际书签名保存匹配原文；`set_selection` / `replace_at_position` 对 AI 临时锚点比较当前最终文本，原文变化或快照缺失即拒绝并提示重新查找。其他位置编辑导致书签移动但目标文字未变仍可用；目标文字恢复原值亦可用，这是文本校验，不是整个文档的版本锁或上下文语义校验。`dropAiAnchors` 同时清快照。`replace_at_position` 选中失败不得继续写。非 AI 书签保持原契约。
+`anchorBookmark` 按引擎实际书签名保存匹配原文；`set_selection` / `replace_at_position` 对 AI 临时锚点比较当前最终文本，原文变化或快照缺失即拒绝并提示重新查找。其他位置编辑导致书签移动但目标文字未变仍可用；目标文字恢复原值亦可用，这是文本校验，不是整个文档的版本锁或上下文语义校验。`dropAiAnchors` 同时清快照。**锚点不进用户文件**（dev-board#2194）：`export_document`（自动保存、另存副本、比对都走它）在 `withoutAiAnchors` 里导出——摘下全部 `__ai_anchor_*`、存完按原名原区间挂回（文字光标记区间；撤销锁、修订记录临时关），所以存盘字节里没有锚点，活文档里同一会话后续回合照旧可用。`export_pdf` 不需要（LO 默认不把书签导成 PDF 目标）。回归 `lowa-e2e/anchor-not-saved.mjs`（master 红：每份 docx 3 个锚点）。`replace_at_position` 选中失败不得继续写。非 AI 书签保持原契约。
 
 `runAgentCommandInMarginView` 尝试 final、margin 后仍为 all 时拒绝读写，不能在混有删除稿的正文中继续操作。原显示模式按既有路径恢复。锚点前后插入仍走后端既有三命令流程，本次不把它宣称为原子写入。
 

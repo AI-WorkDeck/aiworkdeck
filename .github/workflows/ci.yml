@@ -309,6 +309,9 @@ jobs:
       - name: Backspace/Delete next to a comment keep the comment and its range (saved-file checks)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-comment-anchor-keys
+      - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved
 
   frontend:
     name: Frontend (build:h5)

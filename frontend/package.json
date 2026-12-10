@@ -105,6 +105,7 @@
     "test:lowa-multilang-fonts": "node tests/lowa-e2e/multilang-fonts.mjs",
     "test:lowa-undo-redo": "node tests/lowa-e2e/undo-redo-kinds.mjs",
     "test:lowa-anchor-insert": "node tests/lowa-e2e/anchor-insert-export-pdf.mjs",
+    "test:lowa-anchor-not-saved": "node tests/lowa-e2e/anchor-not-saved.mjs",
     "test:lowa-sheet-format": "node tests/lowa-e2e/sheet-format-inherit.mjs",
     "test:lowa-big": "LOWA_E2E_BIG=1 node tests/lowa-e2e/big-doc.mjs",
     "test:lowa-heap-cycles": "node tests/lowa-e2e/heap-edit-cycles.mjs",

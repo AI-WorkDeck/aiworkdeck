@@ -133,6 +133,44 @@ function dropAiAnchors() {
   }
   return n;
 }
+// 导出期间把 __ai_anchor_* 书签摘下、存完按原名原区间挂回（dev-board#2194）：用户的文件
+// （自动保存、另存副本、比对导出都走 export_document）里一个都不留，活文档照旧有，同一会话后续回合的锚点仍然有效。
+// 区间靠摘前建的文字光标记住（光标不依附书签）；不进撤销栈、不记修订，modified 由导出方复原。
+function withoutAiAnchors(fn) {
+  if (!isWriterDoc()) return fn();
+  const bms = xModel.getBookmarks();
+  const names = ((bms.getElementNames && bms.getElementNames()) || []).filter(n => String(n).indexOf(ANCHOR_PREFIX) === 0);
+  if (!names.length) return fn();
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked();
+  let recording = false;
+  try { recording = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
+  if (ownsUndoLock) undo.lock();
+  const lifted = [];
+  try {
+    if (recording) xModel.setPropertyValue('RecordChanges', false);
+    const body = xModel.getText();
+    for (const name of names) {
+      const bm = bms.getByName(name), anchor = bm.getAnchor(), owner = anchor.getText();
+      lifted.push({ name: String(name), owner: owner, cursor: owner.createTextCursorByRange(anchor) });
+      body.removeTextContent(bm);
+      releaseUno(bm, anchor);
+    }
+    return fn();
+  } finally {
+    for (const it of lifted) {
+      try {
+        const bm = xModel.createInstance('com.sun.star.text.Bookmark');
+        bm.setName(it.name);
+        it.owner.insertTextContent(it.cursor, bm, true);
+        if (String(bm.getName()) !== it.name) anchorTexts.delete(it.name);
+        releaseUno(bm);
+      } catch (e) { anchorTexts.delete(it.name); }
+      releaseUno(it.cursor, it.owner);
+    }
+    try { if (recording) xModel.setPropertyValue('RecordChanges', true); } catch (e) {}
+    if (ownsUndoLock) undo.unlock();
+  }
+}
 function anchorRange(name) {
   const bms = xModel.getBookmarks();
   if (!bms.hasByName(name)) return null;
@@ -8100,7 +8138,7 @@ const EXEC = {
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
     try {
-      withInlineMarkupForExport(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); });
+      withInlineMarkupForExport(function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); });
     } finally {
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
