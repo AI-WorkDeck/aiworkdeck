@@ -5,7 +5,7 @@
 
 Zero-dependency stdio bridge to the [AI WorkDeck](https://github.com/AI-WorkDeck/aiworkdeck) local [MCP](https://modelcontextprotocol.io) server.
 
-Connects stdio-only MCP clients (Claude Desktop, Cursor, and custom agents) to the AI WorkDeck desktop workbench running on your computer, allowing an external coding or reasoning agent to read project files and propose structured edits to `.docx` Word documents that land as **precise tracked changes** (`w:ins` / `w:del`) for human review.
+Connects stdio-only MCP clients (Claude Desktop, Grok Build (formerly Cursor), and custom agents) to the AI WorkDeck desktop workbench running on your computer, allowing an external coding or reasoning agent to read project files and propose structured edits to `.docx` Word documents that land as **precise tracked changes** (`w:ins` / `w:del`) for human review.
 
 ## Requirements
 
