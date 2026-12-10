@@ -276,6 +276,8 @@ public class NativePackService {
         private volatile long bytesDownloaded;
         private volatile long bytesTotal;
         private volatile String error;
+        /** 失败原因代码（{@link PackFailure} 常量）；界面按它用界面语言说明原因，error 留作排查（dev-board#2137） */
+        private volatile String errorCode;
         /** 细分阶段（{@code PHASE_*}）；state 保持旧枚举不变，老调用方照旧可用 */
         private volatile String phase;
         /** 正在处理的组件名（manifest 的 name） */
@@ -306,6 +308,8 @@ public class NativePackService {
         public void setBytesTotal(long bytesTotal) { this.bytesTotal = bytesTotal; }
         public String getError() { return error; }
         public void setError(String error) { this.error = error; }
+        public String getErrorCode() { return errorCode; }
+        public void setErrorCode(String errorCode) { this.errorCode = errorCode; }
         public String getPhase() { return phase; }
         public void setPhase(String phase) { this.phase = phase; }
         public String getComponent() { return component; }
@@ -407,6 +411,16 @@ public class NativePackService {
             st.setState(STATE_FAILED);
             st.setPhase(PHASE_FAILED);
             st.setError(LangText.of("安装被中断，请重试", "Installation was interrupted; please retry"));
+            st.setErrorCode(PackFailure.INTERRUPTED);
+        } else if (STATE_NOT_INSTALLED.equals(st.getState())) {
+            // 上一次安装失败、之后重启过：失败只活在内存里的话，重启后这里会报 not_installed，
+            // 设置 › 组件那一栏随之消失，用户看不到原因也找不到重试（dev-board#2137，Q 第 5 行）
+            String code = readFailure(packId);
+            if (code != null) {
+                st.setState(STATE_FAILED);
+                st.setPhase(PHASE_FAILED);
+                st.setErrorCode(code);
+            }
         }
         return st;
     }
@@ -606,7 +620,9 @@ public class NativePackService {
                 if (isInFlight(st.getState())) {
                     st.setPhase(PHASE_FAILED);
                     st.setError(describe(t));
+                    st.setErrorCode(PackFailure.codeOf(t));
                     st.setState(STATE_FAILED);
+                    recordFailure(packId, st.getErrorCode());
                 }
             } finally {
                 inFlight.remove(packId, st);
@@ -667,6 +683,8 @@ public class NativePackService {
                 st.setState(STATE_DOWNLOADING);
                 st.setPhase(PHASE_DOWNLOADING);
                 st.setError(null);
+                st.setErrorCode(null);
+                clearFailure(packId);
                 String version = doInstall(packId, st);
                 st.setState(STATE_READY);
                 st.setPhase(PHASE_READY);
@@ -684,11 +702,13 @@ public class NativePackService {
                 JSONObject current = readCurrent(packId);
                 st.setPhase(PHASE_FAILED);
                 st.setError(describe(e));
+                st.setErrorCode(PackFailure.codeOf(e));
                 if (current != null && current.getBool("revoked", false)) {
                     st.setState(STATE_REVOKED);
                     st.setInstalledVersion(current.getStr("version"));
                 } else {
                     st.setState(STATE_FAILED);
+                    recordFailure(packId, st.getErrorCode());
                 }
                 if (e instanceof Error) {
                     log.error("Pack {} install aborted by {}", packId, e.toString(), e);
@@ -705,7 +725,7 @@ public class NativePackService {
 
         List<Component> components = componentsForPlatform(m);
         if (components.isEmpty()) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.UNSUPPORTED, LangText.of(
                     "资源包 " + packId + " 没有适用于当前平台（" + platform() + "）的组件",
                     "Pack " + packId + " has no component for this platform (" + platform() + ")"));
         }
@@ -729,7 +749,7 @@ public class NativePackService {
             FileUtil.del(unpack.toFile());
             Files.createDirectories(unpack);
         } catch (IOException e) {
-            throw new IllegalStateException(LangText.of("创建安装工作区失败: ", "Failed to create staging area: ") + e.getMessage());
+            throw new PackFailure(PackFailure.DISK, LangText.of("创建安装工作区失败: ", "Failed to create staging area: ") + e.getMessage());
         }
 
         st.setBytesTotal(totalSize(components));
@@ -792,7 +812,7 @@ public class NativePackService {
             Files.writeString(versionDir.resolve(COMPLETE_MARKER), m.version(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             FileUtil.del(versionDir.toFile());
-            throw new IllegalStateException(LangText.of("安装落盘失败: ", "Failed to finalize installation: ") + e.getMessage());
+            throw new PackFailure(PackFailure.DISK, LangText.of("安装落盘失败: ", "Failed to finalize installation: ") + e.getMessage());
         }
         st.setFilesDone(st.getFilesTotal());
 
@@ -903,6 +923,7 @@ public class NativePackService {
                 // 卸载本该是幂等的收口动作——不能因为"没装成功"就拒绝清理，把用户卡在
                 // 「装不上、卸不掉」的死循环里（见 416 断点续传死循环的排查记录）。
                 deleteStaging(packId);
+                clearFailure(packId);
                 statuses.remove(packId);
                 manifestCache.remove(packId);
                 log.info("Pack {} was never installed; cleared staging leftovers only", packId);
@@ -910,6 +931,7 @@ public class NativePackService {
             }
             FileUtil.del(dir.toFile());
             deleteStaging(packId);
+            clearFailure(packId);
             statuses.remove(packId);
             manifestCache.remove(packId);
             log.info("Uninstalled native pack {}", packId);
@@ -932,7 +954,7 @@ public class NativePackService {
         enterPhase(st, PHASE_DOWNLOADING, packId, version, c.name());
         List<String> sources = sourceUrls(packId, version, c);
         if (sources.isEmpty()) {
-            throw new IllegalStateException(LangText.of("没有可用的下载源", "No download source configured"));
+            throw new PackFailure(PackFailure.NO_SOURCE, LangText.of("没有可用的下载源", "No download source configured"));
         }
         String lastError = null;
         // 慢源（dev-board#2082）：被判过慢的源本轮不再轮到，直到所有源都被判过慢——那时关掉吞吐下限，
@@ -941,6 +963,7 @@ public class NativePackService {
         java.util.Set<String> slow = new java.util.HashSet<>();
         java.util.Map<String, Long> rates = new java.util.HashMap<>();
         int failures = 0;
+        boolean lastMismatch = false;
         int next = 0;
         while (failures < MAX_ATTEMPTS) {
             boolean floorOff = distinctSources == 1 || slow.size() >= distinctSources;
@@ -975,16 +998,19 @@ public class NativePackService {
                         packId, c.name(), url, c.sha256(), actual);
                 FileUtil.del(part.toFile());
                 lastError = LangText.of("下载内容与签名清单不符", "Downloaded content does not match the signed manifest");
+                lastMismatch = true;
                 st.setState(STATE_DOWNLOADING);
                 failures++;
             } catch (SlowSourceException e) {
                 // 保留 .part：下一个源带 Range 续传
                 slow.add(url);
+                lastMismatch = false;
                 rates.put(url, e.bytesPerSecond);
                 lastError = e.getMessage();
                 log.warn("Pack {} component {} download from {} too slow ({} KB/s); trying the next source",
                         packId, c.name(), url, e.bytesPerSecond / 1024);
             } catch (NonResumableHttpException e) {
+                lastMismatch = false;
                 // 4xx（含越界 Range → 416）不是网络抖动：fetchToFile 已经删掉 .part，
                 // 下一次尝试（哪怕就在这轮循环里）会发一次不带 Range 的全量请求，
                 // 不必等用户再点一次「安装」才能自愈。
@@ -994,13 +1020,15 @@ public class NativePackService {
                 failures++;
             } catch (IOException | InterruptedException e) {
                 // 网络中断：保留 .part，下次续传
+                lastMismatch = false;
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 lastError = e.getMessage();
                 log.warn("Pack {} component {} download from {} failed: {}", packId, c.name(), url, e.getMessage());
                 failures++;
             }
         }
-        throw new IllegalStateException(LangText.of("组件下载失败: ", "Component download failed: ")
+        throw new PackFailure(lastMismatch ? PackFailure.INTEGRITY : PackFailure.NETWORK,
+                LangText.of("组件下载失败: ", "Component download failed: ")
                 + c.name() + " (" + lastError + ")");
     }
 
@@ -1200,19 +1228,19 @@ public class NativePackService {
                 continue;
             }
             if (!verifySignature(raw, new String(sig, StandardCharsets.UTF_8))) {
-                throw new IllegalStateException(LangText.of(
+                throw new PackFailure(PackFailure.INTEGRITY, LangText.of(
                         "资源包清单签名验证失败，已中止（来源可能被篡改）",
                         "Pack manifest signature verification failed; aborted (the source may have been tampered with)"));
             }
             Manifest m = parseManifest(raw);
             if (!packId.equals(m.id())) {
-                throw new IllegalStateException(LangText.of(
+                throw new PackFailure(PackFailure.INTEGRITY, LangText.of(
                         "清单里的 id 与请求不符: ", "Manifest id does not match the request: ") + m.id());
             }
             latestVersions.put(packId, m.version());
             return m;
         }
-        throw new IllegalStateException(LangText.of("资源包清单不可达: ", "Pack manifest unreachable: ")
+        throw new PackFailure(PackFailure.NETWORK, LangText.of("资源包清单不可达: ", "Pack manifest unreachable: ")
                 + packId + (lastError == null ? "" : " (" + lastError + ")"));
     }
 
@@ -1274,12 +1302,12 @@ public class NativePackService {
     /** schema / engineApi / minAppVersion 三道兼容闸 */
     private void checkCompatibility(Manifest m) {
         if (m.schema() != SUPPORTED_SCHEMA) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包清单版本不受支持（schema=" + m.schema() + "），请升级应用",
                     "Unsupported pack manifest schema (" + m.schema() + "); please upgrade the app"));
         }
         if (m.engineApi() != SUPPORTED_ENGINE_API) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包引擎契约版本不受支持（engineApi=" + m.engineApi() + "），请升级应用",
                     "Unsupported pack engine API (" + m.engineApi() + "); please upgrade the app"));
         }
@@ -1292,7 +1320,7 @@ public class NativePackService {
             return;
         }
         if (compareSemver(appVersion, min) < 0) {
-            throw new IllegalStateException(LangText.of(
+            throw new PackFailure(PackFailure.INCOMPATIBLE, LangText.of(
                     "资源包需要应用 " + min + " 及以上（当前 " + appVersion + "），请先升级应用",
                     "This pack requires app version " + min + " or newer (current " + appVersion + "); please upgrade first"));
         }
@@ -1621,6 +1649,50 @@ public class NativePackService {
             }
         } catch (IOException e) {
             throw new IllegalStateException(LangText.of("写入资源包指针失败: ", "Failed to write the pack pointer: ") + e.getMessage());
+        }
+    }
+
+    // ==================== 失败记录（dev-board#2137） ====================
+    // packs/.failures/<id>.json：最近一次安装失败的原因代码。名字带点，不会被当成 pack 目录列举；
+    // 下一次安装开始、卸载时清掉。只供重启后如实显示「失败 + 重试」，不参与任何安装判据。
+
+    private Path failureFile(String packId) {
+        if (packId == null || !PACK_ID.matcher(packId).matches()) return null;
+        Path dir = packsRoot().resolve(".failures");
+        Path f = dir.resolve(packId + ".json").normalize();
+        return f.startsWith(dir) ? f : null;
+    }
+
+    private void recordFailure(String packId, String code) {
+        Path f = failureFile(packId);
+        if (f == null) return;
+        try {
+            Files.createDirectories(f.getParent());
+            Files.writeString(f, JSONUtil.createObj().set("code", code).set("at", Instant.now().toString()).toString(),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log.warn("记录资源包 {} 安装失败原因未成功: {}", packId, e.getMessage());
+        }
+    }
+
+    private String readFailure(String packId) {
+        Path f = failureFile(packId);
+        if (f == null || !Files.isRegularFile(f)) return null;
+        try {
+            String code = JSONUtil.parseObj(Files.readString(f, StandardCharsets.UTF_8)).getStr("code");
+            return code == null || code.isBlank() ? PackFailure.OTHER : code;
+        } catch (Exception e) {
+            return PackFailure.OTHER;
+        }
+    }
+
+    private void clearFailure(String packId) {
+        Path f = failureFile(packId);
+        if (f == null) return;
+        try {
+            Files.deleteIfExists(f);
+        } catch (IOException e) {
+            log.warn("清除资源包 {} 失败记录未成功: {}", packId, e.getMessage());
         }
     }
 

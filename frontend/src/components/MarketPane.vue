@@ -184,7 +184,7 @@
           </view>
 
           <view v-else class="card-grid">
-            <view v-for="m in marketPlugins" :key="m.id" class="ed-card">
+            <view v-for="m in pluginCards" :key="m.id" class="ed-card">
               <view class="card-head">
                 <view class="head-text">
                   <view class="kicker">
@@ -202,8 +202,8 @@
                     </template>
                   </view>
                   <text class="card-title">{{ m.name || m.id }}</text>
-                  <text class="card-id">{{ m.id }} · v{{ m.version || '1.0.0' }} · {{ formatSize(m.size) }} · {{ priceTag(m) }}</text>
-                  <text v-if="installedPluginVersion(m)" class="card-note">{{ $t('market.installedVersion') }} v{{ installedPluginVersion(m) }} · {{ $t('market.latestVersion') }} v{{ m.version }}</text>
+                  <text class="card-id">{{ m.id }}{{ installedPluginVersion(m) ? '' : ' · v' + (m.version || '1.0.0') }} · {{ formatSize(m.size) }} · {{ priceTag(m) }}</text>
+                  <text v-if="installedPluginVersion(m)" class="card-note">{{ $t('market.installedVersion') }} v{{ installedPluginVersion(m) }} · {{ $t('market.latestVersion') }} {{ latestVersionText(m) }}</text>
                   <text v-if="m.requiresHostVersion" class="card-note">{{ m.installed ? $t('market.updateNeedsNewerApp', { version: m.version, app: m.requiresHostVersion }) : $t('market.installNeedsNewerApp', { app: m.requiresHostVersion }) }}</text>
                 </view>
                 <view class="card-actions">
@@ -372,7 +372,7 @@ import { canInstall, paidState, priceLabel, purchaseUrl } from '@/utils/marketPr
 import { isChineseOnly, marketSearchMatches } from '@/utils/marketContent.js'
 import { applyPluginUpdate } from '@/utils/pluginUpdateFlow.js'
 import { marketFailureText } from '@/utils/marketActionFailure.js'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '@/utils/marketUpdates.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '@/utils/marketUpdates.js'
 import { requireAccount, isAccountLoginRetry } from '@/utils/requireAccount.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
@@ -471,6 +471,12 @@ export default {
     }
   },
   computed: {
+    // Plugin cards: an entry is installed when the local plugin list has it, even if the
+    // catalogue entry (bundled list offline, or the registry) leaves installed unset (dev-board#2170).
+    pluginCards() {
+      const local = new Set((this.plugins || []).map(p => p.id))
+      return this.marketPlugins.map(m => (m.installed === true || !local.has(m.id) ? m : { ...m, installed: true }))
+    },
     TABS() {
       return TABS.map(tab => ({ key: tab.key, label: tab.label }))
     },
@@ -623,6 +629,10 @@ export default {
       if (bytes < 1024) return bytes + ' B'
       if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
       return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+    },
+    // dev-board#2170: never print a registry version lower than (or equal to) the installed one as "latest"
+    latestVersionText(plugin) {
+      return isNewerVersion(plugin.version, this.installedPluginVersion(plugin)) ? 'v' + plugin.version : this.$t('market.upToDate')
     },
     installedPluginVersion(plugin) {
       return this.plugins.find(p => p.id === plugin.id)?.version || plugin.installedVersion || ''
@@ -1456,9 +1466,9 @@ $gray-light: var(--awd-surface-3);
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Wraps: the Installed/Latest versions and the "needs a newer app" note must stay readable (dev-board#2170). */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .card-actions {

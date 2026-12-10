@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mergePluginCatalog, isPluginUpdateAvailable } from '../../src/utils/marketUpdates.js'
+import { mergePluginCatalog, isPluginUpdateAvailable, isNewerVersion } from '../../src/utils/marketUpdates.js'
 import { formatDownloads, isChineseOnly } from '../../src/utils/marketContent.js'
 import { applyPluginUpdate } from '../../src/utils/pluginUpdateFlow.js'
 import { isVerdictless, marketFailureText, pluginLanded } from '../../src/utils/marketActionFailure.js'
@@ -528,4 +528,45 @@ test('list: the install toast follows the reloaded enabled state (dev-board#2153
   on.state.actualInstalled = { enabled: true }
   await on.install()
   assert.equal(on.toasts.at(-1), 'market.genericInstalledToast')
+})
+
+// dev-board#2170: the detail's "Latest version" never shows a registry version lower than (or equal to) the
+// installed one; it uses the same comparison as the update badges and Update all.
+test('detail: Latest version shows Up to date unless the registry version is strictly newer', () => {
+  const text = method(detail, 'latestVersionText', { isNewerVersion })
+  const row = (installed, latest) => text.call({ $t: k => k, installedInfo: { version: installed }, marketInfo: { version: latest } })
+  assert.equal(row('1.0.20', '1.0.14'), 'market.upToDate', 'cn litigation-visual on build 7: lower registry entry')
+  assert.equal(row('1.0.20', '1.0.20'), 'market.upToDate')
+  assert.equal(row('1.0.14', '1.0.20'), 'v1.0.20', 'a genuinely newer version still shows')
+  assert.equal(row('1.0.9', '1.0.10'), 'v1.0.10', 'numeric, not string, comparison')
+  // R2: wherever the row says Up to date, the Update badge/button and Update all agree (no update offered).
+  for (const [i, l] of [['1.0.20', '1.0.14'], ['1.0.20', '1.0.20'], ['1.0.14', '1.0.20']]) {
+    assert.equal(row(i, l) !== 'market.upToDate', isPluginUpdateAvailable({ version: l }, { version: i }), `${i} vs ${l}`)
+  }
+})
+
+test('list: the installed card note uses the same Latest rule (dev-board#2170 sibling)', () => {
+  const vm = { $t: k => k, plugins: [{ id: 'lv', version: '1.0.20' }] }
+  vm.installedPluginVersion = method(pane, 'installedPluginVersion', {}).bind(vm)
+  const text = method(pane, 'latestVersionText', { isNewerVersion }).bind(vm)
+  assert.equal(text({ id: 'lv', version: '1.0.14' }), 'market.upToDate')
+  assert.equal(text({ id: 'lv', version: '1.0.21' }), 'v1.0.21')
+})
+
+test('list: an installed card never prints the bare registry version next to the Installed/Latest note (dev-board#2170 review)', () => {
+  const idLine = pane.match(/<text class="card-id">(\{\{ m\.id \}\}[\s\S]*?)<\/text>/)
+  assert.ok(idLine, 'card-id line found')
+  // The registry version may only appear when there is no installed version (then the note line is absent).
+  assert.match(idLine[1], /installedPluginVersion\(m\) \? '' : ' · v' \+ \(m\.version \|\| '1\.0\.0'\)/)
+  assert.doesNotMatch(idLine[1].replace(/installedPluginVersion\(m\) \? '' : ' · v' \+ \(m\.version \|\| '1\.0\.0'\)/, ''), /m\.version/)
+})
+
+test('list: a plugin installed locally reads Installed (no dead Install button) even when its catalogue entry leaves installed unset (dev-board#2170 sibling)', () => {
+  assert.match(pane, /<view v-for="m in pluginCards" :key="m\.id" class="ed-card">/, 'plugin cards render from pluginCards')
+  const cards = method(pane, 'pluginCards', {})
+  const vm = { plugins: [{ id: 'calendar', version: '1.1.16' }], marketPlugins: [{ id: 'calendar', version: '1.1.16' }, { id: 'voice', version: '1.0.23' }, { id: 'lv', version: '1.0.24', installed: true }] }
+  const out = cards.call(vm)
+  assert.equal(out[0].installed, true, 'bundled entry with a local install (offline registry) is installed')
+  assert.equal(out[1].installed, undefined, 'not installed locally stays as is')
+  assert.equal(out[2], vm.marketPlugins[2], 'entries already marked installed are untouched')
 })

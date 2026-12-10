@@ -350,7 +350,9 @@ function patchServed(urlPath, content) {
     }
     return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG_ACTIONS)
       .replace('function installModifyListener(model) {', 'let MOD_COUNT = 0;\nfunction installModifyListener(model) {')
-      .replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_COUNT++; post('modified'); }"), 'utf8')
+      .replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_COUNT++; post('modified'); }")
+      // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
+      .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_COUNT++; post('modified'); }"), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const s = content.toString('utf8')

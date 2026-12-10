@@ -188,6 +188,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { packFailureText } from '@/utils/packFailureText.js'
 import {
   getLitigationVisualStatus,
   getLitigationDiagrams,
@@ -315,7 +316,7 @@ export default {
       if (!s) return ''
       if (s.state === 'not_installed') return this.$t('panels.litPackNotInstalled')
       if (s.state === 'revoked') return this.$t('panels.litPackRevoked')
-      if (s.state === 'failed') return s.error || this.$t('panels.litPackFailedText')
+      if (s.state === 'failed') return packFailureText(this.$t.bind(this), s)
       const total = s.bytesTotal || 0
       if (total > 0) {
         return this.$t('panels.litPackDownloadingProgress', {

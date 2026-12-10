@@ -103,6 +103,7 @@ export default {
   "updateNeedsNewerApp": "v{version}, AI WorkDeck {app} veya üstü gerektirir. Uygulamayı güncelleyin",
   "needsNewerAppShort": "Güncelleme gerekli",
   "installedVersion": "Yüklü sürüm",
+  "upToDate": "Güncel",
   "latestVersion": "En son sürüm",
   "checkForUpdates": "Güncellemeleri kontrol et",
   "checkingUpdates": "Güncellemeler kontrol ediliyor…",
