@@ -220,6 +220,25 @@ try {
       else console.log(bad ? `XFAIL ${label}  (known, db#2210, engine before r14) ${JSON.stringify(bad)}` : `XPASS ${label}  (db#2210 fixed on this engine)`)
     }
   }
+
+  // dev-board#2199: a ranged comment's text is shaded on screen. Engine r14+ reports the range's line rects, the
+  // page draws them (zetaOfficeCommentShading.js). A separate gate from db#2210: if this row fails, r14 can still ship
+  // with the layer as a no-op. Strict on r14+ or LOWA_2199_STRICT=1; before that the layer must stay empty.
+  const strict2199 = process.env.LOWA_2199_STRICT === '1' || engineRev >= 14
+  await commentOnDingXing({ track: true, view: 'all' })
+  await caretAfterXing(); await ok('move_cursor', { dir: 'left' }) // caret between 定 and 型
+  const mid = await toScreen((await ok('get_cursor_rect')).nativeCaret)
+  await new Promise((r) => setTimeout(r, 800))
+  const shading = await ok('get_comment_shading')
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('.awd-comment-shading > div')].map((el) => el.getBoundingClientRect().toJSON()))
+  const shaded = boxes.some((b) => mid.x >= b.left && mid.x <= b.right && mid.y >= b.top && mid.y <= b.bottom)
+  const label2199 = 'comment range shading: the comment on 定型 is shaded on screen'
+  const detail2199 = { supported: shading.supported, comments: shading.comments, boxes, mid }
+  if (strict2199) check(label2199, shading.supported === true && shaded, detail2199)
+  else {
+    console.log(shaded ? `XPASS ${label2199}  (db#2199 fixed on this engine)` : `XFAIL ${label2199}  (known, db#2199, engine before r14)`)
+    check('comment range shading: no boxes on an engine without comment rects', shading.supported || boxes.length === 0, detail2199)
+  }
 } finally { await browser.close(); server.close() }
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)

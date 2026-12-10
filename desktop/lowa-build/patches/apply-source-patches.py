@@ -1603,6 +1603,75 @@ def patch_wasm_tooltip_input(core):
     )
 
 
+def patch_review_comment_rects(core):
+    # dev-board#2199: the product hides Writer's own comment windows (the host
+    # draws review UI), and Writer only shades a comment's text range from those
+    # windows (SwAnnotationWin::SetPosAndSize). So no range is ever shaded.
+    # AwdReviewGeometry now also reports each ranged comment's line rectangles,
+    # computed like that upstream shading (a temporary SwShellCursor over the
+    # annotation mark, FillRects), without touching the editing cursor; the host
+    # draws the shading. Ranges that cross table cells (upstream needs a table
+    # cursor there) are left out.
+    cxx = f'{core}/sw/source/uibase/uno/unotxvw.cxx'
+    optional = not os.path.isfile(cxx)  # same rule as the review geometry patch it extends
+    patch(
+        cxx,
+        '''OUString lcl_ReadReviewGeometry(SwView& rView)
+{
+''',
+        '''// AWD dev-board#2199: line rectangles of a comment's text range (twip).
+void lcl_WriteReviewRangeRects(tools::JsonWriter& rJson, SwWrtShell& rShell,
+                               const SwPosition& rStart, const SwPosition& rEnd)
+{
+    auto aRects = rJson.startArray("rects");
+    if (rStart.GetNode().FindTableBoxStartNode() != rEnd.GetNode().FindTableBoxStartNode())
+        return;
+    SwShellCursor aCursor(rShell, rStart);
+    aCursor.SetMark();
+    *aCursor.GetPoint() = rEnd;
+    aCursor.FillRects();
+    const SwRects& rRects(aCursor);
+    sal_Int32 nRects = 0;
+    for (const SwRect& rRect : rRects)
+    {
+        if (++nRects > 200)
+            break;
+        auto aRect = rJson.startStruct();
+        lcl_WriteReviewRect(rJson, rRect);
+    }
+}
+
+OUString lcl_ReadReviewGeometry(SwView& rView)
+{
+''',
+        'review geometry comment rects: helper',
+        optional=optional,
+    )
+    patch(
+        cxx,
+        '''                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);
+            }
+''',
+        '''                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);
+                if (pMark && pMark->IsExpanded()) // AWD dev-board#2199
+                    lcl_WriteReviewRangeRects(aJson, rShell, pMark->GetMarkStart(), pMark->GetMarkEnd());
+            }
+''',
+        'review geometry comment rects: comments',
+        optional=optional,
+    )
+    patch(
+        cxx,
+        '''    aJson.put("unit", "twip");
+''',
+        '''    aJson.put("unit", "twip");
+    aJson.put("commentRects", true); // AWD dev-board#2199: hosts may shade comment ranges
+''',
+        'review geometry comment rects: capability',
+        optional=optional,
+    )
+
+
 def patch_redline_hide_keeps_marks(core):
     # dev-board#2210 (r14): hiding a tracked deletion (Final view, margin view, and
     # every final-text read the worker runs in All view) goes through
@@ -1935,6 +2004,7 @@ def main(argv=None):
     patch_dark_scrollbars(CORE)
     patch_engine_heap_2gb(CORE)
     patch_redline_hide_keeps_marks(CORE)
+    patch_review_comment_rects(CORE)
 
     if args.slim_dictionaries or os.path.isdir(f'{CORE}/instdir/share/extensions'):
         slim_dictionaries(CORE, keep_langs=keep_langs)
