@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Welkomstpagina tonen bij het opstarten",
   "telemetryNotice": "Anonieme gebruiksstatistieken staan aan. Je kunt ze uitschakelen in Instellingen",
   "componentsNotice": "Er zijn optionele onderdelen te downloaden (dia’s, OCR, spraak).",
+  "componentsNoticeNoSlides": "Er zijn optionele onderdelen te downloaden (OCR, spraakherkenning).",
   "componentsNoticeReview": "Bekijken",
   "componentsNoticeDismiss": "Sluiten",
   "telemetryNoticeDismiss": "Niet meer tonen",

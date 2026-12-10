@@ -1449,6 +1449,7 @@
                       :current-project-id="hasNamedProject ? projectId : null"
                       :show-on-startup="showWelcomeOnStartup"
                       :components-suggested="optionalComponentsSuggested"
+                      :components-with-slides="optionalComponentsWithSlides"
                       :review-count="reviewCount"
                       @open-reviews="openReviewsEntry"
                       @open-components="openSuggestedComponents"
@@ -1746,6 +1747,7 @@
                       :current-project-id="hasNamedProject ? projectId : null"
                       :show-on-startup="showWelcomeOnStartup"
                       :components-suggested="optionalComponentsSuggested"
+                      :components-with-slides="optionalComponentsWithSlides"
                       :review-count="reviewCount"
                       @open-reviews="openReviewsEntry"
                       @open-components="openSuggestedComponents"
@@ -2996,6 +2998,7 @@ export default {
       showOptionalComponents: false,
       // D6：欢迎页上的「可选组件」提示行（替代首启自动弹窗）
       optionalComponentsSuggested: false,
+      optionalComponentsWithSlides: true,
       optionalComponentsAppVersion: '',
       // Screenshot Save Dialog
       showScreenshotSaveDialog: false,
@@ -7697,6 +7700,7 @@ export default {
         // 点「查看」才开同一个面板（面板关掉时照旧记「提示过」）；点 × 也记「提示过」。
         this._optionalComponentItems = items
         this.optionalComponentsSuggested = shouldShow
+        this.optionalComponentsWithSlides = items.some((c) => c && c.packId === 'pptx-runtime')
         // 0.46 及以前只记了版本号。不弹的时候把「提示过哪些组件」补齐，将来真多出一个新组件
         // 时才认得出来。清单为空（后端没起来 / ai.packs 关着）时不写。
         if (!shouldShow && !Array.isArray(promptedPackIds) && items.length) {

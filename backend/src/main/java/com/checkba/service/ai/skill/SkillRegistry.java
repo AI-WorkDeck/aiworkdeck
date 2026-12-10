@@ -5,6 +5,7 @@ package com.checkba.service.ai.skill;
 
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.PluginService;
+import com.checkba.service.pack.BuildProfile;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
@@ -446,6 +447,12 @@ public class SkillRegistry {
         try {
             SkillDefinition skill = parseSkillDir(skillDir);
             if (skill == null) {
+                return;
+            }
+            // 洁净版（dev-board#1941）：被拿掉的插件（诉讼可视化、DPIA）的同名 skill 不注册——
+            // 否则 AI 仍会按触发词进这个 skill，再去调一个本版本根本没有的引擎。
+            if (BuildProfile.excludesPlugin(skill.getId())) {
+                log.info("Skill '{}' is not included in this edition, skip", skill.getId());
                 return;
             }
             skill.setSourcePluginId(sourcePluginId);
