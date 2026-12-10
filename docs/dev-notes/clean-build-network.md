@@ -40,7 +40,7 @@ Every one comes from the Java backend. JFR shows no connection from Chromium or 
 
 1. Resolved: telemetry is off by default in the clean build (lead decision 2026-12-10, #2237). The rollup is sent only if the user turns it on.
 2. `legal/PRIVACY.md` declares the telemetry channel. It does not mention the anonymous marketplace catalog fetches or the revoked-packs list. Those requests carry no user data, but the "no undeclared outbound request" rule asks for them to be listed.
-3. The Windows spellcheck dictionary download was not checked here. Lane Q runs it on a GitHub Windows runner (clean build 48517782996, db#1941).
+3. Windows spellcheck (lane Q, db#2225): the native Windows checker covers languages Windows has installed (no request). For any other spellcheck language Chromium downloaded a Hunspell `.bdic` from Google's CDN (`redirector.gvt1.com`), proven with a de-DE control on clean build 48517782996. Fixed: the clean build points every session's dictionary download at a dead loopback URL (`build-profile.js` `guardSpellcheckDictionaryDownloads`), so the download fails locally and native spellcheck keeps working. Re-check with Q's `q/win-spell` harness on a clean build that includes the fix.
 
 ## Re-running
 

@@ -139,3 +139,29 @@ test('the backend gets the mineru-service address (local scanned OCR does not go
   withProfile({}, () => assert.equal(backend.spawnEnv(c).EXTERNAL_MINERU_SERVICE_BASE_URL, 'http://127.0.0.1:41234'))
   assert.equal(backend.spawnEnv(ctx(true)).EXTERNAL_MINERU_SERVICE_BASE_URL, undefined)
 })
+
+test('clean: spellcheck dictionaries never download from the public CDN, in every session (dev-board#2225)', async () => {
+  const { EventEmitter } = require('node:events')
+  const fakeApp = () => { const a = new EventEmitter(); a.whenReady = () => new Promise(() => {}); return a }
+  const fakeSession = () => ({ urls: [], setSpellCheckerDictionaryDownloadURL(u) { this.urls.push(u) } })
+
+  const std = fakeApp()
+  assert.equal(withProfile({ env: undefined, stamp: undefined }, () => profile.guardSpellcheckDictionaryDownloads(std)), false)
+  assert.equal(std.listenerCount('session-created'), 0, 'standard build keeps Chromium defaults')
+
+  const clean = fakeApp()
+  assert.equal(withProfile({ env: undefined, stamp: 'clean' }, () => profile.guardSpellcheckDictionaryDownloads(clean)), true)
+  const browserPanel = fakeSession()
+  clean.emit('session-created', browserPanel)
+  assert.deepEqual(browserPanel.urls, [profile.CLEAN_SPELLCHECK_DICTIONARY_URL])
+  assert.match(profile.CLEAN_SPELLCHECK_DICTIONARY_URL, /^http:\/\/127\.0\.0\.1:\d+\/$/, 'loopback only, never a public host')
+  // a session without the API (macOS uses the system checker) does not break startup
+  assert.doesNotThrow(() => clean.emit('session-created', {}))
+})
+
+test('main.js installs the spellcheck guard before app ready', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../main/main.js'), 'utf8')
+  const guard = main.indexOf('guardSpellcheckDictionaryDownloads(app)')
+  assert.ok(guard > 0, 'main.js calls the guard')
+  assert.ok(guard < main.indexOf('\napp.whenReady().then('), 'before the first whenReady, so no session is created first')
+})

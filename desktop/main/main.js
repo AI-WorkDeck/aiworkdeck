@@ -50,6 +50,9 @@ if (app.isPackaged && process.platform === 'win32' && require('./services/full-u
   return
 }
 
+// clean 包：拼写检查词典下载不出本机（dev-board#1941 / #2225）。必须在任何 session 创建前挂上。
+require('./services/build-profile').guardSpellcheckDictionaryDownloads(app)
+
 // BUG-28：Chromium 内置 PDF 查看器的「更多」菜单（Two page view / Annotations /
 // Document properties）字符串来自 Chromium 自己那份 .pak 本地化资源，只认启动期
 // 的 --lang 开关，运行期用 IPC 通知改不动它，必须在 app ready 之前设好。
