@@ -60,14 +60,18 @@ Start-Sleep 3
 QMain 'JSON.stringify(globalThis.__qcm)'
 QRend 'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))'
 # POSITIVE CONTROL (after the measurement, labelled): point the Hunspell download URL at a local logger and ask for
-# de-DE. If this platform's checker downloads dictionaries, the logger sees a GET for a .bdic; if it uses the
+# fr-FR (de-DE was used just before with the build URL). If this platform's checker downloads dictionaries, the logger sees a GET for a .bdic; if it uses the
 # Windows native checker, no request arrives. Nothing leaves the runner in this step.
+Log 'BUILD-OWN URL: languages [de-DE] with the build''s own dictionary URL (no override): any non-local .bdic host in the net log is the build''s real fallback destination'
+QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerLanguages(["de-DE"]); return s.getSpellCheckerLanguages()})()'
+QRend 'TYPE:[contenteditable=true]| Vertrag Schadensersaz'
+Start-Sleep 45; Snap 'after-own-url'
 $listener = Start-Job -ArgumentList "$Out\control-http.log" -ScriptBlock { param($log)
   $l = [System.Net.HttpListener]::new(); $l.Prefixes.Add('http://127.0.0.1:19199/'); $l.Start()
   while ($true) { $c = $l.GetContext(); Add-Content $log "$([DateTime]::UtcNow.ToString('o')) $($c.Request.HttpMethod) $($c.Request.Url)"; $c.Response.StatusCode = 404; $c.Response.Close() } }
 Start-Sleep 2
-Log 'CONTROL: setSpellCheckerDictionaryDownloadURL(local logger) + languages [de-DE]'
-QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:19199/"); s.setSpellCheckerLanguages(["de-DE"]); return s.getSpellCheckerLanguages()})()'
+Log 'CONTROL: setSpellCheckerDictionaryDownloadURL(local logger) + languages [fr-FR]'
+QMain '(()=>{const s=process.mainModule.require("electron").session.defaultSession; s.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:19199/"); s.setSpellCheckerLanguages(["fr-FR"]); return s.getSpellCheckerLanguages()})()'
 QRend 'TYPE:[contenteditable=true]| Vertrag Schadensersaz'
 Start-Sleep 60; Snap 'after-control'
 Log "control-http.log: $(Get-Content "$Out\control-http.log" -Raw -ErrorAction SilentlyContinue)"
