@@ -54,6 +54,8 @@ env.production
 .trae/
 AI Workdeck汇报/
 docs/
+# vendored upstream decision records (litviz/UPSTREAM.md; its run_checks.py guards them)
+!litviz/skills/*/docs/
 软著材料/
 25-宝库/
 26-IDE汇报/
