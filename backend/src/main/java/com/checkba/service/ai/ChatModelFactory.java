@@ -873,14 +873,23 @@ public class ChatModelFactory {
         this.firstByteRequeueSeconds = requeueSeconds;
     }
 
-    /** 该模型的供应商路由偏好；只对思考型模型名单生效，关闭/名单外返回 null。 */
+    /**
+     * 该模型的供应商路由偏好。排序/量化/首字节换家只对思考型模型名单生效；
+     * 按模型排除供应商（{@code ai.provider-routing.ignore}）对名单外的模型也生效，此时只带 ignore。
+     * 关闭、或名单外且没有排除项时返回 null。
+     */
     OpenRouterStreamingChatModel.ProviderRouting providerRoutingFor(String modelId) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         com.checkba.config.AiReasoningProperties reasoning = reasoningProperties;
-        if (r == null || !r.isEnabled() || reasoning == null || !reasoning.listed(modelId)) return null;
+        if (r == null || !r.isEnabled()) return null;
+        java.util.List<String> ignore = r.ignoredFor(modelId);
+        if (reasoning == null || !reasoning.listed(modelId)) {
+            return ignore.isEmpty() ? null
+                    : new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, ignore);
+        }
         return new OpenRouterStreamingChatModel.ProviderRouting(r.getSort(),
                 r.getQuantizations() == null ? java.util.List.of() : java.util.List.copyOf(r.getQuantizations()),
-                r.isAllowFallbacks(), Math.max(0, firstByteRequeueSeconds));
+                r.isAllowFallbacks(), Math.max(0, firstByteRequeueSeconds), ignore);
     }
 
     /**

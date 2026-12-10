@@ -209,9 +209,13 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * @param quantizations     允许的量化档（OpenRouter 枚举值）；空 = 不限制
      * @param allowFallbacks    首选供应商失败时是否允许 OpenRouter 自己换家
      * @param requeueAfterSeconds 首字节前只收到保活多少秒后换家重发；0 = 不重发
+     * @param ignore            始终排除的供应商（OpenRouter {@code provider.ignore}）；空 = 不排除
      */
     public record ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
-                                  int requeueAfterSeconds) {
+                                  int requeueAfterSeconds, List<String> ignore) {
+        public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks, int requeueAfterSeconds) {
+            this(sort, quantizations, allowFallbacks, requeueAfterSeconds, List.of());
+        }
     }
 
     public OpenRouterStreamingChatModel(String apiKey, String baseUrl, String modelName, Duration timeout,
@@ -593,6 +597,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 }
             }
             p.put("allow_fallbacks", routing.allowFallbacks());
+            if (routing.ignore() != null && !routing.ignore().isEmpty()) {
+                com.fasterxml.jackson.databind.node.ArrayNode ig = p.putArray("ignore");
+                for (String s : routing.ignore()) {
+                    if (s != null && !s.isBlank()) ig.add(s.trim());
+                }
+            }
             root.set("provider", p);
             return LENIENT.writeValueAsString(root);
         } catch (IOException | ClassCastException e) {
@@ -612,7 +622,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             JsonNode existing = root.get("provider");
             ObjectNode p = existing instanceof ObjectNode o ? o : root.putObject("provider");
             if (fromProvider != null && !fromProvider.isBlank()) {
-                p.putArray("ignore").add(fromProvider.trim());
+                // 追加而不是覆盖：配置里固定排除的那几家（ai.provider-routing.ignore）重发时也不能回来
+                JsonNode ig = p.get("ignore");
+                (ig instanceof com.fasterxml.jackson.databind.node.ArrayNode a ? a : p.putArray("ignore")).add(fromProvider.trim());
             } else {
                 p.put("sort", "throughput".equalsIgnoreCase(sort == null ? "" : sort.trim()) ? "latency" : "throughput");
             }

@@ -737,6 +737,33 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    @DisplayName("按模型排除供应商（dev-board#2232）：名单外的模型只带 ignore，名单内的叠加到原有偏好上，开关关掉都不带")
+    void perModelProviderIgnoreAppliesOutsideTheReasoningList() {
+        com.checkba.config.AiReasoningProperties reasoning = new com.checkba.config.AiReasoningProperties();
+        reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
+        factory.setReasoningPropertiesForTest(reasoning);
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setEnabled(true);
+        routing.setIgnore(new java.util.LinkedHashMap<>(java.util.Map.of(
+                "deepseek/deepseek-v4-flash", java.util.List.of(" DeepInfra "),
+                "moonshotai/kimi-k3", java.util.List.of("Wafer"))));
+        factory.setProviderRoutingForTest(routing, 30);
+        properties.setProvider(AiModelProperties.Provider.OPENROUTER);
+
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, java.util.List.of("DeepInfra")),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("deepseek/deepseek-v4-flash")).providerRouting(),
+                "名单外：不带排序/量化、不开首字节换家，只排除那一家");
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting("latency", java.util.List.of(), true, 30, java.util.List.of("Wafer")),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting());
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("qwen/qwen3.7-flash")).providerRouting(),
+                "没配排除项的名单外模型维持原样：什么都不带");
+
+        routing.setEnabled(false);
+        factory.clearCache();
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("deepseek/deepseek-v4-flash")).providerRouting());
+    }
+
+    @Test
     @DisplayName("供应商路由只接到思考型模型名单：开关关掉或名单外都不带")
     void providerRoutingIsWiredOnlyForListedModelsWhenEnabled() {
         com.checkba.config.AiReasoningProperties reasoning = new com.checkba.config.AiReasoningProperties();

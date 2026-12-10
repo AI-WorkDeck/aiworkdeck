@@ -52,6 +52,18 @@ class AiFailoverPropertiesBindingTest {
     }
 
     @Test
+    @DisplayName("ai.provider-routing.ignore 绑得上：带斜杠的模型 id 键原样保留，v4-flash 排除 DeepInfra（dev-board#2232）")
+    void providerIgnoreBindsWithSlashedModelKey() throws IOException {
+        AiProviderRoutingProperties props = binder().bind("ai.provider-routing", AiProviderRoutingProperties.class).get();
+        assertTrue(props.isEnabled());
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("DeepInfra"), props.ignoredFor("deepseek/deepseek-v4-flash"),
+                "键没写成 \"[vendor/model]\" 会被宽松绑定吃掉斜杠，排除项静默失效");
+        for (String model : props.getIgnore().keySet()) {
+            assertTrue(AllowedModels.isAllowed(model), "排除项的键 " + model + " 不是白名单模型 id，永远匹配不上");
+        }
+    }
+
+    @Test
     @DisplayName("ai.context.compaction 绑得上，阈值取值合理")
     void compactionConfigBinds() throws IOException {
         AiContextProperties props = binder().bind("ai.context", AiContextProperties.class).get();

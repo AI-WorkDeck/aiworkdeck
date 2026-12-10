@@ -500,6 +500,23 @@ class OpenRouterPromptCacheTest {
     }
 
     @Test
+    @DisplayName("固定排除项写进 provider.ignore；换家重发是追加，不把固定排除的那家放回来（dev-board#2232）")
+    void configuredIgnoreIsSentAndRequeueAppendsToIt() throws Exception {
+        String base = OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                new OpenRouterStreamingChatModel.ProviderRouting(null, List.of(), true, 0, List.of("DeepInfra")));
+        JsonNode sent = MAPPER.readTree(base);
+        assertEquals("DeepInfra", sent.path("provider").path("ignore").path(0).asText());
+        assertFalse(sent.path("provider").has("sort"), "只排除不排序");
+        JsonNode requeued = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(base, "Cohere", "latency"));
+        assertEquals(2, requeued.path("provider").path("ignore").size());
+        assertEquals("DeepInfra", requeued.path("provider").path("ignore").path(0).asText());
+        assertEquals("Cohere", requeued.path("provider").path("ignore").path(1).asText());
+        assertFalse(MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                new OpenRouterStreamingChatModel.ProviderRouting("latency", List.of(), true, 30))).path("provider").has("ignore"),
+                "没配排除项时请求体与改动前一致");
+    }
+
+    @Test
     @DisplayName("换家重发的请求体：知道供应商就 ignore 它，不知道就换一档排序")
     void requeueBodyIgnoresKnownProviderOrSwapsSort() throws Exception {
         String base = OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
