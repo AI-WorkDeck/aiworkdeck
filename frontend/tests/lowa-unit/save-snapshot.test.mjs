@@ -17,7 +17,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
         events.push('store')
         props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1, 2]))
       } },
-      withInlineMarkupForExport: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
       post: (cmd, payload) => events.push({ cmd, ...payload }),
     }
     const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
