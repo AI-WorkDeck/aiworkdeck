@@ -66,7 +66,7 @@ transport:
 { "servers": { "aiworkdeck": { "type": "http", "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
 ```
 
-The stdio bridge below works there too: same `servers` key, with `"type": "stdio"`, `command`, `args` and `env`.
+The stdio bridge below works there too: same `servers` key, with `"type": "stdio"`, `command`, `args` and `env`. Changes proposed from VS Code are signed `vscode-agent-host · MCP`.
 
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
