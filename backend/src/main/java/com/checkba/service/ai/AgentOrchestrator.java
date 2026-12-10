@@ -445,6 +445,8 @@ public class AgentOrchestrator {
         int malformedToolRounds;
         // One tool-free completion round after a document stream omitted its chat summary.
         boolean documentSummaryOnly;
+        // The summary-only round answered with a tool call once already; the next one is final (dev-board#2229).
+        boolean documentSummaryRetried;
         // 上下文溢出后的强制压缩重试次数（每个成功完成的轮次清零；上限 1，压不动就终态）
         int overflowCompactions;
         // 当前活跃文档 ID（来自 activeContext 或 doc_open_file），用于修改前自动创建检查点
@@ -1313,6 +1315,7 @@ public class AgentOrchestrator {
         // A new submission has its own consent. Do not classify or narrow it using the old input.
         guard.abandonDecision();
         guard.documentSummaryOnly = false;
+        guard.documentSummaryRetried = false;
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -2727,6 +2730,7 @@ public class AgentOrchestrator {
         json.put("llmRetries", guard.llmRetries);
         json.put("malformedToolRounds", guard.malformedToolRounds);
         json.put("documentSummaryOnly", guard.documentSummaryOnly);
+        json.put("documentSummaryRetried", guard.documentSummaryRetried);
         json.put("overflowCompactions", guard.overflowCompactions);
         json.put("activeFileId", guard.activeFileId);
         json.put("defaultOutputFolderId", guard.defaultOutputFolderId);
@@ -2768,6 +2772,7 @@ public class AgentOrchestrator {
         guard.llmRetries = json.path("llmRetries").asInt();
         guard.malformedToolRounds = json.path("malformedToolRounds").asInt();
         guard.documentSummaryOnly = json.path("documentSummaryOnly").asBoolean();
+        guard.documentSummaryRetried = json.path("documentSummaryRetried").asBoolean();
         guard.overflowCompactions = json.path("overflowCompactions").asInt();
         guard.activeFileId = json.path("activeFileId").isNumber() ? json.path("activeFileId").longValue() : null;
         guard.defaultOutputFolderId = json.path("defaultOutputFolderId").isNumber() ? json.path("defaultOutputFolderId").longValue() : null;
@@ -3421,6 +3426,19 @@ public class AgentOrchestrator {
                 // Buffer this round until validated: neither native nor XML tool hallucinations
                 // may execute or appear as actionable cards during a chat-only report.
                 if (applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog)) {
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+                // 汇报轮只回了一个工具调用（原生，或 DeepSeek DSML 改写成的 <tool_code>）：工具不会执行，
+                // 再给一次不带工具、只要汇报的机会；第二次仍是调用才落「未能生成完整的修改说明」（dev-board#2229）。
+                if (!guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
+                    guard.documentSummaryRetried = true;
+                    log.info("[SummaryRetry] conv={} summary-only round answered with a tool call; retrying once without tools",
+                            conversationId);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                            "[系统提醒] 这一轮不能调用任何工具，刚才的工具调用没有执行。请直接用 <final> 写给用户的书面汇报：本次调整、原因与尚未验证的事项。",
+                            "[System reminder] No tools can be called in this round; the tool call you just made was not executed. Reply directly with <final>: the written report to the user covering the changes, reasons and anything unverified.")));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
                     return;
@@ -4690,9 +4708,19 @@ public class AgentOrchestrator {
         return false;
     }
 
+    /** 汇报轮的回复是一个工具调用而不是汇报：原生调用，或正文里有文本协议调用。截断与空回复不算（不值得再跑一轮）。 */
+    static boolean isToolCallOnlySummary(dev.langchain4j.data.message.AiMessage message) {
+        if (message == null) return false;
+        if (message.hasToolExecutionRequests()) return true;
+        String text = message.text();
+        // 本地 Ollama 流不经 OpenRouterStreamingChatModel，DSML 原文可能直达这里
+        return text != null && DsmlToolCalls.rewrite(text, java.util.Set.of()).text().contains("<tool_code>");
+    }
+
     private static String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
                                                dev.langchain4j.model.output.FinishReason reason) {
-        String text = message == null || message.text() == null ? "" : message.text().trim();
+        String text = message == null || message.text() == null ? ""
+                : DsmlToolCalls.rewrite(message.text(), java.util.Set.of()).text().trim();
         if (text.startsWith("<final>") && text.endsWith("</final>")) {
             text = text.substring(7, text.length() - 8).trim();
         }
