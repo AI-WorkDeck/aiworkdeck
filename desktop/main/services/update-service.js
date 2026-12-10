@@ -62,6 +62,12 @@ function chosenSite(dataDir) {
 
 function manifestUrls(site) {
   if (process.env.CHECKBA_UPDATE_MANIFEST_URL) return [process.env.CHECKBA_UPDATE_MANIFEST_URL]
+  // 洁净版只认安装包里标记的自有更新源，绝不回落到标准版的公网源（A3 d，dev-board#1941）
+  const buildProfile = require('./build-profile')
+  if (buildProfile.isClean()) {
+    const feed = buildProfile.cleanUpdateFeed()
+    return feed ? [feed.manifestUrl] : []
+  }
   if (site === 'intl') return [DEFAULT_MANIFEST_URLS[1]]
   return DEFAULT_MANIFEST_URLS
 }
@@ -70,6 +76,8 @@ function publicKey() {
   // e2e 覆盖：从本机文件读测试公钥；生产路径永远用内置常量
   const f = process.env.CHECKBA_UPDATE_PUBKEY_FILE
   if (f) return crypto.createPublicKey(fs.readFileSync(f, 'utf8'))
+  const feed = require('./build-profile').cleanUpdateFeed()
+  if (feed && feed.publicKeyPem) return crypto.createPublicKey(feed.publicKeyPem)
   return crypto.createPublicKey(UPDATE_PUBKEY_PEM)
 }
 
@@ -175,8 +183,9 @@ function updatesDisabledReason(env = process.env, argv = process.argv) {
   if (require('../awd-home').awdHome(env)) return 'AWD_HOME'
   if ((argv || []).some((a) => /^--user-data-dir(=|$)/.test(String(a)))) return 'user-data-dir'
   // 企业洁净版（dev-board#1941）：公网更新源发的是标准版，装上去会把拿掉的 AGPL/GPL 侧车换回来。
-  // 只有显式配置了自己的更新源（CHECKBA_UPDATE_MANIFEST_URL）才更新。
-  if (require('./build-profile').isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL)) return 'clean-build-no-public-feed'
+  // 只有安装包里标记了洁净版自己的更新源（awdUpdateManifestUrl），或显式配置了 CHECKBA_UPDATE_MANIFEST_URL，才更新。
+  const buildProfile = require('./build-profile')
+  if (buildProfile.isClean() && !(env && env.CHECKBA_UPDATE_MANIFEST_URL) && !buildProfile.cleanUpdateFeed()) return 'clean-build-no-public-feed'
   return null
 }
 
@@ -247,6 +256,12 @@ function createUpdateService(ctx, hooks = {}) {
         }
         const parsed = JSON.parse(m.bytes.toString('utf8'))
         if (parsed.schema !== 1) throw Object.assign(new Error(`未知 manifest schema: ${parsed.schema}`), { manifestRejected: true })
+        // 清单档位必须与本机一致（签名覆盖 profile 字段；缺省 = standard）：标准版清单即使被放到洁净版的地址上
+        // 也装不进洁净版，反之亦然（A3 d）
+        const want = require('./build-profile').profileName()
+        if ((parsed.profile || 'standard') !== want) {
+          throw Object.assign(new Error(`manifest profile ${parsed.profile || 'standard'} != ${want}: ${url}`), { manifestRejected: true })
+        }
         return parsed
       } catch (e) {
         lastErr = e

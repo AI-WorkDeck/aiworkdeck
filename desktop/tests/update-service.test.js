@@ -840,3 +840,97 @@ test('db#2160: three background manifest rejections in a row set verifyBlocked (
   assert.strictEqual(state.verifyBlocked, false, 'a verified manifest clears the note')
   assert.strictEqual(state.error, null)
 })
+
+// A3 (d), dev-board#1941: a clean installer updates only from the feed stamped into its package.json, never from the
+// commercial feed, and accepts only a signed manifest that says profile "clean".
+function withStamp(t, stamp) {
+  const pkg = require('../package.json')
+  const keys = ['awdBuildProfile', 'awdUpdateManifestUrl', 'awdUpdatePubkey']
+  const saved = Object.fromEntries(keys.map((k) => [k, pkg[k]]))
+  const savedEnv = process.env.AWD_BUILD_PROFILE
+  delete process.env.AWD_BUILD_PROFILE
+  for (const k of keys) { if (stamp[k] === undefined) delete pkg[k]; else pkg[k] = stamp[k] }
+  t.after(() => {
+    for (const k of keys) { if (saved[k] === undefined) delete pkg[k]; else pkg[k] = saved[k] }
+    if (savedEnv !== undefined) process.env.AWD_BUILD_PROFILE = savedEnv
+  })
+}
+
+test('clean build: only the stamped feed, never the commercial one; no stamp = updates off', (t) => {
+  const { manifestUrls, updatesDisabledReason } = require('../main/services/update-service')
+  const saved = process.env.CHECKBA_UPDATE_MANIFEST_URL
+  delete process.env.CHECKBA_UPDATE_MANIFEST_URL
+  t.after(() => { if (saved !== undefined) process.env.CHECKBA_UPDATE_MANIFEST_URL = saved })
+
+  withStamp(t, { awdBuildProfile: 'clean' })
+  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), [], `no stamp, site ${site}`)
+  assert.equal(updatesDisabledReason({}, ['app']), 'clean-build-no-public-feed')
+
+  withStamp(t, { awdBuildProfile: 'clean', awdUpdateManifestUrl: 'http://insecure.example/manifest.json' })
+  assert.deepStrictEqual(manifestUrls('cn'), [], 'a non-https stamp is ignored')
+  assert.equal(updatesDisabledReason({}, ['app']), 'clean-build-no-public-feed')
+
+  const url = 'https://www.aiworkdeck.com/update/desktop-clean/manifest.json'
+  withStamp(t, { awdBuildProfile: 'clean', awdUpdateManifestUrl: url })
+  for (const site of ['cn', 'intl', null]) assert.deepStrictEqual(manifestUrls(site), [url], `site ${site}`)
+  assert.equal(updatesDisabledReason({}, ['app']), null)
+
+  // the stamp means nothing to a standard build
+  withStamp(t, { awdUpdateManifestUrl: url })
+  assert.ok(manifestUrls('cn').includes('https://www.aiworkdeck.com/update/desktop/manifest.json'))
+  assert.ok(!manifestUrls('cn').includes(url))
+})
+
+async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const manifest = { schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } }
+  if (manifestProfile) manifest.profile = manifestProfile
+  const { server, origin } = await serve(signedManifestRoutes(manifest, {}, signWith))
+  t.after(() => server.close())
+  testEnv(t, origin, pubPem)
+  if (!keyFile) delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
+  withStamp(t, stamp)
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.11.0' }, { extractTar })
+  return svc.check({ interactive: true })
+}
+
+test('clean build rejects a signed standard manifest; standard rejects a clean one', async (t) => {
+  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' } })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile standard != clean/)
+
+  s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, manifestProfile: 'clean' })
+  assert.notEqual(s.phase, 'error', String(s.error))
+
+  s = await profileCheck(t, { stamp: {}, manifestProfile: 'clean' })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile clean != standard/)
+
+  s = await profileCheck(t, { stamp: {} })
+  assert.notEqual(s.phase, 'error', String(s.error))
+})
+
+test('clean build verifies with the stamped key, not the built-in one', async (t) => {
+  const own = crypto.generateKeyPairSync('ed25519')
+  const b64 = own.publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const url = 'https://feed.example/manifest.json'
+  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean', awdUpdateManifestUrl: url, awdUpdatePubkey: b64 }, manifestProfile: 'clean', signWith: own.privateKey, keyFile: false })
+  assert.notEqual(s.phase, 'error', String(s.error))
+  s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean', awdUpdateManifestUrl: url, awdUpdatePubkey: b64 }, manifestProfile: 'clean', keyFile: false })
+  assert.equal(s.phase, 'error', 'signed with another key')
+  assert.match(String(s.error), /验签失败/)
+})
+
+test('every installer build stamps the clean feed next to the build profile', () => {
+  const wf = fs.readFileSync(path.join(__dirname, '../../.github/workflows/desktop-build.yml'), 'utf8')
+  const builds = wf.split('\n').filter((l) => /npx electron-builder/.test(l))
+  assert.ok(builds.length >= 3)
+  for (const l of builds) {
+    assert.match(l, /extraMetadata\.awdBuildProfile=/, l)
+    assert.match(l, /extraMetadata\.awdUpdateManifestUrl=\$(env:)?CLEAN_UPDATE_MANIFEST_URL/, l)
+    assert.match(l, /extraMetadata\.awdUpdatePubkey=\$(env:)?CLEAN_UPDATE_PUBKEY/, l)
+  }
+  assert.match(wf, /CLEAN_UPDATE_MANIFEST_URL: \$\{\{ inputs\.build_profile == 'clean' && /)
+  assert.ok(!/desktop\/manifest\.json/.test(wf.match(/CLEAN_UPDATE_MANIFEST_URL:.*/)[0]), 'clean feed is not the commercial path')
+})
