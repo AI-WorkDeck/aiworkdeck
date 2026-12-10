@@ -1835,7 +1835,7 @@ export default {
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
       const ratio = r.usedBytes / r.limitBytes
-      if (ratio < policy.recycleAt) this.noteViewPosition() // 过线后的换新流程自己取位置
+      if (ratio < policy.recycleAt && !this.dirty) this.noteViewPosition() // 崩溃重装的是最后一次保存，脏稿上的位置可能偏几段；过线后的换新流程自己取位置
       this.watchEngineHeap(ratio >= policy.recycleAt ? ENGINE_HEAP_WATCH_MS : Math.max(ENGINE_HEAP_WATCH_MS,
         Math.min(policy.checkEveryMs, (policy.recycleAt * r.limitBytes - r.usedBytes) / ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS)))
       if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }

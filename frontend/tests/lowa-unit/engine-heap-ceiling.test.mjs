@@ -336,12 +336,16 @@ test('db#2193: a noted position is kept per file; an unindexed answer or a file 
 })
 
 test('db#2193: the heap check notes the position only while healthy (renew paths take their own)', async () => {
-  const healthy = editor({ heapUsed: 300 * MB })
+  const healthy = editor({ heapUsed: 300 * MB, dirty: false })
   await healthy.checkEngineHeap(); await new Promise(r => setTimeout(r, 0))
   assert.ok(healthy.calls.includes('get_view_position'))
   const high = editor({ heapUsed: 750 * MB })
   await high.checkEngineHeap(); await new Promise(r => setTimeout(r, 0))
   assert.ok(!high.calls.includes('get_view_position'))
+  // recovery reloads the last save, so a position taken on unsaved edits could be off by the paragraphs added above it (E review)
+  const dirty = editor({ heapUsed: 300 * MB, dirty: true })
+  await dirty.checkEngineHeap(); await new Promise(r => setTimeout(r, 0))
+  assert.ok(!dirty.calls.includes('get_view_position'), 'not noted on a dirty document')
   assert.match(body('saveDocument'), /this\._lastSavedAt = Date\.now\(\)\n\s+this\.scheduleEngineHeapCheck\(\)\n\s+this\.noteViewPosition\(\)/, 'noted after every confirmed save')
 })
 
