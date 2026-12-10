@@ -15,6 +15,7 @@ const { spawn } = require('child_process')
  */
 
 const { MARKER, checkInventory, saveInventory } = require('./model-inventory')
+const { isServiceExcluded } = require('./build-profile')
 const DOWNLOAD_STALL_MS = 3 * 60 * 1000
 const DOWNLOAD_TOTAL_MS = 2 * 60 * 60 * 1000
 const PROGRESS_POLL_MS = 1000
@@ -257,6 +258,10 @@ class ModelManager {
 
   async download(id, { repair = false, beforeStart } = {}) {
     const c = this.component(id)
+    // 洁净版（dev-board#1941）：被拿掉的服务的模型一律不下载，哪怕数据目录里残留着标准版装过的运行时。
+    if (c.runtimeService && isServiceExcluded(c.runtimeService)) {
+      throw new Error(`${id} is not included in this edition`)
+    }
     // 模型下载器本身就跑在这个服务的 venv 里（modelscope / huggingface_hub 都在 lib/ 下）：
     // 运行时 pack 没装的话，spawn 出去只会 ModuleNotFoundError，用户看到的是一句看不懂的
     // 报错而不是「先装组件」。这里当场说清楚（面板据此先装 pack 再下模型）。
