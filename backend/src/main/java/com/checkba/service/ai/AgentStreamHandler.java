@@ -151,7 +151,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 马上要发请求」那一刻，与 runLoop 里 generate 的调用点只隔几行，是最诚实的起算点。
         roundStartNanos = lastActivityNanos;
         ttftLogged = false;
-        watchdogFuture = WATCHDOG.scheduleWithFixedDelay(() -> {
+        // 看门狗跑在自己的调度线程上，本轮的 AppLanguageScope 跟不过来：不带上的话，到点终止的错误文案、
+        // 换家提示和编排器在 onError 里落库的中断标记都会退回全局语言（英文会话里出现中文，dev-board#2213）
+        final String turnLanguage = com.checkba.service.AppLanguageScope.current();
+        Runnable tick = () -> {
             if (terminated.get()) return;
             if (checkProviderRequeue()) return;
             boolean started = streamedAnyToken || streamedAnyReasoning || streamedAnyToolCall;
@@ -169,7 +172,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
                                 "模型 " + limitSec + " 秒内没有返回任何内容",
                                 "Model returned nothing within " + limitSec + " seconds")));
             }
-        }, 5, 5, java.util.concurrent.TimeUnit.SECONDS);
+        };
+        watchdogFuture = WATCHDOG.scheduleWithFixedDelay(
+                () -> com.checkba.service.AppLanguageScope.run(turnLanguage, tick),
+                5, 5, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /**

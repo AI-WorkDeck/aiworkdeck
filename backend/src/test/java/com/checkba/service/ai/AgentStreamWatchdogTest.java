@@ -103,4 +103,33 @@ class AgentStreamWatchdogTest {
         }
         assertEquals(1, fired.getCount(), () -> "长工具参数还在流就不该被终止：" + err.get());
     }
+
+    @Test
+    @DisplayName("英文会话里停滞：看门狗线程沿用本轮语言，错误文案与落库标记都是英文（dev-board#2213）")
+    void stallInAnEnglishTurnReportsInEnglish() throws Exception {
+        AtomicReference<Throwable> err = new AtomicReference<>();
+        AtomicReference<String> langInCallback = new AtomicReference<>();
+        CountDownLatch fired = new CountDownLatch(1);
+        AgentStreamHandler handler = new AgentStreamHandler(
+                mock(SseEmitterService.class), "conv-watchdog-en",
+                mock(TokenUsageService.class), "1", 1L, "deepseek/deepseek-v4-flash", 0L);
+        handler.setOnError(e -> {
+            err.set(e);
+            // 编排器的出错收尾（含落库的中断标记）就跑在这个回调里，它读到的语言决定用户看到什么
+            langInCallback.set(com.checkba.service.AppLanguageScope.current());
+            fired.countDown();
+        });
+
+        // 与 AgentOrchestrator 一样：本轮在请求语言的作用域里上弦（LangText 未登记时全局默认是中文）
+        com.checkba.service.AppLanguageScope.run("en-US", () -> {
+            handler.armInactivityWatchdog(1, 2);
+            handler.onNext("Hi");
+        });
+        assertTrue(fired.await(15, TimeUnit.SECONDS), "停滞应当到点终止");
+        String msg = err.get().getMessage();
+        assertTrue(msg.startsWith("Streaming response stalled"), "英文会话的错误文案必须是英文：" + msg);
+        assertFalse(msg.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN),
+                "不能混入中文：" + msg);
+        assertEquals("en-US", langInCallback.get(), "出错收尾要在本轮语言里跑，落库标记才是英文");
+    }
 }
