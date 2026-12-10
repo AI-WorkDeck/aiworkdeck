@@ -164,6 +164,16 @@
 
 升级到平台代采档框架的存量安装，凡是已经填过自备 Key 的服务都会保持「自备 Key」，不会被切走。团队自建服务器部署与 Office 插件恒为自备 Key，平台代采档不对它们开放。
 
+## 四之二、应用自身的联网查询（不含你的内容）
+
+为了让插件广场和软件更新可用，桌面端会向 www.aiworkdeck.com 发几类查询。它们不带你的文档、对话、文件名或项目信息；和任何网络请求一样，我们的服务器会看到你的 IP 地址和应用版本：
+
+- **已下架插件清单**：启动时和之后每天取一次，本机据此停用被平台下架的插件；
+- **插件与技能广场目录**：打开应用或广场页时读取，用来列出可安装的插件和技能。未登录时是匿名请求；已登录时会附带你的账户密钥，以便同时列出你的账户可用的项目（例如所在律所的内部插件）。安装付费或内部插件时同样附带账户密钥；
+- **软件更新检查**：读取更新清单，判断是否有新版本。
+
+洁净版（企业版）的匿名使用统计（第二部分）默认关闭，需在设置中手动开启。
+
 ---
 
 # 第二部分：使用统计
@@ -343,6 +353,14 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
+
+**The app's own lookups (none of your content).** To keep the marketplace and software updates working, the desktop app sends a few requests to www.aiworkdeck.com. They carry no documents, conversations, file names or project details; like any network request, our server sees your IP address and app version:
+
+- **Withdrawn-plugin list**: fetched at startup and then daily, so the app can disable plugins the platform has withdrawn;
+- **Plugin and skill marketplace catalog**: read when the app or the marketplace opens, to list what can be installed. Signed out, the request is anonymous; signed in, it includes your account key so it can also list items available to your account (such as your firm's private plugins). Installing a paid or private item also sends your account key;
+- **Update check**: reads the update manifest to see whether a new version is available.
+
+In the Clean (enterprise) edition, anonymous usage statistics (Part 2) are off by default until you turn them on in Settings.
 
 ## Part 2 — Usage statistics
 
