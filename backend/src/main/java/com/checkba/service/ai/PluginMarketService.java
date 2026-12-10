@@ -487,6 +487,7 @@ public class PluginMarketService {
         }
         FileUtil.del(dir);
         pluginService.rescan();
+        pluginService.releaseSkillsOfUninstalled(id);
         log.info("Uninstalled plugin '{}'", id);
     }
 

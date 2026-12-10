@@ -120,7 +120,9 @@ public class SkillController {
 
     @GetMapping("/list")
     public List<SkillView> listSkills() {
-        return skillRegistry.getSkills().stream().map(this::toView).toList();
+        return skillRegistry.getSkills().stream()
+                .filter(skill -> !skillRegistry.isLeftBehindByUninstalledPlugin(skill))
+                .map(this::toView).toList();
     }
 
     /**

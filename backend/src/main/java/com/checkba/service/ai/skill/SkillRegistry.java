@@ -287,7 +287,7 @@ public class SkillRegistry {
         // The migrated Web plugin uses this host-provided skill, not a manifest.skills
         // directory. Its visible switch owns enablement while installed; keep the
         // legacy skill preference untouched for installations without the plugin.
-        if (skill != null && "litigation-visual".equals(skillId) && skill.getSourcePluginId() == null) {
+        if (isHostSkillOwnedByPlugin(skill)) {
             PluginService.PluginMetadata plugin = pluginService.getPlugin(skillId);
             if (plugin != null) {
                 return pluginService.isEnabled(skillId) && pluginService.revokedReason(skillId) == null
@@ -297,6 +297,37 @@ public class SkillRegistry {
         }
         maybeRefreshDisabledState();
         return !disabledSkillIds.contains(skillId);
+    }
+
+    /** The host-provided skill the migrated litigation-visual Web plugin took over (same id, no skill dir in the plugin). */
+    private static boolean isHostSkillOwnedByPlugin(SkillDefinition skill) {
+        return skill != null && "litigation-visual".equals(skill.getId()) && skill.getSourcePluginId() == null;
+    }
+
+    /**
+     * The plugin that owns this host-provided skill is not installed and the skill is off: the uninstall took it,
+     * so Installed › Skills leaves it out (dev-board#2176). Installing the plugin brings it back; turning the skill's
+     * own switch on again (legacy installs without the Web plugin) shows it too.
+     */
+    public boolean isLeftBehindByUninstalledPlugin(SkillDefinition skill) {
+        return isHostSkillOwnedByPlugin(skill) && pluginService.getPlugin(skill.getId()) == null
+                && !isEnabled(skill.getId());
+    }
+
+    /**
+     * Uninstalling a plugin takes its skills (dev-board#2176). Skills shipped inside the plugin leave with its
+     * directory; a host-provided skill the plugin took over stays on disk and would fall back to its own switch,
+     * which the skill detail's Install may have turned on. Turn that switch off so the skill stays gone across
+     * reload and restart; a reinstall hands it back to the plugin's switch (see {@link #isEnabled}).
+     */
+    public synchronized List<String> disableSkillsOfUninstalledPlugin(String pluginId) {
+        SkillDefinition skill = pluginId == null ? null : skills.get(pluginId);
+        if (!isHostSkillOwnedByPlugin(skill) || !disabledSkillIds.add(skill.getId())) {
+            return List.of();
+        }
+        persist(DISABLED_KEY, disabledSkillIds);
+        log.info("Skill {} disabled along with the uninstalled plugin {}", skill.getId(), pluginId);
+        return List.of(skill.getId());
     }
 
     /** 自动补装仍尊重持久化的停用偏好；迁移后的插件可见开关不受此偏好影响。 */
