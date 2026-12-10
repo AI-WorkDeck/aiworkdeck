@@ -17,7 +17,7 @@
                 <div class="var-card-header">
                   <div class="var-info">
                     <div class="var-name" :title="it.name">{{ it.name }}</div>
-                    <div class="var-creator">{{ personalName(it.creatorName) || (it.scope === 'U' ? 'User' : 'Project') }}</div>
+                    <div class="var-creator">{{ creatorLabel(it) }}</div>
                     <span class="var-time-top">{{ formatUpdateTime(it.updatedAt) }}</span>
                   </div>
                   <div class="var-actions-top">
@@ -206,7 +206,10 @@ export default {
     this.refresh()
   },
   methods: {
-    personalName,
+    // 打码手机号/邮箱不当创建人名字显示（dev-board#2054）
+    creatorLabel(it) {
+      return personalName(it.creatorName) || (it.scope === 'U' ? 'User' : 'Project')
+    },
     switchScope(scope) {
       this.activeScope = scope
       this.refresh()
