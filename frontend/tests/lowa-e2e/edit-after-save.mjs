@@ -10,7 +10,9 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 preflight()
 const DEBUG = `debug_open_dirty() { let m = null; try { m = !!xModel.isModified(); } catch (e) {} return { success: true, posts: MOD_POSTS, modified: m }; },`
 const server = await startServer({ patchServed(url, bytes) {
-  if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {').replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_POSTS++; post('modified'); }").replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
+  if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('function installModifyListener(model) {', 'let MOD_POSTS = 0;\nfunction installModifyListener(model) {').replace("if (modifiedNow) post('modified');", "if (modifiedNow) { MOD_POSTS++; post('modified'); }")
+      // dev-board#2166: single-call edits run with the listener suspended; resume posts the one 'modified'.
+      .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }").replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_open_dirty"'))
   return bytes
 } })

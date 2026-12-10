@@ -288,6 +288,9 @@ jobs:
       - name: New slide, new sheet and page break are each one Undo step on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-insert-undo
+      - name: Edits in a heavily tracked document post one modified each, with no per-redline listener storm, in all three views
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-edit-signals
       - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body

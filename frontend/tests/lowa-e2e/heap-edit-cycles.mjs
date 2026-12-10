@@ -87,11 +87,22 @@ try {
     return (await builds()) - before
   }
   for (let i = 0; i < 3; i++) await cycle(i) // 预热：首轮建索引、排版缓存
-  const liveStart = (await ok('debug_heap_state')).live
+  // 活代理只数「还被引用」的：先让 worker 做一次完整 GC，再等 FinalizationRegistry 回调跑完。
+  // 不先 GC，数到的是「还没被回收的垃圾」，随 GC 时机上下几百（dev-board#2166：单次编辑摘掉逐条 modified 回调后
+  // 分配少了、GC 来得晚，同一份代码 40 轮的差值从 -7 变成 +400）。真泄漏（被引用着、没显式释放的代理）GC 后照样在。
+  const settledLive = async () => {
+    // 只碰 zetajs 所在的 em-pthread_1：对 em-pthread_2 发任何 CDP 调用（连 evaluate）都会让渲染进程直接退出。
+    const zw = page.workers().filter(w => w.client.target()._getTargetInfo().title === 'em-pthread_1')
+    assert.equal(zw.length, 1, 'zetajs worker em-pthread_1 not found')
+    await zw[0].client.send('HeapProfiler.collectGarbage')
+    await new Promise(r => setTimeout(r, 300))
+    return (await ok('debug_heap_state')).live
+  }
+  const liveStart = await settledLive()
   const topStart = await probeTopMB()
   let maxRebuilds = 0
   for (let i = 0; i < CYCLES; i++) maxRebuilds = Math.max(maxRebuilds, await cycle(3 + i))
-  const liveEnd = (await ok('debug_heap_state')).live
+  const liveEnd = await settledLive()
   const topEnd = await probeTopMB()
   console.log(JSON.stringify({ cycles: CYCLES, maxIndexBuildsPerCycle: maxRebuilds, liveProxies: [liveStart, liveEnd],
     heapTopMB: [Math.round(topStart), Math.round(topEnd)], perCycleMB: +((topEnd - topStart) / CYCLES).toFixed(2) }))
