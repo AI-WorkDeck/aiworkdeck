@@ -110,11 +110,18 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     // 窗口内提前换家（dev-board#2233 后续）：只发过空白正文、没有思考也没有工具参数增量时，静默这么多秒就先试换家，
     // 不必等满停滞时限。0 = 关。它只触发换家、从不报错：换不成照旧等到停滞时限再报。
     private volatile int preTextStallSeconds = 0;
+    // 本轮看门狗的一次判定（与定时任务跑的是同一个），测试直接调，不必真等 5 秒一次的轮询
+    private volatile Runnable watchdogTick = () -> { };
     // 可注入时钟：测试不真睡 30 秒
     private volatile java.util.function.LongSupplier nanoClock = System::nanoTime;
 
     private long now() {
         return nanoClock.getAsLong();
+    }
+
+    /** 立即跑一次看门狗判定（测试用；配合 {@link #setClockForTest} 拨时钟）。 */
+    void runWatchdogTickForTest() {
+        watchdogTick.run();
     }
 
     void setClockForTest(java.util.function.LongSupplier clock) {
@@ -189,6 +196,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
                                 "Model returned nothing within " + limitSec + " seconds")));
             }
         };
+        watchdogTick = () -> com.checkba.service.AppLanguageScope.run(turnLanguage, tick);
         watchdogFuture = WATCHDOG.scheduleWithFixedDelay(
                 () -> com.checkba.service.AppLanguageScope.run(turnLanguage, tick),
                 5, 5, java.util.concurrent.TimeUnit.SECONDS);
