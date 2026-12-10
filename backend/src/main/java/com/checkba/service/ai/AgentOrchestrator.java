@@ -91,6 +91,10 @@ public class AgentOrchestrator {
     // 首字节时限：一个 token 都没到过时用这条（短得多）。停滞时限要照顾"生成长工具参数时中途静默"，
     // 但"从头到尾零字节"没有这种正当理由，让用户干等满 180s 纯粹是白等
     private static final int STREAM_FIRST_TOKEN_TIMEOUT_SECONDS = 60;
+    // 窗口内提前换家（dev-board#2233 后续）：回合第一轮只出过空白、无思考无工具增量时，静默这么久就先换家重发。
+    // 实测 DeepInfra 出一个换行后停 3–7 分钟（mt2 r5 4/4）；0 = 关，只按停滞时限。
+    @org.springframework.beans.factory.annotation.Value("${ai.stream.pre-text-stall-seconds:45}")
+    int preTextStallSeconds = 45;
     // Package visibility permits deterministic stalled-parser tests without waiting minutes.
     java.time.Duration attachmentPreparationTimeout = java.time.Duration.ofSeconds(120);
     java.time.Duration attachmentReadTimeout = java.time.Duration.ofSeconds(180);
@@ -4673,6 +4677,7 @@ public class AgentOrchestrator {
         }
         // 出字后停滞换家只给一次回合的第一轮（dev-board#2233）：后续轮次已有工具结果与正文在前，换家代价与风险都更大
         handler.setStallRequeueAllowed(guard != null && guard.llmRounds == 1);
+        handler.setPreTextStallSeconds(preTextStallSeconds);
         log.info("[Round] conv={} depth={} round={} tools={} trimmed={} expanded={} messages={} toolsHash={} toolsOrderHash={}",
                 conversationId, depth, guard == null ? -1 : guard.llmRounds, visible.size(),
                 guard == null ? 0 : guard.roundTrimmed,

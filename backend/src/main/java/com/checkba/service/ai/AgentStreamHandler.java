@@ -107,6 +107,9 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     private final java.util.concurrent.atomic.AtomicBoolean stallRequeueFired =
             new java.util.concurrent.atomic.AtomicBoolean(false);
     private final java.util.concurrent.atomic.AtomicInteger contentCharsSeen = new java.util.concurrent.atomic.AtomicInteger();
+    // 窗口内提前换家（dev-board#2233 后续）：只发过空白正文、没有思考也没有工具参数增量时，静默这么多秒就先试换家，
+    // 不必等满停滞时限。0 = 关。它只触发换家、从不报错：换不成照旧等到停滞时限再报。
+    private volatile int preTextStallSeconds = 0;
     // 可注入时钟：测试不真睡 30 秒
     private volatile java.util.function.LongSupplier nanoClock = System::nanoTime;
 
@@ -168,6 +171,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             // 首字节前认保活（排队、静默思考都正常，换家由 checkProviderRequeue 处理）；开始之后只认真字节
             long idleSec = (now() - (started ? lastByteNanos : lastActivityNanos)) / 1_000_000_000L;
             int limitSec = started ? inactivitySeconds : firstTokenSeconds;
+            if (idleSec < limitSec && inPreTextStallWindow() && idleSec >= preTextStallSeconds) {
+                checkStallRequeue(idleSec);
+                return;
+            }
             if (idleSec >= limitSec) {
                 if (started && checkStallRequeue(idleSec)) return;
                 log.warn("Stream {} for {}s (limit {}s) for {} (provider={}, content chars={}), terminating round via watchdog",
@@ -376,6 +383,20 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     @Override
     public void bindStallRequeue(java.util.function.BooleanSupplier requeue) {
         this.stallRequeue = requeue;
+    }
+
+    /** 窗口内提前换家的静默秒数；0 = 关（编排器从 {@code ai.stream.pre-text-stall-seconds} 传入）。 */
+    public void setPreTextStallSeconds(int seconds) {
+        this.preTextStallSeconds = Math.max(0, seconds);
+    }
+
+    /**
+     * 提前换家的窗口：开关打开、本轮允许且还没换过、已有正文增量但全是空白、没有任何思考或工具参数增量。
+     * 思考型模型长时间静默思考、生成长工具参数中途静默都不在窗口内，照旧按停滞时限。
+     */
+    private boolean inPreTextStallWindow() {
+        return preTextStallSeconds > 0 && stallRequeue != null && stallRequeueAllowed && !stallRequeueFired.get()
+                && streamedAnyToken && !streamedAnyReasoning && !streamedAnyToolCall && contentCharsSeen.get() == 0;
     }
 
     /** 编排器按轮次放行「出字后停滞换家」：只有一次回合的第一轮为 true（dev-board#2233）。 */
