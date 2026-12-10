@@ -44,6 +44,7 @@ What you need:
   ```
 
   Any Docker Hub mirror you trust works; the one above is a third-party public mirror, not run by us.
+- Maven and npm: build with `DEMO_MIRROR=cn docker compose -f demo/compose.yml up --build` (or `DEMO_MIRROR=cn ./demo/run.sh`). Maven then downloads through the Aliyun public mirror and npm through npmmirror. On our line this cut the first build from about 17 to about 10 minutes (Maven 8 to 4.5 minutes, `npm ci` 82 to 7 seconds); what remains is mostly the base images from Docker Hub.
 - Source: the ZIP (**Code › Download ZIP**, ~90 MB) is more reliable than a full `git clone`, which stalled on our line.
 
 On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo images are native arm64 and do not need Rosetta.

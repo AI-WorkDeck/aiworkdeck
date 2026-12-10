@@ -12,9 +12,13 @@ WORKDIR /src
 COPY backend backend
 COPY sdk/plugin-sdk sdk/plugin-sdk
 COPY official-plugins/lawfirm-management official-plugins/lawfirm-management
+COPY demo/tools/maven-cn.xml demo/tools/maven-cn.xml
+# DEMO_MIRROR=cn: Maven and npm downloads go through mainland mirrors (docs/demo.md, "In mainland China").
+ARG DEMO_MIRROR=
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q -f backend/plugin-api/pom.xml install -DskipTests \
- && mvn -B -q -f backend/pom.xml -DskipTests package \
+    MVN_SETTINGS=; [ "$DEMO_MIRROR" = cn ] && MVN_SETTINGS="-s demo/tools/maven-cn.xml"; \
+    mvn -B -q $MVN_SETTINGS -f backend/plugin-api/pom.xml install -DskipTests \
+ && mvn -B -q $MVN_SETTINGS -f backend/pom.xml -DskipTests package \
  && cp backend/target/backend-*.jar /backend.jar
 
 # ---- 2a. editor engine download: its own layer, so it is fetched once and cached ----
@@ -39,9 +43,12 @@ COPY official-plugins official-plugins
 COPY .github/workflows/desktop-build.yml .github/workflows/desktop-build.yml
 COPY demo/tools/build-web.sh demo/tools/lowa-pin.sh demo/tools/
 COPY --from=lowa /lowa /lowa
+ARG DEMO_MIRROR=
 RUN --mount=type=cache,target=/root/.npm \
+    [ "$DEMO_MIRROR" = cn ] && export npm_config_registry=https://registry.npmmirror.com/; \
     cd frontend && npm ci --no-audit --no-fund
-RUN AWD_DEMO_LOWA_DIR=/lowa demo/tools/build-web.sh /out
+RUN [ "$DEMO_MIRROR" = cn ] && export npm_config_registry=https://registry.npmmirror.com/; \
+    AWD_DEMO_LOWA_DIR=/lowa demo/tools/build-web.sh /out
 
 # ---- 3. runtime: JRE + Node (web server, seed script) ----
 FROM eclipse-temurin:21-jre AS runtime
