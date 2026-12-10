@@ -32,7 +32,7 @@ test('snapshot relay resets modify throttling so rapid edits after export are ne
   const fn = source.slice(source.indexOf('function relayModified(d) {'), source.indexOf('// Only real input resets the save idle window'))
   const messages = []
   const relay = new Function('hostTransport', 'Date', `let lastModifiedRelay = 0;
-    const reviewBalloons = null, reviewHover = null, inlineReview = null;
+    const reviewBalloons = null, reviewHover = null, commentShading = null, inlineReview = null;
     ${fn}; return relayModified`)( { send: msg => messages.push(msg) }, { now: () => 1000 })
   relay({ cmd: 'modified' })
   relay({ cmd: 'modified' })

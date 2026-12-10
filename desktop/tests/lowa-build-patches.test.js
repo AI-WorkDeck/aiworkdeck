@@ -804,3 +804,39 @@ test('fs-image-patch.py strips Lightproof.py and non-zh/en dicts while preservin
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
 })
+
+// r14 (dev-board#2199): AwdReviewGeometry reports each ranged comment's line rectangles.
+test('review geometry comment rects: inserted once into the review geometry, idempotent', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-lowa-2199-'))
+  try {
+    const cxx = path.join(tmp, 'sw/source/uibase/uno/unotxvw.cxx')
+    fs.mkdirSync(path.dirname(cxx), { recursive: true })
+    fs.writeFileSync(cxx, [
+      'void lcl_WriteReviewRect(tools::JsonWriter& rJson, const SwRect& rRect)',
+      '{',
+      '}',
+      '',
+      'OUString lcl_ReadReviewGeometry(SwView& rView)',
+      '{',
+      '    aJson.put("unit", "twip");',
+      '                lcl_WriteReviewAnchor(aJson, rShell, aPosition, aPosition, pMark);',
+      '            }',
+      '}',
+      '',
+    ].join('\n'))
+    const run = () => spawnSync('python3', ['-B', '-c', // -B: no __pycache__ next to the script
+      'import importlib.util,sys; s=importlib.util.spec_from_file_location("p", sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); m.patch_review_comment_rects(sys.argv[2])',
+      APPLY_PATCHES_PY, tmp], { encoding: 'utf8' })
+    const r1 = run()
+    assert.equal(r1.status, 0, r1.stderr + r1.stdout)
+    const once = fs.readFileSync(cxx, 'utf8')
+    assert.equal(once.split('void lcl_WriteReviewRangeRects(').length, 2)
+    assert.ok(once.indexOf('void lcl_WriteReviewRangeRects(') < once.indexOf('OUString lcl_ReadReviewGeometry('))
+    assert.match(once, /if \(pMark && pMark->IsExpanded\(\)\) \/\/ AWD dev-board#2199\n\s+lcl_WriteReviewRangeRects\(aJson, rShell, pMark->GetMarkStart\(\), pMark->GetMarkEnd\(\)\);/)
+    assert.match(once, /aCursor\.FillRects\(\);/)
+    assert.equal(once.split('aJson.put("commentRects", true);').length, 2)
+    const r2 = run()
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout)
+    assert.equal(fs.readFileSync(cxx, 'utf8'), once, 'second run must be a no-op')
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+})

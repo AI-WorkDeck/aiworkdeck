@@ -19,8 +19,10 @@
 import { attachReviewBalloons } from '../composables/zetaOfficeReviewBalloons.js'
 import { bundledFontsFor } from './bundled-fonts.js'
 import { attachReviewHover } from '../composables/zetaOfficeReviewHover.js'
+import { attachCommentShading } from '../composables/zetaOfficeCommentShading.js'
 let reviewBalloons = null
 let reviewHover = null
+let commentShading = null
 
 import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
@@ -285,6 +287,7 @@ function relayModified(d) {
   if (d.cmd !== 'modified') return
   reviewBalloons?.documentChanged()
   reviewHover?.documentChanged()
+  commentShading?.documentChanged()
   inlineReview?.documentChanged()
   const now = Date.now()
   if (now - lastModifiedRelay < 500) return
@@ -318,6 +321,7 @@ let lastSelectionRelay = 0
 let selectionTimer = 0
 function relaySelection() {
   reviewBalloons?.cursorMoved()
+  commentShading?.cursorMoved()
   const now = Date.now()
   const since = now - lastSelectionRelay
   if (since < 150) {
@@ -447,6 +451,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   let semanticWriting = null
   reviewBalloons = attachReviewBalloons({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), transport: hostTransport, locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
   reviewHover = attachReviewHover({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p), locale: q.get('uilang') || 'zh', dictionary: guestEditorDictionary })
+  commentShading = attachCommentShading({ canvas: document.getElementById('qtcanvas'), execute: (a,p) => endpoint.executor.executeCommand(a,p) })
   // A layout result can arrive while the host has already started another UNO
   // command. Never resize the Qt canvas during import/export or an edit.
   const executeWithReview = endpoint.executor.executeCommand.bind(endpoint.executor)
@@ -467,6 +472,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     if (/^(get_|list_)/.test(action) || action === 'stash_selection_for_drag' || action === 'capture_writing_context' || action === 'set_review_balloons' || (action === 'set_revision_view' && !params?.mode)) return syncFormatPainterCursor(await executeWithReview(action, params, callOpts))
     reviewBalloons.suspend(action)
     reviewHover.suspend()
+    commentShading.suspend(action)
     try {
       const res = await executeWithReview(action, params, callOpts)
       if (action === 'set_selection' || action === 'select_paragraph' || action === 'find_navigate') {
@@ -474,7 +480,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       }
       return syncFormatPainterCursor(res)
     }
-    finally { reviewBalloons.resume(); reviewHover.resume() }
+    finally { reviewBalloons.resume(); reviewHover.resume(); commentShading.resume() }
   }
 
   console.log('[zeta-editor] endpoint ready — serving host over transport')
@@ -545,7 +551,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       transport: hostTransport, focus: overlay.focus, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.semanticWriting })
     inlineReview = attachInlineReview({ canvas: document.getElementById('qtcanvas'), input: overlay.element,
       execute: (action, params) => endpoint.executor.executeCommand(action, params), transport: hostTransport, language: q.get('uilang') || 'zh-CN', dictionary: guestEditorDictionary?.reviewBall })
-    window.addEventListener('pagehide', () => { selectionDrag?.destroy(); writingAssistance.destroy(); semanticWriting.destroy(); inlineReview.destroy(); reviewBalloons?.destroy(); reviewHover?.destroy() }, { once: true })
+    window.addEventListener('pagehide', () => { selectionDrag?.destroy(); writingAssistance.destroy(); semanticWriting.destroy(); inlineReview.destroy(); reviewBalloons?.destroy(); reviewHover?.destroy(); commentShading?.destroy() }, { once: true })
   } catch (e) { console.error('[zeta-editor] IME overlay failed:', e); if (VERIFY) vlog('IME overlay failed: ' + (e && e.message || e)) }
   // 触控板捏合缩放。Chromium 把捏合报成 ctrlKey + wheel；**不拦下来**浏览器就去
   // 缩放整个 webview 页面——LO 自己的工具栏跟着一起放大、画布重采样发糊，而且
