@@ -120,6 +120,9 @@ const FONT_DEVANAGARI_URL = 'https://cdn.jsdelivr.net/gh/googlefonts/noto-fonts@
 // where the primary is jsDelivr, a mirror of the SAME pinned file on
 // raw.githubusercontent.com. jsDelivr intermittently answers 403/5xx, which used
 // to fail unrelated desktop builds; on such a failure we fall back to the mirror.
+// Khmer/Lao are the other way round: primary raw.githubusercontent.com, which stalls
+// from mainland China (dev-board#1940: no data in 25 s), mirror = the same pinned
+// commit on jsDelivr's gh route (answers in ~1 s there; sha256 identical).
 // The sha256 is verified whatever the source, so a mirror (or a moved `@main`)
 // can never silently change the shipped bytes.
 const FONT_PINS = {
@@ -137,8 +140,10 @@ const FONT_PINS = {
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansThai/NotoSansThai-Regular.ttf' },
   'cjk-thai-serif.ttf':  { sha256: '36718303c18459aa1a6010c71566b1487b4385e923cb13e367ff7e7fba218ae0',
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSerifThai/NotoSerifThai-Regular.ttf' },
-  'cjk-khmer.ttf':       { sha256: '5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259' },
-  'cjk-lao.ttf':         { sha256: '4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2' },
+  'cjk-khmer.ttf':       { sha256: '5c1ec068352f1e1fe8e7a3218230360d054e104d377ef40c0423b17c34c3c259',
+                           mirror: 'https://cdn.jsdelivr.net/gh/notofonts/noto-fonts@ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansKhmer/NotoSansKhmer-Regular.ttf' },
+  'cjk-lao.ttf':         { sha256: '4a64d40850990992913d4be44b2e87a93d52f76882c1f0c0755edcb12ec57aa2',
+                           mirror: 'https://cdn.jsdelivr.net/gh/notofonts/noto-fonts@ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansLao/NotoSansLao-Regular.ttf' },
   'cjk-myanmar.ttf':     { sha256: '9dd2bc76a822a974efce803a4b07302d14d01d5c1fa9e33a258d15a9cb513a7d',
                            mirror: 'https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf/NotoSansMyanmar/NotoSansMyanmar-Regular.ttf' },
   'cjk-arabic.ttf':      { sha256: 'ceea25b464a656dc3b26849bab9356740401af62aedf1bfa8b7f0d9b75925b1b',
