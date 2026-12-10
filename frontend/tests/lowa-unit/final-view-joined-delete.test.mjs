@@ -11,7 +11,8 @@ const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.j
 const helpers = source.slice(source.indexOf('function inParagraphDelete('), source.indexOf('let textOnlyEdits = 0;'))
 
 const T = (s) => ({ type: 'Text', s })
-const DEL = (id, start) => ({ type: 'Redline', rtype: 'Delete', id, start })
+// paras: paragraphs in the redline's hidden text (2 = it holds a paragraph mark); null = no hidden text; 'throw'
+const DEL = (id, start, paras = 2) => ({ type: 'Redline', rtype: 'Delete', id, start, paras })
 const INS = (id, start) => ({ type: 'Redline', rtype: 'Insert', id, start })
 // The paragraph a Final-view key sees, from the target character to the model paragraph end:
 // '...甲乙' + hidden deleted mark + '丙...' (one model paragraph in Final view, P4 text continues after the mark).
@@ -57,7 +58,11 @@ function rig({
       if (r.kind === 'start' && current !== 'all') {
         return own({ gotoEndOfParagraph() {}, createEnumeration: () => enumOf([own({ createEnumeration: () => enumOf(portions.map((p) => own({
           getString: () => p.s || '',
-          getPropertyValue: (n) => ({ TextPortionType: p.type, RedlineType: p.rtype, RedlineIdentifier: p.id, IsStart: p.start })[n],
+          getPropertyValue: (n) => {
+            if (n !== 'RedlineText') return ({ TextPortionType: p.type, RedlineType: p.rtype, RedlineIdentifier: p.id, IsStart: p.start })[n]
+            if (p.paras === 'throw') throw Error('UnknownPropertyException')
+            return p.paras == null ? null : own({ createEnumeration: () => enumOf(Array.from({ length: p.paras }, () => own({}))) })
+          },
         }))) })]) })
       }
       if (r.kind === 'start') return own({ goRight() {}, getString: () => rangeText[0], getStart: () => own({ at: 'hs' }), getEnd: () => own({ at: 'he' }) })
@@ -109,6 +114,11 @@ test('the check finds a Delete redline that starts after the character and runs 
   assert.deepEqual(at([T('乙'), INS('8', true)]), { out: null, leaked: 0 }, 'an insertion is not a hidden mark')
   assert.deepEqual(at([T('乙丙')]), { out: null, leaked: 0 }, 'no redline')
   assert.deepEqual(at([T('乙'), DEL('5', true), DEL('5', false), DEL('6', true)]), { out: '乙', leaked: 0 }, 'closed one, open one')
+  // real engine (probe 2026-12-10): Final view drops the end of a deletion that stops at the paragraph end
+  assert.deepEqual(at([T('乙'), DEL('9', true, 1)]), { out: null, leaked: 0 }, 'earlier Backspaces at a paragraph end: no mark')
+  assert.deepEqual(at([T('乙'), DEL('9', true, 1), T('x'), DEL('7', true)]), { out: '乙', leaked: 0 }, 'trailing deletion is not it, the mark is')
+  assert.deepEqual(at([T('乙'), DEL('7', true, null)]), { out: '乙', leaked: 0 }, 'no hidden text to read: detour (same result)')
+  assert.deepEqual(at([T('乙'), DEL('7', true, 'throw')]), { out: '乙', leaked: 0 }, 'unreadable: detour (same result)')
 })
 
 test('everything else leaves the key to the engine untouched', () => {
@@ -157,5 +167,6 @@ test('Final view comes back when the engine throws, and the selection is collaps
 
 test('the check reads the paragraph portions only, never the document redlines (dev-board#2166 cost)', () => {
   const fn = source.slice(source.indexOf('function charBeforeHiddenMark('), source.indexOf('function oneCharAtEdge('))
-  assert.doesNotMatch(fn, /getRedlines|hasParagraphSpanningDeletion|RedlineText/)
+  assert.doesNotMatch(fn, /getRedlines|hasParagraphSpanningDeletion/)
+  assert.equal(fn.match(/getPropertyValue\('RedlineText'\)/g).length, 1, 'one hidden-text read (hiddenTextHoldsBreak)')
 })

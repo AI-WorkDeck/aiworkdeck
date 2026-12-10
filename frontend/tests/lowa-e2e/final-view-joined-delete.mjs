@@ -47,13 +47,16 @@ const DEBUG = String.raw`
     ctrl.getViewCursor().gotoRange(c, false);
     return { success: true };
   },
+  debug_detours() { return { success: true, n: self.__detours || 0 }; },
 `
-const NAMES = ['debug_delete_mark_after', 'debug_caret']
+const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours']
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
-    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
+    if (!s.includes('function deleteInline(target, fn) {')) throw new Error('office_thread.js: deleteInline missing')
+    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG)
+      .replace('function deleteInline(target, fn) {', 'function deleteInline(target, fn) {\n  self.__detours = (self.__detours || 0) + 1;'), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const list = NAMES.map(n => `'${n}'`).join(','), dq = NAMES.map(n => `"${n}"`).join(',')
@@ -137,6 +140,46 @@ try {
     await ok('debug_caret', { index: J, offset: 6 })
     await Promise.all([ok('delete_backward', {}), ok('delete_backward', {}), ok('delete_backward', {})])
     assert.equal((await read())[J], '第三段提交仲裁' + P4)
+  })
+
+  await check('final tracked: Backspace x3 at an ordinary paragraph end runs where it is (no detour)', async () => {
+    // Final view drops the end of a deletion that stops at the paragraph end; it must not pass for a hidden mark
+    await setup('final', true)
+    const P1 = '第一段：甲方应按期付款。'
+    await ok('debug_caret', { index: J - 2, offset: P1.length })
+    const d0 = (await ok('debug_detours')).n
+    for (let k = 1; k <= 3; k++) { await ok('delete_backward', {}); assert.equal((await read())[J - 2], P1.slice(0, -k)) }
+    assert.equal((await ok('debug_detours')).n - d0, 0, 'no detour')
+    await ok('debug_caret', { index: J, offset: 6 })
+    await ok('delete_backward', {})
+    assert.equal((await ok('debug_detours')).n - d0, 1, 'the joined paragraph still detours')
+  })
+
+  // dev-board#2212 is an undo/redo-after-view-change bug: the detoured key's entry must redo in Final view too.
+  const inlineStillTracked = async () => {
+    await ok('set_revision_view', { mode: 'all' })
+    const all = await read()
+    assert.equal(all[J], P3, 'All Markup: P3 keeps its text (tracked)'); assert.equal(all[J + 1], P4, 'mark deletion still pending')
+  }
+  await check('final tracked: undo then redo puts the deletion back', async () => {
+    await setup('final', true)
+    await ok('debug_caret', { index: J, offset: 6 })
+    await ok('delete_backward', {})
+    await ok('undo', {})
+    assert.equal((await read())[J], P3 + P4, 'undone')
+    await ok('redo', {})
+    assert.equal((await read())[J], '第三段：争提交仲裁' + P4, 'redone in Final view')
+    await inlineStillTracked()
+  })
+
+  await check('final tracked: Backspace x3, undo x3, redo x3 step by step', async () => {
+    await setup('final', true)
+    await ok('debug_caret', { index: J, offset: 6 })
+    const steps = ['第三段：争提交仲裁', '第三段：提交仲裁', '第三段提交仲裁']
+    for (const want of steps) { await ok('delete_backward', {}); assert.equal((await read())[J], want + P4, 'key') }
+    for (const want of [steps[1], steps[0], P3]) { await ok('undo', {}); assert.equal((await read())[J], want + P4, 'undo') }
+    for (const want of steps) { await ok('redo', {}); assert.equal((await read())[J], want + P4, 'redo') }
+    await inlineStillTracked()
   })
 
   if (process.env.SHOT_DIR) {

@@ -533,8 +533,9 @@ function deleteKey(forward, dispatch) {
 // text out of the body, so the character the key means is the one next to the caret there; the inline view puts
 // deleted text (an earlier key's, or the mark) back beside the caret. So the character is selected in Final view,
 // the selection is carried through the switch, and exactly that selection is deleted.
-// The check reads only the text portions from that character to the paragraph end (a Delete redline that starts
-// after it and does not end there spans the mark), never the document's redlines.
+// The check reads only the text portions from that character to the paragraph end, never the document's redlines.
+// A Delete redline that starts after the character and does not end there is a candidate; Final view also drops the
+// end of a deletion that stops at the paragraph end, so the candidate's hidden text must hold a paragraph break.
 function charBeforeHiddenMark(forward) {
   if (!isWriterDoc() || !recordChangesOn() || readShowChanges() !== false || readShowChangesInMargin() === true) return null;
   let body = null, c = null, cStart = null, rest = null, paras = null, para = null, portions = null, keep = false;
@@ -564,13 +565,25 @@ function charBeforeHiddenMark(forward) {
         if (type === 'Text') { seen += String(t.getString()).length; continue; }
         if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
         const id = String(t.getPropertyValue('RedlineIdentifier'));
-        if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = true; } else delete open[id];
+        if (t.getPropertyValue('IsStart')) { if (seen > 0) open[id] = hiddenTextHoldsBreak(t); } else delete open[id];
       } finally { releaseUno(t); }
     }
-    for (const k in open) { keep = true; return { range: c, ch: ch, forward: forward }; }
+    for (const k in open) if (open[k]) { keep = true; return { range: c, ch: ch, forward: forward }; }
     return null;
   } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
   finally { releaseUno(portions, para, paras, rest, cStart, body); if (!keep) releaseUno(c); }
+}
+// A failed or missing read counts as a break: the detour deletes the same character either way.
+function hiddenTextHoldsBreak(portion) {
+  let t = null, en = null, first = null, second = null;
+  try {
+    t = portion.getPropertyValue('RedlineText');
+    if (!t) return true;
+    en = t.createEnumeration();
+    if (en.hasMoreElements()) first = en.nextElement();
+    if (en.hasMoreElements()) second = en.nextElement();
+    return !!second;
+  } catch (e) { return true; } finally { releaseUno(second, first, en, t); }
 }
 function oneCharAtEdge(range, ch) {
   const body = xModel.getText();
