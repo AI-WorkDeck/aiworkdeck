@@ -32,15 +32,15 @@ Every one comes from the Java backend. JFR shows no connection from Chromium or 
 | Request | Caller | Trigger | Carries |
 |---|---|---|---|
 | `GET /api/registry/packs/revoked` | `PluginRevocationService.sync()` | backend startup | nothing (anonymous GET) |
-| `POST /api/telemetry/rollup` | telemetry upload | backend startup; telemetry is **on by default** | the anonymous daily rollup described in PRIVACY Part 2 / 六 |
+| `POST /api/telemetry/rollup` | telemetry upload | backend startup; in the clean build only when the user turns telemetry on (**off by default** since #2237) | the anonymous daily rollup described in PRIVACY Part 2 / 六 |
 | `GET` plugin registry (+ revoked list again) | `PluginController.listMarket` → `PluginMarketService` | UI load asks for the market list | nothing (anonymous GET, no bearer for the list) |
 | `GET` skill registry | `SkillController.listMarket` → `SkillMarketService` | UI load asks for the skill market | nothing (anonymous GET) |
 
 ## Open points
 
-1. Telemetry is on by default in the clean build. Clean currently means licence-clean only, not zero-egress. Whether clean should default it off is a product decision.
+1. Resolved: telemetry is off by default in the clean build (lead decision 2026-12-10, #2237). The rollup is sent only if the user turns it on.
 2. `legal/PRIVACY.md` declares the telemetry channel. It does not mention the anonymous marketplace catalog fetches or the revoked-packs list. Those requests carry no user data, but the "no undeclared outbound request" rule asks for them to be listed.
-3. The Windows spellcheck dictionary download was not checked. It needs the Windows QA box.
+3. The Windows spellcheck dictionary download was not checked here. Lane Q runs it on a GitHub Windows runner (clean build 48517782996, db#1941).
 
 ## Re-running
 
