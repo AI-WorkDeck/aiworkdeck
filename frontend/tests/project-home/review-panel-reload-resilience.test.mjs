@@ -99,3 +99,32 @@ test('重入不并发：在飞时只记一笔 defer，收尾补跑一次，最�
     '三次触发发了三轮读命令（无重入闸）——AI 改稿期间会把 office 线程读死')
   assert.equal(vm.revisions.length, 3, '收尾轮必须跑，且拿到的是最后一次触发时的状态')
 })
+
+// dev-board#2169: the panel's list read is sliced; an edit typed during it ends the read. That is not a failure:
+// no red bar, the last list stays, and the panel reads again one second later (never mid-burst).
+test('sliced read superseded by an edit: no error, list kept, one retry a second later', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const calls = []
+  const vm = makeReviewVm(okExecutor(calls))
+  await vm.reload()
+  const params = []
+  let superseded = true
+  vm.executor = {
+    async executeCommand(action, p) {
+      calls.push(action); if (action === 'list_revisions') params.push(p)
+      await Promise.resolve()
+      if (action === 'list_revisions' && superseded) return { success: false, code: 'REVIEW_READ_SUPERSEDED', message: '修订已变化，请刷新后重试' }
+      return okExecutor().executeCommand(action)
+    },
+  }
+  await vm.reload()
+  assert.equal(params[0].sliced, true, 'the panel asks for the sliced read')
+  assert.equal(vm.error, '', 'a superseded read is not shown as a failure')
+  assert.equal(vm.revisions.length, 4, 'the last list stays')
+  superseded = false
+  const before = params.length
+  t.mock.timers.tick(999); await Promise.resolve()
+  assert.equal(params.length, before, 'no re-read inside the typing burst')
+  t.mock.timers.tick(1); for (let i = 0; i < 5; i++) await Promise.resolve()
+  assert.equal(params.length, before + 1, 'one re-read a second later')
+})

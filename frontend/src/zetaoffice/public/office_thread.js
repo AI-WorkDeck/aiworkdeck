@@ -343,6 +343,8 @@ function paragraphNumberingOf(paragraph) {
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
 const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
+// Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
+let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
 let completionSnapshot = null;
 let completionSeq = 0;
@@ -507,6 +509,7 @@ function bulkFinalTextPlan(action, p) {
 }
 
 function invalidateParaIndex() {
+  paraIndexEpoch++;
   const viewOnly = exportInFlight || viewChangeInFlight;
   if (textOnlyEditDepth > 0 && !viewOnly) {
     completionSnapshot = null; reviewRevision++;
@@ -5177,6 +5180,9 @@ function onlyReadsInFlight() {
   return true;
 }
 function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); }); }
+// dev-board#2169: sliced review reads (list_revisions sliced) yield this often; a superseded read says so by code.
+const REVIEW_READ_SLICE_MS = 40;
+const REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
 // 重排版+重绘一次，150 命中实测每处 130-200ms 大头在这里，不在 LCS。锁在一批之内，
@@ -5550,17 +5556,30 @@ function reviewLayout(p) {
   const mode = revisionViewState().mode;
   // Only balloons/margin render revision cards; other views need positions only.
   const revisionCards = mode === 'balloons' || mode === 'margin';
-  const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
-  if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
   let cache = reviewLayoutCache;
   const fresh = p && p.fresh;   // true: re-read; false: reuse even after edits; unset: re-read after edits
-  if (!cache || cache.docSeq !== docSeq || cache.mode !== mode || fresh === true
-    || (fresh !== false && cache.revisionAtRead !== currentReviewRevision())) {
+  const unusable = !cache || cache.docSeq !== docSeq || cache.mode !== mode;
+  const superseded = !!(p && p.__superseded);
+  const read = !superseded && (unusable || fresh === true || (fresh !== false && cache.revisionAtRead !== currentReviewRevision()));
+  if (read && revisionCards && !(p && p.__revisions)) {
+    // dev-board#2169: read the revision metadata in slices so keys typed meanwhile land at once, then lay out.
+    return Promise.resolve(EXEC.list_revisions({ limit: 500, locate: false, sliced: true })).then(function (revisions) {
+      return reviewLayout(Object.assign({}, p, revisions && revisions.code === REVIEW_READ_SUPERSEDED
+        ? { __superseded: true } : { __revisions: revisions }));
+    });
+  }
+  const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
+  if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
+  if (superseded) {
+    // dev-board#2169: an edit landed during the sliced metadata read. Answer positions from what we have
+    // (nothing yet: every card counts as unread and keeps the gutter); stale makes the host read again.
+    if (unusable) cache = { docSeq: docSeq, mode: mode, revisionAtRead: -1, revisions: new Map(), comments: new Map(), truncated: false };
+  } else if (read) {
     const revisionAtRead = currentReviewRevision();
     const comments = EXEC.list_comments({ limit: 500, locate: false });
-    const revisions = revisionCards ? EXEC.list_revisions({ limit: 500, locate: false }) : { success: true, count: 0, revisions: [] };
+    const revisions = revisionCards ? p.__revisions : { success: true, count: 0, revisions: [] };
     if (!revisions.success || !comments.success) return tableFail('Review list unavailable');
-    // Both enumerations walk the same redline table in the same synchronous call.
+    // The geometry and the sliced read see the same redline table: that read ends on any edit (dev-board#2169).
     const nativeIds = new Map(geometry.revisions.map(r => [r.index, r.id]));
     cache = reviewLayoutCache = { docSeq: docSeq, mode: mode, revisionAtRead: revisionAtRead,
       revisions: new Map(), comments: new Map(), truncated: revisions.count >= 500 || comments.count >= 500 };
@@ -10177,13 +10196,10 @@ const EXEC = {
     // This synchronous list owns its caches: nothing survives edits or reloads.
     const locatorCache = {};
     let prevEnd = null;   // 上一条的 RedlineEnd，用来判「首尾相接」（见 contiguous）
-    try {
-      const redlines = xModel.getRedlines();
-      const en = index == null ? redlines.createEnumeration() : null;
-      let position = 0;
-      while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
-        const r = index != null ? redlines.getByIndex(index) : en.nextElement();
-        const currentIndex = index != null ? index : position++;
+    // dev-board#2169: the review panel and the margin cards ask for a sliced read (see the sliced driver below).
+    const sliced = !!(p && p.sliced) && index == null;
+    let lastStart = null;   // sliced only: this row's RedlineStart, released once the row is read
+    const readOne = function (r, currentIndex) {
         const it = { index: currentIndex };
         try { it.identifier = String(r.getPropertyValue('RedlineIdentifier')); } catch (e) {}
         // RedlineType 如实回传引擎原串（Insert / Delete / Format / ParagraphFormat /
@@ -10220,7 +10236,7 @@ const EXEC = {
             try { if (rs.getText().compareRegionStarts(rs, re) < 0) { const t = rs; rs = re; re = t; } } catch (e) { /* ranges from different stories stay as listed */ }
           }
           if (rs && re) {
-            curEnd = re;
+            curEnd = re; lastStart = rs;
             // 与上一条首尾相接？审阅面板据此把「连按 Backspace 产生的一串单字
             // 删除」并成一条卡片（用户反馈：一个字一条记录很不科学）。页边模式下
             // 删除文本被移出正文流，一串连续删除的区间会塌到同一个正文位置，正好
@@ -10241,6 +10257,7 @@ const EXEC = {
                   ? reviewBodyCursorAt(locatorCache, rs) : rs.getText().createTextCursorByRange(rs);
                 rc.gotoRange(re, true);
                 it.text = String(rc.getString() || '');
+                if (sliced && rc !== locatorCache.cursor) releaseUno(rc);
               } catch (e) {
                 // A table boundary can compare inside the body while its range
                 // belongs to a cell. Do not turn a failed body locator into an
@@ -10249,6 +10266,7 @@ const EXEC = {
                 const rc = rs.getText().createTextCursorByRange(rs);
                 rc.gotoRange(re, true);
                 it.text = String(rc.getString() || '');
+                if (sliced) releaseUno(rc);
               }
               spanLength = it.text.length; // Only the body span, never hidden deletion text.
             }
@@ -10280,12 +10298,12 @@ const EXEC = {
             } catch (e) { it.inTable = false; }
           }
         } catch (e) {}
+        if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
         it.text = String(it.text || '');
-        out.push(it);
-      }
-    } catch (e) { return tableFail(errStr(e)); }
-    finally { releaseLocatorCache(locatorCache); }
+        return it;
+    };
+    const finishList = function () {
     // Only infer an imported table operation when every nonempty cell is covered in
     // full, with exactly the same author/type/engine timestamp. Partial cell edits
     // and unrelated same-minute changes stay separate.
@@ -10302,6 +10320,46 @@ const EXEC = {
     });
     out.forEach(function (r) { delete r.tableCells; });
     return { success: true, count: out.length, revisions: out, revision: currentReviewRevision(), documentSeq: docSeq };
+    };
+    if (sliced) {
+      // dev-board#2169: at 1,000 redlines one listing holds the office thread for about a second, and a key typed
+      // meanwhile waited for all of it. Sliced, the read yields every REVIEW_READ_SLICE_MS, so a key waits for one
+      // slice at most. An edit, a document switch or a view-only invalidation (export, view switch) between slices
+      // ends the read: rows from two document states never mix. The caller keeps what it has and reads again later.
+      // Nothing it holds survives a yield except the previous row's end (releaseUno rule, dev-board#2166).
+      const model = xModel, seq = docSeq, revision = currentReviewRevision(), epoch = paraIndexEpoch;
+      return (async function () {
+        let redlines = null;
+        try {
+          redlines = xModel.getRedlines();
+          let sliceStart = Date.now();
+          for (let i = 0; out.length < limit && i < redlines.getCount(); i++) {
+            if (Date.now() - sliceStart >= REVIEW_READ_SLICE_MS) {
+              await yieldMacrotask();
+              if (model !== xModel || seq !== docSeq || revision !== currentReviewRevision() || epoch !== paraIndexEpoch) {
+                return { success: false, code: REVIEW_READ_SUPERSEDED, message: '修订已变化，请刷新后重试' };
+              }
+              sliceStart = Date.now();
+            }
+            const r = redlines.getByIndex(i);
+            try { out.push(readOne(r, i)); } finally { releaseUno(lastStart, r); lastStart = null; }
+          }
+        } catch (e) { return tableFail(errStr(e)); }
+        finally { releaseUno(prevEnd, redlines); prevEnd = null; releaseLocatorCache(locatorCache); }
+        return finishList();
+      })();
+    }
+    try {
+      const redlines = xModel.getRedlines();
+      const en = index == null ? redlines.createEnumeration() : null;
+      let position = 0;
+      while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
+        const r = index != null ? redlines.getByIndex(index) : en.nextElement();
+        out.push(readOne(r, index != null ? index : position++));
+      }
+    } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
+    return finishList();
   },
   goto_revision(p) {
     if (p && p.documentSeq != null && p.documentSeq !== docSeq) return tableFail('修订已变化，请刷新后重试');
