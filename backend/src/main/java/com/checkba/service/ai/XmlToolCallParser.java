@@ -71,6 +71,9 @@ public class XmlToolCallParser {
      */
     public static String normalizeLeakedClosers(String content) {
         if (content == null || !content.contains("DSML")) return content;
+        // 带开头标签的整块 DSML 调用先改写成本协议的文本调用（dev-board#2224）；以前这里只剥标签，
+        // 参数值（如「60」「0」）留成正文残渣、调用本身也丢了。剩下的只会是没有开头的收尾标签（s07 形态）。
+        content = DsmlToolCalls.rewrite(content, java.util.Set.of()).text();
         Matcher m = LEAKED_DSML_TAG.matcher(content);
         if (!m.find()) return content;
         int open = content.lastIndexOf("<tool_code>", m.start());

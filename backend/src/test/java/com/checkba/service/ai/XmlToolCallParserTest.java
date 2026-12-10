@@ -597,6 +597,19 @@ class XmlToolCallParserTest {
     }
 
     @Test
+    @DisplayName("带开头标签的整块 DSML 调用规整成可解析的文本调用，不留 60/0 残渣（dev-board#2224）")
+    void wholeDsmlBlockIsNormalizedToAParsableCall() {
+        String fixed = XmlToolCallParser.normalizeLeakedClosers("我先查一下。\n<｜DSML｜tool_calls>\n"
+                + "<｜DSML｜invoke name=\"search_web\">\n<｜DSML｜parameter name=\"query\" string=\"true\">民法典</｜DSML｜parameter>\n"
+                + "</｜DSML｜invoke>\n</｜DSML｜tool_calls>");
+        assertEquals("我先查一下。\n<tool_code>search_web({\"query\":\"民法典\"})</tool_code>", fixed);
+        var call = single(fixed);
+        assertNull(call.parseError());
+        assertEquals("search_web", call.toolName());
+        assertEquals("民法典", cn.hutool.json.JSONUtil.parseObj(call.argsJson()).getStr("query"));
+    }
+
+    @Test
     @DisplayName("已有 </tool_code> 或没有 DSML 时规整是恒等变换；真截断仍判截断")
     void normalizeLeavesWellFormedAndTrulyTruncatedAlone() {
         String ok = "<tool_code>todo_write(todos=\"[]\")</tool_code>";

@@ -208,6 +208,38 @@ class AgentOrchestratorBlankToolOutputTest {
     }
 
     @Test
+    @DisplayName("正文里的 DSML 调用（不经自有流式客户端的通道）：调用执行一次，历史里没有协议原文和 60/0 残渣（dev-board#2224）")
+    void dsmlCallInTextIsExecutedAndNeverSavedRaw() {
+        ToolRegistry parsingRegistry = new ToolRegistry(
+                List.of(new XmlToolCallParserTest.ProtocolFakeTools()),
+                new PluginService(), new ClientCapabilityService());
+        parsingRegistry.init();
+        XmlToolCallParser realParser = new XmlToolCallParser(parsingRegistry);
+        when(parser.containsToolCall(any())).thenAnswer(inv -> realParser.containsToolCall(inv.getArgument(0)));
+        when(parser.parse(any())).thenAnswer(inv -> realParser.parse(inv.getArgument(0)));
+        when(toolRegistry.execute(any(), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("搜索结果：第 60 条", null, true));
+        String dsml = "<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"search_web\">\n"
+                + "<｜DSML｜parameter name=\"query\" string=\"true\">民法典 第 60 条</｜DSML｜parameter>\n"
+                + "</｜DSML｜invoke>\n</｜DSML｜tool_calls>";
+        ScriptModel model = run("conv-dsml",
+                AiMessage.from("我先查一下。\n" + dsml),
+                AiMessage.from("<final>查到了。</final>"));
+
+        assertEquals(2, model.calls.get(), "执行后要回喂模型再来一轮");
+        ArgumentCaptor<String> tool = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> args = ArgumentCaptor.forClass(String.class);
+        verify(toolRegistry, org.mockito.Mockito.times(1)).execute(tool.capture(), args.capture(), any());
+        assertEquals("search_web", tool.getValue());
+        assertTrue(args.getValue().contains("民法典 第 60 条"), args.getValue());
+        assertFalse(sseEvents.contains("error"), sseEvents::toString);
+        ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getAllValues().stream().noneMatch(c -> c.contains("DSML") || c.contains("｜")),
+                "历史里不许有 DSML 原文：" + saved.getAllValues());
+    }
+
+    @Test
     @DisplayName("工具返回空串：不掀翻整轮，按 FAILURE 回喂模型，对话照常收尾")
     void blankToolOutputDoesNotBreakTheTurn() {
         when(toolRegistry.execute(any(), any(), any()))
