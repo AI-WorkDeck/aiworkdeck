@@ -1,4 +1,4 @@
-AWD Song Metric, AWD Hei Metric, AWD Sans Metric (cjk-song-metric.otf, cjk-hei-metric.otf, cjk-sans-metric.otf)
+AWD Song Metric, AWD Hei Metric, AWD Sans Metric (extra faces in cjk-serif-faces.ttc and cjk-sans-faces.ttc)
 
 These are Modified Versions, under the SIL Open Font License 1.1, of:
   - Noto Serif SC 2.002 (AWD Song Metric), © 2017-2023 Adobe (http://www.adobe.com/)
@@ -12,5 +12,7 @@ requires for Modified Versions. Glyph outlines, character map, advance widths an
 unchanged; the copyright notice and licence are kept in each font's name table. The source fonts declare
 no Reserved Font Name.
 
-The licence text is in cjk-metric-fonts-OFL.txt next to this file. The fonts are generated at build time
-by desktop/scripts/cjk-metric-fonts.js from the pinned source files.
+Each collection holds the unmodified source font (Noto Serif SC or Noto Sans SC) as its first face and the
+modified faces after it; the faces share the unchanged tables. The licence text is in cjk-metric-fonts-OFL.txt
+next to this file. The collections are generated at build time by desktop/scripts/cjk-metric-fonts.js from the
+pinned source files.

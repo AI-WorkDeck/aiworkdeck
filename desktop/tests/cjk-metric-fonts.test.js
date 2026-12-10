@@ -6,7 +6,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { deriveMetricFont, METRIC_FONTS, checksum, tableDirectory } = require('../scripts/cjk-metric-fonts')
+const { deriveMetricFont, buildCollection, collectionFaces, METRIC_FONTS, METRIC_COLLECTIONS, checksum, tableDirectory } = require('../scripts/cjk-metric-fonts')
 const { METRIC_FONT_PINS } = require('../scripts/fetch-lowa-assets')
 
 function nameTable(records) {
@@ -102,22 +102,49 @@ test('table checksums and head.checkSumAdjustment are valid; the output is deter
   assert.ok(deriveMetricFont(fakeFont(), METRIC_FONTS[1]).equals(out))
 })
 
-test('the three metric fonts: names and line heights as measured; output pins cover every one', () => {
-  assert.deepEqual(METRIC_FONTS.map((s) => [s.dest, s.family, s.src]), [
-    ['cjk-song-metric.otf', 'AWD Song Metric', 'cjk-serif.otf'],
-    ['cjk-hei-metric.otf', 'AWD Hei Metric', 'cjk.ttc'],
-    ['cjk-sans-metric.otf', 'AWD Sans Metric', 'cjk.ttc'],
+test('the three metric faces: names and line heights as measured; output pins cover every collection', () => {
+  assert.deepEqual(METRIC_FONTS.map((s) => [s.family, s.src]), [
+    ['AWD Song Metric', 'cjk-serif.otf'],
+    ['AWD Hei Metric', 'cjk.ttc'],
+    ['AWD Sans Metric', 'cjk.ttc'],
   ])
   const em = (m) => (m.winAscent + m.winDescent) / 1000
   assert.deepEqual(METRIC_FONTS.map((s) => em(s.metrics)), [1, 1, 1.32])
-  assert.deepEqual(Object.keys(METRIC_FONT_PINS).sort(), METRIC_FONTS.map((s) => s.dest).sort())
+  assert.deepEqual(METRIC_COLLECTIONS.map((c) => [c.src, c.dest, c.faces.map((f) => f.family)]), [
+    ['cjk.ttc', 'cjk-sans-faces.ttc', ['AWD Hei Metric', 'AWD Sans Metric']],
+    ['cjk-serif.otf', 'cjk-serif-faces.ttc', ['AWD Song Metric']],
+  ])
+  assert.deepEqual(Object.keys(METRIC_FONT_PINS).sort(), METRIC_COLLECTIONS.map((c) => c.dest).sort())
+})
+
+test('collection: face 0 is the source as is, the metric faces share every unchanged table, a few bytes more', () => {
+  const src = fakeFont()
+  const ttc = buildCollection(src, METRIC_FONTS.slice(1))
+  assert.equal(ttc.toString('latin1', 0, 4), 'ttcf')
+  const faces = collectionFaces(ttc)
+  assert.equal(faces.length, 3)
+  const orig = tableDirectory(src).tables
+  for (const [tag, t] of orig) assert.ok(faces[0].tables.get(tag).equals(t), 'face 0 ' + tag)
+  for (const f of [1, 2]) {
+    const d = tableDirectory(deriveMetricFont(src, METRIC_FONTS[f])).tables
+    assert.deepEqual([...faces[f].tables.keys()].sort(), [...d.keys()].sort())
+    for (const [tag, t] of d) assert.ok(faces[f].tables.get(tag).equals(t), 'face ' + f + ' ' + tag)
+  }
+  // the outline table is stored once: its offset is the same in every face
+  const off = (face) => { const at = ttc.readUInt32BE(12 + face * 4), n = ttc.readUInt16BE(at + 4)
+    for (let i = 0; i < n; i++) { const r = at + 12 + i * 16; if (ttc.toString('latin1', r, r + 4) === 'CFF ') return ttc.readUInt32BE(r + 8) } }
+  assert.equal(off(0), off(1)); assert.equal(off(1), off(2))
+  assert.ok(ttc.length < src.length + 2 * 2048, 'grows by the small per-face tables (name, OS/2, hhea, head) only (' + (ttc.length - src.length) + ' bytes)')
+  assert.ok(buildCollection(fakeFont(), METRIC_FONTS.slice(1)).equals(ttc), 'deterministic')
 })
 
 // The real derivation, when the pinned source fonts are baked locally (CI desktop builds, a local fetch).
 const dist = path.join(__dirname, '../../frontend/dist/zetaoffice')
-test('real fonts: the derived bytes match the pins', { skip: !fs.existsSync(path.join(dist, 'cjk.ttc')) && 'source fonts not baked' }, () => {
-  for (const spec of METRIC_FONTS) {
-    const out = deriveMetricFont(fs.readFileSync(path.join(dist, spec.src)), spec)
-    assert.equal(crypto.createHash('sha256').update(out).digest('hex'), METRIC_FONT_PINS[spec.dest], spec.dest)
+test('real fonts: the collections match the pins and add only a few KB', { skip: !fs.existsSync(path.join(dist, 'cjk.ttc')) && 'source fonts not baked' }, () => {
+  for (const c of METRIC_COLLECTIONS) {
+    const src = fs.readFileSync(path.join(dist, c.src))
+    const out = buildCollection(src, c.faces)
+    assert.equal(crypto.createHash('sha256').update(out).digest('hex'), METRIC_FONT_PINS[c.dest], c.dest)
+    assert.ok(out.length - src.length < 16 * 1024, c.dest + ' +' + (out.length - src.length) + ' bytes')
   }
 })

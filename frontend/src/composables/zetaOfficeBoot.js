@@ -410,7 +410,9 @@ export function bootZetaOffice(options = {}) {
     // availableByCategory first-hit-wins semantics stay deterministic.
     const fontFetches = await Promise.all(fontList.map(async (f, i) => {
       try {
-        const r = await fetch(f.url)
+        let r = await fetch(f.url)
+        // A collection missing from an older dist: the plain font, without the extra faces.
+        if (!r.ok && f.fallbackUrl) { log('CJK font not found at ' + f.url + ', using ' + f.fallbackUrl); f = Object.assign({}, f, { url: f.fallbackUrl, faces: null }); r = await fetch(f.url) }
         if (!r.ok) { log('CJK font not found at ' + f.url + ' (skipping)'); return null }
         const bytes = new Uint8Array(await r.arrayBuffer())
         const base = String(f.url).split('?')[0].split('/').pop() || ('font-' + i)
@@ -436,6 +438,7 @@ export function bootZetaOffice(options = {}) {
       }
       injections.push({ path: '/instdir/share/fonts/truetype/AAA-' + hit.base, bytes: hit.bytes })
       if (hit.f.category && hit.f.family && !availableByCategory[hit.f.category]) availableByCategory[hit.f.category] = hit.f.family
+      for (const face of hit.f.faces || []) if (face.category && face.family && !availableByCategory[face.category]) availableByCategory[face.category] = face.family
       log('CJK font fetched: ' + hit.base + ' (' + Math.round(hit.bytes.length / 1024) + ' KB)')
     }
     if (sysCount) log('System fonts injected: ' + sysCount + ' file(s) (' + (sysBytes / 1048576).toFixed(1) + ' MB)')

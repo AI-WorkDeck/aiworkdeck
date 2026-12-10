@@ -159,14 +159,15 @@ const FONT_PINS = {
 
 const distRoot = path.join(__dirname, '../../frontend/dist/zetaoffice');
 
-// Metric-adjusted copies of the Chinese fonts (dev-board#2231, cjk-metric-fonts.js), derived from the pinned
-// files above after they validate. The output is pinned too: the derivation is deterministic, and a change in
-// it must be reviewed. The OFL text and the modification note ship next to them.
-const { deriveMetricFont, METRIC_FONTS } = require('./cjk-metric-fonts');
+// Metric-adjusted faces of the Chinese fonts (dev-board#2231, cjk-metric-fonts.js), derived from the pinned
+// files above after they validate. The editor loads the collections (source face + metric faces sharing the
+// glyph tables) instead of cjk.ttc / cjk-serif.otf, which stay for the backend. The output is pinned too: the
+// derivation is deterministic, and a change in it must be reviewed. The OFL text and the modification note ship
+// next to them.
+const { buildCollection, METRIC_COLLECTIONS } = require('./cjk-metric-fonts');
 const METRIC_FONT_PINS = {
-  'cjk-song-metric.otf': 'db24cf6c3eb7bd09e4df368bf01a6428743bb9e2ac7365f301ea5bb35babf18a',
-  'cjk-hei-metric.otf':  '62646e966830b9aa77ccd68645755fa799ed2449a40bd9438998313cc15c0a89',
-  'cjk-sans-metric.otf': '56b79e27333697d583ee269b0fca151b0d1b5ace7a82800fae8798842b41bc36',
+  'cjk-sans-faces.ttc':  'a6365cb49407afb57ecb0fc5cd2e011fdcf13209745f5e221702b31595a7141c',
+  'cjk-serif-faces.ttc': '79f3b6d9bf7887b646c36845e718cf3c7471a229b023ee236882a17a89df1d71',
 };
 const METRIC_FONT_TEXTS = {
   'cjk-metric-fonts-OFL.txt': path.join(__dirname, 'fonts/OFL-1.1-noto-cjk.txt'),
@@ -174,18 +175,18 @@ const METRIC_FONT_TEXTS = {
 };
 function sha256(bytes) { return crypto.createHash('sha256').update(bytes).digest('hex'); }
 function deriveMetricFonts(root = distRoot) {
-  for (const spec of METRIC_FONTS) {
-    const destPath = path.join(root, spec.dest);
-    if (fs.existsSync(destPath) && sha256(fs.readFileSync(destPath)) === METRIC_FONT_PINS[spec.dest]) {
-      console.log('  = ' + spec.dest + ' (cached)');
+  for (const c of METRIC_COLLECTIONS) {
+    const destPath = path.join(root, c.dest);
+    if (fs.existsSync(destPath) && sha256(fs.readFileSync(destPath)) === METRIC_FONT_PINS[c.dest]) {
+      console.log('  = ' + c.dest + ' (cached)');
       continue;
     }
-    const out = deriveMetricFont(fs.readFileSync(path.join(root, spec.src)), spec);
+    const out = buildCollection(fs.readFileSync(path.join(root, c.src)), c.faces);
     const got = sha256(out);
-    if (got !== METRIC_FONT_PINS[spec.dest]) throw new Error('validation failed for ' + spec.dest + ': sha256 ' + got + ' != pinned ' + METRIC_FONT_PINS[spec.dest]);
+    if (got !== METRIC_FONT_PINS[c.dest]) throw new Error('validation failed for ' + c.dest + ': sha256 ' + got + ' != pinned ' + METRIC_FONT_PINS[c.dest]);
     fs.writeFileSync(destPath + '.part', out);
     fs.renameSync(destPath + '.part', destPath);
-    console.log('  + ' + spec.dest + ' (' + spec.family + ', derived from ' + spec.src + ')');
+    console.log('  + ' + c.dest + ' (' + c.src + ' + ' + c.faces.map((f) => f.family).join(', ') + ')');
   }
   for (const [name, from] of Object.entries(METRIC_FONT_TEXTS)) fs.copyFileSync(from, path.join(root, name));
 }

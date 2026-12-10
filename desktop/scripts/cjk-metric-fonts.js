@@ -14,24 +14,34 @@
 // (nameID 0), the trademark notice (7) and the licence (13/14) are kept; nameID 10 records the change.
 // DSIG is dropped (any signature is invalid once a table changes). Pure node, deterministic: the output is
 // pinned by sha256 in fetch-lowa-assets.js.
+//
+// The editor never loads a metric font on its own: buildCollection() ships it as an extra face of an OpenType
+// collection whose first face is the unchanged source font. The faces differ only in head/hhea/OS/2/name, so
+// every other table (the glyphs: ~99.9% of the bytes) is stored once and the editor's download and per-tab
+// memory grow by a few KB, not by another copy of the font.
 
 const SIMSUN = { winAscent: 859, winDescent: 141, ascender: 859, descender: -141, lineGap: 141 } // SimSun/SimHei: 220/36 of 256
 const YAHEI = { winAscent: 1058, winDescent: 262, ascender: 1058, descender: -262, lineGap: 0 } // Microsoft YaHei: 2167/536 of 2048
 
 // Values are per 1000 units per em; scaled to the source font's unitsPerEm.
 const METRIC_FONTS = [
-  { src: 'cjk-serif.otf', dest: 'cjk-song-metric.otf', family: 'AWD Song Metric', category: 'song-metric', metrics: SIMSUN, from: 'Noto Serif SC 2.002' },
-  { src: 'cjk.ttc', dest: 'cjk-hei-metric.otf', family: 'AWD Hei Metric', category: 'hei-metric', metrics: SIMSUN, from: 'Noto Sans SC 2.004' },
-  { src: 'cjk.ttc', dest: 'cjk-sans-metric.otf', family: 'AWD Sans Metric', category: 'sans-metric', metrics: YAHEI, from: 'Noto Sans SC 2.004' },
+  { src: 'cjk-serif.otf', family: 'AWD Song Metric', category: 'song-metric', metrics: SIMSUN, from: 'Noto Serif SC 2.002' },
+  { src: 'cjk.ttc', family: 'AWD Hei Metric', category: 'hei-metric', metrics: SIMSUN, from: 'Noto Sans SC 2.004' },
+  { src: 'cjk.ttc', family: 'AWD Sans Metric', category: 'sans-metric', metrics: YAHEI, from: 'Noto Sans SC 2.004' },
+]
+// The collections the editor loads instead of cjk.ttc / cjk-serif.otf (those stay for the backend's PNG renderer).
+const METRIC_COLLECTIONS = [
+  { src: 'cjk.ttc', dest: 'cjk-sans-faces.ttc', faces: METRIC_FONTS.filter((f) => f.src === 'cjk.ttc') },
+  { src: 'cjk-serif.otf', dest: 'cjk-serif-faces.ttc', faces: METRIC_FONTS.filter((f) => f.src === 'cjk-serif.otf') },
 ]
 
-function tableDirectory(buf) {
-  const version = buf.readUInt32BE(0)
+function tableDirectory(buf, at = 0) {
+  const version = buf.readUInt32BE(at)
   if (version !== 0x00010000 && version !== 0x4f54544f) throw new Error('not a single sfnt font (version 0x' + version.toString(16) + ')')
   const tables = new Map()
-  const n = buf.readUInt16BE(4)
+  const n = buf.readUInt16BE(at + 4)
   for (let i = 0; i < n; i++) {
-    const r = 12 + i * 16
+    const r = at + 12 + i * 16
     const tag = buf.toString('latin1', r, r + 4)
     const offset = buf.readUInt32BE(r + 8), length = buf.readUInt32BE(r + 12)
     tables.set(tag, Buffer.from(buf.subarray(offset, offset + length)))
@@ -125,4 +135,47 @@ function deriveMetricFont(src, spec) {
   return serialize(version, tables)
 }
 
-module.exports = { deriveMetricFont, METRIC_FONTS, checksum, tableDirectory }
+// An OpenType collection (TTC header 1.0): face 0 = the source font as is, then one derived face per spec.
+// Byte-identical tables are written once and shared by every face that has them.
+function buildCollection(src, specs) {
+  const faces = [tableDirectory(src)].concat(specs.map((spec) => tableDirectory(deriveMetricFont(src, spec))))
+  const unique = [] // { bytes, offset }
+  const shared = (bytes) => {
+    for (const u of unique) if (u.bytes.length === bytes.length && u.bytes.equals(bytes)) return u
+    const u = { bytes, offset: 0 }
+    unique.push(u)
+    return u
+  }
+  const dirs = faces.map(({ version, tables }) => ({ version, tags: [...tables.keys()].sort(), entries: [...tables.keys()].sort().map((tag) => [tag, shared(tables.get(tag))]) }))
+  const headerLen = 12 + faces.length * 4
+  let offset = headerLen
+  const dirOffsets = dirs.map((d) => { const o = offset; offset += 12 + d.tags.length * 16; return o })
+  for (const u of unique) { u.offset = offset; offset += u.bytes.length + ((4 - (u.bytes.length % 4)) % 4) }
+  const out = Buffer.alloc(offset)
+  out.write('ttcf', 0, 4, 'latin1'); out.writeUInt32BE(0x00010000, 4); out.writeUInt32BE(faces.length, 8)
+  dirs.forEach((d, f) => {
+    const base = dirOffsets[f], n = d.tags.length
+    out.writeUInt32BE(base, 12 + f * 4)
+    let pow = 1, log = 0
+    while (pow * 2 <= n) { pow *= 2; log++ }
+    out.writeUInt32BE(d.version, base); out.writeUInt16BE(n, base + 4)
+    out.writeUInt16BE(pow * 16, base + 6); out.writeUInt16BE(log, base + 8); out.writeUInt16BE(n * 16 - pow * 16, base + 10)
+    d.entries.forEach(([tag, u], i) => {
+      const r = base + 12 + i * 16
+      out.write(tag, r, 4, 'latin1'); out.writeUInt32BE(checksum(u.bytes), r + 4)
+      out.writeUInt32BE(u.offset, r + 8); out.writeUInt32BE(u.bytes.length, r + 12)
+    })
+  })
+  for (const u of unique) u.bytes.copy(out, u.offset)
+  return out
+}
+
+// The faces of a collection (or the one face of a single font), each as { version, tables }.
+function collectionFaces(buf) {
+  if (buf.toString('latin1', 0, 4) !== 'ttcf') return [tableDirectory(buf)]
+  const n = buf.readUInt32BE(8), faces = []
+  for (let f = 0; f < n; f++) faces.push(tableDirectory(buf, buf.readUInt32BE(12 + f * 4)))
+  return faces
+}
+
+module.exports = { deriveMetricFont, buildCollection, collectionFaces, METRIC_FONTS, METRIC_COLLECTIONS, checksum, tableDirectory }

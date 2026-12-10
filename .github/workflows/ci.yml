@@ -317,6 +317,9 @@ jobs:
       - name: AI anchor bookmarks stay out of saved files and still work in the session (saved-file checks)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-anchor-not-saved
+      - name: Chinese metric fonts load, stay out of the font list and never reach the saved file (dev-board#2231)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-cjk-metric-fonts
 
   frontend:
     name: Frontend (build:h5)

@@ -8,20 +8,19 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BUNDLED_FONTS, bundledFontsFor } from '../../src/zetaoffice/bundled-fonts.js'
+import { BUNDLED_FONTS, HIDDEN_FONT_FAMILIES, bundledFontsFor } from '../../src/zetaoffice/bundled-fonts.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-// The list editor-main.js inlined before this change (master 2026-11-25), plus the db#2231 metric fonts.
+// The list editor-main.js inlined before this change (master 2026-11-25); since db#2231 the Noto Sans/Serif
+// files are collections that add the metric faces (falling back to the plain files on an older dist).
 const DESKTOP_FONTS = [
-  { url: './cjk.ttc', family: 'Noto Sans SC', category: 'sans' },
-  { url: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif' },
+  { url: './cjk-sans-faces.ttc', fallbackUrl: './cjk.ttc', family: 'Noto Sans SC', category: 'sans', faces: [
+    { family: 'AWD Hei Metric', category: 'hei-metric' }, { family: 'AWD Sans Metric', category: 'sans-metric' }] },
+  { url: './cjk-serif-faces.ttc', fallbackUrl: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif', faces: [
+    { family: 'AWD Song Metric', category: 'song-metric' }] },
   { url: './cjk-kai.ttf', family: '霞鹜文楷', category: 'kai' },
   { url: './cjk-fangsong.ttf', family: '朱雀仿宋（预览测试版）', category: 'fangsong' },
-  // dev-board#2231: metric copies (same glyphs, the line height of 宋体/黑体/微软雅黑).
-  { url: './cjk-song-metric.otf', family: 'AWD Song Metric', category: 'song-metric' },
-  { url: './cjk-hei-metric.otf', family: 'AWD Hei Metric', category: 'hei-metric' },
-  { url: './cjk-sans-metric.otf', family: 'AWD Sans Metric', category: 'sans-metric' },
   { url: './cjk-kr.otf', family: 'Noto Sans KR', category: 'kr' },
   { url: './cjk-kr-serif.otf', family: 'Noto Serif KR', category: 'kr-serif' },
   { url: './cjk-thai.ttf', family: 'Noto Sans Thai', category: 'thai' },
@@ -50,4 +49,14 @@ test('editor-main reads the parameter in one place and keeps system fonts after 
   assert.equal(src.match(/q\.get\('fonts'\)/g)?.length, 1)
   assert.match(src, /\.\.\.bundledFontsFor\(q\.get\('fonts'\)\),[\s\S]*?\.\.\.systemFonts,/)
   assert.doesNotMatch(src, /cjk-serif\.otf/, 'the font list lives only in bundled-fonts.js')
+})
+
+test('db#2231: the metric faces are hidden from every font list the user or the AI sees', () => {
+  assert.deepEqual([...HIDDEN_FONT_FAMILIES], ['AWD Hei Metric', 'AWD Sans Metric', 'AWD Song Metric'])
+  const worker = fs.readFileSync(path.resolve(here, '../../src/zetaoffice/public/office_thread.js'), 'utf8')
+  const rx = new RegExp(/const HIDDEN_FONT_NAME = \/(.+)\/;/.exec(worker)[1])
+  for (const f of HIDDEN_FONT_FAMILIES) assert.match(f, rx, f + ' is filtered by list_fonts')
+  for (const f of BUNDLED_FONTS) assert.doesNotMatch(f.family, rx, f.family + ' stays listed')
+  assert.match(worker, /if \(showHidden \|\| !HIDDEN_FONT_NAME\.test\(fds\[i\]\.Name\)\) names\[fds\[i\]\.Name\] = true;/)
+  assert.match(worker, /const showHidden = !!\(p && p\.includeHidden === true\);/)
 })
