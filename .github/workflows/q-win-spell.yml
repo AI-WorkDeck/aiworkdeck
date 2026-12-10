@@ -1,0 +1,36 @@
+# Q-only (branch q/win-spell, never merged): dev-board#1941 Windows spellcheck egress row.
+name: Q win spellcheck egress
+on:
+  push:
+    branches: [q/win-spell]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  spell:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Download clean installer
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          $run = (Get-Content qa/win-spell/RUN_ID -Raw).Trim()
+          gh run download $run -R $env:GITHUB_REPOSITORY -n aiworkdeck-windows-latest -D installer
+          Get-ChildItem installer -Recurse | Select-Object FullName,Length
+      - name: Measure
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem installer -Recurse -Filter *.exe | Where-Object { $_.Name -notmatch 'patch|blockmap|uninstall' })
+          if ($exe.Count -ne 1) { throw "expected one installer, got $($exe.Name -join ', ')" }
+          ./qa/win-spell/run.ps1 -Installer $exe[0].FullName -Out "$env:RUNNER_TEMP/spell" -Docx "$PWD/frontend/tests/lowa-e2e/fixtures/flexmark-table.docx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q-win-spell-evidence
+          path: ${{ runner.temp }}/spell
+          retention-days: 7
