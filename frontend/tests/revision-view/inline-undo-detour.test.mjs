@@ -67,8 +67,8 @@ const RESOLUTION = '接受修订'
 // kind: which stack the pending step reads. `remembered` is the entry office_thread
 // recorded for that stack; `foreignModel` seeds it against a different document.
 const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remembered = null, foreignModel = false } = {}) => {
-  const seen = { modes: [], runs: 0, refreshes: 0 }
-  let mode = 'balloons'
+  const seen = { modes: [], runs: 0, refreshes: 0, runsWithListenerOff: 0 }
+  let mode = 'balloons', listenerOff = 0
   const xModel = { refresh() { seen.refreshes++ } }
   // The step's own stack holds the resolution; the opposite stack is empty.
   const titles = { undo: [], redo: [] }
@@ -78,15 +78,17 @@ const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remember
     getAllRedoActionTitles: () => titles.redo.slice(),
   }
   const other = kind === 'undo' ? 'redo' : 'undo'
-  const run = () => { seen.runs++; titles[other].unshift(titles[kind].shift()) }
+  const run = () => { seen.runs++; if (listenerOff > 0) seen.runsWithListenerOff++; titles[other].unshift(titles[kind].shift()) }
   const entries = { undo: null, redo: null }
   if (remembered) entries[kind] = { model: foreignModel ? { refresh() {} } : xModel, ...remembered }
   const step = new Function(
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
+    'suspendModifyListener', 'resumeModifyListener',
     `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('undoStep')};return undoStep`)(
     () => writer, () => inMargin, entries, () => ({ mode }), fn => fn(),
-    next => { seen.modes.push(next); mode = next }, xModel, () => {})
+    next => { seen.modes.push(next); mode = next }, xModel, () => {},
+    () => { listenerOff++ }, () => { listenerOff-- })
   return { xModel, step: () => step(um, kind, run), seen, entries, modeNow: () => mode }
 }
 
@@ -97,6 +99,7 @@ test('undo detours through the inline view while the remembered resolution is on
   step()
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, ['all', 'balloons'], 'undo runs in the view that recorded the edit')
+  assert.equal(seen.runsWithListenerOff, 1, 'the step runs with the modify listener off (dev-board#2173)')
   assert.equal(modeNow(), 'balloons')
   assert.equal(entries.undo, null, 'the entry left the undo stack')
   assert.deepEqual(entries.redo, { model: xModel, depth: 1, title: RESOLUTION }, 'and is now remembered for redo')
@@ -118,6 +121,7 @@ test('undo stays put when nothing was recorded in a margin view', () => {
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, [], 'a plain edit undoes where it is')
   assert.equal(modeNow(), 'balloons')
+  assert.equal(seen.runsWithListenerOff, 1, 'also without the detour (dev-board#2173)')
 })
 
 test('undo stays put once the user has typed past the remembered resolution', () => {

@@ -8,7 +8,7 @@
 //   - each edit runs with ZERO listener callbacks and posts exactly ONE 'modified' (autosave fires once);
 //   - each edit still advances reviewRevision, so revision accept/reject and inline completion see it as a change;
 //   - no redline scan per edit;
-//   - one edit = one undo step;
+//   - one edit = one undo step; undo/redo (also of Accept all) post one 'modified' with no listener callback (#2173);
 //   - new deletions are tracked (author, date, text) and every change survives save as .docx and reopen;
 //   - the same holds in all three views (final, simple markup, all markup);
 //   - a final-view edit does not slow down after autosaves and review-panel reads (no leaked engine ranges);
@@ -101,6 +101,21 @@ try {
     await ok('undo')
     const u2 = await sig()
     check(`${view}: one Undo takes back the whole delete`, u1.redlines > u0.redlines && u2.redlines === u0.redlines, `${u0.redlines} -> ${u1.redlines} -> ${u2.redlines}`)
+    // dev-board#2173: undo/redo replay many writes (each touched redline); the listener stays off for the
+    // step and one 'modified' is posted after it. Accept all + Undo is the worst case (every redline comes back).
+    const undoSignals = (label, a, b) => check(`${view}: ${label} posts exactly one 'modified' with no listener callback`,
+      b.posts - a.posts === 1 && b.calls === a.calls, JSON.stringify({ posts: b.posts - a.posts, calls: b.calls - a.calls }))
+    undoSignals('Undo', u1, u2)
+    await ok('redo')
+    const u3 = await sig()
+    check(`${view}: Redo puts the delete back`, u3.redlines === u1.redlines, `${u2.redlines} -> ${u3.redlines}`)
+    undoSignals('Redo', u2, u3)
+    await ok('resolve_all_revisions', { action: 'accept' })
+    const a1 = await sig()
+    await ok('undo')
+    const a2 = await sig()
+    check(`${view}: Undo after Accept all brings every tracked change back`, a1.redlines === 0 && a2.redlines === u3.redlines, `${u3.redlines} -> ${a1.redlines} -> ${a2.redlines}`)
+    undoSignals('Undo after Accept all', a1, a2)
 
     // Save as .docx and reopen: every change survives; the new deletion keeps text, author and date.
     const saved = await sig()
