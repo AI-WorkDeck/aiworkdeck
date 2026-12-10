@@ -10,6 +10,7 @@ import com.checkba.repository.TencentMeetingRecordRepository;
 import com.checkba.repository.TencentMeetingSyncConfigRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
+import com.checkba.service.ProjectMemberService;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.service.tmeet.dto.*;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -40,6 +41,7 @@ public class TencentMeetingService {
     private final TencentMeetingSyncConfigRepository configRepository;
     private final ProjectFileService projectFileService;
     private final StorageServiceFactory storageServiceFactory;
+    private final ProjectMemberService projectMemberService;
     private final ObjectMapper objectMapper = new ObjectMapper();
     /** 正在同步的用户：手动点击与定时任务重叠会各插一份记录，进程内互斥即可。 */
     private final Set<Long> runningUsers = ConcurrentHashMap.newKeySet();
@@ -96,6 +98,7 @@ public class TencentMeetingService {
             throw new IllegalStateException(LangText.of("腾讯会议未登录，请先在插件界面扫码登录", "Tencent Meeting is not signed in; please scan the QR code in the plugin panel first"));
         }
 
+        if (projectId != null) requireWrite(projectId, userId);
         if (!runningUsers.add(userId)) {
             throw new IllegalStateException(LangText.of("同步正在进行中", "Sync already in progress"));
         }
@@ -277,17 +280,23 @@ public class TencentMeetingService {
     }
 
     public TencentMeetingRecord getMeeting(Long id, Long userId) {
-        TencentMeetingRecord record = recordRepository.findById(id)
+        // 别人的记录与不存在的记录同一回复，不泄露 id 是否存在
+        return recordRepository.findById(id)
+                .filter(r -> r.getUserId() != null && r.getUserId().equals(userId))
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("会议记录不存在: id=", "Meeting record not found: id=") + id));
-        if (!record.getUserId().equals(userId)) {
-            throw new IllegalArgumentException(LangText.of("无权访问该会议记录", "No permission to access this meeting record"));
+    }
+
+    /** 绑定/导出会把会议内容写进项目：调用者必须对目标项目有写权限。 */
+    private void requireWrite(Long projectId, Long userId) {
+        if (projectId == null || !projectMemberService.hasWritePermission(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("无权写入该项目", "No write permission on this project"));
         }
-        return record;
     }
 
     @Transactional
     public TencentMeetingRecord linkProject(Long id, Long projectId, Long userId) {
         TencentMeetingRecord record = getMeeting(id, userId);
+        if (projectId != null) requireWrite(projectId, userId);
         record.setProjectId(projectId);
         return recordRepository.save(record);
     }
@@ -379,6 +388,7 @@ public class TencentMeetingService {
     @Transactional
     public ProjectFile exportToProjectDoc(Long recordId, Long projectId, Long userId) {
         TencentMeetingRecord record = getMeeting(recordId, userId);
+        requireWrite(projectId, userId);
         String transcript = renderTranscriptText(record);
 
         StringBuilder md = new StringBuilder();

@@ -43,7 +43,8 @@ class TencentMeetingServiceTest {
 
         service = new TencentMeetingService(
                 tmeetCliService, recordRepository, configRepository,
-                projectFileService, storageServiceFactory
+                projectFileService, storageServiceFactory,
+                Mockito.mock(com.checkba.service.ProjectMemberService.class)
         );
     }
 
