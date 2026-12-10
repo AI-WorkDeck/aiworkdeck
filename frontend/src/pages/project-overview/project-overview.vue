@@ -3394,11 +3394,11 @@ export default {
     }
   },
   computed: {
-    companyLine() {
-      return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
-    },
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    companyLine() {
+      return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
     },
     // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
     recordingToggleLabel() {
