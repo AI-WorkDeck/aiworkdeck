@@ -364,6 +364,24 @@ mqc-litigation-visual-redraw/scripts/render.py` 也直接调它），没有理�
 
 ---
 
+## PATCH 10 · 勾选清单的首末句与重点清单的事项文字（`mqc-timeline-master/scripts/pipeline.py` · `stage_offer()` 调 `_fill_first_last()`；`stage_capacity()` 第五轮用 `_event_text()`，2026-12-10，dev-board#2157）
+
+**现象**（Q，build 7，真机 cn DeepSeek）：部分清单的卡片上「首：」「末：」是空行；第五轮重点清单里
+[2]/[3]/[4] 三项显示同一句话，且都在第 26 字处截断。
+
+**根因**：`check_parts` 对首末句只在非空时比原文（`if got and …`），模型漏写就原样放行，清单印出空行。
+第五轮在 head 还没写时用「源句整句 [:26]」给用户看内容，一句里的几个日期、几件事拆成几项后完全一样。
+
+**改法**：首末句是代码能算的，`_fill_first_last()` 在校验通过后用勾选范围内最小/最大句号的原句补空值
+（模型写了的不动）。`_event_text()` 从该项自己的日期（`raw`）起取到分句结束或下一个日期前，
+没有 `raw` 时去句首日期；超过 60 字才截断并加「…」。
+
+**验证**：`python3 -I litviz/tests/test_timeline_checklist_text.py`；`python3 litviz/tests/test_cli.py`。
+
+**上游该不该回馈**：该。两处都是给用户看的文字，与上游「首末句照抄原文」「用源句给用户看内容」的本意一致。
+
+---
+
 ## 回归怎么跑
 
 ```bash

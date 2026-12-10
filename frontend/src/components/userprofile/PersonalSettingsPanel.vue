@@ -76,7 +76,7 @@
             </template>
           </template>
           <template v-else>
-            <text class="form-value">{{ userInfo.displayName }}</text>
+            <text class="form-value">{{ personalName(userInfo.displayName) || $t('account.defaultUserName') }}</text>
             <text v-if="canEditProfile" class="bind-link" role="button" tabindex="0" @tap="startDisplayNameEdit" @keydown.enter="startDisplayNameEdit">{{ $t('account.nicknameEditAction') }}</text>
           </template>
         </SettingsRow>
@@ -232,7 +232,7 @@ import {
 } from '@/services/api.js'
 import { loadIdentityProfile, PROFILE_SOURCE } from '@/services/accountProfile.js'
 import { submittedInputValue } from '@/utils/identityProfile.js'
-import { REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS } from '@/utils/editorAuthor.js'
+import { REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, personalName } from '@/utils/editorAuthor.js'
 
 function readRedlineAuthor() {
   try { return String(uni.getStorageSync(REDLINE_AUTHOR_KEY) || '') } catch (e) { return '' }
@@ -408,8 +408,10 @@ export default {
       this._pendingNameFocus = false
       this.startDisplayNameEdit()
     },
+    personalName,
     startDisplayNameEdit() {
-      this.displayNameInput = this.userInfo.displayName || ''
+      // 官网给的默认名是邮箱/打码手机号时不预填：那不是名字，让用户直接写自己的（dev-board#2054）
+      this.displayNameInput = personalName(this.userInfo.displayName)
       this.displayNameError = ''
       this.displayNameEditing = true
       this.displayNameFocus = false
@@ -429,6 +431,11 @@ export default {
       const next = String(submittedInputValue(e, this.redlineAuthorInput) || '').trim()
       if (next.length > MAX_REDLINE_AUTHOR_CHARS) {
         this.redlineAuthorError = this.$t('account.nicknameTooLong')
+        return
+      }
+      // 署名会落进交给对方的文档：邮箱、手机号、占位名一律不收（与昵称同一条规则，dev-board#2054）
+      if (next && !personalName(next)) {
+        this.redlineAuthorError = this.$t('account.nicknameNotAName')
         return
       }
       this.redlineAuthorError = ''
@@ -454,6 +461,11 @@ export default {
       }
       if (next.length > 24) {
         this.displayNameError = this.$t('account.nicknameTooLong')
+        return
+      }
+      // 邮箱、手机号、「本机用户」这类占位名存上去，顶栏与修订署名都不会当名字用（dev-board#2054）
+      if (!personalName(next)) {
+        this.displayNameError = this.$t('account.nicknameNotAName')
         return
       }
       this.displayNameSaving = true

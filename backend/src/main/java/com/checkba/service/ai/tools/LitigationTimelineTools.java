@@ -293,11 +293,39 @@ public class LitigationTimelineTools implements AgentToolComponent {
             }
             // 先去轮次序号再嵌句子：句子是原文，不能被改写（items.json 的 head 要逐字回查）
             return inlineScopeSentences(s.workdir, ChartsUiLanguage.stripRoundOrdinals(text))
-                    + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
+                    + optionLines(st, text) + STEP_GUIDANCE + ChartsUiLanguage.askInUiLanguageNote();
         } catch (Exception e) {
             log.error("litigation_timeline_step failed: stage={}", st, e);
             return "错误：阶段 " + st + " 执行失败：" + e.getMessage();
         }
+    }
+
+    private static final Pattern BRACKET_ITEM = Pattern.compile("(?m)^  \\[(\\d+|全部)\\] (.+)$");
+    private static final Pattern PART_ITEM = Pattern.compile("(?m)^  (\\d+)\\. (.+?)　（");
+    private static final Pattern OPTION_NO = Pattern.compile("(\\d+)\\s*·");
+
+    /**
+     * 勾选清单的选项由代码列好，模型原样搬（dev-board#2157）：模型自己写选项时，第一轮只剩
+     * 「1」到「17」，卡片和对话里都看不到材料名。选项写成「编号 · 名称」，答复由
+     * {@link #normalizeAnswer} 取回编号。只认 pick/span（材料、时间段、风格清单）与 offer（部分清单），
+     * offer 输出里另有「[句号] 原句」的边界句列表，不是选项，所以 offer 只认「N. 名称　（」行。
+     */
+    static String optionLines(String stage, String text) {
+        if (text == null) return "";
+        List<String> opts = new ArrayList<>();
+        if ("pick".equals(stage) || "span".equals(stage)) {
+            Matcher m = BRACKET_ITEM.matcher(text);
+            while (m.find()) opts.add("全部".equals(m.group(1)) ? m.group(2).trim() : m.group(1) + " · " + m.group(2).trim());
+        } else if ("offer".equals(stage)) {
+            Matcher m = PART_ITEM.matcher(text);
+            while (m.find()) opts.add(m.group(1) + " · " + m.group(2).trim());
+            if (!opts.isEmpty()) { opts.add("全部"); opts.add("你替我定"); }
+        }
+        if (opts.isEmpty()) return "";
+        StringBuilder b = new StringBuilder("\n\n──给你（AI）──问上面这份清单时，选项就是下面这几行，按顺序逐行原样放进 <option>"
+                + "（「编号 · 名称」整行照抄，名称是材料原文，不删不改；非中文界面只翻译不是材料原文的说明字）：\n");
+        for (String o : opts) b.append("<option>").append(o).append("</option>\n");
+        return b.toString();
     }
 
     private static final Pattern ALL_ANSWER = Pattern.compile(
@@ -315,6 +343,8 @@ public class LitigationTimelineTools implements AgentToolComponent {
         String a = answer == null ? "" : answer.trim();
         switch (stage) {
             case "pick", "span", "budget" -> {
+                String picked = optionNumbers(a);
+                if (picked != null) return picked;
                 String bare = a.replaceAll("[\\s\\[\\]【】「」『』\"'“”‘’。.!！]", "").toLowerCase(java.util.Locale.ROOT);
                 if (ALL_ANSWER.matcher(bare).matches()) return "all";
                 if (NUMBER_LIST.matcher(a).matches()) return String.join(",", a.split("[\\s,，、;；]+"));
@@ -334,12 +364,21 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 return null;
             }
             case "mark" -> {
-                return a.isEmpty() ? "0" : a;
+                String picked = optionNumbers(a);
+                return a.isEmpty() ? "0" : picked != null ? picked : a;
             }
             default -> {
                 return a;
             }
         }
+    }
+
+    /** 「1 · 合同.docx, 3 · 答辩状」这类整行选项答复里取回编号；没有「编号 ·」形状时返回 null。 */
+    private static String optionNumbers(String a) {
+        Matcher m = OPTION_NO.matcher(a);
+        List<String> nums = new ArrayList<>();
+        while (m.find()) nums.add(m.group(1));
+        return nums.isEmpty() ? null : String.join(",", nums);
     }
 
     private static final String CN_DIGITS = "〇零○一二三四五六七八九";

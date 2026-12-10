@@ -3,6 +3,7 @@
 // Evaluates a component's <script> with its imports replaced by the given stubs (same approach as tests/dd-workflow).
 import { readFileSync } from 'node:fs'
 import { createI18n } from 'vue-i18n'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 export async function messages(locale) {
   return (await import(`../../src/locales/${locale}/clientAgent.js`)).default
@@ -18,7 +19,8 @@ export function source(rel) { return readFileSync(new URL(`../../src/${rel}`, im
 export function options(rel, stubs) {
   const text = source(rel)
   const body = text.slice(text.indexOf('<script>') + 8, text.indexOf('</script>')).replace(/^import [\s\S]*?from .*$/gm, '').replace('export default', 'return')
-  return new Function(...Object.keys(stubs), body)(...Object.values(stubs))
+  const all = { personalName, ...stubs }
+  return new Function(...Object.keys(all), body)(...Object.values(all))
 }
 
 export function instance(opts, extra = {}) {

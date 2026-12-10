@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "儲存中...",
   "nicknameSaveFailed": "儲存失敗：{message}",
   "nicknameTooLong": "姓名最多 24 個字",
+  "nicknameNotAName": "請填寫名字，不要填電子郵件或手機號碼",
   "nicknameEditAction": "修改",
   "nicknameAccountHint": "儲存後會更改你的 AI WorkDeck 帳戶名稱，官網和同事看到的名字也會一起變更。",
   "redlineAuthorLabel": "修訂與註解署名",

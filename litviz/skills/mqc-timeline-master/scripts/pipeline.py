@@ -291,6 +291,45 @@ def stage_read(paths):
 
 
 # ----------------------------------------------------------------- stage offer
+def _fill_first_last(parts, S, scope):
+    """[AWD-PATCH 10] 首末句是代码能算的：模型没写（check_parts 放过空值）时照抄原句补上，
+    否则清单上只剩空的「首：」「末：」两行（dev-board#2157）。"""
+    for p in parts:
+        _in = sorted(s for s in p.get("sids") or [] if s in scope and 0 <= s < len(S))
+        if _in:
+            p["first"] = p.get("first") or S[_in[0]]
+            p["last"] = p.get("last") or S[_in[-1]]
+
+
+# 分句结束，或逗号后接着下一个日期（下一件事）
+_CLAUSE_END = re.compile(r"[；;。！!？?]|[，,]\s*(?:[\d〇一二三四五六七八九十]{2,4}\s*年\s*)?"
+                         r"[\d一二三四五六七八九十]{1,2}\s*月")
+
+
+def _event_text(e, S):
+    """[AWD-PATCH 10] 第五轮清单上这一项的内容：从它自己的日期（raw）起，到所在分句结束。
+
+    一句里常有几个日期、几件事（「11月3日签约，11月10日付款」）。照旧取整句的前 26 字，
+    同一句拆出的几项在清单上一模一样、还在半句处截断（dev-board#2157）。
+    """
+    sids = e.get("src_sids") or ([e["src_sid"]] if e.get("src_sid") is not None else [])
+    txt = "".join(S[i] for i in sids if 0 <= i < len(S))
+    raw = e.get("raw") or ""
+    at = txt.find(raw) if raw else -1
+    if at >= 0:
+        txt = txt[at + len(raw):]
+    else:
+        # 去掉句首那个日期，剩下的才是这件事本身
+        txt = re.sub(r"^[\d〇一二三四五六七八九十]{2,4}\s*年\s*"
+                     r"[\d一二三四五六七八九十]{1,2}\s*月"
+                     r"(\s*[\d一二三四五六七八九十]{1,3}\s*日)?", "", txt)
+    txt = txt.lstrip("，,、：: \t")
+    m = _CLAUSE_END.search(txt)
+    if m:
+        txt = txt[:m.start()]
+    return txt if len(txt) <= 60 else txt[:60] + "…"
+
+
 def _form_hint(part, S, ev):
     """这一段会画成什么图 —— 标在勾选清单里，图种就不必单独问一轮。
 
@@ -667,6 +706,7 @@ def stage_offer():
     # 往下传的事实句只取勾选范围内的：范围外的事实句到算容量时本来就会被剔掉。
     # 这样与范围内句子合成的事项不会因为混进一句范围外的句子而整个被剔掉。
     ev = [i for i in ev_all if i in scope]
+    _fill_first_last(parts, S, scope)
     st["verdicts"], st["parts"], st["events"] = verdicts, parts, ev
     _save(st)
     if len(scope) == len(S):
@@ -907,18 +947,8 @@ def stage_capacity():
         _S5 = st.get("sentences") or []
         for _e in sk:
             _raw = (_e.get("raw") or _e.get("date") or "")
-            _txt = _e.get("head") or ""
-            if not _txt:
-                _sids = _e.get("src_sids") or ([_e["src_sid"]]
-                                               if _e.get("src_sid") is not None
-                                               else [])
-                _txt = "".join(_S5[i] for i in _sids if 0 <= i < len(_S5))
-                # 去掉句首那个日期，剩下的才是这件事本身
-                _txt = re.sub(r"^[\d〇一二三四五六七八九十]{2,4}\s*年\s*"
-                              r"[\d一二三四五六七八九十]{1,2}\s*月"
-                              r"(\s*[\d一二三四五六七八九十]{1,3}\s*日)?"
-                              r"[，,、\s]*", "", _txt)
-            print(f"  [{_e['id']}] {_raw}　{_txt[:26]}")
+            _txt = _e.get("head") or _event_text(_e, _S5)
+            print(f"  [{_e['id']}] {_raw}　{_txt}")
         print()
         print("  不回 = 由我挑一处并说明理由")
         print()

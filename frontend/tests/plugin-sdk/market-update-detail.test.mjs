@@ -69,13 +69,13 @@ function harness(kind = 'detail', { local = localPlugin(), remote = remotePlugin
     installedInfo: state.local && structuredClone(state.local), marketInfo: structuredClone(state.remote),
     busy: false, pluginBusyId: '', pluginActionError: '', pluginActionHint: '',
     reloadGeneration: 0, contributionGeneration: 0, settingsGeneration: 0,
-    pluginActionErrors: {}, pluginActionHints: {}, plugins: state.local ? [structuredClone(state.local)] : [],
+    pluginActionErrors: {}, pluginActionHints: {}, pluginFailedTargets: {}, plugins: state.local ? [structuredClone(state.local)] : [],
     loadContribution: async () => {}, stopPackPoll() {},
     loadSkills: async () => {}, loadMarket: async () => {},
   }
   const source = kind === 'detail' ? detail : pane
   const names = kind === 'detail'
-    ? ['reload', 'loadContribution', 'notifyChanged', 'doInstallPlugin', 'actionFailureText', 'installLandedDespite', 'onPluginToggle', 'onPurchasedRefresh', 'loginThenContinue', 'reviewToolChanges']
+    ? ['reload', 'loadContribution', 'notifyChanged', 'doInstallPlugin', 'actionFailureText', 'installLandedDespite', 'onPluginToggle', 'onPurchasedRefresh', 'loginThenContinue', 'reviewToolChanges', 'onOtherSurfaceAction']
     : ['reloadAll', 'loadPlugins', 'loadPluginMarket', 'installPlugin', 'notifyMarketChanged', 'installedPluginVersion', 'pluginUpdateAvailable', 'onToggle', 'permissionLabel', 'marketAction', 'refreshPluginPurchase', 'loginThenInstall']
   for (const name of names) vm[name] = method(source, name, deps).bind(vm)
   if (kind === 'detail') {
@@ -209,7 +209,7 @@ for (const kind of ['detail', 'pane']) {
     await h.install()
     assert.match(h.error(), /market.updateFailed.*signature rejected/)
     assert.equal(h.state.local.version, '0.1.1')
-    assert.equal(h.events.length, 0)
+    assert.equal(h.events.filter(e => e.event !== 'awd:market-action').length, 0, 'nothing changed, so no change event')
     assert.ok(h.toasts.every(t => !t.includes('updatedToast')))
     h.state.installFails = false
     await h.install()
@@ -569,4 +569,78 @@ test('list: a plugin installed locally reads Installed (no dead Install button) 
   assert.equal(out[0].installed, true, 'bundled entry with a local install (offline registry) is installed')
   assert.equal(out[1].installed, undefined, 'not installed locally stays as is')
   assert.equal(out[2], vm.marketPlugins[2], 'entries already marked installed are untouched')
+})
+
+// dev-board#2153 R3 (Q, build 9, send-back type 4): a held install timed out on the detail page, the lawyer retried from
+// the left list, the retry installed, but the detail kept 「暂时连不上插件广场」 under the toggle and showed 加载失败
+// (not progress) during the retry.
+test('detail: a failed install line clears once a later reload shows the plugin installed (retry from the list)', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: true })
+  assert.equal(h.vm.busy, true, 'the detail shows progress while the list installs')
+  assert.equal(h.error(), '', 'no old failure while the retry runs')
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.vm.onOtherSurfaceAction({ id: 'project-im', busy: false })
+  assert.equal(h.vm.busy, false)
+  assert.equal(h.vm.installedInfo.version, '0.2.0')
+  assert.equal(h.error(), '')
+})
+
+test('detail: the stale failure also clears on a plain refresh (sidebar change event) once the install landed', async () => {
+  const h = harness('detail', { local: null })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.ok(h.error())
+  await h.reload()
+  assert.ok(h.error(), 'still not installed: the failure stays')
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.reload()
+  assert.equal(h.error(), '')
+})
+
+test('detail: a failed update stays visible while the old version is still installed', async () => {
+  const h = harness('detail', { installFails: true })
+  await h.install()
+  assert.match(h.error(), /market.updateFailed/)
+  await h.reload()
+  assert.match(h.error(), /market.updateFailed/, 'reload alone does not hide a real update failure')
+})
+
+test('detail: another item being installed elsewhere, or the detail already busy, changes nothing', () => {
+  const h = harness('detail', { local: null })
+  h.vm.pluginActionError = 'x'
+  h.vm.onOtherSurfaceAction({ id: 'other', busy: true })
+  assert.equal(h.vm.busy, false)
+  assert.equal(h.error(), 'x')
+  h.vm.busy = true
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: true })
+  h.vm.onOtherSurfaceAction({ id: 'project-im', busy: false })
+  assert.equal(h.vm.busy, true, 'its own install keeps the busy state')
+})
+
+test('list (sibling): a failed install line clears once a reload shows it installed; the list announces start and end', async () => {
+  const h = harness('list', { local: null, remote: fresh() })
+  h.state.installThrows = { error: timeout(), landed: false }
+  await h.install()
+  assert.equal(h.error(), 'common.serviceErrorRetryLater')
+  assert.deepEqual(h.events.filter(e => e.event === 'awd:market-action').length, 2)
+  await h.reload()
+  assert.ok(h.error())
+  h.state.local = localPlugin({ version: '0.2.0', enabled: false })
+  await h.reload()
+  assert.equal(h.error(), '')
+})
+
+test('sidebar install announces start and end to the open detail', () => {
+  const side = readFileSync(new URL('../../src/components/MarketSidebarPanel.vue', import.meta.url), 'utf8')
+  for (const fn of ['installPluginRow', 'installSkillRow']) {
+    const body = side.slice(side.indexOf('async ' + fn + '('), side.indexOf('\n    },', side.indexOf('async ' + fn + '(')))
+    assert.match(body, /\$emit\('awd:market-action', \{ id: row\.id, busy: true \}\)/, fn)
+    assert.match(body, /finally \{[\s\S]*\$emit\('awd:market-action', \{ id: row\.id, busy: false \}\)/, fn)
+  }
+  assert.match(detail, /uni\.\$on\('awd:market-action', this\.onOtherSurfaceAction\)/)
+  assert.match(detail, /uni\.\$off\('awd:market-action', this\.onOtherSurfaceAction\)/)
 })

@@ -1570,6 +1570,43 @@ function dispatchUno(url) {
   css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), url, '', 0, []);
 }
 
+// dev-board#2180: a comment's range ends in an invisible anchor character (text portion
+// "AnnotationEnd"). Writer's own Backspace/Delete treat it as a character, so with the caret next to
+// it one key press deletes the anchor: untracked, the whole comment silently disappears; tracked,
+// the comment loses its range (docx: no commentRangeStart/End). Word deletes the visible character
+// and keeps the comment. So, before a caret Backspace/Delete, step the caret over such anchors.
+// Runs on every Backspace/Delete: release every UNO handle it takes (dev-board#2166 class leak).
+function commentEndBeside(vc, forward) {
+  const own = [];
+  const keep = (o) => { own.push(o); return o; };
+  try {
+    const text = keep(vc.getText());
+    const c = keep(text.createTextCursorByRange(keep(vc.getEnd())));
+    if (!(forward ? c.goRight(1, true) : c.goLeft(1, true))) return false;
+    if (String(c.getString() || '') !== '') return false; // a visible character or a paragraph break
+    const paras = keep(c.createEnumeration());
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        if (String(keep(portions.nextElement()).getPropertyValue('TextPortionType')) === 'AnnotationEnd') return true;
+      }
+    }
+  } catch (e) { /* not in running text (frame, drawing object): leave the key alone */
+  } finally { releaseUno.apply(null, own); }
+  return false;
+}
+function stepOverCommentEnds(forward) {
+  if (!isWriterDoc()) return;
+  const vc = ctrl.getViewCursor();
+  try {
+    if (!vc.isCollapsed()) return;
+    // Several comments can end at the same place; the bound only guards against a cursor that does not move.
+    for (let i = 0; i < 16 && commentEndBeside(vc, forward); i++) {
+      if (!(forward ? vc.goRight(1, false) : vc.goLeft(1, false))) return;
+    }
+  } finally { releaseUno(vc); }
+}
+
 // 顶层窗口钉死全屏。画布里只该有正文——不是全屏的 VCL 顶层窗口会画出自己的标题栏
 // （「未命名 1 — ZetaOffice Writer」）和边框，正文缩在那个小窗里，用户以为编辑器坏了。
 // boot 与换文档（retarget）各调一次，这是全屏的唯一出处。
@@ -6797,11 +6834,13 @@ const EXEC = {
       return { success: true };
     }
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'BACKSPACE', ch: '\b' }]);
+    stepOverCommentEnds(false);
     dispatchUno('.uno:SwBackspace');
     return { success: true };
   },
   delete_forward() {
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'DELETE', ch: String.fromCharCode(127) }]);
+    stepOverCommentEnds(true);
     dispatchUno('.uno:Delete');
     return { success: true };
   },

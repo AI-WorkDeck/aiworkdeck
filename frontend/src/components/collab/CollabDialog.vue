@@ -167,7 +167,7 @@
             <view v-else-if="!members.length" class="collab-note">{{ $t('version.onlyYouInCaseFile') }}</view>
             <view v-else class="collab-member-list">
               <view v-for="m in lawyerMembers" :key="m.username || m.id" class="collab-member-row">
-                <text class="collab-member-name">{{ m.displayName || $t('version.unnamedColleague') }}</text>
+                <text class="collab-member-name">{{ personalName(m.displayName) || $t('version.unnamedColleague') }}</text>
                 <!-- C9：能改的人显示一个小选择器（矩阵同案件库：负责人改任何律师；管理员只在协作人/只读之间改） -->
                 <AwdSelect
                   v-if="roleOptionsFor(m).length"
@@ -193,7 +193,7 @@
             <view v-if="clientMembers.length" class="collab-member-list collab-client-list">
               <text class="collab-label">{{ $t('version.clientsInCaseFile', { count: clientMembers.length }) }}</text>
               <view v-for="m in clientMembers" :key="'c-' + (m.userId || m.id)" class="collab-member-row">
-                <text class="collab-member-name">{{ m.displayName || $t('version.unnamedClient') }}</text>
+                <text class="collab-member-name">{{ personalName(m.displayName) || $t('version.unnamedClient') }}</text>
                 <text class="collab-member-role">{{ clientMetaText(m) }}</text>
                 <text v-if="m.userId != null" class="collab-member-remove" @tap="onRevokeClient(m)">{{ $t('version.revokeClientAccess') }}</text>
               </view>
@@ -343,6 +343,7 @@
 </template>
 
 <script>
+import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock } from '@/utils/largeFileBackup.js'
 const isClientRole = (role) => typeof role === 'string' && role.startsWith('CLIENT')
 import { errorText } from '@/utils/errorToast.js'
@@ -494,7 +495,8 @@ export default {
     // 界面上已经没有「填服务器地址」这一步（自建部署由 cloud.collab.base-url 指过来），
     // 所以话术只剩一种：同事用自己的 AI WorkDeck 账号登录桌面端就有这个库。
     inviteText() {
-      const inviter = this.inviterName || ''
+      // 打码手机号/邮箱不当邀请人名字：这段话会被复制发给同事（dev-board#2167）
+      const inviter = personalName(this.inviterName)
       // 有/无邀请人分两个键：英文人名后要空格，单键拼 {inviter} 在两种语言里无法同时成立。
       return inviter
         ? this.$t('version.inviteTextOfficial', { inviter, project: this.projectName })
@@ -516,6 +518,7 @@ export default {
     },
   },
   methods: {
+    personalName,
     roleLabel,
     clientMetaText(m) {
       const parts = []

@@ -135,6 +135,7 @@ export default {
   "nicknameSaving": "Opslaan…",
   "nicknameSaveFailed": "Opslaan mislukt: {message}",
   "nicknameTooLong": "Een naam mag uit maximaal 24 tekens bestaan",
+  "nicknameNotAName": "Voer een naam in, geen e-mailadres of telefoonnummer",
   "nicknameEditAction": "Wijzigen",
   "nicknameAccountHint": "Bij opslaan wordt de naam van uw AI WorkDeck-account overal gewijzigd, ook op de website.",
   "redlineAuthorLabel": "Naam bij wijzigingen en opmerkingen",

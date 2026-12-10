@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { isPlaceholderAuthor, needsAuthorPrompt, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS } from '../../src/utils/editorAuthor.js'
+import { personalName } from '../../src/utils/editorAuthor.js'
 
 test('the local-mode placeholder is not a name; real names are', () => {
   for (const n of ['Local user', '本机用户', ' Local user ']) assert.equal(isPlaceholderAuthor(n), true, n)
@@ -34,7 +35,7 @@ function member(name) {
 test('saving the name stores it, hides the bar and re-signs every open editor', () => {
   const stored = new Map(), events = []
   let refreshed = 0
-  const ctx = { uni: { setStorageSync: (k, v) => stored.set(k, v), $emit: (e) => events.push(e) }, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS,
+  const ctx = { uni: { setStorageSync: (k, v) => stored.set(k, v), $emit: (e) => events.push(e) }, REDLINE_AUTHOR_KEY, MAX_REDLINE_AUTHOR_CHARS, personalName,
     authorNames: () => ({ refresh() { refreshed++ } }) }
   const save = vm.runInNewContext(`({ ${member('saveAuthorPrompt')} })`, ctx).saveAuthorPrompt
   const ed = { authorPromptInput: '  Chen & Partners ', authorPromptNeeded: true, authorPromptError: '', $t: (k) => k }
