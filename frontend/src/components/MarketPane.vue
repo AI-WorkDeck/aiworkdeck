@@ -462,6 +462,8 @@ export default {
       marketPluginError: '',
       pluginBusyId: '',
       pluginActionErrors: {},
+      // dev-board#2153 R3: version each failed install was for; a reload that shows it installed clears the error
+      pluginFailedTargets: {},
       pluginActionHints: {},
       // 是否已连接官网账户；随广场列表响应下发（付费未购项据此在「购买」与「需连接账户」之间选）
       accountConnected: false,
@@ -543,7 +545,13 @@ export default {
       uni.navigateTo({ url: '/pages/admin/admin?nav=workflows' })
     },
     reloadAll() {
-      return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()])
+      return Promise.all([this.loadPlugins(), this.loadSkills(), this.loadMarket(), this.loadPluginMarket()]).then((r) => {
+        for (const [id, target] of Object.entries(this.pluginFailedTargets)) {
+          const now = this.plugins.find(p => p.id === id)
+          if (now && (target === '*' || now.version === target)) { this.pluginActionErrors[id] = ''; delete this.pluginFailedTargets[id] }
+        }
+        return r
+      })
     },
     tabCount(key) {
       // X57: an unreachable catalogue has no count; the plugin tab still lists the bundled plugins it shows
@@ -685,6 +693,8 @@ export default {
       if (!ok) { this.pluginBusyId = ''; return }
       this.pluginActionErrors[plugin.id] = ''
       this.pluginActionHints[plugin.id] = ''
+      delete this.pluginFailedTargets[plugin.id]
+      uni.$emit('awd:market-action', { id: plugin.id, busy: true })
       try {
         // dev-board#2034: same path as Update all / automatic updates (utils/pluginUpdateFlow.js)
         const { actual, hint } = await applyPluginUpdate({ ...plugin, version: confirmedVersion, permissions: [...(plugin.permissions || [])] }, isUpdate ? installed || { enabled: false } : null, {
@@ -718,9 +728,11 @@ export default {
         await this.reloadAll()
         const why = marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') })
         this.pluginActionErrors[plugin.id] = isUpdate ? this.$t('market.updateFailed') + ' ' + why : why
+        this.pluginFailedTargets[plugin.id] = confirmedVersion || '*'
         uni.showToast({ title: this.pluginActionErrors[plugin.id], icon: 'none' })
       } finally {
         this.pluginBusyId = ''
+        uni.$emit('awd:market-action', { id: plugin.id, busy: false })
       }
     },
     async uninstallPlugin(plugin) {
@@ -855,6 +867,7 @@ export default {
     async installSkill(skill) {
       if (this.marketBusyId) return
       this.marketBusyId = skill.id
+      uni.$emit('awd:market-action', { id: skill.id, busy: true })
       try {
         await installMarketSkill(skill.id)
         uni.showToast({ title: skill.installed ? this.$t('market.updatedToast') : this.$t('market.genericInstalledToast'), icon: 'none' })
@@ -867,6 +880,7 @@ export default {
         uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
       } finally {
         this.marketBusyId = ''
+        uni.$emit('awd:market-action', { id: skill.id, busy: false })
       }
     },
     async uninstallSkill(skill) {

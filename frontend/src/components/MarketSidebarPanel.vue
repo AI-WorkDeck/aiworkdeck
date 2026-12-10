@@ -628,6 +628,7 @@ export default {
     async installSkillRow(row) {
       if (this.marketBusyId) return
       this.marketBusyId = row.id
+      uni.$emit('awd:market-action', { id: row.id, busy: true })
       try {
         await installMarketSkill(row.id)
         uni.showToast({ title: this.$t('market.genericInstalledToast'), icon: 'none' })
@@ -640,6 +641,7 @@ export default {
         uni.showToast({ title: errorText(e, this.$t('market.installFailedNeedAdmin')), icon: 'none' })
       } finally {
         this.marketBusyId = ''
+        uni.$emit('awd:market-action', { id: row.id, busy: false })
       }
     },
     async installPluginRow(row) {
@@ -664,6 +666,7 @@ export default {
       })
       if (!ok) return
       this.pluginBusyId = row.id
+      uni.$emit('awd:market-action', { id: row.id, busy: true })
       try {
         try {
           await (m.bundled ? installBundledPlugin(row.id) : installMarketPlugin(row.id))
@@ -681,6 +684,7 @@ export default {
         uni.showToast({ title: marketFailureText(e, { needAdminText: this.$t('market.installFailedNeedAdmin'), errorText, fallbackText: this.$t('common.serviceErrorRetryLater') }), icon: 'none' })
       } finally {
         this.pluginBusyId = ''
+        uni.$emit('awd:market-action', { id: row.id, busy: false })
       }
     },
     async rescan() {
