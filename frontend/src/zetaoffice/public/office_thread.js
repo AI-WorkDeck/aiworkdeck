@@ -100,7 +100,9 @@ function anchorBookmark(range) {
   // XText。正文 XText 只接受属于自己的区间，range 在表格单元格（或页眉/脚注等别的
   // story）里时 body.insertTextContent(range,…) 抛 RuntimeException，find_text_locations
   // 的 anchorId 就成了 null，AI 的 set_selection / replace_at_position 在表格里够不着。
-  range.getText().insertTextContent(range, bm, true); // bAbsorb: bookmark spans the range
+  const owner = range.getText();
+  try { owner.insertTextContent(range, bm, true); } // bAbsorb: bookmark spans the range
+  finally { releaseUno(owner); }
   // 必须回读引擎真正给的名字，不能把「申请的名字」当成「拿到的名字」（dev-board#788）：
   // 文档里已存在同名书签时 LO 不报错，而是**静默改名**（zh-CN 引擎实测改成
   // 「__ai_anchor_1 副本 1」），此时 anchorRange('__ai_anchor_1') 解析到的是那个**旧**
@@ -109,6 +111,7 @@ function anchorBookmark(range) {
   // 是 worker 级计数器、每开一个 webview 都从 0 重来。下面 dropAiAnchors() 在换文档时
   // 清掉陈旧锚点是主闸，这里的回读是第二道闸。
   const real = String(bm.getName() || name);
+  releaseUno(bm); // only this handle: the bookmark stays in the document
   anchorTexts.set(real, range.getString());
   return real;
 }
@@ -285,27 +288,34 @@ function parseVarFieldName(name) {
 function contextAround(range, radius) {
   const n = Math.max(1, Math.min(Number(radius) || 50, 200));
   const out = { before: '', after: '' };
+  let t = null, s0 = null, e0 = null, b = null, a = null;
   try {
-    const t = range.getText();
-    const b = t.createTextCursorByRange(range.getStart());
+    t = range.getText();
+    s0 = range.getStart();
+    b = t.createTextCursorByRange(s0);
     b.goLeft(n, true);
     out.before = b.getString();
-    const a = t.createTextCursorByRange(range.getEnd());
+    e0 = range.getEnd();
+    a = t.createTextCursorByRange(e0);
     a.goRight(n, true);
     out.after = a.getString();
   } catch (e) { out.ctxErr = errStr(e); }
+  finally { releaseUno(b, a, s0, e0, t); } // a live cursor is a mark the engine updates on every later edit (dev-board#2166)
   return out;
 }
 // The paragraph text enclosing a range (start point), for match disambiguation
 // and post-edit verification. XParagraphCursor via createTextCursorByRange.
 function paragraphTextOf(range) {
+  let t = null, s0 = null, cur = null;
   try {
-    const t = range.getText();
-    const cur = t.createTextCursorByRange(range.getStart());
+    t = range.getText();
+    s0 = range.getStart();
+    cur = t.createTextCursorByRange(s0);
     cur.gotoStartOfParagraph(false);
     cur.gotoEndOfParagraph(true);
     return cur.getString();
   } catch (e) { return null; }
+  finally { releaseUno(cur, s0, t); }
 }
 // Keep the rendered list label separate from text: all text offsets remain UTF-16
 // offsets into the unprefixed paragraph. NumberingIsNumber means a label is shown,
@@ -375,6 +385,14 @@ function releaseRetiredParaRanges() {
 // 有没有删到段落标记的删除型修订（最终稿视图会因此合并段落）。按模型位置比较，与当前显示视图无关；
 // 按（模型, 正文版本）缓存。读不准时按「有」处理——宁可多重建一次索引，也不复用可能失效的段落对象。
 let spanningDeletionCache = { model: null, revision: -1, value: false };
+// dev-board#2166：逐条修订扫描时拿到的 UNO 对象（修订、RedlineStart/End 区间、文本光标）要当场释放。
+// 只等 JS 垃圾回收的话，worker 的 JS 堆很小、很少回收，这些对象在引擎里一直挂着（区间=书签，光标=
+// 注册在文档上的游标）；最终稿视图下每次编辑引擎都要逐个照顾它们。每次导出（自动保存）扫一遍就多挂
+// 上千个，实测每多 4 次自动保存，一次退格就慢约 80 ms，一个会话下来单键超过 1 s。
+function releaseUno() {
+  if (!zetajs || typeof zetajs.release !== 'function') return;
+  for (let i = 0; i < arguments.length; i++) { const o = arguments[i]; if (o) { try { zetajs.release(o); } catch (e) { /* already gone */ } } }
+}
 function hasParagraphSpanningDeletion() {
   if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision) return spanningDeletionCache.value;
   let value = false;
@@ -382,19 +400,24 @@ function hasParagraphSpanningDeletion() {
     const body = xModel.getText();
     const spans = function (from, to) {
       const c = body.createTextCursorByRange(from);
-      c.gotoEndOfParagraph(false);
-      return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
+      try {
+        c.gotoEndOfParagraph(false);
+        return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
+      } finally { releaseUno(c); }
     };
     const en = xModel.getRedlines().createEnumeration();
     while (!value && en.hasMoreElements()) {
       const r = en.nextElement();
-      let type = '';
-      try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
-      if (type !== 'Delete') continue;
-      const rs = r.getPropertyValue('RedlineStart'), re = r.getPropertyValue('RedlineEnd');
-      if (!rs || !re) continue;
-      try { value = spans(rs, re) || spans(re, rs); }
-      catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+      let rs = null, re = null;
+      try {
+        let type = '';
+        try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
+        if (type !== 'Delete') continue;
+        rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
+        if (!rs || !re) continue;
+        try { value = spans(rs, re) || spans(re, rs); }
+        catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+      } finally { releaseUno(r, rs, re); }
     }
   } catch (e) { value = true; }
   spanningDeletionCache = { model: xModel, revision: reviewRevision, value: value };
@@ -404,6 +427,7 @@ function hasParagraphSpanningDeletion() {
 // 跟着内容走，索引照样可用。只前进正文版本号（补全令牌、宿主的版本围栏照常失效），不重建索引：
 // 重建 1800 段要半秒，期间 office 线程被占住，律师打的字排在后面上屏。
 let textOnlyEditDepth = 0;
+let textOnlyEdits = 0; // counts text-only inserts, so a suspended listener's one deferred invalidation keeps their meaning
 // ---- 宿主整篇读的「最终文本」不切视图（台账 B11）-------------------------------
 // 即时审校/写作辅助要读「改后的样子」。原做法是读前把修订显示切到「隐藏删除」、读完切回：
 // 改过稿子之后这一切换要整篇重排（150 页实测 ~600 ms），期间 office 线程占住，律师打的字排在后面。
@@ -435,9 +459,9 @@ function bodyFinalTextCuts() {
   const cuts = new Map();
   let fallback = null;
   const add = (key, from, to) => { if (!cuts.has(key)) cuts.set(key, []); cuts.get(key).push([from, to]); };
+  const cache = {};
   try {
     const en = xModel.getRedlines().createEnumeration();
-    const cache = {};
     while (!fallback && en.hasMoreElements()) {
       const r = en.nextElement();
       let type = '';
@@ -458,6 +482,7 @@ function bodyFinalTextCuts() {
       add(lo.paraKey, lo.start, hi.start);
     }
   } catch (e) { fallback = 'error: ' + errStr(e); }
+  finally { releaseLocatorCache(cache); }
   if (fallback) log('bulk final text: falls back to the view switch for this document (' + fallback + ')');
   finalTextCuts = { model: xModel, revision: rev, cuts: cuts, fallback: fallback };
   return finalTextCuts;
@@ -492,7 +517,9 @@ function invalidateParaIndex() {
   // 最终稿/页边视图里，删到段落标记的修订会让引擎把段落合并显示；在那种视图里枚举出的段落对象，
   // 视图来回切过之后再读会变成空串、按段号写会失败（0.85.3）。所以：内联视图（all）的索引照存；
   // 其他视图的索引只有在稿子里没有跨段删除（不会合并）时才存，否则用完即弃、下次重建。
-  const mergedView = paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
+  // 只有只读失效（视图切换/导出）才用得上：编辑引起的失效走下面的 else 分支，不停放索引。hasParagraphSpanningDeletion
+  // 要逐条走修订，最终稿视图每次编辑会广播上千次 modified，每次都算一遍就是修订数 × 广播数（dev-board#2166）。
+  const mergedView = viewOnly && paraIndex.viewMode !== 'all' && hasParagraphSpanningDeletion();
   if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision && !mergedView) {
     const key = paraIndex.viewKey;
     retireRanges(parkedParaIndexes.has(key) ? parkedParaIndexes.get(key).ranges : null);
@@ -749,7 +776,8 @@ function rangeStartsEqual(a, b, body) {
 // 表格单元格、页眉页脚里的区间跨 story，body.compareRegionStarts 会抛
 // IllegalArgumentException——那种情况回 null，宿主据此不做关联（宁可不挂，不猜）。
 function paraKeyOf(body, start, cache) {
-  return withParaIndex(function (ix) {
+  const temps = []; // without a cache, boundary ranges are this call's own (dev-board#2166)
+  try { return withParaIndex(function (ix) {
     if (!ix.total) return -1;
     // Bind the per-list cache to this index, including withParaIndex's retry
     // after a stale range. Native boundary proxies are expensive to recreate.
@@ -760,7 +788,7 @@ function paraKeyOf(body, start, cache) {
       cache.lastParagraph = null;
     }
     function boundary(index, edge) {
-      if (!cache) return edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd();
+      if (!cache) { const b = edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd(); temps.push(b); return b; }
       let saved = cache.boundaries.get(index);
       if (!saved) { saved = {}; cache.boundaries.set(index, saved); }
       if (!saved[edge]) saved[edge] = edge === 'start' ? ix.ranges[index].getStart() : ix.ranges[index].getEnd();
@@ -786,7 +814,7 @@ function paraKeyOf(body, start, cache) {
     const key = body.compareRegionEnds(paragraphEnd, start) <= 0 ? lo : -1;
     if (cache && key >= 0) cache.lastParagraph = { key: key, start: boundary(lo, 'start'), end: paragraphEnd };
     return key;
-  });
+  }); } finally { releaseUno.apply(null, temps); }
 }
 // A private text cursor, never the live selection. Call only after paraKeyOf
 // has confirmed that the start belongs to the body; foreign stories keep their
@@ -797,21 +825,39 @@ function reviewBodyCursorAt(cache, start) {
   return cache.cursor;
 }
 function rangeLocator(start, end, cache, spanLength) {
+  const temps = []; // without a cache, the body, text and cursors are this call's own (dev-board#2166)
   try {
     const body = cache ? (cache.body || (cache.body = xModel.getText())) : xModel.getText();
+    if (!cache) temps.push(body);
     const paraKey = cache && cache.currentStart === start ? cache.currentParaKey : paraKeyOf(body, start, cache);
     if (!(paraKey >= 0)) return null;
     const txt = cache ? body : start.getText();
     const head = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start);
+    if (!cache) temps.push(txt, head);
     head.gotoStartOfParagraph(true);
     const off = String(head.getString() || '').length;
     let len = 0;
     // 正文流里的宽度。页边显示模式下删除型在流里是零宽（文本被移进 redline
     // 对象），start === end 是正常结果，不是取失败。
     if (spanLength != null) len = spanLength;
-    else try { const span = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start); span.gotoRange(end, true); len = String(span.getString() || '').length; } catch (e) {}
+    else try { const span = cache ? reviewBodyCursorAt(cache, start) : txt.createTextCursorByRange(start); if (!cache) temps.push(span); span.gotoRange(end, true); len = String(span.getString() || '').length; } catch (e) {}
     return { paraKey: paraKey, start: off, end: off + len };
   } catch (e) { return null; }
+  finally { releaseUno.apply(null, temps); }
+}
+// dev-board#2166：定位缓存里的段落边界区间和复用光标都是引擎侧对象，列表读完就释放（见 releaseUno）。
+// 审阅面板每次停手都要读一遍，不放的话每读一次就多挂几千个区间，最终稿视图下编辑越来越慢。
+function releaseLocatorCache(cache) {
+  if (!cache) return;
+  if (cache.boundaries) for (const saved of cache.boundaries.values()) releaseUno(saved.start, saved.end);
+  releaseUno(cache.cursor, cache.body);
+  cache.boundaries = null; cache.cursor = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
+}
+// rangeLocator for a range's own start (and end unless collapsed), freeing the two range handles it reads.
+function locateRange(range, collapsed) {
+  let start = null, end = null;
+  try { start = range.getStart(); end = collapsed ? start : range.getEnd(); return rangeLocator(start, end); }
+  finally { releaseUno(start, collapsed ? null : end); }
 }
 function applyLocator(it, start, end, cache, spanLength) {
   const loc = rangeLocator(start, end, cache, spanLength);
@@ -5374,7 +5420,7 @@ function checkCompletion(token, snapshot) {
 // document title. Plain legal headings count even when no heading style exists.
 function writingSectionOf(range) {
   try {
-    const locator = rangeLocator(range.getStart(), range.getStart());
+    const locator = locateRange(range, true);
     if (!locator || locator.paraKey < 0) return null;
     return withParaIndex(function (ix) {
       const index = locator.paraKey;
@@ -5956,17 +6002,19 @@ function clearPendingWith(getPara) {
 function resolveRedlinesWhere(pred, action) {
   const body = xModel.getText();
   const snapshot = function () {
-    const hit = [], rest = [];
-    const en = xModel.getRedlines().createEnumeration();
-    while (en.hasMoreElements()) {
-      const r = en.nextElement();
-      const x = { r: r, id: '', type: '', author: '', startKey: -1, endKey: -1, mark: false };
-      try { x.author = String(r.getPropertyValue('RedlineAuthor') || ''); x.id = String(r.getPropertyValue('RedlineIdentifier') || ''); x.type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) {}
-      try { x.startKey = paraKeyOf(body, r.getPropertyValue('RedlineStart'), {}); } catch (e) {}
-      try { x.endKey = paraKeyOf(body, r.getPropertyValue('RedlineEnd'), {}); } catch (e) {}
-      x.mark = x.startKey !== x.endKey;
-      (pred(x) ? hit : rest).push(x);
-    }
+    const hit = [], rest = [], cache = {};
+    try {
+      const en = xModel.getRedlines().createEnumeration();
+      while (en.hasMoreElements()) {
+        const r = en.nextElement();
+        const x = { r: r, id: '', type: '', author: '', startKey: -1, endKey: -1, mark: false };
+        try { x.author = String(r.getPropertyValue('RedlineAuthor') || ''); x.id = String(r.getPropertyValue('RedlineIdentifier') || ''); x.type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) {}
+        try { x.startKey = paraKeyOf(body, r.getPropertyValue('RedlineStart'), cache); } catch (e) {}
+        try { x.endKey = paraKeyOf(body, r.getPropertyValue('RedlineEnd'), cache); } catch (e) {}
+        x.mark = x.startKey !== x.endKey;
+        (pred(x) ? hit : rest).push(x);
+      }
+    } finally { releaseLocatorCache(cache); }
     return { hit: hit, rest: rest };
   };
   const sig = function (list) { return list.map(function (x) { return x.id + '|' + x.type + '|' + x.author; }).sort().join('\n'); };
@@ -6009,7 +6057,7 @@ const EXEC = {
     if (reason) return Object.assign(completionUnavailable(reason), { revision: currentReviewRevision() });
     try {
       const vc = ctrl.getViewCursor();
-      const locator = rangeLocator(vc.getStart(), vc.getEnd());
+      const locator = locateRange(vc, false);
       if (!locator) return Object.assign(completionUnavailable('body-only'), { revision: currentReviewRevision() });
       const text = paragraphTextOf(vc);
       if (text == null) return Object.assign(completionUnavailable('unavailable-context'), { revision: currentReviewRevision() });
@@ -6214,7 +6262,7 @@ const EXEC = {
     let collapsed = false;
     try { collapsed = vc.isCollapsed(); } catch (e) {}
     const textOnly = collapsed && text.length > 0 && !/[\r\n\u2028\u2029]/.test(text) && !MD_MARKER_RE.test(text);
-    if (textOnly) textOnlyEditDepth++;
+    if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
     try {
     return typeOverSelection(vc, !!p.replaceSelection, '输入', function () {
       vc.collapseToEnd();
@@ -6466,6 +6514,10 @@ const EXEC = {
       }
       return item;
     });
+    // XSearchable hits stay live marks the engine updates on every later edit until released (dev-board#2166).
+    // Fallback ranges can be the shared paragraph index's own objects: never release those.
+    if (!fallbackMetas.length) releaseUno.apply(null, ranges);
+    releaseUno(hit);
     const res = { success: true, count: matches.length, matches: matches };
     if (truncated) { res.truncated = true; res.note = '匹配超过 50 个，仅返回前 50——请用更长的关键词缩小范围，或用 find_replace 批量处理'; }
     return res;
@@ -6947,17 +6999,23 @@ const EXEC = {
     try { collapsed = (vc.getString() || '').length === 0; } catch (e) {}
     let curIdx = -1;
     for (let i = 0; i < all.length; i++) {
+      let owner = null;
       try {
-        const c = all[i].getText().compareRegionStarts(all[i], vc);
+        owner = all[i].getText();
+        const c = owner.compareRegionStarts(all[i], vc);
         if (c > 0) curIdx = i;                       // 严格在光标前 = 已越过
         else if (c === 0 && !collapsed) curIdx = i;  // 起点相同且选中着 = 当前这一处
       } catch (e) {}
+      finally { releaseUno(owner); }
     }
     const n = all.length;
     const target = dir === 'prev'
       ? (curIdx <= 0 ? n - 1 : curIdx - 1)
       : (curIdx < 0 ? 0 : (curIdx + 1) % n);
-    if (!selectVisibly(all[target])) return tableFail('无法选中该匹配');
+    const selected = selectVisibly(all[target]);
+    releaseUno.apply(null, all); // search hits stay live marks until released (dev-board#2166)
+    releaseUno(hit);
+    if (!selected) return tableFail('无法选中该匹配');
     return { success: true, found: true, index: target + 1, total: n, truncated: n >= 500 };
   },
   // 视图缩放（触控板捏合 / Cmd+加减号 / 工具栏缩放控件）。
@@ -10188,6 +10246,7 @@ const EXEC = {
         out.push(it);
       }
     } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
     // Only infer an imported table operation when every nonempty cell is covered in
     // full, with exactly the same author/type/engine timestamp. Partial cell edits
     // and unrelated same-minute changes stay separate.
@@ -10325,12 +10384,12 @@ const EXEC = {
   list_comments(p) {
     const limit = Math.max(1, Math.min(500, Number(p && p.limit) || 200));
     const locate = !(p && p.locate === false);   // see list_revisions
-    const out = [];
+    const out = [], locatorCache = {};
     try {
       const en = xModel.getTextFields().createEnumeration();
       while (en.hasMoreElements() && out.length < limit) {
         const f = en.nextElement();
-        if (!(f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation'))) continue;
+        if (!(f.supportsService && f.supportsService('com.sun.star.text.textfield.Annotation'))) { releaseUno(f); continue; }
         const it = { index: out.length };
         try { it.id = commentIdOf(f); } catch (e) {}
         try { it.author = f.getPropertyValue('Author'); } catch (e) {}
@@ -10340,17 +10399,21 @@ const EXEC = {
           if (d) { it.date = d.Year + '-' + pad2(d.Month) + '-' + pad2(d.Day) + ' ' + pad2(d.Hours) + ':' + pad2(d.Minutes); it.timestamp = it.date + ':' + pad2(d.Seconds) + '.' + (d.NanoSeconds || 0); }
         } catch (e) {}
         try { it.resolved = !!f.getPropertyValue('Resolved'); } catch (e) { it.resolved = false; }
+        let a = null, as = null, ae = null;
         try {
-          const a = f.getAnchor();
+          a = f.getAnchor();
           it.anchorText = String(a.getString() || '');
           if (locate) {
             it.paragraph = (paragraphTextOf(a) || '').slice(0, 120);
-            applyLocator(it, a.getStart(), a.getEnd());   // 与 list_revisions 同一坐标系
+            as = a.getStart(); ae = a.getEnd();
+            applyLocator(it, as, ae, locatorCache);   // 与 list_revisions 同一坐标系
           }
         } catch (e) {}
+        finally { releaseUno(ae, as, a, f); } // the anchor is a live mark (dev-board#2166)
         out.push(it);
       }
     } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
     return { success: true, count: out.length, comments: out, revision: currentReviewRevision(), documentSeq: docSeq };
   },
   goto_comment(p) {
@@ -10781,7 +10844,9 @@ const EXEC = {
     const formatRefs = formatOnlyOrds.map(function (ord) { return { ord: ord, para: paraAt(curParaIndexOf(ord)) }; });
     const keyNow = function (para, fallback) {
       if (!para) return fallback;
-      try { const k = paraKeyOf(xModel.getText(), para.getStart(), {}); return k >= 0 ? k : fallback; } catch (e) { return fallback; }
+      let body = null, at = null;
+      try { body = xModel.getText(); at = para.getStart(); const k = paraKeyOf(body, at); return k >= 0 ? k : fallback; } catch (e) { return fallback; }
+      finally { releaseUno(body, at); }
     };
 
     // ④ 重放另一侧的改动（从后往前，前面的段序才不会漂）。正文段落整段以另一侧为准，连同它的
@@ -11142,7 +11207,7 @@ const EXEC = {
     try {
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
-        const loc = rangeLocator(vc.getStart(), vc.getStart());
+        const loc = locateRange(vc, true);
         if (loc) { out.paragraph = loc.paraKey; out.offset = loc.start; }
       } else if (isCalcDoc()) {
         const cell = EXEC.sheet_get_active_cell();
@@ -13956,7 +14021,8 @@ function execCommand(reqId, action, params) {
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      return trackWrite ? runTracked(function () { return fn(p); }) : fn(p);
+      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
+      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, action === 'insert_at_cursor') : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
@@ -13972,6 +14038,30 @@ function execCommand(reqId, action, params) {
   } else {
     finish(result);
   }
+}
+
+// dev-board#2166（owner 反馈：修订多时最终稿视图下删除、剪切、退格很慢）：最终稿视图隐藏修订，每次编辑引擎都会
+// 把每条修订重新过一遍，每过一条就回调一次 JS 的 XModifyListener（约 1 ms，成本在跨界本身，见 suspendModifyListener）。
+// 1000 处修订时一次退格约 790 次回调。键盘的退格/删除/剪切（先复制再 delete_backward）、粘贴、回车、输入和 AI 的
+// 单次编辑都经这里：执行期间摘下监听器，结束装回并补发一次 modified——宿主只要「改过了」这一个信号。只限 Writer：
+// Calc/Impress 的按键走 postNativeKeys，异步发回主线程，摘监听器盖不住。
+const SINGLE_EDIT_ACTIONS = new Set(['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_paragraph', 'insert_at_cursor']);
+// With the listener attached, a text-only insert's callbacks all fire inside textOnlyEditDepth and only advance the
+// revision, keeping the paragraph index (台账 B11). The one deferred invalidation must keep that meaning, or every
+// typed run retires the live and parked indexes and the next read rebuilds both.
+function withModifySuspended(fn, mayBeTextOnly) {
+  const edits0 = textOnlyEdits;
+  const resume = function () {
+    if (!(mayBeTextOnly && textOnlyEdits !== edits0)) { resumeModifyListener(); return; }
+    textOnlyEditDepth++;
+    try { resumeModifyListener(); } finally { textOnlyEditDepth--; }
+  };
+  suspendModifyListener();
+  let r;
+  try { r = fn(); } catch (e) { resume(); throw e; }
+  if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
+  resume();
+  return r;
 }
 
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。

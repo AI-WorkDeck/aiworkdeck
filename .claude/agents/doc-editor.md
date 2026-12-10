@@ -51,6 +51,8 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 根因三层：① zetajs 代理只在 V8 GC 时释放（FinalizationRegistry），worker JS 堆小到几乎不 GC → 加 `zetajs.release()`，段落索引换下的旧数组在无命令在途时显式释放；② 宿主 `__agent` 读切修订视图再切回，每次切都清索引 → 索引按视图存放（`parkedParaIndexes`），正文没变（`reviewRevision`）就原样取回；③ **LibreOffice 原生侧**逐段 `nextElement` 约 0.9 KB/段、每次 `load_document` 约 22 MB 收不回（释放代理、重装文档都收不回）→ 宿主兜底：保存后 `get_engine_heap`（不分配内存的高水位扫描，**绝不用 malloc 探**），过阈值在安静、已全部保存、不在输入法组字时换新引擎并恢复光标位置（`get_view_position`/`restore_view_position`）。
 - 地雷：控制器 `restoreViewData` 运行期调用不生效，位置一律按光标恢复。阈值/间隔可不发版调：localStorage `awd.engineHeap` = `{"recycleAt":0.7,"checkEveryMs":60000}`。
 - 引擎中止（`engine-failed`）与渲染进程没了走同一条恢复：换引擎重装最后一次保存的内容，`engineNotice` 写明恢复到哪一刻、之后的改动没保存上；进行中的保存不落 saveFailed。
+- 地雷（dev-board#2166）：worker 里自己建的 UNO 游标/区域（循环里尤其）用完必须 `releaseUno(...)`；缓存（locator cache）用完 `releaseLocatorCache`。漏掉的代理等不到 GC，最终稿视图下每次编辑都要多付它们的代价，自动保存一轮比一轮慢，人手打字约 1 分钟引擎中止（120 处修订即可复现）。守卫 `final-view-edit-signals.mjs`（不强制 GC：活代理/次 + 多次导出后退格 ≤ 2×新开）。
+- 地雷：测试里强制 GC 只能发给 zetajs 所在的 `em-pthread_1`（按 target title 选）；对 `em-pthread_2` 发任何 CDP 调用（连 evaluate）渲染进程直接退出。强制 GC 后只能抓「仍被引用」的泄漏，未释放但已无引用的代理会被回收，那类靠上面的不强制 GC 守卫。
 - 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复）。即时审校停笔重读 2.5 s → 5 s。
 
 ## 只打开不许写盘（台账 B10，2026-11-14）
