@@ -163,6 +163,11 @@ class LocalMcpServerToolsTest {
         assertEquals("Cursor", LocalMcpServerTools.sanitizeClient(" Cursor/1.7 "));
         assertEquals("client", LocalMcpServerTools.sanitizeClient("/1.0"));
         assertEquals("client", LocalMcpServerTools.sanitizeClient(null));
+        assertEquals("Visual Studio Code", LocalMcpServerTools.sanitizeClient("  Visual   Studio\tCode "));
+        assertEquals("vscode-agent-host", LocalMcpServerTools.sanitizeClient("vscode-agent-host"));
+        assertEquals("Mozilla", LocalMcpServerTools.sanitizeClient("Mozilla/5.0 (Macintosh)"));
+        assertEquals("a".repeat(39), LocalMcpServerTools.sanitizeClient("a".repeat(39) + "  b"));
+        assertEquals("ascriptb", LocalMcpServerTools.sanitizeClient("a<script>b"));
     }
 
     @Test
