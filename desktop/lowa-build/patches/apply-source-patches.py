@@ -1604,160 +1604,190 @@ def patch_wasm_tooltip_input(core):
 
 
 def patch_redline_hide_keeps_marks(core):
-    # dev-board#2210: hiding a tracked deletion (Final view, margin view, and
-    # every final-text read the worker runs in All view) moves the deleted text
-    # into a redline section and back (SwRangeRedline::MoveToSection /
-    # MoveFromSection). A comment range, bookmark (__ai_anchor_*, evidence) or
-    # cross-reference mark whose start or end sits at the deletion's edge or
-    # inside it comes back on the wrong side, and undo then restores the text
-    # outside the range or collapses it to a point. Upstream only keeps the
-    # START of a comment range (tdf#140982) and only restores it on save/load.
-    # Before the move, record every boundary inside [start, end] as a 1-char
-    # companion bookmark that travels with the text; when the text is back in
-    # the body, move the boundary to its companion and delete the companion.
+    # dev-board#2210 (r14): hiding a tracked deletion (Final view, margin view, and
+    # every final-text read the worker runs in All view) goes through
+    # DocumentRedlineManager::SetRedlineFlags -> SwRangeRedline::Hide/Show with
+    # nLoop 1..2: CopyToSection() copies the deleted text into a hidden section,
+    # DelCopyOfSection() deletes it from the body (DeleteAndJoin moves every mark
+    # boundary inside it to the deletion's edge), MoveFromSection() moves it back.
+    # A comment range or bookmark boundary inside the deletion comes back on the
+    # wrong side, and undo then restores the text outside the range. (r13 hooked
+    # MoveToSection, nLoop 0, which this path never calls; and a 1-char companion
+    # bookmark is not copied by sw::CopyBookmarks when it touches both range ends.)
+    # Fix: before the copy, record every annotation-mark/bookmark boundary inside
+    # [Start, End] relative to the redline start; the hidden text cannot be edited,
+    # so the offsets stay valid. When the text is back, put each boundary back by
+    # mark name. A comment wholly inside the deletion comes back as the section's
+    # renamed copy ("<name> Copy N", mark and field): give it its name back, or
+    # reply threads (ParentName) and host references break.
     cxx = f'{core}/sw/source/core/doc/docredln.cxx'
     patch(
         cxx,
-        '''void SwRangeRedline::MoveToSection()
+        '''SwRangeRedline::~SwRangeRedline()
 {
 ''',
-        '''// AWD dev-board#2210: companion bookmarks keep mark boundaries through Hide/Show.
-// Name: "__AwdKeep__" + which ('S' start, 'E' end, 'P' point) + kind ('A' annotation
-// mark, 'B' bookmark) + at ('0' companion start, '1' companion end) + "__" + target name.
-static void lcl_awdKeepBoundary(IDocumentMarkAccess& rDMA, const SwPosition& rBound,
-        const SwPosition* pStt, const SwPosition* pEnd, char cWhich, char cKind, const OUString& rName)
+        '''// AWD dev-board#2210: mark boundaries kept through redline Hide/Show.
+namespace {
+struct AwdKeptBoundary
 {
-    if (rBound < *pStt || *pEnd < rBound)
-        return;
-    const SwTextNode* pTextNd = rBound.GetNode().GetTextNode();
-    if (!pTextNd)
-        return;
-    const sal_Int32 nIdx = rBound.GetContentIndex();
-    char cAt;
-    std::optional<SwPaM> oPam;
-    if (rBound < *pEnd && nIdx < pTextNd->Len())
-    {
-        oPam.emplace(*pTextNd, nIdx, *pTextNd, nIdx + 1);
-        cAt = '0';
-    }
-    else if (nIdx > 0 && *pStt < rBound)
-    {
-        oPam.emplace(*pTextNd, nIdx - 1, *pTextNd, nIdx);
-        cAt = '1';
-    }
-    else
-        return;
-    const OUString aName = "__AwdKeep__" + OUStringChar(cWhich) + OUStringChar(cKind)
-        + OUStringChar(cAt) + "__" + rName;
-    if (rDMA.findBookmark(aName) != rDMA.getBookmarksEnd())
-        return;
-    ::sw::mark::IMark* pMark = rDMA.makeMark(*oPam, aName,
-        IDocumentMarkAccess::MarkType::BOOKMARK, sw::mark::InsertMode::New);
-    if (::sw::mark::IBookmark* pBookmark = dynamic_cast< ::sw::mark::IBookmark* >(pMark))
-    {
-        pBookmark->SetKeyCode(vcl::KeyCode());
-        pBookmark->SetShortName(OUString());
-    }
+    OUString aName;
+    bool bAnnotation;          // annotation mark, else bookmark
+    char cWhich;               // 'S' start, 'E' end, 'P' collapsed point
+    SwNodeOffset nNodeDelta;   // node distance from the redline start
+    sal_Int32 nContent;        // offset from the redline start (same node) or index in its node
+};
+
+std::unordered_map<const SwRangeRedline*, std::vector<AwdKeptBoundary>>& lcl_awdKept()
+{
+    static std::unordered_map<const SwRangeRedline*, std::vector<AwdKeptBoundary>> aKept;
+    return aKept;
 }
 
-static void lcl_awdKeepMarks(SwDoc& rDoc, const SwPosition* pStt, const SwPosition* pEnd)
+void lcl_awdRecordBoundary(std::vector<AwdKeptBoundary>& rOut, const SwPosition& rBound,
+        const SwPosition& rStt, const SwPosition& rEnd, const OUString& rName, bool bAnnotation, char cWhich)
+{
+    if (rBound < rStt || rEnd < rBound)
+        return;
+    const SwNodeOffset nDelta = rBound.GetNodeIndex() - rStt.GetNodeIndex();
+    const sal_Int32 nContent = nDelta == SwNodeOffset(0)
+        ? rBound.GetContentIndex() - rStt.GetContentIndex() : rBound.GetContentIndex();
+    rOut.push_back({ rName, bAnnotation, cWhich, nDelta, nContent });
+}
+
+void lcl_awdRecordMarks(const SwRangeRedline* pRedl, SwDoc& rDoc, const SwPosition& rStt, const SwPosition& rEnd)
 {
     IDocumentMarkAccess& rDMA(*rDoc.getIDocumentMarkAccess());
-    struct Keep { SwPosition aStart; SwPosition aEnd; bool bExpanded; char cKind; OUString aName; };
-    std::vector<Keep> aKeep;
+    std::vector<AwdKeptBoundary> aKept;
+    auto record = [&](const ::sw::mark::IMark& rMark, bool bAnnotation)
+    {
+        if (!rMark.IsExpanded())
+        {
+            lcl_awdRecordBoundary(aKept, rMark.GetMarkStart(), rStt, rEnd, rMark.GetName(), bAnnotation, 'P');
+            return;
+        }
+        lcl_awdRecordBoundary(aKept, rMark.GetMarkStart(), rStt, rEnd, rMark.GetName(), bAnnotation, 'S');
+        lcl_awdRecordBoundary(aKept, rMark.GetMarkEnd(), rStt, rEnd, rMark.GetName(), bAnnotation, 'E');
+    };
     for (auto it = rDMA.getAnnotationMarksBegin(); it != rDMA.getAnnotationMarksEnd(); ++it)
-        aKeep.push_back({ (**it).GetMarkStart(), (**it).GetMarkEnd(), (**it).IsExpanded(), 'A', (**it).GetName() });
+        record(**it, true);
     for (auto it = rDMA.getBookmarksBegin(); it != rDMA.getBookmarksEnd(); ++it)
+        if (!(**it).GetName().startsWith("__Annotation__")) // upstream's own temporary helpers
+            record(**it, false);
+    if (aKept.empty())
+        lcl_awdKept().erase(pRedl);
+    else
+        lcl_awdKept()[pRedl] = std::move(aKept);
+}
+
+// The section copy of a comment wholly inside the deletion came back under a unique
+// name (mark and field, see AnnotationMark::InitDoc); the original went with the body text.
+void lcl_awdReclaimName(IDocumentMarkAccess& rDMA, const OUString& rName)
+{
+    if (rDMA.findAnnotationMark(rName) != rDMA.getAnnotationMarksEnd())
+        return;
+    const OUString aPrefix = SwResId(STR_MARK_COPY).replaceFirst("%1", rName);
+    for (auto it = rDMA.getAnnotationMarksBegin(); it != rDMA.getAnnotationMarksEnd(); ++it)
     {
-        const OUString& rName = (**it).GetName();
-        if (rName.startsWith("__AwdKeep__") || rName.startsWith("__Annotation__"))
+        ::sw::mark::IMark* pCopy = *it;
+        const OUString& rCopyName = pCopy->GetName();
+        if (rCopyName.getLength() <= aPrefix.getLength() || !rCopyName.startsWith(aPrefix)
+                || pCopy->GetMarkStart().GetNode().IsInRedlines())
             continue;
-        aKeep.push_back({ (**it).GetMarkStart(), (**it).GetMarkEnd(), (**it).IsExpanded(), 'B', rName });
-    }
-    for (const Keep& k : aKeep)
-    {
-        if (!k.bExpanded)
-        {
-            lcl_awdKeepBoundary(rDMA, k.aStart, pStt, pEnd, 'P', k.cKind, k.aName);
-            continue;
-        }
-        lcl_awdKeepBoundary(rDMA, k.aStart, pStt, pEnd, 'S', k.cKind, k.aName);
-        lcl_awdKeepBoundary(rDMA, k.aEnd, pStt, pEnd, 'E', k.cKind, k.aName);
+        const SwFormatField* pFormatField = nullptr;
+        if (auto pAnnotation = dynamic_cast< ::sw::mark::AnnotationMark* >(pCopy))
+            pFormatField = pAnnotation->GetAnnotationFormatField();
+        if (!rDMA.renameMark(pCopy, rName))
+            return;
+        if (pFormatField)
+            if (auto pPostIt = dynamic_cast<const SwPostItField*>(pFormatField->GetField()))
+                const_cast<SwPostItField*>(pPostIt)->SetName(rName);
+        return;
     }
 }
 
-static void lcl_awdRestoreMarks(SwDoc& rDoc)
+void lcl_awdRestoreMarks(const SwRangeRedline* pRedl, SwDoc& rDoc, const SwPosition& rStt)
 {
+    auto itKept = lcl_awdKept().find(pRedl);
+    if (itKept == lcl_awdKept().end())
+        return;
+    const std::vector<AwdKeptBoundary> aKept(std::move(itKept->second));
+    lcl_awdKept().erase(itKept);
     IDocumentMarkAccess& rDMA(*rDoc.getIDocumentMarkAccess());
-    std::vector< ::sw::mark::IMark* > aBack;
-    for (auto it = rDMA.getBookmarksBegin(); it != rDMA.getBookmarksEnd(); ++it)
+    SwNodes& rNodes = rDoc.GetNodes();
+    struct Move { ::sw::mark::IMark* pMark; std::optional<SwPosition> oStart, oEnd; };
+    std::vector<Move> aMoves; // both boundaries of one mark move together
+    for (const AwdKeptBoundary& k : aKept)
     {
-        const OUString& rName = (**it).GetName();
-        if (rName.getLength() > 16 && rName.startsWith("__AwdKeep__")
-                && !(**it).GetMarkStart().GetNode().IsInRedlines())
-            aBack.push_back(*it);
-    }
-    for (::sw::mark::IMark* pComp : aBack)
-    {
-        const OUString aName = pComp->GetName();
-        const sal_Unicode cWhich = aName[11], cKind = aName[12], cAt = aName[13];
-        const OUString aTarget = aName.copy(16);
-        const SwPosition aNew = cAt == '0' ? pComp->GetMarkStart() : pComp->GetMarkEnd();
-        rDMA.deleteMark(pComp);
-        ::sw::mark::IMark* pTarget = nullptr;
-        if (cKind == 'A')
+        if (k.bAnnotation)
+            lcl_awdReclaimName(rDMA, k.aName);
+        const SwNodeOffset nNode = rStt.GetNodeIndex() + k.nNodeDelta;
+        if (nNode >= rNodes.Count())
+            continue;
+        const SwTextNode* pTextNd = rNodes[nNode]->GetTextNode();
+        if (!pTextNd)
+            continue;
+        const sal_Int32 nContent = k.nNodeDelta == SwNodeOffset(0) ? rStt.GetContentIndex() + k.nContent : k.nContent;
+        if (nContent < 0 || nContent > pTextNd->Len())
+            continue;
+        ::sw::mark::IMark* pMark = nullptr;
+        if (k.bAnnotation)
         {
-            auto it = rDMA.findAnnotationMark(aTarget);
+            auto it = rDMA.findAnnotationMark(k.aName);
             if (it != rDMA.getAnnotationMarksEnd())
-                pTarget = *it;
+                pMark = *it;
         }
         else
         {
-            auto it = rDMA.findBookmark(aTarget);
+            auto it = rDMA.findBookmark(k.aName);
             if (it != rDMA.getBookmarksEnd())
-                pTarget = *it;
+                pMark = *it;
         }
-        if (!pTarget)
+        if (!pMark)
+            continue; // deleted while hidden
+        auto itMove = std::find_if(aMoves.begin(), aMoves.end(), [pMark](const Move& m) { return m.pMark == pMark; });
+        if (itMove == aMoves.end())
+            itMove = aMoves.insert(aMoves.end(), Move{ pMark, std::nullopt, std::nullopt });
+        const SwPosition aNew(*pTextNd, nContent);
+        if (k.cWhich != 'E')
+            itMove->oStart = aNew;
+        if (k.cWhich != 'S')
+            itMove->oEnd = aNew;
+    }
+    for (const Move& m : aMoves)
+    {
+        const SwPosition aStart(m.oStart ? *m.oStart : m.pMark->GetMarkStart());
+        const SwPosition aEnd(m.oEnd ? *m.oEnd : m.pMark->GetMarkEnd());
+        if (aEnd < aStart || (aStart == m.pMark->GetMarkStart() && aEnd == m.pMark->GetMarkEnd()))
             continue;
-        SwPosition aStart(pTarget->GetMarkStart()), aEnd(pTarget->GetMarkEnd());
-        if (cWhich == 'P')
-            aStart = aEnd = aNew;
-        else if (cWhich == 'S')
-            aStart = aNew;
-        else
-            aEnd = aNew;
-        if (aEnd < aStart)
-            continue;
-        const SwPaM aPam(aStart, aEnd);
-        rDMA.repositionMark(pTarget, aPam);
+        rDMA.repositionMark(m.pMark, SwPaM(aStart, aEnd));
     }
 }
+}
 
-void SwRangeRedline::MoveToSection()
+SwRangeRedline::~SwRangeRedline()
 {
+    lcl_awdKept().erase(this); // AWD dev-board#2210
 ''',
         'redline hide keeps marks: helpers',
     )
     patch(
         cxx,
-        '''void SwRangeRedline::MoveToSection()
+        '''void SwRangeRedline::CopyToSection()
 {
-    if( !m_oContentSect )
-    {
-        auto [pStt, pEnd] = StartEnd(); // SwPosition*
+    if( m_oContentSect )
+        return;
 
-        SwDoc& rDoc = GetDoc();
+    auto [pStt, pEnd] = StartEnd(); // SwPosition*
 ''',
-        '''void SwRangeRedline::MoveToSection()
+        '''void SwRangeRedline::CopyToSection()
 {
-    if( !m_oContentSect )
-    {
-        auto [pStt, pEnd] = StartEnd(); // SwPosition*
+    if( m_oContentSect )
+        return;
 
-        SwDoc& rDoc = GetDoc();
-        lcl_awdKeepMarks( rDoc, pStt, pEnd ); // AWD dev-board#2210
+    auto [pStt, pEnd] = StartEnd(); // SwPosition*
+    lcl_awdRecordMarks( this, GetDoc(), *pStt, *pEnd ); // AWD dev-board#2210
 ''',
-        'redline hide keeps marks: MoveToSection',
+        'redline hide keeps marks: CopyToSection',
     )
     patch(
         cxx,
@@ -1775,7 +1805,7 @@ void SwRangeRedline::MoveToSection()
         for( auto& pItem : aBehindArr )
             *pItem = *End();
 
-        lcl_awdRestoreMarks( rDoc ); // AWD dev-board#2210
+        lcl_awdRestoreMarks( this, rDoc, *Start() ); // AWD dev-board#2210
     }
     else
         InvalidateRange(Invalidation::Add);
@@ -1792,111 +1822,14 @@ void SwRangeRedline::MoveToSection()
         '''#include <algorithm>
 #include <limits>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
+#include <annotationmark.hxx>
+#include <docufld.hxx>
+#include <fmtfld.hxx>
 ''',
         'redline hide keeps marks: includes',
-    )
-
-
-def patch_busy_drag_move_replay(core):
-    # dev-board#2208: SwEditWin::MouseMove drops every move while an action is
-    # pending (tdf 40102 guard). A slow job that reschedules mid-action lets VCL
-    # deliver the user's drag moves there, so press + release land as a click
-    # and the selection (or the Format Painter target) is lost. Keep the last
-    # dropped move while the button is down and replay it before the release.
-    hxx = f'{core}/sw/source/uibase/inc/edtwin.hxx'
-    cxx = f'{core}/sw/source/uibase/docvw/edtwin.cxx'
-    patch(
-        hxx,
-        '''    std::optional<Point>                m_xRowColumnSelectionStart; // save position where table row/column selection has been started
-''',
-        '''    std::optional<Point>                m_xRowColumnSelectionStart; // save position where table row/column selection has been started
-    std::optional<MouseEvent>           m_oAwdPendingMove; // AWD dev-board#2208: last drag move dropped while an action was pending
-''',
-        'busy drag replay: member',
-    )
-    patch(
-        hxx,
-        '''#include <vcl/DocWindow.hxx>
-''',
-        '''#include <vcl/DocWindow.hxx>
-#include <vcl/event.hxx>
-''',
-        'busy drag replay: MouseEvent include',
-    )
-    patch(
-        cxx,
-        '''    SwWrtShell &rSh = m_rView.GetWrtShell();
-    if( rSh.ActionPend() )
-        return ;
-''',
-        '''    SwWrtShell &rSh = m_rView.GetWrtShell();
-    if( rSh.ActionPend() )
-    {
-        if (m_bMBPressed)
-            m_oAwdPendingMove = _rMEvt;
-        return ;
-    }
-    m_oAwdPendingMove.reset();
-''',
-        'busy drag replay: keep dropped move',
-    )
-    patch(
-        cxx,
-        '''    // only process MouseButtonUp when the Down went to that windows as well.
-    if ( !m_bMBPressed )
-    {
-    // Undo for the watering can is already in CommandHdl
-    // that's the way it should be!
-
-        return;
-    }
-''',
-        '''    // only process MouseButtonUp when the Down went to that windows as well.
-    if ( !m_bMBPressed )
-    {
-    // Undo for the watering can is already in CommandHdl
-    // that's the way it should be!
-
-        m_oAwdPendingMove.reset();
-        return;
-    }
-
-    if (m_oAwdPendingMove && !rSh.ActionPend())
-    {
-        const MouseEvent aAwdMove(*m_oAwdPendingMove);
-        m_oAwdPendingMove.reset();
-        MouseMove(aAwdMove);
-    }
-''',
-        'busy drag replay: replay before release',
-    )
-    patch(
-        cxx,
-        '''    if (bIsOleActive && vcl::IsInPopupMenuExecute())
-        return;
-
-    MouseEvent aMEvt(_rMEvt);
-''',
-        '''    if (bIsOleActive && vcl::IsInPopupMenuExecute())
-        return;
-
-    m_oAwdPendingMove.reset();
-    MouseEvent aMEvt(_rMEvt);
-''',
-        'busy drag replay: reset on press',
-    )
-    patch(
-        cxx,
-        '''void SwEditWin::LoseFocus()
-{
-''',
-        '''void SwEditWin::LoseFocus()
-{
-    m_oAwdPendingMove.reset();
-''',
-        'busy drag replay: reset on focus loss',
     )
 
 
@@ -2002,7 +1935,6 @@ def main(argv=None):
     patch_dark_scrollbars(CORE)
     patch_engine_heap_2gb(CORE)
     patch_redline_hide_keeps_marks(CORE)
-    patch_busy_drag_move_replay(CORE)
 
     if args.slim_dictionaries or os.path.isdir(f'{CORE}/instdir/share/extensions'):
         slim_dictionaries(CORE, keep_langs=keep_langs)

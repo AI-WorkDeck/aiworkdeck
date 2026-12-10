@@ -173,9 +173,12 @@ try {
 
   // dev-board#2210 (RC 0.94.1 RC2 row 2 send-back): undo / redo of a key that deletes at a comment's range edge must
   // give the range back. Q's two sequences on the review document, track changes on. Every step checks the saved docx.
-  // KNOWN-FAILING until engine r13: hiding tracked changes (Final view, margin view, and the final-text read that
-  // completion and inline review run in All view) goes through SwRangeRedline::Hide/Show, which moves the comment mark
-  // past a deletion at its boundary. Those cases log XFAIL and do not fail the run; an XPASS means r13 landed: make them strict.
+  // Engine-side before r14: hiding tracked changes (Final view, margin view, and the final-text read that completion
+  // and inline review run in All view) copies the deleted text into a hidden section and deletes it from the body
+  // (SwRangeRedline::CopyToSection + DelCopyOfSection), which moves the comment mark past a deletion at its boundary.
+  // Engine r14 records the boundaries and restores them. These rows are strict (the r14 ship gate) when the pinned
+  // engine (LOWA_BASE_URL, as in CI) is r14 or later, or LOWA_2210_STRICT=1 (a local LOWA_ENGINE_DIR run); before that
+  // they log XFAIL and do not fail the run.
   const caretInDingXing = async (n) => { const at = await caretAfterXing(); for (let i = 0; i < 2 - n; i++) await ok('move_cursor', { dir: 'left' }); return at }
   // The saved range must still cover 定型, whether or not those characters are tracked as deleted.
   const rangeState = async () => {
@@ -194,10 +197,12 @@ try {
     ['run 1', [[2, 'Backspace'], [0, 'Delete'], 'undo', 'undo', 'redo', 'redo']],
     ['run 2', [[1, 'Backspace'], 'undo', 'redo', 'undo', [2, 'Backspace'], 'undo']],
   ]
+  const engineRev = Number((/-r(\d+)(?:-1g)?\/?$/.exec(process.env.LOWA_BASE_URL || '') || [])[1] || 0)
+  const strict2210 = process.env.LOWA_2210_STRICT === '1' || engineRev >= 14
   const UNDO_MODES = [
     { name: 'All view, track changes on', view: 'all', read: false, strict: true },
-    { name: 'All view, track changes on, with the completion read the app runs after each key', view: 'all', read: true, strict: false },
-    { name: 'Final view, track changes on', view: 'final', read: false, strict: false },
+    { name: 'All view, track changes on, with the completion read the app runs after each key', view: 'all', read: true, strict: strict2210 },
+    { name: 'Final view, track changes on', view: 'final', read: false, strict: strict2210 },
   ]
   for (const mode of UNDO_MODES) {
     // Final view hides 型 once it is deleted, so the caret cannot be placed by 定型 for run 1's second key there.
@@ -212,7 +217,7 @@ try {
         if (!bad && !intact(state)) bad = { step: i + 1, did: Array.isArray(st) ? st[1] : st, state }
       }
       if (mode.strict) check(label, !bad, bad)
-      else console.log(bad ? `XFAIL ${label}  (known, db#2210, engine r13) ${JSON.stringify(bad)}` : `XPASS ${label}  (db#2210 fixed: make this run strict)`)
+      else console.log(bad ? `XFAIL ${label}  (known, db#2210, engine before r14) ${JSON.stringify(bad)}` : `XPASS ${label}  (db#2210 fixed on this engine)`)
     }
   }
 } finally { await browser.close(); server.close() }
