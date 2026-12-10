@@ -35,6 +35,15 @@ public class ProjectVariableController {
         return userId;
     }
 
+    /** 新建、改、删变量是写操作：只读成员与客户不行。 */
+    private Long requireWriter(String sessionId, Long projectId) {
+        Long userId = requireMember(sessionId, projectId);
+        if (!projectMemberService.hasWritePermission(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("无权修改该项目", "You don't have permission to change this project"));
+        }
+        return userId;
+    }
+
     /**
      * 变量的对外形态。字段与 {@link ProjectVariable} 逐一对应，JSON 形状一字不变。
      *
@@ -92,7 +101,17 @@ public class ProjectVariableController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
             @RequestBody ProjectVariable variable
     ) {
-        Long userId = requireMember(sessionId, variable.getProjectId());
+        Long userId = requireWriter(sessionId, variable.getProjectId());
+        // 变量库改名会带上原 id（合法）；但 id 必须属于同一个项目，否则 save 会按 id 合并，
+        // 把别的项目的变量覆盖并挪进本项目。id 已不存在时按新建处理。
+        if (variable.getId() != null) {
+            Long ownerProject = service.getProjectIdById(variable.getId());
+            if (ownerProject == null) {
+                variable.setId(null);
+            } else if (!ownerProject.equals(variable.getProjectId())) {
+                throw new IllegalArgumentException(LangText.of("无权访问该资源", "You don't have permission to access this resource"));
+            }
+        }
         variable.setCreatorId(userId);
         if (variable.getCreatorName() == null) {
             String username = AuthController.getUsernameFromSession(sessionId);
@@ -105,7 +124,7 @@ public class ProjectVariableController {
     public ResponseEntity<Void> deleteVariable(
             @PathVariable Long id,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMember(sessionId, service.getProjectIdById(id));
+        requireWriter(sessionId, service.getProjectIdById(id));
         service.deleteVariable(id);
         return ResponseEntity.ok().build();
     }
