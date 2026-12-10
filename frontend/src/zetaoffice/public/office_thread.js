@@ -780,7 +780,15 @@ function rangeStartsEqual(a, b, body) {
 // IllegalArgumentException——那种情况回 null，宿主据此不做关联（宁可不挂，不猜）。
 function paraKeyOf(body, start, cache) {
   const temps = []; // without a cache, boundary ranges are this call's own (dev-board#2166)
-  try { return withParaIndex(function (ix) {
+  try {
+    // A range in another story (a cell, a header, or deleted text the margin view moved out of the body) makes
+    // body.compareRegion* throw. Inside withParaIndex that throw read as a stale index: a full rebuild (~0.5 s at
+    // 1,500 paragraphs) on every list that met one such comment or redline, and the retry threw again. Ask the
+    // body first; a foreign range has no body paragraph key (dev-board#2169).
+    let bodyStart = cache ? cache.bodyStart : null;
+    if (!bodyStart) { bodyStart = body.getStart(); if (cache) cache.bodyStart = bodyStart; else temps.push(bodyStart); }
+    try { body.compareRegionStarts(bodyStart, start); } catch (e) { return -1; }
+    return withParaIndex(function (ix) {
     if (!ix.total) return -1;
     // Bind the per-list cache to this index, including withParaIndex's retry
     // after a stale range. Native boundary proxies are expensive to recreate.
@@ -853,8 +861,8 @@ function rangeLocator(start, end, cache, spanLength) {
 function releaseLocatorCache(cache) {
   if (!cache) return;
   if (cache.boundaries) for (const saved of cache.boundaries.values()) releaseUno(saved.start, saved.end);
-  releaseUno(cache.cursor, cache.body);
-  cache.boundaries = null; cache.cursor = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
+  releaseUno(cache.cursor, cache.bodyStart, cache.body);
+  cache.boundaries = null; cache.cursor = null; cache.bodyStart = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
 }
 // rangeLocator for a range's own start (and end unless collapsed), freeing the two range handles it reads.
 function locateRange(range, collapsed) {
