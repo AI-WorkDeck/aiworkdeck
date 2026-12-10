@@ -515,7 +515,7 @@ jobs:
     # Vendored litigation-visual engine (litviz/, ships in the native pack): our CLI contract tests, the AWD-PATCH
     # regression tests, and both upstream suites (test_cli.py runs them). Never ran in CI before (dev-board#2130 follow-up).
     # Test-only dependencies mirror upstream's checks.yml; LibreOffice is left out (slow install), so the one
-    # real-render test skips itself. Same job-level gate as pptx-service.
+    # real-render test skips itself, and rsvg-convert (librsvg2-bin, the engine's first PNG choice) makes the PNGs. Same job-level gate as pptx-service.
     name: Litviz engine tests
     needs: paths
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.litviz == 'true') }}
@@ -531,7 +531,7 @@ jobs:
           node-version: '20'
       - name: Install test-only dependencies (as upstream checks.yml)
         run: |
-          sudo apt-get update && sudo apt-get install -y graphviz fonts-noto-cjk poppler-utils
+          sudo apt-get update && sudo apt-get install -y graphviz fonts-noto-cjk poppler-utils librsvg2-bin
           python -m pip install --quiet pillow python-docx reportlab openpyxl numpy img2pdf
           npm install -g docx@9
           echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
