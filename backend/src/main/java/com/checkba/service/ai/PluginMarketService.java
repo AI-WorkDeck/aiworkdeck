@@ -185,12 +185,19 @@ public class PluginMarketService {
         for (MarketPluginView view : list) {
             view.setSearchTerms(MarketSearchTerms.of(view.getI18n(), view.getName(), view.getDescription()));
             if (view.getId() != null) {
-                view.setName(pluginService.localizeListing(view.getId(), view.getName(), view.getId()));
-                view.setDescription(pluginService.localizeListing(view.getId(), view.getDescription(), ""));
-                // W40: registry English only where the plugin's own l10n left Chinese text
+                String rawName = view.getName();
+                String rawDescription = view.getDescription();
+                view.setName(pluginService.localizeListing(view.getId(), rawName, view.getId()));
+                view.setDescription(pluginService.localizeListing(view.getId(), rawDescription, ""));
+                // W40: registry English only where the plugin's own l10n left Chinese text. A localized Japanese
+                // text keeps its kanji, so "still Chinese" also means "unchanged by l10n" (dev-board#2177).
                 if (RegistryEn.active()) {
-                    if (RegistryEn.hasChinese(view.getName())) view.setName(RegistryEn.text(view.getI18n(), "name", view.getName()));
-                    if (RegistryEn.hasChinese(view.getDescription())) view.setDescription(RegistryEn.text(view.getI18n(), "description", view.getDescription()));
+                    if (RegistryEn.hasChinese(view.getName()) && java.util.Objects.equals(view.getName(), rawName)) {
+                        view.setName(RegistryEn.text(view.getI18n(), "name", view.getName()));
+                    }
+                    if (RegistryEn.hasChinese(view.getDescription()) && java.util.Objects.equals(view.getDescription(), rawDescription)) {
+                        view.setDescription(RegistryEn.text(view.getI18n(), "description", view.getDescription()));
+                    }
                 }
                 // W40 (b): on intl the base fields follow the site default (English); a Chinese UI takes
                 // the registry's canonical Simplified i18n.zh where the text is still not Chinese
