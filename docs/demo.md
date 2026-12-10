@@ -33,13 +33,19 @@ Reset to the original state: `docker compose -f demo/compose.yml down -v`.
 
 ### In mainland China
 
-Docker Hub (`registry-1.docker.io`) is not reachable from most mainland networks, so the local build stops at its first base-image pull (`failed to resolve reference "docker.io/library/…": context deadline exceeded`). Before you build, add a registry mirror: in Docker Desktop open **Settings › Docker Engine**, add a `registry-mirrors` line to the JSON, then click **Apply & restart**:
+Building from source in mainland China needs reliable access to GitHub and Docker Hub. On our test line (December 2026) it did not finish: a full `git clone` stalled, Docker Hub was unreachable, and the editor fonts (downloaded from GitHub and jsDelivr during the build) stalled often enough to fail the build after 20 to 30 minutes. If you are behind such a line, use a network with stable GitHub access, or wait for the mainland-hosted demo image (tracked in dev-board#2216).
 
-```json
-"registry-mirrors": ["https://docker.m.daocloud.io"]
-```
+If you do build from source:
 
-Any Docker Hub mirror you trust works; the one above is a third-party public mirror, not run by us. Maven Central and npm are reachable from the mainland. GitHub is slow: on our test line a full `git clone` stalled, and the source ZIP (**Code › Download ZIP**, ~90 MB) downloaded at about 60 KB/s. Prefer the ZIP, or `git clone --depth 1` if your connection to GitHub is good.
+- Docker Hub: add a registry mirror. In Docker Desktop open **Settings › Docker Engine**, add a `registry-mirrors` line to the JSON, then click **Apply & restart**:
+
+  ```json
+  "registry-mirrors": ["https://docker.m.daocloud.io"]
+  ```
+
+  Any Docker Hub mirror you trust works; the one above is a third-party public mirror, not run by us.
+- Source: the ZIP (**Code › Download ZIP**, ~90 MB) is more reliable than a full `git clone`; it downloaded at about 60 KB/s on our line.
+- Expect the first build to take well over 5 minutes: the ~65 MB editor engine and ~90 MB of fonts are downloaded during the build. Later starts take about a minute.
 
 On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo images are native arm64 and do not need Rosetta.
 

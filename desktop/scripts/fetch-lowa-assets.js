@@ -81,6 +81,11 @@ const LOWA_CDN = 'https://cdn.zetaoffice.net/zetaoffice_latest/';
 // trailing slash so `base + 'soffice.js'` always joins correctly.
 const LOWA_BASE = withTrailingSlash(process.env.LOWA_BASE_URL || LOWA_CDN);
 const usingCustomBase = LOWA_BASE !== LOWA_CDN;
+// LOWA_FONT_BASE (optional): a copy of the pinned fonts, stored under their dist names (cjk-kai.ttf, …, the
+// Fangsong ttf already extracted). Tried first for every pinned font; a miss, stall or sha mismatch falls back to
+// the upstream URL. The demo build points it at Beijing OSS, because GitHub and jsDelivr stall from mainland China
+// (dev-board#1940). Unset = upstream only, byte-identical to before.
+const FONT_BASE = process.env.LOWA_FONT_BASE ? withTrailingSlash(process.env.LOWA_FONT_BASE) : null;
 
 function withTrailingSlash(s) { return s.endsWith('/') ? s : s + '/'; }
 
@@ -261,6 +266,20 @@ async function fetchAssetBody(a, headers) {
   }
 }
 
+// One attempt at LOWA_FONT_BASE + dest; null (fall back to upstream) unless the bytes match the pin.
+async function fetchFontCopy(a) {
+  if (!FONT_BASE || !FONT_PINS[a.dest]) return null;
+  try {
+    const { encoding, body } = await fetchUrlWithRetry(FONT_BASE + a.dest, { 'Accept-Encoding': 'identity' }, 1);
+    if (encoding) throw new Error('font copy must be identity, got ' + encoding);
+    checkSha(body, a);
+    return body;
+  } catch (e) {
+    console.warn('\n  ! ' + a.dest + ' from font base: ' + (e.message || e) + '; using ' + a.url);
+    return null;
+  }
+}
+
 function checkSha(bytes, a) {
   const pin = FONT_PINS[a.dest];
   if (!pin) return;
@@ -423,6 +442,15 @@ async function fetchAsset(a) {
     }
   }
   process.stdout.write('  ↓ ' + a.dest + ' …');
+  const copy = await fetchFontCopy(a);
+  if (copy) {
+    checkMagic(copy, a.magic, a.dest);
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath + '.part', copy);
+    fs.renameSync(destPath + '.part', destPath);
+    console.log(' ' + (copy.length / 1048576).toFixed(1) + ' MB (font base)');
+    return { size: copy.length, enc: null };
+  }
   // 'static' assets are served without encoding replay, so insist on identity.
   const reqHeaders = a.serve === 'static' ? { 'Accept-Encoding': 'identity' } : {};
   const { encoding, body } = await fetchAssetBody(a, reqHeaders);
@@ -493,4 +521,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS };
