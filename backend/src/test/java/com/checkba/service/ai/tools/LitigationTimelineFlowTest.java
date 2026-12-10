@@ -544,4 +544,25 @@ class LitigationTimelineFlowTest {
         String ok = String.format("  %-11s%-34s%s%n", "PNG", "案件时间轴.png", "位图预览与归档（cairosvg）");
         assertEquals(ok, LitigationTimelineTools.withoutPipelinePngMiss(ok));
     }
+
+    @Test
+    @DisplayName("勾选清单的选项由代码列出「编号 · 名称」，答复取回编号（dev-board#2157：第一轮只剩 1–17）")
+    void checklistOptionsCarryNamesAndAnswersMapBack() {
+        String pick = "第一轮 · 制作图表的材料来源（2 份）\n\n  [1] 买卖合同\n      12 句，其中 3 句带日期　2022.11 至 2023.02\n"
+                + "      首句：甲乙双方签订本合同\n\n  [2] 起诉状\n      30 句\n\n  [全部] 全部材料\n";
+        String opts = LitigationTimelineTools.optionLines("pick", pick);
+        assertTrue(opts.contains("<option>1 · 买卖合同</option>\n<option>2 · 起诉状</option>\n<option>全部材料</option>"), opts);
+
+        String offer = "  1. 合同签订与履行　（日期型）\n     213 句，其中 7 句是事实\n     首：甲\n     末：乙\n\n"
+                + "  2. 诉讼经过　（编号型）\n\n另有 1 句……未纳入：\n  [40] 2023年1月5日原告起诉\n";
+        String o2 = LitigationTimelineTools.optionLines("offer", offer);
+        assertTrue(o2.contains("<option>1 · 合同签订与履行</option>\n<option>2 · 诉讼经过</option>\n<option>全部</option>"), o2);
+        assertFalse(o2.contains("40"), "边界句列表不是选项：" + o2);
+        assertEquals("", LitigationTimelineTools.optionLines("scope", pick), "只在勾选阶段列选项");
+
+        assertEquals("1,2", LitigationTimelineTools.normalizeAnswer("pick", "1 · 买卖合同, 2 · 起诉状"));
+        assertEquals("2", LitigationTimelineTools.normalizeAnswer("budget", "2 · 诉讼经过"));
+        assertEquals("3", LitigationTimelineTools.normalizeAnswer("mark", "3 · 2022年11月3日"));
+        assertEquals("1", LitigationTimelineTools.normalizeAnswer("style", "1 · 奇川风"));
+    }
 }
