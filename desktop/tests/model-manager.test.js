@@ -459,3 +459,17 @@ test('ASR accepts upstream text vocabulary and records the selected format; miss
   fs.unlinkSync(path.join(snapshot, 'vocabulary.txt'))
   assert.equal(mm.isInstalled('asr-models'), false)
 })
+
+test('clean build never downloads the model of an excluded service, even with a leftover runtime (dev-board#1941)', async () => {
+  const saved = process.env.AWD_BUILD_PROFILE
+  process.env.AWD_BUILD_PROFILE = 'clean'
+  try {
+    const dataDir = tmpDataDir()
+    const mgr = makeManager(dataDir, FAKE_DOWNLOAD_OK, [])
+    await assert.rejects(mgr.download('kokoro-models'), /not included in this edition/)
+    assert.equal(mgr.stateOf('kokoro-models'), 'absent')
+    assert.equal(fs.existsSync(path.join(dataDir, 'models', 'kokoro', 'hub')), false)
+  } finally {
+    if (saved === undefined) delete process.env.AWD_BUILD_PROFILE; else process.env.AWD_BUILD_PROFILE = saved
+  }
+})
