@@ -2,7 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  CI-only Maven settings, installed as ~/.m2/settings.xml by this action (action.yml).
+  CI Maven settings, installed as ~/.m2/settings.xml by this action (action.yml); the demo image
+  build (demo/Dockerfile) uses the same file.
   Maven Central rate-limits GitHub runners (HTTP 429). Central stays first; Google's
   mirror of Central is a second repository that Maven tries only when Central fails
   for an artifact. Both serve the same bytes, and checksums are still verified.
