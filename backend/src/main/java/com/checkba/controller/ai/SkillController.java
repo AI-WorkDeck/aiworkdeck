@@ -70,9 +70,7 @@ public class SkillController {
      * so it needs read (list) or write (save/select/delete) permission on the project. Null = allowed.
      */
     private ResponseEntity<Map<String, Object>> workflowAccessDenied(Long userId, String projectId, boolean write) {
-        if (userId == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error(LangText.of("请先登录", "Please sign in first")));
-        }
+        if (userId == null) throw new com.checkba.exception.UnauthorizedException("请先登录"); // 200 + code 4010
         if (projectId == null || projectId.isBlank()) return null;
         Long pid;
         try {

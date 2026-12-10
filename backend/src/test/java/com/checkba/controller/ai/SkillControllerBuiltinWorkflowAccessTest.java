@@ -4,6 +4,7 @@
 package com.checkba.controller.ai;
 
 import com.checkba.controller.AuthController;
+import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ai.skill.BuiltinWorkflowVersionService;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +14,7 @@ import org.mockito.MockedStatic;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -60,8 +62,17 @@ class SkillControllerBuiltinWorkflowAccessTest {
     @Test
     void anonymousIsRefusedEverywhere() {
         try (var auth = session(null)) {
-            for (int status : allFour(null)) assertEquals(401, status);
-            for (int status : allFour("5")) assertEquals(401, status);
+            for (String projectId : new String[] {null, "5"}) {
+                var save = new BuiltinWorkflowVersionService.SaveVersionRequest();
+                save.setProjectId(projectId);
+                var select = new BuiltinWorkflowVersionService.SelectVersionRequest();
+                select.setProjectId(projectId);
+                // GlobalExceptionHandler turns this into HTTP 200 + code 4010 (the client's "signed out" code)
+                assertThrows(UnauthorizedException.class, () -> controller.listBuiltinWorkflows(projectId, null));
+                assertThrows(UnauthorizedException.class, () -> controller.saveBuiltinWorkflowVersion("legal-research", null, save, null));
+                assertThrows(UnauthorizedException.class, () -> controller.selectBuiltinWorkflowVersion("legal-research", null, select, null));
+                assertThrows(UnauthorizedException.class, () -> controller.deleteBuiltinWorkflowVersion("legal-research", "v_1", projectId, Map.of(), null));
+            }
         }
         verifyNoInteractions(workflows);
     }
