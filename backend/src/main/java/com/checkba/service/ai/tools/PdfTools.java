@@ -609,7 +609,7 @@ public class PdfTools implements AgentToolComponent {
                 if (waiting != null) return waiting;
                 // 组件装好了、服务却失败：结构级回退会丢表格与版式，必须用户同意才做
                 if (!Boolean.TRUE.equals(allowStructuralFallback)) {
-                    return layoutFailedNeedsConsent(e);
+                    return OptionalComponents.byService("pptx-service").excluded() ? layoutNotIncludedNeedsConsent() : layoutFailedNeedsConsent(e);
                 }
             }
 
@@ -688,6 +688,19 @@ public class PdfTools implements AgentToolComponent {
                         + " not ready. The user has been asked to confirm the download. This step will run again "
                         + "once preparation finishes. Do not repeat the tool or convert the incomplete text layer; "
                         + "this turn ends here.");
+    }
+
+    /** 企业洁净版（dev-board#1941）不含版式级转换：不是故障，照实说明；结构级转换同样要用户点头。 */
+    private static String layoutNotIncludedNeedsConsent() {
+        return LangText.of(
+                "保留版式的 PDF 转 Word 不包含在本版本（企业洁净版）中，这不是故障，也没有可下载的组件。"
+                        + "本版本可以做只保留文字与段落的结构级转换，原文的表格与版式会丢失。请如实告诉用户这一点、征得同意后，"
+                        + "再带 allowStructuralFallback=true 调用本工具；用户不同意就不要转换，也不要改用其它方式自行生成文档。",
+                "Layout-preserving PDF-to-Word conversion is not included in this edition (the Clean Enterprise Build). "
+                        + "This is not a fault and there is nothing to download. This edition can do a structural conversion "
+                        + "that keeps only the text and paragraphs; the original tables and layout will be lost. Tell the user "
+                        + "this plainly and get their consent, then call this tool again with allowStructuralFallback=true; if "
+                        + "they decline, do not convert and do not produce the document some other way.");
     }
 
     /** 组件已就绪但版式级转换失败：说清原因，结构级回退要用户点头。 */

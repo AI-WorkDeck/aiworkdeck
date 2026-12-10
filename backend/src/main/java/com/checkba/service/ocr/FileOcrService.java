@@ -150,6 +150,10 @@ public class FileOcrService {
             if (layer != null && PdfTextLayer.isUsable(layer)) {
                 if (output == Output.SEARCHABLE_PDF) return Outcome.of("already_searchable");
                 if (output == Output.LAYOUT_DOCX) {
+                    // dev-board#1941: the Clean Enterprise Build has no pdf2docx. Say so instead of saving a
+                    // text-only Word under the "layout" name; the plain "Word" action still works.
+                    if (com.checkba.service.pack.OptionalComponents.byService("pptx-service").excluded())
+                        return Outcome.of("not_included");
                     // Local pdf2docx keeps the real layout of a digital PDF; free, no upload.
                     byte[] converted = exports == null ? null : exports.layoutDocxFromTextPdf(bytes);
                     if (converted != null) {

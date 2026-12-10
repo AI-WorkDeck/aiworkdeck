@@ -200,6 +200,7 @@ class CleanBuildGatingTest {
         verify(f.docx(), never()).exportMarkdownToDocx(any(), any(), any(), any(), any());
         assertTrue(out.contains("allowStructuralFallback=true"), out);
         assertTrue(out.contains("不包含在本版本"), out);
+        assertFalse(out.startsWith("Error") || out.contains("转换失败"), "not a fault in clean: " + out);
 
         String consented = f.tools().pdf_to_word(7L, null, true);
 
