@@ -276,6 +276,40 @@ class PluginMarketServiceTest {
     }
 
     @Test
+    void pluginOwnL10nWinsOverRegistryEnglishEvenWhenItContainsKanji() throws Exception {
+        // dev-board#2177: a Japanese name such as 訴訟ビジュアライゼーション has Han characters; W40 took it for
+        // untranslated Chinese and swapped in the registry English. Only text the plugin's l10n left unchanged swaps.
+        java.nio.file.Path dir = pluginsDir.resolve("lit-plugin");
+        java.nio.file.Files.createDirectories(dir.resolve("l10n"));
+        java.nio.file.Files.writeString(dir.resolve("manifest.json"),
+                "{\"id\":\"lit-plugin\",\"name\":\"诉讼可视化\",\"version\":\"1.0.0\",\"description\":\"生成诉讼图表\"}");
+        java.nio.file.Files.writeString(dir.resolve("l10n/zh-CN.json"),
+                "{\"plugin.name\":\"诉讼可视化\",\"plugin.description\":\"生成诉讼图表\"}");
+        java.nio.file.Files.writeString(dir.resolve("l10n/ja-JP.json"),
+                "{\"plugin.name\":\"訴訟ビジュアライゼーション\",\"plugin.description\":\"訴訟チャートを生成します。\"}");
+        java.nio.file.Files.writeString(dir.resolve("l10n/ar-SA.json"),
+                "{\"plugin.name\":\"التصور التقاضي\",\"plugin.description\":\"إنشاء مخططات التقاضي\"}");
+        pluginService.rescan();
+        PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
+                pluginsDir.toString(), pluginService, gate) {
+            @Override protected String httpGet(String url) {
+                return "[{\"id\":\"lit-plugin\",\"name\":\"诉讼可视化\",\"description\":\"生成诉讼图表\","
+                        + "\"i18n\":{\"en\":{\"name\":\"Litigation Visualization\",\"description\":\"Build litigation charts\"}}}]";
+            }
+        };
+        var ja = com.checkba.service.AppLanguageScope.call("ja-JP", svc::listMarket);
+        assertEquals("訴訟ビジュアライゼーション", ja.get(0).getName());
+        assertEquals("訴訟チャートを生成します。", ja.get(0).getDescription());
+        var ar = com.checkba.service.AppLanguageScope.call("ar-SA", svc::listMarket);
+        assertEquals("التصور التقاضي", ar.get(0).getName());
+        var de = com.checkba.service.AppLanguageScope.call("de-DE", svc::listMarket);
+        assertEquals("Litigation Visualization", de.get(0).getName(), "no de-DE table: English, never Chinese");
+        assertEquals("Build litigation charts", de.get(0).getDescription());
+        var cn = com.checkba.service.AppLanguageScope.call("zh-CN", svc::listMarket);
+        assertEquals("诉讼可视化", cn.get(0).getName());
+    }
+
+    @Test
     void chineseListingUsesRegistryZhWhenIntlBaseIsEnglish() {
         PluginMarketService svc = new PluginMarketService("http://registry.test/plugins", publicKeyPem,
                 pluginsDir.toString(), pluginService, gate) {
