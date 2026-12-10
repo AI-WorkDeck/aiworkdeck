@@ -79,9 +79,17 @@ function windowsRoomForPreviousEngine() {
     return !(Number.isFinite(used) && Number.isFinite(limit) && limit > 0 && used / limit > KEEP_PREVIOUS_MAX_COMMIT_RATIO)
 }
 
+let lastLoggedLibreBudget = null
 function libreInstanceBudget() {
     if (!windowsOneEngine()) return LOW_MEMORY_INSTANCE_BUDGET
-    return windowsRoomForPreviousEngine() ? LOW_MEMORY_INSTANCE_BUDGET : 1
+    const budget = windowsRoomForPreviousEngine() ? LOW_MEMORY_INSTANCE_BUDGET : 1
+    if (budget !== lastLoggedLibreBudget) {
+        // Field check of the live sample against Windows' own counters (KW RAM rows); logged only on change.
+        lastLoggedLibreBudget = budget
+        const m = typeof host.systemMemory?.sample === 'function' ? host.systemMemory.sample() : null
+        console.log('[ProjectOverview] LibreOffice engine budget', budget, m ? JSON.stringify(m) : 'no-sample')
+    }
+    return budget
 }
 
 function keepsSpareBesideOneDocument() {
