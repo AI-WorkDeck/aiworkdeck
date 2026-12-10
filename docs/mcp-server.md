@@ -1,12 +1,12 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Use AI WorkDeck from Claude Code, Cursor, Windsurf, Zed, Cline and other MCP clients
+# Use AI WorkDeck from Claude Code, Grok Build (formerly Cursor), Windsurf, Zed, Cline and other MCP clients
 
 [![AI-WorkDeck/aiworkdeck MCP server](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck/badges/score.svg)](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck)
 
 AI WorkDeck runs a local [MCP](https://modelcontextprotocol.io) server. When you turn it on, an agent on your own
-computer (Claude Code, Cursor, Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
+computer (Claude Code, Grok Build (formerly Cursor), Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
 your projects and **propose** edits to Word documents. Proposals never touch the file. You review them in AI WorkDeck,
 and an accepted proposal lands in the document as tracked changes (`w:ins` / `w:del`), signed with the client's
 name (for example `Claude Code · MCP`), so you can still accept or reject each change in the document. The review
@@ -29,7 +29,7 @@ It only listens on this computer and only exists in desktop (local) mode.
 claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
 ```
 
-**Cursor** (`~/.cursor/mcp.json`, also in the panel):
+**Grok Build (formerly Cursor)** (`~/.cursor/mcp.json`, also in the panel; the config path is unchanged):
 
 ```json
 { "mcpServers": { "aiworkdeck": { "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }

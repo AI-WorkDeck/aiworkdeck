@@ -9,7 +9,7 @@
 
 <p align="center">
   程序员早就有了自己的 IDE：文件、编辑、检索、版本、AI，都在一个窗口里。<br>
-  <strong>AI WorkDeck 把这套基础设施带给法律与专业文档工作</strong>——以案为单位，结论标着出处，AI 修改全部落为原生 Word 修订，并支持通过本机 MCP 由 Claude Code、Cursor 或 Codex 驱动。
+  <strong>AI WorkDeck 把这套基础设施带给法律与专业文档工作</strong>——以案为单位，结论标着出处，AI 修改全部落为原生 Word 修订，并支持通过本机 MCP 由 Claude Code、Grok Build（原 Cursor）或 Codex 驱动。
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
   </picture>
 </p>
 
-支持 HTTP 的客户端可以不用桥接器：`claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`。Cursor、Codex、Windsurf、Zed、Cline 与 Claude Desktop 的配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
+支持 HTTP 的客户端可以不用桥接器：`claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`。Grok Build（原 Cursor）、Codex、Windsurf、Zed、Cline 与 Claude Desktop 的配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
 
 ## 视频教程
 

@@ -9,7 +9,7 @@
 
 <p align="center">
   Programmers have long had their IDE: files, editing, search, versions and AI in one window.<br>
-  <strong>AI WorkDeck brings that infrastructure to legal and document-heavy work</strong> — organised by matter, every conclusion sourced, every AI edit delivered as native Word tracked changes, and drivable from Claude Code, Cursor or Codex over local MCP.
+  <strong>AI WorkDeck brings that infrastructure to legal and document-heavy work</strong> — organised by matter, every conclusion sourced, every AI edit delivered as native Word tracked changes, and drivable from Claude Code, Grok Build (formerly Cursor) or Codex over local MCP.
 </p>
 
 <p align="center">
@@ -107,7 +107,7 @@ AI WorkDeck runs a loopback-only [Model Context Protocol](https://modelcontextpr
   </picture>
 </p>
 
-Clients that speak HTTP can skip the bridge: `claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`. Cursor, Codex, Windsurf, Zed, Cline and Claude Desktop configs are in the [MCP server guide →](docs/mcp-server.md)
+Clients that speak HTTP can skip the bridge: `claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`. Grok Build (formerly Cursor), Codex, Windsurf, Zed, Cline and Claude Desktop configs are in the [MCP server guide →](docs/mcp-server.md)
 
 ## Video tutorials
 

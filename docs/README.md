@@ -17,7 +17,7 @@ New here? Start with the five documents below, then use the [contribution guide]
 
 ## Also useful / 其他常用
 
-- [mcp-server.md](mcp-server.md): use AI WorkDeck from Claude Code, Cursor and other MCP clients
+- [mcp-server.md](mcp-server.md): use AI WorkDeck from Claude Code, Grok Build (formerly Cursor) and other MCP clients
 - [self-hosting.md](self-hosting.md): minimal self-hosted deployment
 - [plugin-developer-journey.md](plugin-developer-journey.md): developer walkthrough from idea to submitted plugin
 - [PLUGIN_DISTRIBUTION.md](PLUGIN_DISTRIBUTION.md): submission, review and signing
