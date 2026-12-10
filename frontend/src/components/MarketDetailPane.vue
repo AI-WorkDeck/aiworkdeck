@@ -194,7 +194,7 @@
 
       <view v-if="loading" class="mdp-loading"><text>{{ $t('market.loadingEllipsis') }}</text></view>
       <view v-else-if="!marketInfo && !installedInfo" class="mdp-loading">
-        <text>{{ loadError ? $t('market.loadFailedPrefix', { error: loadError }) : $t('market.itemNotFound') }}</text>
+        <text>{{ busy ? $t('market.installingEllipsis') : loadError ? $t('market.loadFailedPrefix', { error: loadError }) : $t('market.itemNotFound') }}</text>
       </view>
 
       <template v-else>
@@ -448,6 +448,10 @@ export default {
       installedInfo: null,
       busy: false,
       pluginActionError: '',
+      // dev-board#2153 R3: the version a failed install was for; once a reload shows it installed, the error is stale
+      installFailedTarget: '',
+      // another surface (left list, Marketplace page) is installing this item: show progress here, not the old failure
+      otherSurfaceBusy: false,
       pluginActionHint: '',
       // 是否已连接官网账户；随广场列表响应下发（付费未购项据此在「购买」与「需连接账户」之间选）
       accountConnected: false,
@@ -710,6 +714,7 @@ export default {
     this.reload()
     uni.$on('awd:market-changed-from-sidebar', this.reload)
     uni.$on('awd:market-update-checked', this.onUpdatesChecked)
+    uni.$on('awd:market-action', this.onOtherSurfaceAction)
   },
   beforeUnmount() {
     this.reloadGeneration++
@@ -720,6 +725,7 @@ export default {
     uni.$off('awd:account-changed', this.loadContribution)
     uni.$off('awd:market-changed-from-sidebar', this.reload)
     uni.$off('awd:market-update-checked', this.onUpdatesChecked)
+    uni.$off('awd:market-action', this.onOtherSurfaceAction)
     this.stopPackPoll()
   },
   methods: {
@@ -739,6 +745,22 @@ export default {
       this.$refs.themePreview?.contentWindow?.postMessage({
         awd: 1, type: 'theme', theme: getResolvedTheme(), tokens: collectThemeTokens(), language: getAppLanguage(),
       }, '*')
+    },
+    onOtherSurfaceAction(p) {
+      if (!p || p.id !== this.spec.id) return
+      if (p.busy) {
+        if (this.busy) return
+        this.busy = true
+        this.otherSurfaceBusy = true
+        this.pluginActionError = ''
+        this.pluginActionHint = ''
+        this.installFailedTarget = ''
+        return
+      }
+      if (!this.otherSurfaceBusy) return
+      this.otherSurfaceBusy = false
+      this.busy = false
+      return this.reload()
     },
     onUpdatesChecked() {
       if (this.loading || this.busy) return
@@ -789,6 +811,11 @@ export default {
         // 本机已装的项即使广场挂了也照常展示（信息来自本地），不必报错打扰
         if (!this.marketInfo && !this.installedInfo && marketError) {
           this.loadError = marketError.message || this.$t('market.marketUnavailableShort')
+        }
+        if (this.installFailedTarget && this.installedInfo &&
+          (this.installFailedTarget === '*' || this.installedInfo.version === this.installFailedTarget)) {
+          this.pluginActionError = ''
+          this.installFailedTarget = ''
         }
       } catch (e) {
         console.error('加载详情失败:', e)
@@ -1208,6 +1235,7 @@ export default {
       if (!ok) { this.busy = false; return }
       this.pluginActionError = ''
       this.pluginActionHint = ''
+      this.installFailedTarget = ''
       try {
         try {
           await (m.bundled ? installBundledPlugin(this.spec.id) : installMarketPlugin(this.spec.id))
@@ -1254,6 +1282,7 @@ export default {
         this.pluginActionError = isUpdate
           ? this.$t('market.updateFailed') + ' ' + this.actionFailureText(e, 'market.installFailedNeedAdmin')
           : this.actionFailureText(e, 'market.installFailedNeedAdmin')
+        this.installFailedTarget = confirmedVersion || '*'
         uni.showToast({ title: this.pluginActionError, icon: 'none' })
       } finally {
         this.busy = false
