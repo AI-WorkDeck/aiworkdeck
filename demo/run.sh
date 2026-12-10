@@ -7,6 +7,7 @@
 # Everything lives under demo/.run/ (git-ignored); it never touches ~/.aiworkdeck.
 #   PORT=8080            public port           AWD_DEMO_REBUILD=1   force a rebuild
 #   AWD_NO_OPEN=1        do not open a browser
+#   DEMO_MIRROR=cn       Maven and npm downloads through mainland mirrors (Aliyun, npmmirror)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$ROOT/demo/.run"
@@ -23,6 +24,10 @@ JAVA_MAJOR="$(java -version 2>&1 | sed -n 's/.*version "\([0-9]*\).*/\1/p' | hea
 [ "$JAVA_MAJOR" = "21" ] || die "JDK 21 required (found: ${JAVA_MAJOR:-none}); set JAVA_HOME"
 if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then die "port $PORT is in use; try PORT=8081 ./demo/run.sh"; fi
 
+MVN_SETTINGS=()
+if [ "${DEMO_MIRROR:-}" = cn ]; then
+  MVN_SETTINGS=(-s "$ROOT/demo/tools/maven-cn.xml"); export npm_config_registry=https://registry.npmmirror.com/
+fi
 mkdir -p "$RUN"
 if [ "${AWD_DEMO_REBUILD:-0}" = 1 ] || [ ! -f "$RUN/out/web/index.html" ]; then
   echo "== building the workbench and editor engine (first run only)"
@@ -30,8 +35,8 @@ if [ "${AWD_DEMO_REBUILD:-0}" = 1 ] || [ ! -f "$RUN/out/web/index.html" ]; then
 fi
 if [ "${AWD_DEMO_REBUILD:-0}" = 1 ] || [ ! -f "$RUN/backend.jar" ]; then
   echo "== building the backend (first run only)"
-  mvn -B -q -f "$ROOT/backend/plugin-api/pom.xml" install -DskipTests
-  mvn -B -q -f "$ROOT/backend/pom.xml" -DskipTests package
+  mvn -B -q ${MVN_SETTINGS[@]+"${MVN_SETTINGS[@]}"} -f "$ROOT/backend/plugin-api/pom.xml" install -DskipTests
+  mvn -B -q ${MVN_SETTINGS[@]+"${MVN_SETTINGS[@]}"} -f "$ROOT/backend/pom.xml" -DskipTests package
   cp "$ROOT"/backend/target/backend-*.jar "$RUN/backend.jar"
 fi
 
