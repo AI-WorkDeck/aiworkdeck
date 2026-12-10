@@ -98,7 +98,7 @@ try {
   }, c)
 
   // ================= Word =================
-  const texts = ['SOURCE paragraph with the look.', 'TARGET one plain words.', 'TARGET two plain words.', 'TARGET three plain words.', 'TARGET four plain words.', 'TARGET five plain words.', 'TARGET six plain words.']
+  const texts = ['SOURCE paragraph with the look.', 'TARGET one plain words.', 'TARGET two plain words.', 'TARGET three plain words.', 'TARGET four plain words.', 'TARGET five plain words.', 'TARGET six plain words.', 'WARM-UP drag target.']
   await ok('goto', { type: 'start' })
   for (const t of texts) { await ok('insert_at_cursor', { text: t }); await ok('insert_paragraph') }
   await ok('select_paragraph', { index: 0 })
@@ -117,6 +117,16 @@ try {
   // 从文字左侧外 4px 拖到右侧外 4px：落点在字形里会让首字落在选区外（CI 字体与本机不同时见过）。
   const drag = async ([a, b]) => { await page.mouse.move(a.x - 4, a.y); await page.mouse.down(); await page.mouse.move(b.x + 4, b.y, { steps: 8 }); await page.mouse.up(); await pause(400) }
 
+  // dev-board#2196: Writer drops mouse moves while the engine is busy (a slow first-time job early in a
+  // session), turning the first drag of a session into a click. Warm up with a plain drag-select first,
+  // retried until it selects text, so the painter checks below measure the painter and not engine start-up.
+  let warm = ''
+  for (let k = 0; k < 5 && !warm; k++) {
+    if (k) await pause(1000)
+    await drag(await paraSpan(7))
+    const s = await ok('get_selection'); warm = s.text || s.selectedText || ''
+  }
+  check('word: warm-up drag selects text', warm.includes('WARM-UP'), warm)
   await sourceCaret()
   check('word: painter off at start', (await painter()) === false)
   let r = await ok('ui_command', { name: 'format_painter_once' })

@@ -45,3 +45,28 @@ test('slow exports wait for 3.5 s of quiet and are only forced after max(60 s, 4
 test('autoSave takes both numbers from autoSaveGate', () => {
   assert.match(src, /const \{ idleMs: idleNeeded, forceAfterMs: forceAfter \} = autoSaveGate\(this\._lastExportMs, this\._cmdBusy > 0\)/)
 })
+
+// dev-board#2196: Writer drops mouse moves while an export runs, so autosave must not start an export
+// while a mouse button is down or within 300 ms of a press (a forced save included).
+const holdStart = src.indexOf('function pointerHoldsSave(')
+const holdConsts = src.match(/const POINTER_SAVE_HOLD_MS = \d+\nconst POINTER_STUCK_MS = \d+/)[0]
+const holds = new Function(holdConsts + '\n' + src.slice(holdStart, src.indexOf('\n}\n', holdStart) + 2) + '\nreturn pointerHoldsSave')()
+
+test('a held mouse button or a press in the last 300 ms holds the autosave export', () => {
+  assert.equal(holds(0, 0, 5000), false, 'no press yet')
+  assert.equal(holds(1000, 0, 1100), true, 'button down')
+  assert.equal(holds(1000, 0, 20000), true, 'long drag still down')
+  assert.equal(holds(1000, 0, 31001), false, 'press with no release is ignored after 30 s')
+  assert.equal(holds(1000, 1050, 1200), true, 'quick click: within 300 ms of the press')
+  assert.equal(holds(1000, 1050, 1300), false, '300 ms after the press, released')
+  assert.equal(holds(1000, 900, 1200), true, 'an older release does not count')
+})
+
+test('autoSave checks the pointer before any export, ahead of the forced-save ceiling', () => {
+  const body = src.slice(src.indexOf('    async autoSave() {'))
+  const hold = body.indexOf('pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())')
+  assert.ok(hold > 0 && hold < body.indexOf('autoSaveGate(') && hold < body.indexOf('this.saveDocument('))
+  assert.match(src, /msg\.type === 'pointer'\) \{\n\s+if \(msg\.down\) this\._pointerDownAt = Date\.now\(\)\n\s+else this\._pointerUpAt = Date\.now\(\)/)
+  const guest = fs.readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  assert.match(guest, /\['pointerdown', 'pointerup', 'pointercancel'\][\s\S]{0,200}type: 'pointer', down: event === 'pointerdown'/)
+})
