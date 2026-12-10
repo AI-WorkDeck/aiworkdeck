@@ -40,7 +40,7 @@
 3. 接入 Claude Code：
 
 ```bash
-claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.1
+claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2
 ```
 
 在 Mac 上用 v0.94.1 实测：服务打开之后，从接入到收到第一条回答不到 30 秒。接着粘贴一条提示词：

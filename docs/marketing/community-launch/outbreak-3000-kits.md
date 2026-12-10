@@ -37,7 +37,7 @@
 - **Name**: `AI WorkDeck Local MCP Server`
 - **One-liner**: `Local-first MCP server that lets Claude Code, Cursor, and Claude Desktop read project files and propose reviewable Word (.docx) tracked changes (w:ins / w:del) without overwriting the file.`
 - **Repo / Docs**: `https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md`
-- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge@0.1.1`)
+- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2`)
 - **Key Tools**: `list_projects`, `list_project_files`, `read_file`, `search_project`, `propose_revision`
 
 ### 1.3 Reddit Native Post (`r/ClaudeAI` or `r/cursor` — pick one per week)
