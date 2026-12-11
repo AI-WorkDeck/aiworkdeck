@@ -85,4 +85,27 @@ class LawFirmWorkflowGatewayTest {
             verify(firmCloud,never()).execute(any(),any(),any());verifyNoInteractions(service);
         } finally {server.stop(0);}
     }
+
+    /** The cloud's error text reaches the user verbatim, so the relay must tell the cloud the user's language. */
+    @Test void cloudRelaySendsTheUsersLanguage() throws Exception {
+        var cloud=mock(OfficialCloudService.class);var account=mock(AccountService.class);var service=mock(LawFirmWorkflowService.class);
+        var firmCloud=mock(LawFirmCloudService.class);
+        when(firmCloud.featureOf("pitch.context")).thenReturn("cloud");when(firmCloud.pluginMayCall("pitch-materials","pitch.context")).thenReturn(true);
+        var server=com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        AtomicReference<String> language=new AtomicReference<>();
+        server.createContext("/",exchange->{
+            language.set(exchange.getRequestHeaders().getFirst("X-App-Language"));exchange.getRequestBody().readAllBytes();
+            byte[] body="{\"code\":0,\"data\":{\"ok\":true}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200,body.length);exchange.getResponseBody().write(body);exchange.close();
+        });server.start();
+        try {
+            var connection=new CloudConnection();connection.setAccountFingerprint("synthetic-a");connection.setServerUrl("http://127.0.0.1:"+server.getAddress().getPort());connection.setDeviceToken("synthetic-token");
+            when(cloud.connectOfficial(1L)).thenReturn(connection);when(account.accountFingerprintOrNull()).thenReturn("synthetic-a");
+            var gateway=new LawFirmWorkflowGateway(true,cloud,account,service,new ObjectMapper());gateway.setFirmCloud(firmCloud);
+            com.checkba.service.AppLanguageScope.run("en-US",()->gateway.executeCloudForPlugin("pitch-materials",1L,"pitch.context",Map.of()));
+            assertEquals("en-US",language.get());
+            com.checkba.service.AppLanguageScope.run("zh-CN",()->gateway.execute(1L,"workflowOverview",Map.of()));
+            assertEquals("zh-CN",language.get(),"the conflict relay carries the language too");
+        } finally {server.stop(0);}
+    }
 }

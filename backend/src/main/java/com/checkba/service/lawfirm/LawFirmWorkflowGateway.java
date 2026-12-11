@@ -80,7 +80,9 @@ public class LawFirmWorkflowGateway implements LawFirmCloudCaller {
             byte[] payload=mapper.writeValueAsBytes(Map.of("action",action,"params",params==null?Map.of():params));
             if(payload.length>maxRequest)throw new IllegalArgumentException(tooLarge);
             var request=HttpRequest.newBuilder(URI.create(connection.getServerUrl()+path))
-                    .timeout(Duration.ofSeconds(30)).header("Content-Type","application/json").header("X-Session-Id",connection.getDeviceToken()).POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+                    .timeout(Duration.ofSeconds(30)).header("Content-Type","application/json").header("X-Session-Id",connection.getDeviceToken())
+                    // The cloud answers in its own default language unless told; its error text reaches the user verbatim
+                    .header(com.checkba.config.AppLanguageRequestFilter.HEADER,LangText.localeCode()).POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
             var response=http.send(request,HttpResponse.BodyHandlers.ofInputStream());byte[] bytes;
             try(var stream=new com.checkba.util.DeadlineInputStream(response.body(),Duration.ofSeconds(30))){bytes=stream.readNBytes(maxResponse+1);}
             if(!fingerprint.equals(account.accountFingerprintOrNull()))throw changed();
