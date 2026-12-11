@@ -129,7 +129,7 @@ Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai
 **Self-contained local demo (no account, no model key).** Starts the workbench on `http://localhost:8080` with a fictional US–Asia supply dispute preloaded: accept/reject AI redlines, click a citation to jump to the source passage, and merge two contract drafts ([walkthrough and screenshots](docs/demo.md)):
 
 ```bash
-# Prebuilt image (~30 seconds)
+# Prebuilt image (linux/amd64; from mainland China, build locally: see docs/demo.md)
 docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
 
 # Or build locally from source (pass DEMO_LANG=zh for the Chinese case)

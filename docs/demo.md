@@ -9,13 +9,15 @@ The case is a synthetic US-Asia equipment supply dispute (Harborview Components 
 
 ## Start it
 
-**Fastest path (prebuilt image, ~30 seconds):**
+**Fastest path (prebuilt image):**
 
 ```bash
 docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
 ```
 
 For the Chinese demo case, pass `-e DEMO_LANG=zh`.
+
+The prebuilt image is built for linux/amd64 only. On a Mac with Apple silicon, Docker runs it under emulation, which is slower; a local build (below) is native arm64. In mainland China, build locally instead: see [In mainland China](#in-mainland-china).
 
 **Or build locally from source:**
 
@@ -33,7 +35,7 @@ Reset to the original state: `docker compose -f demo/compose.yml down -v`.
 
 ### In mainland China
 
-Measured on a mainland home line (December 2026, Apple silicon Mac, empty Docker caches): the first `docker compose -f demo/compose.yml up --build` took **about 17 minutes**; a rebuild with warm caches was ready in 16 seconds. The editor engine and fonts come from our Beijing mirror (5 seconds). The time goes to downloading the base images from Docker Hub (about 8 minutes) and Maven dependencies (about 8 minutes). A prebuilt mainland-hosted demo image, which skips the build, is on the way (dev-board#2216).
+Measured on a mainland home line (December 2026, Apple silicon Mac, empty Docker caches): the first `docker compose -f demo/compose.yml up --build` took **about 17 minutes**; a rebuild with warm caches was ready in 16 seconds. The editor engine and fonts come from our Beijing mirror (5 seconds). The time goes to downloading the base images from Docker Hub (about 8 minutes) and Maven dependencies (about 8 minutes). The prebuilt image on ghcr.io is not a shortcut there: on the same line it downloaded at about 17 KB/s (December 2026), which is hours for the whole image, so build locally.
 
 What you need:
 
@@ -47,7 +49,7 @@ What you need:
 - Maven and npm: build with `DEMO_MIRROR=cn docker compose -f demo/compose.yml up --build` (or `DEMO_MIRROR=cn ./demo/run.sh`). Maven then downloads through the Aliyun public mirror and npm through npmmirror. On our line this cut the first build from about 17 to about 10 minutes (Maven 8 to 4.5 minutes, `npm ci` 82 to 7 seconds); what remains is mostly the base images from Docker Hub.
 - Source: the ZIP (**Code › Download ZIP**, ~90 MB) is more reliable than a full `git clone`, which stalled on our line.
 
-On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo images are native arm64 and do not need Rosetta.
+On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. Images you build locally are native arm64 and do not need Rosetta; only the prebuilt ghcr.io image (amd64) runs under emulation.
 
 ## Step 1: AI redline you accept or reject
 

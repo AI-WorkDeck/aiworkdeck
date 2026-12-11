@@ -129,7 +129,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 <strong>本地一键演示（无需账号、无需模型 Key）。</strong>在 `http://localhost:8080` 起一个预装虚构案件的工作台：接受 / 拒绝 AI 修订、点引用跳到原文、对两个合同版本做 Git 合并（[操作步骤与截图](docs/demo.md)）：
 
 ```bash
-# 预构建镜像（约 30 秒启动；加 -e DEMO_LANG=zh 切换中文示范案卷）
+# 预构建镜像（仅 linux/amd64；中国大陆下载 ghcr.io 很慢，请用下方本地构建，见 docs/demo.md；加 -e DEMO_LANG=zh 切换中文示范案卷）
 docker run --rm -p 127.0.0.1:8080:8080 -e DEMO_LANG=zh ghcr.io/ai-workdeck/aiworkdeck-demo:latest
 
 # 或从源码本地构建
