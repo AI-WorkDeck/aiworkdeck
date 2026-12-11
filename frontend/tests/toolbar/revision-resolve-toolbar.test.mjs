@@ -182,6 +182,11 @@ test('resolve_revision_at_cursor：hit 永远优先；touch/after 只选中；�
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'MOVED_TO_NEXT_REVISION', 'my own change next to another one: two presses')
   ;({ EXEC, calls } = make({ hit: null, touches: [mine], after: null }, ''))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'MOVED_TO_NEXT_REVISION', 'no signed-in author: nothing counts as own')
+  for (const placeholder of ['本机用户', 'Local user', 'Utilisateur local', '未知作者', 'Unknown Author']) {
+    ;({ EXEC, calls } = make({ hit: null, touches: [{ ...X, author: placeholder }], after: null }, placeholder))
+    assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject' }).code, 'MOVED_TO_NEXT_REVISION', `review r3 M2: placeholder author ${placeholder} is not a person: two presses`)
+    assert.deepEqual(resolved(calls), [])
+  }
   ;({ EXEC, calls } = make({ hit: null, touches: [], after: Y }))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept', __atCursorConfirmed: 'y' }).code, 'MOVED_TO_NEXT_REVISION', 'after (not touching) is never resolved by confirmation alone')
   ;({ EXEC, calls } = make({ hit: null, touches: [X], after: Y }))
@@ -193,6 +198,13 @@ test('resolve_revision_at_cursor：hit 永远优先；touch/after 只选中；�
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', __revisionViewBefore: 'final' }).code, 'MOVED_TO_NEXT_REVISION', 'Final view: an insertion is visible text, it is selected as usual')
   ;({ EXEC, calls } = make({ hit: null, touches: [], after: null }))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'NO_REVISION_AT_CURSOR')
+})
+
+test('worker 的非人名署名表 = editorAuthor.js 的 PLACEHOLDER_AUTHOR_NAMES + 引擎兜底作者', async () => {
+  const { PLACEHOLDER_AUTHOR_NAMES } = await import('../../src/utils/editorAuthor.js')
+  const src = WORKER.slice(WORKER.indexOf('const NOT_A_PERSON_AUTHORS = '), WORKER.indexOf('function isOwnRevisionAuthor('))
+  const list = new Function(src + '; return NOT_A_PERSON_AUTHORS')()
+  assert.deepEqual(list, [...PLACEHOLDER_AUTHOR_NAMES, '未知作者', 'Unknown Author'])
 })
 
 test('工具条两次按下：第一次的 identifier 随第二次发回；toast 按 code 取 i18n 键', async () => {
@@ -246,16 +258,17 @@ test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline und
 // Review r2 M1/S1/S4: the press-1 change is confirmed only while the caret, the undo top and the document are unchanged.
 test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈顶/文档都没变才把它交给第二次', () => {
   const src = WORKER.slice(WORKER.indexOf('function runRevisionResolution('), WORKER.indexOf('function execCommand('))
-  let caret = 5, undoTop = 'u1', model = {}
+  let caret = 5, undoTop = 'u1', model = {}, redlines = 3
   const h = {
     isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
     revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {},
     topUndoEntry: () => ({ title: undoTop }), sameUndoEntry: (a, b) => a.title === b.title, rememberInlineUndo() {},
+    countRedlines: () => redlines,
     tableFail: (m) => ({ success: false, message: m }),
     get xModel() { return Object.assign(model, { refresh() {}, getUndoManager: () => ({}) }) },
   }
   const run = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-    withViewOnlyChange, applyRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h;
+    withViewOnlyChange, applyRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail, countRedlines } = h;
     let atCursorPending = null;
     const ctrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts: (a, b) => Math.sign(b - a) }), getStart: () => h.caret(), getEnd: () => h.caret() }) };
     ${WORKER.slice(WORKER.indexOf('function atCursorState('), WORKER.indexOf('function selectionTouchesDeletion('))}
@@ -270,6 +283,8 @@ test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈�
   assert.equal(press(false), null, 'the caret moved (a click elsewhere): not confirmed')
   press(true); undoTop = 'u2'
   assert.equal(press(false), null, 'an edit or undo since press 1: not confirmed')
+  press(true); redlines = 4
+  assert.equal(press(false), null, 'review r3: the redline count changed (an edit with a full undo stack leaves the top as it was): not confirmed')
   press(true); model = {}
   assert.equal(press(false), null, 'another document: not confirmed')
   press(true)

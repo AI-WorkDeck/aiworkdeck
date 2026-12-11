@@ -5373,16 +5373,31 @@ function revisionIndexAtCursor() {
 // dev-board#2253: what the last at-cursor press selected (token) and the state it left behind in the user's view: the
 // caret range and the top of the undo stack. The next press confirms that change only while all three are unchanged
 // and the document is the same; a click, an edit, an undo or another document drops it. One-shot.
+// The undo top alone misses an edit once the stack is full (depth and title stay the same), so the redline count is
+// compared too (review r3). The record is action-agnostic: Accept on press 1 then Reject on press 2 rejects that change.
 let atCursorPending = null;
 function atCursorToken(e) { return e.identifier || 'index:' + e.index; }
+// Review r3 M2: author names that are not a person, so equality with humanAuthor proves nothing (a colleague who
+// reviewed in local mode, and pre-D8 documents, sign the same placeholder). Same list as PLACEHOLDER_AUTHOR_NAMES in
+// src/utils/editorAuthor.js (the worker cannot import it; tests/toolbar/revision-resolve-toolbar.test.mjs keeps them
+// equal), plus the engine's own empty-author fallback (zh-CN 未知作者, en-US Unknown Author).
+const NOT_A_PERSON_AUTHORS = ['本机用户', '本機用戶', 'Local user', 'ローカルユーザー', '로컬 사용자', 'ผู้ใช้ในเครื่อง',
+  'Pengguna tempatan', 'Pengguna lokal', 'Người dùng cục bộ', 'Utilisateur local',
+  'Lokaler Benutzer', 'Usuario local', 'Usuário local', 'Utente locale',
+  'Локальный пользователь', 'Τοπικός χρήστης', 'Yerel kullanıcı', 'Lokale gebruiker',
+  'स्थानीय उपयोगकर्ता', 'مستخدم محلي', '未知作者', 'Unknown Author'];
+function isOwnRevisionAuthor(author, me) {
+  const name = String(me == null ? '' : me).trim();
+  return !!name && NOT_A_PERSON_AUTHORS.indexOf(name) < 0 && String(author == null ? '' : author).trim() === name;
+}
 function atCursorState() {
   const vc = ctrl.getViewCursor();
-  return { model: xModel, text: vc.getText(), start: vc.getStart(), end: vc.getEnd(), undo: topUndoEntry(xModel.getUndoManager(), 'undo') };
+  return { model: xModel, text: vc.getText(), start: vc.getStart(), end: vc.getEnd(), undo: topUndoEntry(xModel.getUndoManager(), 'undo'), redlines: countRedlines() };
 }
 function atCursorStateUnchanged(a) {
   try {
     const b = atCursorState();
-    return a.model === b.model && sameUndoEntry(a.undo, b.undo)
+    return a.model === b.model && sameUndoEntry(a.undo, b.undo) && a.redlines === b.redlines
       && a.text.compareRegionStarts(a.start, b.start) === 0 && a.text.compareRegionStarts(a.end, b.end) === 0;
   } catch (e) { return false; }
 }
@@ -10957,6 +10972,7 @@ const EXEC = {
   // dev-board#2253：不处置用户没看到的修订（光标留在 P1，「拒绝」撤回了两段外审阅人的段落标记删除）。
   // - 光标/选区严格落在修订内（hit）：第一次就处置它；hit 永远优先（审查 r2 M1）。
   // - 只贴着修订端点（touches）：若只有一条且是当前用户自己的修订，一次处置（刚打完字/刚删完就按）；
+  //   「自己的」须是真名：免登占位名（本机用户 等）与引擎兜底的未知作者不算（审查 r3 M2，同事也可能署同一个占位名）；
   //   否则第一次只选中第一条贴合的修订，回 MOVED_TO_NEXT_REVISION + identifier（读不到时为 'index:N'）。
   // - 光标处没有修订（after，#1287）：同样只选中往后第一条。
   // 第二次按下：上一次选中的那条仍贴着光标、且光标、撤销栈顶、文档都没变（atCursorPending，由
@@ -10971,7 +10987,7 @@ const EXEC = {
     const want = p && typeof p.expectedIdentifier === 'string' && p.expectedIdentifier ? p.expectedIdentifier : null;
     const confirmed = confirmedToken && (!want || want === confirmedToken)
       ? at.touches.find(function (c) { return atCursorToken(c) === confirmedToken; }) : null;
-    const own = at.touches.length === 1 && humanAuthor && at.touches[0].author === humanAuthor ? at.touches[0] : null;
+    const own = at.touches.length === 1 && isOwnRevisionAuthor(at.touches[0].author, humanAuthor) ? at.touches[0] : null;
     const resolveNow = at.hit || confirmed || own;
     const target = resolveNow || at.touches[0] || at.after;
     if (!target) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
