@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Viết ghi chú diễn giả",
     "office_audit_structure": "Kiểm tra cấu trúc tài liệu"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn, nên không có gì được thay đổi. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Vùng sắp xếp có các ô đã hợp nhất. Hãy hủy hợp nhất trước khi sắp xếp.",
     "SHEET_SORT_FAILED": "Sắp xếp thất bại. Đọc lại và kiểm tra trang tính trước khi thử lại.",

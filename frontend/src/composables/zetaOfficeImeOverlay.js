@@ -330,10 +330,13 @@ export function attachImeOverlay({ canvas, commit, getCursorRaw, onEnter, sendCo
   const reportError = error => {
     const message = String(error?.error || error?.message || error || '编辑未完成，请重试')
     log('overlay input error: ' + message)
-    if (typeof onError === 'function') onError(message)
+    if (typeof onError === 'function') onError(message, error?.code)
   }
   const checked = result => {
-    if (result?.success === false || result?.truncated) throw new Error(result.error || result.message || '内容未完整处理，请缩小范围后重试')
+    if (result?.success === false || result?.truncated) {
+      // code: a worker refusal the host shows in the user's language (editor.inputErrors)
+      throw Object.assign(new Error(result.error || result.message || '内容未完整处理，请缩小范围后重试'), result.code ? { code: result.code } : {})
+    }
     return result
   }
   const doCommit = (t) => {

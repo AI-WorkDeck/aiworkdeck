@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "発表者ノートを書き込む",
     "office_audit_structure": "文書構造を検証"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "選択範囲が複数の表のセルにまたがっており、他の人の削除が非表示になっているため、何も変更していません。セルを 1 つずつ編集するか、「インライン マークアップ」表示に切り替えてください。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "並べ替え範囲に結合セルが含まれています。結合を解除してから並べ替えてください。",
     "SHEET_SORT_FAILED": "並べ替えに失敗しました。シートを読み直して確認してから再試行してください。",

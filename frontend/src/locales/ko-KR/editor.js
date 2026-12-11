@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "발표자 노트 쓰기",
     "office_audit_structure": "문서 구조 검토"
   },
+  inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있어 아무것도 변경하지 않았습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "정렬 범위에 병합된 셀이 있습니다. 병합을 해제한 후 정렬하세요.",
     "SHEET_SORT_FAILED": "정렬하지 못했습니다. 시트를 다시 읽고 확인한 후 재시도하세요.",

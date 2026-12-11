@@ -1618,7 +1618,8 @@ export default {
           if (msg.down) this._pointerDownAt = Date.now()
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
-          this.inputError = String(msg.message || '')
+          const key = msg.code ? 'editor.inputErrors.' + msg.code : ''
+          this.inputError = key && this.$te(key) ? this.$t(key) : String(msg.message || '')
         } else if (msg.type === 'modified') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           if (this.inputError) this.inputError = ''

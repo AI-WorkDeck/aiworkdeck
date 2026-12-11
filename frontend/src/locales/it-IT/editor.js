@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Scrivi note del relatore",
     "office_audit_structure": "Verifica struttura del documento"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste, quindi non è stato modificato nulla. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "L’intervallo da ordinare contiene celle unite. Separale prima di ordinare.",
     "SHEET_SORT_FAILED": "Ordinamento non riuscito. Rileggi e controlla il foglio prima di riprovare.",

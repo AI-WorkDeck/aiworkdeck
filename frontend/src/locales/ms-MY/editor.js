@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Tulis nota pembentang",
     "office_audit_structure": "Semak struktur dokumen"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan, jadi tiada apa-apa yang diubah. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Julat pengisihan mengandungi sel yang digabungkan. Nyahgabungkan sel sebelum mengisih.",
     "SHEET_SORT_FAILED": "Pengisihan gagal. Baca semula dan semak helaian sebelum mencuba lagi.",

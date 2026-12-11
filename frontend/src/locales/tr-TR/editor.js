@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Konuşmacı notlarını yaz",
     "office_audit_structure": "Belge yapısını denetle"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli olduğundan hiçbir şey değiştirilmedi. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Sıralama aralığında birleştirilmiş hücreler var. Sıralamadan önce birleştirmeyi kaldırın.",
     "SHEET_SORT_FAILED": "Sıralama başarısız oldu. Yeniden denemeden önce çalışma sayfasını okuyup kontrol edin.",

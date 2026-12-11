@@ -26,6 +26,7 @@ export default {
     "office_ppt_write_notes": "Write speaker notes",
     "office_audit_structure": "Audit document structure"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden, so nothing was changed. Edit one cell at a time, or switch to the “Inline markup” view." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "The sort range contains merged cells. Unmerge them before sorting.",
     "SHEET_SORT_FAILED": "Sorting failed. Read the worksheet again before retrying.",

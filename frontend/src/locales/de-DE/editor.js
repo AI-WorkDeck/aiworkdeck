@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Sprechernotizen schreiben",
     "office_audit_structure": "Dokumentstruktur prüfen"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind; es wurde nichts geändert. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Der Sortierbereich enthält verbundene Zellen. Heben Sie die Verbindung vor dem Sortieren auf.",
     "SHEET_SORT_FAILED": "Sortieren fehlgeschlagen. Lesen und prüfen Sie das Blatt vor einem erneuten Versuch.",

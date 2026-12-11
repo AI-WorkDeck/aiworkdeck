@@ -23,9 +23,11 @@ const JOINED = [T('甲乙'), DEL('7', true), T('丙丁')]
 function rig({
   writer = true, recording = true, view = 'final', collapsed = true, cell = false, edge = false, moves = true,
   ch = '乙', portions = JOINED, startPara = null, filler = 0, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true, endDies = false,
+  story = 'body',
 } = {}) {
   const made = [], released = [], log = []
-  const own = (o) => { made.push(o); return o }
+  // every range answers getText() with the body, as xModel.getText() does (the gate reads the range's own text, db#2259)
+  const own = (o) => { made.push(o); if (o && typeof o === 'object' && !o.getText && o !== body) o.getText = () => own(body); return o }
   const enumOf = (items) => own({ i: 0, hasMoreElements() { return this.i < items.length }, nextElement() { return items[this.i++] } })
   // lazy: an element counts as made only once the code under test asks for it (early returns must not look like leaks)
   const lazyEnumOf = (items, make) => own({ i: 0, hasMoreElements() { return this.i < items.length }, nextElement() { return make(items[this.i++]) } })
@@ -33,7 +35,10 @@ function rig({
   const vc = {
     collapsed,
     isCollapsed() { return this.collapsed },
-    getPropertyValue: (n) => (n === 'Cell' && cell ? {} : null),
+    // story 'cell': the selection is inside one table cell (its own text works, the document body does not take it);
+    // 'cells': it spans table cells (no single text takes it)
+    getPropertyValue: (n) => (n === 'Cell' && (cell || story !== 'body') ? {} : null),
+    getText: () => own(body),
     gotoRange(r, expand) { if (endDies && r.at === 'e') throw Error('RuntimeException'); log.push(`goto:${r.at}:${expand}`); if (expand) this.collapsed = false },
     collapseToEnd() { log.push('collapseToEnd'); this.collapsed = true },
     collapseToStart() { log.push('collapseToStart'); this.collapsed = true },
@@ -48,7 +53,7 @@ function rig({
     // positions with a name compare by name (marksInside skips a mark at a selection edge); the rest are equal
     compareRegionStarts: (a, b) => { if (foreign) throw Error('IllegalArgumentException'); return a && b && a.at && b.at && a.at !== b.at ? 1 : 0 },
     createTextCursorByRange(r) {
-      if (foreign) throw Error('IllegalArgumentException')
+      if (foreign || (story === 'cells' && r === vc)) throw Error('IllegalArgumentException')
       if (r === vc) {
         let str = ''
         return own({
@@ -85,7 +90,8 @@ function rig({
     },
   })
   const um = { enterUndoContext: () => log.push('undo{'), leaveUndoContext: () => log.push('}undo') }
-  const xModel = { getText: () => own(body), refresh: () => log.push('refresh'), getUndoManager: () => um }
+  const outside = { getStart: () => own({}), compareRegionStarts() { throw Error('IllegalArgumentException') }, createTextCursorByRange() { throw Error('IllegalArgumentException') } }
+  const xModel = { getText: () => own(story === 'cell' ? outside : body), refresh: () => log.push('refresh'), getUndoManager: () => um }
   const paraIndex = { model: null, ranges: null, total: 0, viewMode: view }
   const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
     'recordChangesOn', 'readShowChanges', 'readShowChangesInMargin', 'withViewOnlyChange', 'applyRevisionView',
@@ -348,6 +354,49 @@ test('every selection edit route goes through acrossHiddenMark', () => {
   const body = (name) => source.slice(source.indexOf(name), source.indexOf('\n  },\n', source.indexOf(name)))
   assert.match(source.slice(source.indexOf('function typeOverSelection('), source.indexOf('function atHyperlinkEnd(')), /return acrossHiddenMark\(function/)
   assert.match(body('  replace_selection(p) {'), /return acrossHiddenMark\(function/)
-  assert.match(body('  delete_selection() {'), /const r = acrossHiddenMark\(function \(\) \{ vc\.setString\(''\); \}, '删除', true\);\n    if \(r && r\.success === false\) return r;/)
-  assert.match(source.slice(source.indexOf('function deleteKey('), source.indexOf('function finalViewTracked(')), /isCollapsed\(\)\) acrossHiddenMark\(function \(\) \{ textOnlyIf\(inPara, dispatch\); \}, '删除', true\)/)
+  assert.match(body('  delete_selection() {'), /const r = acrossHiddenMark\(function \(\) \{ vc\.setString\(''\); \}, '删除', true, true\);\n    if \(r && r\.success === false\) return r;/)
+  assert.match(source.slice(source.indexOf('function deleteKey('), source.indexOf('function finalViewTracked(')), /isCollapsed\(\)\) return acrossHiddenMark\(function \(\) \{ textOnlyIf\(inPara, dispatch\); \}, '删除', true, anyStory\)/)
+})
+
+// dev-board#2259: the selection gate reads the selection's own text, so a selection inside one table cell (or a
+// header/footer, footnote, frame) is gated like body text for paste/replace, cut and the AI tools. Keys and typing
+// over a selection keep the old reach (body text outside tables) in this cut.
+test('a selection inside one table cell: paste/replace, cut and the AI tools take the detour in the cell; keys do not (db#2259)', () => {
+  for (const view of ['final', 'margin', 'balloons']) {
+    const r = rig({ view, collapsed: false, story: 'cell' })
+    const out = r.acrossHiddenMark(() => { r.log.push('edit@' + r.view()); return { success: true } }, '替换', false, true)
+    assert.deepEqual(out, { success: true }, view)
+    if (view === 'final') assert.ok(r.log.includes('view:all') && r.log.includes('edit@all'), 'final: the edit runs in the inline view')
+    else assert.deepEqual(r.log, ['undo{', 'cut:m7..e', 'cut:s..m7', 'goto:e:false', `edit@${view}`, '}undo'], `${view}: the pieces around the hidden deletion`)
+    assert.equal(r.view(), view); assert.deepEqual(r.leaked(), [])
+    const cut = rig({ view, collapsed: false, story: 'cell' })
+    cut.deleteKey(false, cut.dispatch, true)
+    assert.ok(cut.log.includes(view === 'final' ? 'view:all' : 'cut:s..m7'), `${view}: a cut is gated in the cell`)
+    assert.deepEqual(cut.leaked(), [])
+    const key = rig({ view, collapsed: false, story: 'cell' })
+    key.deleteKey(false, key.dispatch)
+    assert.deepEqual(key.log, [`dispatch@${view}:sel:depth0`], `${view}: a key in a cell is left to the engine`)
+    const typed = rig({ view, collapsed: false, story: 'cell' })
+    assert.equal(typed.acrossHiddenMark(() => 'typed', '输入'), 'typed')
+    assert.deepEqual(typed.log, [], `${view}: typing over a cell selection is left as it was`)
+  }
+})
+
+test('a selection across table cells: selection edits are refused and change nothing; keys and unhidden views go on (db#2259)', () => {
+  for (const view of ['final', 'margin', 'balloons']) {
+    const r = rig({ view, collapsed: false, story: 'cells' })
+    let ran = false
+    const out = r.acrossHiddenMark(() => { ran = true }, '替换', false, true)
+    assert.equal(out.success, false, view); assert.match(out.message, /table cells/)
+    assert.equal(ran, false); assert.deepEqual(r.log, [], `${view}: nothing written, no view switch`)
+    assert.deepEqual(r.leaked(), [])
+    const cut = rig({ view, collapsed: false, story: 'cells' })
+    assert.equal(cut.deleteKey(false, cut.dispatch, true).success, false, `${view}: a cut is refused`)
+    assert.deepEqual(cut.log, [])
+    const key = rig({ view, collapsed: false, story: 'cells' })
+    key.deleteKey(false, key.dispatch)
+    assert.deepEqual(key.log, [`dispatch@${view}:sel:depth0`], `${view}: a key goes to the engine`)
+  }
+  const shown = rig({ view: 'all', collapsed: false, story: 'cells' })
+  assert.equal(shown.acrossHiddenMark(() => 'ok', '替换', false, true), 'ok', 'All Markup: deletions are shown, the engine keeps them')
 })

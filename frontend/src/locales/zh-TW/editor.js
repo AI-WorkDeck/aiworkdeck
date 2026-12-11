@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "寫入演講者備註",
     "office_audit_structure": "審核文件結構"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏，本次未做變更。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序範圍包含合併儲存格，請先取消合併後再排序。",
     "SHEET_SORT_FAILED": "排序失敗，請重新讀取並核對工作表後再試。",
