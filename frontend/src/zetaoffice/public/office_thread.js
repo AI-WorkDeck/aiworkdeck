@@ -380,7 +380,8 @@ function paragraphNumberingOf(paragraph) {
 // (2) 索引绑定 xModel 引用，换文档（load_document / 测试探针直接换 xModel）自然
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
-const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
+// tables: body-level tables as {before, name} — before = index of the body paragraph that follows the table (dev-board#2255).
+const paraIndex = { model: null, ranges: null, tables: [], total: 0, revision: -1, viewKey: '', viewMode: '' };
 // Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
 let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
@@ -967,7 +968,7 @@ function invalidateParaIndex() {
   if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision && !mergedView) {
     const key = paraIndex.viewKey;
     retireRanges(parkedParaIndexes.has(key) ? parkedParaIndexes.get(key).ranges : null);
-    parkedParaIndexes.set(key, { model: xModel, revision: reviewRevision, ranges: paraIndex.ranges });
+    parkedParaIndexes.set(key, { model: xModel, revision: reviewRevision, ranges: paraIndex.ranges, tables: paraIndex.tables });
   } else {
     retireRanges(paraIndex.ranges);
   }
@@ -1000,24 +1001,29 @@ function buildParaIndex() {
   if (parked) {
     parkedParaIndexes.delete(key);
     if (parked.model === xModel && parked.revision === reviewRevision) {
-      paraIndex.ranges = parked.ranges; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
+      paraIndex.ranges = parked.ranges; paraIndex.tables = parked.tables || []; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
       paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all';
       return paraIndex;
     }
     retireRanges(parked.ranges);
   }
   for (const [k, p] of parkedParaIndexes) if (p.model !== xModel) { retireRanges(p.ranges); parkedParaIndexes.delete(k); }
-  const ranges = [], owned = [];
+  const ranges = [], owned = [], tables = [];
   const text = xModel.getText();
   const en = text.createEnumeration();
   owned.push(text, en);
   while (en.hasMoreElements()) {
     const el = en.nextElement();
     if (el.supportsService && el.supportsService('com.sun.star.text.Paragraph')) ranges.push(el);
-    else owned.push(el); // tables etc. are not indexed
+    else {
+      owned.push(el); // tables etc. are not indexed as paragraphs
+      // Remember where a table sits (by name, not by its proxy: owned proxies are released) so reads can show it
+      // in place; without this a correct table was invisible to doc_get_document_text (dev-board#2255).
+      try { if (el.supportsService && el.supportsService('com.sun.star.text.TextTable')) tables.push({ before: ranges.length, name: el.getName() }); } catch (e) {}
+    }
   }
   retiredParaRanges.push(owned);
-  paraIndex.ranges = ranges; paraIndex.total = ranges.length; paraIndex.model = xModel;
+  paraIndex.ranges = ranges; paraIndex.tables = tables; paraIndex.total = ranges.length; paraIndex.model = xModel;
   paraIndex.revision = reviewRevision; paraIndex.viewKey = key;
   try { paraIndex.viewMode = revisionViewState().mode; } catch (e) { paraIndex.viewMode = ''; }
   return paraIndex;
@@ -3127,6 +3133,42 @@ function resolveWriterTable(p) {
     try { if (tables.getByIndex(i).getName() === name) { index = i; break; } } catch (e) {}
   }
   return { table: table, name: name, index: index, count: count };
+}
+// doc_get_document_text 里就地展示的表格：按行取格子文字，每张表最多 TABLE_SNAPSHOT_CHARS 字，超出给 doc_table_read 的提示。
+// 只读；取不到格（合并/拆分）就跳过，不编造（dev-board#2255：读不到表，模型会以为表没写进去、反复「修」它）。
+const TABLE_SNAPSHOT_CHARS = 1500;
+function tableSnapshot(t, withText) {
+  const out = { beforeParagraph: t.before, tableName: t.name };
+  let tables = null, table = null;
+  try {
+    tables = xModel.getTextTables();
+    if (!tables.hasByName(t.name)) { out.unreadable = true; return out; }
+    table = tables.getByName(t.name);
+    const dims = tableDims(table);
+    if (dims.error) { out.unreadable = true; return out; }
+    out.rows = dims.rows; out.cols = dims.cols;
+    if (!withText) { out.truncated = true; out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')'; return out; }
+    const lines = [];
+    let chars = 0;
+    for (let rw = 0; rw < dims.rows && chars < TABLE_SNAPSHOT_CHARS; rw++) {
+      const line = [];
+      for (let c = 0; c < dims.cols; c++) {
+        let v = '';
+        try { const cell = table.getCellByName(cellName(c, rw)); if (cell) v = String(cell.getString()); releaseUno(cell); } catch (e) {}
+        line.push(v);
+      }
+      const joined = line.join(' | ');
+      chars += joined.length;
+      lines.push(joined);
+    }
+    out.text = lines.join('\n');
+    if (lines.length < dims.rows || chars > TABLE_SNAPSHOT_CHARS) {
+      out.truncated = true;
+      out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')';
+      if (out.text.length > TABLE_SNAPSHOT_CHARS) out.text = out.text.slice(0, TABLE_SNAPSHOT_CHARS);
+    }
+  } catch (e) { out.unreadable = true; } finally { releaseUno(table, tables); }
+  return out;
 }
 // 表格行列数。合并/拆分过的表 getColumns 只报"网格列"，不代表每行都有那么多格。
 function tableDims(table) {
@@ -8879,6 +8921,19 @@ const EXEC = {
       }
       const r = { success: true, revision: currentReviewRevision(), scope: 'body-paragraphs', totalParagraphs: total, startParagraph: start, returned: paragraphs.length, paragraphs: paragraphs };
       if (start + paragraphs.length < total) { r.truncated = true; r.nextStartParagraph = start + paragraphs.length; }
+      // Tables do not take paragraph numbers; list the ones inside this page where they sit. A table with
+      // before == k stands just before paragraph k; the last page also takes tables after the last paragraph.
+      const end = start + paragraphs.length;
+      const inPage = (ix.tables || []).filter(function (t) { return t.before >= start && (t.before < end || (!r.truncated && t.before === total)); });
+      if (inPage.length) {
+        // Table text shares the page budget: once it is spent, later tables come as name + size + doc_table_read hint.
+        let left = charBudget - chars;
+        r.tables = inPage.map(function (t) {
+          const snap = tableSnapshot(t, left > 0);
+          left -= snap.text ? snap.text.length : 0;
+          return snap;
+        });
+      }
       return r;
     });
   },

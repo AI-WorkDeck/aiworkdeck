@@ -908,6 +908,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "通读文档", category = "document")
     @Tool("【看】分段读取文档正文，返回带编号的段落列表，是了解文档内容的首选工具。\n"
             + "每段含 index（0 起）、text 和 numbering（{available, label, level, hasLabel}）；自动编号的可见前缀（如「第一条」「一、」「1.1」）在 numbering.label，不在 text 里。\n"
+            + "表格不占段号：本页范围内的表格在 tables 里（beforeParagraph=紧跟在表格后面那一段的 index；text 按行、格间用 | 分隔；表格 truncated 时按 more 给的 doc_table_read 读全）。\n"
             + "文档长时分页：truncated=true 时用 nextStartParagraph 继续读。多段或结构性修改后，最后一次修改结束须回读改动范围及相邻段落，核对标题分段、编号和句意，再交付。")
     public String doc_get_document_text(
             @P(value = "起始段落号（0 开始，默认 0）", required = false) Integer startParagraph,
