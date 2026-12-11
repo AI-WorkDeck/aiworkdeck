@@ -176,11 +176,35 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     private void run(ScriptModel model) {
+        run(model, null);
+    }
+
+    private String appLanguage;
+
+    private void run(ScriptModel model, AiAgentController.ContextItem active) {
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L); request.setConversationId("doc-summary");
         request.setMessage("请改写信件，并书面说明调整内容"); request.setModel(MODEL);
+        if (active != null) request.setActiveContext(active);
+        if (appLanguage != null) request.setAppLanguage(appLanguage);
         orchestrator.handleUserMessage(request, 7L);
+    }
+
+    private static AiAgentController.ContextItem activeDoc() {
+        AiAgentController.ContextItem active = new AiAgentController.ContextItem();
+        active.setId("33");
+        active.setName("起诉状.docx");
+        return active;
+    }
+
+    /** Both summary rounds come back empty (rc1, dev-board#2255): DeepSeek-V4-Pro via the awdai gateway. */
+    private ScriptModel runEmptySummaries() {
+        AiMessage toolOnly = AiMessage.from(List.of(ToolExecutionRequest.builder().id("again")
+                .name("doc_start_stream").arguments("{}").build()));
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), toolOnly, AiMessage.from("")));
+        run(model, activeDoc());
+        return model;
     }
 
     private String eventText(String type) {
@@ -267,7 +291,7 @@ class AgentOrchestratorDocumentSummaryTest {
         assertEquals(4, model.calls.get(), "one tool-free retry, then the honest notice");
         assertTrue(model.seenTools.get(3).isEmpty());
         verify(toolRegistry, times(1)).execute(any(), any(), any());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
     }
 
     @Test
@@ -276,7 +300,7 @@ class AgentOrchestratorDocumentSummaryTest {
                 "<tool_code>doc_start_stream()</tool_code><artifact type=\"implementation_plan\">重写</artifact>");
         run(startStream(), AiMessage.from("信件正文。"), xmlCall, xmlCall);
         verify(toolRegistry, times(1)).execute(any(), any(), any());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(eventText("text_delta").contains("重写"));
         assertFalse(eventText("bubble_end").contains("awaiting_approval"));
     }
@@ -291,7 +315,7 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(((UserMessage) retryInput.get(retryInput.size() - 1)).singleText().contains("刚才的工具调用没有执行"));
         assertTrue(eventText("text_delta").contains("调整了开头和结尾"));
         assertTrue(persisted().contains("<final>调整了开头和结尾。</final>"));
-        assertFalse(persisted().contains("未能生成完整的修改说明"));
+        assertFalse(persisted().contains("AI 没有生成修改说明"));
         assertFalse(persisted().contains("DSML"));
         verify(toolRegistry, times(1)).execute(any(), any(), any());
     }
@@ -301,7 +325,7 @@ class AgentOrchestratorDocumentSummaryTest {
         AiMessage dsml = AiMessage.from(DsmlToolCallsTest.RECORDED);
         ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), dsml, dsml);
         assertEquals(4, model.calls.get(), "exactly one retry");
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(persisted().contains("DSML"));
         assertFalse(eventText("text_delta").contains("DSML"));
         verify(toolRegistry, times(1)).execute(any(), any(), any());
@@ -334,7 +358,7 @@ class AgentOrchestratorDocumentSummaryTest {
         model.finishReason = dev.langchain4j.model.output.FinishReason.LENGTH;
         run(model);
         assertEquals(3, model.calls.get());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(eventText("bubble_end").contains("paused"));
     }
 
@@ -385,4 +409,44 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains("Credits 不足"));
     }
 
+
+    // dev-board#2255 rc1: an unusable summary gets a factual fallback that names the document and never says "saved"
+    @Test
+    void emptySummaryNamesTheDocumentAndPointsToTheEditorSaveStatus() {
+        ScriptModel model = runEmptySummaries();
+        assertEquals(4, model.calls.get(), "exactly one retry, no third call");
+        String reply = persisted();
+        assertTrue(reply.contains("<final>正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>"), reply);
+        assertFalse(reply.contains("已保存"), "never claims the save");
+        assertFalse(reply.contains("回读"), "never claims a read-back");
+    }
+
+    @Test
+    void noActiveFileUsesTheGenericDocumentName() {
+        run(startStream(), AiMessage.from("信件正文。"), AiMessage.from(""), AiMessage.from(""));
+        assertTrue(persisted().contains("正文已发往当前文档。"), persisted());
+    }
+
+    @Test
+    void englishFallbackUsesTheEnglishText() {
+        appLanguage = "en-US";
+        runEmptySummaries();
+        String reply = persisted();
+        assertTrue(reply.contains("The text was sent to \u201c起诉状.docx\u201d. The AI did not produce a summary"), reply);
+        assertFalse(reply.contains("has been saved"));
+    }
+
+    // Option B: whatever the locale, the fallback states no save result; 20 locales, each names the document
+    @Test
+    void fallbackNeverSaysSavedInAnyLocale() {
+        assertEquals(20, AgentOrchestrator.SUMMARY_FALLBACK.size());
+        java.util.List<String> savedClaims = List.of("已保存", "已儲存", "保存されました", "저장되었", "has been saved",
+                "was saved", "is saved", "enregistré", "gespeichert", "guardado.", "foi salvo", "salvato.", "сохранён",
+                "disimpan", "tersimpan", "đã được lưu", "kaydedildi", "opgeslagen.", "αποθηκεύτηκε", "บันทึกแล้ว",
+                "सहेज लिया", "حُفظ");
+        AgentOrchestrator.SUMMARY_FALLBACK.forEach((locale, text) -> {
+            assertTrue(text.contains("{doc}"), locale);
+            savedClaims.forEach(claim -> assertFalse(text.contains(claim), locale + " claims a save: " + claim));
+        });
+    }
 }
