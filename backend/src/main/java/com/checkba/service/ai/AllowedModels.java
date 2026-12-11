@@ -105,7 +105,7 @@ public enum AllowedModels {
     KIMI_K3_1_PRO("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro",
             Vendor.MOONSHOT, Region.GLOBAL, 1_048_576,
             true,
-            tier(0, 0.2403, 8.4023)),
+            tier(0, 0.253, 8.1)),   // OpenRouter headline, checked 2026-12-11
 
     // The unversioned ID is no longer listed; retain the enum name for existing router references.
     QWEN_3_8_MAX("qwen/qwen3.8-max-0902", "Qwen3.8 Max (0902)",
