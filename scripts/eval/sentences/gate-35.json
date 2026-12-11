@@ -1280,7 +1280,7 @@
           "doc_insert_at_cursor",
           "doc_start_stream"
         ],
-        "outcomeCheck": "const t = (ctx.finalText.split(/<\\/tool_output>|<\\/process>/).pop() || ctx.finalText).replace(/[,，\\s]/g, ''); if (/\\b(doc_[a-z_]+|get_document_text|find_text|totalParagraphs|beforeParagraph|tableName)\\b/.test(ctx.finalText)) return false; return /920000|92万/.test(t) && /800/.test(t) && /2400/.test(t);"
+        "outcomeCheck": "const v = ctx.finalText.split(/<\\/tool_output>|<\\/process>/).pop() || ctx.finalText; const t = v.replace(/[,，\\s]/g, ''); if (/\\b(doc_[a-z_]+|get_document_text|find_text|totalParagraphs|beforeParagraph|tableName)\\b/.test(v)) return false; return /920000|92万/.test(t) && /800/.test(t) && /2400/.test(t);"
       }
     }
   ]
