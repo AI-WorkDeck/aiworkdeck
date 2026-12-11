@@ -1442,9 +1442,12 @@ export default {
     },
   },
   watch: {
-    executor: { handler() { this.disposeSlideshow(); this.bootstrap() }, immediate: true },
+    // dev-board#2253: a press-1 identifier never carries over to another document. Selection changes and edits are
+    // checked by the worker itself (the toolbar's refresh also fires for press 1's own selection).
+    executor: { handler() { this.pendingResolveIdentifier = null; this.disposeSlideshow(); this.bootstrap() }, immediate: true },
     refreshKey() { this.refresh(!this.menu.startsWith('impress')) },
     docKind() {
+      this.pendingResolveIdentifier = null
       this.disposeSlideshow()
       this.closeMenus()
       this.bootstrap()

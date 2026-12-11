@@ -12,6 +12,9 @@
 // join point in Margin view, a zero-width deletion) is not "at the cursor" either; press 1 returns the selected
 // change's identifier and press 2 resolves only that one (the toolbar sends it back as expectedIdentifier). Final view
 // refuses a deletion it hides (HIDDEN_IN_FINAL_VIEW).
+// Round 3 (review r2): a strict hit always wins over press 1's change; press 2 confirms only while the caret, undo top and
+// document are unchanged (a caller without the identifier confirms with the same second call); the user's own change
+// alone at the caret resolves in one press.
 // Rows: the caret on plain text before the mark: Reject and Accept change nothing. Accept at the caret, then press
 // again without moving: press 1 changes nothing in the file, press 2 resolves exactly the reviewer's mark. Boundary
 // carets. A word deleted by one reviewer touching another reviewer's insertion (Margin/Balloons).
@@ -62,8 +65,8 @@ const DEBUG = String.raw`
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     const c = text.createTextCursorByRange(para.getStart()); if (p.offset) c.goRight(p.offset, false);
-    ctrl.getViewCursor().gotoRange(c, false);
-    return { success: true };
+    const vc = ctrl.getViewCursor(); vc.gotoRange(c, false); if (p.length) vc.goRight(p.length, true);
+    return { success: true, selected: String(vc.getString()) };
   },
 `
 const NAMES = ['debug_caret']
@@ -247,20 +250,76 @@ try {
         `press 2 resolved only the ${named} press 1 named; the other stays pending with its author`)
     })
   }
-  // A caret strictly inside a change resolves it in one press (Inline view: my own two-character deletion, caret
-  // between them); a caret next to it (Margin view, where it has no width) takes the two presses.
+  // Review r2 S5: the signed-in user's own change, the only one touching the caret, resolves in one press: a
+  // deletion in Margin view (no width there), a deletion with the caret inside it (Inline), an insertion right after
+  // typing it (caret at its end). Other authors' changes keep the two presses (rows above).
+  const ME = 'E2E Lawyer'
+  const loadAsMe = async (view) => {
+    assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)), authorName: ME })).kind, 'writer')
+    await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+    return (await read()).findIndex(t => t.startsWith('第一段'))
+  }
+  const p1Clean = (sv) => sv.some(p => p.runs.map(r => r[2]).join('') === '第一段：甲方应按期付款。' && !p.runs.some(r => r[0] !== 'live'))
   for (const view of ['margin', 'all']) {
-    await check(`${view} tracked: Reject at my own deletion rejects exactly that one`, async () => {
-      assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
-      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
-      const p1 = (await read()).findIndex(t => t.startsWith('第一段'))
+    await check(`${view} tracked: Reject at my own deletion rejects exactly it in one press`, async () => {
+      const p1 = await loadAsMe(view)
       await ok('debug_caret', { index: p1, offset: 5 }); await ok('delete_backward', {}); await ok('delete_backward', {})
-      await ok('debug_caret', { index: p1, offset: view === 'all' ? 4 : 3 })
-      if (view === 'all') assert.equal((await ok('resolve_revision_at_cursor', { action: 'reject' })).success, true, 'caret inside: one press')
-      else await resolveHere('reject')
+      await ok('debug_caret', { index: p1, offset: view === 'all' ? 4 : 3 })   // Inline: inside it; Margin: at it
+      const r = await press('reject')
+      assert.equal(r && r.success, true, 'one press: ' + JSON.stringify(r))
       const sv = await saved()
       assert.equal(markOf(sv), REVIEWER, "the reviewer's paragraph-mark deletion is untouched")
-      assert.ok(sv.some(p => p.runs.map(r => r[2]).join('') === '第一段：甲方应按期付款。' && !p.runs.some(r => r[0] !== 'live')), 'P1 is back, untracked')
+      assert.ok(p1Clean(sv), 'P1 is back, untracked')
+    })
+    await check(`${view} tracked: Accept right after typing my insertion accepts exactly it in one press`, async () => {
+      const p1i = await loadAsMe(view)
+      await ok('debug_caret', { index: p1i, offset: 3 }); await ok('replace_selection', { text: '本' })
+      const r = await press('accept')
+      assert.equal(r && r.success, true, 'one press: ' + JSON.stringify(r))
+      const sv = await saved()
+      assert.equal(markOf(sv), REVIEWER, "the reviewer's paragraph-mark deletion is untouched")
+      const p1 = sv.find(p => p.runs.map(r => r[2]).join('').startsWith('第一段'))
+      assert.deepEqual([p1.runs.map(r => r[2]).join(''), p1.runs.filter(r => r[0] !== 'live')], ['第一段本：甲方应按期付款。', []], 'my insertion is accepted, untracked')
+    })
+  }
+  // Review r2 M1: press 1 names another reviewer's deletion; the user then selects the touching insertion (a strict
+  // hit). Press 2, even with press 1's identifier, resolves the selected insertion, never the named deletion.
+  for (const action of ['reject', 'accept']) {
+    await check(`all tracked: press 1 names a deletion, the user then selects the touching insertion: ${action} resolves the insertion only`, async () => {
+      assert.equal((await exec('load_document', { name: 'word.docx', bytes: Array.from(fs.readFileSync(wordPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: 'all' })
+      const w1 = (await read()).findIndex(t => t.startsWith('W1'))
+      const runsOf = (sv) => sv.find(p => p.runs.map(r => r[2]).join('').startsWith('W1')).runs.filter(r => r[0] !== 'live')
+      await ok('debug_caret', { index: w1, offset: 'W1：甲方'.length })   // at the start of 应当 (deleted)
+      const r1 = await press(action)
+      assert.equal(r1 && r1.code, 'MOVED_TO_NEXT_REVISION', 'press 1: ' + JSON.stringify(r1))
+      assert.equal(r1.type, 'Delete', 'press 1 names the deletion')
+      const sel = await ok('debug_caret', { index: w1, offset: 'W1：甲方应当'.length, length: 1 })
+      assert.equal(sel.selected, '须', 'the user selected the inserted word')
+      const r2 = await press(action, r1.identifier)
+      assert.equal(r2 && r2.success, true, 'press 2: ' + JSON.stringify(r2))
+      assert.deepEqual(runsOf(await saved()), [['del', OTHER, '应当']], `the insertion was ${action}ed; the other reviewer's deletion is still pending`)
+    })
+  }
+  // Review r2 S1: a caller that does not send the identifier (plugin / web) confirms with the same second call; a
+  // click elsewhere between the presses voids press 1 (press 2 selects again and resolves nothing).
+  for (const view of ['margin', 'all']) {
+    await check(`${view} tracked: caret at the end of P3: a second identical call without the identifier rejects the mark; a click between the presses voids press 1`, async () => {
+      assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+      const p3 = (await read()).findIndex(t => t.startsWith('第三段'))
+      const before = await saved()
+      await ok('debug_caret', { index: p3, offset: P3.length })
+      const r1 = await press('reject')
+      assert.equal(r1 && r1.code, 'MOVED_TO_NEXT_REVISION')
+      await ok('debug_caret', { index: p3 - 1, offset: 2 })                 // click in P2
+      await ok('debug_caret', { index: p3, offset: P3.length - 2 })         // then into P3, off the mark
+      const r2 = await press('reject', r1.identifier)
+      assert.equal(r2 && r2.code, 'MOVED_TO_NEXT_REVISION', 'after a click, press 2 only selects again: ' + JSON.stringify(r2))
+      assert.deepEqual(await saved(), before, 'nothing resolved')
+      const r3 = await press('reject')   // the same call again, no identifier, caret left where press 2 put it
+      assert.equal(r3 && r3.success, true, 'second identical call: ' + JSON.stringify(r3))
+      assert.equal(markOf(await saved()), null, "the reviewer's mark deletion is rejected")
     })
   }
 } finally {

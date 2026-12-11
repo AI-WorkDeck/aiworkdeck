@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#2253: one press of the toolbar's Accept/Reject "at the cursor". The worker resolves a change only when the
-// caret is inside it; otherwise it selects the nearest change and returns its identifier. The next press sends that
-// identifier back, and the worker resolves it only if the caret still rests on it.
+// dev-board#2253: one press of the toolbar's Accept/Reject "at the cursor". The worker resolves at once a change the
+// caret is strictly inside (or the user's own change that alone touches the caret); otherwise it selects the nearest
+// change and returns its identifier. The next press sends that identifier back; the worker resolves it only if the
+// caret, the undo stack and the document are unchanged since (it keeps that state itself).
 const TOASTS = {
   MOVED_TO_NEXT_REVISION: 'editor.toolbar.resolveCurrentMovedToNext',
   HIDDEN_IN_FINAL_VIEW: 'editor.toolbar.resolveCurrentHiddenInFinal',

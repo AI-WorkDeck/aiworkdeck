@@ -81,38 +81,39 @@ test('接受/拒绝当前能经过真实 executor 白名单到达 worker port', 
   assert.equal(sent.length, 2, '未知动作仍然在客户端拦截')
 })
 
-test('当前修订命中：严格相交才算 hit，端点贴合是 touch，往后首个是 after；兼容反向原生端点与跨 story', () => {
+test('当前修订命中：严格相交才算 hit，端点贴合的全部记入 touches，往后首个是 after；兼容反向原生端点与跨 story', () => {
   const source = WORKER.slice(WORKER.indexOf('function revisionIndexAtCursor()'), WORKER.indexOf('function selectionTouchesDeletion('))
   const locate = new Function('ctrl', 'xModel', source + '; return revisionIndexAtCursor()')
   const text = { compareRegionStarts: (a, b) => Math.sign(b - a) }
-  // [start, end, identifier, type]; a's native endpoints are reversed (r5); d is zero-width (a deletion in Margin view).
-  const ranges = [[4, 2, 'a', 'Delete'], [10, 12, 'b', 'Insert'], [12, 15, 'c', 'Delete'], [18, 18, 'd', 'Delete']]
-  const e = (index) => ({ index, identifier: ranges[index][2], type: ranges[index][3] })
+  // [start, end, identifier, type, author]; a's native endpoints are reversed (r5); d is zero-width (Margin deletion).
+  const ranges = [[4, 2, 'a', 'Delete', 'B'], [10, 12, 'b', 'Insert', 'A'], [12, 15, 'c', 'Delete', 'B'], [18, 18, 'd', 'Delete', 'me']]
+  const e = (index) => ({ index, identifier: ranges[index][2], type: ranges[index][3], author: ranges[index][4] })
   const a = e(0), b = e(1), c = e(2), d = e(3)
-  // dev-board#2253 review: a caret that only touches an endpoint is never a hit (P4 offset 0 next to P3's mark deletion).
-  for (const [start, end, hit, touch, after] of [
-    [1, 1, null, null, a],
-    [2, 2, null, a, b],      // caret at the start of a
-    [3, 3, a, null, null],   // strictly inside
-    [4, 4, null, a, b],      // caret at the end of a
-    [5, 9, null, null, b],
-    [3, 11, a, null, null],  // selection overlapping a
-    [11, 11, b, null, null],
-    [12, 12, null, b, d],    // join point of b and c: the first touching one, never resolved on press 1
-    [18, 18, null, d, null], // caret on a zero-width change
-    [13, 20, c, null, null],
-    [17, 19, d, null, null], // selection around a zero-width change
-    [19, 19, null, null, null],
+  // dev-board#2253 review: a caret that only touches an endpoint is never a hit (P4 offset 0 next to P3's mark deletion);
+  // review r2 S2: every touching change is listed, not only the first.
+  for (const [start, end, hit, touches, after] of [
+    [1, 1, null, [], a],
+    [2, 2, null, [a], b],     // caret at the start of a
+    [3, 3, a, [], null],      // strictly inside
+    [4, 4, null, [a], b],     // caret at the end of a
+    [5, 9, null, [], b],
+    [3, 11, a, [], null],     // selection overlapping a
+    [11, 11, b, [], null],
+    [12, 12, null, [b, c], d],// join point of b and c: both touch
+    [18, 18, null, [d], null],// caret on a zero-width change
+    [13, 20, c, [], null],
+    [17, 19, d, [], null],    // selection around a zero-width change
+    [19, 19, null, [], null],
   ]) {
     const ctrl = { getViewCursor: () => ({ getText: () => text, getStart: () => start, getEnd: () => end }) }
     const xModel = { getRedlines: () => ({ createEnumeration: () => {
       let next = 0
       return { hasMoreElements: () => next < ranges.length, nextElement: () => {
         const range = ranges[next++]
-        return { getPropertyValue: name => ({ RedlineStart: range[0], RedlineEnd: range[1], RedlineIdentifier: range[2], RedlineType: range[3] })[name] }
+        return { getPropertyValue: name => ({ RedlineStart: range[0], RedlineEnd: range[1], RedlineIdentifier: range[2], RedlineType: range[3], RedlineAuthor: range[4] })[name] }
       } }
     } }) }
-    assert.deepEqual(locate(ctrl, xModel), { hit, touch, after }, `selection [${start}, ${end}]`)
+    assert.deepEqual(locate(ctrl, xModel), { hit, touches, after }, `selection [${start}, ${end}]`)
   }
   // 跨 story（正文光标 → 表格单元格内修订）：回退按表格锚点与正文光标顺序定位为 after
   const crossCtrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts() { throw new Error('cross-story') } }), getStart: () => 2, getEnd: () => 2 }) }
@@ -127,49 +128,70 @@ test('当前修订命中：严格相交才算 hit，端点贴合是 touch，往�
           return {
             getPropertyValue: name => name === 'RedlineStart'
               ? { getPropertyValue: prop => prop === 'TextTable' ? { getAnchor: () => ({ getStart: () => 5, getEnd: () => 8 }) } : null }
-              : name === 'RedlineIdentifier' ? 't' : name === 'RedlineType' ? 'Insert' : 8,
+              : ({ RedlineIdentifier: 't', RedlineType: 'Insert', RedlineAuthor: 'A' })[name] ?? 8,
           }
         },
       }
     } }),
   }
-  assert.deepEqual(locate(crossCtrl, crossModel), { hit: null, touch: null, after: { index: 0, identifier: 't', type: 'Insert' } }, 'cross-story table revision after body cursor')
+  assert.deepEqual(locate(crossCtrl, crossModel), { hit: null, touches: [], after: { index: 0, identifier: 't', type: 'Insert', author: 'A' } }, 'cross-story table revision after body cursor')
 })
 
-// dev-board#2253: the worker command's decision, with the native calls stubbed.
-test('resolve_revision_at_cursor：hit 一次处置；touch/after 只选中并回传 identifier；第二次按 identifier 处置；最终稿拒绝隐藏删除', () => {
+// dev-board#2253: the worker command's decision, with the native calls stubbed. `__atCursorConfirmed` is what
+// runRevisionResolution hands over when the previous press's change, caret, undo top and document are unchanged.
+test('resolve_revision_at_cursor：hit 永远优先；touch/after 只选中；确认后才处置；自己唯一的贴合修订一次处置；最终稿拒绝隐藏删除', () => {
   const body = WORKER.slice(WORKER.indexOf('  resolve_revision_at_cursor(p) {'), WORKER.indexOf('  // 逐条处置。**光标摆放是硬要求**'))
-  const make = (found) => {
+  const token = WORKER.slice(WORKER.indexOf('function atCursorToken('), WORKER.indexOf('function atCursorState('))
+  const make = (found, me = 'me') => {
     const calls = []
-    const EXEC = new Function('revisionIndexAtCursor', 'redlineAt', 'selectRedlineRange', 'tableFail', 'calls',
-      'const EXEC = {' + body + ' resolve_revision(p) { calls.push(["resolve", p]); return { success: true, index: p.index } } }; return EXEC')(
-      () => found, (i) => ({ i }), (r) => { calls.push(['select', r.i]); return true }, (m) => ({ success: false, message: m }), calls)
+    const EXEC = new Function('revisionIndexAtCursor', 'redlineAt', 'selectRedlineRange', 'tableFail', 'calls', 'humanAuthor',
+      token + '; const EXEC = {' + body + ' resolve_revision(p) { calls.push(["resolve", p]); return { success: true, index: p.index } } }; return EXEC')(
+      () => found, (i) => ({ i }), (r) => { calls.push(['select', r.i]); return true }, (m) => ({ success: false, message: m }), calls, me)
     return { EXEC, calls }
   }
-  const a = { index: 0, identifier: 'a', type: 'Delete' }, b = { index: 1, identifier: 'b', type: 'Insert' }
-  let { EXEC, calls } = make({ hit: b, touch: null, after: null })
-  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject' }).success, true)
-  assert.deepEqual(calls, [['resolve', { index: 1, action: 'reject', expectedRevisions: [{ identifier: 'b' }] }]], 'hit: resolved at once, pinned to its identifier')
-  ;({ EXEC, calls } = make({ hit: null, touch: a, after: b }))
+  const X = { index: 0, identifier: 'x', type: 'Delete', author: 'B' }, Y = { index: 1, identifier: 'y', type: 'Insert', author: 'A' }
+  const mine = { index: 2, identifier: 'm', type: 'Insert', author: 'me' }, noId = { index: 3, identifier: '', type: 'Delete', author: 'B' }
+  const resolved = (calls) => calls.filter(c => c[0] === 'resolve').map(c => c[1].index)
+  let { EXEC, calls } = make({ hit: Y, touches: [X], after: null })
+  EXEC.resolve_revision_at_cursor({ action: 'reject', __atCursorConfirmed: 'x', expectedIdentifier: 'x' })
+  assert.deepEqual(calls, [['resolve', { index: 1, action: 'reject', expectedRevisions: [{ identifier: 'y' }] }]], 'review r2 M1: a strict hit wins over the confirmed press-1 change')
+  ;({ EXEC, calls } = make({ hit: null, touches: [X, Y], after: null }))
   const r1 = EXEC.resolve_revision_at_cursor({ action: 'reject' })
-  assert.deepEqual([r1.success, r1.code, r1.identifier, calls], [false, 'MOVED_TO_NEXT_REVISION', 'a', [['select', 0]]], 'touch: press 1 only selects the touching change')
-  calls.length = 0
-  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', expectedIdentifier: 'a' }).success, true)
-  assert.deepEqual(calls, [['resolve', { index: 0, action: 'reject', expectedRevisions: [{ identifier: 'a' }] }]], 'press 2 resolves the change press 1 selected')
-  ;({ EXEC, calls } = make({ hit: null, touch: null, after: b }))
-  const moved = EXEC.resolve_revision_at_cursor({ action: 'accept', expectedIdentifier: 'a' })
-  assert.deepEqual([moved.code, moved.identifier, calls], ['MOVED_TO_NEXT_REVISION', 'b', [['select', 1]]], 'press 2 after the caret moved off the selected change: select again, resolve nothing')
-  ;({ EXEC, calls } = make({ hit: b, touch: a, after: null }))
-  EXEC.resolve_revision_at_cursor({ action: 'accept', expectedIdentifier: 'a' })
-  assert.deepEqual(calls.map(c => c[1].index), [0], 'the expected change wins over another hit')
-  ;({ EXEC, calls } = make({ hit: null, touch: a, after: b }))
+  assert.deepEqual([r1.success, r1.code, r1.identifier, r1.author, calls], [false, 'MOVED_TO_NEXT_REVISION', 'x', 'B', [['select', 0]]], 'touch: press 1 only selects the first touching change')
+  ;({ EXEC, calls } = make({ hit: null, touches: [X, Y], after: null }))
+  EXEC.resolve_revision_at_cursor({ action: 'reject', __atCursorConfirmed: 'y', expectedIdentifier: 'y' })
+  assert.deepEqual(resolved(calls), [1], 'review r2 S2: a confirmed change is found among all touching changes')
+  ;({ EXEC, calls } = make({ hit: null, touches: [X], after: null }))
+  EXEC.resolve_revision_at_cursor({ action: 'reject', __atCursorConfirmed: 'x' })
+  assert.deepEqual(resolved(calls), [0], 'review r2 S1: a caller without expectedIdentifier confirms with the same second call')
+  ;({ EXEC, calls } = make({ hit: null, touches: [X], after: null }))
+  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', expectedIdentifier: 'x' }).code, 'MOVED_TO_NEXT_REVISION', 'a toolbar identifier alone (caret or document changed since press 1) does not confirm')
+  assert.deepEqual(resolved(calls), [])
+  ;({ EXEC, calls } = make({ hit: null, touches: [X], after: null }))
+  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', __atCursorConfirmed: 'x', expectedIdentifier: 'other' }).code, 'MOVED_TO_NEXT_REVISION', 'identifier mismatch does not confirm')
+  ;({ EXEC, calls } = make({ hit: null, touches: [noId], after: null }))
+  const r3 = EXEC.resolve_revision_at_cursor({ action: 'reject' })
+  assert.equal(r3.identifier, 'index:3', 'review r2 S3: no identifier -> position token')
+  ;({ EXEC, calls } = make({ hit: null, touches: [noId], after: null }))
+  EXEC.resolve_revision_at_cursor({ action: 'reject', __atCursorConfirmed: 'index:3' })
+  assert.deepEqual(calls, [['resolve', { index: 3, action: 'reject' }]], 'the position token confirms too')
+  ;({ EXEC, calls } = make({ hit: null, touches: [mine], after: Y }))
+  EXEC.resolve_revision_at_cursor({ action: 'accept' })
+  assert.deepEqual(resolved(calls), [2], 'review r2 S5: my own change, the only one touching the caret: one press')
+  ;({ EXEC, calls } = make({ hit: null, touches: [mine, X], after: null }))
+  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'MOVED_TO_NEXT_REVISION', 'my own change next to another one: two presses')
+  ;({ EXEC, calls } = make({ hit: null, touches: [mine], after: null }, ''))
+  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'MOVED_TO_NEXT_REVISION', 'no signed-in author: nothing counts as own')
+  ;({ EXEC, calls } = make({ hit: null, touches: [], after: Y }))
+  assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept', __atCursorConfirmed: 'y' }).code, 'MOVED_TO_NEXT_REVISION', 'after (not touching) is never resolved by confirmation alone')
+  ;({ EXEC, calls } = make({ hit: null, touches: [X], after: Y }))
   const hidden = EXEC.resolve_revision_at_cursor({ action: 'reject', __revisionViewBefore: 'final' })
   assert.deepEqual([hidden.code, calls], ['HIDDEN_IN_FINAL_VIEW', []], 'Final view: a hidden deletion is neither selected nor resolved')
-  ;({ EXEC, calls } = make({ hit: a, touch: null, after: null }))
+  ;({ EXEC, calls } = make({ hit: X, touches: [], after: null }))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', __revisionViewBefore: 'final' }).code, 'HIDDEN_IN_FINAL_VIEW')
-  ;({ EXEC, calls } = make({ hit: null, touch: null, after: b }))
+  ;({ EXEC, calls } = make({ hit: null, touches: [], after: Y }))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'reject', __revisionViewBefore: 'final' }).code, 'MOVED_TO_NEXT_REVISION', 'Final view: an insertion is visible text, it is selected as usual')
-  ;({ EXEC, calls } = make({ hit: null, touch: null, after: null }))
+  ;({ EXEC, calls } = make({ hit: null, touches: [], after: null }))
   assert.equal(EXEC.resolve_revision_at_cursor({ action: 'accept' }).code, 'NO_REVISION_AT_CURSOR')
 })
 
@@ -203,7 +225,7 @@ test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline und
     let titles = ['old'], remembered = 0
     const p = { action: 'reject' }
     const runner = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-      withViewOnlyChange, applyRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; ${src}; return runRevisionResolution`)({
+      withViewOnlyChange, applyRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
       isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
       revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {},
       xModel: { refresh() {}, getUndoManager: () => ({}) },
@@ -219,4 +241,40 @@ test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline und
   assert.equal(run({ success: true }, true).remembered, 1, 'resolution: remembered')
   assert.equal(run({ success: true }, false).remembered, 1, 'resolution at the undo limit (stack top looks unchanged): still remembered')
   assert.equal(run({ success: true }, true).view, 'margin', 'the user view is handed to the command')
+})
+
+// Review r2 M1/S1/S4: the press-1 change is confirmed only while the caret, the undo top and the document are unchanged.
+test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈顶/文档都没变才把它交给第二次', () => {
+  const src = WORKER.slice(WORKER.indexOf('function runRevisionResolution('), WORKER.indexOf('function execCommand('))
+  let caret = 5, undoTop = 'u1', model = {}
+  const h = {
+    isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
+    revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {},
+    topUndoEntry: () => ({ title: undoTop }), sameUndoEntry: (a, b) => a.title === b.title, rememberInlineUndo() {},
+    tableFail: (m) => ({ success: false, message: m }),
+    get xModel() { return Object.assign(model, { refresh() {}, getUndoManager: () => ({}) }) },
+  }
+  const run = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
+    withViewOnlyChange, applyRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h;
+    let atCursorPending = null;
+    const ctrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts: (a, b) => Math.sign(b - a) }), getStart: () => h.caret(), getEnd: () => h.caret() }) };
+    ${WORKER.slice(WORKER.indexOf('function atCursorState('), WORKER.indexOf('function selectionTouchesDeletion('))}
+    ${src.replace(/\bxModel\b/g, 'h.xModel')}; return runRevisionResolution`.replace('function atCursorState() {\n  const vc', 'function atCursorState() {\n  const xModel = h.xModel; const vc'))
+  h.caret = () => caret
+  const runner = run(h)
+  const press = (moved) => { const p = { action: 'reject' }; runner(() => moved ? { success: false, code: 'MOVED_TO_NEXT_REVISION', identifier: 'x' } : { success: true }, p, 'resolve_revision_at_cursor'); return p.__atCursorConfirmed }
+  assert.equal(press(true), null, 'press 1: nothing pending yet')
+  assert.equal(press(false), 'x', 'press 2, nothing changed: the press-1 change is confirmed')
+  assert.equal(press(false), null, 'one-shot: a third press has nothing pending')
+  press(true); caret = 9
+  assert.equal(press(false), null, 'the caret moved (a click elsewhere): not confirmed')
+  press(true); undoTop = 'u2'
+  assert.equal(press(false), null, 'an edit or undo since press 1: not confirmed')
+  press(true); model = {}
+  assert.equal(press(false), null, 'another document: not confirmed')
+  press(true)
+  const other = { action: 'reject' }
+  runner(() => ({ success: true }), other, 'resolve_revision')
+  assert.equal(other.__atCursorConfirmed, null, 'other resolution commands never get a confirmation')
+  assert.equal(press(false), 'x', 'and do not consume the pending at-cursor press')
 })
