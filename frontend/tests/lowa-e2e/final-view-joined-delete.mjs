@@ -607,8 +607,9 @@ try {
     await fn().then(
       () => { failures++; console.log(`  XPASS ${name}  (db#2237 fixed? make this row a normal check)`) },
       (e) => {
-        // only the known failure counts as expected: redo never returning
-        if (/^redo .*EDITOR_RESULT_TIMEOUT/.test(e.message)) console.log(`  XFAIL ${name}  (known, db#2237, redo hangs, same on master)`)
+        // only the known failure counts as expected: redo never returning, or the engine reporting nothing to redo
+        // (the same db#2237 failure; which one shows varies by machine, E review of #2293)
+        if (/^redo .*(EDITOR_RESULT_TIMEOUT|nothing to redo)/.test(e.message)) console.log(`  XFAIL ${name}  (known, db#2237, redo hangs or nothing to redo, same on master)`)
         else { failures++; console.log(`  FAIL ${name}: ${e.message.split('\n').slice(0, 6).join(' / ')}`) }
       })
   }

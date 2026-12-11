@@ -732,7 +732,9 @@ function rangeCrossesHiddenDeletion(range) {
 function writeRangeTracked(range, newText, title) {
   const txt = String(newText == null ? '' : newText);
   const plain = function () { if (!applyMinimalRedline(range, txt)) range.setString(txt); return { success: true }; };
-  if (!rangeCrossesHiddenDeletion(range) || !selectVisibly(range)) return plain();
+  if (!rangeCrossesHiddenDeletion(range)) return plain();
+  // a plain write here would drop the hidden deletion: refuse rather than write the lossy way
+  if (!selectVisibly(range)) return { success: false, message: 'could not select the range; nothing was written (it crosses another reviewer\'s hidden deletion)' };
   const vc = ctrl.getViewCursor();
   return acrossHiddenMark(function (detoured) {
     if (!detoured) return plain();
@@ -794,7 +796,9 @@ function deleteInline(target, fn, title) {
     let out;
     try { out = fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
-    if (back === 'margin' || back === 'balloons') rememberInlineUndo();
+    // Inside a caller's own undo group (review edit, drag move, completion) the top entry is not this edit yet:
+    // the caller remembers it when its group closes (leaveUndoGroup), or margin undo detours the wrong entry.
+    if (back === 'margin' || back === 'balloons') { let outer = false; try { outer = !!(um && um.isInContext()); } catch (e) {} if (outer) inlineUndoPending = true; else rememberInlineUndo(); }
     // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
     if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
     return out;
@@ -4993,6 +4997,13 @@ function pruneInlineUndo(um) {
     inlineUndoEntries[k] = inlineUndoEntries[k].filter(function (e) { return e.model === xModel && e.depth <= n; });
   });
 }
+let inlineUndoPending = false;
+// Closes a caller's undo group; remembers an inline-recorded edit made inside it once the outermost group is closed.
+function leaveUndoGroup(um) {
+  try { um.leaveUndoContext(); } catch (e) {}
+  let open = false; try { open = !!um.isInContext(); } catch (e) {}
+  if (inlineUndoPending && !open) { inlineUndoPending = false; rememberInlineUndo(); }
+}
 function rememberInlineUndo() {
   try { pruneInlineUndo(xModel.getUndoManager()); inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
 }
@@ -6009,7 +6020,7 @@ function completionEdit(title, edit) {
   let failed = null, value;
   lockModel();
   try { value = edit(); } catch (e) { failed = e; }
-  finally { unlockModel(); um.leaveUndoContext(); }
+  finally { unlockModel(); leaveUndoGroup(um); }
   if (failed) {
     // 本组已有写入时撤回这一整组，避免表格写到半途残留。
     try { if (um.getAllUndoActionTitles().length > undoCount && um.getCurrentUndoActionTitle() === title) um.undo(); } catch (e) {}
@@ -6638,10 +6649,11 @@ const EXEC = {
     lockModel();
     try {
       xModel.setPropertyValue('RecordChanges', true);
-      writeRangeTracked(checked.range, p.replacement, title);
+      const w = writeRangeTracked(checked.range, p.replacement, title);
+      if (w && w.success === false) throw new Error(w.message);
       if (checked.paragraph.getString() !== expected) throw new Error('review edit verification failed');
     } catch (e) { error = e; }
-    finally { unlockModel(); um.leaveUndoContext(); }
+    finally { unlockModel(); leaveUndoGroup(um); }
     if (error) {
       try { if (um.getAllUndoActionTitles().length > before && um.getCurrentUndoActionTitle() === title) um.undo(); } catch (e) {}
       return completionUnavailable('edit-failed');
@@ -6689,7 +6701,11 @@ const EXEC = {
     const result = completionEdit('采用写作建议', function () {
       const vc = checked.cursor;
       let replaced = false;
-      if (snap.selectedText && rangeCrossesHiddenDeletion(vc)) { writeRangeTracked(vc, text); replaced = true; }   // db#2244
+      if (snap.selectedText && rangeCrossesHiddenDeletion(vc)) {   // db#2244
+        const w = writeRangeTracked(vc, text);
+        if (w && w.success === false) throw new Error(w.message);
+        replaced = true;
+      }
       else if (snap.selectedText) {
         let tracked = false; try { tracked = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
         if (tracked) replaced = applyMinimalRedline(vc, text);
@@ -6752,7 +6768,11 @@ const EXEC = {
         const vc = checked.cursor;
         let replaced = false, tracked = false;
         try { tracked = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
-        if (rangeCrossesHiddenDeletion(vc)) { writeRangeTracked(vc, text); replaced = true; }   // db#2244
+        if (rangeCrossesHiddenDeletion(vc)) {   // db#2244
+          const w = writeRangeTracked(vc, text);
+          if (w && w.success === false) throw new Error(w.message);
+          replaced = true;
+        }
         else if (tracked) replaced = applyMinimalRedline(vc, text);
         if (!replaced) { vc.setString(''); vc.collapseToEnd(); insertTextAtCursor(vc, text); }
         try { vc.collapseToEnd(); } catch (e) { /* see accept_writing_suggestion */ }
@@ -6974,8 +6994,8 @@ const EXEC = {
           if (await batchBreak(p, n, total)) { cancelled = true; break; }
         }
         const hit = hits[i];
-        writeRangeTracked(hit, replaceText);
-        n++;
+        const w = writeRangeTracked(hit, replaceText);
+        if (!w || w.success !== false) n++;
       }
     } finally { unlockModel(); }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
@@ -7089,7 +7109,8 @@ const EXEC = {
     while (hit !== null) {
       if (i === idx) {
         selectVisibly(hit); // 拟人：先滚到目标位置再动手
-        writeRangeTracked(hit, String(p.replaceText || ''));
+        const w = writeRangeTracked(hit, String(p.replaceText || ''));
+        if (w && w.success === false) return w;
         return { success: true, replacedIndex: idx };
       }
       hit = xModel.findNext(hit, sd); i++;
@@ -7106,7 +7127,8 @@ const EXEC = {
     while (hit !== null) {
       if (i === idx) {
         selectVisibly(hit); // 拟人：先滚到目标位置再删
-        writeRangeTracked(hit, '');
+        const w = writeRangeTracked(hit, '');
+        if (w && w.success === false) return w;
         return { success: true, deletedIndex: idx };
       }
       hit = xModel.findNext(hit, sd); i++;
@@ -7122,8 +7144,8 @@ const EXEC = {
     let hit = xModel.findFirst(sd), n = 0;
     while (hit !== null) {
       selectVisibly(hit); // 拟人：视图滚到正在删除的位置
-      writeRangeTracked(hit, '');
-      n++;
+      const w = writeRangeTracked(hit, '');
+      if (!w || w.success !== false) n++;
       if (!all) break;
       // a detoured delete can leave the hit dead (its end crossed another reviewer's redline): go on from the caret
       try { hit = xModel.findNext(hit, sd); } catch (e) { hit = xModel.findNext(ctrl.getViewCursor().getEnd(), sd); }
@@ -7149,7 +7171,8 @@ const EXEC = {
     // reflows all earlier tracked changes, making successive paragraphs stall.
     lockModel();
     try {
-      writeRangeTracked(el, String(p.newText || ''));
+      const w = writeRangeTracked(el, String(p.newText || ''));
+      if (w && w.success === false) return w;
     } finally { unlockModel(); }
     const after = el.getString().slice(0, 200);
     invalidateParaIndex();
@@ -8337,7 +8360,10 @@ const EXEC = {
       try { um = xModel.getUndoManager(); um.enterUndoContext('移动文字'); } catch (e) { um = null; }
       lockModel();
       try {
-        writeRangeTracked(srcCur, '');   // the source may run across another reviewer's hidden deletion (db#2244)
+        // the source may run across another reviewer's hidden deletion (db#2244); if it was not deleted, stop
+        // here, or the move turns into a copy
+        const w = writeRangeTracked(srcCur, '');
+        if (w && w.success === false) return Object.assign(bmFail('source-not-deleted'), { moved: false });
         vc.gotoRange(dstCur, false);
         let insertedViaTransferable = false;
         if (stash.transferable && typeof ctrl.insertTransferable === 'function') {
@@ -8356,7 +8382,7 @@ const EXEC = {
         }
       } finally {
         unlockModel();
-        if (um) { try { um.leaveUndoContext(); } catch (e) {} }
+        if (um) leaveUndoGroup(um);
       }
       invalidateParaIndex();
       return Object.assign({ success: true, moved: true, text: stash.selText }, verifySnapshot());
