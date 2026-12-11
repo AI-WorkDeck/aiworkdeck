@@ -95,6 +95,7 @@ function build(kind, opts = {}) {
       seen.wakes++
     } },
     setTimeout: (fn) => { seen.timers.push(fn) },
+    acrossHiddenMark: (fn) => fn(),   // dev-board#2234 detour: final-view-joined-delete.test.mjs
   }
   const body = consts + '\nlet keyRobot = null;\n' + HELPERS.map(topLevel).join('\n')
     + '\nconst EXEC = {\n' + ACTIONS.map(method).join('\n') + '\n};\nreturn EXEC;'
