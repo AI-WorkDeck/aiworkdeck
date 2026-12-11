@@ -8,8 +8,13 @@
 // under the caret the command resolved the first change after it (#1287). The caret had stayed in P1 (QA's keys did
 // not reach the canvas), so the next change was the reviewer's mark. Now the first press only selects that next change
 // (Word-like); a second press resolves it.
-// Rows: the caret on plain P5 text (nothing after it): Reject and Accept do nothing. Accept at the caret, then press
-// again without moving: press 1 changes nothing in the file, press 2 resolves exactly the reviewer's mark.
+// Review of #2288: a caret that only touches a change (P4 offset 0 or the end of P3 next to the mark deletion, the
+// join point in Margin view, a zero-width deletion) is not "at the cursor" either; press 1 returns the selected
+// change's identifier and press 2 resolves only that one (the toolbar sends it back as expectedIdentifier). Final view
+// refuses a deletion it hides (HIDDEN_IN_FINAL_VIEW).
+// Rows: the caret on plain text before the mark: Reject and Accept change nothing. Accept at the caret, then press
+// again without moving: press 1 changes nothing in the file, press 2 resolves exactly the reviewer's mark. Boundary
+// carets. A word deleted by one reviewer touching another reviewer's insertion (Margin/Balloons).
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -34,6 +39,22 @@ rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xm
 with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('word/document.xml', doc)
 `, docPath])
+
+// Second fixture: in W1 one reviewer deleted 应当 and another inserted 须 right there (touching changes).
+const OTHER = 'Other Reviewer'
+const wordPath = path.join(dir, 'word.docx')
+execFileSync('python3', ['-I', '-c', `
+import zipfile, sys
+run = lambda t: '<w:r><w:t xml:space="preserve">' + t + '</w:t></w:r>'
+w1 = '<w:p>' + run('W1：甲方') + '<w:del w:id="911" w:author="${OTHER}" w:date="2026-12-10T10:00:00Z"><w:r><w:delText>应当</w:delText></w:r></w:del>' \
+  + '<w:ins w:id="912" w:author="${REVIEWER}" w:date="2026-12-10T11:00:00Z">' + run('须') + '</w:ins>' + run('按期付款。') + '</w:p>'
+body = ''.join('<w:p>' + run('F%d：填充段落。' % i) + '</w:p>' for i in range(5)) + w1 + '<w:p>' + run('W2：其他条款。') + '</w:p>'
+doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>'
+ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
+    z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('word/document.xml', doc)
+`, wordPath])
 
 // Test-only worker action: park the caret at a paragraph/offset of the current view's model paragraphs.
 const DEBUG = String.raw`
@@ -95,46 +116,71 @@ try {
   const check = async (name, fn) => {
     try { await fn(); console.log('  ok  ' + name) } catch (e) { failures++; console.log('  FAIL ' + name + ': ' + String(e && e.message || e).split('\n').slice(0, 6).join(' / ')) }
   }
+  // The toolbar's two presses: press 1 selects (code MOVED_TO_NEXT_REVISION + identifier), press 2 sends it back.
+  const press = (action, expectedIdentifier) => exec('resolve_revision_at_cursor', expectedIdentifier ? { action, expectedIdentifier } : { action })
+  const resolveHere = async (action) => {
+    const r1 = await press(action)
+    if (r1 && r1.success === true) return r1
+    assert.equal(r1 && r1.code, 'MOVED_TO_NEXT_REVISION', 'press 1: ' + JSON.stringify(r1))
+    const r2 = await press(action, r1.identifier)
+    assert.equal(r2 && r2.success, true, 'press 2: ' + JSON.stringify(r2))
+    return r2
+  }
+  // My own one-character deletion in P1, accepted with the toolbar (two presses: the caret touches it). Final view
+  // hides it, so that case sets it up in Inline view and switches afterwards.
+  const loadAndAcceptMine = async (view) => {
+    assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
+    await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view === 'final' ? 'all' : view })
+    const p1 = (await read()).findIndex(t => t.startsWith('第一段'))
+    await ok('debug_caret', { index: p1, offset: 4 }); await ok('delete_backward', {})
+    await ok('debug_caret', { index: p1, offset: 3 })
+    await resolveHere('accept')
+    if (view === 'final') await ok('set_revision_view', { mode: 'final' })
+    return p1
+  }
+  // Caret on plain text before the reviewer's mark (P2): every press 1 changes nothing in the file. Master resolved the
+  // mark here. Each press starts from a freshly placed caret (a real press 1 would leave the mark selected).
   for (const view of ['margin', 'balloons', 'final', 'all']) for (const accept of [true, false]) {
-    await check(`${view} tracked: ${accept ? 'after accepting my deletion at the cursor' : 'no accept first (control)'}, Reject and Accept on plain P5 text do nothing`, async () => {
-      assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
-      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
-      const p1 = (await read()).findIndex(t => t.startsWith('第一段'))
-      await ok('debug_caret', { index: p1, offset: 4 }); await ok('delete_backward', {})
-      if (accept) {
-        await ok('debug_caret', { index: p1, offset: 3 })
-        const a = await ok('resolve_revision_at_cursor', { action: 'accept' })
-        assert.equal(a.success, true, 'accepting my own deletion at the caret works')
+    await check(`${view} tracked: ${accept ? 'after accepting my deletion at the cursor' : 'no accept first (control)'}, Reject and Accept on plain P2 text change nothing`, async () => {
+      if (accept) await loadAndAcceptMine(view)
+      else {
+        assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
+        await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
       }
       const before = await saved()
       assert.equal(markOf(before), REVIEWER, "before: the reviewer's paragraph-mark deletion is pending")
-      const p5 = (await read()).findIndex(t => t.startsWith('第五段'))
-      await ok('debug_caret', { index: p5, offset: P5.length - 1 })   // QA: Cmd+Down, End, Left
       for (const action of ['reject', 'accept']) {
-        const r = await exec('resolve_revision_at_cursor', { action })
+        const p2 = (await read()).findIndex(t => t.startsWith('第二段'))
+        await ok('debug_caret', { index: p2, offset: 2 })
+        const r = await press(action)
         assert.equal(r && r.success, false, `${action} with the caret on plain text must not resolve anything: ${JSON.stringify(r)}`)
+        assert.equal(r.code, view === 'final' ? 'HIDDEN_IN_FINAL_VIEW' : 'MOVED_TO_NEXT_REVISION', `${action}: code`)
         assert.deepEqual(await saved(), before, `${action}: the saved file is unchanged`)
       }
     })
   }
   // QA's sequence: accept my deletion at the caret, then press Reject (or Accept) without moving. The caret is on no
   // change, and the next one is the reviewer's mark. Press 1 only selects it (nothing in the file changes); press 2
-  // resolves exactly that change, and nothing else. Master resolved the reviewer's mark on press 1.
+  // (with press 1's identifier, as the toolbar sends it) resolves exactly that change, and nothing else. Master
+  // resolved the reviewer's mark on press 1. Final view hides the mark: both presses refuse.
   for (const view of ['margin', 'balloons', 'final', 'all']) for (const action of ['reject', 'accept']) {
-    await check(`${view} tracked: accept at the caret, then ${action} without moving: press 1 only selects the reviewer's mark, press 2 ${action}s exactly it`, async () => {
-      assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
-      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
-      const p1 = (await read()).findIndex(t => t.startsWith('第一段'))
-      await ok('debug_caret', { index: p1, offset: 4 }); await ok('delete_backward', {})
-      await ok('debug_caret', { index: p1, offset: 3 })
-      assert.equal((await ok('resolve_revision_at_cursor', { action: 'accept' })).success, true, 'accepting my own deletion at the caret works')
+    await check(`${view} tracked: accept at the caret, then ${action} without moving: ${view === 'final' ? 'both presses refuse the hidden mark deletion' : `press 1 only selects the reviewer's mark, press 2 ${action}s exactly it`}`, async () => {
+      await loadAndAcceptMine(view)
       const before = await saved()
       assert.equal(markOf(before), REVIEWER, "before: the reviewer's paragraph-mark deletion is pending")
-      const r1 = await exec('resolve_revision_at_cursor', { action })
+      const r1 = await press(action)
       assert.equal(r1 && r1.success, false, `press 1 resolves nothing: ${JSON.stringify(r1)}`)
-      assert.equal(r1.code, 'MOVED_TO_NEXT_REVISION', 'press 1 says it moved to the next change')
       assert.deepEqual(await saved(), before, "press 1: the saved file is unchanged (the reviewer's mark is untouched)")
-      const r2 = await exec('resolve_revision_at_cursor', { action })
+      if (view === 'final') {
+        assert.equal(r1.code, 'HIDDEN_IN_FINAL_VIEW', 'Final view refuses the hidden mark deletion')
+        const r2 = await press(action, r1.identifier)
+        assert.equal(r2 && r2.code, 'HIDDEN_IN_FINAL_VIEW', 'press 2 refuses too')
+        assert.deepEqual(await saved(), before, 'press 2: the saved file is unchanged')
+        return
+      }
+      assert.equal(r1.code, 'MOVED_TO_NEXT_REVISION', 'press 1 says it selected a change')
+      assert.equal(r1.type, 'Delete', 'press 1 selected the mark deletion')
+      const r2 = await press(action, r1.identifier)
       assert.equal(r2 && r2.success, true, `press 2 resolves the selected change: ${JSON.stringify(r2)}`)
       const after = await saved()
       if (action === 'reject') {
@@ -150,15 +196,68 @@ try {
       assert.deepEqual(await saved(), before, 'undo: the reviewer\'s mark is pending again, file exactly as before press 1')
     })
   }
-  // The caret right on the reviewer's change still resolves it (the button keeps working where it should).
+  // Review must-fix 1: a caret that only touches the reviewer's mark deletion (P4 offset 0: Home / click at the line
+  // start; the end of P3; the join point in Margin view) is not on it: press 1 changes nothing, press 2 resolves it.
+  for (const [view, where] of [['all', 'P4 offset 0'], ['all', 'end of P3'], ['margin', 'P4 offset 0'], ['margin', 'end of P3'], ['balloons', 'end of P3']]) {
+    for (const action of ['reject', 'accept']) {
+      await check(`${view} tracked: caret at ${where} touching the reviewer's mark: ${action} press 1 changes nothing, press 2 ${action}s exactly it`, async () => {
+        assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
+        await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+        const paras = await read()
+        const before = await saved()
+        if (where === 'P4 offset 0') {
+          const p4 = paras.findIndex(t => t.startsWith('第四段'))
+          // Margin view may join P3 and P4 into one model paragraph: then P4's start is right after P3's text.
+          if (p4 >= 0) await ok('debug_caret', { index: p4, offset: 0 })
+          else await ok('debug_caret', { index: paras.findIndex(t => t.startsWith('第三段')), offset: P3.length })
+        } else await ok('debug_caret', { index: paras.findIndex(t => t.startsWith('第三段')), offset: P3.length })
+        const r1 = await press(action)
+        assert.equal(r1 && r1.success, false, `press 1 resolves nothing: ${JSON.stringify(r1)}`)
+        assert.equal(r1.code, 'MOVED_TO_NEXT_REVISION')
+        assert.deepEqual(await saved(), before, 'press 1: the saved file is unchanged')
+        const r2 = await press(action, r1.identifier)
+        assert.equal(r2 && r2.success, true, `press 2: ${JSON.stringify(r2)}`)
+        const after = await saved()
+        assert.equal(markOf(after), null, "press 2: the reviewer's mark deletion is resolved")
+        assert.equal(after.length, action === 'reject' ? before.length : before.length - 1, 'press 2 resolved exactly the mark')
+        assert.ok(after.every(p => p.mark === null && p.runs.every(r => r[0] === 'live')), 'press 2: nothing else left')
+      })
+    }
+  }
+  // Review should-fix 3: in W1 a word deleted by one reviewer touches another reviewer's insertion. In Margin and
+  // Balloons the deleted word leaves the body and the caret at the join touches both. Press 1 changes nothing; press 2
+  // with the identifier resolves exactly the change press 1 named, and the other one stays pending with its author.
+  for (const view of ['margin', 'balloons']) for (const action of ['reject', 'accept']) {
+    await check(`${view} tracked: caret at a deleted word touching another reviewer's insertion: ${action} press 1 changes nothing, press 2 resolves only the named change`, async () => {
+      assert.equal((await exec('load_document', { name: 'word.docx', bytes: Array.from(fs.readFileSync(wordPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+      const w1 = (await read()).findIndex(t => t.startsWith('W1'))
+      const runsOf = (sv) => sv.find(p => p.runs.map(r => r[2]).join('').startsWith('W1')).runs.filter(r => r[0] !== 'live')
+      const before = await saved()
+      assert.deepEqual(runsOf(before), [['del', OTHER, '应当'], ['ins', REVIEWER, '须']], 'fixture: both changes pending')
+      await ok('debug_caret', { index: w1, offset: 'W1：甲方'.length })
+      const r1 = await press(action)
+      assert.equal(r1 && r1.code, 'MOVED_TO_NEXT_REVISION', `press 1: ${JSON.stringify(r1)}`)
+      assert.deepEqual(await saved(), before, 'press 1: the saved file is unchanged')
+      const r2 = await press(action, r1.identifier)
+      assert.equal(r2 && r2.success, true, `press 2: ${JSON.stringify(r2)}`)
+      const left = runsOf(await saved())
+      const named = r1.type === 'Delete' ? 'del' : 'ins'
+      assert.deepEqual(left, before.find(p => p.runs.map(r => r[2]).join('').startsWith('W1')).runs.filter(r => r[0] !== 'live' && r[0] !== named),
+        `press 2 resolved only the ${named} press 1 named; the other stays pending with its author`)
+    })
+  }
+  // A caret strictly inside a change resolves it in one press (Inline view: my own two-character deletion, caret
+  // between them); a caret next to it (Margin view, where it has no width) takes the two presses.
   for (const view of ['margin', 'all']) {
-    await check(`${view} tracked: Reject with the caret on my own deletion rejects exactly that one`, async () => {
+    await check(`${view} tracked: Reject at my own deletion rejects exactly that one`, async () => {
       assert.equal((await exec('load_document', { name: 'reviewer.docx', bytes: Array.from(fs.readFileSync(docPath)) })).kind, 'writer')
       await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
       const p1 = (await read()).findIndex(t => t.startsWith('第一段'))
-      await ok('debug_caret', { index: p1, offset: 4 }); await ok('delete_backward', {})
-      await ok('debug_caret', { index: p1, offset: 3 })
-      assert.equal((await ok('resolve_revision_at_cursor', { action: 'reject' })).success, true)
+      await ok('debug_caret', { index: p1, offset: 5 }); await ok('delete_backward', {}); await ok('delete_backward', {})
+      await ok('debug_caret', { index: p1, offset: view === 'all' ? 4 : 3 })
+      if (view === 'all') assert.equal((await ok('resolve_revision_at_cursor', { action: 'reject' })).success, true, 'caret inside: one press')
+      else await resolveHere('reject')
       const sv = await saved()
       assert.equal(markOf(sv), REVIEWER, "the reviewer's paragraph-mark deletion is untouched")
       assert.ok(sv.some(p => p.runs.map(r => r[2]).join('') === '第一段：甲方应按期付款。' && !p.runs.some(r => r[0] !== 'live')), 'P1 is back, untracked')

@@ -5320,18 +5320,25 @@ function installReviewCommentInterceptor(controller) {
 let hostContextMenu = { enabled: false, maxLength: 0 };
 let contextMenuInterceptor = null;
 
-// 光标（或选区）落在哪一条 redline 上——工具条「接受/拒绝当前」用。与
-// selectionTouchesDeletion 同口径的区间相交：compareRegionStarts(A,B)>0 表示 A 在 B 前，
-// ==0 表示重合。零宽删除（页边态塌到一点）靠端点相等也能命中。
-// 若光标未直接命中修订，返回光标位置往后的第一个修订（#1287），由调用方决定怎么用：
-// 返回 { index, hit }——hit=false 表示那是「往后第一条」而不是光标处的那条。
+// 光标（或选区）落在哪一条 redline 上——工具条「接受/拒绝当前」用。compareRegionStarts(A,B)>0 表示
+// A 在 B 前，==0 表示重合。返回 { hit, touch, after }，各为 { index, identifier, type } 或 null：
+// - hit：严格相交——折叠光标严格在修订内部，或选区与修订有非零长度的重叠。只有 hit 才在第一次按下时处置。
+// - touch：只在端点贴合（光标在修订起点/终点、零宽修订上、段落标记删除的接缝处）。dev-board#2253 审查：
+//   贴合不算「在光标处」，P4 行首按「拒绝」会撤掉 P3 末尾别人的段落标记删除。
+// - after：光标往后的第一个修订（#1287，含表格锚点跨 story 兜底）。
+// touch 与 after 都只在第一次按下时选中给用户看，见 resolve_revision_at_cursor。
 function revisionIndexAtCursor() {
-  let firstAfter = -1;
+  const found = { hit: null, touch: null, after: null };
   try {
     const vc = ctrl.getViewCursor();
     const text = vc.getText(), start = vc.getStart(), end = vc.getEnd();
     const en = xModel.getRedlines().createEnumeration();
     let index = 0;
+    const entry = function (r) {
+      const e = { index: index, identifier: '', type: '' };
+      try { e.identifier = String(r.getPropertyValue('RedlineIdentifier') || ''); e.type = String(r.getPropertyValue('RedlineType') || ''); } catch (ignored) {}
+      return e;
+    };
     while (en.hasMoreElements()) {
       const r = en.nextElement();
       try {
@@ -5339,11 +5346,13 @@ function revisionIndexAtCursor() {
         if (!rs || !re) { index++; continue; }
         // UNO may return the redline endpoints in reverse order (r5).
         if (text.compareRegionStarts(rs, re) < 0) { const tmp = rs; rs = re; re = tmp; }
-        // 相交：start 不在 re 之后，且 rs 不在 end 之后（含端点贴合）。
-        if (text.compareRegionStarts(start, re) >= 0 && text.compareRegionStarts(rs, end) >= 0) return { index: index, hit: true };
-        if (firstAfter < 0 && text.compareRegionStarts(end, rs) > 0) firstAfter = index;
+        // 严格相交：start 在 re 之前，且 rs 在 end 之前；折叠光标（start==end）即严格在内部。
+        if (text.compareRegionStarts(start, re) > 0 && text.compareRegionStarts(rs, end) > 0) { found.hit = entry(r); return found; }
+        // 端点贴合：区间相交但不严格（含零宽修订与零宽光标重合）。
+        if (!found.touch && text.compareRegionStarts(start, re) >= 0 && text.compareRegionStarts(rs, end) >= 0) found.touch = entry(r);
+        else if (!found.after && text.compareRegionStarts(end, rs) > 0) found.after = entry(r);
       } catch (crossStory) {
-        if (firstAfter < 0) {
+        if (!found.after) {
           try {
             const body = xModel.getText();
             const vcTable = vc.getPropertyValue && vc.getPropertyValue('TextTable');
@@ -5351,14 +5360,14 @@ function revisionIndexAtCursor() {
             const rTable = rs && rs.getPropertyValue && rs.getPropertyValue('TextTable');
             const vcAnchor = vcTable ? vcTable.getAnchor().getEnd() : end;
             const rAnchor = rTable ? rTable.getAnchor().getStart() : rs;
-            if (rAnchor && body.compareRegionStarts(vcAnchor, rAnchor) >= 0) firstAfter = index;
+            if (rAnchor && body.compareRegionStarts(vcAnchor, rAnchor) >= 0) found.after = entry(r);
           } catch (ignored) {}
         }
       }
       index++;
     }
   } catch (e) {}
-  return { index: firstAfter, hit: false };
+  return found;
 }
 function selectionTouchesDeletion(vc) {
   const text = vc.getText(), start = vc.getStart(), end = vc.getEnd();
@@ -10928,20 +10937,31 @@ const EXEC = {
   },
   // 工具条「接受/拒绝当前」：按视图光标命中的那条 redline 走既有 resolve_revision。
   // 不新开 UNO 白名单——AcceptTrackedChange 仍须正确选区，统一走 selectRedlineRange。
-  // 光标处没有修订时只把下一条选中给用户看（#1287 的「往后第一条」），不处置它：直接处置会在用户
-  // 没看到的地方接受/拒绝别人的修订（dev-board#2253：光标留在 P1，「拒绝」撤回了两段外审阅人的
-  // 段落标记删除）。再按一次才处置这条已选中的修订，与 Word 的「接受/拒绝」无修订时跳到下一处一致。
+  // 只有光标/选区严格落在修订内（hit）才第一次按下就处置。只贴着修订端点（touch），或光标处没有修订、
+  // 只有往后的一条（#1287 的 after）时，第一次只选中它给用户看并回传它的 identifier，不处置：直接处置会在
+  // 用户没看到的地方接受/拒绝别人的修订（dev-board#2253：光标留在 P1，「拒绝」撤回了两段外审阅人的
+  // 段落标记删除）。第二次按下带回 expectedIdentifier：光标仍压着（hit/touch）这一条才处置它，与 Word
+  // 无修订时跳到下一处一致。最终稿视图里删除不可见，不选也不处置（HIDDEN_IN_FINAL_VIEW）。
+  // runRevisionResolution 把隐藏/页边视图切到行内再调本函数，p.__revisionViewBefore 是用户所在视图。
   resolve_revision_at_cursor(p) {
     const action = String((p && p.action) || 'accept').toLowerCase();
     if (action !== 'accept' && action !== 'reject') return tableFail("action must be accept|reject");
     const at = revisionIndexAtCursor();
-    if (at.index < 0) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
-    if (!at.hit) {
-      const r = redlineAt(at.index);
-      if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
-      return Object.assign(tableFail('光标处没有修订，已选中下一条修订；再点一次处置它'), { code: 'MOVED_TO_NEXT_REVISION', index: at.index });
+    const want = p && typeof p.expectedIdentifier === 'string' && p.expectedIdentifier ? p.expectedIdentifier : null;
+    const confirmed = want && [at.hit, at.touch].find(function (c) { return c && c.identifier === want; });
+    const target = confirmed || at.hit || at.touch || at.after;
+    if (!target) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
+    if (p && p.__revisionViewBefore === 'final' && target.type === 'Delete') {
+      return Object.assign(tableFail('最终稿视图里看不到这条删除修订，请切换到显示修订的视图后再处置'), { code: 'HIDDEN_IN_FINAL_VIEW' });
     }
-    return EXEC.resolve_revision(Object.assign({}, p || {}, { index: at.index, action: action }));
+    if (confirmed || target === at.hit) {
+      const expect = target.identifier ? { expectedRevisions: [{ identifier: target.identifier }] } : {};
+      return EXEC.resolve_revision(Object.assign({ index: target.index, action: action }, expect));
+    }
+    const r = redlineAt(target.index);
+    if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
+    return Object.assign(tableFail('已选中最近的一条修订；再点一次处置它'),
+      { code: 'MOVED_TO_NEXT_REVISION', index: target.index, identifier: target.identifier, type: target.type });
   },
   // 逐条处置。**光标摆放是硬要求**（真机探针实证）：视图光标必须跨过 redline
   // 区间——插入型这样才选中正文里的新增文本；删除型按显示模式分支（页边模式下
@@ -14631,13 +14651,21 @@ function runRevisionResolution(fn, p, action) {
   // Hidden markup cannot be resolved, margin markup cannot be undone safely:
   // both resolve in the inline view (see undoStep for the margin case).
   const inMargin = readShowChangesInMargin() === true;
-  if (readShowChanges() !== false && !inMargin) return fn();
   const before = revisionViewState().mode;
+  if (p) p.__revisionViewBefore = before;
+  if (readShowChanges() !== false && !inMargin) return fn();
   try {
     withViewOnlyChange(function () { applyRevisionView('all'); xModel.refresh(); });
+    let um = null, top = null;
+    if (inMargin) try { um = xModel.getUndoManager(); top = topUndoEntry(um, 'undo'); } catch (e) {}
     const result = fn();
-    // Only a resolution leaves an undo entry; a failed or move-only call must not mark the margin entry on top.
-    if (inMargin && result && result.success !== false) rememberInlineUndo();
+    // Remember the entry this call left on the undo stack, whatever it returned: a failed dispatch can still record
+    // one (a stray empty insertion), and undoing that in the margin view is the #587 hang. A move-only call leaves none.
+    if (inMargin) {
+      let changed = !!(result && result.success === true);
+      try { if (um && !sameUndoEntry(top, topUndoEntry(um, 'undo'))) changed = true; } catch (e) {}
+      if (changed) rememberInlineUndo();
+    }
     return result;
   } finally {
     withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} });

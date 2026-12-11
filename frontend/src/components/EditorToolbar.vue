@@ -1090,6 +1090,7 @@ import { isEnglish } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'
 import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'
+import { resolveAtCursorPress } from '@/utils/revisionAtCursor.js'
 import ParagraphFormatPanel from './ParagraphFormatPanel.vue'
 import SystemFontsPanel from './SystemFontsPanel.vue'
 
@@ -1318,6 +1319,8 @@ export default {
       // 查找替换
       findOpen: false, findText: '', replaceText: '', matchCase: false,
       resolvingRevision: false,
+      // dev-board#2253: identifier of the change press 1 selected; press 2 resolves only that one.
+      pendingResolveIdentifier: null,
       findTotal: null, findIndex: 0, findErr: '', findTruncated: false,
       // LO 自己的菜单栏/工具栏/状态栏/标尺。默认藏起来——这条工具栏就是它们的
       // 替代品；留一个开关是逃生阀，不是常规路径（开了那个会关文档的 × 也回来）。
@@ -2104,12 +2107,13 @@ export default {
       this.closeMenus()
       this.resolvingRevision = true
       try {
-        const r = await this.call('resolve_revision_at_cursor', { action })
+        // dev-board#2253: with no change inside the caret the worker only selects the nearest one; the next press
+        // resolves it if the caret still rests on it.
+        const step = await resolveAtCursorPress((a, p) => this.call(a, p), action, this.pendingResolveIdentifier)
+        this.pendingResolveIdentifier = step.pending
+        const r = step.result
         if (!r || r.success !== true) {
-          // dev-board#2253: no change under the caret: the worker only selects the next one; a second press resolves it.
-          const msg = r && r.code === 'MOVED_TO_NEXT_REVISION' ? this.$t('editor.toolbar.resolveCurrentMovedToNext')
-            : r && r.code === 'NO_REVISION_AT_CURSOR' ? this.$t('editor.toolbar.resolveCurrentFailed')
-              : (r && r.message) || this.$t('editor.toolbar.resolveCurrentFailed')
+          const msg = step.toastKey ? this.$t(step.toastKey) : step.message
           try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
           return r
         }
