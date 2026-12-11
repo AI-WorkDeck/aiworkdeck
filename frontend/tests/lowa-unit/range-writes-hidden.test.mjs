@@ -76,18 +76,28 @@ test('a refused range write is passed up: replace_nth_match reports it and write
   assert.equal(m.replace_nth_match({ findText: 'x', matchIndex: 0, replaceText: 'y' }).success, false)
 })
 // Nit (E review): an inline-recorded edit inside a caller's undo group is remembered when the outermost group closes.
+// The engine's XUndoManager has no isInContext(), so the stub has only the two methods it really has.
 test('inline undo inside an outer undo group is remembered after the group closes, once', () => {
   const helpers2 = source.slice(source.indexOf('let inlineUndoPending = false;'), source.indexOf('function rememberInlineUndo() {'))
-  let remembered = 0, depth = 2
+  let remembered = 0
   const realm = vm.createContext({ rememberInlineUndo: () => remembered++ })
-  vm.runInContext(helpers2 + ';inlineUndoPending = true;', realm)
-  const um = { leaveUndoContext: () => depth--, isInContext: () => depth > 0 }
-  vm.runInContext('leaveUndoGroup', realm)(um)   // an inner group closes: the outer one is still open
+  vm.runInContext(helpers2, realm)
+  const um = { enterUndoContext() {}, leaveUndoContext() {} }
+  const run = (code) => vm.runInContext(code, realm)
+  realm.um = um
+  run("enterUndoGroup(um, 'outer'); enterUndoGroup(um, 'inner'); inlineUndoPending = true")
+  run('leaveUndoGroup(um)')   // an inner group closes: the outer one is still open
   assert.equal(remembered, 0)
-  vm.runInContext('leaveUndoGroup', realm)(um)   // outermost closes
+  run('leaveUndoGroup(um)')   // outermost closes
   assert.equal(remembered, 1)
-  vm.runInContext('leaveUndoGroup', realm)({ leaveUndoContext() {}, isInContext: () => false })
+  run('leaveUndoGroup(um)')
   assert.equal(remembered, 1, 'not again without a new pending edit')
+  assert.equal(run('undoGroupDepth'), 0, 'an extra leave does not go negative')
+})
+test('the gated write decides "inside a caller group" from the depth counter, not isInContext', () => {
+  assert.doesNotMatch(source, /\.isInContext\(/)
+  for (const name of ['apply_review_edit', 'complete_selection_drag']) assert.match(body(name), /enterUndoGroup\(um, /, name)
+  assert.match(source.slice(source.indexOf('function completionEdit('), source.indexOf('function completionEdit(') + 400), /enterUndoGroup\(um, title\)/)
 })
 
 // Every worker command that writes over an existing body range goes through writeRangeTracked (or the selection

@@ -90,7 +90,7 @@ function rig({
   const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
     'recordChangesOn', 'readShowChanges', 'readShowChangesInMargin', 'withViewOnlyChange', 'applyRevisionView',
     'revisionViewState', 'rememberInlineUndo',
-    `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3;
+    `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3, undoGroupDepth = 0, inlineUndoPending = false;
      ${helpers}
      return { charBeforeHiddenMark, selectionBeforeHiddenMark, acrossHiddenMark, oneCharAtEdge, deleteInline, deleteKey,
        depth: () => textOnlyEditDepth }`)(

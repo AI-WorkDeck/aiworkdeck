@@ -798,7 +798,7 @@ function deleteInline(target, fn, title) {
     // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
     // Inside a caller's own undo group (review edit, drag move, completion) the top entry is not this edit yet:
     // the caller remembers it when its group closes (leaveUndoGroup), or margin undo detours the wrong entry.
-    if (back === 'margin' || back === 'balloons') { let outer = false; try { outer = !!(um && um.isInContext()); } catch (e) {} if (outer) inlineUndoPending = true; else rememberInlineUndo(); }
+    if (back === 'margin' || back === 'balloons') { if (undoGroupDepth > 0) inlineUndoPending = true; else rememberInlineUndo(); }
     // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
     if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
     return out;
@@ -4998,11 +4998,15 @@ function pruneInlineUndo(um) {
   });
 }
 let inlineUndoPending = false;
+// Open caller undo groups (completion, review edit, drag move). XUndoManager in this engine has no isInContext(),
+// so the callers count their own groups.
+let undoGroupDepth = 0;
+function enterUndoGroup(um, title) { um.enterUndoContext(title); undoGroupDepth++; }
 // Closes a caller's undo group; remembers an inline-recorded edit made inside it once the outermost group is closed.
 function leaveUndoGroup(um) {
   try { um.leaveUndoContext(); } catch (e) {}
-  let open = false; try { open = !!um.isInContext(); } catch (e) {}
-  if (inlineUndoPending && !open) { inlineUndoPending = false; rememberInlineUndo(); }
+  if (undoGroupDepth > 0) undoGroupDepth--;
+  if (inlineUndoPending && undoGroupDepth === 0) { inlineUndoPending = false; rememberInlineUndo(); }
 }
 function rememberInlineUndo() {
   try { pruneInlineUndo(xModel.getUndoManager()); inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
@@ -6015,7 +6019,7 @@ function checkReviewRange(p) {
 function completionEdit(title, edit) {
   const um = xModel.getUndoManager();
   const undoCount = um.getAllUndoActionTitles().length;
-  um.enterUndoContext(title);
+  enterUndoGroup(um, title);
   completionSnapshot = null;
   let failed = null, value;
   lockModel();
@@ -6644,7 +6648,7 @@ const EXEC = {
     const um = xModel.getUndoManager();
     const before = um.getAllUndoActionTitles().length;
     const title = '采用审校建议';
-    um.enterUndoContext(title);
+    enterUndoGroup(um, title);
     let error = null;
     lockModel();
     try {
@@ -8357,7 +8361,7 @@ const EXEC = {
       const srcCur = stash.text.createTextCursorByRange(stash.srcStart);
       srcCur.gotoRange(stash.srcEnd, true);
       let um = null;
-      try { um = xModel.getUndoManager(); um.enterUndoContext('移动文字'); } catch (e) { um = null; }
+      try { um = xModel.getUndoManager(); enterUndoGroup(um, '移动文字'); } catch (e) { um = null; }
       lockModel();
       try {
         // the source may run across another reviewer's hidden deletion (db#2244); if it was not deleted, stop

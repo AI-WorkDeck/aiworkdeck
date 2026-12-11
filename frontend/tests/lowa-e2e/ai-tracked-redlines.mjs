@@ -110,17 +110,16 @@ const pres = (process.env.AI_REDLINE_PRE || 'clean,mixed').split(',')
 const docs = { J: await joinedDocx(), T: tracked }
 const server = await startServer({ patchServed, extraFiles: { '/office_thread.js': worker } })
 const browser = await launchBrowser(await loadPuppeteer())
-// Known failures on master 45f07f119 (2026-12-11), keyed by card. Strict: a listed row that fails is reported as
+// Known failures on master 45f07f119 (2026-12-11), narrowed after #2293 (3295d5cd1), keyed by card. Strict: a listed row that fails is reported as
 // expected (expectFail), a listed row that PASSES is XPASS and fails the run, so the fix PR must delete its line here.
 const EXPECTED_FAIL = [
   // [card, row pattern, parts the card explains]; any other failing part is unexpected.
-  // margin/balloons: the AI edit drops another reviewer's hidden w:del and turns part of their w:ins into a bare AI w:del
-  ['dev-board#2244', /^T-(mid-del|mid-repl|para-del|three-del|mid-anc-del|mid-anc-repl|para-anc-del|three-anc-del)\.(margin|balloons)\./, ['op', 'undo', 'redo', 'undo-error']],
+  // margin/balloons: the edit itself is fixed (#2293, 3295d5cd1: the other reviewer's hidden w:del is kept); undo after
+  // it still fails there ('nothing to undo' or a wrong undo), as on master. 'op' is no longer allowed.
+  ['dev-board#2244', /^T-(mid-del|mid-repl|para-del|three-del|mid-anc-del|mid-anc-repl|para-anc-del|three-anc-del)\.(margin|balloons)\./, ['undo', 'redo', 'undo-error']],
   // undo/redo of a multi-paragraph edit over existing redlines: redo hangs in margin/balloons, undo hangs or corrupts
   ['dev-board#2237', /^J-(sel-del|sel-repl|para-del)\.(margin|balloons)\./, ['hang', 'redo-error']],
   ['dev-board#2237', /^T-(mid-repl|para-del|three-del|para-anc-del|three-anc-del)\.(all|final)\./, ['undo', 'undo-error', 'hang']],
-  // Final view, anchor replace from a hidden deleted paragraph mark: the deletion lands, the new text is never inserted
-  ['dev-board#2244', /^J-anc-repl\.final\./, ['op']],
   // margin/balloons, anchor route: the AI edit takes over another reviewer's hidden paragraph-mark deletion
   ['dev-board#2234', /^J-anc-(del|repl)\.(margin|balloons)\./, ['op', 'hang', 'redo-error']],
   // find_replace across another reviewer's insertion: one undo leaves the AI change
