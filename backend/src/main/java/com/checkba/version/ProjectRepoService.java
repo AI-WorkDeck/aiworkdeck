@@ -136,6 +136,27 @@ public class ProjectRepoService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.beans.factory.ObjectProvider<WorkSessionService> workSessionProvider;
 
+    /** 版本库归属校验（dev-board#2204）。手工 new 的测试没有它，整条校验跳过。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RepoIdentityGuard identityGuard;
+
+    void setIdentityGuardForTest(RepoIdentityGuard guard) {
+        this.identityGuard = guard;
+    }
+
+    private void verifyIdentity(long projectId) {
+        if (identityGuard != null) identityGuard.verify(projectId, gitDir(projectId), workTree(projectId));
+    }
+
+    /** 版本库目录是不是本项目的（dev-board#2204）。删仓库、删项目之前问；别人的历史一律不删。 */
+    public boolean ownsRepository(long projectId) {
+        return identityGuard == null || identityGuard.owns(projectId, gitDir(projectId), workTree(projectId));
+    }
+
+    private void stampIdentity(long projectId) {
+        if (identityGuard != null) identityGuard.stamp(projectId, gitDir(projectId));
+    }
+
     public ProjectRepoService(ProjectStorageResolver storageResolver) {
         this.storageResolver = storageResolver;
         this.objectStore = new LocalVersionObjectStore(storageResolver);
@@ -196,6 +217,8 @@ public class ProjectRepoService {
      */
     public void deleteRepository(long projectId) {
         Path dir = gitDir(projectId);
+        if (!ownsRepository(projectId)) throw RepoIdentityGuard.foreignRepository(dir);
+        if (identityGuard != null) identityGuard.forget(dir);
         if (!Files.isDirectory(dir)) {
             try { objectStore.deleteProject(projectId); }
             catch (IOException e) { throw new VersionException("删除版本对象失败", e); }
@@ -221,6 +244,7 @@ public class ProjectRepoService {
     }
 
     public Repository open(long projectId) {
+        verifyIdentity(projectId);
         ensureExcludes(projectId);
         try {
             Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
@@ -322,7 +346,10 @@ public class ProjectRepoService {
             try (Repository repo = new VersionObjectRepository(new FileRepositoryBuilder()
                     .setGitDir(gitDir(projectId).toFile())
                     .setWorkTree(workTree(projectId).toFile()).setup())) {
-                if (!initialized) repo.create(true);
+                if (!initialized) {
+                    repo.create(true);
+                    stampIdentity(projectId);
+                }
                 ensureExcludes(projectId);
                 VersionObjectFilters.install(repo, objectStore, projectId, maxTrackedFileSizeBytes);
                 try (Git git = new Git(repo)) {
@@ -358,6 +385,7 @@ public class ProjectRepoService {
         try {
             requireNoSymlinks(git);
             if (Files.exists(git, LinkOption.NOFOLLOW_LINKS)) {
+                verifyIdentity(projectId);
                 try (Repository repo = coreBaselineRepository(projectId)) {
                     ObjectId head = repo.resolve(Constants.HEAD);
                     if (head != null) {
@@ -434,6 +462,7 @@ public class ProjectRepoService {
             String head;
             try (Repository repo = coreBaselineRepository(projectId)) {
                 repo.create(true);
+                stampIdentity(projectId);
                 ensureExcludes(projectId);
                 VersionObjectFilters.install(repo, objectStore, projectId, maxTrackedFileSizeBytes);
                 try (Git command = new Git(repo)) {
@@ -473,6 +502,8 @@ public class ProjectRepoService {
             Files.delete(marker);
             syncDirectory(git.getParent());
             return head;
+        } catch (VersionException error) {
+            throw error;
         } catch (Exception error) {
             throw new VersionException("初始化修改前版本失败: project=" + projectId, error);
         }
@@ -487,6 +518,7 @@ public class ProjectRepoService {
     String coreBaselineHead(long projectId) throws IOException {
         requireNoSymlinks(gitDir(projectId));
         if (!Files.exists(gitDir(projectId), LinkOption.NOFOLLOW_LINKS)) return null;
+        verifyIdentity(projectId);
         try (Repository repo = coreBaselineRepository(projectId); var walk = new RevWalk(repo)) {
             ObjectId head = repo.resolve(Constants.HEAD);
             return head == null ? null : walk.parseCommit(head).name();
@@ -2817,6 +2849,7 @@ public class ProjectRepoService {
             org.eclipse.jgit.lib.RefUpdate head = repo.updateRef(Constants.HEAD);
             head.link("refs/heads/" + MAIN_BRANCH);
             repo.close();
+            stampIdentity(projectId);
         } catch (Exception e) {
             throw new VersionException("初始化云端仓库失败: project=" + projectId, e);
         }
@@ -2829,6 +2862,8 @@ public class ProjectRepoService {
 
     public void cloneFromRemote(long projectId, String url, String username, String token, Runnable beforeCheckout) {
         requireVersionRecordingSupported(projectId);
+        // 新项目行才会走到克隆：目标目录已经存在，只能是另一个项目（另一份数据库）留下的历史（dev-board#2204）
+        if (Files.exists(gitDir(projectId), LinkOption.NOFOLLOW_LINKS)) throw RepoIdentityGuard.foreignRepository(gitDir(projectId));
         try {
             Files.createDirectories(workTree(projectId));
             Git.cloneRepository()
@@ -2844,6 +2879,7 @@ public class ProjectRepoService {
                     .setTimeout(120)
                     .call()
                     .close();
+            stampIdentity(projectId);
             bindCloudEpoch(projectId,url,username,token);
             try (Repository repo = open(projectId); Git git = new Git(repo)) {
                 beforeCheckout.run();

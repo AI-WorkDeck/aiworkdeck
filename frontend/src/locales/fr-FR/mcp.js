@@ -88,7 +88,7 @@ export default {
   "localWarn": "Le jeton n’est affiché qu’une seule fois : copiez-le maintenant. Réactiver le service émet un nouveau jeton et l’ancien cesse de fonctionner.",
   "localClaude": "Commande Claude Code",
   "localCodex": "Configuration Codex (~/.codex/config.toml)",
-  "localCursor": "Configuration Cursor (~/.cursor/mcp.json)",
+  "localCursor": "Configuration Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop et autres clients stdio (claude_desktop_config.json)",
   "localCopy": "Copier"
 }

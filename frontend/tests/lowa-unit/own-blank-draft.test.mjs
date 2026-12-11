@@ -57,7 +57,7 @@ function workerHarness({ recordChanges = false, writer = true } = {}) {
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
     noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {},
-    suspendModifyListener() {}, resumeModifyListener() {}, textOnlyEdits: 0, textOnlyEditDepth: 0, bulkFinalTextPlan: () => null,
+    suspendModifyListener() {}, resumeModifyListener() {}, textOnlyEdits: 0, textOnlyEditDepth: 0, spanningKeepDepth: 0, keepsSpanningAnswer: () => false, bulkFinalTextPlan: () => null,
     withViewOnlyChange: fn => fn(), applyRevisionView(next) { mode = next; return { mode } },
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',
     REVISION_VIEWS: ['all', 'balloons', 'margin', 'final'], tableFail: message => ({ success: false, message }),

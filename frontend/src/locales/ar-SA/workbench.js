@@ -136,6 +136,7 @@ export default {
   "managerLabel": "قائد الفريق: {name}",
   "me": "أنا",
   "listedCompanyLabel": "الشركة المدرجة: {name}",
+  "clientLabel": "العميل: {name}",
   "createdAtLabel": "تاريخ الإنشاء: {time}",
   "accountUsage": "الحساب والرصيد",
   "accountConnected": "تم ربط الحساب",

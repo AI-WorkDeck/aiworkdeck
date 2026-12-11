@@ -95,6 +95,7 @@ class OpenRouterStreamingChatModelTest {
         final StringBuilder reasoning = new StringBuilder();
         final AtomicInteger keepAlives = new AtomicInteger();
         final AtomicInteger emptyTokens = new AtomicInteger();
+        final AtomicInteger toolCallDeltas = new AtomicInteger();
         final AtomicReference<Response<AiMessage>> done = new AtomicReference<>();
         final AtomicReference<Throwable> error = new AtomicReference<>();
         final CountDownLatch settled = new CountDownLatch(1);
@@ -105,6 +106,7 @@ class OpenRouterStreamingChatModelTest {
         }
         @Override public void onReasoning(String d) { reasoning.append(d); }
         @Override public void onKeepAlive() { keepAlives.incrementAndGet(); }
+        @Override public void onToolCallDelta() { toolCallDeltas.incrementAndGet(); }
         @Override public void onComplete(Response<AiMessage> r) { done.set(r); settled.countDown(); }
         @Override public void onError(Throwable t) { error.set(t); settled.countDown(); }
 
@@ -129,6 +131,8 @@ class OpenRouterStreamingChatModelTest {
         assertTrue(m.text() != null && m.text().contains("confidentiality"), m::toString);
         assertTrue(m.hasToolExecutionRequests(), m::toString);
         assertEquals("doc_find_text", m.toolExecutionRequests().get(0).name());
+        // 工具参数分片也要报给看门狗（dev-board#2213）：它们不走 onNext
+        assertTrue(c.toolCallDeltas.get() > 0, "tool_calls 增量必须回调 onToolCallDelta");
     }
 
     @Test
@@ -338,5 +342,100 @@ class OpenRouterStreamingChatModelTest {
         org.junit.jupiter.api.Assertions.assertTrue(auto.path("parallel_tool_calls").asBoolean());
         com.fasterxml.jackson.databind.JsonNode undeclared = om.readTree(OpenRouterStreamingChatModel.withConsultRound(body, "read_document", false));
         org.junit.jupiter.api.Assertions.assertTrue(undeclared.path("tool_choice").isMissingNode());
+    }
+
+    /** 把一段正文按给定长度切成 SSE 分片（JSON 转义交给 Jackson）。 */
+    private static String contentChunks(String text, int size) throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < text.length(); i += size) {
+            sb.append(chunk("{\"content\":" + om.writeValueAsString(text.substring(i, Math.min(text.length(), i + size))) + "}", null));
+        }
+        return sb.toString();
+    }
+
+    @Test
+    @DisplayName("DSML 调用写进正文、工具已下发：还原成原生调用，用户流里一个协议字符都没有（dev-board#2224 实录形态）")
+    void dsmlInContentWithOfferedToolBecomesNativeCall() throws Exception {
+        String text = "我先通读一遍。\n" + DsmlToolCallsTest.RECORDED;
+        serveStream(contentChunks(text, 7) + chunk("{}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("起草起诉状")),
+                List.of(ToolSpecification.builder().name("doc_get_document_text").description("read").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        assertEquals("我先通读一遍。\n", c.content.toString());
+        AiMessage m = c.done.get().content();
+        assertTrue(m.hasToolExecutionRequests(), m::toString);
+        assertEquals("doc_get_document_text", m.toolExecutionRequests().get(0).name());
+        assertEquals("{\"maxParagraphs\":60,\"startParagraph\":0}", m.toolExecutionRequests().get(0).arguments());
+        assertFalse(m.text() != null && m.text().contains("DSML"), m::toString);
+        assertTrue(c.toolCallDeltas.get() > 0, "扣下的 DSML 字节要报给看门狗");
+    }
+
+    @Test
+    @DisplayName("DSML 调用写进正文、本轮没下发工具（收尾轮实录）：改写成文本调用交给编排器，不给用户看原文")
+    void dsmlInContentWithoutToolsBecomesXmlCall() throws Exception {
+        String text = "我先通读一遍。\n" + DsmlToolCallsTest.RECORDED;
+        serveStream(contentChunks(text, 5) + chunk("{}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("总结一下")), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        String xml = "<tool_code>doc_get_document_text({\"maxParagraphs\":60,\"startParagraph\":0})</tool_code>";
+        assertEquals("我先通读一遍。\n" + xml, c.content.toString());
+        AiMessage m = c.done.get().content();
+        assertFalse(m.hasToolExecutionRequests(), m::toString);
+        assertEquals("我先通读一遍。\n" + xml, m.text());
+    }
+
+    private static String nativeDocStartStream() {
+        return chunk("{\"tool_calls\":[{\"index\":0,\"id\":\"call_597e\",\"type\":\"function\","
+                + "\"function\":{\"name\":\"doc_start_stream\",\"arguments\":\"{\\\"fileId\\\":1,\\\"fileName\\\":\\\"QA2213.docx\\\"}\"}}]}", null);
+    }
+
+    @Test
+    @DisplayName("Q 实录（2026-12-10 master）：正文两段截断的 DSML + 同一条消息里的原生调用——只留原生那一个，正文只剩开场白")
+    void recordedTruncatedDsmlBesideNativeCallKeepsOnlyTheNativeCall() throws Exception {
+        String text = new String(getClass().getResourceAsStream("/dsml/q-2213-native-plus-dsml.txt").readAllBytes(),
+                StandardCharsets.UTF_8);
+        serveStream(contentChunks(text, 9) + nativeDocStartStream() + chunk("{}", "tool_calls") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("起草起诉状")),
+                List.of(ToolSpecification.builder().name("doc_start_stream").description("stream").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        assertEquals("文档当前为空白，我直接用流式写入起草起诉状。\n\n", c.content.toString());
+        AiMessage m = c.done.get().content();
+        assertEquals(1, m.toolExecutionRequests().size(), m::toString);
+        assertEquals("call_597e", m.toolExecutionRequests().get(0).id());
+        assertFalse(m.text() != null && m.text().contains("DSML"), m::toString);
+    }
+
+    @Test
+    @DisplayName("完整的 DSML 调用 + 同一调用的原生版本：只执行一次（回声不还原），正文不留协议原文")
+    void completeDsmlEchoOfANativeCallIsNotRestoredTwice() throws Exception {
+        String echo = "开始写入。\n<｜DSML｜tool_calls>\n<｜DSML｜invoke name=\"doc_start_stream\">\n"
+                + "<｜DSML｜parameter name=\"fileId\" string=\"false\">1</｜DSML｜parameter>\n"
+                + "<｜DSML｜parameter name=\"fileName\" string=\"true\">QA2213.docx</｜DSML｜parameter>\n"
+                + "</｜DSML｜invoke>\n</｜DSML｜tool_calls>";
+        serveStream(contentChunks(echo, 6) + nativeDocStartStream() + chunk("{}", "tool_calls") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "deepseek/deepseek-v4-pro", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("起草起诉状")),
+                List.of(ToolSpecification.builder().name("doc_start_stream").description("stream").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        AiMessage m = c.done.get().content();
+        assertEquals(1, m.toolExecutionRequests().size(), () -> "同一调用不许执行两遍：" + m);
+        assertEquals("开始写入。\n", m.text());
+        assertEquals("开始写入。\n", c.content.toString());
     }
 }

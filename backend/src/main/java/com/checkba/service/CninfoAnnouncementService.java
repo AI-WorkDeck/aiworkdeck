@@ -37,10 +37,10 @@ public class CninfoAnnouncementService {
     public static final String MARKET_SZ_SH_BJ = "沪深京";
     public static final String MARKET_NEEQ = "三板";
 
-    private static final String STOCK_LIST_URL_MAIN = "http://www.cninfo.com.cn/new/data/szse_stock.json";
-    private static final String STOCK_LIST_URL_NEEQ = "http://www.cninfo.com.cn/new/data/gfzr_stock.json";
-    private static final String QUERY_API = "http://www.cninfo.com.cn/new/hisAnnouncement/query";
-    private static final String STATIC_BASE = "http://static.cninfo.com.cn/";
+    private static final String STOCK_LIST_URL_MAIN = "https://www.cninfo.com.cn/new/data/szse_stock.json";
+    private static final String STOCK_LIST_URL_NEEQ = "https://www.cninfo.com.cn/new/data/gfzr_stock.json";
+    private static final String QUERY_API = "https://www.cninfo.com.cn/new/hisAnnouncement/query";
+    private static final String STATIC_BASE = "https://static.cninfo.com.cn/";
 
     private static final String CATEGORY_SHAREHOLDERS = "category_gddh_szsh";
     private static final String CATEGORY_BOARD = "category_dshgg_szsh";
@@ -194,6 +194,10 @@ public class CninfoAnnouncementService {
     }
 
     public byte[] downloadPdf(String url) throws IOException, InterruptedException {
+        // 律师会据此引用公告原文：只走 https，明文链路上的文件可能被替换
+        if (url == null || !url.startsWith("https://")) {
+            throw new IOException("公告文件只通过 HTTPS 下载: " + url);
+        }
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                 .header("User-Agent", USER_AGENT)
                 .timeout(Duration.ofSeconds(60))

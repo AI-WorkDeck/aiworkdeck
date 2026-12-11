@@ -453,6 +453,9 @@ public class ProjectService {
         // IDE 化本地文件夹项目的目录是用户自己的文件夹，只解绑不删。
         Path projectDir = storageResolver.hasLocalRoot(id) ? null : storageResolver.projectRoot(id);
         Path gitDir = projectRepoService.gitDir(id);
+        // dev-board#2204：同号的版本库目录可能是另一份数据库留下的历史；不是本项目的就不删它和它的版本对象。
+        // 必须在删行之前判（要读本项目的 uid）。
+        boolean ownsHistory = projectRepoService.ownsRepository(id);
         // 记忆仓库是独立于文档仓库的第二套目录（裸库 + 可弃的物化工作树），
         // 既不在 projectDir 下也不在 gitDir 下，得单独算、单独删。
         String memoryRepoKey = com.checkba.version.memory.MemoryRealm.project(id).repoKey();
@@ -501,7 +504,7 @@ public class ProjectService {
             catch (IOException e) { log.warn("项目目录云端清除标记写入失败: project={} ({})", id, e.toString()); }
         }
         try {
-            if (!metadataOnly) projectRepoService.objects().deleteProject(id);
+            if (!metadataOnly && ownsHistory) projectRepoService.objects().deleteProject(id);
         } catch (IOException e) {
             throw new IllegalStateException(LangText.of("版本文件未能完整删除，请重试", "Version files could not be fully deleted; please retry"), e);
         }
@@ -542,7 +545,7 @@ public class ProjectService {
         }
         if (cloudCleanup && !metadataOnly) {
             // Strict before commit: failed physical cleanup keeps the project row for retry.
-            deleteDirectoryStrictly(gitDir);
+            if (ownsHistory) deleteDirectoryStrictly(gitDir);
             deleteDirectoryStrictly(memoryGitDir);
             deleteDirectoryStrictly(memoryWorkTree);
         }
@@ -564,7 +567,8 @@ public class ProjectService {
                 log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
             }
             if (!officialCloud) deleteDirectoryQuietly(projectDir);
-            deleteDirectoryQuietly(gitDir);
+            if (ownsHistory) deleteDirectoryQuietly(gitDir);
+            else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);
             deleteDirectoryQuietly(memoryWorkTree);
         };

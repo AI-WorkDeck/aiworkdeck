@@ -8,10 +8,8 @@ import com.checkba.repository.UserRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.OcrService;
 import com.checkba.service.ocr.OcrResult;
-import com.checkba.storage.StorageServiceFactory;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -29,7 +27,6 @@ public class OcrController {
 
     private final OcrService ocrService;
     private final UserRepository userRepository;
-    private final StorageServiceFactory storageServiceFactory;
 
     /** 按用户限频（server 模式）。可缺省：手工装配的测试不用改。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -59,24 +56,6 @@ public class OcrController {
         data.put("raw", result.getRaw());
         ok.put("data", data);
         return ResponseEntity.ok(ok);
-    }
-
-    /**
-     * 提供临时图片的公网访问（供阿里云 OCR 读取 ImageURL）
-     * 注意：该 URL 需要通过公网域名访问，localhost 无法被阿里云访问。
-     */
-    @GetMapping("/temp/{fileName}")
-    public ResponseEntity<?> tempImage(@PathVariable String fileName) {
-        if (fileName == null || fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error(LangText.of("fileName 非法", "Invalid fileName")));
-        }
-        String path = "ocr/tmp/" + fileName;
-        try {
-            Resource res = storageServiceFactory.getStorageService().load(path);
-            return ResponseEntity.ok(res);
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("not found"));
-        }
     }
 
     private Map<String, Object> error(String message) {

@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -360,5 +361,30 @@ class AccountControllerTeamTest {
         controller.team(null);
 
         verify(teamUsageUploadService).resetProjectNameNotice();
+    }
+
+    @Test
+    @DisplayName("本所工作量看板开关：PUT /team/firm 只转这个布尔值；未入所团队走 PUT /team（dev-board#1890）")
+    void workloadBoardSwitchIsForwarded() {
+        when(accountService.updateFirmWorkloadBoard(true)).thenReturn(Map.of("firm", Map.of("id", "f1")));
+        when(accountService.updateTeam(any())).thenReturn(Map.of("team", Map.of("id", "t1", "workloadBoardEnabled", true)));
+
+        controller.updateFirm(Map.of("workloadBoardEnabled", true), null);
+        controller.updateTeam(Map.of("workloadBoardEnabled", true), null);
+
+        verify(accountService).updateFirmWorkloadBoard(true);
+        verify(accountService, never()).updateFirm(anyString());
+        verify(accountService).updateTeam(Map.of("workloadBoardEnabled", true));
+        verify(teamSettingsCache).remember(any());
+    }
+
+    @Test
+    @DisplayName("非布尔的 workloadBoardEnabled 不转发")
+    void nonBooleanWorkloadBoardIsIgnored() {
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.updateFirm(Map.of("workloadBoardEnabled", "yes"), null));
+        assertThrows(IllegalArgumentException.class,
+                () -> controller.updateTeam(Map.of("workloadBoardEnabled", "yes"), null));
+        verifyNoInteractions(accountService);
     }
 }

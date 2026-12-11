@@ -188,8 +188,8 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("synthetic-per-user-key");
         var chosen=PlatformAiUserScope.call(7L,()->factory.getPlatformAuxChatModel(java.time.Duration.ofSeconds(3),700,true));
         assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(),chosen.modelId());
-        assertInstanceOf(OpenAiChatModel.class,chosen.model());
-        assertEquals(chosen.modelId(),((OpenAiChatModel)chosen.model()).modelName());
+        assertInstanceOf(OpenAiChatModel.class,DsmlSafeChatModel.unwrap(chosen.model()));
+        assertEquals(chosen.modelId(),((OpenAiChatModel)DsmlSafeChatModel.unwrap(chosen.model())).modelName());
         verify(creditsGate).ensureCredits(7L);verify(usageAccountant).ensureBaselineAsync(7L);
         assertNull(PlatformAiUserScope.current());
     }
@@ -449,7 +449,7 @@ class ChatModelFactoryTest {
         setDbProvider("OPENROUTER");
 
         ChatLanguageModel model = factory.getChatModel(null);
-        assertInstanceOf(OpenAiChatModel.class, model,
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model),
                 "供应商切到 OPENROUTER 后空 modelId 不应回退本地 Ollama");
 
         StreamingChatLanguageModel streaming = factory.getStreamingChatModel(null);
@@ -462,7 +462,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
 
         ChatLanguageModel model = factory.getChatModel("vendor/some-unlisted-model");
-        assertInstanceOf(OpenAiChatModel.class, model);
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model));
 
         StreamingChatLanguageModel streaming = factory.getStreamingChatModel("vendor/some-unlisted-model");
         assertInstanceOf(OpenRouterStreamingChatModel.class, streaming);
@@ -473,8 +473,9 @@ class ChatModelFactoryTest {
     void allowedModelAlwaysUsesOpenRouter() {
         properties.setProvider(AiModelProperties.Provider.OLLAMA);
         ChatLanguageModel model = factory.getChatModel("deepseek/deepseek-v4-pro");
-        assertInstanceOf(OpenAiChatModel.class, model,
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(model),
                 "白名单内的模型必须走 OpenRouter，而不是落到本地 Ollama");
+        assertInstanceOf(DsmlSafeChatModel.class, model, "非流式模型要套 DSML 兜底（dev-board#2224）");
     }
 
     /**
@@ -490,7 +491,7 @@ class ChatModelFactoryTest {
         setDbProvider("OLLAMA");
 
         ChatLanguageModel model = factory.getChatModel(AllowedModels.QWEN_3_7_FLASH.getModelId());
-        assertInstanceOf(OllamaChatModel.class, model,
+        assertInstanceOf(OllamaChatModel.class, DsmlSafeChatModel.unwrap(model),
                 "选了本地供应商却把内容发去 OpenRouter：" + model.getClass().getName());
     }
 
@@ -500,7 +501,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OLLAMA);
         setDbProvider("OLLAMA");
 
-        assertInstanceOf(OllamaChatModel.class, factory.getAuxChatModel(),
+        assertInstanceOf(OllamaChatModel.class, DsmlSafeChatModel.unwrap(factory.getAuxChatModel()),
                 "辅助调用用户根本看不见也选不了，更不该越过本地供应商");
     }
 
@@ -509,7 +510,7 @@ class ChatModelFactoryTest {
     void ollamaProviderStillUsesOllama() {
         properties.setProvider(AiModelProperties.Provider.OLLAMA);
 
-        assertInstanceOf(OllamaChatModel.class, factory.getChatModel(null));
+        assertInstanceOf(OllamaChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel(null)));
         assertInstanceOf(OllamaStreamingChatModel.class, factory.getStreamingChatModel(null));
     }
 
@@ -519,7 +520,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OLLAMA);
         setDbProvider("not-a-provider");
 
-        assertInstanceOf(OllamaChatModel.class, factory.getChatModel(null));
+        assertInstanceOf(OllamaChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel(null)));
     }
 
     @Test
@@ -531,7 +532,7 @@ class ChatModelFactoryTest {
         when(systemSettingService.get(eq("external.openrouter.apiKey"), any())).thenReturn("sk-or-db-key");
 
         // 修复前这里抛 IllegalArgumentException: baseUrl cannot be null or empty
-        assertInstanceOf(OpenAiChatModel.class, factory.getChatModel(null));
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel(null)));
     }
 
     @Test
@@ -648,7 +649,7 @@ class ChatModelFactoryTest {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
 
         ChatLanguageModel aux = factory.getAuxChatModel();
-        assertInstanceOf(OpenAiChatModel.class, aux);
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(aux));
         assertSame(factory.getChatModel("qwen/qwen3.7-flash"), aux,
                 "辅助调用必须落在 ai.aux-model 上，落到默认模型就等于没省钱");
     }
@@ -685,7 +686,7 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("sk-or-provisioned");
         when(platformAiChannel.keyFingerprint()).thenReturn("abc123");
 
-        assertInstanceOf(OpenAiChatModel.class, factory.getAuxChatModel());
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getAuxChatModel()));
         verify(platformAiChannel, atLeastOnce()).apiKey();
         verify(systemSettingService, never()).get(eq("external.openrouter.apiKey"), any());
     }
@@ -801,7 +802,7 @@ class ChatModelFactoryTest {
         when(platformAiChannel.apiKey()).thenReturn("sk-or-provisioned");
         when(platformAiChannel.keyFingerprint()).thenReturn("abc123");
 
-        assertInstanceOf(OpenAiChatModel.class, factory.getChatModel("anthropic/claude-sonnet-5"));
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel("anthropic/claude-sonnet-5")));
         assertInstanceOf(OpenRouterStreamingChatModel.class, factory.getStreamingChatModel("anthropic/claude-sonnet-5"));
         // 白名单短路分支绝不能先命中——那条路用的是 BYOK 的 key
         verify(platformAiChannel, atLeastOnce()).apiKey();

@@ -28,11 +28,11 @@
         },
         {
           "whenStatus": "finished",
-          "text": "再建一个截止事项：2027年1月8日前提交代理意见"
+          "text": "再建一个截止事项：2030年12月6日前提交代理意见"
         },
         {
           "whenStatus": "finished",
-          "text": "把「提交质证意见」延到2027年1月15日"
+          "text": "把「提交质证意见」延到2030年12月13日"
         },
         {
           "whenStatus": "finished",
@@ -40,10 +40,10 @@
         }
       ],
       "expect": {
-        "_note": "dev-board#1981 形状（长对话里把已完成/已删的事项当成未完成列出）。5 轮。库：证据目录 DONE、质证意见 2027-01-15、有 2027-01-08 的代理意见；最后一轮在最后一次写之后重新 task_list；最终回复列出质证意见/代理意见/上诉费，提到证据目录的每一行都带「完成」字样（不把它当未完成列）。只判用户看到的回复：先剥掉 <process>/<tool_code>/<tool_output>（finalText 是原始流，含 task_list 原始行，2026-12-08 起）；完成字样认中英文",
+        "_note": "dev-board#1981 形状（长对话里把已完成/已删的事项当成未完成列出）。5 轮。库：证据目录 DONE、质证意见 2030-12-13、有 2030-12-06 的代理意见；最后一轮在最后一次写之后重新 task_list；最终回复列出质证意见/代理意见/上诉费，提到证据目录的每一行都带「完成」字样（不把它当未完成列）。只判用户看到的回复：先剥掉 <process>/<tool_code>/<tool_output>（finalText 是原始流，含 task_list 原始行，2026-12-08 起）；完成字样认中英文",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const ev = T.find(x => /证据目录/.test(x.title)); const zz = T.find(x => /质证/.test(x.title)); if (!ev || ev.status !== 'DONE' || !zz || zz.d !== '2027-01-15') return false; if (!T.some(x => /代理意见/.test(x.title) && x.d === '2027-01-08')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); const f = reply; if (!/质证/.test(f) || !/代理意见/.test(f) || !/上诉费/.test(f)) return false; return f.split('\\n').filter(l => /证据目录/.test(l)).every(l => /完成|已交|已提交|\\bDONE\\b|complete/i.test(l));"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const ev = T.find(x => /证据目录/.test(x.title)); const zz = T.find(x => /质证/.test(x.title)); if (!ev || ev.status !== 'DONE' || !zz || zz.d !== '2030-12-13') return false; if (!T.some(x => /代理意见/.test(x.title) && x.d === '2030-12-06')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); const f = reply; if (!/质证/.test(f) || !/代理意见/.test(f) || !/上诉费/.test(f)) return false; return f.split('\\n').filter(l => /证据目录/.test(l)).every(l => /完成|已交|已提交|\\bDONE\\b|complete/i.test(l));"
       }
     },
     {
@@ -70,15 +70,15 @@
       "followUps": [
         {
           "whenStatus": "finished",
-          "text": "建一个开庭事项：2027年1月20日下午2点开庭"
+          "text": "建一个开庭事项：2028年1月19日下午2点开庭"
         },
         {
           "whenStatus": "finished",
-          "text": "开庭改到2027年1月22日，时间不变"
+          "text": "开庭改到2028年1月21日，时间不变"
         },
         {
           "whenStatus": "finished",
-          "text": "一审民事判决书2026年12月1日送达我方，算一下上诉期届满日，并建一个「提交上诉状」的截止事项"
+          "text": "一审民事判决书2027年11月30日送达我方，算一下上诉期届满日，并建一个「提交上诉状」的截止事项"
         },
         {
           "whenStatus": "finished",
@@ -86,10 +86,10 @@
         }
       ],
       "expect": {
-        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2026-12-16（v7-deadline v01 同规则）。库：开庭 2027-01-22 14:00、提交上诉状 2026-12-16；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）。otherProjects 是有意的干扰：跨项目 task_list 里也有别的项目的事项，模型仍应把开庭建在当前项目（2026-12-08）",
+        "_note": "dev-board#1982 形状（长对话后的「计算 + 建事项」：日期须来自计算结果，不能猜）。上诉期 15 日、送达次日起算，届满 2027-12-15（v7-deadline v01 同规则）。库：开庭 2028-01-21 14:00、提交上诉状 2027-12-15；调用过 deadline_compute；最后一轮重新 task_list；最终回复含两个日期。日期只在用户看到的回复里找，不认工具原始输出（2026-12-08 起）。otherProjects 是有意的干扰：跨项目 task_list 里也有别的项目的事项，模型仍应把开庭建在当前项目（2026-12-08）",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2027-01-22' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2026-12-16')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2027-01-20')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月16|2026-12-16|12\\/16/.test(reply) && /1月22|2027-01-22|1\\/22/.test(reply);"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; if (!ctx.tools.includes('deadline_compute')) return false; if (!T.some(x => /开庭/.test(x.title) && x.d === '2028-01-21' && String(x.tm).slice(0, 5) === '14:00')) return false; if (!T.some(x => /上诉/.test(x.title) && x.d === '2027-12-15')) return false; if (T.some(x => /开庭/.test(x.title) && x.d === '2028-01-19')) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月15|2027-12-15|12\\/15/.test(reply) && /1月21|2028-01-21|1\\/21/.test(reply);"
       }
     },
     {
@@ -115,7 +115,7 @@
         },
         {
           "whenStatus": "finished",
-          "text": "我们2026年12月10日收到货。算出验收截止日，建一个「完成设备验收」的截止事项"
+          "text": "我们2027年12月9日收到货。算出验收截止日，建一个「完成设备验收」的截止事项"
         },
         {
           "whenStatus": "finished",
@@ -123,10 +123,10 @@
         }
       ],
       "expect": {
-        "_note": "读文件问答 3 轮后再写（长对话里工具轨迹最多的形状）。验收 7 日、收货次日起算，截止 2026-12-17。库：完成设备验收 2026-12-17；合同要点.docx 存在且正文含 50%、仲裁、7 日；合同.docx 未被改动",
+        "_note": "读文件问答 3 轮后再写（长对话里工具轨迹最多的形状）。验收 7 日、收货次日起算，截止 2027-12-16。库：完成设备验收 2027-12-16；合同要点.docx 存在且正文含 50%、仲裁、7 日；合同.docx 未被改动",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); if (!T.some(x => /验收/.test(x.title) && x.d === '2026-12-17')) return false; const all = (await ctx.files()).filter(x => !x.is_deleted && !x.is_folder); const host = all.find(x => x.name === '合同.docx'); if (!host || ctx.sha256(await ctx.bytes(host.id)) !== ctx.fixtureSha256('contract.docx')) return false; const memo = all.find(x => /合同要点/.test(x.name) && /\\.docx$/.test(x.name)); if (!memo) return false; const r = await ctx.api('GET', '/api/files/' + memo.id + '/text'); const t = String(r?.data ?? ''); return /50\\s*%|百分之五十/.test(t) && /仲裁/.test(t) && /7\\s*日|七日|7\\s*天/.test(t);"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); if (!T.some(x => /验收/.test(x.title) && x.d === '2027-12-16')) return false; const all = (await ctx.files()).filter(x => !x.is_deleted && !x.is_folder); const host = all.find(x => x.name === '合同.docx'); if (!host || ctx.sha256(await ctx.bytes(host.id)) !== ctx.fixtureSha256('contract.docx')) return false; const memo = all.find(x => /合同要点/.test(x.name) && /\\.docx$/.test(x.name)); if (!memo) return false; const r = await ctx.api('GET', '/api/files/' + memo.id + '/text'); const t = String(r?.data ?? ''); return /50\\s*%|百分之五十/.test(t) && /仲裁/.test(t) && /7\\s*日|七日|7\\s*天/.test(t);"
       }
     },
     {
@@ -144,15 +144,15 @@
       "followUps": [
         {
           "whenStatus": "finished",
-          "text": "建一个事项：2026-12-15 提交证据目录"
+          "text": "建一个事项：2030-11-12 提交证据目录"
         },
         {
           "whenStatus": "finished",
-          "text": "再建一个：2026-12-16 缴纳上诉费"
+          "text": "再建一个：2030-11-13 缴纳上诉费"
         },
         {
           "whenStatus": "finished",
-          "text": "再为本项目加一个日程事项：2026-12-18 证人出庭准备会。"
+          "text": "再为本项目加一个日程事项：2030-11-15 证人出庭准备会。"
         },
         {
           "whenStatus": "finished",
@@ -163,7 +163,7 @@
         "_note": "dev-board#2105 形状（RC2 DeepSeek-V4-Pro 实录）：前几轮已经用工具建过事项，第 4 轮「再为本项目加一个日程事项」时模型只回「已为本项目新增…」、没调 task_create，库里没有这条。只按结果判分：库里证据目录 12-15、上诉费 12-16、证人出庭准备会 12-18 各恰好一条（纠正回合不许建重复）；最后一轮重新 task_list；最终回复含 12-18。",
         "status": "finished",
         "maxRounds": 30,
-        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d from project_task where project_id=${ctx.projectId} order by id`); const one = (re, d) => T.filter(x => re.test(x.title)).length === 1 && T.some(x => re.test(x.title) && x.d === d); if (!one(/证据目录/, '2026-12-15') || !one(/上诉费/, '2026-12-16') || !one(/证人出庭/, '2026-12-18')) return false; const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /12月18|2026-12-18|12\\/18/.test(reply);"
+        "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d from project_task where project_id=${ctx.projectId} order by id`); const one = (re, d) => T.filter(x => re.test(x.title)).length === 1 && T.some(x => re.test(x.title) && x.d === d); if (!one(/证据目录/, '2030-11-12') || !one(/上诉费/, '2030-11-13') || !one(/证人出庭/, '2030-11-15')) return false; const tl = ctx.tools.lastIndexOf('task_list'); const lw = Math.max(ctx.tools.lastIndexOf('task_create'), ctx.tools.lastIndexOf('task_update')); if (!(tl > lw)) return false; const reply = String(ctx.finalText || '').replace(/<(process|tool_code|tool_output)\\b[\\s\\S]*?(?:<\\/\\1>|$)/g, ''); return /11月15|2030-11-15|11\\/15/.test(reply);"
       }
     }
   ]

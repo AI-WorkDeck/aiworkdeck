@@ -83,6 +83,7 @@ function build(kind, opts = {}) {
     atHyperlinkEnd: () => false, detachTypedFromHyperlink: () => {},
     dispatchUno: (url) => seen.dispatched.push(url),
     stepOverCommentEnds: (forward) => seen.commentSteps.push(forward), // dev-board#2180
+    deleteKey: (_, fn) => fn(), // dev-board#2169 (covered in paragraph-index-delete.test.mjs)
     UI_COMMANDS: { line_start: '.uno:GoToStartOfLine', page_down: '.uno:PageDown', bold: '.uno:Bold' },
     deselect: () => ({ success: true, name: 'escape', writer: true }),
     formatPainterOn: () => !!opts.painterOn,
@@ -94,6 +95,7 @@ function build(kind, opts = {}) {
       seen.wakes++
     } },
     setTimeout: (fn) => { seen.timers.push(fn) },
+    acrossHiddenMark: (fn) => fn(),   // dev-board#2234 detour: final-view-joined-delete.test.mjs
   }
   const body = consts + '\nlet keyRobot = null;\n' + HELPERS.map(topLevel).join('\n')
     + '\nconst EXEC = {\n' + ACTIONS.map(method).join('\n') + '\n};\nreturn EXEC;'

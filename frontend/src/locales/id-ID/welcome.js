@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Tampilkan halaman sambutan saat memulai",
   "telemetryNotice": "Statistik penggunaan anonim aktif. Anda dapat menonaktifkannya di Pengaturan",
   "componentsNotice": "Komponen opsional (slide, OCR, suara) tersedia untuk diunduh.",
+  "componentsNoticeNoSlides": "Komponen opsional (OCR, pengenalan suara) tersedia untuk diunduh.",
   "componentsNoticeReview": "Lihat",
   "componentsNoticeDismiss": "Tutup",
   "telemetryNoticeDismiss": "Jangan tampilkan lagi",

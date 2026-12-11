@@ -134,6 +134,14 @@ class ToolRegistryTest {
     }
 
     @Test
+    void jsonNullLiteralIsNullNotAConversionFailureOrTheStringNull() {
+        // {"fileId": null, "fileName": ...}：dev-board#2238 日志里每次都报 Failed to convert tool arg 'null'
+        assertNull(registry.convert(cn.hutool.json.JSONNull.NULL, Long.class));
+        assertNull(registry.convert(cn.hutool.json.JSONNull.NULL, String.class));
+        assertEquals("null/null/false", registry.execute("numbers", "{\"a\":null,\"b\":null,\"c\":null}", ctx).output());
+    }
+
+    @Test
     void emptyOptionalValuesKeepContextAndLegacyDefaults() {
         assertEquals("model:" + ctx.modelId(), registry.execute("model_probe", "{\"modelId\":\"\"}", ctx).output());
         assertEquals("list:.", registry.execute("list_files", "{\"subPath\":\"\"}", ctx).output());

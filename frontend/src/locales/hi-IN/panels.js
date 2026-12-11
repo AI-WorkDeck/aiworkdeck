@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "रिकॉर्डिंग शुरू करें",
   "vlUnnamedProject": "शीर्षकहीन प्रोजेक्ट",
   "vlProjectTypePending": "प्रोजेक्ट प्रकार सेट नहीं है",
-  "vlListedCompanyLine": "लिस्टेड कंपनी: {name}",
   "vlTargetCompanyLine": "लक्षित कंपनी: {name}",
   "vlAddVariable": "वेरिएबल जोड़ें",
   "vlGoBack": "वापस",

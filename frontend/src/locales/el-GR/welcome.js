@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Εμφάνιση σελίδας καλωσορίσματος κατά την εκκίνηση",
   "telemetryNotice": "Τα ανώνυμα στατιστικά χρήσης είναι ενεργοποιημένα. Μπορείτε να τα απενεργοποιήσετε στις Ρυθμίσεις",
   "componentsNotice": "Διατίθενται προαιρετικά στοιχεία για λήψη (διαφάνειες, OCR, ομιλία).",
+  "componentsNoticeNoSlides": "Διατίθενται προαιρετικά στοιχεία για λήψη (OCR, αναγνώριση ομιλίας).",
   "componentsNoticeReview": "Προβολή",
   "componentsNoticeDismiss": "Απόκρυψη ειδοποίησης",
   "telemetryNoticeDismiss": "Να μην εμφανιστεί ξανά",

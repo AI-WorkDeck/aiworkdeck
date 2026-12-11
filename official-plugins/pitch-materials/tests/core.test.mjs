@@ -174,3 +174,11 @@ test('experience draft prompt stays within limits and the draft is private, attr
   assert.equal(draft.client, '甲公司')
   assert.equal(core.parseDraft('{"role":"x"}', facts), null)
 })
+
+test('save / delete feedback stays in view: notice and confirm bar sit in a sticky container', () => {
+  // A row's Delete near the bottom of the credentials table used to open its confirm bar off-screen at the top.
+  const html = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../web/panel.css', import.meta.url), 'utf8')
+  assert.match(html, /<div class="pm-feedback">\s*<div id="notice"[^>]*><\/div>\s*<div id="confirm"/)
+  assert.match(css, /\.pm-feedback\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0/)
+})

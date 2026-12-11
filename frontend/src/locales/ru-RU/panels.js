@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Начать запись",
   "vlUnnamedProject": "Проект без названия",
   "vlProjectTypePending": "Тип проекта не задан",
-  "vlListedCompanyLine": "Публичная компания: {name}",
   "vlTargetCompanyLine": "Целевая компания: {name}",
   "vlAddVariable": "Добавить переменную",
   "vlGoBack": "Назад",

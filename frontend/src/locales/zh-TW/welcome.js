@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "啟動時顯示歡迎頁",
   "telemetryNotice": "已開啟匿名使用統計，可在設定中關閉",
   "componentsNotice": "有可選元件可以下載（簡報、掃描件辨識、語音）。",
+  "componentsNoticeNoSlides": "有可選元件可以下載（掃描件辨識、語音辨識）。",
   "componentsNoticeReview": "查看",
   "componentsNoticeDismiss": "不再提示",
   "telemetryNoticeDismiss": "不再提示",

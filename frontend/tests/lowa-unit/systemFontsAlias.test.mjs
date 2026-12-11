@@ -71,3 +71,41 @@ test('注入文件名：带序号唯一，只留安全字符', () => {
   assert.equal(systemFontFileName(0, ''), 'SYS-0-font')
   assert.ok(!systemFontFileName(1, '../../etc/x.ttf').includes('/'))
 })
+
+// dev-board#2231: measured names map to the metric copies (same glyphs, the line height of the real font).
+const WITH_METRIC = { ...BUNDLED, 'song-metric': 'AWD Song Metric', 'hei-metric': 'AWD Hei Metric', 'sans-metric': 'AWD Sans Metric' }
+const ruleTarget = (conf, fam) => {
+  const m = conf.match(new RegExp('<string>' + fam + '</string></test>\\n\\s*<edit[^>]*><string>([^<]+)</string>'))
+  return m && m[1]
+}
+
+test('db#2231: 宋体/黑体/微软雅黑 go to the metric copies; unmeasured names keep their category font', () => {
+  const r = buildCjkAliasConf(WITH_METRIC, [])
+  for (const fam of ['宋体', 'SimSun', '新宋体', 'NSimSun']) assert.equal(ruleTarget(r.conf, fam), 'AWD Song Metric', fam)
+  for (const fam of ['黑体', 'SimHei', 'Heiti SC', 'STHeiti']) assert.equal(ruleTarget(r.conf, fam), 'AWD Hei Metric', fam)
+  for (const fam of ['微软雅黑', 'Microsoft YaHei', 'Microsoft YaHei UI']) assert.equal(ruleTarget(r.conf, fam), 'AWD Sans Metric', fam)
+  for (const [fam, target] of [['Songti SC', 'Noto Serif SC'], ['PingFang SC', 'Noto Sans SC'], ['Source Han Sans SC', 'Noto Sans SC'],
+    ['MS Mincho', 'Noto Serif SC'], ['Meiryo', 'Noto Sans SC'], ['仿宋', '朱雀仿宋（预览测试版）'], ['楷体', '霞鹜文楷']]) {
+    assert.equal(ruleTarget(r.conf, fam), target, fam)
+  }
+  // each source name has exactly one rule
+  assert.equal(r.conf.split('<string>宋体</string></test>').length, 2)
+  // the metric copies keep the multilingual fallback chain
+  assert.ok(r.conf.includes('<string>AWD Song Metric</string><string>Noto Serif SC</string>'))
+  // the logged core targets are unchanged
+  assert.deepEqual(r.targets, ['Noto Sans SC', 'Noto Serif SC', '霞鹜文楷', '朱雀仿宋（预览测试版）'])
+})
+
+test('db#2231: without the metric fonts the same names fall back to the category fonts', () => {
+  const r = buildCjkAliasConf(BUNDLED, [])
+  assert.equal(ruleTarget(r.conf, '宋体'), 'Noto Serif SC')
+  assert.equal(ruleTarget(r.conf, 'SimHei'), 'Noto Sans SC')
+  assert.equal(ruleTarget(r.conf, 'Microsoft YaHei'), 'Noto Sans SC')
+  assert.ok(!r.conf.includes('AWD '))
+})
+
+test('db#2231: a real installed SimSun still wins over the metric copy', () => {
+  const r = buildCjkAliasConf(WITH_METRIC, ['宋体', 'SimSun'])
+  assert.ok(!hasRule(r.conf, '宋体') && !hasRule(r.conf, 'SimSun'))
+  assert.equal(ruleTarget(r.conf, '新宋体'), 'AWD Song Metric')
+})

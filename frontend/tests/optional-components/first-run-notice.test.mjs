@@ -38,3 +38,16 @@ test('startup suggests instead of opening the dialog; the Welcome notice opens o
   assert.match(welcome, /\$emit\('open-components'\)/)
   assert.match(welcome, /\$emit\('dismiss-components'\)/)
 })
+
+// dev-board#1941: the clean build offers no slides component, so its notice must not promise slides.
+test('the notice names slides only when the slides component is on offer', () => {
+  const page = fs.readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  assert.match(page, /this\.optionalComponentsWithSlides = items\.some\(\(c\) => c && c\.packId === 'pptx-runtime'\)/)
+  assert.equal((page.match(/:components-with-slides="optionalComponentsWithSlides"/g) || []).length, 2, 'both Welcome panes')
+  const welcome = fs.readFileSync(new URL('../../src/components/welcome/WelcomePane.vue', import.meta.url), 'utf8')
+  assert.match(welcome, /componentsWithSlides \? \$t\('welcome\.componentsNotice'\) : \$t\('welcome\.componentsNoticeNoSlides'\)/)
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const l of fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)) {
+    assert.match(fs.readFileSync(new URL(`${l}/welcome.js`, dir), 'utf8'), /componentsNoticeNoSlides/, l)
+  }
+})

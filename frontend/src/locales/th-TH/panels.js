@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "เริ่มบันทึก",
   "vlUnnamedProject": "โครงการไม่มีชื่อ",
   "vlProjectTypePending": "ยังไม่ได้ตั้งค่าประเภทโครงการ",
-  "vlListedCompanyLine": "บริษัทจดทะเบียน: {name}",
   "vlTargetCompanyLine": "บริษัทเป้าหมาย: {name}",
   "vlAddVariable": "เพิ่มตัวแปร",
   "vlGoBack": "ย้อนกลับ",

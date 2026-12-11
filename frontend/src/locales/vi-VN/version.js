@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Công việc này chưa được gửi tới Thư viện Vụ án Nhóm",
   "loadingHistory": "Đang tải lịch sử phiên bản…",
   "loadFailedDesc": "Không thể tải lịch sử phiên bản. Vui lòng thử lại sau.",
+  "foreignRepositoryDesc": "Thư mục lịch sử phiên bản của dự án này thuộc về một dự án khác ({path}). Lịch sử phiên bản đã tạm dừng để bảo vệ tệp của bạn; không có gì trong thư mục của bạn bị thay đổi. Hãy di chuyển hoặc đổi tên thư mục đó, rồi mở lại dự án để bắt đầu lịch sử mới.",
   "notEnabledTitle": "Lịch sử phiên bản đang tắt cho dự án này",
   "notEnabledDesc": "Có thể bạn đã tắt nó, hoặc thư mục của dự án này quá lớn để tự động bật. Bạn có thể bật bất cứ lúc nào bằng nút bên dưới.",
   "enable": "Bật Lịch sử Phiên bản",

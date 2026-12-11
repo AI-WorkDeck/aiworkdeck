@@ -99,7 +99,7 @@ The two parts that were technically interesting to build:
    it through .uno: commands, autosave races.
 
 2. AI edits never replace text. The model's output is diffed against the
-   document and applied as character-level tracked changes the user accepts
+   document and applied as precise tracked changes the user accepts
    or rejects one by one. This was a design decision before it was a feature:
    professionals sign their name to the output, so autonomy is exactly what
    they cannot delegate. The behavioral-econ literature on algorithm aversion

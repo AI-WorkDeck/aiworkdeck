@@ -301,6 +301,14 @@ for (const event of ['keydown', 'pointerdown', 'wheel']) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'interaction' }) } catch (_) {}
   }, { capture: true, passive: true })
 }
+// Mouse button state for the host's autosave (dev-board#2196): the engine drops mouse moves while an
+// export runs, so a drag that overlaps one loses its whole selection. Not throttled: one per press/release.
+for (const event of ['pointerdown', 'pointerup', 'pointercancel']) {
+  document.addEventListener(event, e => {
+    if (!e.isTrusted) return
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'pointer', down: event === 'pointerdown' }) } catch (_) {}
+  }, { capture: true, passive: true })
+}
 
 // (自建工具栏) 光标/选区动了 → 宿主重读 get_ui_state 刷新激活态。两个来源：
 // worker 的 XSelectionChangeListener（盖选区类变化）与 IME 覆盖层的

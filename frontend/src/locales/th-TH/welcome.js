@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "แสดงหน้าต้อนรับเมื่อเริ่มโปรแกรม",
   "telemetryNotice": "เปิดใช้งานการเก็บสถิติการใช้งานแบบไม่ระบุตัวตนอยู่ คุณสามารถปิดได้ในการตั้งค่า",
   "componentsNotice": "มีส่วนประกอบเสริมให้ดาวน์โหลด (สไลด์ OCR เสียงพูด)",
+  "componentsNoticeNoSlides": "มีส่วนประกอบเสริมให้ดาวน์โหลด (OCR การรู้จำเสียงพูด)",
   "componentsNoticeReview": "ดู",
   "componentsNoticeDismiss": "ปิด",
   "telemetryNoticeDismiss": "ไม่ต้องแสดงอีก",

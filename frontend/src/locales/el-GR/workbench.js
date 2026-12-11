@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Υπεύθυνος: {name}",
   "me": "Εγώ",
   "listedCompanyLabel": "Εισηγμένη εταιρεία: {name}",
+  "clientLabel": "Πελάτης: {name}",
   "createdAtLabel": "Δημιουργήθηκε: {time}",
   "accountUsage": "Λογαριασμός και υπόλοιπο",
   "accountConnected": "Ο λογαριασμός συνδέθηκε",

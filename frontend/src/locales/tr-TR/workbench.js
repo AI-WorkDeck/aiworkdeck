@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Lider: {name}",
   "me": "Ben",
   "listedCompanyLabel": "Halka Açık Şirket: {name}",
+  "clientLabel": "Müvekkil: {name}",
   "createdAtLabel": "Oluşturulma: {time}",
   "accountUsage": "Hesap ve bakiye",
   "accountConnected": "Hesap Bağlandı",

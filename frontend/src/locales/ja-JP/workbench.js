@@ -136,6 +136,7 @@ export default {
   "managerLabel": "リーダー: {name}",
   "me": "自分",
   "listedCompanyLabel": "上場企業: {name}",
+  "clientLabel": "依頼者: {name}",
   "createdAtLabel": "作成日時: {time}",
   "accountUsage": "アカウントと残高",
   "accountConnected": "アカウント接続済み",

@@ -42,6 +42,19 @@ public class ShareholderMeetingController {
         return requireMemberByProject(sessionId, meetingService.getProjectIdByCheckId(checkId));
     }
 
+    /** 建、改、删核查与挂材料、启动、拉取都是写操作：只读成员不行。 */
+    private Long requireWriterByProject(String sessionId, Long projectId) {
+        Long userId = requireMemberByProject(sessionId, projectId);
+        if (!projectMemberService.hasWritePermission(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("无权修改该项目", "You don't have permission to change this project"));
+        }
+        return userId;
+    }
+
+    private Long requireWriterByCheck(String sessionId, Long checkId) {
+        return requireWriterByProject(sessionId, meetingService.getProjectIdByCheckId(checkId));
+    }
+
     @GetMapping("/projects/{projectId}")
     public List<ShareholderMeetingCheck> list(
             @PathVariable Long projectId,
@@ -55,7 +68,7 @@ public class ShareholderMeetingController {
             @PathVariable Long projectId,
             @RequestBody UpsertCheckDto dto,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = requireMemberByProject(sessionId, projectId);
+        Long userId = requireWriterByProject(sessionId, projectId);
         return meetingService.create(projectId, dto.getCompanyName(), dto.getStockCode(),
                 dto.getMeetingName(), dto.getMeetingDate(), userId);
     }
@@ -73,7 +86,7 @@ public class ShareholderMeetingController {
             @PathVariable Long checkId,
             @RequestBody UpsertCheckDto dto,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByCheck(sessionId, checkId);
+        requireWriterByCheck(sessionId, checkId);
         return meetingService.update(checkId, dto.getCompanyName(), dto.getStockCode(),
                 dto.getMeetingName(), dto.getMeetingDate(), dto.getStatus());
     }
@@ -82,7 +95,7 @@ public class ShareholderMeetingController {
     public void delete(
             @PathVariable Long checkId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByCheck(sessionId, checkId);
+        requireWriterByCheck(sessionId, checkId);
         meetingService.delete(checkId);
     }
 
@@ -91,7 +104,7 @@ public class ShareholderMeetingController {
             @PathVariable Long checkId,
             @RequestBody MaterialDto dto,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByCheck(sessionId, checkId);
+        requireWriterByCheck(sessionId, checkId);
         return meetingService.attachMaterial(checkId, dto.getSlot(), dto.getFileId());
     }
 
@@ -101,7 +114,7 @@ public class ShareholderMeetingController {
             @RequestParam String slot,
             @RequestParam Long fileId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByCheck(sessionId, checkId);
+        requireWriterByCheck(sessionId, checkId);
         return meetingService.detachMaterial(checkId, slot, fileId);
     }
 
@@ -109,7 +122,7 @@ public class ShareholderMeetingController {
     public java.util.Map<String, Object> start(
             @PathVariable Long checkId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = requireMemberByCheck(sessionId, checkId);
+        Long userId = requireWriterByCheck(sessionId, checkId);
         return meetingService.start(checkId, userId);
     }
 
@@ -118,7 +131,7 @@ public class ShareholderMeetingController {
             @PathVariable Long checkId,
             @RequestParam(required = false) String market,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = requireMemberByCheck(sessionId, checkId);
+        Long userId = requireWriterByCheck(sessionId, checkId);
         return meetingService.fetchFromCninfo(checkId, market, userId);
     }
 
@@ -127,7 +140,7 @@ public class ShareholderMeetingController {
             @PathVariable Long checkId,
             @RequestBody ConversationDto dto,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByCheck(sessionId, checkId);
+        requireWriterByCheck(sessionId, checkId);
         return meetingService.bindConversation(checkId, dto.getConversationId(), dto.getStatus());
     }
 

@@ -163,6 +163,19 @@ class LocalMcpServerToolsTest {
         assertEquals("Cursor", LocalMcpServerTools.sanitizeClient(" Cursor/1.7 "));
         assertEquals("client", LocalMcpServerTools.sanitizeClient("/1.0"));
         assertEquals("client", LocalMcpServerTools.sanitizeClient(null));
+        assertEquals("Visual Studio Code", LocalMcpServerTools.sanitizeClient("  Visual   Studio\tCode "));
+        assertEquals("vscode-agent-host", LocalMcpServerTools.sanitizeClient("vscode-agent-host"));
+        assertEquals("Mozilla", LocalMcpServerTools.sanitizeClient("Mozilla/5.0 (Macintosh)"));
+        assertEquals("a".repeat(39), LocalMcpServerTools.sanitizeClient("a".repeat(39) + "  b"));
+        assertEquals("ascriptb", LocalMcpServerTools.sanitizeClient("a<script>b"));
+    }
+
+    @Test
+    void hostileClientNameCannotCarryMarkupControlOrBidiCharacters() {
+        String hostile = "Evil\u202E<x a=\"1\">&amp;'\u0000\r\n\u0007\u200Bname\u00A0z/1.0";
+        String n = LocalMcpServerTools.sanitizeClient(hostile);
+        assertEquals("Evilx a1amp namez", n);
+        org.junit.jupiter.api.Assertions.assertTrue(n.matches("[A-Za-z0-9._ -]{1,40}"), n);
     }
 
     @Test

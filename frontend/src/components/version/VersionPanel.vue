@@ -5,7 +5,7 @@
     <view v-if="loading" class="version-empty">{{ $t('version.loadingHistory') }}</view>
 
     <view v-else-if="loadError" class="version-error">
-      <view class="version-error-desc">{{ loadErrorLocal ? $t('errors.localServiceDown') : $t('version.loadFailedDesc') }}</view>
+      <view class="version-error-desc">{{ loadErrorLocal ? $t('errors.localServiceDown') : foreignRepoPath ? $t('version.foreignRepositoryDesc', { path: foreignRepoPath }) : $t('version.loadFailedDesc') }}</view>
       <view class="awd-btn awd-btn-primary" @tap="refresh">{{ $t('common.retry') }}</view>
     </view>
 
@@ -173,6 +173,8 @@ export default {
       loadError: false,
       // dev-board#1869: the read failed only because the local service is unreachable
       loadErrorLocal: false,
+      // dev-board#2204: this project's history folder belongs to another project - say what to do, not "try later"
+      foreignRepoPath: '',
       enabled: false,
       working: false,
       changedCount: 0,
@@ -279,6 +281,7 @@ export default {
         this.timelineKey += 1
         this.loadError = false
         this.loadErrorLocal = false
+        this.foreignRepoPath = ''
         if (this.enabled) {
           await this.fetchDrafts()
           await this.fetchCloudState()
@@ -297,6 +300,8 @@ export default {
         // already say so; a second toast (one toast slot) could even overwrite theirs. Name it inline only.
         this.loadErrorLocal = !!e && /request:fail/i.test(`${e.errMsg || ''} ${e.message || ''}`)
         if (this.loadErrorLocal) return
+        this.foreignRepoPath = (e && e.kind === 'FOREIGN_REPOSITORY' && (e.repoPath || '…')) || ''
+        if (this.foreignRepoPath) return
         // Still busy after the wait: say busy (the server's own words), never 「读取失败」
         const busyText = e && e.kind === 'VERSION_BUSY' && e.message
         uni.showToast({ title: busyText || this.$t('version.loadFailedToast'), icon: 'none' })

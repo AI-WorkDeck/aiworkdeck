@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "إظهار صفحة الترحيب عند بدء التشغيل",
   "telemetryNotice": "إحصاءات الاستخدام المجهولة مفعّلة. يمكنك إيقافها من الإعدادات",
   "componentsNotice": "مكوّنات اختيارية متاحة للتنزيل (الشرائح، التعرّف الضوئي، الكلام).",
+  "componentsNoticeNoSlides": "مكوّنات اختيارية متاحة للتنزيل (التعرّف الضوئي، التعرّف على الكلام).",
   "componentsNoticeReview": "عرض",
   "componentsNoticeDismiss": "إخفاء هذا التنبيه",
   "telemetryNoticeDismiss": "لا تُظهر مرة أخرى",

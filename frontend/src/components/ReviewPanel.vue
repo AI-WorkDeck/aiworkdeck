@@ -459,6 +459,7 @@ export default {
       }))
     },
   },
+  beforeUnmount() { clearTimeout(this._supersededTimer) },
   watch: {
     executor: { handler() { this.reload() }, immediate: true },
     refreshKey() { this.reload() },
@@ -626,6 +627,8 @@ export default {
       if (!this.executor) return null
       try {
         const r = await this.executor.executeCommand(action, params || {})
+        // A sliced list read that an edit ended is not a failure (dev-board#2169): no red bar, reload() reads again.
+        if (r && r.code === 'REVIEW_READ_SUPERSEDED') return r
         if (r && r.success === false) { this.error = r.message || this.$t('editor.review.opFailed'); return null }
         this.error = ''
         return r
@@ -654,7 +657,14 @@ export default {
       try {
         do {
           this._again = false
-          const [rv, cm] = await Promise.all([this.run('list_revisions', { limit: 500 }), this.run('list_comments', { limit: 500 })])
+          // Sliced (dev-board#2169): keys typed during this read land at once instead of waiting for all 1,000 rows.
+          let [rv, cm] = await Promise.all([this.run('list_revisions', { limit: 500, sliced: true }), this.run('list_comments', { limit: 500 })])
+          if (rv && rv.code === 'REVIEW_READ_SUPERSEDED') {
+            // An edit landed mid-read: keep the last list and read again once typing pauses, never mid-burst.
+            rv = null
+            clearTimeout(this._supersededTimer)
+            this._supersededTimer = setTimeout(() => this.reload(), 1000)
+          }
           if (rv) {
             this.revisions = rv.revisions || []
             this.revisionsTruncated = typeof rv.truncated === 'boolean' ? rv.truncated : null

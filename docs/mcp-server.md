@@ -1,10 +1,12 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-# Use AI WorkDeck from Claude Code, Cursor, Windsurf, Zed, Cline and other MCP clients
+# Use AI WorkDeck from Claude Code, Grok Build (formerly Cursor), VS Code, Windsurf, Zed, Cline and other MCP clients
+
+[![AI-WorkDeck/aiworkdeck MCP server](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck/badges/score.svg)](https://glama.ai/mcp/servers/AI-WorkDeck/aiworkdeck)
 
 AI WorkDeck runs a local [MCP](https://modelcontextprotocol.io) server. When you turn it on, an agent on your own
-computer (Claude Code, Cursor, Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
+computer (Claude Code, Grok Build (formerly Cursor), Codex, or any MCP client, whatever model it runs: Claude, GPT, DeepSeek...) can read
 your projects and **propose** edits to Word documents. Proposals never touch the file. You review them in AI WorkDeck,
 and an accepted proposal lands in the document as tracked changes (`w:ins` / `w:del`), signed with the client's
 name (for example `Claude Code · MCP`), so you can still accept or reject each change in the document. The review
@@ -27,7 +29,7 @@ It only listens on this computer and only exists in desktop (local) mode.
 claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
 ```
 
-**Cursor** (`~/.cursor/mcp.json`, also in the panel):
+**Grok Build (formerly Cursor)** (`~/.cursor/mcp.json`, also in the panel; the config path is unchanged):
 
 ```json
 { "mcpServers": { "aiworkdeck": { "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
@@ -58,6 +60,14 @@ transport:
 { "mcpServers": { "aiworkdeck": { "type": "streamableHttp", "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
 ```
 
+**VS Code** (`.vscode/mcp.json` in your workspace). VS Code uses the key `servers`, with `"type": "http"`:
+
+```json
+{ "servers": { "aiworkdeck": { "type": "http", "url": "http://127.0.0.1:5269/mcp", "headers": { "Authorization": "Bearer awdm_..." } } } }
+```
+
+The stdio bridge below works there too: same `servers` key, with `"type": "stdio"`, `command`, `args` and `env`. Changes proposed from VS Code are signed `VS Code · MCP`.
+
 **Clients that only speak stdio** (Claude Desktop and others): the panel also shows a ready
 `claude_desktop_config.json` snippet. It runs the bridge that ships inside the app with the app's own runtime, so you
 do not need Node.js or a source checkout:
@@ -79,7 +89,7 @@ From a source checkout you can run the same zero-dependency bridge with Node 18+
 
 The same bridge is published on npm as [`@aiworkdeck/mcp-stdio-bridge`](https://www.npmjs.com/package/@aiworkdeck/mcp-stdio-bridge)
 (releases from 0.1.1 on carry an npm provenance attestation; check with `npm audit signatures`). With Node 18+ use
-`"command": "npx", "args": ["-y", "@aiworkdeck/mcp-stdio-bridge@0.1.1"]` and the same two `AWD_MCP_*` variables.
+`"command": "npx", "args": ["-y", "@aiworkdeck/mcp-stdio-bridge@0.1.2"]` and the same two `AWD_MCP_*` variables.
 
 The bridge only talks to loopback URLs and signs proposals with the client name it receives in `initialize`.
 
@@ -93,7 +103,7 @@ The bridge only talks to loopback URLs and signs proposals with the client name 
 | `search_project` | read | Full-text search in a project |
 | `propose_revision` | write (proposal only) | Queue edits to a `.docx`/`.doc` for review |
 
-Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by `tools/list`.
+Plus more AI WorkDeck tools listed by `tools/list`: read-only ones (memory, evidence, search...) and four that change workbench data but never document text (`task_create`, `task_update`, `tag_file`, `create_folder`).
 
 `propose_revision(fileId, baseVersion, edits[{find, replace, reason}])`:
 
@@ -110,6 +120,11 @@ Plus a set of read-only AI WorkDeck tools (memory, tasks, evidence...) listed by
 Files with pending proposals show a badge in the file tree. Open the file: the bar above the editor lists each
 proposal with its source and edits. **Accept** applies the edits as tracked changes (all or nothing; a stale proposal
 is not applied), **Reject** deletes the proposal.
+
+The signature is the name the client reports in `initialize`, plus ` · MCP`. Known clients get a friendly name
+(`claude-code` → `Claude Code`, `vscode-agent-host` → `VS Code`); other names are kept as sent, including spaces
+(`Visual Studio Code · MCP`). Only letters, digits, `.`, `_`, `-` and single spaces are kept, up to 40 characters, and
+anything after `/` or `(` (a version, for example) is dropped. A client with no usable name is signed as AI WorkDeck.
 
 ## Security notes
 

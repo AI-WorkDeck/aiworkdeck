@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.exception.UnauthorizedException;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.model.entity.TencentMeetingSyncConfig;
@@ -27,24 +28,29 @@ public class TencentMeetingController {
     private final TencentMeetingService tencentMeetingService;
 
     private Long resolveUserId(String sessionId) {
+        // local-mode 免登时 getUserIdFromSession 已解析为本机用户；这里为 null 只会是服务器模式未登录。
         Long userId = AuthController.getUserIdFromSession(sessionId);
-        return userId != null ? userId : 1L; // 桌面单机版免登降级为用户 1
+        if (userId == null) throw new UnauthorizedException();
+        return userId;
     }
 
     @GetMapping("/auth/status")
-    public Map<String, Object> getAuthStatus() {
+    public Map<String, Object> getAuthStatus(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        resolveUserId(sessionId);
         TmeetAuthStatus status = tencentMeetingService.getAuthStatus();
         return Map.of("code", 0, "data", status);
     }
 
     @PostMapping("/auth/login-start")
-    public Map<String, Object> startLogin() {
+    public Map<String, Object> startLogin(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        resolveUserId(sessionId);
         Map<String, Object> res = tencentMeetingService.startLogin();
         return Map.of("code", 0, "data", res);
     }
 
     @PostMapping("/auth/logout")
-    public Map<String, Object> logout() {
+    public Map<String, Object> logout(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        resolveUserId(sessionId);
         boolean ok = tencentMeetingService.logout();
         return Map.of("code", 0, "data", ok, "message", ok ? LangText.of("已登出", "Signed out") : LangText.of("登出失败", "Failed to sign out"));
     }

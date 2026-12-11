@@ -136,6 +136,7 @@ export default {
   "managerLabel": "หัวหน้า: {name}",
   "me": "ของฉัน",
   "listedCompanyLabel": "บริษัทที่จดทะเบียน: {name}",
+  "clientLabel": "ลูกความ: {name}",
   "createdAtLabel": "สร้างเมื่อ: {time}",
   "accountUsage": "บัญชีและยอดคงเหลือ",
   "accountConnected": "เชื่อมต่อบัญชีแล้ว",

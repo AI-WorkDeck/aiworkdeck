@@ -179,7 +179,7 @@
           <text class="welcome-startup-text">{{ $t('welcome.showOnStartup') }}</text>
         </view>
         <view v-if="componentsSuggested" class="welcome-telemetry welcome-components-notice" role="status">
-          <text class="welcome-telemetry-text">{{ $t('welcome.componentsNotice') }}</text>
+          <text class="welcome-telemetry-text">{{ componentsWithSlides ? $t('welcome.componentsNotice') : $t('welcome.componentsNoticeNoSlides') }}</text>
           <text class="welcome-link" @tap="$emit('open-components')">{{ $t('welcome.componentsNoticeReview') }}</text>
           <text class="welcome-telemetry-close" :title="$t('welcome.componentsNoticeDismiss')" @tap="$emit('dismiss-components')">×</text>
         </view>
@@ -234,6 +234,8 @@ export default {
     showOnStartup: { type: Boolean, default: true },
     /** D6：首启有可选组件可下载——一行提示，代替自动弹窗 */
     componentsSuggested: { type: Boolean, default: false },
+    // dev-board#1941: the clean build offers no slides component - the notice names only what is offered
+    componentsWithSlides: { type: Boolean, default: true },
     /** C1: matters waiting for the lawyer across plugins serving the "reviews" entry; null = no such entry */
     reviewCount: { type: Number, default: null },
   },

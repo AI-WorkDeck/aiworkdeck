@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Opname starten",
   "vlUnnamedProject": "Naamloos project",
   "vlProjectTypePending": "Projecttype niet ingesteld",
-  "vlListedCompanyLine": "Beursgenoteerd bedrijf: {name}",
   "vlTargetCompanyLine": "Doelbedrijf: {name}",
   "vlAddVariable": "Variabele toevoegen",
   "vlGoBack": "Terug",

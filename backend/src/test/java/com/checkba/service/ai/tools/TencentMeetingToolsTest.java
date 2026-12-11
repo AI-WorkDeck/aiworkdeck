@@ -49,6 +49,7 @@ class TencentMeetingToolsTest {
         record1.setStatus(TencentMeetingRecord.STATUS_SYNCED);
         record1.setProjectId(1L);
         record1.setSmartMinutesText("### 决议事项\n1. 签署持股平台协议");
+        record1.setUserId(7L);
 
         record2 = new TencentMeetingRecord();
         record2.setId(102L);
@@ -57,13 +58,17 @@ class TencentMeetingToolsTest {
         record2.setStartTime(LocalDateTime.of(2026, 10, 1, 10, 0));
         record2.setDuration("30分钟");
         record2.setStatus(TencentMeetingRecord.STATUS_SYNCED);
+        record2.setUserId(7L);
+        com.checkba.service.ai.context.ProjectContextHolder.setUserId(7L);
     }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearContext() { com.checkba.service.ai.context.ProjectContextHolder.clear(); }
 
     @Test
     @DisplayName("tmeet_list_meetings: 无记录时返回友好提示")
     void testListMeetings_Empty() {
-        when(recordRepository.findByProjectIdOrderByStartTimeDesc(1L)).thenReturn(Collections.emptyList());
-        when(recordRepository.findAll()).thenReturn(Collections.emptyList());
+        when(recordRepository.findByUserIdOrderByStartTimeDesc(7L)).thenReturn(Collections.emptyList());
 
         String result = tools.listSynced(1L, null, null, null);
         assertTrue(result.contains("暂无已同步的腾讯会议记录"));
@@ -72,8 +77,9 @@ class TencentMeetingToolsTest {
     @Test
     @DisplayName("tmeet_list_meetings: 正常列出项目会议及关键词过滤")
     void testListMeetings_WithFilter() {
-        when(recordRepository.findByProjectIdOrderByStartTimeDesc(1L)).thenReturn(List.of(record1, record2));
-        when(recordRepository.findByProjectIdAndSubjectContainingIgnoreCaseOrderByStartTimeDesc(1L, "股权"))
+        record2.setProjectId(1L);
+        when(recordRepository.findByUserIdOrderByStartTimeDesc(7L)).thenReturn(List.of(record1, record2));
+        when(recordRepository.findByUserIdAndSubjectContainingIgnoreCaseOrderByStartTimeDesc(7L, "股权"))
                 .thenReturn(List.of(record1));
 
         String all = tools.listSynced(1L, null, null, null);

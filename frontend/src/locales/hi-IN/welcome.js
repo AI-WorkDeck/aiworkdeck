@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "स्टार्टअप पर स्वागत पृष्ठ दिखाएँ",
   "telemetryNotice": "गुमनाम उपयोग सांख्यिकी चालू हैं। आप इन्हें सेटिंग्स में बंद कर सकते हैं",
   "componentsNotice": "वैकल्पिक घटक (स्लाइड, OCR, वाक्) डाउनलोड के लिए उपलब्ध हैं।",
+  "componentsNoticeNoSlides": "वैकल्पिक घटक (OCR, वाक् पहचान) डाउनलोड के लिए उपलब्ध हैं।",
   "componentsNoticeReview": "देखें",
   "componentsNoticeDismiss": "खारिज करें",
   "telemetryNoticeDismiss": "फिर से न दिखाएँ",

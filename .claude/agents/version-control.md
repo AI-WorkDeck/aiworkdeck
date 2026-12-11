@@ -956,6 +956,8 @@ spec §5.5 已改，初版口径在那里划掉留痕）**。它原本是「溯�
 
 58. **「重新连接云端」必须走 `reconnectOfficial`，换令牌必须连带换已入库案卷的写门禁**（教程第 11 集，0.78.0 走查）——默认的 `connectOfficial` 指纹不变就原样还回旧连接，旧令牌已被云端撤掉时（0.78 之前改名会换令牌）按钮点了等于没点、重放的 share 原样失败。而只换令牌不换门禁同样是死路：`awdCloudScope` = SHA-256(仓库, 用户名, **令牌**)，换了令牌已入库案卷的后台交稿/取回全部 `CLOUD_RECONNECT_REQUIRED`。所以 `reconnectOfficial` 重桥成功、且账户指纹没变（换了人绝不把上一个人的案卷门禁换到新账户名下）才 `refenceConnectionProjects`（显式 `bindCloudEpoch`，会采纳云端的新权限代次——只许律师明确点的这一下调，后台/IM/工作流一律不许）。逐份尽力：云端那份已删或没权限的换不过来，留给「重新绑定这份案卷」——那条路会在案件库里**新建**一份案卷，原来那份连同参与人留在云端、不再和本机同步（确认框写明）。旧令牌撤销用的是旧令牌本身作会话，令牌已死时撤销请求必然 401、只记日志；对真实案件库的撤销语义没有端到端验证过。护栏 `OfficialCloudServiceTest.explicitReconnectWithTheSameFingerprintIssuesANewTokenAndKeepsTheRowId`、`CloudSyncRebindTest`、`tests/member-invite/cloud-reconnect-rebind.test.mjs`。
 
+59. **版本库按项目 id 命名，不认人——必须先验归属再用**（dev-board#2204）。`repos/project-{id}.git` 只按自增 id 取，两份数据库共用一个存储根（KW 数据库恢复、复制数据目录）时两个「项目 1」会共用一个仓库，第二个项目「保存版本」会把别人的文件合并进来、删掉自己的。`RepoIdentityGuard` 在 init/接收首推/克隆/核心基线建库时写 `[awd] projectUid/localRoot/installId`，`ProjectRepoService.open` 和核心基线路径先 `verify()`：uid 不符拒绝（`VersionException` kind `FOREIGN_REPOSITORY` + `repoPath`，不删不写）；同一 localRoot 换了 uid（文档化的数据库恢复）改记；旧仓库无标记时只在树与文件夹有交集或文件夹为空时补记。删仓库、删项目、克隆前都先 `ownsRepository()`。调用链里 `catch (Exception) → new VersionException` 的再包装会吞掉这句恢复说明，两个 `@ExceptionHandler` 用 `surfaceForeignRepository` 沿 cause 链找回；前端按 kind 用 `version.foreignRepositoryDesc` 组句。护栏：`RepoIdentityGuardTest`、`versionPanelForeignRepository.test.mjs`。
+
 ## 客户门户与尽调清单上云（2026-09-29，dev-board#1050）
 
 律师把案卷放进案件库之后，客户凭访问码在**案件库托管的网页**（`{server}/client/`）里看尽调清单、传材料。

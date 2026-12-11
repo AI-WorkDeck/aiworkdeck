@@ -9,7 +9,7 @@
         <text class="project-type-tag">{{ project.projectTypeLabel || $t('panels.vlProjectTypePending') }}</text>
       </view>
       <view class="meta-row">
-        <text class="meta-item">{{ $t('panels.vlListedCompanyLine', { name: project.listedCompanyName || '-' }) }}</text>
+        <text class="meta-item">{{ $t(companyLabelKey(project.projectType), { name: project.listedCompanyName || '-' }) }}</text>
         <text class="meta-item">{{ $t('panels.vlTargetCompanyLine', { name: project.targetCompanyName || '-' }) }}</text>
       </view>
     </view>
@@ -110,6 +110,7 @@
 import { errorText } from '@/utils/errorToast.js'
 import { getProject, getProjectVariables, saveProjectVariable, deleteProjectVariable } from '@/services/api.js'
 import { VARIABLE_LIBRARY_SEARCH_PLACEHOLDER } from '@/config/variables.js'
+import { companyLabelKey } from '@/config/projectTypes.js'
 
 export default {
   data() {
@@ -124,6 +125,7 @@ export default {
     }
   },
   computed: {
+    companyLabelKey: () => companyLabelKey,
     filteredVariables() {
       const kw = (this.searchKeyword || '').trim().toLowerCase()
       if (!kw) return this.variables

@@ -293,6 +293,9 @@ jobs:
       - name: Edits in a heavily tracked document post one modified each, with no per-redline listener storm, in all three views
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-edit-signals
+      - name: Backspace and Delete before a hidden deleted paragraph mark in Final view delete one character (dev-board#2209)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-joined-delete
       - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body

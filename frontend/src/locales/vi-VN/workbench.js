@@ -136,6 +136,7 @@ export default {
   "managerLabel": "Trưởng nhóm: {name}",
   "me": "Tôi",
   "listedCompanyLabel": "Công ty niêm yết: {name}",
+  "clientLabel": "Khách hàng: {name}",
   "createdAtLabel": "Đã tạo: {time}",
   "accountUsage": "Tài khoản và số dư",
   "accountConnected": "Đã kết nối tài khoản",

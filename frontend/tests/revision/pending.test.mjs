@@ -171,6 +171,14 @@ test('MCP proposals are signed with the client name; other sources keep the defa
   assert.equal(proposalAuthor('mcp:Cursor'), 'Cursor · MCP')
   assert.equal(proposalAuthor('mcp:cursor-vscode'), 'Cursor · MCP')
   assert.equal(proposalAuthor('mcp:deepseek-cli'), 'deepseek-cli · MCP')
+  assert.equal(proposalAuthor('mcp:vscode-agent-host'), 'VS Code · MCP')
+  assert.equal(proposalAuthor('mcp:Visual Studio Code'), 'Visual Studio Code · MCP')
+  assert.equal(proposalAuthor('mcp: lead'), null)
+  assert.equal(proposalAuthor('mcp:trail '), null)
+  assert.equal(proposalAuthor('mcp:' + 'a'.repeat(41)), null)
+  for (const bad of ['a\u202Eb', 'a<b', 'a&b', 'a"b', "a'b", 'a\tb', 'a\nb', 'a\u0000b', 'a  b', 'a\u00A0b']) {
+    assert.equal(proposalAuthor('mcp:' + bad), null, JSON.stringify(bad))
+  }
   assert.equal(proposalAuthor('mcp'), null)
   assert.equal(proposalAuthor('mcp:<script>'), null)
   assert.equal(proposalAuthor(null), null)
