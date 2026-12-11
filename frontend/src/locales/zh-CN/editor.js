@@ -26,6 +26,7 @@ export default {
     "office_ppt_write_notes": "写入演讲者备注",
     "office_audit_structure": "审计文档结构"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏，本次未做改动。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序区域包含合并单元格，请先取消合并后再排序。",
     "SHEET_SORT_FAILED": "排序失败，请重新读取并核对工作表后再试。",

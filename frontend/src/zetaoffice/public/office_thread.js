@@ -515,7 +515,7 @@ function inParagraphDelete(forward) {
 function knownSpanningOrYes() {
   return spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision ? spanningDeletionCache.value : true;
 }
-function deleteKey(forward, dispatch) {
+function deleteKey(forward, dispatch, anyStory) {
   const inPara = inParagraphDelete(forward);
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
@@ -524,7 +524,7 @@ function deleteKey(forward, dispatch) {
   if (target) {
     try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
     finally { releaseUno(target.range); }
-  } else if (!ctrl.getViewCursor().isCollapsed()) acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true);
+  } else if (!ctrl.getViewCursor().isCollapsed()) return acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true, anyStory);
   else textOnlyIf(inPara, dispatch);
 }
 // dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
@@ -549,6 +549,28 @@ function finalViewTracked() {
 function hiddenViewTracked() {
   return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
 }
+// Is the user's selection a table-cell range (a drag across cells: the engine's table cursor, not a text range)?
+function tableCellSelection() {
+  let sel = null;
+  try {
+    sel = ctrl.getSelection();
+    return !!sel && typeof sel.getImplementationName === 'function' && String(sel.getImplementationName()) === 'SwXTextTableCursor';
+  } catch (e) { return false; } finally { releaseUno(sel); }
+}
+// Does the document hold any tracked deletion? Read only on the refusal path (a selection across table cells), so a
+// clean table is edited as before (E review of #2299). Unreadable counts as yes.
+function anyDeleteRedline() {
+  let en = null;
+  try {
+    en = xModel.getRedlines().createEnumeration();
+    while (en.hasMoreElements()) {
+      const r = en.nextElement();
+      try { if (String(r.getPropertyValue('RedlineType')) === 'Delete') return true; }
+      catch (e) { return true; } finally { releaseUno(r); }
+    }
+    return false;
+  } catch (e) { return true; } finally { releaseUno(en); }
+}
 function charBeforeHiddenMark(forward) {
   if (!finalViewTracked()) return null;
   let body = null, c = null, cStart = null, keep = false;
@@ -569,15 +591,22 @@ function charBeforeHiddenMark(forward) {
   } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
   finally { releaseUno(cStart, body); if (!keep) releaseUno(c); }
 }
-function selectionBeforeHiddenMark(forward) {
+// anyStory (paste/replace, cut, AI selection and range edits, db#2259): the selection's own text, so a selection
+// inside one table cell, header/footer, footnote or frame is gated too; one across table cells is refused
+// ({ refuse }). Without it (keys, typing over a selection): body text outside tables only, as before.
+function selectionBeforeHiddenMark(forward, anyStory) {
   if (!hiddenViewTracked()) return null;
-  let body = null, c = null, cStart = null, cEnd = null, keep = false;
+  let body = null, c = null, cStart = null, cEnd = null, keep = false, inCell = false;
   try {
     const vc = ctrl.getViewCursor();
     if (vc.isCollapsed()) return null;
-    try { if (vc.getPropertyValue('Cell')) return null; } catch (e) { /* no cell property: body text */ }
-    body = xModel.getText();
-    c = body.createTextCursorByRange(vc);
+    try { inCell = !!vc.getPropertyValue('Cell'); } catch (e) { /* no cell property: body text */ }
+    if (inCell && !anyStory) return null;
+    // across table cells (a table-cell selection): refused when the document holds a deletion (db#2259)
+    if (inCell && tableCellSelection()) return anyDeleteRedline() ? { refuse: true } : null;
+    body = anyStory ? vc.getText() : xModel.getText();
+    try { c = body.createTextCursorByRange(vc); }
+    catch (e) { if (inCell && anyDeleteRedline()) return { refuse: true }; throw e; }   // the selection leaves its cell
     cStart = c.getStart(); cEnd = c.getEnd();
     const margin = readShowChangesInMargin() === true;
     if (!hiddenMarkAfter(body, cStart, cEnd, margin ? 'any' : true, margin ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
@@ -641,9 +670,10 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
 // pieces are the whole edit (a key); else fn runs after them at the caret they leave (type-over, paste/replace).
 // fn(true) = detoured: the selection was deleted around the hidden marks (caret collapsed) or re-selected in the inline
 // view, so fn must work on the view cursor, not on a range taken before.
-function acrossHiddenMark(fn, title, deleteOnly) {
-  const target = selectionBeforeHiddenMark(false);
+function acrossHiddenMark(fn, title, deleteOnly, anyStory) {
+  const target = selectionBeforeHiddenMark(false, anyStory);
   if (!target) return fn();
+  if (target.refuse) return { success: false, code: 'EDIT_SPANS_CELLS', message: CELLS_REFUSED };   // host: editor.inputErrors
   const detoured = function () { return fn(true); };
   try {
     if (readShowChangesInMargin() === true) {
@@ -654,6 +684,7 @@ function acrossHiddenMark(fn, title, deleteOnly) {
     return deleteInline(target, detoured, title);
   } finally { releaseUno(target.range); }
 }
+const CELLS_REFUSED = 'the selection spans table cells while another reviewer\'s deletions are hidden; nothing was changed. Edit one cell at a time, or switch to the Inline markup view';
 // Starts of the hidden deletions (marks and text: a zero-width point in margin views) strictly inside `range`, or null
 // when it spans more than MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it). Deleting a
 // range across such a point drops that deletion from the file, deleting up to or from it keeps it (db#2244).
@@ -661,7 +692,7 @@ function marksInside(range) {
   let body = null, cur = null, s = null, e = null, paras = null;
   const marks = [];
   try {
-    body = xModel.getText(); s = range.getStart(); e = range.getEnd();
+    body = range.getText(); s = range.getStart(); e = range.getEnd();
     cur = body.createTextCursorByRange(s); cur.gotoRange(e, true);
     paras = cur.createEnumeration();
     let n = 0;
@@ -693,7 +724,7 @@ function marksInside(range) {
 // over other reviewers' redlines (probe: the selection end died after the last piece; the edit was done but reported
 // as failed and a type-over lost its text), a cursor is moved along by the engine.
 function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
-  const body = xModel.getText(), vc = ctrl.getViewCursor();
+  const body = range.getText(), vc = ctrl.getViewCursor();
   const anchors = [range.getStart()].concat(marks, [range.getEnd()]);
   const bounds = [];
   let um = null;
@@ -716,12 +747,13 @@ function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
 // is invisible, so a found range can run across it, and a plain range write there drops it from the file (QA AI-3:
 // doc_replace_at_anchor over 仲…四 lost a paragraph-mark deletion and two word deletions; db#2234/db#2244). There the
 // range is selected and written the way a selection edit is (acrossHiddenMark). Elsewhere: unchanged.
-// Same test as the selection gate (selectionBeforeHiddenMark), on a range, without moving the view: body text only.
+// Same test as the selection gate (selectionBeforeHiddenMark), on a range, without moving the view, in the range's own
+// text (body, table cell, header/footer, footnote, frame: db#2259).
 function rangeCrossesHiddenDeletion(range) {
   if (!hiddenViewTracked()) return false;
   let body = null, c = null, s = null, e = null;
   try {
-    body = xModel.getText();
+    body = range.getText();
     c = body.createTextCursorByRange(range);
     if (c.isCollapsed()) return false;
     s = c.getStart(); e = c.getEnd();
@@ -741,7 +773,7 @@ function writeRangeTracked(range, newText, title) {
     if (!vc.isCollapsed()) { if (!applyMinimalRedline(vc, txt)) vc.setString(txt); }
     else if (txt) insertTextAtCursor(vc, txt);
     return { success: true };
-  }, title || (txt ? '替换' : '删除'), !txt);
+  }, title || (txt ? '替换' : '删除'), !txt, true);
 }
 // A failed or missing read counts as a break: the detour deletes the same character either way.
 function hiddenTextHoldsBreak(portion) {
@@ -756,7 +788,7 @@ function hiddenTextHoldsBreak(portion) {
   } catch (e) { return true; } finally { releaseUno(second, first, en, t); }
 }
 function wholeRange(range) {
-  const body = xModel.getText();
+  const body = range.getText();
   try { return body.createTextCursorByRange(range); } catch (e) { return null; } finally { releaseUno(body); }
 }
 function oneCharAtEdge(range, ch) {
@@ -6967,7 +6999,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); }
-    }, p && p.clipboard ? '粘贴' : '替换');
+    }, p && p.clipboard ? '粘贴' : '替换', false, true);
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -7425,7 +7457,9 @@ const EXEC = {
     }
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'BACKSPACE', ch: '\b' }]);
     stepOverCommentEnds(false);
-    deleteKey(false, function () { dispatchUno('.uno:SwBackspace'); });
+    // a cut (clipboard) is a selection edit: the cell gate applies; a key is left as it was (db#2259)
+    const r = deleteKey(false, function () { dispatchUno('.uno:SwBackspace'); }, !!p.clipboard);
+    if (r && r.success === false) return r;
     return { success: true };
   },
   delete_forward() {
@@ -8923,7 +8957,7 @@ const EXEC = {
     const vc = ctrl.getViewCursor();
     const had = (vc.getString() || '');
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true);
+    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true, true);
     if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
@@ -9447,7 +9481,13 @@ const EXEC = {
         const cur = cell.createTextCursor();
         cur.gotoStart(false);
         cur.gotoEnd(true);
-        if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
+        // another reviewer's hidden deletion in the cell (Final/margin views): written as a selection edit, or refused
+        // (db#2259; a plain write drops it from the file)
+        if (rangeCrossesHiddenDeletion(cur)) {
+          const w = writeRangeTracked(cur, text, '写入单元格');
+          if (w && w.success === false) return Object.assign(tableFail(w.message), w.code ? { code: w.code } : {});
+          via = 'trackedAcrossHidden';
+        } else if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
         else cell.setString(text);
       } else {
         cell.setString(text);

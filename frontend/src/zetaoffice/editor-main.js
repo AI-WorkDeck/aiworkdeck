@@ -530,7 +530,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),
-      onError: message => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message }),
+      onError: (message, code) => hostTransport.send({ __lo: 'lo-relay', type: 'input-error', message, code }),
       onLog: (m) => { console.log('[zeta-editor]', m); if (VERIFY) vlog(m) },
     })
     // 宿主只在输入法组字之外给引擎换新（R-086）：组字开合报给宿主，别把候选窗里的字连引擎一起丢了。

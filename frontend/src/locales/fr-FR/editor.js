@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Écrire les notes du présentateur",
     "office_audit_structure": "Vérifier la structure du document"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées ; rien n'a été modifié. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "La plage à trier contient des cellules fusionnées. Annulez leur fusion avant de trier.",
     "SHEET_SORT_FAILED": "Le tri a échoué. Relisez et vérifiez la feuille avant de réessayer.",

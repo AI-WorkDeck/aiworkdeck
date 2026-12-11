@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Tulis catatan pembicara",
     "office_audit_structure": "Periksa struktur dokumen"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan, jadi tidak ada yang diubah. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Rentang pengurutan berisi sel yang digabungkan. Pisahkan sel tersebut sebelum mengurutkan.",
     "SHEET_SORT_FAILED": "Pengurutan gagal. Baca ulang dan periksa lembar sebelum mencoba lagi.",

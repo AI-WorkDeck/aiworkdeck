@@ -86,6 +86,7 @@
     "test:lowa-final-view-joined-delete": "node tests/lowa-e2e/final-view-joined-delete.mjs",
     "test:lowa-range-writes-hidden-deletions": "node tests/lowa-e2e/range-writes-hidden-deletions.mjs",
     "test:lowa-resolve-at-cursor-target": "node tests/lowa-e2e/resolve-at-cursor-target.mjs",
+    "test:lowa-table-cell-hidden-deletions": "node tests/lowa-e2e/table-cell-hidden-deletions.mjs",
     "test:lowa-ppt-ai-slide-body": "node tests/lowa-e2e/ppt-ai-slide-body.mjs",
     "test:lowa-word-parity": "node tests/lowa-e2e/word-parity.mjs",
     "test:lowa-generated": "node tests/lowa-e2e/generated-docx.mjs",
