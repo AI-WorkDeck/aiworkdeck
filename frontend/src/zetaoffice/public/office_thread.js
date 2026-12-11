@@ -579,7 +579,8 @@ function selectionBeforeHiddenMark(forward) {
     body = xModel.getText();
     c = body.createTextCursorByRange(vc);
     cStart = c.getStart(); cEnd = c.getEnd();
-    if (!hiddenMarkAfter(body, cStart, cEnd, true, readShowChangesInMargin() === true ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
+    const margin = readShowChangesInMargin() === true;
+    if (!hiddenMarkAfter(body, cStart, cEnd, margin ? 'any' : true, margin ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
     keep = true;
     return { range: c, ch: null, forward: forward };
   } catch (e) { return null; }
@@ -593,7 +594,8 @@ function selectionBeforeHiddenMark(forward) {
 // them all. Margin views read up to MARGIN_SCAN_PARAS (~10 pages, ~0.2 s): an inline-recorded entry there shifts
 // margin undo, so a selection of a few pages without a mark stays a native edit (E review, dev-board#2234). Past that
 // (~0.9 ms per paragraph to read: 5.5 s for a 6,000-paragraph select-all) the inline detour takes it; it undoes exactly
-// there, where a native select-all undo hangs (dev-board#2237).
+// there, where a native select-all undo hangs (dev-board#2237). selection === 'any' (margin views): any hidden deletion
+// counts, not only a mark; the engine drops another reviewer's hidden deletion inside a deleted range there (db#2244).
 const SELECTION_SCAN_PARAS = 40, MARGIN_SCAN_PARAS = 200;
 function hiddenMarkAfter(body, start, end, selection, cap) {
   let rest = null, paras = null;
@@ -619,7 +621,7 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
             if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
             const id = String(t.getPropertyValue('RedlineIdentifier'));
             if (!t.getPropertyValue('IsStart')) { delete open[id]; continue; }
-            if (selection) { if (hiddenTextHoldsBreak(t)) return true; continue; }
+            if (selection) { if (selection === 'any' || hiddenTextHoldsBreak(t)) return true; continue; }
             if (seen > 0) open[id] = hiddenTextHoldsBreak(t);
           } finally { releaseUno(t); }
         }
@@ -629,7 +631,8 @@ function hiddenMarkAfter(body, start, end, selection, cap) {
     return false;
   } finally { releaseUno(paras, rest); }
 }
-// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark; else as is.
+// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark (Margin/balloons: any hidden
+// deletion, db#2244); else as is.
 // Final view: in the inline view (deleteInline). Margin/balloons: the engine deletes each piece of the selection between
 // hidden marks correctly there and undoes it in place, so the pieces are deleted in that view (deleteAroundMarks). An
 // inline-recorded entry among margin-recorded ones shifts their undo by the hidden text (QA: Cmd+Z replayed one
@@ -648,8 +651,9 @@ function acrossHiddenMark(fn, title, deleteOnly) {
     return deleteInline(target, fn, title);
   } finally { releaseUno(target.range); }
 }
-// Starts of the hidden deleted marks strictly inside `range` (margin views), or null when it spans more than
-// MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it).
+// Starts of the hidden deletions (marks and text: a zero-width point in margin views) strictly inside `range`, or null
+// when it spans more than MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it). Deleting a
+// range across such a point drops that deletion from the file, deleting up to or from it keeps it (db#2244).
 function marksInside(range) {
   let body = null, cur = null, s = null, e = null, paras = null;
   const marks = [];
@@ -670,7 +674,7 @@ function marksInside(range) {
           let at = null, keep = false;
           try {
             if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete'
-              || !t.getPropertyValue('IsStart') || !hiddenTextHoldsBreak(t)) continue;
+              || !t.getPropertyValue('IsStart')) continue;
             at = t.getStart();
             if (body.compareRegionStarts(s, at) === 0 || body.compareRegionStarts(e, at) === 0) continue;
             marks.push(at); keep = true;

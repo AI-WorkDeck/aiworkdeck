@@ -219,6 +219,26 @@ test('a selection across a hidden deleted mark in Margin/balloons: the pieces ar
   assert.deepEqual(two.leaked(), [])
 })
 
+// db#2244 (real engine probe 12-11): in Margin/balloons another reviewer's hidden deleted WORD is a zero-width point,
+// and deleting a range across it drops that deletion from the file. The pieces are cut around it like around a mark.
+// Final view keeps such a word natively, so there it stays a native edit.
+test('Margin/balloons: a hidden deleted word inside the selection is cut around like a mark; Final leaves it to the engine (db#2244)', () => {
+  for (const view of ['margin', 'balloons']) {
+    const w = rig({ view, collapsed: false, portions: [T('甲'), DEL('7', true, 1), T('乙')] })
+    w.deleteKey(false, w.dispatch)
+    assert.deepEqual(w.log, ['undo{', 'cut:m7..e', 'cut:s..m7', 'goto:e:false', '}undo'], `${view}: one hidden word, two pieces`)
+    assert.deepEqual(w.leaked(), [])
+    const mixed = rig({ view, collapsed: false, portions: [T('甲'), DEL('7', true, 1), T('乙'), DEL('8', true), T('丙')] })
+    mixed.deleteKey(false, mixed.dispatch)
+    assert.deepEqual(mixed.log, ['undo{', 'cut:m8..e', 'cut:m7..m8', 'cut:s..m7', 'goto:e:false', '}undo'], `${view}: a hidden word and a mark, three pieces`)
+    assert.deepEqual(mixed.leaked(), [])
+  }
+  const f = rig({ view: 'final', collapsed: false, portions: [T('甲'), DEL('7', true, 1), T('乙')] })
+  f.deleteKey(false, f.dispatch)
+  assert.deepEqual(f.log, ['dispatch@final:sel:depth0'], 'Final: a hidden word alone is a native edit')
+  assert.deepEqual(f.leaked(), [])
+})
+
 // real engine (probe 12-10): after the pieces, the selection end could not be reached any more (a deletion over other
 // reviewers' redlines). The deletion is done by then: the caret falls back to the start and the edit is not reported
 // as failed, and a type-over still runs.
@@ -248,10 +268,11 @@ test('a selection from an earlier paragraph across the hidden mark detours too',
   assert.deepEqual(r.leaked(), [])
 })
 
-test('a selection that starts right at the hidden mark (Shift+Right from the join) detours; a hidden word does not', () => {
-  const at = (portions) => { const r = rig({ view: 'margin', collapsed: false, portions }); const t = r.selectionBeforeHiddenMark(false); if (t) r.released.push(t.range); assert.deepEqual(r.leaked(), []); return !!t }
+test('a selection that starts right at the hidden mark (Shift+Right from the join) detours; a hidden word counts only in Margin views (db#2244)', () => {
+  const at = (portions, view = 'margin') => { const r = rig({ view, collapsed: false, portions }); const t = r.selectionBeforeHiddenMark(false); if (t) r.released.push(t.range); assert.deepEqual(r.leaked(), []); return !!t }
   assert.equal(at([DEL('7', true), T('第四段')]), true, 'mark deletion at the selection start')
-  assert.equal(at([DEL('7', true, 1), DEL('7', false), T('第四段')]), false, 'a hidden deleted word at the start')
+  assert.equal(at([DEL('7', true, 1), DEL('7', false), T('第四段')]), true, 'Margin: a hidden deleted word counts (the engine drops it inside a deleted range)')
+  assert.equal(at([DEL('7', true, 1), DEL('7', false), T('第四段')], 'final'), false, 'Final: a hidden deleted word does not (the engine keeps it there)')
   assert.equal(at([T('甲'), DEL('7', true), T('x'), DEL('7', false)]), true, 'a closed deletion whose hidden text holds a break')
 })
 

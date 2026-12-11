@@ -20,7 +20,8 @@ const P3 = '第三段：争议提交仲裁', P4 = '第四段：本合同自签�
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-final-view-joined-delete-'))
 const basePath = path.join(dir, 'base.docx'), reviewerPath = path.join(dir, 'reviewer.docx'), mixedPath = path.join(dir, 'mixed.docx')
 const longPath = path.join(dir, 'long.docx'), LONG_FILL = 240   // past the Margin scan cap (MARGIN_SCAN_PARAS = 200)
-for (const out of [basePath, reviewerPath, mixedPath, longPath]) execFileSync('python3', ['-I', '-c', `
+const hiddenPath = path.join(dir, 'hidden.docx')   // db#2244: another reviewer's deletion inside P4, no deleted mark
+for (const out of [basePath, reviewerPath, mixedPath, longPath, hiddenPath]) execFileSync('python3', ['-I', '-c', `
 import zipfile, sys
 from xml.sax.saxutils import escape
 paras = ['F%d：填充段落，用来把案例推到页面下方。' % i for i in range(${LONG_FILL} if len(sys.argv) > 2 and sys.argv[2] == 'long' else ${FILL})] + ['第一段：甲方应按期付款。', '第二段：乙方应按期交货。', '${P3}', '${P4}', '${P5}']
@@ -29,16 +30,16 @@ run = lambda t: '<w:r><w:t xml:space="preserve">' + escape(t) + '</w:t></w:r>'
 def para(p):
   if len(sys.argv) > 2 and sys.argv[2] == 'mixed' and p == '${P3}':   # another reviewer's insertion inside P3
     return '<w:p>' + mark + run('第三段：') + '<w:ins w:id="902" w:author="QA Reviewer" w:date="2026-12-10T10:00:00Z">' + run('争议') + '</w:ins>' + run('提交仲裁') + '</w:p>'
-  if len(sys.argv) > 2 and sys.argv[2] == 'mixed' and p == '${P4}':   # a third reviewer's deletion inside P4
+  if len(sys.argv) > 2 and sys.argv[2] in ('mixed', 'hidden') and p == '${P4}':   # a third reviewer's deletion inside P4
     return '<w:p>' + run('第四段：') + '<w:del w:id="903" w:author="Other Reviewer" w:date="2026-12-10T10:00:00Z"><w:r><w:delText>旧文</w:delText></w:r></w:del>' + run('本合同自签署之日起生效。') + '</w:p>'
-  return '<w:p>' + (mark if len(sys.argv) > 2 and p == '${P3}' else '') + run(p) + '</w:p>'
+  return '<w:p>' + (mark if len(sys.argv) > 2 and sys.argv[2] != 'hidden' and p == '${P3}' else '') + run(p) + '</w:p>'
 body = ''.join(para(p) for p in paras)
 doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>'
 ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
 rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
 with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('word/document.xml', doc)
-`, out, ...(out === reviewerPath ? ['reviewer'] : out === mixedPath ? ['mixed'] : out === longPath ? ['long'] : [])])
+`, out, ...(out === reviewerPath ? ['reviewer'] : out === mixedPath ? ['mixed'] : out === longPath ? ['long'] : out === hiddenPath ? ['hidden'] : [])])
 
 // Test-only worker actions: delete one paragraph's mark alone as a tracked change, and park the caret at a model
 // paragraph/offset (paragraph numbers count model paragraphs of the current view).
@@ -561,11 +562,7 @@ try {
       assert.equal(runsOf(p3, 'del'), '段：提交仲裁', 'P3: only the selected live text is struck, by the user')
       assert.equal(runsOf(p4, 'del'), '第四段：本合', 'P4: only the selected live text is struck, by the user')
       assert.ok(p3.runs.some(r => r[0] === 'ins' && r[1] === 'QA Reviewer'), "the reviewer's insertion keeps its author")
-      // Strict XFAIL (db#2244, pre-existing engine behaviour, same on master with no paragraph mark at all): deleting over
-      // another reviewer's hidden deletion in Margin/balloons drops it. A pass here means #2244 is fixed: restore the assert.
-      const oldText = runsOf(p4, 'del', 'Other Reviewer')
-      if (oldText === '旧文') throw new Error("XPASS: the third reviewer's deletion now survives (db#2244 fixed?): make this a normal assert")
-      assert.equal(oldText, '', "known db#2244: the third reviewer's hidden deletion is dropped")
+      assert.equal(runsOf(p4, 'del', 'Other Reviewer'), '旧文', "the third reviewer's deletion is intact (db#2244)")
       assert.equal(runsOf(p3, 'del', 'QA Reviewer') + runsOf(p4, 'del', 'QA Reviewer'), '', 'nothing filed under the reviewer')
       assert.ok(p4.runs.some(r => r[2].includes('同自签署之日起生效。') && r[0] !== 'del'), 'the rest of P4 is live')
       if (typed) assert.ok([p3, p4].some(p => p.runs.some(r => r[0] !== 'del' && r[2].includes(typed))), 'the typed text is in the file')
@@ -575,6 +572,32 @@ try {
       if (isDeepStrictEqual(await savedAll(), orig)) throw new Error('XPASS: undo is exact now (db#2237 fixed?): assert undo/redo again')
       console.log(`  XFAIL-step ${view} ${opName}: undo not exact (known, db#2237, master worse)`)
       // redo is not checked: after an inexact undo there is no exact file to redo to (restore with the undo assert)
+    })
+  }
+  // db#2244: another reviewer's tracked deletion inside the selection, no deleted mark anywhere. In Margin/balloons it is
+  // hidden (a zero-width point) and the engine used to drop it from the file on any delete/type-over across it. Every
+  // view keeps it now; the user's deletion is split around it, one undo entry, undo/redo whole-file exact.
+  for (const view of ['all', 'final', 'margin', 'balloons']) for (const [opName, op] of Object.entries(MIXED_OPS)) {
+    await check(`${view} tracked, another reviewer's hidden deletion inside the selection: ${opName} keeps it, undo/redo exact (db#2244)`, async () => {
+      assert.equal((await exec('load_document', { name: 'hidden.docx', bytes: Array.from(fs.readFileSync(hiddenPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+      const P4i = J + 1, inline = view === 'all'
+      assert.equal((await read())[P4i], inline ? '第四段：旧文本合同自签署之日起生效。' : P4, 'the fixture shows 旧文 only inline')
+      const orig = await savedAll()
+      assert.equal((await ok('debug_select', { index: P4i, from: 2, to: inline ? 8 : 6 })).selected, inline ? '段：旧文本合' : '段：本合')
+      await op(ok)
+      const typed = /type|paste|replace/.test(opName) ? 'X' : ''
+      const [, p4] = await saved()
+      assert.equal(runsOf(p4, 'del', 'Other Reviewer'), '旧文', "saved: the other reviewer's deletion is still there, by them")
+      assert.equal(runsOf(p4, 'del'), '段：本合', 'saved: only the selected live text is struck, by the user')
+      assert.ok(p4.runs.some(r => r[0] === 'live' && r[2].includes('第四')) && p4.runs.some(r => r[0] === 'live' && r[2].includes('同自签署之日起生效。')), 'saved: the rest of P4 is live')
+      if (typed) assert.ok(p4.runs.some(r => r[0] === 'ins' && r[2].includes(typed)), 'saved: the typed text is a tracked insertion')
+      const edited = await savedAll()
+      // Known, pre-existing (same on master; Q, db#2234 round 2): in Inline markup and Final a replace (paste, AI replace)
+      // is two undo steps there (the insert, then the deletion). Margin/balloons pieces are one.
+      const steps = (view === 'all' || view === 'final') && /paste|replace/.test(opName) ? 2 : 1
+      await ok('undo', { steps }); assert.deepEqual(await savedAll(), orig, `undo x${steps} gives back the whole original file`)
+      await ok('redo', { steps }); assert.deepEqual(await savedAll(), edited, `redo x${steps} gives back the whole edited file`)
     })
   }
   // last: a known hang leaves that editor dead
