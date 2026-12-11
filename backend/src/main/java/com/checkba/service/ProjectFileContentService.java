@@ -52,6 +52,11 @@ public class ProjectFileContentService {
     private final WorkSessionService sessions;
     private final PlatformTransactionManager transactionManager;
     private final CloudStorageQuotaService quota;
+    /**
+     * When this process last published a complete upload per file id (epoch ms). An AI turn compares it with its own
+     * last document write to say "saved" only when a save really followed that write (dev-board#2255).
+     */
+    private final java.util.concurrent.ConcurrentHashMap<Long, Long> completeSaveAt = new java.util.concurrent.ConcurrentHashMap<>();
     @PersistenceContext private EntityManager entityManager;
     /**
      * fileId -> (editor session -> highest applied save seq). Only read and written under the project's
@@ -75,6 +80,11 @@ public class ProjectFileContentService {
         }
         public int status() { return status; }
         public String reason() { return reason; }
+    }
+
+    /** Epoch ms of the last complete upload of this file published by this process, or null if none. */
+    public Long lastCompleteSaveAt(long fileId) {
+        return completeSaveAt.get(fileId);
     }
 
     /** Receive each complete HTTP request outside the repository lock and outside a DB transaction. */
@@ -134,6 +144,7 @@ public class ProjectFileContentService {
                 }
                 recordAppliedSave(fileId, saveOrder);
                 if (result.complete()) {
+                    completeSaveAt.put(fileId, System.currentTimeMillis());
                     Long size = null;
                     try { long measured = storage().getSize(result.path()); if (measured > 0) size = measured; }
                     catch (Exception ignored) { /* Preserve upload's existing best-effort size refresh. */ }

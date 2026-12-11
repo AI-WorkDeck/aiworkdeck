@@ -275,6 +275,8 @@ public class AgentOrchestrator {
          * 工具分发跑在流式回调线程、读取在收尾线程，故 volatile。
          */
         private volatile boolean documentEdited;
+        /** Epoch ms of this turn's last document write (writing tool, or end of a streaming round); 0 = none. */
+        volatile long lastDocumentWriteAt;
         private volatile String pendingAttachmentRead;
 
         /** 试用计量：本轮是否调用过云端平台通道（{@link com.checkba.service.trial.TrialTurnScope}）。 */
@@ -392,6 +394,7 @@ public class AgentOrchestrator {
             if (success && ClientCapabilityService.isDocumentWritingTool(toolName)) {
                 documentEdited = true;
                 documentEdits.incrementAndGet();
+                lastDocumentWriteAt = System.currentTimeMillis();
             }
             if (success && ("save_memory".equals(toolName) || "memory_write".equals(toolName)
                     || "update_project_info".equals(toolName))) {
@@ -3409,7 +3412,10 @@ public class AgentOrchestrator {
             // 不发 doc_stream_end，用户面前没有失败提示）；第二次是真错误，结束本轮——
             // 不再放模型改用插入/重写类工具即兴补救（那一路写出过一份夹着 30 个空段的副本）。
             boolean emptyStream = wasStreaming && !streamWrote;
-            if (wasStreaming && streamWrote) guard.emptyStreamRetried = false;
+            if (wasStreaming && streamWrote) {
+                guard.emptyStreamRetried = false;
+                guard.lastDocumentWriteAt = System.currentTimeMillis();
+            }
             boolean retryEmptyStream = emptyStream && !guard.emptyStreamRetried && !guard.isCancelled();
             // 通知前端流式写入结束：消费端冲掉缓冲后命令 worker 收尾
             //（写掉未换行的尾行/未闭合的尾表并复位 markdown 转换状态机）
@@ -3484,7 +3490,7 @@ public class AgentOrchestrator {
                             depth + 1, executionLog, agentMode, guard);
                     return;
                 }
-                String summary = documentSummaryReply(aiMessage, response.finishReason());
+                String summary = documentSummaryReply(aiMessage, response.finishReason(), guard);
                 sendTextDelta(guard, summary);
                 aiMessage = dev.langchain4j.data.message.AiMessage.from(summary);
             }
@@ -4761,8 +4767,102 @@ public class AgentOrchestrator {
         return text != null && DsmlToolCalls.rewrite(text, java.util.Set.of()).text().contains("<tool_code>");
     }
 
-    private static String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
-                                               dev.langchain4j.model.output.FinishReason reason) {
+    /** dev-board#2255: summary fallback when the model wrote the body but gave no usable summary (20 locales). */
+    private static final java.util.Map<String, String> SUMMARY_FALLBACK_SAVED = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "正文已写入{doc}，文档已保存。AI 没有生成修改说明，请浏览全文核对。"),
+            java.util.Map.entry("zh-TW", "正文已寫入{doc}，文件已儲存。AI 沒有產生修改說明，請瀏覽全文核對。"),
+            java.util.Map.entry("en-US", "The text was written into {doc} and the document has been saved. The AI did not produce a summary of the changes; please read through the document to check it."),
+            java.util.Map.entry("ja-JP", "本文を{doc}に書き込み、文書は保存されました。AI が変更内容の説明を作成できなかったため、全文を確認してください。"),
+            java.util.Map.entry("ko-KR", "본문을 {doc}에 작성했고 문서가 저장되었습니다. AI가 변경 요약을 작성하지 못했으니 전체 내용을 확인해 주세요."),
+            java.util.Map.entry("th-TH", "เขียนเนื้อหาลงใน {doc} แล้ว และบันทึกเอกสารแล้ว AI ไม่ได้สรุปการแก้ไข โปรดอ่านทั้งเอกสารเพื่อตรวจสอบ"),
+            java.util.Map.entry("ms-MY", "Teks telah ditulis ke dalam {doc} dan dokumen telah disimpan. AI tidak menghasilkan ringkasan perubahan; sila baca keseluruhan dokumen untuk menyemaknya."),
+            java.util.Map.entry("id-ID", "Teks telah ditulis ke {doc} dan dokumen telah disimpan. AI tidak membuat ringkasan perubahan; silakan baca seluruh dokumen untuk memeriksanya."),
+            java.util.Map.entry("vi-VN", "Nội dung đã được ghi vào {doc} và tài liệu đã được lưu. AI không tạo được phần tóm tắt thay đổi; vui lòng đọc toàn bộ tài liệu để kiểm tra."),
+            java.util.Map.entry("fr-FR", "Le texte a été écrit dans {doc} et le document a été enregistré. L’IA n’a pas produit de résumé des modifications ; relisez le document pour le vérifier."),
+            java.util.Map.entry("de-DE", "Der Text wurde in {doc} geschrieben und das Dokument wurde gespeichert. Die KI hat keine Zusammenfassung der Änderungen erstellt; bitte lesen Sie das Dokument zur Kontrolle durch."),
+            java.util.Map.entry("es-ES", "El texto se ha escrito en {doc} y el documento se ha guardado. La IA no generó un resumen de los cambios; revise el documento completo para comprobarlo."),
+            java.util.Map.entry("pt-BR", "O texto foi escrito em {doc} e o documento foi salvo. A IA não gerou um resumo das alterações; leia o documento inteiro para conferir."),
+            java.util.Map.entry("it-IT", "Il testo è stato scritto in {doc} e il documento è stato salvato. L’IA non ha prodotto un riepilogo delle modifiche; rileggi il documento per verificarlo."),
+            java.util.Map.entry("ru-RU", "Текст записан в {doc}, документ сохранён. ИИ не составил сводку изменений; просмотрите документ целиком, чтобы проверить его."),
+            java.util.Map.entry("el-GR", "Το κείμενο γράφτηκε στο {doc} και το έγγραφο αποθηκεύτηκε. Η ΤΝ δεν παρήγαγε σύνοψη των αλλαγών· διαβάστε όλο το έγγραφο για έλεγχο."),
+            java.util.Map.entry("tr-TR", "Metin {doc} belgesine yazıldı ve belge kaydedildi. Yapay zekâ değişikliklerin özetini oluşturmadı; kontrol için belgenin tamamını okuyun."),
+            java.util.Map.entry("nl-NL", "De tekst is in {doc} geschreven en het document is opgeslagen. De AI heeft geen samenvatting van de wijzigingen gemaakt; lees het document door om het te controleren."),
+            java.util.Map.entry("hi-IN", "पाठ {doc} में लिख दिया गया है और दस्तावेज़ सहेज लिया गया है। AI बदलावों का सारांश नहीं बना सका; कृपया जाँच के लिए पूरा दस्तावेज़ पढ़ें।"),
+            java.util.Map.entry("ar-SA", "كُتب النص في {doc} وحُفظ المستند. لم يُنشئ الذكاء الاصطناعي ملخصًا للتغييرات؛ يُرجى قراءة المستند كاملًا للتحقق منه."));
+    private static final java.util.Map<String, String> SUMMARY_FALLBACK_UNCONFIRMED = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "正文已写入{doc}，尚未确认文档已保存。AI 没有生成修改说明，请浏览全文核对。"),
+            java.util.Map.entry("zh-TW", "正文已寫入{doc}，尚未確認文件已儲存。AI 沒有產生修改說明，請瀏覽全文核對。"),
+            java.util.Map.entry("en-US", "The text was written into {doc}; saving has not been confirmed yet. The AI did not produce a summary of the changes; please read through the document to check it."),
+            java.util.Map.entry("ja-JP", "本文を{doc}に書き込みましたが、保存はまだ確認できていません。AI が変更内容の説明を作成できなかったため、全文を確認してください。"),
+            java.util.Map.entry("ko-KR", "본문을 {doc}에 작성했지만 저장은 아직 확인되지 않았습니다. AI가 변경 요약을 작성하지 못했으니 전체 내용을 확인해 주세요."),
+            java.util.Map.entry("th-TH", "เขียนเนื้อหาลงใน {doc} แล้ว แต่ยังไม่ได้ยืนยันการบันทึก AI ไม่ได้สรุปการแก้ไข โปรดอ่านทั้งเอกสารเพื่อตรวจสอบ"),
+            java.util.Map.entry("ms-MY", "Teks telah ditulis ke dalam {doc}; simpanan belum disahkan. AI tidak menghasilkan ringkasan perubahan; sila baca keseluruhan dokumen untuk menyemaknya."),
+            java.util.Map.entry("id-ID", "Teks telah ditulis ke {doc}; penyimpanan belum dikonfirmasi. AI tidak membuat ringkasan perubahan; silakan baca seluruh dokumen untuk memeriksanya."),
+            java.util.Map.entry("vi-VN", "Nội dung đã được ghi vào {doc}; việc lưu chưa được xác nhận. AI không tạo được phần tóm tắt thay đổi; vui lòng đọc toàn bộ tài liệu để kiểm tra."),
+            java.util.Map.entry("fr-FR", "Le texte a été écrit dans {doc} ; l’enregistrement n’est pas encore confirmé. L’IA n’a pas produit de résumé des modifications ; relisez le document pour le vérifier."),
+            java.util.Map.entry("de-DE", "Der Text wurde in {doc} geschrieben; das Speichern ist noch nicht bestätigt. Die KI hat keine Zusammenfassung der Änderungen erstellt; bitte lesen Sie das Dokument zur Kontrolle durch."),
+            java.util.Map.entry("es-ES", "El texto se ha escrito en {doc}; aún no se ha confirmado que se haya guardado. La IA no generó un resumen de los cambios; revise el documento completo para comprobarlo."),
+            java.util.Map.entry("pt-BR", "O texto foi escrito em {doc}; o salvamento ainda não foi confirmado. A IA não gerou um resumo das alterações; leia o documento inteiro para conferir."),
+            java.util.Map.entry("it-IT", "Il testo è stato scritto in {doc}; il salvataggio non è ancora confermato. L’IA non ha prodotto un riepilogo delle modifiche; rileggi il documento per verificarlo."),
+            java.util.Map.entry("ru-RU", "Текст записан в {doc}; сохранение пока не подтверждено. ИИ не составил сводку изменений; просмотрите документ целиком, чтобы проверить его."),
+            java.util.Map.entry("el-GR", "Το κείμενο γράφτηκε στο {doc}· η αποθήκευση δεν έχει επιβεβαιωθεί ακόμη. Η ΤΝ δεν παρήγαγε σύνοψη των αλλαγών· διαβάστε όλο το έγγραφο για έλεγχο."),
+            java.util.Map.entry("tr-TR", "Metin {doc} belgesine yazıldı; kaydedildiği henüz doğrulanmadı. Yapay zekâ değişikliklerin özetini oluşturmadı; kontrol için belgenin tamamını okuyun."),
+            java.util.Map.entry("nl-NL", "De tekst is in {doc} geschreven; het opslaan is nog niet bevestigd. De AI heeft geen samenvatting van de wijzigingen gemaakt; lees het document door om het te controleren."),
+            java.util.Map.entry("hi-IN", "पाठ {doc} में लिख दिया गया है; सहेजे जाने की अभी पुष्टि नहीं हुई है। AI बदलावों का सारांश नहीं बना सका; कृपया जाँच के लिए पूरा दस्तावेज़ पढ़ें।"),
+            java.util.Map.entry("ar-SA", "كُتب النص في {doc}، ولم يُتأكد من الحفظ بعد. لم يُنشئ الذكاء الاصطناعي ملخصًا للتغييرات؛ يُرجى قراءة المستند كاملًا للتحقق منه."));
+    private static final java.util.Map<String, String> SUMMARY_FALLBACK_CURRENT_DOC = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "当前文档"),
+            java.util.Map.entry("zh-TW", "目前文件"),
+            java.util.Map.entry("en-US", "the current document"),
+            java.util.Map.entry("ja-JP", "現在の文書"),
+            java.util.Map.entry("ko-KR", "현재 문서"),
+            java.util.Map.entry("th-TH", "เอกสารปัจจุบัน"),
+            java.util.Map.entry("ms-MY", "dokumen semasa"),
+            java.util.Map.entry("id-ID", "dokumen saat ini"),
+            java.util.Map.entry("vi-VN", "tài liệu hiện tại"),
+            java.util.Map.entry("fr-FR", "le document actuel"),
+            java.util.Map.entry("de-DE", "das aktuelle Dokument"),
+            java.util.Map.entry("es-ES", "el documento actual"),
+            java.util.Map.entry("pt-BR", "o documento atual"),
+            java.util.Map.entry("it-IT", "il documento corrente"),
+            java.util.Map.entry("ru-RU", "текущий документ"),
+            java.util.Map.entry("el-GR", "το τρέχον έγγραφο"),
+            java.util.Map.entry("tr-TR", "mevcut belge"),
+            java.util.Map.entry("nl-NL", "het huidige document"),
+            java.util.Map.entry("hi-IN", "वर्तमान दस्तावेज़"),
+            java.util.Map.entry("ar-SA", "المستند الحالي"));
+
+    /** Content saves, for the summary fallback's save state; null in hand-wired tests (= never "saved"). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.checkba.service.ProjectFileContentService projectFileContentService;
+
+    /**
+     * Factual reply when the summary-only round produced nothing usable (blank, a tool call twice, cut off, markup).
+     * rc1 (dev-board#2255): DeepSeek-V4-Pro answered both summary rounds empty although the editor had already saved
+     * the file; the old notice then claimed the save was unconfirmed. It now says "saved" only when a complete save
+     * of the active file landed strictly after this turn's last document write; a later write, a missing file id or
+     * no recorded save all mean "not confirmed yet". It never claims a read-back.
+     */
+    String documentSummaryFallback(RunGuard guard) {
+        String name = guard == null ? null : guard.activeFileName;
+        String doc = name == null || name.isBlank() ? LangText.of(SUMMARY_FALLBACK_CURRENT_DOC)
+                : (LangText.locale().code().startsWith("zh") ? "《" + name + "》"
+                : LangText.locale().code().equals("ja-JP") ? "「" + name + "」" : "\u201c" + name + "\u201d");
+        return LangText.of(saveFollowedLastWrite(guard) ? SUMMARY_FALLBACK_SAVED : SUMMARY_FALLBACK_UNCONFIRMED)
+                .replace("{doc}", doc);
+    }
+
+    private boolean saveFollowedLastWrite(RunGuard guard) {
+        if (guard == null || guard.activeFileId == null || guard.lastDocumentWriteAt <= 0 || projectFileContentService == null) {
+            return false;
+        }
+        Long savedAt = projectFileContentService.lastCompleteSaveAt(guard.activeFileId);
+        return savedAt != null && savedAt > guard.lastDocumentWriteAt;
+    }
+
+    private String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
+                                        dev.langchain4j.model.output.FinishReason reason, RunGuard guard) {
         String text = message == null || message.text() == null ? ""
                 : DsmlToolCalls.rewrite(message.text(), java.util.Set.of()).text().trim();
         if (text.startsWith("<final>") && text.endsWith("</final>")) {
@@ -4771,8 +4871,7 @@ public class AgentOrchestrator {
         if (message == null || message.hasToolExecutionRequests() || text.isBlank()
                 || reason == dev.langchain4j.model.output.FinishReason.LENGTH
                 || java.util.regex.Pattern.compile("</?[A-Za-z_][^>]*>").matcher(text).find()) {
-            text = LangText.of("文档正文已发往编辑器，但未能生成完整的修改说明。请检查当前文档；本次未确认保存或回读结果。",
-                    "Document text was sent to the editor, but a complete change summary could not be generated. Please check the current document; saving and read-back were not confirmed.");
+            text = documentSummaryFallback(guard);
         }
         return "<final>" + text + "</final>";
     }

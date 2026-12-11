@@ -176,11 +176,36 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     private void run(ScriptModel model) {
+        run(model, null);
+    }
+
+    private String appLanguage;
+
+    private void run(ScriptModel model, AiAgentController.ContextItem active) {
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L); request.setConversationId("doc-summary");
         request.setMessage("请改写信件，并书面说明调整内容"); request.setModel(MODEL);
+        if (active != null) request.setActiveContext(active);
+        if (appLanguage != null) request.setAppLanguage(appLanguage);
         orchestrator.handleUserMessage(request, 7L);
+    }
+
+    private static AiAgentController.ContextItem activeDoc() {
+        AiAgentController.ContextItem active = new AiAgentController.ContextItem();
+        active.setId("33");
+        active.setName("起诉状.docx");
+        return active;
+    }
+
+    /** Both summary rounds come back empty (rc1, dev-board#2255): DeepSeek-V4-Pro via the awdai gateway. */
+    private ScriptModel runEmptySummaries(com.checkba.service.ProjectFileContentService saves) {
+        ReflectionTestUtils.setField(orchestrator, "projectFileContentService", saves);
+        AiMessage toolOnly = AiMessage.from(List.of(ToolExecutionRequest.builder().id("again")
+                .name("doc_start_stream").arguments("{}").build()));
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), toolOnly, AiMessage.from("")));
+        run(model, activeDoc());
+        return model;
     }
 
     private String eventText(String type) {
@@ -267,7 +292,7 @@ class AgentOrchestratorDocumentSummaryTest {
         assertEquals(4, model.calls.get(), "one tool-free retry, then the honest notice");
         assertTrue(model.seenTools.get(3).isEmpty());
         verify(toolRegistry, times(1)).execute(any(), any(), any());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
     }
 
     @Test
@@ -276,7 +301,7 @@ class AgentOrchestratorDocumentSummaryTest {
                 "<tool_code>doc_start_stream()</tool_code><artifact type=\"implementation_plan\">重写</artifact>");
         run(startStream(), AiMessage.from("信件正文。"), xmlCall, xmlCall);
         verify(toolRegistry, times(1)).execute(any(), any(), any());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(eventText("text_delta").contains("重写"));
         assertFalse(eventText("bubble_end").contains("awaiting_approval"));
     }
@@ -291,7 +316,7 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(((UserMessage) retryInput.get(retryInput.size() - 1)).singleText().contains("刚才的工具调用没有执行"));
         assertTrue(eventText("text_delta").contains("调整了开头和结尾"));
         assertTrue(persisted().contains("<final>调整了开头和结尾。</final>"));
-        assertFalse(persisted().contains("未能生成完整的修改说明"));
+        assertFalse(persisted().contains("AI 没有生成修改说明"));
         assertFalse(persisted().contains("DSML"));
         verify(toolRegistry, times(1)).execute(any(), any(), any());
     }
@@ -301,7 +326,7 @@ class AgentOrchestratorDocumentSummaryTest {
         AiMessage dsml = AiMessage.from(DsmlToolCallsTest.RECORDED);
         ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), dsml, dsml);
         assertEquals(4, model.calls.get(), "exactly one retry");
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(persisted().contains("DSML"));
         assertFalse(eventText("text_delta").contains("DSML"));
         verify(toolRegistry, times(1)).execute(any(), any(), any());
@@ -334,7 +359,7 @@ class AgentOrchestratorDocumentSummaryTest {
         model.finishReason = dev.langchain4j.model.output.FinishReason.LENGTH;
         run(model);
         assertEquals(3, model.calls.get());
-        assertTrue(persisted().contains("未能生成完整的修改说明"));
+        assertTrue(persisted().contains("AI 没有生成修改说明"));
         assertFalse(eventText("bubble_end").contains("paused"));
     }
 
@@ -385,4 +410,51 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains("Credits 不足"));
     }
 
+
+    // dev-board#2255 rc1: an empty summary must not claim the save is unconfirmed when a save followed the last write
+    @Test
+    void emptySummaryAfterASaveThatFollowedTheWriteSaysSaved() {
+        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
+        when(saves.lastCompleteSaveAt(33L)).thenAnswer(inv -> System.currentTimeMillis() + 1); // the editor saved after the body
+        ScriptModel model = runEmptySummaries(saves);
+        assertEquals(4, model.calls.get(), "exactly one retry, no third call");
+        String reply = persisted();
+        assertTrue(reply.contains("正文已写入《起诉状.docx》，文档已保存"), reply);
+        assertTrue(reply.contains("AI 没有生成修改说明"));
+        assertFalse(reply.contains("尚未确认"));
+        assertFalse(reply.contains("回读"), "never claims a read-back");
+    }
+
+    @Test
+    void saveBeforeTheLastWriteIsNotConfirmed() {
+        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
+        long savedEarly = System.currentTimeMillis() - 60_000; // saved, then the turn wrote again
+        when(saves.lastCompleteSaveAt(33L)).thenReturn(savedEarly);
+        runEmptySummaries(saves);
+        String reply = persisted();
+        assertTrue(reply.contains("正文已写入《起诉状.docx》，尚未确认文档已保存"), reply);
+        assertFalse(reply.contains("，文档已保存"));
+    }
+
+    @Test
+    void noRecordedSaveOrUnknownFileIsNotConfirmed() {
+        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
+        when(saves.lastCompleteSaveAt(33L)).thenReturn(null);
+        runEmptySummaries(saves);
+        assertTrue(persisted().contains("尚未确认文档已保存"));
+
+        setUp(); // no active file id and no save service at all: still "not confirmed", generic document name
+        run(startStream(), AiMessage.from("信件正文。"), AiMessage.from(""), AiMessage.from(""));
+        assertTrue(persisted().contains("正文已写入当前文档，尚未确认文档已保存"), persisted());
+    }
+
+    @Test
+    void englishFallbackUsesTheEnglishText() {
+        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
+        when(saves.lastCompleteSaveAt(33L)).thenAnswer(inv -> System.currentTimeMillis() + 1);
+        appLanguage = "en-US";
+        runEmptySummaries(saves);
+        String reply = persisted();
+        assertTrue(reply.contains("The text was written into \u201c起诉状.docx\u201d and the document has been saved."), reply);
+    }
 }
