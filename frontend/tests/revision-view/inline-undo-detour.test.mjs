@@ -85,7 +85,7 @@ const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remember
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
     'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('undoStep')};return undoStep`)(
+    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
     () => writer, () => inMargin, entries, () => ({ mode }), fn => fn(),
     next => { seen.modes.push(next); mode = next }, xModel, () => {},
     () => { listenerOff++ }, () => { listenerOff-- })
@@ -172,7 +172,7 @@ test('two remembered entries: both undo and both redo through the inline view', 
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
     'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('undoStep')};return undoStep`)(
+    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
     () => true, () => true, entries, () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next }, xModel,
     () => {}, () => {}, () => {})
   const run = (kind) => () => { const other = kind === 'undo' ? 'redo' : 'undo'; seen.modes.push('run:' + kind); titles[other].unshift(titles[kind].shift()) }
@@ -183,4 +183,26 @@ test('two remembered entries: both undo and both redo through the inline view', 
   step(um, 'redo', run('redo')); step(um, 'redo', run('redo'))
   assert.deepEqual(seen.modes, ['all', 'run:redo', 'balloons', 'all', 'run:redo', 'balloons'], 'both redos run inline')
   assert.equal(entries.undo.length, 2); assert.deepEqual(entries.redo, [])
+})
+
+// E review (dev-board#2234 round 2): entries never pruned could outlive their stack (a new edit clears the redo stack)
+// and later match a margin-recorded entry at the same depth and title: that would detour it into the #587 hang.
+test('a stale redo entry is dropped once the redo stack was cleared, so a later native redo stays put', () => {
+  const { xModel, step, seen, entries } = buildUndoStep({ remembered: null })
+  entries.redo.push({ model: xModel, depth: 1, title: RESOLUTION })   // left from before a new edit cleared redo
+  step()   // native undo of the margin-recorded entry: it moves to redo at depth 1 with the same title
+  assert.deepEqual(seen.modes, [], 'the undo itself is native')
+  assert.deepEqual(entries.redo, [], 'the stale redo entry was pruned (the redo stack was empty), nothing new remembered')
+})
+
+test('rememberInlineUndo prunes entries deeper than the stack and entries of another document', () => {
+  const titles = { undo: ['删除'], redo: [] }
+  const xModel = { getUndoManager: () => ({ getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }) }
+  const other = {}
+  const entries = { undo: [{ model: xModel, depth: 4, title: '输入' }, { model: other, depth: 1, title: '删除' }], redo: [{ model: xModel, depth: 1, title: '删除' }] }
+  const remember = new Function('inlineUndoEntries', 'xModel',
+    `${declaration('topUndoEntry')};${declaration('pruneInlineUndo')};${declaration('rememberInlineUndo')};return rememberInlineUndo`)(entries, xModel)
+  remember()
+  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: '删除' }], 'only the new entry is left')
+  assert.deepEqual(entries.redo, [])
 })

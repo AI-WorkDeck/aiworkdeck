@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
@@ -17,19 +18,27 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 const FILL = 80   // paragraphs before the case, so the caret sits far down a scrolled page
 const P3 = '第三段：争议提交仲裁', P4 = '第四段：本合同自签署之日起生效。', P5 = '第五段：未尽事宜另行协商。'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-final-view-joined-delete-'))
-const basePath = path.join(dir, 'base.docx'), reviewerPath = path.join(dir, 'reviewer.docx')
-for (const out of [basePath, reviewerPath]) execFileSync('python3', ['-I', '-c', `
+const basePath = path.join(dir, 'base.docx'), reviewerPath = path.join(dir, 'reviewer.docx'), mixedPath = path.join(dir, 'mixed.docx')
+const longPath = path.join(dir, 'long.docx'), LONG_FILL = 240   // past the Margin scan cap (MARGIN_SCAN_PARAS = 200)
+for (const out of [basePath, reviewerPath, mixedPath, longPath]) execFileSync('python3', ['-I', '-c', `
 import zipfile, sys
 from xml.sax.saxutils import escape
-paras = ['F%d：填充段落，用来把案例推到页面下方。' % i for i in range(${FILL})] + ['第一段：甲方应按期付款。', '第二段：乙方应按期交货。', '${P3}', '${P4}', '${P5}']
+paras = ['F%d：填充段落，用来把案例推到页面下方。' % i for i in range(${LONG_FILL} if len(sys.argv) > 2 and sys.argv[2] == 'long' else ${FILL})] + ['第一段：甲方应按期付款。', '第二段：乙方应按期交货。', '${P3}', '${P4}', '${P5}']
 mark = '<w:pPr><w:rPr><w:del w:id="901" w:author="QA Reviewer" w:date="2026-12-10T10:00:00Z"/></w:rPr></w:pPr>'
-body = ''.join('<w:p>' + (mark if len(sys.argv) > 2 and p == '${P3}' else '') + '<w:r><w:t xml:space="preserve">' + escape(p) + '</w:t></w:r></w:p>' for p in paras)
+run = lambda t: '<w:r><w:t xml:space="preserve">' + escape(t) + '</w:t></w:r>'
+def para(p):
+  if len(sys.argv) > 2 and sys.argv[2] == 'mixed' and p == '${P3}':   # another reviewer's insertion inside P3
+    return '<w:p>' + mark + run('第三段：') + '<w:ins w:id="902" w:author="QA Reviewer" w:date="2026-12-10T10:00:00Z">' + run('争议') + '</w:ins>' + run('提交仲裁') + '</w:p>'
+  if len(sys.argv) > 2 and sys.argv[2] == 'mixed' and p == '${P4}':   # a third reviewer's deletion inside P4
+    return '<w:p>' + run('第四段：') + '<w:del w:id="903" w:author="Other Reviewer" w:date="2026-12-10T10:00:00Z"><w:r><w:delText>旧文</w:delText></w:r></w:del>' + run('本合同自签署之日起生效。') + '</w:p>'
+  return '<w:p>' + (mark if len(sys.argv) > 2 and p == '${P3}' else '') + run(p) + '</w:p>'
+body = ''.join(para(p) for p in paras)
 doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '</w:body></w:document>'
 ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
 rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
 with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr('[Content_Types].xml', ct); z.writestr('_rels/.rels', rels); z.writestr('word/document.xml', doc)
-`, out, ...(out === reviewerPath ? ['reviewer'] : [])])
+`, out, ...(out === reviewerPath ? ['reviewer'] : out === mixedPath ? ['mixed'] : out === longPath ? ['long'] : [])])
 
 // Test-only worker actions: delete one paragraph's mark alone as a tracked change, and park the caret at a model
 // paragraph/offset (paragraph numbers count model paragraphs of the current view).
@@ -58,6 +67,11 @@ const DEBUG = String.raw`
   },
   debug_undo_title() { const um = xModel.getUndoManager(); return { success: true, title: um.isUndoPossible() ? String(um.getCurrentUndoActionTitle()) : '' }; },
   debug_view() { return { success: true, sc: readShowChanges(), m: readShowChangesInMargin() }; },
+  debug_mark_sel() { const vc = ctrl.getViewCursor(); self.__sSel = { s: vc.getStart(), e: vc.getEnd() }; return { success: true }; },
+  debug_caret_side() {
+    const t = xModel.getText(), vc = ctrl.getViewCursor(), c = vc.getStart(), S = self.__sSel;
+    return { success: true, side: t.compareRegionStarts(c, S.s) === 0 ? 'start' : t.compareRegionStarts(c, S.e) === 0 ? 'end' : 'other', collapsed: vc.isCollapsed() };
+  },
   debug_detours() { return { success: true, n: self.__detours || 0 }; },
   debug_select(p) {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
@@ -67,7 +81,7 @@ const DEBUG = String.raw`
     return { success: true, selected: String(vc.getString()) };
   },
 `
-const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2', 'debug_undo_title']
+const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2', 'debug_undo_title', 'debug_mark_sel', 'debug_caret_side']
 // The saved .docx, paragraphs J..J+2: the paragraph-mark deletion's author and each run as [kind, author, text].
 function savedParas(bytes, from = FILL + 2, to = FILL + 5) {
   const f = path.join(dir, 'saved.docx')
@@ -443,6 +457,71 @@ try {
     }])
   }
   for (const [view, op, name, fn] of MULTI) if (!knownHang(view, op)) await check(name, fn)
+  // E, round 2: in Margin/balloons a long selection WITHOUT a hidden mark stays a native edit (no scan cap there), so
+  // no inline-recorded entry lands among margin ones. 46 paragraphs before the reviewer's mark, then a plain edit.
+  for (const view of ['margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
+    await check(`${view} tracked, reviewer's mark later on: 46-paragraph selection without it + ${op}, then a plain edit: native, undo exact; Backspace redo exact or the known db#2237 hang`, async () => {
+      await setupReviewer(view)
+      const orig = await savedAll(), d0 = (await ok('debug_detours')).n
+      await ok('debug_select2', { a: 0, ao: 2, b: 45, bo: 2 })
+      if (op === 'type over') await ok('insert_at_cursor', { text: 'X', replaceSelection: true }); else await ok('delete_backward', {})
+      assert.equal((await ok('debug_detours')).n - d0, 0, 'no detour: the engine edits natively')
+      const first = await savedAll()
+      const p5 = (await read()).findIndex((t) => t.startsWith('第五段'))
+      await ok('debug_caret', { index: p5, offset: 2 }); await ok('insert_at_cursor', { text: 'Y' })
+      const second = await savedAll()
+      await ok('undo', {}); assert.deepEqual(await savedAll(), first, 'undo 1: the plain edit')
+      await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo 2: the whole original file')
+      if (op === 'type over') return   // redo of a multi-paragraph type-over hangs in margin views on master too (db#2237)
+      // Known (db#2237): redo of this native Backspace can hang in Margin/balloons (always in a fresh editor, on master
+      // too; after other rows it may return). Only that hang is tolerated: a redo that returns must be exact.
+      const hangs = async (step) => {
+        const hung = await ok('redo', {}).then(() => false, (e) => { if (/^redo .*EDITOR_RESULT_TIMEOUT/.test(e.message)) return true; throw e })
+        if (hung) {
+          console.log(`  XFAIL-step ${view} 46-paragraph Backspace: ${step} hangs (known, db#2237, same on master)`)
+          await page.close(); page = await openEditor(browser)   // the hang leaves that editor dead
+        }
+        return hung
+      }
+      if (await hangs('redo 1')) return
+      assert.deepEqual(await savedAll(), first, 'redo 1')
+      if (await hangs('redo 2')) return
+      assert.deepEqual(await savedAll(), second, 'redo 2')
+    })
+  }
+  // E, round 3: past MARGIN_SCAN_PARAS a selection is not scanned and takes the inline detour, mark or not. A plain
+  // margin edit after it must not shift either undo. 230 paragraphs without the reviewer's mark (it is at LONG_FILL + 2).
+  for (const view of ['margin', 'balloons']) for (const op of ['Backspace', 'type over']) {
+    await check(`${view} tracked, ${LONG_FILL + 5}-paragraph doc: 230-paragraph selection without the mark + ${op} (over the scan cap: inline detour), then a plain edit: undo/redo exact`, async () => {
+      const readLong = async () => (await ok('get_document_text', { startParagraph: 0, maxParagraphs: 400 })).paragraphs.map(p => p.text)
+      assert.equal((await exec('load_document', { name: 'long.docx', bytes: Array.from(fs.readFileSync(longPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+      assert.equal((await readLong())[LONG_FILL + 2], P3 + P4, 'the long fixture shows P3+P4 joined')
+      const orig = await savedAll(), d0 = (await ok('debug_detours')).n
+      await ok('debug_select2', { a: 0, ao: 2, b: 229, bo: 2 })
+      if (op === 'type over') await ok('insert_at_cursor', { text: 'X', replaceSelection: true }); else await ok('delete_backward', {})
+      assert.equal((await ok('debug_detours')).n - d0, 1, 'over the cap: one inline detour')
+      const first = await savedAll()
+      const p5 = (await readLong()).findIndex((t) => t.startsWith('第五段'))
+      await ok('debug_caret', { index: p5, offset: 2 }); await ok('insert_at_cursor', { text: 'Y' })
+      const second = await savedAll()
+      await ok('undo', {}); assert.deepEqual(await savedAll(), first, 'undo 1: the plain edit')
+      await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo 2: the whole original file')
+      if (op === 'type over') return   // redo of a multi-paragraph type-over hangs in margin views on master too (db#2237)
+      await ok('redo', {}); assert.deepEqual(await savedAll(), first, 'redo 1')
+      await ok('redo', {}); assert.deepEqual(await savedAll(), second, 'redo 2')
+    })
+  }
+  // caret after a selection delete across the mark: where the engine natively leaves it in these views (selection
+  // start, for Backspace and Delete alike; measured on master with a clean doc)
+  for (const view of ['final', 'margin', 'balloons']) for (const op of ['delete_backward', 'delete_forward']) {
+    await check(`${view} tracked, reviewer's mark: ${op} on a selection across it leaves the caret at the selection start, like a native delete`, async () => {
+      await setupReviewer(view)
+      await ok('debug_select2', { a: J, ao: 7, b: J, bo: 13 }); await ok('debug_mark_sel', {})
+      await ok(op, {})
+      assert.deepEqual(await ok('debug_caret_side', {}), { success: true, side: 'start', collapsed: true })
+    })
+  }
 
   if (process.env.SHOT_DIR) {
     await setup('final', true)
@@ -450,6 +529,52 @@ try {
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'final-before.png') })
     await ok('delete_backward', {})
     await page.screenshot({ path: path.join(process.env.SHOT_DIR, 'final-after.png') })
+  }
+  // Lead (dev-board#2234 round 3): real documents hold other reviewers' changes. A selection across the reviewer's
+  // hidden mark that also holds another reviewer's insertion (争议, P3) and a third reviewer's hidden deletion (旧文, P4):
+  // the edit succeeds, the typed text is there, the mark and every other redline keep their author, only the selected
+  // text is struck by the user, and undo/redo give back the whole file.
+  const MIXED_OPS = {
+    Backspace: (x) => x('delete_backward', {}),
+    Delete: (x) => x('delete_forward', {}),
+    Cut: (x) => x('delete_backward', { clipboard: true }),
+    'type over': (x) => x('insert_at_cursor', { text: 'X', replaceSelection: true }),
+    paste: (x) => x('replace_selection', { text: 'X', clipboard: true }),
+    'AI replace': (x) => x('replace_selection', { text: 'X' }),
+  }
+  const REVIEWERS = ['QA Reviewer', 'Other Reviewer']
+  const runsOf = (para, kind, who) => para.runs.filter(r => r[0] === kind && (who ? r[1] === who : !REVIEWERS.includes(r[1]))).map(r => r[2]).join('')
+  for (const view of ['margin', 'balloons']) for (const [opName, op] of Object.entries(MIXED_OPS)) {
+    await check(`${view} tracked, reviewer's mark + other reviewers' redlines inside the selection: ${opName} keeps them all (undo: strict XFAIL db#2237)`, async () => {
+      assert.equal((await exec('load_document', { name: 'mixed.docx', bytes: Array.from(fs.readFileSync(mixedPath)) })).kind, 'writer')
+      await ok('set_track_changes', { on: true }); await ok('set_revision_view', { mode: view })
+      assert.equal((await read())[J], P3 + P4, 'the fixture shows P3+P4 joined, 旧文 hidden')
+      const orig = await savedAll()
+      assert.equal((await ok('debug_select', { index: J, from: 2, to: 16 })).selected, '段：争议提交仲裁第四段：本合')
+      await op(ok)
+      const typed = /type|paste|replace/.test(opName) ? 'X' : ''
+      // 争议 stays shown: the user's deletion stacks on the reviewer's insertion (saved as a deleted insertion), as on master
+      assert.equal((await read())[J], '第三争议' + typed + '同自签署之日起生效。', 'visible text after the edit')
+      const [p3, p4] = await saved()
+      assert.equal(p3.mark, 'QA Reviewer', 'the mark deletion is still pending, by the reviewer')
+      assert.equal(runsOf(p3, 'del'), '段：提交仲裁', 'P3: only the selected live text is struck, by the user')
+      assert.equal(runsOf(p4, 'del'), '第四段：本合', 'P4: only the selected live text is struck, by the user')
+      assert.ok(p3.runs.some(r => r[0] === 'ins' && r[1] === 'QA Reviewer'), "the reviewer's insertion keeps its author")
+      // Strict XFAIL (db#2244, pre-existing engine behaviour, same on master with no paragraph mark at all): deleting over
+      // another reviewer's hidden deletion in Margin/balloons drops it. A pass here means #2244 is fixed: restore the assert.
+      const oldText = runsOf(p4, 'del', 'Other Reviewer')
+      if (oldText === '旧文') throw new Error("XPASS: the third reviewer's deletion now survives (db#2244 fixed?): make this a normal assert")
+      assert.equal(oldText, '', "known db#2244: the third reviewer's hidden deletion is dropped")
+      assert.equal(runsOf(p3, 'del', 'QA Reviewer') + runsOf(p4, 'del', 'QA Reviewer'), '', 'nothing filed under the reviewer')
+      assert.ok(p4.runs.some(r => r[2].includes('同自签署之日起生效。') && r[0] !== 'del'), 'the rest of P4 is live')
+      if (typed) assert.ok([p3, p4].some(p => p.runs.some(r => r[0] !== 'del' && r[2].includes(typed))), 'the typed text is in the file')
+      // Strict XFAIL (db#2237, pre-existing, master worse): with other reviewers' redlines inside the selection, Margin
+      // undo replays them paragraphs away from where they were. A whole-file exact undo here means #2237 is fixed.
+      await ok('undo', {})
+      if (isDeepStrictEqual(await savedAll(), orig)) throw new Error('XPASS: undo is exact now (db#2237 fixed?): assert undo/redo again')
+      console.log(`  XFAIL-step ${view} ${opName}: undo not exact (known, db#2237, master worse)`)
+      // redo is not checked: after an inexact undo there is no exact file to redo to (restore with the undo assert)
+    })
   }
   // last: a known hang leaves that editor dead
   for (const [view, op, name, fn] of MULTI) {

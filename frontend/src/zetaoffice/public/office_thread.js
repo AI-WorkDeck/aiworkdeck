@@ -579,7 +579,7 @@ function selectionBeforeHiddenMark(forward) {
     body = xModel.getText();
     c = body.createTextCursorByRange(vc);
     cStart = c.getStart(); cEnd = c.getEnd();
-    if (!hiddenMarkAfter(body, cStart, cEnd, true)) return null;
+    if (!hiddenMarkAfter(body, cStart, cEnd, true, readShowChangesInMargin() === true ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
     keep = true;
     return { range: c, ch: null, forward: forward };
   } catch (e) { return null; }
@@ -588,10 +588,14 @@ function selectionBeforeHiddenMark(forward) {
 // Is there a hidden deleted paragraph mark after `start`, up to the end of the paragraph holding `end` (or `start`)?
 // Reads only the text portions of those (hidden-view) paragraphs. A key's character must come before the mark (a
 // deletion starting at the caret is the engine's); a selection may start right at it (Shift+Right from the join), and
-// any deletion whose hidden text holds a break is enough. The detour is correct for any selection and costs only the
-// view switch, so a selection over more than SELECTION_SCAN_PARAS paragraphs takes it without reading them all.
-const SELECTION_SCAN_PARAS = 40;
-function hiddenMarkAfter(body, start, end, selection) {
+// any deletion whose hidden text holds a break is enough. In Final view the detour is correct for any selection and
+// costs only the view switch, so a selection over more than SELECTION_SCAN_PARAS paragraphs takes it without reading
+// them all. Margin views read up to MARGIN_SCAN_PARAS (~10 pages, ~0.2 s): an inline-recorded entry there shifts
+// margin undo, so a selection of a few pages without a mark stays a native edit (E review, dev-board#2234). Past that
+// (~0.9 ms per paragraph to read: 5.5 s for a 6,000-paragraph select-all) the inline detour takes it; it undoes exactly
+// there, where a native select-all undo hangs (dev-board#2237).
+const SELECTION_SCAN_PARAS = 40, MARGIN_SCAN_PARAS = 200;
+function hiddenMarkAfter(body, start, end, selection, cap) {
   let rest = null, paras = null;
   try {
     rest = body.createTextCursorByRange(start);
@@ -605,13 +609,13 @@ function hiddenMarkAfter(body, start, end, selection) {
       try {
         para = paras.nextElement();
         if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
-        if (selection && ++n > SELECTION_SCAN_PARAS) return true;
+        if (cap && ++n > cap) return true;
         portions = para.createEnumeration();
         while (portions.hasMoreElements()) {
           const t = portions.nextElement();
           try {
             const type = String(t.getPropertyValue('TextPortionType'));
-            if (type === 'Text') { seen += String(t.getString()).length; continue; }
+            if (type === 'Text') { if (!selection) seen += String(t.getString()).length; continue; }   // a selection counts from seen=0
             if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
             const id = String(t.getPropertyValue('RedlineIdentifier'));
             if (!t.getPropertyValue('IsStart')) { delete open[id]; continue; }
@@ -629,9 +633,9 @@ function hiddenMarkAfter(body, start, end, selection) {
 // Final view: in the inline view (deleteInline). Margin/balloons: the engine deletes each piece of the selection between
 // hidden marks correctly there and undoes it in place, so the pieces are deleted in that view (deleteAroundMarks). An
 // inline-recorded entry among margin-recorded ones shifts their undo by the hidden text (QA: Cmd+Z replayed one
-// paragraph up and split it), and a margin-recorded entry undone inline hangs (#587). Only a selection too long to scan
-// takes the inline detour there. deleteOnly: the pieces are the whole edit (a key); else fn runs after them at the
-// caret they leave (type-over, paste/replace).
+// paragraph up and split it), and a margin-recorded entry undone inline hangs (#587). Only a selection over
+// MARGIN_SCAN_PARAS paragraphs, or an unreadable one (another story), takes the inline detour there. deleteOnly: the
+// pieces are the whole edit (a key); else fn runs after them at the caret they leave (type-over, paste/replace).
 function acrossHiddenMark(fn, title, deleteOnly) {
   const target = selectionBeforeHiddenMark(false);
   if (!target) return fn();
@@ -644,8 +648,8 @@ function acrossHiddenMark(fn, title, deleteOnly) {
     return deleteInline(target, fn, title);
   } finally { releaseUno(target.range); }
 }
-// Starts of the hidden deleted marks strictly inside `range` (margin views), or null when the range spans more than
-// SELECTION_SCAN_PARAS paragraphs or cannot be read.
+// Starts of the hidden deleted marks strictly inside `range` (margin views), or null when it spans more than
+// MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it).
 function marksInside(range) {
   let body = null, cur = null, s = null, e = null, paras = null;
   const marks = [];
@@ -659,7 +663,7 @@ function marksInside(range) {
       try {
         para = paras.nextElement();
         if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
-        if (++n > SELECTION_SCAN_PARAS) { releaseUno.apply(null, marks); marks.length = 0; return null; }
+        if (++n > MARGIN_SCAN_PARAS) { releaseUno.apply(null, marks); marks.length = 0; return null; }
         portions = para.createEnumeration();
         while (portions.hasMoreElements()) {
           const t = portions.nextElement();
@@ -678,22 +682,27 @@ function marksInside(range) {
   } catch (err) { releaseUno.apply(null, marks); return null; }
   finally { releaseUno(paras, cur, e, s, body); }
 }
+// The boundaries are held as text cursors: a range anchor (portion/range getStart/End) does not survive a deletion
+// over other reviewers' redlines (probe: the selection end died after the last piece; the edit was done but reported
+// as failed and a type-over lost its text), a cursor is moved along by the engine.
 function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
   const body = xModel.getText(), vc = ctrl.getViewCursor();
-  const bounds = [range.getStart()].concat(marks, [range.getEnd()]);
+  const anchors = [range.getStart()].concat(marks, [range.getEnd()]);
+  const bounds = [];
   let um = null;
-  try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
   try {
-    for (let i = bounds.length - 1; i > 0; i--) {   // last piece first: earlier boundaries stay where they are
-      const c = body.createTextCursorByRange(bounds[i - 1]);
-      try { c.gotoRange(bounds[i], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
-    }
-    vc.gotoRange(bounds[bounds.length - 1], false);
-    return deleteOnly ? { success: true } : fn();
-  } finally {
-    if (um) { try { um.leaveUndoContext(); } catch (e) {} }
-    releaseUno.apply(null, bounds.concat([body]));
-  }
+    anchors.forEach(function (a) { bounds.push(body.createTextCursorByRange(a)); });
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
+    try {
+      for (let i = bounds.length - 1; i > 0; i--) {   // last piece first: earlier boundaries stay where they are
+        const c = body.createTextCursorByRange(bounds[i - 1]);
+        try { c.gotoRange(bounds[i], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
+      }
+      // the deletion is done: placing the caret must not turn it into a reported failure
+      try { vc.gotoRange(bounds[bounds.length - 1], false); } catch (e) { try { vc.gotoRange(bounds[0], false); } catch (e2) {} }
+      return deleteOnly ? { success: true } : fn();
+    } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+  } finally { releaseUno.apply(null, bounds.concat(anchors, [body])); }
 }
 // A failed or missing read counts as a break: the detour deletes the same character either way.
 function hiddenTextHoldsBreak(portion) {
@@ -4939,13 +4948,22 @@ function topUndoEntry(um, kind) {
   return { model: xModel, depth: titles.length, title: titles.length ? String(titles[0]) : '' };
 }
 function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.depth === b.depth && a.title === b.title; }
+// Entries for another document, or deeper than their side's stack now (a new edit cleared the redo stack, undos
+// went below them), are stale: one could later match a margin-recorded entry and detour it into the #587 hang.
+function pruneInlineUndo(um) {
+  ['undo', 'redo'].forEach(function (k) {
+    const n = (k === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles()).length;
+    inlineUndoEntries[k] = inlineUndoEntries[k].filter(function (e) { return e.model === xModel && e.depth <= n; });
+  });
+}
 function rememberInlineUndo() {
-  try { inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
+  try { pruneInlineUndo(xModel.getUndoManager()); inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
 }
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
   noteRedlinesMayHaveBeenRemoved();
   const other = kind === 'undo' ? 'redo' : 'undo';
+  try { pruneInlineUndo(um); } catch (e) {}
   const top = isWriterDoc() && readShowChangesInMargin() === true ? topUndoEntry(um, kind) : null;
   const at = top ? inlineUndoEntries[kind].findIndex(function (e) { return sameUndoEntry(e, top); }) : -1;
   const detour = at >= 0;

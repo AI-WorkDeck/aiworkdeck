@@ -22,7 +22,7 @@ const JOINED = [T('甲乙'), DEL('7', true), T('丙丁')]
 // inline view puts around the selected character ('' = none; 'head'/'tail' = where the character ends up).
 function rig({
   writer = true, recording = true, view = 'final', collapsed = true, cell = false, edge = false, moves = true,
-  ch = '乙', portions = JOINED, startPara = null, filler = 0, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true,
+  ch = '乙', portions = JOINED, startPara = null, filler = 0, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true, endDies = false,
 } = {}) {
   const made = [], released = [], log = []
   const own = (o) => { made.push(o); return o }
@@ -34,7 +34,7 @@ function rig({
     collapsed,
     isCollapsed() { return this.collapsed },
     getPropertyValue: (n) => (n === 'Cell' && cell ? {} : null),
-    gotoRange(r, expand) { log.push(`goto:${r.at}:${expand}`); if (expand) this.collapsed = false },
+    gotoRange(r, expand) { if (endDies && r.at === 'e') throw Error('RuntimeException'); log.push(`goto:${r.at}:${expand}`); if (expand) this.collapsed = false },
     collapseToEnd() { log.push('collapseToEnd'); this.collapsed = true },
     collapseToStart() { log.push('collapseToStart'); this.collapsed = true },
   }
@@ -72,14 +72,15 @@ function rig({
           },
         })) })
         // as a piece cursor (deleteAroundMarks): from the selection start to the next boundary
-        return own({ gotoEndOfParagraph() {}, gotoRange(t) { reached = true; to = t && t.at },
+        return own({ kind: 'bound', at: 's', gotoEndOfParagraph() {}, gotoRange(t) { reached = true; to = t && t.at },
           getString: () => 'x', setString() { log.push(`cut:s..${to}`) },
           createEnumeration: () => lazyEnumOf([...(startPara ? [startPara] : []),
             ...Array.from({ length: filler }, () => [T('x')]), ...(reached ? [portions] : [])], paraOf) })
       }
-      if (r.kind === 'mark') { let to = null; return own({ gotoRange(t) { to = t.at }, getString: () => 'x', setString() { log.push(`cut:${r.at}..${to}`) } }) }
+      // a boundary held as a cursor (deleteAroundMarks), and a piece cursor made from one
+      if (r.kind === 'mark' || r.kind === 'bound') { let to = null; return own({ kind: 'bound', at: r.at, gotoRange(t) { to = t.at }, getString: () => 'x', setString() { log.push(`cut:${r.at}..${to}`) } }) }
       if (r.kind === 'start') return own({ goRight() {}, getString: () => rangeText[0], getStart: () => own({ at: 'hs' }), getEnd: () => own({ at: 'he' }) })
-      if (r.kind === 'end') return own({ goLeft() {}, getString: () => rangeText.at(-1), getStart: () => own({ at: 'ts' }), getEnd: () => own({ at: 'te' }) })
+      if (r.kind === 'end') return own({ kind: 'bound', at: r.at, goLeft() {}, getString: () => rangeText.at(-1), getStart: () => own({ at: 'ts' }), getEnd: () => own({ at: 'te' }) })
       return own({ getString: () => r.getString(), getStart: () => own({ at: 'cs' }), getEnd: () => own({ at: 'ce' }) })
     },
   })
@@ -218,22 +219,26 @@ test('a selection across a hidden deleted mark in Margin/balloons: the pieces ar
   assert.deepEqual(two.leaked(), [])
 })
 
-test('Margin view: a mark only at a selection edge goes to the engine; over the scan cap takes the inline detour', () => {
+// real engine (probe 12-10): after the pieces, the selection end could not be reached any more (a deletion over other
+// reviewers' redlines). The deletion is done by then: the caret falls back to the start and the edit is not reported
+// as failed, and a type-over still runs.
+test('Margin view: the caret falls back to the selection start when the end cannot be reached; the edit still succeeds', () => {
+  const r = rig({ view: 'margin', collapsed: false, endDies: true })
+  assert.deepEqual(r.acrossHiddenMark(() => { r.log.push('edit'); return { success: true } }, '输入'), { success: true })
+  assert.deepEqual(r.log, ['undo{', 'cut:m7..e', 'cut:s..m7', 'goto:s:false', 'edit', '}undo'])
+  assert.deepEqual(r.leaked(), [])
+  const k = rig({ view: 'balloons', collapsed: false, endDies: true })
+  k.deleteKey(false, k.dispatch)
+  assert.deepEqual(k.log, ['undo{', 'cut:m7..e', 'cut:s..m7', 'goto:s:false', '}undo'])
+})
+
+test('Margin view: a mark only at a selection edge goes to the engine', () => {
   const edge = rig({ view: 'margin', collapsed: false, portions: [{ ...DEL('7', true), at: 's' }, T('第四段')] })
   edge.deleteKey(false, edge.dispatch)
   assert.deepEqual(edge.log, ['dispatch@margin:sel:depth0'], 'no piece, no view switch'); assert.deepEqual(edge.leaked(), [])
   const end = rig({ view: 'margin', collapsed: false, portions: [T('甲'), { ...DEL('7', true), at: 'e' }, T('第四段')] })
   end.deleteKey(false, end.dispatch)
   assert.deepEqual(end.log, ['dispatch@margin:sel:depth0'], 'a mark at the selection end: no piece either'); assert.deepEqual(end.leaked(), [])
-  const cap = Number(source.match(/const SELECTION_SCAN_PARAS = (\d+);/)[1])
-  const far = rig({ view: 'balloons', collapsed: false, startPara: [T('甲')], filler: cap + 5, portions: [T('乙')] })
-  far.deleteKey(false, far.dispatch)
-  assert.deepEqual(far.log, [
-    'viewOnly{', 'view:all', 'refresh', '}',
-    'goto:cs:false', 'goto:ce:true', 'undo{', 'dispatch@all:sel:depth0', '}undo', 'remember', 'collapseToStart',
-    'viewOnly{', 'view:balloons', 'refresh', '}',
-  ], 'over the cap: inline detour, entry remembered for undo')
-  assert.deepEqual(far.leaked(), [])
 })
 
 test('a selection from an earlier paragraph across the hidden mark detours too', () => {
@@ -250,13 +255,33 @@ test('a selection that starts right at the hidden mark (Shift+Right from the joi
   assert.equal(at([T('甲'), DEL('7', true), T('x'), DEL('7', false)]), true, 'a closed deletion whose hidden text holds a break')
 })
 
-test('a selection over more paragraphs than the scan cap detours without reading them all', () => {
-  const source40 = Number(source.match(/const SELECTION_SCAN_PARAS = (\d+);/)[1])
-  const r = rig({ view: 'margin', collapsed: false, startPara: [T('甲')], filler: source40 + 5, portions: [T('乙丙')] })
-  const t = r.selectionBeforeHiddenMark(false)
-  assert.ok(t, 'over the cap: detour'); r.released.push(t.range); assert.deepEqual(r.leaked(), [])
-  const s = rig({ view: 'margin', collapsed: false, startPara: [T('甲')], filler: 3, portions: [T('乙丙')] })
-  assert.equal(s.selectionBeforeHiddenMark(false), null, 'under the cap, no mark: engine'); assert.deepEqual(s.leaked(), [])
+// The scan caps (E, round 2): Final view detours past SELECTION_SCAN_PARAS without reading on (inline is safe there).
+// Margin/balloons read up to MARGIN_SCAN_PARAS, so a selection of a few pages without a mark stays a native edit and a
+// mark far down is still found; past that cap they take the inline detour, remembered for undo.
+test('the scan caps: Final detours past 40 paragraphs; Margin/balloons read up to 200, then detour inline', () => {
+  const cap = Number(source.match(/SELECTION_SCAN_PARAS = (\d+)/)[1]), mcap = Number(source.match(/MARGIN_SCAN_PARAS = (\d+)/)[1])
+  const f = rig({ view: 'final', collapsed: false, startPara: [T('甲')], filler: cap + 5, portions: [T('乙丙')] })
+  const t = f.selectionBeforeHiddenMark(false)
+  assert.ok(t, 'Final, over the cap: detour'); f.released.push(t.range); assert.deepEqual(f.leaked(), [])
+  const s = rig({ view: 'final', collapsed: false, startPara: [T('甲')], filler: 3, portions: [T('乙丙')] })
+  assert.equal(s.selectionBeforeHiddenMark(false), null, 'Final, under the cap, no mark: engine'); assert.deepEqual(s.leaked(), [])
+  for (const view of ['margin', 'balloons']) {
+    const n = rig({ view, collapsed: false, startPara: [T('甲')], filler: cap + 5, portions: [T('乙丙')] })
+    n.deleteKey(false, n.dispatch)
+    assert.deepEqual(n.log, [`dispatch@${view}:sel:depth0`], `${view}, over 40, no mark: native edit, no detour`); assert.deepEqual(n.leaked(), [])
+    const m = rig({ view, collapsed: false, startPara: [T('甲')], filler: cap + 5 })
+    m.deleteKey(false, m.dispatch)
+    assert.deepEqual(m.log, ['undo{', 'cut:m7..e', 'cut:s..m7', 'goto:e:false', '}undo'], `${view}, a mark past 40: found, pieces in place`)
+    assert.deepEqual(m.leaked(), [])
+    const far = rig({ view, collapsed: false, startPara: [T('甲')], filler: mcap + 5, portions: [T('乙')] })
+    far.deleteKey(false, far.dispatch)
+    assert.deepEqual(far.log, [
+      'viewOnly{', 'view:all', 'refresh', '}',
+      'goto:cs:false', 'goto:ce:true', 'undo{', 'dispatch@all:sel:depth0', '}undo', 'remember', 'collapseToStart',
+      'viewOnly{', `view:${view}`, 'refresh', '}',
+    ], `${view}, over ${mcap}: inline detour, entry remembered for undo`)
+    assert.deepEqual(far.leaked(), [])
+  }
 })
 
 test('a selection with no hidden mark after its start, or outside tracked hidden views, goes to the engine untouched', () => {
