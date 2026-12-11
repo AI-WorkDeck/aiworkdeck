@@ -5,6 +5,9 @@
 model(docx) -> list of paragraphs: {"mark": [attr...], "chars": [[ch, [attr...]], ...]}
   attr = "ins|author|date" or "del|author|date" for every w:ins / w:del around the text (nested ones too);
   mark = the paragraph mark's own w:ins / w:del (w:pPr/w:rPr).
+Not modelled: w:moveFrom / w:moveTo count as plain text (no attribution), formatting changes (w:rPrChange /
+w:pPrChange) are ignored, and text-box text (w:txbxContent) is folded into the anchoring paragraph's chars.
+The fixtures used by ai-tracked-redlines.mjs contain none of these.
 
 usage:
   python3 -I _redline-model.py judge <pre.docx> <post.docx> <ai-author> <expected-inserted-text or ''>

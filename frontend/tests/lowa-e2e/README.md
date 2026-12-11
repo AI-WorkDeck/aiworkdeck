@@ -108,10 +108,10 @@ cd frontend
 LOWA_ENGINE_DIR=<引擎目录> AI_REDLINE_OUT=/tmp/redline-fail node tests/lowa-e2e/ai-tracked-redlines.mjs > out.jsonl
 ```
 
-不调模型：每一步都是编排器发给 worker 的原样 AI 命令（`__agent: true`），在真引擎上跑 11 种 AI 操作 × 4 种修订视图 × 有无用户先手编辑，共 88 行，全程约 22 分钟（重活，先占 heavy slot）。不进必跑 CI（要真引擎）。
+不调模型：每一步都是编排器发给 worker 的原样 AI 命令（`__agent: true`），在真引擎上跑 21 种 AI 操作（选区/段落/锚点替换、find_replace、modify_paragraph）× 4 种修订视图 × 有无用户先手编辑，共 168 行，全程约 75 分钟（2026-12-11 实测，机器负载高；卡死的行要等编辑器超时，是主要耗时。重活，先占 heavy slot）。不进必跑 CI（要真引擎）。
 判定看导出的 .docx（`_redline-model.py`，字符级）：他人修订的作者、日期一个不能丢、不能被接受、不能改归属；新修订只能挂在 AI 作者名下；撤销回到操作前整份文档，重做回到操作后。
 `AI_REDLINE_WORKER=<office_thread.js>` 换成待测 worker；失败行的四份 docx（pre/op/undo/redo）落在 `AI_REDLINE_OUT`。
-已知失败按卡登记在脚本的 `EXPECTED_FAIL`，**严格**：列表里的行转绿会报 XPASS 并以退出码 1 结束，修复 PR 必须同时删掉对应那一行。
+已知失败按卡登记在脚本的 `EXPECTED_FAIL`（卡号、行模式、该卡解释得了的失败部位：op / undo / redo / undo-error / redo-error / hang / view），**严格**：列表里的行转绿会报 XPASS，失败部位超出登记范围算意外失败，都以退出码 1 结束；修复 PR 要同时收窄（只修好部分行或部位时）或删掉对应条目。`AI_REDLINE_WORKER` 指向不存在的文件时直接退出码 2。
 
 ## 覆盖场景
 
