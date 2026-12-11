@@ -5,6 +5,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
 const crypto = require('node:crypto')
 const { deriveMetricFont, buildCollection, collectionFaces, METRIC_FONTS, METRIC_COLLECTIONS, checksum, tableDirectory } = require('../scripts/cjk-metric-fonts')
 const { METRIC_FONT_PINS } = require('../scripts/fetch-lowa-assets')
@@ -147,4 +148,24 @@ test('real fonts: the collections match the pins and add only a few KB', { skip:
     assert.equal(crypto.createHash('sha256').update(out).digest('hex'), METRIC_FONT_PINS[c.dest], c.dest)
     assert.ok(out.length - src.length < 16 * 1024, c.dest + ' +' + (out.length - src.length) + ' bytes')
   }
+})
+
+// dev-board#2231 (0.94.2): the editor requested cjk-*-faces.ttc, the installers did not carry them. The fetch step now
+// fails when any font file the editor asks for (url or fallbackUrl) is missing from the bundle.
+test('fetch step: every font file bundled-fonts.js requests must be in the bundle', () => {
+  const { editorFontFiles, assertEditorFontsPresent } = require('../scripts/fetch-lowa-assets')
+  const files = editorFontFiles()
+  for (const f of ['cjk-sans-faces.ttc', 'cjk.ttc', 'cjk-serif-faces.ttc', 'cjk-serif.otf', 'cjk-kai.ttf']) assert.ok(files.includes(f), f)
+  for (const f of Object.keys(METRIC_FONT_PINS)) assert.ok(files.includes(f), 'metric collection requested: ' + f)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-editor-fonts-'))
+  try {
+    for (const f of files) fs.writeFileSync(path.join(dir, f), 'x')
+    assertEditorFontsPresent(dir)
+    fs.rmSync(path.join(dir, 'cjk-serif-faces.ttc'))
+    fs.rmSync(path.join(dir, 'cjk-sans-faces.ttc'))
+    assert.throws(() => assertEditorFontsPresent(dir), /lacks: cjk-sans-faces\.ttc, cjk-serif-faces\.ttc/)
+    const src = path.join(dir, 'fonts.js')
+    fs.writeFileSync(src, 'export const X = []\n')
+    assert.throws(() => editorFontFiles(src), /no font urls found/, 'a format change must not pass as "nothing requested"')
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
