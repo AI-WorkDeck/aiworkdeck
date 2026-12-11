@@ -510,6 +510,8 @@ export default {
     "rejectAll": "모든 변경 내용 거부",
     "rejectAllShort": "모두 거부",
     "resolveCurrentFailed": "커서 위치에 변경 내용이 없습니다",
+    "resolveCurrentMovedToNext": "가장 가까운 변경 내용을 선택했습니다. 다시 누르면 처리됩니다",
+    "resolveCurrentHiddenInFinal": "이 삭제는 최종본 보기에서 숨겨져 있습니다. 먼저 변경 내용 표시 보기로 전환해 확인하세요",
     "resolveAllFailed": "변경 내용을 일괄 처리할 수 없습니다",
     "revisionView": "표시 보기",
     "revisionViewAll": "인라인 표시",

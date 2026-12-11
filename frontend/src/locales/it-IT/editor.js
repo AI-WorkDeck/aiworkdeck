@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Rifiuta tutte le revisioni",
     "rejectAllShort": "Rifiuta tutto",
     "resolveCurrentFailed": "Nessuna revisione al cursore",
+    "resolveCurrentMovedToNext": "È selezionata la revisione più vicina. Premi di nuovo per gestirla",
+    "resolveCurrentHiddenInFinal": "Questa eliminazione è nascosta nella vista finale. Passa prima a una vista con le revisioni per controllarla",
     "resolveAllFailed": "Impossibile risolvere le revisioni in blocco",
     "revisionView": "Vista revisioni",
     "revisionViewAll": "Markup incorporato",

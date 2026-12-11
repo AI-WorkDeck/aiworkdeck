@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Tüm izlenen değişiklikleri reddet",
     "rejectAllShort": "Tümünü reddet",
     "resolveCurrentFailed": "İmleç konumunda izlenen değişiklik yok",
+    "resolveCurrentMovedToNext": "En yakın izlenen değişiklik seçildi. İşlemek için tekrar basın",
+    "resolveCurrentHiddenInFinal": "Bu silme Son görünümde gizli. İncelemek için önce işaretlemeli bir görünüme geçin",
     "resolveAllFailed": "İzlenen değişiklikler toplu olarak çözümlenemedi",
     "revisionView": "İşaretleme görünümü",
     "revisionViewAll": "Satır içi işaretleme",

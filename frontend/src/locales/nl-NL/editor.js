@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Alle bijgehouden wijzigingen weigeren",
     "rejectAllShort": "Alles weigeren",
     "resolveCurrentFailed": "Geen bijgehouden wijziging bij de cursor",
+    "resolveCurrentMovedToNext": "De dichtstbijzijnde bijgehouden wijziging is geselecteerd. Klik nogmaals om die af te handelen",
+    "resolveCurrentHiddenInFinal": "Deze verwijdering is verborgen in de eindweergave. Schakel eerst naar een weergave met markeringen om haar te bekijken",
     "resolveAllFailed": "Kon bijgehouden wijzigingen niet in bulk verwerken",
     "revisionView": "Revisieweergave",
     "revisionViewAll": "Inline-opmaak",

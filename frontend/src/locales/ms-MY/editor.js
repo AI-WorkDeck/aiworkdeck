@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Tolak semua perubahan susulan",
     "rejectAllShort": "Tolak semua",
     "resolveCurrentFailed": "Tiada perubahan susulan di kursor",
+    "resolveCurrentMovedToNext": "Perubahan susulan terdekat dipilih. Tekan sekali lagi untuk menyelesaikannya",
+    "resolveCurrentHiddenInFinal": "Pemadaman ini tersembunyi dalam paparan Akhir. Tukar dahulu ke paparan markah untuk menyemaknya",
     "resolveAllFailed": "Tidak dapat menyelesaikan perubahan susulan secara pukal",
     "revisionView": "Paparan penanda",
     "revisionViewAll": "Penanda sebaris",

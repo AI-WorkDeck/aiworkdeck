@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Rechazar todos los cambios",
     "rejectAllShort": "Rechazar todo",
     "resolveCurrentFailed": "No hay cambios controlados en el cursor",
+    "resolveCurrentMovedToNext": "Se seleccionó el cambio controlado más cercano. Vuelva a pulsar para resolverlo",
+    "resolveCurrentHiddenInFinal": "Esta eliminación está oculta en la vista final. Cambie primero a una vista con marcas para revisarla",
     "resolveAllFailed": "No se pudieron resolver los cambios en bloque",
     "revisionView": "Vista de revisiones",
     "revisionViewAll": "Marcado integrado",

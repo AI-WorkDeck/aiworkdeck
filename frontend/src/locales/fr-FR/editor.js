@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Refuser toutes les modifications suivies",
     "rejectAllShort": "Tout refuser",
     "resolveCurrentFailed": "Aucune modification suivie sous le curseur",
+    "resolveCurrentMovedToNext": "La modification suivie la plus proche est sélectionnée. Cliquez à nouveau pour la traiter",
+    "resolveCurrentHiddenInFinal": "Cette suppression est masquée dans la vue finale. Passez d'abord à un affichage des marques de révision",
     "resolveAllFailed": "Impossible de traiter les modifications suivies en lot",
     "revisionView": "Affichage des révisions",
     "revisionViewAll": "Balisage intégré",

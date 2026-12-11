@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Alle nachverfolgten Änderungen ablehnen",
     "rejectAllShort": "Alle ablehnen",
     "resolveCurrentFailed": "Keine nachverfolgte Änderung an der Cursorposition",
+    "resolveCurrentMovedToNext": "Die nächstgelegene Änderung ist markiert. Erneut klicken, um sie zu bearbeiten",
+    "resolveCurrentHiddenInFinal": "Diese Löschung ist in der Endfassung ausgeblendet. Wechseln Sie zuerst zu einer Ansicht mit Markierungen",
     "resolveAllFailed": "Änderungsnachverfolgungen konnten nicht massenweise verarbeitet werden",
     "revisionView": "Markierungsansicht",
     "revisionViewAll": "Markierungen inline",

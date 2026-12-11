@@ -518,6 +518,8 @@ export default {
     rejectAll: 'Reject all tracked changes',
     rejectAllShort: 'Reject all',
     resolveCurrentFailed: 'No tracked change at the cursor',
+    resolveCurrentMovedToNext: 'The nearest tracked change is selected. Press again to resolve it',
+    resolveCurrentHiddenInFinal: 'This deletion is hidden in Final view. Switch to a markup view to review it first',
     resolveAllFailed: 'Could not resolve tracked changes in bulk',
     revisionView: 'Markup view',
     revisionViewAll: 'Inline markup',

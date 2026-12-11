@@ -510,6 +510,8 @@ export default {
     "rejectAll": "Отклонить все исправления",
     "rejectAllShort": "Отклонить все",
     "resolveCurrentFailed": "В позиции курсора нет исправлений",
+    "resolveCurrentMovedToNext": "Выбрано ближайшее исправление. Нажмите ещё раз, чтобы обработать его",
+    "resolveCurrentHiddenInFinal": "Это удаление скрыто в режиме «Окончательный вариант». Сначала переключитесь на режим с исправлениями",
     "resolveAllFailed": "Не удалось обработать исправления массово",
     "revisionView": "Вид исправлений",
     "revisionViewAll": "Исправления в тексте",

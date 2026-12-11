@@ -510,6 +510,8 @@ export default {
     "rejectAll": "すべての変更履歴を却下",
     "rejectAllShort": "すべて却下",
     "resolveCurrentFailed": "カーソル位置に変更履歴がありません",
+    "resolveCurrentMovedToNext": "最も近い変更履歴を選択しました。もう一度押すと処理します",
+    "resolveCurrentHiddenInFinal": "この削除は最終版表示では見えません。変更履歴を表示するビューに切り替えて確認してください",
     "resolveAllFailed": "変更履歴を一括で処理できませんでした",
     "revisionView": "マークアップ表示",
     "revisionViewAll": "インライン マークアップ",

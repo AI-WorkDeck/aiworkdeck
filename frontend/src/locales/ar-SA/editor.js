@@ -510,6 +510,8 @@ export default {
     "rejectAll": "رفض جميع التغييرات المتتبَّعة",
     "rejectAllShort": "رفض الكل",
     "resolveCurrentFailed": "لا يوجد تغيير متتبَّع عند موضع المؤشر",
+    "resolveCurrentMovedToNext": "تم تحديد أقرب تغيير متتبَّع. اضغط مرة أخرى لمعالجته",
+    "resolveCurrentHiddenInFinal": "هذا الحذف مخفي في العرض النهائي. انتقل أولاً إلى عرض يُظهر التغييرات لمراجعته",
     "resolveAllFailed": "تعذّر معالجة التغييرات المتتبَّعة بشكل جماعي",
     "revisionView": "عرض التعليمات",
     "revisionViewAll": "تعليمات مضمنة",
