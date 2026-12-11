@@ -3134,10 +3134,11 @@ function resolveWriterTable(p) {
   }
   return { table: table, name: name, index: index, count: count };
 }
-// doc_get_document_text 里就地展示的表格：按行取格子文字，每张表最多 TABLE_SNAPSHOT_CHARS 字，超出给 doc_table_read 的提示。
-// 只读；取不到格（合并/拆分）就跳过，不编造（dev-board#2255：读不到表，模型会以为表没写进去、反复「修」它）。
-const TABLE_SNAPSHOT_CHARS = 1500;
-function tableSnapshot(t, withText) {
+// doc_get_document_text 里就地标出的表格（dev-board#2255）：只给位置、表名、行列数和首行（至多 TABLE_FIRST_ROW_CHARS 字），
+// 加 doc_table_read 的提示——模型知道这里有张表、读全文时找得到它，但不为整张表的文字付费。
+// 只读；取不到格（合并/拆分）就跳过那一格，不编造（之前读不到表，模型会以为表没写进去、反复「修」它）。
+const TABLE_FIRST_ROW_CHARS = 80;
+function tableMarker(t) {
   const out = { beforeParagraph: t.before, tableName: t.name };
   let tables = null, table = null;
   try {
@@ -3147,27 +3148,16 @@ function tableSnapshot(t, withText) {
     const dims = tableDims(table);
     if (dims.error) { out.unreadable = true; return out; }
     out.rows = dims.rows; out.cols = dims.cols;
-    if (!withText) { out.truncated = true; out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')'; return out; }
-    const lines = [];
-    let chars = 0;
-    for (let rw = 0; rw < dims.rows && chars < TABLE_SNAPSHOT_CHARS; rw++) {
-      const line = [];
-      for (let c = 0; c < dims.cols; c++) {
-        let v = '';
-        try { const cell = table.getCellByName(cellName(c, rw)); if (cell) v = String(cell.getString()); releaseUno(cell); } catch (e) {}
-        line.push(v);
-      }
-      const joined = line.join(' | ');
-      chars += joined.length;
-      lines.push(joined);
+    const line = [];
+    for (let c = 0; c < dims.cols && dims.rows > 0; c++) {
+      let v = '';
+      try { const cell = table.getCellByName(cellName(c, 0)); if (cell) v = String(cell.getString()); releaseUno(cell); } catch (e) {}
+      line.push(v);
     }
-    out.text = lines.join('\n');
-    if (lines.length < dims.rows || chars > TABLE_SNAPSHOT_CHARS) {
-      out.truncated = true;
-      out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')';
-      if (out.text.length > TABLE_SNAPSHOT_CHARS) out.text = out.text.slice(0, TABLE_SNAPSHOT_CHARS);
-    }
+    const first = line.join(' | ');
+    out.firstRow = first.length > TABLE_FIRST_ROW_CHARS ? first.slice(0, TABLE_FIRST_ROW_CHARS) + '…' : first;
   } catch (e) { out.unreadable = true; } finally { releaseUno(table, tables); }
+  out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')';
   return out;
 }
 // 表格行列数。合并/拆分过的表 getColumns 只报"网格列"，不代表每行都有那么多格。
@@ -8925,15 +8915,7 @@ const EXEC = {
       // before == k stands just before paragraph k; the last page also takes tables after the last paragraph.
       const end = start + paragraphs.length;
       const inPage = (ix.tables || []).filter(function (t) { return t.before >= start && (t.before < end || (!r.truncated && t.before === total)); });
-      if (inPage.length) {
-        // Table text shares the page budget: once it is spent, later tables come as name + size + doc_table_read hint.
-        let left = charBudget - chars;
-        r.tables = inPage.map(function (t) {
-          const snap = tableSnapshot(t, left > 0);
-          left -= snap.text ? snap.text.length : 0;
-          return snap;
-        });
-      }
+      if (inPage.length) r.tables = inPage.map(tableMarker);
       return r;
     });
   },

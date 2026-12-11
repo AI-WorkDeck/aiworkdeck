@@ -4,8 +4,9 @@
 // dev-board#2255: doc_get_document_text must show tables where they sit. Before, it returned body paragraphs only, so a
 // correctly written table was invisible and the model spent rounds "repairing" it. Real engine, real fixture.
 //   - tables do not take paragraph numbers (paragraph indices are a contract for every write tool);
-//   - each table in the page comes with beforeParagraph (the paragraph right after it), name, size and row text;
-//   - pages split tables without duplicates; a long table is capped and points at doc_table_read.
+//   - each table in the page comes as a marker: beforeParagraph (the paragraph right after it), name, size, first row
+//     (capped) and a doc_table_read hint; no full table text (lead 12-11: cost on table-heavy docs);
+//   - pages split tables without duplicates.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -23,7 +24,7 @@ try {
   const fixture = Array.from(readFileSync(path.join(here, 'fixtures/flexmark-table.docx')))
   await ok('load_document', { name: 'flexmark-table.docx', bytes: fixture })
 
-  // 1. Whole document: one table, placed right before 「表后总结。」, rows as text; no cell text leaks into paragraphs.
+  // 1. Whole document: one table, placed right before 「表后总结。」, as a marker; no cell text leaks into paragraphs.
   for (const agent of [false, true]) {
     const r = await ok('get_document_text', agent ? { __agent: true } : {})
     const texts = r.paragraphs.map(x => x.text)
@@ -36,9 +37,9 @@ try {
     assert.equal(t.beforeParagraph, after)
     assert.ok(t.tableName)
     assert.equal(t.rows, 6); assert.equal(t.cols, 3)
-    assert.equal(t.text.split('\n')[0], '事项 | 负责方 | 期限')
-    assert.ok(t.text.includes('任务5 | 人员5 | 期限5'))
-    assert.ok(!t.truncated)
+    assert.equal(t.firstRow, '事项 | 负责方 | 期限')
+    assert.equal(t.text, undefined, 'marker only, no table text')
+    assert.match(t.more, /^doc_table_read\(tableName=".+"\)$/)
     console.log('PASS whole doc' + (agent ? ' (__agent)' : ''), 'table before', after)
   }
 
@@ -54,19 +55,19 @@ try {
   assert.equal(later.tables, undefined, 'later page does not repeat it')
   console.log('PASS paging')
 
-  // 3. A long table at the very start (cursor is at the start after load): capped text + doc_table_read hint.
-  const big = [['序号', '证据名称', '证明目的']]
+  // 3. A big table at the very start (cursor is at the start after load): still a small marker, long first row capped.
+  const big = [['序号', '证据名称（买卖合同、送货单、收货单、对账单、增值税发票、催款函及其送达凭证）', '证明目的（原告已交付全部货物、被告已验收且未提异议并确认欠款金额、原告已履行催告义务）']]
   for (let i = 1; i < 120; i++) big.push([String(i), '证据材料第' + i + '份（合同、送货单、对账单）', '证明被告收到货物并确认欠款金额第' + i + '项'])
   await ok('insert_table', { rows: big })
   const r3 = await ok('get_document_text', {})
   assert.equal(r3.tables?.length, 2, JSON.stringify(r3.tables?.map(t => t.tableName)))
   const bt = r3.tables.find(t => t.rows === 120)
   assert.ok(bt, 'big table listed')
-  assert.ok(bt.truncated, 'big table is capped')
-  assert.ok(bt.text.length <= 1500, 'cap holds: ' + bt.text.length)
+  assert.ok(bt.firstRow.endsWith('…') && bt.firstRow.length <= 81, 'first row capped: ' + bt.firstRow)
+  assert.ok(JSON.stringify(bt).length < 300, 'marker stays small: ' + JSON.stringify(bt).length)
   assert.match(bt.more, /^doc_table_read\(tableName=".+"\)$/)
   assert.equal(r3.paragraphs.filter(x => x.text.includes('证据材料第')).length, 0, 'big table cells are not paragraphs')
-  console.log('PASS long table capped', bt.text.length, 'chars, before', bt.beforeParagraph)
+  console.log('PASS big table marker', JSON.stringify(bt).length, 'chars, before', bt.beforeParagraph)
 } finally {
   await browser.close(); server.close()
 }
