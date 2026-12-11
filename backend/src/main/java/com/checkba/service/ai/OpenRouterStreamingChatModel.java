@@ -210,9 +210,20 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * @param allowFallbacks    首选供应商失败时是否允许 OpenRouter 自己换家
      * @param requeueAfterSeconds 首字节前只收到保活多少秒后换家重发；0 = 不重发
      * @param zdr               只走零留存（ZDR）端点：请求体带 {@code provider.zdr=true}
+     * @param order             先试的供应商（{@code provider.order}）；配合 allowFallbacks=true 是「优先、不保证」：
+     *                          首选不可用时 OpenRouter 照常换到其它家。空 = 不带
      */
     public record ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
-                                  int requeueAfterSeconds, boolean zdr) {
+                                  int requeueAfterSeconds, boolean zdr, List<String> order) {
+        public ProviderRouting {
+            order = order == null ? List.of() : List.copyOf(order);
+        }
+
+        public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
+                               int requeueAfterSeconds, boolean zdr) {
+            this(sort, quantizations, allowFallbacks, requeueAfterSeconds, zdr, List.of());
+        }
+
         public ProviderRouting(String sort, List<String> quantizations, boolean allowFallbacks,
                                int requeueAfterSeconds) {
             this(sort, quantizations, allowFallbacks, requeueAfterSeconds, false);
@@ -221,6 +232,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         /** 只要求零留存、不带其它路由偏好（名单外模型用）：请求体只多 {@code provider.zdr=true}。 */
         static ProviderRouting zdrOnly() {
             return new ProviderRouting(null, List.of(), true, 0, true);
+        }
+
+        /** 名单外模型只带隐私路由：强制零留存和/或优先供应商；都没有返回 null（请求体不变）。 */
+        static ProviderRouting privacyOnly(boolean zdr, List<String> order) {
+            if (!zdr && (order == null || order.isEmpty())) return null;
+            return new ProviderRouting(null, List.of(), true, 0, zdr, order);
         }
     }
 
@@ -317,6 +334,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     public Runnable generateWithCanceller(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                           StreamingResponseHandler<AiMessage> handler) {
         return send(messages, toolSpecifications, null, handler)::cancel;
+    }
+
+    /** {@link StreamBackedChatModel} 用：同一条路，输出上限可选（null = 不带），交回取消句柄。 */
+    Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                 Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
+        return send(messages, toolSpecifications, maxOutputTokens, handler)::cancel;
     }
 
     /** 一轮生成的在途请求：换家重发会把 call/session 换成新的一份。 */
@@ -622,6 +645,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 com.fasterxml.jackson.databind.node.ArrayNode q = p.putArray("quantizations");
                 for (String s : routing.quantizations()) {
                     if (s != null && !s.isBlank()) q.add(s.trim());
+                }
+            }
+            if (!routing.order().isEmpty()) {
+                com.fasterxml.jackson.databind.node.ArrayNode o = p.putArray("order");
+                for (String s : routing.order()) {
+                    if (s != null && !s.isBlank()) o.add(s.trim());
                 }
             }
             p.put("allow_fallbacks", routing.allowFallbacks());

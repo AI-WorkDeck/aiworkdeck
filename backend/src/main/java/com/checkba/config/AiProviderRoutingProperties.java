@@ -7,7 +7,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * OpenRouter 供应商路由偏好（dev-board#1061）。配置前缀：ai.provider-routing
@@ -42,6 +44,14 @@ public class AiProviderRoutingProperties {
      */
     private List<String> zdrModels = new ArrayList<>();
 
+    /**
+     * 优先、不保证（GM 2026-12-11）：模型 → 先试的供应商（{@code provider.order}），首选不可用时照常换家，
+     * <b>不带</b> zdr / data_collection 硬过滤。用于零留存只在单一供应商处不加价的模型（kimi-k3 / kimi-k3.1-pro
+     * 只有 Wafer）：平时落零留存端点，Wafer 挂了也不会无路可走或改走贵的。对用户不得宣称这些模型零留存。
+     * yml 的键含 {@code /}，要写成 {@code "[moonshotai/kimi-k3]"}。
+     */
+    private Map<String, List<String>> preferredProviders = new LinkedHashMap<>();
+
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getSort() { return sort; }
@@ -52,10 +62,21 @@ public class AiProviderRoutingProperties {
     public void setAllowFallbacks(boolean allowFallbacks) { this.allowFallbacks = allowFallbacks; }
     public List<String> getZdrModels() { return zdrModels; }
     public void setZdrModels(List<String> zdrModels) { this.zdrModels = zdrModels; }
+    public Map<String, List<String>> getPreferredProviders() { return preferredProviders; }
+    public void setPreferredProviders(Map<String, List<String>> preferredProviders) { this.preferredProviders = preferredProviders; }
 
     /** 该模型是否只走零留存端点。 */
     public boolean zdr(String modelId) {
         return modelId != null && zdrModels != null && zdrModels.stream()
                 .anyMatch(m -> m != null && m.trim().equalsIgnoreCase(modelId.trim()));
+    }
+
+    /** 该模型先试的供应商；没配返回空表。 */
+    public List<String> preferredProviders(String modelId) {
+        if (modelId == null || preferredProviders == null) return List.of();
+        return preferredProviders.entrySet().stream()
+                .filter(e -> e.getKey() != null && e.getKey().trim().equalsIgnoreCase(modelId.trim()))
+                .map(e -> e.getValue() == null ? List.<String>of() : List.copyOf(e.getValue()))
+                .findFirst().orElse(List.of());
     }
 }

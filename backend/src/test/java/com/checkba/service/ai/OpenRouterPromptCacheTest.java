@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -516,6 +517,78 @@ class OpenRouterPromptCacheTest {
         JsonNode swapped = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
                 MAPPER.writeValueAsString(only), null, null));
         assertTrue(swapped.path("provider").path("zdr").asBoolean(), "不知道供应商时换排序也保留 zdr");
+    }
+
+    @Test
+    @DisplayName("优先供应商：只带 provider.order + allow_fallbacks，不带 zdr；换家时 ignore 与 order 并存")
+    void preferredProvidersAreOrderWithFallbacksAndNoZdr() throws Exception {
+        JsonNode body = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(false, List.of("wafer"))));
+        assertEquals(MAPPER.readTree("{\"order\":[\"wafer\"],\"allow_fallbacks\":true}"), body.path("provider"));
+        assertNull(OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(false, List.of()), "都没有就不带 provider");
+        JsonNode requeued = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(body), "Wafer", null));
+        assertEquals("wafer", requeued.path("provider").path("order").path(0).asText());
+        assertEquals("Wafer", requeued.path("provider").path("ignore").path(0).asText());
+    }
+
+    private static final String USAGE_STREAM =
+            "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
+                    + "\"delta\":{\"role\":\"assistant\",\"content\":\"标题\"},\"finish_reason\":null}]}\n\n"
+                    + "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
+                    + "\"delta\":{\"content\":\"一\"},\"finish_reason\":\"stop\"}],"
+                    + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\"total_tokens\":15}}\n\n"
+                    + "data: [DONE]\n\n";
+
+    private StreamBackedChatModel backgroundModel(Duration timeout, Integer maxTokens) {
+        return new StreamBackedChatModel(new OpenRouterStreamingChatModel("sk-or-test", baseUrl(),
+                "deepseek/deepseek-v4-flash", timeout, 32, null,
+                OpenRouterStreamingChatModel.ProviderRouting.zdrOnly()), timeout, maxTokens);
+    }
+
+    @Test
+    @DisplayName("后台非流式调用走自有传输：请求体带 provider.zdr 与输出上限，收齐成一条回复与用量")
+    void streamBackedBackgroundCallSendsZdrAndReturnsTheWholeReply() throws Exception {
+        serveStream(USAGE_STREAM);
+        Response<AiMessage> response = backgroundModel(Duration.ofSeconds(5), 64)
+                .generate(List.of(UserMessage.from("给这段对话起个标题")));
+        assertEquals("标题一", response.content().text());
+        assertEquals(12, response.tokenUsage().inputTokenCount());
+        assertEquals(3, response.tokenUsage().outputTokenCount());
+        JsonNode sent = MAPPER.readTree(rawRequestBody);
+        assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), sent.path("provider"));
+        assertEquals(64, sent.path("max_tokens").asInt());
+        assertTrue(sent.path("stream").asBoolean());
+    }
+
+    @Test
+    @DisplayName("后台非流式调用：上游报错抛异常；超时掐断请求并抛异常，不无限等")
+    void streamBackedBackgroundCallFailsLoudlyOnErrorAndTimeout() {
+        server.createContext("/api/v1/chat/completions", ex -> {
+            ex.getRequestBody().readAllBytes();
+            byte[] b = "{\"error\":{\"message\":\"No endpoints found matching your data policy\",\"code\":404}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(404, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(5), null)
+                .generate(List.of(UserMessage.from("hi"))));
+
+        server.removeContext("/api/v1/chat/completions");
+        CountDownLatch release = new CountDownLatch(1);
+        server.createContext("/api/v1/chat/completions", ex -> {
+            ex.getRequestBody().readAllBytes();
+            try { release.await(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            ex.close();
+        });
+        long started = System.nanoTime();
+        try {
+            assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(1), null)
+                    .generate(List.of(UserMessage.from("hi"))));
+            assertTrue(Duration.ofNanos(System.nanoTime() - started).toSeconds() < 6, "超时要按预算返回");
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test
