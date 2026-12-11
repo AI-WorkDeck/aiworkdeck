@@ -191,6 +191,25 @@ function deriveMetricFonts(root = distRoot) {
   for (const [name, from] of Object.entries(METRIC_FONT_TEXTS)) fs.copyFileSync(from, path.join(root, name));
 }
 
+// Every font file the editor asks for (url and fallbackUrl in frontend/src/zetaoffice/bundled-fonts.js) must be in
+// the bundle. dev-board#2231: 0.94.2 shipped an editor that requests cjk-sans-faces.ttc / cjk-serif-faces.ttc with
+// installers built by a fetch script that never made them (two 404s per boot, the fix silently absent).
+const BUNDLED_FONTS_SRC = path.join(__dirname, '../../frontend/src/zetaoffice/bundled-fonts.js');
+function editorFontFiles(src = BUNDLED_FONTS_SRC) {
+  const text = fs.readFileSync(src, 'utf8');
+  const files = new Set();
+  for (const m of text.matchAll(/\b(?:url|fallbackUrl):\s*'\.\/([^'/]+)'/g)) files.add(m[1]);
+  if (!files.size) throw new Error('no font urls found in ' + src + ' (format changed? update editorFontFiles)');
+  return [...files].sort();
+}
+function assertEditorFontsPresent(root = distRoot, src = BUNDLED_FONTS_SRC) {
+  const missing = editorFontFiles(src).filter((f) => !fs.existsSync(path.join(root, f)));
+  if (missing.length) {
+    throw new Error('the editor requests font files the bundle lacks: ' + missing.join(', ') + ' (in ' + root +
+      '; add them to ASSETS / METRIC_COLLECTIONS or drop them from bundled-fonts.js)');
+  }
+}
+
 // serve: 'lowa'   -> served by /lowa/*; stored as received; encoding replayed.
 //        'static' -> served by the plain static handler (no encoding replay), so
 //                    it MUST be identity on disk (we request identity + assert).
@@ -523,6 +542,7 @@ async function main() {
     console.log('Fetching the bundled fonts into ' + distRoot);
     for (const a of ASSETS) if (FONT_PINS[a.dest]) await fetchAsset(a);
     deriveMetricFonts();
+    assertEditorFontsPresent();
     return;
   }
   console.log('Fetching LOWA runtime + CJK font into ' + distRoot);
@@ -548,6 +568,7 @@ async function main() {
     if (a.serve === 'lowa' && enc) encodings[path.basename(a.dest)] = enc;
   }
   deriveMetricFonts();
+  assertEditorFontsPresent();
   fs.writeFileSync(path.join(distRoot, 'lowa/.encodings.json'), JSON.stringify(encodings) + '\n');
   // Written last: only a complete, validated runtime is ever stamped reusable.
   fs.writeFileSync(path.join(distRoot, SOURCE_STAMP), JSON.stringify({ base: LOWA_BASE }) + '\n');
@@ -562,4 +583,4 @@ if (require.main === module) {
   main().catch((e) => { console.error('fetch-lowa-assets failed:', e.message || e); process.exit(1); });
 }
 
-module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts };
+module.exports = { checkMagic, runtimeReusable, get, fetchFontCopy, FONT_PINS, METRIC_FONT_PINS, deriveMetricFonts, editorFontFiles, assertEditorFontsPresent };

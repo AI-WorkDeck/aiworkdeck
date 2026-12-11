@@ -9,6 +9,8 @@
 #   2. backend 任何 pom.xml 无改动——补丁只发业务 jar，依赖 lib/ 留在安装包；
 #   3. LOWA 引擎来源（desktop-build.yml 的 LOWA_BASE_URL / fetch-lowa-assets.js）无改动。
 #   4. backend/skills 无改动——内置 skill 是安装包独立资源，不在 app.jar 补丁内。
+#   6. 编辑器不新请求字体文件——字体（cjk*）只随安装包走，补丁 overlay 不带（dev-board#2231：0.94.2 的
+#      编辑器请求 cjk-*-faces.ttc，安装包里没有）。
 # 违反任一条 → 构建失败，提示改发大版本 0.(X+1).0。
 #
 # Usage: patch-gate.sh <tag>   例: patch-gate.sh v0.11.2
@@ -82,6 +84,19 @@ fi
 skills_changed=$(git diff --name-only "$PREV..$TAG" -- backend/skills/ || true)
 if [ -n "$skills_changed" ]; then
   violations+=("backend/skills 有改动（内置 skill 只随全量安装包走，不进 app.jar 补丁）：$skills_changed")
+fi
+
+# 6) 编辑器请求的字体文件（bundled-fonts.js 的 url / fallbackUrl）。补丁的 zetaoffice-wrapper 排除 cjk*，
+#    安装包又是旧 tag 的 fetch-lowa-assets 烤的，所以补丁新请求的字体文件在用户机器上一定 404。
+fonts_of() {
+  git show "$1:frontend/src/zetaoffice/bundled-fonts.js" 2>/dev/null \
+    | grep -oE "(url|fallbackUrl): *'\./[^'/]+'" | sed -E "s/.*'\.\/([^']+)'/\1/" | sort -u || true
+}
+if git cat-file -e "$PREV:frontend/src/zetaoffice/bundled-fonts.js" 2>/dev/null; then
+  new_fonts=$(comm -13 <(fonts_of "$PREV") <(fonts_of "$TAG") | tr '\n' ' ')
+  if [ -n "${new_fonts// /}" ]; then
+    violations+=("编辑器新请求了字体文件（字体只随安装包走，补丁里没有，用户机器上会 404）：$new_fonts")
+  fi
 fi
 
 if [ ${#violations[@]} -gt 0 ]; then

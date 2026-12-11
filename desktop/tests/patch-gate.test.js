@@ -68,3 +68,33 @@ test('补丁版仍允许业务 Java 代码变更', (t) => {
   assert.equal(result.status, 0, result.stdout + result.stderr)
   assert.match(result.stdout, /通过/)
 })
+
+// dev-board#2231: 0.94.2 took a frontend that requests cjk-*-faces.ttc into a patch. Fonts ship only with the
+// installer (the patch overlay excludes cjk*), so a patch must not request a font file the previous tag did not.
+const FONTS = 'frontend/src/zetaoffice/bundled-fonts.js'
+const fontList = (...urls) => 'export const BUNDLED_FONTS = Object.freeze([\n' +
+  urls.map(([u, fb]) => `  { url: './${u}', ${fb ? `fallbackUrl: './${fb}', ` : ''}family: 'F', category: 'c' },\n`).join('') + '])\n'
+
+test('补丁版拒绝编辑器新请求的字体文件（dev-board#2231）', (t) => {
+  const repo = fixture(t)
+  repo.write(FONTS, fontList(['cjk.ttc'], ['cjk-serif.otf']))
+  repo.commit('v0.51.4')
+  repo.write(FONTS, fontList(['cjk-sans-faces.ttc', 'cjk.ttc'], ['cjk-serif.otf']))
+  repo.commit('v0.51.5')
+  const result = repo.run('v0.51.5')
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stdout, /cjk-sans-faces\.ttc/)
+  assert.doesNotMatch(result.stdout, /cjk\.ttc /, 'only the new file is named')
+})
+
+test('补丁版允许字体表不变或少请求；全量版允许新字体', (t) => {
+  const repo = fixture(t)
+  repo.write(FONTS, fontList(['cjk.ttc'], ['cjk-serif.otf']))
+  repo.commit('v0.51.4')
+  repo.write(FONTS, fontList(['cjk.ttc']).replace("family: 'F'", "family: 'G'"))
+  repo.commit('v0.51.5')
+  assert.equal(repo.run('v0.51.5').status, 0)
+  repo.write(FONTS, fontList(['cjk-sans-faces.ttc', 'cjk.ttc']))
+  repo.commit('v0.52.0')
+  assert.equal(repo.run('v0.52.0').status, 0)
+})
