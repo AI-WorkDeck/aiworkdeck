@@ -140,7 +140,7 @@ test('every caller checks writeRangeTracked\'s result; drag-move stops before in
 // character-level redline drops it in margin views: E's probe, 8/8 rows); a cut is a selection edit, a key is not.
 test('table_set_cell checks the cell for a hidden deletion first and reports a refusal; a cut passes the cell flag', () => {
   const b = body('table_set_cell')
-  assert.match(b, /if \(rangeCrossesHiddenDeletion\(cur\)\) \{\n\s*const w = writeRangeTracked\(cur, text, '写入单元格'\);\n\s*if \(w && w\.success === false\) return tableFail\(w\.message\);/)
+  assert.match(b, /if \(rangeCrossesHiddenDeletion\(cur\)\) \{\n\s*const w = writeRangeTracked\(cur, text, '写入单元格'\);\n\s*if \(w && w\.success === false\) return Object\.assign\(tableFail\(w\.message\), w\.code \? \{ code: w\.code \} : \{\}\);/)
   assert.ok(b.indexOf('rangeCrossesHiddenDeletion(cur)') < b.indexOf('applyMinimalRedline(cur, text)'), 'the check comes before the plain redline')
   const back = body('delete_backward')
   assert.match(back, /deleteKey\(false, function \(\) \{ dispatchUno\('\.uno:SwBackspace'\); \}, !!p\.clipboard\);\n\s*if \(r && r\.success === false\) return r;/)

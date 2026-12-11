@@ -549,6 +549,20 @@ function finalViewTracked() {
 function hiddenViewTracked() {
   return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
 }
+// Does the document hold any tracked deletion? Read only on the refusal path (a selection across table cells), so a
+// clean table is edited as before (E review of #2299). Unreadable counts as yes.
+function anyDeleteRedline() {
+  let en = null;
+  try {
+    en = xModel.getRedlines().createEnumeration();
+    while (en.hasMoreElements()) {
+      const r = en.nextElement();
+      try { if (String(r.getPropertyValue('RedlineType')) === 'Delete') return true; }
+      catch (e) { return true; } finally { releaseUno(r); }
+    }
+    return false;
+  } catch (e) { return true; } finally { releaseUno(en); }
+}
 function charBeforeHiddenMark(forward) {
   if (!finalViewTracked()) return null;
   let body = null, c = null, cStart = null, keep = false;
@@ -582,7 +596,7 @@ function selectionBeforeHiddenMark(forward, anyStory) {
     if (inCell && !anyStory) return null;
     body = anyStory ? vc.getText() : xModel.getText();
     try { c = body.createTextCursorByRange(vc); }
-    catch (e) { if (inCell) return { refuse: true }; throw e; }   // the selection leaves its cell
+    catch (e) { if (inCell && anyDeleteRedline()) return { refuse: true }; throw e; }   // the selection leaves its cell
     cStart = c.getStart(); cEnd = c.getEnd();
     const margin = readShowChangesInMargin() === true;
     if (!hiddenMarkAfter(body, cStart, cEnd, margin ? 'any' : true, margin ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
@@ -660,7 +674,7 @@ function acrossHiddenMark(fn, title, deleteOnly, anyStory) {
     return deleteInline(target, detoured, title);
   } finally { releaseUno(target.range); }
 }
-const CELLS_REFUSED = 'the selection spans table cells while another reviewer\'s deletions are hidden; nothing was changed. Edit one cell at a time, or switch to All Markup view';
+const CELLS_REFUSED = 'the selection spans table cells while another reviewer\'s deletions are hidden; nothing was changed. Edit one cell at a time, or switch to the Inline markup view';
 // Starts of the hidden deletions (marks and text: a zero-width point in margin views) strictly inside `range`, or null
 // when it spans more than MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it). Deleting a
 // range across such a point drops that deletion from the file, deleting up to or from it keeps it (db#2244).
@@ -9461,7 +9475,7 @@ const EXEC = {
         // (db#2259; a plain write drops it from the file)
         if (rangeCrossesHiddenDeletion(cur)) {
           const w = writeRangeTracked(cur, text, '写入单元格');
-          if (w && w.success === false) return tableFail(w.message);
+          if (w && w.success === false) return Object.assign(tableFail(w.message), w.code ? { code: w.code } : {});
           via = 'trackedAcrossHidden';
         } else if (applyMinimalRedline(cur, text)) via = 'minimalRedline';
         else cell.setString(text);

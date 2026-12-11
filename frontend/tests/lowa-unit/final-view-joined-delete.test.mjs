@@ -23,7 +23,7 @@ const JOINED = [T('甲乙'), DEL('7', true), T('丙丁')]
 function rig({
   writer = true, recording = true, view = 'final', collapsed = true, cell = false, edge = false, moves = true,
   ch = '乙', portions = JOINED, startPara = null, filler = 0, foreign = false, rangeText = null, dispatchThrows = false, leaveSelected = true, endDies = false,
-  story = 'body',
+  story = 'body', deletions = true,
 } = {}) {
   const made = [], released = [], log = []
   // every range answers getText() with the body, as xModel.getText() does (the gate reads the range's own text, db#2259)
@@ -91,7 +91,9 @@ function rig({
   })
   const um = { enterUndoContext: () => log.push('undo{'), leaveUndoContext: () => log.push('}undo') }
   const outside = { getStart: () => own({}), compareRegionStarts() { throw Error('IllegalArgumentException') }, createTextCursorByRange() { throw Error('IllegalArgumentException') } }
-  const xModel = { getText: () => own(story === 'cell' ? outside : body), refresh: () => log.push('refresh'), getUndoManager: () => um }
+  // deletions: the document holds a tracked deletion (false = a clean document: only an insertion)
+  const redlines = { createEnumeration: () => enumOf([own({ getPropertyValue: (n) => (n === 'RedlineType' ? (deletions ? 'Delete' : 'Insert') : null) })]) }
+  const xModel = { getText: () => own(story === 'cell' ? outside : body), getRedlines: () => redlines, refresh: () => log.push('refresh'), getUndoManager: () => um }
   const paraIndex = { model: null, ranges: null, total: 0, viewMode: view }
   const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
     'recordChangesOn', 'readShowChanges', 'readShowChangesInMargin', 'withViewOnlyChange', 'applyRevisionView',
@@ -399,4 +401,16 @@ test('a selection across table cells: selection edits are refused and change not
   }
   const shown = rig({ view: 'all', collapsed: false, story: 'cells' })
   assert.equal(shown.acrossHiddenMark(() => 'ok', '替换', false, true), 'ok', 'All Markup: deletions are shown, the engine keeps them')
+})
+
+test('a selection across cells of a document without tracked deletions is edited as before (E review of #2299)', () => {
+  for (const view of ['final', 'margin', 'balloons']) {
+    const r = rig({ view, collapsed: false, story: 'cells', deletions: false })
+    assert.equal(r.acrossHiddenMark(() => 'ok', '替换', false, true), 'ok', `${view}: not refused`)
+    assert.deepEqual(r.log, [], `${view}: no detour`)
+    assert.deepEqual(r.leaked(), [], `${view}: every handle released`)
+    const cut = rig({ view, collapsed: false, story: 'cells', deletions: false })
+    assert.notEqual(cut.deleteKey(false, cut.dispatch, true)?.success, false, `${view}: a cut goes on`)
+    assert.deepEqual(cut.log, [`dispatch@${view}:sel:depth0`])
+  }
 })
