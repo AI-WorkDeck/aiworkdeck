@@ -199,8 +199,7 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     /** Both summary rounds come back empty (rc1, dev-board#2255): DeepSeek-V4-Pro via the awdai gateway. */
-    private ScriptModel runEmptySummaries(com.checkba.service.ProjectFileContentService saves) {
-        ReflectionTestUtils.setField(orchestrator, "projectFileContentService", saves);
+    private ScriptModel runEmptySummaries() {
         AiMessage toolOnly = AiMessage.from(List.of(ToolExecutionRequest.builder().id("again")
                 .name("doc_start_stream").arguments("{}").build()));
         ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文。"), toolOnly, AiMessage.from("")));
@@ -411,50 +410,43 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
 
-    // dev-board#2255 rc1: an empty summary must not claim the save is unconfirmed when a save followed the last write
+    // dev-board#2255 rc1: an unusable summary gets a factual fallback that names the document and never says "saved"
     @Test
-    void emptySummaryAfterASaveThatFollowedTheWriteSaysSaved() {
-        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
-        when(saves.lastCompleteSaveAt(33L)).thenAnswer(inv -> System.currentTimeMillis() + 1); // the editor saved after the body
-        ScriptModel model = runEmptySummaries(saves);
+    void emptySummaryNamesTheDocumentAndPointsToTheEditorSaveStatus() {
+        ScriptModel model = runEmptySummaries();
         assertEquals(4, model.calls.get(), "exactly one retry, no third call");
         String reply = persisted();
-        assertTrue(reply.contains("正文已写入《起诉状.docx》，文档已保存"), reply);
-        assertTrue(reply.contains("AI 没有生成修改说明"));
-        assertFalse(reply.contains("尚未确认"));
+        assertTrue(reply.contains("<final>正文已写入《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>"), reply);
+        assertFalse(reply.contains("已保存"), "never claims the save");
         assertFalse(reply.contains("回读"), "never claims a read-back");
     }
 
     @Test
-    void saveBeforeTheLastWriteIsNotConfirmed() {
-        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
-        long savedEarly = System.currentTimeMillis() - 60_000; // saved, then the turn wrote again
-        when(saves.lastCompleteSaveAt(33L)).thenReturn(savedEarly);
-        runEmptySummaries(saves);
-        String reply = persisted();
-        assertTrue(reply.contains("正文已写入《起诉状.docx》，尚未确认文档已保存"), reply);
-        assertFalse(reply.contains("，文档已保存"));
-    }
-
-    @Test
-    void noRecordedSaveOrUnknownFileIsNotConfirmed() {
-        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
-        when(saves.lastCompleteSaveAt(33L)).thenReturn(null);
-        runEmptySummaries(saves);
-        assertTrue(persisted().contains("尚未确认文档已保存"));
-
-        setUp(); // no active file id and no save service at all: still "not confirmed", generic document name
+    void noActiveFileUsesTheGenericDocumentName() {
         run(startStream(), AiMessage.from("信件正文。"), AiMessage.from(""), AiMessage.from(""));
-        assertTrue(persisted().contains("正文已写入当前文档，尚未确认文档已保存"), persisted());
+        assertTrue(persisted().contains("正文已写入当前文档。"), persisted());
     }
 
     @Test
     void englishFallbackUsesTheEnglishText() {
-        com.checkba.service.ProjectFileContentService saves = mock(com.checkba.service.ProjectFileContentService.class);
-        when(saves.lastCompleteSaveAt(33L)).thenAnswer(inv -> System.currentTimeMillis() + 1);
         appLanguage = "en-US";
-        runEmptySummaries(saves);
+        runEmptySummaries();
         String reply = persisted();
-        assertTrue(reply.contains("The text was written into \u201c起诉状.docx\u201d and the document has been saved."), reply);
+        assertTrue(reply.contains("The text was written into \u201c起诉状.docx\u201d. The AI did not produce a summary"), reply);
+        assertFalse(reply.contains("has been saved"));
+    }
+
+    // Option B: whatever the locale, the fallback states no save result; 20 locales, each names the document
+    @Test
+    void fallbackNeverSaysSavedInAnyLocale() {
+        assertEquals(20, AgentOrchestrator.SUMMARY_FALLBACK.size());
+        java.util.List<String> savedClaims = List.of("已保存", "已儲存", "保存されました", "저장되었", "has been saved",
+                "was saved", "is saved", "enregistré", "gespeichert", "guardado.", "foi salvo", "salvato.", "сохранён",
+                "disimpan", "tersimpan", "đã được lưu", "kaydedildi", "opgeslagen.", "αποθηκεύτηκε", "บันทึกแล้ว",
+                "सहेज लिया", "حُفظ");
+        AgentOrchestrator.SUMMARY_FALLBACK.forEach((locale, text) -> {
+            assertTrue(text.contains("{doc}"), locale);
+            savedClaims.forEach(claim -> assertFalse(text.contains(claim), locale + " claims a save: " + claim));
+        });
     }
 }
