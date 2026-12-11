@@ -1630,7 +1630,7 @@ class ContextAssemblerServiceTest {
     void toolCatalogRuleIsAbsentWhileDisclosureIsOff() {
         String withoutPolicy = assembleSystemText(null);
         assembler.setToolDisclosurePolicy(new ToolDisclosurePolicy(false));
-        assertEquals(withoutPolicy, assembleSystemText(null),
+        assertEquals(withoutClock(withoutPolicy), withoutClock(assembleSystemText(null)),
                 "开关关着却改了 system prompt，等于让所有存量用户白付一次缓存重写");
         assertFalse(withoutPolicy.contains("list_tools"));
     }
@@ -1713,8 +1713,15 @@ class ContextAssemblerServiceTest {
     void docSessionTrimWithoutActiveDocumentLeavesThePromptUntouched() {
         String withoutPolicy = assembleSystemText(null);
         assembler.setToolDisclosurePolicy(new ToolDisclosurePolicy(false, true));
-        assertEquals(withoutPolicy, assembleSystemText(null),
+        assertEquals(withoutClock(withoutPolicy), withoutClock(assembleSystemText(null)),
                 "没开文档的会话一个工具都没藏，却多了一段目录规则，等于让它每轮白付这段字符");
+    }
+
+    /** 两次组装之间秒针可能跳一格（CI 实测 18:43:40 → :41）：比较前把易变段里的当前时间行抹平。 */
+    private static String withoutClock(String systemText) {
+        String masked = systemText.replaceAll("(- \\*\\*Current System Time\\*\\*: )[^\\n]*", "$1<now>");
+        assertTrue(masked.contains("<now>"), "时间行的格式变了：同步改这里，否则抹平失效、比较又会随秒针抖");
+        return masked;
     }
 
     @Test
