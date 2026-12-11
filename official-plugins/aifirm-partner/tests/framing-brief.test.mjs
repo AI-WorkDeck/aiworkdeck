@@ -142,6 +142,19 @@ test('likely documents read as catalogue names (EN and ZH); unknown ids are drop
     assert.ok(html.includes(coi + ' again'), `${lang}: backticked id named`)
     assert.ok(html.includes('Start with ' + coi + ', then.'), `${lang}: inline ids named, unknown marker dropped`)
     assert.ok(html.includes('a 20-minute pre-call check-in, follow-up items.'), `${lang}: ordinary hyphenated words untouched`)
-    assert.equal((html.match(/<li>/g) || []).length, 5, `${lang}: heading + 3 documents + closing line, unknown-id items dropped: ${html}`)
+    assert.equal((html.match(/<li>/g) || []).length, 3, `${lang}: 3 documents are bullets, unknown-id items dropped: ${html}`)
+    assert.ok(html.includes('<p><b>Likely documents:</b></p><ul>'), `${lang}: the heading stays a paragraph (#2157): ${html}`)
+    assert.ok(html.includes('</ul><p>Start with '), `${lang}: the closing line after the list stays a paragraph: ${html}`)
+  }
+})
+
+test('headings inside a list paragraph stay paragraphs, lists stay bullets (#2157)', async () => {
+  for (const [lang, agenda, docs] of [['en', 'Agenda (20 minutes):', 'Likely documents:'], ['zh', '议程（20 分钟）：', '可能涉及的文件：']]) {
+    const d = desk(lang)
+    await d.refresh()
+    d.btn().click(); await d.tick()
+    await d.answer(['**' + agenda + '**', '1. Goals', '2. Cap table', '**' + docs + '**', '- Founder Stock Purchase Agreement', '* IP assignment'].join('\n'))
+    const html = d.out().innerHTML
+    assert.equal(html, '<p><b>' + agenda + '</b></p><ul><li>Goals</li><li>Cap table</li></ul><p><b>' + docs + '</b></p><ul><li>Founder Stock Purchase Agreement</li><li>IP assignment</li></ul>', `${lang}: ${html}`)
   }
 })
