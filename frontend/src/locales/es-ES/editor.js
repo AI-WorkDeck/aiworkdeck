@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Rechazar todos los cambios",
     "rejectAllShort": "Rechazar todo",
     "resolveCurrentFailed": "No hay cambios controlados en el cursor",
+    "resolveCurrentMovedToNext": "No hay cambios controlados en el cursor. Se seleccionó el siguiente; vuelva a pulsar para resolverlo",
     "resolveAllFailed": "No se pudieron resolver los cambios en bloque",
     "revisionView": "Vista de revisiones",
     "revisionViewAll": "Marcado integrado",

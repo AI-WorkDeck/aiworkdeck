@@ -84,15 +84,17 @@ test('当前修订命中兼容反向原生端点、光标往后首个修订默�
   const locate = new Function('ctrl', 'xModel', source + '; return revisionIndexAtCursor()')
   const text = { compareRegionStarts: (a, b) => Math.sign(b - a) }
   const ranges = [[4, 2], [10, 12]]
-  for (const [start, end, expected] of [
-    [1, 1, 0],
-    [2, 2, 0],
-    [3, 3, 0],
-    [4, 4, 0],
-    [5, 9, 1],
-    [3, 11, 0],
-    [11, 11, 1],
-    [13, 13, -1],
+  // [selection start, end, index, hit]: hit=false is the first revision after the caret (#1287), which the toolbar
+  // only selects (dev-board#2253); -1 = none after it either.
+  for (const [start, end, index, hit] of [
+    [1, 1, 0, false],
+    [2, 2, 0, true],
+    [3, 3, 0, true],
+    [4, 4, 0, true],
+    [5, 9, 1, false],
+    [3, 11, 0, true],
+    [11, 11, 1, true],
+    [13, 13, -1, false],
   ]) {
     const ctrl = { getViewCursor: () => ({ getText: () => text, getStart: () => start, getEnd: () => end }) }
     const xModel = { getRedlines: () => ({ createEnumeration: () => {
@@ -102,7 +104,7 @@ test('当前修订命中兼容反向原生端点、光标往后首个修订默�
         return { getPropertyValue: name => range[name === 'RedlineStart' ? 0 : 1] }
       } }
     } }) }
-    assert.equal(locate(ctrl, xModel), expected, `selection [${start}, ${end}]`)
+    assert.deepEqual(locate(ctrl, xModel), { index, hit }, `selection [${start}, ${end}]`)
   }
   // 跨 story（正文光标 → 表格单元格内修订）：回退按表格锚点与正文光标顺序命中
   const crossCtrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts() { throw new Error('cross-story') } }), getStart: () => 2, getEnd: () => 2 }) }
@@ -123,5 +125,5 @@ test('当前修订命中兼容反向原生端点、光标往后首个修订默�
       }
     } }),
   }
-  assert.equal(locate(crossCtrl, crossModel), 0, 'cross-story table revision after body cursor')
+  assert.deepEqual(locate(crossCtrl, crossModel), { index: 0, hit: false }, 'cross-story table revision after body cursor')
 })

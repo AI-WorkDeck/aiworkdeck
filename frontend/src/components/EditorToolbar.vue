@@ -2106,7 +2106,10 @@ export default {
       try {
         const r = await this.call('resolve_revision_at_cursor', { action })
         if (!r || r.success !== true) {
-          const msg = (r && r.message) || this.$t('editor.toolbar.resolveCurrentFailed')
+          // dev-board#2253: no change under the caret: the worker only selects the next one; a second press resolves it.
+          const msg = r && r.code === 'MOVED_TO_NEXT_REVISION' ? this.$t('editor.toolbar.resolveCurrentMovedToNext')
+            : r && r.code === 'NO_REVISION_AT_CURSOR' ? this.$t('editor.toolbar.resolveCurrentFailed')
+              : (r && r.message) || this.$t('editor.toolbar.resolveCurrentFailed')
           try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
           return r
         }

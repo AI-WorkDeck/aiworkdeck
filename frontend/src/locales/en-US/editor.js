@@ -518,6 +518,7 @@ export default {
     rejectAll: 'Reject all tracked changes',
     rejectAllShort: 'Reject all',
     resolveCurrentFailed: 'No tracked change at the cursor',
+    resolveCurrentMovedToNext: 'No tracked change at the cursor. The next one is selected; press again to resolve it',
     resolveAllFailed: 'Could not resolve tracked changes in bulk',
     revisionView: 'Markup view',
     revisionViewAll: 'Inline markup',

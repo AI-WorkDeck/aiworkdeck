@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Alle bijgehouden wijzigingen weigeren",
     "rejectAllShort": "Alles weigeren",
     "resolveCurrentFailed": "Geen bijgehouden wijziging bij de cursor",
+    "resolveCurrentMovedToNext": "Geen bijgehouden wijziging bij de cursor. De volgende is geselecteerd; klik nogmaals om die af te handelen",
     "resolveAllFailed": "Kon bijgehouden wijzigingen niet in bulk verwerken",
     "revisionView": "Revisieweergave",
     "revisionViewAll": "Inline-opmaak",

@@ -522,6 +522,7 @@ export default {
     rejectAll: '拒绝全部修订',
     rejectAllShort: '全拒绝',
     resolveCurrentFailed: '光标处没有可处置的修订',
+    resolveCurrentMovedToNext: '光标处没有修订，已选中下一条；再点一次即可处置',
     resolveAllFailed: '批量处置修订失败',
     revisionView: '修订显示方式',
     revisionViewAll: '正文内显示修订',

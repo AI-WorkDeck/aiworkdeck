@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Từ chối tất cả thay đổi",
     "rejectAllShort": "Từ chối tất cả",
     "resolveCurrentFailed": "Không có thay đổi được theo dõi tại con trỏ",
+    "resolveCurrentMovedToNext": "Không có thay đổi được theo dõi tại con trỏ. Đã chọn thay đổi tiếp theo; nhấn lần nữa để xử lý",
     "resolveAllFailed": "Không thể xử lý hàng loạt các thay đổi được theo dõi",
     "revisionView": "Chế độ xem đánh dấu",
     "revisionViewAll": "Đánh dấu nội tuyến",

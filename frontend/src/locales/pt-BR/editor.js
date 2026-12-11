@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Rejeitar todas as alterações controladas",
     "rejectAllShort": "Rejeitar tudo",
     "resolveCurrentFailed": "Nenhuma alteração controlada no cursor",
+    "resolveCurrentMovedToNext": "Nenhuma alteração controlada no cursor. A próxima foi selecionada; clique novamente para resolvê-la",
     "resolveAllFailed": "Não foi possível resolver as alterações controladas em lote",
     "revisionView": "Exibição de marcações",
     "revisionViewAll": "Marcação embutida",

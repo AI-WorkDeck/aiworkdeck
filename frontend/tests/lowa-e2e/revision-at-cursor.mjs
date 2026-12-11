@@ -83,9 +83,14 @@ try {
     assert.equal(miss.success, false, label + ': cursor after all revisions must fail')
     assert.doesNotMatch(miss.message || '', /Unknown action/)
     assert.equal((await revisions()).count, 1)
-    // A cursor before the remaining revision defaults to the first revision after the cursor (#1287).
+    // A cursor before the remaining revision moves to the first revision after the cursor (#1287): the first press
+    // only selects it (dev-board#2253: never resolve a change the user has not seen), the second resolves it.
     await ok('select_paragraph', { index: 0 })
     await ok('collapse_selection', { to: 'start' })
+    const moved = await command('resolve_revision_at_cursor', { action: 'reject' })
+    assert.equal(moved.success, false, label + ': press 1 resolves nothing')
+    assert.equal(moved.code, 'MOVED_TO_NEXT_REVISION', label + ': press 1 selects the next revision')
+    assert.equal((await revisions()).count, 1)
     await ok('resolve_revision_at_cursor', { action: 'reject' })
     assert.equal((await revisions()).count, 0)
     const finalText = firstText + '\n乙方应当交付。'
@@ -93,7 +98,7 @@ try {
     await ok('load_document', { name: 'resolved-cursor.docx', bytes: await exportBytes() })
     assert.equal(await text(), finalText, label + ': final DOCX roundtrip')
     assert.equal((await revisions()).count, 0)
-    console.log('PASS ' + label + ': selected only, forward revision resolved from earlier cursor, post-revision no-hit rejected, DOCX roundtrip')
+    console.log('PASS ' + label + ': selected only, forward revision selected then resolved from earlier cursor, post-revision no-hit rejected, DOCX roundtrip')
   }
 } finally {
   await browser.close()

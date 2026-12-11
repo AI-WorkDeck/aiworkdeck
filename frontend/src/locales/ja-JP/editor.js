@@ -510,6 +510,7 @@ export default {
     "rejectAll": "すべての変更履歴を却下",
     "rejectAllShort": "すべて却下",
     "resolveCurrentFailed": "カーソル位置に変更履歴がありません",
+    "resolveCurrentMovedToNext": "カーソル位置に変更履歴がありません。次の変更を選択しました。もう一度押すと処理します",
     "resolveAllFailed": "変更履歴を一括で処理できませんでした",
     "revisionView": "マークアップ表示",
     "revisionViewAll": "インライン マークアップ",

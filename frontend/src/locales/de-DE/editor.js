@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Alle nachverfolgten Änderungen ablehnen",
     "rejectAllShort": "Alle ablehnen",
     "resolveCurrentFailed": "Keine nachverfolgte Änderung an der Cursorposition",
+    "resolveCurrentMovedToNext": "Keine Änderung an der Cursorposition. Die nächste ist markiert; erneut klicken, um sie zu bearbeiten",
     "resolveAllFailed": "Änderungsnachverfolgungen konnten nicht massenweise verarbeitet werden",
     "revisionView": "Markierungsansicht",
     "revisionViewAll": "Markierungen inline",

@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Отклонить все исправления",
     "rejectAllShort": "Отклонить все",
     "resolveCurrentFailed": "В позиции курсора нет исправлений",
+    "resolveCurrentMovedToNext": "В позиции курсора нет исправлений. Выбрано следующее; нажмите ещё раз, чтобы обработать его",
     "resolveAllFailed": "Не удалось обработать исправления массово",
     "revisionView": "Вид исправлений",
     "revisionViewAll": "Исправления в тексте",

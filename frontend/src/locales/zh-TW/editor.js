@@ -510,6 +510,7 @@ export default {
     "rejectAll": "拒絕全部修訂",
     "rejectAllShort": "全拒絕",
     "resolveCurrentFailed": "游標處沒有可處置的修訂",
+    "resolveCurrentMovedToNext": "游標處沒有修訂，已選取下一條；再點一次即可處置",
     "resolveAllFailed": "批次處置修訂失敗",
     "revisionView": "修訂顯示方式",
     "revisionViewAll": "正文內顯示修訂",

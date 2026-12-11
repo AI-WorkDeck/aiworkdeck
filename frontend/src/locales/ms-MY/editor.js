@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Tolak semua perubahan susulan",
     "rejectAllShort": "Tolak semua",
     "resolveCurrentFailed": "Tiada perubahan susulan di kursor",
+    "resolveCurrentMovedToNext": "Tiada perubahan susulan di kursor. Perubahan seterusnya dipilih; tekan sekali lagi untuk menyelesaikannya",
     "resolveAllFailed": "Tidak dapat menyelesaikan perubahan susulan secara pukal",
     "revisionView": "Paparan penanda",
     "revisionViewAll": "Penanda sebaris",

@@ -510,6 +510,7 @@ export default {
     "rejectAll": "Tolak semua perubahan terlacak",
     "rejectAllShort": "Tolak semua",
     "resolveCurrentFailed": "Tidak ada perubahan terlacak di kursor",
+    "resolveCurrentMovedToNext": "Tidak ada perubahan terlacak di kursor. Perubahan berikutnya dipilih; tekan lagi untuk menyelesaikannya",
     "resolveAllFailed": "Tidak dapat menyelesaikan perubahan terlacak secara massal",
     "revisionView": "Tampilan markup",
     "revisionViewAll": "Markup sebaris",
