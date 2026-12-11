@@ -22,10 +22,22 @@
   const when = (iso) => { try { return new Date(iso).toLocaleString((D && D.E.locale && D.E.locale()) || undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) } catch { return iso } }
   const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
   // AI text → safe HTML: escape first, then bold, list items and paragraphs.
+  // A paragraph may mix text lines and list items ('Agenda (20 minutes):' then bullets):
+  // consecutive list lines become one <ul>, the other lines stay a paragraph (#2157).
+  const LIST_ITEM = /^\s*(?:[-*•]|\d+[.)])\s+/
   function md(s) {
-    return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map((p) => (/^\s*([-*•]|\d+[.)])\s/m.test(p)
-      ? '<ul>' + p.split('\n').map((l) => l.replace(/^\s*([-*•]|\d+[.)])\s+/, '')).filter(Boolean).map((l) => '<li>' + l + '</li>').join('') + '</ul>'
-      : '<p>' + p.replace(/\n/g, '<br>') + '</p>')).join('')
+    return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map((p) => {
+      const runs = []
+      for (const line of p.split('\n')) {
+        if (!line.trim()) continue
+        const item = LIST_ITEM.test(line), last = runs[runs.length - 1]
+        if (last && last.item === item) last.lines.push(line)
+        else runs.push({ item, lines: [line] })
+      }
+      return runs.map((r) => (r.item
+        ? '<ul>' + r.lines.map((l) => '<li>' + l.replace(LIST_ITEM, '') + '</li>').join('') + '</ul>'
+        : '<p>' + r.lines.join('<br>') + '</p>')).join('')
+    }).join('')
   }
   const aiText = (el, text) => { el.innerHTML = md(text) }
   const ai = (prompt, purpose) => awd.ai.request(prompt, { purpose, timeoutMs: 120000, system: 'You assist a US-licensed startup lawyer inside AI WorkDeck. Be concise, practical and accurate; never invent facts about the client. Answer in the language of the lawyer\'s interface: ' + (document.documentElement.lang || 'en') + '.' })
