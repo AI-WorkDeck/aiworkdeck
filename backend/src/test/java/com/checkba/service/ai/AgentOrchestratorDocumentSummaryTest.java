@@ -416,7 +416,7 @@ class AgentOrchestratorDocumentSummaryTest {
         ScriptModel model = runEmptySummaries();
         assertEquals(4, model.calls.get(), "exactly one retry, no third call");
         String reply = persisted();
-        assertTrue(reply.contains("<final>正文已写入《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>"), reply);
+        assertTrue(reply.contains("<final>正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>"), reply);
         assertFalse(reply.contains("已保存"), "never claims the save");
         assertFalse(reply.contains("回读"), "never claims a read-back");
     }
@@ -424,7 +424,7 @@ class AgentOrchestratorDocumentSummaryTest {
     @Test
     void noActiveFileUsesTheGenericDocumentName() {
         run(startStream(), AiMessage.from("信件正文。"), AiMessage.from(""), AiMessage.from(""));
-        assertTrue(persisted().contains("正文已写入当前文档。"), persisted());
+        assertTrue(persisted().contains("正文已发往当前文档。"), persisted());
     }
 
     @Test
@@ -432,7 +432,7 @@ class AgentOrchestratorDocumentSummaryTest {
         appLanguage = "en-US";
         runEmptySummaries();
         String reply = persisted();
-        assertTrue(reply.contains("The text was written into \u201c起诉状.docx\u201d. The AI did not produce a summary"), reply);
+        assertTrue(reply.contains("The text was sent to \u201c起诉状.docx\u201d. The AI did not produce a summary"), reply);
         assertFalse(reply.contains("has been saved"));
     }
 
