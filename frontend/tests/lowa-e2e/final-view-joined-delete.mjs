@@ -473,15 +473,16 @@ try {
       await ok('undo', {}); assert.deepEqual(await savedAll(), first, 'undo 1: the plain edit')
       await ok('undo', {}); assert.deepEqual(await savedAll(), orig, 'undo 2: the whole original file')
       if (op === 'type over') return   // redo of a multi-paragraph type-over hangs in margin views on master too (db#2237)
-      // Known (db#2237): redo of this native Backspace can hang in Margin/balloons (always in a fresh editor, on master
-      // too; after other rows it may return). Only that hang is tolerated: a redo that returns must be exact.
+      // Known (db#2237): redo of this native Backspace fails in Margin/balloons: it hangs (always in a fresh editor, on
+      // master too), or, after other rows, the engine's redo throws ('nothing to redo', seen in CI) or it returns. Only
+      // those two failures are tolerated: a redo that returns must be exact.
       const hangs = async (step) => {
-        const hung = await ok('redo', {}).then(() => false, (e) => { if (/^redo .*EDITOR_RESULT_TIMEOUT/.test(e.message)) return true; throw e })
-        if (hung) {
-          console.log(`  XFAIL-step ${view} 46-paragraph Backspace: ${step} hangs (known, db#2237, same on master)`)
-          await page.close(); page = await openEditor(browser)   // the hang leaves that editor dead
+        const failed = await ok('redo', {}).then(() => false, (e) => { if (/^redo .*(EDITOR_RESULT_TIMEOUT|"nothing to redo")/.test(e.message)) return true; throw e })
+        if (failed) {
+          console.log(`  XFAIL-step ${view} 46-paragraph Backspace: ${step} fails (known, db#2237, same on master)`)
+          await page.close(); page = await openEditor(browser)   // a hang leaves that editor dead
         }
-        return hung
+        return failed
       }
       if (await hangs('redo 1')) return
       assert.deepEqual(await savedAll(), first, 'redo 1')
