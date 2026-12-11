@@ -101,6 +101,18 @@ npm run test:lowa-revision-roundtrip     # tests/lowa-e2e/revision-roundtrip.mjs
 另有日/德/法排版一轮（dev-board#1957，`_typography-roundtrip.mjs`）：`fixtures/contracts/ml-*.docx` 用 modify_paragraph 做字符级修订，逐字节断言接受/拒绝后的正文（含 U+00A0 / U+202F）、删除不碰未改动的标点与空格、改动的金额整词划线（`1 000,50` 的窄不换行空格算千分位）。
 `ROUNDTRIP_DUMP=<dir>` 落下导出件与比对 JSON。比对规则与日期约定（w:date 是本地时间、按 Word 惯例写 Z）见 `_revision-structure.mjs`。
 
+## AI 改有他人修订的文档（dev-board#2234 / #2237 / #2244）
+
+```bash
+cd frontend
+LOWA_ENGINE_DIR=<引擎目录> AI_REDLINE_OUT=/tmp/redline-fail node tests/lowa-e2e/ai-tracked-redlines.mjs > out.jsonl
+```
+
+不调模型：每一步都是编排器发给 worker 的原样 AI 命令（`__agent: true`），在真引擎上跑 11 种 AI 操作 × 4 种修订视图 × 有无用户先手编辑，共 88 行，全程约 22 分钟（重活，先占 heavy slot）。不进必跑 CI（要真引擎）。
+判定看导出的 .docx（`_redline-model.py`，字符级）：他人修订的作者、日期一个不能丢、不能被接受、不能改归属；新修订只能挂在 AI 作者名下；撤销回到操作前整份文档，重做回到操作后。
+`AI_REDLINE_WORKER=<office_thread.js>` 换成待测 worker；失败行的四份 docx（pre/op/undo/redo）落在 `AI_REDLINE_OUT`。
+已知失败按卡登记在脚本的 `EXPECTED_FAIL`，**严格**：列表里的行转绿会报 XPASS 并以退出码 1 结束，修复 PR 必须同时删掉对应那一行。
+
 ## 覆盖场景
 
 1. 修订模式下退格删除文档原文——光标逐字越过（PR#164 卡死回归）
