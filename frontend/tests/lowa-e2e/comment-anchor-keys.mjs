@@ -170,6 +170,51 @@ try {
       }
     }
   }
+
+  // dev-board#2210 (RC 0.94.1 RC2 row 2 send-back): undo / redo of a key that deletes at a comment's range edge must
+  // give the range back. Q's two sequences on the review document, track changes on. Every step checks the saved docx.
+  // KNOWN-FAILING until engine r13: hiding tracked changes (Final view, margin view, and the final-text read that
+  // completion and inline review run in All view) goes through SwRangeRedline::Hide/Show, which moves the comment mark
+  // past a deletion at its boundary. Those cases log XFAIL and do not fail the run; an XPASS means r13 landed: make them strict.
+  const caretInDingXing = async (n) => { const at = await caretAfterXing(); for (let i = 0; i < 2 - n; i++) await ok('move_cursor', { dir: 'left' }); return at }
+  // The saved range must still cover 定型, whether or not those characters are tracked as deleted.
+  const rangeState = async () => {
+    const zip = await JSZip.loadAsync(Uint8Array.from(await exportBytes()))
+    const d = await zip.file('word/document.xml').async('string')
+    const n = (re) => (d.match(re) || []).length
+    const m = d.match(/<w:commentRangeStart\b[^>]*>([\s\S]*?)<w:commentRangeEnd\b/)
+    const covered = m ? [...m[1].matchAll(/<w:(?:t|delText)\b[^>]*>([^<]*)</g)].map((x) => x[1]).join('') : null
+    return { rangeStart: n(/<w:commentRangeStart\b/g), rangeEnd: n(/<w:commentRangeEnd\b/g), reference: n(/<w:commentReference\b/g), covered }
+  }
+  const intact = (st) => st.rangeStart === 1 && st.rangeEnd === 1 && st.reference === 1 && st.covered === '定型'
+  const key = async (n, k) => { await caretInDingXing(n); await page.focus('[data-lo-ime]'); await page.keyboard.press(k); await new Promise((r) => setTimeout(r, 400)); await ok('get_doc_kind') }
+  // run 1: Backspace after 型, Delete before 定 (the whole range is now deleted), undo, undo, redo, redo.
+  // run 2: Backspace on 定, undo, redo, undo; then Backspace after 型, undo.
+  const RUNS = [
+    ['run 1', [[2, 'Backspace'], [0, 'Delete'], 'undo', 'undo', 'redo', 'redo']],
+    ['run 2', [[1, 'Backspace'], 'undo', 'redo', 'undo', [2, 'Backspace'], 'undo']],
+  ]
+  const UNDO_MODES = [
+    { name: 'All view, track changes on', view: 'all', read: false, strict: true },
+    { name: 'All view, track changes on, with the completion read the app runs after each key', view: 'all', read: true, strict: false },
+    { name: 'Final view, track changes on', view: 'final', read: false, strict: false },
+  ]
+  for (const mode of UNDO_MODES) {
+    // Final view hides 型 once it is deleted, so the caret cannot be placed by 定型 for run 1's second key there.
+    for (const [run, steps] of RUNS.filter(([r]) => mode.view !== 'final' || r === 'run 2')) {
+      await commentOnDingXing({ track: true, view: mode.view })
+      const label = `undo/redo on the review document, ${mode.name}, ${run}: the saved range covers 定型 after every step`
+      let bad = null
+      for (const [i, st] of steps.entries()) {
+        if (Array.isArray(st)) await key(st[0], st[1]); else await ok(st)
+        if (mode.read) await exec('get_completion_context', {})
+        const state = await rangeState()
+        if (!bad && !intact(state)) bad = { step: i + 1, did: Array.isArray(st) ? st[1] : st, state }
+      }
+      if (mode.strict) check(label, !bad, bad)
+      else console.log(bad ? `XFAIL ${label}  (known, db#2210, engine r13) ${JSON.stringify(bad)}` : `XPASS ${label}  (db#2210 fixed: make this run strict)`)
+    }
+  }
 } finally { await browser.close(); server.close() }
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)

@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Kerja ini belum dikemukakan ke Pustaka Kes Pasukan",
   "loadingHistory": "Memuatkan sejarah versi…",
   "loadFailedDesc": "Gagal memuatkan sejarah versi. Sila cuba lagi kemudian.",
+  "foreignRepositoryDesc": "Folder sejarah versi projek ini milik projek lain ({path}). Sejarah versi dijeda untuk melindungi fail anda; tiada apa-apa dalam folder anda diubah. Alihkan atau namakan semula folder itu, kemudian buka semula projek untuk memulakan sejarah baharu.",
   "notEnabledTitle": "Sejarah Versi dimatikan untuk projek ini",
   "notEnabledDesc": "Sama ada anda mematikannya, atau folder projek ini terlalu besar untuk diaktifkan secara automatik. Anda boleh mengaktifkannya pada bila-bila masa dengan butang di bawah.",
   "enable": "Hidupkan Sejarah Versi",

@@ -26,7 +26,8 @@ function makeVm(extra = {}, events = [], wait = setTimeout) {
     uploadBytes: async () => {},
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
-  Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {} }, extra)
+  // noteViewPosition (db#2193, tested in engine-heap-ceiling) would send one more command after a save
+  Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {} }, extra)
   liveVms.push(vm)
   return vm
 }

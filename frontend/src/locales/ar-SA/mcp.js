@@ -88,7 +88,7 @@ export default {
   "localWarn": "يظهر الرمز مرة واحدة فقط، فانسخه الآن. التشغيل مجددًا يُصدر رمزًا جديدًا ويُبطل الرمز القديم.",
   "localClaude": "أمر Claude Code",
   "localCodex": "إعداد Codex (~/.codex/config.toml)",
-  "localCursor": "إعداد Cursor (~/.cursor/mcp.json)",
+  "localCursor": "إعداد Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop وعملاء stdio الآخرون (claude_desktop_config.json)",
   "localCopy": "نسخ"
 }

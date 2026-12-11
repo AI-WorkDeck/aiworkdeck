@@ -9,7 +9,7 @@
 
 <p align="center">
   程序员早就有了自己的 IDE：文件、编辑、检索、版本、AI，都在一个窗口里。<br>
-  <strong>AI WorkDeck 把这套基础设施带给法律与专业文档工作</strong>——以案为单位，结论标着出处，AI 修改全部落为原生 Word 修订，并支持通过本机 MCP 由 Claude Code、Cursor 或 Codex 驱动。
+  <strong>AI WorkDeck 把这套基础设施带给法律与专业文档工作</strong>——以案为单位，结论标着出处，AI 修改全部落为原生 Word 修订，并支持通过本机 MCP 由 Claude Code、Grok Build（原 Cursor）或 Codex 驱动。
 </p>
 
 <p align="center">
@@ -20,7 +20,6 @@
 
 <p align="center">
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/releases/latest"><img src="https://img.shields.io/github/v/release/AI-WorkDeck/aiworkdeck?cacheSeconds=3600" alt="最新版本"></a>
-  <a href="https://github.com/AI-WorkDeck/aiworkdeck/stargazers"><img src="https://img.shields.io/github/stars/AI-WorkDeck/aiworkdeck" alt="GitHub Stars"></a>
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml"><img src="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml/badge.svg" alt="持续集成状态"></a>
   <a href="legal/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="AGPL-3.0-or-later"></a>
   <br>
@@ -28,9 +27,35 @@
 </p>
 
 <p align="center">
-  <a href="https://workdeck.ai/api/video?id=promo-zh"><img src=".github/assets/readme/hero-zh.webp" alt="AI WorkDeck 真实界面：左边是案件卷宗，中间是正在编辑的起诉状，右边是 AI 助手。点击观看 2 分钟宣传片。" width="100%"></a>
-  <br><sub>▶ 点击截图观看 2 分钟宣传片。真实界面，虚构案件。</sub>
+  <a href="https://www.bilibili.com/video/BV1vPCuzCEDk"><img src=".github/assets/readme/hero-mcp-redline-zh.webp" alt="全部是真实录屏，没有模拟界面：Claude Code 通过 MCP 对供货合同提出修改，AI WorkDeck 展示提案供审阅，点击接受后，同一份 .docx 在 Microsoft Word 中打开，可见署名 Claude Code · MCP 的修订。" width="100%"></a>
+  <br><sub>真实录屏：Claude Code → AI WorkDeck → Microsoft Word。▶ <a href="https://www.bilibili.com/video/BV1vPCuzCEDk">45 秒演示</a> · <a href="https://workdeck.ai/api/video?id=promo-zh">2 分钟宣传片</a>。案件为虚构。</sub>
 </p>
+
+<a id="quickstart"></a>
+
+## 快速上手：Claude Code → Word 修订
+
+1. 安装[桌面版](https://workdeck.ai/zh/start)（macOS / Windows），打开放着 `.docx` 的案件文件夹，或者使用 [`demo/seed/en`](demo/seed/en) 里的虚构供货纠纷案卷。
+2. 打开 **设置 → MCP → 本机 MCP 服务**，复制令牌（`awdm_...`）。
+3. 接入 Claude Code：
+
+```bash
+claude mcp add aiworkdeck -e AWD_MCP_TOKEN=awdm_... -e AWD_MCP_URL=http://127.0.0.1:5269/mcp -- npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2
+```
+
+在 Mac 上用 v0.94.1 实测：服务打开之后，从接入到收到第一条回答不到 30 秒。接着粘贴一条提示词：
+
+| 提示词 | 效果 |
+|---|---|
+| `List my AI WorkDeck projects and the Word files in each.` | 列出案件和其中的 Word 文件，不做任何修改。 |
+| `Search my Supply Dispute project for "liquidated damages" and quote each hit with its file name.` | 在整个案卷里检索，逐条引用原文并标明文件。 |
+| `Read 01-Supply-Agreement.docx and summarise the delivery and payment terms in five bullets.` | 读一份文件并归纳要点。 |
+| `Read 04-Correspondence.docx and list every deadline or notice period it mentions, with the date and who has to act.` | 从往来函件中梳理期限、日期和责任方。 |
+| `Compare clauses 3.2 and 8.2 of 01-Supply-Agreement.docx with 02-Amendment-No-1.docx and propose minimal tracked changes in AI WorkDeck, with a reason for each edit.` | 提出修订提案，在 AI WorkDeck 里等你接受或拒绝。 |
+| `In 01-Supply-Agreement.docx, propose a tracked change that adds one sentence to Article 7 so that confidentiality survives termination for three years.` | 以修订形式插入一句条款。 |
+| `Check 01-Supply-Agreement.docx for defined terms that are used inconsistently and propose tracked-change fixes, one reason per edit. If there are none, say so and change nothing.` | 核对定义术语；用法一致时不做任何修改。 |
+
+以上提示词都在 Claude Code 中对英文示范案卷实际跑过。Agent 只提出修改；你点击接受后文件才会变化，Word 里显示署名 `Claude Code · MCP` 的修订。
 
 ## 为什么是 IDE
 
@@ -71,24 +96,18 @@
 
 <sub>截图均使用虚构演示案件。界面支持 20 种语言。</sub>
 
-## 接入 Claude Code、Cursor 或任意 MCP 客户端
+## MCP 连接如何工作
 
-AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP](https://modelcontextprotocol.io) 服务器，让你手头的编程或推理 Agent 读取案卷并**提议** `.docx` 修改，绝不静默覆盖原稿。
+AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP](https://modelcontextprotocol.io) 服务器。你的 Agent 读取案卷并**提议** `.docx` 修改，自己从不直接写文件。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/mcp-flow-zh-dark.svg">
-    <img src=".github/assets/readme/mcp-flow-zh-light.svg" alt="本机 MCP 文档修订执行架构：外部 Agent 通过 propose_revision 提交结构化提案，经唯一命中校验后由人工审阅并落为原生 Word 字符级修订。" width="100%">
+    <img src=".github/assets/readme/mcp-flow-zh-light.svg" alt="本机 MCP 文档修订执行架构：外部 Agent 通过 propose_revision 提交结构化提案，经唯一命中校验后由人工审阅并落为原生 Word 精确修订。" width="100%">
   </picture>
 </p>
 
-在桌面端打开 **设置 → MCP → 本机 MCP 服务**，复制一次性令牌，一行命令即可连接：
-
-```bash
-claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."
-```
-
-同时开箱支持 Cursor、Windsurf、Zed、Cline、Codex 与仅支持 stdio 的客户端（如 Claude Desktop，应用内已自带零依赖 stdio 桥接器）。你接受提案后，修改会以原生字符级修订（`w:ins` / `w:del`）落入文档，并署名来源客户端（例如 `Claude Code · MCP`）。完整配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
+支持 HTTP 的客户端可以不用桥接器：`claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp --header "Authorization: Bearer awdm_..."`。Grok Build（原 Cursor）、Codex、Windsurf、Zed、Cline 与 Claude Desktop 的配置见 [MCP 服务器快速上手 →](docs/mcp-server.md)
 
 ## 视频教程
 
@@ -121,7 +140,7 @@ DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
-- <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出字符级 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
+- <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
 
 <a id="今天已经可以检查什么"></a>
@@ -132,7 +151,7 @@ DEMO_LANG=zh docker compose -f demo/compose.yml up --build
 
 | 基础能力 | 查看实现 |
 |---|---|
-| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中字符级修订、保留痕迹并可从检查点恢复 | [工程深度文章](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md) · [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
+| 直接操作文档的智能体：在内嵌 LibreOffice WASM 编辑器中精确修订、保留痕迹并可从检查点恢复 | [工程深度文章](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md) · [编辑原语](docs/AI_EDITOR_PRIMITIVES.md) · [编辑器桥接](frontend/src/zetaoffice/) |
 | 本机 MCP 文档修订执行（`propose_revision`）与零依赖 stdio 桥接器 | [MCP 快速上手](docs/mcp-server.md) · [stdio 桥接器](tools/mcp-stdio-bridge/) |
 | 能检测锚点变化的依据关联；可扩展的证据提供方接口 | [依据关联契约](docs/EVIDENCE_CONTRACT.md) · [提供方示例](examples/hello-evidence-plugin/) |
 | 基于 Git 的历史、三方文档合并、段落级来源归属 | [版本引擎](backend/src/main/java/com/checkba/version/) |

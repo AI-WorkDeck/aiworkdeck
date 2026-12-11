@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "開始記錄",
   "vlUnnamedProject": "未命名專案",
   "vlProjectTypePending": "專案類型待定",
-  "vlListedCompanyLine": "上市公司：{name}",
   "vlTargetCompanyLine": "標的公司：{name}",
   "vlAddVariable": "新增變數",
   "vlGoBack": "返回上一頁",

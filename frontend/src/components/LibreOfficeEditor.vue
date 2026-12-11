@@ -342,6 +342,30 @@ async function waitFor(cond, timeoutMs) {
   while (!cond() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
   return cond()
 }
+// Slow exports (dev-board#2169): an export that blocks the office thread for 250 ms or more
+// must not start while the user is typing or within 3.5 s of the last key (a key 0-3 s after
+// a pause must land at once). The crash-loss ceiling then rises to max(60 s, 4x export).
+// Small documents (export < 250 ms) keep the 1.5 s idle gate and the 10 s ceiling.
+const SLOW_EXPORT_MS = 250
+const SLOW_EXPORT_IDLE_MS = 3500
+function autoSaveGate(lastExportMs, cmdBusy) {
+  const exportMs = Number(lastExportMs) || 0
+  const slow = exportMs >= SLOW_EXPORT_MS
+  const idleMs = slow ? Math.max(SLOW_EXPORT_IDLE_MS, autoSaveIdleMs(exportMs)) : autoSaveIdleMs(exportMs)
+  const base = cmdBusy || slow ? FORCE_SAVE_DIRTY_AGE_BUSY_MS : FORCE_SAVE_DIRTY_AGE_MS
+  return { idleMs, forceAfterMs: Math.max(base, 4 * exportMs) }
+}
+
+// dev-board#2196: Writer drops mouse moves while an export runs, so a drag that overlaps an autosave
+// export loses its selection (Format Painter then paints the paragraph only). Autosave never starts
+// while a mouse button is down or within 300 ms of a press; a press with no release is ignored after 30 s.
+const POINTER_SAVE_HOLD_MS = 300
+const POINTER_STUCK_MS = 30000
+function pointerHoldsSave(downAt, upAt, now) {
+  if (!downAt) return false
+  if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
+  return now - downAt < POINTER_SAVE_HOLD_MS
+}
 
 export default {
   name: 'LibreOfficeEditor',
@@ -1590,6 +1614,9 @@ export default {
             this._interactionAnnounced = true
             uni.$emit('awd:doc-interaction', { fileId: this.file && this.file.id })
           }
+        } else if (msg.type === 'pointer') {
+          if (msg.down) this._pointerDownAt = Date.now()
+          else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
           this.inputError = String(msg.message || '')
         } else if (msg.type === 'modified') {
@@ -1808,6 +1835,7 @@ export default {
       if (executor !== this.executor || !r || !r.success || !(r.limitBytes > 0)) return
       this.appendLog('[heap] engine ' + Math.round(r.usedBytes / 1048576) + ' / ' + Math.round(r.limitBytes / 1048576) + ' MB')
       const ratio = r.usedBytes / r.limitBytes
+      if (ratio < policy.recycleAt && !this.dirty) this.noteViewPosition() // 崩溃重装的是最后一次保存，脏稿上的位置可能偏几段；过线后的换新流程自己取位置
       this.watchEngineHeap(ratio >= policy.recycleAt ? ENGINE_HEAP_WATCH_MS : Math.max(ENGINE_HEAP_WATCH_MS,
         Math.min(policy.checkEveryMs, (policy.recycleAt * r.limitBytes - r.usedBytes) / ENGINE_HEAP_FAST_GROWTH_BYTES_PER_MS)))
       if (ratio >= policy.hardAt && Date.now() >= (this._ceilingRetryAt || 0)) { this.renewAtCeiling(); return }
@@ -1825,6 +1853,16 @@ export default {
         if (quiet || this.saving || this._imeComposing || this.memoryRenewing) this.watchEngineHeap(delayMs)
         else this.checkEngineHeap()
       }, delayMs)
+    },
+    // dev-board#2193：引擎崩溃后已经问不到光标在哪，所以平时（每次保存成功、每次量堆）顺手记一笔，
+    // 崩溃重装后放回去。worker 只在段落索引现成时才答（ifIndexed），不会为记位置重建索引。
+    async noteViewPosition() {
+      const executor = this.executor, fileId = this.file && this.file.id
+      if (!executor || fileId == null || this.memoryRenewing || this._engineRenewal) return
+      let r = null
+      try { r = await executor.executeCommand('get_view_position', { ifIndexed: true }, { background: true }) } catch (e) { return }
+      if (executor !== this.executor || !this.file || this.file.id !== fileId || !r || !r.success || r.indexed === false) return
+      this._lastViewPosition = { fileId, position: r }
     },
     // 硬上限（dev-board#2174）：不等 8 秒安静。顺序决定不丢字——
     // 1) 键盘从引擎挪到宿主输入框（组字中先等它上屏）；2) 已发进引擎的按键跑完、AI 命令结束；
@@ -1958,14 +1996,15 @@ export default {
         this.appendLog('  revision view restored: ' + renewal.revisionView + ' ' + !!(v && v.success))
         this.uiRefreshKey++
       }
+      // 换新与崩溃恢复都把光标放回原处，视图随光标滚过去（dev-board#2193；崩溃时用最近一次记下的位置）
+      let restored = false
+      if (renewal.position) {
+        let r = null
+        try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
+        this.appendLog('  view position restored: ' + JSON.stringify(r))
+        restored = !!(r && r.success)
+      }
       if (renewal.kind === 'renew') {
-        let restored = false
-        if (renewal.position) {
-          let r = null
-          try { r = await this.executor.executeCommand('restore_view_position', renewal.position, { background: true }) } catch (e) { /* 位置恢复失败不影响编辑 */ }
-          this.appendLog('  view position restored: ' + JSON.stringify(r))
-          restored = !!(r && r.success)
-        }
         if (renewal.ceiling) await this.finishCeilingRenew(restored && this.docKind === 'writer')
         uni.showToast({ title: this.$t('editor.engineRenewed'), icon: 'none', duration: 4000 })
         return
@@ -1993,7 +2032,9 @@ export default {
       }
       this._guestGoneAt = Date.now()
       // 重装后告诉用户恢复到了哪一刻、有没有没保存上的改动（不能静默丢改动）。
-      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView() }
+      const last = this._lastViewPosition
+      this._engineRenewal = { kind: 'crashed', unsaved: !!this.dirty || !!this.saving, lastSavedAt: this._lastSavedAt || 0, revisionView: this.currentRevisionView(),
+        position: last && this.file && last.fileId === this.file.id ? last.position : null }
       this.appendLog('render-process-gone（' + reason + '）→ 重启引擎并重装当前文档')
       // 进程里的文档已经没了：脏标记与预取字节都作废，保存闸等重装结果说话。
       this.dirty = false
@@ -2934,6 +2975,11 @@ export default {
     async autoSave() {
       if (!this.dirty || this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       if (this.saving) { this.scheduleAutoSave(); return } // a save is in flight — retry after it
+      if (pointerHoldsSave(this._pointerDownAt, this._pointerUpAt, Date.now())) {
+        clearTimeout(this._saveTimer)
+        this._saveTimer = setTimeout(() => this.autoSave(), 150)
+        return
+      }
       // 假死根因修复：export_document 是全文档同步序列化，跑在 office 线程上会把
       // Qt 事件循环（滚动/输入/重绘）整段冻住。AI 修订风暴期间 modify 不断，旧的
       // 15s max-wait 会把导出硬塞进风暴中间 → 用户「完全无法滚动的假死」。
@@ -2943,11 +2989,10 @@ export default {
       const sinceCmd = Date.now() - Math.max(this._lastCmdAt || 0, this._lastInteractionAt || 0)
       // 大文档整篇导出本身就要十几秒（150 页基准 12–17s），期间输入冻住；上限至少取
       // 上次导出耗时的 4 倍，冻住的时间不超过编辑时间的约五分之一。
-      const forceAfter = Math.max(this._cmdBusy > 0 ? FORCE_SAVE_DIRTY_AGE_BUSY_MS : FORCE_SAVE_DIRTY_AGE_MS, 4 * (this._lastExportMs || 0))
       // 空闲门随导出耗时伸缩（office-tier1 O8）：14MB 演示文稿一次导出冻住 2.5–4s，固定 1.5s 空闲门让
       // 每次停笔都触发一次冻结（逐字慢打实测每键 ~3.4s 才上屏）。改为上次导出耗时的 2 倍、夹在 1.5–8s；
-      // 小文件不变。崩溃丢失上限仍由 forceAfter 兜底。
-      const idleNeeded = autoSaveIdleMs(this._lastExportMs)
+      // 小文件不变。崩溃丢失上限仍由 forceAfter 兜底。慢导出（≥250ms）另见 autoSaveGate（dev-board#2169）。
+      const { idleMs: idleNeeded, forceAfterMs: forceAfter } = autoSaveGate(this._lastExportMs, this._cmdBusy > 0)
       if ((this._cmdBusy > 0 || sinceCmd < idleNeeded) && dirtyAge < forceAfter) {
         clearTimeout(this._saveTimer)
         this._saveTimer = setTimeout(() => this.autoSave(), 2000)
@@ -3296,6 +3341,7 @@ export default {
         this.appendLog('  ← saved to backend (fileId=' + fileId + ')')
         this._lastSavedAt = Date.now()
         this.scheduleEngineHeapCheck()
+        this.noteViewPosition()
         this.appendLog('[perf] save bytes=' + (u8 ? u8.length : 0) + ' export=' + (tUpload - tExp) + 'ms upload=' + (Date.now() - tUpload) + 'ms total=' + (Date.now() - tExp) + 'ms')
         this._savePaused = false
         this._saveRetryAttempt = 0

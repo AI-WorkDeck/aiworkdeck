@@ -88,7 +88,7 @@ export default {
   "localWarn": "Токен показывается только один раз, поэтому скопируйте его сейчас. Повторное включение выдаст новый токен, а старый перестанет действовать.",
   "localClaude": "Команда для Claude Code",
   "localCodex": "Настройка Codex (~/.codex/config.toml)",
-  "localCursor": "Настройка Cursor (~/.cursor/mcp.json)",
+  "localCursor": "Настройка Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop и другие stdio-клиенты (claude_desktop_config.json)",
   "localCopy": "Копировать"
 }

@@ -49,6 +49,16 @@ public class UserService {
     }
 
     /**
+     * "admin" in any letter case is reserved: AdminAccessService grants admin rights with
+     * equalsIgnoreCase, so a self-registered "Admin" would become an administrator.
+     */
+    private static void rejectReservedUsername(String username) {
+        if ("admin".equalsIgnoreCase(username.trim())) {
+            throw new IllegalArgumentException(LangText.of("该用户名不可用", "This username is not available"));
+        }
+    }
+
+    /**
      * 用户注册
      */
     public User register(String username, String password, String displayName) {
@@ -61,6 +71,7 @@ public class UserService {
         if (password.length() < 6) {
             throw new IllegalArgumentException(LangText.of("密码长度不能少于6位", "Password must be at least 6 characters"));
         }
+        rejectReservedUsername(username);
 
         // 检查用户名是否已存在
         if (userRepository.findByUsername(username).isPresent()) {
@@ -85,6 +96,7 @@ public class UserService {
         if (!StringUtils.hasText(username)) {
             throw new IllegalArgumentException(LangText.of("用户名不能为空", "Username cannot be empty"));
         }
+        rejectReservedUsername(username);
         if (userRepository.findByUsername(username).isPresent()) {
             throw new IllegalArgumentException(LangText.of("用户名已存在", "Username already exists"));
         }

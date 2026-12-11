@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -244,5 +245,45 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 "出错轮的落库丢掉了工具过程卡，历史里只剩一句错误提示，"
                         + "用户看不出 AI 动过哪些文件：" + saved);
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-stream-error").status());
+    }
+
+    @Test
+    @DisplayName("流开始后供应商断供、看门狗到点终止：用户看到出错状态，已出的半截正文保留，不重放（dev-board#2213）")
+    void watchdogStallAfterPartialTextEndsInAVisibleErrorAndKeepsTheText() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(
+                new StreamingChatLanguageModel() {
+                    @Override
+                    public void generate(List<ChatMessage> messages,
+                                         dev.langchain4j.model.StreamingResponseHandler
+                                                 <dev.langchain4j.data.message.AiMessage> handler) {
+                        generate(messages, List.of(), handler);
+                    }
+                    @Override
+                    public void generate(List<ChatMessage> messages,
+                                         List<dev.langchain4j.agent.tool.ToolSpecification> tools,
+                                         dev.langchain4j.model.StreamingResponseHandler
+                                                 <dev.langchain4j.data.message.AiMessage> handler) {
+                        calls.incrementAndGet();
+                        handler.onNext("第一条：付款期限为验收后三十日");
+                        if (handler instanceof ReasoningStreamingHandler rh) rh.onKeepAlive();
+                        // 看门狗到点时走的就是这一条（AgentStreamHandler.armInactivityWatchdog）
+                        handler.onError(new java.util.concurrent.TimeoutException("流式响应停滞超过 180 秒"));
+                    }
+                });
+
+        run("conv-stall");
+
+        String saved = lastPersistedAssistantText("conv-stall");
+        assertTrue(saved.contains("第一条：付款期限为验收后三十日"), "已经流出的半截正文要留在历史里：" + saved);
+        assertTrue(saved.contains("[生成出错，已中断]"), "历史里要看得出这一轮是中断的，不是写完了：" + saved);
+        String payload = errorPayload();
+        assertFalse(payload.isBlank(), "用户要收到一条 error 事件，界面结束转圈：" + sseEvents);
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-stall").status(),
+                "运行状态要落成 ERROR，不能一直 RUNNING");
+        assertEquals(1, sseEvents.stream().filter("error"::equals).count(), "只推一次 error：" + sseEvents);
+        assertEquals(1, calls.get(), "半截正文已经推给用户，不能再重放一次请求");
+        System.out.println("[2213] error payload: " + payload);
+        System.out.println("[2213] persisted: " + saved);
     }
 }

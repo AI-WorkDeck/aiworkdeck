@@ -381,6 +381,8 @@ function paragraphNumberingOf(paragraph) {
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
 const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
+// Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
+let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
 let completionSnapshot = null;
 let completionSeq = 0;
@@ -443,20 +445,39 @@ function hasParagraphSpanningDeletion() {
         return body.compareRegionStarts(c, to) === 1; // 本段段尾在另一端之前 = 跨过了段落标记
       } finally { releaseUno(c); }
     };
-    const en = xModel.getRedlines().createEnumeration();
-    while (!value && en.hasMoreElements()) {
-      const r = en.nextElement();
-      let rs = null, re = null;
+    // Final/Margin view hide a deleted paragraph mark by really joining the two paragraphs, so the position check
+    // sees one paragraph there. In those views the redline carries its hidden text instead: a deleted mark shows up as
+    // a second paragraph in it. null = no hidden text (inline view): use the position check; a failed read counts as
+    // yes, like every unreliable read here (dev-board#2169).
+    const hiddenSpans = function (r) {
+      let t = null, ten = null, first = null, second = null;
       try {
-        let type = '';
-        try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
-        if (type !== 'Delete') continue;
-        rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
-        if (!rs || !re) continue;
-        try { value = spans(rs, re) || spans(re, rs); }
-        catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
-      } finally { releaseUno(r, rs, re); }
-    }
+        t = r.getPropertyValue('RedlineText');
+        if (!t) return null;
+        ten = t.createEnumeration();
+        if (ten.hasMoreElements()) first = ten.nextElement();
+        if (ten.hasMoreElements()) second = ten.nextElement();
+        return !!second;
+      } catch (e) { return true; } finally { releaseUno(second, first, ten, t); }
+    };
+    const en = xModel.getRedlines().createEnumeration();
+    try {
+      while (!value && en.hasMoreElements()) {
+        const r = en.nextElement();
+        let rs = null, re = null;
+        try {
+          let type = '';
+          try { type = String(r.getPropertyValue('RedlineType') || ''); } catch (e) { value = true; break; }
+          if (type !== 'Delete') continue;
+          const hidden = hiddenSpans(r);
+          if (hidden !== null) { value = hidden; continue; }
+          rs = r.getPropertyValue('RedlineStart'); re = r.getPropertyValue('RedlineEnd');
+          if (!rs || !re) continue;
+          try { value = spans(rs, re) || spans(re, rs); }
+          catch (e) { /* 不在正文（表格、脚注、页眉页脚）：不影响正文段落索引 */ }
+        } finally { releaseUno(r, rs, re); }
+      }
+    } finally { releaseUno(en); }
   } catch (e) { value = true; }
   spanningDeletionCache = { model: xModel, revision: reviewRevision, value: value };
   return value;
@@ -465,7 +486,315 @@ function hasParagraphSpanningDeletion() {
 // 跟着内容走，索引照样可用。只前进正文版本号（补全令牌、宿主的版本围栏照常失效），不重建索引：
 // 重建 1800 段要半秒，期间 office 线程被占住，律师打的字排在后面上屏。
 let textOnlyEditDepth = 0;
+// dev-board#2169 (c1): a collapsed Backspace/Delete inside one body paragraph changes no paragraph structure, so,
+// like a typed run, it keeps the paragraph index (one rebuild is ~450 ms at 1,500 paragraphs and the first reader
+// after every key paid it). Model-based, never view-based: in Final view a caret that looks mid-paragraph can sit at
+// the model start of a paragraph whose previous mark is a hidden tracked deletion; isStartOfParagraph sees the model
+// and keeps the full path. Selections, paragraph starts (Backspace) and ends (Delete, also before a table), and
+// anything outside the body text (cells, headers, footnotes) keep the full invalidation.
+function inParagraphDelete(forward) {
+  if (!isWriterDoc()) return false;
+  let body = null, bodyStart = null, c = null;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (!vc.isCollapsed()) return false;
+    body = xModel.getText(); bodyStart = body.getStart();
+    try { body.compareRegionStarts(bodyStart, vc); } catch (e) { return false; }   // another story
+    try { if (vc.getPropertyValue('Cell')) return false; } catch (e) { /* no cell property: body text */ }
+    c = body.createTextCursorByRange(vc);
+    return forward ? !c.isEndOfParagraph() : !c.isStartOfParagraph();
+  } catch (e) { return false; }
+  finally { releaseUno(c, bodyStart, body); }
+}
+// Final/Margin view join the two paragraphs around a deleted paragraph mark; a new tracked deletion then leaves the
+// joined paragraph's cached object reading '' (typed text does not; e2e final-view-delete-index). Such an index is
+// dropped before the delete and the next reader rebuilds it. Neither the key nor the index build scans the redlines
+// (~850 ms at 1,000 tracked changes, dev-board#2166): they use the cached answer, and an unknown one counts as joined,
+// which is master's behaviour (drop the index). View changes and exports refresh the cache; Enter and deletions
+// inside one paragraph carry it (spanningKeepDepth).
+function knownSpanningOrYes() {
+  return spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision ? spanningDeletionCache.value : true;
+}
+function deleteKey(forward, dispatch) {
+  const inPara = inParagraphDelete(forward);
+  if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
+    retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
+  }
+  const target = charBeforeHiddenMark(forward);
+  if (target) {
+    try { deleteInline(target, function () { textOnlyIf(inPara, dispatch); }); }
+    finally { releaseUno(target.range); }
+  } else if (!ctrl.getViewCursor().isCollapsed()) acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true);
+  else textOnlyIf(inPara, dispatch);
+}
+// dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
+// before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
+// still moves. Text after the hidden mark, Margin view, untracked keys and a hidden deleted word are fine.
+// Such a key deletes in the inline view, where the engine takes it, and the view comes back. Final view keeps hidden
+// text out of the body, so the character the key means is the one next to the caret there; the inline view puts
+// deleted text (an earlier key's, or the mark) back beside the caret. So the character is selected in Final view,
+// the selection is carried through the switch, and exactly that selection is deleted.
+// The check reads only the text portions from that character to the paragraph end, never the document's redlines.
+// A Delete redline that starts after the character and does not end there is a candidate; Final view also drops the
+// end of a deletion that stops at the paragraph end, so the candidate's hidden text must hold a paragraph break.
+// A selection that reaches a hidden mark goes wrong in both hidden-redline views (QA R5, dev-board#2234): Final view
+// strikes only the text after the mark; Margin view accepts the other reviewer's pending mark deletion and can drop
+// earlier tracked deletions or file live text under that reviewer's name. Backspace/Delete/Cut, typing over the
+// selection, paste/replace and the editing tool's delete all take the same detour (acrossHiddenMark) and delete
+// exactly the selected model range in the inline view; hidden text inside it is already a pending deletion and stays
+// one. The view the user was in comes back.
+function finalViewTracked() {
+  return isWriterDoc() && recordChangesOn() && readShowChanges() === false && readShowChangesInMargin() !== true;
+}
+function hiddenViewTracked() {
+  return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
+}
+function charBeforeHiddenMark(forward) {
+  if (!finalViewTracked()) return null;
+  let body = null, c = null, cStart = null, keep = false;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (!vc.isCollapsed()) return null;
+    try { if (vc.getPropertyValue('Cell')) return null; } catch (e) { /* no cell property: body text */ }
+    body = xModel.getText();
+    c = body.createTextCursorByRange(vc);
+    if (forward ? c.isEndOfParagraph() : c.isStartOfParagraph()) return null;   // a paragraph join: the engine takes it
+    if (!(forward ? c.goRight(1, true) : c.goLeft(1, true))) return null;
+    const ch = String(c.getString());
+    if (ch.length !== 1) return null;
+    cStart = c.getStart();
+    if (!hiddenMarkAfter(body, cStart)) return null;
+    keep = true;
+    return { range: c, ch: ch, forward: forward };
+  } catch (e) { return null; }   // another story or unreadable: leave the key to the engine
+  finally { releaseUno(cStart, body); if (!keep) releaseUno(c); }
+}
+function selectionBeforeHiddenMark(forward) {
+  if (!hiddenViewTracked()) return null;
+  let body = null, c = null, cStart = null, cEnd = null, keep = false;
+  try {
+    const vc = ctrl.getViewCursor();
+    if (vc.isCollapsed()) return null;
+    try { if (vc.getPropertyValue('Cell')) return null; } catch (e) { /* no cell property: body text */ }
+    body = xModel.getText();
+    c = body.createTextCursorByRange(vc);
+    cStart = c.getStart(); cEnd = c.getEnd();
+    if (!hiddenMarkAfter(body, cStart, cEnd, true, readShowChangesInMargin() === true ? MARGIN_SCAN_PARAS : SELECTION_SCAN_PARAS)) return null;
+    keep = true;
+    return { range: c, ch: null, forward: forward };
+  } catch (e) { return null; }
+  finally { releaseUno(cEnd, cStart, body); if (!keep) releaseUno(c); }
+}
+// Is there a hidden deleted paragraph mark after `start`, up to the end of the paragraph holding `end` (or `start`)?
+// Reads only the text portions of those (hidden-view) paragraphs. A key's character must come before the mark (a
+// deletion starting at the caret is the engine's); a selection may start right at it (Shift+Right from the join), and
+// any deletion whose hidden text holds a break is enough. In Final view the detour is correct for any selection and
+// costs only the view switch, so a selection over more than SELECTION_SCAN_PARAS paragraphs takes it without reading
+// them all. Margin views read up to MARGIN_SCAN_PARAS (~10 pages, ~0.2 s): an inline-recorded entry there shifts
+// margin undo, so a selection of a few pages without a mark stays a native edit (E review, dev-board#2234). Past that
+// (~0.9 ms per paragraph to read: 5.5 s for a 6,000-paragraph select-all) the inline detour takes it; it undoes exactly
+// there, where a native select-all undo hangs (dev-board#2237).
+const SELECTION_SCAN_PARAS = 40, MARGIN_SCAN_PARAS = 200;
+function hiddenMarkAfter(body, start, end, selection, cap) {
+  let rest = null, paras = null;
+  try {
+    rest = body.createTextCursorByRange(start);
+    if (end) rest.gotoRange(end, true);
+    rest.gotoEndOfParagraph(true);
+    paras = rest.createEnumeration();
+    const open = {};
+    let seen = 0, n = 0;
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (cap && ++n > cap) return true;
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          try {
+            const type = String(t.getPropertyValue('TextPortionType'));
+            if (type === 'Text') { if (!selection) seen += String(t.getString()).length; continue; }   // a selection counts from seen=0
+            if (type !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+            const id = String(t.getPropertyValue('RedlineIdentifier'));
+            if (!t.getPropertyValue('IsStart')) { delete open[id]; continue; }
+            if (selection) { if (hiddenTextHoldsBreak(t)) return true; continue; }
+            if (seen > 0) open[id] = hiddenTextHoldsBreak(t);
+          } finally { releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    for (const k in open) if (open[k]) return true;
+    return false;
+  } finally { releaseUno(paras, rest); }
+}
+// Runs a selection edit (fn) safely when the selection reaches a hidden deleted mark; else as is.
+// Final view: in the inline view (deleteInline). Margin/balloons: the engine deletes each piece of the selection between
+// hidden marks correctly there and undoes it in place, so the pieces are deleted in that view (deleteAroundMarks). An
+// inline-recorded entry among margin-recorded ones shifts their undo by the hidden text (QA: Cmd+Z replayed one
+// paragraph up and split it), and a margin-recorded entry undone inline hangs (#587). Only a selection over
+// MARGIN_SCAN_PARAS paragraphs, or an unreadable one (another story), takes the inline detour there. deleteOnly: the
+// pieces are the whole edit (a key); else fn runs after them at the caret they leave (type-over, paste/replace).
+function acrossHiddenMark(fn, title, deleteOnly) {
+  const target = selectionBeforeHiddenMark(false);
+  if (!target) return fn();
+  try {
+    if (readShowChangesInMargin() === true) {
+      const marks = marksInside(target.range);
+      if (marks && !marks.length) return fn();   // the mark only touches an edge: the engine handles that
+      if (marks) return deleteAroundMarks(target.range, marks, fn, title, deleteOnly);
+    }
+    return deleteInline(target, fn, title);
+  } finally { releaseUno(target.range); }
+}
+// Starts of the hidden deleted marks strictly inside `range` (margin views), or null when it spans more than
+// MARGIN_SCAN_PARAS paragraphs or cannot be read (the inline detour then takes it).
+function marksInside(range) {
+  let body = null, cur = null, s = null, e = null, paras = null;
+  const marks = [];
+  try {
+    body = xModel.getText(); s = range.getStart(); e = range.getEnd();
+    cur = body.createTextCursorByRange(s); cur.gotoRange(e, true);
+    paras = cur.createEnumeration();
+    let n = 0;
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (++n > MARGIN_SCAN_PARAS) { releaseUno.apply(null, marks); marks.length = 0; return null; }
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          let at = null, keep = false;
+          try {
+            if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete'
+              || !t.getPropertyValue('IsStart') || !hiddenTextHoldsBreak(t)) continue;
+            at = t.getStart();
+            if (body.compareRegionStarts(s, at) === 0 || body.compareRegionStarts(e, at) === 0) continue;
+            marks.push(at); keep = true;
+          } finally { releaseUno(t); if (!keep) releaseUno(at); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    return marks;
+  } catch (err) { releaseUno.apply(null, marks); return null; }
+  finally { releaseUno(paras, cur, e, s, body); }
+}
+// The boundaries are held as text cursors: a range anchor (portion/range getStart/End) does not survive a deletion
+// over other reviewers' redlines (probe: the selection end died after the last piece; the edit was done but reported
+// as failed and a type-over lost its text), a cursor is moved along by the engine.
+function deleteAroundMarks(range, marks, fn, title, deleteOnly) {
+  const body = xModel.getText(), vc = ctrl.getViewCursor();
+  const anchors = [range.getStart()].concat(marks, [range.getEnd()]);
+  const bounds = [];
+  let um = null;
+  try {
+    anchors.forEach(function (a) { bounds.push(body.createTextCursorByRange(a)); });
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
+    try {
+      for (let i = bounds.length - 1; i > 0; i--) {   // last piece first: earlier boundaries stay where they are
+        const c = body.createTextCursorByRange(bounds[i - 1]);
+        try { c.gotoRange(bounds[i], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
+      }
+      // the deletion is done: placing the caret must not turn it into a reported failure
+      try { vc.gotoRange(bounds[bounds.length - 1], false); } catch (e) { try { vc.gotoRange(bounds[0], false); } catch (e2) {} }
+      return deleteOnly ? { success: true } : fn();
+    } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+  } finally { releaseUno.apply(null, bounds.concat(anchors, [body])); }
+}
+// A failed or missing read counts as a break: the detour deletes the same character either way.
+function hiddenTextHoldsBreak(portion) {
+  let t = null, en = null, first = null, second = null;
+  try {
+    t = portion.getPropertyValue('RedlineText');
+    if (!t) return true;
+    en = t.createEnumeration();
+    if (en.hasMoreElements()) first = en.nextElement();
+    if (en.hasMoreElements()) second = en.nextElement();
+    return !!second;
+  } catch (e) { return true; } finally { releaseUno(second, first, en, t); }
+}
+function wholeRange(range) {
+  const body = xModel.getText();
+  try { return body.createTextCursorByRange(range); } catch (e) { return null; } finally { releaseUno(body); }
+}
+function oneCharAtEdge(range, ch) {
+  const body = xModel.getText();
+  let start = null, end = null;
+  try {
+    if (String(range.getString()) === ch) return body.createTextCursorByRange(range);
+    start = range.getStart();
+    const head = body.createTextCursorByRange(start);
+    head.goRight(1, true);
+    if (String(head.getString()) === ch) return head;
+    releaseUno(head);
+    end = range.getEnd();
+    const tail = body.createTextCursorByRange(end);
+    tail.goLeft(1, true);
+    if (String(tail.getString()) === ch) return tail;
+    releaseUno(tail);
+    return null;
+  } catch (e) { return null; } finally { releaseUno(start, end, body); }
+}
+function deleteInline(target, fn, title) {
+  const back = revisionViewState().mode;
+  withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
+  try {
+    // The text the switch brings back (the mark, an earlier key's deletion) can land on an edge of the selection and
+    // widen it. Take the one character Final view showed from the matching edge; if neither edge holds it, do nothing
+    // rather than delete text the lawyer did not see.
+    const one = target.ch == null ? wholeRange(target.range) : oneCharAtEdge(target.range, target.ch);
+    if (!one) return { success: false, message: 'the selection moved; nothing was deleted' };
+    const vc = ctrl.getViewCursor();
+    let s = null, e = null;
+    try { s = one.getStart(); e = one.getEnd(); vc.gotoRange(s, false); vc.gotoRange(e, true); } finally { releaseUno(s, e, one); }
+    // one undo entry for the whole edit (paste/replace writes a delete and an insert): margin views can only take an
+    // inline-recorded entry back through the inline view, and only the top entry is remembered
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '删除'); } catch (e) { um = null; }
+    let out;
+    try { out = fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+    // margin views undo an entry recorded in the inline view in the inline view too (dev-board#587, undoStep)
+    if (back === 'margin' || back === 'balloons') rememberInlineUndo();
+    // a tracked deletion keeps its (now struck) text selected: leave a caret where the key leaves it
+    if (!vc.isCollapsed()) { if (target.forward) vc.collapseToEnd(); else vc.collapseToStart(); }
+    return out;
+  } finally { withViewOnlyChange(function () { applyRevisionView(back); try { xModel.refresh(); } catch (e) {} }); }
+}
+function textOnlyIf(textOnly, fn) {
+  if (textOnly) { textOnlyEditDepth++; textOnlyEdits++; }
+  try { return fn(); } finally { if (textOnly) textOnlyEditDepth--; }
+}
 let textOnlyEdits = 0; // counts text-only inserts, so a suspended listener's one deferred invalidation keeps their meaning
+// dev-board#2169 (c1): Enter and a deletion inside one body paragraph cannot add a deleted paragraph mark, so the
+// cached spanning answer carries to the next revision. Enter is carried only while changes are recorded or deletions
+// are hidden: an untracked break typed inside inline-shown deleted text could leave a deletion across the new mark.
+let spanningKeepDepth = 0;
+function selectionInOneBodyParagraph(vc) {
+  let body = null, s = null, e = null;
+  try {
+    try { if (vc.getPropertyValue('Cell')) return false; } catch (x) { /* no cell property: body text */ }
+    body = xModel.getText(); s = vc.getStart(); e = vc.getEnd();
+    const spans = function (from, to) {
+      const c = body.createTextCursorByRange(from);
+      try { c.gotoEndOfParagraph(false); return body.compareRegionStarts(c, to) === 1; } finally { releaseUno(c); }
+    };
+    return !spans(s, e) && !spans(e, s);
+  } catch (x) { return false; }   // another story, or unreadable
+  finally { releaseUno(e, s, body); }
+}
+function keepsSpanningAnswer(action, p, tracked) {
+  if (action !== 'insert_paragraph' && action !== 'delete_selection') return false;
+  try {
+    const vc = ctrl.getViewCursor();
+    const replaces = action === 'delete_selection' || !!(p && p.replaceSelection);
+    if (replaces && !vc.isCollapsed() && !selectionInOneBodyParagraph(vc)) return false;
+    if (action === 'delete_selection') return true;
+    return tracked || !!xModel.getPropertyValue('RecordChanges') || revisionViewState().mode !== 'all';
+  } catch (e) { return false; }
+}
 // ---- 宿主整篇读的「最终文本」不切视图（台账 B11）-------------------------------
 // 即时审校/写作辅助要读「改后的样子」。原做法是读前把修订显示切到「隐藏删除」、读完切回：
 // 改过稿子之后这一切换要整篇重排（150 页实测 ~600 ms），期间 office 线程占住，律师打的字排在后面。
@@ -545,9 +874,13 @@ function bulkFinalTextPlan(action, p) {
 }
 
 function invalidateParaIndex() {
+  paraIndexEpoch++;
   const viewOnly = exportInFlight || viewChangeInFlight;
   if (textOnlyEditDepth > 0 && !viewOnly) {
     completionSnapshot = null; reviewRevision++;
+    // A text-only edit (in-paragraph insert or delete) never adds or removes a deleted paragraph mark: carry the
+    // answer forward, or every key in Final view would rescan all redlines (dev-board#2169).
+    if (spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
     if (paraIndex.ranges && paraIndex.model === xModel) paraIndex.revision = reviewRevision;
     for (const parked of parkedParaIndexes.values()) if (parked.model === xModel) parked.revision = reviewRevision;
     return;
@@ -568,7 +901,10 @@ function invalidateParaIndex() {
   paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
   // 导出同步切换修订显示并恢复 modified 标志，会触发只读的缓存失效；
   // 此窗口不可能插入人工编辑，补全令牌保留，接受时仍完整核对模型/位置/原文。
-  if (!viewOnly) { completionSnapshot = null; reviewRevision++; retireParkedParaIndexes(); }
+  if (!viewOnly) {
+    completionSnapshot = null; reviewRevision++; retireParkedParaIndexes();
+    if (spanningKeepDepth > 0 && spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision - 1) spanningDeletionCache.revision = reviewRevision;
+  }
 }
 // AI 的最终文本守卫切隐藏修订再切回时故意不 refresh（常态路径，见 runAgentCommandInMarginView）。
 // 但稿子里有整段被删（删到段落标记）时，切回内联后那一段的段落对象读出来是空串，重新枚举拿到的
@@ -614,6 +950,13 @@ function buildParaIndex() {
   return paraIndex;
 }
 function getParaIndex() { return (paraIndex.ranges && paraIndex.model === xModel) ? paraIndex : buildParaIndex(); }
+// True when getParaIndex() would not enumerate: a live index, or a parked one for this view at the current revision.
+function paraIndexReady() {
+  if (paraIndex.ranges && paraIndex.model === xModel) return true;
+  if (inlineReflowOwed === xModel) return false;
+  const parked = parkedParaIndexes.get(paraViewKey());
+  return !!parked && parked.model === xModel && parked.revision === reviewRevision;
+}
 // fn(index) 只许做读操作——段落对象失效抛异常时会重建索引再调一次 fn。
 function withParaIndex(fn) {
   try { return fn(getParaIndex()); }
@@ -815,7 +1158,15 @@ function rangeStartsEqual(a, b, body) {
 // IllegalArgumentException——那种情况回 null，宿主据此不做关联（宁可不挂，不猜）。
 function paraKeyOf(body, start, cache) {
   const temps = []; // without a cache, boundary ranges are this call's own (dev-board#2166)
-  try { return withParaIndex(function (ix) {
+  try {
+    // A range in another story (a cell, a header, or deleted text the margin view moved out of the body) makes
+    // body.compareRegion* throw. Inside withParaIndex that throw read as a stale index: a full rebuild (~0.5 s at
+    // 1,500 paragraphs) on every list that met one such comment or redline, and the retry threw again. Ask the
+    // body first; a foreign range has no body paragraph key (dev-board#2169).
+    let bodyStart = cache ? cache.bodyStart : null;
+    if (!bodyStart) { bodyStart = body.getStart(); if (cache) cache.bodyStart = bodyStart; else temps.push(bodyStart); }
+    try { body.compareRegionStarts(bodyStart, start); } catch (e) { return -1; }
+    return withParaIndex(function (ix) {
     if (!ix.total) return -1;
     // Bind the per-list cache to this index, including withParaIndex's retry
     // after a stale range. Native boundary proxies are expensive to recreate.
@@ -888,8 +1239,8 @@ function rangeLocator(start, end, cache, spanLength) {
 function releaseLocatorCache(cache) {
   if (!cache) return;
   if (cache.boundaries) for (const saved of cache.boundaries.values()) releaseUno(saved.start, saved.end);
-  releaseUno(cache.cursor, cache.body);
-  cache.boundaries = null; cache.cursor = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
+  releaseUno(cache.cursor, cache.bodyStart, cache.body);
+  cache.boundaries = null; cache.cursor = null; cache.bodyStart = null; cache.body = null; cache.lastParagraph = null; cache.ranges = null;
 }
 // rangeLocator for a range's own start (and end unless collapsed), freeing the two range handles it reads.
 function locateRange(range, collapsed) {
@@ -1225,17 +1576,19 @@ function typeOverSelection(vc, replace, title, insert) {
   let sel = '';
   if (replace) { try { sel = vc.getString() || ''; } catch (e) { sel = ''; } }
   if (!sel) return insert();
-  let um = null;
-  try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
-  try {
-    try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
-    vc.collapseToEnd();
-    const out = insert();
-    if (out && typeof out === 'object') out.replacedSelection = sel.length;
-    return out;
-  } finally {
-    if (um) { try { um.leaveUndoContext(); } catch (e) {} }
-  }
+  return acrossHiddenMark(function () {
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
+    try {
+      try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
+      vc.collapseToEnd();
+      const out = insert();
+      if (out && typeof out === 'object') out.replacedSelection = sel.length;
+      return out;
+    } finally {
+      if (um) { try { um.leaveUndoContext(); } catch (e) {} }
+    }
+  }, title || '输入');
 }
 
 // 用户在超链接末尾接着打字：新字不能沿用链接的字符样式（教程反馈 82）。
@@ -4587,21 +4940,33 @@ function withViewOnlyChange(fn) {
 // margin views therefore run in the inline view (runRevisionResolution) and
 // their undo entries are remembered; undo/redo take the same inline detour
 // only while such an entry is on top. Every other entry undoes where it is.
-const inlineUndoEntries = { undo: null, redo: null };
+// A stack per side: several inline-recorded entries can sit on the stack at once (dev-board#2234: two detoured
+// selection edits in a row), and undoing any of them in the margin view is the #587 hang.
+const inlineUndoEntries = { undo: [], redo: [] };
 function topUndoEntry(um, kind) {
   const titles = kind === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles();
   return { model: xModel, depth: titles.length, title: titles.length ? String(titles[0]) : '' };
 }
 function sameUndoEntry(a, b) { return !!a && !!b && a.model === b.model && a.depth === b.depth && a.title === b.title; }
+// Entries for another document, or deeper than their side's stack now (a new edit cleared the redo stack, undos
+// went below them), are stale: one could later match a margin-recorded entry and detour it into the #587 hang.
+function pruneInlineUndo(um) {
+  ['undo', 'redo'].forEach(function (k) {
+    const n = (k === 'undo' ? um.getAllUndoActionTitles() : um.getAllRedoActionTitles()).length;
+    inlineUndoEntries[k] = inlineUndoEntries[k].filter(function (e) { return e.model === xModel && e.depth <= n; });
+  });
+}
 function rememberInlineUndo() {
-  try { inlineUndoEntries.undo = topUndoEntry(xModel.getUndoManager(), 'undo'); inlineUndoEntries.redo = null; } catch (e) {}
+  try { pruneInlineUndo(xModel.getUndoManager()); inlineUndoEntries.undo.push(topUndoEntry(xModel.getUndoManager(), 'undo')); inlineUndoEntries.redo = []; } catch (e) {}
 }
 // One undo or redo step through `run` (the UndoManager, or Writer's own command).
 function undoStep(um, kind, run) {
   noteRedlinesMayHaveBeenRemoved();
   const other = kind === 'undo' ? 'redo' : 'undo';
-  const detour = isWriterDoc() && readShowChangesInMargin() === true
-    && sameUndoEntry(inlineUndoEntries[kind], topUndoEntry(um, kind));
+  try { pruneInlineUndo(um); } catch (e) {}
+  const top = isWriterDoc() && readShowChangesInMargin() === true ? topUndoEntry(um, kind) : null;
+  const at = top ? inlineUndoEntries[kind].findIndex(function (e) { return sameUndoEntry(e, top); }) : -1;
+  const detour = at >= 0;
   // dev-board#2173: one undo step can replay many document writes (a tracked edit in Final view
   // brings back each redline it touched), and each write calls back into the JS modify listener.
   // Take it off for the step and report one `modified` afterwards (resumeModifyListener), as the
@@ -4612,8 +4977,8 @@ function undoStep(um, kind, run) {
   withViewOnlyChange(function () { applyRevisionView('all'); try { xModel.refresh(); } catch (e) {} });
   try { step(); }
   finally { withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} }); }
-  inlineUndoEntries[other] = topUndoEntry(um, other);
-  inlineUndoEntries[kind] = null;
+  inlineUndoEntries[kind].splice(at, 1);
+  inlineUndoEntries[other].push(topUndoEntry(um, other));
 }
 
 // reserveGutter: only a user switch into balloons from another mode. Internal
@@ -5270,6 +5635,9 @@ function onlyReadsInFlight() {
   return true;
 }
 function yieldMacrotask() { return new Promise(function (r) { setTimeout(r, 0); }); }
+// dev-board#2169: sliced review reads (list_revisions sliced) yield this often; a superseded read says so by code.
+const REVIEW_READ_SLICE_MS = 40;
+const REVIEW_READ_SUPERSEDED = 'REVIEW_READ_SUPERSEDED';
 function postProgress(p, done, total) { if (p && p.__reqId) post('progress', { reqId: p.__reqId, done: done, total: total }); }
 // 批量改稿期间锁住控制器与动作锁：否则每一条修订 / 每一个属性写入都让 Writer
 // 重排版+重绘一次，150 命中实测每处 130-200ms 大头在这里，不在 LCS。锁在一批之内，
@@ -5643,17 +6011,33 @@ function reviewLayout(p) {
   const mode = revisionViewState().mode;
   // Only balloons/margin render revision cards; other views need positions only.
   const revisionCards = mode === 'balloons' || mode === 'margin';
-  const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
-  if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
   let cache = reviewLayoutCache;
   const fresh = p && p.fresh;   // true: re-read; false: reuse even after edits; unset: re-read after edits
-  if (!cache || cache.docSeq !== docSeq || cache.mode !== mode || fresh === true
-    || (fresh !== false && cache.revisionAtRead !== currentReviewRevision())) {
+  const unusable = !cache || cache.docSeq !== docSeq || cache.mode !== mode;
+  const superseded = !!(p && p.__superseded);
+  const read = !superseded && (unusable || fresh === true || (fresh !== false && cache.revisionAtRead !== currentReviewRevision()));
+  if (read && revisionCards && !(p && p.__revisions)) {
+    // dev-board#2169: read the revision metadata in slices so keys typed meanwhile land at once, then lay out.
+    return Promise.resolve(EXEC.list_revisions({ limit: 500, locate: false, sliced: true })).then(function (revisions) {
+      return reviewLayout(Object.assign({}, p, revisions && revisions.code === REVIEW_READ_SUPERSEDED
+        ? { __superseded: true } : { __revisions: revisions }));
+    });
+  }
+  const geometry = JSON.parse(ctrl.getPropertyValue('AwdReviewGeometry'));
+  if (geometry.version !== 1 || geometry.unit !== 'twip') return tableFail('Unsupported review geometry');
+  if (superseded) {
+    // dev-board#2169: an edit landed during the sliced metadata read. Answer positions from what we have
+    // (nothing yet: every card counts as unread and keeps the gutter); stale makes the host read again.
+    // A view-only invalidation (export, view round trip) also supersedes the read; then the revision has not
+    // moved, the cached metadata is still exact and the answer is stale:false even for fresh:true. Correct:
+    // nothing changed that a re-read would see.
+    if (unusable) cache = { docSeq: docSeq, mode: mode, revisionAtRead: -1, revisions: new Map(), comments: new Map(), truncated: false };
+  } else if (read) {
     const revisionAtRead = currentReviewRevision();
     const comments = EXEC.list_comments({ limit: 500, locate: false });
-    const revisions = revisionCards ? EXEC.list_revisions({ limit: 500, locate: false }) : { success: true, count: 0, revisions: [] };
+    const revisions = revisionCards ? p.__revisions : { success: true, count: 0, revisions: [] };
     if (!revisions.success || !comments.success) return tableFail('Review list unavailable');
-    // Both enumerations walk the same redline table in the same synchronous call.
+    // The geometry and the sliced read see the same redline table: that read ends on any edit (dev-board#2169).
     const nativeIds = new Map(geometry.revisions.map(r => [r.index, r.id]));
     cache = reviewLayoutCache = { docSeq: docSeq, mode: mode, revisionAtRead: revisionAtRead,
       revisions: new Map(), comments: new Map(), truncated: revisions.count >= 500 || comments.count >= 500 };
@@ -6170,6 +6554,7 @@ function resolveRedlinesWhere(pred, action) {
   if (sig(cur.rest) !== restSig) return { success: false, message: 'other tracked changes were altered' };
   return { success: true, action: action, resolved: resolved, kept: cur.rest.length };
 }
+const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
 const EXEC = {
   get_review_layout(p) { return reviewLayout(p); },
   set_review_balloons(p) {
@@ -6459,6 +6844,7 @@ const EXEC = {
       return Object.assign(postNativeKeys(keys), { text: rawText });
     }
     const vc = ctrl.getViewCursor();
+    return acrossHiddenMark(function () {
     // One paste may contain hundreds of paragraphs. Batch native layout and
     // JS modify callbacks for the entire replacement, including tracked edits.
     lockModel();
@@ -6476,6 +6862,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); }
+    }, p && p.clipboard ? '粘贴' : '替换');
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -6923,13 +7310,13 @@ const EXEC = {
     }
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'BACKSPACE', ch: '\b' }]);
     stepOverCommentEnds(false);
-    dispatchUno('.uno:SwBackspace');
+    deleteKey(false, function () { dispatchUno('.uno:SwBackspace'); });
     return { success: true };
   },
   delete_forward() {
     if (nativeKeyDoc()) return postNativeKeys([{ key: 'DELETE', ch: String.fromCharCode(127) }]);
     stepOverCommentEnds(true);
-    dispatchUno('.uno:Delete');
+    deleteKey(true, function () { dispatchUno('.uno:Delete'); });
     return { success: true };
   },
   // Tab / Shift+Tab（IME 覆盖层转发的唯一 Tab 动作）。Word/Writer 语义：光标在
@@ -8294,13 +8681,16 @@ const EXEC = {
   // [diagnostic] the font families the engine actually registered (device font
   // list). Ground truth for the CJK font-injection/alias chain — a family
   // missing here can only ever render via an alias to one that is present.
-  list_fonts() {
+  // The metric faces (AWD … Metric, dev-board#2231; bundled-fonts.js HIDDEN_FONT_FAMILIES) only stand in for
+  // 宋体/黑体/微软雅黑 and are never listed: a picked name would be written into the document. includeHidden: tests.
+  list_fonts(p) {
+    const showHidden = !!(p && p.includeHidden === true);
     try {
       const toolkit = css.awt.Toolkit.create(context);
       const dev = toolkit.createScreenCompatibleDevice(0, 0);
       const fds = dev.getFontDescriptors();
       const names = {};
-      for (let i = 0; i < fds.length; i++) { names[fds[i].Name] = true; }
+      for (let i = 0; i < fds.length; i++) { if (showHidden || !HIDDEN_FONT_NAME.test(fds[i].Name)) names[fds[i].Name] = true; }
       const families = Object.keys(names).sort();
       return { success: true, count: families.length, families: families };
     } catch (e) { return { success: false, message: errStr(e) }; }
@@ -8415,7 +8805,8 @@ const EXEC = {
     const vc = ctrl.getViewCursor();
     const had = (vc.getString() || '');
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    vc.setString('');
+    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true);
+    if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
   // [格式] character formatting on the CURRENT selection (select first, then
@@ -10270,13 +10661,10 @@ const EXEC = {
     // This synchronous list owns its caches: nothing survives edits or reloads.
     const locatorCache = {};
     let prevEnd = null;   // 上一条的 RedlineEnd，用来判「首尾相接」（见 contiguous）
-    try {
-      const redlines = xModel.getRedlines();
-      const en = index == null ? redlines.createEnumeration() : null;
-      let position = 0;
-      while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
-        const r = index != null ? redlines.getByIndex(index) : en.nextElement();
-        const currentIndex = index != null ? index : position++;
+    // dev-board#2169: the review panel and the margin cards ask for a sliced read (see the sliced driver below).
+    const sliced = !!(p && p.sliced) && index == null;
+    let lastStart = null;   // sliced only: this row's RedlineStart, released once the row is read
+    const readOne = function (r, currentIndex) {
         const it = { index: currentIndex };
         try { it.identifier = String(r.getPropertyValue('RedlineIdentifier')); } catch (e) {}
         // RedlineType 如实回传引擎原串（Insert / Delete / Format / ParagraphFormat /
@@ -10313,7 +10701,7 @@ const EXEC = {
             try { if (rs.getText().compareRegionStarts(rs, re) < 0) { const t = rs; rs = re; re = t; } } catch (e) { /* ranges from different stories stay as listed */ }
           }
           if (rs && re) {
-            curEnd = re;
+            curEnd = re; lastStart = rs;
             // 与上一条首尾相接？审阅面板据此把「连按 Backspace 产生的一串单字
             // 删除」并成一条卡片（用户反馈：一个字一条记录很不科学）。页边模式下
             // 删除文本被移出正文流，一串连续删除的区间会塌到同一个正文位置，正好
@@ -10334,6 +10722,7 @@ const EXEC = {
                   ? reviewBodyCursorAt(locatorCache, rs) : rs.getText().createTextCursorByRange(rs);
                 rc.gotoRange(re, true);
                 it.text = String(rc.getString() || '');
+                if (sliced && rc !== locatorCache.cursor) releaseUno(rc);
               } catch (e) {
                 // A table boundary can compare inside the body while its range
                 // belongs to a cell. Do not turn a failed body locator into an
@@ -10342,6 +10731,7 @@ const EXEC = {
                 const rc = rs.getText().createTextCursorByRange(rs);
                 rc.gotoRange(re, true);
                 it.text = String(rc.getString() || '');
+                if (sliced) releaseUno(rc);
               }
               spanLength = it.text.length; // Only the body span, never hidden deletion text.
             }
@@ -10371,14 +10761,14 @@ const EXEC = {
                 it.tableCells = tableCells[it.tableName] || (tableCells[it.tableName] = table.getCellNames().filter(function (name) { return !!table.getCellByName(name).getString(); }));
               }
             } catch (e) { it.inTable = false; }
-          }
+          } else if (sliced) releaseUno(rs, re);   // only one end: neither becomes lastStart/curEnd
         } catch (e) {}
+        if (sliced) releaseUno(prevEnd);
         prevEnd = curEnd;
         it.text = String(it.text || '');
-        out.push(it);
-      }
-    } catch (e) { return tableFail(errStr(e)); }
-    finally { releaseLocatorCache(locatorCache); }
+        return it;
+    };
+    const finishList = function () {
     // Only infer an imported table operation when every nonempty cell is covered in
     // full, with exactly the same author/type/engine timestamp. Partial cell edits
     // and unrelated same-minute changes stay separate.
@@ -10395,6 +10785,51 @@ const EXEC = {
     });
     out.forEach(function (r) { delete r.tableCells; });
     return { success: true, count: out.length, revisions: out, revision: currentReviewRevision(), documentSeq: docSeq };
+    };
+    if (sliced) {
+      // dev-board#2169: at 1,000 redlines one listing holds the office thread for about a second, and a key typed
+      // meanwhile waited for all of it. Sliced, the read yields every REVIEW_READ_SLICE_MS, so a key waits for one
+      // slice at most. An edit, a document switch or a view-only invalidation (export, view switch) between slices
+      // ends the read: rows from two document states never mix. The caller keeps what it has and reads again later.
+      // Across a yield it keeps only the previous row's end and its locator cache (body, cursor, paragraph boundaries
+      // of an index that cannot change unnoticed: any invalidation ends the read); all are released when it ends
+      // (releaseUno rule, dev-board#2166).
+      const model = xModel, seq = docSeq, revision = currentReviewRevision(), epoch = paraIndexEpoch;
+      return (async function () {
+        let redlines = null;
+        try {
+          redlines = xModel.getRedlines();
+          let sliceStart = Date.now();
+          for (let i = 0; out.length < limit && i < redlines.getCount(); i++) {
+            if (Date.now() - sliceStart >= REVIEW_READ_SLICE_MS) {
+              await yieldMacrotask();
+              if (model !== xModel || seq !== docSeq || revision !== currentReviewRevision() || epoch !== paraIndexEpoch) {
+                return { success: false, code: REVIEW_READ_SUPERSEDED, message: '修订已变化，请刷新后重试' };
+              }
+              sliceStart = Date.now();
+            }
+            const r = redlines.getByIndex(i);
+            try { out.push(readOne(r, i)); } finally {
+              if (locatorCache.currentStart === lastStart) locatorCache.currentStart = null;
+              releaseUno(lastStart, r); lastStart = null;
+            }
+          }
+        } catch (e) { return tableFail(errStr(e)); }
+        finally { releaseUno(prevEnd, redlines); prevEnd = null; releaseLocatorCache(locatorCache); }
+        return finishList();
+      })();
+    }
+    try {
+      const redlines = xModel.getRedlines();
+      const en = index == null ? redlines.createEnumeration() : null;
+      let position = 0;
+      while (index != null ? !out.length && index < redlines.getCount() : en.hasMoreElements() && out.length < limit) {
+        const r = index != null ? redlines.getByIndex(index) : en.nextElement();
+        out.push(readOne(r, index != null ? index : position++));
+      }
+    } catch (e) { return tableFail(errStr(e)); }
+    finally { releaseLocatorCache(locatorCache); }
+    return finishList();
   },
   goto_revision(p) {
     if (p && p.documentSeq != null && p.documentSeq !== docSeq) return tableFail('修订已变化，请刷新后重试');
@@ -11334,9 +11769,12 @@ const EXEC = {
   // 换引擎前后保持阅读位置。控制器的 restoreViewData 在本引擎上运行期调用不生效（实测读回仍在文首），
   // 所以记光标：Writer 记正文段号 + 段内偏移，Calc 记活动表与单元格，Impress 记当前页；
   // 恢复时把光标放回去，视图随光标滚到那里。
-  get_view_position() {
+  // ifIndexed（dev-board#2193）：宿主每次保存后顺手记一笔，供引擎崩溃后恢复用——这时只在段落索引现成
+  // （当前或停放的、正文没变）时才定位，否则答 indexed:false，绝不为了记位置重建索引（1500 段约 450 ms）。
+  get_view_position(p) {
     const out = { success: true };
     try {
+      if (isWriterDoc() && p && p.ifIndexed && !paraIndexReady()) { out.indexed = false; return out; }
       if (isWriterDoc()) {
         const vc = ctrl.getViewCursor();
         const loc = locateRange(vc, true);
@@ -14162,7 +14600,7 @@ function execCommand(reqId, action, params) {
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
       const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
-      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, action === 'insert_at_cursor') : body();
+      return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
@@ -14185,11 +14623,15 @@ function execCommand(reqId, action, params) {
 // 1000 处修订时一次退格约 790 次回调。键盘的退格/删除/剪切（先复制再 delete_backward）、粘贴、回车、输入和 AI 的
 // 单次编辑都经这里：执行期间摘下监听器，结束装回并补发一次 modified——宿主只要「改过了」这一个信号。只限 Writer：
 // Calc/Impress 的按键走 postNativeKeys，异步发回主线程，摘监听器盖不住。
+// Actions that may run as a text-only edit (insert_at_cursor; Backspace/Delete inside one paragraph, dev-board#2169).
+const TEXT_ONLY_CAPABLE_ACTIONS = new Set(['insert_at_cursor', 'delete_backward', 'delete_forward']);
 const SINGLE_EDIT_ACTIONS = new Set(['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_paragraph', 'insert_at_cursor']);
 // With the listener attached, a text-only insert's callbacks all fire inside textOnlyEditDepth and only advance the
 // revision, keeping the paragraph index (台账 B11). The one deferred invalidation must keep that meaning, or every
 // typed run retires the live and parked indexes and the next read rebuilds both.
-function withModifySuspended(fn, mayBeTextOnly) {
+// keepsSpanning: the edit and its deferred invalidation carry the spanning answer (sync edits only; an async one
+// leaves it unknown, which is safe).
+function withModifySuspended(fn, mayBeTextOnly, keepsSpanning) {
   const edits0 = textOnlyEdits;
   const resume = function () {
     if (!(mayBeTextOnly && textOnlyEdits !== edits0)) { resumeModifyListener(); return; }
@@ -14198,10 +14640,13 @@ function withModifySuspended(fn, mayBeTextOnly) {
   };
   suspendModifyListener();
   let r;
-  try { r = fn(); } catch (e) { resume(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
-  resume();
-  return r;
+  if (keepsSpanning) spanningKeepDepth++;
+  try {
+    try { r = fn(); } catch (e) { resume(); throw e; }
+    if (r && typeof r.then === 'function') return r.then(function (v) { resume(); return v; }, function (e) { resume(); throw e; });
+    resume();
+    return r;
+  } finally { if (keepsSpanning) spanningKeepDepth--; }
 }
 
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。

@@ -88,7 +88,7 @@ export default {
   "localWarn": "令牌只显示这一次，请立即复制。再次开启会签发新令牌，旧令牌随即失效。",
   "localClaude": "Claude Code 命令",
   "localCodex": "Codex 配置（~/.codex/config.toml）",
-  "localCursor": "Cursor 配置（~/.cursor/mcp.json）",
+  "localCursor": "Grok Build / Cursor 配置（~/.cursor/mcp.json）",
   "localStdio": "Claude Desktop 等 stdio 客户端（claude_desktop_config.json）",
   "localCopy": "复制"
 }

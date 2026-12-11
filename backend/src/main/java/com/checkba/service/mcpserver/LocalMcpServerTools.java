@@ -294,10 +294,14 @@ public class LocalMcpServerTools {
         }
     }
 
-    /** User-Agent 只取第一个产品名（"claude-code/2.0.1 (cli)" → "claude-code"），版本与注释不进署名。 */
+    /**
+     * 署名只取产品名：在 "/" 或 "(" 处截断（"claude-code/2.0.1 (cli)" → "claude-code"），版本与注释不进署名；
+     * clientInfo.name 里的空格保留（"Visual Studio Code"），连续空白并成一个，最长 40 字符。
+     */
     static String sanitizeClient(String name) {
-        String n = name == null ? "" : name.trim().split("[/\\s(]", 2)[0].replaceAll("[^A-Za-z0-9._-]", "");
-        if (n.length() > 40) n = n.substring(0, 40);
+        String n = name == null ? "" : name.split("[/(]", 2)[0]
+                .replaceAll("[^A-Za-z0-9._\\s-]", "").replaceAll("\\s+", " ").trim();
+        if (n.length() > 40) n = n.substring(0, 40).trim();
         return n.isEmpty() ? "client" : n;
     }
 

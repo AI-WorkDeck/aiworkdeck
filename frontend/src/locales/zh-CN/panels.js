@@ -518,7 +518,6 @@ export default {
   // variable-library.vue
   vlUnnamedProject: '未命名项目',
   vlProjectTypePending: '项目类型待定',
-  vlListedCompanyLine: '上市公司：{name}',
   vlTargetCompanyLine: '标的公司：{name}',
   vlAddVariable: '新增变量',
   vlGoBack: '返回上一页',

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.AI-WorkDeck/aiworkdeck",
+  "title": "AI WorkDeck",
+  "description": "Agents propose Word (.docx) tracked changes; a person accepts them in AI WorkDeck. Local only.",
+  "websiteUrl": "https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md",
+  "repository": {
+    "url": "https://github.com/AI-WorkDeck/aiworkdeck",
+    "source": "github",
+    "subfolder": "tools/mcp-stdio-bridge"
+  },
+  "version": "0.1.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@aiworkdeck/mcp-stdio-bridge",
+      "version": "0.1.2",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "AWD_MCP_TOKEN",
+          "description": "Token from AI WorkDeck: Settings > MCP > Local MCP service",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "AWD_MCP_URL",
+          "description": "Local endpoint shown in the same panel",
+          "default": "http://127.0.0.1:5269/mcp",
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

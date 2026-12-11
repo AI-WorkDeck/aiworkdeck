@@ -91,6 +91,10 @@ public class AgentOrchestrator {
     // 首字节时限：一个 token 都没到过时用这条（短得多）。停滞时限要照顾"生成长工具参数时中途静默"，
     // 但"从头到尾零字节"没有这种正当理由，让用户干等满 180s 纯粹是白等
     private static final int STREAM_FIRST_TOKEN_TIMEOUT_SECONDS = 60;
+    // 窗口内提前换家（dev-board#2233 后续）：回合第一轮只出过空白、无思考无工具增量时，静默这么久就先换家重发。
+    // 实测 DeepInfra 出一个换行后停 3–7 分钟（mt2 r5 4/4）；0 = 关，只按停滞时限。
+    @org.springframework.beans.factory.annotation.Value("${ai.stream.pre-text-stall-seconds:45}")
+    int preTextStallSeconds = 45;
     // Package visibility permits deterministic stalled-parser tests without waiting minutes.
     java.time.Duration attachmentPreparationTimeout = java.time.Duration.ofSeconds(120);
     java.time.Duration attachmentReadTimeout = java.time.Duration.ofSeconds(180);
@@ -445,6 +449,10 @@ public class AgentOrchestrator {
         int malformedToolRounds;
         // One tool-free completion round after a document stream omitted its chat summary.
         boolean documentSummaryOnly;
+        // The summary-only round answered with a tool call once already; the next one is final (dev-board#2229).
+        boolean documentSummaryRetried;
+        // 流式写入轮一个字正文都没落进文档的悄悄重试已用掉（dev-board#2238）：再空一次就是真错误，结束本轮
+        boolean emptyStreamRetried;
         // 上下文溢出后的强制压缩重试次数（每个成功完成的轮次清零；上限 1，压不动就终态）
         int overflowCompactions;
         // 当前活跃文档 ID（来自 activeContext 或 doc_open_file），用于修改前自动创建检查点
@@ -1313,6 +1321,8 @@ public class AgentOrchestrator {
         // A new submission has its own consent. Do not classify or narrow it using the old input.
         guard.abandonDecision();
         guard.documentSummaryOnly = false;
+        guard.documentSummaryRetried = false;
+        guard.emptyStreamRetried = false;
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -2727,6 +2737,7 @@ public class AgentOrchestrator {
         json.put("llmRetries", guard.llmRetries);
         json.put("malformedToolRounds", guard.malformedToolRounds);
         json.put("documentSummaryOnly", guard.documentSummaryOnly);
+        json.put("documentSummaryRetried", guard.documentSummaryRetried);
         json.put("overflowCompactions", guard.overflowCompactions);
         json.put("activeFileId", guard.activeFileId);
         json.put("defaultOutputFolderId", guard.defaultOutputFolderId);
@@ -2768,6 +2779,7 @@ public class AgentOrchestrator {
         guard.llmRetries = json.path("llmRetries").asInt();
         guard.malformedToolRounds = json.path("malformedToolRounds").asInt();
         guard.documentSummaryOnly = json.path("documentSummaryOnly").asBoolean();
+        guard.documentSummaryRetried = json.path("documentSummaryRetried").asBoolean();
         guard.overflowCompactions = json.path("overflowCompactions").asInt();
         guard.activeFileId = json.path("activeFileId").isNumber() ? json.path("activeFileId").longValue() : null;
         guard.defaultOutputFolderId = json.path("defaultOutputFolderId").isNumber() ? json.path("defaultOutputFolderId").longValue() : null;
@@ -3393,6 +3405,12 @@ public class AgentOrchestrator {
             // 读要在 setStreamingMode(false) 之前：关闭流式不清这个标记，但顺序摆错了容易被后来人改坏
             boolean streamWrote = editorBridgeService.hasStreamedContent(conversationId);
             editorBridgeService.setStreamingMode(conversationId, false);
+            // 流式轮一个字正文都没进文档（dev-board#2238）：第一次悄悄重来一轮（文档保持流式、
+            // 不发 doc_stream_end，用户面前没有失败提示）；第二次是真错误，结束本轮——
+            // 不再放模型改用插入/重写类工具即兴补救（那一路写出过一份夹着 30 个空段的副本）。
+            boolean emptyStream = wasStreaming && !streamWrote;
+            if (wasStreaming && streamWrote) guard.emptyStreamRetried = false;
+            boolean retryEmptyStream = emptyStream && !guard.emptyStreamRetried && !guard.isCancelled();
             // 通知前端流式写入结束：消费端冲掉缓冲后命令 worker 收尾
             //（写掉未换行的尾行/未闭合的尾表并复位 markdown 转换状态机）
             // wrote=false 表示这一轮一个字的正文都没送出去（dev-board#465），前端据此
@@ -3400,10 +3418,13 @@ public class AgentOrchestrator {
             if (wasStreaming) {
                 if (!streamWrote) {
                     log.warn("Streaming round for {} produced no document text (model likely wrapped the body "
-                            + "in a hidden protocol tag or never emitted it)", conversationId);
+                            + "in a hidden protocol tag or never emitted it){}", conversationId,
+                            retryEmptyStream ? "; retrying the round once" : "");
                 }
-                sendRunEvent(guard, "doc_stream_end",
-                        java.util.Map.of("status", "finished", "wrote", streamWrote));
+                if (!retryEmptyStream) {
+                    sendRunEvent(guard, "doc_stream_end",
+                            java.util.Map.of("status", "finished", "wrote", streamWrote));
+                }
             }
 
             // 检查是否被取消
@@ -3415,12 +3436,50 @@ public class AgentOrchestrator {
             
             // 确保在回调线程中也能访问 conversationId（解决 ThreadLocal 线程隔离问题）
             editorBridgeService.setCurrentConversationId(conversationId);
-            
+
+            if (retryEmptyStream) {
+                // 这一轮的回复（多半是又一次 doc_start_stream，或把正文包进了隐藏标签）不入栈、不执行
+                guard.emptyStreamRetried = true;
+                editorBridgeService.setStreamingMode(conversationId, true);
+                messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                        "[系统提醒] 刚才这一轮没有任何正文写进文档，文档仍是空的，流式写入仍然开着。"
+                                + "现在直接输出文书正文（严格 Markdown），不要调用任何工具，不要把正文放进任何标签。",
+                        "[System reminder] Nothing from the last round reached the document; it is still empty and "
+                                + "streaming is still on. Output the document body now as strict Markdown: no tool calls, "
+                                + "and do not put the body inside any tag.")));
+                continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                        depth + 1, executionLog, agentMode, guard);
+                return;
+            }
+            if (emptyStream && !guard.isCancelled()) {
+                log.warn("Streaming round for {} produced no document text twice; ending the turn", conversationId);
+                handleStreamErrorTerminal(guard, projectId, userId,
+                        new IllegalStateException(LangText.of(
+                                "内容没能写进文档：模型连续两次没有输出正文。文档没有被改动，请重发这条消息。",
+                                "The content could not be written into the document: the model produced no body text "
+                                        + "twice. The document was not changed; please send the message again.")),
+                        null, executionLog);
+                return;
+            }
+
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             if (summaryOnly) {
                 // Buffer this round until validated: neither native nor XML tool hallucinations
                 // may execute or appear as actionable cards during a chat-only report.
                 if (applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog)) {
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+                // 汇报轮只回了一个工具调用（原生，或 DeepSeek DSML 改写成的 <tool_code>）：工具不会执行，
+                // 再给一次不带工具、只要汇报的机会；第二次仍是调用才落「未能生成完整的修改说明」（dev-board#2229）。
+                if (!guard.documentSummaryRetried && isToolCallOnlySummary(aiMessage)) {
+                    guard.documentSummaryRetried = true;
+                    log.info("[SummaryRetry] conv={} summary-only round answered with a tool call; retrying once without tools",
+                            conversationId);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                            "[系统提醒] 这一轮不能调用任何工具，刚才的工具调用没有执行。请直接用 <final> 写给用户的书面汇报：本次调整、原因与尚未验证的事项。",
+                            "[System reminder] No tools can be called in this round; the tool call you just made was not executed. Reply directly with <final>: the written report to the user covering the changes, reasons and anything unverified.")));
                     continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth + 1, executionLog, agentMode, guard);
                     return;
@@ -4653,6 +4712,9 @@ public class AgentOrchestrator {
             guard.llmRounds++;
             telemetryTurnTracker.noteRound(conversationId);
         }
+        // 出字后停滞换家只给一次回合的第一轮（dev-board#2233）：后续轮次已有工具结果与正文在前，换家代价与风险都更大
+        handler.setStallRequeueAllowed(guard != null && guard.llmRounds == 1);
+        handler.setPreTextStallSeconds(preTextStallSeconds);
         log.info("[Round] conv={} depth={} round={} tools={} trimmed={} expanded={} messages={} toolsHash={} toolsOrderHash={}",
                 conversationId, depth, guard == null ? -1 : guard.llmRounds, visible.size(),
                 guard == null ? 0 : guard.roundTrimmed,
@@ -4690,9 +4752,19 @@ public class AgentOrchestrator {
         return false;
     }
 
+    /** 汇报轮的回复是一个工具调用而不是汇报：原生调用，或正文里有文本协议调用。截断与空回复不算（不值得再跑一轮）。 */
+    static boolean isToolCallOnlySummary(dev.langchain4j.data.message.AiMessage message) {
+        if (message == null) return false;
+        if (message.hasToolExecutionRequests()) return true;
+        String text = message.text();
+        // 本地 Ollama 流不经 OpenRouterStreamingChatModel，DSML 原文可能直达这里
+        return text != null && DsmlToolCalls.rewrite(text, java.util.Set.of()).text().contains("<tool_code>");
+    }
+
     private static String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
                                                dev.langchain4j.model.output.FinishReason reason) {
-        String text = message == null || message.text() == null ? "" : message.text().trim();
+        String text = message == null || message.text() == null ? ""
+                : DsmlToolCalls.rewrite(message.text(), java.util.Set.of()).text().trim();
         if (text.startsWith("<final>") && text.endsWith("</final>")) {
             text = text.substring(7, text.length() - 8).trim();
         }

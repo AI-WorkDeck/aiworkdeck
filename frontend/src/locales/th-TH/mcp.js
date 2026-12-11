@@ -88,7 +88,7 @@ export default {
   "localWarn": "โทเค็นจะแสดงเพียงครั้งเดียว โปรดคัดลอกทันที การเปิดอีกครั้งจะออกโทเค็นใหม่และโทเค็นเดิมจะใช้ไม่ได้",
   "localClaude": "คำสั่ง Claude Code",
   "localCodex": "การตั้งค่า Codex (~/.codex/config.toml)",
-  "localCursor": "การตั้งค่า Cursor (~/.cursor/mcp.json)",
+  "localCursor": "การตั้งค่า Grok Build / Cursor (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop และไคลเอนต์ stdio อื่น ๆ (claude_desktop_config.json)",
   "localCopy": "คัดลอก"
 }

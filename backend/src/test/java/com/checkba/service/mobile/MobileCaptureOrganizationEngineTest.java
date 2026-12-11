@@ -278,7 +278,7 @@ class MobileCaptureOrganizationEngineTest {
         assertThrows(RuntimeException.class,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true));
         var selected=PlatformAiUserScope.call(42L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true));
         assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(),selected.modelId());
-        assertEquals(selected.modelId(),((OpenAiChatModel)selected.model()).modelName());
+        assertEquals(selected.modelId(),((OpenAiChatModel) DsmlSafeChatModel.unwrap(selected.model())).modelName());
         verify(credits).ensureCredits(42L);verify(channel).connection();
         when(auxiliary.auxModelId()).thenReturn("deepseek/deepseek-v4-flash");
         assertThrows(RuntimeException.class,()->PlatformAiUserScope.call(42L,()->factory.getPlatformAuxChatModel(Duration.ofSeconds(2),700,true)));

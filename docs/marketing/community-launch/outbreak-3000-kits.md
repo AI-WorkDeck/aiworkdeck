@@ -29,7 +29,7 @@
 - **0:00–0:06** Split screen: left terminal running Claude Code; right window showing AI WorkDeck (`01-Supply-Agreement.docx`, clean ivory light theme). Minimal serif lower-third: *"Claude Code proposes Word redlines over local MCP."*
 - **0:06–0:18** In Claude Code: prompt *"Review Clause 3.2 and 5.1 against Amendment No. 1 and propose tracked changes to the supply agreement."* Terminal calls `read_file` → `propose_revision`.
 - **0:18–0:28** AI WorkDeck file tree shows the pending proposal badge; proposal banner opens at the top of the editor showing author `Claude Code · MCP` and exact diffs. Click **Accept**.
-- **0:28–0:38** Document renders character-level `w:ins` / `w:del` tracked changes (`March 15` → `March 31`). Click **Accept** on one change, **Reject** on another.
+- **0:28–0:38** Document renders precise `w:ins` / `w:del` tracked changes (`March 15` → `March 31`). Click **Accept** on one change, **Reject** on another.
 - **0:38–0:45** Open the saved `.docx` in Microsoft Word — formatting and tracked changes appear intact. End card: `github.com/AI-WorkDeck/aiworkdeck` · `AGPL-3.0`.
 
 ### 1.2 MCP Directory Submissions (Smithery / Glama / PulseMCP / MCP.so / `awesome-mcp-servers`)
@@ -37,7 +37,7 @@
 - **Name**: `AI WorkDeck Local MCP Server`
 - **One-liner**: `Local-first MCP server that lets Claude Code, Cursor, and Claude Desktop read project files and propose reviewable Word (.docx) tracked changes (w:ins / w:del) without overwriting the file.`
 - **Repo / Docs**: `https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md`
-- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge@0.1.1`)
+- **Transport**: Streamable HTTP (`http://127.0.0.1:5269/mcp`) + zero-dependency stdio bridge (`npx -y @aiworkdeck/mcp-stdio-bridge@0.1.2`)
 - **Key Tools**: `list_projects`, `list_project_files`, `read_file`, `search_project`, `propose_revision`
 
 ### 1.3 Reddit Native Post (`r/ClaudeAI` or `r/cursor` — pick one per week)
@@ -69,7 +69,7 @@ Curious how others are handling reviewable Office/Word edits from coding agents.
 - **Post 1 (attach 45s demo video, no link in first post)**:
   > Programmers have diffs, branches, and code review. People who ship Word documents are still pasting chat output into `Final_v7_FINAL.docx`.
   >
-  > We added a local MCP server to AI WorkDeck so Claude Code, Cursor, and Codex can propose real character-level Word tracked changes — never silently overwriting a file.
+  > We added a local MCP server to AI WorkDeck so Claude Code, Cursor, and Codex can propose real, precise Word tracked changes — never silently overwriting a file.
 - **Post 2**:
   > The write tool is deliberately proposal-only: `propose_revision(fileId, baseVersion, edits[])`.
   >
@@ -98,7 +98,7 @@ Curious how others are handling reviewable Office/Word edits from coding agents.
   ```text
   Author here. I'm a practicing lawyer who started building an open-source workspace for document-heavy matters because chat boxes break down the moment you have 100 files, citations, and real `.docx` tracked changes.
 
-  Embedding LibreOffice compiled to WebAssembly (building on Allotropia's zetaoffice branch) solved `.docx` round-trip fidelity, but surfaced a very specific set of systems problems: Embind ASSERTIONS burning ~40% CPU on stack traces, hitting the 1 GB WASM heap ceiling after ~30 autosaves, Qt WASM vs. LibreOffice DPR divergence across monitors, and why `70% -> 30%` breaks naive character diffs.
+  Embedding LibreOffice compiled to WebAssembly (building on Allotropia's zetaoffice branch) gave us native `.docx` editing with tracked changes, but surfaced a very specific set of systems problems: Embind ASSERTIONS burning ~40% CPU on stack traces, hitting the 1 GB WASM heap ceiling after ~30 autosaves, Qt WASM vs. LibreOffice DPR divergence across monitors, and why `70% -> 30%` breaks naive character diffs.
 
   Every benchmark and regression test mentioned in the write-up is in the repo. Happy to answer questions about the WASM/UNO bridge, the OOXML `w:date` quirks, or the local MCP proposal gate.
   ```
@@ -149,7 +149,7 @@ Subject: Open-source local IDE for .docx: LibreOffice WASM + MCP tracked changes
 
 Hi {Name},
 
-Sharing a project your readers in {newsletter} might find unusual: AI WorkDeck (AGPL-3.0) embeds LibreOffice compiled to WebAssembly inside Electron so AI agents — including Claude Code and Cursor via a local MCP server — can propose character-level Word tracked changes without ever silently overwriting a `.docx`.
+Sharing a project your readers in {newsletter} might find unusual: AI WorkDeck (AGPL-3.0) embeds LibreOffice compiled to WebAssembly inside Electron so AI agents — including Claude Code and Cursor via a local MCP server — can propose precise Word tracked changes without ever silently overwriting a `.docx`.
 
 Two things that might be worth featuring:
 - A 30-second self-contained Docker demo (no account or API key): `docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest`

@@ -36,6 +36,7 @@ function harness({ extended = false, overlappingForeign = false } = {}) {
       getPropertyValue: key => { if (key === 'Cell' && foreign) return { getString: () => text, getPropertyValue: () => 'A1' }; return null },
     })
     story.range = range
+    story.getStart = () => range(0)   // paraKeyOf asks the body whether a range is its own (dev-board#2169)
     story.paragraphs = parts.map((part, i) => range(starts[i], starts[i] + part.length))
     return story
   }
@@ -106,6 +107,7 @@ test('paragraph boundary proxies are reused and discarded when the index is rebu
   })) })
   let ix = makeIndex()
   const body = {
+    getStart: () => ({a:0,b:0,generation:0}),
     compareRegionStarts(a,b) { if(expired && a.generation===1) throw Error('stale range'); return Math.sign(b.a-a.a) },
     compareRegionEnds(a,b) { if(expired && a.generation===1) throw Error('stale range'); return Math.sign(b.b-a.b) },
   }
@@ -175,4 +177,23 @@ test('a cell boundary comparable with body positions still reads its own text wh
   assert.equal(withLocation.paraKey, -1)
   assert.equal(withLocation.paragraph, 'foreign-context')
   assert.equal(withLocation.inTable, true)
+})
+
+test('a range outside the body (deleted text in margin view, a cell, a header) never rebuilds the paragraph index (dev-board#2169)', () => {
+  let rebuilds = 0, indexCalls = 0
+  const ranges = [0, 10, 20].map(a => ({ getStart: () => ({ a }), getEnd: () => ({ a: a + 9 }) }))
+  const body = {
+    getStart: () => ({ a: 0 }),
+    compareRegionStarts(a, b) { if (a.foreign || b.foreign) throw Error('IllegalArgumentException'); return Math.sign(b.a - a.a) },
+    compareRegionEnds(a, b) { if (a.foreign || b.foreign) throw Error('IllegalArgumentException'); return Math.sign(b.a - a.a) },
+  }
+  // withParaIndex's contract: a throw means a stale index, rebuild once and retry (about 0.5 s at 1,500 paragraphs).
+  const withIndex = fn => { indexCalls++; try { return fn({ total: 3, ranges }) } catch (e) { rebuilds++; return fn({ total: 3, ranges }) } }
+  const locate = new Function('withParaIndex', locators + ';return paraKeyOf')(withIndex)
+  const cache = {}
+  assert.equal(locate(body, { a: 5, foreign: true }, cache), -1)
+  assert.equal(locate(body, { a: 5, foreign: true }), -1, 'without a cache too')
+  assert.equal(rebuilds, 0, 'a foreign range is not a stale index')
+  assert.equal(indexCalls, 0, 'the index is not even consulted')
+  assert.equal(locate(body, { a: 12 }, cache), 1, 'body ranges still locate')
 })

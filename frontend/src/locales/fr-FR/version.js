@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Ce travail n'a pas encore été envoyé à la bibliothèque de dossiers d'équipe",
   "loadingHistory": "Chargement de l'historique des versions…",
   "loadFailedDesc": "Échec du chargement de l'historique des versions. Veuillez réessayer plus tard.",
+  "foreignRepositoryDesc": "Le dossier d'historique des versions de ce projet appartient à un autre projet ({path}). L'historique des versions est suspendu pour protéger vos fichiers ; rien n'a été modifié dans votre dossier. Déplacez ou renommez ce dossier, puis rouvrez le projet pour démarrer un nouvel historique.",
   "notEnabledTitle": "L'historique des versions est désactivé pour ce projet",
   "notEnabledDesc": "Soit vous l'avez désactivé, soit le dossier de ce projet était trop volumineux pour une activation automatique. Vous pouvez l'activer à tout moment avec le bouton ci-dessous.",
   "enable": "Activer l'historique des versions",

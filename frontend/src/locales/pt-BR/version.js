@@ -51,6 +51,7 @@ export default {
   "cloudSubmitFirst": "Este trabalho ainda não foi enviado para a Biblioteca de Casos da Equipe",
   "loadingHistory": "Carregando histórico de versões…",
   "loadFailedDesc": "Falha ao carregar o histórico de versões. Tente novamente mais tarde.",
+  "foreignRepositoryDesc": "A pasta do histórico de versões deste projeto pertence a outro projeto ({path}). O histórico de versões foi pausado para proteger seus arquivos; nada na sua pasta foi alterado. Mova ou renomeie essa pasta e reabra o projeto para iniciar um novo histórico.",
   "notEnabledTitle": "O Histórico de Versões está desativado para este projeto",
   "notEnabledDesc": "Ou você o desativou, ou a pasta deste projeto era grande demais para ativá-lo automaticamente. Você pode ativá-lo a qualquer momento com o botão abaixo.",
   "enable": "Ativar Histórico de Versões",

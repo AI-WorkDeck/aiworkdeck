@@ -237,6 +237,18 @@
               @change="onToggleSharing"
             />
           </SettingsRow>
+          <!-- 律所级同意（dev-board#1890，功能开关 team.usage.firm-opt-in.enabled）：
+               required=false 时整块不渲染。管理者看到开关，其余成员在没开时看到一句说明。 -->
+          <SettingsRow
+            v-if="firmOptInRequired && canManageWorkloadBoard"
+            :label="$t('team.workloadBoardLabel')"
+            :hint="$t(firm ? 'team.workloadBoardFirmHint' : 'team.workloadBoardTeamHint')"
+          >
+            <AwdSwitch :checked="!!sharing.firmOptIn.enabled" :disabled="busy" @change="onToggleWorkloadBoard" />
+          </SettingsRow>
+          <view v-else-if="firmOptInRequired && !sharing.firmOptIn.enabled" class="team-row">
+            <text class="team-footnote">{{ $t('team.workloadBoardOffNote') }}</text>
+          </view>
           <SettingsRow :label="$t('team.lastUploadLabel')">
             <view class="awd-set-row-spread">
               <text class="team-footnote">{{ lastUploadValueText }}</text>
@@ -662,7 +674,7 @@ import {
   getTeamUsageSharing, setTeamUsageSharing, uploadTeamUsageNow,
   getTeamProjectNameNotice, setTeamProjectNameConsent,
   joinTeam, regenerateTeamJoinCode,
-  createFirm, joinFirm, updateFirm, regenerateFirmJoinCode, removeFirmTeam,
+  createFirm, joinFirm, updateFirm, updateFirmWorkloadBoard, regenerateFirmJoinCode, removeFirmTeam,
   getLawFirmOverview,
   requestLawFirmAction,
   ensureLawFirmPlugin,
@@ -856,6 +868,13 @@ export default {
     },
     // 开关行的说明。不可用时说明原因，其余时候说这个开关到底会做什么——
     // 绝不把上面那行标题原样再念一遍
+    firmOptInRequired() {
+      return !!(this.sharing.firmOptIn && this.sharing.firmOptIn.required)
+    },
+    // 入所看总部管理者，未入所看本团队管理者。只决定显不显示开关，真正的闸在官网
+    canManageWorkloadBoard() {
+      return this.firm ? this.canManageFirm : this.canManage
+    },
     sharingHint() {
       if (this.sharing.available === false) return this.$t('team.sharingDesktopOnly')
       return this.$t('team.sharingSwitchDesc')
@@ -1034,6 +1053,11 @@ export default {
           enabled: !!(s && s.enabled),
           lastUploadAt: (s && s.lastUploadAt) || '',
           available: s ? s.available : undefined,
+          // 缺字段按「不需要律所同意 / 没开」：旧后端不下发它
+          firmOptIn: {
+            required: !!(s && s.firmOptIn && s.firmOptIn.required),
+            enabled: !!(s && s.firmOptIn && s.firmOptIn.enabled),
+          },
         }
         // 缺字段一律按「没决定过」，绝不回落成已同意
         const notice = (s && s.projectNames) || {}
@@ -1422,6 +1446,14 @@ export default {
         await this.reload()
       })
     },
+    onToggleWorkloadBoard(next) {
+      this.run(async () => {
+        if (this.firm) await updateFirmWorkloadBoard(!!next)
+        else await updateTeam({ workloadBoardEnabled: !!next })
+        // 重新拉团队信息：后端借此用官网的权威值刷新本机缓存，再读一次共享状态
+        await this.reload()
+      })
+    },
     onToggleSharing(next) {
       this.run(async () => {
         // 切换失败不改本地状态：重新读一次让界面回到真相，而不是显示一个没生效的档位
@@ -1500,6 +1532,7 @@ export default {
           not_connected: 'team.skipNotConnected',
           no_team: 'team.skipNoTeam',
           project_names_pending: 'team.skipProjectNamesPending',
+          firm_not_opted_in: 'team.skipFirmNotOptedIn',
         }
         this.toast(this.$t(reasons[result.reason] || 'team.loadFailed'))
         // 卡在项目名这一关上时就地把确认框摆出来：只丢一句提示等于让用户自己去找入口

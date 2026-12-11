@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "Başlangıçta karşılama sayfasını göster",
   "telemetryNotice": "Anonim kullanım istatistikleri açık. Bunları Ayarlar'dan kapatabilirsiniz",
   "componentsNotice": "İndirilebilir isteğe bağlı bileşenler var (slaytlar, OCR, konuşma).",
+  "componentsNoticeNoSlides": "İndirilebilir isteğe bağlı bileşenler var (OCR, konuşma tanıma).",
   "componentsNoticeReview": "İncele",
   "componentsNoticeDismiss": "Kapat",
   "telemetryNoticeDismiss": "Bir daha gösterme",

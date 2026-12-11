@@ -79,13 +79,13 @@ const buildUndoStep = ({ kind = 'undo', writer = true, inMargin = true, remember
   }
   const other = kind === 'undo' ? 'redo' : 'undo'
   const run = () => { seen.runs++; if (listenerOff > 0) seen.runsWithListenerOff++; titles[other].unshift(titles[kind].shift()) }
-  const entries = { undo: null, redo: null }
-  if (remembered) entries[kind] = { model: foreignModel ? { refresh() {} } : xModel, ...remembered }
+  const entries = { undo: [], redo: [] }
+  if (remembered) entries[kind].push({ model: foreignModel ? { refresh() {} } : xModel, ...remembered })
   const step = new Function(
     'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
     'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
     'suspendModifyListener', 'resumeModifyListener',
-    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('undoStep')};return undoStep`)(
+    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
     () => writer, () => inMargin, entries, () => ({ mode }), fn => fn(),
     next => { seen.modes.push(next); mode = next }, xModel, () => {},
     () => { listenerOff++ }, () => { listenerOff-- })
@@ -101,8 +101,8 @@ test('undo detours through the inline view while the remembered resolution is on
   assert.deepEqual(seen.modes, ['all', 'balloons'], 'undo runs in the view that recorded the edit')
   assert.equal(seen.runsWithListenerOff, 1, 'the step runs with the modify listener off (dev-board#2173)')
   assert.equal(modeNow(), 'balloons')
-  assert.equal(entries.undo, null, 'the entry left the undo stack')
-  assert.deepEqual(entries.redo, { model: xModel, depth: 1, title: RESOLUTION }, 'and is now remembered for redo')
+  assert.deepEqual(entries.undo, [], 'the entry left the undo stack')
+  assert.deepEqual(entries.redo, [{ model: xModel, depth: 1, title: RESOLUTION }], 'and is now remembered for redo')
 })
 
 test('redo takes the same detour and hands the entry back to undo', () => {
@@ -111,8 +111,8 @@ test('redo takes the same detour and hands the entry back to undo', () => {
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, ['all', 'balloons'])
   assert.equal(modeNow(), 'balloons')
-  assert.equal(entries.redo, null)
-  assert.deepEqual(entries.undo, { model: xModel, depth: 1, title: RESOLUTION })
+  assert.deepEqual(entries.redo, [])
+  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: RESOLUTION }])
 })
 
 test('undo stays put when nothing was recorded in a margin view', () => {
@@ -157,4 +157,52 @@ test('undo never touches views outside Writer', () => {
   step()
   assert.equal(seen.runs, 1)
   assert.deepEqual(seen.modes, [])
+})
+
+// dev-board#2234: two inline-recorded entries on the stack at once (two detoured selection edits in a row). Undoing the
+// lower one in the margin view is the #587 hang, so every remembered entry detours, not just the latest.
+test('two remembered entries: both undo and both redo through the inline view', () => {
+  const seen = { modes: [] }
+  let mode = 'balloons'
+  const xModel = { refresh() {} }
+  const titles = { undo: ['删除', '输入'], redo: [] }
+  const um = { getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }
+  const entries = { undo: [{ model: xModel, depth: 1, title: '输入' }, { model: xModel, depth: 2, title: '删除' }], redo: [] }
+  const step = new Function(
+    'isWriterDoc', 'readShowChangesInMargin', 'inlineUndoEntries', 'revisionViewState',
+    'withViewOnlyChange', 'applyRevisionView', 'xModel', 'noteRedlinesMayHaveBeenRemoved',
+    'suspendModifyListener', 'resumeModifyListener',
+    `${declaration('topUndoEntry')};${oneLiner('sameUndoEntry')};${declaration('pruneInlineUndo')};${declaration('undoStep')};return undoStep`)(
+    () => true, () => true, entries, () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next }, xModel,
+    () => {}, () => {}, () => {})
+  const run = (kind) => () => { const other = kind === 'undo' ? 'redo' : 'undo'; seen.modes.push('run:' + kind); titles[other].unshift(titles[kind].shift()) }
+  step(um, 'undo', run('undo')); step(um, 'undo', run('undo'))
+  assert.deepEqual(seen.modes, ['all', 'run:undo', 'balloons', 'all', 'run:undo', 'balloons'], 'both undos run inline')
+  assert.deepEqual(entries.undo, []); assert.equal(entries.redo.length, 2)
+  seen.modes.length = 0
+  step(um, 'redo', run('redo')); step(um, 'redo', run('redo'))
+  assert.deepEqual(seen.modes, ['all', 'run:redo', 'balloons', 'all', 'run:redo', 'balloons'], 'both redos run inline')
+  assert.equal(entries.undo.length, 2); assert.deepEqual(entries.redo, [])
+})
+
+// E review (dev-board#2234 round 2): entries never pruned could outlive their stack (a new edit clears the redo stack)
+// and later match a margin-recorded entry at the same depth and title: that would detour it into the #587 hang.
+test('a stale redo entry is dropped once the redo stack was cleared, so a later native redo stays put', () => {
+  const { xModel, step, seen, entries } = buildUndoStep({ remembered: null })
+  entries.redo.push({ model: xModel, depth: 1, title: RESOLUTION })   // left from before a new edit cleared redo
+  step()   // native undo of the margin-recorded entry: it moves to redo at depth 1 with the same title
+  assert.deepEqual(seen.modes, [], 'the undo itself is native')
+  assert.deepEqual(entries.redo, [], 'the stale redo entry was pruned (the redo stack was empty), nothing new remembered')
+})
+
+test('rememberInlineUndo prunes entries deeper than the stack and entries of another document', () => {
+  const titles = { undo: ['删除'], redo: [] }
+  const xModel = { getUndoManager: () => ({ getAllUndoActionTitles: () => titles.undo.slice(), getAllRedoActionTitles: () => titles.redo.slice() }) }
+  const other = {}
+  const entries = { undo: [{ model: xModel, depth: 4, title: '输入' }, { model: other, depth: 1, title: '删除' }], redo: [{ model: xModel, depth: 1, title: '删除' }] }
+  const remember = new Function('inlineUndoEntries', 'xModel',
+    `${declaration('topUndoEntry')};${declaration('pruneInlineUndo')};${declaration('rememberInlineUndo')};return rememberInlineUndo`)(entries, xModel)
+  remember()
+  assert.deepEqual(entries.undo, [{ model: xModel, depth: 1, title: '删除' }], 'only the new entry is left')
+  assert.deepEqual(entries.redo, [])
 })

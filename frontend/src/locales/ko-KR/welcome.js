@@ -24,6 +24,7 @@ export default {
   "showOnStartup": "시작할 때 환영 페이지 표시",
   "telemetryNotice": "익명 사용 통계가 켜져 있습니다. 설정에서 끌 수 있습니다",
   "componentsNotice": "선택 구성 요소(슬라이드, OCR, 음성)를 다운로드할 수 있습니다.",
+  "componentsNoticeNoSlides": "선택 구성 요소(OCR, 음성 인식)를 다운로드할 수 있습니다.",
   "componentsNoticeReview": "보기",
   "componentsNoticeDismiss": "닫기",
   "telemetryNoticeDismiss": "다시 보지 않기",

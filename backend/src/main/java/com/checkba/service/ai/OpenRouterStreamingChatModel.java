@@ -414,6 +414,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         }
 
         StreamSession session = new StreamSession(handler, maxOutputTokens != null);
+        session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
         final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
         session.generationTag = generationTag;
@@ -464,6 +465,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 String from = old.provider;
                 inflight.call.cancel();
                 StreamSession next = new StreamSession(handler, false);
+                next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
                 String retryBody = withProviderRequeue(baseBody, from, providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
@@ -471,6 +473,28 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 inflight.session = next;
                 inflight.call = enqueue(transport, retryBody, next, null, turnTag, null);
                 if (inflight.cancelled) inflight.call.cancel();   // 停止恰好落在换家这一刻
+                return true;
+            });
+        }
+        // 出字后停滞换家（dev-board#2233）：与上面的首字节前换家各用一次。只在知道是哪家停滞时重发，
+        // 所以不经 OpenRouter 的通道（百炼等上游不报供应商）天然不触发；平台账户 Key（awdai_）的网关不认 provider，排除。
+        if (maxOutputTokens == null && requestId == null && handler instanceof ReasoningStreamingHandler srh) {
+            final String stallBody = body;
+            AtomicBoolean stallUsed = new AtomicBoolean(false);
+            srh.bindStallRequeue(() -> {
+                StreamSession old = inflight.session;
+                String from = old.provider;
+                if (inflight.cancelled || from == null || from.isBlank() || !stallUsed.compareAndSet(false, true)) return false;
+                if (!old.supersede()) return false;   // 已到终态，不再重发
+                inflight.call.cancel();
+                StreamSession next = new StreamSession(handler, false);
+                next.offerTools(toolSpecifications);
+                next.generationTag = generationTag;
+                String retryBody = withProviderRequeue(stallBody, from, providerRouting == null ? null : providerRouting.sort());
+                log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
+                inflight.session = next;
+                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null);
+                if (inflight.cancelled) inflight.call.cancel();
                 return true;
             });
         }
@@ -932,6 +956,35 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 write == null ? 0 : write.asInt(0));
     }
 
+    /**
+     * 正文里的 DeepSeek DSML 工具调用（dev-board#2224）：下发过的工具还原成原生调用、追加在已有调用之后，
+     * 其余改写成本协议的文本调用；正文没有 DSML 时原样返回。
+     */
+    static dev.langchain4j.model.output.Response<AiMessage> withDsmlCalls(
+            dev.langchain4j.model.output.Response<AiMessage> response, java.util.Set<String> offeredTools) {
+        AiMessage message = response.content();
+        if (message == null || !DsmlToolCalls.mayContain(message.text())) return response;
+        // 同一条消息已有原生调用：正文里的 DSML 只是回声，剥掉、不还原，免得同一调用执行两遍
+        DsmlToolCalls.Rewritten r = message.hasToolExecutionRequests()
+                ? new DsmlToolCalls.Rewritten(DsmlToolCalls.strip(message.text()), List.of())
+                : DsmlToolCalls.rewrite(message.text(), offeredTools);
+        if (!r.changed(message.text())) return response;
+        List<dev.langchain4j.agent.tool.ToolExecutionRequest> requests = new java.util.ArrayList<>();
+        if (message.hasToolExecutionRequests()) requests.addAll(message.toolExecutionRequests());
+        int i = 0;
+        for (DsmlToolCalls.Call call : r.nativeCalls()) {
+            requests.add(dev.langchain4j.agent.tool.ToolExecutionRequest.builder()
+                    .id("dsml_" + (i++) + "_" + Long.toHexString(System.nanoTime()))
+                    .name(call.name()).arguments(call.argsJson()).build());
+        }
+        String text = r.text().isBlank() ? null : r.text();
+        AiMessage rewritten = requests.isEmpty() ? AiMessage.from(r.text())
+                : text == null ? AiMessage.from(requests) : AiMessage.from(text, requests);
+        log.info("Rewrote DeepSeek DSML tool call text: {} native, {} chars of text left",
+                r.nativeCalls().size(), r.text().length());
+        return dev.langchain4j.model.output.Response.from(rewritten, response.tokenUsage(), response.finishReason());
+    }
+
     /** 一次调用的流状态：SSE 行协议 + 终态幂等。 */
     private static final class StreamSession {
         private final StreamingResponseHandler<AiMessage> handler;
@@ -946,6 +999,17 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         volatile String provider;
         /** 是否已收到过正文或思考（真字节）；换家重发不掐已经开始出字的流。 */
         volatile boolean sawContent;
+        /** 本次请求下发的工具名：DSML 里点到的这些还原成原生调用（dev-board#2224）。 */
+        private java.util.Set<String> offeredTools = java.util.Set.of();
+        /** DeepSeek 写进正文的 DSML 工具调用：流式时整块扣住，不给用户看协议原文（dev-board#2224）。 */
+        private DsmlToolCalls.StreamFilter dsml = new DsmlToolCalls.StreamFilter(java.util.Set.of());
+
+        void offerTools(List<ToolSpecification> specs) {
+            java.util.Set<String> names = new java.util.HashSet<>();
+            if (specs != null) for (ToolSpecification s : specs) names.add(s.name());
+            offeredTools = java.util.Collections.unmodifiableSet(names);
+            dsml = new DsmlToolCalls.StreamFilter(offeredTools);
+        }
 
         /** 让本会话静默：之后的数据与终态一概不转给 handler。已到终态时返回 false。 */
         boolean supersede() {
@@ -1049,7 +1113,15 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 Delta delta = choices.get(0).delta();
                 if (delta != null && delta.content() != null) {
                     if (!delta.content().isEmpty()) sawContent = true;
-                    handler.onNext(delta.content());
+                    String visible = dsml.feed(delta.content());
+                    // 扣下的 DSML 也是模型在出的真字节：报给看门狗，长参数不被当成断供
+                    if (visible.length() < delta.content().length() && reasoningHandler != null) {
+                        reasoningHandler.onToolCallDelta();
+                    }
+                    handler.onNext(visible);
+                }
+                if (delta != null && delta.toolCalls() != null && !delta.toolCalls().isEmpty() && reasoningHandler != null) {
+                    reasoningHandler.onToolCallDelta();
                 }
             }
             if (reasoningHandler != null) {
@@ -1107,6 +1179,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 handler.onError(new EmptyResponseException(reportedUsage));
                 return;
             }
+            String held = dsml.finish();
+            if (!held.isEmpty()) handler.onNext(held);
+            if (response != null) response = withDsmlCalls(response, offeredTools);
             if (response == null || response.content() == null
                     || ((response.content().text() == null || response.content().text().isBlank())
                         && !response.content().hasToolExecutionRequests())) {

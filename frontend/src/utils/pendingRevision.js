@@ -40,6 +40,7 @@ const CLIENT_LABELS = {
   'cursor-vscode': 'Cursor',
   codex: 'Codex',
   'codex-mcp-client': 'Codex',
+  'vscode-agent-host': 'VS Code',
 }
 
 /**
@@ -48,8 +49,8 @@ const CLIENT_LABELS = {
  * 认不出的来源退回 null（编辑器按 AI WorkDeck 署名）。
  */
 export function proposalAuthor(source) {
-  const m = /^mcp:([A-Za-z0-9._-]{1,40})$/.exec(String(source == null ? '' : source))
-  if (!m) return null
+  const m = /^mcp:([A-Za-z0-9._-]+(?: [A-Za-z0-9._-]+)*)$/.exec(String(source == null ? '' : source))
+  if (!m || m[1].length > 40) return null
   return (CLIENT_LABELS[m[1].toLowerCase()] || m[1]) + ' · MCP'
 }
 

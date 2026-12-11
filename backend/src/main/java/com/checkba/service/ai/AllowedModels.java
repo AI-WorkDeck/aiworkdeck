@@ -94,7 +94,7 @@ public enum AllowedModels {
     KIMI_K2_6("moonshotai/kimi-k2.6", "Kimi K2.6",
             Vendor.MOONSHOT, Region.GLOBAL, 262_144,
             true,
-            tier(0, 0.65, 3.41)),
+            tier(0, 0.95, 4.0)),   // OpenRouter headline, checked 2026-12-10
 
     // 国产旗舰档：上面几条都是中档，重活（长文书起草、复杂检索推理）需要够强的落点
     KIMI_K3("moonshotai/kimi-k3", "Kimi K3",

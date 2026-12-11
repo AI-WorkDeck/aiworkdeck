@@ -103,7 +103,7 @@
 
             <block v-if="project.listedCompanyName && project.listedCompanyName !== '-'">
                 <text class="meta-divider">|</text>
-                <text class="meta-item" :title="$t('workbench.listedCompanyLabel', { name: project.listedCompanyName })">{{ $t('workbench.listedCompanyLabel', { name: project.listedCompanyName }) }}</text>
+                <text class="meta-item" :title="companyLine">{{ companyLine }}</text>
             </block>
 
             <block v-if="project.createdAt">
@@ -1449,6 +1449,7 @@
                       :current-project-id="hasNamedProject ? projectId : null"
                       :show-on-startup="showWelcomeOnStartup"
                       :components-suggested="optionalComponentsSuggested"
+                      :components-with-slides="optionalComponentsWithSlides"
                       :review-count="reviewCount"
                       @open-reviews="openReviewsEntry"
                       @open-components="openSuggestedComponents"
@@ -1746,6 +1747,7 @@
                       :current-project-id="hasNamedProject ? projectId : null"
                       :show-on-startup="showWelcomeOnStartup"
                       :components-suggested="optionalComponentsSuggested"
+                      :components-with-slides="optionalComponentsWithSlides"
                       :review-count="reviewCount"
                       @open-reviews="openReviewsEntry"
                       @open-components="openSuggestedComponents"
@@ -2862,6 +2864,7 @@ import {
 import { documentLinkPreviewMethods } from './documentLinkPreview.js'
 import DocumentLinkPreview from '@/components/DocumentLinkPreview.vue'
 import { useLitigationGeneration } from '@/composables/useLitigationGeneration.js'
+import { companyLabelKey } from '@/config/projectTypes.js'
 
 // 网页标签保活上限（只在 Web/H5 生效，桌面端保活是 BrowserView 的活，见 leftWebTabs）。
 // 为什么要有上限、而桌面端可以不要：从窗口摘下的 BrowserView 会被 Chromium 冻住渲染进程，
@@ -2995,6 +2998,7 @@ export default {
       showOptionalComponents: false,
       // D6：欢迎页上的「可选组件」提示行（替代首启自动弹窗）
       optionalComponentsSuggested: false,
+      optionalComponentsWithSlides: true,
       optionalComponentsAppVersion: '',
       // Screenshot Save Dialog
       showScreenshotSaveDialog: false,
@@ -3395,6 +3399,9 @@ export default {
   computed: {
     clientAgentAvailable() {
       return clientAgentBuilderAvailable(this.licenseSite)
+    },
+    companyLine() {
+      return this.$t(companyLabelKey(this.project.projectType), { name: this.project.listedCompanyName })
     },
     // patrol 20261205-1210: the top-bar control pauses/resumes logging; say so (was "Activity Log")
     recordingToggleLabel() {
@@ -7693,6 +7700,7 @@ export default {
         // 点「查看」才开同一个面板（面板关掉时照旧记「提示过」）；点 × 也记「提示过」。
         this._optionalComponentItems = items
         this.optionalComponentsSuggested = shouldShow
+        this.optionalComponentsWithSlides = items.some((c) => c && c.packId === 'pptx-runtime')
         // 0.46 及以前只记了版本号。不弹的时候把「提示过哪些组件」补齐，将来真多出一个新组件
         // 时才认得出来。清单为空（后端没起来 / ai.packs 关着）时不写。
         if (!shouldShow && !Array.isArray(promptedPackIds) && items.length) {
@@ -9025,6 +9033,7 @@ export default {
               frontendEntry
             }
           })
+          const firstList = !this.dynamicPluginsLoaded
           this.dynamicPluginsLoaded = true
           this.cachedRailPlugins = []
           saveRailPluginCache(uniStorage, this.dynamicPlugins)
@@ -9036,9 +9045,10 @@ export default {
             this.leftPaneKey = this.hasNamedProject ? 'files' : NO_PROJECT_DEFAULT_PANE
             if (!this.leftPaneKey) this.sidebarCollapsed = true
           }
-          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏
+          // 外壳模型（dev-board#2055）：插件清单到了才认得出哪些标签是插件上下文，这里对齐一次 rail 与左栏。
+          // 只在第一份清单时对齐：之后的重载（市场装技能、检查更新）没换标签，左栏留在用户放的地方（dev-board#2184）
           if (!this.lastCorePaneKey && this.hasNamedProject && !this.isClientView) this.lastCorePaneKey = 'files'
-          this.syncShellToActiveTab?.()
+          if (firstList) this.syncShellToActiveTab?.()
           this.replayPendingRailTap?.()
           console.log('Dynamic plugins loaded:', this.dynamicPlugins)
         }

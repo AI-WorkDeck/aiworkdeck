@@ -25,6 +25,7 @@ export default {
   showOnStartup: 'Show welcome page on startup',
   telemetryNotice: 'Anonymous usage statistics are on. You can turn them off in Settings.',
   componentsNotice: "Optional components (slides, OCR, speech) are available to download.",
+  componentsNoticeNoSlides: "Optional components (OCR, speech recognition) are available to download.",
   componentsNoticeReview: "Review",
   componentsNoticeDismiss: "Dismiss",
   telemetryNoticeDismiss: 'Do not show again',

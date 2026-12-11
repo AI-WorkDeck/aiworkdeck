@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Kaydı Başlat",
   "vlUnnamedProject": "Adsız Proje",
   "vlProjectTypePending": "Proje türü belirlenmedi",
-  "vlListedCompanyLine": "Halka Açık Şirket: {name}",
   "vlTargetCompanyLine": "Hedef Şirket: {name}",
   "vlAddVariable": "Değişken Ekle",
   "vlGoBack": "Geri",

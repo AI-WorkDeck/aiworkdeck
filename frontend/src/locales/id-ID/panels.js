@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Mulai Merekam",
   "vlUnnamedProject": "Proyek Tanpa Judul",
   "vlProjectTypePending": "Jenis proyek belum ditentukan",
-  "vlListedCompanyLine": "Perusahaan Terdaftar: {name}",
   "vlTargetCompanyLine": "Perusahaan Target: {name}",
   "vlAddVariable": "Tambah Variabel",
   "vlGoBack": "Kembali",

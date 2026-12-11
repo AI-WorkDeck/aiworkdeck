@@ -1,0 +1,11 @@
+文档当前为空白，我直接用流式写入起草起诉状。
+
+<｜DSML｜tool_calls>
+<｜DSML｜invoke name="doc_start_stream">
+<｜DSML｜parameter name="fileId" string="false">1</｜DSML｜parameter>
+<｜DSML｜parameter name="fileName" string="false">QA221状。
+
+<｜DSML｜tool_calls>
+<｜DSML｜invoke name="doc_start_stream">
+<｜DSML｜parameter name="fileId" string="false">1</｜DSML｜parameter>
+<｜DSML｜parameter name="fileName" string="false">QA2213.docx</｜DSML｜

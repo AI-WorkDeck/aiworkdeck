@@ -491,7 +491,6 @@ export default {
   "cpStartCapture": "Έναρξη καταγραφής",
   "vlUnnamedProject": "Έργο χωρίς τίτλο",
   "vlProjectTypePending": "Ο τύπος έργου δεν έχει οριστεί",
-  "vlListedCompanyLine": "Εισηγμένη εταιρεία: {name}",
   "vlTargetCompanyLine": "Εταιρεία-στόχος: {name}",
   "vlAddVariable": "Προσθήκη μεταβλητής",
   "vlGoBack": "Πίσω",

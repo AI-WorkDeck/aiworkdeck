@@ -113,3 +113,13 @@ export function getProjectTypeLabel(projectType) {
 }
 
 
+
+/**
+ * 「上市公司」只对重组时代那几种上市公司类型成立；其余项目（如收案立案时把委托客户写进
+ * listedCompanyName 的案卷）头部改用中性的「客户」（dev-board#2205）
+ */
+export function companyLabelKey(projectType) {
+  const typeConfig = PROJECT_TYPES.find(t => t.value === projectType)
+  const listed = !!typeConfig && typeConfig.formFields.some(f => f.field === 'listedCompanyName')
+  return listed ? 'workbench.listedCompanyLabel' : 'workbench.clientLabel'
+}

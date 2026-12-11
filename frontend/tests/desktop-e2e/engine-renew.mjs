@@ -402,6 +402,8 @@ try {
     await sleep(2000)
     const saved = 'R086-saved-' + Date.now().toString(36)
     const before = fs.statSync(file).mtimeMs
+    // db#2193: work far down the document, so a recovery that drops the caret at the top is visible
+    await exec(name, 'select_paragraph', { index: 1200 })
     await exec(name, 'insert_at_cursor', { text: saved })
     await waitSaved(name, file, before)
     const savedSha = sha(file)
@@ -412,6 +414,7 @@ try {
     const unsaved = 'R086-unsaved-' + Date.now().toString(36)
     await exec(name, 'insert_at_cursor', { text: unsaved })
     const dirty = (await editorState(name)).dirty
+    const posAtAbort = await exec(name, 'get_view_position')
     const oldEngine = (await editorState(name)).webview
     // 与 OOM 同一条路：Emscripten abort → onAbort → 客体发 engine-failed
     await page.evaluate((expr, name) => (0, eval)(expr)(name).webviewEl.executeJavaScript('setTimeout(() => Module.abort("R-086 e2e"), 0); true'), editorExpr, name)
@@ -419,11 +422,13 @@ try {
     await waitReady(name)
     await sleep(1500)
     const state = await editorState(name)
-    const text = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 0, maxParagraphs: 3 }))
+    // the edits sit at paragraph 1200 (db#2193 setup), so read around it
+    const text = JSON.stringify(await exec(name, 'get_document_text', { startParagraph: 1195, maxParagraphs: 10 }))
     const watch = await page.evaluate(() => window.__r086)
     await page.screenshot({ path: path.join(run, 'crash-recovered.png') })
     results.crash = { dirtyAtAbort: dirty, savedPresent: text.includes(saved), unsavedPresent: text.includes(unsaved), fileSameAsLastSave: sha(file) === savedSha,
-      notice: state.notice, saveFailedFrames: watch.saveFailed, status: state.status, viewAfter: await revView(name), inputErrorAfter: await inputErr(name) }
+      notice: state.notice, saveFailedFrames: watch.saveFailed, status: state.status, viewAfter: await revView(name), inputErrorAfter: await inputErr(name),
+      positionAtAbort: posAtAbort, positionAfter: await exec(name, 'get_view_position') }
     log('crash', JSON.stringify(results.crash))
     assert.ok(dirty, 'test setup: the second edit must still be unsaved when the engine stops')
     assert.ok(results.crash.savedPresent, 'saved edit missing after recovery')
@@ -433,6 +438,8 @@ try {
     assert.equal(results.crash.saveFailedFrames, 0, '「保存失败」 must not flash while recovering')
     assert.equal(results.crash.viewAfter, 'final', 'Q R2: recovery returns to Final view, not All markup')
     assert.equal(results.crash.inputErrorAfter, '', 'Q R3: no editor-timeout bar left over')
+    assert.ok(posAtAbort.paragraph >= 1000, 'test setup: the caret is deep in the document: ' + JSON.stringify(posAtAbort))
+    assert.equal(results.crash.positionAfter.paragraph, posAtAbort.paragraph, 'db#2193: the caret returns to its paragraph after recovery, not the top')
   }
   // 3. 硬上限（Word）：连续输入中越过硬上限
   for (const mode of (process.env.CEILING_ONLY || 'forced,growth').split(',')) {

@@ -4,8 +4,14 @@
 // category. family = the name LibreOffice registers; the boot's fontconfig alias rules point 宋体/黑体/
 // 楷体/仿宋/… at these. bootZetaOffice skips any that 404.
 export const BUNDLED_FONTS = Object.freeze([
-  { url: './cjk.ttc', family: 'Noto Sans SC', category: 'sans' },
-  { url: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif' },
+  // dev-board#2231: each collection is the Noto font plus faces with the line height of the fonts Chinese
+  // documents are written in (desktop/scripts/cjk-metric-fonts.js), sharing the glyph tables (a few KB more than
+  // the Noto file alone). Only the 宋体/黑体/微软雅黑 names measured against the real fonts map to those faces.
+  // fallbackUrl: a dist baked before the collections existed still gets the plain Noto font.
+  { url: './cjk-sans-faces.ttc', fallbackUrl: './cjk.ttc', family: 'Noto Sans SC', category: 'sans', faces: [
+    { family: 'AWD Hei Metric', category: 'hei-metric' }, { family: 'AWD Sans Metric', category: 'sans-metric' }] },
+  { url: './cjk-serif-faces.ttc', fallbackUrl: './cjk-serif.otf', family: 'Noto Serif SC', category: 'serif', faces: [
+    { family: 'AWD Song Metric', category: 'song-metric' }] },
   { url: './cjk-kai.ttf', family: '霞鹜文楷', category: 'kai' },
   { url: './cjk-fangsong.ttf', family: '朱雀仿宋（预览测试版）', category: 'fangsong' },
   // 多语种字体（dev-board#1478）：韩文无衬线/衬线、泰语无衬线/衬线及东南亚/CTL 主流文字
@@ -27,6 +33,10 @@ export const BUNDLED_FONTS = Object.freeze([
  * No parameter = every bundled font, exactly as before (desktop). Unknown categories are ignored.
  * @param {string|null} param value of the `fonts` query parameter, or null when absent
  */
+// Internal face names: they render documents that ask for 宋体/黑体/微软雅黑 and must never be offered to a user
+// (a picked name would be written into the document and break in Word).
+export const HIDDEN_FONT_FAMILIES = Object.freeze(BUNDLED_FONTS.flatMap(f => (f.faces || []).map(x => x.family)))
+
 export function bundledFontsFor(param) {
   if (param == null) return [...BUNDLED_FONTS]
   const wanted = new Set(String(param).split(',').map(s => s.trim()).filter(Boolean))

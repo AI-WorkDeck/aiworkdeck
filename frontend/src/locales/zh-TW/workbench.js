@@ -136,6 +136,7 @@ export default {
   "managerLabel": "負責人：{name}",
   "me": "我",
   "listedCompanyLabel": "上市公司：{name}",
+  "clientLabel": "客戶：{name}",
   "createdAtLabel": "建立時間：{time}",
   "accountUsage": "帳戶與餘額",
   "accountConnected": "已連結帳戶",

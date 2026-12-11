@@ -88,7 +88,7 @@ export default {
   "localWarn": "Belirteç yalnızca bir kez gösterilir, şimdi kopyalayın. Yeniden açmak yeni bir belirteç üretir ve eskisi geçersiz olur.",
   "localClaude": "Claude Code komutu",
   "localCodex": "Codex yapılandırması (~/.codex/config.toml)",
-  "localCursor": "Cursor yapılandırması (~/.cursor/mcp.json)",
+  "localCursor": "Grok Build / Cursor yapılandırması (~/.cursor/mcp.json)",
   "localStdio": "Claude Desktop ve diğer stdio istemcileri (claude_desktop_config.json)",
   "localCopy": "Kopyala"
 }

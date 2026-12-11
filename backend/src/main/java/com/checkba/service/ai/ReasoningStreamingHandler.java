@@ -27,9 +27,17 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
     /**
      * 传输层有字节但不是内容：OpenRouter 在模型生成期间每隔几秒发一行
      * {@code : OPENROUTER PROCESSING} 注释保活。它证明「连接活着、上游还在跑」，
-     * 看门狗据此刷新活动时间，不再把静默思考的模型当成死流。
+     * 看门狗据此刷新活动时间，不再把静默思考的模型当成死流——只在首字节之前：流开始之后
+     * 供应商中途断供时保活照发，再认它停滞时限就永远到不了（dev-board#2213）。
      */
     default void onKeepAlive() {
+    }
+
+    /**
+     * 原生工具调用的参数增量（{@code delta.tool_calls}）到了。它不走 {@code onNext}，但同样是模型在干活的真字节：
+     * 长参数（整段文书写进工具参数）可能连续几分钟只有这种分片（dev-board#2213）。
+     */
+    default void onToolCallDelta() {
     }
 
     /**
@@ -76,5 +84,14 @@ public interface ReasoningStreamingHandler extends StreamingResponseHandler<AiMe
      * 只有配置了供应商路由的通道会调用本方法。
      */
     default void bindProviderRequeue(int afterSeconds, java.util.function.BooleanSupplier requeue) {
+    }
+
+    /**
+     * 通道交给 handler 的「出字后停滞换家」动作（dev-board#2233）：首字之后流停滞到看门狗时限、
+     * 且本轮正文一个非空白字都没出过时，看门狗调用它。它掐掉本次请求、带 {@code provider.ignore=[停滞那家]}
+     * 重发<b>一次</b>；返回 false 表示没有重发（已用过/不知道是哪家/已到终态/已取消）。
+     * 只有经 OpenRouter 且非平台账户 Key 的通道会调用本方法。
+     */
+    default void bindStallRequeue(java.util.function.BooleanSupplier requeue) {
     }
 }

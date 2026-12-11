@@ -42,6 +42,15 @@ class UserServiceTest {
     }
 
     @Test
+    void adminInAnyCaseCannotBeRegistered() {
+        for (String name : new String[] {"admin", "Admin", "ADMIN", " aDmIn "}) {
+            assertThrows(IllegalArgumentException.class, () -> userService.register(name, "secret123", null), name);
+            assertThrows(IllegalArgumentException.class, () -> userService.registerExternal(name, null), name);
+        }
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
     void loginSucceedsForBcryptUser() {
         User stored = new User();
         stored.setUsername("bob");
