@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Viết ghi chú diễn giả",
     "office_audit_structure": "Kiểm tra cấu trúc tài liệu"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn, nên không có gì được thay đổi. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Vùng sắp xếp có các ô đã hợp nhất. Hãy hủy hợp nhất trước khi sắp xếp.",
     "SHEET_SORT_FAILED": "Sắp xếp thất bại. Đọc lại và kiểm tra trang tính trước khi thử lại.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "Từ chối tất cả thay đổi",
     "rejectAllShort": "Từ chối tất cả",
     "resolveCurrentFailed": "Không có thay đổi được theo dõi tại con trỏ",
+    "resolveCurrentMovedToNext": "Đã chọn thay đổi được theo dõi gần nhất. Nhấn lần nữa để xử lý",
+    "resolveCurrentHiddenInFinal": "Nội dung xóa này bị ẩn trong chế độ xem Bản cuối. Hãy chuyển sang chế độ hiển thị thay đổi để xem trước",
     "resolveAllFailed": "Không thể xử lý hàng loạt các thay đổi được theo dõi",
     "revisionView": "Chế độ xem đánh dấu",
     "revisionViewAll": "Đánh dấu nội tuyến",

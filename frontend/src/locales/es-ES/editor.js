@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Escribir notas del orador",
     "office_audit_structure": "Revisar estructura del documento"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas, así que no se cambió nada. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "El rango de ordenación contiene celdas combinadas. Sepárelas antes de ordenar.",
     "SHEET_SORT_FAILED": "Error al ordenar. Vuelva a leer y revisar la hoja antes de reintentarlo.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "Rechazar todos los cambios",
     "rejectAllShort": "Rechazar todo",
     "resolveCurrentFailed": "No hay cambios controlados en el cursor",
+    "resolveCurrentMovedToNext": "Se seleccionó el cambio controlado más cercano. Vuelva a pulsar para resolverlo",
+    "resolveCurrentHiddenInFinal": "Esta eliminación está oculta en la vista final. Cambie primero a una vista con marcas para revisarla",
     "resolveAllFailed": "No se pudieron resolver los cambios en bloque",
     "revisionView": "Vista de revisiones",
     "revisionViewAll": "Marcado integrado",

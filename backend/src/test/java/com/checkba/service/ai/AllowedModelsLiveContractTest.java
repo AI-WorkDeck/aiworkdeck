@@ -145,8 +145,10 @@ class AllowedModelsLiveContractTest {
         if (model.getPriceTiers().size() == 1) {
             List<JsonNode> endpoints = fetchEndpoints(model.getModelId());
             if (endpoints.size() > 1) {
-                assertPriceWithinEndpoints(model, "输入", first.inputPricePerM(), endpoints, "prompt");
-                assertPriceWithinEndpoints(model, "输出", first.outputPricePerM(), endpoints, "completion");
+                assertPriceWithinEndpoints(model, "输入", first.inputPricePerM(), endpoints, "prompt",
+                        entry.path("pricing").path("prompt"));
+                assertPriceWithinEndpoints(model, "输出", first.outputPricePerM(), endpoints, "completion",
+                        entry.path("pricing").path("completion"));
                 return;
             }
         }
@@ -156,8 +158,9 @@ class AllowedModelsLiveContractTest {
 
     /** 多供应商模型：我们记的单价必须落在线上各 endpoint 单价的 [最低, 最高] 之间（各留 1% 舍入余量）。 */
     private void assertPriceWithinEndpoints(AllowedModels model, String label, double oursPerM,
-                                            List<JsonNode> endpoints, String field) {
+                                            List<JsonNode> endpoints, String field, JsonNode headlinePerToken) {
         double min = Double.MAX_VALUE, max = 0d;
+        int matching = 0;
         for (JsonNode e : endpoints) {
             JsonNode price = e.path("pricing").path(field);
             assertTrue(price.isTextual() || price.isNumber(),
@@ -165,10 +168,35 @@ class AllowedModelsLiveContractTest {
             double perM = Double.parseDouble(price.asText()) * 1_000_000d;
             min = Math.min(min, perM);
             max = Math.max(max, perM);
+            if (Math.abs(oursPerM - perM) <= perM * PRICE_TOLERANCE) matching++;
         }
         assertTrue(oursPerM >= min * (1 - PRICE_TOLERANCE) && oursPerM <= max * (1 + PRICE_TOLERANCE), String.format(
                 "%s 的%s单价 $%s/1M 不在线上 %d 家供应商的区间 $%s–$%s/1M 内。改 AllowedModels，不要放宽区间。",
                 model.getModelId(), label, oursPerM, endpoints.size(), min, max));
+        warnIfFragile(model, label, oursPerM, endpoints.size(), min, max, matching, headlinePerToken);
+    }
+
+    /**
+     * 区间内但会突然转红或低报的价格，只打印、不判失败（2026-12-11，kimi-k3.1-pro 那次）：我们的价正好等于区间端点上
+     * 唯一一家供应商，那家一下线就红；或低于 headline，BYOK 估算偏低。团队的巡检脚本读定时任务日志里的
+     * {@code MODEL-AUDIT-WARN} 行开/更新看板卡：行前缀和「模型 id 标签 类型」的顺序别改。
+     */
+    private void warnIfFragile(AllowedModels model, String label, double oursPerM, int endpointCount,
+                               double min, double max, int matching, JsonNode headlinePerToken) {
+        boolean atEdge = Math.abs(oursPerM - min) <= min * PRICE_TOLERANCE
+                || Math.abs(oursPerM - max) <= max * PRICE_TOLERANCE;
+        String range = String.format("range=$%.4f-$%.4f/1M endpoints=%d", min, max, endpointCount);
+        if (atEdge && matching == 1) {
+            System.out.printf("MODEL-AUDIT-WARN %s %s single-endpoint-edge ours=$%.4f/1M %s%n",
+                    model.getModelId(), label, oursPerM, range);
+        }
+        if (headlinePerToken.isTextual() || headlinePerToken.isNumber()) {
+            double headline = Double.parseDouble(headlinePerToken.asText()) * 1_000_000d;
+            if (oursPerM < headline * (1 - PRICE_TOLERANCE)) {
+                System.out.printf("MODEL-AUDIT-WARN %s %s below-headline ours=$%.4f/1M headline=$%.4f/1M %s%n",
+                        model.getModelId(), label, oursPerM, headline, range);
+            }
+        }
     }
 
     private void assertPriceClose(AllowedModels model, String label, double oursPerM, JsonNode upstreamPerToken) {

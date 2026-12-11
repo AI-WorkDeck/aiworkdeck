@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Sprekersnotities schrijven",
     "office_audit_structure": "Documentstructuur controleren"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn, dus er is niets gewijzigd. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Het sorteerbereik bevat samengevoegde cellen. Maak de samenvoeging ongedaan voordat u sorteert.",
     "SHEET_SORT_FAILED": "Sorteren mislukt. Lees en controleer het werkblad voordat u het opnieuw probeert.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "Alle bijgehouden wijzigingen weigeren",
     "rejectAllShort": "Alles weigeren",
     "resolveCurrentFailed": "Geen bijgehouden wijziging bij de cursor",
+    "resolveCurrentMovedToNext": "De dichtstbijzijnde bijgehouden wijziging is geselecteerd. Klik nogmaals om die af te handelen",
+    "resolveCurrentHiddenInFinal": "Deze verwijdering is verborgen in de eindweergave. Schakel eerst naar een weergave met markeringen om haar te bekijken",
     "resolveAllFailed": "Kon bijgehouden wijzigingen niet in bulk verwerken",
     "revisionView": "Revisieweergave",
     "revisionViewAll": "Inline-opmaak",

@@ -296,6 +296,9 @@ jobs:
       - name: Backspace and Delete before a hidden deleted paragraph mark in Final view delete one character (dev-board#2209)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-joined-delete
+      - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target
       - name: AI-added slides use the layout's real title and body placeholders, kept after save as .pptx
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-ai-slide-body

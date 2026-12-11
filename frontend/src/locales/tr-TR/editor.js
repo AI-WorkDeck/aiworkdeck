@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Konuşmacı notlarını yaz",
     "office_audit_structure": "Belge yapısını denetle"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli olduğundan hiçbir şey değiştirilmedi. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Sıralama aralığında birleştirilmiş hücreler var. Sıralamadan önce birleştirmeyi kaldırın.",
     "SHEET_SORT_FAILED": "Sıralama başarısız oldu. Yeniden denemeden önce çalışma sayfasını okuyup kontrol edin.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "Tüm izlenen değişiklikleri reddet",
     "rejectAllShort": "Tümünü reddet",
     "resolveCurrentFailed": "İmleç konumunda izlenen değişiklik yok",
+    "resolveCurrentMovedToNext": "En yakın izlenen değişiklik seçildi. İşlemek için tekrar basın",
+    "resolveCurrentHiddenInFinal": "Bu silme Son görünümde gizli. İncelemek için önce işaretlemeli bir görünüme geçin",
     "resolveAllFailed": "İzlenen değişiklikler toplu olarak çözümlenemedi",
     "revisionView": "İşaretleme görünümü",
     "revisionViewAll": "Satır içi işaretleme",

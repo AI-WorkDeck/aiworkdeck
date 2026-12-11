@@ -56,7 +56,13 @@ try {
     assert.equal(first.type, kind === 'insert' ? 'Insert' : 'Delete')
     await ok('goto_revision', { index: first.index })
     await ok('collapse_selection', { to: 'start' })
-    const result = await ok('resolve_revision_at_cursor', { action })
+    // dev-board#2253: a caret at the start of a change only touches it: press 1 selects it and names it, press 2 (with
+    // that identifier, as the toolbar sends it) resolves exactly it.
+    const touch = await command('resolve_revision_at_cursor', { action })
+    assert.equal(touch.code, 'MOVED_TO_NEXT_REVISION', label + ': caret touching the change: press 1 selects it')
+    assert.equal(touch.identifier, first.identifier, label + ': press 1 names the touching change')
+    assert.equal((await revisions()).count, 2, label + ': press 1 resolves nothing')
+    const result = await ok('resolve_revision_at_cursor', { action, expectedIdentifier: touch.identifier })
     assert.equal(result.remaining, 1, label)
     assert.equal((await ok('set_revision_view')).mode, mode, 'retain display mode')
     const remaining = await revisions()
@@ -83,17 +89,22 @@ try {
     assert.equal(miss.success, false, label + ': cursor after all revisions must fail')
     assert.doesNotMatch(miss.message || '', /Unknown action/)
     assert.equal((await revisions()).count, 1)
-    // A cursor before the remaining revision defaults to the first revision after the cursor (#1287).
+    // A cursor before the remaining revision moves to the first revision after the cursor (#1287): the first press
+    // only selects it (dev-board#2253: never resolve a change the user has not seen), the second resolves it.
     await ok('select_paragraph', { index: 0 })
     await ok('collapse_selection', { to: 'start' })
-    await ok('resolve_revision_at_cursor', { action: 'reject' })
+    const moved = await command('resolve_revision_at_cursor', { action: 'reject' })
+    assert.equal(moved.success, false, label + ': press 1 resolves nothing')
+    assert.equal(moved.code, 'MOVED_TO_NEXT_REVISION', label + ': press 1 selects the next revision')
+    assert.equal((await revisions()).count, 1)
+    await ok('resolve_revision_at_cursor', { action: 'reject', expectedIdentifier: moved.identifier })
     assert.equal((await revisions()).count, 0)
     const finalText = firstText + '\n乙方应当交付。'
     assert.equal(await text(), finalText)
     await ok('load_document', { name: 'resolved-cursor.docx', bytes: await exportBytes() })
     assert.equal(await text(), finalText, label + ': final DOCX roundtrip')
     assert.equal((await revisions()).count, 0)
-    console.log('PASS ' + label + ': selected only, forward revision resolved from earlier cursor, post-revision no-hit rejected, DOCX roundtrip')
+    console.log('PASS ' + label + ': touching caret selects then resolves by identifier, forward revision selected then resolved from earlier cursor, post-revision no-hit rejected, DOCX roundtrip')
   }
 } finally {
   await browser.close()

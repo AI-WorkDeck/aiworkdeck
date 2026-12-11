@@ -13,7 +13,7 @@ function setup(t, response) {
   Object.defineProperty(dom.window.navigator, 'clipboard', { value: { readText: async () => 'paste', writeText: async text => copied.push(text) } })
   for (const k of globals) Object.defineProperty(globalThis, k, { configurable: true, value: dom.window[k] })
   const overlay = attachImeOverlay({ canvas: document.querySelector('canvas'), commit: () => response,
-    sendCommand: async action => { calls.push(action); return response }, onError: message => errors.push(message) })
+    sendCommand: async action => { calls.push(action); return response }, onError: (message, code) => errors.push(code ? code + ':' + message : message) })
   t.after(() => { overlay.destroy(); dom.window.close(); globals.forEach((k, i) => saved[i] ? Object.defineProperty(globalThis, k, saved[i]) : delete globalThis[k]) })
   return { calls, errors, copied, async key(key) {
     overlay.element.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }))
@@ -35,4 +35,9 @@ test('successful copy retains all returned text', async t => {
   const text = Array.from({ length: 101 }, (_, i) => i).join('\n')
   const f = setup(t, { success: true, text }); await f.key('c')
   assert.deepEqual(f.copied, [text]); assert.deepEqual(f.errors, [])
+})
+// db#2259: a refusal with a code reaches the host with it, so the host shows it in the user's language
+test('a coded paste refusal reaches the host with its code', async t => {
+  const f = setup(t, { success: false, code: 'EDIT_SPANS_CELLS', message: 'spans cells' }); await f.key('v')
+  assert.deepEqual(f.errors, ['EDIT_SPANS_CELLS:spans cells'])
 })
