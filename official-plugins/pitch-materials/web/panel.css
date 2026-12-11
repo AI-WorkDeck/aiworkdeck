@@ -24,6 +24,9 @@ h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 4px; }
   border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface, #FCFBF7); font-size: 12.5px; }
 .confirm-bar span { flex: 1 1 260px; }
 .confirm-bar[hidden], #notice[hidden] { display: none; }
+/* Save / delete feedback stays in view while the user works lower in the panel (a row's Delete used to open its confirm bar off-screen). */
+.pm-feedback { position: sticky; top: 0; z-index: 2; }
+.pm-feedback #notice:not([hidden]), .pm-feedback .confirm-bar:not([hidden]) { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
 .pm-progress { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border-radius: var(--awd-radius-md, 6px);
   background: var(--awd-accent-soft, #E6EFEC); color: var(--awd-accent-text, #2E5A50); font-size: 12.5px; }
 
