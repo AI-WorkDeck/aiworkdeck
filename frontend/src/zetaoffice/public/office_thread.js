@@ -549,6 +549,14 @@ function finalViewTracked() {
 function hiddenViewTracked() {
   return isWriterDoc() && recordChangesOn() && (readShowChanges() === false || readShowChangesInMargin() === true);
 }
+// Is the user's selection a table-cell range (a drag across cells: the engine's table cursor, not a text range)?
+function tableCellSelection() {
+  let sel = null;
+  try {
+    sel = ctrl.getSelection();
+    return !!sel && typeof sel.getImplementationName === 'function' && String(sel.getImplementationName()) === 'SwXTextTableCursor';
+  } catch (e) { return false; } finally { releaseUno(sel); }
+}
 // Does the document hold any tracked deletion? Read only on the refusal path (a selection across table cells), so a
 // clean table is edited as before (E review of #2299). Unreadable counts as yes.
 function anyDeleteRedline() {
@@ -594,6 +602,8 @@ function selectionBeforeHiddenMark(forward, anyStory) {
     if (vc.isCollapsed()) return null;
     try { inCell = !!vc.getPropertyValue('Cell'); } catch (e) { /* no cell property: body text */ }
     if (inCell && !anyStory) return null;
+    // across table cells (a table-cell selection): refused when the document holds a deletion (db#2259)
+    if (inCell && tableCellSelection()) return anyDeleteRedline() ? { refuse: true } : null;
     body = anyStory ? vc.getText() : xModel.getText();
     try { c = body.createTextCursorByRange(vc); }
     catch (e) { if (inCell && anyDeleteRedline()) return { refuse: true }; throw e; }   // the selection leaves its cell

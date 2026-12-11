@@ -36,7 +36,7 @@ function rig({
     collapsed,
     isCollapsed() { return this.collapsed },
     // story 'cell': the selection is inside one table cell (its own text works, the document body does not take it);
-    // 'cells': it spans table cells (no single text takes it)
+    // 'cells': it spans table cells (the controller's selection is the engine's table cursor)
     getPropertyValue: (n) => (n === 'Cell' && (cell || story !== 'body') ? {} : null),
     getText: () => own(body),
     gotoRange(r, expand) { if (endDies && r.at === 'e') throw Error('RuntimeException'); log.push(`goto:${r.at}:${expand}`); if (expand) this.collapsed = false },
@@ -53,7 +53,7 @@ function rig({
     // positions with a name compare by name (marksInside skips a mark at a selection edge); the rest are equal
     compareRegionStarts: (a, b) => { if (foreign) throw Error('IllegalArgumentException'); return a && b && a.at && b.at && a.at !== b.at ? 1 : 0 },
     createTextCursorByRange(r) {
-      if (foreign || (story === 'cells' && r === vc)) throw Error('IllegalArgumentException')
+      if (foreign) throw Error('IllegalArgumentException')
       if (r === vc) {
         let str = ''
         return own({
@@ -102,7 +102,7 @@ function rig({
      ${helpers}
      return { charBeforeHiddenMark, selectionBeforeHiddenMark, acrossHiddenMark, oneCharAtEdge, deleteInline, deleteKey,
        depth: () => textOnlyEditDepth }`)(
-    () => writer, { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)), paraIndex, () => {},
+    () => writer, { getViewCursor: () => vc, getSelection: () => own({ getImplementationName: () => (story === 'cells' ? 'SwXTextTableCursor' : 'SwXTextRanges') }) }, xModel, (...o) => released.push(...o.filter(Boolean)), paraIndex, () => {},
     { model: null }, () => recording, () => current === 'all', () => current === 'margin' || current === 'balloons',
     (fn) => { log.push('viewOnly{'); try { fn() } finally { log.push('}') } },
     (mode) => { log.push(`view:${mode}`); current = mode }, () => ({ mode: current }), () => log.push('remember'))
