@@ -96,6 +96,7 @@ export default {
   "recharge": "Ανεβάσμα υπόλοιπου",
   "rechargeTitle": "Αναπλήρωση ή εγγραφή στο Personal Pro στον ιστότοπο (ανοίγει σε πρόγραμμα περιήγησης)",
   "quotaExhaustedNotice": "Ο λογαριασμός σας εξάντλησε τα Credits. Αυτή η συνομιλία διακόπηκε. Αναπληρώστε και στείλτε ξανά αυτό το μήνυμα για να συνεχίσετε.",
+  "dataPolicyUnavailableNotice": "Το μοντέλο δεν είναι προσωρινά διαθέσιμο. Δοκιμάστε ξανά σε λίγο ή επιλέξτε άλλο μοντέλο.",
   "addinDefaultProjectName": "Προσωρινό έργο Προσθέτου",
   "newProjectOption": "+ Νέο έργο",
   "newProjectTitle": "Νέο έργο",

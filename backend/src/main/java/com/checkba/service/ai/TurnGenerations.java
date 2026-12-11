@@ -64,6 +64,10 @@ public final class TurnGenerations {
         }
     }
 
+    static void markIncomplete(String tag) {
+        if (tag != null) INCOMPLETE.put(tag, Boolean.TRUE);
+    }
+
     static List<String> idsFor(String tag) {
         synchronized (BY_TAG) {
             List<String> ids = tag == null ? null : BY_TAG.get(tag);

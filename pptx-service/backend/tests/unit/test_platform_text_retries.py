@@ -51,3 +51,28 @@ def test_paid_text_retry_policy_uses_actual_sdk(monkeypatch, failure, domestic):
         assert all(r.headers['authorization'] == 'Bearer ' + key for r in calls)
     finally:
         provider.client.close()
+
+
+@pytest.mark.parametrize('routing', [None, {'allow_fallbacks': True, 'zdr': True}])
+def test_provider_routing_is_sent_verbatim_only_when_given(routing):
+    bodies = []
+
+    def transport(request):
+        import json
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={'id': 'gen-1', 'object': 'chat.completion', 'created': 0, 'model': 'm',
+                                         'choices': [{'index': 0, 'finish_reason': 'stop',
+                                                      'message': {'role': 'assistant', 'content': 'ok'}}]})
+
+    Provider = text_provider(transport)
+    provider = Provider('synthetic-openrouter-key', 'https://openrouter.ai/api/v1', 'synthetic-text-model',
+                        provider_routing=routing)
+    try:
+        assert provider.generate_text('Synthetic prompt') == 'ok'
+        if routing is None:
+            assert 'provider' not in bodies[0], 'request unchanged without routing'
+        else:
+            assert bodies[0]['provider'] == routing
+    finally:
+        provider.client.close()
+

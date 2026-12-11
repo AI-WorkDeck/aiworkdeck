@@ -31,6 +31,7 @@ export default {
   quotaExhaustedNotice: '> **AI service credits exhausted**: the balance or quota for the current channel has been used up. With your own key, top up with your provider (such as OpenRouter); with the AI WorkDeck Cloud channel, check your credit allocation on the account page.',
   contextOverflowNotice: '> **The conversation exceeds the model context window**: automatic compression was attempted but it still does not fit. Start a new conversation, or attach fewer or shorter files.',
   networkUnreachableNotice: '> **Network connection failed**: could not reach the AI service. The network may be disconnected, or there may be a problem with your network settings. Check your connection and send the message again.',
+  dataPolicyUnavailableNotice: '> **The model is temporarily unavailable.** Try again in a moment, or pick another model.',
   interruptedRunEndedNotice: '> **The connection was interrupted**: this run finished in the background while the connection was down, so the text above may be incomplete. Refresh the page or reopen this conversation to see the full record.',
   internalErrorNotice: '> **This run was interrupted by an internal error**: the work already done and the tool execution log have been saved and remain visible in the history. Send another message to continue; if this keeps happening, use the feedback button in the bottom-right corner to send us this conversation.',
   // Subtask progress rows

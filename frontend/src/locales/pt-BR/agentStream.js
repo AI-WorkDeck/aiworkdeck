@@ -18,6 +18,7 @@ export default {
   "quotaExhaustedNotice": "> **Créditos do serviço de IA esgotados**: o saldo ou a cota do canal atual acabou. Com sua própria chave, recarregue no seu provedor (como o OpenRouter); com o canal AI WorkDeck Cloud, verifique sua alocação de créditos na página da conta.",
   "contextOverflowNotice": "> **A conversa excede a janela de contexto do modelo**: a compressão automática foi tentada, mas ainda não cabe. Inicie uma nova conversa ou anexe menos arquivos ou arquivos mais curtos.",
   "networkUnreachableNotice": "> **Falha na conexão de rede**: esta máquina não conseguiu alcançar o serviço de IA (a rede pode estar desconectada ou pode haver um problema nas configurações de rede). Verifique sua conexão e envie a mensagem novamente.",
+  "dataPolicyUnavailableNotice": "> **O modelo está temporariamente indisponível.** Tente novamente em instantes ou escolha outro modelo.",
   "interruptedRunEndedNotice": "> **A conexão foi interrompida**: esta execução terminou em segundo plano enquanto a conexão estava inativa, portanto o texto acima pode estar incompleto. Atualize a página ou reabra esta conversa para ver o registro completo.",
   "internalErrorNotice": "> **Esta execução foi interrompida por um erro interno**: o trabalho já realizado e o registro de execução de ferramentas foram salvos e permanecem visíveis no histórico. Envie outra mensagem para continuar; se isso continuar acontecendo, use o botão de feedback no canto inferior direito para nos enviar esta conversa.",
   "subtaskStarted": "Subtarefa iniciada",

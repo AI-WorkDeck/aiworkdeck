@@ -21,6 +21,7 @@ Usage:
     ai_service = get_ai_service(model_config=request.get_json().get('model_config'))
 """
 
+import json
 import logging
 from threading import Lock
 from typing import Any, Dict, Optional
@@ -104,6 +105,8 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
         model_config.get('api_base'),
         model_config.get('text_model'),
         model_config.get('image_model'),
+        json.dumps(model_config.get('text_provider_routing'), sort_keys=True),
+        json.dumps(model_config.get('image_provider_routing'), sort_keys=True),
     )
 
 
@@ -166,8 +169,11 @@ def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
             image_provider = GenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model)
         else:
             # 'openai' 格式（OpenRouter / 平台通道均走这档）
-            text_provider = OpenAITextProvider(api_key=api_key, api_base=api_base, model=text_model)
-            image_provider = OpenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model)
+            # [checkba] provider routing (zero-data-retention) set by the main backend per model; absent = unchanged
+            text_provider = OpenAITextProvider(api_key=api_key, api_base=api_base, model=text_model,
+                                               provider_routing=model_config.get('text_provider_routing'))
+            image_provider = OpenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model,
+                                                 provider_routing=model_config.get('image_provider_routing'))
 
         service = AIService(text_provider=text_provider, image_provider=image_provider)
         _dynamic_service_cache[key] = service

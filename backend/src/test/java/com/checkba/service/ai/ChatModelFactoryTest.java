@@ -1345,4 +1345,40 @@ class ChatModelFactoryTest {
         assertEquals(currentId, resolver.subAgentModelId(null));
     }
 
+    @Test
+    @DisplayName("provider 对象只发给 OpenRouter 与官方中转；自备 Key 填的其它兼容地址不带")
+    void privacyRoutingOnlyGoesToOpenRouterEndpoints() {
+        assertTrue(ChatModelFactory.isOpenRouterEndpoint("https://openrouter.ai/api/v1"));
+        assertTrue(ChatModelFactory.isOpenRouterEndpoint("https://addin.workdeck.ai/openrouter-relay/api/v1/"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://addin.workdeck.ai/other/api/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://api.example.com/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://openrouter.ai.evil.test/api/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint(null));
+
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
+        factory.setProviderRoutingForTest(routing, 30);
+        String claude = "anthropic/claude-sonnet-5.5";
+        String or = "https://openrouter.ai/api/v1";
+        assertTrue(factory.isZdrForced(claude));
+        assertFalse(factory.isZdrForced("qwen/qwen3.7-flash"));
+        assertEquals("{\"allow_fallbacks\":true,\"zdr\":true}", factory.privacyProviderJson(claude, "sk-or-x", or, false), "PPT 转发的 provider 对象与本进程后台调用同一份");
+        assertNull(factory.privacyProviderJson("qwen/qwen3.7-flash", "sk-or-x", or, false), "名单外不带");
+        assertNull(factory.privacyProviderJson(claude, "sk-or-x", "https://api.example.com/v1", false), "非 OpenRouter 地址不带");
+        assertNull(factory.privacyProviderJson(claude, "awdai_x", or, false), "国内网关不带");
+        assertNull(factory.privacyProviderJson(claude, "sk-or-x", or, true), "百炼不带");
+    }
+
+    @Test
+    @DisplayName("隐私路由配错会被启动检查点名；随包配置没有问题")
+    void privacyRoutingConfigProblemsAreReported() throws Exception {
+        com.checkba.config.AiProviderRoutingProperties bad = new com.checkba.config.AiProviderRoutingProperties();
+        bad.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "anthropic/claude-sonet-5.5"));
+        bad.setPreferredProviders(java.util.Map.of("moonshotaikimi-k3", java.util.List.of("wafer"),
+                "moonshotai/kimi-k3.1-pro", java.util.List.of()));
+        java.util.List<String> problems = ChatModelFactory.privacyRoutingConfigProblems(bad);
+        assertEquals(3, problems.size(), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("claude-sonet-5.5")));
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(null).isEmpty());
+    }
 }

@@ -32,7 +32,7 @@ final class StreamBackedChatModel implements ChatLanguageModel {
     private final Integer maxOutputTokens;
 
     StreamBackedChatModel(OpenRouterStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens) {
-        this.delegate = delegate;
+        this.delegate = delegate.oneShot();
         this.timeout = timeout == null ? Duration.ofSeconds(60) : timeout;
         this.maxOutputTokens = maxOutputTokens;
     }

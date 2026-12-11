@@ -490,11 +490,54 @@ public class ChatModelFactory {
         recordModelUse(target.channel().name(), target.modelId(), true);
         return new OpenRouterStreamingChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
-                platform && connection.bailian() ? null : automatic ? providerRoutingFor(target.modelId())
-                        : zdrRoutingFor(target.modelId()));
+                platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId())
+                        : zdrRoutingFor(target.modelId())));
+    }
+
+    /**
+     * provider 对象只发给 OpenRouter（含官方中转 addin.workdeck.ai/openrouter-relay，与 pptx-service 的 is_openrouter
+     * 同一口径）。自备 Key 的用户可以填别的 OpenAI 兼容地址，那边不认这个字段，严格的会整条 400。
+     */
+    static boolean isOpenRouterEndpoint(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(baseUrl.trim());
+            String host = uri.getHost();
+            String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("/+$", "");
+            return "openrouter.ai".equalsIgnoreCase(host)
+                    || "addin.workdeck.ai".equalsIgnoreCase(host) && "/openrouter-relay/api/v1".equals(path);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 自己调 /chat/completions 的外部进程（AI PPT 的 pptx-service）要带的 OpenRouter provider 对象（JSON 文本）；
+     * 与本进程的后台调用同一口径（名单、端点、awdai_/百炼排除）。不适用返回 null。
+     */
+    public String privacyProviderJson(String modelId, String apiKey, String baseUrl, boolean bailian) {
+        if (bailian || apiKey == null || apiKey.startsWith("awdai_")) return null;
+        OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
+        if (routing == null) return null;
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(OpenRouterStreamingChatModel.withProviderRouting("{}", routing)).get("provider").toString();
+        } catch (java.io.IOException | RuntimeException e) {
+            throw new IllegalStateException("Cannot build the provider routing for " + modelId, e);
+        }
+    }
+
+    private static OpenRouterStreamingChatModel.ProviderRouting forEndpoint(
+            String baseUrl, OpenRouterStreamingChatModel.ProviderRouting routing) {
+        return routing != null && isOpenRouterEndpoint(baseUrl) ? routing : null;
     }
 
     /** 非自动写作（评审/辅助模型）不带排序偏好，但隐私路由（零留存 / 优先供应商）照样带。 */
+    /** The model is on {@code ai.provider-routing.zdr-models}: every OpenRouter call carries {@code provider.zdr=true}. */
+    public boolean isZdrForced(String modelId) {
+        return providerRoutingProperties != null && modelId != null && providerRoutingProperties.zdr(modelId.trim());
+    }
+
     private OpenRouterStreamingChatModel.ProviderRouting zdrRoutingFor(String modelId) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         return r == null ? null
@@ -509,7 +552,7 @@ public class ChatModelFactory {
     private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
                                                      java.time.Duration timeout, Integer maxOutputTokens, boolean bailian) {
         if (bailian || apiKey == null || apiKey.startsWith("awdai_")) return null;
-        OpenRouterStreamingChatModel.ProviderRouting routing = zdrRoutingFor(modelId);
+        OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
         if (routing == null) return null;
         return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), null, routing), timeout, maxOutputTokens));
@@ -913,6 +956,35 @@ public class ChatModelFactory {
     @org.springframework.beans.factory.annotation.Value("${ai.first-byte-requeue-seconds:30}")
     private int firstByteRequeueSeconds = 30;
 
+    /**
+     * 零留存是对用户的数据承诺，配错不能静默失效：zdr-models / preferred-providers 里写错的模型 id
+     * （拼写、yml 键漏了 {@code "[...]"}、日期变体）只会让那个模型悄悄不带过滤。启动时逐条核对目录，对不上打 ERROR。
+     */
+    @jakarta.annotation.PostConstruct
+    void checkPrivacyRoutingConfig() {
+        for (String problem : privacyRoutingConfigProblems(providerRoutingProperties)) {
+            log.error("ai.provider-routing misconfigured: {}", problem);
+        }
+    }
+
+    static java.util.List<String> privacyRoutingConfigProblems(com.checkba.config.AiProviderRoutingProperties r) {
+        java.util.List<String> problems = new java.util.ArrayList<>();
+        if (r == null) return problems;
+        for (String id : r.getZdrModels() == null ? java.util.List.<String>of() : r.getZdrModels()) {
+            if (id == null || AllowedModels.fromId(id.trim()) == null)
+                problems.add("zdr-models entry '" + id + "' is not a catalogue model id; that model gets no zero-retention filter");
+        }
+        if (r.getPreferredProviders() != null) {
+            r.getPreferredProviders().forEach((id, providers) -> {
+                if (id == null || AllowedModels.fromId(id.trim()) == null)
+                    problems.add("preferred-providers key '" + id + "' is not a catalogue model id (write it as \"[vendor/model]\")");
+                if (providers == null || providers.stream().noneMatch(p -> p != null && !p.isBlank()))
+                    problems.add("preferred-providers entry '" + id + "' has no provider");
+            });
+        }
+        return problems;
+    }
+
     void setProviderRoutingForTest(com.checkba.config.AiProviderRoutingProperties p, int requeueSeconds) {
         this.providerRoutingProperties = p;
         this.firstByteRequeueSeconds = requeueSeconds;
@@ -979,7 +1051,7 @@ public class ChatModelFactory {
             log.info("Creating new AWD Cloud StreamingChatModel for: {} (effort={})", modelId, effort);
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
-                    config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : providerRoutingFor(modelId));
+                    config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId)));
         });
     }
 
@@ -1033,7 +1105,7 @@ public class ChatModelFactory {
             requireByokKey(apiKey);
             
             return streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
-                    config.getMaxRequestsPerHost(), effort, providerRoutingFor(modelId));
+                    config.getMaxRequestsPerHost(), effort, forEndpoint(baseUrl, providerRoutingFor(modelId)));
         });
     }
 

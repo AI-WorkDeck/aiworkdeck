@@ -298,4 +298,25 @@ class PptxServiceClientTest {
         assertEquals("COMPLETED", result.getStr("status"));
         assertTrue(calls.get() >= 2, "应该在第一次失败后重试过至少一次");
     }
+
+    @Test
+    void modelConfigForwardsProviderRoutingOnlyWhenSet() {
+        PptxServiceClient.ModelConfig config = PptxServiceClient.ModelConfig.builder()
+                .provider("openai").apiKey("k").apiBase("https://openrouter.ai/api/v1").textModel("anthropic/claude-sonnet-5.5").build();
+        assertFalse(config.toJson().containsKey("text_provider_routing"), "不适用时请求体与今天一致");
+        config.setTextProviderRouting("{\"zdr\":true}");
+        assertEquals(Boolean.TRUE, config.toJson().getJSONObject("text_provider_routing").getBool("zdr"));
+        assertFalse(config.toJson().containsKey("image_provider_routing"));
+    }
+
+    @Test
+    void capabilityProbeReadsProviderRoutingFromHealth() {
+        java.util.concurrent.atomic.AtomicReference<String> health =
+                new java.util.concurrent.atomic.AtomicReference<>("{\"status\":\"ok\"}");
+        server.createContext("/health", ex -> respond(ex, 200, health.get()));
+        startServer();
+        assertFalse(client.supportsProviderRouting(), "旧组件没有 capabilities");
+        health.set("{\"status\":\"ok\",\"capabilities\":{\"provider_routing\":true}}");
+        assertTrue(client.supportsProviderRouting());
+    }
 }

@@ -18,6 +18,7 @@ export default {
   "quotaExhaustedNotice": "> **YZ hizmeti kredileri tükendi**: Mevcut kanalın bakiyesi veya kotası bitti. Kendi anahtarınızı kullanıyorsanız sağlayıcınızdan (OpenRouter gibi) bakiye yükleyin; AI WorkDeck Bulut kanalını kullanıyorsanız hesap sayfasından kredi tahsisinizi kontrol edin.",
   "contextOverflowNotice": "> **Sohbet, modelin bağlam penceresini aşıyor**: Otomatik sıkıştırma denendi ancak yine de sığmıyor. Yeni bir sohbet başlatın ya da daha az veya daha kısa dosyalar ekleyin.",
   "networkUnreachableNotice": "> **Ağ bağlantısı başarısız**: Bu makine YZ hizmetine ulaşamadı (ağ bağlantısı kesilmiş veya ağ ayarlarında bir sorun olabilir). Bağlantınızı kontrol edin ve mesajı tekrar gönderin.",
+  "dataPolicyUnavailableNotice": "> **Model geçici olarak kullanılamıyor.** Birazdan tekrar deneyin veya başka bir model seçin.",
   "interruptedRunEndedNotice": "> **Bağlantı kesildi**: Bağlantı kesikken bu çalıştırma arka planda tamamlandı, bu nedenle yukarıdaki metin eksik olabilir. Tam kaydı görmek için sayfayı yenileyin veya bu sohbeti yeniden açın.",
   "internalErrorNotice": "> **Bu çalıştırma dahili bir hata nedeniyle kesildi**: halihazırda yapılan işlemler ve araç yürütme günlüğü kaydedildi ve geçmişte görünür durumda. Devam etmek için başka bir mesaj gönderin; bu durum tekrarlanırsa bu sohbeti bize göndermek için sağ alt köşedeki geri bildirim düğmesini kullanın.",
   "subtaskStarted": "Alt görev başladı",

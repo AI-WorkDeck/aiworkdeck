@@ -4603,10 +4603,17 @@ public class AgentOrchestrator {
                 // 备用模型会把 image 块原样重发，换来一个上游 400，而第一个模型的图像 token
                 // 已经花掉了；更坏的是这个 400 会被当成新一轮错误继续往下切，一次烧完整条链。
                 // 收窄后一个候选都不剩就走终态处置——比白花几次请求诚实。
+                // 零留存拒绝（404 data policy，#2274）：用户选的是强制零留存的模型，只能换到同样强制零留存的候选；
+                // 一个都不剩就走终态「暂时不可用，请重试或换一个模型」，绝不落到会留存的模型上。每次拒绝记一行（只记模型）。
+                List<String> candidates = failoverProperties.getModels();
+                if (kind.requiresZeroRetentionFailover()) {
+                    log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelId);
+                    candidates = zeroRetentionCandidates(candidates, chatModelFactory::isZdrForced);
+                }
                 String next = chatModelFactory.usesProviderCatalog()
-                        ? chatModelFactory.platformFailover(failoverProperties.getModels(), modelId, guard.triedModels,
+                        ? chatModelFactory.platformFailover(candidates, modelId, guard.triedModels,
                                 com.checkba.service.ai.context.ChatMessageText.containsImage(messages))
-                        : nextFailoverModel(failoverProperties.getModels(), modelId, guard.triedModels,
+                        : nextFailoverModel(candidates, modelId, guard.triedModels,
                         kind.requiresRegionAgnosticFailover(),
                         com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
                 if (next != null && switchToFailoverModel(next, kind, err, messages, conversationId,
@@ -6516,6 +6523,13 @@ public class AgentOrchestrator {
      * 只换模型不换通道——通道由 ChatModelFactory.resolveProvider() 决定，与 modelId 无关，
      * 平台通道（AWD_CLOUD）永远拿平台密钥，不存在被切回 BYOK 花用户自己 key 的路径。
      */
+    /** Failover candidates after a zero-data-retention refusal: only models that are themselves forced ZDR. */
+    static List<String> zeroRetentionCandidates(List<String> candidates,
+                                                java.util.function.Predicate<String> zdrForced) {
+        if (candidates == null) return List.of();
+        return candidates.stream().filter(c -> c != null && zdrForced.test(c.trim())).toList();
+    }
+
     static String nextFailoverModel(List<String> candidates, String currentModel, Set<String> tried) {
         return nextFailoverModel(candidates, currentModel, tried, false, false);
     }

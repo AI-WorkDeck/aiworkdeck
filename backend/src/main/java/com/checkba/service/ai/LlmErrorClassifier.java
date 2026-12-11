@@ -59,6 +59,12 @@ public final class LlmErrorClassifier {
      */
     public static final String INTERNAL_ERROR_MARKER = "AI_INTERNAL_ERROR";
 
+    /**
+     * 零留存拒绝（#2274，GM 2026-12-11）：OpenRouter 404「No endpoints found matching your data policy」——
+     * 模型本身在，只是此刻没有满足零留存的端点。前端换成「暂时不可用，请重试或换一个模型」，不说「可能已下线」。
+     */
+    public static final String DATA_POLICY_UNAVAILABLE_MARKER = "AI_DATA_POLICY_UNAVAILABLE";
+
     private LlmErrorClassifier() {
     }
 
@@ -69,6 +75,11 @@ public final class LlmErrorClassifier {
         TRANSIENT(3, 8),
         /** 模型下线或不可用（404）：重试无意义，直接换模型 */
         MODEL_UNAVAILABLE(0, 0),
+        /**
+         * 零留存端点此刻都不可用（404 + data policy）：不重试；故障转移只许换到同样强制零留存的模型
+         * （{@link #requiresZeroRetentionFailover}），一个都没有就终态提示，绝不落到会留存提示的模型上。
+         */
+        DATA_POLICY_UNAVAILABLE(0, 0),
         /** 地域拒绝（403 + 地域语义）：同一网络重试永远不会好，只能换到区域无关的模型 */
         REGION_BLOCKED(0, 0),
         /**
@@ -138,6 +149,11 @@ public final class LlmErrorClassifier {
             return this == REGION_BLOCKED;
         }
 
+        /** 故障转移候选必须收窄成强制零留存的模型（ai.provider-routing.zdr-models）。 */
+        public boolean requiresZeroRetentionFailover() {
+            return this == DATA_POLICY_UNAVAILABLE;
+        }
+
         /**
          * 给用户看的一句话原因（按应用语言二选一，进 SSE 文本流）。
          * enum 不是 Spring bean，语言经 {@link com.checkba.service.LangText} 静态桥取。
@@ -148,6 +164,8 @@ public final class LlmErrorClassifier {
                 case RATE_LIMITED -> com.checkba.service.LangText.of("触发了限流", "hit a rate limit");
                 case MODEL_UNAVAILABLE -> com.checkba.service.LangText.of("当前不可用（可能已下线）",
                         "is currently unavailable (possibly retired)");
+                case DATA_POLICY_UNAVAILABLE -> com.checkba.service.LangText.of("暂时不可用",
+                        "is temporarily unavailable");
                 case REGION_BLOCKED -> com.checkba.service.LangText.of("在当前网络环境不可用（服务商按地域拒绝）",
                         "is unavailable on the current network (rejected by the provider for this region)");
                 case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户额度不足",
@@ -176,6 +194,7 @@ public final class LlmErrorClassifier {
             case QUOTA_EXHAUSTED -> QUOTA_EXHAUSTED_MARKER + ": " + body;
             case CONTEXT_OVERFLOW -> CONTEXT_OVERFLOW_MARKER + ": " + body;
             case NETWORK_UNREACHABLE -> NETWORK_UNREACHABLE_MARKER + ": " + body;
+            case DATA_POLICY_UNAVAILABLE -> DATA_POLICY_UNAVAILABLE_MARKER + ": " + body;
             default -> body;
         };
     }
@@ -286,6 +305,7 @@ public final class LlmErrorClassifier {
         if (code == 402) return Kind.QUOTA_EXHAUSTED;
         if (code >= 400 && code < 500 && looksLikeQuotaExhaustion(body)) return Kind.QUOTA_EXHAUSTED;
         if (code == 429) return Kind.RATE_LIMITED;
+        if (code == 404 && looksLikeDataPolicyRefusal(body)) return Kind.DATA_POLICY_UNAVAILABLE;
         if (code == 404) return Kind.MODEL_UNAVAILABLE;
         if (code == 403 && looksLikeRegionRejection(body)) return Kind.REGION_BLOCKED;
         if (code == 400 && looksLikeContextOverflow(body)) return Kind.CONTEXT_OVERFLOW;
@@ -346,6 +366,13 @@ public final class LlmErrorClassifier {
                 || b.contains("too many tokens");
     }
 
+    /** OpenRouter 原文：「No endpoints found matching your data policy (Zero data retention)」（2026-12-10 实测）。 */
+    static boolean looksLikeDataPolicyRefusal(String body) {
+        if (body == null) return false;
+        String b = body.toLowerCase(Locale.ROOT);
+        return b.contains("no endpoints found") && b.contains("data policy");
+    }
+
     private static Kind classifyMessage(String msg) {
         String m = msg.toLowerCase(Locale.ROOT);
         // 配额耗尽先于限流：余额耗尽很多服务商也回 429，但它是终局而非瞬时
@@ -354,6 +381,10 @@ public final class LlmErrorClassifier {
         }
         if (m.contains("status code: 429") || m.contains("rate limit") || m.contains("too many requests")) {
             return Kind.RATE_LIMITED;
+        }
+        // 零留存拒绝先于通用 404：同样是 404 + "No endpoints found"，但后面跟着 data policy
+        if (looksLikeDataPolicyRefusal(m)) {
+            return Kind.DATA_POLICY_UNAVAILABLE;
         }
         // 模型下线：OpenRouter 用 404 + "No endpoints found" 表达，与「路径写错」无法区分，
         // 一律当作换模型信号——换掉之后即便原因是别的，也比原地重试有机会跑通

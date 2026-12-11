@@ -701,4 +701,16 @@ class OpenRouterPromptCacheTest {
         c.await();
         assertEquals(0, c.cacheCallbacks);
     }
+
+    @Test
+    @DisplayName("后台一次性调用（StreamBackedChatModel）不打 cache_control：只写不读的缓存是 1.25 倍白花（#2274 评审 S3）")
+    void oneShotBackgroundCallCarriesNoCacheMarker() throws Exception {
+        serveStream(TRIVIAL_STREAM);
+        OpenRouterStreamingChatModel delegate =
+                new OpenRouterStreamingChatModel("sk-test", baseUrl(), "anthropic/claude-sonnet-5.5", Duration.ofSeconds(5));
+        new StreamBackedChatModel(delegate, Duration.ofSeconds(5), null).generate(MESSAGES);
+        assertFalse(rawRequestBody.contains("cache_control"), rawRequestBody);
+        assertEquals("你是一名律师助理。\n<file>合同正文……</file>",
+                MAPPER.readTree(rawRequestBody).path("messages").path(0).path("content").asText(), "system 原样是字符串");
+    }
 }

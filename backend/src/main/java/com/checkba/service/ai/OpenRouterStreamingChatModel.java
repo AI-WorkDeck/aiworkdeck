@@ -97,6 +97,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     private final boolean explicitPromptCache;
     /** 本模型走不走「易变段拆成第二条 system 消息」那条路，见 {@link #splitsVolatileSystem}。 */
     private final boolean splitVolatile;
+    /**
+     * 一次性后台调用（{@link StreamBackedChatModel}）：不打缓存断点、不拆 system——同一段 system 不会再发第二次，
+     * 断点只会让 Anthropic 按 1.25 倍收一笔没人读的缓存写入。报文与原来的 OpenAiChatModel 同形（摘掉分界标记）。
+     */
+    private volatile boolean oneShot;
     /** 思考强度；null = 请求体不带 reasoning 字段（dev-board#1061）。 */
     private final String reasoningEffort;
     /** 供应商路由偏好；null = 请求体不带 provider 字段（dev-board#1061）。 */
@@ -336,6 +341,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return send(messages, toolSpecifications, null, handler)::cancel;
     }
 
+    /** 标成一次性后台调用（见 {@link #oneShot}）；返回自身。 */
+    OpenRouterStreamingChatModel oneShot() {
+        this.oneShot = true;
+        return this;
+    }
+
     /** {@link StreamBackedChatModel} 用：同一条路，输出上限可选（null = 不带），交回取消句柄。 */
     Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                  Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
@@ -398,8 +409,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         //   显式缓存（Anthropic/Qwen）→ 留着标记，markSystemForCaching 按它拆 content block；
         //   自动缓存且形态已验证 → 按标记拆成两条 system 消息（dev-board#750，见 splitVolatileSystem）；
         //   其余 → 摘掉标记原样拼接（旧行为）。
-        List<ChatMessage> outbound = explicitPromptCache ? messages
-                : (splitVolatile ? splitVolatileSystem(messages) : stripVolatileSeparator(messages));
+        boolean cacheMarkers = explicitPromptCache && !oneShot;
+        List<ChatMessage> outbound = cacheMarkers ? messages
+                : (splitVolatile && !oneShot ? splitVolatileSystem(messages) : stripVolatileSeparator(messages));
         ChatCompletionRequest.Builder rb = ChatCompletionRequest.builder()
                 .stream(true)
                 .streamOptions(StreamOptions.builder().includeUsage(true).build())
@@ -421,7 +433,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // 语义上与缩进版完全等价（JSON 解析器看不出区别），token 计费也不受影响——
         // 上游是按解析后的结构重新渲染进模型 prompt 的，不是按我们的原始字节。
         String body = compactJson(rb.build());
-        if (explicitPromptCache) {
+        if (cacheMarkers) {
             body = markSystemForCaching(body);
         }
         if (reasoningEffort != null) {
@@ -658,6 +670,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             root.set("provider", p);
             return LENIENT.writeValueAsString(root);
         } catch (IOException | ClassCastException e) {
+            // 零留存是硬承诺：加不进去就不发，绝不退回不带过滤的原报文；排序/优先供应商只是偏好，照旧放行
+            if (routing.zdr()) throw new IllegalStateException("Cannot add the zero-data-retention filter to the request", e);
             log.warn("Could not add provider routing to request body: {}", e.getClass().getSimpleName());
             return body;
         }
@@ -1135,6 +1149,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 generationReported = true;
                 JsonNode gid = root.get("id");
                 if (gid != null && gid.isTextual()) TurnGenerations.record(generationTag, gid.asText());
+                // 与非流式监听同口径（#2274 评审 S7）：拿不到生成 id 的那一轮，金额标成查不全
+                else TurnGenerations.markIncomplete(generationTag);
             }
             if (!providerReported) {
                 // 分片顶层的 provider：排在内容回调之前，TTFT 那条日志才能带上它

@@ -96,6 +96,7 @@ export default {
   "recharge": "Bakiye yükle",
   "rechargeTitle": "Web sitesinden bakiye yükleyin veya Personal Pro’ya katılın (tarayıcıda açılır)",
   "quotaExhaustedNotice": "Hesabınızda Credits kalmadı; bu tur durduruldu. Devam etmek için yükleme yapın ve bu mesajı yeniden gönderin.",
+  "dataPolicyUnavailableNotice": "Model geçici olarak kullanılamıyor. Birazdan tekrar deneyin veya başka bir model seçin.",
   "addinDefaultProjectName": "Eklenti Geçici Projesi",
   "newProjectOption": "+ Yeni proje",
   "newProjectTitle": "Yeni proje",

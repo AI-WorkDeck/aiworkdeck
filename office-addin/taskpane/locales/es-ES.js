@@ -96,6 +96,7 @@ export default {
   "recharge": "Recargar",
   "rechargeTitle": "Recarga o suscríbete a Personal Pro en el sitio web (se abre en el navegador)",
   "quotaExhaustedNotice": "Su cuenta se ha quedado sin Credits; este turno se detuvo. Recargue y reenvíe este mensaje para continuar.",
+  "dataPolicyUnavailableNotice": "El modelo no está disponible temporalmente. Vuelva a intentarlo en un momento o elija otro modelo.",
   "addinDefaultProjectName": "Proyecto temporal del plugin",
   "newProjectOption": "+ Nuevo proyecto",
   "newProjectTitle": "Nuevo proyecto",

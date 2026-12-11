@@ -80,6 +80,14 @@ public class VoiceDictationService {
     private final String dictationModel;
     private final PlatformUsageAccountant usageAccountant;
 
+    /** 零留存 / 优先供应商（ai.provider-routing）：听写模型被配成名单内模型时同样要带（#2274 评审 S6）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.config.AiProviderRoutingProperties providerRouting;
+
+    void setProviderRoutingForTest(com.checkba.config.AiProviderRoutingProperties providerRouting) {
+        this.providerRouting = providerRouting;
+    }
+
     public VoiceDictationService(PlatformAiChannel platformAiChannel, PlatformCreditsGate platformCreditsGate,
                                  String baseUrl, String dictationModel) {
         this(platformAiChannel, platformCreditsGate, baseUrl, dictationModel, null);
@@ -190,7 +198,8 @@ public class VoiceDictationService {
                     .header("Authorization", "Bearer " + resolved.apiKey())
                     .header("Content-Type", "application/json")
                     .header("X-Request-Id", java.util.UUID.randomUUID().toString())
-                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body)))
+                    .POST(HttpRequest.BodyPublishers.ofString(withPrivacyRouting(
+                            objectMapper.writeValueAsString(body), effectiveModel, resolved, providerRouting, baseUrl)))
                     .build();
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
@@ -284,5 +293,15 @@ public class VoiceDictationService {
     private static String brief(String s) {
         if (s == null) return "";
         return s.length() > 300 ? s.substring(0, 300) : s;
+    }
+
+    /** 只对 OpenRouter 通道（非百炼、非 awdai_ 网关、地址确是 OpenRouter）加；加不进零留存时抛错不发（fail closed）。 */
+    static String withPrivacyRouting(String json, String model, PlatformAiKeyService.Resolved resolved,
+                                     com.checkba.config.AiProviderRoutingProperties r, String baseUrl) {
+        if (r == null || resolved.bailian() || resolved.apiKey() == null || resolved.apiKey().startsWith("awdai_")
+                || !ChatModelFactory.isOpenRouterEndpoint(baseUrl)) return json;
+        OpenRouterStreamingChatModel.ProviderRouting routing =
+                OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
+        return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
 }

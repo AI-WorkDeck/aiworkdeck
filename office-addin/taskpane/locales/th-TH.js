@@ -96,6 +96,7 @@ export default {
   "recharge": "เติมเงิน",
   "rechargeTitle": "เติมเงินหรือสมัคร Personal Pro บนหน้าบัญชีเว็บไซต์ (เปิดในเบราว์เซอร์)",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "dataPolicyUnavailableNotice": "โมเดลไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในอีกสักครู่ หรือเลือกโมเดลอื่น",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",
