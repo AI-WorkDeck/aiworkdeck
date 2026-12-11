@@ -10,6 +10,11 @@ const TOASTS = {
   NO_REVISION_AT_CURSOR: 'editor.toolbar.resolveCurrentFailed',
 }
 
+// The second click of a double click lands well inside this gap after press 1's answer (Q, #2288): ignore it, so
+// press 2 is always a deliberate press made after the selection and toast were shown.
+export const CONFIRM_GAP_MS = 700
+export function pressTooSoon(pendingAt, now) { return pendingAt != null && now - pendingAt < CONFIRM_GAP_MS }
+
 // call(action, params) -> worker result. Returns { result, pending, toastKey, message }: `pending` is the identifier
 // to send with the next press (null: none); on failure the toast is toastKey (i18n key) or else the worker's message.
 export async function resolveAtCursorPress(call, action, pending) {

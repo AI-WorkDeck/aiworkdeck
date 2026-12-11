@@ -1090,7 +1090,7 @@ import { isEnglish } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'
 import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'
-import { resolveAtCursorPress } from '@/utils/revisionAtCursor.js'
+import { resolveAtCursorPress, pressTooSoon } from '@/utils/revisionAtCursor.js'
 import ParagraphFormatPanel from './ParagraphFormatPanel.vue'
 import SystemFontsPanel from './SystemFontsPanel.vue'
 
@@ -1321,6 +1321,7 @@ export default {
       resolvingRevision: false,
       // dev-board#2253: identifier of the change press 1 selected; press 2 resolves only that one.
       pendingResolveIdentifier: null,
+      pendingResolveAt: null,
       findTotal: null, findIndex: 0, findErr: '', findTruncated: false,
       // LO 自己的菜单栏/工具栏/状态栏/标尺。默认藏起来——这条工具栏就是它们的
       // 替代品；留一个开关是逃生阀，不是常规路径（开了那个会关文档的 × 也回来）。
@@ -2107,6 +2108,7 @@ export default {
     // #66 PR-B：接受/拒绝光标处那一条。失败（光标不在修订上）用 toast，不标脏。
     async resolveAtCursor(action) {
       if (this.resolvingRevision) return null
+      if (this.pendingResolveIdentifier && pressTooSoon(this.pendingResolveAt, Date.now())) return null
       this.closeMenus()
       this.resolvingRevision = true
       try {
@@ -2114,6 +2116,7 @@ export default {
         // resolves it if the caret still rests on it.
         const step = await resolveAtCursorPress((a, p) => this.call(a, p), action, this.pendingResolveIdentifier)
         this.pendingResolveIdentifier = step.pending
+        this.pendingResolveAt = step.pending ? Date.now() : null
         const r = step.result
         if (!r || r.success !== true) {
           const msg = step.toastKey ? this.$t(step.toastKey) : step.message

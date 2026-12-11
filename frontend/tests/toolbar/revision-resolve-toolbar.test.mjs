@@ -40,7 +40,7 @@ test('工具条挂四颗处置钮并走 i18n', () => {
 test('工具条方法调用 worker 原语', () => {
   // dev-board#2253: the at-cursor call goes through resolveAtCursorPress (two-press protocol).
   assert.match(readFileSync(new URL('../../src/utils/revisionAtCursor.js', import.meta.url), 'utf8'), /call\('resolve_revision_at_cursor'/)
-  assert.match(TOOLBAR, /import \{ resolveAtCursorPress \} from '@\/utils\/revisionAtCursor\.js'/)
+  assert.match(TOOLBAR, /import \{ resolveAtCursorPress, pressTooSoon \} from '@\/utils\/revisionAtCursor\.js'/)
   assert.match(TOOLBAR, /resolve_all_revisions/)
   assert.match(TOOLBAR, /async resolveAtCursor\(action\)/)
   assert.match(TOOLBAR, /async resolveAllRevisions\(action\)/)
@@ -292,4 +292,30 @@ test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈�
   runner(() => ({ success: true }), other, 'resolve_revision')
   assert.equal(other.__atCursorConfirmed, null, 'other resolution commands never get a confirmation')
   assert.equal(press(false), 'x', 'and do not consume the pending at-cursor press')
+})
+
+// Q on-screen anomaly on #2288 (lead: real-user route to a duplicate dispatch): press 1 answers in tens of ms, so the
+// second click of a double click arrived as press 2 and resolved the change before the user saw the toast. The
+// toolbar now ignores a press that comes within CONFIRM_GAP_MS of press 1's answer; a deliberate press 2 still works.
+test('double click on Accept/Reject at the cursor: the second click does not resolve; a later press does', async () => {
+  const util = await import('../../src/utils/revisionAtCursor.js')
+  const start = TOOLBAR.indexOf('    async resolveAtCursor(action) {')
+  const src = TOOLBAR.slice(start, TOOLBAR.indexOf('    async resolveAllRevisions(action) {'))
+  let now = 1000
+  const sent = []
+  const replies = [{ success: false, code: 'MOVED_TO_NEXT_REVISION', identifier: 'x' }, { success: true, remaining: 0 }]
+  const make = new Function('resolveAtCursorPress', 'pressTooSoon', 'uni', 'Date', 'return {' + src + '}')
+  const bar = Object.assign(make(util.resolveAtCursorPress, util.pressTooSoon, { showToast() {} }, { now: () => now }), {
+    resolvingRevision: false, pendingResolveIdentifier: null, pendingResolveAt: null,
+    closeMenus() {}, $t: (k) => k, after: async (r) => r,
+    call: async (a, p) => { sent.push(p); return replies[sent.length - 1] },
+  })
+  await bar.resolveAtCursor('reject')
+  now += 150   // second click of a double click
+  assert.equal(await bar.resolveAtCursor('reject'), null, 'the double click second click is ignored')
+  assert.deepEqual(sent, [{ action: 'reject' }], 'only press 1 reached the worker')
+  now += util.CONFIRM_GAP_MS
+  const r = await bar.resolveAtCursor('reject')
+  assert.equal(r && r.success, true, 'a deliberate press 2 resolves')
+  assert.deepEqual(sent[1], { action: 'reject', expectedIdentifier: 'x' })
 })
