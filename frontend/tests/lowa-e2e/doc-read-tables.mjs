@@ -68,6 +68,26 @@ try {
   assert.match(bt.more, /^doc_table_read\(tableName=".+"\)$/)
   assert.equal(r3.paragraphs.filter(x => x.text.includes('证据材料第')).length, 0, 'big table cells are not paragraphs')
   console.log('PASS big table marker', JSON.stringify(bt).length, 'chars, before', bt.beforeParagraph)
+
+  // 4. A table at the very end of the document (E review 12-11): listed once, on the last page only. Writer keeps a
+  //    paragraph after a body-final table, so beforeParagraph is the last paragraph or (when that paragraph is not
+  //    indexed) the total; either way the last page lists it and an earlier truncated page does not.
+  await ok('goto', { type: 'end' })
+  await ok('insert_table', { rows: [['末表甲', '末表乙'], ['1', '2']] })
+  const r4 = await ok('get_document_text', {})
+  const total = r4.paragraphs.length
+  const et = r4.tables.find(t => t.firstRow === '末表甲 | 末表乙')
+  assert.ok(et, 'end table listed: ' + JSON.stringify(r4.tables))
+  assert.equal(r4.tables.length, 3)
+  assert.ok(et.beforeParagraph >= total - 1 && et.beforeParagraph <= total, 'end table at the end: ' + et.beforeParagraph + ' of ' + total)
+  const lastStart = Math.max(0, et.beforeParagraph === total ? total - 1 : et.beforeParagraph)
+  const last = await ok('get_document_text', { startParagraph: lastStart })
+  assert.ok(!last.truncated)
+  assert.ok((last.tables || []).some(t => t.tableName === et.tableName), 'last page lists the end table')
+  const head = await ok('get_document_text', { startParagraph: 0, maxParagraphs: Math.max(1, lastStart) })
+  assert.ok(head.truncated, 'head page is truncated')
+  assert.ok(!(head.tables || []).some(t => t.tableName === et.tableName), 'truncated earlier page does not list the end table')
+  console.log('PASS end-of-document table, before', et.beforeParagraph, 'of', total)
 } finally {
   await browser.close(); server.close()
 }
