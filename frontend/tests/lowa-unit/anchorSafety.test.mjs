@@ -17,7 +17,9 @@ function setup(initial = '30日', around = { before: '', after: '' }, paragraph 
       getText: () => story, setPropertyValue() {},
     }, selectVisibly: () => selected, contextAround: () => around,
     paragraphTextOf: () => paragraph ?? text, applyMinimalRedline: (_, value) => { writes++; text = value; return true },
+    hiddenViewTracked: () => false,
   })
+  vm.runInContext(source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break')), realm)   // real range writer, plain path (db#2244)
   vm.runInContext(source.slice(source.indexOf('const ANCHOR_PREFIX'), source.indexOf('// ---- EvidenceLink')), realm)
   const methods = vm.runInContext('({' + source.slice(source.indexOf('  set_selection(p) {'), source.indexOf('  // [verified-extend] insert a paragraph break')) + '})', realm)
   realm.range = range

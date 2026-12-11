@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// writeRangeTracked (dev-board#2244, QA AI-3): commands that write over a found range keep other reviewers' hidden
+// deletions in Final/margin views by taking the selection-edit detour; everywhere else they write as before.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+import { readFileSync } from 'node:fs'
+const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+const helpers = source.slice(source.indexOf('function rangeCrossesHiddenDeletion'), source.indexOf('// A failed or missing read counts as a break'))
+
+function rig({ hidden = true, crosses = false, collapsed = false, margin = true } = {}) {
+  const log = []
+  const vc = { isCollapsed: () => collapsed, setString: (t) => log.push('vc.setString:' + t) }
+  const range = { setString: (t) => log.push('range.setString:' + t) }
+  const realm = vm.createContext({
+    releaseUno() {}, MARGIN_SCAN_PARAS: 200, SELECTION_SCAN_PARAS: 40,
+    hiddenViewTracked: () => hidden, readShowChangesInMargin: () => margin,
+    xModel: { getText: () => ({ createTextCursorByRange: () => ({ isCollapsed: () => false, getStart: () => 's', getEnd: () => 'e' }) }) },
+    hiddenMarkAfter: (b, s, e, sel, cap) => { log.push(`scan:${sel}:${cap}`); return crosses },
+    selectVisibly: () => { log.push('select'); return true },
+    ctrl: { getViewCursor: () => vc },
+    applyMinimalRedline: (r, t) => { log.push((r === vc ? 'vc' : 'range') + '.minimal:' + t); return false },
+    insertTextAtCursor: (c, t) => log.push('insert:' + t),
+    acrossHiddenMark: (fn, title, deleteOnly) => { log.push(`detour:${title}:${!!deleteOnly}`); return fn(true) },
+  })
+  vm.runInContext(helpers, realm)
+  return { log, write: (t, title) => vm.runInContext('writeRangeTracked', realm)(range, t, title) }
+}
+
+test('outside Final/margin views: plain write, no scan, no selection move', () => {
+  const r = rig({ hidden: false })
+  assert.equal(r.write('新').success, true)
+  assert.deepEqual(r.log, ['range.minimal:新', 'range.setString:新'])
+})
+test('hidden view, range without a hidden deletion: plain write, the view does not move', () => {
+  const r = rig({ crosses: false })
+  r.write('')
+  assert.deepEqual(r.log, ['scan:any:200', 'range.minimal:', 'range.setString:'])
+})
+test('Final view scans for hidden marks only (same gate as the selection edit)', () => {
+  const r = rig({ crosses: false, margin: false })
+  r.write('x')
+  assert.equal(r.log[0], 'scan:true:40')
+})
+test('range across a hidden deletion, delete: selected, detoured as a delete-only edit', () => {
+  const r = rig({ crosses: true, collapsed: true })
+  r.write('')
+  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:删除:true'])
+})
+test('range across a hidden deletion, replace in margin views: pieces deleted, text inserted at the caret', () => {
+  const r = rig({ crosses: true, collapsed: true })
+  r.write('【改】')
+  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:替换:false', 'insert:【改】'])
+})
+test('range across a hidden deletion, inline detour (selection kept): written on the view cursor', () => {
+  const r = rig({ crosses: true, collapsed: false })
+  r.write('【改】', '采用审校建议')
+  assert.deepEqual(r.log, ['scan:any:200', 'select', 'detour:采用审校建议:false', 'vc.minimal:【改】', 'vc.setString:【改】'])
+})
+
+// Every worker command that writes over an existing body range goes through writeRangeTracked (or the selection
+// gate). A new direct range.setString / applyMinimalRedline in one of these reopens QA's AI-3 loss.
+const body = (name) => { const s = Math.max(source.indexOf('\n  ' + name + '('), source.indexOf('\n  async ' + name + '(')); assert.ok(s > 0, name); return source.slice(s, source.indexOf('\n  },', s)) }
+test('range-writing commands route through writeRangeTracked', () => {
+  for (const name of ['replace_at_position', 'replace_nth_match', 'delete_match', 'delete_text', 'modify_paragraph', 'apply_review_edit', 'complete_selection_drag']) {
+    const b = body(name)
+    assert.match(b, /writeRangeTracked\(/, name)
+    assert.doesNotMatch(b, /\b(hit|range|el|srcCur|checked\.range)\.setString\(/, name + ' writes a range directly')
+  }
+  assert.match(body('find_replace'), /writeRangeTracked\(hit, replaceText\)/)
+  assert.match(body('find_replace'), /!hiddenViewTracked\(\) && replaceAllIsSingleBlock/, 'native replaceAll skipped in hidden views')
+  for (const name of ['accept_writing_suggestion', 'insert_completion_content']) assert.match(body(name), /rangeCrossesHiddenDeletion\(vc\)/, name)
+  for (const name of ['replace_selection', 'delete_selection']) assert.match(body(name), /acrossHiddenMark\(/, name)
+})
