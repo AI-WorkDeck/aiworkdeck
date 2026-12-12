@@ -170,6 +170,14 @@ Operational Rules 第 2 条那句「revision mode disabled、改动立即生效�
 worker 只读 `ListLabelString/ListId/NumberingLevel/NumberingIsNumber`，不枚举 NumberingRules。
 读取失败为 `available:false`（其余 null），与成功读取的无列表段落有区别。bullet 可以是空 label、非空 listId、hasLabel:true，不能当作无编号。
 `DocumentAuditTools` 与即时审校透传元数据；`ContractStructureAudit` 比较原生标签和正文前缀：同数同层报告重复、异数同层只报疑点。
+
+### 通读里的表格（dev-board#2255）
+
+正文表格不占段号（段号是所有写工具的契约，不动）。`get_document_text` 在本页范围内另回 `tables:[{beforeParagraph, tableName, rows, cols, firstRow, more}]`，只做**标记**：
+`beforeParagraph` = 紧跟表格的那一段的 index（最后一页另含文末表格，`beforeParagraph === totalParagraphs`），每张表只出现在一页；`firstRow` 是首行格子以 ` | ` 连接，至多 80 字（超出加 `…`）；`more` 指向 `doc_table_read`。
+不给整表文字：先做过整表进通读（每表 1500 字），表格多的文档通读体积 +38–58%，而模型本来就会用 `doc_table_read`；它缺的只是「这里有张表」（lead 2026-12-11 定）。
+索引里只存表名（`paraIndex.tables`，代理已释放），取首行时按名重取再 `releaseUno`。之前读不到表格，模型写对了表却以为「散成了文字」，反复删了重插（Q rc3）。
+实引擎：`tests/lowa-e2e/doc-read-tables.mjs`；评测行 `g20-read-table-total`（gate-35 中英）。
 混用检测收窄到同一 listId/level 的两个相邻自动段之间的已知无列表段，且序号可连续衔接；未知元数据、跨层级、跨列表和重新起号不推断混用。
 日期/金额/正常子层级不作为双重编号。原生序列允许有意重新起号；未提供 restart 意图时不直接报跳号错误。旧两参 Paragraph 保持兼容，报告明确未读取原生编号的覆盖缺口；本地规则不调用模型，不改文档。
 
