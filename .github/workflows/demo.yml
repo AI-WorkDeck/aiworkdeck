@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish tested demo image to ghcr.io/ai-workdeck/aiworkdeck-demo
+        description: Publish tested demo image (linux/amd64 + linux/arm64) to ghcr.io/ai-workdeck/aiworkdeck-demo
         type: boolean
         default: true
   schedule:
@@ -36,12 +36,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   demo:
-    name: Demo image + smoke (headless)
-    runs-on: ubuntu-24.04
+    # Each architecture is built and smoke-tested natively (no QEMU): amd64 for Linux/Windows hosts, arm64 for Apple
+    # silicon (dev-board#1940). Publishing pushes one tag per architecture; the publish job joins them into one tag.
+    name: Demo image + smoke (headless, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -104,46 +116,60 @@ jobs:
           node smoke.mjs
 
       - name: Log in to GitHub Container Registry
-        if: >-
-          success() &&
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.publish)
+        if: success() && env.PUBLISH == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Publish smoke-tested demo image to GHCR
-        if: >-
-          success() &&
-          github.event_name != 'pull_request' &&
-          (github.event_name != 'workflow_dispatch' || inputs.publish)
+      - name: Push this architecture's smoke-tested image to GHCR
+        if: success() && env.PUBLISH == 'true'
         env:
           REPO_LOWER: ${{ github.repository }}
-          REF_NAME: ${{ github.ref_name }}
-          SHORT_SHA: ${{ github.sha }}
-          EVENT_NAME: ${{ github.event_name }}
+          FULL_SHA: ${{ github.sha }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           IMAGE="ghcr.io/$(echo "$REPO_LOWER" | tr '[:upper:]' '[:lower:]')-demo"
-          # Canonical image name: ghcr.io/ai-workdeck/aiworkdeck-demo
-          SHA_TAG="sha-$(echo "$SHORT_SHA" | cut -c1-12)"
-          docker tag aiworkdeck-demo:local "${IMAGE}:latest"
-          docker tag aiworkdeck-demo:local "${IMAGE}:${SHA_TAG}"
-          docker push "${IMAGE}:latest"
-          docker push "${IMAGE}:${SHA_TAG}"
-          if [ "$EVENT_NAME" = "release" ] && [ -n "$REF_NAME" ]; then
-            docker tag aiworkdeck-demo:local "${IMAGE}:${REF_NAME}"
-            docker push "${IMAGE}:${REF_NAME}"
-          fi
-          echo "Published ${IMAGE}:latest and ${IMAGE}:${SHA_TAG}" >> "$GITHUB_STEP_SUMMARY"
+          TAG="sha-$(echo "$FULL_SHA" | cut -c1-12)-${ARCH}"
+          docker tag aiworkdeck-demo:local "${IMAGE}:${TAG}"
+          docker push "${IMAGE}:${TAG}"
+          echo "Pushed ${IMAGE}:${TAG}" >> "$GITHUB_STEP_SUMMARY"
+
+      # The same image as a docker-load tarball, for the Beijing mirror (ghcr.io is very slow from mainland China).
+      # Copied to the mirror from a publishing run; docs/demo.md says how to load it. PRs keep it too, so the
+      # tarball can be loaded and checked before merge.
+      - name: Save the image as a tarball
+        if: success()
+        env:
+          ARCH: ${{ matrix.arch }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/demo-image"
+          cd "$RUNNER_TEMP/demo-image"
+          F="aiworkdeck-demo-${ARCH}.tar.gz"
+          docker save aiworkdeck-demo:local | gzip -6 > "$F"
+          sha256sum "$F" > "$F.sha256"
+          printf '{"commit":"%s","arch":"%s","built":"%s","bytes":%s}\n' "$FULL_SHA" "$ARCH" "$(date -u +%FT%TZ)" "$(stat -c %s "$F")" > "build-${ARCH}.json"
+          ls -l
+          echo "Tarball: $(du -h "$F" | cut -f1) ($F)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the tarball
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/demo-image
+          retention-days: 7
+          compression-level: 0
 
       - name: Timing summary
         if: always()
         run: |
           {
-            echo "### 5-minute demo, cold path on a GitHub-hosted runner"
+            echo "### 5-minute demo, cold path on a GitHub-hosted runner (${{ matrix.arch }})"
             echo "| Phase | Seconds |"
             echo "|---|---|"
             echo "| \`docker compose up --build\` (image build, no cache) | ${{ steps.up.outputs.build_s }} |"
@@ -164,10 +190,42 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: demo-smoke
+          name: demo-smoke-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/demo-smoke
             ${{ runner.temp }}/demo-smoke-zh
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/demo-container.log
           if-no-files-found: warn
+
+  publish:
+    # One multi-architecture tag (latest + sha-<commit>) over the two smoke-tested per-architecture images.
+    name: Publish multi-arch demo image
+    needs: demo
+    if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Join the per-architecture images
+        env:
+          REPO_LOWER: ${{ github.repository }}
+          FULL_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/$(echo "$REPO_LOWER" | tr '[:upper:]' '[:lower:]')-demo"
+          SHA_TAG="sha-$(echo "$FULL_SHA" | cut -c1-12)"
+          TAGS=(-t "${IMAGE}:latest" -t "${IMAGE}:${SHA_TAG}")
+          if [ "$EVENT_NAME" = "release" ] && [ -n "$REF_NAME" ]; then TAGS+=(-t "${IMAGE}:${REF_NAME}"); fi
+          docker buildx imagetools create "${TAGS[@]}" "${IMAGE}:${SHA_TAG}-amd64" "${IMAGE}:${SHA_TAG}-arm64"
+          docker buildx imagetools inspect "${IMAGE}:${SHA_TAG}" | tee -a "$GITHUB_STEP_SUMMARY"
