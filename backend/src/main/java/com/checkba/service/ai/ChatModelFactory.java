@@ -982,7 +982,8 @@ public class ChatModelFactory {
         for (String problem : privacyRoutingConfigProblems(r)) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("'([^']*)'").matcher(problem);
             String id = m.find() ? m.group(1).replace("[", "").replace("]", "").trim() : "";
-            if (!id.isEmpty() && shippedYaml != null && shippedYaml.contains(id)) {
+            if (!id.isEmpty() && shippedYaml != null && java.util.regex.Pattern.compile(
+                    "(?m)(^|[\\s\"'\\[-])" + java.util.regex.Pattern.quote(id) + "($|[\\s\"'\\]:,])").matcher(shippedYaml).find()) {
                 log.error("ai.provider-routing misconfigured: {}", problem);
             } else {
                 throw new IllegalStateException("ai.provider-routing override misconfigured: " + problem);

@@ -1393,6 +1393,9 @@ class ChatModelFactoryTest {
         IllegalStateException e = assertThrows(IllegalStateException.class,
                 () -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "覆盖里的拼写错误不许静默放行");
         assertTrue(e.getMessage().contains("claude-sonet-5.5"));
+        r.setZdrModels(java.util.List.of("vendor/retired"));
+        assertThrows(IllegalStateException.class, () -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped),
+                "截断的 id 只是随包 id 的一部分，不算随包，照样启动失败");
         r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
         assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, ""), "全对时什么都不做");
     }

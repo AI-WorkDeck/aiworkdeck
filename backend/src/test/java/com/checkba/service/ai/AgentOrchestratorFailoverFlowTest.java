@@ -598,4 +598,21 @@ class AgentOrchestratorFailoverFlowTest {
         verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(BACKUP);
         assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-zdr-5").status());
     }
+
+    @Test
+    @DisplayName("复审 B1'：起跑模型不在名单 → 零留存拒绝 → 零留存备选又失败 → 终态，拒绝对本轮是粘性的，绝不落到 qwen")
+    void dataPolicyRefusalIsStickyForTheRunEvenFromAnUnlistedStart() {
+        zdrList(ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(404, DATA_POLICY_404)));
+        when(chatModelFactory.getStreamingChatModel(ZDR_BACKUP))
+                .thenReturn(new FailingModel(new RuntimeException("status code: 404 - No endpoints found for " + ZDR_BACKUP)));
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("不该到这里"));
+
+        runWith(chain(ZDR_BACKUP, BACKUP), "conv-zdr-6");
+
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(ZDR_BACKUP);
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-zdr-6").status());
+    }
 }
