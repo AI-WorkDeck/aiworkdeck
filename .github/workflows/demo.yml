@@ -185,7 +185,9 @@ jobs:
 
       - name: Container log
         if: always()
-        run: docker compose -f demo/compose.yml logs --no-color > "$RUNNER_TEMP/demo-container.log" 2>&1 || true
+        run: |
+          docker compose -f demo/compose.yml logs --no-color > "$RUNNER_TEMP/demo-container.log" 2>&1 || true
+          docker compose -f demo/compose.yml exec -T demo tail -n 2000 /data/backend.log > "$RUNNER_TEMP/demo-backend.log" 2>&1 || true
 
       - name: Upload screenshots and logs
         if: always()
@@ -197,6 +199,7 @@ jobs:
             ${{ runner.temp }}/demo-smoke-zh
             ${{ runner.temp }}/build.log
             ${{ runner.temp }}/demo-container.log
+            ${{ runner.temp }}/demo-backend.log
           if-no-files-found: warn
 
   publish:
