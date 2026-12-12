@@ -292,8 +292,66 @@ public class ChatModelFactory {
         return getChatModel(validatedAuxModelId());
     }
 
+    /**
+     * dev-board#2280：辅助调用替哪个模型干活。先看 {@link HelperModelScope}（编排器、记忆管线、上下文压缩显式绑定的
+     * 会话模型），再看工具调用的 {@link com.checkba.service.ai.tools.ToolContextHolder}，都没有（上传打标签、解析、
+     * 合同审查等不属于某个会话的调用）就按用户的默认模型。
+     */
+    public String helperKeyModel() {
+        String scoped = HelperModelScope.current();
+        if (scoped != null && !scoped.isBlank()) return scoped;
+        String tool = com.checkba.service.ai.tools.ToolContextHolder.currentModelId();
+        if (tool != null && !tool.isBlank()) return tool;
+        return resolveDefaultModel();
+    }
+
+    /**
+     * 替 {@code keyModel} 干活的辅助调用要发到的零留存辅助模型（dev-board#2280）：{@code keyModel} 在 zdr-models 上、
+     * 且这一路真的发往 OpenRouter（百炼通道不经 OpenRouter）时返回 {@code ai.provider-routing.zdr-helper-model}，
+     * 否则返回 null（照旧用辅助模型）。
+     */
+    public String zdrHelperFor(String keyModel) {
+        com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
+        if (r == null || keyModel == null || keyModel.isBlank()) return null;
+        if (!isZdrForced(AllowedModels.canonicalModelId(keyModel.trim()))) return null;
+        if (usesProviderCatalog() && platformAiChannel.isBailian()) return null;
+        String helper = r.getZdrHelperModel();
+        return helper == null || helper.isBlank() ? null : AllowedModels.canonicalModelId(helper.trim());
+    }
+
+    /** 替 {@code keyModel} 干活的文字辅助调用用哪个模型：零留存会话 → 零留存辅助模型，否则辅助模型。 */
+    public String helperModelId(String keyModel) {
+        String zdr = zdrHelperFor(keyModel);
+        return zdr != null ? zdr : auxModelResolver.auxModelId();
+    }
+
+    /** {@link #getAuxChatModel()} 这一刻实际用的模型 ID：记账要记它，不能记配置的辅助模型。 */
+    public String auxModelIdInEffect() {
+        return helperModelId(helperKeyModel());
+    }
+
+    /**
+     * 看图的辅助调用（dev-board#2280 Q3）：零留存辅助模型不能看图。会话模型不在 zdr-models 上 → 辅助模型（照旧）；
+     * 在名单上 → 该会话模型自己（它本身零留存）能看图就用它，不能看图返回 null，调用方拒绝视觉这一步并提示。
+     * 不属于某个会话的看图调用不走这里，见 {@link #zeroRetentionHelpersActive()}。
+     */
+    public String visionHelperModelId(String keyModel) {
+        if (zdrHelperFor(keyModel) == null) return validatedHelperModelId(keyModel);
+        String main = AllowedModels.canonicalModelId(keyModel.trim());
+        return effectiveModelSupportsVision(main) ? main : null;
+    }
+
+    /** 不属于某个会话的辅助调用这一刻是否在零留存约束下（按用户默认模型判）。看图的这类调用据此拒绝视觉这一步。 */
+    public boolean zeroRetentionHelpersActive() {
+        return zdrHelperFor(helperKeyModel()) != null;
+    }
+
     private String validatedAuxModelId() {
-        String auxModel = auxModelResolver.auxModelId();
+        return validatedHelperModelId(helperKeyModel());
+    }
+
+    private String validatedHelperModelId(String keyModel) {
+        String auxModel = helperModelId(keyModel);
         if (usesProviderCatalog()) return platformModelCatalog.resolve(auxModel);
         if (!AllowedModels.isAllowed(auxModel)) {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model",
@@ -383,7 +441,10 @@ public class ChatModelFactory {
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
                     com.checkba.service.LangText.of("请连接账户后使用采集整理", "Connect your account to organize captures"));
         PlatformAiKeyService.Resolved connection = platformConnection();
-        String modelId = AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
+        String zdrHelper = connection.bailian() ? null : zdrHelperFor(helperKeyModel());
+        if (zdrHelper != null && requiresVision)
+            throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model", zeroRetentionNoVisionNotice());
+        String modelId = zdrHelper != null ? zdrHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
         // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
         if (connection.bailian() && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId))
             modelId = "qwen3.8-flash";
@@ -410,6 +471,14 @@ public class ChatModelFactory {
     }
 
     public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
+
+    /** 零留存会话里看图的辅助步骤被拒时给用户的话（dev-board#2280 Q3）。 */
+    public static String zeroRetentionNoVisionNotice() {
+        return com.checkba.service.LangText.of(
+                "当前模型开启了零留存，而零留存的辅助模型不能看图，这一步视觉检查未进行。可改用能看图的模型后重试。",
+                "Zero data retention is on for the current model and the zero-retention helper model cannot read images, "
+                    + "so this visual check did not run. Switch to a vision-capable model and try again.");
+    }
 
     /** One explicit writing request: bounded transport, no cache, no provider fallback. */
     public OpenRouterStreamingChatModel getWritingModel(java.time.Duration timeout) {
@@ -982,7 +1051,9 @@ public class ChatModelFactory {
         for (String problem : privacyRoutingConfigProblems(r)) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("'([^']*)'").matcher(problem);
             String id = m.find() ? m.group(1).replace("[", "").replace("]", "").trim() : "";
-            if (!id.isEmpty() && shippedYaml != null && java.util.regex.Pattern.compile(
+            // dev-board#2280：零留存辅助模型配错没有「随包只告警」的豁免——它的 id（如 qwen3.7-flash）在随包 yml 别处也出现，
+            // 豁免会让一个外部覆盖把零留存会话的辅助调用悄悄送到不带过滤的模型上
+            if (!problem.startsWith("zdr-helper-model") && !id.isEmpty() && shippedYaml != null && java.util.regex.Pattern.compile(
                     "(?m)(^|[\\s\"'\\[-])" + java.util.regex.Pattern.quote(id) + "($|[\\s\"'\\]:,])").matcher(shippedYaml).find()) {
                 log.error("ai.provider-routing misconfigured: {}", problem);
             } else {
@@ -1011,6 +1082,12 @@ public class ChatModelFactory {
             if (id == null || AllowedModels.fromId(id.trim()) == null)
                 problems.add("zdr-models entry '" + id + "' is not a catalogue model id; that model gets no zero-retention filter");
         }
+        boolean anyZdr = r.getZdrModels() != null && r.getZdrModels().stream().anyMatch(m -> m != null && !m.isBlank());
+        String helper = r.getZdrHelperModel();
+        if (anyZdr && (helper == null || helper.isBlank()))
+            problems.add("zdr-helper-model '' is not set; helper calls for zero-retention conversations would leave the filter");
+        else if (helper != null && !helper.isBlank() && !r.zdr(helper.trim()))
+            problems.add("zdr-helper-model '" + helper.trim() + "' is not on zdr-models; helper calls would carry no zero-retention filter");
         if (r.getPreferredProviders() != null) {
             r.getPreferredProviders().forEach((id, providers) -> {
                 if (id == null || AllowedModels.fromId(id.trim()) == null)

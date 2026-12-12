@@ -8,7 +8,6 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.MeetingRecordingRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
@@ -70,7 +69,6 @@ public class MeetingAutoInterviewService {
                                        SystemSettingService settings,
                                        ObjectProvider<MessageCenterService> messages,
                                        ObjectProvider<ChatModelFactory> models,
-                                       ObjectProvider<AuxModelResolver> auxModels,
                                        ObjectProvider<TokenUsageService> usage) {
         this.meetings = meetings;
         this.meetingService = meetingService;
@@ -82,9 +80,8 @@ public class MeetingAutoInterviewService {
                     .generate(List.of(SystemMessage.from(system), UserMessage.from(user))));
             try {
                 TokenUsageService tokens = usage.getIfAvailable();
-                AuxModelResolver aux = auxModels.getIfAvailable();
                 if (tokens != null && r.tokenUsage() != null)
-                    tokens.recordUsage(projectId, userId, aux == null ? null : aux.auxModelId(), r.tokenUsage(), null);
+                    tokens.recordUsage(projectId, userId, models.getObject().auxModelIdInEffect(), r.tokenUsage(), null);
             } catch (Exception e) {
                 log.warn("auto interview usage record failed: {}", e.toString());
             }

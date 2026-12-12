@@ -26,7 +26,6 @@ public class DocumentVisualReviewService {
     private final ProjectMemberService members;
     private final ProjectFileRepository files;
     private final ChatModelFactory models;
-    private final AuxModelResolver auxiliary;
     private final TokenUsageService usage;
     private final Set<String> running = ConcurrentHashMap.newKeySet();
 
@@ -67,7 +66,10 @@ public class DocumentVisualReviewService {
     }
 
     private Result inspect(Long userId, Long projectId, Request req, byte[] bytes) throws java.io.IOException {
-        String modelId = auxiliary.auxModelId();
+        // dev-board#2280 Q3：不属于某个会话的看图调用，零留存时直接不看（零留存辅助模型不能看图）
+        if (models.zeroRetentionHelpersActive())
+            throw new IllegalArgumentException(ChatModelFactory.zeroRetentionNoVisionNotice());
+        String modelId = models.auxModelIdInEffect();
         if (!models.effectiveModelSupportsVision(modelId))
             throw new IllegalArgumentException(LangText.of("当前辅助模型不支持图像，请在设置中选择支持视觉的辅助模型后重试；本次未调用模型", "The current auxiliary model does not support vision; please select a vision-capable auxiliary model in Settings and retry. No model was called."));
         List<Content> content = new ArrayList<>();

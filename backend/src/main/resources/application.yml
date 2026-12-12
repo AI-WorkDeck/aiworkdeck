@@ -403,6 +403,9 @@ ai:
       - minimax/minimax-m3
       - moonshotai/kimi-k2.6
       - z-ai/glm-5.2
+    # dev-board#2280（GM option a）：会话模型在 zdr-models 上时，子 Agent 与辅助调用（起标题、摘要、记忆、打标签等）
+    # 改走这个模型；它自己必须在 zdr-models 上（启动检查守着）。看图的辅助调用不换到这里（它不支持视觉）。
+    zdr-helper-model: deepseek/deepseek-v4-flash
     # 优先、不保证（GM 2026-12-11）：先试零留存供应商（provider.order），挂了照常换到其它家，不带 zdr 硬过滤。
     # kimi-k3 / kimi-k3.1-pro 只有 Wafer 的 ZDR 端点不加价；不能对用户宣称这两个模型零留存。
     preferred-providers:

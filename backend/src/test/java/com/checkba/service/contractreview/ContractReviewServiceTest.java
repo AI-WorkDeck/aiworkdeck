@@ -32,7 +32,6 @@ class ContractReviewServiceTest {
     ProjectFileAccessService acl = mock(ProjectFileAccessService.class);
     DocumentTextService texts = mock(DocumentTextService.class);
     ChatModelFactory models = mock(ChatModelFactory.class);
-    AuxModelResolver aux = mock(AuxModelResolver.class);
     TokenUsageService usage = mock(TokenUsageService.class);
     ChatLanguageModel model = mock(ChatLanguageModel.class);
     ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
@@ -58,14 +57,14 @@ class ContractReviewServiceTest {
         file = new ProjectFile(); file.setId(3L); file.setProjectId(1L); file.setName("合同.docx");
         when(files.findById(3L)).thenReturn(Optional.of(file));
         when(texts.extractText(file)).thenReturn(TEXT);
-        when(aux.auxModelId()).thenReturn("test-model");
+        when(models.auxModelIdInEffect()).thenReturn("test-model");
         when(models.getAuxChatModel(any())).thenReturn(model);
         when(model.generate(anyList())).thenAnswer(i -> {
             assertEquals(2L, PlatformAiUserScope.current());
             return Response.from(AiMessage.from(VALID));
         });
         when(runs.saveAndFlush(any())).thenAnswer(i -> { savedRun = i.getArgument(0); savedRun.setId(7L); return savedRun; });
-        service = new ContractReviewService(standards, runs, files, projects, members, acl, texts, models, aux, usage, mapper, tx);
+        service = new ContractReviewService(standards, runs, files, projects, members, acl, texts, models, usage, mapper, tx);
     }
     @AfterEach void close() { service.close(); }
 

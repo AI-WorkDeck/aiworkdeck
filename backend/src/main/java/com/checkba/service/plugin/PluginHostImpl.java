@@ -862,7 +862,7 @@ class PluginHostImpl implements PluginHost {
             if (!StringUtils.hasText(userPrompt)) throw new IllegalArgumentException("userPrompt required");
             LlmOptions opt = o == null ? LlmOptions.cheap() : o;
             // 平台通道：modelId 为空走辅助模型（便宜档，与自动打标签同一条）；温度/最大 token 由通道侧模型配置决定
-            String modelId = StringUtils.hasText(opt.modelId()) ? opt.modelId() : f.auxModelResolver.auxModelId();
+            String modelId = StringUtils.hasText(opt.modelId()) ? opt.modelId() : f.chatModelFactory.auxModelIdInEffect();
             ChatLanguageModel model = StringUtils.hasText(opt.modelId())
                     ? f.chatModelFactory.getChatModel(opt.modelId()) : f.chatModelFactory.getAuxChatModel();
             List<ChatMessage> messages = new ArrayList<>();

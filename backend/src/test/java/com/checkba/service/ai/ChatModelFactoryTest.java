@@ -195,6 +195,20 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    void captureAuxiliaryUnderZeroRetentionRefusesImagesAndSendsTextToTheZeroRetentionHelper() {
+        setDbProvider("OLLAMA");
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-per-user-key");
+        helperRouting();
+        properties.getOpenRouter().setDefaultModel("anthropic/claude-sonnet-5.5");
+        var timeout = java.time.Duration.ofSeconds(3);
+        var refused = assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, true)));
+        assertEquals(ChatModelFactory.zeroRetentionNoVisionNotice(), refused.getMessage());
+        var text = PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, false));
+        assertEquals("deepseek/deepseek-v4-flash", text.modelId(), "dev-board#2280：音频转写文字走零留存辅助模型");
+    }
+
+    @Test
     void captureAuxiliaryRejectsMissingIdentityMachineKeyAndUnsupportedVisionWithoutFallback() {
         var timeout=java.time.Duration.ofSeconds(3);
         assertThrows(com.checkba.service.account.AccountException.class,()->factory.getPlatformAuxChatModel(timeout,700,true));
@@ -818,6 +832,8 @@ class ChatModelFactoryTest {
                 "deepseek/deepseek-v4-flash", "minimax/minimax-m3", "moonshotai/kimi-k2.6", "z-ai/glm-5.2");
         java.util.Set<String> preferred = java.util.Set.of("moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro");
         assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 10 个");
+        assertEquals("deepseek/deepseek-v4-flash", routing.getZdrHelperModel(), "dev-board#2280 零留存辅助模型");
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(routing).isEmpty(), "随包配置启动检查无问题");
 
         com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
         for (AllowedModels m : AllowedModels.values()) {
@@ -1374,6 +1390,7 @@ class ChatModelFactoryTest {
     void privacyRoutingConfigProblemsAreReported() throws Exception {
         com.checkba.config.AiProviderRoutingProperties bad = new com.checkba.config.AiProviderRoutingProperties();
         bad.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "anthropic/claude-sonet-5.5"));
+        bad.setZdrHelperModel("anthropic/claude-sonnet-5.5");
         bad.setPreferredProviders(java.util.Map.of("moonshotaikimi-k3", java.util.List.of("wafer"),
                 "moonshotai/kimi-k3.1-pro", java.util.List.of()));
         java.util.List<String> problems = ChatModelFactory.privacyRoutingConfigProblems(bad);
@@ -1386,6 +1403,7 @@ class ChatModelFactoryTest {
     @DisplayName("配错的 id：随包 yml 里写着的只打 ERROR、照常启动；覆盖配置里目录外的 id 启动失败")
     void overrideWithUnknownModelFailsStartupShippedTypoOnlyLogs() {
         com.checkba.config.AiProviderRoutingProperties r = new com.checkba.config.AiProviderRoutingProperties();
+        r.setZdrHelperModel("anthropic/claude-sonnet-5.5");
         r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "vendor/retired-model"));
         String shipped = "zdr-models:\n  - anthropic/claude-sonnet-5.5\n  - vendor/retired-model\n";
         assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "随包名单只告警");
@@ -1398,5 +1416,76 @@ class ChatModelFactoryTest {
                 "截断的 id 只是随包 id 的一部分，不算随包，照样启动失败");
         r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
         assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, ""), "全对时什么都不做");
+    }
+
+    private com.checkba.config.AiProviderRoutingProperties helperRouting() {
+        com.checkba.config.AiProviderRoutingProperties r = new com.checkba.config.AiProviderRoutingProperties();
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "deepseek/deepseek-v4-flash"));
+        r.setZdrHelperModel("deepseek/deepseek-v4-flash");
+        factory.setProviderRoutingForTest(r, 30);
+        return r;
+    }
+
+    @Test
+    @DisplayName("dev-board#2280：辅助调用替零留存模型干活时改走零留存辅助模型，否则照旧用辅助模型")
+    void helperCallsForAZeroRetentionModelGoToTheZeroRetentionHelper() {
+        helperRouting();
+        String claude = "anthropic/claude-sonnet-5.5", aux = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        assertEquals("deepseek/deepseek-v4-flash", factory.helperModelId(claude));
+        assertEquals("deepseek/deepseek-v4-flash", factory.zdrHelperFor(claude));
+        assertEquals(aux, factory.helperModelId("qwen/qwen3.8-max"), "名单外的会话模型照旧");
+        assertNull(factory.zdrHelperFor("qwen/qwen3.8-max"));
+        assertEquals(aux, factory.helperModelId(null), "没有会话模型就不改");
+
+        properties.getOpenRouter().setDefaultModel("qwen/qwen3.8-max");
+        assertEquals(aux, factory.auxModelIdInEffect(), "默认模型不在名单上：照旧");
+        assertFalse(factory.zeroRetentionHelpersActive());
+        assertEquals("deepseek/deepseek-v4-flash",
+                com.checkba.service.ai.HelperModelScope.call(claude, factory::auxModelIdInEffect),
+                "显式绑定的会话模型优先于默认模型");
+        assertEquals(aux, factory.auxModelIdInEffect(), "绑定只在作用域内");
+
+        com.checkba.service.ai.tools.ToolContextHolder.set(new com.checkba.service.ai.tools.ToolContext(1L, "c", 2L, claude));
+        try {
+            assertEquals("deepseek/deepseek-v4-flash", factory.auxModelIdInEffect(), "工具调用按工具上下文里的会话模型");
+            assertEquals(aux, com.checkba.service.ai.HelperModelScope.call("qwen/qwen3.8-max", factory::auxModelIdInEffect),
+                    "显式绑定优先于工具上下文");
+        } finally {
+            com.checkba.service.ai.tools.ToolContextHolder.clear();
+        }
+
+        properties.getOpenRouter().setDefaultModel(claude);
+        assertEquals("deepseek/deepseek-v4-flash", factory.auxModelIdInEffect(), "不属于会话的调用按用户默认模型");
+        assertTrue(factory.zeroRetentionHelpersActive());
+    }
+
+    @Test
+    @DisplayName("dev-board#2280：零留存会话看图用会话模型自己，它不能看图就不看；名单外照旧用辅助模型")
+    void visionHelpersUseTheForcedModelItselfOrRefuse() {
+        helperRouting();
+        String claude = "anthropic/claude-sonnet-5.5", deepseek = "deepseek/deepseek-v4-flash";
+        assertTrue(AllowedModels.supportsVision(claude) && !AllowedModels.supportsVision(deepseek), "前提：一个能看图一个不能");
+        assertEquals(claude, factory.visionHelperModelId(claude));
+        assertNull(factory.visionHelperModelId(deepseek), "零留存模型不能看图：拒绝，不回落到辅助模型");
+        assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), factory.visionHelperModelId("qwen/qwen3.8-max"));
+        assertTrue(ChatModelFactory.zeroRetentionNoVisionNotice().contains("Zero data retention")
+                || ChatModelFactory.zeroRetentionNoVisionNotice().contains("零留存"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2280：零留存辅助模型没配或不在名单上，启动检查点名")
+    void zeroRetentionHelperMustBeSetAndOnTheList() {
+        com.checkba.config.AiProviderRoutingProperties r = new com.checkba.config.AiProviderRoutingProperties();
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(r).stream().anyMatch(p -> p.contains("zdr-helper-model")), "没配");
+        r.setZdrHelperModel("qwen/qwen3.7-flash");
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(r).stream().anyMatch(p -> p.contains("qwen/qwen3.7-flash")), "不在名单上");
+        assertThrows(IllegalStateException.class, () -> ChatModelFactory.checkPrivacyRoutingConfig(r, ""));
+        assertThrows(IllegalStateException.class, () -> ChatModelFactory.checkPrivacyRoutingConfig(r, "aux-model: qwen/qwen3.7-flash\n"),
+                "随包 yml 别处出现同一个 id 也不豁免");
+        r.setZdrHelperModel("anthropic/claude-sonnet-5.5");
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(r).isEmpty());
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(new com.checkba.config.AiProviderRoutingProperties()).isEmpty(),
+                "零留存没开时不要求配辅助模型");
     }
 }

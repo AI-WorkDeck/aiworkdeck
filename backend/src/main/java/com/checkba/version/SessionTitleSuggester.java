@@ -4,7 +4,6 @@
 package com.checkba.version;
 
 import com.checkba.service.LangText;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
@@ -39,16 +38,14 @@ public class SessionTitleSuggester {
     private final WorkSessionService sessionService;
     private final ProjectRepoService repoService;
     private final ChatModelFactory chatModelFactory;
-    private final AuxModelResolver auxModelResolver;
     private final TokenUsageService tokenUsageService;
 
     public SessionTitleSuggester(WorkSessionService sessionService, ProjectRepoService repoService,
-                                 ChatModelFactory chatModelFactory, AuxModelResolver auxModelResolver,
+                                 ChatModelFactory chatModelFactory,
                                  TokenUsageService tokenUsageService) {
         this.sessionService = sessionService;
         this.repoService = repoService;
         this.chatModelFactory = chatModelFactory;
-        this.auxModelResolver = auxModelResolver;
         this.tokenUsageService = tokenUsageService;
     }
 
@@ -168,7 +165,7 @@ public class SessionTitleSuggester {
     private void recordUsage(long projectId, Long userId, Response<AiMessage> r) {
         try {
             if (r.tokenUsage() != null) {
-                tokenUsageService.recordUsage(projectId, userId, auxModelResolver.auxModelId(), r.tokenUsage(), null);
+                tokenUsageService.recordUsage(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
             }
         } catch (Exception e) {
             log.warn("提交说明 token 记账失败: {}", e.getMessage());

@@ -7,7 +7,6 @@ import com.checkba.controller.AuthController;
 import com.checkba.plugin.api.HostQuotaException;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.SystemSettingService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.ai.TokenUsageService;
@@ -48,7 +47,6 @@ class PluginControllerAiCompleteTest {
     private ProjectMemberService projectMemberService;
     private PluginHostFactory pluginHostFactory;
     private ChatModelFactory chatModelFactory;
-    private AuxModelResolver auxModelResolver;
     private TokenUsageService tokenUsageService;
     private ChatLanguageModel auxModel;
     private PluginController controller;
@@ -74,10 +72,9 @@ class PluginControllerAiCompleteTest {
         projectMemberService = mock(ProjectMemberService.class);
         pluginHostFactory = mock(PluginHostFactory.class);
         chatModelFactory = mock(ChatModelFactory.class);
-        auxModelResolver = mock(AuxModelResolver.class);
         tokenUsageService = mock(TokenUsageService.class);
         auxModel = mock(ChatLanguageModel.class);
-        when(auxModelResolver.auxModelId()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
         when(chatModelFactory.getAuxChatModel()).thenReturn(auxModel);
         when(auxModel.generate(any(List.class))).thenReturn(Response.from(AiMessage.from("答复")));
         controller = new PluginController(pluginService,
@@ -88,7 +85,7 @@ class PluginControllerAiCompleteTest {
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.ai.ToolRegistry.class), projectMemberService,
                 mock(com.checkba.service.ai.PluginContributionService.class),
-                pluginHostFactory, chatModelFactory, auxModelResolver, tokenUsageService);
+                pluginHostFactory, chatModelFactory, tokenUsageService);
     }
 
     private Map<String, Object> body(Long projectId, String prompt) {

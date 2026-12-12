@@ -14,7 +14,6 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.DocumentTextService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.QichachaService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
@@ -115,7 +114,6 @@ class DocInsightServiceTest {
     ProjectMemberService members = mock(ProjectMemberService.class);
     DocumentTextService docText = mock(DocumentTextService.class);
     ChatModelFactory chatModelFactory = mock(ChatModelFactory.class);
-    AuxModelResolver auxModelResolver = mock(AuxModelResolver.class);
     TokenUsageService tokenUsageService = mock(TokenUsageService.class);
     QichachaService qichacha = mock(QichachaService.class);
     McpClientService mcp = mock(McpClientService.class);
@@ -149,7 +147,7 @@ class DocInsightServiceTest {
         when(docText.extractText(any())).thenReturn(TEXT);
         when(chatModelFactory.getAuxChatModel()).thenReturn(model);
         when(chatModelFactory.getAuxChatModel(any(java.time.Duration.class))).thenReturn(model);
-        when(auxModelResolver.auxModelId()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
         when(model.generate(anyList())).thenReturn(modelReply(MODEL_JSON));
 
         when(runs.save(any())).thenAnswer(inv -> {
@@ -307,7 +305,7 @@ class DocInsightServiceTest {
 
     private DocInsightService newService() {
         return new DocInsightService(runs, entityRepo, findingRepo, files, members, docText,
-                chatModelFactory, auxModelResolver, tokenUsageService, qichacha, mcp, pkulaw, providerResolver, gateway, props,
+                chatModelFactory, tokenUsageService, qichacha, mcp, pkulaw, providerResolver, gateway, props,
                 new ObjectMapper(), fileAccess);
     }
 

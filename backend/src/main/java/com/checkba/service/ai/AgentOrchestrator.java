@@ -3048,8 +3048,9 @@ public class AgentOrchestrator {
             if (firstTurn) { // Only the user message we just saved
                 final String convId = conversationId;
                 final String userMsg = request.getMessage();
+                final String titleKeyModel = request.getModel();
                 // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
-                CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> {
+                CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
                     try {
                         log.info("Generating conversation title for: {}", convId);
                         // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
@@ -3063,7 +3064,7 @@ public class AgentOrchestrator {
                     } catch (Exception e) {
                         log.warn("Failed to generate conversation title for {}", convId, e);
                     }
-                }), TITLE_EXECUTOR);
+                })), TITLE_EXECUTOR);
             }
             
             // 1.2 Skill 激活（Phase 3B）：手动选择 ∪ 触发词自动命中；一个都不生效时行为与现状一致。
@@ -4428,7 +4429,7 @@ public class AgentOrchestrator {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
-                        conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag);
+                        conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag, modelId);
             } catch (Exception memEx) {
                 PlatformTurnScope.endWork(memoryTurnTag);
                 log.warn("Failed to trigger memory pipeline for {}", conversationId, memEx);

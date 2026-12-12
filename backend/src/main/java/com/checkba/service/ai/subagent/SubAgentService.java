@@ -242,8 +242,13 @@ public class SubAgentService {
         // 模型在提交线程解析，非白名单在起跑前就拒绝：ChatModelFactory 对非白名单的处置是
         // 静默回落默认模型——failover 链踩过的同一个坑（看着「配了便宜模型」，实际跑的是主模型，
         // 账单要到月底才看得出来）。这里给出可读提示，让模型与面板都能看到原因。
-        String configuredModel = modelOverride != null && !modelOverride.isBlank()
-                ? modelOverride : auxModelResolver.subAgentModelId(props.getModel());
+        // dev-board#2280：父会话模型在零留存名单上时，子 Agent 只能跑零留存模型——指定的模型（如核验员的主模型）
+        // 本身在名单上就照用，否则与未指定时一样改走零留存辅助模型
+        String zdrHelper = parentCtx == null ? null : chatModelFactory.zdrHelperFor(parentCtx.modelId());
+        boolean overridden = modelOverride != null && !modelOverride.isBlank();
+        String configuredModel = zdrHelper != null
+                ? (overridden && chatModelFactory.isZdrForced(AllowedModels.canonicalModelId(modelOverride.trim())) ? modelOverride : zdrHelper)
+                : overridden ? modelOverride : auxModelResolver.subAgentModelId(props.getModel());
         String modelId = chatModelFactory.usesProviderCatalog()
                 ? chatModelFactory.resolveEffectiveModelId(configuredModel) : configuredModel;
         if (!(chatModelFactory.usesProviderCatalog() ? chatModelFactory.isAvailableModel(modelId) : AllowedModels.isAllowed(modelId))) {

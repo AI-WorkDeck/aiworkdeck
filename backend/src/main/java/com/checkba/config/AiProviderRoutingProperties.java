@@ -52,6 +52,13 @@ public class AiProviderRoutingProperties {
      */
     private Map<String, List<String>> preferredProviders = new LinkedHashMap<>();
 
+    /**
+     * dev-board#2280: helper model for helper calls (sub-agents, titles, summaries, memory, tagging and the
+     * other aux-model calls) made on behalf of a model on {@link #zdrModels}. Must itself be on {@link #zdrModels}
+     * so it carries {@code provider.zdr=true}; the startup check rejects anything else.
+     */
+    private String zdrHelperModel;
+
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
     public String getSort() { return sort; }
@@ -62,6 +69,8 @@ public class AiProviderRoutingProperties {
     public void setAllowFallbacks(boolean allowFallbacks) { this.allowFallbacks = allowFallbacks; }
     public List<String> getZdrModels() { return zdrModels; }
     public void setZdrModels(List<String> zdrModels) { this.zdrModels = zdrModels; }
+    public String getZdrHelperModel() { return zdrHelperModel; }
+    public void setZdrHelperModel(String zdrHelperModel) { this.zdrHelperModel = zdrHelperModel; }
     public Map<String, List<String>> getPreferredProviders() { return preferredProviders; }
     public void setPreferredProviders(Map<String, List<String>> preferredProviders) { this.preferredProviders = preferredProviders; }
 

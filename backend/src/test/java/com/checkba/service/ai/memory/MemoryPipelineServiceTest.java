@@ -69,4 +69,23 @@ class MemoryPipelineServiceTest {
 
         verify(memorySyncService).onMemoriesTouched(1L, 9L);
     }
+
+    @Test
+    @DisplayName("dev-board#2280：摘要替这一轮的会话模型干活（绑定 HelperModelScope），跑完即解绑")
+    void episodeSummaryRunsWithTheTurnModelBound() {
+        var summarizer = mock(ConversationSummarizer.class);
+        var subject = new MemoryPipelineService(mock(MemoryManager.class), summarizer,
+                mock(ContextCompressor.class), mock(MemorySyncService.class));
+        java.util.concurrent.atomic.AtomicReference<String> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        org.mockito.Mockito.when(summarizer.generateEpisode(org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
+            seen.set(com.checkba.service.ai.HelperModelScope.current());
+            throw new IllegalStateException("stop after capture");
+        });
+
+        subject.onConversationTurnCompleted("conv-1", "1", 9L, messages(20), null, "anthropic/claude-sonnet-5.5");
+
+        org.junit.jupiter.api.Assertions.assertEquals("anthropic/claude-sonnet-5.5", seen.get());
+        org.junit.jupiter.api.Assertions.assertNull(com.checkba.service.ai.HelperModelScope.current());
+    }
 }

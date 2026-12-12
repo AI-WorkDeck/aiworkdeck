@@ -4,7 +4,6 @@
 package com.checkba.service.ai.tools;
 
 import com.checkba.service.ai.AgentOrchestratorViewedPagesAccess;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.EditorBridgeService;
 import com.checkba.service.ai.TokenUsageService;
@@ -31,9 +30,8 @@ class DocViewToolsTest {
     private final EditorBridgeService bridge = mock(EditorBridgeService.class);
     private final ToolImageInbox inbox = new ToolImageInbox();
     private final ChatModelFactory models = mock(ChatModelFactory.class);
-    private final AuxModelResolver aux = mock(AuxModelResolver.class);
     private final TokenUsageService usage = mock(TokenUsageService.class);
-    private final DocViewTools tools = new DocViewTools(bridge, inbox, models, aux, usage);
+    private final DocViewTools tools = new DocViewTools(bridge, inbox, models, usage);
 
     @AfterEach
     void clear() {
@@ -65,7 +63,23 @@ class DocViewToolsTest {
         assertThat(batch).isNotNull();
         assertThat(batch.images()).hasSize(4);
         assertThat(batch.caption()).contains("doc_view_pages");
-        verifyNoInteractions(aux);
+        verify(models, never()).visionHelperModelId(any());
+    }
+
+    @Test
+    void zeroRetentionConversationWhoseModelCannotSeeRefusesInsteadOfSendingPagesToTheAuxModel() throws Exception {
+        when(bridge.executeEditorCommand(eq("export_pdf"), anyMap())).thenReturn("{\"base64\":\"" + pdfBase64(2) + "\"}");
+        when(models.effectiveModelSupportsVision("text-only-zdr")).thenReturn(false);
+        when(models.helperKeyModel()).thenReturn("text-only-zdr");
+        when(models.visionHelperModelId("text-only-zdr")).thenReturn(null);
+        context("text-only-zdr");
+
+        String out = tools.doc_view_pages(1, 2, null);
+
+        assertThat(out).isEqualTo(ChatModelFactory.zeroRetentionNoVisionNotice());
+        verify(models, never()).getChatModel(anyString(), any(java.time.Duration.class));
+        verify(models, never()).getAuxChatModel(any(java.time.Duration.class));
+        verifyNoInteractions(usage);
     }
 
     @Test
