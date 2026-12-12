@@ -13,6 +13,7 @@ services:
       args:
         DEMO_STRICT_ENGINE: "${DEMO_STRICT_ENGINE:-0}"
         DEMO_MIRROR: "${DEMO_MIRROR:-}"
+        DEMO_ENGINE_TIMEOUT: "${DEMO_ENGINE_TIMEOUT:-}"
     image: aiworkdeck-demo:local
     ports:
       # loopback only: the demo runs without sign-in

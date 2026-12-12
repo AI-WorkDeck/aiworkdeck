@@ -29,11 +29,15 @@ RUN --mount=type=cache,target=/root/.m2 \
 FROM node:20-bookworm AS lowa
 WORKDIR /src
 COPY desktop/scripts desktop/scripts
+# fetch-lowa-assets.js checks the bundle against the font list the editor requests (dev-board#2231)
+COPY frontend/src/zetaoffice/bundled-fonts.js frontend/src/zetaoffice/bundled-fonts.js
 COPY .github/workflows/desktop-build.yml .github/workflows/desktop-build.yml
 COPY demo/tools/lowa-pin.sh demo/tools/fetch-lowa.mjs demo/tools/
 COPY demo/lowa-engine.sha256.json demo/lowa-engine.sha256.json
 ARG DEMO_STRICT_ENGINE=0
-RUN DEMO_STRICT_ENGINE=$DEMO_STRICT_ENGINE node demo/tools/fetch-lowa.mjs \
+# Per-source time cap in seconds; empty = none (the default: slow mainland lines need it uncapped, #2240). CI sets it.
+ARG DEMO_ENGINE_TIMEOUT=
+RUN DEMO_STRICT_ENGINE=$DEMO_STRICT_ENGINE DEMO_ENGINE_TIMEOUT=$DEMO_ENGINE_TIMEOUT node demo/tools/fetch-lowa.mjs \
  && mv frontend/dist/zetaoffice /lowa
 
 # ---- 2b. workbench + editor engine (the same script demo/run.sh uses) ----

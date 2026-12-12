@@ -27,7 +27,13 @@ const browser = await chromium.launch({ headless: true })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
 const page = await ctx.newPage()
 const pageErrors = []
-page.on('pageerror', (e) => pageErrors.push(e.message.slice(0, 200)))
+// written as it happens, so it survives a page that hangs (dev-board#1940: arm64 run 48940585981 failed with no screenshot)
+const CONSOLE_LOG = path.join(OUT, 'browser-console.log')
+fs.writeFileSync(CONSOLE_LOG, '')
+const logLine = (kind, text) => fs.appendFileSync(CONSOLE_LOG, `${((Date.now() - t0) / 1000).toFixed(1)}s ${kind} ${text}\n`)
+page.on('console', (m) => logLine(m.type(), m.text().slice(0, 500)))
+page.on('pageerror', (e) => { pageErrors.push(e.message.slice(0, 200)); logLine('pageerror', e.message.slice(0, 500)) })
+page.on('crash', () => logLine('crash', 'page crashed'))
 
 async function step(name, fn) {
   const s = Date.now()
@@ -37,7 +43,9 @@ async function step(name, fn) {
     console.log(`PASS ${name} (${timings[name]}s)`)
   } catch (e) {
     console.log(`FAIL ${name}: ${e.message}`)
-    await page.screenshot({ path: path.join(OUT, `FAIL-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {})
+    // a screenshot that times out means the page itself is unresponsive: record that instead of dropping it
+    await page.screenshot({ path: path.join(OUT, `FAIL-${name.replace(/\W+/g, '-')}.png`), timeout: 30000 })
+      .catch((err) => logLine('smoke', `failure screenshot failed: ${err.message.split('\n')[0]}`))
     fs.writeFileSync(path.join(OUT, 'timings.json'), JSON.stringify({ ...timings, failed: name }, null, 2))
     await browser.close()
     process.exit(1)
