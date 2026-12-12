@@ -4377,6 +4377,7 @@ export default {
       this._historyEscHandler = null
     }
     clearTimeout(this._libreSpareTimer)
+    clearTimeout(this._librePressureTimer)
     this.teardownResponsiveListener()
     if (this._overlayDismiss) this._overlayDismiss()
     // Epic #43: 解绑 ⌘⇧O 嵌入式编辑器监听

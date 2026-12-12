@@ -20,6 +20,23 @@ contextBridge.exposeInMainWorld('checkbaDesktop', {
   winEmulated,
   systemMemory: {
     totalBytes: Number.isSafeInteger(systemMemoryBytes) && systemMemoryBytes > 0 ? systemMemoryBytes : null,
+    // dev-board#2218: live sample for the adaptive engine budget. Electron reports KB; on Windows `free` is
+    // available physical memory and swapTotal/swapFree are the commit limit and the commit still available.
+    sample: () => {
+      try {
+        const m = process.getSystemMemoryInfo()
+        const kb = (v) => (Number.isFinite(v) && v >= 0 ? v * 1024 : null)
+        const limit = process.platform === 'win32' ? kb(m.swapTotal) : null
+        const free = process.platform === 'win32' ? kb(m.swapFree) : null
+        return {
+          availableBytes: kb(m.free),
+          commitLimitBytes: limit,
+          commitUsedBytes: limit != null && free != null ? limit - free : null,
+        }
+      } catch (_) {
+        return null
+      }
+    },
   },
   // 窗口外壳：无边框窗口下渲染层要自己让出交通灯/窗口控件的位置，
   // 得知道跑在哪个平台、以及此刻是不是全屏（全屏时交通灯隐藏）。

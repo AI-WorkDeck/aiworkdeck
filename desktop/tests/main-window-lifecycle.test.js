@@ -202,10 +202,10 @@ test('closing the current window still permits Dock activation to reopen it', ()
   assert.equal(h.intervals.length, 1)
 })
 
-function preloadBridge(argv, ipcRenderer = {}) {
+function preloadBridge(argv, ipcRenderer = {}, processExtra = {}) {
   let bridge
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../preload/preload.js'), 'utf8'), {
-    process: { argv, platform: 'win32' },
+    process: { argv, platform: 'win32', ...processExtra },
     require: name => {
       assert.equal(name, 'electron')
       return {
@@ -241,6 +241,20 @@ test('missing or malformed physical memory remains unknown, never zero', () => {
     const bridge = preloadBridge(value === null ? [] : ['--checkba-system-memory=' + value])
     assert.equal(bridge.systemMemory.totalBytes, null, String(value))
   }
+})
+
+test('live memory sample: Windows reports available memory and commit in bytes; Mac has no commit; failures give null (dev-board#2218)', () => {
+  const info = { total: 8388608, free: 3145728, swapTotal: 10485760, swapFree: 4194304 }
+  const win = preloadBridge([], {}, { getSystemMemoryInfo: () => info })
+  assert.deepEqual(JSON.parse(JSON.stringify(win.systemMemory.sample())), {
+    availableBytes: 3 * 1024 ** 3, commitLimitBytes: 10 * 1024 ** 3, commitUsedBytes: 6 * 1024 ** 3,
+  })
+  const mac = preloadBridge([], {}, { platform: 'darwin', getSystemMemoryInfo: () => info })
+  assert.deepEqual(JSON.parse(JSON.stringify(mac.systemMemory.sample())), {
+    availableBytes: 3 * 1024 ** 3, commitLimitBytes: null, commitUsedBytes: null,
+  })
+  const broken = preloadBridge([], {}, { getSystemMemoryInfo: () => { throw new Error('x') } })
+  assert.equal(broken.systemMemory.sample(), null)
 })
 
 test('Mac 红叉确认后隐藏并保留编辑器，Dock 激活恢复同一窗口供退出时保存', async () => {
