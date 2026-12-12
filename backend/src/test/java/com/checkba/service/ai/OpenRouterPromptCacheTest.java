@@ -571,8 +571,19 @@ class OpenRouterPromptCacheTest {
             ex.sendResponseHeaders(404, b.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(b); }
         });
-        assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(5), null)
-                .generate(List.of(UserMessage.from("hi"))));
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(OpenRouterStreamingChatModel.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start(); logger.addAppender(logs);
+        try {
+            assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(5), null)
+                    .generate(List.of(UserMessage.from("secret prompt"))));
+        } finally { logger.detachAppender(logs); logs.stop(); }
+        // 零留存拒绝每次记一行，只记模型（#2274 复审 S-c）
+        var refusals = logs.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .filter(m -> m.contains("Zero-data-retention refusal")).toList();
+        assertEquals(1, refusals.size(), logs.list.toString());
+        assertTrue(refusals.get(0).contains("model="), refusals.get(0));
+        assertFalse(refusals.get(0).contains("secret"), refusals.get(0));
 
         server.removeContext("/api/v1/chat/completions");
         CountDownLatch release = new CountDownLatch(1);

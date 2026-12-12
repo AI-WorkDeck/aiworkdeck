@@ -1381,4 +1381,19 @@ class ChatModelFactoryTest {
         assertTrue(problems.stream().anyMatch(p -> p.contains("claude-sonet-5.5")));
         assertTrue(ChatModelFactory.privacyRoutingConfigProblems(null).isEmpty());
     }
+
+    @Test
+    @DisplayName("配错的 id：随包 yml 里写着的只打 ERROR、照常启动；覆盖配置里目录外的 id 启动失败")
+    void overrideWithUnknownModelFailsStartupShippedTypoOnlyLogs() {
+        com.checkba.config.AiProviderRoutingProperties r = new com.checkba.config.AiProviderRoutingProperties();
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "vendor/retired-model"));
+        String shipped = "zdr-models:\n  - anthropic/claude-sonnet-5.5\n  - vendor/retired-model\n";
+        assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "随包名单只告警");
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonet-5.5"));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "覆盖里的拼写错误不许静默放行");
+        assertTrue(e.getMessage().contains("claude-sonet-5.5"));
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
+        assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, ""), "全对时什么都不做");
+    }
 }

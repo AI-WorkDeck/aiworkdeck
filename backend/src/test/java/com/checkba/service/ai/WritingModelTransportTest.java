@@ -329,6 +329,8 @@ class WritingModelTransportTest {
             routing.setEnabled(true); routing.setSort("throughput");
             routing.setQuantizations(List.of("fp8")); routing.setAllowFallbacks(false);
             factory.setProviderRoutingForTest(routing, 1);
+            // provider 对象只发给 OpenRouter 端点（#2274 S5）；本地假服务器在这里代表 OpenRouter
+            factory.treatAsOpenRouterEndpointForTest(url());
             for (boolean review : new boolean[]{false, true}) {
                 Collector c = new Collector();
                 var model = review ? factory.getAutomaticWritingReviewModel(Duration.ofSeconds(2), 0)

@@ -46,11 +46,17 @@ class OpenAITextProvider(TextProvider):
             Generated text
         """
         kwargs = {"extra_body": {"provider": self.provider_routing}} if self.provider_routing else {}
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "user", "content": prompt}
-            ],
-            **kwargs
-        )
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                **kwargs
+            )
+        except Exception as e:
+            # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+            if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt text)", self.model)
+            raise
         return strip_think_tags(response.choices[0].message.content)

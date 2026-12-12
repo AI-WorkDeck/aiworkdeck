@@ -459,6 +459,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         }
 
         StreamSession session = new StreamSession(handler, maxOutputTokens != null);
+        session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
         final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
@@ -510,6 +511,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 String from = old.provider;
                 inflight.call.cancel();
                 StreamSession next = new StreamSession(handler, false);
+                next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
                 String retryBody = withProviderRequeue(baseBody, from, providerRouting.sort());
@@ -533,6 +535,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 if (!old.supersede()) return false;   // 已到终态，不再重发
                 inflight.call.cancel();
                 StreamSession next = new StreamSession(handler, false);
+                next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
                 String retryBody = withProviderRequeue(stallBody, from, providerRouting == null ? null : providerRouting.sort());
@@ -1080,6 +1083,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
         private volatile boolean generationReported;
+        /** 只用于日志（零留存拒绝）。 */
+        volatile String modelForLog;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
             this.handler = handler;
@@ -1249,6 +1254,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
         void fail(Throwable t) {
             if (!settled.compareAndSet(false, true)) return;
+            // 零留存拒绝每次记一行（#2274 复审 S-c）：聊天（含故障转移关闭）与后台一次性调用都经这里；只记模型，无内容
+            if (t instanceof OpenAiHttpException h && h.code() == 404
+                    && LlmErrorClassifier.looksLikeDataPolicyRefusal(h.getMessage())) {
+                log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelForLog);
+            }
             handler.onError(t);
         }
 

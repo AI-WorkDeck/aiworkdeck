@@ -527,17 +527,25 @@ public class ChatModelFactory {
         }
     }
 
-    private static OpenRouterStreamingChatModel.ProviderRouting forEndpoint(
+    private OpenRouterStreamingChatModel.ProviderRouting forEndpoint(
             String baseUrl, OpenRouterStreamingChatModel.ProviderRouting routing) {
-        return routing != null && isOpenRouterEndpoint(baseUrl) ? routing : null;
+        return routing != null && (isOpenRouterEndpoint(baseUrl)
+                || baseUrl != null && baseUrl.equals(openRouterEndpointForTest)) ? routing : null;
     }
 
-    /** 非自动写作（评审/辅助模型）不带排序偏好，但隐私路由（零留存 / 优先供应商）照样带。 */
+    /** 测试用：把本地假服务器当成 OpenRouter 端点（生产代码从不设置）。 */
+    private volatile String openRouterEndpointForTest;
+
+    void treatAsOpenRouterEndpointForTest(String baseUrl) {
+        this.openRouterEndpointForTest = baseUrl;
+    }
+
     /** The model is on {@code ai.provider-routing.zdr-models}: every OpenRouter call carries {@code provider.zdr=true}. */
     public boolean isZdrForced(String modelId) {
         return providerRoutingProperties != null && modelId != null && providerRoutingProperties.zdr(modelId.trim());
     }
 
+    /** 非自动写作（评审/辅助模型）不带排序偏好，但隐私路由（零留存 / 优先供应商）照样带。 */
     private OpenRouterStreamingChatModel.ProviderRouting zdrRoutingFor(String modelId) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         return r == null ? null
@@ -962,9 +970,37 @@ public class ChatModelFactory {
      */
     @jakarta.annotation.PostConstruct
     void checkPrivacyRoutingConfig() {
-        for (String problem : privacyRoutingConfigProblems(providerRoutingProperties)) {
-            log.error("ai.provider-routing misconfigured: {}", problem);
+        checkPrivacyRoutingConfig(providerRoutingProperties, shippedApplicationYaml());
+    }
+
+    /**
+     * 随包 application*.yml 里写着的 id 配错（目录改名而名单没跟上）：打 ERROR、照常启动——随包名单有
+     * {@code shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi} 逐个目录 id 守着，桌面端起不来比漏一个模型更糟。
+     * 环境变量 / 外部 yml 覆盖里写了目录外的 id：启动失败（lead 2026-12-12，#2274 复审 N-c）。
+     */
+    static void checkPrivacyRoutingConfig(com.checkba.config.AiProviderRoutingProperties r, String shippedYaml) {
+        for (String problem : privacyRoutingConfigProblems(r)) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("'([^']*)'").matcher(problem);
+            String id = m.find() ? m.group(1).replace("[", "").replace("]", "").trim() : "";
+            if (!id.isEmpty() && shippedYaml != null && shippedYaml.contains(id)) {
+                log.error("ai.provider-routing misconfigured: {}", problem);
+            } else {
+                throw new IllegalStateException("ai.provider-routing override misconfigured: " + problem);
+            }
         }
+    }
+
+    private static String shippedApplicationYaml() {
+        StringBuilder all = new StringBuilder();
+        try {
+            for (org.springframework.core.io.Resource res : new org.springframework.core.io.support.PathMatchingResourcePatternResolver()
+                    .getResources("classpath*:application*.yml")) {
+                all.append(res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).append('\n');
+            }
+        } catch (java.io.IOException e) {
+            log.warn("Cannot read the shipped application yml for the provider-routing check: {}", e.getMessage());
+        }
+        return all.toString();
     }
 
     static java.util.List<String> privacyRoutingConfigProblems(com.checkba.config.AiProviderRoutingProperties r) {

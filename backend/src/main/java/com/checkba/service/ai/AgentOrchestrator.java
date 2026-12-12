@@ -4603,11 +4603,13 @@ public class AgentOrchestrator {
                 // 备用模型会把 image 块原样重发，换来一个上游 400，而第一个模型的图像 token
                 // 已经花掉了；更坏的是这个 400 会被当成新一轮错误继续往下切，一次烧完整条链。
                 // 收窄后一个候选都不剩就走终态处置——比白花几次请求诚实。
-                // 零留存拒绝（404 data policy，#2274）：用户选的是强制零留存的模型，只能换到同样强制零留存的候选；
-                // 一个都不剩就走终态「暂时不可用，请重试或换一个模型」，绝不落到会留存的模型上。每次拒绝记一行（只记模型）。
+                // 零留存（#2274，lead 复审 B1）：本轮起跑的模型（triedModels 第一项，按插入序）是强制零留存的，
+                // 或这次是零留存拒绝（404 data policy）——本轮**每一跳**都只许换到同样强制零留存的候选，不论什么错误；
+                // 一个都不剩就走终态（零留存拒绝时是「暂时不可用，请重试或换一个模型」），绝不落到会留存的模型上。
+                // 拒绝日志在传输层（OpenRouterStreamingChatModel），故障转移关着也记。
                 List<String> candidates = failoverProperties.getModels();
-                if (kind.requiresZeroRetentionFailover()) {
-                    log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelId);
+                if (kind.requiresZeroRetentionFailover()
+                        || chatModelFactory.isZdrForced(guard.triedModels.iterator().next())) {
                     candidates = zeroRetentionCandidates(candidates, chatModelFactory::isZdrForced);
                 }
                 String next = chatModelFactory.usesProviderCatalog()

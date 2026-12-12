@@ -177,15 +177,21 @@ class OpenAIImageProvider(ImageProvider):
             logger.debug(f"Using extra_body for resolution control: {extra_body}")
             
             # Use both system message (for basic providers) and extra_body (for advanced providers)
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
-                    {"role": "user", "content": content},
-                ],
-                modalities=["text", "image"],
-                extra_body=extra_body
-            )
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
+                        {"role": "user", "content": content},
+                    ],
+                    modalities=["text", "image"],
+                    extra_body=extra_body
+                )
+            except Exception as e:
+                # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+                if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                    logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt image)", self.model)
+                raise
             
             logger.debug("OpenAI API call completed")
             

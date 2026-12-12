@@ -231,6 +231,9 @@ public class VoiceDictationService {
         if (response.statusCode() == 429) {
             throw new IllegalStateException(LangText.of("听写请求过于频繁，请稍候几秒再试", "Too many dictation requests; wait a few seconds and retry"));
         }
+        if (response.statusCode() == 404 && LlmErrorClassifier.looksLikeDataPolicyRefusal(response.body())) {
+            log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={} (dictation)", effectiveModel);
+        }
         if (response.statusCode() >= 400) {
             if (capture) log.warn("Capture audio provider failed: status={}", response.statusCode());
             else log.warn("听写上游返回 {}: {}", response.statusCode(), brief(response.body()));

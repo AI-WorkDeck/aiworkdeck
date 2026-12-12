@@ -312,4 +312,20 @@ class LlmErrorClassifierTest {
                 new RuntimeException("status code: 404 - No endpoints found for vendor/dead-model")), "普通 404 不受影响");
         assertFalse(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE.requiresZeroRetentionFailover());
     }
+
+    @Test
+    @DisplayName("零留存拒绝按 HTTP 404 + data policy 判，措辞变体也认；非 404 带 data policy 不算")
+    void zeroRetentionRefusalByStatusCodeAndWordingVariant() {
+        assertEquals(LlmErrorClassifier.Kind.DATA_POLICY_UNAVAILABLE, LlmErrorClassifier.classify(
+                new dev.ai4j.openai4j.OpenAiHttpException(404,
+                        "{\"error\":{\"message\":\"No endpoints found matching your data policy (Zero data retention)\"}}")));
+        assertEquals(LlmErrorClassifier.Kind.DATA_POLICY_UNAVAILABLE, LlmErrorClassifier.classify(
+                new dev.ai4j.openai4j.OpenAiHttpException(404,
+                        "{\"error\":{\"message\":\"No endpoints available matching your guardrail restrictions and data policy\"}}")),
+                "措辞变体");
+        assertEquals(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, LlmErrorClassifier.classify(
+                new dev.ai4j.openai4j.OpenAiHttpException(404, "{\"error\":{\"message\":\"No endpoints found for x/y\"}}")));
+        org.junit.jupiter.api.Assertions.assertNotEquals(LlmErrorClassifier.Kind.DATA_POLICY_UNAVAILABLE,
+                LlmErrorClassifier.classify(new RuntimeException("status code: 400 - violates data policy")));
+    }
 }

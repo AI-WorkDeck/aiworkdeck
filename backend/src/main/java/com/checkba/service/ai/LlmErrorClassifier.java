@@ -370,7 +370,9 @@ public final class LlmErrorClassifier {
     static boolean looksLikeDataPolicyRefusal(String body) {
         if (body == null) return false;
         String b = body.toLowerCase(Locale.ROOT);
-        return b.contains("no endpoints found") && b.contains("data policy");
+        // 只认 "data policy"（#2274 复审 S-a）：措辞变体（"No endpoints available matching your … data policy"）
+        // 不能落回通用 404 —— 那条路会换到不零留存的模型、还说「可能已下线」。404 由调用方判定。
+        return b.contains("data policy");
     }
 
     private static Kind classifyMessage(String msg) {
@@ -383,7 +385,7 @@ public final class LlmErrorClassifier {
             return Kind.RATE_LIMITED;
         }
         // 零留存拒绝先于通用 404：同样是 404 + "No endpoints found"，但后面跟着 data policy
-        if (looksLikeDataPolicyRefusal(m)) {
+        if ((m.contains("status code: 404") || m.contains("no endpoints")) && looksLikeDataPolicyRefusal(m)) {
             return Kind.DATA_POLICY_UNAVAILABLE;
         }
         // 模型下线：OpenRouter 用 404 + "No endpoints found" 表达，与「路径写错」无法区分，
