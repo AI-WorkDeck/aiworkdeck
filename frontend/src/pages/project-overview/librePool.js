@@ -65,9 +65,12 @@ function useConservativeLibrePool() {
     return !Number.isFinite(total) || total <= LOW_MEMORY_BYTES || windowsOneEngine()
 }
 
+// Inert without a live sample: 0.94.x patches keep the v0.94.1 shell (no systemMemory.sample), and there the pool
+// must behave exactly as 0.94.3 (lead, 2026-12-12). Only a shell that provides sample() activates the policy.
 function windowsOneEngine() {
     const total = Number(host.systemMemory?.totalBytes)
-    return host.chrome?.platform === 'win32' && Number.isFinite(total) && total < WINDOWS_ONE_ENGINE_BELOW_BYTES
+    return host.chrome?.platform === 'win32' && typeof host.systemMemory?.sample === 'function' &&
+        Number.isFinite(total) && total < WINDOWS_ONE_ENGINE_BELOW_BYTES
 }
 
 function windowsRoomForPreviousEngine() {

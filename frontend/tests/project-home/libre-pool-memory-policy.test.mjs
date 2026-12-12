@@ -209,7 +209,8 @@ test('8 GiB keeps active document and one recent background document; adopted en
   assert.equal(vm.libreSpares.length, 0)
 })
 // dev-board#2218: Windows below 12 GiB keeps one engine; macOS and Linux keep the budget above.
-const winVm = total => vmFor(total, undefined, 'win32')
+// A live shell (sample() present) with no room; a shell without sample() is covered below (inert, = 0.94.3).
+const winVm = total => vmFor(total, undefined, 'win32', () => null)
 for (const total of [8 * GiB, 11.9 * GiB]) {
   test(`Windows below 12 GiB (${total / GiB} GiB) only the active document keeps an engine; adopted entries leave too (dev-board#2218)`, async () => {
     const vm = winVm(total)
@@ -266,14 +267,16 @@ for (const [why, sample] of [
     assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without room')
   })
 }
-test('a shell without systemMemory.sample (0.94.x patch shell, v0.94.1 preload) keeps one engine on Windows below 12 GiB, no pressure check (dev-board#2218)', async () => {
-  const t = fakeTimers()
-  const vm = vmFor(8 * GiB, t.timers, 'win32')
-  for (const id of [1, 2, 3]) add(vm, 'left', id)
-  await settle()
-  assert.deepEqual(vm.libreLruKeys, ['left:3'])
-  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without a sample')
-})
+for (const [total, kept] of [[8 * GiB, ['left:3', 'left:2']], [11.9 * GiB, ['left:3', 'left:2', 'left:1']]]) {
+  test(`a shell without systemMemory.sample (0.94.x patch shell, v0.94.1 preload) leaves the pool as 0.94.3 on Windows ${total / GiB} GiB: no one-engine budget, no pressure check (dev-board#2218)`, async () => {
+    const t = fakeTimers()
+    const vm = vmFor(total, t.timers, 'win32')
+    for (const id of [1, 2, 3]) add(vm, 'left', id)
+    await settle()
+    assert.deepEqual(vm.libreLruKeys, kept)
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without a sample')
+  })
+}
 test('Windows below 12 GiB evicts the warm previous engine once memory gets tight, then stops checking (dev-board#2218 adaptive)', async () => {
   let sample = ROOMY
   const t = fakeTimers()
