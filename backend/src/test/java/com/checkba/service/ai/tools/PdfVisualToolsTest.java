@@ -5,7 +5,6 @@ package com.checkba.service.ai.tools;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectMemberService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
@@ -51,10 +50,9 @@ class PdfVisualToolsTest {
     private final StorageService disk = mock(StorageService.class);
     private final ProjectMemberService members = mock(ProjectMemberService.class);
     private final ChatModelFactory models = mock(ChatModelFactory.class);
-    private final AuxModelResolver auxiliary = mock(AuxModelResolver.class);
     private final TokenUsageService usage = mock(TokenUsageService.class);
     private final ChatLanguageModel vision = mock(ChatLanguageModel.class);
-    private final PdfVisualTools tools = new PdfVisualTools(files, storage, members, models, auxiliary, usage);
+    private final PdfVisualTools tools = new PdfVisualTools(files, storage, members, models, usage);
 
     @BeforeEach
     void setUp() {
@@ -62,9 +60,10 @@ class PdfVisualToolsTest {
         ProjectContextHolder.setUserId(42L);
         when(storage.getStorageService()).thenReturn(disk);
         when(members.hasReadPermission(7L, 42L)).thenReturn(true);
-        when(auxiliary.auxModelId()).thenReturn("synthetic-vision");
+        when(models.helperKeyModel()).thenReturn("m");
+        when(models.visionHelperModelId("m")).thenReturn("synthetic-vision");
         when(models.effectiveModelSupportsVision("synthetic-vision")).thenReturn(true);
-        when(models.getAuxChatModel(any(Duration.class))).thenReturn(vision);
+        when(models.getChatModel(eq("synthetic-vision"), any(Duration.class))).thenReturn(vision);
         when(vision.generate(anyList())).thenAnswer(call -> {
             assertEquals(42L, PlatformAiUserScope.current());
             return Response.from(AiMessage.from("Synthetic checked-page report"));
@@ -157,12 +156,23 @@ class PdfVisualToolsTest {
     }
 
     @Test
+    void zeroRetentionConversationWithoutAVisionModelRefusesTheVisualStep() throws Exception {
+        file(10, 7, pdf(Color.RED));
+        when(models.visionHelperModelId("m")).thenReturn(null);
+        String out = tools.pdf_inspect_visual(10L, 1, 1, "reference", null, null);
+        assertTrue(out.startsWith("Error:") && out.contains(com.checkba.service.ai.ChatModelFactory.zeroRetentionNoVisionNotice()), out);
+        verifyNoInteractions(vision, usage);
+        verify(models, never()).getChatModel(anyString(), any(Duration.class));
+        verify(models, never()).getAuxChatModel(any(Duration.class));
+    }
+
+    @Test
     void noVisionCapabilityDoesNotCallOrBillModel() throws Exception {
         file(10, 7, pdf(Color.RED));
         when(models.effectiveModelSupportsVision("synthetic-vision")).thenReturn(false);
         assertTrue(tools.pdf_inspect_visual(10L, 1, 1, "reference", null, null).startsWith("Error:"));
         verifyNoInteractions(vision, usage);
-        verify(models, never()).getAuxChatModel(any(Duration.class));
+        verify(models, never()).getChatModel(anyString(), any(Duration.class));
         verify(models, never()).ensurePaidAccess(anyLong());
     }
 

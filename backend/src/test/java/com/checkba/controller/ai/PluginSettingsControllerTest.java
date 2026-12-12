@@ -33,7 +33,7 @@ class PluginSettingsControllerTest {
         controller = new PluginController(plugins, mock(PluginMarketService.class), mock(PluginRevocationService.class),
                 mock(UserRepository.class), mock(AdminAccessService.class), mock(TelemetryService.class),
                 mock(ToolRegistry.class), members, contributions, mock(PluginHostFactory.class),
-                mock(ChatModelFactory.class), mock(AuxModelResolver.class), mock(TokenUsageService.class));
+                mock(ChatModelFactory.class), mock(TokenUsageService.class));
     }
     @Test void readOnlyProjectMemberCanReadSettings() {
         when(members.hasReadPermission(7L, 8L)).thenReturn(true);

@@ -16,7 +16,6 @@ import com.checkba.service.account.AccountException;
 import com.checkba.service.platform.GatewayException;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectFileAccessService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
@@ -51,7 +50,6 @@ public class ContractReviewService {
     private final ProjectFileAccessService fileAccess;
     private final DocumentTextService texts;
     private final ChatModelFactory models;
-    private final AuxModelResolver aux;
     private final TokenUsageService usage;
     private final ObjectMapper mapper;
     private final TransactionTemplate transactions;
@@ -135,7 +133,7 @@ public class ContractReviewService {
                     Response<AiMessage> response = models.getAuxChatModel(Duration.ofSeconds(85))
                             .generate(List.of(UserMessage.from(prompt)));
                     if (response != null && response.tokenUsage() != null)
-                        usage.recordUsage(projectId, userId, aux.auxModelId(), response.tokenUsage(), null);
+                        usage.recordUsage(projectId, userId, models.auxModelIdInEffect(), response.tokenUsage(), null);
                     return response;
                 }));
                 Response<AiMessage> response = future.get(90, TimeUnit.SECONDS);

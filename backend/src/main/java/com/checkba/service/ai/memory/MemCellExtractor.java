@@ -39,17 +39,14 @@ public class MemCellExtractor {
     private final LegalInfoProtector legalInfoProtector;
     private final MemoryManager memoryManager;
     // 记忆抽取走辅助模型（便宜档）并落账：这类后台调用此前既没换便宜模型也没记账
-    private final com.checkba.service.ai.AuxModelResolver auxModelResolver;
     private final com.checkba.service.ai.TokenUsageService tokenUsageService;
 
     public MemCellExtractor(ChatModelFactory chatModelFactory, LegalInfoProtector legalInfoProtector,
                             MemoryManager memoryManager,
-                            com.checkba.service.ai.AuxModelResolver auxModelResolver,
                             com.checkba.service.ai.TokenUsageService tokenUsageService) {
         this.chatModelFactory = chatModelFactory;
         this.legalInfoProtector = legalInfoProtector;
         this.memoryManager = memoryManager;
-        this.auxModelResolver = auxModelResolver;
         this.tokenUsageService = tokenUsageService;
     }
 
@@ -257,7 +254,7 @@ public class MemCellExtractor {
         try {
             tokenUsageService.recordUsage(projectId,
                     com.checkba.service.ai.PlatformAiUserScope.current(),
-                    auxModelResolver.auxModelId(), response.tokenUsage(), conversationId);
+                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("MemCell 抽取 token 记账失败（不影响抽取结果）: {}", e.getMessage());
         }

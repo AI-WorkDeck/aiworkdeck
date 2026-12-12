@@ -38,7 +38,6 @@ public class ConversationSummarizer {
     private final LegalInfoProtector legalInfoProtector;
     // 摘要走辅助模型（便宜档），并把 token 记进 token_usage：这类「用户看不见但每轮都在跑」的
     // 调用此前一行账都不记，用量看板因此系统性偏低
-    private final com.checkba.service.ai.AuxModelResolver auxModelResolver;
     private final com.checkba.service.ai.TokenUsageService tokenUsageService;
 
     private static final String SUMMARY_PROMPT = """
@@ -182,7 +181,7 @@ public class ConversationSummarizer {
         try {
             tokenUsageService.recordUsage(projectId,
                     com.checkba.service.ai.PlatformAiUserScope.current(),
-                    auxModelResolver.auxModelId(), response.tokenUsage(), conversationId);
+                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("摘要 token 记账失败（不影响摘要结果）: {}", e.getMessage());
         }

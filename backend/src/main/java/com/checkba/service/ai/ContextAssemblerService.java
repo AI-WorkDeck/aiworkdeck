@@ -1260,12 +1260,14 @@ public class ContextAssemblerService {
             ProjectMemory pm = projectMemory;
 
             // 执行压缩
-            historyMessages = contextCompressor.compress(
-                    historyMessages,
+            // dev-board#2280：压缩时的摘要替本轮会话模型干活，零留存会话走零留存辅助模型
+            final java.util.List<dev.langchain4j.data.message.ChatMessage> toCompress = historyMessages;
+            historyMessages = HelperModelScope.call(modelKey, () -> contextCompressor.compress(
+                    toCompress,
                     pm,
                     existingSummary,
                     contextCompressor.getAvailableTokensForHistory(modelKey)
-            );
+            ));
 
             log.info("Context compressed: {} messages, estimated {} tokens",
                     historyMessages.size(), contextCompressor.estimateTokens(historyMessages));

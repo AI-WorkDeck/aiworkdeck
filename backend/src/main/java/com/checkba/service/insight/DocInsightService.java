@@ -17,7 +17,6 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.QichachaService;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.LlmErrorClassifier;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -159,7 +158,6 @@ public class DocInsightService {
     private final ProjectMemberService members;
     private final DocumentTextService documentTextService;
     private final ChatModelFactory chatModelFactory;
-    private final AuxModelResolver auxModelResolver;
     private final TokenUsageService tokenUsageService;
     private final QichachaService qichachaService;
     private final McpClientService mcpClientService;
@@ -221,7 +219,7 @@ public class DocInsightService {
     private boolean auxModelIsLocal() {
         try {
             com.checkba.service.ai.ChatModelFactory.ResolvedTarget target =
-                    chatModelFactory.resolveTarget(auxModelResolver.auxModelId(), false);
+                    chatModelFactory.resolveTarget(chatModelFactory.auxModelIdInEffect(), false);
             return target != null && target.channel() == com.checkba.config.AiModelProperties.Provider.OLLAMA;
         } catch (RuntimeException e) {
             return false;
@@ -358,7 +356,7 @@ public class DocInsightService {
     private List<Claim> extractDeep(String text, Long projectId, Long userId,
                                     List<InlineDeepReview.Issue> issues, DeepRun run) {
         long deadline = nanoTime.getAsLong() + deepBudget.totalNanos();
-        String modelId = auxModelResolver.auxModelId();
+        String modelId = chatModelFactory.auxModelIdInEffect();
         // 语言可能来自请求作用域（AppLanguageScope），不跟随工作线程：在这里取一次
         boolean english = LangText.isEnglish();
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
@@ -581,7 +579,7 @@ public class DocInsightService {
         log.warn("深入审校{}: chunk={}/{} chars={} budgetMs={} setupMs={} callMs={} reason={} status={} model={} err={}",
                 retrying ? "片段失败，自动重试一次" : "片段失败，保留已完成结果",
                 index + 1, total, chunk.length(), millis(budgetNanos), millis(setupNanos), millis(callNanos),
-                reason, status, auxModelResolver.auxModelId(),
+                reason, status, chatModelFactory.auxModelIdInEffect(),
                 e == null ? "-" : e.getClass().getSimpleName() + ": " + e.getMessage());
     }
 
@@ -713,7 +711,7 @@ public class DocInsightService {
             run.setDocFileId(docFileId);
             run.setStatus(DocInsightRun.STATUS_RUNNING);
             run.setPhase(LangText.of("等待解析", "Waiting to parse"));
-            run.setModel(auxModelResolver.auxModelId());
+            run.setModel(chatModelFactory.auxModelIdInEffect());
             run.setStartedAt(LocalDateTime.now());
             run = runs.save(run);
         } catch (RuntimeException e) {
@@ -813,7 +811,7 @@ public class DocInsightService {
     private int extract(Long runId, String text, List<RawEntity> into, List<Claim> claims,
                          Long projectId, Long userId) {
         List<String> chunks = DocInsightExtraction.chunks(text, props.getChunkChars(), props.getChunkOverlap());
-        String modelId = auxModelResolver.auxModelId();
+        String modelId = chatModelFactory.auxModelIdInEffect();
         int failedChunks = 0;
         for (int i = 0; i < chunks.size(); i++) {
             phase(runId, LangText.of("抽取实体 ", "Extracting entities ") + (i + 1) + "/" + chunks.size());

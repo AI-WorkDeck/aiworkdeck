@@ -26,6 +26,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -248,6 +249,22 @@ class ContextAssemblerServiceTest {
         assertTrue(compacted.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage u
                 && u.singleText().contains(task) && u.singleText().contains("messageId=71")), "run-loop compaction must keep the recovered task");
 
+    }
+
+    @Test
+    void compressionSummaryRunsWithTheTurnModelBoundForZeroRetentionHelpers() {
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "earlier", 0L)));
+        when(contextCompressor.needsCompression(any(), any())).thenReturn(true);
+        var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(contextCompressor.compress(any(), any(), any(), anyInt())).thenAnswer(inv -> {
+            seen.set(com.checkba.service.ai.HelperModelScope.current());
+            return List.of(SystemMessage.from("summary"));
+        });
+        assembler.assemble("conv-1", "run-1", "next", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, "anthropic/claude-sonnet-5.5");
+        assertEquals("anthropic/claude-sonnet-5.5", seen.get(), "dev-board#2280: the summary works for the turn model");
+        assertNull(com.checkba.service.ai.HelperModelScope.current());
     }
 
     @Test

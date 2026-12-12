@@ -39,6 +39,7 @@ class MatterClassifierServiceTest {
         factory = mock(ChatModelFactory.class);
         model = mock(ChatLanguageModel.class);
         when(factory.getChatModel(anyString())).thenReturn(model);
+        when(factory.namedHelperModelId(anyString(), any())).thenAnswer(inv -> inv.getArgument(0));
         settingStore = mock(SystemSettingService.class);
         // 默认：rollup 开关开
         when(settingStore.get(eq(TelemetrySettings.KEY_ROLLUP), anyString())).thenReturn("true");
@@ -148,5 +149,16 @@ class MatterClassifierServiceTest {
         svc.flush();
 
         verify(model, times(3)).generate(anyString());
+    }
+
+    @Test
+    void classifierModelFollowsTheZeroRetentionRuleOfTheTurnModel() throws Exception {
+        // dev-board#2280 复审 3：分类发的是用户首句；会话模型在零留存名单上而分类模型不在时改走零留存辅助模型
+        when(factory.namedHelperModelId("test/model", "anthropic/claude-sonnet-5.5")).thenReturn("deepseek/deepseek-v4-flash");
+        when(model.generate(anyString())).thenReturn("争议解决");
+        svc.classifyAsync("conv-zdr", "对方拖欠货款起诉需要准备什么材料", false, "anthropic/claude-sonnet-5.5");
+        svc.flush();
+        verify(factory).getChatModel("deepseek/deepseek-v4-flash");
+        verify(factory, never()).getChatModel("test/model");
     }
 }

@@ -31,7 +31,6 @@ public class AutoTaggingService {
     private final FileTagService fileTagService;
     private final DocumentTextService documentTextService;
     // 自动打标签走辅助模型（便宜档）并落账：每次上传都会跑一次，此前用默认模型且一行账不记
-    private final AuxModelResolver auxModelResolver;
     private final TokenUsageService tokenUsageService;
 
     @Value("${ai.auto-tagging.enabled:true}")
@@ -168,7 +167,7 @@ public class AutoTaggingService {
         }
         try {
             tokenUsageService.recordUsage(projectId, userId,
-                    auxModelResolver.auxModelId(), response.tokenUsage(), null);
+                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), null);
         } catch (Exception e) {
             log.warn("自动打标签 token 记账失败（不影响打标签）: {}", e.getMessage());
         }
