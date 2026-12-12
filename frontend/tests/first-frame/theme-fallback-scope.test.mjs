@@ -50,8 +50,8 @@ test('首屏兜底：深色分支必须限定在 data-theme 未挂载时', () =>
 test('首屏兜底：浅色默认值走令牌，挂载后由 data-theme 决定', () => {
   assert.match(
     STYLE,
-    /html,\s*body\s*\{\s*background:\s*var\(--awd-bg,\s*#F1EFE7\)/,
-    'html/body 的背景应写成 var(--awd-bg, #F1EFE7)：挂载前用字面量兜底，挂载后跟随令牌。'
+    /html,\s*body\s*\{\s*background:\s*var\(--awd-bg,\s*#EDF2F0\)/,
+    'html/body 的背景应写成 var(--awd-bg, #EDF2F0)：挂载前用字面量兜底，挂载后跟随令牌。'
       + '写死字面量会让浅/深主题切换对 html 背景失效。'
   )
 })

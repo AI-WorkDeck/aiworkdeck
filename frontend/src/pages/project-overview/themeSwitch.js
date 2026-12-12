@@ -185,7 +185,7 @@ export const themeSwitchComputed = {
       {
         ref: '',
         name: this.$t('workbench.skinDefaultName'),
-        previewSwatches: ['#F1EFE7', '#2E5A50', '#89A8A0', '#191713'],
+        previewSwatches: ['#EDF2F0', '#1E4D45', '#8FA89B', '#0B1F1C'],
       },
       ...(this.contributedSkins || []),
     ]

@@ -215,8 +215,8 @@ check('project-list-pane.scss 不许把两块死样式搬过来', () => {
 
 check('project-list-pane.scss 守浅色外壳红线', () => {
   const css = readFrontend(LIST_PANE_SCSS)
-  if (!css.includes('#2E5A50')) return '缺墨竹青 #2E5A50'
-  if (!css.includes('#F1EFE7')) return '缺浅底 #F1EFE7'
+  if (!css.includes('#1E4D45')) return '缺 Pine #1E4D45'
+  if (!css.includes('#EDF2F0')) return '缺浅底 #EDF2F0'
   const dark = findDarkChromeBackground(css)
   if (dark) return '外壳不做深色 chrome（' + dark + '）'
   return null

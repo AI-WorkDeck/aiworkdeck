@@ -1354,11 +1354,11 @@ def patch_calc_header_chrome(core):
             .GetColorValue(svtools::APPBACKGROUND).nColor.IsDark();
         // design/tokens/awd-palette.json: roles.dark / roles.light.
         // Color RGB construction may be consteval; keep literals in each branch.
-        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x191713) : Color(0xF1EFE7)); // bg
-        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xB0AA9C) : Color(0x6B675C)); // text-2
-        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x3D372E) : Color(0xDDD8CA)); // border
-        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x3E6E62) : Color(0x2E5A50)); // accent
-        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x89A8A0) : Color(0x2E5A50)); // accent-text
+        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x0B1F1C) : Color(0xEDF2F0)); // bg
+        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xA9B8B1) : Color(0x5C6763)); // text-2
+        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x24443D) : Color(0xD2DDD7)); // border
+        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x367465) : Color(0x1E4D45)); // accent
+        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x8FA89B) : Color(0x1E4D45)); // accent-text
         aHeaderSettings.SetHighlightTextColor(Color(0xFFFFFF)); // text-on-accent
     }
     const StyleSettings& rStyleSettings = aHeaderSettings;
@@ -1479,16 +1479,16 @@ def patch_dark_ruler(core):
         '    {\n'
         '        AllSettings aRulerSettings(GetSettings());\n'
         '        StyleSettings aRulerStyle(aRulerSettings.GetStyleSettings());\n'
-        '        aRulerStyle.SetWindowColor(Color(0x221F1A));     // surface: text area\n'
-        '        aRulerStyle.SetDialogColor(Color(0x191713));     // bg: margins\n'
-        '        aRulerStyle.SetFaceColor(Color(0x2B2721));       // surface-2\n'
-        '        aRulerStyle.SetLightColor(Color(0x363129));      // surface-3\n'
-        '        aRulerStyle.SetShadowColor(Color(0x3D372E));     // border\n'
-        '        aRulerStyle.SetDarkShadowColor(Color(0xB0AA9C)); // text-2: ticks, indents\n'
-        '        aRulerStyle.SetWorkspaceColor(Color(0x141210));  // canvas\n'
+        '        aRulerStyle.SetWindowColor(Color(0x112925));     // surface: text area\n'
+        '        aRulerStyle.SetDialogColor(Color(0x0B1F1C));     // bg: margins\n'
+        '        aRulerStyle.SetFaceColor(Color(0x17322D));       // surface-2\n'
+        '        aRulerStyle.SetLightColor(Color(0x1F3D37));      // surface-3\n'
+        '        aRulerStyle.SetShadowColor(Color(0x24443D));     // border\n'
+        '        aRulerStyle.SetDarkShadowColor(Color(0xA9B8B1)); // text-2: ticks, indents\n'
+        '        aRulerStyle.SetWorkspaceColor(Color(0x081815));  // canvas\n'
         '        aRulerSettings.SetStyleSettings(aRulerStyle);\n'
         '        maVirDev->SetSettings(aRulerSettings);\n'
-        '        maVirDev->SetTextColor(Color(0xB0AA9C));         // text-2: numbers\n'
+        '        maVirDev->SetTextColor(Color(0xA9B8B1));         // text-2: numbers\n'
         '    }\n'
         '    else\n'
         '    {\n'

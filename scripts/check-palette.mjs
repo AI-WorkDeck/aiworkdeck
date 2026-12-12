@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderAll, ROOT, PALETTE_PATH } from './generate-tokens.mjs'
 
-const EXPECTED_SHA256 = '2eaa53a9d1a6437f587261b68ad2a372ad1aef9100c79551445089aaf5c2ba64'
+const EXPECTED_SHA256 = '5ab40fc14c8de9087ec1031be98926b11ce8b470fadb15e50ca13b642be36b35'
 
 /** 声明值与复算值允许的偏差（作者手算时的四舍五入余量） */
 const CONTRAST_TOLERANCE = 0.05

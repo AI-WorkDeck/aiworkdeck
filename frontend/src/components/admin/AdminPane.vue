@@ -1058,7 +1058,7 @@
                 <view class="telemetry-switch-info">
                   <text class="provider-name">
                     {{ perm.title }}
-                    <text v-if="perm.requiredForWeChatDrop" style="font-size: 12px; color: #2E5A50; margin-left: 8px;">
+                    <text v-if="perm.requiredForWeChatDrop" style="font-size: 12px; color: #1E4D45; margin-left: 8px;">
                       ({{ $t('admin.permissionsTagWeChatRequired') }})
                     </text>
                   </text>

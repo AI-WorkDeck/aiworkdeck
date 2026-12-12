@@ -419,27 +419,27 @@ function buildHelperWindowHtml(initialPayload = {}) {
 <title>${escapeHtml(labels.stepBadge)}</title>
 <style>
 :root {
-  --bg: rgba(252, 251, 247, 0.97);
-  --surface: #F4F1E8;
-  --surface-hover: #ECE7DA;
-  --text: #2B2A26;
-  --text-2: #6B675C;
-  --border: #DDD8CA;
-  --accent: #2E5A50;
-  --accent-soft: rgba(46, 90, 80, 0.12);
+  --bg: rgba(249, 251, 250, 0.97);
+  --surface: #EEF3F0;
+  --surface-hover: #E3EAE6;
+  --text: #0B1F1C;
+  --text-2: #5C6763;
+  --border: #D2DDD7;
+  --accent: #1E4D45;
+  --accent-soft: rgba(30, 77, 69, 0.12);
   --success: #256F46;
   --success-soft: rgba(37, 111, 70, 0.14);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: rgba(34, 31, 26, 0.97);
-    --surface: #2D2923;
-    --surface-hover: #38332B;
-    --text: #EDE9DF;
-    --text-2: #B0AA9C;
-    --border: #3D372E;
-    --accent: #89A8A0;
-    --accent-soft: rgba(137, 168, 160, 0.16);
+    --bg: rgba(17, 41, 37, 0.97);
+    --surface: #17322D;
+    --surface-hover: #1F3D37;
+    --text: #E8EFEA;
+    --text-2: #A9B8B1;
+    --border: #24443D;
+    --accent: #8FA89B;
+    --accent-soft: rgba(143, 168, 155, 0.16);
     --success: #58B881;
     --success-soft: rgba(88, 184, 129, 0.18);
   }

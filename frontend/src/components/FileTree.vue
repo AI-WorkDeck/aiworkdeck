@@ -4474,7 +4474,7 @@ export default {
     async handleCreateNewTag(payload) {
        // payload can be string (legacy) or { name, color, type } object
        const tagName = typeof payload === 'string' ? payload : payload?.name
-       const tagColor = typeof payload === 'object' ? payload?.color : '#89A8A0'
+       const tagColor = typeof payload === 'object' ? payload?.color : '#8FA89B'
        const tagType = typeof payload === 'object' ? payload?.type : undefined
 
        if (!this.targetFileForTags || !tagName) return
@@ -4525,7 +4525,7 @@ export default {
 
       // Sort tags by spectral position (hue)
       const sortedTags = this.sortTagsBySpectrum(tags)
-      const colors = sortedTags.map(t => t.color || '#89A8A0')
+      const colors = sortedTags.map(t => t.color || '#8FA89B')
 
       if (colors.length === 1) {
         return { background: colors[0] }

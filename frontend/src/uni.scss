@@ -20,7 +20,7 @@
 /* 品牌点睛色：浅茶金 - 小面积线条、激活下划线、徽章描边 */
 $brand-color-gold: #D7C5A1;
 /* 功能主色：墨竹青 - 按钮主色、表单 focus 边框、Tab 激活文字 */
-$brand-color-primary: #2E5A50;
+$brand-color-primary: #1E4D45;
 /* 行为相关颜色 */
 $uni-color-primary: $brand-color-primary;
 $uni-color-success: #4cd964;
@@ -109,38 +109,38 @@ $uni-font-size-paragraph: 15px;
 /* AWD-TOKENS:BEGIN uni-scss */
 /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
 /* 深色表面阶（历史名 chrome-*，深→浅） */
-$awd-chrome-base: #141210;
-$awd-chrome-top: #191713;
-$awd-chrome-panel: #221F1A;
-$awd-chrome-line: #3D372E;
-$awd-chrome-hover: #2B2721;
-$awd-chrome-active: #3E6E62;
-/* 品牌色：墨竹青作主色，竹月青作氛围色 */
-$awd-forest: #2E5A50;
-$awd-forest-dark: #254A41;
-$awd-mint: #89A8A0;
-$awd-mint-deep: #2E5A50;
+$awd-chrome-base: #081815;
+$awd-chrome-top: #0B1F1C;
+$awd-chrome-panel: #112925;
+$awd-chrome-line: #24443D;
+$awd-chrome-hover: #17322D;
+$awd-chrome-active: #367465;
+/* 品牌色：Pine 作主色，Sage 作氛围色 */
+$awd-forest: #1E4D45;
+$awd-forest-dark: #163B35;
+$awd-mint: #8FA89B;
+$awd-mint-deep: #1E4D45;
 $awd-mint-pale: #E3EDE9;
-$awd-brass: #3E6E62;
-/* 浅色中性阶（玉脂白系暖调） */
-$awd-ivory: #FCFBF7;
-$awd-bone: #F1EFE7;
-$awd-stone: #DDD8CA;
-$awd-stone-md: #C3BCA9;
-$awd-slate: #6B675C;
-$awd-charcoal: #2B2A26;
+$awd-brass: #367465;
+/* 浅色中性阶（Mist 系） */
+$awd-ivory: #F9FBFA;
+$awd-bone: #EDF2F0;
+$awd-stone: #D2DDD7;
+$awd-stone-md: #B3C3BB;
+$awd-slate: #5C6763;
+$awd-charcoal: #0B1F1C;
 /* 深底文字阶 */
-$awd-text-on-dark: #EDE9DF;
-$awd-text-on-dark-2: #B0AA9C;
-$awd-text-on-dark-3: #7D7768;
+$awd-text-on-dark: #E8EFEA;
+$awd-text-on-dark-2: #A9B8B1;
+$awd-text-on-dark-3: #71847C;
 /* 编辑画布（纸页周围） */
-$awd-canvas: #E4E0D4;
+$awd-canvas: #DEE6E1;
 /* 语义色（-on-dark 变体供深底文字用） */
 $awd-amber: #B8842B;
 $awd-amber-on-dark: #E0B461;
 $awd-brick: #B5483C;
 $awd-brick-on-dark: #E8938A;
-$awd-sage: #89A8A0;
+$awd-sage: #8FA89B;
 /* AWD-TOKENS:END uni-scss */
 
 /* 纸页：LOWA 引擎渲染的纸张永远是纸白，不参与主题，也不随配色体系变化

@@ -15,29 +15,29 @@
 :root {
   /* AWD-TOKENS:BEGIN office-taskpane */
   /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
-  /* 暖白中性阶（玉脂白系） */
-  --awd-bg: #F1EFE7;
-  --awd-surface: #FCFBF7;
-  --awd-bone: #E9E6DC;
-  --awd-border: #DDD8CA;
-  --awd-border-strong: #C3BCA9;
-  --awd-text: #2B2A26;
-  --awd-text-secondary: #6B675C;
-  /* 品牌墨竹青 + 氛围竹月青 */
-  --awd-primary: #2E5A50;
-  --awd-primary-hover: #254A41;
-  --awd-accent: #2E5A50;
-  --awd-mint: #89A8A0;
+  /* 浅色中性阶（Mist 系） */
+  --awd-bg: #EDF2F0;
+  --awd-surface: #F9FBFA;
+  --awd-bone: #E8EFEA;
+  --awd-border: #D2DDD7;
+  --awd-border-strong: #B3C3BB;
+  --awd-text: #0B1F1C;
+  --awd-text-secondary: #5C6763;
+  /* 品牌 Pine + 氛围 Sage */
+  --awd-primary: #1E4D45;
+  --awd-primary-hover: #163B35;
+  --awd-accent: #1E4D45;
+  --awd-mint: #8FA89B;
   --awd-mint-pale: #E3EDE9;
   --awd-user-bubble: #E3EDE9;
   /* 语义状态 */
   --awd-danger: #B5483C;
   /* 毛玻璃表面（@supports 不支持时回落 glass-strong 纯色） */
-  --awd-glass: rgba(252, 251, 247, 0.75);
-  --awd-glass-strong: rgba(252, 251, 247, 0.9);
+  --awd-glass: rgba(249, 251, 250, 0.75);
+  --awd-glass-strong: rgba(249, 251, 250, 0.9);
   /* 阴影 */
-  --awd-shadow-soft: 0 1px 2px rgba(58, 52, 40, 0.06);
-  --awd-shadow-float: 0 12px 32px rgba(58, 52, 40, 0.16);
+  --awd-shadow-soft: 0 1px 2px rgba(11, 31, 28, 0.06);
+  --awd-shadow-float: 0 12px 32px rgba(11, 31, 28, 0.16);
   /* AWD-TOKENS:END office-taskpane */
 
   /* 形状体系：卡片/面板 10px、控件 6px、pill 全圆——三档，全局一致。

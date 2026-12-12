@@ -115,9 +115,9 @@ try {
       const pdf = await exec('export_pdf', {})
       const bytes = pdf && (pdf.bytes || pdf.data)
       if (bytes) fs.writeFileSync(path.join(out, 'word-black-dark.pdf'), Buffer.from(Object.values(bytes)))
-      // PDF 页面内容流里不应出现深色纸面的填充色（0x221F1A → 0.133 0.122 0.102）
+      // PDF 页面内容流里不应出现深色纸面的填充色（0x112925 → 0.067 0.161 0.145）
       const text = bytes ? Buffer.from(Object.values(bytes)).toString('latin1') : ''
-      check('深色模式下导出 PDF 仍是白纸（没有深色纸面填充）', !!bytes && !/0\.13\d? 0\.12\d? 0\.10\d? rg/.test(text), { bytes: bytes ? Object.values(bytes).length : 0 })
+      check('深色模式下导出 PDF 仍是白纸（没有深色纸面填充）', !!bytes && !/0\.06\d? 0\.16\d? 0\.14\d? rg/.test(text), { bytes: bytes ? Object.values(bytes).length : 0 })
     }
     await exec('set_app_theme', { mode: 'light' })
   }

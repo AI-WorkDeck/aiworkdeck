@@ -35,7 +35,7 @@ function aboutHtml() {
 <meta name="color-scheme" content="light dark"><title>${t({ zh: '关于 AI WorkDeck', en: 'About AI WorkDeck' })}</title>
 <style>
 /* Generated from design/tokens/awd-palette.json; parity checked by about-window.test.js. */
-:root { --awd-text: #2B2A26; --awd-text-2: #6B675C; --awd-surface: #FCFBF7; --awd-border: #DDD8CA; --awd-accent-text: #2E5A50; }
+:root { --awd-text: #0B1F1C; --awd-text-2: #5C6763; --awd-surface: #F9FBFA; --awd-border: #D2DDD7; --awd-accent-text: #1E4D45; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 32px; font: 14px/1.65 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--awd-text); background: var(--awd-surface); overflow-wrap: anywhere; }
 header { margin-bottom: 26px; }
@@ -46,7 +46,7 @@ p { margin: 0 0 16px; }
 nav { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 18px 0; margin: 4px 0 18px; border-top: 1px solid var(--awd-border); border-bottom: 1px solid var(--awd-border); }
 a { color: var(--awd-accent-text); text-underline-offset: 3px; }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-@media (prefers-color-scheme: dark) { :root { --awd-text: #EDE9DF; --awd-text-2: #B0AA9C; --awd-surface: #221F1A; --awd-border: #3D372E; --awd-accent-text: #89A8A0; } }
+@media (prefers-color-scheme: dark) { :root { --awd-text: #E8EFEA; --awd-text-2: #A9B8B1; --awd-surface: #112925; --awd-border: #24443D; --awd-accent-text: #8FA89B; } }
 </style></head><body><header><h1>AI WorkDeck</h1><p class="version">${t({ zh: '版本', en: 'Version' })} ${escapeHtml(versionText())}</p></header>
 <main>
 <p>${escapeHtml(t(legalNotices.copyright))}${englishNotice('copyright')}</p>

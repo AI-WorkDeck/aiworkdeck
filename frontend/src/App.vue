@@ -300,32 +300,32 @@ html[data-theme='light'] {
     /* AWD-TOKENS:BEGIN app-light */
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
-    --awd-bg: #F1EFE7;
-    --awd-surface: #FCFBF7;
-    --awd-surface-2: #E9E6DC;
-    --awd-surface-3: #DFDBCE;
+    --awd-bg: #EDF2F0;
+    --awd-surface: #F9FBFA;
+    --awd-surface-2: #E8EFEA;
+    --awd-surface-3: #DAE4DE;
     /* 文字三阶 + 强调底上的反白 */
-    --awd-text: #2B2A26;
-    --awd-text-2: #6B675C;
-    --awd-text-3: #A8A296;
+    --awd-text: #0B1F1C;
+    --awd-text-2: #5C6763;
+    --awd-text-3: #8E9A95;
     --awd-text-on-accent: #FFFFFF;
     /* 边框三阶 */
-    --awd-border-subtle: #EAE7DD;
-    --awd-border: #DDD8CA;
-    --awd-border-strong: #C3BCA9;
-    /* 品牌墨竹青：accent 作底、accent-text 作字（深色下两者取值不同，必须分开） */
-    --awd-accent: #2E5A50;
-    --awd-accent-hover: #254A41;
-    --awd-accent-text: #2E5A50;
+    --awd-border-subtle: #E3EAE6;
+    --awd-border: #D2DDD7;
+    --awd-border-strong: #B3C3BB;
+    /* 品牌 Pine：accent 作底、accent-text 作字（深色下两者取值不同，必须分开） */
+    --awd-accent: #1E4D45;
+    --awd-accent-hover: #163B35;
+    --awd-accent-text: #1E4D45;
     --awd-accent-soft: #E3EDE9;
-    --awd-accent-wash: rgba(46, 90, 80, 0.05);
-    /* 氛围色竹月青：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.6:1，不承载正文与按钮文字。
+    --awd-accent-wash: rgba(30, 77, 69, 0.05);
+    /* 氛围色 Sage：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.55:1，不承载正文与按钮文字。
        --awd-mint 是插件 SDK 的公开契约名（utils/appTheme.js 的 THEME_TOKEN_NAMES →
        PluginPane 注入第三方插件 iframe，插件 CSS 里写着 var(--awd-mint)），改名会静默
        打破它们，所以名字保留、只换值；--awd-bamboo 是同值别名，新代码用语义正确的这个。 */
-    --awd-mint: #89A8A0;
-    --awd-bamboo: #89A8A0;
-    --awd-text-on-mint: #1E3A33;
+    --awd-mint: #8FA89B;
+    --awd-bamboo: #8FA89B;
+    --awd-text-on-mint: #0B1F1C;
     /* 浅茶金点睛：分隔金线 / 引用块 / 徽章 / 空状态描边。对白底 1.7:1，不做大面积底色、
        不承载任何信息层级；需要茶金文字时一律用 gold-text。 */
     --awd-gold: #D7C5A1;
@@ -343,19 +343,19 @@ html[data-theme='light'] {
     --awd-info-text: #2F4A60;
     --awd-info-soft: #EDF1F4;
     /* 阴影与遮罩 */
-    --awd-shadow-sm: 0 1px 2px rgba(58, 52, 40, 0.06);
-    --awd-shadow-md: 0 4px 16px rgba(58, 52, 40, 0.08);
-    --awd-shadow-lg: 0 12px 32px rgba(58, 52, 40, 0.16);
-    --awd-overlay: rgba(35, 32, 26, 0.45);
+    --awd-shadow-sm: 0 1px 2px rgba(11, 31, 28, 0.06);
+    --awd-shadow-md: 0 4px 16px rgba(11, 31, 28, 0.08);
+    --awd-shadow-lg: 0 12px 32px rgba(11, 31, 28, 0.16);
+    --awd-overlay: rgba(11, 31, 28, 0.45);
     /* 空态光晕（工作区/首屏那圈柔光）与整页斜向柔光的落点色 */
     --awd-halo-1: #E3EDE9;
-    --awd-halo-2: rgba(46, 90, 80, 0.04);
+    --awd-halo-2: rgba(30, 77, 69, 0.04);
     --awd-halo-page: #E3EDE9;
     /* 毛玻璃表面（登录页那种半透明卡片） */
-    --awd-glass: rgba(252, 251, 247, 0.75);
+    --awd-glass: rgba(249, 251, 250, 0.75);
     --awd-glass-border: rgba(255, 255, 255, 0.5);
     /* 编辑器纸外工作区（纸张本身由 LOWA 引擎渲染，永远是纸白，不参与主题） */
-    --awd-canvas: #E4E0D4;
+    --awd-canvas: #DEE6E1;
     /* AWD-TOKENS:END app-light */
     /* 文件类型色（dev-board#504）：工作台标签页的图标与激活指示条按文件类型着色。
        前四种沿用各自宿主软件的既有认知（Word 蓝 / PPT 橙 / Excel 绿 / PDF 红），
@@ -393,32 +393,32 @@ html[data-theme='dark'] {
     /* AWD-TOKENS:BEGIN app-dark */
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
     /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
-    --awd-bg: #191713;
-    --awd-surface: #221F1A;
-    --awd-surface-2: #2B2721;
-    --awd-surface-3: #363129;
+    --awd-bg: #0B1F1C;
+    --awd-surface: #112925;
+    --awd-surface-2: #17322D;
+    --awd-surface-3: #1F3D37;
     /* 文字三阶 + 强调底上的反白 */
-    --awd-text: #EDE9DF;
-    --awd-text-2: #B0AA9C;
-    --awd-text-3: #7D7768;
+    --awd-text: #E8EFEA;
+    --awd-text-2: #A9B8B1;
+    --awd-text-3: #71847C;
     --awd-text-on-accent: #FFFFFF;
     /* 边框三阶 */
-    --awd-border-subtle: #2B2721;
-    --awd-border: #3D372E;
-    --awd-border-strong: #524B3F;
-    /* 品牌墨竹青：accent 作底、accent-text 作字（深色下两者取值不同，必须分开） */
-    --awd-accent: #3E6E62;
-    --awd-accent-hover: #4C8576;
-    --awd-accent-text: #89A8A0;
-    --awd-accent-soft: rgba(137, 168, 160, 0.14);
-    --awd-accent-wash: rgba(137, 168, 160, 0.06);
-    /* 氛围色竹月青：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.6:1，不承载正文与按钮文字。
+    --awd-border-subtle: #17322D;
+    --awd-border: #24443D;
+    --awd-border-strong: #31574E;
+    /* 品牌 Pine：accent 作底、accent-text 作字（深色下两者取值不同，必须分开） */
+    --awd-accent: #367465;
+    --awd-accent-hover: #3A7A6C;
+    --awd-accent-text: #8FA89B;
+    --awd-accent-soft: rgba(143, 168, 155, 0.14);
+    --awd-accent-wash: rgba(143, 168, 155, 0.06);
+    /* 氛围色 Sage：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.55:1，不承载正文与按钮文字。
        --awd-mint 是插件 SDK 的公开契约名（utils/appTheme.js 的 THEME_TOKEN_NAMES →
        PluginPane 注入第三方插件 iframe，插件 CSS 里写着 var(--awd-mint)），改名会静默
        打破它们，所以名字保留、只换值；--awd-bamboo 是同值别名，新代码用语义正确的这个。 */
-    --awd-mint: #89A8A0;
-    --awd-bamboo: #89A8A0;
-    --awd-text-on-mint: #1E3A33;
+    --awd-mint: #8FA89B;
+    --awd-bamboo: #8FA89B;
+    --awd-text-on-mint: #0B1F1C;
     /* 浅茶金点睛：分隔金线 / 引用块 / 徽章 / 空状态描边。对白底 1.7:1，不做大面积底色、
        不承载任何信息层级；需要茶金文字时一律用 gold-text。 */
     --awd-gold: #D7C5A1;
@@ -443,12 +443,12 @@ html[data-theme='dark'] {
     /* 空态光晕（工作区/首屏那圈柔光）与整页斜向柔光的落点色 */
     --awd-halo-1: rgba(255, 255, 255, 0.045);
     --awd-halo-2: rgba(255, 255, 255, 0);
-    --awd-halo-page: #1D1A16;
+    --awd-halo-page: #0F2622;
     /* 毛玻璃表面（登录页那种半透明卡片） */
-    --awd-glass: rgba(34, 31, 26, 0.74);
+    --awd-glass: rgba(17, 41, 37, 0.74);
     --awd-glass-border: rgba(255, 255, 255, 0.10);
     /* 编辑器纸外工作区（纸张本身由 LOWA 引擎渲染，永远是纸白，不参与主题） */
-    --awd-canvas: #141210;
+    --awd-canvas: #081815;
     /* AWD-TOKENS:END app-dark */
     /* 文件类型色：浅色那六个是「铺在白底上」调的深色，直接搬到深底上一律读不出来，
        统一提亮到对 --awd-surface 至少 4.5:1。色相不动，认知不变。

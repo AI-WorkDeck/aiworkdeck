@@ -7738,14 +7738,14 @@ const EXEC = {
   // patch_dark_page_text）只在屏幕上改画白色；PPT 幻灯片有自己的背景，不受影响。
   // 只改屏幕绘制，文档内容、打印与 PDF 导出仍是原色。纸面色 = roles.dark.surface。
   // 配置项运行时可写（与 setRedlineAuthor 同一机制）；色值与 --awd-canvas 令牌同源
-  // （light #E4E0D4 / dark #141210，见 design/tokens/awd-palette.json 的
+  // （light #DEE6E1 / dark #081815，见 design/tokens/awd-palette.json 的
   // roles.light.canvas / roles.dark.canvas，editor.html 头部那份令牌表同值），
   // 两边不一致会在 iframe 底与画布之间露出一圈异色缝。本文件跑在 worker 里没有
   // DOM，读不到 CSS 自定义属性，所以只能是数字字面量——改配色时跟着色源一起改。
   set_app_theme(p) {
     const mode = p && p.mode === 'dark' ? 'dark' : 'light';
-    const color = mode === 'dark' ? 0x141210 : 0xE4E0D4;
-    const docColor = mode === 'dark' ? 0x221F1A : 0xFFFFFF;
+    const color = mode === 'dark' ? 0x081815 : 0xDEE6E1;
+    const docColor = mode === 'dark' ? 0x112925 : 0xFFFFFF;
     try {
       const provider = context.getServiceManager().createInstanceWithContext(
         'com.sun.star.configuration.ConfigurationProvider', context);

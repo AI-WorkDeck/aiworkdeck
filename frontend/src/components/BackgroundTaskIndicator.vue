@@ -196,7 +196,7 @@ const formatTime = (seconds) => {
 
 /* Full Panel Style */
 .task-panel {
-  background: rgba(34, 31, 26, 0.9); /* Dark BG #221F1A with opacity */
+  background: rgba(17, 41, 37, 0.9); /* Dark BG #112925 with opacity */
   border: 1px solid var(--awd-accent-soft); /* Subtle Mint border */
   border-radius: 12px;
   padding: 16px;
@@ -271,7 +271,7 @@ const formatTime = (seconds) => {
 .minimized-circle {
   width: 48px;
   height: 48px;
-  background: #221F1A;
+  background: #112925;
   border-radius: 50%;
   border: 1px solid var(--awd-accent-soft);
   display: flex;
@@ -323,7 +323,7 @@ const formatTime = (seconds) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid #221F1A;
+  border: 1.5px solid #112925;
 }
 
 /* Task List Items */

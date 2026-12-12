@@ -1158,7 +1158,7 @@ export default {
 }
 
 .mp-caption-speaker {
-  color: #89A8A0;
+  color: #8FA89B;
   font-weight: 600;
 }
 
