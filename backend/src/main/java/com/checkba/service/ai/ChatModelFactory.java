@@ -652,7 +652,18 @@ public class ChatModelFactory {
         OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
         if (routing == null) return null;
         return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
-                timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), null, routing), timeout, maxOutputTokens));
+                timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing),
+                timeout, maxOutputTokens));
+    }
+
+    /**
+     * 零留存辅助模型的后台调用关思考（dev-board#2295）：zdr=true 的池子里 Cohere / Relace 对 deepseek-v4-flash 默认开思考，
+     * 有输出上限时思考会把上限用光、正文为空；无上限时只是更慢更贵。2026-12-12 实测三家（含流式）都认 effort=none，
+     * 思考 token 为 0。只管 {@code zdr-helper-model} 这一个模型的后台非流式调用；对话与子 Agent 的流式请求不变。
+     */
+    String zdrHelperReasoningEffort(String modelId) {
+        String helper = providerRoutingProperties == null ? null : providerRoutingProperties.getZdrHelperModel();
+        return helper != null && modelId != null && helper.trim().equalsIgnoreCase(modelId.trim()) ? "none" : null;
     }
 
     private static java.time.Duration remainingTimeout(java.time.Duration budget, long started) {
