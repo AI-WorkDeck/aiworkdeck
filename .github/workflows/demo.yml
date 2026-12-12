@@ -64,6 +64,7 @@ jobs:
         id: up
         env:
           DEMO_STRICT_ENGINE: '1' # an engine bump without new checksums in demo/lowa-engine.sha256.json fails here
+          DEMO_ENGINE_TIMEOUT: '300' # runners fetch in 10-100 s; a stalled mirror (2005 s, run 48931329019) falls through
         run: |
           s=$(date +%s)
           docker compose -f demo/compose.yml build --progress=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
