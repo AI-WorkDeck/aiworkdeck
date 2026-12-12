@@ -266,6 +266,14 @@ for (const [why, sample] of [
     assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without room')
   })
 }
+test('a shell without systemMemory.sample (0.94.x patch shell, v0.94.1 preload) keeps one engine on Windows below 12 GiB, no pressure check (dev-board#2218)', async () => {
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32')
+  for (const id of [1, 2, 3]) add(vm, 'left', id)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:3'])
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without a sample')
+})
 test('Windows below 12 GiB evicts the warm previous engine once memory gets tight, then stops checking (dev-board#2218 adaptive)', async () => {
   let sample = ROOMY
   const t = fakeTimers()
