@@ -8,7 +8,9 @@
 // Nightly (model-matrix.yml, cn leg): OPENROUTER_API_KEY in env ->
 //   node scripts/eval/continue-eval.mjs --provider openrouter --model deepseek/deepseek-v4-flash
 // Pass: duplicate rate as the user sees it (after the app's seam trim, QA N11) < 10 %; the raw model rate is printed too.
-import { trimRestart, cutTail as seamCutLine } from '../../frontend/src/utils/continueSeam.js'
+// Empty replies are error rows, not duplicates; more than 20 % of them makes the run INVALID (dev-board#2295).
+// Reasoning is turned off so the eval measures continuation, not a provider's thinking default (#2295).
+import { scoreDraft, summarize, MAX_EMPTY_RATE } from './continue-score.mjs'
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d }
 const OPENROUTER = arg('--provider', 'bailian') === 'openrouter'
 const MODEL = arg('--model', OPENROUTER ? 'deepseek/deepseek-v4-flash' : 'deepseek-v4.1-flash-1017')
@@ -18,7 +20,6 @@ const KEY = OPENROUTER ? process.env.OPENROUTER_API_KEY : process.env.DASHSCOPE_
 if (!BASE || !KEY) { console.error(OPENROUTER ? 'need OPENROUTER_API_KEY' : 'need DASHSCOPE_API_KEY and BAILIAN_BASE_URL'); process.exit(2) }
 
 const INSTRUCTION = '你上一条回答在上文末尾被截断。请从断开处直接接着写，不要重复、不要总结已写内容，也不要从头开始。'
-const lastLine = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || ''
 const PROMPTS = [
   '写一份约 600 字的律师函，催告乙方在 10 日内支付拖欠的货款 32 万元，列明事实、法律依据与后果。',
   '为一份设备买卖合同起草「违约责任」条款，分迟延交货、质量不符、迟延付款三种情形，约 500 字。',
@@ -40,26 +41,11 @@ async function chat(messages, maxTokens = 1400) {
   const r = await fetch(BASE + '/chat/completions', {
     method: 'POST',
     headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, messages, max_tokens: maxTokens, temperature: 0.3, ...(OPENROUTER ? {} : { enable_thinking: false }) }),
+    body: JSON.stringify({ model: MODEL, messages, max_tokens: maxTokens, temperature: 0.3, ...(OPENROUTER ? { reasoning: { enabled: false } } : { enable_thinking: false }) }),
   })
   if (!r.ok) throw new Error('HTTP ' + r.status)
   const j = await r.json()
   return String(j.choices?.[0]?.message?.content || '')
-}
-
-const sentences = (t) => t.split(/(?<=[。！？；\n.!?;])/).map((s) => s.replace(/\s+/g, '')).filter((s) => s.length >= 8)
-const norm = (s) => s.replace(/[\s，。、；：！？,.;:!?「」“”"'《》（）()\-—*#]/g, '')
-
-// a continuation counts as a duplicate if it repeats a sentence of the draft, restarts the answer,
-// or (QA N11) opens with the cut line again ("3. 设定严格的…" after "2. 设定严格的")
-function dupOf(full, partial, cont) {
-  const draftSet = new Set(sentences(partial).map(norm))
-  const repeated = sentences(cont).map(norm).filter((s) => s.length >= 8 && draftSet.has(s)).length
-  const restarted = norm(cont).startsWith(norm(full).slice(0, 20))
-  const bare = (l) => norm(l.replace(/^\s*(?:[-*]\s*|\d+[.、)]\s*)+/, ''))
-  const cut = bare(lastLine(partial))
-  const seamRestart = cut.length >= 4 && bare(cont.split('\n').find((l) => l.trim()) || '').startsWith(cut)
-  return { repeated, restarted, seamRestart, dup: repeated > 0 || restarted || seamRestart }
 }
 
 const rows = []
@@ -79,14 +65,11 @@ for (let i = 0; i < Math.min(N, PROMPTS.length); i++) {
     { role: 'assistant', content: partial },
     { role: 'user', content: INSTRUCTION },
   ])
-  const raw = dupOf(full, partial, cont)
-  // what the user sees: the same seam trim as the app (frontend continueSeam.js = backend ContinuationSeam)
-  const shown = dupOf(full, partial, trimRestart(seamCutLine(partial), cont).text)
-  rows.push({ i, partialChars: partial.length, contChars: cont.length, raw, shown,
-    seam: JSON.stringify(partial.slice(-24)) + ' | ' + JSON.stringify(cont.slice(0, 40)) })
-  console.log(`#${i + 1} shown.dup=${shown.dup} raw.dup=${raw.dup} repeated=${raw.repeated} restarted=${raw.restarted} seamRestart=${raw.seamRestart} seam=${rows.at(-1).seam}`)
+  const row = { i, partialChars: partial.length, contChars: cont.length, ...scoreDraft(full, partial, cont),
+    seam: JSON.stringify(partial.slice(-24)) + ' | ' + JSON.stringify(cont.slice(0, 40)) }
+  rows.push(row)
+  console.log(row.error ? `#${i + 1} ERROR ${row.error}` : `#${i + 1} shown.dup=${row.shown.dup} raw.dup=${row.raw.dup} repeated=${row.raw.repeated} restarted=${row.raw.restarted} seamRestart=${row.raw.seamRestart} seam=${row.seam}`)
 }
-const pct = (k) => rows.filter((r) => r[k].dup).length / rows.length
-const rate = pct('shown')
-console.log(`\nmodel=${MODEL} drafts=${rows.length} raw model duplicate rate=${(pct('raw') * 100).toFixed(0)}%, after seam trim=${(rate * 100).toFixed(0)}% (target < 10%) -> ${rate < 0.1 ? 'PASS' : 'FAIL'}`)
-process.exit(rate < 0.1 ? 0 : 1)
+const s = summarize(rows)
+console.log(`\nmodel=${MODEL} drafts=${s.total} scored=${s.scored} empty replies=${(s.emptyRate * 100).toFixed(0)}% (invalid above ${MAX_EMPTY_RATE * 100}%) raw model duplicate rate=${(s.raw * 100).toFixed(0)}%, after seam trim=${(s.shown * 100).toFixed(0)}% (target < 10%) -> ${s.verdict}`)
+process.exit(s.verdict === 'PASS' ? 0 : 1)
