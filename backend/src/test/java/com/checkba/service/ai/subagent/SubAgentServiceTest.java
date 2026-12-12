@@ -721,7 +721,8 @@ class SubAgentServiceTest {
         String main = PARENT_CTX.modelId();
         String unforced = AllowedModels.QWEN_3_7_FLASH.getModelId();
         when(modelFactory.zdrHelperFor(main)).thenReturn(helper);
-        when(modelFactory.isZdrForced(main)).thenReturn(true);
+        when(modelFactory.namedHelperModelId(main, main)).thenReturn(main);
+        when(modelFactory.namedHelperModelId(unforced, main)).thenReturn(helper);
         when(model.generate(anyList(), anyList())).thenReturn(textTurn("结论"));
 
         newService().dispatch("任务", null, List.of("search_web"), PARENT_CTX, main);

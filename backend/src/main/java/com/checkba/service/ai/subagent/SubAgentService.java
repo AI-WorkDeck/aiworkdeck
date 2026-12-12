@@ -244,10 +244,11 @@ public class SubAgentService {
         // 账单要到月底才看得出来）。这里给出可读提示，让模型与面板都能看到原因。
         // dev-board#2280：父会话模型在零留存名单上时，子 Agent 只能跑零留存模型——指定的模型（如核验员的主模型）
         // 本身在名单上就照用，否则与未指定时一样改走零留存辅助模型
-        String zdrHelper = parentCtx == null ? null : chatModelFactory.zdrHelperFor(parentCtx.modelId());
+        String parentModel = parentCtx == null ? null : parentCtx.modelId();
         boolean overridden = modelOverride != null && !modelOverride.isBlank();
+        String zdrHelper = chatModelFactory.zdrHelperFor(parentModel);
         String configuredModel = zdrHelper != null
-                ? (overridden && chatModelFactory.isZdrForced(AllowedModels.canonicalModelId(modelOverride.trim())) ? modelOverride : zdrHelper)
+                ? (overridden ? chatModelFactory.namedHelperModelId(modelOverride, parentModel) : zdrHelper)
                 : overridden ? modelOverride : auxModelResolver.subAgentModelId(props.getModel());
         String modelId = chatModelFactory.usesProviderCatalog()
                 ? chatModelFactory.resolveEffectiveModelId(configuredModel) : configuredModel;

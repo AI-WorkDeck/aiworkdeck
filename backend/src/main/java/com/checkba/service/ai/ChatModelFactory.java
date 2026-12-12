@@ -298,11 +298,16 @@ public class ChatModelFactory {
      * 合同审查等不属于某个会话的调用）就按用户的默认模型。
      */
     public String helperKeyModel() {
+        // 智能模式的 "auto" 不是一个模型：跳过它往下找（复审 1）；都找不到具体模型时由 zdrHelperFor 按零留存处理
         String scoped = HelperModelScope.current();
-        if (scoped != null && !scoped.isBlank()) return scoped;
+        if (concreteModel(scoped)) return scoped;
         String tool = com.checkba.service.ai.tools.ToolContextHolder.currentModelId();
-        if (tool != null && !tool.isBlank()) return tool;
+        if (concreteModel(tool)) return tool;
         return resolveDefaultModel();
+    }
+
+    private static boolean concreteModel(String modelId) {
+        return modelId != null && !modelId.isBlank() && !SmartModelRouter.AUTO_MODEL_ID.equalsIgnoreCase(modelId.trim());
     }
 
     /**
@@ -313,10 +318,24 @@ public class ChatModelFactory {
     public String zdrHelperFor(String keyModel) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         if (r == null || keyModel == null || keyModel.isBlank()) return null;
-        if (!isZdrForced(AllowedModels.canonicalModelId(keyModel.trim()))) return null;
+        // 没解析成具体模型的 "auto"：路由可能选到名单内的模型，宁可按零留存走（fail closed）
+        boolean auto = SmartModelRouter.AUTO_MODEL_ID.equalsIgnoreCase(keyModel.trim());
+        if (!auto && !isZdrForced(AllowedModels.canonicalModelId(keyModel.trim()))) return null;
+        if (auto && (r.getZdrModels() == null || r.getZdrModels().isEmpty())) return null;
         if (usesProviderCatalog() && platformAiChannel.isBailian()) return null;
         String helper = r.getZdrHelperModel();
         return helper == null || helper.isBlank() ? null : AllowedModels.canonicalModelId(helper.trim());
+    }
+
+    /**
+     * 调用方点名了模型（插件 LLM 的 modelId、子 Agent 的指定模型）时的同一条规则（dev-board#2280 复审 2）：
+     * {@code keyModel} 不在零留存约束下 → 照用点名的模型；在约束下 → 点名的模型本身在 zdr-models 上才照用，
+     * 否则改走零留存辅助模型。
+     */
+    public String namedHelperModelId(String namedModel, String keyModel) {
+        String zdr = zdrHelperFor(keyModel);
+        if (zdr == null) return namedModel;
+        return isZdrForced(AllowedModels.canonicalModelId(namedModel.trim())) ? namedModel : zdr;
     }
 
     /** 替 {@code keyModel} 干活的文字辅助调用用哪个模型：零留存会话 → 零留存辅助模型，否则辅助模型。 */
@@ -337,6 +356,7 @@ public class ChatModelFactory {
      */
     public String visionHelperModelId(String keyModel) {
         if (zdrHelperFor(keyModel) == null) return validatedHelperModelId(keyModel);
+        if (!concreteModel(keyModel)) return null;
         String main = AllowedModels.canonicalModelId(keyModel.trim());
         return effectiveModelSupportsVision(main) ? main : null;
     }

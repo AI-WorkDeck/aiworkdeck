@@ -1488,4 +1488,28 @@ class ChatModelFactoryTest {
         assertTrue(ChatModelFactory.privacyRoutingConfigProblems(new com.checkba.config.AiProviderRoutingProperties()).isEmpty(),
                 "零留存没开时不要求配辅助模型");
     }
+
+    @Test
+    @DisplayName("dev-board#2280 复审 1：智能模式的 auto 不当具体模型；剩下的 auto 按零留存走（fail closed）")
+    void autoIsNeverTreatedAsAnUnforcedConcreteModel() {
+        helperRouting();
+        properties.getOpenRouter().setDefaultModel("anthropic/claude-sonnet-5.5");
+        assertEquals("deepseek/deepseek-v4-flash",
+                com.checkba.service.ai.HelperModelScope.call("auto", factory::auxModelIdInEffect),
+                "绑定的是 auto 时往下找到默认模型");
+        assertEquals("deepseek/deepseek-v4-flash", factory.zdrHelperFor("auto"), "auto 本身按零留存");
+        assertNull(factory.visionHelperModelId("auto"), "auto 不能当看图的模型");
+        factory.setProviderRoutingForTest(new com.checkba.config.AiProviderRoutingProperties(), 30);
+        assertNull(factory.zdrHelperFor("auto"), "零留存没开时 auto 照旧");
+    }
+
+    @Test
+    @DisplayName("dev-board#2280 复审 2：点名的模型在零留存约束下只有自己在名单上才照用")
+    void namedModelsFollowTheZeroRetentionRule() {
+        helperRouting();
+        String claude = "anthropic/claude-sonnet-5.5", qwen = "qwen/qwen3.8-max";
+        assertEquals("deepseek/deepseek-v4-flash", factory.namedHelperModelId(qwen, claude), "名单外的点名模型被替换");
+        assertEquals(claude, factory.namedHelperModelId(claude, claude), "名单内的点名模型照用");
+        assertEquals(qwen, factory.namedHelperModelId(qwen, "qwen/qwen3.7-flash"), "会话不在约束下照用点名模型");
+    }
 }

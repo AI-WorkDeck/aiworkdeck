@@ -3045,27 +3045,7 @@ public class AgentOrchestrator {
             timings.mark("saveUserMsg");
             long conversationMessageCount = messageService.countByConversationId(conversationId);
             boolean firstTurn = conversationMessageCount <= 1;
-            if (firstTurn) { // Only the user message we just saved
-                final String convId = conversationId;
-                final String userMsg = request.getMessage();
-                final String titleKeyModel = request.getModel();
-                // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
-                CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
-                    try {
-                        log.info("Generating conversation title for: {}", convId);
-                        // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
-                        // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
-                        dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
-                        String title = messageService.generateConversationTitle(userMsg, titleModel);
-                        messageService.updateConversationTitle(convId, title);
-                        log.info("Conversation title generated: {} -> {}", convId, title);
-                        // Notify frontend of title update
-                        sseEmitterService.send(convId, "title_update", "{\"title\":\"" + title.replace("\"", "\\\"").replace("\n", " ") + "\"}");
-                    } catch (Exception e) {
-                        log.warn("Failed to generate conversation title for {}", convId, e);
-                    }
-                })), TITLE_EXECUTOR);
-            }
+            // 起标题挪到智能路由之后提交（dev-board#2280 复审 1）：auto 模式要按路由出的模型判零留存
             
             // 1.2 Skill 激活（Phase 3B）：手动选择 ∪ 触发词自动命中；一个都不生效时行为与现状一致。
             // ASK 模式下 skill 整体不生效（不传工具、ContextAssembler 也跳过注入），
@@ -3107,10 +3087,6 @@ public class AgentOrchestrator {
 
             // 1.3 事项类型 AI 兜底分类：仅会话首轮且未命中 skill（skill 命中由 SkillRouter 产出类别）；
             // 异步、开关关闭时 no-op，绝不阻塞对话主链路
-            if (firstTurn) {
-                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
-                        skillRouter.activeSkill(guard.runId).isPresent());
-            }
             timings.mark("skills");
 
             // 1.4 智能模式（auto）零延迟确定性路由（dev-board#1434）：
@@ -3136,6 +3112,13 @@ public class AgentOrchestrator {
                         SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
             }
             String effectiveModelId = routeDecision.effectiveModelId();
+            if (firstTurn) { // Only the user message we just saved
+                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
+            }
+            if (firstTurn) {
+                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
+                        skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
+            }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
             }
@@ -5672,6 +5655,31 @@ public class AgentOrchestrator {
     /**
      * 超阈值时原地折叠中段消息。压缩失败/未触发都原样保留，绝不因此让一轮对话失败。
      */
+    /**
+     * 首轮异步起标题。titleKeyModel 是本轮真正生效的模型（智能模式路由之后的那个）：标题是替它干活的辅助调用，
+     * 它在零留存名单上时标题改走零留存辅助模型（dev-board#2280）。
+     */
+    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel) {
+        final String convId = conversationId;
+        final String userMsg = userMessage;
+        // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
+        CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
+            try {
+                log.info("Generating conversation title for: {}", convId);
+                // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
+                // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
+                dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
+                String title = messageService.generateConversationTitle(userMsg, titleModel);
+                messageService.updateConversationTitle(convId, title);
+                log.info("Conversation title generated: {} -> {}", convId, title);
+                // Notify frontend of title update
+                sseEmitterService.send(convId, "title_update", "{\"title\":\"" + title.replace("\"", "\\\"").replace("\n", " ") + "\"}");
+            } catch (Exception e) {
+                log.warn("Failed to generate conversation title for {}", convId, e);
+            }
+        })), TITLE_EXECUTOR);
+    }
+
     private void compactIfNeeded(java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                  String conversationId, String modelId) {
         try {
