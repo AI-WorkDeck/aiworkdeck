@@ -59,6 +59,8 @@
 
 **可选组件的模型文件从公开模型站下载，同样不经过我们的服务器。** 文档解析、语音合成、本机转写这几个可选组件的模型不随安装包分发，只在你主动点「下载」时，由你的机器直接从 ModelScope（modelscope.cn）下载；连不上时改从 HuggingFace 镜像（hf-mirror.com）下载，其中较大的文件可能由 HuggingFace 官方 CDN 提供。下载请求只包含要取的模型名与文件名，不上传任何文档、对话或其他用户数据。
 
+**公开行情与公告查询（你主动使用时，不经过我们的服务器）。** 查询股票代码对应的行情时，本机直接向新浪财经（hq.sinajs.cn）发送该股票代码；在股东大会功能中查询公司公告时，本机直接向巨潮资讯（www.cninfo.com.cn、static.cninfo.com.cn）发送股票代码、所属市场和会议日期，并下载对应的公告文件。只发送查询所需的代码或公司信息，不发送文档、对话或账户信息；你不使用这两项功能时不会连接。接收方的处理适用其自身规则。
+
 **跨文件参考与修改（Office/WPS 插件）。** Office/WPS 任务窗格里的 AI 连的是我们托管的插件云后端（addin.aiworkdeck.com / addin.workdeck.ai）。它可以读你指定的其他文件、改你另一个打开着的文档，因此下列内容会经过我们的服务器：
 
 - **另一个打开着的文档**：你在 A 文档的窗格里要求 AI 参考或修改 B 文档时，B 的正文与要写入的改动经云后端在**你同一账号**的两个窗格之间转发，原始转发载荷仅在内存中暂存。只有当时开着 AI WorkDeck 窗格的文档才改得了，其余文件一律只读。
@@ -163,6 +165,16 @@
 - **停用**：不使用该项能力，其余功能不受影响。
 
 升级到平台代采档框架的存量安装，凡是已经填过自备 Key 的服务都会保持「自备 Key」，不会被切走。团队自建服务器部署与 Office 插件恒为自备 Key，平台代采档不对它们开放。
+
+## 四之二、应用自身的联网查询（不含你的内容）
+
+为了让插件广场和软件更新可用，桌面端会向 www.aiworkdeck.com 发几类查询。它们不带你的文档、对话、文件名或项目信息；和任何网络请求一样，我们的服务器会看到你的 IP 地址和应用版本：
+
+- **已下架插件清单**：启动时和之后每天取一次，本机据此停用被平台下架的插件；
+- **插件与技能广场目录**：打开应用或广场页时读取，用来列出可安装的插件和技能。未登录时是匿名请求；已登录时会附带你的账户密钥，以便同时列出你的账户可用的项目（例如所在律所的内部插件）。安装付费或内部插件时同样附带账户密钥；
+- **软件更新检查**：读取更新清单，判断是否有新版本。
+
+洁净版（企业版）的匿名使用统计（第二部分）默认关闭，需在设置中手动开启。
 
 ---
 
@@ -279,6 +291,8 @@ This decision **does not separately include attachments, chat history or documen
 
 **Optional-component models come from public model hubs, not from our servers.** The models for the optional components (document parsing, speech synthesis, on-device transcription) are not shipped in the installer. Only when you choose to download one does your machine fetch it directly from ModelScope (modelscope.cn); if that cannot be reached it falls back to a HuggingFace mirror (hf-mirror.com), where larger files may be served by HuggingFace's own CDN. The requests carry only the model and file names being fetched; no documents, conversations, or other user data are uploaded.
 
+**Public market quotes and company announcements (only when you use them; not through our servers).** When you look up a stock code, your computer sends that code directly to Sina Finance (hq.sinajs.cn). When the shareholder-meeting feature looks up a company's announcements, your computer sends the stock code, market and meeting date directly to CNINFO (www.cninfo.com.cn, static.cninfo.com.cn) and downloads the matching announcement files. Only the code or company details needed for the query are sent, never documents, conversations or account details, and neither service is contacted unless you use these features. Their own rules apply to what they receive.
+
 **Cross-file reference and editing (Office/WPS add-in).** The AI in the Office/WPS task pane talks to our hosted add-in backend (addin.aiworkdeck.com / addin.workdeck.ai). It can read other files you point it at and edit another document you have open, so the following passes through our servers. **Another open document:** when you ask the AI in document A's pane to use or edit document B, B's text and the edits to be applied are relayed by the cloud backend between two panes **of your own account**, with raw relay payloads held temporarily in memory; only a document that currently has the AI WorkDeck pane open can be edited, everything else is read-only. **A file in a desktop project:** the desktop app extracts that file's text on your own machine and the cloud backend relays it to the AI, with raw relay payloads held temporarily in memory and reference reading not charged; for this the desktop app keeps one extra connection to the **existing** add-in backend and adds no other server. **A file in a cloud project or in the official case library:** those files already live with us and are read under the project or matter permissions you already have, read-only, with no extra copy kept. **A GitHub or Gitee repository you link:** once you link one in the add-in, the cloud backend uses the access token you supplied to read that repository's file list and the file you asked for (outbound calls to api.github.com or gitee.com), **read-only, never committing and never pushing**; the token is stored encrypted, never echoed back, never logged, and the link can be removed at any time. Raw reference relay payloads are not written to application logs and we do not use them for model training. Reading references itself is not charged; AI inference and whole-file transfers follow their respective billing rules.
 
 **Add-in document and conversation retention.** Inline document bodies and raw tool arguments/results are used for the current turn and transient memory caches, not stored in the request queue or conversation history. The add-in does not automatically create durable conversation summaries. Queued input bodies expire after at most 30 minutes and may be evicted earlier or lost on restart; a new upload is then required. User messages, AI replies and reasoning remain as conversation history **until the user deletes the conversation, with no separate automatic expiry**. This includes document text pasted by the user or quoted by the AI. Conversation deletion also removes queue requests and derived summaries and clears document caches; billing usage records remain. Copies already mirrored to a desktop project follow that project's rules and are not remotely erased by deleting the cloud conversation. Earlier versions stored inline bodies in the queue and tool excerpts and summaries in conversation storage; this update removes historical inline bodies from the live request queue. It also removes raw tool excerpts and derived summaries from conversations still identifiable as Office/WPS add-in conversations through their request-source records. Historical conversations without those source records cannot be reliably classified and are not covered by this Office-specific cleanup. Operational backups and material already sent to third parties are separate; this is not a promise of retrospective erasure of every copy.
@@ -343,6 +357,14 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 **What is kept: firm audit log (firm accounts).** When your account belongs to a law firm in the account directory, the official collaboration service (or your firm's team server) keeps an audit log for that firm: sign-ins and wrong passwords (including website password sign-in failures), device connections and revocations, account key issuance and revocation, joining or leaving the firm and firm role changes (the website forwards those to the case service over an internal channel), denied access to firm-restricted resources (one record per person and resource every 10 minutes), projects added to the Case Library and first downloaded to a device, project member changes, client access codes and client portal sign-ins, conversation invitations (including the "can see earlier messages" choice) and removals, file downloads through the server, firm cloud switches and conflict committee appointments. Each record has the time, actor, target (such as a file, project or device name), source IP and client identifier. It contains no document content, file content, conversations or prompts, passwords, codes or tokens. Only the firm's administrators can view and export it under Settings → Audit Log. Records are append-only, hash-chained per firm, and removed automatically after 3 years by default. Personal accounts without a firm and the stand-alone desktop record nothing.
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
+
+**The app's own lookups (none of your content).** To keep the marketplace and software updates working, the desktop app sends a few requests to www.aiworkdeck.com. They carry no documents, conversations, file names or project details; like any network request, our server sees your IP address and app version:
+
+- **Withdrawn-plugin list**: fetched at startup and then daily, so the app can disable plugins the platform has withdrawn;
+- **Plugin and skill marketplace catalog**: read when the app or the marketplace opens, to list what can be installed. Signed out, the request is anonymous; signed in, it includes your account key so it can also list items available to your account (such as your firm's private plugins). Installing a paid or private item also sends your account key;
+- **Update check**: reads the update manifest to see whether a new version is available.
+
+In the Clean (enterprise) edition, anonymous usage statistics (Part 2) are off by default until you turn them on in Settings.
 
 ## Part 2 — Usage statistics
 
