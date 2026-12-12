@@ -313,6 +313,85 @@ test('a failed save under pressure is not retried every 30 s; the bounded evict 
   assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'pressure check stopped')
   assert.ok([...t.pending.values()].some(p => p.ms === 5000), 'bounded evict retry scheduled')
 })
+// Review of #2245, finding 2: the check must not stop for good while memory is still tight.
+test('memory recovered during the save keeps the engine, and the check re-arms (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  add(vm, 'left', 1, async () => { sample = ROOMY; return true })
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'room came back during the save: kept')
+  assert.ok([...t.pending.values()].some(p => p.ms === 30000), 'pressure check re-armed')
+  vm._libreRefs['left:1'].flushSave = async () => true
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2'], 'evicted once memory is tight again')
+})
+test('after the bounded evict retries run out, the 30 s check takes over, one save attempt per tick (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  let saves = 0
+  let ok = false
+  add(vm, 'left', 1, async () => { saves++; return ok })
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  for (const ms of [5000, 10000, 15000]) {
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'retry owns the key: no 30 s check at ' + ms)
+    t.fire(ms)
+    await settle()
+  }
+  assert.equal(saves, 4, 'first attempt + 3 bounded retries')
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'unsaved copy kept')
+  assert.equal([...t.pending.values()].filter(p => p.ms === 30000).length, 1, 'retries exhausted: the 30 s check re-armed')
+  t.fire(30000)
+  await settle()
+  assert.equal(saves, 5, 'one save attempt per tick')
+  ok = true
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2'], 'evicted once the save works')
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no background engine left: no more checks')
+})
+test('re-activating the background document while its pressure-eviction save is in flight keeps it (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  let release
+  const first = add(vm, 'left', 1, () => new Promise(r => { release = r }))
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.equal(typeof release, 'function', 'eviction save in flight')
+  vm.activeFileIdLeft = 1
+  vm.onActiveOfficeFileChanged('left', first)
+  release(true)
+  await settle()
+  await settle()
+  assert.ok(vm.libreLruKeys.includes('left:1'), 're-activated document keeps its engine')
+  assert.equal(vm.libreLruKeys[0], 'left:1')
+})
+// Review of #2245, finding 4: closing the split unloads the right pane; its LRU key must not keep a check alive.
+test('a right-pane key with split view off does not arm the pressure check (dev-board#2218 adaptive)', async () => {
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => ROOMY)
+  add(vm, 'right', 7)
+  add(vm, 'left', 1)
+  await settle()
+  vm.splitMode = false
+  vm.scheduleLibrePressureCheck()
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000))
+})
 test('pressure checks never run outside Windows below 12 GiB (dev-board#2218 adaptive)', async () => {
   for (const [platform, total] of [['darwin', 8 * GiB], ['win32', 16 * GiB]]) {
     const t = fakeTimers()

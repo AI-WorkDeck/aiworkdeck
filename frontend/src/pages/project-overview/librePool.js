@@ -506,24 +506,30 @@ export const librePoolMethods = {
         this.scheduleLibrePressureCheck()
     },
     // dev-board#2218: a background engine kept because there was room goes once memory gets tight.
-    // Armed only on Windows below 12 GiB while such an engine is resident. When memory is tight it
-    // evicts once and stops (a failed save keeps the copy; scheduleLibreEvictRetry bounds the retries).
-    scheduleLibrePressureCheck() {
+    // Armed only on Windows below 12 GiB while such an engine is resident (right: keys only in split view: closing the
+    // split unloads that pane). After an eviction pass the check re-arms while a background engine is still resident
+    // (memory recovered during the save, or a save failed), so a tight machine is not left holding it until the next
+    // tab switch. While the bounded evict retry (scheduleLibreEvictRetry) owns a key the check waits for it; when the
+    // retries run out it re-arms this check, so a failing save is tried at most once per 30 s, never in a tight loop.
+    scheduleLibrePressureCheck({ whenTight = false } = {}) {
         clearTimeout(this._librePressureTimer)
         this._librePressureTimer = null
         if (!windowsOneEngine()) return
         const active = (k) => k === 'left:' + this.activeFileIdLeft || (this.splitMode && k === 'right:' + this.activeFileIdRight)
-        if (!this.libreLruKeys.some(k => !active(k) && this.isLibreKeyOpen(k))) return
-        if (!windowsRoomForPreviousEngine()) return
-        this._librePressureTimer = setTimeout(() => {
+        const background = this.libreLruKeys.filter(k => !active(k) && (this.splitMode || !k.startsWith('right:')) && this.isLibreKeyOpen(k))
+        if (!background.length) return
+        if (!whenTight && !windowsRoomForPreviousEngine()) return
+        const retrying = this._libreEvictRetryTimers || {}
+        if (background.some(k => retrying[k])) return
+        this._librePressureTimer = setTimeout(async () => {
             this._librePressureTimer = null
             if (windowsRoomForPreviousEngine()) {
                 this.scheduleLibrePressureCheck()
                 return
             }
-            for (const k of this.libreLruKeys.slice()) {
-                if (this.exceedsLibreInstanceBudget(k)) this.evictLibreInstance(k)
-            }
+            const over = this.libreLruKeys.filter(k => this.exceedsLibreInstanceBudget(k))
+            await Promise.all(over.map(k => this.evictLibreInstance(k)))
+            this.scheduleLibrePressureCheck({ whenTight: true })
         }, MEMORY_PRESSURE_CHECK_MS)
     },
     // 活动窗格优先占名额，其余名额留给最近使用的后台文档。
@@ -557,7 +563,10 @@ export const librePoolMethods = {
         if (!this._libreEvictRetryCounts) this._libreEvictRetryCounts = {}
         if (!this._libreEvictRetryTimers) this._libreEvictRetryTimers = {}
         const count = (this._libreEvictRetryCounts[key] || 0) + 1
-        if (count > 3) return
+        if (count > 3) {
+            this.scheduleLibrePressureCheck({ whenTight: true }) // dev-board#2218: retries exhausted, the 30 s check takes over
+            return
+        }
         this._libreEvictRetryCounts[key] = count
         if (this._libreEvictRetryTimers[key]) clearTimeout(this._libreEvictRetryTimers[key])
         const timer = setTimeout(() => {
