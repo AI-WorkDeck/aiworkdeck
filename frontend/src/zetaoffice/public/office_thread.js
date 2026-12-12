@@ -11030,17 +11030,17 @@ const EXEC = {
     const own = at.touches.length === 1 && isOwnRevisionAuthor(at.touches[0].author, humanAuthor) ? at.touches[0] : null;
     const resolveNow = at.hit || confirmed || own;
     const target = resolveNow || at.touches[0] || at.after;
-    if (!target) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
+    if (!target) return Object.assign(tableFail('No tracked change at the cursor'), { code: 'NO_REVISION_AT_CURSOR' });
     if (p && p.__revisionViewBefore === 'final' && target.type === 'Delete') {
-      return Object.assign(tableFail('最终稿视图里看不到这条删除修订，请切换到显示修订的视图后再处置'), { code: 'HIDDEN_IN_FINAL_VIEW' });
+      return Object.assign(tableFail('This deletion is hidden in the Final view; switch to a view that shows changes to resolve it'), { code: 'HIDDEN_IN_FINAL_VIEW' });
     }
     if (resolveNow) {
       const expect = target.identifier ? { expectedRevisions: [{ identifier: target.identifier }] } : {};
       return EXEC.resolve_revision(Object.assign({ index: target.index, action: action }, expect));
     }
     const r = redlineAt(target.index);
-    if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
-    return Object.assign(tableFail('已选中最近的一条修订；再点一次处置它'),
+    if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('No tracked change at the cursor'), { code: 'NO_REVISION_AT_CURSOR' });
+    return Object.assign(tableFail('The nearest tracked change is selected; press again to resolve it'),
       { code: 'MOVED_TO_NEXT_REVISION', index: target.index, identifier: atCursorToken(target), type: target.type, author: target.author });
   },
   // 逐条处置。**光标摆放是硬要求**（真机探针实证）：视图光标必须跨过 redline
