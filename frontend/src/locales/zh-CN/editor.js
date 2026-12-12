@@ -26,6 +26,7 @@ export default {
     "office_ppt_write_notes": "写入演讲者备注",
     "office_audit_structure": "审计文档结构"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏，本次未做改动。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序区域包含合并单元格，请先取消合并后再排序。",
     "SHEET_SORT_FAILED": "排序失败，请重新读取并核对工作表后再试。",
@@ -522,6 +523,8 @@ export default {
     rejectAll: '拒绝全部修订',
     rejectAllShort: '全拒绝',
     resolveCurrentFailed: '光标处没有可处置的修订',
+    resolveCurrentMovedToNext: '已选中最近的一条修订，再点一次即可处置',
+    resolveCurrentHiddenInFinal: '最终稿视图里看不到这条删除修订，请先切换到显示修订的视图查看',
     resolveAllFailed: '批量处置修订失败',
     revisionView: '修订显示方式',
     revisionViewAll: '正文内显示修订',

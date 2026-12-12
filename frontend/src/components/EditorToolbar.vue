@@ -1090,6 +1090,7 @@ import { isEnglish } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'
 import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'
+import { resolveAtCursorPress, pressTooSoon } from '@/utils/revisionAtCursor.js'
 import ParagraphFormatPanel from './ParagraphFormatPanel.vue'
 import SystemFontsPanel from './SystemFontsPanel.vue'
 
@@ -1318,6 +1319,9 @@ export default {
       // 查找替换
       findOpen: false, findText: '', replaceText: '', matchCase: false,
       resolvingRevision: false,
+      // dev-board#2253: identifier of the change press 1 selected; press 2 resolves only that one.
+      pendingResolveIdentifier: null,
+      pendingResolveAt: null,
       findTotal: null, findIndex: 0, findErr: '', findTruncated: false,
       // LO 自己的菜单栏/工具栏/状态栏/标尺。默认藏起来——这条工具栏就是它们的
       // 替代品；留一个开关是逃生阀，不是常规路径（开了那个会关文档的 × 也回来）。
@@ -1439,9 +1443,12 @@ export default {
     },
   },
   watch: {
-    executor: { handler() { this.disposeSlideshow(); this.bootstrap() }, immediate: true },
+    // dev-board#2253: a press-1 identifier never carries over to another document. Selection changes and edits are
+    // checked by the worker itself (the toolbar's refresh also fires for press 1's own selection).
+    executor: { handler() { this.pendingResolveIdentifier = null; this.disposeSlideshow(); this.bootstrap() }, immediate: true },
     refreshKey() { this.refresh(!this.menu.startsWith('impress')) },
     docKind() {
+      this.pendingResolveIdentifier = null
       this.disposeSlideshow()
       this.closeMenus()
       this.bootstrap()
@@ -2101,12 +2108,18 @@ export default {
     // #66 PR-B：接受/拒绝光标处那一条。失败（光标不在修订上）用 toast，不标脏。
     async resolveAtCursor(action) {
       if (this.resolvingRevision) return null
+      if (this.pendingResolveIdentifier && pressTooSoon(this.pendingResolveAt, Date.now())) return null
       this.closeMenus()
       this.resolvingRevision = true
       try {
-        const r = await this.call('resolve_revision_at_cursor', { action })
+        // dev-board#2253: with no change inside the caret the worker only selects the nearest one; the next press
+        // resolves it if the caret still rests on it.
+        const step = await resolveAtCursorPress((a, p) => this.call(a, p), action, this.pendingResolveIdentifier)
+        this.pendingResolveIdentifier = step.pending
+        this.pendingResolveAt = step.pending ? Date.now() : null
+        const r = step.result
         if (!r || r.success !== true) {
-          const msg = (r && r.message) || this.$t('editor.toolbar.resolveCurrentFailed')
+          const msg = step.toastKey ? this.$t(step.toastKey) : step.message
           try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
           return r
         }

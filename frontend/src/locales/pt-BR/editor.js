@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "Escrever notas do apresentador",
     "office_audit_structure": "Verificar estrutura do documento"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas, por isso nada foi alterado. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "O intervalo de classificação contém células mescladas. Desfaça a mesclagem antes de classificar.",
     "SHEET_SORT_FAILED": "Falha ao ordenar. Leia e confira a planilha antes de tentar novamente.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "Rejeitar todas as alterações controladas",
     "rejectAllShort": "Rejeitar tudo",
     "resolveCurrentFailed": "Nenhuma alteração controlada no cursor",
+    "resolveCurrentMovedToNext": "A alteração controlada mais próxima foi selecionada. Clique novamente para resolvê-la",
+    "resolveCurrentHiddenInFinal": "Esta exclusão está oculta na visualização final. Mude antes para uma visualização com marcações para revisá-la",
     "resolveAllFailed": "Não foi possível resolver as alterações controladas em lote",
     "revisionView": "Exibição de marcações",
     "revisionViewAll": "Marcação embutida",

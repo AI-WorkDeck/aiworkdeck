@@ -25,6 +25,7 @@ export default {
     "office_ppt_write_notes": "كتابة ملاحظات المتحدث",
     "office_audit_structure": "تدقيق بنية المستند"
 },
+  inputErrors: { "EDIT_SPANS_CELLS": "يمتد التحديد عبر عدة خلايا في الجدول بينما حذوفات الآخرين مخفية، لذلك لم يتم تغيير أي شيء. حرّر خلية واحدة في كل مرة، أو انتقل إلى عرض «تعليمات مضمنة»." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "يحتوي نطاق الفرز على خلايا مدمجة. ألغِ دمجها قبل الفرز.",
     "SHEET_SORT_FAILED": "فشل الفرز. أعد قراءة ورقة العمل والتحقق منها قبل المحاولة مجددًا.",
@@ -510,6 +511,8 @@ export default {
     "rejectAll": "رفض جميع التغييرات المتتبَّعة",
     "rejectAllShort": "رفض الكل",
     "resolveCurrentFailed": "لا يوجد تغيير متتبَّع عند موضع المؤشر",
+    "resolveCurrentMovedToNext": "تم تحديد أقرب تغيير متتبَّع. اضغط مرة أخرى لمعالجته",
+    "resolveCurrentHiddenInFinal": "هذا الحذف مخفي في العرض النهائي. انتقل أولاً إلى عرض يُظهر التغييرات لمراجعته",
     "resolveAllFailed": "تعذّر معالجة التغييرات المتتبَّعة بشكل جماعي",
     "revisionView": "عرض التعليمات",
     "revisionViewAll": "تعليمات مضمنة",
