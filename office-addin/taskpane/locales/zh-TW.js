@@ -96,6 +96,7 @@ export default {
   "recharge": "儲值",
   "rechargeTitle": "在官網帳戶頁儲值或開通個人 Pro（瀏覽器開啟，與外掛同一帳戶）",
   "quotaExhaustedNotice": "帳戶額度不足，本輪已中止。儲值到帳後重發這條訊息即可繼續。",
+  "dataPolicyUnavailableNotice": "模型暫時無法使用：請稍後重試，或換一個模型。",
   "addinDefaultProjectName": "外掛臨時專案",
   "newProjectOption": "+ 新建專案",
   "newProjectTitle": "建立專案",

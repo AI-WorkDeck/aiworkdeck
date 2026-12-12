@@ -96,6 +96,7 @@ export default {
   "recharge": "チャージ",
   "rechargeTitle": "Web サイトのアカウントページでチャージまたは Personal Pro を購入（ブラウザが開きます）",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "dataPolicyUnavailableNotice": "モデルは一時的に利用できません。 しばらくしてから再試行するか、別のモデルを選択してください。",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

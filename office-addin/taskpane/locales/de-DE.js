@@ -96,6 +96,7 @@ export default {
   "recharge": "Aufladen",
   "rechargeTitle": "Auf der Website aufladen oder Personal Pro abonnieren (öffnet im Browser)",
   "quotaExhaustedNotice": "Ihr Konto hat keine Credits mehr; dieser Durchlauf wurde gestoppt. Laden Sie auf und senden Sie diese Nachricht erneut, um fortzufahren.",
+  "dataPolicyUnavailableNotice": "Das Modell ist vorübergehend nicht verfügbar. Versuchen Sie es gleich noch einmal oder wählen Sie ein anderes Modell.",
   "addinDefaultProjectName": "Plugin-Temporärprojekt",
   "newProjectOption": "+ Neues Projekt",
   "newProjectTitle": "Neues Projekt",

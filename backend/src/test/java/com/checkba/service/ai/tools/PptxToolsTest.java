@@ -85,6 +85,21 @@ class PptxToolsTest {
         org.junit.jupiter.api.Assertions.assertEquals("https://openrouter.ai/api/v1", config.getApiBase());
     }
 
+    @Test
+    void zeroRetentionModelOnAnOldPptComponentSendsAsTodayAndIsCounted() {
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
+        when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq("anthropic/claude-sonnet-5.5"),
+                anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"zdr\":true}");
+        long before = PptxTools.UNFILTERED_PPT_SENDS.get();
+        when(pptxServiceClient.supportsProviderRouting()).thenReturn(false);
+        var config = pptxTools.buildModelConfig(null);
+        org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "forwarded anyway (option c)");
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "old component counted");
+        when(pptxServiceClient.supportsProviderRouting()).thenReturn(true);
+        pptxTools.buildModelConfig(null);
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "new component not counted");
+    }
+
     @TempDir
     Path tmp;
 

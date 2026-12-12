@@ -442,6 +442,8 @@ public class AgentOrchestrator {
         final PostWriteCheck writeCheck = new PostWriteCheck();
         // 已经试过并失败的模型（含当前模型），故障转移时跳过
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
+        // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
+        boolean zeroRetentionRefused;
         int consecutiveFailures;
         // 本轮 LLM 调用的失败重试次数（每个成功完成的轮次、每次切模型后清零）
         int llmRetries;
@@ -2763,6 +2765,7 @@ public class AgentOrchestrator {
             json.put("decisionChannel", guard.decisionContext.expectedChannel().name());
         json.put("decisionAttempted", guard.decisionAttempted);
         json.put("decisionAbandoned", guard.decisionAbandoned);
+        json.put("zeroRetentionRefused", guard.zeroRetentionRefused);
         json.put("assistedDisclosure", guard.assistedDisclosure);
         json.put("reasoningEffortOverride", guard.reasoningEffortOverride);
         json.put("platformUsed", guard.platformUsed.get());
@@ -2808,6 +2811,7 @@ public class AgentOrchestrator {
         json.path("reportedFiles").forEach(value -> guard.fileChangeTurn.reported.add(value.asText()));
         guard.decisionAttempted = json.path("decisionAttempted").asBoolean();
         guard.decisionAbandoned = json.path("decisionAbandoned").asBoolean();
+        guard.zeroRetentionRefused = json.path("zeroRetentionRefused").asBoolean();
         guard.assistedDisclosure = json.path("assistedDisclosure").asBoolean();
         guard.reasoningEffortOverride = json.path("reasoningEffortOverride").asText(null);
         guard.platformUsed.set(json.path("platformUsed").asBoolean());
@@ -4603,10 +4607,20 @@ public class AgentOrchestrator {
                 // 备用模型会把 image 块原样重发，换来一个上游 400，而第一个模型的图像 token
                 // 已经花掉了；更坏的是这个 400 会被当成新一轮错误继续往下切，一次烧完整条链。
                 // 收窄后一个候选都不剩就走终态处置——比白花几次请求诚实。
+                // 零留存（#2274，lead 复审 B1/B1'）：本轮起跑的模型（triedModels 第一项，按插入序）是强制零留存的，
+                // 或本轮遇到过零留存拒绝（404 data policy，粘在本轮上、进重启检查点）——此后**每一跳**都只许换到同样强制零留存的候选，不论什么错误；
+                // 一个都不剩就走终态（零留存拒绝时是「暂时不可用，请重试或换一个模型」），绝不落到会留存的模型上。
+                // 拒绝日志在传输层（OpenRouterStreamingChatModel），故障转移关着也记。
+                List<String> candidates = failoverProperties.getModels();
+                if (kind.requiresZeroRetentionFailover()) guard.zeroRetentionRefused = true;
+                if (guard.zeroRetentionRefused
+                        || chatModelFactory.isZdrForced(guard.triedModels.iterator().next())) {
+                    candidates = zeroRetentionCandidates(candidates, chatModelFactory::isZdrForced);
+                }
                 String next = chatModelFactory.usesProviderCatalog()
-                        ? chatModelFactory.platformFailover(failoverProperties.getModels(), modelId, guard.triedModels,
+                        ? chatModelFactory.platformFailover(candidates, modelId, guard.triedModels,
                                 com.checkba.service.ai.context.ChatMessageText.containsImage(messages))
-                        : nextFailoverModel(failoverProperties.getModels(), modelId, guard.triedModels,
+                        : nextFailoverModel(candidates, modelId, guard.triedModels,
                         kind.requiresRegionAgnosticFailover(),
                         com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
                 if (next != null && switchToFailoverModel(next, kind, err, messages, conversationId,
@@ -6516,6 +6530,13 @@ public class AgentOrchestrator {
      * 只换模型不换通道——通道由 ChatModelFactory.resolveProvider() 决定，与 modelId 无关，
      * 平台通道（AWD_CLOUD）永远拿平台密钥，不存在被切回 BYOK 花用户自己 key 的路径。
      */
+    /** Failover candidates after a zero-data-retention refusal: only models that are themselves forced ZDR. */
+    static List<String> zeroRetentionCandidates(List<String> candidates,
+                                                java.util.function.Predicate<String> zdrForced) {
+        if (candidates == null) return List.of();
+        return candidates.stream().filter(c -> c != null && zdrForced.test(c.trim())).toList();
+    }
+
     static String nextFailoverModel(List<String> candidates, String currentModel, Set<String> tried) {
         return nextFailoverModel(candidates, currentModel, tried, false, false);
     }

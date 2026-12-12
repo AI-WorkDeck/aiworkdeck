@@ -18,6 +18,7 @@ export default {
   "quotaExhaustedNotice": "> **Kredit perkhidmatan AI telah habis**: baki atau kuota untuk saluran semasa telah habis digunakan. Dengan kunci anda sendiri, tambah nilai dengan penyedia anda (seperti OpenRouter); dengan saluran Awan AI WorkDeck, semak peruntukan kredit anda pada halaman akaun.",
   "contextOverflowNotice": "> **Perbualan melebihi tetingkap konteks model**: pemampatan automatik telah dicuba tetapi masih tidak muat. Mulakan perbualan baharu, atau lampirkan lebih sedikit atau fail yang lebih pendek.",
   "networkUnreachableNotice": "> **Sambungan rangkaian gagal**: mesin ini tidak dapat menghubungi perkhidmatan AI (rangkaian mungkin terputus atau terdapat masalah pada tetapan rangkaian). Semak sambungan anda dan hantar mesej sekali lagi.",
+  "dataPolicyUnavailableNotice": "> **Model tidak tersedia buat sementara waktu.** Cuba lagi sebentar lagi, atau pilih model lain.",
   "interruptedRunEndedNotice": "> **Sambungan telah terganggu**: larian ini selesai di latar belakang semasa sambungan terputus, jadi teks di atas mungkin tidak lengkap. Muat semula halaman atau buka semula perbualan ini untuk melihat rekod penuh.",
   "internalErrorNotice": "> **Larian ini telah diganggu oleh ralat dalaman**: kerja yang telah dilakukan dan log pelaksanaan alat telah disimpan serta kekal kelihatan dalam sejarah. Hantar mesej lain untuk meneruskan; jika perkara ini berulang, gunakan butang maklum balas di penjuru kanan sebelah bawah untuk menghantar perbualan ini kepada kami.",
   "subtaskStarted": "Subtugasan bermula",

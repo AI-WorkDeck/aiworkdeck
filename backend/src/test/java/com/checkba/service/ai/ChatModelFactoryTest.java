@@ -760,6 +760,126 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    @DisplayName("零留存（zdr-models）：默认关；列入的模型逐个带 zdr，与路由开关和思考型名单无关；非自动写作也带")
+    void zdrIsPerModelOffByDefaultAndIndependentOfTheReasoningList() {
+        com.checkba.config.AiReasoningProperties reasoning = new com.checkba.config.AiReasoningProperties();
+        reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
+        factory.setReasoningPropertiesForTest(reasoning);
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setEnabled(true);
+        factory.setProviderRoutingForTest(routing, 30);
+        properties.setProvider(AiModelProperties.Provider.OPENROUTER);
+        String flash = "deepseek/deepseek-v4-flash";
+
+        assertTrue(routing.getZdrModels().isEmpty(), "默认关");
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting());
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting("latency", java.util.List.of(), true, 30, false),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting());
+
+        routing.setZdrModels(java.util.List.of(" DeepSeek/DeepSeek-V4-Flash ", "moonshotai/kimi-k3"));
+        factory.clearCache();
+        OpenRouterStreamingChatModel.ProviderRouting flashRoute =
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting();
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, true), flashRoute,
+                "名单外模型只带 zdr：不排序、不过滤量化、不开首字节换家");
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting("latency", java.util.List.of(), true, 30, true),
+                ((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting());
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("qwen/qwen3.7-flash")).providerRouting(),
+                "没列入的模型不带（没有 ZDR 端点的模型带了会整条报错）");
+
+        routing.setEnabled(false);
+        factory.clearCache();
+        assertEquals(flashRoute, ((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).providerRouting(),
+                "路由开关只管排序/量化，不管零留存");
+        assertTrue(((OpenRouterStreamingChatModel) factory.getStreamingChatModel("moonshotai/kimi-k3")).providerRouting().zdr());
+
+        setDbProvider("OPENROUTER");
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
+        assertEquals(flashRoute, factory.getWritingModel(java.time.Duration.ofSeconds(2)).providerRouting(),
+                "非自动写作不带排序偏好，但零留存照带");
+    }
+
+    @Test
+    @DisplayName("发版配置（application.yml）：10 个模型强制零留存；两个 kimi 只优先 Wafer、无硬过滤；其余目录模型请求体不变")
+    void shippedConfigForcesZdrOnTenModelsAndOnlyPrefersWaferForTheTwoKimi() throws Exception {
+        var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
+        var binder = new org.springframework.boot.context.properties.bind.Binder(
+                org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources.get(0)));
+        com.checkba.config.AiProviderRoutingProperties routing = binder.bind("ai.provider-routing",
+                com.checkba.config.AiProviderRoutingProperties.class).get();
+        com.checkba.config.AiReasoningProperties reasoning = binder.bind("ai.reasoning",
+                com.checkba.config.AiReasoningProperties.class).get();
+        factory.setReasoningPropertiesForTest(reasoning);
+        factory.setProviderRoutingForTest(routing, 30);
+
+        java.util.Set<String> forced = java.util.Set.of("anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5",
+                "anthropic/claude-sonnet-5", "openai/gpt-5.6-terra", "google/gemini-3.6-flash", "x-ai/grok-4.5",
+                "deepseek/deepseek-v4-flash", "minimax/minimax-m3", "moonshotai/kimi-k2.6", "z-ai/glm-5.2");
+        java.util.Set<String> preferred = java.util.Set.of("moonshotai/kimi-k3", "moonshotai/kimi-k3.1-pro");
+        assertEquals(forced, new java.util.HashSet<>(routing.getZdrModels()), "强制零留存名单就是这 10 个");
+
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (AllowedModels m : AllowedModels.values()) {
+            String id = m.getModelId();
+            OpenRouterStreamingChatModel.ProviderRouting r = factory.providerRoutingFor(id);
+            var provider = r == null ? json.createObjectNode()
+                    : json.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}", r)).path("provider");
+            if (forced.contains(id)) {
+                assertTrue(provider.path("zdr").asBoolean(), id + " 必须强制零留存");
+                assertFalse(provider.has("order"), id);
+            } else if (preferred.contains(id)) {
+                assertFalse(provider.has("zdr"), id + " 不能带零留存硬过滤（Wafer 挂了要能换家）");
+                assertFalse(provider.has("data_collection"), id);
+                assertEquals("[\"wafer\"]", provider.path("order").toString(), id + " 先试 Wafer");
+                assertTrue(provider.path("allow_fallbacks").asBoolean(), id + " 首选不可用时照常换家");
+            } else {
+                assertFalse(provider.has("zdr") || provider.has("order"), id + " 不在名单里，请求体不带隐私路由");
+            }
+        }
+        assertEquals("latency", factory.providerRoutingFor("moonshotai/kimi-k3").sort(), "思考型路由照旧，与优先供应商叠加");
+    }
+
+    @Test
+    @DisplayName("后台非流式调用：名单内模型改走自有传输并带隐私路由；名单外、awdai_ 网关、百炼照旧 OpenAiChatModel")
+    void backgroundCallsCarryPrivacyRoutingOnlyForListedModelsOnOpenRouterKeys() throws Exception {
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(java.util.List.of("deepseek/deepseek-v4-flash"));
+        routing.setPreferredProviders(java.util.Map.of("moonshotai/kimi-k3.1-pro", java.util.List.of("wafer")));
+        factory.setProviderRoutingForTest(routing, 30);
+        setDbProvider("OPENROUTER");
+        String flash = "deepseek/deepseek-v4-flash";
+        java.util.function.Function<ChatLanguageModel, OpenRouterStreamingChatModel.ProviderRouting> routeOf = model -> {
+            ChatLanguageModel inner = DsmlSafeChatModel.unwrap(model);
+            assertInstanceOf(DsmlSafeChatModel.class, model, "DSML 兜底照套");
+            assertInstanceOf(StreamBackedChatModel.class, inner);
+            return ((StreamBackedChatModel) inner).delegate().providerRouting();
+        };
+
+        var zdrOnly = OpenRouterStreamingChatModel.ProviderRouting.zdrOnly();
+        assertEquals(zdrOnly, routeOf.apply(factory.getChatModel(flash)), "缓存的辅助模型");
+        assertEquals(zdrOnly, routeOf.apply(factory.getChatModel(flash, java.time.Duration.ofSeconds(3))), "有限时的辅助调用");
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
+        assertEquals(zdrOnly, routeOf.apply(factory.getAuxChatModel()), "起标题/摘要/记忆走的辅助模型");
+        assertEquals(new OpenRouterStreamingChatModel.ProviderRouting(null, java.util.List.of(), true, 0, false,
+                java.util.List.of("wafer")), routeOf.apply(factory.getChatModel("moonshotai/kimi-k3.1-pro")),
+                "kimi 只优先、不强制");
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(factory.getChatModel("qwen/qwen3.7-flash")),
+                "名单外模型照旧");
+
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.apiKey()).thenReturn("sk-or-intl-runtime");
+        factory.clearCache();
+        assertEquals(zdrOnly, PlatformAiUserScope.call(72L, () -> routeOf.apply(factory.getChatModel(flash))),
+                "国际平台通道（OpenRouter 运行时 key）也带");
+        when(platformAiChannel.apiKey()).thenReturn("awdai_account-a");
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        factory.clearCache();
+        assertInstanceOf(OpenAiChatModel.class, DsmlSafeChatModel.unwrap(
+                PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))), "国内网关丢弃 provider 偏好：不换传输");
+    }
+
+    @Test
     @DisplayName("思考强度名单为空或未注入配置：一个模型都不带")
     void reasoningEffortAbsentWithoutConfiguration() {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
@@ -1225,4 +1345,58 @@ class ChatModelFactoryTest {
         assertEquals(currentId, resolver.subAgentModelId(null));
     }
 
+    @Test
+    @DisplayName("provider 对象只发给 OpenRouter 与官方中转；自备 Key 填的其它兼容地址不带")
+    void privacyRoutingOnlyGoesToOpenRouterEndpoints() {
+        assertTrue(ChatModelFactory.isOpenRouterEndpoint("https://openrouter.ai/api/v1"));
+        assertTrue(ChatModelFactory.isOpenRouterEndpoint("https://addin.workdeck.ai/openrouter-relay/api/v1/"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://addin.workdeck.ai/other/api/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://api.example.com/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint("https://openrouter.ai.evil.test/api/v1"));
+        assertFalse(ChatModelFactory.isOpenRouterEndpoint(null));
+
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
+        factory.setProviderRoutingForTest(routing, 30);
+        String claude = "anthropic/claude-sonnet-5.5";
+        String or = "https://openrouter.ai/api/v1";
+        assertTrue(factory.isZdrForced(claude));
+        assertFalse(factory.isZdrForced("qwen/qwen3.7-flash"));
+        assertEquals("{\"allow_fallbacks\":true,\"zdr\":true}", factory.privacyProviderJson(claude, "sk-or-x", or, false), "PPT 转发的 provider 对象与本进程后台调用同一份");
+        assertNull(factory.privacyProviderJson("qwen/qwen3.7-flash", "sk-or-x", or, false), "名单外不带");
+        assertNull(factory.privacyProviderJson(claude, "sk-or-x", "https://api.example.com/v1", false), "非 OpenRouter 地址不带");
+        assertNull(factory.privacyProviderJson(claude, "awdai_x", or, false), "国内网关不带");
+        assertNull(factory.privacyProviderJson(claude, "sk-or-x", or, true), "百炼不带");
+    }
+
+    @Test
+    @DisplayName("隐私路由配错会被启动检查点名；随包配置没有问题")
+    void privacyRoutingConfigProblemsAreReported() throws Exception {
+        com.checkba.config.AiProviderRoutingProperties bad = new com.checkba.config.AiProviderRoutingProperties();
+        bad.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "anthropic/claude-sonet-5.5"));
+        bad.setPreferredProviders(java.util.Map.of("moonshotaikimi-k3", java.util.List.of("wafer"),
+                "moonshotai/kimi-k3.1-pro", java.util.List.of()));
+        java.util.List<String> problems = ChatModelFactory.privacyRoutingConfigProblems(bad);
+        assertEquals(3, problems.size(), problems.toString());
+        assertTrue(problems.stream().anyMatch(p -> p.contains("claude-sonet-5.5")));
+        assertTrue(ChatModelFactory.privacyRoutingConfigProblems(null).isEmpty());
+    }
+
+    @Test
+    @DisplayName("配错的 id：随包 yml 里写着的只打 ERROR、照常启动；覆盖配置里目录外的 id 启动失败")
+    void overrideWithUnknownModelFailsStartupShippedTypoOnlyLogs() {
+        com.checkba.config.AiProviderRoutingProperties r = new com.checkba.config.AiProviderRoutingProperties();
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5", "vendor/retired-model"));
+        String shipped = "zdr-models:\n  - anthropic/claude-sonnet-5.5\n  - vendor/retired-model\n";
+        assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "随包名单只告警");
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonet-5.5"));
+        IllegalStateException e = assertThrows(IllegalStateException.class,
+                () -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped), "覆盖里的拼写错误不许静默放行");
+        assertTrue(e.getMessage().contains("claude-sonet-5.5"));
+        r.setZdrModels(java.util.List.of("vendor/retired"));
+        assertThrows(IllegalStateException.class, () -> ChatModelFactory.checkPrivacyRoutingConfig(r, shipped),
+                "截断的 id 只是随包 id 的一部分，不算随包，照样启动失败");
+        r.setZdrModels(java.util.List.of("anthropic/claude-sonnet-5.5"));
+        assertDoesNotThrow(() -> ChatModelFactory.checkPrivacyRoutingConfig(r, ""), "全对时什么都不做");
+    }
 }

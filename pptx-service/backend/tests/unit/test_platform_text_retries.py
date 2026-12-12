@@ -17,6 +17,7 @@ def text_provider(transport):
     scope = {
         'TextProvider': object,
         'strip_think_tags': lambda text: text,
+        'logger': __import__('logging').getLogger('test-text-provider'),
         'get_config': lambda: SimpleNamespace(OPENAI_TIMEOUT=1, OPENAI_MAX_RETRIES=2),
         'OpenAI': lambda **kwargs: openai.OpenAI(
             **kwargs, http_client=httpx.Client(transport=httpx.MockTransport(transport))),
@@ -51,3 +52,45 @@ def test_paid_text_retry_policy_uses_actual_sdk(monkeypatch, failure, domestic):
         assert all(r.headers['authorization'] == 'Bearer ' + key for r in calls)
     finally:
         provider.client.close()
+
+
+@pytest.mark.parametrize('routing', [None, {'allow_fallbacks': True, 'zdr': True}])
+def test_provider_routing_is_sent_verbatim_only_when_given(routing):
+    bodies = []
+
+    def transport(request):
+        import json
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={'id': 'gen-1', 'object': 'chat.completion', 'created': 0, 'model': 'm',
+                                         'choices': [{'index': 0, 'finish_reason': 'stop',
+                                                      'message': {'role': 'assistant', 'content': 'ok'}}]})
+
+    Provider = text_provider(transport)
+    provider = Provider('synthetic-openrouter-key', 'https://openrouter.ai/api/v1', 'synthetic-text-model',
+                        provider_routing=routing)
+    try:
+        assert provider.generate_text('Synthetic prompt') == 'ok'
+        if routing is None:
+            assert 'provider' not in bodies[0], 'request unchanged without routing'
+        else:
+            assert bodies[0]['provider'] == routing
+    finally:
+        provider.client.close()
+
+
+def test_zero_retention_refusal_is_logged_with_model_only(caplog):
+    def transport(request):
+        return httpx.Response(404, json={'error': {'message': 'No endpoints found matching your data policy (Zero data retention)'}})
+
+    Provider = text_provider(transport)
+    provider = Provider('synthetic-openrouter-key', 'https://openrouter.ai/api/v1', 'anthropic/claude-sonnet-5.5',
+                        provider_routing={'zdr': True})
+    try:
+        with caplog.at_level('WARNING'), pytest.raises(openai.NotFoundError):
+            provider.generate_text('Secret prompt text')
+        lines = [r.getMessage() for r in caplog.records if 'Zero-data-retention refusal' in r.getMessage()]
+        assert lines == ['Zero-data-retention refusal (no ZDR endpoint available): model=anthropic/claude-sonnet-5.5 (ppt text)']
+        assert 'Secret' not in caplog.text
+    finally:
+        provider.client.close()
+
