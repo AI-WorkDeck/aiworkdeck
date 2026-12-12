@@ -896,6 +896,28 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    @DisplayName("dev-board#2295：零留存辅助模型的后台调用关思考（effort=none）；其他模型、对话流式请求不带")
+    void zdrHelperBackgroundCallsTurnReasoningOff() {
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        String flash = "deepseek/deepseek-v4-flash";
+        String haiku = "anthropic/claude-haiku-4.5";
+        routing.setZdrModels(java.util.List.of(flash, haiku));
+        routing.setZdrHelperModel(flash);
+        factory.setProviderRoutingForTest(routing, 30);
+        setDbProvider("OPENROUTER");
+        java.util.function.Function<ChatLanguageModel, String> effortOf = model ->
+                ((StreamBackedChatModel) DsmlSafeChatModel.unwrap(model)).delegate().reasoningEffort();
+
+        assertEquals("none", effortOf.apply(factory.getChatModel(flash)), "缓存的辅助模型");
+        assertEquals("none", effortOf.apply(factory.getChatModel(flash, java.time.Duration.ofSeconds(3), 700)), "有输出上限的辅助调用");
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
+        assertEquals("none", effortOf.apply(factory.getAuxChatModel()), "起标题/摘要/记忆走的辅助模型");
+        assertNull(effortOf.apply(factory.getChatModel(haiku)), "其他零留存模型不动");
+        assertNull(((OpenRouterStreamingChatModel) factory.getStreamingChatModel(flash)).reasoningEffort(),
+                "对话/子 Agent 的流式请求不关思考");
+    }
+
+    @Test
     @DisplayName("思考强度名单为空或未注入配置：一个模型都不带")
     void reasoningEffortAbsentWithoutConfiguration() {
         properties.setProvider(AiModelProperties.Provider.OPENROUTER);
