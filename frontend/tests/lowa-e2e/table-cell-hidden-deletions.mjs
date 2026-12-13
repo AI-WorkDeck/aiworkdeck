@@ -71,6 +71,13 @@ function judge(cs, ins) {
   assert.equal(cs[0].filter(r => r[0] === 'del' && r[1] !== OTHER).map(r => r[2]).join(''), '仲四', 'the user/AI deletion is exactly 仲 + 四')
   assert.equal(textOf(cs[0], 'ins'), ins, 'tracked insertion')
 }
+// a selection edit of 仲裁四 in the clean table (no tracked change before): accept/reject must be exact (dev-board#2268)
+function judgeClean(cs, ins) {
+  assert.equal(cs.length, 2, 'still two cells')
+  assert.equal(fmt([cs[1]]), B1, 'B1 untouched')
+  assert.equal(acceptAll(cs[0]), '争议提交' + ins + '方协商。', 'accept all = the selection replaced')
+  assert.equal(rejectAll(cs[0]), ORIG, 'reject all = the original cell')
+}
 // table_set_cell rewrites the whole cell: the redline may be coarse, accept/reject must be exact
 function judgeRewrite(cs, want) {
   kept(cs)
@@ -121,12 +128,12 @@ const OPS = [
   ['clean-x-delete_selection', ACROSS, async (h) => h.exec('delete_selection', {}), 'clean'],
   ['clean-x-replace_selection', ACROSS, async (h) => h.exec('replace_selection', { text: R }), 'clean'],
   ['clean-x-cut', ACROSS, async (h) => h.exec('delete_backward', { clipboard: true }), 'clean'],
+  // inside one cell of the clean table: the AI selection edits act on the selection (dev-board#2268)
+  ['clean-delete_selection', IN, async (h) => h.ok('delete_selection', {}), (c) => judgeClean(c, '')],
+  ['clean-replace_selection', IN, async (h) => h.ok('replace_selection', { text: R }), (c) => judgeClean(c, R)],
 ]
-// Pre-existing on master, not a lost deletion (dev-board#2268): in a table cell the view cursor's getString() is '',
-// so delete_selection answers 'nothing selected' (file unchanged: passes as a refusal) and replace_selection inserts
-// without deleting the selection where it does not take the hidden-deletion detour (Inline markup, Final).
 const VIEWS_ALL = ['all', 'final', 'margin', 'balloons']
-const EXPECTED_FAIL = new Set(['all replace_selection', 'final replace_selection', ...VIEWS_ALL.map(v => v + ' delete_selection')])
+const EXPECTED_FAIL = new Set()
 const VIEWS = process.env.S_VIEWS ? process.env.S_VIEWS.split(',') : VIEWS_ALL
 const ONLY = process.env.S_OPS ? new Set(process.env.S_OPS.split(',')) : null
 
@@ -145,7 +152,7 @@ try {
     if (ONLY && !ONLY.has(id)) continue
     const name = `${view} ${id}`
     try {
-      const doc = check === 'clean' ? cleanFixture : fixture
+      const doc = id.startsWith('clean-') ? cleanFixture : fixture
       assert.equal((await exec('load_document', { name: path.basename(doc), bytes: Array.from(fs.readFileSync(doc)) })).kind, 'writer')
       await ok('set_track_changes', { on: true })
       await ok('set_revision_view', { mode: view })
@@ -182,10 +189,16 @@ try {
         assert.notEqual(r && r.success, false, JSON.stringify(r))
         check(after)
       } catch (e) { e.message += ` | selected '${selected}' | saved: ${fmt(after)} | pre: ${fmt(before)}`; throw e }
-      // undo must give the pre-op file back (reported separately, as in range-writes-hidden-deletions)
+      // undo must give the pre-op file back (reported separately, as in range-writes-hidden-deletions). A replace
+      // outside the hidden-deletion detour is two undo entries (delete, insert), as in body text: a second undo must
+      // then restore the file (dev-board#2268)
       try {
         await ok('undo', {})
-        assert.equal(fmt(await saved()), fmt(before))
+        if (fmt(await saved()) !== fmt(before) && id.endsWith('replace_selection')) {
+          await ok('undo', {})
+          assert.equal(fmt(await saved()), fmt(before), 'not restored after a second undo')
+          console.log(`  undo2 ${name}: restored after a second undo (delete + insert entries)`)
+        } else assert.equal(fmt(await saved()), fmt(before))
       } catch (e) { undoFails++; console.log(`  UNDO-DIFF ${name}: ${e.message.split('\n').slice(0, 3).join(' / ')}`) }
       if (EXPECTED_FAIL.has(name)) { failures++; console.log(`  XPASS ${name}: remove it from EXPECTED_FAIL`); continue }
       console.log(`  ok  ${name} | saved: ${fmt(after)}`)

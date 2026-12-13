@@ -558,6 +558,18 @@ function tableCellSelection() {
     return !!sel && typeof sel.getImplementationName === 'function' && String(sel.getImplementationName()) === 'SwXTextTableCursor';
   } catch (e) { return false; } finally { releaseUno(sel); }
 }
+// Text selected inside ONE table cell, as the controller's range (caller releases it). There the view cursor reads ''
+// although text is selected (engine fact, dev-board#2268), so selection edits that go through it see nothing. null in
+// body text, with nothing selected, or across cells: those keep the view cursor.
+function cellTextSelection(vc) {
+  try {
+    if (vc.isCollapsed() || String(vc.getString() || '') !== '' || !vc.getPropertyValue('Cell') || tableCellSelection()) return null;
+  } catch (e) { return null; }
+  const r = selectionRange();
+  try { if (r && String(r.getString() || '') !== '') return r; } catch (e) {}
+  releaseUno(r);
+  return null;
+}
 // Does the document hold any tracked deletion? Read only on the refusal path (a selection across table cells), so a
 // clean table is edited as before (E review of #2299). Unreadable counts as yes.
 function anyDeleteRedline() {
@@ -7021,11 +7033,16 @@ const EXEC = {
       // 最小修订颗粒度：选区与新文本只差几个字时，只对差异字符落修订。仅在修订
       // 模式开启时启用——RecordChanges 关闭意味着调用方要的是硬替换（如测试 reset）。
       let rcOn = false; try { rcOn = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
-      if (rcOn && (vc.getString() || '').length > 0 && applyMinimalRedline(vc, p.text || '')) {
-        vc.collapseToEnd();
-        return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
-      }
-      if ((vc.getString() || '').length > 0) vc.setString(''); // drop the selection (tracked)
+      // inside one table cell the view cursor reads '': work on the controller's range there (dev-board#2268)
+      const cell = cellTextSelection(vc);
+      try {
+        const sel = cell || vc;
+        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '')) {
+          vc.collapseToEnd();
+          return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
+        }
+        if ((sel.getString() || '').length > 0) sel.setString(''); // drop the selection (tracked)
+      } finally { releaseUno(cell); }
       vc.collapseToEnd();
       insertTextAtCursor(vc, p.text || '');
       vc.collapseToEnd();
@@ -8992,9 +9009,15 @@ const EXEC = {
   // select first (user sees what's about to go), then cut.
   delete_selection() {
     const vc = ctrl.getViewCursor();
-    const had = (vc.getString() || '');
+    const cell = cellTextSelection(vc);
+    let had = '';
+    try { had = String((cell || vc).getString() || ''); } finally { releaseUno(cell); }
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true, true);
+    // read the cell range again inside: the hidden-deletion detour may change the selection before calling this
+    const r = acrossHiddenMark(function () {
+      const c = cellTextSelection(vc);
+      try { (c || vc).setString(''); } finally { releaseUno(c); }
+    }, '删除', true, true);
     if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },

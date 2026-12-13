@@ -356,7 +356,7 @@ test('every selection edit route goes through acrossHiddenMark', () => {
   const body = (name) => source.slice(source.indexOf(name), source.indexOf('\n  },\n', source.indexOf(name)))
   assert.match(source.slice(source.indexOf('function typeOverSelection('), source.indexOf('function atHyperlinkEnd(')), /return acrossHiddenMark\(function/)
   assert.match(body('  replace_selection(p) {'), /return acrossHiddenMark\(function/)
-  assert.match(body('  delete_selection() {'), /const r = acrossHiddenMark\(function \(\) \{ vc\.setString\(''\); \}, '删除', true, true\);\n    if \(r && r\.success === false\) return r;/)
+  assert.match(body('  delete_selection() {'), /const r = acrossHiddenMark\(function \(\) \{\n      const c = cellTextSelection\(vc\);\n      try \{ \(c \|\| vc\)\.setString\(''\); \} finally \{ releaseUno\(c\); \}\n    \}, '删除', true, true\);\n    if \(r && r\.success === false\) return r;/)
   assert.match(source.slice(source.indexOf('function deleteKey('), source.indexOf('function finalViewTracked(')), /isCollapsed\(\)\) return acrossHiddenMark\(function \(\) \{ textOnlyIf\(inPara, dispatch\); \}, '删除', true, anyStory\)/)
 })
 
