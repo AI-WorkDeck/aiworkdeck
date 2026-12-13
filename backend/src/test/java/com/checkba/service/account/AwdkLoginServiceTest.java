@@ -58,8 +58,6 @@ class AwdkLoginServiceTest {
         final List<String> bodies = new ArrayList<>();
         final List<String> bearers = new ArrayList<>();
         String lastBearer;
-        /** 一次性 Key 的吊销是登录后的固定收尾，不占用例排好的响应。 */
-        int revokeStatus = 200;
 
         StubTransport enqueue(int status, String body) {
             replies.add(new Reply(status, body));
@@ -77,9 +75,6 @@ class AwdkLoginServiceTest {
             bodies.add(jsonBody);
             bearers.add(bearerKey);
             lastBearer = bearerKey;
-            if (url.endsWith("/api/account/keys/self/revoke")) {
-                return new Reply(revokeStatus, "{}");
-            }
             if (replies.isEmpty()) {
                 throw new AssertionError("桩没有为 " + method + " " + url + " 准备响应");
             }
@@ -416,40 +411,14 @@ class AwdkLoginServiceTest {
     }
 
     @Test
-    @DisplayName("换 Key 声明一次性，用完立即吊销，不占用户的设备名额（dev-board#430）")
-    void exchangedKeyIsOneTimeAndRevokedAfterUse() {
+    @DisplayName("换 Key 声明 bridge，且登录后绝不吊销：AI 通道令牌绑定在这枚 Key 上（dev-board#430）")
+    void exchangedKeyIsMarkedBridgeAndNeverRevoked() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);
 
         service(true).loginWithPassword("hi@example.com", "pw12345678");
 
-        assertTrue(transport.bodies.get(0).contains("\"oneTime\":true"), transport.bodies.get(0));
-        int last = transport.calls.size() - 1;
-        assertEquals("POST https://www.aiworkdeck.com/api/account/keys/self/revoke", transport.calls.get(last));
-        assertEquals(KEY, transport.bearers.get(last));
-    }
-
-    @Test
-    @DisplayName("一次性 Key 吊销失败不影响登录")
-    void revokeFailureDoesNotBlockLogin() {
-        for (int status : new int[]{500, AccountTransport.Reply.NETWORK_FAILURE}) {
-            transport.revokeStatus = status;
-            transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);
-            AwdkLoginService.BridgeSession session = service(true).loginWithPassword("hi@example.com", "pw12345678");
-            assertEquals(session.userId(), deviceTokenService.resolveUserId(session.token()));
-        }
-    }
-
-    @Test
-    @DisplayName("取账户信息失败时也吊销换来的 Key；用户自己粘贴的 Key 绝不吊销")
-    void revokesOnFailureButNeverAPastedKey() {
-        transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueueNetworkFailure();
-        assertThrows(AccountException.class, () -> service(true).loginWithPassword("hi@example.com", "pw12345678"));
-        assertTrue(transport.calls.get(transport.calls.size() - 1).endsWith("/api/account/keys/self/revoke"));
-
-        transport.calls.clear();
-        transport.enqueue(200, ME_OK);
-        service(true).login(KEY);
-        assertEquals(List.of("GET https://www.aiworkdeck.com/api/account/me"), transport.calls);
+        assertTrue(transport.bodies.get(0).contains("\"bridge\":true"), transport.bodies.get(0));
+        assertTrue(transport.calls.stream().noneMatch(c -> c.contains("/revoke")), transport.calls.toString());
     }
 
     @Test
