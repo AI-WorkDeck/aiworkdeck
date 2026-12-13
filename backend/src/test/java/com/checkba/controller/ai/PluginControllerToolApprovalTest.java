@@ -51,7 +51,7 @@ class PluginControllerToolApprovalTest {
         UserRepository users = mock(UserRepository.class);
         AdminAccessService admins = mock(AdminAccessService.class);
         PluginController controller = new PluginController(plugins, null, null, users, admins,
-                mock(com.checkba.service.telemetry.TelemetryService.class), null, null, null, null, null, null, null);
+                mock(com.checkba.service.telemetry.TelemetryService.class), null, null, null, null, null, null);
 
         var tool = new ObjectMapper().valueToTree(controller.listPlugins().get(0)).path("tools").get(0);
         assertEquals("write", tool.path("access").asText());
@@ -100,7 +100,7 @@ class PluginControllerToolApprovalTest {
         }).when(plugins).pendingToolChanges("demo-tools");
         PluginController controller = new PluginController(plugins, null, null, mock(UserRepository.class),
                 mock(AdminAccessService.class), mock(com.checkba.service.telemetry.TelemetryService.class),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null);
 
         var view = controller.listPlugins().get(0);
         assertEquals(java.util.List.of("access"), view.getPendingToolChanges().get(0).get("reasons"));

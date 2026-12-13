@@ -131,6 +131,88 @@ class NativePackServiceTest {
         assertTrue(primary.requests.stream().noneMatch(r -> r.path().endsWith(".tar.gz")));
     }
 
+    // ==================== 多公钥信任（密钥轮换，dev-board#2310） ====================
+
+    private static String pem(KeyPair kp) {
+        return "-----BEGIN PUBLIC KEY-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+                        .encodeToString(kp.getPublic().getEncoded())
+                + "\n-----END PUBLIC KEY-----\n";
+    }
+
+    private static final String GARBAGE_PEM =
+            "-----BEGIN PUBLIC KEY-----\nnot-a-real-key!!\n-----END PUBLIC KEY-----\n";
+
+    /** 由 signer 签名发布一个 pack，按 config 公钥配置安装 */
+    private String installPackSignedBy(KeyPair signer, String config, boolean validSignature) throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "print(1)".getBytes(StandardCharsets.UTF_8)));
+        KeyPair saved = keyPair;
+        keyPair = signer;
+        try {
+            publish(primary, archive, "litviz", List.of("*"), validSignature);
+        } finally {
+            keyPair = saved;
+        }
+        return service(config, primary.baseUrl()).install(PACK_ID);
+    }
+
+    private void assertPackSignatureRejected(org.junit.jupiter.api.function.Executable install) {
+        IllegalStateException e = assertThrows(IllegalStateException.class, install);
+        assertTrue(e.getMessage().contains("签名") || e.getMessage().contains("signature"), e.getMessage());
+        assertFalse(Files.exists(packsRoot().resolve(PACK_ID)));
+    }
+
+    @Test
+    @DisplayName("多公钥：A 签名 + 配置 [A] → 安装成功（单公钥行为不变）")
+    void keyRingSingleKeyAccepts() throws Exception {
+        assertEquals(VERSION, installPackSignedBy(keyPair, publicKeyPem, true));
+    }
+
+    @Test
+    @DisplayName("多公钥：B 签名 + 配置 [A,B] → 安装成功")
+    void keyRingAcceptsSecondKey() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertEquals(VERSION, installPackSignedBy(b, pem(keyPair) + pem(b), true));
+    }
+
+    @Test
+    @DisplayName("多公钥：A 签名 + 配置 [B,A] → 安装成功（顺序无关）")
+    void keyRingAcceptsFirstKeyListedLast() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertEquals(VERSION, installPackSignedBy(keyPair, pem(b) + "\n" + pem(keyPair), true));
+    }
+
+    @Test
+    @DisplayName("多公钥：B 签名 + 配置 [A] → 拒绝")
+    void keyRingRejectsUntrustedKey() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertPackSignatureRejected(() -> installPackSignedBy(b, pem(keyPair), true));
+    }
+
+    @Test
+    @DisplayName("多公钥：清单被篡改 + 配置 [A,B] → 拒绝")
+    void keyRingRejectsTamperedManifest() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertPackSignatureRejected(() -> installPackSignedBy(keyPair, pem(keyPair) + pem(b), false));
+    }
+
+    @Test
+    @DisplayName("多公钥：一段无法解析的公钥块不影响其它块 → A 签名仍可安装")
+    void keyRingIgnoresGarbageBlock() throws Exception {
+        assertEquals(VERSION, installPackSignedBy(keyPair, GARBAGE_PEM + pem(keyPair), true));
+    }
+
+    @Test
+    @DisplayName("多公钥：配置为空白或全部无法解析 → 与未配置相同，拒绝且不下载")
+    void keyRingBlankOrAllGarbageRefusesInstall() throws Exception {
+        for (String config : new String[]{"", "  \n  ", GARBAGE_PEM}) {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> installPackSignedBy(keyPair, config, true));
+            assertTrue(e.getMessage().contains("registry-public-key"), e.getMessage());
+            assertTrue(primary.requests.stream().noneMatch(r -> r.path().endsWith(".tar.gz")));
+        }
+    }
+
     // ==================== 平台过滤 ====================
 
     @Test

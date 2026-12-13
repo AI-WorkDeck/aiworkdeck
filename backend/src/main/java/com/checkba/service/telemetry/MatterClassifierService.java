@@ -81,6 +81,14 @@ public class MatterClassifierService {
      * 绝不抛异常、绝不阻塞调用方。
      */
     public void classifyAsync(String conversationId, String firstUserMessage, boolean skillMatched) {
+        classifyAsync(conversationId, firstUserMessage, skillMatched, null);
+    }
+
+    /**
+     * dev-board#2280 复审 3：keyModel 是本轮会话模型（路由后）。分类发的是用户首句，同样受零留存约束：
+     * 会话模型在名单上而 classifier-model 不在时改走零留存辅助模型；null 时按用户默认模型判。
+     */
+    public void classifyAsync(String conversationId, String firstUserMessage, boolean skillMatched, String keyModel) {
         try {
             if (conversationId == null || firstUserMessage == null || firstUserMessage.isBlank()) return;
             if (skillMatched) return;
@@ -93,16 +101,18 @@ public class MatterClassifierService {
                     ? firstUserMessage.substring(0, 500) : firstUserMessage;
             // 跨线程提交：平台通道按用户计费，身份必须显式重放（不重放的话多租户下取不到 key）
             executor.execute(com.checkba.service.ai.PlatformAiUserScope.wrap(
-                    () -> classify(conversationId, snippet)));
+                    () -> classify(conversationId, snippet, keyModel)));
         } catch (Exception ignored) {
         }
     }
 
-    private void classify(String conversationId, String message) {
+    private void classify(String conversationId, String message, String keyModel) {
+        String modelId = chatModelFactory.namedHelperModelId(classifierModel,
+                keyModel != null ? keyModel : chatModelFactory.helperKeyModel());
         Exception lastError = null;
         for (int attempt = 1; attempt <= maxClassifyAttempts; attempt++) {
             try {
-                ChatLanguageModel model = chatModelFactory.getChatModel(classifierModel);
+                ChatLanguageModel model = chatModelFactory.getChatModel(modelId);
                 String raw = model.generate(PROMPT_PREFIX + message);
                 MatterCategory category = MatterCategory.parse(raw);
                 telemetryService.recordConv("matter.classified", conversationId,

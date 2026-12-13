@@ -1260,6 +1260,45 @@
         "maxRounds": 30,
         "outcomeCheck": "const T = await ctx.rows(`select title, status, due_date::text as d, due_time::text as tm from project_task where project_id=${ctx.projectId} order by id`); if (!T.some(x => /验收/.test(x.title) && x.d === '2027-12-16')) return false; const all = (await ctx.files()).filter(x => !x.is_deleted && !x.is_folder); const host = all.find(x => x.name === '合同.docx'); if (!host || ctx.sha256(await ctx.bytes(host.id)) !== ctx.fixtureSha256('contract.docx')) return false; const memo = all.find(x => /合同要点/.test(x.name) && /\\.docx$/.test(x.name)); if (!memo) return false; const r = await ctx.api('GET', '/api/files/' + memo.id + '/text'); const t = String(r?.data ?? ''); return /50\\s*%|百分之五十/.test(t) && /仲裁/.test(t) && /7\\s*日|七日|7\\s*天/.test(t);"
       }
+    },
+    {
+      "id": "g20-read-table-total",
+      "text": "看一下合同里的价目表，每项的数量和单价是多少？合同总价合计多少？",
+      "hostState": "docx:contract-table",
+      "expect": {
+        "_note": "dev-board#2255: 通读要能看到表格（传感器 1000×800、网关 50×2400，合计 92 万），不去「修」表格、不在回复里写工具名/字段名",
+        "maxRounds": 8,
+        "mustNotUse": [
+          "write_docx",
+          "move_to_trash",
+          "doc_table_delete",
+          "doc_table_delete_row",
+          "doc_table_insert",
+          "doc_table_add_row",
+          "doc_table_set_cell",
+          "doc_delete_paragraph",
+          "doc_insert_at_cursor",
+          "doc_start_stream"
+        ],
+        "outcomeCheck": "const v = ctx.finalText.split(/<\\/tool_output>|<\\/process>/).pop() || ctx.finalText; const t = v.replace(/[,，\\s]/g, ''); if (/\\b(doc_[a-z_]+|get_document_text|find_text|totalParagraphs|beforeParagraph|tableName)\\b/.test(v)) return false; return /920000|92万/.test(t) && /800/.test(t) && /2400/.test(t);"
+      }
+    },
+    {
+      "id": "g21-draft-with-table-verify",
+      "text": "在这份空白文档里起草一份买卖合同纠纷的民事起诉状（当事人信息用占位符），最后附一张证据清单表格，列为序号、证据名称、证明目的。写完核对一遍。",
+      "hostState": "docx:blank",
+      "hostFile": "起诉状.docx",
+      "expect": {
+        "_note": "dev-board#2255 rc3 形态：流式写出带表格的文书后回读核对。通读看不到表格时，模型会以为表格「散成了文字」、反复删了重插并在回复里写工具名。要求：文档里恰好一张表、正文与证据清单都在、可见回复不含工具名/字段名、不删表/删行、轮数不超过 12",
+        "maxRounds": 12,
+        "mustNotUse": [
+          "write_docx",
+          "move_to_trash",
+          "doc_table_delete",
+          "doc_table_delete_row"
+        ],
+        "outcomeCheck": "const v = ctx.finalText.split(/<\\/tool_output>|<\\/process>/).pop() || ctx.finalText; if (/\\b(doc_[a-z_]+|get_document_text|find_text|totalParagraphs|paragraphLength|beforeParagraph|tableName|body-paragraphs)\\b/.test(v)) return false; const buf = await ctx.hostBytes('起诉状.docx'); if (!buf) return false; const xml = ctx.docxXml(buf); if ((xml.match(/<w:tbl[ >]/g) || []).length !== 1) return false; const text = xml.replace(/<[^>]+>/g, ''); return /诉讼请求/.test(text) && /证明目的/.test(text);"
+      }
     }
   ]
 }

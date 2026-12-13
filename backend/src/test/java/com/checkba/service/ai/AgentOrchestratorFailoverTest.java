@@ -153,4 +153,21 @@ class AgentOrchestratorFailoverTest {
         assertTrue(AgentOrchestrator.stuckInterventionMessage(null).contains("重复相同的操作序列"));
         assertTrue(AgentOrchestrator.stuckCircuitBreakFeedback(null).contains("重复相同的操作序列"));
     }
+
+    @Test
+    @DisplayName("零留存拒绝后的候选只剩强制零留存的模型；一个都不剩就没有下一跳（走终态），绝不落到会留存的模型")
+    void zeroRetentionRefusalOnlyFailsOverToZdrModels() {
+        java.util.function.Predicate<String> zdr = Set.of("deepseek/deepseek-v4-flash", "anthropic/claude-sonnet-5.5")::contains;
+        List<String> chain = List.of("qwen/qwen3.7-flash", "deepseek/deepseek-v4-flash");
+        List<String> pool = AgentOrchestrator.zeroRetentionCandidates(chain, zdr);
+        assertEquals(List.of("deepseek/deepseek-v4-flash"), pool);
+        assertEquals("deepseek/deepseek-v4-flash",
+                AgentOrchestrator.nextFailoverModel(pool, "anthropic/claude-sonnet-5.5", new java.util.HashSet<>()));
+        assertNull(AgentOrchestrator.nextFailoverModel(pool, "anthropic/claude-sonnet-5.5",
+                new java.util.HashSet<>(Set.of("deepseek/deepseek-v4-flash"))), "链用完 -> 终态");
+        assertNull(AgentOrchestrator.nextFailoverModel(
+                AgentOrchestrator.zeroRetentionCandidates(List.of("qwen/qwen3.7-flash"), zdr),
+                "anthropic/claude-sonnet-5.5", new java.util.HashSet<>()), "只有非零留存候选 -> 不换");
+        assertEquals(List.of(), AgentOrchestrator.zeroRetentionCandidates(null, zdr));
+    }
 }

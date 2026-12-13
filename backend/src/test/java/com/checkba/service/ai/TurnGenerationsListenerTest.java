@@ -87,4 +87,12 @@ class TurnGenerationsListenerTest {
         assertEquals(List.of(), TurnGenerations.idsFor("not-a-tag"));
         assertFalse(TurnGenerations.incomplete("not-a-tag"));
     }
+
+    @Test
+    void streamWithoutGenerationIdMarksTurnIncomplete() {
+        String tag = "0123456789abcdef0123456789abcdef";
+        assertFalse(TurnGenerations.incomplete(tag));
+        TurnGenerations.markIncomplete(tag);
+        assertTrue(TurnGenerations.incomplete(tag));
+    }
 }

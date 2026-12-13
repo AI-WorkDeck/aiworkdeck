@@ -99,6 +99,7 @@ export const EN = {
   recharge: 'Top up',
   rechargeTitle: "Top up or subscribe to Personal Pro on the website (opens in browser, same account as this add-in)",
   quotaExhaustedNotice: 'Your account is out of credit; this turn was stopped. Top up and resend this message to continue.',
+  dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
 
   // ---- App.vue：新建项目（dev-board#196）----
   addinDefaultProjectName: 'Plugin Temporary Project',

@@ -63,6 +63,9 @@ table = ('<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w
          + row('品名', '数量', '单价') + row('传感器', '1000', '800') + row('网关', '50', '2400') + '</w:tbl>')
 write('contract-table.docx', ''.join(head + clauses[:1] + [p('价目表：'), table, p('')] + clauses[1:]))
 
+# 空白文档：在当前打开的空文档里起草（dev-board#2255 rc3：流式写出带表格的文书再回读核对）
+write('blank.docx', p(''))
+
 # 24 页的虚构卷宗 PDF（纯标准库手写，每页一行文字，页码可辨）
 def make_pdf(path, pages):
     objs = []

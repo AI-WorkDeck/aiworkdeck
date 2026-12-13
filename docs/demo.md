@@ -17,7 +17,7 @@ docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:lates
 
 For the Chinese demo case, pass `-e DEMO_LANG=zh`.
 
-The prebuilt image is built for linux/amd64 only. On a Mac with Apple silicon, Docker runs it under emulation, which is slower; a local build (below) is native arm64. In mainland China, build locally instead: see [In mainland China](#in-mainland-china).
+The prebuilt image is built natively for linux/amd64 and linux/arm64 (Apple silicon), and Docker pulls the one that matches your machine. In mainland China, where ghcr.io is very slow, download the same image from our Beijing mirror instead: see [In mainland China](#in-mainland-china).
 
 **Or build locally from source:**
 
@@ -35,7 +35,22 @@ Reset to the original state: `docker compose -f demo/compose.yml down -v`.
 
 ### In mainland China
 
-Measured on a mainland home line (December 2026, Apple silicon Mac, empty Docker caches): the first `docker compose -f demo/compose.yml up --build` took **about 17 minutes**; a rebuild with warm caches was ready in 16 seconds. The editor engine and fonts come from our Beijing mirror (5 seconds). The time goes to downloading the base images from Docker Hub (about 8 minutes) and Maven dependencies (about 8 minutes). The prebuilt image on ghcr.io is not a shortcut there: on the same line it downloaded at about 17 KB/s (December 2026), which is hours for the whole image, so build locally.
+**Fastest path: the prebuilt image from our Beijing mirror.** It is the same image as on ghcr.io, saved with `docker save` by the same CI run, about 750 MB. Pick `arm64` for a Mac with Apple silicon, `amd64` for an Intel Mac, Windows or most Linux machines. In a macOS or Linux terminal (on Windows: WSL or Git Bash, with `sha256sum -c`):
+
+```bash
+ARCH=arm64   # or amd64
+curl -fLO https://awd-demo-image.oss-cn-beijing.aliyuncs.com/demo/image/latest/aiworkdeck-demo-$ARCH.tar.gz
+curl -fLO https://awd-demo-image.oss-cn-beijing.aliyuncs.com/demo/image/latest/aiworkdeck-demo-$ARCH.tar.gz.sha256
+shasum -a 256 -c aiworkdeck-demo-$ARCH.tar.gz.sha256   # Linux: sha256sum -c
+docker load -i aiworkdeck-demo-$ARCH.tar.gz
+docker run --rm -p 127.0.0.1:8080:8080 aiworkdeck-demo:local
+```
+
+For the Chinese demo case, add `-e DEMO_LANG=zh` before the image name. No Docker Hub, GitHub or registry mirror is involved. `docker load` needs no network.
+
+**Or build locally** (if you change the source, or the mirror is unavailable):
+
+Measured on a mainland home line (December 2026, Apple silicon Mac, empty Docker caches): the first `docker compose -f demo/compose.yml up --build` took **about 17 minutes**; a rebuild with warm caches was ready in 16 seconds. The editor engine and fonts come from our Beijing mirror (5 seconds). The time goes to downloading the base images from Docker Hub (about 8 minutes) and Maven dependencies (about 8 minutes). The prebuilt image on ghcr.io is not a shortcut there: on the same line it downloaded at about 17 KB/s (December 2026), which is hours for the whole image, so use the Beijing mirror above or build locally.
 
 What you need:
 
@@ -49,7 +64,7 @@ What you need:
 - Maven and npm: build with `DEMO_MIRROR=cn docker compose -f demo/compose.yml up --build` (or `DEMO_MIRROR=cn ./demo/run.sh`). Maven then downloads through the Aliyun public mirror and npm through npmmirror. On our line this cut the first build from about 17 to about 10 minutes (Maven 8 to 4.5 minutes, `npm ci` 82 to 7 seconds); what remains is mostly the base images from Docker Hub.
 - Source: the ZIP (**Code › Download ZIP**, ~90 MB) is more reliable than a full `git clone`, which stalled on our line.
 
-On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. Images you build locally are native arm64 and do not need Rosetta; only the prebuilt ghcr.io image (amd64) runs under emulation.
+On a Mac with Apple silicon, if Docker Desktop stays at "Starting the Docker Engine…" on its first launch, it is waiting to install Rosetta. Either accept the macOS prompt or turn off **Settings › General › Use Rosetta for x86_64/amd64 emulation**. The demo image itself (prebuilt arm64 or built locally) is native arm64 and does not need Rosetta.
 
 ## Step 1: AI redline you accept or reject
 
@@ -99,4 +114,4 @@ Not verified end to end: the browser build may still require choosing the provid
 
 ## CI
 
-`.github/workflows/demo.yml` builds the image, waits for health and runs `demo/smoke/smoke.mjs` (headless Playwright, the three steps above, English then Chinese seed). It runs on PRs touching `demo/**`, weekly, and on demand. Screenshots, timings and the engine download log are uploaded as the `demo-smoke` artifact. If you bump the engine pin in `desktop-build.yml`, regenerate `demo/lowa-engine.sha256.json` (`node demo/tools/fetch-lowa.mjs --print-pins`).
+`.github/workflows/demo.yml` builds the image natively on an amd64 and an arm64 runner, waits for health and runs `demo/smoke/smoke.mjs` on each (headless Playwright, the three steps above, English then Chinese seed). It runs on PRs touching `demo/**`, on master, weekly, and on demand. Each architecture uploads `demo-smoke-<arch>` (screenshots, timings, browser console, container and backend logs) and `demo-image-<arch>` (the `docker load` tarball). On master the two smoke-tested images are published as one multi-arch tag (`latest` and `sha-<commit>`); their tarballs are then copied to the Beijing mirror. If you bump the engine pin in `desktop-build.yml`, regenerate `demo/lowa-engine.sha256.json` (`node demo/tools/fetch-lowa.mjs --print-pins`).

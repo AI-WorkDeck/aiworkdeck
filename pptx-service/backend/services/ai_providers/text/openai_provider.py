@@ -12,7 +12,8 @@ logger = logging.getLogger(__name__)
 class OpenAITextProvider(TextProvider):
     """Text generation using OpenAI SDK (compatible with Gemini via proxy)"""
     
-    def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-flash-preview"):
+    def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-flash-preview",
+                 provider_routing: dict = None):
         """
         Initialize OpenAI text provider
         
@@ -29,6 +30,9 @@ class OpenAITextProvider(TextProvider):
             max_retries=0 if api_key.startswith("awdai_") else get_config().OPENAI_MAX_RETRIES
         )
         self.model = model
+        # [checkba] OpenRouter provider routing from the main backend (zero-data-retention / preferred hosts).
+        # Sent verbatim as the request's "provider" object; None = request unchanged.
+        self.provider_routing = provider_routing
     
     def generate_text(self, prompt: str, thinking_budget: int = 0) -> str:
         """
@@ -41,10 +45,18 @@ class OpenAITextProvider(TextProvider):
         Returns:
             Generated text
         """
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=[
-                {"role": "user", "content": prompt}
-            ]
-        )
+        kwargs = {"extra_body": {"provider": self.provider_routing}} if self.provider_routing else {}
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                **kwargs
+            )
+        except Exception as e:
+            # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+            if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt text)", self.model)
+            raise
         return strip_think_tags(response.choices[0].message.content)

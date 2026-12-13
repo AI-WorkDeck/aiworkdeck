@@ -124,6 +124,24 @@ public class PptxServiceClient {
     }
 
     /**
+     * The installed pptx-service forwards the OpenRouter provider object (zero data retention), shown by
+     * /health capabilities.provider_routing (#2274). Components installed before 0.94.4 lack it and send
+     * PPT text/image calls without the filter; the proper update path is dev-board#2266.
+     */
+    public boolean supportsProviderRouting() {
+        if (OptionalComponents.byService("pptx-service").excluded()) return false;
+        try {
+            HttpResponse resp = HttpRequest.get(baseUrl + "/health").timeout(5000).execute();
+            if (resp.getStatus() != 200) return false;
+            JSONObject caps = JSONUtil.parseObj(resp.body()).getJSONObject("capabilities");
+            return caps != null && caps.getBool("provider_routing", false);
+        } catch (Exception e) {
+            log.warn("PPTX service capability check failed: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * 创建 PPTX 项目
      * 
      * @param topic PPT 主题/想法
@@ -1220,6 +1238,9 @@ public class PptxServiceClient {
         private String textModel;
         /** 图片生成模型名称（默认 {@link PptxServiceClient#IMAGE_MODEL}） */
         private String imageModel;
+        /** 文本 / 图片请求要带的 OpenRouter provider 对象（JSON 文本，零留存等）；null = 不带（#2274） */
+        private String textProviderRouting;
+        private String imageProviderRouting;
 
         public ModelConfig() {}
 
@@ -1241,6 +1262,10 @@ public class PptxServiceClient {
         public void setTextModel(String textModel) { this.textModel = textModel; }
         public String getImageModel() { return imageModel; }
         public void setImageModel(String imageModel) { this.imageModel = imageModel; }
+        public String getTextProviderRouting() { return textProviderRouting; }
+        public void setTextProviderRouting(String textProviderRouting) { this.textProviderRouting = textProviderRouting; }
+        public String getImageProviderRouting() { return imageProviderRouting; }
+        public void setImageProviderRouting(String imageProviderRouting) { this.imageProviderRouting = imageProviderRouting; }
 
         public static ModelConfigBuilder builder() {
             return new ModelConfigBuilder();
@@ -1274,6 +1299,8 @@ public class PptxServiceClient {
             json.set("text_model", textModel);
             // 默认使用 Nano Banana Pro 进行图片生成
             json.set("image_model", imageModel != null ? imageModel : IMAGE_MODEL);
+            if (textProviderRouting != null) json.set("text_provider_routing", JSONUtil.parseObj(textProviderRouting));
+            if (imageProviderRouting != null) json.set("image_provider_routing", JSONUtil.parseObj(imageProviderRouting));
             return json;
         }
     }

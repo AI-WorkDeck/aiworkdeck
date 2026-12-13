@@ -52,7 +52,7 @@ class PluginControllerThemeTest {
         PluginService plugins = new PluginService(settings, pluginDirectory.toString());
         plugins.init();
         PluginController controller = new PluginController(plugins, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
         var views = controller.listPlugins();
         assertEquals(4, views.size());
         ObjectMapper mapper = new ObjectMapper();
@@ -98,7 +98,7 @@ class PluginControllerThemeTest {
         PluginService plugins = new PluginService(settings, pluginDirectory.toString());
         plugins.init();
         PluginController controller = new PluginController(plugins, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null);
         var json = new ObjectMapper().valueToTree(controller.listPlugins().get(0));
         assertEquals("reviews", json.path("contributes").path("views").get(0).path("entryPoint").asText());
     }
@@ -108,7 +108,7 @@ class PluginControllerThemeTest {
         AdminAccessService admins = mock(AdminAccessService.class);
         PluginContributionService themes = mock(PluginContributionService.class);
         PluginController controller = new PluginController(null, null, null, users, admins,
-                null, null, null, themes, null, null, null, null);
+                null, null, null, themes, null, null, null);
         User user = new User();
         when(users.findById(7L)).thenReturn(Optional.of(user));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {

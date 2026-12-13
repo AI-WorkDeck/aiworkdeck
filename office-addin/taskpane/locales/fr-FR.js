@@ -96,6 +96,7 @@ export default {
   "recharge": "Recharger",
   "rechargeTitle": "Recharger ou souscrire à Personal Pro sur le site web (s’ouvre dans le navigateur)",
   "quotaExhaustedNotice": "Votre compte n'a plus de Credits ; ce tour a été interrompu. Rechargez et renvoyez ce message pour continuer.",
+  "dataPolicyUnavailableNotice": "Le modèle est temporairement indisponible. Réessayez dans un instant ou choisissez un autre modèle.",
   "addinDefaultProjectName": "Projet temporaire du plugin",
   "newProjectOption": "+ Nouveau projet",
   "newProjectTitle": "Nouveau projet",

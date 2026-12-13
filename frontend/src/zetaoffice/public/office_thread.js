@@ -380,7 +380,8 @@ function paragraphNumberingOf(paragraph) {
 // (2) 索引绑定 xModel 引用，换文档（load_document / 测试探针直接换 xModel）自然
 // 重建；(3) 写原语末尾的 verifySnapshot 再补一刀。段落被删后旧对象会抛异常，
 // withParaIndex 捕到就重建一次再读，仍失败才冒泡。
-const paraIndex = { model: null, ranges: null, total: 0, revision: -1, viewKey: '', viewMode: '' };
+// tables: body-level tables as {before, name} — before = index of the body paragraph that follows the table (dev-board#2255).
+const paraIndex = { model: null, ranges: null, tables: [], total: 0, revision: -1, viewKey: '', viewMode: '' };
 // Bumped on every paragraph-index invalidation, view-only ones included: a sliced review read ends when it moves.
 let paraIndexEpoch = 0;
 // 补全只保留一个内存快照；不把临时候选变成存进 docx 的书签。
@@ -556,6 +557,18 @@ function tableCellSelection() {
     sel = ctrl.getSelection();
     return !!sel && typeof sel.getImplementationName === 'function' && String(sel.getImplementationName()) === 'SwXTextTableCursor';
   } catch (e) { return false; } finally { releaseUno(sel); }
+}
+// Text selected inside ONE table cell, as the controller's range (caller releases it). There the view cursor reads ''
+// although text is selected (engine fact, dev-board#2268), so selection edits that go through it see nothing. null in
+// body text, with nothing selected, or across cells: those keep the view cursor.
+function cellTextSelection(vc) {
+  try {
+    if (vc.isCollapsed() || String(vc.getString() || '') !== '' || !vc.getPropertyValue('Cell') || tableCellSelection()) return null;
+  } catch (e) { return null; }
+  const r = selectionRange();
+  try { if (r && String(r.getString() || '') !== '') return r; } catch (e) {}
+  releaseUno(r);
+  return null;
 }
 // Does the document hold any tracked deletion? Read only on the refusal path (a selection across table cells), so a
 // clean table is edited as before (E review of #2299). Unreadable counts as yes.
@@ -967,7 +980,7 @@ function invalidateParaIndex() {
   if (viewOnly && paraIndex.ranges && paraIndex.model === xModel && paraIndex.revision === reviewRevision && !mergedView) {
     const key = paraIndex.viewKey;
     retireRanges(parkedParaIndexes.has(key) ? parkedParaIndexes.get(key).ranges : null);
-    parkedParaIndexes.set(key, { model: xModel, revision: reviewRevision, ranges: paraIndex.ranges });
+    parkedParaIndexes.set(key, { model: xModel, revision: reviewRevision, ranges: paraIndex.ranges, tables: paraIndex.tables });
   } else {
     retireRanges(paraIndex.ranges);
   }
@@ -1000,24 +1013,29 @@ function buildParaIndex() {
   if (parked) {
     parkedParaIndexes.delete(key);
     if (parked.model === xModel && parked.revision === reviewRevision) {
-      paraIndex.ranges = parked.ranges; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
+      paraIndex.ranges = parked.ranges; paraIndex.tables = parked.tables || []; paraIndex.total = parked.ranges.length; paraIndex.model = xModel;
       paraIndex.revision = reviewRevision; paraIndex.viewKey = key; paraIndex.viewMode = 'all';
       return paraIndex;
     }
     retireRanges(parked.ranges);
   }
   for (const [k, p] of parkedParaIndexes) if (p.model !== xModel) { retireRanges(p.ranges); parkedParaIndexes.delete(k); }
-  const ranges = [], owned = [];
+  const ranges = [], owned = [], tables = [];
   const text = xModel.getText();
   const en = text.createEnumeration();
   owned.push(text, en);
   while (en.hasMoreElements()) {
     const el = en.nextElement();
     if (el.supportsService && el.supportsService('com.sun.star.text.Paragraph')) ranges.push(el);
-    else owned.push(el); // tables etc. are not indexed
+    else {
+      owned.push(el); // tables etc. are not indexed as paragraphs
+      // Remember where a table sits (by name, not by its proxy: owned proxies are released) so reads can show it
+      // in place; without this a correct table was invisible to doc_get_document_text (dev-board#2255).
+      try { if (el.supportsService && el.supportsService('com.sun.star.text.TextTable')) tables.push({ before: ranges.length, name: el.getName() }); } catch (e) {}
+    }
   }
   retiredParaRanges.push(owned);
-  paraIndex.ranges = ranges; paraIndex.total = ranges.length; paraIndex.model = xModel;
+  paraIndex.ranges = ranges; paraIndex.tables = tables; paraIndex.total = ranges.length; paraIndex.model = xModel;
   paraIndex.revision = reviewRevision; paraIndex.viewKey = key;
   try { paraIndex.viewMode = revisionViewState().mode; } catch (e) { paraIndex.viewMode = ''; }
   return paraIndex;
@@ -3127,6 +3145,32 @@ function resolveWriterTable(p) {
     try { if (tables.getByIndex(i).getName() === name) { index = i; break; } } catch (e) {}
   }
   return { table: table, name: name, index: index, count: count };
+}
+// doc_get_document_text 里就地标出的表格（dev-board#2255）：只给位置、表名、行列数和首行（至多 TABLE_FIRST_ROW_CHARS 字），
+// 加 doc_table_read 的提示——模型知道这里有张表、读全文时找得到它，但不为整张表的文字付费。
+// 只读；取不到格（合并/拆分）就跳过那一格，不编造（之前读不到表，模型会以为表没写进去、反复「修」它）。
+const TABLE_FIRST_ROW_CHARS = 80;
+function tableMarker(t) {
+  const out = { beforeParagraph: t.before, tableName: t.name };
+  let tables = null, table = null;
+  try {
+    tables = xModel.getTextTables();
+    if (!tables.hasByName(t.name)) { out.unreadable = true; return out; }
+    table = tables.getByName(t.name);
+    const dims = tableDims(table);
+    if (dims.error) { out.unreadable = true; return out; }
+    out.rows = dims.rows; out.cols = dims.cols;
+    const line = [];
+    for (let c = 0; c < dims.cols && dims.rows > 0; c++) {
+      let v = '';
+      try { const cell = table.getCellByName(cellName(c, 0)); if (cell) v = String(cell.getString()); releaseUno(cell); } catch (e) {}
+      line.push(v);
+    }
+    const first = line.join(' | ');
+    out.firstRow = first.length > TABLE_FIRST_ROW_CHARS ? first.slice(0, TABLE_FIRST_ROW_CHARS) + '…' : first;
+  } catch (e) { out.unreadable = true; } finally { releaseUno(table, tables); }
+  out.more = 'doc_table_read(tableName=' + JSON.stringify(t.name) + ')';
+  return out;
 }
 // 表格行列数。合并/拆分过的表 getColumns 只报"网格列"，不代表每行都有那么多格。
 function tableDims(table) {
@@ -6989,11 +7033,16 @@ const EXEC = {
       // 最小修订颗粒度：选区与新文本只差几个字时，只对差异字符落修订。仅在修订
       // 模式开启时启用——RecordChanges 关闭意味着调用方要的是硬替换（如测试 reset）。
       let rcOn = false; try { rcOn = !!xModel.getPropertyValue('RecordChanges'); } catch (e) {}
-      if (rcOn && (vc.getString() || '').length > 0 && applyMinimalRedline(vc, p.text || '')) {
-        vc.collapseToEnd();
-        return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
-      }
-      if ((vc.getString() || '').length > 0) vc.setString(''); // drop the selection (tracked)
+      // inside one table cell the view cursor reads '': work on the controller's range there (dev-board#2268)
+      const cell = cellTextSelection(vc);
+      try {
+        const sel = cell || vc;
+        if (rcOn && (sel.getString() || '').length > 0 && applyMinimalRedline(sel, p.text || '')) {
+          vc.collapseToEnd();
+          return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
+        }
+        if ((sel.getString() || '').length > 0) sel.setString(''); // drop the selection (tracked)
+      } finally { releaseUno(cell); }
       vc.collapseToEnd();
       insertTextAtCursor(vc, p.text || '');
       vc.collapseToEnd();
@@ -8879,6 +8928,11 @@ const EXEC = {
       }
       const r = { success: true, revision: currentReviewRevision(), scope: 'body-paragraphs', totalParagraphs: total, startParagraph: start, returned: paragraphs.length, paragraphs: paragraphs };
       if (start + paragraphs.length < total) { r.truncated = true; r.nextStartParagraph = start + paragraphs.length; }
+      // Tables do not take paragraph numbers; list the ones inside this page where they sit. A table with
+      // before == k stands just before paragraph k; the last page also takes tables after the last paragraph.
+      const end = start + paragraphs.length;
+      const inPage = (ix.tables || []).filter(function (t) { return t.before >= start && (t.before < end || (!r.truncated && t.before === total)); });
+      if (inPage.length) r.tables = inPage.map(tableMarker);
       return r;
     });
   },
@@ -8955,9 +9009,15 @@ const EXEC = {
   // select first (user sees what's about to go), then cut.
   delete_selection() {
     const vc = ctrl.getViewCursor();
-    const had = (vc.getString() || '');
+    const cell = cellTextSelection(vc);
+    let had = '';
+    try { had = String((cell || vc).getString() || ''); } finally { releaseUno(cell); }
     if (had.length === 0) return { success: false, message: 'nothing selected — select_paragraph / set_selection first' };
-    const r = acrossHiddenMark(function () { vc.setString(''); }, '删除', true, true);
+    // read the cell range again inside: the hidden-deletion detour may change the selection before calling this
+    const r = acrossHiddenMark(function () {
+      const c = cellTextSelection(vc);
+      try { (c || vc).setString(''); } finally { releaseUno(c); }
+    }, '删除', true, true);
     if (r && r.success === false) return r;   // the selection moved: nothing was deleted, say so
     return Object.assign({ success: true, deletedText: had.slice(0, 200), deletedChars: had.length }, verifySnapshot());
   },
@@ -11030,17 +11090,17 @@ const EXEC = {
     const own = at.touches.length === 1 && isOwnRevisionAuthor(at.touches[0].author, humanAuthor) ? at.touches[0] : null;
     const resolveNow = at.hit || confirmed || own;
     const target = resolveNow || at.touches[0] || at.after;
-    if (!target) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
+    if (!target) return Object.assign(tableFail('No tracked change at the cursor'), { code: 'NO_REVISION_AT_CURSOR' });
     if (p && p.__revisionViewBefore === 'final' && target.type === 'Delete') {
-      return Object.assign(tableFail('最终稿视图里看不到这条删除修订，请切换到显示修订的视图后再处置'), { code: 'HIDDEN_IN_FINAL_VIEW' });
+      return Object.assign(tableFail('This deletion is hidden in the Final view; switch to a view that shows changes to resolve it'), { code: 'HIDDEN_IN_FINAL_VIEW' });
     }
     if (resolveNow) {
       const expect = target.identifier ? { expectedRevisions: [{ identifier: target.identifier }] } : {};
       return EXEC.resolve_revision(Object.assign({ index: target.index, action: action }, expect));
     }
     const r = redlineAt(target.index);
-    if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('光标处没有修订'), { code: 'NO_REVISION_AT_CURSOR' });
-    return Object.assign(tableFail('已选中最近的一条修订；再点一次处置它'),
+    if (!r || !selectRedlineRange(r, false)) return Object.assign(tableFail('No tracked change at the cursor'), { code: 'NO_REVISION_AT_CURSOR' });
+    return Object.assign(tableFail('The nearest tracked change is selected; press again to resolve it'),
       { code: 'MOVED_TO_NEXT_REVISION', index: target.index, identifier: atCursorToken(target), type: target.type, author: target.author });
   },
   // 逐条处置。**光标摆放是硬要求**（真机探针实证）：视图光标必须跨过 redline

@@ -30,7 +30,6 @@ public class PdfVisualTools implements AgentToolComponent {
     private final StorageServiceFactory storage;
     private final ProjectMemberService members;
     private final ChatModelFactory models;
-    private final AuxModelResolver auxiliary;
     private final TokenUsageService usage;
 
     @ToolMeta(displayName = "检查页面设计", category = "pdf")
@@ -60,7 +59,9 @@ public class PdfVisualTools implements AgentToolComponent {
             byte[] reference = referenceFileId == null ? null : readPdf(referenceFileId);
             return PlatformAiUserScope.call(userId, () -> {
                 try {
-                    String modelId = auxiliary.auxModelId();
+                    // dev-board#2280 Q3：零留存会话用会话模型自己看图，它不能看图就不看
+                    String modelId = models.visionHelperModelId(models.helperKeyModel());
+                    if (modelId == null) throw new IllegalArgumentException(ChatModelFactory.zeroRetentionNoVisionNotice());
                     if (!models.effectiveModelSupportsVision(modelId))
                         throw new IllegalArgumentException(LangText.of("辅助模型不支持图像，尚未进行视觉检查", "The auxiliary model cannot read images; visual inspection has not run"));
                     List<Content> content = new ArrayList<>();
@@ -69,7 +70,7 @@ public class PdfVisualTools implements AgentToolComponent {
                     if (reference != null) result.put("reference", addPages(content, reference, refStart, refStart + 2, "REFERENCE"));
                     result.put("document", addPages(content, target, startPage, endPage, "DOCUMENT"));
                     models.ensurePaidAccess(userId);
-                    var response = models.getAuxChatModel(Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
+                    var response = models.getChatModel(modelId, Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
                     if (response != null && response.tokenUsage() != null) usage.recordUsage(projectId, userId, modelId, response.tokenUsage(), null);
                     if (response == null || response.content() == null || response.content().text().isBlank())
                         throw new IllegalStateException(LangText.of("视觉检查未返回结果", "Visual inspection returned no result"));

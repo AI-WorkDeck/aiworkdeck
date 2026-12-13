@@ -5,16 +5,39 @@ package com.checkba.config;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.metrics.buffering.BufferingApplicationStartup;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class StartupTraceTest {
+    /** Steps get fixed durations from a hand-advanced clock: no wall-clock sleep, so a slow runner cannot reorder them. */
+    private static final class StepClock extends Clock {
+        Instant now = Instant.EPOCH;
+        void advance(long ms) { now = now.plus(Duration.ofMillis(ms)); }
+        @Override public Instant instant() { return now; }
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+    }
+
     @Test void slowestStepsComeFirstWithTheirTags() throws Exception {
-        var startup = new BufferingApplicationStartup(100);
-        startup.start("fast").end();
+        var clock = new StepClock();
+        // the Clock constructor is package-private in Spring Boot
+        var ctor = BufferingApplicationStartup.class.getDeclaredConstructor(int.class, Clock.class);
+        ctor.setAccessible(true);
+        BufferingApplicationStartup startup = ctor.newInstance(100, clock);
+        var fast = startup.start("fast");
+        clock.advance(5);
+        fast.end();
         var slow = startup.start("spring.beans.instantiate").tag("beanName", "entityManagerFactory");
-        Thread.sleep(30);
+        clock.advance(30);
         slow.end();
-        startup.start("other").end();
+        var other = startup.start("other");
+        clock.advance(1);
+        other.end();
         var events = startup.drainBufferedTimeline().getEvents();
         String out = StartupTrace.format(events, 2);
         assertTrue(StartupTrace.totals(events, 1).endsWith("x1     spring.beans.instantiate"), StartupTrace.totals(events, 1));

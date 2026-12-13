@@ -18,6 +18,7 @@ export default {
   "quotaExhaustedNotice": "> **Kredit layanan AI habis**: saldo atau kuota untuk kanal saat ini telah habis. Jika menggunakan kunci sendiri, isi ulang di penyedia Anda (seperti OpenRouter); jika menggunakan kanal AI WorkDeck Cloud, periksa alokasi kredit di halaman akun.",
   "contextOverflowNotice": "> **Percakapan melebihi jendela konteks model**: kompresi otomatis telah dicoba tetapi masih tidak muat. Mulailah percakapan baru, atau lampirkan lebih sedikit atau file yang lebih pendek.",
   "networkUnreachableNotice": "> **Koneksi jaringan gagal**: perangkat ini tidak dapat menjangkau layanan AI (jaringan mungkin terputus atau ada masalah pada pengaturan jaringan). Periksa koneksi Anda dan kirim ulang pesan.",
+  "dataPolicyUnavailableNotice": "> **Model untuk sementara tidak tersedia.** Coba lagi sebentar lagi, atau pilih model lain.",
   "interruptedRunEndedNotice": "> **Koneksi sempat terputus**: proses ini selesai di latar belakang saat koneksi terputus, sehingga teks di atas mungkin tidak lengkap. Muat ulang halaman atau buka kembali percakapan ini untuk melihat catatan lengkap.",
   "internalErrorNotice": "> **Proses ini terhenti karena kesalahan internal**: pekerjaan yang sudah selesai dan log eksekusi alat telah disimpan dan tetap terlihat di riwayat. Kirim pesan lain untuk melanjutkan; jika terus berulang, gunakan tombol umpan balik di kanan bawah untuk mengirimkan percakapan ini kepada kami.",
   "subtaskStarted": "Subtugas dimulai",

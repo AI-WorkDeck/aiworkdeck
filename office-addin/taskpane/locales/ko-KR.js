@@ -96,6 +96,7 @@ export default {
   "recharge": "충전",
   "rechargeTitle": "웹사이트 계정 페이지에서 충전 또는 Personal Pro 구독 (브라우저에서 열림)",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "dataPolicyUnavailableNotice": "모델을 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하거나 다른 모델을 선택하세요.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

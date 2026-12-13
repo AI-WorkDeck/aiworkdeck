@@ -60,7 +60,7 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - 签名 Ed25519，覆盖包内每个文件的 SHA-256；canonical JSON 两端必须逐字节一致
   （键序 files < id < publishedAt < version），改任一侧都要重跑
   `CrossLanguageSignatureTest` 对拍。
-- 公钥配 `ai.plugins.registry-public-key`，**默认留空即拒绝一切在线安装**。
+- 公钥配 `ai.plugins.registry-public-key`，**默认留空即拒绝一切在线安装**。可并列多个 PEM 块（密钥轮换期新旧并存，dev-board#2310），任一公钥验通即有效；解析/验签唯一出口 `util/RegistryPublicKeys`（插件安装、来源 receipt、资源包三处共用），坏块只 WARN 不连累其它块，全坏 = 未配置。测试：`PluginMarketServiceTest` / `NativePackServiceTest` 的 `keyRing*`。
 - 安装后插件默认禁用，配合「禁用即不加载 JAR」，用户确认前不执行任何插件代码。
 - 官网侧实现在 aiworkdeckweb：`lib/plugins-store.ts`（受理检查）、
   `lib/plugin-signing.ts`（签名）、`lib/plugin-scan.ts`（常量池扫描 + permissions 交叉验证）、

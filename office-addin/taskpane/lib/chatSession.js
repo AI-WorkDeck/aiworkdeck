@@ -1313,6 +1313,9 @@ function handleEvent(evt, dataStr) {
       if (msg.includes('AI_QUOTA_EXHAUSTED')) {
         currentAssistant.error = t('quotaExhaustedNotice')
         currentAssistant.errorKind = 'quota'
+      } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
+        // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
+        currentAssistant.error = t('dataPolicyUnavailableNotice')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
         currentAssistant.error = msg || t('quotaExhaustedNotice')
         currentAssistant.errorKind = 'quota'

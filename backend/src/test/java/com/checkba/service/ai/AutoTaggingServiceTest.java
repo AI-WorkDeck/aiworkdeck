@@ -40,7 +40,6 @@ class AutoTaggingServiceTest {
                 mock(TagService.class),
                 fileTagService,
                 documentTextService,
-                mock(AuxModelResolver.class),
                 mock(TokenUsageService.class));
     }
 

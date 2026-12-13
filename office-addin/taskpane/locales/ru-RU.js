@@ -96,6 +96,7 @@ export default {
   "recharge": "Пополнить",
   "rechargeTitle": "Пополните баланс или оформите Personal Pro на сайте (откроется в браузере)",
   "quotaExhaustedNotice": "На вашем аккаунте закончились Credits; этот запрос был остановлен. Пополните баланс и отправьте это сообщение повторно, чтобы продолжить.",
+  "dataPolicyUnavailableNotice": "Модель временно недоступна. Повторите попытку чуть позже или выберите другую модель.",
   "addinDefaultProjectName": "Временный проект плагина",
   "newProjectOption": "+ Новый проект",
   "newProjectTitle": "Новый проект",

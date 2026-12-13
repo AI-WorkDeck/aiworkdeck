@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs'
 
 const src = readFileSync(new URL('../../src/pages/project-overview/librePool.js', import.meta.url), 'utf8')
 const GiB = 1024 ** 3
-function vmFor(totalBytes, timers = { setTimeout, clearTimeout }) {
+function vmFor(totalBytes, timers = { setTimeout, clearTimeout }, platform, sample) {
   const body = src.replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '')
     .replace(/export const librePoolMethods = \{/, 'return {')
-  const methods = new Function('isDesktopHost', 'host', 'setTimeout', 'clearTimeout', body)(() => true, totalBytes === undefined ? {} : { systemMemory: { totalBytes } }, timers.setTimeout, timers.clearTimeout)
+  const methods = new Function('isDesktopHost', 'host', 'setTimeout', 'clearTimeout', body)(() => true, totalBytes === undefined ? {} : { systemMemory: { totalBytes, ...(sample ? { sample } : {}) }, ...(platform ? { chrome: { platform } } : {}) }, timers.setTimeout, timers.clearTimeout)
   const vm = {
     libreLruKeys: [], libreSpares: [], _libreRefs: {}, _libreExecMap: {},
     pdfKeepAliveKeys: [],
@@ -207,6 +207,239 @@ test('8 GiB keeps active document and one recent background document; adopted en
   await settle()
   assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:2'])
   assert.equal(vm.libreSpares.length, 0)
+})
+// dev-board#2218: Windows below 12 GiB keeps one engine; macOS and Linux keep the budget above.
+// A live shell (sample() present) with no room; a shell without sample() is covered below (inert, = 0.94.3).
+const winVm = total => vmFor(total, undefined, 'win32', () => null)
+for (const total of [8 * GiB, 11.9 * GiB]) {
+  test(`Windows below 12 GiB (${total / GiB} GiB) only the active document keeps an engine; adopted entries leave too (dev-board#2218)`, async () => {
+    const vm = winVm(total)
+    const first = add(vm, 'left', 1)
+    vm.libreSpares.push({ key: 1, file: first })
+    add(vm, 'left', 2)
+    add(vm, 'left', 3)
+    await settle()
+    assert.deepEqual(vm.libreLruKeys, ['left:3'])
+    assert.equal(vm.libreSpares.length, 0)
+  })
+}
+test('Windows at 12 GiB keeps background documents as before (dev-board#2218 boundary)', async () => {
+  const vm = winVm(12 * GiB)
+  add(vm, 'left', 1)
+  add(vm, 'left', 2)
+  add(vm, 'left', 3)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:2', 'left:1'])
+})
+// dev-board#2218 adaptive: with room, Windows below 12 GiB keeps the previous document's engine too.
+const ROOMY = { availableBytes: 3 * GiB, commitUsedBytes: 5 * GiB, commitLimitBytes: 10 * GiB }
+function fakeTimers() {
+  const pending = new Map()
+  let seq = 0
+  return {
+    pending,
+    timers: { setTimeout(fn, ms) { const id = ++seq; pending.set(id, { fn, ms }); return id }, clearTimeout(id) { pending.delete(id) } },
+    fire(ms) { for (const [id, t] of [...pending]) if (t.ms === ms) { pending.delete(id); t.fn() } },
+  }
+}
+test('Windows below 12 GiB with room keeps the previous document warm; the oldest still goes (dev-board#2218 adaptive)', async () => {
+  const vm = vmFor(8 * GiB, fakeTimers().timers, 'win32', () => ROOMY)
+  for (const id of [1, 2, 3]) add(vm, 'left', id)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:3', 'left:2'])
+  vm.activeFileIdLeft = 2
+  vm.onActiveOfficeFileChanged('left', vm.leftFiles[1])
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:3'], 'flipping between two contracts keeps both engines')
+})
+for (const [why, sample] of [
+  ['under 2 GiB available', { ...ROOMY, availableBytes: 1.9 * GiB }],
+  ['commit above 75%', { ...ROOMY, commitUsedBytes: 7.6 * GiB }],
+  ['no live sample (older shell)', null],
+  ['an empty sample', { availableBytes: null, commitUsedBytes: null, commitLimitBytes: null }],
+]) {
+  test(`Windows below 12 GiB keeps one engine with ${why} (dev-board#2218 adaptive)`, async () => {
+    const t = fakeTimers()
+    const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+    for (const id of [1, 2, 3]) add(vm, 'left', id)
+    await settle()
+    assert.deepEqual(vm.libreLruKeys, ['left:3'])
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without room')
+  })
+}
+for (const [total, kept] of [[8 * GiB, ['left:3', 'left:2']], [11.9 * GiB, ['left:3', 'left:2', 'left:1']]]) {
+  test(`a shell without systemMemory.sample (0.94.x patch shell, v0.94.1 preload) leaves the pool as 0.94.3 on Windows ${total / GiB} GiB: no one-engine budget, no pressure check (dev-board#2218)`, async () => {
+    const t = fakeTimers()
+    const vm = vmFor(total, t.timers, 'win32')
+    for (const id of [1, 2, 3]) add(vm, 'left', id)
+    await settle()
+    assert.deepEqual(vm.libreLruKeys, kept)
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no pressure check without a sample')
+  })
+}
+test('Windows below 12 GiB evicts the warm previous engine once memory gets tight, then stops checking (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  const saves = []
+  add(vm, 'left', 1, async () => { saves.push(1); return true })
+  add(vm, 'left', 2)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'])
+  assert.ok([...t.pending.values()].some(p => p.ms === 30000), 'pressure check armed while a background engine is resident')
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'still roomy: nothing evicted')
+  sample = { ...ROOMY, commitUsedBytes: 8 * GiB }
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2'])
+  assert.deepEqual(saves, [1], 'the document being evicted is saved first')
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no background engine left: no more checks')
+})
+test('a failed save under pressure is not retried every 30 s; the bounded evict retry takes over (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  let saves = 0
+  add(vm, 'left', 1, async () => { saves++; return false })
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.equal(saves, 1)
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'unsaved copy kept')
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'pressure check stopped')
+  assert.ok([...t.pending.values()].some(p => p.ms === 5000), 'bounded evict retry scheduled')
+})
+// Review of #2245, finding 2: the check must not stop for good while memory is still tight.
+test('memory recovered during the save keeps the engine, and the check re-arms (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  add(vm, 'left', 1, async () => { sample = ROOMY; return true })
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'room came back during the save: kept')
+  assert.ok([...t.pending.values()].some(p => p.ms === 30000), 'pressure check re-armed')
+  vm._libreRefs['left:1'].flushSave = async () => true
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2'], 'evicted once memory is tight again')
+})
+test('after the bounded evict retries run out, the 30 s check takes over, one save attempt per tick (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  let saves = 0
+  let ok = false
+  add(vm, 'left', 1, async () => { saves++; return ok })
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  for (const ms of [5000, 10000, 15000]) {
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'retry owns the key: no 30 s check at ' + ms)
+    t.fire(ms)
+    await settle()
+  }
+  assert.equal(saves, 4, 'first attempt + 3 bounded retries')
+  assert.deepEqual(vm.libreLruKeys, ['left:2', 'left:1'], 'unsaved copy kept')
+  assert.equal([...t.pending.values()].filter(p => p.ms === 30000).length, 1, 'retries exhausted: the 30 s check re-armed')
+  t.fire(30000)
+  await settle()
+  assert.equal(saves, 5, 'one save attempt per tick')
+  ok = true
+  t.fire(30000)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:2'], 'evicted once the save works')
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000), 'no background engine left: no more checks')
+})
+test('re-activating the background document while its pressure-eviction save is in flight keeps it (dev-board#2218 adaptive)', async () => {
+  let sample = ROOMY
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => sample)
+  let release
+  const first = add(vm, 'left', 1, () => new Promise(r => { release = r }))
+  add(vm, 'left', 2)
+  await settle()
+  sample = { ...ROOMY, availableBytes: GiB }
+  t.fire(30000)
+  await settle()
+  assert.equal(typeof release, 'function', 'eviction save in flight')
+  vm.activeFileIdLeft = 1
+  vm.onActiveOfficeFileChanged('left', first)
+  release(true)
+  await settle()
+  await settle()
+  assert.ok(vm.libreLruKeys.includes('left:1'), 're-activated document keeps its engine')
+  assert.equal(vm.libreLruKeys[0], 'left:1')
+})
+// Review of #2245, finding 4: closing the split unloads the right pane; its LRU key must not keep a check alive.
+test('a right-pane key with split view off does not arm the pressure check (dev-board#2218 adaptive)', async () => {
+  const t = fakeTimers()
+  const vm = vmFor(8 * GiB, t.timers, 'win32', () => ROOMY)
+  add(vm, 'right', 7)
+  add(vm, 'left', 1)
+  await settle()
+  vm.splitMode = false
+  vm.scheduleLibrePressureCheck()
+  assert.ok(![...t.pending.values()].some(p => p.ms === 30000))
+})
+test('pressure checks never run outside Windows below 12 GiB (dev-board#2218 adaptive)', async () => {
+  for (const [platform, total] of [['darwin', 8 * GiB], ['win32', 16 * GiB]]) {
+    const t = fakeTimers()
+    const vm = vmFor(total, t.timers, platform, () => ROOMY)
+    for (const id of [1, 2]) add(vm, 'left', id)
+    await settle()
+    assert.ok(![...t.pending.values()].some(p => p.ms === 30000), platform + ' ' + total)
+  }
+})
+for (const platform of ['darwin', 'linux']) {
+  test(`${platform} at 8 GiB keeps the active and one background engine; 11.9 GiB keeps all (dev-board#2218 Windows only)`, async () => {
+    const small = vmFor(8 * GiB, undefined, platform)
+    const large = vmFor(11.9 * GiB, undefined, platform)
+    for (const vm of [small, large]) for (const id of [1, 2, 3]) add(vm, 'left', id)
+    await settle()
+    assert.deepEqual(small.libreLruKeys, ['left:3', 'left:2'])
+    assert.deepEqual(large.libreLruKeys, ['left:3', 'left:2', 'left:1'])
+  })
+}
+test('Windows below 12 GiB switching back saves the document being left before its engine goes (dev-board#2218)', async () => {
+  const vm = winVm(8 * GiB)
+  const order = []
+  const a = add(vm, 'left', 1, async () => { order.push('save 1'); return true })
+  add(vm, 'left', 2, async () => { order.push('save 2'); return true })
+  await settle()
+  assert.deepEqual(order, ['save 1'])
+  assert.deepEqual(vm.libreLruKeys, ['left:2'])
+  vm.activeFileIdLeft = a.id
+  vm._libreRefs['left:1'] = { file: a, ready: true, flushSave: async () => true }
+  vm.onActiveOfficeFileChanged('left', a)
+  await settle()
+  assert.deepEqual(order, ['save 1', 'save 2'])
+  assert.deepEqual(vm.libreLruKeys, ['left:1'])
+})
+test('Windows below 12 GiB split view keeps both active documents and drops the background one (dev-board#2218)', async () => {
+  const vm = winVm(8 * GiB)
+  add(vm, 'right', 1)
+  add(vm, 'left', 2)
+  add(vm, 'left', 3)
+  await settle()
+  assert.deepEqual(vm.libreLruKeys, ['left:3', 'right:1'])
+})
+test('Windows below 12 GiB: a failed save keeps the only unsaved copy (dev-board#2218)', async () => {
+  const vm = winVm(8 * GiB)
+  add(vm, 'left', 1, async () => false)
+  add(vm, 'left', 2)
+  await settle()
+  assert.ok(vm.libreLruKeys.includes('left:1'))
 })
 test('two active split documents reserve both slots even when an inactive document is more recent', async () => {
   const vm = vmFor(8 * GiB)

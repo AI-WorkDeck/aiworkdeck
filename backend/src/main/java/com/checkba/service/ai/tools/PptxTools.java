@@ -48,6 +48,9 @@ import java.util.stream.Collectors;
 @Slf4j
 public class PptxTools implements AgentToolComponent {
 
+    /** PPT calls for a listed model sent through an old pptx component without the provider filter (#2274 option c). */
+    static final java.util.concurrent.atomic.AtomicLong UNFILTERED_PPT_SENDS = new java.util.concurrent.atomic.AtomicLong();
+
     private final PptxServiceClient pptxServiceClient;
     private final ProjectFileService projectFileService;
     private final ProjectFileRepository projectFileRepository;
@@ -865,13 +868,25 @@ public class PptxTools implements AgentToolComponent {
         log.info("Building PPT model config: provider={}, textModel={} (requested={}), imageModel={}",
                 provider, textModel, modelId, imageModel);
 
-        return PptxServiceClient.ModelConfig.builder()
+        PptxServiceClient.ModelConfig config = PptxServiceClient.ModelConfig.builder()
                 .provider("openai")  // pptx-service 侧的 SDK 格式：OpenRouter 与平台通道都是 OpenAI 兼容
                 .apiKey(apiKey)
                 .apiBase(apiBase)
                 .textModel(textModel)
                 .imageModel(imageModel)
                 .build();
+        // 零留存 / 优先供应商（#2274 评审 M1）：pptx-service 自己调 OpenRouter，名单内模型的 provider 对象随配置下发
+        boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
+        config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
+        config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
+        // 旧版 PPT 组件不认 provider 对象：照旧发送（不拦），只记次数（模型 + 时间，无内容）；正式修复见 dev-board#2266
+        if ((config.getTextProviderRouting() != null || config.getImageProviderRouting() != null)
+                && !pptxServiceClient.supportsProviderRouting()) {
+            log.warn("PPT call without provider routing: installed pptx component predates provider_routing;"
+                    + " textModel={} imageModel={} count={}", textModel, imageModel,
+                    UNFILTERED_PPT_SENDS.incrementAndGet());
+        }
+        return config;
     }
 
     /**

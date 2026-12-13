@@ -47,7 +47,7 @@ class MeetingAutoInterviewServiceTest {
         when(settings.get(anyString(), anyString())).thenReturn("false");
         when(transcription.isConfigured()).thenReturn(true);
         service = new MeetingAutoInterviewService(meetings, meetingService, transcription, settings, messages,
-                mock(ObjectProvider.class), mock(ObjectProvider.class), mock(ObjectProvider.class));
+                mock(ObjectProvider.class), mock(ObjectProvider.class));
         drafts = new ArrayList<>();
         service.drafter = (projectId, userId, system, user) -> { drafts.add(user); return "问：你好\n答：好"; };
     }

@@ -26,3 +26,7 @@ class TestHealthEndpoint:
         assert 'status' in data
         assert 'message' in data
 
+    def test_health_advertises_provider_routing(self, client):
+        """主后端据此判断 PPT 组件会不会转发零留存 provider 对象（#2274）"""
+        data = client.get('/health').get_json()
+        assert data['capabilities']['provider_routing'] is True

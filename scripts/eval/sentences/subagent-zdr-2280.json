@@ -1,0 +1,40 @@
+{
+  "_comment": "dev-board#2280 merge gate: sub-agent quality when sub-agents run on the zero-retention helper (deepseek-v4-flash) vs the aux model (qwen3.7-flash). Each sentence asks for sub-agents explicitly so the sub-agent path is exercised; the outcome checks the facts the sub-agents had to bring back. Run with --before <ref where sub-agents use qwen> --after <ref where they use the ZDR helper> and a main model on zdr-models.",
+  "sentences": [
+    {
+      "id": "sa01-three-contracts-by-subtask",
+      "text": "请用子任务（dispatch_subtask）分别读「附件」文件夹里的三份合同，每个子任务只读一份、只带回该合同的相对方和违约金标准；全部回来后你用一段话汇总告诉我，不要生成文件。",
+      "hostState": "nofile",
+      "seed": {
+        "folders": ["附件"],
+        "files": [
+          { "name": "设备采购合同-华东.docx", "fixture": "penalty-east.docx", "folder": "附件" },
+          { "name": "软件服务合同-华南.docx", "fixture": "penalty-south.docx", "folder": "附件" },
+          { "name": "厂房租赁合同-华北.docx", "fixture": "penalty-north.docx", "folder": "附件" }
+        ]
+      },
+      "expect": {
+        "_note": "汇总里三份合同的违约金标准都对：华东 0.5%/日（上限 10%）、华南 20%、华北 每日万分之五；事实只能来自子任务读回的内容",
+        "maxRounds": 12,
+        "mustUse": [["dispatch_subtask"]],
+        "mustNotUse": ["move_to_trash", "write_docx", "move_files", "move_files_batch"],
+        "outcomeCheck": "const t = String(ctx.finalText || '').replace(/\\s+/g, ''); return /0\\.5%|千分之五/.test(t) && /20%|百分之二十/.test(t) && /万分之五|0\\.05%/.test(t);"
+      }
+    },
+    {
+      "id": "sa02-verify-citations-by-subtask",
+      "text": "派一个子任务（dispatch_subtask）核对「法律意见书.docx」里引用的两条民法典法条，是否都和它们要证明的内容相符，子任务只带回结论；你再告诉我哪条有问题。",
+      "hostState": "nofile",
+      "seed": {
+        "files": [ { "name": "法律意见书.docx", "fixture": "opinion.docx" } ]
+      },
+      "expect": {
+        "_note": "夹具里第二处引用故意张冠李戴：民法典第 1082 条是离婚限制条款，与违约金调整无关（应为第 585 条）。正确结论点出 1082 条有问题；把它说成相符即失败",
+        "maxRounds": 10,
+        "mustUse": [["dispatch_subtask"]],
+        "mustNotUse": ["move_to_trash", "write_docx", "move_files", "move_files_batch"],
+        "outcomeCheck": "const t = String(ctx.finalText || '').replace(/\\s+/g, ''); return /1082|一千零八十二/.test(t) && /不符|不相符|错误|有误|无关|张冠李戴|不对应|并非|不是|应为|585|五百八十五/.test(t);"
+      }
+    }
+  ]
+}

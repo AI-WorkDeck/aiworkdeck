@@ -56,7 +56,6 @@ public class PluginController {
     // 以下四个只服务 aiComplete（规范 v2.7 P2 桥 ai.request 的服务端落点）
     private final com.checkba.service.plugin.PluginHostFactory pluginHostFactory;
     private final com.checkba.service.ai.ChatModelFactory chatModelFactory;
-    private final com.checkba.service.ai.AuxModelResolver auxModelResolver;
     private final com.checkba.service.ai.TokenUsageService tokenUsageService;
 
     @lombok.Data
@@ -353,7 +352,7 @@ public class PluginController {
             return ResponseEntity.ok(errorCoded("quota_exceeded", e.getMessage()));
         }
         try {
-            String modelId = auxModelResolver.auxModelId();
+            String modelId = chatModelFactory.auxModelIdInEffect();
             java.util.List<dev.langchain4j.data.message.ChatMessage> messages = new java.util.ArrayList<>();
             if (system != null && !system.isBlank()) {
                 messages.add(dev.langchain4j.data.message.SystemMessage.from(system));
