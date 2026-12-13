@@ -202,7 +202,8 @@ models/ 已验证过这一点），pack 同享此保障。
 ### 4.2 安装事务（幂等、可续传、失败回滚）
 
 1. 拉 `manifest.json` + `.sig`，内置公钥验签，**失败即中止**（不落任何文件）；
-   公钥未配置 = 拒绝一切安装（与 JAR 插件同语义）。
+   公钥未配置 = 拒绝一切安装（与 JAR 插件同语义）。公钥配置可含多个 PEM 块（轮换期新旧并存），
+   任一公钥验通即有效，规则同 PLUGIN_DISTRIBUTION §5。
 2. 校验 `minAppVersion`（不满足则提示升级应用）与 `engineApi`（宿主不认识则拒装）。
 3. 按平台过滤 components，逐个下载到 `.staging/<id>-<version>/<archive>.part`：
    HTTP Range 断点续传（本地已有 `.part` 时带 `Range: bytes=<len>-`，服务器不支持

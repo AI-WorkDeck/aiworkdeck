@@ -8,6 +8,7 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.checkba.service.LangText;
+import com.checkba.util.RegistryPublicKeys;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -37,15 +38,10 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.DigestOutputStream;
-import java.security.KeyFactory;
 import java.security.MessageDigest;
-import java.security.PublicKey;
-import java.security.Signature;
-import java.security.spec.X509EncodedKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -1208,7 +1204,7 @@ public class NativePackService {
      * 说明这条分发链路上有人动过手脚，换个镜像继续找是错的方向。
      */
     Manifest fetchAndVerifyManifest(String packId) {
-        if (publicKeyPem == null || publicKeyPem.isBlank()) {
+        if (RegistryPublicKeys.parse(publicKeyPem).isEmpty()) {
             throw new IllegalStateException(LangText.of(
                     "未配置注册表公钥（ai.plugins.registry-public-key），拒绝安装资源包",
                     "Registry public key not configured (ai.plugins.registry-public-key); pack installation refused"));
@@ -1246,11 +1242,7 @@ public class NativePackService {
 
     boolean verifySignature(byte[] manifestBytes, String signatureB64) {
         try {
-            PublicKey key = parsePublicKey(publicKeyPem);
-            Signature verifier = Signature.getInstance("Ed25519");
-            verifier.initVerify(key);
-            verifier.update(manifestBytes);
-            return verifier.verify(Base64.getDecoder().decode(signatureB64.trim()));
+            return RegistryPublicKeys.verify(publicKeyPem, manifestBytes, signatureB64.trim());
         } catch (Exception e) {
             log.error("Pack manifest signature verification error: {}", e.getMessage());
             return false;
@@ -1811,14 +1803,6 @@ public class NativePackService {
             sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
         }
         return sb.toString();
-    }
-
-    private static PublicKey parsePublicKey(String pem) throws Exception {
-        String base64 = pem.replace("-----BEGIN PUBLIC KEY-----", "")
-                .replace("-----END PUBLIC KEY-----", "")
-                .replaceAll("\\s", "");
-        byte[] der = Base64.getDecoder().decode(base64);
-        return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(der));
     }
 
     private static List<String> strList(JSONArray arr) {

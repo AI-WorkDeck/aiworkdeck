@@ -111,6 +111,11 @@ sandbox iframe 里、能力经 postMessage 桥按 manifest 权限裁剪——风
 （PKCS#8 PEM），公钥硬编码在桌面端 `ai.plugins.registry-public-key` 配置默认值中。
 私钥泄露的处置方式是换密钥 + 客户端随版本更新公钥 + 全量重签。
 
+**轮换（dev-board#2310）**：`ai.plugins.registry-public-key` 可在同一块里并列多个 PEM 公钥块，
+签名在任一公钥下验通即有效（解析与验签统一在 `com.checkba.util.RegistryPublicKeys`）。
+两步走：①先发一版同时信任新旧公钥的客户端；②官网再切换签名私钥并重签。无法解析的块只记 WARN、
+不影响其它块；一块都解析不出等同未配置（拒绝一切在线安装）。
+
 **签名对象**：审核通过时对下面这个 canonical JSON（键按字典序、无多余空白）签名：
 
 ```json
