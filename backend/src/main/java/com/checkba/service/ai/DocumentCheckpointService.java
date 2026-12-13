@@ -355,4 +355,10 @@ public class DocumentCheckpointService {
         Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
         return perFile != null && !perFile.isEmpty();
     }
+
+    /** 本会话是否已为这份文件建好快照（撤销能覆盖到它）。 */
+    public boolean hasCheckpoint(String conversationId, Long fileId) {
+        Map<Long, Checkpoint> perFile = conversationId == null || fileId == null ? null : checkpoints.get(conversationId);
+        return perFile != null && perFile.containsKey(fileId);
+    }
 }
