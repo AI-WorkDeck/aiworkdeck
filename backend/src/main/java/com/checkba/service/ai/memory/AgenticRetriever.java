@@ -36,7 +36,6 @@ public class AgenticRetriever {
     private final MemoryManager memoryManager;
     private final ChatModelFactory chatModelFactory;
     // 查询扩展走辅助模型（便宜档）并落账：deep_search 一次可能多打好几轮，此前既不换模型也不记账
-    private final com.checkba.service.ai.AuxModelResolver auxModelResolver;
     private final com.checkba.service.ai.TokenUsageService tokenUsageService;
 
     // 类级别共享的有界守护线程池：此前每次检索 new 一个 fixed pool（且泄漏线程），改为复用
@@ -226,7 +225,7 @@ public class AgenticRetriever {
                     : com.checkba.service.ai.PlatformAiUserScope.current();
             String conversationId = ctx != null ? ctx.conversationId() : null;
             tokenUsageService.recordUsage(projectId, userId,
-                    auxModelResolver.auxModelId(), response.tokenUsage(), conversationId);
+                    chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
             log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", e.getMessage());
         }

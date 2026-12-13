@@ -852,6 +852,133 @@ class PluginMarketServiceTest {
         return o.toString();
     }
 
+    // ==== 多公钥信任（密钥轮换，dev-board#2310） ====
+
+    private static String pem(KeyPair kp) {
+        return "-----BEGIN PUBLIC KEY-----\n"
+                + Base64.getMimeEncoder(64, "\n".getBytes()).encodeToString(kp.getPublic().getEncoded())
+                + "\n-----END PUBLIC KEY-----\n";
+    }
+
+    /** 由 signer 签名的 demo 插件，按 config 公钥配置安装；返回安装结果或抛出 */
+    private String installSignedBy(KeyPair signer, String config) throws Exception {
+        byte[] manifestBytes = "{\"id\":\"demo\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8);
+        Map<String, String> files = new TreeMap<>();
+        files.put("manifest.json", PluginMarketService.sha256Hex(manifestBytes));
+        KeyPair saved = keyPair;
+        keyPair = signer;
+        String sig;
+        try {
+            sig = sign(canonical("demo", "1.0.0", "2026-07-27T00:00:00Z", files));
+        } finally {
+            keyPair = saved;
+        }
+        return stubbed(config, files, sig, manifestBytes, null).install("demo");
+    }
+
+    private static void assertSignatureRejected(org.junit.jupiter.api.function.Executable install) {
+        IllegalStateException e = assertThrows(IllegalStateException.class, install);
+        assertTrue(e.getMessage().contains("签名验证失败") || e.getMessage().contains("Signature verification failed"),
+                e.getMessage());
+    }
+
+    @Test
+    @DisplayName("多公钥：A 签名 + 配置 [A] → 安装成功（单公钥行为不变）")
+    void keyRingSingleKeyAccepts() throws Exception {
+        assertEquals("demo", installSignedBy(keyPair, pem(keyPair)));
+    }
+
+    @Test
+    @DisplayName("多公钥：B 签名 + 配置 [A,B] → 安装成功")
+    void keyRingAcceptsSecondKey() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertEquals("demo", installSignedBy(b, pem(keyPair) + pem(b)));
+    }
+
+    @Test
+    @DisplayName("多公钥：A 签名 + 配置 [B,A] → 安装成功（顺序无关）")
+    void keyRingAcceptsFirstKeyListedLast() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertEquals("demo", installSignedBy(keyPair, pem(b) + "\n" + pem(keyPair)));
+    }
+
+    @Test
+    @DisplayName("多公钥：B 签名 + 配置 [A] → 拒绝")
+    void keyRingRejectsUntrustedKey() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertSignatureRejected(() -> installSignedBy(b, pem(keyPair)));
+        assertFalse(Files.exists(pluginsDir.resolve("demo")));
+    }
+
+    @Test
+    @DisplayName("多公钥：内容被篡改 + 配置 [A,B] → 拒绝")
+    void keyRingRejectsTamperedPayload() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        byte[] manifestBytes = "{\"id\":\"demo\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8);
+        Map<String, String> signedFiles = new TreeMap<>();
+        signedFiles.put("manifest.json", "0".repeat(64));
+        String sig = sign(canonical("demo", "1.0.0", "2026-07-27T00:00:00Z", signedFiles));
+        Map<String, String> served = new TreeMap<>();
+        served.put("manifest.json", PluginMarketService.sha256Hex(manifestBytes));
+        PluginMarketService svc = stubbed(pem(keyPair) + pem(b), served, sig, manifestBytes, null);
+        assertSignatureRejected(() -> svc.install("demo"));
+        assertFalse(Files.exists(pluginsDir.resolve("demo")));
+    }
+
+    @Test
+    @DisplayName("多公钥：一段无法解析的公钥块不影响其它块 → A 签名仍可安装")
+    void keyRingIgnoresGarbageBlock() throws Exception {
+        String garbage = "-----BEGIN PUBLIC KEY-----\nnot-a-real-key!!\n-----END PUBLIC KEY-----\n";
+        assertEquals("demo", installSignedBy(keyPair, garbage + pem(keyPair)));
+    }
+
+    @Test
+    @DisplayName("多公钥：配置为空白或全部无法解析 → 与未配置相同，拒绝安装")
+    void keyRingBlankOrAllGarbageRefusesInstall() {
+        String garbage = "-----BEGIN PUBLIC KEY-----\nnot-a-real-key!!\n-----END PUBLIC KEY-----\n";
+        for (String config : new String[]{"", "  \n  ", garbage}) {
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> installSignedBy(keyPair, config));
+            assertTrue(e.getMessage().contains("ai.plugins.registry-public-key"), e.getMessage());
+            assertFalse(Files.exists(pluginsDir.resolve("demo")));
+        }
+    }
+
+    @Test
+    @DisplayName("多公钥：广场来源凭据（receipt）在任一受信公钥下验签即算广场来源")
+    void keyRingReceiptProvenance() throws Exception {
+        KeyPair b = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String garbage = "-----BEGIN PUBLIC KEY-----\nnot-a-real-key!!\n-----END PUBLIC KEY-----\n";
+        // receipt 由 A 签名
+        installSignedBy(keyPair, pem(keyPair));
+        Map<String, String> expectations = new LinkedHashMap<>();
+        expectations.put(pem(keyPair), "market");
+        expectations.put(pem(b) + pem(keyPair), "market");
+        expectations.put(garbage + pem(keyPair), "market");
+        expectations.put(pem(b), "local");
+        expectations.put("", "local");
+        expectations.put("   ", "local");
+        for (var entry : expectations.entrySet()) {
+            pluginService.registryPublicKey = entry.getKey();
+            pluginService.rescan();
+            assertEquals(entry.getValue(), pluginService.installationSource("demo"), "A-signed receipt, config " + entry.getKey());
+        }
+        // receipt 由 B 签名
+        Files.walk(pluginsDir.resolve("demo")).sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+        installSignedBy(b, pem(keyPair) + pem(b));
+        pluginService.registryPublicKey = pem(keyPair) + pem(b);
+        pluginService.rescan();
+        assertEquals("market", pluginService.installationSource("demo"));
+        pluginService.registryPublicKey = pem(keyPair);
+        pluginService.rescan();
+        assertEquals("local", pluginService.installationSource("demo"));
+        // 内容被改：任一公钥都不再认
+        Files.writeString(pluginsDir.resolve("demo/manifest.json"), "{\"id\":\"demo\",\"version\":\"1.0.0\"} ");
+        pluginService.registryPublicKey = pem(keyPair) + pem(b);
+        pluginService.rescan();
+        assertEquals("local", pluginService.installationSource("demo"));
+    }
+
     // ==== 生产公钥回归 ====
 
     /**

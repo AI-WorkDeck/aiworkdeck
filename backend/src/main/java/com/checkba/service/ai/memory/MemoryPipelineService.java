@@ -53,13 +53,21 @@ public class MemoryPipelineService {
     @Async("memoryExecutor")
     public void onConversationTurnCompleted(String conversationId, String projectId,
                                             Long userId, List<ChatMessage> messages, String turnTag) {
+        onConversationTurnCompleted(conversationId, projectId, userId, messages, turnTag, null);
+    }
+
+    /** dev-board#2280：keyModel 是这一轮的会话模型；它在零留存名单上时，摘要与记忆抽取改走零留存辅助模型。 */
+    @Async("memoryExecutor")
+    public void onConversationTurnCompleted(String conversationId, String projectId,
+                                            Long userId, List<ChatMessage> messages, String turnTag, String keyModel) {
         try {
             // Office tool messages and the current document are transient; do not derive a durable summary.
             if (clientCapabilities != null && clientCapabilities.capabilityOf(conversationId)
                     == com.checkba.service.ai.ClientCapabilityService.Capability.OFFICE) return;
             // 独立线程池：平台通道按用户计费，摘要/抽取这几次 LLM 调用要落在本人的额度上
             com.checkba.service.ai.PlatformAiUserScope.run(userId, () -> com.checkba.service.ai.PlatformTurnScope.run(turnTag,
-                    () -> runPipeline(conversationId, projectId, userId, messages)));
+                    () -> com.checkba.service.ai.HelperModelScope.run(keyModel,
+                            () -> runPipeline(conversationId, projectId, userId, messages))));
         } finally {
             com.checkba.service.ai.PlatformTurnScope.endWork(turnTag);   // 调用方在提交前 beginWork
         }

@@ -29,10 +29,9 @@ class DocumentVisualReviewServiceTest {
     final ProjectMemberService members = mock(ProjectMemberService.class);
     final ProjectFileRepository files = mock(ProjectFileRepository.class);
     final ChatModelFactory models = mock(ChatModelFactory.class);
-    final AuxModelResolver auxiliary = mock(AuxModelResolver.class);
     final TokenUsageService usage = mock(TokenUsageService.class);
     final ChatLanguageModel model = mock(ChatLanguageModel.class);
-    final DocumentVisualReviewService service = new DocumentVisualReviewService(members, files, models, auxiliary, usage);
+    final DocumentVisualReviewService service = new DocumentVisualReviewService(members, files, models, usage);
     ProjectFile file;
     String pdf;
     final TokenUsage tokens = new TokenUsage(10, 20);
@@ -41,7 +40,7 @@ class DocumentVisualReviewServiceTest {
         file = new ProjectFile(); file.setId(3L); file.setProjectId(1L); file.setIsFolder(false); file.setIsDeleted(false);
         when(files.findById(3L)).thenReturn(Optional.of(file));
         when(members.hasWritePermission(1L, 9L)).thenReturn(true);
-        when(auxiliary.auxModelId()).thenReturn("vision-aux");
+        when(models.auxModelIdInEffect()).thenReturn("vision-aux");
         when(models.effectiveModelSupportsVision("vision-aux")).thenReturn(true);
         when(models.getAuxChatModel(Duration.ofSeconds(75))).thenReturn(model);
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("第2页有重复序号。"), tokens));
@@ -111,6 +110,12 @@ class DocumentVisualReviewServiceTest {
         assertThrows(Exception.class, () -> service.review(9L, 1L, req(Base64.getEncoder().encodeToString("not a PDF".getBytes()), 1, 1, true)));
         noModel();
         assertEquals(List.of(1), review(1, 1).checkedPages());
+    }
+    @Test void zeroRetentionDefaultModelRefusesTheVisualReviewBeforeAnyModelCall() {
+        when(models.zeroRetentionHelpersActive()).thenReturn(true);
+        var e = assertThrows(IllegalArgumentException.class, () -> review(1, 1));
+        assertEquals(com.checkba.service.ai.ChatModelFactory.zeroRetentionNoVisionNotice(), e.getMessage());
+        verify(models, never()).getAuxChatModel(any(Duration.class)); noModel();
     }
     @Test void noVisionRejectsWithoutFallbackOrOcr() {
         when(models.effectiveModelSupportsVision("vision-aux")).thenReturn(false);

@@ -29,6 +29,7 @@ export default {
   quotaExhaustedNotice: '> **AI 服务额度不足**：当前通道的余额或配额已用完。使用自备 Key 时请到服务商（如 OpenRouter）充值；使用 AI WorkDeck 云端通道时请到官网账户页检查额度分配。',
   contextOverflowNotice: '> **对话上下文超出模型窗口**：已尝试自动压缩仍超限。建议开启新对话继续，或减少一次携带的文件数量与长度。',
   networkUnreachableNotice: '> **网络连接异常**：连不上 AI 服务，可能是网络断开或网络设置有问题。请检查网络后重新发送这条消息。',
+  dataPolicyUnavailableNotice: '> **模型暂时不可用**：请稍后重试，或换一个模型。',
   interruptedRunEndedNotice: '> **连接曾中断**：断线期间这一轮已在后台结束，上面显示的内容可能不完整。刷新页面或重新打开这个会话可查看完整记录。',
   internalErrorNotice: '> **本轮执行被内部错误中断**：已完成的操作与工具执行过程都已保存，可在历史里查看。请再发一次消息继续；如果反复出现，请通过右下角反馈把这段对话发给我们。',
   // 子任务进度行

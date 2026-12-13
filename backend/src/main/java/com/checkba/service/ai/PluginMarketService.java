@@ -11,6 +11,7 @@ import cn.hutool.json.JSONUtil;
 import com.checkba.service.LangText;
 import com.checkba.service.market.MarketPurchaseGate;
 import com.checkba.service.market.RegistryReply;
+import com.checkba.util.RegistryPublicKeys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -23,13 +24,8 @@ import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.security.KeyFactory;
 import java.security.MessageDigest;
-import java.security.PublicKey;
-import java.security.Signature;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -272,7 +268,7 @@ public class PluginMarketService {
         if (PluginService.isRetired(id)) {
             throw new IllegalStateException(LangText.of("该插件已下架，无法安装", "This plugin has been retired and cannot be installed"));
         }
-        if (publicKeyPem == null || publicKeyPem.isBlank()) {
+        if (RegistryPublicKeys.parse(publicKeyPem).isEmpty()) {
             throw new IllegalStateException(LangText.of(
                     "未配置插件注册表公钥（ai.plugins.registry-public-key），拒绝安装",
                     "Plugin registry public key not configured (ai.plugins.registry-public-key); installation refused"));
@@ -555,11 +551,8 @@ public class PluginMarketService {
             payload.put("version", version);
             String canonical = JSONUtil.toJsonStr(payload);
 
-            PublicKey key = parsePublicKey(publicKeyPem);
-            Signature verifier = Signature.getInstance("Ed25519");
-            verifier.initVerify(key);
-            verifier.update(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return verifier.verify(Base64.getDecoder().decode(signatureB64));
+            return RegistryPublicKeys.verify(publicKeyPem,
+                    canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8), signatureB64);
         } catch (Exception e) {
             log.error("Signature verification error for plugin {}: {}", id, e.getMessage());
             return false;
@@ -568,7 +561,7 @@ public class PluginMarketService {
 
     /** Called during plugin scans, never on the repeated catalogue/list request path. */
     static boolean hasVerifiedReceipt(Path directory, PluginService.PluginMetadata meta, String publicKeyPem) {
-        if (publicKeyPem == null || publicKeyPem.isBlank()) return false;
+        if (RegistryPublicKeys.parse(publicKeyPem).isEmpty()) return false;
         try {
             Path root = directory.toRealPath();
             Path receipt = root.resolve(SIGNED_RECEIPT);
@@ -604,14 +597,6 @@ public class PluginMarketService {
         } catch (Exception ignored) {
             return false;
         }
-    }
-
-    private static PublicKey parsePublicKey(String pem) throws Exception {
-        String base64 = pem.replace("-----BEGIN PUBLIC KEY-----", "")
-                .replace("-----END PUBLIC KEY-----", "")
-                .replaceAll("\\s", "");
-        byte[] der = Base64.getDecoder().decode(base64);
-        return KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(der));
     }
 
     static String sha256Hex(byte[] data) {

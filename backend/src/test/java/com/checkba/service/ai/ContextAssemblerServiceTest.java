@@ -26,6 +26,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -248,6 +249,22 @@ class ContextAssemblerServiceTest {
         assertTrue(compacted.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage u
                 && u.singleText().contains(task) && u.singleText().contains("messageId=71")), "run-loop compaction must keep the recovered task");
 
+    }
+
+    @Test
+    void compressionSummaryRunsWithTheTurnModelBoundForZeroRetentionHelpers() {
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "earlier", 0L)));
+        when(contextCompressor.needsCompression(any(), any())).thenReturn(true);
+        var seen = new java.util.concurrent.atomic.AtomicReference<String>();
+        when(contextCompressor.compress(any(), any(), any(), anyInt())).thenAnswer(inv -> {
+            seen.set(com.checkba.service.ai.HelperModelScope.current());
+            return List.of(SystemMessage.from("summary"));
+        });
+        assembler.assemble("conv-1", "run-1", "next", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, "anthropic/claude-sonnet-5.5");
+        assertEquals("anthropic/claude-sonnet-5.5", seen.get(), "dev-board#2280: the summary works for the turn model");
+        assertNull(com.checkba.service.ai.HelperModelScope.current());
     }
 
     @Test
@@ -1630,7 +1647,7 @@ class ContextAssemblerServiceTest {
     void toolCatalogRuleIsAbsentWhileDisclosureIsOff() {
         String withoutPolicy = assembleSystemText(null);
         assembler.setToolDisclosurePolicy(new ToolDisclosurePolicy(false));
-        assertEquals(withoutPolicy, assembleSystemText(null),
+        assertEquals(withoutClock(withoutPolicy), withoutClock(assembleSystemText(null)),
                 "开关关着却改了 system prompt，等于让所有存量用户白付一次缓存重写");
         assertFalse(withoutPolicy.contains("list_tools"));
     }
@@ -1713,8 +1730,15 @@ class ContextAssemblerServiceTest {
     void docSessionTrimWithoutActiveDocumentLeavesThePromptUntouched() {
         String withoutPolicy = assembleSystemText(null);
         assembler.setToolDisclosurePolicy(new ToolDisclosurePolicy(false, true));
-        assertEquals(withoutPolicy, assembleSystemText(null),
+        assertEquals(withoutClock(withoutPolicy), withoutClock(assembleSystemText(null)),
                 "没开文档的会话一个工具都没藏，却多了一段目录规则，等于让它每轮白付这段字符");
+    }
+
+    /** 两次组装之间秒针可能跳一格（CI 实测 18:43:40 → :41）：比较前把易变段里的当前时间行抹平。 */
+    private static String withoutClock(String systemText) {
+        String masked = systemText.replaceAll("(- \\*\\*Current System Time\\*\\*: )[^\\n]*", "$1<now>");
+        assertTrue(masked.contains("<now>"), "时间行的格式变了：同步改这里，否则抹平失效、比较又会随秒针抖");
+        return masked;
     }
 
     @Test

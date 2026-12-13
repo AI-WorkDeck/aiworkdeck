@@ -2102,6 +2102,11 @@ export function useAgentStream() {
                     // 走到这里说明后端强制压缩后仍装不下（或压不动）
                     currentAssistantBubble.value.content +=
                         '\n\n' + t('agentStream.contextOverflowNotice') + '\n'
+                } else if (errMsg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
+                    // 零留存拒绝（后端 LlmErrorClassifier.DATA_POLICY_UNAVAILABLE_MARKER，#2274）：所选模型此刻
+                    // 没有零留存端点，且没有同样零留存的备用模型可换。模型没下线，说「暂时不可用」
+                    currentAssistantBubble.value.content +=
+                        '\n\n' + t('agentStream.dataPolicyUnavailableNotice') + '\n'
                 } else if (errMsg.includes('AI_NETWORK_UNREACHABLE')) {
                     // 本机连不上模型网关（后端 LlmErrorClassifier.NETWORK_UNREACHABLE_MARKER）：
                     // 断网/DNS 解析不了/TLS 握手被掐断。上游原文这时往往只有一个主机名

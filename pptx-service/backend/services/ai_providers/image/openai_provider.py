@@ -35,7 +35,8 @@ class OpenAIImageProvider(ImageProvider):
     The provider will try multiple parameter formats to maximize compatibility.
     """
     
-    def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-pro-image-preview"):
+    def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-pro-image-preview",
+                 provider_routing: dict = None):
         """
         Initialize OpenAI image provider
         
@@ -53,6 +54,8 @@ class OpenAIImageProvider(ImageProvider):
         self.api_base = api_base or ""
         self.is_platform = api_key.startswith("awdai_")
         self.model = model
+        # [checkba] OpenRouter provider routing from the main backend; None = request unchanged.
+        self.provider_routing = provider_routing
     
     def _encode_image_to_base64(self, image: Image.Image) -> str:
         """
@@ -169,18 +172,26 @@ class OpenAIImageProvider(ImageProvider):
             
             # Build extra_body with resolution parameters for compatible providers
             extra_body = self._build_extra_body(aspect_ratio, resolution)
+            if self.provider_routing:
+                extra_body["provider"] = self.provider_routing
             logger.debug(f"Using extra_body for resolution control: {extra_body}")
             
             # Use both system message (for basic providers) and extra_body (for advanced providers)
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
-                    {"role": "user", "content": content},
-                ],
-                modalities=["text", "image"],
-                extra_body=extra_body
-            )
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
+                        {"role": "user", "content": content},
+                    ],
+                    modalities=["text", "image"],
+                    extra_body=extra_body
+                )
+            except Exception as e:
+                # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+                if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                    logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt image)", self.model)
+                raise
             
             logger.debug("OpenAI API call completed")
             

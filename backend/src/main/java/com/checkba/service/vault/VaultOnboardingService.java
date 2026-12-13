@@ -6,7 +6,6 @@ package com.checkba.service.vault;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -161,7 +160,7 @@ public class VaultOnboardingService {
 
     @Autowired
     public VaultOnboardingService(VaultService vault, VaultDocumentConverter converter, ChatModelFactory models,
-                                  AuxModelResolver aux, TokenUsageService usage,
+                                  TokenUsageService usage,
                                   ObjectProvider<ModelPriceDisplayService> priceDisplay) {
         this.vault = vault;
         this.converter = converter::toMarkdown;
@@ -172,7 +171,7 @@ public class VaultOnboardingService {
                     var response = models.getAuxChatModel(Duration.ofSeconds(120))
                             .generate(List.of(SystemMessage.from(system), UserMessage.from(user)));
                     if (response.tokenUsage() != null) {
-                        usage.recordUsage(null, userId, aux.auxModelId(), response.tokenUsage(), "vault-onboarding");
+                        usage.recordUsage(null, userId, models.auxModelIdInEffect(), response.tokenUsage(), "vault-onboarding");
                     }
                     return response.content() == null ? "" : String.valueOf(response.content().text());
                 });
@@ -183,7 +182,7 @@ public class VaultOnboardingService {
                 models.ensurePaidAccess(userId);
             }
         };
-        this.pricing = (files, chars) -> estimate(models, aux, priceDisplay.getIfAvailable(), files, chars);
+        this.pricing = (files, chars) -> estimate(models, priceDisplay.getIfAvailable(), files, chars);
         this.ownExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "vault-onboarding");
             t.setDaemon(true);
@@ -213,11 +212,11 @@ public class VaultOnboardingService {
     // ---------------------------------------------------------------- 估算与浏览
 
     /** 估算 AI 费用：每份读入 ≤ MAX_AI_CHARS 字（按 1 字 ≈ 1 token 取上限）+ 指令开销，再加一次归类。 */
-    static Estimate estimate(ChatModelFactory models, AuxModelResolver aux, ModelPriceDisplayService priceDisplay,
+    static Estimate estimate(ChatModelFactory models, ModelPriceDisplayService priceDisplay,
                              int files, long chars) {
         AiModelProperties.Provider provider = models.resolveProvider();
         if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0, "local");
-        AllowedModels model = AllowedModels.fromId(aux.auxModelId());
+        AllowedModels model = AllowedModels.fromId(models.auxModelIdInEffect());
         if (model == null) model = AllowedModels.QWEN_3_7_FLASH;
         AllowedModels.PriceTier tier = model.priceTierFor(0);
         double inTokens = chars + files * 1050.0;

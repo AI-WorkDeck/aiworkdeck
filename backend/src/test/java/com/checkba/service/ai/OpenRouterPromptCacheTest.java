@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -500,6 +501,108 @@ class OpenRouterPromptCacheTest {
     }
 
     @Test
+    @DisplayName("零留存：请求体带 provider.zdr=true；只要零留存时不带排序；换家重发保留 zdr")
+    void zdrIsWrittenAndSurvivesRequeue() throws Exception {
+        JsonNode only = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                OpenRouterStreamingChatModel.ProviderRouting.zdrOnly()));
+        assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), only.path("provider"));
+        JsonNode off = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                new OpenRouterStreamingChatModel.ProviderRouting("latency", List.of(), true, 30)));
+        assertFalse(off.path("provider").has("zdr"), "没开零留存的路由请求体与改动前一致");
+
+        JsonNode requeued = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(only), "DeepInfra", null));
+        assertTrue(requeued.path("provider").path("zdr").asBoolean());
+        assertEquals("DeepInfra", requeued.path("provider").path("ignore").path(0).asText());
+        JsonNode swapped = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(only), null, null));
+        assertTrue(swapped.path("provider").path("zdr").asBoolean(), "不知道供应商时换排序也保留 zdr");
+    }
+
+    @Test
+    @DisplayName("优先供应商：只带 provider.order + allow_fallbacks，不带 zdr；换家时 ignore 与 order 并存")
+    void preferredProvidersAreOrderWithFallbacksAndNoZdr() throws Exception {
+        JsonNode body = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
+                OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(false, List.of("wafer"))));
+        assertEquals(MAPPER.readTree("{\"order\":[\"wafer\"],\"allow_fallbacks\":true}"), body.path("provider"));
+        assertNull(OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(false, List.of()), "都没有就不带 provider");
+        JsonNode requeued = MAPPER.readTree(OpenRouterStreamingChatModel.withProviderRequeue(
+                MAPPER.writeValueAsString(body), "Wafer", null));
+        assertEquals("wafer", requeued.path("provider").path("order").path(0).asText());
+        assertEquals("Wafer", requeued.path("provider").path("ignore").path(0).asText());
+    }
+
+    private static final String USAGE_STREAM =
+            "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
+                    + "\"delta\":{\"role\":\"assistant\",\"content\":\"标题\"},\"finish_reason\":null}]}\n\n"
+                    + "data: {\"id\":\"gen-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
+                    + "\"delta\":{\"content\":\"一\"},\"finish_reason\":\"stop\"}],"
+                    + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\"total_tokens\":15}}\n\n"
+                    + "data: [DONE]\n\n";
+
+    private StreamBackedChatModel backgroundModel(Duration timeout, Integer maxTokens) {
+        return new StreamBackedChatModel(new OpenRouterStreamingChatModel("sk-or-test", baseUrl(),
+                "deepseek/deepseek-v4-flash", timeout, 32, null,
+                OpenRouterStreamingChatModel.ProviderRouting.zdrOnly()), timeout, maxTokens);
+    }
+
+    @Test
+    @DisplayName("后台非流式调用走自有传输：请求体带 provider.zdr 与输出上限，收齐成一条回复与用量")
+    void streamBackedBackgroundCallSendsZdrAndReturnsTheWholeReply() throws Exception {
+        serveStream(USAGE_STREAM);
+        Response<AiMessage> response = backgroundModel(Duration.ofSeconds(5), 64)
+                .generate(List.of(UserMessage.from("给这段对话起个标题")));
+        assertEquals("标题一", response.content().text());
+        assertEquals(12, response.tokenUsage().inputTokenCount());
+        assertEquals(3, response.tokenUsage().outputTokenCount());
+        JsonNode sent = MAPPER.readTree(rawRequestBody);
+        assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), sent.path("provider"));
+        assertEquals(64, sent.path("max_tokens").asInt());
+        assertTrue(sent.path("stream").asBoolean());
+    }
+
+    @Test
+    @DisplayName("后台非流式调用：上游报错抛异常；超时掐断请求并抛异常，不无限等")
+    void streamBackedBackgroundCallFailsLoudlyOnErrorAndTimeout() {
+        server.createContext("/api/v1/chat/completions", ex -> {
+            ex.getRequestBody().readAllBytes();
+            byte[] b = "{\"error\":{\"message\":\"No endpoints found matching your data policy\",\"code\":404}}"
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(404, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(OpenRouterStreamingChatModel.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start(); logger.addAppender(logs);
+        try {
+            assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(5), null)
+                    .generate(List.of(UserMessage.from("secret prompt"))));
+        } finally { logger.detachAppender(logs); logs.stop(); }
+        // 零留存拒绝每次记一行，只记模型（#2274 复审 S-c）
+        var refusals = logs.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .filter(m -> m.contains("Zero-data-retention refusal")).toList();
+        assertEquals(1, refusals.size(), logs.list.toString());
+        assertTrue(refusals.get(0).contains("model="), refusals.get(0));
+        assertFalse(refusals.get(0).contains("secret"), refusals.get(0));
+
+        server.removeContext("/api/v1/chat/completions");
+        CountDownLatch release = new CountDownLatch(1);
+        server.createContext("/api/v1/chat/completions", ex -> {
+            ex.getRequestBody().readAllBytes();
+            try { release.await(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            ex.close();
+        });
+        long started = System.nanoTime();
+        try {
+            assertThrows(RuntimeException.class, () -> backgroundModel(Duration.ofSeconds(1), null)
+                    .generate(List.of(UserMessage.from("hi"))));
+            assertTrue(Duration.ofNanos(System.nanoTime() - started).toSeconds() < 6, "超时要按预算返回");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     @DisplayName("换家重发的请求体：知道供应商就 ignore 它，不知道就换一档排序")
     void requeueBodyIgnoresKnownProviderOrSwapsSort() throws Exception {
         String base = OpenRouterStreamingChatModel.withProviderRouting("{\"model\":\"m\"}",
@@ -608,5 +711,17 @@ class OpenRouterPromptCacheTest {
         model.generate(MESSAGES, c);
         c.await();
         assertEquals(0, c.cacheCallbacks);
+    }
+
+    @Test
+    @DisplayName("后台一次性调用（StreamBackedChatModel）不打 cache_control：只写不读的缓存是 1.25 倍白花（#2274 评审 S3）")
+    void oneShotBackgroundCallCarriesNoCacheMarker() throws Exception {
+        serveStream(TRIVIAL_STREAM);
+        OpenRouterStreamingChatModel delegate =
+                new OpenRouterStreamingChatModel("sk-test", baseUrl(), "anthropic/claude-sonnet-5.5", Duration.ofSeconds(5));
+        new StreamBackedChatModel(delegate, Duration.ofSeconds(5), null).generate(MESSAGES);
+        assertFalse(rawRequestBody.contains("cache_control"), rawRequestBody);
+        assertEquals("你是一名律师助理。\n<file>合同正文……</file>",
+                MAPPER.readTree(rawRequestBody).path("messages").path(0).path("content").asText(), "system 原样是字符串");
     }
 }

@@ -96,6 +96,7 @@ export default {
   "recharge": "रिचार्ज करें",
   "rechargeTitle": "वेबसाइट के अकाउंट पेज से रिचार्ज करें या Personal Pro लें (ब्राउज़र में खुलता है)",
   "quotaExhaustedNotice": "आपके अकाउंट में Credits समाप्त हो गए हैं; यह टर्न रोक दिया गया। जारी रखने के लिए रिचार्ज करें और यह संदेश दोबारा भेजें।",
+  "dataPolicyUnavailableNotice": "मॉडल अस्थायी रूप से उपलब्ध नहीं है। कुछ देर बाद फिर से प्रयास करें, या कोई दूसरा मॉडल चुनें।",
   "addinDefaultProjectName": "प्लगइन अस्थायी प्रोजेक्ट",
   "newProjectOption": "+ नया प्रोजेक्ट",
   "newProjectTitle": "नया प्रोजेक्ट",

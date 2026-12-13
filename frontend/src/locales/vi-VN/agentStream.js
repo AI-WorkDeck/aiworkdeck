@@ -18,6 +18,7 @@ export default {
   "quotaExhaustedNotice": "> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Nếu dùng khóa riêng, hãy nạp thêm tại nhà cung cấp (như OpenRouter); nếu dùng kênh Đám mây AI WorkDeck, hãy kiểm tra phân bổ hạn mức trên trang tài khoản.",
   "contextOverflowNotice": "> **Cuộc trò chuyện vượt quá cửa sổ ngữ cảnh của mô hình**: đã thử nén tự động nhưng vẫn vượt giới hạn. Hãy bắt đầu cuộc trò chuyện mới, hoặc đính kèm ít tệp hơn hay tệp ngắn hơn.",
   "networkUnreachableNotice": "> **Kết nối mạng thất bại**: máy này không thể kết nối tới dịch vụ AI (mạng có thể bị ngắt hoặc cài đặt mạng có vấn đề). Hãy kiểm tra kết nối và gửi lại tin nhắn.",
+  "dataPolicyUnavailableNotice": "> **Mô hình tạm thời không khả dụng.** Hãy thử lại sau giây lát hoặc chọn mô hình khác.",
   "interruptedRunEndedNotice": "> **Kết nối đã bị gián đoạn**: lượt chạy này đã kết thúc dưới nền trong lúc mất kết nối, nên nội dung phía trên có thể chưa đầy đủ. Hãy làm mới trang hoặc mở lại cuộc trò chuyện này để xem toàn bộ bản ghi.",
   "internalErrorNotice": "> **Lượt chạy này bị gián đoạn do lỗi nội bộ**: các thao tác đã thực hiện và nhật ký công cụ đã được lưu và vẫn hiển thị trong lịch sử. Hãy gửi tin nhắn khác để tiếp tục; nếu lỗi lặp lại, hãy dùng nút phản hồi ở góc dưới bên phải để gửi cuộc trò chuyện này cho chúng tôi.",
   "subtaskStarted": "Đã bắt đầu tác vụ con",

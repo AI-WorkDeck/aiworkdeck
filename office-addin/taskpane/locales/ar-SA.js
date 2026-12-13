@@ -96,6 +96,7 @@ export default {
   "recharge": "إعادة الشحن",
   "rechargeTitle": "أعد الشحن أو اشترك في Personal Pro عبر الموقع (يُفتح في المتصفح)",
   "quotaExhaustedNotice": "نفدت أرصدة حسابك؛ تم إيقاف هذا الطلب. أعد الشحن وأعد إرسال هذه الرسالة للمتابعة.",
+  "dataPolicyUnavailableNotice": "النموذج غير متاح مؤقتًا. أعد المحاولة بعد قليل، أو اختر نموذجًا آخر.",
   "addinDefaultProjectName": "مشروع الإضافة المؤقت",
   "newProjectOption": "+ مشروع جديد",
   "newProjectTitle": "مشروع جديد",

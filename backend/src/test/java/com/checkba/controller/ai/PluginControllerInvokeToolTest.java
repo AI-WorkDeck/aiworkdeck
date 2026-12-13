@@ -77,7 +77,6 @@ class PluginControllerInvokeToolTest {
                 mock(com.checkba.service.ai.PluginContributionService.class),
                 mock(com.checkba.service.plugin.PluginHostFactory.class),
                 mock(com.checkba.service.ai.ChatModelFactory.class),
-                mock(com.checkba.service.ai.AuxModelResolver.class),
                 mock(com.checkba.service.ai.TokenUsageService.class));
     }
 

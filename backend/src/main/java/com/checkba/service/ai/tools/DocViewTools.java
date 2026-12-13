@@ -49,7 +49,6 @@ public class DocViewTools implements AgentToolComponent {
     private final EditorBridgeService editorBridgeService;
     private final ToolImageInbox imageInbox;
     private final ChatModelFactory models;
-    private final AuxModelResolver auxiliary;
     private final TokenUsageService usage;
 
     @ToolMeta(displayName = "查看页面画面", category = "document", access = ToolMeta.Access.READ,
@@ -140,7 +139,9 @@ public class DocViewTools implements AgentToolComponent {
         if (userId == null) return "Error: " + LangText.of("缺少用户上下文", "Missing user context");
         try {
             return PlatformAiUserScope.call(userId, () -> {
-                String aux = auxiliary.auxModelId();
+                // dev-board#2280 Q3：零留存会话用会话模型自己看图（它本身零留存），它不能看图就不看
+                String aux = models.visionHelperModelId(models.helperKeyModel());
+                if (aux == null) return ChatModelFactory.zeroRetentionNoVisionNotice();
                 if (!models.effectiveModelSupportsVision(aux)) {
                     return LangText.of("当前模型与辅助模型都不能看图，未做视觉检查（第 " + range + " 页已渲染但没人看）。",
                             "Neither the current nor the auxiliary model can read images; no visual check was done.");
@@ -152,7 +153,7 @@ public class DocViewTools implements AgentToolComponent {
                     content.add(images.get(i));
                 }
                 models.ensurePaidAccess(userId);
-                var response = models.getAuxChatModel(Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
+                var response = models.getChatModel(aux, Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
                 if (response != null && response.tokenUsage() != null && projectId != null) {
                     usage.recordUsage(projectId, userId, aux, response.tokenUsage(), null);
                 }

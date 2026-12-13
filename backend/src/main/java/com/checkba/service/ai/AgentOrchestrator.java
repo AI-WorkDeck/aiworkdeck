@@ -429,6 +429,16 @@ public class AgentOrchestrator {
             return documentEdited;
         }
 
+        /**
+         * 直接写文本文件字节的工具（write_file overwrite / text_find_replace）写成功、且撤销快照已建好：
+         * 它们不是 doc_/sheet_/slide_ 编辑原语，noteToolResult 不会置位，「撤销本次 AI 修改」入口
+         * 因此从不出现（dev-board#2087）。没建成快照的不置位——入口不许给出撤不了的撤销。
+         */
+        void noteUndoableFileWrite() {
+            documentEdited = true;
+            documentEdits.incrementAndGet();
+        }
+
         // 原地打转检测：滑动窗口，识别 A/A/A 与 A/B/A/B 两种重复模式，先干预后熔断
         final StuckDetector stuck = new StuckDetector();
         // 坏轮次的隐形自纠：工具轮数提醒 + 撤销打转提醒，只提醒不暂停（gap R5 / P4，阈值见 RunBudget）
@@ -442,6 +452,8 @@ public class AgentOrchestrator {
         final PostWriteCheck writeCheck = new PostWriteCheck();
         // 已经试过并失败的模型（含当前模型），故障转移时跳过
         final Set<String> triedModels = new java.util.LinkedHashSet<>();
+        // 本轮遇到过零留存拒绝（#2274 复审 B1'）：之后每一跳都只许换到零留存模型，随重启检查点保存
+        boolean zeroRetentionRefused;
         int consecutiveFailures;
         // 本轮 LLM 调用的失败重试次数（每个成功完成的轮次、每次切模型后清零）
         int llmRetries;
@@ -1827,7 +1839,9 @@ public class AgentOrchestrator {
             boolean modifies = toolRegistry.resolve(toolName)
                     .map(t -> t.meta() != null && "MODIFIED".equals(t.meta().fileEffect()))
                     .orElse(false);
-            if (modifies && guard.activeFileId != null) {
+            // 文本文件工具只快照它真正写的那份（下面 textTarget）：给没被改的活跃文档也建快照，
+            // 撤销时会把用户此后对它的修改悄悄抹掉（dev-board#2087）
+            if (modifies && guard.activeFileId != null && textEditTarget(toolName, argsJson) == null) {
                 documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
             }
         }
@@ -1916,6 +1930,9 @@ public class AgentOrchestrator {
         if (textTarget != null && result.success() && result.output() != null
                 && !result.output().startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX)) {
             documentCheckpointService.noteAiWrite(conversationId, textTarget);
+            if (guard != null && documentCheckpointService.hasCheckpoint(conversationId, textTarget)) {
+                guard.noteUndoableFileWrite();
+            }
         }
         // 目录展开只在下一轮生效：本轮的工具集已经发给模型了，中途加进去会让
         // 「一轮内工具集不变」那条契约失效（只加不减，所以不会让已宣布的工具消失）。
@@ -2763,6 +2780,7 @@ public class AgentOrchestrator {
             json.put("decisionChannel", guard.decisionContext.expectedChannel().name());
         json.put("decisionAttempted", guard.decisionAttempted);
         json.put("decisionAbandoned", guard.decisionAbandoned);
+        json.put("zeroRetentionRefused", guard.zeroRetentionRefused);
         json.put("assistedDisclosure", guard.assistedDisclosure);
         json.put("reasoningEffortOverride", guard.reasoningEffortOverride);
         json.put("platformUsed", guard.platformUsed.get());
@@ -2808,6 +2826,7 @@ public class AgentOrchestrator {
         json.path("reportedFiles").forEach(value -> guard.fileChangeTurn.reported.add(value.asText()));
         guard.decisionAttempted = json.path("decisionAttempted").asBoolean();
         guard.decisionAbandoned = json.path("decisionAbandoned").asBoolean();
+        guard.zeroRetentionRefused = json.path("zeroRetentionRefused").asBoolean();
         guard.assistedDisclosure = json.path("assistedDisclosure").asBoolean();
         guard.reasoningEffortOverride = json.path("reasoningEffortOverride").asText(null);
         guard.platformUsed.set(json.path("platformUsed").asBoolean());
@@ -3041,26 +3060,7 @@ public class AgentOrchestrator {
             timings.mark("saveUserMsg");
             long conversationMessageCount = messageService.countByConversationId(conversationId);
             boolean firstTurn = conversationMessageCount <= 1;
-            if (firstTurn) { // Only the user message we just saved
-                final String convId = conversationId;
-                final String userMsg = request.getMessage();
-                // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
-                CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> {
-                    try {
-                        log.info("Generating conversation title for: {}", convId);
-                        // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
-                        // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
-                        dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
-                        String title = messageService.generateConversationTitle(userMsg, titleModel);
-                        messageService.updateConversationTitle(convId, title);
-                        log.info("Conversation title generated: {} -> {}", convId, title);
-                        // Notify frontend of title update
-                        sseEmitterService.send(convId, "title_update", "{\"title\":\"" + title.replace("\"", "\\\"").replace("\n", " ") + "\"}");
-                    } catch (Exception e) {
-                        log.warn("Failed to generate conversation title for {}", convId, e);
-                    }
-                }), TITLE_EXECUTOR);
-            }
+            // 起标题挪到智能路由之后提交（dev-board#2280 复审 1）：auto 模式要按路由出的模型判零留存
             
             // 1.2 Skill 激活（Phase 3B）：手动选择 ∪ 触发词自动命中；一个都不生效时行为与现状一致。
             // ASK 模式下 skill 整体不生效（不传工具、ContextAssembler 也跳过注入），
@@ -3102,10 +3102,6 @@ public class AgentOrchestrator {
 
             // 1.3 事项类型 AI 兜底分类：仅会话首轮且未命中 skill（skill 命中由 SkillRouter 产出类别）；
             // 异步、开关关闭时 no-op，绝不阻塞对话主链路
-            if (firstTurn) {
-                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
-                        skillRouter.activeSkill(guard.runId).isPresent());
-            }
             timings.mark("skills");
 
             // 1.4 智能模式（auto）零延迟确定性路由（dev-board#1434）：
@@ -3131,6 +3127,13 @@ public class AgentOrchestrator {
                         SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
             }
             String effectiveModelId = routeDecision.effectiveModelId();
+            if (firstTurn) { // Only the user message we just saved
+                submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
+            }
+            if (firstTurn) {
+                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
+                        skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
+            }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
             }
@@ -4424,7 +4427,7 @@ public class AgentOrchestrator {
                 // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
                 PlatformTurnScope.beginWork(memoryTurnTag);
                 memoryPipelineService.onConversationTurnCompleted(
-                        conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag);
+                        conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag, modelId);
             } catch (Exception memEx) {
                 PlatformTurnScope.endWork(memoryTurnTag);
                 log.warn("Failed to trigger memory pipeline for {}", conversationId, memEx);
@@ -4603,10 +4606,20 @@ public class AgentOrchestrator {
                 // 备用模型会把 image 块原样重发，换来一个上游 400，而第一个模型的图像 token
                 // 已经花掉了；更坏的是这个 400 会被当成新一轮错误继续往下切，一次烧完整条链。
                 // 收窄后一个候选都不剩就走终态处置——比白花几次请求诚实。
+                // 零留存（#2274，lead 复审 B1/B1'）：本轮起跑的模型（triedModels 第一项，按插入序）是强制零留存的，
+                // 或本轮遇到过零留存拒绝（404 data policy，粘在本轮上、进重启检查点）——此后**每一跳**都只许换到同样强制零留存的候选，不论什么错误；
+                // 一个都不剩就走终态（零留存拒绝时是「暂时不可用，请重试或换一个模型」），绝不落到会留存的模型上。
+                // 拒绝日志在传输层（OpenRouterStreamingChatModel），故障转移关着也记。
+                List<String> candidates = failoverProperties.getModels();
+                if (kind.requiresZeroRetentionFailover()) guard.zeroRetentionRefused = true;
+                if (guard.zeroRetentionRefused
+                        || chatModelFactory.isZdrForced(guard.triedModels.iterator().next())) {
+                    candidates = zeroRetentionCandidates(candidates, chatModelFactory::isZdrForced);
+                }
                 String next = chatModelFactory.usesProviderCatalog()
-                        ? chatModelFactory.platformFailover(failoverProperties.getModels(), modelId, guard.triedModels,
+                        ? chatModelFactory.platformFailover(candidates, modelId, guard.triedModels,
                                 com.checkba.service.ai.context.ChatMessageText.containsImage(messages))
-                        : nextFailoverModel(failoverProperties.getModels(), modelId, guard.triedModels,
+                        : nextFailoverModel(candidates, modelId, guard.triedModels,
                         kind.requiresRegionAgnosticFailover(),
                         com.checkba.service.ai.context.ChatMessageText.containsImage(messages));
                 if (next != null && switchToFailoverModel(next, kind, err, messages, conversationId,
@@ -5657,6 +5670,31 @@ public class AgentOrchestrator {
     /**
      * 超阈值时原地折叠中段消息。压缩失败/未触发都原样保留，绝不因此让一轮对话失败。
      */
+    /**
+     * 首轮异步起标题。titleKeyModel 是本轮真正生效的模型（智能模式路由之后的那个）：标题是替它干活的辅助调用，
+     * 它在零留存名单上时标题改走零留存辅助模型（dev-board#2280）。
+     */
+    private void submitConversationTitle(String conversationId, String userMessage, String titleKeyModel) {
+        final String convId = conversationId;
+        final String userMsg = userMessage;
+        // 跨线程提交：身份不会自动传递（池线程继承的是创建者而非提交者），显式重放
+        CompletableFuture.runAsync(PlatformAiUserScope.wrap(() -> HelperModelScope.run(titleKeyModel, () -> {
+            try {
+                log.info("Generating conversation title for: {}", convId);
+                // 起标题走辅助模型（ai.auxModel → yml ai.aux-model）：用户看不见但每个新会话都跑一次，
+                // 写死模型 ID 等于把「换便宜模型省钱」这件事绕开了
+                dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
+                String title = messageService.generateConversationTitle(userMsg, titleModel);
+                messageService.updateConversationTitle(convId, title);
+                log.info("Conversation title generated: {} -> {}", convId, title);
+                // Notify frontend of title update
+                sseEmitterService.send(convId, "title_update", "{\"title\":\"" + title.replace("\"", "\\\"").replace("\n", " ") + "\"}");
+            } catch (Exception e) {
+                log.warn("Failed to generate conversation title for {}", convId, e);
+            }
+        })), TITLE_EXECUTOR);
+    }
+
     private void compactIfNeeded(java.util.List<dev.langchain4j.data.message.ChatMessage> messages,
                                  String conversationId, String modelId) {
         try {
@@ -6516,6 +6554,13 @@ public class AgentOrchestrator {
      * 只换模型不换通道——通道由 ChatModelFactory.resolveProvider() 决定，与 modelId 无关，
      * 平台通道（AWD_CLOUD）永远拿平台密钥，不存在被切回 BYOK 花用户自己 key 的路径。
      */
+    /** Failover candidates after a zero-data-retention refusal: only models that are themselves forced ZDR. */
+    static List<String> zeroRetentionCandidates(List<String> candidates,
+                                                java.util.function.Predicate<String> zdrForced) {
+        if (candidates == null) return List.of();
+        return candidates.stream().filter(c -> c != null && zdrForced.test(c.trim())).toList();
+    }
+
     static String nextFailoverModel(List<String> candidates, String currentModel, Set<String> tried) {
         return nextFailoverModel(candidates, currentModel, tried, false, false);
     }

@@ -700,5 +700,48 @@ class SubAgentServiceTest {
         verify(tokenUsageService).recordUsage(eq(42L), eq(7L), eq(AUX_MODEL),
                 eq(new TokenUsage(5000, 50)), eq("conv-main"), eq(4096), eq(0));
     }
+
+    @Test
+    @DisplayName("dev-board#2280：父会话模型强制零留存时，未指定模型的子 Agent 改走零留存辅助模型")
+    void zeroRetentionParentRunsSubAgentOnTheZeroRetentionHelper() {
+        String helper = AllowedModels.DEEPSEEK_V4_FLASH.getModelId();
+        when(modelFactory.zdrHelperFor(PARENT_CTX.modelId())).thenReturn(helper);
+        when(model.generate(anyList(), anyList())).thenReturn(textTurn("结论"));
+
+        newService().dispatch("任务", null, List.of("search_web"), PARENT_CTX);
+
+        verify(modelFactory).getChatModel(helper);
+        verify(modelFactory, never()).getChatModel(AUX_MODEL);
+    }
+
+    @Test
+    @DisplayName("dev-board#2280：零留存会话里指定的模型本身零留存才照用（核验员用主模型），否则改走零留存辅助模型")
+    void zeroRetentionParentKeepsAForcedOverrideButReplacesAnUnforcedOne() {
+        String helper = AllowedModels.DEEPSEEK_V4_FLASH.getModelId();
+        String main = PARENT_CTX.modelId();
+        String unforced = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        when(modelFactory.zdrHelperFor(main)).thenReturn(helper);
+        when(modelFactory.namedHelperModelId(main, main)).thenReturn(main);
+        when(modelFactory.namedHelperModelId(unforced, main)).thenReturn(helper);
+        when(model.generate(anyList(), anyList())).thenReturn(textTurn("结论"));
+
+        newService().dispatch("任务", null, List.of("search_web"), PARENT_CTX, main);
+        verify(modelFactory).getChatModel(main);
+
+        newService().dispatch("任务", null, List.of("search_web"), PARENT_CTX, unforced);
+        verify(modelFactory).getChatModel(helper);
+        verify(modelFactory, never()).getChatModel(unforced);
+    }
+
+    @Test
+    @DisplayName("dev-board#2280：父会话模型不在零留存名单上时子 Agent 照旧（指定的模型照用）")
+    void ordinaryParentKeepsTheConfiguredOrOverriddenModel() {
+        String override = AllowedModels.QWEN_3_7_FLASH.getModelId();
+        when(model.generate(anyList(), anyList())).thenReturn(textTurn("结论"));
+
+        newService().dispatch("任务", null, List.of("search_web"), PARENT_CTX, override);
+
+        verify(modelFactory).getChatModel(override);
+    }
 }
 

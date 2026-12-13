@@ -73,7 +73,7 @@ class PluginAiRoutingIntegrationTest {
         var members = mock(ProjectMemberService.class); when(members.hasWritePermission(7L, 8L)).thenReturn(true); when(members.hasWritePermission(7L, 9L)).thenReturn(true);
         var controller = new PluginController(plugins, mock(PluginMarketService.class), mock(PluginRevocationService.class),
                 mock(UserRepository.class), mock(AdminAccessService.class), mock(TelemetryService.class), mock(ToolRegistry.class), members,
-                mock(PluginContributionService.class), mock(PluginHostFactory.class), factory, resolver, usage);
+                mock(PluginContributionService.class), mock(PluginHostFactory.class), factory, usage);
         mvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
     HttpServer server(List<String> requests, boolean platform) throws Exception {

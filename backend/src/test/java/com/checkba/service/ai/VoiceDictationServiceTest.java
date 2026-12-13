@@ -286,4 +286,21 @@ class VoiceDictationServiceTest {
         assertEquals(normal, VoiceDictationService.scrubPromptEcho(normal));
         assertEquals("", VoiceDictationService.scrubPromptEcho(""));
     }
+
+    @Test
+    void dictationOnAListedModelCarriesZeroRetentionOnlyOnOpenRouter() {
+        var routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setZdrModels(java.util.List.of("google/gemini-3.6-flash"));
+        String body = "{\"model\":\"google/gemini-3.6-flash\"}";
+        String or = "https://openrouter.ai/api/v1";
+        var orKey = new PlatformAiKeyService.Resolved("sk-or-x", "fp", null, "openrouter", or, null);
+        assertTrue(VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing, or)
+                .contains("\"zdr\":true"), "listed model on OpenRouter -> zdr");
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "xiaomi/mimo-v2.5", orKey, routing, or), "unlisted unchanged");
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing,
+                "https://api.example.com/v1"), "custom endpoint unchanged");
+        var gateway = new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "openrouter", or, null);
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", gateway, routing, or), "awdai_ gateway unchanged");
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, null, or), "no config unchanged");
+    }
 }

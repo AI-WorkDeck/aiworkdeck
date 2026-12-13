@@ -495,4 +495,124 @@ class AgentOrchestratorFailoverFlowTest {
                 mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
+
+    // ---- 零留存（#2274）：起跑模型强制零留存或遇到零留存拒绝后，本轮每一跳都只许落在零留存模型上 ----
+    private static final String ZDR_BACKUP = "deepseek/deepseek-v4-flash";
+    private static final String DATA_POLICY_404 =
+            "{\"error\":{\"code\":404,\"message\":\"No endpoints found matching your data policy (Zero data retention)\"}}";
+
+    private void zdrList(String... ids) {
+        java.util.Set<String> zdr = new java.util.HashSet<>();
+        for (String id : ids) zdr.add(id.toLowerCase(java.util.Locale.ROOT));
+        when(chatModelFactory.isZdrForced(any())).thenAnswer(inv -> {
+            String id = inv.getArgument(0);
+            return id != null && zdr.contains(id.trim().toLowerCase(java.util.Locale.ROOT));
+        });
+    }
+
+    private void runWith(AiFailoverProperties chain, String conversationId) {
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage("整理一下这份合同");
+        request.setModel(PRIMARY);
+        orchestratorWith(chain).handleUserMessage(request, 7L);
+    }
+
+    private static AiFailoverProperties chain(String... models) {
+        AiFailoverProperties p = new AiFailoverProperties();
+        p.setModels(List.of(models));
+        return p;
+    }
+
+    @Test
+    @DisplayName("零留存拒绝（HTTP 404 data policy）：跳过链里排前面的非零留存模型，换到零留存模型跑完本轮")
+    void dataPolicyRefusalSkipsNonZdrCandidates() {
+        zdrList(PRIMARY, ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(404, DATA_POLICY_404)));
+        when(chatModelFactory.getStreamingChatModel(ZDR_BACKUP)).thenReturn(new HealthyModel("好的。"));
+
+        runWith(chain(BACKUP, ZDR_BACKUP), "conv-zdr-1");
+
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(ZDR_BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-zdr-1").status());
+    }
+
+    @Test
+    @DisplayName("两跳（复审 B1）：零留存拒绝 → 零留存备选又失败 → 终态，绝不落到非零留存模型")
+    void secondHopAfterDataPolicyRefusalNeverLeavesZdr() {
+        zdrList(PRIMARY, ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(404, DATA_POLICY_404)));
+        when(chatModelFactory.getStreamingChatModel(ZDR_BACKUP))
+                .thenReturn(new FailingModel(new RuntimeException("status code: 404 - No endpoints found for " + ZDR_BACKUP)));
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("不该到这里"));
+
+        runWith(chain(ZDR_BACKUP, BACKUP), "conv-zdr-2");
+
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertTrue(sseEvents.contains("error"), "零留存候选用完 -> 终态");
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-zdr-2").status());
+    }
+
+    @Test
+    @DisplayName("起跑模型强制零留存：普通 404 也只换到零留存模型（lead 定的强规则）")
+    void zdrOriginKeepsEveryHopInsideZdrWhateverTheError() {
+        zdrList(PRIMARY, ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new RuntimeException("status code: 404 - No endpoints found for " + PRIMARY)));
+        when(chatModelFactory.getStreamingChatModel(ZDR_BACKUP)).thenReturn(new HealthyModel("好的。"));
+
+        runWith(chain(BACKUP, ZDR_BACKUP), "conv-zdr-3");
+
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-zdr-3").status());
+    }
+
+    @Test
+    @DisplayName("零留存拒绝且链里没有零留存模型：终态带 AI_DATA_POLICY_UNAVAILABLE 标记")
+    void dataPolicyRefusalWithoutZdrBackupTagsTerminal() {
+        zdrList(PRIMARY);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(404, DATA_POLICY_404)));
+
+        runWith(chain(BACKUP), "conv-zdr-4");
+
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertTrue(allText().contains(LlmErrorClassifier.DATA_POLICY_UNAVAILABLE_MARKER), allText());
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-zdr-4").status());
+    }
+
+    @Test
+    @DisplayName("起跑模型不在零留存名单：普通 404 照旧按链换（qwen 可用）")
+    void nonZdrOriginKeepsTodaysChain() {
+        zdrList(ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new RuntimeException("status code: 404 - No endpoints found for " + PRIMARY)));
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("好的。"));
+
+        runWith(chain(BACKUP, ZDR_BACKUP), "conv-zdr-5");
+
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.FINISHED, runState.get("conv-zdr-5").status());
+    }
+
+    @Test
+    @DisplayName("复审 B1'：起跑模型不在名单 → 零留存拒绝 → 零留存备选又失败 → 终态，拒绝对本轮是粘性的，绝不落到 qwen")
+    void dataPolicyRefusalIsStickyForTheRunEvenFromAnUnlistedStart() {
+        zdrList(ZDR_BACKUP);
+        when(chatModelFactory.getStreamingChatModel(PRIMARY))
+                .thenReturn(new FailingModel(new dev.ai4j.openai4j.OpenAiHttpException(404, DATA_POLICY_404)));
+        when(chatModelFactory.getStreamingChatModel(ZDR_BACKUP))
+                .thenReturn(new FailingModel(new RuntimeException("status code: 404 - No endpoints found for " + ZDR_BACKUP)));
+        when(chatModelFactory.getStreamingChatModel(BACKUP)).thenReturn(new HealthyModel("不该到这里"));
+
+        runWith(chain(ZDR_BACKUP, BACKUP), "conv-zdr-6");
+
+        verify(chatModelFactory, org.mockito.Mockito.atLeastOnce()).getStreamingChatModel(ZDR_BACKUP);
+        verify(chatModelFactory, never()).getStreamingChatModel(BACKUP);
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-zdr-6").status());
+    }
 }

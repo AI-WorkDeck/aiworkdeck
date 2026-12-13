@@ -624,4 +624,21 @@ class PluginHostImplTest {
         assertTrue(e.getMessage().contains("每次询问"), e.getMessage());
         verify(ocrService, never()).recognizeGeneral(anyString());
     }
+
+    @Test
+    @DisplayName("dev-board#2280 复审 2：插件点名的模型也走零留存规则（名单外的改走零留存辅助模型）")
+    void pluginNamedModelFollowsTheZeroRetentionRule() {
+        dev.langchain4j.model.chat.ChatLanguageModel helper = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(helper.generate(org.mockito.ArgumentMatchers.<java.util.List<dev.langchain4j.data.message.ChatMessage>>any()))
+                .thenReturn(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("ok")));
+        when(chatModelFactory.helperKeyModel()).thenReturn("anthropic/claude-sonnet-5.5");
+        when(chatModelFactory.namedHelperModelId("qwen/qwen3.8-max", "anthropic/claude-sonnet-5.5"))
+                .thenReturn("deepseek/deepseek-v4-flash");
+        when(chatModelFactory.getChatModel("deepseek/deepseek-v4-flash")).thenReturn(helper);
+
+        String out = host.llm().complete("sys", "user text", new com.checkba.plugin.api.LlmOptions("qwen/qwen3.8-max", 0.0, 100));
+
+        assertEquals("ok", out);
+        verify(chatModelFactory, never()).getChatModel("qwen/qwen3.8-max");
+    }
 }

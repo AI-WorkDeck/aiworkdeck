@@ -96,6 +96,7 @@ export default {
   "recharge": "Isi saldo",
   "rechargeTitle": "Isi ulang atau berlangganan Personal Pro di situs web (terbuka di browser)",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "dataPolicyUnavailableNotice": "Model untuk sementara tidak tersedia. Coba lagi sebentar lagi, atau pilih model lain.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

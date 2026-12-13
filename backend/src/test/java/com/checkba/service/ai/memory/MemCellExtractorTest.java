@@ -3,7 +3,6 @@
 
 package com.checkba.service.ai.memory;
 
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.context.LegalInfoProtector;
@@ -54,12 +53,11 @@ class MemCellExtractorTest {
         // 内容本身不含任何法律关键信息，合并阶段不会额外补 MemCell 进来
         when(legalInfoProtector.markProtectedInfo(any())).thenReturn(List.of());
 
-        AuxModelResolver auxModelResolver = mock(AuxModelResolver.class);
-        when(auxModelResolver.auxModelId()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
         TokenUsageService tokenUsageService = mock(TokenUsageService.class);
 
         extractor = new MemCellExtractor(chatModelFactory, legalInfoProtector, memoryManager,
-                auxModelResolver, tokenUsageService);
+                tokenUsageService);
     }
 
     private static List<ChatMessage> oneUserMessage(String text) {

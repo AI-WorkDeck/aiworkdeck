@@ -96,6 +96,7 @@ export default {
   "recharge": "Tambah nilai",
   "rechargeTitle": "Tambah nilai atau langgan Personal Pro di laman web (dibuka dalam pelayar)",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "dataPolicyUnavailableNotice": "Model tidak tersedia buat sementara waktu. Cuba lagi sebentar lagi, atau pilih model lain.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",
   "newProjectTitle": "New project",

@@ -96,6 +96,7 @@ export default {
   "recharge": "Opwaarderen",
   "rechargeTitle": "Waardeer op of neem Personal Pro op de website (opent in browser)",
   "quotaExhaustedNotice": "Uw account is zonder Credits; deze beurt is gestopt. Waard aan en stuur dit bericht opnieuw om door te gaan.",
+  "dataPolicyUnavailableNotice": "Het model is tijdelijk niet beschikbaar. Probeer het zo meteen opnieuw of kies een ander model.",
   "addinDefaultProjectName": "Tijdelijke plug-inproject",
   "newProjectOption": "+ Nieuw project",
   "newProjectTitle": "Nieuw project",

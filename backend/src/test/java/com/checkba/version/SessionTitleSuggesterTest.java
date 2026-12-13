@@ -7,7 +7,6 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
-import com.checkba.service.ai.AuxModelResolver;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.TokenUsageService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -120,7 +119,7 @@ class SessionTitleSuggesterTest {
         });
         ChatModelFactory factory = mock(ChatModelFactory.class);
         when(factory.getAuxChatModel(any())).thenReturn(model);
-        return new SessionTitleSuggester(svc, repoSvc, factory, mock(AuxModelResolver.class), mock(TokenUsageService.class));
+        return new SessionTitleSuggester(svc, repoSvc, factory, mock(TokenUsageService.class));
     }
 
     private Path project(long id) { return root.resolve("projects/" + id); }
