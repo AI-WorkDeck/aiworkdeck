@@ -536,9 +536,13 @@ ai:
     # 客户端必须在离线、未登录、注册表被劫持的情况下也能独立判断签名真伪，
     # 所以它不能从网络获取。密钥对生成于 2026-07-27。
     # 密钥轮换期间可在同一块里并列多个 PEM 块（新旧公钥），任一公钥验签通过即有效（dev-board#2310）。
+    # 2026-12-13：第一块为 2026-07-27 旧公钥（私钥按已泄露处理，官网切换签名后的版本删除），第二块为新公钥。
     registry-public-key: |
       -----BEGIN PUBLIC KEY-----
       MCowBQYDK2VwAyEAjAbnyl44SiQF/CTyn59/uHAXCeRTEI0h0Bn5HEv7T4Y=
+      -----END PUBLIC KEY-----
+      -----BEGIN PUBLIC KEY-----
+      MCowBQYDK2VwAyEAouAJBncsTJprAKcuF7uE1ZJHFH8W6ASinegUxtIxPg4=
       -----END PUBLIC KEY-----
 
   # 原生资源包（native pack）配置（对应 PackProperties，规范见 docs/NATIVE_PACK_DISTRIBUTION.md）
