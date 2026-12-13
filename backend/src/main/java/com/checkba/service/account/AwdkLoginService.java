@@ -320,13 +320,16 @@ public class AwdkLoginService {
      * 绑定映射的竞态），把 exchange-key 这一次出站也圈进同一把锁，等于让所有用户的登录
      * 排队等一次公网往返。锁的范围与改造前保持一致。
      *
-     * <p>换回的 Key 用完即弃，与手工粘贴那条路一样不落库。
+     * <p>换回的 Key 用完即弃，与手工粘贴那条路一样不落库。请求里带 {@code oneTime}，官网据此不把它
+     * 算进设备名额；登录流程结束后再主动吊销。否则手机端 / Office 插件登录满十次，会把桌面端长期使用的
+     * 那枚 Key 挤下线（dev-board#430）。
      */
     private BridgeSession exchangeAndBridge(Map<String, Object> credentials) {
         requireEnabled();
         // 这条服务本身就是「Office 插件」的桥接口，设备名固定为插件口径（不像桌面端那样按主机名取）；
         // 按 baseUrl 分站，因为国际站账户页文案是英文。
         credentials.put("deviceName", baseUrl.contains("workdeck.ai") ? "Office Add-in" : "Office 插件");
+        credentials.put("oneTime", true);
         Map<String, Object> payload =
                 AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/exchange-key", credentials);
         if (Boolean.TRUE.equals(payload.get("passwordSetupRequired"))) {
@@ -340,7 +343,23 @@ public class AwdkLoginService {
                     LangText.of("官网没有返回可用的账户凭据，请稍后重试",
                             "The website did not return a usable account credential, please retry shortly"));
         }
-        return login(key);
+        try {
+            return login(key);
+        } finally {
+            revokeOneTimeKey(key);
+        }
+    }
+
+    /** 尽力而为：吊销失败绝不影响登录，官网会让一次性 Key 自行过期。 */
+    private void revokeOneTimeKey(String key) {
+        try {
+            AccountTransport.Reply reply = transport.send("POST", baseUrl + "/api/account/keys/self/revoke", key, "{}");
+            if (reply.status() != 200 && reply.status() != 401) {
+                log.warn("桥接登录：一次性 Key 未能吊销（HTTP {}）", reply.status());
+            }
+        } catch (RuntimeException e) {
+            log.warn("桥接登录：一次性 Key 未能吊销（{}）", e.toString());
+        }
     }
 
     /** Restricted credential lifecycle operations; the website remains the only password authority. */

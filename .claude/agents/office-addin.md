@@ -151,7 +151,7 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
 - **鉴权**：awdt_ 设备令牌放 `X-Session-Id` 请求头（后端 `getUserIdFromSession` 前缀解析）。连接测试 = `GET /api/projects/my`。桌面端生成 awdt_ 的界面在 userprofile「插件访问令牌」分组（走 `POST /api/auth/device-token/issue-local`，仅 local-mode，见 licensing-billing.md）。
 - **连接的三条路，换回来的东西完全相同（都是 awdt_ 设备令牌，凭据本身用完即弃不落盘）**：
   1. **账户登录（主路径，v0.18 起；邮箱验证码 dev-board#695 补齐）**：`POST /api/auth/account-login`，body 三选一 `{phone, code}` / `{email, code}` / `{account, password}`（判定顺序就是这个，见 `AuthController.accountLogin`）；配套 `POST /api/auth/account-login/send-code`（body `{phone, captchaToken}` **或** `{email, captchaToken}`，两个都空即参数错误）与
-     `GET /api/auth/account-login/captcha-config`（人机验证的公开配置，`{provider:null}` = 未启用）。三条都是**匿名**端点。后端拿凭据调官网 `/api/auth/exchange-key` 换出 awdk_ Key，再走既有桥接，用户从头到尾看不见 Key。
+     `GET /api/auth/account-login/captcha-config`（人机验证的公开配置，`{provider:null}` = 未启用）。三条都是**匿名**端点。后端拿凭据调官网 `/api/auth/exchange-key` 换出 awdk_ Key，再走既有桥接，用户从头到尾看不见 Key。这把 Key 带 `oneTime:true` 换取、登录后立即吊销（`exchangeAndBridge` / `revokeOneTimeKey`，吊销失败不挡登录）：它若占官网的 10 个设备名额，手机端 / 插件登录满十次会把桌面端的 Key 挤下线（dev-board#430）。用户手工粘贴的 Key 绝不吊销。
      **发码按渠道转发到官网两条路由**：手机号 → `/api/auth/sms-login/send-code`（`AwdkLoginService.sendLoginCode`），邮箱 → `/api/auth/mail-login/send-code`（`sendLoginCodeByEmail`）；两条的 body 形状逐条对应（只差字段名 phone/email），人机验证同样排在发信之前。
      **`{email, code}` 不是可选项**：国际站的邮箱验证码注册建出来的账号 `passwordHash` 是空串（压根没有口令），口令注册已随邮箱验证码上线一起关掉——少了这条，新国际站用户在官网注册完就再也登不进插件。站点不支持某条渠道时官网给 `sms_not_supported_on_site` / `mail_not_supported_on_site`，两个码在 `AccountLoginExchange.errorMessage` 里各有一条「改用另一种」的双语文案（回落成通用的「登录失败，请稍后重试」等于不告诉用户该怎么办）。
   2. **awdk_ 一键连接**：`POST /api/auth/awdk-login`（body `{key}`，匿名）。
