@@ -168,11 +168,13 @@
 
 ## 四之二、应用自身的联网查询（不含你的内容）
 
-为了让插件广场和软件更新可用，桌面端会向 www.aiworkdeck.com 发几类查询。它们不带你的文档、对话、文件名或项目信息；和任何网络请求一样，我们的服务器会看到你的 IP 地址和应用版本：
+为了让插件广场和软件更新可用、及时停用有问题的插件，桌面端会自动向 www.aiworkdeck.com 发以下几类查询。它们不带你的文档、对话、文件名、项目信息、已安装插件清单或操作系统信息；和任何网络请求一样，我们的服务器会看到你的 IP 地址和请求时间。
 
-- **已下架插件清单**：启动时和之后每天取一次，本机据此停用被平台下架的插件；
-- **插件与技能广场目录**：打开应用或广场页时读取，用来列出可安装的插件和技能。未登录时是匿名请求；已登录时会附带你的账户密钥，以便同时列出你的账户可用的项目（例如所在律所的内部插件）。安装付费或内部插件时同样附带账户密钥；
-- **软件更新检查**：读取更新清单，判断是否有新版本。
+- **已下架插件和组件清单**：启动时和之后每天取一次，本机据此停用被平台下架的插件和组件。这是安全功能，不能在设置中关闭。
+- **插件与技能广场目录**：在启动时、之后每 30 分钟、以及你切回应用窗口时于后台读取，用来列出可安装的插件和技能，不能在设置中关闭。未登录时是匿名请求；已登录时会附带你的登录凭证，因此这类请求会与你的账户关联，以便同时列出你的账户可用的项目（例如所在律所的内部插件）。安装付费或内部插件时同样附带登录凭证。
+- **软件更新检查**：启动后约 10 秒、之后每 6 小时读取一次更新清单，判断是否有新版本，也可以在设置中手动检查；自动检查不能关闭。连不上我们的服务器时，改为直接从 GitHub（github.com）读取更新清单，GitHub 会看到你的 IP 地址，其处理适用 GitHub 自身规则。
+
+这些请求的访问日志（IP 地址、请求时间、访问路径和客户端标识）只用于安全防护和故障排查，保存 180 天后删除，不用于画像或营销。
 
 洁净版（企业版）的匿名使用统计（第二部分）默认关闭，需在设置中手动开启。
 
@@ -358,11 +360,13 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 
 **How to keep it off our servers.** Under Settings → Platform Services each item can be switched to your own key (the desktop app then connects to that vendor directly), to an on-device tier where one exists (on-device meeting transcription ships in a later version), or disabled entirely. Existing installs that already have a vendor key configured stay on their own key and are not moved. Team-hosted server deployments and the Office add-in are always own-key; the platform-sourced tier is not offered to them.
 
-**The app's own lookups (none of your content).** To keep the marketplace and software updates working, the desktop app sends a few requests to www.aiworkdeck.com. They carry no documents, conversations, file names or project details; like any network request, our server sees your IP address and app version:
+**The app's own lookups (none of your content).** To keep the marketplace and software updates working, and to switch off problem plugins promptly, the desktop app automatically sends the requests below to www.aiworkdeck.com. They carry no documents, conversations, file names, project details, list of installed plugins or operating-system details; like any network request, our server sees your IP address and the time of the request.
 
-- **Withdrawn-plugin list**: fetched at startup and then daily, so the app can disable plugins the platform has withdrawn;
-- **Plugin and skill marketplace catalog**: read when the app or the marketplace opens, to list what can be installed. Signed out, the request is anonymous; signed in, it includes your account key so it can also list items available to your account (such as your firm's private plugins). Installing a paid or private item also sends your account key;
-- **Update check**: reads the update manifest to see whether a new version is available.
+- **Withdrawn plugin and component lists**: fetched at startup and then daily, so the app can disable plugins and components the platform has withdrawn. This is a safety feature and cannot be switched off in Settings.
+- **Plugin and skill marketplace catalog**: read in the background at startup, every 30 minutes after that, and when you return to the app window, to list what can be installed; it cannot be switched off in Settings. Signed out, the request is anonymous. Signed in, it includes your sign-in credential, so these requests are linked to your account; this lets the catalog also list items available to your account (such as your firm's private plugins). Installing a paid or private item also sends your sign-in credential.
+- **Update check**: reads the update manifest about 10 seconds after startup and then every 6 hours to see whether a new version is available; you can also check manually in Settings, but automatic checks cannot be turned off. If our server cannot be reached, the app reads the manifest directly from GitHub (github.com), which sees your IP address and applies its own rules.
+
+Access logs for these requests (IP address, time, path requested and client identifier) are used only for security and troubleshooting, are kept for 180 days and then deleted, and are not used for profiling or marketing.
 
 In the Clean (enterprise) edition, anonymous usage statistics (Part 2) are off by default until you turn them on in Settings.
 
