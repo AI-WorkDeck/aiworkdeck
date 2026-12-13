@@ -174,7 +174,7 @@
 - **插件与技能广场目录**：在启动时、之后每 30 分钟、以及你切回应用窗口时于后台读取，用来列出可安装的插件和技能，不能在设置中关闭。未登录时是匿名请求；已登录时会附带你的登录凭证，因此这类请求会与你的账户关联，以便同时列出你的账户可用的项目（例如所在律所的内部插件）。安装付费或内部插件时同样附带登录凭证。
 - **软件更新检查**：启动后约 10 秒、之后每 6 小时读取一次更新清单，判断是否有新版本，也可以在设置中手动检查；自动检查不能关闭。连不上我们的服务器时，改为直接从 GitHub（github.com）读取更新清单，GitHub 会看到你的 IP 地址，其处理适用 GitHub 自身规则。
 
-这些请求的访问日志（IP 地址、请求时间、访问路径和客户端标识）只用于安全防护和故障排查，保存 180 天后删除，不用于画像或营销。
+这些请求的访问日志（IP 地址、请求时间、访问路径和客户端标识）只用于安全防护和故障排查，保存 6 个月后删除，不用于画像或营销。
 
 洁净版（企业版）的匿名使用统计（第二部分）默认关闭，需在设置中手动开启。
 
@@ -366,7 +366,7 @@ Apart from the case library, explicitly enabled cloud file backups, mobile calen
 - **Plugin and skill marketplace catalog**: read in the background at startup, every 30 minutes after that, and when you return to the app window, to list what can be installed; it cannot be switched off in Settings. Signed out, the request is anonymous. Signed in, it includes your sign-in credential, so these requests are linked to your account; this lets the catalog also list items available to your account (such as your firm's private plugins). Installing a paid or private item also sends your sign-in credential.
 - **Update check**: reads the update manifest about 10 seconds after startup and then every 6 hours to see whether a new version is available; you can also check manually in Settings, but automatic checks cannot be turned off. If our server cannot be reached, the app reads the manifest directly from GitHub (github.com), which sees your IP address and applies its own rules.
 
-Access logs for these requests (IP address, time, path requested and client identifier) are used only for security and troubleshooting, are kept for 180 days and then deleted, and are not used for profiling or marketing.
+Access logs for these requests (IP address, time, path requested and client identifier) are used only for security and troubleshooting, are kept for six months and then deleted, and are not used for profiling or marketing.
 
 In the Clean (enterprise) edition, anonymous usage statistics (Part 2) are off by default until you turn them on in Settings.
 
