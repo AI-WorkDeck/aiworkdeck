@@ -19,6 +19,7 @@ for (const selected of [false, true]) for (const fail of [false, true]) {
       insertTextAtCursor() { for (let i = 0; i < 180; i++) write(); },
       verifySnapshot: () => ({}),
       acrossHiddenMark: (fn) => fn(),   // dev-board#2234 detour: final-view-joined-delete.test.mjs
+      cellTextSelection: () => null, releaseUno() {},   // body text: no cell range (dev-board#2268)
     });
     if (fail) assert.throws(() => run({ text: '新文' }), /write failed/);
     else assert.equal(run({ text: '新文' }).success, true);
