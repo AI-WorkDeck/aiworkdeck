@@ -302,6 +302,71 @@ class AgentOrchestratorFileChangeTargetTest {
         verify(checkpointService, org.mockito.Mockito.never()).noteAiWrite(any(), any());
     }
 
+    @ToolMeta(displayName = "文本查找替换", category = "file", fileEffect = "MODIFIED")
+    public void fakeTextFindReplace() {
+    }
+
+    private boolean bubbleEndDocumentEdited() throws Exception {
+        List<String> ends = eventDataAll("bubble_end");
+        assertFalse(ends.isEmpty(), "应有 bubble_end：" + sseEvents);
+        return json(ends.get(ends.size() - 1)).path("documentEdited").asBoolean();
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：write_file 覆盖已建快照的 .md → bubble_end.documentEdited=true，撤销入口才会出现")
+    void textOverwriteWithCheckpointMarksDocumentEdited() throws Exception {
+        when(checkpointService.hasCheckpoint("conv-2087-c", 44L)).thenReturn(true);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 q2087-a.md（12 字符）。改动已进入版本记录。", tool("fakeWriteFile", "write_file"), true));
+
+        run("conv-2087-c", null, null,
+                call("write_file", "{\"content\":\"新内容\",\"mode\":\"overwrite\",\"fileId\":44}"),
+                AiMessage.from("<final>已改写。</final>"));
+
+        assertTrue(bubbleEndDocumentEdited(), "bubble_end：" + eventDataAll("bubble_end"));
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：text_find_replace 改了没打开的 .txt → documentEdited=true，且不给活跃文档 .md 建快照")
+    void textFindReplaceOnClosedFileMarksDocumentEditedAndSkipsActiveDoc() throws Exception {
+        when(checkpointService.hasCheckpoint("conv-2087-d", 45L)).thenReturn(true);
+        ToolRegistry.RegisteredTool findReplace = tool("fakeTextFindReplace", "text_find_replace");
+        when(toolRegistry.resolve("text_find_replace")).thenReturn(java.util.Optional.of(findReplace));
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已替换 1 处。改动已进入版本记录。", findReplace, true));
+
+        run("conv-2087-d", "44", "q2087-a.md",
+                call("text_find_replace", "{\"fileId\":45,\"find\":\"甲\",\"replace\":\"乙\",\"replaceAll\":true}"),
+                AiMessage.from("<final>已替换。</final>"));
+
+        assertTrue(bubbleEndDocumentEdited(), "bubble_end：" + eventDataAll("bubble_end"));
+        verify(checkpointService).ensureCheckpoint("conv-2087-d", 45L);
+        verify(checkpointService, org.mockito.Mockito.never()).ensureCheckpoint("conv-2087-d", 44L);
+    }
+
+    @Test
+    @DisplayName("dev-board#2087：没写东西（未命中）或没建成快照 → documentEdited 保持 false，不给撤不了的撤销")
+    void noWriteOrNoCheckpointLeavesDocumentEditedFalse() throws Exception {
+        when(checkpointService.hasCheckpoint("conv-2087-e", 46L)).thenReturn(true);
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                ToolRegistry.ToolResult.UNCHANGED_PREFIX + "未找到 \"甲\"。",
+                tool("fakeWriteFile", "text_find_replace"), true));
+        run("conv-2087-e", null, null,
+                call("text_find_replace", "{\"fileId\":46,\"find\":\"甲\",\"replace\":\"乙\",\"replaceAll\":true}"),
+                AiMessage.from("<final>没有找到。</final>"));
+        assertFalse(bubbleEndDocumentEdited(), "未命中：" + eventDataAll("bubble_end"));
+
+        sseEvents.clear();
+        sseData.clear();
+        // 空文件建不了快照（ensureCheckpoint 跳过 0 字节），hasCheckpoint 为 false
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已写入 empty.md（3 字符）。", tool("fakeWriteFile", "write_file"), true));
+        run("conv-2087-f", null, null,
+                call("write_file", "{\"content\":\"新内容\",\"mode\":\"overwrite\",\"fileId\":47}"),
+                AiMessage.from("<final>已改写。</final>"));
+        assertFalse(bubbleEndDocumentEdited(), "无快照：" + eventDataAll("bubble_end"));
+    }
+
     @Test
     void textEditTargetOnlyForTextWrites() {
         assertEquals(31L, AgentOrchestrator.textEditTarget("write_file", "{\"mode\":\"overwrite\",\"fileId\":31}"));

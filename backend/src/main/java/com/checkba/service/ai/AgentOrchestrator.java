@@ -429,6 +429,16 @@ public class AgentOrchestrator {
             return documentEdited;
         }
 
+        /**
+         * 直接写文本文件字节的工具（write_file overwrite / text_find_replace）写成功、且撤销快照已建好：
+         * 它们不是 doc_/sheet_/slide_ 编辑原语，noteToolResult 不会置位，「撤销本次 AI 修改」入口
+         * 因此从不出现（dev-board#2087）。没建成快照的不置位——入口不许给出撤不了的撤销。
+         */
+        void noteUndoableFileWrite() {
+            documentEdited = true;
+            documentEdits.incrementAndGet();
+        }
+
         // 原地打转检测：滑动窗口，识别 A/A/A 与 A/B/A/B 两种重复模式，先干预后熔断
         final StuckDetector stuck = new StuckDetector();
         // 坏轮次的隐形自纠：工具轮数提醒 + 撤销打转提醒，只提醒不暂停（gap R5 / P4，阈值见 RunBudget）
@@ -1829,7 +1839,9 @@ public class AgentOrchestrator {
             boolean modifies = toolRegistry.resolve(toolName)
                     .map(t -> t.meta() != null && "MODIFIED".equals(t.meta().fileEffect()))
                     .orElse(false);
-            if (modifies && guard.activeFileId != null) {
+            // 文本文件工具只快照它真正写的那份（下面 textTarget）：给没被改的活跃文档也建快照，
+            // 撤销时会把用户此后对它的修改悄悄抹掉（dev-board#2087）
+            if (modifies && guard.activeFileId != null && textEditTarget(toolName, argsJson) == null) {
                 documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
             }
         }
@@ -1918,6 +1930,9 @@ public class AgentOrchestrator {
         if (textTarget != null && result.success() && result.output() != null
                 && !result.output().startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX)) {
             documentCheckpointService.noteAiWrite(conversationId, textTarget);
+            if (guard != null && documentCheckpointService.hasCheckpoint(conversationId, textTarget)) {
+                guard.noteUndoableFileWrite();
+            }
         }
         // 目录展开只在下一轮生效：本轮的工具集已经发给模型了，中途加进去会让
         // 「一轮内工具集不变」那条契约失效（只加不减，所以不会让已宣布的工具消失）。
