@@ -596,7 +596,11 @@ class WorkSessionServiceTest {
         List<String> messages = repoSvc.log(7L, repoSvc.mainBranch(), 100).stream().map(VersionEntry::message).toList();
         assertTrue(messages.contains("Edited \"合同\""), "" + messages);
         assertTrue(messages.stream().noneMatch(m -> m.contains("修改了")), "no Chinese titles for an English user: " + messages);
-        assertTrue(events.contains(new WorkSessionService.MainlineMergedEvent(7L, "en-US")),
+        // The event is published after the MERGED status is saved, so awaitMerged() can return before it arrives.
+        var merged = new WorkSessionService.MainlineMergedEvent(7L, "en-US");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline && !events.contains(merged)) Thread.sleep(20);
+        assertTrue(events.contains(merged),
                 "the async upload after the merge must keep the language: " + events);
     }
 
