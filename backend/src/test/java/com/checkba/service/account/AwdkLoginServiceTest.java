@@ -411,6 +411,17 @@ class AwdkLoginServiceTest {
     }
 
     @Test
+    @DisplayName("换 Key 声明 bridge，且登录后绝不吊销：AI 通道令牌绑定在这枚 Key 上（dev-board#430）")
+    void exchangedKeyIsMarkedBridgeAndNeverRevoked() {
+        transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);
+
+        service(true).loginWithPassword("hi@example.com", "pw12345678");
+
+        assertTrue(transport.bodies.get(0).contains("\"bridge\":true"), transport.bodies.get(0));
+        assertTrue(transport.calls.stream().noneMatch(c -> c.contains("/revoke")), transport.calls.toString());
+    }
+
+    @Test
     @DisplayName("口令登录：国际站主路径，凭据形状不同但桥接结果一样")
     void passwordLoginExchangesKeyThenBridges() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);

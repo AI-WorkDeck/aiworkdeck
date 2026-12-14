@@ -327,6 +327,9 @@ public class AwdkLoginService {
         // 这条服务本身就是「Office 插件」的桥接口，设备名固定为插件口径（不像桌面端那样按主机名取）；
         // 按 baseUrl 分站，因为国际站账户页文案是英文。
         credentials.put("deviceName", baseUrl.contains("workdeck.ai") ? "Office Add-in" : "Office 插件");
+        // 官网名额满时先挤桥接 Key，没有可挤的才轮到最旧的桌面端（dev-board#430）。
+        // 用完不要吊销：国内站的 AI 通道令牌绑定在这枚 Key 上，吊销后手机和插件里的 AI 立即不可用。
+        credentials.put("bridge", true);
         Map<String, Object> payload =
                 AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/exchange-key", credentials);
         if (Boolean.TRUE.equals(payload.get("passwordSetupRequired"))) {
