@@ -137,6 +137,19 @@ class HarnessEvolutionServiceTest {
         verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
     }
 
+    /** dev-board#2320：首字前失败的一轮只留下失败提示，它不是 AI 的回答，重发也不是纠偏。 */
+    @Test
+    void rollbackOfSavedFailureNoticeDoesNotSynthesizeRule() {
+        evolutionService.recordRollbackSignal(
+                "conv-notice", 7L, 10L, "审查这份股权转让协议", "> **模型暂时不可用**：请稍后重试，或换一个模型。");
+
+        assertTrue(evolutionService.evaluateTurnEvolution(
+                "conv-notice", 7L, 10L, "审查这份股权转让协议，重点看违约金",
+                evolutionService.consumePendingRollback("conv-notice").orElse(null),
+                List.of(), List.of()).isEmpty());
+        verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
+    }
+
     /** 问题记录 10：被回退的那一轮没有任何回答（空回答），同样跳过。 */
     @Test
     void rollbackOfEmptyAnswerDoesNotSynthesizeRule() {

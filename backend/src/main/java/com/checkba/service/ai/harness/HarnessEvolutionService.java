@@ -261,7 +261,8 @@ public class HarnessEvolutionService {
         String safeUser = rolledBackUserPrompt == null ? "" : rolledBackUserPrompt.trim();
         String safeAssistant = rolledBackAssistantSummary == null ? "" : rolledBackAssistantSummary.trim();
         // 被回退的是出错轮：重发只是重试，按「没有可用回答」记（截断前判，标记在末尾）
-        if (safeAssistant.endsWith("[生成出错，已中断]") || safeAssistant.endsWith("[Generation error, interrupted]")) {
+        if (safeAssistant.endsWith("[生成出错，已中断]") || safeAssistant.endsWith("[Generation error, interrupted]")
+                || com.checkba.service.ai.AiFailureNotices.isNotice(safeAssistant)) {
             safeAssistant = "";
         }
         if (safeUser.isEmpty() && safeAssistant.isEmpty()) {

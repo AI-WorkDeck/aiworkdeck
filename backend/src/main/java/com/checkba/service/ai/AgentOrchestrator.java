@@ -149,7 +149,7 @@ public class AgentOrchestrator {
         String key = failure.busy() ? "chat.attachmentReaderBusy" : "chat.contextPreparationTimeout";
         finishWithError(guard, projectId, userId,
                 "{\"code\":\"" + code + "\",\"messageKey\":\"" + key + "\",\"message\":\""
-                        + jsonEscape(message) + "\"}", executionLog);
+                        + jsonEscape(message) + "\"}", executionLog, null);
     }
 
     private static final class AttachmentsRequireTools extends RuntimeException {}
@@ -165,7 +165,7 @@ public class AgentOrchestrator {
         else appendBoundedExecutionLog(executionLog, "\n" + message);
         finishWithError(guard, projectId, userId,
                 "{\"code\":\"ATTACHMENTS_REQUIRE_TOOLS\",\"messageKey\":\"chat.attachmentsRequireTools\",\"message\":\""
-                        + jsonEscape(message) + "\"}", executionLog);
+                        + jsonEscape(message) + "\"}", executionLog, null);
     }
 
     private static final java.util.concurrent.ScheduledExecutorService LLM_RETRY_SCHEDULER =
@@ -4521,9 +4521,10 @@ public class AgentOrchestrator {
                 return;
             }
             if (summaryOnly) {
-                finishWithError(guard, projectId, userId, LangText.of(
+                String summaryFailed = LangText.of(
                         "文档正文已发往编辑器，但修改说明生成失败；请检查当前文档。",
-                        "Document text was sent to the editor, but the change summary failed. Please check the current document."), executionLog);
+                        "Document text was sent to the editor, but the change summary failed. Please check the current document.");
+                finishWithError(guard, projectId, userId, summaryFailed, executionLog, summaryFailed);
                 return;
             }
             boolean replayable = !chatModelFactory.isDomesticPlatform() && !handler.hasStreamedTokens();
@@ -5573,6 +5574,8 @@ public class AgentOrchestrator {
                 log.info("故障转移中止，平台通道不可用 [{}]，会话 {}: {}", ae.getKind(), conversationId, ae.getMessage());
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 sendRunEvent(guard, "error", accountErrorPayload(ae));
+                // 同 dev-board#2320：首个模型被拒、换模型时才发现额度/账户不可用，这一轮也要在历史里留下原因
+                saveAssistantMessageQuietly(guard, projectId, userId, executionLog + ae.getMessage());
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -5624,7 +5627,8 @@ public class AgentOrchestrator {
                                            Throwable err, LlmErrorClassifier.Kind kind,
                                            StringBuilder executionLog) {
         String message = LlmErrorClassifier.taggedErrorMessage(kind, err);
-        finishWithError(guard, projectId, userId, "Stream Error: " + message, executionLog);
+        finishWithError(guard, projectId, userId, "Stream Error: " + message, executionLog,
+                AiFailureNotices.forModelFailure(kind, err));
     }
 
     /**
@@ -5641,6 +5645,15 @@ public class AgentOrchestrator {
      */
     private void finishWithError(RunGuard guard, String projectId, Long userId,
                                  String ssePayload, StringBuilder executionLog) {
+        finishWithError(guard, projectId, userId, ssePayload, executionLog, AiFailureNotices.internalError());
+    }
+
+    /**
+     * @param emptyTurnNotice 本轮既没有正文也没有过程时落库的提示（dev-board#2320）：不落的话重启后只剩用户的问题。
+     *                        刻意不带中断标记——没有可接着写的正文，不该出「继续」。null = 调用方已自己落库
+     */
+    private void finishWithError(RunGuard guard, String projectId, Long userId,
+                                 String ssePayload, StringBuilder executionLog, String emptyTurnNotice) {
         String conversationId = guard.conversationId;
         try {
             sendRunEvent(guard, "error", ssePayload);
@@ -5660,6 +5673,8 @@ public class AgentOrchestrator {
                 saveAssistantMessageQuietly(guard, projectId, userId,
                         logText + partialContent
                                 + LangText.of("\n\n[生成出错，已中断]", "\n\n[Generation error, interrupted]"));
+            } else if (emptyTurnNotice != null) {
+                saveAssistantMessageQuietly(guard, projectId, userId, emptyTurnNotice);
             }
         } finally {
             closeSse(guard);

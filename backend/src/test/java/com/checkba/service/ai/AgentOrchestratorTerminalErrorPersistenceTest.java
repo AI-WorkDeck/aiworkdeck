@@ -57,6 +57,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     private AgentOrchestrator orchestrator;
     private SseEmitterService sse;
     private ContextAssemblerService assembler;
+    private AiFailoverProperties failover;
 
     @BeforeEach
     void setUp() {
@@ -96,7 +97,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         XmlToolCallParser parser = mock(XmlToolCallParser.class);
         when(parser.containsToolCall(any())).thenReturn(false);
 
-        AiFailoverProperties failoverProperties = new AiFailoverProperties();
+        AiFailoverProperties failoverProperties = failover = new AiFailoverProperties();
         failoverProperties.setModels(List.of());
         AiContextProperties contextProperties = new AiContextProperties();
         RunLoopCompactor compactor =
@@ -245,6 +246,86 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 "出错轮的落库丢掉了工具过程卡，历史里只剩一句错误提示，"
                         + "用户看不出 AI 动过哪些文件：" + saved);
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-stream-error").status());
+    }
+
+    private static StreamingChatLanguageModel failingWith(Throwable error) {
+        return new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 dev.langchain4j.model.StreamingResponseHandler
+                                         <dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onError(error);
+            }
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 List<dev.langchain4j.agent.tool.ToolSpecification> tools,
+                                 dev.langchain4j.model.StreamingResponseHandler
+                                         <dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onError(error);
+            }
+        };
+    }
+
+    /** dev-board#2320：首字前失败，重启后历史里仍要有本地化的失败提示。 */
+    private void assertNoticeSaved(String conversationId, int status, String body, String language, String expected) {
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(status, body)));
+        com.checkba.service.AppLanguageScope.call(language, () -> {
+            run(conversationId);
+            return null;
+        });
+        String saved = persistedAssistantText(conversationId);
+        assertEquals(expected, saved);
+        assertTrue(AiFailureNotices.isNotice(saved));
+        assertEquals(null, AgentOrchestrator.stripInterruptedMarker(saved), "没有正文可接着写，不该出「继续」");
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get(conversationId).status());
+    }
+
+    @Test
+    @DisplayName("首字前失败（零留存拒绝，没有可换的模型）：历史里留下用户当场看到的那句，中英文都不带上游原文与标记（dev-board#2320）")
+    void failureBeforeTheFirstTokenKeepsItsNoticeInHistory() {
+        String refusal = "{\"error\":{\"message\":\"No endpoints found matching your data policy (Zero data retention)\",\"code\":404}}";
+        assertNoticeSaved("conv-zh", 404, refusal, "zh-CN", "> **模型暂时不可用**：请稍后重试，或换一个模型。");
+        assertNoticeSaved("conv-en", 404, refusal, "en-US",
+                "> **The model is temporarily unavailable.** Try again in a moment, or pick another model.");
+    }
+
+    @Test
+    @DisplayName("首字前失败（其他原因）：同样留下提示，上游原文不进历史（dev-board#2320）")
+    void otherFailuresBeforeTheFirstTokenAlsoKeepANotice() {
+        assertNoticeSaved("conv-400", 400, "upstream raw text", "en-US",
+                "> That didn't work. Try again; if it keeps happening, send feedback with the details.");
+        assertNoticeSaved("conv-gone", 404, "model not found: raw", "en-US",
+                "> The selected model is unavailable right now. Try again later, or pick another model below the message box.");
+    }
+
+    @Test
+    @DisplayName("换模型时才发现账户不可用：这一轮也在历史里留下原因（dev-board#2320 同源路径）")
+    void accountFailureDuringFailoverIsSavedToo() {
+        String backup = "qwen/qwen3.7-flash", notice = "请先在官网账户页分配 AI 额度";
+        failover.setModels(List.of(backup));
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(404, "model not found")));
+        when(chatModelFactory.getStreamingChatModel(backup))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+
+        run("conv-failover-account");
+
+        assertEquals(notice, persistedAssistantText("conv-failover-account"));
+    }
+
+    @Test
+    @DisplayName("失败提示：十个场景都有全部 20 个语种")
+    void everyNoticeHasEveryLanguage() throws Exception {
+        try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
+            var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
+            assertEquals(10, root.size());
+            root.fields().forEachRemaining(e -> {
+                for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
+                    assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());
+                }
+            });
+        }
     }
 
     @Test
