@@ -25,7 +25,7 @@ const DEBUG = String.raw`
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.a) at.a = el; if (k === p.b) { at.b = el; break; } k++; } }
     const a = text.createTextCursorByRange(at.a.getStart()); a.goRight(p.ao, false);
     const b = text.createTextCursorByRange(p.bo < 0 ? at.b.getEnd() : at.b.getStart()); if (p.bo > 0) b.goRight(p.bo, false);
-    const vc = ctrl.getViewCursor(); vc.gotoRange(a, false); vc.gotoRange(b, true);
+    const vc = ctrl.getViewCursor(); vc.gotoRange(a, false); if (p.a !== p.b || p.ao !== p.bo) vc.gotoRange(b, true);   // an empty extension would eat the next key
     return { success: true, view: String(vc.getString()), model: String(ctrl.getSelection().getByIndex(0).getString()) };
   },
   debug_fvu_state() { return { success: true, display: Number(xModel.getPropertyValue('RedlineDisplayType')), model: !!xModel.getPropertyValue('ShowChanges'), layout: typeof readLayoutShowChanges === 'function' ? readLayoutShowChanges() : null }; },
@@ -50,6 +50,13 @@ const NAMED = (() => {
   const zip = new AdmZip(Buffer.from(FIXTURE)), run = (t, tag = 't') => `<w:r><w:${tag}>${t}</w:${tag}></w:r>`
   const p = `<w:p>${run('服')}<w:del w:id="90001" w:author="审阅人" w:date="2026-12-01T00:00:00Z">${run('甲', 'delText')}</w:del>${run('务协议')}</w:p>`
   zip.updateFile('word/document.xml', Buffer.from(zip.readAsText('word/document.xml').replace(/<w:p[ >][\s\S]*?<\/w:p>/, p), 'utf8'))
+  return Array.from(zip.toBuffer())
+})()
+// three paragraphs; the mark between the second and the third is deleted by another lawyer
+const MARK = (() => {
+  const zip = new AdmZip(Buffer.from(FIXTURE)), p = (t, ppr = '') => `<w:p>${ppr}<w:r><w:t>${t}</w:t></w:r></w:p>`
+  const gone = '<w:pPr><w:rPr><w:del w:id="90003" w:author="审阅人" w:date="2026-12-01T00:00:00Z"/></w:rPr></w:pPr>'
+  zip.updateFile('word/document.xml', Buffer.from(zip.readAsText('word/document.xml').replace(/<w:p[ >][\s\S]*<\/w:p>/, p('第二段交货') + p('第三段争议提交仲裁', gone) + p('第四段自签署生效')), 'utf8'))
   return Array.from(zip.toBuffer())
 })()
 const parts = (bytes) => {
@@ -91,7 +98,7 @@ const firstDiff = (a, b) => { for (let i = 0; i < Math.max(a.paras.length, b.par
 try {
   // 1. The card's shapes, by Backspace and by pasting over the selection.
   const SHAPES = { 'middle of one paragraph to the middle of the next': { a: 0, ao: 3, b: 1, bo: 3 }, 'over three paragraphs': { a: 0, ao: 3, b: 2, bo: 3 }, 'across one paragraph mark': { a: 0, ao: 3, b: 1, bo: 0 } }
-  const EDITS = { 'Backspace': ['delete_backward', {}], 'paste over': ['replace_selection', { text: '改', clipboard: true }] }
+  const EDITS = { 'Backspace': ['delete_backward', {}], 'type over': ['insert_at_cursor', { text: '改', replaceSelection: true }], 'paste over': ['replace_selection', { text: '改', clipboard: true }] }
   for (const [shape, sel] of Object.entries(SHAPES)) for (const [edit, [action, params]] of Object.entries(EDITS)) {
     const name = `Final, ${edit}, ${shape}`
     try {
@@ -151,6 +158,16 @@ try {
     const [agent, host] = await shownAcross(s)
     check(`selection read in Final over ${name} equals the final text`, host.length > 0 && host === agent, JSON.stringify({ agent, host }))
   }
+  // dev-board#2247: Delete at the end of the paragraph before one whose mark another lawyer deleted takes that mark only.
+  await fresh('final', MARK)
+  const m0 = await saved()
+  check('fixture: the second paragraph mark is deleted by another lawyer', m0.paras[1][0] === 'del:审阅人', JSON.stringify(m0.paras))
+  await ok('debug_fvu_select', { a: 0, ao: 5, b: 0, bo: 5 })
+  await ok('delete_forward')
+  const m1 = await saved()
+  check('Delete before that paragraph deletes the mark and no text', JSON.stringify(m1.paras.slice(0, 3).map(p => p[1])) === JSON.stringify(m0.paras.slice(0, 3).map(p => p[1])) && /^del:/.test(m1.paras[0][0] || '') && m1.paras[1][0] === 'del:审阅人', JSON.stringify(m1.paras.slice(0, 3)))
+  await ok('undo')
+  check('undo gives that file back', (await saved()).json === m0.json)
   // 服[甲]务协议 with 甲 deleted: replacing the shown 服务协议 must give 采购协议 and touch no other character.
   await fresh('all', NAMED)
   await ok('set_revision_view', { mode: 'final' })
