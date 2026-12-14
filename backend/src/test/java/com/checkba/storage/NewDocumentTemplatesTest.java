@@ -88,6 +88,10 @@ class NewDocumentTemplatesTest {
             assertEquals(1, doc.getParagraphs().size());
             assertEquals("", doc.getParagraphs().get(0).getText());
         }
+        // dev-board#2357: without it the first save in the editor changes 10.5 pt to 11
+        try (var in = storage.load("projects/1/New document.docx").getInputStream()) {
+            assertEquals(21, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(in));
+        }
     }
 
     @ParameterizedTest

@@ -2424,6 +2424,27 @@ function parseFontSizePt(v) {
   const num = Number(s.replace(/(pt|磅|号)$/i, '').trim());
   return (isFinite(num) && num > 0) ? num : null;
 }
+// docx 里有没有样式部件：只看 ZIP 中央目录的文件名，不解压。读不出目录时当作有（不动文档）。
+function docxHasStyles(u8) {
+  for (let i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) {
+    if (u8[i] !== 0x50 || u8[i + 1] !== 0x4b || u8[i + 2] !== 5 || u8[i + 3] !== 6) continue;
+    const view = new DataView(u8.buffer, u8.byteOffset + i, 22);
+    const size = view.getUint32(12, true), start = view.getUint32(16, true);
+    if (start + size > i) return true;
+    let names = '';
+    for (let k = start; k < start + size; k++) names += String.fromCharCode(u8[k]);
+    return names.toLowerCase().includes('/styles.xml');
+  }
+  return true;
+}
+// 没有样式部件的 docx（dev-board#2357）：引擎的缺省字号中文 10.5、西文 11，而 docx 只能存一个，存盘后中文
+// 变成 11、分页跟着动。打开时就统一成工具栏显示的那个（中文）字号，看到的就是存下去的。
+function unifyDefaultFontSize(model) {
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  const size = Number(d.getPropertyValue('CharHeightAsian'));
+  if (!(size > 0)) return;
+  for (const k of ['CharHeight', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, size));
+}
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {
   const sources = [ps, fallbackPs];
@@ -8686,6 +8707,7 @@ const EXEC = {
       try { stream.closeInput(); } catch (e) {}
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
+        try { if (ext === 'docx' && !docxHasStyles(u8)) unifyDefaultFontSize(loaded); } catch (e) { log('unifyDefaultFontSize: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -8702,6 +8724,7 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
+        try { if (ext === 'docx' && !docxHasStyles(u8)) unifyDefaultFontSize(loaded); } catch (e) { log('unifyDefaultFontSize: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };

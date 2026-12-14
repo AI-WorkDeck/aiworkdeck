@@ -714,7 +714,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             JSONArray rows = payload.getJSONArray("rows");
             if (rows == null || rows.isEmpty()) return null;
 
-            try (XWPFDocument doc = new XWPFDocument()) {
+            try (XWPFDocument doc = com.checkba.util.DocxDefaults.apply(new XWPFDocument())) {
                 XWPFParagraph title = doc.createParagraph();
                 title.setAlignment(ParagraphAlignment.CENTER);
                 XWPFRun tr = title.createRun();

@@ -401,6 +401,9 @@ class LitigationTimelineFlowTest {
             assertEquals(3, doc.getTables().get(0).getRows().size(), "表头 + 两行数据");
             assertEquals(5, doc.getTables().get(0).getRow(0).getTableCells().size());
         }
+        try (InputStream is = Files.newInputStream(docx)) {
+            assertEquals(21, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(is));
+        }
     }
 
     @Test

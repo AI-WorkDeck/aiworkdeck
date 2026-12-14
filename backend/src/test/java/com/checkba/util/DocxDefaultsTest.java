@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.util;
+
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+/** dev-board#2357: a .docx without a default size changes size and pages on its first save in the editor. */
+public class DocxDefaultsTest {
+
+    /** The default size, in half-points, that a .docx carries; fails when it has no styles part. */
+    public static int defaultHalfPoints(InputStream docx) throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(docx)) {
+            assertNotNull(doc.getStyles(), "the .docx has no styles part");
+            return new java.math.BigDecimal(doc.getStyle().getDocDefaults().getRPrDefault().getRPr()
+                    .getSzArray(0).getVal().toString()).intValueExact();
+        }
+    }
+
+    @Test
+    void appliedDefaultsSurviveSaving() throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XWPFDocument doc = DocxDefaults.apply(new XWPFDocument())) {
+            doc.createParagraph().createRun().setText("正文 body");
+            doc.write(out);
+        }
+        assertEquals(21, defaultHalfPoints(new ByteArrayInputStream(out.toByteArray())));
+    }
+
+    /** Every writer goes through {@link DocxDefaults}; a bare {@code new XWPFDocument()} brings the bug back. */
+    @Test
+    void noWriterStartsFromABareDocument() throws Exception {
+        List<String> bare = new ArrayList<>();
+        try (var files = Files.walk(Path.of("src/main/java"))) {
+            for (Path f : files.filter(p -> p.toString().endsWith(".java") && !p.endsWith("DocxDefaults.java")).toList()) {
+                String code = Files.readString(f).replace("DocxDefaults.apply(new XWPFDocument())", "");
+                if (code.contains("new XWPFDocument()")) bare.add(f.toString());
+            }
+        }
+        assertEquals(List.of(), bare);
+    }
+}

@@ -520,7 +520,7 @@ public class MeetingRecordingService {
     }
 
     private byte[] buildDocx(String heading, String text) {
-        try (XWPFDocument doc = new XWPFDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        try (XWPFDocument doc = com.checkba.util.DocxDefaults.apply(new XWPFDocument()); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             XWPFParagraph titleP = doc.createParagraph();
             XWPFRun titleRun = titleP.createRun();
             titleRun.setText(heading);

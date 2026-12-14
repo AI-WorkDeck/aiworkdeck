@@ -26,9 +26,10 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 ## 新建文档的随包模板（dev-board#2022，2026-12-07）
 
 「新建 Word/Excel/PPT」由后端 `LocalFileStorageService.createFromTemplate` 复制 `backend/src/main/resources/new-document/` 的随包模板（安装包里原来没有 `docs/template.docx`，旧的裸 `XWPFDocument` 没有页面尺寸，引擎按 Letter 落盘；表格 Letter；演示 4:3 且首页空白）。纸张由 `NewDocumentTemplates.paperFor(地区, 界面语言)` 决定：桌面版取操作系统地区（JVM `Locale.Category.FORMAT`），在 `LETTER_REGIONS`（美、加、墨、菲等）里用 Letter，其他已知地区一律 A4；地区未知（云端进程）才看界面语言，en-US → Letter。页边距 2.54 cm（= 页面设置「常规」），字体未定（仍是引擎默认，E2 另议）。演示文稿 16:9、首页标题版式带空标题/副标题占位。服务器显式配置的 `storage.local.template-path` 文件存在时仍优先用于 .docx（源码目录下跑后端会用到仓库里的 `docs/template.docx`，是 A4）。
+- **没有样式部件的 docx 存一次字号就变（dev-board#2357）**：引擎缺省是中文 10.5、西文 11（工具栏只显示中文那个），docx 的缺省字号只有一格，导出写的是西文的 11，于是中文变大、分页移动。两头都堵：后端凡 `new XWPFDocument()` 生成的文件一律经 `util/DocxDefaults.apply`（缺省 10.5 + Calibri，`DocxDefaultsTest` 扫源码守着，不许裸建）；外来文件由 `office_thread.js` 的 `unifyDefaultFontSize` 在打开时把西文统一成 10.5，只对没有 `styles.xml` 的 docx 生效。已经存成 11 的旧文件不自动改。
 - 模板由 `NewDocumentTemplatesGenerator`（测试树，`-Dawd.regenNewDocTemplates=true`）生成，别手改。POI 从版式复制占位时会带上「单击此处编辑…」提示字，生成器清空并补一个空 `<a:p>`。
 - 地雷：引擎把副标题装成 `presentation.SubtitleShape`，worker `shapeKind` 只认 `*TextShape` 服务名，报成 `'text'`（大纲占位 `OutlinerShape` 同理）。
-- 回归：`mvn -Dtest=NewDocumentTemplatesTest,BlankOfficeTemplateTest test`；真引擎 `npm run test:lowa-new-document-templates`（Word/Excel 打开、编辑、导出重开、转 PDF 的纸张；PPT 16:9 与占位；`NEW_DOC_TEMPLATE_DIR` 指向旧模板即转红）。
+- 回归：`mvn -Dtest=NewDocumentTemplatesTest,BlankOfficeTemplateTest test`；真引擎 `npm run test:lowa-new-document-templates`（Word/Excel 打开、编辑、导出重开、转 PDF 的纸张；PPT 16:9 与占位；`NEW_DOC_TEMPLATE_DIR` 指向旧模板即转红）。字号与分页：`npm run test:lowa-default-font-size`。
 
 ## 移入回收站的已打开文件（dev-board#2024，2026-12-07）
 

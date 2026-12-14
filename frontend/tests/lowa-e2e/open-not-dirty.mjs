@@ -31,6 +31,8 @@ try {
   const docs = [
     // docs/template.docx：装载后纯视图命令会引出 modify 广播的那一类真实样本。
     { name: 'template.docx', bytes: read('../../../docs/template.docx'), writer: true },
+    // dev-board#2357: opening a docx without styles evens out the default size; that must not count as an edit
+    { name: 'no-styles.docx', bytes: read('./fixtures/no-styles.docx'), writer: true },
     { name: 'comment-batch-revisions.docx', bytes: read('./fixtures/comment-batch-revisions.docx'), writer: true },
     { name: 'impress-smoke.pptx', bytes: read('./fixtures/impress-smoke.pptx') },
     // 原用 data/ 下的项目样本，data/ 已出库（泄露处置），改用入库的评测台账样本

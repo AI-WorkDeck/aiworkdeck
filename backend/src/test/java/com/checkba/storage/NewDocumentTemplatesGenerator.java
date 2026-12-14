@@ -52,7 +52,7 @@ class NewDocumentTemplatesGenerator {
     }
 
     private static void writeDocx(Path out, int w, int h) throws Exception {
-        try (XWPFDocument doc = new XWPFDocument(); OutputStream os = Files.newOutputStream(out)) {
+        try (XWPFDocument doc = com.checkba.util.DocxDefaults.apply(new XWPFDocument()); OutputStream os = Files.newOutputStream(out)) {
             doc.createParagraph();
             CTSectPr sect = doc.getDocument().getBody().addNewSectPr();
             CTPageSz size = sect.addNewPgSz();
