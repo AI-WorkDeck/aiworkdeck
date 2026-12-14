@@ -98,32 +98,32 @@
       /* AWD-TOKENS:BEGIN editor-dark */
       /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
       /* 表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充 */
-      --awd-bg: #191713;
-      --awd-surface: #221F1A;
-      --awd-surface-2: #2B2721;
-      --awd-surface-3: #363129;
+      --awd-bg: #151A19;
+      --awd-surface: #1C2221;
+      --awd-surface-2: #252C2A;
+      --awd-surface-3: #303836;
       /* 文字三阶 + 强调底上的反白 */
-      --awd-text: #EDE9DF;
-      --awd-text-2: #B0AA9C;
-      --awd-text-3: #7D7768;
+      --awd-text: #E6EBE9;
+      --awd-text-2: #B5BFBB;
+      --awd-text-3: #9BA6A2;
       --awd-text-on-accent: #FFFFFF;
       /* 边框三阶 */
-      --awd-border-subtle: #2B2721;
-      --awd-border: #3D372E;
-      --awd-border-strong: #524B3F;
+      --awd-border-subtle: #252C2A;
+      --awd-border: #36403D;
+      --awd-border-strong: #4A5652;
       /* 品牌 Pine：accent 作底、accent-text 作字（深色下两者取值不同，必须分开） */
-      --awd-accent: #3E6E62;
-      --awd-accent-hover: #4C8576;
-      --awd-accent-text: #89A8A0;
-      --awd-accent-soft: rgba(137, 168, 160, 0.14);
-      --awd-accent-wash: rgba(137, 168, 160, 0.06);
+      --awd-accent: #3A7A6B;
+      --awd-accent-hover: #3E8170;
+      --awd-accent-text: #93B9AA;
+      --awd-accent-soft: rgba(94, 148, 130, 0.16);
+      --awd-accent-wash: rgba(94, 148, 130, 0.07);
       /* 氛围色 Sage：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.55:1，不承载正文与按钮文字。
          --awd-mint 是插件 SDK 的公开契约名（utils/appTheme.js 的 THEME_TOKEN_NAMES →
          PluginPane 注入第三方插件 iframe，插件 CSS 里写着 var(--awd-mint)），改名会静默
          打破它们，所以名字保留、只换值；--awd-bamboo 是同值别名，新代码用语义正确的这个。 */
-      --awd-mint: #89A8A0;
-      --awd-bamboo: #89A8A0;
-      --awd-text-on-mint: #1E3A33;
+      --awd-mint: #8FA89B;
+      --awd-bamboo: #8FA89B;
+      --awd-text-on-mint: #0B1F1C;
       /* 浅茶金点睛：分隔金线 / 引用块 / 徽章 / 空状态描边。对白底 1.7:1，不做大面积底色、
          不承载任何信息层级；需要茶金文字时一律用 gold-text。 */
       --awd-gold: #D7C5A1;
@@ -148,12 +148,12 @@
       /* 空态光晕（工作区/首屏那圈柔光）与整页斜向柔光的落点色 */
       --awd-halo-1: rgba(255, 255, 255, 0.045);
       --awd-halo-2: rgba(255, 255, 255, 0);
-      --awd-halo-page: #1D1A16;
+      --awd-halo-page: #191F1D;
       /* 毛玻璃表面（登录页那种半透明卡片） */
-      --awd-glass: rgba(34, 31, 26, 0.74);
+      --awd-glass: rgba(28, 34, 33, 0.74);
       --awd-glass-border: rgba(255, 255, 255, 0.10);
       /* 编辑器纸外工作区（纸张本身由 LOWA 引擎渲染，永远是纸白，不参与主题） */
-      --awd-canvas: #141210;
+      --awd-canvas: #101413;
       /* AWD-TOKENS:END editor-dark */
       color-scheme: dark;
     }

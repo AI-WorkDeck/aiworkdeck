@@ -14,7 +14,7 @@
   </script>
   <title>AI WorkDeck</title>
   <meta name="theme-color" content="#EDF2F0" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#191713" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#151A19" media="(prefers-color-scheme: dark)" />
   <style>
     /* 首屏白闪修复（dev-board#731）：Vue 挂载前先兜一层背景色，取值与
        design/tokens/awd-palette.json 的 roles.light.bg / roles.dark.bg 一致。
@@ -27,7 +27,7 @@
        挂载后走 var(--awd-bg)，由 App.vue 的 html[data-theme='light'|'dark'] 决定。 */
     html, body { background: var(--awd-bg, #EDF2F0); }
     @media (prefers-color-scheme: dark) {
-      html:not([data-theme]), html:not([data-theme]) body { background: #191713; }
+      html:not([data-theme]), html:not([data-theme]) body { background: #151A19; }
     }
   </style>
   <!--preload-links-->

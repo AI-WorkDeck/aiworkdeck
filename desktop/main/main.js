@@ -498,7 +498,7 @@ function createMainWindow() {
     icon: path.join(__dirname, '../../frontend/src/static/icon.png'),
     // 首屏白闪修复（dev-board#731）：Electron 默认白底，页面加载完成前会露出。
     // 取值与 design/tokens/awd-palette.json 的 roles.light.bg / roles.dark.bg 一致。
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#191713' : '#EDF2F0',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151A19' : '#EDF2F0',
     // 无边框：窗口控件并进渲染层已有的 .project-header（42px），系统标题栏不再单占
     // 一条。设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
     titleBarStyle: 'hidden',
@@ -693,7 +693,7 @@ function createMainWindow() {
 // 取值不动。mac 是交通灯、没有覆盖层，一律不碰。
 const TITLE_BAR_OVERLAY = {
   light: { color: '#ffffff', symbolColor: '#3c4043', height: 42 },
-  dark: { color: '#221F1A', symbolColor: '#B0AA9C', height: 42 },
+  dark: { color: '#1C2221', symbolColor: '#B5BFBB', height: 42 },
 }
 function titleBarOverlayFor(dark) {
   return Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
