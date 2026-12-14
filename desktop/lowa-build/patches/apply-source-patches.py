@@ -1524,7 +1524,7 @@ def patch_dark_scrollbars(core):
         '                option.palette.setColor(QPalette::Window, QColor(0x15, 0x1A, 0x19)); // bg\n'
         '                option.palette.setColor(QPalette::Base, QColor(0x15, 0x1A, 0x19));\n'
         '                option.palette.setColor(QPalette::Button, QColor(0x30, 0x38, 0x36)); // surface-3: handle\n'
-        '                option.palette.setColor(QPalette::Light, QColor(0x4A, 0x56, 0x52));\n'
+        '                option.palette.setColor(QPalette::Light, QColor(0x36, 0x40, 0x3D));\n'
         '                option.palette.setColor(QPalette::Midlight, QColor(0x36, 0x40, 0x3D));\n'
         '                option.palette.setColor(QPalette::Mid, QColor(0x36, 0x40, 0x3D));    // border\n'
         '                option.palette.setColor(QPalette::Dark, QColor(0x25, 0x2C, 0x2A));\n'

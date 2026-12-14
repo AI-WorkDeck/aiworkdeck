@@ -6725,6 +6725,37 @@ function resolveRedlinesWhere(pred, action) {
   return { success: true, action: action, resolved: resolved, kept: cur.rest.length };
 }
 const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
+// ---- [主题] 视图边角的底色（dev-board#2292）-------------------------------
+// 深色下引擎仍按浅色 StyleSettings 画三处：Excel 网格下方那条空底（工作表标签藏起来后
+// 引擎照样留着它的高度，露出视图窗口自己的底色）、左上角全选格、滚动条交角与分割柄
+// （PPT 只有交角，Word 没有）。这些都是真子窗口，窗口的 StyleSettings 运行时可写，所以
+// 不用引擎补丁。只改屏幕，不碰文档；浅色从未改过时什么都不做。
+// 色值 = roles.dark 的 bg / border（design/tokens/awd-palette.json），改配色时一起改。
+let appThemeMode = 'light', viewFrameDefaults = null;
+const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
+function paintViewFrame() {
+  const dark = appThemeMode === 'dark';
+  if (!dark && !viewFrameDefaults) return;
+  try {
+    const root = ctrl.getFrame().getComponentWindow();
+    if (!viewFrameDefaults) {
+      const now = {};
+      for (const k in VIEW_FRAME_DARK) now[k] = root.StyleSettings[k];
+      viewFrameDefaults = now;
+    }
+    const colors = dark ? VIEW_FRAME_DARK : viewFrameDefaults;
+    const paint = (w, depth) => {
+      try { for (const k in colors) w.StyleSettings[k] = colors[k]; } catch (e) { /* 这个窗口不支持就跳过 */ }
+      if (depth > 2 || typeof w.getWindows !== 'function') return;
+      const kids = w.getWindows();
+      // 装着滚动条的那层容器：空底（Excel 的条、PPT 的交角）露的是它自己的背景
+      if (depth > 0 && kids.length > 2 && docKindOf() !== 'writer') w.setBackground(colors.FaceColor);
+      for (const c of kids) if (c) paint(c, depth + 1);
+    };
+    paint(root, 0);
+  } catch (e) { log('view frame colours: ' + errStr(e)); }
+}
+
 const EXEC = {
   get_review_layout(p) { return reviewLayout(p); },
   set_review_balloons(p) {
@@ -7821,6 +7852,8 @@ const EXEC = {
         misc.replaceByName('ApplicationAppearance', shortAny(mode === 'dark' ? 2 : 1));
         misc.commitChanges();
       } catch (e) { /* 配置项缺失时只是滚动条不跟着变 */ }
+      appThemeMode = mode;
+      paintViewFrame();
       // 滚动条、标尺是子窗口，配色改完不会自己重画；整窗连同子窗口失效一次。
       try { ctrl.getFrame().getContainerWindow().invalidate(1 | 8); } catch (e) { /* CHILDREN | UPDATE */ }
       return { success: true, mode, scheme: schemeName };
@@ -8645,6 +8678,7 @@ const EXEC = {
       try { installModifyListener(xModel); } catch (e) { log('XModifyListener 安装失败 / install failed: ' + errStr(e)); }
       // _default keeps modified components alive. Close only after successful
       // replacement: 33 retained models exhausted LOWA's 1 GiB heap (#1121).
+      paintViewFrame(); // 新文档的视图窗口是新建的，深色要重新上一次
       if (!previous) post('ui_ready');
       if (previous && previous !== loaded) {
         try { previous.setModified(false); previous.close(true); }
