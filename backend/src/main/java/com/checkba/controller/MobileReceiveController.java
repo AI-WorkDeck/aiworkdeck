@@ -66,9 +66,10 @@ public class MobileReceiveController {
 
     @GetMapping("/backup-consent")
     public com.fasterxml.jackson.databind.JsonNode backupConsent(
+            @RequestParam(value = "retry", defaultValue = "false") boolean retry,
             @RequestHeader(value = "X-Session-Id", required = false) String session) {
         requireUser(session);
-        return client.backupConsent();
+        return client.backupConsent(retry);
     }
 
     @PutMapping("/backup-consent")

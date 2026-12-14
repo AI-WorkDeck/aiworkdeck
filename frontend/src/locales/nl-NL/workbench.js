@@ -77,6 +77,10 @@ export default {
     "close": "Sluiten",
     "unreachable": "De clouddienst is nu niet bereikbaar, dus de cloudback-up van bestanden kan niet worden geopend. Probeer het later opnieuw; uw lokale bestanden blijven ongewijzigd.",
     "awaitingSync": "Synchronisatie in behandeling",
+    "storageFull": "Cloudruimte vol",
+    "paused": "Gepauzeerd",
+    "planEnded": "Je abonnement is niet actief, dus nieuwe cloudback-ups zijn gepauzeerd. Ze gaan verder nadat je verlengt. Lokale bestanden blijven ongewijzigd.",
+    "writesPaused": "Cloudback-up is gepauzeerd vanwege de factureringsstatus van je account. Controleer dit bij Account en facturering. Lokale bestanden blijven ongewijzigd.",
     "syncing": "Synchroniseren",
     "objectPending": "De back-up van grote bestandsversies is nog niet voltooid. Lokale bestanden en versies blijven behouden.",
     "objectSyncing": "Grote bestandsversies worden gesynchroniseerd. Bewaar uw lokale bestanden totdat dit is voltooid."

@@ -336,8 +336,18 @@ public class CloudStorageQuotaService {
         long quota = persistentQuota(userId);
         long used = usedBytes(userId, live);
         if (used > quota || additionalBytes > quota - used) {
+            // dev-board#2240: a plain subscription quota that is full gets its own reason and wording
+            // (no billing or safety-limit text); quota 0 and the postpaid safety limit keep storageLimit.
+            if (!live && quota > 0) throw new CloudQuotaFullException(CloudBillingText.get("backupQuotaFull")
+                    .replace("{gb}", gigabytes(quota)), used, quota);
             throw new IllegalArgumentException(CloudBillingText.get("storageLimit"));
         }
+    }
+
+    /** 3 GiB -> "3", 2.5 GiB -> "2.5". */
+    static String gigabytes(long bytes) {
+        return java.math.BigDecimal.valueOf(bytes).divide(java.math.BigDecimal.valueOf(1L << 30), 1, java.math.RoundingMode.DOWN)
+                .stripTrailingZeros().toPlainString();
     }
 
     private boolean isBillableProject(com.checkba.model.entity.Project project,Long user) {

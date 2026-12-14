@@ -67,6 +67,26 @@ class CloudStorageQuotaServiceTest {
         assertDoesNotThrow(() -> service.requirePersistentCapacity(7L, 0));
     }
 
+    /** dev-board#2240: a full plan quota says so and gives the numbers; it is not a billing or safety-limit message. */
+    @Test void fullPlanQuotaHasItsOwnReasonWhileAnEndedPlanDoesNot() {
+        long quota = CloudStorageQuotaService.PRO_BYTES;
+        long used = quota * 95 / 100;
+        pro(Instant.now().plusSeconds(60));
+        physical(1, used, false);
+        assertDoesNotThrow(() -> service.requirePersistentCapacity(7L, quota - used), "95% used, still fits");
+        CloudQuotaFullException full = assertThrows(CloudQuotaFullException.class, () -> service.requirePersistentCapacity(7L, quota - used + 1));
+        assertEquals(used, full.getUsedBytes());
+        assertEquals(quota, full.getQuotaBytes());
+        assertTrue(full.getMessage().contains("3 GB"), full.getMessage());
+        for (String word : List.of("账务", "计费", "安全上限", "billing", "safety limit")) assertFalse(full.getMessage().contains(word), full.getMessage());
+        var body = new com.checkba.config.GlobalExceptionHandler().handleCloudQuotaFull(full).getBody();
+        assertEquals("QUOTA_FULL", body.get("reason"));
+        assertEquals(used, body.get("usedBytes"));
+        assertEquals(quota, body.get("quotaBytes"));
+        pro(Instant.now().minusSeconds(1));
+        assertEquals(IllegalArgumentException.class, assertThrows(IllegalArgumentException.class, () -> service.requirePersistentCapacity(7L, 1)).getClass());
+    }
+
     @Test void unavailableEntitlementsRemainUnknownAndNeverGrantStorage() {
         when(billing.balance(7L)).thenThrow(new MobileBillingFailureException(MobileBillingKind.UNAVAILABLE, "offline"));
         assertNull(service.usage(7L).get("persistentQuotaBytes"));

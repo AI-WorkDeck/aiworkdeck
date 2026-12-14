@@ -77,6 +77,10 @@ export default {
     "close": "Cerrar",
     "unreachable": "No se puede conectar con el servicio en la nube en este momento, así que la copia de seguridad en la nube no se puede abrir. Inténtelo de nuevo más tarde; sus archivos locales no se ven afectados.",
     "awaitingSync": "Sincronización pendiente",
+    "storageFull": "Espacio en la nube lleno",
+    "paused": "En pausa",
+    "planEnded": "Su plan no está activo, por lo que las nuevas copias en la nube están en pausa. Se reanudarán cuando lo renueve. Los archivos locales no se ven afectados.",
+    "writesPaused": "La copia en la nube está en pausa por el estado de facturación de su cuenta. Compruébelo en Cuenta y facturación. Los archivos locales no se ven afectados.",
     "syncing": "Sincronizando",
     "objectPending": "Las versiones de archivos grandes no han terminado de hacer copia de seguridad. Los archivos y versiones locales se conservan.",
     "objectSyncing": "Sincronizando versiones de archivos grandes. Conserve sus archivos locales hasta que finalice."

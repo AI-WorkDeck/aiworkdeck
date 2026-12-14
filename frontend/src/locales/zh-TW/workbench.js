@@ -77,6 +77,10 @@ export default {
     "close": "關閉",
     "unreachable": "暫時連不上雲端服務，檔案雲端備份現在打不開。請稍後重試；本機檔案不受影響。",
     "awaitingSync": "待同步",
+    "storageFull": "雲端空間已滿",
+    "paused": "已暫停",
+    "planEnded": "目前方案未生效，新的雲端備份已暫停。續訂後會自動繼續，本機檔案不受影響。",
+    "writesPaused": "因帳戶帳務狀態，雲端備份已暫停。請開啟「帳戶與計費」查看，本機檔案不受影響。",
     "syncing": "同步中",
     "objectPending": "大檔案版本尚未完成雲端備份，本地檔案和版本仍保留。",
     "objectSyncing": "正在同步大檔案版本，完成前請保留本機檔案。"

@@ -240,7 +240,7 @@ public class ProjectObjectController {
     @ExceptionHandler(IllegalArgumentException.class)
     public org.springframework.http.ResponseEntity<Map<String, Object>> invalid(IllegalArgumentException e) {
         String message = e.getMessage();
-        String code = billingCode(message);
+        String code = e instanceof com.checkba.service.mobile.CloudQuotaFullException ? "STORAGE_LIMIT" : billingCode(message);
         if (code != null) return org.springframework.http.ResponseEntity.status(409).body(Map.of("code", code, "message", message));
         return org.springframework.http.ResponseEntity.status(400).build();
     }

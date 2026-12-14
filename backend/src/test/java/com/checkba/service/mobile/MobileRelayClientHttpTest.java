@@ -1434,6 +1434,52 @@ class MobileRelayClientHttpTest {
         verify(objects).clearCloudPurge(7L);
     }
 
+    /** dev-board#2240: a full cloud space is asked once, shown with its reason, and asked again only when something changed. */
+    @Test
+    void fullCloudSpacePausesBackupUntilSomethingChanges() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> consent=new java.util.concurrent.atomic.AtomicReference<>("{\"enabled\":true,\"subscriptionActive\":true}");
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,consent.get()));
+        byte[] bytes={9,8,7};String hash=java.util.HexFormat.of().formatHex(digest(bytes));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash,bytes.length)));
+        List<Long> purges=new ArrayList<>();
+        when(objects.pendingCloudPurges()).thenAnswer(i->List.copyOf(purges));
+        doAnswer(i->{purges.clear();return null;}).when(objects).clearCloudPurge(anyLong());
+        AtomicInteger asked=new AtomicInteger();var full=new java.util.concurrent.atomic.AtomicBoolean(true);
+        server.createContext("/api/mobile/backup/version-objects", ex->{
+            if(ex.getRequestMethod().equals("DELETE")) {respond(ex,200,"{\"pendingDeletion\":1}");return;}
+            asked.incrementAndGet();
+            respond(ex,200,full.get() ? "{\"code\":1,\"reason\":\"QUOTA_FULL\",\"usedBytes\":3221225470,\"quotaBytes\":3221225472,\"message\":\"x\"}"
+                    : "{\"parts\":[],\"complete\":true,\"sha256\":\""+hash+"\",\"size\":3}");
+        });
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+
+        for(int i=0;i<10;i++) client.syncVersionObjectBackups();
+        assertEquals(1,asked.get(),"ten minutes of checks, one refused request");
+        var status=client.backupConsent().path("objectBackup");
+        assertEquals("quota_full",status.path("state").asText());
+        assertTrue(status.path("lastError").asText().contains("3 GB"),status.toString());
+
+        consent.set("{\"enabled\":true,\"subscriptionActive\":true,\"cloudAccess\":{\"canWrite\":true,\"epoch\":2}}");
+        client.syncVersionObjectBackups();client.syncVersionObjectBackups();
+        assertEquals(2,asked.get(),"a plan or access change is tried once");
+
+        purges.add(7L);
+        client.syncVersionObjectBackups();
+        assertEquals(3,asked.get(),"deleting history is tried at once");
+        Object pause=org.springframework.test.util.ReflectionTestUtils.getField(client,"quotaPause");
+        long wait=((MobileRelayClientService.QuotaPause)pause).untilMillis()-System.currentTimeMillis();
+        assertTrue(wait<=MobileRelayClientService.QUOTA_RECHECK_MS,"the cloud still deletes: ask again soon, not in an hour");
+
+        full.set(false);
+        client.backupConsent(true);
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(()->{
+            client.syncVersionObjectBackups();
+            assertEquals("synced",client.backupConsent().path("objectBackup").path("state").asText());
+        });
+        verify(objects,never()).importObject(anyLong(),any(),any());
+    }
+
     @Test
     void versionObjectWorkerResumesPartsAndReportsVerifiedCompletion() throws Exception {
         server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
