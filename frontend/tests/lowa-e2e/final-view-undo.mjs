@@ -7,7 +7,9 @@
 //  - deleting / pasting over a selection that crosses paragraphs: undo gives the original file, redo the edited one;
 //  - the file saved from Final is the file saved from All Markup (no revision lost, no w:revisionView);
 //  - copying and finding in Final never hand back a hidden deleted word; a right-click there keeps the host menu;
-//  - Final survives an AI read, a save and an accept, and the PDF of the current view holds no deleted text.
+//  - Replace/paste over a selection with a hidden deletion in it edits the characters shown;
+//  - the caret position kept for an engine renewal, comment positions and Resolve work with hidden deletions before them;
+//  - Final survives an AI read, a save and an accept.
 // Fixture tracked-1000.docx: every paragraph holds one w:ins and one w:del by another reviewer.
 //
 // Run:  npm run test:lowa-final-view-undo   (from frontend/). SHOTS=<dir> also writes screenshots.
@@ -126,7 +128,7 @@ try {
   check('find in Final finds shown text', hit.found === true, JSON.stringify(hit))
   const ctx = await ok('get_document_text', { startParagraph: 0, maxParagraphs: 1, __agent: true })
   check('an AI read gives the final text', ctx.paragraphs[0].text === live, JSON.stringify(ctx.paragraphs[0]))
-  check('Final is still hidden after a save, a search and an AI read', (await ok('set_revision_view')).mode === 'final' && (await ok('debug_fvu_state')).layout !== true, JSON.stringify(await ok('debug_fvu_state')))
+  check('Final is still hidden after a save, a search and an AI read', (await ok('set_revision_view')).mode === 'final' && (await ok('debug_fvu_state')).layout === false, JSON.stringify(await ok('debug_fvu_state')))
   const revs = (await ok('list_revisions', { limit: 500 })).revisions
   check('Final lists the revisions', revs.length > 100, String(revs.length))
   const before = (await ok('list_revisions', { limit: 500 })).total
@@ -135,6 +137,29 @@ try {
   await ok('undo')
   const back = await saved()
   check('undoing that accept gives the original file', back.json === inline.json, firstDiff(inline, back))
+  // a hidden deletion in the middle of the selection: the view counts the text shown, the model counts the deletion too
+  await fresh('all')
+  const p0 = (await saved()).paras[0][1].filter(([k]) => !k.startsWith('del')).map(([, t]) => t).join('')
+  await ok('debug_fvu_select', { a: 0, ao: 6, b: 0, bo: 10 })   // a tracked deletion of four characters
+  await ok('delete_backward')
+  const shownOf = async () => (await saved()).paras[0][1].filter(([k]) => !k.startsWith('del')).map(([, t]) => t).join('')
+  const cut = p0.slice(0, 6) + p0.slice(10)
+  check('fixture: a deletion in the middle of the paragraph', (await shownOf()) === cut, await shownOf())
+  await ok('debug_fvu_select', { a: 0, ao: 4, b: 0, bo: 16 })
+  await ok('add_comment_at_selection', { comment: '核对' })
+  await ok('set_revision_view', { mode: 'final' })
+  const listed = (await ok('list_comments')).comments.find((c) => c.content === '核对'), inFinal = (await ok('list_revisions', { limit: 500 })).revisions.find((x) => x.paraKey === listed.paraKey && x.type === 'Delete')
+  check('a comment in Final shows its final text and sits on the same positions as the revisions', listed.anchorText === cut.slice(4, 12) && !!inFinal && inFinal.start >= listed.start && inFinal.end <= listed.end, JSON.stringify([listed, inFinal]))
+  const seqs = await ok('list_comments')
+  const done = await exec('set_comment_resolved', { id: listed.id, index: listed.index, resolved: true, revision: seqs.revision, documentSeq: seqs.documentSeq, expectedComment: { id: listed.id, author: listed.author, content: listed.content, timestamp: listed.timestamp, anchorText: listed.anchorText, resolved: false } })
+  check('that comment can be resolved in Final', done.success === true, JSON.stringify(done))
+  await ok('debug_fvu_select', { a: 0, ao: 0, b: 0, bo: 40 })
+  const marked = (await ok('get_selection')).text, at = 12, want = marked.slice(0, at) + '改' + marked.slice(at + 1)
+  await ok('replace_selection', { text: want })
+  check('replacing over a hidden deletion edits the character shown', (await shownOf()) === want + cut.slice(marked.length), JSON.stringify([want, await shownOf()]))
+  await ok('restore_view_position', { paragraph: 0, offset: 20 })
+  const pos = await ok('get_view_position')
+  check('the caret kept for an engine renewal comes back to the same place', pos.paragraph === 0 && pos.offset === 20, JSON.stringify(pos))
   // the lawyer scrolls away from the caret: an autosave or an AI read in Final must not pull the page back (dev-board#604)
   await ok('select_paragraph', { index: 0 }); await ok('collapse_selection', { to: 'start' })
   const view = async () => (await ok('get_review_layout', { fresh: false })).view
@@ -154,7 +179,7 @@ try {
   check('the caret stays where it was drawn', (await view()).caretX === caret, JSON.stringify([caret, (await view()).caretX]))
   await ok('set_revision_view', { mode: 'all' })
   const end = await ok('debug_fvu_state')
-  check('All Markup shows the changes again', end.layout !== false && end.model === true, JSON.stringify(end))
+  check('All Markup shows the changes again', end.layout === true && end.model === true, JSON.stringify(end))
   await shot('all-after-final')
 } catch (e) { check('the second group ran to its end', false, String(e.stack || e).slice(0, 300)) } finally { await browser.close(); server.close() }
 console.log(failures ? `\n${failures} FAILED` : '\nall passed')

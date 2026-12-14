@@ -503,7 +503,11 @@ function inParagraphDelete(forward) {
     try { body.compareRegionStarts(bodyStart, vc); } catch (e) { return false; }   // another story
     try { if (vc.getPropertyValue('Cell')) return false; } catch (e) { /* no cell property: body text */ }
     c = body.createTextCursorByRange(vc);
-    return forward ? !c.isEndOfParagraph() : !c.isStartOfParagraph();
+    if (forward ? c.isEndOfParagraph() : c.isStartOfParagraph()) return false;
+    if (!layoutHidesChanges()) return true;
+    // Final view: a hidden deletion at the edge is in the model but not in the key's way; only a shown character counts
+    if (forward) c.gotoEndOfParagraph(true); else c.gotoStartOfParagraph(true);
+    return shownString(c).length > 0;
   } catch (e) { return false; }
   finally { releaseUno(c, bodyStart, body); }
 }
@@ -1360,7 +1364,7 @@ function selectRedlineRange(r, forDispatch) {
     if (!rs || !re) return false;
     let isDelete = false;
     try { isDelete = String(r.getPropertyValue('RedlineType')) === 'Delete'; } catch (e) {}
-    const collapse = isDelete && (readShowChanges() === false || (forDispatch && readShowChangesInMargin() === true));
+    const collapse = isDelete && (readShowChanges() === false || layoutHidesChanges() || (forDispatch && readShowChangesInMargin() === true));
     const vc = ctrl.getViewCursor();
     vc.gotoRange(rs, false);
     if (!collapse) vc.gotoRange(re, true);
@@ -1884,6 +1888,53 @@ function comparisonRefinePlan(oldText, newText) {
 function replaceAllIsSingleBlock(findText, replaceText) {
   return minimalEdits(String(findText == null ? '' : findText), String(replaceText == null ? '' : replaceText)).length <= 1;
 }
+// dev-board#2237: in the user's Final view the view cursor (getString, goRight, keys) counts only the text shown, while
+// every model cursor and range also counts the hidden deletions; and to goRight a comment anchor is a character that
+// getString leaves out. An offset taken from one and walked with the other lands in the wrong place. This is the text
+// of a range as the view shows it, with the live portions it consists of. The caller releases runs.
+function shownText(range) {
+  const hide = layoutHidesChanges(), runs = [];
+  let c = null, paras = null, text = '', hidden = 0, n = 0;
+  try {
+    c = range.getText().createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (n++ && !hidden) text += '\n';
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          let kept = false;
+          try {
+            const type = String(t.getPropertyValue('TextPortionType'));
+            if (type === 'Redline') {
+              if (!hide || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+              if (t.getPropertyValue('IsStart')) hidden++;
+              else if (hidden) hidden--;
+              else { text = ''; releaseUno(...runs.splice(0).map(function (r) { return r.range; })); }   // the range begins inside this deletion
+              continue;
+            }
+            const str = hidden ? '' : String(t.getString() || '');
+            if (type === 'Text' && str) { runs.push({ shown: text.length, len: str.length, range: t }); kept = true; }
+            text += str;
+          } finally { if (!kept) releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    return { text: text, runs: runs };
+  } catch (e) { releaseUno(...runs.map(function (r) { return r.range; })); return null; }
+  finally { releaseUno(paras, c); }
+}
+// The final text of a range for the host: the string itself unless the layout hides deletions in it.
+function shownString(range) {
+  const t = layoutHidesChanges() ? shownText(range) : null;
+  if (!t) return String(range.getString() || '');
+  releaseUno(...t.runs.map(function (r) { return r.range; }));
+  return t.text;
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -1898,18 +1949,38 @@ function applyMinimalRedline(range, newText) {
   if (!oldText.length) return false; // pure insert — caller's path is fine
   const edits = minimalEdits(oldText, txt);
   if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
-  let applied = 0;
+  let applied = 0, shown = null;
   try {
     const t = range.getText();
     // Collapsed at range start; edits run right-to-left, so text left of each
     // remaining edit — including this position — never moves.
     const startCur = t.createTextCursorByRange(range.getStart());
+    // Does goRight count this range like oldText does? Not with a hidden deletion or a comment anchor in it
+    // (dev-board#2237): then every edit starts from the live text portion it falls in.
+    const all = t.createTextCursorByRange(startCur);
+    const straight = all.goRight(oldText.length, true) && String(all.getString()) === oldText;
+    releaseUno(all);
+    if (!straight) {
+      shown = shownText(range);
+      if (!shown || shown.text !== oldText) return false;
+    }
+    const before = function (k) {   // a cursor in front of character k of oldText
+      for (const run of shown.runs) if (k >= run.shown && k < run.shown + run.len) {
+        const c = t.createTextCursorByRange(run.range.getStart());
+        if (k > run.shown && !c.goRight(k - run.shown, false)) throw new Error('goRight(' + k + ') failed');
+        return c;
+      }
+      throw new Error('character ' + k + ' is not plain text');
+    };
+    const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
     for (let k = 0; k < edits.length; k++) {
       const e = edits[k];
-      const cur = t.createTextCursorByRange(startCur.getStart());
-      if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+      const cur = straight ? t.createTextCursorByRange(startCur.getStart())
+        : e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+      if (straight && e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
       if (e.delLen > 0) {
-        if (!cur.goRight(e.delLen, true)) throw new Error('goRight select(' + e.delLen + ') failed');
+        if (!straight) cur.gotoRange(behind(e.start + e.delLen - 1), true);
+        else if (!cur.goRight(e.delLen, true)) throw new Error('goRight select(' + e.delLen + ') failed');
         cur.setString(e.insText); // 删差异段 + 插新段，一条替换型修订
       } else if (e.insText) {
         t.insertString(cur, e.insText, false);
@@ -1923,7 +1994,7 @@ function applyMinimalRedline(range, newText) {
     // Partially applied -> falling back would DOUBLE-EDIT; report handled and
     // let the caller's paragraphAfterEdit verification loop catch any residue.
     return applied > 0;
-  }
+  } finally { if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; })); }
 }
 
 // ---- 最小修订比对（dev-board#1126 需求一）-----------------------------------
@@ -5141,7 +5212,11 @@ function applyRevisionView(mode, reserveGutter) {
 // 启动 / 换文档时复位。不只是把页边开关重新打开（视图设置跟着控制器走），更是
 // 把上一份文档可能留下的「最终稿」隐藏态显式打回来——保活池里同一个 worker 会
 // 连着开好几份文档，不复位就是「上一份设了最终稿、下一份打开修订痕迹默默不见」。
-function resetRevisionView() { return applyUserRevisionView(DEFAULT_REVISION_VIEW); }
+// A file can also ask for hidden changes itself (w:revisionView, or an .odt saved that way): show them, the toolbar says so.
+function resetRevisionView() {
+  if (isWriterDoc() && readLayoutShowChanges() === false) setLayoutShowChanges(true);
+  return applyUserRevisionView(DEFAULT_REVISION_VIEW);
+}
 // dev-board#2237: the user's Final view hides the changes in the LAYOUT (.uno:ShowTrackedChanges = false), as
 // LibreOffice's own "hide changes" does, and leaves every deletion in the model. The model route (RedlineDisplayType
 // NONE, kept for the worker's own final-text reads) removes deleted text from the body; an edit recorded there undoes
@@ -10476,12 +10551,12 @@ const EXEC = {
       let text = '';
       if (range) {
         try {
-          text = range.getString() || '';
+          text = shownString(range);
           // Point bookmarks (headings are common) have no selected text.
           if (!text) {
             const cur = range.getText().createTextCursorByRange(range.getStart());
             cur.gotoStartOfParagraph(false); cur.gotoEndOfParagraph(true);
-            text = cur.getString() || '';
+            text = shownString(cur);
           }
         } catch (e) {}
       }
@@ -11291,7 +11366,7 @@ const EXEC = {
         let a = null, as = null, ae = null;
         try {
           a = f.getAnchor();
-          it.anchorText = String(a.getString() || '');
+          it.anchorText = shownString(a);
           if (locate) {
             it.paragraph = (paragraphTextOf(a) || '').slice(0, 120);
             as = a.getStart(); ae = a.getEnd();
@@ -12117,9 +12192,13 @@ const EXEC = {
         const el = paraAt(p.paragraph);
         if (el) {
           const vc = ctrl.getViewCursor();
-          vc.gotoRange(el.getStart(), false);
+          // the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
+          // comment anchors, which have no text (dev-board#2237)
+          const at = el.getText().createTextCursorByRange(el.getStart());
           const offset = Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length));
-          if (offset) vc.goRight(offset, false);
+          for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
+          vc.gotoRange(at.getEnd(), false);
+          releaseUno(at);
           restored = true;
         }
       } else if (isCalcDoc() && p && typeof p.sheet === 'string' && typeof p.cell === 'string') {
@@ -14750,10 +14829,11 @@ const FINAL_TEXT_READ_ACTIONS = new Set([
 // dev-board#2237: the user's Final view keeps deletions in the model (hidden in the layout only), so a host command
 // that returns, searches or counts text would hand back what the lawyer cannot see (Cmd+C copied the deleted words).
 // These run under the same guard as an AI read while that view is on. Keys, typing, paste, formatting and undo stay
-// out: they must record against the intact model. A new text-reading command belongs in this list.
+// out: they must record against the intact model. list_comments stays out too: its positions are joined with those of
+// list_revisions, which counts the deletions. A new text-reading command belongs in this list.
 const FINAL_VIEW_TEXT_ACTIONS = new Set([
   'get_selection', 'get_paragraph', 'get_outline', 'get_document_text', 'get_cursor_context', 'get_clauses',
-  'get_selection_hyperlink', 'get_bookmark_context', 'check_link_anchors', 'table_read', 'var_list', 'list_comments',
+  'get_selection_hyperlink', 'get_bookmark_context', 'check_link_anchors', 'table_read', 'var_list',
   'find_text_locations', 'find_navigate', 'find_replace', 'replace_nth_match', 'delete_match', 'delete_text',
   'select_paragraph', 'modify_paragraph', 'goto', 'bookmark_selection', 'stash_selection_for_drag',
 ]);
@@ -14882,9 +14962,13 @@ function runRevisionResolution(fn, p, action) {
   // both resolve in the inline view (see undoStep for the margin case).
   const inMargin = readShowChangesInMargin() === true;
   // The user's Final view hides changes in the layout only (dev-board#2237): it is shown and hidden again there.
-  const inLayoutFinal = layoutHidesChanges();
-  const before = inLayoutFinal ? 'final' : revisionViewState().mode;
-  const switchTo = inLayoutFinal ? applyUserRevisionView : applyRevisionView;
+  // A long AI batch may be between two of its slices with the deletions out of the model: put that back as well.
+  const inLayoutFinal = layoutHidesChanges(), modelMode = revisionViewState().mode;
+  const before = inLayoutFinal ? 'final' : modelMode;
+  const switchTo = !inLayoutFinal ? applyRevisionView : function (mode) {
+    applyUserRevisionView(mode);
+    if (mode === 'final' && modelMode !== 'all') applyRevisionView(modelMode);
+  };
   if (p) p.__revisionViewBefore = before;
   // dev-board#2253: confirm / record the at-cursor press in the user's own view (see atCursorPending).
   const atCursor = action === 'resolve_revision_at_cursor';

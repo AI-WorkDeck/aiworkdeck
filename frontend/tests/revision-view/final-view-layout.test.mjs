@@ -9,15 +9,17 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const between = (a, b) => { const i = source.indexOf(a), j = source.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return source.slice(i, j) }
 const viewCode = between("const SHOW_TRACKED_CHANGES_URL = ", '// Writer\'s final-text view can lose')
-const resetCode = source.match(/^function resetRevisionView\(\).*$/m)[0]
+const resetCode = source.match(/^function resetRevisionView\(\) \{[\s\S]*?^\}/m)[0]
+const edits = between('function shownText(', '// ---- 最小修订比对')
+const minimal = source.match(/^const MINIMAL_EDITS_MAX_D = .*$/m)[0] + '\n' + between('function myersEdits(', '// —— 最小修订比对')
 const routing = between('const FINAL_TEXT_ACTIONS = ', 'const FINAL_TEXT_READ_ACTIONS') + between('const FINAL_VIEW_TEXT_ACTIONS = ', 'const AGENT_VIEW_EXEMPT')
 const resolution = between('function runRevisionResolution(', '\nfunction execCommand(')
 const contextMenu = between('function hostHandlesContextMenu(', '\nfunction installContextMenuInterceptor(')
 
 // model: RedlineDisplayType/margin as applyRevisionView leaves them. shown: the layout's own state (ShowTrackedChanges).
-function rig({ mode = 'all', obeys = true, readable = true } = {}) {
+function rig({ mode = 'all', obeys = true, readable = true, layout = true } = {}) {
   const log = []
-  let model = mode, shown = true
+  let model = mode, shown = layout
   const url = {}
   const dispatch = {
     addStatusListener(l) { if (readable) l.statusChanged({ State: shown }) }, removeStatusListener() { log.push('unlisten') },
@@ -30,10 +32,10 @@ function rig({ mode = 'all', obeys = true, readable = true } = {}) {
   const api = new Function('css', 'context', 'ctrl0', 'zetajs', 'mkProp', 'errStr', 'revisionViewState', 'applyRevisionView', 'withViewOnlyChange',
     'invalidateParaIndex', 'xModel', 'REVISION_VIEWS', 'DEFAULT_REVISION_VIEW', 'isWriterDoc', 'isReviewWritable', 'readShowChangesInMargin',
     'readShowChanges', 'hostContextMenu', 'contextMenuInterceptor', 'selectionTouchesDeletion', 'releaseUno',
-    `let ctrl = ctrl0, atCursorPending = null;
+    `let ctrl = ctrl0, atCursorPending = null; const rememberInlineUndo = () => {};
      ${viewCode}\n${resetCode}\n${routing}\n${resolution}\n${contextMenu}
      return { apply: applyUserRevisionView, state: userRevisionViewState, hidden: layoutHidesChanges, reset: resetRevisionView, wants: wantsFinalText,
-       resolve: runRevisionResolution, menu: hostHandlesContextMenu, newController(c) { ctrl = c } }`)(
+       resolve: runRevisionResolution, menu: hostHandlesContextMenu, newController(c) { ctrl = c }, switchModel(m) { applyRevisionView(m) } }`)(
     css, {}, ctrl, { unoObject: (t, o) => o, fromAny: (v) => v }, (Name, Value) => ({ Name, Value }), String,
     () => ({ mode: model, showChanges: model !== 'final', showChangesInMargin: model === 'margin' }),
     (m) => { log.push(`model:${m}`); model = m; return { mode: m } }, (fn) => fn(), () => {}, { refresh: () => log.push('refresh') },
@@ -91,13 +93,18 @@ test('a new document starts with the changes shown; another controller is never 
   assert.equal(s.state().mode, 'all')
 })
 
+test('a file that asks for hidden changes opens with them shown', () => {
+  const r = rig({ layout: false }); r.reset()
+  assert.deepEqual([r.state().mode, r.shown()], ['all', true])
+})
+
 test('in Final, host commands that return or search text read the final text; edits and undo run on the intact model', () => {
   const r = rig()
-  const reads = ['get_selection', 'get_document_text', 'find_navigate', 'find_replace', 'find_text_locations', 'select_paragraph', 'bookmark_selection', 'list_comments']
+  const reads = ['get_selection', 'get_document_text', 'find_navigate', 'find_replace', 'find_text_locations', 'select_paragraph', 'bookmark_selection']
   for (const a of reads) assert.equal(r.wants(a, {}), false, `${a} in All Markup stays as it was`)
   r.apply('final')
   for (const a of reads) assert.equal(r.wants(a, {}), true, `${a} would hand back deleted words`)
-  for (const a of ['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_at_cursor', 'insert_paragraph', 'format_selection', 'ui_command', 'undo', 'redo', 'get_ui_state', 'get_cursor_rect', 'list_revisions']) {
+  for (const a of ['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_at_cursor', 'insert_paragraph', 'format_selection', 'ui_command', 'undo', 'redo', 'get_ui_state', 'get_cursor_rect', 'list_revisions', 'list_comments']) {
     assert.equal(r.wants(a, {}), false, a)
   }
   assert.equal(r.wants('undo', { __agent: true }), true, 'AI commands: unchanged')
@@ -114,6 +121,81 @@ test('accept and reject in Final run with the changes shown, then Final comes ba
   assert.deepEqual([r.state().mode, r.model(), r.shown()], ['final', 'all', false])
   assert.throws(() => r.resolve(() => { throw Error('engine') }, {}, 'resolve_revision'), /engine/)
   assert.equal(r.state().mode, 'final', 'also after a failure')
+})
+
+test('accept in Final while an AI batch has the deletions out of the model puts both back', () => {
+  const r = rig(); r.apply('final'); r.switchModel('margin')
+  let seen = null
+  r.resolve(() => { seen = [r.model(), r.shown()]; return { success: true } }, {}, 'resolve_revision')
+  assert.deepEqual(seen, ['all', true])
+  assert.deepEqual([r.model(), r.shown(), r.hidden()], ['margin', false, true])
+})
+
+// A paragraph as a list of [kind, text]. The fake cursor counts like the engine's model: hidden deletions and comment
+// anchors (note: one character without text) included; the range reads like the view.
+function para(...runs) {
+  const model = runs.flatMap(([kind, s]) => (kind === 'note' ? [[kind, '']] : [...s].map((ch) => [kind, ch]))), done = []
+  const read = (a, b) => model.slice(a, b).map((x) => x[1]).join('')
+  const list = (items) => { let i = 0; return { hasMoreElements: () => i < items.length, nextElement: () => items[i++] } }
+  const cursor = (a, b) => ({
+    get span() { return [a, b] }, getText: () => text, getString: () => read(a, b), getStart: () => cursor(a, a), getEnd: () => cursor(b, b),
+    goRight(n, extend) { if (b + n > model.length) return false; b += n; if (!extend) a = b; return true },
+    gotoRange(r, extend) { b = r.span[1]; if (!extend) a = b },
+    setString(s) { done.push([read(a, b), s, a]) },
+    createEnumeration: () => list([{ supportsService: () => true, createEnumeration: () => list(portions(a, b)) }]),
+  })
+  const portion = (props, a, b) => Object.assign(cursor(a, b), { getPropertyValue: (n) => props[n] })
+  const portions = (from, to) => {
+    const out = []; let at = 0
+    for (const [kind, s] of runs) {
+      const len = kind === 'note' ? 1 : s.length, a = Math.max(from, at), b = Math.min(to, at + len)
+      if (kind === 'del' && at >= from && at <= to) out.push(portion({ TextPortionType: 'Redline', RedlineType: 'Delete', IsStart: true }, a, a))
+      if (b > a) out.push(portion({ TextPortionType: kind === 'note' ? 'AnnotationEnd' : kind === 'field' ? 'TextField' : 'Text' }, a, b))
+      if (kind === 'del' && at + len > from && at + len <= to) out.push(portion({ TextPortionType: 'Redline', RedlineType: 'Delete', IsStart: false }, b, b))
+      at += len
+    }
+    return out
+  }
+  const text = { createTextCursorByRange: (r) => cursor(...r.span), insertString(c, s) { done.push(['', s, c.span[0]]) } }
+  const shown = (hide) => runs.filter((x) => !hide || x[0] !== 'del').map((x) => x[1]).join('')
+  return { range: (hide = true) => ({ span: [0, model.length], getText: () => text, getStart: () => cursor(0, 0), getString: () => shown(hide) }), done }
+}
+const run = (hidden) => new Function('layoutHidesChanges', 'releaseUno', 'log', 'errStr', `${minimal}\n${edits}\nreturn { applyMinimalRedline, shownText, shownString }`)(() => hidden, () => {}, () => {}, String)
+
+test('replacing a selection in Final edits the characters shown, not the ones a hidden deletion shifted', () => {
+  const p = para(['live', '服'], ['del', '甲'], ['live', '务协议'])
+  assert.equal(run(true).applyMinimalRedline(p.range(), '采购协议'), true)
+  assert.deepEqual(p.done, [['服甲务', '采购', 0]], 'on master-style counting this was 服甲 and gave 采购务协议')
+  const q = para(['live', '甲方'], ['del', '（旧）'], ['live', '应当付款'])
+  assert.equal(run(true).applyMinimalRedline(q.range(), '甲方应该付款。'), true)
+  assert.deepEqual(q.done, [['', '。', 9], ['当', '该', 6]])
+})
+
+test('a comment anchor in the selection does not shift the edit either, in any view', () => {
+  for (const hide of [false, true]) {
+    const p = para(['live', '甲方'], ['note'], ['live', '应当付款'])
+    assert.equal(run(hide).applyMinimalRedline(p.range(hide), '甲方应该付款'), true)
+    assert.deepEqual(p.done, [['当', '该', 4]], `hidden=${hide}`)
+  }
+})
+
+test('All Markup with a deletion in the selection is edited as before', () => {
+  const p = para(['live', '服'], ['del', '甲'], ['live', '务协议'])
+  assert.equal(run(false).applyMinimalRedline(p.range(false), '服甲务合同'), true)
+  assert.deepEqual(p.done, [['协议', '合同', 3]])
+})
+
+test('a change inside a field is not walked: the caller replaces the selection whole', () => {
+  const p = para(['live', '见'], ['field', '第3条'], ['del', '旧'], ['live', '约定'])
+  assert.equal(run(true).applyMinimalRedline(p.range(), '见第4条约定'), false)
+  assert.deepEqual(p.done, [])
+})
+
+test('text handed to the host leaves hidden deletions out, also when the range starts inside one', () => {
+  const p = para(['live', '甲'], ['del', '乙丙'], ['live', '丁'])
+  assert.equal(run(true).shownString(p.range()), '甲丁')
+  const inside = { ...p.range(), span: [2, 4] }
+  assert.equal(run(true).shownString(inside), '丁')
 })
 
 test('the right-click menu over a hidden deletion stays the host menu in Final', () => {

@@ -162,7 +162,7 @@ test('revisionModeOf：两个布尔 → 三态名，读不回来时不猜「隐�
 test('worker 的 boot 与 load_document retarget 都复位显示态', () => {
   const calls = (WORKER_SRC.match(/^\s*resetRevisionView\(\);$/gm) || []).length
   assert.equal(calls, 2, 'bootDoc 一处 + retarget 一处；少一处就会「上一份设了最终稿、下一份打开痕迹默默不见」')
-  assert.match(WORKER_SRC, /function resetRevisionView\(\) \{ return applyUserRevisionView\(DEFAULT_REVISION_VIEW\); \}/)   // also clears a layout-hidden Final (dev-board#2237)
+  assert.match(WORKER_SRC, /function resetRevisionView\(\) \{\n[^\n]*\n  return applyUserRevisionView\(DEFAULT_REVISION_VIEW\);\n\}/)   // also clears a layout-hidden Final (dev-board#2237)
   assert.match(WORKER_SRC, /const DEFAULT_REVISION_VIEW = 'all';/,
     '默认正文删除线，AI 读取语义由命令守卫负责')
   // retarget 里的那处必须在 isWriterDoc() 分支内（Calc/Impress 没有修订机制）

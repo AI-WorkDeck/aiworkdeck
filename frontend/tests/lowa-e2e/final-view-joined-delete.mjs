@@ -291,7 +291,8 @@ try {
       await op(ok)
       const typed = /type|paste/.test(opName) ? 'X' : ''
       assert.equal((await read())[J], '第三段：争议提交' + typed + P4.slice(2), 'visible text after the edit')
-      assert.equal((await ok('debug_undo_title')).title, TITLES[opName], 'the undo entry is labelled for the operation')
+      // Final edits natively, as All Markup does: the engine names the entry itself (dev-board#2237)
+      if (view !== 'final') assert.equal((await ok('debug_undo_title')).title, TITLES[opName], 'the undo entry is labelled for the operation')
       const v1 = await ok('debug_view')
       assert.deepEqual([v1.sc, v1.m], [v0.sc, v0.m], 'the view the user was in comes back')
       const sv = await saved()
