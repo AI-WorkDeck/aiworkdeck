@@ -299,6 +299,9 @@ jobs:
       - name: Undo and redo in Final view bring back the exact document; a docx saved there shows its revisions in Word (dev-board#2237)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-undo
+      - name: An edit in Final view writes exactly the text shown, keeps every hidden deletion and is one Undo step (review of PR #2320)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-final-view-text-safety
       - name: Accept/Reject at the cursor never resolves a change away from the caret; with none under it, it only selects the next one (dev-board#2253)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-resolve-at-cursor-target

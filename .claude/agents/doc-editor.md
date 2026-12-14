@@ -474,11 +474,15 @@ Writer 切换修订显示会发出大量 `Modify` 通知，不能一律算真实
 - 为什么：`RedlineDisplayType` NONE 与页边视图都把删除的文字**搬出正文节点**（`CopyToSection` / `MoveToSection`），之前记下的撤销步骤按旧位置回放，跨段删除、覆盖粘贴之后撤销会把正文弄乱（丢字、并段、字落到别的段）。`.uno:ShowTrackedChanges` 走 `SwRootFrame::SetHideRedlines`，只改排版，撤销位置始终有效。页边与批注框视图仍会搬字，留给第二部分（改引擎）。
 - 两套读法：worker 内 `revisionViewState().mode` 读**模型**（用户在最终稿里时答 `'all'`）；对外（`set_revision_view`、`get_ui_state`）一律 `userRevisionViewState()`（答 `'final'`）。新代码问「用户现在看的是什么」用后者，问「正文里有没有被删的字」用前者。切换一律走 `applyUserRevisionView`，不要对用户视图直接 `applyRevisionView('final')`。
 - **两种光标数字不一样（真引擎实测）**：版面隐藏时，**视图光标**（`vc.getString()`、`vc.goRight`、按键）只数看得见的字；**模型**区间与文本光标、`ctrl.getSelection().getByIndex(0).getString()` 连被删的字一起数。另外批注锚点在 `goRight` 里占 1 位、在 `getString()` 里没有。两边混用就会改错字（服[甲]务协议 → 采购协议）。要「看得见的文字」用 `shownString(range)` / `shownText(range)`（后者带回每段活文本的区间），不要自己按长度 `goRight`。`get_selection` 就这样读，不切模型（切一次约 60 ms）；`list_comments` 也不进下面的名单，它的位置要与修订同一套坐标。
+- **最小修订在最终稿里按看得见的字算**（#2320 复核，真引擎红绿）：`applyMinimalRedline` 在版面隐藏且模型带删除时一律用 `shownText` 的活文本片段落每一处改动，不再用「前 N 个字拼得出看见的文字」判直走——合同价款为10[0]0 的前几个字正好也是 100，粘贴 108 落成 1080。每一处改动**先全部定好位再写**：落在字段里定不了位就一个字不写、交给调用方整段替换；写到一半失败直接抛错（不再报成功）。在 AI/查找的最终文本守卫里（模型已不含删除）照旧直走。
+- **一条命令一步撤销**：`writeRangeTracked` 整体包在 `inUndoStep` 里（锚点替换、按序替换/删除、段落改写都是），逐命中的全部替换、`delete_text` 整条命令一个撤销上下文（分批时跨批保持，与模型锁同）。原来一次撤销只退最后一处（主线同样如此）。
+- **最终稿 + 不留痕：只删看得见的字**（`untrackedFinal()`）：引擎的退格/删除/剪切/覆盖输入/粘贴删的是模型区间，别人隐藏的删除连带永久消失（主线同样丢）。选区走 `deleteShownOnly`（只删隐藏删除之间的片段，含可见的段落标记），按键在紧邻字符是隐藏文字时走 `deleteShownAtCaret`（删段内最近的可见字）。留痕时引擎自己会保住，不走这条。
+- **单元格内拖选后打字**：视图光标在单元格里读 `''`，`typeOverSelection` 原来只插不删（变成 1001000，主线同样）；现在先 `cellTextSelection` 取控制器区间删掉再插，一步撤销。
 - **模型区间的 `getString()` 仍带着被删的字**（连删掉的段落标记都读成换行）。凡是把正文文字交给宿主、剪贴板、查找结果或用来定位的宿主命令，必须进 `FINAL_VIEW_TEXT_ACTIONS`（按最终文本执行），否则用户会复制到看不见的字。
 - **切换版面显示会把页面滚到光标处**（`EndAllAction` → `UpdateCursor(SCROLLWIN)`，没有 UNO 开关能挡住）。所以后台路径（自动保存、AI 读取）一律不许切它；用户自己切视图时滚到光标可以接受。
 - **docx 导出**：版面隐藏时导出器往 `word/settings.xml` 写 `<w:revisionView w:insDel="0"/>`，Word 打开会看不到修订。worker 原样导出并回 `revisionsHiddenInSettings: true`，执行器客户端用 `showRevisionsInWord()`（`utils/docxAppProps.js`）从字节里去掉它；改不了时带 `showChanges: true` 重导一次。绕开执行器客户端直接拿 worker 字节的新路径必须自己处理这个标记。其它格式（odt、doc、rtf…）仍走 `withInlineMarkupForExport`。
 - 接受/拒绝修订前先把修订显示出来再切回（`runRevisionResolution`），「最终稿里不处置看不见的删除」的拦截照旧。
-- 回归：`npm run test:lowa-final-view-undo`（真引擎，撤销/重做逐步比对整篇 docx）、`tests/revision-view/final-view-layout.test.mjs`。
+- 回归：`npm run test:lowa-final-view-undo`（真引擎，撤销/重做逐步比对整篇 docx）、`npm run test:lowa-final-view-text-safety`（真引擎 38 行：金额、单元格（视图光标与鼠标两种选法）、脚注、字段、反向选区、连改三处、AI 编辑、不留痕，逐行核最终文本、全部拒绝、他人删除、一步撤销与重做；替换全部途中保存）、`tests/revision-view/final-view-layout.test.mjs`。
 
 - 引擎支持实锤（2026-09-02 真机，24.2.8-zhcn-r4，e2e 组 32 用 `debug_revision_view_raw` 绕开原语直读复核）：页边显示读写都通；隐藏修订走 `RedlineDisplayType`。`revisionMarginSupported:false`（读不到 `ShowChangesInMargin`）时工具栏自动摘掉中间项退成两态。
 - **`ShowChanges` 属性写不进去**（本引擎实证）：`setPropertyValue('ShowChanges', false)` **不抛异常也不生效**——静默空写。隐藏修订的唯一可用路线是 `RedlineDisplayType`（`com.sun.star.document.RedlineDisplayType`：0=NONE / 1=INSERTED / 2=INSERTED_AND_REMOVED），**且必须 `shortAny()` 带类型 Any**（裸 number 未验证）。e2e 组 32 锁住这条空写，引擎哪天修好了那条会红，提醒把实现简化回属性直写。

@@ -521,6 +521,7 @@ function knownSpanningOrYes() {
   return spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision ? spanningDeletionCache.value : true;
 }
 function deleteKey(forward, dispatch, anyStory) {
+  if (untrackedFinal()) { const shown = deleteShownAtCaret(forward); if (shown) return shown; }
   const inPara = inParagraphDelete(forward);
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
@@ -531,6 +532,94 @@ function deleteKey(forward, dispatch, anyStory) {
     finally { releaseUno(target.range); }
   } else if (!ctrl.getViewCursor().isCollapsed()) return acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true, anyStory);
   else textOnlyIf(inPara, dispatch);
+}
+// dev-board#2237 (review of #2320): with changes NOT recorded, the user's Final view still holds another lawyer's
+// deletions in the model; only the layout hides them. The engine's Backspace, Delete, cut, typing over and paste delete
+// the model range, so hidden text inside the selection, or the hidden text a key steps over, left the file for good.
+// There only the text shown is deleted: the pieces of the selection between hidden deletions (shown paragraph marks
+// included), or the one shown character the key means. With changes recorded the engine keeps them (a tracked deletion
+// over another lawyer's deletion leaves it as it is).
+function untrackedFinal() { return isWriterDoc() && layoutHidesChanges() && !recordChangesOn(); }
+// The hidden deletions in `range`: [start, end] positions (null where the range begins or ends inside one), or null when
+// the range holds none or cannot be read.
+function hiddenSpans(range) {
+  let body = null, c = null, paras = null;
+  const spans = [];
+  try {
+    body = range.getText(); c = body.createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          try {
+            if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+            if (t.getPropertyValue('IsStart')) spans.push([t.getStart(), null]);
+            else if (spans.length && !spans[spans.length - 1][1]) spans[spans.length - 1][1] = t.getStart();
+            else spans.push([null, t.getStart()]);   // the range begins inside this deletion
+          } finally { releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    if (!spans.length) return null;
+    return spans;
+  } catch (e) { spans.forEach(function (x) { releaseUno(x[0], x[1]); }); return null; }
+  finally { releaseUno(paras, c, body); }
+}
+// Deletes the text of `range` outside the hidden deletions, last piece first. false: none in it (the caller deletes).
+function deleteShownOnly(range) {
+  const spans = hiddenSpans(range);
+  if (!spans) return false;
+  return inUndoStep('删除', function () { deleteBetween(range, spans); return true; });
+}
+function deleteBetween(range, spans) {
+  const body = range.getText(), cuts = [];
+  try {
+    const edges = [range.getStart()];
+    spans.forEach(function (x) { edges.push(x[0], x[1]); });
+    edges.push(range.getEnd());
+    for (let i = 0; i < edges.length; i += 2) cuts.push(edges[i] && edges[i + 1] ? [body.createTextCursorByRange(edges[i]), body.createTextCursorByRange(edges[i + 1])] : null);
+    releaseUno.apply(null, edges);
+    for (let i = cuts.length - 1; i >= 0; i--) {
+      if (!cuts[i]) continue;
+      const c = body.createTextCursorByRange(cuts[i][0]);
+      try { c.gotoRange(cuts[i][1], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
+    }
+  } finally { cuts.forEach(function (x) { if (x) releaseUno(x[0], x[1]); }); releaseUno(body); }
+}
+// A key: when the character next to the caret is hidden, delete the nearest shown one in the paragraph instead.
+// null: the neighbour is shown text (or none: a paragraph join), the engine's key is right.
+function deleteShownAtCaret(forward) {
+  const vc = ctrl.getViewCursor();
+  if (!vc.isCollapsed()) {
+    const cell = cellTextSelection(vc);
+    try { return deleteShownOnly(cell || vc) ? { success: true } : null; } finally { releaseUno(cell); }
+  }
+  let body = null, next = null, rest = null, shown = null, ch = null;
+  try {
+    body = vc.getText();
+    next = body.createTextCursorByRange(vc);
+    if (!(forward ? next.goRight(1, true) : next.goLeft(1, true)) || !String(next.getString())) return null;
+    const one = shownText(next);
+    try { if (!one || one.text !== '') return null; } finally { if (one) releaseUno(...one.runs.map(function (r) { return r.range; })); }
+    rest = body.createTextCursorByRange(vc);
+    if (forward) rest.gotoEndOfParagraph(true); else rest.gotoStartOfParagraph(true);
+    shown = shownText(rest);
+    if (!shown || !shown.runs.length) return { success: true, deleted: '' };   // nothing shown up to the paragraph edge
+    const run = forward ? shown.runs[0] : shown.runs[shown.runs.length - 1];
+    ch = body.createTextCursorByRange(run.range.getStart());
+    if (!forward && run.len > 1) ch.goRight(run.len - 1, false);
+    ch.goRight(1, true);
+    const gone = String(ch.getString());
+    ch.setString('');
+    if (!forward) vc.gotoRange(ch.getStart(), false);
+    return { success: true, deleted: gone };
+  } catch (e) { return null; }
+  finally { if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; })); releaseUno(ch, rest, next, body); }
 }
 // dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
 // before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
@@ -779,6 +868,16 @@ function rangeCrossesHiddenDeletion(range) {
   } catch (err) { return false; } finally { releaseUno(e, s, c, body); }
 }
 function writeRangeTracked(range, newText, title) {
+  // one undo step, however many pieces the minimal redline writes (dev-board#2237, review of #2320)
+  return inUndoStep(title || (newText ? '替换' : '删除'), function () { return writeRangeTrackedStep(range, newText, title); });
+}
+// fn inside one undo context; nested contexts fold into the outer one.
+function inUndoStep(title, fn) {
+  let um = null;
+  try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
+  try { return fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+}
+function writeRangeTrackedStep(range, newText, title) {
   const txt = String(newText == null ? '' : newText);
   const plain = function () { if (!applyMinimalRedline(range, txt)) range.setString(txt); return { success: true }; };
   if (!rangeCrossesHiddenDeletion(range)) return plain();
@@ -1670,12 +1769,28 @@ function insertNewParagraph(p) {
 function typeOverSelection(vc, replace, title, insert) {
   let sel = '';
   if (replace) { try { sel = vc.getString() || ''; } catch (e) { sel = ''; } }
+  // inside one table cell the view cursor reads '' over selected text (dev-board#2268): typing replaced nothing there
+  if (replace && !sel) {
+    const cell = cellTextSelection(vc);
+    if (cell) {
+      try {
+        return inUndoStep(title || '输入', function () {
+          const had = shownString(cell);
+          if (!(untrackedFinal() && deleteShownOnly(cell))) cell.setString('');
+          vc.gotoRange(cell.getStart(), false);
+          const out = insert();
+          if (out && typeof out === 'object') out.replacedSelection = had.length;
+          return out;
+        });
+      } finally { releaseUno(cell); }
+    }
+  }
   if (!sel) return insert();
   return acrossHiddenMark(function () {
     let um = null;
     try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
     try {
-      try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
+      try { if (!(untrackedFinal() && deleteShownOnly(vc))) vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
       vc.collapseToEnd();
       const out = insert();
       if (out && typeof out === 'object') out.replacedSelection = sel.length;
@@ -1938,31 +2053,42 @@ function shownString(range) {
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
+// dev-board#2237 (review of #2320): in the user's Final view a range's own string also holds the deletions the layout
+// hides, so the edit is worked out on the text shown and each piece lands in the live portion it belongs to. Testing
+// that the first N characters spell the text shown is not enough: 10[0]0 starts with 100, and 108 pasted over it gave
+// 1080. Every piece is placed before anything is written: a piece that cannot be placed (inside a field) leaves the text
+// untouched for the caller's whole-range path, and a write that fails half way throws instead of reporting success.
 function applyMinimalRedline(range, newText) {
-  let oldText;
-  try { oldText = String(range.getString()); } catch (e) { return false; }
   const txt = String(newText == null ? '' : newText);
-  // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
-  // surrogate pairs (goRight steps by engine chars, not JS code units).
-  if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
-  if (oldText === txt) return true; // 无差异：不留任何修订痕迹
-  if (!oldText.length) return false; // pure insert — caller's path is fine
-  const edits = minimalEdits(oldText, txt);
-  if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
-  let applied = 0, shown = null;
+  let oldText, shown = null;
+  // (an AI command or a search runs with the deletions out of the model: its text is the text shown, straight)
+  if (layoutHidesChanges() && readShowChanges() !== false) {
+    shown = shownText(range);
+    if (!shown) return false;
+    oldText = shown.text;
+  } else { try { oldText = String(range.getString()); } catch (e) { return false; } }
+  const plans = [];
+  let t = null, startCur = null;
   try {
-    const t = range.getText();
-    // Collapsed at range start; edits run right-to-left, so text left of each
-    // remaining edit — including this position — never moves.
-    const startCur = t.createTextCursorByRange(range.getStart());
-    // Does goRight count this range like oldText does? Not with a hidden deletion or a comment anchor in it
-    // (dev-board#2237): then every edit starts from the live text portion it falls in.
-    const all = t.createTextCursorByRange(startCur);
-    const straight = all.goRight(oldText.length, true) && String(all.getString()) === oldText;
-    releaseUno(all);
-    if (!straight) {
-      shown = shownText(range);
-      if (!shown || shown.text !== oldText) return false;
+    // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
+    // surrogate pairs (goRight steps by engine chars, not JS code units).
+    if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
+    if (oldText === txt) return true; // 无差异：不留任何修订痕迹
+    if (!oldText.length) return false; // pure insert — caller's path is fine
+    const edits = minimalEdits(oldText, txt);
+    if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
+    t = range.getText();
+    startCur = t.createTextCursorByRange(range.getStart());
+    // Outside Final: does goRight count this range like oldText does? Not with a comment anchor or a field in it; then
+    // every piece starts from the text portion it falls in, as in Final.
+    let straight = false;
+    if (!shown) {
+      const all = t.createTextCursorByRange(startCur);
+      try { straight = all.goRight(oldText.length, true) && String(all.getString()) === oldText; } finally { releaseUno(all); }
+      if (!straight) {
+        shown = shownText(range);
+        if (!shown || shown.text !== oldText) return false;
+      }
     }
     const before = function (k) {   // a cursor in front of character k of oldText
       for (const run of shown.runs) if (k >= run.shown && k < run.shown + run.len) {
@@ -1973,28 +2099,39 @@ function applyMinimalRedline(range, newText) {
       throw new Error('character ' + k + ' is not plain text');
     };
     const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
-    for (let k = 0; k < edits.length; k++) {
-      const e = edits[k];
-      const cur = straight ? t.createTextCursorByRange(startCur.getStart())
-        : e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
-      if (straight && e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
-      if (e.delLen > 0) {
-        if (!straight) cur.gotoRange(behind(e.start + e.delLen - 1), true);
-        else if (!cur.goRight(e.delLen, true)) throw new Error('goRight select(' + e.delLen + ') failed');
-        cur.setString(e.insText); // 删差异段 + 插新段，一条替换型修订
-      } else if (e.insText) {
-        t.insertString(cur, e.insText, false);
+    try {
+      for (let k = 0; k < edits.length; k++) {   // right to left: text left of a later piece never moves
+        const e = edits[k];
+        let cur;
+        if (straight) {
+          cur = t.createTextCursorByRange(startCur);
+          if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+          if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
+            throw new Error('the text at ' + e.start + ' is not the text to replace');
+        } else {
+          cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+          if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
+        }
+        plans.push(cur);
       }
-      applied++;
+    } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
+    let applied = 0;
+    try {
+      for (let k = 0; k < edits.length; k++) {
+        const e = edits[k];
+        if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
+        else if (e.insText) t.insertString(plans[k], e.insText, false);
+        applied++;
+      }
+    } catch (e) {
+      if (!applied) return false;
+      throw new Error('the edit was written only in part (' + applied + ' of ' + edits.length + ' pieces): ' + errStr(e));
     }
     return true;
-  } catch (e) {
-    log('applyMinimalRedline: ' + errStr(e) + ' (applied ' + applied + '/' + edits.length + ')');
-    // Nothing applied yet -> safe to let the caller setString the whole range.
-    // Partially applied -> falling back would DOUBLE-EDIT; report handled and
-    // let the caller's paragraphAfterEdit verification loop catch any residue.
-    return applied > 0;
-  } finally { if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; })); }
+  } finally {
+    releaseUno.apply(null, plans.concat([startCur]));
+    if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
+  }
 }
 
 // ---- 最小修订比对（dev-board#1126 需求一）-----------------------------------
@@ -7192,7 +7329,7 @@ const EXEC = {
           vc.collapseToEnd();
           return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
         }
-        if ((sel.getString() || '').length > 0) sel.setString(''); // drop the selection (tracked)
+        if ((sel.getString() || '').length > 0 && !(!rcOn && untrackedFinal() && deleteShownOnly(sel))) sel.setString(''); // drop the selection (tracked)
       } finally { releaseUno(cell); }
       vc.collapseToEnd();
       insertTextAtCursor(vc, p.text || '');
@@ -7265,6 +7402,10 @@ const EXEC = {
     const total = hits.length;
     const BATCH = 30, batched = total > 50;
     let n = 0, cancelled = false;
+    // one undo step for the whole replace, as Word does (review of #2320): the batches yield between them, so the
+    // context stays open across them, as the model lock does
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext('全部替换'); } catch (e) { um = null; }
     lockModel();
     try {
       for (let i = 0; i < total; i++) {
@@ -7275,7 +7416,7 @@ const EXEC = {
         const w = writeRangeTracked(hit, replaceText);
         if (!w || w.success !== false) n++;
       }
-    } finally { unlockModel(); }
+    } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
@@ -7420,6 +7561,7 @@ const EXEC = {
     sd.setSearchString(String(p.text || ''));
     const all = p.deleteAll !== false;
     let hit = xModel.findFirst(sd), n = 0;
+    return inUndoStep('删除', function () {
     while (hit !== null) {
       selectVisibly(hit); // 拟人：视图滚到正在删除的位置
       const w = writeRangeTracked(hit, '');
@@ -7429,6 +7571,7 @@ const EXEC = {
       try { hit = xModel.findNext(hit, sd); } catch (e) { hit = xModel.findNext(ctrl.getViewCursor().getEnd(), sd); }
     }
     return { success: true, deleted: n };
+    });
   },
   // [verified-extend] read the Nth (0-based) paragraph's text.
   get_paragraph(p) {

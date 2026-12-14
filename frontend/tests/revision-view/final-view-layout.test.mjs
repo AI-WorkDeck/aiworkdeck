@@ -160,7 +160,7 @@ function para(...runs) {
   const shown = (hide) => runs.filter((x) => !hide || x[0] !== 'del').map((x) => x[1]).join('')
   return { range: (hide = true) => ({ span: [0, model.length], getText: () => text, getStart: () => cursor(0, 0), getString: () => shown(hide) }), done }
 }
-const run = (hidden) => new Function('layoutHidesChanges', 'releaseUno', 'log', 'errStr', `${minimal}\n${edits}\nreturn { applyMinimalRedline, shownText, shownString }`)(() => hidden, () => {}, () => {}, String)
+const run = (hidden) => new Function('layoutHidesChanges', 'readShowChanges', 'releaseUno', 'log', 'errStr', `${minimal}\n${edits}\nreturn { applyMinimalRedline, shownText, shownString }`)(() => hidden, () => true, () => {}, () => {}, String)
 
 test('replacing a selection in Final edits the characters shown, not the ones a hidden deletion shifted', () => {
   const p = para(['live', '服'], ['del', '甲'], ['live', '务协议'])
@@ -169,6 +169,28 @@ test('replacing a selection in Final edits the characters shown, not the ones a 
   const q = para(['live', '甲方'], ['del', '（旧）'], ['live', '应当付款'])
   assert.equal(run(true).applyMinimalRedline(q.range(), '甲方应该付款。'), true)
   assert.deepEqual(q.done, [['', '。', 9], ['当', '该', 6]])
+})
+
+// review of #2320: the first characters of 10[0]0 spell 100, so a check on them let the edit count the hidden 0
+test('合同价款为10[0]0: 合同价款为108 pasted over the 合同价款为100 shown gives 合同价款为108, not 1080', () => {
+  const p = para(['live', '合同价款为10'], ['del', '0'], ['live', '0'])
+  assert.equal(run(true).applyMinimalRedline(p.range(), '合同价款为108'), true)
+  // numbers are replaced whole (minimalEdits): 100 shown -> 108, over the model's 10[0]0; the engine keeps the hidden 0
+  assert.deepEqual(p.done, [['1000', '108', 5]])
+  const c = para(['live', '10'], ['del', '0'], ['live', '0'])
+  assert.equal(run(true).applyMinimalRedline(c.range(), '1000'), false, 'a cell 10[0]0 showing 100: the number is replaced whole by the caller')
+  assert.deepEqual(c.done, [])
+})
+
+test('a write that fails half way reports the failure; a piece that cannot be placed writes nothing', () => {
+  const p = para(['live', '甲方'], ['del', '旧'], ['live', '应当付款'])
+  const range = p.range(), text = range.getText(), make = text.createTextCursorByRange
+  let n = 0
+  text.createTextCursorByRange = (r) => Object.assign(make(r), { setString() { if (++n === 2) throw Error('engine'); p.done.push('written') } })
+  assert.throws(() => run(true).applyMinimalRedline(range, '乙方应该付款'), /written only in part \(1 of 2/)
+  const q = para(['live', '见'], ['field', '第3条'], ['live', '约定，甲方'])
+  assert.equal(run(true).applyMinimalRedline(q.range(), '见第4条约定，乙方'), false)
+  assert.deepEqual(q.done, [], 'the piece right of the field is not written before the one inside it fails')
 })
 
 test('a comment anchor in the selection does not shift the edit either, in any view', () => {
