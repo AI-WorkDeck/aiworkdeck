@@ -9,6 +9,8 @@ import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.StreamingResponseHandler;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.Response;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.util.List;
@@ -26,12 +28,24 @@ final class StreamBackedChatModel implements ChatLanguageModel {
 
     /** 传输层 callTimeout 已是墙钟上限；这里多等一点，让传输层先报出真实错误。 */
     private static final long GRACE_MILLIS = 2_000;
+    /** 与 langchain4j RetryUtils 的默认口径相近（500ms 起、逐次变长）。 */
+    private static final long RETRY_DELAY_MILLIS = 500;
+    private static final Logger log = LoggerFactory.getLogger(StreamBackedChatModel.class);
 
     private final OpenRouterStreamingChatModel delegate;
     private final Duration timeout;
     private final Integer maxOutputTokens;
+    private final int maxAttempts;
 
+    /** 只发一次：限时调用与平台通道（0.94.3 起就是 maxRetries(0)，调用方自己管重试或不许重放）。 */
     StreamBackedChatModel(OpenRouterStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens) {
+        this(delegate, timeout, maxOutputTokens, 1);
+    }
+
+    /** @param maxAttempts 连同首次在内最多发几次（dev-board#2319）；重发的是同一个请求体，零留存限制原样带着 */
+    StreamBackedChatModel(OpenRouterStreamingChatModel delegate, Duration timeout, Integer maxOutputTokens,
+                          int maxAttempts) {
+        this.maxAttempts = Math.max(1, maxAttempts);
         this.delegate = delegate.oneShot();
         this.timeout = timeout == null ? Duration.ofSeconds(60) : timeout;
         this.maxOutputTokens = maxOutputTokens;
@@ -39,6 +53,10 @@ final class StreamBackedChatModel implements ChatLanguageModel {
 
     OpenRouterStreamingChatModel delegate() {
         return delegate;
+    }
+
+    int maxAttempts() {
+        return maxAttempts;
     }
 
     @Override
@@ -54,6 +72,30 @@ final class StreamBackedChatModel implements ChatLanguageModel {
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return generateOnce(messages, toolSpecifications);
+            } catch (RuntimeException e) {
+                if (attempt >= maxAttempts || Thread.currentThread().isInterrupted() || !isRetryable(e)) throw e;
+                log.warn("Background AI call failed ({}), attempt {}/{}; retrying",
+                        LlmErrorClassifier.classify(e), attempt, maxAttempts);
+                try {
+                    Thread.sleep(RETRY_DELAY_MILLIS * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** 断线、超时、5xx 才重试；4xx（含限流、额度）与零留存拒绝重发也不会好。 */
+    private static boolean isRetryable(RuntimeException e) {
+        LlmErrorClassifier.Kind kind = LlmErrorClassifier.classify(e);
+        return kind == LlmErrorClassifier.Kind.TRANSIENT || kind == LlmErrorClassifier.Kind.NETWORK_UNREACHABLE;
+    }
+
+    private Response<AiMessage> generateOnce(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications) {
         CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
         Runnable cancel = delegate.generateForBlocking(messages, toolSpecifications, maxOutputTokens,
                 new StreamingResponseHandler<>() {
