@@ -196,7 +196,7 @@ const formatTime = (seconds) => {
 
 /* Full Panel Style */
 .task-panel {
-  background: rgba(34, 31, 26, 0.9); /* Dark BG #221F1A with opacity */
+  background: rgba(17, 41, 37, 0.9); /* Dark BG #112925 with opacity */
   border: 1px solid var(--awd-accent-soft); /* Subtle Mint border */
   border-radius: 12px;
   padding: 16px;
@@ -204,7 +204,7 @@ const formatTime = (seconds) => {
   max-width: 360px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(12px);
-  color: #EDE9DF;
+  color: #E8EFEA;
 }
 
 .panel-header {
@@ -225,7 +225,7 @@ const formatTime = (seconds) => {
 .header-title {
   font-size: 14px;
   font-weight: 600;
-  color: #EDE9DF;
+  color: #E8EFEA;
 }
 
 .header-title i {
@@ -271,7 +271,7 @@ const formatTime = (seconds) => {
 .minimized-circle {
   width: 48px;
   height: 48px;
-  background: #221F1A;
+  background: #112925;
   border-radius: 50%;
   border: 1px solid var(--awd-accent-soft);
   display: flex;
@@ -323,7 +323,7 @@ const formatTime = (seconds) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid #221F1A;
+  border: 1.5px solid #112925;
 }
 
 /* Task List Items */
@@ -376,9 +376,9 @@ const formatTime = (seconds) => {
 .task-type {
   font-size: 13px;
   font-weight: 600;
-  /* 这块浮标不论浅深主题都是暖墨底，所以文字色必须固定取 roles.dark.text，
+  /* 这块浮标不论浅深主题都是墨底，所以文字色必须固定取 roles.dark.text，
      不能用 var(--awd-text)（那个会跟着主题翻，浅色下就成了深字压深底）。 */
-  color: #EDE9DF;
+  color: #E8EFEA;
   /* 状态与关闭按钮靠右成一组，所以标题吃掉剩余宽度 */
   flex: 1;
 }
@@ -388,14 +388,14 @@ const formatTime = (seconds) => {
   padding: 0 4px;
   border: none;
   background: transparent;
-  color: #EDE9DF;
+  color: #E8EFEA;
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
 
 .task-dismiss-btn:hover {
-  color: #EDE9DF;
+  color: #E8EFEA;
 }
 
 .task-status {

@@ -1354,11 +1354,11 @@ def patch_calc_header_chrome(core):
             .GetColorValue(svtools::APPBACKGROUND).nColor.IsDark();
         // design/tokens/awd-palette.json: roles.dark / roles.light.
         // Color RGB construction may be consteval; keep literals in each branch.
-        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x191713) : Color(0xF1EFE7)); // bg
-        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xB0AA9C) : Color(0x6B675C)); // text-2
-        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x3D372E) : Color(0xDDD8CA)); // border
-        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x3E6E62) : Color(0x2E5A50)); // accent
-        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x89A8A0) : Color(0x2E5A50)); // accent-text
+        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x191713) : Color(0xEDF2F0)); // bg
+        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xB0AA9C) : Color(0x465250)); // text-2
+        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x3D372E) : Color(0xD2DDD7)); // border
+        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x3E6E62) : Color(0x1E4D45)); // accent
+        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x89A8A0) : Color(0x1E4D45)); // accent-text
         aHeaderSettings.SetHighlightTextColor(Color(0xFFFFFF)); // text-on-accent
     }
     const StyleSettings& rStyleSettings = aHeaderSettings;

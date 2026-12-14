@@ -496,14 +496,14 @@ export default {
   --mp-hover-bg: rgba(255, 255, 255, 0.12);
   --mp-rail: rgba(255, 255, 255, 0.28);
   --mp-buffered: rgba(255, 255, 255, 0.45);
-  --mp-fill: #89A8A0;
+  --mp-fill: #8FA89B;
   --mp-knob: #FFFFFF;
   --mp-mark: #D7C5A1;
   --mp-pop-bg: rgba(28, 26, 22, 0.96);
   --mp-pop-fg: rgba(255, 255, 255, 0.92);
   /* 竹月青实底上压深墨字：白字只有 2.6:1，看不清「字幕已开」 */
   --mp-on-fill: #14211D;
-  --mp-focus: #89A8A0;
+  --mp-focus: #8FA89B;
   --mp-pop-hover: rgba(255, 255, 255, 0.10);
   --mp-pop-border: rgba(255, 255, 255, 0.08);
   --mp-pop-fg-2: rgba(255, 255, 255, 0.5);

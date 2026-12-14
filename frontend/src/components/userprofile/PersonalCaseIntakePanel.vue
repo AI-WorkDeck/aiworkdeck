@@ -1144,7 +1144,7 @@ export default {
 }
 
 .statutory-alert-box.risk-green {
-  border-left: 3px solid var(--awd-mint, #2e5a50);
+  border-left: 3px solid var(--awd-mint, #1E4D45);
 }
 
 .alert-head {

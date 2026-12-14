@@ -11,10 +11,10 @@
  * （container-name: project-list-pane），窄栏下的排布在文件末尾按实际渲染宽度收紧，
  * 不再按视口宽度猜。
  *
- * 配色守浅色红线：白 / var(--awd-bg) 浅茶白底 #F1EFE7 + 墨竹青 #2E5A50 主色 + mint var(--awd-mint)（竹月青氛围色）点缀，不做深色 chrome。
+ * 配色守浅色红线：白 / var(--awd-bg) Mist 浅底 #EDF2F0 + Pine #1E4D45 主色 + mint var(--awd-mint)（Sage 氛围色）点缀，不做深色 chrome。
  */
 /* 品牌配色变量 - Updated to AI WorkDeck Palette */
-$brand-dark: #221F1A;    /* Dark BG */
+$brand-dark: #112925;    /* Dark BG */
 
 
 /* 面板外壳：铺满左栏内容区、自己滚动（外壳 .sidebar-content 不替子面板滚） */
