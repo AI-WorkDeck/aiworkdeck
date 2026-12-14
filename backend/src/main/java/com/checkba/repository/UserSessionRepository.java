@@ -22,4 +22,7 @@ public interface UserSessionRepository extends JpaRepository<UserSession, Long> 
     /** 作废某个用户的全部登录会话（手机号被转移走时用，见 UserService.claimPhoneFromWebsite）。 */
     @Transactional
     long deleteByUserId(Long userId);
+
+    @Transactional
+    long deleteByUserIdAndCreatedAtLessThanEqual(Long userId, LocalDateTime at);
 }

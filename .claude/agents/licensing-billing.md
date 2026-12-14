@@ -266,6 +266,13 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **云侧不能复用 `/api/account/login`**：那条开头就 `requireUser(sessionId)`，local-mode 会自动解析成本机用户所以桌面端没事，`local-mode=false` 下「登录前得先有会话」是死循环。
 - `backend/src/main/java/com/checkba/service/account/MachineAccountGuard.java` — server 模式下 `AccountController` 全部端点与 `GET /api/entitlements` 仅 admin 可用（账户连接/权益缓存是机器级状态，普通租户 disconnect 一下全服平台 AI 通道就断）；local-mode 恒放行一字不动。
 - `model/entity/AccountBinding.java` + `repository/AccountBindingRepository.java` — 官网账户 → server 用户映射表；awdk_ 明文**不落库**（每次桥接重验官网）。
+- `service/account/SignInChangeService.java`（dev-board#2322，只在 `security.awdk-login-enabled=true` 的服务器上）— 每 15 秒经
+  `MobileBillingClient.signInChanges(after)` 读官网登录变更清单（`sign-in-changes`），官网改密码 = 作废该账户此前的全部
+  `awdt_` / `session_`、平台 AI 密钥行与日历推送设备；官网移除一台设备 = 只作废那一枚 `awdt_`。进度存 SystemSetting
+  `account.sign-in-changes.cursor`，与处理结果同一事务，官网连不上就下轮接着来，重复处理无副作用。
+  `device_token.account_key_hash` 记换出令牌的 awdk_ 的 SHA-256；该列上线前的旧令牌按签发时间配对。
+  处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
+  依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
 - `service/UserSessionService.java` + `model/entity/UserSession.java` — 浏览器登录会话 DB 落库（2026-08-07，
   替代 AuthController 进程内 SESSION_STORE）：哈希落库、滑动过期、lastUsedAt 写回节流（1 分钟）、
   每日定时清理；重启不掉线。awdt_ 设备令牌与 local-mode 免登不走这条路，行为一字未变。

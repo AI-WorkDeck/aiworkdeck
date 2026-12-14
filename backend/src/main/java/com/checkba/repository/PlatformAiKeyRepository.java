@@ -24,4 +24,7 @@ public interface PlatformAiKeyRepository extends JpaRepository<PlatformAiKey, Lo
     int verifyMatchingKey(@org.springframework.data.repository.query.Param("userId") Long userId,
                           @org.springframework.data.repository.query.Param("fingerprint") String fingerprint,
                           @org.springframework.data.repository.query.Param("verifiedAt") java.time.LocalDateTime verifiedAt);
+
+    @org.springframework.transaction.annotation.Transactional
+    long deleteByUserIdAndFetchedAtLessThanEqual(Long userId, java.time.LocalDateTime at);
 }

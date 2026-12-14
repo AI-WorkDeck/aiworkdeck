@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -27,6 +28,21 @@ public interface MobileBillingClient {
     default Map<String, Object> cloudOperation(String accountId, String action, Map<String, Object> parameters) {
         throw new MobileBillingException(MobileBillingKind.DISABLED,
                 CloudBillingText.get("unavailable"), "cloud_billing_disabled");
+    }
+
+    /** 账户 Key：SHA-256 与官网签发时间，不含明文。 */
+    record AccountKeyRef(String hash, java.time.Instant createdAt) {}
+
+    /** 一条登录变更。all = 全账户（{@code at} 之前的登录都作废）；否则只涉及 keys 里那一把。 */
+    record SignInChange(long id, String accountId, boolean all, java.time.Instant at, List<AccountKeyRef> keys) {}
+
+    /** {@code last} = 官网清单当前最大 id，用来识别官网库被恢复到更早的备份。 */
+    record SignInChanges(List<SignInChange> changes, long last) {}
+
+    /** 官网登录变更清单里 id 大于 {@code after} 的一页，按 id 升序。 */
+    default SignInChanges signInChanges(long after) {
+        throw new MobileBillingException(MobileBillingKind.DISABLED,
+                CloudBillingText.get("unavailable"), "sign_in_changes_disabled");
     }
 
     /** Shadow report about cloud users without an account mapping; carries cloud user ids only. */

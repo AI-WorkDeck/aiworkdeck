@@ -48,6 +48,17 @@ class HttpMobileBillingClientTest {
     private final AtomicBoolean stubDrop = new AtomicBoolean(false);
 
     @Test
+    void signInChangesReadsOnePageAndRejectsAnUnreadableOne() throws Exception {
+        var page = stubbed(200, "{\"last\":9,\"changes\":[{\"id\":4,\"accountId\":\"acc\",\"all\":false,\"at\":\"2026-12-15T01:02:03.004Z\","
+                + "\"keys\":[{\"hash\":\"abc\",\"createdAt\":\"2026-12-14T01:02:03.004Z\"}]}]}").signInChanges(3);
+        assertEquals("sign-in-changes", om.readTree(lastRequest.get()).path("action").asText());
+        assertEquals(3, om.readTree(lastRequest.get()).path("after").asLong());
+        assertEquals(9, page.last());
+        assertEquals("abc", page.changes().get(0).keys().get(0).hash());
+        assertThrows(MobileBillingException.class, () -> stubbed(200, "{}").signInChanges(0));
+    }
+
+    @Test
     void subscriptionCapabilityIncludesOnlyResolvedAccountWhenPresent() throws Exception {
         var client = stubbed(200, "{\"available\":true,\"productId\":\"pro.monthly.cny.149\"}");
         assertTrue(client.appstoreSubscriptionCapability("account-a").available());

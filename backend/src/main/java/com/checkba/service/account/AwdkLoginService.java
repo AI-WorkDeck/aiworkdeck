@@ -143,7 +143,7 @@ public class AwdkLoginService {
         platformAiKeyService.tryProvision(user.getId(), key);
         String device = deviceName == null || deviceName.isBlank()
                 ? LangText.of("账户桥接", "Account bridging") : deviceName.trim();
-        DeviceTokenService.IssuedToken issued = deviceTokenService.issue(user.getId(), device);
+        DeviceTokenService.IssuedToken issued = deviceTokenService.issue(user.getId(), device, key);
         return new BridgeSession(issued.plaintext(), user.getId(), user.getUsername(),
                 user.getDisplayName(), issued.id());
     }
@@ -358,6 +358,14 @@ public class AwdkLoginService {
     }
 
     // ==================== 内部 ====================
+
+    /**
+     * 与 {@link #login} 互斥执行。处理登录变更时用：否则一次已通过官网校验、尚未签发令牌的登录，
+     * 会在变更处理完之后才落库。
+     */
+    synchronized void exclusively(Runnable action) {
+        action.run();
+    }
 
     private void requireEnabled() {
         if (!enabled) {
