@@ -1353,6 +1353,32 @@ class ContextAssemblerServiceTest {
         assertTrue(hasValidHistoryText, "跳过坏数据的同时，同一批次里有效的历史消息应正常保留");
     }
 
+    @Test
+    @DisplayName("dev-board#2320：落库的失败提示不当成 AI 的回答回放给模型，用户的问题照留")
+    void savedFailureNoticeIsNotReplayedToTheModel() {
+        String notice = AiFailureNotices.forModelFailure(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, null);
+        ProjectAiMessageService msgSvc = mock(ProjectAiMessageService.class);
+        when(msgSvc.listHistoryForAssembly("conv-1")).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("USER", "第一问"),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", notice),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("USER", "第二问"),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", "真正的回答")));
+
+        ContextAssemblerService service = new ContextAssemblerService(
+                legalTools, msgSvc, mock(FileContextLoader.class),
+                new AiContextProperties(), mockedSkillRouter(), new ClientCapabilityService(),
+                new InlineContentCache(), mockedMemoryManager(), mockedCompressor(),
+                mock(com.checkba.service.AppLanguageService.class),
+                mockedChatModelFactory(), mock(com.checkba.service.ProjectFileService.class));
+
+        List<String> texts = service.assemble(
+                        "conv-1", "run-1", "第三问", null, null, null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                .map(com.checkba.service.ai.context.ChatMessageText::of).toList();
+
+        assertTrue(texts.stream().noneMatch(t -> t.contains(notice)), "失败提示不该进模型上下文");
+        assertTrue(texts.containsAll(List.of("第一问", "第二问", "真正的回答")), texts.toString());
+    }
+
     // ---- UTF-16 代理对截断（审计条目：char-based truncation can split a surrogate pair）----
 
     @Test

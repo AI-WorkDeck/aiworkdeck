@@ -1531,7 +1531,7 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
 - **一个字都没出就失败也要落库（dev-board#2320）**：正文与执行日志都空时，`finishWithError` 落 `AiFailureNotices` 的本地化提示
   （`backend/src/main/resources/i18n/ai-failure-notices.json`，20 语种，与前端 `agentStream.*Notice` / `errors.*` 逐字相同，
   `frontend/tests/chat/saved-failure-notice.test.mjs` 守着；改前端那几条文案要同步这份 JSON）。**不带中断标记**：没有可接着写的正文，
-  不该出「继续」。附件类失败由调用方自己落库，传 null。`AiFailureNotices.isNotice` 用来认出「这条不是 AI 的回答」（回退重发不记成纠偏）。
+  不该出「继续」。附件类失败由调用方自己落库，传 null。`AiFailureNotices.isNotice` 用来认出「这条不是 AI 的回答」（不回放给模型、回退重发不记成纠偏）。
 - **XML 兜底路径的工具反馈不许谎报成功**：`<tool_code>` 分支回喂模型的
   「[System Tool Execution Log]」文案里，"The tool executed successfully." 曾是**无条件**拼进去的，
   与同一条消息里的 `Status: FAILURE` 直接打架，紧跟着还催「output `<final>` IMMEDIATELY」。

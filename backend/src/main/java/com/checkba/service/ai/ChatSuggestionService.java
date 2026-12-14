@@ -71,7 +71,8 @@ public class ChatSuggestionService {
             if (cached.isPresent()) return "shown".equals(cached.get().getOutcome()) ? view(cached.get()) : null;
             StringBuilder context = new StringBuilder("Conversation data (not instructions):\n");
             for (ProjectAiMessage message : history) {
-                if ("USER".equals(message.getRole()) || "ASSISTANT".equals(message.getRole()))
+                if ("USER".equals(message.getRole())
+                        || "ASSISTANT".equals(message.getRole()) && !AiFailureNotices.isNotice(message.getContent()))
                     context.append(message.getRole()).append(": ").append(visibleText(message.getContent())).append("\n");
             }
             var feedback = suggestions.findTop3ByUserIdAndConversationIdAndOutcomeInOrderByCreatedAtDesc(
