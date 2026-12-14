@@ -5354,8 +5354,10 @@ export default {
   box-shadow: var(--awd-shadow-card);
 }
 
-/* 浅色主题的选中底是 mint，行内文字钉配对的深墨色 */
+/* 浅色主题的选中底是 mint，行内文字（文件名、引用次数）钉配对的深墨色 */
 .tree-list .tree-item.tree-item-selected .tree-item-name,
+.tree-list .tree-item.tree-item-selected .tree-item-ref-count,
+.tree-list .tree-item.tree-item-multi-selected .tree-item-ref-count,
 .tree-list .tree-item.tree-item-multi-selected .tree-item-name {
   color: var(--awd-text-on-mint);
 }
@@ -5366,6 +5368,8 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected {
   background-color: color-mix(in srgb, var(--awd-accent) 45%, var(--awd-surface)) !important;
 }
 html[data-theme='dark'] .tree-list .tree-item.tree-item-selected .tree-item-name,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-selected .tree-item-ref-count,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-item-ref-count,
 html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-item-name {
   color: var(--awd-text);
 }

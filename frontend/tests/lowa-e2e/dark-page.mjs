@@ -7,7 +7,9 @@
 //         也要变亮——这一项靠引擎补丁 patch_dark_page_text，旧引擎（r7 及以前）必红；
 //         红字仍是红色；白色底纹单元格里的字仍是深色（不能白底白字）；PDF 导出仍是白纸黑字。
 //   Excel：无底色单元格变暗，显式黑字变亮（同样依赖引擎补丁），黄色底纹单元格的字仍是深色。
-//   PPT：幻灯片保留自己的白底。
+//         网格下方那条空底、左上角全选格、滚动条交角不留引擎默认的浅灰（worker 的 paintViewFrame），
+//         切回浅色后这些地方恢复默认。
+//   PPT：幻灯片保留自己的白底，滚动条交角不留浅灰。
 // 构建 wrapper 后运行；LOWA_ENGINE_DIR 选引擎；DARK_PAGE_OUT 存截图（默认临时目录）。
 import fs from 'node:fs'
 import os from 'node:os'
@@ -76,6 +78,14 @@ function rulerMean(png, x0 = 3, x1 = 17) {
   return n ? Math.round(sum / n) : null
 }
 
+// 引擎默认的浅灰（StyleSettings.FaceColor 默认值 #EFEFEF）还剩多少像素
+function defaultGrey(name) {
+  const png = PNG.sync.read(fs.readFileSync(path.join(out, name + '.png')))
+  let n = 0
+  for (let o = 0; o < png.data.length; o += 4) if (png.data[o] === 0xEF && png.data[o + 1] === 0xEF && png.data[o + 2] === 0xEF) n++
+  return n
+}
+
 preflight()
 const puppeteer = await loadPuppeteer()
 const server = await startServer()
@@ -141,6 +151,18 @@ try {
     console.log(name, JSON.stringify(res[name]))
     await exec('set_app_theme', { mode: 'light' })
   }
+  // 边角（同产品藏掉工作表标签）：打开后切深色、深色下再打开一份（窗口是新建的）、切回浅色
+  const bare = { menubar: false, statusbar: false, toolbars: false, rulers: false, sheetTabs: false }
+  const edges = {}
+  await load(await xlsx('000000', null, ' '), 'edges.xlsx')
+  await exec('set_chrome', bare)
+  for (const [key, mode, reopen] of [['switched', 'dark'], ['openedDark', 'dark', true], ['light', 'light']]) {
+    await exec('set_app_theme', { mode })
+    if (reopen) { await load(await xlsx('000000', null, ' '), 'edges-2.xlsx'); await exec('set_chrome', bare) }
+    await shot('excel-edges-' + key)
+    edges[key] = defaultGrey('excel-edges-' + key)
+  }
+  check('Excel 深色下边角不留浅灰，切回浅色恢复', edges.switched < 50 && edges.openedDark < 50 && edges.light > 1000, edges)
   check('Excel 无底色单元格变暗，显式黑字变亮（引擎补丁）', res['excel-black'].mean < 110 && res['excel-black'].bright - res['excel-empty'].bright > 0.02, { black: res['excel-black'], empty: res['excel-empty'] })
   check('Excel 黄色底纹单元格的字仍是深色', res['excel-yellow-fill'].dark > 0.005, res['excel-yellow-fill'])
   check('Excel 红字仍是红色', res['excel-red'].red > 0.005, res['excel-red'])
@@ -148,9 +170,11 @@ try {
   const pptx = fs.readFileSync(new URL('./fixtures/impress-smoke.pptx', import.meta.url))
   const loaded = await load(Array.from(pptx), 'smoke.pptx')
   if (!loaded.success) throw new Error('pptx: ' + JSON.stringify(loaded))
+  await exec('set_chrome', bare)
   await exec('set_app_theme', { mode: 'dark' })
   res.ppt = await shot('ppt-dark')
   console.log('ppt', JSON.stringify(res.ppt))
+  check('PPT 深色下滚动条交角不留浅灰', defaultGrey('ppt-dark') < 50, { grey: defaultGrey('ppt-dark') })
   check('PPT 幻灯片保留自己的白底', res.ppt.bright > 0.3, res.ppt)
 } finally {
   await browser.close(); server.close()

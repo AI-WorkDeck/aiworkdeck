@@ -7936,7 +7936,7 @@ export default {
 .status-btn.modified:hover {
   /* background-color: var(--awd-mint); Mint Green */
   background-color: var(--awd-mint);
-  /* color: #ffffff; */
+  color: var(--awd-text-on-mint);
   /* border-color: var(--awd-accent-text); */
 }
 
@@ -7948,7 +7948,7 @@ export default {
 
 .status-btn.created:hover {
   background-color: var(--awd-mint);
-  /* color: #ffffff; */
+  color: var(--awd-text-on-mint);
   border-color: var(--awd-accent);
 }
 

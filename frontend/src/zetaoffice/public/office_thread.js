@@ -8250,6 +8250,8 @@ const EXEC = {
         // 纯视图开关，但 Calc 把它记成文档改动（台账 B10：Excel 5/95 打开后就被自动保存改写）
         withViewOnlyChange(() => ctrl.setPropertyValue('HasSheetTabs', !!req.sheetTabs));
         out.applied.sheetTabs = !!ctrl.getPropertyValue('HasSheetTabs');
+        // 网格让出来的那条空底上会留着旧的行号（深色下打开时看得见），整窗重画一次
+        ctrl.getFrame().getComponentWindow().invalidate(1 | 8); // CHILDREN | UPDATE
       } catch (e) { out.sheetTabsErr = errStr(e); }
     }
     if (req.rulers != null) {
