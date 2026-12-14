@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Escrever notas do apresentador",
     "office_audit_structure": "Verificar estrutura do documento"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas, por isso nada foi alterado. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },
+  notApplied: {
+    title: "Esta alteração não foi aplicada",
+    titleUnsure: "Talvez esta alteração não tenha sido totalmente aplicada",
+    titleAi: "A alteração da IA não foi aplicada",
+    reason: "Tente novamente. Se continuar falhando, desfaça a última ação ou reabra o documento.",
+    reasonUnsure: "O editor não respondeu a tempo. Verifique o documento antes de tentar de novo.",
+    reasonAi: "Veja o motivo no chat.",
+    earlierSaved: "Alterações anteriores salvas",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "A seleção abrange várias células da tabela enquanto as exclusões de outras pessoas estão ocultas. Edite uma célula por vez ou mude para a visualização “Marcação embutida”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "O intervalo de classificação contém células mescladas. Desfaça a mesclagem antes de classificar.",
     "SHEET_SORT_FAILED": "Falha ao ordenar. Leia e confira a planilha antes de tentar novamente.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} correspondências",
     "findFailed": "Falha na busca",
-    "replaceFailed": "Falha ao substituir",
+    
     "nothingReplaced": "Nada para substituir",
     "tableGroup": "Tabela",
     "rowAbove": "Inserir linha acima",
@@ -891,7 +900,7 @@ export default {
     "reset": "Recarregar",
     "apply": "Aplicar",
     "readFailed": "Não foi possível ler o formato do parágrafo atual",
-    "applyFailed": "Não foi possível definir o formato do parágrafo",
+    
     "badSpacing": "O espaçamento antes e depois deve ser um número igual ou maior que 0",
     "badLineValue": "O valor do entrelinhas está fora do intervalo",
     "wholeDoc": "Documento inteiro",

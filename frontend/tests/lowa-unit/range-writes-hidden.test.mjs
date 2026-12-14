@@ -149,7 +149,7 @@ test('table_set_cell checks the cell for a hidden deletion first and reports a r
 })
 test('the host shows a coded refusal in the user\'s language (editor.inputErrors), else the worker message', () => {
   const vue = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
-  assert.match(vue, /const key = msg\.code \? 'editor\.inputErrors\.' \+ msg\.code : ''\n\s*this\.inputError = key && this\.\$te\(key\) \? this\.\$t\(key\) : String\(msg\.message \|\| ''\)/)
+  assert.match(vue, /this\.showEditNotApplied\(msg, \{ sure: msg\.refused === true \}\)/) // reason text: edit-not-applied.test.mjs
   assert.match(source, /code: 'EDIT_SPANS_CELLS', message: CELLS_REFUSED/)
   for (const l of ['zh-CN', 'en-US', 'zh-TW', 'ja-JP', 'ar-SA']) {
     const loc = readFileSync(new URL(`../../src/locales/${l}/editor.js`, import.meta.url), 'utf8')

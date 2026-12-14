@@ -26,7 +26,16 @@ export default {
     "office_ppt_write_notes": "写入演讲者备注",
     "office_audit_structure": "审计文档结构"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏，本次未做改动。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },
+  notApplied: {
+    title: "这次修改未生效",
+    titleUnsure: "这次修改可能没有完全生效",
+    titleAi: "AI 的这次修改未生效",
+    reason: "请重试；仍不行的话，撤销上一步或重新打开文档后再改。",
+    reasonUnsure: "编辑器没有及时回应。请先看一下文档里是否已经改了，再决定要不要重试。",
+    reasonAi: "原因见右侧对话。",
+    earlierSaved: "之前的内容已保存",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "选区跨越多个表格单元格，而其他人的删除修订当前被隐藏。请逐个单元格编辑，或切换到“正文内显示修订”视图。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序区域包含合并单元格，请先取消合并后再排序。",
     "SHEET_SORT_FAILED": "排序失败，请重新读取并核对工作表后再试。",
@@ -574,7 +583,6 @@ export default {
     matchPosition: '{index} / {total}',
     matchTotal: '共 {total} 处',
     findFailed: '查找失败',
-    replaceFailed: '替换失败',
     nothingReplaced: '没有找到可替换的内容',
     // 表格上下文组：光标在表格里时才出现
     tableGroup: '表格',
@@ -890,7 +898,6 @@ export default {
     reset: '重新读取',
     apply: '应用',
     readFailed: '读取当前段落格式失败',
-    applyFailed: '设置段落格式失败',
     badSpacing: '段前段后需为不小于 0 的数字',
     badLineValue: '行距数值不在有效范围内',
     wholeDoc: '全文排版',

@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Sprechernotizen schreiben",
     "office_audit_structure": "Dokumentstruktur prüfen"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind; es wurde nichts geändert. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
+  notApplied: {
+    title: "Diese Änderung wurde nicht übernommen",
+    titleUnsure: "Diese Änderung wurde möglicherweise nicht vollständig übernommen",
+    titleAi: "Die KI-Änderung wurde nicht übernommen",
+    reason: "Versuchen Sie es erneut. Wenn es weiterhin nicht klappt, machen Sie den letzten Schritt rückgängig oder öffnen Sie das Dokument neu.",
+    reasonUnsure: "Der Editor hat nicht rechtzeitig geantwortet. Prüfen Sie das Dokument, bevor Sie es erneut versuchen.",
+    reasonAi: "Den Grund finden Sie im Chat.",
+    earlierSaved: "Frühere Änderungen gespeichert",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "Die Auswahl umfasst mehrere Tabellenzellen, während Löschungen anderer Personen ausgeblendet sind. Bearbeiten Sie die Zellen einzeln oder wechseln Sie zur Ansicht „Markierungen inline“." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Der Sortierbereich enthält verbundene Zellen. Heben Sie die Verbindung vor dem Sortieren auf.",
     "SHEET_SORT_FAILED": "Sortieren fehlgeschlagen. Lesen und prüfen Sie das Blatt vor einem erneuten Versuch.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} Treffer",
     "findFailed": "Suche fehlgeschlagen",
-    "replaceFailed": "Ersetzen fehlgeschlagen",
+    
     "nothingReplaced": "Nichts zu ersetzen",
     "tableGroup": "Tabelle",
     "rowAbove": "Zeile oben einfügen",
@@ -891,7 +900,7 @@ export default {
     "reset": "Neu laden",
     "apply": "Anwenden",
     "readFailed": "Aktuelles Absatzformat konnte nicht gelesen werden",
-    "applyFailed": "Absatzformat konnte nicht festgelegt werden",
+    
     "badSpacing": "Abstand vor und nach dem Absatz muss eine Zahl größer oder gleich 0 sein",
     "badLineValue": "Wert für den Zeilenabstand liegt außerhalb des gültigen Bereichs",
     "wholeDoc": "Gesamtes Dokument",

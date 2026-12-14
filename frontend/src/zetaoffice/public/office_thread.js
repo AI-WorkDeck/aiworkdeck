@@ -8085,62 +8085,48 @@ const EXEC = {
     const url = UI_COMMANDS[name];
     if (!url) return { success: false, message: 'ui_command not allowed: ' + (p.name || '') };
     const alignMap = { align_left: 'left', align_center: 'center', align_right: 'right', align_justify: 'justify' };
+    // 被拒绝（工作表受保护等）要原样回给工具栏，不能当成功（dev-board#2344）
+    const done = (r) => (r && r.success === false ? r : { success: true, name: name });
     if (typeof isCalcDoc === 'function' && isCalcDoc() && typeof activeCalcSelection === 'function') {
       const selInfo = activeCalcSelection();
       const rangeName = selInfo.range || 'A1';
       const cell = selInfo.cell || selInfo.selRange;
       const cf = cell ? cellFormat(cell) : {};
       if (name === 'bold' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, bold: !cf.bold });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, bold: !cf.bold }));
       }
       if (name === 'italic' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, italic: !cf.italic });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, italic: !cf.italic }));
       }
       if (name === 'underline' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, underline: !cf.underline });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, underline: !cf.underline }));
       }
-      if (name === 'strikeout') {
-        const nextStrike = !cf.strikeout;
-        const target = selInfo.selRange || selInfo.cell;
-        if (target && typeof target.setPropertyValue === 'function') {
-          try { target.setPropertyValue('CharStrikeout', nextStrike ? css.awt.FontStrikeout.SINGLE : css.awt.FontStrikeout.NONE); } catch (e) {}
-        } else {
-          dispatchUno(url);
-        }
-        return { success: true, name: name };
+      if (name === 'strikeout' && typeof EXEC.sheet_format_cells === 'function') {
+        return done(EXEC.sheet_format_cells({ range: rangeName, strikeout: !cf.strikeout }));
       }
       if (alignMap[name] && typeof EXEC.sheet_format_cells === 'function') {
         const hAlign = alignMap[name] === 'justify' ? 'standard' : alignMap[name];
-        EXEC.sheet_format_cells({ range: rangeName, hAlign: hAlign });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, hAlign: hAlign }));
       }
     } else if (typeof isImpressDoc === 'function' && isImpressDoc() && typeof EXEC !== 'undefined' && typeof EXEC.slide_format_text === 'function') {
       const ctx = typeof activeImpressContext === 'function' ? activeImpressContext(p && p.shapeName) : null;
       if (ctx && ctx.selectedShape && ctx.selectedShapeName) {
         const cur = (typeof shapeCharFormat === 'function' ? shapeCharFormat(ctx.selectedShape) : null) || {};
         if (name === 'bold') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, bold: !cur.bold });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, bold: !cur.bold }));
         }
         if (name === 'italic') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, italic: !cur.italic });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, italic: !cur.italic }));
         }
         if (name === 'underline') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, underline: cur.underline ? 'none' : 'single' });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, underline: cur.underline ? 'none' : 'single' }));
         }
         if (name === 'strikeout') {
           const curStrike = !!(cur.strikethrough != null ? cur.strikethrough : cur.strikeout);
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, strikethrough: !curStrike });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, strikethrough: !curStrike }));
         }
         if (alignMap[name]) {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, alignment: alignMap[name] });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, alignment: alignMap[name] }));
         }
       }
     }

@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "寫入演講者備註",
     "office_audit_structure": "審核文件結構"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏，本次未做變更。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },
+  notApplied: {
+    title: "這次修改未生效",
+    titleUnsure: "這次修改可能沒有完全生效",
+    titleAi: "AI 的這次修改未生效",
+    reason: "請重試；仍不行的話，復原上一步或重新開啟文件後再改。",
+    reasonUnsure: "編輯器沒有及時回應。請先看一下文件裡是否已經改了，再決定要不要重試。",
+    reasonAi: "原因請見右側對話。",
+    earlierSaved: "先前的內容已儲存",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "選取範圍跨越多個表格儲存格，而其他人的刪除修訂目前被隱藏。請逐一編輯儲存格，或切換到「正文內顯示修訂」檢視。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "排序範圍包含合併儲存格，請先取消合併後再排序。",
     "SHEET_SORT_FAILED": "排序失敗，請重新讀取並核對工作表後再試。",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "共 {total} 處",
     "findFailed": "查詢失敗",
-    "replaceFailed": "取代失敗",
+    
     "nothingReplaced": "沒有找到可取代的內容",
     "tableGroup": "表格",
     "rowAbove": "在上方插入行",
@@ -891,7 +900,7 @@ export default {
     "reset": "重新讀取",
     "apply": "套用",
     "readFailed": "讀取目前段落格式失敗",
-    "applyFailed": "設定段落格式失敗",
+    
     "badSpacing": "段前段後需為不小於 0 的數字",
     "badLineValue": "行距數值不在有效範圍內",
     "wholeDoc": "全文排版",

@@ -847,6 +847,13 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 
 空白预热后装载真实文档会创建替换Qt窗口；Fullscreen和UNO窗口几何正确仍可能保留顶部26px、左4px的旧装饰空隙。真实LOWA隔离浏览器已复现，同尺寸resize可清除，viewData和光标几何不变；改宿主底色或反复Fullscreen开关不能作为修复。`set_chrome`实际变更后发一次`ui_layout`，Boot仅在ready且画布非零时同步当前几何；只读可见性查询不发，不恢复周期resize心跳。回归boot-resize与nativeMenuPrune，实测范围见docs/dev-notes/verification/2026-11-04-editor-black-edge.md。
 
+## 修改未生效的统一提示（dev-board#2344，V01）
+
+- 一处提示：`LibreOfficeEditor.vue` 的 `.libre-not-applied`（浮在画布上，不挤版面）。文案与判定只在 `utils/editNotApplied.js` 的 `editNotAppliedNotice(res, {source, sure})`：有已知错误码（`editor.inputErrors.*` / `editor.sheetErrors.*`）用本地化原因；worker 的中文 message 只在中文界面原样显示，其他语言给通用原因；超时、`SHEET_*_PARTIAL` 用「可能未生效」标题；AI 来源用 `titleAi` + 「原因见右侧对话」。显示期间保存行写「之前的内容已保存」，下一次成功修改（`changed`）或点 × 清掉。
+- 入口：打字/删除（IME 覆盖层与 `editor-main.js` 的拒绝回包）、工具栏（`EditorToolbar.showOpFailure` → `not-applied` 事件；菜单开着时只在菜单里写同一句，不再另起 toast）、AI 编辑（`agentClientActions.js` 发 `DOC_EDIT_FAILED_EVENT`，只对 `isDocEditAction` 的写入动作）。撤销/重做在栈空时（`undone === 0`）不是失败，不提示。
+- 地雷：worker `ui_command` 里转调 `EXEC.sheet_format_cells` / `EXEC.slide_format_text` 必须把内层 `{success:false}` 原样返回（`done(...)`），以前一律回 `{success:true}`，受保护工作表上点加粗无任何反应。新增转调同理。PDF 不在范围（文字只读，批注走自己的保存）。
+- 回归：`tests/lowa-unit/edit-not-applied.test.mjs`、`tests/editor-toolbar-sheet-errors.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`。
+
 ## 格式刷（dev-board#2165；PPT 缺口 dev-board#2168）
 
 - 入口：`EditorToolbar.vue` 撤销/重做之后的 `.etb-painter`（Word、Excel；`isImpress` 不渲染）。单击 → `ui_command format_painter_once`，450 ms 内再点 → `format_painter_sticky`，开着时再点 → `format_painter_off`。
