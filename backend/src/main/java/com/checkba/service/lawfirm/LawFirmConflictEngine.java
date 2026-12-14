@@ -90,10 +90,17 @@ public class LawFirmConflictEngine {
             return matchedMatterTitle;
         }
 
-        public String getDescription() {
-            String title = matchedMatterTitle != null && !matchedMatterTitle.isBlank() ? matchedMatterTitle : "在办案件";
-            String party = matchedPartyName != null && !matchedPartyName.isBlank() ? "（命中主体：" + matchedPartyName + "）" : "";
+        /** 给人看的命中原因，按请求语言（dev-board#2260）：规则名 — 撞上的案件（命中主体）。 */
+        public String getReason() {
+            String title = matchedMatterTitle != null && !matchedMatterTitle.isBlank() ? matchedMatterTitle
+                    : com.checkba.service.LangText.of("在办案件", "an active matter");
+            String party = matchedPartyName != null && !matchedPartyName.isBlank()
+                    ? com.checkba.service.LangText.of("（命中主体：" + matchedPartyName + "）", " (party: " + matchedPartyName + ")") : "";
             return (ruleTitle != null && !ruleTitle.isBlank() ? ruleTitle + " — " : "") + title + party;
+        }
+
+        public String getDescription() {
+            return getReason();
         }
     }
 
@@ -540,10 +547,8 @@ public class LawFirmConflictEngine {
 
         String summary = String.format(
                 com.checkba.service.LangText.of(
-                        "【%s · %s】共命中 %d 项利益冲突记录（首要规则：%s；涉及主体：%s；关联主办：%s）。法规依据：%s",
-                        "【%s · %s】%d conflict record(s) found (primary rule: %s; party: %s; related lead: %s). Legal basis: %s"),
-                overallRisk,
-                primary.getRuleCode(),
+                        "共命中 %d 项利益冲突记录（首要规则：%s；涉及主体：%s；关联主办：%s）。法规依据：%s",
+                        "%d conflict record(s) found (primary rule: %s; party: %s; related lead: %s). Legal basis: %s"),
                 hits.size(),
                 primary.getRuleTitle(),
                 primary.getMatchedPartyName(),

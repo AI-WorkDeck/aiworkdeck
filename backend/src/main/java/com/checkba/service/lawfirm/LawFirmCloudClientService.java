@@ -466,6 +466,7 @@ public class LawFirmCloudClientService implements LawFirmCloudFeature {
             m.put("ruleCode", h.getRuleCode());
             m.put("riskLevel", h.getRiskLevel());
             m.put("ruleTitle", h.getRuleTitle());
+            m.put("reason", h.getRuleTitle());
             m.put("clientId", h.getMatchedClientId());
             m.put("clientName", c == null ? h.getMatchedPartyName() : c.getName());
             m.put("clientNo", c == null ? null : c.getClientNo());
