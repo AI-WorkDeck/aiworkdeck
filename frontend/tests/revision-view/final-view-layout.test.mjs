@@ -100,11 +100,11 @@ test('a file that asks for hidden changes opens with them shown', () => {
 
 test('in Final, host commands that return or search text read the final text; edits and undo run on the intact model', () => {
   const r = rig()
-  const reads = ['get_selection', 'get_document_text', 'find_navigate', 'find_replace', 'find_text_locations', 'select_paragraph', 'bookmark_selection']
+  const reads = ['get_document_text', 'find_navigate', 'find_replace', 'find_text_locations', 'select_paragraph', 'bookmark_selection']
   for (const a of reads) assert.equal(r.wants(a, {}), false, `${a} in All Markup stays as it was`)
   r.apply('final')
   for (const a of reads) assert.equal(r.wants(a, {}), true, `${a} would hand back deleted words`)
-  for (const a of ['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_at_cursor', 'insert_paragraph', 'format_selection', 'ui_command', 'undo', 'redo', 'get_ui_state', 'get_cursor_rect', 'list_revisions', 'list_comments']) {
+  for (const a of ['delete_backward', 'delete_forward', 'delete_selection', 'replace_selection', 'insert_at_cursor', 'insert_paragraph', 'format_selection', 'ui_command', 'undo', 'redo', 'get_ui_state', 'get_selection', 'get_cursor_rect', 'list_revisions', 'list_comments']) {
     assert.equal(r.wants(a, {}), false, a)
   }
   assert.equal(r.wants('undo', { __agent: true }), true, 'AI commands: unchanged')

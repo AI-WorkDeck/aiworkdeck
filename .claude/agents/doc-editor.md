@@ -473,7 +473,8 @@ Writer 切换修订显示会发出大量 `Modify` 通知，不能一律算真实
 **用户的最终稿 = 版面隐藏，模型不动（dev-board#2237，2026-12-15）**
 - 为什么：`RedlineDisplayType` NONE 与页边视图都把删除的文字**搬出正文节点**（`CopyToSection` / `MoveToSection`），之前记下的撤销步骤按旧位置回放，跨段删除、覆盖粘贴之后撤销会把正文弄乱（丢字、并段、字落到别的段）。`.uno:ShowTrackedChanges` 走 `SwRootFrame::SetHideRedlines`，只改排版，撤销位置始终有效。页边与批注框视图仍会搬字，留给第二部分（改引擎）。
 - 两套读法：worker 内 `revisionViewState().mode` 读**模型**（用户在最终稿里时答 `'all'`）；对外（`set_revision_view`、`get_ui_state`）一律 `userRevisionViewState()`（答 `'final'`）。新代码问「用户现在看的是什么」用后者，问「正文里有没有被删的字」用前者。切换一律走 `applyUserRevisionView`，不要对用户视图直接 `applyRevisionView('final')`。
-- **版面隐藏时 `getString()` 仍带着被删的字**（连删掉的段落标记都读成换行）。凡是把正文文字交给宿主、剪贴板、查找结果或用来定位的宿主命令，必须进 `FINAL_VIEW_TEXT_ACTIONS`（按最终文本执行），否则用户会复制到看不见的字。
+- **两种光标数字不一样（真引擎实测）**：版面隐藏时，**视图光标**（`vc.getString()`、`vc.goRight`、按键）只数看得见的字；**模型**区间与文本光标、`ctrl.getSelection().getByIndex(0).getString()` 连被删的字一起数。另外批注锚点在 `goRight` 里占 1 位、在 `getString()` 里没有。两边混用就会改错字（服[甲]务协议 → 采购协议）。要「看得见的文字」用 `shownString(range)` / `shownText(range)`（后者带回每段活文本的区间），不要自己按长度 `goRight`。`get_selection` 就这样读，不切模型（切一次约 60 ms）；`list_comments` 也不进下面的名单，它的位置要与修订同一套坐标。
+- **模型区间的 `getString()` 仍带着被删的字**（连删掉的段落标记都读成换行）。凡是把正文文字交给宿主、剪贴板、查找结果或用来定位的宿主命令，必须进 `FINAL_VIEW_TEXT_ACTIONS`（按最终文本执行），否则用户会复制到看不见的字。
 - **切换版面显示会把页面滚到光标处**（`EndAllAction` → `UpdateCursor(SCROLLWIN)`，没有 UNO 开关能挡住）。所以后台路径（自动保存、AI 读取）一律不许切它；用户自己切视图时滚到光标可以接受。
 - **docx 导出**：版面隐藏时导出器往 `word/settings.xml` 写 `<w:revisionView w:insDel="0"/>`，Word 打开会看不到修订。worker 原样导出并回 `revisionsHiddenInSettings: true`，执行器客户端用 `showRevisionsInWord()`（`utils/docxAppProps.js`）从字节里去掉它；改不了时带 `showChanges: true` 重导一次。绕开执行器客户端直接拿 worker 字节的新路径必须自己处理这个标记。其它格式（odt、doc、rtf…）仍走 `withInlineMarkupForExport`。
 - 接受/拒绝修订前先把修订显示出来再切回（`runRevisionResolution`），「最终稿里不处置看不见的删除」的拦截照旧。

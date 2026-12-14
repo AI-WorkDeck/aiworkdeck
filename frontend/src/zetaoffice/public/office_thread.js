@@ -7173,6 +7173,10 @@ const EXEC = {
     }
     const vc = ctrl.getViewCursor();
     return acrossHiddenMark(function () {
+    // Final view: the delete and the insert are one undo step, as they were when this view edited through
+    // deleteInline (dev-board#2237).
+    let um = null;
+    if (layoutHidesChanges()) { try { um = xModel.getUndoManager(); um.enterUndoContext(p && p.clipboard ? '粘贴' : '替换'); } catch (e) { um = null; } }
     // One paste may contain hundreds of paragraphs. Batch native layout and
     // JS modify callbacks for the entire replacement, including tracked edits.
     lockModel();
@@ -7194,7 +7198,7 @@ const EXEC = {
       insertTextAtCursor(vc, p.text || '');
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
-    } finally { unlockModel(); }
+    } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     }, p && p.clipboard ? '粘贴' : '替换', false, true);
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
@@ -7310,7 +7314,7 @@ const EXEC = {
     const sel = ctrl.getSelection();
     let text = '';
     try {
-      if (sel && typeof sel.getByIndex === 'function' && sel.getCount() > 0) text = sel.getByIndex(0).getString();
+      if (sel && typeof sel.getByIndex === 'function' && sel.getCount() > 0) text = shownString(sel.getByIndex(0));   // Final: without the deletions layout hides
       else if (sel && typeof sel.getString === 'function') text = sel.getString();
     } catch (e) {}
     return { success: true, text: text, hasSelection: text.length > 0 };
@@ -14832,7 +14836,7 @@ const FINAL_TEXT_READ_ACTIONS = new Set([
 // out: they must record against the intact model. list_comments stays out too: its positions are joined with those of
 // list_revisions, which counts the deletions. A new text-reading command belongs in this list.
 const FINAL_VIEW_TEXT_ACTIONS = new Set([
-  'get_selection', 'get_paragraph', 'get_outline', 'get_document_text', 'get_cursor_context', 'get_clauses',
+  'get_paragraph', 'get_outline', 'get_document_text', 'get_cursor_context', 'get_clauses',
   'get_selection_hyperlink', 'get_bookmark_context', 'check_link_anchors', 'table_read', 'var_list',
   'find_text_locations', 'find_navigate', 'find_replace', 'replace_nth_match', 'delete_match', 'delete_text',
   'select_paragraph', 'modify_paragraph', 'goto', 'bookmark_selection', 'stash_selection_for_drag',

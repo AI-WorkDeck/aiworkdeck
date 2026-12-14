@@ -7,7 +7,7 @@
 //  - deleting / pasting over a selection that crosses paragraphs: undo gives the original file, redo the edited one;
 //  - the file saved from Final is the file saved from All Markup (no revision lost, no w:revisionView);
 //  - copying and finding in Final never hand back a hidden deleted word; a right-click there keeps the host menu;
-//  - Replace/paste over a selection with a hidden deletion in it edits the characters shown;
+//  - Replace/paste over a selection with a hidden deletion in it edits the characters shown (服[甲]务协议 -> 采购协议);
 //  - the caret position kept for an engine renewal, comment positions and Resolve work with hidden deletions before them;
 //  - Final survives an AI read, a save and an accept.
 // Fixture tracked-1000.docx: every paragraph holds one w:ins and one w:del by another reviewer.
@@ -45,6 +45,13 @@ const check = (label, ok, detail = '') => {
   if (!ok) failures++
 }
 const FIXTURE = Array.from(fs.readFileSync(new URL('./fixtures/tracked-1000.docx', import.meta.url)))
+// 服[甲]务协议, 甲 deleted by another lawyer
+const NAMED = (() => {
+  const zip = new AdmZip(Buffer.from(FIXTURE)), run = (t, tag = 't') => `<w:r><w:${tag}>${t}</w:${tag}></w:r>`
+  const p = `<w:p>${run('服')}<w:del w:id="90001" w:author="审阅人" w:date="2026-12-01T00:00:00Z">${run('甲', 'delText')}</w:del>${run('务协议')}</w:p>`
+  zip.updateFile('word/document.xml', Buffer.from(zip.readAsText('word/document.xml').replace(/<w:p[ >][\s\S]*?<\/w:p>/, p), 'utf8'))
+  return Array.from(zip.toBuffer())
+})()
 const parts = (bytes) => {
   const zip = new AdmZip(Buffer.from(Array.isArray(bytes) ? bytes : Object.values(bytes)))
   const doc = zip.readAsText('word/document.xml')
@@ -70,11 +77,11 @@ const exec = (a, p = {}) => page.evaluate((a2, p2) => window.__loExecutor.execut
 const ok = async (a, p) => { const r = await exec(a, p); if (!r || r.success === false) throw new Error(a + ' ' + JSON.stringify(r).slice(0, 200)); return r }
 const saved = async () => parts((await ok('export_document', { name: 'saved.docx' })).bytes)
 const shot = async (name) => { if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await new Promise(r => setTimeout(r, 1200)); await page.screenshot({ path: path.join(process.env.SHOTS, name + '.png') }) } }
-async function fresh(view) {
+async function fresh(view, bytes = FIXTURE) {
   // a hung engine takes its page with it: every case gets its own
   if (page) await page.close().catch(() => {})
   page = await openEditor(browser)
-  await ok('load_document', { name: 'tracked-1000.docx', bytes: FIXTURE })
+  await ok('load_document', { name: 'tracked-1000.docx', bytes })
   await ok('set_track_changes', { on: true })
   const st = await ok('set_revision_view', { mode: view })
   check(`the host hears ${view}`, st.mode === view && (await ok('set_revision_view')).mode === view, JSON.stringify(st))
@@ -99,6 +106,7 @@ try {
       for (let i = 0; i < 4; i++) { const r = await exec('undo'); if (!r || r.success === false) { if (r && /TIMEOUT/i.test(JSON.stringify(r))) throw new Error('undo hangs'); break } steps++; if ((await saved()).json === before.json) break }
       const undone = await saved()
       check(`${name}: undo gives the original file`, undone.json === before.json, firstDiff(before, undone))
+      check(`${name}: one undo is enough`, steps === 1, String(steps))
       if (shape.startsWith('over') && edit === 'Backspace') await shot('final-3para-undone')
       for (let i = 0; i < steps; i++) await ok('redo')
       const redone = await saved()
@@ -137,6 +145,22 @@ try {
   await ok('undo')
   const back = await saved()
   check('undoing that accept gives the original file', back.json === inline.json, firstDiff(inline, back))
+  // Copy and the chat box read the selection as shown: paragraphs joined by a hidden deletion read as one line.
+  const shownAcross = async (s) => { await ok('set_revision_view', { mode: 'all' }); await ok('debug_fvu_select', s); const m = (await ok('get_selection', { __agent: true })).text; await ok('set_revision_view', { mode: 'final' }); await ok('debug_fvu_select', s); return [m, (await ok('get_selection')).text] }
+  for (const [name, s] of [['three paragraphs', { a: 0, ao: 2, b: 2, bo: 3 }], ['inside one paragraph', { a: 1, ao: 1, b: 1, bo: 6 }]]) {
+    const [agent, host] = await shownAcross(s)
+    check(`selection read in Final over ${name} equals the final text`, host.length > 0 && host === agent, JSON.stringify({ agent, host }))
+  }
+  // 服[甲]务协议 with 甲 deleted: replacing the shown 服务协议 must give 采购协议 and touch no other character.
+  await fresh('all', NAMED)
+  await ok('set_revision_view', { mode: 'final' })
+  await ok('debug_fvu_select', { a: 0, ao: 0, b: 0, bo: -1 })
+  const title = (await ok('get_selection')).text
+  check('Final shows 服务协议', title === '服务协议', title)
+  await ok('replace_selection', { text: '采购协议' })
+  const bought = (await saved()).paras[0][1].filter(([k]) => !k.startsWith('del')).map(([, t]) => t).join('')
+  check('replacing 服务协议 with 采购协议 over a hidden 甲 gives 采购协议', bought === '采购协议', bought)
+  check('the other lawyer\'s deletion of 甲 is still in the file', JSON.stringify((await saved()).paras[0][1]).includes('["del:审阅人","甲"]'), JSON.stringify((await saved()).paras[0]))
   // a hidden deletion in the middle of the selection: the view counts the text shown, the model counts the deletion too
   await fresh('all')
   const p0 = (await saved()).paras[0][1].filter(([k]) => !k.startsWith('del')).map(([, t]) => t).join('')
