@@ -183,11 +183,19 @@ const formatTime = (seconds) => {
 
 <style scoped>
 .background-task-indicator {
+  /* 浮标在浅色主题里也是墨底浅字，所以浅色取字面量；深色跟 --awd-* 令牌走 */
+  --task-ink: #112925;
+  --task-text: #E8EFEA;
   position: fixed;
   bottom: 24px;
   right: 24px;
   z-index: 1000;
   transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+html[data-theme='dark'] .background-task-indicator {
+  --task-ink: var(--awd-surface);
+  --task-text: var(--awd-text);
 }
 
 .background-task-indicator.is-minimized {
@@ -196,7 +204,7 @@ const formatTime = (seconds) => {
 
 /* Full Panel Style */
 .task-panel {
-  background: rgba(17, 41, 37, 0.9); /* Dark BG #112925 with opacity */
+  background: color-mix(in srgb, var(--task-ink) 90%, transparent);
   border: 1px solid var(--awd-accent-soft); /* Subtle Mint border */
   border-radius: 12px;
   padding: 16px;
@@ -204,7 +212,7 @@ const formatTime = (seconds) => {
   max-width: 360px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(12px);
-  color: #E8EFEA;
+  color: var(--task-text);
 }
 
 .panel-header {
@@ -225,7 +233,7 @@ const formatTime = (seconds) => {
 .header-title {
   font-size: 14px;
   font-weight: 600;
-  color: #E8EFEA;
+  color: var(--task-text);
 }
 
 .header-title i {
@@ -271,7 +279,7 @@ const formatTime = (seconds) => {
 .minimized-circle {
   width: 48px;
   height: 48px;
-  background: #112925;
+  background: var(--task-ink);
   border-radius: 50%;
   border: 1px solid var(--awd-accent-soft);
   display: flex;
@@ -323,7 +331,7 @@ const formatTime = (seconds) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid #112925;
+  border: 1.5px solid var(--task-ink);
 }
 
 /* Task List Items */
@@ -376,9 +384,8 @@ const formatTime = (seconds) => {
 .task-type {
   font-size: 13px;
   font-weight: 600;
-  /* 这块浮标不论浅深主题都是墨底，所以文字色必须固定取 roles.dark.text，
-     不能用 var(--awd-text)（那个会跟着主题翻，浅色下就成了深字压深底）。 */
-  color: #E8EFEA;
+  /* 浮标浅深主题都是墨底，文字用 --task-text，不能用 var(--awd-text)（浅色下会成深字压深底）。 */
+  color: var(--task-text);
   /* 状态与关闭按钮靠右成一组，所以标题吃掉剩余宽度 */
   flex: 1;
 }
@@ -388,14 +395,14 @@ const formatTime = (seconds) => {
   padding: 0 4px;
   border: none;
   background: transparent;
-  color: #E8EFEA;
+  color: var(--task-text);
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
 
 .task-dismiss-btn:hover {
-  color: #E8EFEA;
+  color: var(--task-text);
 }
 
 .task-status {
