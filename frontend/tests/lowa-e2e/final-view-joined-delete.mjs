@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // dev-board#2209, real engine: in Final view with changes tracked, Backspace/Delete in a paragraph that ends in a
-// tracked-deleted (hidden) paragraph mark used to do nothing. The worker runs that key in the inline view and comes
-// back. Every key here goes through the worker's own delete_backward/delete_forward, like the editor's keyboard.
+// tracked-deleted (hidden) paragraph mark used to do nothing. Since dev-board#2237 Final hides the changes in the layout
+// only, so the engine takes the key itself, with no detour through the inline view. Every key here goes through the worker's own delete_backward/delete_forward, like the editor's keyboard.
 // Asserts, per key: exactly the expected visible character is gone, the mark deletion is still pending (All Markup
 // shows the two paragraphs), the view is back where it was, the caret line did not jump, and the comment survives.
 // Margin view must stay untouched: an earlier caret-based version deleted two characters there.
@@ -43,43 +43,61 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
 
 // Test-only worker actions: delete one paragraph's mark alone as a tracked change, and park the caret at a model
 // paragraph/offset (paragraph numbers count model paragraphs of the current view).
+// Final keeps the deletions in the model and hides them in the layout (dev-board#2237): positions here count the text
+// the view shows, so they are looked up with the deletions out of the model, like the worker's own final-text reads.
+const SHOWN = String.raw`function shownPositions(fn) {
+  if (typeof layoutHidesChanges !== 'function' || !layoutHidesChanges()) return fn();
+  withViewOnlyChange(function () { applyRevisionView('final'); });
+  try { return fn(); } finally { withViewOnlyChange(function () { applyRevisionView('all'); }); }
+}
+`
 const DEBUG = String.raw`
   debug_delete_mark_after(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     xModel.setPropertyValue('RecordChanges', true);
     const c = text.createTextCursorByRange(para.getEnd()); c.goRight(1, true); c.setString('');
     return { success: true };
+    });
   },
   debug_caret(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     const c = text.createTextCursorByRange(para.getStart()); if (p.offset) c.goRight(p.offset, false);
     ctrl.getViewCursor().gotoRange(c, false);
     return { success: true };
+    });
   },
   debug_select2(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0; const at = {};
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.a) at.a = el; if (k === p.b) at.b = el; k++; } }
     const a = text.createTextCursorByRange(at.a.getStart()); a.goRight(p.ao, false);
     const b = text.createTextCursorByRange(at.b.getStart()); b.goRight(p.bo, false);
     const vc = ctrl.getViewCursor(); vc.gotoRange(a, false); vc.gotoRange(b, true);
     return { success: true, selected: String(vc.getString()) };
+    });
   },
   debug_undo_title() { const um = xModel.getUndoManager(); return { success: true, title: um.isUndoPossible() ? String(um.getCurrentUndoActionTitle()) : '' }; },
   debug_view() { return { success: true, sc: readShowChanges(), m: readShowChangesInMargin() }; },
   debug_mark_sel() { const vc = ctrl.getViewCursor(); self.__sSel = { s: vc.getStart(), e: vc.getEnd() }; return { success: true }; },
   debug_caret_side() {
+    return shownPositions(function () {
     const t = xModel.getText(), vc = ctrl.getViewCursor(), c = vc.getStart(), S = self.__sSel;
     return { success: true, side: t.compareRegionStarts(c, S.s) === 0 ? 'start' : t.compareRegionStarts(c, S.e) === 0 ? 'end' : 'other', collapsed: vc.isCollapsed() };
+    });
   },
   debug_detours() { return { success: true, n: self.__detours || 0 }; },
   debug_select(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     const c = text.createTextCursorByRange(para.getStart()); c.goRight(p.from, false); c.goRight(p.to - p.from, true);
     const vc = ctrl.getViewCursor(); vc.gotoRange(c.getStart(), false); vc.gotoRange(c.getEnd(), true);
     return { success: true, selected: String(vc.getString()) };
+    });
   },
 `
 const NAMES = ['debug_delete_mark_after', 'debug_caret', 'debug_detours', 'debug_select', 'debug_view', 'debug_select2', 'debug_undo_title', 'debug_mark_sel', 'debug_caret_side']
@@ -109,7 +127,7 @@ function patchServed(urlPath, content) {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
     if (!/function deleteInline\(target, fn(, title)?\) \{/.test(s)) throw new Error('office_thread.js: deleteInline missing')
-    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG)
+    return Buffer.from(s.replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG)
       .replace(/function deleteInline\(target, fn(, title)?\) \{/, (m) => m + '\n  self.__detours = (self.__detours || 0) + 1;'), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
@@ -206,7 +224,7 @@ try {
     assert.equal((await ok('debug_detours')).n - d0, 0, 'no detour')
     await ok('debug_caret', { index: J, offset: 6 })
     await ok('delete_backward', {})
-    assert.equal((await ok('debug_detours')).n - d0, 1, 'the joined paragraph still detours')
+    assert.equal((await ok('debug_detours')).n - d0, 0, 'nor in the joined paragraph: the mark is in the model (dev-board#2237)')
   })
 
   const inlineStillTracked = async () => {
@@ -216,8 +234,8 @@ try {
   }
   // QA R5 (db#2209 retest): a selection across or before the hidden mark; only the part after the mark was struck
   const SELECTS = [
-    ['R5 across the mark (仲裁第四)', 8, 12, '第三段：争议提交' + P4.slice(2), 1],
-    ['before the mark (争议)', 4, 6, '第三段：提交仲裁' + P4, 1],
+    ['R5 across the mark (仲裁第四)', 8, 12, '第三段：争议提交' + P4.slice(2), 0],
+    ['before the mark (争议)', 4, 6, '第三段：提交仲裁' + P4, 0],
     ['after the mark (本合同)', 14, 17, P3 + '第四段：自签署之日起生效。', 0],
   ]
   for (const [tag, from, to, want, detours] of SELECTS) for (const fwd of [false, true]) {

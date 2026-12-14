@@ -17,7 +17,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
         events.push('store')
         props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1, 2]))
       } },
-      withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, isWriterDoc: () => true, layoutHidesChanges: () => false,
       post: (cmd, payload) => events.push({ cmd, ...payload }),
     }
     const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
@@ -26,6 +26,26 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
     assert.deepEqual(events, saveSnapshotId === 1 ? [{ cmd: 'save-snapshot', saveSnapshotId: 1 }, 'store'] : ['store'])
   })
 }
+
+// dev-board#2237: showing the changes for the length of a save would scroll the page to the caret, on every autosave.
+test('a docx saved from the Final view is stored as it is, and the result says the changes are hidden in it', () => {
+  const run = ({ name, showChanges, hidden = true }) => {
+    let shown = 0
+    const deps = {
+      IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      mkProp: (key, value) => ({ name: key, value }), post() {},
+      xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
+      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      isWriterDoc: () => true, layoutHidesChanges: () => hidden,
+    }
+    const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+    return { flag: !!exportDocument({ name, showChanges }).revisionsHiddenInSettings, shown }
+  }
+  assert.deepEqual(run({ name: 'a.docx' }), { flag: true, shown: 0 })
+  assert.deepEqual(run({ name: 'a.docx', showChanges: true }), { flag: false, shown: 1 })
+  assert.deepEqual(run({ name: 'a.docx', hidden: false }), { flag: false, shown: 1 })
+  assert.deepEqual(run({ name: 'a.odt' }), { flag: false, shown: 1 })
+})
 
 test('snapshot relay resets modify throttling so rapid edits after export are never dropped', () => {
   const source = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')

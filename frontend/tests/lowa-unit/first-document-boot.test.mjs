@@ -26,7 +26,7 @@ function harness(kind = 'writer') {
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {},
     mkProp: (Name, Value) => ({ Name, Value }), CANCELLED: {}, INFLIGHT: {},
-    RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), setRedlineAuthor() {}, AI_AUTHOR: 'QA',
+    RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), wantsFinalText: () => false, setRedlineAuthor() {}, AI_AUTHOR: 'QA',
     noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
   }
   vm.createContext(state)

@@ -5141,7 +5141,73 @@ function applyRevisionView(mode, reserveGutter) {
 // 启动 / 换文档时复位。不只是把页边开关重新打开（视图设置跟着控制器走），更是
 // 把上一份文档可能留下的「最终稿」隐藏态显式打回来——保活池里同一个 worker 会
 // 连着开好几份文档，不复位就是「上一份设了最终稿、下一份打开修订痕迹默默不见」。
-function resetRevisionView() { return applyRevisionView(DEFAULT_REVISION_VIEW); }
+function resetRevisionView() { return applyUserRevisionView(DEFAULT_REVISION_VIEW); }
+// dev-board#2237: the user's Final view hides the changes in the LAYOUT (.uno:ShowTrackedChanges = false), as
+// LibreOffice's own "hide changes" does, and leaves every deletion in the model. The model route (RedlineDisplayType
+// NONE, kept for the worker's own final-text reads) removes deleted text from the body; an edit recorded there undoes
+// paragraphs away or hangs the engine (probe 2026-12-13, tracked-1000: mid P1->P2 undo not exact, P1->P3 undo hangs;
+// the layout route: exact). Inside the worker this view IS the inline view: revisionViewState().mode reads 'all', so the
+// hidden-mark detours and the final-text guard work exactly as in All Markup. Only what the host sees says 'final'.
+const SHOW_TRACKED_CHANGES_URL = '.uno:ShowTrackedChanges';
+let layoutFinalCtrl = null;   // the controller whose layout hides the changes (one per document view)
+function layoutHidesChanges() { return layoutFinalCtrl !== null && layoutFinalCtrl === ctrl; }
+// The slot state is the layout's own answer (!IsHideRedlines); null when it cannot be read.
+function readLayoutShowChanges() {
+  try {
+    const u = new css.util.URL({ Complete: SHOW_TRACKED_CHANGES_URL });
+    const h = { val: u };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const url = h.val && h.val.Complete ? h.val : u;
+    const d = ctrl.getFrame().queryDispatch(url, '', 0);
+    if (!d) return null;
+    let on = null;
+    const l = zetajs.unoObject([css.frame.XStatusListener], {
+      statusChanged(e) { try { const v = zetajs.fromAny(e.State); if (typeof v === 'boolean') on = v; } catch (x) {} },
+      disposing() {},
+    });
+    d.addStatusListener(l, url);
+    d.removeStatusListener(l, url);
+    return on;
+  } catch (e) { return null; }
+}
+function setLayoutShowChanges(show) {
+  try {
+    css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), SHOW_TRACKED_CHANGES_URL, '', 0,
+      [mkProp('ShowTrackedChanges', !!show)]);
+  } catch (e) { return errStr(e); }
+  const now = readLayoutShowChanges();
+  layoutFinalCtrl = (now === null ? !show : now === false) ? ctrl : null;
+  return now === null || now === !!show ? null : 'ShowTrackedChanges 未生效';
+}
+// What the host is told: the inline model plus a layout that hides the changes is the Final view.
+function userRevisionViewState() {
+  const st = revisionViewState();
+  if (st.mode === 'all' && layoutHidesChanges()) { st.mode = 'final'; st.showChanges = false; }
+  return st;
+}
+// The user's choice of view (toolbar, load reset). Internal switch-and-restore paths keep applyRevisionView: they
+// leave the layout as the user set it.
+function applyUserRevisionView(mode, reserveGutter) {
+  const want = REVISION_VIEWS.indexOf(mode) >= 0 ? mode : DEFAULT_REVISION_VIEW;
+  return withViewOnlyChange(function () {
+    const warnings = [];
+    if (want !== 'final' && layoutHidesChanges()) {
+      const e = setLayoutShowChanges(true);
+      if (e) warnings.push('ShowTrackedChanges: ' + e);
+    }
+    const st = applyRevisionView(want === 'final' ? 'all' : want, reserveGutter);
+    if (st.warnings) warnings.push.apply(warnings, st.warnings);
+    if (want === 'final' && st.mode === 'all' && !layoutHidesChanges()) {
+      const e = setLayoutShowChanges(false);
+      if (e) warnings.push('ShowTrackedChanges: ' + e);
+    }
+    invalidateParaIndex();
+    const out = userRevisionViewState();
+    out.requested = want;
+    if (warnings.length) out.warnings = warnings;
+    return out;
+  });
+}
 // Writer's final-text view can lose/rename the private bookmarks that its DOCX
 // exporter uses for move ranges, while native RedlineMovedID remains intact.
 // Restore only complete native pairs; never infer movement from matching text.
@@ -5275,6 +5341,12 @@ function withInlineMarkupForExport(fn) {
   // accesses」，lowa-e2e 组 23 五次五中（换成页边默认同样中，改回本守卫后转绿）。
   if (!isWriterDoc()) return fn();
   const before = revisionViewState().mode;
+  // The user's Final view (layout hiding, dev-board#2237): the filters store "changes hidden" when the layout hides
+  // them. Switching the layout scrolls the page to the caret, so the docx save does not come here (export_document).
+  if (layoutHidesChanges()) {
+    setLayoutShowChanges(true);
+    try { return fn(); } finally { setLayoutShowChanges(false); }
+  }
   if (before === 'all') return fn();
   applyRevisionView('all');
   try { xModel.refresh(); } catch (e) {}
@@ -5499,7 +5571,7 @@ function hostHandlesContextMenu() {
     if (!length || length > hostContextMenu.maxLength) return false;
     // Inline markup keeps deleted text in the selection while the host reads the
     // final text; such a selection keeps Writer's accept/reject menu.
-    return revisionViewState().mode !== 'all' || !selectionTouchesDeletion(vc);
+    return revisionViewState().mode !== 'all' || layoutHidesChanges() || !selectionTouchesDeletion(vc);
   } catch (e) { return false; }
 }
 function installContextMenuInterceptor(controller) {
@@ -8066,7 +8138,7 @@ const EXEC = {
     // 不给宿主留本地猜测的余地。Calc/Impress 没有修订机制，字段整个不给。
     if (isWriterDoc()) {
       try {
-        const rv = revisionViewState();
+        const rv = userRevisionViewState();
         view.revisionView = rv.mode;
         view.showChanges = rv.showChanges;
         view.showChangesInMargin = rv.showChangesInMargin;
@@ -8334,7 +8406,7 @@ const EXEC = {
       }
       if (mode === 'balloons' && !supportsReviewGeometry()) return tableFail('当前编辑器引擎不支持批注框修订，请更新编辑器后使用。');
       if (mode === 'balloons' && !installReviewCommentInterceptor(ctrl)) return tableFail('批注输入通道不可用，请重新打开文档后重试。');
-      const applied = applyRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
+      const applied = applyUserRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
       // dev-board#2048: switching through the final view merges paragraphs whose marks are
       // deleted. Back-to-back switches leave the parked inline index stale: reads come back
       // empty and the next export_document (autosave) fails with "unaligned accesses".
@@ -8344,7 +8416,7 @@ const EXEC = {
       applied.success = true;
       return applied;
     }
-    const cur = revisionViewState();
+    const cur = userRevisionViewState();
     cur.success = true;
     return cur;
   },
@@ -8775,8 +8847,13 @@ const EXEC = {
     if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
+    // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
+    // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
+    // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
+    const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
-      withInlineMarkupForExport(function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); });
+      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
+      if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
     } finally {
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
@@ -8795,7 +8872,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
-    return { success: true, name: name, size: u8.length, bytes: u8 };
+    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8 }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -14670,6 +14747,19 @@ const FINAL_TEXT_READ_ACTIONS = new Set([
   'list_styles', 'list_fonts', 'list_revisions', 'list_comments', 'var_list', 'debug_revisions', 'probe_modules',
   'stash_selection_for_drag',
 ]);
+// dev-board#2237: the user's Final view keeps deletions in the model (hidden in the layout only), so a host command
+// that returns, searches or counts text would hand back what the lawyer cannot see (Cmd+C copied the deleted words).
+// These run under the same guard as an AI read while that view is on. Keys, typing, paste, formatting and undo stay
+// out: they must record against the intact model. A new text-reading command belongs in this list.
+const FINAL_VIEW_TEXT_ACTIONS = new Set([
+  'get_selection', 'get_paragraph', 'get_outline', 'get_document_text', 'get_cursor_context', 'get_clauses',
+  'get_selection_hyperlink', 'get_bookmark_context', 'check_link_anchors', 'table_read', 'var_list', 'list_comments',
+  'find_text_locations', 'find_navigate', 'find_replace', 'replace_nth_match', 'delete_match', 'delete_text',
+  'select_paragraph', 'modify_paragraph', 'goto', 'bookmark_selection', 'stash_selection_for_drag',
+]);
+function wantsFinalText(action, p) {
+  return !!(p && p.__agent) || FINAL_TEXT_ACTIONS.has(action) || (FINAL_VIEW_TEXT_ACTIONS.has(action) && layoutHidesChanges());
+}
 const AGENT_VIEW_EXEMPT = { set_revision_view: 1, export_document: 1, load_document: 1 };
 let agentViewPending = null;
 function runAgentCommandInMarginView(action, fn) {
@@ -14791,7 +14881,10 @@ function runRevisionResolution(fn, p, action) {
   // Hidden markup cannot be resolved, margin markup cannot be undone safely:
   // both resolve in the inline view (see undoStep for the margin case).
   const inMargin = readShowChangesInMargin() === true;
-  const before = revisionViewState().mode;
+  // The user's Final view hides changes in the layout only (dev-board#2237): it is shown and hidden again there.
+  const inLayoutFinal = layoutHidesChanges();
+  const before = inLayoutFinal ? 'final' : revisionViewState().mode;
+  const switchTo = inLayoutFinal ? applyUserRevisionView : applyRevisionView;
   if (p) p.__revisionViewBefore = before;
   // dev-board#2253: confirm / record the at-cursor press in the user's own view (see atCursorPending).
   const atCursor = action === 'resolve_revision_at_cursor';
@@ -14803,10 +14896,10 @@ function runRevisionResolution(fn, p, action) {
     }
     return result;
   };
-  if (readShowChanges() !== false && !inMargin) return record(fn());
+  if (readShowChanges() !== false && !inMargin && !inLayoutFinal) return record(fn());
   let result = null;
   try {
-    withViewOnlyChange(function () { applyRevisionView('all'); xModel.refresh(); });
+    withViewOnlyChange(function () { switchTo('all'); xModel.refresh(); });
     let um = null, top = null;
     if (inMargin) try { um = xModel.getUndoManager(); top = topUndoEntry(um, 'undo'); } catch (e) {}
     result = fn();
@@ -14818,7 +14911,7 @@ function runRevisionResolution(fn, p, action) {
       if (changed) rememberInlineUndo();
     }
   } finally {
-    withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} });
+    withViewOnlyChange(function () { switchTo(before); try { xModel.refresh(); } catch (e) {} });
   }
   return record(result);
 }
@@ -14870,7 +14963,7 @@ function execCommand(reqId, action, params) {
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, run) : run())
+      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : wantsFinalText(action, p) ? runAgentCommandInMarginView(action, run) : run())
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

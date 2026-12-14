@@ -28,6 +28,14 @@ with zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED) as z:
 
 // Test-only worker actions: delete paragraph 3's mark alone (tracked: Final view shows 3+4 merged), park the view
 // cursor at a model paragraph/offset, and report whether the paragraph index object survived since the last mark.
+// Final keeps the deletions in the model and hides them in the layout (dev-board#2237): positions here count the text
+// the view shows, so they are looked up with the deletions out of the model, like the worker's own final-text reads.
+const SHOWN = String.raw`function shownPositions(fn) {
+  if (typeof layoutHidesChanges !== 'function' || !layoutHidesChanges()) return fn();
+  withViewOnlyChange(function () { applyRevisionView('final'); });
+  try { return fn(); } finally { withViewOnlyChange(function () { applyRevisionView('all'); }); }
+}
+`
 const DEBUG = String.raw`
   debug_delete_mark_after(p) {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
@@ -37,30 +45,36 @@ const DEBUG = String.raw`
     return { success: true };
   },
   debug_caret(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     const c = text.createTextCursorByRange(para.getStart()); if (p.offset) c.goRight(p.offset, false);
     ctrl.getViewCursor().gotoRange(c, false);
     return { success: true };
+    });
   },
   debug_spanning() { const kept = spanningDeletionCache; spanningDeletionCache = { model: null, revision: -1, value: false }; const value = hasParagraphSpanningDeletion(); spanningDeletionCache = kept; return { success: true, value: value }; },
   debug_spanning_known() { const c = spanningDeletionCache; return { success: true, known: c.model === xModel && c.revision === reviewRevision, value: c.value }; },
   debug_select(p) {
+    return shownPositions(function () {
     const text = xModel.getText(), en = text.createEnumeration(); let k = 0, para = null;
     while (en.hasMoreElements()) { const el = en.nextElement(); if (el.supportsService('com.sun.star.text.Paragraph')) { if (k === p.index) { para = el; break; } k++; } }
     const c = text.createTextCursorByRange(para.getStart()); c.goRight(p.offset, false); c.goRight(p.len, true);
     ctrl.getViewCursor().gotoRange(c.getStart(), false); ctrl.getViewCursor().gotoRange(c.getEnd(), true);
     return { success: true };
+    });
   },
-  debug_index_mark() { self.__ixMark = paraIndex.ranges; return { success: true, built: !!paraIndex.ranges }; },
-  debug_index_kept() { return { success: true, kept: !!paraIndex.ranges && paraIndex.ranges === self.__ixMark, revision: reviewRevision }; },
+  // the index a final-text read uses: live in Final/margin views, or parked while the model shows the deletions
+  debug_final_index() { const live = paraIndex.ranges && paraIndex.model === xModel ? [paraIndex.ranges] : []; return live.concat(Array.from(parkedParaIndexes.values()).filter(p => p.model === xModel && p.revision === reviewRevision).map(p => p.ranges)); },
+  debug_index_mark() { self.__ixMark = EXEC.debug_final_index(); return { success: true, built: self.__ixMark.length > 0 }; },
+  debug_index_kept() { const now = EXEC.debug_final_index(); return { success: true, kept: self.__ixMark.length > 0 && self.__ixMark.every(r => now.includes(r)), revision: reviewRevision }; },
 `
 const NAMES = ['debug_spanning_known', 'debug_select', 'debug_spanning', 'debug_delete_mark_after', 'debug_caret', 'debug_index_mark', 'debug_index_kept']
 function patchServed(urlPath, content) {
   if (urlPath === '/office_thread.js') {
     const s = content.toString('utf8')
     if (!s.includes('const EXEC = {')) throw new Error('office_thread.js: anchor missing')
-    return Buffer.from(s.replace('const EXEC = {', 'const EXEC = {\n' + DEBUG), 'utf8')
+    return Buffer.from(s.replace('const EXEC = {', SHOWN + 'const EXEC = {\n' + DEBUG), 'utf8')
   }
   if (/^\/assets\/editor-.*\.js$/.test(urlPath)) {
     const list = NAMES.map(n => `'${n}'`).join(','), dq = NAMES.map(n => `"${n}"`).join(',')
