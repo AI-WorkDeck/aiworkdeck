@@ -896,6 +896,29 @@ class ChatModelFactoryTest {
     }
 
     @Test
+    @DisplayName("dev-board#2319：自备密钥的不限时后台调用断线可重试（共 3 次）；限时调用与平台通道只发一次")
+    void onlyUnboundedByokBackgroundCallsRetry() {
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        String flash = "deepseek/deepseek-v4-flash";
+        routing.setZdrModels(java.util.List.of(flash));
+        factory.setProviderRoutingForTest(routing, 30);
+        setDbProvider("OPENROUTER");
+        java.util.function.ToIntFunction<ChatLanguageModel> attemptsOf = model ->
+                ((StreamBackedChatModel) DsmlSafeChatModel.unwrap(model)).maxAttempts();
+
+        when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
+        assertEquals(3, attemptsOf.applyAsInt(factory.getAuxChatModel()), "标题/摘要/标签/解析抽取");
+        assertEquals(1, attemptsOf.applyAsInt(factory.getChatModel(flash, java.time.Duration.ofSeconds(3))),
+                "限时调用由调用方按预算重试");
+
+        setDbProvider("AWD_CLOUD");
+        when(platformAiChannel.apiKey()).thenReturn("sk-or-intl-runtime");
+        factory.clearCache();
+        assertEquals(1, attemptsOf.applyAsInt(PlatformAiUserScope.call(72L, () -> factory.getChatModel(flash))),
+                "平台通道不重放扣费不明的请求");
+    }
+
+    @Test
     @DisplayName("dev-board#2295：零留存辅助模型的后台调用关思考（effort=none）；其他模型、对话流式请求不带")
     void zdrHelperBackgroundCallsTurnReasoningOff() {
         com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();

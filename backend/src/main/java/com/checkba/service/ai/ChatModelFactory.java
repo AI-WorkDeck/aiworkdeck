@@ -648,12 +648,24 @@ public class ChatModelFactory {
      */
     private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
                                                      java.time.Duration timeout, Integer maxOutputTokens, boolean bailian) {
+        return privacyRoutedChatModel(apiKey, baseUrl, modelId, timeout, maxOutputTokens, bailian, 1);
+    }
+
+    /**
+     * 自备密钥、不限时的后台调用最多发几次（dev-board#2319）：与名单外模型走的 OpenAiChatModel 默认值（3 次）一致。
+     * 限时调用与平台通道照旧只发一次（同文件里的 maxRetries(0)）：前者由调用方按预算重试，后者不重放扣费不明的请求。
+     */
+    private static final int BYOK_BACKGROUND_ATTEMPTS = 3;
+
+    private ChatLanguageModel privacyRoutedChatModel(String apiKey, String baseUrl, String modelId,
+                                                     java.time.Duration timeout, Integer maxOutputTokens, boolean bailian,
+                                                     int maxAttempts) {
         if (bailian || apiKey == null || apiKey.startsWith("awdai_")) return null;
         OpenRouterStreamingChatModel.ProviderRouting routing = forEndpoint(baseUrl, zdrRoutingFor(modelId));
         if (routing == null) return null;
         return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing),
-                timeout, maxOutputTokens));
+                timeout, maxOutputTokens, maxAttempts));
     }
 
     /**
@@ -832,7 +844,8 @@ public class ChatModelFactory {
             
             String apiKey = resolveOpenRouterApiKey();
             String baseUrl = resolveOpenRouterBaseUrl();
-            ChatLanguageModel routed = privacyRoutedChatModel(apiKey, baseUrl, modelId, config.getTimeout(), null, false);
+            ChatLanguageModel routed = privacyRoutedChatModel(apiKey, baseUrl, modelId, config.getTimeout(), null, false,
+                    BYOK_BACKGROUND_ATTEMPTS);
             if (routed != null) return routed;
             
             // DeepSeek 写进正文的 DSML 工具调用不原样交给调用方（dev-board#2224）

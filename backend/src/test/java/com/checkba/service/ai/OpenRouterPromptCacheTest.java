@@ -602,6 +602,66 @@ class OpenRouterPromptCacheTest {
         }
     }
 
+    /** 依次按脚本应答：0 = 收到请求后直接断线；200 = 正常流；其余 = 该状态码。收下每次的请求体。 */
+    private List<String> serveScript(int... steps) {
+        List<String> bodies = new java.util.concurrent.CopyOnWriteArrayList<>();
+        server.createContext("/api/v1/chat/completions", ex -> {
+            int step = steps[Math.min(bodies.size(), steps.length - 1)];
+            bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if (step == 0) {
+                // 出了半截正文再断：chunked 没有收尾块
+                ex.sendResponseHeaders(200, 0);
+                ex.getResponseBody().write(USAGE_STREAM.substring(0, USAGE_STREAM.indexOf("\n\n") + 2).getBytes(StandardCharsets.UTF_8));
+                ex.getResponseBody().flush();
+                throw new java.io.IOException("drop the connection");
+            }
+            byte[] b = (step == 200 ? USAGE_STREAM : step == 404
+                    ? "{\"error\":{\"message\":\"No endpoints found matching your data policy\",\"code\":404}}"
+                    : "{\"error\":{\"message\":\"scripted\",\"code\":" + step + "}}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(step, b.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(b); }
+        });
+        return bodies;
+    }
+
+    private Response<AiMessage> backgroundCallWithRetry() {
+        return new StreamBackedChatModel(new OpenRouterStreamingChatModel("sk-or-test", baseUrl(),
+                "deepseek/deepseek-v4-flash", Duration.ofSeconds(5), 32, null,
+                OpenRouterStreamingChatModel.ProviderRouting.zdrOnly()), Duration.ofSeconds(5), null, 3)
+                .generate(List.of(UserMessage.from("抽取实体")));
+    }
+
+    @Test
+    @DisplayName("dev-board#2319：断线与 5xx 后重发，回复完整不掺半截；每次重发都仍只许零留存端点")
+    void backgroundCallRetriesDropsAndServerErrorsStillZeroRetention() throws Exception {
+        List<String> bodies = serveScript(0, 502, 200);
+        assertEquals("标题一", backgroundCallWithRetry().content().text());
+        assertEquals(3, bodies.size());
+        for (String body : bodies) {
+            assertEquals(MAPPER.readTree("{\"allow_fallbacks\":true,\"zdr\":true}"), MAPPER.readTree(body).path("provider"));
+            assertEquals("deepseek/deepseek-v4-flash", MAPPER.readTree(body).path("model").asText());
+        }
+    }
+
+    @Test
+    @DisplayName("dev-board#2319：一直断线时共发 3 次，然后报错")
+    void backgroundCallGivesUpAfterThreeAttempts() {
+        List<String> bodies = serveScript(0);
+        assertThrows(RuntimeException.class, this::backgroundCallWithRetry);
+        assertEquals(3, bodies.size());
+    }
+
+    @Test
+    @DisplayName("dev-board#2319：4xx（含限流、额度）与零留存拒绝不重发")
+    void backgroundCallDoesNotRetryClientErrorsOrZeroRetentionRefusals() {
+        for (int status : new int[]{400, 401, 402, 403, 404, 429}) {
+            List<String> bodies = serveScript(status, 200);
+            assertThrows(RuntimeException.class, this::backgroundCallWithRetry, "HTTP " + status);
+            assertEquals(1, bodies.size(), "HTTP " + status);
+            server.removeContext("/api/v1/chat/completions");
+        }
+    }
+
     @Test
     @DisplayName("换家重发的请求体：知道供应商就 ignore 它，不知道就换一档排序")
     void requeueBodyIgnoresKnownProviderOrSwapsSort() throws Exception {
