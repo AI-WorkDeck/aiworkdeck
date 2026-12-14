@@ -23,7 +23,7 @@ const FRAMEWORK_RESOURCES = path.join(
 function makeApp(root, productFilename = 'AI WorkDeck') {
   const resourcesDir = path.join(root, `${productFilename}.app`, FRAMEWORK_RESOURCES)
   fs.mkdirSync(resourcesDir, { recursive: true })
-  const sizes = { 'en.lproj': 10, 'zh_CN.lproj': 20, 'Base.lproj': 30, 'ja.lproj': 40, 'de.lproj': 50 }
+  const sizes = { 'en.lproj': 10, 'zh_CN.lproj': 20, 'Base.lproj': 30, 'sv.lproj': 40, 'af.lproj': 50 }
   for (const [name, size] of Object.entries(sizes)) {
     fs.mkdirSync(path.join(resourcesDir, name))
     fs.writeFileSync(path.join(resourcesDir, name, 'locale.pak'), Buffer.alloc(size, 1))
@@ -46,7 +46,7 @@ test('pruneFrameworkLocales 留白名单、删其余，返回删除清单与字�
     const { resourcesDir } = makeApp(root)
     const res = pruneFrameworkLocales(resourcesDir, ['en.lproj', 'zh_CN.lproj', 'Base.lproj'])
 
-    assert.deepStrictEqual(res.removed.sort(), ['de.lproj', 'ja.lproj'])
+    assert.deepStrictEqual(res.removed.sort(), ['af.lproj', 'sv.lproj'])
     assert.strictEqual(res.keptCount, 3)
     assert.strictEqual(res.bytes, 40 + 50)
 
@@ -69,7 +69,7 @@ test('白名单里没有的目录不存在时不报错（Base.lproj 当前 Elect
     fs.rmSync(path.join(resourcesDir, 'Base.lproj'), { recursive: true })
     const res = pruneFrameworkLocales(resourcesDir, afterPack.KEEP_LPROJ)
     assert.strictEqual(res.keptCount, 2)
-    assert.deepStrictEqual(res.removed.sort(), ['de.lproj', 'ja.lproj'])
+    assert.deepStrictEqual(res.removed.sort(), ['af.lproj', 'sv.lproj'])
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
