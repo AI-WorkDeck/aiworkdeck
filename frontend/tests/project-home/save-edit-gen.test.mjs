@@ -92,7 +92,7 @@ test('export_document reads the generation before storing and returns it with th
     } },
     withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
     editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
-    isWriterDoc: () => true, layoutHidesChanges: () => false,
+    isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {},
   }
   const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
@@ -170,9 +170,11 @@ test('a failed flush answers the receipt as failed, and an old backend without r
   const sent = []
   const vm = streamVm(async cmd => cmd === 'stream_flush' ? { success: false, error: 'boom' } : { success: true }, sent)
   vm._docStreamWroteAny = true
-  assert.equal(await vm.handleDocStreamEnd({ status: 'finished', wrote: true, receiptId: 'rcpt-2', conversationId: 'conv-1' }), 'boom')
+  // the reason is the localized worker text (raw 'boom' only when it matches the UI language)
+  const reason = await vm.handleDocStreamEnd({ status: 'finished', wrote: true, receiptId: 'rcpt-2', conversationId: 'conv-1' })
+  assert.ok(reason)
   vm._docStreamWroteAny = true
   await vm.handleDocStreamEnd({ status: 'finished', wrote: true })
   await settle()
-  assert.deepEqual(sent, [['conv-1', 'rcpt-2', false, null, 'boom']])
+  assert.deepEqual(sent, [['conv-1', 'rcpt-2', false, null, reason]])
 })
