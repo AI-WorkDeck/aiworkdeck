@@ -1727,7 +1727,9 @@ ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
     if (!res.ok) return { ...res, ok: false }
     const { PACK_ID_BY_SERVICE, waitForServiceHealth } = require('./services/pysvc-runtime')
     if (PACK_ID_BY_SERVICE[name] && !(await waitForServiceHealth(name, services.ports[name]))) {
-      return { ok: false, message: require('./app-language').t({ zh: '组件服务启动检查未通过，请重试或校验并修复组件。', en: 'Component service did not pass its HTTP startup check. Retry or repair the component.' }) }
+      // dev-board#2420: same record and same 20-language sentence as a start that throws
+      return { ok: false, message: require('./component-start-error').componentStartFailure(name,
+        new Error('the service did not pass its HTTP startup check'), { logEvent: logDesktopEvent }) }
     }
     return { ...res, ok: true, validation: 'service-started' }
   } catch (e) {
@@ -1992,7 +1994,12 @@ app.whenReady().then(() => {
         if (quitInProgress || startupServices.closing) return
         startupServices.startEager(['backend']).then((optionalResults) => {
           for (const [name, result] of Object.entries(optionalResults)) {
-            if (!result.ok && !result.disabled) console.error(`[${name}]`, result.error || 'failed to start')
+            if (!result.ok && !result.disabled) {
+              console.error(`[${name}]`, result.error || 'failed to start')
+              // dev-board#2420: eager-start failures reach desktop.log at error level too (same record as service-ensure)
+              const cause = result.error && result.error.stack ? result.error.stack : String(result.error || 'failed to start')
+              logDesktopEvent('component-start-failed', { level: 'error', service: name, cause: cause.slice(0, 8000) })
+            }
           }
         }).catch((e) => console.error('[startup] optional services failed', e))
         // dev-board#2266: the backend upgrades packs in the background (45 s after start, then daily); a running

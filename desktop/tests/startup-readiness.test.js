@@ -59,6 +59,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
     electron: {},
   }
   const intervals = []
+  const events = []
   const context = vm.createContext({
     app: { whenReady: () => ({ then: callback => callback() }) },
     nativeTheme: { on() {} },
@@ -80,6 +81,8 @@ function harness({ rollback = false, allocationFails = false } = {}) {
       windows.push(window)
     },
     retireFirstLaunchSplash() {},
+    // dev-board#2420: start failures are recorded in desktop.log
+    logDesktopEvent: (type, data) => events.push({ type, ...data }),
     // dev-board#2266: the once-a-minute check that restarts a service whose component was upgraded
     setInterval: (fn, ms) => { intervals.push(ms); return { unref() {} } },
     views: {}, quitInProgress: false, services: null, mainWindow: null,
@@ -89,7 +92,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
   const recordEnd = source.indexOf('// 增量更新（docs/INCREMENTAL_UPDATE_DESIGN.md）', recordStart)
   vm.runInContext(source.slice(recordStart, recordEnd), context)
   vm.runInContext(startup, context)
-  return { context, manager, backend, retry, optional, calls, windows, failures, health, intervals }
+  return { context, manager, backend, retry, optional, calls, windows, failures, health, intervals, events }
 }
 
 test('window opens while the backend starts; optional services wait for backend and page', async () => {
@@ -116,6 +119,8 @@ test('window opens while the backend starts; optional services wait for backend 
   await settle()
   assert.equal(h.windows.length, 1, 'an optional failure must not rebuild or reload the workbench')
   assert.ok(h.failures.some(line => line.includes('optional component unavailable')))
+  assert.ok(h.events.some(e => e.type === 'component-start-failed' && e.level === 'error' && /optional component unavailable/.test(e.cause)),
+    'dev-board#2420: the failure is recorded in desktop.log at error level')
   assert.equal(h.calls.filter(name => name === 'backend').length, 1, 'background startup must not restart the backend')
 })
 

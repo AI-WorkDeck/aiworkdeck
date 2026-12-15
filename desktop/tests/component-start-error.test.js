@@ -28,7 +28,22 @@ test('the sentence exists in all 20 app languages', () => {
   assert.strictEqual(Object.keys(COMPONENT_START_FAILED).length, SUPPORTED_LOCALE_CODES.length)
 })
 
-test('main.js routes the service-ensure failure through it with the desktop.log writer', () => {
+test('main.js routes every start failure path through it with the desktop.log writer', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'main', 'main.js'), 'utf8')
   assert.match(src, /componentStartFailure\(payload && payload\.name, e, \{ logEvent: logDesktopEvent \}\)/)
+  assert.match(src, /new Error\('the service did not pass its HTTP startup check'\), \{ logEvent: logDesktopEvent \}/)
+  assert.match(src, /logDesktopEvent\('component-start-failed', \{ level: 'error', service: name/)
+  assert.doesNotMatch(src, /did not pass its HTTP startup check\. Retry or repair/, 'the zh/en-only sentence is gone')
+})
+
+test('the sentence promises nothing about the log and names each locale\'s Feedback button', async () => {
+  const labels = { 'ar-SA': 'ملاحظات', 'de-DE': 'Feedback-Meldung', 'el-GR': 'Σχόλια', 'en-US': 'Feedback', 'es-ES': 'Comentarios',
+    'fr-FR': 'Commentaires', 'hi-IN': 'फ़ीडबैक', 'id-ID': 'Masukan', 'it-IT': 'Segnalazioni', 'ja-JP': 'フィードバック', 'ko-KR': '피드백',
+    'ms-MY': 'Maklum Balas', 'nl-NL': 'Meldingen', 'pt-BR': 'Comentários', 'ru-RU': 'Отзыв', 'th-TH': 'ข้อเสนอแนะ', 'tr-TR': 'Geri Bildirim',
+    'vi-VN': 'Phản hồi', 'zh-CN': '反馈', 'zh-TW': '回饋' }
+  for (const [code, label] of Object.entries(labels)) {
+    assert.ok(COMPONENT_START_FAILED[code].includes(label), code + ' names ' + label)
+  }
+  assert.doesNotMatch(COMPONENT_START_FAILED['en-US'], /log/i)
+  assert.doesNotMatch(COMPONENT_START_FAILED['zh-CN'], /日志/)
 })
