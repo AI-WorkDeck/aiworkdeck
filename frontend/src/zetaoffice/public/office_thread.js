@@ -3061,7 +3061,28 @@ function recordStatedDocx(model, url) {
   const themeName = names.find(n => /^word\/theme\/[^/]+\.xml$/.test(String(n)));
   const settings = zipEntryByteString(url, 'word/settings.xml');
   statedDocx = { styles: styles, stated: statedDefaults(styles), theme: themeName ? zipEntryByteString(url, String(themeName)) : null, snapshot: defaultsSnapshot(model),
-    autoHyphenation: settings == null ? null : ((/<(?:\w+:)?autoHyphenation(?:\s[^>]*)?\/>/.exec(settings) || [null])[0]) };
+    autoHyphenation: settings == null ? null : ((/<(?:\w+:)?autoHyphenation(?:\s[^>]*)?\/>/.exec(settings) || [null])[0]),
+    documentProtection: settings == null ? null : ((/<(?:\w+:)?documentProtection(?:\s[^>]*)?\/>/.exec(settings) || [null])[0]) };
+  const custom = zipEntryByteString(url, 'docProps/custom.xml');
+  statedDocx.hasCustomProps = custom != null;
+  statedDocx.markedFinal = custom != null && /name="_MarkAsFinal"/.test(custom);
+}
+// 纯函数：文档保护（限制编辑）照原文件原样写回（dev-board#2430）。引擎导出会去掉「只允许修订」的保护，其余的把
+// hash、salt 写空并丢掉新式的 algorithmName/hashValue/saltValue/spinCount，Word 里原密码失效、「只读」再也解不开。
+// original：原文件 settings.xml 里的元素原文（没有就是 null，存盘也不写）。引擎没写时按架构顺序插在
+// trackRevisions / doNotTrackMoves / doNotTrackFormatting 之后，没有这些就放在 defaultTabStop 之前，再不然放在末尾。
+function restoreDocumentProtection(xml, original) {
+  const re = /<w:documentProtection(?:\s[^>]*)?\/>/;
+  if (re.test(xml)) return xml.replace(re, () => original || '');
+  if (!original) return xml;
+  const after = /<w:(?:trackRevisions|doNotTrackMoves|doNotTrackFormatting)(?:\s[^>]*)?\/>(?![\s\S]*<w:(?:trackRevisions|doNotTrackMoves|doNotTrackFormatting)[\s/>])/.exec(xml);
+  if (after) return xml.slice(0, after.index + after[0].length) + original + xml.slice(after.index + after[0].length);
+  const before = /<w:defaultTabStop[\s/>]/.exec(xml) || /<\/w:settings>/.exec(xml);
+  return before ? xml.slice(0, before.index) + original + xml.slice(before.index) : xml;
+}
+// 纯函数：custom.xml 里删掉 _MarkAsFinal 这一条属性，其余原样。
+function dropMarkAsFinal(xml) {
+  return xml.replace(/<property\s[^>]*name="_MarkAsFinal"[^>]*>[\s\S]*?<\/property>/, '');
 }
 function byteStringToU8(s) {
   const u = new Uint8Array(s.length);
@@ -3117,7 +3138,23 @@ function statedDocxChanges(u8) {
       if (settings != null) {
         let next = settings.replace(/<w:autoHyphenation(?:\s[^>]*)?\/>/, () => statedDocx.autoHyphenation || '');
         if (removeThemeFontLang) next = next.replace(/<w:themeFontLang[^>]*\/>/, '');
+        next = restoreDocumentProtection(next, statedDocx.documentProtection);
         if (next !== settings) changes['word/settings.xml'] = byteStringToU8(next);
+      }
+      // 「标记为最终版本」照原文件（dev-board#2430）：引擎给只读保护的文件加 _MarkAsFinal，Word 打开就显示为最终版本。
+      // 原文件没有就只删这一条属性，别的属性和顺序不动；custom.xml 是引擎只为它建的就连部件、关系、类型一起去掉。
+      const custom = zipEntryByteString(url, 'docProps/custom.xml');
+      if (custom != null && !statedDocx.markedFinal) {
+        const next = dropMarkAsFinal(custom);
+        if (next !== custom) {
+          if (!statedDocx.hasCustomProps && !/<(?:\w+:)?property[\s>]/.test(next)) {
+            changes['docProps/custom.xml'] = null;
+            const rels = zipEntryByteString(url, '_rels/.rels');
+            if (rels != null) changes['_rels/.rels'] = byteStringToU8(rels.replace(/<Relationship [^>]*Target="\/?docProps\/custom\.xml"[^>]*\/>/, ''));
+            const ctNow = changes['[Content_Types].xml'] ? Array.from(changes['[Content_Types].xml'], c => String.fromCharCode(c)).join('') : zipEntryByteString(url, '[Content_Types].xml');
+            if (ctNow != null) changes['[Content_Types].xml'] = byteStringToU8(ctNow.replace(/<Override [^>]*PartName="\/docProps\/custom\.xml"[^>]*\/>/, ''));
+          } else changes['docProps/custom.xml'] = byteStringToU8(next);
+        }
       }
     }
   } finally { try { sfa.kill(url); } catch (e) {} }

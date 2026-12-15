@@ -80,6 +80,7 @@
     "test:lowa-own-draft": "node tests/lowa-e2e/own-draft-record-changes.mjs",
     "test:lowa-new-document-templates": "node tests/lowa-e2e/new-document-templates.mjs",
     "test:lowa-default-font-size": "node tests/lowa-e2e/default-font-size.mjs",
+    "test:lowa-document-protection": "node tests/lowa-e2e/document-protection.mjs",
     "test:lowa-ppt-move-hidden-chrome": "node tests/lowa-e2e/ppt-move-hidden-chrome.mjs",
     "test:lowa-ppt-move-after-insert": "node tests/lowa-e2e/ppt-move-after-insert.mjs",
     "test:lowa-boot-theme": "node tests/lowa-e2e/boot-theme.mjs",

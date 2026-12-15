@@ -287,6 +287,9 @@ jobs:
       - name: Default text size and page breaks survive the first save on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-default-font-size
+      - name: Word editing restrictions survive saving on the real engine (dev-board#2430)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-document-protection
       - name: PPT slide move keeps native chrome hidden on the real engine
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-ppt-move-hidden-chrome
