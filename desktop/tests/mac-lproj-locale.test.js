@@ -40,17 +40,37 @@ test('金丝雀：app-builder-lib 仍按「平台段 || 顶层」取 electronLan
   assert.match(src, /langFileExt: "\.lproj"/)
 })
 
-test('mac 打包后 Contents/Resources 留得住 en.lproj 与 zh_CN.lproj（否则应用语言恒为英文）', () => {
-  const macResources = ['en.lproj', 'zh_CN.lproj', 'ja.lproj', 'de.lproj', 'af.lproj', 'app.asar']
-  const out = kept(macResources, '.lproj', PKG.build.mac && PKG.build.mac.electronLanguages, PKG.build.electronLanguages)
-  assert.ok(out.includes('en.lproj'), 'en.lproj 被裁掉了')
-  assert.ok(out.includes('zh_CN.lproj'), 'zh_CN.lproj 被裁掉了——中文系统上 PDF 查看器与 app.getLocale() 都会是英文')
-  assert.ok(!out.includes('ja.lproj'), '其它语言照旧裁掉，不为这一条把体积放回去')
+// dev-board#2202：只留 en / zh 时，日文、韩文、阿拉伯文等系统上 app.getLocale() 恒为英文，
+// 「跟随系统」也就恒为 English。界面有几种语言，安装包就要留几种语言目录。
+const { LOCALE_REGISTRY, matchSystemLocale } = require('../main/app-language.js')
+const { KEEP_LPROJ } = require('../scripts/after-pack.js')
+// 界面语言 → Chromium 的语言名（Windows 的 pak 名）；mac 目录名把连字符换成下划线，英文叫 en
+const chromiumName = (code) => (['en-US', 'pt-BR', 'zh-CN', 'zh-TW'].includes(code) ? code : code.split('-')[0])
+const macName = (code) => (code === 'en-US' ? 'en' : chromiumName(code).replace('-', '_'))
+const CODES = LOCALE_REGISTRY.map((e) => e.code)
+
+test('mac：20 种界面语言的 lproj 都留在 Contents/Resources 与 Electron Framework 里', () => {
+  assert.strictEqual(CODES.length, 20)
+  const want = CODES.map((c) => `${macName(c)}.lproj`).sort()
+  const all = [...want, 'af.lproj', 'en_GB.lproj', 'app.asar']
+  const out = kept(all, '.lproj', PKG.build.mac.electronLanguages, PKG.build.electronLanguages)
+  assert.deepStrictEqual(out.filter((f) => f.endsWith('.lproj')).sort(), want, '其它语言照旧裁掉')
   assert.ok(out.includes('app.asar'))
+  assert.deepStrictEqual(KEEP_LPROJ.filter((d) => d !== 'Base.lproj').sort(), want, 'after-pack 的保留清单要与 electronLanguages 一致')
 })
 
-test('Windows 的 locales/*.pak 仍按顶层 electronLanguages 裁，保留 en-US 与 zh-CN', () => {
-  const winLocales = ['en-US.pak', 'zh-CN.pak', 'ja.pak', 'de.pak']
-  const out = kept(winLocales, '.pak', PKG.build.win && PKG.build.win.electronLanguages, PKG.build.electronLanguages)
-  assert.deepStrictEqual(out, ['en-US.pak', 'zh-CN.pak'])
+test('Windows：20 种界面语言的 locales/*.pak 都留下，其它裁掉', () => {
+  const want = CODES.map((c) => `${chromiumName(c)}.pak`).sort()
+  const out = kept([...want, 'af.pak', 'en-GB.pak'], '.pak', PKG.build.win && PKG.build.win.electronLanguages, PKG.build.electronLanguages)
+  assert.deepStrictEqual(out.sort(), want)
+})
+
+test('清单里的名字在 Electron 里真实存在（名字写错会被悄悄当成不要的语言）', () => {
+  const dir = path.join(__dirname, '../node_modules/electron/dist/Electron.app/Contents/Resources')
+  if (!fs.existsSync(dir)) return // 非 mac 或没装 devDependencies
+  for (const l of PKG.build.mac.electronLanguages) assert.ok(fs.existsSync(path.join(dir, `${l}.lproj`)), l)
+})
+
+test('Chromium 报出的每个语言名都认得回对应的界面语言', () => {
+  for (const c of CODES) assert.strictEqual(matchSystemLocale(chromiumName(c)), c)
 })

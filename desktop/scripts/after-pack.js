@@ -7,7 +7,7 @@
 // package.json 的 `electronLanguages` 在 mac 上**只裁**
 // `Contents/Resources/*.lproj`——那批目录里除了 InfoPlist.strings 什么都没有，
 // 删掉几乎不省体积（但它们决定 macOS 给应用定的语言，mac 段必须按目录名写
-// ["en", "zh_CN"]，见 tests/mac-lproj-locale.test.js，v0.49.0 BUG-28）。真正的语言包在
+// 写全 20 种界面语言，见 tests/mac-lproj-locale.test.js，BUG-28、dev-board#2202）。真正的语言包在
 // `Contents/Frameworks/Electron Framework.framework/Versions/A/Resources/*.lproj`
 // 里（每个 lproj 一份 locale.pak），Electron 30.5.1 上是 55 个、合计约 37 MB，
 // electron-builder 的 electronLanguages 完全不碰它。
@@ -28,8 +28,12 @@
 const fs = require('fs');
 const path = require('path');
 
-/** 保留的语言目录。Base.lproj 当前 Electron 版本里没有，留着是防它哪天回来。 */
-const KEEP_LPROJ = ['en.lproj', 'zh_CN.lproj', 'Base.lproj'];
+/**
+ * 保留的语言目录 = mac.electronLanguages（20 种界面语言，20 份合计约 2.7 MB）：两处必须一致，
+ * 否则应用认得系统语言、Chromium 自带界面（PDF 查看器菜单）却没有对应的语言包。
+ * Base.lproj 当前 Electron 版本里没有，留着是防它哪天回来。
+ */
+const KEEP_LPROJ = [...require('../package.json').build.mac.electronLanguages.map((l) => `${l}.lproj`), 'Base.lproj'];
 
 const FRAMEWORK_RESOURCES = path.join(
     'Contents',
