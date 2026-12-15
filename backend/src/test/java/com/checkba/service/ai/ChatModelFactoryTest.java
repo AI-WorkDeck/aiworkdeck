@@ -204,6 +204,7 @@ class ChatModelFactoryTest {
         var refused = assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
                 () -> PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, true)));
         assertEquals(ChatModelFactory.captureNoVisionNotice(), refused.getMessage(), "采集整理有自己的话，不叫用户换模型");
+        assertEquals(ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION, refused.getFeature(), "采集记录靠这个键存原因、给手机端 notice");
         var text = PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, false));
         assertEquals("deepseek/deepseek-v4-flash", text.modelId(), "dev-board#2280：音频转写文字走零留存辅助模型");
     }
