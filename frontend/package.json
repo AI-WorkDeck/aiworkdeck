@@ -81,6 +81,8 @@
     "test:lowa-new-document-templates": "node tests/lowa-e2e/new-document-templates.mjs",
     "test:lowa-default-font-size": "node tests/lowa-e2e/default-font-size.mjs",
     "test:lowa-ppt-move-hidden-chrome": "node tests/lowa-e2e/ppt-move-hidden-chrome.mjs",
+    "test:lowa-ppt-move-after-insert": "node tests/lowa-e2e/ppt-move-after-insert.mjs",
+    "test:lowa-boot-theme": "node tests/lowa-e2e/boot-theme.mjs",
     "test:lowa-insert-undo": "node tests/lowa-e2e/insert-undo.mjs",
     "test:lowa-cjk-metric-fonts": "node tests/lowa-e2e/cjk-metric-fonts-save.mjs",
     "test:lowa-final-view-edit-signals": "node tests/lowa-e2e/final-view-edit-signals.mjs",
