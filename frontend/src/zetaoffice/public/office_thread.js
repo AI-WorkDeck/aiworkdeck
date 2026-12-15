@@ -689,6 +689,50 @@ function tableCellSelection() {
     return !!sel && typeof sel.getImplementationName === 'function' && String(sel.getImplementationName()) === 'SwXTextTableCursor';
   } catch (e) { return false; } finally { releaseUno(sel); }
 }
+// dev-board#2298, as in Word: an edit over a selection of table cells clears every selected cell and puts the new text
+// into the first one, as one undo step. null when the selection is not a set of cells. The engine's own Delete clears
+// exactly the selected cells and tracks it when changes are recorded (merged and split cells: not yet checked on the
+// real engine).
+function editSelectedCells(text, title) {
+  if (!tableCellSelection()) return null;
+  const vc = ctrl.getViewCursor();
+  let sel = null, table = null, first = null, had = '';
+  try {
+    sel = ctrl.getSelection();
+    table = vc.getPropertyValue('TextTable');
+    const ends = String(sel.getRangeName()).split(':'), a = parseCellRef(ends[0]), b = parseCellRef(ends[ends.length - 1]);
+    if (a && b) {   // a drag can run backwards: the first cell is still the top left one
+      const rows = [];
+      for (let y = Math.min(a.row, b.row); y <= Math.max(a.row, b.row); y++) {
+        const row = [];
+        for (let x = Math.min(a.col, b.col); x <= Math.max(a.col, b.col); x++) {
+          let cell = null, all = null;
+          try { cell = table.getCellByName(colLetterOf(x) + (y + 1)); } catch (e) {}
+          if (!cell) continue;   // merged away
+          try { all = cell.createTextCursor(); all.gotoEnd(true); row.push(shownString(all)); } finally { releaseUno(all); }
+          if (first) releaseUno(cell); else first = cell;
+        }
+        rows.push(row.join('\t'));
+      }
+      had = rows.join('\n');
+    }
+    if (!first) first = table.getCellByName(ends[0]);   // a split cell ('A1.1.2')
+  } catch (e) { first = null; } finally { releaseUno(sel, table); }
+  if (!first) return { success: false, message: 'could not read the selected table cells; nothing was changed' };
+  try {
+    return acrossHiddenMark(function () {
+      let um = null;
+      try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
+      try {
+        dispatchUno('.uno:Delete');
+        vc.gotoRange(first.getStart(), false);
+        if (text) insertTextAtCursor(vc, text);
+        vc.collapseToEnd();
+      } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+      return { success: true, text: text, deletedText: had };
+    }, title, !text, true);
+  } finally { releaseUno(first); }
+}
 // Text selected inside ONE table cell, as the controller's range (caller releases it). There the view cursor reads ''
 // although text is selected (engine fact, dev-board#2268), so selection edits that go through it see nothing. null in
 // body text, with nothing selected, or across cells: those keep the view cursor.
@@ -1804,9 +1848,13 @@ function insertNewParagraph(p) {
 // 修订分支同一条路。跨表格这类 setString 抛异常的选区退回引擎原生 .uno:Delete。
 // 删 + 插包在同一个撤销组里：一次 Cmd+Z 把选区原样找回来，而不是先撤掉新字、
 // 再撤一次才恢复被删的字。
-function typeOverSelection(vc, replace, title, insert) {
+function typeOverSelection(vc, replace, title, insert, text) {
   let sel = '';
-  if (replace) { try { sel = vc.getString() || ''; } catch (e) { sel = ''; } }
+  if (replace) {
+    const cells = text ? editSelectedCells(text, title || '输入') : null;
+    if (cells) return cells.success === false ? cells : Object.assign({ success: true, inserted: text, replacedSelection: cells.deletedText.length }, verifySnapshot());
+    try { sel = vc.getString() || ''; } catch (e) { sel = ''; }
+  }
   // inside one table cell the view cursor reads '' over selected text (dev-board#2268): typing replaced nothing there
   if (replace && !sel) {
     const cell = cellTextSelection(vc);
@@ -7491,7 +7539,7 @@ const EXEC = {
       } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
       vc.collapseToEnd();
       return Object.assign({ success: true, inserted: text }, verifySnapshot());
-    });
+    }, text);
     } finally { if (textOnly) textOnlyEditDepth--; }
   },
   // [verified] replace selection if any, else insert at cursor. '\n' in the new
@@ -7542,12 +7590,13 @@ const EXEC = {
       });
       return Object.assign(postNativeKeys(keys), { text: rawText });
     }
-    const vc = ctrl.getViewCursor();
+    const vc = ctrl.getViewCursor(), title = p && p.clipboard ? '粘贴' : '替换';
+    const cells = editSelectedCells(String((p && p.text) || ''), title);
+    if (cells) return cells.success === false ? cells : Object.assign({ success: true, text: cells.text }, verifySnapshot());
     return acrossHiddenMark(function () {
-    // Final view: the delete and the insert are one undo step, as they were when this view edited through
-    // deleteInline (dev-board#2237).
+    // the delete and the insert are one undo step in every view (dev-board#2251)
     let um = null;
-    if (layoutHidesChanges()) { try { um = xModel.getUndoManager(); um.enterUndoContext(p && p.clipboard ? '粘贴' : '替换'); } catch (e) { um = null; } }
+    try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
     // One paste may contain hundreds of paragraphs. Batch native layout and
     // JS modify callbacks for the entire replacement, including tracked edits.
     lockModel();
@@ -7570,7 +7619,7 @@ const EXEC = {
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
     } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
-    }, p && p.clipboard ? '粘贴' : '替换', false, true);
+    }, title, false, true);
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
   // 全部替换走引擎原生 replaceAll（见 nativeTrackedReplaceAll：150 命中 0.2s）；
@@ -9552,6 +9601,9 @@ const EXEC = {
   // select first (user sees what's about to go), then cut.
   delete_selection() {
     const vc = ctrl.getViewCursor();
+    const cells = editSelectedCells('', '删除');
+    if (cells) return cells.success === false ? cells
+      : Object.assign({ success: true, deletedText: cells.deletedText.slice(0, 200), deletedChars: cells.deletedText.length }, verifySnapshot());
     const cell = cellTextSelection(vc);
     let had = '';
     try { had = String((cell || vc).getString() || ''); } finally { releaseUno(cell); }

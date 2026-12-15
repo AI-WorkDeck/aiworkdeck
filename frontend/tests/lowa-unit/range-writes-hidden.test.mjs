@@ -145,7 +145,7 @@ test('table_set_cell checks the cell for a hidden deletion first and reports a r
   const back = body('delete_backward')
   assert.match(back, /deleteKey\(false, function \(\) \{ dispatchUno\('\.uno:SwBackspace'\); \}, !!p\.clipboard\);\n\s*if \(r && r\.success === false\) return r;/)
   assert.match(body('delete_forward'), /deleteKey\(true, function \(\) \{ dispatchUno\('\.uno:Delete'\); \}\);/, 'a Delete key keeps the old reach')
-  assert.match(body('replace_selection'), /'粘贴' : '替换', false, true\);/, 'paste/replace takes the cell gate')
+  assert.match(body('replace_selection'), /\}, title, false, true\);/, 'paste/replace takes the cell gate')
 })
 test('the host shows a coded refusal in the user\'s language (editor.inputErrors), else the worker message', () => {
   const vue = readFileSync(new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
