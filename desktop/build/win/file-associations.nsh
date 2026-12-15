@@ -56,6 +56,8 @@
   DeleteRegKey HKCU "Software\Classes\${AWD_FILE_PROGID}"
   DeleteRegKey HKCU "Software\Classes\Applications\${PRODUCT_FILENAME}.exe"
   DeleteRegKey HKCU "${AWD_FILE_CAPABILITIES}"
+  ; dev-board#2388: Capabilities is our only subkey; leave no empty "Software\AI WorkDeck" behind (kept if anything else is in it)
+  DeleteRegKey /ifempty HKCU "Software\AI WorkDeck"
   DeleteRegValue HKCU "Software\RegisteredApplications" "AI WorkDeck"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
