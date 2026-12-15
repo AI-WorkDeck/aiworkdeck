@@ -109,7 +109,7 @@ const CASES = [
   ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', widow: 'on' }],
   ['外来 docDefaults 无字号无段落缺省·英文正文', 'blank-a4.docx', 'b', EN, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', after: '160', line: '278', widow: 'on' }],
   // 有空的 pPrDefault：Word 用 0 磅单倍，不补；没写中文字体：存盘也不写（Word 存盘前后同一个回退字体）
-  ['外来有段落缺省、没写中文字体', 'blank-a4.docx', 'p', ZH, '10.5/10.5', { sz: '21', eastAsia: '', cs: '', after: '0' }],
+  ['外来有段落缺省、没写中文字体', 'blank-a4.docx', 'p', ZH, '10.5/10.5', { sz: '21', eastAsia: '', cs: '', after: '0', normalEastAsia: '' }],
 ]
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {
@@ -129,7 +129,7 @@ try {
       const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(saved)?.[0] || ''
       const normal = /<w:style [^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(saved)?.[0] || ''
       const spacing = (k) => attr(normal, 'spacing', k) ?? attr(defaults, 'spacing', k) // 段距以 Normal 为准，没有再看缺省
-      const got = { sz: attr(defaults, 'sz', 'val'), eastAsia: attr(defaults, 'rFonts', 'eastAsia'), cs: attr(defaults, 'rFonts', 'cs'), ascii: attr(defaults, 'rFonts', 'ascii'), after: spacing('after'), line: spacing('line'), widow: /<w:widowControl\/>/.test(normal) ? 'on' : 'off' }
+      const got = { sz: attr(defaults, 'sz', 'val'), eastAsia: attr(defaults, 'rFonts', 'eastAsia'), cs: attr(defaults, 'rFonts', 'cs'), ascii: attr(defaults, 'rFonts', 'ascii'), after: spacing('after'), line: spacing('line'), widow: /<w:widowControl\/>/.test(normal) ? 'on' : 'off', normalEastAsia: attr(normal, 'rFonts', 'eastAsia') }
       check(label + '：存盘的缺省（段距取 Normal）' + JSON.stringify(want), Object.keys(want).every(k => got[k] === want[k]), got)
       const sym = await ok('debug_symbol_starts')
       check(label + '：屏幕排版与引擎原缺省字体一致（不跳）', JSON.stringify(sym.starts) === JSON.stringify(before.starts), { starts: before.starts, withSymbol: sym.starts })

@@ -2777,28 +2777,36 @@ function engineDefaultScriptFonts() {
 }
 function recordStandInScriptFonts(model, missing) {
   const d = model.createInstance('com.sun.star.text.Defaults');
+  let normal = null;
+  try { normal = model.getStyleFamilies().getByName('ParagraphStyles').getByName('Standard'); } catch (e) {}
   for (const [attr, prop, unnamed] of [['eastAsia', 'CharFontNameAsian', missing.asian && !missing.all], ['cs', 'CharFontNameComplex', missing.complex]]) {
     if (!unnamed) continue;
     let name = String(d.getPropertyValue(prop));
     if (!name) { name = engineDefaultScriptFonts()[prop]; if (name) d.setPropertyValue(prop, name); }
-    if (name) standInScriptFonts[attr] = [prop, name];
+    if (!name) continue;
+    standInScriptFonts[attr] = [prop, name];
+    // 我们存过的文件，缺省段落样式里也写着空名（导出时抄了缺省字体），同样换回占位字体
+    try { if (normal && !String(normal.getPropertyValue(prop))) normal.setPropertyValue(prop, name); } catch (e) {}
   }
   if (Object.keys(standInScriptFonts).length) log('load_document: 文件没写的文种字体，导出时不写占位名 / unnamed script fonts, stand-ins ' + JSON.stringify(standInScriptFonts));
 }
-// 纯函数：styles.xml（字节串）里 rPrDefault 的 rFonts 把值等于占位名的属性改写成空名。names：attr → 占位名（已是 UTF-8 字节串）。
+// 纯函数：styles.xml（字节串）里缺省字体（rPrDefault）和缺省段落样式（导出时把缺省字体抄了一份）的 rFonts，
+// 把值等于占位名的属性改写成空名；别的样式不动。names：attr → 占位名（已是 UTF-8 字节串）。
 function dropDocDefaultFonts(xml, names) {
-  const block = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(xml);
-  if (!block) return xml;
-  const tag = /<w:rFonts\s[^>]*>/.exec(block[0]);
-  if (!tag) return xml;
-  let out = tag[0];
-  for (const attr in names) {
-    const v = String(names[attr]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    out = out.split(' w:' + attr + '="' + v + '"').join(' w:' + attr + '=""');
+  for (const re of [/<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/, /<w:style (?=[^>]*w:type="paragraph")(?=[^>]*w:default="1")[^>]*>[\s\S]*?<\/w:style>/]) {
+    const block = re.exec(xml);
+    if (!block) continue;
+    const tag = /<w:rFonts\s[^>]*>/.exec(block[0]);
+    if (!tag) continue;
+    let out = tag[0];
+    for (const attr in names) {
+      const v = String(names[attr]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      out = out.split(' w:' + attr + '="' + v + '"').join(' w:' + attr + '=""');
+    }
+    const at = block.index + tag.index;
+    xml = xml.slice(0, at) + out + xml.slice(at + tag[0].length);
   }
-  if (out === tag[0]) return xml;
-  const at = block.index + tag.index;
-  return xml.slice(0, at) + out + xml.slice(at + tag[0].length);
+  return xml;
 }
 function crc32Bytes(u8) {
   let c = -1;

@@ -9,13 +9,17 @@ import { loadWorkerFunctions } from './_workerFns.mjs'
 const { dropDocDefaultFonts, zipReplaceEntry } = loadWorkerFunctions(['dropDocDefaultFonts', 'crc32Bytes', 'zipReplaceEntry'])
 
 const STYLES = '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>'
+  + '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:rPr><w:rFonts w:eastAsia="OpenSymbol"/></w:rPr></w:style>'
+  + '<w:style w:type="paragraph" w:styleId="Normal" w:default="1"><w:pPr><w:widowControl/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/></w:rPr></w:style>'
   + '<w:style w:styleId="Heading"><w:rPr><w:rFonts w:ascii="Liberation Sans" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/></w:rPr></w:style></w:styles>'
 
-test('only the docDefaults rFonts gets empty names for the stand-ins; other styles keep theirs', () => {
+test('docDefaults and the default paragraph style get empty names for the stand-ins; other styles keep theirs', () => {
   const out = dropDocDefaultFonts(STYLES, { eastAsia: 'OpenSymbol', cs: 'OpenSymbol' })
   assert.ok(out.includes('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="" w:cs=""/>'))
+  assert.ok(out.includes('<w:rFonts w:ascii="Calibri" w:eastAsia="" w:cs=""/></w:rPr></w:style>'))
+  assert.ok(out.includes('<w:rFonts w:eastAsia="OpenSymbol"/>'))
   assert.ok(out.includes('<w:rFonts w:ascii="Liberation Sans" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/>'))
-  assert.equal(out.length, STYLES.length - 2 * 'OpenSymbol'.length)
+  assert.equal(out.length, STYLES.length - 4 * 'OpenSymbol'.length)
 })
 
 test('a font the file named, or a different value, is kept', () => {
