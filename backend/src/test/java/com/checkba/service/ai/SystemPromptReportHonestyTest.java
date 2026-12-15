@@ -34,7 +34,9 @@ class SystemPromptReportHonestyTest {
     void chinesePromptCarriesTheReportRules() throws Exception {
         String p = load("system_prompt.md");
         assertSharedRule(p, "**只说做成了的事**");
-        assertTrue(p.contains("不要说已经新建、保存或修改了某个文件"));
+        assertTrue(p.contains("只有对应的工具调用确实成功过（本轮或此前回合）"));
+        assertTrue(p.contains("`<step>` 步骤标签是界面元素"));
+        assertTrue(p.contains("## Reporting"));
         assertTrue(p.contains("向用户提问（`ask_user`）、拒绝执行、以及因出错而停下，都不算过程旁白"));
     }
 
@@ -42,7 +44,9 @@ class SystemPromptReportHonestyTest {
     void englishPromptCarriesTheReportRules() throws Exception {
         String p = load("system_prompt.en.md");
         assertSharedRule(p, "**Only report what actually happened**");
-        assertTrue(p.contains("never say you created, saved or changed a file unless the tool call that did it succeeded in this turn"));
-        assertTrue(p.contains("questions to the user (`ask_user`), refusals, and stopping because of an error are not narration"));
+        assertTrue(p.contains("the tool call that did it succeeded (in this turn or an earlier one"));
+        assertTrue(p.contains("`<step>` labels are UI elements"));
+        assertTrue(p.contains("## Reporting"));
+        assertTrue(p.contains("Questions to the user (`ask_user`), refusals, and stopping because of an error are not narration"));
     }
 }
