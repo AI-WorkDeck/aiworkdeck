@@ -63,6 +63,7 @@ GET /api/mobile/preview/catalog/{uid}/files/{fileUid}/content
 GET /api/mobile/preview/catalog/{uid}/files/{fileUid}/quote
 GET /api/mobile/transfer/{id}
 GET /api/mobile/transfer/{id}/content
+GET /api/packs/{id}/in-use
 GET /api/packs/{id}/info
 GET /api/packs/{id}/status
 GET /api/plugin-jobs/{id}

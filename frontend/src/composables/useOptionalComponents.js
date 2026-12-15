@@ -176,6 +176,27 @@ export function createOptionalComponentsController(deps) {
     item.runtimePercent = 0
     item.errorKey = ''
     await deps.packInstall(item.packId)
+    return pollPack(item)
+  }
+
+  /**
+   * dev-board#2266: update an installed component in place. The backend checks the registry synchronously:
+   * {upgrading:false} = already the newest version (installOne still makes sure the running service uses it).
+   */
+  async function updatePack(item) {
+    item.phase = 'runtime'
+    item.stage = 'downloading'
+    item.stageKey = 'downloading'
+    item.percent = 0
+    item.percentKnown = false
+    item.runtimePercent = 0
+    item.errorKey = ''
+    const res = await deps.packUpgrade(item.packId)
+    if (!res || !res.upgrading) return true
+    return pollPack(item)
+  }
+
+  async function pollPack(item) {
     let lastSig = null
     let lastChange = now()
     for (;;) {
@@ -287,7 +308,7 @@ export function createOptionalComponentsController(deps) {
     item.error = ''
     item.errorKey = ''
     try {
-      if (!(await installPack(item))) return false
+      if (!(await (options.update ? updatePack(item) : installPack(item)))) return false
       if (!(await installModel(item, options.repairModel === true))) return false
       item.phase = 'starting'
       item.stageKey = 'starting'
@@ -301,6 +322,11 @@ export function createOptionalComponentsController(deps) {
       item.phase = 'ready'
       item.serviceStarted = true
       item.percent = 100
+      if (options.update) {
+        item.outdated = false
+        item.updateAvailable = false
+        item.upgradeFailed = false
+      }
       return true
     } catch (e) {
       item.phase = 'failed'

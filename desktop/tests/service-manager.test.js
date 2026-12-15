@@ -248,3 +248,73 @@ test('falls through failed candidate to next command', async (t) => {
   assert.strictEqual(res.ok, true)
   await mgr.stopAll()
 })
+
+test('dev-board#2266: a running service restarts once its pack directory changed, and only then', async (t) => {
+  const mgr = makeManager(t)
+  let root = '/packs/pptx-runtime/1.0.8'
+  mgr.register(fakeDescriptor({ packRoot: () => root }))
+  await mgr.allocatePorts()
+  assert.strictEqual((await mgr.start('fake')).ok, true)
+  const first = mgr.procs.get('fake')
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false }, 'same pack: keep running')
+  assert.strictEqual(mgr.procs.get('fake'), first)
+
+  root = '/packs/pptx-runtime/1.0.9'
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: true })
+  const second = mgr.procs.get('fake')
+  assert.ok(second && second !== first, 'a new process runs the upgraded pack')
+  assert.strictEqual(mgr.getLaunch('fake').packRoot, root)
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false }, 'no restart loop')
+
+  await mgr.stop('fake')
+  root = '/packs/pptx-runtime/1.1.0'
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false }, 'a stopped service is not started')
+})
+
+test('dev-board#2266: services without a pack are never restarted by the pack check', async (t) => {
+  const mgr = makeManager(t)
+  mgr.register(fakeDescriptor())
+  await mgr.allocatePorts()
+  await mgr.start('fake')
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false })
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('missing'), { restarted: false })
+})
+
+test('dev-board#2266 review: a pack restart waits while the service is in use, and when that cannot be checked', async (t) => {
+  const mgr = makeManager(t)
+  let root = '/packs/pptx-runtime/1.0.8'
+  let busy = true
+  mgr.register(fakeDescriptor({ packRoot: () => root, inUse: async () => { if (busy === 'throw') throw new Error('backend down'); return busy } }))
+  await mgr.allocatePorts()
+  await mgr.start('fake')
+  const first = mgr.procs.get('fake')
+  root = '/packs/pptx-runtime/1.0.9'
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false, deferred: true }, 'a deck is being made')
+  assert.strictEqual(mgr.procs.get('fake'), first)
+  busy = 'throw'
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false, deferred: true }, 'unknown = wait')
+  busy = false
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: true }, 'idle: restart onto the new pack')
+  assert.notStrictEqual(mgr.procs.get('fake'), first)
+})
+
+test('dev-board#2266 review: the pptx descriptor asks the backend in-use endpoint', async (t) => {
+  const http = require('http')
+  const { backendSaysInUse } = require('../main/services/pptx-service')
+  let answer = { code: 0, inUse: true }
+  const srv = http.createServer((req, res) => {
+    assert.strictEqual(req.url, '/api/packs/pptx-runtime/in-use')
+    if (answer === 500) { res.writeHead(500); return res.end('x') }
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(answer))
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  t.after(() => srv.close())
+  const ctx = { ports: { backend: srv.address().port } }
+  assert.strictEqual(await backendSaysInUse(ctx, 'pptx-runtime'), true)
+  answer = { code: 0, inUse: false }
+  assert.strictEqual(await backendSaysInUse(ctx, 'pptx-runtime'), false)
+  answer = 500
+  assert.strictEqual(await backendSaysInUse(ctx, 'pptx-runtime'), true, 'an error answer counts as busy')
+  assert.strictEqual(await backendSaysInUse({ ports: { backend: 1 } }, 'pptx-runtime'), true, 'unreachable counts as busy')
+  assert.strictEqual(await backendSaysInUse({ ports: {} }, 'pptx-runtime'), false, 'no backend in this process')
+})

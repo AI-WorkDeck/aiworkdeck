@@ -45,6 +45,8 @@ function createMineruDescriptor(modelManager) {
     eager: true,
     logName: 'mineru-service',
     // 运行时 pack 与模型两个门都要过：模型在但 lib 不在，spawn 出去只会 ModuleNotFoundError
+    // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
+    packRoot: (ctx) => resolveServiceRoot(ctx, 'mineru-service'),
     enabled: (ctx) => !ctx.packaged
       || (!!resolveServiceRoot(ctx, 'mineru-service') && modelManager.isInstalled('mineru-models')),
     port: async (ctx) => {

@@ -184,7 +184,9 @@ class ServiceManager {
       const env = require('../awd-home').childEnv(spec.env, this.ctx.awdHome)
       const proc = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env, stdio })
       const launch = { process: proc, deadline: Date.now() + timeoutMs,
-        fullReady: false, splitReadiness: !!d.startupHealth, bootOverlay: spec.bootOverlay }
+        fullReady: false, splitReadiness: !!d.startupHealth, bootOverlay: spec.bootOverlay,
+        // dev-board#2266: the pack directory this process runs from; a later pack upgrade moves current.json
+        packRoot: d.packRoot ? d.packRoot(this.ctx) : null }
       this.launches.set(name, launch)
       this.procs.set(name, proc)
       this.managed.add(name)
@@ -330,6 +332,31 @@ class ServiceManager {
     for (const [, s] of this.logStreams) { try { s.end() } catch (e) { /* ignore */ } }
     this.logStreams.clear()
     return { ok: true }
+  }
+
+  /**
+   * dev-board#2266: a pack install or upgrade switches the pack's current.json, but a running service keeps
+   * the old code until it is restarted. Restart a running service whose pack directory changed since launch.
+   * @returns {Promise<{restarted: boolean}>}
+   */
+  async restartIfPackChanged(name) {
+    const d = this.descriptors.get(name)
+    const launch = this.launches.get(name)
+    const proc = this.procs.get(name)
+    if (!d || !d.packRoot || !launch || !proc || proc !== launch.process || this.closing || this.isBusy(name)) {
+      return { restarted: false }
+    }
+    if (proc.exitCode != null || proc.signalCode != null) return { restarted: false }
+    const now = d.packRoot(this.ctx)
+    if (!now || now === launch.packRoot) return { restarted: false }
+    // A deck being generated (or any job the backend reports) would be killed: try again on the next check.
+    if (d.inUse) {
+      let busy = true
+      try { busy = await d.inUse(this.ctx) } catch (e) { busy = true }
+      if (busy) return { restarted: false, deferred: true }
+    }
+    await this.restart(name)
+    return { restarted: true }
   }
 
   restart(name) {

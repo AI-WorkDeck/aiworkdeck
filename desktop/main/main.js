@@ -1721,6 +1721,8 @@ ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
   try {
     const name = payload && payload.name
     const res = { ...await services.start(name) }
+    // dev-board#2266: already running on an older pack (the user just updated it): restart onto the new one
+    if (res.ok && res.reused && (await services.restartIfPackChanged(name)).restarted) res.restarted = true
     delete res.launch // Child-process/overlay evidence stays in the main process, never Electron IPC.
     if (!res.ok) return { ...res, ok: false }
     const { PACK_ID_BY_SERVICE, waitForServiceHealth } = require('./services/pysvc-runtime')
@@ -1992,6 +1994,16 @@ app.whenReady().then(() => {
             if (!result.ok && !result.disabled) console.error(`[${name}]`, result.error || 'failed to start')
           }
         }).catch((e) => console.error('[startup] optional services failed', e))
+        // dev-board#2266: the backend upgrades packs in the background (45 s after start, then daily); a running
+        // service only picks the new version up on restart, so check each minute and restart it when it moved.
+        setInterval(() => {
+          if (quitInProgress || startupServices.closing) return
+          for (const name of Object.keys(require('./services/pysvc-runtime').PACK_ID_BY_SERVICE)) {
+            startupServices.restartIfPackChanged(name)
+              .then((r) => { if (r.restarted) console.log(`[${name}] restarted on its upgraded component`) })
+              .catch((e) => console.error(`[${name}] restart after component upgrade failed`, e))
+          }
+        }, 60_000).unref()
       }
       if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.isLoading()) mainWindow.webContents.once('did-finish-load', startOptional)
       else startOptional()

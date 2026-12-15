@@ -8,6 +8,11 @@ export default {
   panelSubtitle: '这些组件不随安装包分发，用到哪个下哪个。全部在本机运行，内容不出这台电脑。',
   installSelected: '立即下载所选',
   installOne: '下载此组件',
+  updateNow: '更新',
+  retryUpdate: '重试更新',
+  outdatedLine: '版本过旧：本机为 {installed}，当前应用需要 {required} 或更高版本。请立即更新，无需重启应用。',
+  updateFailedLine: '上次更新失败：{reason} 当前版本仍可继续使用。',
+  updateAvailableLine: '有新版本（{latest}）可用。',
   later: '稍后再说',
   laterHint: '随时可以在“设置 → 组件管理”里下载。',
   // 面板里已就绪的组件不再给复选框，收成底部这一行（dev-board#751）

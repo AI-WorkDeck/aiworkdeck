@@ -624,6 +624,7 @@
                   :busy="optional.state.activeCount > 0"
                   @install="onInstallComponent"
                   @retry="onInstallComponent"
+                  @update="onUpdateComponent"
                   @cancel="onCancelComponent"
                 />
                 <view v-if="item.phase === 'ready'" class="comp-actions">
@@ -2016,6 +2017,12 @@ export default {
       // 在途数由应用级下载管理记（首次登录面板、AI 对话发起的也算）：一次只装一个
       if (!item || this.optional.state.activeCount > 0) return
       await this.optional.installOne(item, options)
+    },
+    /** dev-board#2266: update an installed component in place; its running service restarts onto the new version. */
+    async onUpdateComponent(packId) {
+      const item = this.optional.state.items.find((i) => i.packId === packId)
+      if (!item || this.optional.state.activeCount > 0) return
+      if (await this.optional.installOne(item, { update: true })) await this.optional.load()
     },
     async onCancelComponent(packId) {
       const item = this.optional.state.items.find((i) => i.packId === packId)

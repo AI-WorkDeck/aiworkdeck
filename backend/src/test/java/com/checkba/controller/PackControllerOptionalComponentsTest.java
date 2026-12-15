@@ -76,6 +76,33 @@ class PackControllerOptionalComponentsTest {
     }
 
     @Test
+    @DisplayName("dev-board#2266: an installed pptx below 1.0.9 is out of date; a failed update is flagged")
+    void outdatedAndFailedUpdateAreReported() {
+        NativePackService packs = mock(NativePackService.class);
+        NativePackService.PackStatus failed = new NativePackService.PackStatus();
+        failed.setState(NativePackService.STATE_FAILED);
+        failed.setInstalledVersion("1.0.8");
+        failed.setErrorCode("network");
+        when(packs.status(anyString())).thenReturn(new NativePackService.PackStatus());
+        when(packs.status("pptx-runtime")).thenReturn(failed);
+        when(packs.knownSizes(anyString())).thenReturn(new NativePackService.Sizes(0, 0));
+        when(packs.isReady("pptx-runtime")).thenReturn(true);
+        when(packs.belowMinimum("pptx-runtime", "1.0.9")).thenReturn(true);
+        when(packs.updateAvailable("pptx-runtime")).thenReturn(true);
+
+        Map<String, Object> pptx = PackController.optionalComponentViews(packs, mock(ModelPresence.class)).get(0);
+
+        assertEquals("1.0.9", pptx.get("requiredVersion"));
+        assertEquals(Boolean.TRUE, pptx.get("outdated"));
+        assertEquals(Boolean.TRUE, pptx.get("updateAvailable"));
+        assertEquals(Boolean.TRUE, pptx.get("upgradeFailed"));
+        assertEquals("network", pptx.get("errorCode"));
+        Map<String, Object> mineru = PackController.optionalComponentViews(packs, mock(ModelPresence.class)).get(1);
+        assertEquals(Boolean.FALSE, mineru.get("outdated"));
+        assertNull(mineru.get("requiredVersion"));
+    }
+
+    @Test
     @DisplayName("盘上装好的包在追新途中/追新失败后仍算已装（dev-board#751：不能让面板催用户重下）")
     void diskReadyCountsAsInstalledWhileUpgrading() {
         NativePackService packs = mock(NativePackService.class);

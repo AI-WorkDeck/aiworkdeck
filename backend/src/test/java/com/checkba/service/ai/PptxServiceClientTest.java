@@ -20,6 +20,7 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -318,5 +319,33 @@ class PptxServiceClientTest {
         assertFalse(client.supportsProviderRouting(), "旧组件没有 capabilities");
         health.set("{\"status\":\"ok\",\"capabilities\":{\"provider_routing\":true}}");
         assertTrue(client.supportsProviderRouting());
+    }
+
+    /** dev-board#2266: a component that cannot be asked is "unknown", never "too old". */
+    @Test
+    void capabilityProbeSaysUnknownWhenTheServiceCannotBeAsked() {
+        server.createContext("/health", ex -> respond(ex, 503, "starting"));
+        startServer();
+        assertNull(client.providerRoutingSupport(), "503 = not ready, not old");
+        assertFalse(client.supportsProviderRouting());
+        server.stop(0);
+        assertNull(client.providerRoutingSupport(), "unreachable = unknown");
+    }
+
+    /** dev-board#2266: while a task is being polled the client reports work in progress (the desktop defers a restart). */
+    @Test
+    void reportsInUseWhileATaskIsPolled() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        server.createContext("/api/projects/proj-1/tasks/task-9", ex -> {
+            try { release.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            respond(ex, 200, "{\"success\":true,\"data\":{\"status\":\"COMPLETED\",\"progress\":{\"total\":1,\"completed\":1}}}");
+        });
+        startServer();
+        assertFalse(client.inUse());
+        var waiting = java.util.concurrent.CompletableFuture.supplyAsync(() -> client.waitForTask("proj-1", "task-9"));
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(5)).until(client::inUse);
+        release.countDown();
+        waiting.get(15, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(client.inUse(), "back to idle when the call returns");
     }
 }

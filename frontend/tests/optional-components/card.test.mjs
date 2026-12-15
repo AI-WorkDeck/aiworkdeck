@@ -72,7 +72,7 @@ test('状态行按 phase 分档，失败带原因', () => {
 
 test('复选抛 toggle(packId, checked)，声明的安装和取消 emit 齐备', () => {
   const component = new Function(script.replace('export default', 'return'))()
-  assert.deepEqual(component.emits, ['toggle', 'install', 'retry', 'cancel'])
+  assert.deepEqual(component.emits, ['toggle', 'install', 'retry', 'cancel', 'update'])
   const seen = []
   const vm = Object.assign({}, component.methods, {
     item: { ...kokoro, selected: false },
@@ -103,4 +103,23 @@ test('运行时下载中显示当前源与速率（dev-board#2082）', () => {
   assert.match(card({ ...item, bytesPerSecond: 120 * 1024 }).sourceLine, /120 KB\/s/)
   assert.equal(card({ ...item, stage: 'extracting' }).sourceLine, '')
   assert.equal(card({ ...item, source: '' }).sourceLine, '')
+})
+
+// dev-board#2266: the update line and button only on a ready, installed component
+test('2266: out of date / update failed / update available lines, nothing on an up-to-date card', () => {
+  const component = new Function('packFailureText', script.replace('export default', 'return'))(() => '网络不可用。')
+  const make = (item) => {
+    const vm = Object.assign({}, component.methods, { item, $t: t })
+    for (const [key, fn] of Object.entries(component.computed)) Object.defineProperty(vm, key, { get: () => fn.call(vm) })
+    return vm
+  }
+  const base = { packId: 'pptx-runtime', localeKey: 'pptxRuntime', installed: true, phase: 'ready',
+    installedVersion: '1.0.8', requiredVersion: '1.0.9', latestVersion: '1.0.9' }
+  assert.match(make({ ...base, outdated: true }).updateLine, /1\.0\.8.*1\.0\.9/)
+  assert.match(make({ ...base, upgradeFailed: true, errorCode: 'network' }).updateLine, /网络不可用/)
+  assert.match(make({ ...base, updateAvailable: true }).updateLine, /1\.0\.9/)
+  assert.equal(make({ ...base }).updateLine, '')
+  assert.equal(make({ ...base, outdated: true, phase: 'runtime' }).updateLine, '', 'not while it downloads')
+  assert.equal(make({ ...base, outdated: true, installed: false }).updateLine, '')
+  assert.match(source, /\$emit\('update', item\.packId\)/)
 })

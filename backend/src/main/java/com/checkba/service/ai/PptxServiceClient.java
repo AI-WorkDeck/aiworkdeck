@@ -91,6 +91,14 @@ public class PptxServiceClient {
     @Value("${external.mineru-service.base-url:}")
     private String mineruBaseUrl = "";
 
+    /**
+     * dev-board#2266: calls that keep pptx-service working (a deck generation, a task being polled, an export or
+     * conversion). The desktop does not restart the service onto an upgraded component while this is above zero.
+     */
+    private final java.util.concurrent.atomic.AtomicInteger inUse = new java.util.concurrent.atomic.AtomicInteger();
+
+    public boolean inUse() { return inUse.get() > 0; }
+
     public void setMineruBaseUrl(String url) { this.mineruBaseUrl = url; }
 
     private com.checkba.service.ocr.MineruOcrClient mineruOcr() {
@@ -129,15 +137,23 @@ public class PptxServiceClient {
      * PPT text/image calls without the filter; the proper update path is dev-board#2266.
      */
     public boolean supportsProviderRouting() {
-        if (OptionalComponents.byService("pptx-service").excluded()) return false;
-        try {
-            HttpResponse resp = HttpRequest.get(baseUrl + "/health").timeout(5000).execute();
-            if (resp.getStatus() != 200) return false;
+        return Boolean.TRUE.equals(providerRoutingSupport());
+    }
+
+    /**
+     * dev-board#2266: {@code TRUE} / {@code FALSE} = the running component does / does not report provider_routing;
+     * {@code null} = it could not be asked (not started yet, busy past the timeout, unreachable). Callers must not
+     * read {@code null} as "too old".
+     */
+    public Boolean providerRoutingSupport() {
+        if (OptionalComponents.byService("pptx-service").excluded()) return Boolean.FALSE;
+        try (HttpResponse resp = HttpRequest.get(baseUrl + "/health").timeout(5000).execute()) {
+            if (resp.getStatus() != 200) return null;
             JSONObject caps = JSONUtil.parseObj(resp.body()).getJSONObject("capabilities");
             return caps != null && caps.getBool("provider_routing", false);
         } catch (Exception e) {
             log.warn("PPTX service capability check failed: {}", e.getMessage());
-            return false;
+            return null;
         }
     }
 
@@ -200,6 +216,7 @@ public class PptxServiceClient {
      * @return 生成的页面列表
      */
     public JSONArray generateOutline(String projectId, String language, ModelConfig modelConfig) {
+        inUse.incrementAndGet(); try {
         log.info("Generating outline for project: {}", projectId);
         
         JSONObject body = new JSONObject();
@@ -224,6 +241,7 @@ public class PptxServiceClient {
         JSONArray pages = result.getJSONObject("data").getJSONArray("pages");
         log.info("Outline generated: {} pages", pages.size());
         return pages;
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -313,6 +331,7 @@ public class PptxServiceClient {
     }
 
     public byte[] readAsset(String serviceProjectId, String relativeUrl) {
+        inUse.incrementAndGet(); try {
         // Only fetch the task's own local service image; never arbitrary upstream URLs.
         if (relativeUrl == null || !relativeUrl.startsWith("/files/" + serviceProjectId + "/materials/")
                 || relativeUrl.contains("..") || relativeUrl.contains("?") || relativeUrl.contains("%"))
@@ -325,6 +344,7 @@ public class PptxServiceClient {
             if (data.length == 0 || data.length > 12 * 1024 * 1024) throw new IllegalStateException("Invalid material size");
             return data;
         }
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -372,6 +392,7 @@ public class PptxServiceClient {
      *         情形仍返回 null，调用方需用 {@link #isTaskFailed(JSONObject)} 判定失败态。
      */
     public JSONObject waitForTask(String projectId, String taskId) {
+        inUse.incrementAndGet(); try {
         log.info("Waiting for task {} to complete...", taskId);
         
         for (int i = 0; i < MAX_POLL_ATTEMPTS; i++) {
@@ -435,6 +456,7 @@ public class PptxServiceClient {
         
         log.error("Task {} timed out after {} attempts", taskId, MAX_POLL_ATTEMPTS);
         return null;
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -445,6 +467,7 @@ public class PptxServiceClient {
      * @return 下载 URL
      */
     public String exportPptx(String projectId, String filename) {
+        inUse.incrementAndGet(); try {
         log.info("Exporting PPTX for project: {}", projectId);
         
         String url = baseUrl + "/api/projects/" + projectId + "/export/pptx";
@@ -464,6 +487,7 @@ public class PptxServiceClient {
         String downloadUrl = result.getJSONObject("data").getStr("download_url");
         log.info("PPTX exported, download URL: {}", downloadUrl);
         return downloadUrl;
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -474,6 +498,7 @@ public class PptxServiceClient {
      * @return 保存的文件路径
      */
     public String downloadPptx(String downloadUrl, String localPath) {
+        inUse.incrementAndGet(); try {
         if (downloadUrl == null || downloadUrl.isBlank()) {
             // 调用方从任务状态的 progress 对象里读 download_url——那个对象存在（不会走
             // null-progress 兜底分支）但恰好没带这个字段时，此前会直接拼出
@@ -520,6 +545,7 @@ public class PptxServiceClient {
         } catch (Exception e) {
             throw new RuntimeException("Failed to save PPTX: " + e.getMessage(), e);
         }
+        } finally { inUse.decrementAndGet(); }
     }
 
     /** PPTX（Office Open XML）本质是 ZIP 容器，前 4 字节魔数恒为 PK\x03\x04。 */
@@ -578,6 +604,7 @@ public class PptxServiceClient {
     public PptxGenerationResult generatePptxSync(String topic, String language, 
                                                   String templateStyle, String localSavePath,
                                                   ModelConfig modelConfig, boolean exportEditable) {
+        inUse.incrementAndGet(); try {
         log.info("Starting synchronous PPTX generation: {}, exportEditable={}", 
                 topic.length() > 50 ? topic.substring(0, 50) + "..." : topic, exportEditable);
         if (modelConfig != null) {
@@ -695,6 +722,7 @@ public class PptxServiceClient {
         }
         
         return result;
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -721,6 +749,7 @@ public class PptxServiceClient {
                                                           String templateStyle, String localSavePath,
                                                           ModelConfig modelConfig, boolean exportEditable,
                                                           ProgressCallback progressCallback) {
+        inUse.incrementAndGet(); try {
         log.info("Starting PPTX generation with progress: {}, exportEditable={}", 
                 topic.length() > 50 ? topic.substring(0, 50) + "..." : topic, exportEditable);
         if (modelConfig != null) {
@@ -870,6 +899,7 @@ public class PptxServiceClient {
         }
         
         return result;
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -983,6 +1013,7 @@ public class PptxServiceClient {
      * @return data 对象：{slide_count, slides:[{slide_index, shapes:[...]}]}，索引一律 0 起
      */
     public JSONObject inspectPptx(String pptxFilePath) {
+        inUse.incrementAndGet(); try {
         log.info("Inspecting PPTX format: {}", pptxFilePath);
 
         JSONObject body = new JSONObject();
@@ -999,6 +1030,7 @@ public class PptxServiceClient {
         }
 
         return JSONUtil.parseObj(resp.body()).getJSONObject("data");
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -1010,6 +1042,7 @@ public class PptxServiceClient {
      * @return 修改后的页面列表
      */
     public JSONObject refineOutline(String projectId, String userRequirement, String language) {
+        inUse.incrementAndGet(); try {
         log.info("Refining outline: projectId={}, requirement={}", 
                 projectId, userRequirement.length() > 50 ? userRequirement.substring(0, 50) + "..." : userRequirement);
         
@@ -1029,6 +1062,7 @@ public class PptxServiceClient {
         
         JSONObject result = JSONUtil.parseObj(resp.body());
         return result.getJSONObject("data");
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -1129,6 +1163,7 @@ public class PptxServiceClient {
      * @return data 对象：{output_path, pages}
      */
     public JSONObject convertPdfToDocx(String pdfFilePath, String outputDocxPath) {
+        inUse.incrementAndGet(); try {
         log.info("Converting PDF to docx (layout-level): {} -> {}", pdfFilePath, outputDocxPath);
 
         JSONObject body = new JSONObject();
@@ -1146,6 +1181,7 @@ public class PptxServiceClient {
         }
 
         return JSONUtil.parseObj(resp.body()).getJSONObject("data");
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -1157,6 +1193,7 @@ public class PptxServiceClient {
      * @return markdown 文本
      */
     public String ocrPdfToMarkdown(String pdfFilePath) {
+        inUse.incrementAndGet(); try {
         if (OptionalComponents.byService("pptx-service").excluded()) {
             return mineruOcr().ocrPdf(pdfFilePath, false).getStr("markdown");
         }
@@ -1180,6 +1217,7 @@ public class PptxServiceClient {
         }
 
         return JSONUtil.parseObj(resp.body()).getJSONObject("data").getStr("markdown");
+        } finally { inUse.decrementAndGet(); }
     }
 
     /**
@@ -1191,6 +1229,7 @@ public class PptxServiceClient {
      * @return the response {@code data} object
      */
     public JSONObject ocrPdfLocal(String pdfFilePath, boolean layout) {
+        inUse.incrementAndGet(); try {
         if (OptionalComponents.byService("pptx-service").excluded()) return mineruOcr().ocrPdf(pdfFilePath, layout);
         JSONObject body = new JSONObject();
         body.set("pdf_path", pdfFilePath);
@@ -1203,6 +1242,7 @@ public class PptxServiceClient {
         if (resp.getStatus() == 404) throw new LocalOcrUnsupportedException();
         if (resp.getStatus() != 200) throw new RuntimeException("Failed to OCR PDF: " + resp.body());
         return JSONUtil.parseObj(resp.body()).getJSONObject("data");
+        } finally { inUse.decrementAndGet(); }
     }
 
     public static final class LocalOcrUnsupportedException extends RuntimeException {

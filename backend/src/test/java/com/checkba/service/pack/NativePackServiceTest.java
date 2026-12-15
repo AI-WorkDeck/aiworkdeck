@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -102,6 +103,30 @@ class NativePackServiceTest {
         assertEquals(NativePackService.STATE_READY, svc.status(PACK_ID).getState());
         // 半成品工作区装完即清
         assertFalse(Files.exists(packsRoot().resolve(".staging").resolve(PACK_ID + "-" + VERSION)));
+    }
+
+    @Test
+    @DisplayName("dev-board#2266: below the minimum version = out of date; a failed background check is shown and cleared")
+    void minimumVersionAndBackgroundUpgradeFailure() throws Exception {
+        byte[] archive = tarGzWithContents(Map.of("cli.py", "print(1)".getBytes(StandardCharsets.UTF_8)));
+        publish(primary, archive, "litviz", List.of("*"), true);
+        NativePackService svc = service(publicKeyPem, primary.baseUrl());
+        assertFalse(svc.belowMinimum(PACK_ID, "1.0.0"), "not installed yet: nothing to update");
+        svc.install(PACK_ID);
+        assertTrue(svc.belowMinimum(PACK_ID, "1.0.1"));
+        assertFalse(svc.belowMinimum(PACK_ID, "1.0.0"));
+        assertFalse(svc.belowMinimum(PACK_ID, null));
+
+        svc.recordUpgradeFailure(PACK_ID, new IllegalStateException("registry unreachable"));
+        var st = svc.status(PACK_ID);
+        assertEquals(NativePackService.STATE_FAILED, st.getState());
+        assertEquals(VERSION, st.getInstalledVersion());
+        assertNotNull(st.getErrorCode());
+        assertTrue(svc.isReady(PACK_ID), "the installed version keeps working");
+
+        svc.clearUpgradeFailure(PACK_ID);
+        assertEquals(NativePackService.STATE_READY, svc.status(PACK_ID).getState());
+        assertNull(svc.status(PACK_ID).getErrorCode());
     }
 
     @Test
