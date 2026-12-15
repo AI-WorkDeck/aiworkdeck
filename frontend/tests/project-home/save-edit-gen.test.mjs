@@ -92,7 +92,7 @@ test('export_document reads the generation before storing and returns it with th
     } },
     withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
     editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
-    isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {},
+    isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
   }
   const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })

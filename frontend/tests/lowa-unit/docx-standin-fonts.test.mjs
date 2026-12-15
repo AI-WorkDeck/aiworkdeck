@@ -6,9 +6,22 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { loadWorkerFunctions } from './_workerFns.mjs'
 
-const { dropDocDefaultFonts, zipRewrite, statedDefaults, pruneUnstatedDefaults } = loadWorkerFunctions([
+const { dropDocDefaultFonts, zipRewrite, statedDefaults, pruneUnstatedDefaults, deflateChanges } = loadWorkerFunctions([
   'dropDocDefaultFonts', 'crc32Bytes', 'zipRewrite', 'xmlChildAttrs', 'xmlInner', 'defaultParaStyleBlock', 'statedDefaults',
-  'pruneProps', 'mergeAttrs', 'pruneWrapped', 'pruneUnstatedDefaults'])
+  'pruneProps', 'mergeAttrs', 'pruneWrapped', 'pruneUnstatedDefaults', 'deflateRaw', 'deflateChanges'])
+// 中央目录里每个部件的压缩方法（0 不压缩，8 deflate）
+function methods(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
+  let eocd = u8.length - 22
+  while (dv.getUint32(eocd, true) !== 0x06054b50) eocd--
+  const out = {}
+  for (let i = 0, p = dv.getUint32(eocd + 16, true); i < dv.getUint16(eocd + 10, true); i++) {
+    const n = dv.getUint16(p + 28, true)
+    out[Buffer.from(u8.subarray(p + 46, p + 46 + n)).toString()] = dv.getUint16(p + 10, true)
+    p += 46 + n + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true)
+  }
+  return out
+}
 
 const STYLES = '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>'
   + '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:rPr><w:rFonts w:eastAsia="OpenSymbol"/></w:rPr></w:style>'
@@ -72,4 +85,26 @@ test('zipRewrite replaces and removes parts and keeps the others byte for byte',
   assert.deepEqual([...await back.file('word/media/image1.png').async('uint8array')], [137, 80, 78, 71, 1, 2, 3])
   assert.equal(zipRewrite(src, { 'word/missing.xml': next }), null)
   assert.equal(zipRewrite(new Uint8Array(10), { 'word/styles.xml': next }), null)
+})
+
+test('rewritten parts are deflated (method 8), read back exactly, and keep the file small', async () => {
+  const zip = new JSZip()
+  zip.file('[Content_Types].xml', '<Types/>')
+  zip.file('word/document.xml', '<w:document>' + '正文'.repeat(500) + '</w:document>')
+  zip.file('word/styles.xml', STYLES.repeat(200))
+  zip.file('word/theme/theme1.xml', '<a:theme/>')
+  const src = new Uint8Array(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+  const styles = new Uint8Array(Buffer.from(dropDocDefaultFonts(STYLES, { eastAsia: 'OpenSymbol' }).repeat(200), 'latin1'))
+  const changes = await deflateChanges({ 'word/styles.xml': styles, 'word/theme/theme1.xml': null })
+  const out = zipRewrite(src, changes)
+  const m = methods(out)
+  assert.equal(m['word/styles.xml'], 8)
+  assert.equal(m['word/document.xml'], 8, 'untouched parts keep their own method')
+  assert.equal(m['word/theme/theme1.xml'], undefined)
+  const back = await JSZip.loadAsync(out, { checkCRC32: true })
+  assert.deepEqual([...await back.file('word/styles.xml').async('uint8array')], [...styles])
+  const stored = zipRewrite(src, { 'word/styles.xml': styles, 'word/theme/theme1.xml': null })
+  assert.equal(methods(stored)['word/styles.xml'], 0)
+  assert.ok(out.length * 5 < stored.length, `deflated ${out.length} vs stored ${stored.length}`)
+  assert.ok(out.length < src.length * 1.2, `deflated ${out.length} vs source ${src.length}`)
 })

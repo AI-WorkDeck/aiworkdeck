@@ -2887,7 +2887,8 @@ function crc32Bytes(u8) {
   }
   return (c ^ -1) >>> 0;
 }
-// 纯函数：改写 ZIP 里的部件。changes：部件名 → 新内容（Uint8Array，不压缩存放）或 null（删掉这个部件）；
+// 纯函数：改写 ZIP 里的部件。changes：部件名 → 新内容（Uint8Array 不压缩存放；{ raw, deflated } 按 deflate 存放）
+// 或 null（删掉这个部件）；
 // 其余部件原样拷贝。changes 里有找不到的部件、或不认识的格式时返回 null。
 function zipRewrite(u8, changes) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
@@ -2908,20 +2909,22 @@ function zipRewrite(u8, changes) {
   const parts = [];
   let size = 0;
   for (const e of byLocal) {
-    const data = Object.prototype.hasOwnProperty.call(changes, e.name) ? changes[e.name] : undefined;
-    if (data === null) { e.dropped = true; continue; }
+    const change = Object.prototype.hasOwnProperty.call(changes, e.name) ? changes[e.name] : undefined;
+    if (change === null) { e.dropped = true; continue; }
     e.newLocal = size;
     let part;
-    if (data) {
-      e.crc = crc32Bytes(data); e.size = data.length;
+    if (change) {
+      // Uint8Array：不压缩存放（方法 0）；{ raw, deflated }：deflate 压缩（方法 8），CRC 与原长按 raw 算
+      const raw = change.raw || change, stored = change.deflated || raw;
+      e.method = change.deflated ? 8 : 0; e.crc = crc32Bytes(raw); e.size = raw.length; e.csize = stored.length;
       const nameBytes = u8.subarray(e.cd + 46, e.cd + 46 + e.nameLen);
-      part = new Uint8Array(30 + nameBytes.length + data.length);
+      part = new Uint8Array(30 + nameBytes.length + stored.length);
       const h = new DataView(part.buffer);
       h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, dv.getUint16(e.cd + 8, true) & 0x0800, true);
-      h.setUint16(8, 0, true); h.setUint32(10, dv.getUint32(e.cd + 12, true), true);
-      h.setUint32(14, e.crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+      h.setUint16(8, e.method, true); h.setUint32(10, dv.getUint32(e.cd + 12, true), true);
+      h.setUint32(14, e.crc, true); h.setUint32(18, e.csize, true); h.setUint32(22, e.size, true);
       h.setUint16(26, nameBytes.length, true); h.setUint16(28, 0, true);
-      part.set(nameBytes, 30); part.set(data, 30 + nameBytes.length);
+      part.set(nameBytes, 30); part.set(stored, 30 + nameBytes.length);
     } else part = u8.subarray(e.local, e.end);
     parts.push(part); size += part.length;
   }
@@ -2932,8 +2935,8 @@ function zipRewrite(u8, changes) {
     const rec = u8.slice(e.cd, e.cd + e.len), h = new DataView(rec.buffer);
     h.setUint32(42, e.newLocal, true);
     if (e.crc != null) {
-      h.setUint16(8, h.getUint16(8, true) & 0x0800, true); h.setUint16(10, 0, true);
-      h.setUint32(16, e.crc, true); h.setUint32(20, e.size, true); h.setUint32(24, e.size, true);
+      h.setUint16(8, h.getUint16(8, true) & 0x0800, true); h.setUint16(10, e.method, true);
+      h.setUint32(16, e.crc, true); h.setUint32(20, e.csize, true); h.setUint32(24, e.size, true);
     }
     parts.push(rec); size += rec.length; kept++;
   }
@@ -3064,7 +3067,8 @@ function byteStringToU8(s) {
   return u;
 }
 // 导出后按原文件改写：缺省只留原文件写过的、主题放回原样或去掉、占位字体名写成空名（dropDocDefaultFonts）。
-function restoreStatedDocx(u8) {
+// 返回要改的部件（部件名 → 新内容或 null = 删掉），没有要改的返回 null。读 xModel 的部分都在这里同步做完。
+function statedDocxChanges(u8) {
   const url = 'file:///tmp/ai_export_stated.docx';
   const sfa = css.ucb.SimpleFileAccess.create(context);
   try { if (sfa.exists(url)) sfa.kill(url); } catch (e) {}
@@ -3106,8 +3110,20 @@ function restoreStatedDocx(u8) {
       }
     }
   } finally { try { sfa.kill(url); } catch (e) {} }
-  if (!Object.keys(changes).length) return u8;
-  return zipRewrite(u8, changes) || u8;
+  return Object.keys(changes).length ? changes : null;
+}
+// 改写的部件压缩存放（dev-board#2375 复核 S1：不压缩的话 Word 写的文件存一次大 3-17 倍）。
+// CompressionStream 只有异步接口，所以有改写时 export_document 返回 Promise。
+function deflateRaw(data) {
+  const cs = new CompressionStream('deflate-raw');
+  const w = cs.writable.getWriter();
+  w.write(data); w.close();
+  return new Response(cs.readable).arrayBuffer().then(b => new Uint8Array(b));
+}
+function deflateChanges(changes) {
+  const names = Object.keys(changes), out = {};
+  return Promise.all(names.map(n => changes[n] === null ? null : deflateRaw(changes[n]).then(d => { out[n] = { raw: changes[n], deflated: d }; })))
+    .then(() => { for (const n of names) if (changes[n] === null) out[n] = null; return out; });
 }
 // 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
 // （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
@@ -9668,6 +9684,7 @@ const EXEC = {
     if (!xModel || xModel !== bootBlankModel || !isWriterDoc()) return { success: true, skipped: true };
     const t0 = performance.now();
     const ex = EXEC.export_document({ name: 'warm.docx' });
+    if (ex && typeof ex.then === 'function') return { success: true, skipped: true }; // 空白开机文档不会走改写，防万一
     if (!ex || !ex.success) return { success: false, message: (ex && ex.message) || 'warm export failed' };
     const r = EXEC.load_document({ name: 'warm.docx', bytes: ex.bytes });
     try { if (xModel && xModel.isModified()) xModel.setModified(false); } catch (e) { /* ignore */ }
@@ -9738,11 +9755,20 @@ const EXEC = {
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
+    const done = function (bytes) {
+      log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+    };
+    let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
-      try { u8 = restoreStatedDocx(u8); } catch (e) { log('restoreStatedDocx: ' + errStr(e)); }
+      try { changes = statedDocxChanges(u8); } catch (e) { log('statedDocxChanges: ' + errStr(e)); }
     }
-    log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
-    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+    if (!changes) return done(u8);
+    // 改写的部件压缩后再拼回；压缩不了（没有 CompressionStream 等）就不压缩存放，改写本身不丢
+    const stored = function () { return done(zipRewrite(u8, changes) || u8); };
+    if (typeof CompressionStream !== 'function') return stored();
+    return deflateChanges(changes).then(function (c) { return done(zipRewrite(u8, c) || u8); },
+      function (e) { log('deflateChanges: ' + errStr(e)); return stored(); });
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落

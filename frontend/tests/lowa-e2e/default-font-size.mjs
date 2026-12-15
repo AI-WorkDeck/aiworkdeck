@@ -67,6 +67,12 @@ const DEBUG = `debug_layout() {
   }
   return { success: true, sizes: Array.from(sizes), starts };
 },
+// 不改写的导出（引擎原样，即改动前 master 的大小）：临时清掉打开时记下的原文件信息再导出
+debug_raw_export() {
+  const keep = [statedDocx, standInScriptFonts];
+  statedDocx = null; standInScriptFonts = {};
+  try { return EXEC.export_document({ name: 'raw.docx' }); } finally { statedDocx = keep[0]; standInScriptFonts = keep[1]; }
+},
 // 打开后按一次撤销：打开时补的缺省不在撤销栈里，撤销不改任何东西，文档也不变成已修改（dev-board#2375）
 debug_undo_once() {
   const um = xModel.getUndoManager(), possible = !!um.isUndoPossible();
@@ -89,7 +95,7 @@ debug_symbol_starts() {
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts","debug_undo_once"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts","debug_undo_once","debug_raw_export"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -128,6 +134,19 @@ function unstatedIn(saved, orig) {
   for (const tag of COMPARED) if (a[tag] && !b[tag]) extra.push(tag)
   return Array.from(new Set(extra))
 }
+// 中央目录里每个部件的压缩方法
+function zipMethods(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
+  let eocd = u8.length - 22
+  while (dv.getUint32(eocd, true) !== 0x06054b50) eocd--
+  const out = {}
+  for (let i = 0, p = dv.getUint32(eocd + 16, true); i < dv.getUint16(eocd + 10, true); i++) {
+    const n = dv.getUint16(p + 28, true)
+    out[Buffer.from(u8.subarray(p + 46, p + 46 + n)).toString()] = dv.getUint16(p + 10, true)
+    p += 46 + n + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true)
+  }
+  return out
+}
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {
   for (const uilang of ['zh-CN', 'en-US']) {
@@ -165,6 +184,20 @@ try {
       const undo2 = await ok('debug_undo_once')
       check(label + '：重开后撤销一次，什么都不变、不算修改', !undo2.possible && !undo2.modified, undo2)
       if (!name.includes('（不动）')) check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
+    }
+    // Word 写的真文件（template-sample）：改写的部件压缩存放（方法 8），存出来不比引擎原样大 20% 以上（复核 S1）
+    if (uilang === 'zh-CN') {
+      const sample = fs.readFileSync(path.resolve(here, '../../../backend/src/test/resources/fixtures/template-sample.docx'))
+      await ok('load_document', { name: 'a.docx', bytes: Array.from(sample), authorName: '测试用户' })
+      const raw = (await ok('debug_raw_export')).bytes
+      const out = Uint8Array.from(await exportDocx())
+      const m = zipMethods(out)
+      const rewritten = ['word/styles.xml', 'word/theme/theme1.xml'].filter(n => n in m)
+      check('template-sample：改写的部件压缩存放（方法 8）', rewritten.length > 0 && rewritten.every(n => m[n] === 8), m)
+      const rawLen = Object.keys(raw).length
+      check('template-sample：存盘大小不超过引擎原样的 1.2 倍', out.length <= rawLen * 1.2, { saved: out.length, raw: rawLen })
+      const back = await JSZip.loadAsync(out, { checkCRC32: true })
+      check('template-sample：压缩包完好（CRC 校验）', !!back.file('word/document.xml'), Object.keys(back.files).length)
     }
     await page.close()
   }
