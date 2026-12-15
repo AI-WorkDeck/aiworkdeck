@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 导出时去掉引擎占位字体（dev-board#2375）：styles.xml 改写与 ZIP 部件替换两个纯函数。
+// 导出时把引擎占位字体写成空名（dev-board#2375）：styles.xml 改写与 ZIP 部件替换两个纯函数。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
@@ -11,17 +11,17 @@ const { dropDocDefaultFonts, zipReplaceEntry } = loadWorkerFunctions(['dropDocDe
 const STYLES = '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/><w:sz w:val="21"/></w:rPr></w:rPrDefault></w:docDefaults>'
   + '<w:style w:styleId="Heading"><w:rPr><w:rFonts w:ascii="Liberation Sans" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/></w:rPr></w:style></w:styles>'
 
-test('only the docDefaults rFonts loses the stand-in names; other styles keep theirs', () => {
+test('only the docDefaults rFonts gets empty names for the stand-ins; other styles keep theirs', () => {
   const out = dropDocDefaultFonts(STYLES, { eastAsia: 'OpenSymbol', cs: 'OpenSymbol' })
-  assert.ok(out.includes('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'))
+  assert.ok(out.includes('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="" w:cs=""/>'))
   assert.ok(out.includes('<w:rFonts w:ascii="Liberation Sans" w:eastAsia="OpenSymbol" w:cs="OpenSymbol"/>'))
-  assert.equal(out.length, STYLES.length - ' w:eastAsia="OpenSymbol" w:cs="OpenSymbol"'.length)
+  assert.equal(out.length, STYLES.length - 2 * 'OpenSymbol'.length)
 })
 
 test('a font the file named, or a different value, is kept', () => {
   assert.equal(dropDocDefaultFonts(STYLES, { eastAsia: 'SimSun' }), STYLES)
   const one = dropDocDefaultFonts(STYLES, { cs: 'OpenSymbol' })
-  assert.ok(one.includes('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="OpenSymbol"/>'))
+  assert.ok(one.includes('<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="OpenSymbol" w:cs=""/>'))
   assert.equal(dropDocDefaultFonts('<w:styles/>', { eastAsia: 'OpenSymbol' }), '<w:styles/>')
 })
 

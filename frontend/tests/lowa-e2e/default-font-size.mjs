@@ -6,7 +6,7 @@
 // 没有样式部件的外来 docx 按正文定：以中文为主用中文版 Word 的 10.5 磅等线，否则用英文版 Microsoft 365 Word 的
 // 12 磅 Aptos、段后 8 磅、1.16 倍行距；打开时就是这个字号。两种界面语言都跑一遍。
 // 有 docDefaults 没有 pPrDefault 的外来 docx 只补段落缺省（同一个按正文定的口径）；文件没写中文/复杂文种字体时
-// 存盘不写引擎的占位字体（OpenSymbol 等），打开时也不改字体（dev-board#2375）。
+// 存盘把引擎的占位字体（OpenSymbol 等）写成空名，打开时屏幕字体不变（dev-board#2375）。
 //
 // Run:  npm run test:lowa-default-font-size   (from frontend/)
 //       NEW_DOC_TEMPLATE_DIR=<dir> 可指向旧模板做负对照。
@@ -91,25 +91,25 @@ const check = (label, ok, detail) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + 
 const CASES = [
   // 新建模板：段距、孤行控制与中文字体都写明编辑器显示的值，Word 里第一次保存前后页数才一致。
   // [标签, 模板, 带样式, 正文, 屏幕上的「中文字号/西文字号 中文字体/西文字体」(null = 只比字号), 存盘的 docDefaults]
-  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: undefined, after: '0', line: '240', widow: 'off', sz: '21' }],
-  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: undefined, after: '0', line: '240', widow: 'off', sz: '21' }],
-  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: undefined, after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: undefined, after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: undefined, ascii: '等线', widow: 'on' }],
-  ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: undefined, ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
-  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: undefined, ascii: '等线', widow: 'on' }],
-  ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: undefined, ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
-  ['外来 docDefaults 为空·英文正文', 'blank-a4.docx', 'e', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: undefined, ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '22' }],
+  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '22' }],
+  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: '', ascii: '等线', widow: 'on' }],
+  ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: '', ascii: '等线', widow: 'on' }],
+  ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  ['外来 docDefaults 为空·英文正文', 'blank-a4.docx', 'e', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
   // 中文正文：中英文版 Word 的模板不一样，只能对上一种，保持引擎原样（与改动前一致：Calibri 11、段后 0）。
   // 引擎原样屏幕上中文 10.5、存盘只存得下 11，重开会变——这是改动前就有的，这两条不查重开。
   ['外来 docDefaults 为空·中文正文（不动）', 'blank-a4.docx', 'e', ZH, '10.5/11', { sz: '22', ascii: 'Calibri' }],
-  ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: undefined, ascii: 'Aptos', after: '0', line: '240' }],
+  ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '0', line: '240' }],
   ['外来只有段落缺省·中文正文（不动）', 'blank-a4.docx', 'r', ZH, '10.5/11', { sz: '22', ascii: 'Calibri', after: '0', line: '240' }],
   // 字号照文件（Word 显示 10 磅）；没有 pPrDefault，Word 用自己的段落缺省：西文段后 8 磅、1.16 倍，中文 0 磅单倍
   ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', widow: 'on' }],
   ['外来 docDefaults 无字号无段落缺省·英文正文', 'blank-a4.docx', 'b', EN, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', after: '160', line: '278', widow: 'on' }],
   // 有空的 pPrDefault：Word 用 0 磅单倍，不补；没写中文字体：存盘也不写（Word 存盘前后同一个回退字体）
-  ['外来有段落缺省、没写中文字体', 'blank-a4.docx', 'p', ZH, '10.5/10.5', { sz: '21', eastAsia: undefined, cs: undefined, after: '0' }],
+  ['外来有段落缺省、没写中文字体', 'blank-a4.docx', 'p', ZH, '10.5/10.5', { sz: '21', eastAsia: '', cs: '', after: '0' }],
 ]
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {

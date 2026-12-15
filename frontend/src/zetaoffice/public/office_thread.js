@@ -2688,7 +2688,7 @@ function docxHasStyles(u8) {
 // runs：有 docDefaults 但没有 rPrDefault——字体字号 Word 取自己的 Normal 模板（段落缺省有就照文件，没有也取模板）；
 // para：有 docDefaults 但没有 pPrDefault——字号照文件，段落间距 Word 用自己的（英文版段后 8 磅、1.16 倍行距），
 //       而引擎导出总会写一个 pPrDefault，存盘后 Word 改按 0 磅单倍排，分页跟着变。
-// asian / complex：缺省字体里写没写中文、复杂文种字体（含主题字体）。没写时 Word 自己挑。
+// asian / complex：缺省字体里写没写中文、复杂文种字体（含主题字体；写成空名也算没写）。没写时 Word 自己挑。
 // ZIP 里一个部件的原始字节，按字节一一对应成字符串（UTF-8 不解码）；没有这个部件返回 null。用引擎自带的 ZIP 读取。
 function zipEntryByteString(url, name) {
   const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
@@ -2716,7 +2716,7 @@ function docxMissingWordDefaults(u8, url) {
   const rPrDefault = (/<(?:\w+:)?rPrDefault[\s>][\s\S]*?<\/(?:\w+:)?rPrDefault>/.exec(text) || [''])[0];
   const fonts = (/<(?:\w+:)?rFonts\s[^>]*>/.exec(rPrDefault) || [''])[0];
   return { all: false, para: !hasPPrDefault,
-    asian: !/\s(?:\w+:)?eastAsia(?:Theme)?=/.test(fonts), complex: !/\s(?:\w+:)?cs(?:theme)?=/.test(fonts) };
+    asian: !/\s(?:\w+:)?eastAsia(?:Theme)?="[^"]/.test(fonts), complex: !/\s(?:\w+:)?cs(?:theme)?="[^"]/.test(fonts) };
 }
 // 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
@@ -2758,18 +2758,34 @@ function applyWordParaDefaults(model) {
   log('load_document: 无段落缺省，按' + (p.lang === 'zh' ? '中文' : '西文') + ' Word 补 / no pPrDefault, ' + p.lang + ' paragraph defaults');
 }
 // 文件没写中文/复杂文种字体时，引擎按界面语言挑一个本机字体占位（中文界面 OpenSymbol、英文界面 DejaVu Math TeX Gyre），
-// 存盘会写成 eastAsia="OpenSymbol"，Word 再换成宋体（dev-board#2375）。文档里的字体不动（换成别的名字会让回退
-// 字体变、屏幕重排，各机器字体不同结果也不同），只在导出时把缺省字体里这个占位名删掉，Word 和重开时的引擎都当作
-// 没写，跟存盘前一样。占位名按属性记下：eastAsia / cs → [引擎属性, 占位名]。每次打开文档都重记。
+// 存盘会写成 eastAsia="OpenSymbol"，Word 再换成宋体（dev-board#2375）。屏幕上的字体不动（换个名字回退字体就变，
+// 各机器字体不同，重排结果也不同），只在导出时把缺省字体里的占位名改写成空名：Word 把空名当作没写（引擎导出还带
+// 主题部件，属性删掉的话 Word 改取主题里的宋体）。文件写的是空名时（含我们存过的）引擎会用空名，这里换回占位字体，
+// 屏幕跟没写时一样，重开不跳。占位名按属性记下：eastAsia / cs → [引擎属性, 占位名]。每次打开文档都重记。
 let standInScriptFonts = {};
+let engineScriptFonts = null;
+// 引擎给新文档的中文/复杂文种缺省字体（即占位字体）：建一个不挂窗口的空文档读一次，缓存。
+function engineDefaultScriptFonts() {
+  if (engineScriptFonts) return engineScriptFonts;
+  const doc = context.getServiceManager().createInstanceWithContext('com.sun.star.text.TextDocument', context);
+  try {
+    doc.initNew();
+    const d = doc.createInstance('com.sun.star.text.Defaults');
+    engineScriptFonts = { CharFontNameAsian: String(d.getPropertyValue('CharFontNameAsian')), CharFontNameComplex: String(d.getPropertyValue('CharFontNameComplex')) };
+  } finally { try { doc.close(true); } catch (e) { try { doc.dispose(); } catch (e2) {} } }
+  return engineScriptFonts;
+}
 function recordStandInScriptFonts(model, missing) {
   const d = model.createInstance('com.sun.star.text.Defaults');
   for (const [attr, prop, unnamed] of [['eastAsia', 'CharFontNameAsian', missing.asian && !missing.all], ['cs', 'CharFontNameComplex', missing.complex]]) {
-    if (unnamed) standInScriptFonts[attr] = [prop, String(d.getPropertyValue(prop))];
+    if (!unnamed) continue;
+    let name = String(d.getPropertyValue(prop));
+    if (!name) { name = engineDefaultScriptFonts()[prop]; if (name) d.setPropertyValue(prop, name); }
+    if (name) standInScriptFonts[attr] = [prop, name];
   }
   if (Object.keys(standInScriptFonts).length) log('load_document: 文件没写的文种字体，导出时不写占位名 / unnamed script fonts, stand-ins ' + JSON.stringify(standInScriptFonts));
 }
-// 纯函数：styles.xml（字节串）里 rPrDefault 的 rFonts 删掉值等于占位名的属性。names：attr → 占位名（已是 UTF-8 字节串）。
+// 纯函数：styles.xml（字节串）里 rPrDefault 的 rFonts 把值等于占位名的属性改写成空名。names：attr → 占位名（已是 UTF-8 字节串）。
 function dropDocDefaultFonts(xml, names) {
   const block = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(xml);
   if (!block) return xml;
@@ -2778,7 +2794,7 @@ function dropDocDefaultFonts(xml, names) {
   let out = tag[0];
   for (const attr in names) {
     const v = String(names[attr]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    out = out.split(' w:' + attr + '="' + v + '"').join('');
+    out = out.split(' w:' + attr + '="' + v + '"').join(' w:' + attr + '=""');
   }
   if (out === tag[0]) return xml;
   const at = block.index + tag.index;
@@ -2847,7 +2863,7 @@ function zipReplaceEntry(u8, name, data) {
   for (const part of parts) { out.set(part, off); off += part.length; }
   return out;
 }
-// 导出的 docx 去掉缺省字体里的占位名（见 recordStandInScriptFonts）。用户之后改过缺省字体就不动。
+// 导出的 docx 把缺省字体里的占位名改写成空名（见 recordStandInScriptFonts）。用户之后改过缺省字体就不动。
 function dropStandInFontsFromDocx(u8) {
   const d = xModel.createInstance('com.sun.star.text.Defaults'), names = {};
   for (const attr in standInScriptFonts) {
