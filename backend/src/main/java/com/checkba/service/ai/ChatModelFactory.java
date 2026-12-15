@@ -541,8 +541,8 @@ public class ChatModelFactory {
     }
 
     static final java.util.Map<String, String> ZERO_RETENTION_DEFAULT_NO_VISION = java.util.Map.ofEntries(
-            java.util.Map.entry("zh-CN", "当前默认模型不能读取图片，版式检查未运行，也没有发送任何内容。请在设置中把「默认模型」换成能读图的模型后重试。"),
-            java.util.Map.entry("zh-TW", "目前的預設模型無法讀取圖片，版式檢查未執行，也沒有傳送任何內容。請在設定中把「預設模型」換成能讀圖的模型後再試一次。"),
+            java.util.Map.entry("zh-CN", "当前默认模型不能读取图片，版面检查未运行，也没有发送任何内容。请在设置中把「默认模型」换成能读图的模型后重试。"),
+            java.util.Map.entry("zh-TW", "目前的預設模型無法讀取圖片，版面檢查未執行，也沒有傳送任何內容。請在設定中把「預設模型」換成能讀圖的模型後再試一次。"),
             java.util.Map.entry("en-US", "The current default model cannot read images, so the layout check did not run and nothing was sent. In Settings, choose a Default Model that can read images, then try again."),
             java.util.Map.entry("ja-JP", "現在のデフォルトモデルは画像を読み取れないため、レイアウトチェックは実行されず、何も送信されていません。設定で画像を読み取れる「デフォルトモデル」を選んでから、もう一度お試しください。"),
             java.util.Map.entry("ko-KR", "현재 기본 모델은 이미지를 읽을 수 없어 레이아웃 검사를 실행하지 않았으며, 아무 내용도 전송하지 않았습니다. 설정에서 이미지를 읽을 수 있는 ‘기본 모델’을 선택한 후 다시 시도하세요."),
