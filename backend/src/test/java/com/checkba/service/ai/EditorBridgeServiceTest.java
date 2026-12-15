@@ -407,4 +407,82 @@ class EditorBridgeServiceTest {
         b.clearCurrentConversationId();
     }
 
+
+    // dev-board#2262: write receipts carry the editor's session and edit generation; the model never sees them.
+    private static EditorBridgeService answeringBridge(String conversationId, java.util.function.Function<String, Object> answer) {
+        SseEmitterService sse = mock(SseEmitterService.class);
+        ObjectMapper mapper = new ObjectMapper();
+        EditorBridgeService bridge = new EditorBridgeService(sse, mapper,
+                mock(com.checkba.service.telemetry.TelemetryService.class));
+        doAnswer(inv -> {
+            var payload = mapper.readTree((String) inv.getArgument(2));
+            if (payload.has("requestId")) {
+                Object data = answer.apply(payload.path("action").asText());
+                bridge.completeEditorAction(payload.path("requestId").asText(), conversationId, data != null, data, data == null ? "boom" : null);
+            }
+            return null;
+        }).when(sse).send(anyString(), anyString(), anyString());
+        bridge.setCurrentConversationId(conversationId);
+        return bridge;
+    }
+
+    @Test
+    void writeReceiptRecordsTheEditGenerationAndKeepsItOutOfTheToolOutput() {
+        var bridge = answeringBridge("conv-gen", action -> Map.of("success", true, "editSession", "doc-a", "editGen", 7));
+        try {
+            String output = bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "x"));
+            assertFalse(output.contains("editGen") || output.contains("editSession"), output);
+            assertTrue(output.contains("success"), output);
+            var mark = bridge.lastWriteMark("conv-gen");
+            assertEquals("doc-a", mark.editSession());
+            assertEquals(7L, mark.editGen());
+        } finally { bridge.clearCurrentConversationId(); }
+    }
+
+    @Test
+    void oldEditorOrFailedWriteLeavesTheLastWriteUnknown() {
+        var reply = new AtomicReference<Object>(Map.of("success", true, "editSession", "doc-a", "editGen", 7));
+        var bridge = answeringBridge("conv-old", action -> reply.get());
+        try {
+            bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "x"));
+            assertTrue(bridge.lastWriteMark("conv-old").known());
+            reply.set(Map.of("success", true)); // an editor without generations
+            bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "y"));
+            assertFalse(bridge.lastWriteMark("conv-old").known(), "an older receipt must not stand for a later write");
+            reply.set(Map.of("success", true, "editSession", "doc-a", "editGen", 9));
+            bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "z"));
+            reply.set(null); // the editor reported a failure: the document may still have changed
+            bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "w"));
+            assertFalse(bridge.lastWriteMark("conv-old").known());
+        } finally { bridge.clearCurrentConversationId(); }
+    }
+
+    @Test
+    void streamEndReceiptFillsTheMarkOnlyWhileItIsTheLatestWrite() {
+        var bridge = answeringBridge("conv-stream", action -> Map.of("success", true, "editSession", "doc-a", "editGen", 3));
+        try {
+            bridge.setStreamingMode("conv-stream", true);
+            assertFalse(bridge.lastWriteMark("conv-stream").known(), "a stream in progress is unknown");
+            String receipt = bridge.expectStreamEndReceipt("conv-stream");
+            assertFalse(bridge.lastWriteMark("conv-stream").known(), "unknown until the flush receipt arrives");
+            assertTrue(bridge.mayStillProveWrite("conv-stream"), "an awaited receipt may still prove a save");
+            assertTrue(bridge.completeEditorAction(receipt, "conv-stream", true, Map.of("editSession", "doc-a", "editGen", 12), null));
+            assertEquals(12L, bridge.lastWriteMark("conv-stream").editGen());
+            assertFalse(bridge.completeEditorAction(receipt, "conv-stream", true, Map.of(), null), "answered once");
+
+            String late = bridge.expectStreamEndReceipt("conv-stream");
+            bridge.executeEditorCommand("insert_at_cursor", Map.of("text", "x")); // a newer write replaces it
+            bridge.completeEditorAction(late, "conv-stream", true, Map.of("editSession", "doc-a", "editGen", 99), null);
+            assertEquals(3L, bridge.lastWriteMark("conv-stream").editGen(), "a late answer never wins");
+
+            String failed = bridge.expectStreamEndReceipt("conv-stream");
+            bridge.completeEditorAction(failed, "conv-stream", false, null, "stream_flush failed");
+            assertFalse(bridge.lastWriteMark("conv-stream").known());
+            assertFalse(bridge.mayStillProveWrite("conv-stream"), "a failed receipt can never prove a save");
+
+            bridge.expectStreamEndReceipt("conv-stream");
+            bridge.cleanupAfterRun("conv-stream");
+            assertNull(bridge.lastWriteMark("conv-stream"), "a new run starts without a mark");
+        } finally { bridge.clearCurrentConversationId(); }
+    }
 }

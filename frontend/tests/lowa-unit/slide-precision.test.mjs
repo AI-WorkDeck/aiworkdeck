@@ -535,7 +535,7 @@ function observeInsertListener(h) {
     assert.equal(calls.notifications, calls.modified ? 1 : 0, 'finish modification reporting before waking Qt');
     calls.wakes++;
   };
-  Object.assign(h.realm, { modifyListener: {}, exportInFlight: false, invalidateParaIndex() {},
+  Object.assign(h.realm, { modifyListener: {}, exportInFlight: false, invalidateParaIndex() {}, editGen: 0,
     post: cmd => { if (cmd === 'modified') calls.notifications++ } });
   Object.assign(h.realm.xModel, {
     removeModifyListener() { calls.removed++; calls.attached = false },

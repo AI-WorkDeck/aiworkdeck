@@ -19,6 +19,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
       } },
       withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, isWriterDoc: () => true, layoutHidesChanges: () => false,
       post: (cmd, payload) => events.push({ cmd, ...payload }), standInScriptFonts: {},
+      editReceipt: () => ({ editSession: 's', editGen: 0 }),
     }
     const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
     const result = run({ name: 'test.docx', saveSnapshotId })

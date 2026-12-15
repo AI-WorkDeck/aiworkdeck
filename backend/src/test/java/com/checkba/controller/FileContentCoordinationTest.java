@@ -348,6 +348,42 @@ class FileContentCoordinationTest {
         } finally { release.countDown(); pool.shutdownNow(); }
     }
 
+    // dev-board#2262: a COMPLETE save records the edit generation it was exported at, per file and editor session.
+    private com.checkba.service.ProjectFileContentService content() {
+        return (com.checkba.service.ProjectFileContentService) ReflectionTestUtils.getField(controller, "contentService");
+    }
+
+    @Test void saveExportedBeforeTheLastWriteDoesNotCoverIt() throws Exception {
+        writeStorageToDocument();
+        assertEquals(200, saveResponse("A", "editor-a", "1", "doc-a", "4", null).getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-a", 5L), "exported at 4, the write was 5");
+        assertTrue(content().savedThrough(11L, "doc-a", 4L));
+        assertEquals(200, saveResponse("B", "editor-a", "2", "doc-a", "7", null).getStatusCode().value());
+        assertTrue(content().savedThrough(11L, "doc-a", 5L));
+    }
+
+    @Test void failedOrPartialSavesRecordNoEditGeneration() throws Exception {
+        writeStorageToDocument();
+        assertEquals(200, saveResponse("B", "editor-a", "2", "doc-a", "3", null).getStatusCode().value());
+        assertEquals(409, saveResponse("A", "editor-a", "1", "doc-a", "9", null).getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-a", 9L), "a rejected (stale) save covers nothing");
+        assertEquals(200, saveResponse("part", "editor-a", "3", "doc-a", "8", "100").getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-a", 8L), "an incomplete chunked upload covers nothing");
+        doThrow(new RuntimeException("disk full")).when(storage).save(anyString(), any());
+        assertNotEquals(200, saveResponse("C", "editor-a", "4", "doc-a", "6", null).getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-a", 6L), "a failed write covers nothing");
+    }
+
+    @Test void editGenerationIsPerFileAndPerEditorSession() throws Exception {
+        writeStorageToDocument();
+        assertEquals(200, saveResponse("A", "editor-a", "1", "doc-old", "100", null).getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-new", 5L), "a save from before an editor restart never counts");
+        assertFalse(content().savedThrough(12L, "doc-old", 5L), "a save of another document never counts");
+        assertEquals(200, saveResponse("B", "editor-a", "2", null, null, null).getStatusCode().value());
+        assertEquals(200, saveResponse("C", "editor-a", "3", "doc-x", "nope", null).getStatusCode().value());
+        assertFalse(content().savedThrough(11L, "doc-x", 0L), "no or malformed generation records nothing");
+    }
+
     private void writeStorageToDocument() {
         when(storage.save(anyString(), any())).thenAnswer(i -> {
             try (java.io.InputStream input = i.getArgument(1)) { Files.write(document, input.readAllBytes()); }
@@ -356,10 +392,18 @@ class FileContentCoordinationTest {
     }
 
     private org.springframework.http.ResponseEntity<java.util.Map<String, Object>> saveResponse(String body, String session, String seq) {
+        return saveResponse(body, session, seq, null, null, null);
+    }
+
+    private org.springframework.http.ResponseEntity<java.util.Map<String, Object>> saveResponse(String body, String session, String seq,
+            String editSession, String editGen, String totalSize) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setContentType("application/octet-stream"); request.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (session != null) request.setParameter("saveSession", session);
         if (seq != null) request.setParameter("saveSeq", seq);
+        if (editSession != null) request.setParameter("editSession", editSession);
+        if (editGen != null) request.setParameter("editGen", editGen);
+        if (totalSize != null) request.addHeader("X-File-Total-Size", totalSize);
         try (var auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session")).thenReturn(3L);
             return controller.uploadFile("11", null, null, "session", null, request);

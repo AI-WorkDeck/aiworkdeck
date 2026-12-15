@@ -390,6 +390,24 @@ let completionSeq = 0;
 // Semantic requests may outlive local candidate refreshes. They have their own
 // snapshot, but share the same cursor/text checks and document revision fence.
 let writingSnapshot = null;
+// dev-board#2262: edit generation for save and write receipts. editGen advances on every content change (modify
+// listener, end of a suspended batch, end of every AI write command); export_document reads it before storing,
+// and every AI command result carries it. editSession is new for each loaded document (and each worker), so a
+// number from an earlier load or engine never matches. Spurious advances are harmless: they only make a save
+// prove less, never more.
+let editGen = 0, editGenModel = null, editSession = '';
+function editReceipt() {
+  if (editGenModel !== xModel) {
+    editGenModel = xModel;
+    editSession = (self.crypto && typeof self.crypto.randomUUID === 'function') ? self.crypto.randomUUID()
+      : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  }
+  return { editSession: editSession, editGen: editGen };
+}
+// AI commands that may change the document: everything except known reads and exports.
+function agentMayWrite(action) {
+  return !FINAL_TEXT_READ_ACTIONS.has(action) && !/^(get_|list_|find_text|export_)/.test(action);
+}
 // Session-local, monotonic content generation; read-only exports do not advance it.
 let reviewRevision = 0, reviewModel = null;
 let viewChangeInFlight = 0;
@@ -6336,7 +6354,7 @@ function installModifyListener(model) {
       try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
       try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }
       if (!keep) invalidateParaIndex();
-      if (modifiedNow) post('modified');
+      if (modifiedNow) { editGen++; post('modified'); }
     },
     disposing() {},
   });
@@ -6360,6 +6378,7 @@ function resumeModifyListener() {
   if (--modifySuspended > 0 || !modifyListener) return;
   try { xModel.addModifyListener(modifyListener); } catch (e) {}
   invalidateParaIndex();
+  editGen++; // the batch may have changed the document while the listener was off
   try { if (!exportInFlight && xModel.isModified()) post('modified'); } catch (e) {}
 }
 
@@ -9537,6 +9556,8 @@ const EXEC = {
     // 导出是同步的、跑在这条 office 线程上，期间不可能有用户编辑挤进来，
     // 复原不会吃掉真实修改；宿主侧的 dirty 是另一套独立记账，也不受影响。
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
+    // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
+    const edit = editReceipt();
     // The office queue has now applied earlier IME/AI writes. Export is
     // synchronous: later input can only modify the model after this snapshot.
     if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
@@ -9570,7 +9591,7 @@ const EXEC = {
       try { u8 = dropStandInFontsFromDocx(u8); } catch (e) { log('dropStandInFontsFromDocx: ' + errStr(e)); }
     }
     log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
-    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8 }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -15640,6 +15661,12 @@ function execCommand(reqId, action, params) {
     delete CANCELLED[reqId];
     delete INFLIGHT[reqId];
     if (action === 'get_review_context' && result && result.success) result.cursorRectRaw = EXEC.get_cursor_rect();
+    // dev-board#2262: an AI write advances the generation when it has finished (async ones included), and every AI
+    // command result reports the document's session and generation; the host passes it to the backend unchanged.
+    if (params && params.__agent) {
+      if (agentMayWrite(action)) editGen++;
+      if (xModel && result && typeof result === 'object' && typeof result.then !== 'function') Object.assign(result, editReceipt());
+    }
     // Host toolbar and guest IME undo/redo share this completion path. Page
     // order can change without a count change, independently of save/typing.
     if (result && result.success && ['slide_add_page', 'slide_delete_page', 'slide_move_page', 'undo', 'redo'].includes(action)

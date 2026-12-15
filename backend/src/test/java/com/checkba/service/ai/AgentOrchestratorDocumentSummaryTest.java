@@ -437,6 +437,144 @@ class AgentOrchestratorDocumentSummaryTest {
         assertFalse(reply.contains("has been saved"));
     }
 
+    // dev-board#2262 (option A): "saved" only when a complete save of the written document, from the same editor
+    // session, has an edit generation at least as high as the receipt of the turn's last write.
+    private com.checkba.service.ProjectFileContentService savesWith(EditorBridgeService.WriteMark mark) {
+        var saves = com.checkba.service.ContentServiceTestSupport.create(
+                mock(com.checkba.repository.ProjectFileRepository.class), mock(com.checkba.storage.StorageServiceFactory.class),
+                mock(com.checkba.service.ProjectMemberService.class), mock(com.checkba.service.ProjectFileAccessService.class),
+                mock(com.checkba.storage.ProjectStorageResolver.class), mock(com.checkba.version.WorkSessionService.class));
+        orchestrator.setFileContentService(saves);
+        when(editor.lastWriteMark(any())).thenReturn(mark);
+        when(editor.mayStillProveWrite(any())).thenAnswer(inv -> mark != null && mark.known());
+        when(editor.isEditorConnected(any())).thenAnswer(inv -> connected.get());
+        orchestrator.summarySaveWaitMs = 150; // the real 20 s wait, shortened
+        orchestrator.summarySaveWaitPollMs = 10;
+        return saves;
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean connected = new java.util.concurrent.atomic.AtomicBoolean(true);
+
+    private static void later(long ms, Runnable action) {
+        Thread t = new Thread(() -> {
+            try { Thread.sleep(ms); } catch (InterruptedException e) { return; }
+            action.run();
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // Bounded wait (product decision): a covering save that lands while the fallback waits still gives "saved".
+    @Test
+    void saveLandingDuringTheWaitSaysSaved() {
+        var saves = savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L));
+        orchestrator.summarySaveWaitMs = 10_000;
+        saves.recordSavedEditGen(33L, "doc-a", 4L); // the mid-stream export landed first (M1)
+        later(100, () -> saves.recordSavedEditGen(33L, "doc-a", 5L));
+        long start = System.nanoTime();
+        runEmptySummaries();
+        assertTrue(persisted().contains(SAVED_ZH), persisted());
+        assertTrue(System.nanoTime() - start < 5_000_000_000L, "ends as soon as the save lands");
+    }
+
+    @Test
+    void noCoveringSaveWithinTheWaitStaysNeutral() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 4L);
+        long start = System.nanoTime();
+        runEmptySummaries();
+        assertTrue(System.nanoTime() - start >= 150_000_000L, "waited the whole bound");
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+    }
+
+    @Test
+    void stopSteeringOrALostPageEndsTheWaitAtOnce() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L));
+        orchestrator.summarySaveWaitMs = 10_000;
+        AgentInboxService inbox = mock(AgentInboxService.class);
+        var steering = new java.util.concurrent.atomic.AtomicBoolean();
+        when(inbox.hasPendingSteering(any())).thenAnswer(inv -> steering.get());
+        orchestrator.setInboxService(inbox);
+        java.util.List<Runnable> enders = List.of(
+                () -> orchestrator.setCancelled("doc-summary"),
+                () -> steering.set(true),
+                () -> connected.set(false));
+        for (Runnable end : enders) {
+            steering.set(false); connected.set(true);
+            later(100, end);
+            long start = System.nanoTime();
+            runEmptySummaries();
+            assertTrue(System.nanoTime() - start < 5_000_000_000L, "the wait ended early");
+            assertFalse(persisted().contains("文档已保存"), persisted());
+        }
+    }
+
+    // An old editor (no generation) or a failed flush receipt can never prove a save: no wait at all.
+    @Test
+    void unprovableReceiptDoesNotWait() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", null, null));
+        orchestrator.summarySaveWaitMs = 10_000;
+        long start = System.nanoTime();
+        runEmptySummaries();
+        assertTrue(System.nanoTime() - start < 2_000_000_000L);
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+    }
+
+    private static final String SAVED_ZH = "<final>正文已写入《起诉状.docx》，文档已保存。AI 没有生成修改说明，请浏览全文核对。</final>";
+    private static final String NEUTRAL_ZH = "<final>正文已发往《起诉状.docx》。AI 没有生成修改说明，请浏览全文核对；保存情况以编辑器显示的状态为准。</final>";
+
+    @Test
+    void saveCoveringTheLastWriteSaysSaved() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 5L);
+        runEmptySummaries();
+        assertTrue(persisted().contains(SAVED_ZH), persisted());
+    }
+
+    // M1: the save landed after the stream ended, but it was exported before the last write (generation 4 < 5)
+    @Test
+    void saveExportedBeforeTheLastWriteIsNotSaved() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 4L);
+        runEmptySummaries();
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+        assertFalse(persisted().contains("已保存"));
+    }
+
+    @Test
+    void saveOfAnotherOpenDocumentIsNotSaved() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(34L, "doc-a", 9L);
+        runEmptySummaries();
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+    }
+
+    // An editor restart or reload starts a new session; its old, higher number must not count.
+    @Test
+    void saveFromAnEarlierEditorSessionIsNotSaved() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-new", 5L)).recordSavedEditGen(33L, "doc-old", 100L);
+        runEmptySummaries();
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+    }
+
+    // An old editor sends no generation (or the flush receipt failed / never came): keep the neutral wording.
+    @Test
+    void noReceiptGenerationKeepsTheNeutralWording() {
+        var saves = savesWith(new EditorBridgeService.WriteMark("rcpt", null, null));
+        saves.recordSavedEditGen(33L, "doc-a", 9L);
+        runEmptySummaries();
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+        when(editor.lastWriteMark(any())).thenReturn(null);
+        runEmptySummaries();
+        assertTrue(persisted().contains(NEUTRAL_ZH), persisted());
+    }
+
+    @Test
+    void savedTextExistsInAllLocalesAndNamesTheDocument() {
+        assertEquals(AgentOrchestrator.SUMMARY_FALLBACK.keySet(), AgentOrchestrator.SUMMARY_FALLBACK_SAVED.keySet());
+        AgentOrchestrator.SUMMARY_FALLBACK_SAVED.forEach((locale, text) -> assertTrue(text.contains("{doc}"), locale));
+        appLanguage = "en-US";
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 6L);
+        runEmptySummaries();
+        assertTrue(persisted().contains("The text was written into \u201c起诉状.docx\u201d and the document has been saved."), persisted());
+    }
+
     // Option B: whatever the locale, the fallback states no save result; 20 locales, each names the document
     @Test
     void fallbackNeverSaysSavedInAnyLocale() {

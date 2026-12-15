@@ -98,10 +98,13 @@ export async function downloadLocalContent({ url, headers, onProgress, send = re
   return { bytes: response.bytes, metadata: { url, uid, actorId, sha256, size } }
 }
 
-/** Freeze the stamped bytes once. A retry cannot export again or mint a new operation identifier. */
-export async function createLocalContentSave(metadata, bytes, editRevision) {
+/**
+ * Freeze the stamped bytes once. A retry cannot export again or mint a new operation identifier.
+ * edit: { editSession, editGen } read at export (dev-board#2262), sent as headers; null when unknown.
+ */
+export async function createLocalContentSave(metadata, bytes, edit = null) {
   const owned = Uint8Array.from(bytes)
-  return { metadata: { ...metadata }, bytes: owned, editRevision, operationId: crypto.randomUUID(),
+  return { metadata: { ...metadata }, bytes: owned, edit, operationId: crypto.randomUUID(),
     sha256: await contentSha256(owned), attempted: false }
 }
 
@@ -118,9 +121,11 @@ function receipt(response, pending) {
 }
 
 function saveHeaders(pending, headers) {
+  const edit = pending.edit
   return { ...headers, [PROTOCOL]: '1', 'X-AWD-Operation-Id': pending.operationId,
     'X-AWD-File-Uid': pending.metadata.uid, 'X-AWD-Actor-Id': pending.metadata.actorId,
-    'X-AWD-Expected-SHA256': pending.metadata.sha256, 'X-AWD-Content-Length': String(pending.bytes.length) }
+    'X-AWD-Expected-SHA256': pending.metadata.sha256, 'X-AWD-Content-Length': String(pending.bytes.length),
+    ...(edit ? { 'X-AWD-Edit-Session': edit.editSession, 'X-AWD-Edit-Gen': String(edit.editGen) } : {}) }
 }
 function cancelled(pending) {
   return Object.assign(error(409, 'OPERATION_CANCELLED'), { operationFinished: true, requiresReload: true, operationId: pending.operationId })

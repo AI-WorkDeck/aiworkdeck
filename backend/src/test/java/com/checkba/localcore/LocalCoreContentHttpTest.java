@@ -142,6 +142,27 @@ class LocalCoreContentHttpTest {
         assertEquals(1L, receiptCount()); assertNoOwnedUploads();
     }
 
+    // dev-board#2262: a completed save reports the editor's session and edit generation; failures and old clients do not.
+    @Test void completedPutReportsTheEditGenerationButFailuresAndPlainClientsDoNot() throws Exception {
+        var seen = new java.util.ArrayList<String>();
+        http.onSavedEditGen((fileId, session, gen) -> seen.add(fileId + ":" + session + ":" + gen));
+        var plain = put(UUID.randomUUID(), SAVED);
+        assertEquals(200, handle(plain).getStatus());
+        assertEquals(List.of(), seen, "no headers, no generation");
+        UUID operation = UUID.randomUUID();
+        var withGen = put(operation, SAVED); withGen.addHeader(LocalCoreContentHttp.EDIT_SESSION, "doc-a"); withGen.addHeader(LocalCoreContentHttp.EDIT_GEN, "12");
+        assertEquals(409, handle(withGen).getStatus(), "stale expected SHA after the first save: nothing published");
+        assertEquals(List.of(), seen);
+        Files.writeString(document, ORIGINAL);
+        var again = put(UUID.randomUUID(), SAVED); again.addHeader(LocalCoreContentHttp.EDIT_SESSION, "doc-a"); again.addHeader(LocalCoreContentHttp.EDIT_GEN, "12");
+        assertEquals(200, handle(again).getStatus());
+        assertEquals(List.of("1001:doc-a:12"), seen);
+        Files.writeString(document, ORIGINAL);
+        var malformed = put(UUID.randomUUID(), SAVED); malformed.addHeader(LocalCoreContentHttp.EDIT_SESSION, "doc-a"); malformed.addHeader(LocalCoreContentHttp.EDIT_GEN, "-1");
+        assertEquals(200, handle(malformed).getStatus(), "a malformed generation never fails the save");
+        assertEquals(List.of("1001:doc-a:12"), seen, "a malformed generation is ignored, never recorded");
+    }
+
     @Test void cancelReturnsAnExactTerminalStateAndRejectsAnyLatePut() throws Exception {
         UUID operation = UUID.randomUUID();
         var cancel = receiptRequest(operation, bytes(SAVED).length); cancel.setMethod("DELETE");

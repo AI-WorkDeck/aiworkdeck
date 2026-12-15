@@ -475,15 +475,24 @@ public class FileController {
     }
 
     /**
-     * Editor save order (B7): {@code ?saveSession=<editor instance>&saveSeq=<n>}. Query parameters like
+     * Editor save order (B7): {@code ?saveSession=<editor instance>&saveSeq=<n>}, plus
+     * {@code &editSession=<loaded document>&editGen=<n>} (dev-board#2262). Query parameters like
      * mustExist, so an older server simply ignores them and no CORS preflight list changes. Missing or
      * malformed values mean an unfenced legacy upload (office-addin, mobile, recordings).
      */
     private static com.checkba.service.ProjectFileContentService.SaveOrder saveOrder(HttpServletRequest request) {
         String session = request.getParameter("saveSession"), seq = request.getParameter("saveSeq");
         if (!StringUtils.hasText(session) || session.length() > 128 || !StringUtils.hasText(seq)) return null;
-        try { return new com.checkba.service.ProjectFileContentService.SaveOrder(session, Long.parseLong(seq)); }
-        catch (NumberFormatException ignored) { return null; }
+        long order;
+        try { order = Long.parseLong(seq); } catch (NumberFormatException ignored) { return null; }
+        // dev-board#2262: the loaded document's session and edit generation at export. Malformed = not sent.
+        String editSession = request.getParameter("editSession"), editGen = request.getParameter("editGen");
+        Long generation = null;
+        if (StringUtils.hasText(editSession) && editSession.length() <= 128 && StringUtils.hasText(editGen)) {
+            try { generation = Long.parseLong(editGen); } catch (NumberFormatException ignored) { /* not sent */ }
+        }
+        return new com.checkba.service.ProjectFileContentService.SaveOrder(session, order,
+                generation == null ? null : editSession, generation);
     }
 
     /** Upload reception stays outside transactions and the version lock; publication uses the content service. */
