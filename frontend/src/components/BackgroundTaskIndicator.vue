@@ -186,6 +186,10 @@ const formatTime = (seconds) => {
   /* 浮标在浅色主题里也是墨底浅字，所以浅色取字面量；深色跟 --awd-* 令牌走 */
   --task-ink: #112925;
   --task-text: #E8EFEA;
+  /* 次级字也在墨底上：浅色页面的 --awd-text-2/3 落在墨底只有 1.3–1.9:1。两级都取深色主题的
+     text-2 #B5BFBB（任务卡底色比面板亮，text-3 只到 4.2:1），层级靠字号区分 */
+  --task-text-2: #B5BFBB;
+  --task-text-3: #B5BFBB;
   position: fixed;
   bottom: 24px;
   right: 24px;
@@ -196,6 +200,8 @@ const formatTime = (seconds) => {
 html[data-theme='dark'] .background-task-indicator {
   --task-ink: var(--awd-surface);
   --task-text: var(--awd-text);
+  --task-text-2: var(--awd-text-2);
+  --task-text-3: var(--awd-text-3);
 }
 
 .background-task-indicator.is-minimized {
@@ -464,7 +470,7 @@ html[data-theme='dark'] .background-task-indicator {
 
 .progress-text {
   font-size: 11px;
-  color: var(--awd-text-3);
+  color: var(--task-text-3);
   min-width: 30px;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -472,14 +478,14 @@ html[data-theme='dark'] .background-task-indicator {
 
 .task-message {
   font-size: 12px;
-  color: var(--awd-text-3);
+  color: var(--task-text-3);
   margin-bottom: 4px;
   line-height: 1.4;
 }
 
 .task-eta {
   font-size: 10px;
-  color: var(--awd-text-2);
+  color: var(--task-text-2);
 }
 
 /* Transition animations */
