@@ -239,8 +239,8 @@ const SITECUSTOMIZE = `# SPDX-FileCopyrightText: 2026 北京公富信息技术�
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # dev-board#2420: put the bundled Microsoft Visual C++ runtime (${MSVC_RUNTIME_DIR}/) on the DLL search path before any
 # native module loads, so the component works on Windows without the VC++ Redistributable installed. The runtime is
-# also preloaded: Windows reuses an already-loaded DLL of the same name, so this copy wins over older private copies
-# some wheels carry.
+# C++ standard library is also preloaded: Windows reuses an already-loaded DLL of the same name, so this copy wins over
+# older private copies some wheels carry (vcruntime140 is loaded by python.exe itself).
 import os as _os
 import sys as _sys
 if _sys.platform == 'win32':
@@ -250,7 +250,7 @@ if _sys.platform == 'win32':
         _os.environ['PATH'] = _d + _os.pathsep + _os.environ.get('PATH', '')
         try:
             import ctypes as _ctypes
-            for _n in ('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'msvcp140_1.dll'):
+            for _n in ('msvcp140.dll', 'msvcp140_1.dll'):
                 _p = _os.path.join(_d, _n)
                 if _os.path.isfile(_p):
                     _ctypes.WinDLL(_p)
@@ -262,31 +262,31 @@ function runPowerShell(script) {
   return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim()
 }
 
-/** Visual Studio's x64 CRT redistributable folder: VCToolsRedistDir if set (vcvars), else via vswhere. */
-function findMsvcRedistDir(env = process.env, { exists = fs.existsSync, readdir = (d) => fs.readdirSync(d), ps = runPowerShell } = {}) {
-  let redist = env.VCToolsRedistDir
-  if (!redist) {
-    const vswhere = path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
-    if (!exists(vswhere)) throw new Error(`Visual Studio not found (no VCToolsRedistDir, no ${vswhere})`)
-    const vs = ps(`& '${vswhere}' -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`)
-    const msvc = path.join(vs, 'VC', 'Redist', 'MSVC')
-    const versions = readdir(msvc).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
-      .sort((a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - a.split('.').map(Number)[i], 0))
-    if (!versions.length) throw new Error(`no VC redist version under ${msvc}`)
-    redist = path.join(msvc, versions[0])
-  }
-  const x64 = path.join(redist, 'x64')
+/**
+ * The x64 CRT redistributable folder of the Visual Studio Build Tools install made for this build (dev-board#2420):
+ * AWD_VS_BUILDTOOLS_PATH (set by pack-release.yml) -> VC\Redist\MSVC\<newest>\x64\Microsoft.VC14x.CRT. Never the
+ * runner's preinstalled Visual Studio and never "vswhere -latest".
+ */
+function findMsvcRedistDir(env = process.env, { readdir = (d) => fs.readdirSync(d) } = {}) {
+  const install = env.AWD_VS_BUILDTOOLS_PATH
+  if (!install) throw new Error('AWD_VS_BUILDTOOLS_PATH is not set: install the pinned Visual Studio Build Tools first (pack-release.yml)')
+  const msvc = path.join(install, 'VC', 'Redist', 'MSVC')
+  const versions = readdir(msvc).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+    .sort((a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - a.split('.').map(Number)[i], 0))
+  if (!versions.length) throw new Error(`no VC redist version under ${msvc}`)
+  const x64 = path.join(msvc, versions[0], 'x64')
   const crt = readdir(x64).filter((d) => /^Microsoft\.VC\d+\.CRT$/.test(d)).sort().pop()
   if (!crt) throw new Error(`no Microsoft.VC*.CRT folder under ${x64}`)
   return path.join(x64, crt)
 }
 
-/** Which Visual Studio supplied the runtime: version and edition (product id), for VERSION.txt / NOTICE.txt. */
+/** The Build Tools install that supplied the runtime: product, version and edition, for VERSION.txt / NOTICE.txt. */
 function describeVisualStudio(env = process.env, { exists = fs.existsSync, ps = runPowerShell } = {}) {
+  const install = env.AWD_VS_BUILDTOOLS_PATH
   const vswhere = path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
-  if (!exists(vswhere)) return 'unknown (vswhere not found)'
-  const q = (prop) => ps(`& '${vswhere}' -latest -products * -property ${prop}`)
-  return `${q('catalog_productDisplayVersion') || q('installationVersion')} (${q('productId')})`
+  if (!install || !exists(vswhere)) return `Visual Studio Build Tools at ${install || 'unknown'}`
+  const q = (prop) => ps(`& '${vswhere}' -path '${install}' -property ${prop}`)
+  return `${q('displayName') || 'Visual Studio Build Tools'} ${q('catalog_productDisplayVersion') || q('installationVersion')} (${q('productId')}) at ${install}`
 }
 
 const MSVC_NOTICE = (vs) => `Microsoft Visual C++ runtime libraries in this folder
@@ -295,8 +295,9 @@ The DLL files in this folder (${MSVC_RUNTIME_DLLS.join(', ')}) are Microsoft sys
 libraries. They are licensed by Microsoft under the Visual Studio license terms as "Distributable Code" and are
 redistributed here unmodified and under their original file names, with Microsoft's signatures, so the component runs on
 Windows without the Visual C++ Redistributable installed. They are not part of AI WorkDeck's AGPL-licensed code and the
-AGPL does not apply to them. Taken from the REDIST folder of the Visual Studio installation used for this build:
-${vs}. File versions and SHA-256: VERSION.txt.
+AGPL does not apply to them. Taken unmodified from the REDIST folder of the Visual Studio Build Tools installed for this
+build, used under the Visual Studio Community / Build Tools licence for an open-source project: ${vs}.
+File versions and SHA-256: VERSION.txt.
 `
 
 /** FileVersion of a DLL and whether its Authenticode signature is valid and Microsoft's (PowerShell on Windows). */
@@ -322,6 +323,9 @@ function versionAtLeast(version, min) {
  * Every DLL must carry a valid Microsoft Authenticode signature and FileVersion >= 14.40.
  */
 function bundleMsvcRuntime(libDir, env = process.env, deps = {}) {
+  if (env.AWD_MSVC_RUNTIME_DIR && (env.CI || env.GITHUB_ACTIONS)) {
+    throw new Error('AWD_MSVC_RUNTIME_DIR is not allowed in CI: the runtime must come from the pinned Build Tools REDIST folder')
+  }
   const src = env.AWD_MSVC_RUNTIME_DIR || (deps.findRedist || findMsvcRedistDir)(env)
   const inspect = deps.inspect || inspectDll
   const dest = path.join(libDir, MSVC_RUNTIME_DIR)

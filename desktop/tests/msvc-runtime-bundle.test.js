@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// dev-board#2420: Windows packs carry the VC++ runtime from Visual Studio's redist folder, Microsoft-signed and >= 14.40,
+// dev-board#2420: Windows packs carry the VC++ runtime from the REDIST folder of the Build Tools we install, Microsoft-signed and >= 14.40,
 // put it on the DLL path at interpreter start, and the DLL gate refuses an empty scan.
 const test = require('node:test')
 const assert = require('node:assert')
@@ -38,9 +38,12 @@ test('copies every runtime DLL, writes VERSION.txt (version + sha256) and sitecu
   assert.match(notice, /not part of AI WorkDeck's AGPL-licensed code/)
   assert.match(notice, /unmodified and under their original file names/)
   assert.match(notice, /17\.14\.5/)
+  assert.match(notice, /Visual Studio Community \/ Build Tools licence for an open-source project/)
   const site = fs.readFileSync(path.join(lib, 'sitecustomize.py'), 'utf8')
   assert.match(site, /os\.add_dll_directory\(_d\)/)
   assert.match(site, /_ctypes\.WinDLL\(_p\)/, 'the runtime is preloaded')
+  assert.match(site, /for _n in \('msvcp140\.dll', 'msvcp140_1\.dll'\):/, 'only the C++ library is preloaded (round 2 b)')
+  assert.doesNotMatch(site, /WinDLL[\s\S]*vcruntime140/, 'python.exe loads its own vcruntime140')
   assert.match(site, /if _sys\.platform == 'win32'/, 'a no-op on mac')
 })
 
@@ -68,11 +71,24 @@ test('fails when a runtime file is missing, and refuses to overwrite an existing
   assert.throws(() => bundleMsvcRuntime(lib, {}, { findRedist: () => source(t), inspect: signed, describeVs: () => 'x' }), /already ships/)
 })
 
-test('finds the newest x64 Microsoft.VC*.CRT folder under VCToolsRedistDir', () => {
-  const dirs = { 'R\\x64': ['Microsoft.VC143.CRT', 'Microsoft.VC143.OpenMP', 'Microsoft.VC143.MFC'] }
-  const readdir = (d) => dirs[d.replace(/\//g, '\\')] || []
-  const p = findMsvcRedistDir({ VCToolsRedistDir: 'R' }, { readdir, exists: () => true, ps: () => '' })
-  assert.match(p.replace(/\\/g, '/'), /R\/x64\/Microsoft\.VC143\.CRT$/)
+test('takes the newest CRT folder from the pinned Build Tools install, never another Visual Studio (round 2 c)', () => {
+  const dirs = {
+    'B/VC/Redist/MSVC': ['14.38.33130', '14.40.33807', 'v143', '14.9.0'],
+    'B/VC/Redist/MSVC/14.40.33807/x64': ['Microsoft.VC143.CRT', 'Microsoft.VC143.OpenMP', 'Microsoft.VC143.MFC'],
+  }
+  const readdir = (d) => dirs[d.replace(/\\/g, '/')] || []
+  const p = findMsvcRedistDir({ AWD_VS_BUILDTOOLS_PATH: 'B', VCToolsRedistDir: 'Enterprise' }, { readdir })
+  assert.strictEqual(p.replace(/\\/g, '/'), 'B/VC/Redist/MSVC/14.40.33807/x64/Microsoft.VC143.CRT')
+  assert.throws(() => findMsvcRedistDir({ VCToolsRedistDir: 'Enterprise' }, { readdir }), /AWD_VS_BUILDTOOLS_PATH is not set/)
+  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-python-service.js'), 'utf8')
+  assert.doesNotMatch(src.replace(/never "vswhere -latest"/, ''), /-latest/)
+})
+
+test('refuses an AWD_MSVC_RUNTIME_DIR override in CI (round 2 a)', (t) => {
+  for (const ci of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }]) {
+    assert.throws(() => bundleMsvcRuntime(tmp(t), { AWD_MSVC_RUNTIME_DIR: source(t), ...ci }, { inspect: signed, describeVs: () => 'x' }),
+      /not allowed in CI/)
+  }
 })
 
 test('the onnxruntime set from the 1.0.9 import tables is covered', () => {

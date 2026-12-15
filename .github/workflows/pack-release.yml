@@ -139,6 +139,31 @@ jobs:
         id: svc
         shell: bash
         run: echo "name=${{ inputs.pack_id }}" | sed 's/-runtime$/-service/' >> "$GITHUB_OUTPUT"
+      # dev-board#2420 (lawyer/GM): the VC++ runtime the Windows packs carry comes from a Visual Studio Build Tools
+      # install we make ourselves, not the runner's preinstalled Visual Studio. Pinned fixed-version bootstrapper
+      # (LTSC 17.10.19, build 17.10.36428.16, from Microsoft's VS 2022 release history); its SHA-256 is the hex in the
+      # URL and it must carry a valid Microsoft Authenticode signature.
+      - name: Install pinned Visual Studio Build Tools (VC++ runtime source)
+        if: matrix.plat == 'win-x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = '99941fccf389d06d1553dc8d2d5fbce60cfe73815b4a1d665c84075c15ded1ed'
+          $url = "https://download.visualstudio.microsoft.com/download/pr/b0de59a2-e178-4d03-8408-46f021d94a15/$sha/vs_BuildTools.exe"
+          $boot = Join-Path $env:RUNNER_TEMP 'vs_BuildTools.exe'
+          Invoke-WebRequest -Uri $url -OutFile $boot
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $boot).Hash.ToLower()
+          if ($got -ne $sha) { throw "vs_BuildTools.exe sha256 $got != $sha" }
+          $sig = Get-AuthenticodeSignature -LiteralPath $boot
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+            throw "vs_BuildTools.exe signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'awd-vs-buildtools'
+          $p = Start-Process -FilePath $boot -Wait -PassThru -ArgumentList @('--quiet', '--wait', '--norestart', '--nocache',
+            '--installPath', $dir, '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "vs_BuildTools.exe exit code $($p.ExitCode)" }
+          Get-ChildItem (Join-Path $dir 'VC\Redist\MSVC') | ForEach-Object { Write-Output "redist: $($_.Name)" }
+          "AWD_VS_BUILDTOOLS_PATH=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Bundle python service
         shell: bash
         run: |

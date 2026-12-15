@@ -127,8 +127,8 @@ checked against msoffcrypto-tool as an independent implementation.
 
 | Field | Value |
 |---|---|
-| Upstream | Microsoft Visual C++ v14 runtime, from the `VC\Redist\MSVC\<version>\x64\Microsoft.VC14x.CRT` folder of the Visual Studio installation on the Windows build runner |
+| Upstream | Microsoft Visual C++ v14 runtime, from the `VC\Redist\MSVC\<version>\x64\Microsoft.VC14x.CRT` folder of the Visual Studio Build Tools that `pack-release.yml` installs on the Windows runner for each build (pinned fixed-version `vs_BuildTools.exe` from Microsoft, SHA-256 and Microsoft signature checked; not the runner's preinstalled Visual Studio) |
 | Files | `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `msvcp140_atomic_wait.dll`, `msvcp140_codecvt_ids.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `concrt140.dll` |
-| License | Microsoft Visual Studio license terms, "Distributable Code" (listed in that Visual Studio version's REDIST list). Microsoft system libraries outside AI WorkDeck's AGPL code; the AGPL does not apply to them |
-| Local path | `lib/_awd_msvcrt/` inside the `pptx-runtime`, `mineru-runtime`, `kokoro-runtime` and `asr-runtime` Windows packs; `NOTICE.txt` and `VERSION.txt` there record the Visual Studio version and edition used, each file's version and SHA-256 |
+| License | Visual Studio Community / Build Tools licence terms (use for an open-source project), "Distributable Code" (listed in that Visual Studio version's REDIST list). Microsoft system libraries outside AI WorkDeck's AGPL code; the AGPL does not apply to them |
+| Local path | `lib/_awd_msvcrt/` inside the `pptx-runtime`, `mineru-runtime`, `kokoro-runtime` and `asr-runtime` Windows packs; `NOTICE.txt` and `VERSION.txt` there record the Build Tools version used, each file's version and SHA-256 |
 | Adaptation | None: unmodified, original file names, Microsoft Authenticode signatures kept and verified at build time, FileVersion ≥ 14.40; refreshed with every pack build (dev-board#2420) |
