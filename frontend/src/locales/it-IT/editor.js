@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Dati di iscrizione al registro delle imprese (Fonte: {source}; consultato il {date})",
     "companyTableNoDate": "Dati di iscrizione al registro delle imprese (Fonte: {source})",
     "replaceFullName": "Sostituisci solo con la denominazione completa: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Diapositiva titolo",
+    "TitleandContent": "Titolo e contenuto",
+    "SectionHeader": "Intestazione sezione",
+    "TwoContent": "Due contenuti",
+    "Comparison": "Confronto",
+    "TitleOnly": "Solo titolo",
+    "Blank": "Vuota",
+    "ContentwithCaption": "Contenuto con didascalia",
+    "PicturewithCaption": "Immagine con didascalia",
+    "TitleandVerticalText": "Titolo e testo verticale",
+    "VerticalTitleandText": "Titolo verticale e testo",
+  },
 }

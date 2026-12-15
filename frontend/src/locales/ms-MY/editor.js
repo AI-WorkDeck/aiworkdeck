@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Maklumat pendaftaran perniagaan (Sumber: {source}; dicari pada {date})",
     "companyTableNoDate": "Maklumat pendaftaran perniagaan (Sumber: {source})",
     "replaceFullName": "Ganti dengan nama penuh sah sahaja: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Slaid Tajuk",
+    "TitleandContent": "Tajuk dan Kandungan",
+    "SectionHeader": "Pengepala Seksyen",
+    "TwoContent": "Dua Kandungan",
+    "Comparison": "Perbandingan",
+    "TitleOnly": "Tajuk Sahaja",
+    "Blank": "Kosong",
+    "ContentwithCaption": "Kandungan dengan Kapsyen",
+    "PicturewithCaption": "Gambar dengan Kapsyen",
+    "TitleandVerticalText": "Tajuk dan Teks Menegak",
+    "VerticalTitleandText": "Tajuk Menegak dan Teks",
+  },
 }

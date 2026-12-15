@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Handelsregisterangaben (Quelle: {source}; abgefragt am {date})",
     "companyTableNoDate": "Handelsregisterangaben (Quelle: {source})",
     "replaceFullName": "Nur durch den vollständigen Namen ersetzen: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Titelfolie",
+    "TitleandContent": "Titel und Inhalt",
+    "SectionHeader": "Abschnittsüberschrift",
+    "TwoContent": "Zwei Inhalte",
+    "Comparison": "Vergleich",
+    "TitleOnly": "Nur Titel",
+    "Blank": "Leer",
+    "ContentwithCaption": "Inhalt mit Überschrift",
+    "PicturewithCaption": "Bild mit Überschrift",
+    "TitleandVerticalText": "Titel und vertikaler Text",
+    "VerticalTitleandText": "Vertikaler Titel und Text",
+  },
 }

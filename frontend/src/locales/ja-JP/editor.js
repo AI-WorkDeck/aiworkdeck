@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "商業登記情報（出典：{source}、照会日：{date}）",
     "companyTableNoDate": "商業登記情報（出典：{source}）",
     "replaceFullName": "正式名称のみに置換：{name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "タイトル スライド",
+    "TitleandContent": "タイトルとコンテンツ",
+    "SectionHeader": "セクション見出し",
+    "TwoContent": "2 つのコンテンツ",
+    "Comparison": "比較",
+    "TitleOnly": "タイトルのみ",
+    "Blank": "白紙",
+    "ContentwithCaption": "コンテンツ付きのタイトル",
+    "PicturewithCaption": "図付きのタイトル",
+    "TitleandVerticalText": "タイトルと縦書きテキスト",
+    "VerticalTitleandText": "縦書きタイトルと縦書きテキスト",
+  },
 }

@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Informações de registro empresarial (Fonte: {source}; consultado em {date})",
     "companyTableNoDate": "Informações de registro empresarial (Fonte: {source})",
     "replaceFullName": "Substituir apenas pela razão social completa: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Slide de título",
+    "TitleandContent": "Título e conteúdo",
+    "SectionHeader": "Cabeçalho da seção",
+    "TwoContent": "Duas partes de conteúdo",
+    "Comparison": "Comparação",
+    "TitleOnly": "Somente título",
+    "Blank": "Em branco",
+    "ContentwithCaption": "Conteúdo com legenda",
+    "PicturewithCaption": "Imagem com legenda",
+    "TitleandVerticalText": "Título e texto vertical",
+    "VerticalTitleandText": "Título vertical e texto",
+  },
 }

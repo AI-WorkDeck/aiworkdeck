@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Información del registro mercantil (Fuente: {source}; consultado el {date})",
     "companyTableNoDate": "Información del registro mercantil (Fuente: {source})",
     "replaceFullName": "Reemplazar solo por la denominación completa: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Diapositiva de título",
+    "TitleandContent": "Título y objetos",
+    "SectionHeader": "Encabezado de sección",
+    "TwoContent": "Dos objetos",
+    "Comparison": "Comparación",
+    "TitleOnly": "Solo el título",
+    "Blank": "En blanco",
+    "ContentwithCaption": "Contenido con título",
+    "PicturewithCaption": "Imagen con título",
+    "TitleandVerticalText": "Título y texto vertical",
+    "VerticalTitleandText": "Título vertical y texto",
+  },
 }

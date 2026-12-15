@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "व्यावसायिक पंजीकरण जानकारी (स्रोत: {source}; खोज की तिथि {date})",
     "companyTableNoDate": "व्यावसायिक पंजीकरण जानकारी (स्रोत: {source})",
     "replaceFullName": "केवल पूरे विधिक नाम से बदलें: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "शीर्षक स्लाइड",
+    "TitleandContent": "शीर्षक और सामग्री",
+    "SectionHeader": "अनुभाग शीर्षलेख",
+    "TwoContent": "दो सामग्री",
+    "Comparison": "तुलना",
+    "TitleOnly": "केवल शीर्षक",
+    "Blank": "रिक्त",
+    "ContentwithCaption": "कैप्शन के साथ सामग्री",
+    "PicturewithCaption": "कैप्शन के साथ चित्र",
+    "TitleandVerticalText": "शीर्षक और लंबवत पाठ",
+    "VerticalTitleandText": "लंबवत शीर्षक और पाठ",
+  },
 }

@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Informations d’immatriculation de la société (Source : {source} ; consulté le {date})",
     "companyTableNoDate": "Informations d’immatriculation de la société (Source : {source})",
     "replaceFullName": "Remplacer uniquement par la dénomination complète : {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Diapositive de titre",
+    "TitleandContent": "Titre et contenu",
+    "SectionHeader": "En-tête de section",
+    "TwoContent": "Deux contenus",
+    "Comparison": "Comparaison",
+    "TitleOnly": "Titre seul",
+    "Blank": "Vide",
+    "ContentwithCaption": "Contenu avec légende",
+    "PicturewithCaption": "Image avec légende",
+    "TitleandVerticalText": "Titre et texte vertical",
+    "VerticalTitleandText": "Titre vertical et texte",
+  },
 }

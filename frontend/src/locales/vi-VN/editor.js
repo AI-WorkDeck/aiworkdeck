@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Thông tin đăng ký doanh nghiệp (Nguồn: {source}; tra cứu ngày {date})",
     "companyTableNoDate": "Thông tin đăng ký doanh nghiệp (Nguồn: {source})",
     "replaceFullName": "Chỉ thay bằng tên đầy đủ hợp pháp: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Trang chiếu Tiêu đề",
+    "TitleandContent": "Tiêu đề và Nội dung",
+    "SectionHeader": "Đầu đề Phần",
+    "TwoContent": "Hai Nội dung",
+    "Comparison": "So sánh",
+    "TitleOnly": "Chỉ có Tiêu đề",
+    "Blank": "Trống",
+    "ContentwithCaption": "Nội dung có Chú thích",
+    "PicturewithCaption": "Hình ảnh có Chú thích",
+    "TitleandVerticalText": "Tiêu đề và Văn bản Dọc",
+    "VerticalTitleandText": "Tiêu đề Dọc và Văn bản",
+  },
 }

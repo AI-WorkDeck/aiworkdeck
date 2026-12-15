@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Στοιχεία εμπορικού μητρώου (Πηγή: {source}· αναζήτηση στις {date})",
     "companyTableNoDate": "Στοιχεία εμπορικού μητρώου (Πηγή: {source})",
     "replaceFullName": "Αντικατάσταση μόνο με την πλήρη επωνυμία: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Διαφάνεια τίτλου",
+    "TitleandContent": "Τίτλος και περιεχόμενο",
+    "SectionHeader": "Κεφαλίδα ενότητας",
+    "TwoContent": "Δύο περιεχόμενα",
+    "Comparison": "Σύγκριση",
+    "TitleOnly": "Μόνο τίτλος",
+    "Blank": "Κενή",
+    "ContentwithCaption": "Περιεχόμενο με λεζάντα",
+    "PicturewithCaption": "Εικόνα με λεζάντα",
+    "TitleandVerticalText": "Τίτλος και κατακόρυφο κείμενο",
+    "VerticalTitleandText": "Κατακόρυφος τίτλος και κείμενο",
+  },
 }

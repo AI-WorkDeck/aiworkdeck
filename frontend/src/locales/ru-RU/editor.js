@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Регистрационные сведения о компании (Источник: {source}; запрос от {date})",
     "companyTableNoDate": "Регистрационные сведения о компании (Источник: {source})",
     "replaceFullName": "Заменить только полным наименованием: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Титульный слайд",
+    "TitleandContent": "Заголовок и объект",
+    "SectionHeader": "Заголовок раздела",
+    "TwoContent": "Два объекта",
+    "Comparison": "Сравнение",
+    "TitleOnly": "Только заголовок",
+    "Blank": "Пустой слайд",
+    "ContentwithCaption": "Объект с подписью",
+    "PicturewithCaption": "Рисунок с подписью",
+    "TitleandVerticalText": "Заголовок и вертикальный текст",
+    "VerticalTitleandText": "Вертикальный заголовок и текст",
+  },
 }
