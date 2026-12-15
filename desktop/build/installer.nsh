@@ -136,7 +136,15 @@ SetCompressorDictSize 32
 
 !macro AwdRemoveUpdaterCache
   ${ifNot} ${isUpdated}
+    ; the copy always lands in the installing user's folder (electron-builder switches to the current context for it);
+    ; an all-users uninstaller runs in the all context, where $LOCALAPPDATA is ProgramData
+    ${if} $installMode == "all"
+      SetShellVarContext current
+    ${endIf}
     RMDir /r "$LOCALAPPDATA\${AWD_UPDATER_CACHE_DIR}"
+    ${if} $installMode == "all"
+      SetShellVarContext all
+    ${endIf}
   ${endIf}
 !macroend
 
