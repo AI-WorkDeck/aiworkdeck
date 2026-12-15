@@ -267,6 +267,58 @@ class AgentOrchestratorDocumentSummaryTest {
         assertFalse(reminder.contains("不代表已保存或已回读核验"), reminder);
     }
 
+    private static final AtomicInteger CALL_SEQ = new AtomicInteger();
+    private static AiMessage toolCall(String name) {
+        int n = CALL_SEQ.incrementAndGet();   // distinct arguments: the repeated-identical-call guard stays out of the way
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(name + "-" + n)
+                .name(name).arguments("{\"paragraphIndex\":" + n + "}").build()));
+    }
+
+    @Test
+    void toolEditsEndingWithNoTextGetTheSummaryRound() {
+        // dev-board#2413 (A-2255 en-3): edits made with tools, then a final answer with nothing for the user to read
+        // thinking only: the user sees nothing (an entirely empty answer is retried as an upstream error instead)
+        // (a thinking-only answer first gets the existing one-time protocol nudge; the second one ended the turn blank)
+        ScriptModel model = run(toolCall("doc_replace_at_anchor"), AiMessage.from("<thinking>改完了。</thinking>"),
+                AiMessage.from("<thinking>还是改完了。</thinking>"), AiMessage.from("<final>改写了第三条的付款期限。</final>"));
+        assertEquals(4, model.calls.get());
+        assertTrue(model.seenTools.get(3).isEmpty(), "the summary round offers no tools");
+        List<ChatMessage> summaryRound = model.seenMessages.get(3);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) summaryRound.get(summaryRound.size() - 1)).singleText();
+        assertTrue(reminder.contains("文档修改已完成"), reminder);
+        assertTrue(eventText("text_delta").contains("改写了第三条的付款期限"));
+    }
+
+    @Test
+    void toolEditsWithAnAnswerNeedNoExtraRound() {
+        ScriptModel model = run(toolCall("doc_replace_at_anchor"), AiMessage.from("已把第三条的付款期限改为 30 日。"));
+        assertEquals(2, model.calls.get());
+        assertTrue(eventText("text_delta").contains("30 日"));
+    }
+
+    @Test
+    void readOnlyTurnWithNoTextIsNotASummaryCase() {
+        ScriptModel model = run(toolCall("doc_get_document_text"), AiMessage.from("<thinking>读完了。</thinking>"),
+                AiMessage.from("<thinking>读完了。</thinking>"));
+        assertEquals(3, model.calls.get(), "nothing was edited: no report round after the protocol nudge");
+    }
+
+    @Test
+    void toolRoundsAfterAStreamedBodyAreCappedBySummaryRound() {
+        // dev-board#2413 (A-2255 zh-2): after the body, a model kept re-reading and re-editing for 15 rounds
+        List<AiMessage> script = new ArrayList<>();
+        script.add(startStream());
+        script.add(AiMessage.from("信件正文。", List.of(ToolExecutionRequest.builder().id("r0").name("doc_get_document_text").arguments("{}").build())));
+        for (int i = 0; i < 20; i++) script.add(toolCall("doc_get_document_text"));
+        ScriptModel model = new ScriptModel(script);
+        run(model);
+        int firstToolFree = -1;
+        for (int i = 2; i < model.seenTools.size(); i++) if (model.seenTools.get(i).isEmpty()) { firstToolFree = i; break; }
+        assertTrue(firstToolFree > 0, "a tool-free summary round came: " + model.seenTools.size());
+        assertTrue(firstToolFree <= 2 + AgentOrchestrator.POST_STREAM_TOOL_ROUND_CAP + 1,
+                "summary round after at most the cap of tool rounds, was round " + firstToolFree);
+    }
+
     @Test
     void existingFinalStaysOutOfDocumentAndNeedsNoExtraCall() {
         ScriptModel model = run(startStream(), AiMessage.from("信件正文。<final>调整了开头。</final>"));
