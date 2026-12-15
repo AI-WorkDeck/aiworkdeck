@@ -606,10 +606,16 @@ function deleteShownAtCaret(forward) {
     if (!(forward ? next.goRight(1, true) : next.goLeft(1, true)) || !String(next.getString())) return null;
     const one = shownText(next);
     try { if (!one || one.text !== '') return null; } finally { if (one) releaseUno(...one.runs.map(function (r) { return r.range; })); }
+    // to the paragraph edge; past it while nothing at all is shown (a hidden deleted paragraph mark), up to 20 paragraphs
     rest = body.createTextCursorByRange(vc);
-    if (forward) rest.gotoEndOfParagraph(true); else rest.gotoStartOfParagraph(true);
-    shown = shownText(rest);
-    if (!shown || !shown.runs.length) return { success: true, deleted: '' };   // nothing shown up to the paragraph edge
+    for (let n = 0; ; n++) {
+      if (forward) rest.gotoEndOfParagraph(true); else rest.gotoStartOfParagraph(true);
+      if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
+      shown = shownText(rest);
+      if (!shown) return null;
+      if (shown.runs.length) break;
+      if (shown.text !== '' || n >= 20 || !(forward ? rest.goRight(1, true) : rest.goLeft(1, true))) return null;   // a shown break or field: the engine's
+    }
     const run = forward ? shown.runs[0] : shown.runs[shown.runs.length - 1];
     ch = body.createTextCursorByRange(run.range.getStart());
     if (!forward && run.len > 1) ch.goRight(run.len - 1, false);
