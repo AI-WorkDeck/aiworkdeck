@@ -2,25 +2,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.storage;
 
+import com.checkba.model.entity.Project;
+import com.checkba.repository.ProjectRepository;
+import org.eclipse.jgit.storage.file.FileBasedConfig;
+import org.eclipse.jgit.util.FS;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
-/** dev-board#2207: a new project never adopts the id-keyed folder or memory repo of an earlier database's project. */
+/** dev-board#2207: a new project never adopts the id-keyed folder or memory of an earlier database's project. */
 class ProjectStoreQuarantineTest {
     @TempDir Path root;
+    @TempDir Path caseFolder;
+    final ProjectRepository projects = mock(ProjectRepository.class);
 
-    private ProjectStoreQuarantine quarantine() {
+    @SuppressWarnings("unchecked")
+    private ProjectStoreQuarantine quarantine(boolean enabled) {
         ProjectStorageResolver storage = mock(ProjectStorageResolver.class);
         when(storage.globalRoot()).thenReturn(root);
-        return new ProjectStoreQuarantine(storage);
+        ObjectProvider<ProjectRepository> pp = mock(ObjectProvider.class);
+        when(pp.getIfAvailable()).thenReturn(projects);
+        return new ProjectStoreQuarantine(storage, pp, enabled);
+    }
+
+    private ProjectStoreQuarantine quarantine() { return quarantine(true); }
+
+    private static Project project(long id, String localRoot) {
+        Project p = new Project();
+        p.setId(id);
+        p.setUid("uid-" + id + "-" + System.nanoTime());
+        p.setUserId(7L);
+        p.setLocalRoot(localRoot);
+        return p;
     }
 
     private Path write(String rel, String text) throws Exception {
@@ -30,65 +52,142 @@ class ProjectStoreQuarantineTest {
         return p;
     }
 
-    private List<Path> orphans() throws Exception {
+    private void memoryRepo(long id, String stampedLocalRoot) throws Exception {
+        write("repos/project-" + id + "-memory.git/config", "[core]\n\tbare = false\n");
+        write("repos/project-" + id + "-memory.git/objects/aa/bb", "memory object");
+        write("repos/memory-worktrees/project-" + id + "-memory/notes.md", "memory note");
+        if (stampedLocalRoot != null) {
+            FileBasedConfig c = new FileBasedConfig(root.resolve("repos/project-" + id + "-memory.git/config").toFile(), FS.DETECTED);
+            c.load();
+            c.setString("awd", null, "localRoot", stampedLocalRoot);
+            c.save();
+        }
+    }
+
+    private List<Path> orphanDirs() throws Exception {
         if (!Files.isDirectory(root.resolve("orphaned"))) return List.of();
         try (var s = Files.list(root.resolve("orphaned"))) {
             return s.filter(Files::isDirectory).sorted().toList();
         }
     }
 
+    private String config(long id, String key) throws Exception {
+        FileBasedConfig c = new FileBasedConfig(root.resolve("repos/project-" + id + "-memory.git/config").toFile(), FS.DETECTED);
+        c.load();
+        return c.getString("awd", null, key);
+    }
+
     @Test
-    void anOldProjectsFolderAndMemoryAreMovedAsideNotDeleted() throws Exception {
+    void anOldManagedProjectsFolderAndMemoryAreMovedAsideRecordedAndAnnounced() throws Exception {
         write("projects/1/contract.docx", "old contract");
-        write("repos/project-1-memory.git/objects/aa/bb", "old memory object");
-        write("repos/memory-worktrees/project-1-memory/notes.md", "old memory note");
+        memoryRepo(1, null);
         write("projects/2/other.docx", "another project");
 
-        quarantine().quarantineLeftovers(1, true);
+        var outcome = quarantine().quarantineLeftovers(project(1, null));
 
         assertFalse(Files.exists(root.resolve("projects/1")), "the new project 1 starts with an empty folder");
         assertFalse(Files.exists(root.resolve("repos/project-1-memory.git")), "and without the old memory");
         assertFalse(Files.exists(root.resolve("repos/memory-worktrees/project-1-memory")));
         assertEquals("another project", Files.readString(root.resolve("projects/2/other.docx")), "other ids untouched");
-        var moved = orphans();
-        assertEquals(3, moved.size(), moved.toString());
-        assertEquals("old contract", Files.readString(moved.stream().filter(p -> p.getFileName().toString().endsWith("projects-1")).findFirst().orElseThrow().resolve("contract.docx")));
-        assertTrue(moved.stream().anyMatch(p -> p.getFileName().toString().endsWith("repos-project-1-memory.git")
-                && Files.exists(p.resolve("objects/aa/bb"))), "memory history kept");
+        assertEquals(3, orphanDirs().size(), orphanDirs().toString());
+        assertTrue(orphanDirs().stream().anyMatch(p -> p.getFileName().toString().endsWith("projects-1") && Files.exists(p.resolve("contract.docx"))));
+        assertEquals(3, outcome.moved().size());
+        String record = Files.readString(outcome.recordFile());
+        assertTrue(record.contains("\"projectId\" : 1") && record.contains("contract") == false && record.contains("projects/1"), record);
         assertTrue(Files.readString(root.resolve("orphaned/README.txt")).contains("Nothing was deleted"));
+        // the record is the notice: the local message-centre source lists it, unread, until it is opened
+        ProjectStorageResolver storage = mock(ProjectStorageResolver.class);
+        when(storage.globalRoot()).thenReturn(root);
+        var source = new LocalStorageMessageCenterSource(storage);
+        var snapshot = source.list(7L, 20);
+        assertEquals(1, snapshot.items().size());
+        assertEquals(1, snapshot.unread());
+        assertTrue(snapshot.items().get(0).body().contains(root.resolve("orphaned").toString()), snapshot.items().get(0).body());
+        assertEquals(1L, snapshot.items().get(0).projectId());
+        source.markRead(7L, snapshot.items().get(0).id());
+        assertEquals(0, source.list(7L, 20).unread());
+        assertNull(source.target(7L, "../../etc/passwd").get("x"));
     }
 
+    /** Review M1: KW "database recovery" re-opens the same case folder on a fresh database; its memory is its own. */
     @Test
-    void aLocalFolderProjectKeepsTheManagedPathButStillGetsAFreshMemory() throws Exception {
+    void theSameCaseFolderReopenedOnAFreshDatabaseKeepsItsMemory() throws Exception {
+        String folder = caseFolder.toAbsolutePath().normalize().toString();
+        memoryRepo(3, folder);
         write("projects/3/contract.docx", "belongs to an old managed project 3");
-        write("repos/project-3-memory.git/HEAD", "ref: refs/heads/master");
 
-        quarantine().quarantineLeftovers(3, false);
+        var p = project(3, folder);
+        var outcome = quarantine().quarantineLeftovers(p);
 
+        assertTrue(Files.exists(root.resolve("repos/project-3-memory.git/objects/aa/bb")), "memory adopted, not moved");
+        assertTrue(Files.exists(root.resolve("repos/memory-worktrees/project-3-memory/notes.md")));
+        assertEquals(p.getUid(), config(3, "projectUid"), "re-stamped with the new uid");
         assertTrue(Files.exists(root.resolve("projects/3/contract.docx")), "a local-folder project never uses projects/{id}");
-        assertFalse(Files.exists(root.resolve("repos/project-3-memory.git")));
-        assertEquals(1, orphans().size());
+        assertTrue(outcome.moved().isEmpty());
     }
 
     @Test
-    void nothingThereOrAnEmptyFolderMovesNothing() throws Exception {
-        Files.createDirectories(root.resolve("projects/4"));
-        quarantine().quarantineLeftovers(4, true);
-        quarantine().quarantineLeftovers(5, true);
-        assertTrue(Files.isDirectory(root.resolve("projects/4")), "an empty folder is simply reused");
+    void memoryFromBeforeThisChangeIsKeptForALocalFolderProjectAndStamped() throws Exception {
+        String folder = caseFolder.toAbsolutePath().normalize().toString();
+        memoryRepo(4, null);
+        quarantine().quarantineLeftovers(project(4, folder));
+        assertTrue(Files.exists(root.resolve("repos/project-4-memory.git/objects/aa/bb")));
+        assertEquals(folder, config(4, "localRoot"));
+    }
+
+    @Test
+    void anotherFoldersMemoryIsMovedAwayFromALocalFolderProject() throws Exception {
+        memoryRepo(5, "/somewhere/else/case");
+        var outcome = quarantine().quarantineLeftovers(project(5, caseFolder.toString()));
+        assertFalse(Files.exists(root.resolve("repos/project-5-memory.git")));
+        assertFalse(Files.exists(root.resolve("repos/memory-worktrees/project-5-memory")));
+        assertEquals(2, outcome.moved().size());
+    }
+
+    @Test
+    void nothingThereOrAnEmptyFolderMovesNothingAndSaysNothing() throws Exception {
+        Files.createDirectories(root.resolve("projects/6"));
+        quarantine().quarantineLeftovers(project(6, null));
+        quarantine().quarantineLeftovers(project(7, null));
+        assertTrue(Files.isDirectory(root.resolve("projects/6")), "an empty folder is simply reused");
         assertFalse(Files.exists(root.resolve("orphaned")));
     }
 
     @Test
-    void twoResetsOnTheSameSecondDoNotOverwriteEachOther() throws Exception {
-        write("projects/6/a.txt", "first");
+    void switchedOffItDoesNothing() throws Exception {
+        write("projects/8/a.txt", "x");
+        assertNull(quarantine(false).quarantineLeftovers(project(8, null)));
+        assertTrue(Files.exists(root.resolve("projects/8/a.txt")));
+    }
+
+    /** Review point 3: a repository that cannot move keeps its work tree with it, and the record says so. */
+    @Test
+    void aMemoryRepositoryThatCannotMoveKeepsItsWorkTreeAndIsRecorded() throws Exception {
+        memoryRepo(9, null);
+        write("projects/9/a.txt", "x");
+        Files.createDirectories(root.resolve("orphaned"));
         var q = quarantine();
-        q.quarantineLeftovers(6, true);
-        write("projects/6/a.txt", "second");
-        q.quarantineLeftovers(6, true);
-        var texts = orphans().stream().map(p -> {
-            try { return Files.readString(p.resolve("a.txt")); } catch (Exception e) { return "?"; }
-        }).sorted().toList();
-        assertEquals(List.of("first", "second"), texts);
+        // occupy the exact target names so the moves cannot happen on this platform: make the parking dir read-only
+        root.resolve("orphaned").toFile().setWritable(false);
+        try {
+            var outcome = q.quarantineLeftovers(project(9, null));
+            assertTrue(Files.exists(root.resolve("repos/project-9-memory.git/objects/aa/bb")));
+            assertTrue(Files.exists(root.resolve("repos/memory-worktrees/project-9-memory/notes.md")), "work tree stays with its repository");
+            assertFalse(outcome.failed().isEmpty());
+            assertTrue(outcome.failed().stream().anyMatch(f -> f.contains("kept with its repository")), outcome.failed().toString());
+        } finally {
+            root.resolve("orphaned").toFile().setWritable(true);
+        }
+    }
+
+    @Test
+    void stampingAMemoryRepositoryRecordsItsCaseFolder() throws Exception {
+        String folder = caseFolder.toAbsolutePath().normalize().toString();
+        memoryRepo(10, null);
+        var p = project(10, folder);
+        when(projects.findById(10L)).thenReturn(Optional.of(p));
+        quarantine().stampMemoryOwner(10);
+        assertEquals(folder, config(10, "localRoot"));
+        assertEquals(p.getUid(), config(10, "projectUid"));
     }
 }

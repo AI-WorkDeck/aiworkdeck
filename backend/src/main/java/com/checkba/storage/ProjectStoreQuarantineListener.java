@@ -26,7 +26,6 @@ public class ProjectStoreQuarantineListener {
     void afterInsert(Project project) {
         ProjectStoreQuarantine q = quarantine == null ? null : quarantine.getIfAvailable();
         if (q == null || project.getId() == null) return;
-        String localRoot = project.getLocalRoot();
-        q.quarantineLeftovers(project.getId(), localRoot == null || localRoot.isBlank());
+        q.quarantineLeftovers(project);
     }
 }
