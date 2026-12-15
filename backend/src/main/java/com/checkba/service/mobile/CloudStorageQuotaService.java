@@ -326,6 +326,17 @@ public class CloudStorageQuotaService {
         checkCapacity(userId, additionalBytes);
     }
 
+    /** Desktop backup uploads: as {@link #requirePersistentCapacity}, but a full plan quota says how to free backup space. */
+    @Transactional
+    public void requireBackupCapacity(Long userId, long additionalBytes) {
+        try {
+            requirePersistentCapacity(userId, additionalBytes);
+        } catch (CloudQuotaFullException full) {
+            throw new CloudQuotaFullException(CloudBillingText.get("backupQuotaFull").replace("{gb}", gigabytes(full.getQuotaBytes())),
+                    full.getUsedBytes(), full.getQuotaBytes());
+        }
+    }
+
     @Transactional
     public void requireCurrentPersistentUsage(Long userId) {
         users.lockStorageOwner(userId).orElseThrow();requireCloudWrite(userId);checkCapacity(userId,0);
@@ -336,10 +347,10 @@ public class CloudStorageQuotaService {
         long quota = persistentQuota(userId);
         long used = usedBytes(userId, live);
         if (used > quota || additionalBytes > quota - used) {
-            // dev-board#2240: a plain subscription quota that is full gets its own reason and wording
-            // (no billing or safety-limit text); quota 0 and the postpaid safety limit keep storageLimit.
-            if (!live && quota > 0) throw new CloudQuotaFullException(CloudBillingText.get("backupQuotaFull")
-                    .replace("{gb}", gigabytes(quota)), used, quota);
+            // dev-board#2240: a full plain subscription quota carries its own reason and figures; the wording
+            // stays storageLimit here (web, phone and memory writes) and only the backup endpoints swap in the
+            // backup advice (requireBackupCapacity). Quota 0 and the postpaid safety limit have no reason.
+            if (!live && quota > 0) throw new CloudQuotaFullException(CloudBillingText.get("storageLimit"), used, quota);
             throw new IllegalArgumentException(CloudBillingText.get("storageLimit"));
         }
     }

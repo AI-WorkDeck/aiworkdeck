@@ -1434,6 +1434,60 @@ class MobileRelayClientHttpTest {
         verify(objects).clearCloudPurge(7L);
     }
 
+    /** dev-board#2240 review F1: one account's full quota must not pause or label another account's backups. */
+    @Test
+    void aFullQuotaPauseDoesNotCarryOverToAnotherAccount() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
+        byte[] bytes={9,8,7};String hash=java.util.HexFormat.of().formatHex(digest(bytes));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash,bytes.length)));
+        AtomicInteger asked=new AtomicInteger();var full=new java.util.concurrent.atomic.AtomicBoolean(true);
+        server.createContext("/api/mobile/backup/version-objects", ex->{
+            asked.incrementAndGet();
+            respond(ex,200,full.get() ? "{\"code\":1,\"reason\":\"QUOTA_FULL\",\"usedBytes\":3221225470,\"quotaBytes\":3221225472,\"message\":\"x\"}"
+                    : "{\"parts\":[],\"complete\":true,\"sha256\":\""+hash+"\",\"size\":3}");
+        });
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups();client.syncVersionObjectBackups();
+        assertEquals(1,asked.get());
+        assertEquals("quota_full",client.backupConsent().path("objectBackup").path("state").asText());
+
+        // another account signs in on this desktop; its cloud space is not full
+        when(accountService.accountFingerprintOrNull()).thenReturn("another-account");full.set(false);
+        org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(()->{
+            client.syncVersionObjectBackups();
+            assertEquals("synced",client.backupConsent().path("objectBackup").path("state").asText());
+        });
+        assertTrue(asked.get()>=2,"the new account is asked at once, not after the old account's hour");
+    }
+
+    /** dev-board#2240 review F2: a history deletion that failed before the pause is still sent while paused. */
+    @Test
+    void aPendingHistoryDeletionIsSentWhileBackupIsPausedForQuota() throws Exception {
+        server.createContext("/api/mobile/backup-consent", ex -> respond(ex,200,"{\"enabled\":true,\"subscriptionActive\":true}"));
+        byte[] bytes={9,8,7};String hash=java.util.HexFormat.of().formatHex(digest(bytes));
+        var objects=mock(com.checkba.version.objects.LocalVersionObjectStore.class);
+        when(objects.list(42L)).thenReturn(List.of(new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash,bytes.length)));
+        when(objects.pendingCloudPurges()).thenReturn(List.of(7L));
+        AtomicInteger deletes=new AtomicInteger();AtomicInteger asked=new AtomicInteger();
+        server.createContext("/api/mobile/backup/version-objects", ex->{
+            if(ex.getRequestMethod().equals("DELETE")) {
+                // the first deletion fails (network), later ones are taken
+                if(deletes.incrementAndGet()==1) respond(ex,500,"{}"); else respond(ex,200,"{\"pendingDeletion\":1}");
+                return;
+            }
+            asked.incrementAndGet();
+            respond(ex,200,"{\"code\":1,\"reason\":\"QUOTA_FULL\",\"usedBytes\":3221225470,\"quotaBytes\":3221225472,\"message\":\"x\"}");
+        });
+        var client=service();org.springframework.test.util.ReflectionTestUtils.setField(client,"versionObjectStore",objects);
+        client.syncVersionObjectBackups(); // deletion fails, upload refused: paused with the marker still pending
+        assertEquals(1,deletes.get());assertEquals(1,asked.get());
+        client.syncVersionObjectBackups(); // paused, but the deletion is sent again
+        assertEquals(2,deletes.get(),"the pending deletion is retried during the pause");
+        assertEquals(1,asked.get(),"no upload while paused");
+        verify(objects).clearCloudPurge(7L);
+    }
+
     /** dev-board#2240: a full cloud space is asked once, shown with its reason, and asked again only when something changed. */
     @Test
     void fullCloudSpacePausesBackupUntilSomethingChanges() throws Exception {

@@ -134,7 +134,8 @@ public class MobileRelayClientService {
         try { purges=versionObjectStore==null ? 0 : versionObjectStore.pendingCloudPurges().size(); }
         catch(IOException e) { purges=-1; }
         JsonNode access=consent.path("cloudAccess");
-        return consent.path("enabled").asText()+"|"+consent.path("backupPaused").asText()+"|"+consent.path("subscriptionActive").asText()
+        // The account scope keeps one account's full quota from pausing (and labelling) another account's backups.
+        return catalogAccountScope()+"|"+consent.path("enabled").asText()+"|"+consent.path("backupPaused").asText()+"|"+consent.path("subscriptionActive").asText()
                 +"|"+access.path("canWrite").asText()+"|"+access.path("epoch").asText()+"|"+purges;
     }
 
@@ -539,7 +540,13 @@ public class MobileRelayClientService {
             if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
             }
-            if(quotaPaused(consent)) return; // status stays quota_full with its message
+            if(quotaPaused(consent)) {
+                // Still send pending history deletions: they free the space this pause is waiting for, and a
+                // completed one changes the fingerprint so the next run tries the upload again.
+                requireCatalogAccountScope(session.scope());
+                purgeDeletedHistory(session);
+                return; // status stays quota_full with its message
+            }
             pushDirectory();requireCatalogAccountScope(session.scope());
             purgeDeletedHistory(session);
             record LocalObject(long projectId,com.checkba.version.objects.LocalVersionObjectStore.ObjectRef ref) {}

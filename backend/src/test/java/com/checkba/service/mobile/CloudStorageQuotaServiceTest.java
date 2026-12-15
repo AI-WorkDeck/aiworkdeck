@@ -74,7 +74,12 @@ class CloudStorageQuotaServiceTest {
         pro(Instant.now().plusSeconds(60));
         physical(1, used, false);
         assertDoesNotThrow(() -> service.requirePersistentCapacity(7L, quota - used), "95% used, still fits");
-        CloudQuotaFullException full = assertThrows(CloudQuotaFullException.class, () -> service.requirePersistentCapacity(7L, quota - used + 1));
+        assertDoesNotThrow(() -> service.requireBackupCapacity(7L, quota - used), "the backup path fits the same bytes");
+        // Web, phone and memory writes keep the general wording; only desktop backups get the backup advice.
+        CloudQuotaFullException other = assertThrows(CloudQuotaFullException.class, () -> service.requirePersistentCapacity(7L, quota - used + 1));
+        assertEquals(CloudBillingText.get("storageLimit"), other.getMessage());
+        assertEquals(quota, other.getQuotaBytes());
+        CloudQuotaFullException full = assertThrows(CloudQuotaFullException.class, () -> service.requireBackupCapacity(7L, quota - used + 1));
         assertEquals(used, full.getUsedBytes());
         assertEquals(quota, full.getQuotaBytes());
         assertTrue(full.getMessage().contains("3 GB"), full.getMessage());
