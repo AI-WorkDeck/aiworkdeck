@@ -30,6 +30,8 @@
 #                             AWD_COLLAB_DIRECTORY_SECRET 同值。这两个键任一为空 =
 #                             加人退回"只查本库"，官网注册过但没桥接过的同事仍然查不到
 #                             （dev-board#550 治的正是这个）。
+#   MOBILE_BILLING_BASE_URL   官网内部记账口地址（同机回环），与下一项一起读官网登录变更清单（dev-board#2322）：
+#   MOBILE_BILLING_SECRET     官网改密码 / 移除设备后作废本库的手机与 Word 登录。缺任一项 = 不同步。
 
 server:
   port: 9797

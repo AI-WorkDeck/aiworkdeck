@@ -1,0 +1,191 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.account;
+
+import com.checkba.model.entity.AccountBinding;
+import com.checkba.model.entity.DeviceToken;
+import com.checkba.model.entity.MobileCalendarPushDevice;
+import com.checkba.repository.AccountBindingRepository;
+import com.checkba.repository.MobileCalendarDeliveryRepository;
+import com.checkba.repository.MobileCalendarPushDeviceRepository;
+import com.checkba.repository.PlatformAiKeyRepository;
+import com.checkba.repository.UserSessionRepository;
+import com.checkba.service.DeviceTokenService;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.mobile.MobileBillingClient;
+import com.checkba.service.mobile.MobileBillingClient.AccountKeyRef;
+import com.checkba.service.mobile.MobileBillingClient.SignInChange;
+import com.checkba.service.mobile.MobileBillingClient.SignInChanges;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * 让本服务器的登录状态跟上官网账户（dev-board#2322）：官网改密码 → 该账户此前的全部手机 / Word 登录作废；
+ * 官网账户页移除一台设备 → 那一次登录作废。
+ *
+ * <p>拉模式：按 id 顺序读官网的变更清单，成功处理一条才推进 {@link #CURSOR}。官网连不上、
+ * 本机停机或处理失败都只是晚一点，下一轮从原处接着来；同一条重复处理无副作用。
+ * 只在开了账户桥接的服务器（cloud / case）上运行。
+ */
+@Service
+@Slf4j
+@ConditionalOnProperty(name = "security.awdk-login-enabled", havingValue = "true")
+public class SignInChangeService {
+
+    static final String CURSOR = "account.sign-in-changes.cursor";
+    /**
+     * 已补过清单的账户关联行 id 上限。本机老用户（手机号 / 邮箱注册）后来才关联官网账户时，
+     * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
+     */
+    static final String LINKED = "account.sign-in-changes.linked-id";
+    /**
+     * 没有 Key 指纹的旧令牌只能按时间配对：登录流程里换 Key 与签发令牌前后相差数秒，
+     * 窗口盖住两次官网请求的超时与两台机器的时钟差。
+     */
+    static final Duration ISSUE_SKEW = Duration.ofSeconds(5);
+    static final Duration ISSUE_WINDOW = Duration.ofMinutes(1);
+
+    private final MobileBillingClient website;
+    private final SystemSettingService settings;
+    private final AwdkLoginService login;
+    private final AccountBindingRepository bindings;
+    private final DeviceTokenService deviceTokens;
+    private final UserSessionRepository sessions;
+    private final PlatformAiKeyRepository aiKeys;
+    private final MobileCalendarPushDeviceRepository pushDevices;
+    private final MobileCalendarDeliveryRepository deliveries;
+    private final TransactionTemplate transaction;
+    private boolean failing;
+
+    public SignInChangeService(MobileBillingClient website, SystemSettingService settings, AwdkLoginService login,
+                               AccountBindingRepository bindings, DeviceTokenService deviceTokens,
+                               UserSessionRepository sessions, PlatformAiKeyRepository aiKeys,
+                               MobileCalendarPushDeviceRepository pushDevices, MobileCalendarDeliveryRepository deliveries,
+                               PlatformTransactionManager transactions) {
+        this.website = website;
+        this.settings = settings;
+        this.login = login;
+        this.bindings = bindings;
+        this.deviceTokens = deviceTokens;
+        this.sessions = sessions;
+        this.aiKeys = aiKeys;
+        this.pushDevices = pushDevices;
+        this.deliveries = deliveries;
+        this.transaction = new TransactionTemplate(transactions);
+    }
+
+    @Scheduled(fixedDelay = 15_000, initialDelay = 5_000)
+    public void poll() {
+        try {
+            catchUp();
+            if (failing) log.info("官网登录变更同步已恢复");
+            failing = false;
+        } catch (RuntimeException e) {
+            // 持续失败只在进入失败状态时记一次，免得每 15 秒一行
+            if (!failing) log.warn("官网登录变更同步失败，将持续重试: {}", e.toString());
+            failing = true;
+        }
+    }
+
+    void catchUp() {
+        replayForNewLinks();
+        long cursor = Long.parseLong(settings.get(CURSOR, "0"));
+        SignInChanges page;
+        do {
+            page = website.signInChanges(cursor);
+            if (page.last() < cursor) {
+                // 官网库被恢复到更早的备份，id 会重用：从头再过一遍
+                log.warn("官网登录变更清单回退（{} < {}），从头重读", page.last(), cursor);
+                cursor = 0;
+                settings.set(CURSOR, "0");
+                continue;
+            }
+            if (page.changes().isEmpty()) return;
+            for (SignInChange change : page.changes()) {
+                login.exclusively(() -> transaction.executeWithoutResult(status -> {
+                    apply(change);
+                    settings.set(CURSOR, String.valueOf(change.id()));
+                }));
+                cursor = change.id();
+            }
+        } while (cursor < page.last());
+    }
+
+    private void replayForNewLinks() {
+        String seen = settings.get(LINKED, null);
+        if (seen == null) {
+            // 第一次运行：游标从 0 开始，已有的关联都会走一遍正常流程
+            settings.set(LINKED, String.valueOf(bindings.findAll().stream().mapToLong(AccountBinding::getId).max().orElse(0)));
+            return;
+        }
+        List<AccountBinding> linked = bindings.findByIdGreaterThan(Long.parseLong(seen));
+        if (linked.isEmpty()) return;
+        Set<String> accounts = linked.stream().map(AccountBinding::getExternalAccountId).collect(Collectors.toSet());
+        long upTo = Long.parseLong(settings.get(CURSOR, "0"));
+        long at = 0;
+        while (at < upTo) {
+            List<SignInChange> changes = website.signInChanges(at).changes();
+            if (changes.isEmpty()) break;
+            for (SignInChange change : changes) {
+                if (change.id() > upTo) break;
+                if (accounts.contains(change.accountId())) {
+                    login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
+                }
+                at = change.id();
+            }
+            if (changes.get(changes.size() - 1).id() > upTo) break;
+        }
+        settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
+    }
+
+    private void apply(SignInChange change) {
+        bindings.findByExternalAccountId(change.accountId()).ifPresent(binding -> {
+            Long userId = binding.getUserId();
+            Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
+            int ended;
+            if (change.all()) {
+                LocalDateTime at = local(change.at());
+                // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
+                // 指纹上线前的旧令牌、会话与 AI 密钥行只能按时间。
+                ended = deviceTokens.revokeWhere(userId, t -> t.getAccountKeyHash() != null
+                        ? hashes.contains(t.getAccountKeyHash())
+                        : !t.getCreatedAt().isAfter(at));
+                sessions.deleteByUserIdAndCreatedAtLessThanEqual(userId, at);
+                aiKeys.deleteByUserIdAndFetchedAtLessThanEqual(userId, at);
+                List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId).stream()
+                        .filter(d -> !d.getRegisteredAt().isAfter(change.at())).toList();
+                phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
+                pushDevices.deleteAll(phones);
+            } else {
+                ended = deviceTokens.revokeWhere(userId, t -> t.getAccountKeyHash() != null
+                        ? hashes.contains(t.getAccountKeyHash())
+                        : change.keys().stream().anyMatch(k -> issuedWith(t, k)));
+            }
+            log.info("已按官网登录变更作废登录 userId={} 全账户={} 令牌 {} 条", userId, change.all(), ended);
+        });
+    }
+
+    private static boolean issuedWith(DeviceToken token, AccountKeyRef key) {
+        return !token.getCreatedAt().isBefore(local(key.createdAt().minus(ISSUE_SKEW)))
+                && !token.getCreatedAt().isAfter(local(key.createdAt().plus(ISSUE_WINDOW)));
+    }
+
+    /** 本表的 LocalDateTime 一律是本机时区（LocalDateTime.now()）。 */
+    private static LocalDateTime local(Instant instant) {
+        return LocalDateTime.ofInstant(Objects.requireNonNull(instant), ZoneId.systemDefault());
+    }
+}

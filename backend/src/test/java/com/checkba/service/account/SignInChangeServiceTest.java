@@ -1,0 +1,339 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.account;
+
+import com.checkba.model.entity.AccountBinding;
+import com.checkba.model.entity.DeviceToken;
+import com.checkba.model.entity.MobileCalendarPushDevice;
+import com.checkba.model.entity.PlatformAiKey;
+import com.checkba.model.entity.User;
+import com.checkba.model.entity.UserSession;
+import com.checkba.repository.AccountBindingRepository;
+import com.checkba.repository.DeviceTokenRepository;
+import com.checkba.repository.MobileCalendarDeliveryRepository;
+import com.checkba.repository.MobileCalendarPushDeviceRepository;
+import com.checkba.repository.PlatformAiKeyRepository;
+import com.checkba.repository.SystemSettingRepository;
+import com.checkba.repository.UserSessionRepository;
+import com.checkba.service.DeviceTokenService;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.UserService;
+import com.checkba.service.ai.PlatformAiKeyService;
+import com.checkba.service.mobile.MobileBillingClient;
+import com.checkba.service.mobile.MobileBillingClient.AccountKeyRef;
+import com.checkba.service.mobile.MobileBillingClient.MobileBillingException;
+import com.checkba.service.mobile.MobileBillingClient.SignInChange;
+import com.checkba.service.mobile.MobileBillingClient.SignInChanges;
+import com.checkba.service.mobile.MobileBillingKind;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+/** 官网登录变更 → 本服务器登录状态（dev-board#2322），在真库（内存 H2）上跑完整的读取 / 删除 / 进度。 */
+@DataJpaTest
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:sign-in-change-test;MODE=PostgreSQL;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.hibernate.ddl-auto=create-drop"
+})
+class SignInChangeServiceTest {
+
+    private static final long OWNER = 7L;
+    private static final long OTHER = 8L;
+
+    @Autowired private DeviceTokenRepository tokenRepository;
+    @Autowired private UserSessionRepository sessions;
+    @Autowired private PlatformAiKeyRepository aiKeys;
+    @Autowired private MobileCalendarPushDeviceRepository pushDevices;
+    @Autowired private MobileCalendarDeliveryRepository deliveries;
+    @Autowired private AccountBindingRepository bindings;
+    @Autowired private SystemSettingRepository settingRepository;
+    @Autowired private PlatformTransactionManager transactions;
+
+    /** 官网那份清单；offline = 官网连不上。 */
+    private final List<SignInChange> list = new ArrayList<>();
+    private boolean offline;
+
+    private DeviceTokenService tokens;
+    private AwdkLoginService login;
+    private SignInChangeService service;
+    private SystemSettingService settings;
+    private Runnable duringSignIn = () -> { };
+
+    @BeforeEach
+    void setUp() {
+        for (var repository : List.of(tokenRepository, sessions, aiKeys, pushDevices, deliveries, bindings, settingRepository)) {
+            repository.deleteAll();
+        }
+        bind("acc-owner", OWNER);
+        bind("acc-other", OTHER);
+        tokens = new DeviceTokenService(tokenRepository);
+        settings = new SystemSettingService(settingRepository);
+        UserService users = mock(UserService.class);
+        when(users.getUserById(anyLong())).thenAnswer(i -> {
+            User u = new User();
+            u.setId(i.getArgument(0));
+            return u;
+        });
+        when(users.refreshDisplayNameFromWebsite(any(), any())).thenAnswer(i -> i.getArgument(0));
+        PlatformAiKeyService ai = mock(PlatformAiKeyService.class);
+        doAnswer(i -> { duringSignIn.run(); return null; }).when(ai).tryProvision(any(), anyString());
+        login = new AwdkLoginService(true, "https://www.aiworkdeck.com",
+                (method, url, key, body) -> new AccountTransport.Reply(200, "{\"accountId\":\"acc-owner\"}"),
+                bindings, users, tokens, ai);
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.signInChanges(anyLong())).thenAnswer(i -> {
+            if (offline) throw new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down");
+            long after = i.getArgument(0);
+            return new SignInChanges(list.stream().filter(c -> c.id() > after).toList(),
+                    list.stream().mapToLong(SignInChange::id).max().orElse(0));
+        });
+        service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys,
+                pushDevices, deliveries, transactions);
+    }
+
+    @Test
+    void passwordChangeEndsEverySignInOfThatAccountOnly() {
+        String phone = login.login("awdk_phone", "iPhone").token();
+        String word = login.login("awdk_word", "Word").token();
+        String older = tokens.issue(OWNER, "signed in before key hashes existed").plaintext();
+        String stranger = tokens.issue(OTHER, "someone else").plaintext();
+        session(OWNER, "own");
+        session(OTHER, "theirs");
+        aiKey(OWNER);
+        push(OWNER);
+        push(OTHER);
+
+        list.add(everything(1, "awdk_phone", "awdk_word"));
+        service.poll();
+
+        assertNull(tokens.resolve(phone));
+        assertNull(tokens.resolve(word));
+        assertNull(tokens.resolve(older));
+        assertTrue(sessions.findByTokenHash("own").isEmpty());
+        assertTrue(aiKeys.findByUserId(OWNER).isEmpty());
+        assertNotNull(tokens.resolve(stranger));
+        assertTrue(sessions.findByTokenHash("theirs").isPresent());
+        assertEquals(List.of(OTHER), pushDevices.findAll().stream().map(MobileCalendarPushDevice::getUserId).toList());
+    }
+
+    @Test
+    void signInAfterThePasswordChangeStaysEvenWhenTheListIsReadLateOrTwice() throws Exception {
+        String before = login.login("awdk_old", null).token();
+        list.add(everything(1, "awdk_old"));
+        Thread.sleep(5);
+        String after = login.login("awdk_new", null).token();
+        session(OWNER, "new");
+        aiKey(OWNER);
+
+        service.poll();
+        settings.set(SignInChangeService.CURSOR, "0");
+        service.poll();
+
+        assertNull(tokens.resolve(before));
+        assertNotNull(tokens.resolve(after));
+        assertTrue(sessions.findByTokenHash("new").isPresent());
+        assertTrue(aiKeys.findByUserId(OWNER).isPresent());
+    }
+
+    @Test
+    void removingOneDeviceEndsOnlyThatSignIn() {
+        String phone = login.login("awdk_phone", "iPhone").token();
+        String word = login.login("awdk_word", "Word").token();
+        list.add(new SignInChange(1, "acc-owner", false, Instant.now(), List.of(key("awdk_phone", Instant.now()))));
+        service.poll();
+        assertNull(tokens.resolve(phone));
+        assertNotNull(tokens.resolve(word));
+    }
+
+    @Test
+    void removingADeviceSignedInBeforeHashesExistedMatchesByTime() {
+        Instant issued = Instant.now().minusSeconds(86_400);
+        String phone = oldToken(issued.plusSeconds(3));
+        String word = oldToken(issued.plusSeconds(600));
+        list.add(new SignInChange(1, "acc-owner", false, Instant.now(), List.of(key("awdk_phone", issued))));
+        service.poll();
+        assertNull(tokens.resolve(phone));
+        assertNotNull(tokens.resolve(word));
+    }
+
+    @Test
+    void keepsTryingUntilTheWebsiteAnswersAndThenDoesNotSkipAnything() {
+        String phone = login.login("awdk_phone", null).token();
+        list.add(everything(1, "awdk_phone"));
+        offline = true;
+        service.poll();
+        service.poll();
+        assertNotNull(tokens.resolve(phone));
+        offline = false;
+        service.poll();
+        assertNull(tokens.resolve(phone));
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+    }
+
+    @Test
+    void aFailureHalfWayChangesNothingAndIsRepeated() {
+        String phone = login.login("awdk_phone", null).token();
+        list.add(everything(1, "awdk_phone"));
+        UserSessionRepository broken = mock(UserSessionRepository.class);
+        when(broken.deleteByUserIdAndCreatedAtLessThanEqual(any(), any())).thenThrow(new IllegalStateException("db"));
+        MobileBillingClient website = mock(MobileBillingClient.class);
+        when(website.signInChanges(anyLong())).thenReturn(new SignInChanges(list, 1));
+        new SignInChangeService(website, settings, login, bindings, tokens, broken, aiKeys, pushDevices, deliveries, transactions).poll();
+        assertNotNull(tokens.resolve(phone), "rolled back as one unit");
+        assertEquals("0", settings.get(SignInChangeService.CURSOR, "0"));
+        service.poll();
+        assertNull(tokens.resolve(phone));
+    }
+
+    @Test
+    void aSignInAlreadyUnderWayDoesNotSurvive() throws Exception {
+        CountDownLatch checked = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        duringSignIn = () -> {
+            checked.countDown();
+            try { go.await(10, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        };
+        CompletableFuture<String> signIn = CompletableFuture.supplyAsync(() -> login.login("awdk_phone", null).token());
+        assertTrue(checked.await(10, TimeUnit.SECONDS)); // the website already accepted the key
+        list.add(new SignInChange(1, "acc-owner", true, Instant.now(), List.of(key("awdk_phone", Instant.now()))));
+        CompletableFuture<Void> poll = CompletableFuture.runAsync(service::poll);
+        Thread.sleep(200);
+        go.countDown();
+        poll.get(10, TimeUnit.SECONDS);
+        assertNull(tokens.resolve(signIn.get(10, TimeUnit.SECONDS)));
+    }
+
+    @Test
+    void startsOverWhenTheWebsiteListWentBackwards() {
+        settings.set(SignInChangeService.CURSOR, "50");
+        String phone = login.login("awdk_phone", null).token();
+        list.add(everything(1, "awdk_phone"));
+        service.poll();
+        assertNull(tokens.resolve(phone));
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+    }
+
+    @Test
+    void anAccountUnknownHereIsPassedOver() {
+        list.add(new SignInChange(1, "acc-elsewhere", true, Instant.now(), List.of()));
+        list.add(everything(2));
+        service.poll();
+        assertEquals("2", settings.get(SignInChangeService.CURSOR, "0"));
+    }
+
+    /** 全账户变更，带上到那一刻为止已失效的 Key（官网会列出全部）。 */
+    @Test
+    void aNewSignInSurvivesEvenWhenTheWebsiteClockIsAhead() {
+        String old = login.login("awdk_old", null).token();
+        String fresh = login.login("awdk_new", null).token();
+        list.add(new SignInChange(1, "acc-owner", true, Instant.now().plusSeconds(3600), List.of(key("awdk_old", Instant.now()))));
+        service.poll();
+        assertNull(tokens.resolve(old));
+        assertNotNull(tokens.resolve(fresh), "decided by the website's key list, not by comparing two clocks");
+    }
+
+    @Test
+    void anAccountLinkedLaterStillGetsTheChangesItMissed() {
+        service.poll(); // first run notes the time
+        String older = tokens.issue(9L, "phone user from before the link").plaintext();
+        list.add(new SignInChange(1, "acc-later", true, Instant.now(), List.of()));
+        service.poll();
+        assertNotNull(tokens.resolve(older), "nobody is linked to that account yet");
+        bind("acc-later", 9L);
+        service.poll();
+        assertNull(tokens.resolve(older));
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+    }
+
+    private static SignInChange everything(long id, String... keys) {
+        return new SignInChange(id, "acc-owner", true, Instant.now(),
+                java.util.Arrays.stream(keys).map(k -> key(k, Instant.now())).toList());
+    }
+
+    private static AccountKeyRef key(String plaintext, Instant createdAt) {
+        try {
+            return new AccountKeyRef(HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(plaintext.getBytes(StandardCharsets.UTF_8))), createdAt);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void bind(String accountId, Long userId) {
+        AccountBinding b = new AccountBinding();
+        b.setExternalAccountId(accountId);
+        b.setUserId(userId);
+        b.setCreatedAt(LocalDateTime.now());
+        b.setLastLoginAt(LocalDateTime.now());
+        bindings.save(b);
+    }
+
+    private String oldToken(Instant issuedAt) {
+        DeviceTokenService.IssuedToken issued = tokens.issue(OWNER, "old");
+        DeviceToken t = tokenRepository.findById(issued.id()).orElseThrow();
+        t.setCreatedAt(LocalDateTime.ofInstant(issuedAt, ZoneId.systemDefault()));
+        tokenRepository.save(t);
+        return issued.plaintext();
+    }
+
+    private void session(Long userId, String hash) {
+        UserSession s = new UserSession();
+        s.setUserId(userId);
+        s.setTokenHash(hash);
+        s.setCreatedAt(LocalDateTime.now());
+        s.setLastUsedAt(LocalDateTime.now());
+        sessions.save(s);
+    }
+
+    private void aiKey(Long userId) {
+        PlatformAiKey k = new PlatformAiKey();
+        k.setUserId(userId);
+        k.setKeyEnc("enc");
+        k.setKeyFingerprint("fp");
+        k.setFetchedAt(LocalDateTime.now());
+        k.setLastVerifiedAt(LocalDateTime.now());
+        aiKeys.save(k);
+    }
+
+    private void push(Long userId) {
+        MobileCalendarPushDevice d = new MobileCalendarPushDevice();
+        d.setInstallationId(UUID.randomUUID().toString());
+        d.setUserId(userId);
+        d.setToken(UUID.randomUUID().toString());
+        d.setEnvironment("production");
+        d.setRegisteredAt(Instant.now());
+        pushDevices.save(d);
+    }
+}

@@ -17,4 +17,6 @@ public interface AccountBindingRepository extends JpaRepository<AccountBinding, 
     List<AccountBinding> findByUserIdIn(Collection<Long> userIds);
 
     long deleteByUserId(Long userId);
+
+    List<AccountBinding> findByIdGreaterThan(Long id);
 }

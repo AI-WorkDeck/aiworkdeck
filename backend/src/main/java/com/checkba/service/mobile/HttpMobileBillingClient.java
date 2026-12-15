@@ -18,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -99,6 +100,29 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         Map<String, Object> body = new LinkedHashMap<>(report);
         body.put("action", "shadow-unmapped");
         return om.convertValue(call(body), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+    }
+
+    @Override
+    public SignInChanges signInChanges(long after) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", "sign-in-changes");
+        body.put("after", after);
+        JsonNode json = call(body);
+        if (!json.path("changes").isArray() || !json.path("last").isIntegralNumber()) throw unavailable();
+        try {
+            List<SignInChange> changes = new java.util.ArrayList<>();
+            for (JsonNode c : json.get("changes")) {
+                List<AccountKeyRef> keys = new java.util.ArrayList<>();
+                for (JsonNode k : c.path("keys")) {
+                    keys.add(new AccountKeyRef(k.path("hash").asText(), java.time.Instant.parse(k.path("createdAt").asText())));
+                }
+                changes.add(new SignInChange(c.path("id").asLong(), c.path("accountId").asText(), c.path("all").asBoolean(),
+                        java.time.Instant.parse(c.path("at").asText()), keys));
+            }
+            return new SignInChanges(changes, json.get("last").asLong());
+        } catch (java.time.DateTimeException e) {
+            throw unavailable();
+        }
     }
 
     @Override

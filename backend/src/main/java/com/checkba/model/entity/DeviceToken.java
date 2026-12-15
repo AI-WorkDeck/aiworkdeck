@@ -35,4 +35,8 @@ public class DeviceToken {
     private LocalDateTime createdAt;
 
     private LocalDateTime lastUsedAt;
+
+    /** 换出本令牌的官网账户 Key 的 SHA-256（不可逆）；非账户桥接签发、或本列上线前签发的为 null。 */
+    @Column(length = 64)
+    private String accountKeyHash;
 }

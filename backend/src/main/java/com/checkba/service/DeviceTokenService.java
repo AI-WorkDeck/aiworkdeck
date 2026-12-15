@@ -46,6 +46,11 @@ public class DeviceTokenService {
     public record IssuedToken(Long id, String plaintext) {}
 
     public IssuedToken issue(Long userId, String name) {
+        return issue(userId, name, null);
+    }
+
+    /** @param accountKey 换出本令牌的官网账户 Key 明文；只存 SHA-256，供官网移除该 Key 时找到对应令牌 */
+    public IssuedToken issue(Long userId, String name, String accountKey) {
         byte[] raw = new byte[32];
         RANDOM.nextBytes(raw);
         String plaintext = TOKEN_PREFIX
@@ -56,6 +61,7 @@ public class DeviceTokenService {
         t.setName(name == null || name.isBlank()
                 ? LangText.of("未命名设备", "Unnamed device") : name.trim());
         t.setCreatedAt(LocalDateTime.now());
+        t.setAccountKeyHash(accountKey == null ? null : sha256(accountKey));
         t = repository.save(t);
         if (firmAudit != null) {
             firmAudit.record(com.checkba.service.audit.FirmAuditLog.event("DEVICES", "DEVICE_TOKEN_ISSUED").actor(userId)
@@ -111,6 +117,13 @@ public class DeviceTokenService {
                                 .target("DEVICE_TOKEN", t.getId(), t.getName()));
                     }
                 });
+    }
+
+    /** 撤销该用户满足条件的全部令牌，返回条数。 */
+    public int revokeWhere(Long userId, java.util.function.Predicate<DeviceToken> condition) {
+        List<DeviceToken> matched = repository.findByUserIdOrderByCreatedAtDesc(userId).stream().filter(condition).toList();
+        matched.forEach(t -> revoke(userId, t.getId()));
+        return matched.size();
     }
 
     public List<DeviceToken> listMine(Long userId) {
