@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
-import { stampApplication } from '../../src/utils/docxAppProps.js'
+import { showRevisionsInWord, stampApplication } from '../../src/utils/docxAppProps.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const fixture = (n) => new Uint8Array(fs.readFileSync(path.join(here, '../lowa-e2e/fixtures', n)))
@@ -154,4 +154,24 @@ test('中央目录被人为改坏时原样返回（自检兜底）', async () =>
   const cdOffset = broken[eocdAt + 16] | (broken[eocdAt + 17] << 8) | (broken[eocdAt + 18] << 16) | (broken[eocdAt + 19] * 0x1000000)
   broken[cdOffset] = 0x00
   assert.equal(await stampApplication(broken, APP), broken)
+})
+
+// dev-board#2237: a docx saved from the Final view says "changes hidden" in word/settings.xml; Word would open it so.
+async function docxWithSettings(settings) {
+  const zip = await JSZip.loadAsync(Buffer.from(fixture('flexmark-table.docx')))
+  if (settings) zip.file('word/settings.xml', settings); else zip.remove('word/settings.xml')
+  return new Uint8Array(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+}
+test('showRevisionsInWord takes only the revisionView element out', async () => {
+  const rest = ['<w:settings xmlns:w="w"><w:zoom w:percent="100"/>', '<w:trackRevisions/></w:settings>']
+  const input = await docxWithSettings(rest.join('<w:revisionView w:insDel="0" w:formatting="0"/>'))
+  const before = await entriesOf(input), after = await entriesOf(await showRevisionsInWord(input))
+  assert.equal(new TextDecoder().decode(after.get('word/settings.xml')), rest.join(''))
+  assert.deepEqual([...after.keys()], [...before.keys()])
+  for (const [name, data] of before) if (name !== 'word/settings.xml') assert.deepEqual(after.get(name), data, name)
+})
+test('showRevisionsInWord returns the same bytes when there is nothing to take out', async () => {
+  for (const input of [await docxWithSettings('<w:settings xmlns:w="w"><w:trackRevisions/></w:settings>'), await docxWithSettings(null), new Uint8Array([1, 2, 3])]) {
+    assert.equal(await showRevisionsInWord(input), input)
+  }
 })

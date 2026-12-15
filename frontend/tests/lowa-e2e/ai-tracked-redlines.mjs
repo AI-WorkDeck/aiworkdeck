@@ -52,7 +52,8 @@ const tracked = fs.readFileSync(path.join(here, 'fixtures/tracked-1000.docx'))
 const J3 = FILL + 2, J4 = FILL + 3
 const OPS = [
   { id: 'J-sel-del', doc: 'J', sel: { a: J3, ao: P3.length - 2, b: J4, bo: 2 }, op: ['delete_selection', {}], want: '' },
-  { id: 'J-sel-repl', doc: 'J', sel: { a: J3, ao: P3.length - 2, b: J4, bo: 2 }, op: ['replace_selection', { text: '仲裁。第四条' }], want: '仲裁。第四条' },
+  // Final hides the other reviewer's deleted mark, so the text shown is 仲裁第四 and the edit is exactly 。 and 条 (#2320 review fix)
+  { id: 'J-sel-repl', doc: 'J', sel: { a: J3, ao: P3.length - 2, b: J4, bo: 2 }, op: ['replace_selection', { text: '仲裁。第四条' }], want: '仲裁。第四条', wantFinal: '。条' },
   { id: 'J-para-del', doc: 'J', para: [J3, J4], op: ['delete_selection', {}], want: '' },
   { id: 'J-anchor-repl', doc: 'J', find: '争议提交仲裁', op: ['replace_at_position', { newText: '争议提交北京仲裁委员会仲裁' }], want: '北京仲裁委员会' },
   { id: 'J-mcp-apply', doc: 'J', find: '争议提交仲裁', author: MCP, op: ['replace_at_position', { newText: '争议提交上海仲裁委员会仲裁' }], want: '上海仲裁委员会' },
@@ -202,7 +203,7 @@ try {
           }
           throw Object.assign(new Error('refused'), { refusal: true })
         }
-        row.op = py('judge', f0, f1, o.author || AI, o.want)
+        row.op = py('judge', f0, f1, o.author || AI, (view === 'final' && o.wantFinal) || o.want)
         await ok('undo', {})
         row.undo = py('same', f0, await save(tag + '.2-undo'))
         await ok('redo', {})

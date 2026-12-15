@@ -11,26 +11,26 @@ const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.j
 const helpers = source.slice(source.indexOf('function inParagraphDelete('), source.indexOf('let textOnlyEdits = 0;'))
 
 // joined: the cached deleted-paragraph-mark answer for the current revision (true/false), or 'unknown' (stale/none).
-function worker({ writer = true, collapsed = true, foreign = false, cell = false, atStart = false, atEnd = false, joined = false, view = 'final' } = {}) {
+function worker({ writer = true, collapsed = true, foreign = false, cell = false, atStart = false, atEnd = false, joined = false, view = 'final', shown = null } = {}) {
   const released = [], made = []
   const own = (o) => { made.push(o); return o }
   const vc = { isCollapsed: () => collapsed, getPropertyValue: (n) => (n === 'Cell' && cell ? {} : null) }
   const body = own({
     getStart: () => own({ start: true }),
     compareRegionStarts: () => { if (foreign) throw Error('IllegalArgumentException'); return 0 },
-    createTextCursorByRange: () => own({ isStartOfParagraph: () => atStart, isEndOfParagraph: () => atEnd }),
+    createTextCursorByRange: () => own({ isStartOfParagraph: () => atStart, isEndOfParagraph: () => atEnd, gotoEndOfParagraph() {}, gotoStartOfParagraph() {} }),
   })
   const xModel = { getText: () => body }
   const ranges = [{}], retired = []
   const paraIndex = { model: xModel, ranges, total: 1, viewMode: view }
   const spanningDeletionCache = joined === 'unknown' ? { model: xModel, revision: 2, value: false } : { model: xModel, revision: 3, value: joined }
   // recordChangesOn false: the dev-board#2209 Final-view detour stays out of these (final-view-joined-delete.test.mjs)
-  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache', 'recordChangesOn',
+  const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache', 'recordChangesOn', 'layoutHidesChanges', 'shownString',
     `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3;
      ${helpers}
      return { inParagraphDelete, deleteKey, textOnlyIf, depth: () => textOnlyEditDepth, edits: () => textOnlyEdits }`)(
     () => writer, { getViewCursor: () => vc }, xModel, (...o) => released.push(...o.filter(Boolean)),
-    paraIndex, (r) => retired.push(r), spanningDeletionCache, () => false)
+    paraIndex, (r) => retired.push(r), spanningDeletionCache, () => false, () => shown !== null, () => shown)
   return { ...fns, released, made, paraIndex, ranges, retired }
 }
 
@@ -46,6 +46,14 @@ test('paragraph merges keep the full invalidation: Backspace at a model paragrap
   assert.equal(worker({ atEnd: true }).inParagraphDelete(true), false)
   assert.equal(worker({ atStart: true }).inParagraphDelete(true), true, 'Delete at a paragraph start stays inside it')
   assert.equal(worker({ atEnd: true }).inParagraphDelete(false), true, 'Backspace at a paragraph end stays inside it')
+})
+
+test('in Final with hidden deletions in the layout, only a shown character between the caret and the edge counts', () => {
+  // the engine skips the hidden deletion at the paragraph edge and takes the mark behind it (dev-board#2237)
+  for (const forward of [false, true]) {
+    assert.equal(worker({ shown: '' }).inParagraphDelete(forward), false)
+    assert.equal(worker({ shown: '乙' }).inParagraphDelete(forward), true)
+  }
 })
 
 test('selections, other stories, table cells and non-Writer documents keep the full path', () => {

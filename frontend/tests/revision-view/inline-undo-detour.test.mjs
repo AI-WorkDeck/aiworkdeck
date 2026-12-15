@@ -24,7 +24,7 @@ const buildResolve = ({ showChanges, inMargin }) => {
   const resolve = new Function(
     'isWriterDoc', 'readShowChanges', 'readShowChangesInMargin', 'rememberInlineUndo',
     'revisionViewState', 'withViewOnlyChange', 'applyRevisionView', 'xModel', 'isReviewWritable',
-    `${declaration('runRevisionResolution')};return runRevisionResolution`)(
+    `const layoutHidesChanges = () => false, applyUserRevisionView = null;${declaration('runRevisionResolution')};return runRevisionResolution`)(
     () => true, () => showChanges, () => inMargin, () => { seen.remembered++ },
     () => ({ mode }), fn => fn(), next => { seen.modes.push(next); mode = next },
     { refresh() { seen.refreshes++; if (seen.failRefreshAt === seen.refreshes) throw new Error('refresh failed') } },

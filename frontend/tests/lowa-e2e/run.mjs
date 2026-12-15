@@ -120,6 +120,8 @@ const DEBUG_ACTIONS = `
     // rdt 只作诊断：写 NONE(0) 后引擎归一成 INSERTED(1)，不能当判据。
     try { out.rdt = unoEnumVal(xModel.getPropertyValue('RedlineDisplayType')); } catch (e) {}
     try { out.body = xModel.getText().getString(); } catch (e) { out.bodyErr = errStr(e); }
+    // dev-board#2237: the user's Final view hides changes in the layout only (false = hidden)
+    try { out.layout = typeof readLayoutShowChanges === 'function' ? readLayoutShowChanges() : null; } catch (e) {}
     try { out.redlines = xModel.getRedlines().getCount(); } catch (e) { out.redlineErr = errStr(e); }
     return out;
   },
@@ -2237,14 +2239,15 @@ try {
       check(mode + '：原语回报的态 = 引擎读回的态', r.success === true && r.mode === mode
         && r.showChanges === (mode !== 'final') && r.showChangesInMargin === (mode === 'margin'),
       JSON.stringify(r))
-      check(mode + '：两个引擎开关真的写进去了', raw.showChanges === (mode !== 'final') && raw.inMargin === (mode === 'margin'),
+      // Final hides the changes in the layout and leaves the model as in All Markup (dev-board#2237)
+      check(mode + '：两个引擎开关真的写进去了', raw.showChanges === true && raw.inMargin === (mode === 'margin') && raw.layout === (mode !== 'final'),
         JSON.stringify(raw))
       check(mode + '：redline 一条没少（显示切换不处置修订）', raw.redlines === base.redlines,
         JSON.stringify({ now: raw.redlines, was: base.redlines }))
     }
     check('全部修订：删除的「乙方」留在正文流里（内联删除线）', seen.all.raw.body.indexOf('乙方') >= 0, JSON.stringify(seen.all.raw.body))
     check('简洁标记：删除文字移出正文（挪到页边）', seen.margin.raw.body.indexOf('乙方') < 0, JSON.stringify(seen.margin.raw.body))
-    check('最终稿：正文即结果，删除文字不在', seen.final.raw.body.indexOf('乙方') < 0, JSON.stringify(seen.final.raw.body))
+    check('最终稿：删除文字留在模型里，只在版面隐藏（dev-board#2237）', seen.final.raw.body.indexOf('乙方') >= 0 && seen.final.raw.layout === false, JSON.stringify(seen.final.raw))
 
     // get_ui_state 是工具栏的唯一数据来源——三态必须能从这里读到真值
     await exec('set_revision_view', { mode: 'final' })
@@ -2360,7 +2363,7 @@ try {
     check('最终稿模式下导出成功', Array.isArray(bytesFinal) && bytesFinal.length > 0)
     const keptFinal = await exec('debug_revision_view_raw')
     check('导出后仍是用户选的最终稿（导出包装用完即还原）',
-      keptFinal.showChanges === false, JSON.stringify(keptFinal))
+      keptFinal.layout === false && (await exec('set_revision_view', {})).mode === 'final', JSON.stringify(keptFinal))
     const marksFinal = await countMarks(bytesFinal)
     check('最终稿导出件里 w:ins/w:del 与内联导出一条不少',
       marksFinal.ins === marksAll.ins && marksFinal.del === marksAll.del,

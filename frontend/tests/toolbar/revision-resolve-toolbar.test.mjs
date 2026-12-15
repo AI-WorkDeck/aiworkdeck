@@ -237,9 +237,9 @@ test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline und
     let titles = ['old'], remembered = 0
     const p = { action: 'reject' }
     const runner = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-      withViewOnlyChange, applyRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
+      withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
       isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
-      revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {},
+      revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
       xModel: { refresh() {}, getUndoManager: () => ({}) },
       topUndoEntry: () => ({ depth: titles.length, title: titles[0] }),
       sameUndoEntry: (a, b) => a.depth === b.depth && a.title === b.title,
@@ -261,14 +261,14 @@ test('runRevisionResolution：记录第一次选中的修订，光标/撤销栈�
   let caret = 5, undoTop = 'u1', model = {}, redlines = 3
   const h = {
     isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
-    revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {},
+    revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
     topUndoEntry: () => ({ title: undoTop }), sameUndoEntry: (a, b) => a.title === b.title, rememberInlineUndo() {},
     countRedlines: () => redlines,
     tableFail: (m) => ({ success: false, message: m }),
     get xModel() { return Object.assign(model, { refresh() {}, getUndoManager: () => ({}) }) },
   }
   const run = new Function('h', `const { isWriterDoc, isReviewWritable, readShowChangesInMargin, readShowChanges, revisionViewState,
-    withViewOnlyChange, applyRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail, countRedlines } = h;
+    withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail, countRedlines } = h;
     let atCursorPending = null;
     const ctrl = { getViewCursor: () => ({ getText: () => ({ compareRegionStarts: (a, b) => Math.sign(b - a) }), getStart: () => h.caret(), getEnd: () => h.caret() }) };
     ${WORKER.slice(WORKER.indexOf('function atCursorState('), WORKER.indexOf('function selectionTouchesDeletion('))}

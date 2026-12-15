@@ -14,6 +14,8 @@
 // (get_selection / find_replace / insert_at_cursor / ...). RFC §0.2 invariant:
 // offset-shaped actions must map to anchors on the worker, never integer offsets.
 
+import { showRevisionsInWord } from '../utils/docxAppProps.js'
+
 export const EDITOR_ACTIONS = [
   // Ephemeral inline review: immutable paragraph validation, no saved bookmarks.
   'update_comment', 'get_review_layout', 'set_review_balloons', 'get_review_context', 'goto_review_range', 'apply_review_edit',
@@ -359,7 +361,14 @@ export function createLibreOfficeExecutor(opts = {}) {
     }
     const startMs = Date.now()
     try {
-      const result = await request(action, params, callOpts)
+      let result = await request(action, params, callOpts)
+      // Saved from the Final view: Word must not open the file with its revisions hidden (dev-board#2237).
+      if (result && result.revisionsHiddenInSettings) {
+        const bytes = await showRevisionsInWord(result.bytes)
+        // not a zip this code can patch: save once more with the changes shown (scrolls the page to the caret)
+        if (bytes === result.bytes) result = await request(action, { ...params, showChanges: true }, callOpts)
+        else result = { ...result, bytes, size: bytes.length }
+      }
       trackEditorAction(action, params, !!(result && result.success), Date.now() - startMs, false)
       return result
     } catch (e) {

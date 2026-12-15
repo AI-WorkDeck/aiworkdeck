@@ -180,7 +180,8 @@ try {
             assert.equal(fmt(after), fmt(before), 'refused, so the file must be unchanged')
             console.log(`  ok  ${name}: refused (${r.code || ''}), file unchanged`)
           } else {
-            assert.equal(view, 'all', `not refused in ${view}: ${JSON.stringify(r).slice(0, 120)}`)
+            // Final keeps the deletions in the model (dev-board#2237), so it edits like All Markup; margin views refuse
+            assert.ok(view === 'all' || view === 'final', `not refused in ${view}: ${JSON.stringify(r).slice(0, 120)}`)
             assert.equal(textOf(after[0], 'del', OTHER), '裁', "A1: the other reviewer's deleted 裁 kept under their name")
             console.log(`  ok  ${name}: engine edit, 裁 kept | saved: ${fmt(after)}`)
           }
