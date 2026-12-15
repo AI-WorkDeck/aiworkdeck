@@ -35,6 +35,7 @@ public class LocalFileStorageService implements StorageService {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
     private java.util.function.Supplier<NewDocumentTemplates.Paper> paperSource = this::paperFromEnvironment;
+    private java.util.function.Supplier<String> languageSource = com.checkba.service.LangText::localeCode;
 
     @Autowired
     public LocalFileStorageService(ProjectStorageResolver storageResolver) {
@@ -128,10 +129,11 @@ public class LocalFileStorageService implements StorageService {
                 Files.copy(templateDoc, filePath, StandardCopyOption.REPLACE_EXISTING);
                 log.info("从模板创建新文件: fileId={}, path={}", fileId, filePath);
             } else {
-                // 随包模板（dev-board#2022）：纸张按用户地区 A4/Letter，演示文稿 16:9 带标题占位。
+                // 随包模板（dev-board#2022）：纸张按用户地区 A4/Letter，演示文稿 16:9 带标题占位；
+                // Word 默认字号按界面语言：中文 10.5 磅，其余 11 磅（dev-board#2357）。
                 // 不再用裸 POI 对象——没有页面尺寸的 docx 会被编辑器按 Letter 落盘。
                 String ext = fileName.endsWith(".xlsx") ? "xlsx" : fileName.endsWith(".pptx") ? "pptx" : "docx";
-                String resource = NewDocumentTemplates.resourceFor(ext, currentPaper());
+                String resource = NewDocumentTemplates.resourceFor(ext, currentPaper(), languageSource.get());
                 try (InputStream in = NewDocumentTemplates.open(resource)) {
                     Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
                 }
@@ -155,6 +157,11 @@ public class LocalFileStorageService implements StorageService {
     /** 测试用：指定新建文档的纸张。 */
     void setPaperSource(java.util.function.Supplier<NewDocumentTemplates.Paper> source) {
         this.paperSource = source;
+    }
+
+    /** 测试用：指定新建文档时的界面语言（决定 Word 默认字号，dev-board#2357）。 */
+    void setLanguageSource(java.util.function.Supplier<String> source) {
+        this.languageSource = source;
     }
 
     @Override

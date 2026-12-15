@@ -2437,13 +2437,51 @@ function docxHasStyles(u8) {
   }
   return true;
 }
-// 没有样式部件的 docx（dev-board#2357）：引擎的缺省字号中文 10.5、西文 11，而 docx 只能存一个，存盘后中文
-// 变成 11、分页跟着动。打开时就统一成工具栏显示的那个（中文）字号，看到的就是存下去的。
-function unifyDefaultFontSize(model) {
+// 样式部件里有没有 docDefaults（Word 只有两样都没有时才按自己的 Normal 模板显示）。用引擎自带的 ZIP 读取，
+// 读不出来当作有（不动文档）。
+function docxStylesHaveDefaults(url) {
+  const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+  const name = zip.hasByName('word/styles.xml') ? 'word/styles.xml' : null;
+  if (!name) return true;
+  const stream = zip.getByName(name);
+  const chunks = [];
+  for (;;) {
+    const out = {};
+    const n = stream.readBytes(out, 65536);
+    if (!(n > 0)) break;
+    chunks.push(out.val);
+  }
+  try { stream.closeInput(); } catch (e) {}
+  let text = '';
+  for (const c of chunks) for (let i = 0; i < c.length; i++) text += String.fromCharCode(c[i] & 0xff);
+  return /<(?:\w+:)?docDefaults[\s>\/]/.test(text);
+}
+function docxNeedsWordDefaults(u8, url) {
+  return !docxHasStyles(u8) || !docxStylesHaveDefaults(url);
+}
+// 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
+// 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
+// Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
+// 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
+function noStylesDocxProfile(text) {
+  const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
+  const letters = (String(text).match(/\p{L}/gu) || []).length;
+  if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
+  return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
+}
+function applyNoStylesDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
   const d = model.createInstance('com.sun.star.text.Defaults');
-  const size = Number(d.getPropertyValue('CharHeightAsian'));
-  if (!(size > 0)) return;
-  for (const k of ['CharHeight', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, size));
+  for (const k of ['CharHeight', 'CharHeightAsian', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, p.pt));
+  d.setPropertyValue('CharFontName', p.latin);
+  d.setPropertyValue('CharFontNameAsian', p.asian);
+  // Word 缺省开着孤行控制（段落首尾至少两行同页），引擎缺省是关的，不补会让分页跟 Word 不一样
+  for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
+  if (p.afterMm != null) {
+    d.setPropertyValue('ParaBottomMargin', p.afterMm);
+    d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
+  }
+  log('load_document: 无样式部件，按' + (p.lang === 'zh' ? '中文' : '西文') + '缺省 ' + p.pt + ' 磅 / no styles part, ' + p.lang + ' defaults');
 }
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {
@@ -8690,6 +8728,8 @@ const EXEC = {
     const bytes = Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength));
 
     const errs = [];
+    // 没有缺省字号的 docx（没有样式部件，或样式部件里没有 docDefaults）按 Word 的缺省补上（dev-board#2357）
+    let wordDefaults = false;
 
     // Strategy 1: write bytes into MEMFS, load the file by URL (extension drives
     // filter auto-detection — same as perf_load's proven storeToURL/load path).
@@ -8705,9 +8745,10 @@ const EXEC = {
       const stream = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
+      try { if (ext === 'docx') wordDefaults = docxNeedsWordDefaults(u8, url); } catch (e) { log('docxNeedsWordDefaults: ' + errStr(e)); }
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
-        try { if (ext === 'docx' && !docxHasStyles(u8)) unifyDefaultFontSize(loaded); } catch (e) { log('unifyDefaultFontSize: ' + errStr(e)); }
+        try { if (wordDefaults) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -8724,7 +8765,7 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
-        try { if (ext === 'docx' && !docxHasStyles(u8)) unifyDefaultFontSize(loaded); } catch (e) { log('unifyDefaultFontSize: ' + errStr(e)); }
+        try { if (ext === 'docx' && (wordDefaults || !docxHasStyles(u8))) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };

@@ -3,6 +3,7 @@
 
 package com.checkba.util;
 
+import com.checkba.service.LangText;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTFonts;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPr;
@@ -19,20 +20,38 @@ import java.math.BigInteger;
  */
 public final class DocxDefaults {
 
-    /** 10.5 pt (五号), the size the editor's toolbar shows for such a document. */
-    public static final int HALF_POINTS = 21;
+    /** 10.5 pt (五号): Chinese interface. */
+    public static final int HALF_POINTS_ZH = 21;
+    /** 11 pt: every other interface language. */
+    public static final int HALF_POINTS_OTHER = 22;
 
     private DocxDefaults() {
     }
 
-    /** Adds the default size, and the Latin font the editor already used for these files. */
+    /**
+     * Default size of a new document for an interface language: Chinese (zh-CN, zh-TW) 10.5 pt,
+     * everything else 11 pt. Null/blank means the app default language, which is zh-CN.
+     */
+    public static int halfPointsFor(String localeCode) {
+        AppLocale locale = localeCode == null || localeCode.isBlank()
+                ? AppLocale.fromCode(null)
+                : AppLocale.resolve(localeCode);
+        return locale != null && locale.isChinese() ? HALF_POINTS_ZH : HALF_POINTS_OTHER;
+    }
+
+    /** {@link #apply(XWPFDocument, String)} with the current interface language. */
     public static XWPFDocument apply(XWPFDocument doc) {
+        return apply(doc, LangText.localeCode());
+    }
+
+    /** Adds the default size for the interface language, and the Latin font the editor already used. */
+    public static XWPFDocument apply(XWPFDocument doc, String localeCode) {
         CTStyles styles = CTStyles.Factory.newInstance();
         CTRPr rPr = styles.addNewDocDefaults().addNewRPrDefault().addNewRPr();
         CTFonts fonts = rPr.addNewRFonts();
         fonts.setAscii("Calibri");
         fonts.setHAnsi("Calibri");
-        BigInteger size = BigInteger.valueOf(HALF_POINTS);
+        BigInteger size = BigInteger.valueOf(halfPointsFor(localeCode));
         rPr.addNewSz().setVal(size);
         rPr.addNewSzCs().setVal(size);
         CTStyle normal = styles.addNewStyle();

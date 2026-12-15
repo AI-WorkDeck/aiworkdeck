@@ -401,8 +401,14 @@ class LitigationTimelineFlowTest {
             assertEquals(3, doc.getTables().get(0).getRows().size(), "表头 + 两行数据");
             assertEquals(5, doc.getTables().get(0).getRow(0).getTableCells().size());
         }
+        // dev-board#2357: default size follows the interface language (unset = zh-CN → 10.5 pt; others 11 pt)
         try (InputStream is = Files.newInputStream(docx)) {
             assertEquals(21, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(is));
+        }
+        Path enDocx = com.checkba.service.AppLanguageScope.call("en-US",
+                () -> LitigationTimelineTools.buildTraceDocx(trace, "Timeline"));
+        try (InputStream is = Files.newInputStream(enDocx)) {
+            assertEquals(22, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(is));
         }
     }
 

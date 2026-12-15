@@ -39,6 +39,39 @@ public class DocxDefaultsTest {
         assertEquals(21, defaultHalfPoints(new ByteArrayInputStream(out.toByteArray())));
     }
 
+    /** Owner decision (dev-board#2357): Chinese interface 10.5 pt, every other language 11 pt. */
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0} -> {1}")
+    @org.junit.jupiter.params.provider.CsvSource(nullValues = "null", value = {
+            "zh-CN, 21", "zh-TW, 21", "zh-Hant, 21", "zh, 21",
+            "en-US, 22", "ja-JP, 22", "fr-FR, 22", "de-DE, 22", "ar-SA, 22",
+            "null, 21", "'', 21",
+    })
+    void defaultSizeFollowsInterfaceLanguage(String language, int halfPoints) throws Exception {
+        assertEquals(halfPoints, DocxDefaults.halfPointsFor(language));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (XWPFDocument doc = DocxDefaults.apply(new XWPFDocument(), language)) {
+            doc.createParagraph().createRun().setText("正文 body");
+            doc.write(out);
+        }
+        assertEquals(halfPoints, defaultHalfPoints(new ByteArrayInputStream(out.toByteArray())));
+    }
+
+    /** {@code apply(doc)} reads the current interface language. */
+    @Test
+    void applyUsesTheCurrentInterfaceLanguage() throws Exception {
+        for (String lang : List.of("zh-CN", "en-US")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            com.checkba.service.AppLanguageScope.run(lang, () -> {
+                try (XWPFDocument doc = DocxDefaults.apply(new XWPFDocument())) {
+                    doc.write(out);
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            assertEquals("zh-CN".equals(lang) ? 21 : 22, defaultHalfPoints(new ByteArrayInputStream(out.toByteArray())), lang);
+        }
+    }
+
     /** Every writer goes through {@link DocxDefaults}; a bare {@code new XWPFDocument()} brings the bug back. */
     @Test
     void noWriterStartsFromABareDocument() throws Exception {

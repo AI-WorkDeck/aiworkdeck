@@ -54,11 +54,16 @@ class NewDocumentTemplatesTest {
     }
 
     private static LocalFileStorageService storage(Path root, Paper paper) {
+        return storage(root, paper, "zh-CN");
+    }
+
+    private static LocalFileStorageService storage(Path root, Paper paper, String language) {
         StorageProperties props = new StorageProperties();
         props.getLocal().setRootPath(root.toString());
         props.getLocal().setTemplatePath(root.resolve("no-such-template.docx").toString());
         LocalFileStorageService s = new LocalFileStorageService(new ProjectStorageResolver(props, null));
         s.setPaperSource(() -> paper);
+        s.setLanguageSource(() -> language);
         return s;
     }
 
@@ -91,6 +96,51 @@ class NewDocumentTemplatesTest {
         // dev-board#2357: without it the first save in the editor changes 10.5 pt to 11
         try (var in = storage.load("projects/1/New document.docx").getInputStream()) {
             assertEquals(21, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(in));
+        }
+    }
+
+    /** dev-board#2357: a new Word document's default size follows the interface language. */
+    @ParameterizedTest(name = "{0} {1} -> {2} half-points")
+    @CsvSource({
+            "A4, zh-CN, 21", "LETTER, zh-CN, 21", "A4, zh-TW, 21",
+            "A4, en-US, 22", "LETTER, en-US, 22", "A4, ja-JP, 22", "A4, fr-FR, 22",
+    })
+    void newWordDocumentDefaultSizeFollowsInterfaceLanguage(Paper paper, String language, int halfPoints,
+                                                            @TempDir Path root) throws Exception {
+        LocalFileStorageService storage = storage(root, paper, language);
+        storage.createFromTemplate("projects/1/New document.docx");
+        try (var in = storage.load("projects/1/New document.docx").getInputStream()) {
+            assertEquals(halfPoints, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(in));
+        }
+        try (var in = storage.load("projects/1/New document.docx").getInputStream();
+             XWPFDocument doc = new XWPFDocument(in)) {
+            long w = ((Number) doc.getDocument().getBody().getSectPr().getPgSz().getW()).longValue();
+            assertEquals(paper == Paper.A4 ? 11906 : 12240, w, "paper still follows the region");
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+            "/new-document/blank-a4-zh.docx, 21", "/new-document/blank-letter-zh.docx, 21",
+            "/new-document/blank-a4.docx, 22", "/new-document/blank-letter.docx, 22",
+    })
+    void everyWordTemplateCarriesItsDefaultSize(String resource, int halfPoints) throws Exception {
+        try (var in = NewDocumentTemplates.open(resource)) {
+            assertEquals(halfPoints, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(in));
+        }
+    }
+
+    @Test
+    void wordTemplateFollowsLanguageWhileXlsxAndPptxDoNot() {
+        assertEquals("/new-document/blank-a4-zh.docx", NewDocumentTemplates.resourceFor("docx", Paper.A4, "zh-CN"));
+        assertEquals("/new-document/blank-letter-zh.docx", NewDocumentTemplates.resourceFor("docx", Paper.LETTER, "zh-TW"));
+        assertEquals("/new-document/blank-a4.docx", NewDocumentTemplates.resourceFor("docx", Paper.A4, "en-US"));
+        assertEquals("/new-document/blank-letter.docx", NewDocumentTemplates.resourceFor("docx", Paper.LETTER, "de-DE"));
+        assertEquals("/new-document/blank-a4-zh.docx", NewDocumentTemplates.resourceFor("docx", Paper.A4, null),
+                "unset language is the app default, zh-CN");
+        for (String lang : List.of("zh-CN", "en-US")) {
+            assertEquals("/new-document/blank-a4.xlsx", NewDocumentTemplates.resourceFor("xlsx", Paper.A4, lang));
+            assertEquals("/new-document/blank-16x9.pptx", NewDocumentTemplates.resourceFor("pptx", Paper.LETTER, lang));
         }
     }
 
@@ -140,9 +190,9 @@ class NewDocumentTemplatesTest {
 
     @Test
     void everyBundledTemplateIsOnTheClasspathWithNoAuthorOrDate() throws Exception {
-        for (Paper p : Paper.values()) {
+        for (Paper p : Paper.values()) for (String lang : List.of("zh-CN", "en-US")) {
             for (String ext : List.of("docx", "xlsx", "pptx")) {
-                try (var in = NewDocumentTemplates.open(NewDocumentTemplates.resourceFor(ext, p));
+                try (var in = NewDocumentTemplates.open(NewDocumentTemplates.resourceFor(ext, p, lang));
                      var pkg = org.apache.poi.openxml4j.opc.OPCPackage.open(in)) {
                     var props = pkg.getPackageProperties();
                     assertTrue(props.getCreatorProperty().isEmpty(), ext + " must not name an author: " + props.getCreatorProperty());
