@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Le résultat en cours est inconnu et peut encore aboutir en arrière-plan. Vérifiez l’arborescence avant de réimporter. Les éléments terminés sont conservés.",
   attachmentImportPaused: "Importation suspendue ou partiellement échouée. Les éléments terminés sont conservés ; réessayez les autres.",
   attachmentRetryRemaining: "Réessayer les {count} éléments restants",
+  saveWaiting: "Vérification de l’enregistrement du document…",
   contextPreparingProgress: "Préparation : {completed}/{total} pièces enregistrées (pas nécessairement lues)",
   contextNoticeDeferred: "{count} éléments supplémentaires sont conservés pour une lecture par lots à la demande, qui peut prendre du temps.",
   contextPreparationTimeout: "La préparation a expiré et ce tour est arrêté. Les pièces sont conservées. Précisez les fichiers prioritaires, réduisez le périmètre ou réessayez manuellement plus tard.",

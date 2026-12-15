@@ -485,4 +485,23 @@ class EditorBridgeServiceTest {
             assertNull(bridge.lastWriteMark("conv-stream"), "a new run starts without a mark");
         } finally { bridge.clearCurrentConversationId(); }
     }
+
+    @Test
+    void anUnansweredStreamEndReceiptStopsBeingAwaited() throws Exception {
+        // dev-board#2407: a page that never answers (an older page) must not hold the summary's save wait for 20 s
+        var bridge = answeringBridge("conv-silent", action -> Map.of("success", true));
+        long saved = EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS;
+        EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS = 100;
+        try {
+            bridge.expectStreamEndReceipt("conv-silent");
+            assertTrue(bridge.mayStillProveWrite("conv-silent"), "awaited at first");
+            long until = System.currentTimeMillis() + 3_000;
+            while (bridge.mayStillProveWrite("conv-silent") && System.currentTimeMillis() < until) Thread.sleep(20);
+            assertFalse(bridge.mayStillProveWrite("conv-silent"), "no answer within the page's flush budget: stop waiting");
+            assertFalse(bridge.lastWriteMark("conv-silent").known());
+        } finally {
+            EditorBridgeService.STREAM_END_RECEIPT_TIMEOUT_MS = saved;
+            bridge.clearCurrentConversationId();
+        }
+    }
 }

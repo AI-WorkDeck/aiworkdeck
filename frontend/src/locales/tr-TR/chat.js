@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Devam eden işlemin sonucu doğrulanmadı; arka planda tamamlanabilir. Yeniden aktarmadan önce dosya ağacını kontrol edin. Tamamlanan öğeler korunur.",
   attachmentImportPaused: "İçe aktarma duraklatıldı veya kısmen başarısız oldu. Tamamlananlar korunur; kalanları yeniden deneyebilirsiniz.",
   attachmentRetryRemaining: "Kalan {count} öğeyi yeniden dene",
+  saveWaiting: "Belgenin kaydedildiği doğrulanıyor…",
   contextPreparingProgress: "Ekler hazırlanıyor: {completed}/{total} kaydedildi (okunduğu anlamına gelmez)",
   contextNoticeDeferred: "{count} ek öğe gerektiğinde gruplar halinde okunmak üzere korundu; daha uzun sürebilir.",
   contextPreparationTimeout: "Hazırlık zaman aşımına uğradı ve bu tur durduruldu. Ekler korunur. Öncelikli dosyaları belirtin, kapsamı daraltın veya sonra elle yeniden deneyin.",

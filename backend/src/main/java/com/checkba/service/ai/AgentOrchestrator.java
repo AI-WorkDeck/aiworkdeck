@@ -4986,6 +4986,17 @@ public class AgentOrchestrator {
      * that can no longer prove anything (old editor, failed flush) ends the wait at once with what is known then.
      */
     boolean awaitSummarySave(RunGuard guard) {
+        if (summarySaveConfirmed(guard)) return true;
+        // dev-board#2407: the wait can take seconds; the page shows that the save is being confirmed meanwhile
+        sendRunEvent(guard, "save_wait", "{\"waiting\":true}");
+        try {
+            return awaitSummarySaveLoop(guard);
+        } finally {
+            sendRunEvent(guard, "save_wait", "{\"waiting\":false}");
+        }
+    }
+
+    private boolean awaitSummarySaveLoop(RunGuard guard) {
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(summarySaveWaitMs);
         while (true) {
             if (summarySaveConfirmed(guard)) return true;

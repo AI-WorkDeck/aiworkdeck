@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Das laufende Ergebnis ist unbestätigt und kann noch im Hintergrund fertig werden. Vor erneutem Import den Dateibaum prüfen. Abgeschlossene Elemente bleiben erhalten.",
   attachmentImportPaused: "Import pausiert oder teilweise fehlgeschlagen. Abgeschlossene Elemente bleiben erhalten; übrige können erneut versucht werden.",
   attachmentRetryRemaining: "{count} übrige Elemente erneut versuchen",
+  saveWaiting: "Speichern des Dokuments wird bestätigt…",
   contextPreparingProgress: "Anhänge vorbereiten: {completed}/{total} registriert (nicht zwingend gelesen)",
   contextNoticeDeferred: "{count} weitere Elemente bleiben zum bedarfsweisen Lesen in Gruppen erhalten; dies kann länger dauern.",
   contextPreparationTimeout: "Die Vorbereitung ist abgelaufen und dieser Durchlauf wurde beendet. Anhänge bleiben erhalten. Prioritätsdateien angeben, Umfang verringern oder später manuell erneut versuchen.",

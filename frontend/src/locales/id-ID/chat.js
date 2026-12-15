@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Hasil operasi berjalan belum dikonfirmasi dan mungkin selesai di latar belakang. Periksa pohon file sebelum mengimpor ulang. Item yang selesai tetap disimpan.",
   attachmentImportPaused: "Impor dijeda atau sebagian gagal. Item selesai disimpan; coba ulang sisanya.",
   attachmentRetryRemaining: "Coba ulang {count} item tersisa",
+  saveWaiting: "Memastikan dokumen sudah tersimpan…",
   contextPreparingProgress: "Menyiapkan lampiran: {completed}/{total} terdaftar (belum tentu dibaca)",
   contextNoticeDeferred: "{count} item lain disimpan untuk dibaca bertahap sesuai kebutuhan; ini dapat memakan waktu.",
   contextPreparationTimeout: "Persiapan melewati batas waktu dan giliran ini dihentikan. Lampiran disimpan. Tentukan file prioritas, persempit cakupan, atau coba ulang secara manual nanti.",

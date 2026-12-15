@@ -581,6 +581,28 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     @Test
+    void theSaveWaitIsShownToThePageAndClearedAfter() {
+        // dev-board#2407: up to 20 s of silence before the fallback text; the page shows a status line meanwhile
+        var saves = savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L));
+        orchestrator.summarySaveWaitMs = 10_000;
+        later(100, () -> saves.recordSavedEditGen(33L, "doc-a", 5L));
+        runEmptySummaries();
+        List<String> waits = new ArrayList<>();
+        for (int i = 0; i < sseEvents.size(); i++) if ("save_wait".equals(sseEvents.get(i))) waits.add(sseData.get(i));
+        assertEquals(List.of("{\"waiting\":true}", "{\"waiting\":false}"), waits);
+        int on = sseEvents.indexOf("save_wait"), end = sseEvents.lastIndexOf("bubble_end");
+        assertTrue(on >= 0 && sseEvents.lastIndexOf("save_wait") < end, "cleared before the turn ends: " + sseEvents);
+    }
+
+    @Test
+    void anAlreadyCoveringSaveNeedsNoWaitAndNoStatus() {
+        savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 5L);
+        runEmptySummaries();
+        assertFalse(sseEvents.contains("save_wait"), sseEvents.toString());
+        assertTrue(persisted().contains(SAVED_ZH), persisted());
+    }
+
+    @Test
     void noCoveringSaveWithinTheWaitStaysNeutral() {
         savesWith(new EditorBridgeService.WriteMark("rcpt", "doc-a", 5L)).recordSavedEditGen(33L, "doc-a", 4L);
         long start = System.nanoTime();

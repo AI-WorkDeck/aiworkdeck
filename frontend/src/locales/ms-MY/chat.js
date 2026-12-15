@@ -12,6 +12,7 @@ export default {
   attachmentImportUncertain: "Hasil operasi semasa belum disahkan dan mungkin selesai di latar belakang. Semak pepohon fail sebelum mengimport semula. Item selesai dikekalkan.",
   attachmentImportPaused: "Import dijeda atau sebahagiannya gagal. Item selesai dikekalkan; cuba semula baki item.",
   attachmentRetryRemaining: "Cuba semula {count} baki item",
+  saveWaiting: "Mengesahkan dokumen telah disimpan…",
   contextPreparingProgress: "Menyediakan lampiran: {completed}/{total} didaftarkan (belum semestinya dibaca)",
   contextNoticeDeferred: "{count} item lagi dikekalkan untuk bacaan berkelompok apabila perlu; ini mungkin mengambil masa.",
   contextPreparationTimeout: "Penyediaan tamat masa dan giliran ini dihentikan. Lampiran dikekalkan. Nyatakan fail keutamaan, kecilkan skop atau cuba semula secara manual kemudian.",
