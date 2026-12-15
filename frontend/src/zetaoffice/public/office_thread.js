@@ -2905,12 +2905,22 @@ function applyWordRunDefaults(model, missing) {
   log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
   return true;
 }
+// 打开时补的缺省是文件本来的样子，不是用户的编辑：不进撤销栈（否则打开后按一次撤销就把缺省改回去、页面重排、
+// 文档变成已修改），也不把文档标成已修改（dev-board#2375）。
 function applyWordDefaults(model, missing) {
   if (!missing) return;
-  if (missing.all) applyNoStylesDefaults(model);
-  else if (missing.runs) { if (!applyWordRunDefaults(model, missing)) return; }
-  else if (missing.para) applyWordParaDefaults(model);
-  recordStandInScriptFonts(model, missing);
+  const undo = model.getUndoManager(), ownsUndoLock = !undo.isLocked();
+  const wasModified = !!model.isModified();
+  if (ownsUndoLock) undo.lock();
+  try {
+    if (missing.all) applyNoStylesDefaults(model);
+    else if (missing.runs) { if (!applyWordRunDefaults(model, missing)) return; }
+    else if (missing.para) applyWordParaDefaults(model);
+    recordStandInScriptFonts(model, missing);
+  } finally {
+    if (ownsUndoLock) undo.unlock();
+    try { if (!wasModified && model.isModified()) model.setModified(false); } catch (e) {}
+  }
 }
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {

@@ -66,6 +66,12 @@ const DEBUG = `debug_layout() {
   }
   return { success: true, sizes: Array.from(sizes), starts };
 },
+// 打开后按一次撤销：打开时补的缺省不在撤销栈里，撤销不改任何东西，文档也不变成已修改（dev-board#2375）
+debug_undo_once() {
+  const um = xModel.getUndoManager(), possible = !!um.isUndoPossible();
+  if (possible) um.undo();
+  return { success: true, possible, modified: !!xModel.isModified() };
+},
 // 把文件没写的文种字体设成引擎自己挑的占位字体量一次每页首段，再还原：证明打开后屏幕排版就是引擎原样（不跳）
 debug_symbol_starts() {
   const d = xModel.createInstance('com.sun.star.text.Defaults'), keep = {}, engine = {};
@@ -82,7 +88,7 @@ debug_symbol_starts() {
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts","debug_undo_once"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -131,10 +137,15 @@ try {
       const spacing = (k) => attr(normal, 'spacing', k) ?? attr(defaults, 'spacing', k) // 段距以 Normal 为准，没有再看缺省
       const got = { sz: attr(defaults, 'sz', 'val'), eastAsia: attr(defaults, 'rFonts', 'eastAsia'), cs: attr(defaults, 'rFonts', 'cs'), ascii: attr(defaults, 'rFonts', 'ascii'), after: spacing('after'), line: spacing('line'), widow: /<w:widowControl\/>/.test(normal) ? 'on' : 'off', normalEastAsia: attr(normal, 'rFonts', 'eastAsia') }
       check(label + '：存盘的缺省（段距取 Normal）' + JSON.stringify(want), Object.keys(want).every(k => got[k] === want[k]), got)
+      const undo = await ok('debug_undo_once')
+      const afterUndo = await ok('debug_layout')
+      check(label + '：打开后撤销一次，什么都不变、不算修改', !undo.possible && !undo.modified && JSON.stringify([afterUndo.sizes, afterUndo.starts]) === JSON.stringify([before.sizes, before.starts]), { undo, before, afterUndo })
       const sym = await ok('debug_symbol_starts')
       check(label + '：屏幕排版与引擎原缺省字体一致（不跳）', JSON.stringify(sym.starts) === JSON.stringify(before.starts), { starts: before.starts, withSymbol: sym.starts })
       await ok('load_document', { name: 'a.docx', bytes: out, authorName: '测试用户' })
       const after = await ok('debug_layout')
+      const undo2 = await ok('debug_undo_once')
+      check(label + '：重开后撤销一次，什么都不变、不算修改', !undo2.possible && !undo2.modified, undo2)
       if (!name.includes('（不动）')) check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
     }
     await page.close()
