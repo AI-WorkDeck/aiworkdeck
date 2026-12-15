@@ -133,6 +133,38 @@ class MobileApiContractTest {
     }
 
     @Test
+    void zeroRetentionCaptureFailureTellsThePhoneWhyOnUploadInboxAndStatus() throws Exception {
+        // dev-board#2377: the refusal text used to be swallowed (bare "failed"); the phone now gets it as notice
+        String sid=register("organize_zdr_"+System.nanoTime());
+        Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);
+        String id=java.util.UUID.randomUUID().toString();
+        relayStore.replaceDirectory(user,"zdr-device","Device",List.of(new MobileRelayStoreService.DirEntry("42","Fixture")));
+        when(captureEngine.analyze(eq(user),any(),eq("photo.jpg"),eq("image"),any())).thenReturn(
+                new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("failed","photo.jpg",List.of(),Map.of(),
+                        com.checkba.service.mobile.MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION));
+        String notice=com.checkba.service.ai.ChatModelFactory.captureNoVisionNotice();
+        mvc.perform(multipart("/api/mobile/media").file(new MockMultipartFile("file","photo.jpg","image/jpeg",new byte[]{9,8,7}))
+                .param("deviceId","zdr-device").param("projectKey","42").param("clientMediaId",id)
+                .param("fileName","photo.jpg").param("mediaType","image").param("organize","true").header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.organization.state").value("failed"))
+                .andExpect(jsonPath("$.organization.fileName").value("photo.jpg"))
+                .andExpect(jsonPath("$.organization.notice").value(notice)).andExpect(openApi().isValid(validator));
+        mvc.perform(get("/api/mobile/inbox").param("deviceId","zdr-device").header("X-Session-Id",sid))
+                .andExpect(openApi().isValid(validator)).andExpect(jsonPath("$[?(@.organization)].organization.notice").value(notice));
+        mvc.perform(get("/api/mobile/media/status").param("clientMediaIds",id).header("X-Session-Id",sid))
+                .andExpect(jsonPath("$[0].organization.notice").value(notice)).andExpect(openApi().isValid(validator));
+        // an ordinary failure stays without a notice
+        String id2=java.util.UUID.randomUUID().toString();
+        when(captureEngine.analyze(eq(user),any(),eq("other.jpg"),eq("image"),any())).thenReturn(
+                new com.checkba.service.mobile.MobileCaptureOrganizationEngine.Result("failed","other.jpg",List.of(),Map.of()));
+        mvc.perform(multipart("/api/mobile/media").file(new MockMultipartFile("file","other.jpg","image/jpeg",new byte[]{1,1,1}))
+                .param("deviceId","zdr-device").param("projectKey","42").param("clientMediaId",id2)
+                .param("fileName","other.jpg").param("mediaType","image").param("organize","true").header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.organization.state").value("failed"))
+                .andExpect(jsonPath("$.organization.notice").doesNotExist()).andExpect(openApi().isValid(validator));
+    }
+
+    @Test
     void captureOrganizationConcurrentAndInterruptedAttemptsNeverBuyAnotherCall() throws Exception {
         String sid=register("organize_race_"+System.nanoTime());Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);
         relayStore.replaceDirectory(user,"device","Device",List.of(new MobileRelayStoreService.DirEntry("42","Fixture")));

@@ -492,6 +492,9 @@ public class ChatModelFactory {
         return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
     }
 
+    /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
+    public static final String CAPTURE_ZERO_RETENTION_VISION = "capture-zero-retention-vision";
+
     /** Optional capture organization: exact auxiliary model, account credits, no provider/model fallback. */
     public PlatformChatModel getPlatformAuxChatModel(java.time.Duration timeout, Integer maxOutputTokens,
                                                     boolean requiresVision) {
@@ -506,7 +509,7 @@ public class ChatModelFactory {
         PlatformAiKeyService.Resolved connection = platformConnection();
         String zdrHelper = connection.bailian() ? null : zdrHelperFor(helperKeyModel());
         if (zdrHelper != null && requiresVision)
-            throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model", captureNoVisionNotice());
+            throw new com.checkba.exception.FeatureNotConfiguredException(CAPTURE_ZERO_RETENTION_VISION, captureNoVisionNotice());
         String modelId = zdrHelper != null ? zdrHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
         // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
         if (connection.bailian() && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId))
@@ -601,33 +604,34 @@ public class ChatModelFactory {
 
     /**
      * 采集整理在零留存下看图时的拒绝（dev-board#2377 复审 F2）：这条路不管默认模型能不能看图都拒绝，
-     * 所以不能说「换个能看图的模型」；只说隐私设置下这一步不运行、图片没发出、原件保留。
+     * 所以不能说「换个能看图的模型」；只说在设置里当前选的「默认模型」下这一步不运行、图片没发出、原件保留
+     * （复审：没有叫「隐私设置」的控件，点名真实存在的「默认模型」）。
      */
-    static String captureNoVisionNotice() {
+    public static String captureNoVisionNotice() {
         return com.checkba.service.LangText.of(CAPTURE_NO_VISION);
     }
 
     static final java.util.Map<String, String> CAPTURE_NO_VISION = java.util.Map.ofEntries(
-            java.util.Map.entry("zh-CN", "在当前的隐私设置下，照片和视频整理这一步不会运行，没有发送任何图片。原文件已保留。"),
-            java.util.Map.entry("zh-TW", "在目前的隱私設定下，照片和影片整理這一步不會執行，沒有傳送任何圖片。原始檔案已保留。"),
-            java.util.Map.entry("en-US", "Under the current privacy setting, photo and video sorting does not run, and no images were sent. The original file is kept."),
-            java.util.Map.entry("ja-JP", "現在のプライバシー設定では、写真と動画の整理は実行されず、画像は送信されていません。元のファイルはそのまま残っています。"),
-            java.util.Map.entry("ko-KR", "현재 개인정보 설정에서는 사진 및 동영상 정리가 실행되지 않으며, 이미지를 전송하지 않았습니다. 원본 파일은 그대로 남아 있습니다."),
-            java.util.Map.entry("th-TH", "ภายใต้การตั้งค่าความเป็นส่วนตัวปัจจุบัน การจัดระเบียบรูปภาพและวิดีโอจะไม่ทำงาน และไม่ได้ส่งรูปภาพใด ๆ ออกไป ไฟล์ต้นฉบับยังคงอยู่"),
-            java.util.Map.entry("ms-MY", "Di bawah tetapan privasi semasa, penyusunan foto dan video tidak dijalankan dan tiada imej dihantar. Fail asal masih ada."),
-            java.util.Map.entry("id-ID", "Dengan pengaturan privasi saat ini, pengaturan foto dan video tidak dijalankan dan tidak ada gambar yang dikirim. File asli tetap ada."),
-            java.util.Map.entry("vi-VN", "Với cài đặt quyền riêng tư hiện tại, bước sắp xếp ảnh và video không chạy và không có hình ảnh nào được gửi đi. Tệp gốc vẫn được giữ nguyên."),
-            java.util.Map.entry("fr-FR", "Avec le paramètre de confidentialité actuel, le classement des photos et vidéos ne s’exécute pas et aucune image n’a été envoyée. Le fichier d’origine est conservé."),
-            java.util.Map.entry("de-DE", "Mit der aktuellen Datenschutzeinstellung wird das Sortieren von Fotos und Videos nicht ausgeführt, und es wurden keine Bilder gesendet. Die Originaldatei bleibt erhalten."),
-            java.util.Map.entry("es-ES", "Con la configuración de privacidad actual, la organización de fotos y vídeos no se ejecuta y no se ha enviado ninguna imagen. El archivo original se mantiene."),
-            java.util.Map.entry("pt-BR", "Com a configuração de privacidade atual, a organização de fotos e vídeos não é executada e nenhuma imagem foi enviada. O arquivo original foi mantido."),
-            java.util.Map.entry("it-IT", "Con l’impostazione di privacy attuale, l’ordinamento di foto e video non viene eseguito e non è stata inviata alcuna immagine. Il file originale resta invariato."),
-            java.util.Map.entry("ru-RU", "При текущей настройке конфиденциальности сортировка фото и видео не выполняется, и изображения не отправлялись. Исходный файл остаётся без изменений."),
-            java.util.Map.entry("el-GR", "Με την τρέχουσα ρύθμιση απορρήτου, η ταξινόμηση φωτογραφιών και βίντεο δεν εκτελείται και δεν στάλθηκαν εικόνες. Το αρχικό αρχείο παραμένει."),
-            java.util.Map.entry("tr-TR", "Geçerli gizlilik ayarında fotoğraf ve video düzenleme çalışmaz ve hiçbir görsel gönderilmedi. Özgün dosya olduğu gibi duruyor."),
-            java.util.Map.entry("nl-NL", "Met de huidige privacyinstelling wordt het sorteren van foto's en video's niet uitgevoerd en zijn er geen afbeeldingen verzonden. Het originele bestand blijft staan."),
-            java.util.Map.entry("hi-IN", "मौजूदा गोपनीयता सेटिंग में फ़ोटो और वीडियो छाँटने का चरण नहीं चलता, और कोई इमेज नहीं भेजी गई। मूल फ़ाइल जस की तस है।"),
-            java.util.Map.entry("ar-SA", "مع إعداد الخصوصية الحالي، لا يعمل فرز الصور ومقاطع الفيديو، ولم تُرسَل أي صور. الملف الأصلي باقٍ كما هو."));
+            java.util.Map.entry("zh-CN", "设置中当前选择的「默认模型」下，照片和视频整理这一步不会运行，没有发送任何图片。原文件已保留。"),
+            java.util.Map.entry("zh-TW", "在設定中目前選擇的「預設模型」下，照片和影片整理這一步不會執行，沒有傳送任何圖片。原始檔案已保留。"),
+            java.util.Map.entry("en-US", "With the Default Model currently chosen in Settings, photo and video sorting does not run, and no images were sent. The original file is kept."),
+            java.util.Map.entry("ja-JP", "設定で現在選択されている「デフォルトモデル」では、写真と動画の整理は実行されず、画像は送信されていません。元のファイルはそのまま残っています。"),
+            java.util.Map.entry("ko-KR", "설정에서 현재 선택한 ‘기본 모델’에서는 사진 및 동영상 정리가 실행되지 않으며, 이미지를 전송하지 않았습니다. 원본 파일은 그대로 남아 있습니다."),
+            java.util.Map.entry("th-TH", "เมื่อใช้ “โมเดลเริ่มต้น” ที่เลือกไว้ในการตั้งค่าขณะนี้ การจัดระเบียบรูปภาพและวิดีโอจะไม่ทำงาน และไม่ได้ส่งรูปภาพใด ๆ ออกไป ไฟล์ต้นฉบับยังคงอยู่"),
+            java.util.Map.entry("ms-MY", "Dengan “Model Lalai” yang dipilih dalam Tetapan sekarang, penyusunan foto dan video tidak dijalankan dan tiada imej dihantar. Fail asal masih ada."),
+            java.util.Map.entry("id-ID", "Dengan “Model Default” yang dipilih di Pengaturan saat ini, pengaturan foto dan video tidak dijalankan dan tidak ada gambar yang dikirim. File asli tetap ada."),
+            java.util.Map.entry("vi-VN", "Với “Mô hình mặc định” đang chọn trong Cài đặt, bước sắp xếp ảnh và video không chạy và không có hình ảnh nào được gửi đi. Tệp gốc vẫn được giữ nguyên."),
+            java.util.Map.entry("fr-FR", "Avec le « Modèle par défaut » actuellement choisi dans les paramètres, le classement des photos et vidéos ne s’exécute pas et aucune image n’a été envoyée. Le fichier d’origine est conservé."),
+            java.util.Map.entry("de-DE", "Mit dem derzeit in den Einstellungen gewählten „Standardmodell“ wird das Sortieren von Fotos und Videos nicht ausgeführt, und es wurden keine Bilder gesendet. Die Originaldatei bleibt erhalten."),
+            java.util.Map.entry("es-ES", "Con el «Modelo predeterminado» elegido ahora en Configuración, la organización de fotos y vídeos no se ejecuta y no se ha enviado ninguna imagen. El archivo original se mantiene."),
+            java.util.Map.entry("pt-BR", "Com o “Modelo Padrão” escolhido atualmente nas Configurações, a organização de fotos e vídeos não é executada e nenhuma imagem foi enviada. O arquivo original foi mantido."),
+            java.util.Map.entry("it-IT", "Con il “Modello predefinito” attualmente scelto nelle impostazioni, l’ordinamento di foto e video non viene eseguito e non è stata inviata alcuna immagine. Il file originale resta invariato."),
+            java.util.Map.entry("ru-RU", "С «Моделью по умолчанию», выбранной сейчас в настройках, сортировка фото и видео не выполняется, и изображения не отправлялись. Исходный файл остаётся без изменений."),
+            java.util.Map.entry("el-GR", "Με το «Προεπιλεγμένο Μοντέλο» που έχει επιλεγεί τώρα στις Ρυθμίσεις, η ταξινόμηση φωτογραφιών και βίντεο δεν εκτελείται και δεν στάλθηκαν εικόνες. Το αρχικό αρχείο παραμένει."),
+            java.util.Map.entry("tr-TR", "Ayarlar’da şu anda seçili “Varsayılan model” ile fotoğraf ve video düzenleme çalışmaz ve hiçbir görsel gönderilmedi. Özgün dosya olduğu gibi duruyor."),
+            java.util.Map.entry("nl-NL", "Met het ‘Standaardmodel’ dat nu in Instellingen is gekozen, wordt het sorteren van foto's en video's niet uitgevoerd en zijn er geen afbeeldingen verzonden. Het originele bestand blijft staan."),
+            java.util.Map.entry("hi-IN", "सेटिंग्स में अभी चुने गए “डिफ़ॉल्ट मॉडल” के साथ फ़ोटो और वीडियो छाँटने का चरण नहीं चलता, और कोई इमेज नहीं भेजी गई। मूल फ़ाइल जस की तस है।"),
+            java.util.Map.entry("ar-SA", "مع «النموذج الافتراضي» المختار حاليًا في الإعدادات، لا يعمل فرز الصور ومقاطع الفيديو، ولم تُرسَل أي صور. الملف الأصلي باقٍ كما هو."));
 
     static final java.util.Map<String, String> ROUTE_NO_FILTER = java.util.Map.ofEntries(
             java.util.Map.entry("zh-CN", "当前 AI 连接无法为默认模型附加所需的数据处理设置（例如使用了自定义 API 地址），版面检查未运行，也没有发送任何内容。请在设置中换一个「默认模型」，或联系管理员。"),
