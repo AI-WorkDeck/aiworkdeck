@@ -716,7 +716,7 @@ public class LawFirmClientService {
         Set<Long> matterIds = matters.stream().map(LawFirmMatterIntake::getId).collect(Collectors.toSet());
         List<Map<String, Object>> out = new ArrayList<>();
         for (LawFirmMatterIntake i : matters) {
-            out.add(conflictRow("OWN", i, i.getConflictRiskLevel(), i.getConflictSummary(), null, null));
+            out.add(conflictRow("OWN", i, i.getConflictRiskLevel(), ConflictCitations.withoutRuleCode(i.getConflictSummary()), null, null));
         }
         for (LawFirmMatterIntake i : ledger.visibleIntakes) {
             if (matterIds.contains(i.getId())) continue;

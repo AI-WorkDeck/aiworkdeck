@@ -466,6 +466,8 @@ public class LawFirmCloudClientService implements LawFirmCloudFeature {
             m.put("ruleCode", h.getRuleCode());
             m.put("riskLevel", h.getRiskLevel());
             m.put("ruleTitle", h.getRuleTitle());
+            // 与本机同一格式「规则 — 命中对象（命中主体）」；这里只有 Y5/Y6，命中对象是客户档案号，不含案件名称
+            m.put("reason", h.getReason());
             m.put("clientId", h.getMatchedClientId());
             m.put("clientName", c == null ? h.getMatchedPartyName() : c.getName());
             m.put("clientNo", c == null ? null : c.getClientNo());

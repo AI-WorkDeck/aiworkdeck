@@ -540,4 +540,31 @@ class LawFirmClientTest {
         assertEquals(partner.getId(), parties.findById(c).orElseThrow().getCreatedByUserId());
         assertThrows(IllegalStateException.class, () -> run(associate.getId(), "saveClient", Map.of("clientId", c, "name", "丙公司有限公司")));
     }
+
+    @Test
+    @DisplayName("dev-board#2260：旧收案落库的摘要带内部规则码、命中无 reason，总览与客户利冲记录读出时去码并补 reason")
+    void legacyConflictSummaryLosesRuleCodeOnRead() {
+        LawFirmMatterIntake old = legacyIntake("LF-C-1", "旧码客户有限公司", "", "旧码对方有限公司", "PENDING_LAWYER_CLEARANCE", partner.getId());
+        old.setConflictRiskLevel("YELLOW");
+        old.setConflictSummary("【YELLOW · Y1_EXISTING_CLIENT_OTHER_MATTER】共命中 1 项利益冲突记录（首要规则：新案对方当事人系本所在办案件委托人；涉及主体：旧码对方有限公司）。");
+        old.setConflictHitsJson("[{\"ruleCode\":\"Y1_EXISTING_CLIENT_OTHER_MATTER\",\"riskLevel\":\"YELLOW\",\"ruleTitle\":\"新案对方当事人系本所在办案件委托人\",\"matchedPartyName\":\"旧码对方有限公司\"}]");
+        intakes.saveAndFlush(old);
+
+        Map<String, Object> overview = run(partner.getId(), "overview", Map.of());
+        Map<String, Object> row = ((List<Map<String, Object>>) overview.get("intakes")).stream()
+                .filter(r -> old.getId().equals(r.get("id"))).findFirst().orElseThrow();
+        String summary = String.valueOf(row.get("conflictSummary"));
+        assertTrue(summary.startsWith("共命中 1 项"), summary);
+        assertFalse(summary.contains("Y1_EXISTING_CLIENT_OTHER_MATTER") || summary.contains("【YELLOW"), summary);
+        Map<String, Object> hit = ((List<Map<String, Object>>) row.get("conflictHits")).get(0);
+        assertEquals("新案对方当事人系本所在办案件委托人", hit.get("reason"), "旧命中补上 reason");
+        assertEquals("Y1_EXISTING_CLIENT_OTHER_MATTER", hit.get("ruleCode"), "规则码留在字段里");
+
+        Map<String, Object> client = (Map<String, Object>) run(partner.getId(), "getClient", Map.of("intakeId", old.getId())).get("client");
+        Map<String, Object> own = ((List<Map<String, Object>>) client.get("conflicts")).stream()
+                .filter(r -> "OWN".equals(r.get("kind")) && old.getId().equals(r.get("intakeId"))).findFirst().orElseThrow();
+        String ownSummary = String.valueOf(own.get("summary"));
+        assertTrue(ownSummary.startsWith("共命中 1 项"), ownSummary);
+        assertFalse(ownSummary.contains("Y1_EXISTING_CLIENT_OTHER_MATTER"), ownSummary);
+    }
 }
