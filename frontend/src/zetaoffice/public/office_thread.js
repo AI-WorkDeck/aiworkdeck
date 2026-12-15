@@ -3097,9 +3097,10 @@ function restoreStatedDocx(u8) {
         changes[themeName] = null;
         const target = themeName.slice('word/'.length);
         const rels = zipEntryByteString(url, 'word/_rels/document.xml.rels');
-        if (rels != null) changes['word/_rels/document.xml.rels'] = byteStringToU8(rels.replace(new RegExp('<Relationship [^>]*Target="' + target.replace(/[.]/g, '\\.') + '"[^>]*/>'), ''));
+        const esc = t => t.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+        if (rels != null) changes['word/_rels/document.xml.rels'] = byteStringToU8(rels.replace(new RegExp('<Relationship [^>]*Target="' + esc(target) + '"[^>]*/>'), ''));
         const ct = zipEntryByteString(url, '[Content_Types].xml');
-        if (ct != null) changes['[Content_Types].xml'] = byteStringToU8(ct.replace(new RegExp('<Override [^>]*PartName="/' + themeName.replace(/[.]/g, '\\.') + '"[^>]*/>'), ''));
+        if (ct != null) changes['[Content_Types].xml'] = byteStringToU8(ct.replace(new RegExp('<Override [^>]*PartName="/' + esc(themeName) + '"[^>]*/>'), ''));
         const settings = zipEntryByteString(url, 'word/settings.xml');
         if (settings != null) changes['word/settings.xml'] = byteStringToU8(settings.replace(/<w:themeFontLang[^>]*\/>/, ''));
       }
