@@ -256,6 +256,18 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     @Test
+    void summaryReminderAsksForAUserFacingReportWithoutInternalSteps() {
+        // dev-board#2255: the old reminder said "not saved or read back", which models echoed to lawyers
+        // ("正文生成后尚未回读核验"); the report also drifted into the document's language
+        ScriptModel model = run(startStream(), AiMessage.from("信件正文。"), AiMessage.from("<final>调整了开头和结尾。</final>"));
+        List<ChatMessage> summaryRound = model.seenMessages.get(2);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) summaryRound.get(summaryRound.size() - 1)).singleText();
+        assertTrue(reminder.contains("不要说文档已保存"), reminder);
+        assertTrue(reminder.contains("用户提问所用的语言"), reminder);
+        assertFalse(reminder.contains("不代表已保存或已回读核验"), reminder);
+    }
+
+    @Test
     void existingFinalStaysOutOfDocumentAndNeedsNoExtraCall() {
         ScriptModel model = run(startStream(), AiMessage.from("信件正文。<final>调整了开头。</final>"));
         assertEquals(2, model.calls.get());

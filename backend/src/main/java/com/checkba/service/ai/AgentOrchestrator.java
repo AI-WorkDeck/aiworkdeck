@@ -4441,8 +4441,8 @@ public class AgentOrchestrator {
                 // The separate trace still retains the complete SSE recovery events.
                 guard.takeStreamSnapshot();
                 messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
-                        "[系统提醒] 文档正文生成已结束，但你尚未给用户书面汇报。请仅用 <final> 简要说明本次调整、原因与尚未验证的事项。不要重写正文或调用工具。正文已发往编辑器不代表已保存或已回读核验；不得声称未验证的成功。",
-                        "[System reminder] Document text generation ended without a written report to the user. Reply only with <final>, briefly describing the changes, reasons and anything unverified. Do not repeat the document or call tools. Sending text to the editor does not prove it was saved or read back; do not claim unverified success.")));
+                        "[系统提醒] 文档正文生成已结束，但你尚未给用户书面汇报。请仅用 <final> 向用户简要说明写了什么、关键取舍，以及需要用户补充或核对的内容（如占位待填项、待核对的法条）。不要重写正文或调用工具。不要说文档已保存或已核对（保存状态由编辑器显示），也不要提「回读」「核验」「流式写入」这类内部步骤。汇报用用户提问所用的语言写，即使文档是另一种语言。",
+                        "[System reminder] Document text generation ended without a written report to the user. Reply only with <final>, briefly telling the user what was written, the key choices, and what the user should fill in or check (placeholders, statutes to verify). Do not repeat the document or call tools. Do not say the document was saved or checked (the editor shows its save status), and do not mention internal steps such as read-back, verification or streaming. Write the report in the language of the user's request, even if the document is in another language.")));
                 continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                         depth + 1, executionLog, agentMode, guard);
                 return;
