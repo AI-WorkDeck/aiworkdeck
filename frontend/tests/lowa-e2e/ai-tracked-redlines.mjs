@@ -120,12 +120,11 @@ const EXPECTED_FAIL = [
   ['dev-board#2244', /^T-(mid-del|mid-repl|para-del|three-del|mid-anc-del|mid-anc-repl|para-anc-del|three-anc-del)\.(margin|balloons)\./, ['undo', 'redo', 'undo-error']],
   // undo/redo of a multi-paragraph edit over existing redlines: redo hangs in margin/balloons, undo hangs or corrupts
   ['dev-board#2237', /^J-(sel-del|sel-repl|para-del)\.(margin|balloons)\./, ['hang', 'redo-error']],
-  ['dev-board#2237', /^T-(mid-repl|para-del|three-del|para-anc-del|three-anc-del)\.(all|final)\./, ['undo', 'undo-error', 'hang']],
+  // all/final: fixed by dev-board#2305 (AI writes by anchor or selection keep the model intact under layout hiding)
   // margin/balloons, anchor route: the AI edit takes over another reviewer's hidden paragraph-mark deletion
   ['dev-board#2234', /^J-anc-(del|repl)\.(margin|balloons)\./, ['op', 'hang', 'redo-error']],
-  // find_replace across another reviewer's insertion: one undo leaves the AI change
-  ['dev-board#2251', /^T-fr-span\./, ['undo']],
 ]
+const INTACT_OPS = new Set(['replace_at_position', 'replace_selection', 'delete_selection'])
 const expectedFail = (tag) => EXPECTED_FAIL.find(([, re]) => re.test(tag)) || null
 // Which parts of a row failed: op / undo / redo (judge), undo-error / redo-error (the command failed), hang (editor
 // timeout), error (anything else thrown), view (the revision view changed). A listed row only counts as expected when
@@ -134,6 +133,7 @@ function failingParts(row) {
   const parts = []
   for (const k of ['op', 'undo', 'redo']) if (row[k] && !row[k].ok) parts.push(k)
   if (row.viewKept === false) parts.push('view')
+  if (row.route === false) parts.push('route')
   if (row.error) {
     if (/等待编辑器结果超时|timed? ?out/i.test(row.error)) parts.push('hang')
     else if (/^undo:/.test(row.error)) parts.push('undo-error')
@@ -147,7 +147,7 @@ try {
   let page = await openEditor(browser)
   const exec = (a, p = {}) => page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p)
   const ok = async (a, p) => { const r = await exec(a, p); if (!r || r.success === false) throw new Error(a + ': ' + JSON.stringify(r).slice(0, 200)); return r }
-  const save = async (name) => { const f = path.join(work, name + '.docx'); const r = await ok('export_document', { name: 'x.docx' }); fs.writeFileSync(f, Buffer.from(Object.values(r.bytes))); return f }
+  const save = async (name) => { const f = path.join(work, name + '.docx'); const r = await ok('export_document', { name: 'x.docx' }); fs.writeFileSync(f, Buffer.from(Object.values(r.bytes))); if (process.env.AI_REDLINE_KEEP) { fs.mkdirSync(process.env.AI_REDLINE_KEEP, { recursive: true }); fs.copyFileSync(f, path.join(process.env.AI_REDLINE_KEEP, name + '.docx')) } return f }
   // T-three-del hangs the engine on undo (dev-board#2237, master and #2271): run it last.
   for (const o of [...OPS.filter(x => x.id !== 'T-three-del'), ...OPS.filter(x => x.id === 'T-three-del')]) {
     if (only && !only.has(o.id)) continue
@@ -186,7 +186,18 @@ try {
           if (!first) throw new Error('find_text_locations: no hit for ' + o.find + ' ' + JSON.stringify(hits).slice(0, 160))
           params.anchor = first.anchorId
         }
+        // dev-board#2305: which route the write took. Anchor/selection writes in all/final keep the model intact (no
+        // model-route write); a paragraph-number write over J's deletion across a paragraph mark keeps today's route.
+        const routeWrites = async () => (await ok('debug_revisions', {})).agentModelRouteWrites?.total ?? null
+        const route0 = await routeWrites()
         const res = await exec(opCall[0], params)
+        const routed = route0 == null ? null : (await routeWrites()) - route0
+        row.modelRouteWrites = routed
+        if (routed != null && (view === 'all' || view === 'final')) {
+          if (INTACT_OPS.has(opCall[0]) && !(opCall[0] === 'replace_selection' && view === 'all')) row.route = routed === 0
+          else if (opCall[0] === 'replace_selection' && view === 'all') row.route = routed > 0
+          else if (opCall[0] === 'modify_paragraph' && o.doc === 'J') row.route = routed > 0
+        }
         row.result = JSON.stringify(res).slice(0, 200)
         const viewAfter = (await ok('set_revision_view', {})).mode
         row.viewKept = viewAfter === view
@@ -208,7 +219,7 @@ try {
         row.undo = py('same', f0, await save(tag + '.2-undo'))
         await ok('redo', {})
         row.redo = py('same', f1, await save(tag + '.3-redo'))
-        row.pass = row.op.ok && row.undo.ok && row.redo.ok && row.viewKept
+        row.pass = row.op.ok && row.undo.ok && row.redo.ok && row.viewKept && row.route !== false
         if (!row.pass) {
           fs.mkdirSync(outDir, { recursive: true })
           for (const s of ['0-pre', '1-op', '2-undo', '3-redo']) fs.copyFileSync(path.join(work, `${tag}.${s}.docx`), path.join(outDir, `${tag}.${s}.docx`))
