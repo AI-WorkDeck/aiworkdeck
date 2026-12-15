@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view class="mobile-backup">
-    <button v-if="state?.available" class="backup-trigger" role="button" tabindex="0" @keydown.enter.prevent="open = true; refresh()" @keydown.space.prevent="open = true; refresh()" @click="open = true; refresh()">{{ $t('workbench.mobileBackup.title') }} · {{ $t('workbench.mobileBackup.' + backupLabel) }}</button>
+    <button v-if="state?.available" class="backup-trigger" role="button" tabindex="0" @keydown.enter.prevent="openDialog()" @keydown.space.prevent="openDialog()" @click="openDialog()">{{ $t('workbench.mobileBackup.title') }} · {{ $t('workbench.mobileBackup.' + backupLabel) }}</button>
     <Teleport to="body">
       <div v-if="open && state?.available" class="backup-overlay" v-awd-modal="close" @keydown.tab="trapFocus">
         <section class="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-title" tabindex="-1" ref="dialog">
@@ -10,8 +10,9 @@
           <template v-if="state.enabled">
             <p>{{ $t('workbench.mobileBackup.enabledIntro') }}</p>
             <p v-if="canWrite">{{ $t('workbench.mobileBackup.pending') }}</p>
-            <p v-else class="backup-notice">{{ $t('workbench.mobileBackup.accessRequired') }}</p>
-            <p v-if="state.objectBackup?.state === 'pending'" role="status" class="backup-error">{{ $t('workbench.mobileBackup.objectPending') }} {{ state.objectBackup.lastError }}</p>
+            <p v-else class="backup-notice">{{ $t('workbench.mobileBackup.' + blockedReason) }}</p>
+            <p v-if="state.objectBackup?.state === 'quota_full'" role="status" class="backup-error">{{ state.objectBackup.lastError }}</p>
+            <p v-else-if="state.objectBackup?.state === 'pending'" role="status" class="backup-error">{{ $t('workbench.mobileBackup.objectPending') }} {{ state.objectBackup.lastError }}</p>
             <p v-else-if="state.objectBackup?.state === 'syncing'" role="status">{{ $t('workbench.mobileBackup.objectSyncing') }}</p>
             <p>{{ $t('workbench.mobileBackup.disableMessage') }}</p>
           </template>
@@ -64,9 +65,16 @@ export default {
       if (this.state?.cloudAccess != null) return this.state.cloudAccess.canWrite === true
       return this.state?.subscriptionActive === true
     },
+    /** Why an enabled backup is not uploading: plan ended, writes paused over billing, or terms not accepted yet. */
+    blockedReason() {
+      if (this.state?.cloudAccess == null) return 'planEnded'
+      return this.state.billing?.accepted ? 'writesPaused' : 'accessRequired'
+    },
     backupLabel() {
       if (!this.state?.decided) return 'undecided'
       if (!this.state?.enabled) return 'disabled'
+      if (!this.canWrite) return 'paused'
+      if (this.state.objectBackup?.state === 'quota_full') return 'storageFull'
       if (this.state.objectBackup?.state === 'pending') return 'awaitingSync'
       if (this.state.objectBackup?.state === 'syncing') return 'syncing'
       return 'enabled'
@@ -77,7 +85,7 @@ export default {
     // Account changes are broadcast on the uni event bus (requireAccount.broadcastAccountChanged), not on window.
     uni.$on(ACCOUNT_CHANGED_EVENT, this.accountChanged)
     // C12：交稿被大文件挡住时，说明里的「开启文件云端备份」直接打开这里
-    this._openFromElsewhere = () => { this.open = true; this.refresh({ explicit: true }) }
+    this._openFromElsewhere = () => this.openDialog({ explicit: true })
     uni.$on(OPEN_BACKUP_CONSENT_EVENT, this._openFromElsewhere)
     document.addEventListener('pointerdown', this.noteInput, true)
     document.addEventListener('keydown', this.noteInput, true)
@@ -108,6 +116,7 @@ export default {
       if (event.shiftKey && index <= 0) { event.preventDefault(); buttons.at(-1).focus() }
       else if (!event.shiftKey && (index < 0 || index === buttons.length - 1)) { event.preventDefault(); buttons[0].focus() }
     },
+    openDialog(options = {}) { this.open = true; return this.refresh({ ...options, retry: true }) },
     noteInput(event) { if (!this.$refs.dialog?.contains(event.target)) this.lastInputAt = Date.now() },
     accountChanged() { this.epoch++; this.state = null; this.open = false; this.error = ''; this.saving = false; this.refresh({ prompt: true }) },
     /**
@@ -115,14 +124,14 @@ export default {
      * if the user has not started doing something meanwhile. Background re-checks never pop the
      * dialog over work in progress; an open decision stays visible as 「待选择」 in the status bar.
      */
-    async refresh({ prompt = false, explicit = false } = {}) {
+    async refresh({ prompt = false, explicit = false, retry = false } = {}) {
       clearTimeout(this.timer)
       if (this.saving) return
       const startedAt = Date.now()
       const requestId = ++this.requestId
       const epoch = this.epoch
       try {
-        const state = await getMobileBackupConsent()
+        const state = await getMobileBackupConsent({ retry })
         if (this.stopped || epoch !== this.epoch || requestId !== this.requestId) return
         if (this.state?.accountScope && this.state.accountScope !== state.accountScope) { this.open = false; this.error = '' }
         this.state = state

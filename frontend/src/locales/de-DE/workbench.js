@@ -77,6 +77,10 @@ export default {
     "close": "Schließen",
     "unreachable": "Der Cloud-Dienst ist gerade nicht erreichbar, daher lässt sich die Cloud-Dateisicherung nicht öffnen. Bitte später erneut versuchen; Ihre lokalen Dateien sind nicht betroffen.",
     "awaitingSync": "Synchronisierung ausstehend",
+    "storageFull": "Cloud-Speicher voll",
+    "paused": "Pausiert",
+    "planEnded": "Ihr Tarif ist nicht aktiv, daher sind neue Cloud-Backups pausiert. Nach der Verlängerung werden sie fortgesetzt. Lokale Dateien sind nicht betroffen.",
+    "writesPaused": "Das Cloud-Backup ist wegen des Abrechnungsstatus Ihres Kontos pausiert. Prüfen Sie ihn unter Konto und Abrechnung. Lokale Dateien sind nicht betroffen.",
     "syncing": "Synchronisierung",
     "objectPending": "Die Sicherung der Versionen großer Dateien ist noch nicht abgeschlossen. Lokale Dateien und Versionen bleiben erhalten.",
     "objectSyncing": "Große Dateiversionen werden synchronisiert. Behalten Sie Ihre lokalen Dateien, bis der Vorgang abgeschlossen ist."

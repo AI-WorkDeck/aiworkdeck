@@ -570,5 +570,27 @@
     "ms-MY": "Akses penyegerakan awan telah berubah. Sambung semula ke awan secara manual sebelum menyegerakkan lagi. Fail setempat tidak akan dipadamkan.",
     "th-TH": "สิทธิ์ซิงค์คลาวด์เปลี่ยนแปลงแล้ว โปรดเชื่อมต่อคลาวด์ใหม่ด้วยตนเองก่อนซิงค์อีกครั้ง ไฟล์ในเครื่องจะไม่ถูกลบ",
     "vi-VN": "Quyền đồng bộ đám mây đã thay đổi. Hãy chủ động kết nối lại với đám mây trước khi đồng bộ tiếp. Tệp trên máy sẽ không bị xóa."
+  },
+  "backupQuotaFull": {
+    "zh-CN": "你的 {gb} GB 云备份空间已满。本地版本已保留。如需释放空间，可打开不再需要的项目的版本记录，选择“关闭版本记录并删除历史”",
+    "en-US": "Your {gb} GB cloud backup space is full. Local versions are safe. To free space, open the version history of a project you no longer need and choose “Turn off and delete all history”",
+    "zh-TW": "你的 {gb} GB 雲端備份空間已滿。本機版本已保留。如需釋放空間，可開啟不再需要的專案的版本記錄，選擇「關閉版本記錄並刪除歷史」",
+    "ja-JP": "{gb} GB のクラウドバックアップ容量がいっぱいです。ローカルの版は保持されています。空きを作るには、不要になったプロジェクトの版履歴を開き「履歴をオフにしてすべて削除」を選んでください",
+    "ko-KR": "{gb} GB 클라우드 백업 공간이 가득 찼습니다. 로컬 버전은 안전하게 보관됩니다. 공간을 확보하려면 더 이상 필요 없는 프로젝트의 버전 기록을 열고 「끄고 모든 기록 삭제」를 선택하세요",
+    "fr-FR": "Votre espace de sauvegarde cloud de {gb} Go est plein. Les versions locales sont conservées. Pour libérer de l’espace, ouvrez l’historique des versions d’un projet dont vous n’avez plus besoin et choisissez « Désactiver et supprimer tout l'historique »",
+    "de-DE": "Ihr Cloud-Backup-Speicher von {gb} GB ist voll. Lokale Versionen bleiben erhalten. Um Speicher freizugeben, öffnen Sie den Versionsverlauf eines Projekts, das Sie nicht mehr brauchen, und wählen Sie „Ausschalten und gesamten Verlauf löschen“",
+    "es-ES": "Tu espacio de copia en la nube de {gb} GB está lleno. Las versiones locales están a salvo. Para liberar espacio, abre el historial de versiones de un proyecto que ya no necesites y elige «Desactivar y eliminar todo el historial»",
+    "it-IT": "Il tuo spazio di backup cloud da {gb} GB è pieno. Le versioni locali sono al sicuro. Per liberare spazio, apri la cronologia delle versioni di un progetto che non ti serve più e scegli «Disattiva ed elimina tutta la cronologia»",
+    "pt-BR": "Seu espaço de backup na nuvem de {gb} GB está cheio. As versões locais estão seguras. Para liberar espaço, abra o histórico de versões de um projeto de que você não precisa mais e escolha “Desativar e excluir todo o histórico”",
+    "nl-NL": "Je cloudback-upruimte van {gb} GB is vol. Lokale versies blijven bewaard. Maak ruimte vrij door de versiegeschiedenis te openen van een project dat je niet meer nodig hebt en kies „Uitschakelen en alle geschiedenis verwijderen”",
+    "ru-RU": "Ваше облачное хранилище резервных копий на {gb} ГБ заполнено. Локальные версии сохранены. Чтобы освободить место, откройте историю версий ненужного проекта и выберите «Отключить и удалить всю историю»",
+    "tr-TR": "{gb} GB bulut yedekleme alanınız dolu. Yerel sürümler güvende. Yer açmak için artık gerekmeyen bir projenin sürüm geçmişini açın ve “Kapat ve tüm geçmişi sil” seçeneğini seçin",
+    "el-GR": "Ο χώρος αντιγράφων ασφαλείας cloud των {gb} GB είναι πλήρης. Οι τοπικές εκδόσεις είναι ασφαλείς. Για να ελευθερώσετε χώρο, ανοίξτε το ιστορικό εκδόσεων ενός έργου που δεν χρειάζεστε πια και επιλέξτε «Απενεργοποίηση και διαγραφή όλου του ιστορικού»",
+    "ar-SA": "مساحة النسخ الاحتياطي السحابي البالغة {gb} غيغابايت ممتلئة. النسخ المحلية محفوظة. لإفراغ مساحة، افتح سجل إصدارات مشروع لم تعد تحتاجه واختر «إيقاف السجل وحذف كل السجل»",
+    "hi-IN": "आपका {gb} GB क्लाउड बैकअप स्थान भर गया है। स्थानीय संस्करण सुरक्षित हैं। जगह खाली करने के लिए, जिस प्रोजेक्ट की अब ज़रूरत नहीं है उसका संस्करण इतिहास खोलें और \"बंद करें और पूरा इतिहास हटाएँ\" चुनें",
+    "id-ID": "Ruang cadangan cloud {gb} GB Anda penuh. Versi lokal tetap aman. Untuk mengosongkan ruang, buka riwayat versi proyek yang tidak lagi diperlukan lalu pilih “Matikan dan hapus semua riwayat”",
+    "ms-MY": "Ruang sandaran awan {gb} GB anda sudah penuh. Versi tempatan selamat. Untuk mengosongkan ruang, buka sejarah versi projek yang tidak diperlukan lagi dan pilih “Matikan dan padam semua sejarah”",
+    "vi-VN": "Dung lượng sao lưu đám mây {gb} GB của bạn đã đầy. Các phiên bản cục bộ vẫn an toàn. Để giải phóng dung lượng, hãy mở lịch sử phiên bản của dự án không còn cần và chọn “Tắt và xóa toàn bộ lịch sử”",
+    "th-TH": "พื้นที่สำรองข้อมูลบนคลาวด์ {gb} GB ของคุณเต็มแล้ว เวอร์ชันในเครื่องยังปลอดภัย หากต้องการเพิ่มพื้นที่ ให้เปิดประวัติเวอร์ชันของโปรเจกต์ที่ไม่ต้องการแล้วเลือก “ปิดและลบประวัติทั้งหมด”"
   }
 }

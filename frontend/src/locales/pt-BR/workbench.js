@@ -77,6 +77,10 @@ export default {
     "close": "Fechar",
     "unreachable": "Não foi possível acessar o serviço de nuvem agora, então o backup de arquivos na nuvem não pode ser aberto. Tente novamente mais tarde; seus arquivos locais não são afetados.",
     "awaitingSync": "Sincronização pendente",
+    "storageFull": "Espaço na nuvem cheio",
+    "paused": "Pausado",
+    "planEnded": "Seu plano não está ativo, por isso os novos backups na nuvem estão pausados. Eles serão retomados após a renovação. Os arquivos locais não são afetados.",
+    "writesPaused": "O backup na nuvem está pausado devido à situação de cobrança da sua conta. Verifique em Conta e cobrança. Os arquivos locais não são afetados.",
     "syncing": "Sincronizando",
     "objectPending": "As versões de arquivos grandes ainda não terminaram o backup. Os arquivos e versões locais estão preservados.",
     "objectSyncing": "Sincronizando versões de arquivos grandes. Mantenha seus arquivos locais até que isso seja concluído."

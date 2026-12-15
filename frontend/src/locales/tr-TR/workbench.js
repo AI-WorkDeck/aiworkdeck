@@ -77,6 +77,10 @@ export default {
     "close": "Kapat",
     "unreachable": "Bulut hizmetine şu anda ulaşılamıyor, bu yüzden bulut dosya yedeklemesi açılamıyor. Lütfen daha sonra tekrar deneyin; yerel dosyalarınız etkilenmez.",
     "awaitingSync": "Eşitleme bekliyor",
+    "storageFull": "Bulut alanı dolu",
+    "paused": "Duraklatıldı",
+    "planEnded": "Planınız etkin olmadığı için yeni bulut yedeklemeleri duraklatıldı. Yenilediğinizde devam eder. Yerel dosyalar etkilenmez.",
+    "writesPaused": "Hesabınızın faturalandırma durumu nedeniyle bulut yedekleme duraklatıldı. Hesap ve faturalandırma bölümünden kontrol edin. Yerel dosyalar etkilenmez.",
     "syncing": "Eşitleniyor",
     "objectPending": "Büyük dosya sürümlerinin yedeklemesi henüz tamamlanmadı. Yerel dosyalar ve sürümler korunmuştur.",
     "objectSyncing": "Büyük dosya sürümleri eşitleniyor. Bu işlem bitene kadar yerel dosyalarınızı saklayın."

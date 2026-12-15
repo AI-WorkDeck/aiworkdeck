@@ -5045,8 +5045,9 @@ export function importAccountCatalogFile(data) {
   return request({ url: '/api/mobile-receive/catalog/import', method: 'POST', data, timeout: 600000 })
 }
 
-export function getMobileBackupConsent() {
-  return request({ url: '/api/mobile-receive/backup-consent', method: 'GET' })
+/** retry：用户打开了备份设置，云空间已满的暂停立即重试一次（dev-board#2240）。后台轮询不要带。 */
+export function getMobileBackupConsent({ retry = false } = {}) {
+  return request({ url: '/api/mobile-receive/backup-consent' + (retry ? '?retry=true' : ''), method: 'GET' })
 }
 export function setMobileBackupConsent(data) {
   return request({ url: '/api/mobile-receive/backup-consent', method: 'PUT', data })
