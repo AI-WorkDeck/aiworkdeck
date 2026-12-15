@@ -5,6 +5,8 @@
 // 新建文档按界面语言：中文界面 10.5 磅，其他语言 11 磅，写进文件自己的样式。
 // 没有样式部件的外来 docx 按正文定：以中文为主用中文版 Word 的 10.5 磅等线，否则用英文版 Microsoft 365 Word 的
 // 12 磅 Aptos、段后 8 磅、1.16 倍行距；打开时就是这个字号。两种界面语言都跑一遍。
+// 有 docDefaults 没有 pPrDefault 的外来 docx 只补段落缺省（同一个按正文定的口径）；文件没写中文/复杂文种字体时
+// 存盘不写 OpenSymbol（dev-board#2375）。
 //
 // Run:  npm run test:lowa-default-font-size   (from frontend/)
 //       NEW_DOC_TEMPLATE_DIR=<dir> 可指向旧模板做负对照。
@@ -28,9 +30,15 @@ async function longDocx(template, { styles, line }) {
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
   const NORMAL = '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'
   // 'a'：有样式部件但没有 docDefaults（Word 照样按自己的 Normal 模板显示）；'b'：docDefaults 只有字体没有字号（Word 显示 10 磅，引擎一致，不动）
+  // 'e'：docDefaults 是空的（Word 同样按自己的 Normal 模板显示）
+  if (styles === 'e') zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults/>${NORMAL}</w:styles>`)
+  // 'r'：docDefaults 只有段落缺省（段后 0、单倍），没有 rPrDefault（Word 的字体字号取自己的 Normal 模板）
+  if (styles === 'r') zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${NORMAL}</w:styles>`)
   if (styles === 'a') zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}>${NORMAL}</w:styles>`)
   if (styles === 'b') zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Aptos" w:hAnsi="Aptos" w:eastAsia="DengXian" w:cs="Aptos"/></w:rPr></w:rPrDefault></w:docDefaults>${NORMAL}</w:styles>`)
-  if (styles === 'a' || styles === 'b') { // 模板没挂样式部件时补上挂接，保证引擎真的读到它
+  // 'p'：docDefaults 有字号、有空的 pPrDefault、没写中文字体（Word 用 0 磅单倍，中文字体由 Word 自己挑）
+  if (styles === 'p') zip.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr/></w:pPrDefault></w:docDefaults>${NORMAL}</w:styles>`)
+  if (styles === 'a' || styles === 'b' || styles === 'p' || styles === 'e' || styles === 'r') { // 模板没挂样式部件时补上挂接，保证引擎真的读到它
     const rels = await zip.file('word/_rels/document.xml.rels').async('string')
     if (!rels.includes('styles.xml')) zip.file('word/_rels/document.xml.rels', rels.replace('</Relationships>', '<Relationship Id="rIdSt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'))
     const ct = await zip.file('[Content_Types].xml').async('string')
@@ -57,12 +65,23 @@ const DEBUG = `debug_layout() {
     n++;
   }
   return { success: true, sizes: Array.from(sizes), starts };
+},
+// 把打开时清成空名的文种字体临时设回引擎原先挑的那个量一次每页首段，再还原：证明清成空名不改屏幕排版
+debug_symbol_starts() {
+  const d = xModel.createInstance('com.sun.star.text.Defaults'), keep = {};
+  const engine = typeof clearedScriptFonts === 'undefined' ? {} : clearedScriptFonts;
+  for (const k in engine) { keep[k] = d.getPropertyValue(k); d.setPropertyValue(k, engine[k]); }
+  const starts = []; let last = 0, n = 0;
+  const vc = ctrl.getViewCursor(), en = xModel.getText().createEnumeration();
+  while (en.hasMoreElements()) { const p = en.nextElement(); vc.gotoRange(p.getStart(), false); const page = vc.getPage(); if (page !== last) { starts.push(n); last = page; } n++; }
+  for (const k in keep) d.setPropertyValue(k, keep[k]);
+  return { success: true, starts, engineFonts: engine };
 },`
 
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -71,15 +90,25 @@ const check = (label, ok, detail) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + 
 const CASES = [
   // 新建模板：段距、孤行控制与中文字体都写明编辑器显示的值，Word 里第一次保存前后页数才一致。
   // [标签, 模板, 带样式, 正文, 屏幕上的「中文字号/西文字号 中文字体/西文字体」(null = 只比字号), 存盘的 docDefaults]
-  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '21' }],
-  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '21' }],
-  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', ascii: '等线', widow: 'on' }],
-  ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
-  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', ascii: '等线', widow: 'on' }],
-  ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
-  ['外来 docDefaults 无字号（不动）', 'blank-a4.docx', 'b', ZH, '10/10', {}],
+  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '22' }],
+  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: '', after: '0', line: '240', widow: 'off', sz: '22' }],
+  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: '', ascii: '等线', widow: 'on' }],
+  ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', cs: '', ascii: '等线', widow: 'on' }],
+  ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  ['外来 docDefaults 为空·英文正文', 'blank-a4.docx', 'e', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  // 中文正文：中英文版 Word 的模板不一样，只能对上一种，保持引擎原样（与改动前一致：Calibri 11、段后 0）。
+  // 引擎原样屏幕上中文 10.5、存盘只存得下 11，重开会变——这是改动前就有的，这两条不查重开。
+  ['外来 docDefaults 为空·中文正文（不动）', 'blank-a4.docx', 'e', ZH, '10.5/11', { sz: '22', ascii: 'Calibri' }],
+  ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', cs: '', ascii: 'Aptos', after: '0', line: '240' }],
+  ['外来只有段落缺省·中文正文（不动）', 'blank-a4.docx', 'r', ZH, '10.5/11', { sz: '22', ascii: 'Calibri', after: '0', line: '240' }],
+  // 字号照文件（Word 显示 10 磅）；没有 pPrDefault，Word 用自己的段落缺省：西文段后 8 磅、1.16 倍，中文 0 磅单倍
+  ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', widow: 'on' }],
+  ['外来 docDefaults 无字号无段落缺省·英文正文', 'blank-a4.docx', 'b', EN, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', after: '160', line: '278', widow: 'on' }],
+  // 有空的 pPrDefault：Word 用 0 磅单倍，不补；没写中文字体：存盘也不写（Word 存盘前后同一个回退字体）
+  ['外来有段落缺省、没写中文字体', 'blank-a4.docx', 'p', ZH, '10.5/10.5', { sz: '21', eastAsia: '', cs: '', after: '0' }],
 ]
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {
@@ -99,11 +128,13 @@ try {
       const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(saved)?.[0] || ''
       const normal = /<w:style [^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(saved)?.[0] || ''
       const spacing = (k) => attr(normal, 'spacing', k) ?? attr(defaults, 'spacing', k) // 段距以 Normal 为准，没有再看缺省
-      const got = { sz: attr(defaults, 'sz', 'val'), eastAsia: attr(defaults, 'rFonts', 'eastAsia'), ascii: attr(defaults, 'rFonts', 'ascii'), after: spacing('after'), line: spacing('line'), widow: /<w:widowControl\/>/.test(normal) ? 'on' : 'off' }
+      const got = { sz: attr(defaults, 'sz', 'val'), eastAsia: attr(defaults, 'rFonts', 'eastAsia'), cs: attr(defaults, 'rFonts', 'cs'), ascii: attr(defaults, 'rFonts', 'ascii'), after: spacing('after'), line: spacing('line'), widow: /<w:widowControl\/>/.test(normal) ? 'on' : 'off' }
       check(label + '：存盘的缺省（段距取 Normal）' + JSON.stringify(want), Object.keys(want).every(k => got[k] === want[k]), got)
+      const sym = await ok('debug_symbol_starts')
+      check(label + '：屏幕排版与引擎原缺省字体一致（不跳）', JSON.stringify(sym.starts) === JSON.stringify(before.starts), { starts: before.starts, withSymbol: sym.starts })
       await ok('load_document', { name: 'a.docx', bytes: out, authorName: '测试用户' })
       const after = await ok('debug_layout')
-      check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
+      if (!name.includes('（不动）')) check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
     }
     await page.close()
   }

@@ -2683,13 +2683,17 @@ function docxHasStyles(u8) {
   }
   return true;
 }
-// 样式部件里有没有 docDefaults（Word 只有两样都没有时才按自己的 Normal 模板显示）。用引擎自带的 ZIP 读取，
-// 读不出来当作有（不动文档）。
-function docxStylesHaveDefaults(url) {
+// 外来 docx 缺哪一层 Word 缺省（dev-board#2357、#2375）。用引擎自带的 ZIP 读样式部件，读不出来当作都有（不动文档）：
+// all：没有样式部件，或样式部件里没有 docDefaults——Word 按自己的 Normal 模板显示；
+// runs：有 docDefaults 但没有 rPrDefault——字体字号 Word 取自己的 Normal 模板（段落缺省有就照文件，没有也取模板）；
+// para：有 docDefaults 但没有 pPrDefault——字号照文件，段落间距 Word 用自己的（英文版段后 8 磅、1.16 倍行距），
+//       而引擎导出总会写一个 pPrDefault，存盘后 Word 改按 0 磅单倍排，分页跟着变。
+// asian / complex：缺省字体里写没写中文、复杂文种字体（含主题字体）。没写时 Word 自己挑。
+function docxMissingWordDefaults(u8, url) {
+  if (!docxHasStyles(u8)) return { all: true, para: false, asian: true, complex: true };
   const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
-  const name = zip.hasByName('word/styles.xml') ? 'word/styles.xml' : null;
-  if (!name) return true;
-  const stream = zip.getByName(name);
+  if (!zip.hasByName('word/styles.xml')) return { all: false, para: false, asian: false, complex: false };
+  const stream = zip.getByName('word/styles.xml');
   const chunks = [];
   for (;;) {
     const out = {};
@@ -2700,10 +2704,13 @@ function docxStylesHaveDefaults(url) {
   try { stream.closeInput(); } catch (e) {}
   let text = '';
   for (const c of chunks) for (let i = 0; i < c.length; i++) text += String.fromCharCode(c[i] & 0xff);
-  return /<(?:\w+:)?docDefaults[\s>\/]/.test(text);
-}
-function docxNeedsWordDefaults(u8, url) {
-  return !docxHasStyles(u8) || !docxStylesHaveDefaults(url);
+  if (!/<(?:\w+:)?docDefaults[\s>\/]/.test(text)) return { all: true, para: false, asian: true, complex: true };
+  const hasPPrDefault = /<(?:\w+:)?pPrDefault[\s>\/]/.test(text);
+  if (!/<(?:\w+:)?rPrDefault[\s>\/]/.test(text)) return { all: false, runs: true, para: !hasPPrDefault, asian: false, complex: true };
+  const rPrDefault = (/<(?:\w+:)?rPrDefault[\s>][\s\S]*?<\/(?:\w+:)?rPrDefault>/.exec(text) || [''])[0];
+  const fonts = (/<(?:\w+:)?rFonts\s[^>]*>/.exec(rPrDefault) || [''])[0];
+  return { all: false, para: !hasPPrDefault,
+    asian: !/\s(?:\w+:)?eastAsia(?:Theme)?=/.test(fonts), complex: !/\s(?:\w+:)?cs(?:theme)?=/.test(fonts) };
 }
 // 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
@@ -2715,12 +2722,15 @@ function noStylesDocxProfile(text) {
   if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
   return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
 }
-function applyNoStylesDefaults(model) {
-  const p = noStylesDocxProfile(model.getText().getString());
-  const d = model.createInstance('com.sun.star.text.Defaults');
+function setRunDefaults(d, p) {
   for (const k of ['CharHeight', 'CharHeightAsian', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, p.pt));
   d.setPropertyValue('CharFontName', p.latin);
   d.setPropertyValue('CharFontNameAsian', p.asian);
+}
+function applyNoStylesDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  setRunDefaults(d, p);
   // Word 缺省开着孤行控制（段落首尾至少两行同页），引擎缺省是关的，不补会让分页跟 Word 不一样
   for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
   if (p.afterMm != null) {
@@ -2728,6 +2738,50 @@ function applyNoStylesDefaults(model) {
     d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
   }
   log('load_document: 无样式部件，按' + (p.lang === 'zh' ? '中文' : '西文') + '缺省 ' + p.pt + ' 磅 / no styles part, ' + p.lang + ' defaults');
+}
+// 有 docDefaults、没有 pPrDefault 的外来 docx（dev-board#2375）：字号字体照文件，只补 Word 的段落缺省。
+// 与上面同一个按正文定的口径：西文用英文版 Word 的段后 8 磅、1.16 倍行距，中文保持 0 磅单倍；都开孤行控制。
+function applyWordParaDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
+  if (p.afterMm != null) {
+    d.setPropertyValue('ParaBottomMargin', p.afterMm);
+    d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
+  }
+  log('load_document: 无段落缺省，按' + (p.lang === 'zh' ? '中文' : '西文') + ' Word 补 / no pPrDefault, ' + p.lang + ' paragraph defaults');
+}
+// 文件没写中文/复杂文种字体时，引擎按界面语言挑一个本机字体占位（中文界面 OpenSymbol、英文界面 DejaVu Math TeX Gyre，
+// 都没有汉字，屏幕上本来就走回退字体），存盘会写成 eastAsia="OpenSymbol"，Word 再换成宋体（dev-board#2375）。
+// 清成空名：屏幕照旧走回退字体，导出写 eastAsia=""，Word 当作没写，跟存盘前一样。被清掉的名字留给日志和回归。
+let clearedScriptFonts = {};
+function clearUnnamedScriptFonts(model, missing) {
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  clearedScriptFonts = {};
+  for (const [k, unnamed] of [['CharFontNameAsian', missing.asian && !missing.all], ['CharFontNameComplex', missing.complex]]) {
+    if (!unnamed) continue;
+    clearedScriptFonts[k] = String(d.getPropertyValue(k));
+    d.setPropertyValue(k, '');
+  }
+  if (Object.keys(clearedScriptFonts).length) log('load_document: 文件没写的文种字体清成空名 / unnamed script fonts cleared ' + JSON.stringify(clearedScriptFonts));
+}
+// 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
+// （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
+// 保持原样不动（与改动前一致）。返回 false 表示不动。
+function applyWordRunDefaults(model, missing) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  if (p.lang === 'zh') { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
+  if (missing.para) { applyNoStylesDefaults(model); return true; }
+  setRunDefaults(model.createInstance('com.sun.star.text.Defaults'), p);
+  log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
+  return true;
+}
+function applyWordDefaults(model, missing) {
+  if (!missing) return;
+  if (missing.all) applyNoStylesDefaults(model);
+  else if (missing.runs) { if (!applyWordRunDefaults(model, missing)) return; }
+  else if (missing.para) applyWordParaDefaults(model);
+  clearUnnamedScriptFonts(model, missing);
 }
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {
@@ -9200,8 +9254,8 @@ const EXEC = {
     const bytes = Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength));
 
     const errs = [];
-    // 没有缺省字号的 docx（没有样式部件，或样式部件里没有 docDefaults）按 Word 的缺省补上（dev-board#2357）
-    let wordDefaults = false;
+    // 外来 docx 缺的 Word 缺省按 Word 补上（dev-board#2357、#2375），见 docxMissingWordDefaults
+    let wordDefaults = null;
 
     // Strategy 1: write bytes into MEMFS, load the file by URL (extension drives
     // filter auto-detection — same as perf_load's proven storeToURL/load path).
@@ -9217,10 +9271,10 @@ const EXEC = {
       const stream = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
-      try { if (ext === 'docx') wordDefaults = docxNeedsWordDefaults(u8, url); } catch (e) { log('docxNeedsWordDefaults: ' + errStr(e)); }
+      try { if (ext === 'docx') wordDefaults = docxMissingWordDefaults(u8, url); } catch (e) { log('docxMissingWordDefaults: ' + errStr(e)); }
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
-        try { if (wordDefaults) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
+        try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -9237,7 +9291,7 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
-        try { if (ext === 'docx' && (wordDefaults || !docxHasStyles(u8))) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
+        try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults || (docxHasStyles(u8) ? null : { all: true, para: false, asian: true, complex: true })); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };
