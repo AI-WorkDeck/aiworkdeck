@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { here, preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
+import { here, engineDir, preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
 const CYCLES = Number(process.env.LOWA_HEAP_CYCLES || 40)
 const docPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-heap-')), 'long-contract.docx')
@@ -112,9 +112,12 @@ try {
   const heap = await ok('get_engine_heap', {})
   const usedMB = heap.usedBytes / 1048576
   console.log(JSON.stringify({ gaugeUsedMB: +usedMB.toFixed(1), probeTopMB: +topEnd.toFixed(1), gaugeLimitMB: heap.limitBytes / 1048576, method: heap.method }))
-  // r11 = 1 GB without the sbrk export (scan); r12 = 2 GB with it (O(1) sbrk read), dev-board#1939.
+  // The heap is fixed at the build's INITIAL_MEMORY: r11 1 GB, r12/r14 2 GB, r14-1g (Windows, web) 1 GB. The method
+  // follows the sbrk export (O(1) read, r12 on), not the size, dev-board#1939.
+  const cap = Number((fs.readFileSync(path.join(engineDir, 'soffice.js'), 'utf8').match(/INITIAL_MEMORY=Module\["INITIAL_MEMORY"\]\|\|(\d+)/) || [])[1])
+  assert.ok(cap === 1024 * 1048576 || cap === 2048 * 1048576, `engine INITIAL_MEMORY ${cap}: expected 1 GB or 2 GB`)
   const sbrk = await page.evaluate(() => typeof globalThis.Module._emscripten_get_sbrk_ptr === 'function')
-  assert.equal(heap.limitBytes, (sbrk ? 2048 : 1024) * 1048576, 'engine heap limit')
+  assert.equal(heap.limitBytes, cap, 'engine heap limit')
   assert.equal(heap.method, sbrk ? 'sbrk' : 'scan', 'get_engine_heap method')
   // 高水位扫描只读不分配：探针那块 16 MB 释放后尾部留有空闲块标记，所以高水位落在探针顶附近；
   // 必须在探针顶之下 48 MB 到之上 1 MB 之间。
