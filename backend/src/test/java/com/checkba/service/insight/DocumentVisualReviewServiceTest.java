@@ -113,6 +113,7 @@ class DocumentVisualReviewServiceTest {
     }
     @Test void zeroRetentionDefaultModelWithoutVisionRefusesWithAdviceThatNamesTheDefaultModelSetting() {
         when(models.standaloneVisionModelId()).thenReturn(null);
+        when(models.standaloneVisionRefusalNotice()).thenReturn(com.checkba.service.ai.ChatModelFactory.zeroRetentionDefaultNoVisionNotice());
         var e = assertThrows(IllegalArgumentException.class, () -> review(1, 1));
         assertEquals(com.checkba.service.ai.ChatModelFactory.zeroRetentionDefaultNoVisionNotice(), e.getMessage());
         assertTrue(e.getMessage().contains("「默认模型」") && !e.getMessage().contains("零留存"), e.getMessage());

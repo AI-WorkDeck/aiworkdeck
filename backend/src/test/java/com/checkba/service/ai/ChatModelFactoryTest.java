@@ -1513,8 +1513,8 @@ class ChatModelFactoryTest {
         assertEquals(claude, factory.visionHelperModelId(claude));
         assertNull(factory.visionHelperModelId(deepseek), "零留存模型不能看图：拒绝，不回落到辅助模型");
         assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), factory.visionHelperModelId("qwen/qwen3.8-max"));
-        assertTrue(ChatModelFactory.zeroRetentionNoVisionNotice().contains("Zero data retention")
-                || ChatModelFactory.zeroRetentionNoVisionNotice().contains("零留存"));
+        assertTrue(ChatModelFactory.zeroRetentionNoVisionNotice().contains("图片")
+                || ChatModelFactory.zeroRetentionNoVisionNotice().contains("images"));
     }
 
     @Test
@@ -1678,6 +1678,8 @@ class ChatModelFactoryTest {
             factory.getChatModel(model, java.time.Duration.ofSeconds(5)).generate("synthetic");
             properties.getOpenRouter().setDefaultModel("deepseek/deepseek-v4-flash");
             assertNull(factory.standaloneVisionModelId(), "默认模型不能看图");
+            assertEquals(ChatModelFactory.zeroRetentionDefaultNoVisionNotice(), factory.standaloneVisionRefusalNotice(),
+                    "默认模型不能读图：说读图的事");
             properties.getOpenRouter().setDefaultModel("moonshotai/kimi-k3");
             assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), factory.standaloneVisionModelId(), "名单外照旧用辅助模型");
         });
@@ -1686,11 +1688,54 @@ class ChatModelFactoryTest {
         properties.getOpenRouter().setDefaultModel(claude);
         properties.getOpenRouter().setBaseUrl("https://proxy.example/v1");
         assertNull(factory.standaloneVisionModelId(), "加不上过滤");
+        assertEquals(com.checkba.service.LangText.of(ChatModelFactory.ROUTE_NO_FILTER), factory.standaloneVisionRefusalNotice(),
+                "默认模型能读图、只是连接带不上过滤：说连接的事，不怪读图");
     }
 
     @Test
     void defaultModelVisionNoticeCoversEveryAppLanguage() {
         assertEquals(java.util.Arrays.stream(com.checkba.util.AppLocale.values()).map(com.checkba.util.AppLocale::code)
                 .collect(java.util.stream.Collectors.toSet()), ChatModelFactory.ZERO_RETENTION_DEFAULT_NO_VISION.keySet());
+    }
+
+    /** 每个语种里「留存 / 保留数据」的说法：用户可见的视觉拒绝提示一个都不许出现（dev-board#2377）。 */
+    static final java.util.Map<String, java.util.List<String>> RETENTION_WORDS = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", java.util.List.of("留存", "保留数据", "不保存")),
+            java.util.Map.entry("zh-TW", java.util.List.of("留存", "保留資料", "不儲存")),
+            java.util.Map.entry("en-US", java.util.List.of("retention", "retain", "zdr")),
+            java.util.Map.entry("ja-JP", java.util.List.of("保持", "保存しない")),
+            java.util.Map.entry("ko-KR", java.util.List.of("보존", "보관")),
+            java.util.Map.entry("th-TH", java.util.List.of("เก็บรักษา", "เก็บข้อมูล")),
+            java.util.Map.entry("ms-MY", java.util.List.of("pengekalan", "simpan data")),
+            java.util.Map.entry("id-ID", java.util.List.of("retensi", "penyimpanan data")),
+            java.util.Map.entry("vi-VN", java.util.List.of("lưu giữ", "lưu trữ dữ liệu")),
+            java.util.Map.entry("fr-FR", java.util.List.of("conservation", "rétention")),
+            java.util.Map.entry("de-DE", java.util.List.of("speicherung", "aufbewahrung")),
+            java.util.Map.entry("es-ES", java.util.List.of("retención", "conservación")),
+            java.util.Map.entry("pt-BR", java.util.List.of("retenção", "armazenamento de dados")),
+            java.util.Map.entry("it-IT", java.util.List.of("conservazione", "ritenzione")),
+            java.util.Map.entry("ru-RU", java.util.List.of("хранени")),
+            java.util.Map.entry("el-GR", java.util.List.of("διατήρηση", "αποθήκευση δεδομένων")),
+            java.util.Map.entry("tr-TR", java.util.List.of("saklama", "saklanmaz")),
+            java.util.Map.entry("nl-NL", java.util.List.of("bewaring", "bewaren")),
+            java.util.Map.entry("hi-IN", java.util.List.of("प्रतिधारण", "संग्रहीत", "सहेजा नहीं")),
+            java.util.Map.entry("ar-SA", java.util.List.of("الاحتفاظ")));
+
+    @Test
+    @DisplayName("dev-board#2377：视觉拒绝提示 20 语种齐全，且不说、不暗示任何留存承诺")
+    void visionRefusalNoticesCoverEveryLanguageAndMakeNoRetentionClaim() {
+        var locales = java.util.Arrays.stream(com.checkba.util.AppLocale.values()).map(com.checkba.util.AppLocale::code)
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(locales, RETENTION_WORDS.keySet());
+        for (var notice : java.util.List.of(ChatModelFactory.NO_VISION, ChatModelFactory.ROUTE_NO_FILTER,
+                ChatModelFactory.ZERO_RETENTION_DEFAULT_NO_VISION)) {
+            assertEquals(locales, notice.keySet());
+            notice.forEach((locale, text) -> {
+                String lower = text.toLowerCase(java.util.Locale.ROOT);
+                for (String word : RETENTION_WORDS.get(locale))
+                    assertFalse(lower.contains(word.toLowerCase(java.util.Locale.ROOT)), locale + " 含「" + word + "」: " + text);
+                assertFalse(lower.contains("zero data") || text.contains("零留存"), locale + ": " + text);
+            });
+        }
     }
 }
