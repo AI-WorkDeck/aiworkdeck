@@ -214,6 +214,10 @@ import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
+import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
+
+// dev-board#2364: a list that failed while the local service was starting reloads by itself once it is healthy
+const SERVICE_RETRY_DELAY_MS = 1500
 
 let overlaySeq = 0
 
@@ -315,6 +319,7 @@ export default {
     this.telemetryDismissed = loadTelemetryNoticeDismissed(uniStorage)
   },
   mounted() {
+    this.watchServiceRecovery()
     this.loadRecent()
     this.loadTelemetryState()
     this.loadModels(false)
@@ -326,8 +331,23 @@ export default {
     try { uni.$off(ACCOUNT_CHANGED_EVENT, this._onAccountChanged) } catch (e) { /* ignore */ }
     this._modelLoadGeneration = (this._modelLoadGeneration || 0) + 1
     setGlobalOverlay(false, this._overlayHolder)
+    for (const watcher of [this._recentRetry, this._modelsRetry]) if (watcher) watcher.dispose()
+    this._recentRetry = this._modelsRetry = null
   },
   methods: {
+    // dev-board#2364: Recent and the model list retry once when the local service is (or becomes) healthy,
+    // at most once per down → healthy; tapping 「点此重试」 still works. Browser: no host backend, no-op.
+    watchServiceRecovery() {
+      const backend = isDesktopHost() ? host.backend : null
+      this._recentRetry = createLocalServiceRetry({
+        backend, delayMs: SERVICE_RETRY_DELAY_MS, retry: () => this.loadRecent(),
+        isFailed: () => this.recentState === 'error', isBusy: () => this.recentState === 'loading',
+      })
+      this._modelsRetry = createLocalServiceRetry({
+        backend, delayMs: SERVICE_RETRY_DELAY_MS, retry: () => this.loadModels(false),
+        isFailed: () => this.modelsState === 'failed', isBusy: () => this.modelsState === 'loading',
+      })
+    },
     async loadModels(accountPrompt) {
       const generation = this._modelLoadGeneration = (this._modelLoadGeneration || 0) + 1
       if (!(this.modelCatalog.models || []).length) this.modelsState = 'loading'
@@ -351,6 +371,7 @@ export default {
         this.explicitModel = null
         this.selectedModel = null
         console.warn('[WelcomePane] Model catalog unavailable', error)
+        if (this.modelsState === 'failed' && this._modelsRetry) this._modelsRetry.failed()
       }
     },
     toggleModels() {
@@ -380,6 +401,7 @@ export default {
       } catch (e) {
         console.warn('[WelcomePane] 读取项目列表失败', e)
         this.recentState = 'error'
+        if (this._recentRetry) this._recentRetry.failed()
       }
     },
     async loadTelemetryState() {
