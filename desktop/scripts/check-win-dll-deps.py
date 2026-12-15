@@ -79,16 +79,19 @@ def on_dll_path_by_package(lib, d):
 
 
 def check(lib):
+    """Return (missing imports, number of native files scanned)."""
     present = defaultdict(set)  # dll name -> dirs
     for d, _, files in os.walk(lib):
         for f in files:
             present[f.lower()].add(d)
     path_dirs = {d for dirs in present.values() for d in dirs if on_dll_path_by_package(lib, d)}
     missing = defaultdict(set)
+    scanned = 0
     for d, _, files in os.walk(lib):
         for f in files:
             if not f.lower().endswith((".pyd", ".dll")):
                 continue
+            scanned += 1
             for name in imports(os.path.join(d, f)):
                 n = name.lower()
                 if n in SYSTEM or n in PYTHON or n.startswith(("api-ms-win-", "ext-ms-")):
@@ -97,16 +100,24 @@ def check(lib):
                 if d in where or where & path_dirs:
                     continue
                 missing[n].add(os.path.relpath(os.path.join(d, f), lib))
-    return missing
+    return missing, scanned
 
 
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
-    missing = check(sys.argv[1])
+    lib = sys.argv[1]
+    if not os.path.isdir(lib):
+        print(f"check-win-dll-deps: {lib} is not a directory")
+        return 1
+    missing, scanned = check(lib)
+    if scanned == 0:
+        # A wrong path or an empty lib must not pass the gate (review S1).
+        print(f"check-win-dll-deps: no .pyd/.dll files under {lib}; refusing to pass an empty scan")
+        return 1
     if not missing:
-        print("check-win-dll-deps: every native import is satisfied")
+        print(f"check-win-dll-deps: every native import is satisfied ({scanned} files)")
         return 0
     print("check-win-dll-deps: DLLs a clean Windows PC would not find:")
     for name, users in sorted(missing.items()):
