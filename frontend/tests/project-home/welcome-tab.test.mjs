@@ -25,6 +25,8 @@ import {
 } from '../../src/pages/project-overview/noProjectShell.js'
 import { isContextEligibleTab, pickActiveContextTab } from '../../src/pages/project-overview/activeTabContext.js'
 import { NON_FILE_TAB_TYPES, fileKindKey } from '../../src/pages/project-overview/fileKind.js'
+import { createLocalServiceRetry } from '../../src/utils/localServiceRetry.js'
+import { loadSfcOptions, makeVm } from '../_lib/sfc-options.mjs'
 
 const read = (rel) => readFileSync(new URL('../../src/' + rel, import.meta.url), 'utf8')
 
@@ -286,4 +288,117 @@ test('欢迎页访问码入口打开客户协作标签，不改主账号或外�
   assert.doesNotMatch(welcome, /<ClientAccessCodeForm|mode="portal"|clientLogin|saveSession/)
   const workbench = read('pages/project-overview/project-overview.vue')
   assert.equal((workbench.match(/@open-client-workspace="openDdClientTab"/g) || []).length, 2)
+})
+
+// ---------------- dev-board#2364: Recent / models reload by themselves once the local service is healthy ----------------
+
+
+const flushAll = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)) }
+
+function welcomeHarness({ desktop = true, health = 'starting' } = {}) {
+  const listeners = new Set()
+  let current = { state: health, ok: health === 'healthy' }
+  const backend = {
+    listeners,
+    getHealth: async () => ({ ...current }),
+    onHealthChanged: (cb) => { listeners.add(cb); return () => listeners.delete(cb) },
+    push(next) { current = { state: next, ok: next === 'healthy' }; for (const cb of [...listeners]) cb({ ...current }) },
+  }
+  const timers = []
+  const calls = { projects: 0, models: 0 }
+  const answers = { projects: [], models: [] }
+  const next = (kind) => { calls[kind]++; const a = answers[kind].shift(); return a ? a() : Promise.reject(new Error('down')) }
+  globalThis.uni = { $on() {}, $off() {}, getStorageSync: () => '', reLaunch() {} }
+  const options = loadSfcOptions(new URL('../../src/components/welcome/WelcomePane.vue', import.meta.url), {
+    getMyProjects: () => next('projects'),
+    fetchAiModels: () => next('models'),
+    getTelemetrySettings: async () => ({}),
+    getRecentProjectIds: () => [],
+    getCurrentUser: () => null,
+    isDesktopHost: () => desktop,
+    host: desktop ? { backend } : {},
+    setGlobalOverlay: () => {},
+    buildRecentProjects: (list) => list,
+    loadTelemetryNoticeDismissed: () => true,
+    modelsSignedOut: () => false,
+    ACCOUNT_CHANGED_EVENT: 'account-changed',
+    createLocalServiceRetry: (o) => createLocalServiceRetry({
+      ...o,
+      setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length },
+      clearTimer: (id) => { if (timers[id - 1]) timers[id - 1].fn = null },
+    }),
+  })
+  const vm = makeVm(options, { catalogRequest: 0 })
+  const runTimers = async () => { for (const t of timers.splice(0)) if (t.fn) t.fn(); await flushAll() }
+  return {
+    vm, backend, calls, answers, timers, runTimers,
+    mount: async () => { options.created.call(vm); options.mounted.call(vm); await flushAll() },
+    unmount: () => options.beforeUnmount.call(vm),
+  }
+}
+
+test('dev-board#2364: Recent that failed while the service started reloads once when it becomes healthy', async () => {
+  const h = welcomeHarness()
+  await h.mount()
+  assert.equal(h.vm.recentState, 'error')
+  h.answers.projects.push(async () => [{ id: 1, name: 'A' }])
+  h.backend.push('healthy'); await flushAll()
+  await h.runTimers()
+  assert.equal(h.calls.projects, 2, 'one automatic reload')
+  assert.equal(h.vm.recentState, 'ready')
+  h.backend.push('healthy'); await h.runTimers()
+  assert.equal(h.calls.projects, 2)
+  h.unmount()
+  assert.equal(h.backend.listeners.size, 0, 'watchers cleaned up on unmount')
+})
+
+test('dev-board#2364: Recent failing on an already healthy service retries once after a delay, then does not loop', async () => {
+  const h = welcomeHarness({ health: 'healthy' })
+  await h.mount()
+  assert.equal(h.vm.recentState, 'error')
+  assert.ok(h.timers.length >= 1 && h.timers.every((t) => t.ms > 0), 'retry is delayed, not immediate')
+  await h.runTimers()
+  assert.equal(h.calls.projects, 2, 'one delayed retry')
+  assert.equal(h.vm.recentState, 'error')
+  await h.runTimers(); await h.runTimers()
+  assert.equal(h.calls.projects, 2, 'a failed retry does not loop while the service stays healthy')
+  h.backend.push('degraded'); await flushAll()
+  h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  assert.equal(h.calls.projects, 3, 'the next down → healthy earns one more')
+  h.vm.loadRecent(); await flushAll()
+  assert.equal(h.calls.projects, 4, 'tapping 「点此重试」 still works')
+  h.unmount()
+})
+
+test('dev-board#2364: the welcome model list follows the same rule (one reload per recovery)', async () => {
+  const h = welcomeHarness()
+  await h.mount()
+  assert.equal(h.vm.modelsState, 'failed')
+  h.answers.models.push(async () => ({ models: [{ id: 'm', region: 'CN', vendor: 'V' }] }))
+  h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  assert.equal(h.calls.models, 2)
+  assert.equal(h.vm.modelsState, 'signin')
+  h.unmount()
+})
+
+test('dev-board#2364: in a browser (no desktop host) a failed Recent stays as today: retry only on tap', async () => {
+  const h = welcomeHarness({ desktop: false, health: 'healthy' })
+  await h.mount()
+  await h.runTimers()
+  h.backend.push('degraded'); h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  assert.equal(h.calls.projects, 1)
+  assert.equal(h.vm.recentState, 'error')
+  assert.equal(h.backend.listeners.size, 0)
+  h.unmount()
+})
+
+test('dev-board#2364: an empty model catalogue that loaded is a real empty state, not retried on health', async () => {
+  const h = welcomeHarness()
+  h.answers.models.push(async () => ({ models: [] }))
+  await h.mount()
+  assert.equal(h.vm.modelsState, 'failed', 'UI unchanged: empty still offers the manual Retry')
+  h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  h.backend.push('degraded'); h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  assert.equal(h.calls.models, 1, 'the service was up and answered: no automatic reload')
+  h.unmount()
 })

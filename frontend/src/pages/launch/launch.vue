@@ -31,6 +31,12 @@ import { resolveLaunchHost } from './launchHost.js'
 import { startBackendWait, waitBackend } from './shellBoot.js'
 import { hasRailPluginCache } from '../project-overview/railPluginCache.js'
 import { uniStorage } from '@/utils/uniStorage.js'
+import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
+
+// dev-board#2364: one probe may not hang longer than this (same as the desktop's own health probe), and the
+// wait matches the desktop's 120 s backend start timeout (×8 on emulated Windows ARM, as there).
+const PROBE_TIMEOUT_MS = 5000
+const BACKEND_DEADLINE_MS = 120000
 
 export default {
   name: 'LaunchPage',
@@ -49,21 +55,27 @@ export default {
       progressTimer: null,
       // 本次页面加载里的第一次 boot 才记启动耗时；失败后重试的不算
       bootCount: 0,
+      // boot 进行中（含失败后的自动重启），本地服务恢复时不叠加第二次
+      booting: false,
     }
   },
   onLoad(query) {
     this.subscribeBackendStatus()
+    this.watchServiceRecovery()
     // dev-board#2055 S2a: the workbench, launched shell-first, sends us here when the backend never came up.
     // Show the same failure page as before; Retry then takes the classic (waiting) path.
     if (query && query.failed === '1') {
       this.bootCount = 1
       this.failed = true
+      if (this._serviceRetry) this._serviceRetry.failed()
       return
     }
     this.boot()
   },
   beforeUnmount() {
     if (this.unsubscribeBackendStatus) this.unsubscribeBackendStatus()
+    if (this._serviceRetry) this._serviceRetry.dispose()
+    this._serviceRetry = null
     this.stopProgress()
   },
   methods: {
@@ -75,6 +87,17 @@ export default {
       if (!this.isDesktop() || !(host.backend && host.backend.onStatus)) return
       this.unsubscribeBackendStatus = host.backend.onStatus((data) => {
         if (data && data.ok === false) this.backendDetail = data.message || ''
+      })
+    },
+    // dev-board#2364: on the failure page, run the launch again by itself once the local service is healthy
+    // (at most once per down → healthy, never while a boot runs; a failed reboot waits for the next one).
+    // Nothing on this page takes input, so a reboot loses nothing. Browser: no host backend, no-op.
+    watchServiceRecovery() {
+      this._serviceRetry = createLocalServiceRetry({
+        backend: this.isDesktop() ? host.backend : null,
+        retry: () => this.boot(),
+        isFailed: () => this.failed && !this.bridgeMissing,
+        isBusy: () => this.booting,
       })
     },
     // 失败态重试：桌面端先让主进程重启后端服务，再重新走一遍启动分流
@@ -99,6 +122,16 @@ export default {
       this.progressTimer = null
     },
     async boot() {
+      if (this.booting) return
+      this.booting = true
+      try {
+        await this.runBoot()
+      } finally {
+        this.booting = false
+      }
+      if (this.failed && this._serviceRetry) this._serviceRetry.failed()
+    },
+    async runBoot() {
       this.failed = false
       this.statusText = this.$t('onboarding.launch.starting')
       const firstBoot = this.bootCount++ === 0
@@ -161,17 +194,18 @@ export default {
       // 顶栏最近项目切换器、浏览器态会话恢复）不经过这里，一条没动。
       uni.reLaunch({ url: '/pages/project-overview/project-overview' })
     },
-    // 打包版后端随应用启动需要几秒，轮询直到可达（上限 90 秒）。
+    // 打包版后端随应用启动需要几秒，轮询直到可达（上限 120 秒，同桌面端后端启动超时，dev-board#2364）。
     // ARM 版 Windows（Mac 虚拟机）转译运行时主进程看门狗已放宽 8 倍（dev-board#340），
     // 这里同步放宽死线，否则后端还在正常预热就会被判超时（dev-board#341）
     // Shared with the shell-first launch (shellBoot.js): same probe, same deadline, same emulated-ARM allowance.
     backendWaitOptions(onWaiting) {
       const emulated = this.isDesktop() && !!host.winEmulated
       return {
-        probe: () => getLicenseStatus(),
+        probe: () => getLicenseStatus({ timeout: PROBE_TIMEOUT_MS }),
         sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-        deadlineMs: emulated ? 90000 * 8 : 90000,
+        deadlineMs: emulated ? BACKEND_DEADLINE_MS * 8 : BACKEND_DEADLINE_MS,
         stepMs: 1500,
+        probeTimeoutMs: PROBE_TIMEOUT_MS,
         onWaiting,
       }
     },
