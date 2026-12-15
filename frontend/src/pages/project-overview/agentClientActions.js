@@ -365,12 +365,15 @@ export const agentClientActionMethods = {
         for (let i = 0; i < 100 && this._docStreamBusy; i++) {
             await new Promise(resolve => setTimeout(resolve, 50))
         }
+        let flushReceipt = null
         if (!this.docStreamBlockReason()) {
             try {
                 // 收尾会把未换行的尾行/尾表真正写进文档，同样是 AI 的笔迹
                 const result = await this.libreOfficeExecutor.executeCommand('stream_flush', { __agent: true })
                 if (!result || result.success === false) {
                     this._docStreamFailReason = this._docStreamWorkerText(result, 'docStreamReasonFlushFailed', 'stream_flush 失败')
+                } else if (result.editSession != null || result.editGen != null) {
+                    flushReceipt = { editSession: result.editSession, editGen: result.editGen }
                 }
             } catch (e) {
                 this._docStreamFailReason = (e && e.message) || String(e)
@@ -380,6 +383,12 @@ export const agentClientActionMethods = {
         // 整篇起草走的正是这一路：落完最后一笔要告诉编辑器刷新审阅面板（dev-board#460）
         this.notifyDocMutated()
         const reason = this.docStreamFailureReason(payload)
+        // dev-board#2262: the flush receipt — the document's session and edit generation after the stream's last
+        // write. The backend says "saved" only once a complete save of that session covers this generation.
+        if (payload && payload.receiptId && payload.conversationId) {
+            Promise.resolve().then(() => sendEditorResult(payload.conversationId, payload.receiptId,
+                reason == null && flushReceipt != null, reason == null ? flushReceipt : null, reason)).catch(() => {})
+        }
         if (this._docStreamTimer) { clearTimeout(this._docStreamTimer); this._docStreamTimer = null }
         // 复位，下一轮流式重新计（缓冲本身留着：open_sync 第 5 步才是它的硬复位点）
         this._docStreamFailReason = null

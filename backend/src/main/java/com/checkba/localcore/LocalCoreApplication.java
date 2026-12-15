@@ -327,6 +327,10 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
         if (content != null) {
             effects = context.getBean(LocalCoreContentEffects.class);
         }
+        // dev-board#2262: saves through this protocol prove "saved" for the AI summary fallback the same way as uploads.
+        var contents = contentHttp == null ? null
+                : context.getBeanProvider(com.checkba.service.ProjectFileContentService.class).getIfAvailable();
+        if (contents != null) contentHttp.onSavedEditGen(contents::recordSavedEditGen);
         if (gateway != null) gateway.backendReady(((ServletWebServerApplicationContext) context).getWebServer().getPort());
         if (effects != null) {
             savedBeforeReady.values().forEach(request -> {

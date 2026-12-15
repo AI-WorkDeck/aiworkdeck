@@ -3291,6 +3291,10 @@ export default {
         else if (raw && raw.buffer instanceof ArrayBuffer) u8 = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
         else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
         if (!u8 || u8.length === 0) throw new Error('export produced no bytes')
+        // dev-board#2262: the loaded document's session and edit generation at export — what these bytes contain.
+        // Sent with the upload so the backend can tell whether this save covers the AI's last write.
+        const edit = typeof res.editSession === 'string' && res.editSession && Number.isSafeInteger(res.editGen) && res.editGen >= 0
+          ? { editSession: res.editSession, editGen: res.editGen } : null
         // 重载闸（版本退回 / 检查点恢复）：export 是在换文档之前启动的，导出的这份
         // 字节就是「后端已被改写掉的那个旧版本 + 用户的在途编辑」。上传出去就等于
         // 把律师刚做的退回覆盖回去——这是数据事故，不是体验问题。丢弃这一笔。
@@ -3311,7 +3315,7 @@ export default {
         safeToOverwrite = false
         uploadRecoverySeq = this.backendHealthRecoverySeq || 0
         if (this._localContentMetadata) {
-          const pending = await createLocalContentSave(this._localContentMetadata, u8)
+          const pending = await createLocalContentSave(this._localContentMetadata, u8, edit)
           Object.assign(pending, { fileId, projectId: saveProjectId, generation, saveContext })
           if (this._reloading || this._saveDiscarded || checkpointSaveBarrier(this.projectId, fileId) ||
               documentCheckpointGeneration(this.projectId, fileId) !== generation ||
@@ -3327,7 +3331,8 @@ export default {
           if (!this._saveSessionId) this._saveSessionId = globalThis.crypto.randomUUID()
           this._saveSeq = (this._saveSeq || 0) + 1
           const url = getFileWriteUrl(fileId) + '?' + (mustExist ? 'mustExist=1&' : '') +
-            'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq
+            'saveSession=' + encodeURIComponent(this._saveSessionId) + '&saveSeq=' + this._saveSeq +
+            (edit ? '&editSession=' + encodeURIComponent(edit.editSession) + '&editGen=' + edit.editGen : '')
           // Only a confirmed pre-publication rejection is safe to retry. Keep the same export
           // and save lease; re-exporting would freeze editing and could mix newer input into it.
           for (let attempt = 0; ; attempt++) {

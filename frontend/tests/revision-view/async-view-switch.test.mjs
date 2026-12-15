@@ -19,6 +19,7 @@ function harness(initial = 'all') {
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',
     REVISION_VIEWS: ['all', 'balloons', 'margin', 'final'], supportsReviewGeometry: () => true,
     installReviewCommentInterceptor: () => true, tableFail: message => ({ success: false, message }),
+    editGen: 0, agentMayWrite: () => false, editReceipt: () => ({}),
   })
   const guard = source.slice(source.indexOf('const FINAL_TEXT_ACTIONS = '), source.indexOf('\nconst RESOLVE_REVISION_ACTIONS'))
   const command = source.slice(source.indexOf('  set_revision_view(p) {'), source.indexOf('  // [spike] Phase B:', source.indexOf('  set_revision_view(p) {')))

@@ -45,6 +45,13 @@ public final class LocalCoreContentHttp {
     public static final String OPERATION = "X-AWD-Operation-Id";
     public static final String EXPECTED_SHA256 = "X-AWD-Expected-SHA256";
     public static final String ORIGINAL_LENGTH = "X-AWD-Content-Length";
+    /** dev-board#2262: optional; the editor's loaded-document session and edit generation at export. */
+    public static final String EDIT_SESSION = "X-AWD-Edit-Session";
+    public static final String EDIT_GEN = "X-AWD-Edit-Gen";
+    /** Told about every completed save that carried both edit headers (fileId, editSession, editGen). */
+    @FunctionalInterface public interface SavedEditGen { void saved(long fileId, String editSession, long editGen); }
+    private volatile SavedEditGen savedEditGen = (fileId, session, gen) -> {};
+    public void onSavedEditGen(SavedEditGen sink) { savedEditGen = Objects.requireNonNull(sink); }
     private static final Pattern ROUTE = Pattern.compile("/api/local-core/projects/([^/]+)/files/([^/]+)/content(?:/receipts/([^/]+))?");
     private final DataSource database;
     private final LocalCoreStore store;
@@ -136,6 +143,7 @@ public final class LocalCoreContentHttp {
                 } else terminal = content.operationResult(save).orElseThrow(() -> new HttpFailure(404, "RECEIPT_NOT_FOUND"));
                 if (terminal.completed() != null) {
                     confirmation.confirm(terminal.completed());
+                    noteSavedEditGen(request, fileId);
                     receipt(response, terminal.completed());
                 } else cancelled(response, terminal.cancelled());
             } else if ("GET".equals(request.getMethod()) || head) {
@@ -153,7 +161,9 @@ public final class LocalCoreContentHttp {
                 // No request stream is acquired before malformed requests and current ACLs fail.
                 try (Connection c = readConnection()) { requireSaveTarget(store.fileTargetForWrite(c, projectId, fileId), save); }
                 var guard = Objects.requireNonNull(guardForProject.apply(projectId));
-                receipt(response, content.save(save, request.getInputStream(), guard));
+                var saved = content.save(save, request.getInputStream(), guard);
+                noteSavedEditGen(request, fileId);
+                receipt(response, saved);
             } else throw new HttpFailure(405, "METHOD_NOT_ALLOWED");
         } catch (HttpFailure failure) {
             error(response, head, failure.status, failure.reason);
@@ -309,6 +319,15 @@ public final class LocalCoreContentHttp {
             return id;
         } catch (IllegalArgumentException | NullPointerException invalid) { throw new HttpFailure(400, "INVALID_OPERATION_ID"); }
     }
+    /** Malformed or missing edit headers never fail a save; they only mean "generation unknown". */
+    private void noteSavedEditGen(HttpServletRequest request, long fileId) {
+        try {
+            String session = header(request, EDIT_SESSION, false), gen = header(request, EDIT_GEN, false);
+            if (session == null || session.isBlank() || session.length() > 128 || gen == null || !gen.matches("[0-9]{1,18}")) return;
+            savedEditGen.saved(fileId, session, Long.parseLong(gen));
+        } catch (HttpFailure | RuntimeException ignored) { /* generation unknown */ }
+    }
+
     private static String header(HttpServletRequest request, String name, boolean required) throws HttpFailure {
         var values = request.getHeaders(name);
         var all = values == null ? java.util.List.<String>of() : Collections.list(values);

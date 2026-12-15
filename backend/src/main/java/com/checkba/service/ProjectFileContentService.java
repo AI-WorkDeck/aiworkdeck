@@ -59,12 +59,24 @@ public class ProjectFileContentService {
      * still in flight dies with the process, so a restart cannot let an older request land later.
      */
     private final Map<Long, Map<String, Long>> appliedSaves = new ConcurrentHashMap<>();
+    /**
+     * fileId -> (editor document session -> highest edit generation in a COMPLETE save; dev-board#2262).
+     * The generation is read by the editor at export time, so it says what the saved bytes contain.
+     * Sessions are per loaded document: a number from before an editor restart or reload never counts.
+     */
+    private final Map<Long, Map<String, Long>> savedEditGens = new ConcurrentHashMap<>();
     private static final int MAX_SAVE_SESSIONS_PER_FILE = 32;
     @Value("${storage.subscription-quota.enabled:false}") private boolean subscriptionQuotaEnabled;
 
     public record UploadResult(ProjectFile file, String path, boolean complete, boolean postProcess) {}
-    /** One editor instance's monotonic save order (query saveSession/saveSeq). Null = unfenced legacy caller. */
-    public record SaveOrder(String session, long seq) {}
+    /**
+     * One editor instance's monotonic save order (query saveSession/saveSeq). Null = unfenced legacy caller.
+     * editSession/editGen (dev-board#2262): the loaded document's session and its edit generation at export;
+     * null when the editor did not send them.
+     */
+    public record SaveOrder(String session, long seq, String editSession, Long editGen) {
+        public SaveOrder(String session, long seq) { this(session, seq, null, null); }
+    }
     public record TextResult(ProjectFile file, String before, String after, boolean changed) {}
 
     public static class ContentWriteException extends RuntimeException {
@@ -138,6 +150,8 @@ public class ProjectFileContentService {
                     try { long measured = storage().getSize(result.path()); if (measured > 0) size = measured; }
                     catch (Exception ignored) { /* Preserve upload's existing best-effort size refresh. */ }
                     touch(result.file(), result.path(), size);
+                    recordSavedEditGen(fileId, saveOrder == null ? null : saveOrder.editSession(),
+                            saveOrder == null ? null : saveOrder.editGen());
                 }
                 return result;
             });
@@ -194,6 +208,24 @@ public class ProjectFileContentService {
                 return size() > MAX_SAVE_SESSIONS_PER_FILE;
             }
         }).merge(order.session(), order.seq(), Math::max);
+    }
+
+    /** Record a COMPLETE save of fileId whose bytes contain every edit up to editGen of editSession. */
+    public void recordSavedEditGen(long fileId, String editSession, Long editGen) {
+        if (editSession == null || editSession.isBlank() || editGen == null) return;
+        savedEditGens.computeIfAbsent(fileId, id -> java.util.Collections.synchronizedMap(
+                new LinkedHashMap<>(16, 0.75f, true) {
+                    @Override protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+                        return size() > MAX_SAVE_SESSIONS_PER_FILE;
+                    }
+                })).merge(editSession, editGen, Math::max);
+    }
+
+    /** True only if a complete save of this file, from this editor session, contains edit generation editGen. */
+    public boolean savedThrough(long fileId, String editSession, long editGen) {
+        if (editSession == null) return false;
+        Long saved = savedEditGens.getOrDefault(fileId, Map.of()).get(editSession);
+        return saved != null && saved >= editGen;
     }
 
     private ProjectFile uploadTarget(long id, long projectId, Long actor, Long offset, boolean mustExist) {

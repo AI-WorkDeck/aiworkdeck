@@ -2452,6 +2452,14 @@ public class AgentOrchestrator {
      */
     private volatile ToolDisclosurePolicy toolDisclosurePolicy;
 
+    /** Saved edit generations for the summary fallback (dev-board#2262). Null (tests that new this) = never "saved". */
+    private volatile com.checkba.service.ProjectFileContentService fileContentService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFileContentService(com.checkba.service.ProjectFileContentService fileContentService) {
+        this.fileContentService = fileContentService;
+    }
+
     /** 试用计量回合上报（v0.1.1）。为空（单元测试直接 new）= 不上报。走 setter 同上。 */
     private volatile com.checkba.service.trial.TrialTurnMeter trialTurnMeter;
 
@@ -3448,8 +3456,7 @@ public class AgentOrchestrator {
                             retryEmptyStream ? "; retrying the round once" : "");
                 }
                 if (!retryEmptyStream) {
-                    sendRunEvent(guard, "doc_stream_end",
-                            java.util.Map.of("status", "finished", "wrote", streamWrote));
+                    sendRunEvent(guard, "doc_stream_end", streamEndPayload(guard, streamWrote));
                 }
             }
 
@@ -3510,7 +3517,8 @@ public class AgentOrchestrator {
                             depth + 1, executionLog, agentMode, guard);
                     return;
                 }
-                String summary = documentSummaryReply(aiMessage, response.finishReason(), guard);
+                String summary = documentSummaryReply(aiMessage, response.finishReason(), guard,
+                        () -> awaitSummarySave(guard));
                 sendTextDelta(guard, summary);
                 aiMessage = dev.langchain4j.data.message.AiMessage.from(summary);
             }
@@ -4824,6 +4832,31 @@ public class AgentOrchestrator {
             java.util.Map.entry("nl-NL", "De tekst is naar {doc} gestuurd. De AI heeft geen samenvatting van de wijzigingen gemaakt; lees het document door om het te controleren. De opslagstatus staat in de editor."),
             java.util.Map.entry("hi-IN", "पाठ {doc} में भेज दिया गया है। AI बदलावों का सारांश नहीं बना सका; कृपया जाँच के लिए पूरा दस्तावेज़ पढ़ें। सहेजने की स्थिति संपादक में दिखती है।"),
             java.util.Map.entry("ar-SA", "أُرسل النص إلى {doc}. لم يُنشئ الذكاء الاصطناعي ملخصًا للتغييرات؛ يُرجى قراءة المستند كاملًا للتحقق منه. تظهر حالة الحفظ في المحرر."));
+    /**
+     * dev-board#2262: same fallback when the editor proved the save — the flush receipt of the stream and a COMPLETE
+     * save of the same document, from the same editor session, whose edit generation covers that receipt.
+     */
+    static final java.util.Map<String, String> SUMMARY_FALLBACK_SAVED = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "正文已写入{doc}，文档已保存。AI 没有生成修改说明，请浏览全文核对。"),
+            java.util.Map.entry("zh-TW", "正文已寫入{doc}，文件已儲存。AI 沒有產生修改說明，請瀏覽全文核對。"),
+            java.util.Map.entry("en-US", "The text was written into {doc} and the document has been saved. The AI did not produce a summary of the changes; please read through the document to check it."),
+            java.util.Map.entry("ja-JP", "本文を{doc}に書き込み、文書を保存しました。AI が変更内容の説明を作成できなかったため、全文を確認してください。"),
+            java.util.Map.entry("ko-KR", "본문을 {doc}에 작성했고 문서를 저장했습니다. AI가 변경 요약을 작성하지 못했으니 전체 내용을 확인해 주세요."),
+            java.util.Map.entry("th-TH", "เขียนเนื้อหาลงใน {doc} และบันทึกเอกสารแล้ว AI ไม่ได้สรุปการแก้ไข โปรดอ่านทั้งเอกสารเพื่อตรวจสอบ"),
+            java.util.Map.entry("ms-MY", "Teks telah ditulis ke dalam {doc} dan dokumen telah disimpan. AI tidak menghasilkan ringkasan perubahan; sila baca keseluruhan dokumen untuk menyemaknya."),
+            java.util.Map.entry("id-ID", "Teks telah ditulis ke {doc} dan dokumen telah disimpan. AI tidak membuat ringkasan perubahan; silakan baca seluruh dokumen untuk memeriksanya."),
+            java.util.Map.entry("vi-VN", "Nội dung đã được ghi vào {doc} và tài liệu đã được lưu. AI không tạo được phần tóm tắt thay đổi; vui lòng đọc toàn bộ tài liệu để kiểm tra."),
+            java.util.Map.entry("fr-FR", "Le texte a été écrit dans {doc} et le document a été enregistré. L’IA n’a pas produit de résumé des modifications ; relisez le document pour le vérifier."),
+            java.util.Map.entry("de-DE", "Der Text wurde in {doc} geschrieben und das Dokument wurde gespeichert. Die KI hat keine Zusammenfassung der Änderungen erstellt; bitte lesen Sie das Dokument zur Kontrolle durch."),
+            java.util.Map.entry("es-ES", "El texto se ha escrito en {doc} y el documento se ha guardado. La IA no generó un resumen de los cambios; revise el documento completo para comprobarlo."),
+            java.util.Map.entry("pt-BR", "O texto foi escrito em {doc} e o documento foi salvo. A IA não gerou um resumo das alterações; leia o documento inteiro para conferir."),
+            java.util.Map.entry("it-IT", "Il testo è stato scritto in {doc} e il documento è stato salvato. L’IA non ha prodotto un riepilogo delle modifiche; rileggi il documento per verificarlo."),
+            java.util.Map.entry("ru-RU", "Текст записан в {doc}, документ сохранён. ИИ не составил сводку изменений; просмотрите документ целиком, чтобы проверить его."),
+            java.util.Map.entry("el-GR", "Το κείμενο γράφτηκε στο {doc} και το έγγραφο αποθηκεύτηκε. Η ΤΝ δεν παρήγαγε σύνοψη των αλλαγών· διαβάστε όλο το έγγραφο για έλεγχο."),
+            java.util.Map.entry("tr-TR", "Metin {doc} belgesine yazıldı ve belge kaydedildi. Yapay zekâ değişikliklerin özetini oluşturmadı; kontrol için belgenin tamamını okuyun."),
+            java.util.Map.entry("nl-NL", "De tekst is in {doc} geschreven en het document is opgeslagen. De AI heeft geen samenvatting van de wijzigingen gemaakt; lees het document door om het te controleren."),
+            java.util.Map.entry("hi-IN", "पाठ {doc} में लिख दिया गया है और दस्तावेज़ सहेज लिया गया है। AI बदलावों का सारांश नहीं बना सका; कृपया जाँच के लिए पूरा दस्तावेज़ पढ़ें।"),
+            java.util.Map.entry("ar-SA", "كُتب النص في {doc} وحُفظ المستند. لم يُنشئ الذكاء الاصطناعي ملخصًا للتغييرات؛ يُرجى قراءة المستند كاملًا للتحقق منه."));
     private static final java.util.Map<String, String> SUMMARY_FALLBACK_CURRENT_DOC = java.util.Map.ofEntries(
             java.util.Map.entry("zh-CN", "当前文档"),
             java.util.Map.entry("zh-TW", "目前文件"),
@@ -4849,20 +4882,92 @@ public class AgentOrchestrator {
     /**
      * Factual reply when the summary-only round produced nothing usable (blank, a tool call twice, cut off, markup).
      * rc1 (dev-board#2255): DeepSeek-V4-Pro answered both summary rounds empty. The reply states only what is certain
-     * (which document got the body, no change summary) and points to the editor's own save status: the backend cannot
-     * tell whether a save contains the last write (an export started mid-stream can land after it), so it never says
-     * "saved" and never claims a read-back. Option A (edit generation sent with saves and write acks) is a 0.95.0 card.
+     * (which document got the body, no change summary). It says "saved" only when {@code saved} is proven
+     * ({@link #summarySaveConfirmed}); otherwise it points to the editor's own save status, because a save that
+     * landed after the stream may have been exported before the last write. It never claims a read-back.
      */
     static String documentSummaryFallback(RunGuard guard) {
+        return documentSummaryFallback(guard, false);
+    }
+
+    static String documentSummaryFallback(RunGuard guard, boolean saved) {
         String name = guard == null ? null : guard.activeFileName;
         String doc = name == null || name.isBlank() ? LangText.of(SUMMARY_FALLBACK_CURRENT_DOC)
                 : (LangText.locale().code().startsWith("zh") ? "《" + name + "》"
                 : LangText.locale().code().equals("ja-JP") ? "「" + name + "」" : "\u201c" + name + "\u201d");
-        return LangText.of(SUMMARY_FALLBACK).replace("{doc}", doc);
+        return LangText.of(saved ? SUMMARY_FALLBACK_SAVED : SUMMARY_FALLBACK).replace("{doc}", doc);
+    }
+
+    /**
+     * dev-board#2262 (option A): the document this turn wrote is proven saved only if the editor's receipt for the
+     * turn's last write (the doc_stream_end flush, or the last editor command) carries its session and edit generation,
+     * and a COMPLETE save of the active file from that same session has an edit generation at least as high. An old
+     * editor (no generation), a failed or unanswered receipt, a save exported before the write, a save of another
+     * document, and a save from before an editor restart or reload all give false. Nothing waits for a save here.
+     */
+    boolean summarySaveConfirmed(RunGuard guard) {
+        com.checkba.service.ProjectFileContentService contents = fileContentService;
+        if (guard == null || guard.activeFileId == null || contents == null) return false;
+        EditorBridgeService.WriteMark mark = editorBridgeService.lastWriteMark(guard.conversationId);
+        return mark != null && mark.known()
+                && contents.savedThrough(guard.activeFileId, mark.editSession(), mark.editGen());
+    }
+
+    /** Bounded wait for a covering save before the fallback decides (dev-board#2262); tests shorten it. */
+    long summarySaveWaitMs = 20_000;
+    long summarySaveWaitPollMs = 200;
+
+    /**
+     * Only on the fallback path. The run stays open, so the chat input stays usable (a message sent now is steering
+     * for this run): such a message, the user's stop, the run being replaced, the page's SSE going away, or a receipt
+     * that can no longer prove anything (old editor, failed flush) ends the wait at once with what is known then.
+     */
+    boolean awaitSummarySave(RunGuard guard) {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(summarySaveWaitMs);
+        while (true) {
+            if (summarySaveConfirmed(guard)) return true;
+            AgentInboxService inbox = inboxService;
+            if (System.nanoTime() >= deadline || guard == null || guard.isCancelled() || !isCurrentRun(guard)
+                    || fileContentService == null || !editorBridgeService.mayStillProveWrite(guard.conversationId)
+                    || !editorBridgeService.isEditorConnected(guard.conversationId)
+                    || (inbox != null && inbox.hasPendingSteering(guard.conversationId))) return false;
+            try {
+                Thread.sleep(summarySaveWaitPollMs);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
+    /**
+     * doc_stream_end payload as JSON; a stream that wrote text also asks the editor for its flush receipt (dev-board#2262).
+     * JSON, not a Map: SseEmitterService sends String.valueOf(data), and a Map's toString ("{wrote=true}") is not
+     * JSON, so the page parsed it to {} and never sent the receipt (found on the real-model rig, row A-2262-1).
+     */
+    String streamEndPayload(RunGuard guard, boolean wrote) {
+        java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
+        payload.put("status", "finished");
+        payload.put("wrote", wrote);
+        if (wrote && isCurrentRun(guard)) {
+            payload.put("conversationId", guard.conversationId);
+            payload.put("receiptId", editorBridgeService.expectStreamEndReceipt(guard.conversationId));
+        }
+        return streamEndJson(payload, wrote);
+    }
+
+    /** doc_stream_end must reach the page as JSON on every path, the error path included (review of #2345). */
+    static String streamEndJson(java.util.Map<String, Object> payload, boolean wrote) {
+        try {
+            return SKILL_UPDATE_MAPPER.writeValueAsString(payload);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException impossible) {
+            return "{\"status\":\"" + payload.get("status") + "\",\"wrote\":" + wrote + "}";
+        }
     }
 
     private static String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
-                                               dev.langchain4j.model.output.FinishReason reason, RunGuard guard) {
+                                               dev.langchain4j.model.output.FinishReason reason, RunGuard guard,
+                                               java.util.function.BooleanSupplier saved) {
         String text = message == null || message.text() == null ? ""
                 : DsmlToolCalls.rewrite(message.text(), java.util.Set.of()).text().trim();
         if (text.startsWith("<final>") && text.endsWith("</final>")) {
@@ -4871,7 +4976,7 @@ public class AgentOrchestrator {
         if (message == null || message.hasToolExecutionRequests() || text.isBlank()
                 || reason == dev.langchain4j.model.output.FinishReason.LENGTH
                 || java.util.regex.Pattern.compile("</?[A-Za-z_][^>]*>").matcher(text).find()) {
-            text = documentSummaryFallback(guard);
+            text = documentSummaryFallback(guard, saved.getAsBoolean());
         }
         return "<final>" + text + "</final>";
     }
@@ -5694,8 +5799,8 @@ public class AgentOrchestrator {
             editorBridgeService.setStreamingMode(conversationId, false);
             // 出错也要让 worker 收尾（否则 markdown 状态机残留半行/半张表），须在 close 之前发
             if (wasStreamingOnError) {
-                sendRunEvent(guard, "doc_stream_end",
-                        java.util.Map.of("status", "error", "wrote", streamWroteOnError));
+                sendRunEvent(guard, "doc_stream_end", streamEndJson(
+                        java.util.Map.of("status", "error", "wrote", streamWroteOnError), streamWroteOnError));
             }
             // 保存已生成的部分内容，避免"当时看到了回复、历史里却没有"
             String partialContent = guard.streamSnapshot();
@@ -6135,7 +6240,7 @@ public class AgentOrchestrator {
         editorBridgeService.noteStreamContent(conversationId, body);
         sseEmitterService.send(conversationId, "doc_stream_data", jsonContentEnvelope(body.strip() + "\n"));
         editorBridgeService.setStreamingMode(conversationId, false);
-        sendRunEvent(guard, "doc_stream_end", java.util.Map.of("status", "finished", "wrote", true));
+        sendRunEvent(guard, "doc_stream_end", streamEndPayload(guard, true));
         log.info("Wrote {} chars of same-reply body into the stream target for {}", body.length(), conversationId);
         return true;
     }

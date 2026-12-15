@@ -286,6 +286,7 @@ public class EditorBridgeService {
         retireVersionRun(conversationId);
         versionRunTokens.put(conversationId, new Object());
         dispatchedBulkInserts.remove(conversationId);
+        writeMarks.remove(conversationId);
         generatedThisRun.remove(conversationId);
         componentWaits.remove(conversationId);
         ocrRouteWaits.remove(conversationId);
@@ -501,6 +502,7 @@ public class EditorBridgeService {
     public void setStreamingMode(String conversationId, boolean enabled) {
         if (enabled) {
             streamingModes.put(conversationId, true);
+            expectWrite(conversationId, "stream");
             // 开启流式即重置本轮的「送出过正文」标记
             streamWroteContent.remove(conversationId);
         } else {
@@ -521,6 +523,69 @@ public class EditorBridgeService {
     /** 本轮流式写入是否送出过非空白正文。 */
     public boolean hasStreamedContent(String conversationId) {
         return streamWroteContent.getOrDefault(conversationId, false);
+    }
+
+    // ==================== 写入回执的编辑代次（dev-board#2262） ====================
+
+    /**
+     * The turn's last editor write as the editor reported it: the loaded document's session and its edit generation
+     * right after the write. Null session/generation = unknown (old editor, failed or unanswered command, a stream
+     * whose flush receipt has not arrived). token = the request that may still fill it in; a later request replaces it.
+     */
+    public record WriteMark(String token, String editSession, Long editGen) {
+        public boolean known() { return editSession != null && editGen != null; }
+    }
+
+    /** Receipt keys the editor adds to every AI command result; kept out of the tool output the model reads. */
+    static final String EDIT_SESSION = "editSession", EDIT_GEN = "editGen";
+
+    private final ConcurrentHashMap<String, WriteMark> writeMarks = new ConcurrentHashMap<>();
+
+    /** The turn's last write receipt, or null when this turn sent nothing to the editor. */
+    public WriteMark lastWriteMark(String conversationId) {
+        return conversationId == null ? null : writeMarks.get(conversationId);
+    }
+
+    /** A known receipt, or one still awaited (the flush receipt), could still prove a save; unknown-and-settled cannot. */
+    public boolean mayStillProveWrite(String conversationId) {
+        WriteMark mark = lastWriteMark(conversationId);
+        return mark != null && (mark.known() || pendingRequests.containsKey(mark.token()));
+    }
+
+    private void expectWrite(String conversationId, String token) {
+        if (conversationId != null) writeMarks.put(conversationId, new WriteMark(token, null, null));
+    }
+
+    /** Fill in the mark only if no later command or stream replaced it (a late answer never wins). */
+    private void noteWriteReceipt(String conversationId, String token, boolean success, Object data) {
+        if (conversationId == null) return;
+        WriteMark mark = success ? markOf(token, data) : new WriteMark(token, null, null);
+        writeMarks.computeIfPresent(conversationId, (id, current) -> token.equals(current.token()) ? mark : current);
+    }
+
+    static WriteMark markOf(String token, Object data) {
+        if (data instanceof Map<?, ?> map && map.get(EDIT_SESSION) instanceof String session
+                && !session.isBlank() && session.length() <= 128 && map.get(EDIT_GEN) instanceof Number gen
+                && gen.doubleValue() >= 0 && gen.doubleValue() == gen.longValue()) {
+            return new WriteMark(token, session, gen.longValue());
+        }
+        return new WriteMark(token, null, null);
+    }
+
+    /**
+     * doc_stream_end: register the editor's flush receipt (it answers on /editor-result with this id once the tail
+     * is written). Until then the turn's last write is unknown. Nothing waits on it; a run's end cancels it.
+     */
+    public String expectStreamEndReceipt(String conversationId) {
+        String receiptId = UUID.randomUUID().toString();
+        CompletableFuture<EditorActionResult> future = new CompletableFuture<>();
+        expectWrite(conversationId, receiptId);
+        pendingRequests.put(receiptId, new PendingAction(conversationId, future));
+        future.whenComplete((result, error) -> {
+            pendingRequests.remove(receiptId);
+            if (result != null) noteWriteReceipt(conversationId, receiptId, result.isSuccess(), result.getData());
+        });
+        return receiptId;
     }
 
     /**
@@ -799,6 +864,8 @@ public class EditorBridgeService {
         CompletableFuture<EditorActionResult> future = new CompletableFuture<>();
         pendingRequests.put(requestId, new PendingAction(conversationId, future));
         long bridgeStartMs = System.currentTimeMillis();
+        // Any command may change the document; until its receipt says otherwise the last write is unknown.
+        expectWrite(conversationId, requestId);
 
         try {
             // 构建并发送 SSE 事件。单名（dev-board#816）：双轨期这里对每条命令把整份载荷
@@ -816,10 +883,18 @@ public class EditorBridgeService {
 
             // 等待前端执行结果
             EditorActionResult result = future.get(timeoutSeconds, TimeUnit.SECONDS);
+            noteWriteReceipt(conversationId, requestId, result.isSuccess(), result.getData());
             
             if (result.isSuccess()) {
                 recordBridge(action, "ok", conversationId, bridgeStartMs);
-                return objectMapper.writeValueAsString(result.getData());
+                Object data = result.getData();
+                if (data instanceof Map<?, ?> map && (map.containsKey(EDIT_SESSION) || map.containsKey(EDIT_GEN))) {
+                    Map<Object, Object> visible = new java.util.LinkedHashMap<>(map);
+                    visible.remove(EDIT_SESSION);
+                    visible.remove(EDIT_GEN);
+                    data = visible;
+                }
+                return objectMapper.writeValueAsString(data);
             } else if (isEditorBooting(result)) {
                 // 编辑器还在启动（dev-board#1017）：这一步没执行，不是失败，等它就绪重试同一步
                 recordBridge(action, "booting", conversationId, bridgeStartMs);
