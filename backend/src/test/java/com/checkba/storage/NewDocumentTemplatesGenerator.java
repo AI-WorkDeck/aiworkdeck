@@ -44,15 +44,18 @@ class NewDocumentTemplatesGenerator {
     void regenerate() throws Exception {
         Path dir = Paths.get("src/main/resources/new-document");
         Files.createDirectories(dir);
-        writeDocx(dir.resolve("blank-a4.docx"), A4_W, A4_H);
-        writeDocx(dir.resolve("blank-letter.docx"), LETTER_W, LETTER_H);
+        // Word default size follows the interface language (dev-board#2357): -zh 10.5 pt, plain 11 pt.
+        writeDocx(dir.resolve("blank-a4.docx"), A4_W, A4_H, "en-US");
+        writeDocx(dir.resolve("blank-letter.docx"), LETTER_W, LETTER_H, "en-US");
+        writeDocx(dir.resolve("blank-a4-zh.docx"), A4_W, A4_H, "zh-CN");
+        writeDocx(dir.resolve("blank-letter-zh.docx"), LETTER_W, LETTER_H, "zh-CN");
         writeXlsx(dir.resolve("blank-a4.xlsx"), PrintSetup.A4_PAPERSIZE);
         writeXlsx(dir.resolve("blank-letter.xlsx"), PrintSetup.LETTER_PAPERSIZE);
         writePptx(dir.resolve("blank-16x9.pptx"));
     }
 
-    private static void writeDocx(Path out, int w, int h) throws Exception {
-        try (XWPFDocument doc = new XWPFDocument(); OutputStream os = Files.newOutputStream(out)) {
+    private static void writeDocx(Path out, int w, int h, String language) throws Exception {
+        try (XWPFDocument doc = com.checkba.util.DocxDefaults.apply(new XWPFDocument(), language); OutputStream os = Files.newOutputStream(out)) {
             doc.createParagraph();
             CTSectPr sect = doc.getDocument().getBody().addNewSectPr();
             CTPageSz size = sect.addNewPgSz();

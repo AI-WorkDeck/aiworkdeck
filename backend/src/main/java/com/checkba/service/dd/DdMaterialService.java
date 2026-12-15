@@ -239,8 +239,7 @@ public class DdMaterialService {
 
     private byte[] render(Long projectId, String title, List<Paragraph> paragraphs) throws Exception {
         ByteArrayOutputStream raw = new ByteArrayOutputStream();
-        try (XWPFDocument doc = new XWPFDocument()) {
-            doc.createStyles();
+        try (XWPFDocument doc = com.checkba.util.DocxDefaults.apply(new XWPFDocument())) {
             XWPFParagraph heading = doc.createParagraph(); heading.setStyle("Title"); heading.createRun().setText(title + " · 尽职调查报告初稿");
             doc.createParagraph().createRun().setText("本稿依据收集并经律师确认的指定版本材料起草。文中勾稽链接对应具体底稿及原文位置，分析结论和缺口仍需律师审阅。生成时间：" + java.time.LocalDateTime.now());
             String previous = null; int bookmarkId = 1;
