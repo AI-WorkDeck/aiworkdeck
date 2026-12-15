@@ -21,7 +21,7 @@ function harness({ failLoad = false, same = false, failClose = false } = {}) {
     mkProp: (Name, Value) => ({ Name, Value }), errStr: String, log: text => calls.push(['log', text]),
     docKindOf: () => 'writer', isWriterDoc: () => true,
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
-    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {},
+    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
   }
   const run = vm.runInNewContext(`({ ${method} }).load_document`, context)
