@@ -21,7 +21,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createSerialQueue } from '../../src/utils/asyncSerialize.js'
 import { loadBudgetMs, isEncryptedOoxml } from '../../src/utils/editorLoadFailure.js'
-import { DOC_MUTATED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction } from '../../src/utils/docEvents.js'
+import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction, isDocEditAction } from '../../src/utils/docEvents.js'
 import { createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
 
 const ACTIONS_SRC = readFileSync(
@@ -36,9 +36,9 @@ function loadActionMethods(uni) {
     .replace(/export const agentClientActionMethods = \{/, 'return {')
   const factory = new Function(...Object.keys(barriers),
     'sendEditorResult', 'getFileDetail', 'createSerialQueue', 'uni',
-    'DOC_MUTATED_EVENT', 'DOC_MUTATED_DEBOUNCE_MS', 'isDocMutatingAction', body)
+    'DOC_MUTATED_EVENT', 'DOC_MUTATED_DEBOUNCE_MS', 'isDocMutatingAction', 'DOC_EDIT_FAILED_EVENT', 'isDocEditAction', body)
   return factory(...Object.values(barriers), async () => {}, async () => null, createSerialQueue, uni,
-    DOC_MUTATED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction)
+    DOC_MUTATED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction, DOC_EDIT_FAILED_EVENT, isDocEditAction)
 }
 
 function loadEditorMethods() {
@@ -120,6 +120,24 @@ test('命令失败不广播（什么都没写成，别去打无谓的读命令�
   await vm.handleEditorCommand({ action: 'replace_nth_match', params: {}, requestId: 'r', conversationId: 'c' })
   await settle()
   assert.equal(mutated(events).length, 0)
+})
+
+test('V01：AI 的写入没生效要告诉编辑器；前一笔成功的刷新先发，不会晚到把提示收走；读不出来不算', async () => {
+  const events = []
+  let reply = { success: true }
+  const vm = makeVm(events)
+  vm.libreOfficeExecutor.executeCommand = async () => reply
+  const run = (action) => vm.handleEditorCommand({ action, params: {}, requestId: 'r', conversationId: 'c' })
+  await run('insert_at_cursor')
+  reply = { success: false, code: 'EDIT_SPANS_CELLS', error: 'x' }
+  await run('find_replace')
+  await settle()
+  assert.deepEqual(events.map((e) => e.name), [DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT])
+  assert.deepEqual(events[1].payload, { fileId: 7, result: reply })
+  for (const read of ['sheet_read_range', 'sheet_get_overview', 'slide_table_read', 'slide_get_page', 'sheet_search', 'table_read', 'slide_count', 'doc_audit_structure', 'sheet_select_range']) await run(read)
+  await settle()
+  assert.equal(events.length, 2, 'a failed read is not a failed edit')
+  for (const w of ['find_replace', 'sheet_write_cells', 'sheet_set_borders', 'slide_set_layout', 'resolve_revision', 'add_comment', 'set_page_setup']) assert.ok(isDocEditAction(w), w)
 })
 
 test('流式落字收尾（doc_stream_end）之后同样广播——整篇起草走的正是这一路', async () => {

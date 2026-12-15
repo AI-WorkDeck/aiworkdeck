@@ -1091,6 +1091,7 @@ import { host } from '@/services/host.js'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'
 import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'
 import { resolveAtCursorPress, pressTooSoon } from '@/utils/revisionAtCursor.js'
+import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import ParagraphFormatPanel from './ParagraphFormatPanel.vue'
 import SystemFontsPanel from './SystemFontsPanel.vue'
 
@@ -1257,7 +1258,7 @@ const EMPTY = () => ({ character: {}, paragraph: {}, view: {}, selection: {}, un
 export default {
   name: 'EditorToolbar',
   components: { ParagraphFormatPanel, SystemFontsPanel },
-  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format', 'slideshow'],
+  emits: ['visual-review', 'toggle-review', 'toggle-semantic-writing', 'toggle-writing-assistance', 'changed', 'ui-state', 'focus-editor', 'ai-format', 'slideshow', 'not-applied'],
   props: {
     // 文档类型：'writer' | 'calc' | 'impress'（默认 'writer' 保持旧测试兼容）
     docKind: { type: String, default: 'writer' },
@@ -1698,7 +1699,7 @@ export default {
     },
     // 命令跑完必须刷新两件事：工具栏自己的激活态，以及宿主的自动保存（改了文档）
     async after(res, changed) {
-      if (changed !== false) this.$emit('changed')
+      if (changed !== false) res && res.success === false ? this.$emit('not-applied', res) : this.$emit('changed')
       await this.refresh()
       return res
     },
@@ -1893,7 +1894,7 @@ export default {
       this.pageForm.orientation = orientation
       const res = await this.call('set_page_setup', { orientation })
       if (!res || res.success !== true) {
-        this.pageErr = (res && res.message) || this.$t('editor.toolbar.opFailed')
+        this.showOpFailure('pageErr', res)
         return null
       }
       if (res.page) this.syncPageForm(res.page)
@@ -1909,7 +1910,7 @@ export default {
       this.pageForm.heightMm = height
       const res = await this.call('set_page_setup', { width, height, orientation: this.pageForm.orientation })
       if (!res || res.success !== true) {
-        this.pageErr = (res && res.message) || this.$t('editor.toolbar.opFailed')
+        this.showOpFailure('pageErr', res)
         return null
       }
       if (res.page) this.syncPageForm(res.page)
@@ -1937,7 +1938,7 @@ export default {
       }
       const res = await this.call('set_page_setup', { margins })
       if (!res || res.success !== true) {
-        this.pageErr = (res && res.message) || this.$t('editor.toolbar.opFailed')
+        this.showOpFailure('pageErr', res)
         return null
       }
       if (res.page) this.syncPageForm(res.page)
@@ -1971,7 +1972,7 @@ export default {
       if (patch.repeatHeader != null) this.tableForm.repeatHeader = !!patch.repeatHeader
       const res = await this.call('format_table', params)
       if (!res || res.success !== true) {
-        this.tableErr = (res && res.message) || this.$t('editor.toolbar.opFailed')
+        this.showOpFailure('tableErr', res)
         return null
       }
       return this.after(res)
@@ -1994,7 +1995,7 @@ export default {
       if (!spec) return null
       const res = await this.call(spec[0], spec[1])
       // 引擎拒绝（如合并过单元格的表按列插入）要如实说，不能默默什么都没发生
-      if (!res || res.success !== true) { this.insertErr = (res && res.message) || this.$t('editor.toolbar.opFailed'); return null }
+      if (!res || res.success !== true) { this.showOpFailure('insertErr', res); return null }
       this.insertErr = ''
       return this.after(res)
     },
@@ -2012,7 +2013,7 @@ export default {
     // 失败必须说出来。工具栏上「点了没反应」和「点了偷偷失败」一样糟。
     async finishInsert(res, okMsg) {
       if (!res || res.success !== true) {
-        this.insertErr = (res && res.message) || this.$t('editor.toolbar.opFailed')
+        this.showOpFailure('insertErr', res)
         return false
       }
       this.closeMenus()
@@ -2127,8 +2128,8 @@ export default {
         this.pendingResolveAt = step.pending ? Date.now() : null
         const r = step.result
         if (!r || r.success !== true) {
-          const msg = step.toastKey ? this.$t(step.toastKey) : step.message
-          try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
+          if (step.toastKey) try { uni.showToast({ title: this.$t(step.toastKey), icon: 'none' }) } catch (e) {}
+          else this.$emit('not-applied', r)
           return r
         }
         return await this.after(r)
@@ -2143,8 +2144,7 @@ export default {
       try {
         const r = await this.call('resolve_all_revisions', { action })
         if (!r || r.success !== true) {
-          const msg = (r && r.message) || this.$t('editor.toolbar.resolveAllFailed')
-          try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
+          this.$emit('not-applied', { ...r, localReason: this.$t('editor.toolbar.resolveAllFailed') })
           return r
         }
         return await this.after(r)
@@ -2283,7 +2283,7 @@ export default {
           matchCase: this.matchCase,
         })
         : await this.call('replace_selection', { text: String(this.replaceText || '') })
-      if (!res || res.success === false) { this.findErr = (res && res.message) || this.$t('editor.toolbar.replaceFailed'); return }
+      if (!res || res.success === false) { this.showOpFailure('findErr', res); return }
       this.$emit('changed')
       this.findIndex = 0
       await this.findNext()
@@ -2294,7 +2294,7 @@ export default {
       const res = await this.call('find_replace', {
         findText, replaceText: String(this.replaceText || ''), replaceAll: true, matchCase: this.matchCase,
       })
-      if (!res || res.success !== true) { this.findErr = (res && res.message) || this.$t('editor.toolbar.replaceFailed'); return }
+      if (!res || res.success !== true) { this.showOpFailure('findErr', res); return }
       this.findErr = res.replaced ? '' : this.$t('editor.toolbar.nothingReplaced')
       this.findTotal = 0; this.findIndex = 0
       await this.after(res)
@@ -2324,7 +2324,7 @@ export default {
           if (!m || !m.confirm) return
           const r = await this.call('apply_house_style', {})
           if (!r || r.success !== true) {
-            uni.showToast({ title: (r && r.message) || this.$t('editor.toolbar.opFailed'), icon: 'none' })
+            this.$emit('not-applied', r)
             return
           }
           await this.after(r)
@@ -2353,20 +2353,17 @@ export default {
         }
       }
     },
+    // 写入没成：菜单或查找栏开着就在那里说，否则交给编辑器的「修改未生效」提示（V01）。只说一次。
+    showOpFailure(field, res) {
+      const { title, reason } = editNotAppliedNotice(res, {}, { t: this.$t, te: this.$te, locale: this.$i18n.locale })
+      this[field] = title + '\n' + reason
+      if (!this.menu && field !== 'findErr') this.$emit('not-applied', res)
+    },
     async runCalcOp(action, params, closeOnOk = false) {
       this.calcErr = ''
       const res = await this.call(action, params || {})
       if (!res || res.success !== true) {
-        const code = res && (res.errorCode || res.error || res.message)
-        const sheetErrors = ['SHEET_PROTECTED_CELL', 'SHEET_INVALID_RANGE', 'SHEET_INVALID_START_CELL',
-          'SHEET_INVALID_ROWS', 'SHEET_RANGE_OUT_OF_BOUNDS', 'SHEET_RANGE_CHECK_FAILED',
-          'SHEET_WRITE_PARTIAL', 'SHEET_CHART_PARTIAL', 'SHEET_SORT_FAILED', 'SHEET_SORT_MERGED_RANGE']
-        const msg = sheetErrors.includes(code) ? this.$t('editor.sheetErrors.' + code)
-          : (res && (res.message || res.error)) || this.$t('editor.toolbar.opFailed')
-        this.calcErr = msg
-        if (!this.menu) {
-          try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
-        }
+        this.showOpFailure('calcErr', res)
         return null
       }
       if (closeOnOk) this.closeMenus()
@@ -2595,9 +2592,7 @@ export default {
         if (across ? isEmpty(0, i) : Array.from({ length: cols }, (_, c) => c).every((c) => isEmpty(i, c))) slot = i
       }
       if (slot < 0) {
-        const msg = this.$t('editor.toolbar.calcQuickFormulaNoRoom')
-        this.calcErr = msg
-        try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
+        this.showOpFailure('calcErr', { localReason: this.$t('editor.toolbar.calcQuickFormulaNoRoom') })
         return null
       }
       const ref = (c1, r1, c2, r2) => quickCell(c1, r1) + (c1 === c2 && r1 === r2 ? '' : ':' + quickCell(c2, r2))
@@ -2632,11 +2627,7 @@ export default {
       this.impressErr = ''
       const res = await this.call(action, params || {})
       if (!res || res.success !== true) {
-        const msg = (res && (res.message || res.error)) || this.$t('editor.toolbar.opFailed')
-        this.impressErr = msg
-        if (!this.menu) {
-          try { uni.showToast({ title: msg, icon: 'none' }) } catch (e) {}
-        }
+        this.showOpFailure('impressErr', res)
         return null
       }
       if (closeOnOk) this.closeMenus()
@@ -2988,7 +2979,7 @@ export default {
 .etb-form-acts { display: flex; justify-content: flex-end; gap: 6px; }
 .etb-form-b { padding: 3px 11px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-sm); font-size: var(--awd-panel-fs); color: var(--awd-text-2); }
 .etb-form-b.ok { border-color: var(--awd-mint); color: var(--awd-accent-text); background: var(--awd-accent-soft); }
-.etb-err { display: block; margin-top: 6px; padding: 4px 7px; border-radius: var(--awd-radius-sm);
+.etb-err { display: block; white-space: pre-line; margin-top: 6px; padding: 4px 7px; border-radius: var(--awd-radius-sm);
   background: var(--awd-danger-soft); color: var(--awd-danger-text); font-size: var(--awd-panel-fs-meta); line-height: 1.4; }
 
 .etb-palette { position: absolute; top: 30px; left: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 5px;

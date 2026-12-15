@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "발표자 노트 쓰기",
     "office_audit_structure": "문서 구조 검토"
   },
-  inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있어 아무것도 변경하지 않았습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },
+  notApplied: {
+    title: "이 변경 내용이 적용되지 않았습니다",
+    titleUnsure: "이 변경 내용이 완전히 적용되지 않았을 수 있습니다",
+    titleAi: "AI의 변경 내용이 적용되지 않았습니다",
+    reason: "다시 시도하세요. 계속 실패하면 마지막 작업을 실행 취소하거나 문서를 다시 여세요.",
+    reasonUnsure: "편집기가 제시간에 응답하지 않았습니다. 문서에 반영되었는지 확인한 뒤 다시 시도하세요.",
+    reasonAi: "이유는 대화에서 확인하세요.",
+    earlierSaved: "이전 내용은 저장됨",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "선택 영역이 여러 표 셀에 걸쳐 있고 다른 사람의 삭제 내용이 숨겨져 있습니다. 셀을 하나씩 편집하거나 “인라인 표시” 보기로 전환하세요." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "정렬 범위에 병합된 셀이 있습니다. 병합을 해제한 후 정렬하세요.",
     "SHEET_SORT_FAILED": "정렬하지 못했습니다. 시트를 다시 읽고 확인한 후 재시도하세요.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total}개 일치",
     "findFailed": "검색 실패",
-    "replaceFailed": "바꾸기 실패",
+    
     "nothingReplaced": "바꿀 내용이 없습니다",
     "tableGroup": "표",
     "rowAbove": "위에 행 삽입",
@@ -891,7 +900,7 @@ export default {
     "reset": "새로고침",
     "apply": "적용",
     "readFailed": "현재 단락 서식을 읽을 수 없습니다",
-    "applyFailed": "단락 서식을 설정할 수 없습니다",
+    
     "badSpacing": "단락 앞뒤 간격은 0 이상의 숫자여야 합니다",
     "badLineValue": "줄 간격 값이 범위를 벗어났습니다",
     "wholeDoc": "문서 전체",
