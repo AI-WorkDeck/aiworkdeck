@@ -58,10 +58,11 @@ public final class AiFailureNotices {
             case CONTEXT_OVERFLOW -> "contextOverflow";
             case DATA_POLICY_UNAVAILABLE -> "dataPolicyUnavailable";
             case NETWORK_UNREACHABLE -> "networkUnreachable";
-            case RATE_LIMITED -> "rateLimited";
-            case MODEL_UNAVAILABLE -> "modelUnavailable";
-            // 与 taggedErrorMessage 同口径：跑完重试与故障转移仍是传输形态，就是网络的问题
-            case TRANSIENT, FATAL -> LlmErrorClassifier.isNetworkUnreachable(err) ? "networkUnreachable"
+            // 与 taggedErrorMessage 同口径：没挂标记的分类，异常链是传输形态就补网络标记，
+            // 前端的 includes 链先认它——这里也先认，当场与落库才是同一句
+            default -> LlmErrorClassifier.isNetworkUnreachable(err) ? "networkUnreachable"
+                    : k == LlmErrorClassifier.Kind.RATE_LIMITED ? "rateLimited"
+                    : k == LlmErrorClassifier.Kind.MODEL_UNAVAILABLE ? "modelUnavailable"
                     : KEY_INVALID.matcher(raw).find() ? "modelKeyInvalid"
                     : TIMEOUT.matcher(raw).find() ? "timeout"
                     : k == LlmErrorClassifier.Kind.TRANSIENT ? "serverError" : "unknown";
@@ -74,14 +75,27 @@ public final class AiFailureNotices {
     }
 
     /**
+     * 标记前缀（U+2063，不可见）。助手行的 displayContent 另有契约 D 的用法（PPT 结果那句人话，
+     * 一行失败时与 content 相同），只有带这个前缀的才是失败提示标记：PPT 写的是 trim 过的首行，
+     * 不会以它开头。不按措辞认，账户类提示的原文以后改了也照样认得。
+     */
+    private static final char MARK = '\u2063';
+
+    /** 落库用：把 content 末尾的失败提示写成 displayContent 标记。 */
+    public static String mark(String notice) {
+        return notice == null || notice.isBlank() ? null : MARK + notice;
+    }
+
+    /**
      * 一条助手消息里模型该读到的部分：去掉末尾只给用户看的失败提示（dev-board#2320）。只有提示时返回空串。
      *
-     * @param notice 这一行标记的提示（{@code ProjectAiMessage#displayContent}），没有标记为 null
+     * @param displayContent 这一行的 {@code ProjectAiMessage#displayContent}；只有 {@link #mark} 写的才算标记
      */
-    public static String forModel(String content, String notice) {
+    public static String forModel(String content, String displayContent) {
         if (content == null) return "";
-        if (notice != null && !notice.isBlank() && content.endsWith(notice)) {
-            return content.substring(0, content.length() - notice.length());
+        if (displayContent != null && displayContent.length() > 1 && displayContent.charAt(0) == MARK) {
+            String notice = displayContent.substring(1);
+            if (content.endsWith(notice)) return content.substring(0, content.length() - notice.length());
         }
         return isOldNotice(content) ? "" : content;
     }

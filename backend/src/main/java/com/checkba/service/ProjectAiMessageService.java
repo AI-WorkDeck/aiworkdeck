@@ -247,7 +247,8 @@ public class ProjectAiMessageService {
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning, String notice) {
         content = assistantStorage(conversationId, content);
-        notice = notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice);
+        notice = com.checkba.service.ai.AiFailureNotices.mark(
+                notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice));
         if (projectIdStr == null) {
             return null;
         }

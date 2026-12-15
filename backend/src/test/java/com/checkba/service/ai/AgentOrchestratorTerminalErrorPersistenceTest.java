@@ -285,7 +285,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         });
         String saved = persistedNotice(conversationId)[0];
         assertEquals(expected, saved);
-        assertEquals("", AiFailureNotices.forModel(saved, persistedNotice(conversationId)[1]), "下一问里模型不该读到它");
+        assertEquals("", AiFailureNotices.forModel(saved, AiFailureNotices.mark(persistedNotice(conversationId)[1])), "下一问里模型不该读到它");
         assertEquals(null, AgentOrchestrator.stripInterruptedMarker(saved), "没有正文可接着写，不该出「继续」");
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get(conversationId).status());
     }
@@ -339,6 +339,10 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
             assertEquals(key, AiFailureNotices.keyFor(null, error));
             assertEquals(key, AiFailureNotices.keyFor(LlmErrorClassifier.classify(error), error));
         });
+        // 审查 2317-r2 #6：限流/模型不可用但异常链是断网形态，载荷会补网络标记，落库也得是网络那句
+        Throwable viaNetwork = new RuntimeException("429", new java.net.ConnectException("refused"));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.RATE_LIMITED, viaNetwork));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, viaNetwork));
 
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(failingWith(cases.get("modelKeyInvalid")));
         run("conv-key");
@@ -346,11 +350,66 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         assertEquals(AiFailureNotices.text("modelKeyInvalid"), persistedNotice("conv-key")[0]);
     }
 
+    /** 续写一条中途断开的回答（X39）：最后一行是带中断标记的半截回答。 */
+    private void runContinuation(String conversationId) {
+        when(messageService.listHistoryForAssembly(conversationId)).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(5L, "USER", "写一份备忘录", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
+                        "前半段正文。\n\n[生成出错，已中断]", 0L)));
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage("continue");
+        request.setModel(MODEL);
+        request.setContinueTurn(true);
+        orchestrator.handleUserMessage(request, 7L);
+    }
+
+    private void assertHalfAnswerKept(String conversationId, String notice) {
+        String[] saved = persistedNotice(conversationId);
+        assertEquals("前半段正文。" + notice, saved[0], "续写失败不能把已写的半段换成一句提示");
+        assertEquals(notice, saved[1]);
+        assertEquals("前半段正文。", AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1])), "模型读到的是原来那半段");
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时账户/额度失败，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerOnAccountError() {
+        String notice = "账户 Credits 余额不足，请充值后重试";
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+        runContinuation("conv-continue-account");
+        assertHalfAnswerKept("conv-continue-account", notice);
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时兜底异常，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerOnGenericError() {
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenThrow(new RuntimeException("boom"));
+        runContinuation("conv-continue-generic");
+        assertHalfAnswerKept("conv-continue-generic", AiFailureNotices.text("unknown"));
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时云端额度在流式里用完，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerWhenCloudCreditRunsOut() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(402, "insufficient credits")));
+        String notice = com.checkba.service.AppLanguageScope.call("zh-CN", () -> {
+            runContinuation("conv-continue-credit");
+            return "AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
+        });
+        assertHalfAnswerKept("conv-continue-credit", notice);
+    }
+
     @Test
     @DisplayName("模型读到的正文：标记过的提示去掉、过程照留；旧版没标记的账户提示也去掉，正常回答不动（dev-board#2320）")
     void theModelNeverReadsANotice() {
-        assertEquals("", AiFailureNotices.forModel("新文案，明天再改", "新文案，明天再改"), "按标记认，不按措辞认");
-        assertEquals("<process>x</process>", AiFailureNotices.forModel("<process>x</process>额度用完", "额度用完"));
+        assertEquals("", AiFailureNotices.forModel("新文案，明天再改", AiFailureNotices.mark("新文案，明天再改")), "按标记认，不按措辞认");
+        assertEquals("<process>x</process>", AiFailureNotices.forModel("<process>x</process>额度用完", AiFailureNotices.mark("额度用完")));
+        // 审查 2317-r2 #1：没有标记前缀的助手 displayContent 是契约 D 的人话（PPT 一行失败时与 content 相同）
+        assertEquals("PPTX 生成失败: x", AiFailureNotices.forModel("PPTX 生成失败: x", "PPTX 生成失败: x"));
         for (String old : List.of("账户 Credits 余额不足，充值后即可继续使用", "尚未分配 AI 额度，请到官网账户页从余额分配",
                 "Your Credits balance is insufficient. Top up to continue", "Internal Error: null",
                 com.checkba.util.ZhHantConverter.toTraditional("账户 Credits 余额不足，充值后即可继续使用"))) {

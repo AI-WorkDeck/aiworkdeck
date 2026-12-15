@@ -64,7 +64,7 @@ class ConversationBranchSummaryQueryTest {
         for (String role : List.of("USER", "ASSISTANT")) {
             ProjectAiMessage m = new ProjectAiMessage();
             m.setProjectId(1L); m.setUserId(7L); m.setConversationId("c-notice"); m.setRole(role);
-            m.setContent("shown"); m.setDisplayContent("shown"); m.setCreatedAt(BASE);
+            m.setContent("shown"); m.setDisplayContent(com.checkba.service.ai.AiFailureNotices.mark("shown")); m.setCreatedAt(BASE);
             repository.save(m);
         }
         var lines = repository.findHistoryForAssembly("c-notice");

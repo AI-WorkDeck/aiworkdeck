@@ -3282,7 +3282,8 @@ public class AgentOrchestrator {
                 sendRunEvent(guard, "error", accountErrorPayload(e));
                 // 用户消息在本方法开头已落库：这里不补一条 ASSISTANT，刷新页面后这一轮就只剩用户
                 // 自己的问题，看起来像 AI 完全没回应。落的正是推给用户的那句文案（不加前缀）。
-                saveNoticeQuietly(guard, projectId, userId, "", e.getMessage());
+                // 续写失败时保留已写的那半段，提示接在后面（审查 2317-r2 #2）
+                saveNoticeQuietly(guard, projectId, userId, java.util.Objects.toString(guard.continuationPrefix, ""), e.getMessage());
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -3294,7 +3295,8 @@ public class AgentOrchestrator {
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 sendRunEvent(guard, "error", "Internal Error: " + e.getMessage() + AiFailureNotices.tag(notice));
                 // 同上：历史里必须留下这一轮出过错的痕迹，且与用户当场看到的是同一句
-                saveNoticeQuietly(guard, projectId, userId, "", AiFailureNotices.text(notice));
+                saveNoticeQuietly(guard, projectId, userId, java.util.Objects.toString(guard.continuationPrefix, ""),
+                        AiFailureNotices.text(notice));
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -4533,7 +4535,8 @@ public class AgentOrchestrator {
                         saveNoticeQuietly(guard, projectId, userId, executionLog.toString(),
                                 "<final>" + accountError.getMessage() + "</final>");
                     } else {
-                        saveNoticeQuietly(guard, projectId, userId, "", accountError.getMessage());
+                        // executionLog 以续写前缀打底：续写失败也不丢已写的那半段
+                        saveNoticeQuietly(guard, projectId, userId, executionLog.toString(), accountError.getMessage());
                     }
                 } finally {
                     closeSse(guard);

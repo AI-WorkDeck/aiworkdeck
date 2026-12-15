@@ -157,7 +157,7 @@ class ProjectAiMessageServiceTest {
     @org.junit.jupiter.api.DisplayName("失败提示的标记随这一行落库，后来接着写成正常回答时清掉（dev-board#2320）")
     void noticeMarkIsStoredAndClearedByALaterAnswer() {
         Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "额度用完", null, "额度用完");
-        assertEquals("额度用完", savedRows.get(0).getDisplayContent());
+        assertEquals(com.checkba.service.ai.AiFailureNotices.mark("额度用完"), savedRows.get(0).getDisplayContent());
         service.upsertAssistantMessage("1", 2L, "conv-1", id, "正常回答");
         assertNull(savedRows.get(0).getDisplayContent());
     }

@@ -112,7 +112,7 @@ class ProjectAiMessageRollbackTest {
         service.setHarnessEvolutionService(evolution);
         LocalDateTime t = LocalDateTime.of(2026, 9, 22, 10, 0, 0);
         row("conv-1", "USER", "审查合同", "req-1", t);
-        row("conv-1", "ASSISTANT", "模型暂时不可用", null, t.plusSeconds(3)).setDisplayContent("模型暂时不可用");
+        row("conv-1", "ASSISTANT", "模型暂时不可用", null, t.plusSeconds(3)).setDisplayContent(com.checkba.service.ai.AiFailureNotices.mark("模型暂时不可用"));
 
         service.rollbackWithArchive("conv-1", null, "req-1", 9L);
 

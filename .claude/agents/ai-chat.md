@@ -1534,7 +1534,8 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
   不该出「继续」。附件类失败由调用方自己落库，传 null。
   **选哪一句只判一次**：`AiFailureNotices.keyFor(kind, err)` 定键，经 `tag(key)`（` [AI_NOTICE:<key>]`）拼在 error 载荷尾部，
   前端 `userMessage.toUserMessage` 见到就照用（已出部分正文时仍按「中断」处理），落库取同一个键的文案——别在前端再加一套按原文猜的分支。
-  **认提示靠标记，不靠措辞**：失败提示落库时，助手行的 `displayContent` 存的就是 content 末尾那段提示（账户类、兜底异常同样），
+  **认提示靠标记，不靠措辞**：失败提示落库时，助手行的 `displayContent` 存 `AiFailureNotices.mark(提示)`（不可见前缀 U+2063 + content 末尾那段提示，账户类、兜底异常同样；
+  没有前缀的助手 displayContent 是契约 D 的人话，如 PPT 结果——一行失败时它与 content 相同，绝不能当提示删掉），
   模型读到的是 `AiFailureNotices.forModel(content, displayContent)`（上下文组装的 `HistoryLine.modelText()`、续写建议、回退纠偏信号三处）；
   只有提示的一行对模型是空的，前面已完成的过程照留。本标记上线前的旧行按 `i18n/ai-old-failure-notices.json` 的旧账户提示原文认（只增不减）。
   后续任何一次正常保存（`upsertAssistantMessage` 不带提示）会清掉标记。
