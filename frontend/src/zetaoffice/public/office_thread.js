@@ -6006,6 +6006,13 @@ let bootBlankModel = null;
 function bootDoc(initialDocument = false) {
   context = zetajs.getUnoComponentContext();
   desktop = css.frame.Desktop.create(context);
+  // dev-board#2363：宿主主题在 boot 时就带进来（zetaOfficeBoot 的 appTheme），
+  // 第一个文档开窗前先写好 AppBackground / DocColor，免得先露一帧 LO 默认灰底，
+  // 等 ready 后的 set_app_theme 才换色。此时还没有 ctrl，paintViewFrame 与重画直接跳过。
+  if (self.__awdAppTheme === 'dark' || self.__awdAppTheme === 'light') {
+    const r = EXEC.set_app_theme({ mode: self.__awdAppTheme });
+    if (!r.success) log('boot theme: ' + r.message);
+  }
   // The relay is usable without a model. A cold file loads directly through the
   // normal load_document path; ui_ready belongs to that successful first model.
   if (initialDocument) { log('等待首个真实文档 / waiting for first document'); return; }
@@ -7213,7 +7220,7 @@ let appThemeMode = 'light', viewFrameDefaults = null;
 const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
 function paintViewFrame() {
   const dark = appThemeMode === 'dark';
-  if (!dark && !viewFrameDefaults) return;
+  if (!ctrl || (!dark && !viewFrameDefaults)) return;  // boot 时还没有窗口（dev-board#2363）
   try {
     const root = ctrl.getFrame().getComponentWindow();
     if (!viewFrameDefaults) {
