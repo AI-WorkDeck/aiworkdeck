@@ -1356,11 +1356,13 @@ class ContextAssemblerServiceTest {
     @Test
     @DisplayName("dev-board#2320：落库的失败提示不当成 AI 的回答回放给模型，用户的问题照留")
     void savedFailureNoticeIsNotReplayedToTheModel() {
-        String notice = AiFailureNotices.forModelFailure(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, null);
+        String notice = "请先在官网账户页分配 AI 额度（措辞以后会改）", old = "账户 Credits 余额不足，充值后即可继续使用";
         ProjectAiMessageService msgSvc = mock(ProjectAiMessageService.class);
         when(msgSvc.listHistoryForAssembly("conv-1")).thenReturn(List.of(
                 new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("USER", "第一问"),
-                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", notice),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(2L, "ASSISTANT", notice, 0L, notice),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", old),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(4L, "ASSISTANT", "<process>已改第二条</process>" + notice, 0L, notice),
                 new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("USER", "第二问"),
                 new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT", "真正的回答")));
 
@@ -1375,7 +1377,8 @@ class ContextAssemblerServiceTest {
                         "conv-1", "run-1", "第三问", null, null, null, null, "88", AgentMode.AGENT, 1L, null).stream()
                 .map(com.checkba.service.ai.context.ChatMessageText::of).toList();
 
-        assertTrue(texts.stream().noneMatch(t -> t.contains(notice)), "失败提示不该进模型上下文");
+        assertTrue(texts.stream().noneMatch(t -> t.contains(notice) || t.contains(old)), "失败提示不该进模型上下文");
+        assertTrue(texts.stream().anyMatch(t -> t.contains("已改第二条")), "提示前面已完成的过程照留");
         assertTrue(texts.containsAll(List.of("第一问", "第二问", "真正的回答")), texts.toString());
     }
 

@@ -58,6 +58,20 @@ class ConversationBranchSummaryQueryTest {
         repository.save(m);
     }
 
+    /** dev-board#2320: the assembly projection carries the notice mark for assistant rows only. */
+    @Test
+    void historyForAssemblyCarriesTheNoticeMark() {
+        for (String role : List.of("USER", "ASSISTANT")) {
+            ProjectAiMessage m = new ProjectAiMessage();
+            m.setProjectId(1L); m.setUserId(7L); m.setConversationId("c-notice"); m.setRole(role);
+            m.setContent("shown"); m.setDisplayContent("shown"); m.setCreatedAt(BASE);
+            repository.save(m);
+        }
+        var lines = repository.findHistoryForAssembly("c-notice");
+        assertEquals("shown", lines.get(0).modelText());
+        assertEquals("", lines.get(1).modelText());
+    }
+
     @BeforeEach
     void seed() {
         // 原会话：有 LLM 起的标题

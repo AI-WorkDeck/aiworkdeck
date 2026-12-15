@@ -34,9 +34,9 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
     /**
      * 上下文组装专用的历史投影（dev-board#811 K31，审查 C-12）。
      *
-     * <p>{@code ContextAssemblerService} 每一轮都要把整条会话读一遍，使用 id、role、content 与附件数量
+     * <p>{@code ContextAssemblerService} 每一轮都要把整条会话读一遍，使用 id、role、content、附件数量与助手行的失败提示标记
      * （契约 D：模型正文永远只看 content；附件仅提供分页引用）。走 {@code findByConversationIdOrderByCreatedAtAsc}
-     * 会把 displayContent / conversationTitle / clientRequestId / sourceChannel 一起拖回来，
+     * 会把用户行的 displayContent / conversationTitle / clientRequestId / sourceChannel 一起拖回来，
      * 再由服务层顺手加载全部附件——这些额外数据不参与上下文组装，而这一整段就卡在用户等待
      * 首 token 的关键路径上。
      *
@@ -46,13 +46,19 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
      * 得先把压缩器改成按游标回溯，那是另一张卡。
      */
     @org.springframework.data.jpa.repository.Query(
-            "SELECT new com.checkba.repository.ProjectAiMessageRepository$HistoryLine(m.id, m.role, m.content, (SELECT COUNT(a.id) FROM ProjectAiMessageAttachment a WHERE a.messageId = m.id)) " +
+            "SELECT new com.checkba.repository.ProjectAiMessageRepository$HistoryLine(m.id, m.role, m.content, (SELECT COUNT(a.id) FROM ProjectAiMessageAttachment a WHERE a.messageId = m.id), CASE WHEN m.role = 'ASSISTANT' THEN m.displayContent ELSE NULL END) " +
             "FROM ProjectAiMessage m WHERE m.conversationId = :conversationId ORDER BY m.createdAt ASC, m.id ASC")
     List<HistoryLine> findHistoryForAssembly(@org.springframework.data.repository.query.Param("conversationId") String conversationId);
 
     /** 历史正文与附件清单定位；不加载附件实体或正文。 */
-    record HistoryLine(Long id, String role, String content, Long attachmentCount) {
+    record HistoryLine(Long id, String role, String content, Long attachmentCount, String notice) {
+        public HistoryLine(Long id, String role, String content, Long attachmentCount) { this(id, role, content, attachmentCount, null); }
         public HistoryLine(String role, String content) { this(null, role, content, 0L); }
+
+        /** 模型读到的正文：助手行去掉只给用户看的失败提示（dev-board#2320）。 */
+        public String modelText() {
+            return "ASSISTANT".equalsIgnoreCase(role) ? com.checkba.service.ai.AiFailureNotices.forModel(content, notice) : content;
+        }
     }
 
     /**

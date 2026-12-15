@@ -831,6 +831,32 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(1)).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** dev-board#2320: a continuation that produced nothing must not say its work was saved. */
+    @Test
+    void continuationThatFailsWithNothingProducedSavesTheLiveNotice() {
+        durableRunStates();
+        var active = new AiAgentController.ContextItem(); active.setId("99"); active.setName("original.docx");
+        var input = request("Revise only clause 2", "restart-fail", "steer"); input.setActiveContext(active);
+        var item = inbox.submit(input, 7L);
+        when(tools.execute(eq("write_clause"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("Applied", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("write_clause", "tool-1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        var checkpoint = (com.fasterxml.jackson.databind.node.ObjectNode) inbox.restartCheckpoint(item);
+        checkpoint.put("executionLog", "").put("streamContent", "");
+        inbox.saveRestartCheckpoint(item.getId(), checkpoint);
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenThrow(new IllegalStateException("boom"));
+
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+
+        String live = AiFailureNotices.text("unknown");
+        verify(messageService).upsertAssistantMessage(any(), any(), eq(CONV), any(), eq(live), any(), eq(live));
+    }
+
     /** QA N23 (dev-board#2125): a Charts conversation interrupted by a restart must not be restored into the main pane. */
     @Test
     void scopedConversationIsNotOfferedToTheWorkbenchAfterRestart() {

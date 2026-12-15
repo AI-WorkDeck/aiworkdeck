@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -142,6 +143,14 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         return content.getValue();
     }
 
+    /** 落库的失败提示：整条正文里末尾哪一段标成了「只给用户看」（dev-board#2320）。返回 {正文, 提示}。 */
+    private String[] persistedNotice(String conversationId) {
+        ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class), notice = ArgumentCaptor.forClass(String.class);
+        verify(messageService, times(1)).upsertAssistantMessage(
+                eq("1"), eq(7L), eq(conversationId), any(), content.capture(), any(), notice.capture());
+        return new String[]{content.getValue(), notice.getValue()};
+    }
+
     @Test
     @DisplayName("未分配 AI 额度：落一条 ASSISTANT，原文即推给用户的中文提示")
     void persistsAssistantMessageOnAccountException() {
@@ -158,22 +167,22 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 new AccountException(AccountException.Kind.CONFLICT, notice)), payload);
         assertTrue(payload.contains("\"message\":\"" + notice + "\""), "账户类失败原样透出中文文案，不加前缀：" + payload);
         assertTrue(payload.contains("\"code\":1"), "未分配额度不是「需要登录」，不带 4011：" + payload);
-        assertEquals(notice, persistedAssistantText("conv-account"),
-                "历史里必须留下这一轮的回应，文案与 SSE 载荷里的 message 一致");
+        assertArrayEquals(new String[]{notice, notice}, persistedNotice("conv-account"),
+                "历史里必须留下这一轮的回应，文案与 SSE 载荷里的 message 一致，并标成只给用户看");
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-account").status());
     }
 
     @Test
-    @DisplayName("兜底异常：落一条 ASSISTANT，内容与 SSE 推出去的同一串")
+    @DisplayName("兜底异常：落一条 ASSISTANT，是用户当场看到的那句，不是 Java 原文")
     void persistsAssistantMessageOnGenericException() {
         when(chatModelFactory.getStreamingChatModel(MODEL))
                 .thenThrow(new RuntimeException("boom"));
 
         run("conv-generic");
 
-        assertEquals("Internal Error: boom", errorPayload());
-        assertEquals(errorPayload(), persistedAssistantText("conv-generic"),
-                "落库内容必须与 SSE 发出的错误文本一致");
+        assertEquals("Internal Error: boom" + AiFailureNotices.tag("unknown"), errorPayload());
+        String expected = AiFailureNotices.text("unknown");
+        assertArrayEquals(new String[]{expected, expected}, persistedNotice("conv-generic"));
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-generic").status());
     }
 
@@ -274,9 +283,9 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
             run(conversationId);
             return null;
         });
-        String saved = persistedAssistantText(conversationId);
+        String saved = persistedNotice(conversationId)[0];
         assertEquals(expected, saved);
-        assertTrue(AiFailureNotices.isNotice(saved));
+        assertEquals("", AiFailureNotices.forModel(saved, persistedNotice(conversationId)[1]), "下一问里模型不该读到它");
         assertEquals(null, AgentOrchestrator.stripInterruptedMarker(saved), "没有正文可接着写，不该出「继续」");
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get(conversationId).status());
     }
@@ -311,15 +320,51 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
 
         run("conv-failover-account");
 
-        assertEquals(notice, persistedAssistantText("conv-failover-account"));
+        assertArrayEquals(new String[]{notice, notice}, persistedNotice("conv-failover-account"));
+    }
+
+    /** 复核意见 2：选了哪一句由后端定一次，随载荷下发（前端照用），落库的就是同一句。 */
+    @Test
+    @DisplayName("选哪一句：被拒的 Key、超时、限流、上游故障各是各的，当场与落库同一个键（dev-board#2320）")
+    void theSavedNoticeIsTheOneSentLive() {
+        var cases = new java.util.LinkedHashMap<String, Throwable>();
+        cases.put("modelKeyInvalid", new dev.ai4j.openai4j.OpenAiHttpException(401, "{\"error\":{\"message\":\"Incorrect API key provided\"}}"));
+        cases.put("rateLimited", new dev.ai4j.openai4j.OpenAiHttpException(429, "{\"error\":{\"message\":\"Provider returned error\"}}"));
+        cases.put("serverError", new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"));
+        cases.put("timeout", new RuntimeException("The operation timed out"));
+        cases.put("modelUnavailable", new dev.ai4j.openai4j.OpenAiHttpException(404, "gone"));
+        cases.put("networkUnreachable", new java.net.UnknownHostException("openrouter.ai"));
+        cases.put("unknown", new dev.ai4j.openai4j.OpenAiHttpException(400, "upstream raw text"));
+        cases.forEach((key, error) -> {
+            assertEquals(key, AiFailureNotices.keyFor(null, error));
+            assertEquals(key, AiFailureNotices.keyFor(LlmErrorClassifier.classify(error), error));
+        });
+
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(failingWith(cases.get("modelKeyInvalid")));
+        run("conv-key");
+        assertTrue(errorPayload().endsWith(AiFailureNotices.tag("modelKeyInvalid")), errorPayload());
+        assertEquals(AiFailureNotices.text("modelKeyInvalid"), persistedNotice("conv-key")[0]);
     }
 
     @Test
-    @DisplayName("失败提示：十个场景都有全部 20 个语种")
+    @DisplayName("模型读到的正文：标记过的提示去掉、过程照留；旧版没标记的账户提示也去掉，正常回答不动（dev-board#2320）")
+    void theModelNeverReadsANotice() {
+        assertEquals("", AiFailureNotices.forModel("新文案，明天再改", "新文案，明天再改"), "按标记认，不按措辞认");
+        assertEquals("<process>x</process>", AiFailureNotices.forModel("<process>x</process>额度用完", "额度用完"));
+        for (String old : List.of("账户 Credits 余额不足，充值后即可继续使用", "尚未分配 AI 额度，请到官网账户页从余额分配",
+                "Your Credits balance is insufficient. Top up to continue", "Internal Error: null",
+                com.checkba.util.ZhHantConverter.toTraditional("账户 Credits 余额不足，充值后即可继续使用"))) {
+            assertEquals("", AiFailureNotices.forModel(old, null), old);
+        }
+        assertEquals("合同第二条需要修改。", AiFailureNotices.forModel("合同第二条需要修改。", null));
+    }
+
+    @Test
+    @DisplayName("失败提示：每个场景都有全部 20 个语种")
     void everyNoticeHasEveryLanguage() throws Exception {
         try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
-            assertEquals(10, root.size());
+            assertEquals(12, root.size());
             root.fields().forEachRemaining(e -> {
                 for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
                     assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());

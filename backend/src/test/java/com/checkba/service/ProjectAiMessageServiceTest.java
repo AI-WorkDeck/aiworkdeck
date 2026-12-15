@@ -154,6 +154,15 @@ class ProjectAiMessageServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("失败提示的标记随这一行落库，后来接着写成正常回答时清掉（dev-board#2320）")
+    void noticeMarkIsStoredAndClearedByALaterAnswer() {
+        Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "额度用完", null, "额度用完");
+        assertEquals("额度用完", savedRows.get(0).getDisplayContent());
+        service.upsertAssistantMessage("1", 2L, "conv-1", id, "正常回答");
+        assertNull(savedRows.get(0).getDisplayContent());
+    }
+
+    @Test
     void 传入的行ID不存在时退化为插入新行() {
         Long id = service.upsertAssistantMessage("1", 2L, "conv-1", 999L, "回复内容");
 

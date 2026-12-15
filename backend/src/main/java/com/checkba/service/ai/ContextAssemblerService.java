@@ -1209,7 +1209,7 @@ public class ContextAssemblerService {
         boolean continuing = isContinuationPrompt(userPrompt);
         int assistantLeft = 0;
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
-            if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !AiFailureNotices.isNotice(entity.content())) assistantLeft++;
+            if ("ASSISTANT".equalsIgnoreCase(entity.role()) && !entity.modelText().isBlank()) assistantLeft++;
         }
         ToolRegistry registry = this.toolRegistry;
         for (com.checkba.repository.ProjectAiMessageRepository.HistoryLine entity : historyEntities) {
@@ -1226,7 +1226,8 @@ public class ContextAssemblerService {
                 continue;
             }
             // 失败提示是给用户看的，不是模型的回答，不回放给模型（dev-board#2320）
-            if ("ASSISTANT".equalsIgnoreCase(entity.role()) && AiFailureNotices.isNotice(content)) continue;
+            content = entity.modelText();
+            if (content.isBlank()) continue;
             if ("USER".equalsIgnoreCase(entity.role())) {
                 if (entity.id() != null && entity.attachmentCount() != null && entity.attachmentCount() > 0) {
                     content += "\n[Historical attachments: " + entity.attachmentCount()

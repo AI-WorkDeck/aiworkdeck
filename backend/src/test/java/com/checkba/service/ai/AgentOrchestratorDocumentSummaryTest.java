@@ -215,10 +215,11 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     private String persisted() {
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(messageService, org.mockito.Mockito.atLeastOnce())
-                .upsertAssistantMessage(any(), any(), any(), any(), captor.capture());
-        return captor.getAllValues().get(captor.getAllValues().size() - 1);
+        // 最后一次落库（失败提示走带标记的七参重载，dev-board#2320）
+        return org.mockito.Mockito.mockingDetails(messageService).getInvocations().stream()
+                .filter(inv -> inv.getMethod().getName().equals("upsertAssistantMessage"))
+                .map(inv -> (String) inv.getArgument(4))
+                .reduce((first, last) -> last).orElseThrow();
     }
 
     @Test

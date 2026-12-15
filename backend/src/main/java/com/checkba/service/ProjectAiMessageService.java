@@ -237,7 +237,17 @@ public class ProjectAiMessageService {
      */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning) {
+        return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, reasoning, null);
+    }
+
+    /**
+     * 同上，另标出 content 末尾的失败提示（dev-board#2320，见 {@link ProjectAiMessage#getDisplayContent()}）：
+     * 用户照看整条 content，模型读到的是去掉这一段之后的内容。null = 这一条没有提示（并清掉旧标记）。
+     */
+    public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
+                                       String content, String reasoning, String notice) {
         content = assistantStorage(conversationId, content);
+        notice = notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice);
         if (projectIdStr == null) {
             return null;
         }
@@ -253,6 +263,7 @@ public class ProjectAiMessageService {
             if (existingOpt.isPresent()) {
                 ProjectAiMessage existing = existingOpt.get();
                 existing.setContent(content);
+                existing.setDisplayContent(notice);
                 if (reasoning != null) existing.setReasoning(reasoning);
                 repository.save(existing);
                 mirror(existing);
@@ -265,6 +276,7 @@ public class ProjectAiMessageService {
         msg.setUserId(userId);
         msg.setRole("ASSISTANT");
         msg.setContent(content);
+        msg.setDisplayContent(notice);
         msg.setReasoning(reasoning);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
@@ -1022,7 +1034,7 @@ public class ProjectAiMessageService {
                             : target.getContent())
                     : "";
             String rolledBackAssistant = "ASSISTANT".equalsIgnoreCase(target.getRole())
-                    ? target.getContent()
+                    ? com.checkba.service.ai.AiFailureNotices.forModel(target.getContent(), target.getDisplayContent())
                     : "";
             List<ProjectAiMessage> all = repository.findByConversationIdOrderByCreatedAtAsc(conversationId);
             boolean afterTarget = false;
@@ -1032,7 +1044,8 @@ public class ProjectAiMessageService {
                     continue;
                 }
                 if (afterTarget && "ASSISTANT".equalsIgnoreCase(m.getRole()) && rolledBackAssistant.isEmpty()) {
-                    rolledBackAssistant = m.getContent() != null ? m.getContent() : "";
+                    // 失败提示不是 AI 的回答：只有提示的一轮按「没有回答」记
+                    rolledBackAssistant = com.checkba.service.ai.AiFailureNotices.forModel(m.getContent(), m.getDisplayContent());
                     break;
                 }
             }

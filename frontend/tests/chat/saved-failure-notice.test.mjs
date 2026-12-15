@@ -5,6 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { toUserMessage } from '../../src/utils/userMessage.js'
 
 const saved = JSON.parse(readFileSync(new URL('../../../backend/src/main/resources/i18n/ai-failure-notices.json', import.meta.url), 'utf8'))
 const LIVE = {
@@ -18,6 +19,8 @@ const LIVE = {
   modelUnavailable: ['errors', 'modelUnavailable'],
   serverError: ['errors', 'serverError'],
   unknown: ['errors', 'unknown'],
+  modelKeyInvalid: ['errors', 'modelKeyInvalid'],
+  timeout: ['errors', 'timeout'],
 }
 
 test('saved failure notices match the live ones in every language', async () => {
@@ -29,4 +32,14 @@ test('saved failure notices match the live ones in every language', async () => 
       assert.equal(text, ns === 'errors' ? '> ' + live : live, `${key} ${locale}`)
     }
   }
+})
+
+test('the live notice is the one the backend saved, not a second guess from the raw text', () => {
+  for (const key of Object.keys(LIVE).filter((k) => LIVE[k][0] === 'errors')) {
+    const m = toUserMessage(`Stream Error: {"error":{"message":"Provider returned error"}} [AI_NOTICE:${key}]`, { partial: false })
+    assert.equal(m.key, key)
+    assert.doesNotMatch(m.detail, /AI_NOTICE/, 'the tag is not shown in Details')
+  }
+  // Part of the answer is on screen: keep it and offer Retry, as before.
+  assert.equal(toUserMessage('Stream Error: terminated [AI_NOTICE:unknown]', { partial: true }).key, 'streamInterrupted')
 })
