@@ -203,7 +203,7 @@ class ChatModelFactoryTest {
         var timeout = java.time.Duration.ofSeconds(3);
         var refused = assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
                 () -> PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, true)));
-        assertEquals(ChatModelFactory.zeroRetentionNoVisionNotice(), refused.getMessage());
+        assertEquals(ChatModelFactory.captureNoVisionNotice(), refused.getMessage(), "采集整理有自己的话，不叫用户换模型");
         var text = PlatformAiUserScope.call(7L, () -> factory.getPlatformAuxChatModel(timeout, 700, false));
         assertEquals("deepseek/deepseek-v4-flash", text.modelId(), "dev-board#2280：音频转写文字走零留存辅助模型");
     }
@@ -1727,7 +1727,7 @@ class ChatModelFactoryTest {
         var locales = java.util.Arrays.stream(com.checkba.util.AppLocale.values()).map(com.checkba.util.AppLocale::code)
                 .collect(java.util.stream.Collectors.toSet());
         assertEquals(locales, RETENTION_WORDS.keySet());
-        for (var notice : java.util.List.of(ChatModelFactory.NO_VISION, ChatModelFactory.ROUTE_NO_FILTER,
+        for (var notice : java.util.List.of(ChatModelFactory.NO_VISION, ChatModelFactory.ROUTE_NO_FILTER, ChatModelFactory.CAPTURE_NO_VISION,
                 ChatModelFactory.ZERO_RETENTION_DEFAULT_NO_VISION)) {
             assertEquals(locales, notice.keySet());
             notice.forEach((locale, text) -> {
