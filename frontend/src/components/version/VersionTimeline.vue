@@ -331,7 +331,8 @@ $rail-draft-line: rgba(137, 168, 160, .45);
   border-left: 2rpx dashed var(--awd-mint);
 }
 .draft-branch-name {
-  font-size: 23rpx; color: var(--awd-mint); font-weight: 600; margin-bottom: 6rpx;
+  /* 稿名是正文信息：--awd-mint 对浅底只有 2.4:1，取次级文字色（两套主题都 ≥4.5:1）；泳道线与圆点仍用 mint */
+  font-size: 23rpx; color: var(--awd-text-2); font-weight: 600; margin-bottom: 6rpx;
 }
 .draft-branch-node { position: relative; display: flex; padding: 6rpx 0 6rpx 32rpx; }
 .draft-node-rail { position: absolute; left: 0; top: 0; bottom: 0; width: 24rpx; }

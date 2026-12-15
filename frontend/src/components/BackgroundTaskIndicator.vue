@@ -414,18 +414,20 @@ html[data-theme='dark'] .background-task-indicator {
   letter-spacing: 0.4px;
 }
 
+/* 状态签是 10px 小字，按 4.5:1 算：浅色里签底是不透明浅色（accent-soft / danger-soft），
+   字必须用深色的 *-text 令牌；--awd-mint 在浅签底上只有 2.1:1 */
 .task-status.running {
   background: var(--awd-accent-soft);
-  color: var(--awd-mint);
+  color: var(--awd-accent-text);
 }
 
 .task-status.completed {
   background: var(--awd-accent-soft);
-  color: var(--awd-mint);
+  color: var(--awd-accent-text);
 }
 
 .task-status.failed {
-  background: rgba(231, 76, 60, 0.15);
+  background: var(--awd-danger-soft);
   color: var(--awd-danger-text);
 }
 
