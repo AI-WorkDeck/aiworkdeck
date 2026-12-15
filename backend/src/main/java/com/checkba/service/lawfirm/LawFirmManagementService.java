@@ -2331,7 +2331,7 @@ public class LawFirmManagementService {
                 .append("申请/主办律师：").append(firstNonBlank(intake.getLeadLawyerName(), intake.getApplicantName())).append("（").append(firstNonBlank(intake.getDepartmentName(), "本所")).append("）\n")
                 .append("新案委托人：").append(intake.getClientName()).append("\n")
                 .append("新案对方当事人：").append(intake.getCounterpartyName()).append("\n")
-                .append("冲突等级：").append("RED".equals(conflictResult.getRiskLevel()) ? LangText.of("红色", "Red") : LangText.of("黄色", "Yellow")).append("\n");
+                .append("冲突等级：").append("RED".equals(conflictResult.getRiskLevel()) ? "红色" : "黄色").append("\n"); // same language as the Chinese-only template around it (dev-board#2260)
         for (LawFirmConflictEngine.ConflictHit hit : conflictResult.getHits()) {
             msg.append("- 命中案件：").append(firstNonBlank(hit.getMatchedMatterTitle(), "在办案件"))
                     .append(" | 命中主体：").append(hit.getMatchedPartyName())
