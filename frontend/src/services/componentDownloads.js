@@ -7,7 +7,7 @@
 
 import { reactive } from 'vue'
 import { host } from '@/services/host.js'
-import { optionalComponents, packInstall, packStatus, packInfo } from '@/services/api.js'
+import { optionalComponents, packInstall, packUpgrade, packStatus, packInfo } from '@/services/api.js'
 import { t } from '@/i18n'
 import { createComponentDownloadManager } from '@/composables/useComponentDownloads.js'
 
@@ -19,6 +19,7 @@ export const componentDownloads = createComponentDownloadManager({
   state: reactive({}),
   optionalComponents,
   packInstall,
+  packUpgrade,
   packStatus,
   packInfo,
   // 前端自己判出的失败（停滞、后端重启）要按界面语言取文案，缺 t 会退回中文兜底

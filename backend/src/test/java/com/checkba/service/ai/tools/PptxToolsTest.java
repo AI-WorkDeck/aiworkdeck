@@ -86,18 +86,30 @@ class PptxToolsTest {
     }
 
     @Test
-    void zeroRetentionModelOnAnOldPptComponentSendsAsTodayAndIsCounted() {
+    /** dev-board#2266: a zero-retention model on a PPT component without provider_routing is refused, not sent unfiltered. */
+    void zeroRetentionModelOnAnOldPptComponentIsRefusedAndCounted() {
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
         when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq("anthropic/claude-sonnet-5.5"),
                 anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"zdr\":true}");
         long before = PptxTools.UNFILTERED_PPT_SENDS.get();
         when(pptxServiceClient.supportsProviderRouting()).thenReturn(false);
-        var config = pptxTools.buildModelConfig(null);
-        org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "forwarded anyway (option c)");
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals("ai-ppt-component", refused.getFeature());
+        org.junit.jupiter.api.Assertions.assertTrue(refused.getMessage().contains("PPT"), refused.getMessage());
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "old component counted");
         when(pptxServiceClient.supportsProviderRouting()).thenReturn(true);
-        pptxTools.buildModelConfig(null);
+        var config = pptxTools.buildModelConfig(null);
+        org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "a current component gets the filter");
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "new component not counted");
+    }
+
+    /** No zero-retention routing for the model: an old component keeps working (nothing to filter). */
+    @Test
+    void anOrdinaryModelOnAnOldPptComponentStillWorks() {
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(pptxServiceClient.supportsProviderRouting()).thenReturn(false);
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> pptxTools.buildModelConfig(null));
     }
 
     @TempDir

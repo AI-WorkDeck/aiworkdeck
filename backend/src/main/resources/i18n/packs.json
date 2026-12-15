@@ -1,0 +1,24 @@
+{
+  "pptComponentOutdated": {
+    "ar-SA": "تتطلب النماذج المحددة عدم الاحتفاظ بالبيانات، لكن مكوّن PPT المثبت قديم ولا يمرّر هذا الشرط، لذا لم يُرسل أي محتوى. حدِّث مكوّن PPT من الإعدادات › المكونات ثم أعد المحاولة؛ لا يلزم إعادة تشغيل التطبيق.",
+    "de-DE": "Das ausgewählte Modell erfordert Zero Data Retention, aber die installierte PPT-Komponente ist zu alt, um diese Vorgabe weiterzugeben. Es wurde nichts gesendet. Aktualisieren Sie die PPT-Komponente unter Einstellungen › Komponenten und versuchen Sie es erneut; ein Neustart der App ist nicht nötig.",
+    "el-GR": "Το επιλεγμένο μοντέλο απαιτεί μηδενική διατήρηση δεδομένων, αλλά το εγκατεστημένο στοιχείο PPT είναι παλιό και δεν μεταβιβάζει αυτή την απαίτηση. Δεν στάλθηκε τίποτα. Ενημερώστε το στοιχείο PPT από Ρυθμίσεις › Στοιχεία (Components) και δοκιμάστε ξανά· δεν χρειάζεται επανεκκίνηση της εφαρμογής.",
+    "en-US": "The selected model requires zero data retention, but the installed PPT component is too old to pass that on, so nothing was sent. Update the PPT component in Settings › Components and try again; no app restart is needed.",
+    "es-ES": "El modelo seleccionado exige retención cero de datos, pero el componente PPT instalado es demasiado antiguo para transmitir ese requisito, así que no se envió nada. Actualiza el componente PPT en Ajustes › Componentes y vuelve a intentarlo; no hace falta reiniciar la aplicación.",
+    "fr-FR": "Le modèle sélectionné exige une conservation zéro des données, mais le composant PPT installé est trop ancien pour transmettre cette exigence : rien n'a été envoyé. Mettez à jour le composant PPT dans Paramètres › Composants, puis réessayez ; inutile de redémarrer l'application.",
+    "hi-IN": "चुने गए मॉडल के लिए शून्य डेटा प्रतिधारण ज़रूरी है, लेकिन इंस्टॉल किया गया PPT घटक पुराना है और यह शर्त आगे नहीं भेजता, इसलिए कुछ नहीं भेजा गया। सेटिंग्स › घटक में PPT घटक अपडेट करें और फिर से कोशिश करें; ऐप दोबारा शुरू करने की ज़रूरत नहीं है।",
+    "id-ID": "Model yang dipilih mewajibkan tanpa penyimpanan data, tetapi komponen PPT yang terpasang terlalu lama untuk meneruskan syarat itu, jadi tidak ada yang dikirim. Perbarui komponen PPT di Pengaturan › Komponen lalu coba lagi; aplikasi tidak perlu dimulai ulang.",
+    "it-IT": "Il modello selezionato richiede la conservazione zero dei dati, ma il componente PPT installato è troppo vecchio per trasmettere questo requisito, quindi non è stato inviato nulla. Aggiorna il componente PPT in Impostazioni › Componenti e riprova; non serve riavviare l'app.",
+    "ja-JP": "選択したモデルはデータ保持ゼロが必要ですが、インストール済みの PPT コンポーネントが古くこの条件を引き渡せないため、何も送信していません。設定 › コンポーネント で PPT コンポーネントを更新してから再試行してください。アプリの再起動は不要です。",
+    "ko-KR": "선택한 모델은 데이터 무보존이 필요하지만 설치된 PPT 구성 요소가 오래되어 이 조건을 전달하지 못하므로 아무것도 보내지 않았습니다. 설정 › 구성 요소에서 PPT 구성 요소를 업데이트한 뒤 다시 시도하세요. 앱을 다시 시작할 필요는 없습니다.",
+    "ms-MY": "Model yang dipilih memerlukan pengekalan data sifar, tetapi komponen PPT yang dipasang terlalu lama untuk menghantar syarat itu, jadi tiada apa-apa dihantar. Kemas kini komponen PPT di Tetapan › Komponen dan cuba lagi; aplikasi tidak perlu dimulakan semula.",
+    "nl-NL": "Het gekozen model vereist zero data retention, maar de geïnstalleerde PPT-component is te oud om dat door te geven, dus er is niets verzonden. Werk de PPT-component bij via Instellingen › Componenten en probeer het opnieuw; de app hoeft niet opnieuw te starten.",
+    "pt-BR": "O modelo selecionado exige retenção zero de dados, mas o componente PPT instalado é antigo demais para repassar essa exigência, então nada foi enviado. Atualize o componente PPT em Configurações › Componentes e tente de novo; não é preciso reiniciar o app.",
+    "ru-RU": "Выбранная модель требует нулевого хранения данных, но установленный компонент PPT слишком старый и не передаёт это требование, поэтому ничего не отправлено. Обновите компонент PPT в разделе Настройки › Компоненты и повторите попытку; перезапускать приложение не нужно.",
+    "th-TH": "โมเดลที่เลือกต้องไม่เก็บรักษาข้อมูล แต่คอมโพเนนต์ PPT ที่ติดตั้งเก่าเกินไปจนส่งต่อเงื่อนไขนี้ไม่ได้ จึงยังไม่มีการส่งข้อมูลใด ๆ โปรดอัปเดตคอมโพเนนต์ PPT ที่ การตั้งค่า › คอมโพเนนต์ แล้วลองอีกครั้ง ไม่ต้องรีสตาร์ตแอป",
+    "tr-TR": "Seçilen model sıfır veri saklama gerektiriyor, ancak yüklü PPT bileşeni bu koşulu iletemeyecek kadar eski; bu yüzden hiçbir şey gönderilmedi. PPT bileşenini Ayarlar › Bileşenler bölümünden güncelleyip yeniden deneyin; uygulamayı yeniden başlatmanız gerekmez.",
+    "vi-VN": "Mô hình đã chọn yêu cầu không lưu giữ dữ liệu, nhưng thành phần PPT đã cài quá cũ nên không chuyển được yêu cầu này, vì vậy chưa có gì được gửi đi. Hãy cập nhật thành phần PPT trong Cài đặt › Thành phần rồi thử lại; không cần khởi động lại ứng dụng.",
+    "zh-CN": "所选模型要求零数据留存，但本机的 PPT 组件版本过旧，无法传递这项要求，因此没有发送任何内容。请到「设置 › 组件管理」更新 PPT 组件后重试；更新后无需重启应用。",
+    "zh-TW": "所選模型要求零資料留存，但本機的 PPT 元件版本過舊，無法傳遞這項要求，因此沒有傳送任何內容。請到「設定 › 元件管理」更新 PPT 元件後重試；更新後無需重新啟動應用程式。"
+  }
+}

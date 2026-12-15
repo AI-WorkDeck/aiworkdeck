@@ -879,12 +879,15 @@ public class PptxTools implements AgentToolComponent {
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
         config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
         config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
-        // 旧版 PPT 组件不认 provider 对象：照旧发送（不拦），只记次数（模型 + 时间，无内容）；正式修复见 dev-board#2266
+        // 旧版 PPT 组件不认 provider 对象（不转发零留存要求）：不发送，请用户到「设置 › 组件管理」更新（dev-board#2266）。
+        // 只记次数（模型 + 时间，无内容）。
         if ((config.getTextProviderRouting() != null || config.getImageProviderRouting() != null)
                 && !pptxServiceClient.supportsProviderRouting()) {
-            log.warn("PPT call without provider routing: installed pptx component predates provider_routing;"
+            log.warn("PPT call refused: installed pptx component predates provider_routing;"
                     + " textModel={} imageModel={} count={}", textModel, imageModel,
                     UNFILTERED_PPT_SENDS.incrementAndGet());
+            throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                    com.checkba.service.pack.PackText.get("pptComponentOutdated"));
         }
         return config;
     }

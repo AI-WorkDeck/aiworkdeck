@@ -85,9 +85,11 @@ public class PackUpdater {
             if (disabled.contains(packId)) continue;
             try {
                 packService.upgradeIfNewer(packId).ifPresent(v -> upgraded.add(packId));
+                packService.clearUpgradeFailure(packId);
             } catch (Exception e) {
-                // 镜像不可达、签名不符、下载中断……一律保持旧版本，下一轮再说
+                // 镜像不可达、签名不符、下载中断……一律保持旧版本，下一轮再说；失败要让用户看得见、能重试（dev-board#2266）
                 log.warn("资源包 {} 追新失败，保持当前版本: {}", packId, e.getMessage());
+                packService.recordUpgradeFailure(packId, e);
             }
         }
         return upgraded;

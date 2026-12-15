@@ -225,3 +225,56 @@ test('explicit repair verifies even an apparently installed model', async () => 
   assert.equal(await c.installOne(c.state.items[1], { repairModel: true }), true)
   assert.deepEqual(options, { repair: true })
 })
+
+// dev-board#2266: an installed, out-of-date component is updated in place and its running service is ensured
+// (Electron restarts it onto the new pack); the out-of-date flags clear only on success.
+function outdatedDeps(overrides = {}) {
+  return deps({
+    optionalComponents: async () => ({ code: 0, components: [
+      { packId: 'pptx-runtime', service: 'pptx-service', state: 'ready', installed: true, installedVersion: '1.0.8',
+        latestVersion: '1.0.9', requiredVersion: '1.0.9', outdated: true, updateAvailable: true, upgradeFailed: false,
+        downloadBytes: 1, unpackedBytes: 0, modelId: null, modelInstalled: false, modelBytes: 0, featureKeys: ['pptxGenerate'] },
+    ] }),
+    ...overrides,
+  })
+}
+
+test('2266: update calls /upgrade (not /install), polls, ensures the service and clears the flags', async () => {
+  const d = outdatedDeps({ packUpgrade: async (id) => { d.calls.push('upgrade:' + id); return { upgrading: true, latestVersion: '1.0.9' } } })
+  const c = createOptionalComponentsController(d)
+  await c.load()
+  const item = c.state.items[0]
+  assert.equal(item.phase, 'ready')
+  assert.equal(item.outdated, true)
+  assert.equal(await c.installOne(item, { update: true }), true)
+  assert.deepEqual(d.calls.filter((x) => !x.startsWith('status:')), ['upgrade:pptx-runtime', 'ensure:pptx-service'])
+  assert.ok(!d.calls.includes('install:pptx-runtime'))
+  assert.equal(item.phase, 'ready')
+  assert.equal(item.outdated, false)
+  assert.equal(item.updateAvailable, false)
+})
+
+test('2266: already the newest version still ensures the service (restart onto the pack on disk)', async () => {
+  const d = outdatedDeps({ packUpgrade: async () => ({ upgrading: false, latestVersion: '1.0.9' }) })
+  const c = createOptionalComponentsController(d)
+  await c.load()
+  assert.equal(await c.installOne(c.state.items[0], { update: true }), true)
+  assert.ok(d.calls.includes('ensure:pptx-service'))
+  assert.ok(!d.calls.some((x) => x.startsWith('status:')), 'nothing to poll')
+})
+
+test('2266: a failed update keeps the out-of-date flag and shows the reason', async () => {
+  const d = outdatedDeps({
+    packUpgrade: async () => ({ upgrading: true }),
+    packStatus: async () => ({ status: { state: 'failed', errorCode: 'network' } }),
+    t: (k) => k,
+  })
+  const c = createOptionalComponentsController(d)
+  await c.load()
+  const item = c.state.items[0]
+  assert.equal(await c.installOne(item, { update: true }), false)
+  assert.equal(item.phase, 'failed')
+  assert.equal(item.outdated, true)
+  assert.ok(item.error)
+  assert.ok(!d.calls.includes('ensure:pptx-service'), 'no restart onto a pack that did not change')
+})

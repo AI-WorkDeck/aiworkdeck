@@ -80,6 +80,8 @@ function createPptxDescriptor() {
     // 0.38.0 起 pptx 也是可选组件（设计 §3）：runtime pack 没装就不启动，
     // AI 侧的 pptx_* 工具会发 component_required 引导下载，而不是报「稍后重试」。
     // clean 档位（企业洁净版）不含 pptx-service：旧版本装过的 pack 留在盘上也不启动（dev-board#1941）
+    // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
+    packRoot: (ctx) => resolveServiceRoot(ctx, 'pptx-service'),
     enabled: (ctx) => !isServiceExcluded('pptx-service') && (!ctx.packaged || !!resolveServiceRoot(ctx, 'pptx-service')),
     // dev 态不 spawn（commands 返回空）：沿用现状——docker compose 起在 5001，复用检测直接 reuse
     port: async (ctx) => {

@@ -24,7 +24,12 @@
       <view class="oc-progress-fill" :style="{ width: (item.percent || 0) + '%' }" />
     </view>
     <text v-if="sourceLine" class="oc-source">{{ sourceLine }}</text>
+    <!-- dev-board#2266: an installed component that is out of date, has a newer version, or failed to update -->
+    <text v-if="updateLine" class="oc-update" :class="{ warn: item.outdated || item.upgradeFailed }">{{ updateLine }}</text>
     <view class="oc-actions">
+      <view v-if="!selectable && item.phase === 'ready' && updateLine" class="oc-btn" :class="{ primary: item.outdated, disabled: busy }" @tap="$emit('update', item.packId)">
+        {{ $t(item.upgradeFailed ? 'components.retryUpdate' : 'components.updateNow') }}
+      </view>
       <view v-if="!selectable && item.phase === 'model'" class="oc-btn" @tap="$emit('cancel', item.packId)">
         {{ $t('components.cancelDownload') }}
       </view>
@@ -45,6 +50,8 @@
 </template>
 
 <script>
+import { packFailureText } from '../utils/packFailureText.js'
+
 const MB = 1024 * 1024
 
 export default {
@@ -55,7 +62,7 @@ export default {
     selectable: { type: Boolean, default: false },
     busy: { type: Boolean, default: false },
   },
-  emits: ['toggle', 'install', 'retry', 'cancel'],
+  emits: ['toggle', 'install', 'retry', 'cancel', 'update'],
   computed: {
     title() {
       return this.$t('components.' + this.item.localeKey + '.name')
@@ -89,6 +96,15 @@ export default {
       if (this.item.errorKey === 'stalled') return this.$t('components.errorStalled')
       if (this.item.errorKey === 'backendRestarted') return this.$t('components.errorBackendRestarted')
       return this.item.error || ''
+    },
+    /** dev-board#2266: shown only on a ready, installed component. */
+    updateLine() {
+      const it = this.item
+      if (it.phase !== 'ready' || !it.installed) return ''
+      if (it.upgradeFailed) return this.$t('components.updateFailedLine', { reason: packFailureText(this.$t, it) })
+      if (it.outdated) return this.$t('components.outdatedLine', { installed: it.installedVersion || '?', required: it.requiredVersion || '?' })
+      if (it.updateAvailable) return this.$t('components.updateAvailableLine', { latest: it.latestVersion || '?' })
+      return ''
     },
     stateLine() {
       const p = this.item.percent || 0
@@ -186,4 +202,6 @@ export default {
 }
 .oc-btn.primary:hover { background: var(--awd-accent-hover); }
 .oc-btn.disabled { opacity: 0.5; }
+.oc-update { display: block; margin-top: 4px; color: var(--awd-text-3); font-size: var(--awd-panel-fs-meta); }
+.oc-update.warn { color: var(--awd-warning-text); }
 </style>

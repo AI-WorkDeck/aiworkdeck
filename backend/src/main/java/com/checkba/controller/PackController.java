@@ -191,6 +191,14 @@ public class PackController {
             m.put("installed", NativePackService.STATE_READY.equals(st.getState()) || packs.isReady(e.packId()));
             m.put("installedVersion", st.getInstalledVersion());
             m.put("latestVersion", packs.knownLatestVersion(e.packId()));
+            // dev-board#2266: an installed pack below the backend's minimum is out of date (must update);
+            // updateAvailable = a newer registry version is known; upgradeFailed = installed, last update failed.
+            boolean ready = packs.isReady(e.packId());
+            m.put("requiredVersion", e.minVersion());
+            m.put("outdated", packs.belowMinimum(e.packId(), e.minVersion()));
+            m.put("updateAvailable", packs.updateAvailable(e.packId()));
+            m.put("upgradeFailed", ready && NativePackService.STATE_FAILED.equals(st.getState()));
+            m.put("errorCode", NativePackService.STATE_FAILED.equals(st.getState()) ? st.getErrorCode() : null);
             m.put("downloadBytes", sizes.downloadBytes());
             m.put("unpackedBytes", sizes.unpackedBytes());
             m.put("modelId", e.modelId());

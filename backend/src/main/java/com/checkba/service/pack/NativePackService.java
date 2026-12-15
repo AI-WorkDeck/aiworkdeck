@@ -488,6 +488,50 @@ public class NativePackService {
      * 本机装的这版是不是落后于最近一次拉到的 registry 版本。<b>不发网络请求</b>：
      * 未装、被封禁、没拉到过 registry 版本，一律返回 false。
      */
+    /**
+     * The installed version is older than {@code minVersion} (dev-board#2266): the pack still works but the user
+     * must update it. Not installed, revoked, unknown version or no minimum: false.
+     */
+    public boolean belowMinimum(String packId, String minVersion) {
+        if (minVersion == null || minVersion.isBlank() || !isReady(packId)) return false;
+        JSONObject current = readCurrent(packId);
+        String installed = current == null ? null : current.getStr("version");
+        return installed != null && compareSemver(installed, minVersion) < 0;
+    }
+
+    /**
+     * A background upgrade of an installed pack failed before the install itself started (registry unreachable,
+     * bad signature). The pack keeps working on its current version; the status says the update failed so the
+     * user sees it and can retry, instead of a WARN only in the log (dev-board#2266).
+     */
+    public void recordUpgradeFailure(String packId, Throwable failure) {
+        if (!isReady(packId)) return;
+        synchronized (packLock(packId)) {
+            PackStatus st = liveStatus(packId);
+            if (STATE_DOWNLOADING.equals(st.getState()) || STATE_VERIFYING.equals(st.getState())
+                    || STATE_INSTALLING.equals(st.getState())) return; // an install is running; it reports itself
+            JSONObject current = readCurrent(packId);
+            if (current != null) st.setInstalledVersion(current.getStr("version"));
+            st.setState(STATE_FAILED);
+            st.setPhase(PHASE_FAILED);
+            st.setError(describe(failure));
+            st.setErrorCode(PackFailure.codeOf(failure));
+        }
+    }
+
+    /** A later background check reached the registry: drop a recorded update failure (the pack itself is fine). */
+    public void clearUpgradeFailure(String packId) {
+        PackStatus live = statuses.get(packId);
+        if (live == null || !STATE_FAILED.equals(live.getState()) || !isReady(packId)) return;
+        synchronized (packLock(packId)) {
+            if (!STATE_FAILED.equals(live.getState())) return;
+            live.setState(STATE_READY);
+            live.setPhase(PHASE_READY);
+            live.setError(null);
+            live.setErrorCode(null);
+        }
+    }
+
     public boolean updateAvailable(String packId) {
         if (!isReady(packId)) return false;
         String latest = latestVersions.get(packId);

@@ -20,7 +20,16 @@ import java.util.Set;
 public final class OptionalComponents {
 
     /** 一个可选组件：pack、它带起来的服务、配套模型（可空）与解锁的功能文案键。 */
-    public record Entry(String packId, String service, String modelId, long modelBytes, List<String> featureKeys) {
+    /**
+     * {@code minVersion}: the oldest pack version this backend still works with safely (dev-board#2266). An installed
+     * pack below it is reported as out of date and the user is asked to update it. {@code null} = no minimum.
+     */
+    public record Entry(String packId, String service, String modelId, long modelBytes, List<String> featureKeys,
+                        String minVersion) {
+        public Entry(String packId, String service, String modelId, long modelBytes, List<String> featureKeys) {
+            this(packId, service, modelId, modelBytes, featureKeys, null);
+        }
+
         /** 当前构建档位不含这个组件（clean 档位拿掉 pptx-service / kokoro-service）。 */
         public boolean excluded() {
             return BuildProfile.excludes(service);
@@ -28,8 +37,10 @@ public final class OptionalComponents {
     }
 
     public static final List<Entry> ALL = List.of(
+            // 1.0.9 is the first pptx-runtime whose service forwards the zero-retention provider object
+            // (/health capabilities.provider_routing, #2274); older ones send AI PPT calls unfiltered.
             new Entry("pptx-runtime", "pptx-service", null, 0L,
-                    List.of("pptxGenerate", "pptxFormat", "pdfToWordLayout", "scannedOcrEntry")),
+                    List.of("pptxGenerate", "pptxFormat", "pdfToWordLayout", "scannedOcrEntry"), "1.0.9"),
             new Entry("mineru-runtime", "mineru-service", "mineru-models", 3L * 1024 * 1024 * 1024,
                     List.of("scannedPdfToWord", "ocrParse", "pptxEditableExport")),
             new Entry("kokoro-runtime", "kokoro-service", "kokoro-models", 300L * 1024 * 1024,

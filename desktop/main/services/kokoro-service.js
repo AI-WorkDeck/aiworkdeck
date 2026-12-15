@@ -49,6 +49,8 @@ function createKokoroDescriptor(modelManager) {
     logName: 'kokoro-service',
     // 运行时 pack 与模型两个门都要过：模型在但 lib 不在，spawn 出去只会 ModuleNotFoundError
     // clean 档位（企业洁净版）不含 kokoro-service（GPL 的 phonemizer-fork / espeak-ng），dev-board#1941
+    // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
+    packRoot: (ctx) => resolveServiceRoot(ctx, 'kokoro-service'),
     enabled: (ctx) => !isServiceExcluded('kokoro-service') && (!ctx.packaged
       || (!!resolveServiceRoot(ctx, 'kokoro-service') && modelManager.isInstalled('kokoro-models'))),
     port: async (ctx) => {
