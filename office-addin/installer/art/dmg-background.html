@@ -20,7 +20,8 @@
   html, body { width: 100%; height: 100%; overflow: hidden; }
 
   /* 色值取自 design/tokens/awd-palette.json（Obsidian Pine v3）：底色 surface #F9FBFA → #EFF4F0（过渡色）→ accent-soft #E3EDE9，
-     品牌带 base.obsidian #0B1F1C → accent-hover #163B35 → accent #1E4D45，金属线与走线点 mint #8FA89B / base.mist #E8EFEA */
+     品牌带 base.obsidian #0B1F1C → accent-hover #163B35 → accent #1E4D45，金属线与走线点 mint #8FA89B / base.mist #E8EFEA。
+     #EFF4F0 是底色渐变的过渡色，不是调色板角色。说明文字用 text-2 #465250（≥4.5:1）。 */
   body {
     position: relative;
     background:
@@ -84,7 +85,7 @@
     position: absolute; top: 320px; left: 0; width: 660px;
     text-align: center;
     font-size: 11.5px; letter-spacing: 0.03em;
-    color: rgba(30, 77, 69, 0.5);
+    color: #465250; /* text-2：说明文字要 ≥4.5:1（text-3 在图标光晕上只有 4.3），不再用半透明 accent */
   }
 
   /* manifest.xml 兜底文件的注脚：放在图标正上方（图标中心 572, 316，上缘约 260），
@@ -93,7 +94,7 @@
     position: absolute; top: 226px; left: 506px;
     width: 130px; text-align: center;
     font-size: 10px; line-height: 1.5; letter-spacing: 0.02em;
-    color: rgba(30, 77, 69, 0.38);
+    color: #465250; /* text-2：10px 小字也要 ≥4.5:1；靠字号和位置降层级，不靠透明度 */
   }
 </style>
 </head>
