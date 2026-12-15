@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     private AgentOrchestrator orchestrator;
     private SseEmitterService sse;
     private ContextAssemblerService assembler;
+    private AiFailoverProperties failover;
 
     @BeforeEach
     void setUp() {
@@ -96,7 +98,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         XmlToolCallParser parser = mock(XmlToolCallParser.class);
         when(parser.containsToolCall(any())).thenReturn(false);
 
-        AiFailoverProperties failoverProperties = new AiFailoverProperties();
+        AiFailoverProperties failoverProperties = failover = new AiFailoverProperties();
         failoverProperties.setModels(List.of());
         AiContextProperties contextProperties = new AiContextProperties();
         RunLoopCompactor compactor =
@@ -141,6 +143,14 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         return content.getValue();
     }
 
+    /** 落库的失败提示：整条正文里末尾哪一段标成了「只给用户看」（dev-board#2320）。返回 {正文, 提示}。 */
+    private String[] persistedNotice(String conversationId) {
+        ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class), notice = ArgumentCaptor.forClass(String.class);
+        verify(messageService, times(1)).upsertAssistantMessage(
+                eq("1"), eq(7L), eq(conversationId), any(), content.capture(), any(), notice.capture());
+        return new String[]{content.getValue(), notice.getValue()};
+    }
+
     @Test
     @DisplayName("未分配 AI 额度：落一条 ASSISTANT，原文即推给用户的中文提示")
     void persistsAssistantMessageOnAccountException() {
@@ -157,22 +167,22 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 new AccountException(AccountException.Kind.CONFLICT, notice)), payload);
         assertTrue(payload.contains("\"message\":\"" + notice + "\""), "账户类失败原样透出中文文案，不加前缀：" + payload);
         assertTrue(payload.contains("\"code\":1"), "未分配额度不是「需要登录」，不带 4011：" + payload);
-        assertEquals(notice, persistedAssistantText("conv-account"),
-                "历史里必须留下这一轮的回应，文案与 SSE 载荷里的 message 一致");
+        assertArrayEquals(new String[]{notice, notice}, persistedNotice("conv-account"),
+                "历史里必须留下这一轮的回应，文案与 SSE 载荷里的 message 一致，并标成只给用户看");
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-account").status());
     }
 
     @Test
-    @DisplayName("兜底异常：落一条 ASSISTANT，内容与 SSE 推出去的同一串")
+    @DisplayName("兜底异常：落一条 ASSISTANT，是用户当场看到的那句，不是 Java 原文")
     void persistsAssistantMessageOnGenericException() {
         when(chatModelFactory.getStreamingChatModel(MODEL))
                 .thenThrow(new RuntimeException("boom"));
 
         run("conv-generic");
 
-        assertEquals("Internal Error: boom", errorPayload());
-        assertEquals(errorPayload(), persistedAssistantText("conv-generic"),
-                "落库内容必须与 SSE 发出的错误文本一致");
+        assertEquals("Internal Error: boom" + AiFailureNotices.tag("unknown"), errorPayload());
+        String expected = AiFailureNotices.text("unknown");
+        assertArrayEquals(new String[]{expected, expected}, persistedNotice("conv-generic"));
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-generic").status());
     }
 
@@ -245,6 +255,279 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 "出错轮的落库丢掉了工具过程卡，历史里只剩一句错误提示，"
                         + "用户看不出 AI 动过哪些文件：" + saved);
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-stream-error").status());
+    }
+
+    private static StreamingChatLanguageModel failingWith(Throwable error) {
+        return new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 dev.langchain4j.model.StreamingResponseHandler
+                                         <dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onError(error);
+            }
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 List<dev.langchain4j.agent.tool.ToolSpecification> tools,
+                                 dev.langchain4j.model.StreamingResponseHandler
+                                         <dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onError(error);
+            }
+        };
+    }
+
+    /** dev-board#2320：首字前失败，重启后历史里仍要有本地化的失败提示。 */
+    private void assertNoticeSaved(String conversationId, int status, String body, String language, String expected) {
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(status, body)));
+        com.checkba.service.AppLanguageScope.call(language, () -> {
+            run(conversationId);
+            return null;
+        });
+        String saved = persistedNotice(conversationId)[0];
+        assertEquals(expected, saved);
+        assertEquals("", AiFailureNotices.forModel(saved, AiFailureNotices.mark(persistedNotice(conversationId)[1])), "下一问里模型不该读到它");
+        assertEquals(null, AgentOrchestrator.stripInterruptedMarker(saved), "没有正文可接着写，不该出「继续」");
+        assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get(conversationId).status());
+    }
+
+    @Test
+    @DisplayName("首字前失败（零留存拒绝，没有可换的模型）：历史里留下用户当场看到的那句，中英文都不带上游原文与标记（dev-board#2320）")
+    void failureBeforeTheFirstTokenKeepsItsNoticeInHistory() {
+        String refusal = "{\"error\":{\"message\":\"No endpoints found matching your data policy (Zero data retention)\",\"code\":404}}";
+        assertNoticeSaved("conv-zh", 404, refusal, "zh-CN", "> **模型暂时不可用**：请稍后重试，或换一个模型。");
+        assertNoticeSaved("conv-en", 404, refusal, "en-US",
+                "> **The model is temporarily unavailable.** Try again in a moment, or pick another model.");
+    }
+
+    @Test
+    @DisplayName("首字前失败（其他原因）：同样留下提示，上游原文不进历史（dev-board#2320）")
+    void otherFailuresBeforeTheFirstTokenAlsoKeepANotice() {
+        assertNoticeSaved("conv-400", 400, "upstream raw text", "en-US",
+                "> That didn't work. Try again; if it keeps happening, send feedback with the details.");
+        assertNoticeSaved("conv-gone", 404, "model not found: raw", "en-US",
+                "> The selected model is unavailable right now. Try again later, or pick another model below the message box.");
+    }
+
+    @Test
+    @DisplayName("换模型时才发现账户不可用：这一轮也在历史里留下原因（dev-board#2320 同源路径）")
+    void accountFailureDuringFailoverIsSavedToo() {
+        String backup = "qwen/qwen3.7-flash", notice = "请先在官网账户页分配 AI 额度";
+        failover.setModels(List.of(backup));
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(404, "model not found")));
+        when(chatModelFactory.getStreamingChatModel(backup))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+
+        run("conv-failover-account");
+
+        assertArrayEquals(new String[]{notice, notice}, persistedNotice("conv-failover-account"));
+    }
+
+    /** 复核意见 2：选了哪一句由后端定一次，随载荷下发（前端照用），落库的就是同一句。 */
+    @Test
+    @DisplayName("选哪一句：被拒的 Key、超时、限流、上游故障各是各的，当场与落库同一个键（dev-board#2320）")
+    void theSavedNoticeIsTheOneSentLive() {
+        var cases = new java.util.LinkedHashMap<String, Throwable>();
+        cases.put("modelKeyInvalid", new dev.ai4j.openai4j.OpenAiHttpException(401, "{\"error\":{\"message\":\"Incorrect API key provided\"}}"));
+        cases.put("rateLimited", new dev.ai4j.openai4j.OpenAiHttpException(429, "{\"error\":{\"message\":\"Provider returned error\"}}"));
+        cases.put("serverError", new dev.ai4j.openai4j.OpenAiHttpException(502, "Bad gateway"));
+        cases.put("timeout", new RuntimeException("The operation timed out"));
+        cases.put("modelUnavailable", new dev.ai4j.openai4j.OpenAiHttpException(404, "gone"));
+        cases.put("networkUnreachable", new java.net.UnknownHostException("openrouter.ai"));
+        cases.put("unknown", new dev.ai4j.openai4j.OpenAiHttpException(400, "upstream raw text"));
+        cases.forEach((key, error) -> {
+            assertEquals(key, AiFailureNotices.keyFor(null, error));
+            assertEquals(key, AiFailureNotices.keyFor(LlmErrorClassifier.classify(error), error));
+        });
+        // 审查 2317-r2 #6：限流/模型不可用但异常链是断网形态，载荷会补网络标记，落库也得是网络那句
+        Throwable viaNetwork = new RuntimeException("429", new java.net.ConnectException("refused"));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.RATE_LIMITED, viaNetwork));
+        assertEquals("networkUnreachable", AiFailureNotices.keyFor(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, viaNetwork));
+
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(failingWith(cases.get("modelKeyInvalid")));
+        run("conv-key");
+        assertTrue(errorPayload().endsWith(AiFailureNotices.tag("modelKeyInvalid")), errorPayload());
+        assertEquals(AiFailureNotices.text("modelKeyInvalid"), persistedNotice("conv-key")[0]);
+    }
+
+    /** 续写一条中途断开的回答（X39）：最后一行是带中断标记的半截回答。 */
+    private void runContinuation(String conversationId) {
+        runContinuation(conversationId, "前半段正文。\n\n[生成出错，已中断]", null);
+    }
+
+    /** @param displayContent 那一行落库的 displayContent（上次续写失败留下的提示标记），没有为 null */
+    private void runContinuation(String conversationId, String lastAnswer, String displayContent) {
+        when(messageService.listHistoryForAssembly(conversationId)).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(5L, "USER", "写一份备忘录", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
+                        lastAnswer, 0L, displayContent)));
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage("continue");
+        request.setModel(MODEL);
+        request.setContinueTurn(true);
+        orchestrator.handleUserMessage(request, 7L);
+    }
+
+    private void assertHalfAnswerKept(String conversationId, String notice) {
+        String[] saved = persistedNotice(conversationId);
+        assertEquals("前半段正文。" + notice + "\n\n[生成出错，已中断]", saved[0],
+                "续写失败不能把已写的半段换成一句提示；末尾仍是中断标记，这条回答还能再「继续」（R2-1）");
+        assertEquals(notice, saved[1]);
+        assertEquals("前半段正文。\n\n[生成出错，已中断]", AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1])),
+                "模型读到的是原来那半段加中断标记，与普通中断的回答一样，不含提示");
+        assertTrue(orchestrator.canContinue(conversationIdWithRow(conversationId, saved)), "后端仍允许续写这一条");
+    }
+
+    /** 把刚落库的那一行当作会话最后一行，返回会话 id（canContinue 读的就是它）。 */
+    private String conversationIdWithRow(String conversationId, String[] saved) {
+        when(messageService.listHistoryForAssembly(conversationId)).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(5L, "USER", "写一份备忘录", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
+                        saved[0], 0L, AiFailureNotices.mark(saved[1]))));
+        return conversationId;
+    }
+
+    /** 充值后再点「继续」：提示与中断标记都不留在回答里，半段只出现一次，后半段接在后面（R2-1）。 */
+    private void assertSecondContinueSucceeds(String conversationId, String notice) {
+        String[] saved = persistedNotice(conversationId);
+        org.mockito.Mockito.doReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 dev.langchain4j.model.StreamingResponseHandler<dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onNext("后半段。");
+                handler.onComplete(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("后半段。")));
+            }
+            @Override
+            public void generate(List<ChatMessage> messages, List<dev.langchain4j.agent.tool.ToolSpecification> tools,
+                                 dev.langchain4j.model.StreamingResponseHandler<dev.langchain4j.data.message.AiMessage> handler) {
+                generate(messages, handler);
+            }
+        }).when(chatModelFactory).getStreamingChatModel(MODEL);
+        sseEvents.clear();
+        org.mockito.Mockito.clearInvocations(messageService);
+        runContinuation(conversationId, saved[0], AiFailureNotices.mark(saved[1]));
+
+        assertFalse(sseEvents.contains("error"), "second continue should succeed: " + sseEvents + " " + sseData);
+        ArgumentCaptor<String> contents = ArgumentCaptor.forClass(String.class);
+        verify(messageService, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(
+                eq("1"), eq(7L), eq(conversationId), eq(9L), contents.capture());
+        assertEquals("前半段正文。", contents.getAllValues().get(0), "续写开始时这一行先还原成干净的半段（提示与标记都去掉）");
+        String last = contents.getAllValues().get(contents.getAllValues().size() - 1);
+        assertTrue(last.startsWith("前半段正文。") && last.contains("后半段。"), last);
+        assertEquals(last.indexOf("前半段正文。"), last.lastIndexOf("前半段正文。"), "半段不重复：" + last);
+        assertFalse(last.contains(notice) || last.contains("已中断"), "旧提示与中断标记不留在回答里：" + last);
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时账户/额度失败，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerOnAccountError() {
+        String notice = "账户 Credits 余额不足，请充值后重试";
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+        runContinuation("conv-continue-account");
+        assertHalfAnswerKept("conv-continue-account", notice);
+        assertSecondContinueSucceeds("conv-continue-account", notice);
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时兜底异常，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerOnGenericError() {
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenThrow(new RuntimeException("boom"));
+        runContinuation("conv-continue-generic");
+        assertHalfAnswerKept("conv-continue-generic", AiFailureNotices.text("unknown"));
+        assertSecondContinueSucceeds("conv-continue-generic", AiFailureNotices.text("unknown"));
+    }
+
+    @Test
+    @DisplayName("审查 2317-r2 #2：续写时云端额度在流式里用完，半截回答保留、提示接在后面")
+    void failedContinuationKeepsTheHalfWrittenAnswerWhenCloudCreditRunsOut() {
+        when(chatModelFactory.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(402, "insufficient credits")));
+        String notice = com.checkba.service.AppLanguageScope.call("zh-CN", () -> {
+            runContinuation("conv-continue-credit");
+            return "AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
+        });
+        assertHalfAnswerKept("conv-continue-credit", notice);
+    }
+
+    @Test
+    @DisplayName("审查 2317 R3-1：每个应用语言写下的中断标记都认得——可续写、提示能去掉、取消与进程中断标记也一样")
+    void everyLocalesInterruptedMarkerIsRecognised() {
+        for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
+            com.checkba.service.AppLanguageScope.call(locale.code(), () -> {
+                String notice = AiFailureNotices.text("unknown");
+                String row = "前半段正文。" + notice + AgentOrchestrator.errorInterruptedTail(); // 生产写法
+                assertTrue(AgentOrchestrator.stripInterruptedMarker(row) != null, locale + ": " + row);
+                String conv = "conv-marker-" + locale.code();
+                when(messageService.listHistoryForAssembly(conv)).thenReturn(List.of(
+                        new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT", row, 0L,
+                                AiFailureNotices.mark(notice))));
+                assertTrue(orchestrator.canContinue(conv), locale + " 写的标记要能续写：" + row);
+                assertEquals("前半段正文。" + AgentOrchestrator.errorInterruptedTail(),
+                        AiFailureNotices.withoutNotice(row, AiFailureNotices.mark(notice)), locale + " 的提示要能去掉");
+                String cancel = com.checkba.service.LangText.of(AgentOrchestrator.CANCEL_MARKER_ZH, AgentOrchestrator.CANCEL_MARKER_EN);
+                assertTrue(AgentOrchestrator.CANCEL_MARKERS.contains(cancel), locale + ": " + cancel);
+                String recovery = AgentRunRecoveryService.interruptNotice();
+                assertTrue(AgentRunRecoveryService.INTERRUPT_MARKERS.stream().anyMatch(recovery::contains), locale + ": " + recovery);
+                return null;
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("审查 2317 R3-1：前端 HISTORY_INTERRUPT_TAIL 写死的繁体标记与后端转换结果一致")
+    void frontendTraditionalMarkersMatchTheConverter() {
+        assertTrue(AgentOrchestrator.CANCEL_MARKERS.contains("[已中斷]"), AgentOrchestrator.CANCEL_MARKERS.toString());
+        assertTrue(AgentOrchestrator.INTERRUPTED_MARKERS.contains("[生成出錯，已中斷]"), AgentOrchestrator.INTERRUPTED_MARKERS.toString());
+    }
+
+    @Test
+    @DisplayName("审查 2317 R3-1：繁体界面下续写失败，仍能再续写，模型读不到提示")
+    void failedContinuationInTraditionalChineseCanStillBeContinued() {
+        String notice = "帳戶 Credits 餘額不足";
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+        com.checkba.service.AppLanguageScope.call("zh-TW", () -> {
+            runContinuation("conv-continue-hant");
+            return null;
+        });
+        String[] saved = persistedNotice("conv-continue-hant");
+        assertTrue(orchestrator.canContinue(conversationIdWithRow("conv-continue-hant", saved)), saved[0]);
+        String model = AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1]));
+        assertFalse(model.contains(notice), model);
+        assertTrue(model.startsWith("前半段正文。"), model);
+    }
+
+    @Test
+    @DisplayName("模型读到的正文：标记过的提示去掉、过程照留；旧版没标记的账户提示也去掉，正常回答不动（dev-board#2320）")
+    void theModelNeverReadsANotice() {
+        assertEquals("", AiFailureNotices.forModel("新文案，明天再改", AiFailureNotices.mark("新文案，明天再改")), "按标记认，不按措辞认");
+        assertEquals("<process>x</process>", AiFailureNotices.forModel("<process>x</process>额度用完", AiFailureNotices.mark("额度用完")));
+        // 审查 2317-r2 #1：没有标记前缀的助手 displayContent 是契约 D 的人话（PPT 一行失败时与 content 相同）
+        assertEquals("PPTX 生成失败: x", AiFailureNotices.forModel("PPTX 生成失败: x", "PPTX 生成失败: x"));
+        for (String old : List.of("账户 Credits 余额不足，充值后即可继续使用", "尚未分配 AI 额度，请到官网账户页从余额分配",
+                "Your Credits balance is insufficient. Top up to continue", "Internal Error: null",
+                com.checkba.util.ZhHantConverter.toTraditional("账户 Credits 余额不足，充值后即可继续使用"))) {
+            assertEquals("", AiFailureNotices.forModel(old, null), old);
+        }
+        assertEquals("合同第二条需要修改。", AiFailureNotices.forModel("合同第二条需要修改。", null));
+    }
+
+    @Test
+    @DisplayName("失败提示：每个场景都有全部 20 个语种")
+    void everyNoticeHasEveryLanguage() throws Exception {
+        try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
+            var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
+            assertEquals(12, root.size());
+            root.fields().forEachRemaining(e -> {
+                for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
+                    assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());
+                }
+            });
+        }
     }
 
     @Test

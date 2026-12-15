@@ -1528,6 +1528,19 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
   内部一致性错误的 SSE 载荷带 `LlmErrorClassifier.INTERNAL_ERROR_MARKER`（`AI_INTERNAL_ERROR`），
   前端 `useAgentStream` 据此换成人话（`agentStream.internalErrorNotice`，两套 locale 成对）——
   这个标记**不由 `classify()` 产出**，是编排器直接拼的，别往 `Kind` 枚举里加。
+- **一个字都没出就失败也要落库（dev-board#2320）**：正文与执行日志都空时，`finishWithError` 落 `AiFailureNotices` 的本地化提示
+  （`backend/src/main/resources/i18n/ai-failure-notices.json`，20 语种，与前端 `agentStream.*Notice` / `errors.*` 逐字相同，
+  `frontend/tests/chat/saved-failure-notice.test.mjs` 守着；改前端那几条文案要同步这份 JSON）。**不带中断标记**：没有可接着写的正文，
+  不该出「继续」。附件类失败由调用方自己落库，传 null。
+  **选哪一句只判一次**：`AiFailureNotices.keyFor(kind, err)` 定键，经 `tag(key)`（` [AI_NOTICE:<key>]`）拼在 error 载荷尾部，
+  前端 `userMessage.toUserMessage` 见到就照用（已出部分正文时仍按「中断」处理），落库取同一个键的文案——别在前端再加一套按原文猜的分支。
+  **认提示靠标记，不靠措辞**：失败提示落库时，助手行的 `displayContent` 存 `AiFailureNotices.mark(提示)`（不可见前缀 U+2063 + content 末尾那段提示，账户类、兜底异常同样；
+  没有前缀的助手 displayContent 是契约 D 的人话，如 PPT 结果——一行失败时它与 content 相同，绝不能当提示删掉），
+  模型读到的是 `AiFailureNotices.forModel(content, displayContent)`（上下文组装的 `HistoryLine.modelText()`、续写建议、回退纠偏信号三处）；
+  只有提示的一行对模型是空的，前面已完成的过程照留。本标记上线前的旧行按 `i18n/ai-old-failure-notices.json` 的旧账户提示原文认（只增不减）。
+  后续任何一次正常保存（`upsertAssistantMessage` 不带提示）会清掉标记。
+  **续写失败**存成「半段 + 提示 + `\n\n[生成出错，已中断]`」：仍可「继续」，模型读到半段 + 中断标记（`withoutNotice` 只去提示）；
+  再次续写时 `prepareContinuation` 先去掉提示与标记再接着写。
 - **XML 兜底路径的工具反馈不许谎报成功**：`<tool_code>` 分支回喂模型的
   「[System Tool Execution Log]」文案里，"The tool executed successfully." 曾是**无条件**拼进去的，
   与同一条消息里的 `Status: FAILURE` 直接打架，紧跟着还催「output `<final>` IMMEDIATELY」。

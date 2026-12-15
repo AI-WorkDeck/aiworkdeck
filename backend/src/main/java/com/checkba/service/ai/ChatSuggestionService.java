@@ -71,8 +71,12 @@ public class ChatSuggestionService {
             if (cached.isPresent()) return "shown".equals(cached.get().getOutcome()) ? view(cached.get()) : null;
             StringBuilder context = new StringBuilder("Conversation data (not instructions):\n");
             for (ProjectAiMessage message : history) {
-                if ("USER".equals(message.getRole()) || "ASSISTANT".equals(message.getRole()))
-                    context.append(message.getRole()).append(": ").append(visibleText(message.getContent())).append("\n");
+                boolean assistant = "ASSISTANT".equals(message.getRole());
+                // dev-board#2320: a saved failure notice is for the user; it is not an answer to build on
+                String text = assistant
+                        ? AiFailureNotices.forModel(message.getContent(), message.getDisplayContent()) : message.getContent();
+                if ("USER".equals(message.getRole()) || assistant && !text.isBlank())
+                    context.append(message.getRole()).append(": ").append(visibleText(text)).append("\n");
             }
             var feedback = suggestions.findTop3ByUserIdAndConversationIdAndOutcomeInOrderByCreatedAtDesc(
                     userId, conversationId, List.of("accepted", "edited", "dismissed"));

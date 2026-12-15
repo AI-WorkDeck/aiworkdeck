@@ -59,6 +59,10 @@ public class ProjectAiMessage {
      *
      * <p>由来：点一个选项/按钮时，用户气泡里不该出现一整句代拟的机器口吻文字
      * （病灶是计划审批卡把「我已修订计划（共 N 处改动…）」当用户消息发出去）。
+     *
+     * <p><b>助手行</b>（dev-board#2320）：末尾带失败提示时存 {@code AiFailureNotices#mark}（不可见前缀 + 那段提示）；
+     * PPT 结果行另按契约 D 存一句人话（没有前缀，不是提示）。content 照旧是
+     * 用户看到的整条，模型读到的是 content 去掉这一段（{@code AiFailureNotices#forModel}）。
      */
     @Column(columnDefinition = "TEXT")
     private String displayContent;

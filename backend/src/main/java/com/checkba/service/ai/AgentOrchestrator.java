@@ -149,7 +149,7 @@ public class AgentOrchestrator {
         String key = failure.busy() ? "chat.attachmentReaderBusy" : "chat.contextPreparationTimeout";
         finishWithError(guard, projectId, userId,
                 "{\"code\":\"" + code + "\",\"messageKey\":\"" + key + "\",\"message\":\""
-                        + jsonEscape(message) + "\"}", executionLog);
+                        + jsonEscape(message) + "\"}", executionLog, null);
     }
 
     private static final class AttachmentsRequireTools extends RuntimeException {}
@@ -165,7 +165,7 @@ public class AgentOrchestrator {
         else appendBoundedExecutionLog(executionLog, "\n" + message);
         finishWithError(guard, projectId, userId,
                 "{\"code\":\"ATTACHMENTS_REQUIRE_TOOLS\",\"messageKey\":\"chat.attachmentsRequireTools\",\"message\":\""
-                        + jsonEscape(message) + "\"}", executionLog);
+                        + jsonEscape(message) + "\"}", executionLog, null);
     }
 
     private static final java.util.concurrent.ScheduledExecutorService LLM_RETRY_SCHEDULER =
@@ -921,10 +921,18 @@ public class AgentOrchestrator {
      * 本轮内后续（增量/最终）保存更新同一行；别的轮次有别的 RunGuard，天然互不覆盖。
      */
     private void saveAssistantMessage(RunGuard guard, String projectId, Long userId, String content) {
+        saveAssistantMessage(guard, projectId, userId, content, null);
+    }
+
+    /** @param notice content 末尾那段只给用户看的失败提示（dev-board#2320），模型看不到；null = 没有 */
+    private void saveAssistantMessage(RunGuard guard, String projectId, Long userId, String content, String notice) {
         content = joinContinuation(guard.continuationPrefix, content);
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
-            Long id = reasoning == null
+            Long id = notice != null
+                    ? messageService.upsertAssistantMessage(
+                            projectId, userId, guard.conversationId, guard.assistantMessageId, content, reasoning, notice)
+                    : reasoning == null
                     ? messageService.upsertAssistantMessage(
                             projectId, userId, guard.conversationId, guard.assistantMessageId, content)
                     : messageService.upsertAssistantMessage(
@@ -966,6 +974,18 @@ public class AgentOrchestrator {
             saveAssistantMessage(guard, projectId, userId, content);
         } catch (Exception persistError) {
             log.warn("Failed to persist terminal assistant message for run {} of conversation {}",
+                    guard.runId, guard.conversationId, persistError);
+        }
+    }
+
+    /** 终止路径落库一句失败提示：produced 是本轮已有的过程（可为空），notice 只给用户看。 */
+    private void saveNoticeQuietly(RunGuard guard, String projectId, Long userId, String produced, String notice) {
+        try {
+            // 续写失败（审查 2317-r2 R2-1）：提示后面补回中断标记，这条回答仍能再「继续」
+            String interrupted = guard.continuationPrefix == null ? "" : errorInterruptedTail();
+            saveAssistantMessage(guard, projectId, userId, produced + notice + interrupted, notice);
+        } catch (Exception persistError) {
+            log.warn("Failed to persist failure notice for run {} of conversation {}",
                     guard.runId, guard.conversationId, persistError);
         }
     }
@@ -1206,7 +1226,7 @@ public class AgentOrchestrator {
 
         if (!partialContent.isEmpty() || !logText.isEmpty()) {
             String contentToSave = logText + partialContent
-                    + LangText.of("\n\n[已中断]", "\n\n[Interrupted]")
+                    + "\n\n" + LangText.of(CANCEL_MARKER_ZH, CANCEL_MARKER_EN)
                     + (numberingNotice == null ? "" : numberingNotice);
             saveAssistantMessageQuietly(guard, projectId, userId, contentToSave);
             log.info("Saved interrupted round ({} log chars + {} body chars) for cancelled conversation: {}",
@@ -3264,7 +3284,8 @@ public class AgentOrchestrator {
                 sendRunEvent(guard, "error", accountErrorPayload(e));
                 // 用户消息在本方法开头已落库：这里不补一条 ASSISTANT，刷新页面后这一轮就只剩用户
                 // 自己的问题，看起来像 AI 完全没回应。落的正是推给用户的那句文案（不加前缀）。
-                saveAssistantMessageQuietly(guard, projectId, userId, e.getMessage());
+                // 续写失败时保留已写的那半段，提示接在后面（审查 2317-r2 #2）
+                saveNoticeQuietly(guard, projectId, userId, java.util.Objects.toString(guard.continuationPrefix, ""), e.getMessage());
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -3272,11 +3293,12 @@ public class AgentOrchestrator {
         } catch (Throwable e) {
             try {
                 log.error("Agent Loop Error for conversation: " + conversationId, e);
-                String errorText = "Internal Error: " + e.getMessage();
+                String notice = AiFailureNotices.keyFor(null, e);
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
-                sendRunEvent(guard, "error", errorText);
-                // 同上：历史里必须留下这一轮出过错的痕迹，且与 SSE 推出去的是同一串文本
-                saveAssistantMessageQuietly(guard, projectId, userId, errorText);
+                sendRunEvent(guard, "error", "Internal Error: " + e.getMessage() + AiFailureNotices.tag(notice));
+                // 同上：历史里必须留下这一轮出过错的痕迹，且与用户当场看到的是同一句
+                saveNoticeQuietly(guard, projectId, userId, java.util.Objects.toString(guard.continuationPrefix, ""),
+                        AiFailureNotices.text(notice));
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -4511,9 +4533,13 @@ public class AgentOrchestrator {
                 try {
                     markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                     sendRunEvent(guard, "error", accountErrorPayload(accountError));
-                    saveAssistantMessageQuietly(guard, projectId, userId, summaryOnly
-                            ? executionLog + "<final>" + accountError.getMessage() + "</final>"
-                            : accountError.getMessage());
+                    if (summaryOnly) {
+                        saveNoticeQuietly(guard, projectId, userId, executionLog.toString(),
+                                "<final>" + accountError.getMessage() + "</final>");
+                    } else {
+                        // executionLog 以续写前缀打底：续写失败也不丢已写的那半段
+                        saveNoticeQuietly(guard, projectId, userId, executionLog.toString(), accountError.getMessage());
+                    }
                 } finally {
                     closeSse(guard);
                     endRun(guard);
@@ -4521,9 +4547,10 @@ public class AgentOrchestrator {
                 return;
             }
             if (summaryOnly) {
-                finishWithError(guard, projectId, userId, LangText.of(
+                String summaryFailed = LangText.of(
                         "文档正文已发往编辑器，但修改说明生成失败；请检查当前文档。",
-                        "Document text was sent to the editor, but the change summary failed. Please check the current document."), executionLog);
+                        "Document text was sent to the editor, but the change summary failed. Please check the current document.");
+                finishWithError(guard, projectId, userId, summaryFailed, executionLog, summaryFailed);
                 return;
             }
             boolean replayable = !chatModelFactory.isDomesticPlatform() && !handler.hasStreamedTokens();
@@ -5573,6 +5600,8 @@ public class AgentOrchestrator {
                 log.info("故障转移中止，平台通道不可用 [{}]，会话 {}: {}", ae.getKind(), conversationId, ae.getMessage());
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 sendRunEvent(guard, "error", accountErrorPayload(ae));
+                // 同 dev-board#2320：首个模型被拒、换模型时才发现额度/账户不可用，这一轮也要在历史里留下原因
+                saveNoticeQuietly(guard, projectId, userId, executionLog.toString(), ae.getMessage());
             } finally {
                 closeSse(guard);
                 endRun(guard);
@@ -5623,8 +5652,11 @@ public class AgentOrchestrator {
     private void handleStreamErrorTerminal(RunGuard guard, String projectId, Long userId,
                                            Throwable err, LlmErrorClassifier.Kind kind,
                                            StringBuilder executionLog) {
-        String message = LlmErrorClassifier.taggedErrorMessage(kind, err);
-        finishWithError(guard, projectId, userId, "Stream Error: " + message, executionLog);
+        if (kind == null) kind = LlmErrorClassifier.classify(err);
+        // 当场显示与落库用同一次判定（dev-board#2320）：键随载荷下发，前端照用，不再各猜一遍
+        String notice = AiFailureNotices.keyFor(kind, err);
+        finishWithError(guard, projectId, userId, "Stream Error: " + LlmErrorClassifier.taggedErrorMessage(kind, err)
+                + AiFailureNotices.tag(notice), executionLog, AiFailureNotices.text(notice));
     }
 
     /**
@@ -5641,6 +5673,18 @@ public class AgentOrchestrator {
      */
     private void finishWithError(RunGuard guard, String projectId, Long userId,
                                  String ssePayload, StringBuilder executionLog) {
+        // 与前端对这条载荷的判定一致：带 INTERNAL_ERROR 标记的才说「已完成的部分已保存」，
+        // 其余（如重启后续跑失败）什么都没产出，只说没成功
+        finishWithError(guard, projectId, userId, ssePayload, executionLog, AiFailureNotices.text(
+                ssePayload.contains(LlmErrorClassifier.INTERNAL_ERROR_MARKER) ? "internalError" : "unknown"));
+    }
+
+    /**
+     * @param emptyTurnNotice 本轮既没有正文也没有过程时落库的提示（dev-board#2320）：不落的话重启后只剩用户的问题。
+     *                        刻意不带中断标记——没有可接着写的正文，不该出「继续」。null = 调用方已自己落库
+     */
+    private void finishWithError(RunGuard guard, String projectId, Long userId,
+                                 String ssePayload, StringBuilder executionLog, String emptyTurnNotice) {
         String conversationId = guard.conversationId;
         try {
             sendRunEvent(guard, "error", ssePayload);
@@ -5658,8 +5702,9 @@ public class AgentOrchestrator {
             String logText = executionLog != null ? executionLog.toString() : "";
             if (!partialContent.isEmpty() || !logText.isEmpty()) {
                 saveAssistantMessageQuietly(guard, projectId, userId,
-                        logText + partialContent
-                                + LangText.of("\n\n[生成出错，已中断]", "\n\n[Generation error, interrupted]"));
+                        logText + partialContent + errorInterruptedTail());
+            } else if (emptyTurnNotice != null) {
+                saveNoticeQuietly(guard, projectId, userId, "", emptyTurnNotice);
             }
         } finally {
             closeSse(guard);
@@ -5765,8 +5810,27 @@ public class AgentOrchestrator {
 
     // ==================== X39：接着写中途断开的回答 ====================
 
-    /** finishWithError 落库时追加的中断标记（两种语言）。 */
-    static final java.util.List<String> INTERRUPTED_MARKERS = java.util.List.of("[生成出错，已中断]", "[Generation error, interrupted]");
+    /**
+     * 落库时追加在回答末尾的中断标记。写与认同一来源（审查 2317 R3-1）：写入一律走 {@link LangText#of(String, String)}，
+     * 它只产出简体、繁体（zh-TW，由简体转换）、英文三种，认的清单由同一对常量按同一规则生成，切换语言不会认不出。
+     */
+    static final String ERROR_MARKER_ZH = "[生成出错，已中断]", ERROR_MARKER_EN = "[Generation error, interrupted]";
+    /** 用户取消落库的标记。 */
+    static final String CANCEL_MARKER_ZH = "[已中断]", CANCEL_MARKER_EN = "[Interrupted]";
+
+    /** 一对中英文案在任一应用语言下可能落库的全部写法。 */
+    public static java.util.List<String> everyLocaleForm(String zh, String en) {
+        return java.util.stream.Stream.of(zh, com.checkba.util.ZhHantConverter.toTraditional(zh), en).distinct().toList();
+    }
+
+    /** finishWithError 落库时追加的中断标记（每种语言的写法）。 */
+    public static final java.util.List<String> INTERRUPTED_MARKERS = everyLocaleForm(ERROR_MARKER_ZH, ERROR_MARKER_EN);
+    /** 取消落库的中断标记（每种语言的写法）。 */
+    public static final java.util.List<String> CANCEL_MARKERS = everyLocaleForm(CANCEL_MARKER_ZH, CANCEL_MARKER_EN);
+
+    static String errorInterruptedTail() {
+        return "\n\n" + LangText.of(ERROR_MARKER_ZH, ERROR_MARKER_EN);
+    }
 
     /** 会话最后一行是不是一条中途断开的回答（只有它能续写）。 */
     public boolean canContinue(String conversationId) {
@@ -5798,7 +5862,9 @@ public class AgentOrchestrator {
     String prepareContinuation(RunGuard guard, String projectId, Long userId, String conversationId) {
         var row = lastInterruptedAnswer(conversationId).orElseThrow(() -> new IllegalStateException(LangText.of(
                 "这条回答不能接着写：它不是最近一条中途断开的回答", "This answer cannot be continued: it is not the latest cut-off answer")));
-        String clean = stripInterruptedMarker(row.content());
+        // 上次续写失败留下的提示（后面跟着中断标记）不是回答的一部分：先去掉，再接着写
+        String withoutNotice = AiFailureNotices.withoutNotice(row.content(), row.notice());
+        String clean = stripInterruptedMarker(withoutNotice != null ? withoutNotice : row.content());
         messageService.upsertAssistantMessage(projectId, userId, conversationId, row.id(), clean);
         guard.assistantMessageId = row.id();
         // 落库口径是「executionLog + 本轮内容」：把已有正文放进 executionLog 打底，

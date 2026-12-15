@@ -105,6 +105,20 @@ class ProjectAiMessageRollbackTest {
         return repository.save(m);
     }
 
+    /** dev-board#2320：被回退的一轮只有失败提示时，按「没有回答」记，重发不算纠偏。 */
+    @Test
+    void rollbackOfASavedFailureNoticeReportsNoAnswer() {
+        var evolution = mock(com.checkba.service.ai.harness.HarnessEvolutionService.class);
+        service.setHarnessEvolutionService(evolution);
+        LocalDateTime t = LocalDateTime.of(2026, 9, 22, 10, 0, 0);
+        row("conv-1", "USER", "审查合同", "req-1", t);
+        row("conv-1", "ASSISTANT", "模型暂时不可用", null, t.plusSeconds(3)).setDisplayContent(com.checkba.service.ai.AiFailureNotices.mark("模型暂时不可用"));
+
+        service.rollbackWithArchive("conv-1", null, "req-1", 9L);
+
+        org.mockito.Mockito.verify(evolution).recordRollbackSignal("conv-1", 9L, 1L, "审查合同", "");
+    }
+
     private List<String> remaining(String conv) {
         return rows.stream().filter(m -> conv.equals(m.getConversationId()))
                 .sorted(java.util.Comparator.comparing(ProjectAiMessage::getCreatedAt)
