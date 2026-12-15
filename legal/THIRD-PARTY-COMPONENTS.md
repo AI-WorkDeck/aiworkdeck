@@ -40,6 +40,15 @@ Not verified (no tool reads them): the third-party libraries compiled into the L
 
 Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `requirements.lock` in full. Since 0.38.0 the installer carries only the shared Python runtime; each service's libraries and source ship as a native pack (`pptx-runtime`, `mineru-runtime`, `kokoro-runtime`, `asr-runtime`, built by `.github/workflows/pack-release.yml`) that the app downloads on first use. Model weights are not in the installer or the packs; the app downloads them on first use from the sources named below.
 
+### Microsoft Visual C++ v14 runtime (Windows packs only)
+
+| Item | Detail |
+|---|---|
+| What | `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `msvcp140_atomic_wait.dll`, `msvcp140_codecvt_ids.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `concrt140.dll` (x64), copied unmodified from the redistributable folder of the Visual Studio Build Tools installed for each build by `pack-release.yml` (pinned fixed-version `vs_BuildTools.exe` from Microsoft, SHA-256 and Microsoft signature checked; not the runner's preinstalled Visual Studio; `VC\\Redist\\MSVC\\<version>\\x64\\Microsoft.VC14x.CRT`, the files Microsoft's Distributable Code terms name; each checked for a valid Microsoft Authenticode signature and FileVersion ≥ 14.44; `_awd_msvcrt/VERSION.txt` lists name, version and sha256) into `lib/_awd_msvcrt/` of each Windows runtime pack (`pptx-runtime`, `mineru-runtime`, `kokoro-runtime`, `asr-runtime`); `lib/sitecustomize.py` puts that folder on the DLL search path (dev-board#2420). |
+| License | Visual Studio Community / Build Tools licence terms (use for an open-source project), "Distributable Code": these files are on that Visual Studio version's REDIST list and may be redistributed app-locally with an application. Microsoft system libraries outside AI WorkDeck's AGPL code; not open source; not modified, not renamed, signatures kept. No Microsoft marks are used beyond the file names. The Build Tools version used for the build is recorded in each pack's `_awd_msvcrt/NOTICE.txt` and `VERSION.txt`. |
+| Why | Native modules (onnxruntime, PyMuPDF, torch, ctranslate2, espeak-ng, …) import them; a Windows PC without the VC++ Redistributable does not have them. |
+| Clean build | Same as the pack that carries it. |
+
 ### pptx-service (PPT generation)
 
 | Item | Detail |

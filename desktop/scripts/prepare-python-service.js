@@ -222,6 +222,139 @@ function prune(libDir, service) {
 
 // Clean Enterprise Build（dev-board#1941）：AWD_BUILD_PROFILE=clean 时不烙第三方 AGPL/GPL 服务。
 // 清单与 main/services/build-profile.js 同源（tests/build-profile.test.js 守着与 legal/licence-policy.json 一致）。
+// dev-board#2420: native modules in the Windows packs (onnxruntime, pymupdf, torch, ctranslate2, espeak-ng, ...)
+// import the Microsoft Visual C++ v14 runtime (VC++ 2015 and later; MSVCP140*.dll etc.). A clean Windows PC without
+// the "VC++ Redistributable" does not have it, and only a few wheels carry private copies, so whether a module loaded
+// depended on import order. Every Windows pack now carries one app-local copy, taken from Visual Studio's own
+// redistributable folder (VC\Redist\MSVC\<ver>\x64\Microsoft.VC14x.CRT, the files Microsoft's "Distributable Code"
+// terms name), checked for Microsoft's Authenticode signature and a minimum version, and put on the DLL search path
+// (and preloaded) at interpreter start.
+const MSVC_RUNTIME_DLLS = [
+  'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+  'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll',
+]
+const MSVC_RUNTIME_DIR = '_awd_msvcrt'
+const MSVC_MIN_VERSION = [14, 44]
+const SITECUSTOMIZE = `# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# dev-board#2420: put the bundled Microsoft Visual C++ runtime (${MSVC_RUNTIME_DIR}/) on the DLL search path before any
+# native module loads, so the component works on Windows without the VC++ Redistributable installed. The runtime is
+# C++ standard library is also preloaded: Windows reuses an already-loaded DLL of the same name, so this copy wins over
+# older private copies some wheels carry (vcruntime140 is loaded by python.exe itself).
+import os as _os
+import sys as _sys
+if _sys.platform == 'win32':
+    _d = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '${MSVC_RUNTIME_DIR}')
+    if _os.path.isdir(_d):
+        _os.add_dll_directory(_d)
+        _os.environ['PATH'] = _d + _os.pathsep + _os.environ.get('PATH', '')
+        try:
+            import ctypes as _ctypes
+            for _n in ('msvcp140.dll', 'msvcp140_1.dll'):
+                _p = _os.path.join(_d, _n)
+                if _os.path.isfile(_p):
+                    _ctypes.WinDLL(_p)
+        except Exception:
+            pass
+`
+
+function runPowerShell(script) {
+  return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim()
+}
+
+/**
+ * The x64 CRT redistributable folder of the Visual Studio Build Tools install made for this build (dev-board#2420):
+ * AWD_VS_BUILDTOOLS_PATH (set by pack-release.yml) -> VC\Redist\MSVC\<newest>\x64\Microsoft.VC14x.CRT. Never the
+ * runner's preinstalled Visual Studio and never "vswhere -latest".
+ */
+function findMsvcRedistDir(env = process.env, { readdir = (d) => fs.readdirSync(d) } = {}) {
+  const install = env.AWD_VS_BUILDTOOLS_PATH
+  if (!install) throw new Error('AWD_VS_BUILDTOOLS_PATH is not set: install the pinned Visual Studio Build Tools first (pack-release.yml)')
+  const msvc = path.join(install, 'VC', 'Redist', 'MSVC')
+  const versions = readdir(msvc).filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+    .sort((a, b) => b.split('.').map(Number).reduce((r, n, i) => r || n - a.split('.').map(Number)[i], 0))
+  if (!versions.length) throw new Error(`no VC redist version under ${msvc}`)
+  const x64 = path.join(msvc, versions[0], 'x64')
+  const crt = readdir(x64).filter((d) => /^Microsoft\.VC\d+\.CRT$/.test(d)).sort().pop()
+  if (!crt) throw new Error(`no Microsoft.VC*.CRT folder under ${x64}`)
+  return path.join(x64, crt)
+}
+
+/** The Build Tools install that supplied the runtime: product, version and edition, for VERSION.txt / NOTICE.txt. */
+function describeVisualStudio(env = process.env, { exists = fs.existsSync, ps = runPowerShell } = {}) {
+  const install = env.AWD_VS_BUILDTOOLS_PATH
+  const vswhere = path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
+  if (!install || !exists(vswhere)) return `Visual Studio Build Tools at ${install || 'unknown'}`
+  const q = (prop) => ps(`& '${vswhere}' -path '${install}' -property ${prop}`)
+  return `${q('displayName') || 'Visual Studio Build Tools'} ${q('catalog_productDisplayVersion') || q('installationVersion')} (${q('productId')}) at ${install}`
+}
+
+const MSVC_NOTICE = (vs) => `Microsoft Visual C++ runtime libraries in this folder
+
+The DLL files in this folder (${MSVC_RUNTIME_DLLS.join(', ')}) are Microsoft system
+libraries. They are licensed by Microsoft under the Visual Studio license terms as "Distributable Code" and are
+redistributed here unmodified and under their original file names, with Microsoft's signatures, so the component runs on
+Windows without the Visual C++ Redistributable installed. They are not part of AI WorkDeck's AGPL-licensed code and the
+AGPL does not apply to them. Taken unmodified from the REDIST folder of the Visual Studio Build Tools installed for this
+build, used under the Visual Studio Community / Build Tools licence for an open-source project: ${vs}.
+File versions and SHA-256: VERSION.txt.
+`
+
+/** FileVersion of a DLL and whether its Authenticode signature is valid and Microsoft's (PowerShell on Windows). */
+function inspectDll(file, ps = runPowerShell) {
+  const out = ps(`$s = Get-AuthenticodeSignature -LiteralPath '${file}'; $v = (Get-Item -LiteralPath '${file}').VersionInfo.FileVersion; ` +
+    `Write-Output ($s.Status.ToString() + '|' + $s.SignerCertificate.Subject + '|' + $v)`)
+  const [status, subject, version] = out.split('|')
+  return { status, subject: subject || '', version: (version || '').trim() }
+}
+
+function versionAtLeast(version, min) {
+  const parts = String(version).split(/[.,\s]+/).map(Number)
+  for (let i = 0; i < min.length; i++) {
+    if ((parts[i] || 0) > min[i]) return true
+    if ((parts[i] || 0) < min[i]) return false
+  }
+  return true
+}
+
+/**
+ * Copy the VC++ runtime into lib/_awd_msvcrt (with VERSION.txt: name, FileVersion, sha256, source) and add
+ * lib/sitecustomize.py. Source: AWD_MSVC_RUNTIME_DIR (a folder holding the DLLs), else Visual Studio's redist folder.
+ * Every DLL must carry a valid Microsoft Authenticode signature and FileVersion >= 14.44 (VS 2022 17.14 toolset; review round 3 B1).
+ */
+function bundleMsvcRuntime(libDir, env = process.env, deps = {}) {
+  if (env.AWD_MSVC_RUNTIME_DIR && (env.CI || env.GITHUB_ACTIONS)) {
+    throw new Error('AWD_MSVC_RUNTIME_DIR is not allowed in CI: the runtime must come from the pinned Build Tools REDIST folder')
+  }
+  const src = env.AWD_MSVC_RUNTIME_DIR || (deps.findRedist || findMsvcRedistDir)(env)
+  const inspect = deps.inspect || inspectDll
+  const dest = path.join(libDir, MSVC_RUNTIME_DIR)
+  fs.mkdirSync(dest, { recursive: true })
+  const vs = env.AWD_MSVC_RUNTIME_DIR ? 'override AWD_MSVC_RUNTIME_DIR' : (deps.describeVs || describeVisualStudio)(env)
+  const lines = [`# Microsoft Visual C++ runtime bundled for dev-board#2420`, `# source: ${src}`, `# visual studio: ${vs}`]
+  for (const name of MSVC_RUNTIME_DLLS) {
+    const from = path.join(src, name)
+    if (!fs.existsSync(from)) throw new Error(`VC++ runtime file missing on the build machine: ${from}`)
+    const info = inspect(from)
+    if (info.status !== 'Valid' || !/O=Microsoft Corporation/.test(info.subject)) {
+      throw new Error(`${from}: Authenticode signature is not a valid Microsoft signature (${info.status}; ${info.subject})`)
+    }
+    if (!versionAtLeast(info.version, MSVC_MIN_VERSION)) {
+      throw new Error(`${from}: FileVersion ${info.version} is older than ${MSVC_MIN_VERSION.join('.')}`)
+    }
+    fs.copyFileSync(from, path.join(dest, name))
+    const sha = require('crypto').createHash('sha256').update(fs.readFileSync(from)).digest('hex')
+    lines.push(`${name}\t${info.version}\t${sha}`)
+    console.log(`  msvcrt ${name} ${info.version} ${sha}`)
+  }
+  fs.writeFileSync(path.join(dest, 'VERSION.txt'), lines.join('\n') + '\n')
+  fs.writeFileSync(path.join(dest, 'NOTICE.txt'), MSVC_NOTICE(vs))
+  const site = path.join(libDir, 'sitecustomize.py')
+  if (fs.existsSync(site)) throw new Error(`a dependency already ships ${site}; merge the DLL path code into it by hand`)
+  fs.writeFileSync(site, SITECUSTOMIZE)
+  return dest
+}
+
 function assertServiceIncluded(service, env = process.env) {
   const { CLEAN_EXCLUDED_SERVICES } = require('../main/services/build-profile')
   if (String(env.AWD_BUILD_PROFILE || '').trim().toLowerCase() === 'clean' && CLEAN_EXCLUDED_SERVICES.includes(service)) {
@@ -248,6 +381,7 @@ function main() {
   installDeps(pyRoot, path.resolve(args.requirements), libDir)
   if (args.src) copyAppSource(path.resolve(args.src), appDir)
   prune(libDir, args.service)
+  if (process.platform === 'win32') console.log(`  msvcrt:  ${bundleMsvcRuntime(libDir)}`)
   console.log(`bundled ${args.service}:`)
   console.log(`  runtime: ${pyRoot}`)
   console.log(`  lib:     ${libDir}`)
@@ -261,4 +395,4 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune, assertServiceIncluded }
+module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune, assertServiceIncluded, bundleMsvcRuntime, findMsvcRedistDir, describeVisualStudio, inspectDll, versionAtLeast, MSVC_RUNTIME_DLLS, MSVC_RUNTIME_DIR }
