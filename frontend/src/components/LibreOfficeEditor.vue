@@ -2917,8 +2917,8 @@ export default {
         this.reviewRefreshKey++
       }
     },
-    onDocEditFailed({ fileId, result } = {}) {
-      if (this.file && String(fileId) === String(this.file.id)) this.showEditNotApplied(result, { source: 'ai' })
+    onDocEditFailed({ fileId, result, source } = {}) {
+      if (this.file && String(fileId) === String(this.file.id)) this.showEditNotApplied(result, { source: source === 'user' ? 'user' : 'ai' })
     },
     // PPT Present (patrol 1202-2210): the show plays full screen — the editor (toolbar with the show
     // controls + canvas) fills the screen; the slide strip follows the show. Leaving full screen

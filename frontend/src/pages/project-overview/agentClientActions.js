@@ -407,7 +407,8 @@ export const agentClientActionMethods = {
         }, DOC_MUTATED_DEBOUNCE_MS)
     },
 
-    notifyDocEditFailed(action, result) {
+    // source 'user': an edit the user started from the chat side (insert / replace into the document), not the AI.
+    notifyDocEditFailed(action, result, source = 'ai') {
         try {
             if (!isDocEditAction(action)) return
             const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null
@@ -417,7 +418,7 @@ export const agentClientActionMethods = {
                 this._docMutatedTimer = null
                 uni.$emit(DOC_MUTATED_EVENT, { fileId })
             }
-            uni.$emit(DOC_EDIT_FAILED_EVENT, { fileId, result })
+            uni.$emit(DOC_EDIT_FAILED_EVENT, { fileId, result, source })
         } catch (e) { /* 只是提示，不能影响给模型的回执 */ }
     },
 

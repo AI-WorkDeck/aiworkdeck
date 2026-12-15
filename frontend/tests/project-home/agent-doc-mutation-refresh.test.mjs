@@ -133,7 +133,7 @@ test('V01：AI 的写入没生效要告诉编辑器；前一笔成功的刷新�
   await run('find_replace')
   await settle()
   assert.deepEqual(events.map((e) => e.name), [DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT])
-  assert.deepEqual(events[1].payload, { fileId: 7, result: reply })
+  assert.deepEqual(events[1].payload, { fileId: 7, result: reply, source: 'ai' })
   for (const read of ['sheet_read_range', 'sheet_get_overview', 'slide_table_read', 'slide_get_page', 'sheet_search', 'table_read', 'slide_count', 'doc_audit_structure', 'sheet_select_range']) await run(read)
   await settle()
   assert.equal(events.length, 2, 'a failed read is not a failed edit')
@@ -232,4 +232,27 @@ test('换文档（版本退回 / 检查点恢复 / AI 直改文件）之后，�
   assert.equal(loaded, true)
   assert.equal(vm.uiRefreshKey, 1, '工具栏一直是刷的')
   assert.equal(vm.reviewRefreshKey, 1, '换了文档，面板还端着上一份的修订清单')
+})
+
+test('V01 follow-up: chat-side inserts and replace report a refused edit through the editor notice as the user\'s own edit', () => {
+  const events = []
+  const vm = makeVm(events)
+  const reply = { success: false, message: '无效的区域: 受保护' }
+  vm.notifyDocEditFailed('insert_image', reply, 'user')
+  assert.deepEqual(events.at(-1), { name: DOC_EDIT_FAILED_EVENT, payload: { fileId: 7, result: reply, source: 'user' } })
+  // The editor shows it as a user edit (title "did not apply"), not "The AI change did not apply".
+  const shown = []
+  const ed = makeEditorVm({ showEditNotApplied: (r, o) => shown.push([r, o]) })
+  METHODS.onDocEditFailed.call(ed, { fileId: 7, result: reply, source: 'user' })
+  METHODS.onDocEditFailed.call(ed, { fileId: 7, result: reply })
+  assert.deepEqual(shown.map(([, o]) => o.source), ['user', 'ai'])
+  // No chat-side path toasts the worker's raw message any more (it can be Chinese in any UI language).
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  for (const action of ['insert_at_cursor', 'insert_image', 'insert_link_with_bookmark', 'replace_selection']) {
+    const at = page.indexOf(`executeCommand('${action}'`)
+    assert.ok(at > 0, action)
+    const next = page.slice(at, at + 400).split('\n').slice(1, 4).join('\n')
+    assert.match(next, new RegExp(`notifyDocEditFailed\\('${action}', \\w+, 'user'\\)`), action)
+    assert.doesNotMatch(next, /throw new Error\(.*message/, action)
+  }
 })

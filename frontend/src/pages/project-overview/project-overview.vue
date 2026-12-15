@@ -7258,7 +7258,7 @@ export default {
          }
          try {
            const result = await this.libreOfficeExecutor.executeCommand('insert_at_cursor', { text: t })
-           if (!result || result.success === false) throw new Error(result?.message || this.$t('workbench.insertFailed'))
+           if (!result || result.success === false) return this.notifyDocEditFailed('insert_at_cursor', result, 'user')
            uni.showToast({ title: this.$t('workbench.insertedToDoc'), icon: 'success' })
            // 焦点还给编辑器，Cmd+Z 才能撤掉这次插入（BUG-61）；存盘仍走正常自动保存节奏
            this.focusLibreEditorFor(this.libreOfficeExecutor)
@@ -7289,7 +7289,8 @@ export default {
              })
            }
            const r = await this.libreOfficeExecutor.executeCommand('insert_image', { dataUrl })
-           if (!r || !r.success) throw new Error((r && r.message) || this.$t('workbench.insertImageFailed'))
+           // The worker's reply goes to the editor's own notice (V01): its raw message may be Chinese in any UI language.
+           if (!r || !r.success) return this.notifyDocEditFailed('insert_image', r, 'user')
            uni.showToast({ title: this.$t('workbench.imageInserted'), icon: 'success' })
            this.focusLibreEditorFor(this.libreOfficeExecutor)
          } catch (e) {
@@ -7372,7 +7373,7 @@ export default {
         const bookmarkName = `WEB_EVID_${favId || Date.now()}`
         const internalUrl = this.wrapWpsInternalLink(`checkba://webfav?id=${encodeURIComponent(String(favId || ''))}&projectId=${encodeURIComponent(String(this.projectId || ''))}`)
         const r = await this.libreOfficeExecutor.executeCommand('insert_link_with_bookmark', { text, bookmarkName, url: internalUrl })
-        if (!r || !r.success) throw new Error((r && r.message) || this.$t('workbench.insertFailed'))
+        if (!r || !r.success) return this.notifyDocEditFailed('insert_link_with_bookmark', r, 'user')
         uni.showToast({ title: this.$t('workbench.webMarkInserted'), icon: 'success' })
       } catch (e) {
         console.error('插入网核标记失败:', e)
@@ -8606,7 +8607,7 @@ export default {
           return
         }
         const result = await this.libreOfficeExecutor.executeCommand('replace_selection', { text: markdownToPlainText(message.content) })
-        if (!result || result.success === false) throw new Error(result?.message || this.$t('workbench.replaceFailed'))
+        if (!result || result.success === false) return this.notifyDocEditFailed('replace_selection', result, 'user')
         uni.showToast({ title: this.$t('workbench.selectionReplaced'), icon: 'success' })
         return
       } catch (e) {
