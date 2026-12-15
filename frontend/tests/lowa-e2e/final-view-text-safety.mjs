@@ -81,12 +81,15 @@ function saved(bytes) {
     const out = [], body = p.replace(/<w:pPr>[\s\S]*?<\/w:pPr>/, ''), text = (s, tag) => [...s.matchAll(new RegExp(`<w:${tag}(?: [^>]*)?>([^<]*)`, 'g'))].map((m) => m[1]).join('')
     const push = (k, t) => { if (!t) return; const l = out[out.length - 1]; if (l && l[0] === k) l[1] += t; else out.push([k, t]) }
     for (const m of body.matchAll(/<w:(ins|del) [^>]*w:author="([^"]*)"[^>]*>([\s\S]*?)<\/w:\1>|<w:r[ >][\s\S]*?<\/w:r>/g)) m[1] ? push(`${m[1]}:${m[2]}`, text(m[3], 'delText') || text(m[3], 't')) : push('live', text(m[0], 't'))
+    // a tracked deletion of the paragraph mark (w:pPr/w:rPr/w:del): in the final text this paragraph runs into the next
+    const mark = (p.match(/<w:pPr>[\s\S]*?<\/w:pPr>/) || [''])[0].match(/<w:rPr>[\s\S]*?<w:(ins|del) [^>]*w:author="([^"]*)"/)
+    if (mark) out.push([`${mark[1]}-mark:${mark[2]}`, '¶'])
     return out
   })
   const notes = zip.getEntry('word/footnotes.xml') ? read(zip.readAsText('word/footnotes.xml')).filter((p) => p.length) : []
   const paras = read(zip.readAsText('word/document.xml')).concat(notes)
-  const pick = (keep) => paras.map((p) => p.filter(([k]) => keep(k)).map(([, t]) => t).join('')).join('\n')
-  return { json: JSON.stringify(paras), paras, final: pick((k) => !k.startsWith('del')), reject: pick((k) => !k.startsWith('ins')), others: paras.flat().filter(([k]) => k === 'del:' + OTHER).map(([, t]) => t).join('|') }
+  const pick = (keep, gone) => paras.map((p) => p.filter(([k]) => keep(k) && !k.includes('-mark:')).map(([, t]) => t).join('') + (p.some(([k]) => k.startsWith(gone + '-mark:')) ? '' : '\n')).join('').replace(/\n$/, '')
+  return { json: JSON.stringify(paras), paras, final: pick((k) => !k.startsWith('del'), 'del'), reject: pick((k) => !k.startsWith('ins'), 'ins'), others: paras.flat().filter(([k]) => k === 'del:' + OTHER).map(([, t]) => t).join('|') }
 }
 const shown = (s) => s.replace(/\[[^\]]*\]/g, '')
 const diff = (a, b) => { const x = a.split('\n'), y = b.split('\n'); for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return `line ${i}: want ${JSON.stringify(x[i])}, got ${JSON.stringify(y[i])}`; return '' }
@@ -135,6 +138,8 @@ const ROWS = [
   ['off: Delete at the shown end of 甲方负责[旧] joins the next paragraph', { at: ['甲方负责', 'end'] }, DEL, [['甲方负责\n乙方', '甲方负责乙方']], { off: true, doc: KEYS }],
   ['off: Backspace at the shown start of [前]丙方 joins the previous paragraph', { at: ['丙方负责', 'start'] }, BACK, [['丁方签字。\n丙方', '丁方签字。丙方']], { off: true, doc: KEYS }],
   ['off: Backspace after {field}[年] removes the field', { at: ['日。', 'start'] }, BACK, [['签订于2026日', '签订于日']], { off: true, doc: KEYS }],
+  ['tracked: Delete at the shown end of 甲方负责[旧] joins the next paragraph', { at: ['甲方负责', 'end'] }, DEL, [['甲方负责\n乙方', '甲方负责乙方']], { doc: KEYS }],
+  ['tracked: Backspace at the shown start of [前]丙方 joins the previous paragraph', { at: ['丙方负责', 'start'] }, BACK, [['丁方签字。\n丙方', '丁方签字。丙方']], { doc: KEYS }],
   ['tracked: Backspace after {field}[年] removes the field', { at: ['日。', 'start'] }, BACK, [['签订于2026日', '签订于日']], { doc: KEYS }],
 ]
 
