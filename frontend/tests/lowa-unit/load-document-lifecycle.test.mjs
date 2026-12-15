@@ -19,7 +19,7 @@ function harness({ failLoad = false, same = false, failClose = false } = {}) {
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
     context: {}, desktop: { loadComponentFromURL: () => { calls.push(['load']); return failLoad ? null : loaded } },
     mkProp: (Name, Value) => ({ Name, Value }), errStr: String, log: text => calls.push(['log', text]),
-    docKindOf: () => 'writer', isWriterDoc: () => true, docxNeedsWordDefaults: () => false,
+    docKindOf: () => 'writer', isWriterDoc: () => true, docxMissingWordDefaults: () => null, applyWordDefaults() {},
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
