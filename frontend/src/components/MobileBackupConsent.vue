@@ -11,7 +11,7 @@
             <p>{{ $t('workbench.mobileBackup.enabledIntro') }}</p>
             <p v-if="canWrite">{{ $t('workbench.mobileBackup.pending') }}</p>
             <p v-else class="backup-notice">{{ $t('workbench.mobileBackup.' + blockedReason) }}</p>
-            <p v-if="state.objectBackup?.state === 'quota_full'" role="status" class="backup-error">{{ state.objectBackup.lastError }}</p>
+            <p v-if="state.objectBackup?.state === 'quota_full'" role="status" class="backup-error">{{ quotaFullText }}</p>
             <p v-else-if="state.objectBackup?.state === 'pending'" role="status" class="backup-error">{{ $t('workbench.mobileBackup.objectPending') }} {{ state.objectBackup.lastError }}</p>
             <p v-else-if="state.objectBackup?.state === 'syncing'" role="status">{{ $t('workbench.mobileBackup.objectSyncing') }}</p>
             <p>{{ $t('workbench.mobileBackup.disableMessage') }}</p>
@@ -69,6 +69,18 @@ export default {
     blockedReason() {
       if (this.state?.cloudAccess == null) return 'planEnded'
       return this.state.billing?.accepted ? 'writesPaused' : 'accessRequired'
+    },
+    /**
+     * dev-board#2416: word the "space full" line in the current UI language from the plan size; the desktop's own
+     * text is kept only as a fallback (older desktop backends do not send quotaBytes).
+     */
+    quotaFullText() {
+      const bytes = Number(this.state?.objectBackup?.quotaBytes) || 0
+      if (bytes > 0) {
+        const gb = String(Math.floor((bytes / 1073741824) * 10) / 10).replace(/\.0$/, '')
+        return this.$t('workbench.mobileBackup.quotaFullLine', { gb })
+      }
+      return this.state?.objectBackup?.lastError || ''
     },
     backupLabel() {
       if (!this.state?.decided) return 'undecided'

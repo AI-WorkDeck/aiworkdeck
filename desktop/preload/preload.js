@@ -191,7 +191,9 @@ contextBridge.exposeInMainWorld('checkbaDesktop', {
     }
   },
   services: {
-    ensure: (name) => ipcRenderer.invoke('checkba:service-ensure', { name })
+    ensure: (name) => ipcRenderer.invoke('checkba:service-ensure', { name }),
+    // dev-board#2416: per service, whether an upgraded pack is installed but the running process still uses the old one
+    packState: () => ipcRenderer.invoke('checkba:service-pack-state')
   },
   // 本机偏好（落 ~/.aiworkdeck/prefs.json）。只做 KV 转发，键名与语义在渲染层。
   prefs: {

@@ -132,6 +132,7 @@ public class TtsService {
      *             免得存量客户端的请求体反序列化炸掉，但不再往下传。
      */
     public File generateAudio(String text, String voiceId, String rate) {
+        try (var work = com.checkba.service.pack.PackWork.start("kokoro-runtime")) {
         if (com.checkba.service.pack.BuildProfile.excludes("kokoro-service")) {
             throw new FeatureNotConfiguredException("tts",
                     LangText.of("语音合成不包含在本版本（企业洁净版）中，没有可下载的语音组件。",
@@ -184,6 +185,7 @@ public class TtsService {
             logger.error("Failed to generate audio via local Kokoro", e);
             throw new RuntimeException("Failed to generate audio: " + e.getMessage(), e);
         }
+            }
     }
 
     /**

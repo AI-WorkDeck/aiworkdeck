@@ -13,6 +13,7 @@ export default {
   outdatedLine: '版本过旧：本机为 {installed}，当前应用需要 {required} 或更高版本。请立即更新，无需重启应用。',
   updateFailedLine: '上次更新失败：{reason} 当前版本仍可继续使用。',
   updateAvailableLine: '有新版本（{latest}）可用。',
+  restartPendingLine: '新版本已装好，当前任务结束后会自动切换，无需重启应用。',
   later: '稍后再说',
   laterHint: '随时可以在“设置 → 组件管理”里下载。',
   // 面板里已就绪的组件不再给复选框，收成底部这一行（dev-board#751）

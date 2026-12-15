@@ -359,6 +359,20 @@ class ServiceManager {
     return { restarted: true }
   }
 
+  /**
+   * dev-board#2416: for a running service with a pack, the pack directory it started from and the one installed now.
+   * pending = an upgraded pack is installed but the process still runs the old one (restart deferred while busy).
+   */
+  packState(name) {
+    const d = this.descriptors.get(name)
+    const launch = this.launches.get(name)
+    const proc = this.procs.get(name)
+    if (!d || !d.packRoot || !launch || !proc || proc !== launch.process) return null
+    const current = d.packRoot(this.ctx)
+    return { running: launch.packRoot || null, current: current || null,
+      pending: !!(current && launch.packRoot && current !== launch.packRoot) }
+  }
+
   restart(name) {
     return this.runExclusive(name, 'restart', async () => {
       if (this.closing) throw new Error('services are stopping')

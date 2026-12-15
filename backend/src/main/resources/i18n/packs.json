@@ -42,5 +42,27 @@
     "vi-VN": "Thành phần PPT hiện không phản hồi (có thể đang khởi động), vì vậy chưa có gì được gửi đi. Hãy đợi một chút rồi thử lại.",
     "zh-CN": "PPT 组件暂时没有响应（可能仍在启动），因此没有发送任何内容。请稍等片刻后重试。",
     "zh-TW": "PPT 元件暫時沒有回應（可能仍在啟動），因此沒有傳送任何內容。請稍候片刻後重試。"
+  },
+  "pptComponentSwitching": {
+    "ar-SA": "تم تثبيت إصدار أحدث من مكوّن PPT، وسيبدأ العمل به بعد انتهاء المهمة الجارية (خلال دقيقة تقريبًا). لم يُرسل أي محتوى. أعد المحاولة بعد قليل.",
+    "de-DE": "Eine neuere Version der PPT-Komponente ist installiert und übernimmt, sobald die laufende Aufgabe beendet ist (meist innerhalb einer Minute). Es wurde nichts gesendet. Versuchen Sie es gleich erneut.",
+    "el-GR": "Μια νεότερη έκδοση του στοιχείου PPT έχει εγκατασταθεί και θα αναλάβει μόλις τελειώσει η τρέχουσα εργασία (συνήθως μέσα σε ένα λεπτό). Δεν στάλθηκε τίποτα. Δοκιμάστε ξανά σε λίγο.",
+    "en-US": "A newer PPT component is installed and takes over once the current task finishes (usually within a minute), so nothing was sent. Try again shortly.",
+    "es-ES": "Hay instalada una versión más reciente del componente PPT, que entrará en uso cuando termine la tarea actual (normalmente en un minuto), así que no se envió nada. Vuelva a intentarlo en breve.",
+    "fr-FR": "Une version plus récente du composant PPT est installée et prendra le relais dès la fin de la tâche en cours (en général en moins d'une minute) : rien n'a été envoyé. Réessayez dans un instant.",
+    "hi-IN": "PPT घटक का नया संस्करण इंस्टॉल हो चुका है और मौजूदा काम पूरा होते ही (आम तौर पर एक मिनट में) चालू हो जाएगा, इसलिए कुछ नहीं भेजा गया। थोड़ी देर बाद फिर से कोशिश करें।",
+    "id-ID": "Versi komponen PPT yang lebih baru sudah terpasang dan akan dipakai setelah tugas saat ini selesai (biasanya dalam satu menit), jadi tidak ada yang dikirim. Coba lagi sebentar lagi.",
+    "it-IT": "È installata una versione più recente del componente PPT, che subentrerà al termine dell'attività in corso (di solito entro un minuto), quindi non è stato inviato nulla. Riprova tra poco.",
+    "ja-JP": "新しいバージョンの PPT コンポーネントがインストール済みで、現在の処理が終わると切り替わります（通常 1 分以内）。何も送信していません。少ししてから再試行してください。",
+    "ko-KR": "새 버전의 PPT 구성 요소가 설치되어 있으며 현재 작업이 끝나면(보통 1분 이내) 전환됩니다. 아무것도 보내지 않았습니다. 잠시 후 다시 시도하세요.",
+    "ms-MY": "Versi komponen PPT yang lebih baharu telah dipasang dan akan mengambil alih sebaik sahaja tugas semasa selesai (biasanya dalam seminit), jadi tiada apa-apa dihantar. Cuba lagi sebentar lagi.",
+    "nl-NL": "Er is een nieuwere PPT-component geïnstalleerd die het overneemt zodra de huidige taak klaar is (meestal binnen een minuut), dus er is niets verzonden. Probeer het zo meteen opnieuw.",
+    "pt-BR": "Uma versão mais nova do componente PPT está instalada e entra em uso quando a tarefa atual terminar (geralmente em um minuto), então nada foi enviado. Tente de novo em instantes.",
+    "ru-RU": "Установлена более новая версия компонента PPT; она начнёт работать после завершения текущей задачи (обычно в течение минуты), поэтому ничего не отправлено. Повторите попытку чуть позже.",
+    "th-TH": "ติดตั้งคอมโพเนนต์ PPT เวอร์ชันใหม่กว่าแล้ว และจะเริ่มใช้งานเมื่องานปัจจุบันเสร็จ (โดยปกติภายในหนึ่งนาที) จึงยังไม่มีการส่งข้อมูลใด ๆ โปรดลองอีกครั้งในอีกสักครู่",
+    "tr-TR": "PPT bileşeninin daha yeni bir sürümü yüklü; mevcut görev biter bitmez (genellikle bir dakika içinde) devreye girecek. Bu yüzden hiçbir şey gönderilmedi. Birazdan yeniden deneyin.",
+    "vi-VN": "Phiên bản mới hơn của thành phần PPT đã được cài và sẽ được dùng ngay khi tác vụ hiện tại hoàn tất (thường trong vòng một phút), vì vậy chưa có gì được gửi đi. Hãy thử lại sau ít phút.",
+    "zh-CN": "新版 PPT 组件已装好，当前任务结束后（通常一分钟内）就会切换过去，因此这次没有发送任何内容。请稍后再试。",
+    "zh-TW": "新版 PPT 元件已安裝好，目前的工作結束後（通常一分鐘內）就會切換過去，因此這次沒有傳送任何內容。請稍後再試。"
   }
 }

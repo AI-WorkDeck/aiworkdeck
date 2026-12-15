@@ -29,6 +29,7 @@ export const componentDownloads = createComponentDownloadManager({
   modelDownload: (id, options) => host.model.download(id, options),
   onModelProgress: (cb) => host.model.onProgress(cb),
   ensureService: (name) => host.services.ensure(name),
+  packState: () => host.services.packState(),
   // 没有入口在前台盯着时的全局提示。uni-toast 挂在 document.body 上，
   // 用户停在哪个页面都看得到（层级已由 App.vue 统一抬到弹窗遮罩之上）。
   notify: (item, ok) => {

@@ -178,6 +178,7 @@ public class LocalAsrClient {
      * 一场两小时的会几百 MB，先拼成 byte[] 会直接把桌面端后端撑爆。
      */
     public String transcribe(File audio) throws Exception {
+        try (var work = com.checkba.service.pack.PackWork.start("asr-runtime")) {
         String boundary = "----awdasr" + Long.toHexString(System.nanoTime());
         String head = "--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"file\"; filename=\"" + audio.getName() + "\"\r\n"
@@ -197,6 +198,7 @@ public class LocalAsrClient {
                     + detail.substring(0, Math.min(200, detail.length())));
         }
         return resp.body();
+            }
     }
 
     private static InputStream multipartStream(String head, File audio, String tail) {

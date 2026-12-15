@@ -146,6 +146,26 @@ class PptxToolsTest {
         org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.pack.PackText.get("pptComponentOutdated"), refused.getMessage());
     }
 
+    /** dev-board#2416: the new pack is installed but the running service is still the old one: "switching", not "too old". */
+    @Test
+    void zeroRetentionModelWhileTheUpgradedComponentWaitsToSwitchSaysSwitching() throws Exception {
+        realRouting();
+        var packs = mock(com.checkba.service.pack.NativePackService.class);
+        when(packs.isReady("pptx-runtime")).thenReturn(true);
+        when(packs.belowMinimum(org.mockito.ArgumentMatchers.eq("pptx-runtime"), anyString())).thenReturn(false);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(pptxTools, "setNativePackService", packs);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.pack.PackText.get("pptComponentSwitching"), refused.getMessage());
+        when(packs.belowMinimum(org.mockito.ArgumentMatchers.eq("pptx-runtime"), anyString())).thenReturn(true);
+        var old = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.pack.PackText.get("pptComponentOutdated"), old.getMessage(),
+                "an installed pack below the minimum is still 'too old'");
+    }
+
     /** dev-board#2266 review: a component that cannot be asked (starting, busy, down) is not called "too old". */
     @Test
     void zeroRetentionModelWhenTheComponentCannotBeAskedSaysNotResponding() throws Exception {

@@ -115,14 +115,17 @@ public class MobileRelayClientService {
 
     /** A QUOTA_FULL answer from the cloud, with the user-facing text already built. */
     static final class QuotaFullException extends IOException {
-        QuotaFullException(String message) { super(message); }
+        /** dev-board#2416: the plan's backup space, so the screen can word the message in its own language. */
+        final long quotaBytes;
+        QuotaFullException(String message) { this(message, 0); }
+        QuotaFullException(String message, long quotaBytes) { super(message); this.quotaBytes = quotaBytes; }
     }
 
     private static QuotaFullException quotaFull(JsonNode response) {
         long quota=response.path("quotaBytes").asLong(0);
         String message=quota>0 ? CloudBillingText.get("backupQuotaFull").replace("{gb}",CloudStorageQuotaService.gigabytes(quota))
                 : response.path("message").asText(CloudBillingText.get("storageLimit"));
-        return new QuotaFullException(message);
+        return new QuotaFullException(message, Math.max(0, quota));
     }
 
     private static boolean isQuotaFull(JsonNode response) {
@@ -152,7 +155,8 @@ public class MobileRelayClientService {
         long now=System.currentTimeMillis();
         long wait=now-purgeAcceptedMillis<3*QUOTA_RECHECK_MS ? QUOTA_RECHECK_MS : QUOTA_BACKOFF_MS;
         quotaPause=new QuotaPause(now+wait, consent==null ? "" : quotaFingerprint(consent), e.getMessage());
-        versionBackupStatus=Map.of("state","quota_full","pendingObjects",Math.max(1,pending),"lastError",e.getMessage());
+        versionBackupStatus=Map.of("state","quota_full","pendingObjects",Math.max(1,pending),"lastError",e.getMessage(),
+                "quotaBytes",e.quotaBytes);
         log.info("Cloud backup space full; next attempt within {} min or when consent, plan or local history changes",
                 Math.max(1,wait/60_000));
     }

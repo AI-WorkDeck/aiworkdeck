@@ -1716,6 +1716,18 @@ ipcMain.handle('checkba:model-remove', async (_evt, payload) => {
   }
   return modelManager.remove(payload && payload.id)
 })
+// dev-board#2416: lets the Components card say "update installed, switching when the current task finishes"
+const deferredRestartLogged = new Map()
+ipcMain.handle('checkba:service-pack-state', async () => {
+  if (!services) return {}
+  const out = {}
+  for (const name of Object.keys(require('./services/pysvc-runtime').PACK_ID_BY_SERVICE)) {
+    const state = services.packState(name)
+    if (state) out[name] = { pending: state.pending }
+  }
+  return out
+})
+
 ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
   if (!services) return { ok: false, message: 'services not ready' }
   try {
@@ -2000,7 +2012,15 @@ app.whenReady().then(() => {
           if (quitInProgress || startupServices.closing) return
           for (const name of Object.keys(require('./services/pysvc-runtime').PACK_ID_BY_SERVICE)) {
             startupServices.restartIfPackChanged(name)
-              .then((r) => { if (r.restarted) console.log(`[${name}] restarted on its upgraded component`) })
+              .then((r) => {
+                if (r.restarted) { console.log(`[${name}] restarted on its upgraded component`); deferredRestartLogged.delete(name) }
+                // dev-board#2416: say once per upgrade that the switch waits for the running work to finish
+                const state = r.deferred ? startupServices.packState(name) : null
+                if (state && deferredRestartLogged.get(name) !== state.current) {
+                  deferredRestartLogged.set(name, state.current)
+                  console.log(`[${name}] upgraded component installed; restart deferred until the service is idle (${state.running} -> ${state.current})`)
+                }
+              })
               .catch((e) => console.error(`[${name}] restart after component upgrade failed`, e))
           }
         }, 60_000).unref()

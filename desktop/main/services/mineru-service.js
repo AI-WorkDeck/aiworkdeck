@@ -47,6 +47,8 @@ function createMineruDescriptor(modelManager) {
     // 运行时 pack 与模型两个门都要过：模型在但 lib 不在，spawn 出去只会 ModuleNotFoundError
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'mineru-service'),
+    // dev-board#2416: no restart onto an upgraded pack while the backend reports work on this service
+    inUse: (ctx) => require('./pysvc-runtime').backendSaysInUse(ctx, 'mineru-runtime'),
     enabled: (ctx) => !ctx.packaged
       || (!!resolveServiceRoot(ctx, 'mineru-service') && modelManager.isInstalled('mineru-models')),
     port: async (ctx) => {

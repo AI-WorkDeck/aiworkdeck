@@ -78,6 +78,7 @@ export default {
     "unreachable": "Não foi possível acessar o serviço de nuvem agora, então o backup de arquivos na nuvem não pode ser aberto. Tente novamente mais tarde; seus arquivos locais não são afetados.",
     "awaitingSync": "Sincronização pendente",
     "storageFull": "Espaço na nuvem cheio",
+    "quotaFullLine": "Seu espaço de backup na nuvem de {gb} GB está cheio. As versões locais estão seguras. Para liberar espaço, abra o histórico de versões de um projeto de que você não precisa mais e escolha “Desativar e excluir todo o histórico”",
     "paused": "Pausado",
     "planEnded": "Seu plano não está ativo, por isso os novos backups na nuvem estão pausados. Eles serão retomados após a renovação. Os arquivos locais não são afetados.",
     "writesPaused": "O backup na nuvem está pausado devido à situação de cobrança da sua conta. Verifique em Conta e cobrança. Os arquivos locais não são afetados.",

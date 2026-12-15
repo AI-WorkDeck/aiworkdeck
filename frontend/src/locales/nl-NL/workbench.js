@@ -78,6 +78,7 @@ export default {
     "unreachable": "De clouddienst is nu niet bereikbaar, dus de cloudback-up van bestanden kan niet worden geopend. Probeer het later opnieuw; uw lokale bestanden blijven ongewijzigd.",
     "awaitingSync": "Synchronisatie in behandeling",
     "storageFull": "Cloudruimte vol",
+    "quotaFullLine": "Je cloudback-upruimte van {gb} GB is vol. Lokale versies blijven bewaard. Maak ruimte vrij door de versiegeschiedenis te openen van een project dat je niet meer nodig hebt en kies „Uitschakelen en alle geschiedenis verwijderen”",
     "paused": "Gepauzeerd",
     "planEnded": "Je abonnement is niet actief, dus nieuwe cloudback-ups zijn gepauzeerd. Ze gaan verder nadat je verlengt. Lokale bestanden blijven ongewijzigd.",
     "writesPaused": "Cloudback-up is gepauzeerd vanwege de factureringsstatus van je account. Controleer dit bij Account en facturering. Lokale bestanden blijven ongewijzigd.",

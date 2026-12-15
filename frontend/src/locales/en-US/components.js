@@ -10,6 +10,7 @@ export default {
   outdatedLine: 'Out of date: version {installed} is installed and this app needs {required} or later. Update it now; no restart is needed.',
   updateFailedLine: 'The last update failed: {reason} The current version keeps working.',
   updateAvailableLine: 'A newer version ({latest}) is available.',
+  restartPendingLine: 'Update installed. It switches over when the current task finishes; no app restart is needed.',
   later: 'Not now',
   laterHint: 'You can download them any time from Settings → Components.',
   alreadyReady: 'Already installed: {names}.',

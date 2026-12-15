@@ -78,6 +78,7 @@ export default {
     "unreachable": "Layanan cloud sedang tidak dapat dijangkau, sehingga cadangan file cloud tidak dapat dibuka. Silakan coba lagi nanti; file lokal Anda tidak terpengaruh.",
     "awaitingSync": "Menunggu sinkronisasi",
     "storageFull": "Ruang cloud penuh",
+    "quotaFullLine": "Ruang cadangan cloud {gb} GB Anda penuh. Versi lokal tetap aman. Untuk mengosongkan ruang, buka riwayat versi proyek yang tidak lagi diperlukan lalu pilih “Matikan dan hapus semua riwayat”",
     "paused": "Dijeda",
     "planEnded": "Paket Anda tidak aktif, sehingga pencadangan cloud baru dijeda. Pencadangan berlanjut setelah Anda memperpanjang. File lokal tidak terpengaruh.",
     "writesPaused": "Pencadangan cloud dijeda karena status penagihan akun Anda. Periksa di Akun dan penagihan. File lokal tidak terpengaruh.",

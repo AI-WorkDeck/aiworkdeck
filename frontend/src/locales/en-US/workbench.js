@@ -79,6 +79,7 @@ export default {
     "unreachable": "Can't reach the cloud service right now, so cloud file backup can't open. Please try again later; your local files are unaffected.",
     "awaitingSync": "Pending sync",
     "storageFull": "Cloud space full",
+    "quotaFullLine": "Your {gb} GB cloud backup space is full. Local versions are safe. To free space, open the version history of a project you no longer need and choose “Turn off and delete all history”",
     "paused": "Paused",
     "planEnded": "Your plan is not active, so new cloud backups are paused. They resume after you renew. Local files are unaffected.",
     "writesPaused": "Cloud backup is paused because of your account's billing status. Open Account and billing to check it. Local files are unaffected.",

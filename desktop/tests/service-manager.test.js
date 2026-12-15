@@ -318,3 +318,29 @@ test('dev-board#2266 review: the pptx descriptor asks the backend in-use endpoin
   assert.strictEqual(await backendSaysInUse({ ports: { backend: 1 } }, 'pptx-runtime'), true, 'unreachable counts as busy')
   assert.strictEqual(await backendSaysInUse({ ports: {} }, 'pptx-runtime'), false, 'no backend in this process')
 })
+
+test('dev-board#2416: packState says when an upgraded pack waits for a busy service', async (t) => {
+  const mgr = makeManager(t)
+  let root = '/packs/x/1.0.0'
+  mgr.register(fakeDescriptor({ packRoot: () => root, inUse: async () => true }))
+  await mgr.allocatePorts()
+  await mgr.start('fake')
+  assert.deepStrictEqual(mgr.packState('fake'), { running: '/packs/x/1.0.0', current: '/packs/x/1.0.0', pending: false })
+  root = '/packs/x/1.0.1'
+  assert.deepStrictEqual(await mgr.restartIfPackChanged('fake'), { restarted: false, deferred: true })
+  assert.deepStrictEqual(mgr.packState('fake'), { running: '/packs/x/1.0.0', current: '/packs/x/1.0.1', pending: true })
+  assert.strictEqual(mgr.packState('missing'), null)
+})
+
+test('dev-board#2416: every Python component service defers its restart while the backend reports work', () => {
+  const descriptors = [
+    require('../main/services/pptx-service').createPptxDescriptor(),
+    require('../main/services/mineru-service').createMineruDescriptor({}),
+    require('../main/services/kokoro-service').createKokoroDescriptor({}),
+    require('../main/services/asr-service').createAsrDescriptor(),
+  ]
+  for (const d of descriptors) {
+    assert.strictEqual(typeof d.packRoot, 'function', d.name)
+    assert.strictEqual(typeof d.inUse, 'function', d.name + ' has an in-use probe')
+  }
+})

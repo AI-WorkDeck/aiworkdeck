@@ -51,6 +51,8 @@ function createKokoroDescriptor(modelManager) {
     // clean 档位（企业洁净版）不含 kokoro-service（GPL 的 phonemizer-fork / espeak-ng），dev-board#1941
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'kokoro-service'),
+    // dev-board#2416: no restart onto an upgraded pack while the backend reports work on this service
+    inUse: (ctx) => require('./pysvc-runtime').backendSaysInUse(ctx, 'kokoro-runtime'),
     enabled: (ctx) => !isServiceExcluded('kokoro-service') && (!ctx.packaged
       || (!!resolveServiceRoot(ctx, 'kokoro-service') && modelManager.isInstalled('kokoro-models'))),
     port: async (ctx) => {

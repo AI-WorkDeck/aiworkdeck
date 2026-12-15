@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Versione obsoleta: è installata la {installed} e questa app richiede la {required} o successiva. Aggiornala ora; non serve riavviare.",
   "updateFailedLine": "L'ultimo aggiornamento non è riuscito: {reason} La versione attuale continua a funzionare.",
   "updateAvailableLine": "È disponibile una versione più recente ({latest}).",
+  "restartPendingLine": "Aggiornamento installato. Entrerà in uso al termine dell'attività in corso; non serve riavviare l'app.",
   "later": "Non ora",
   "laterHint": "Puoi scaricarli in qualsiasi momento da Impostazioni → Componenti.",
   "alreadyReady": "Già installato: {names}.",

@@ -827,6 +827,22 @@ public class PptxTools implements AgentToolComponent {
      * @throws com.checkba.exception.FeatureNotConfiguredException 当前供应商跑不了 AI PPT（本地 Ollama / 缺 key）
      * @throws com.checkba.service.account.AccountException 平台通道密钥不可用（原样抛，不回退 BYOK key）
      */
+    /** dev-board#2416: optional, so hand-built tests need not provide it. */
+    private com.checkba.service.pack.NativePackService nativePackService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setNativePackService(com.checkba.service.pack.NativePackService nativePackService) { this.nativePackService = nativePackService; }
+
+    /** The installed pptx pack already meets the minimum, so a running service without the capability is the old one. */
+    private boolean newPackWaitsForRestart() {
+        var packs = nativePackService;
+        if (packs == null) return false;
+        var entry = com.checkba.service.pack.OptionalComponents.ALL.stream()
+                .filter(e -> "pptx-runtime".equals(e.packId())).findFirst().orElse(null);
+        return entry != null && entry.minVersion() != null && packs.isReady("pptx-runtime")
+                && !packs.belowMinimum("pptx-runtime", entry.minVersion());
+    }
+
     PptxServiceClient.ModelConfig buildModelConfig(String modelId) {
         AiModelProperties.OpenRouter orConfig = aiModelProperties.getOpenRouter();
         AiModelProperties.Provider provider = chatModelFactory.resolveProvider();
@@ -889,6 +905,11 @@ public class PptxTools implements AgentToolComponent {
                 // 组件没启动好 / 忙到超时 / 连不上：不是「版本过旧」，不发送，请稍后重试
                 throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
                         com.checkba.service.pack.PackText.get("pptComponentNotResponding"));
+            }
+            if (!supported && newPackWaitsForRestart()) {
+                // dev-board#2416：新版组件已装好、服务还没换过去（正在等当前任务结束后重启）：不发送，说「正在切换」而不是「过旧」
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentSwitching"));
             }
             if (!supported) {
                 // 旧版 PPT 组件不认 provider 对象：不发送，请用户到「设置 › 组件管理」更新。只记次数（模型 + 时间，无内容）。

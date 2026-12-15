@@ -11,6 +11,7 @@ export default {
   "outdatedLine": "Phiên bản cũ: đang cài {installed} nhưng ứng dụng này cần {required} trở lên. Hãy cập nhật ngay; không cần khởi động lại.",
   "updateFailedLine": "Lần cập nhật gần nhất đã thất bại: {reason} Phiên bản hiện tại vẫn hoạt động bình thường.",
   "updateAvailableLine": "Đã có phiên bản mới hơn ({latest}).",
+  "restartPendingLine": "Đã cài bản cập nhật. Bản này sẽ được dùng khi tác vụ hiện tại hoàn tất; không cần khởi động lại ứng dụng.",
   "later": "Để sau",
   "laterHint": "Bạn có thể tải xuống bất cứ lúc nào trong phần Cài đặt → Thành phần.",
   "alreadyReady": "Đã cài đặt: {names}.",

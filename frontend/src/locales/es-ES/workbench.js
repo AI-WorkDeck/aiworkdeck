@@ -78,6 +78,7 @@ export default {
     "unreachable": "No se puede conectar con el servicio en la nube en este momento, así que la copia de seguridad en la nube no se puede abrir. Inténtelo de nuevo más tarde; sus archivos locales no se ven afectados.",
     "awaitingSync": "Sincronización pendiente",
     "storageFull": "Espacio en la nube lleno",
+    "quotaFullLine": "Tu espacio de copia en la nube de {gb} GB está lleno. Las versiones locales están a salvo. Para liberar espacio, abre el historial de versiones de un proyecto que ya no necesites y elige «Desactivar y eliminar todo el historial»",
     "paused": "En pausa",
     "planEnded": "Su plan no está activo, por lo que las nuevas copias en la nube están en pausa. Se reanudarán cuando lo renueve. Los archivos locales no se ven afectados.",
     "writesPaused": "La copia en la nube está en pausa por el estado de facturación de su cuenta. Compruébelo en Cuenta y facturación. Los archivos locales no se ven afectados.",

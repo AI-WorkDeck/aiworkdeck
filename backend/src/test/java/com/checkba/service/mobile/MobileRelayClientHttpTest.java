@@ -1513,6 +1513,7 @@ class MobileRelayClientHttpTest {
         var status=client.backupConsent().path("objectBackup");
         assertEquals("quota_full",status.path("state").asText());
         assertTrue(status.path("lastError").asText().contains("3 GB"),status.toString());
+        assertEquals(3221225472L,status.path("quotaBytes").asLong(),"dev-board#2416: the screen words the line from the plan size");
 
         consent.set("{\"enabled\":true,\"subscriptionActive\":true,\"cloudAccess\":{\"canWrite\":true,\"epoch\":2}}");
         client.syncVersionObjectBackups();client.syncVersionObjectBackups();

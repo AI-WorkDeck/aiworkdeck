@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Versi lama: terpasang versi {installed}, sedangkan aplikasi ini memerlukan {required} atau yang lebih baru. Perbarui sekarang; tidak perlu memulai ulang.",
   "updateFailedLine": "Pembaruan terakhir gagal: {reason} Versi saat ini tetap berfungsi.",
   "updateAvailableLine": "Versi yang lebih baru ({latest}) tersedia.",
+  "restartPendingLine": "Pembaruan terpasang. Akan dipakai setelah tugas saat ini selesai; aplikasi tidak perlu dimulai ulang.",
   "later": "Nanti saja",
   "laterHint": "Anda dapat mengunduhnya kapan saja melalui Pengaturan → Komponen.",
   "alreadyReady": "Sudah terpasang: {names}.",

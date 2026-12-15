@@ -78,6 +78,7 @@ export default {
     "unreachable": "Le service cloud est injoignable pour le moment, la sauvegarde cloud des fichiers ne peut donc pas s'ouvrir. Réessayez plus tard ; vos fichiers locaux ne sont pas affectés.",
     "awaitingSync": "Synchronisation en attente",
     "storageFull": "Espace cloud plein",
+    "quotaFullLine": "Votre espace de sauvegarde cloud de {gb} Go est plein. Les versions locales sont conservées. Pour libérer de l’espace, ouvrez l’historique des versions d’un projet dont vous n’avez plus besoin et choisissez « Désactiver et supprimer tout l'historique »",
     "paused": "En pause",
     "planEnded": "Votre forfait n'est pas actif : les nouvelles sauvegardes cloud sont en pause. Elles reprendront après le renouvellement. Les fichiers locaux ne sont pas affectés.",
     "writesPaused": "La sauvegarde cloud est en pause en raison de l'état de facturation de votre compte. Consultez la page Compte et facturation. Les fichiers locaux ne sont pas affectés.",

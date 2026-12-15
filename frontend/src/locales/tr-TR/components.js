@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Eski sürüm: {installed} sürümü yüklü, bu uygulama {required} veya daha yenisini gerektiriyor. Şimdi güncelleyin; yeniden başlatma gerekmez.",
   "updateFailedLine": "Son güncelleme başarısız oldu: {reason} Mevcut sürüm çalışmaya devam ediyor.",
   "updateAvailableLine": "Daha yeni bir sürüm ({latest}) mevcut.",
+  "restartPendingLine": "Güncelleme yüklendi. Mevcut görev bittiğinde devreye girecek; uygulamayı yeniden başlatmanız gerekmez.",
   "later": "Şimdi değil",
   "laterHint": "Bunları istediğiniz zaman Ayarlar → Bileşenler bölümünden indirebilirsiniz.",
   "alreadyReady": "Zaten yüklü: {names}.",

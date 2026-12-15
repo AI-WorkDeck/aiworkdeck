@@ -158,4 +158,21 @@ async function waitForServiceHealth(service, port, timeoutMs = 10000, intervalMs
   return false
 }
 
-module.exports = { PACK_ID_BY_SERVICE, resolveServiceRoot, libDirFor, appDirFor, extractTar, checkServiceHealth, waitForServiceHealth }
+// dev-board#2266/#2416: the backend reports whether a component's service is doing work (GET /api/packs/{id}/in-use);
+// a restart onto an upgraded pack waits until it is idle. Unreachable backend or error = busy (the next check retries).
+function backendSaysInUse(ctx, packId) {
+  const port = ctx.ports && ctx.ports.backend
+  if (!port) return Promise.resolve(false) // no backend in this process: nothing can be using the service through it
+  return new Promise((resolve) => {
+    const req = require('http').get({ host: '127.0.0.1', port, path: `/api/packs/${packId}/in-use`, timeout: 3000 }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => { body += c })
+      res.on('end', () => { try { resolve(JSON.parse(body).inUse !== false) } catch (e) { resolve(true) } })
+    })
+    req.on('timeout', () => { req.destroy(); resolve(true) })
+    req.on('error', () => resolve(true))
+  })
+}
+
+module.exports = { backendSaysInUse, PACK_ID_BY_SERVICE, resolveServiceRoot, libDirFor, appDirFor, extractTar, checkServiceHealth, waitForServiceHealth }

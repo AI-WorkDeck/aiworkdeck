@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Version obsolète : la version {installed} est installée et cette application nécessite la {required} ou ultérieure. Mettez-la à jour maintenant ; aucun redémarrage n'est nécessaire.",
   "updateFailedLine": "La dernière mise à jour a échoué : {reason} La version actuelle continue de fonctionner.",
   "updateAvailableLine": "Une version plus récente ({latest}) est disponible.",
+  "restartPendingLine": "Mise à jour installée. Elle prendra effet dès la fin de la tâche en cours ; inutile de redémarrer l'application.",
   "later": "Pas maintenant",
   "laterHint": "Vous pouvez les télécharger à tout moment depuis Paramètres → Composants.",
   "alreadyReady": "Déjà installé : {names}.",

@@ -78,6 +78,7 @@ export default {
     "unreachable": "Der Cloud-Dienst ist gerade nicht erreichbar, daher lässt sich die Cloud-Dateisicherung nicht öffnen. Bitte später erneut versuchen; Ihre lokalen Dateien sind nicht betroffen.",
     "awaitingSync": "Synchronisierung ausstehend",
     "storageFull": "Cloud-Speicher voll",
+    "quotaFullLine": "Ihr Cloud-Backup-Speicher von {gb} GB ist voll. Lokale Versionen bleiben erhalten. Um Speicher freizugeben, öffnen Sie den Versionsverlauf eines Projekts, das Sie nicht mehr brauchen, und wählen Sie „Ausschalten und gesamten Verlauf löschen“",
     "paused": "Pausiert",
     "planEnded": "Ihr Tarif ist nicht aktiv, daher sind neue Cloud-Backups pausiert. Nach der Verlängerung werden sie fortgesetzt. Lokale Dateien sind nicht betroffen.",
     "writesPaused": "Das Cloud-Backup ist wegen des Abrechnungsstatus Ihres Kontos pausiert. Prüfen Sie ihn unter Konto und Abrechnung. Lokale Dateien sind nicht betroffen.",

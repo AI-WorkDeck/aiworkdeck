@@ -117,6 +117,9 @@ export function createOptionalComponentsController(deps) {
         phase: 'excluded',
       }))
       const models = deps.modelStatus ? (await deps.modelStatus()).components || [] : null
+      // dev-board#2416: an upgraded pack waiting for its service to finish the current task before switching over
+      let packState = {}
+      try { packState = (deps.packState && (await deps.packState())) || {} } catch (e) { packState = {} }
       state.items = list.map((entry) => {
         const model = models && models.find((m) => m.id === entry.modelId)
         const c = { ...entry, ...(models && entry.modelId ? { modelInstalled: model?.state === 'installed' } : {}) }
@@ -128,6 +131,7 @@ export function createOptionalComponentsController(deps) {
         // phase: idle / runtime / model / starting / ready / failed
         phase: model?.state === 'error' ? 'failed' : (c.installed && (!c.modelId || c.modelInstalled) ? 'ready' : 'idle'),
         serviceStarted: false,
+        restartPending: !!(packState[c.service] && packState[c.service].pending),
         repairRequired: !!model?.repairRequired,
         percent: 0,
         error: model?.message || '',

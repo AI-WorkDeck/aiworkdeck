@@ -4,7 +4,7 @@ const path = require('path')
 const fs = require('fs')
 const { spawn } = require('child_process')
 const { findFreePort } = require('./service-manager')
-const { resolveServiceRoot, libDirFor, appDirFor } = require('./pysvc-runtime')
+const { resolveServiceRoot, libDirFor, appDirFor, backendSaysInUse } = require('./pysvc-runtime')
 const { isServiceExcluded } = require('./build-profile')
 
 function pyBin(ctx) {
@@ -68,21 +68,6 @@ function runAlembicUpgrade(ctx) {
       if (code === 0) resolve()
       else reject(new Error(`pptx alembic migration failed: ${stderr}`))
     })
-  })
-}
-
-function backendSaysInUse(ctx, packId) {
-  const port = ctx.ports && ctx.ports.backend
-  if (!port) return Promise.resolve(false) // no backend in this process: nothing can be using the service through it
-  return new Promise((resolve) => {
-    const req = require('http').get({ host: '127.0.0.1', port, path: `/api/packs/${packId}/in-use`, timeout: 3000 }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (c) => { body += c })
-      res.on('end', () => { try { resolve(JSON.parse(body).inUse !== false) } catch (e) { resolve(true) } })
-    })
-    req.on('timeout', () => { req.destroy(); resolve(true) })
-    req.on('error', () => resolve(true))
   })
 }
 

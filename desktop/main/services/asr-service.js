@@ -59,6 +59,8 @@ function createAsrDescriptor() {
     logName: 'asr-service',
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'asr-service'),
+    // dev-board#2416: no restart onto an upgraded pack while the backend reports work on this service
+    inUse: (ctx) => require('./pysvc-runtime').backendSaysInUse(ctx, 'asr-runtime'),
     enabled: (ctx) => !ctx.packaged || !!resolveServiceRoot(ctx, 'asr-service'),
     port: async (ctx) => {
       if (process.env.CHECKBA_ASR_PORT) return Number(process.env.CHECKBA_ASR_PORT)

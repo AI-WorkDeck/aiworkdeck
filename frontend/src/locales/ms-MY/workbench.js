@@ -78,6 +78,7 @@ export default {
     "unreachable": "Perkhidmatan awan tidak dapat dicapai sekarang, jadi sandaran fail awan tidak dapat dibuka. Sila cuba lagi kemudian; fail tempatan anda tidak terjejas.",
     "awaitingSync": "Menunggu penyegerakan",
     "storageFull": "Ruang awan penuh",
+    "quotaFullLine": "Ruang sandaran awan {gb} GB anda sudah penuh. Versi tempatan selamat. Untuk mengosongkan ruang, buka sejarah versi projek yang tidak diperlukan lagi dan pilih “Matikan dan padam semua sejarah”",
     "paused": "Dijeda",
     "planEnded": "Pelan anda tidak aktif, jadi sandaran awan baharu dijeda. Sandaran akan disambung selepas anda memperbaharui. Fail setempat tidak terjejas.",
     "writesPaused": "Sandaran awan dijeda kerana status pengebilan akaun anda. Semak di Akaun dan pengebilan. Fail setempat tidak terjejas.",

@@ -78,6 +78,7 @@ export default {
     "unreachable": "Al momento il servizio cloud non è raggiungibile, quindi il backup dei file nel cloud non si apre. Riprova più tardi; i file locali non sono interessati.",
     "awaitingSync": "Sincronizzazione in sospeso",
     "storageFull": "Spazio cloud pieno",
+    "quotaFullLine": "Il tuo spazio di backup cloud da {gb} GB è pieno. Le versioni locali sono al sicuro. Per liberare spazio, apri la cronologia delle versioni di un progetto che non ti serve più e scegli «Disattiva ed elimina tutta la cronologia»",
     "paused": "In pausa",
     "planEnded": "Il tuo piano non è attivo, quindi i nuovi backup cloud sono in pausa. Riprenderanno dopo il rinnovo. I file locali non sono interessati.",
     "writesPaused": "Il backup cloud è in pausa a causa dello stato di fatturazione del tuo account. Controlla in Account e fatturazione. I file locali non sono interessati.",

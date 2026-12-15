@@ -278,3 +278,14 @@ test('2266: a failed update keeps the out-of-date flag and shows the reason', as
   assert.ok(item.error)
   assert.ok(!d.calls.includes('ensure:pptx-service'), 'no restart onto a pack that did not change')
 })
+
+test('2416: load marks a component whose upgraded pack waits for its service', async () => {
+  const d = deps({ packState: async () => ({ 'pptx-service': { pending: true } }) })
+  const c = createOptionalComponentsController(d)
+  await c.load()
+  assert.equal(c.state.items[0].restartPending, true)
+  assert.equal(c.state.items[1].restartPending, false)
+  const noHost = createOptionalComponentsController(deps({ packState: async () => { throw new Error('web edition') } }))
+  await noHost.load()
+  assert.equal(noHost.state.items[0].restartPending, false, 'no desktop host: nothing pending')
+})

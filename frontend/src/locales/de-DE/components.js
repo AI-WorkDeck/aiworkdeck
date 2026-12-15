@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Veraltet: Installiert ist Version {installed}, diese App benötigt {required} oder neuer. Jetzt aktualisieren; ein Neustart ist nicht nötig.",
   "updateFailedLine": "Die letzte Aktualisierung ist fehlgeschlagen: {reason} Die aktuelle Version funktioniert weiter.",
   "updateAvailableLine": "Eine neuere Version ({latest}) ist verfügbar.",
+  "restartPendingLine": "Aktualisierung installiert. Sie wird aktiv, sobald die laufende Aufgabe beendet ist; ein Neustart der App ist nicht nötig.",
   "later": "Nicht jetzt",
   "laterHint": "Sie können sie jederzeit unter Einstellungen → Komponenten herunterladen.",
   "alreadyReady": "Bereits installiert: {names}.",

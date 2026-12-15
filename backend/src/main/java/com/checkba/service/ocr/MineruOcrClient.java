@@ -51,6 +51,7 @@ public class MineruOcrClient {
     }
 
     public JSONObject ocrPdf(String pdfPath, boolean layout) {
+        try (var work = com.checkba.service.pack.PackWork.start("mineru-runtime")) {
         if (baseUrl.isBlank()) throw new IllegalStateException(notReady());
         File pdf = new File(pdfPath);
         if (!pdf.isFile()) throw new IllegalArgumentException("File not found: " + pdfPath);
@@ -69,6 +70,7 @@ public class MineruOcrClient {
             body = resp.body();
         }
         return parse(body, layout);
+            }
     }
 
     public static JSONObject parse(String body, boolean layout) {

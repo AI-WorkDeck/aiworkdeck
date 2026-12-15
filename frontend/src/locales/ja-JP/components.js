@@ -11,6 +11,7 @@ export default {
   "outdatedLine": "古いバージョンです：インストール済みは {installed}、このアプリには {required} 以降が必要です。今すぐ更新してください。再起動は不要です。",
   "updateFailedLine": "前回の更新に失敗しました：{reason} 現在のバージョンは引き続き使えます。",
   "updateAvailableLine": "新しいバージョン（{latest}）があります。",
+  "restartPendingLine": "更新をインストールしました。現在の処理が終わると切り替わります。アプリの再起動は不要です。",
   "later": "後で",
   "laterHint": "「設定 → コンポーネント」からいつでもダウンロードできます。",
   "alreadyReady": "インストール済み：{names}。",

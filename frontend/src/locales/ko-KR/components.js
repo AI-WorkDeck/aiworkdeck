@@ -11,6 +11,7 @@ export default {
   "outdatedLine": "오래된 버전: 설치된 버전은 {installed}이며 이 앱에는 {required} 이상이 필요합니다. 지금 업데이트하세요. 다시 시작할 필요는 없습니다.",
   "updateFailedLine": "마지막 업데이트가 실패했습니다: {reason} 현재 버전은 계속 사용할 수 있습니다.",
   "updateAvailableLine": "새 버전({latest})을 사용할 수 있습니다.",
+  "restartPendingLine": "업데이트가 설치되었습니다. 현재 작업이 끝나면 전환되며 앱을 다시 시작할 필요는 없습니다.",
   "later": "나중에",
   "laterHint": "설정 → 구성 요소에서 언제든지 다운로드할 수 있습니다.",
   "alreadyReady": "설치됨: {names}.",

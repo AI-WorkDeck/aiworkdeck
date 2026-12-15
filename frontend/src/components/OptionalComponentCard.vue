@@ -27,7 +27,7 @@
     <!-- dev-board#2266: an installed component that is out of date, has a newer version, or failed to update -->
     <text v-if="updateLine" class="oc-update" :class="{ warn: item.outdated || item.upgradeFailed }">{{ updateLine }}</text>
     <view class="oc-actions">
-      <view v-if="!selectable && item.phase === 'ready' && updateLine" class="oc-btn" :class="{ primary: item.outdated, disabled: busy }" @tap="$emit('update', item.packId)">
+      <view v-if="!selectable && item.phase === 'ready' && updateLine && !item.restartPending" class="oc-btn" :class="{ primary: item.outdated, disabled: busy }" @tap="$emit('update', item.packId)">
         {{ $t(item.upgradeFailed ? 'components.retryUpdate' : 'components.updateNow') }}
       </view>
       <view v-if="!selectable && item.phase === 'model'" class="oc-btn" @tap="$emit('cancel', item.packId)">
@@ -101,6 +101,7 @@ export default {
     updateLine() {
       const it = this.item
       if (it.phase !== 'ready' || !it.installed) return ''
+      if (it.restartPending) return this.$t('components.restartPendingLine')
       if (it.upgradeFailed) return this.$t('components.updateFailedLine', { reason: packFailureText(this.$t, it) })
       if (it.outdated) return this.$t('components.outdatedLine', { installed: it.installedVersion || '?', required: it.requiredVersion || '?' })
       if (it.updateAvailable) return this.$t('components.updateAvailableLine', { latest: it.latestVersion || '?' })

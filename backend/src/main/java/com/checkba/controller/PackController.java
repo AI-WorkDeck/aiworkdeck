@@ -95,7 +95,7 @@ public class PackController {
     /**
      * dev-board#2266: is the component's service doing work right now (a deck being generated, a task polled, an
      * export or conversion)? The desktop defers restarting the service onto an upgraded pack while this is true.
-     * Read-only, no network; only pptx-runtime reports work today, every other pack answers false.
+     * Read-only, no network; pptx-runtime, mineru-runtime, kokoro-runtime and asr-runtime report work (dev-board#2416).
      */
     @GetMapping("/{id}/in-use")
     public ResponseEntity<Map<String, Object>> inUse(
@@ -106,7 +106,8 @@ public class PackController {
         }
         Map<String, Object> result = ok();
         com.checkba.service.ai.PptxServiceClient client = "pptx-runtime".equals(packId) ? pptxServiceClient.getIfAvailable() : null;
-        result.put("inUse", client != null && client.inUse());
+        // dev-board#2416: OCR (mineru), speech synthesis (kokoro) and transcription (asr) report through PackWork
+        result.put("inUse", (client != null && client.inUse()) || com.checkba.service.pack.PackWork.inUse(packId));
         return ResponseEntity.ok(result);
     }
 

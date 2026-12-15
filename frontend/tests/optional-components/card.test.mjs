@@ -123,3 +123,12 @@ test('2266: out of date / update failed / update available lines, nothing on an 
   assert.equal(make({ ...base, outdated: true, installed: false }).updateLine, '')
   assert.match(source, /\$emit\('update', item\.packId\)/)
 })
+
+test('2416: an upgraded pack waiting for the current task shows the switching line and no Update button', () => {
+  const component = new Function('packFailureText', script.replace('export default', 'return'))(() => '')
+  const vm = Object.assign({}, component.methods, { item: { packId: 'pptx-runtime', localeKey: 'pptxRuntime', installed: true, phase: 'ready',
+    restartPending: true, outdated: true }, $t: t })
+  for (const [key, fn] of Object.entries(component.computed)) Object.defineProperty(vm, key, { get: () => fn.call(vm) })
+  assert.match(vm.updateLine, /当前任务结束后会自动切换/)
+  assert.match(source, /updateLine && !item\.restartPending" class="oc-btn"/)
+})

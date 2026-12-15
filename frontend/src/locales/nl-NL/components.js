@@ -10,6 +10,7 @@ export default {
   "outdatedLine": "Verouderd: versie {installed} is geïnstalleerd en deze app heeft {required} of nieuwer nodig. Werk nu bij; opnieuw starten is niet nodig.",
   "updateFailedLine": "De laatste update is mislukt: {reason} De huidige versie blijft werken.",
   "updateAvailableLine": "Er is een nieuwere versie ({latest}) beschikbaar.",
+  "restartPendingLine": "Update geïnstalleerd. Deze wordt actief zodra de huidige taak klaar is; de app hoeft niet opnieuw te starten.",
   "later": "Niet nu",
   "laterHint": "U kunt ze op elk moment downloaden via Instellingen → Onderdelen.",
   "alreadyReady": "Reeds geïnstalleerd: {names}.",

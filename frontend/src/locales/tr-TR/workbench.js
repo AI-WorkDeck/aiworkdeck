@@ -78,6 +78,7 @@ export default {
     "unreachable": "Bulut hizmetine şu anda ulaşılamıyor, bu yüzden bulut dosya yedeklemesi açılamıyor. Lütfen daha sonra tekrar deneyin; yerel dosyalarınız etkilenmez.",
     "awaitingSync": "Eşitleme bekliyor",
     "storageFull": "Bulut alanı dolu",
+    "quotaFullLine": "{gb} GB bulut yedekleme alanınız dolu. Yerel sürümler güvende. Yer açmak için artık gerekmeyen bir projenin sürüm geçmişini açın ve “Kapat ve tüm geçmişi sil” seçeneğini seçin",
     "paused": "Duraklatıldı",
     "planEnded": "Planınız etkin olmadığı için yeni bulut yedeklemeleri duraklatıldı. Yenilediğinizde devam eder. Yerel dosyalar etkilenmez.",
     "writesPaused": "Hesabınızın faturalandırma durumu nedeniyle bulut yedekleme duraklatıldı. Hesap ve faturalandırma bölümünden kontrol edin. Yerel dosyalar etkilenmez.",
