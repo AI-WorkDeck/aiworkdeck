@@ -234,7 +234,7 @@ const MSVC_RUNTIME_DLLS = [
   'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll',
 ]
 const MSVC_RUNTIME_DIR = '_awd_msvcrt'
-const MSVC_MIN_VERSION = [14, 40]
+const MSVC_MIN_VERSION = [14, 44]
 const SITECUSTOMIZE = `# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # dev-board#2420: put the bundled Microsoft Visual C++ runtime (${MSVC_RUNTIME_DIR}/) on the DLL search path before any
@@ -320,7 +320,7 @@ function versionAtLeast(version, min) {
 /**
  * Copy the VC++ runtime into lib/_awd_msvcrt (with VERSION.txt: name, FileVersion, sha256, source) and add
  * lib/sitecustomize.py. Source: AWD_MSVC_RUNTIME_DIR (a folder holding the DLLs), else Visual Studio's redist folder.
- * Every DLL must carry a valid Microsoft Authenticode signature and FileVersion >= 14.40.
+ * Every DLL must carry a valid Microsoft Authenticode signature and FileVersion >= 14.44 (VS 2022 17.14 toolset; review round 3 B1).
  */
 function bundleMsvcRuntime(libDir, env = process.env, deps = {}) {
   if (env.AWD_MSVC_RUNTIME_DIR && (env.CI || env.GITHUB_ACTIONS)) {

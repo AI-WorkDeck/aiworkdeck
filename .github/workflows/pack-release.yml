@@ -36,8 +36,10 @@ on:
         type: boolean
         default: false
 
+# 默认只读；只有真正打 tag / 建 GitHub Release 的 release job 拿 contents: write，
+# build_only 时该 job 整个跳过，整次运行没有写权限（dev-board#2420 review round 3）。
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # mac：litviz / drawio 是平台无关组件，随便挑一台机器产就行，图省事和
@@ -146,15 +148,17 @@ jobs:
         run: echo "name=${{ inputs.pack_id }}" | sed 's/-runtime$/-service/' >> "$GITHUB_OUTPUT"
       # dev-board#2420 (lawyer/GM): the VC++ runtime the Windows packs carry comes from a Visual Studio Build Tools
       # install we make ourselves, not the runner's preinstalled Visual Studio. Pinned fixed-version bootstrapper
-      # (LTSC 17.10.19, build 17.10.36428.16, from Microsoft's VS 2022 release history); its SHA-256 is the hex in the
-      # URL and it must carry a valid Microsoft Authenticode signature.
+      # (VS 2022 17.14.47, build 17.14.38010.16, from Microsoft's VS 2022 release history); its SHA-256 is the hex in the
+      # URL and it must carry a valid Microsoft Authenticode signature. 17.14 ships VC++ runtime 14.44, as new as the
+      # newest toolset the bundled wheels were linked with (17.10 LTSC ships 14.40, too old: review round 3 B1).
       - name: Install pinned Visual Studio Build Tools (VC++ runtime source)
         if: matrix.plat == 'win-x64'
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $sha = '99941fccf389d06d1553dc8d2d5fbce60cfe73815b4a1d665c84075c15ded1ed'
-          $url = "https://download.visualstudio.microsoft.com/download/pr/b0de59a2-e178-4d03-8408-46f021d94a15/$sha/vs_BuildTools.exe"
+          $sha = 'de480153078779146cadda957cf99c535a54faf6ec23bd7bd8b419de8c55b929'
+          $url = "https://download.visualstudio.microsoft.com/download/pr/818333a1-5ddd-4c7f-90ab-8c5c9d9fe944/$sha/vs_BuildTools.exe"
           $boot = Join-Path $env:RUNNER_TEMP 'vs_BuildTools.exe'
           Invoke-WebRequest -Uri $url -OutFile $boot
           $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $boot).Hash.ToLower()
@@ -315,8 +319,8 @@ jobs:
   #
   # if 门控：三条构建腿里总有两条被 pack_id 跳过（skipped），所以不能用默认的
   # 「needs 全部成功」；但也不能宽到 always()——那样任一腿真失败照样发半成品。
-  release:
-    name: Merge manifest and publish GitHub Release
+  merge:
+    name: Merge pack manifest
     needs: [mac, win, runtime]
     if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
@@ -348,16 +352,28 @@ jobs:
           ls -la pack-out/final
           echo "=== manifest.json ==="
           cat pack-out/final/manifest.json
-      - name: Upload merged pack (build only, no tag / release)
-        if: inputs.build_only
+      - name: Upload merged pack
         uses: actions/upload-artifact@v4
         with:
           retention-days: 7
-          name: pack-final-build-only
+          name: pack-final
           path: pack-out/final/*
           if-no-files-found: error
+
+  # 唯一有写权限、唯一打 tag / 建 Release 的 job；build_only=true 时整个跳过。
+  release:
+    name: Publish GitHub Release
+    needs: [merge]
+    if: ${{ !cancelled() && needs.merge.result == 'success' && !inputs.build_only }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pack-final
+          path: pack-out/final
       - name: Create GitHub Release
-        if: ${{ !inputs.build_only }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pack-${{ inputs.pack_id }}-v${{ inputs.version }}

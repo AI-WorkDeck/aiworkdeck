@@ -10,6 +10,10 @@ Universal CRT api-ms-win-*), the bundled CPython (python3*.dll, vcruntime140*.dl
 the importer's own directory, the bundled VC++ runtime in lib/_awd_msvcrt (on the DLL path via lib/sitecustomize.py),
 or a directory the package itself puts on the DLL path (delvewheel "<pkg>.libs", "torch/lib"). Anything else fails.
 Exit code 1 lists each missing DLL with the modules that need it.
+
+Version rule (review round 3, B1): Microsoft supports a mix of toolsets only when the redistributable is at least as new
+as the newest toolset any component was built with. The bundled lib/_awd_msvcrt/msvcp140.dll FileVersion (major.minor)
+must therefore be >= the highest MSVC linker version (14.x) of any module that imports msvcp140*.dll; otherwise exit 1.
 """
 import os
 import struct
@@ -73,13 +77,36 @@ def imports(path):
     return out
 
 
+def linker_version(path):
+    """(major, minor) linker version from the PE optional header, or None."""
+    with open(path, "rb") as f:
+        b = f.read(4096)
+    if b[:2] != b"MZ" or len(b) < 0x40:
+        return None
+    pe = struct.unpack_from("<I", b, 0x3C)[0]
+    if pe + 28 > len(b) or b[pe:pe + 4] != b"PE\0\0":
+        return None
+    return b[pe + 26], b[pe + 27]
+
+
+def file_version(path):
+    """(major, minor, build, revision) from the VS_FIXEDFILEINFO of a DLL's version resource, or None."""
+    with open(path, "rb") as f:
+        b = f.read()
+    i = b.find(b"\xbd\x04\xef\xfe")
+    if i < 0 or i + 16 > len(b):
+        return None
+    ms, ls = struct.unpack_from("<II", b, i + 8)
+    return ms >> 16, ms & 0xFFFF, ls >> 16, ls & 0xFFFF
+
+
 def on_dll_path_by_package(lib, d):
     rel = os.path.relpath(d, lib).replace("\\", "/")
     return rel.endswith(".libs") or rel == "torch/lib" or rel == MSVCRT_DIR
 
 
 def check(lib):
-    """Return (missing imports, number of native files scanned)."""
+    """Return (missing imports, number of native files scanned, newest MSVC linker among msvcp140* importers)."""
     present = defaultdict(set)  # dll name -> dirs
     for d, _, files in os.walk(lib):
         for f in files:
@@ -87,20 +114,42 @@ def check(lib):
     path_dirs = {d for dirs in present.values() for d in dirs if on_dll_path_by_package(lib, d)}
     missing = defaultdict(set)
     scanned = 0
+    newest = None  # ((major, minor), module) of the newest MSVC-linked msvcp140* importer
     for d, _, files in os.walk(lib):
         for f in files:
             if not f.lower().endswith((".pyd", ".dll")):
                 continue
             scanned += 1
-            for name in imports(os.path.join(d, f)):
-                n = name.lower()
+            full = os.path.join(d, f)
+            names = [n.lower() for n in imports(full)]
+            if any(n.startswith("msvcp140") for n in names) and os.path.relpath(d, lib) != MSVCRT_DIR:
+                lv = linker_version(full)
+                if lv and lv[0] == 14 and (newest is None or lv > newest[0]):
+                    newest = (lv, os.path.relpath(full, lib))
+            for n in names:
                 if n in SYSTEM or n in PYTHON or n.startswith(("api-ms-win-", "ext-ms-")):
                     continue
                 where = present.get(n, set())
                 if d in where or where & path_dirs:
                     continue
-                missing[n].add(os.path.relpath(os.path.join(d, f), lib))
-    return missing, scanned
+                missing[n].add(os.path.relpath(full, lib))
+    return missing, scanned, newest
+
+
+def runtime_too_old(lib, newest):
+    """An error line when the bundled msvcp140 is older than the newest toolset that links against it, else None."""
+    if newest is None:
+        return None
+    dll = os.path.join(lib, MSVCRT_DIR, "msvcp140.dll")
+    if not os.path.isfile(dll):
+        return None  # not bundled: the missing-import check reports it
+    fv = file_version(dll)
+    if fv is None:
+        return f"{MSVCRT_DIR}/msvcp140.dll has no readable FileVersion"
+    if fv[:2] < newest[0]:
+        return (f"{MSVCRT_DIR}/msvcp140.dll is {'.'.join(map(str, fv))}, older than toolset "
+                f"{'.'.join(map(str, newest[0]))} used to link {newest[1]}")
+    return None
 
 
 def main():
@@ -111,12 +160,20 @@ def main():
     if not os.path.isdir(lib):
         print(f"check-win-dll-deps: {lib} is not a directory")
         return 1
-    missing, scanned = check(lib)
+    missing, scanned, newest = check(lib)
     if scanned == 0:
         # A wrong path or an empty lib must not pass the gate (review S1).
         print(f"check-win-dll-deps: no .pyd/.dll files under {lib}; refusing to pass an empty scan")
         return 1
+    too_old = runtime_too_old(lib, newest)
+    if newest:
+        print(f"check-win-dll-deps: newest MSVC toolset among msvcp140 importers: "
+              f"{'.'.join(map(str, newest[0]))} ({newest[1]})")
+    if too_old:
+        print(f"check-win-dll-deps: {too_old}")
     if not missing:
+        if too_old:
+            return 1
         print(f"check-win-dll-deps: every native import is satisfied ({scanned} files)")
         return 0
     print("check-win-dll-deps: DLLs a clean Windows PC would not find:")
