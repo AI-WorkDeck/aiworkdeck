@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderAll, ROOT, PALETTE_PATH } from './generate-tokens.mjs'
 
-const EXPECTED_SHA256 = '28207fe027c68c0b6f71a450f7310f15e69e24123ea4d0a4b0b861458e826029'
+const EXPECTED_SHA256 = 'bb7cdc8549148f591f2d558c1ea1d55487b224cb3acbdf06c85cfea001f08c95'
 
 /** 声明值与复算值允许的偏差（作者手算时的四舍五入余量） */
 const CONTRAST_TOLERANCE = 0.05
@@ -142,7 +142,7 @@ for (const [key, declared] of Object.entries(palette.contrast || {})) {
 
 // 四项必须被声明——漏声明等于把闸拆掉。
 for (const theme of ['light', 'dark']) {
-  for (const k of [`${theme}/text-on-bg`, `${theme}/text-2-on-bg`, ...(theme === 'light' ? ['light/text-3-on-bg'] : [])]) {
+  for (const k of [`${theme}/text-on-bg`, `${theme}/text-2-on-bg`, `${theme}/text-3-on-bg`]) {
     if (!seen.has(k)) fail(`contrast 缺少必声明项 ${k}`)
   }
   if (![...seen].some((k) => k.startsWith(`${theme}/`) && /accent/i.test(k))) {

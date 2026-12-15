@@ -1557,4 +1557,140 @@ class ChatModelFactoryTest {
         assertEquals(claude, factory.namedHelperModelId(claude, claude), "名单内的点名模型照用");
         assertEquals(qwen, factory.namedHelperModelId(qwen, "qwen/qwen3.7-flash"), "会话不在约束下照用点名模型");
     }
+
+    /** 起一个假 OpenRouter，把收到的请求体记下来；BYOK 通道，只发合成文字。 */
+    private java.util.List<com.fasterxml.jackson.databind.JsonNode> captureBodies(ThrowingRunnable action) throws Exception {
+        var bodies = new java.util.concurrent.CopyOnWriteArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(exchange.getRequestBody());
+            bodies.add(body);
+            boolean stream = body.path("stream").asBoolean();
+            byte[] reply = (stream ? "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                    : "{\"id\":\"x\",\"object\":\"chat.completion\",\"created\":1,\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", stream ? "text/event-stream" : "application/json");
+            exchange.sendResponseHeaders(200, reply.length); exchange.getResponseBody().write(reply); exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            setDbProvider("OPENROUTER");
+            properties.getOpenRouter().setApiKey("sk-or-synthetic");
+            properties.getOpenRouter().setBaseUrl(url);
+            factory.treatAsOpenRouterEndpointForTest(url);
+            action.run();
+        } finally { server.stop(0); }
+        return bodies;
+    }
+
+    private interface ThrowingRunnable { void run() throws Exception; }
+
+    private void sendSuggestion(String requested, String turnModel) {
+        String model = factory.suggestionModelId(requested, turnModel);
+        if (model != null) factory.getChatModel(model, java.time.Duration.ofSeconds(5), 256).generate("synthetic");
+    }
+
+    @Test
+    @DisplayName("0.94.4 复审 F1：零留存的一轮，建议只发给这一轮的模型本身且带 zdr=true；浏览器的模型不参与")
+    void suggestionAfterAZeroRetentionTurnUsesOnlyTheTurnModel() throws Exception {
+        helperRouting();
+        properties.getOpenRouter().setDefaultModel("moonshotai/kimi-k3");
+        String claude = "anthropic/claude-sonnet-5.5";
+        var bodies = captureBodies(() -> {
+            sendSuggestion("auto", claude);
+            sendSuggestion("moonshotai/kimi-k3", claude);
+            sendSuggestion(claude, claude);
+            sendSuggestion("auto", "moonshotai/kimi-k3");
+        });
+        assertEquals(java.util.List.of(claude, claude, claude, "moonshotai/kimi-k3"),
+                bodies.stream().map(b -> b.path("model").asText()).toList(),
+                "零留存的一轮：浏览器报什么都用这一轮的模型；名单外的一轮照旧用浏览器的选择");
+        for (var body : bodies.subList(0, 3)) assertTrue(body.path("provider").path("zdr").asBoolean(), body.toString());
+        assertFalse(bodies.get(3).path("provider").path("zdr").asBoolean());
+    }
+
+    @Test
+    @DisplayName("0.94.4 复审 S3：不知道这一轮是哪个模型跑的，零留存开着就不发建议，哪怕浏览器给了具体模型")
+    void unknownTurnModelSendsNoSuggestionEvenWithAConcreteBrowserModel() throws Exception {
+        helperRouting();
+        properties.getOpenRouter().setDefaultModel("anthropic/claude-sonnet-5.5");
+        var bodies = captureBodies(() -> {
+            assertNull(factory.suggestionModelId("moonshotai/kimi-k3", null));
+            assertNull(factory.suggestionModelId("anthropic/claude-sonnet-5.5", null), "名单内的浏览器模型也不行");
+            assertNull(factory.suggestionModelId("auto", " "));
+            sendSuggestion("moonshotai/kimi-k3", null);
+        });
+        assertTrue(bodies.isEmpty(), bodies.toString());
+    }
+
+    @Test
+    @DisplayName("0.94.4 复审 S4：国际站平台通道（AWD_CLOUD）上零留存一轮的建议请求体带 zdr=true")
+    void internationalPlatformSuggestionCarriesTheZeroRetentionFilter() throws Exception {
+        helperRouting();
+        properties.getOpenRouter().setDefaultModel("moonshotai/kimi-k3");
+        String claude = "anthropic/claude-sonnet-5.5";
+        var bodies = captureBodies(() -> {
+            setDbProvider("AWD_CLOUD");
+            doReturn(new PlatformAiKeyService.Resolved("sk-or-synthetic-platform", "fp", null)).when(platformAiChannel).connection();
+            PlatformAiUserScope.call(7L, () -> { sendSuggestion("auto", claude); return null; });
+            PlatformAiUserScope.call(7L, () -> { sendSuggestion("auto", "deepseek/deepseek-v4-flash"); return null; });
+        });
+        assertEquals(2, bodies.size());
+        assertEquals(claude, bodies.get(0).path("model").asText());
+        assertEquals("deepseek/deepseek-v4-flash", bodies.get(1).path("model").asText());
+        for (var body : bodies) assertTrue(body.path("provider").path("zdr").asBoolean(), body.toString());
+        verify(creditsGate, atLeastOnce()).ensureCredits(7L);
+    }
+
+    @Test
+    @DisplayName("0.94.4 复审 F1：加不上零留存过滤就不发建议；国内百炼与本地模型照旧")
+    void suggestionIsDroppedWithoutAZeroRetentionRouteAndOtherChannelsAreUnchanged() {
+        helperRouting();
+        String claude = "anthropic/claude-sonnet-5.5";
+        setDbProvider("OPENROUTER");
+        properties.getOpenRouter().setDefaultModel("moonshotai/kimi-k3");
+        properties.getOpenRouter().setBaseUrl("https://proxy.example/v1");
+        assertNull(factory.suggestionModelId("auto", claude));
+        assertNull(factory.suggestionModelId(claude, claude));
+        assertEquals("auto", factory.suggestionModelId("auto", "moonshotai/kimi-k3"));
+
+        setDbProvider("OLLAMA");
+        assertEquals(AiModelProperties.Provider.OLLAMA,
+                factory.resolveTarget(factory.suggestionModelId("auto", claude), false).channel(), "本地模型不改走云端");
+
+        setDbProvider("AWD_CLOUD");
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", mock(PlatformModelCatalog.class));
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        assertEquals("auto", factory.suggestionModelId("auto", "qwen3.8-max"), "国内站照旧");
+        assertEquals("auto", factory.suggestionModelId("auto", null));
+    }
+
+    @Test
+    @DisplayName("0.94.4 复审 F2：版面检查在零留存下用能看图的默认模型自己；不能看图或加不上过滤就拒绝，不回落")
+    void standaloneVisionUsesTheZeroRetentionDefaultModelItselfOrRefuses() throws Exception {
+        helperRouting();
+        String claude = "anthropic/claude-sonnet-5.5";
+        var bodies = captureBodies(() -> {
+            properties.getOpenRouter().setDefaultModel(claude);
+            String model = factory.standaloneVisionModelId();
+            assertEquals(claude, model);
+            factory.getChatModel(model, java.time.Duration.ofSeconds(5)).generate("synthetic");
+            properties.getOpenRouter().setDefaultModel("deepseek/deepseek-v4-flash");
+            assertNull(factory.standaloneVisionModelId(), "默认模型不能看图");
+            properties.getOpenRouter().setDefaultModel("moonshotai/kimi-k3");
+            assertEquals(AllowedModels.QWEN_3_7_FLASH.getModelId(), factory.standaloneVisionModelId(), "名单外照旧用辅助模型");
+        });
+        assertEquals(1, bodies.size());
+        assertTrue(bodies.get(0).path("provider").path("zdr").asBoolean(), bodies.get(0).toString());
+        properties.getOpenRouter().setDefaultModel(claude);
+        properties.getOpenRouter().setBaseUrl("https://proxy.example/v1");
+        assertNull(factory.standaloneVisionModelId(), "加不上过滤");
+    }
+
+    @Test
+    void defaultModelVisionNoticeCoversEveryAppLanguage() {
+        assertEquals(java.util.Arrays.stream(com.checkba.util.AppLocale.values()).map(com.checkba.util.AppLocale::code)
+                .collect(java.util.stream.Collectors.toSet()), ChatModelFactory.ZERO_RETENTION_DEFAULT_NO_VISION.keySet());
+    }
 }

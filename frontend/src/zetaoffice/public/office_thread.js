@@ -2424,6 +2424,65 @@ function parseFontSizePt(v) {
   const num = Number(s.replace(/(pt|磅|号)$/i, '').trim());
   return (isFinite(num) && num > 0) ? num : null;
 }
+// docx 里有没有样式部件：只看 ZIP 中央目录的文件名，不解压。读不出目录时当作有（不动文档）。
+function docxHasStyles(u8) {
+  for (let i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) {
+    if (u8[i] !== 0x50 || u8[i + 1] !== 0x4b || u8[i + 2] !== 5 || u8[i + 3] !== 6) continue;
+    const view = new DataView(u8.buffer, u8.byteOffset + i, 22);
+    const size = view.getUint32(12, true), start = view.getUint32(16, true);
+    if (start + size > i) return true;
+    let names = '';
+    for (let k = start; k < start + size; k++) names += String.fromCharCode(u8[k]);
+    return names.toLowerCase().includes('/styles.xml');
+  }
+  return true;
+}
+// 样式部件里有没有 docDefaults（Word 只有两样都没有时才按自己的 Normal 模板显示）。用引擎自带的 ZIP 读取，
+// 读不出来当作有（不动文档）。
+function docxStylesHaveDefaults(url) {
+  const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+  const name = zip.hasByName('word/styles.xml') ? 'word/styles.xml' : null;
+  if (!name) return true;
+  const stream = zip.getByName(name);
+  const chunks = [];
+  for (;;) {
+    const out = {};
+    const n = stream.readBytes(out, 65536);
+    if (!(n > 0)) break;
+    chunks.push(out.val);
+  }
+  try { stream.closeInput(); } catch (e) {}
+  let text = '';
+  for (const c of chunks) for (let i = 0; i < c.length; i++) text += String.fromCharCode(c[i] & 0xff);
+  return /<(?:\w+:)?docDefaults[\s>\/]/.test(text);
+}
+function docxNeedsWordDefaults(u8, url) {
+  return !docxHasStyles(u8) || !docxStylesHaveDefaults(url);
+}
+// 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
+// 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
+// Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
+// 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
+function noStylesDocxProfile(text) {
+  const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
+  const letters = (String(text).match(/\p{L}/gu) || []).length;
+  if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
+  return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
+}
+function applyNoStylesDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  for (const k of ['CharHeight', 'CharHeightAsian', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, p.pt));
+  d.setPropertyValue('CharFontName', p.latin);
+  d.setPropertyValue('CharFontNameAsian', p.asian);
+  // Word 缺省开着孤行控制（段落首尾至少两行同页），引擎缺省是关的，不补会让分页跟 Word 不一样
+  for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
+  if (p.afterMm != null) {
+    d.setPropertyValue('ParaBottomMargin', p.afterMm);
+    d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
+  }
+  log('load_document: 无样式部件，按' + (p.lang === 'zh' ? '中文' : '西文') + '缺省 ' + p.pt + ' 磅 / no styles part, ' + p.lang + ' defaults');
+}
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {
   const sources = [ps, fallbackPs];
@@ -6725,6 +6784,37 @@ function resolveRedlinesWhere(pred, action) {
   return { success: true, action: action, resolved: resolved, kept: cur.rest.length };
 }
 const HIDDEN_FONT_NAME = /^AWD .+ Metric$/;
+// ---- [主题] 视图边角的底色（dev-board#2292）-------------------------------
+// 深色下引擎仍按浅色 StyleSettings 画三处：Excel 网格下方那条空底（工作表标签藏起来后
+// 引擎照样留着它的高度，露出视图窗口自己的底色）、左上角全选格、滚动条交角与分割柄
+// （PPT 只有交角，Word 没有）。这些都是真子窗口，窗口的 StyleSettings 运行时可写，所以
+// 不用引擎补丁。只改屏幕，不碰文档；浅色从未改过时什么都不做。
+// 色值 = roles.dark 的 bg / border（design/tokens/awd-palette.json），改配色时一起改。
+let appThemeMode = 'light', viewFrameDefaults = null;
+const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
+function paintViewFrame() {
+  const dark = appThemeMode === 'dark';
+  if (!dark && !viewFrameDefaults) return;
+  try {
+    const root = ctrl.getFrame().getComponentWindow();
+    if (!viewFrameDefaults) {
+      const now = {};
+      for (const k in VIEW_FRAME_DARK) now[k] = root.StyleSettings[k];
+      viewFrameDefaults = now;
+    }
+    const colors = dark ? VIEW_FRAME_DARK : viewFrameDefaults;
+    const paint = (w, depth) => {
+      try { for (const k in colors) w.StyleSettings[k] = colors[k]; } catch (e) { /* 这个窗口不支持就跳过 */ }
+      if (depth > 2 || typeof w.getWindows !== 'function') return;
+      const kids = w.getWindows();
+      // 装着滚动条的那层容器：空底（Excel 的条、PPT 的交角）露的是它自己的背景
+      if (depth > 0 && kids.length > 2 && docKindOf() !== 'writer') w.setBackground(colors.FaceColor);
+      for (const c of kids) if (c) paint(c, depth + 1);
+    };
+    paint(root, 0);
+  } catch (e) { log('view frame colours: ' + errStr(e)); }
+}
+
 const EXEC = {
   get_review_layout(p) { return reviewLayout(p); },
   set_review_balloons(p) {
@@ -7787,14 +7877,14 @@ const EXEC = {
   // patch_dark_page_text）只在屏幕上改画白色；PPT 幻灯片有自己的背景，不受影响。
   // 只改屏幕绘制，文档内容、打印与 PDF 导出仍是原色。纸面色 = roles.dark.surface。
   // 配置项运行时可写（与 setRedlineAuthor 同一机制）；色值与 --awd-canvas 令牌同源
-  // （light #DEE6E1 / dark #141210，见 design/tokens/awd-palette.json 的
+  // （light #DEE6E1 / dark #101413，见 design/tokens/awd-palette.json 的
   // roles.light.canvas / roles.dark.canvas，editor.html 头部那份令牌表同值），
   // 两边不一致会在 iframe 底与画布之间露出一圈异色缝。本文件跑在 worker 里没有
   // DOM，读不到 CSS 自定义属性，所以只能是数字字面量——改配色时跟着色源一起改。
   set_app_theme(p) {
     const mode = p && p.mode === 'dark' ? 'dark' : 'light';
-    const color = mode === 'dark' ? 0x141210 : 0xDEE6E1;
-    const docColor = mode === 'dark' ? 0x221F1A : 0xFFFFFF;
+    const color = mode === 'dark' ? 0x101413 : 0xDEE6E1;
+    const docColor = mode === 'dark' ? 0x1C2221 : 0xFFFFFF;
     try {
       const provider = context.getServiceManager().createInstanceWithContext(
         'com.sun.star.configuration.ConfigurationProvider', context);
@@ -7821,6 +7911,8 @@ const EXEC = {
         misc.replaceByName('ApplicationAppearance', shortAny(mode === 'dark' ? 2 : 1));
         misc.commitChanges();
       } catch (e) { /* 配置项缺失时只是滚动条不跟着变 */ }
+      appThemeMode = mode;
+      paintViewFrame();
       // 滚动条、标尺是子窗口，配色改完不会自己重画；整窗连同子窗口失效一次。
       try { ctrl.getFrame().getContainerWindow().invalidate(1 | 8); } catch (e) { /* CHILDREN | UPDATE */ }
       return { success: true, mode, scheme: schemeName };
@@ -8217,6 +8309,8 @@ const EXEC = {
         // 纯视图开关，但 Calc 把它记成文档改动（台账 B10：Excel 5/95 打开后就被自动保存改写）
         withViewOnlyChange(() => ctrl.setPropertyValue('HasSheetTabs', !!req.sheetTabs));
         out.applied.sheetTabs = !!ctrl.getPropertyValue('HasSheetTabs');
+        // 网格让出来的那条空底上会留着旧的行号（深色下打开时看得见），整窗重画一次
+        ctrl.getFrame().getComponentWindow().invalidate(1 | 8); // CHILDREN | UPDATE
       } catch (e) { out.sheetTabsErr = errStr(e); }
     }
     if (req.rulers != null) {
@@ -8645,6 +8739,7 @@ const EXEC = {
       try { installModifyListener(xModel); } catch (e) { log('XModifyListener 安装失败 / install failed: ' + errStr(e)); }
       // _default keeps modified components alive. Close only after successful
       // replacement: 33 retained models exhausted LOWA's 1 GiB heap (#1121).
+      paintViewFrame(); // 新文档的视图窗口是新建的，深色要重新上一次
       if (!previous) post('ui_ready');
       if (previous && previous !== loaded) {
         try { previous.setModified(false); previous.close(true); }
@@ -8669,6 +8764,8 @@ const EXEC = {
     const bytes = Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength));
 
     const errs = [];
+    // 没有缺省字号的 docx（没有样式部件，或样式部件里没有 docDefaults）按 Word 的缺省补上（dev-board#2357）
+    let wordDefaults = false;
 
     // Strategy 1: write bytes into MEMFS, load the file by URL (extension drives
     // filter auto-detection — same as perf_load's proven storeToURL/load path).
@@ -8684,8 +8781,10 @@ const EXEC = {
       const stream = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
+      try { if (ext === 'docx') wordDefaults = docxNeedsWordDefaults(u8, url); } catch (e) { log('docxNeedsWordDefaults: ' + errStr(e)); }
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
+        try { if (wordDefaults) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -8702,6 +8801,7 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
+        try { if (ext === 'docx' && (wordDefaults || !docxHasStyles(u8))) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };

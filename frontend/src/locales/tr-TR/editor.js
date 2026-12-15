@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Sayfa düzeni kontrolü: sayfa seçin",
     "pagesHint": "Ardışık sayfalar, örn. 1-6; her kontrolde en fazla 6 sayfa",
     "badPages": "1–6 ardışık sayfa girin, örneğin 2-4.",
-    "consent": "Mevcut belgenin {startPage}–{endPage} arası sayfaları görsel olarak işlenecek ve yardımcı modelinize gönderilecektir. Bu işlem yaklaşık bir dakika sürebilir ve model kredisi kullanır. Belge değiştirilmez. Daha az sayfa varsa yalnızca mevcut sayfalar kontrol edilir. Devam edilsin mi?",
+    "consent": "Mevcut belgenin {startPage}–{endPage} arası sayfaları görsel olarak işlenecek ve varsayılan veya yardımcı modelinize gönderilecektir. Bu işlem yaklaşık bir dakika sürebilir ve model kredisi kullanır. Belge değiştirilmez. Daha az sayfa varsa yalnızca mevcut sayfalar kontrol edilir. Devam edilsin mi?",
     "start": "Düzeni kontrol et",
     "cancel": "Şimdi değil",
     "busy": "Sayfa düzeni kontrol ediliyor…",

@@ -119,7 +119,7 @@ try {
   await settle()
   const light = await page.$eval(`${latestCard()} .q-choice`, el => getComputedStyle(el).backgroundColor)
   const dark = darkTheme.bg
-  assert.equal(dark, 'rgb(34, 31, 26)', `深色下选项底色应取深色 --awd-surface（${darkTheme.token}）`)
+  assert.equal(dark, 'rgb(28, 34, 33)', `深色下选项底色应取深色 --awd-surface（${darkTheme.token}）`)
   assert.notEqual(dark, light, '选项底色必须随主题切换（只用 --awd-* 令牌）')
 
   const postsBefore = await page.evaluate(() => window.chatPosts.length)

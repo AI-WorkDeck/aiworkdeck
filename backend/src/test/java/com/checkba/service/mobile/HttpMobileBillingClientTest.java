@@ -50,7 +50,11 @@ class HttpMobileBillingClientTest {
     @Test
     void signInChangesReadsOnePageAndRejectsAnUnreadableOne() throws Exception {
         var page = stubbed(200, "{\"last\":9,\"changes\":[{\"id\":4,\"accountId\":\"acc\",\"all\":false,\"at\":\"2026-12-15T01:02:03.004Z\","
-                + "\"keys\":[{\"hash\":\"abc\",\"createdAt\":\"2026-12-14T01:02:03.004Z\"}]}]}").signInChanges(3);
+                + "\"keys\":[{\"hash\":\"abc\",\"createdAt\":\"2026-12-14T01:02:03.004Z\"}]},"
+                + "{\"id\":5,\"accountId\":\"gone\",\"all\":true,\"deleted\":true,\"at\":\"2026-12-15T01:02:03.004Z\",\"keys\":[]}]}").signInChanges(3);
+        assertEquals("cloud", om.readTree(lastRequest.get()).path("reader").asText(), "names itself so the website can tell it has read");
+        assertFalse(page.changes().get(0).deleted());
+        assertTrue(page.changes().get(1).deleted());
         assertEquals("sign-in-changes", om.readTree(lastRequest.get()).path("action").asText());
         assertEquals(3, om.readTree(lastRequest.get()).path("after").asLong());
         assertEquals(9, page.last());

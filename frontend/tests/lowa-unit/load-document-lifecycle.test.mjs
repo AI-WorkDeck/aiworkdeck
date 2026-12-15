@@ -19,9 +19,9 @@ function harness({ failLoad = false, same = false, failClose = false } = {}) {
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
     context: {}, desktop: { loadComponentFromURL: () => { calls.push(['load']); return failLoad ? null : loaded } },
     mkProp: (Name, Value) => ({ Name, Value }), errStr: String, log: text => calls.push(['log', text]),
-    docKindOf: () => 'writer', isWriterDoc: () => true,
+    docKindOf: () => 'writer', isWriterDoc: () => true, docxNeedsWordDefaults: () => false,
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
-    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {},
+    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
   }
   const run = vm.runInNewContext(`({ ${method} }).load_document`, context)

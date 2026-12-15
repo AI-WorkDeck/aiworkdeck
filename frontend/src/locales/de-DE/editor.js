@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Layoutprüfung: Seiten auswählen",
     "pagesHint": "Aufeinanderfolgende Seiten, z. B. 1-6; maximal 6 pro Prüfung",
     "badPages": "Bitte 1–6 aufeinanderfolgende Seiten eingeben, z. B. 2-4.",
-    "consent": "Die Seiten {startPage}–{endPage} des aktuellen Dokuments werden als Bilder gerendert und zur Prüfung an Ihr Hilfsmodell gesendet. Dies kann etwa eine Minute dauern und verbraucht Modellguthaben. Das Dokument bleibt unverändert. Sind weniger Seiten vorhanden, werden nur diese geprüft. Fortfahren?",
+    "consent": "Die Seiten {startPage}–{endPage} des aktuellen Dokuments werden als Bilder gerendert und zur Prüfung an Ihr Standard- oder Hilfsmodell gesendet. Dies kann etwa eine Minute dauern und verbraucht Modellguthaben. Das Dokument bleibt unverändert. Sind weniger Seiten vorhanden, werden nur diese geprüft. Fortfahren?",
     "start": "Layout prüfen",
     "cancel": "Nicht jetzt",
     "busy": "Layout wird geprüft…",

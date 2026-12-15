@@ -66,10 +66,9 @@ public class DocumentVisualReviewService {
     }
 
     private Result inspect(Long userId, Long projectId, Request req, byte[] bytes) throws java.io.IOException {
-        // dev-board#2280 Q3：不属于某个会话的看图调用，零留存时直接不看（零留存辅助模型不能看图）
-        if (models.zeroRetentionHelpersActive())
-            throw new IllegalArgumentException(ChatModelFactory.zeroRetentionNoVisionNotice());
-        String modelId = models.auxModelIdInEffect();
+        // dev-board#2280 Q3：不属于某个会话的看图调用，零留存时用默认模型自己看，它不能看图就不看
+        String modelId = models.standaloneVisionModelId();
+        if (modelId == null) throw new IllegalArgumentException(ChatModelFactory.zeroRetentionDefaultNoVisionNotice());
         if (!models.effectiveModelSupportsVision(modelId))
             throw new IllegalArgumentException(LangText.of("当前辅助模型不支持图像，请在设置中选择支持视觉的辅助模型后重试；本次未调用模型", "The current auxiliary model does not support vision; please select a vision-capable auxiliary model in Settings and retry. No model was called."));
         List<Content> content = new ArrayList<>();
@@ -102,7 +101,7 @@ public class DocumentVisualReviewService {
             }
         }
         models.ensurePaidAccess(userId);
-        var response = models.getAuxChatModel(Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
+        var response = models.getChatModel(modelId, Duration.ofSeconds(75)).generate(List.of(UserMessage.from(content)));
         if (response != null && response.tokenUsage() != null)
             usage.recordUsage(projectId, userId, modelId, response.tokenUsage(), null);
         String report = response == null || response.content() == null ? null : response.content().text();

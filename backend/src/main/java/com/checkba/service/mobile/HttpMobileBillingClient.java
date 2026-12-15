@@ -54,6 +54,10 @@ public class HttpMobileBillingClient implements MobileBillingClient {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
+    /** 读登录变更清单时报上自己是哪台服务器（cloud / case），官网据此判断注销行是否都已处理（dev-board#2372）。 */
+    @Value("${account.sign-in-changes.reader:cloud}")
+    private String reader = "cloud";
+
     public HttpMobileBillingClient(
             @Value("${mobile.billing.base-url:}") String baseUrl,
             @Value("${mobile.billing.secret:}") String secret,
@@ -107,6 +111,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("action", "sign-in-changes");
         body.put("after", after);
+        body.put("reader", reader);
         JsonNode json = call(body);
         if (!json.path("changes").isArray() || !json.path("last").isIntegralNumber()) throw unavailable();
         try {
@@ -117,7 +122,7 @@ public class HttpMobileBillingClient implements MobileBillingClient {
                     keys.add(new AccountKeyRef(k.path("hash").asText(), java.time.Instant.parse(k.path("createdAt").asText())));
                 }
                 changes.add(new SignInChange(c.path("id").asLong(), c.path("accountId").asText(), c.path("all").asBoolean(),
-                        java.time.Instant.parse(c.path("at").asText()), keys));
+                        java.time.Instant.parse(c.path("at").asText()), keys, c.path("deleted").asBoolean(false)));
             }
             return new SignInChanges(changes, json.get("last").asLong());
         } catch (java.time.DateTimeException e) {

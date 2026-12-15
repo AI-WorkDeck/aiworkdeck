@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Revisión de diseño: elegir páginas",
     "pagesHint": "Páginas consecutivas, p. ej. 1-6; hasta 6 por revisión",
     "badPages": "Introduce de 1 a 6 páginas consecutivas, por ejemplo 2-4.",
-    "consent": "Las páginas {startPage}–{endPage} del documento actual se procesarán como imágenes y se enviarán a tu modelo auxiliar. Esto puede tardar alrededor de un minuto y consume créditos del modelo. El documento no se modifica. Si existen menos páginas, solo se revisarán esas páginas. ¿Continuar?",
+    "consent": "Las páginas {startPage}–{endPage} del documento actual se procesarán como imágenes y se enviarán a tu modelo predeterminado o auxiliar. Esto puede tardar alrededor de un minuto y consume créditos del modelo. El documento no se modifica. Si existen menos páginas, solo se revisarán esas páginas. ¿Continuar?",
     "start": "Revisar diseño",
     "cancel": "Ahora no",
     "busy": "Revisando diseño…",

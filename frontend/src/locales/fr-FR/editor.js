@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Vérification de la mise en page : choisir les pages",
     "pagesHint": "Pages consécutives, ex. 1-6 ; jusqu’à 6 par vérification",
     "badPages": "Saisissez 1 à 6 pages consécutives, par exemple 2-4.",
-    "consent": "Les pages {startPage} à {endPage} du document actuel seront converties en images et envoyées à votre modèle auxiliaire. Cela peut prendre environ une minute et consomme des crédits de modèle. Le document reste inchangé. S’il comporte moins de pages, seules les pages existantes seront vérifiées. Continuer ?",
+    "consent": "Les pages {startPage} à {endPage} du document actuel seront converties en images et envoyées à votre modèle par défaut ou auxiliaire. Cela peut prendre environ une minute et consomme des crédits de modèle. Le document reste inchangé. S’il comporte moins de pages, seules les pages existantes seront vérifiées. Continuer ?",
     "start": "Vérifier la mise en page",
     "cancel": "Pas maintenant",
     "busy": "Vérification de la mise en page…",

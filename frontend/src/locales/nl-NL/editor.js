@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Lay-outcontrole: kies pagina's",
     "pagesHint": "Opeenvolgende pagina's, bijv. 1-6; maximaal 6 per controle",
     "badPages": "Voer 1–6 opeenvolgende pagina's in, bijvoorbeeld 2-4.",
-    "consent": "Pagina's {startPage}–{endPage} van het huidige document worden als afbeeldingen gerenderd en naar uw hulpmodel gestuurd. Dit kan ongeveer een minuut duren en verbruikt modeltegoed. Het document blijft ongewijzigd. Als er minder pagina's zijn, worden alleen die pagina's gecontroleerd. Doorgaan?",
+    "consent": "Pagina's {startPage}–{endPage} van het huidige document worden als afbeeldingen gerenderd en naar uw standaard- of hulpmodel gestuurd. Dit kan ongeveer een minuut duren en verbruikt modeltegoed. Het document blijft ongewijzigd. Als er minder pagina's zijn, worden alleen die pagina's gecontroleerd. Doorgaan?",
     "start": "Lay-out controleren",
     "cancel": "Nu niet",
     "busy": "Lay-out controleren…",

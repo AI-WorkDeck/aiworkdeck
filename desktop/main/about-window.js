@@ -46,7 +46,7 @@ p { margin: 0 0 16px; }
 nav { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 18px 0; margin: 4px 0 18px; border-top: 1px solid var(--awd-border); border-bottom: 1px solid var(--awd-border); }
 a { color: var(--awd-accent-text); text-underline-offset: 3px; }
 a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
-@media (prefers-color-scheme: dark) { :root { --awd-text: #EDE9DF; --awd-text-2: #B0AA9C; --awd-surface: #221F1A; --awd-border: #3D372E; --awd-accent-text: #89A8A0; } }
+@media (prefers-color-scheme: dark) { :root { --awd-text: #E6EBE9; --awd-text-2: #B5BFBB; --awd-surface: #1C2221; --awd-border: #36403D; --awd-accent-text: #93B9AA; } }
 </style></head><body><header><h1>AI WorkDeck</h1><p class="version">${t({ zh: '版本', en: 'Version' })} ${escapeHtml(versionText())}</p></header>
 <main>
 <p>${escapeHtml(t(legalNotices.copyright))}${englishNotice('copyright')}</p>

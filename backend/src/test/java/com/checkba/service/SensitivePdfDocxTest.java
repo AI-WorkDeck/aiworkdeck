@@ -73,6 +73,8 @@ class SensitivePdfDocxTest {
         Path out = Path.of(redacted.path());
         assertTrue(out.toString().endsWith(".docx"));
         assertTrue(redacted.name().endsWith(".docx") && redacted.name().startsWith("contract"), redacted.name());
+        assertEquals(21, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(Files.newInputStream(out)),
+                "no language set = zh-CN interface = 10.5 pt (dev-board#2357)");
         String xml = allXml(out);
         for (String secret : List.of("Starriver", "13800001111", "zhang.san@example.com")) assertFalse(xml.contains(secret), "leaked " + secret);
         String code = mapping.tokenFor(COMPANY).orElseThrow();

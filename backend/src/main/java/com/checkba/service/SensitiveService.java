@@ -431,7 +431,7 @@ public class SensitiveService {
         for (String page : pages) chars += page.length();
         if (chars > maxPdfDocxChars) throw pdfTooLarge();
         Path docx = Files.createTempFile("awd-pdf-text-", ".docx");
-        try (XWPFDocument out = new XWPFDocument(); var stream = Files.newOutputStream(docx)) {
+        try (XWPFDocument out = com.checkba.util.DocxDefaults.apply(new XWPFDocument()); var stream = Files.newOutputStream(docx)) {
             for (int page = 0; page < pages.size(); page++) {
                 String[] lines = pages.get(page).replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]", "").split("\\r?\\n");
                 for (int i = 0; i < lines.length; i++) {

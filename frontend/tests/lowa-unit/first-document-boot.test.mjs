@@ -24,7 +24,7 @@ function harness(kind = 'writer') {
     HOUSE_DEFAULT_PROFILE: {}, readConfigLocale: () => ({}), IMPORT_FILTERS: {},
     docKindOf: () => state.xModel ? kind : 'unknown', isWriterDoc: () => kind === 'writer',
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
-    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {},
+    installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {}, paintViewFrame() {},
     mkProp: (Name, Value) => ({ Name, Value }), CANCELLED: {}, INFLIGHT: {},
     RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), setRedlineAuthor() {}, AI_AUTHOR: 'QA',
     noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,

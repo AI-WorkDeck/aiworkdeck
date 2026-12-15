@@ -3,6 +3,8 @@
 
 package com.checkba.storage;
 
+import com.checkba.util.DocxDefaults;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
@@ -47,11 +49,17 @@ public final class NewDocumentTemplates {
         return "en-US".equalsIgnoreCase(appLanguage == null ? "" : appLanguage.trim()) ? Paper.LETTER : Paper.A4;
     }
 
-    /** Resource name of the blank template for a lower-case extension (docx/xlsx/pptx); null if none. */
-    public static String resourceFor(String extension, Paper paper) {
+    /**
+     * Resource name of the blank template for a lower-case extension (docx/xlsx/pptx); null if none.
+     * Word templates also follow the interface language (dev-board#2357): Chinese gets the 10.5 pt
+     * {@code -zh} file, every other language the 11 pt one (null/blank = app default, zh-CN, as in
+     * {@link DocxDefaults#halfPointsFor}). xlsx/pptx don't depend on it.
+     */
+    public static String resourceFor(String extension, Paper paper, String appLanguage) {
         String suffix = paper == Paper.LETTER ? "letter" : "a4";
+        boolean zh = DocxDefaults.halfPointsFor(appLanguage) == DocxDefaults.HALF_POINTS_ZH;
         return switch (extension) {
-            case "docx" -> RESOURCE_DIR + "blank-" + suffix + ".docx";
+            case "docx" -> RESOURCE_DIR + "blank-" + suffix + (zh ? "-zh" : "") + ".docx";
             case "xlsx" -> RESOURCE_DIR + "blank-" + suffix + ".xlsx";
             case "pptx" -> RESOURCE_DIR + "blank-16x9.pptx";
             default -> null;

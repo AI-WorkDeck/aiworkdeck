@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Controllo impaginazione: scegli pagine",
     "pagesHint": "Pagine consecutive, es. 1-6; fino a 6 per controllo",
     "badPages": "Inserisci 1–6 pagine consecutive, ad esempio 2-4.",
-    "consent": "Le pagine {startPage}–{endPage} del documento corrente verranno renderizzate come immagini e inviate al modello ausiliario. L'operazione può richiedere circa un minuto e utilizza crediti del modello. Il documento resta invariato. Se ci sono meno pagine, verranno controllate solo quelle presenti. Continuare?",
+    "consent": "Le pagine {startPage}–{endPage} del documento corrente verranno renderizzate come immagini e inviate al modello predefinito o ausiliario. L'operazione può richiedere circa un minuto e utilizza crediti del modello. Il documento resta invariato. Se ci sono meno pagine, verranno controllate solo quelle presenti. Continuare?",
     "start": "Controlla impaginazione",
     "cancel": "Non ora",
     "busy": "Controllo impaginazione in corso…",

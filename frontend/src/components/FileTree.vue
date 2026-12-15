@@ -5354,11 +5354,24 @@ export default {
   box-shadow: var(--awd-shadow-card);
 }
 
-/* mint 亮绿底两个主题下都是亮色，行内文字必须钉配对的深墨色，
-   不能跟 --awd-text 走（深色主题下它是浅色，浮在亮底上读不出来） */
+/* 浅色主题的选中底是 mint，行内文字（文件名、引用次数）钉配对的深墨色 */
 .tree-list .tree-item.tree-item-selected .tree-item-name,
+.tree-list .tree-item.tree-item-selected .tree-item-ref-count,
+.tree-list .tree-item.tree-item-multi-selected .tree-item-ref-count,
 .tree-list .tree-item.tree-item-multi-selected .tree-item-name {
   color: var(--awd-text-on-mint);
+}
+
+/* 深色主题：压暗的松绿底 + 浅字，文件类型图标也看得清（dev-board#2292） */
+html[data-theme='dark'] .tree-list .tree-item.tree-item-selected,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected {
+  background-color: color-mix(in srgb, var(--awd-accent) 45%, var(--awd-surface)) !important;
+}
+html[data-theme='dark'] .tree-list .tree-item.tree-item-selected .tree-item-name,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-selected .tree-item-ref-count,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-item-ref-count,
+html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-item-name {
+  color: var(--awd-text);
 }
 
 /* Removed vertical bar indicators to avoid conflict with Tag Strip */
