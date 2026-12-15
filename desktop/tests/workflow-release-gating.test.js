@@ -336,10 +336,28 @@ test('pack-release.yml：两条老腿只在 litigation-visual 时跑，runtime �
     assert.strictEqual(PACK_RELEASE_DOC.jobs[job].if, "inputs.pack_id == 'litigation-visual'", job)
   }
   assert.strictEqual(PACK_RELEASE_DOC.jobs.runtime.if, "inputs.pack_id != 'litigation-visual'")
-  // 三条腿里必有两条被 if 跳过（skipped），release 的门控不能用「全成功」写法，
+  // 三条腿里必有两条被 if 跳过（skipped），merge 的门控不能用「全成功」写法，
   // 否则永远不跑；但也不能宽到 always()——那样任一腿失败照发半成品。
-  assert.match(String(PACK_RELEASE_DOC.jobs.release.if), /!cancelled\(\)/)
-  assert.match(String(PACK_RELEASE_DOC.jobs.release.if), /failure/)
+  const { merge, release } = PACK_RELEASE_DOC.jobs
+  assert.deepStrictEqual([].concat(merge.needs), ['mac', 'win', 'runtime'])
+  assert.match(String(merge.if), /!cancelled\(\)/)
+  assert.match(String(merge.if), /failure/)
+  // 发布只在 merge 成功之后，且 build_only 时整个跳过（dev-board#2420）。
+  assert.deepStrictEqual([].concat(release.needs), ['merge'])
+  assert.match(String(release.if), /needs\.merge\.result == 'success'/)
+  assert.match(String(release.if), /!inputs\.build_only/)
+})
+
+test('pack-release.yml：默认只读，只有 release job 有 contents: write，build_only 是布尔输入（dev-board#2420）', () => {
+  assert.deepStrictEqual(PACK_RELEASE_DOC.permissions, { contents: 'read' })
+  for (const [id, job] of Object.entries(PACK_RELEASE_DOC.jobs)) {
+    const write = job.permissions && Object.values(job.permissions).includes('write')
+    assert.strictEqual(Boolean(write), id === 'release', id)
+    const publishes = (job.steps || []).some((s) => typeof s.uses === 'string' && s.uses.startsWith('softprops/action-gh-release'))
+    assert.strictEqual(publishes, id === 'release', id)
+  }
+  assert.strictEqual(PACK_RELEASE_DOC.on.workflow_dispatch.inputs.build_only.type, 'boolean')
+  assert.strictEqual(PACK_RELEASE_DOC.on.workflow_dispatch.inputs.build_only.default, false)
 })
 
 test('master 暖缓存与安装包实际消费的缓存路径、key 和运行时参数一致', () => {
