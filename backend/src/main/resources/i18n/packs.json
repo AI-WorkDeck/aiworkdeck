@@ -4,7 +4,7 @@
     "de-DE": "Das ausgewählte Modell erfordert Zero Data Retention, aber die installierte PPT-Komponente ist zu alt, um diese Vorgabe weiterzugeben. Es wurde nichts gesendet. Aktualisieren Sie die PPT-Komponente unter Einstellungen › Komponenten und versuchen Sie es erneut; ein Neustart der App ist nicht nötig.",
     "el-GR": "Το επιλεγμένο μοντέλο απαιτεί μηδενική διατήρηση δεδομένων, αλλά το εγκατεστημένο στοιχείο PPT είναι παλιό και δεν μεταβιβάζει αυτή την απαίτηση. Δεν στάλθηκε τίποτα. Ενημερώστε το στοιχείο PPT από Ρυθμίσεις › Στοιχεία (Components) και δοκιμάστε ξανά· δεν χρειάζεται επανεκκίνηση της εφαρμογής.",
     "en-US": "The selected model requires zero data retention, but the installed PPT component is too old to pass that on, so nothing was sent. Update the PPT component in Settings › Components and try again; no app restart is needed.",
-    "es-ES": "El modelo seleccionado exige retención cero de datos, pero el componente PPT instalado es demasiado antiguo para transmitir ese requisito, así que no se envió nada. Actualiza el componente PPT en Ajustes › Componentes y vuelve a intentarlo; no hace falta reiniciar la aplicación.",
+    "es-ES": "El modelo seleccionado exige retención cero de datos, pero el componente PPT instalado es demasiado antiguo para transmitir ese requisito, así que no se envió nada. Actualice el componente PPT en Ajustes › Componentes y vuelva a intentarlo; no hace falta reiniciar la aplicación.",
     "fr-FR": "Le modèle sélectionné exige une conservation zéro des données, mais le composant PPT installé est trop ancien pour transmettre cette exigence : rien n'a été envoyé. Mettez à jour le composant PPT dans Paramètres › Composants, puis réessayez ; inutile de redémarrer l'application.",
     "hi-IN": "चुने गए मॉडल के लिए शून्य डेटा प्रतिधारण ज़रूरी है, लेकिन इंस्टॉल किया गया PPT घटक पुराना है और यह शर्त आगे नहीं भेजता, इसलिए कुछ नहीं भेजा गया। सेटिंग्स › घटक में PPT घटक अपडेट करें और फिर से कोशिश करें; ऐप दोबारा शुरू करने की ज़रूरत नहीं है।",
     "id-ID": "Model yang dipilih mewajibkan tanpa penyimpanan data, tetapi komponen PPT yang terpasang terlalu lama untuk meneruskan syarat itu, jadi tidak ada yang dikirim. Perbarui komponen PPT di Pengaturan › Komponen lalu coba lagi; aplikasi tidak perlu dimulai ulang.",
@@ -20,5 +20,27 @@
     "vi-VN": "Mô hình đã chọn yêu cầu không lưu giữ dữ liệu, nhưng thành phần PPT đã cài quá cũ nên không chuyển được yêu cầu này, vì vậy chưa có gì được gửi đi. Hãy cập nhật thành phần PPT trong Cài đặt › Thành phần rồi thử lại; không cần khởi động lại ứng dụng.",
     "zh-CN": "所选模型要求零数据留存，但本机的 PPT 组件版本过旧，无法传递这项要求，因此没有发送任何内容。请到「设置 › 组件管理」更新 PPT 组件后重试；更新后无需重启应用。",
     "zh-TW": "所選模型要求零資料留存，但本機的 PPT 元件版本過舊，無法傳遞這項要求，因此沒有傳送任何內容。請到「設定 › 元件管理」更新 PPT 元件後重試；更新後無需重新啟動應用程式。"
+  },
+  "pptComponentNotResponding": {
+    "ar-SA": "مكوّن PPT لا يستجيب الآن (ربما ما زال يبدأ التشغيل)، لذا لم يُرسل أي محتوى. انتظر لحظة ثم أعد المحاولة.",
+    "de-DE": "Die PPT-Komponente antwortet gerade nicht (sie startet möglicherweise noch). Es wurde nichts gesendet. Warten Sie einen Moment und versuchen Sie es erneut.",
+    "el-GR": "Το στοιχείο PPT δεν αποκρίνεται αυτή τη στιγμή (ίσως ακόμη ξεκινά). Δεν στάλθηκε τίποτα. Περιμένετε λίγο και δοκιμάστε ξανά.",
+    "en-US": "The PPT component is not responding right now (it may still be starting), so nothing was sent. Wait a moment and try again.",
+    "es-ES": "El componente PPT no responde en este momento (puede que aún se esté iniciando), así que no se envió nada. Espere un momento y vuelva a intentarlo.",
+    "fr-FR": "Le composant PPT ne répond pas pour l'instant (il est peut-être encore en cours de démarrage) : rien n'a été envoyé. Patientez un instant, puis réessayez.",
+    "hi-IN": "PPT घटक अभी जवाब नहीं दे रहा है (शायद अभी शुरू हो रहा है), इसलिए कुछ नहीं भेजा गया। थोड़ा रुककर फिर से कोशिश करें।",
+    "id-ID": "Komponen PPT sedang tidak merespons (mungkin masih dimulai), jadi tidak ada yang dikirim. Tunggu sebentar lalu coba lagi.",
+    "it-IT": "Il componente PPT al momento non risponde (potrebbe essere ancora in avvio), quindi non è stato inviato nulla. Attendi un momento e riprova.",
+    "ja-JP": "PPT コンポーネントが現在応答していません（まだ起動中の可能性があります）。何も送信していません。少し待ってから再試行してください。",
+    "ko-KR": "PPT 구성 요소가 지금 응답하지 않습니다(아직 시작 중일 수 있습니다). 아무것도 보내지 않았습니다. 잠시 후 다시 시도하세요.",
+    "ms-MY": "Komponen PPT tidak bertindak balas sekarang (mungkin masih dimulakan), jadi tiada apa-apa dihantar. Tunggu sebentar dan cuba lagi.",
+    "nl-NL": "De PPT-component reageert nu niet (hij start mogelijk nog), dus er is niets verzonden. Wacht even en probeer het opnieuw.",
+    "pt-BR": "O componente PPT não está respondendo agora (pode ainda estar iniciando), então nada foi enviado. Aguarde um momento e tente de novo.",
+    "ru-RU": "Компонент PPT сейчас не отвечает (возможно, он ещё запускается), поэтому ничего не отправлено. Подождите немного и повторите попытку.",
+    "th-TH": "คอมโพเนนต์ PPT ยังไม่ตอบสนองในขณะนี้ (อาจกำลังเริ่มทำงาน) จึงยังไม่มีการส่งข้อมูลใด ๆ โปรดรอสักครู่แล้วลองอีกครั้ง",
+    "tr-TR": "PPT bileşeni şu anda yanıt vermiyor (hâlâ başlıyor olabilir); bu yüzden hiçbir şey gönderilmedi. Biraz bekleyip yeniden deneyin.",
+    "vi-VN": "Thành phần PPT hiện không phản hồi (có thể đang khởi động), vì vậy chưa có gì được gửi đi. Hãy đợi một chút rồi thử lại.",
+    "zh-CN": "PPT 组件暂时没有响应（可能仍在启动），因此没有发送任何内容。请稍等片刻后重试。",
+    "zh-TW": "PPT 元件暫時沒有回應（可能仍在啟動），因此沒有傳送任何內容。請稍候片刻後重試。"
   }
 }

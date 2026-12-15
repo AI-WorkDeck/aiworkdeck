@@ -40,6 +40,7 @@ import java.util.regex.Pattern;
  * - POST /{id}/install      异步安装，幂等（admin）
  * - POST /{id}/upgrade      异步追新，有新版才换（admin）
  * - POST /{id}/uninstall    卸载（admin）
+ * - GET  /{id}/in-use       组件服务是否正在干活（dev-board#2266，桌面端据此推迟换新重启）
  *
  * 鉴权模式与 SkillController 一致：X-Session-Id → userId → AdminAccessService
  * （桌面单机全员管理员）。
@@ -58,6 +59,8 @@ public class PackController {
     private final ModelPresence modelPresence;
     private final PackAutoInstaller packAutoInstaller;
     private final PluginService pluginService;
+    /** dev-board#2266: lazy, so pack endpoints never depend on the AI PPT client being constructible. */
+    private final org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PptxServiceClient> pptxServiceClient;
 
     @GetMapping("/list")
     public ResponseEntity<Map<String, Object>> list(
@@ -86,6 +89,24 @@ public class PackController {
         }
         Map<String, Object> result = ok();
         result.put("status", statusOf(packId));
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * dev-board#2266: is the component's service doing work right now (a deck being generated, a task polled, an
+     * export or conversion)? The desktop defers restarting the service onto an upgraded pack while this is true.
+     * Read-only, no network; only pptx-runtime reports work today, every other pack answers false.
+     */
+    @GetMapping("/{id}/in-use")
+    public ResponseEntity<Map<String, Object>> inUse(
+            @PathVariable("id") String packId,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (!isLoggedIn(sessionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error(LangText.of("未登录", "Not signed in")));
+        }
+        Map<String, Object> result = ok();
+        com.checkba.service.ai.PptxServiceClient client = "pptx-runtime".equals(packId) ? pptxServiceClient.getIfAvailable() : null;
+        result.put("inUse", client != null && client.inUse());
         return ResponseEntity.ok(result);
     }
 

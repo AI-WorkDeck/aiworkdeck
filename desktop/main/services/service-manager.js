@@ -349,6 +349,12 @@ class ServiceManager {
     if (proc.exitCode != null || proc.signalCode != null) return { restarted: false }
     const now = d.packRoot(this.ctx)
     if (!now || now === launch.packRoot) return { restarted: false }
+    // A deck being generated (or any job the backend reports) would be killed: try again on the next check.
+    if (d.inUse) {
+      let busy = true
+      try { busy = await d.inUse(this.ctx) } catch (e) { busy = true }
+      if (busy) return { restarted: false, deferred: true }
+    }
     await this.restart(name)
     return { restarted: true }
   }

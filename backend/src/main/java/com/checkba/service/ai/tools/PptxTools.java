@@ -879,15 +879,25 @@ public class PptxTools implements AgentToolComponent {
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
         config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
         config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
-        // 旧版 PPT 组件不认 provider 对象（不转发零留存要求）：不发送，请用户到「设置 › 组件管理」更新（dev-board#2266）。
-        // 只记次数（模型 + 时间，无内容）。
-        if ((config.getTextProviderRouting() != null || config.getImageProviderRouting() != null)
-                && !pptxServiceClient.supportsProviderRouting()) {
-            log.warn("PPT call refused: installed pptx component predates provider_routing;"
-                    + " textModel={} imageModel={} count={}", textModel, imageModel,
-                    UNFILTERED_PPT_SENDS.incrementAndGet());
-            throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
-                    com.checkba.service.pack.PackText.get("pptComponentOutdated"));
+        // dev-board#2266：只有「要求零留存」的模型（zdr-models，且确实要带 provider 对象）才必须由组件转发；
+        // 只是「优先某家供应商」的模型（如 kimi-k3 优先 Wafer）在旧组件上照常发送，丢掉的只是优先级。
+        boolean zdrRequired = (config.getTextProviderRouting() != null && chatModelFactory.isZdrForced(textModel))
+                || (config.getImageProviderRouting() != null && chatModelFactory.isZdrForced(imageModel));
+        if (zdrRequired) {
+            Boolean supported = pptxServiceClient.providerRoutingSupport();
+            if (supported == null) {
+                // 组件没启动好 / 忙到超时 / 连不上：不是「版本过旧」，不发送，请稍后重试
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentNotResponding"));
+            }
+            if (!supported) {
+                // 旧版 PPT 组件不认 provider 对象：不发送，请用户到「设置 › 组件管理」更新。只记次数（模型 + 时间，无内容）。
+                log.warn("PPT call refused: installed pptx component predates provider_routing;"
+                        + " textModel={} imageModel={} count={}", textModel, imageModel,
+                        UNFILTERED_PPT_SENDS.incrementAndGet());
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentOutdated"));
+            }
         }
         return config;
     }

@@ -91,24 +91,79 @@ class PptxToolsTest {
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
         when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq("anthropic/claude-sonnet-5.5"),
                 anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"zdr\":true}");
+        when(chatModelFactory.isZdrForced("anthropic/claude-sonnet-5.5")).thenReturn(true);
         long before = PptxTools.UNFILTERED_PPT_SENDS.get();
-        when(pptxServiceClient.supportsProviderRouting()).thenReturn(false);
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
         var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
                 () -> pptxTools.buildModelConfig(null));
         org.junit.jupiter.api.Assertions.assertEquals("ai-ppt-component", refused.getFeature());
         org.junit.jupiter.api.Assertions.assertTrue(refused.getMessage().contains("PPT"), refused.getMessage());
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "old component counted");
-        when(pptxServiceClient.supportsProviderRouting()).thenReturn(true);
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(true);
         var config = pptxTools.buildModelConfig(null);
         org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "a current component gets the filter");
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "new component not counted");
+    }
+
+    /** A real ChatModelFactory with the shipped ai.provider-routing (application.yml), for routing decisions. */
+    private ChatModelFactory realRouting() throws Exception {
+        var sources = new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("application", new org.springframework.core.io.ClassPathResource("application.yml"));
+        var binder = new org.springframework.boot.context.properties.bind.Binder(
+                org.springframework.boot.context.properties.source.ConfigurationPropertySources.from(sources.get(0)));
+        var routing = binder.bind("ai.provider-routing", com.checkba.config.AiProviderRoutingProperties.class).get();
+        var settings = mock(com.checkba.service.SystemSettingService.class);
+        when(settings.get(anyString(), org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> inv.getArgument(1));
+        var real = new ChatModelFactory(new AiModelProperties(), settings, mock(PlatformAiChannel.class),
+                mock(com.checkba.service.ai.PlatformCreditsGate.class), mock(com.checkba.service.ai.PlatformUsageAccountant.class),
+                new com.checkba.service.ai.AuxModelResolver(settings, com.checkba.service.ai.AllowedModels.QWEN_3_7_FLASH.getModelId()),
+                new com.checkba.service.telemetry.TelemetryService(mock(com.checkba.repository.TelemetryEventRepository.class),
+                        new com.checkba.service.telemetry.InstallIdentityService(System.getProperty("java.io.tmpdir")), "test"));
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(real, "setProviderRoutingForTest", routing, 30);
+        when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenAnswer(i -> real.privacyProviderJson(i.getArgument(0), i.getArgument(1), i.getArgument(2), i.getArgument(3)));
+        when(chatModelFactory.isZdrForced(org.mockito.ArgumentMatchers.any())).thenAnswer(i -> real.isZdrForced(i.getArgument(0)));
+        return real;
+    }
+
+    /**
+     * dev-board#2266 review: a model that only PREFERS a provider (kimi-k3 → Wafer) is not zero-retention; on an old
+     * component the deck is still made (only the preference is lost). A forced zero-retention model is refused.
+     * Real routing from application.yml.
+     */
+    @Test
+    void preferredProviderModelOnAnOldComponentIsSentAndOnlyZdrModelsAreRefused() throws Exception {
+        var real = realRouting();
+        org.junit.jupiter.api.Assertions.assertFalse(real.isZdrForced("moonshotai/kimi-k3"));
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("moonshotai/kimi-k3");
+        var config = org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertNotNull(config.getTextProviderRouting(), "the preference object exists; an old component just ignores it");
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.pack.PackText.get("pptComponentOutdated"), refused.getMessage());
+    }
+
+    /** dev-board#2266 review: a component that cannot be asked (starting, busy, down) is not called "too old". */
+    @Test
+    void zeroRetentionModelWhenTheComponentCannotBeAskedSaysNotResponding() throws Exception {
+        realRouting();
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(null);
+        long before = PptxTools.UNFILTERED_PPT_SENDS.get();
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.pack.PackText.get("pptComponentNotResponding"), refused.getMessage());
+        org.junit.jupiter.api.Assertions.assertEquals(before, PptxTools.UNFILTERED_PPT_SENDS.get(), "not counted as an old component");
     }
 
     /** No zero-retention routing for the model: an old component keeps working (nothing to filter). */
     @Test
     void anOrdinaryModelOnAnOldPptComponentStillWorks() {
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
-        when(pptxServiceClient.supportsProviderRouting()).thenReturn(false);
+        when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> pptxTools.buildModelConfig(null));
     }
 

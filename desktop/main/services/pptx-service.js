@@ -71,6 +71,21 @@ function runAlembicUpgrade(ctx) {
   })
 }
 
+function backendSaysInUse(ctx, packId) {
+  const port = ctx.ports && ctx.ports.backend
+  if (!port) return Promise.resolve(false) // no backend in this process: nothing can be using the service through it
+  return new Promise((resolve) => {
+    const req = require('http').get({ host: '127.0.0.1', port, path: `/api/packs/${packId}/in-use`, timeout: 3000 }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => { body += c })
+      res.on('end', () => { try { resolve(JSON.parse(body).inUse !== false) } catch (e) { resolve(true) } })
+    })
+    req.on('timeout', () => { req.destroy(); resolve(true) })
+    req.on('error', () => resolve(true))
+  })
+}
+
 function createPptxDescriptor() {
   return {
     name: 'pptx-service',
@@ -82,6 +97,9 @@ function createPptxDescriptor() {
     // clean 档位（企业洁净版）不含 pptx-service：旧版本装过的 pack 留在盘上也不启动（dev-board#1941）
     // dev-board#2266: the service restarts when its pack is upgraded (service-manager restartIfPackChanged)
     packRoot: (ctx) => resolveServiceRoot(ctx, 'pptx-service'),
+    // dev-board#2266: the backend says whether a deck/export/conversion is running on this service; a restart onto
+    // an upgraded pack waits until it is idle. Unreachable backend = treat as busy (the next check retries).
+    inUse: (ctx) => backendSaysInUse(ctx, 'pptx-runtime'),
     enabled: (ctx) => !isServiceExcluded('pptx-service') && (!ctx.packaged || !!resolveServiceRoot(ctx, 'pptx-service')),
     // dev 态不 spawn（commands 返回空）：沿用现状——docker compose 起在 5001，复用检测直接 reuse
     port: async (ctx) => {
@@ -109,4 +127,4 @@ function createPptxDescriptor() {
   }
 }
 
-module.exports = { createPptxDescriptor }
+module.exports = { createPptxDescriptor, backendSaysInUse }

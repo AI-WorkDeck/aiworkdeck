@@ -485,10 +485,6 @@ public class NativePackService {
     }
 
     /**
-     * 本机装的这版是不是落后于最近一次拉到的 registry 版本。<b>不发网络请求</b>：
-     * 未装、被封禁、没拉到过 registry 版本，一律返回 false。
-     */
-    /**
      * The installed version is older than {@code minVersion} (dev-board#2266): the pack still works but the user
      * must update it. Not installed, revoked, unknown version or no minimum: false.
      */
@@ -532,6 +528,10 @@ public class NativePackService {
         }
     }
 
+    /**
+     * 本机装的这版是不是落后于最近一次拉到的 registry 版本。<b>不发网络请求</b>：
+     * 未装、被封禁、没拉到过 registry 版本，一律返回 false。
+     */
     public boolean updateAvailable(String packId) {
         if (!isReady(packId)) return false;
         String latest = latestVersions.get(packId);

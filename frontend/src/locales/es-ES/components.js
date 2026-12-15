@@ -7,7 +7,7 @@ export default {
   "installOne": "Descargar este componente",
   "updateNow": "Actualizar",
   "retryUpdate": "Reintentar actualización",
-  "outdatedLine": "Desactualizado: está instalada la versión {installed} y esta aplicación necesita la {required} o posterior. Actualízalo ahora; no hace falta reiniciar.",
+  "outdatedLine": "Desactualizado: está instalada la versión {installed} y esta aplicación necesita la {required} o posterior. Actualícelo ahora; no hace falta reiniciar.",
   "updateFailedLine": "La última actualización falló: {reason} La versión actual sigue funcionando.",
   "updateAvailableLine": "Hay una versión más reciente ({latest}) disponible.",
   "later": "Ahora no",
