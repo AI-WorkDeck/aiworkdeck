@@ -70,6 +70,12 @@ public class AgentRunStateService {
      */
     private final Map<String, RunState> states = new ConcurrentHashMap<>();
 
+    /**
+     * 每会话最近一轮真正发给了哪个模型（智能路由、故障转移之后的 id）。与 {@link #states} 同生命周期、不落库：
+     * 用它的「下一句建议」只认内存里的 FINISHED，重启后本来就不发。
+     */
+    private final Map<String, String> turnModels = new ConcurrentHashMap<>();
+
     /** {@link #purgeStaleStates()} 的过期窗口，见 {@link #states} 字段注释。 */
     private static final long STALE_STATE_MILLIS = 7L * 24 * 60 * 60 * 1000;
 
@@ -106,6 +112,18 @@ public class AgentRunStateService {
         persist(conversationId, status, projectId, userId);
     }
 
+    /** 编排器每次调模型前登记；故障转移换了模型就覆盖。 */
+    public void noteTurnModel(String conversationId, String modelId) {
+        if (conversationId == null) return;
+        if (modelId == null || modelId.isBlank()) turnModels.remove(conversationId);
+        else turnModels.put(conversationId, modelId);
+    }
+
+    /** null = 不知道最近一轮是哪个模型跑的。 */
+    public String turnModel(String conversationId) {
+        return conversationId == null ? null : turnModels.get(conversationId);
+    }
+
     /** Shutdown acknowledgement requires durable state; unlike ordinary UI state this must fail closed. */
     public void suspendForRestart(String conversationId, Long projectId, Long userId) {
         AgentRunRecord record = recordRepository.findByConversationId(conversationId).orElseGet(AgentRunRecord::new);
@@ -131,6 +149,7 @@ public class AgentRunStateService {
             long cutoff = clockMillis.getAsLong() - STALE_STATE_MILLIS;
             int before = states.size();
             states.entrySet().removeIf(e -> e.getValue().updatedAt() < cutoff);
+            turnModels.keySet().retainAll(states.keySet());
             int removed = before - states.size();
             if (removed > 0) {
                 log.info("清理冷 Agent 运行状态记录 {} 条", removed);

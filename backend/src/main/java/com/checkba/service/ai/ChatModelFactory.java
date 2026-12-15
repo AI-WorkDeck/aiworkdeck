@@ -316,15 +316,49 @@ public class ChatModelFactory {
      * 否则返回 null（照旧用辅助模型）。
      */
     public String zdrHelperFor(String keyModel) {
+        if (!underZeroRetention(keyModel)) return null;
+        String helper = providerRoutingProperties.getZdrHelperModel();
+        return helper == null || helper.isBlank() ? null : AllowedModels.canonicalModelId(helper.trim());
+    }
+
+    private boolean underZeroRetention(String keyModel) {
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
-        if (r == null || keyModel == null || keyModel.isBlank()) return null;
+        if (r == null || keyModel == null || keyModel.isBlank()) return false;
         // 没解析成具体模型的 "auto"：路由可能选到名单内的模型，宁可按零留存走（fail closed）
         boolean auto = SmartModelRouter.AUTO_MODEL_ID.equalsIgnoreCase(keyModel.trim());
-        if (!auto && !isZdrForced(AllowedModels.canonicalModelId(keyModel.trim()))) return null;
-        if (auto && (r.getZdrModels() == null || r.getZdrModels().isEmpty())) return null;
-        if (usesProviderCatalog() && platformAiChannel.isBailian()) return null;
-        String helper = r.getZdrHelperModel();
-        return helper == null || helper.isBlank() ? null : AllowedModels.canonicalModelId(helper.trim());
+        if (!auto && !isZdrForced(AllowedModels.canonicalModelId(keyModel.trim()))) return false;
+        if (auto && (r.getZdrModels() == null || r.getZdrModels().isEmpty())) return false;
+        return !(usesProviderCatalog() && platformAiChannel.isBailian());
+    }
+
+    /**
+     * 发给 {@code modelId} 的请求此刻真的会带 {@code provider.zdr=true}（或根本不出本机）。名单内的模型经
+     * 非 OpenRouter 地址或 awdai_ 网关发出时不带，见 {@link #privacyRoutedChatModel}。
+     */
+    boolean zeroRetentionRouted(String modelId) {
+        ResolvedTarget target = resolveTarget(modelId, false);
+        return switch (target.channel()) {
+            case OLLAMA, MOCK -> true;
+            case AWD_CLOUD -> !platformAiChannel.isBailian() && isZdrForced(target.modelId())
+                    && acceptsProviderRouting(aiModelProperties.getOpenRouter().getBaseUrl());
+            case OPENROUTER -> {
+                String key = resolveOpenRouterApiKey();
+                yield isZdrForced(target.modelId()) && (key == null || !key.startsWith("awdai_"))
+                        && acceptsProviderRouting(resolveOpenRouterBaseUrl());
+            }
+        };
+    }
+
+    /**
+     * 「下一句建议」发给哪个模型；null = 不发。{@code turnModel} 是服务端记下的、真正跑完这一轮的模型
+     * （{@link AgentRunStateService#turnModel}）。零留存约束下（不知道是哪个模型跑的也算）只用这一轮的模型本身，
+     * 且请求要带得上 zdr 过滤，否则不发；不换成零留存辅助模型，浏览器传来的 {@code requestedModel} 也不参与
+     * （所有者规则：这一轮的模型用不了就不发建议）。不在约束下（名单外的一轮、百炼通道）照旧用 requestedModel。
+     */
+    public String suggestionModelId(String requestedModel, String turnModel) {
+        String key = concreteModel(turnModel) ? turnModel : SmartModelRouter.AUTO_MODEL_ID;
+        if (!underZeroRetention(key)) return requestedModel;
+        return concreteModel(turnModel) && zeroRetentionRouted(turnModel) ? turnModel : null;
     }
 
     /**
@@ -352,7 +386,7 @@ public class ChatModelFactory {
     /**
      * 看图的辅助调用（dev-board#2280 Q3）：零留存辅助模型不能看图。会话模型不在 zdr-models 上 → 辅助模型（照旧）；
      * 在名单上 → 该会话模型自己（它本身零留存）能看图就用它，不能看图返回 null，调用方拒绝视觉这一步并提示。
-     * 不属于某个会话的看图调用不走这里，见 {@link #zeroRetentionHelpersActive()}。
+     * 不属于某个会话的看图调用见 {@link #standaloneVisionModelId()}。
      */
     public String visionHelperModelId(String keyModel) {
         if (zdrHelperFor(keyModel) == null) return validatedHelperModelId(keyModel);
@@ -361,9 +395,18 @@ public class ChatModelFactory {
         return effectiveModelSupportsVision(main) ? main : null;
     }
 
-    /** 不属于某个会话的辅助调用这一刻是否在零留存约束下（按用户默认模型判）。看图的这类调用据此拒绝视觉这一步。 */
+    /** 不属于某个会话的辅助调用这一刻是否在零留存约束下（按用户默认模型判）。 */
     public boolean zeroRetentionHelpersActive() {
         return zdrHelperFor(helperKeyModel()) != null;
+    }
+
+    /**
+     * 不属于某个会话的看图调用（版面检查）用哪个模型：与 {@link #visionHelperModelId} 同一规则，按用户默认模型判。
+     * null = 拿不到能看图的零留存通道，调用方拒绝并提示 {@link #zeroRetentionDefaultNoVisionNotice()}。
+     */
+    public String standaloneVisionModelId() {
+        String model = visionHelperModelId(helperKeyModel());
+        return model != null && zeroRetentionHelpersActive() && !zeroRetentionRouted(model) ? null : model;
     }
 
     private String validatedAuxModelId() {
@@ -492,6 +535,33 @@ public class ChatModelFactory {
 
     public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
 
+    /** 不属于会话的看图调用被拒时给用户的话：这类调用跟随设置里的默认模型，所以让用户去换它（20 语种）。 */
+    public static String zeroRetentionDefaultNoVisionNotice() {
+        return com.checkba.service.LangText.of(ZERO_RETENTION_DEFAULT_NO_VISION);
+    }
+
+    static final java.util.Map<String, String> ZERO_RETENTION_DEFAULT_NO_VISION = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "当前默认模型不能读取图片，版式检查未运行，也没有发送任何内容。请在设置中把「默认模型」换成能读图的模型后重试。"),
+            java.util.Map.entry("zh-TW", "目前的預設模型無法讀取圖片，版式檢查未執行，也沒有傳送任何內容。請在設定中把「預設模型」換成能讀圖的模型後再試一次。"),
+            java.util.Map.entry("en-US", "The current default model cannot read images, so the layout check did not run and nothing was sent. In Settings, choose a Default Model that can read images, then try again."),
+            java.util.Map.entry("ja-JP", "現在のデフォルトモデルは画像を読み取れないため、レイアウトチェックは実行されず、何も送信されていません。設定で画像を読み取れる「デフォルトモデル」を選んでから、もう一度お試しください。"),
+            java.util.Map.entry("ko-KR", "현재 기본 모델은 이미지를 읽을 수 없어 레이아웃 검사를 실행하지 않았으며, 아무 내용도 전송하지 않았습니다. 설정에서 이미지를 읽을 수 있는 ‘기본 모델’을 선택한 후 다시 시도하세요."),
+            java.util.Map.entry("th-TH", "โมเดลเริ่มต้นปัจจุบันอ่านรูปภาพไม่ได้ จึงไม่ได้ตรวจเลย์เอาต์และไม่มีการส่งข้อมูลใด ๆ โปรดเลือก “โมเดลเริ่มต้น” ที่อ่านรูปภาพได้ในการตั้งค่า แล้วลองอีกครั้ง"),
+            java.util.Map.entry("ms-MY", "Model lalai semasa tidak dapat membaca imej, jadi semakan susun atur tidak dijalankan dan tiada apa-apa dihantar. Dalam Tetapan, pilih “Model Lalai” yang boleh membaca imej, kemudian cuba lagi."),
+            java.util.Map.entry("id-ID", "Model default saat ini tidak dapat membaca gambar, sehingga pemeriksaan tata letak tidak dijalankan dan tidak ada yang dikirim. Di Pengaturan, pilih “Model Default” yang dapat membaca gambar, lalu coba lagi."),
+            java.util.Map.entry("vi-VN", "Mô hình mặc định hiện tại không đọc được hình ảnh, nên chưa kiểm tra bố cục và không có nội dung nào được gửi đi. Trong Cài đặt, hãy chọn “Mô hình mặc định” đọc được hình ảnh rồi thử lại."),
+            java.util.Map.entry("fr-FR", "Le modèle par défaut actuel ne peut pas lire les images ; la vérification de la mise en page n’a donc pas été effectuée et rien n’a été envoyé. Dans les paramètres, choisissez un « Modèle par défaut » capable de lire les images, puis réessayez."),
+            java.util.Map.entry("de-DE", "Das aktuelle Standardmodell kann keine Bilder lesen. Die Layoutprüfung wurde daher nicht ausgeführt und nichts wurde gesendet. Wählen Sie in den Einstellungen ein „Standardmodell“, das Bilder lesen kann, und versuchen Sie es erneut."),
+            java.util.Map.entry("es-ES", "El modelo predeterminado actual no puede leer imágenes, por lo que la comprobación del diseño no se ha realizado y no se ha enviado nada. En Configuración, elija un «Modelo predeterminado» que pueda leer imágenes y vuelva a intentarlo."),
+            java.util.Map.entry("pt-BR", "O modelo padrão atual não consegue ler imagens; por isso, a verificação de layout não foi executada e nada foi enviado. Nas Configurações, escolha um “Modelo Padrão” capaz de ler imagens e tente novamente."),
+            java.util.Map.entry("it-IT", "Il modello predefinito attuale non può leggere le immagini, quindi il controllo del layout non è stato eseguito e non è stato inviato nulla. Nelle impostazioni, scegli un “Modello predefinito” in grado di leggere le immagini, poi riprova."),
+            java.util.Map.entry("ru-RU", "Текущая модель по умолчанию не умеет читать изображения, поэтому проверка макета не выполнена и ничего не отправлено. В настройках выберите в поле «Модель по умолчанию» модель, которая умеет читать изображения, и повторите попытку."),
+            java.util.Map.entry("el-GR", "Το τρέχον προεπιλεγμένο μοντέλο δεν μπορεί να διαβάσει εικόνες, οπότε ο έλεγχος διάταξης δεν εκτελέστηκε και δεν στάλθηκε τίποτα. Στις Ρυθμίσεις, επιλέξτε ως «Προεπιλεγμένο Μοντέλο» ένα που διαβάζει εικόνες και δοκιμάστε ξανά."),
+            java.util.Map.entry("tr-TR", "Geçerli varsayılan model görsel okuyamadığı için düzen denetimi yapılmadı ve hiçbir şey gönderilmedi. Ayarlar’da görsel okuyabilen bir “Varsayılan model” seçip yeniden deneyin."),
+            java.util.Map.entry("nl-NL", "Het huidige standaardmodel kan geen afbeeldingen lezen. De opmaakcontrole is daarom niet uitgevoerd en er is niets verzonden. Kies in Instellingen een ‘Standaardmodel’ dat afbeeldingen kan lezen en probeer het opnieuw."),
+            java.util.Map.entry("hi-IN", "मौजूदा डिफ़ॉल्ट मॉडल इमेज नहीं पढ़ सकता, इसलिए लेआउट जाँच नहीं चली और कुछ भी नहीं भेजा गया। सेटिंग्स में इमेज पढ़ सकने वाला “डिफ़ॉल्ट मॉडल” चुनें और फिर से कोशिश करें।"),
+            java.util.Map.entry("ar-SA", "النموذج الافتراضي الحالي لا يستطيع قراءة الصور، لذلك لم يُجرَ فحص التخطيط ولم يُرسَل أي شيء. اختر في الإعدادات «نموذجًا افتراضيًا» يستطيع قراءة الصور، ثم أعد المحاولة."));
+
     /** 零留存会话里看图的辅助步骤被拒时给用户的话（dev-board#2280 Q3）。 */
     public static String zeroRetentionNoVisionNotice() {
         return com.checkba.service.LangText.of(
@@ -618,8 +688,11 @@ public class ChatModelFactory {
 
     private OpenRouterStreamingChatModel.ProviderRouting forEndpoint(
             String baseUrl, OpenRouterStreamingChatModel.ProviderRouting routing) {
-        return routing != null && (isOpenRouterEndpoint(baseUrl)
-                || baseUrl != null && baseUrl.equals(openRouterEndpointForTest)) ? routing : null;
+        return routing != null && acceptsProviderRouting(baseUrl) ? routing : null;
+    }
+
+    private boolean acceptsProviderRouting(String baseUrl) {
+        return isOpenRouterEndpoint(baseUrl) || baseUrl != null && baseUrl.equals(openRouterEndpointForTest);
     }
 
     /** 测试用：把本地假服务器当成 OpenRouter 端点（生产代码从不设置）。 */

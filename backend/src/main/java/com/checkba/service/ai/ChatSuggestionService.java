@@ -62,7 +62,10 @@ public class ChatSuggestionService {
             if (history.isEmpty()) return null;
             var source = history.get(history.size() - 1);
             if (!"ASSISTANT".equals(source.getRole()) || source.getId() == null) return null;
-            String effective = models.resolveEffectiveModelId(modelId);
+            // 零留存按服务端记下的本轮模型判，不信浏览器传来的 modelId；拿不到零留存通道就不发
+            String chosen = models.suggestionModelId(modelId, runs.turnModel(conversationId));
+            if (chosen == null) return null;
+            String effective = models.resolveEffectiveModelId(chosen);
             var cached = suggestions.findFirstByUserIdAndConversationIdAndSourceMessageIdAndModelIdOrderByCreatedAtDesc(
                     userId, conversationId, source.getId(), effective);
             if (cached.isPresent()) return "shown".equals(cached.get().getOutcome()) ? view(cached.get()) : null;
@@ -77,7 +80,7 @@ public class ChatSuggestionService {
                     .append("; proposed=").append(item.getText()).append("; user sent=")
                     .append(Objects.toString(item.getCorrection(), "")).append("\n");
             String text = PlatformAiUserScope.call(userId, () -> {
-                var response = models.getChatModel(modelId, Duration.ofSeconds(15), 256).generate(
+                var response = models.getChatModel(chosen, Duration.ofSeconds(15), 256).generate(
                         SystemMessage.from("Suggest ONE likely next message the USER may want to send after this conversation. "
                                 + "Use the user's language and first-person user voice; maximum 120 characters. "
                                 + "Output only the message, no quotes, headings, explanation or markup; output NONE if no useful next step. "

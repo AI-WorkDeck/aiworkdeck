@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Pemeriksaan tata letak: pilih halaman",
     "pagesHint": "Halaman berurutan, mis. 1-6; maksimal 6 per pemeriksaan",
     "badPages": "Masukkan 1–6 halaman berurutan, misalnya 2-4.",
-    "consent": "Halaman {startPage}–{endPage} dari dokumen saat ini akan dirender sebagai gambar dan dikirim ke model tambahan Anda. Ini dapat memakan waktu sekitar satu menit dan menggunakan kredit model. Dokumen tidak diubah. Jika halamannya lebih sedikit, hanya halaman tersebut yang diperiksa. Lanjutkan?",
+    "consent": "Halaman {startPage}–{endPage} dari dokumen saat ini akan dirender sebagai gambar dan dikirim ke model default atau model tambahan Anda. Ini dapat memakan waktu sekitar satu menit dan menggunakan kredit model. Dokumen tidak diubah. Jika halamannya lebih sedikit, hanya halaman tersebut yang diperiksa. Lanjutkan?",
     "start": "Periksa tata letak",
     "cancel": "Jangan sekarang",
     "busy": "Memeriksa tata letak…",

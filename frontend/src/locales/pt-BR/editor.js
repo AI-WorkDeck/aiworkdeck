@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Verificação de layout: escolher páginas",
     "pagesHint": "Páginas consecutivas, ex.: 1-6; até 6 por verificação",
     "badPages": "Insira de 1 a 6 páginas consecutivas, por exemplo 2-4.",
-    "consent": "As páginas {startPage}–{endPage} do documento atual serão renderizadas como imagens e enviadas ao seu modelo auxiliar. Isso pode levar cerca de um minuto e usa créditos do modelo. O documento não é alterado. Se houver menos páginas, apenas essas páginas serão verificadas. Continuar?",
+    "consent": "As páginas {startPage}–{endPage} do documento atual serão renderizadas como imagens e enviadas ao seu modelo padrão ou auxiliar. Isso pode levar cerca de um minuto e usa créditos do modelo. O documento não é alterado. Se houver menos páginas, apenas essas páginas serão verificadas. Continuar?",
     "start": "Verificar layout",
     "cancel": "Agora não",
     "busy": "Verificando layout…",

@@ -53,7 +53,7 @@ export default {
     "pagesTitle": "Layout check: choose pages",
     "pagesHint": "Consecutive pages, e.g. 1-6; up to 6 per check",
     "badPages": "Enter 1–6 consecutive pages, for example 2-4.",
-    "consent": "Pages {startPage}–{endPage} of the current document will be rendered as images and sent to your auxiliary model. This may take about a minute and uses model credits. The document is unchanged. If fewer pages exist, only those pages are checked. Continue?",
+    "consent": "Pages {startPage}–{endPage} of the current document will be rendered as images and sent to your default or auxiliary model. This may take about a minute and uses model credits. The document is unchanged. If fewer pages exist, only those pages are checked. Continue?",
     "start": "Check layout",
     "cancel": "Not now",
     "busy": "Checking layout…",

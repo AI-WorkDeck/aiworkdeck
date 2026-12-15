@@ -40,9 +40,9 @@ class DocumentVisualReviewServiceTest {
         file = new ProjectFile(); file.setId(3L); file.setProjectId(1L); file.setIsFolder(false); file.setIsDeleted(false);
         when(files.findById(3L)).thenReturn(Optional.of(file));
         when(members.hasWritePermission(1L, 9L)).thenReturn(true);
-        when(models.auxModelIdInEffect()).thenReturn("vision-aux");
+        when(models.standaloneVisionModelId()).thenReturn("vision-aux");
         when(models.effectiveModelSupportsVision("vision-aux")).thenReturn(true);
-        when(models.getAuxChatModel(Duration.ofSeconds(75))).thenReturn(model);
+        when(models.getChatModel("vision-aux", Duration.ofSeconds(75))).thenReturn(model);
         when(model.generate(anyList())).thenReturn(Response.from(AiMessage.from("第2页有重复序号。"), tokens));
         pdf = pdf(3);
     }
@@ -111,16 +111,17 @@ class DocumentVisualReviewServiceTest {
         noModel();
         assertEquals(List.of(1), review(1, 1).checkedPages());
     }
-    @Test void zeroRetentionDefaultModelRefusesTheVisualReviewBeforeAnyModelCall() {
-        when(models.zeroRetentionHelpersActive()).thenReturn(true);
+    @Test void zeroRetentionDefaultModelWithoutVisionRefusesWithAdviceThatNamesTheDefaultModelSetting() {
+        when(models.standaloneVisionModelId()).thenReturn(null);
         var e = assertThrows(IllegalArgumentException.class, () -> review(1, 1));
-        assertEquals(com.checkba.service.ai.ChatModelFactory.zeroRetentionNoVisionNotice(), e.getMessage());
-        verify(models, never()).getAuxChatModel(any(Duration.class)); noModel();
+        assertEquals(com.checkba.service.ai.ChatModelFactory.zeroRetentionDefaultNoVisionNotice(), e.getMessage());
+        assertTrue(e.getMessage().contains("「默认模型」") && !e.getMessage().contains("零留存"), e.getMessage());
+        verify(models, never()).getChatModel(any(), any(Duration.class)); noModel();
     }
     @Test void noVisionRejectsWithoutFallbackOrOcr() {
         when(models.effectiveModelSupportsVision("vision-aux")).thenReturn(false);
         assertThrows(IllegalArgumentException.class, () -> review(1, 1));
-        verify(models, never()).getAuxChatModel(any(Duration.class)); noModel();
+        verify(models, never()).getChatModel(any(), any(Duration.class)); noModel();
     }
     @Test void selectedPagesBecomeRealPngHighImagesInTheBilledUserScope() throws Exception {
         when(model.generate(anyList())).thenAnswer(inv -> {
@@ -146,7 +147,7 @@ class DocumentVisualReviewServiceTest {
         var result = review(2, 3);
         assertEquals(List.of(2, 3), result.checkedPages()); assertEquals(3, result.totalPages());
         assertFalse(result.complete()); assertEquals(71, result.revision());
-        verify(models).ensurePaidAccess(9L); verify(models).getAuxChatModel(Duration.ofSeconds(75));
+        verify(models).ensurePaidAccess(9L); verify(models).getChatModel("vision-aux", Duration.ofSeconds(75));
         verify(model, times(1)).generate(anyList());
         verify(usage).recordUsage(1L, 9L, "vision-aux", tokens, null);
         assertNull(PlatformAiUserScope.current());

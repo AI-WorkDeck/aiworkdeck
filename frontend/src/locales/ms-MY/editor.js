@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Semakan tataletak: pilih halaman",
     "pagesHint": "Halaman berturut-turut, cth. 1-6; sehingga 6 setiap semakan",
     "badPages": "Masukkan 1–6 halaman berturut-turut, contohnya 2-4.",
-    "consent": "Halaman {startPage}–{endPage} dokumen semasa akan dipaparkan sebagai imej dan dihantar ke model tambahan anda. Ini mungkin mengambil masa kira-kira seminit dan menggunakan kredit model. Dokumen asal tidak diubah. Jika halaman kurang daripada itu, hanya halaman sedia ada akan disemak. Teruskan?",
+    "consent": "Halaman {startPage}–{endPage} dokumen semasa akan dipaparkan sebagai imej dan dihantar ke model lalai atau model tambahan anda. Ini mungkin mengambil masa kira-kira seminit dan menggunakan kredit model. Dokumen asal tidak diubah. Jika halaman kurang daripada itu, hanya halaman sedia ada akan disemak. Teruskan?",
     "start": "Semak tataletak",
     "cancel": "Bukan sekarang",
     "busy": "Menyemak tataletak…",

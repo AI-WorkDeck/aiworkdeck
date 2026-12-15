@@ -121,6 +121,7 @@ class AgentOrchestratorHelperZeroRetentionTest {
 
         assertTrue(titled.await(10, TimeUnit.SECONDS), "首轮要起标题");
         assertEquals(ROUTED, titleKey.get(), "标题替路由出的模型干活，不是 auto");
+        assertEquals(ROUTED, runState.turnModel("conv-auto"), "记下真正跑这一轮的模型，供下一句建议判零留存");
         verify(classifier, timeout(5000)).classifyAsync(eq("conv-auto"), any(), anyBoolean(), eq(ROUTED));
     }
 }
