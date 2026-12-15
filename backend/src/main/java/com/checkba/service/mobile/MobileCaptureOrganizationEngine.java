@@ -86,7 +86,14 @@ public class MobileCaptureOrganizationEngine {
     public MobileCaptureOrganizationEngine(ChatModelFactory models, TokenUsageService usage, ObjectMapper json, VoiceDictationService dictation) {
         this.models = models; this.usage = usage; this.json = json; this.dictation = dictation;
     }
-    public record Result(String state, String fileName, List<String> tags, Map<String, String> fields) {}
+    /** reason: why a "failed" result failed, when the user should be told (dev-board#2377); null otherwise. */
+    public record Result(String state, String fileName, List<String> tags, Map<String, String> fields, String reason) {
+        public Result(String state, String fileName, List<String> tags, Map<String, String> fields) {
+            this(state, fileName, tags, fields, null);
+        }
+    }
+    /** Reason code: images cannot be sorted under the zero-retention Default Model; the capture view shows its notice. */
+    public static final String REASON_ZERO_RETENTION_VISION = "zero_retention_vision";
 
     public Result analyze(Long userId, MultipartFile file, String originalName, String mediaType, LocalDateTime capturedAt) {
         int budget = "audio".equals(mediaType) ? 60 : 30;
@@ -148,6 +155,11 @@ public class MobileCaptureOrganizationEngine {
             if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline) return unchanged("failed", original);
             if (response == null || response.content() == null) return unchanged("failed", original);
             return parse(response.content().text(), original, media, capturedAt, text, coverage);
+        } catch (com.checkba.exception.FeatureNotConfiguredException refused) {
+            // dev-board#2377: keep why, so the user sees the notice instead of a bare "not applied"
+            return ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION.equals(refused.getFeature())
+                    ? new Result("failed", original, List.of(), Map.of(), REASON_ZERO_RETENTION_VISION)
+                    : unchanged("failed", original);
         } catch (Exception failure) { return unchanged("failed", original); }
     }
 
