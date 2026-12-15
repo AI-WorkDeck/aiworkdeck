@@ -3059,7 +3059,9 @@ function recordStatedDocx(model, url) {
   const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
   const names = zip.getElementNames ? Array.from(zip.getElementNames()) : [];
   const themeName = names.find(n => /^word\/theme\/[^/]+\.xml$/.test(String(n)));
-  statedDocx = { styles: styles, stated: statedDefaults(styles), theme: themeName ? zipEntryByteString(url, String(themeName)) : null, snapshot: defaultsSnapshot(model) };
+  const settings = zipEntryByteString(url, 'word/settings.xml');
+  statedDocx = { styles: styles, stated: statedDefaults(styles), theme: themeName ? zipEntryByteString(url, String(themeName)) : null, snapshot: defaultsSnapshot(model),
+    autoHyphenation: settings == null ? null : ((/<(?:\w+:)?autoHyphenation(?:\s[^>]*)?\/>/.exec(settings) || [null])[0]) };
 }
 function byteStringToU8(s) {
   const u = new Uint8Array(s.length);
@@ -3094,6 +3096,7 @@ function statedDocxChanges(u8) {
       if (next !== styles) changes['word/styles.xml'] = byteStringToU8(next);
     }
     if (statedDocx) {
+      let removeThemeFontLang = false;
       const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
       const themeName = Array.from(zip.getElementNames()).map(String).find(n => /^word\/theme\/[^/]+\.xml$/.test(n));
       if (themeName && statedDocx.theme != null) changes[themeName] = byteStringToU8(statedDocx.theme);
@@ -3105,8 +3108,16 @@ function statedDocxChanges(u8) {
         if (rels != null) changes['word/_rels/document.xml.rels'] = byteStringToU8(rels.replace(new RegExp('<Relationship [^>]*Target="' + esc(target) + '"[^>]*/>'), ''));
         const ct = zipEntryByteString(url, '[Content_Types].xml');
         if (ct != null) changes['[Content_Types].xml'] = byteStringToU8(ct.replace(new RegExp('<Override [^>]*PartName="/' + esc(themeName) + '"[^>]*/>'), ''));
-        const settings = zipEntryByteString(url, 'word/settings.xml');
-        if (settings != null) changes['word/settings.xml'] = byteStringToU8(settings.replace(/<w:themeFontLang[^>]*\/>/, ''));
+        removeThemeFontLang = true;
+      }
+      // 自动断字照原文件（复核 H1）：引擎导出总写 autoHyphenation=true，靠 pPrDefault 的 suppressAutoHyphens 抵消；
+      // 原文件没写 suppressAutoHyphens 时那条会被删，所以这里把 autoHyphenation 也写回原文件的样子（没有就不写），
+      // 否则 Word 会给原来不断字的文件断字。
+      const settings = zipEntryByteString(url, 'word/settings.xml');
+      if (settings != null) {
+        let next = settings.replace(/<w:autoHyphenation(?:\s[^>]*)?\/>/, () => statedDocx.autoHyphenation || '');
+        if (removeThemeFontLang) next = next.replace(/<w:themeFontLang[^>]*\/>/, '');
+        if (next !== settings) changes['word/settings.xml'] = byteStringToU8(next);
       }
     }
   } finally { try { sfa.kill(url); } catch (e) {} }

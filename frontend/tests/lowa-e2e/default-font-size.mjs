@@ -172,6 +172,18 @@ try {
       const origStyles = original.file('word/styles.xml') ? await original.file('word/styles.xml').async('string') : null
       const extra = unstatedIn(statedDefaults(saved), statedDefaults(origStyles))
       check(label + '：存盘不多写原文件没写的缺省', extra.length === 0, extra)
+      // 自动断字的实际效果（复核 H1）：settings 开了 autoHyphenation，且缺省与 Normal 都没写 suppressAutoHyphens 才断字。
+      // 原文件不断字，存盘后也不能断字
+      const hyphenates = async (z) => {
+        const st = z.file('word/settings.xml') ? await z.file('word/settings.xml').async('string') : ''
+        const sy = z.file('word/styles.xml') ? await z.file('word/styles.xml').async('string') : ''
+        const on = /<w:autoHyphenation(?:\s+w:val="(?:true|1|on)")?\s*\/>/.test(st)
+        const dd = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(sy)?.[0] || '', nm = /<w:style [^>]*w:styleId="Normal"[\s\S]*?<\/w:style>/.exec(sy)?.[0] || ''
+        const suppressed = /<w:suppressAutoHyphens(?:\s+w:val="(?:true|1|on)")?\s*\/>/.test(dd + nm)
+        return on && !suppressed
+      }
+      const hyphBefore = await hyphenates(original), hyphAfter = await hyphenates(savedZip)
+      check(label + '：自动断字与原文件一致', hyphBefore === hyphAfter, { original: hyphBefore, saved: hyphAfter })
       const theme = n => Object.keys(n.files).filter(f => /^word\/theme\//.test(f))
       check(label + '：主题部件与原文件一致', JSON.stringify(theme(savedZip)) === JSON.stringify(theme(original)), { saved: theme(savedZip), original: theme(original) })
       const undo = await ok('debug_undo_once')
