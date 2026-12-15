@@ -72,7 +72,7 @@ details > summary { cursor: pointer; }
 .briefing .md-quote { margin: 4px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--awd-accent, #2F6B4F); font-style: italic; }
 .briefing .md ul { margin: 0; }
 
-/* ---- AI Firm Desk · Matters ---- */
+/* ---- Summit Legal desk · Matters ---- */
 .mode { align-self: flex-start; }
 .kpi-btn { text-align: start; cursor: pointer; font: inherit; color: inherit; border: 1px solid var(--awd-border-subtle, #ECEAE3); }
 .kpi-btn.is-active { border-color: var(--awd-accent, #2F6B4F); box-shadow: inset 0 -2px 0 var(--awd-accent, #2F6B4F); }

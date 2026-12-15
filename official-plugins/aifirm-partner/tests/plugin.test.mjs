@@ -72,26 +72,34 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.14')
+  assert.equal(manifest.version, '1.0.15')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
 })
 
-// dev-board#2056 (owner): the plugin is called "AI Firm" everywhere; no 律师端 / lawyer desk / Venture AI / Draft AI.
+// dev-board#2056 (owner 12-08): one plain name everywhere; no 律师端 / lawyer desk / Venture AI / Draft AI.
+// Owner 12-12: that name is now "Summit Legal" (was "AI Firm"); the ban list is unchanged.
 const OLD_NAMES = /律师端|律師端|Venture AI|Draft AI|[Ll]awyer [Dd]esk|lawyer side/
-test('named AI Firm in the manifest, views, connection and every locale', () => {
-  assert.equal(manifest.name, 'AI Firm')
-  assert.deepEqual(manifest.contributes.views.map((v) => v.name), ['AI Firm', 'AI Firm'])
-  assert.equal(manifest.contributes.connections[0].label, 'AI Firm')
+test('named Summit Legal in the manifest, views, connection and every locale; "AI Firm" is gone from reader-facing text', () => {
+  assert.equal(manifest.name, 'Summit Legal')
+  assert.deepEqual(manifest.contributes.views.map((v) => v.name), ['Summit Legal', 'Summit Legal'])
+  assert.equal(manifest.contributes.connections[0].label, 'Summit Legal')
+  assert.doesNotMatch(JSON.stringify(manifest), /AI Firm/)
   assert.doesNotMatch(JSON.stringify(manifest), OLD_NAMES)
   for (const loc of LOCALES) {
     const d = load(loc)
-    for (const k of ['plugin.name', 'view.main.name', 'view.card.name', 'panel.m.title']) assert.equal(d[k], 'AI Firm', `${loc} ${k}`)
-    for (const [k, v] of Object.entries(d)) assert.doesNotMatch(String(v), OLD_NAMES, `${loc} ${k}`)
+    for (const k of ['plugin.name', 'view.main.name', 'view.card.name', 'panel.m.title']) assert.equal(d[k], 'Summit Legal', `${loc} ${k}`)
+    for (const [k, v] of Object.entries(d)) { assert.doesNotMatch(String(v), OLD_NAMES, `${loc} ${k}`); assert.doesNotMatch(String(v), /AI Firm|Mallesons|KWM/, `${loc} ${k}`) }
+    // Summit Legal GM 12-15: author and speaker labels say "Summit Legal AI" (untranslated); never AI 律师 / AI 律所.
+    for (const k of ['panel.m.by.ai', 'panel.m.who.assistant']) assert.equal(d[k], 'Summit Legal AI', `${loc} ${k}`)
+    for (const k of ['panel.m.event.draft', 'panel.m.section.notes', 'panel.m.consult.by.ai']) assert.match(d[k], /Summit Legal AI/, `${loc} ${k}`)
+    for (const [k, v] of Object.entries(d)) assert.doesNotMatch(String(v), /AI ?律[师師所]/, `${loc} ${k}`)
     assert.doesNotMatch(d['plugin.description'], /Taipei|台北|タイペイ|타이베이/, `${loc} description promises Taipei`)
   }
   for (const f of ['web/panel-l10n.js', 'web/index.html', 'web/card.html', 'web/matters.js', 'web/panel.js', 'web/card.js']) assert.doesNotMatch(read(f), OLD_NAMES, f)
+  // shipped in the zip and shown as the iframe title: no old product name
+  for (const f of ['README.md', 'web/index.html', 'web/card.html', 'assets/icon.svg']) assert.doesNotMatch(read(f), /AI Firm|Event Lead Portal/, f)
 })
 
 // #2069 (film 3, screening session): one pair of names for the two lists on the desk and the client page.
@@ -336,5 +344,5 @@ test('accept matter: conflict hits read in words, never the internal rule code (
   assert.ok(line, 'the accept dialog hit list')
   // precheckConflict always serialises ruleCode (e.g. Y1_EXISTING_CLIENT_OTHER_MATTER); the backend gives each hit a localized reason.
   assert.doesNotMatch(line, /ruleCode/)
-  assert.match(line, /x\.reason \|\| x\.ruleTitle/)
+  assert.match(line, /x\.ruleTitle \|\| x\.reason/)
 })

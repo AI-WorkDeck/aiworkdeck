@@ -1,12 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- AI Firm (dev-board#2056): "AF" ligature on ink. A's right leg is F's stem; one bronze bar is A's crossbar and F's middle arm. -->
-  <defs><linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262B2F"/><stop offset="1" stop-color="#121212"/></linearGradient></defs>
-  <rect width="512" height="512" rx="116" fill="url(#ink)"/>
+  <!-- Summit Legal: the "Open ridge" mark from the Summit Legal logo set
+       (summit-legal-mark.svg, unchanged geometry and stroke ratio), white on ink #101B2A, scaled 1.25x and centred. -->
+  <rect width="512" height="512" rx="116" fill="#101B2A"/>
   <rect x="3" y="3" width="506" height="506" rx="113" fill="none" stroke="#FFFFFF" stroke-opacity=".10" stroke-width="6"/>
-  <path d="M175 286 H372 V324 H175 Z" fill="#B08D57"/>
-  <g fill="#F3ECE0">
-    <path d="M262 128 H308 V392 H262 Z"/>
-    <path d="M262 128 H396 V172 H262 Z"/>
-    <path d="M104 392 L262 128 V218 L158 392 Z"/>
+  <g transform="translate(64.4375 158.1875) scale(1.25)">
+    <path fill="none" stroke="#FFFFFF" stroke-width="14.5" stroke-linecap="round" stroke-linejoin="round" d="M33.25 123.25L113.25 93.25L173.25 33.25L233.25 93.25L273.25 78.25"/>
   </g>
 </svg>
