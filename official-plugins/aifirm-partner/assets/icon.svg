@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Summit Legal (owner 12-12, replaces AI Firm): the "Open ridge" mark from the Summit Legal logo set
+  <!-- Summit Legal: the "Open ridge" mark from the Summit Legal logo set
        (summit-legal-mark.svg, unchanged geometry and stroke ratio), white on ink #101B2A, scaled 1.25x and centred. -->
   <rect width="512" height="512" rx="116" fill="#101B2A"/>
+  <rect x="3" y="3" width="506" height="506" rx="113" fill="none" stroke="#FFFFFF" stroke-opacity=".10" stroke-width="6"/>
   <g transform="translate(64.4375 158.1875) scale(1.25)">
     <path fill="none" stroke="#FFFFFF" stroke-width="14.5" stroke-linecap="round" stroke-linejoin="round" d="M33.25 123.25L113.25 93.25L173.25 33.25L233.25 93.25L273.25 78.25"/>
   </g>

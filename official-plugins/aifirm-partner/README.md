@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 # Summit Legal（aifirm-partner）
 
-合作律师在 AI WorkDeck 里接收并办理来自 Summit Legal（原名 AI Firm，2026-12-12 起更名；硅谷，ai-firm.aiworkdeck.com/sv）的审阅请求（2026-11-28 Draft AI 拆分后，台北所不再对 AI WorkDeck 律师开放，插件只连硅谷所，dev-board#2056）：
+合作律师在 AI WorkDeck 里接收并办理来自 Summit Legal（硅谷，ai-firm.aiworkdeck.com/sv）的审阅请求（2026-11-28 Draft AI 拆分后，台北所不再对 AI WorkDeck 律师开放，插件只连硅谷所，dev-board#2056）：
 客户在网站上与 AI 对话、生成初稿后，申请任何一家律所的执业律师审阅；律师在这里查看事实、风险提示与各版本，
 与客户沟通、安排通话，在 AI WorkDeck 编辑器中修改，并标记已审阅；最终由客户决定（当事各方签署）。
 
