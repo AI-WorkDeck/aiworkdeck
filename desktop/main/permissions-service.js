@@ -432,14 +432,14 @@ function buildHelperWindowHtml(initialPayload = {}) {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: rgba(34, 31, 26, 0.97);
-    --surface: #2D2923;
-    --surface-hover: #38332B;
-    --text: #EDE9DF;
-    --text-2: #B0AA9C;
-    --border: #3D372E;
-    --accent: #89A8A0;
-    --accent-soft: rgba(137, 168, 160, 0.16);
+    --bg: rgba(28, 34, 33, 0.97);
+    --surface: #252C2A;
+    --surface-hover: #303836;
+    --text: #E6EBE9;
+    --text-2: #B5BFBB;
+    --border: #36403D;
+    --accent: #93B9AA;
+    --accent-soft: rgba(147, 185, 170, 0.16);
     --success: #58B881;
     --success-soft: rgba(88, 184, 129, 0.18);
   }

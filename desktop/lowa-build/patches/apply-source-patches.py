@@ -1354,11 +1354,11 @@ def patch_calc_header_chrome(core):
             .GetColorValue(svtools::APPBACKGROUND).nColor.IsDark();
         // design/tokens/awd-palette.json: roles.dark / roles.light.
         // Color RGB construction may be consteval; keep literals in each branch.
-        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x191713) : Color(0xEDF2F0)); // bg
-        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xB0AA9C) : Color(0x465250)); // text-2
-        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x3D372E) : Color(0xD2DDD7)); // border
-        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x3E6E62) : Color(0x1E4D45)); // accent
-        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x89A8A0) : Color(0x1E4D45)); // accent-text
+        aHeaderSettings.SetFaceColor(bHeaderDark ? Color(0x151A19) : Color(0xEDF2F0)); // bg
+        aHeaderSettings.SetButtonTextColor(bHeaderDark ? Color(0xB5BFBB) : Color(0x465250)); // text-2
+        aHeaderSettings.SetDarkShadowColor(bHeaderDark ? Color(0x36403D) : Color(0xD2DDD7)); // border
+        aHeaderSettings.SetAccentColor(bHeaderDark ? Color(0x3A7A6B) : Color(0x1E4D45)); // accent
+        aHeaderSettings.SetHighlightColor(bHeaderDark ? Color(0x93B9AA) : Color(0x1E4D45)); // accent-text
         aHeaderSettings.SetHighlightTextColor(Color(0xFFFFFF)); // text-on-accent
     }
     const StyleSettings& rStyleSettings = aHeaderSettings;
@@ -1479,16 +1479,16 @@ def patch_dark_ruler(core):
         '    {\n'
         '        AllSettings aRulerSettings(GetSettings());\n'
         '        StyleSettings aRulerStyle(aRulerSettings.GetStyleSettings());\n'
-        '        aRulerStyle.SetWindowColor(Color(0x221F1A));     // surface: text area\n'
-        '        aRulerStyle.SetDialogColor(Color(0x191713));     // bg: margins\n'
-        '        aRulerStyle.SetFaceColor(Color(0x2B2721));       // surface-2\n'
-        '        aRulerStyle.SetLightColor(Color(0x363129));      // surface-3\n'
-        '        aRulerStyle.SetShadowColor(Color(0x3D372E));     // border\n'
-        '        aRulerStyle.SetDarkShadowColor(Color(0xB0AA9C)); // text-2: ticks, indents\n'
-        '        aRulerStyle.SetWorkspaceColor(Color(0x141210));  // canvas\n'
+        '        aRulerStyle.SetWindowColor(Color(0x1C2221));     // surface: text area\n'
+        '        aRulerStyle.SetDialogColor(Color(0x151A19));     // bg: margins\n'
+        '        aRulerStyle.SetFaceColor(Color(0x252C2A));       // surface-2\n'
+        '        aRulerStyle.SetLightColor(Color(0x303836));      // surface-3\n'
+        '        aRulerStyle.SetShadowColor(Color(0x36403D));     // border\n'
+        '        aRulerStyle.SetDarkShadowColor(Color(0xB5BFBB)); // text-2: ticks, indents\n'
+        '        aRulerStyle.SetWorkspaceColor(Color(0x101413));  // canvas\n'
         '        aRulerSettings.SetStyleSettings(aRulerStyle);\n'
         '        maVirDev->SetSettings(aRulerSettings);\n'
-        '        maVirDev->SetTextColor(Color(0xB0AA9C));         // text-2: numbers\n'
+        '        maVirDev->SetTextColor(Color(0xB5BFBB));         // text-2: numbers\n'
         '    }\n'
         '    else\n'
         '    {\n'
@@ -1521,16 +1521,16 @@ def patch_dark_scrollbars(core):
         '            // AI WorkDeck: dark scrollbars (design/tokens/awd-palette.json roles.dark).\n'
         '            if (MiscSettings::GetAppColorMode() == 2)\n'
         '            {\n'
-        '                option.palette.setColor(QPalette::Window, QColor(0x19, 0x17, 0x13)); // bg\n'
-        '                option.palette.setColor(QPalette::Base, QColor(0x19, 0x17, 0x13));\n'
-        '                option.palette.setColor(QPalette::Button, QColor(0x36, 0x31, 0x29)); // surface-3: handle\n'
-        '                option.palette.setColor(QPalette::Light, QColor(0x4A, 0x44, 0x3A));\n'
-        '                option.palette.setColor(QPalette::Midlight, QColor(0x3D, 0x37, 0x2E));\n'
-        '                option.palette.setColor(QPalette::Mid, QColor(0x3D, 0x37, 0x2E));    // border\n'
-        '                option.palette.setColor(QPalette::Dark, QColor(0x2B, 0x27, 0x21));\n'
+        '                option.palette.setColor(QPalette::Window, QColor(0x15, 0x1A, 0x19)); // bg\n'
+        '                option.palette.setColor(QPalette::Base, QColor(0x15, 0x1A, 0x19));\n'
+        '                option.palette.setColor(QPalette::Button, QColor(0x30, 0x38, 0x36)); // surface-3: handle\n'
+        '                option.palette.setColor(QPalette::Light, QColor(0x36, 0x40, 0x3D));\n'
+        '                option.palette.setColor(QPalette::Midlight, QColor(0x36, 0x40, 0x3D));\n'
+        '                option.palette.setColor(QPalette::Mid, QColor(0x36, 0x40, 0x3D));    // border\n'
+        '                option.palette.setColor(QPalette::Dark, QColor(0x25, 0x2C, 0x2A));\n'
         '                option.palette.setColor(QPalette::Shadow, QColor(0x0A, 0x09, 0x08));\n'
-        '                option.palette.setColor(QPalette::ButtonText, QColor(0xB0, 0xAA, 0x9C)); // text-2: arrows\n'
-        '                option.palette.setColor(QPalette::WindowText, QColor(0xB0, 0xAA, 0x9C));\n'
+        '                option.palette.setColor(QPalette::ButtonText, QColor(0xB5, 0xBF, 0xBB)); // text-2: arrows\n'
+        '                option.palette.setColor(QPalette::WindowText, QColor(0xB5, 0xBF, 0xBB));\n'
         '            }\n'
         '            draw(QStyle::CC_ScrollBar, option, m_image.get(), rBackgroundColor,\n',
         'Dark scrollbars palette',
@@ -1542,7 +1542,7 @@ def patch_dark_scrollbars(core):
         '            }\n'
         '            [[fallthrough]]; // Qt::transparent\n',
         '                m_image->fill(MiscSettings::GetAppColorMode() == 2\n'
-        '                    ? QColor(0x19, 0x17, 0x13).rgb() // AI WorkDeck: dark scrollbar track (bg)\n'
+        '                    ? QColor(0x15, 0x1A, 0x19).rgb() // AI WorkDeck: dark scrollbar track (bg)\n'
         '                    : QApplication::palette().color(QPalette::Window).rgb());\n'
         '                break;\n'
         '            }\n'
