@@ -344,6 +344,17 @@ class ProjectAiMessageServiceTest {
     }
 
     @Test
+    void 繁体界面落下的中断标记也不进标题_审查2317() {
+        // zh-TW 落库的是转换后的繁体标记（LangText.of → ZhHantConverter），标题清理要认得
+        when(repository.findConversationSummaries(1L, 2L)).thenReturn(List.<Object[]>of(untitled("conv-cut-hant",
+                "> **[進程中斷]** 任務執行中應用被關閉，點擊下方「繼續執行」可接著執行。\n\n**備忘錄**：供應商協議的主要風險\n\n[已中斷]\n\n[生成出錯，已中斷]", "")));
+        String title = String.valueOf(service.listConversations(1L, 2L).get(0).get("title"));
+        assertFalse(title.contains("進程中斷") || title.contains("已中斷") || title.contains("出錯"), title);
+        assertFalse(title.contains("*") || title.startsWith(">"), title);
+        assertTrue(title.contains("備忘錄"), title);
+    }
+
+    @Test
     void 置顶的会话排在最前_组内仍按仓储给的最后活跃时间倒序() {
         when(repository.findConversationSummaries(1L, 2L)).thenReturn(List.of(
                 summaryRow("conv-new", "最近聊的", null),
