@@ -15,6 +15,14 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ProjectAiMessageService {
 
+    /** C34 标题清理要去掉的中断标记（每种应用语言的写法，与写入同一来源，审查 2317 R3-1）。 */
+    private static final String INTERRUPTION_MARKERS = java.util.stream.Stream.of(
+                    com.checkba.service.ai.AgentRunRecoveryService.INTERRUPT_MARKERS,
+                    com.checkba.service.ai.AgentOrchestrator.CANCEL_MARKERS,
+                    com.checkba.service.ai.AgentOrchestrator.INTERRUPTED_MARKERS)
+            .flatMap(java.util.List::stream).map(java.util.regex.Pattern::quote)
+            .collect(java.util.stream.Collectors.joining("|"));
+
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(ProjectAiMessageService.class);
 
@@ -760,8 +768,8 @@ public class ProjectAiMessageService {
             .replaceAll("(?s)<final>.*?</final>", "")
             .replaceAll("<[^>]+>", "") // Remove any remaining tags
             // C34: interruption notices and bare markers are not a title
-            .replaceAll("(?m)^\\s*>?\\s*\\**\\[(进程中断|Process interrupted|已中断|Interrupted|生成出错，已中断|Generation error, interrupted)\\]\\**.*$", "")
-            .replaceAll("\\[(进程中断|Process interrupted|已中断|Interrupted|生成出错，已中断|Generation error, interrupted)\\]", "")
+            .replaceAll("(?m)^\\s*>?\\s*\\**(" + INTERRUPTION_MARKERS + ")\\**.*$", "")
+            .replaceAll(INTERRUPTION_MARKERS, "")
             // markdown is not shown in the list: bold/italics/code marks, heading and quote prefixes
             .replaceAll("(?m)^\\s*(#{1,6}|>)\\s*", "")
             .replaceAll("\\*\\*|__|`", "")

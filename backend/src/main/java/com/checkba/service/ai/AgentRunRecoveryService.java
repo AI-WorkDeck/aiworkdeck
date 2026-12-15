@@ -40,6 +40,10 @@ public class AgentRunRecoveryService {
     static final String INTERRUPT_NOTICE_EN =
             "\n\n> **" + INTERRUPT_MARKER_EN + "** The app was closed while this task was running. Click Resume below to pick it up again.";
 
+    /** 两个标记在每种应用语言下的写法（zh-TW 落的是繁体，审查 2317 R3-1）。 */
+    public static final java.util.List<String> INTERRUPT_MARKERS =
+            AgentOrchestrator.everyLocaleForm(INTERRUPT_MARKER_ZH, INTERRUPT_MARKER_EN);
+
     /** 按应用语言取本次要写入的中断说明。 */
     static String interruptNotice() {
         return com.checkba.service.LangText.of(INTERRUPT_NOTICE_ZH, INTERRUPT_NOTICE_EN);
@@ -138,7 +142,7 @@ public class AgentRunRecoveryService {
         String content = last.getContent() == null ? "" : last.getContent();
         // 幂等：重复启动（或回收跑了两次）不该把说明叠加成一串。
         // 中英两个标记都要认——切换语言后重启（或升级后存量中文半截消息）不能被二次追加
-        if (content.contains(INTERRUPT_MARKER_ZH) || content.contains(INTERRUPT_MARKER_EN)) return;
+        if (INTERRUPT_MARKERS.stream().anyMatch(content::contains)) return;
         last.setContent(content + interruptNotice());
         messageRepository.save(last);
     }

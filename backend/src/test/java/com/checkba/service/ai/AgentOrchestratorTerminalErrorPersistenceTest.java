@@ -454,6 +454,54 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     }
 
     @Test
+    @DisplayName("审查 2317 R3-1：每个应用语言写下的中断标记都认得——可续写、提示能去掉、取消与进程中断标记也一样")
+    void everyLocalesInterruptedMarkerIsRecognised() {
+        for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
+            com.checkba.service.AppLanguageScope.call(locale.code(), () -> {
+                String notice = AiFailureNotices.text("unknown");
+                String row = "前半段正文。" + notice + AgentOrchestrator.errorInterruptedTail(); // 生产写法
+                assertTrue(AgentOrchestrator.stripInterruptedMarker(row) != null, locale + ": " + row);
+                String conv = "conv-marker-" + locale.code();
+                when(messageService.listHistoryForAssembly(conv)).thenReturn(List.of(
+                        new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT", row, 0L,
+                                AiFailureNotices.mark(notice))));
+                assertTrue(orchestrator.canContinue(conv), locale + " 写的标记要能续写：" + row);
+                assertEquals("前半段正文。" + AgentOrchestrator.errorInterruptedTail(),
+                        AiFailureNotices.withoutNotice(row, AiFailureNotices.mark(notice)), locale + " 的提示要能去掉");
+                String cancel = com.checkba.service.LangText.of(AgentOrchestrator.CANCEL_MARKER_ZH, AgentOrchestrator.CANCEL_MARKER_EN);
+                assertTrue(AgentOrchestrator.CANCEL_MARKERS.contains(cancel), locale + ": " + cancel);
+                String recovery = AgentRunRecoveryService.interruptNotice();
+                assertTrue(AgentRunRecoveryService.INTERRUPT_MARKERS.stream().anyMatch(recovery::contains), locale + ": " + recovery);
+                return null;
+            });
+        }
+    }
+
+    @Test
+    @DisplayName("审查 2317 R3-1：前端 HISTORY_INTERRUPT_TAIL 写死的繁体标记与后端转换结果一致")
+    void frontendTraditionalMarkersMatchTheConverter() {
+        assertTrue(AgentOrchestrator.CANCEL_MARKERS.contains("[已中斷]"), AgentOrchestrator.CANCEL_MARKERS.toString());
+        assertTrue(AgentOrchestrator.INTERRUPTED_MARKERS.contains("[生成出錯，已中斷]"), AgentOrchestrator.INTERRUPTED_MARKERS.toString());
+    }
+
+    @Test
+    @DisplayName("审查 2317 R3-1：繁体界面下续写失败，仍能再续写，模型读不到提示")
+    void failedContinuationInTraditionalChineseCanStillBeContinued() {
+        String notice = "帳戶 Credits 餘額不足";
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
+        com.checkba.service.AppLanguageScope.call("zh-TW", () -> {
+            runContinuation("conv-continue-hant");
+            return null;
+        });
+        String[] saved = persistedNotice("conv-continue-hant");
+        assertTrue(orchestrator.canContinue(conversationIdWithRow("conv-continue-hant", saved)), saved[0]);
+        String model = AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1]));
+        assertFalse(model.contains(notice), model);
+        assertTrue(model.startsWith("前半段正文。"), model);
+    }
+
+    @Test
     @DisplayName("模型读到的正文：标记过的提示去掉、过程照留；旧版没标记的账户提示也去掉，正常回答不动（dev-board#2320）")
     void theModelNeverReadsANotice() {
         assertEquals("", AiFailureNotices.forModel("新文案，明天再改", AiFailureNotices.mark("新文案，明天再改")), "按标记认，不按措辞认");

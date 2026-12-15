@@ -2985,9 +2985,12 @@ export function useAgentStream() {
     // 出错收尾，模型下一轮读历史要知道上一轮被截断）。回灌时摘出正文、改走 stopNotice 独立字段，
     // 复制 / 用到文档都读 content，就不会把它带走。只认正文最末尾那一个，正文中间出现的同样字样不动。
     const HISTORY_INTERRUPT_TAIL = [
+        // 后端按应用语言落库（LangText.of）：zh-TW 落的是繁体，三种写法都要认（审查 2317 R3-1）
         ['\n\n[已中断]', 'agentStream.stopConfirmed'],
+        ['\n\n[已中斷]', 'agentStream.stopConfirmed'],
         ['\n\n[Interrupted]', 'agentStream.stopConfirmed'],
         ['\n\n[生成出错，已中断]', 'agentStream.stoppedWithError'],
+        ['\n\n[生成出錯，已中斷]', 'agentStream.stoppedWithError'],
         ['\n\n[Generation error, interrupted]', 'agentStream.stoppedWithError'],
     ]
 

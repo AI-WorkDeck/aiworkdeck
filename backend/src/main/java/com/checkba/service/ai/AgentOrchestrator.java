@@ -982,8 +982,7 @@ public class AgentOrchestrator {
     private void saveNoticeQuietly(RunGuard guard, String projectId, Long userId, String produced, String notice) {
         try {
             // 续写失败（审查 2317-r2 R2-1）：提示后面补回中断标记，这条回答仍能再「继续」
-            String interrupted = guard.continuationPrefix == null ? ""
-                    : LangText.of("\n\n[生成出错，已中断]", "\n\n[Generation error, interrupted]");
+            String interrupted = guard.continuationPrefix == null ? "" : errorInterruptedTail();
             saveAssistantMessage(guard, projectId, userId, produced + notice + interrupted, notice);
         } catch (Exception persistError) {
             log.warn("Failed to persist failure notice for run {} of conversation {}",
@@ -1227,7 +1226,7 @@ public class AgentOrchestrator {
 
         if (!partialContent.isEmpty() || !logText.isEmpty()) {
             String contentToSave = logText + partialContent
-                    + LangText.of("\n\n[已中断]", "\n\n[Interrupted]")
+                    + "\n\n" + LangText.of(CANCEL_MARKER_ZH, CANCEL_MARKER_EN)
                     + (numberingNotice == null ? "" : numberingNotice);
             saveAssistantMessageQuietly(guard, projectId, userId, contentToSave);
             log.info("Saved interrupted round ({} log chars + {} body chars) for cancelled conversation: {}",
@@ -5703,8 +5702,7 @@ public class AgentOrchestrator {
             String logText = executionLog != null ? executionLog.toString() : "";
             if (!partialContent.isEmpty() || !logText.isEmpty()) {
                 saveAssistantMessageQuietly(guard, projectId, userId,
-                        logText + partialContent
-                                + LangText.of("\n\n[生成出错，已中断]", "\n\n[Generation error, interrupted]"));
+                        logText + partialContent + errorInterruptedTail());
             } else if (emptyTurnNotice != null) {
                 saveNoticeQuietly(guard, projectId, userId, "", emptyTurnNotice);
             }
@@ -5812,8 +5810,27 @@ public class AgentOrchestrator {
 
     // ==================== X39：接着写中途断开的回答 ====================
 
-    /** finishWithError 落库时追加的中断标记（两种语言）。 */
-    static final java.util.List<String> INTERRUPTED_MARKERS = java.util.List.of("[生成出错，已中断]", "[Generation error, interrupted]");
+    /**
+     * 落库时追加在回答末尾的中断标记。写与认同一来源（审查 2317 R3-1）：写入一律走 {@link LangText#of(String, String)}，
+     * 它只产出简体、繁体（zh-TW，由简体转换）、英文三种，认的清单由同一对常量按同一规则生成，切换语言不会认不出。
+     */
+    static final String ERROR_MARKER_ZH = "[生成出错，已中断]", ERROR_MARKER_EN = "[Generation error, interrupted]";
+    /** 用户取消落库的标记。 */
+    static final String CANCEL_MARKER_ZH = "[已中断]", CANCEL_MARKER_EN = "[Interrupted]";
+
+    /** 一对中英文案在任一应用语言下可能落库的全部写法。 */
+    public static java.util.List<String> everyLocaleForm(String zh, String en) {
+        return java.util.stream.Stream.of(zh, com.checkba.util.ZhHantConverter.toTraditional(zh), en).distinct().toList();
+    }
+
+    /** finishWithError 落库时追加的中断标记（每种语言的写法）。 */
+    public static final java.util.List<String> INTERRUPTED_MARKERS = everyLocaleForm(ERROR_MARKER_ZH, ERROR_MARKER_EN);
+    /** 取消落库的中断标记（每种语言的写法）。 */
+    public static final java.util.List<String> CANCEL_MARKERS = everyLocaleForm(CANCEL_MARKER_ZH, CANCEL_MARKER_EN);
+
+    static String errorInterruptedTail() {
+        return "\n\n" + LangText.of(ERROR_MARKER_ZH, ERROR_MARKER_EN);
+    }
 
     /** 会话最后一行是不是一条中途断开的回答（只有它能续写）。 */
     public boolean canContinue(String conversationId) {

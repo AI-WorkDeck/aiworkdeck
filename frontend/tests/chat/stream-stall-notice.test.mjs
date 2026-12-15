@@ -37,7 +37,8 @@ for (const [lang, payload] of Object.entries(PAYLOADS)) {
   })
 }
 
-for (const marker of ['\n\n[Generation error, interrupted]', '\n\n[生成出错，已中断]']) {
+// Review 2317 R3-1: zh-TW saves the Traditional form (backend LangText.of -> ZhHantConverter)
+for (const marker of ['\n\n[Generation error, interrupted]', '\n\n[生成出错，已中断]', '\n\n[生成出錯，已中斷]']) {
   test(`history: stored marker ${JSON.stringify(marker.trim())} becomes a locale key, not text`, () => {
     const { s } = stream()
     const b = s.parseAssistantHistory(PART + marker)
@@ -69,4 +70,11 @@ test('history: a failed continue (half answer + notice + marker) still reads as 
   assert.equal(b.stopNotice, 'agentStream.stoppedWithError')
   assert.ok(b.content.includes(PART) && b.content.includes(notice), b.content)
   assert.ok(!/生成出错/.test(b.content), b.content)
+})
+
+test('history: the zh-TW cancel marker becomes the stop notice, not text (R3-1)', () => {
+  const { s } = stream()
+  const b = s.parseAssistantHistory(PART + '\n\n[已中斷]')
+  assert.equal(b.stopNotice, 'agentStream.stopConfirmed')
+  assert.ok(!/已中斷/.test(b.content), b.content)
 })
