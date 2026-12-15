@@ -363,6 +363,23 @@ class AgentOrchestratorDocumentSummaryTest {
     }
 
     @Test
+    void streamFailingMidBodyStillEndsTheStreamWithJson() {
+        // review of #2345: the error path sent a Map too, so the page parsed {} and lost the wrote flag
+        ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文半截")));
+        model.lastError = new java.io.IOException("connection reset");
+        run(model);
+        assertEquals(1, sseEvents.stream().filter("doc_stream_end"::equals).count(), sseEvents.toString());
+        String raw = eventText("doc_stream_end");
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw);
+            assertEquals("error", node.path("status").asText(), raw);
+            assertTrue(node.has("wrote") && node.get("wrote").isBoolean(), raw);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {
+            fail("error-path doc_stream_end must be JSON the page can parse: " + raw);
+        }
+    }
+
+    @Test
     void truncatedBodyPausesWithoutRequestingSummary() {
         ScriptModel model = new ScriptModel(List.of(startStream(), AiMessage.from("信件正文未完")));
         model.finishReason = dev.langchain4j.model.output.FinishReason.LENGTH;

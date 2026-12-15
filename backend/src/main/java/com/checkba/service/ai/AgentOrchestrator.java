@@ -4953,10 +4953,15 @@ public class AgentOrchestrator {
             payload.put("conversationId", guard.conversationId);
             payload.put("receiptId", editorBridgeService.expectStreamEndReceipt(guard.conversationId));
         }
+        return streamEndJson(payload, wrote);
+    }
+
+    /** doc_stream_end must reach the page as JSON on every path, the error path included (review of #2345). */
+    static String streamEndJson(java.util.Map<String, Object> payload, boolean wrote) {
         try {
             return SKILL_UPDATE_MAPPER.writeValueAsString(payload);
         } catch (com.fasterxml.jackson.core.JsonProcessingException impossible) {
-            return "{\"status\":\"finished\",\"wrote\":" + wrote + "}";
+            return "{\"status\":\"" + payload.get("status") + "\",\"wrote\":" + wrote + "}";
         }
     }
 
@@ -5794,8 +5799,8 @@ public class AgentOrchestrator {
             editorBridgeService.setStreamingMode(conversationId, false);
             // 出错也要让 worker 收尾（否则 markdown 状态机残留半行/半张表），须在 close 之前发
             if (wasStreamingOnError) {
-                sendRunEvent(guard, "doc_stream_end",
-                        java.util.Map.of("status", "error", "wrote", streamWroteOnError));
+                sendRunEvent(guard, "doc_stream_end", streamEndJson(
+                        java.util.Map.of("status", "error", "wrote", streamWroteOnError), streamWroteOnError));
             }
             // 保存已生成的部分内容，避免"当时看到了回复、历史里却没有"
             String partialContent = guard.streamSnapshot();
