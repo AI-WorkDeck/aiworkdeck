@@ -6,9 +6,9 @@ import assert from 'node:assert/strict'
 import JSZip from 'jszip'
 import { loadWorkerFunctions } from './_workerFns.mjs'
 
-const { dropDocDefaultFonts, zipRewrite, statedDefaults, pruneUnstatedDefaults, deflateChanges } = loadWorkerFunctions([
+const { dropDocDefaultFonts, zipRewrite, statedDefaults, pruneUnstatedDefaults, deflateChanges, restoreDocumentProtection, dropMarkAsFinal } = loadWorkerFunctions([
   'dropDocDefaultFonts', 'crc32Bytes', 'zipRewrite', 'xmlChildAttrs', 'xmlInner', 'defaultParaStyleBlock', 'statedDefaults',
-  'pruneProps', 'mergeAttrs', 'pruneWrapped', 'pruneUnstatedDefaults', 'deflateRaw', 'deflateChanges'])
+  'pruneProps', 'mergeAttrs', 'pruneWrapped', 'pruneUnstatedDefaults', 'deflateRaw', 'deflateChanges', 'restoreDocumentProtection', 'dropMarkAsFinal'])
 // 中央目录里每个部件的压缩方法（0 不压缩，8 deflate）
 function methods(u8) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength)
@@ -107,4 +107,26 @@ test('rewritten parts are deflated (method 8), read back exactly, and keep the f
   assert.equal(methods(stored)['word/styles.xml'], 0)
   assert.ok(out.length * 5 < stored.length, `deflated ${out.length} vs stored ${stored.length}`)
   assert.ok(out.length < src.length * 1.2, `deflated ${out.length} vs source ${src.length}`)
+})
+
+test('document protection is written back exactly as the original had it, or not at all (dev-board#2430)', () => {
+  const orig = '<w:documentProtection w:edit="readOnly" w:enforcement="1" w:algorithmName="SHA-512" w:hashValue="AbC=" w:saltValue="xYz=" w:spinCount="100000"/>'
+  const engine = '<w:settings><w:zoom w:percent="100"/><w:trackRevisions/><w:defaultTabStop w:val="720"/><w:compat/><w:documentProtection w:edit="readOnly" w:enforcement="1" w:cryptProviderType="rsaAES" w:hash="" w:salt=""/></w:settings>'
+  assert.equal(restoreDocumentProtection(engine, orig), engine.replace(/<w:documentProtection[^>]*\/>/, orig))
+  assert.ok(!restoreDocumentProtection(engine, null).includes('documentProtection'))
+  // 引擎去掉了（只允许修订）：插回 trackRevisions 之后
+  const dropped = '<w:settings><w:zoom w:percent="100"/><w:trackRevisions/><w:defaultTabStop w:val="720"/></w:settings>'
+  const tracked = '<w:documentProtection w:edit="trackedChanges" w:enforcement="1"/>'
+  assert.equal(restoreDocumentProtection(dropped, tracked), '<w:settings><w:zoom w:percent="100"/><w:trackRevisions/>' + tracked + '<w:defaultTabStop w:val="720"/></w:settings>')
+  assert.equal(restoreDocumentProtection('<w:settings><w:defaultTabStop w:val="720"/></w:settings>', tracked), '<w:settings>' + tracked + '<w:defaultTabStop w:val="720"/></w:settings>')
+  assert.equal(restoreDocumentProtection('<w:settings></w:settings>', tracked), '<w:settings>' + tracked + '</w:settings>')
+  assert.equal(restoreDocumentProtection(dropped, null), dropped)
+  assert.equal(restoreDocumentProtection(engine.replace('w:hash=""', 'w:hash="$&"'), '<w:documentProtection w:edit="forms" w:hash="$\'"/>').includes('w:hash="$\'"'), true)
+})
+
+test('only the _MarkAsFinal property is removed from custom.xml; the others keep their pid order', () => {
+  const P = (pid, name, v) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${pid}" name="${name}">${v}</property>`
+  const xml = '<Properties>' + P(2, 'Client', '<vt:lpwstr>A</vt:lpwstr>') + P(3, '_MarkAsFinal', '<vt:bool>1</vt:bool>') + P(4, 'MatterNo', '<vt:lpwstr>7</vt:lpwstr>') + '</Properties>'
+  assert.equal(dropMarkAsFinal(xml), '<Properties>' + P(2, 'Client', '<vt:lpwstr>A</vt:lpwstr>') + P(4, 'MatterNo', '<vt:lpwstr>7</vt:lpwstr>') + '</Properties>')
+  assert.equal(dropMarkAsFinal('<Properties>' + P(2, 'Client', '<vt:lpwstr>A</vt:lpwstr>') + '</Properties>'), '<Properties>' + P(2, 'Client', '<vt:lpwstr>A</vt:lpwstr>') + '</Properties>')
 })
