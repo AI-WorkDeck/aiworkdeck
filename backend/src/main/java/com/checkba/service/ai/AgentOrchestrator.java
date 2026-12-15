@@ -981,7 +981,10 @@ public class AgentOrchestrator {
     /** 终止路径落库一句失败提示：produced 是本轮已有的过程（可为空），notice 只给用户看。 */
     private void saveNoticeQuietly(RunGuard guard, String projectId, Long userId, String produced, String notice) {
         try {
-            saveAssistantMessage(guard, projectId, userId, produced + notice, notice);
+            // 续写失败（审查 2317-r2 R2-1）：提示后面补回中断标记，这条回答仍能再「继续」
+            String interrupted = guard.continuationPrefix == null ? ""
+                    : LangText.of("\n\n[生成出错，已中断]", "\n\n[Generation error, interrupted]");
+            saveAssistantMessage(guard, projectId, userId, produced + notice + interrupted, notice);
         } catch (Exception persistError) {
             log.warn("Failed to persist failure notice for run {} of conversation {}",
                     guard.runId, guard.conversationId, persistError);
@@ -5842,7 +5845,9 @@ public class AgentOrchestrator {
     String prepareContinuation(RunGuard guard, String projectId, Long userId, String conversationId) {
         var row = lastInterruptedAnswer(conversationId).orElseThrow(() -> new IllegalStateException(LangText.of(
                 "这条回答不能接着写：它不是最近一条中途断开的回答", "This answer cannot be continued: it is not the latest cut-off answer")));
-        String clean = stripInterruptedMarker(row.content());
+        // 上次续写失败留下的提示（后面跟着中断标记）不是回答的一部分：先去掉，再接着写
+        String withoutNotice = AiFailureNotices.withoutNotice(row.content(), row.notice());
+        String clean = stripInterruptedMarker(withoutNotice != null ? withoutNotice : row.content());
         messageService.upsertAssistantMessage(projectId, userId, conversationId, row.id(), clean);
         guard.assistantMessageId = row.id();
         // 落库口径是「executionLog + 本轮内容」：把已有正文放进 executionLog 打底，

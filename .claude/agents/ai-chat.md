@@ -1539,6 +1539,8 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
   模型读到的是 `AiFailureNotices.forModel(content, displayContent)`（上下文组装的 `HistoryLine.modelText()`、续写建议、回退纠偏信号三处）；
   只有提示的一行对模型是空的，前面已完成的过程照留。本标记上线前的旧行按 `i18n/ai-old-failure-notices.json` 的旧账户提示原文认（只增不减）。
   后续任何一次正常保存（`upsertAssistantMessage` 不带提示）会清掉标记。
+  **续写失败**存成「半段 + 提示 + `\n\n[生成出错，已中断]`」：仍可「继续」，模型读到半段 + 中断标记（`withoutNotice` 只去提示）；
+  再次续写时 `prepareContinuation` 先去掉提示与标记再接着写。
 - **XML 兜底路径的工具反馈不许谎报成功**：`<tool_code>` 分支回喂模型的
   「[System Tool Execution Log]」文案里，"The tool executed successfully." 曾是**无条件**拼进去的，
   与同一条消息里的 `Status: FAILURE` 直接打架，紧跟着还催「output `<final>` IMMEDIATELY」。

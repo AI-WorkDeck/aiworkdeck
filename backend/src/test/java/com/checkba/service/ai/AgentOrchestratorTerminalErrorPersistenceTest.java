@@ -352,10 +352,15 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
 
     /** 续写一条中途断开的回答（X39）：最后一行是带中断标记的半截回答。 */
     private void runContinuation(String conversationId) {
+        runContinuation(conversationId, "前半段正文。\n\n[生成出错，已中断]", null);
+    }
+
+    /** @param displayContent 那一行落库的 displayContent（上次续写失败留下的提示标记），没有为 null */
+    private void runContinuation(String conversationId, String lastAnswer, String displayContent) {
         when(messageService.listHistoryForAssembly(conversationId)).thenReturn(List.of(
                 new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(5L, "USER", "写一份备忘录", 0L),
                 new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
-                        "前半段正文。\n\n[生成出错，已中断]", 0L)));
+                        lastAnswer, 0L, displayContent)));
         AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
         request.setProjectId(1L);
         request.setConversationId(conversationId);
@@ -367,9 +372,52 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
 
     private void assertHalfAnswerKept(String conversationId, String notice) {
         String[] saved = persistedNotice(conversationId);
-        assertEquals("前半段正文。" + notice, saved[0], "续写失败不能把已写的半段换成一句提示");
+        assertEquals("前半段正文。" + notice + "\n\n[生成出错，已中断]", saved[0],
+                "续写失败不能把已写的半段换成一句提示；末尾仍是中断标记，这条回答还能再「继续」（R2-1）");
         assertEquals(notice, saved[1]);
-        assertEquals("前半段正文。", AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1])), "模型读到的是原来那半段");
+        assertEquals("前半段正文。\n\n[生成出错，已中断]", AiFailureNotices.forModel(saved[0], AiFailureNotices.mark(saved[1])),
+                "模型读到的是原来那半段加中断标记，与普通中断的回答一样，不含提示");
+        assertTrue(orchestrator.canContinue(conversationIdWithRow(conversationId, saved)), "后端仍允许续写这一条");
+    }
+
+    /** 把刚落库的那一行当作会话最后一行，返回会话 id（canContinue 读的就是它）。 */
+    private String conversationIdWithRow(String conversationId, String[] saved) {
+        when(messageService.listHistoryForAssembly(conversationId)).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(5L, "USER", "写一份备忘录", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(9L, "ASSISTANT",
+                        saved[0], 0L, AiFailureNotices.mark(saved[1]))));
+        return conversationId;
+    }
+
+    /** 充值后再点「继续」：提示与中断标记都不留在回答里，半段只出现一次，后半段接在后面（R2-1）。 */
+    private void assertSecondContinueSucceeds(String conversationId, String notice) {
+        String[] saved = persistedNotice(conversationId);
+        org.mockito.Mockito.doReturn(new StreamingChatLanguageModel() {
+            @Override
+            public void generate(List<ChatMessage> messages,
+                                 dev.langchain4j.model.StreamingResponseHandler<dev.langchain4j.data.message.AiMessage> handler) {
+                handler.onNext("后半段。");
+                handler.onComplete(dev.langchain4j.model.output.Response.from(dev.langchain4j.data.message.AiMessage.from("后半段。")));
+            }
+            @Override
+            public void generate(List<ChatMessage> messages, List<dev.langchain4j.agent.tool.ToolSpecification> tools,
+                                 dev.langchain4j.model.StreamingResponseHandler<dev.langchain4j.data.message.AiMessage> handler) {
+                generate(messages, handler);
+            }
+        }).when(chatModelFactory).getStreamingChatModel(MODEL);
+        sseEvents.clear();
+        org.mockito.Mockito.clearInvocations(messageService);
+        runContinuation(conversationId, saved[0], AiFailureNotices.mark(saved[1]));
+
+        assertFalse(sseEvents.contains("error"), "second continue should succeed: " + sseEvents + " " + sseData);
+        ArgumentCaptor<String> contents = ArgumentCaptor.forClass(String.class);
+        verify(messageService, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(
+                eq("1"), eq(7L), eq(conversationId), eq(9L), contents.capture());
+        assertEquals("前半段正文。", contents.getAllValues().get(0), "续写开始时这一行先还原成干净的半段（提示与标记都去掉）");
+        String last = contents.getAllValues().get(contents.getAllValues().size() - 1);
+        assertTrue(last.startsWith("前半段正文。") && last.contains("后半段。"), last);
+        assertEquals(last.indexOf("前半段正文。"), last.lastIndexOf("前半段正文。"), "半段不重复：" + last);
+        assertFalse(last.contains(notice) || last.contains("已中断"), "旧提示与中断标记不留在回答里：" + last);
     }
 
     @Test
@@ -380,6 +428,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 .thenThrow(new AccountException(AccountException.Kind.CONFLICT, notice));
         runContinuation("conv-continue-account");
         assertHalfAnswerKept("conv-continue-account", notice);
+        assertSecondContinueSucceeds("conv-continue-account", notice);
     }
 
     @Test
@@ -388,6 +437,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         when(chatModelFactory.getStreamingChatModel(MODEL)).thenThrow(new RuntimeException("boom"));
         runContinuation("conv-continue-generic");
         assertHalfAnswerKept("conv-continue-generic", AiFailureNotices.text("unknown"));
+        assertSecondContinueSucceeds("conv-continue-generic", AiFailureNotices.text("unknown"));
     }
 
     @Test

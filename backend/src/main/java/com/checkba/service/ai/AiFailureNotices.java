@@ -93,11 +93,28 @@ public final class AiFailureNotices {
      */
     public static String forModel(String content, String displayContent) {
         if (content == null) return "";
-        if (displayContent != null && displayContent.length() > 1 && displayContent.charAt(0) == MARK) {
-            String notice = displayContent.substring(1);
-            if (content.endsWith(notice)) return content.substring(0, content.length() - notice.length());
-        }
+        String without = withoutNotice(content, displayContent);
+        if (without != null) return without;
         return isOldNotice(content) ? "" : content;
+    }
+
+    /**
+     * 去掉标记过的提示；提示后面跟着中断标记时（续写失败，审查 2317-r2 R2-1）只去提示、标记照留，
+     * 与普通中断的回答一样可「继续」、模型也读到「已中断」。没有标记或对不上时返回 null。
+     */
+    static String withoutNotice(String content, String displayContent) {
+        if (content == null || displayContent == null || displayContent.length() < 2 || displayContent.charAt(0) != MARK) {
+            return null;
+        }
+        String notice = displayContent.substring(1);
+        if (content.endsWith(notice)) return content.substring(0, content.length() - notice.length());
+        for (String marker : AgentOrchestrator.INTERRUPTED_MARKERS) {
+            String tail = "\n\n" + marker;
+            if (content.endsWith(notice + tail)) {
+                return content.substring(0, content.length() - notice.length() - tail.length()) + tail;
+            }
+        }
+        return null;
     }
 
     /** 本字段上线前落库的失败提示没有标记，只能按当时的原文认（整条就是那一句）。 */

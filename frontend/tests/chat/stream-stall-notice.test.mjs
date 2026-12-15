@@ -59,3 +59,14 @@ test('every locale carries both notices (no fallback to another language)', asyn
     if (!loc.startsWith('zh')) assert.notEqual(stream.stoppedWithError, zh, `${loc}: not the Chinese text`)
   }
 })
+
+// Review 2317-r2 R2-1: a continue that failed on an account/generic error is saved as
+// half answer + notice + interrupted marker; reloading must still read it as an interrupted answer.
+test('history: a failed continue (half answer + notice + marker) still reads as interrupted', () => {
+  const { s } = stream()
+  const notice = '账户 Credits 余额不足，请充值后重试'
+  const b = s.parseAssistantHistory('<final>' + PART + notice + '\n\n[生成出错，已中断]')
+  assert.equal(b.stopNotice, 'agentStream.stoppedWithError')
+  assert.ok(b.content.includes(PART) && b.content.includes(notice), b.content)
+  assert.ok(!/生成出错/.test(b.content), b.content)
+})
