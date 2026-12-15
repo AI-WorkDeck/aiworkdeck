@@ -1102,4 +1102,17 @@ export default {
     companyTableNoDate: '工商登记信息（来源：{source}）',
     replaceFullName: '仅替换为正确全称：{name}',
   },
+  pptMasters: {
+    TitleSlide: '标题幻灯片',
+    TitleandContent: '标题和内容',
+    SectionHeader: '节标题',
+    TwoContent: '两栏内容',
+    Comparison: '比较',
+    TitleOnly: '仅标题',
+    Blank: '空白',
+    ContentwithCaption: '内容与标题',
+    PicturewithCaption: '图片与标题',
+    TitleandVerticalText: '标题和竖排文字',
+    VerticalTitleandText: '竖排标题与文本',
+  },
 }

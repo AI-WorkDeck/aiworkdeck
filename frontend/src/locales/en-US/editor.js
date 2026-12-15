@@ -1097,4 +1097,17 @@ export default {
     companyTableNoDate: 'Business registration information (Source: {source})',
     replaceFullName: 'Replace with full legal name only: {name}',
   },
+  pptMasters: {
+    TitleSlide: 'Title Slide',
+    TitleandContent: 'Title and Content',
+    SectionHeader: 'Section Header',
+    TwoContent: 'Two Content',
+    Comparison: 'Comparison',
+    TitleOnly: 'Title Only',
+    Blank: 'Blank',
+    ContentwithCaption: 'Content with Caption',
+    PicturewithCaption: 'Picture with Caption',
+    TitleandVerticalText: 'Title and Vertical Text',
+    VerticalTitleandText: 'Vertical Title and Text',
+  },
 }

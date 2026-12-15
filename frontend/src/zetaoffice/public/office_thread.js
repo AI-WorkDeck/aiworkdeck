@@ -3854,6 +3854,35 @@ function showHiddenLayout() {
   try { lm = ctrl.getFrame().getPropertyValue('LayoutManager'); } catch (e) { return null; }
   try { if (!lm || lm.isVisible()) return null; lm.setVisible(true); return lm; } catch (e) { return null; }
 }
+// dev-board#2301: SID_MOVE_PAGE_* are served only by the slide sorter's view shell (SlideSorterViewShell, the
+// native slide pane). The host hides the chrome right after load, so the LayoutManager is invisible before
+// that pane exists: SfxWorkWindow then refuses to create the pane's child window, sd's ConfigurationUpdater
+// retries with back-off (0.1 s, 1 s, then every 10 s), and after a few idle seconds the short LayoutManager
+// show in slideMoveRetry no longer meets a retry, so every move is a no-op. When that shell is missing
+// (.uno:PagesPerRow, a slide sorter slot, is disabled), show the LayoutManager, request a configuration update
+// and run the engine to idle in this same call, then hide it again. The pane stays hidden but its slide sorter
+// remains for later moves. No undo action; show and hide happen in one synchronous worker call.
+function ensureSlideSorterShell() {
+  let enabled = false;
+  try {
+    const h = { val: new css.util.URL({ Complete: '.uno:PagesPerRow' }) };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const d = ctrl.getFrame().queryDispatch(h.val, '', 0);
+    if (!d) return;
+    const l = zetajs.unoObject([css.frame.XStatusListener], { statusChanged(e) { enabled = !!e.IsEnabled; }, disposing() {} });
+    d.addStatusListener(l, h.val);
+    d.removeStatusListener(l, h.val);
+  } catch (e) { return; }
+  if (enabled) return;
+  const lm = showHiddenLayout();
+  if (!lm) return;
+  try {
+    ctrl.getConfigurationController().update();
+    css.awt.Toolkit.create(context).processEventsToIdle();
+  } catch (e) {} finally {
+    try { lm.setVisible(false); css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) {}
+  }
+}
 async function slideMoveRetry(page, from, to, toIndex) {
   const shownLayout = showHiddenLayout();
   try {
@@ -3898,6 +3927,70 @@ function movePageStepwise(page, toIndex, maxSteps) {
   }
   return curIndex;
 }
+// A .pptx keeps its text sizes on the master's placeholders, not in the styles; placeholders the engine makes for a
+// new slide take the style's 18 pt, so a new slide's title was tiny (dev-board#2302). Copy the sizes from the master's
+// placeholder of the same kind onto empty placeholders that have no size of their own.
+function matchMasterTextSize(page) {
+  const SIZES = ['CharHeight', 'CharHeightAsian', 'CharHeightComplex'];
+  let master = null, DIRECT = null;
+  try { DIRECT = css.beans.PropertyState.DIRECT_VALUE; master = page.getMasterPage(); } catch (e) { return; }
+  const firstOfType = (pg, type) => {
+    for (let i = 0; i < pg.getCount(); i++) { try { const sh = pg.getByIndex(i); if (String(sh.getShapeType()) === type) return sh; } catch (e) {} }
+    return null;
+  };
+  for (let i = 0; i < page.getCount(); i++) {
+    let sh = null, type = '';
+    try { sh = page.getByIndex(i); type = String(sh.getShapeType()); } catch (e) { continue; }
+    if (!/\.(TitleTextShape|OutlinerShape|SubtitleShape)$/.test(type)) continue;
+    try { if (String(sh.getString ? sh.getString() : '') !== '') continue; } catch (e) {}
+    const from = firstOfType(master, type === 'com.sun.star.presentation.SubtitleShape' ? 'com.sun.star.presentation.OutlinerShape' : type);
+    if (!from) continue;
+    for (const k of SIZES) {
+      try {
+        if (enumEq(sh.getPropertyState(k), DIRECT) || !enumEq(from.getPropertyState(k), DIRECT)) continue;
+        sh.setPropertyValue(k, from.getPropertyValue(k));
+      } catch (e) {}
+    }
+  }
+}
+// A .pptx comes in with one master page per PowerPoint layout. A slide inserted after the title slide inherits the
+// "Title Slide" master, which has no body area: with a body layout the engine puts the body over the title, and the
+// title stays centred (dev-board#2302). These two find that case and give the slide the master whose single body
+// area sits below its title, as PowerPoint picks "Title and Content".
+function placeholderAreas(pg) {
+  const out = { title: [], body: [] };
+  try {
+    for (let i = 0; i < pg.getCount(); i++) {
+      try {
+        const sh = pg.getByIndex(i), type = String(sh.getShapeType());
+        const r = { top: sh.getPosition().Y, bottom: sh.getPosition().Y + sh.getSize().Height };
+        if (type === 'com.sun.star.presentation.TitleTextShape') out.title.push(r);
+        else if (type === 'com.sun.star.presentation.OutlinerShape') out.body.push(r);
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
+}
+function bodyOverTitle(page) {
+  const a = placeholderAreas(page);
+  return a.title.length === 1 && a.body.some((b) => b.top < a.title[0].bottom - 100);
+}
+function adoptBodyMaster(page) {
+  let masters = null, current = null;
+  try { masters = xModel.getMasterPages(); current = page.getMasterPage(); } catch (e) { return false; }
+  let pick = null;
+  for (let i = 0; i < masters.getCount(); i++) {
+    let m = null; try { m = masters.getByIndex(i); } catch (e) { continue; }
+    if (current && unoSameDrawPage(m, current)) continue;
+    const a = placeholderAreas(m);
+    if (a.title.length !== 1 || a.body.length !== 1 || a.body[0].top < a.title[0].bottom - 100) continue;
+    let name = ''; try { name = String(m.getName()); } catch (e) {}
+    if (name === 'Title and Content') { pick = m; break; }   // PowerPoint's own name for it
+    if (!pick) pick = m;
+  }
+  if (!pick) return false;
+  try { page.setMasterPage(pick); return true; } catch (e) { return false; }
+}
 // 把 page 移动到 toIndex（0-based）。真机实测（r4）：无论用 .uno:MovePageDown
 // 连续派发，还是改派发 .uno:MovePageLast，把一页"挪进真正的最后一页"这最后一步
 // 都会卡住不动（e2e 组 22 实锤：4 页文档从 index0 出发，无论哪种方式，都停在
@@ -3934,6 +4027,7 @@ function movePageTo(page, toIndex, maxSteps) {
   const total = loc0.total;
   if (curIndex === toIndex) return curIndex;
   if (toIndex < 0 || toIndex >= total) return curIndex;
+  ensureSlideSorterShell();
   if (toIndex !== total - 1) return movePageStepwise(page, toIndex, maxSteps);
   const nearLast = total - 2;
   if (nearLast >= 0 && curIndex !== nearLast) {
@@ -3952,6 +4046,9 @@ function movePageTo(page, toIndex, maxSteps) {
     if (!cur || !unoSameDrawPage(cur, lastPageObj)) return nearLast;
     dispatchUno('.uno:MovePageUp');
   } catch (e) { return nearLast; }
+  // The swap left the other page current: show the moved one, as every other move does (dev-board#2301:
+  // after 「移至末页」 the editor showed slide N-1).
+  try { if (ctrl && ctrl.setCurrentPage) ctrl.setCurrentPage(page); } catch (e) {}
   const loc1 = {}; return locatePageIndex(page, loc1);
 }
 // 未命名形状补一个稳定名 __awd_shape_N（页内下标），此后所有原语按名定位，
@@ -13967,6 +14064,12 @@ const EXEC = {
         if (layoutIn == null && wantBody != null) layoutIn = 1;
         else if (layoutIn == null && wantTitle != null) layoutIn = 19;
         if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
+        // Body over the title: the slide sits on a master without a body area (dev-board#2302). Switch the master
+        // and rebuild the placeholders from blank, since a new master only shapes placeholders made after it.
+        if (layoutIn != null && bodyOverTitle(page) && adoptBodyMaster(page)) {
+          try { page.setPropertyValue('Layout', shortAny(20)); page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); }
+        }
+        if (layoutIn != null) { try { matchMasterTextSize(page); } catch (e) { log('slide text size: ' + errStr(e)); } }
         let pw = 25400, ph = 19050; // 10 × 7.5 inches in 1/100 mm
         try { pw = Number(page.getPropertyValue('Width')); ph = Number(page.getPropertyValue('Height')); } catch (e) {}
         const placeholderOf = (types) => {

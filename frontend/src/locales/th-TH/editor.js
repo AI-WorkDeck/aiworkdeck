@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "ข้อมูลการจดทะเบียนธุรกิจ (แหล่งที่มา: {source}; สืบค้นเมื่อ {date})",
     "companyTableNoDate": "ข้อมูลการจดทะเบียนธุรกิจ (แหล่งที่มา: {source})",
     "replaceFullName": "แทนที่ด้วยชื่อเต็มตามกฎหมายเท่านั้น: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "สไลด์ชื่อเรื่อง",
+    "TitleandContent": "ชื่อเรื่องและเนื้อหา",
+    "SectionHeader": "ส่วนหัวของส่วน",
+    "TwoContent": "เนื้อหาสองส่วน",
+    "Comparison": "เปรียบเทียบ",
+    "TitleOnly": "ชื่อเรื่องเท่านั้น",
+    "Blank": "ว่างเปล่า",
+    "ContentwithCaption": "เนื้อหาพร้อมคำอธิบาย",
+    "PicturewithCaption": "รูปภาพพร้อมคำอธิบาย",
+    "TitleandVerticalText": "ชื่อเรื่องและข้อความแนวตั้ง",
+    "VerticalTitleandText": "ชื่อเรื่องแนวตั้งและข้อความ",
+  },
 }

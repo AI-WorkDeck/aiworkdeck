@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "工商登記資訊（來源：{source}，查詢日期：{date}）",
     "companyTableNoDate": "工商登記資訊（來源：{source}）",
     "replaceFullName": "僅取代為正確全稱：{name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "標題投影片",
+    "TitleandContent": "標題及內容",
+    "SectionHeader": "章節標題",
+    "TwoContent": "兩項物件",
+    "Comparison": "比較",
+    "TitleOnly": "只有標題",
+    "Blank": "空白",
+    "ContentwithCaption": "含標題的內容",
+    "PicturewithCaption": "含標題的圖片",
+    "TitleandVerticalText": "標題及直排文字",
+    "VerticalTitleandText": "直排標題及文字",
+  },
 }
