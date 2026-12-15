@@ -87,3 +87,47 @@ test('install, reinstall and uninstall preserve the previous defaults and other 
   h.execute('AwdUnregisterFileAssociations')
   assert.deepEqual(h.registry, previous)
 })
+
+// dev-board#2388: uninstall leaves no empty "Software\AI WorkDeck" key, but never deletes one that still holds something
+test('uninstall removes the empty Software\\AI WorkDeck key and keeps it when something else is inside', () => {
+  const unregister = script.match(/!macro AwdUnregisterFileAssociations\n([\s\S]*?)!macroend/)[1]
+  const lines = unregister.split('\n').map(x => x.trim())
+  const capabilities = lines.indexOf('DeleteRegKey HKCU "${AWD_FILE_CAPABILITIES}"')
+  const parent = lines.indexOf('DeleteRegKey /ifempty HKCU "Software\\AI WorkDeck"')
+  assert.ok(capabilities >= 0 && parent > capabilities, 'the parent key goes after its Capabilities subkey, and only if empty')
+  const h = registryHarness()
+  h.write('Software\\AI WorkDeck\\Other', 'kept', 'yes')
+  h.execute('AwdRegisterFileAssociations')
+  h.execute('AwdUnregisterFileAssociations')
+  assert.equal(h.read('Software\\AI WorkDeck\\Other', 'kept'), 'yes', '/ifempty: a key with a subkey left in it stays')
+})
+
+// dev-board#2388: every install copies its setup (~600 MB) into %LOCALAPPDATA%\<name>-updater. A real uninstall removes
+// that folder; an update (the old uninstaller runs with --updated, ${isUpdated}) must leave it, because electron-builder
+// copies the new setup there right after.
+function uninstallFolderRemovals(isUpdated) {
+  const body = installer.match(/!macro AwdRemoveUpdaterCache\n([\s\S]*?)!macroend/)
+  assert.ok(body, 'AwdRemoveUpdaterCache macro exists')
+  const dir = installer.match(/^!define AWD_UPDATER_CACHE_DIR "([^"]*)"/m)[1]
+  const removed = []
+  const stack = []
+  for (const line of body[1].split('\n').map(x => x.trim()).filter(Boolean)) {
+    if (line === '${ifNot} ${isUpdated}') { stack.push(!isUpdated); continue }
+    if (line === '${if} ${isUpdated}') { stack.push(isUpdated); continue }
+    if (/^\$\{endIf\}$/i.test(line)) { stack.pop(); continue }
+    if (line.startsWith(';')) continue
+    const rm = line.match(/^RMDir \/r "([^"]*)"$/)
+    assert.ok(rm, `Unrecognized NSIS operation: ${line}`)
+    if (stack.every(Boolean)) removed.push(rm[1].replace('${AWD_UPDATER_CACHE_DIR}', dir))
+  }
+  return removed
+}
+
+test('a real uninstall removes the updater cache folder; an update leaves it', () => {
+  const name = require('../package.json').name
+  assert.match(installer, /!macro customUnInstall\s+!insertmacro AwdUnregisterFileAssociations\s+!insertmacro AwdRemoveUpdaterCache\s+!macroend/)
+  assert.deepEqual(uninstallFolderRemovals(false), [`$LOCALAPPDATA\\${name.toLowerCase()}-updater`],
+    'the folder electron-builder names <package name>-updater (APP_INSTALLER_STORE_FILE)')
+  assert.deepEqual(uninstallFolderRemovals(true), [], 'update path: nothing removed, the new setup lives there')
+  assert.equal(config.nsis.deleteAppDataOnUninstall, false, 'user settings in %APPDATA% stay, as before')
+})

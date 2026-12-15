@@ -127,6 +127,20 @@ SetCompressorDictSize 32
   !endif
 !macroend
 
+; dev-board#2388: every install copies its own setup (about 600 MB) to $LOCALAPPDATA\<package name>-updater\installer.exe
+; (electron-builder's APP_INSTALLER_STORE_FILE, kept for differential updates that this app does not use). A real
+; uninstall removes that folder. An update runs this same uninstaller with ${isUpdated} set, and electron-builder copies
+; the new setup there right after, so the folder is left alone then. User data (.aiworkdeck, projects) and Electron's
+; %APPDATA% folder stay, as before (deleteAppDataOnUninstall: false).
+!define AWD_UPDATER_CACHE_DIR "aiworkdeck-desktop-updater"
+
+!macro AwdRemoveUpdaterCache
+  ${ifNot} ${isUpdated}
+    RMDir /r "$LOCALAPPDATA\${AWD_UPDATER_CACHE_DIR}"
+  ${endIf}
+!macroend
+
 !macro customUnInstall
   !insertmacro AwdUnregisterFileAssociations
+  !insertmacro AwdRemoveUpdaterCache
 !macroend
