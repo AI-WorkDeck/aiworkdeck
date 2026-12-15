@@ -30,6 +30,11 @@ on:
         description: 'pack 版本号（语义化版本，如 1.0.0；与应用版本号 desktop/package.json 无关）'
         required: true
         type: string
+      build_only:
+        description: '只构建不发布：不打 tag、不建 GitHub Release，合并后的产物只作为 workflow artifact 上传（验证构建链路用，dev-board#2420）'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -159,9 +164,16 @@ jobs:
             throw "vs_BuildTools.exe signature: $($sig.Status) $($sig.SignerCertificate.Subject)"
           }
           $dir = Join-Path $env:RUNNER_TEMP 'awd-vs-buildtools'
+          $drive = (Get-Item $env:RUNNER_TEMP).PSDrive
+          $freeBefore = (Get-PSDrive $drive.Name).Free
+          $clock = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process -FilePath $boot -Wait -PassThru -ArgumentList @('--quiet', '--wait', '--norestart', '--nocache',
             '--installPath', $dir, '--add', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64')
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "vs_BuildTools.exe exit code $($p.ExitCode)" }
+          $clock.Stop()
+          $installMb = [math]::Round(((Get-ChildItem $dir -Recurse -File -Force | Measure-Object Length -Sum).Sum) / 1MB)
+          $usedMb = [math]::Round(($freeBefore - (Get-PSDrive $drive.Name).Free) / 1MB)
+          Write-Output "build tools install: $([math]::Round($clock.Elapsed.TotalSeconds))s, install dir $installMb MB, drive $($drive.Name): $usedMb MB used"
           Get-ChildItem (Join-Path $dir 'VC\Redist\MSVC') | ForEach-Object { Write-Output "redist: $($_.Name)" }
           "AWD_VS_BUILDTOOLS_PATH=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Bundle python service
@@ -336,7 +348,16 @@ jobs:
           ls -la pack-out/final
           echo "=== manifest.json ==="
           cat pack-out/final/manifest.json
+      - name: Upload merged pack (build only, no tag / release)
+        if: inputs.build_only
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 7
+          name: pack-final-build-only
+          path: pack-out/final/*
+          if-no-files-found: error
       - name: Create GitHub Release
+        if: ${{ !inputs.build_only }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: pack-${{ inputs.pack_id }}-v${{ inputs.version }}
