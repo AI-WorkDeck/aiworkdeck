@@ -222,6 +222,48 @@ function prune(libDir, service) {
 
 // Clean Enterprise Build（dev-board#1941）：AWD_BUILD_PROFILE=clean 时不烙第三方 AGPL/GPL 服务。
 // 清单与 main/services/build-profile.js 同源（tests/build-profile.test.js 守着与 legal/licence-policy.json 一致）。
+// dev-board#2420: native modules in the Windows packs (onnxruntime, pymupdf, torch, ctranslate2, espeak-ng, ...)
+// import the Microsoft Visual C++ 2015-2022 runtime (MSVCP140*.dll etc.). A clean Windows PC without the
+// "VC++ Redistributable" does not have it, and only a few wheels carry private copies, so whether a module loads
+// depended on import order. Every Windows pack now carries one app-local copy (Microsoft lists these files as
+// redistributable for app-local deployment) and puts it on the DLL search path at interpreter start.
+const MSVC_RUNTIME_DLLS = [
+  'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
+  'vcruntime140.dll', 'vcruntime140_1.dll', 'concrt140.dll',
+]
+const MSVC_RUNTIME_DIR = '_awd_msvcrt'
+const SITECUSTOMIZE = `# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# dev-board#2420: put the bundled Microsoft Visual C++ runtime (${MSVC_RUNTIME_DIR}/) on the DLL search path before any
+# native module loads, so the component works on Windows without the VC++ Redistributable installed.
+import os as _os
+import sys as _sys
+if _sys.platform == 'win32':
+    _d = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '${MSVC_RUNTIME_DIR}')
+    if _os.path.isdir(_d):
+        _os.add_dll_directory(_d)
+        _os.environ['PATH'] = _d + _os.pathsep + _os.environ.get('PATH', '')
+`
+
+/**
+ * Copy the VC++ runtime into lib/_awd_msvcrt and add lib/sitecustomize.py. Source: AWD_MSVC_RUNTIME_DIR, else the
+ * build machine's System32 (GitHub windows runners have the current VC++ 2015-2022 x64 runtime installed).
+ */
+function bundleMsvcRuntime(libDir, env = process.env) {
+  const src = env.AWD_MSVC_RUNTIME_DIR || path.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32')
+  const dest = path.join(libDir, MSVC_RUNTIME_DIR)
+  fs.mkdirSync(dest, { recursive: true })
+  for (const name of MSVC_RUNTIME_DLLS) {
+    const from = path.join(src, name)
+    if (!fs.existsSync(from)) throw new Error(`VC++ runtime file missing on the build machine: ${from}`)
+    fs.copyFileSync(from, path.join(dest, name))
+  }
+  const site = path.join(libDir, 'sitecustomize.py')
+  if (fs.existsSync(site)) throw new Error(`a dependency already ships ${site}; merge the DLL path code into it by hand`)
+  fs.writeFileSync(site, SITECUSTOMIZE)
+  return dest
+}
+
 function assertServiceIncluded(service, env = process.env) {
   const { CLEAN_EXCLUDED_SERVICES } = require('../main/services/build-profile')
   if (String(env.AWD_BUILD_PROFILE || '').trim().toLowerCase() === 'clean' && CLEAN_EXCLUDED_SERVICES.includes(service)) {
@@ -248,6 +290,7 @@ function main() {
   installDeps(pyRoot, path.resolve(args.requirements), libDir)
   if (args.src) copyAppSource(path.resolve(args.src), appDir)
   prune(libDir, args.service)
+  if (process.platform === 'win32') console.log(`  msvcrt:  ${bundleMsvcRuntime(libDir)}`)
   console.log(`bundled ${args.service}:`)
   console.log(`  runtime: ${pyRoot}`)
   console.log(`  lib:     ${libDir}`)
@@ -261,4 +304,4 @@ if (require.main === module) {
   main()
 }
 
-module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune, assertServiceIncluded }
+module.exports = { isPythonRuntimeComplete, pythonBin, pythonMarker, prune, assertServiceIncluded, bundleMsvcRuntime, MSVC_RUNTIME_DLLS, MSVC_RUNTIME_DIR }

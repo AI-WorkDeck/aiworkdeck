@@ -40,6 +40,15 @@ Not verified (no tool reads them): the third-party libraries compiled into the L
 
 Packaging: `desktop/scripts/prepare-python-service.js` installs each service's `requirements.lock` in full. Since 0.38.0 the installer carries only the shared Python runtime; each service's libraries and source ship as a native pack (`pptx-runtime`, `mineru-runtime`, `kokoro-runtime`, `asr-runtime`, built by `.github/workflows/pack-release.yml`) that the app downloads on first use. Model weights are not in the installer or the packs; the app downloads them on first use from the sources named below.
 
+### Microsoft Visual C++ 2015-2022 runtime (Windows packs only)
+
+| Item | Detail |
+|---|---|
+| What | `msvcp140.dll`, `msvcp140_1.dll`, `msvcp140_2.dll`, `msvcp140_atomic_wait.dll`, `msvcp140_codecvt_ids.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `concrt140.dll` (x64), copied unmodified from the build machine's VC++ 2015-2022 runtime into `lib/_awd_msvcrt/` of each Windows runtime pack (`pptx-runtime`, `mineru-runtime`, `kokoro-runtime`, `asr-runtime`); `lib/sitecustomize.py` puts that folder on the DLL search path (dev-board#2420). |
+| License | Microsoft Visual Studio license terms, "Distributable Code": these files are listed in Microsoft's `redist.txt` and may be redistributed app-locally with an application. Not open source; not modified. |
+| Why | Native modules (onnxruntime, PyMuPDF, torch, ctranslate2, espeak-ng, …) import them; a Windows PC without the VC++ Redistributable does not have them. |
+| Clean build | Same as the pack that carries it. |
+
 ### pptx-service (PPT generation)
 
 | Item | Detail |

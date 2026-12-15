@@ -157,6 +157,17 @@ jobs:
             --requirements "$SVC/requirements.lock" \
             --out "desktop/bundled/${{ matrix.plat }}"
           du -sh "desktop/bundled/${{ matrix.plat }}/pysvc/$SVC/lib"
+      # dev-board#2420: the runner has the VC++ runtime installed, so the smoke test below cannot catch a DLL a clean
+      # Windows PC lacks. This gate reads every .pyd/.dll import table and fails the pack instead.
+      - name: Windows DLL dependency gate
+        if: matrix.plat == 'win-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SVC="${{ steps.svc.outputs.name }}"
+          # the CPython this job already bundled (no setup-python needed)
+          "desktop/bundled/${{ matrix.plat }}/python/python.exe" desktop/scripts/check-win-dll-deps.py \
+            "desktop/bundled/${{ matrix.plat }}/pysvc/$SVC/lib"
       - name: Build pack components
         shell: bash
         run: |
