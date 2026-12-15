@@ -58,6 +58,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
     './services/full-update': { createFullUpdate: () => ({ lastError: () => null }) },
     electron: {},
   }
+  const intervals = []
   const context = vm.createContext({
     app: { whenReady: () => ({ then: callback => callback() }) },
     nativeTheme: { on() {} },
@@ -79,6 +80,8 @@ function harness({ rollback = false, allocationFails = false } = {}) {
       windows.push(window)
     },
     retireFirstLaunchSplash() {},
+    // dev-board#2266: the once-a-minute check that restarts a service whose component was upgraded
+    setInterval: (fn, ms) => { intervals.push(ms); return { unref() {} } },
     views: {}, quitInProgress: false, services: null, mainWindow: null,
     mainWindowStartupReady: false, backendBooting: false, fullUpdate: null, updateService: null,
   })
@@ -86,7 +89,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
   const recordEnd = source.indexOf('// 增量更新（docs/INCREMENTAL_UPDATE_DESIGN.md）', recordStart)
   vm.runInContext(source.slice(recordStart, recordEnd), context)
   vm.runInContext(startup, context)
-  return { context, manager, backend, retry, optional, calls, windows, failures, health }
+  return { context, manager, backend, retry, optional, calls, windows, failures, health, intervals }
 }
 
 test('window opens while the backend starts; optional services wait for backend and page', async () => {
@@ -107,6 +110,7 @@ test('window opens while the backend starts; optional services wait for backend 
   h.windows[0].webContents.emit('did-finish-load')
   await settle()
   assert.deepEqual(h.calls, ['backend', 'boot-ok', 'pptx-service', 'mineru-service'])
+  assert.deepEqual(h.intervals, [60_000], 'component-upgrade restart check starts with the optional services')
   assert.equal(h.windows.length, 1, 'optional services are deliberately still unready here')
   h.optional.reject(new Error('optional component unavailable'))
   await settle()
