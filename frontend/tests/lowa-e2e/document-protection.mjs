@@ -8,7 +8,6 @@
 //
 // Run:  npm run test:lowa-document-protection   (from frontend/)
 import assert from 'node:assert/strict'
-import crypto from 'node:crypto'
 import JSZip from 'jszip'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
@@ -19,13 +18,10 @@ const DRELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relations
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="SimSun"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`
 const FORM = '<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Text1"/><w:enabled/><w:calcOnExit w:val="0"/><w:textInput/></w:ffData></w:fldChar></w:r><w:r><w:instrText xml:space="preserve"> FORMTEXT </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>     </w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
 
-// ECMA-376 密码哈希：SHA-512(salt + UTF-16LE 密码)，再迭代 spinCount 次 SHA-512(上一轮 + 4 字节小端序号)
-function passwordAttrs(password) {
-  const salt = crypto.randomBytes(16)
-  let h = crypto.createHash('sha512').update(Buffer.concat([salt, Buffer.from(password, 'utf16le')])).digest()
-  for (let i = 0; i < 100000; i++) { const n = Buffer.alloc(4); n.writeUInt32LE(i); h = crypto.createHash('sha512').update(Buffer.concat([h, n])).digest() }
-  return `w:algorithmName="SHA-512" w:hashValue="${h.toString('base64')}" w:saltValue="${salt.toString('base64')}" w:spinCount="100000"`
-}
+// 密码「awd-test」的预先算好的 ECMA-376 密码参数（测试里不做哈希）。算法：SHA-512(16 字节随机 salt + UTF-16LE 密码)，
+// 再迭代 100000 次 SHA-512(上一轮结果 + 4 字节小端序号)，hashValue、saltValue 为 base64。生成于
+// /Users/Shared/claude-work/_scratch/q-protect-20261216/mk.py，Mac Word 16 实测只有 awd-test 能解除这份保护。
+const AWD_TEST_PASSWORD = 'w:algorithmName="SHA-512" w:hashValue="ubEE55O4JT9mgGZkG55pM3gmiehkLZ+wdNc9CC0LG5KW2cEElhFgB8j8UcfOu+zlTOc6/6rBmzALv89EWGA/qA==" w:saltValue="P67xQdk1+ReZKXXBmHOf2w==" w:spinCount="100000"'
 
 const CUSTOM = (props) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/custom-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">'
   + props.map(([pid, name, v]) => `<property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="${pid}" name="${name}">${v}</property>`).join('') + '</Properties>'
@@ -44,7 +40,7 @@ async function docx(protection, extra = '', custom = null) {
 
 const CASES = [
   ['只读', '<w:documentProtection w:edit="readOnly" w:enforcement="1"/>'],
-  ['只读带密码', `<w:documentProtection w:edit="readOnly" w:enforcement="1" ${passwordAttrs('awd-test')}/>`],
+  ['只读带密码', `<w:documentProtection w:edit="readOnly" w:enforcement="1" ${AWD_TEST_PASSWORD}/>`],
   ['只允许批注', '<w:documentProtection w:edit="comments" w:enforcement="1"/>'],
   ['只允许修订', '<w:documentProtection w:edit="trackedChanges" w:enforcement="1"/>'],
   ['只允许填写窗体', '<w:documentProtection w:edit="forms" w:enforcement="1"/>', FORM],
