@@ -1496,9 +1496,12 @@ export default {
 
   methods: {
     // PowerPoint's standard layout names come in as the masters' names; show them in the UI language (dev-board#2302).
+    // Exact names only: "1_Title Slide" (PowerPoint's copy from a pasted deck) keeps its own name, so two chips never
+    // share one label.
     masterLabel(name) {
-      const key = 'editor.pptMasters.' + String(name || '').replace(/[^A-Za-z]/g, '')
-      return this.$te(key) ? this.$t(key) : name
+      const id = String(name || '').replace(/\s+/g, '')
+      const key = 'editor.pptMasters.' + id
+      return /^[A-Za-z]+$/.test(id) && this.$te(key) ? this.$t(key) : name
     },
     disposeSlideshow() {
       clearTimeout(this._slideshowTimer)
