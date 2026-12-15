@@ -134,8 +134,11 @@ test('时间线记的下标超出正文长度时降级截断，不靠 slice 兜'
 const ORCHESTRATOR = readFileSync(new URL('../../../backend/src/main/java/com/checkba/service/ai/AgentOrchestrator.java', import.meta.url), 'utf8')
 
 test('后端的中断标记字面量与前端认的一致（跨端契约）', () => {
-  assert.ok(ORCHESTRATOR.includes('LangText.of("\\n\\n[已中断]", "\\n\\n[Interrupted]")'), '取消路径标记变了，前端 HISTORY_INTERRUPT_TAIL 要跟着改')
-  assert.ok(ORCHESTRATOR.includes('LangText.of("\\n\\n[生成出错，已中断]", "\\n\\n[Generation error, interrupted]")'), '出错路径标记变了')
+  // 审查 2317 R3-1：标记收进常量，写入走 "\n\n" + LangText.of(常量)；繁体形态由后端测试钉住转换结果
+  assert.ok(ORCHESTRATOR.includes('CANCEL_MARKER_ZH = "[已中断]", CANCEL_MARKER_EN = "[Interrupted]"'), '取消路径标记变了，前端 HISTORY_INTERRUPT_TAIL 要跟着改')
+  assert.ok(ORCHESTRATOR.includes('"\\n\\n" + LangText.of(CANCEL_MARKER_ZH, CANCEL_MARKER_EN)'), '取消路径不再按常量写入')
+  assert.ok(ORCHESTRATOR.includes('ERROR_MARKER_ZH = "[生成出错，已中断]", ERROR_MARKER_EN = "[Generation error, interrupted]"'), '出错路径标记变了')
+  assert.ok(ORCHESTRATOR.includes('return "\\n\\n" + LangText.of(ERROR_MARKER_ZH, ERROR_MARKER_EN);'), '出错路径不再按常量写入')
 })
 
 for (const [label, raw, body, notice] of [

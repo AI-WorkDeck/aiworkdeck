@@ -162,7 +162,7 @@ test('revisionModeOf：两个布尔 → 三态名，读不回来时不猜「隐�
 test('worker 的 boot 与 load_document retarget 都复位显示态', () => {
   const calls = (WORKER_SRC.match(/^\s*resetRevisionView\(\);$/gm) || []).length
   assert.equal(calls, 2, 'bootDoc 一处 + retarget 一处；少一处就会「上一份设了最终稿、下一份打开痕迹默默不见」')
-  assert.match(WORKER_SRC, /function resetRevisionView\(\) \{ return applyRevisionView\(DEFAULT_REVISION_VIEW\); \}/)
+  assert.match(WORKER_SRC, /function resetRevisionView\(\) \{\n[^\n]*\n  return applyUserRevisionView\(DEFAULT_REVISION_VIEW\);\n\}/)   // also clears a layout-hidden Final (dev-board#2237)
   assert.match(WORKER_SRC, /const DEFAULT_REVISION_VIEW = 'all';/,
     '默认正文删除线，AI 读取语义由命令守卫负责')
   // retarget 里的那处必须在 isWriterDoc() 分支内（Calc/Impress 没有修订机制）
@@ -181,7 +181,10 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
   // 页边会把 docx 导错位（dev-board#367），最终稿可能把隐藏态写进文件——两种非默认
   // 显示态都必须在导出期间临时切成内联全显。这是导出保真的唯一闸。
   // dev-board#2194：里层 withoutAiAnchors 摘掉 AI 锚点书签再存，存完挂回
-  assert.match(WORKER_SRC, /withInlineMarkupForExport\(function \(\) \{ withoutAiAnchors\(function \(\) \{[^{}]*xModel\.storeToURL\('private:stream', props\); \}\); \}\);/)
+  assert.match(WORKER_SRC, /const store = function \(\) \{ withoutAiAnchors\(function \(\) \{[^{}]*xModel\.storeToURL\('private:stream', props\); \}\); \};/)
+  // dev-board#2237: only a docx saved from the user's Final view skips the switch, and says so to the client
+  assert.match(WORKER_SRC, /if \(revisionsHiddenInSettings\) store\(\); else withInlineMarkupForExport\(store\);/)
+  assert.match(WORKER_SRC, /revisionsHiddenInSettings = ext === 'docx' && isWriterDoc\(\) && layoutHidesChanges\(\) && !\(p && p\.showChanges\)/)
   const fn = WORKER_SRC.match(/function withInlineMarkupForExport\(fn\) \{[\s\S]*?\n\}/)[0]
   assert.match(fn, /const before = revisionViewState\(\)\.mode/, '先记下用户所选的态')
   assert.match(fn, /if \(before === 'all'\) return fn\(\)/, '已经内联时直接导出')
@@ -193,7 +196,7 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
 test('__agent 命令按页边语义执行：内联态下临时切页边，跑完还原', () => {
   // AI 多轮改稿依赖「正文 = 改后的样子」与「只数可见匹配」。用户把视图切成内联后
   // 正文里混着被删的旧字——不兜住的话 AI 读到的就是错的（dev-board#369 的契约）。
-  assert.match(WORKER_SRC, /\(p\.__agent \|\| FINAL_TEXT_ACTIONS\.has\(action\)\) \? runAgentCommandInMarginView\(action, run\) : run\(\)/,
+  assert.match(WORKER_SRC, /wantsFinalText\(action, p\) \? runAgentCommandInMarginView\(action, run\) : run\(\)/,
     'execCommand 必须把带 __agent 的命令套进守卫')
   const fn = WORKER_SRC.match(/function runAgentCommandInMarginView\(action, fn\) \{[\s\S]*?\n\}/)[0]
   assert.match(fn, /if \(AGENT_VIEW_EXEMPT\[action\] \|\| !isWriterDoc\(\)\) return fn\(\)/,

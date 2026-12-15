@@ -179,6 +179,17 @@ class MobileCaptureOrganizationEngineTest {
             assertEquals("failed",failed.state());assertEquals("a.png",failed.fileName());assertTrue(failed.fields().isEmpty());
         } finally {noVideo.shutdown();}
     }
+    @Test void zeroRetentionImageRefusalKeepsItsReasonOtherFailuresDoNot() throws Exception {
+        // dev-board#2377: the refusal's reason survives so the capture view can tell the user why
+        when(models.getPlatformAuxChatModel(any(),any(),eq(true))).thenThrow(new com.checkba.exception.FeatureNotConfiguredException(
+                ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION, ChatModelFactory.captureNoVisionNotice()));
+        var refused=engine.analyze(1L,new MockMultipartFile("file",tinyPng()),"a.png","image",captured);
+        assertEquals("failed",refused.state());assertEquals("a.png",refused.fileName());
+        assertEquals(MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION,refused.reason());
+        reset(models);
+        when(models.getPlatformAuxChatModel(any(),any(),eq(true))).thenThrow(new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model","other"));
+        assertNull(engine.analyze(1L,new MockMultipartFile("file",tinyPng()),"b.png","image",captured).reason());
+    }
     @Test void realLocalVideoDecodingSuppliesOnlyBoundedSampledFrames() throws Exception {
         Path ffmpeg=engine.ffmpeg();
         org.junit.jupiter.api.Assumptions.assumeTrue(ffmpeg!=null,"ffmpeg executable unavailable");

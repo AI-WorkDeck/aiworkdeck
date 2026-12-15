@@ -68,6 +68,18 @@ class ChatSuggestionServiceTest {
         verify(models, never()).getChatModel(any(), any(), any());
         verifyNoInteractions(model, usage);
     }
+    /** dev-board#2320: a saved failure notice is not an answer; a suggestion must not be built on it. */
+    @Test void savedFailureNoticesAreLeftOut() {
+        var marked = new ProjectAiMessage(); marked.setId(8L); marked.setRole("ASSISTANT"); marked.setProjectId(1L);
+        marked.setContent("Marked notice text"); marked.setDisplayContent(AiFailureNotices.mark("Marked notice text"));
+        var old = new ProjectAiMessage(); old.setId(9L); old.setRole("ASSISTANT"); old.setProjectId(1L);
+        old.setContent("Your Credits balance is insufficient. Top up to continue");
+        when(messages.listByConversationIdPage(eq("c"), isNull(), eq(6))).thenReturn(List.of(marked, old, assistant));
+        when(messages.listByConversationIdPage(eq("c"), isNull(), eq(1))).thenReturn(List.of(assistant));
+        assertNotNull(service.suggest(7L, "c", "chosen"));
+        verify(model).generate(any(dev.langchain4j.data.message.SystemMessage.class), argThat(message ->
+                message.toString().contains("三项风险") && !message.toString().contains("Marked notice") && !message.toString().contains("Top up")));
+    }
     @Test void unauthorizedAndRunningOrRecoveryNeverCallModel() {
         assertThrows(ResponseStatusException.class, () -> service.suggest(8L, "c", "chosen"));
         when(runs.statusName("c")).thenReturn("RUNNING", "AWAITING_INPUT", null);

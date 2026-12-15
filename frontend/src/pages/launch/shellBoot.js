@@ -6,13 +6,26 @@
 // shared promise that the workbench awaits; a backend that never comes up still ends on the launch failure page.
 // Zero Vue/uni dependencies so node --test can run it (tests/launch/shell-boot.test.mjs).
 
-/** Poll until the backend answers; resolves the status, or null at the deadline. */
-export async function waitBackend({ probe, sleep, now = Date.now, deadlineMs = 90000, stepMs = 1500, onWaiting }) {
+/** Reject when one probe outlives its own timeout, so a single held request cannot eat the whole wait. */
+function withProbeTimeout(promise, ms, setTimer, clearTimer) {
+  if (!(ms > 0)) return promise
+  let id
+  const timeout = new Promise((_, reject) => { id = setTimer(() => reject(new Error('probe-timeout')), ms) })
+  return Promise.race([promise, timeout]).finally(() => clearTimer(id))
+}
+
+/**
+ * Poll until the backend answers; resolves the status, or null at the deadline.
+ * dev-board#2364: each probe has its own timeout (the desktop holds requests while the backend boots, and a
+ * request without a timeout waited ~60 s); the deadline matches the desktop's 120 s backend start timeout.
+ */
+export async function waitBackend({ probe, sleep, now = Date.now, deadlineMs = 120000, stepMs = 1500, probeTimeoutMs = 0,
+  setTimer = setTimeout, clearTimer = clearTimeout, onWaiting }) {
   const deadline = now() + deadlineMs
   let told = false
   while (now() < deadline) {
     try {
-      return await probe()
+      return await withProbeTimeout(Promise.resolve().then(probe), probeTimeoutMs, setTimer, clearTimer)
     } catch (e) {
       if (!told && onWaiting) { onWaiting(); told = true }
       await sleep(stepMs)

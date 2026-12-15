@@ -74,7 +74,7 @@
               <view class="etb-menu-sep"></view>
               <text class="etb-pg-sec">{{ $t('editor.toolbar.impressMasterSizeSection') }}</text>
               <view v-if="impressState.masterPages && impressState.masterPages.length > 1" class="etb-pg-chips">
-                <text v-for="mp in impressState.masterPages" :key="mp" class="etb-pg-chip" :class="{ on: impressState.masterName === mp }" @tap.stop="applyImpressMaster(mp)">{{ mp }}</text>
+                <text v-for="mp in impressState.masterPages" :key="mp" class="etb-pg-chip" :class="{ on: impressState.masterName === mp }" @tap.stop="applyImpressMaster(mp)">{{ masterLabel(mp) }}</text>
               </view>
               <view class="etb-pg-chips">
                 <text class="etb-pg-chip" @tap.stop="applyImpressSlideSize(338.67, 190.5)">{{ $t('editor.toolbar.impressSlideSize169') }}</text>
@@ -1495,6 +1495,14 @@ export default {
   },
 
   methods: {
+    // PowerPoint's standard layout names come in as the masters' names; show them in the UI language (dev-board#2302).
+    // Exact names only: "1_Title Slide" (PowerPoint's copy from a pasted deck) keeps its own name, so two chips never
+    // share one label.
+    masterLabel(name) {
+      const id = String(name || '').replace(/\s+/g, '')
+      const key = 'editor.pptMasters.' + id
+      return /^[A-Za-z]+$/.test(id) && this.$te(key) ? this.$t(key) : name
+    },
     disposeSlideshow() {
       clearTimeout(this._slideshowTimer)
       const owner = this._slideshowOwner

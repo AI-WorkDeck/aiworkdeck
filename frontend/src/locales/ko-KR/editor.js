@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "기업 등기 정보(출처: {source}, 조회일: {date})",
     "companyTableNoDate": "기업 등기 정보(출처: {source})",
     "replaceFullName": "정식 명칭으로만 교체: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "제목 슬라이드",
+    "TitleandContent": "제목 및 내용",
+    "SectionHeader": "구역 머리글",
+    "TwoContent": "콘텐츠 2개",
+    "Comparison": "비교",
+    "TitleOnly": "제목만",
+    "Blank": "빈 화면",
+    "ContentwithCaption": "캡션 있는 콘텐츠",
+    "PicturewithCaption": "캡션 있는 그림",
+    "TitleandVerticalText": "제목 및 세로 텍스트",
+    "VerticalTitleandText": "세로 제목 및 텍스트",
+  },
 }

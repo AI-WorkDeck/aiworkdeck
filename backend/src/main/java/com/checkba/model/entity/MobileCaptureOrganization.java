@@ -25,5 +25,7 @@ public class MobileCaptureOrganization {
     @Column(nullable=false,length=16) private String ruleVersion;
     @Column(nullable=false,columnDefinition="TEXT") private String tagsJson="[]";
     @Column(nullable=false,columnDefinition="TEXT") private String fieldsJson="{}";
+    /** Why a failed organization failed, when the user is told (dev-board#2377); null otherwise. */
+    @Column(length=40) private String reason;
     @Column(nullable=false) private LocalDateTime startedAt;
 }

@@ -41,13 +41,17 @@ const ADDON_NAME = 'aiworkdeck'
  * 安装页品牌覆盖样式（对齐官网 DESIGN.md：纸面底 + 衬线标题/眉标 + 白卡 + 品牌绿）。
  * 只追加 <style>，vendor 模板与机制 JS 一行不改；选择器全部钉在模板既有类名上。
  * 衬线字体走系统栈（Songti/SimSun 兜底），不引外部字体——安装页要在离线/内网可用。
+ * 色值取自 design/tokens/awd-palette.json 的 roles.light（Obsidian Pine v3，本页没有 --awd-* 令牌运行时，只能写字面量）：
+ *   bg #EDF2F0 / surface #F9FBFA / surface-2 #E8EFEA / surface-3 #DAE4DE / border-strong #B3C3BB /
+ *   text #0B1F1C / text-2 #465250 / text-3 #5C6763 / accent #1E4D45 / accent-hover #163B35 / danger #B5483C。
+ *   改配色时按角色同步这里。
  */
 const BRAND_STYLE = `    <style id="awd-brand">
         body {
             margin: 0;
             padding: 48px 24px 64px;
-            background: #F1EFE7;
-            color: #2B2A26;
+            background: #EDF2F0;
+            color: #0B1F1C;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Inter", sans-serif;
             -webkit-font-smoothing: antialiased;
         }
@@ -60,66 +64,66 @@ const BRAND_STYLE = `    <style id="awd-brand">
             font-size: 11px;
             font-weight: 600;
             letter-spacing: 0.22em;
-            color: #2E5A50;
+            color: #1E4D45;
         }
-        .awd-eyebrow-line { width: 32px; height: 1px; background: #2E5A50; }
+        .awd-eyebrow-line { width: 32px; height: 1px; background: #1E4D45; }
         .awd-note {
             max-width: 760px;
             margin: -18px auto 24px;
             padding: 12px 16px;
-            background: #FCFBF7;
-            border: 1px solid rgba(223, 219, 206, 0.9);
-            border-left: 3px solid #2E5A50;
+            background: #F9FBFA;
+            border: 1px solid rgba(218, 228, 222, 0.9);
+            border-left: 3px solid #1E4D45;
             border-radius: 8px;
             font-size: 13px;
             line-height: 1.8;
-            color: #6B675C;
+            color: #465250;
         }
-        .awd-note b { color: #254A41; }
+        .awd-note b { color: #163B35; }
         .divTitle {
             max-width: 760px;
             margin: 0 auto 28px;
             font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
             font-size: 32px;
             font-weight: 700;
-            color: #254A41;
+            color: #163B35;
         }
         .addonList {
             max-width: 760px !important; /* 机制 JS 会写 inline 800*dpr，压回 */
             margin: 0 auto;
             padding: 8px 24px 16px;
-            background: #FCFBF7;
-            border: 1px solid rgba(223, 219, 206, 0.9);
+            background: #F9FBFA;
+            border: 1px solid rgba(218, 228, 222, 0.9);
             border-radius: 12px;
-            box-shadow: 0 18px 40px -18px rgba(46, 90, 80, 0.12);
+            box-shadow: 0 18px 40px -18px rgba(30, 77, 69, 0.12);
         }
         .addonItem { font-size: 13px; line-height: 40px; margin-bottom: 0; border-radius: 6px; }
-        .addonItem .addonItemName4 { font-size: 12px; line-height: 1.6; color: #A8A296; word-break: break-all; }
-        .addonItem:hover { border: 0; border-radius: 6px; background: #E9E6DC; }
+        .addonItem .addonItemName4 { font-size: 12px; line-height: 1.6; color: #5C6763; word-break: break-all; }
+        .addonItem:hover { border: 0; border-radius: 6px; background: #E8EFEA; }
         .addonItemTitle,
         .addonItemTitle:hover {
             background: transparent;
             border: 0;
-            border-bottom: 1px solid #DFDBCE;
+            border-bottom: 1px solid #DAE4DE;
             border-radius: 0;
             font-size: 11px;
             letter-spacing: 0.08em;
-            color: #A8A296;
+            color: #5C6763;
         }
-        .addonItemButton { padding: 5px 14px; background-color: #2E5A50; border-radius: 6px; font-size: 12px; }
-        .addonItemButton:hover { background-color: #254A41; }
+        .addonItemButton { padding: 5px 14px; background-color: #1E4D45; border-radius: 6px; font-size: 12px; }
+        .addonItemButton:hover { background-color: #163B35; }
         .ClearAll {
             max-width: 760px !important;
             margin: 24px auto 0;
             box-sizing: border-box;
             font-size: 13px;
             line-height: 40px;
-            color: #A8A296;
-            background: #FCFBF7;
-            border: 1px solid #DFDBCE;
+            color: #5C6763;
+            background: #F9FBFA;
+            border: 1px solid #DAE4DE;
             border-radius: 8px;
         }
-        .ClearAll:hover { border-radius: 8px; border-color: #C3BCA9; background: #E9E6DC; color: #B5483C; }
+        .ClearAll:hover { border-radius: 8px; border-color: #B3C3BB; background: #E8EFEA; color: #B5483C; }
         /* 空态：WPS 本地服务没连上时表格只剩表头，给一句解释（纯 CSS，不动机制） */
         .addonList:has(.addonItemTitle:only-child)::after {
             content: "未检测到已发布的加载项。请确认本机已安装并启动过 WPS Office，并允许浏览器打开 WPS 以连接本地服务。";
@@ -127,7 +131,7 @@ const BRAND_STYLE = `    <style id="awd-brand">
             padding: 28px 0 20px;
             text-align: center;
             font-size: 13px;
-            color: #A8A296;
+            color: #5C6763;
         }
     </style>`
 

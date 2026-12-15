@@ -64,7 +64,7 @@ function world(redlines, { geometry = true, engine = 'id' } = {}) {
       } }) } },
     },
     isWriterDoc: () => true, supportsReviewGeometry: () => geometry,
-    readShowChanges: () => true, readShowChangesInMargin: () => true,   // balloons: deletions hidden
+    layoutHidesChanges: () => false, readShowChanges: () => true, readShowChangesInMargin: () => true,   // balloons: deletions hidden
     tableFail: message => ({ success: false, error: message, message }), errStr: e => String(e && e.message || e),
   })
   vm.runInContext(HELPERS.map(declaration).join('\n') + '\nconst actions = ({' + source.slice(begin, end) + '});', realm)

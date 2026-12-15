@@ -9,12 +9,14 @@ const boot = worker.slice(worker.indexOf('function bootDoc('), worker.indexOf('/
 const load = worker.slice(worker.indexOf('  load_document(p) {'), worker.indexOf('  // [Track E] export the current document'))
 const exec = worker.slice(worker.indexOf('function execCommand('), worker.indexOf('// ---- message loop'))
 
-function harness(kind = 'writer') {
+function harness(kind = 'writer', appTheme) {
   const calls = [], messages = []
   let failLoad = false
   const model = { getCurrentController: () => ({}), setPropertyValue() {}, setModified() {}, close() { calls.push('close') } }
   const desktop = { loadComponentFromURL(url) { calls.push(url); return failLoad ? null : model } }
   const state = {
+    noteTheme: (mode) => calls.push('theme:' + mode),
+    self: appTheme ? { __awdAppTheme: appTheme } : {},
     xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '',
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
@@ -26,11 +28,11 @@ function harness(kind = 'writer') {
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, resetRevisionView() {}, paintViewFrame() {},
     mkProp: (Name, Value) => ({ Name, Value }), CANCELLED: {}, INFLIGHT: {},
-    RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), setRedlineAuthor() {}, AI_AUTHOR: 'QA',
+    RESOLVE_REVISION_ACTIONS: new Set(), FINAL_TEXT_ACTIONS: new Set(), wantsFinalText: () => false, setRedlineAuthor() {}, AI_AUTHOR: 'QA',
     noteRedlinesMayHaveBeenRemoved() {}, isImpressDoc: () => kind === 'impress', releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
   }
   vm.createContext(state)
-  vm.runInContext(boot + '\nconst EXEC = {' + load + ' get_ui_state(){return {success:true}}, set_app_theme(){return {success:true}}, set_host_context_menu(){return {success:true}}, set_style_profile(){return {success:true}}};\n' + exec, state)
+  vm.runInContext(boot + '\nconst EXEC = {' + load + ' get_ui_state(){return {success:true}}, set_app_theme(p){noteTheme(p.mode); return {success:true}}, set_host_context_menu(){return {success:true}}, set_style_profile(){return {success:true}}};\n' + exec, state)
   return { state, calls, messages, fail(value) { failLoad = value }, command(action, params) {
     state.execCommand('test', action, params); return messages.at(-1)?.result
   } }
@@ -99,5 +101,17 @@ test('engine-wide configuration is accepted before the first document', () => {
   for (const action of ['set_app_theme', 'set_host_context_menu', 'set_style_profile'])
     assert.equal(h.command(action, {}).success, true, action)
   assert.equal(h.state.xModel, null)
-  assert.deepEqual(h.calls, [])
+  assert.deepEqual(h.calls.filter(c => !c.startsWith('theme:')), [])
+})
+
+// dev-board#2363：宿主主题在第一个文档开窗前就写进引擎，不先露 LO 默认灰底。
+test('the host theme from boot is applied before the first model opens', () => {
+  for (const theme of ['light', 'dark']) {
+    const blank = harness('writer', theme); blank.state.bootDoc(false)
+    assert.deepEqual(blank.calls.slice(0, 2), ['theme:' + theme, 'private:factory/swriter'])
+    const cold = harness('writer', theme); cold.state.bootDoc(true)
+    assert.deepEqual(cold.calls, ['theme:' + theme])
+  }
+  const none = harness(); none.state.bootDoc(true)
+  assert.deepEqual(none.calls, [])
 })

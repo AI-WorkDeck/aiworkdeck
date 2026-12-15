@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Handelsregistergegevens (Bron: {source}; opgevraagd op {date})",
     "companyTableNoDate": "Handelsregistergegevens (Bron: {source})",
     "replaceFullName": "Alleen vervangen door de volledige naam: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Titeldia",
+    "TitleandContent": "Titel en object",
+    "SectionHeader": "Sectiekop",
+    "TwoContent": "Inhoud van twee",
+    "Comparison": "Vergelijking",
+    "TitleOnly": "Alleen titel",
+    "Blank": "Leeg",
+    "ContentwithCaption": "Inhoud met bijschrift",
+    "PicturewithCaption": "Afbeelding met bijschrift",
+    "TitleandVerticalText": "Titel en verticale tekst",
+    "VerticalTitleandText": "Verticale titel en tekst",
+  },
 }

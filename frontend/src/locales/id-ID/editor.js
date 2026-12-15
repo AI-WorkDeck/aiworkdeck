@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Informasi pendaftaran usaha (Sumber: {source}; dicari pada {date})",
     "companyTableNoDate": "Informasi pendaftaran usaha (Sumber: {source})",
     "replaceFullName": "Ganti hanya dengan nama lengkap resmi: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Slide Judul",
+    "TitleandContent": "Judul dan Konten",
+    "SectionHeader": "Header Bagian",
+    "TwoContent": "Dua Konten",
+    "Comparison": "Perbandingan",
+    "TitleOnly": "Hanya Judul",
+    "Blank": "Kosong",
+    "ContentwithCaption": "Konten dengan Keterangan",
+    "PicturewithCaption": "Gambar dengan Keterangan",
+    "TitleandVerticalText": "Judul dan Teks Vertikal",
+    "VerticalTitleandText": "Judul Vertikal dan Teks",
+  },
 }

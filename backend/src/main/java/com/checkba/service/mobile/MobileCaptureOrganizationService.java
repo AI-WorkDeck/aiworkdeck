@@ -95,6 +95,7 @@ public class MobileCaptureOrganizationService {
                 current.setFileName("ready".equals(current.getState()) ? safeName(analyzed.fileName()) : safeName(name));
                 current.setTagsJson(write(analyzed.tags()));
                 current.setFieldsJson(write(analyzed.fields()));
+                current.setReason("failed".equals(current.getState()) ? analyzed.reason() : null);
                 current.setSha256(sha);
                 records.saveAndFlush(current);
             }
@@ -156,7 +157,7 @@ public class MobileCaptureOrganizationService {
         if(source!=null) {
             requireTarget(user,device,project);
             row.setState(source.getState());row.setOriginalName(source.getOriginalName());row.setFileName(source.getFileName());
-            row.setTagsJson(source.getTagsJson());row.setFieldsJson(source.getFieldsJson());row.setRuleVersion(source.getRuleVersion());row.setSha256(movedHash);
+            row.setTagsJson(source.getTagsJson());row.setFieldsJson(source.getFieldsJson());row.setReason(source.getReason());row.setRuleVersion(source.getRuleVersion());row.setSha256(movedHash);
         }
         records.saveAndFlush(row);
         return new Reservation(row,source==null && enabled);
@@ -208,6 +209,9 @@ public class MobileCaptureOrganizationService {
         if(!"disabled".equals(row.getState())) out.put("archiveName",archiveName(row));
         out.put("tags",read(row.getTagsJson(),new TypeReference<List<String>>(){}));
         out.put("ruleVersion",row.getRuleVersion());out.put("fields",read(row.getFieldsJson(),new TypeReference<Map<String,String>>(){}));
+        // dev-board#2377: a failed capture says why when the user can act on it (shown in the request's language)
+        if("failed".equals(row.getState()) && MobileCaptureOrganizationEngine.REASON_ZERO_RETENTION_VISION.equals(row.getReason()))
+            out.put("notice",com.checkba.service.ai.ChatModelFactory.captureNoVisionNotice());
         return out;
     }
     private String write(Object value) {

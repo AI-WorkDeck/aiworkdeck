@@ -154,6 +154,15 @@ class ProjectAiMessageServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("失败提示的标记随这一行落库，后来接着写成正常回答时清掉（dev-board#2320）")
+    void noticeMarkIsStoredAndClearedByALaterAnswer() {
+        Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "额度用完", null, "额度用完");
+        assertEquals(com.checkba.service.ai.AiFailureNotices.mark("额度用完"), savedRows.get(0).getDisplayContent());
+        service.upsertAssistantMessage("1", 2L, "conv-1", id, "正常回答");
+        assertNull(savedRows.get(0).getDisplayContent());
+    }
+
+    @Test
     void 传入的行ID不存在时退化为插入新行() {
         Long id = service.upsertAssistantMessage("1", 2L, "conv-1", 999L, "回复内容");
 
@@ -332,6 +341,17 @@ class ProjectAiMessageServiceTest {
         assertFalse(title.contains("*"), title);
         assertFalse(title.contains("进程中断") || title.contains("Process interrupted"), title);
         assertFalse(title.startsWith(">"), title);
+    }
+
+    @Test
+    void 繁体界面落下的中断标记也不进标题_审查2317() {
+        // zh-TW 落库的是转换后的繁体标记（LangText.of → ZhHantConverter），标题清理要认得
+        when(repository.findConversationSummaries(1L, 2L)).thenReturn(List.<Object[]>of(untitled("conv-cut-hant",
+                "> **[進程中斷]** 任務執行中應用被關閉，點擊下方「繼續執行」可接著執行。\n\n**備忘錄**：供應商協議的主要風險\n\n[已中斷]\n\n[生成出錯，已中斷]", "")));
+        String title = String.valueOf(service.listConversations(1L, 2L).get(0).get("title"));
+        assertFalse(title.contains("進程中斷") || title.contains("已中斷") || title.contains("出錯"), title);
+        assertFalse(title.contains("*") || title.startsWith(">"), title);
+        assertTrue(title.contains("備忘錄"), title);
     }
 
     @Test

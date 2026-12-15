@@ -97,7 +97,7 @@ function rig({
   const paraIndex = { model: null, ranges: null, total: 0, viewMode: view }
   const fns = new Function('isWriterDoc', 'ctrl', 'xModel', 'releaseUno', 'paraIndex', 'retireRanges', 'spanningDeletionCache',
     'recordChangesOn', 'readShowChanges', 'readShowChangesInMargin', 'withViewOnlyChange', 'applyRevisionView',
-    'revisionViewState', 'rememberInlineUndo',
+    'revisionViewState', 'rememberInlineUndo', 'layoutHidesChanges', 'shownString',
     `let textOnlyEditDepth = 0, textOnlyEdits = 0, reviewRevision = 3, undoGroupDepth = 0, inlineUndoPending = false;
      ${helpers}
      return { charBeforeHiddenMark, selectionBeforeHiddenMark, acrossHiddenMark, oneCharAtEdge, deleteInline, deleteKey,
@@ -105,7 +105,7 @@ function rig({
     () => writer, { getViewCursor: () => vc, getSelection: () => own({ getImplementationName: () => (story === 'cells' ? 'SwXTextTableCursor' : 'SwXTextRanges') }) }, xModel, (...o) => released.push(...o.filter(Boolean)), paraIndex, () => {},
     { model: null }, () => recording, () => current === 'all', () => current === 'margin' || current === 'balloons',
     (fn) => { log.push('viewOnly{'); try { fn() } finally { log.push('}') } },
-    (mode) => { log.push(`view:${mode}`); current = mode }, () => ({ mode: current }), () => log.push('remember'))
+    (mode) => { log.push(`view:${mode}`); current = mode }, () => ({ mode: current }), () => log.push('remember'), () => false, String)
   const dispatch = () => {
     log.push(`dispatch@${current}:${vc.collapsed ? 'caret' : 'sel'}:depth${fns.depth()}`)
     if (dispatchThrows) throw Error('engine')

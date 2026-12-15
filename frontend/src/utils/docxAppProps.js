@@ -160,6 +160,18 @@ function rewriteAppXml(text, application) {
   return text.replace(re, '<Application>' + xmlEscape(application) + '</Application>')
 }
 
+/**
+ * A docx saved while the editor hides tracked changes in its layout (the user's Final view, dev-board#2237) carries
+ * `<w:revisionView w:insDel="0" .../>`: Word would open it with every revision hidden. Takes that element out.
+ * Same contract as stampApplication: anything unexpected returns the input bytes themselves.
+ */
+export function showRevisionsInWord(bytes) {
+  return rewriteEntry(bytes, 'word/settings.xml', (text) => {
+    const out = text.replace(/<w:revisionView\b[^>]*\/>/g, '')
+    return out === text ? null : out
+  })
+}
+
 // ---------------------------------------------------------------- 主函数
 /**
  * 把 OOXML（docx/xlsx/pptx）字节里的 docProps/app.xml 的 `<Application>` 换成
@@ -170,14 +182,19 @@ function rewriteAppXml(text, application) {
  * @returns {Promise<Uint8Array>} 打过标的新字节；任何一步不满足就是**原样的入参**
  */
 export async function stampApplication(bytes, application) {
+  if (typeof application !== 'string' || !application.trim()) return bytes
+  return rewriteEntry(bytes, APP_XML, (text) => rewriteAppXml(text, application))
+}
+
+/** 换掉一个条目的文字（rewrite 返回 null = 放弃），其余条目逐字节原样保留；任何一步不满足就返回原样的入参。 */
+async function rewriteEntry(bytes, entryName, rewrite) {
   try {
     if (!(bytes instanceof Uint8Array) || bytes.length < 22) return bytes
-    if (typeof application !== 'string' || !application.trim()) return bytes
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes // 'PK'
 
     const cd = readCentral(bytes)
     if (!cd) return bytes
-    const target = cd.entries.find((e) => e.name === APP_XML)
+    const target = cd.entries.find((e) => e.name === entryName)
     if (!target) return bytes
 
     const regions = regionsOf(cd.entries, cd.cdOffset, bytes)
@@ -185,10 +202,10 @@ export async function stampApplication(bytes, application) {
 
     const appText = await readEntryText(bytes, target)
     if (appText == null) return bytes
-    const newText = rewriteAppXml(appText, application)
+    const newText = rewrite(appText)
     if (newText == null) return bytes
     const newData = new TextEncoder().encode(newText)
-    const nameBytes = new TextEncoder().encode(APP_XML)
+    const nameBytes = new TextEncoder().encode(entryName)
     const newCrc = crc32(newData)
 
     // ---- 拼新文件：本地条目按原文件顺序，app.xml 换成自造的 STORED 条目
@@ -197,7 +214,7 @@ export async function stampApplication(bytes, application) {
     const newOffsets = new Map()
     for (const e of regions) {
       newOffsets.set(e.name, offset)
-      if (e.name === APP_XML) {
+      if (e.name === entryName) {
         const lh = new Uint8Array(30 + nameBytes.length)
         putU32(lh, 0, LOCAL_SIG)
         putU16(lh, 4, 20)          // version needed
@@ -225,7 +242,7 @@ export async function stampApplication(bytes, application) {
     for (const e of cd.entries) {
       const newOff = newOffsets.get(e.name)
       if (newOff === undefined) return bytes
-      if (e.name === APP_XML) {
+      if (e.name === entryName) {
         const ch = new Uint8Array(46 + nameBytes.length)
         const src = e.centralAt
         putU32(ch, 0, CENTRAL_SIG)
@@ -279,12 +296,12 @@ export async function stampApplication(bytes, application) {
     if (verify.entries.length !== cd.entries.length) return bytes
     if (verify.entries.map((e) => e.name).join('\n') !== cd.entries.map((e) => e.name).join('\n')) return bytes
     if (!regionsOf(verify.entries, verify.cdOffset, out)) return bytes
-    const back = verify.entries.find((e) => e.name === APP_XML)
+    const back = verify.entries.find((e) => e.name === entryName)
     if (!back || back.method !== 0) return bytes
     if ((await readEntryText(out, back)) !== newText) return bytes
     // 未改动的条目：数据区必须与原件逐字节相等
     for (const e of cd.entries) {
-      if (e.name === APP_XML) continue
+      if (e.name === entryName) continue
       const b2 = verify.entries.find((x) => x.name === e.name)
       const src = regions.find((x) => x.name === e.name)
       if (!b2 || !src) return bytes

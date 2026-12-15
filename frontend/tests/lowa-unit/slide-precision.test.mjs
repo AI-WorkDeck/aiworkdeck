@@ -54,7 +54,7 @@ function setup(shapes = []) {
     isImpressDoc: () => true, ensureShapeNames: () => {}, shapeKind: s => s.kind || 'text', slidePageListBrief: () => [],
     shapeText: s => s.getText?.().getString() || '', slideFail: error => ({ success: false, error, message: error }),
     errStr: e => e.message, locatePageIndex: page => pages.indexOf(page), movePageTo: () => -1,
-    suspendModifyListener() {}, resumeModifyListener() {},
+    suspendModifyListener() {}, resumeModifyListener() {}, bodyOverTitle: () => false, adoptBodyMaster: () => false, matchMasterTextSize() {},
     Module: { resumeMainLoop() {} },
     ctrl: null, shortAny: n => n, layoutNameOf: () => 'blank',
     css: { drawing: { FillStyle: { NONE: { value: 0 }, SOLID: { value: 1 } }, LineStyle: { NONE: { value: 0 }, SOLID: { value: 1 } } },

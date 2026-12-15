@@ -402,7 +402,7 @@ public class ChatModelFactory {
 
     /**
      * 不属于某个会话的看图调用（版面检查）用哪个模型：与 {@link #visionHelperModelId} 同一规则，按用户默认模型判。
-     * null = 拿不到能看图的零留存通道，调用方拒绝并提示 {@link #zeroRetentionDefaultNoVisionNotice()}。
+     * null = 拿不到能看图的零留存通道，调用方拒绝并提示 {@link #standaloneVisionRefusalNotice()}。
      */
     public String standaloneVisionModelId() {
         String model = visionHelperModelId(helperKeyModel());
@@ -492,6 +492,9 @@ public class ChatModelFactory {
         return new PlatformChatModel(DsmlSafeChatModel.of(model), modelId);
     }
 
+    /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
+    public static final String CAPTURE_ZERO_RETENTION_VISION = "capture-zero-retention-vision";
+
     /** Optional capture organization: exact auxiliary model, account credits, no provider/model fallback. */
     public PlatformChatModel getPlatformAuxChatModel(java.time.Duration timeout, Integer maxOutputTokens,
                                                     boolean requiresVision) {
@@ -506,7 +509,7 @@ public class ChatModelFactory {
         PlatformAiKeyService.Resolved connection = platformConnection();
         String zdrHelper = connection.bailian() ? null : zdrHelperFor(helperKeyModel());
         if (zdrHelper != null && requiresVision)
-            throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model", zeroRetentionNoVisionNotice());
+            throw new com.checkba.exception.FeatureNotConfiguredException(CAPTURE_ZERO_RETENTION_VISION, captureNoVisionNotice());
         String modelId = zdrHelper != null ? zdrHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
         // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
         if (connection.bailian() && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId))
@@ -564,11 +567,93 @@ public class ChatModelFactory {
 
     /** 零留存会话里看图的辅助步骤被拒时给用户的话（dev-board#2280 Q3）。 */
     public static String zeroRetentionNoVisionNotice() {
-        return com.checkba.service.LangText.of(
-                "当前模型开启了零留存，而零留存的辅助模型不能看图，这一步视觉检查未进行。可改用能看图的模型后重试。",
-                "Zero data retention is on for the current model and the zero-retention helper model cannot read images, "
-                    + "so this visual check did not run. Switch to a vision-capable model and try again.");
+        return com.checkba.service.LangText.of(NO_VISION);
     }
+
+    /** 中性措辞（dev-board#2377）：只说哪一步没做、图片没发出、用户能怎么办，不提任何留存承诺。 */
+    static final java.util.Map<String, String> NO_VISION = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "当前模型不能读取图片，这一步视觉检查未运行，图片也没有发送。可改用能读图的模型后重试。"),
+            java.util.Map.entry("zh-TW", "目前的模型無法讀取圖片，這一步視覺檢查未執行，圖片也沒有傳送。可改用能讀圖的模型後再試一次。"),
+            java.util.Map.entry("en-US", "The current model cannot read images, so this visual check did not run and the images were not sent. Switch to a model that can read images, then try again."),
+            java.util.Map.entry("ja-JP", "現在のモデルは画像を読み取れないため、この視覚チェックは実行されず、画像も送信されていません。画像を読み取れるモデルに切り替えてから、もう一度お試しください。"),
+            java.util.Map.entry("ko-KR", "현재 모델은 이미지를 읽을 수 없어 이 시각 검사를 실행하지 않았으며, 이미지도 전송하지 않았습니다. 이미지를 읽을 수 있는 모델로 바꾼 후 다시 시도하세요."),
+            java.util.Map.entry("th-TH", "โมเดลปัจจุบันอ่านรูปภาพไม่ได้ จึงไม่ได้ตรวจสอบด้วยภาพในขั้นนี้และไม่ได้ส่งรูปภาพออกไป โปรดเปลี่ยนเป็นโมเดลที่อ่านรูปภาพได้ แล้วลองอีกครั้ง"),
+            java.util.Map.entry("ms-MY", "Model semasa tidak dapat membaca imej, jadi semakan visual ini tidak dijalankan dan imej tidak dihantar. Tukar kepada model yang boleh membaca imej, kemudian cuba lagi."),
+            java.util.Map.entry("id-ID", "Model saat ini tidak dapat membaca gambar, sehingga pemeriksaan visual ini tidak dijalankan dan gambar tidak dikirim. Beralihlah ke model yang dapat membaca gambar, lalu coba lagi."),
+            java.util.Map.entry("vi-VN", "Mô hình hiện tại không đọc được hình ảnh, nên bước kiểm tra hình ảnh này chưa chạy và hình ảnh không được gửi đi. Hãy chuyển sang mô hình đọc được hình ảnh rồi thử lại."),
+            java.util.Map.entry("fr-FR", "Le modèle actuel ne peut pas lire les images ; cette vérification visuelle n’a donc pas été effectuée et les images n’ont pas été envoyées. Passez à un modèle capable de lire les images, puis réessayez."),
+            java.util.Map.entry("de-DE", "Das aktuelle Modell kann keine Bilder lesen. Diese visuelle Prüfung wurde daher nicht ausgeführt und die Bilder wurden nicht gesendet. Wechseln Sie zu einem Modell, das Bilder lesen kann, und versuchen Sie es erneut."),
+            java.util.Map.entry("es-ES", "El modelo actual no puede leer imágenes, por lo que esta comprobación visual no se ha realizado y las imágenes no se han enviado. Cambie a un modelo que pueda leer imágenes y vuelva a intentarlo."),
+            java.util.Map.entry("pt-BR", "O modelo atual não consegue ler imagens; por isso, esta verificação visual não foi executada e as imagens não foram enviadas. Mude para um modelo capaz de ler imagens e tente novamente."),
+            java.util.Map.entry("it-IT", "Il modello attuale non può leggere le immagini, quindi questo controllo visivo non è stato eseguito e le immagini non sono state inviate. Passa a un modello in grado di leggere le immagini, poi riprova."),
+            java.util.Map.entry("ru-RU", "Текущая модель не умеет читать изображения, поэтому визуальная проверка не выполнена и изображения не отправлены. Переключитесь на модель, которая умеет читать изображения, и повторите попытку."),
+            java.util.Map.entry("el-GR", "Το τρέχον μοντέλο δεν μπορεί να διαβάσει εικόνες, οπότε αυτός ο οπτικός έλεγχος δεν εκτελέστηκε και οι εικόνες δεν στάλθηκαν. Επιλέξτε ένα μοντέλο που διαβάζει εικόνες και δοκιμάστε ξανά."),
+            java.util.Map.entry("tr-TR", "Geçerli model görsel okuyamadığı için bu görsel denetim yapılmadı ve görseller gönderilmedi. Görsel okuyabilen bir modele geçip yeniden deneyin."),
+            java.util.Map.entry("nl-NL", "Het huidige model kan geen afbeeldingen lezen. Deze visuele controle is daarom niet uitgevoerd en de afbeeldingen zijn niet verzonden. Schakel over naar een model dat afbeeldingen kan lezen en probeer het opnieuw."),
+            java.util.Map.entry("hi-IN", "मौजूदा मॉडल इमेज नहीं पढ़ सकता, इसलिए यह दृश्य जाँच नहीं चली और इमेज नहीं भेजी गईं। इमेज पढ़ सकने वाले मॉडल पर स्विच करें और फिर से कोशिश करें।"),
+            java.util.Map.entry("ar-SA", "النموذج الحالي لا يستطيع قراءة الصور، لذلك لم يُجرَ هذا الفحص المرئي ولم تُرسَل الصور. انتقل إلى نموذج يستطيع قراءة الصور، ثم أعد المحاولة."));
+
+    /**
+     * 版面检查被拒时给用户的话：默认模型本身能看图、只是当前连接带不上所需的过滤（如自定义 API 地址）时说连接的事，
+     * 否则说默认模型不能读图（dev-board#2377）。
+     */
+    public String standaloneVisionRefusalNotice() {
+        return visionHelperModelId(helperKeyModel()) != null
+                ? com.checkba.service.LangText.of(ROUTE_NO_FILTER) : zeroRetentionDefaultNoVisionNotice();
+    }
+
+    /**
+     * 采集整理在零留存下看图时的拒绝（dev-board#2377 复审 F2）：这条路不管默认模型能不能看图都拒绝，
+     * 所以不能说「换个能看图的模型」；只说在设置里当前选的「默认模型」下这一步不运行、图片没发出、原件保留
+     * （复审：没有叫「隐私设置」的控件，点名真实存在的「默认模型」）。
+     */
+    public static String captureNoVisionNotice() {
+        return com.checkba.service.LangText.of(CAPTURE_NO_VISION);
+    }
+
+    static final java.util.Map<String, String> CAPTURE_NO_VISION = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "设置中当前选择的「默认模型」下，照片和视频整理这一步不会运行，没有发送任何图片。原文件已保留。"),
+            java.util.Map.entry("zh-TW", "在設定中目前選擇的「預設模型」下，照片和影片整理這一步不會執行，沒有傳送任何圖片。原始檔案已保留。"),
+            java.util.Map.entry("en-US", "With the Default Model currently chosen in Settings, photo and video sorting does not run, and no images were sent. The original file is kept."),
+            java.util.Map.entry("ja-JP", "設定で現在選択されている「デフォルトモデル」では、写真と動画の整理は実行されず、画像は送信されていません。元のファイルはそのまま残っています。"),
+            java.util.Map.entry("ko-KR", "설정에서 현재 선택한 ‘기본 모델’에서는 사진 및 동영상 정리가 실행되지 않으며, 이미지를 전송하지 않았습니다. 원본 파일은 그대로 남아 있습니다."),
+            java.util.Map.entry("th-TH", "เมื่อใช้ “โมเดลเริ่มต้น” ที่เลือกไว้ในการตั้งค่าขณะนี้ การจัดระเบียบรูปภาพและวิดีโอจะไม่ทำงาน และไม่ได้ส่งรูปภาพใด ๆ ออกไป ไฟล์ต้นฉบับยังคงอยู่"),
+            java.util.Map.entry("ms-MY", "Dengan “Model Lalai” yang dipilih dalam Tetapan sekarang, penyusunan foto dan video tidak dijalankan dan tiada imej dihantar. Fail asal masih ada."),
+            java.util.Map.entry("id-ID", "Dengan “Model Default” yang dipilih di Pengaturan saat ini, pengaturan foto dan video tidak dijalankan dan tidak ada gambar yang dikirim. File asli tetap ada."),
+            java.util.Map.entry("vi-VN", "Với “Mô hình mặc định” đang chọn trong Cài đặt, bước sắp xếp ảnh và video không chạy và không có hình ảnh nào được gửi đi. Tệp gốc vẫn được giữ nguyên."),
+            java.util.Map.entry("fr-FR", "Avec le « Modèle par défaut » actuellement choisi dans les paramètres, le classement des photos et vidéos ne s’exécute pas et aucune image n’a été envoyée. Le fichier d’origine est conservé."),
+            java.util.Map.entry("de-DE", "Mit dem derzeit in den Einstellungen gewählten „Standardmodell“ wird das Sortieren von Fotos und Videos nicht ausgeführt, und es wurden keine Bilder gesendet. Die Originaldatei bleibt erhalten."),
+            java.util.Map.entry("es-ES", "Con el «Modelo predeterminado» elegido ahora en Configuración, la organización de fotos y vídeos no se ejecuta y no se ha enviado ninguna imagen. El archivo original se mantiene."),
+            java.util.Map.entry("pt-BR", "Com o “Modelo Padrão” escolhido atualmente nas Configurações, a organização de fotos e vídeos não é executada e nenhuma imagem foi enviada. O arquivo original foi mantido."),
+            java.util.Map.entry("it-IT", "Con il “Modello predefinito” attualmente scelto nelle impostazioni, l’ordinamento di foto e video non viene eseguito e non è stata inviata alcuna immagine. Il file originale resta invariato."),
+            java.util.Map.entry("ru-RU", "С «Моделью по умолчанию», выбранной сейчас в настройках, сортировка фото и видео не выполняется, и изображения не отправлялись. Исходный файл остаётся без изменений."),
+            java.util.Map.entry("el-GR", "Με το «Προεπιλεγμένο Μοντέλο» που έχει επιλεγεί τώρα στις Ρυθμίσεις, η ταξινόμηση φωτογραφιών και βίντεο δεν εκτελείται και δεν στάλθηκαν εικόνες. Το αρχικό αρχείο παραμένει."),
+            java.util.Map.entry("tr-TR", "Ayarlar’da şu anda seçili “Varsayılan model” ile fotoğraf ve video düzenleme çalışmaz ve hiçbir görsel gönderilmedi. Özgün dosya olduğu gibi duruyor."),
+            java.util.Map.entry("nl-NL", "Met het ‘Standaardmodel’ dat nu in Instellingen is gekozen, wordt het sorteren van foto's en video's niet uitgevoerd en zijn er geen afbeeldingen verzonden. Het originele bestand blijft staan."),
+            java.util.Map.entry("hi-IN", "सेटिंग्स में अभी चुने गए “डिफ़ॉल्ट मॉडल” के साथ फ़ोटो और वीडियो छाँटने का चरण नहीं चलता, और कोई इमेज नहीं भेजी गई। मूल फ़ाइल जस की तस है।"),
+            java.util.Map.entry("ar-SA", "مع «النموذج الافتراضي» المختار حاليًا في الإعدادات، لا يعمل فرز الصور ومقاطع الفيديو، ولم تُرسَل أي صور. الملف الأصلي باقٍ كما هو."));
+
+    static final java.util.Map<String, String> ROUTE_NO_FILTER = java.util.Map.ofEntries(
+            java.util.Map.entry("zh-CN", "当前 AI 连接无法为默认模型附加所需的数据处理设置（例如使用了自定义 API 地址），版面检查未运行，也没有发送任何内容。请在设置中换一个「默认模型」，或联系管理员。"),
+            java.util.Map.entry("zh-TW", "目前的 AI 連線無法為預設模型附加所需的資料處理設定（例如使用了自訂 API 位址），版面檢查未執行，也沒有傳送任何內容。請在設定中換一個「預設模型」，或聯絡管理員。"),
+            java.util.Map.entry("en-US", "The current AI connection cannot apply the data-handling settings your default model needs (for example, a custom API address is in use), so the layout check did not run and nothing was sent. In Settings, choose a different Default Model, or ask your administrator."),
+            java.util.Map.entry("ja-JP", "現在の AI 接続では、デフォルトモデルに必要なデータ処理設定を適用できません（カスタム API アドレスを使用している場合など）。そのためレイアウトチェックは実行されず、何も送信されていません。設定で別の「デフォルトモデル」を選ぶか、管理者にお問い合わせください。"),
+            java.util.Map.entry("ko-KR", "현재 AI 연결에서는 기본 모델에 필요한 데이터 처리 설정을 적용할 수 없어(예: 사용자 지정 API 주소 사용) 레이아웃 검사를 실행하지 않았으며, 아무 내용도 전송하지 않았습니다. 설정에서 다른 ‘기본 모델’을 선택하거나 관리자에게 문의하세요."),
+            java.util.Map.entry("th-TH", "การเชื่อมต่อ AI ปัจจุบันใช้การตั้งค่าการจัดการข้อมูลที่โมเดลเริ่มต้นต้องการไม่ได้ (เช่น ใช้ที่อยู่ API แบบกำหนดเอง) จึงไม่ได้ตรวจเลย์เอาต์และไม่มีการส่งข้อมูลใด ๆ โปรดเลือก “โมเดลเริ่มต้น” อื่นในการตั้งค่า หรือติดต่อผู้ดูแลระบบ"),
+            java.util.Map.entry("ms-MY", "Sambungan AI semasa tidak dapat menggunakan tetapan pengendalian data yang diperlukan oleh model lalai anda (contohnya, alamat API tersuai sedang digunakan), jadi semakan susun atur tidak dijalankan dan tiada apa-apa dihantar. Dalam Tetapan, pilih “Model Lalai” lain atau hubungi pentadbir anda."),
+            java.util.Map.entry("id-ID", "Koneksi AI saat ini tidak dapat menerapkan pengaturan penanganan data yang dibutuhkan model default Anda (misalnya, alamat API kustom sedang digunakan), sehingga pemeriksaan tata letak tidak dijalankan dan tidak ada yang dikirim. Di Pengaturan, pilih “Model Default” lain atau hubungi administrator Anda."),
+            java.util.Map.entry("vi-VN", "Kết nối AI hiện tại không áp dụng được cài đặt xử lý dữ liệu mà mô hình mặc định cần (ví dụ: đang dùng địa chỉ API tùy chỉnh), nên chưa kiểm tra bố cục và không có nội dung nào được gửi đi. Trong Cài đặt, hãy chọn “Mô hình mặc định” khác hoặc liên hệ quản trị viên."),
+            java.util.Map.entry("fr-FR", "La connexion IA actuelle ne peut pas appliquer les paramètres de traitement des données requis par votre modèle par défaut (par exemple, une adresse API personnalisée est utilisée) ; la vérification de la mise en page n’a donc pas été effectuée et rien n’a été envoyé. Dans les paramètres, choisissez un autre « Modèle par défaut », ou contactez votre administrateur."),
+            java.util.Map.entry("de-DE", "Die aktuelle KI-Verbindung kann die für Ihr Standardmodell nötigen Einstellungen zur Datenverarbeitung nicht anwenden (zum Beispiel, weil eine eigene API-Adresse verwendet wird). Die Layoutprüfung wurde daher nicht ausgeführt und nichts wurde gesendet. Wählen Sie in den Einstellungen ein anderes „Standardmodell“ oder wenden Sie sich an Ihren Administrator."),
+            java.util.Map.entry("es-ES", "La conexión de IA actual no puede aplicar la configuración de tratamiento de datos que necesita su modelo predeterminado (por ejemplo, se usa una dirección de API personalizada), por lo que la comprobación del diseño no se ha realizado y no se ha enviado nada. En Configuración, elija otro «Modelo predeterminado» o consulte a su administrador."),
+            java.util.Map.entry("pt-BR", "A conexão de IA atual não consegue aplicar as configurações de tratamento de dados exigidas pelo seu modelo padrão (por exemplo, um endereço de API personalizado está em uso); por isso, a verificação de layout não foi executada e nada foi enviado. Nas Configurações, escolha outro “Modelo Padrão” ou fale com o seu administrador."),
+            java.util.Map.entry("it-IT", "La connessione IA attuale non può applicare le impostazioni di trattamento dei dati richieste dal modello predefinito (ad esempio perché è in uso un indirizzo API personalizzato), quindi il controllo del layout non è stato eseguito e non è stato inviato nulla. Nelle impostazioni, scegli un altro “Modello predefinito” oppure rivolgiti all’amministratore."),
+            java.util.Map.entry("ru-RU", "Текущее подключение к ИИ не может применить настройки обработки данных, нужные модели по умолчанию (например, используется собственный адрес API), поэтому проверка макета не выполнена и ничего не отправлено. В настройках выберите другую «Модель по умолчанию» или обратитесь к администратору."),
+            java.util.Map.entry("el-GR", "Η τρέχουσα σύνδεση ΤΝ δεν μπορεί να εφαρμόσει τις ρυθμίσεις χειρισμού δεδομένων που χρειάζεται το προεπιλεγμένο μοντέλο σας (για παράδειγμα, χρησιμοποιείται προσαρμοσμένη διεύθυνση API), οπότε ο έλεγχος διάταξης δεν εκτελέστηκε και δεν στάλθηκε τίποτα. Στις Ρυθμίσεις, επιλέξτε άλλο «Προεπιλεγμένο Μοντέλο» ή επικοινωνήστε με τον διαχειριστή σας."),
+            java.util.Map.entry("tr-TR", "Geçerli yapay zekâ bağlantısı, varsayılan modelinizin gerektirdiği veri işleme ayarlarını uygulayamıyor (örneğin özel bir API adresi kullanılıyor); bu nedenle düzen denetimi yapılmadı ve hiçbir şey gönderilmedi. Ayarlar’da başka bir “Varsayılan model” seçin veya yöneticinize başvurun."),
+            java.util.Map.entry("nl-NL", "De huidige AI-verbinding kan de instellingen voor gegevensverwerking die uw standaardmodel nodig heeft niet toepassen (bijvoorbeeld omdat een eigen API-adres wordt gebruikt). De opmaakcontrole is daarom niet uitgevoerd en er is niets verzonden. Kies in Instellingen een ander ‘Standaardmodel’ of neem contact op met uw beheerder."),
+            java.util.Map.entry("hi-IN", "मौजूदा AI कनेक्शन आपके डिफ़ॉल्ट मॉडल के लिए ज़रूरी डेटा-प्रबंधन सेटिंग लागू नहीं कर सकता (उदाहरण के लिए, कस्टम API पता इस्तेमाल हो रहा है), इसलिए लेआउट जाँच नहीं चली और कुछ भी नहीं भेजा गया। सेटिंग्स में कोई दूसरा “डिफ़ॉल्ट मॉडल” चुनें या अपने व्यवस्थापक से संपर्क करें।"),
+            java.util.Map.entry("ar-SA", "لا يستطيع اتصال الذكاء الاصطناعي الحالي تطبيق إعدادات معالجة البيانات التي يحتاجها نموذجك الافتراضي (مثلًا عند استخدام عنوان API مخصص)، لذلك لم يُجرَ فحص التخطيط ولم يُرسَل أي شيء. اختر في الإعدادات «نموذجًا افتراضيًا» آخر، أو تواصل مع المسؤول."));
 
     /** One explicit writing request: bounded transport, no cache, no provider fallback. */
     public OpenRouterStreamingChatModel getWritingModel(java.time.Duration timeout) {

@@ -9491,7 +9491,8 @@ export default {
                 this.aiMessages = ((Array.isArray(msgs) ? msgs : (msgs && msgs.messages)) || []).map(m => ({
                     id: m.id,
                     role: m.role ? m.role.toLowerCase() : 'user',
-                    content: m.displayContent || m.content
+                    // 助手行的 displayContent 是失败提示标记或 PPT 那句人话，正文以 content 为准
+                    content: (m.role === 'USER' && m.displayContent) || m.content
                 }))
             }
             this.showHistoryDrawer = false

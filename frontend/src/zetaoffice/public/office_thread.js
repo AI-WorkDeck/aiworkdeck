@@ -503,7 +503,11 @@ function inParagraphDelete(forward) {
     try { body.compareRegionStarts(bodyStart, vc); } catch (e) { return false; }   // another story
     try { if (vc.getPropertyValue('Cell')) return false; } catch (e) { /* no cell property: body text */ }
     c = body.createTextCursorByRange(vc);
-    return forward ? !c.isEndOfParagraph() : !c.isStartOfParagraph();
+    if (forward ? c.isEndOfParagraph() : c.isStartOfParagraph()) return false;
+    if (!layoutHidesChanges()) return true;
+    // Final view: a hidden deletion at the edge is in the model but not in the key's way; only a shown character counts
+    if (forward) c.gotoEndOfParagraph(true); else c.gotoStartOfParagraph(true);
+    return shownString(c).length > 0;
   } catch (e) { return false; }
   finally { releaseUno(c, bodyStart, body); }
 }
@@ -517,6 +521,7 @@ function knownSpanningOrYes() {
   return spanningDeletionCache.model === xModel && spanningDeletionCache.revision === reviewRevision ? spanningDeletionCache.value : true;
 }
 function deleteKey(forward, dispatch, anyStory) {
+  if (untrackedFinal()) { const shown = deleteShownAtCaret(forward); if (shown) return shown; }
   const inPara = inParagraphDelete(forward);
   if (inPara && paraIndex.ranges && paraIndex.model === xModel && paraIndex.viewMode !== 'all' && knownSpanningOrYes()) {
     retireRanges(paraIndex.ranges); paraIndex.ranges = null; paraIndex.total = 0; paraIndex.model = null;
@@ -527,6 +532,132 @@ function deleteKey(forward, dispatch, anyStory) {
     finally { releaseUno(target.range); }
   } else if (!ctrl.getViewCursor().isCollapsed()) return acrossHiddenMark(function () { textOnlyIf(inPara, dispatch); }, '删除', true, anyStory);
   else textOnlyIf(inPara, dispatch);
+}
+// dev-board#2237 (review of #2320): with changes NOT recorded, the user's Final view still holds another lawyer's
+// deletions in the model; only the layout hides them. The engine's Backspace, Delete, cut, typing over and paste delete
+// the model range, so hidden text inside the selection, or the hidden text a key steps over, left the file for good.
+// There only the text shown is deleted: the pieces of the selection between hidden deletions (shown paragraph marks
+// included), or the one shown character the key means. With changes recorded the engine keeps them (a tracked deletion
+// over another lawyer's deletion leaves it as it is).
+function untrackedFinal() { return isWriterDoc() && layoutHidesChanges() && !recordChangesOn(); }
+// The hidden deletions in `range`: [start, end] positions (null where the range begins or ends inside one), or null when
+// the range holds none or cannot be read.
+function hiddenSpans(range) {
+  let body = null, c = null, paras = null;
+  const spans = [];
+  try {
+    body = range.getText(); c = body.createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          try {
+            if (String(t.getPropertyValue('TextPortionType')) !== 'Redline' || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+            if (t.getPropertyValue('IsStart')) spans.push([t.getStart(), null]);
+            else if (spans.length && !spans[spans.length - 1][1]) spans[spans.length - 1][1] = t.getStart();
+            else spans.push([null, t.getStart()]);   // the range begins inside this deletion
+          } finally { releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    if (!spans.length) return null;
+    return spans;
+  } catch (e) { spans.forEach(function (x) { releaseUno(x[0], x[1]); }); return null; }
+  finally { releaseUno(paras, c, body); }
+}
+// Deletes the text of `range` outside the hidden deletions, last piece first. false: none in it (the caller deletes).
+function deleteShownOnly(range) {
+  const spans = hiddenSpans(range);
+  if (!spans) return false;
+  return inUndoStep('删除', function () { deleteBetween(range, spans); return true; });
+}
+function deleteBetween(range, spans) {
+  const body = range.getText(), cuts = [];
+  try {
+    const edges = [range.getStart()];
+    spans.forEach(function (x) { edges.push(x[0], x[1]); });
+    edges.push(range.getEnd());
+    for (let i = 0; i < edges.length; i += 2) cuts.push(edges[i] && edges[i + 1] ? [body.createTextCursorByRange(edges[i]), body.createTextCursorByRange(edges[i + 1])] : null);
+    releaseUno.apply(null, edges);
+    for (let i = cuts.length - 1; i >= 0; i--) {
+      if (!cuts[i]) continue;
+      const c = body.createTextCursorByRange(cuts[i][0]);
+      try { c.gotoRange(cuts[i][1], true); if (String(c.getString())) c.setString(''); } finally { releaseUno(c); }
+    }
+  } finally { cuts.forEach(function (x) { if (x) releaseUno(x[0], x[1]); }); releaseUno(body); }
+}
+// A key: when the character next to the caret is hidden, delete the nearest shown one instead, if nothing else shown
+// (a paragraph break, a field) lies between. null: the engine's key is right (review of PR #2320, round 2).
+function deleteShownAtCaret(forward) {
+  const vc = ctrl.getViewCursor();
+  if (!vc.isCollapsed()) {
+    const cell = cellTextSelection(vc);
+    try { return deleteShownOnly(cell || vc) ? { success: true } : null; } finally { releaseUno(cell); }
+  }
+  let body = null, next = null, rest = null, shown = null, ch = null;
+  try {
+    body = vc.getText();
+    next = body.createTextCursorByRange(vc);
+    if (!(forward ? next.goRight(1, true) : next.goLeft(1, true)) || !String(next.getString())) return null;
+    const one = shownText(next);
+    try { if (!one || one.text !== '') return null; } finally { if (one) releaseUno(...one.runs.map(function (r) { return r.range; })); }
+    // to the paragraph edge; past it while nothing at all is shown (a hidden deleted paragraph mark), up to 20 paragraphs
+    rest = body.createTextCursorByRange(vc);
+    for (let n = 0; ; n++) {
+      if (forward) rest.gotoEndOfParagraph(true); else rest.gotoStartOfParagraph(true);
+      if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
+      shown = shownText(rest);
+      if (!shown) return null;
+      if (shown.runs.length) break;
+      if (shown.text !== '' || n >= 20 || !(forward ? rest.goRight(1, true) : rest.goLeft(1, true))) return null;   // a shown break or field: the engine's
+    }
+    const run = forward ? shown.runs[0] : shown.runs[shown.runs.length - 1];
+    // something shown lies between that run and the caret (a paragraph break, a field): the key means that. The engine's
+    // own key would take the hidden text next to the caret, so the step past it is deleted here.
+    if (forward ? run.shown !== 0 : run.shown + run.len !== shown.text.length) return deleteStepPastHidden(body, rest, vc, forward);
+    ch = body.createTextCursorByRange(run.range.getStart());
+    if (!forward && run.len > 1) ch.goRight(run.len - 1, false);
+    ch.goRight(1, true);
+    const gone = String(ch.getString());
+    ch.setString('');
+    if (!forward) vc.gotoRange(ch.getStart(), false);
+    return { success: true, deleted: gone };
+  } catch (e) { return null; }
+  finally { if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; })); releaseUno(ch, rest, next, body); }
+}
+// The one model step (a paragraph break, a field, a character) next to the hidden deletions that touch the caret, in
+// `rest`, which runs from the caret over them. Deleted as it is; the hidden deletions stay. null: cannot be placed.
+function deleteStepPastHidden(body, rest, vc, forward) {
+  const spans = hiddenSpans(rest);
+  if (!spans) return null;
+  let pos = null;
+  try {
+    pos = body.createTextCursorByRange(vc);
+    const at = function (x) { return x && body.compareRegionStarts(x, pos) === 0; };
+    if (forward) {
+      for (let i = 0; i < spans.length; i++) {
+        if (!(at(spans[i][0]) || (i === 0 && !spans[i][0])) || !spans[i][1]) break;
+        pos.gotoRange(spans[i][1], false);
+      }
+    } else {
+      for (let i = spans.length - 1; i >= 0; i--) {
+        if (!(at(spans[i][1]) || (i === spans.length - 1 && !spans[i][1])) || !spans[i][0]) break;
+        pos.gotoRange(spans[i][0], false);
+      }
+    }
+    if (body.compareRegionStarts(pos, vc) === 0) return null;   // no hidden deletion at the caret after all
+    if (!(forward ? pos.goRight(1, true) : pos.goLeft(1, true))) return null;
+    const gone = String(pos.getString());
+    pos.setString('');
+    if (!forward) vc.gotoRange(pos.getStart(), false);
+    return { success: true, deleted: gone };
+  } catch (e) { return null; }
+  finally { spans.forEach(function (x) { releaseUno(x[0], x[1]); }); releaseUno(pos); }
 }
 // dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
 // before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
@@ -775,6 +906,16 @@ function rangeCrossesHiddenDeletion(range) {
   } catch (err) { return false; } finally { releaseUno(e, s, c, body); }
 }
 function writeRangeTracked(range, newText, title) {
+  // one undo step, however many pieces the minimal redline writes (dev-board#2237, review of #2320)
+  return inUndoStep(title || (newText ? '替换' : '删除'), function () { return writeRangeTrackedStep(range, newText, title); });
+}
+// fn inside one undo context; nested contexts fold into the outer one.
+function inUndoStep(title, fn) {
+  let um = null;
+  try { um = xModel.getUndoManager(); um.enterUndoContext(title); } catch (e) { um = null; }
+  try { return fn(); } finally { if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
+}
+function writeRangeTrackedStep(range, newText, title) {
   const txt = String(newText == null ? '' : newText);
   const plain = function () { if (!applyMinimalRedline(range, txt)) range.setString(txt); return { success: true }; };
   if (!rangeCrossesHiddenDeletion(range)) return plain();
@@ -1360,7 +1501,7 @@ function selectRedlineRange(r, forDispatch) {
     if (!rs || !re) return false;
     let isDelete = false;
     try { isDelete = String(r.getPropertyValue('RedlineType')) === 'Delete'; } catch (e) {}
-    const collapse = isDelete && (readShowChanges() === false || (forDispatch && readShowChangesInMargin() === true));
+    const collapse = isDelete && (readShowChanges() === false || layoutHidesChanges() || (forDispatch && readShowChangesInMargin() === true));
     const vc = ctrl.getViewCursor();
     vc.gotoRange(rs, false);
     if (!collapse) vc.gotoRange(re, true);
@@ -1666,12 +1807,28 @@ function insertNewParagraph(p) {
 function typeOverSelection(vc, replace, title, insert) {
   let sel = '';
   if (replace) { try { sel = vc.getString() || ''; } catch (e) { sel = ''; } }
+  // inside one table cell the view cursor reads '' over selected text (dev-board#2268): typing replaced nothing there
+  if (replace && !sel) {
+    const cell = cellTextSelection(vc);
+    if (cell) {
+      try {
+        return inUndoStep(title || '输入', function () {
+          const had = shownString(cell);
+          if (!(untrackedFinal() && deleteShownOnly(cell))) cell.setString('');
+          vc.gotoRange(cell.getStart(), false);
+          const out = insert();
+          if (out && typeof out === 'object') out.replacedSelection = had.length;
+          return out;
+        });
+      } finally { releaseUno(cell); }
+    }
+  }
   if (!sel) return insert();
   return acrossHiddenMark(function () {
     let um = null;
     try { um = xModel.getUndoManager(); um.enterUndoContext(title || '输入'); } catch (e) { um = null; }
     try {
-      try { vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
+      try { if (!(untrackedFinal() && deleteShownOnly(vc))) vc.setString(''); } catch (e) { dispatchUno('.uno:Delete'); }
       vc.collapseToEnd();
       const out = insert();
       if (out && typeof out === 'object') out.replacedSelection = sel.length;
@@ -1884,45 +2041,134 @@ function comparisonRefinePlan(oldText, newText) {
 function replaceAllIsSingleBlock(findText, replaceText) {
   return minimalEdits(String(findText == null ? '' : findText), String(replaceText == null ? '' : replaceText)).length <= 1;
 }
+// dev-board#2237: in the user's Final view the view cursor (getString, goRight, keys) counts only the text shown, while
+// every model cursor and range also counts the hidden deletions; and to goRight a comment anchor is a character that
+// getString leaves out. An offset taken from one and walked with the other lands in the wrong place. This is the text
+// of a range as the view shows it, with the live portions it consists of. The caller releases runs.
+function shownText(range) {
+  const hide = layoutHidesChanges(), runs = [];
+  let c = null, paras = null, text = '', hidden = 0, n = 0;
+  try {
+    c = range.getText().createTextCursorByRange(range);
+    paras = c.createEnumeration();
+    while (paras.hasMoreElements()) {
+      let para = null, portions = null;
+      try {
+        para = paras.nextElement();
+        if (!para.supportsService('com.sun.star.text.Paragraph')) continue;
+        if (n++ && !hidden) text += '\n';
+        portions = para.createEnumeration();
+        while (portions.hasMoreElements()) {
+          const t = portions.nextElement();
+          let kept = false;
+          try {
+            const type = String(t.getPropertyValue('TextPortionType'));
+            if (type === 'Redline') {
+              if (!hide || String(t.getPropertyValue('RedlineType')) !== 'Delete') continue;
+              if (t.getPropertyValue('IsStart')) hidden++;
+              else if (hidden) hidden--;
+              else { text = ''; releaseUno(...runs.splice(0).map(function (r) { return r.range; })); }   // the range begins inside this deletion
+              continue;
+            }
+            const str = hidden ? '' : String(t.getString() || '');
+            if (type === 'Text' && str) { runs.push({ shown: text.length, len: str.length, range: t }); kept = true; }
+            text += str;
+          } finally { if (!kept) releaseUno(t); }
+        }
+      } finally { releaseUno(portions, para); }
+    }
+    return { text: text, runs: runs };
+  } catch (e) { releaseUno(...runs.map(function (r) { return r.range; })); return null; }
+  finally { releaseUno(paras, c); }
+}
+// The final text of a range for the host: the string itself unless the layout hides deletions in it.
+function shownString(range) {
+  const t = layoutHidesChanges() ? shownText(range) : null;
+  if (!t) return String(range.getString() || '');
+  releaseUno(...t.runs.map(function (r) { return r.range; }));
+  return t.text;
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
+// dev-board#2237 (review of #2320): in the user's Final view a range's own string also holds the deletions the layout
+// hides, so the edit is worked out on the text shown and each piece lands in the live portion it belongs to. Testing
+// that the first N characters spell the text shown is not enough: 10[0]0 starts with 100, and 108 pasted over it gave
+// 1080. Every piece is placed before anything is written: a piece that cannot be placed (inside a field) leaves the text
+// untouched for the caller's whole-range path, and a write that fails half way throws instead of reporting success.
 function applyMinimalRedline(range, newText) {
-  let oldText;
-  try { oldText = String(range.getString()); } catch (e) { return false; }
   const txt = String(newText == null ? '' : newText);
-  // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
-  // surrogate pairs (goRight steps by engine chars, not JS code units).
-  if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
-  if (oldText === txt) return true; // 无差异：不留任何修订痕迹
-  if (!oldText.length) return false; // pure insert — caller's path is fine
-  const edits = minimalEdits(oldText, txt);
-  if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
-  let applied = 0;
+  let oldText, shown = null;
+  // (an AI command or a search runs with the deletions out of the model: its text is the text shown, straight)
+  if (layoutHidesChanges() && readShowChanges() !== false) {
+    shown = shownText(range);
+    if (!shown) return false;
+    oldText = shown.text;
+  } else { try { oldText = String(range.getString()); } catch (e) { return false; } }
+  const plans = [];
+  let t = null, startCur = null;
   try {
-    const t = range.getText();
-    // Collapsed at range start; edits run right-to-left, so text left of each
-    // remaining edit — including this position — never moves.
-    const startCur = t.createTextCursorByRange(range.getStart());
-    for (let k = 0; k < edits.length; k++) {
-      const e = edits[k];
-      const cur = t.createTextCursorByRange(startCur.getStart());
-      if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
-      if (e.delLen > 0) {
-        if (!cur.goRight(e.delLen, true)) throw new Error('goRight select(' + e.delLen + ') failed');
-        cur.setString(e.insText); // 删差异段 + 插新段，一条替换型修订
-      } else if (e.insText) {
-        t.insertString(cur, e.insText, false);
+    // Fallbacks: paragraph breaks (getString/goRight 对段界的计数口径不一) and
+    // surrogate pairs (goRight steps by engine chars, not JS code units).
+    if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
+    if (oldText === txt) return true; // 无差异：不留任何修订痕迹
+    if (!oldText.length) return false; // pure insert — caller's path is fine
+    const edits = minimalEdits(oldText, txt);
+    if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
+    t = range.getText();
+    startCur = t.createTextCursorByRange(range.getStart());
+    // Outside Final: does goRight count this range like oldText does? Not with a comment anchor or a field in it; then
+    // every piece starts from the text portion it falls in, as in Final.
+    let straight = false;
+    if (!shown) {
+      const all = t.createTextCursorByRange(startCur);
+      try { straight = all.goRight(oldText.length, true) && String(all.getString()) === oldText; } finally { releaseUno(all); }
+      if (!straight) {
+        shown = shownText(range);
+        if (!shown || shown.text !== oldText) return false;
       }
-      applied++;
+    }
+    const before = function (k) {   // a cursor in front of character k of oldText
+      for (const run of shown.runs) if (k >= run.shown && k < run.shown + run.len) {
+        const c = t.createTextCursorByRange(run.range.getStart());
+        if (k > run.shown && !c.goRight(k - run.shown, false)) throw new Error('goRight(' + k + ') failed');
+        return c;
+      }
+      throw new Error('character ' + k + ' is not plain text');
+    };
+    const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
+    try {
+      for (let k = 0; k < edits.length; k++) {   // right to left: text left of a later piece never moves
+        const e = edits[k];
+        let cur;
+        if (straight) {
+          cur = t.createTextCursorByRange(startCur);
+          if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+          if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
+            throw new Error('the text at ' + e.start + ' is not the text to replace');
+        } else {
+          cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+          if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
+        }
+        plans.push(cur);
+      }
+    } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
+    let applied = 0;
+    try {
+      for (let k = 0; k < edits.length; k++) {
+        const e = edits[k];
+        if (e.delLen > 0) plans[k].setString(e.insText); // 删差异段 + 插新段，一条替换型修订
+        else if (e.insText) t.insertString(plans[k], e.insText, false);
+        applied++;
+      }
+    } catch (e) {
+      if (!applied) return false;
+      throw new Error('the edit was written only in part (' + applied + ' of ' + edits.length + ' pieces): ' + errStr(e));
     }
     return true;
-  } catch (e) {
-    log('applyMinimalRedline: ' + errStr(e) + ' (applied ' + applied + '/' + edits.length + ')');
-    // Nothing applied yet -> safe to let the caller setString the whole range.
-    // Partially applied -> falling back would DOUBLE-EDIT; report handled and
-    // let the caller's paragraphAfterEdit verification loop catch any residue.
-    return applied > 0;
+  } finally {
+    releaseUno.apply(null, plans.concat([startCur]));
+    if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; }));
   }
 }
 
@@ -3854,6 +4100,37 @@ function showHiddenLayout() {
   try { lm = ctrl.getFrame().getPropertyValue('LayoutManager'); } catch (e) { return null; }
   try { if (!lm || lm.isVisible()) return null; lm.setVisible(true); return lm; } catch (e) { return null; }
 }
+// dev-board#2301: SID_MOVE_PAGE_* are served only by the slide sorter's view shell (SlideSorterViewShell, the
+// native slide pane). The host hides the chrome right after load, so the LayoutManager is invisible before
+// that pane exists: SfxWorkWindow then refuses to create the pane's child window, sd's ConfigurationUpdater
+// retries with back-off (0.1 s, 1 s, then every 10 s), and after a few idle seconds the short LayoutManager
+// show in slideMoveRetry no longer meets a retry, so every move is a no-op. When that shell is missing
+// (.uno:PagesPerRow, a slide sorter slot, is disabled), show the LayoutManager, request a configuration update
+// and run the engine to idle in this same call, then hide it again. The pane stays hidden but its slide sorter
+// remains for later moves. No undo action; show and hide happen in one synchronous worker call.
+function ensureSlideSorterShell() {
+  let enabled = false;
+  try {
+    const h = { val: new css.util.URL({ Complete: '.uno:PagesPerRow' }) };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const d = ctrl.getFrame().queryDispatch(h.val, '', 0);
+    if (!d) return;
+    const l = zetajs.unoObject([css.frame.XStatusListener], { statusChanged(e) { enabled = !!e.IsEnabled; }, disposing() {} });
+    // Relies on the dispatcher answering statusChanged synchronously inside addStatusListener (sd does). A late
+    // answer only costs time: the shell is then rebuilt on every move (~120 ms), never a wrong move.
+    d.addStatusListener(l, h.val);
+    d.removeStatusListener(l, h.val);
+  } catch (e) { return; }
+  if (enabled) return;
+  const lm = showHiddenLayout();
+  if (!lm) return;
+  try {
+    ctrl.getConfigurationController().update();
+    css.awt.Toolkit.create(context).processEventsToIdle();
+  } catch (e) {} finally {
+    try { lm.setVisible(false); css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) {}
+  }
+}
 async function slideMoveRetry(page, from, to, toIndex) {
   const shownLayout = showHiddenLayout();
   try {
@@ -3898,6 +4175,70 @@ function movePageStepwise(page, toIndex, maxSteps) {
   }
   return curIndex;
 }
+// A .pptx keeps its text sizes on the master's placeholders, not in the styles; placeholders the engine makes for a
+// new slide take the style's 18 pt, so a new slide's title was tiny (dev-board#2302). Copy the sizes from the master's
+// placeholder of the same kind onto empty placeholders that have no size of their own.
+function matchMasterTextSize(page) {
+  const SIZES = ['CharHeight', 'CharHeightAsian', 'CharHeightComplex'];
+  let master = null, DIRECT = null;
+  try { DIRECT = css.beans.PropertyState.DIRECT_VALUE; master = page.getMasterPage(); } catch (e) { return; }
+  const firstOfType = (pg, type) => {
+    for (let i = 0; i < pg.getCount(); i++) { try { const sh = pg.getByIndex(i); if (String(sh.getShapeType()) === type) return sh; } catch (e) {} }
+    return null;
+  };
+  for (let i = 0; i < page.getCount(); i++) {
+    let sh = null, type = '';
+    try { sh = page.getByIndex(i); type = String(sh.getShapeType()); } catch (e) { continue; }
+    if (!/\.(TitleTextShape|OutlinerShape|SubtitleShape)$/.test(type)) continue;
+    try { if (String(sh.getString ? sh.getString() : '') !== '') continue; } catch (e) {}
+    const from = firstOfType(master, type === 'com.sun.star.presentation.SubtitleShape' ? 'com.sun.star.presentation.OutlinerShape' : type);
+    if (!from) continue;
+    for (const k of SIZES) {
+      try {
+        if (enumEq(sh.getPropertyState(k), DIRECT) || !enumEq(from.getPropertyState(k), DIRECT)) continue;
+        sh.setPropertyValue(k, from.getPropertyValue(k));
+      } catch (e) {}
+    }
+  }
+}
+// A .pptx comes in with one master page per PowerPoint layout. A slide inserted after the title slide inherits the
+// "Title Slide" master, which has no body area: with a body layout the engine puts the body over the title, and the
+// title stays centred (dev-board#2302). These two find that case and give the slide the master whose single body
+// area sits below its title, as PowerPoint picks "Title and Content".
+function placeholderAreas(pg) {
+  const out = { title: [], body: [] };
+  try {
+    for (let i = 0; i < pg.getCount(); i++) {
+      try {
+        const sh = pg.getByIndex(i), type = String(sh.getShapeType());
+        const r = { top: sh.getPosition().Y, bottom: sh.getPosition().Y + sh.getSize().Height };
+        if (type === 'com.sun.star.presentation.TitleTextShape') out.title.push(r);
+        else if (type === 'com.sun.star.presentation.OutlinerShape') out.body.push(r);
+      } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
+}
+function bodyOverTitle(page) {
+  const a = placeholderAreas(page);
+  return a.title.length === 1 && a.body.some((b) => b.top < a.title[0].bottom - 100);
+}
+function adoptBodyMaster(page) {
+  let masters = null, current = null;
+  try { masters = xModel.getMasterPages(); current = page.getMasterPage(); } catch (e) { return false; }
+  let pick = null;
+  for (let i = 0; i < masters.getCount(); i++) {
+    let m = null; try { m = masters.getByIndex(i); } catch (e) { continue; }
+    if (current && unoSameDrawPage(m, current)) continue;
+    const a = placeholderAreas(m);
+    if (a.title.length !== 1 || a.body.length !== 1 || a.body[0].top < a.title[0].bottom - 100) continue;
+    let name = ''; try { name = String(m.getName()); } catch (e) {}
+    if (name === 'Title and Content') { pick = m; break; }   // PowerPoint's own name for it
+    if (!pick) pick = m;
+  }
+  if (!pick) return false;
+  try { page.setMasterPage(pick); return true; } catch (e) { return false; }
+}
 // 把 page 移动到 toIndex（0-based）。真机实测（r4）：无论用 .uno:MovePageDown
 // 连续派发，还是改派发 .uno:MovePageLast，把一页"挪进真正的最后一页"这最后一步
 // 都会卡住不动（e2e 组 22 实锤：4 页文档从 index0 出发，无论哪种方式，都停在
@@ -3934,6 +4275,7 @@ function movePageTo(page, toIndex, maxSteps) {
   const total = loc0.total;
   if (curIndex === toIndex) return curIndex;
   if (toIndex < 0 || toIndex >= total) return curIndex;
+  ensureSlideSorterShell();
   if (toIndex !== total - 1) return movePageStepwise(page, toIndex, maxSteps);
   const nearLast = total - 2;
   if (nearLast >= 0 && curIndex !== nearLast) {
@@ -3952,6 +4294,9 @@ function movePageTo(page, toIndex, maxSteps) {
     if (!cur || !unoSameDrawPage(cur, lastPageObj)) return nearLast;
     dispatchUno('.uno:MovePageUp');
   } catch (e) { return nearLast; }
+  // The swap left the other page current: show the moved one, as every other move does (dev-board#2301:
+  // after 「移至末页」 the editor showed slide N-1).
+  try { if (ctrl && ctrl.setCurrentPage) ctrl.setCurrentPage(page); } catch (e) {}
   const loc1 = {}; return locatePageIndex(page, loc1);
 }
 // 未命名形状补一个稳定名 __awd_shape_N（页内下标），此后所有原语按名定位，
@@ -5200,7 +5545,77 @@ function applyRevisionView(mode, reserveGutter) {
 // 启动 / 换文档时复位。不只是把页边开关重新打开（视图设置跟着控制器走），更是
 // 把上一份文档可能留下的「最终稿」隐藏态显式打回来——保活池里同一个 worker 会
 // 连着开好几份文档，不复位就是「上一份设了最终稿、下一份打开修订痕迹默默不见」。
-function resetRevisionView() { return applyRevisionView(DEFAULT_REVISION_VIEW); }
+// A file can also ask for hidden changes itself (w:revisionView, or an .odt saved that way): show them, the toolbar says so.
+function resetRevisionView() {
+  if (isWriterDoc() && readLayoutShowChanges() === false) setLayoutShowChanges(true);
+  return applyUserRevisionView(DEFAULT_REVISION_VIEW);
+}
+// dev-board#2237: the user's Final view hides the changes in the LAYOUT (.uno:ShowTrackedChanges = false), as
+// LibreOffice's own "hide changes" does, and leaves every deletion in the model. The model route (RedlineDisplayType
+// NONE, kept for the worker's own final-text reads) removes deleted text from the body; an edit recorded there undoes
+// paragraphs away or hangs the engine (probe 2026-12-13, tracked-1000: mid P1->P2 undo not exact, P1->P3 undo hangs;
+// the layout route: exact). Inside the worker this view IS the inline view: revisionViewState().mode reads 'all', so the
+// hidden-mark detours and the final-text guard work exactly as in All Markup. Only what the host sees says 'final'.
+const SHOW_TRACKED_CHANGES_URL = '.uno:ShowTrackedChanges';
+let layoutFinalCtrl = null;   // the controller whose layout hides the changes (one per document view)
+function layoutHidesChanges() { return layoutFinalCtrl !== null && layoutFinalCtrl === ctrl; }
+// The slot state is the layout's own answer (!IsHideRedlines); null when it cannot be read.
+function readLayoutShowChanges() {
+  try {
+    const u = new css.util.URL({ Complete: SHOW_TRACKED_CHANGES_URL });
+    const h = { val: u };
+    css.util.URLTransformer.create(context).parseStrict(h);
+    const url = h.val && h.val.Complete ? h.val : u;
+    const d = ctrl.getFrame().queryDispatch(url, '', 0);
+    if (!d) return null;
+    let on = null;
+    const l = zetajs.unoObject([css.frame.XStatusListener], {
+      statusChanged(e) { try { const v = zetajs.fromAny(e.State); if (typeof v === 'boolean') on = v; } catch (x) {} },
+      disposing() {},
+    });
+    d.addStatusListener(l, url);
+    d.removeStatusListener(l, url);
+    return on;
+  } catch (e) { return null; }
+}
+function setLayoutShowChanges(show) {
+  try {
+    css.frame.DispatchHelper.create(context).executeDispatch(ctrl.getFrame(), SHOW_TRACKED_CHANGES_URL, '', 0,
+      [mkProp('ShowTrackedChanges', !!show)]);
+  } catch (e) { return errStr(e); }
+  const now = readLayoutShowChanges();
+  layoutFinalCtrl = (now === null ? !show : now === false) ? ctrl : null;
+  return now === null || now === !!show ? null : 'ShowTrackedChanges 未生效';
+}
+// What the host is told: the inline model plus a layout that hides the changes is the Final view.
+function userRevisionViewState() {
+  const st = revisionViewState();
+  if (st.mode === 'all' && layoutHidesChanges()) { st.mode = 'final'; st.showChanges = false; }
+  return st;
+}
+// The user's choice of view (toolbar, load reset). Internal switch-and-restore paths keep applyRevisionView: they
+// leave the layout as the user set it.
+function applyUserRevisionView(mode, reserveGutter) {
+  const want = REVISION_VIEWS.indexOf(mode) >= 0 ? mode : DEFAULT_REVISION_VIEW;
+  return withViewOnlyChange(function () {
+    const warnings = [];
+    if (want !== 'final' && layoutHidesChanges()) {
+      const e = setLayoutShowChanges(true);
+      if (e) warnings.push('ShowTrackedChanges: ' + e);
+    }
+    const st = applyRevisionView(want === 'final' ? 'all' : want, reserveGutter);
+    if (st.warnings) warnings.push.apply(warnings, st.warnings);
+    if (want === 'final' && st.mode === 'all' && !layoutHidesChanges()) {
+      const e = setLayoutShowChanges(false);
+      if (e) warnings.push('ShowTrackedChanges: ' + e);
+    }
+    invalidateParaIndex();
+    const out = userRevisionViewState();
+    out.requested = want;
+    if (warnings.length) out.warnings = warnings;
+    return out;
+  });
+}
 // Writer's final-text view can lose/rename the private bookmarks that its DOCX
 // exporter uses for move ranges, while native RedlineMovedID remains intact.
 // Restore only complete native pairs; never infer movement from matching text.
@@ -5334,6 +5749,12 @@ function withInlineMarkupForExport(fn) {
   // accesses」，lowa-e2e 组 23 五次五中（换成页边默认同样中，改回本守卫后转绿）。
   if (!isWriterDoc()) return fn();
   const before = revisionViewState().mode;
+  // The user's Final view (layout hiding, dev-board#2237): the filters store "changes hidden" when the layout hides
+  // them. Switching the layout scrolls the page to the caret, so the docx save does not come here (export_document).
+  if (layoutHidesChanges()) {
+    setLayoutShowChanges(true);
+    try { return fn(); } finally { setLayoutShowChanges(false); }
+  }
   if (before === 'all') return fn();
   applyRevisionView('all');
   try { xModel.refresh(); } catch (e) {}
@@ -5558,7 +5979,7 @@ function hostHandlesContextMenu() {
     if (!length || length > hostContextMenu.maxLength) return false;
     // Inline markup keeps deleted text in the selection while the host reads the
     // final text; such a selection keeps Writer's accept/reject menu.
-    return revisionViewState().mode !== 'all' || !selectionTouchesDeletion(vc);
+    return revisionViewState().mode !== 'all' || layoutHidesChanges() || !selectionTouchesDeletion(vc);
   } catch (e) { return false; }
 }
 function installContextMenuInterceptor(controller) {
@@ -5587,6 +6008,13 @@ let bootBlankModel = null;
 function bootDoc(initialDocument = false) {
   context = zetajs.getUnoComponentContext();
   desktop = css.frame.Desktop.create(context);
+  // dev-board#2363：宿主主题在 boot 时就带进来（zetaOfficeBoot 的 appTheme），
+  // 第一个文档开窗前先写好 AppBackground / DocColor，免得先露一帧 LO 默认灰底，
+  // 等 ready 后的 set_app_theme 才换色。此时还没有 ctrl，paintViewFrame 与重画直接跳过。
+  if (self.__awdAppTheme === 'dark' || self.__awdAppTheme === 'light') {
+    const r = EXEC.set_app_theme({ mode: self.__awdAppTheme });
+    if (!r.success) log('boot theme: ' + r.message);
+  }
   // The relay is usable without a model. A cold file loads directly through the
   // normal load_document path; ui_ready belongs to that successful first model.
   if (initialDocument) { log('等待首个真实文档 / waiting for first document'); return; }
@@ -6794,7 +7222,7 @@ let appThemeMode = 'light', viewFrameDefaults = null;
 const VIEW_FRAME_DARK = { FaceColor: 0x151A19, DialogColor: 0x151A19, LightColor: 0x36403D, ShadowColor: 0x36403D, DarkShadowColor: 0x36403D };
 function paintViewFrame() {
   const dark = appThemeMode === 'dark';
-  if (!dark && !viewFrameDefaults) return;
+  if (!ctrl || (!dark && !viewFrameDefaults)) return;  // boot 时还没有窗口（dev-board#2363）
   try {
     const root = ctrl.getFrame().getComponentWindow();
     if (!viewFrameDefaults) {
@@ -7116,6 +7544,10 @@ const EXEC = {
     }
     const vc = ctrl.getViewCursor();
     return acrossHiddenMark(function () {
+    // Final view: the delete and the insert are one undo step, as they were when this view edited through
+    // deleteInline (dev-board#2237).
+    let um = null;
+    if (layoutHidesChanges()) { try { um = xModel.getUndoManager(); um.enterUndoContext(p && p.clipboard ? '粘贴' : '替换'); } catch (e) { um = null; } }
     // One paste may contain hundreds of paragraphs. Batch native layout and
     // JS modify callbacks for the entire replacement, including tracked edits.
     lockModel();
@@ -7131,13 +7563,13 @@ const EXEC = {
           vc.collapseToEnd();
           return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
         }
-        if ((sel.getString() || '').length > 0) sel.setString(''); // drop the selection (tracked)
+        if ((sel.getString() || '').length > 0 && !(!rcOn && untrackedFinal() && deleteShownOnly(sel))) sel.setString(''); // drop the selection (tracked)
       } finally { releaseUno(cell); }
       vc.collapseToEnd();
       insertTextAtCursor(vc, p.text || '');
       vc.collapseToEnd();
       return Object.assign({ success: true, text: String(p.text || '') }, verifySnapshot());
-    } finally { unlockModel(); }
+    } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     }, p && p.clipboard ? '粘贴' : '替换', false, true);
   },
   // [verified] model-native search + redline (RFC §0.2: no integer offsets).
@@ -7204,6 +7636,10 @@ const EXEC = {
     const total = hits.length;
     const BATCH = 30, batched = total > 50;
     let n = 0, cancelled = false;
+    // one undo step for the whole replace, as Word does (review of #2320): the batches yield between them, so the
+    // context stays open across them, as the model lock does
+    let um = null;
+    try { um = xModel.getUndoManager(); um.enterUndoContext('全部替换'); } catch (e) { um = null; }
     lockModel();
     try {
       for (let i = 0; i < total; i++) {
@@ -7214,7 +7650,7 @@ const EXEC = {
         const w = writeRangeTracked(hit, replaceText);
         if (!w || w.success !== false) n++;
       }
-    } finally { unlockModel(); }
+    } finally { unlockModel(); if (um) { try { um.leaveUndoContext(); } catch (e) {} } }
     if (batched && !cancelled) postProgress(p, n, total); // 取消时批间那帧已报过同一个 done
     if (hits[0]) selectVisibly(hits[0]); // 拟人：结束时视图停在第一处改动
     invalidateParaIndex();
@@ -7253,7 +7689,7 @@ const EXEC = {
     const sel = ctrl.getSelection();
     let text = '';
     try {
-      if (sel && typeof sel.getByIndex === 'function' && sel.getCount() > 0) text = sel.getByIndex(0).getString();
+      if (sel && typeof sel.getByIndex === 'function' && sel.getCount() > 0) text = shownString(sel.getByIndex(0));   // Final: without the deletions layout hides
       else if (sel && typeof sel.getString === 'function') text = sel.getString();
     } catch (e) {}
     return { success: true, text: text, hasSelection: text.length > 0 };
@@ -7359,6 +7795,7 @@ const EXEC = {
     sd.setSearchString(String(p.text || ''));
     const all = p.deleteAll !== false;
     let hit = xModel.findFirst(sd), n = 0;
+    return inUndoStep('删除', function () {
     while (hit !== null) {
       selectVisibly(hit); // 拟人：视图滚到正在删除的位置
       const w = writeRangeTracked(hit, '');
@@ -7368,6 +7805,7 @@ const EXEC = {
       try { hit = xModel.findNext(hit, sd); } catch (e) { hit = xModel.findNext(ctrl.getViewCursor().getEnd(), sd); }
     }
     return { success: true, deleted: n };
+    });
   },
   // [verified-extend] read the Nth (0-based) paragraph's text.
   get_paragraph(p) {
@@ -8158,7 +8596,7 @@ const EXEC = {
     // 不给宿主留本地猜测的余地。Calc/Impress 没有修订机制，字段整个不给。
     if (isWriterDoc()) {
       try {
-        const rv = revisionViewState();
+        const rv = userRevisionViewState();
         view.revisionView = rv.mode;
         view.showChanges = rv.showChanges;
         view.showChangesInMargin = rv.showChangesInMargin;
@@ -8428,7 +8866,7 @@ const EXEC = {
       }
       if (mode === 'balloons' && !supportsReviewGeometry()) return tableFail('当前编辑器引擎不支持批注框修订，请更新编辑器后使用。');
       if (mode === 'balloons' && !installReviewCommentInterceptor(ctrl)) return tableFail('批注输入通道不可用，请重新打开文档后重试。');
-      const applied = applyRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
+      const applied = applyUserRevisionView(mode, mode === 'balloons' && revisionViewState().mode !== 'balloons');
       // dev-board#2048: switching through the final view merges paragraphs whose marks are
       // deleted. Back-to-back switches leave the parked inline index stale: reads come back
       // empty and the next export_document (autosave) fails with "unaligned accesses".
@@ -8438,7 +8876,7 @@ const EXEC = {
       applied.success = true;
       return applied;
     }
-    const cur = revisionViewState();
+    const cur = userRevisionViewState();
     cur.success = true;
     return cur;
   },
@@ -8875,8 +9313,13 @@ const EXEC = {
     if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
+    // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
+    // <w:revisionView w:insDel="0"/> (Word would open with every revision hidden). The executor client takes that element
+    // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
+    const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
-      withInlineMarkupForExport(function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); });
+      const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
+      if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
     } finally {
       // 宿主的保存（带 saveSnapshotId）落下快照后，引擎这边就是「自上次保存以来没改过」：标志清成 false。
       // Impress 的 modify 广播只在 false→true 那一下发，复原成 true 的话之后单条格式类命令（如 AI 把标题
@@ -8895,7 +9338,7 @@ const EXEC = {
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
-    return { success: true, name: name, size: u8.length, bytes: u8 };
+    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8 }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
@@ -10499,12 +10942,12 @@ const EXEC = {
       let text = '';
       if (range) {
         try {
-          text = range.getString() || '';
+          text = shownString(range);
           // Point bookmarks (headings are common) have no selected text.
           if (!text) {
             const cur = range.getText().createTextCursorByRange(range.getStart());
             cur.gotoStartOfParagraph(false); cur.gotoEndOfParagraph(true);
-            text = cur.getString() || '';
+            text = shownString(cur);
           }
         } catch (e) {}
       }
@@ -11314,7 +11757,7 @@ const EXEC = {
         let a = null, as = null, ae = null;
         try {
           a = f.getAnchor();
-          it.anchorText = String(a.getString() || '');
+          it.anchorText = shownString(a);
           if (locate) {
             it.paragraph = (paragraphTextOf(a) || '').slice(0, 120);
             as = a.getStart(); ae = a.getEnd();
@@ -12140,9 +12583,13 @@ const EXEC = {
         const el = paraAt(p.paragraph);
         if (el) {
           const vc = ctrl.getViewCursor();
-          vc.gotoRange(el.getStart(), false);
+          // the offset counts the model's text: the view cursor would skip hidden deletions, and goRight counts
+          // comment anchors, which have no text (dev-board#2237)
+          const at = el.getText().createTextCursorByRange(el.getStart());
           const offset = Math.max(0, Math.min(Number(p.offset) || 0, String(el.getString() || '').length));
-          if (offset) vc.goRight(offset, false);
+          for (let left = offset; left > 0 && at.goRight(left, true); left = offset - String(at.getString()).length);
+          vc.gotoRange(at.getEnd(), false);
+          releaseUno(at);
           restored = true;
         }
       } else if (isCalcDoc() && p && typeof p.sheet === 'string' && typeof p.cell === 'string') {
@@ -13967,6 +14414,12 @@ const EXEC = {
         if (layoutIn == null && wantBody != null) layoutIn = 1;
         else if (layoutIn == null && wantTitle != null) layoutIn = 19;
         if (layoutIn != null) { try { page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); } }
+        // Body over the title: the slide sits on a master without a body area (dev-board#2302). Switch the master
+        // and rebuild the placeholders from blank, since a new master only shapes placeholders made after it.
+        if (layoutIn != null && bodyOverTitle(page) && adoptBodyMaster(page)) {
+          try { page.setPropertyValue('Layout', shortAny(20)); page.setPropertyValue('Layout', shortAny(layoutIn)); } catch (e) { return partial('layout', errStr(e)); }
+        }
+        if (layoutIn != null) { try { matchMasterTextSize(page); } catch (e) { log('slide text size: ' + errStr(e)); } }
         let pw = 25400, ph = 19050; // 10 × 7.5 inches in 1/100 mm
         try { pw = Number(page.getPropertyValue('Width')); ph = Number(page.getPropertyValue('Height')); } catch (e) {}
         const placeholderOf = (types) => {
@@ -14770,6 +15223,20 @@ const FINAL_TEXT_READ_ACTIONS = new Set([
   'list_styles', 'list_fonts', 'list_revisions', 'list_comments', 'var_list', 'debug_revisions', 'probe_modules',
   'stash_selection_for_drag',
 ]);
+// dev-board#2237: the user's Final view keeps deletions in the model (hidden in the layout only), so a host command
+// that returns, searches or counts text would hand back what the lawyer cannot see (Cmd+C copied the deleted words).
+// These run under the same guard as an AI read while that view is on. Keys, typing, paste, formatting and undo stay
+// out: they must record against the intact model. list_comments stays out too: its positions are joined with those of
+// list_revisions, which counts the deletions. A new text-reading command belongs in this list.
+const FINAL_VIEW_TEXT_ACTIONS = new Set([
+  'get_paragraph', 'get_outline', 'get_document_text', 'get_cursor_context', 'get_clauses',
+  'get_selection_hyperlink', 'get_bookmark_context', 'check_link_anchors', 'table_read', 'var_list',
+  'find_text_locations', 'find_navigate', 'find_replace', 'replace_nth_match', 'delete_match', 'delete_text',
+  'select_paragraph', 'modify_paragraph', 'goto', 'bookmark_selection', 'stash_selection_for_drag',
+]);
+function wantsFinalText(action, p) {
+  return !!(p && p.__agent) || FINAL_TEXT_ACTIONS.has(action) || (FINAL_VIEW_TEXT_ACTIONS.has(action) && layoutHidesChanges());
+}
 const AGENT_VIEW_EXEMPT = { set_revision_view: 1, export_document: 1, load_document: 1 };
 let agentViewPending = null;
 function runAgentCommandInMarginView(action, fn) {
@@ -14891,7 +15358,14 @@ function runRevisionResolution(fn, p, action) {
   // Hidden markup cannot be resolved, margin markup cannot be undone safely:
   // both resolve in the inline view (see undoStep for the margin case).
   const inMargin = readShowChangesInMargin() === true;
-  const before = revisionViewState().mode;
+  // The user's Final view hides changes in the layout only (dev-board#2237): it is shown and hidden again there.
+  // A long AI batch may be between two of its slices with the deletions out of the model: put that back as well.
+  const inLayoutFinal = layoutHidesChanges(), modelMode = revisionViewState().mode;
+  const before = inLayoutFinal ? 'final' : modelMode;
+  const switchTo = !inLayoutFinal ? applyRevisionView : function (mode) {
+    applyUserRevisionView(mode);
+    if (mode === 'final' && modelMode !== 'all') applyRevisionView(modelMode);
+  };
   if (p) p.__revisionViewBefore = before;
   // dev-board#2253: confirm / record the at-cursor press in the user's own view (see atCursorPending).
   const atCursor = action === 'resolve_revision_at_cursor';
@@ -14903,10 +15377,10 @@ function runRevisionResolution(fn, p, action) {
     }
     return result;
   };
-  if (readShowChanges() !== false && !inMargin) return record(fn());
+  if (readShowChanges() !== false && !inMargin && !inLayoutFinal) return record(fn());
   let result = null;
   try {
-    withViewOnlyChange(function () { applyRevisionView('all'); xModel.refresh(); });
+    withViewOnlyChange(function () { switchTo('all'); xModel.refresh(); });
     let um = null, top = null;
     if (inMargin) try { um = xModel.getUndoManager(); top = topUndoEntry(um, 'undo'); } catch (e) {}
     result = fn();
@@ -14918,7 +15392,7 @@ function runRevisionResolution(fn, p, action) {
       if (changed) rememberInlineUndo();
     }
   } finally {
-    withViewOnlyChange(function () { applyRevisionView(before); try { xModel.refresh(); } catch (e) {} });
+    withViewOnlyChange(function () { switchTo(before); try { xModel.refresh(); } catch (e) {} });
   }
   return record(result);
 }
@@ -14970,7 +15444,7 @@ function execCommand(reqId, action, params) {
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
     if (finalPlan) p.__finalCuts = finalPlan.cuts;
     result = fn
-      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : (p.__agent || FINAL_TEXT_ACTIONS.has(action)) ? runAgentCommandInMarginView(action, run) : run())
+      ? (RESOLVE_REVISION_ACTIONS.has(action) ? runRevisionResolution(run, p, action) : finalPlan ? run() : wantsFinalText(action, p) ? runAgentCommandInMarginView(action, run) : run())
       : { success: false, message: 'not implemented in LibreOffice worker yet: ' + action };
   } catch (e) {
     result = { success: false, message: errStr(e) };

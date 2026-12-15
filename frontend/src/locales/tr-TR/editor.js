@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "Ticari sicil bilgileri (Kaynak: {source}; sorgu tarihi {date})",
     "companyTableNoDate": "Ticari sicil bilgileri (Kaynak: {source})",
     "replaceFullName": "Yalnızca tam unvanla değiştir: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "Başlık Slaydı",
+    "TitleandContent": "Başlık ve İçerik",
+    "SectionHeader": "Bölüm Üst Bilgisi",
+    "TwoContent": "İki İçerik",
+    "Comparison": "Karşılaştırma",
+    "TitleOnly": "Yalnızca Başlık",
+    "Blank": "Boş",
+    "ContentwithCaption": "Resim Yazılı İçerik",
+    "PicturewithCaption": "Resim Yazılı Resim",
+    "TitleandVerticalText": "Başlık ve Dikey Metin",
+    "VerticalTitleandText": "Dikey Başlık ve Metin",
+  },
 }

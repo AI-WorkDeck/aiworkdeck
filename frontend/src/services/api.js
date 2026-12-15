@@ -1465,10 +1465,11 @@ export function getFileLocalPath(fileId) {
 //                    accountConnected, edition: 'paid'|'trial'|'none' }
 // 界面上一律读 edition：mode 只是授权票据，先用试用码解锁、后连账户的用户 mode 永远是 trial。
 // 旧后端没有 edition/accountConnected 两字段，调用方要各自兜底。
-export function getLicenseStatus() {
+export function getLicenseStatus({ timeout } = {}) {
   return request({
     url: '/api/license/status',
     method: 'GET',
+    ...(timeout ? { timeout } : {}),
   });
 }
 

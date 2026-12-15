@@ -304,6 +304,7 @@ components:
         tags: { type: array, items: { type: string }, maxItems: 5 }
         ruleVersion: { type: string }
         fields: { type: object, additionalProperties: { type: string } }
+        notice: { type: string, description: 仅 state=failed 且用户能据此处理时出现（dev-board#2377）：按请求语言给出的一句说明，客户端原样显示，替代通用的「未应用自动整理」。 }
     MediaStatus:
       type: object
       required: [clientMediaId, delivered, waitingSeconds]

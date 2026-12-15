@@ -1125,5 +1125,18 @@ export default {
     "companyTable": "معلومات السجل التجاري (المصدر: {source}؛ تاريخ الاستعلام {date})",
     "companyTableNoDate": "معلومات السجل التجاري (المصدر: {source})",
     "replaceFullName": "الاستبدال بالاسم الكامل الصحيح فقط: {name}"
-  }
+  },
+  "pptMasters": {
+    "TitleSlide": "شريحة العنوان",
+    "TitleandContent": "العنوان والمحتوى",
+    "SectionHeader": "رأس القسم",
+    "TwoContent": "محتوى مزدوج",
+    "Comparison": "مقارنة",
+    "TitleOnly": "العنوان فقط",
+    "Blank": "فارغ",
+    "ContentwithCaption": "محتوى مع تعليق",
+    "PicturewithCaption": "صورة مع تعليق",
+    "TitleandVerticalText": "العنوان والنص الرأسي",
+    "VerticalTitleandText": "العنوان الرأسي والنص",
+  },
 }

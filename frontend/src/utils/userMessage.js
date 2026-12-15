@@ -79,7 +79,10 @@ const MARKETPLACE = /registry|marketplace|插件市场|unable to tunnel/i
  * @returns {{ key: string, params: object, action: string, detail: string }}
  */
 export function toUserMessage(err, ctx = {}) {
-  const text = textOf(err)
+  // dev-board#2320: the backend already chose the notice it saves in history; show that one
+  const raw = textOf(err)
+  const chosen = (/ \[AI_NOTICE:(\w+)\]/.exec(raw) || [])[1]
+  const text = raw.replace(/ \[AI_NOTICE:\w+\]/, '')
   const status = statusOf(err, text)
   const code = codeOf(err)
   const name = String((err && err.name) || '')
@@ -90,6 +93,7 @@ export function toUserMessage(err, ctx = {}) {
 
   // Account and billing first: they carry their own codes regardless of HTTP status.
   if (RECONNECT_KINDS.has(String(ctx.accountKind || (err && err.kind) || ''))) return done('accountReconnect')
+  if (chosen && !ctx.partial && ERROR_KEYS.includes(chosen)) return done(chosen)
   if ((err && err.accountRequired === true) || code === 4011) return done('signInRequired')
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
