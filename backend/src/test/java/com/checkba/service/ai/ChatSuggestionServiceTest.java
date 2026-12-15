@@ -34,6 +34,8 @@ class ChatSuggestionServiceTest {
         assistant = new ProjectAiMessage(); assistant.setId(10L); assistant.setRole("ASSISTANT");
         assistant.setProjectId(1L); assistant.setContent("<process>private tool payload</process>已梳理三项风险。");
         when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt())).thenReturn(List.of(assistant));
+        when(runs.turnModel("c")).thenReturn("ran");
+        when(models.suggestionModelId("chosen", "ran")).thenReturn("chosen");
         when(models.resolveEffectiveModelId("chosen")).thenReturn("chosen");
         when(models.getChatModel(eq("chosen"), any(Duration.class), eq(256))).thenReturn(model);
         when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("请逐条列出修改建议。"), new TokenUsage(10, 5)));
@@ -48,6 +50,23 @@ class ChatSuggestionServiceTest {
                 !message.toString().contains("private tool payload") && message.toString().contains("三项风险")));
         verify(repo).save(argThat(item -> item.getUserId().equals(7L) && item.getOutcome().equals("shown")));
         assertNull(PlatformAiUserScope.current());
+    }
+    @Test void zeroRetentionFollowsTheModelTheServerRecordedForTheTurnNotTheBrowser() {
+        when(models.suggestionModelId("auto", "ran")).thenReturn("zdr-helper");
+        when(models.resolveEffectiveModelId("zdr-helper")).thenReturn("zdr-helper");
+        when(models.resolveEffectiveModelId("auto")).thenReturn("settings-default");
+        when(models.getChatModel(any(), any(Duration.class), eq(256))).thenReturn(model);
+        assertNotNull(service.suggest(7L, "c", "auto"));
+        verify(models).getChatModel("zdr-helper", Duration.ofSeconds(15), 256);
+        verify(usage).recordUsage(eq(1L), eq(7L), eq("zdr-helper"), any(), eq("c"));
+        verify(models, never()).getChatModel(eq("auto"), any(), any());
+    }
+    @Test void nothingIsSentWhenNoZeroRetentionRouteCanBeEnsured() {
+        when(models.suggestionModelId("auto", "ran")).thenReturn(null);
+        when(models.getChatModel(any(), any(Duration.class), eq(256))).thenReturn(model);
+        assertNull(service.suggest(7L, "c", "auto"));
+        verify(models, never()).getChatModel(any(), any(), any());
+        verifyNoInteractions(model, usage);
     }
     @Test void unauthorizedAndRunningOrRecoveryNeverCallModel() {
         assertThrows(ResponseStatusException.class, () -> service.suggest(8L, "c", "chosen"));

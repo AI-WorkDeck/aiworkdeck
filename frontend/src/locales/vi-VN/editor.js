@@ -52,7 +52,7 @@ export default {
     "pagesTitle": "Kiểm tra bố cục: chọn số trang",
     "pagesHint": "Các trang liên tiếp, ví dụ 1-6; tối đa 6 trang mỗi lần",
     "badPages": "Hãy nhập 1–6 trang liên tiếp, ví dụ 2-4.",
-    "consent": "Các trang {startPage}–{endPage} của tài liệu hiện tại sẽ được kết xuất thành hình ảnh và gửi tới mô hình phụ trợ để kiểm tra. Việc này có thể mất khoảng một phút và tiêu tốn hạn mức mô hình, không làm thay đổi văn bản gốc. Nếu số trang thực tế ít hơn thì chỉ kiểm tra các trang hiện có. Tiếp tục?",
+    "consent": "Các trang {startPage}–{endPage} của tài liệu hiện tại sẽ được kết xuất thành hình ảnh và gửi tới mô hình mặc định hoặc mô hình phụ trợ để kiểm tra. Việc này có thể mất khoảng một phút và tiêu tốn hạn mức mô hình, không làm thay đổi văn bản gốc. Nếu số trang thực tế ít hơn thì chỉ kiểm tra các trang hiện có. Tiếp tục?",
     "start": "Bắt đầu kiểm tra bố cục",
     "cancel": "Để sau",
     "busy": "Đang kiểm tra bố cục…",

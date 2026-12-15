@@ -3303,6 +3303,7 @@ public class AgentOrchestrator {
         }
 
         if (suspendForRestart(messages, projectId, userId, modelId, depth, executionLog, agentMode, guard)) return;
+        if (isCurrentRun(guard)) agentRunStateService.noteTurnModel(conversationId, modelId);
 
         // Productive work has no fixed turn count. Cancellation, bounded request retries, context
         // compaction and the observation-aware no-progress detector remain the terminating guards.
