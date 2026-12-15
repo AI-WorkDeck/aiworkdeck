@@ -128,6 +128,12 @@ class NewDocumentTemplatesTest {
         try (var in = NewDocumentTemplates.open(resource)) {
             assertEquals(halfPoints, com.checkba.util.DocxDefaultsTest.defaultHalfPoints(in));
         }
+        try (var in = NewDocumentTemplates.open(resource)) {
+            assertEquals("0/0/240/auto/off", com.checkba.util.DocxDefaultsTest.defaultParagraph(in), "paragraph defaults");
+        }
+        try (var in = NewDocumentTemplates.open(resource)) {
+            assertEquals("Noto Serif SC", com.checkba.util.DocxDefaultsTest.defaultEastAsiaFont(in), "East Asian font");
+        }
     }
 
     @Test

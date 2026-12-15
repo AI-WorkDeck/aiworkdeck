@@ -29,6 +29,31 @@ public class DocxDefaultsTest {
         }
     }
 
+    /**
+     * The paragraph defaults a .docx carries, as "before/after/line/lineRule/widowControl"; the values the
+     * editor shows for a new document are "0/0/240/auto/off". Without them Word uses its own 8 pt after
+     * and 1.16 lines, and the page count changes after the first save.
+     */
+    public static String defaultParagraph(InputStream docx) throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(docx)) {
+            var dd = doc.getStyle().getDocDefaults();
+            if (dd == null || !dd.isSetPPrDefault() || !dd.getPPrDefault().isSetPPr()) return "none";
+            var pPr = dd.getPPrDefault().getPPr();
+            var sp = pPr.getSpacing();
+            String w = pPr.isSetWidowControl() ? (String.valueOf(pPr.getWidowControl().getVal()).matches("0|false|off") ? "off" : "on") : "unset";
+            return sp == null ? "nospacing/" + w
+                    : sp.getBefore() + "/" + sp.getAfter() + "/" + sp.getLine() + "/" + sp.getLineRule() + "/" + w;
+        }
+    }
+
+    /** The East Asian font named in docDefaults, or "none". */
+    public static String defaultEastAsiaFont(InputStream docx) throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(docx)) {
+            var f = doc.getStyle().getDocDefaults().getRPrDefault().getRPr().getRFontsArray(0);
+            return f.isSetEastAsia() ? f.getEastAsia() : "none";
+        }
+    }
+
     @Test
     void appliedDefaultsSurviveSaving() throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -37,6 +62,8 @@ public class DocxDefaultsTest {
             doc.write(out);
         }
         assertEquals(21, defaultHalfPoints(new ByteArrayInputStream(out.toByteArray())));
+        assertEquals("0/0/240/auto/off", defaultParagraph(new ByteArrayInputStream(out.toByteArray())));
+        assertEquals("Noto Serif SC", defaultEastAsiaFont(new ByteArrayInputStream(out.toByteArray())));
     }
 
     /** Owner decision (dev-board#2357): Chinese interface 10.5 pt, every other language 11 pt. */

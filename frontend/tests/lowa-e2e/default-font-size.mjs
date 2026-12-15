@@ -69,11 +69,12 @@ const browser = await launchBrowser(await loadPuppeteer())
 let failures = 0
 const check = (label, ok, detail) => { console.log((ok ? 'PASS  ' : 'FAIL  ') + label + '  — ' + JSON.stringify(detail)); if (!ok) failures++ }
 const CASES = [
+  // 新建模板：段距、孤行控制与中文字体都写明编辑器显示的值，Word 里第一次保存前后页数才一致。
   // [标签, 模板, 带样式, 正文, 屏幕上的「中文字号/西文字号 中文字体/西文字体」(null = 只比字号), 存盘的 docDefaults]
-  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { sz: '21' }],
-  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { sz: '21' }],
-  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { sz: '22' }],
-  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { sz: '22' }],
+  ['新建（中文界面模板）A4', 'blank-a4-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '21' }],
+  ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '22' }],
+  ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', after: '0', line: '240', widow: 'off', sz: '22' }],
   ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', ascii: '等线', widow: 'on' }],
   ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: '24', eastAsia: 'DengXian', ascii: 'Aptos', after: '160', line: '278', widow: 'on' }],
   ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: '21', eastAsia: '等线', ascii: '等线', widow: 'on' }],
