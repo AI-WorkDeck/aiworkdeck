@@ -95,6 +95,7 @@ function build(kind, opts = {}) {
       seen.wakes++
     } },
     setTimeout: (fn) => { seen.timers.push(fn) },
+    editSelectedCells: () => null,   // body text: no cell range (dev-board#2298)
     untrackedFinal: () => false, cellTextSelection: () => null,   // body text, changes recorded (review of #2320)
     acrossHiddenMark: (fn) => fn(),   // dev-board#2234 detour: final-view-joined-delete.test.mjs
   }
