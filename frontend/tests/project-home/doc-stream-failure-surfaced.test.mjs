@@ -67,6 +67,8 @@ function makeVm(overrides = {}) {
     _docStreamTargetFileId: 'file-A',
     resolveLibreExecutorFileId: () => 'file-A',
     $t: (k) => k,
+    // Chinese UI: the worker's Chinese text is shown as the reason (other languages get the localized reason, dev-board#2344)
+    $i18n: { locale: 'zh-CN' },
     ...overrides,
   }
   for (const [k, fn] of Object.entries(METHODS)) vm[k] = fn.bind(vm)

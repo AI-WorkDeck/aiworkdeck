@@ -2585,6 +2585,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
 import { unseenMergeNeighborNotices, MERGE_NEIGHBORS_EVENT } from '@/utils/mergeNeighborNotices.js'
 import CrossBorderConsentCard from '@/components/account/CrossBorderConsentCard.vue'
@@ -7257,8 +7258,9 @@ export default {
            return
          }
          try {
+           const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
            const result = await this.libreOfficeExecutor.executeCommand('insert_at_cursor', { text: t })
-           if (!result || result.success === false) throw new Error(result?.message || this.$t('workbench.insertFailed'))
+           if (!result || result.success === false) return this.notifyDocEditFailed('insert_at_cursor', result, 'user', fileId)
            uni.showToast({ title: this.$t('workbench.insertedToDoc'), icon: 'success' })
            // 焦点还给编辑器，Cmd+Z 才能撤掉这次插入（BUG-61）；存盘仍走正常自动保存节奏
            this.focusLibreEditorFor(this.libreOfficeExecutor)
@@ -7288,8 +7290,10 @@ export default {
                reader.readAsDataURL(blob)
              })
            }
+           const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
            const r = await this.libreOfficeExecutor.executeCommand('insert_image', { dataUrl })
-           if (!r || !r.success) throw new Error((r && r.message) || this.$t('workbench.insertImageFailed'))
+           // The worker's reply goes to the editor's own notice (V01): its raw message may be Chinese in any UI language.
+           if (!r || !r.success) return this.notifyDocEditFailed('insert_image', r, 'user', fileId)
            uni.showToast({ title: this.$t('workbench.imageInserted'), icon: 'success' })
            this.focusLibreEditorFor(this.libreOfficeExecutor)
          } catch (e) {
@@ -7371,8 +7375,9 @@ export default {
         const text = this.$t('workbench.webMarkEvidence', { host, time: ts })
         const bookmarkName = `WEB_EVID_${favId || Date.now()}`
         const internalUrl = this.wrapWpsInternalLink(`checkba://webfav?id=${encodeURIComponent(String(favId || ''))}&projectId=${encodeURIComponent(String(this.projectId || ''))}`)
+        const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         const r = await this.libreOfficeExecutor.executeCommand('insert_link_with_bookmark', { text, bookmarkName, url: internalUrl })
-        if (!r || !r.success) throw new Error((r && r.message) || this.$t('workbench.insertFailed'))
+        if (!r || !r.success) return this.notifyDocEditFailed('insert_link_with_bookmark', r, 'user', fileId)
         uni.showToast({ title: this.$t('workbench.webMarkInserted'), icon: 'success' })
       } catch (e) {
         console.error('插入网核标记失败:', e)
@@ -8526,6 +8531,7 @@ export default {
       if (!this.libreOfficeActive || !this.libreOfficeExecutor) return null
       const exec = (action, params) => this.libreOfficeExecutor.executeCommand(action, params)
       const t = (key) => this.$t(key)
+      const locale = this.$i18n.locale // the methods below run with `this` = the bridge, not the page
       return {
         async getSelectionText() {
           const r = await exec('get_selection', {})
@@ -8533,22 +8539,22 @@ export default {
         },
         async listVariableFields() {
           const r = await exec('var_list', {})
-          if (!r || !r.success) throw new Error((r && r.message) || t('workbench.varListFailed'))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varListFailed'), locale))
           return r.fields || []
         },
         async insertTextWithDocumentField(value, scope, name) {
           const r = await exec('var_insert', { text: value == null ? '' : String(value), scope, name })
-          if (!r || !r.success) throw new Error((r && r.message) || t('workbench.varInsertFailed'))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varInsertFailed'), locale))
         },
         async updateDocumentField(fieldId, nextText) {
           const r = await exec('var_update', { id: fieldId, text: nextText == null ? '' : String(nextText) })
-          if (!r || !r.success) throw new Error((r && r.message) || t('workbench.varUpdateFailed'))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varUpdateFailed'), locale))
         },
         // resolver 是面板本地回调，无法跨 worker 传递：在这一侧枚举字段、逐个求值并回写。
         // 空值不回写——后端变量缺失时 resolver 返回 ''，同步不应清空文档里的内容。
         async syncAllDocumentFields(resolver) {
           const lr = await exec('var_list', {})
-          if (!lr || !lr.success) throw new Error((lr && lr.message) || t('workbench.varListFailed'))
+          if (!lr || !lr.success) throw new Error(workerText(lr, t('workbench.varListFailed'), locale))
           let updated = 0
           for (const f of lr.fields || []) {
             let next
@@ -8581,10 +8587,10 @@ export default {
       const executor = this.libreOfficeExecutor
       try {
         // 一条命令内写正文并冲出尾表，避免两次调用之间混入另一轮 Agent 流。
+        const fileId = this.resolveLibreExecutorFileId(executor)
         const result = await executor.executeCommand('stream_insert', { text: message.content, complete: true })
-        if (!result || result.success === false) {
-          throw new Error(result?.error || result?.message || this.$t('workbench.insertFailed'))
-        }
+        // e.g. 'doc_start_stream 仅支持 Word 文档…' with Excel or PPT open: the editor's notice, not the worker's text
+        if (!result || result.success === false) return this.notifyDocEditFailed('stream_insert', result, 'user', fileId)
         this.notifyDocMutated()
         uni.showToast({ title: this.$t('workbench.insertedToDoc'), icon: 'success' })
       } catch (e) {
@@ -8605,8 +8611,9 @@ export default {
           uni.showToast({ title: this.$t('workbench.selectReplaceContentFirst'), icon: 'none' })
           return
         }
+        const fileId = this.resolveLibreExecutorFileId(this.libreOfficeExecutor)
         const result = await this.libreOfficeExecutor.executeCommand('replace_selection', { text: markdownToPlainText(message.content) })
-        if (!result || result.success === false) throw new Error(result?.message || this.$t('workbench.replaceFailed'))
+        if (!result || result.success === false) return this.notifyDocEditFailed('replace_selection', result, 'user', fileId)
         uni.showToast({ title: this.$t('workbench.selectionReplaced'), icon: 'success' })
         return
       } catch (e) {

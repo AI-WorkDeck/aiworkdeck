@@ -322,7 +322,7 @@ export const agentClientActionMethods = {
             // 不看返回值 = 永远不知道落字失败（dev-board#465）。口径与 handleEditorCommand 的
             // successFlag 一致：只有显式 success === false 才算失败。
             if (result && result.success === false) {
-                this._docStreamFailReason = result.error || result.message || this._docStreamText('docStreamReasonInsertFailed', 'stream_insert 失败')
+                this._docStreamFailReason = this._docStreamWorkerText(result, 'docStreamReasonInsertFailed', 'stream_insert 失败')
                 console.error('[ProjectOverview] doc stream insert failed:', this._docStreamFailReason)
             } else {
                 this._docStreamWroteAny = true
@@ -370,7 +370,7 @@ export const agentClientActionMethods = {
                 // 收尾会把未换行的尾行/尾表真正写进文档，同样是 AI 的笔迹
                 const result = await this.libreOfficeExecutor.executeCommand('stream_flush', { __agent: true })
                 if (!result || result.success === false) {
-                    this._docStreamFailReason = result?.error || result?.message || this._docStreamText('docStreamReasonFlushFailed', 'stream_flush 失败')
+                    this._docStreamFailReason = this._docStreamWorkerText(result, 'docStreamReasonFlushFailed', 'stream_flush 失败')
                 }
             } catch (e) {
                 this._docStreamFailReason = (e && e.message) || String(e)
@@ -407,17 +407,23 @@ export const agentClientActionMethods = {
         }, DOC_MUTATED_DEBOUNCE_MS)
     },
 
-    notifyDocEditFailed(action, result) {
+    // source 'user': an edit the user started from the chat side (insert / replace into the document), not the AI.
+    // fileId: pass the document resolved before the command ran, so a tab switch meanwhile does not move the notice.
+    notifyDocEditFailed(action, result, source = 'ai', fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null) {
         try {
             if (!isDocEditAction(action)) return
-            const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null
+            // No editor to own the notice: say it here rather than nothing.
+            if (fileId == null) {
+                uni.showToast({ title: this.$t(source === 'user' ? 'editor.notApplied.title' : 'editor.notApplied.titleAi'), icon: 'none' })
+                return
+            }
             // 防抖里还压着前一笔成功的通知：先发掉，别让它晚到、把这条提示收走
             if (this._docMutatedTimer) {
                 clearTimeout(this._docMutatedTimer)
                 this._docMutatedTimer = null
                 uni.$emit(DOC_MUTATED_EVENT, { fileId })
             }
-            uni.$emit(DOC_EDIT_FAILED_EVENT, { fileId, result })
+            uni.$emit(DOC_EDIT_FAILED_EVENT, { fileId, result, source })
         } catch (e) { /* 只是提示，不能影响给模型的回执 */ }
     },
 
@@ -433,6 +439,14 @@ export const agentClientActionMethods = {
         return t && t !== fullKey ? t : fallback
     },
 
+    // The worker's own text for the stream failure reason only in the UI's language (same rule as workerText in
+    // utils/editNotApplied.js; kept local because several tests load this file without its imports).
+    _docStreamWorkerText(result, key, zhFallback) {
+        const raw = String(result?.error || result?.message || '')
+        const locale = String(this.$i18n?.locale || '')
+        const cjk = /[\u3400-\u9fff]/.test(raw)
+        return raw && (/^zh/i.test(locale) ? cjk : /^en/i.test(locale) && !cjk) ? raw : this._docStreamText(key, zhFallback)
+    },
     docStreamFailureReason(payload) {
         if (this._docStreamFailReason) return this._docStreamFailReason
         if (this._docStreamBuffer) return this._docStreamBlockedReason || this._docStreamText('docStreamReasonBlocked', '内容没能写进文档')

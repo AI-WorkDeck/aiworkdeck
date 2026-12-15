@@ -13,7 +13,8 @@
 // 同一套做法（全局事件 + 按 fileId 认领），让面板不必依赖有损的引擎边沿。
 export const DOC_MUTATED_EVENT = 'awd:doc-mutated'
 
-// AI 的一笔写入没有生效（V01）：payload = { fileId, result }，result 是 worker 的失败回执。编辑器里给出「修改未生效」。
+// 一笔写入没有生效（V01）：payload = { fileId, result, source }，result 是 worker 的失败回执，source 'ai'（默认）或
+// 'user'（用户从对话侧插入 / 替换进文档）。编辑器里给出「修改未生效」。
 export const DOC_EDIT_FAILED_EVENT = 'awd:doc-edit-failed'
 
 // 防抖窗口：AI 一轮改稿会连着发几十条命令，每条各打一轮 list_revisions +

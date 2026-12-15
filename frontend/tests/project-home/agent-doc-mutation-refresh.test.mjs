@@ -23,6 +23,7 @@ import { createSerialQueue } from '../../src/utils/asyncSerialize.js'
 import { loadBudgetMs, isEncryptedOoxml } from '../../src/utils/editorLoadFailure.js'
 import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction, isDocEditAction } from '../../src/utils/docEvents.js'
 import { createAuthorNameResolver } from '../../src/utils/editorAuthor.js'
+import { workerText } from '../../src/utils/editNotApplied.js'
 
 const ACTIONS_SRC = readFileSync(
   new URL('../../src/pages/project-overview/agentClientActions.js', import.meta.url), 'utf8')
@@ -59,7 +60,7 @@ function loadEditorMethods() {
 
 function makeUni(events) {
   return {
-    showToast: () => {},
+    showToast: (o) => { events.push({ name: 'toast', payload: o }) },
     $emit: (name, payload) => { events.push({ name, payload }) },
   }
 }
@@ -133,7 +134,7 @@ test('V01：AI 的写入没生效要告诉编辑器；前一笔成功的刷新�
   await run('find_replace')
   await settle()
   assert.deepEqual(events.map((e) => e.name), [DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT])
-  assert.deepEqual(events[1].payload, { fileId: 7, result: reply })
+  assert.deepEqual(events[1].payload, { fileId: 7, result: reply, source: 'ai' })
   for (const read of ['sheet_read_range', 'sheet_get_overview', 'slide_table_read', 'slide_get_page', 'sheet_search', 'table_read', 'slide_count', 'doc_audit_structure', 'sheet_select_range']) await run(read)
   await settle()
   assert.equal(events.length, 2, 'a failed read is not a failed edit')
@@ -232,4 +233,46 @@ test('换文档（版本退回 / 检查点恢复 / AI 直改文件）之后，�
   assert.equal(loaded, true)
   assert.equal(vm.uiRefreshKey, 1, '工具栏一直是刷的')
   assert.equal(vm.reviewRefreshKey, 1, '换了文档，面板还端着上一份的修订清单')
+})
+
+test('V01 follow-up: chat-side inserts and replace report a refused edit through the editor notice as the user\'s own edit', () => {
+  const events = []
+  const vm = makeVm(events)
+  const reply = { success: false, message: '无效的区域: 受保护' }
+  vm.notifyDocEditFailed('insert_image', reply, 'user')
+  assert.deepEqual(events.at(-1), { name: DOC_EDIT_FAILED_EVENT, payload: { fileId: 7, result: reply, source: 'user' } })
+  // The editor shows it as a user edit (title "did not apply"), not "The AI change did not apply".
+  const shown = []
+  const ed = makeEditorVm({ showEditNotApplied: (r, o) => shown.push([r, o]) })
+  METHODS.onDocEditFailed.call(ed, { fileId: 7, result: reply, source: 'user' })
+  METHODS.onDocEditFailed.call(ed, { fileId: 7, result: reply })
+  assert.deepEqual(shown.map(([, o]) => o.source), ['user', 'ai'])
+  // No chat-side path toasts the worker's raw message any more (it can be Chinese in any UI language).
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  for (const action of ['insert_at_cursor', 'insert_image', 'insert_link_with_bookmark', 'replace_selection', 'stream_insert']) {
+    const at = page.indexOf(`executeCommand('${action}'`)
+    assert.ok(at > 0, action)
+    // the target document is resolved before the command runs, so a tab switch meanwhile does not move the notice
+    assert.match(page.slice(page.lastIndexOf('\n', page.lastIndexOf('\n', at) - 1), at), /const fileId = this\.resolveLibreExecutorFileId\(/, action)
+    const next = page.slice(at, at + 400).split('\n').slice(1, 4).join('\n')
+    assert.match(next, new RegExp(`notifyDocEditFailed\\('${action}', \\w+, 'user', fileId\\)`), action)
+    assert.doesNotMatch(next, /throw new Error\(.*(message|error)/, action)
+  }
+  // no worker text thrown for the variable panel either
+  assert.doesNotMatch(page, /throw new Error\(\(l?r && l?r\.message\)/)
+})
+
+test('V01 follow-up: with no editor to own it, a refused edit still says so (toast), never silence', () => {
+  const events = []
+  const vm = makeVm(events)
+  vm.notifyDocEditFailed('stream_insert', { success: false, message: 'doc_start_stream 仅支持 Word 文档' }, 'user', null)
+  assert.deepEqual(events, [{ name: 'toast', payload: { title: 'editor.notApplied.title', icon: 'none' } }])
+})
+
+test('workerText: a worker message only in its own language, else the fallback', () => {
+  assert.equal(workerText({ message: '无效的区域' }, 'fallback', 'zh-CN'), '无效的区域')
+  assert.equal(workerText({ message: '无效的区域' }, 'fallback', 'en-US'), 'fallback')
+  assert.equal(workerText({ message: 'Invalid range' }, 'fallback', 'en-US'), 'Invalid range')
+  assert.equal(workerText({ message: 'Invalid range' }, 'fallback', 'de-DE'), 'fallback')
+  assert.equal(workerText(null, 'fallback', 'zh-CN'), 'fallback')
 })
