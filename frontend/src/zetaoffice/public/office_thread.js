@@ -4116,6 +4116,8 @@ function ensureSlideSorterShell() {
     const d = ctrl.getFrame().queryDispatch(h.val, '', 0);
     if (!d) return;
     const l = zetajs.unoObject([css.frame.XStatusListener], { statusChanged(e) { enabled = !!e.IsEnabled; }, disposing() {} });
+    // Relies on the dispatcher answering statusChanged synchronously inside addStatusListener (sd does). A late
+    // answer only costs time: the shell is then rebuilt on every move (~120 ms), never a wrong move.
     d.addStatusListener(l, h.val);
     d.removeStatusListener(l, h.val);
   } catch (e) { return; }

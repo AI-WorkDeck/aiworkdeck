@@ -560,3 +560,16 @@ test('Calc keeps a single bottom sheet strip when native chrome is hidden or res
   assert.ok(requests.every(call => call.params.sheetTabs === false), 'native sheet tabs must stay hidden beside the host-owned tab strip')
   assert.ok(!TEMPLATE.includes('class="etb-calc-sheet-tabs"'), 'sheet tabs no longer belong in the formula bar')
 })
+
+test('PPT master chips: only exact PowerPoint layout names are translated (dev-board#2302)', () => {
+  const { methods } = loadToolbarComponent()
+  const get = (k) => k.split('.').slice(1).reduce((v, p) => v && v[p], en)
+  const vm = { $te: (k) => typeof get(k) === 'string', $t: (k) => get(k) }
+  const label = (n) => methods.masterLabel.call(vm, n)
+  assert.equal(label('Title Slide'), 'Title Slide')
+  assert.equal(label('Title and Content'), 'Title and Content')
+  // PowerPoint names a pasted deck's copy "1_Title Slide": it must not share the 「Title Slide」 chip label.
+  assert.equal(label('1_Title Slide'), '1_Title Slide')
+  assert.equal(label('Title_Slide'), 'Title_Slide')
+  assert.equal(label('My master'), 'My master')
+})
