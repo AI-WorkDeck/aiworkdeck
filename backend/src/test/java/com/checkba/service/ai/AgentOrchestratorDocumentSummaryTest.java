@@ -35,6 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -207,6 +208,22 @@ class AgentOrchestratorDocumentSummaryTest {
         return model;
     }
 
+    /**
+     * dev-board#2262 (rig row A-2262-1): the page JSON.parses doc_stream_end. A Map payload went out as
+     * "{status=finished, ...}" (String.valueOf), parsed to {}, and the flush receipt was never sent.
+     */
+    private void streamEndIsJsonWithReceipt() {
+        String raw = eventText("doc_stream_end");
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw);
+            assertTrue(node.path("wrote").asBoolean(), raw);
+            assertEquals("finished", node.path("status").asText(), raw);
+            assertTrue(node.has("conversationId") && node.has("receiptId"), raw);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException notJson) {
+            fail("doc_stream_end must be JSON the page can parse: " + raw);
+        }
+    }
+
     private String eventText(String type) {
         StringBuilder result = new StringBuilder();
         for (int i = 0; i < sseEvents.size(); i++)
@@ -235,6 +252,7 @@ class AgentOrchestratorDocumentSummaryTest {
         assertTrue(persisted().contains("<final>调整了开头和结尾。</final>"));
         assertEquals(1, sseEvents.stream().filter("doc_stream_end"::equals).count());
         verify(toolRegistry, times(1)).execute(any(), any(), any());
+        streamEndIsJsonWithReceipt();
     }
 
     @Test

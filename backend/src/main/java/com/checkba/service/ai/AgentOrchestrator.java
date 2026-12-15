@@ -4940,8 +4940,12 @@ public class AgentOrchestrator {
         }
     }
 
-    /** doc_stream_end payload; a stream that wrote text also asks the editor for its flush receipt (dev-board#2262). */
-    private java.util.Map<String, Object> streamEndPayload(RunGuard guard, boolean wrote) {
+    /**
+     * doc_stream_end payload as JSON; a stream that wrote text also asks the editor for its flush receipt (dev-board#2262).
+     * JSON, not a Map: SseEmitterService sends String.valueOf(data), and a Map's toString ("{wrote=true}") is not
+     * JSON, so the page parsed it to {} and never sent the receipt (found on the real-model rig, row A-2262-1).
+     */
+    String streamEndPayload(RunGuard guard, boolean wrote) {
         java.util.Map<String, Object> payload = new java.util.LinkedHashMap<>();
         payload.put("status", "finished");
         payload.put("wrote", wrote);
@@ -4949,7 +4953,11 @@ public class AgentOrchestrator {
             payload.put("conversationId", guard.conversationId);
             payload.put("receiptId", editorBridgeService.expectStreamEndReceipt(guard.conversationId));
         }
-        return payload;
+        try {
+            return SKILL_UPDATE_MAPPER.writeValueAsString(payload);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException impossible) {
+            return "{\"status\":\"finished\",\"wrote\":" + wrote + "}";
+        }
     }
 
     private static String documentSummaryReply(dev.langchain4j.data.message.AiMessage message,
