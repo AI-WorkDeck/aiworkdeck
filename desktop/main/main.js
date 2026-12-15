@@ -1731,7 +1731,8 @@ ipcMain.handle('checkba:service-ensure', async (_evt, payload) => {
     }
     return { ...res, ok: true, validation: 'service-started' }
   } catch (e) {
-    return { ok: false, message: String(e && e.message ? e.message : e) }
+    // dev-board#2420: full cause to the desktop log at error level; one readable sentence to the screen
+    return { ok: false, message: require('./component-start-error').componentStartFailure(payload && payload.name, e, { logEvent: logDesktopEvent }) }
   }
 })
 
