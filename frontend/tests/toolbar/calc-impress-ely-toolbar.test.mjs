@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '../../src/utils/paragraphFormat.js'
+import { editNotAppliedNotice } from '../../src/utils/editNotApplied.js'
 import * as viewPrefs from '../../src/utils/editorViewPrefs.js'
 import zh from '../../src/locales/zh-CN/editor.js'
 import en from '../../src/locales/en-US/editor.js'
@@ -18,10 +19,10 @@ function loadToolbarComponent() {
   const script = TOOLBAR_SRC.slice(TOOLBAR_SRC.indexOf('<script>') + 8, TOOLBAR_SRC.indexOf('</script>'))
   return new Function(
     'bindHorizontalWheel', 'watchScrollEdges', 'isEnglish', 'host',
-    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'ParagraphFormatPanel', 'SystemFontsPanel',
+    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'ParagraphFormatPanel', 'SystemFontsPanel', 'editNotAppliedNotice',
     ...Object.keys(viewPrefs),
     script.replace(/^import .*$/gm, '').replace('export default', 'return'),
-  )(() => () => {}, () => () => {}, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, {}, {}, ...Object.values(viewPrefs))
+  )(() => () => {}, () => () => {}, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, {}, {}, editNotAppliedNotice, ...Object.values(viewPrefs))
 }
 
 function makeToolbarVm(docKind = 'writer', customHandler = null) {
@@ -31,6 +32,8 @@ function makeToolbarVm(docKind = 'writer', customHandler = null) {
   const vm = {
     docKind,
     $t: (k) => k.split('.').slice(1).reduce((v, p) => v && v[p], zh) || k,
+    $te: (k) => !!k.split('.').slice(1).reduce((v, p) => v && v[p], zh),
+    $i18n: { locale: 'zh-CN' },
     $emit: (e, p) => emitted.push([e, p]),
     $refs: {},
     calls,
@@ -373,7 +376,8 @@ test('Calc 快捷函数：下方无空位或读不出时什么都不写，并提
   )
   await full.insertCalcQuickFormula('SUM')
   assert.deepEqual(writes(full), [])
-  assert.ok(full.calcErr)
+  assert.equal(full.calcErr, zh.notApplied.title + '\n' + zh.toolbar.calcQuickFormulaNoRoom)
+  assert.deepEqual(full.emitted.filter((e) => e[0] === 'not-applied').length, 1, 'V01: said once, in the editor notice')
   const failing = makeToolbarVm('calc', (action) => (action === 'sheet_read_range' ? { success: false, message: 'boom' } : undefined))
   failing.state = { ...failing.state, calc: { address: 'C7', range: 'C7:C8', row: 6, col: 2, rowCount: 2, colCount: 1 } }
   await failing.insertCalcQuickFormula('SUM')

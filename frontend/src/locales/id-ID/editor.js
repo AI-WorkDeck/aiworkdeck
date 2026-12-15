@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Tulis catatan pembicara",
     "office_audit_structure": "Periksa struktur dokumen"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan, jadi tidak ada yang diubah. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },
+  notApplied: {
+    title: "Perubahan ini tidak diterapkan",
+    titleUnsure: "Perubahan ini mungkin belum diterapkan sepenuhnya",
+    titleAi: "Perubahan dari AI tidak diterapkan",
+    reason: "Coba lagi. Jika masih gagal, urungkan langkah terakhir atau buka kembali dokumen.",
+    reasonUnsure: "Editor tidak merespons tepat waktu. Periksa dokumen sebelum mencoba lagi.",
+    reasonAi: "Lihat alasannya di obrolan.",
+    earlierSaved: "Perubahan sebelumnya tersimpan",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan mencakup beberapa sel tabel sementara penghapusan orang lain disembunyikan. Edit satu sel setiap kali, atau beralih ke tampilan “Markup sebaris”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Rentang pengurutan berisi sel yang digabungkan. Pisahkan sel tersebut sebelum mengurutkan.",
     "SHEET_SORT_FAILED": "Pengurutan gagal. Baca ulang dan periksa lembar sebelum mencoba lagi.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} kecocokan",
     "findFailed": "Pencarian gagal",
-    "replaceFailed": "Penggantian gagal",
+    
     "nothingReplaced": "Tidak ada yang perlu diganti",
     "tableGroup": "Tabel",
     "rowAbove": "Sisipkan baris di atas",
@@ -891,7 +900,7 @@ export default {
     "reset": "Muat Ulang",
     "apply": "Terapkan",
     "readFailed": "Tidak dapat membaca format paragraf saat ini",
-    "applyFailed": "Tidak dapat mengatur format paragraf",
+    
     "badSpacing": "Spasi sebelum dan sesudah harus berupa angka 0 atau lebih",
     "badLineValue": "Nilai jarak baris di luar rentang yang valid",
     "wholeDoc": "Seluruh Dokumen",

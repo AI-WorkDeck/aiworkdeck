@@ -77,6 +77,10 @@ export default {
     "close": "Chiudi",
     "unreachable": "Al momento il servizio cloud non è raggiungibile, quindi il backup dei file nel cloud non si apre. Riprova più tardi; i file locali non sono interessati.",
     "awaitingSync": "Sincronizzazione in sospeso",
+    "storageFull": "Spazio cloud pieno",
+    "paused": "In pausa",
+    "planEnded": "Il tuo piano non è attivo, quindi i nuovi backup cloud sono in pausa. Riprenderanno dopo il rinnovo. I file locali non sono interessati.",
+    "writesPaused": "Il backup cloud è in pausa a causa dello stato di fatturazione del tuo account. Controlla in Account e fatturazione. I file locali non sono interessati.",
     "syncing": "Sincronizzazione",
     "objectPending": "Il backup delle versioni dei file di grandi dimensioni non è stato completato. I file e le versioni locali sono conservati.",
     "objectSyncing": "Sincronizzazione delle versioni dei file di grandi dimensioni. Conserva i file locali fino al termine dell'operazione."

@@ -72,7 +72,7 @@ test('manifest: unique panel-only tools, the JAR it declares, views, connection 
   // US office only (dev-board#2056): since the Draft AI split (2026-11-28) the server serves AI WorkDeck lawyers the
   // US office alone; office=tw calls answer 404 unknown_office (the 台北 tab's "Service returned HTTP 404").
   assert.match(firm, /"offices":\["sv"\]/)
-  assert.equal(manifest.version, '1.0.13')
+  assert.equal(manifest.version, '1.0.14')
   assert.equal(manifest.minHostVersion, '0.89.0')
   assert.equal(conn.auth.type, 'awd-account')
   assert.equal(conn.operations.marketplacePreview.anonymousFallback, true)
@@ -329,4 +329,12 @@ test('film cut 1 (#2069): Mark reviewed stays reachable with v2 open in the edit
   assert.match(m, /t\('file\.name', \{ title: docTitle\(v\), n: v\.n \}\) \+ ' · ' \+ t\('status\.signed'\) \+ '\.docx'/, 'a new name: put never overwrites the pre-review file')
   assert.match(m, /if \(S\.detail\.signoff\) return openReviewed\(\)/, 'editInAwd on a reviewed matter')
   assert.match(m, /if \(linkOf\(\)\?\.edit\) await saveLink\(\{ edit: null \}\)\n[^\n]*\n\s*await load\(\)\n[^\n]*\n\s*const fresh = await call\('matter', \{ id \}\)[^\n]*\n\s*if \(fresh && fresh\.signoff && S\.selected === id\) \{ S\.detail = fresh; openReviewed\(\{ quiet: true \}\) \}/, 'Mark reviewed clears the draft link, then opens the reviewed file')
+})
+
+test('accept matter: conflict hits read in words, never the internal rule code (dev-board#2260)', () => {
+  const line = read('web/matters.js').split('\n').find((l) => l.includes('x.matchedPartyName') && l.includes('x.matchedMatterTitle'))
+  assert.ok(line, 'the accept dialog hit list')
+  // precheckConflict always serialises ruleCode (e.g. Y1_EXISTING_CLIENT_OTHER_MATTER); the backend gives each hit a localized reason.
+  assert.doesNotMatch(line, /ruleCode/)
+  assert.match(line, /x\.reason \|\| x\.ruleTitle/)
 })

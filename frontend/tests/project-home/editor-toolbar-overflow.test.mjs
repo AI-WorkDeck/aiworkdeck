@@ -136,14 +136,15 @@ function loadToolbarOptions() {
     "import { CN_FONT_SIZES, PT_FONT_SIZES } from '@/utils/paragraphFormat.js'",
     "import { MARK_OPTIONS, readViewPrefs, writeViewPrefs, getWriterViewOptions } from '@/utils/editorViewPrefs.js'",
     "import { resolveAtCursorPress, pressTooSoon } from '@/utils/revisionAtCursor.js'",
+    "import { editNotAppliedNotice } from '@/utils/editNotApplied.js'",
     "import ParagraphFormatPanel from './ParagraphFormatPanel.vue'",
     "import SystemFontsPanel from './SystemFontsPanel.vue'",
   ], 'EditorToolbar 的 import 变了，本测试的注入表要跟上')
   const body = script.replace(/^import .*$/gm, '').replace(/export\s+default/, 'return')
   // eslint-disable-next-line no-new-func
   return new Function('bindHorizontalWheel', 'watchScrollEdges', 'isEnglish', 'host',
-    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'resolveAtCursorPress', 'pressTooSoon', 'ParagraphFormatPanel', 'SystemFontsPanel', ...Object.keys(viewPrefs), body)(
-    bindHorizontalWheel, watchScrollEdges, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, resolveAtCursorPress, pressTooSoon, {}, {}, ...Object.values(viewPrefs))
+    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'resolveAtCursorPress', 'pressTooSoon', 'editNotAppliedNotice', 'ParagraphFormatPanel', 'SystemFontsPanel', ...Object.keys(viewPrefs), body)(
+    bindHorizontalWheel, watchScrollEdges, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, resolveAtCursorPress, pressTooSoon, () => ({}), {}, {}, ...Object.values(viewPrefs))
 }
 
 async function mountToolbar() {

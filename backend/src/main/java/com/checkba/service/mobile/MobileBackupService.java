@@ -125,7 +125,7 @@ public class MobileBackupService {
                 || sha256==null || !sha256.matches("[a-fA-F0-9]{64}") || size<0 || size>MobileTransferService.MAX_TRANSFER_BYTES)
             throw new IllegalArgumentException(com.checkba.service.LangText.of("备份文件信息无效", "Invalid backup metadata"));
         MobileFileBackup row=backups.findByUserIdAndDeviceIdAndProjectKeyAndFileId(id,device,key,fileId).orElseGet(MobileFileBackup::new);
-        quota.requirePersistentCapacity(id,size);
+        quota.requireBackupCapacity(id,size);
         String old=row.getStoragePath();
         MessageDigest digest;
         try { digest=MessageDigest.getInstance("SHA-256"); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }

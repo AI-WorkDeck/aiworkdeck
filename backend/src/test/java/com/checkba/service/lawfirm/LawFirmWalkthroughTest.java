@@ -269,7 +269,11 @@ class LawFirmWalkthroughTest {
                 .filter(m -> imConversationId.equals(m.getConversationId()))
                 .toList();
         assertFalse(messagesBeforeClearance.isEmpty(), "应当自动向站内信会话发送利冲核查征询通知");
-        assertTrue(messagesBeforeClearance.get(0).getText().contains("Y1_EXISTING_CLIENT_OTHER_MATTER"));
+        assertTrue(messagesBeforeClearance.get(0).getText().contains("冲突等级：黄色\n"));
+        assertFalse(messagesBeforeClearance.get(0).getText().contains("Y1_"), "规则码不进给律师看的文字");
+        Map<String, Object> clearanceView = ((List<Map<String, Object>>) submitBRes.get("clearances")).get(0);
+        assertEquals("Y1_EXISTING_CLIENT_OTHER_MATTER", clearanceView.get("conflictRuleCode"));
+        assertFalse(String.valueOf(clearanceView.get("ruleCitation")).contains("Y1_"));
 
         // 验证生成了针对 userA 的利冲征询记录
         List<LawFirmConflictClearance> clearances = clearanceRepository.findByIntakeIdOrderByIdAsc(intakeBId);

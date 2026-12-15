@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Écrire les notes du présentateur",
     "office_audit_structure": "Vérifier la structure du document"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées ; rien n'a été modifié. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },
+  notApplied: {
+    title: "Cette modification n’a pas été appliquée",
+    titleUnsure: "Cette modification n’a peut-être pas été entièrement appliquée",
+    titleAi: "La modification de l’IA n’a pas été appliquée",
+    reason: "Réessayez. Si l’échec persiste, annulez la dernière action ou rouvrez le document.",
+    reasonUnsure: "L'éditeur n'a pas répondu à temps. Vérifiez le document avant de réessayer.",
+    reasonAi: "La raison est indiquée dans la conversation.",
+    earlierSaved: "Modifications précédentes enregistrées",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "La sélection couvre plusieurs cellules de tableau alors que les suppressions d'autres personnes sont masquées. Modifiez une cellule à la fois ou passez à la vue « Balisage intégré »." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "La plage à trier contient des cellules fusionnées. Annulez leur fusion avant de trier.",
     "SHEET_SORT_FAILED": "Le tri a échoué. Relisez et vérifiez la feuille avant de réessayer.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} résultat(s)",
     "findFailed": "Échec de la recherche",
-    "replaceFailed": "Échec du remplacement",
+    
     "nothingReplaced": "Rien à remplacer",
     "tableGroup": "Tableau",
     "rowAbove": "Insérer une ligne au-dessus",
@@ -891,7 +900,7 @@ export default {
     "reset": "Recharger",
     "apply": "Appliquer",
     "readFailed": "Impossible de lire le format du paragraphe actuel",
-    "applyFailed": "Impossible de définir le format du paragraphe",
+    
     "badSpacing": "L'espacement avant et après doit être un nombre supérieur ou égal à 0",
     "badLineValue": "La valeur de l'interligne est hors limites",
     "wholeDoc": "Document entier",

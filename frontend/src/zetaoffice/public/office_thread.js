@@ -2731,12 +2731,16 @@ function docxHasStyles(u8) {
   }
   return true;
 }
-// 样式部件里有没有 docDefaults（Word 只有两样都没有时才按自己的 Normal 模板显示）。用引擎自带的 ZIP 读取，
-// 读不出来当作有（不动文档）。
-function docxStylesHaveDefaults(url) {
+// 外来 docx 缺哪一层 Word 缺省（dev-board#2357、#2375）。用引擎自带的 ZIP 读样式部件，读不出来当作都有（不动文档）：
+// all：没有样式部件，或样式部件里没有 docDefaults——Word 按自己的 Normal 模板显示；
+// runs：有 docDefaults 但没有 rPrDefault——字体字号 Word 取自己的 Normal 模板（段落缺省有就照文件，没有也取模板）；
+// para：有 docDefaults 但没有 pPrDefault——字号照文件，段落间距 Word 用自己的（英文版段后 8 磅、1.16 倍行距），
+//       而引擎导出总会写一个 pPrDefault，存盘后 Word 改按 0 磅单倍排，分页跟着变。
+// asian / complex：缺省字体里写没写中文、复杂文种字体（含主题字体；写成空名也算没写）。没写时 Word 自己挑。
+// ZIP 里一个部件的原始字节，按字节一一对应成字符串（UTF-8 不解码）；没有这个部件返回 null。用引擎自带的 ZIP 读取。
+function zipEntryByteString(url, name) {
   const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
-  const name = zip.hasByName('word/styles.xml') ? 'word/styles.xml' : null;
-  if (!name) return true;
+  if (!zip.hasByName(name)) return null;
   const stream = zip.getByName(name);
   const chunks = [];
   for (;;) {
@@ -2748,10 +2752,19 @@ function docxStylesHaveDefaults(url) {
   try { stream.closeInput(); } catch (e) {}
   let text = '';
   for (const c of chunks) for (let i = 0; i < c.length; i++) text += String.fromCharCode(c[i] & 0xff);
-  return /<(?:\w+:)?docDefaults[\s>\/]/.test(text);
+  return text;
 }
-function docxNeedsWordDefaults(u8, url) {
-  return !docxHasStyles(u8) || !docxStylesHaveDefaults(url);
+function docxMissingWordDefaults(u8, url) {
+  if (!docxHasStyles(u8)) return { all: true, para: false, asian: true, complex: true };
+  const text = zipEntryByteString(url, 'word/styles.xml');
+  if (text == null) return { all: false, para: false, asian: false, complex: false };
+  if (!/<(?:\w+:)?docDefaults[\s>\/]/.test(text)) return { all: true, para: false, asian: true, complex: true };
+  const hasPPrDefault = /<(?:\w+:)?pPrDefault[\s>\/]/.test(text);
+  if (!/<(?:\w+:)?rPrDefault[\s>\/]/.test(text)) return { all: false, runs: true, para: !hasPPrDefault, asian: false, complex: true };
+  const rPrDefault = (/<(?:\w+:)?rPrDefault[\s>][\s\S]*?<\/(?:\w+:)?rPrDefault>/.exec(text) || [''])[0];
+  const fonts = (/<(?:\w+:)?rFonts\s[^>]*>/.exec(rPrDefault) || [''])[0];
+  return { all: false, para: !hasPPrDefault,
+    asian: !/\s(?:\w+:)?eastAsia(?:Theme)?="[^"]/.test(fonts), complex: !/\s(?:\w+:)?cs(?:theme)?="[^"]/.test(fonts) };
 }
 // 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
@@ -2763,12 +2776,15 @@ function noStylesDocxProfile(text) {
   if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
   return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
 }
-function applyNoStylesDefaults(model) {
-  const p = noStylesDocxProfile(model.getText().getString());
-  const d = model.createInstance('com.sun.star.text.Defaults');
+function setRunDefaults(d, p) {
   for (const k of ['CharHeight', 'CharHeightAsian', 'CharHeightComplex']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.float, p.pt));
   d.setPropertyValue('CharFontName', p.latin);
   d.setPropertyValue('CharFontNameAsian', p.asian);
+}
+function applyNoStylesDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  setRunDefaults(d, p);
   // Word 缺省开着孤行控制（段落首尾至少两行同页），引擎缺省是关的，不补会让分页跟 Word 不一样
   for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
   if (p.afterMm != null) {
@@ -2776,6 +2792,183 @@ function applyNoStylesDefaults(model) {
     d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
   }
   log('load_document: 无样式部件，按' + (p.lang === 'zh' ? '中文' : '西文') + '缺省 ' + p.pt + ' 磅 / no styles part, ' + p.lang + ' defaults');
+}
+// 有 docDefaults、没有 pPrDefault 的外来 docx（dev-board#2375）：字号字体照文件，只补 Word 的段落缺省。
+// 与上面同一个按正文定的口径：西文用英文版 Word 的段后 8 磅、1.16 倍行距，中文保持 0 磅单倍；都开孤行控制。
+function applyWordParaDefaults(model) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  for (const k of ['ParaWidows', 'ParaOrphans']) d.setPropertyValue(k, new zetajs.Any(zetajs.type.byte, 2));
+  if (p.afterMm != null) {
+    d.setPropertyValue('ParaBottomMargin', p.afterMm);
+    d.setPropertyValue('ParaLineSpacing', new css.style.LineSpacing({ Mode: css.style.LineSpacingMode.PROP, Height: p.linePct }));
+  }
+  log('load_document: 无段落缺省，按' + (p.lang === 'zh' ? '中文' : '西文') + ' Word 补 / no pPrDefault, ' + p.lang + ' paragraph defaults');
+}
+// 文件没写中文/复杂文种字体时，引擎按界面语言挑一个本机字体占位（中文界面 OpenSymbol、英文界面 DejaVu Math TeX Gyre），
+// 存盘会写成 eastAsia="OpenSymbol"，Word 再换成宋体（dev-board#2375）。屏幕上的字体不动（换个名字回退字体就变，
+// 各机器字体不同，重排结果也不同），只在导出时把缺省字体里的占位名改写成空名：Word 把空名当作没写（引擎导出还带
+// 主题部件，属性删掉的话 Word 改取主题里的宋体）。文件写的是空名时（含我们存过的）引擎会用空名，这里换回占位字体，
+// 屏幕跟没写时一样，重开不跳。占位名按属性记下：eastAsia / cs → [引擎属性, 占位名]。每次打开文档都重记。
+let standInScriptFonts = {};
+let engineScriptFonts = null;
+// 引擎给新文档的中文/复杂文种缺省字体（即占位字体）：建一个不挂窗口的空文档读一次，缓存。
+function engineDefaultScriptFonts() {
+  if (engineScriptFonts) return engineScriptFonts;
+  const doc = context.getServiceManager().createInstanceWithContext('com.sun.star.text.TextDocument', context);
+  try {
+    doc.initNew();
+    const d = doc.createInstance('com.sun.star.text.Defaults');
+    engineScriptFonts = { CharFontNameAsian: String(d.getPropertyValue('CharFontNameAsian')), CharFontNameComplex: String(d.getPropertyValue('CharFontNameComplex')) };
+  } finally { try { doc.close(true); } catch (e) { try { doc.dispose(); } catch (e2) {} } }
+  return engineScriptFonts;
+}
+function recordStandInScriptFonts(model, missing) {
+  const d = model.createInstance('com.sun.star.text.Defaults');
+  let normal = null;
+  try { normal = model.getStyleFamilies().getByName('ParagraphStyles').getByName('Standard'); } catch (e) {}
+  for (const [attr, prop, unnamed] of [['eastAsia', 'CharFontNameAsian', missing.asian && !missing.all], ['cs', 'CharFontNameComplex', missing.complex]]) {
+    if (!unnamed) continue;
+    let name = String(d.getPropertyValue(prop));
+    if (!name) { name = engineDefaultScriptFonts()[prop]; if (name) d.setPropertyValue(prop, name); }
+    if (!name) continue;
+    standInScriptFonts[attr] = [prop, name];
+    // 我们存过的文件，缺省段落样式里也写着空名（导出时抄了缺省字体），同样换回占位字体
+    try { if (normal && !String(normal.getPropertyValue(prop))) normal.setPropertyValue(prop, name); } catch (e) {}
+  }
+  if (Object.keys(standInScriptFonts).length) log('load_document: 文件没写的文种字体，导出时不写占位名 / unnamed script fonts, stand-ins ' + JSON.stringify(standInScriptFonts));
+}
+// 纯函数：styles.xml（字节串）里缺省字体（rPrDefault）和缺省段落样式（导出时把缺省字体抄了一份）的 rFonts，
+// 把值等于占位名的属性改写成空名；别的样式不动。names：attr → 占位名（已是 UTF-8 字节串）。
+function dropDocDefaultFonts(xml, names) {
+  for (const re of [/<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/, /<w:style (?=[^>]*w:type="paragraph")(?=[^>]*w:default="1")[^>]*>[\s\S]*?<\/w:style>/]) {
+    const block = re.exec(xml);
+    if (!block) continue;
+    const tag = /<w:rFonts\s[^>]*>/.exec(block[0]);
+    if (!tag) continue;
+    let out = tag[0];
+    for (const attr in names) {
+      const v = String(names[attr]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      out = out.split(' w:' + attr + '="' + v + '"').join(' w:' + attr + '=""');
+    }
+    const at = block.index + tag.index;
+    xml = xml.slice(0, at) + out + xml.slice(at + tag[0].length);
+  }
+  return xml;
+}
+function crc32Bytes(u8) {
+  let c = -1;
+  for (let i = 0; i < u8.length; i++) {
+    c ^= u8[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xEDB88320 & -(c & 1));
+  }
+  return (c ^ -1) >>> 0;
+}
+// 纯函数：把 ZIP 里名为 name 的部件换成 data（不压缩存放），其余部件原样拷贝；找不到或不认识的格式返回 null。
+function zipReplaceEntry(u8, name, data) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return null;
+  const count = dv.getUint16(eocd + 10, true), cdSize = dv.getUint32(eocd + 12, true), cdOff = dv.getUint32(eocd + 16, true);
+  const entries = [];
+  let target = null;
+  for (let i = 0, p = cdOff; i < count; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) return null;
+    const nameLen = dv.getUint16(p + 28, true), len = 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+    const e = { cd: p, len: len, local: dv.getUint32(p + 42, true), name: String.fromCharCode.apply(null, u8.subarray(p + 46, p + 46 + nameLen)) };
+    if (e.name === name) target = e;
+    entries.push(e);
+    p += len;
+  }
+  if (!target) return null;
+  const byLocal = entries.slice().sort((a, b) => a.local - b.local);
+  byLocal.forEach((e, i) => { e.end = i + 1 < byLocal.length ? byLocal[i + 1].local : cdOff; });
+  const crc = crc32Bytes(data), nameBytes = u8.subarray(target.cd + 46, target.cd + 46 + name.length);
+  const parts = [];
+  let size = 0;
+  for (const e of byLocal) {
+    e.newLocal = size;
+    let part;
+    if (e === target) {
+      part = new Uint8Array(30 + nameBytes.length + data.length);
+      const h = new DataView(part.buffer);
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, dv.getUint16(e.cd + 8, true) & 0x0800, true);
+      h.setUint16(8, 0, true); h.setUint32(10, dv.getUint32(e.cd + 12, true), true);
+      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+      h.setUint16(26, nameBytes.length, true); h.setUint16(28, 0, true);
+      part.set(nameBytes, 30); part.set(data, 30 + nameBytes.length);
+    } else part = u8.subarray(e.local, e.end);
+    parts.push(part); size += part.length;
+  }
+  const cdStart = size;
+  for (const e of entries) {
+    const rec = u8.slice(e.cd, e.cd + e.len), h = new DataView(rec.buffer);
+    h.setUint32(42, e.newLocal, true);
+    if (e === target) {
+      h.setUint16(8, h.getUint16(8, true) & 0x0800, true); h.setUint16(10, 0, true);
+      h.setUint32(16, crc, true); h.setUint32(20, data.length, true); h.setUint32(24, data.length, true);
+    }
+    parts.push(rec); size += rec.length;
+  }
+  const tail = u8.slice(eocd), t = new DataView(tail.buffer);
+  t.setUint32(12, size - cdStart, true); t.setUint32(16, cdStart, true);
+  parts.push(tail); size += tail.length;
+  const out = new Uint8Array(size);
+  let off = 0;
+  for (const part of parts) { out.set(part, off); off += part.length; }
+  return out;
+}
+// 导出的 docx 把缺省字体里的占位名改写成空名（见 recordStandInScriptFonts）。用户之后改过缺省字体就不动。
+function dropStandInFontsFromDocx(u8) {
+  const d = xModel.createInstance('com.sun.star.text.Defaults'), names = {};
+  for (const attr in standInScriptFonts) {
+    const [prop, standIn] = standInScriptFonts[attr];
+    if (String(d.getPropertyValue(prop)) === standIn) names[attr] = unescape(encodeURIComponent(standIn));
+  }
+  if (!Object.keys(names).length) return u8;
+  const url = 'file:///tmp/ai_export_fonts.docx';
+  const sfa = css.ucb.SimpleFileAccess.create(context);
+  try { if (sfa.exists(url)) sfa.kill(url); } catch (e) {}
+  const stream = css.io.SequenceInputStream.createStreamFromSequence(context, Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength)));
+  sfa.writeFile(url, stream);
+  try { stream.closeInput(); } catch (e) {}
+  let xml;
+  try { xml = zipEntryByteString(url, 'word/styles.xml'); } finally { try { sfa.kill(url); } catch (e) {} }
+  if (xml == null) return u8;
+  const next = dropDocDefaultFonts(xml, names);
+  if (next === xml) return u8;
+  const data = new Uint8Array(next.length);
+  for (let i = 0; i < next.length; i++) data[i] = next.charCodeAt(i);
+  return zipReplaceEntry(u8, 'word/styles.xml', data) || u8;
+}
+// 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
+// （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
+// 保持原样不动（与改动前一致）。返回 false 表示不动。
+function applyWordRunDefaults(model, missing) {
+  const p = noStylesDocxProfile(model.getText().getString());
+  if (p.lang === 'zh') { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
+  if (missing.para) { applyNoStylesDefaults(model); return true; }
+  setRunDefaults(model.createInstance('com.sun.star.text.Defaults'), p);
+  log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
+  return true;
+}
+// 打开时补的缺省是文件本来的样子，不是用户的编辑：不进撤销栈（否则打开后按一次撤销就把缺省改回去、页面重排、
+// 文档变成已修改），也不把文档标成已修改（dev-board#2375）。
+function applyWordDefaults(model, missing) {
+  if (!missing) return;
+  const undo = model.getUndoManager(), ownsUndoLock = !undo.isLocked();
+  const wasModified = !!model.isModified();
+  if (ownsUndoLock) undo.lock();
+  try {
+    if (missing.all) applyNoStylesDefaults(model);
+    else if (missing.runs) { if (!applyWordRunDefaults(model, missing)) return; }
+    else if (missing.para) applyWordParaDefaults(model);
+    recordStandInScriptFonts(model, missing);
+  } finally {
+    if (ownsUndoLock) undo.unlock();
+    try { if (!wasModified && model.isModified()) model.setModified(false); } catch (e) {}
+  }
 }
 // 读取光标/段落的有效字号（优先读中文实际生效的 CharHeightAsian，再读 CharHeight，最后兜底 HOUSE.bodyPt）。
 function effectiveCharHeightPt(ps, fallbackPs) {
@@ -8134,62 +8327,48 @@ const EXEC = {
     const url = UI_COMMANDS[name];
     if (!url) return { success: false, message: 'ui_command not allowed: ' + (p.name || '') };
     const alignMap = { align_left: 'left', align_center: 'center', align_right: 'right', align_justify: 'justify' };
+    // 被拒绝（工作表受保护等）要原样回给工具栏，不能当成功（dev-board#2344）
+    const done = (r) => (r && r.success === false ? r : { success: true, name: name });
     if (typeof isCalcDoc === 'function' && isCalcDoc() && typeof activeCalcSelection === 'function') {
       const selInfo = activeCalcSelection();
       const rangeName = selInfo.range || 'A1';
       const cell = selInfo.cell || selInfo.selRange;
       const cf = cell ? cellFormat(cell) : {};
       if (name === 'bold' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, bold: !cf.bold });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, bold: !cf.bold }));
       }
       if (name === 'italic' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, italic: !cf.italic });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, italic: !cf.italic }));
       }
       if (name === 'underline' && typeof EXEC.sheet_format_cells === 'function') {
-        EXEC.sheet_format_cells({ range: rangeName, underline: !cf.underline });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, underline: !cf.underline }));
       }
-      if (name === 'strikeout') {
-        const nextStrike = !cf.strikeout;
-        const target = selInfo.selRange || selInfo.cell;
-        if (target && typeof target.setPropertyValue === 'function') {
-          try { target.setPropertyValue('CharStrikeout', nextStrike ? css.awt.FontStrikeout.SINGLE : css.awt.FontStrikeout.NONE); } catch (e) {}
-        } else {
-          dispatchUno(url);
-        }
-        return { success: true, name: name };
+      if (name === 'strikeout' && typeof EXEC.sheet_format_cells === 'function') {
+        return done(EXEC.sheet_format_cells({ range: rangeName, strikeout: !cf.strikeout }));
       }
       if (alignMap[name] && typeof EXEC.sheet_format_cells === 'function') {
         const hAlign = alignMap[name] === 'justify' ? 'standard' : alignMap[name];
-        EXEC.sheet_format_cells({ range: rangeName, hAlign: hAlign });
-        return { success: true, name: name };
+        return done(EXEC.sheet_format_cells({ range: rangeName, hAlign: hAlign }));
       }
     } else if (typeof isImpressDoc === 'function' && isImpressDoc() && typeof EXEC !== 'undefined' && typeof EXEC.slide_format_text === 'function') {
       const ctx = typeof activeImpressContext === 'function' ? activeImpressContext(p && p.shapeName) : null;
       if (ctx && ctx.selectedShape && ctx.selectedShapeName) {
         const cur = (typeof shapeCharFormat === 'function' ? shapeCharFormat(ctx.selectedShape) : null) || {};
         if (name === 'bold') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, bold: !cur.bold });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, bold: !cur.bold }));
         }
         if (name === 'italic') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, italic: !cur.italic });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, italic: !cur.italic }));
         }
         if (name === 'underline') {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, underline: cur.underline ? 'none' : 'single' });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, underline: cur.underline ? 'none' : 'single' }));
         }
         if (name === 'strikeout') {
           const curStrike = !!(cur.strikethrough != null ? cur.strikethrough : cur.strikeout);
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, strikethrough: !curStrike });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, strikethrough: !curStrike }));
         }
         if (alignMap[name]) {
-          EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, alignment: alignMap[name] });
-          return { success: true, name: name };
+          return done(EXEC.slide_format_text({ slideNumber: ctx.slideNumber, shapeName: ctx.selectedShapeName, alignment: alignMap[name] }));
         }
       }
     }
@@ -9159,6 +9338,7 @@ const EXEC = {
     // （recordChanges:false，dev-board#1910）——作者本人起草不记修订。AI 写入不靠这个默认，
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
+    standInScriptFonts = {};
     const name = String(p && p.name || 'document.docx');
     const m = name.match(/\.([A-Za-z0-9]+)$/);
     const ext = (m ? m[1] : 'docx').toLowerCase();
@@ -9251,8 +9431,8 @@ const EXEC = {
     const bytes = Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength));
 
     const errs = [];
-    // 没有缺省字号的 docx（没有样式部件，或样式部件里没有 docDefaults）按 Word 的缺省补上（dev-board#2357）
-    let wordDefaults = false;
+    // 外来 docx 缺的 Word 缺省按 Word 补上（dev-board#2357、#2375），见 docxMissingWordDefaults
+    let wordDefaults = null;
 
     // Strategy 1: write bytes into MEMFS, load the file by URL (extension drives
     // filter auto-detection — same as perf_load's proven storeToURL/load path).
@@ -9268,10 +9448,10 @@ const EXEC = {
       const stream = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
-      try { if (ext === 'docx') wordDefaults = docxNeedsWordDefaults(u8, url); } catch (e) { log('docxNeedsWordDefaults: ' + errStr(e)); }
+      try { if (ext === 'docx') wordDefaults = docxMissingWordDefaults(u8, url); } catch (e) { log('docxMissingWordDefaults: ' + errStr(e)); }
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
-        try { if (wordDefaults) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
+        try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -9288,7 +9468,7 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
-        try { if (ext === 'docx' && (wordDefaults || !docxHasStyles(u8))) applyNoStylesDefaults(loaded); } catch (e) { log('applyNoStylesDefaults: ' + errStr(e)); }
+        try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults || (docxHasStyles(u8) ? null : { all: true, para: false, asian: true, complex: true })); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };
@@ -9383,9 +9563,12 @@ const EXEC = {
     }
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
-    const u8 = new Uint8Array(total);
+    let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
+    if (ext === 'docx' && Object.keys(standInScriptFonts).length) {
+      try { u8 = dropStandInFontsFromDocx(u8); } catch (e) { log('dropStandInFontsFromDocx: ' + errStr(e)); }
+    }
     log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
     return Object.assign({ success: true, name: name, size: u8.length, bytes: u8 }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
   },

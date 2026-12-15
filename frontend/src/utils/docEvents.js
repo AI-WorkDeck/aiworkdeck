@@ -13,6 +13,9 @@
 // 同一套做法（全局事件 + 按 fileId 认领），让面板不必依赖有损的引擎边沿。
 export const DOC_MUTATED_EVENT = 'awd:doc-mutated'
 
+// AI 的一笔写入没有生效（V01）：payload = { fileId, result }，result 是 worker 的失败回执。编辑器里给出「修改未生效」。
+export const DOC_EDIT_FAILED_EVENT = 'awd:doc-edit-failed'
+
 // 防抖窗口：AI 一轮改稿会连着发几十条命令，每条各打一轮 list_revisions +
 // list_comments 会把单事件循环的 office 线程读死。只在停笔后补一发。
 export const DOC_MUTATED_DEBOUNCE_MS = 300
@@ -42,4 +45,11 @@ export const DOC_READONLY_ACTIONS = new Set([
 
 export function isDocMutatingAction(action) {
   return !!action && !DOC_READONLY_ACTIONS.has(action)
+}
+
+// 「修改未生效」只说给改内容的命令（V01）：上面的白名单故意漏判只读，失败时多刷一次无妨，
+// 但读不出表格、翻不到页不能说成「AI 的修改未生效」。
+const READS = /(^|_)(get|read|list|search|count|goto|select|audit|view|find_text)(_|$)/
+export function isDocEditAction(action) {
+  return isDocMutatingAction(action) && !READS.test(action)
 }

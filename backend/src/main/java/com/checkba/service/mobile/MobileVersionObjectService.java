@@ -80,7 +80,7 @@ public class MobileVersionObjectService {
         }
         // A completed receipt must never disguise missing physical bytes.
         complete=complete && parts.size()==partCount(size);
-        if(!complete) quota.requirePersistentCapacity(user,Math.max(0,size-stored));
+        if(!complete) quota.requireBackupCapacity(user,Math.max(0,size-stored));
         return Map.of("sha256",sha,"size",size,"parts",parts,"complete",complete);
     }
     @Transactional
@@ -103,7 +103,7 @@ public class MobileVersionObjectService {
             sameObject(row,objectSize);stored=Math.addExact(stored,row.getSize());
         }
         // Reject an object that cannot fit before sending its first part (e.g. 4GiB on a 3GiB plan).
-        quota.requirePersistentCapacity(user,Math.max(size,objectSize-stored));
+        quota.requireBackupCapacity(user,Math.max(size,objectSize-stored));
         MessageDigest digest=digest();
         MobileRelayBlobStore.StoredBlob saved;
         try { saved=blobs.putPersistent(user,UUID.randomUUID().toString(),new DigestInputStream(content,digest),size); }

@@ -599,7 +599,8 @@ test('D40：清单网络失败后自动短间隔重试，成功即停', async (t
   testEnv(t, `http://127.0.0.1:${s.address().port}`, pubPem)
 
   const events = []
-  const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [30, 30], onEvent: (e) => events.push(e.type) })
+  // fetchRetryDelaysMs: [] - this test is about the retry between checks, not the one inside a check (db#2389)
+  const svc = createUpdateService(ctx, { extractTar, retryDelaysMs: [30, 30], fetchRetryDelaysMs: [], onEvent: (e) => events.push(e.type) })
   t.after(() => svc.stop())
   const first = await svc.check()
   assert.strictEqual(first.phase, 'idle', 'a background check that cannot reach the manifest is not an incomplete update (db#2160)')
@@ -933,4 +934,68 @@ test('every installer build stamps the clean feed next to the build profile', ()
   }
   assert.match(wf, /CLEAN_UPDATE_MANIFEST_URL: \$\{\{ inputs\.build_profile == 'clean' && /)
   assert.ok(!/desktop\/manifest\.json/.test(wf.match(/CLEAN_UPDATE_MANIFEST_URL:.*/)[0]), 'clean feed is not the commercial path')
+})
+
+// dev-board#2389: from Beijing the GitHub manifest resets the first connection or two. One check tries again after
+// short pauses before it fails; only network failures are retried, never a rejected signature or a 4xx.
+function flakyManifestServer(t, { resets, manifest, signWith = privateKey, status = 200 }) {
+  const good = signedManifestRoutes(manifest || { schema: 1, latestMajor: '0.94', channels: { '0.94': { latest: '0.94.1', components: [] } } }, {}, signWith)
+  const hits = { manifest: 0 }
+  const s = http.createServer((req, res) => {
+    if (req.url === '/manifest.json') {
+      hits.manifest++
+      if (hits.manifest <= resets) { req.socket.destroy(); return }
+      if (status !== 200) { res.writeHead(status).end(); return }
+    }
+    const body = good[req.url]
+    if (!body) { res.writeHead(404).end(); return }
+    res.writeHead(200); res.end(body)
+  })
+  return new Promise(resolve => s.listen(0, '127.0.0.1', () => {
+    t.after(() => s.close())
+    testEnv(t, `http://127.0.0.1:${s.address().port}`, pubPem)
+    resolve(hits)
+  }))
+}
+
+function quietService(t, hooks = {}) {
+  withStamp(t, {})   // a standard build, whatever stamp an earlier test left on the shared package.json object
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const svc = createUpdateService({ packaged: true, dataDir: root, appVersion: '0.94.1' }, { extractTar, retryDelaysMs: [], fetchRetryDelaysMs: [20, 40], ...hooks })
+  t.after(() => svc.stop())
+  return { svc, root }
+}
+
+test('db#2389: two connection resets on the manifest are ridden out inside one check', async (t) => {
+  const hits = await flakyManifestServer(t, { resets: 2 })
+  const { svc, root } = quietService(t)
+  const r = await svc.check({ interactive: true })
+  assert.strictEqual(r.error, null, 'the user asked and the third try worked: no error shown')
+  assert.notStrictEqual(r.phase, 'error')
+  assert.ok(r.checkedAt, 'the check completed')
+  assert.strictEqual(hits.manifest, 3)
+  const log = fs.readFileSync(path.join(root, 'logs', 'update.log'), 'utf8')
+  assert.strictEqual((log.match(/"manifest-retry"/g) || []).length, 2, log)
+})
+
+test('db#2389: a manifest that keeps resetting fails after the retries, and a manual check shows it', async (t) => {
+  const hits = await flakyManifestServer(t, { resets: 99 })
+  const { svc } = quietService(t)
+  const r = await svc.check({ interactive: true })
+  assert.strictEqual(r.phase, 'error')
+  assert.ok(r.error)
+  assert.strictEqual(hits.manifest, 3, 'one try plus two retries, no more')
+})
+
+test('db#2389: a rejected signature or a 404 is not retried inside the check', async (t) => {
+  const other = crypto.generateKeyPairSync('ed25519').privateKey
+  const bad = await flakyManifestServer(t, { resets: 0, signWith: other })
+  let r = await quietService(t).svc.check({ interactive: true })
+  assert.strictEqual(r.phase, 'error')
+  assert.strictEqual(bad.manifest, 1, 'signature rejected: no retry')
+  const missing = await flakyManifestServer(t, { resets: 0, status: 404 })
+  r = await quietService(t).svc.check({ interactive: true })
+  assert.strictEqual(r.phase, 'error')
+  assert.strictEqual(missing.manifest, 1, '404: no retry')
 })

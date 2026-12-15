@@ -595,6 +595,11 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
 - **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）。
+- **云空间已满（dev-board#2240）**：套餐配额满时服务端抛 `CloudQuotaFullException`（`code:1, reason:"QUOTA_FULL", usedBytes, quotaBytes`），
+  与「套餐未生效 / 按量安全上限」的 `storageLimit`、账务暂停的 `writesPaused` 分开；`ProjectObjectController` 仍回 409 `STORAGE_LIMIT`。
+  桌面端两个备份 worker 收到后共用一次暂停（`objectBackup.state=quota_full`）：最长 1 小时，同意 / 套餐 / 云权限变化、本机删除了版本历史、
+  或用户打开备份设置（`GET /api/mobile-receive/backup-consent?retry=true`，**60 秒轮询不许带**）时立即再试；刚清除过云端历史则 90 秒后再问，
+  因为云端删字节最多晚一分钟。
 - **按项目清除云端历史（dev-board#2028）**：`DELETE /backup/version-objects?deviceId=&projectKey=` → `MobileVersionObjectService.purgeProject`，只动会话本人账号该设备该项目的行，标 pendingDeletion 后由 `cleanDeleted`（60 s）先删字节再删回执；刻意不查备份同意与目录行（关备份后、项目目录镜像已删后仍要能删），日志带 `[audit]`。桌面端：`LocalVersionObjectStore.deleteProject` 先写 `version-objects/.cloud-purge/<projectId>` 标记，`syncVersionObjectBackups` 在上传前逐个 DELETE，200 才清标记；失败保留重试、不阻塞其他上传（误删重新启用项目的新对象会被下一轮补传）。护栏 `MobileVersionObjectServiceTest.purgeProjectDeletesOnlyThatProjectsObjectsAndTheirBytes`、`MobileRelayClientHttpTest.deletedHistoryIsPurgedFromTheCloudAndAFailedPurgeIsRetriedWithoutBlockingUploads`。
 
 ## 2026-11-03 临时项目、转存与订阅接口（dev-board#1655/#1656）

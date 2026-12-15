@@ -64,7 +64,7 @@ class MobileVersionObjectServiceTest {
         ByteArrayOutputStream restored=new ByteArrayOutputStream();
         for(int index=0;index<2;index++) try(var stream=service.content(1L,"device","42",sha,index).stream()){stream.transferTo(restored);}
         assertArrayEquals(bytes,restored.toByteArray());
-        verify(quota,times(1)).requirePersistentCapacity(1L,bytes.length);
+        verify(quota,times(1)).requireBackupCapacity(1L,bytes.length);
     }
     @Test void disabledOrWrongScopeCannotReadWriteOrProbeObjects() throws Exception {
         byte[] bytes={1,2};String sha=hash(bytes);owner.setFileCloudBackupEnabled(false);
@@ -135,7 +135,7 @@ class MobileVersionObjectServiceTest {
     @Test void invalidPartOrExhaustedQuotaNeverReadsInput() throws Exception {
         byte[] bytes={1,2};String sha=hash(bytes);InputStream input=mock(InputStream.class);
         assertThrows(IllegalArgumentException.class,()->service.put(1L,"device","42",sha,2,1,sha,input,2));
-        doThrow(new IllegalArgumentException("quota")).when(quota).requirePersistentCapacity(1L,2);
+        doThrow(new IllegalArgumentException("quota")).when(quota).requireBackupCapacity(1L,2);
         assertThrows(IllegalArgumentException.class,()->service.put(1L,"device","42",sha,2,0,sha,input,2));
         verifyNoInteractions(input,blobs);
     }
@@ -148,7 +148,7 @@ class MobileVersionObjectServiceTest {
     @Test void zeroByteObjectHasVerifiedCompletionWithoutChunkOrQuota() throws Exception {
         String sha=hash(new byte[0]);service.complete(1L,"device","42",sha,0);
         assertEquals(true,service.status(1L,"device","42",sha,0).get("complete"));verifyNoInteractions(blobs);
-        verify(quota,never()).requirePersistentCapacity(anyLong(),anyLong());
+        verify(quota,never()).requireBackupCapacity(anyLong(),anyLong());
     }
 
     @Test void transactionRollbackRetainsCleanupReceiptWhenDeletionFails() throws Exception {
@@ -181,7 +181,7 @@ class MobileVersionObjectServiceTest {
 
     @Test void objectLargerThanPlanIsRejectedBeforeFirstPartFillsCloudWithIncompleteBytes() {
         long total=4L*1024*1024*1024;
-        doThrow(new IllegalArgumentException("quota")).when(quota).requirePersistentCapacity(1L,total);
+        doThrow(new IllegalArgumentException("quota")).when(quota).requireBackupCapacity(1L,total);
         InputStream input=mock(InputStream.class);
         assertThrows(IllegalArgumentException.class,()->service.put(1L,"device","42","a".repeat(64),total,0,"b".repeat(64),input,MobileVersionObjectService.PART_BYTES));
         verifyNoInteractions(input,blobs);assertTrue(rows.isEmpty());

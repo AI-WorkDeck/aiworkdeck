@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Konuşmacı notlarını yaz",
     "office_audit_structure": "Belge yapısını denetle"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli olduğundan hiçbir şey değiştirilmedi. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
+  notApplied: {
+    title: "Bu değişiklik uygulanmadı",
+    titleUnsure: "Bu değişiklik tam olarak uygulanmamış olabilir",
+    titleAi: "Yapay zekânın değişikliği uygulanmadı",
+    reason: "Yeniden deneyin. Yine olmazsa son adımı geri alın veya belgeyi yeniden açın.",
+    reasonUnsure: "Düzenleyici zamanında yanıt vermedi. Yeniden denemeden önce belgeyi kontrol edin.",
+    reasonAi: "Nedeni sohbette yazıyor.",
+    earlierSaved: "Önceki değişiklikler kaydedildi",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "Seçim birden çok tablo hücresine yayılıyor ve diğer kişilerin silmeleri gizli. Hücreleri tek tek düzenleyin veya “Satır içi işaretleme” görünümüne geçin." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Sıralama aralığında birleştirilmiş hücreler var. Sıralamadan önce birleştirmeyi kaldırın.",
     "SHEET_SORT_FAILED": "Sıralama başarısız oldu. Yeniden denemeden önce çalışma sayfasını okuyup kontrol edin.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} eşleşme",
     "findFailed": "Arama başarısız",
-    "replaceFailed": "Değiştirme başarısız",
+    
     "nothingReplaced": "Değiştirilecek bir şey bulunamadı",
     "tableGroup": "Tablo",
     "rowAbove": "Üste satır ekle",
@@ -891,7 +900,7 @@ export default {
     "reset": "Yeniden yükle",
     "apply": "Uygula",
     "readFailed": "Geçerli paragraf biçimi okunamadı",
-    "applyFailed": "Paragraf biçimi ayarlanamadı",
+    
     "badSpacing": "Önceki ve sonraki aralıklar 0 veya daha büyük sayılar olmalıdır",
     "badLineValue": "Satır aralığı değeri aralık dışında",
     "wholeDoc": "Tüm Belge",

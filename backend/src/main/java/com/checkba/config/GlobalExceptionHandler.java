@@ -209,6 +209,19 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** dev-board#2240: subscription cloud backup space is full: reason QUOTA_FULL plus usage, so clients back off. */
+    @ExceptionHandler(com.checkba.service.mobile.CloudQuotaFullException.class)
+    public ResponseEntity<Map<String, Object>> handleCloudQuotaFull(com.checkba.service.mobile.CloudQuotaFullException e) {
+        log.info("Cloud backup quota full: used={} quota={}", e.getUsedBytes(), e.getQuotaBytes());
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.CloudQuotaFullException.REASON);
+        result.put("usedBytes", e.getUsedBytes());
+        result.put("quotaBytes", e.getQuotaBytes());
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** dev-board#1980: a task edit from a stale copy: the usual shape plus reason TASK_CHANGED, so the UI reloads. */
     @ExceptionHandler(com.checkba.service.task.TaskChangedException.class)
     public ResponseEntity<Map<String, Object>> handleTaskChanged(com.checkba.service.task.TaskChangedException e) {

@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "発表者ノートを書き込む",
     "office_audit_structure": "文書構造を検証"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "選択範囲が複数の表のセルにまたがっており、他の人の削除が非表示になっているため、何も変更していません。セルを 1 つずつ編集するか、「インライン マークアップ」表示に切り替えてください。" },
+  notApplied: {
+    title: "この変更は反映されませんでした",
+    titleUnsure: "この変更は一部しか反映されていない可能性があります",
+    titleAi: "AI の変更は反映されませんでした",
+    reason: "もう一度お試しください。うまくいかない場合は、直前の操作を元に戻すか、文書を開き直してください。",
+    reasonUnsure: "エディターから時間内に応答がありませんでした。文書に反映されているか確認してから、もう一度お試しください。",
+    reasonAi: "理由はチャットをご覧ください。",
+    earlierSaved: "以前の内容は保存済み",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "選択範囲が複数の表のセルにまたがっており、他の人の削除が非表示になっています。セルを 1 つずつ編集するか、「インライン マークアップ」表示に切り替えてください。" },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "並べ替え範囲に結合セルが含まれています。結合を解除してから並べ替えてください。",
     "SHEET_SORT_FAILED": "並べ替えに失敗しました。シートを読み直して確認してから再試行してください。",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} 件の一致",
     "findFailed": "検索に失敗しました",
-    "replaceFailed": "置換に失敗しました",
+    
     "nothingReplaced": "置換する内容がありません",
     "tableGroup": "表",
     "rowAbove": "上に行を挿入",
@@ -891,7 +900,7 @@ export default {
     "reset": "再読み込み",
     "apply": "適用",
     "readFailed": "現在の段落書式を読み取れませんでした",
-    "applyFailed": "段落書式を設定できませんでした",
+    
     "badSpacing": "段落前後の間隔には 0 以上の数値を指定してください",
     "badLineValue": "行間の数値が有効な範囲外です",
     "wholeDoc": "文書全体の体裁",

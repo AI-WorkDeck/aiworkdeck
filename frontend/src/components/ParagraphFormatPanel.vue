@@ -90,6 +90,7 @@
 // 修订开着时同样记格式修订）。单位换算与预设全在 utils/paragraphFormat.js（纯函数，有单测）。
 // 「全文」一节：apply_house_style（所内标准，确定性原语，可撤销）与「交给 AI」——后者
 // 只把需求拼成一句话交给宿主发到 AI 对话（AI 用 doc_set_paragraph_format 等工具落地）。
+import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import {
   ALIGNMENTS, INDENT_MODES, LINE_MODES, PARAGRAPH_PRESETS,
   emptyForm, formFromFormatting, paramsFromForm, applyPreset,
@@ -137,7 +138,11 @@ export default {
       this.busy = true
       try {
         const r = await this.call('set_paragraph_format', params)
-        if (!r || r.success !== true) { this.err = (r && r.message) || this.$t('editor.format.applyFailed'); return r }
+        if (!r || r.success !== true) {
+          const { title, reason } = editNotAppliedNotice(r, {}, { t: this.$t, te: this.$te, locale: this.$i18n.locale })
+          this.err = title + '\n' + reason
+          return r
+        }
         this.$emit('applied', r)
         return r
       } finally { this.busy = false }
@@ -183,7 +188,7 @@ export default {
 .pfp-b.ok { border-color: var(--awd-mint); color: var(--awd-accent-text); background: var(--awd-accent-soft); font-weight: 500; }
 .pfp-b.ai { border-color: var(--awd-mint); color: var(--awd-accent-text); }
 .pfp-b.busy { opacity: 0.6; }
-.pfp-err { padding: 4px 7px; border-radius: 5px; background: var(--awd-danger-soft); color: var(--awd-danger-text); font-size: 11px; }
+.pfp-err { white-space: pre-line; padding: 4px 7px; border-radius: 5px; background: var(--awd-danger-soft); color: var(--awd-danger-text); font-size: 11px; }
 .pfp-sec { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--awd-border); }
 .pfp-sec-t { font-size: 11.5px; font-weight: 600; color: var(--awd-text-2); }
 .pfp-hint { font-size: 10.5px; color: var(--awd-text-3); flex: 1; min-width: 0; }

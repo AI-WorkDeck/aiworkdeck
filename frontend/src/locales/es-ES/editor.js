@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Escribir notas del orador",
     "office_audit_structure": "Revisar estructura del documento"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas, así que no se cambió nada. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },
+  notApplied: {
+    title: "Este cambio no se ha aplicado",
+    titleUnsure: "Es posible que este cambio no se haya aplicado por completo",
+    titleAi: "El cambio de la IA no se ha aplicado",
+    reason: "Inténtelo de nuevo. Si sigue fallando, deshaga el último paso o vuelva a abrir el documento.",
+    reasonUnsure: "El editor no respondió a tiempo. Compruebe el documento antes de volver a intentarlo.",
+    reasonAi: "Consulte el motivo en el chat.",
+    earlierSaved: "Cambios anteriores guardados",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selección abarca varias celdas de la tabla mientras las eliminaciones de otras personas están ocultas. Edite una celda cada vez o cambie a la vista «Marcado integrado»." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "El rango de ordenación contiene celdas combinadas. Sepárelas antes de ordenar.",
     "SHEET_SORT_FAILED": "Error al ordenar. Vuelva a leer y revisar la hoja antes de reintentarlo.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} coincidencias",
     "findFailed": "Error en la búsqueda",
-    "replaceFailed": "Error al reemplazar",
+    
     "nothingReplaced": "No hay nada que reemplazar",
     "tableGroup": "Tabla",
     "rowAbove": "Insertar fila arriba",
@@ -891,7 +900,7 @@ export default {
     "reset": "Recargar",
     "apply": "Aplicar",
     "readFailed": "No se pudo leer el formato del párrafo actual",
-    "applyFailed": "No se pudo establecer el formato del párrafo",
+    
     "badSpacing": "El espaciado anterior y posterior debe ser un número mayor o igual a 0",
     "badLineValue": "El valor del interlineado está fuera de rango",
     "wholeDoc": "Todo el documento",

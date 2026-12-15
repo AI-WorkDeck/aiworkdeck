@@ -100,6 +100,73 @@ public class MobileRelayClientService {
     private volatile String versionBackupScope;
     private volatile Map<String,Object> versionBackupStatus = Map.of("state","idle","pendingObjects",0,"lastError","");
 
+    /**
+     * dev-board#2240: after a QUOTA_FULL refusal both backup workers pause instead of asking every minute.
+     * The pause ends after an hour, or as soon as something that could change the answer changes: consent,
+     * subscription or cloud access (the consent snapshot), history deleted on this device (pending purges),
+     * or the user opening backup settings ({@link #retryCloudBackupNow()}).
+     */
+    private volatile QuotaPause quotaPause;
+    record QuotaPause(long untilMillis, String fingerprint, String message) {}
+    static final long QUOTA_BACKOFF_MS = 3_600_000L;
+    /** The cloud frees the space of purged history within about a minute, so right after a purge ask again soon. */
+    static final long QUOTA_RECHECK_MS = 90_000L;
+    private volatile long purgeAcceptedMillis;
+
+    /** A QUOTA_FULL answer from the cloud, with the user-facing text already built. */
+    static final class QuotaFullException extends IOException {
+        QuotaFullException(String message) { super(message); }
+    }
+
+    private static QuotaFullException quotaFull(JsonNode response) {
+        long quota=response.path("quotaBytes").asLong(0);
+        String message=quota>0 ? CloudBillingText.get("backupQuotaFull").replace("{gb}",CloudStorageQuotaService.gigabytes(quota))
+                : response.path("message").asText(CloudBillingText.get("storageLimit"));
+        return new QuotaFullException(message);
+    }
+
+    private static boolean isQuotaFull(JsonNode response) {
+        return CloudQuotaFullException.REASON.equals(response.path("reason").asText());
+    }
+
+    private String quotaFingerprint(JsonNode consent) {
+        int purges;
+        try { purges=versionObjectStore==null ? 0 : versionObjectStore.pendingCloudPurges().size(); }
+        catch(IOException e) { purges=-1; }
+        JsonNode access=consent.path("cloudAccess");
+        // The account scope keeps one account's full quota from pausing (and labelling) another account's backups.
+        return catalogAccountScope()+"|"+consent.path("enabled").asText()+"|"+consent.path("backupPaused").asText()+"|"+consent.path("subscriptionActive").asText()
+                +"|"+access.path("canWrite").asText()+"|"+access.path("epoch").asText()+"|"+purges;
+    }
+
+    /** True while paused for quota; clears the pause once it expires or its fingerprint no longer matches. */
+    private boolean quotaPaused(JsonNode consent) {
+        QuotaPause pause=quotaPause;
+        if(pause==null) return false;
+        if(System.currentTimeMillis()<pause.untilMillis() && pause.fingerprint().equals(quotaFingerprint(consent))) return true;
+        quotaPause=null;
+        return false;
+    }
+
+    private void pauseForQuota(JsonNode consent, QuotaFullException e, int pending) {
+        long now=System.currentTimeMillis();
+        long wait=now-purgeAcceptedMillis<3*QUOTA_RECHECK_MS ? QUOTA_RECHECK_MS : QUOTA_BACKOFF_MS;
+        quotaPause=new QuotaPause(now+wait, consent==null ? "" : quotaFingerprint(consent), e.getMessage());
+        versionBackupStatus=Map.of("state","quota_full","pendingObjects",Math.max(1,pending),"lastError",e.getMessage());
+        log.info("Cloud backup space full; next attempt within {} min or when consent, plan or local history changes",
+                Math.max(1,wait/60_000));
+    }
+
+    /** The user opened backup settings: try again now instead of waiting out a quota pause. */
+    public void retryCloudBackupNow() {
+        if(quotaPause==null) return;
+        quotaPause=null;
+        if(active()) {
+            dispatchNudge("backup", this::syncFileBackups);
+            dispatchNudge("version-backup", this::syncVersionObjectBackups);
+        }
+    }
+
     /** Local authenticated proxy; cloud device tokens never enter the renderer. */
     public List<Map<String, Object>> catalog() {
         if (!active()) return List.of();
@@ -292,8 +359,12 @@ public class MobileRelayClientService {
     }
 
     /** Consent belongs to the connected account, never to this installation. */
-    public JsonNode backupConsent() {
+    public JsonNode backupConsent() { return backupConsent(false); }
+
+    /** {@code retry}: the user opened backup settings (not the 60 s background refresh). */
+    public JsonNode backupConsent(boolean retry) {
         if (!active()) return mapper.createObjectNode().put("available", false);
+        if (retry) retryCloudBackupNow();
         String scope = catalogAccountScope();
         JsonNode result = backupJson(beginCatalogSession(scope), "GET", "/api/mobile/backup-consent", null);
         ObjectNode out = (ObjectNode) result.deepCopy();
@@ -306,6 +377,7 @@ public class MobileRelayClientService {
 
     public JsonNode setBackupConsent(boolean enabled, String version, String scope) {
         if (!enabled) versionBackupGeneration.incrementAndGet();
+        quotaPause = null;
         CatalogSession session = beginCatalogSession(scope);
         ObjectNode body = mapper.createObjectNode().put("enabled", enabled).put("consentVersion", version);
         JsonNode result = backupJson(session, "PUT", "/api/mobile/backup-consent", body);
@@ -365,6 +437,7 @@ public class MobileRelayClientService {
         if(response.statusCode()!=200) throw new IOException(LangText.of(
                 "云端连接暂不可用，本地版本已保留，将自动重试", "Cloud connection is unavailable. Local versions are safe; synchronization will retry"));
         JsonNode result=mapper.readTree(response.body());
+        if(result.isObject() && isQuotaFull(result)) throw quotaFull(result);
         if(!result.isObject() || result.path("code").asInt(0)!=0) throw new IOException(versionBackupError(result));
         return result;
     }
@@ -444,6 +517,7 @@ public class MobileRelayClientService {
                     continue;
                 }
                 versionObjectStore.clearCloudPurge(projectId);
+                purgeAcceptedMillis=System.currentTimeMillis();
                 log.info("Cloud copies of deleted history queued for deletion: project={} rows={}",projectId,
                         mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
             } catch(IOException|RuntimeException e) {
@@ -458,12 +532,20 @@ public class MobileRelayClientService {
         if(!active() || versionObjectStore==null || !versionBackupRunning.compareAndSet(false,true)) return;
         int pending=0;
         long generation=versionBackupGeneration.get();
+        JsonNode consent=null;
         try {
             CatalogSession session=beginCatalogSession(catalogAccountScope());
             versionBackupScope=session.scope();
-            JsonNode consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
+            consent=backupJson(session,"GET","/api/mobile/backup-consent",null);
             if(!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",0,"lastError","");return;
+            }
+            if(quotaPaused(consent)) {
+                // Still send pending history deletions: they free the space this pause is waiting for, and a
+                // completed one changes the fingerprint so the next run tries the upload again.
+                requireCatalogAccountScope(session.scope());
+                purgeDeletedHistory(session);
+                return; // status stays quota_full with its message
             }
             pushDirectory();requireCatalogAccountScope(session.scope());
             purgeDeletedHistory(session);
@@ -520,6 +602,7 @@ public class MobileRelayClientService {
             if(e instanceof java.util.concurrent.CancellationException) {
                 versionBackupStatus=Map.of("state","disabled","pendingObjects",Math.max(0,pending),"lastError","");return;
             }
+            if(e instanceof QuotaFullException full) { pauseForQuota(consent,full,pending); return; }
             if(e instanceof InterruptedException) Thread.currentThread().interrupt();
             String message=e instanceof IOException && e.getMessage()!=null
                     && (e.getMessage().contains("本地版本") || e.getMessage().contains("Local versions")) ? e.getMessage()
@@ -535,10 +618,12 @@ public class MobileRelayClientService {
 
     void syncFileBackups() {
         if (!active() || !backupRunning.compareAndSet(false, true)) return;
+        JsonNode consent = null;
         try {
             CatalogSession session = beginCatalogSession(catalogAccountScope());
-            JsonNode consent = backupJson(session, "GET", "/api/mobile/backup-consent", null);
+            consent = backupJson(session, "GET", "/api/mobile/backup-consent", null);
             if (!consent.path("enabled").asBoolean() || !cloudAllowed(consent,"canWrite")) return;
+            if (quotaPaused(consent)) return;
             pushDirectory();
             requireCatalogAccountScope(session.scope());
             String device = deviceId();
@@ -609,6 +694,7 @@ public class MobileRelayClientService {
                         requireCatalogAccountScope(session.scope());
                         if (response.statusCode() != 200) throw new IOException("Backup upload rejected");
                         JsonNode result = mapper.readTree(response.body());
+                        if (isQuotaFull(result)) throw quotaFull(result);
                         if (result.path("code").asInt(0) != 0 || !hash.equals(result.path("sha256").asText()))
                             throw new IOException("Backup upload rejected");
                     }
@@ -621,6 +707,7 @@ public class MobileRelayClientService {
                         + "&fileId=" + queryValue(old.path("id").asText()), null);
             }
         } catch (Exception e) {
+            if (e instanceof QuotaFullException full) { pauseForQuota(consent, full, 1); return; }
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("Cloud file backup incomplete; will retry on next scheduled check ({})", e.getClass().getSimpleName());
         } finally { backupRunning.set(false); }

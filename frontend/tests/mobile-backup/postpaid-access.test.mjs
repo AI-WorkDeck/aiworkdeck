@@ -49,3 +49,26 @@ test('missing monetary values are not rendered as zero', () => {
   assert.equal(component.methods.money.call(vm, undefined), '—')
   assert.equal(component.methods.money.call(vm, 100), '$1.00')
 })
+// dev-board#2240
+test('full cloud space shows its own reason, not the generic pending text', async () => {
+  const html = await render({ enabled: true, subscriptionActive: true, objectBackup: { state: 'quota_full', lastError: 'Your 3 GB cloud backup space is full.' } })
+  assert.match(html, /mobileBackup\.storageFull/)
+  assert.match(html, /Your 3 GB cloud backup space is full\./)
+  assert.doesNotMatch(html, /mobileBackup\.objectPending/)
+})
+test('an ended plan, paused writes and unaccepted terms each get their own text', async () => {
+  const on = { enabled: true }
+  assert.match(await render({ ...on, subscriptionActive: false }), /mobileBackup\.planEnded/)
+  assert.match(await render({ ...on, cloudAccess: { canWrite: false }, billing: { accepted: true } }), /mobileBackup\.writesPaused/)
+  assert.match(await render({ ...on, cloudAccess: { canWrite: false } }), /mobileBackup\.accessRequired/)
+  assert.match(await render({ ...on, subscriptionActive: false }), /mobileBackup\.paused/)
+})
+test('only opening the dialog asks for an immediate retry; background checks do not', async () => {
+  const asked = []
+  const methods = new Function('getMobileBackupConsent', script)(async (o) => { asked.push(o); return { available: true, decided: true } }).methods
+  const vm = { ...component.data(), ...methods, stopped: false }
+  await methods.refresh.call(vm, { prompt: true }); clearTimeout(vm.timer)
+  await methods.openDialog.call(vm); clearTimeout(vm.timer)
+  assert.deepEqual(asked.map(o => !!o?.retry), [false, true])
+  assert.equal(vm.open, true)
+})

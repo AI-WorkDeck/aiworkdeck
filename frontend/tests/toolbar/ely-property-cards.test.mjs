@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CN_FONT_SIZES, PT_FONT_SIZES } from '../../src/utils/paragraphFormat.js'
+import { editNotAppliedNotice } from '../../src/utils/editNotApplied.js'
 import * as viewPrefs from '../../src/utils/editorViewPrefs.js'
 import zh from '../../src/locales/zh-CN/editor.js'
 import en from '../../src/locales/en-US/editor.js'
@@ -17,10 +18,10 @@ function loadToolbarComponent() {
   const script = TOOLBAR_SRC.slice(TOOLBAR_SRC.indexOf('<script>') + 8, TOOLBAR_SRC.indexOf('</script>'))
   return new Function(
     'bindHorizontalWheel', 'watchScrollEdges', 'isEnglish', 'host',
-    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'ParagraphFormatPanel', 'SystemFontsPanel',
+    'CN_FONT_SIZES', 'PT_FONT_SIZES', 'ParagraphFormatPanel', 'SystemFontsPanel', 'editNotAppliedNotice',
     ...Object.keys(viewPrefs),
     script.replace(/^import .*$/gm, '').replace('export default', 'return'),
-  )(() => () => {}, () => () => {}, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, {}, {}, ...Object.values(viewPrefs))
+  )(() => () => {}, () => () => {}, () => false, {}, CN_FONT_SIZES, PT_FONT_SIZES, {}, {}, editNotAppliedNotice, ...Object.values(viewPrefs))
 }
 
 function makeToolbarVm(customHandler) {
@@ -29,6 +30,8 @@ function makeToolbarVm(customHandler) {
   const emitted = []
   const vm = {
     $t: (k) => k.split('.').slice(1).reduce((v, p) => v && v[p], zh) || k,
+    $te: (k) => !!k.split('.').slice(1).reduce((v, p) => v && v[p], zh),
+    $i18n: { locale: 'zh-CN' },
     $emit: (e, p) => emitted.push([e, p]),
     $refs: {},
     calls,

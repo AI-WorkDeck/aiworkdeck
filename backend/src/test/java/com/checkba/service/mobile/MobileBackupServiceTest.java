@@ -63,7 +63,7 @@ class MobileBackupServiceTest {
         when(manifests.findByUserIdAndDeviceIdAndProjectKey(1L,"desktop","42")).thenReturn(Optional.of(manifest));
         assertThrows(IllegalArgumentException.class,()->service.pull(1L,"desktop","42","2",UUID.randomUUID().toString()));
         verifyNoInteractions(blobs,transfers);
-        verify(quota,never()).requirePersistentCapacity(anyLong(),anyLong());
+        verify(quota,never()).requireBackupCapacity(anyLong(),anyLong());
     }
     @Test void previewUsesManifestSizeAndDoesNotChangeGeneralTransfers() {
         MobileProjectManifest manifest=new MobileProjectManifest();
@@ -101,7 +101,7 @@ class MobileBackupServiceTest {
     }
     @Test void exhaustedQuotaDoesNotReadOrCreateAnyBackupObject() {
         user.setFileCloudBackupEnabled(true);
-        doThrow(new IllegalArgumentException("quota")).when(quota).requirePersistentCapacity(1L,2);
+        doThrow(new IllegalArgumentException("quota")).when(quota).requireBackupCapacity(1L,2);
         assertThrows(IllegalArgumentException.class,()->service.put(1L,"desktop","42","2",UUID.randomUUID().toString(),
                 "sample.pdf","sample.pdf",null,"a".repeat(64),new ByteArrayInputStream(new byte[2]),2));
         verifyNoInteractions(blobs);

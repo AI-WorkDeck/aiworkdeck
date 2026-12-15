@@ -39,6 +39,10 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000 // 周期检查
 // D40：清单网络失败（国际站只有 GitHub 一个地址，慢链路首查常超时）后几分钟内再查，最多两次，
 // 否则要等 6 小时下一轮；验签/格式错误不重试（换个时间也不会变成真的）。
 const MANIFEST_RETRY_DELAYS_MS = [3 * 60 * 1000, 10 * 60 * 1000]
+// dev-board#2389: inside one check, a manifest that could not be fetched (connection reset, timeout, 5xx; not a
+// rejected signature or a 4xx) is tried again after these pauses before the check counts as failed. From Beijing the
+// GitHub manifest often resets the first connection or two; a manual "check now" should not fail on that.
+const MANIFEST_FETCH_RETRY_DELAYS_MS = [2000, 6000]
 const VERIFY_BLOCKED_AFTER = 3
 const MAX_COMPONENT_BYTES = 512 * 1024 * 1024
 const MAX_INSTALLER_BYTES = 4 * 1024 * 1024 * 1024
@@ -243,9 +247,28 @@ function createUpdateService(ctx, hooks = {}) {
     return { ...state, effectiveVersion: overlay.effectiveVersion(ctx) }
   }
 
+  const fetchRetryDelays = Array.isArray(hooks.fetchRetryDelaysMs) ? hooks.fetchRetryDelaysMs : MANIFEST_FETCH_RETRY_DELAYS_MS
+  // A failure worth another try in the same check: the network, not the content (db#2389).
+  const transient = (e) => !(e && e.manifestRejected) && !/^HTTP 4\d\d\b/.test(String((e && e.message) || ''))
+
+  // Every round tries the URLs in order (mirror first, then GitHub); the next round only after a pause, and only
+  // while every failure so far was transient.
   async function fetchManifest() {
+    let lastErr = null
+    for (let round = 0; ; round++) {
+      let retryable = true
+      try { return await fetchManifestOnce() } catch (e) { lastErr = e; retryable = !!e.allTransient }
+      if (!retryable || round >= fetchRetryDelays.length) break
+      logEvent('manifest-retry', { round: round + 1, inMs: fetchRetryDelays[round], error: String((lastErr && lastErr.message) || lastErr) })
+      await new Promise(r => setTimeout(r, fetchRetryDelays[round]))
+    }
+    throw lastErr
+  }
+
+  async function fetchManifestOnce() {
     const urls = manifestUrls(chosenSite(ctx.dataDir))
     let lastErr = null
+    let allTransient = urls.length > 0
     for (const url of urls) {
       try {
         const m = await fetchUrl(url, { maxBytes: 1024 * 1024 })
@@ -265,9 +288,10 @@ function createUpdateService(ctx, hooks = {}) {
         return parsed
       } catch (e) {
         lastErr = e
+        if (!transient(e)) allTransient = false
       }
     }
-    throw Object.assign(lastErr || new Error('manifest 不可达'), { manifestFailed: true })
+    throw Object.assign(lastErr || new Error('manifest 不可达'), { manifestFailed: true, allTransient })
   }
 
   // D40：清单网络失败后的短间隔重试（一次性定时器，不叠加；成功一次就清零）

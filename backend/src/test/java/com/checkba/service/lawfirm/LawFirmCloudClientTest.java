@@ -234,6 +234,10 @@ class LawFirmCloudClientTest {
         assertEquals("星河医疗器械有限公司", hit.get("clientName"));
         assertEquals("合成律师 account-" + lawyerA, hit.get("ownerName"));
         assertNull(hit.get("relationPath"), "看不到档案的律师拿不到关系链");
+        String reason = String.valueOf(hit.get("reason"));
+        assertTrue(reason.startsWith(String.valueOf(hit.get("ruleTitle")) + " — ") && reason.contains("星河医疗器械有限公司"),
+                "命中原因与本机同一格式「规则 — 命中对象（命中主体）」：" + reason);
+        assertFalse(reason.contains("林海持有"), "原因里不带关系链：" + reason);
         Map<String, Object> own = ((List<Map<String, Object>>) call(lawyerA, "clients.conflictSearch",
                 Map.of("clientName", "另一委托人有限公司", "counterpartyName", "林海")).get("hits")).get(0);
         assertEquals("林海持有星河控股集团有限公司 80% 股权；星河控股集团有限公司持有星河医疗器械有限公司 55% 股权", own.get("relationPath"));

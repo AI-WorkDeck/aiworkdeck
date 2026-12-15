@@ -103,7 +103,8 @@
       @visual-review="runVisualReview"
       @toggle-semantic-writing="toggleSemanticWriting"
       @toggle-writing-assistance="toggleWritingAssistance"
-      @changed="onDocModified"
+      @changed="inputError = ''; onDocModified()"
+      @not-applied="showEditNotApplied"
       @ui-state="onToolbarState"
       @focus-editor="focusEditor"
       @ai-format="onToolbarAiFormat"
@@ -134,10 +135,6 @@
       <text user-select>{{ engineNotice }}</text>
       <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="engineNotice = ''">×</button>
     </view>
-    <view v-if="inputError" class="libre-input-error" role="alert">
-      <text>{{ inputError }}</text>
-      <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="inputError = ''">×</button>
-    </view>
     <!-- review-overview-open：审阅概览现在浮在画布右侧（不挤宽画布），画布上的
          宿主浮层据此让出面板宽度，见样式 .libre-review-overview 之后那一段。 -->
     <view class="libre-body" :class="{ 'review-overview-open': reviewOverviewShown, 'review-en': reviewPanelEn }">
@@ -152,6 +149,14 @@
       />
       <view class="libre-canvas-wrap">
         <view :id="hostId" class="libre-host" :class="{ 'libre-host-loading': loadingOverlayVisible }"></view>
+        <!-- 修改未生效（V01）：浮在画布顶部，不占版面，标尺、正文和选区都不动 -->
+        <view v-if="inputError" class="libre-not-applied" role="alert">
+          <view class="libre-not-applied-text">
+            <text class="libre-not-applied-title">{{ inputErrorTitle || $t('editor.notApplied.title') }}</text>
+            <text class="libre-not-applied-reason" user-select>{{ inputError }}</text>
+          </view>
+          <button :title="$t('common.close')" type="button" :aria-label="$t('common.close')" @click="inputError = ''">×</button>
+        </view>
         <!-- 改字 stale 提示条：绝对定位叠在画布顶部，非阻塞；不依赖审阅面板开着 -->
         <EvidenceStaleBar
           class="libre-stale-bar"
@@ -259,7 +264,8 @@ import { anchorHash } from '@/utils/anchorHash.js'
 import { StaleQueue } from '@/utils/evidenceStaleQueue.js'
 import { createAnchorChecker, resolveKeepText } from '@/composables/useEvidenceAnchors.js'
 import { EVIDENCE_CHANGED_EVENT } from '@/utils/evidenceEvents.js'
-import { DOC_MUTATED_EVENT } from '@/utils/docEvents.js'
+import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT } from '@/utils/docEvents.js'
+import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import { buildAiFormatPrompt, buildAiSelectionRevisePrompt, AI_PROMPT_EVENT } from '@/utils/paragraphFormat.js'
 import { getResolvedTheme, activeSkinTokens, APP_THEME_EVENT } from '@/utils/appTheme.js'
 // 懒建：只有 PPT 路径会用到（组件脚本在多个测试桩里求值，模块顶层不调导入）
@@ -447,7 +453,8 @@ export default {
       navigationCurrentItem: null,
       presenting: false,
       navigationStructureKey: 0,
-      inputError: '',
+      inputError: '', // 修改未生效的原因；空 = 不显示
+      inputErrorTitle: '',
       navigationContentKey: 0,
       // 状态用 key 存（editor.status.* 命名空间），显示时经 $t 取文案；
       // isError/displayStatus 与「安静保存」的自比较全部按 key 判断，
@@ -566,6 +573,8 @@ export default {
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
+      // 提示「修改未生效」时，这里说的是之前的内容，不能让人读成刚才那处改动已保存（V01）
+      if (this.inputError) return this.$t('editor.notApplied.earlierSaved')
       return this.$t('editor.status.' + (this.file.fileSize > 0 || this._savedOnce ? 'saved' : 'noPendingChanges'))
     },
     displayStatus() {
@@ -718,6 +727,7 @@ export default {
     // 之前的清单。宿主在命令返回时补这一发，面板不必再依赖那条边沿。
     this._onDocMutated = (p) => this.onDocMutatedEvent(p)
     uni.$on(DOC_MUTATED_EVENT, this._onDocMutated)
+    uni.$on(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
     // 修订署名：本地缓存里没有展示名时问一次后端，拿到就补给引擎——空名字会让
     // 引擎按自己的兜底把用户本人的修订全署成「未知作者」。不 await：解析慢了也
     // 不该拖住 boot，loadDocument 到点会用那一刻已知的名字。
@@ -770,6 +780,7 @@ export default {
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this._onVisibilityChange)
     if (this._onThemeChanged) { uni.$off(APP_THEME_EVENT, this._onThemeChanged); this._onThemeChanged = null }
     if (this._onDocMutated) { uni.$off(DOC_MUTATED_EVENT, this._onDocMutated); this._onDocMutated = null }
+    uni.$off(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
     // Autosave timers die with the instance. Any still-dirty edits were flushed
     // by the closer (closeFile / evictLibreInstance await flushSave first) —
     // export needs the live webview, so saving from here is already too late.
@@ -1618,8 +1629,7 @@ export default {
           if (msg.down) this._pointerDownAt = Date.now()
           else this._pointerUpAt = Date.now()
         } else if (msg.type === 'input-error') {
-          const key = msg.code ? 'editor.inputErrors.' + msg.code : ''
-          this.inputError = key && this.$te(key) ? this.$t(key) : String(msg.message || '')
+          this.showEditNotApplied(msg, { sure: msg.refused === true })
         } else if (msg.type === 'modified') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           if (this.inputError) this.inputError = ''
@@ -2882,6 +2892,12 @@ export default {
       if (!payload || !payload.fileId) return
       this.$emit('open-evidence-target', payload)
     },
+    showEditNotApplied(result, opts) {
+      if (result?.undone === 0 || result?.redone === 0) return // 没有可撤销 / 重做的步骤，不是修改失败
+      const notice = editNotAppliedNotice(result, opts, { t: this.$t, te: this.$te, locale: this.$i18n.locale })
+      this.inputErrorTitle = notice.title
+      this.inputError = notice.reason
+    },
     // 宿主广播「这份文档刚被 AI 写过一笔」（dev-board#460）。只刷自己这一份：
     // 保活池里同时挂着好几个编辑器实例，别的实例跟着重读纯属浪费 office 线程。
     // 面板是 v-if，没开就没有要刷的东西。
@@ -2889,6 +2905,7 @@ export default {
       if (!this.file) return
       const fid = payload && payload.fileId
       if (fid != null && String(fid) !== String(this.file.id)) return
+      this.inputError = ''
       this.navigationStructureKey++
       this.navigationContentKey++
       this.uiRefreshKey++
@@ -2899,6 +2916,9 @@ export default {
         clearTimeout(this._reviewRefreshTimer)
         this.reviewRefreshKey++
       }
+    },
+    onDocEditFailed({ fileId, result } = {}) {
+      if (this.file && String(fileId) === String(this.file.id)) this.showEditNotApplied(result, { source: 'ai' })
     },
     // PPT Present (patrol 1202-2210): the show plays full screen — the editor (toolbar with the show
     // controls + canvas) fills the screen; the slide strip follows the show. Leaving full screen
@@ -3656,6 +3676,16 @@ export default {
 .libre-memory-renew-card { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(420px, calc(100% - 32px)); padding: 16px; border-radius: 8px; background: var(--awd-surface); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
 .libre-memory-renew-title { font-size: 14px; color: var(--awd-text); text-align: center; }
 .libre-memory-renew-input { box-sizing: border-box; width: 100%; height: 72px; padding: 6px 8px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: 6px; background: var(--awd-surface); color: var(--awd-text); }
+.libre-not-applied { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 28; box-sizing: border-box;
+  display: flex; align-items: flex-start; gap: 8px; width: max-content; max-width: min(560px, calc(100% - 24px)); padding: 8px 12px;
+  border: 1px solid var(--awd-border); border-inline-start: 3px solid var(--awd-danger); border-radius: 6px;
+  background: var(--awd-surface); box-shadow: var(--awd-shadow-md); font-size: 13px; line-height: 1.5; }
+.libre-not-applied-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.libre-not-applied-title { font-weight: 600; color: var(--awd-danger-text); }
+.libre-not-applied-reason { color: var(--awd-text); }
+.libre-not-applied button { flex-shrink: 0; margin: 0; padding: 0 6px; font-size: 18px; line-height: 20px; background: transparent; color: var(--awd-text-2); }
+.libre-body.review-overview-open .libre-not-applied { left: calc(50% - 160px); max-width: min(560px, calc(100% - 344px)); }
+.libre-body.review-overview-open.review-en .libre-not-applied { left: calc(50% - 216px); max-width: min(560px, calc(100% - 456px)); }
 .libre-input-error button { margin: 0 0 0 auto; padding: 0 8px; font-size: 18px; line-height: 24px; background: transparent; color: inherit; }
 .libre-editor-wrapper { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--awd-surface); }
 /* PPT Present (patrol 1202-2210): only the show controls and the stage while presenting. */

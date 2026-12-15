@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Scrivi note del relatore",
     "office_audit_structure": "Verifica struttura del documento"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste, quindi non è stato modificato nulla. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },
+  notApplied: {
+    title: "Questa modifica non è stata applicata",
+    titleUnsure: "Questa modifica potrebbe non essere stata applicata del tutto",
+    titleAi: "La modifica dell’IA non è stata applicata",
+    reason: "Riprova. Se il problema continua, annulla l’ultima operazione o riapri il documento.",
+    reasonUnsure: "L'editor non ha risposto in tempo. Controlli il documento prima di riprovare.",
+    reasonAi: "Il motivo è indicato nella chat.",
+    earlierSaved: "Modifiche precedenti salvate",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "La selezione comprende più celle della tabella mentre le eliminazioni di altre persone sono nascoste. Modifica una cella alla volta oppure passa alla vista «Markup incorporato»." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "L’intervallo da ordinare contiene celle unite. Separale prima di ordinare.",
     "SHEET_SORT_FAILED": "Ordinamento non riuscito. Rileggi e controlla il foglio prima di riprovare.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} corrispondenze",
     "findFailed": "Ricerca non riuscita",
-    "replaceFailed": "Sostituzione non riuscita",
+    
     "nothingReplaced": "Nulla da sostituire",
     "tableGroup": "Tabella",
     "rowAbove": "Inserisci riga sopra",
@@ -891,7 +900,7 @@ export default {
     "reset": "Ricarica",
     "apply": "Applica",
     "readFailed": "Impossibile leggere il formato del paragrafo corrente",
-    "applyFailed": "Impossibile impostare il formato del paragrafo",
+    
     "badSpacing": "La spaziatura prima e dopo deve essere un numero maggiore o uguale a 0",
     "badLineValue": "Il valore dell'interlinea è fuori intervallo",
     "wholeDoc": "Intero documento",

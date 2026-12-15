@@ -26,7 +26,16 @@ export default {
     "office_ppt_write_notes": "Write speaker notes",
     "office_audit_structure": "Audit document structure"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden, so nothing was changed. Edit one cell at a time, or switch to the “Inline markup” view." },
+  notApplied: {
+    title: "This change did not apply",
+    titleUnsure: "This change may not have applied fully",
+    titleAi: "The AI change did not apply",
+    reason: "Try again. If it still fails, undo the last step or reopen the document.",
+    reasonUnsure: "The editor did not answer in time. Check the document before you try again.",
+    reasonAi: "See the chat for the reason.",
+    earlierSaved: "Earlier changes saved",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "The selection spans several table cells while other people's deletions are hidden. Edit one cell at a time, or switch to the “Inline markup” view." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "The sort range contains merged cells. Unmerge them before sorting.",
     "SHEET_SORT_FAILED": "Sorting failed. Read the worksheet again before retrying.",
@@ -570,7 +579,6 @@ export default {
     matchPosition: '{index} / {total}',
     matchTotal: '{total} matches',
     findFailed: 'Search failed',
-    replaceFailed: 'Replace failed',
     nothingReplaced: 'Nothing to replace',
     // Table context group: only shown when the cursor sits inside a table
     tableGroup: 'Table',
@@ -885,7 +893,6 @@ export default {
     reset: 'Reload',
     apply: 'Apply',
     readFailed: 'Could not read the current paragraph format',
-    applyFailed: 'Could not set the paragraph format',
     badSpacing: 'Spacing before and after must be numbers of 0 or more',
     badLineValue: 'Line spacing value is out of range',
     wholeDoc: 'Whole Document',

@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Viết ghi chú diễn giả",
     "office_audit_structure": "Kiểm tra cấu trúc tài liệu"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn, nên không có gì được thay đổi. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
+  notApplied: {
+    title: "Thay đổi này chưa được áp dụng",
+    titleUnsure: "Thay đổi này có thể chưa được áp dụng đầy đủ",
+    titleAi: "Thay đổi của AI chưa được áp dụng",
+    reason: "Hãy thử lại. Nếu vẫn không được, hãy hoàn tác bước cuối hoặc mở lại tài liệu.",
+    reasonUnsure: "Trình soạn thảo không phản hồi kịp. Hãy kiểm tra tài liệu trước khi thử lại.",
+    reasonAi: "Xem lý do trong cuộc trò chuyện.",
+    earlierSaved: "Đã lưu các thay đổi trước đó",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "Vùng chọn trải trên nhiều ô của bảng trong khi các phần xóa của người khác đang bị ẩn. Hãy chỉnh sửa từng ô một, hoặc chuyển sang chế độ xem “Đánh dấu nội tuyến”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Vùng sắp xếp có các ô đã hợp nhất. Hãy hủy hợp nhất trước khi sắp xếp.",
     "SHEET_SORT_FAILED": "Sắp xếp thất bại. Đọc lại và kiểm tra trang tính trước khi thử lại.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} kết quả khớp",
     "findFailed": "Tìm kiếm thất bại",
-    "replaceFailed": "Thay thế thất bại",
+    
     "nothingReplaced": "Không có gì để thay thế",
     "tableGroup": "Bảng biểu",
     "rowAbove": "Chèn hàng phía trên",
@@ -891,7 +900,7 @@ export default {
     "reset": "Tải lại",
     "apply": "Áp dụng",
     "readFailed": "Không thể đọc định dạng đoạn văn hiện tại",
-    "applyFailed": "Không thể thiết lập định dạng đoạn văn",
+    
     "badSpacing": "Khoảng cách trước và sau đoạn phải là số lớn hơn hoặc bằng 0",
     "badLineValue": "Giá trị giãn dòng nằm ngoài phạm vi hợp lệ",
     "wholeDoc": "Toàn bộ tài liệu",

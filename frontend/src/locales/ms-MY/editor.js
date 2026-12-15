@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Tulis nota pembentang",
     "office_audit_structure": "Semak struktur dokumen"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan, jadi tiada apa-apa yang diubah. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },
+  notApplied: {
+    title: "Perubahan ini tidak digunakan",
+    titleUnsure: "Perubahan ini mungkin tidak digunakan sepenuhnya",
+    titleAi: "Perubahan AI tidak digunakan",
+    reason: "Cuba lagi. Jika masih gagal, buat asal langkah terakhir atau buka semula dokumen.",
+    reasonUnsure: "Editor tidak memberi respons dalam masa yang ditetapkan. Semak dokumen sebelum mencuba lagi.",
+    reasonAi: "Lihat sebabnya dalam sembang.",
+    earlierSaved: "Perubahan terdahulu disimpan",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "Pilihan merangkumi beberapa sel jadual sementara pemadaman orang lain disembunyikan. Edit satu sel pada satu masa, atau tukar ke paparan “Penanda sebaris”." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Julat pengisihan mengandungi sel yang digabungkan. Nyahgabungkan sel sebelum mengisih.",
     "SHEET_SORT_FAILED": "Pengisihan gagal. Baca semula dan semak helaian sebelum mencuba lagi.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} padanan",
     "findFailed": "Carian gagal",
-    "replaceFailed": "Penggantian gagal",
+    
     "nothingReplaced": "Tiada apa-apa untuk diganti",
     "tableGroup": "Jadual",
     "rowAbove": "Sisip baris di atas",
@@ -891,7 +900,7 @@ export default {
     "reset": "Muat semula",
     "apply": "Guna",
     "readFailed": "Tidak dapat membaca format perenggan semasa",
-    "applyFailed": "Tidak dapat menetapkan format perenggan",
+    
     "badSpacing": "Jarak sebelum dan selepas mestilah nombor 0 atau lebih",
     "badLineValue": "Nilai jarak baris berada di luar julat yang sah",
     "wholeDoc": "Keseluruhan Dokumen",

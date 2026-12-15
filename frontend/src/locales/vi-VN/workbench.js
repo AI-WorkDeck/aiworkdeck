@@ -77,6 +77,10 @@ export default {
     "close": "Đóng",
     "unreachable": "Hiện không thể kết nối dịch vụ đám mây nên không mở được sao lưu tệp lên đám mây. Vui lòng thử lại sau; tệp trên máy của bạn không bị ảnh hưởng.",
     "awaitingSync": "Đang chờ đồng bộ",
+    "storageFull": "Dung lượng đám mây đã đầy",
+    "paused": "Đã tạm dừng",
+    "planEnded": "Gói của bạn không hoạt động nên các bản sao lưu đám mây mới đã tạm dừng. Việc sao lưu sẽ tiếp tục sau khi bạn gia hạn. Tệp cục bộ không bị ảnh hưởng.",
+    "writesPaused": "Sao lưu đám mây đã tạm dừng do trạng thái thanh toán của tài khoản. Hãy kiểm tra trong Tài khoản và thanh toán. Tệp cục bộ không bị ảnh hưởng.",
     "syncing": "Đang đồng bộ hóa",
     "objectPending": "Các phiên bản tệp lớn chưa sao lưu xong. Tệp cục bộ và các phiên bản vẫn được giữ nguyên.",
     "objectSyncing": "Đang đồng bộ hóa các phiên bản tệp lớn. Hãy giữ tệp cục bộ cho đến khi hoàn tất."

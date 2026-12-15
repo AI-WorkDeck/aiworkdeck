@@ -25,7 +25,16 @@ export default {
     "office_ppt_write_notes": "Sprekersnotities schrijven",
     "office_audit_structure": "Documentstructuur controleren"
 },
-  inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn, dus er is niets gewijzigd. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },
+  notApplied: {
+    title: "Deze wijziging is niet toegepast",
+    titleUnsure: "Deze wijziging is mogelijk niet volledig toegepast",
+    titleAi: "De AI-wijziging is niet toegepast",
+    reason: "Probeer het opnieuw. Lukt het nog steeds niet, maak dan de laatste stap ongedaan of open het document opnieuw.",
+    reasonUnsure: "De editor reageerde niet op tijd. Controleer het document voordat u het opnieuw probeert.",
+    reasonAi: "De reden staat in de chat.",
+    earlierSaved: "Eerdere wijzigingen opgeslagen",
+  },
+  inputErrors: { "EDIT_SPANS_CELLS": "De selectie beslaat meerdere tabelcellen terwijl verwijderingen van anderen verborgen zijn. Bewerk één cel tegelijk of schakel over naar de weergave ‘Inline-opmaak’." },
   sheetErrors: {
     "SHEET_SORT_MERGED_RANGE": "Het sorteerbereik bevat samengevoegde cellen. Maak de samenvoeging ongedaan voordat u sorteert.",
     "SHEET_SORT_FAILED": "Sorteren mislukt. Lees en controleer het werkblad voordat u het opnieuw probeert.",
@@ -562,7 +571,7 @@ export default {
     "matchPosition": "{index} / {total}",
     "matchTotal": "{total} resultaten",
     "findFailed": "Zoeken mislukt",
-    "replaceFailed": "Vervangen mislukt",
+    
     "nothingReplaced": "Niets om te vervangen",
     "tableGroup": "Tabel",
     "rowAbove": "Rij erboven invoegen",
@@ -891,7 +900,7 @@ export default {
     "reset": "Herladen",
     "apply": "Toepassen",
     "readFailed": "Kon de huidige alinea-opmaak niet lezen",
-    "applyFailed": "Kon de alinea-opmaak niet instellen",
+    
     "badSpacing": "Afstand voor en na moeten getallen van 0 of hoger zijn",
     "badLineValue": "Waarde voor regelafstand valt buiten het geldige bereik",
     "wholeDoc": "Volledig document",

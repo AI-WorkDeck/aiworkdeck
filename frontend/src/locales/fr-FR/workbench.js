@@ -77,6 +77,10 @@ export default {
     "close": "Fermer",
     "unreachable": "Le service cloud est injoignable pour le moment, la sauvegarde cloud des fichiers ne peut donc pas s'ouvrir. Réessayez plus tard ; vos fichiers locaux ne sont pas affectés.",
     "awaitingSync": "Synchronisation en attente",
+    "storageFull": "Espace cloud plein",
+    "paused": "En pause",
+    "planEnded": "Votre forfait n'est pas actif : les nouvelles sauvegardes cloud sont en pause. Elles reprendront après le renouvellement. Les fichiers locaux ne sont pas affectés.",
+    "writesPaused": "La sauvegarde cloud est en pause en raison de l'état de facturation de votre compte. Consultez la page Compte et facturation. Les fichiers locaux ne sont pas affectés.",
     "syncing": "Synchronisation",
     "objectPending": "Les versions des fichiers volumineux ne sont pas encore terminées d'être sauvegardées. Les fichiers et versions locaux sont conservés.",
     "objectSyncing": "Synchronisation des versions de fichiers volumineux. Conservez vos fichiers locaux jusqu'à la fin de l'opération."

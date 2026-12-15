@@ -466,7 +466,7 @@ test('仅上传网络/超时/5xx有恢复资格，取消及4xx没有', async () 
 test('编辑器健康监听忽略迟到初始响应，卸载清理订阅且迟到事件不能触发保存', async () => {
   const gate = deferred(); let handler, unsubscribed = 0
   const backend = { getHealth: () => gate.promise, onHealthChanged: fn => { handler = fn; return () => unsubscribed++ } }
-  const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'host', 'uni', body)(...Object.values(barriers), null, null, null, { backend }, { $off() {} })
+  const opts = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'host', 'uni', 'DOC_EDIT_FAILED_EVENT', body)(...Object.values(barriers), null, null, null, { backend }, { $off() {} }, 'awd:doc-edit-failed')
   const vm = makeVm({ backendHealthRecoverySeq: 0, backendHealthState: null, backendFailedUpload: null })
   const watching = opts.methods.watchBackendHealth.call(vm)
   handler({ state: 'failed', ok: false, updatedAt: 2 })

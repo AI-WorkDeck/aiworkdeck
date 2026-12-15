@@ -7,6 +7,8 @@ import com.checkba.service.AppLanguageService;
 import com.checkba.service.LangText;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 利冲命中的「法规依据」按律所所在法域给出（dev-board#2016）。
@@ -58,12 +60,29 @@ final class ConflictCitations {
         };
     }
 
-    /** 无冲突时的摘要（G0_CLEAR）。 */
+    /** 句首的内部规则码：「【G0_CLEAR】」「【RED · R2_RETAINER_ADVERSARY】」「Y1_… - 」。 */
+    private static final Pattern RULE_CODE_PREFIX = Pattern.compile("^(?:【(?:[A-Z]+ · )?([A-Z]\\d_[A-Z_]+)】|([A-Z]\\d_[A-Z_]+) - )\\s*");
+
+    /**
+     * 去掉句首的内部规则码（dev-board#2260）。新生成的文字不再带码；旧记录落库时带着，读出来给人看之前过一遍。
+     * 规则码本身走 ruleCode / primaryRuleCode 字段。
+     */
+    static String withoutRuleCode(String text) {
+        return text == null ? null : RULE_CODE_PREFIX.matcher(text).replaceFirst("");
+    }
+
+    /** 句首的规则码；没有时为 null。 */
+    static String ruleCodeOf(String text) {
+        Matcher m = RULE_CODE_PREFIX.matcher(text == null ? "" : text);
+        return m.find() ? (m.group(1) != null ? m.group(1) : m.group(2)) : null;
+    }
+
+    /** 无冲突时的摘要。 */
     String clearSummary() {
         String scope = LangText.of("经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。",
                 "no conflict found across the firm's active matters, retainer clients, former clients and related parties.");
         String sep = LangText.of("：", ": ");
-        return "【G0_CLEAR】" + cite(Rule.CLEAR) + sep + scope;
+        return cite(Rule.CLEAR) + sep + scope;
     }
 
     private String stateNote() {

@@ -7,7 +7,7 @@ import { beginCheckpointSaveBarrier, endCheckpointSaveBarrier, checkpointSaveBar
 import { sendEditorResult, getFileDetail, getCheckpointRestoreWriteState, fetchProjectFileBytes, createComparisonFile } from '@/services/api.js'
 import { isDocxDoc, runDocxComparison } from '@/utils/docxComparison.js'
 import { createSerialQueue } from '@/utils/asyncSerialize.js'
-import { DOC_MUTATED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction } from '@/utils/docEvents.js'
+import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDocMutatingAction, isDocEditAction } from '@/utils/docEvents.js'
 import { actionBudgetMs } from '@/composables/zetaOfficeRelay.js'
 import { agentPdfExportResult } from './agentPdfExport.js'
 import { createProjectVersionActionRunner, createProjectVersionMergeApi, versionActionMayWrite } from '@/utils/projectVersionAction.js'
@@ -405,6 +405,20 @@ export const agentClientActionMethods = {
                 ? this.resolveLibreExecutorFileId(this.libreOfficeExecutor) : null
             try { uni.$emit(DOC_MUTATED_EVENT, { fileId }) } catch (e) { /* ignore */ }
         }, DOC_MUTATED_DEBOUNCE_MS)
+    },
+
+    notifyDocEditFailed(action, result) {
+        try {
+            if (!isDocEditAction(action)) return
+            const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null
+            // 防抖里还压着前一笔成功的通知：先发掉，别让它晚到、把这条提示收走
+            if (this._docMutatedTimer) {
+                clearTimeout(this._docMutatedTimer)
+                this._docMutatedTimer = null
+                uni.$emit(DOC_MUTATED_EVENT, { fileId })
+            }
+            uni.$emit(DOC_EDIT_FAILED_EVENT, { fileId, result })
+        } catch (e) { /* 只是提示，不能影响给模型的回执 */ }
     },
 
     /**
@@ -1146,6 +1160,8 @@ export const agentClientActionMethods = {
             // 写入类命令写完了 → 通知编辑器刷新审阅面板（dev-board#460）。只读命令
             // 不发（白费一轮往返），失败的也不发（什么都没写成）。
             if (successFlag && isDocMutatingAction(commandAction)) this.notifyDocMutated()
+            // 没写成的写入类命令 → 编辑器里说清「AI 的这次修改未生效」（V01）；随后写成了就自动收起。
+            else if (result && !successFlag) this.notifyDocEditFailed(commandAction, result)
             await sendEditorResult(conversationId, requestId, successFlag, resultPayload, successFlag ? (result && result.error) || null : failReason)
         } catch (e) {
             console.error('[ProjectOverview] LibreOffice command error:', e)

@@ -1799,7 +1799,7 @@ public class LawFirmManagementService {
                 .feeMode("RETAINER")
                 .contractAmountCents(80_000_000L) // 80万元
                 .conflictRiskLevel("GREEN")
-                .conflictSummary("【G0_CLEAR】全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
+                .conflictSummary("全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
                 .conflictHitsJson("[]")
                 .status("APPROVED_FILED")
                 .committeeReviewerId(partnerLin.getId())
@@ -1831,7 +1831,7 @@ public class LawFirmManagementService {
                 .feeMode("FIXED")
                 .contractAmountCents(380_000_000L) // 380万元
                 .conflictRiskLevel("GREEN")
-                .conflictSummary("【G0_CLEAR】全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
+                .conflictSummary("全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
                 .conflictHitsJson("[]")
                 .status("APPROVED_FILED")
                 .committeeReviewerId(partnerLin.getId())
@@ -1864,7 +1864,7 @@ public class LawFirmManagementService {
                 .contractAmountCents(150_000_000L) // 150万元
                 .disputeTargetCents(4500_000_000L) // 4500万元
                 .conflictRiskLevel("YELLOW")
-                .conflictSummary("【YELLOW · Y1_EXISTING_CLIENT_OTHER_MATTER】共命中 1 项利益冲突记录（首要规则：新案对方当事人系本所在办案件委托人（或集团关联主体）；涉及主体：澜曜微电子股份有限公司；关联主办：蔺若曦（合伙人））。法规依据：全国律协《律师执业行为规范》第五十一条第（三）项、第五十二条第（一）项：需征询该客户承办律师放行、取得客户书面豁免并建立信息隔离墙")
+                .conflictSummary("共命中 1 项利益冲突记录（首要规则：新案对方当事人系本所在办案件委托人（或集团关联主体）；涉及主体：澜曜微电子股份有限公司；关联主办：蔺若曦（合伙人））。法规依据：全国律协《律师执业行为规范》第五十一条第（三）项、第五十二条第（一）项：需征询该客户承办律师放行、取得客户书面豁免并建立信息隔离墙")
                 .conflictHitsJson("[{\"ruleCode\":\"Y1_EXISTING_CLIENT_OTHER_MATTER\",\"riskLevel\":\"YELLOW\",\"ruleTitle\":\"新案对方当事人系本所在办案件委托人（或集团关联主体）\",\"statutoryCitation\":\"全国律协《律师执业行为规范》第五十一条第（三）项、第五十二条第（一）项\",\"matchedIntakeNo\":\"LF-2026-0002\",\"matchedMatterTitle\":\"澜曜微电子股份有限公司科创板首次公开发行股票并上市（IPO）专项\",\"matchedPartyName\":\"澜曜微电子股份有限公司\",\"handlerUserId\":" + partnerSu.getId() + ",\"handlerUserName\":\"" + partnerSu.getDisplayName() + "\"}]")
                 .status("PENDING_LAWYER_CLEARANCE")
                 .submittedAt(now.minus(2, ChronoUnit.DAYS))
@@ -1877,7 +1877,7 @@ public class LawFirmManagementService {
                     userId,
                     List.of(partnerSu.getId(), lawyerZhou.getId()),
                     "【利冲征询】" + case3.getIntakeNo() + " " + case3.getTitle(),
-                    "【系统利冲预警通知】收案号 " + case3.getIntakeNo() + " 对方当事人「澜曜微电子（集团）有限公司」与本所在办项目「" + case2.getTitle() + "」委托人「澜曜微电子股份有限公司」构成集团商号关联冲突（Y1_EXISTING_CLIENT_OTHER_MATTER）。请主办合伙人 " + partnerSu.getDisplayName() + " 在个人中心或律所管理插件中确认是否同意放行并启用信息隔离墙。"
+                    "【系统利冲预警通知】收案号 " + case3.getIntakeNo() + " 对方当事人「澜曜微电子（集团）有限公司」与本所在办项目「" + case2.getTitle() + "」委托人「澜曜微电子股份有限公司」构成集团商号关联冲突。请主办合伙人 " + partnerSu.getDisplayName() + " 在个人中心或律所管理插件中确认是否同意放行并启用信息隔离墙。"
             );
             case3.setImConversationId(convId);
             intakeRepository.save(case3);
@@ -1916,7 +1916,7 @@ public class LawFirmManagementService {
                 .feeMode("FIXED")
                 .contractAmountCents(60_000_000L)
                 .conflictRiskLevel("RED")
-                .conflictSummary("【RED · R2_RETAINER_ADVERSARY】共命中 1 项利益冲突记录（首要规则：对抗本所在期常年法律顾问客户；涉及主体：北京衡砚数智科技有限公司（示例）；关联主办：岑方远（高级合伙人））。法规依据：全国律协《律师执业行为规范》第五十一条第（四）项：在委托人处于常年法律顾问关系期间，不得代理他人与该委托人之间的诉讼或仲裁")
+                .conflictSummary("共命中 1 项利益冲突记录（首要规则：对抗本所在期常年法律顾问客户；涉及主体：北京衡砚数智科技有限公司（示例）；关联主办：岑方远（高级合伙人））。法规依据：全国律协《律师执业行为规范》第五十一条第（四）项：在委托人处于常年法律顾问关系期间，不得代理他人与该委托人之间的诉讼或仲裁")
                 .conflictHitsJson("[{\"ruleCode\":\"R2_RETAINER_ADVERSARY\",\"riskLevel\":\"RED\",\"ruleTitle\":\"对抗本所在期常年法律顾问客户\",\"statutoryCitation\":\"全国律协《律师执业行为规范》第五十一条第（四）项\",\"matchedIntakeNo\":\"LF-2026-0001\",\"matchedMatterTitle\":\"衡砚数智2026年度常年法律顾问项目\",\"matchedPartyName\":\"北京衡砚数智科技有限公司（示例）\",\"handlerUserId\":" + partnerLin.getId() + ",\"handlerUserName\":\"" + partnerLin.getDisplayName() + "\"}]")
                 .status("PENDING_COMMITTEE_REVIEW")
                 .submittedAt(now.minus(1, ChronoUnit.DAYS))
@@ -1942,7 +1942,7 @@ public class LawFirmManagementService {
                 .feeMode("FIXED")
                 .contractAmountCents(240_000_000L) // 240万元
                 .conflictRiskLevel("GREEN")
-                .conflictSummary("【G0_CLEAR】全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
+                .conflictSummary("全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
                 .conflictHitsJson("[]")
                 .status("APPROVED_FILED")
                 .committeeReviewerId(partnerSu.getId())
@@ -1975,7 +1975,7 @@ public class LawFirmManagementService {
                 .disputeTargetCents(1000_000_000L)
                 .contingencyRateBps(1200) // 12%
                 .conflictRiskLevel("GREEN")
-                .conflictSummary("【G0_CLEAR】全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
+                .conflictSummary("全国律协《律师执业行为规范》第五十条：经检索全所在办案件、常年法律顾问、历史客户及关联方库，未发现利益冲突。")
                 .conflictHitsJson("[]")
                 .status("APPROVED_FILED")
                 .committeeReviewerId(partnerLin.getId())
@@ -2331,7 +2331,7 @@ public class LawFirmManagementService {
                 .append("申请/主办律师：").append(firstNonBlank(intake.getLeadLawyerName(), intake.getApplicantName())).append("（").append(firstNonBlank(intake.getDepartmentName(), "本所")).append("）\n")
                 .append("新案委托人：").append(intake.getClientName()).append("\n")
                 .append("新案对方当事人：").append(intake.getCounterpartyName()).append("\n")
-                .append("冲突等级：").append(conflictResult.getRiskLevel()).append("（").append(conflictResult.getPrimaryRuleCode()).append("）\n");
+                .append("冲突等级：").append("RED".equals(conflictResult.getRiskLevel()) ? "红色" : "黄色").append("\n"); // same language as the Chinese-only template around it (dev-board#2260)
         for (LawFirmConflictEngine.ConflictHit hit : conflictResult.getHits()) {
             msg.append("- 命中案件：").append(firstNonBlank(hit.getMatchedMatterTitle(), "在办案件"))
                     .append(" | 命中主体：").append(hit.getMatchedPartyName())
@@ -2492,9 +2492,13 @@ public class LawFirmManagementService {
         long requiredCount = clearances == null ? 0L : clearances.size();
         map.put("conflictRiskLevel", i.getConflictRiskLevel());
         map.put("conflictLevel", i.getConflictRiskLevel());
-        map.put("conflictSummary", i.getConflictSummary());
+        map.put("conflictSummary", ConflictCitations.withoutRuleCode(i.getConflictSummary()));
         map.put("conflictHitsJson", i.getConflictHitsJson());
-        map.put("conflictHits", parseJsonList(i.getConflictHitsJson()));
+        List<Map<String, Object>> conflictHits = parseJsonList(i.getConflictHitsJson());
+        for (Map<String, Object> hit : conflictHits) { // 旧记录落库时还没有 reason 字段
+            if (hit.get("reason") == null) hit.put("reason", hit.getOrDefault("description", hit.get("ruleTitle")));
+        }
+        map.put("conflictHits", conflictHits);
         map.put("status", i.getStatus());
         map.put("statusLabel", intakeStatusLabel(i.getStatus()));
         map.put("clearedCount", clearedCount);
@@ -2535,8 +2539,10 @@ public class LawFirmManagementService {
         map.put("matchedProjectId", c.getMatchedProjectId());
         map.put("matchedMatterTitle", c.getMatchedMatterTitle());
         map.put("matchedPartyName", c.getMatchedPartyName());
-        map.put("conflictRuleCitation", c.getConflictRuleCitation());
-        map.put("ruleCitation", c.getConflictRuleCitation());
+        // 落库的是「规则码 - 依据」；码单独给字段，文字里不带
+        map.put("conflictRuleCode", ConflictCitations.ruleCodeOf(c.getConflictRuleCitation()));
+        map.put("conflictRuleCitation", ConflictCitations.withoutRuleCode(c.getConflictRuleCitation()));
+        map.put("ruleCitation", ConflictCitations.withoutRuleCode(c.getConflictRuleCitation()));
         map.put("conflictDescription", firstNonBlank(c.getMatchedMatterTitle(), c.getMatchedPartyName()));
         map.put("decision", c.getDecision());
         map.put("status", c.getDecision());
