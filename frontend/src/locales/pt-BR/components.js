@@ -8,7 +8,7 @@ export default {
   "updateNow": "Atualizar",
   "retryUpdate": "Tentar atualizar de novo",
   "outdatedLine": "Desatualizado: a versão {installed} está instalada e este app precisa da {required} ou posterior. Atualize agora; não é preciso reiniciar.",
-  "updateFailedLine": "A última atualização automática falhou: {reason} A versão atual continua funcionando.",
+  "updateFailedLine": "A última atualização falhou: {reason} A versão atual continua funcionando.",
   "updateAvailableLine": "Há uma versão mais nova ({latest}) disponível.",
   "later": "Agora não",
   "laterHint": "Você pode baixá-los a qualquer momento em Configurações → Componentes.",

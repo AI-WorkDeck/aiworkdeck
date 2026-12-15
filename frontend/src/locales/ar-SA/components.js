@@ -8,7 +8,7 @@ export default {
   "updateNow": "تحديث",
   "retryUpdate": "إعادة محاولة التحديث",
   "outdatedLine": "إصدار قديم: الإصدار المثبت {installed} ويحتاج هذا التطبيق إلى {required} أو أحدث. حدّثه الآن؛ لا حاجة لإعادة التشغيل.",
-  "updateFailedLine": "فشل آخر تحديث تلقائي: {reason} يستمر الإصدار الحالي في العمل.",
+  "updateFailedLine": "فشل آخر تحديث: {reason} يستمر الإصدار الحالي في العمل.",
   "updateAvailableLine": "يتوفر إصدار أحدث ({latest}).",
   "later": "ليس الآن",
   "laterHint": "يمكنك تنزيلها في أي وقت من الإعدادات ← المكونات.",

@@ -8,7 +8,7 @@ export default {
   "updateNow": "Güncelle",
   "retryUpdate": "Güncellemeyi yeniden dene",
   "outdatedLine": "Eski sürüm: {installed} sürümü yüklü, bu uygulama {required} veya daha yenisini gerektiriyor. Şimdi güncelleyin; yeniden başlatma gerekmez.",
-  "updateFailedLine": "Son otomatik güncelleme başarısız oldu: {reason} Mevcut sürüm çalışmaya devam ediyor.",
+  "updateFailedLine": "Son güncelleme başarısız oldu: {reason} Mevcut sürüm çalışmaya devam ediyor.",
   "updateAvailableLine": "Daha yeni bir sürüm ({latest}) mevcut.",
   "later": "Şimdi değil",
   "laterHint": "Bunları istediğiniz zaman Ayarlar → Bileşenler bölümünden indirebilirsiniz.",

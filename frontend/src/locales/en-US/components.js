@@ -8,7 +8,7 @@ export default {
   updateNow: 'Update',
   retryUpdate: 'Retry update',
   outdatedLine: 'Out of date: version {installed} is installed and this app needs {required} or later. Update it now; no restart is needed.',
-  updateFailedLine: 'The last automatic update failed: {reason} The current version keeps working.',
+  updateFailedLine: 'The last update failed: {reason} The current version keeps working.',
   updateAvailableLine: 'A newer version ({latest}) is available.',
   later: 'Not now',
   laterHint: 'You can download them any time from Settings → Components.',

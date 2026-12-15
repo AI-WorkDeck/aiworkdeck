@@ -9,7 +9,7 @@ export default {
   "updateNow": "Cập nhật",
   "retryUpdate": "Thử cập nhật lại",
   "outdatedLine": "Phiên bản cũ: đang cài {installed} nhưng ứng dụng này cần {required} trở lên. Hãy cập nhật ngay; không cần khởi động lại.",
-  "updateFailedLine": "Lần cập nhật tự động gần nhất đã thất bại: {reason} Phiên bản hiện tại vẫn hoạt động bình thường.",
+  "updateFailedLine": "Lần cập nhật gần nhất đã thất bại: {reason} Phiên bản hiện tại vẫn hoạt động bình thường.",
   "updateAvailableLine": "Đã có phiên bản mới hơn ({latest}).",
   "later": "Để sau",
   "laterHint": "Bạn có thể tải xuống bất cứ lúc nào trong phần Cài đặt → Thành phần.",

@@ -8,7 +8,7 @@ export default {
   "updateNow": "Kemas kini",
   "retryUpdate": "Cuba kemas kini semula",
   "outdatedLine": "Versi lama: versi {installed} dipasang dan aplikasi ini memerlukan {required} atau lebih baharu. Kemas kini sekarang; tidak perlu dimulakan semula.",
-  "updateFailedLine": "Kemas kini automatik terakhir gagal: {reason} Versi semasa terus berfungsi.",
+  "updateFailedLine": "Kemas kini terakhir gagal: {reason} Versi semasa terus berfungsi.",
   "updateAvailableLine": "Versi lebih baharu ({latest}) tersedia.",
   "later": "Bukan sekarang",
   "laterHint": "Anda boleh memuat turunnya pada bila-bila masa melalui Tetapan → Komponen.",

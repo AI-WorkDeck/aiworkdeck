@@ -9,7 +9,7 @@ export default {
   "updateNow": "更新",
   "retryUpdate": "重試更新",
   "outdatedLine": "版本過舊：本機為 {installed}，目前的應用程式需要 {required} 或更新的版本。請立即更新，無需重新啟動。",
-  "updateFailedLine": "上次自動更新失敗：{reason} 目前版本仍可繼續使用。",
+  "updateFailedLine": "上次更新失敗：{reason} 目前版本仍可繼續使用。",
   "updateAvailableLine": "有新版本（{latest}）可用。",
   "later": "稍後再說",
   "laterHint": "隨時可以在「設定 → 元件管理」裡下載。",

@@ -8,7 +8,7 @@ export default {
   "updateNow": "Mettre à jour",
   "retryUpdate": "Réessayer la mise à jour",
   "outdatedLine": "Version obsolète : la version {installed} est installée et cette application nécessite la {required} ou ultérieure. Mettez-la à jour maintenant ; aucun redémarrage n'est nécessaire.",
-  "updateFailedLine": "La dernière mise à jour automatique a échoué : {reason} La version actuelle continue de fonctionner.",
+  "updateFailedLine": "La dernière mise à jour a échoué : {reason} La version actuelle continue de fonctionner.",
   "updateAvailableLine": "Une version plus récente ({latest}) est disponible.",
   "later": "Pas maintenant",
   "laterHint": "Vous pouvez les télécharger à tout moment depuis Paramètres → Composants.",
