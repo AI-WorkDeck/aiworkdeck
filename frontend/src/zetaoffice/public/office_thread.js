@@ -2788,10 +2788,15 @@ function docxMissingWordDefaults(u8, url) {
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
 // Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
 // 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
+// 开关（待产品决定，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
+// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省。
 function noStylesDocxProfile(text) {
+  const ZH_SCREEN_LIKE_WINDOWS_WORD = false;
   const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
   const letters = (String(text).match(/\p{L}/gu) || []).length;
-  if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
+  if (han > 0 && han * 2 >= letters) return ZH_SCREEN_LIKE_WINDOWS_WORD
+    ? { lang: 'zh', pt: 11, latin: '等线', asian: '等线', afterMm: 282, linePct: 116 }
+    : { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
   return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
 }
 function setRunDefaults(d, p) {
