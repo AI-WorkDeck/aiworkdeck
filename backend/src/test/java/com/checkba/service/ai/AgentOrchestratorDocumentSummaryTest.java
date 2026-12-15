@@ -314,9 +314,13 @@ class AgentOrchestratorDocumentSummaryTest {
         run(model);
         int firstToolFree = -1;
         for (int i = 2; i < model.seenTools.size(); i++) if (model.seenTools.get(i).isEmpty()) { firstToolFree = i; break; }
-        assertTrue(firstToolFree > 0, "a tool-free summary round came: " + model.seenTools.size());
-        assertTrue(firstToolFree <= 2 + AgentOrchestrator.POST_STREAM_TOOL_ROUND_CAP + 1,
-                "summary round after at most the cap of tool rounds, was round " + firstToolFree);
+        // rounds 0-1: stream start and the body (with a read tool call); then exactly CAP tool rounds; then the summary
+        assertEquals(2 + AgentOrchestrator.POST_STREAM_TOOL_ROUND_CAP, firstToolFree,
+                "the summary round comes right after the cap of tool rounds: " + model.seenTools.size());
+        for (int i = 2; i < firstToolFree; i++) assertFalse(model.seenTools.get(i).isEmpty(), "round " + i + " still offers tools");
+        List<ChatMessage> capRound = model.seenMessages.get(firstToolFree);
+        String reminder = ((dev.langchain4j.data.message.UserMessage) capRound.get(capRound.size() - 1)).singleText();
+        assertTrue(reminder.contains("文档正文生成已结束"), "the cap uses the after-stream reminder: " + reminder);
     }
 
     @Test
