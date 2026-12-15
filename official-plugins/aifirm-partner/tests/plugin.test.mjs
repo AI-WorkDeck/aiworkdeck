@@ -93,7 +93,7 @@ test('named Summit Legal in the manifest, views, connection and every locale; "A
     for (const [k, v] of Object.entries(d)) { assert.doesNotMatch(String(v), OLD_NAMES, `${loc} ${k}`); assert.doesNotMatch(String(v), /AI Firm|Mallesons|KWM/, `${loc} ${k}`) }
     // Summit Legal GM 12-15: author and speaker labels say "Summit Legal AI" (untranslated); never AI 律师 / AI 律所.
     for (const k of ['panel.m.by.ai', 'panel.m.who.assistant']) assert.equal(d[k], 'Summit Legal AI', `${loc} ${k}`)
-    for (const k of ['panel.m.event.draft', 'panel.m.section.notes']) assert.match(d[k], /Summit Legal AI/, `${loc} ${k}`)
+    for (const k of ['panel.m.event.draft', 'panel.m.section.notes', 'panel.m.consult.by.ai']) assert.match(d[k], /Summit Legal AI/, `${loc} ${k}`)
     for (const [k, v] of Object.entries(d)) assert.doesNotMatch(String(v), /AI ?律[师師所]/, `${loc} ${k}`)
     assert.doesNotMatch(d['plugin.description'], /Taipei|台北|タイペイ|타이베이/, `${loc} description promises Taipei`)
   }

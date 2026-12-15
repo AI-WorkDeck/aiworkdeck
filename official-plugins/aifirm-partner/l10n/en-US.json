@@ -217,7 +217,7 @@
   "panel.m.consult.for": "For {name}",
   "panel.m.consult.title": "Call request",
   "panel.m.consult.by.client": "Client asked for a call",
-  "panel.m.consult.by.ai": "Summit Legal suggested a call",
+  "panel.m.consult.by.ai": "Summit Legal AI suggested a call",
   "panel.m.consult.times": "Preferred times",
   "panel.m.consult.note": "Reason",
   "panel.m.consult.lawyer": "Chosen lawyer",
