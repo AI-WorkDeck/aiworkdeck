@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.DeviceToken;
 import com.checkba.model.entity.MobileCalendarPushDevice;
 import com.checkba.repository.AccountBindingRepository;
@@ -46,6 +47,11 @@ import java.util.stream.Collectors;
 public class SignInChangeService {
 
     static final String CURSOR = "account.sign-in-changes.cursor";
+    /**
+     * 已补过清单的账户关联行 id 上限。本机老用户（手机号 / 邮箱注册）后来才关联官网账户时，
+     * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
+     */
+    static final String LINKED = "account.sign-in-changes.linked-id";
     /**
      * 没有 Key 指纹的旧令牌只能按时间配对：登录流程里换 Key 与签发令牌前后相差数秒，
      * 窗口盖住两次官网请求的超时与两台机器的时钟差。
@@ -96,6 +102,7 @@ public class SignInChangeService {
     }
 
     void catchUp() {
+        replayForNewLinks();
         long cursor = Long.parseLong(settings.get(CURSOR, "0"));
         SignInChanges page;
         do {
@@ -118,6 +125,33 @@ public class SignInChangeService {
         } while (cursor < page.last());
     }
 
+    private void replayForNewLinks() {
+        String seen = settings.get(LINKED, null);
+        if (seen == null) {
+            // 第一次运行：游标从 0 开始，已有的关联都会走一遍正常流程
+            settings.set(LINKED, String.valueOf(bindings.findAll().stream().mapToLong(AccountBinding::getId).max().orElse(0)));
+            return;
+        }
+        List<AccountBinding> linked = bindings.findByIdGreaterThan(Long.parseLong(seen));
+        if (linked.isEmpty()) return;
+        Set<String> accounts = linked.stream().map(AccountBinding::getExternalAccountId).collect(Collectors.toSet());
+        long upTo = Long.parseLong(settings.get(CURSOR, "0"));
+        long at = 0;
+        while (at < upTo) {
+            List<SignInChange> changes = website.signInChanges(at).changes();
+            if (changes.isEmpty()) break;
+            for (SignInChange change : changes) {
+                if (change.id() > upTo) break;
+                if (accounts.contains(change.accountId())) {
+                    login.exclusively(() -> transaction.executeWithoutResult(status -> apply(change)));
+                }
+                at = change.id();
+            }
+            if (changes.get(changes.size() - 1).id() > upTo) break;
+        }
+        settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
+    }
+
     private void apply(SignInChange change) {
         bindings.findByExternalAccountId(change.accountId()).ifPresent(binding -> {
             Long userId = binding.getUserId();
@@ -125,7 +159,11 @@ public class SignInChangeService {
             int ended;
             if (change.all()) {
                 LocalDateTime at = local(change.at());
-                ended = deviceTokens.revokeWhere(userId, t -> hashes.contains(t.getAccountKeyHash()) || !t.getCreatedAt().isAfter(at));
+                // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
+                // 指纹上线前的旧令牌、会话与 AI 密钥行只能按时间。
+                ended = deviceTokens.revokeWhere(userId, t -> t.getAccountKeyHash() != null
+                        ? hashes.contains(t.getAccountKeyHash())
+                        : !t.getCreatedAt().isAfter(at));
                 sessions.deleteByUserIdAndCreatedAtLessThanEqual(userId, at);
                 aiKeys.deleteByUserIdAndFetchedAtLessThanEqual(userId, at);
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId).stream()

@@ -270,7 +270,9 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   `MobileBillingClient.signInChanges(after)` 读官网登录变更清单（`sign-in-changes`），官网改密码 = 作废该账户此前的全部
   `awdt_` / `session_`、平台 AI 密钥行与日历推送设备；官网移除一台设备 = 只作废那一枚 `awdt_`。进度存 SystemSetting
   `account.sign-in-changes.cursor`，与处理结果同一事务，官网连不上就下轮接着来，重复处理无副作用。
-  `device_token.account_key_hash` 记换出令牌的 awdk_ 的 SHA-256；该列上线前的旧令牌按签发时间配对。
+  `device_token.account_key_hash` 记换出令牌的 awdk_ 的 SHA-256：带指纹的令牌只看官网清单（全账户变更列出到那一刻已失效的全部 Key），
+  不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
+  邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
   依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
 - `service/UserSessionService.java` + `model/entity/UserSession.java` — 浏览器登录会话 DB 落库（2026-08-07，

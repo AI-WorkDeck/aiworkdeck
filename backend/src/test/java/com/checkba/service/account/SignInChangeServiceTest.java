@@ -135,7 +135,7 @@ class SignInChangeServiceTest {
         push(OWNER);
         push(OTHER);
 
-        list.add(everything(1));
+        list.add(everything(1, "awdk_phone", "awdk_word"));
         service.poll();
 
         assertNull(tokens.resolve(phone));
@@ -151,7 +151,7 @@ class SignInChangeServiceTest {
     @Test
     void signInAfterThePasswordChangeStaysEvenWhenTheListIsReadLateOrTwice() throws Exception {
         String before = login.login("awdk_old", null).token();
-        list.add(everything(1));
+        list.add(everything(1, "awdk_old"));
         Thread.sleep(5);
         String after = login.login("awdk_new", null).token();
         session(OWNER, "new");
@@ -191,7 +191,7 @@ class SignInChangeServiceTest {
     @Test
     void keepsTryingUntilTheWebsiteAnswersAndThenDoesNotSkipAnything() {
         String phone = login.login("awdk_phone", null).token();
-        list.add(everything(1));
+        list.add(everything(1, "awdk_phone"));
         offline = true;
         service.poll();
         service.poll();
@@ -205,7 +205,7 @@ class SignInChangeServiceTest {
     @Test
     void aFailureHalfWayChangesNothingAndIsRepeated() {
         String phone = login.login("awdk_phone", null).token();
-        list.add(everything(1));
+        list.add(everything(1, "awdk_phone"));
         UserSessionRepository broken = mock(UserSessionRepository.class);
         when(broken.deleteByUserIdAndCreatedAtLessThanEqual(any(), any())).thenThrow(new IllegalStateException("db"));
         MobileBillingClient website = mock(MobileBillingClient.class);
@@ -239,7 +239,7 @@ class SignInChangeServiceTest {
     void startsOverWhenTheWebsiteListWentBackwards() {
         settings.set(SignInChangeService.CURSOR, "50");
         String phone = login.login("awdk_phone", null).token();
-        list.add(everything(1));
+        list.add(everything(1, "awdk_phone"));
         service.poll();
         assertNull(tokens.resolve(phone));
         assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
@@ -253,8 +253,33 @@ class SignInChangeServiceTest {
         assertEquals("2", settings.get(SignInChangeService.CURSOR, "0"));
     }
 
-    private static SignInChange everything(long id) {
-        return new SignInChange(id, "acc-owner", true, Instant.now(), List.of());
+    /** 全账户变更，带上到那一刻为止已失效的 Key（官网会列出全部）。 */
+    @Test
+    void aNewSignInSurvivesEvenWhenTheWebsiteClockIsAhead() {
+        String old = login.login("awdk_old", null).token();
+        String fresh = login.login("awdk_new", null).token();
+        list.add(new SignInChange(1, "acc-owner", true, Instant.now().plusSeconds(3600), List.of(key("awdk_old", Instant.now()))));
+        service.poll();
+        assertNull(tokens.resolve(old));
+        assertNotNull(tokens.resolve(fresh), "decided by the website's key list, not by comparing two clocks");
+    }
+
+    @Test
+    void anAccountLinkedLaterStillGetsTheChangesItMissed() {
+        service.poll(); // first run notes the time
+        String older = tokens.issue(9L, "phone user from before the link").plaintext();
+        list.add(new SignInChange(1, "acc-later", true, Instant.now(), List.of()));
+        service.poll();
+        assertNotNull(tokens.resolve(older), "nobody is linked to that account yet");
+        bind("acc-later", 9L);
+        service.poll();
+        assertNull(tokens.resolve(older));
+        assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
+    }
+
+    private static SignInChange everything(long id, String... keys) {
+        return new SignInChange(id, "acc-owner", true, Instant.now(),
+                java.util.Arrays.stream(keys).map(k -> key(k, Instant.now())).toList());
     }
 
     private static AccountKeyRef key(String plaintext, Instant createdAt) {
