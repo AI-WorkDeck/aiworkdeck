@@ -408,10 +408,15 @@ export const agentClientActionMethods = {
     },
 
     // source 'user': an edit the user started from the chat side (insert / replace into the document), not the AI.
-    notifyDocEditFailed(action, result, source = 'ai') {
+    // fileId: pass the document resolved before the command ran, so a tab switch meanwhile does not move the notice.
+    notifyDocEditFailed(action, result, source = 'ai', fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null) {
         try {
             if (!isDocEditAction(action)) return
-            const fileId = this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? null
+            // No editor to own the notice: say it here rather than nothing.
+            if (fileId == null) {
+                uni.showToast({ title: this.$t(source === 'user' ? 'editor.notApplied.title' : 'editor.notApplied.titleAi'), icon: 'none' })
+                return
+            }
             // 防抖里还压着前一笔成功的通知：先发掉，别让它晚到、把这条提示收走
             if (this._docMutatedTimer) {
                 clearTimeout(this._docMutatedTimer)
