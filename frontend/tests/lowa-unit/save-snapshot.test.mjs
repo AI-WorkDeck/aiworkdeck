@@ -38,6 +38,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
       withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {},
+      editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }
     const exportDocument = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
     return { flag: !!exportDocument({ name, showChanges }).revisionsHiddenInSettings, shown }
