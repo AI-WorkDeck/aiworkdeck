@@ -33,8 +33,15 @@ public interface MobileBillingClient {
     /** 账户 Key：SHA-256 与官网签发时间，不含明文。 */
     record AccountKeyRef(String hash, java.time.Instant createdAt) {}
 
-    /** 一条登录变更。all = 全账户（{@code at} 之前的登录都作废）；否则只涉及 keys 里那一把。 */
-    record SignInChange(long id, String accountId, boolean all, java.time.Instant at, List<AccountKeyRef> keys) {}
+    /**
+     * 一条登录变更。all = 全账户（{@code at} 之前的登录都作废）；否则只涉及 keys 里那一把。
+     * deleted = 官网账户已注销：该账户在本服务器上的全部登录都作废，不分先后（dev-board#2372）。
+     */
+    record SignInChange(long id, String accountId, boolean all, java.time.Instant at, List<AccountKeyRef> keys, boolean deleted) {
+        public SignInChange(long id, String accountId, boolean all, java.time.Instant at, List<AccountKeyRef> keys) {
+            this(id, accountId, all, at, keys, false);
+        }
+    }
 
     /** {@code last} = 官网清单当前最大 id，用来识别官网库被恢复到更早的备份。 */
     record SignInChanges(List<SignInChange> changes, long last) {}
