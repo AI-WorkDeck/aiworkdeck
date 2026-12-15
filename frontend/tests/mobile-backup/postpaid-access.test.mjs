@@ -75,7 +75,7 @@ test('only opening the dialog asks for an immediate retry; background checks do 
 
 test('2416: the full-space line follows the UI language (plan size from the desktop), not the stored text', async () => {
   const html = await render({ enabled: true, subscriptionActive: true, objectBackup: { state: 'quota_full', quotaBytes: 3221225472, lastError: '旧语言的句子' } })
-  assert.match(html, /workbench\.mobileBackup\.quotaFullLine\{"gb":"3"\}/)
+  assert.match(html, /workbench\.mobileBackup\.quotaFullLine\{&quot;gb&quot;:&quot;3&quot;\}/)
   assert.doesNotMatch(html, /旧语言的句子/)
   const older = await render({ enabled: true, subscriptionActive: true, objectBackup: { state: 'quota_full', lastError: 'from an older desktop' } })
   assert.match(older, /from an older desktop/, 'older desktops without quotaBytes keep their text')
