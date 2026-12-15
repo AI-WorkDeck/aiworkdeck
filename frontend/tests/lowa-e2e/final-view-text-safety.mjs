@@ -70,6 +70,8 @@ function docx(body) {
 }
 const table = `<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>${CELLS.map((c) => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${para(c)}</w:tc>`).join('')}</w:tr></w:tbl>`
 const L = LINES, MAIN = docx([L.price, L.days, L.sign, L.note, L.plain, L.off].map(para).join('') + table + para(L.last))
+// round 2 of the review: a shown paragraph break or field between the caret and the next shown character
+const KEYS = docx(['甲方负责[旧]', '乙方承担。', '丁方签字。', '[前]丙方负责。', '签订于{F}[年]日。'].map(para).join(''))
 const MANY = docx(Array.from({ length: 120 }, (_, i) => para(`第${i + 1}[旧]条：甲方应付款[项]，逾期甲方加倍。`)).join(''))
 
 // ---- the saved file: per paragraph, runs [kind:author, text] (a field result is live text) ----
@@ -130,6 +132,10 @@ const ROWS = [
   ['off: type 贰拾 over 金[壹]拾', { at: ['违约', 'end'], to: ['万元，逾', 'start'] }, TYPE('金贰拾'), [['违约金拾', '违约金贰拾']], { off: true }],
   ['off: table cell 10[0]0 selected by mouse: paste 108', { cell: 'A1', mouse: true }, PASTE('108'), [['\n100\n', '\n108\n']], { off: true }],
   ['off: paste 违约金贰拾 over 违约金拾', { at: ['违约金', 'start'], to: ['万元，逾', 'start'] }, PASTE('违约金贰拾'), [['违约金拾', '违约金贰拾']], { off: true }],
+  ['off: Delete at the shown end of 甲方负责[旧] joins the next paragraph', { at: ['甲方负责', 'end'] }, DEL, [['甲方负责\n乙方', '甲方负责乙方']], { off: true, doc: KEYS }],
+  ['off: Backspace at the shown start of [前]丙方 joins the previous paragraph', { at: ['丙方负责', 'start'] }, BACK, [['丁方签字。\n丙方', '丁方签字。丙方']], { off: true, doc: KEYS }],
+  ['off: Backspace after {field}[年] removes the field', { at: ['日。', 'start'] }, BACK, [['签订于2026日', '签订于日']], { off: true, doc: KEYS }],
+  ['tracked: Backspace after {field}[年] removes the field', { at: ['日。', 'start'] }, BACK, [['签订于2026日', '签订于日']], { doc: KEYS }],
 ]
 
 preflight()
@@ -154,7 +160,7 @@ try {
     if (only && !only.test(label)) continue
     const bad = []
     try {
-      await load(MAIN, view, opt.off)
+      await load(opt.doc || MAIN, view, opt.off)
       const before = await file()
       const want = pairs.reduce((s, [a, b]) => { if (!s.includes(a)) throw new Error('fixture lacks ' + a); return s.replace(a, b) }, before.final)
       if (sel) await ok('debug_fvts_select', sel)

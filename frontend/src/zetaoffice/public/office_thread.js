@@ -591,8 +591,8 @@ function deleteBetween(range, spans) {
     }
   } finally { cuts.forEach(function (x) { if (x) releaseUno(x[0], x[1]); }); releaseUno(body); }
 }
-// A key: when the character next to the caret is hidden, delete the nearest shown one in the paragraph instead.
-// null: the neighbour is shown text (or none: a paragraph join), the engine's key is right.
+// A key: when the character next to the caret is hidden, delete the nearest shown one instead, if nothing else shown
+// (a paragraph break, a field) lies between. null: the engine's key is right (review of PR #2320, round 2).
 function deleteShownAtCaret(forward) {
   const vc = ctrl.getViewCursor();
   if (!vc.isCollapsed()) {
@@ -617,6 +617,9 @@ function deleteShownAtCaret(forward) {
       if (shown.text !== '' || n >= 20 || !(forward ? rest.goRight(1, true) : rest.goLeft(1, true))) return null;   // a shown break or field: the engine's
     }
     const run = forward ? shown.runs[0] : shown.runs[shown.runs.length - 1];
+    // something shown lies between that run and the caret (a paragraph break, a field): the key means that. The engine's
+    // own key would take the hidden text next to the caret, so the step past it is deleted here.
+    if (forward ? run.shown !== 0 : run.shown + run.len !== shown.text.length) return deleteStepPastHidden(body, rest, vc, forward);
     ch = body.createTextCursorByRange(run.range.getStart());
     if (!forward && run.len > 1) ch.goRight(run.len - 1, false);
     ch.goRight(1, true);
@@ -626,6 +629,35 @@ function deleteShownAtCaret(forward) {
     return { success: true, deleted: gone };
   } catch (e) { return null; }
   finally { if (shown) releaseUno(...shown.runs.map(function (r) { return r.range; })); releaseUno(ch, rest, next, body); }
+}
+// The one model step (a paragraph break, a field, a character) next to the hidden deletions that touch the caret, in
+// `rest`, which runs from the caret over them. Deleted as it is; the hidden deletions stay. null: cannot be placed.
+function deleteStepPastHidden(body, rest, vc, forward) {
+  const spans = hiddenSpans(rest);
+  if (!spans) return null;
+  let pos = null;
+  try {
+    pos = body.createTextCursorByRange(vc);
+    const at = function (x) { return x && body.compareRegionStarts(x, pos) === 0; };
+    if (forward) {
+      for (let i = 0; i < spans.length; i++) {
+        if (!(at(spans[i][0]) || (i === 0 && !spans[i][0])) || !spans[i][1]) break;
+        pos.gotoRange(spans[i][1], false);
+      }
+    } else {
+      for (let i = spans.length - 1; i >= 0; i--) {
+        if (!(at(spans[i][1]) || (i === spans.length - 1 && !spans[i][1])) || !spans[i][0]) break;
+        pos.gotoRange(spans[i][0], false);
+      }
+    }
+    if (body.compareRegionStarts(pos, vc) === 0) return null;   // no hidden deletion at the caret after all
+    if (!(forward ? pos.goRight(1, true) : pos.goLeft(1, true))) return null;
+    const gone = String(pos.getString());
+    pos.setString('');
+    if (!forward) vc.gotoRange(pos.getStart(), false);
+    return { success: true, deleted: gone };
+  } catch (e) { return null; }
+  finally { spans.forEach(function (x) { releaseUno(x[0], x[1]); }); releaseUno(pos); }
 }
 // dev-board#2209: in Final view with changes tracked, the engine refuses a Backspace/Delete whose character sits
 // before a tracked-deleted (hidden) paragraph mark in the same paragraph: nothing is marked, no error, and the caret
