@@ -419,14 +419,14 @@ function buildHelperWindowHtml(initialPayload = {}) {
 <title>${escapeHtml(labels.stepBadge)}</title>
 <style>
 :root {
-  --bg: rgba(252, 251, 247, 0.97);
-  --surface: #F4F1E8;
-  --surface-hover: #ECE7DA;
-  --text: #2B2A26;
-  --text-2: #6B675C;
-  --border: #DDD8CA;
-  --accent: #2E5A50;
-  --accent-soft: rgba(46, 90, 80, 0.12);
+  --bg: rgba(249, 251, 250, 0.97);
+  --surface: #EEF3F0;
+  --surface-hover: #E3EAE6;
+  --text: #0B1F1C;
+  --text-2: #465250;
+  --border: #D2DDD7;
+  --accent: #1E4D45;
+  --accent-soft: rgba(30, 77, 69, 0.12);
   --success: #256F46;
   --success-soft: rgba(37, 111, 70, 0.14);
 }

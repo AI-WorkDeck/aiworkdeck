@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderAll, ROOT, PALETTE_PATH } from './generate-tokens.mjs'
 
-const EXPECTED_SHA256 = '2eaa53a9d1a6437f587261b68ad2a372ad1aef9100c79551445089aaf5c2ba64'
+const EXPECTED_SHA256 = '28207fe027c68c0b6f71a450f7310f15e69e24123ea4d0a4b0b861458e826029'
 
 /** 声明值与复算值允许的偏差（作者手算时的四舍五入余量） */
 const CONTRAST_TOLERANCE = 0.05
@@ -106,7 +106,7 @@ function lookup(theme, name) {
 }
 
 // 正文/强调类判据：文字对底、强调色相关，一律 4.5 起。
-const isTextGate = (key) => /(^|\/)text-on-|(^|\/)text-2-on-|accent/i.test(key)
+const isTextGate = (key) => /(^|\/)text-on-|(^|\/)text-[23]-on-|accent/i.test(key)
 
 const seen = new Set()
 for (const [key, declared] of Object.entries(palette.contrast || {})) {
@@ -142,7 +142,7 @@ for (const [key, declared] of Object.entries(palette.contrast || {})) {
 
 // 四项必须被声明——漏声明等于把闸拆掉。
 for (const theme of ['light', 'dark']) {
-  for (const k of [`${theme}/text-on-bg`, `${theme}/text-2-on-bg`]) {
+  for (const k of [`${theme}/text-on-bg`, `${theme}/text-2-on-bg`, ...(theme === 'light' ? ['light/text-3-on-bg'] : [])]) {
     if (!seen.has(k)) fail(`contrast 缺少必声明项 ${k}`)
   }
   if (![...seen].some((k) => k.startsWith(`${theme}/`) && /accent/i.test(k))) {

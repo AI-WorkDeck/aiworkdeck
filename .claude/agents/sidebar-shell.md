@@ -845,7 +845,7 @@ dd-files 那个例外已取消，它 header 里的「＋」挪进了面板内部
 `MarketSidebarPanel`（维护者点过名的形态）：`--awd-panel-pad-x:10px` /
 `--awd-panel-sec-h:26px`（分组头行高）/ `--awd-panel-row-h:28px` /
 `--awd-panel-fs-sec:11px`(配 700 字重) / `--awd-panel-fs:12px` /
-`--awd-panel-border:#DDD8CA` / `--awd-panel-accent:#2E5A50` 等。
+`--awd-panel-border:#D2DDD7` / `--awd-panel-accent:#1E4D45` 等（值随 `design/tokens/awd-palette.json` 走）。
 **用 CSS 自定义属性而不是 scss 变量**：各面板的 `<style scoped>` 有的写 scss
 有的写纯 css，自定义属性两边都能用且天然穿透 scoped。已套用：SearchPanel /
 EasyVoicePane / DesensitizePane / LitigationVisualPanel / MeetingRecordingPanel /

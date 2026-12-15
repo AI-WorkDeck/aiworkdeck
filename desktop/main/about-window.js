@@ -35,7 +35,7 @@ function aboutHtml() {
 <meta name="color-scheme" content="light dark"><title>${t({ zh: '关于 AI WorkDeck', en: 'About AI WorkDeck' })}</title>
 <style>
 /* Generated from design/tokens/awd-palette.json; parity checked by about-window.test.js. */
-:root { --awd-text: #2B2A26; --awd-text-2: #6B675C; --awd-surface: #FCFBF7; --awd-border: #DDD8CA; --awd-accent-text: #2E5A50; }
+:root { --awd-text: #0B1F1C; --awd-text-2: #465250; --awd-surface: #F9FBFA; --awd-border: #D2DDD7; --awd-accent-text: #1E4D45; }
 * { box-sizing: border-box; }
 body { margin: 0; padding: 32px; font: 14px/1.65 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: var(--awd-text); background: var(--awd-surface); overflow-wrap: anywhere; }
 header { margin-bottom: 26px; }

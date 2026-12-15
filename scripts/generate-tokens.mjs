@@ -56,9 +56,9 @@ const APP_GROUPS = [
   ['表面：底色 → 卡片 → 悬停/凹陷 → 更重的填充', ['bg', 'surface', 'surface-2', 'surface-3']],
   ['文字三阶 + 强调底上的反白', ['text', 'text-2', 'text-3', 'text-on-accent']],
   ['边框三阶', ['border-subtle', 'border', 'border-strong']],
-  ['品牌墨竹青：accent 作底、accent-text 作字（深色下两者取值不同，必须分开）',
+  ['品牌 Pine：accent 作底、accent-text 作字（深色下两者取值不同，必须分开）',
     ['accent', 'accent-hover', 'accent-text', 'accent-soft', 'accent-wash']],
-  ['氛围色竹月青：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.6:1，不承载正文与按钮文字。\n' +
+  ['氛围色 Sage：大面积浅底/选中/悬停/图表/装饰线，对白底仅 2.55:1，不承载正文与按钮文字。\n' +
    '--awd-mint 是插件 SDK 的公开契约名（utils/appTheme.js 的 THEME_TOKEN_NAMES →\n' +
    'PluginPane 注入第三方插件 iframe，插件 CSS 里写着 var(--awd-mint)），改名会静默\n' +
    '打破它们，所以名字保留、只换值；--awd-bamboo 是同值别名，新代码用语义正确的这个。',
@@ -85,7 +85,7 @@ const SCSS_GROUPS = [
     ['chrome-hover', 'dark', 'surface-2'],
     ['chrome-active', 'dark', 'accent'],
   ]],
-  ['品牌色：墨竹青作主色，竹月青作氛围色', [
+  ['品牌色：Pine 作主色，Sage 作氛围色', [
     ['forest', 'light', 'accent'],
     ['forest-dark', 'light', 'accent-hover'],
     ['mint', 'light', 'mint'],
@@ -93,7 +93,7 @@ const SCSS_GROUPS = [
     ['mint-pale', 'light', 'accent-soft'],
     ['brass', 'dark', 'accent'],
   ]],
-  ['浅色中性阶（玉脂白系暖调）', [
+  ['浅色中性阶（Mist 系）', [
     ['ivory', 'light', 'surface'],
     ['bone', 'light', 'bg'],
     ['stone', 'light', 'border'],
@@ -121,7 +121,7 @@ const SCSS_GROUPS = [
 // Office 任务窗格自己那一套 --awd-*（与 App.vue 同名不同物，刻意不合并命名）。
 // 窗格恒为浅色（外壳保持浅色是维护者定的红线），所以只取 roles.light。
 const OFFICE_GROUPS = [
-  ['暖白中性阶（玉脂白系）', [
+  ['浅色中性阶（Mist 系）', [
     ['bg', 'bg'],
     ['surface', 'surface'],
     ['bone', 'surface-2'],
@@ -130,7 +130,7 @@ const OFFICE_GROUPS = [
     ['text', 'text'],
     ['text-secondary', 'text-2'],
   ]],
-  ['品牌墨竹青 + 氛围竹月青', [
+  ['品牌 Pine + 氛围 Sage', [
     ['primary', 'accent'],
     ['primary-hover', 'accent-hover'],
     ['accent', 'accent'],
