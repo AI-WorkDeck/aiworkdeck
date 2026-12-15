@@ -1013,7 +1013,7 @@
       h('ol', { class: 'steps' },
         h('li', {}, t('accept.client', { name: client || '—' })),
         h('li', {}, t('accept.conflict'), ' ', h('span', { class: 'awd-badge risk ' + level.toLowerCase() }, riskLabel(level)), check.summary ? h('div', { class: 'muted small' }, check.summary) : null,
-          hits.length ? h('ul', { class: 'small' }, hits.slice(0, 8).map((x) => h('li', {}, [x.matchedPartyName, x.matchedMatterTitle, x.reason || x.ruleTitle].filter(Boolean).join(' · ')))) : null),
+          hits.length ? h('ul', { class: 'small' }, hits.slice(0, 8).map((x) => h('li', {}, [x.matchedPartyName, x.matchedMatterTitle, x.ruleTitle || x.reason].filter(Boolean).join(' · ')))) : null),
         h('li', {}, t('accept.file'))),
       field(t('accept.lead'), lead)]
     dialog(t('accept.title'), title, body, level === 'RED' ? t('accept.blocked') : t('accept.ok'), async () => {
