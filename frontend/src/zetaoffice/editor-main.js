@@ -413,6 +413,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
   workerScriptUrl: q.get('worker') || './office_thread.js',
   houseProfileUrl: q.get('house') || './house-default.js',
   initialDocument: q.get('initialDocument') === '1',
+  // 首帧就用宿主主题，不先露 LibreOffice 默认灰底（dev-board#2363）
+  appTheme: currentTheme,
   // Default to the CJK fonts served next to the page — one per Chinese typeface
   // category (黑体类 sans / 宋体类 serif / 楷体 / 仿宋), baked by
   // desktop/scripts/fetch-lowa-assets.js. bootZetaOffice skips any that 404

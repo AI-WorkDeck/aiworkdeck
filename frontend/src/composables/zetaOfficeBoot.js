@@ -315,6 +315,8 @@ export function buildCjkAliasConf(availableByCategory, systemFamilies) {
  *   （scripts/sync-house-profile.mjs 从后端 house-default.json 生成，留下
  *   self.HOUSE_DEFAULT_JSON），必须先于 worker 载入。
  * @param {boolean}  [options.initialDocument=false] wait for the host's real file instead of creating a blank model.
+ * @param {'light'|'dark'} [options.appTheme] host theme, applied before the first model so the engine
+ *        never paints LibreOffice's default grey around the page (dev-board#2363).
  * @param {string}   [options.fontUrl] optional same-origin CJK font to inject.
  * @param {string[]} [options.fontUrls] optional same-origin CJK fonts (one per
  *        typeface category: sans/serif/kai/fangsong); merged with fontUrl.
@@ -336,6 +338,7 @@ export function bootZetaOffice(options = {}) {
     workerScriptUrl = './office_thread.js',
     houseProfileUrl = './house-default.js',
     initialDocument = false,
+    appTheme,
     fontUrl,
     fontUrls,
     // UI language for the LibreOffice chrome (issue #66 follow-up). The engine
@@ -515,6 +518,7 @@ export function bootZetaOffice(options = {}) {
       const absBase = new URL(sofficeBaseUrl, globalThis.location ? globalThis.location.href : undefined).href
       Module.mainScriptUrlOrBlob = new Blob(
         [(initialDocument === true ? 'self.__awdInitialDocument = true;' : '')
+          + (appTheme === 'dark' || appTheme === 'light' ? "self.__awdAppTheme = '" + appTheme + "';" : '')
           + langShim + "importScripts('" + absBase + "soffice.js');"], { type: 'text/javascript' })
     }
     globalThis.Module = Module
