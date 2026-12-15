@@ -157,7 +157,15 @@ public class SignInChangeService {
             Long userId = binding.getUserId();
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
-            if (change.all()) {
+            if (change.deleted()) {
+                // 官网账户已注销：不论签发早晚，全部作废
+                ended = deviceTokens.revokeWhere(userId, t -> true);
+                sessions.deleteByUserId(userId);
+                aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
+                List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
+                phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
+                pushDevices.deleteAll(phones);
+            } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；
                 // 指纹上线前的旧令牌、会话与 AI 密钥行只能按时间。
@@ -175,7 +183,7 @@ public class SignInChangeService {
                         ? hashes.contains(t.getAccountKeyHash())
                         : change.keys().stream().anyMatch(k -> issuedWith(t, k)));
             }
-            log.info("已按官网登录变更作废登录 userId={} 全账户={} 令牌 {} 条", userId, change.all(), ended);
+            log.info("已按官网登录变更作废登录 userId={} 全账户={} 账户已注销={} 令牌 {} 条", userId, change.all(), change.deleted(), ended);
         });
     }
 

@@ -59,6 +59,11 @@ spring:
     show-sql: false
     database-platform: org.hibernate.dialect.PostgreSQLDialect
 
+account:
+  sign-in-changes:
+    # 读官网登录变更清单时报上的服务器名；国内站官网 AWD_SIGN_IN_CHANGE_READERS=cloud,case（dev-board#2372）
+    reader: case
+
 security:
   # server 模式（多租户）：local-mode 的免登/回环闸整套不生效。
   # 顺带效果：EntitlementService 按本机权益的额度全部不执行（StageQuotaService /

@@ -277,6 +277,25 @@ class SignInChangeServiceTest {
         assertEquals("1", settings.get(SignInChangeService.CURSOR, "0"));
     }
 
+    @Test
+    void aDeletedAccountLosesEverySignInWhateverItsAge() {
+        String phone = login.login("awdk_phone", "iPhone").token();
+        String older = tokens.issue(OWNER, "signed in before key hashes existed").plaintext();
+        String stranger = tokens.issue(OTHER, "someone else").plaintext();
+        session(OWNER, "own");
+        aiKey(OWNER);
+        push(OWNER);
+        Instant before = Instant.now().minusSeconds(3600); // even with the website clock far behind
+        list.add(new SignInChange(1, "acc-owner", true, before, List.of(), true));
+        service.poll();
+        assertNull(tokens.resolve(phone));
+        assertNull(tokens.resolve(older));
+        assertTrue(sessions.findByTokenHash("own").isEmpty());
+        assertTrue(aiKeys.findByUserId(OWNER).isEmpty());
+        assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
+        assertNotNull(tokens.resolve(stranger));
+    }
+
     private static SignInChange everything(long id, String... keys) {
         return new SignInChange(id, "acc-owner", true, Instant.now(),
                 java.util.Arrays.stream(keys).map(k -> key(k, Instant.now())).toList());
