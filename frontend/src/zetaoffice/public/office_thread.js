@@ -2788,10 +2788,15 @@ function docxMissingWordDefaults(u8, url) {
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
 // Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
 // 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
+// 开关（待产品决定，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
+// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省。
 function noStylesDocxProfile(text) {
+  const ZH_SCREEN_LIKE_WINDOWS_WORD = false;
   const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
   const letters = (String(text).match(/\p{L}/gu) || []).length;
-  if (han > 0 && han * 2 >= letters) return { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
+  if (han > 0 && han * 2 >= letters) return ZH_SCREEN_LIKE_WINDOWS_WORD
+    ? { lang: 'zh', pt: 11, latin: '等线', asian: '等线', afterMm: 282, linePct: 116 }
+    : { lang: 'zh', pt: 10.5, latin: '等线', asian: '等线' };
   return { lang: 'en', pt: 12, latin: 'Aptos', asian: 'DengXian', afterMm: 282, linePct: 116 };
 }
 function setRunDefaults(d, p) {
@@ -2882,54 +2887,61 @@ function crc32Bytes(u8) {
   }
   return (c ^ -1) >>> 0;
 }
-// 纯函数：把 ZIP 里名为 name 的部件换成 data（不压缩存放），其余部件原样拷贝；找不到或不认识的格式返回 null。
-function zipReplaceEntry(u8, name, data) {
+// 纯函数：改写 ZIP 里的部件。changes：部件名 → 新内容（Uint8Array 不压缩存放；{ raw, deflated } 按 deflate 存放）
+// 或 null（删掉这个部件）；
+// 其余部件原样拷贝。changes 里有找不到的部件、或不认识的格式时返回 null。
+function zipRewrite(u8, changes) {
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let eocd = -1;
   for (let i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) return null;
-  const count = dv.getUint16(eocd + 10, true), cdSize = dv.getUint32(eocd + 12, true), cdOff = dv.getUint32(eocd + 16, true);
+  const count = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
   const entries = [];
-  let target = null;
   for (let i = 0, p = cdOff; i < count; i++) {
     if (dv.getUint32(p, true) !== 0x02014b50) return null;
     const nameLen = dv.getUint16(p + 28, true), len = 46 + nameLen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
-    const e = { cd: p, len: len, local: dv.getUint32(p + 42, true), name: String.fromCharCode.apply(null, u8.subarray(p + 46, p + 46 + nameLen)) };
-    if (e.name === name) target = e;
-    entries.push(e);
+    entries.push({ cd: p, len: len, local: dv.getUint32(p + 42, true), nameLen: nameLen, name: String.fromCharCode.apply(null, u8.subarray(p + 46, p + 46 + nameLen)) });
     p += len;
   }
-  if (!target) return null;
+  for (const name in changes) if (!entries.some(e => e.name === name)) return null;
   const byLocal = entries.slice().sort((a, b) => a.local - b.local);
   byLocal.forEach((e, i) => { e.end = i + 1 < byLocal.length ? byLocal[i + 1].local : cdOff; });
-  const crc = crc32Bytes(data), nameBytes = u8.subarray(target.cd + 46, target.cd + 46 + name.length);
   const parts = [];
   let size = 0;
   for (const e of byLocal) {
+    const change = Object.prototype.hasOwnProperty.call(changes, e.name) ? changes[e.name] : undefined;
+    if (change === null) { e.dropped = true; continue; }
     e.newLocal = size;
     let part;
-    if (e === target) {
-      part = new Uint8Array(30 + nameBytes.length + data.length);
+    if (change) {
+      // Uint8Array：不压缩存放（方法 0）；{ raw, deflated }：deflate 压缩（方法 8），CRC 与原长按 raw 算
+      const raw = change.raw || change, stored = change.deflated || raw;
+      e.method = change.deflated ? 8 : 0; e.crc = crc32Bytes(raw); e.size = raw.length; e.csize = stored.length;
+      const nameBytes = u8.subarray(e.cd + 46, e.cd + 46 + e.nameLen);
+      part = new Uint8Array(30 + nameBytes.length + stored.length);
       const h = new DataView(part.buffer);
       h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, dv.getUint16(e.cd + 8, true) & 0x0800, true);
-      h.setUint16(8, 0, true); h.setUint32(10, dv.getUint32(e.cd + 12, true), true);
-      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+      h.setUint16(8, e.method, true); h.setUint32(10, dv.getUint32(e.cd + 12, true), true);
+      h.setUint32(14, e.crc, true); h.setUint32(18, e.csize, true); h.setUint32(22, e.size, true);
       h.setUint16(26, nameBytes.length, true); h.setUint16(28, 0, true);
-      part.set(nameBytes, 30); part.set(data, 30 + nameBytes.length);
+      part.set(nameBytes, 30); part.set(stored, 30 + nameBytes.length);
     } else part = u8.subarray(e.local, e.end);
     parts.push(part); size += part.length;
   }
   const cdStart = size;
+  let kept = 0;
   for (const e of entries) {
+    if (e.dropped) continue;
     const rec = u8.slice(e.cd, e.cd + e.len), h = new DataView(rec.buffer);
     h.setUint32(42, e.newLocal, true);
-    if (e === target) {
-      h.setUint16(8, h.getUint16(8, true) & 0x0800, true); h.setUint16(10, 0, true);
-      h.setUint32(16, crc, true); h.setUint32(20, data.length, true); h.setUint32(24, data.length, true);
+    if (e.crc != null) {
+      h.setUint16(8, h.getUint16(8, true) & 0x0800, true); h.setUint16(10, e.method, true);
+      h.setUint32(16, e.crc, true); h.setUint32(20, e.csize, true); h.setUint32(24, e.size, true);
     }
-    parts.push(rec); size += rec.length;
+    parts.push(rec); size += rec.length; kept++;
   }
   const tail = u8.slice(eocd), t = new DataView(tail.buffer);
+  t.setUint16(8, kept, true); t.setUint16(10, kept, true);
   t.setUint32(12, size - cdStart, true); t.setUint32(16, cdStart, true);
   parts.push(tail); size += tail.length;
   const out = new Uint8Array(size);
@@ -2937,28 +2949,192 @@ function zipReplaceEntry(u8, name, data) {
   for (const part of parts) { out.set(part, off); off += part.length; }
   return out;
 }
-// 导出的 docx 把缺省字体里的占位名改写成空名（见 recordStandInScriptFonts）。用户之后改过缺省字体就不动。
-function dropStandInFontsFromDocx(u8) {
-  const d = xModel.createInstance('com.sun.star.text.Defaults'), names = {};
-  for (const attr in standInScriptFonts) {
-    const [prop, standIn] = standInScriptFonts[attr];
-    if (String(d.getPropertyValue(prop)) === standIn) names[attr] = unescape(encodeURIComponent(standIn));
+
+// ---- 存盘只写回原文件写过的缺省（dev-board#2375 续）-------------------------------------------------
+// 没写缺省字体、字号、段距的外来 docx，每种 Word 用自己的缺省显示：中文 Windows Word 是 11 磅等线、段后 8 磅、
+// 1.16 倍；英文 Mac Word 是 12 磅 Aptos、段后 8 磅、1.16 倍（G-9 实测）。存盘写死任何一套，别的 Word 就变样。
+// 所以导出后把引擎替文件补写的缺省删回去：styles.xml 的 docDefaults 和缺省段落样式里，原文件（docDefaults 或缺省
+// 段落样式任一处）没写的属性不写；原文件没有主题部件就去掉引擎生成的主题，有的话放回原文件的主题（引擎重写的
+// 主题丢了按文种的字体表，Windows Word 中文字体跟着变）。打开后缺省字体字号段距被改过（AI 改正文样式等）就不删，
+// 照常写出改动。屏幕上的样子仍按 noStylesDocxProfile，与存盘无关。
+let statedDocx = null; // { styles: 原 styles.xml 字节串或 null, theme: 原主题字节串或 null, snapshot: 打开后缺省的快照 }
+// 纯函数：一段属性内容里每个直接子元素的本地名 → 写过的属性本地名（同名元素取并集）。
+function xmlChildAttrs(inner) {
+  const out = {};
+  if (!inner) return out;
+  const flat = inner.replace(/<(\w+:)?rPr[\s>][\s\S]*?<\/(\w+:)?rPr>/g, '');
+  const re = /<(?:\w+:)?(\w+)((?:\s[^>]*?)?)\/?>/g;
+  let m;
+  while ((m = re.exec(flat))) {
+    const set = out[m[1]] || (out[m[1]] = []);
+    const ar = /\s(?:\w+:)?(\w+)=/g;
+    let a;
+    while ((a = ar.exec(m[2]))) if (set.indexOf(a[1]) < 0) set.push(a[1]);
   }
-  if (!Object.keys(names).length) return u8;
-  const url = 'file:///tmp/ai_export_fonts.docx';
+  return out;
+}
+function xmlInner(block, tag) {
+  const m = new RegExp('<(?:\\w+:)?' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?' + tag + '>').exec(block || '');
+  return m ? m[1] : '';
+}
+function defaultParaStyleBlock(xml) {
+  const styles = String(xml).match(/<(?:\w+:)?style\s[^>]*>[\s\S]*?<\/(?:\w+:)?style>/g) || [];
+  const paras = styles.filter(b => /^<(?:\w+:)?style\s[^>]*(?:\w+:)?type="paragraph"/.test(b));
+  return paras.find(b => /^<(?:\w+:)?style\s[^>]*(?:\w+:)?default="(?:1|true|on)"/.test(b))
+    || paras.find(b => /^<(?:\w+:)?style\s[^>]*(?:\w+:)?styleId="Normal"/.test(b)) || null;
+}
+// 纯函数：原文件的 styles.xml（null = 没有样式部件）写了哪些缺省。rPr/pPr 为 null 表示那一层整个没写。
+function statedDefaults(xml) {
+  if (xml == null) return { docDefaults: false, rPr: null, pPr: null, normalR: {}, normalP: {} };
+  const dd = /<(?:\w+:)?docDefaults(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?docDefaults>)/.exec(xml);
+  const inner = dd ? (dd[1] || '') : '';
+  const rBlock = /<(?:\w+:)?rPrDefault(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?rPrDefault>)/.exec(inner);
+  const pBlock = /<(?:\w+:)?pPrDefault(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?pPrDefault>)/.exec(inner);
+  const normal = defaultParaStyleBlock(xml) || '';
+  const normalBody = normal.replace(/^<[^>]*>/, '');
+  return {
+    docDefaults: !!dd,
+    rPr: rBlock ? xmlChildAttrs(xmlInner(rBlock[0], 'rPr')) : null,
+    pPr: pBlock ? xmlChildAttrs(xmlInner(pBlock[0], 'pPr')) : null,
+    normalR: xmlChildAttrs(xmlInner(normalBody.replace(/<(\w+:)?pPr[\s>][\s\S]*?<\/(\w+:)?pPr>/, ''), 'rPr')),
+    normalP: xmlChildAttrs(xmlInner(normalBody, 'pPr')),
+  };
+}
+// 纯函数：一段属性内容里，props 列出的元素只留 allowed（本地名 → 属性本地名）写过的元素和属性。
+function pruneProps(inner, props, allowed) {
+  return inner.replace(/<w:(\w+)((?:\s[^>]*?)?)\/>/g, (all, tag, attrs) => {
+    if (props.indexOf(tag) < 0) return all;
+    const keep = allowed[tag];
+    if (!keep) return '';
+    const kept = (attrs.match(/\s[\w:]+="[^"]*"/g) || []).filter(a => keep.indexOf(/\s(?:\w+:)?(\w+)=/.exec(a)[1]) >= 0);
+    return '<w:' + tag + kept.join('') + '/>';
+  });
+}
+function mergeAttrs(a, b) {
+  const out = {};
+  for (const src of [a || {}, b || {}]) for (const k in src) out[k] = Array.from(new Set((out[k] || []).concat(src[k])));
+  return out;
+}
+function pruneWrapped(block, tag, props, allowed) {
+  return block.replace(new RegExp('(<w:' + tag + '(?:\\s[^>]*)?>)([\\s\\S]*?)(</w:' + tag + '>)'), (all, open, inner, close) => open + pruneProps(inner, props, allowed) + close);
+}
+// 纯函数：导出的 styles.xml（w: 前缀）按原文件写过的缺省删掉引擎补写的那部分（见上）。
+function pruneUnstatedDefaults(xml, stated) {
+  const STATED_RUN_PROPS = ['rFonts', 'sz', 'szCs', 'kern', 'lang', 'color'];
+  const STATED_PARA_PROPS = ['spacing', 'widowControl', 'suppressAutoHyphens'];
+  const runAllowed = mergeAttrs(stated.rPr, stated.normalR), paraAllowed = mergeAttrs(stated.pPr, stated.normalP);
+  let out = xml;
+  if (!stated.docDefaults) out = out.replace(/<w:docDefaults(?:\s[^>]*)?(?:\/>|>[\s\S]*?<\/w:docDefaults>)/, '');
+  else {
+    out = out.replace(/<w:docDefaults>[\s\S]*?<\/w:docDefaults>/, dd => {
+      let next = dd;
+      if (stated.rPr == null) next = next.replace(/<w:rPrDefault(?:\s[^>]*)?(?:\/>|>[\s\S]*?<\/w:rPrDefault>)/, '');
+      else next = next.replace(/<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/, b => pruneWrapped(b, 'rPr', STATED_RUN_PROPS, runAllowed));
+      if (stated.pPr == null) next = next.replace(/<w:pPrDefault(?:\s[^>]*)?(?:\/>|>[\s\S]*?<\/w:pPrDefault>)/, '');
+      else next = next.replace(/<w:pPrDefault>[\s\S]*?<\/w:pPrDefault>/, b => pruneWrapped(b, 'pPr', STATED_PARA_PROPS, paraAllowed));
+      return next;
+    });
+  }
+  const normal = defaultParaStyleBlock(out);
+  if (normal) {
+    let next = pruneWrapped(normal, 'pPr', STATED_PARA_PROPS, paraAllowed);
+    next = next.replace(/(<w:rPr(?:\s[^>]*)?>)([\s\S]*?)(<\/w:rPr>)(?![\s\S]*<w:rPr)/, (all, open, inner, close) => open + pruneProps(inner, STATED_RUN_PROPS, runAllowed) + close);
+    out = out.replace(normal, next);
+  }
+  return out;
+}
+// 打开后缺省（Defaults 与默认段落样式）的快照：导出时不同说明用户或 AI 改过，照常写出。
+function defaultsSnapshot(model) {
+  const keys = ['CharHeight', 'CharHeightAsian', 'CharHeightComplex', 'CharFontName', 'CharFontNameAsian', 'CharFontNameComplex',
+    'ParaTopMargin', 'ParaBottomMargin', 'ParaWidows', 'ParaOrphans'];
+  const take = o => keys.map(k => { try { return String(o.getPropertyValue(k)); } catch (e) { return '?'; } }).join('|') + '|' +
+    (() => { try { const l = o.getPropertyValue('ParaLineSpacing'); return l.Mode + '/' + l.Height; } catch (e) { return '?'; } })();
+  let normal = null;
+  try { normal = model.getStyleFamilies().getByName('ParagraphStyles').getByName('Standard'); } catch (e) {}
+  return take(model.createInstance('com.sun.star.text.Defaults')) + '#' + (normal ? take(normal) : '');
+}
+function recordStatedDocx(model, url) {
+  statedDocx = null;
+  const styles = zipEntryByteString(url, 'word/styles.xml');
+  const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+  const names = zip.getElementNames ? Array.from(zip.getElementNames()) : [];
+  const themeName = names.find(n => /^word\/theme\/[^/]+\.xml$/.test(String(n)));
+  const settings = zipEntryByteString(url, 'word/settings.xml');
+  statedDocx = { styles: styles, stated: statedDefaults(styles), theme: themeName ? zipEntryByteString(url, String(themeName)) : null, snapshot: defaultsSnapshot(model),
+    autoHyphenation: settings == null ? null : ((/<(?:\w+:)?autoHyphenation(?:\s[^>]*)?\/>/.exec(settings) || [null])[0]) };
+}
+function byteStringToU8(s) {
+  const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+// 导出后按原文件改写：缺省只留原文件写过的、主题放回原样或去掉、占位字体名写成空名（dropDocDefaultFonts）。
+// 返回要改的部件（部件名 → 新内容或 null = 删掉），没有要改的返回 null。读 xModel 的部分都在这里同步做完。
+function statedDocxChanges(u8) {
+  const url = 'file:///tmp/ai_export_stated.docx';
   const sfa = css.ucb.SimpleFileAccess.create(context);
   try { if (sfa.exists(url)) sfa.kill(url); } catch (e) {}
   const stream = css.io.SequenceInputStream.createStreamFromSequence(context, Array.from(new Int8Array(u8.buffer, u8.byteOffset, u8.byteLength)));
   sfa.writeFile(url, stream);
   try { stream.closeInput(); } catch (e) {}
-  let xml;
-  try { xml = zipEntryByteString(url, 'word/styles.xml'); } finally { try { sfa.kill(url); } catch (e) {} }
-  if (xml == null) return u8;
-  const next = dropDocDefaultFonts(xml, names);
-  if (next === xml) return u8;
-  const data = new Uint8Array(next.length);
-  for (let i = 0; i < next.length; i++) data[i] = next.charCodeAt(i);
-  return zipReplaceEntry(u8, 'word/styles.xml', data) || u8;
+  const changes = {};
+  try {
+    const d = xModel.createInstance('com.sun.star.text.Defaults'), names = {};
+    for (const attr in standInScriptFonts) {
+      const [prop, standIn] = standInScriptFonts[attr];
+      if (String(d.getPropertyValue(prop)) === standIn) names[attr] = unescape(encodeURIComponent(standIn));
+    }
+    const styles = zipEntryByteString(url, 'word/styles.xml');
+    if (styles != null && statedDocx) {
+      let next = styles;
+      if (defaultsSnapshot(xModel) === statedDocx.snapshot) next = pruneUnstatedDefaults(next, statedDocx.stated);
+      else log('export_document: 缺省打开后改过，照常写出 / defaults edited since open, kept');
+      if (Object.keys(names).length) next = dropDocDefaultFonts(next, names);
+      if (next !== styles) changes['word/styles.xml'] = byteStringToU8(next);
+    } else if (styles != null && Object.keys(names).length) {
+      const next = dropDocDefaultFonts(styles, names);
+      if (next !== styles) changes['word/styles.xml'] = byteStringToU8(next);
+    }
+    if (statedDocx) {
+      let removeThemeFontLang = false;
+      const zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
+      const themeName = Array.from(zip.getElementNames()).map(String).find(n => /^word\/theme\/[^/]+\.xml$/.test(n));
+      if (themeName && statedDocx.theme != null) changes[themeName] = byteStringToU8(statedDocx.theme);
+      else if (themeName && statedDocx.theme == null) {
+        changes[themeName] = null;
+        const target = themeName.slice('word/'.length);
+        const rels = zipEntryByteString(url, 'word/_rels/document.xml.rels');
+        const esc = t => t.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+        if (rels != null) changes['word/_rels/document.xml.rels'] = byteStringToU8(rels.replace(new RegExp('<Relationship [^>]*Target="' + esc(target) + '"[^>]*/>'), ''));
+        const ct = zipEntryByteString(url, '[Content_Types].xml');
+        if (ct != null) changes['[Content_Types].xml'] = byteStringToU8(ct.replace(new RegExp('<Override [^>]*PartName="/' + esc(themeName) + '"[^>]*/>'), ''));
+        removeThemeFontLang = true;
+      }
+      // 自动断字照原文件（复核 H1）：引擎导出总写 autoHyphenation=true，靠 pPrDefault 的 suppressAutoHyphens 抵消；
+      // 原文件没写 suppressAutoHyphens 时那条会被删，所以这里把 autoHyphenation 也写回原文件的样子（没有就不写），
+      // 否则 Word 会给原来不断字的文件断字。
+      const settings = zipEntryByteString(url, 'word/settings.xml');
+      if (settings != null) {
+        let next = settings.replace(/<w:autoHyphenation(?:\s[^>]*)?\/>/, () => statedDocx.autoHyphenation || '');
+        if (removeThemeFontLang) next = next.replace(/<w:themeFontLang[^>]*\/>/, '');
+        if (next !== settings) changes['word/settings.xml'] = byteStringToU8(next);
+      }
+    }
+  } finally { try { sfa.kill(url); } catch (e) {} }
+  return Object.keys(changes).length ? changes : null;
+}
+// 改写的部件压缩存放（dev-board#2375 复核 S1：不压缩的话 Word 写的文件存一次大 3-17 倍）。
+// CompressionStream 只有异步接口，所以有改写时 export_document 返回 Promise。
+function deflateRaw(data) {
+  const cs = new CompressionStream('deflate-raw');
+  const w = cs.writable.getWriter();
+  w.write(data); w.close();
+  return new Response(cs.readable).arrayBuffer().then(b => new Uint8Array(b));
+}
+function deflateChanges(changes) {
+  const names = Object.keys(changes), out = {};
+  return Promise.all(names.map(n => changes[n] === null ? null : deflateRaw(changes[n]).then(d => { out[n] = { raw: changes[n], deflated: d }; })))
+    .then(() => { for (const n of names) if (changes[n] === null) out[n] = null; return out; });
 }
 // 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
 // （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
@@ -9358,6 +9534,7 @@ const EXEC = {
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
     standInScriptFonts = {};
+    statedDocx = null;
     const name = String(p && p.name || 'document.docx');
     const m = name.match(/\.([A-Za-z0-9]+)$/);
     const ext = (m ? m[1] : 'docx').toLowerCase();
@@ -9471,6 +9648,7 @@ const EXEC = {
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
         try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
+        try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
         return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf() };
@@ -9517,6 +9695,7 @@ const EXEC = {
     if (!xModel || xModel !== bootBlankModel || !isWriterDoc()) return { success: true, skipped: true };
     const t0 = performance.now();
     const ex = EXEC.export_document({ name: 'warm.docx' });
+    if (ex && typeof ex.then === 'function') return { success: true, skipped: true }; // 空白开机文档不会走改写，防万一
     if (!ex || !ex.success) return { success: false, message: (ex && ex.message) || 'warm export failed' };
     const r = EXEC.load_document({ name: 'warm.docx', bytes: ex.bytes });
     try { if (xModel && xModel.isModified()) xModel.setModified(false); } catch (e) { /* ignore */ }
@@ -9587,11 +9766,20 @@ const EXEC = {
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
-    if (ext === 'docx' && Object.keys(standInScriptFonts).length) {
-      try { u8 = dropStandInFontsFromDocx(u8); } catch (e) { log('dropStandInFontsFromDocx: ' + errStr(e)); }
+    const done = function (bytes) {
+      log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+    };
+    let changes = null;
+    if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
+      try { changes = statedDocxChanges(u8); } catch (e) { log('statedDocxChanges: ' + errStr(e)); }
     }
-    log('export_document: 已导出「' + name + '」/ exported (' + u8.length + ' bytes, filter=' + (filter || 'auto') + ')');
-    return Object.assign({ success: true, name: name, size: u8.length, bytes: u8, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+    if (!changes) return done(u8);
+    // 改写的部件压缩后再拼回；压缩不了（没有 CompressionStream 等）就不压缩存放，改写本身不丢
+    const stored = function () { return done(zipRewrite(u8, changes) || u8); };
+    if (typeof CompressionStream !== 'function') return stored();
+    return deflateChanges(changes).then(function (c) { return done(zipRewrite(u8, c) || u8); },
+      function (e) { log('deflateChanges: ' + errStr(e)); return stored(); });
   },
   // 导出当前文档为 PDF 字节（dev-board#886，宿主发起：原生「导出为 PDF」入口经
   // export-pdf-request 转到这里）。同 export_document 的 private:stream 写法——不落
