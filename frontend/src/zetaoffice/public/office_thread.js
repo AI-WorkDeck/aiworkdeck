@@ -203,7 +203,9 @@ function silentPointerAnchor(range) {
 // edits may move a bookmark without invalidating its unchanged target text.
 function anchorEditError(name, range) {
   if (!String(name).startsWith(ANCHOR_PREFIX)) return null;
-  if (!anchorTexts.has(String(name)) || range.getString() !== anchorTexts.get(String(name))) {
+  // the anchor's text was recorded as final text; with the deletions hidden in the layout only (dev-board#2305's write
+  // route, the user's Final view) the range's own string still holds them
+  if (!anchorTexts.has(String(name)) || shownString(range) !== anchorTexts.get(String(name))) {
     return '锚点原文已变化或失效，未执行编辑；请重新 doc_find_text 核对上下文后再试';
   }
   return null;
@@ -332,11 +334,11 @@ function contextAround(range, radius) {
     s0 = range.getStart();
     b = t.createTextCursorByRange(s0);
     b.goLeft(n, true);
-    out.before = b.getString();
+    out.before = shownString(b);   // dev-board#2305: final text under layout hiding
     e0 = range.getEnd();
     a = t.createTextCursorByRange(e0);
     a.goRight(n, true);
-    out.after = a.getString();
+    out.after = shownString(a);
   } catch (e) { out.ctxErr = errStr(e); }
   finally { releaseUno(b, a, s0, e0, t); } // a live cursor is a mark the engine updates on every later edit (dev-board#2166)
   return out;
@@ -8453,9 +8455,10 @@ const EXEC = {
     if (anchorError) return { success: false, error: anchorError, message: anchorError };
     // 只管 AI 锚点（与 anchorEditError 同口径）；插件自己的书签替换不受影响
     const around = String(p.anchor).startsWith(ANCHOR_PREFIX) ? contextAround(range, 200) : null;
-    const echo = around && outsideAnchorEcho(range.getString(), around.before, around.after, p.newText);
+    const shownAnchor = around ? shownString(range) : '';
+    const echo = around && outsideAnchorEcho(shownAnchor, around.before, around.after, p.newText);
     if (echo) {
-      const echoError = echoEditError(range.getString(), echo, paragraphTextOf(range));
+      const echoError = echoEditError(shownAnchor, echo, finalParagraphTextOf(range));
       return { success: false, error: echoError, message: echoError };
     }
     if (!selectVisibly(range)) return { success: false, message: 'could not select anchor: ' + p.anchor };
