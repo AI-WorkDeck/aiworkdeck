@@ -8531,6 +8531,7 @@ export default {
       if (!this.libreOfficeActive || !this.libreOfficeExecutor) return null
       const exec = (action, params) => this.libreOfficeExecutor.executeCommand(action, params)
       const t = (key) => this.$t(key)
+      const locale = this.$i18n.locale // the methods below run with `this` = the bridge, not the page
       return {
         async getSelectionText() {
           const r = await exec('get_selection', {})
@@ -8538,22 +8539,22 @@ export default {
         },
         async listVariableFields() {
           const r = await exec('var_list', {})
-          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varListFailed'), this.$i18n.locale))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varListFailed'), locale))
           return r.fields || []
         },
         async insertTextWithDocumentField(value, scope, name) {
           const r = await exec('var_insert', { text: value == null ? '' : String(value), scope, name })
-          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varInsertFailed'), this.$i18n.locale))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varInsertFailed'), locale))
         },
         async updateDocumentField(fieldId, nextText) {
           const r = await exec('var_update', { id: fieldId, text: nextText == null ? '' : String(nextText) })
-          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varUpdateFailed'), this.$i18n.locale))
+          if (!r || !r.success) throw new Error(workerText(r, t('workbench.varUpdateFailed'), locale))
         },
         // resolver 是面板本地回调，无法跨 worker 传递：在这一侧枚举字段、逐个求值并回写。
         // 空值不回写——后端变量缺失时 resolver 返回 ''，同步不应清空文档里的内容。
         async syncAllDocumentFields(resolver) {
           const lr = await exec('var_list', {})
-          if (!lr || !lr.success) throw new Error(workerText(lr, t('workbench.varListFailed'), this.$i18n.locale))
+          if (!lr || !lr.success) throw new Error(workerText(lr, t('workbench.varListFailed'), locale))
           let updated = 0
           for (const f of lr.fields || []) {
             let next
