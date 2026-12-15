@@ -280,3 +280,50 @@ test('launch: the page takes no input, so a reboot cannot lose typed text', () =
   const reboot = launch.slice(launch.indexOf('watchServiceRecovery() {'), launch.indexOf('async retry() {'))
   assert.match(reboot, /retry: \(\) => this\.boot\(\)/, 'reboots in place (no page reload)')
 })
+
+test('launch: manual Retry racing the automatic relaunch runs exactly one launch (booting guard)', async () => {
+  const backend = fakeBackend('degraded')
+  let finishRestart
+  backend.restart = () => new Promise((r) => { finishRestart = r })
+  const h = launchHarness({ backend })
+  h.load({ failed: '1' }); await flush()
+  assert.equal(h.waits.length, 0)
+  const retrying = h.vm.retry() // awaits the restart while the failure page still shows
+  await flush()
+  h.backend.push('restarting'); h.backend.push('healthy'); await flush()
+  assert.equal(h.waits.length, 1, 'the service came back during the restart: the automatic relaunch started')
+  finishRestart(); await retrying; await flush()
+  assert.equal(h.waits.length, 1, 'Retry did not start a second launch next to it: one probe sequence')
+  h.waits[0].settle({}); await flush()
+  assert.deepEqual(h.relaunches, ['/pages/project-overview/project-overview'], 'one navigation')
+  h.unmount()
+})
+
+test('launch: a recovery while a failed boot is still unwinding is kept for after it (isBusy)', async () => {
+  const h = launchHarness()
+  h.load(); await flush()
+  h.waits[0].settle(null)
+  // The boot has set failed but not yet left boot(): failed && booting for a few microtasks.
+  for (let i = 0; i < 50 && !(h.vm.failed && h.vm.booting); i++) await Promise.resolve()
+  assert.ok(h.vm.failed && h.vm.booting, 'reached the window between the failure and the end of boot()')
+  h.backend.push('healthy')
+  await flush()
+  assert.equal(h.waits.length, 2, 'the recovery was not spent on a boot() call that the guard drops; it relaunched once after')
+  h.waits[1].settle(null); await flush()
+  assert.equal(h.waits.length, 2)
+  h.unmount()
+})
+
+test('localServiceRetry: a non-healthy snapshot drops a credit earned while the load was fine', async () => {
+  const backend = fakeBackend('starting')
+  let failedState = false; let retries = 0
+  const r = createLocalServiceRetry({ backend, retry: () => { retries++ }, isFailed: () => failedState })
+  backend.push('healthy') // credit held: nothing has failed yet
+  backend.push('degraded') // the service went down again: that credit is stale
+  failedState = true
+  r.failed(); await flush()
+  assert.equal(retries, 0, 'no retry on a stale credit while the service is down')
+  backend.push('healthy'); await flush()
+  assert.equal(retries, 1, 'the next healthy retries once')
+  r.dispose()
+})

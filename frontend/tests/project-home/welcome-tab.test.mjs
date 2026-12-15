@@ -391,3 +391,14 @@ test('dev-board#2364: in a browser (no desktop host) a failed Recent stays as to
   assert.equal(h.backend.listeners.size, 0)
   h.unmount()
 })
+
+test('dev-board#2364: an empty model catalogue that loaded is a real empty state, not retried on health', async () => {
+  const h = welcomeHarness()
+  h.answers.models.push(async () => ({ models: [] }))
+  await h.mount()
+  assert.equal(h.vm.modelsState, 'failed', 'UI unchanged: empty still offers the manual Retry')
+  h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  h.backend.push('degraded'); h.backend.push('healthy'); await flushAll(); await h.runTimers()
+  assert.equal(h.calls.models, 1, 'the service was up and answered: no automatic reload')
+  h.unmount()
+})

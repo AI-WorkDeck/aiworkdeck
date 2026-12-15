@@ -345,7 +345,8 @@ export default {
       })
       this._modelsRetry = createLocalServiceRetry({
         backend, delayMs: SERVICE_RETRY_DELAY_MS, retry: () => this.loadModels(false),
-        isFailed: () => this.modelsState === 'failed', isBusy: () => this.modelsState === 'loading',
+        // Only a failed request: an empty catalogue that did load is a real empty state, not a service problem.
+        isFailed: () => this.modelsState === 'failed' && this._modelsLoadFailed === true, isBusy: () => this.modelsState === 'loading',
       })
     },
     async loadModels(accountPrompt) {
@@ -354,6 +355,7 @@ export default {
       try {
         const catalog = await fetchAiModels({ accountPrompt })
         if (generation !== this._modelLoadGeneration) return
+        this._modelsLoadFailed = false
         this.modelCatalog = catalog || { models: [] }
         this.modelsState = (this.modelCatalog.models || []).length ? 'signin' : 'failed'
         const models = this.modelCatalog.models || []
@@ -365,6 +367,7 @@ export default {
         if (this.explicitModel) this.explicitModel = this.selectedModel
       } catch (error) {
         if (generation !== this._modelLoadGeneration) return
+        this._modelsLoadFailed = true
         this.modelCatalog = { models: [] }
         // D38：没登录才说「请登录」；已登录却拿不到（网络、目录暂不可用）就给「重试」
         this.modelsState = modelsSignedOut(error) ? 'signin' : 'failed'
