@@ -170,9 +170,10 @@ test('a failed flush answers the receipt as failed, and an old backend without r
   const sent = []
   const vm = streamVm(async cmd => cmd === 'stream_flush' ? { success: false, error: 'boom' } : { success: true }, sent)
   vm._docStreamWroteAny = true
-  // the reason is the localized worker text (raw 'boom' only when it matches the UI language)
+  // the reason is the localized worker text: raw 'boom' only when it matches the UI language; this vm has no
+  // UI locale, so the localized fallback for a failed flush is what the user sees and what the receipt carries
   const reason = await vm.handleDocStreamEnd({ status: 'finished', wrote: true, receiptId: 'rcpt-2', conversationId: 'conv-1' })
-  assert.ok(reason)
+  assert.equal(reason, 'stream_flush 失败')
   vm._docStreamWroteAny = true
   await vm.handleDocStreamEnd({ status: 'finished', wrote: true })
   await settle()
