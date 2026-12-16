@@ -124,6 +124,17 @@ jobs:
           JOURNEY_OUT: ${{ env.RUN_DIR }}/out/journeys
           PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
         run: node tests/journeys/first-run-locales.mjs
+      - name: Saved-version comparison journeys (ordinary text and image-like prefix)
+        if: ${{ !cancelled() && steps.servers.outcome == 'success' }}
+        working-directory: frontend
+        env:
+          COMPARISON_BASE: http://127.0.0.1:${{ env.FRONTEND_PORT }}
+          COMPARISON_BACKEND: http://127.0.0.1:${{ env.BACKEND_PORT }}
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: |
+          for fixture in ordinary pbm-prefix; do
+            COMPARISON_FIXTURE="$fixture" COMPARISON_OUT="$RUN_DIR/out/comparison-$fixture" node tests/journeys/version-comparison.mjs
+          done
       - name: Whole-app journeys (app-e2e)
         # Runs even if the locale journeys failed, but only when the stack actually came up; otherwise a failed
         # build or npm ci surfaced as a misleading "缺少 puppeteer-core" here (2026-11-25).

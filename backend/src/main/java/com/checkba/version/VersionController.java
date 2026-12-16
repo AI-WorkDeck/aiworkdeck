@@ -1198,7 +1198,14 @@ public class VersionController {
             config.setIncludeHeadersAndFooters(false);
             context.set(org.apache.tika.parser.microsoft.OfficeParserConfig.class, config);
         }
-        org.apache.tika.parser.AutoDetectParser parser = new org.apache.tika.parser.AutoDetectParser();
+        // Match the workbench's PlainTextEditor formats. A literal "P1 " at the
+        // start of a .txt is otherwise detected as PBM and silently yields no text.
+        String extension = lower.substring(lower.lastIndexOf('.') + 1);
+        boolean plainText = java.util.Set.of("txt", "md", "markdown", "json", "js", "mjs",
+                "css", "html", "htm", "yml", "yaml").contains(extension);
+        org.apache.tika.parser.Parser parser = plainText
+                ? new org.apache.tika.parser.txt.TXTParser()
+                : new org.apache.tika.parser.AutoDetectParser();
         context.set(org.apache.tika.parser.Parser.class, parser);
         org.apache.tika.sax.BodyContentHandler handler = new org.apache.tika.sax.BodyContentHandler(5 * 1024 * 1024);
         try (java.io.InputStream in = new java.io.ByteArrayInputStream(bytes)) {
