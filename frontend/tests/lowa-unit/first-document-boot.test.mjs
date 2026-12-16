@@ -17,7 +17,7 @@ function harness(kind = 'writer', appTheme) {
   const state = {
     noteTheme: (mode) => calls.push('theme:' + mode),
     self: appTheme ? { __awdAppTheme: appTheme } : {},
-    xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '',
+    xModel: null, ctrl: null, context: null, desktop: null, docSeq: 0, slideShowViewState: null, humanAuthor: '', standInScriptFonts: {}, statedDocx: null,
     zetajs: { getUnoComponentContext: () => ({}) },
     css: { frame: { Desktop: { create: () => desktop } },
       ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },

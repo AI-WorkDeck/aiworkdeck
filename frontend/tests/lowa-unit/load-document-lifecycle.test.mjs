@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 const worker = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const method = worker.slice(worker.indexOf('  load_document(p) {'), worker.indexOf('  // [Track E] export the current document'))
-function harness({ failLoad = false, same = false, failClose = false } = {}) {
+function harness({ failLoad = false, same = false, failClose = false, failFileLoad = false, failWrite = false } = {}) {
   const calls = []
   const old = { getCurrentController: () => 'old-controller', setPropertyValue() {},
     setModified: value => calls.push(['modified', value]),
@@ -15,11 +15,14 @@ function harness({ failLoad = false, same = false, failClose = false } = {}) {
   const loaded = same ? old : { getCurrentController: () => 'new-controller', setPropertyValue() {} }
   const context = {
     xModel: old, ctrl: 'old-controller', docSeq: 0, slideShowViewState: null, humanAuthor: '', IMPORT_FILTERS: { docx: 'docx' },
-    css: { ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() {} }) } },
+    standInScriptFonts: { eastAsia: ['CharFontNameAsian', 'old-stand-in'] }, statedDocx: { of: 'old' },
+    css: { ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() { if (failWrite) throw Error('memfs') } }) } },
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
-    context: {}, desktop: { loadComponentFromURL: () => { calls.push(['load']); return failLoad ? null : loaded } },
+    context: {}, desktop: { loadComponentFromURL: (url) => { calls.push(['load']); return failLoad || (failFileLoad && url !== 'private:stream') ? null : loaded } },
     mkProp: (Name, Value) => ({ Name, Value }), errStr: String, log: text => calls.push(['log', text]),
-    docKindOf: () => 'writer', isWriterDoc: () => true, docxMissingWordDefaults: () => null, applyWordDefaults() {},
+    docKindOf: () => 'writer', isWriterDoc: () => true, docxMissingWordDefaults: () => null, docxHasStyles: () => true,
+    applyWordDefaults: (m) => calls.push(['defaults', m === loaded]),
+    recordStatedDocx: (m, url) => { calls.push(['record', m === loaded, url]); context.statedDocx = { of: 'new', url } },
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
@@ -68,4 +71,43 @@ test('replacement ends a running presentation and restores its view before impor
   assert.equal(h.run({ bytes: [1], name: 'new.docx' }).success, true)
   assert.deepEqual(h.calls.slice(0, 3), [['end-show'], ['restore-view'], ['load']])
   assert.equal(h.context.slideShowViewState, null)
+})
+
+// dev-board#2375 复核 P1/P2：打开时记下的原文件属于当前模型。不换模型的调用不清记录；换上新模型的（两条打开方式）都重新记。
+test('author-only and empty calls keep the open document\'s save record', () => {
+  for (const p of [{ authorName: 'Someone else' }, { bytes: [] }]) {
+    const h = harness()
+    const before = [h.context.statedDocx, h.context.standInScriptFonts]
+    h.run(p)
+    assert.equal(h.context.xModel, h.old)
+    assert.deepEqual([h.context.statedDocx, h.context.standInScriptFonts], before)
+  }
+})
+test('a rejected replacement keeps the old model\'s save record', () => {
+  const h = harness({ failLoad: true })
+  const before = [h.context.statedDocx, h.context.standInScriptFonts]
+  assert.equal(h.run({ bytes: [1], name: 'bad.docx' }).code, 'DOC_REJECTED')
+  assert.deepEqual([h.context.statedDocx, h.context.standInScriptFonts], before)
+})
+test('a successful load replaces the record: file route and stream fallback both record the original', () => {
+  for (const failFileLoad of [false, true]) {
+    const h = harness({ failFileLoad })
+    const r = h.run({ bytes: [1], name: 'new.docx' })
+    assert.equal(r.via, failFileLoad ? 'stream' : 'file')
+    assert.deepEqual({ ...h.context.statedDocx }, { of: 'new', url: 'file:///tmp/ai_doc_1.docx' })
+    assert.deepEqual(Object.keys(h.context.standInScriptFonts), [])
+    assert.deepEqual(h.calls.filter(x => x[0] === 'defaults' || x[0] === 'record').map(x => x[0]), ['defaults', 'record'])
+  }
+})
+test('stream fallback without the original in MEMFS applies no screen defaults it could not keep out of the save', () => {
+  const h = harness({ failWrite: true })
+  assert.equal(h.run({ bytes: [1], name: 'new.docx' }).via, 'stream')
+  assert.equal(h.calls.some(x => x[0] === 'defaults' || x[0] === 'record'), false)
+  assert.equal(h.context.statedDocx, null)
+})
+test('a non-docx load clears the previous docx record', () => {
+  const h = harness()
+  assert.equal(h.run({ bytes: [1], name: 'new.xlsx' }).success, true)
+  assert.equal(h.context.statedDocx, null)
+  assert.deepEqual(Object.keys(h.context.standInScriptFonts), [])
 })
