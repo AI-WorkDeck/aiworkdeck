@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 真引擎回归（dev-board#2357）：Word 文档第一次保存前后字号、字体与分页不变。
 // 新建文档按界面语言：中文界面 10.5 磅，其他语言 11 磅，写进文件自己的样式。
-// 没有样式部件的外来 docx 按正文定：以中文为主用中文版 Word 的 10.5 磅等线，否则用英文版 Microsoft 365 Word 的
+// 没有样式部件的外来 docx 按正文定：以中文为主用中文 Windows Word 的 11 磅等线、段后 8 磅、1.16 倍（owner 12-16，dev-board#2375），否则用英文版 Microsoft 365 Word 的
 // 12 磅 Aptos、段后 8 磅、1.16 倍行距；打开时就是这个字号。两种界面语言都跑一遍。
 // 有 docDefaults 没有 pPrDefault 的外来 docx 只补段落缺省（同一个按正文定的口径）；存盘只写回原文件写过的缺省；文件没写中文/复杂文种字体时
 // 存盘把引擎的占位字体（OpenSymbol 等）写成空名，打开时屏幕字体不变（dev-board#2375）。
@@ -56,22 +56,29 @@ async function longDocx(template, { styles, line }) {
 
 // 每段的中西文字号，以及每页第一段
 const DEBUG = `debug_layout() {
-  const sizes = new Set(), starts = []; let last = 0, n = 0;
+  const sizes = new Set(), spacings = new Set(), starts = []; let last = 0, n = 0;
   const vc = ctrl.getViewCursor(), en = xModel.getText().createEnumeration();
   while (en.hasMoreElements()) {
     const p = en.nextElement();
     sizes.add(p.getPropertyValue('CharHeightAsian') + '/' + p.getPropertyValue('CharHeight') + ' ' + p.getPropertyValue('CharFontNameAsian') + '/' + p.getPropertyValue('CharFontName'));
+    const ls = p.getPropertyValue('ParaLineSpacing'); spacings.add(p.getPropertyValue('ParaBottomMargin') + ' ' + ls.Mode + ':' + ls.Height);
     vc.gotoRange(p.getStart(), false);
     const page = vc.getPage(); if (page !== last) { starts.push(n); last = page; }
     n++;
   }
-  return { success: true, sizes: Array.from(sizes), starts };
+  return { success: true, sizes: Array.from(sizes), spacings: Array.from(spacings), starts };
 },
 // 不改写的导出（引擎原样，即改动前 master 的大小）：临时清掉打开时记下的原文件信息再导出
 debug_raw_export() {
   const keep = [statedDocx, standInScriptFonts];
   statedDocx = null; standInScriptFonts = {};
   try { return EXEC.export_document({ name: 'raw.docx' }); } finally { statedDocx = keep[0]; standInScriptFonts = keep[1]; }
+},
+// 让下一次 load_document 的第一种打开方式（MEMFS 文件）拿到 null，逼它走 private:stream（复核 P2）
+debug_force_stream() {
+  const real = desktop;
+  desktop = { loadComponentFromURL(u, f, s, a) { if (/^file:\\/\\/\\/tmp\\/ai_doc_/.test(String(u))) { desktop = real; return null; } return real.loadComponentFromURL(u, f, s, a); } };
+  return { success: true };
 },
 // 打开后按一次撤销：打开时补的缺省不在撤销栈里，撤销不改任何东西，文档也不变成已修改（dev-board#2375）
 debug_undo_once() {
@@ -95,7 +102,7 @@ debug_symbol_starts() {
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
   if (url === '/office_thread.js') return Buffer.from(bytes.toString().replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts","debug_undo_once","debug_raw_export"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_layout","debug_symbol_starts","debug_undo_once","debug_raw_export","debug_force_stream"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -109,14 +116,15 @@ const CASES = [
   ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '21' }],
   ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '22' }],
   ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
+  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
-  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
+  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来 docDefaults 为空·英文正文', 'blank-a4.docx', 'e', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
-  // 中文正文：屏幕上保持引擎原样（与改动前一致）。引擎原样屏幕上中文 10.5、重开后 11——这是改动前就有的，这两条不查重开。
-  ['外来 docDefaults 为空·中文正文（不动）', 'blank-a4.docx', 'e', ZH, '10.5/11', { sz: U, ascii: U, eastAsia: U }],
+  ['外来 docDefaults 为空·中文正文', 'blank-a4.docx', 'e', ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: '0', line: '240' }],
+  // 中文正文、写了段落缺省只缺字体字号：保持引擎原样（编辑器里等线单倍比 Word 高，补了反而多一页）。
+  // 引擎原样屏幕上中文 10.5、重开后 11——这是改动前就有的，这条不查重开。
   ['外来只有段落缺省·中文正文（不动）', 'blank-a4.docx', 'r', ZH, '10.5/11', { sz: U, ascii: U, after: '0', line: '240' }],
   // 字号照文件（Word 显示 10 磅）；没有 pPrDefault，存盘也不写，Word 照旧用自己的段落缺省
   ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', ascii: 'Aptos', sz: U, after: U, line: U }],
@@ -147,6 +155,16 @@ function zipMethods(u8) {
   }
   return out
 }
+// 屏幕上的段后与行距（段后 1/100 毫米、行距 模式:值；0:116 = 按比例 1.16 倍）。没有缺省的文件照 Word 显示：
+// 中文正文按中文 Windows Word（owner 12-16 决定，dev-board#2375），英文正文按英文 Word，都是段后 8 磅、1.16 倍；
+// 文件自己写了段距的照文件。没列的不查。
+const SCREEN_SPACING = {
+  '外来无样式·中文正文': '282 0:116', '外来无样式·英文正文': '282 0:116',
+  '外来有样式无 docDefaults·中文正文': '282 0:116', '外来有样式无 docDefaults·英文正文': '282 0:116',
+  '外来 docDefaults 为空·中文正文': '282 0:116', '外来 docDefaults 为空·英文正文': '282 0:116',
+  '外来只有段落缺省·中文正文（不动）': '0 0:100', '外来只有段落缺省·英文正文': '0 0:100',
+  '外来 docDefaults 无字号无段落缺省·中文正文': '282 0:116', '外来 docDefaults 无字号无段落缺省·英文正文': '282 0:116',
+}
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {
   for (const uilang of ['zh-CN', 'en-US']) {
@@ -160,6 +178,7 @@ try {
       const before = await ok('debug_layout')
       const seen = before.sizes.map(x => shown.includes(' ') ? x : x.split(' ')[0])
       check(label + '：打开时 ' + shown, seen.length === 1 && seen[0] === shown, before.sizes)
+      if (SCREEN_SPACING[name]) check(label + '：屏幕上段后与行距 ' + SCREEN_SPACING[name], before.spacings.length === 1 && before.spacings[0] === SCREEN_SPACING[name], before.spacings)
       const out = await exportDocx()
       const saved = await (await JSZip.loadAsync(Uint8Array.from(out))).file('word/styles.xml').async('string')
       const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(saved)?.[0] || ''
@@ -198,6 +217,33 @@ try {
       if (!name.includes('（不动）')) check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
     }
     // Word 写的真文件（template-sample）：改写的部件压缩存放（方法 8），存出来不比引擎原样大 20% 以上（复核 S1）
+    // 中文无缺省文件：打开后改一个字再存，存盘仍不多写原文件没写的缺省，也不带主题（屏幕上的中文 Windows Word 样子只在屏幕上）。
+    // 几条打开路径都要守住（复核 P1/P2）：只换修订署名的 load_document、换文档被引擎拒收，都不能丢掉打开时记下的原文件；
+    // 第一种打开方式失败、走 private:stream 打开的，同样要记下原文件。
+    // 截掉一半的 docx：引擎两条打开路径都拒收（同 load-rejected.mjs 的 truncated）
+    const rejected = (bytes) => Array.from(bytes.subarray(0, Math.floor(bytes.length / 2)))
+    // 三条附加路径与界面语言无关，只在中文界面跑一遍（这个 CI 作业贴着 25 分钟上限）
+    for (const route of uilang === 'zh-CN' ? ['打开', '换署名', '换文档被拒', 'stream 打开'] : ['打开']) for (const styles of [false, 'a', 'e']) {
+      const label = '[' + uilang + '] 中文无缺省（' + (styles || '无样式') + '，' + route + '）改一个字再存'
+      const bytes = await longDocx('blank-a4.docx', { styles, line: ZH })
+      if (route === 'stream 打开') await ok('debug_force_stream')
+      const opened = await ok('load_document', { name: 'a.docx', bytes: Array.from(bytes), authorName: '测试用户' })
+      if (route === 'stream 打开') check(label + '：确实走 stream', opened.via === 'stream', opened.via)
+      if (route === '换署名') await ok('load_document', { authorName: '另一位用户' })
+      if (route === '换文档被拒') {
+        const r = await page.evaluate((b) => window.__loExecutor.executeCommand('load_document', { name: 'b.docx', bytes: b, authorName: '测试用户' }).then(x => ({ success: x.success, code: x.code })), rejected(bytes))
+        check(label + '：坏文件被拒', r.success === false && r.code === 'DOC_REJECTED', r)
+      }
+      const shownNow = await ok('debug_layout')
+      await ok('insert_at_cursor', { text: '改' })
+      const out = await exportDocx()
+      const savedZip = await JSZip.loadAsync(Uint8Array.from(out)), original = await JSZip.loadAsync(bytes)
+      const saved = await savedZip.file('word/styles.xml').async('string')
+      const origStyles = original.file('word/styles.xml') ? await original.file('word/styles.xml').async('string') : null
+      const extra = unstatedIn(statedDefaults(saved), statedDefaults(origStyles))
+      const themes = Object.keys(savedZip.files).filter(f => /^word\/theme\//.test(f))
+      check(label + '：不写原文件没写的缺省', extra.length === 0 && themes.length === 0 && !/<w:sz w:val="22"|w:after="160"|w:line="278"/.test(saved), { extra, themes, shown: shownNow.sizes, spacings: shownNow.spacings })
+    }
     if (uilang === 'zh-CN') {
       const sample = fs.readFileSync(path.resolve(here, '../../../backend/src/test/resources/fixtures/template-sample.docx'))
       await ok('load_document', { name: 'a.docx', bytes: Array.from(sample), authorName: '测试用户' })
