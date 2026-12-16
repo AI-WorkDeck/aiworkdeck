@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 真引擎回归（dev-board#2357）：Word 文档第一次保存前后字号、字体与分页不变。
 // 新建文档按界面语言：中文界面 10.5 磅，其他语言 11 磅，写进文件自己的样式。
-// 没有样式部件的外来 docx 按正文定：以中文为主用中文版 Word 的 10.5 磅等线，否则用英文版 Microsoft 365 Word 的
+// 没有样式部件的外来 docx 按正文定：以中文为主用中文 Windows Word 的 11 磅等线、段后 8 磅、1.16 倍（owner 12-16，dev-board#2375），否则用英文版 Microsoft 365 Word 的
 // 12 磅 Aptos、段后 8 磅、1.16 倍行距；打开时就是这个字号。两种界面语言都跑一遍。
 // 有 docDefaults 没有 pPrDefault 的外来 docx 只补段落缺省（同一个按正文定的口径）；存盘只写回原文件写过的缺省；文件没写中文/复杂文种字体时
 // 存盘把引擎的占位字体（OpenSymbol 等）写成空名，打开时屏幕字体不变（dev-board#2375）。
@@ -56,16 +56,17 @@ async function longDocx(template, { styles, line }) {
 
 // 每段的中西文字号，以及每页第一段
 const DEBUG = `debug_layout() {
-  const sizes = new Set(), starts = []; let last = 0, n = 0;
+  const sizes = new Set(), spacings = new Set(), starts = []; let last = 0, n = 0;
   const vc = ctrl.getViewCursor(), en = xModel.getText().createEnumeration();
   while (en.hasMoreElements()) {
     const p = en.nextElement();
     sizes.add(p.getPropertyValue('CharHeightAsian') + '/' + p.getPropertyValue('CharHeight') + ' ' + p.getPropertyValue('CharFontNameAsian') + '/' + p.getPropertyValue('CharFontName'));
+    const ls = p.getPropertyValue('ParaLineSpacing'); spacings.add(p.getPropertyValue('ParaBottomMargin') + ' ' + ls.Mode + ':' + ls.Height);
     vc.gotoRange(p.getStart(), false);
     const page = vc.getPage(); if (page !== last) { starts.push(n); last = page; }
     n++;
   }
-  return { success: true, sizes: Array.from(sizes), starts };
+  return { success: true, sizes: Array.from(sizes), spacings: Array.from(spacings), starts };
 },
 // 不改写的导出（引擎原样，即改动前 master 的大小）：临时清掉打开时记下的原文件信息再导出
 debug_raw_export() {
@@ -109,15 +110,15 @@ const CASES = [
   ['新建（中文界面模板）Letter', 'blank-letter-zh.docx', true, ZH, '10.5/10.5', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '21' }],
   ['新建（其他语言模板）A4', 'blank-a4.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '22' }],
   ['新建（其他语言模板）Letter', 'blank-letter.docx', true, EN, '11/11', { eastAsia: 'Noto Serif SC', cs: U, after: '0', line: '240', widow: 'off', sz: '22' }],
-  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '10.5/10.5 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
+  ['外来无样式·中文正文', 'blank-a4.docx', false, ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来无样式·英文正文', 'blank-a4.docx', false, EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
-  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '10.5/10.5 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
+  ['外来有样式无 docDefaults·中文正文', 'blank-a4.docx', 'a', ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来有样式无 docDefaults·英文正文', 'blank-a4.docx', 'a', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来 docDefaults 为空·英文正文', 'blank-a4.docx', 'e', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   // 中文正文：屏幕上保持引擎原样（与改动前一致）。引擎原样屏幕上中文 10.5、重开后 11——这是改动前就有的，这两条不查重开。
-  ['外来 docDefaults 为空·中文正文（不动）', 'blank-a4.docx', 'e', ZH, '10.5/11', { sz: U, ascii: U, eastAsia: U }],
+  ['外来 docDefaults 为空·中文正文', 'blank-a4.docx', 'e', ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: '0', line: '240' }],
-  ['外来只有段落缺省·中文正文（不动）', 'blank-a4.docx', 'r', ZH, '10.5/11', { sz: U, ascii: U, after: '0', line: '240' }],
+  ['外来只有段落缺省·中文正文', 'blank-a4.docx', 'r', ZH, '11/11 等线/等线', { sz: U, ascii: U, after: '0', line: '240' }],
   // 字号照文件（Word 显示 10 磅）；没有 pPrDefault，存盘也不写，Word 照旧用自己的段落缺省
   ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', ascii: 'Aptos', sz: U, after: U, line: U }],
   ['外来 docDefaults 无字号无段落缺省·英文正文', 'blank-a4.docx', 'b', EN, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', ascii: 'Aptos', sz: U, after: U, line: U }],
@@ -147,6 +148,16 @@ function zipMethods(u8) {
   }
   return out
 }
+// 屏幕上的段后与行距（段后 1/100 毫米、行距 模式:值；0:116 = 按比例 1.16 倍）。没有缺省的文件照 Word 显示：
+// 中文正文按中文 Windows Word（owner 12-16 决定，dev-board#2375），英文正文按英文 Word，都是段后 8 磅、1.16 倍；
+// 文件自己写了段距的照文件。没列的不查。
+const SCREEN_SPACING = {
+  '外来无样式·中文正文': '282 0:116', '外来无样式·英文正文': '282 0:116',
+  '外来有样式无 docDefaults·中文正文': '282 0:116', '外来有样式无 docDefaults·英文正文': '282 0:116',
+  '外来 docDefaults 为空·中文正文': '282 0:116', '外来 docDefaults 为空·英文正文': '282 0:116',
+  '外来只有段落缺省·中文正文': '0 0:100', '外来只有段落缺省·英文正文': '0 0:100',
+  '外来 docDefaults 无字号无段落缺省·中文正文': '282 0:116', '外来 docDefaults 无字号无段落缺省·英文正文': '282 0:116',
+}
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
 try {
   for (const uilang of ['zh-CN', 'en-US']) {
@@ -160,6 +171,7 @@ try {
       const before = await ok('debug_layout')
       const seen = before.sizes.map(x => shown.includes(' ') ? x : x.split(' ')[0])
       check(label + '：打开时 ' + shown, seen.length === 1 && seen[0] === shown, before.sizes)
+      if (SCREEN_SPACING[name]) check(label + '：屏幕上段后与行距 ' + SCREEN_SPACING[name], before.spacings.length === 1 && before.spacings[0] === SCREEN_SPACING[name], before.spacings)
       const out = await exportDocx()
       const saved = await (await JSZip.loadAsync(Uint8Array.from(out))).file('word/styles.xml').async('string')
       const defaults = /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(saved)?.[0] || ''

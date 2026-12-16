@@ -2788,10 +2788,10 @@ function docxMissingWordDefaults(u8, url) {
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
 // Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
 // 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
-// 开关（待产品决定，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
-// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省。
+// 开关（owner 12-16 决定打开，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
+// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省（#2352）。
 function noStylesDocxProfile(text) {
-  const ZH_SCREEN_LIKE_WINDOWS_WORD = false;
+  const ZH_SCREEN_LIKE_WINDOWS_WORD = true;
   const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
   const letters = (String(text).match(/\p{L}/gu) || []).length;
   if (han > 0 && han * 2 >= letters) return ZH_SCREEN_LIKE_WINDOWS_WORD
@@ -3174,11 +3174,11 @@ function deflateChanges(changes) {
     .then(() => { for (const n of names) if (changes[n] === null) out[n] = null; return out; });
 }
 // 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
-// （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
-// 保持原样不动（与改动前一致）。返回 false 表示不动。
+// （英文版 12 磅 Aptos/等线，中文 Windows Word 实测 11 磅等线）。屏幕按正文定的那套补（存盘不写，#2352）；
+// 开关关着时中文正文保持原样不动（与 #2352 前一致）。返回 false 表示不动。
 function applyWordRunDefaults(model, missing) {
   const p = noStylesDocxProfile(model.getText().getString());
-  if (p.lang === 'zh') { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
+  if (p.lang === 'zh' && p.afterMm == null) { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
   if (missing.para) { applyNoStylesDefaults(model); return true; }
   setRunDefaults(model.createInstance('com.sun.star.text.Defaults'), p);
   log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
