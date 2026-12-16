@@ -118,7 +118,9 @@ const CASES = [
   // 中文正文：屏幕上保持引擎原样（与改动前一致）。引擎原样屏幕上中文 10.5、重开后 11——这是改动前就有的，这两条不查重开。
   ['外来 docDefaults 为空·中文正文', 'blank-a4.docx', 'e', ZH, '11/11 等线/等线', { sz: U, eastAsia: U, cs: U, ascii: U, after: U, line: U }],
   ['外来只有段落缺省·英文正文', 'blank-a4.docx', 'r', EN, '12/12 DengXian/Aptos', { sz: U, eastAsia: U, cs: U, ascii: U, after: '0', line: '240' }],
-  ['外来只有段落缺省·中文正文', 'blank-a4.docx', 'r', ZH, '11/11 等线/等线', { sz: U, ascii: U, after: '0', line: '240' }],
+  // 中文正文、写了段落缺省只缺字体字号：保持引擎原样（编辑器里等线单倍比 Word 高，补了反而多一页）。
+  // 引擎原样屏幕上中文 10.5、重开后 11——这是改动前就有的，这条不查重开。
+  ['外来只有段落缺省·中文正文（不动）', 'blank-a4.docx', 'r', ZH, '10.5/11', { sz: U, ascii: U, after: '0', line: '240' }],
   // 字号照文件（Word 显示 10 磅）；没有 pPrDefault，存盘也不写，Word 照旧用自己的段落缺省
   ['外来 docDefaults 无字号无段落缺省·中文正文', 'blank-a4.docx', 'b', ZH, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', ascii: 'Aptos', sz: U, after: U, line: U }],
   ['外来 docDefaults 无字号无段落缺省·英文正文', 'blank-a4.docx', 'b', EN, '10/10', { eastAsia: 'DengXian', cs: 'Aptos', ascii: 'Aptos', sz: U, after: U, line: U }],
@@ -155,7 +157,7 @@ const SCREEN_SPACING = {
   '外来无样式·中文正文': '282 0:116', '外来无样式·英文正文': '282 0:116',
   '外来有样式无 docDefaults·中文正文': '282 0:116', '外来有样式无 docDefaults·英文正文': '282 0:116',
   '外来 docDefaults 为空·中文正文': '282 0:116', '外来 docDefaults 为空·英文正文': '282 0:116',
-  '外来只有段落缺省·中文正文': '0 0:100', '外来只有段落缺省·英文正文': '0 0:100',
+  '外来只有段落缺省·中文正文（不动）': '0 0:100', '外来只有段落缺省·英文正文': '0 0:100',
   '外来 docDefaults 无字号无段落缺省·中文正文': '282 0:116', '外来 docDefaults 无字号无段落缺省·英文正文': '282 0:116',
 }
 const attr = (xml, tag, name) => new RegExp('<w:' + tag + ' [^>]*w:' + name + '="([^"]*)"').exec(xml)?.[1]
@@ -210,6 +212,19 @@ try {
       if (!name.includes('（不动）')) check(label + '：重开后字号、字体与每页首段不变（多页）', before.starts.length > 1 && JSON.stringify([after.sizes, after.starts]) === JSON.stringify([before.sizes, before.starts]), { before, after })
     }
     // Word 写的真文件（template-sample）：改写的部件压缩存放（方法 8），存出来不比引擎原样大 20% 以上（复核 S1）
+    // 中文无缺省文件：打开后改一个字再存，存盘仍不多写原文件没写的缺省，也不带主题（屏幕上的中文 Windows Word 样子只在屏幕上）
+    for (const styles of [false, 'a', 'e']) {
+      const bytes = await longDocx('blank-a4.docx', { styles, line: ZH })
+      await ok('load_document', { name: 'a.docx', bytes: Array.from(bytes), authorName: '测试用户' })
+      await ok('insert_at_cursor', { text: '改' })
+      const out = await exportDocx()
+      const savedZip = await JSZip.loadAsync(Uint8Array.from(out)), original = await JSZip.loadAsync(bytes)
+      const saved = await savedZip.file('word/styles.xml').async('string')
+      const origStyles = original.file('word/styles.xml') ? await original.file('word/styles.xml').async('string') : null
+      const extra = unstatedIn(statedDefaults(saved), statedDefaults(origStyles))
+      const themes = Object.keys(savedZip.files).filter(f => /^word\/theme\//.test(f))
+      check('[' + uilang + '] 中文无缺省（' + (styles || '无样式') + '）改一个字再存：不写原文件没写的缺省', extra.length === 0 && themes.length === 0 && !/<w:sz w:val="22"|w:after="160"|w:line="278"/.test(saved), { extra, themes })
+    }
     if (uilang === 'zh-CN') {
       const sample = fs.readFileSync(path.resolve(here, '../../../backend/src/test/resources/fixtures/template-sample.docx'))
       await ok('load_document', { name: 'a.docx', bytes: Array.from(sample), authorName: '测试用户' })

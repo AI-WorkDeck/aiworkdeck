@@ -3174,11 +3174,13 @@ function deflateChanges(changes) {
     .then(() => { for (const n of names) if (changes[n] === null) out[n] = null; return out; });
 }
 // 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
-// （英文版 12 磅 Aptos/等线，中文 Windows Word 实测 11 磅等线）。屏幕按正文定的那套补（存盘不写，#2352）；
-// 开关关着时中文正文保持原样不动（与 #2352 前一致）。返回 false 表示不动。
+// （英文版 12 磅 Aptos/等线，中文 Windows Word 实测 11 磅等线）。屏幕按正文定的那套补（存盘不写，#2352）。
+// 中文正文只在段落缺省也没写时补（等于没写任何缺省，按中文 Windows Word 显示）；文件写了段落缺省、只缺字体字号的，
+// 编辑器里的等线单倍行距比 Word 高，补了反而多出一页（G-9 e-pPrOnly-zh 实测），保持原样不动。开关关着时也不动。
+// 返回 false 表示不动。
 function applyWordRunDefaults(model, missing) {
   const p = noStylesDocxProfile(model.getText().getString());
-  if (p.lang === 'zh' && p.afterMm == null) { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
+  if (p.lang === 'zh' && (p.afterMm == null || !missing.para)) { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
   if (missing.para) { applyNoStylesDefaults(model); return true; }
   setRunDefaults(model.createInstance('com.sun.star.text.Defaults'), p);
   log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
