@@ -12,11 +12,14 @@
 
 - **模板（`contributes.templates`）**：`poa`（`templates/power-of-attorney.md`，民事诉讼一般授权委托书骨架）
 - **样式配置（`contributes.styleProfiles`）**：`compact`（`profiles/compact.json`）
-- **设置项（`settings`）**：`firmName`（字符串）、`autoNumber`（布尔值，默认 `true`）
+- **设置项（`settings`）**：`firmName`（字符串，默认 `""`）、`autoNumber`（布尔设置项，清单中默认值为字符串 `"true"`）。这些设置仅用于演示声明与存储，本示例不会用它们填充模板或生成编号。
 
 ### 安装方式
 
-将 `examples/hello-declarative-plugin/` 目录复制到 AI WorkDeck 的用户插件目录（与 `hello-web-plugin` 相同），重启应用即可加载。
+将 `examples/hello-declarative-plugin/` 目录复制到 AI WorkDeck 插件目录并重启应用即可加载：
+
+- 打包版桌面应用默认目录：`~/.aiworkdeck/plugins/`
+- 从 `backend/` 启动的开发模式默认目录：仓库根目录下的 `backend/plugins/`（除非另有配置）
 
 更多详情请参阅 [PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) 或 [plugin-guide.md](../../docs/plugin-guide.md)。
 
@@ -34,10 +37,13 @@ Placeholder keys in `manifest.json` (`%name%`, `%desc%`, `%tpl.poa%`, `%profile.
 
 - **Template (`contributes.templates`)**: `poa` (`templates/power-of-attorney.md`)
 - **Style Profile (`contributes.styleProfiles`)**: `compact` (`profiles/compact.json`)
-- **Settings (`settings`)**: `firmName` (`string`), `autoNumber` (`boolean`, default `true`)
+- **Settings (`settings`)**: `firmName` (`string`, defaults to `""`), `autoNumber` (`boolean` setting whose manifest default is the string `"true"`). These settings demonstrate declaration and storage; the example does not use them to fill the template or generate numbering.
 
 ### Installation
 
-Copy `examples/hello-declarative-plugin/` into your AI WorkDeck plugins directory (same location as `hello-web-plugin`) and restart the application.
+Copy `examples/hello-declarative-plugin/` into your AI WorkDeck plugins directory and restart the application:
+
+- Packaged desktop default: `~/.aiworkdeck/plugins/`
+- Development started from `backend/`: `backend/plugins/` relative to the repository root (unless configured otherwise)
 
 See [PLUGIN_SPEC.md](../../docs/PLUGIN_SPEC.md) or [plugin-guide.md](../../docs/plugin-guide.md) for the full plugin contract.
