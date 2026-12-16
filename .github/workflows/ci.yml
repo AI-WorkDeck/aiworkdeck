@@ -230,8 +230,9 @@ jobs:
     needs: paths
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true') }}
     runs-on: ubuntu-latest
-    # Cache hit: ~3 min. Cold (new engine version): ~1 min setup + fetch capped at 15 + ~2 min tests (dev-board#2128).
-    timeout-minutes: 25
+    # The test steps alone take 17-24 min on ubuntu-latest (2026-12-16: master 0aad97cc 17 min, slow runners cut off at 25),
+    # plus up to 15 for a cold engine fetch (dev-board#2128). A hung engine boot fails on its own limit in _boot.mjs.
+    timeout-minutes: 45
     env:
       # Same engine as the installers: keep in step with LOWA_BASE_URL in desktop-build.yml.
       LOWA_BASE_URL: https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/
