@@ -101,7 +101,21 @@ async function measure(label) {
   check(Math.abs(glyph - EXPECT.glyph) <= EXPECT.tolerance, `${label}: glyph box ${EXPECT.glyph} pt (saw ${glyph})`)
   check(pages === EXPECT.pages, `${label}: ${EXPECT.pages} pages (saw ${pages})`)
 }
+async function dismissNotices() {
+  for (let i = 0; i < 3; i++) {
+    if (!(await text()).includes('工作记录已默认开启')) return
+    await clickText('确定'); await sleep(1000)
+  }
+}
+// The narrow runner window can start with the explorer closed: open it from the 文件 rail item.
+async function showFixture() {
+  await dismissNotices()
+  if (!(await fixtureVisible())) { await clickText('文件'); await sleep(1500) }
+  await until(fixtureVisible, 'project explorer lists the fixture', 60)
+}
+const fixtureVisible = () => page.evaluate(`[...document.querySelectorAll('body *')].some(e => e.getClientRects().length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim() === ${JSON.stringify(FIXTURE)}))`)
 async function openFixture() {
+  await showFixture()
   await clickText(FIXTURE)
   await until(() => page.evaluate(`!!(${editorExpr})?.executor`), 'editor ready', 240)
   await sleep(7000)
@@ -128,7 +142,7 @@ async function ready() {
   const status = await page.evaluate('window.checkbaDesktop.update.status()')
   check(status.appVersion === version, `Running installed app version ${version}`)
   await sleep(3000)
-  if ((await text()).includes('工作记录已默认开启')) { await clickText('确定'); await sleep(800) }
+  await dismissNotices()
 }
 async function quit() {
   const current = child
@@ -164,9 +178,11 @@ try {
   // The folder picker is native; answer it with the project folder, then use the product's own button.
   await mainS.evaluate(`(() => { const { dialog } = process.mainModule.require('electron'); dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [${JSON.stringify(project)}] }); return true })()`)
   await clickText('打开文件夹…')
-  await until(async () => (await text()).includes(FIXTURE), 'project explorer lists the fixture', 60)
+  await until(async () => (await text()).includes('测试 项目'), 'project opens', 60)
+  await sleep(2000)
   await openFixture()
   await measure('02-opened')
+  await dismissNotices()
   // One typed character at the end of a paragraph, then wait for the product's autosave (no manual save).
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
