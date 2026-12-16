@@ -52,8 +52,13 @@ test('browser driver loads owned sandbox plugin documents and their own static r
   }
   for (const id of ['lawfirm-management', 'project-im', 'search', 'desensitize', 'voice', 'clipboard', 'litigation-visual']) {
     const url = `${base}/api/plugin-web/${id}/index.html`
-    const frame = { url: () => 'about:blank', parentFrame: () => main }
-    assert.equal(request(frame, url, { navigation: true }), true, `${id} document`)
+    const frame = { parentFrame: () => main }
+    for (const initialUrl of ['', 'about:blank']) {
+      frame.url = () => initialUrl
+      assert.equal(request(frame, url, { navigation: true }), true, `${id} initial document (${initialUrl || 'empty'})`)
+      assert.equal(request(frame, url), false, 'uncommitted frame cannot fetch subresources')
+      assert.equal(request(frame, `${base}/api/projects`, { navigation: true }), false, 'initial document must be a plugin asset')
+    }
     frame.url = () => url
     assert.equal(request(frame, `${base}/api/plugin-web/${id}/assets/panel.js`), true, `${id} script`)
     assert.equal(request(frame, `${base}/api/plugin-web/${id}/style.css`, { method: 'HEAD' }), true, `${id} HEAD`)

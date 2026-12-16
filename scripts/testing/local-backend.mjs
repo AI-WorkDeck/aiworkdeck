@@ -58,7 +58,8 @@ function isOwnedPluginResource(request, mainFrame) {
   const target = new URL(request.url())
   const plugin = target.pathname.match(/^\/api\/plugin-web\/([a-z0-9-]+)\//)
   if (!plugin) return false
-  if (frame.url() === 'about:blank') {
+  // An iframe inserted with src already set has no committed URL on its first request.
+  if (frame.url() === '' || frame.url() === 'about:blank') {
     return request.isNavigationRequest() && request.resourceType() === 'document'
   }
   const source = new URL(frame.url())
