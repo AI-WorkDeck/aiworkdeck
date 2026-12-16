@@ -33,6 +33,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - uses: ./.github/actions/maven-setup
+        with:
+          restore: 'false'
       - name: Test authenticated launcher contracts and retained demo tools
         run: node --test scripts/quickstart/*.test.mjs scripts/testing/*.test.mjs demo/tools/fetch-lowa.test.mjs
       - name: Record prerequisites and cache state
@@ -44,6 +47,7 @@ jobs:
           node --version
           echo "COMPOSE_PROJECT_NAME=awd-quickstart-$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.cwd()).digest("hex").slice(0,12))')" >> "$GITHUB_ENV"
           echo 'No restored Maven/npm caches or built artifacts; runner prerequisite tools are preinstalled.' >> "$RUNNER_TEMP/quickstart-timing.txt"
+          echo 'Maven network prerequisite: Central first, Google Central fallback via repository CI settings; one short retry.' >> "$RUNNER_TEMP/quickstart-timing.txt"
       - name: Run the documented command through rendered demo readiness
         env:
           AWD_HEADLESS: '1'
