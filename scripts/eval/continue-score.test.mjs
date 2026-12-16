@@ -27,7 +27,28 @@ test('重复率只按有效行算；空回复超过 20% 判 INVALID', () => {
   const err = { error: 'empty draft' }
   const pass = summarize([...Array(10).fill(ok), err, err]) // 2/12 empty = 17%: still scored
   assert.equal(pass.verdict, 'PASS'); assert.equal(pass.scored, 10); assert.equal(pass.shown, 0)
-  assert.equal(summarize([...Array(9).fill(ok), dup, err, err]).verdict, 'FAIL') // 1/10 = 10% is not < 10%
+  assert.equal(summarize([...Array(8).fill(ok), dup, dup, err, err]).verdict, 'FAIL') // 2/10 = 20% is not < 15%
+  // dev-board#2439: the nightly's 36 drafts against 15 %: 5 duplicates pass, 6 fail
+  assert.equal(summarize([...Array(31).fill(ok), ...Array(5).fill(dup)]).verdict, 'PASS') // 13.9%
+  assert.equal(summarize([...Array(30).fill(ok), ...Array(6).fill(dup)]).verdict, 'FAIL') // 16.7%
   assert.equal(summarize([...Array(9).fill(ok), err, err, err]).verdict, 'INVALID') // 3/12 = 25% empty
   assert.equal(summarize([]).verdict, 'INVALID')
 })
+
+// X39 nightly 12-16, paid run case 1: the letter's lawyer line appears in the header and again in the signature
+test('a placeholder line repeated in the closing signature is not a duplicate', () => {
+  const partial = '**致：** [公司名称]\n**承办律师：** [律师姓名]\n\n一、事实\n贵司于2026年3月签订合同，至今拖欠货款三十二万元，经多次催告仍未支付，'
+  const cont = '已构成违约。\n\n特此函告。\n\n[律师事务所名称]（盖章）\n承办律师：[律师姓名]\n联系电话：[电话]'
+  const r = dupOf(partial + cont, partial, cont)
+  assert.equal(r.repeated, 0)
+  assert.equal(r.dup, false)
+})
+
+test('a repeated content sentence still counts next to a placeholder line', () => {
+  const partial = '**承办律师：** [律师姓名]\n\n贵司于2026年3月签订合同，至今拖欠货款三十二万元，经多次催告仍未支付。\n二、'
+  const cont = '法律依据\n贵司于2026年3月签订合同，至今拖欠货款三十二万元，经多次催告仍未支付。\n承办律师：[律师姓名]'
+  const r = dupOf(partial + cont, partial, cont)
+  assert.equal(r.repeated, 1, 'the content sentence, not the placeholder line')
+  assert.equal(r.dup, true)
+})
+
