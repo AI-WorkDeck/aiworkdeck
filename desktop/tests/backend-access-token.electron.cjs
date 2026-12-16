@@ -64,7 +64,7 @@ app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, webSecurity: true } })
   windows.push(window)
   access.installBackendTokenInjection(window.webContents.session, {
-    getPort: () => backendPort, getMainWebContents: () => window.webContents,
+    isBackendReady: () => true, getPort: () => backendPort, getMainWebContents: () => window.webContents,
     getAppContext: () => ({ appRoot, devOrigin })
   })
   await window.loadFile(entry)

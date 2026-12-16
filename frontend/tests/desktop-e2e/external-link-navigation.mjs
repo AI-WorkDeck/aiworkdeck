@@ -67,6 +67,7 @@ const opened = path.join(run, 'open-external.log')
 const prefsFile = path.join(run, 'web-preferences.json')
 const wrapper = path.join(run, 'main.cjs')
 fs.writeFileSync(wrapper, `const {app, shell, BrowserWindow}=require('electron');const fs=require('fs');
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 shell.openExternal=async(url)=>{fs.appendFileSync(${JSON.stringify(opened)},url+'\\n')};
 // 不抢前台（本机可能有人在录屏）：窗口只做非激活显示，CDP 输入不需要系统焦点。
 if(process.platform==='darwin'){try{app.setActivationPolicy('accessory')}catch(e){}}

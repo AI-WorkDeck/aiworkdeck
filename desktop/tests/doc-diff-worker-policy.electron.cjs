@@ -63,7 +63,7 @@ app.whenReady().then(async () => {
 
     const errors = []
     win.webContents.on('console-message',event=>{if(/worker|Worker/.test(event.message))errors.push(event.message)})
-    if(policy)access.installBackendTokenInjection(session.fromPartition(partition),{getPort:()=>backend.address().port,getMainWebContents:()=>win.webContents,getAppContext:()=>({appRoot:path.join(root,'dist')})})
+    if(policy)access.installBackendTokenInjection(session.fromPartition(partition),{isBackendReady: () => true, getPort:()=>backend.address().port,getMainWebContents:()=>win.webContents,getAppContext:()=>({appRoot:path.join(root,'dist')})})
     await win.loadFile(path.join(root,'dist/index.html'))
     await wait(win.webContents,()=>window.diff?.totalDiffs===1,'first computed change')
     const getCanvas = () => policy ? win.webContents.mainFrame.frames.find(frame=>frame.url===origin+'/monaco-diff/index.html') : win.webContents.mainFrame

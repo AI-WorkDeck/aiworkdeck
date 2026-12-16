@@ -19,14 +19,17 @@ export function browserPath() {
   return executable
 }
 export async function openDemo(url, { headless = process.env.AWD_HEADLESS === '1' } = {}) {
-  const executablePath = browserPath()
-  const require = createRequire(new URL('../../frontend/package.json', import.meta.url))
-  const puppeteer = require('puppeteer-core')
-  const userDataDir = path.join(stateDir, 'browser')
-  await protectDirectory(userDataDir)
-  const session = await readSession()
-  const browser = await puppeteer.launch({ executablePath, userDataDir, pipe: true, headless, defaultViewport: null })
+  let stage = 'preflight', browser
   try {
+    const executablePath = browserPath()
+    const require = createRequire(new URL('../../frontend/package.json', import.meta.url))
+    const puppeteer = require('puppeteer-core')
+    const userDataDir = path.join(stateDir, 'browser')
+    await protectDirectory(userDataDir)
+    const session = await readSession()
+    stage = 'browser-launch'
+    browser = await puppeteer.launch({ executablePath, userDataDir, pipe: true, headless, defaultViewport: { width: 1440, height: 1000 }, args: ['--window-size=1440,1000'] })
+    stage = 'session-setup'
     const [page] = await browser.pages()
     // Only the ordinary H5 session enters the renderer; no desktop launch credential exists in this flow.
     await page.evaluateOnNewDocument((origin, session) => {
@@ -34,10 +37,16 @@ export async function openDemo(url, { headless = process.env.AWD_HEADLESS === '1
       localStorage.setItem('checkba_session_id', JSON.stringify({ type: 'string', data: session.sessionId }))
       localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: session.user }))
     }, new URL(url).origin, session)
+    stage = 'navigation'
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 })
+    stage = 'rendered-demo'
     await page.waitForFunction(() => ['01-购销合同', '02-补充协议', '03-签收单', '04-沟通记录'].every(name => document.body.innerText.includes(name)), { timeout: 120000 })
     return browser
-  } catch (error) { await browser.close(); throw error }
+  } catch {
+    await browser?.close().catch(() => {})
+    // Never print browser errors: they can contain URLs, profile paths or session values.
+    throw new Error(stage)
+  }
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
@@ -49,5 +58,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (process.env.AWD_ACCEPTANCE === '1') await browser.close()
       else await new Promise(resolve => browser.once('disconnected', resolve))
     }
-  } catch { console.error('[quickstart] Browser startup failed; an installed supported browser and an owned isolated profile are required'); process.exitCode = 1 }
+  } catch (error) {
+    const stage = ['preflight', 'browser-launch', 'session-setup', 'navigation', 'rendered-demo'].includes(error.message) ? error.message : 'preflight'
+    console.error(`[quickstart] Browser startup failed at ${stage}; no browser/session details logged`)
+    process.exitCode = 1
+  }
 }

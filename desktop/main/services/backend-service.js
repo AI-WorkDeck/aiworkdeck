@@ -353,6 +353,7 @@ function systemJavaFallbacks() {
 function createBackendDescriptor() {
   return {
     name: 'backend',
+    requiresBindReady: true,
     eager: true,
     logName: 'backend',
     port: (ctx) => allocateBackendPort(ctx),

@@ -81,7 +81,7 @@ public final class LocalCoreGateway implements AutoCloseable {
             servlet.setLoadOnStartup(1);
             servlet.addMapping("/");
         });
-        try { server.start(); }
+        try { server.start(); BackendBindReady.notifyBound(server.getPort()); }
         catch (RuntimeException | Error failure) {
             try { server.stop(); } finally { server.destroy(); }
             throw failure;

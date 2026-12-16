@@ -109,7 +109,7 @@ app.whenReady().then(async () => {
   await check('mcp-revoked', 'POST', '/mcp', { Authorization: 'Bearer ' + mcp.token }, 403, { jsonrpc: '2.0', id: 1, method: 'ping' })
   const entry = path.join(root, 'index.html'); fs.writeFileSync(entry, '<title>Synthetic native isolation</title>')
   window = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, webSecurity: true } })
-  access.installBackendTokenInjection(window.webContents.session, { getPort: () => port, getMainWebContents: () => window.webContents, getAppContext: () => ({ appRoot: root }) })
+  access.installBackendTokenInjection(window.webContents.session, { isBackendReady: () => manager.isBound('backend'), getPort: () => port, getMainWebContents: () => window.webContents, getAppContext: () => ({ appRoot: root }) })
   await window.loadFile(entry)
   const native = await window.webContents.executeJavaScript(`fetch('http://127.0.0.1:${port}/api/projects/my').then(r=>r.status)`)
   assert.equal(native, 200); rows.push({ label: 'native-main-read', status: native })

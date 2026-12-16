@@ -55,7 +55,7 @@ test('PDF guests are read-only and must belong to the application window', () =>
 test('network injection strips spoofed headers and never authorizes an unidentified worker', () => {
   let listener
   token.installBackendTokenInjection({ webRequest: { onHeadersReceived() {}, onBeforeSendHeaders(fn) { listener = fn } } }, {
-    getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' })
+    isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' })
   })
   let result
   listener({ url: own.url, method: 'GET', requestHeaders: { 'x-awd-local-token': 'spoof' } }, value => { result = value })
@@ -106,7 +106,9 @@ test('real child launch and supervisor recovery retain authenticated health and 
         r.statusCode=202;r.end();server.close(()=>process.exit(0));return
       }
       r.end(JSON.stringify({status:'UP',phase:'full',initialized:true,build:process.env.AWD_BACKEND_BUILD}));
-    }).listen(Number(process.env.SERVER_PORT),'127.0.0.1');
+    }).listen(Number(process.env.SERVER_PORT),'127.0.0.1', () => {
+      console.log('AWD_BACKEND_BOUND ' + process.env.AWD_BACKEND_LAUNCH_ID + ' ' + process.pid + ' ' + server.address().port);
+    });
   `] }]
   manager.register(descriptor)
   const supervisor = new BackendSupervisor(manager, () => {})
@@ -126,7 +128,7 @@ test('real child launch and supervisor recovery retain authenticated health and 
 test('main document CSP blocks worker credentials without changing editor/pane policy or avatar compatibility', () => {
   let receive
   const session = { webRequest: { onBeforeSendHeaders() {}, onHeadersReceived(fn) { receive = fn } } }
-  token.installBackendTokenInjection(session, { getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' }) })
+  token.installBackendTokenInjection(session, { isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' }) })
   let result
   receive({ url: 'file:///app/index.html', resourceType: 'mainFrame', webContentsId: 1,
     responseHeaders: { 'content-security-policy': ["script-src 'self'"] } }, value => { result = value })
@@ -141,7 +143,7 @@ test('main document CSP blocks worker credentials without changing editor/pane p
 test('window replacement updates the trusted app root without replacing session listeners', () => {
   let send, receive, registrations = 0
   const session = { webRequest: { onBeforeSendHeaders(fn) { send = fn; registrations++ }, onHeadersReceived(fn) { receive = fn; registrations++ } } }
-  const options = root => ({ getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: root }) })
+  const options = root => ({ isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: root }) })
   token.installBackendTokenInjection(session, options('/old-app'))
   token.installBackendTokenInjection(session, options('/new-app'))
   assert.equal(registrations, 2)

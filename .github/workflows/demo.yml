@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: '20'
       - name: Test authenticated launcher contracts and retained demo tools
-        run: node --test scripts/quickstart/auth.test.mjs scripts/testing/local-backend.test.mjs demo/tools/fetch-lowa.test.mjs
+        run: node --test scripts/quickstart/*.test.mjs scripts/testing/*.test.mjs demo/tools/fetch-lowa.test.mjs
       - name: Record prerequisites and cache state
         run: |
           docker info >/dev/null

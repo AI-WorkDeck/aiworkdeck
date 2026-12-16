@@ -84,7 +84,7 @@ function installBackendTokenInjection(session, options) {
     let attach = false
     try {
       const wc = details.webContents
-      attach = shouldAttachToken({
+      attach = state.isBackendReady?.() === true && shouldAttachToken({
         ...state.getAppContext(), url: details.url, port: state.getPort(), method: details.method,
         webContentsId: wc?.id ?? details.webContentsId,
         mainWebContentsId: state.getMainWebContents()?.id,

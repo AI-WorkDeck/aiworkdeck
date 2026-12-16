@@ -539,6 +539,7 @@ function createMainWindow() {
   let appEntryPath = null
   require("./services/backend-access-token").installBackendTokenInjection(mainWindow.webContents.session, {
     getPort: () => services?.ports.backend,
+    isBackendReady: () => services?.isBound('backend') === true,
     getMainWebContents: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
     getAppContext: () => ({ appRoot: appEntryPath ? path.dirname(appEntryPath) : null, devOrigin: IS_DEV ? DEV_SERVER_URL : null })
   })
