@@ -436,6 +436,7 @@ jobs:
           # §4.1 与 backend-service.js javaLaunchArgs) — catches runtime/JRE/
           # signing breakage that packaging alone cannot. (Cannot be tested on
           # SIP-disabled dev machines: JDK-8326663.)
+          export AWD_BACKEND_ACCESS_TOKEN="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')"
           mkdir -p "$RUNNER_TEMP/awd-home"
           cd desktop/bundled/mac-arm64/backend
           ../jre/bin/java \
@@ -446,9 +447,9 @@ jobs:
           BACK_PID=$!
           for i in $(seq 1 60); do
             sleep 2
-            if curl -sf -o /dev/null http://127.0.0.1:9696/api/admin/wizard; then
+            if node "$GITHUB_WORKSPACE/scripts/testing/local-backend.mjs" http://127.0.0.1:9696/api/admin/wizard >/dev/null; then
               echo "backend up after ~$((i*2))s"
-              curl -s http://127.0.0.1:9696/api/admin/wizard; echo
+              echo "authenticated health probe passed"
               kill $BACK_PID
               exit 0
             fi
@@ -551,6 +552,7 @@ jobs:
         run: |
           # split 布局直启（相对路径 + 引号防 MSYS 路径转换与 bash glob 展开；
           # 通配符由 JVM 自己展开，分隔符 Windows 用分号）
+          export AWD_BACKEND_ACCESS_TOKEN="$(node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("hex"))')"
           mkdir -p "$RUNNER_TEMP/awd-home"
           cd desktop/bundled/win-x64/backend
           ../jre/bin/java.exe \
@@ -561,9 +563,9 @@ jobs:
           BACK_PID=$!
           for i in $(seq 1 60); do
             sleep 2
-            if curl -sf -o /dev/null http://127.0.0.1:9696/api/admin/wizard; then
+            if node "$GITHUB_WORKSPACE/scripts/testing/local-backend.mjs" http://127.0.0.1:9696/api/admin/wizard >/dev/null; then
               echo "backend up after ~$((i*2))s"
-              curl -s http://127.0.0.1:9696/api/admin/wizard; echo
+              echo "authenticated health probe passed"
               kill $BACK_PID
               exit 0
             fi

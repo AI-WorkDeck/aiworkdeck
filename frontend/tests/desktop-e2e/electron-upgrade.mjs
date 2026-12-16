@@ -4,6 +4,7 @@
 // installed bundle on disposable hosted runners; no source app or external JAR is substituted.
 // JAVA_HOME must be JDK 21. Optional AWD_BASELINE_ELECTRON seeds a profile with the old runtime.
 // Uses only generated fixtures, isolated paths/ports and normal UI-triggered autosave.
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -61,6 +62,8 @@ const freePort = () => new Promise(resolve => {
 })
 const [backendPort, cdpPort, ...ports] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const sourceFetch = ownedFetch(base)
+const fetch = (...args) => installedMode && installed && new URL(args[0]).origin === new URL(base).origin ? installed.fetch(...args) : sourceFetch(...args)
 const files = Object.fromEntries(['docx', 'xlsx', 'pptx', 'pdf'].map(ext => [ext, path.join(home, `兼容验证 Compatibility.${ext}`)]))
 const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const packageRel = 'http://schemas.openxmlformats.org/package/2006/relationships'
@@ -106,8 +109,9 @@ fs.writeFileSync(commandFile, '{}')
 fs.writeFileSync(wrapper, `const {app}=require('electron'),fs=require('fs'),path=require('path');
 const root=${JSON.stringify(root)},home=${JSON.stringify(home)},run=${JSON.stringify(run)};
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
-fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.versions,pid:process.pid,ready:app.isReady(),paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
+fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({execPath:fs.realpathSync(process.execPath),executableSha256:require('node:crypto').createHash('sha256').update(fs.readFileSync(process.execPath)).digest('hex'),versions:process.versions,pid:process.pid,ready:app.isReady(),paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
 app.on('browser-window-created',(_,window)=>window.setContentSize(1440,1000));
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
@@ -117,14 +121,14 @@ if (!installedMode) assert.ok(env.JAVA_HOME, 'JAVA_HOME must select JDK 21')
 const jar = path.join(run, 'backend.jar')
 if (!installedMode) fs.copyFileSync(path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
 const log = fs.openSync(path.join(run, 'runtime.log'), 'w')
-const java = installedMode ? null : spawn(path.join(env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${backendPort}`, '--network.proxy.auto-refresh=false'], { cwd: run, env, stdio: ['ignore', log, log] })
-let child, browser, page, installed
+const java = installedMode ? null : spawn(process.env.AWD_BASELINE_ELECTRON || process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
+let child = java, browser, page, installed
 let forced = false
 const evidence = { passed: false, run, backendPort, cdpPort, backendPid: java?.pid, productionBefore, originalHashes, formats: {}, forcedSaveUsed: false }
 console.log(JSON.stringify({ run, backendPid: java?.pid, backendPort, cdpPort }))
 async function start(executable, phase) {
   fs.writeFileSync(commandFile, '{}')
-  child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
+  if (!child || child.exitCode !== null || child.signalCode !== null) child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
   const version = await until(async () => {
     if (child.exitCode !== null) throw new Error(`Electron exited ${child.exitCode}`)
     return (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json())
@@ -134,10 +138,16 @@ async function start(executable, phase) {
   page = await until(async () => (await browser.pages()).find(p => p.url().includes('/h5/index.html')), 60000)
   await page.waitForFunction(() => !!window.__checkbaActiveOverviewVm, { timeout: 120000 })
   const paths = JSON.parse(fs.readFileSync(path.join(run, 'paths.json')))
+  write(`${phase}-paths.json`, paths)
+  assert.equal(paths.pid, child.pid, 'Runtime identity belongs to the current child')
+  assert.equal(paths.execPath, fs.realpathSync(executable), 'Phase must run the requested executable')
+  assert.equal(paths.executableSha256, hash(executable), 'Running executable matches the requested binary')
+  for (const name of ['electron', 'chrome', 'node']) assert.match(paths.versions[name], /^\d+\.\d+\.\d+/, `Missing runtime identity: ${name}`)
+  evidence.runtimeIdentities ||= {}
+  evidence.runtimeIdentities[phase] = { requestedExecutable: fs.realpathSync(executable), execPath: paths.execPath, executableSha256: paths.executableSha256, pid: paths.pid, versions: paths.versions }
   assert.equal(paths.ready, false)
   assert.ok(Object.values(paths.paths).every(p => p.startsWith(run + path.sep)))
   assert.equal(paths.paths.home, home)
-  write(`${phase}-paths.json`, paths)
   return paths
 }
 async function quit() {
@@ -501,7 +511,7 @@ try {
   if (installedMode) {
     await page.evaluate(() => localStorage.setItem('electron-cloud-restart', 'retained'))
     await close('pdf')
-    evidence.namedProjectEvidence = await checkNamedProjectEvidence({ page, run, base, files })
+    evidence.namedProjectEvidence = await checkNamedProjectEvidence({ page, run, base, files, fetch })
     await assertLocalWorkspaceUnobstructed()
     const { checkDesktopInteractions } = await import('./installed-desktop-interactions.mjs')
     evidence.desktop = await checkDesktopInteractions({ page, browser, mainRpc: installed.mainRpc, run })

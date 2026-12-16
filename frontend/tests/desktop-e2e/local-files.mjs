@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Source Electron smoke; build H5/editor/backend first and supply local LOWA assets.
 // Uses a fresh HOME, profile, H2/storage and ports. No account or paid model calls.
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,6 +20,7 @@ fs.mkdirSync(home)
 const freePort = () => new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
 const [backendPort, cdpPort, ...servicePorts] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const fetch = ownedFetch(base)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function until(fn, timeout = 60000) {
   const end = Date.now() + timeout
@@ -53,6 +55,7 @@ fs.writeFileSync(wrapper, `const {app}=require('electron');const fs=require('fs'
 const root=${JSON.stringify(root)}, home=${JSON.stringify(home)}, run=${JSON.stringify(run)};
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
 fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify(Object.fromEntries(['home','appData','userData','sessionData'].map(k=>[k,app.getPath(k)]))));
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 require(path.join(root,'desktop/main/main.js'));
 app.emit('open-file',{preventDefault(){}},${JSON.stringify(first)});
 app.emit('open-file',{preventDefault(){}},${JSON.stringify(second)});
@@ -69,11 +72,11 @@ const isolatedEnv = { ...process.env, HOME: home, JAVA_TOOL_OPTIONS: `-Duser.hom
 // Snapshot the jar so another build cannot replace a file loaded lazily by this JVM.
 const jar = path.join(run, 'backend.jar')
 fs.copyFileSync(path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
-const java = spawn(path.join(process.env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${backendPort}`], {
-  cwd: run, env: isolatedEnv, stdio: ['ignore', log, log],
-})
-let child
-console.log(JSON.stringify({ run, backendPid: java.pid, backendPort, cdpPort }))
+const java = spawn(electron, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
+    cwd: root, stdio: ['ignore', log, log], env: isolatedEnv,
+  })
+let child = java
+console.log(JSON.stringify({ run, shellPid: java.pid, backendPort, cdpPort }))
 let browser
 const api = async url => (await fetch(base + url)).json()
 const sendOpen = filePath => fs.writeFileSync(commandFile, JSON.stringify({ path: filePath, nonce: Date.now() }))
@@ -82,9 +85,6 @@ try {
     if (java.exitCode !== null) throw new Error('isolated backend exited')
     return (await fetch(base + '/api/admin/wizard')).ok
   }, 120000)
-  child = spawn(electron, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
-    cwd: root, stdio: ['ignore', log, log], env: isolatedEnv,
-  })
   const paths = await until(() => fs.existsSync(path.join(run, 'paths.json')) && JSON.parse(fs.readFileSync(path.join(run, 'paths.json'))))
   assert.equal(paths.home, home)
   assert.ok(Object.values(paths).every(p => p.startsWith(run)))

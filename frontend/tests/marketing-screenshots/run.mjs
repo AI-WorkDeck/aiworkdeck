@@ -25,6 +25,7 @@
 // 两组截图：营销图（docs/images/marketing/e2e/，README/官网用，2x）与版式回归图（ui-baselines/，1x）。
 // 版式回归图覆盖曾经「静默变丑」的设置分区与插件面板，含窄窗口——见 sdk/plugin-sdk/UI-GUIDELINES.md。
 
+import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -415,6 +416,7 @@ try {
     // 共用上下文会让上一张图的状态串进下一张。
     const context = await browser.createBrowserContext()
     const page = await context.newPage()
+    await authenticatePage(page, base, url => url.startsWith(base + '/') || url.startsWith(BACKEND + '/') || url.startsWith('data:') || url.startsWith('blob:'))
     if (shot.viewport) await page.setViewport(shot.viewport)
     const errors = []
     page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)))
@@ -457,12 +459,6 @@ try {
       } catch (e) { /* ignore */ }
     }, BACKEND, CLOCK_ANCHOR)
     // 浏览器侧不出站：只放行本机前后端（远端字体、头像等一律拦掉，免得网络抖动进截图）
-    await page.setRequestInterception(true)
-    page.on('request', (req) => {
-      const u = req.url()
-      if (u.startsWith(base) || u.startsWith(BACKEND) || u.startsWith('data:') || u.startsWith('blob:')) req.continue()
-      else req.abort()
-    })
     const actual = path.join(OUT, shot.id + '.png')
     try {
       await shot.prepare(page, { base, projectId })

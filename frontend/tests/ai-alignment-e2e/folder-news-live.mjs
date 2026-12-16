@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // One explicitly enabled real-provider scenario; synthetic files, isolated backend/H2.
 // No scripted model responses or prescribed tool sequence are sent to the model.
+import { fetch, backendEnv } from '../../../scripts/testing/local-backend.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -53,7 +54,7 @@ try {
   const log = fs.openSync(path.join(out, 'backend.log'), 'w')
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/java') : 'java'
   child = spawn(java, ['-Duser.home=' + home, '-Dsecurity.license.dir=' + qaDir, '-jar', jar, '--server.port=' + port], {
-    cwd: home, env: { ...process.env, SPRING_PROFILES_ACTIVE: 'desktop', SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, AI_SKILLS_BUILTIN_DIR: path.join(repo, 'backend/skills') }, stdio: ['ignore', log, log],
+    cwd: home, env: { ...process.env, ...backendEnv(port), SPRING_PROFILES_ACTIVE: 'desktop', SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, AI_SKILLS_BUILTIN_DIR: path.join(repo, 'backend/skills') }, stdio: ['ignore', log, log],
   })
   await until(() => fetch(base + '/api/auth/me').then(r => r.ok).catch(() => false), 'isolated backend ready')
   const route = await api('/api/ai/config')

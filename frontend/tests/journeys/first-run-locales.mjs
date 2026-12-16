@@ -13,6 +13,7 @@
 // Prereqs (same as tests/app-e2e): a fresh desktop-profile backend (isolated user.home) and `npx uni` pointing at it.
 // Env: JOURNEY_BASE (default http://127.0.0.1:5174), JOURNEY_BACKEND (default http://127.0.0.1:9696),
 //      PUPPETEER_EXECUTABLE_PATH, JOURNEY_OUT (screenshots + report.json; default <tmp>/journeys-out).
+import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -56,6 +57,7 @@ try {
     fs.mkdirSync(dir, { recursive: true })
     const ctx = await browser.createBrowserContext()
     const page = await ctx.newPage()
+    await authenticatePage(page, BASE)
     const r = (report[locale] = { steps: [], pageErrors: [] })
     page.on('pageerror', (e) => r.pageErrors.push({ url: page.url(), error: String(e).slice(0, 300) }))
     await page.evaluateOnNewDocument((api, lang) => {

@@ -48,7 +48,7 @@ class LocalCoreDocumentReadyTest {
         var context = new AtomicReference<ServletWebServerApplicationContext>();
         var local = new LocalCoreApplication();
         Path document = prepareContent(local);
-        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> fail("CORE must stay retired"), "", false, Duration.ofSeconds(3))) {
+        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> fail("CORE must stay retired"), "", false, Duration.ofSeconds(3), "synthetic-gateway-token")) {
             ReflectionTestUtils.setField(local, "gateway", gateway);
             var application = new SpringApplication(TestConfiguration.class);
             application.setRegisterShutdownHook(false);
@@ -67,31 +67,33 @@ class LocalCoreDocumentReadyTest {
                 assertTrue(entered.await(30, TimeUnit.SECONDS));
                 var client = HttpClient.newHttpClient();
                 var uri = URI.create("http://127.0.0.1:" + gateway.port() + "/api/document/generator/settings");
-                var response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString());
+                var response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(1)).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, response.statusCode());
                 assertTrue(response.body().contains("\"enabled\":true"));
                 for (String health : new String[]{"/api/desktop/health", "/api/desktop/startup-health"}) {
                     for (String method : new String[]{"GET", "HEAD"}) {
                         var probe = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + health))
-                                .timeout(Duration.ofSeconds(1)).method(method, HttpRequest.BodyPublishers.noBody()).build();
+                                .timeout(Duration.ofSeconds(1)).method(method, HttpRequest.BodyPublishers.noBody())
+                                .header("X-AWD-Local-Token", "synthetic-gateway-token").build();
                         assertEquals(503, client.send(probe, HttpResponse.BodyHandlers.ofString()).statusCode());
                     }
                 }
                 assertThrows(java.net.http.HttpTimeoutException.class, () -> client.send(HttpRequest.newBuilder(uri)
                         .timeout(Duration.ofMillis(200)).header("Content-Type", "application/json")
-                        .PUT(HttpRequest.BodyPublishers.ofString("{\"enabled\":false}")).build(), HttpResponse.BodyHandlers.ofString()));
+                        .PUT(HttpRequest.BodyPublishers.ofString("{\"enabled\":false}")).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString()));
                 var contentUri = URI.create("http://127.0.0.1:" + gateway.port() + "/api/local-core/projects/101/files/1001/content");
-                var download = client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1").build(), HttpResponse.BodyHandlers.ofString());
+                var download = client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1").header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, download.statusCode()); assertEquals("before", download.body());
                 var put = HttpRequest.newBuilder(contentUri).timeout(Duration.ofSeconds(1))
                         .header(LocalCoreContentHttp.PROTOCOL, "1").header(LocalCoreContentHttp.UID, "file-1001")
                         .header(LocalCoreContentHttp.ACTOR, "11").header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                         .header(LocalCoreContentHttp.EXPECTED_SHA256, download.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())
-                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("after long save")).build();
+                        .header("Content-Type", "application/octet-stream").PUT(HttpRequest.BodyPublishers.ofString("after long save"))
+                        .header("X-AWD-Local-Token", "synthetic-gateway-token").build();
                 assertEquals(200, client.send(put, HttpResponse.BodyHandlers.ofString()).statusCode());
                 assertEquals("after long save", Files.readString(document));
                 assertEquals(403, client.send(HttpRequest.newBuilder(contentUri).header(LocalCoreContentHttp.PROTOCOL, "1")
-                        .header("X-Forwarded-For", "127.0.0.1").build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+                        .header("X-Forwarded-For", "127.0.0.1").header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString()).statusCode());
                 assertEquals(org.springframework.boot.availability.ReadinessState.REFUSING_TRAFFIC,
                         context.get().getBean(org.springframework.boot.availability.ApplicationAvailability.class).getReadinessState());
                 assertFalse(started.isDone(), "Full startup must still wait for the unrelated Ready callback");

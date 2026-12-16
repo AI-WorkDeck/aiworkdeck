@@ -27,6 +27,7 @@ import java.util.Set;
  */
 @Configuration
 public class CorsConfig {
+    static final Set<String> LOCAL_ADDIN_ORIGINS = Set.of("https://addin.aiworkdeck.com", "https://addin.workdeck.ai");
 
     @Value("${security.cors.allowed-origins:}")
     private String allowedOriginsCsv;
@@ -34,10 +35,13 @@ public class CorsConfig {
     @Value("${security.cors.allow-all:false}")
     private boolean allowAll;
 
+    @Value("${security.local-mode:false}")
+    private boolean localMode;
+
     @Bean
     public FilterRegistrationBean<Filter> corsFilterRegistration() {
         FilterRegistrationBean<Filter> bean = new FilterRegistrationBean<>();
-        bean.setFilter(new CorsPreflightFilter(parseOrigins(allowedOriginsCsv), allowAll));
+        bean.setFilter(new CorsPreflightFilter(parseOrigins(allowedOriginsCsv), allowAll, localMode));
         bean.addUrlPatterns("/*");
         // LocalModeAccessFilter 抢在 HIGHEST_PRECEDENCE 先跑（跨站/非回环请求应当在
         // 拿到任何 CORS 响应头之前就被 403 掉），故这里让位一格。
@@ -86,8 +90,14 @@ public class CorsConfig {
 
         private final Set<String> allowedOrigins;
         private final boolean allowAll;
+        private final boolean localMode;
 
         public CorsPreflightFilter(Set<String> allowedOrigins, boolean allowAll) {
+            this(allowedOrigins, allowAll, false);
+        }
+
+        public CorsPreflightFilter(Set<String> allowedOrigins, boolean allowAll, boolean localMode) {
+            this.localMode = localMode;
             this.allowedOrigins = allowedOrigins;
             this.allowAll = allowAll;
         }
@@ -131,7 +141,8 @@ public class CorsConfig {
         }
 
         private boolean isAllowed(String origin) {
-            return isTrustedOrigin(allowedOrigins, allowAll, origin);
+            return (localMode && ("null".equals(origin) || LOCAL_ADDIN_ORIGINS.contains(origin)))
+                    || isTrustedOrigin(allowedOrigins, allowAll, origin);
         }
 
         @Override

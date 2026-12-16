@@ -10,6 +10,15 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 **启动零外部请求（D7，2026-11-24）**：构建出的前端自己不得向任何外部主机发请求。uni-h5 框架 CSS 的 shadow-preload 会在启动 3 秒后拉 `cdn.dcloud.net.cn` 的阴影图——`frontend/scripts/no-framework-egress.mjs` 在 `generateBundle` 里把这类 url 改成 `none`（user 插件的 `transform` 拿不到，CSS 那时已被 vite:css 收走）。CI 在 Build H5 之后跑 `scripts/check-dist-egress.mjs`（CSS 远程 url() / index.html 远程 script·link 即红）；app-e2e J1 有「首启 5 秒内不向外部主机发请求」一步。
 
 
+## Local backend admission (dev-board2446)
+
+Desktop launches own a fresh 256-bit credential; an occupied listener is never reused or stopped. `desktop/main/services/backend-access-token.js` attaches the header only to the owned application frames and narrowly scoped plugin/PDF resources. Local core uses the same admission filter. Naked Java test/build launchers must supply a synthetic `AWD_BACKEND_ACCESS_TOKEN` and authenticate their probes; `scripts/testing/local-backend.mjs` is the shared harness helper. Do not introduce anonymous health/API exceptions. Native regressions are `backend-access-token.electron.cjs` and `backend-access-token.java.electron.cjs`.
+
+The Puppeteer helper must also authenticate direct sandbox plugin document loads and GET/HEAD assets within that same plugin's `/api/plugin-web/{id}/` path; main-frame-only injection leaves plugin panels blank. Business calls still use the parent SDK, and nested frames, redirects and unidentified workers receive no plugin admission. `node --test scripts/testing/*.test.mjs` covers the driver and launcher contracts in CI.
+An iframe inserted with `src` already set initially has an empty Puppeteer frame URL, without a prior `about:blank` commit; test this through the full workbench and retain the same initial-document/parent/method guards.
+
+The authenticated `./scripts/quickstart.sh` uses an isolated PostgreSQL volume and ordinary server account/session, with private credential files and an owned Chrome/Edge profile over a debugging pipe. It automatically opens the seeded demo; its dev profile does not grant admin access to every user. `.github/workflows/demo.yml` tests the actual command from a clean checkout. The anonymous Docker demo is retired without deleting existing volumes; see `docs/demo.md` and `docs/local-backend-access.md` for the client matrix and outstanding native platform gates.
+
 ## Electron 45 运行时（dev-board#1624）
 
 桌面壳固定 Electron **45.1.0**（Chromium 156 / Node 24），应用版本号与运行时版本独立。开发安装要求 Node >=22.12.0；桌面 CI/打包使用 Node 24。Electron 42 起不再通过包自身 postinstall 自动下载二进制，项目 postinstall 必须先执行 `install-electron`，再执行既有 DMG/NSIS 补丁；不得用跳过安装脚本掩盖缺少运行时。打包工具链已升级至 `electron-builder ^26.18.0`（dev-board#1661）：Windows 签名配置位于 `build.win.signtoolOptions.sign`，NSIS `/D=` 参数由 `GetDParameter` 按标准无引号尾参数规则解析。
@@ -367,14 +376,15 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 
 ## 端口体系（2026-08 起）
 
-- **打包态桌面后端：5269 → 5369 → 5169 → 随机**（`desktop/main/services/backend-service.js` allocateBackendPort：真实 bind 探测；被占时先探 `/api/admin/wizard` 验明是否自家后端，**并对比 build 指纹**（spawn 时注入 `AWD_BACKEND_BUILD`=app.jar 的 size-mtime，wizard 响应 `build` 字段回显，PR#589/dev-board#139：更新后残留的陈旧后端曾被静默复用导致新前端打旧后端 404）——同指纹复用；指纹不一致警告并复用，不能杀非本壳创建的进程（旧进程可能握着 H2 文件锁）；陌生进程降级下一个端口。dev 态不校验指纹（restart-backend.sh 拉起的后端无指纹）。service-manager 的 verifyReuse/reallocatePort 契约即为此加）。实际端口经 BrowserWindow additionalArguments → preload → `window.checkbaDesktop.apiBaseUrl` 注入渲染层，`frontend/src/services/api.js` 最优先读它。
+- **打包态桌面后端：5269 → 5369 → 5169 → 随机**（`desktop/main/services/backend-service.js` allocateBackendPort）：占用的监听端口一律跳过，不向它发启动令牌，也不复用或关闭它。每次壳启动生成独立的256位令牌，仅通过子进程环境传递；后端本地模式的读写均校验凭据。旧后端、同版本或不同用户的后端都不能凭 wizard/build 指纹被接管。实际端口经 BrowserWindow additionalArguments → preload → `window.checkbaDesktop.apiBaseUrl` 注入渲染层，令牌不进渲染状态。
+- **子进程绑定就绪（dev-board#2446）**：`BackendBindReady` 在实际公共连接器绑定后，通过父壳持有的 stdout 管道发送非秘密的启动代号、PID、端口；早期网关由 `LocalCoreGateway` 绑定后发送。`backend-bind-readiness.js` 核对当前 child、generation 和端口，确认前禁止认证健康探测及渲染请求附加令牌。退出、停止、重启前清除状态；迟到或不匹配的消息不能恢复旧状态。没有通知的旧 JAR 启动失败，不回退匿名访问。这证明本次启动已绑定，不提供逐连接的密码学服务器身份保证。
 - **dev 态后端仍 9696**：restart-backend.sh / e2e / CI 全部不变；`CHECKBA_BACKEND_PORT` 可显式覆盖两种模式。注入优先级高于 `VITE_API_BASE_URL`，所以**凡是走 Electron 壳的测试/脚本，要换后端必须改 `CHECKBA_BACKEND_PORT`**，只指 dev server 的环境变量不管用（desktop-e2e 曾因此整条链失败）。
 - pptx/mineru/kokoro/asr 打包态是动态回环端口（由后端内部转发，前端不可见）；编辑器静态服务器 47613 因 COOP/COEP 跨源隔离必须独立源，勿并入。
 - 编辑器静态服务 zetaoffice 47613 / draw.io 47614 是**首选**端口：被占（另一个实例、dev 与打包版并存）就 `listen(0)` 换空闲端口，渲染层、`<webview>`、`?lowa=` 同源代理地址全部取 IPC（`checkba:zetaoffice-editor` / `checkba:drawio-editor`）回的实际 origin；壳与前端源码不许写死这两个端口（`desktop/tests/editor-port-fallback.test.js` 守着，问题 23）。多实例同时跑真正要隔离的是后端与数据目录，用 `AWD_HOME`。
 
 ## 本地开发启动
 
-- 最小栈（贡献者首跑，不需要 AI Key）：`./scripts/quickstart.sh`——`docker-compose.dev.yml` 起 Postgres（pgvector，127.0.0.1:55432）→ mvn package → 后端 `dev` profile（`application-dev.yml`：local-mode 免登 + 模拟 AI）→ `scripts/quickstart/seed-demo.mjs` 经 HTTP 灌演示项目（fixtures/evidence-demo-1076，同名跳过；新项目首个上传会回 `VERSION_BUSY`，脚本重试）→ `npx uni --port 5173` → 开浏览器。user.home / 存储 / 已装插件目录都隔离到仓库内 `.quickstart/`（裸 jar 在 backend/ 下起时 `ai.plugins.dir: plugins` 会把内置插件解到 `backend/plugins/`，别提交）。端口 9696/5173 被占直接报错不杀进程。模拟 AI 契约见 `ai-chat.md`「模拟模型」。
+- 最小栈（贡献者首跑，不需要 AI Key）：`./scripts/quickstart.sh`——`docker-compose.dev.yml` 起 Postgres（pgvector，127.0.0.1:55432）→ mvn package → 后端 `dev` profile（普通服务端登录，关闭 all-users-admin，保留模拟 AI）→ `scripts/quickstart/seed-demo.mjs` 经 HTTP 灌演示项目（fixtures/evidence-demo-1076，同名跳过；新项目首个上传会回 `VERSION_BUSY`，脚本重试）→ `npx uni --port 5173` → 通过私有调试管道在独立 Chrome/Edge profile 自动建立普通 H5 会话并打开演示（1440×1000 视口，保留 sandbox/webSecurity，实际等待四份演示文件渲染）。账号、数据库及管理员凭据随机生成，0700目录/0600文件保存，重跑保留；不通过URL、参数或日志传递。user.home / 存储 / 已装插件目录都隔离到仓库内 `.quickstart/`（裸 jar 在 backend/ 下起时 `ai.plugins.dir: plugins` 会把内置插件解到 `backend/plugins/`，别提交）。端口 9696/5173 被占直接报错不杀进程。模拟 AI 契约见 `ai-chat.md`「模拟模型」。
 - 一键：`./restart-all.sh`（Docker 服务 + 后端 + 前端 + 桌面）。
 - 后端：`cd backend && ./restart-backend.sh`（mvn package -DskipTests → kill 9696 → nohup java -jar，prod 配置，日志 backend/app.log）。
 - 前端：`cd frontend && npm run dev:h5`（5173；e2e 用 `npx uni --port 5174`）。**npm 不是 pnpm**。

@@ -151,6 +151,30 @@ function startEditorServer() {
     const s = http.createServer(async (req, res) => {
       try {
         let urlPath = decodeURIComponent((req.url || '/').split('?')[0])
+        // Desktop text comparison is a separate, unprivileged origin. These routes
+        // serve immutable assets only; document text never passes through this server.
+        if (urlPath.startsWith('/monaco-diff/') || urlPath.startsWith('/monaco-assets/')) {
+          if (!['GET', 'HEAD'].includes(req.method) || req.headers['service-worker'] || req.url.includes('?') || /%2f|%5c/i.test(req.url)) {
+            res.writeHead(403).end(); return
+          }
+          const canvas = urlPath.startsWith('/monaco-diff/')
+          const assetRoot = canvas ? path.join(__dirname, 'monaco-diff') :
+            (app.isPackaged ? path.join(process.resourcesPath, 'frontend/dist/build/h5/static/monaco') :
+              path.join(__dirname, '../../frontend/node_modules/monaco-editor/min'))
+          const relative = urlPath.slice(canvas ? '/monaco-diff/'.length : '/monaco-assets/'.length)
+          const file = path.resolve(assetRoot, relative)
+          if (!file.startsWith(path.resolve(assetRoot) + path.sep) ||
+              (canvas && !['index.html', 'frame.js', 'frame.css'].includes(relative))) { res.writeHead(403).end(); return }
+          const worker = relative === 'vs/base/worker/workerMain.js'
+          const origin = 'http://127.0.0.1:' + req.socket.localPort
+          const scripts = origin + '/monaco-assets/vs/'
+          const policy = worker ? `default-src 'none'; script-src ${scripts}; connect-src 'none'; worker-src 'none'` :
+            `default-src 'none'; script-src ${scripts} ${origin}/monaco-diff/frame.js; style-src ${scripts} ${origin}/monaco-diff/frame.css 'unsafe-inline'; font-src ${scripts} data:; img-src data:; connect-src 'none'; worker-src ${scripts}base/worker/workerMain.js; frame-src 'none'; base-uri 'none'; form-action 'none'`
+          const body = await readFile(file)
+          res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
+            'Content-Security-Policy': policy, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+          res.end(req.method === 'HEAD' ? undefined : body); return
+        }
         // Same-origin LOWA: serve the baked runtime (dist/zetaoffice/lowa/*,
         // produced at build time by desktop/scripts/fetch-lowa-assets.js) so the
         // app renders offline; fall back to the CDN proxy only for files not

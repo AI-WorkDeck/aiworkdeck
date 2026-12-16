@@ -9,6 +9,8 @@
 #   AWD_NO_OPEN=1        do not open a browser
 #   DEMO_MIRROR=cn       Maven and npm downloads through mainland mirrors (Aliyun, npmmirror)
 set -euo pipefail
+printf 'The anonymous Docker demo is retired. Use ./scripts/quickstart.sh from the source checkout; existing demo data is preserved.\n' >&2
+exit 1
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="$ROOT/demo/.run"
 export PORT="${PORT:-8080}"

@@ -8,6 +8,7 @@
 // 先构建 H5（npm run build:h5）、编辑器（build:zetaoffice + LOWA 资源）与后端 JAR；JAVA_HOME 指 JDK 21：
 //   JAVA_HOME=<jdk21> node frontend/tests/desktop-e2e/external-link-navigation.mjs
 // 可用 AWD_E2E_BACKEND_JAR 指定后端 JAR（默认 backend/target/backend-0.0.1-SNAPSHOT.jar）。
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import net from 'node:net'
@@ -28,6 +29,7 @@ const BARE = 'https://example.org/s26-bare'
 const freePort = () => new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
 const [backendPort, cdpPort, ...servicePorts] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const fetch = ownedFetch(base)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 async function until(fn, label, timeout = 60000) {
   const end = Date.now() + timeout
@@ -65,6 +67,7 @@ const opened = path.join(run, 'open-external.log')
 const prefsFile = path.join(run, 'web-preferences.json')
 const wrapper = path.join(run, 'main.cjs')
 fs.writeFileSync(wrapper, `const {app, shell, BrowserWindow}=require('electron');const fs=require('fs');
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 shell.openExternal=async(url)=>{fs.appendFileSync(${JSON.stringify(opened)},url+'\\n')};
 // 不抢前台（本机可能有人在录屏）：窗口只做非激活显示，CDP 输入不需要系统焦点。
 if(process.platform==='darwin'){try{app.setActivationPolicy('accessory')}catch(e){}}
@@ -76,16 +79,15 @@ require(${JSON.stringify(path.join(root, 'desktop/main/main.js'))});
 const log = fs.openSync(path.join(run, 'electron.log'), 'w')
 const javaLog = fs.openSync(path.join(run, 'backend.log'), 'w')
 const electron = path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
-const env = { ...process.env, AWD_HOME: home, AWD_DISABLE_UPDATES: '1', SPRING_PROFILES_ACTIVE: 'desktop',
+const env = { ...process.env, AWD_HOME: home, AWD_DISABLE_UPDATES: '1', AI_ACCOUNT_BASE_URL: `http://127.0.0.1:${modelPort}`, AI_MODEL_OPEN_ROUTER_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, SPRING_PROFILES_ACTIVE: 'desktop',
   STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'),
   SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
   CHECKBA_BACKEND_PORT: String(backendPort), CHECKBA_PPTX_PORT: String(servicePorts[0]), CHECKBA_MINERU_PORT: String(servicePorts[1]), CHECKBA_KOKORO_PORT: String(servicePorts[2]), CHECKBA_ASR_PORT: String(servicePorts[3]),
   AIWORKDECK_DESKTOP_DEV: '0', AI_SKILLS_BUILTIN_DIR: path.join(root, 'backend/skills') }
 const jar = path.join(run, 'backend.jar')
 fs.copyFileSync(process.env.AWD_E2E_BACKEND_JAR || path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
-const java = spawn(path.join(process.env.JAVA_HOME, 'bin/java'), ['-Duser.home=' + home, '-Dai.account.base-url=http://127.0.0.1:' + modelPort,
-  '-Dai.model.open-router.base-url=http://127.0.0.1:' + modelPort + '/v1', '-jar', jar, `--server.port=${backendPort}`], { cwd: run, env, stdio: ['ignore', javaLog, javaLog], detached: true })
-let child, browser, page
+const java = spawn(electron, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], { cwd: root, stdio: ['ignore', log, log], env, detached: true })
+let child = java, browser, page
 let modelCalls = 0
 const evidence = { run, checks: [] }
 console.log(JSON.stringify({ run, backendPort, cdpPort }))
@@ -98,7 +100,6 @@ try {
   const project = await (await fetch(base + '/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'S26 外部链接', projectType: 'BLANK' }) })).json()
   const projectId = (project.data || project).id
   assert.ok(projectId, JSON.stringify(project))
-  child = spawn(electron, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], { cwd: root, stdio: ['ignore', log, log], env, detached: true })
   const ws = await until(async () => (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json()).webSocketDebuggerUrl, 'CDP endpoint', 120000)
   browser = await puppeteer.connect({ browserWSEndpoint: ws, defaultViewport: null })
   page = await until(async () => (await browser.pages()).find(p => p.url().includes('/h5/index.html')), 'main window page')

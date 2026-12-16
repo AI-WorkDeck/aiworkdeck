@@ -5,6 +5,7 @@ package com.checkba.controller.ai;
 
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.PluginService;
+import com.checkba.config.CorsConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +21,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -74,10 +80,34 @@ class PluginWebControllerTest {
     private ResponseEntity<byte[]> get(String id, String subPath) {
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/plugin-web/" + id + "/" + subPath);
         request.setRequestURI("/api/plugin-web/" + id + "/" + subPath);
-        return controller.serve(id, request);
+        return controller.serve(id, request, new MockHttpServletResponse());
     }
 
     // ==== 正常服务 ====
+
+    @Test
+    void pluginModuleCorsHasOneOriginAfterGlobalFilter() throws Exception {
+        writeWebPlugin("web-plugin", "[]");
+        pluginService.init();
+        for (boolean localMode : List.of(true, false)) {
+            var mvc = MockMvcBuilders.standaloneSetup(controller)
+                    .addFilters(new CorsConfig.CorsPreflightFilter(Set.of(), false, localMode)).build();
+            for (String origin : List.of("null", "http://127.0.0.1:5174")) {
+                var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/api/plugin-web/web-plugin/assets/app.js").header("Origin", origin))
+                        .andReturn().getResponse();
+                assertEquals(200, response.getStatus());
+                boolean reflected = localMode || !"null".equals(origin);
+                assertEquals(List.of(reflected ? origin : "*"),
+                        List.copyOf(response.getHeaders(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)));
+                assertEquals(reflected ? "true" : null,
+                        response.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS));
+                assertEquals("console.log(1)", response.getContentAsString());
+                assertTrue(response.getHeader("Content-Security-Policy").contains("connect-src 'none';"));
+                assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
+            }
+        }
+    }
 
     @Test
     @DisplayName("启用插件的 web/ 文件正常返回，带 CSP / nosniff / no-cache")

@@ -8,6 +8,7 @@
 // a defect-restoration control, not a claim to have run a full historical release.
 // Timings match recorded compositor frames to settled results; arrival is an upper bound.
 // No account, business documents, force-save hooks or periodic UNO polling are used.
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,6 +43,7 @@ const freePort = () => new Promise(resolve => {
 })
 const [backendPort, cdpPort, ...ports] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const fetch = ownedFetch(base)
 const files = { pptx: path.join(home, 'Interaction.pptx') }
 const fixtures = [{ name: 'ordinary', path: path.join(root, 'frontend/tests/lowa-e2e/fixtures/impress-smoke.pptx') }]
 if (process.env.PPT_LATENCY_FIXTURE) fixtures.push({ name: 'litigation', path: path.resolve(process.env.PPT_LATENCY_FIXTURE) })
@@ -70,6 +72,7 @@ const root=${JSON.stringify(root)},home=${JSON.stringify(home)},run=${JSON.strin
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
 fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.versions,pid:process.pid,ready:app.isReady(),paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
 app.on('browser-window-created',(_,window)=>window.setContentSize(1440,1000));
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
@@ -79,14 +82,14 @@ assert.ok(env.JAVA_HOME, 'JAVA_HOME must select JDK 21')
 const jar = path.join(run, 'backend.jar')
 fs.copyFileSync(path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
 const log = fs.openSync(path.join(run, 'runtime.log'), 'w')
-const java = spawn(path.join(env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${backendPort}`, '--network.proxy.auto-refresh=false'], { cwd: run, env, stdio: ['ignore', log, log] })
-let child, browser, page
+const java = spawn(process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
+let child = java, browser, page
 let forced = false
-const evidence = { run, comparison: process.env.PPT_LATENCY_SOURCE_ROOT ? 'separate source build: ' + execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() : 'same-build defect restoration: selection-scope get_ui_state rewritten to full state only in baseline', backendPort, cdpPort, backendPid: java.pid, productionBefore, originalHashes, fixtureHashes, rounds: [], forcedSaveUsed: false, measurement: 'Input dispatch to first compositor frame matching the settled visual result outside calibrated blink pixels; arrival upper bound, not exact display latency' }
-console.log(JSON.stringify({ run, backendPid: java.pid, backendPort, cdpPort }))
+const evidence = { run, comparison: process.env.PPT_LATENCY_SOURCE_ROOT ? 'separate source build: ' + execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim() : 'same-build defect restoration: selection-scope get_ui_state rewritten to full state only in baseline', backendPort, cdpPort, shellPid: java.pid, productionBefore, originalHashes, fixtureHashes, rounds: [], forcedSaveUsed: false, measurement: 'Input dispatch to first compositor frame matching the settled visual result outside calibrated blink pixels; arrival upper bound, not exact display latency' }
+console.log(JSON.stringify({ run, shellPid: java.pid, backendPort, cdpPort }))
 async function start(executable, phase) {
   fs.writeFileSync(commandFile, '{}')
-  child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
+  if (!child || child.exitCode !== null || child.signalCode !== null) child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', log, log] })
   const version = await until(async () => {
     if (child.exitCode !== null) throw new Error(`Electron exited ${child.exitCode}`)
     return (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json())

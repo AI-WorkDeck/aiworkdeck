@@ -44,6 +44,8 @@ function harness({ dark = false } = {}) {
       this.webContents.session = new EventEmitter()
       this.webContents.session.webRequest = {
         onBeforeRequest(listener) { this.listener = listener },
+        onHeadersReceived() {},
+        onBeforeSendHeaders(listener) { this.headerListener = listener },
         onErrorOccurred(listener) { this.errorListener = listener },
         onCompleted(listener) { this.completedListener = listener },
       }
@@ -75,6 +77,7 @@ function harness({ dark = false } = {}) {
         './services/win-arch': { isWinArmEmulated: () => false },
         './reload-guard': { attachReloadGuard: () => true },
         './services/backend-request-gate': require('../main/services/backend-request-gate'),
+        './services/backend-access-token': require('../main/services/backend-access-token'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
       }
@@ -83,7 +86,7 @@ function harness({ dark = false } = {}) {
     },
     setInterval: () => 0, clearInterval: () => {},
     views: { layoutAll() {} }, restoreViewsVisibility() {}, syncOcrSelectWinBounds() {},
-    attachCopyListener() {}, attachDownloadListener() {}, attachAvatarCorpRelaxation() {},
+    attachCopyListener() {}, attachDownloadListener() {},
     startClipboardWatcher() {},
   })
   vm.runInContext(`let mainWindow = null;

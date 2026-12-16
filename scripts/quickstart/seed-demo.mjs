@@ -6,6 +6,7 @@
 // 走公开 HTTP 接口，不碰数据库；同名项目已存在就跳过，可重复执行。
 // 用法：node scripts/quickstart/seed-demo.mjs [backendBaseUrl]
 
+import { authenticate } from './auth.mjs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -13,13 +14,15 @@ import { fileURLToPath } from 'node:url'
 const base = (process.argv[2] || 'http://127.0.0.1:9696').replace(/\/$/, '')
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const fixtureDir = path.join(repo, 'fixtures/evidence-demo-1076')
+const session = await authenticate(base)
 const PROJECT_NAME = '演示案件：买卖合同纠纷'
 const FILES = ['01-购销合同.docx', '02-补充协议.docx', '03-签收单.docx', '04-沟通记录.docx']
 
 async function api(method, url, body) {
   const res = await fetch(base + url, {
     method,
-    headers: body instanceof FormData || !body ? {} : { 'Content-Type': 'application/json' },
+    headers: { 'X-Session-Id': session.sessionId, ...(body instanceof FormData || !body ? {} : { 'Content-Type': 'application/json' }) },
+    redirect: 'error',
     body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   })
   const json = await res.json().catch(() => null)

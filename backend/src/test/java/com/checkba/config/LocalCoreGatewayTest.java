@@ -24,10 +24,51 @@ import static org.junit.jupiter.api.Assertions.*;
 class LocalCoreGatewayTest {
     private final HttpClient client = HttpClient.newHttpClient();
 
+    @Test void independentProfilesEnforceTokensOnCoreReadsAndMutations() throws Exception {
+        var calls = new AtomicInteger();
+        LocalCoreGateway.CoreHandler canary = (q, r) -> { calls.incrementAndGet(); r.getWriter().write("synthetic"); return true; };
+        try (var a = new LocalCoreGateway(0, new LocalCoreOwnership(), canary, "", false, Duration.ofMillis(50), "profile-a");
+             var b = new LocalCoreGateway(0, new LocalCoreOwnership(), canary, "", false, Duration.ofMillis(50), "profile-b")) {
+            for (var gateway : new LocalCoreGateway[]{a, b}) {
+                for (String method : new String[]{"GET", "POST", "PUT", "DELETE"}) {
+                    for (String token : new String[]{"", "incorrect", "profile-a", "profile-b"}) {
+                        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + "/api/local-core/projects/1/files/1/content"))
+                                .method(method, HttpRequest.BodyPublishers.noBody());
+                        if (!token.isEmpty()) request.header("X-AWD-Local-Token", token);
+                        boolean correct = token.equals(gateway == a ? "profile-a" : "profile-b");
+                        assertEquals(correct ? 200 : 403, client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+                    }
+                }
+            }
+            assertEquals(8, calls.get());
+        }
+    }
+
+    @Test void validatedDeviceCallerNeverRunsCoreAsTheLocalOwner() throws Exception {
+        var coreCalls = new AtomicInteger();
+        var owner = new LocalCoreOwnership();
+        HttpServer spring = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        spring.createContext("/", exchange -> {
+            assertEquals("awdt_fixture", exchange.getRequestHeaders().getFirst("X-Session-Id"));
+            exchange.sendResponseHeaders(204, -1); exchange.close();
+        }); spring.start();
+        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> { coreCalls.incrementAndGet(); return true; },
+                "", false, Duration.ofMillis(50), "owner-token")) {
+            gateway.setDeviceVerifier(token -> token.equals("awdt_fixture"));
+            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + "/api/projects/my"))
+                    .header("X-Session-Id", "awdt_fixture").build();
+            assertEquals(503, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(0, coreCalls.get());
+            owner.drainAndHandoff(Duration.ZERO, () -> {}); gateway.backendReady(spring.getAddress().getPort());
+            assertEquals(204, client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(0, coreCalls.get());
+        } finally { spring.stop(0); }
+    }
+
     @Test void jpaLocalCapabilityWaitsForDrainAndWakesOnlyDocumentRequests() throws Exception {
         var owner = new LocalCoreOwnership(); var lease = owner.acquireCoreLease();
         var calls = new AtomicInteger();
-        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> false, "", false, Duration.ofMillis(400))) {
+        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> false, "", false, Duration.ofMillis(400), "synthetic-gateway-token")) {
             LocalCoreGateway.CoreHandler documents = (q, r) -> { calls.incrementAndGet(); r.getWriter().write("JPA document"); return true; };
             assertThrows(IllegalStateException.class, () -> gateway.jpaDocumentsReady(documents));
             var drained = CompletableFuture.runAsync(() -> {
@@ -39,7 +80,7 @@ class LocalCoreGatewayTest {
             assertEquals(LocalCoreOwnership.State.DRAINING, owner.state());
             assertThrows(IllegalStateException.class, () -> gateway.jpaDocumentsReady(documents));
             var waiting = client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port()
-                    + "/api/document/generator/settings")).build(), HttpResponse.BodyHandlers.ofString());
+                    + "/api/document/generator/settings")).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
             assertThrows(TimeoutException.class, () -> waiting.get(30, TimeUnit.MILLISECONDS));
             lease.close(); drained.get(2, TimeUnit.SECONDS);
             gateway.jpaDocumentsReady(documents);
@@ -63,7 +104,7 @@ class LocalCoreGatewayTest {
             exchange.sendResponseHeaders(exchange.getRequestURI().getPath().startsWith("/api/desktop/") ? 503 : 204, -1);
             exchange.close();
         }); backend.start();
-        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> fail("Retired CORE"), "", false, Duration.ofMillis(30))) {
+        try (var gateway = new LocalCoreGateway(0, owner, (q, r) -> fail("Retired CORE"), "", false, Duration.ofMillis(30), "synthetic-gateway-token")) {
             gateway.documentBackendReady(backend.getAddress().getPort());
             for (String path : new String[]{"/api/document/generator/settings", "/api/projects/my", "/api/projects/1/files", "/api/files/1/download"}) {
                 assertEquals(204, send(gateway, "GET", path).statusCode());
@@ -94,7 +135,7 @@ class LocalCoreGatewayTest {
 
     @Test void documentReadinessRequiresSuccessfulHandoffAndCannotOutliveClose() throws Exception {
         var owner = new LocalCoreOwnership();
-        var gateway = new LocalCoreGateway(0, owner, (q, r) -> false, "", false, Duration.ofMillis(30));
+        var gateway = new LocalCoreGateway(0, owner, (q, r) -> false, "", false, Duration.ofMillis(30), "synthetic-gateway-token");
         try {
             assertThrows(IllegalStateException.class, () -> gateway.documentBackendReady(12345));
             owner.drainAndHandoff(Duration.ZERO, () -> {});
@@ -107,7 +148,7 @@ class LocalCoreGatewayTest {
     @Test void closeReleasesStandaloneTomcatKeepAliveThread() throws Exception {
         var before = Thread.getAllStackTraces().keySet();
         var gateway = new LocalCoreGateway(0, new LocalCoreOwnership(), (request, response) -> false,
-                "", false, Duration.ofMillis(20));
+                "", false, Duration.ofMillis(20), "synthetic-gateway-token");
         var owned = Thread.getAllStackTraces().keySet().stream()
                 .filter(thread -> !before.contains(thread) && !thread.isDaemon() && thread.getName().startsWith("container-"))
                 .toList();
@@ -121,7 +162,7 @@ class LocalCoreGatewayTest {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port() + path))
                 .timeout(Duration.ofSeconds(5)).method(method, HttpRequest.BodyPublishers.noBody());
         if (headers.length > 0) builder.headers(headers);
-        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return client.send(builder.header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test void coreWorksWithoutSpringAndReusesLocalAdmissionAndCors() throws Exception {
@@ -129,10 +170,10 @@ class LocalCoreGatewayTest {
         AtomicInteger calls = new AtomicInteger();
         try (var gateway = new LocalCoreGateway(0, owner, (request, response) -> {
             calls.incrementAndGet(); response.getWriter().write("actual core"); return true;
-        }, "", false, Duration.ofMillis(50))) {
-            var allowed = send(gateway, "GET", "/api/projects", "Origin", "http://localhost:5173");
+        }, "", false, Duration.ofMillis(50), "synthetic-gateway-token")) {
+            var allowed = send(gateway, "GET", "/api/projects", "Origin", "null");
             assertEquals(200, allowed.statusCode()); assertEquals("actual core", allowed.body());
-            assertEquals("http://localhost:5173", allowed.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+            assertEquals("null", allowed.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
             assertEquals(SourceCodeNoticeFilter.SOURCE_URL, allowed.headers().firstValue("X-Source-Code").orElseThrow());
             assertEquals(403, send(gateway, "POST", "/api/files/1/upload", "Origin", "https://evil.example").statusCode());
             assertEquals(403, send(gateway, "GET", "/api/projects", "X-Forwarded-For", "127.0.0.1").statusCode());
@@ -152,16 +193,16 @@ class LocalCoreGatewayTest {
         }); backend.start();
         try (var gateway = new LocalCoreGateway(0, owner, (request, response) -> {
             unsupported.countDown(); return false;
-        }, "", false, Duration.ofSeconds(3))) {
+        }, "", false, Duration.ofSeconds(3), "synthetic-gateway-token")) {
             var response = client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port()
-                    + "/api/late?a=hello%20world")).build(), HttpResponse.BodyHandlers.ofString());
+                    + "/api/late?a=hello%20world")).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
             assertTrue(unsupported.await(2, TimeUnit.SECONDS));
             owner.drainAndHandoff(Duration.ofSeconds(1), () -> {});
             gateway.backendReady(backend.getAddress().getPort());
             var received = response.get(3, TimeUnit.SECONDS);
             assertEquals("/api/late?a=hello%20world", received.body());
             assertEquals("real-private-port", received.headers().firstValue("X-Backend").orElseThrow());
-            assertEquals(403, send(gateway, "POST", "/api/late", "Origin", "null").statusCode());
+            assertEquals(403, send(gateway, "POST", "/api/late", "Origin", "https://evil.example").statusCode());
         } finally { backend.stop(0); }
     }
 
@@ -171,9 +212,9 @@ class LocalCoreGatewayTest {
         try (var gateway = new LocalCoreGateway(0, owner, (request, response) -> {
             response.getWriter().write("start"); response.flushBuffer(); writing.countDown();
             assertTrue(finish.await(3, TimeUnit.SECONDS)); response.getWriter().write("end"); return true;
-        }, "", false, Duration.ofSeconds(1))) {
+        }, "", false, Duration.ofSeconds(1), "synthetic-gateway-token")) {
             var response = client.sendAsync(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port()
-                    + "/core")).build(), HttpResponse.BodyHandlers.ofString());
+                    + "/core")).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofString());
             assertTrue(writing.await(2, TimeUnit.SECONDS));
             AtomicInteger handoffs = new AtomicInteger();
             var drain = CompletableFuture.runAsync(() -> {
@@ -207,17 +248,17 @@ class LocalCoreGatewayTest {
             exchange.sendResponseHeaders(201, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
         }); backend.start();
         try (var gateway = new LocalCoreGateway(0, owner, (request, response) -> fail("core called after handoff"),
-                "", false, Duration.ofSeconds(1))) {
+                "", false, Duration.ofSeconds(1), "synthetic-gateway-token")) {
             gateway.backendReady(backend.getAddress().getPort());
             var streaming = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port()
-                    + "/stream")).timeout(Duration.ofSeconds(2)).build(), HttpResponse.BodyHandlers.ofInputStream());
+                    + "/stream")).timeout(Duration.ofSeconds(2)).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofInputStream());
             try (var input = streaming.body()) {
                 assertEquals("data: first\n\n", new String(input.readNBytes(13), StandardCharsets.UTF_8));
                 assertEquals(1, finish.getCount()); finish.countDown();
             }
             byte[] upload = new byte[256 * 1024]; new java.util.Random(1).nextBytes(upload);
             var uploaded = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + gateway.port()
-                    + "/upload")).expectContinue(true).POST(HttpRequest.BodyPublishers.ofByteArray(upload)).build(), HttpResponse.BodyHandlers.ofByteArray());
+                    + "/upload")).expectContinue(true).POST(HttpRequest.BodyPublishers.ofByteArray(upload)).header("X-AWD-Local-Token", "synthetic-gateway-token").build(), HttpResponse.BodyHandlers.ofByteArray());
             assertEquals(201, uploaded.statusCode()); assertArrayEquals(upload, uploaded.body());
             assertEquals(Integer.toString(upload.length), uploadLength.get());
             assertNull(uploadExpect.get());
@@ -230,7 +271,7 @@ class LocalCoreGatewayTest {
         AtomicInteger calls = new AtomicInteger();
         try (var gateway = new LocalCoreGateway(0, owner, (request, response) -> {
             calls.incrementAndGet(); return false;
-        }, "", false, Duration.ofMillis(20))) {
+        }, "", false, Duration.ofMillis(20), "synthetic-gateway-token")) {
             assertEquals(503, send(gateway, "GET", "/unsupported").statusCode());
             assertThrows(IllegalStateException.class, () -> owner.drainAndHandoff(Duration.ZERO, () -> { throw new IllegalStateException(); }));
             assertEquals(503, send(gateway, "GET", "/unsupported").statusCode());

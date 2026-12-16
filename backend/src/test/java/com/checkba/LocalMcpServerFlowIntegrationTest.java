@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 修订痕迹（w:ins/w:del）由编辑器落入，见 frontend/tests/lowa-e2e/mcp-pending-revision.mjs。
  */
 @SpringBootTest(properties = {
+        "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
         "spring.datasource.url=jdbc:h2:mem:mcp-flow;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -74,7 +75,7 @@ class LocalMcpServerFlowIntegrationTest {
 
     private JsonNode api(String method, String path) throws Exception {
         var builder = method.equals("POST") ? post(path).contentType(APPLICATION_JSON) : get(path);
-        var res = mvc.perform(builder).andExpect(status().isOk()).andReturn();
+        var res = mvc.perform(builder.header("X-AWD-Local-Token", "synthetic-test-launch")).andExpect(status().isOk()).andReturn();
         return om.readTree(res.getResponse().getContentAsByteArray());
     }
 
@@ -112,22 +113,22 @@ class LocalMcpServerFlowIntegrationTest {
         Path root = temp.resolve("matter").toAbsolutePath();
         Files.createDirectories(root);
         writeDocx(root.resolve("供货协议.docx"));
-        var res = mvc.perform(post("/api/projects/open-local").contentType(APPLICATION_JSON)
+        var res = mvc.perform(post("/api/projects/open-local").header("X-AWD-Local-Token", "synthetic-test-launch").contentType(APPLICATION_JSON)
                         .content(om.writeValueAsString(Map.of("localRoot", root.toString(), "name", "MCP synthetic matter"))))
                 .andExpect(status().isOk()).andReturn();
         long projectId = om.readTree(res.getResponse().getContentAsByteArray()).path("data").path("projectId").asLong();
         assertTrue(projectId > 0);
 
         // Off by default: the endpoint does not exist until the user enables it.
-        mvc.perform(post("/mcp").contentType(APPLICATION_JSON).content("{}")).andExpect(status().isNotFound());
+        mvc.perform(post("/mcp").header("X-AWD-Local-Token", "synthetic-test-launch").contentType(APPLICATION_JSON).content("{}")).andExpect(status().isNotFound());
         JsonNode enabled = api("POST", "/api/mcp-server/enable");
         token = enabled.path("token").asText();
         assertTrue(token.startsWith("awdm_"), enabled.toString());
 
         String ping = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"ping\"}";
-        mvc.perform(post("/mcp").contentType(APPLICATION_JSON).content(ping)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/mcp").contentType(APPLICATION_JSON).content(ping)).andExpect(status().isForbidden());
         mvc.perform(post("/mcp").header("Authorization", "Bearer awdm_wrong").contentType(APPLICATION_JSON).content(ping))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden());
         mvc.perform(post("/mcp").header("Authorization", "Bearer " + token).header("Origin", "http://evil.example")
                 .contentType(APPLICATION_JSON).content(ping)).andExpect(status().isForbidden());
 

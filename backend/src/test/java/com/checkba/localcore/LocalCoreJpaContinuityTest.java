@@ -66,6 +66,7 @@ class LocalCoreJpaContinuityTest {
             context.getBeanFactory().registerSingleton("workSessionService", sessions);
             context.getBeanFactory().registerSingleton("localCoreVersionHandoff", versions);
             var environment = new org.springframework.mock.env.MockEnvironment()
+                    .withProperty("AWD_BACKEND_ACCESS_TOKEN", "synthetic-test-launch")
                     .withProperty("AWD_BACKEND_BUILD", "owned-continuity").withProperty("server.port", "0")
                     .withProperty("desktop.local-core.enabled", "true").withProperty("user.home", temporary.toString())
                     .withProperty("security.license.dir", temporary.resolve("license").toString());
@@ -90,15 +91,15 @@ class LocalCoreJpaContinuityTest {
                 var client = HttpClient.newHttpClient();
                 String base = "http://127.0.0.1:" + gateway.port();
                 var metadata = client.send(HttpRequest.newBuilder(URI.create(base + "/api/document/generator/settings"))
-                        .timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString());
+                        .header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, metadata.statusCode());
                 assertEquals(503, client.send(HttpRequest.newBuilder(URI.create(base + "/api/desktop/health"))
-                        .timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+                        .header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(1)).build(), HttpResponse.BodyHandlers.ofString()).statusCode());
                 URI content = URI.create(base + "/api/local-core/projects/" + projectId + "/files/" + file.getId() + "/content");
-                var download = client.send(HttpRequest.newBuilder(content).timeout(Duration.ofSeconds(1))
+                var download = client.send(HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(1))
                         .header(LocalCoreContentHttp.PROTOCOL, "1").build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, download.statusCode()); assertEquals("before", download.body());
-                var put = HttpRequest.newBuilder(content).timeout(Duration.ofSeconds(3))
+                var put = HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(3))
                         .header(LocalCoreContentHttp.PROTOCOL, "1").header(LocalCoreContentHttp.UID, "owned-file")
                         .header(LocalCoreContentHttp.ACTOR, user.getId().toString()).header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                         .header(LocalCoreContentHttp.EXPECTED_SHA256, download.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())
@@ -158,10 +159,10 @@ class LocalCoreJpaContinuityTest {
     }
 
     private static void save(HttpClient client, URI content, long actor, String value) throws Exception {
-        var current = client.send(HttpRequest.newBuilder(content).timeout(Duration.ofSeconds(2))
+        var current = client.send(HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(2))
                 .header(LocalCoreContentHttp.PROTOCOL, "1").build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, current.statusCode());
-        var upload = HttpRequest.newBuilder(content).timeout(Duration.ofSeconds(3)).header(LocalCoreContentHttp.PROTOCOL, "1")
+        var upload = HttpRequest.newBuilder(content).header("X-AWD-Local-Token", "synthetic-test-launch").timeout(Duration.ofSeconds(3)).header(LocalCoreContentHttp.PROTOCOL, "1")
                 .header(LocalCoreContentHttp.UID, "owned-file").header(LocalCoreContentHttp.ACTOR, Long.toString(actor))
                 .header(LocalCoreContentHttp.OPERATION, UUID.randomUUID().toString())
                 .header(LocalCoreContentHttp.EXPECTED_SHA256, current.headers().firstValue(LocalCoreContentHttp.SHA256).orElseThrow())

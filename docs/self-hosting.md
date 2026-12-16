@@ -9,10 +9,10 @@ This page describes the smallest way to run the AI WorkDeck main stack on your o
 the Java backend, the H5 frontend, and nginx. It needs no hosting platform, only Docker (for the database), JDK 21,
 Node.js, and nginx.
 
-> - 只想本机体验或开发：用 [`scripts/quickstart.sh`](getting-started.md#run-it-in-5-minutes--5-分钟跑起来)，那是 dev profile（免登 + 模拟 AI），**不能**用于服务器。
+> - 只想本机体验或开发：用 [`scripts/quickstart.sh`](getting-started.md#run-the-local-demo--本地一键演示)，那是 dev profile（独立账号自动登录 + 模拟 AI），**不能**用于服务器。
 > - 律师个人评估：用[桌面版](firm-eval-topology-a.md)，不需要服务器。
 > - 浏览器里的文档编辑器（LOWA）在纯 Web 部署下的限制见 [`deploy/web/README.md`](../deploy/web/README.md)。
-> - For local trials or development use `scripts/quickstart.sh`. It runs the `dev` profile (no sign-in, mock AI) and
+> - For local trials or development use `scripts/quickstart.sh`. It runs the `dev` profile (automatic isolated-account sign-in, mock AI) and
 >   **must not** run on a server. Individual lawyers evaluating the product should use the desktop app.
 
 ## 组成 / What runs

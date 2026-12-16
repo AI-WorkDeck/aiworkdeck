@@ -109,7 +109,7 @@ export async function launchInstalledElectron({ outDir, backendPort = 19566, cdp
   const resourcesPath = path.join(app, mac ? 'Contents/Resources' : 'resources')
   const provenance = { testSource: run('git', ['rev-parse', 'HEAD']).trim(), root, outDir, home, dataDir, ports, assertions: [], launches: [], forced: false }
   const save = (name, value) => fs.writeFileSync(path.join(outDir, name), typeof value === 'string' ? value : JSON.stringify(value, null, 2))
-  let child, launchIndex = 0, mounted
+  let child, launchIndex = 0, mounted, launchToken
   const helper = { executable, resourcesPath, home, dataDir, ports, provenance,
     get child() { return child }, identity: null,
     mainRpc: (expression, timeout) => rpc(inspectorPort, expression, true, timeout),
@@ -138,6 +138,13 @@ export async function launchInstalledElectron({ outDir, backendPort = 19566, cdp
     provenance.diagnosticErrors = errors
     save('installed-helper.json', provenance)
   }
+  helper.fetch = (input, init = {}) => {
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    assert(url.hostname === '127.0.0.1' && Number(url.port) === backendPort, 'Only the owned backend accepts this credential');
+    const headers = new Headers(init.headers);
+    headers.set('X-AWD-Local-Token', launchToken);
+    return fetch(input, { ...init, headers, redirect: 'error' });
+  };
   helper.quit = async () => {
     if (!child) return
     const current = child
@@ -201,9 +208,11 @@ export async function launchInstalledElectron({ outDir, backendPort = 19566, cdp
     let spawnError
     child.on('error', error => { spawnError = error })
     provenance.launches.push({ pid: child.pid })
+    launchToken = await until(() => helper.mainRpc("process.mainModule.require('./services/backend-access-token').LAUNCH_TOKEN"), 'owned main credential', 30);
+    assert(typeof launchToken === 'string' && /^[a-f0-9]{64}$/.test(launchToken), 'Invalid owned launch credential');
     const jar = fs.statSync(path.join(resourcesPath, 'backend/app.jar'))
     await until(async () => {
-      const response = await fetch(`http://127.0.0.1:${backendPort}/api/admin/wizard`, { signal: AbortSignal.timeout(3000) })
+      const response = await helper.fetch(`http://127.0.0.1:${backendPort}/api/admin/wizard`, { signal: AbortSignal.timeout(3000) })
       const result = await response.json()
       return response.ok && typeof result.initialized === 'boolean' && result.build === `${jar.size}-${Math.round(jar.mtimeMs)}`
     }, 'installed bundled backend identity', 240)
@@ -217,6 +226,28 @@ export async function launchInstalledElectron({ outDir, backendPort = 19566, cdp
     // Runtime.evaluate can create a context on the initial empty document.
     await until(() => helper.mainRpc("process.mainModule.require('electron').BrowserWindow.getAllWindows().some(w=>/index\\.html/.test(w.webContents.getURL())&&!w.webContents.isLoadingMainFrame())"), 'native main document loaded', 180)
     await until(() => helper.rendererRpc('!!window.__checkbaActiveOverviewVm && !!window.checkbaDesktop?.update && document.readyState === "complete"'), 'installed workbench', 180)
+    for (const phase of ['startup', 'reload']) {
+      if (phase === 'reload') {
+        await helper.rendererRpc('setTimeout(()=>location.reload(),0); true')
+        await sleep(500)
+        await until(() => helper.rendererRpc('!!window.__checkbaActiveOverviewVm && document.readyState === "complete"'), 'reloaded installed workbench', 180)
+      }
+      const workers = await helper.rendererRpc(`(async()=>{
+        const results=[];
+        for(const kind of ['classic','module','blob','blob-module','shared']) {
+          const blob=kind.includes('blob')||kind==='shared';
+          const url=blob?URL.createObjectURL(new Blob(['postMessage("unexpected")'],{type:'text/javascript'})):new URL('static/monaco/vs/base/worker/workerMain.js',location.href).href;
+          const denied=await new Promise(resolve=>{let worker;try{worker=kind==='shared'?new SharedWorker(url):new Worker(url,{type:kind.endsWith('module')?'module':'classic'});const port=worker.port||worker;port.onmessage=()=>resolve(false);worker.onerror=()=>resolve(true);port.start?.();setTimeout(()=>{worker.terminate?.();port.close?.();resolve(false)},2000)}catch{resolve(true)}});
+          if(blob)URL.revokeObjectURL(url);results.push({kind,denied});
+        }
+        let serviceWorkerDenied=true;try{serviceWorkerDenied=await navigator.serviceWorker.register(new URL('static/monaco/vs/base/worker/workerMain.js',location.href)).then(()=>false,()=>true)}catch{}
+        return {results,serviceWorkerDenied};
+      })()`)
+      assert.ok(workers.results.every(row=>row.denied), 'Installed application allowed a main worker')
+      assert.equal(workers.serviceWorkerDenied,true)
+      provenance.assertions.push({check:'packaged-main-worker-denial',phase,...workers})
+    }
+
     const identity = await until(async () => {
       if (spawnError) throw spawnError
       if (child.exitCode !== null || child.signalCode !== null) throw new Error('Installed process exited during startup')

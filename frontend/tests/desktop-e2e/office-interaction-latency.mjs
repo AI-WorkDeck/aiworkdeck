@@ -26,6 +26,7 @@
 // relative to the input event's own timestamp inside the page; "settled" is the
 // first frame matching the final settled picture outside calibrated caret pixels.
 // Worker commands are counted from the guest's office-worker MessagePort traffic.
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -84,6 +85,7 @@ const traced = new Set((process.env.OFFICE_LATENCY_TRACE ?? 'tpl-5mb.pptx,ledger
 
 const [backendPort, cdpPort, ...ports] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const fetch = ownedFetch(base)
 function productionSnapshot() {
   const processes = execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .filter(line => line.includes('/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck')).map(line => Number(line.trim().split(/\s+/)[0])).sort()
@@ -101,6 +103,7 @@ const root=${JSON.stringify(root)},home=${JSON.stringify(home)},run=${JSON.strin
 for(const key of ['home','appData','userData','sessionData','documents','downloads','desktop','music','pictures','videos','logs','crashDumps','temp']){const p=key==='home'?home:path.join(run,key);fs.mkdirSync(p,{recursive:true});app.setPath(key,p)}
 fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.versions,pid:process.pid,paths:Object.fromEntries(['home','appData','userData','sessionData','documents','logs','temp'].map(k=>[k,app.getPath(k)]))}));
 app.on('browser-window-created',(_,window)=>window.setContentSize(1440,1000));
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
@@ -115,8 +118,8 @@ assert.ok(fs.existsSync(path.join(dist, 'lowa/soffice.wasm')), 'dist/zetaoffice/
 const jar = path.join(run, 'backend.jar')
 fs.copyFileSync(path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
 const logFd = fs.openSync(path.join(run, 'runtime.log'), 'w')
-const java = spawn(path.join(env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${backendPort}`, '--network.proxy.auto-refresh=false'], { cwd: run, env, stdio: ['ignore', logFd, logFd], detached: true })
-let child, browser, page
+const java = spawn(process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
+let child = java, browser, page
 const killGroups = () => { for (const p of [child, java]) { try { if (p?.pid && p.exitCode === null) process.kill(-p.pid, 'SIGKILL') } catch { /* gone */ } } }
 process.on('exit', killGroups)
 process.on('SIGINT', () => { killGroups(); process.exit(130) })
@@ -125,7 +128,7 @@ const evidence = { run, sources: sourceHashes, rounds, backendPort, cdpPort, pro
   settled: 'first frame from which the region matches the final settled picture outside calibrated caret pixels',
   worker: 'office-worker MessagePort exec/result pairs in the guest (sent->result, includes queueing behind earlier commands)',
 } }
-console.log(JSON.stringify({ run, backendPid: java.pid, backendPort, cdpPort }))
+console.log(JSON.stringify({ run, shellPid: java.pid, backendPort, cdpPort }))
 
 // ---- in-page instrumentation ------------------------------------------------
 // Guest (webview editor.html): office-worker command log, worker events, input
@@ -194,7 +197,7 @@ async function start(phase) {
     fs.cpSync(path.join(run, 'seed-' + key), path.join(run, key), { recursive: true })
   }
   const executable = process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
-  child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
+  if (!child || child.exitCode !== null || child.signalCode !== null) child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
   const version = await until(async () => {
     if (child.exitCode !== null) throw new Error(`Electron exited ${child.exitCode}`)
     return (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json())

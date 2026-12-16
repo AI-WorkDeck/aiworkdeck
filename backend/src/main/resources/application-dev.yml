@@ -16,10 +16,10 @@ spring:
     show-sql: false
 
 security:
-  # 单机免登（与桌面版相同）：打开就是工作台，不需要注册账号
-  local-mode: true
+  # Quickstart uses an isolated account and the existing server login/session flow.
+  local-mode: false
   admin:
-    allow-all-users: true
+    allow-all-users: false
 
 ai:
   # 模拟 AI：不需要任何 AI Key，回复确定，见 MockChatModel。设 AI_MOCK_ENABLED=false 改用真实模型。

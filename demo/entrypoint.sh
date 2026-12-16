@@ -11,6 +11,8 @@
 #   DEMO_LANG          seed language: en (default) or zh
 #   PORT               public port (default 8080)       OPENROUTER_API_KEY + AI_MOCK_ENABLED=false  optional live AI
 set -euo pipefail
+printf 'The anonymous Docker demo is retired. Use ./scripts/quickstart.sh from the source checkout; existing demo data is preserved.\n' >&2
+exit 1
 HERE="$(cd "$(dirname "$0")" && pwd)"
 : "${AWD_DEMO_JAR:?}" "${AWD_DEMO_WEB:?}" "${AWD_DEMO_PLUGINS:?}" "${AWD_DEMO_SKILLS:?}" "${AWD_DEMO_DATA:?}"
 PORT="${PORT:-8080}"

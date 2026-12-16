@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 const source = readFileSync(new URL('../../src/components/DocDiffViewer.vue', import.meta.url), 'utf8')
 const script = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
   .replace(/^import .*$/gm, '').replace('export default', 'return')
-const component = new Function('markRaw', script)(value => value)
+const component = new Function('markRaw', 'isDesktopHost', script)(value => value, () => false)
 
 test('差异异步计算完成后更新计数，关闭比对时释放监听和模型', async () => {
   let changes = null

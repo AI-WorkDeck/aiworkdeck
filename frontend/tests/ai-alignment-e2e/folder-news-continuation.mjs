@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Real isolated backend/H2/files/tools, deterministic local OpenAI-compatible HTTP fixture.
 // This verifies the continuation protocol, not a real provider's reasoning quality.
+import { fetch, backendEnv } from '../../../scripts/testing/local-backend.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -112,7 +113,7 @@ try {
   const log = fs.openSync(path.join(out, 'backend.log'), 'w')
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/java') : 'java'
   child = spawn(java, ['-Duser.home=' + home, '-Dai.account.base-url=http://127.0.0.1:' + modelPort, '-Dai.model.open-router.base-url=http://127.0.0.1:' + modelPort + '/v1', '-jar', jar, '--server.port=' + port], {
-    cwd: home, env: { ...process.env, SPRING_PROFILES_ACTIVE: 'desktop', SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, AI_SKILLS_BUILTIN_DIR: path.join(repo, 'backend/skills') }, stdio: ['ignore', log, log],
+    cwd: home, env: { ...process.env, ...backendEnv(port), SPRING_PROFILES_ACTIVE: 'desktop', SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`, AI_SKILLS_BUILTIN_DIR: path.join(repo, 'backend/skills') }, stdio: ['ignore', log, log],
   })
   await until(() => fetch(base + '/api/auth/me').then(r => r.ok).catch(() => false), 'isolated backend ready')
   const project = await api('/api/projects', { name: 'QA-旧短讯新活动', projectType: 'BLANK' })

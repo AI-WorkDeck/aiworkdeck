@@ -76,11 +76,18 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Prepare synthetic credential directory
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/awd-test-credentials"
+          echo "AWD_TEST_CREDENTIALS_DIR=$RUNNER_TEMP/awd-test-credentials" >> "$GITHUB_ENV"
       - name: Start isolated desktop backends (app-e2e, locale journeys)
         run: |
           cp backend/target/backend-*.jar "$RUNNER_TEMP/backend.jar"
           mkdir -p "$RUN_DIR/out"
           start_backend() { # <name> <port>
+            export AWD_BACKEND_ACCESS_TOKEN="$(node --input-type=module -e 'import {backendEnv} from "./scripts/testing/local-backend.mjs"; process.stdout.write(backendEnv(process.argv[1]).AWD_BACKEND_ACCESS_TOKEN)' "$2")"
+            export SECURITY_CORS_ALLOWED_ORIGINS="http://127.0.0.1:$FRONTEND_PORT,http://localhost:$FRONTEND_PORT"
             mkdir -p "$RUN_DIR/$1/home" "$RUN_DIR/$1/cwd"
             (cd "$RUN_DIR/$1/cwd" && SPRING_PROFILES_ACTIVE=desktop SERVER_PORT=$2 \
               AI_SKILLS_BUILTIN_DIR="$GITHUB_WORKSPACE/backend/skills" \
@@ -97,8 +104,8 @@ jobs:
         id: servers
         run: |
           for i in $(seq 1 120); do
-            a=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$BACKEND_PORT/api/auth/me || true)
-            j=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$JOURNEY_BACKEND_PORT/api/auth/me || true)
+            a=$(node scripts/testing/local-backend.mjs http://127.0.0.1:$BACKEND_PORT/api/auth/me || true)
+            j=$(node scripts/testing/local-backend.mjs http://127.0.0.1:$JOURNEY_BACKEND_PORT/api/auth/me || true)
             f=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$FRONTEND_PORT/ || true)
             [ "$a" = 200 ] && [ "$j" = 200 ] && [ "$f" = 200 ] && echo "ready after ${i}x2s" && exit 0
             sleep 2
@@ -117,6 +124,17 @@ jobs:
           JOURNEY_OUT: ${{ env.RUN_DIR }}/out/journeys
           PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
         run: node tests/journeys/first-run-locales.mjs
+      - name: Saved-version comparison journeys (ordinary text and image-like prefix)
+        if: ${{ !cancelled() && steps.servers.outcome == 'success' }}
+        working-directory: frontend
+        env:
+          COMPARISON_BASE: http://127.0.0.1:${{ env.FRONTEND_PORT }}
+          COMPARISON_BACKEND: http://127.0.0.1:${{ env.BACKEND_PORT }}
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: |
+          for fixture in ordinary pbm-prefix; do
+            COMPARISON_FIXTURE="$fixture" COMPARISON_OUT="$RUN_DIR/out/comparison-$fixture" node tests/journeys/version-comparison.mjs
+          done
       - name: Whole-app journeys (app-e2e)
         # Runs even if the locale journeys failed, but only when the stack actually came up; otherwise a failed
         # build or npm ci surfaced as a misleading "缺少 puppeteer-core" here (2026-11-25).

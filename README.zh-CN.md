@@ -126,17 +126,13 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ## 开始使用
 
-<strong>本地一键演示（无需账号、无需模型 Key）。</strong>在 `http://localhost:8080` 起一个预装虚构案件的工作台：接受 / 拒绝 AI 修订、点引用跳到原文、对两个合同版本做 Git 合并（[操作步骤与截图](docs/demo.md)）：
+**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Maven 3、Node 20+ 和 Chrome / Edge，克隆后运行：
 
 ```bash
-# 预构建镜像（linux/amd64 与 linux/arm64；中国大陆下载 ghcr.io 很慢，请改用北京镜像，见 docs/demo.md；加 -e DEMO_LANG=zh 切换中文示范案卷）
-docker run --rm -p 127.0.0.1:8080:8080 -e DEMO_LANG=zh ghcr.io/ai-workdeck/aiworkdeck-demo:latest
-
-# 或从源码本地构建
-DEMO_LANG=zh docker compose -f demo/compose.yml up --build
+./scripts/quickstart.sh
 ```
 
-没有 Docker？`./demo/run.sh` 用本机 JDK 21、Maven 和 Node 20+ 跑同样的演示。
+脚本生成独立演示账号，在专用浏览器配置中自动登录并打开四份虚构案件材料。原匿名 Docker 演示已停用，现有数据卷保留；新版认证入口计划于 0.95.1 提供。详见[快速体验](docs/getting-started.md)。
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。

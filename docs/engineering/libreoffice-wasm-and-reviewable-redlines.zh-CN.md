@@ -103,15 +103,15 @@ propose_revision(fileId, baseVersion, edits: [{ find, replace, reason }])
 
 ---
 
-## 八、30 秒上手或直接核对源码
+## 八、运行一键演示或直接核对源码
 
 以上全部代码均以 `AGPL-3.0-or-later` 开源：
 
-- **本地一键演示**（无需账号、无需模型 Key）：
+- **本地一键演示**（自动登录独立演示账户，无需模型 Key）：
   ```bash
-  docker run --rm -p 127.0.0.1:8080:8080 -e DEMO_LANG=zh ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+  ./scripts/quickstart.sh
   ```
-  （或源码构建 `DEMO_LANG=zh docker compose -f demo/compose.yml up --build`，见 [docs/demo.md](../demo.md)）
+  （在克隆的仓库中运行；须先安装 Java 21、Maven、Node 20+、Docker 及受支持的浏览器，见[快速开始](../getting-started.md)。匿名 Docker 入口已退役，已有数据卷保留。）
 - **连接 Claude Code / Cursor / Claude Desktop**：[docs/mcp-server.md](../mcp-server.md)
 - **核心代码入口**：
   - Worker 字符级修订与 UNO 原语：`frontend/src/zetaoffice/public/office_thread.js`

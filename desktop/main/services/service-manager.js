@@ -4,6 +4,8 @@ const path = require('path')
 const net = require('net')
 const fs = require('fs')
 const { spawn } = require('child_process')
+const { randomUUID } = require('node:crypto')
+const { isLaunchBound, watchBackendBind } = require('./backend-bind-readiness')
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms))
@@ -114,6 +116,10 @@ class ServiceManager {
   isOwned(name) { return this.managed.has(name) }
   isBusy(name) { return this.operations.has(name) }
   getLaunch(name) { return this.launches.get(name) }
+  isBound(name) {
+    const launch = this.launches.get(name)
+    return !this.closing && this.procs.get(name) === launch?.process && isLaunchBound(launch)
+  }
   async checkHealth(name, launch = this.launches.get(name)) {
     const current = () => launch && this.launches.get(name) === launch &&
       this.procs.get(name) === launch.process && launch.process.exitCode == null && launch.process.signalCode == null
@@ -179,16 +185,24 @@ class ServiceManager {
     for (let i = 0; i < candidates.length; i++) {
       if (this.closing) throw new Error('services are stopping')
       const spec = candidates[i]
-      const stdio = logStream ? ['ignore', 'pipe', 'pipe'] : 'inherit'
+      const stdio = logStream ? ['ignore', 'pipe', 'pipe'] : d.requiresBindReady ? ['ignore', 'pipe', 'inherit'] : 'inherit'
       // 隔离实例（AWD_HOME，问题 20）：子进程的 HOME / USERPROFILE 指到 AWD_HOME
       const env = require('../awd-home').childEnv(spec.env, this.ctx.awdHome)
+      const generation = d.requiresBindReady ? randomUUID() : null
+      if (generation) {
+        env.AWD_BACKEND_LAUNCH_ID = generation
+        env.AWD_BACKEND_PUBLIC_PORT = String(port)
+      }
       const proc = spawn(spec.cmd, spec.args, { cwd: spec.cwd, env, stdio })
       const launch = { process: proc, deadline: Date.now() + timeoutMs,
+        generation, bindReady: false,
         fullReady: false, splitReadiness: !!d.startupHealth, bootOverlay: spec.bootOverlay,
         // dev-board#2266: the pack directory this process runs from; a later pack upgrade moves current.json
         packRoot: d.packRoot ? d.packRoot(this.ctx) : null }
       this.launches.set(name, launch)
       this.procs.set(name, proc)
+      if (d.requiresBindReady) launch.clearBindReadiness = watchBackendBind(launch, port,
+        () => this.launches.get(name) === launch && this.procs.get(name) === proc)
       this.managed.add(name)
       if (d.requestStop) this.stopRequests.set(name, () => d.requestStop(this.ctx, port, spec.env?.AWD_BACKEND_CONTROL_TOKEN))
       proc.once('exit', () => { if (this.procs.get(name) === proc) this.procs.delete(name) })
@@ -198,9 +212,10 @@ class ServiceManager {
       }
 
       // 捕获本次启动的指纹，后台下载激活 overlay 不应把仍运行的旧版本判死。
-      const health = d.health ? () => d.health(this.ctx, port, spec.env?.AWD_BACKEND_BUILD) : null
+      const admitted = () => !d.requiresBindReady || (this.launches.get(name) === launch && this.isBound(name))
+      const health = d.health ? () => admitted() ? d.health(this.ctx, port, spec.env?.AWD_BACKEND_BUILD) : false : null
       if (health) this.healthChecks.set(name, health)
-      const startupHealth = d.startupHealth ? () => d.startupHealth(this.ctx, port, spec.env?.AWD_BACKEND_BUILD, launch) : health
+      const startupHealth = d.startupHealth ? () => admitted() ? d.startupHealth(this.ctx, port, spec.env?.AWD_BACKEND_BUILD, launch) : false : health
       // 等 HTTP 就绪或进程退出；其它服务保留 TCP readiness。
       // eslint-disable-next-line no-await-in-loop
       const result = await this.waitStartOrExit(proc, port, timeoutMs, startupHealth)
@@ -281,6 +296,10 @@ class ServiceManager {
 
   async _stop(name) {
     const p = this.procs.get(name)
+    const launch = this.launches.get(name)
+    const canRequestStop = !this.descriptors.get(name)?.requiresBindReady || (launch?.process === p && isLaunchBound(launch))
+    launch?.clearBindReadiness?.()
+    if (launch) launch.bindReady = false
     if (!p) return { ok: true }
     if (p.exitCode != null || p.signalCode != null) { this.procs.delete(name); return { ok: true } }
     return new Promise((resolve, reject) => {
@@ -302,7 +321,7 @@ class ServiceManager {
         if (finished) return
         try { p.kill('SIGTERM') } catch (e) { p.removeListener('exit', done); reject(e) }
       }
-      const requestStop = this.stopRequests.get(name)
+      const requestStop = canRequestStop ? this.stopRequests.get(name) : null
       if (requestStop) {
         // Windows SIGTERM 等价于强杀；先通过拥有者令牌请 Spring 优雅关闭。
         Promise.resolve().then(requestStop).catch(() => false).then((accepted) => {

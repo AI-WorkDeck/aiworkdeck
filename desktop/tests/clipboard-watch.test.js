@@ -218,7 +218,7 @@ test('主进程复制监听等待 readText Promise，读取失败不发送，销
   const fs = require('node:fs')
   const vm = require('node:vm')
   const source = fs.readFileSync(require.resolve('../main/main.js'), 'utf8')
-  const body = source.slice(source.indexOf('function attachCopyListener('), source.indexOf('// 官网头像'))
+  const body = source.slice(source.indexOf('function attachCopyListener('), source.indexOf('// 下载弹'))
   const pending = deferred()
   const sent = [], timers = []
   let cancels = 0
@@ -335,7 +335,7 @@ test('真实快捷键入口再次复制相同文本，也取消尚未完成的�
   const fs = require('node:fs')
   const vm = require('node:vm')
   const source = fs.readFileSync(require.resolve('../main/main.js'), 'utf8')
-  const body = source.slice(source.indexOf('function attachCopyListener('), source.indexOf('// 官网头像'))
+  const body = source.slice(source.indexOf('function attachCopyListener('), source.indexOf('// 下载弹'))
   const { clipboard, poller, pushed, getFingerprint, setFingerprint } = setup()
   setFingerprint('TXT_A')
   const pending = deferred()

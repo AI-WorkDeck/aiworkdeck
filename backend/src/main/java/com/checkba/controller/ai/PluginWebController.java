@@ -5,6 +5,7 @@ package com.checkba.controller.ai;
 
 import com.checkba.service.ai.PluginService;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -90,7 +91,8 @@ public class PluginWebController {
     private final PluginService pluginService;
 
     @GetMapping("/{id}/**")
-    public ResponseEntity<byte[]> serve(@PathVariable("id") String id, HttpServletRequest request) {
+    public ResponseEntity<byte[]> serve(@PathVariable("id") String id, HttpServletRequest request,
+                                       HttpServletResponse response) {
         if (id == null || !PLUGIN_ID.matcher(id).matches()) {
             return ResponseEntity.notFound().build();
         }
@@ -117,8 +119,13 @@ public class PluginWebController {
                 .header(HttpHeaders.CONTENT_TYPE, contentTypeOf(subPath))
                 .header("Content-Security-Policy", cspFor(meta))
                 .header("X-Content-Type-Options", "nosniff")
-                // Opaque sandbox frames need CORS for their own ES-module assets. No API or credentials are exposed.
-                .header(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                // Preserve the global filter's origin; a second value makes module loads fail CORS.
+                // The existing wildcard fallback applies only to these static plugin assets.
+                .headers(headers -> {
+                    if (!response.containsHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN)) {
+                        headers.set(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+                    }
+                })
                 .header(HttpHeaders.CACHE_CONTROL, "no-cache")
                 .body(body);
     }

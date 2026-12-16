@@ -24,7 +24,7 @@ class LocalModeAccessFilterTest {
     private static final String EVIL = "https://evil.example";
 
     private LocalModeAccessFilter localMode() {
-        return new LocalModeAccessFilter(true, "", false);
+        return new LocalModeAccessFilter(true, "", false, LocalAccessTokenTest.TOKEN);
     }
 
     private LocalModeAccessFilter serverMode() {
@@ -32,9 +32,7 @@ class LocalModeAccessFilterTest {
     }
 
     private MockHttpServletRequest req(String method, String uri) {
-        MockHttpServletRequest request = new MockHttpServletRequest(method, uri);
-        request.setRemoteAddr("127.0.0.1");
-        return request;
+        return LocalAccessTokenTest.request(method, uri, LocalAccessTokenTest.TOKEN);
     }
 
     /** 跑完整条 doFilter，返回 [是否放行, 响应]。 */
@@ -65,7 +63,7 @@ class LocalModeAccessFilterTest {
 
         assertEquals(403, response.getStatus());
         assertFalse(passed[0], "跨站写请求不得进入 controller");
-        assertTrue(response.getContentAsString().contains("跨站"), response.getContentAsString());
+        assertTrue(response.getContentAsString().contains("ORIGIN_REJECTED"), response.getContentAsString());
     }
 
     @Test
@@ -79,66 +77,67 @@ class LocalModeAccessFilterTest {
     }
 
     @Test
-    void nullLiteralOriginIsForbidden() {
+    void opaqueOriginStillRequiresAuthentication() {
         // sandbox iframe / file:// 恶意页面的来源就是字面量 "null"，不能当成「没有来源」
         MockHttpServletRequest request = req("POST", "/api/files/1/upload");
         request.addHeader("Origin", "null");
+        request.removeHeader(LocalModeAccessFilter.TOKEN_HEADER);
         assertNotNull(localMode().denialReason(request));
     }
 
     @Test
     void requestWithoutOriginIsAllowed() throws Exception {
-        // 打包态桌面壳（file:// + webSecurity=false）实测不带 Origin；curl / git 客户端同理
+        // Authenticated requests may omit Origin; absence is not an authentication mechanism.
         MockHttpServletRequest request = req("POST", "/api/files/1/upload");
         boolean[] passed = {false};
         assertEquals(200, run(localMode(), request, passed).getStatus());
-        assertTrue(passed[0], "无 Origin 的本机请求必须放行，否则打断桌面壳与 GitHttpController");
+        assertTrue(passed[0], "Authenticated native requests remain supported");
     }
 
     @Test
-    void trustedLocalhostOriginsAreAllowed() {
+    void unconfiguredLocalhostOriginsAreNotTrusted() {
         // 开发态渲染进程 5173 / app-e2e 5174 / 127.0.0.1 任意端口
         for (String origin : new String[]{
                 "http://localhost:5173", "http://localhost:5174",
                 "http://127.0.0.1:9696", "https://localhost"}) {
             MockHttpServletRequest request = req("POST", "/api/projects");
             request.addHeader("Origin", origin);
-            assertNull(localMode().denialReason(request), "应放行受信来源: " + origin);
+            assertNotNull(localMode().denialReason(request), "Unconfigured origin: " + origin);
         }
     }
 
     @Test
     void configuredOriginIsAllowed() {
-        LocalModeAccessFilter filter = new LocalModeAccessFilter(true, "https://tunnel.example", false);
+        LocalModeAccessFilter filter = new LocalModeAccessFilter(true, "https://tunnel.example", false, LocalAccessTokenTest.TOKEN);
         MockHttpServletRequest request = req("POST", "/api/projects");
         request.addHeader("Origin", "https://tunnel.example");
         assertNull(filter.denialReason(request));
     }
 
     @Test
-    void allowAllEscapeHatchDisablesTheBlock() {
-        LocalModeAccessFilter filter = new LocalModeAccessFilter(true, "", true);
+    void allowAllCannotDisableLocalAuthentication() {
+        LocalModeAccessFilter filter = new LocalModeAccessFilter(true, "", true, LocalAccessTokenTest.TOKEN);
         MockHttpServletRequest request = req("POST", "/api/projects");
         request.addHeader("Origin", EVIL);
-        assertNull(filter.denialReason(request), "allow-all 逃生开关应同时放开硬拦截，与 CORS 口径一致");
+        assertNotNull(filter.denialReason(request));
     }
 
     @Test
-    void crossSiteGetIsAllowed() throws Exception {
-        // GET 不改状态，且跨站读仍被浏览器的 CORS（不回 ACAO）挡住
+    void crossSiteGetIsDenied() throws Exception {
+        // Cross-origin GET must be rejected before controller execution.
         MockHttpServletRequest request = req("GET", "/api/license/status");
         request.addHeader("Origin", EVIL);
         boolean[] passed = {false};
-        assertEquals(200, run(localMode(), request, passed).getStatus());
-        assertTrue(passed[0]);
+        assertEquals(403, run(localMode(), request, passed).getStatus());
+        assertFalse(passed[0]);
     }
 
     @Test
-    void preflightIsNotBlocked() {
-        // OPTIONS 交给 CorsConfig 处理：不回 ACAO，浏览器自会拦死后续真实请求
+    void foreignPreflightIsDenied() {
+        // Foreign origins fail before CORS, including preflight.
         MockHttpServletRequest request = req("OPTIONS", "/api/files/1/upload");
         request.addHeader("Origin", EVIL);
-        assertNull(localMode().denialReason(request));
+        assertNotNull(localMode().denialReason(request));
     }
 
     // ==================== F2：非回环来源 ====================
@@ -176,7 +175,7 @@ class LocalModeAccessFilterTest {
             MockHttpServletResponse response = run(localMode(), request, passed);
             assertEquals(403, response.getStatus(), header + ": 同机反代必须被识别并拒绝");
             assertFalse(passed[0], header + ": 反代请求不得进入 controller");
-            assertTrue(response.getContentAsString().contains("反向代理"),
+            assertTrue(response.getContentAsString().contains("PROXY_REJECTED"),
                     response.getContentAsString());
         }
     }
@@ -189,7 +188,7 @@ class LocalModeAccessFilterTest {
 
     @Test
     void ipv6LoopbackIsAllowed() {
-        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/projects");
+        MockHttpServletRequest request = req("POST", "/api/projects");
         request.setRemoteAddr("0:0:0:0:0:0:0:1");
         assertNull(localMode().denialReason(request));
     }
