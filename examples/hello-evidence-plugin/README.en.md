@@ -16,6 +16,10 @@ Minimal sample JAR plugin implementing the public `evidence.retrieve.v1` provide
 
 ## Build & test
 
+Prerequisites: use JDK 21 and install `plugin-api` to your local Maven repository from the repository root before running the plugin tests:
+
 ```bash
+mvn -f backend/plugin-api/pom.xml install
+cd examples/hello-evidence-plugin
 mvn test
 ```

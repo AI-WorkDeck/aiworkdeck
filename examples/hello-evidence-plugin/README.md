@@ -16,6 +16,10 @@ English: [README.en.md](./README.en.md)
 
 ## 构建与测试
 
+前置要求：使用 JDK 21，并先从仓库根目录将 `plugin-api` 安装到本地 Maven 仓库，然后再运行插件测试：
+
 ```bash
+mvn -f backend/plugin-api/pom.xml install
+cd examples/hello-evidence-plugin
 mvn test
 ```
