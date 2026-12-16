@@ -113,15 +113,32 @@ export async function launchBrowser(puppeteer, { headed = false } = {}) {
   return puppeteer.launch({ executablePath: CHROME, headless: headed ? false : 'new', protocolTimeout: 600000, args: ['--no-sandbox', '--disable-dev-shm-usage'] })
 }
 
-/** 打开 editor.html?verify=1 并等引擎就绪（window.__loExecutor）。 */
+// 每次引擎启动的时限（PR #2363 的 CI 里有一次启动卡住 9 分钟，被当成作业超时报出）。用 Node 计时器而不是
+// waitForFunction 的 timeout：页面主线程被 worker 冻住时，协议层要等 protocolTimeout（600 s）才回来。
+export const BOOT_LIMIT_MS = Number(process.env.LOWA_BOOT_LIMIT_MS || 240000)
+
+/** 打开 editor.html?verify=1 并等引擎就绪（window.__loExecutor）。超过 BOOT_LIMIT_MS 抛错，并打出页面最后的控制台输出。 */
 export async function openEditor(browser, { clipboard = true, viewport, query = '' } = {}) {
   if (clipboard) {
     await browser.defaultBrowserContext().overridePermissions(ORIGIN, ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write'])
   }
   const page = await browser.newPage()
+  const consoleTail = []
+  const keep = (line) => { consoleTail.push(line.slice(0, 300)); if (consoleTail.length > 40) consoleTail.shift() }
+  page.on('console', (m) => keep('[' + m.type() + '] ' + m.text()))
+  page.on('pageerror', (e) => keep('[pageerror] ' + (e && e.message)))
   if (viewport) await page.setViewport(viewport)
+  const t0 = Date.now()
   await page.goto(ORIGIN + '/editor.html?verify=1&lowa=/lowa/' + (query ? '&' + query : ''), { waitUntil: 'domcontentloaded' })
   console.log('booting engine (~90s)...')
-  await page.waitForFunction('!!window.__loExecutor', { timeout: 240000 })
+  let timer
+  const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('LOWA engine boot hung: window.__loExecutor not ready after ' + BOOT_LIMIT_MS / 1000 + ' s')), BOOT_LIMIT_MS) })
+  try {
+    await Promise.race([page.waitForFunction('!!window.__loExecutor', { timeout: 0, polling: 500 }), limit])
+  } catch (e) {
+    console.log('ENGINE BOOT FAILED after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s: ' + e.message + '\nlast page console:\n  ' + (consoleTail.join('\n  ') || '(none)'))
+    throw e
+  } finally { clearTimeout(timer) }
+  console.log('engine ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s')
   return page
 }
