@@ -6,17 +6,26 @@ import { trimRestart, cutTail as seamCutLine } from '../../frontend/src/utils/co
 // A run is invalid when more than this share of drafts got an empty reply (dev-board#2295: a provider that
 // thinks by default can spend all of max_tokens on reasoning and return content "").
 export const MAX_EMPTY_RATE = 0.2
-export const PASS_RATE = 0.1
+// dev-board#2439 (lead decision 12-16): the nightly scores 36 drafts (--repeat 3) against 15 % after seam trim. 12 drafts at
+// < 10 % allowed a single duplicate and failed about a quarter of nights by chance at the model's ~8 % real rate.
+export const PASS_RATE = 0.15
 
 const lastLine = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) || ''
 const sentences = (t) => t.split(/(?<=[。！？；\n.!?;])/).map((s) => s.replace(/\s+/g, '')).filter((s) => s.length >= 8)
 const norm = (s) => s.replace(/[\s，。、；：！？,.;:!?「」“”"'《》（）()\-—*#]/g, '')
 
+// X39 nightly (12-13 / 12-16 / paid run 12-16, case 1): a lawyer's letter names 「承办律师：[律师姓名]」 in its header
+// and again in its closing signature. Only such a standalone fill-in field (a short label, a colon, then only the
+// blank) is skipped; a sentence with a blank inside it (「乙方应在[付款期限]内支付…」) is content and still counts (#2364 review).
+const BLANK = String.raw`(?:\[[^\]\n]{1,24}\]|＿{2,}|_{3,})`
+const SIGNATURE_FIELD = new RegExp(String.raw`^[^\s\[\]＿_：:，。；,.;]{1,10}[：:]${BLANK}[。；;]?$`)
+const isSignatureField = (s) => SIGNATURE_FIELD.test(s.replace(/[*#]/g, ''))
+
 // a continuation counts as a duplicate if it repeats a sentence of the draft, restarts the answer,
 // or (QA N11) opens with the cut line again ("3. 设定严格的…" after "2. 设定严格的")
 export function dupOf(full, partial, cont) {
   const draftSet = new Set(sentences(partial).map(norm))
-  const repeated = sentences(cont).map(norm).filter((s) => s.length >= 8 && draftSet.has(s)).length
+  const repeated = sentences(cont).filter((s) => !isSignatureField(s)).map(norm).filter((s) => s.length >= 8 && draftSet.has(s)).length
   const head = norm(full).slice(0, 20)
   const restarted = head.length > 0 && norm(cont).startsWith(head)
   const bare = (l) => norm(l.replace(/^\s*(?:[-*]\s*|\d+[.、)]\s*)+/, ''))
