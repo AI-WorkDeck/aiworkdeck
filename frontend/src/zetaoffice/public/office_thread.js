@@ -2786,12 +2786,12 @@ function docxMissingWordDefaults(u8, url) {
 }
 // 没有样式部件的外来 docx（dev-board#2357）：引擎自带中文 10.5、西文 11，而 docx 只存得下一个缺省字号，
 // 存盘后字号与分页都会变。按文件正文定一套固定的缺省（产品决定）：汉字占字母与汉字的一半及以上用中文版
-// Word 的 10.5 磅等线，否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
-// 两者都开着 Word 缺省的孤行控制。打开时就设好，屏幕上看到的就是存下去的；带样式部件的文件不进这里。
-// 开关（待产品决定，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
-// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省。
+// Word 的缺省（见下面的开关），否则（含空文件）用英文版 Microsoft 365 Word 的 12 磅 Aptos、段后 8 磅、1.16 倍行距。
+// 两者都开着 Word 缺省的孤行控制。打开时就设好，只管屏幕：存盘由 restoreStatedDocx 去掉原文件没写的缺省（#2352）。
+// 开关（owner 12-16 决定打开，dev-board#2375）：以中文为主的这类文件，屏幕上照中文 Windows Word 的实测样子显示
+// （11 磅等线、段后 8 磅、1.16 倍，G-9）。关着就是 #2357 的 10.5 磅、0 磅单倍。只影响屏幕，存盘不写这些缺省（#2352）。
 function noStylesDocxProfile(text) {
-  const ZH_SCREEN_LIKE_WINDOWS_WORD = false;
+  const ZH_SCREEN_LIKE_WINDOWS_WORD = true;
   const han = (String(text).match(/\p{Script=Han}/gu) || []).length;
   const letters = (String(text).match(/\p{L}/gu) || []).length;
   if (han > 0 && han * 2 >= letters) return ZH_SCREEN_LIKE_WINDOWS_WORD
@@ -2817,7 +2817,7 @@ function applyNoStylesDefaults(model) {
   log('load_document: 无样式部件，按' + (p.lang === 'zh' ? '中文' : '西文') + '缺省 ' + p.pt + ' 磅 / no styles part, ' + p.lang + ' defaults');
 }
 // 有 docDefaults、没有 pPrDefault 的外来 docx（dev-board#2375）：字号字体照文件，只补 Word 的段落缺省。
-// 与上面同一个按正文定的口径：西文用英文版 Word 的段后 8 磅、1.16 倍行距，中文保持 0 磅单倍；都开孤行控制。
+// 与上面同一个按正文定的口径：都用段后 8 磅、1.16 倍行距（中文在开关关着时保持 0 磅单倍）；都开孤行控制。
 function applyWordParaDefaults(model) {
   const p = noStylesDocxProfile(model.getText().getString());
   const d = model.createInstance('com.sun.star.text.Defaults');
@@ -3174,11 +3174,13 @@ function deflateChanges(changes) {
     .then(() => { for (const n of names) if (changes[n] === null) out[n] = null; return out; });
 }
 // 有 docDefaults 没有 rPrDefault（dev-board#2375）：Word 的字体字号取自己的 Normal 模板，中文版和英文版不一样
-// （英文版 12 磅 Aptos/等线，中文版推断为 10.5 磅等线）。西文正文按英文版补；中文正文两种 Word 只能对上一种，
-// 保持原样不动（与改动前一致）。返回 false 表示不动。
+// （英文版 12 磅 Aptos/等线，中文 Windows Word 实测 11 磅等线）。屏幕按正文定的那套补（存盘不写，#2352）。
+// 中文正文只在段落缺省也没写时补（等于没写任何缺省，按中文 Windows Word 显示）；文件写了段落缺省、只缺字体字号的，
+// 编辑器里的等线单倍行距比 Word 高，补了反而多出一页（G-9 e-pPrOnly-zh 实测），保持原样不动。开关关着时也不动。
+// 返回 false 表示不动。
 function applyWordRunDefaults(model, missing) {
   const p = noStylesDocxProfile(model.getText().getString());
-  if (p.lang === 'zh') { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
+  if (p.lang === 'zh' && (p.afterMm == null || !missing.para)) { log('load_document: 无 rPrDefault、中文正文，保持原样 / no rPrDefault, zh body, left as is'); return false; }
   if (missing.para) { applyNoStylesDefaults(model); return true; }
   setRunDefaults(model.createInstance('com.sun.star.text.Defaults'), p);
   log('load_document: 无 rPrDefault，按西文 Word 补字体字号 / no rPrDefault, en run defaults');
@@ -9570,8 +9572,6 @@ const EXEC = {
     // （recordChanges:false，dev-board#1910）——作者本人起草不记修订。AI 写入不靠这个默认，
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
-    standInScriptFonts = {};
-    statedDocx = null;
     const name = String(p && p.name || 'document.docx');
     const m = name.match(/\.([A-Za-z0-9]+)$/);
     const ext = (m ? m[1] : 'docx').toLowerCase();
@@ -9595,6 +9595,13 @@ const EXEC = {
       if (isWriterDoc()) { try { xModel.setPropertyValue('RecordChanges', recordOnLoad); } catch (e) {} }
       return { success: true, empty: true, name: name, kind: docKindOf() };
     }
+    // 打开时记下的原文件（statedDocx、占位字体）属于当前模型，只在真换上新模型时换（dev-board#2375 复核 P1）：
+    // 上面只换署名、空字节两条不换模型，记录照旧；下面换文档失败、原模型留着的，把记录还回去。
+    // 丢了记录，下一次存盘就不再按原文件改写，屏幕上补的缺省（中文 11 磅等）会被写进文件。
+    const keptStated = [standInScriptFonts, statedDocx];
+    const keepStated = () => { standInScriptFonts = keptStated[0]; statedDocx = keptStated[1]; };
+    standInScriptFonts = {};
+    statedDocx = null;
     if(slideShowViewState) {
       try{if(isImpressDoc() && xModel.getPresentation().isRunning())xModel.getPresentation().end();}catch(_){}
       try{restoreSlideShowView();}catch(_){}
@@ -9651,7 +9658,7 @@ const EXEC = {
     // 用它清场，备胎原样归还池子，紧接着打开文件仍是热引擎；上一份文档照常经 retarget 关闭。
     if (blank) {
       const loaded = desktop.loadComponentFromURL('private:factory/swriter', '_default', 0, []);
-      if (!loaded) return { success: false, message: 'load_document: blank document could not be created' };
+      if (!loaded) { keepStated(); return { success: false, message: 'load_document: blank document could not be created' }; }
       retarget(loaded);
       return { success: true, blank: true, name: name, kind: docKindOf() };
     }
@@ -9666,6 +9673,8 @@ const EXEC = {
     const errs = [];
     // 外来 docx 缺的 Word 缺省按 Word 补上（dev-board#2357、#2375），见 docxMissingWordDefaults
     let wordDefaults = null;
+    // 原字节写进 MEMFS 的地址：第一种打开方式失败、走 stream 打开时，同样从这里记下原文件
+    let writtenUrl = null;
 
     // Strategy 1: write bytes into MEMFS, load the file by URL (extension drives
     // filter auto-detection — same as perf_load's proven storeToURL/load path).
@@ -9681,6 +9690,7 @@ const EXEC = {
       const stream = css.io.SequenceInputStream.createStreamFromSequence(context, bytes);
       sfa.writeFile(url, stream);
       try { stream.closeInput(); } catch (e) {}
+      writtenUrl = url;
       try { if (ext === 'docx') wordDefaults = docxMissingWordDefaults(u8, url); } catch (e) { log('docxMissingWordDefaults: ' + errStr(e)); }
       const loaded = desktop.loadComponentFromURL(url, '_default', 0, []);
       if (loaded) {
@@ -9702,7 +9712,14 @@ const EXEC = {
       if (filter) args.push(mkProp('FilterName', filter));
       const loaded = desktop.loadComponentFromURL('private:stream', '_default', 0, args);
       if (loaded) {
-        try { if (ext === 'docx') applyWordDefaults(loaded, wordDefaults || (docxHasStyles(u8) ? null : { all: true, para: false, asian: true, complex: true })); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
+        standInScriptFonts = {};
+        statedDocx = null;
+        // 与第一种一样补屏幕缺省并记下原文件（dev-board#2375 复核 P2）。原字节没能写进 MEMFS、记不下原文件时不补：
+        // 补了存盘就没法按原文件去掉，屏幕上的缺省会写进文件；不补则屏幕与存盘都是引擎原样。
+        if (ext === 'docx' && writtenUrl) {
+          try { applyWordDefaults(loaded, wordDefaults || (docxHasStyles(u8) ? null : { all: true, para: false, asian: true, complex: true })); } catch (e) { log('applyWordDefaults: ' + errStr(e)); }
+          try { recordStatedDocx(loaded, writtenUrl); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
+        } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
         return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf() };
@@ -9715,6 +9732,7 @@ const EXEC = {
     // 这类文件 **不弹模态框、不挂住**，loadComponentFromURL 在约 0.1s 内返回 null；
     // 挂一个记录型 InteractionHandler 也一次都不被调用。带稳定码回去，宿主据此直接落
     // 「文档无法打开」终态，不做无意义的重启重装。
+    keepStated();
     return { success: false, code: 'DOC_REJECTED', message: 'load_document failed: ' + errs.join(' | ') };
   },
   // [Track E] export the current document as bytes (host-initiated save — the
