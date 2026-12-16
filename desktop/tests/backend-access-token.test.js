@@ -3,12 +3,16 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const http = require('node:http')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 const { spawnSync } = require('node:child_process')
 const token = require('../main/services/backend-access-token')
 const backend = require('../main/services/backend-service')
 
+const appRoot = path.join(__dirname, 'fixtures', 'trusted app')
+const appUrl = root => pathToFileURL(path.join(root, 'index.html')).href
 const own = { url: 'http://127.0.0.1:15269/api/projects/my', port: 15269, method: 'GET',
-  webContentsId: 1, mainWebContentsId: 1, frameUrls: ['file:///app/index.html'], appRoot: '/app' }
+  webContentsId: 1, mainWebContentsId: 1, frameUrls: [appUrl(appRoot)], appRoot }
 
 test('per-launch 256-bit secret is stable for restarts and independent across shells', () => {
   assert.match(token.LAUNCH_TOKEN, /^[0-9a-f]{64}$/)
@@ -28,7 +32,7 @@ test('only trusted initiators receive the secret; workers, panes and foreign fra
     { webContentsId: undefined }, { webContentsId: 2 }, { frameUrls: [] },
     { frameUrls: ['https://evil.example/', own.frameUrls[0]] },
     { frameUrls: ['http://127.0.0.1:8181/', own.frameUrls[0]] },
-    { frameUrls: ['file:///other/index.html'] }, { url: 'https://evil.example/' },
+    { frameUrls: [appUrl(path.join(__dirname, 'fixtures', 'other app'))] }, { url: 'https://evil.example/' },
     { url: 'http://evil.example:15269/api/projects/my' }, { port: 15270 }
   ]) assert.equal(token.shouldAttachToken({ ...own, ...change }), false, JSON.stringify(change))
   assert.equal(token.shouldAttachToken({ ...own, frameUrls: ['about:srcdoc', own.frameUrls[0]] }), false)
@@ -55,7 +59,7 @@ test('PDF guests are read-only and must belong to the application window', () =>
 test('network injection strips spoofed headers and never authorizes an unidentified worker', () => {
   let listener
   token.installBackendTokenInjection({ webRequest: { onHeadersReceived() {}, onBeforeSendHeaders(fn) { listener = fn } } }, {
-    isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' })
+    isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot })
   })
   let result
   listener({ url: own.url, method: 'GET', requestHeaders: { 'x-awd-local-token': 'spoof' } }, value => { result = value })
@@ -128,12 +132,12 @@ test('real child launch and supervisor recovery retain authenticated health and 
 test('main document CSP blocks worker credentials without changing editor/pane policy or avatar compatibility', () => {
   let receive
   const session = { webRequest: { onBeforeSendHeaders() {}, onHeadersReceived(fn) { receive = fn } } }
-  token.installBackendTokenInjection(session, { isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/app' }) })
+  token.installBackendTokenInjection(session, { isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot }) })
   let result
-  receive({ url: 'file:///app/index.html', resourceType: 'mainFrame', webContentsId: 1,
+  receive({ url: appUrl(appRoot), resourceType: 'mainFrame', webContentsId: 1,
     responseHeaders: { 'content-security-policy': ["script-src 'self'"] } }, value => { result = value })
   assert.deepEqual(result.responseHeaders['content-security-policy'], ["script-src 'self'", "worker-src 'none'"])
-  receive({ url: 'file:///app/index.html', resourceType: 'mainFrame', webContentsId: 2, responseHeaders: {} }, value => { result = value })
+  receive({ url: appUrl(appRoot), resourceType: 'mainFrame', webContentsId: 2, responseHeaders: {} }, value => { result = value })
   assert.deepEqual(result.responseHeaders, {})
   receive({ url: 'https://public.example/api/avatar/7', responseHeaders: { 'cross-origin-resource-policy': ['same-site'] } }, value => { result = value })
   assert.deepEqual(result.responseHeaders, { 'Cross-Origin-Resource-Policy': ['cross-origin'] })
@@ -144,14 +148,16 @@ test('window replacement updates the trusted app root without replacing session 
   let send, receive, registrations = 0
   const session = { webRequest: { onBeforeSendHeaders(fn) { send = fn; registrations++ }, onHeadersReceived(fn) { receive = fn; registrations++ } } }
   const options = root => ({ isBackendReady: () => true, getPort: () => own.port, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: root }) })
-  token.installBackendTokenInjection(session, options('/old-app'))
-  token.installBackendTokenInjection(session, options('/new-app'))
+  const oldRoot = path.join(__dirname, 'fixtures', 'old app')
+  const newRoot = path.join(__dirname, 'fixtures', 'new app')
+  token.installBackendTokenInjection(session, options(oldRoot))
+  token.installBackendTokenInjection(session, options(newRoot))
   assert.equal(registrations, 2)
   let result
-  for (const root of ['/old-app', '/new-app']) {
-    send({ url: own.url, method: 'GET', webContentsId: 1, frame: { url: `file://${root}/index.html` }, requestHeaders: {} }, value => { result = value })
-    assert.equal(Boolean(result.requestHeaders[token.TOKEN_HEADER]), root === '/new-app')
-    receive({ url: `file://${root}/index.html`, resourceType: 'mainFrame', webContentsId: 1, responseHeaders: {} }, value => { result = value })
-    assert.equal(Boolean(result.responseHeaders['Content-Security-Policy']), root === '/new-app')
+  for (const root of [oldRoot, newRoot]) {
+    send({ url: own.url, method: 'GET', webContentsId: 1, frame: { url: appUrl(root) }, requestHeaders: {} }, value => { result = value })
+    assert.equal(Boolean(result.requestHeaders[token.TOKEN_HEADER]), root === newRoot)
+    receive({ url: appUrl(root), resourceType: 'mainFrame', webContentsId: 1, responseHeaders: {} }, value => { result = value })
+    assert.equal(Boolean(result.responseHeaders['Content-Security-Policy']), root === newRoot)
   }
 })

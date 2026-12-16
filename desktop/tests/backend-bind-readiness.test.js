@@ -5,6 +5,8 @@ const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { PassThrough } = require('node:stream')
 const { randomUUID } = require('node:crypto')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 const { watchBackendBind, isLaunchBound } = require('../main/services/backend-bind-readiness')
 const access = require('../main/services/backend-access-token')
 
@@ -42,10 +44,11 @@ test('exit, close and error clear readiness before subsequent lifecycle handlers
 
 test('renderer admission follows readiness and fails closed when its provider is missing', () => {
   let listener, bound = false
+  const appRoot = path.join(__dirname, 'fixtures', 'synthetic app')
   const session = { webRequest: { onHeadersReceived() {}, onBeforeSendHeaders(fn) { listener = fn } } }
-  const options = { getPort: () => 5269, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot: '/synthetic' }) }
+  const options = { getPort: () => 5269, getMainWebContents: () => ({ id: 1 }), getAppContext: () => ({ appRoot }) }
   access.installBackendTokenInjection(session, options)
-  const request = { url: 'http://127.0.0.1:5269/api/projects', method: 'GET', webContentsId: 1, frame: { url: 'file:///synthetic/index.html' }, requestHeaders: {} }
+  const request = { url: 'http://127.0.0.1:5269/api/projects', method: 'GET', webContentsId: 1, frame: { url: pathToFileURL(path.join(appRoot, 'index.html')).href }, requestHeaders: {} }
   function admitted() { let result; listener(request, value => { result = value }); return Boolean(result.requestHeaders[access.TOKEN_HEADER]) }
   assert.equal(admitted(), false)
   access.installBackendTokenInjection(session, { ...options, isBackendReady: () => bound })
