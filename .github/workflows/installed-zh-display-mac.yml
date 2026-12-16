@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Release-gate row (dev-board#2375): installed signed Mac app shows a Chinese .docx without Word defaults
+# like Chinese Windows Word, autosaves an edit and adds no defaults to the file. Disposable runner only.
+name: installed-zh-display-mac
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run_id:
+        description: Successful signed desktop-build run (workflow_dispatch or v* tag)
+        required: true
+      candidate_sha:
+        description: Exact source commit of that build
+        required: true
+      candidate_version:
+        description: desktop/package.json version at that commit
+        required: true
+  pull_request:
+    paths:
+      - '.github/workflows/installed-zh-display-mac.yml'
+      - 'desktop/scripts/test-installed-zh-display-mac.mjs'
+      - 'desktop/tests/fixtures/installed-zh-display/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed-zh-display:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # PR runs: the target build and the 0.94.4 control (expected to FAIL the display checks).
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{{"label":"dispatch","run":"{0}","sha":"{1}","version":"{2}"}}]', inputs.candidate_run_id, inputs.candidate_sha, inputs.candidate_version) || '[{"label":"target","run":"49934696574","sha":"e1d508c067c63443411269eaad5dc3fb198926b1","version":"0.94.0"},{"label":"control-0.94.4","run":"49404455749","sha":"42d732e130b4b3b566e0c1894dafa6897b1ab622","version":"0.94.4"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install poppler (pdfinfo, pdftotext, pdffonts)
+        run: brew install poppler
+      - name: Installed app shows the Chinese file like Chinese Windows Word, autosaves, adds no defaults
+        continue-on-error: ${{ matrix.label == 'control-0.94.4' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ matrix.run }}
+          CANDIDATE_SHA: ${{ matrix.sha }}
+          CANDIDATE_VERSION: ${{ matrix.version }}
+        run: node desktop/scripts/test-installed-zh-display-mac.mjs
+      - name: Preserve screenshots, PDFs, saved file and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-zh-display-${{ matrix.label }}-${{ github.run_attempt }}
+          path: evidence/installed-zh-display/
+          retention-days: 14
+          if-no-files-found: error
