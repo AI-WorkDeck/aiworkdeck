@@ -247,7 +247,7 @@
     "jsdom": "^26.1.0",
     "puppeteer-core": "^25.16.0",
     "sass": "^1.94.2",
-    "vite": "^6.4.4"
+    "vite": "^6.4.6"
   },
   "overrides": {
     "@babel/core": "^7.29.6",
