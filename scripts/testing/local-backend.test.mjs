@@ -35,3 +35,34 @@ test('browser driver rejects workers, foreign frames, and forged headers', async
     assert.ok(headers['x-awd-local-token'] === (expected ? env.AWD_BACKEND_ACCESS_TOKEN : undefined))
   }
 })
+
+test('browser driver loads owned sandbox plugin documents and their own static resources', async () => {
+  const env = backendEnv(16448)
+  const base = 'http://127.0.0.1:16448'
+  const main = { url: () => 'http://127.0.0.1:5174/app' }
+  let handler
+  const page = { mainFrame: () => main, setRequestInterception: async () => {}, on: (_, fn) => { handler = fn } }
+  await authenticatePage(page, 'http://127.0.0.1:5174')
+  function request(frame, url, { navigation = false, method = 'GET', redirects = [] } = {}) {
+    let headers
+    handler({ isInterceptResolutionHandled: () => false, frame: () => frame, url: () => url,
+      method: () => method, isNavigationRequest: () => navigation, resourceType: () => navigation ? 'document' : 'script',
+      redirectChain: () => redirects, headers: () => ({}), continue: result => { headers = result.headers } })
+    return headers['x-awd-local-token'] === env.AWD_BACKEND_ACCESS_TOKEN
+  }
+  for (const id of ['lawfirm-management', 'project-im', 'search', 'desensitize', 'voice', 'clipboard', 'litigation-visual']) {
+    const url = `${base}/api/plugin-web/${id}/index.html`
+    const frame = { url: () => 'about:blank', parentFrame: () => main }
+    assert.equal(request(frame, url, { navigation: true }), true, `${id} document`)
+    frame.url = () => url
+    assert.equal(request(frame, `${base}/api/plugin-web/${id}/assets/panel.js`), true, `${id} script`)
+    assert.equal(request(frame, `${base}/api/plugin-web/${id}/style.css`, { method: 'HEAD' }), true, `${id} HEAD`)
+    assert.equal(request(frame, `${base}/api/projects`), false, 'business calls use the parent SDK')
+    assert.equal(request(frame, `${base}/api/plugin-web/another-plugin/panel.js`), false, 'own plugin only')
+    assert.equal(request(frame, url, { method: 'POST' }), false, 'static reads only')
+    assert.equal(request(frame, url, { redirects: [{}] }), false, 'no redirected credentials')
+    assert.equal(request({ url: () => url, parentFrame: () => frame }, url), false, 'no nested frames')
+    assert.equal(request({ url: () => 'about:blank', parentFrame: () => main }, url), false, 'blank subresources')
+    assert.equal(request(null, url), false, 'no worker frame')
+  }
+})

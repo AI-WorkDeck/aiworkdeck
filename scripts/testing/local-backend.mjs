@@ -50,6 +50,21 @@ export function fetch(input, init = {}) {
   // Never forward the launch credential through a redirect.
   return nativeFetch(input, { ...init, headers, redirect: 'error' })
 }
+function isOwnedPluginResource(request, mainFrame) {
+  // Match the desktop's sandbox-plugin static path, not its business API authority.
+  const frame = request.frame()
+  if (!frame || frame.parentFrame?.() !== mainFrame ||
+      !['GET', 'HEAD'].includes(request.method()) || request.redirectChain().length) return false
+  const target = new URL(request.url())
+  const plugin = target.pathname.match(/^\/api\/plugin-web\/([a-z0-9-]+)\//)
+  if (!plugin) return false
+  if (frame.url() === 'about:blank') {
+    return request.isNavigationRequest() && request.resourceType() === 'document'
+  }
+  const source = new URL(frame.url())
+  return source.origin === target.origin &&
+    source.pathname.startsWith(`/api/plugin-web/${plugin[1]}/`)
+}
 export async function authenticatePage(page, appOrigin, allowRequest = () => true) {
   const origin = new URL(appOrigin).origin
   await page.setRequestInterception(true)
@@ -60,9 +75,14 @@ export async function authenticatePage(page, appOrigin, allowRequest = () => tru
     delete headers['x-awd-local-token']
     const token = tokenFor(request.url())
     const frame = request.frame()
-    // Only a known main application frame; workers, previews, external frames receive nothing.
-    if (token && frame === page.mainFrame()) {
-      try { if (new URL(frame.url()).origin === origin) headers['x-awd-local-token'] = token } catch { /* initial blank frame */ }
+    // Only the application or its direct plugin's own static reads. Plugin business
+    // operations still use the permission-checked parent SDK; workers get nothing.
+    if (token) {
+      try {
+        const mainFrame = page.mainFrame()
+        if (new URL(mainFrame.url()).origin === origin &&
+            (frame === mainFrame || isOwnedPluginResource(request, mainFrame))) headers['x-awd-local-token'] = token
+      } catch { /* missing/initial frame: fail closed */ }
     }
     request.continue({ headers })
   })

@@ -14,6 +14,8 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 Desktop launches own a fresh 256-bit credential; an occupied listener is never reused or stopped. `desktop/main/services/backend-access-token.js` attaches the header only to the owned application frames and narrowly scoped plugin/PDF resources. Local core uses the same admission filter. Naked Java test/build launchers must supply a synthetic `AWD_BACKEND_ACCESS_TOKEN` and authenticate their probes; `scripts/testing/local-backend.mjs` is the shared harness helper. Do not introduce anonymous health/API exceptions. Native regressions are `backend-access-token.electron.cjs` and `backend-access-token.java.electron.cjs`.
 
+The Puppeteer helper must also authenticate direct sandbox plugin document loads and GET/HEAD assets within that same plugin's `/api/plugin-web/{id}/` path; main-frame-only injection leaves plugin panels blank. Business calls still use the parent SDK, and nested frames, redirects and unidentified workers receive no plugin admission. `node --test scripts/testing/*.test.mjs` covers the driver and launcher contracts in CI.
+
 The authenticated `./scripts/quickstart.sh` uses an isolated PostgreSQL volume and ordinary server account/session, with private credential files and an owned Chrome/Edge profile over a debugging pipe. It automatically opens the seeded demo; its dev profile does not grant admin access to every user. `.github/workflows/demo.yml` tests the actual command from a clean checkout. The anonymous Docker demo is retired without deleting existing volumes; see `docs/demo.md` and `docs/local-backend-access.md` for the client matrix and outstanding native platform gates.
 
 ## Electron 45 运行时（dev-board#1624）
