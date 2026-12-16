@@ -53,6 +53,7 @@
 //
 // Env: APP_E2E_BASE / APP_E2E_BACKEND / PUPPETEER_EXECUTABLE_PATH
 
+import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -96,6 +97,7 @@ async function spawnBackend(tag, port, extraArgs = []) {
     cwd: path.join(home, 'cwd'),
     env: {
       ...process.env,
+      ...backendEnv(port, [new URL(BASE).origin]),
       SPRING_PROFILES_ACTIVE: 'desktop',
       SERVER_PORT: String(port),
       SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
@@ -182,6 +184,7 @@ const note = (sev, what) => { issues.push({ sev, what }); console.log('  [' + se
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox'], defaultViewport: { width: 1440, height: 900 } })
 try {
   const page = await browser.newPage()
+    await authenticatePage(page, BASE)
   page.on('console', (m) => {
     if (m.type() !== 'error') return
     const t = m.text()
@@ -537,6 +540,7 @@ try {
   // 后面 J3 的「浏览器降级下新建卡恰好 1 张」断言依赖它。这一页只看不点 Start 项，
   // showOpenDialog 不会被调用。
   const j1Page = await browser.newPage()
+    await authenticatePage(j1Page, BASE)
   const j1Nav = []
   j1Page.on('framenavigated', (f) => { if (f === j1Page.mainFrame()) j1Nav.push(f.url()) })
   j1Page.on('pageerror', (e) => note('pageerror', 'J1: ' + String(e).slice(0, 280)))
@@ -3404,7 +3408,7 @@ try {
       '--ai.plugins.registry-url=' + j13Stub.registryUrl + '/plugins',
       '--ai.plugins.registry-public-key=' + j13Stub.publicKeyPem,
     ]
-    const j13Child = spawn(process.env.JAVA_HOME + '/bin/java', j13Args, { cwd: j13Cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    const j13Child = spawn(process.env.JAVA_HOME + '/bin/java', j13Args, { cwd: j13Cwd, env: { ...process.env, ...backendEnv(j13Port, [new URL(BASE).origin]) }, stdio: ['ignore', 'pipe', 'pipe'] })
     const j13LogFile = fs.createWriteStream(path.join(j13Home, 'stdout.log'))
     j13Child.stdout.pipe(j13LogFile); j13Child.stderr.pipe(j13LogFile)
     let j13Page = null
@@ -3427,6 +3431,7 @@ try {
         // 按项目 id 存的工作台状态（标签快照、左栏面板键）会与主页面串味。
         j13Ctx = await browser.createBrowserContext()
         j13Page = await j13Ctx.newPage()
+        await authenticatePage(j13Page, BASE)
         // 桌面壳假冒 + apiBaseUrl 覆盖：host.js 的 getApiBaseUrl() 最先认
         // window.checkbaDesktop.apiBaseUrl，借这条把这一页的全部 API 请求
         // 定向到隔离后端，不需要另起一份 dev server（真实 Electron 壳换后端
@@ -3623,7 +3628,7 @@ try {
       '--ai.skills.dir=' + j135SkillsDir,
       '--ai.skills.registry-url=' + stubBase + '/skills',
       '--ai.plugins.registry-url=' + stubBase + '/plugins',
-    ], { cwd: j135Cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    ], { cwd: j135Cwd, env: { ...process.env, ...backendEnv(j135Port, [new URL(BASE).origin]) }, stdio: ['ignore', 'pipe', 'pipe'] })
     const j135Log = fs.createWriteStream(path.join(j135Home, 'stdout.log'))
     j135Child.stdout.pipe(j135Log); j135Child.stderr.pipe(j135Log)
     let j135Page = null
@@ -3656,6 +3661,7 @@ try {
           // rail 的开关又写回去，害得后面 J14 在主页面上等不到资源管理器。
           j135Ctx = await browser.createBrowserContext()
           j135Page = await j135Ctx.newPage()
+          await authenticatePage(j135Page, BASE)
           await j135Page.evaluateOnNewDocument((apiBase) => {
             window.checkbaDesktop = { apiBaseUrl: apiBase, shell: { openExternal: () => Promise.resolve() } }
           }, j135Backend)

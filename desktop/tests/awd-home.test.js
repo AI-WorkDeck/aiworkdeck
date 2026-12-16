@@ -85,7 +85,7 @@ test('后端：设了 AWD_HOME 时 JVM 带 -Duser.home，不设时参数不变',
 test('后端复用：不同 home 的实例互不复用对方的后端（两个方向都不行）', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-home-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
-  const { backendBuildId, decideReuse } = require('../main/services/backend-service')
+  const { backendBuildId } = require('../main/services/backend-service')
   const resources = path.join(root, 'resources')
   fs.mkdirSync(path.join(resources, 'backend', 'lib'), { recursive: true })
   fs.writeFileSync(path.join(resources, 'backend', 'app.jar'), 'jar')
@@ -97,13 +97,9 @@ test('后端复用：不同 home 的实例互不复用对方的后端（两个�
   assert.ok(realBuild && !realBuild.includes('@'), '默认实例的指纹格式不变')
   assert.notEqual(demoBuild, realBuild)
   assert.equal(backendBuildId({ ...demo }), demoBuild, '同一 AWD_HOME 指纹稳定')
-  // 隔离实例看到真实实例的后端：跳过，不许连过去读真实数据
-  assert.equal(decideReuse({ ours: true, build: realBuild }, { packaged: true, expectedBuild: demoBuild }), 'skip')
-  // 真实实例看到隔离实例的后端：同样跳过
-  assert.equal(decideReuse({ ours: true, build: demoBuild }, { packaged: true, expectedBuild: realBuild }), 'skip')
-  assert.equal(decideReuse({ ours: true, build: backendBuildId(demo2) }, { packaged: true, expectedBuild: demoBuild }), 'skip')
-  // 同一个隔离实例自己的残留后端照常复用
-  assert.equal(decideReuse({ ours: true, build: demoBuild }, { packaged: true, expectedBuild: demoBuild }), 'reuse')
+  assert.notEqual(backendBuildId(demo2), demoBuild)
+  // Listener ownership is tested by backend-access-token.test.js; build IDs cannot authorize adoption.
+
 })
 
 test('service-manager：设了 AWD_HOME 时子进程拿到的 HOME 是 AWD_HOME', async (t) => {

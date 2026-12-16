@@ -9,6 +9,7 @@ const { spawn, execFileSync } = require('child_process')
 const { isPortOpen } = require('./service-manager')
 const { LINK_NAME, ensureBackendLink, alignLibMtimes } = require('./backend-link')
 const buildProfile = require('./build-profile')
+const accessToken = require('./backend-access-token')
 
 // 打包态后端端口链：默认 5269，被占则依次降级（5269 是 IANA 注册的 XMPP
 // 服务器互联口，桌面软件几乎不用；5369/5169 未注册）。dev 态保持 9696，
@@ -31,7 +32,10 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
       req.destroy()
       resolve(value)
     }
-    const req = http.request({ host: '127.0.0.1', port, path: route, method: 'GET', ...options }, (res) => {
+    const { authenticate = true, ...requestOptions } = options
+    const headers = { ...(options.headers || {}) }
+    if (authenticate) headers[accessToken.TOKEN_HEADER] = accessToken.LAUNCH_TOKEN
+    const req = http.request({ host: '127.0.0.1', port, path: route, method: 'GET', ...requestOptions, headers }, (res) => {
       let body = ''
       res.on('data', (chunk) => {
         body += chunk
@@ -79,9 +83,13 @@ async function probeBackendStartupHealth(port, timeoutMs = 5000, expectedBuild =
 
 // 复用服务也检查真实健康；只有明确 404 才识别旧版，503/超时绝不降级。
 async function probeExternalBackendHealth(port) {
-  const response = await requestBackendJson(port, '/api/desktop/health', 5000)
+  // Diagnostic only: never reveal this launch's secret to an unowned listener.
+  const response = await requestBackendJson(port, '/api/desktop/health', 5000, { authenticate: false })
   if (response?.status === 200 && response.body?.status === 'UP') return { healthy: true, legacy: false }
-  if (response?.status === 404) return { healthy: false, legacy: (await probeBackend(port)).ours }
+  if (response?.status === 404) {
+    const wizard = await requestBackendJson(port, '/api/admin/wizard', 1500, { authenticate: false })
+    return { healthy: false, legacy: wizard?.status === 200 && typeof wizard.body?.initialized === 'boolean' }
+  }
   return { healthy: false, legacy: false }
 }
 
@@ -103,33 +111,10 @@ function backendBuildId(ctx) {
 }
 
 // 隔离实例（AWD_HOME，问题 20）的指纹后缀「@home-<摘要>」。默认实例没有后缀，格式不变。
-// 不同 home 的后端读写的是不同数据目录，端口链上撞见对方的后端绝不能复用（decideReuse）。
+// 不同 home 的后端读写的是不同数据目录，端口链上撞见对方的后端绝不能复用（端口分配器始终跳过已有监听器）。
 function homeTag(ctx) {
   return ctx && ctx.awdHome ? '@home-' + createHash('sha256').update(String(ctx.awdHome)).digest('hex').slice(0, 12) : ''
 }
-function homeTagOfBuild(build) {
-  const i = String(build || '').indexOf('@')
-  return i < 0 ? '' : String(build).slice(i)
-}
-
-/**
- * 复用裁决（纯函数，单测覆盖）：
- * - 陌生进程 → 'skip'（走下一个端口/重新分配）
- * - 自家后端且指纹一致 → 'reuse'（多开实例/上次残留的同版本后端，正常复用）
- * - 自家后端但指纹不一致（陈旧版本）→ 'replace'（版本差异信号；
- *   分配器只能提示并复用，不能终止并非本壳创建的进程）
- * dev 态不做指纹校验：restart-backend.sh 等外部工作流拉起的后端没有注入指纹，
- * 版本闸只针对打包态「更新后复用残留旧后端」的形态。
- */
-function decideReuse(probe, { packaged, expectedBuild }) {
-  if (!probe.ours) return 'skip'
-  // 别的 home（隔离实例 ↔ 默认实例）的后端：数据目录不同，当陌生进程跳过
-  if (homeTagOfBuild(probe.build) !== homeTagOfBuild(expectedBuild)) return 'skip'
-  if (!packaged) return 'reuse'
-  if (!expectedBuild || probe.build === expectedBuild) return 'reuse'
-  return 'replace'
-}
-
 // 能否真实绑定该端口（listen 后立刻释放；比 isPortOpen 的 connect 探测可靠——
 // 有些占用是 bind 而不 accept）。释放到 spawn 之间存在被抢窗口，与 findFreePort 同级，可接受。
 function canBind(port) {
@@ -141,31 +126,17 @@ function canBind(port) {
 }
 
 async function allocateBackendPort(ctx, candidates = DESKTOP_PORT_CHAIN) {
-  // 显式覆盖优先（e2e/脚本用）
-  if (process.env.CHECKBA_BACKEND_PORT) return Number(process.env.CHECKBA_BACKEND_PORT)
-  // dev 态维持 9696：复用 restart-backend.sh 起的后端，脚本/CI 不受影响
-  if (!ctx.packaged) return 9696
-  const expectedBuild = backendBuildId(ctx)
-  for (const cand of candidates) {
-    // eslint-disable-next-line no-await-in-loop
-    if (await isPortOpen(cand)) {
-      // 有人在听：自家后端复用，陌生进程跳过；不接管外部进程
-      // eslint-disable-next-line no-await-in-loop
-      const verdict = decideReuse(await probeBackend(cand), { packaged: true, expectedBuild })
-      if (verdict === 'reuse') return cand
-      if (verdict === 'replace') {
-        // 未由本壳启动的进程只能复用/提示，不能凭端口与指纹将它杀掉。
-        console.warn(`[backend] 端口 ${cand} 使用已有后端；版本不同，请关闭其所属应用后重开`)
-        return cand
-      }
-      continue
-    }
-    // eslint-disable-next-line no-await-in-loop
-    if (await canBind(cand)) return cand
+  // Never authenticate to or adopt an unknown listener, including a legacy backend.
+  // A launch token belongs only to the child created by this shell.
+  const explicit = Number(process.env.CHECKBA_BACKEND_PORT || 0)
+  if (explicit) {
+    if (!(await canBind(explicit))) throw new Error('Configured backend port is occupied')
+    return explicit
   }
-  // 链上全被占：退随机空闲端口，保证应用仍能启动（渲染层经注入拿到实际端口）
-  const { findFreePort } = require('./service-manager')
-  return findFreePort()
+  for (const candidate of ctx.packaged ? candidates : [9696, ...candidates]) {
+    if (await canBind(candidate)) return candidate
+  }
+  return require('./service-manager').findFreePort()
 }
 
 const BACKEND_MAIN_CLASS = 'com.checkba.CheckbaApplication'
@@ -334,8 +305,13 @@ function spawnEnv(ctx) {
       env.AWD_APP_VERSION = require('./overlay').effectiveVersion({ ...ctx, appVersion: shellVersion })
     }
   }
-  // 后端 build 指纹：wizard 端点回显，复用前对比识破陈旧残留后端（见 backendBuildId）
+  // Build identity binds health probes to the child launched by this shell.
   env.AWD_BACKEND_BUILD = backendBuildId(ctx)
+  env.AWD_BACKEND_ACCESS_TOKEN = accessToken.LAUNCH_TOKEN
+  if (!ctx.packaged) {
+    const devOrigin = new URL(process.env.CHECKBA_DEV_SERVER_URL || 'http://localhost:5173').origin
+    env.SECURITY_CORS_ALLOWED_ORIGINS = [env.SECURITY_CORS_ALLOWED_ORIGINS, devOrigin].filter(Boolean).join(',')
+  }
   env.AWD_BACKEND_CONTROL_TOKEN = randomBytes(32).toString('hex')
   // 后端盯住壳进程：壳崩溃后残留的 JVM 自行退出（backend ParentProcessWatchdog）
   env.AWD_PARENT_PID = String(process.pid)
@@ -381,7 +357,7 @@ function createBackendDescriptor() {
     logName: 'backend',
     port: (ctx) => allocateBackendPort(ctx),
     fixedPort: true, // 注入给渲染层后不得漂移
-    verifyReuse: async (_ctx, port) => (await probeBackend(port)).ours,
+    verifyReuse: async () => false, // Only supervise children created by this shell.
     health: (ctx, port, build) => probeBackendHealth(port, 5000, build,
       ctx.packaged ? undefined : () => probeBackend(port).then((result) => result.ours)),
     startupHealth: (ctx, port, build, launch) => probeBackendStartupHealth(port, 5000, build,
@@ -410,8 +386,8 @@ function createBackendDescriptor() {
 module.exports = {
   isReleaseBuild, spawnEnv,
   createBackendDescriptor, backendLayout, javaLaunchArgs,
-  // 复用版本闸的可测面（backend-reuse-gate.test.js）
-  decideReuse, probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,
+  // Authenticated health-probe surface (backend-reuse-gate.test.js).
+  probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,
   // 端口链契约的可测面（port-chain-contract.test.js）
   DESKTOP_PORT_CHAIN, allocateBackendPort,
 }

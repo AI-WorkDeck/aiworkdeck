@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>真实 Tomcat + 真实 Hikari + 默认 OSIV 配置跑完整链路，只看连接池活跃数。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
         "spring.datasource.url=jdbc:h2:mem:sse-pool;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
         "security.license.dir=${java.io.tmpdir}/awd-sse-pool-license"
 })
@@ -130,6 +131,7 @@ class SseConnectPoolReleaseTest {
         OutputStream out = socket.getOutputStream();
         out.write(("GET /api/agent/connect/" + conversationId + " HTTP/1.1\r\n"
                 + "Host: 127.0.0.1:" + port + "\r\n"
+                + "X-AWD-Local-Token: synthetic-test-launch\r\n"
                 + "Accept: text/event-stream\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         out.flush();
         InputStream in = socket.getInputStream();

@@ -11,7 +11,7 @@
 
 ## Pre-Launch Gate (Verify Before Firing Wave 1)
 
-1. Merge the Phase 0 PR (GHCR demo workflow + upgraded READMEs + engineering essay + npm-ready bridge) and verify `ghcr.io/ai-workdeck/aiworkdeck-demo:latest` is **public** on GHCR (`docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest` starts cleanly).
+1. Verify the documented `./scripts/quickstart.sh` command from a clean clone through authenticated, rendered demo readiness. Follow [the prerequisites](../../getting-started.md); the anonymous Docker entry is retired and the authenticated Docker replacement is tracked for 0.95.1 (dev-board 2447).
 2. Done 2026-12-10: `@aiworkdeck/mcp-stdio-bridge@0.1.1` is on npm, published by npm trusted publishing (tag `mcp-stdio-bridge-v0.1.1`, workflow `mcp-bridge-publish.yml`) with a provenance attestation. Check before the launch:
    ```bash
    npm view @aiworkdeck/mcp-stdio-bridge@0.1.1 version dist.attestations.provenance
@@ -58,8 +58,8 @@ How it works:
 - Works over local HTTP (`claude mcp add --transport http aiworkdeck http://127.0.0.1:5269/mcp ...`) or via a zero-dependency stdio bridge for Claude Desktop.
 
 Docs & security model: https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/mcp-server.md
-30-second local Docker demo (no account, no key):
-  docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+Authenticated one-command quickstart (automatic demo sign-in, no API key):
+  ./scripts/quickstart.sh
 
 Curious how others are handling reviewable Office/Word edits from coding agents.
 ```
@@ -83,8 +83,8 @@ Curious how others are handling reviewable Office/Word edits from coding agents.
   >
   > Repo: https://github.com/AI-WorkDeck/aiworkdeck
   > Engineering write-up: https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/engineering/libreoffice-wasm-and-reviewable-redlines.md
-  > 30s local Docker demo (no account, no API key):
-  > `docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest`
+  > Authenticated one-command quickstart (automatic demo sign-in, no API key):
+  > `./scripts/quickstart.sh`
 
 ---
 
@@ -107,18 +107,18 @@ Curious how others are handling reviewable Office/Word edits from coding agents.
 
 - **URL**: `https://github.com/AI-WorkDeck/aiworkdeck`
 - **Title** (77 chars): `Show HN: AI WorkDeck – Local IDE for .docx with reviewable AI redlines & MCP`
-- **Comment**: Lead with the 30-second Docker demo (`docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest`), the `propose_revision` MCP gate for Claude Code / Cursor, and local-first storage by default.
+- **Comment**: Lead with the authenticated one-command quickstart (`./scripts/quickstart.sh`), the `propose_revision` MCP gate for Claude Code / Cursor, and local-first storage by default.
 
 ### 2.3 Chinese OSS Curators & Tech Media (Weeks 4–6)
 
-**阮一峰《科技爱好者周刊》/ HelloGitHub 更新自荐（附新动图/英文演示图 + 30 秒 Docker Demo）**：
+**阮一峰《科技爱好者周刊》/ HelloGitHub 更新自荐（附新动图/英文演示图 + 认证后一键演示）**：
 ```text
 **AI WorkDeck（v0.93 更新）**：面向法律与专业文档工作的开源桌面 IDE（AGPL-3.0）。
 
 近期完成了三项面向开发者的核心升级：
 1. **本机 MCP 文档执行服务**：支持 Claude Code、Cursor、Codex、Claude Desktop 通过 `propose_revision` 对真实 `.docx` 提交修改提案，人工接受后落为字符级原生 Word 修订（`w:ins` / `w:del`），绝不静默覆盖原稿；
 2. **内嵌 LibreOffice WASM 引擎深度优化**：解决 Embind 堆栈损耗（CPU 降 ~40%）、1 GB 堆无痛热换引擎与数字整词 Myers 修订算法，附完整中英工程复盘；
-3. **30 秒本地 Docker 演示**（无需账号、无需模型 Key）：`docker run --rm -p 127.0.0.1:8080:8080 -e DEMO_LANG=zh ghcr.io/ai-workdeck/aiworkdeck-demo:latest`。
+3. **本地一键演示**（自动登录独立演示账户，无需模型 Key）：`./scripts/quickstart.sh`。
 
 仓库：https://github.com/AI-WorkDeck/aiworkdeck
 工程实战长文：https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md
@@ -152,7 +152,7 @@ Hi {Name},
 Sharing a project your readers in {newsletter} might find unusual: AI WorkDeck (AGPL-3.0) embeds LibreOffice compiled to WebAssembly inside Electron so AI agents — including Claude Code and Cursor via a local MCP server — can propose precise Word tracked changes without ever silently overwriting a `.docx`.
 
 Two things that might be worth featuring:
-- A 30-second self-contained Docker demo (no account or API key): `docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest`
+- An authenticated one-command quickstart (automatic demo sign-in, no API key): `./scripts/quickstart.sh`
 - Our technical post-mortem on Embind CPU overhead, 1 GB WASM heap recycling, and Myers numeric-token redlining: https://github.com/AI-WorkDeck/aiworkdeck/blob/master/docs/engineering/libreoffice-wasm-and-reviewable-redlines.md
 
 Repo: https://github.com/AI-WorkDeck/aiworkdeck

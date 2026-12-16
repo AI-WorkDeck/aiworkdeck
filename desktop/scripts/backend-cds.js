@@ -116,10 +116,10 @@ function freePort() {
     });
 }
 
-function postShutdown(port, token) {
+function postShutdown(port, token, accessToken) {
     return new Promise((resolve) => {
         const req = http.request({ host: '127.0.0.1', port, path: '/api/desktop/shutdown', method: 'POST',
-            headers: { 'X-AWD-Backend-Control-Token': token }, timeout: 10000 }, (res) => { res.resume(); resolve(res.statusCode); });
+            headers: { 'X-AWD-Backend-Control-Token': token, 'X-AWD-Local-Token': accessToken }, timeout: 10000 }, (res) => { res.resume(); resolve(res.statusCode); });
         req.on('error', () => resolve(0));
         req.on('timeout', () => { req.destroy(); resolve(0); });
         req.end();
@@ -137,12 +137,14 @@ async function runBackendOnce({ java, resourcesDir, jvmArgs, home, timeoutMs = 2
     const backend = path.join(resourcesDir, 'backend');
     const sep = process.platform === 'win32' ? ';' : ':';
     const port = await freePort();
-    const token = `cds-${process.pid}-${Date.now()}`;
+    const token = require('crypto').randomBytes(32).toString('hex');
+    const accessToken = require('crypto').randomBytes(32).toString('hex');
     const env = {
         ...process.env,
         SPRING_PROFILES_ACTIVE: 'desktop',
         SERVER_PORT: String(port),
         AWD_BACKEND_CONTROL_TOKEN: token,
+        AWD_BACKEND_ACCESS_TOKEN: accessToken,
         NETWORK_PROXY_AUTO_REFRESH: 'false',
         AI_PLUGINS_BUNDLED_DIR: path.join(resourcesDir, 'official-plugins'),
         AI_SKILLS_BUILTIN_DIR: path.join(resourcesDir, 'skills'),
@@ -171,7 +173,7 @@ async function runBackendOnce({ java, resourcesDir, jvmArgs, home, timeoutMs = 2
             if (!m || done) return;
             done = true;
             clearTimeout(timer);
-            const status = await postShutdown(port, token);
+            const status = await postShutdown(port, token, accessToken);
             const killTimer = setTimeout(() => child.kill('SIGKILL'), 60000);
             const code = await exited;
             clearTimeout(killTimer);

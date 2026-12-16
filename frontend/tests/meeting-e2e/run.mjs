@@ -14,6 +14,8 @@
 //   3) cd frontend && npm run test:meeting-e2e
 // Env：MEETING_E2E_DEVURL（默认 http://localhost:5174）、MEETING_E2E_JAR（默认自动找）。
 
+import { fetch as driverFetch, backendEnv } from '../../../scripts/testing/local-backend.mjs'
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -41,6 +43,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // E2E_SETUP_ONLY=1：只跑到 setup 段（前置检查 + 从 mode=none 起跑的 provision）就退出，不起有头
 // Electron——维护者正在用机器（HID 空闲不足）时验证 setup 用，跑完同样清理自己建的东西。
 const SETUP_ONLY = process.env.E2E_SETUP_ONLY === '1'
+const fetch = SETUP_ONLY ? driverFetch : ownedFetch(BACKEND)
 
 // ---- 找 jar ----
 const jar = process.env.MEETING_E2E_JAR
@@ -60,19 +63,23 @@ fs.mkdirSync(path.join(home, 'cwd'), { recursive: true })
 // 这正是新设计的正常起点——不再预置 trial 票据、不再注入 legacy-grace-until、不再调
 // ensureUnlocked（_lib/license-gate.mjs 只留给 fork 的 trialCodeEnabled=true 路径）。
 console.log('启动隔离后端 :' + BACKEND_PORT + '（日志 ' + home + '/stdout.log）...')
-const backendChild = spawn(process.env.JAVA_HOME + '/bin/java',
-  ['-Duser.home=' + home, '-jar', jar], {
-  cwd: path.join(home, 'cwd'),
-  env: {
-    ...process.env,
-    SPRING_PROFILES_ACTIVE: 'desktop',
-    SERVER_PORT: String(BACKEND_PORT),
-    // jar 的 cwd 在隔离目录里，内置 skill 必须显式指回仓库（发行版由桌面壳注入同名 env）
-    AI_SKILLS_BUILTIN_DIR: path.join(backendDir, 'skills'),
-    SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE`,
-  },
-  stdio: ['ignore', 'pipe', 'pipe'],
-})
+const fixtureEnv = { ...process.env, AWD_HOME: home, HOME: home, SPRING_PROFILES_ACTIVE: 'desktop',
+  STORAGE_LOCAL_ROOT_PATH: path.join(home, 'storage'), SERVER_PORT: String(BACKEND_PORT),
+  AI_SKILLS_BUILTIN_DIR: path.join(backendDir, 'skills'),
+  SPRING_DATASOURCE_URL: `jdbc:h2:file:${home}/db;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE` }
+let elec, killTree
+const wrapper = path.join(home, 'main.cjs')
+fs.writeFileSync(wrapper, `${tokenPublication(path.dirname(desktopDir), jar)}
+require(${JSON.stringify(path.join(desktopDir, 'main/main.js'))})`)
+const backendChild = SETUP_ONLY ? spawn(process.env.JAVA_HOME + '/bin/java', ['-Duser.home=' + home, '-jar', jar], {
+  cwd: path.join(home, 'cwd'), env: { ...fixtureEnv, ...backendEnv(BACKEND_PORT) }, stdio: ['ignore', 'pipe', 'pipe'],
+}) : (() => {
+  ({ elec, killTree } = spawnElectron({ desktopDir, cdpPort: CDP_PORT, mainPath: wrapper,
+    env: { ...fixtureEnv, AIWORKDECK_DESKTOP_DEV: '1', CHECKBA_DEV_SERVER_URL: DEVURL, CHECKBA_BACKEND_PORT: String(BACKEND_PORT) },
+    extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }))
+  return elec
+})()
+
 {
   const logFile = fs.createWriteStream(path.join(home, 'stdout.log'))
   backendChild.stdout.pipe(logFile); backendChild.stderr.pipe(logFile)
@@ -125,13 +132,7 @@ if (SETUP_ONLY) {
 
 // ---- dev Electron + 假麦克风 ----
 console.log('启动 dev Electron（屏幕会出现窗口，结束自动关闭）...')
-const { elec, killTree } = spawnElectron({
-  desktopDir,
-  cdpPort: CDP_PORT,
-  env: { AIWORKDECK_DESKTOP_DEV: '1', CHECKBA_DEV_SERVER_URL: DEVURL, CHECKBA_BACKEND_PORT: String(BACKEND_PORT) },
-  // 假麦克风：getUserMedia({audio}) 返回一路合成音轨，并免掉权限询问
-  extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-})
+
 {
   const elecLog = fs.createWriteStream(path.join(os.tmpdir(), 'meeting-e2e-electron.log'))
   elec.stdout.pipe(elecLog); elec.stderr.pipe(elecLog)

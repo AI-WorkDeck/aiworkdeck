@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
+        "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
         "spring.datasource.url=jdbc:h2:mem:project-exit-flow;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1"
 })
 @AutoConfigureMockMvc
@@ -67,7 +68,7 @@ class ProjectExitFlowIntegrationTest {
     private JsonNode request(String method, String path, Map<String, Object> body) throws Exception {
         var builder = method.equals("POST") ? post(path) : get(path);
         if (body != null) builder.contentType(APPLICATION_JSON).content(om.writeValueAsString(body));
-        var response = mvc.perform(builder).andExpect(status().isOk()).andReturn();
+        var response = mvc.perform(builder.header("X-AWD-Local-Token", "synthetic-test-launch")).andExpect(status().isOk()).andReturn();
         return om.readTree(response.getResponse().getContentAsByteArray());
     }
 

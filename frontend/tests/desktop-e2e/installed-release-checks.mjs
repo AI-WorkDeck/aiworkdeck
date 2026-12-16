@@ -213,7 +213,7 @@ export async function checkDocumentChrome({ page, run, ext, prefix = 'release' }
 export async function checkExitList({ page, installed, run, base }) {
   assert.equal(await page.evaluate(() => !!localStorage.getItem('checkba_session_id')), false, 'Exit QA must remain anonymous; do not inject a session to bypass local-user behavior')
   const api = async (route, body) => {
-    const r = await fetch(base + route, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000) })
+    const r = await installed.fetch(base + route, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000) })
     assert.ok(r.ok, `${route}: HTTP ${r.status}`)
     const result = await r.json()
     if (Object.hasOwn(result, 'code')) assert.equal(result.code, 0, route)
@@ -270,7 +270,7 @@ export function looseWorkspaceURL(originalURL, projectId) {
 
 // Project-scoped evidence is intentionally unavailable in the loose-files workspace.
 // Exercise it separately without replacing the four-format loose-file edit/save journey.
-export async function checkNamedProjectEvidence({ page, run, base, files }) {
+export async function checkNamedProjectEvidence({ page, run, base, files, fetch }) {
   const originalURL = page.url()
   const originalWorkspace = await page.evaluate(() => {
     const v = window.__checkbaActiveOverviewVm

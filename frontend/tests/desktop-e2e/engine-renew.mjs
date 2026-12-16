@@ -12,6 +12,7 @@
 //    （每 1.5 s 16 MB，约等于 Final 视图每次撤销的增长 db#2173），看默认节奏能不能赶在 1 GB 中止之前换掉。
 // 不碰用户的生产实例：Electron/后端的 home、userData、端口全部在临时目录（同 resize-recenter.mjs）。
 // 先构建本树的 H5、zetaoffice（含 LOWA 资源与 cjk* 字体）与后端 JAR；JAVA_HOME 指向 JDK 21。
+import { ownedFetch, tokenPublication } from '../_lib/owned-shell.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -44,6 +45,7 @@ const freePort = () => new Promise(resolve => {
 })
 const [backendPort, cdpPort, ...ports] = await Promise.all(Array.from({ length: 6 }, freePort))
 const base = `http://127.0.0.1:${backendPort}`
+const fetch = ownedFetch(base)
 function productionSnapshot() {
   const processes = execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8' }).split('\n')
     .filter(line => line.includes('/Applications/AI WorkDeck.app/Contents/MacOS/AI WorkDeck')).map(line => Number(line.trim().split(/\s+/)[0])).sort()
@@ -63,6 +65,7 @@ fs.writeFileSync(path.join(run,'paths.json'),JSON.stringify({versions:process.ve
 app.on('browser-window-created',(_,window)=>window.setContentSize(1400,900));
 // AWD_HIDDEN_WINDOW=1: every window is created hidden and never shown or focused (machines where nothing may open a window).
 if(process.env.AWD_HIDDEN_WINDOW==='1'){const Module=require('module'),electron=require('electron');try{app.dock&&app.dock.hide()}catch(e){}app.focus=()=>{};const BW=new Proxy(electron.BrowserWindow,{construct(T,a){const w=new T({...(a[0]||{}),show:false,paintWhenInitiallyHidden:true});w.show=()=>{};w.showInactive=()=>{};w.focus=()=>{};w.moveTop=()=>{};return w}});const patched=new Proxy(electron,{get(t,k){return k==='BrowserWindow'?BW:t[k]}});const load=Module._load;Module._load=function(r){return r==='electron'?patched:load.apply(this,arguments)}}
+${tokenPublication(root, path.join(run, 'backend.jar'))}
 require(path.join(root,'desktop/main/main.js'));
 const cmdFile=path.join(run,'command.json');let last='';fs.watchFile(cmdFile,{interval:100},()=>{const s=fs.readFileSync(cmdFile,'utf8');if(s===last)return;last=s;const c=JSON.parse(s);if(c.quit){fs.unwatchFile(cmdFile);app.quit()}else if(c.anim){const {BrowserWindow}=require('electron');const [a,b]=c.anim;let i=0;const n=20;const t=setInterval(()=>{i++;const w=Math.round(a[0]+(b[0]-a[0])*i/n),h=Math.round(a[1]+(b[1]-a[1])*i/n);for(const x of BrowserWindow.getAllWindows())x.setContentSize(w,h);if(i>=n)clearInterval(t)},15)}else if(c.size){const {BrowserWindow}=require('electron');for(const w of BrowserWindow.getAllWindows())w.setContentSize(c.size[0],c.size[1])}else if(c.path)app.emit('open-file',{preventDefault(){}},c.path)});
 `)
@@ -77,13 +80,13 @@ assert.ok(fs.existsSync(path.join(dist, 'lowa/soffice.wasm')), 'dist/zetaoffice/
 const jar = path.join(run, 'backend.jar')
 fs.copyFileSync(path.join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar'), jar)
 const logFd = fs.openSync(path.join(run, 'runtime.log'), 'w')
-const java = spawn(path.join(env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${backendPort}`, '--network.proxy.auto-refresh=false'], { cwd: run, env, stdio: ['ignore', logFd, logFd], detached: true })
-let child, browser, page
+const java = spawn(process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
+let child = java, browser, page
 const killGroups = () => { for (const p of [child, java]) { try { if (p?.pid && p.exitCode === null) process.kill(-p.pid, 'SIGKILL') } catch { /* gone */ } } }
 process.on('exit', killGroups)
 process.on('SIGINT', () => { killGroups(); process.exit(130) })
 const evidence = { run, backendPort, cdpPort, productionBefore, files: [] }
-console.log(JSON.stringify({ run, backendPid: java.pid, backendPort, cdpPort }))
+console.log(JSON.stringify({ run, shellPid: java.pid, backendPort, cdpPort }))
 
 // ---- in-page instrumentation ------------------------------------------------
 // Guest (webview editor.html): office-worker command log, worker events, input
@@ -152,7 +155,7 @@ async function start(phase) {
     fs.cpSync(path.join(run, 'seed-' + key), path.join(run, key), { recursive: true })
   }
   const executable = process.env.AWD_ELECTRON_BINARY || path.join(root, 'desktop/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron')
-  child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
+  if (!child || child.exitCode !== null || child.signalCode !== null) child = spawn(executable, [wrapper, `--remote-debugging-port=${cdpPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { cwd: root, env, stdio: ['ignore', logFd, logFd], detached: true })
   const version = await until(async () => {
     if (child.exitCode !== null) throw new Error(`Electron exited ${child.exitCode}`)
     return (await (await fetch(`http://127.0.0.1:${cdpPort}/json/version`)).json())

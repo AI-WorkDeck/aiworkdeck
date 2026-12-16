@@ -1,0 +1,24 @@
+{
+  "localAccessDenied": {
+    "zh-CN": "无法连接此本地实例。请使用您的用户账户打开 AI WorkDeck 后重试。",
+    "zh-TW": "無法連線此本機執行個體。請使用您的使用者帳戶開啟 AI WorkDeck 後重試。",
+    "en-US": "Cannot connect to this local instance. Open AI WorkDeck with your user account and try again.",
+    "ja-JP": "このローカルインスタンスに接続できません。ご自分のユーザーアカウントで AI WorkDeck を開いて、もう一度お試しください。",
+    "ko-KR": "이 로컬 인스턴스에 연결할 수 없습니다. 본인 사용자 계정으로 AI WorkDeck을 열고 다시 시도하세요.",
+    "th-TH": "ไม่สามารถเชื่อมต่อกับอินสแตนซ์ภายในเครื่องนี้ได้ โปรดเปิด AI WorkDeck ด้วยบัญชีผู้ใช้ของคุณแล้วลองอีกครั้ง",
+    "ms-MY": "Tidak dapat menyambung ke tika setempat ini. Buka AI WorkDeck dengan akaun pengguna anda dan cuba lagi.",
+    "id-ID": "Tidak dapat terhubung ke instans lokal ini. Buka AI WorkDeck dengan akun pengguna Anda dan coba lagi.",
+    "vi-VN": "Không thể kết nối với phiên cục bộ này. Hãy mở AI WorkDeck bằng tài khoản người dùng của bạn rồi thử lại.",
+    "fr-FR": "Impossible de se connecter à cette instance locale. Ouvrez AI WorkDeck avec votre compte utilisateur et réessayez.",
+    "de-DE": "Keine Verbindung zu dieser lokalen Instanz möglich. Öffnen Sie AI WorkDeck mit Ihrem Benutzerkonto und versuchen Sie es erneut.",
+    "es-ES": "No se puede conectar con esta instancia local. Abra AI WorkDeck con su cuenta de usuario e inténtelo de nuevo.",
+    "pt-BR": "Não foi possível conectar a esta instância local. Abra o AI WorkDeck com sua conta de usuário e tente novamente.",
+    "it-IT": "Impossibile connettersi a questa istanza locale. Apri AI WorkDeck con il tuo account utente e riprova.",
+    "ru-RU": "Не удалось подключиться к этому локальному экземпляру. Откройте AI WorkDeck под своей учётной записью и повторите попытку.",
+    "el-GR": "Δεν είναι δυνατή η σύνδεση με αυτήν την τοπική παρουσία. Ανοίξτε το AI WorkDeck με τον λογαριασμό χρήστη σας και δοκιμάστε ξανά.",
+    "tr-TR": "Bu yerel örneğe bağlanılamıyor. AI WorkDeck uygulamasını kendi kullanıcı hesabınızla açıp tekrar deneyin.",
+    "nl-NL": "Kan geen verbinding maken met deze lokale instantie. Open AI WorkDeck met uw gebruikersaccount en probeer het opnieuw.",
+    "hi-IN": "इस स्थानीय इंस्टेंस से कनेक्ट नहीं हो सका। अपने उपयोगकर्ता खाते से AI WorkDeck खोलें और फिर कोशिश करें।",
+    "ar-SA": "تعذر الاتصال بهذه النسخة المحلية. افتح AI WorkDeck بحساب المستخدم الخاص بك وحاول مرة أخرى."
+  }
+}

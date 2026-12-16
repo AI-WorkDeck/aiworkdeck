@@ -53,6 +53,7 @@ import static org.mockito.Mockito.*;
  * 版本工作段、向量存储、浏览器预热和遥测不属于本验收链，替身禁止其无关外部副作用。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "AWD_BACKEND_ACCESS_TOKEN=synthetic-test-launch",
         "spring.datasource.url=jdbc:h2:mem:local-file-change-http;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
         "spring.jpa.open-in-view=true",
         "spring.datasource.hikari.maximum-pool-size=6",
@@ -275,6 +276,7 @@ class LocalProjectFileChangeHttpTest {
 
     private HttpURLConnection request(String path) throws IOException {
         var connection = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
+        connection.setRequestProperty("X-AWD-Local-Token", "synthetic-test-launch");
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(10000);
         return connection;

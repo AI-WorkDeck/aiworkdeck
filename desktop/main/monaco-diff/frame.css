@@ -1,0 +1,3 @@
+/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+html, body, #editor { margin: 0; width: 100%; height: 100%; overflow: hidden; }

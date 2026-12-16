@@ -20,71 +20,143 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
+import com.checkba.util.AppLocale;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.Set;
 
-/**
- * 单机免登模式的每请求准入闸（2026-08-05 安全审查 F1 / F2 / F3）。
- *
- * 背景：local-mode 下 {@code AuthController.getUserIdFromSession} 无视请求头一律解析为本机用户，
- * 于是「必须携带自定义头 X-Session-Id」这条事实上的 CSRF 防线消失了——跨源请求原本会因为
- * 自定义头触发预检、预检拿不到 ACAO 而被浏览器拦死，免登之后不带任何头也能通过鉴权。
- * 而 {@link CorsConfig} 只是「不回显 ACAO」，并不阻断请求本身：multipart 表单提交这类
- * 「简单请求」照样会执行到 controller（POST /api/files/&#123;fileId&#125;/upload 是就地覆盖字节，
- * fileId 又是可枚举的数字主键，恶意页面可批量覆写用户文档）。
- *
- * 本过滤器补两条闸，均只在 local-mode 下生效，server（团队服务器）模式行为一字不变：
- *
- * <ol>
- *   <li><b>跨站硬拦截</b>：非 GET/HEAD/OPTIONS/TRACE 的请求，若带了 Origin 且不在
- *       {@link CorsConfig} 白名单内，直接 403，而不只是不回 ACAO。
- *       浏览器对任何跨源的非 GET/HEAD 请求（含 form / multipart 这类简单请求）必发 Origin，
- *       所以这一条即可闭合 F1；file:// 恶意页面的 Origin 是字面量 "null"，同样不在白名单。
- *       <br>缺 Origin 一律放行：同源请求、curl、桌面壳内部调用、git 客户端
- *       （{@code GitHttpController} 的 Basic 认证链路）通常都不带 Origin。
- *       已实测：打包态桌面壳的渲染进程是 file:// 页（webSecurity=false），
- *       向 127.0.0.1 发的 POST/multipart <b>完全不带 Origin 头</b>，落在放行分支；
- *       开发态渲染进程是 http://localhost:5173、e2e 是 http://localhost:5174，
- *       两者都命中白名单的 localhost 分支。</li>
- *   <li><b>回环来源校验</b>（F2）：{@link LocalModeLoopbackGuard} 只证明「绑定在回环」，
- *       不证明「外部不可达」——团队版基线本就是 127.0.0.1 + nginx 反代，
- *       谁要是给团队服务器设了 SECURITY_LOCAL_MODE=true，守卫会放行，而 nginx 把零鉴权
- *       后端反代到公网。这里逐请求校验真实对端地址，非回环直接 403。
- *       <br>判定只用 {@code getRemoteAddr()}：X-Forwarded-For 是客户端可伪造的头，
- *       拿它认「来源是谁」等于没做。
- *       <br><b>但只查 remoteAddr 不足以闭合 F2</b>：deploy/web 基线里 nginx 与后端同机，
- *       反代过来的 remoteAddr 恰恰就是 127.0.0.1，回环校验会原样放行。故再加一条——
- *       local-mode 下出现任何反代痕迹头（X-Forwarded-* / X-Real-IP / Forwarded）一律 403。
- *       这不是「信任」这些头，而是把它们的出现本身当作「这台机器被反代了」的信号：
- *       单机桌面版的渲染进程直连 127.0.0.1，永远不会带这些头；本机攻击者自行添加
- *       也只会让自己的请求被拒，无利可图。</li>
- * </ol>
- *
- * 顺带覆盖 F3：{@code POST /api/license/deactivate} 匿名无 body（简单请求），
- * 任意站点都能打掉用户已存的 account 模式与明文 awdk_ Key，现在落在第 1 条闸内。
+/** Per-request desktop admission. Server mode retains its own authentication.
+ * The launch-token boundary verifies: loopback peer and Host,
+ * browser Origin, then a per-launch secret or independently validated device credential.
+ * An unconfigured local backend fails closed; OAuth GET callbacks validate one-use state.
  */
 @Component
 @Slf4j
 public class LocalModeAccessFilter implements Filter, Ordered {
 
-    /** 不改变服务端状态的方法，跨站也无所谓（GET 的读放行由回环校验兜底）。 */
-    private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Map<String, Map<String, String>> TEXTS = loadTexts();
+
+    private static Map<String, Map<String, String>> loadTexts() {
+        try (var input = LocalModeAccessFilter.class.getResourceAsStream("/i18n/local-access.json")) {
+            if (input == null) throw new IllegalStateException("Local access messages missing");
+            return JSON.readValue(input, new TypeReference<>() { });
+        } catch (IOException failure) { throw new ExceptionInInitializerError(failure); }
+    }
 
     /** 反代痕迹头：单机模式下出现任何一个都说明请求不是渲染进程直连过来的。 */
     private static final Set<String> PROXY_HEADERS = Set.of(
             "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
             "X-Forwarded-Port", "X-Real-IP", "Forwarded");
 
+    /** 桌面壳加在自家请求上的启动令牌请求头。 */
+    public static final String TOKEN_HEADER = "X-AWD-Local-Token";
+
+    /** 回环主机名（Host / Origin 里只认这三种写法）。 */
+    private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "localhost", "[::1]");
+
+    /**
+     * OAuth 回调：授权服务器经系统浏览器跳回，带不了令牌，Origin 是授权服务器（form_post 时会带）。
+     * 只回应 GET，靠一次性 state 绑定；Host 校验照常。
+     */
+    private static final Set<String> OAUTH_CALLBACKS = Set.of("/api/mcp/oauth/callback", "/api/plugins/oauth/callback");
+
     private final boolean localMode;
     private final Set<String> allowedOrigins;
-    private final boolean allowAll;
+    private final byte[] accessToken;
+    private volatile java.util.function.Predicate<String> deviceVerifier = token -> false;
+    private volatile java.util.function.Predicate<String> mcpVerifier = token -> false;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setMcpTokens(com.checkba.service.mcpserver.LocalMcpServerSettings settings) {
+        setMcpVerifier(settings::verify);
+    }
+
+    void setMcpVerifier(java.util.function.Predicate<String> verifier) { this.mcpVerifier = verifier; }
+
+    private boolean hasMcpToken(HttpServletRequest request) {
+        if (!"POST".equals(request.getMethod()) || !"/mcp".equals(request.getRequestURI())
+                || request.getHeader("Origin") != null) return false;
+        String auth = request.getHeader("Authorization");
+        return auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)
+                && mcpVerifier.test(auth.substring(7).trim());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setDeviceTokens(com.checkba.service.DeviceTokenService tokens) {
+        setDeviceVerifier(token -> tokens.resolveUserId(token) != null);
+    }
+
+    void setDeviceVerifier(java.util.function.Predicate<String> verifier) {
+        this.deviceVerifier = verifier;
+    }
+
+    boolean hasLaunchToken(HttpServletRequest request) {
+        return accessToken != null && tokenMatches(request.getHeader(TOKEN_HEADER));
+    }
+
+    private boolean hasDeviceToken(HttpServletRequest request) {
+        String token = request.getHeader("X-Session-Id");
+        // Basic is a credential only on the existing Git protocol routes.
+        if (request.getRequestURI().startsWith("/git/")) {
+            if (!gitRoute(request)) return false;
+            String auth = request.getHeader("Authorization");
+            if (auth == null || !auth.startsWith("Basic ")) return false;
+            try {
+                String decoded = new String(java.util.Base64.getDecoder().decode(auth.substring(6)), StandardCharsets.UTF_8);
+                int colon = decoded.indexOf(':');
+                if (colon < 0) return false;
+                token = decoded.substring(colon + 1);
+            } catch (IllegalArgumentException invalid) { return false; }
+        }
+        if (!request.getRequestURI().startsWith("/git/") && !deviceRoute(request)) return false;
+        return token != null && token.startsWith("awdt_") && deviceVerifier.test(token);
+    }
+
+    private static boolean gitRoute(HttpServletRequest request) {
+        String path = request.getRequestURI(), method = request.getMethod();
+        String repo = "/git/(?:[0-9]+|(?:user|project)-[0-9]+-memory)\\.git/";
+        if (method.equals("GET") && path.matches(repo + "(?:info/refs|awd-cloud-state)")) return true;
+        if (method.equals("POST") && path.matches(repo + "git-(?:upload|receive)-pack")) return true;
+        String objects = "/git/[0-9]+\\.git/awd-objects/";
+        return method.equals("GET") && path.matches(objects + "(?:capabilities|[a-fA-F0-9]{64}(?:/parts/[0-9]+)?)")
+                || method.equals("PUT") && path.matches(objects + "[a-fA-F0-9]{64}/parts/[0-9]+")
+                || method.equals("POST") && path.matches(objects + "[a-fA-F0-9]{64}/complete");
+    }
+
+    // Existing connected-client API families retain their controller-level user/project checks.
+    // Desktop controls (filesystem opening, local-core, MCP configuration, token issuance) require the launch token.
+    private static boolean deviceRoute(HttpServletRequest request) {
+        String path = request.getRequestURI(), method = request.getMethod();
+        if (path.contains("%") || path.contains(";") || path.contains("//") || path.contains("/./") || path.contains("/../") || path.contains("\\")) return false;
+        if (!Set.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE").contains(method)) return false;
+        if (path.equals("/api/auth/me") || path.equals("/api/skills/list") || path.equals("/api/projects/my")
+                || path.equals("/api/projects/addin-links") || path.equals("/api/platform-ai/key/status"))
+            return method.equals("GET") || method.equals("HEAD");
+        if (path.equals("/api/auth/logout") || path.equals("/api/projects/ensure-addin-default")
+                || path.equals("/api/projects/ensure-addin-link") || path.equals("/api/platform-ai/key/refresh")
+                || path.equals("/api/voice/dictate")) return method.equals("POST");
+        if (path.equals("/api/projects")) return method.equals("POST");
+        return path.matches("/api/(projects|files)/[0-9]+(?:/.*)?")
+                || path.startsWith("/api/addin/") || path.startsWith("/api/mobile/")
+                || path.startsWith("/api/agent/") || path.startsWith("/api/ai/");
+    }
+
+    public LocalModeAccessFilter(boolean localMode, String allowedOriginsCsv, boolean allowAll) {
+        this(localMode, allowedOriginsCsv, allowAll, "");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public LocalModeAccessFilter(
             @Value("${security.local-mode:false}") boolean localMode,
             @Value("${security.cors.allowed-origins:}") String allowedOriginsCsv,
-            @Value("${security.cors.allow-all:false}") boolean allowAll) {
+            @Value("${security.cors.allow-all:false}") boolean allowAll,
+            @Value("${AWD_BACKEND_ACCESS_TOKEN:}") String accessToken) {
         this.localMode = localMode;
         this.allowedOrigins = CorsConfig.parseOrigins(allowedOriginsCsv);
-        this.allowAll = allowAll;
+        String t = accessToken == null ? "" : accessToken.trim();
+        this.accessToken = t.isEmpty() ? null : t.getBytes(StandardCharsets.UTF_8);
     }
 
     /** 抢在 CorsConfig 之前跑：被拒的请求不该拿到任何 CORS 响应头。 */
@@ -105,31 +177,111 @@ public class LocalModeAccessFilter implements Filter, Ordered {
             log.warn("单机模式拒绝请求: {} {} remoteAddr={} origin={} 原因={}",
                     request.getMethod(), request.getRequestURI(), request.getRemoteAddr(),
                     request.getHeader("Origin"), denial);
-            reject((HttpServletResponse) res, denial);
+            reject((HttpServletResponse) res, denial, request.getHeader("X-App-Language"));
             return;
         }
         chain.doFilter(req, res);
     }
 
-    /** 返回拒绝原因（中文，可直接回给前端）；null 表示放行。包可见供单测直接驱动。 */
+    /** 返回稳定的拒绝原因代码；null 表示放行。包可见供单测直接驱动。 */
     String denialReason(HttpServletRequest request) {
         if (!isLoopback(request.getRemoteAddr())) {
-            return "单机模式仅接受本机请求";
+            return "LOCAL_PEER_REQUIRED";
         }
         for (String header : PROXY_HEADERS) {
             if (request.getHeader(header) != null) {
-                return "单机模式不接受经反向代理转发的请求";
+                return "PROXY_REJECTED";
             }
+        }
+        if (!hostIsLoopback(request)) {
+            return "LOOPBACK_HOST_REQUIRED";
         }
         String method = request.getMethod() == null
                 ? "" : request.getMethod().toUpperCase(Locale.ROOT);
-        if (SAFE_METHODS.contains(method)) return null;
-
         String origin = request.getHeader("Origin");
-        // 缺 Origin = 同源 / 非浏览器客户端，放行；有 Origin 则必须在白名单内。
-        if (origin == null || origin.isEmpty()) return null;
-        if (CorsConfig.isTrustedOrigin(allowedOrigins, allowAll, origin)) return null;
-        return "跨站请求已被拒绝";
+        // 缺 Origin = 同源 / 非浏览器客户端；有 Origin 则不论方法都必须是应用自己的来源。
+        boolean oauthCallback = "GET".equals(method) && OAUTH_CALLBACKS.contains(request.getRequestURI());
+        if (origin != null && !origin.isEmpty() && !oauthCallback && !originAllowed(request, method, origin)) {
+            return "ORIGIN_REJECTED";
+        }
+        if (!"OPTIONS".equals(method) && !oauthCallback
+                && !hasLaunchToken(request) && !hasDeviceToken(request) && !hasMcpToken(request)) {
+            return "LOCAL_CREDENTIAL_REQUIRED";
+        }
+        return null;
+    }
+
+    private boolean originAllowed(HttpServletRequest request, String method, String origin) {
+        // Explicit origins support installed Office/WPS add-ins. Credentials remain mandatory.
+        if (allowedOrigins.contains(origin)) return true;
+        if (CorsConfig.LOCAL_ADDIN_ORIGINS.contains(origin)) return true;
+        // Packaged file:// and sandbox plugin requests have an opaque origin. This grants
+        // no authority: every non-preflight request still needs a valid credential.
+        if ("null".equals(origin)) return true;
+        if (isLoopbackOrigin(origin) && ("OPTIONS".equals(method) || hasDeviceToken(request))) return true;
+        return isOwnOrigin(request, origin);
+    }
+
+    private static boolean isLoopbackOrigin(String origin) {
+        try {
+            java.net.URI uri = java.net.URI.create(origin);
+            return Set.of("http", "https").contains(uri.getScheme()) && LOOPBACK_HOSTS.contains(uri.getHost())
+                    && uri.getRawUserInfo() == null && (uri.getRawPath() == null || uri.getRawPath().isEmpty())
+                    && uri.getRawQuery() == null && uri.getRawFragment() == null;
+        } catch (IllegalArgumentException invalid) { return false; }
+    }
+
+    /** Origin 是不是后端自己（回环主机名 + 本连接器端口，或经网关转发时的对外端口）。 */
+    private static boolean isOwnOrigin(HttpServletRequest request, String origin) {
+        if (!origin.startsWith("http://")) return false;
+        HostPort hp = HostPort.parse(origin.substring("http://".length()), 80);
+        return hp != null && LOOPBACK_HOSTS.contains(hp.host())
+                && (hp.port() == request.getLocalPort() || hp.port() == request.getServerPort());
+    }
+
+    /**
+     * Host 头必须是回环主机名，端口必须是本连接器真实监听的端口（getLocalPort；
+     * 私有连接器设了 proxyPort，getServerPort 不可靠）。HTTP/1.0 不带 Host 时退回 Servlet 解析值。
+     */
+    private static boolean hostIsLoopback(HttpServletRequest request) {
+        String raw = request.getHeader("Host");
+        HostPort hp = raw == null || raw.isEmpty()
+                ? new HostPort(String.valueOf(request.getServerName()).toLowerCase(Locale.ROOT), request.getServerPort())
+                : HostPort.parse(raw, 80);
+        return hp != null && LOOPBACK_HOSTS.contains(hp.host()) && hp.port() == request.getLocalPort();
+    }
+
+    private boolean tokenMatches(String presented) {
+        if (presented == null || presented.isEmpty()) return false;
+        return java.security.MessageDigest.isEqual(accessToken, presented.trim().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** "host[:port]"（IPv6 带方括号）。畸形值返回 null。 */
+    record HostPort(String host, int port) {
+        static HostPort parse(String value, int defaultPort) {
+            String v = value.trim().toLowerCase(Locale.ROOT);
+            if (v.isEmpty() || v.contains("/") || v.contains("@")) return null;
+            String host;
+            String port = null;
+            if (v.startsWith("[")) {
+                int end = v.indexOf(']');
+                if (end < 0) return null;
+                host = v.substring(0, end + 1);
+                String rest = v.substring(end + 1);
+                if (!rest.isEmpty()) {
+                    if (!rest.startsWith(":")) return null;
+                    port = rest.substring(1);
+                }
+            } else {
+                int colon = v.indexOf(':');
+                if (colon != v.lastIndexOf(':')) return null;
+                host = colon < 0 ? v : v.substring(0, colon);
+                if (colon >= 0) port = v.substring(colon + 1);
+            }
+            if (port == null) return new HostPort(host, defaultPort);
+            if (!port.matches("[0-9]{1,5}")) return null;
+            return new HostPort(host, Integer.parseInt(port));
+        }
     }
 
     /**
@@ -145,12 +297,14 @@ public class LocalModeAccessFilter implements Filter, Ordered {
         }
     }
 
-    private static void reject(HttpServletResponse response, String message) throws IOException {
+    private static void reject(HttpServletResponse response, String reason, String language) throws IOException {
         response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/json;charset=UTF-8");
-        // 手写 JSON：这一层在 Spring MVC 之前，拿不到 ObjectMapper 也不该为一句话引入依赖。
-        response.getWriter().write("{\"code\":-1,\"message\":\"" + message + "\"}");
+        // Admission runs before MVC/language filters; use only the static locale catalog.
+        String message = TEXTS.get("localAccessDenied").get(AppLocale.fromCode(language).code());
+        JSON.writeValue(response.getWriter(), Map.of("code", -1, "reason", reason,
+                "messageKey", "localAccessDenied", "message", message));
     }
 
     @Override

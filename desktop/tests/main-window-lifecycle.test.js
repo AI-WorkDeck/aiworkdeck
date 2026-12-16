@@ -33,6 +33,8 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
       this.webContents.session = new EventEmitter()
       this.webContents.session.webRequest = {
         onBeforeRequest(listener) { this.listener = listener },
+        onHeadersReceived() {},
+        onBeforeSendHeaders(listener) { this.headerListener = listener },
         onErrorOccurred(listener) { this.errorListener = listener },
         onCompleted(listener) { this.completedListener = listener },
       }
@@ -80,6 +82,7 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
         './services/win-arch': { isWinArmEmulated: () => false },
         './reload-guard': { attachReloadGuard: () => true },
         './services/backend-request-gate': require('../main/services/backend-request-gate'),
+        './services/backend-access-token': require('../main/services/backend-access-token'),
         './window-state': require('../main/window-state'),
         './navigation-guard': require('../main/navigation-guard'),
       }
@@ -88,7 +91,7 @@ function harness(platform = 'darwin', engine = '', prepare = async () => {}) {
     },
     setInterval: fn => { intervals.push(fn); return intervals.length }, clearInterval: () => {},
     views: { layoutAll() {} }, restoreViewsVisibility() {}, syncOcrSelectWinBounds() {},
-    attachCopyListener() {}, attachDownloadListener() {}, attachAvatarCorpRelaxation() {},
+    attachCopyListener() {}, attachDownloadListener() {},
     // 轮询逻辑用真模块；变更序号 helper（osascript）不起，走无序号的逐 tick 读取（dev-board#869）
     createClipboardPoller: require('../main/clipboard-watch').createClipboardPoller,
     startChangeCounter: () => null,

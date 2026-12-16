@@ -268,7 +268,8 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
         };
         gateway = new LocalCoreGateway(publicPort, ownership, localDocumentRoutes,
                 environment.getProperty("security.cors.allowed-origins", ""),
-                environment.getProperty("security.cors.allow-all", Boolean.class, false), Duration.ofSeconds(10));
+                environment.getProperty("security.cors.allow-all", Boolean.class, false), Duration.ofSeconds(10),
+                environment.getProperty("AWD_BACKEND_ACCESS_TOKEN", ""));
         // Keep server.port for callback URLs and internal clients; only the connector binds privately.
         org.springframework.boot.web.server.WebServerFactoryCustomizer<org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory>
                 privateServer = factory -> {
@@ -331,6 +332,8 @@ public final class LocalCoreApplication implements LocalCoreBootstrap.Callbacks,
         var contents = contentHttp == null ? null
                 : context.getBeanProvider(com.checkba.service.ProjectFileContentService.class).getIfAvailable();
         if (contents != null) contentHttp.onSavedEditGen(contents::recordSavedEditGen);
+        if (gateway != null) gateway.setDeviceVerifier(token -> context.getBean(com.checkba.service.DeviceTokenService.class).resolveUserId(token) != null);
+        if (gateway != null) gateway.setMcpVerifier(token -> context.getBean(com.checkba.service.mcpserver.LocalMcpServerSettings.class).verify(token));
         if (gateway != null) gateway.backendReady(((ServletWebServerApplicationContext) context).getWebServer().getPort());
         if (effects != null) {
             savedBeforeReady.values().forEach(request -> {

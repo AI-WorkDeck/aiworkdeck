@@ -12,6 +12,7 @@
 //    b) 后端自动判定作用域（scope=user）并自动升格为专属技能（status=PROMOTED_SKILL，注册入 /api/skills/list）；
 // 4) 验证事后回滚接口 DELETE /api/agent/harness/evolutions/:id 正常清理记忆与自动升格的技能目录。
 
+import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -244,6 +245,7 @@ try {
       cwd: path.join(home, 'cwd'),
       env: {
         ...process.env,
+        ...backendEnv(BACKEND_PORT, [new URL(BASE).origin]),
         SPRING_PROFILES_ACTIVE: 'desktop',
         SERVER_PORT: String(BACKEND_PORT),
         AI_SKILLS_BUILTIN_DIR: path.join(backendDir, 'skills'),
@@ -306,6 +308,7 @@ try {
     args: ['--no-first-run'],
   })
   const page = await browser.newPage()
+  await authenticatePage(page, BASE)
   await page.setViewport({ width: 1360, height: 860 })
   await page.evaluateOnNewDocument((backend) => {
     window.checkbaDesktop = { apiBaseUrl: backend, shell: { openExternal: async () => true } }

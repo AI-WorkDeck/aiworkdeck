@@ -46,9 +46,9 @@ function freePort() {
     });
 }
 
-function getSite(port) {
+function getSite(port, accessToken) {
     return new Promise((resolve) => {
-        const req = http.get({ host: '127.0.0.1', port, path: '/api/site', timeout: 3000 }, (res) => {
+        const req = http.get({ host: '127.0.0.1', port, path: '/api/site', headers: { 'X-AWD-Local-Token': accessToken }, timeout: 3000 }, (res) => {
             let body = '';
             res.on('data', (c) => { body += c; });
             res.on('end', () => {
@@ -85,7 +85,8 @@ async function main() {
         JSON.stringify({ site: args.site, chosenAt: '2026-11-27T00:00:00Z', chosenBy: 'user' }));
 
     const port = await freePort();
-    const env = { ...process.env, SPRING_PROFILES_ACTIVE: 'desktop', SERVER_PORT: String(port) };
+    const accessToken = require('crypto').randomBytes(32).toString('hex');
+    const env = { ...process.env, AWD_BACKEND_ACCESS_TOKEN: accessToken, SPRING_PROFILES_ACTIVE: 'desktop', SERVER_PORT: String(port) };
     const spec = launchSpec(bundle, home);
     console.log(`launch: ${spec.java} ${spec.args.join(' ')} (cwd ${spec.cwd})`);
     const logFile = path.join(home, 'backend.log');
@@ -97,7 +98,7 @@ async function main() {
     const deadline = Date.now() + args.timeoutMs;
     let current = null;
     while (Date.now() < deadline && exited === null) {
-        current = await getSite(port);
+        current = await getSite(port, accessToken);
         if (current) break;
         await new Promise((r) => setTimeout(r, 2000));
     }

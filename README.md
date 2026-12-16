@@ -23,7 +23,7 @@
   <a href="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml"><img src="https://github.com/AI-WorkDeck/aiworkdeck/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="legal/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--or--later-blue" alt="AGPL-3.0-or-later"></a>
   <br>
-  <sub>Free community edition · Windows / macOS · <a href="#try-it">Local demo: no account, no model key</a> · <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></sub>
+  <sub>Free community edition · Windows / macOS · <a href="#try-it">Local demo: automatic sign-in, no model key</a> · <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></sub>
 </p>
 
 <p align="center">
@@ -126,17 +126,13 @@ Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai
 
 ## Try it
 
-**Self-contained local demo (no account, no model key).** Starts the workbench on `http://localhost:8080` with a fictional US–Asia supply dispute preloaded: accept/reject AI redlines, click a citation to jump to the source passage, and merge two contract drafts ([walkthrough and screenshots](docs/demo.md)):
+**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Maven 3, Node 20+, and Chrome/Edge installed, run from a source checkout:
 
 ```bash
-# Prebuilt image (linux/amd64 and linux/arm64; in mainland China use our Beijing mirror: see docs/demo.md)
-docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
-
-# Or build locally from source (pass DEMO_LANG=zh for the Chinese case)
-docker compose -f demo/compose.yml up --build
+./scripts/quickstart.sh
 ```
 
-No Docker? `./demo/run.sh` runs the same demo with JDK 21, Maven and Node 20+.
+The command creates an isolated demo account and automatically opens four fictional case documents in a dedicated browser profile. The anonymous Docker demo is retired; existing volumes are preserved. An authenticated Docker entry is planned for 0.95.1. See [getting started](docs/getting-started.md).
 
 - **Use it:** [macOS / Windows releases](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest) · [try it in the browser](https://workdeck.ai/web?lang=en) · [website](https://workdeck.ai/en).
 - **Run from source:** [Getting started](docs/getting-started.md) · [Architecture](docs/architecture.md). The contributor stack uses JDK 21, Maven, Node/npm and PostgreSQL; optional sidecars have additional requirements.

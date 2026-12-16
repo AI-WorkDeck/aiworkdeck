@@ -377,30 +377,6 @@ function attachCopyListener(webContents, sourceLabel) {
   })
 }
 
-// 官网头像（GET {官网}/api/avatar/{accountId}?v=...）的响应带
-// `Cross-Origin-Resource-Policy: same-site`。主窗口是 loadFile 出来的 file:// 页面，
-// 与 www.aiworkdeck.com 永远不可能同站，于是 Chromium 在网络层就把这张图拦掉
-// （net::ERR_BLOCKED_BY_RESPONSE.NotSameSite），渲染层拿到的是一次**静默失败**：
-// <image> 什么都不画，顶栏那颗头像只剩 --awd-accent 的纯色圆——连首字母都没有，
-// 因为 avatarUrl 是真值，v-else 的首字母分支根本不渲染（dev-board#603 的症状原样）。
-// webPreferences.webSecurity:false 关不掉这一条（已实测：Chrome 带 --disable-web-security
-// 同样拦），所以只能在响应头这一层解，与 zetaoffice-session 给 webview 分区装 COOP/COEP
-// 是同一个手法。作用面收到「路径是 /api/avatar/ 的响应」这一条，且只动 CORP 这一个头。
-// 正解在官网侧——那个端点本来就是匿名公开的，应当发 cross-origin；官网改好后这段可撤。
-function attachAvatarCorpRelaxation(ses) {
-  if (!ses || ses.__checkbaAvatarCorpBound) return
-  ses.__checkbaAvatarCorpBound = true
-  ses.webRequest.onHeadersReceived({ urls: ['*://*/api/avatar/*'] }, (details, callback) => {
-    const headers = Object.assign({}, details.responseHeaders)
-    // 大小写不定（nginx 回的是全小写），先把已有的那一份摘掉再写规范名，避免两条并存
-    for (const name of Object.keys(headers)) {
-      if (name.toLowerCase() === 'cross-origin-resource-policy') delete headers[name]
-    }
-    headers['Cross-Origin-Resource-Policy'] = ['cross-origin']
-    callback({ responseHeaders: headers })
-  })
-}
-
 // 下载弹「另存为」对话框的监听器：挂在 session 上，跟 attachCopyListener 一样用
 // 一个标记位去重。macOS 下关主窗口不退出应用（见下方 window-all-closed），用户可以
 // 反复点 Dock 图标触发 createMainWindow() 重开窗口——mainWindow.webContents.session
@@ -527,8 +503,8 @@ function createMainWindow() {
       nodeIntegration: false,
       // 显式写明：preload 只用 contextBridge/ipcRenderer/webUtils 与 process.argv，沙箱下可用（S26）
       sandbox: true,
-      // 允许跨域 Cookie（历史：为第三方在线编辑器 SameSite Cookie 而设；行为保留以兼容其它跨域资源）
-      webSecurity: false,
+      // Enforce frame-origin isolation; local backend access is added only by the main process.
+      webSecurity: true,
       // Epic #43: allow <webview> for the embedded LibreOffice editor (isolated
       // on persist:zetaoffice). Inert until a <webview> is actually rendered.
       webviewTag: true
@@ -554,15 +530,20 @@ function createMainWindow() {
     } catch (e) { /* ignore */ }
   }
 
-  // 官网头像的 CORP 放行（dev-board#603）。必须赶在第一次 load 之前挂上，
-  // 否则首屏那次头像请求会漏在拦截器外面。只挂一次（函数内自带去重标记）。
-  attachAvatarCorpRelaxation(mainWindow.webContents.session)
+  // Schedule startup requests before navigation; authentication is installed below.
   require('./services/backend-request-gate').installBackendRequestGate(mainWindow.webContents.session, {
     getState: () => ({ port: services?.ports.backend, launch: services?.getLaunch('backend'), closing: services?.closing, booting: backendBooting })
   })
 
-  // UI：直接复用现有 frontend（开发态用 dev server）
+  // The network layer authenticates only the app frame and its supported resources.
   let appEntryPath = null
+  require("./services/backend-access-token").installBackendTokenInjection(mainWindow.webContents.session, {
+    getPort: () => services?.ports.backend,
+    getMainWebContents: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+    getAppContext: () => ({ appRoot: appEntryPath ? path.dirname(appEntryPath) : null, devOrigin: IS_DEV ? DEV_SERVER_URL : null })
+  })
+
+  // UI：直接复用现有 frontend（开发态用 dev server）
   if (IS_DEV) {
     mainWindow.loadURL(DEV_SERVER_URL)
     // 截图走查时那扇分离的 DevTools 窗恒在应用窗之上，正文区域拍不到；给个开关关掉它。
@@ -1833,6 +1814,7 @@ ipcMain.handle('checkba:zetaoffice-editor', async (event, options) => {
   return {
     // LO 画布 UI 语言跟随应用语言；只影响新建的编辑器实例（保活池里已 boot 的
     // 实例保持原语言，重启应用后全量生效）。
+    monacoUrl: origin + '/monaco-diff/index.html',
     url: editorUrl(origin, { uilang: (typeof require('./app-language').getLowaUiLang === 'function' ? require('./app-language').getLowaUiLang() : require('./app-language').getAppLanguage()), applang: require('./app-language').getAppLanguage() }),
     preload: require('url').pathToFileURL(path.join(__dirname, '../preload/zetaoffice-webview-preload.js')).href,
     partition: ZETAOFFICE_PARTITION,

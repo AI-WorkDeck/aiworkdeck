@@ -12,13 +12,15 @@
 #   AWD_NO_OPEN=1           不自动打开浏览器
 #   AWD_DB_PORT=55432       Postgres 宿主端口
 set -euo pipefail
+umask 077
+START_SECONDS=$SECONDS
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="$ROOT/.quickstart"
 BACKEND_PORT=9696   # 前端本地开发固定连 9696（frontend/src/services/api.js）
 WEB_PORT=5173
 export AWD_DB_PORT="${AWD_DB_PORT:-55432}"
-mkdir -p "$DATA/home" "$DATA/storage"
+export AWD_QUICKSTART_STATE="$DATA"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\n✗ %s\n' "$*" >&2; exit 1; }
@@ -42,24 +44,40 @@ for port in "$BACKEND_PORT" "$WEB_PORT"; do
   fi
 done
 
+if [ "${AWD_NO_OPEN:-0}" != "1" ]; then
+  node "$ROOT/scripts/quickstart/browser.mjs" --preflight
+fi
+printf '[quickstart] preflight_seconds=%s\n' "$((SECONDS - START_SECONDS))"
+
+# A new named volume isolates this checkout; legacy demo/developer volumes are preserved.
+node "$ROOT/scripts/quickstart/auth.mjs" --prepare-database
+set -a
+source "$DATA/database.env"
+source "$DATA/admin.env"
+set +a
+export COMPOSE_PROJECT_NAME="awd-quickstart-$(node -e 'process.stdout.write(require("crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0,12))' "$ROOT")"
 # ---- 2. 数据库 ----
+printf '[quickstart] database_setup_start_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 say "启动 PostgreSQL（127.0.0.1:${AWD_DB_PORT}）"
 docker compose -f "$ROOT/docker-compose.dev.yml" up -d --wait
+printf '[quickstart] database_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 
 # ---- 3. 后端 ----
 cd "$ROOT/backend"
 if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&1; then
   say "构建后端（首次需要下载依赖，可能要几分钟）"
+  mvn -q -B -f plugin-api/pom.xml -DskipTests install
   mvn -q -B -DskipTests package
 fi
 JAR="$(ls target/backend-*.jar | head -1)"
 
+printf '[quickstart] build_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 PIDS=()
 cleanup() {
   trap - INT TERM EXIT
   [ ${#PIDS[@]} -gt 0 ] && kill "${PIDS[@]}" 2>/dev/null || true
   wait 2>/dev/null || true
-  printf '\n已停止后端与前端。数据库仍在运行：docker compose -f docker-compose.dev.yml down\n'
+  printf '\n已停止后端与前端。数据库仍在运行：docker compose -p %s -f docker-compose.dev.yml down\n' "$COMPOSE_PROJECT_NAME"
 }
 trap cleanup INT TERM EXIT
 
@@ -74,7 +92,7 @@ AI_PLUGINS_BUNDLED_DIR="$ROOT/official-plugins" \
 BACKEND_PID=$!
 PIDS+=("$BACKEND_PID")
 for i in $(seq 1 120); do
-  curl -sf "http://127.0.0.1:$BACKEND_PORT/api/admin/wizard" >/dev/null 2>&1 && break
+  curl -sf "http://127.0.0.1:$BACKEND_PORT/api/site" >/dev/null 2>&1 && break
   kill -0 "$BACKEND_PID" 2>/dev/null || { tail -30 "$DATA/backend.log"; die "后端启动失败，见 .quickstart/backend.log"; }
   [ "$i" = 120 ] && die "后端 240 秒内未就绪，见 .quickstart/backend.log"
   sleep 2
@@ -83,6 +101,7 @@ done
 say "灌入演示数据"
 SEED_OUT="$(node "$ROOT/scripts/quickstart/seed-demo.mjs" "http://127.0.0.1:$BACKEND_PORT")"
 printf '%s\n' "$SEED_OUT" | sed '$d'
+printf '[quickstart] seed_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 DEMO_ID="$(printf '%s\n' "$SEED_OUT" | tail -1)"
 
 # ---- 4. 前端 ----
@@ -91,8 +110,9 @@ if [ ! -d node_modules ]; then
   say "安装前端依赖（npm ci）"
   npm ci --no-audit --no-fund
 fi
+printf '[quickstart] frontend_dependencies_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 say "启动前端（日志 .quickstart/frontend.log）"
-npx uni --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1 &
+node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1 &
 PIDS+=("$!")
 for i in $(seq 1 120); do
   curl -sf "http://localhost:$WEB_PORT/" >/dev/null 2>&1 && break
@@ -100,11 +120,21 @@ for i in $(seq 1 120); do
   sleep 2
 done
 
-# 纯浏览器 H5 的启动页是登录页（桌面壳才直进工作台）；dev profile 免登，直接打开演示项目的工作台
+node "$ROOT/scripts/quickstart/auth.mjs" --health "http://127.0.0.1:$BACKEND_PORT"
+printf '[quickstart] frontend_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
+
+# Existing server-mode session, injected through a private pipe into an owned browser profile.
 URL="http://localhost:$WEB_PORT/#/pages/project-overview/project-overview?id=$DEMO_ID"
 if [ "${AWD_NO_OPEN:-0}" != "1" ]; then
-  if command -v open >/dev/null; then open "$URL"; elif command -v xdg-open >/dev/null; then xdg-open "$URL" >/dev/null 2>&1 || true; fi
+  node "$ROOT/scripts/quickstart/browser.mjs" "$URL" &
+  BROWSER_PID=$!
+  PIDS+=("$BROWSER_PID")
+  if [ "${AWD_ACCEPTANCE:-0}" = "1" ]; then
+    wait "$BROWSER_PID"
+    printf '[quickstart] total_seconds=%s\n' "$((SECONDS - START_SECONDS))"
+    exit 0
+  fi
 fi
 printf '\n✓ AI WorkDeck 已就绪：%s\n  AI：%s\n  按 Ctrl-C 停止\n' "$URL" \
   "$([ "${AI_MOCK_ENABLED:-true}" = "false" ] && echo '真实模型（需在设置页配置）' || echo '模拟 AI（无需 Key）')"
-wait
+if [ -n "${BROWSER_PID:-}" ]; then wait "$BROWSER_PID"; else wait; fi

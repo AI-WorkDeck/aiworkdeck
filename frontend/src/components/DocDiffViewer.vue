@@ -88,6 +88,9 @@
 <script>
 import { markRaw } from 'vue'
 import api, { getVersionFileText } from '@/services/api.js'
+import { host, isDesktopHost } from '@/services/host.js'
+import { createDesktopDiffFrame } from '@/utils/desktopDiffFrame.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { ICONS } from '@/config/icons.js'
 import { t } from '@/i18n'
 
@@ -148,12 +151,16 @@ export default {
   watch: {
     viewMode() {
       this.updateDiffEditor()
+    },
+    '$i18n.locale'() {
+      this._desktopDiff?.update({ lang: getAppLanguage() })
     }
   },
   mounted() {
     this.loadDocuments()
   },
   beforeUnmount() {
+    this._diffDisposed = true
     this.disposeDiffEditor()
   },
   methods: {
@@ -211,6 +218,19 @@ export default {
     // #ifdef H5
     async initMonacoDiffEditor() {
       try {
+        if (isDesktopHost() && typeof host.zetaoffice?.getEditor === 'function') {
+          this.disposeDiffEditor()
+          const info = await host.zetaoffice.getEditor()
+          if (this._diffDisposed) return
+          this._desktopDiff = createDesktopDiffFrame(this.$refs.monacoContainer, {
+            url: info.monacoUrl, source: this.sourceText, target: this.targetText,
+            side: this.viewMode === 'side', lang: getAppLanguage(), title: this.$t('editor.diff.title'),
+            onChange: count => { this.totalDiffs = count; this.currentDiffIndex = 0 },
+            onError: () => { this.error = this.$t('editor.diff.loadFailed') }
+          })
+          await this._desktopDiff.started
+          return
+        }
         // 动态加载 Monaco Editor
         const monaco = await this.loadMonaco()
         
@@ -256,7 +276,7 @@ export default {
         
       } catch (e) {
         console.error('初始化 Monaco 编辑器失败:', e)
-        this.error = this.$t('editor.diff.initFailed', { msg: e.message })
+        this.error = isDesktopHost() ? this.$t('editor.diff.loadFailed') : this.$t('editor.diff.initFailed', { msg: e.message })
       }
     },
     
@@ -286,6 +306,7 @@ export default {
     },
     
     updateDiffEditor() {
+      if (this._desktopDiff) { this._desktopDiff.update({ side: this.viewMode === 'side', lang: getAppLanguage() }); return }
       if (!this.diffEditor) return
       
       this.diffEditor.updateOptions({
@@ -320,6 +341,7 @@ export default {
     },
     
     scrollToDiff(index) {
+      if (this._desktopDiff) { this._desktopDiff.navigate(index); return }
       if (!this.diffEditor) return
       
       try {
@@ -335,6 +357,7 @@ export default {
     },
     
     disposeDiffEditor() {
+      this._desktopDiff?.dispose(); this._desktopDiff = null
       if (this._diffUpdateListener) { this._diffUpdateListener.dispose(); this._diffUpdateListener = null }
       if (this.diffEditor) {
         this.diffEditor.dispose()

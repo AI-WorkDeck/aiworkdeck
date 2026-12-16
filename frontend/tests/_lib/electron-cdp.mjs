@@ -51,8 +51,8 @@ export const pickCdpPort = (envName, from) => {
 export const devProfileDir = (cdpPort) =>
   path.join(os.tmpdir(), 'awd-e2e-electron-profile-' + cdpPort)
 
-export const spawnElectron = ({ desktopDir, cdpPort, env, extraArgs = [] }) => {
-  const elec = spawn('npx', ['electron', '.', '--remote-debugging-port=' + cdpPort,
+export const spawnElectron = ({ desktopDir, cdpPort, env, extraArgs = [], mainPath = '.' }) => {
+  const elec = spawn('npx', ['electron', mainPath, '--remote-debugging-port=' + cdpPort,
     '--user-data-dir=' + devProfileDir(cdpPort), ...INPUT_FLAGS, ...extraArgs], {
     cwd: desktopDir,
     env: { ...process.env, ...env },

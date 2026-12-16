@@ -40,6 +40,7 @@ public final class LocalCoreGateway implements AutoCloseable {
 
     private static final Set<String> HOP_HEADERS = Set.of("connection", "keep-alive", "proxy-authenticate",
             "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "host", "content-length", "expect");
+    private final LocalModeAccessFilter admission;
     private final LocalCoreOwnership ownership;
     private final CoreHandler core;
     private final Duration waitForBackend;
@@ -55,17 +56,23 @@ public final class LocalCoreGateway implements AutoCloseable {
 
     public LocalCoreGateway(int port, LocalCoreOwnership ownership, CoreHandler core,
                             String allowedOrigins, boolean allowAll, Duration waitForBackend) throws IOException {
+        this(port, ownership, core, allowedOrigins, allowAll, waitForBackend, "");
+    }
+
+    public LocalCoreGateway(int port, LocalCoreOwnership ownership, CoreHandler core,
+                            String allowedOrigins, boolean allowAll, Duration waitForBackend, String accessToken) throws IOException {
         if (port < 0 || port > 65535 || waitForBackend.isNegative() || waitForBackend.isZero()) {
             throw new IllegalArgumentException("Invalid gateway configuration");
         }
+        this.admission = new LocalModeAccessFilter(true, allowedOrigins, allowAll, accessToken);
         this.ownership = java.util.Objects.requireNonNull(ownership);
         this.core = java.util.Objects.requireNonNull(core);
         this.waitForBackend = waitForBackend;
         var factory = new TomcatServletWebServerFactory(port);
         factory.setAddress(InetAddress.getByName("127.0.0.1"));
         server = factory.getWebServer(context -> {
-            register(context, "localAccess", new LocalModeAccessFilter(true, allowedOrigins, allowAll));
-            register(context, "cors", new CorsConfig.CorsPreflightFilter(CorsConfig.parseOrigins(allowedOrigins), allowAll));
+            register(context, "localAccess", admission);
+            register(context, "cors", new CorsConfig.CorsPreflightFilter(CorsConfig.parseOrigins(allowedOrigins), allowAll, true));
             register(context, "sourceNotice", new SourceCodeNoticeFilter());
             var servlet = context.addServlet("localCore", new HttpServlet() {
                 @Override protected void service(HttpServletRequest request, HttpServletResponse response)
@@ -83,6 +90,14 @@ public final class LocalCoreGateway implements AutoCloseable {
 
     private static void register(jakarta.servlet.ServletContext context, String name, Filter filter) {
         context.addFilter(name, filter).addMappingForUrlPatterns(EnumSet.of(DispatcherType.REQUEST), true, "/*");
+    }
+
+    public void setDeviceVerifier(java.util.function.Predicate<String> verifier) {
+        admission.setDeviceVerifier(verifier);
+    }
+
+    public void setMcpVerifier(java.util.function.Predicate<String> verifier) {
+        admission.setMcpVerifier(verifier);
     }
 
     public int port() { return server.getPort(); }
@@ -139,6 +154,12 @@ public final class LocalCoreGateway implements AutoCloseable {
     private void dispatch(HttpServletRequest request, HttpServletResponse response) throws IOException, ServletException {
         try {
             if (closed || failed) { unavailable(response); return; }
+            // Core routes execute as the local owner. Device callers must reach Spring's
+            // per-user controller checks, even while an early core handler is available.
+            if (!admission.hasLaunchToken(request)) {
+                proxy(request, response, backend.get(waitForBackend.toMillis(), TimeUnit.MILLISECONDS));
+                return;
+            }
             if (ownership.state() == LocalCoreOwnership.State.CORE) {
                 LocalCoreOwnership.CoreLease lease = null;
                 try { lease = ownership.acquireCoreLease(); }

@@ -96,6 +96,10 @@ E2E_BACKEND_PID=""
 if [[ -x "$APP_JAVA" && -f "$APP_BE/app.jar" ]]; then
   E2E_HOME="$QA_HOME/e2e-home"
   rm -rf "$E2E_HOME"; mkdir -p "$E2E_HOME"
+  export AWD_TEST_CREDENTIALS_DIR="$(mktemp -d)"
+  chmod 700 "$AWD_TEST_CREDENTIALS_DIR"
+  export AWD_BACKEND_ACCESS_TOKEN="$(cd "$REPO" && node --input-type=module -e 'import {backendEnv} from "./scripts/testing/local-backend.mjs"; process.stdout.write(backendEnv(process.argv[1]).AWD_BACKEND_ACCESS_TOKEN)' "$APP_BACKEND_PORT")"
+  export SECURITY_CORS_ALLOWED_ORIGINS="http://127.0.0.1:$PORT,http://localhost:$PORT"
   SPRING_PROFILES_ACTIVE=desktop \
   AI_SKILLS_BUILTIN_DIR="$REPO/backend/skills" \
   AI_PLUGINS_BUNDLED_DIR="$REPO/official-plugins" \
@@ -104,7 +108,7 @@ if [[ -x "$APP_JAVA" && -f "$APP_BE/app.jar" ]]; then
     -cp "$APP_BE/app.jar:$APP_BE/lib/*" com.checkba.CheckbaApplication > "$QA_HOME/e2e-backend.log" 2>&1 &
   E2E_BACKEND_PID=$!
   for i in {1..60}; do
-    curl -s "http://127.0.0.1:$APP_BACKEND_PORT/api/account/status" 2>/dev/null | grep -q '"code":0' && { E2E_BACKEND_PORT=$APP_BACKEND_PORT; break }
+    node "$REPO/scripts/testing/local-backend.mjs" "http://127.0.0.1:$APP_BACKEND_PORT/api/account/status" >/dev/null && { E2E_BACKEND_PORT=$APP_BACKEND_PORT; break }
     sleep 3
   done
 fi
@@ -129,6 +133,8 @@ else
   echo "app-e2e not_run：隔离打包版后端不可用（见 $QA_HOME/e2e-backend.log）；不得使用个人默认后端兜底" >> "$REPORT"
 fi
 [[ -n "$E2E_BACKEND_PID" ]] && kill "$E2E_BACKEND_PID" 2>/dev/null
+[[ -n "${AWD_TEST_CREDENTIALS_DIR:-}" ]] && rm -rf "$AWD_TEST_CREDENTIALS_DIR"
+unset AWD_BACKEND_ACCESS_TOKEN
 
 # ---- 汇报：逐项公开状态；只有两项都 passed 才能写全部通过 ----
 section "必需检查结果"

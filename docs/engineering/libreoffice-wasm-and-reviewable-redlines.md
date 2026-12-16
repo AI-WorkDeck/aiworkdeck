@@ -125,15 +125,15 @@ Three design invariants make it safe for real work:
 
 ---
 
-## 8. Try it in 30 seconds or inspect the code
+## 8. Try the authenticated quickstart or inspect the code
 
 Everything described above is open source under `AGPL-3.0-or-later`:
 
-- **Self-contained local demo** (no account, no model key):
+- **Authenticated local quickstart** (automatic demo sign-in, no model key):
   ```bash
-  docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/ai-workdeck/aiworkdeck-demo:latest
+  ./scripts/quickstart.sh
   ```
-  (Or build locally with `docker compose -f demo/compose.yml up --build` — walkthrough in [docs/demo.md](../demo.md).)
+  (From a cloned repository with Java 21, Maven, Node 20+, Docker and a supported browser installed; see [quickstart prerequisites](../getting-started.md). The anonymous Docker entry is retired; existing volumes are preserved.)
 - **Connect Claude Code / Cursor / Claude Desktop:** [docs/mcp-server.md](../mcp-server.md)
 - **Key code pointers:**
   - Worker redline diff & UNO primitives: `frontend/src/zetaoffice/public/office_thread.js`

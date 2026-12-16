@@ -5,6 +5,7 @@
 // dependencies on first browser load and reloads the page mid-test (eng-infra.md: app-e2e red line 2),
 // which makes random steps fail. Load the main routes until the dev-server log stays quiet.
 // usage: node tests/journeys/warm-dev-server.mjs <base> <backend> <uni-log-file>
+import { fetch, backendEnv, authenticatePage } from '../../../scripts/testing/local-backend.mjs'
 import fs from 'node:fs'
 import puppeteer from 'puppeteer-core'
 
@@ -14,6 +15,7 @@ const reloads = () => (fs.readFileSync(LOG, 'utf8').match(/optimized dependencie
 const browser = await puppeteer.launch({ executablePath: process.env.PUPPETEER_EXECUTABLE_PATH, headless: 'new', args: ['--no-sandbox'] })
 try {
   const page = await browser.newPage()
+    await authenticatePage(page, BASE)
   await page.evaluateOnNewDocument((api) => { window.checkbaDesktop = { apiBaseUrl: api, shell: { openExternal: () => Promise.resolve() } } }, BACKEND)
   for (let round = 1; round <= 5; round++) {
     const before = reloads()
