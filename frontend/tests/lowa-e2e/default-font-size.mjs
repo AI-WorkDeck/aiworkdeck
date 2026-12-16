@@ -222,7 +222,8 @@ try {
     // 第一种打开方式失败、走 private:stream 打开的，同样要记下原文件。
     // 截掉一半的 docx：引擎两条打开路径都拒收（同 load-rejected.mjs 的 truncated）
     const rejected = (bytes) => Array.from(bytes.subarray(0, Math.floor(bytes.length / 2)))
-    for (const route of ['打开', '换署名', '换文档被拒', 'stream 打开']) for (const styles of [false, 'a', 'e']) {
+    // 三条附加路径与界面语言无关，只在中文界面跑一遍（这个 CI 作业贴着 25 分钟上限）
+    for (const route of uilang === 'zh-CN' ? ['打开', '换署名', '换文档被拒', 'stream 打开'] : ['打开']) for (const styles of [false, 'a', 'e']) {
       const label = '[' + uilang + '] 中文无缺省（' + (styles || '无样式') + '，' + route + '）改一个字再存'
       const bytes = await longDocx('blank-a4.docx', { styles, line: ZH })
       if (route === 'stream 打开') await ok('debug_force_stream')
