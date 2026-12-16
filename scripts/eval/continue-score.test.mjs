@@ -52,3 +52,20 @@ test('a repeated content sentence still counts next to a placeholder line', () =
   assert.equal(r.dup, true)
 })
 
+
+// #2364 review (P1): only a standalone signature field is skipped. A whole obligation with a blank inside it is content.
+for (const slot of ['[付款期限]', '＿＿日', '___日', '十日']) {
+  test(`a repeated obligation with ${slot} inside the sentence is still a duplicate`, () => {
+    const sentence = `乙方应在${slot}内支付全部货款并承担逾期付款责任。`
+    const partial = `本协议由双方在平等自愿的基础上签署。\n${sentence}\n甲方应配合办理相关手续，`
+    const cont = `并及时提供必要材料。\n${sentence}\n双方另行约定争议解决方式。`
+    const r = scoreDraft(partial + cont, partial, cont)
+    assert.equal(r.raw.repeated, 1)
+    assert.equal(r.shown.dup, true)
+  })
+}
+test('a label-only field with extra text after the blank is content, not a signature field', () => {
+  const partial = '前言部分内容，双方协商一致。\n付款期限：[付款期限]内一次性付清全部货款。\n其他事项，'
+  const cont = '另行约定。\n付款期限：[付款期限]内一次性付清全部货款。'
+  assert.equal(dupOf(partial + cont, partial, cont).dup, true)
+})

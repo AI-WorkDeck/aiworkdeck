@@ -15,14 +15,17 @@ const sentences = (t) => t.split(/(?<=[。！？；\n.!?;])/).map((s) => s.repla
 const norm = (s) => s.replace(/[\s，。、；：！？,.;:!?「」“”"'《》（）()\-—*#]/g, '')
 
 // X39 nightly (12-13 / 12-16 / paid run 12-16, case 1): a lawyer's letter names 「承办律师：[律师姓名]」 in its header
-// and again in its closing signature. A line with a fill-in placeholder is template, not a repeated sentence.
-const isTemplateField = (s) => /\[[^\]\n]{1,24}\]|＿{2,}|_{3,}/.test(s)
+// and again in its closing signature. Only such a standalone fill-in field (a short label, a colon, then only the
+// blank) is skipped; a sentence with a blank inside it (「乙方应在[付款期限]内支付…」) is content and still counts (#2364 review).
+const BLANK = String.raw`(?:\[[^\]\n]{1,24}\]|＿{2,}|_{3,})`
+const SIGNATURE_FIELD = new RegExp(String.raw`^[^\s\[\]＿_：:，。；,.;]{1,10}[：:]${BLANK}[。；;]?$`)
+const isSignatureField = (s) => SIGNATURE_FIELD.test(s.replace(/[*#]/g, ''))
 
 // a continuation counts as a duplicate if it repeats a sentence of the draft, restarts the answer,
 // or (QA N11) opens with the cut line again ("3. 设定严格的…" after "2. 设定严格的")
 export function dupOf(full, partial, cont) {
   const draftSet = new Set(sentences(partial).map(norm))
-  const repeated = sentences(cont).map(norm).filter((s) => s.length >= 8 && draftSet.has(s) && !isTemplateField(s)).length
+  const repeated = sentences(cont).filter((s) => !isSignatureField(s)).map(norm).filter((s) => s.length >= 8 && draftSet.has(s)).length
   const head = norm(full).slice(0, 20)
   const restarted = head.length > 0 && norm(cont).startsWith(head)
   const bare = (l) => norm(l.replace(/^\s*(?:[-*]\s*|\d+[.、)]\s*)+/, ''))

@@ -201,8 +201,10 @@ jobs:
           [ -n "$MODELS" ] && args+=(--models "$MODELS")
           [ -n "$ONLY" ] && args+=(--only "$ONLY")
           node scripts/eval/model-matrix.mjs "${args[@]}"
-      # X39 / QA N11：「继续」不重复已写内容（含续写把断开行另起编号重写）。只在夜跑的 cn 一路跑一次（约 24 次 flash 调用，<$0.01）；
-      # 判分按用户看到的结果（应用同一套接缝去重之后），不达标整个夜跑变红。36 条稿（--repeat 3），门槛 15%（dev-board#2439），约 USD 0.02/晚，--max-usd 0.10 封顶
+      # X39 / QA N11：「继续」不重复已写内容（含续写把断开行另起编号重写）。只在夜跑的 cn 一路跑一次（72 次 flash 调用，12-16 实测一次约 USD 0.0064）；
+      # 判分按用户看到的结果（应用同一套接缝去重之后），不达标整个夜跑变红。36 条稿（--repeat 3），门槛 15%（dev-board#2439）。
+      # --max-usd 0.10 是停止线不是硬上限：花费到线后不再发新调用，最多超出一次调用的费用；回复不带 usage.cost 时直接停（不按免费算）。
+      # 中途停下（到线、HTTP 出错）也会写出已完成的稿和花费，判 ABORTED、步骤变红
       # 手动补跑的夜跑也要完整：workflow_dispatch 在 cn 档、未用 only 过滤、continue_eval 勾选时同样跑
       - name: Continue eval (X39 / QA N11, nightly)
         if: >-
