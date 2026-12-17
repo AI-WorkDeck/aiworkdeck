@@ -206,7 +206,8 @@ public class FileReviewTools implements AgentToolComponent {
         String s = raw.trim().replace('\\', '/');
         while (s.startsWith("/") || s.startsWith("./")) s = s.startsWith("./") ? s.substring(2) : s.substring(1);
         while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        return s.isEmpty() ? null : s;
+        // 「.」「/」= 整个项目（实测模型会这样传）
+        return s.isEmpty() || ".".equals(s) ? null : s;
     }
 
     // ---------------------------------------------------------------- reading

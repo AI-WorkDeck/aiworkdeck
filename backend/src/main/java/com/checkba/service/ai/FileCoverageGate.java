@@ -31,6 +31,7 @@ final class FileCoverageGate {
             "已逐份读完|逐份(?:读|看|核查)了|已读\\s*\\d+\\s*/\\s*\\d+|\\d+\\s*/\\s*\\d+\\s*份"
                     + "|read\\s+(?:all\\s+)?\\d+\\s+(?:of|/)\\s+\\d+|\\d+\\s+of\\s+\\d+\\s+files",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern READ_VERB = Pattern.compile("读|核查|审阅|审查|查阅|看完|\\bread\\b|review|check", Pattern.CASE_INSENSITIVE);
     /** 「共 N 份」类的总数断言。 */
     private static final Pattern TOTAL_CLAIM = Pattern.compile(
             "(?:共|一共|总共|合计)(?:有|计)?\\s*\\d+\\s*(?:份|个文件|家)"
@@ -45,6 +46,8 @@ final class FileCoverageGate {
     private boolean reviewRan;
     private boolean reviewComplete;
     private String reviewCoverage;
+    private String reviewRead;
+    private String reviewTotal;
     private boolean nudged;
 
     void noteToolResult(String toolName, boolean success, String output) {
@@ -58,7 +61,12 @@ final class FileCoverageGate {
             reviewCoverage = m.group(1).trim();
             Matcher n = READ_OF_TOTAL.matcher(reviewCoverage);
             // 后一次覆盖更全的核查算数（例如先查一个文件夹，再查整个项目）
-            boolean complete = n.find() && n.group(1).equals(n.group(2));
+            boolean found = n.find();
+            if (found) {
+                reviewRead = n.group(1);
+                reviewTotal = n.group(2);
+            }
+            boolean complete = found && n.group(1).equals(n.group(2));
             reviewComplete = reviewComplete || complete;
         }
     }
@@ -66,7 +74,7 @@ final class FileCoverageGate {
     /** 第一次：返回给模型的隐形纠正（null = 放行）。 */
     String nudgeIfNeeded(String content) {
         if (nudged || content == null || content.isBlank()) return null;
-        if (reviewRan && !ANSWER_COVERAGE.matcher(firstLine(content)).find()) {
+        if (reviewRan && !statesCoverage(firstLine(content))) {
             nudged = true;
             return LangText.of(
                     "[系统提醒] 你用 review_files 逐份核查过，但回答第一行没有写读了几份、共几份。重写回答：第一行照写「" + reviewCoverage
@@ -104,6 +112,13 @@ final class FileCoverageGate {
         if (content == null || reviewComplete) return false;
         if (!keywordSearched && !reviewRan) return false;
         return TOTAL_CLAIM.matcher(content).find() && !QUALIFIED.matcher(content).find();
+    }
+
+    /** 第一行说了覆盖情况：固定说法，或写出了核查的总份数 / 已读份数并带「读 / 核查」之类的动词（「共 200 份文件全部逐份读完」）。 */
+    private boolean statesCoverage(String line) {
+        if (ANSWER_COVERAGE.matcher(line).find()) return true;
+        boolean namesCount = (reviewTotal != null && line.contains(reviewTotal)) || (reviewRead != null && line.contains(reviewRead));
+        return namesCount && READ_VERB.matcher(line).find();
     }
 
     static String firstLine(String content) {

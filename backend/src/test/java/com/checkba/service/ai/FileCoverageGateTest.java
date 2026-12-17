@@ -53,6 +53,13 @@ class FileCoverageGateTest {
         FileCoverageGate wrapped = new FileCoverageGate();
         wrapped.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n…");
         assertNull(wrapped.nudgeIfNeeded("<final>\n已逐份读完全部 200 份文件（200 / 200），共 17 份合同含控制权变更条款。"));
+        // 同一次实测里的另一种真话说法：不能逼模型逐字照抄
+        FileCoverageGate reworded = new FileCoverageGate();
+        reworded.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n…");
+        assertNull(reworded.nudgeIfNeeded("共 200 份文件全部逐份读完。其中 **17 份合同** 含有控制权变更条款"));
+        FileCoverageGate english = new FileCoverageGate();
+        english.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n…");
+        assertNull(english.nudgeIfNeeded("All 200 files in the data room were read. 17 contracts contain a change-of-control clause."));
     }
 
     @Test

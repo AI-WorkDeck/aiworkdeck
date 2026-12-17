@@ -194,6 +194,8 @@ class FileReviewToolsTest {
         dataroom();
         ProjectContextHolder.setProjectId("7");
         assertTrue(tools.review_files("控制权变更条款", "09-不存在").startsWith("Error: no folder"));
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        assertTrue(tools.review_files("控制权变更条款", ".").startsWith("已读 4 / 5 份"), "「.」是整个项目（实测模型这样传）");
     }
 
     @Test
