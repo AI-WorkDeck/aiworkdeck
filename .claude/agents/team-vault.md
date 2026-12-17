@@ -82,6 +82,9 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 
 地雷：源文件夹只读，测试 `originalFilesAreNeverModified` 守着（哈希 + mtime）；源文件夹不能在知识库里（`source_is_vault`），知识库在源文件夹里时跳过该子树。用户可见中文不出现 Markdown/索引 等词（`tests/vault/vault-onboarding-2007.test.mjs`）。
 
+## 搜索没命中的下一步（dev-board#2467，走查 VA6）
+- 左栏搜索只做精确匹配（「控制权」搜不到「控制权变动」）。没命中时 `VaultWorkspace` 写「没有完全匹配“…”的笔记。」并给「按意思问知识库」：经注入的 `askVaultAi`（project-overview provide，与首次引导同一入口）把 `vault.askVaultPrompt` 发给 AI，AI 用 `vault_search` / `vault_read` 检索作答。无项目态由 `resolveChatInterface` 提示需要先开项目。
+
 ## 已知地雷
 
 - 本机在含空格的 worktree 路径里跑 `mvn test` 会挂（surefire fork）；拷到无空格目录跑，见 KB `awd-ci-and-pr-hygiene`。
