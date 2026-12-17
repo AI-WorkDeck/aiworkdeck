@@ -342,7 +342,7 @@
         <view
           v-for="turn in chatTurns"
           :key="turn.key"
-          v-memo="[turn, isStreaming, bubbles.length,
+          v-memo="[turn, isStreaming, bubbles.length, reviewRunsVersion,
                    turn.user && turn.user.bubble.contentHtml,
                    turn.user && turn.user.bubble.content,
                    turn.user && turn.user.bubble.displayContent,
@@ -444,7 +444,7 @@
           <!-- Assistant Message (Root Bubble) -->
           <div v-else-if="msg.role === 'ASSISTANT'" class="assistant-root-wrapper">
              <RootBubble
-               :bubble="msg"
+               :bubble="reviewBubbleView(turn, msg)"
                :user-message="turn.user?.bubble.content || ''"
                :is-latest="index === bubbles.length - 1"
                :review-states="reviewStates"
@@ -462,6 +462,12 @@
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
+             <!-- 「审合同并修订」结果卡（dev-board#2460）：挂在这一轮最后一条回答下 -->
+             <ReviewResultCard v-if="reviewCardFor(turn, msg)" v-bind="reviewCardFor(turn, msg)"
+                               :busy="isStreaming || reviewActionBusy"
+                               @adopt="i => adoptDecision(turn, i)" @keep="i => keepDecision(turn, i)"
+                               @copy="copyDecisionsForClient(turn)" @export="openReviewExport(turn)"
+                               @open-file="f => $emit('open-file', { name: f.name, fileId: f.id })" />
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
              <view v-if="showRunUndo(msg, index)" class="run-undo-row">
                 <text v-if="runUndo.state === 'done'" class="run-undo-done">{{ $t('chat.undoRunDoneLabel') }}</text>
@@ -475,6 +481,9 @@
       </view>
       </div>
       <ChatTurnRail :turns="chatTurns" :active-key="activeTurnKey" @jump="handleTurnJump" />
+      <ReviewExportDialog v-if="reviewExport.open" :names="reviewExport.names" :output="reviewExport.output" :source="reviewExport.source"
+                          :pending="reviewExport.pending" :busy="reviewExport.busy" :error="reviewExport.error"
+                          @close="reviewExport.open = false" @export="runReviewExport" />
     </div>
     <!-- 定位条住在消息列表与输入区之间的留白带里（dev-board#870）：原来是贴着列表底边的
          0 高度浮层，列表一往上滚按钮就压在过程卡/正文上。留白带常驻（有消息就在），
@@ -1044,7 +1053,11 @@ import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
-import { batchCopyFiles, renameFile, getFileText } from '@/services/api.js'
+import ReviewResultCard from './chat/ReviewResultCard.vue'
+import ReviewExportDialog from './chat/ReviewExportDialog.vue'
+import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
+import { copyToClipboard } from '@/utils/chatClipboard.js'
+import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
 import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
@@ -1095,7 +1108,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -2430,6 +2443,11 @@ export default {
         pendingWorkflowSkillId.value = workflow ? workflow.id : 'contract-review'
         reviewTask.open = false
         const accepted = await handleSubmit()
+        if (accepted) {
+          reviewRuns[accepted] = { projectId: String(props.projectId), copyId: copy.id, copyName: finalName, sourceName: file.name,
+            parentId: file.parentId ?? null, startedAt: Date.now(), decisions: {}, exported: [] }
+          saveReviewRuns()
+        }
         if (!accepted) {
           // 没发出去（余额不足、上传中等）：卡片回来，选择都在，副本也留着
           reviewTask.open = true
@@ -2441,6 +2459,174 @@ export default {
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
+      }
+    }
+
+    // ── 结果卡（流程一第 3–4 步）：按发出消息的 clientRequestId 记在本机，刷新后还在 ──
+    const REVIEW_RUNS_KEY = 'awd.reviewRuns.v1'
+    const reviewRuns = reactive((() => {
+      try { return JSON.parse(localStorage.getItem(REVIEW_RUNS_KEY) || '{}') || {} } catch (e) { return {} }
+    })())
+    const reviewRunsVersion = ref(0)
+    const saveReviewRuns = () => {
+      reviewRunsVersion.value++
+      try {
+        const keep = Object.entries(reviewRuns).sort((a, b) => (b[1].startedAt || 0) - (a[1].startedAt || 0)).slice(0, 50)
+        localStorage.setItem(REVIEW_RUNS_KEY, JSON.stringify(Object.fromEntries(keep)))
+      } catch (e) { /* 本机存不下只影响刷新后的状态 */ }
+    }
+    const reviewActionBusy = ref(false)
+    const reviewRunOf = (turn) => {
+      const id = turn && turn.user && turn.user.bubble && turn.user.bubble.clientRequestId
+      return id && reviewRuns[id] ? { id, run: reviewRuns[id] } : null
+    }
+    const isLastAnswerOf = (turn, msg) => {
+      const list = (turn && turn.assistants) || []
+      const last = list[list.length - 1]
+      return !!last && last.bubble === msg
+    }
+    // 跑完那一刻记下用时（刷新回来的历史不再改）
+    watch(() => isStreaming.value, (streaming) => {
+      if (streaming) return
+      let changed = false
+      for (const turn of chatTurns.value) {
+        const hit = reviewRunOf(turn)
+        if (hit && !hit.run.finishedAt && turn.assistants && turn.assistants.length) { hit.run.finishedAt = Date.now(); changed = true }
+      }
+      if (changed) saveReviewRuns()
+    })
+    const decisionsCache = new WeakMap()
+    const decisionsOf = (msg) => {
+      const content = String(msg.content || '')
+      const hit = decisionsCache.get(msg)
+      if (hit && hit.content === content) return hit.parsed
+      const parsed = parseDecisions(content)
+      decisionsCache.set(msg, { content, parsed, view: parsed.items.length ? { ...msg, content: parsed.text } : msg })
+      return parsed
+    }
+    const reviewDone = (turn, msg) => !!reviewRunOf(turn) && isLastAnswerOf(turn, msg) && !msg.isStreaming
+      && !(isStreaming.value && turn === chatTurns.value[chatTurns.value.length - 1]) && !!String(msg.content || '').trim()
+    // 结果卡已经逐项列出「需要你定」，回答里不再重复那几行
+    const reviewBubbleView = (turn, msg) => {
+      if (!reviewDone(turn, msg)) return msg
+      decisionsOf(msg)
+      return decisionsCache.get(msg).view
+    }
+    const reviewCardFor = (turn, msg) => {
+      if (!reviewDone(turn, msg)) return null
+      const { run } = reviewRunOf(turn)
+      const items = decisionsOf(msg).items
+      const edits = (turn.assistants || []).reduce((n, a) => n + countEdits(a.bubble.processes), 0)
+      const time = formatDuration(t, (run.finishedAt || Date.now()) - run.startedAt)
+      return {
+        summary: edits > 0
+          ? t('chat.reviewResultSummary', { count: edits, output: run.copyName, time })
+          : t('chat.reviewResultSummaryNone', { output: run.copyName, time }),
+        decisions: items,
+        states: items.map((_, i) => run.decisions[i]),
+        exported: run.exported || [],
+      }
+    }
+    const pendingDecisions = (turn) => {
+      const hit = reviewRunOf(turn)
+      const msg = turn.assistants[turn.assistants.length - 1].bubble
+      return hit ? decisionsOf(msg).items.filter((_, i) => !hit.run.decisions[i]) : []
+    }
+    const keepDecision = (turn, i) => {
+      const hit = reviewRunOf(turn)
+      if (!hit) return
+      hit.run.decisions[i] = 'kept'
+      saveReviewRuns()
+    }
+    const adoptDecision = async (turn, i) => {
+      const hit = reviewRunOf(turn)
+      if (!hit || reviewActionBusy.value || isStreaming.value) return
+      const item = decisionsOf(turn.assistants[turn.assistants.length - 1].bubble).items[i]
+      if (!item) return
+      reviewActionBusy.value = true
+      try {
+        // 采纳要改的是我方修订稿：先切过去，没切到不发
+        emit('open-file', { name: hit.run.copyName, fileId: hit.run.copyId })
+        if (!(await waitForActiveTab(hit.run.copyId))) {
+          uni.showToast({ title: t('chat.reviewAdoptOpenFailed', { output: hit.run.copyName }), icon: 'none' })
+          return
+        }
+        switchToAgentForTask()
+        pendingTaskMessage.value = { prompt: adoptPrompt(t, item, hit.run.copyName), display: t('chat.reviewAdoptDisplay', { clause: item.clause }) }
+        if (await handleSubmit()) {
+          hit.run.decisions[i] = 'adopted'
+          saveReviewRuns()
+        }
+      } finally {
+        pendingTaskMessage.value = null
+        reviewActionBusy.value = false
+      }
+    }
+    const copyDecisionsForClient = (turn) => {
+      const items = pendingDecisions(turn)
+      if (items.length) copyToClipboard(clientText(t, items))
+    }
+    const reviewExport = reactive({ open: false, turn: null, names: { redline: '', clean: '' }, output: '', source: '', pending: 0, busy: false, error: '' })
+    // 与「我方修订」同一条规矩：中文文件名配中文后缀
+    const reviewCleanSuffixFor = (name) => {
+      const suffix = t('chat.reviewCleanSuffix')
+      return /[\u4e00-\u9fff]/.test(name || '') && !/[\u4e00-\u9fff]/.test(suffix) ? '清洁稿' : suffix
+    }
+    const openReviewExport = (turn) => {
+      const hit = reviewRunOf(turn)
+      if (!hit) return
+      Object.assign(reviewExport, {
+        open: true, turn, names: exportNames(hit.run.copyName, reviewCleanSuffixFor(hit.run.copyName)),
+        output: hit.run.copyName, source: hit.run.sourceName, pending: pendingDecisions(turn).length, busy: false, error: '',
+      })
+    }
+    const runReviewExport = async ({ redline, clean }) => {
+      const hit = reviewRunOf(reviewExport.turn)
+      if (!hit || reviewExport.busy) return
+      const { run } = hit
+      reviewExport.busy = true
+      reviewExport.error = ''
+      try {
+        // 编辑器里还没落盘的修改先存下来，导出的是现在的样子
+        if (String(props.activeTab?.id) === String(run.copyId) && typeof props.flushActiveDocument === 'function') {
+          try { await props.flushActiveDocument(run.copyId, { timeoutMs: 3000 }) } catch (e) { /* 存不上就按磁盘上的导出 */ }
+        }
+        const folderName = t('chat.reviewExportFolder')
+        const resp = await getProjectFiles(props.projectId, null, true)
+        const tree = Array.isArray(resp) ? resp : (resp?.data || [])
+        let folder = tree.find(f => f.isFolder && f.name === folderName && String(f.parentId ?? '') === String(run.parentId ?? ''))
+        if (!folder) {
+          const made = await createFolder(props.projectId, run.parentId ?? null, folderName)
+          folder = made?.data || made
+          if (!folder || folder.id == null) throw new Error('folder not created')
+        }
+        const out = []
+        if (redline) {
+          const res = await batchCopyFiles(props.projectId, [Number(run.copyId)], folder.id)
+          const created = (res?.data?.files || res?.files || [])[0]
+          if (!created || created.id == null) throw new Error('copy returned no file')
+          let name = created.name || reviewExport.names.redline
+          if (name !== reviewExport.names.redline) {
+            const renamed = await renameFile(props.projectId, created.id, reviewExport.names.redline)
+            name = renamed?.data?.name || renamed?.name || reviewExport.names.redline
+          }
+          out.push({ id: String(created.id), name })
+        }
+        if (clean) {
+          const res = await cleanCopyFile(props.projectId, run.copyId, folder.id, reviewExport.names.clean)
+          const created = res?.data || res
+          if (!created || created.id == null) throw new Error('clean copy returned no file')
+          out.push({ id: String(created.id), name: created.name || reviewExport.names.clean })
+        }
+        run.exported = out
+        saveReviewRuns()
+        emit('files-imported', { projectId: props.projectId })
+        reviewExport.open = false
+      } catch (e) {
+        console.warn('[review-export] failed', e)
+        reviewExport.error = t('chat.reviewExportFailed')
+      } finally {
+        reviewExport.busy = false
       }
     }
 
@@ -3352,7 +3538,7 @@ export default {
       await restoreCarriedTags(contextFilesToShow, { clearText: draftUnchanged })
 
       scrollToBottom()
-      return true
+      return attempt.clientRequestId || true
     }
 
     // ---- 长任务可控（停止本轮 / 停止单个后台任务）----
@@ -5293,6 +5479,8 @@ export default {
        homeTasks,
        applyHomeTask,
        reviewTask,
+       reviewRunsVersion, reviewActionBusy, reviewBubbleView, reviewCardFor, adoptDecision, keepDecision,
+       copyDecisionsForClient, openReviewExport, runReviewExport, reviewExport,
        pickReviewFile,
        openReviewTask,
        closeReviewTask,

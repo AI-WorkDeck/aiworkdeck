@@ -47,6 +47,13 @@ public class ProjectFileController {
         this.projectFilePdfService = projectFilePdfService;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileCleanCopyService cleanCopyService;
+
+    void setCleanCopyServiceForTest(com.checkba.service.ProjectFileCleanCopyService cleanCopyService) {
+        this.cleanCopyService = cleanCopyService;
+    }
+
     /**
      * 单机模式判别位。import-local 让调用方指名服务器磁盘上的绝对路径，
      * 只有「服务器就是用户这台电脑」时才成立，故仅 desktop profile 打开。
@@ -644,6 +651,37 @@ public class ProjectFileController {
         result.put("data", created);
         // dev-board#1967：Word 按最终稿视图转出时隐去的未处理修订数，前端据此提示
         result.put("revisionsHidden", conversion.revisionsHidden());
+        return result;
+    }
+
+    /**
+     * 「导出对外稿 → 清洁稿」（dev-board#2460）：接受全部修订、去掉批注，另存为新文件。源文件不动。
+     * POST /api/projects/{projectId}/files/{fileId}/clean-copy  body: {"parentId": 12, "name": "…-清洁稿.docx"}
+     */
+    @PostMapping("/{fileId}/clean-copy")
+    public Map<String, Object> cleanCopy(
+            @PathVariable Long projectId,
+            @PathVariable Long fileId,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) {
+            throw new UnauthorizedException("请先登录");
+        }
+        checkFileWriteAccess(projectId, userId);
+        checkFileInProject(fileId, projectId);
+        if (cleanCopyService == null) throw new IllegalStateException("clean copy unavailable");
+        Object parent = body == null ? null : body.get("parentId");
+        Long parentId = parent == null || String.valueOf(parent).isBlank() ? null : Long.valueOf(String.valueOf(parent));
+        String name = body == null || body.get("name") == null ? null : String.valueOf(body.get("name"));
+        var copy = cleanCopyService.create(projectId, fileId, parentId, name, userId);
+        triggerPostFileCreationHooks(projectId, copy.file(), userId);
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 0);
+        result.put("message", com.checkba.service.LangText.of("已生成清洁稿", "Clean copy created"));
+        result.put("data", copy.file());
+        result.put("revisionsAccepted", copy.revisions());
+        result.put("commentsRemoved", copy.comments());
         return result;
     }
 
