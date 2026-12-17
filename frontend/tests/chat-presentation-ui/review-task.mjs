@@ -293,6 +293,13 @@ try {
   assert.match(await text('.export-dialog'), /还有 1 项商业条款没定，导出稿里按原文保留。/)
   assert.match(await text('.export-dialog'), /东岳电子-保密协议-清洁稿\.docx/)
   assert.match(await text('.export-dialog'), /从“东岳电子-保密协议-我方修订v1.docx”导出，“东岳电子-保密协议-对方稿.docx”没有改过。/)
+  // 勾选框是按钮（uni-app 的 input 不认 checkbox，真机上显示成文字「true」）：点一下取消、再点勾上
+  assert.equal(await page.$eval('[data-export-clean]', el => el.tagName + ':' + el.getAttribute('aria-checked')), 'BUTTON:true')
+  await page.click('[data-export-clean]')
+  assert.equal(await page.$eval('[data-export-clean]', el => el.getAttribute('aria-checked')), 'false')
+  await page.click('[data-export-clean]')
+  assert.equal(await page.$eval('[data-export-clean]', el => el.getAttribute('aria-checked')), 'true')
+  assert.doesNotMatch(await text('.export-dialog'), /true/)
   await panel('export-light')
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => !document.querySelector('.export-dialog'))

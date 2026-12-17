@@ -4,6 +4,8 @@
 // 从最终汇报里取出「需要你定」各项、数改动、拼「采纳建议」与「先问客户」的文字、导出文件名。
 
 const BAR = '｜'
+const LEAD_NOW = /^(?:现在(?:的写法)?|現在(?:的寫法)?|now|currently)\s*[:：]?\s*/i
+const LEAD_SUGGEST = /^(?:建议(?:改为|改成)?|建議(?:改為|改成)?|suggest(?:ed|ion)?|change to)\s*[:：]?\s*/i
 const BULLET = /^\s*(?:[-*•·]|\d+[.、)）])\s*/
 
 /** 一行是不是「条款｜现在｜建议｜理由」。 */
@@ -12,7 +14,8 @@ function itemOf(line) {
   const parts = body.split(BAR).map(s => s.trim().replace(/^\*\*|\*\*$/g, '').trim())
   if (parts.length !== 4 || parts.some(p => !p)) return null
   const [clause, now, suggest, reason] = parts
-  return { clause, now, suggest, reason }
+  // 卡片上已经有「现在」「建议」两个字，模型自己再写一遍就去掉（「建议建议改为…」）
+  return { clause, now: now.replace(LEAD_NOW, '') || now, suggest: suggest.replace(LEAD_SUGGEST, '') || suggest, reason }
 }
 
 /**

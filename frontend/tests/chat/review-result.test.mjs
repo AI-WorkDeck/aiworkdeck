@@ -59,3 +59,8 @@ test('duration, client text, adopt prompt and export names', () => {
     { redline: '东岳电子-保密协议-我方修订v1.docx', clean: '东岳电子-保密协议-清洁稿.docx' })
   assert.deepEqual(exportNames('NDA-our-redline-v2.docx', 'clean'), { redline: 'NDA-our-redline-v2.docx', clean: 'NDA-clean.docx' })
 })
+
+test('a decision that repeats the card labels drops them (live run wrote 建议建议改为…)', () => {
+  const { items } = parseDecisions('第三条｜现在：永久有效｜建议改为：自生效之日起三年｜负担过重\nClause 8｜Currently: Party A courts｜Suggest: arbitration｜neutral')
+  assert.deepEqual(items.map(i => [i.now, i.suggest]), [['永久有效', '自生效之日起三年'], ['Party A courts', 'arbitration']])
+})
