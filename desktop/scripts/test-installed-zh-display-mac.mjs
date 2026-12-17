@@ -83,7 +83,8 @@ async function measure(label) {
   const wv = await page.evaluate(`(() => { const w = [...document.querySelectorAll('webview')].find(e => e.getClientRects().length && e.getBoundingClientRect().width > 300); if (!w) return null; const q = w.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height * 0.35 } })()`)
   assert(wv, 'Editor webview not visible')
   // Wait until the editor is editable: the read-only "rendering" banner is gone and the toolbar shows a font.
-  await until(() => page.evaluate(`!document.body.innerText.includes('正在渲染文档') && [...document.querySelectorAll('.etb-field.w110 .etb-field-t')].some(e => e.getClientRects().length && e.textContent.trim())`), 'editable editor toolbar', 240)
+  // The toolbar first shows placeholders (段落样式 / 字体 / —) until the engine reports the cursor's format.
+  await until(() => page.evaluate(`!document.body.innerText.includes('正在渲染文档') && [...document.querySelectorAll('.etb-field.w110 .etb-field-t')].some(e => e.getClientRects().length && e.textContent.trim() && !['字体', 'Font'].includes(e.textContent.trim())) && !['', '—', '-'].includes((document.querySelector('.etb-step-v')?.textContent || '').trim())`), 'editable editor toolbar with the cursor format', 240)
   await click(wv.x, wv.y); await sleep(1500)
   const pick = sel => `([...document.querySelectorAll('${sel}')].find(e => e.getClientRects().length) || {}).textContent?.trim() || ''`
   // The toolbar has two dropdown fields: paragraph style (正文) then font name.
