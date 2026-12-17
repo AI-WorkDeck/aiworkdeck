@@ -18,30 +18,31 @@
 # 2026-12-05 dev-board#1985：task_create / task_update 增加必填的 dateBasis + dateSource 与日期规则（typical 档各 +272 token）
 # 2026-12-06 dev-board#1998/#1992：save_memory 描述加「团队规矩 → scope=team/firm」（各行约 +100 token）；同时对齐 master 已漂移的 lowa-xlsx/typical（54 个）与 ask 三行（+19，与本改动无关）
 # 2026-12-10 dev-board#2151：slide_set_shape_text / slide_add_text_box 描述加「- 」要点写法与回包 level/bullet 说明（lowa-pptx 三行约 +300 token）；其余非 ask 行各 +28（容差内，这些宿主不下发这两个工具），一并对齐实测
-lowa-docx,neutral,33,7693
-lowa-docx,typical,42,10782
-lowa-docx,worst,35,8030
-lowa-xlsx,neutral,34,8508
+# 2026-12-17 dev-board#2467：review_files 进核心集（问一批文件时逐份读完，走查 AG1），各宿主 +1 工具、约 +185 token；ask 档同（只读，问答模式也给）
+lowa-docx,neutral,34,7942
+lowa-docx,typical,43,11031
+lowa-docx,worst,36,8279
+lowa-xlsx,neutral,35,8693
 lowa-xlsx,typical,54,13776
-lowa-xlsx,worst,36,8845
-lowa-pptx,neutral,35,9046
+lowa-xlsx,worst,37,9030
+lowa-pptx,neutral,36,9231
 lowa-pptx,typical,40,11047
 lowa-pptx,worst,37,9383
-lowa-nofile,neutral,23,5418
-lowa-nofile,typical,27,7216
-lowa-nofile,worst,25,5755
-office-word,neutral,28,6383
-office-word,typical,32,8181
-office-word,worst,30,6720
-office-excel,neutral,26,6218
-office-excel,typical,30,8016
-office-excel,worst,28,6555
-office-ppt,neutral,25,5975
-office-ppt,typical,29,7773
-office-ppt,worst,27,6312
-none,neutral,19,4550
-none,typical,23,6348
-none,worst,21,4887
-ask,neutral,8,1272
-ask,typical,8,1272
-ask,worst,8,1272
+lowa-nofile,neutral,24,5603
+lowa-nofile,typical,28,7401
+lowa-nofile,worst,26,5940
+office-word,neutral,29,6568
+office-word,typical,33,8366
+office-word,worst,31,6905
+office-excel,neutral,27,6403
+office-excel,typical,31,8201
+office-excel,worst,29,6740
+office-ppt,neutral,26,6160
+office-ppt,typical,30,7958
+office-ppt,worst,28,6497
+none,neutral,20,4735
+none,typical,24,6533
+none,worst,22,5072
+ask,neutral,9,1457
+ask,typical,9,1457
+ask,worst,9,1457

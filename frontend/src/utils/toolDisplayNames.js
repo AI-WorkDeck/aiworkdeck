@@ -98,6 +98,7 @@ const NAMES = {
   search_project_files: { zh: '搜索项目文件', en: 'Search files' },
   search_across_projects: { zh: '跨项目搜索文件', en: 'Search files across projects' },
   search_project_content: { zh: '搜索文件内容', en: 'Search file contents' },
+  review_files: { zh: '逐份核查文件', en: 'Review every file' },
   search_across_projects: { zh: '跨项目检索', en: 'Search across projects' },
   read_file: { zh: '读取文件', en: 'Read file' },
   extract_file_text: { zh: '提取文档全文', en: 'Extract document text' },

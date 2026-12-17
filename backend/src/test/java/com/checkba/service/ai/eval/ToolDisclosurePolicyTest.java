@@ -318,7 +318,8 @@ class ToolDisclosurePolicyTest {
                     (1 - (double) ToolSchemaBudgetTest.wireBytes(narrowed)
                             / ToolSchemaBudgetTest.wireBytes(e.getValue())) * 100,
                     core.get(e.getKey()));
-            assertTrue(narrowed.size() <= 32, e.getKey() + " 的核心集有 " + narrowed.size() + " 个，收窄失去意义："
+            // 33（dev-board#2467）：review_files 进通用段，xlsx 会话从 32 到 33；问一批文件时逐份读完是阻断级修复，不能靠关键词碰运气
+            assertTrue(narrowed.size() <= 33, e.getKey() + " 的核心集有 " + narrowed.size() + " 个，收窄失去意义："
                     + core.get(e.getKey()));
             assertTrue(core.get(e.getKey()).containsAll(List.of(ToolDisclosurePolicy.CATALOG_TOOL,
                             "doc_list_project_files", "extract_file_text", "ask_user", "todo_write")),

@@ -41,6 +41,21 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ContextAssemblerService {
 
+    /**
+     * 问一批文件时的规则（dev-board#2467，走查 AG1/AG2）：逐份读完范围内每一份、首行写覆盖率、没读全不说「共 N 份」、
+     * 同义说法也算。收尾闸 {@link FileCoverageGate} 兜底「共 N 份」。
+     */
+    static final String BATCH_QUESTION_RULE_ZH = "**问题针对一批文件时（「哪些合同有 X」「所有 / 每份文件里有没有 X」「数据室里查 X」），"
+            + "用 review_files 逐份读完范围内的每一份，不能只用 search_project_content 关键词搜一下就作答。** "
+            + "回答第一行写读了几份、共几份（照抄 review_files 回执的覆盖情况）；没读全不能说「共 N 份」。"
+            + "每个结论写出文件名。同一类条款换了说法也算：如控制权变更还包括「控制权变动」「股东结构变化视为转让」「实际控制人保持不变」。\n\n";
+    static final String BATCH_QUESTION_RULE_EN = "**When a question targets a batch of files (\"which contracts have X\", \"does any / every file mention X\", "
+            + "\"check the data room for X\"), read every file in scope with review_files; never answer from a search_project_content keyword search alone.** "
+            + "The first line of the answer states how many files were read out of how many (copy the coverage line from the review_files result); "
+            + "do not write \"N in total\" unless every file was read. Name the file for each finding. Count clauses that say the same thing in other words "
+            + "(e.g. change of control also covers \"控制权变动\", a shareholding change deemed an assignment, a promise that the actual controller stays unchanged).\n\n";
+
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ContextAssemblerService.class);
 
     private final LegalTools legalTools;
@@ -1146,6 +1161,8 @@ public class ContextAssemblerService {
                 systemText.append(nativeProtocol
                         ? "(issue several tool calls in one response); one call per turn burns the step budget.\n\n"
                         : "(emit several `<tool_code>` blocks back to back); one call per turn burns the step budget.\n\n");
+                // 问一批文件（dev-board#2467，走查 AG1/AG2）：关键词搜索 17 份只找到 6 份却答「共 6 份」
+                systemText.append(BATCH_QUESTION_RULE_EN);
             } else {
                 systemText.append("**整理文件夹、归档、把多份文件按类别归类时，必须用批量移动工具（files 类目）一次提交一批");
                 systemText.append("（每批最多 50 条），不要逐个调用移动或建文件夹工具。** ");
@@ -1164,6 +1181,7 @@ public class ContextAssemblerService {
                 systemText.append(nativeProtocol
                         ? "（在同一次响应里发出多个工具调用），一轮一个地挤牙膏会白白烧掉步数预算。\n\n"
                         : "（连续输出多个 `<tool_code>` 块），一轮一个地挤牙膏会白白烧掉步数预算。\n\n");
+                systemText.append(BATCH_QUESTION_RULE_ZH);
             }
         }
 

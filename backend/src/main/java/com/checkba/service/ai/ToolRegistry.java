@@ -179,6 +179,7 @@ public class ToolRegistry {
             Map.entry("get_law_article", "Look up article"),
             Map.entry("search_project_files", "Search files"),
             Map.entry("search_project_content", "Search file contents"),
+            Map.entry("review_files", "Review every file"),
             Map.entry("read_file", "Read file"),
             Map.entry("extract_file_text", "Extract document text"),
             Map.entry("list_attached_files", "List turn attachments"),

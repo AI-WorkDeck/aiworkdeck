@@ -6,6 +6,7 @@ capability_install,builtin,capability,ALL,write,N,Y,2,305,48,zh,mixed,keep,capab
 capability_select,builtin,capability,ALL,write,N,Y,2,145,28,zh,mixed,keep+rewrite-desc,capability_select,developer,N,N,N,N,N,N,N,N,N,body mixed
 doc_restore_checkpoint,builtin,doc,LOWA,destructive,cond,Y,2,188,43,zh,zh,keep,doc_restore_checkpoint,docx-edit,C,C,Y,N,N,N,N,N,N,state-conditional core: offered once a checkpoint exists (pptx: always)
 search_project_content,builtin,search,ALL,read,Y,Y,4,288,76,zh,en,keep,search_project_content,files,Y,Y,Y,Y,Y,Y,Y,Y,Y,V1: description rewritten to the A5 template
+review_files,builtin,search,ALL,read,Y,Y,2,180,52,zh,zh,new,review_files,files,Y,Y,Y,Y,Y,Y,Y,Y,N,dev-board#2467: read every file in scope for batch questions (AG1)
 list_contributed_templates,builtin,template,ALL,read,N,Y,0,93,25,zh,zh,keep,list_contributed_templates,template,N,N,N,N,N,N,N,N,Y,"single job, zh, short first line"
 create_file_from_template,builtin,template,ALL,write,N,Y,4,177,26,zh,zh,keep,create_file_from_template,template,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 dd_export,builtin,evidence,ALL,write,N,Y,3,263,32,zh,mixed,keep+rewrite-desc,dd_export,evidence,N,N,N,N,N,N,N,N,N,"overwrites deliverables in place -> declare access explicitly, consider confirm; body mixed"

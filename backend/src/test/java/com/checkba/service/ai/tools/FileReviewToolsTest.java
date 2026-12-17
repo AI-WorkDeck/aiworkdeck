@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.tools;
+
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.file.ProjectFileTextExtractor;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+/**
+ * review_files（dev-board#2467，走查 AG1）：范围内每一份都要有结论；漏答的单独重问；打不开的记为未读；
+ * 回执第一行是覆盖情况，没读全时明确不许说「共 N 份」。模型用一个按正文判断的假核查员代替。
+ */
+class FileReviewToolsTest {
+
+    private final ProjectFileRepository repo = Mockito.mock(ProjectFileRepository.class);
+    private final ProjectFileTextExtractor extractor = Mockito.mock(ProjectFileTextExtractor.class);
+    private final ChatModelFactory models = Mockito.mock(ChatModelFactory.class);
+    private final TokenUsageService usage = Mockito.mock(TokenUsageService.class);
+    private final FileReviewTools tools = new FileReviewTools(repo, extractor, models, usage);
+
+    @AfterEach
+    void clear() {
+        ProjectContextHolder.clear();
+    }
+
+    private static ProjectFile row(long id, String name, Long parentId, boolean folder) {
+        ProjectFile f = new ProjectFile();
+        f.setId(id);
+        f.setName(name);
+        f.setParentId(parentId);
+        f.setProjectId(7L);
+        f.setIsFolder(folder);
+        f.setFileType(folder ? "folder" : "docx");
+        return f;
+    }
+
+    /** 假核查员：正文里有「实际控制人保持不变」或「控制权」就判命中，并原样摘出那一句。dropFirst 时第一次漏答包里第一份。 */
+    private static ChatLanguageModel judge(AtomicBoolean dropFirst, List<String> prompts) {
+        return new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                String prompt = ((UserMessage) messages.get(0)).singleText();
+                synchronized (prompts) { prompts.add(prompt); }
+                Matcher m = Pattern.compile("<<<([0-9a-f]+#(\\d+))>>> [^\\n]*\\n([^<]*)").matcher(prompt);
+                List<String> out = new ArrayList<>();
+                boolean drop = dropFirst.getAndSet(false);
+                while (m.find()) {
+                    int k = Integer.parseInt(m.group(2));
+                    if (drop && k == 1) continue;
+                    String body = m.group(3);
+                    // 实测 qwen3.7-flash 会把分隔行整段抄成编号（"k":"<tag>#3"）：单号照这样写，双号写数字
+                    String kv = k % 2 == 1 ? "\"" + m.group(1) + "\"" : String.valueOf(k);
+                    Matcher q = Pattern.compile("[^。\\n]*(?:实际控制人保持不变|控制权)[^。\\n]*").matcher(body);
+                    out.add(q.find()
+                            ? "{\"k\":" + kv + ",\"found\":true,\"clause\":\"第3条\",\"quote\":\"" + q.group() + "\",\"note\":\"可解除\"}"
+                            : "{\"k\":" + kv + ",\"found\":false,\"clause\":\"\",\"quote\":\"\",\"note\":\"\"}");
+                }
+                return Response.from(AiMessage.from("[" + String.join(",", out) + "]"));
+            }
+        };
+    }
+
+    private Map<Long, String> dataroom() throws IOException {
+        Map<Long, String> texts = new LinkedHashMap<>();
+        texts.put(11L, "第3条 控制权变更\n如甲方实际控制人发生变更，乙方有权解除。");
+        texts.put(12L, "第5条 其他约定\n甲方承诺实际控制人保持不变；如有变化，视为根本违约。");
+        texts.put(13L, "第5条 保密\n双方应保密。");
+        texts.put(14L, "不动产权证书 苏(2024)第001号");
+        List<ProjectFile> rows = new ArrayList<>();
+        rows.add(row(1L, "01-重大合同", null, true));
+        rows.add(row(11L, "XH-HT-012.docx", 1L, false));
+        rows.add(row(12L, "XH-HT-020.docx", 1L, false));
+        rows.add(row(13L, "XH-HT-021.docx", 1L, false));
+        rows.add(row(14L, "不动产权证书-007.docx", null, false));
+        rows.add(row(15L, "加密.docx", null, false));
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(extractor.extractText(any())).thenAnswer(inv -> {
+            ProjectFile f = inv.getArgument(0);
+            if (f.getId() == 15L) throw new IOException(new org.apache.tika.exception.EncryptedDocumentException("locked"));
+            return texts.get(f.getId());
+        });
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        return texts;
+    }
+
+    @Test
+    @DisplayName("每份都读、都有结论：换了说法的条款也找到；打不开的记为未读，覆盖句写「已读 4 / 5 份」且不许说共 N 份")
+    void everyFileReadAndCoverageIsHonest() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        List<String> prompts = new ArrayList<>();
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), prompts));
+
+        String out = tools.review_files("控制权变更条款", null);
+
+        assertTrue(out.startsWith("已读 4 / 5 份，1 份没能读"), out);
+        assertTrue(out.contains("不能写「共 N 份」"), out);
+        assertTrue(out.contains("有相关内容的 2 份"), out);
+        assertTrue(out.contains("01-重大合同/XH-HT-012.docx (fileId=11)"), out);
+        assertTrue(out.contains("01-重大合同/XH-HT-020.docx (fileId=12)"), "实际控制人保持不变也算：" + out);
+        assertTrue(out.contains("未发现相关内容的 2 份"), out);
+        assertTrue(out.contains("加密.docx (fileId=15)：文件已加密"), out);
+        assertTrue(prompts.get(0).contains("实际控制人保持不变"), "同义说法要交给核查员：" + prompts.get(0));
+    }
+
+    @Test
+    @DisplayName("只查一个文件夹且读全：覆盖句写「已逐份读完」，可以说共 N 份")
+    void folderScopeFullyRead() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+
+        String out = tools.review_files("控制权变更条款", "/01-重大合同/");
+
+        assertTrue(out.startsWith("已逐份读完「01-重大合同」里全部 3 份文件（3 / 3）。"), out);
+        assertTrue(out.contains("可以说「共 2 份」"), out);
+        assertFalse(out.contains("不动产权证书"), out);
+    }
+
+    @Test
+    @DisplayName("打包里漏答的那份单独重问，不会被悄悄算成「未发现」")
+    void missingVerdictIsRetriedAlone() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        List<String> prompts = new ArrayList<>();
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(true), prompts));
+
+        String out = tools.review_files("控制权变更条款", "01-重大合同");
+
+        assertEquals(2, prompts.size(), "一包 + 一次单独重问");
+        assertTrue(out.contains("有相关内容的 2 份"), out);
+        assertTrue(out.contains("（3 / 3）"), out);
+    }
+
+    @Test
+    @DisplayName("核查员一直不给结论：记为未读，不算进已读")
+    void noVerdictMeansUnread() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        ChatLanguageModel silent = messages -> Response.from(AiMessage.from("抱歉"));
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(silent);
+
+        String out = tools.review_files("控制权变更条款", "01-重大合同");
+
+        assertTrue(out.startsWith("已读 0 / 3 份，3 份没能读"), out);
+        assertTrue(out.contains("核查未完成"), out);
+    }
+
+    @Test
+    @DisplayName("摘录在原文里找不到时如实标出")
+    void fabricatedQuoteIsFlagged() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        ChatLanguageModel liar = messages -> Response.from(AiMessage.from(
+                "[{\"k\":1,\"found\":true,\"clause\":\"第9条\",\"quote\":\"本合同不存在的一句话\",\"note\":\"\"},"
+                        + "{\"k\":2,\"found\":false},{\"k\":3,\"found\":false}]"));
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(liar);
+
+        String out = tools.review_files("控制权变更条款", "01-重大合同");
+
+        assertTrue(out.contains("摘录未能在原文中逐字找到"), out);
+    }
+
+    @Test
+    @DisplayName("不存在的文件夹给可行动的错误")
+    void unknownFolder() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        assertTrue(tools.review_files("控制权变更条款", "09-不存在").startsWith("Error: no folder"));
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        assertTrue(tools.review_files("控制权变更条款", ".").startsWith("已读 4 / 5 份"), "「.」是整个项目（实测模型这样传）");
+    }
+
+    @Test
+    @DisplayName("同义说法只在问题相关时附上")
+    void synonymsOnlyWhenRelevant() {
+        assertTrue(FileReviewTools.guidanceFor("哪些合同有控制权变更条款").contains("股东结构或股权结构发生（重大）变化视为转让"));
+        assertTrue(FileReviewTools.guidanceFor("Which contracts have a change of control clause?").contains("控制权变动"));
+        assertEquals("", FileReviewTools.guidanceFor("哪些合同约定了仲裁"));
+    }
+
+    @Test
+    @DisplayName("读超时的文件记为未读，不算「读过、没发现」；图片不逐张识别，也记为未读")
+    void timedOutReadAndImagesAreUnread() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        rows.add(row(21L, "快.docx", null, false));
+        rows.add(row(22L, "慢.docx", null, false));
+        ProjectFile img = row(23L, "照片.jpg", null, false);
+        img.setFileType("jpg");
+        rows.add(img);
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(extractor.extractText(any())).thenAnswer(inv -> {
+            ProjectFile f = inv.getArgument(0);
+            if (f.getId() == 22L) Thread.sleep(5_000);
+            return "第1条 双方应保密。";
+        });
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        ProjectContextHolder.setProjectId("7");
+        tools.readBudgetMs = 300;
+
+        String out = tools.review_files("控制权变更条款", null);
+
+        assertTrue(out.startsWith("已读 1 / 3 份，2 份没能读"), out);
+        assertTrue(out.contains("慢.docx (fileId=22)：读取超时，未读"), out);
+        assertTrue(out.contains("照片.jpg (fileId=23)：图片，未逐张识别"), out);
+        assertTrue(out.contains("未发现相关内容的 1 份：快.docx"), out);
+        Mockito.verify(extractor, Mockito.never()).extractText(img);
+    }
+
+    @Test
+    @DisplayName("核查员超时：这一包记为「核查未完成」，迟到的结论不再写入")
+    void judgeTimeoutLeavesFilesUnfinished() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        ChatLanguageModel slow = new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                try { Thread.sleep(5_000); } catch (InterruptedException e) { /* 被取消后照样交回，验证不会写入 */ }
+                return judge(new AtomicBoolean(false), new ArrayList<>()).generate(messages);
+            }
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(slow);
+        tools.judgeBudgetMs = 300;
+
+        String out = tools.review_files("控制权变更条款", null);
+        Thread.sleep(300); // 让被取消的线程把迟到的结论交回来
+
+        assertTrue(out.startsWith("已读 0 / 5 份"), out);
+        assertTrue(out.contains("核查未完成"), out);
+        assertTrue(out.contains("有相关内容的 0 份"), "迟到的结论不得写入：" + out);
+    }
+
+    @Test
+    @DisplayName("超过 300 字的真实摘录截短后仍算逐字存在，不误标「未能逐字找到」")
+    void longQuoteIsNotFlaggedAfterCapping() {
+        String clause = "如甲方控股股东或实际控制人发生变更".repeat(30);
+        FileReviewTools.Item it = new FileReviewTools.Item(row(31L, "长条款.docx", null, false), "长条款.docx");
+        it.text = "第3条\n" + clause + "。";
+        it.split();
+        it.record(it.parts.get(0), true, "第3条", clause, "可解除");
+        it.settle();
+        assertTrue(it.quote.endsWith("…"), it.quote);
+        assertTrue(!it.quoteUnverified);
+    }
+}

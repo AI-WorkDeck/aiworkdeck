@@ -85,6 +85,17 @@
                  :title="$t('vault.aiSourceOpen')" @click.stop="openVaultNote(source)" @keydown.enter.stop="openVaultNote(source)">{{ source }}</span>
             </div>
 
+            <!-- 依据（dev-board#2467，走查 AG2）：这一轮读过 / 逐份核查命中的文件，灰字一行，文件名可点开 -->
+            <div v-if="basisFiles.length" class="file-basis" data-file-basis>
+               <span class="file-basis-label">{{ $t('chat.basisLabel') }}</span>
+               <span v-for="file in shownBasisFiles" :key="String(file.fileId ?? file.fileName)" role="button" tabindex="0"
+                 class="file-basis-name" :title="file.path" @click.stop="$emit('open-file', file)"
+                 @keydown.enter.stop="$emit('open-file', file)">{{ file.fileName }}</span>
+               <span v-if="basisFiles.length > shownBasisFiles.length" role="button" tabindex="0" class="file-basis-more"
+                 @click.stop="basisExpanded = true" @keydown.enter.stop="basisExpanded = true">{{ $t('chat.basisShowAll') }}</span>
+               <span class="file-basis-count">{{ $t('chat.basisCount', { n: basisFiles.length }) }}</span>
+            </div>
+
             <!-- 5b. 气泡底部操作条。
                  「复制」与「重新生成」刻意<b>不</b>挂在 showUseInDocument 那条判据上：
                  那条判据管的是「这段话值不值得放进当前文书」，而复制的去处是邮件、微信、
@@ -208,6 +219,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch, inject } from 'vue'
 import ThinkingCard from './ThinkingCard.vue'
 import TodoProgressCard from './TodoProgressCard.vue'
 import ProcessCard from './ProcessCard.vue'
+import { turnBasisFiles } from './fileBasis.mjs'
 import ArtifactCard from '../ArtifactCard.vue'
 import QuestionCard from './QuestionCard.vue'
 import VerificationReportCard from './VerificationReportCard.vue'
@@ -344,6 +356,12 @@ const showSaveVault = computed(() => showCopy.value && isDesktopHost())
 const openVaultNoteHost = inject('openVaultNote', null)
 const vaultEnabled = computed(() => isDesktopHost() && !!openVaultNoteHost)
 // 只看回答正文（时间线里的 text 段），思考过程里提到的不算出处
+// 依据文件（dev-board#2467）：只在这一轮答完后显示；多于 8 份先收起
+const BASIS_COLLAPSED = 8
+const basisExpanded = ref(false)
+const basisFiles = computed(() => props.bubble.isStreaming ? [] : turnBasisFiles(props.bubble.processes))
+const shownBasisFiles = computed(() => basisExpanded.value ? basisFiles.value : basisFiles.value.slice(0, BASIS_COLLAPSED))
+
 const vaultSources = computed(() => {
   if (!vaultEnabled.value) return []
   const content = props.bubble.content || ''
@@ -560,6 +578,36 @@ function isApprovalPending(art) {
   margin: 2px 0 6px;
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
+}
+
+.file-basis {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 2px 0 6px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-text-3);
+}
+
+.file-basis-label,
+.file-basis-count {
+  color: var(--awd-text-3);
+}
+
+.file-basis-name,
+.file-basis-more {
+  color: var(--awd-text-2);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-bottom: 1px dotted currentColor;
+}
+
+.file-basis-name:hover,
+.file-basis-more:hover,
+.file-basis-name:focus-visible,
+.file-basis-more:focus-visible {
+  color: var(--awd-accent-text);
 }
 
 .vault-sources-icon {
