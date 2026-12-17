@@ -158,11 +158,28 @@ async function ready() {
   await sleep(3000)
   await dismissNotices()
 }
-async function quit() {
+// Ordinary quit. With edits since the last version record the app asks what to do with them (ProjectExitDialog);
+// answer 「直接退出」 (data-exit-skip) like a user who keeps the saved file without recording a version.
+async function quit(label) {
   const current = child
   await mainS.evaluate("setTimeout(()=>process.mainModule.require('electron').app.quit(), 250); true")
-  page.close(); mainS.close()
-  await until(() => current.exitCode !== null || current.signalCode !== null, 'normal app exit', 120)
+  const exited = () => current.exitCode !== null || current.signalCode !== null
+  const end = Date.now() + 60000
+  while (!exited() && Date.now() < end) {
+    let skip = null
+    try { skip = await page.evaluate(`(() => { const b = [...document.querySelectorAll('[data-exit-skip]')].find(e => e.getClientRects().length); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: b.textContent.trim(), dialog: b.closest('section')?.innerText || '' } })()`, 5000) } catch { break }
+    if (skip) {
+      await sleep(1500)
+      try { await screenshot(`${label}-exit-dialog`) } catch {}
+      evidence[`${label}ExitDialog`] = skip.dialog
+      await click(skip.x, skip.y)
+      break
+    }
+    await sleep(1000)
+  }
+  try { page.close(); mainS.close() } catch {}
+  await until(exited, 'normal app exit', 120)
+  check(current.exitCode === 0 && current.signalCode === null, `${label}: ordinary quit exits zero`)
 }
 
 assert(process.platform === 'darwin' && process.arch === 'arm64' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.RUNNER_TEMP, 'Requires a disposable ARM64 GitHub-hosted Mac runner; never run in a user profile')
@@ -218,12 +235,14 @@ try {
   check(!/<w:docDefaults[\s>]/.test(styles), 'Saved styles.xml adds no docDefaults (original had none)')
   check(!/<w:(sz|szCs|rFonts|spacing)\b/.test(normal), 'Saved Normal style adds no size, font or spacing')
   check(!run('/usr/bin/unzip', ['-Z1', doc]).split('\n').some(n => n.startsWith('word/theme/')), 'Saved file adds no theme part')
-  await quit()
+  const savedHash = sha(doc)
+  await quit('first')
+  check(sha(doc) === savedHash, 'Quit does not rewrite the autosaved file')
   launch(2); await ready()
   await openFixture()
   await measure('04-reopened')
   check((await text()).includes(FIXTURE), 'Project and file are back after restart')
-  await quit()
+  await quit('second')
   evidence.result = 'PASS'
 } catch (error) {
   evidence.error = error.stack
