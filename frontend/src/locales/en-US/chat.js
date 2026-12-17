@@ -132,7 +132,6 @@ export default {
   // ---- Header / empty state ----
   // 第一屏与「⋯」菜单（dev-board#2460 方案 B）
   homeAsk: 'What do you need done? Just say it, or pick a common task.',
-  homeTasksTitle: 'Common tasks',
   homeTaskReview: 'Review a contract with redlines',
   homeTaskReviewDesc: 'Edits in Track Changes, with comments',
   homeTaskBatch: 'Check clauses across many files',
@@ -166,7 +165,6 @@ export default {
   forkToContinue: 'Fork to continue',
   recentChats: 'Recent Conversations',
   recentChatsAll: 'All ›',
-  recentChatsEmpty: 'Your recent chats will appear here',
   aiDisclaimer: 'AI-generated content is for reference only and does not constitute a formal legal opinion. Use at your own risk.',
   newConversation: 'New Conversation',
   justNow: 'Just now',

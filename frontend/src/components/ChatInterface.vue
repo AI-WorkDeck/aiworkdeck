@@ -493,7 +493,6 @@
        <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
           <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
-          <text class="home-tasks-title">{{ $t('chat.homeTasksTitle') }}</text>
           <view class="home-tasks" role="list">
              <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button" role="listitem"
                      class="home-task" :data-home-task="task.id"
@@ -507,20 +506,17 @@
        </view>
 
        <!-- 近期对话 -->
-       <view class="empty-bottom-section">
+       <view v-if="recentHistory && recentHistory.length > 0" class="empty-bottom-section">
           <view class="recent-history-header">
              <text>{{ $t('chat.recentChats') }}</text>
-             <text v-if="recentHistory && recentHistory.length > 0" class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
+             <text class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
           </view>
-          <view class="recent-history" v-if="recentHistory && recentHistory.length > 0">
+          <view class="recent-history">
              <view v-for="h in recentHistory" :key="h.id" class="history-item" @tap="$emit('load-history', h)">
                 <view v-if="recentDotClass(h)" class="conv-dot" :class="recentDotClass(h)"></view>
                 <text class="history-title">{{ cleanTitle(h.title) }}</text>
                 <text class="history-time">{{ formatRelativeTime(h.updatedAt) }}</text>
              </view>
-          </view>
-          <view v-else class="history-empty-placeholder">
-             <text>{{ $t('chat.recentChatsEmpty') }}</text>
           </view>
        </view>
 
@@ -563,7 +559,7 @@
                 @paste="handlePaste"
                 @keydown="handleInputKeydown"
                 @click="handleInputClick"
-                :data-placeholder="$t('chat.inputPlaceholderEmpty') + '\n' + $t('chat.inputKeysHint')"
+                :data-placeholder="$t('chat.inputPlaceholderEmpty')"
               ></div>
               <!-- `@` 引用选择器（dev-board#794 K15）：浮在输入卡上沿 -->
               <MentionPicker v-if="mentionOpen" ref="mentionPicker" :files="mentionCandidates" :skills="mentionSkills"
@@ -5614,13 +5610,7 @@ export default {
   display: block;
 }
 
-.home-tasks-title {
-  display: block;
-  margin: 12px 0 4px;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-}
-.home-tasks { display: flex; flex-direction: column; }
+.home-tasks { display: flex; flex-direction: column; margin-top: 12px; }
 .home-task {
   display: flex;
   align-items: baseline;
@@ -5817,12 +5807,6 @@ export default {
   min-width: 60px;
 }
 
-.history-empty-placeholder {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-3);
-  text-align: center;
-  padding: 12px 0;
-}
 
 .history-disclaimer {
   font-size: var(--awd-panel-fs-meta);

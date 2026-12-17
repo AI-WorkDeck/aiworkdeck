@@ -134,7 +134,6 @@ export default {
   // ---- 头部 / 空态 ----
   // 第一屏与「⋯」菜单（dev-board#2460 方案 B）
   homeAsk: '有什么要做的？可以直接说，也可以选一个常用任务。',
-  homeTasksTitle: '常用任务',
   homeTaskReview: '审合同并修订',
   homeTaskReviewDesc: '用修订模式改，附批注',
   homeTaskBatch: '在一批文件里查条款',
@@ -168,7 +167,6 @@ export default {
   forkToContinue: '另起分支继续',
   recentChats: '近期对话',
   recentChatsAll: '全部 ›',
-  recentChatsEmpty: '最近的对话会显示在这里',
   aiDisclaimer: 'AI生成内容仅供参考，不构成正式意见，请自负责任使用。',
   newConversation: '新对话',
   justNow: '刚刚',
