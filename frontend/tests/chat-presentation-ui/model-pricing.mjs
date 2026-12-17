@@ -137,7 +137,7 @@ try {
             const r = el.getBoundingClientRect()
             if (r.width < 20 || r.left < panel.left || r.right > panel.right || r.bottom > innerHeight) issues.push(`${el.className}: clipped or unusable`)
           }
-          for (const el of document.querySelectorAll('.status-btn-label, .mode-chip-label')) {
+          for (const el of document.querySelectorAll('.status-btn-label, [data-mode-chip-label]')) {
             const range = document.createRange()
             range.selectNodeContents(el)
             if (range.getClientRects().length !== 1) issues.push(`${el.textContent}: wraps across lines`)

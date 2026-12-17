@@ -474,7 +474,7 @@ try {
   // 这里钉的仍是真实布局：标签单行、工具行不横向溢出、发送键完整留在面板内。
   // 欢迎页（empty-flow-container）与会话页（input-area-wrapper）两套模板各验一遍。
   const assertComposerRow = async (label) => {
-    assert.ok(await page.$eval('.mode-chip-label', el => {
+    assert.ok(await page.$eval('[data-mode-chip-label]', el => {
       const style = getComputedStyle(el)
       const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4
       return el.getBoundingClientRect().height <= line * 1.5
@@ -749,7 +749,7 @@ try {
   assert.ok(await page.$$eval('.chat-more-menu [role="switch"]', els => els.length >= 2 && els.every(e => e.tabIndex === 0)),
     '「先给计划」「只回答」两个开关都能 Tab 到')
   assert.equal(await page.$eval('.chat-more-btn', el => el.getAttribute('aria-expanded')), 'true')
-  await page.focus('.more-mode-plan')
+  await page.focus('[data-more-mode="PLAN"]')
   await page.keyboard.press('Space')
   await wait(() => window.chatState.currentModeId === 'PLAN')
   await page.keyboard.press('Escape')

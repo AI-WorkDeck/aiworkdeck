@@ -46,7 +46,7 @@ try {
         await page.click('.chat-more-btn')
         await page.waitForSelector('.chat-more-menu')
         const before = await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked'))
-        for (const selector of ['.more-mode-plan', '.more-mode-ask', '.more-model-btn', '.more-rules', '.decision-assist-summary']) assert.equal(await visible(selector), true, selector)
+        for (const selector of ['[data-more-mode="PLAN"]', '[data-more-mode="ASK"]', '.more-model-btn', '.more-rules', '.decision-assist-summary']) assert.equal(await visible(selector), true, selector)
         if (await page.$('.suggestion-toggle')) {
           const suggestionBefore = await page.$eval('.suggestion-toggle', el => el.getAttribute('aria-pressed'))
           await page.click('.suggestion-toggle')

@@ -10,12 +10,12 @@
   <view class="chat-more-menu" role="menu" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModePlan') }}</text>
-      <AwdSwitch class="more-mode-plan" :checked="modeId === 'PLAN'" :disabled="localOnly"
+      <AwdSwitch data-more-mode="PLAN" :checked="modeId === 'PLAN'" :disabled="localOnly"
                  :aria-label="$t('chat.moreModePlan')" @change="on => $emit('set-mode', on ? 'PLAN' : 'AGENT')" />
     </view>
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModeAsk') }}</text>
-      <AwdSwitch class="more-mode-ask" :checked="modeId === 'ASK'" :disabled="localOnly"
+      <AwdSwitch data-more-mode="ASK" :checked="modeId === 'ASK'" :disabled="localOnly"
                  :aria-label="$t('chat.moreModeAsk')" @change="on => $emit('set-mode', on ? 'ASK' : 'AGENT')" />
     </view>
     <text v-if="localOnly" class="more-note">{{ $t('chat.localModeNotice') }}</text>
@@ -25,7 +25,7 @@
         <text class="more-row-label">{{ $t('chat.moreModel') }}</text>
         <text class="more-model-name">{{ modelName || $t('chat.modelsLoading') }}</text>
       </component>
-      <ModelSelectorDropdown v-if="modelOpen" class="more-model-dropdown" placement="down"
+      <ModelSelectorDropdown v-if="modelOpen" placement="down"
         :groups="modelGroups" :current-model-id="currentModelId"
         :price-display="priceDisplay" :network-region-basis="networkRegionBasis"
         :empty-state="modelsState" @select="m => { modelOpen = false; $emit('select-model', m) }" @retry="$emit('retry-models')" />
@@ -84,7 +84,7 @@ export default {
   background: var(--awd-surface-elevated, var(--awd-surface));
   border: 1px solid var(--awd-border);
   border-radius: var(--awd-radius-dialog);
-  box-shadow: var(--awd-shadow-popover, var(--awd-shadow-card));
+  box-shadow: var(--awd-shadow-lg);
   font-size: var(--awd-panel-fs);
   color: var(--awd-text);
   text-align: start;

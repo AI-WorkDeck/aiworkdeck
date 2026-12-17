@@ -586,7 +586,7 @@
                  </view>
                     <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
                     <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
-                       <text class="mode-chip-label">{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
                        <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
@@ -855,7 +855,7 @@
                 </view>
                 <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
                     <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
-                       <text class="mode-chip-label">{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
                        <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
