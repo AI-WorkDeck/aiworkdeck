@@ -173,6 +173,10 @@ public class VersionLifecycleService {
         try {
             sessionService.runLocked(projectId, () -> {
                 if (repoService.isInitialized(projectId)) return;
+                // request() 的判断挡不住「被拒之前就已排队」的任务：打开文件夹时导入的变更信号先派出异步任务，
+                // 随后同步建基线才被护栏拒绝。排队的任务不能再重估——既会重复遍历大目录，结论一旦不同
+                // 还会在打开返回之后往律师的文件夹写 .awd/（CI run 49933135412 的 @TempDir 清理失败）。
+                if (refusedTooLarge.contains(projectId)) return;
                 Project project = projectRepository.findById(projectId).orElse(null);
                 if (project == null) return;      // 事务还没提交/项目已删：下一个信号再说
                 if (project.isLooseFileWorkspace()) return;
