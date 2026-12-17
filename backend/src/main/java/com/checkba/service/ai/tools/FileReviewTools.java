@@ -167,7 +167,7 @@ public class FileReviewTools implements AgentToolComponent {
         // 模型与记账 ID 在调用线程上取：工作线程没有工具上下文，取到的会是默认模型（dev-board#2280 的零留存判断）
         ChatLanguageModel model = chatModelFactory.getAuxChatModel(CALL_TIMEOUT);
         String modelId = chatModelFactory.auxModelIdInEffect();
-        String guidance = guidanceFor(question);
+        String guidance = guidanceFor(question) + answerLanguageLine();
 
         ExecutorService pool = Executors.newFixedThreadPool(PARALLEL, r -> {
             Thread t = new Thread(r, "review-files");
@@ -211,6 +211,11 @@ public class FileReviewTools implements AgentToolComponent {
         for (Item it : work) it.settle();
         List<Item> skipped = items.size() > MAX_FILES ? items.subList(MAX_FILES, items.size()) : List.of();
         return render(question.trim(), scope, total, work, skipped);
+    }
+
+    /** 核查表里的结论、说明、下一步跟界面语言走（在调用线程取，核查线程没有语言上下文）；中文界面不加。 */
+    static String answerLanguageLine() {
+        return LangText.isEnglish() ? "Write note, result and todo in English (keep clause and quote verbatim).\n" : "";
     }
 
     static String guidanceFor(String question) {
