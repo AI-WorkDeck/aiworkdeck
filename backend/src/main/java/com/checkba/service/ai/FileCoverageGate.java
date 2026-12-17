@@ -25,7 +25,8 @@ final class FileCoverageGate {
 
     /** review_files 回执的第一行就是覆盖句：「已逐份读完…（R / T）」或「已读 R / T 份…」。 */
     private static final Pattern TOOL_COVERAGE = Pattern.compile("\\A((?:已逐份读完|已读 )[^\\n]+)");
-    private static final Pattern READ_OF_TOTAL = Pattern.compile("(\\d+)\\s*/\\s*(\\d+)");
+    /** 覆盖数只认句尾的「（R / T）」或句首的「已读 R / T 份」：文件夹名里的「2024/12」不能当成覆盖数。 */
+    private static final Pattern READ_OF_TOTAL = Pattern.compile("（(\\d+) / (\\d+)）|^已读 (\\d+) / (\\d+) 份");
     /** 回答第一行的覆盖说法。 */
     private static final Pattern ANSWER_COVERAGE = Pattern.compile(
             "已逐份读完|逐份(?:读|看|核查)了|已读\\s*\\d+\\s*/\\s*\\d+|\\d+\\s*/\\s*\\d+\\s*份"
@@ -34,7 +35,7 @@ final class FileCoverageGate {
     private static final Pattern READ_VERB = Pattern.compile("读|核查|审阅|审查|查阅|看完|\\bread\\b|review|check", Pattern.CASE_INSENSITIVE);
     /** 「共 N 份」类的总数断言。 */
     private static final Pattern TOTAL_CLAIM = Pattern.compile(
-            "(?:共|一共|总共|合计)(?:有|计)?\\s*\\d+\\s*(?:份|个文件|家)"
+            "(?:共|一共|总共|合计)(?:有|计)?\\s*\\d+\\s*(?:份|个文件|个合同)"
                     + "|\\b(?:a\\s+total\\s+of|in\\s+total)\\s+\\d+|\\b\\d+\\s+(?:contracts|files|agreements)\\s+in\\s+total",
             Pattern.CASE_INSENSITIVE);
     /** 已把结论限定在已读范围内。 */
@@ -63,10 +64,10 @@ final class FileCoverageGate {
             // 后一次覆盖更全的核查算数（例如先查一个文件夹，再查整个项目）
             boolean found = n.find();
             if (found) {
-                reviewRead = n.group(1);
-                reviewTotal = n.group(2);
+                reviewRead = n.group(1) != null ? n.group(1) : n.group(3);
+                reviewTotal = n.group(2) != null ? n.group(2) : n.group(4);
             }
-            boolean complete = found && n.group(1).equals(n.group(2));
+            boolean complete = found && reviewRead.equals(reviewTotal);
             reviewComplete = reviewComplete || complete;
         }
     }
@@ -80,7 +81,7 @@ final class FileCoverageGate {
                     "[系统提醒] 你用 review_files 逐份核查过，但回答第一行没有写读了几份、共几份。重写回答：第一行照写「" + reviewCoverage
                             + "」，其余内容保持不变。",
                     "[System reminder] You ran review_files, but the first line of your answer does not say how many files were read out of how many. "
-                            + "Rewrite the answer with this first line: \"" + reviewCoverage + "\"; keep the rest unchanged.");
+                            + "Rewrite the answer so its first line states this coverage in the answer's language: \"" + reviewCoverage + "\"; keep the rest unchanged.");
         }
         if (unsupportedTotal(content)) {
             nudged = true;
@@ -91,9 +92,9 @@ final class FileCoverageGate {
                                     + "Say \"N among the X files read\" and list what was not read.")
                     : LangText.of(
                             "[系统提醒] 你只用关键词搜索找了文件，没有逐份读完，回答却写了「共 N 份」——关键词会漏掉换了说法的条款。"
-                                    + "用 review_files 逐份读完范围内的每一份，再按回执的覆盖情况重写回答（第一行写读了几份、共几份）。",
+                                    + "用 review_files 逐份读完范围内的每一份（问题只涉及某个文件夹时用 folderPath 限定），再按回执的覆盖情况重写回答（第一行写读了几份、共几份）。",
                             "[System reminder] You only ran a keyword search and did not read every file, yet the answer states a total. "
-                                    + "Keyword search misses clauses worded differently. Read every file in scope with review_files, then rewrite the answer "
+                                    + "Keyword search misses clauses worded differently. Read every file in scope with review_files (pass folderPath when the question is about one folder), then rewrite the answer "
                                     + "with the coverage line first (files read out of total).");
         }
         return null;

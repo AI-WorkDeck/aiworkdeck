@@ -590,6 +590,11 @@ function isApprovalPending(art) {
   color: var(--awd-text-3);
 }
 
+.file-basis-label,
+.file-basis-count {
+  color: var(--awd-text-3);
+}
+
 .file-basis-name,
 .file-basis-more {
   color: var(--awd-text-2);

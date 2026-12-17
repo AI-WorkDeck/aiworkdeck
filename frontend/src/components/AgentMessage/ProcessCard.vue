@@ -224,7 +224,11 @@ watch(() => props.process.items?.length, (newLen, oldLen) => {
 const formatToolLabel = (item) => {
     const subject = toolFileSubject(item)
     if (subject && subject.kind === 'read') return t('chat.toolReadFile', { name: subject.name })
-    if (subject && subject.kind === 'review') return t('chat.toolReviewFiles', { total: subject.total })
+    if (subject && subject.kind === 'review') {
+        return subject.read === subject.total
+            ? t('chat.toolReviewFiles', { total: subject.total })
+            : t('chat.toolReviewFilesPartial', { read: subject.read, total: subject.total })
+    }
     return formatToolName(item && item.code)
 }
 

@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — нажмите, чтобы просмотреть результат",
   "toolReadFile": "Чтение: {name}",
   "toolReviewFiles": "Проверка всех файлов ({total})",
+  "toolReviewFilesPartial": "Прочитано файлов: {read} из {total}",
   "basisLabel": "Источники",
   "basisCount": "файлов: {n}",
   "basisShowAll": "Показать все",

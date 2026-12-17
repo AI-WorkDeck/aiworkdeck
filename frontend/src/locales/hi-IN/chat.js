@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — परिणाम देखने के लिए क्लिक करें",
   "toolReadFile": "{name} पढ़ें",
   "toolReviewFiles": "सभी {total} फ़ाइलों की समीक्षा",
+  "toolReviewFilesPartial": "{total} में से {read} फ़ाइलें पढ़ी गईं",
   "basisLabel": "स्रोत",
   "basisCount": "{n} फ़ाइलें",
   "basisShowAll": "सभी दिखाएँ",

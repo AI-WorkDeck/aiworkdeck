@@ -80,4 +80,21 @@ class FileCoverageGateTest {
         gate.noteToolResult("extract_file_text", true, "[文件 a.docx]\n…");
         assertNull(gate.nudgeIfNeeded("你上传的附件共 3 份，分别是……"));
     }
+
+    @Test
+    @DisplayName("文件夹名里带「2024/12」：覆盖数按句尾的（R / T）认，读全后说共 N 份放行")
+    void folderNameWithSlashDoesNotFoolCoverage() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("review_files", true, "已逐份读完「2024/12 合同」里全部 5 份文件（5 / 5）。\n…");
+        assertNull(gate.nudgeIfNeeded("已逐份读完「2024/12 合同」里全部 5 份文件（5 / 5）。\n共 2 份有控制权变更条款。"));
+        assertNull(gate.noticeIfStillClaimed("已逐份读完「2024/12 合同」里全部 5 份文件（5 / 5）。\n共 2 份有控制权变更条款。"));
+    }
+
+    @Test
+    @DisplayName("「共 3 家公司」是数公司，不是数文件：关键词搜索后也不拦")
+    void countingCompaniesIsNotAFileTotal() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("search_project_content", true, "x");
+        assertNull(gate.nudgeIfNeeded("交易对方共 3 家公司：甲、乙、丙。"));
+    }
 }

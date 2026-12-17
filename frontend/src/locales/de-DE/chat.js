@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — klicken Sie, um das Ergebnis anzuzeigen",
   "toolReadFile": "{name} lesen",
   "toolReviewFiles": "Alle {total} Dateien prüfen",
+  "toolReviewFilesPartial": "{read} von {total} Dateien gelesen",
   "basisLabel": "Quellen",
   "basisCount": "{n} Dateien",
   "basisShowAll": "Alle anzeigen",

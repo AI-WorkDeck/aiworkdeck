@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — クリックして結果を表示",
   "toolReadFile": "{name} を読む",
   "toolReviewFiles": "全 {total} 件のファイルを1件ずつ確認",
+  "toolReviewFilesPartial": "{total} 件中 {read} 件を確認",
   "basisLabel": "根拠",
   "basisCount": "計 {n} 件",
   "basisShowAll": "すべて表示",

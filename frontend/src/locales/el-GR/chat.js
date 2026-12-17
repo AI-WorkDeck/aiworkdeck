@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — κάντε κλικ για προβολή του αποτελέσματος",
   "toolReadFile": "Ανάγνωση {name}",
   "toolReviewFiles": "Έλεγχος όλων των {total} αρχείων",
+  "toolReviewFilesPartial": "Διαβάστηκαν {read} από {total} αρχεία",
   "basisLabel": "Πηγές",
   "basisCount": "{n} αρχεία",
   "basisShowAll": "Εμφάνιση όλων",

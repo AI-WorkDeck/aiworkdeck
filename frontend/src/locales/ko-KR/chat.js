@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — 클릭하여 결과 보기",
   "toolReadFile": "{name} 읽기",
   "toolReviewFiles": "파일 {total}개 전체 검토",
+  "toolReviewFilesPartial": "파일 {total}개 중 {read}개 읽음",
   "basisLabel": "근거",
   "basisCount": "총 {n}개",
   "basisShowAll": "모두 보기",

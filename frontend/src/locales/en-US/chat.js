@@ -424,6 +424,7 @@ export default {
   toolClickToView: '{name} — click to view the result',
   toolReadFile: 'Read {name}',
   toolReviewFiles: 'Review all {total} files',
+  toolReviewFilesPartial: 'Read {read} of {total} files',
   basisLabel: 'Sources',
   basisCount: '{n} files',
   basisShowAll: 'Show all',

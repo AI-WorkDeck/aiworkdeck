@@ -33,7 +33,8 @@ function readFileId(code) {
 export function reviewCoverage(output) {
   const first = String(output || '').split('\n', 1)[0]
   if (!/^(已逐份读完|已读 )/.test(first)) return null
-  const m = first.match(/(\d+)\s*\/\s*(\d+)/)
+  // 只认句尾的「（R / T）」或句首的「已读 R / T 份」：文件夹名里的「2024/12」不是覆盖数
+  const m = first.match(/（(\d+) \/ (\d+)）/) || first.match(/^已读 (\d+) \/ (\d+) 份/)
   return m ? { read: Number(m[1]), total: Number(m[2]) } : null
 }
 
@@ -65,7 +66,7 @@ export function toolFileSubject(item) {
   }
   if (name === 'review_files') {
     const cov = reviewCoverage(item.output)
-    return cov ? { kind: 'review', total: cov.total } : null
+    return cov ? { kind: 'review', read: cov.read, total: cov.total } : null
   }
   return null
 }

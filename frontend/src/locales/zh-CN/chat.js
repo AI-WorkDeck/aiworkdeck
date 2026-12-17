@@ -431,6 +431,7 @@ export default {
   toolClickToView: '{name} — 点击查看返回结果',
   toolReadFile: '读取 {name}',
   toolReviewFiles: '逐份核查 {total} 份文件',
+  toolReviewFilesPartial: '已读 {read} / {total} 份文件',
   basisLabel: '依据',
   basisCount: '共 {n} 份',
   basisShowAll: '展开全部',

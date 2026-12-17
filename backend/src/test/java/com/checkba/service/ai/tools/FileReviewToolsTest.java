@@ -70,7 +70,7 @@ class FileReviewToolsTest {
             public Response<AiMessage> generate(List<ChatMessage> messages) {
                 String prompt = ((UserMessage) messages.get(0)).singleText();
                 synchronized (prompts) { prompts.add(prompt); }
-                Matcher m = Pattern.compile("<<<#(\\d+)>>> [^\\n]*\\n([^<]*)").matcher(prompt);
+                Matcher m = Pattern.compile("<<<[0-9a-f]+#(\\d+)>>> [^\\n]*\\n([^<]*)").matcher(prompt);
                 List<String> out = new ArrayList<>();
                 boolean drop = dropFirst.getAndSet(false);
                 while (m.find()) {
@@ -204,5 +204,57 @@ class FileReviewToolsTest {
         assertTrue(FileReviewTools.guidanceFor("哪些合同有控制权变更条款").contains("股东结构或股权结构发生（重大）变化视为转让"));
         assertTrue(FileReviewTools.guidanceFor("Which contracts have a change of control clause?").contains("控制权变动"));
         assertEquals("", FileReviewTools.guidanceFor("哪些合同约定了仲裁"));
+    }
+
+    @Test
+    @DisplayName("读超时的文件记为未读，不算「读过、没发现」；图片不逐张识别，也记为未读")
+    void timedOutReadAndImagesAreUnread() throws Exception {
+        List<ProjectFile> rows = new ArrayList<>();
+        rows.add(row(21L, "快.docx", null, false));
+        rows.add(row(22L, "慢.docx", null, false));
+        ProjectFile img = row(23L, "照片.jpg", null, false);
+        img.setFileType("jpg");
+        rows.add(img);
+        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(7L)).thenReturn(rows);
+        when(extractor.extractText(any())).thenAnswer(inv -> {
+            ProjectFile f = inv.getArgument(0);
+            if (f.getId() == 22L) Thread.sleep(5_000);
+            return "第1条 双方应保密。";
+        });
+        when(models.auxModelIdInEffect()).thenReturn("aux");
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(judge(new AtomicBoolean(false), new ArrayList<>()));
+        ProjectContextHolder.setProjectId("7");
+        tools.readBudgetMs = 300;
+
+        String out = tools.review_files("控制权变更条款", null);
+
+        assertTrue(out.startsWith("已读 1 / 3 份，2 份没能读"), out);
+        assertTrue(out.contains("慢.docx (fileId=22)：读取超时，未读"), out);
+        assertTrue(out.contains("照片.jpg (fileId=23)：图片，未逐张识别"), out);
+        assertTrue(out.contains("未发现相关内容的 1 份：快.docx"), out);
+        Mockito.verify(extractor, Mockito.never()).extractText(img);
+    }
+
+    @Test
+    @DisplayName("核查员超时：这一包记为「核查未完成」，迟到的结论不再写入")
+    void judgeTimeoutLeavesFilesUnfinished() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        ChatLanguageModel slow = new ChatLanguageModel() {
+            @Override
+            public Response<AiMessage> generate(List<ChatMessage> messages) {
+                try { Thread.sleep(5_000); } catch (InterruptedException e) { /* 被取消后照样交回，验证不会写入 */ }
+                return judge(new AtomicBoolean(false), new ArrayList<>()).generate(messages);
+            }
+        };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(slow);
+        tools.judgeBudgetMs = 300;
+
+        String out = tools.review_files("控制权变更条款", null);
+        Thread.sleep(300); // 让被取消的线程把迟到的结论交回来
+
+        assertTrue(out.startsWith("已读 0 / 5 份"), out);
+        assertTrue(out.contains("核查未完成"), out);
+        assertTrue(out.contains("有相关内容的 0 份"), "迟到的结论不得写入：" + out);
     }
 }

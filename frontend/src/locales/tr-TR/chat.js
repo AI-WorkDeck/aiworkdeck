@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — sonucu görüntülemek için tıklayın",
   "toolReadFile": "{name} okunuyor",
   "toolReviewFiles": "{total} dosyanın tümünü incele",
+  "toolReviewFilesPartial": "{total} dosyadan {read} tanesi okundu",
   "basisLabel": "Kaynaklar",
   "basisCount": "{n} dosya",
   "basisShowAll": "Tümünü göster",

@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — nhấp để xem kết quả",
   "toolReadFile": "Đọc {name}",
   "toolReviewFiles": "Rà soát toàn bộ {total} tệp",
+  "toolReviewFilesPartial": "Đã đọc {read}/{total} tệp",
   "basisLabel": "Nguồn",
   "basisCount": "{n} tệp",
   "basisShowAll": "Hiện tất cả",

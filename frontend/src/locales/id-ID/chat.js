@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — klik untuk melihat hasilnya",
   "toolReadFile": "Baca {name}",
   "toolReviewFiles": "Periksa semua {total} file",
+  "toolReviewFilesPartial": "{read} dari {total} file dibaca",
   "basisLabel": "Sumber",
   "basisCount": "{n} file",
   "basisShowAll": "Tampilkan semua",

@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — 點選檢視返回結果",
   "toolReadFile": "讀取 {name}",
   "toolReviewFiles": "逐份核查 {total} 份檔案",
+  "toolReviewFilesPartial": "已讀 {read} / {total} 份檔案",
   "basisLabel": "依據",
   "basisCount": "共 {n} 份",
   "basisShowAll": "展開全部",

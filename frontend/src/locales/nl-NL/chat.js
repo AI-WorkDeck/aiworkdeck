@@ -392,6 +392,7 @@ export default {
   "toolClickToView": "{name} — klik om het resultaat te bekijken",
   "toolReadFile": "{name} lezen",
   "toolReviewFiles": "Alle {total} bestanden controleren",
+  "toolReviewFilesPartial": "{read} van {total} bestanden gelezen",
   "basisLabel": "Bronnen",
   "basisCount": "{n} bestanden",
   "basisShowAll": "Alles tonen",
