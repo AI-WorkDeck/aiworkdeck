@@ -239,6 +239,11 @@ try {
   await quit('first')
   check(sha(doc) === savedHash, 'Quit does not rewrite the autosaved file')
   launch(2); await ready()
+  // The app starts on the welcome tab with no project (by design); reopen the project from 最近.
+  await until(async () => (await text()).includes('测试 项目') && !(await text()).includes('本地服务启动中'), 'recent projects list the test project', 180)
+  await screenshot('04a-welcome-after-restart')
+  await clickText('测试 项目')
+  await until(async () => (await text()).includes('资源管理器') || (await text()).includes(FIXTURE), 'project reopens', 60)
   await openFixture()
   await measure('04-reopened')
   check((await text()).includes(FIXTURE), 'Project and file are back after restart')
