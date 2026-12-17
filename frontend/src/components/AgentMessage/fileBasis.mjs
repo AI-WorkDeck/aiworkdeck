@@ -72,11 +72,19 @@ export function toolFileSubject(item) {
 }
 
 /**
- * 这一轮回答的依据文件：逐份核查命中的文件 + 单独读过全文的文件，按 fileId 去重，保持首次出现的顺序。
- * 失败的调用不算。返回 [{ fileId, fileName, path }]。
+ * 这一轮回答的依据文件：单独读过全文的文件，按 fileId 去重，保持首次出现的顺序。失败的调用不算。
+ * 逐份核查命中的文件不在这里：回答下面的核查表（ChatInterface 的 FileCheckTable）已经一份一行列出，
+ * 这里再列一遍就重复了；核查表里已有的文件即使又单独读过，也不再列。返回 [{ fileId, fileName, path }]。
  */
 export function turnBasisFiles(processes) {
   const seen = new Set()
+  for (const proc of processes || []) {
+    for (const item of proc?.items || []) {
+      if (item && item.type === 'tool' && item.status === 'success' && toolName(item.code) === 'review_files') {
+        reviewHits(item.output).forEach(f => seen.add('id:' + f.fileId))
+      }
+    }
+  }
   const files = []
   const add = (f) => {
     const key = f.fileId != null ? 'id:' + f.fileId : 'name:' + f.fileName
@@ -88,9 +96,7 @@ export function turnBasisFiles(processes) {
     for (const item of proc?.items || []) {
       if (!item || item.type !== 'tool' || item.status !== 'success') continue
       const name = toolName(item.code)
-      if (name === 'review_files') {
-        reviewHits(item.output).forEach(add)
-      } else if (READ_TOOLS.has(name)) {
+      if (READ_TOOLS.has(name)) {
         const file = readFileName(item.output)
         if (file) add({ fileId: readFileId(item.code), fileName: baseName(file), path: file })
       }
