@@ -51,11 +51,24 @@ export default {
   computed: {
     ready() { return !!this.question.trim() },
   },
+  mounted() {
+    if (!this.loading) this.focusInput()
+  },
   watch: {
-    loading(now) { if (!now) this.$nextTick(() => this.$refs.question && this.$refs.question.focus && this.$refs.question.focus()) },
+    loading(now) { if (!now) this.focusInput() },
   },
   methods: {
     minutes: estimateMinutes,
+    // 数完文件，光标落进输入框。App 里的 input 是 uni-app 组件（没有 focus()），里面包着原生 input；
+    // 浏览器测试里直接是原生 input。两种都取到原生 input 再 focus
+    focusInput() {
+      this.$nextTick(() => {
+        const ref = this.$refs.question
+        const node = ref && (ref.$el || ref)
+        const input = node && (node.tagName === 'INPUT' ? node : node.querySelector && node.querySelector('input'))
+        if (input && typeof input.focus === 'function') input.focus()
+      })
+    },
     start(scope) {
       if (!this.ready || this.busy || this.blocked) return
       this.$emit('start', { question: this.question.trim(), scope })
