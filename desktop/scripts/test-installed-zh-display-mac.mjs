@@ -82,6 +82,8 @@ const editorExpr = `Object.values(window.__checkbaActiveOverviewVm?._libreRefs |
 async function measure(label) {
   const wv = await page.evaluate(`(() => { const w = [...document.querySelectorAll('webview')].find(e => e.getClientRects().length && e.getBoundingClientRect().width > 300); if (!w) return null; const q = w.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height * 0.35 } })()`)
   assert(wv, 'Editor webview not visible')
+  // Wait until the editor is editable: the read-only "rendering" banner is gone and the toolbar shows a font.
+  await until(() => page.evaluate(`!document.body.innerText.includes('正在渲染文档') && [...document.querySelectorAll('.etb-field.w110 .etb-field-t')].some(e => e.getClientRects().length && e.textContent.trim())`), 'editable editor toolbar', 240)
   await click(wv.x, wv.y); await sleep(1500)
   const pick = sel => `([...document.querySelectorAll('${sel}')].find(e => e.getClientRects().length) || {}).textContent?.trim() || ''`
   const toolbar = { font: await page.evaluate(pick('.etb-field.w110 .etb-field-t')), size: await page.evaluate(pick('.etb-step-v')) }
@@ -142,6 +144,7 @@ async function ready() {
   await until(() => page.evaluate('!!window.checkbaDesktop?.update && document.readyState === "complete" && !!document.querySelector(".page-project-overview")'), 'installed workbench renderer', 240)
   const status = await page.evaluate('window.checkbaDesktop.update.status()')
   check(status.appVersion === version, `Running installed app version ${version}`)
+  await mainS.evaluate("process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach(w=>w.setBounds({x:0,y:0,width:1440,height:900}))")
   await sleep(3000)
   await dismissNotices()
 }
