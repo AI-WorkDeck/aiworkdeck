@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { toolFileSubject, turnBasisFiles, reviewCoverage } from '../../src/components/AgentMessage/fileBasis.mjs'
 
 const REVIEW_OUT = [
-  '覆盖：已逐份读完全部 200 份文件（200 / 200）。',
+  '已逐份读完全部 200 份文件（200 / 200）。',
   '核查要求：控制权变更条款',
   '［给 AI 的要求］…',
   '',
@@ -29,7 +29,7 @@ test('读全文的工具行写出文件名（整份与截断两种抬头）', ()
 
 test('逐份核查的工具行写出份数；覆盖数可解析', () => {
   assert.deepEqual(toolFileSubject({ type: 'tool', code: 'review_files({"question":"控制权"})', output: REVIEW_OUT }), { kind: 'review', total: 200 })
-  assert.deepEqual(reviewCoverage('覆盖：已读 199 / 200 份，1 份没能读'), { read: 199, total: 200 })
+  assert.deepEqual(reviewCoverage('已读 199 / 200 份，1 份没能读'), { read: 199, total: 200 })
 })
 
 test('依据 = 核查命中 + 读过全文的文件，去重、只算成功的调用', () => {

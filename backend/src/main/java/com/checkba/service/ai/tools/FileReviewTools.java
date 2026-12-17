@@ -448,9 +448,10 @@ public class FileReviewTools implements AgentToolComponent {
         }
         int read = hits.size() + none.size();
         StringBuilder sb = new StringBuilder();
-        sb.append("覆盖：").append(coverageLine(read, total, unread.size(), skipped.size(), scope)).append('\n');
+        // 第一行就是要给律师看的覆盖句（不带「覆盖：」标签：模型会连标签一起照抄进回答）
+        sb.append(coverageLine(read, total, unread.size(), skipped.size(), scope)).append('\n');
         sb.append("核查要求：").append(question).append('\n');
-        sb.append("［给 AI 的要求］回答第一行照写上面这句覆盖情况。")
+        sb.append("［给 AI 的要求］回答第一行照写上面第一行的覆盖情况。")
                 .append(read == total ? "已经读全，可以说「共 " + hits.size() + " 份」。"
                         : "没有读全，不能写「共 N 份」，只能说「已读的 " + read + " 份里有 " + hits.size() + " 份」。")
                 .append("每份结论都写文件名；不要再用关键词搜索去补，也不要逐份重读。\n\n");

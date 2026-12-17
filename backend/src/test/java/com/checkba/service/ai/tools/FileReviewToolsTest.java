@@ -120,7 +120,7 @@ class FileReviewToolsTest {
 
         String out = tools.review_files("控制权变更条款", null);
 
-        assertTrue(out.startsWith("覆盖：已读 4 / 5 份，1 份没能读"), out);
+        assertTrue(out.startsWith("已读 4 / 5 份，1 份没能读"), out);
         assertTrue(out.contains("不能写「共 N 份」"), out);
         assertTrue(out.contains("有相关内容的 2 份"), out);
         assertTrue(out.contains("01-重大合同/XH-HT-012.docx (fileId=11)"), out);
@@ -139,7 +139,7 @@ class FileReviewToolsTest {
 
         String out = tools.review_files("控制权变更条款", "/01-重大合同/");
 
-        assertTrue(out.startsWith("覆盖：已逐份读完「01-重大合同」里全部 3 份文件（3 / 3）。"), out);
+        assertTrue(out.startsWith("已逐份读完「01-重大合同」里全部 3 份文件（3 / 3）。"), out);
         assertTrue(out.contains("可以说「共 2 份」"), out);
         assertFalse(out.contains("不动产权证书"), out);
     }
@@ -169,7 +169,7 @@ class FileReviewToolsTest {
 
         String out = tools.review_files("控制权变更条款", "01-重大合同");
 
-        assertTrue(out.startsWith("覆盖：已读 0 / 3 份，3 份没能读"), out);
+        assertTrue(out.startsWith("已读 0 / 3 份，3 份没能读"), out);
         assertTrue(out.contains("核查未完成"), out);
     }
 

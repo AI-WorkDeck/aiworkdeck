@@ -34,7 +34,7 @@ class FileCoverageGateTest {
     void completeReviewMayStateTotal() {
         FileCoverageGate gate = new FileCoverageGate();
         gate.noteToolResult("search_project_content", true, "x");
-        gate.noteToolResult("review_files", true, "覆盖：已逐份读完全部 200 份文件（200 / 200）。\n核查要求：…");
+        gate.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n核查要求：…");
         String answer = "已逐份读完全部 200 份文件（200 / 200）。\n共 17 份合同有控制权变更类条款：…";
         assertNull(gate.nudgeIfNeeded(answer));
         assertNull(gate.noticeIfStillClaimed(answer));
@@ -44,7 +44,7 @@ class FileCoverageGateTest {
     @DisplayName("逐份核查后第一行没写覆盖情况 → 纠正，并给出要照写的句子")
     void firstLineMustCarryCoverage() {
         FileCoverageGate gate = new FileCoverageGate();
-        gate.noteToolResult("review_files", true, "覆盖：已逐份读完全部 200 份文件（200 / 200）。\n…");
+        gate.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n…");
         String nudge = gate.nudgeIfNeeded("## 结论\n有 17 份合同带控制权变更条款。");
         assertNotNull(nudge);
         assertTrue(nudge.contains("已逐份读完全部 200 份文件（200 / 200）"), nudge);
@@ -55,10 +55,10 @@ class FileCoverageGateTest {
     @DisplayName("逐份核查没读全却说共 N 份 → 纠正；限定成「已读的 X 份里」→ 放行")
     void incompleteReviewCannotStateTotal() {
         FileCoverageGate gate = new FileCoverageGate();
-        gate.noteToolResult("review_files", true, "覆盖：已读 199 / 200 份，1 份没能读（见下方「未读」）；以下结论不含未读的文件。\n…");
+        gate.noteToolResult("review_files", true, "已读 199 / 200 份，1 份没能读（见下方「未读」）；以下结论不含未读的文件。\n…");
         assertNotNull(gate.nudgeIfNeeded("已读 199 / 200 份。\n共 17 份有控制权变更条款。"));
         FileCoverageGate ok = new FileCoverageGate();
-        ok.noteToolResult("review_files", true, "覆盖：已读 199 / 200 份，1 份没能读。\n…");
+        ok.noteToolResult("review_files", true, "已读 199 / 200 份，1 份没能读。\n…");
         assertNull(ok.nudgeIfNeeded("已读 199 / 200 份。\n已读的 199 份里有 17 份有控制权变更条款。"));
     }
 

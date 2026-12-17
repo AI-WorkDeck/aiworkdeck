@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
  */
 final class FileCoverageGate {
 
-    /** review_files 回执里的覆盖句：「（R / T）」或「已读 R / T 份」。 */
-    private static final Pattern TOOL_COVERAGE = Pattern.compile("覆盖：(.+?)\\n");
+    /** review_files 回执的第一行就是覆盖句：「已逐份读完…（R / T）」或「已读 R / T 份…」。 */
+    private static final Pattern TOOL_COVERAGE = Pattern.compile("\\A((?:已逐份读完|已读 )[^\\n]+)");
     private static final Pattern READ_OF_TOTAL = Pattern.compile("(\\d+)\\s*/\\s*(\\d+)");
     /** 回答第一行的覆盖说法。 */
     private static final Pattern ANSWER_COVERAGE = Pattern.compile(
