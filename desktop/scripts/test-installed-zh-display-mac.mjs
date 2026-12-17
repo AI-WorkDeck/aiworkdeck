@@ -124,11 +124,19 @@ async function openFixture() {
   await clickText(FIXTURE)
   await until(() => page.evaluate(`!!(${editorExpr})?.executor`), 'editor ready', 240)
   await sleep(7000)
-  if ((await text()).includes('用什么名字署名')) {
-    const r = await page.evaluate(`(() => { const e = document.querySelector('.libre-author-prompt-input input'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })()`)
-    await click(r.x, r.y); await page.send('Input.insertText', { text: '王律师' }); await clickText('保存'); await sleep(2500)
-    evidence.authorPrompt = true
-  }
+  await answerAuthorPrompt()
+}
+// The editor asks once for the name used on tracked changes; answer it like a user so it does not hold focus.
+async function answerAuthorPrompt() {
+  if (!(await text()).includes('用什么名字署名')) return
+  const r = await page.evaluate(`(() => { const e = [...document.querySelectorAll('.libre-author-prompt-input input')].find(x => x.getClientRects().length); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } })()`)
+  if (!r) return
+  await click(r.x, r.y); await sleep(300); await page.send('Input.insertText', { text: '王律师' }); await sleep(300); await clickText('保存'); await sleep(2500)
+  evidence.authorPrompt = true
+}
+async function clickIntoText() {
+  const wv = await page.evaluate(`(() => { const w = [...document.querySelectorAll('webview')].find(e => e.getClientRects().length && e.getBoundingClientRect().width > 300); if (!w) return null; const q = w.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height * 0.35 } })()`)
+  await click(wv.x, wv.y); await sleep(800)
 }
 
 let child
@@ -190,11 +198,14 @@ try {
   await measure('02-opened')
   await dismissNotices()
   // One typed character at the end of a paragraph, then wait for the product's autosave (no manual save).
+  await answerAuthorPrompt()
+  await clickIntoText()
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'End', code: 'End', windowsVirtualKeyCode: 35 })
   await page.send('Input.insertText', { text: '改' })
   const t0 = Date.now()
-  await until(() => sha(doc) !== original, 'autosave rewrites the file on disk', 180)
+  await sleep(1500); await screenshot('03a-typed')
+  await until(() => sha(doc) !== original, 'autosave rewrites the file on disk', 240)
   await sleep(2000)
   evidence.autosaveSeconds = +((Date.now() - t0) / 1000).toFixed(1)
   fs.copyFileSync(doc, path.join(out, 'saved.docx'))
