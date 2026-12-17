@@ -215,7 +215,7 @@ public class FileReviewTools implements AgentToolComponent {
 
     /** 核查表里的结论、说明、下一步跟界面语言走（在调用线程取，核查线程没有语言上下文）；中文界面不加。 */
     static String answerLanguageLine() {
-        return LangText.isEnglish() ? "Write note, result and todo in English (keep clause and quote verbatim).\n" : "";
+        return LangText.isEnglish() ? "Write note, result and todo in English (keep clause and quote verbatim); result is one to three words, e.g. Terminable, Consent required, Default.\n" : "";
     }
 
     static String guidanceFor(String question) {
@@ -336,7 +336,7 @@ public class FileReviewTools implements AgentToolComponent {
                 this.clause = cap(oneLine(clause), 80);
                 this.quote = cap(oneLine(quote), 300);
                 this.note = cap(oneLine(note), 120);
-                this.result = cap(oneLine(result), 12);
+                this.result = cap(oneLine(result), 24); // 中文两到六字；英文「Consent required」这类要放得下
                 this.todo = cap(oneLine(todo), 120);
             } else if (!hit && found == null) {
                 found = false;
