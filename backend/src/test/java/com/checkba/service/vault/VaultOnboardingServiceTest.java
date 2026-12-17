@@ -173,7 +173,7 @@ class VaultOnboardingServiceTest {
         Path equity = r.resolve("合同范本/股权转让协议范本.md");
         assertTrue(Files.exists(equity), fingerprint(r).toString());
         String note = Files.readString(equity);
-        assertTrue(note.startsWith("---\ntags:\n  - 股权\n  - 合同范本\nsource: \"股权转让协议（范本）.txt\"\n---\n"), note);
+        assertTrue(note.startsWith("---\ntags:\n  - 股权\n  - 合同范本\nsource: \"股权转让协议（范本）.txt\"\nawd-review: pending\n---\n"), note);
         assertTrue(note.contains("# 股权转让协议范本"), note);
         assertTrue(note.contains("> 有限公司股权转让的标准合同"), note);
         assertTrue(note.contains("- 价款分两期支付"), note);

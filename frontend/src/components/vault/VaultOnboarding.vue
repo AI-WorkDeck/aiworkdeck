@@ -41,7 +41,7 @@
         <button class="vob-btn vob-btn-primary" :disabled="busy" @tap="pickSource">
           {{ busy ? $t('vault.obScanning') : $t('vault.obPickFolder') }}
         </button>
-        <button class="vob-btn" :disabled="busy" @tap="stage = 'ask'">{{ $t('vault.obBack') }}</button>
+        <button class="vob-btn" :disabled="busy" @tap="startAt ? $emit('close') : (stage = 'ask')">{{ $t('vault.obBack') }}</button>
       </view>
     </view>
 
@@ -196,6 +196,8 @@ const POLL_MS = 1500
 export default {
   name: 'VaultOnboarding',
   emits: ['close', 'open-note', 'adopted'],
+  // 首页「放入一个文件夹…」直接从选文件夹开始，不再先问「是否已有知识库」（dev-board#2472）
+  props: { startAt: { type: String, default: '' } },
   // 工作台注入：「问 AI」发到当前项目的对话；「邀请同事」打开设置里的团队页。没有注入（薄壳页）就不显示这两项的效果
   inject: {
     askVaultAi: { default: null },
@@ -240,7 +242,8 @@ export default {
   },
   async mounted() {
     try { this.job = await getVaultOnboarding() } catch (_) { this.job = null }
-    this.enter(onboardingStage(this.job))
+    const stage = onboardingStage(this.job)
+    this.enter(stage === 'ask' && this.startAt ? this.startAt : stage)
   },
   beforeUnmount() {
     clearTimeout(this._poll)
@@ -455,7 +458,7 @@ export default {
 .vob-step-num { flex: none; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--awd-accent-wash); color: var(--awd-accent-text); font-size: var(--awd-panel-fs-meta); font-weight: 600; }
 .vob-step-text { font-size: var(--awd-font-size-body); color: var(--awd-text); line-height: 1.6; }
 .vob-assure { display: flex; flex-direction: column; gap: 6px; margin-top: 24px; padding: 14px 16px; border-radius: var(--awd-radius-md); background: var(--awd-surface-2); font-size: var(--awd-panel-fs); color: var(--awd-text-2); line-height: 1.6; }
-.vob-cost { color: var(--awd-text); font-weight: 600; }
+.vob-cost { color: var(--awd-text-2); font-weight: 400; }
 .vob-bar { margin-top: 24px; height: 6px; border-radius: 3px; background: var(--awd-surface-3); overflow: hidden; }
 .vob-bar-fill { height: 100%; background: var(--awd-accent); border-radius: 3px; transition: width var(--awd-motion-base); }
 .vob-bar-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: var(--awd-panel-fs); color: var(--awd-text-2); font-variant-numeric: tabular-nums; }

@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 知识库方案 A（dev-board#2472）：首页三栏、范围标签、回答第一行、存入按钮的门槛；以及界面接线。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { groupNotes, scopeLabel, orgLine, coverageLine, canSave } from '../../src/components/vault/vaultHome.js'
+import zh from '../../src/locales/zh-CN/vault.js'
+
+const t = (key, args = {}) => {
+  const raw = zh[key.replace(/^vault\./, '')]
+  assert.ok(raw, `missing ${key}`)
+  return raw.replace(/\{(\w+)\}/g, (_, k) => String(args[k]))
+}
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
+
+test('notes go into templates / guides / memos; "other" only appears when used', () => {
+  const cols = groupNotes([
+    { path: 'a', category: 'template' }, { path: 'b', category: 'memo' }, { path: 'c', category: 'guide' },
+  ])
+  assert.deepEqual(cols.map((c) => c.key), ['template', 'guide', 'memo'])
+  const withOther = groupNotes([{ path: 'x', category: 'other' }, { path: 'y' }])
+  assert.deepEqual(withOther.map((c) => [c.key, c.notes.length]), [['template', 0], ['guide', 0], ['memo', 0], ['other', 2]])
+})
+
+test('scope label says who can see the vault', () => {
+  assert.equal(scopeLabel({ team: true, members: 12 }, t), '团队可见 · 12 人')
+  assert.equal(scopeLabel({ team: true, members: 0 }, t), '团队可见')
+  assert.equal(scopeLabel({ team: false }, t), '仅自己可见')
+  assert.equal(orgLine({ team: true, firmName: '启衡律所', name: '争议解决组' }), '启衡律所 · 争议解决组')
+  assert.equal(orgLine({ team: true, firmName: '', name: '争议解决组' }), '争议解决组')
+})
+
+test('the first answer line states what was actually read and used', () => {
+  const sources = [{ checked: true }, { checked: false }]
+  assert.equal(coverageLine({ total: 6, read: 6, readAll: true, sources }, t), '查了全部 6 篇，用到 2 篇，其中已核 1 篇。')
+  assert.equal(coverageLine({ total: 6, read: 6, readAll: true, sources: [] }, t), '查了全部 6 篇，没有能回答这个问题的内容。')
+  assert.equal(coverageLine({ total: 300, read: 8, readAll: false, sources }, t), '在 300 篇里检索，读了 8 篇，用到 2 篇，其中已核 1 篇。')
+})
+
+test('save needs a name, and a team save of a file with client names needs the replace box', () => {
+  const team = { team: true }
+  assert.equal(canSave({ name: '', team, names: [], replaceNames: true }), false)
+  assert.equal(canSave({ name: ' ', team, names: [], replaceNames: true }), false)
+  assert.equal(canSave({ name: 'NDA', team, names: ['东岳电子'], replaceNames: false }), false)
+  assert.equal(canSave({ name: 'NDA', team, names: ['东岳电子'], replaceNames: true }), true)
+  assert.equal(canSave({ name: 'NDA', team: { team: false }, names: ['东岳电子'], replaceNames: false }), true)
+  assert.equal(canSave({ name: 'NDA', team, names: [], replaceNames: true, saving: true }), false)
+})
+
+test('the workspace opens on the home page, not on the "do you have a vault?" question', () => {
+  const ws = read('../../src/components/vault/VaultWorkspace.vue')
+  assert.match(ws, /<VaultHome/)
+  assert.doesNotMatch(ws, /\(this\.loaded && !hasNotes\)/, 'an empty vault no longer auto-opens onboarding')
+  assert.match(ws, /el\.setPreview\(true\)/, 'notes open in reading view')
+  assert.match(ws, /v-if="asideShown"/, 'no empty backlinks column')
+  assert.match(ws, /noteReview\.canCheck/, 'only people who may check see the button')
+})
+
+test('the save dialog shows the source, the client names and a category, and stays put after saving', () => {
+  const dlg = read('../../src/components/vault/VaultSaveDialog.vue')
+  assert.match(dlg, /vault\.saveFrom/)
+  assert.match(dlg, /vault\.namesFound/)
+  assert.match(dlg, /role="radiogroup"/)
+  assert.match(dlg, /vault\.nameRequired/)
+  assert.match(dlg, /class="vsd-bar"/)
+  const host = read('../../src/pages/project-overview/project-overview.vue')
+  assert.match(host, /@view="onVaultSavedView"/)
+})
+
+test('"save to vault" is the second item in the file menu, right after "add to AI chat"', () => {
+  const tree = read('../../src/components/FileTree.vue')
+  const ai = tree.indexOf("$t('fileTree.addToAiChat')")
+  const vault = tree.indexOf("$t('vault.saveToVault')")
+  const rename = tree.indexOf("$t('fileTree.rename')")
+  assert.ok(ai > 0 && vault > ai && vault < rename, `${ai} ${vault} ${rename}`)
+})

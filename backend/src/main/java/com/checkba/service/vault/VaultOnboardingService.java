@@ -154,6 +154,8 @@ public class VaultOnboardingService {
     private final ObjectMapper json = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private final AtomicBoolean pauseRequested = new AtomicBoolean();
     private final ExecutorService ownExecutor;
+    /** 整理人 {accountId, displayName}（dev-board#2472）；测试构造里没有。 */
+    private java.util.function.Supplier<String[]> savedBy;
     private Job job;
     private boolean loaded;
     private boolean running;
@@ -161,7 +163,12 @@ public class VaultOnboardingService {
     @Autowired
     public VaultOnboardingService(VaultService vault, VaultDocumentConverter converter, ChatModelFactory models,
                                   TokenUsageService usage,
-                                  ObjectProvider<ModelPriceDisplayService> priceDisplay) {
+                                  ObjectProvider<ModelPriceDisplayService> priceDisplay,
+                                  ObjectProvider<com.checkba.service.account.AccountService> account) {
+        this.savedBy = () -> {
+            var acc = account.getIfAvailable();
+            return acc == null ? null : new String[]{acc.currentAccountIdOrNull(), acc.currentDisplayNameOrNull()};
+        };
         this.vault = vault;
         this.converter = converter::toMarkdown;
         this.ai = new Ai() {
@@ -784,7 +791,13 @@ public class VaultOnboardingService {
             md.append("tags:\n");
             for (String t : it.tags) md.append("  - ").append(t).append('\n');
         }
-        md.append("source: \"").append(it.path.replace("\"", "'").replace("\\", "/")).append("\"\n---\n\n");
+        md.append("source: \"").append(it.path.replace("\"", "'").replace("\\", "/")).append("\"\n");
+        // 整理出来的笔记一律「待核」，记下是谁整理的：他自己不能把它们标为已核（dev-board#2472）
+        md.append(VaultReview.REVIEW).append(": ").append(VaultReview.PENDING).append('\n');
+        String[] by = savedBy == null ? null : savedBy.get();
+        if (by != null && by[0] != null) md.append(VaultReview.SAVED_BY).append(": ").append(VaultReview.quote(by[0])).append('\n');
+        if (by != null && by[1] != null) md.append(VaultReview.SAVED_BY_NAME).append(": ").append(VaultReview.quote(by[1])).append('\n');
+        md.append("---\n\n");
         md.append("# ").append(it.noteName).append("\n\n");
         if (!it.summary.isBlank()) md.append("> ").append(it.summary).append("\n\n");
         if (!it.points.isEmpty()) {

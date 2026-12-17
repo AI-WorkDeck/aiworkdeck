@@ -5208,8 +5208,8 @@ export const getTurnCost = (conversationId, runId) => request({
 
 // ---- 团队 vault（本机 Markdown 文件夹，兼容 Obsidian；dev-board#1895） ----
 // 失败时 err.data.error 是机器码（conflict/exists/not_found/invalid_path/…），文案由调用方按码本地化。
-function vaultCall(url, method = 'GET', data) {
-  return request({ url: `/api/vault${url}`, method, data, accountPrompt: false }).then(unwrapEnvelope);
+function vaultCall(url, method = 'GET', data, timeout) {
+  return request({ url: `/api/vault${url}`, method, data, accountPrompt: false, ...(timeout ? { timeout } : {}) }).then(unwrapEnvelope);
 }
 const vq = (path) => `path=${encodeURIComponent(path)}`;
 export const getVaultInfo = (refresh = false) => vaultCall(`/info?refresh=${refresh ? 'true' : 'false'}`);
@@ -5229,8 +5229,17 @@ export const resolveVaultLink = (target, from) =>
   vaultCall(`/resolve?target=${encodeURIComponent(target)}&from=${encodeURIComponent(from || '')}`);
 export const suggestVaultLinks = (q) => vaultCall(`/suggest?q=${encodeURIComponent(q || '')}`);
 export const searchVault = (q) => vaultCall(`/search?q=${encodeURIComponent(q || '')}`);
-export const saveMarkdownToVault = (folder, name, markdown) => vaultCall('/save', 'POST', { folder, name, markdown });
-export const importFileToVault = (fileId, folder, name) => vaultCall('/import-file', 'POST', { fileId, folder, name });
+export const saveMarkdownToVault = (folder, name, markdown, category) =>
+  vaultCall('/save', 'POST', { folder, name, markdown, category });
+// 存入项目文件（dev-board#2472）：category = template|guide|memo，replaceNames = 存前替换当事人名称；后端顺带生成 AI 摘要
+export const importFileToVault = (fileId, folder, name, { category, replaceNames } = {}) =>
+  vaultCall('/import-file', 'POST', { fileId, folder, name, category, replaceNames: !!replaceNames }, 150000);
+export const previewVaultImport = (fileId) => vaultCall('/import-file/preview', 'POST', { fileId }, 60000);
+// 知识库首页、问知识库、已核 / 待核（dev-board#2472，知识库方案 A）
+export const getVaultHome = () => vaultCall('/home');
+export const getVaultNoteReview = (path) => vaultCall(`/review?${vq(path)}`);
+export const markVaultNoteChecked = (path) => vaultCall('/review/check', 'POST', { path });
+export const askVault = (question) => vaultCall('/ask', 'POST', { question }, 150000);
 // 首次引导（dev-board#2007）：把一个资料文件夹整理成知识库
 export const scanVaultOnboarding = (path) => vaultCall('/onboarding/scan', 'POST', { path });
 export const startVaultOnboarding = (path) => vaultCall('/onboarding/start', 'POST', { path });
