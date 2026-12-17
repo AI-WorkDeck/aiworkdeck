@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Relis « {output} ». C’est notre copie de révision de « {source} ». Fais toutes les modifications uniquement dans cette copie ; ne touche pas à « {source} ».",
   "reviewPromptParty": "Nous agissons pour {party}. Notre position est arrêtée ; ne la redemande pas.",
   "reviewPromptCommercialSuggest": "Les conditions commerciales sont seulement suggérées ; l’avocat décide. Ne modifie rien dans le document qui touche aux montants, aux délais à notre charge (durée de confidentialité, de non-sollicitation…), au règlement des litiges et à la juridiction, aux parties ou aux signataires. Liste chaque point à la fin de ton rapport sous « À décider » : texte actuel, proposition et une ligne de motif. Formulations, définitions et modalités (comme le délai de restitution) peuvent être révisées directement, avec le motif en commentaire.",
+  "reviewPromptDecisionReport": "N’ajoute pas de commentaires sur ces clauses (les commentaires partent chez l’autre partie avec la révision). Termine toujours par un rapport écrit qui liste « À décider ».",
   "reviewPromptCommercialEdit": "Les conditions commerciales peuvent être révisées directement, y compris montants, délais, juridiction et signataires. Ajoute un commentaire motivant chaque modification.",
   "reviewPromptComments": "Les commentaires ne donnent que des motifs destinés à l’autre partie. Ne mentionne jamais notre interface ni nos échanges internes.",
   "homeAsk": "Que faut-il faire ? Dites-le, ou choisissez une tâche courante.",

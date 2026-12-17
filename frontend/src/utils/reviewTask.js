@@ -92,7 +92,10 @@ export function buildReviewPrompt(t, { outputName, sourceName, party, commercial
   return [
     t('chat.reviewPromptTarget', { output: outputName, source: sourceName }),
     t('chat.reviewPromptParty', { party: who }),
-    commercial === 'edit' ? t('chat.reviewPromptCommercialEdit') : t('chat.reviewPromptCommercialSuggest'),
+    ...(commercial === 'edit'
+      ? [t('chat.reviewPromptCommercialEdit')]
+      // 真模型实测（2026-12-17）：只说"在汇报里单列"时，模型把待定项写成了发给对方的批注，且没写汇报
+      : [t('chat.reviewPromptCommercialSuggest'), t('chat.reviewPromptDecisionReport')]),
     t('chat.reviewPromptComments'),
   ].join('\n')
 }

@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "審閱「{output}」。它是從「{source}」複製出來的我方修訂稿，所有修改只寫在這一份裡，「{source}」不動。",
   "reviewPromptParty": "我方是{party}。立場已經確定，不用再問。",
   "reviewPromptCommercialSuggest": "商業條款只提建議，由律師來定：涉及金額、我方承擔的期限（如保密期限、不招攬期限）、爭議解決與管轄、當事人、簽署人的改動，文件裡一律不改，在最後的匯報裡單列「需要你定」，每項寫現在是什麼、建議改成什麼、一句理由。措辭、定義和操作安排（如返還期限）可以直接修訂，理由寫進註解。",
+  "reviewPromptDecisionReport": "這些條款不要加註解（註解會隨修訂稿發給對方）。審完必須寫最後的匯報，匯報裡單列「需要你定」。",
   "reviewPromptCommercialEdit": "商業條款可以直接修訂，包括金額、期限、管轄和簽署人；每處配註解寫明理由。",
   "reviewPromptComments": "註解只寫給對方看的理由，不寫指向我方介面或內部討論的話。",
   "homeAsk": "有什麼要做的？可以直接說，也可以選一個常用任務。",

@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Rà soát “{output}”. Đây là bản sao sửa của chúng tôi từ “{source}”. Chỉ sửa trong bản sao này; không động vào “{source}”.",
   "reviewPromptParty": "Chúng tôi đại diện cho {party}. Lập trường đã rõ; không hỏi lại.",
   "reviewPromptCommercialSuggest": "Điều khoản thương mại chỉ gợi ý; luật sư quyết định. Không sửa trong văn bản bất cứ điều gì liên quan đến số tiền, thời hạn thuộc nghĩa vụ phía chúng tôi (như thời hạn bảo mật hoặc không lôi kéo nhân sự), giải quyết tranh chấp và cơ quan có thẩm quyền, các bên hoặc người ký. Liệt kê từng mục ở cuối báo cáo dưới mục “Cần bạn quyết định”: hiện đang ghi gì, đề xuất gì và một dòng lý do. Câu chữ, định nghĩa và cơ chế thực hiện (như thời hạn hoàn trả) có thể sửa trực tiếp, ghi lý do trong chú thích.",
+  "reviewPromptDecisionReport": "Không thêm chú thích vào các điều khoản đó (chú thích sẽ gửi cho bên kia cùng bản sửa). Luôn kết thúc bằng một báo cáo viết có mục “Cần bạn quyết định”.",
   "reviewPromptCommercialEdit": "Điều khoản thương mại có thể sửa trực tiếp, kể cả số tiền, thời hạn, cơ quan giải quyết và người ký. Mỗi chỗ sửa kèm chú thích nêu lý do.",
   "reviewPromptComments": "Chú thích chỉ nêu lý do dành cho bên kia. Không bao giờ nhắc đến giao diện của chúng tôi hay trao đổi nội bộ.",
   "homeAsk": "Bạn cần làm gì? Cứ nói thẳng, hoặc chọn một việc thường làm.",

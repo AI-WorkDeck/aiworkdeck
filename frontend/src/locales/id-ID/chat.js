@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Tinjau “{output}”. Ini salinan revisi kami dari “{source}”. Lakukan semua perubahan hanya di salinan ini; jangan ubah “{source}”.",
   "reviewPromptParty": "Kami mewakili {party}. Posisi kami sudah pasti; jangan tanyakan lagi.",
   "reviewPromptCommercialSuggest": "Ketentuan komersial hanya disarankan; pengacara yang memutuskan. Jangan ubah apa pun di dokumen yang menyangkut nilai uang, jangka waktu yang menjadi beban kami (seperti masa kerahasiaan atau larangan merekrut), penyelesaian sengketa dan forum, para pihak, atau penanda tangan. Cantumkan setiap butir di akhir laporan di bawah “Perlu keputusan Anda”: isi sekarang, saran, dan satu baris alasan. Redaksi, definisi, dan mekanisme (seperti jangka waktu pengembalian) boleh langsung direvisi, dengan alasan di komentar.",
+  "reviewPromptDecisionReport": "Jangan beri komentar pada klausul tersebut (komentar ikut terkirim ke pihak lawan bersama revisi). Selalu akhiri dengan laporan tertulis yang mencantumkan “Perlu keputusan Anda”.",
   "reviewPromptCommercialEdit": "Ketentuan komersial boleh langsung direvisi, termasuk nilai uang, jangka waktu, forum, dan penanda tangan. Beri komentar alasan untuk setiap perubahan.",
   "reviewPromptComments": "Komentar hanya berisi alasan yang ditujukan kepada pihak lawan. Jangan pernah menyebut antarmuka kami atau diskusi internal.",
   "homeAsk": "Apa yang perlu dikerjakan? Tulis langsung, atau pilih tugas umum.",

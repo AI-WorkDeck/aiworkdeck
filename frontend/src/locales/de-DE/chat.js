@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Prüfe „{output}“. Das ist unsere Überarbeitungskopie von „{source}“. Nimm alle Änderungen nur in dieser Kopie vor; „{source}“ bleibt unverändert.",
   "reviewPromptParty": "Wir vertreten {party}. Unsere Seite steht fest; frag nicht erneut.",
   "reviewPromptCommercialSuggest": "Kaufmännische Bedingungen nur vorschlagen; der Anwalt entscheidet. Ändere im Dokument nichts, was Beträge, Fristen zu unseren Lasten (etwa Vertraulichkeits- oder Abwerbeverbotsdauer), Streitbeilegung und Gerichtsstand, die Parteien oder die Unterzeichner betrifft. Führe jeden Punkt am Ende deines Berichts unter „Deine Entscheidung“ auf: aktueller Text, Vorschlag und eine Zeile Begründung. Formulierungen, Definitionen und Abläufe (etwa die Rückgabefrist) darfst du direkt überarbeiten, mit Begründung im Kommentar.",
+  "reviewPromptDecisionReport": "Versieh diese Klauseln nicht mit Kommentaren (Kommentare gehen mit der Überarbeitung an die Gegenseite). Schließe immer mit einem schriftlichen Bericht ab, der „Deine Entscheidung“ auflistet.",
   "reviewPromptCommercialEdit": "Kaufmännische Bedingungen dürfen direkt überarbeitet werden, auch Beträge, Fristen, Gerichtsstand und Unterzeichner. Versieh jede Änderung mit einem Kommentar zur Begründung.",
   "reviewPromptComments": "Kommentare enthalten nur Begründungen für die Gegenseite. Erwähne nie unsere Oberfläche oder interne Abstimmungen.",
   "homeAsk": "Was steht an? Einfach schreiben oder eine häufige Aufgabe wählen.",

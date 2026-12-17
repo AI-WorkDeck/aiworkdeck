@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Rivedi «{output}». È la nostra copia di revisione di «{source}». Fai tutte le modifiche solo in questa copia; non toccare «{source}».",
   "reviewPromptParty": "Agiamo per {party}. La nostra posizione è definita; non chiederla di nuovo.",
   "reviewPromptCommercialSuggest": "Le condizioni commerciali vanno solo suggerite; decide l’avvocato. Non modificare nel documento nulla che riguardi importi, termini a nostro carico (come la durata della riservatezza o del divieto di storno), risoluzione delle controversie e foro, le parti o i firmatari. Elenca ogni punto alla fine del rapporto sotto «Da decidere»: testo attuale, proposta e una riga di motivazione. Formulazioni, definizioni e modalità operative (come il termine di restituzione) si possono rivedere direttamente, con la motivazione in un commento.",
+  "reviewPromptDecisionReport": "Non aggiungere commenti a queste clausole (i commenti vanno alla controparte con la revisione). Concludi sempre con un rapporto scritto che elenchi «Da decidere».",
   "reviewPromptCommercialEdit": "Le condizioni commerciali si possono rivedere direttamente, inclusi importi, termini, foro e firmatari. Aggiungi un commento con la motivazione di ogni modifica.",
   "reviewPromptComments": "I commenti riportano solo motivazioni rivolte alla controparte. Non citare mai la nostra interfaccia né discussioni interne.",
   "homeAsk": "Cosa serve? Scrivilo pure, o scegli un’attività comune.",

@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Semak “{output}”. Ini salinan pindaan kami bagi “{source}”. Buat semua perubahan dalam salinan ini sahaja; jangan usik “{source}”.",
   "reviewPromptParty": "Kami mewakili {party}. Pendirian kami sudah muktamad; jangan tanya lagi.",
   "reviewPromptCommercialSuggest": "Terma komersial hanya dicadangkan; peguam yang memutuskan. Jangan ubah apa-apa dalam dokumen yang melibatkan amaun, tempoh yang ditanggung pihak kami (seperti tempoh kerahsiaan atau larangan memujuk pekerja), penyelesaian pertikaian dan bidang kuasa, pihak-pihak atau penandatangan. Senaraikan setiap perkara di hujung laporan di bawah “Perlu keputusan anda”: teks sekarang, cadangan dan satu baris sebab. Perkataan, takrif dan mekanisme (seperti tempoh pemulangan) boleh dipinda terus, dengan sebab dalam ulasan.",
+  "reviewPromptDecisionReport": "Jangan tambah ulasan pada klausa tersebut (ulasan dihantar kepada pihak lawan bersama pindaan). Sentiasa akhiri dengan laporan bertulis yang menyenaraikan “Perlu keputusan anda”.",
   "reviewPromptCommercialEdit": "Terma komersial boleh dipinda terus, termasuk amaun, tempoh, bidang kuasa dan penandatangan. Tambah ulasan sebab bagi setiap pindaan.",
   "reviewPromptComments": "Ulasan hanya memberi sebab yang ditujukan kepada pihak lawan. Jangan sekali-kali menyebut antara muka kami atau perbincangan dalaman.",
   "homeAsk": "Apa yang perlu dibuat? Taip terus, atau pilih tugas biasa.",

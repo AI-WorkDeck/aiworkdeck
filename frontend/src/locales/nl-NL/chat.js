@@ -139,6 +139,7 @@ export default {
   "reviewPromptTarget": "Beoordeel “{output}”. Dit is onze revisiekopie van “{source}”. Breng alle wijzigingen alleen in deze kopie aan; laat “{source}” ongemoeid.",
   "reviewPromptParty": "Wij treden op voor {party}. Onze kant staat vast; vraag er niet opnieuw naar.",
   "reviewPromptCommercialSuggest": "Commerciële voorwaarden alleen voorstellen; de advocaat beslist. Wijzig in het document niets wat bedragen, termijnen voor onze rekening (zoals de geheimhoudings- of non-solicitatietermijn), geschilbeslechting en forum, de partijen of de ondertekenaars raakt. Zet elk punt aan het eind van je verslag onder “Aan jou om te beslissen”: huidige tekst, voorstel en één regel motivering. Formuleringen, definities en uitvoering (zoals de teruggavetermijn) mag je direct aanpassen, met de reden in een opmerking.",
+  "reviewPromptDecisionReport": "Plaats geen opmerkingen bij die clausules (opmerkingen gaan met de revisie naar de wederpartij). Sluit altijd af met een schriftelijk verslag dat “Aan jou om te beslissen” opsomt.",
   "reviewPromptCommercialEdit": "Commerciële voorwaarden mogen direct worden aangepast, ook bedragen, termijnen, forum en ondertekenaars. Voeg bij elke wijziging een opmerking met de reden toe.",
   "reviewPromptComments": "Opmerkingen geven alleen redenen bedoeld voor de wederpartij. Noem nooit onze interface of interne overwegingen.",
   "homeAsk": "Wat moet er gebeuren? Zeg het gewoon, of kies een veelgebruikte taak.",

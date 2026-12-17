@@ -154,6 +154,7 @@ export default {
   reviewPromptTarget: 'Review “{output}”. It is our redline copy of “{source}”. Make every change in this copy only; leave “{source}” untouched.',
   reviewPromptParty: 'We act for {party}. Our side is settled; do not ask again.',
   reviewPromptCommercialSuggest: 'Commercial terms are suggestions only; the lawyer decides. Do not change anything in the document that affects money, time limits on our side (such as the confidentiality period or the non-solicitation period), dispute resolution and forum, the parties or the signatories. List each one at the end of your report under “Needs your decision”: what it says now, what you suggest, and one line of reasoning. Wording, definitions and mechanics (such as the return period) may be revised directly, with the reason in a comment.',
+  reviewPromptDecisionReport: 'Do not add comments to those clauses (comments go to the other side with the redline). Always finish with a written report that lists “Needs your decision”.',
   reviewPromptCommercialEdit: 'Commercial terms may be revised directly, including money, time limits, forum and signatories. Add a comment with the reason for each change.',
   reviewPromptComments: 'Comments give reasons meant for the other side only. Never mention our interface or internal discussion.',
   homeAsk: 'What do you need done? Just say it, or pick a common task.',

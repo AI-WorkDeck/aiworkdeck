@@ -156,6 +156,7 @@ export default {
   reviewPromptTarget: '审阅“{output}”。它是从“{source}”复制出来的我方修订稿，所有修改只写在这一份里，“{source}”不动。',
   reviewPromptParty: '我方是{party}。立场已经确定，不用再问。',
   reviewPromptCommercialSuggest: '商业条款只提建议，由律师来定：涉及金额、我方承担的期限（如保密期限、不招揽期限）、争议解决与管辖、当事人、签署人的改动，文档里一律不改，在最后的汇报里单列“需要你定”，每项写现在是什么、建议改成什么、一句理由。措辞、定义和操作安排（如返还期限）可以直接修订，理由写进批注。',
+  reviewPromptDecisionReport: '这些条款不要加批注（批注会随修订稿发给对方）。审完必须写最后的汇报，汇报里单列“需要你定”。',
   reviewPromptCommercialEdit: '商业条款可以直接修订，包括金额、期限、管辖和签署人；每处配批注写明理由。',
   reviewPromptComments: '批注只写给对方看的理由，不写指向我方界面或内部讨论的话。',
   homeAsk: '有什么要做的？可以直接说，也可以选一个常用任务。',
