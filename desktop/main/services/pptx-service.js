@@ -75,7 +75,10 @@ function backendSaysInUse(ctx, packId) {
   const port = ctx.ports && ctx.ports.backend
   if (!port) return Promise.resolve(false) // no backend in this process: nothing can be using the service through it
   return new Promise((resolve) => {
-    const req = require('http').get({ host: '127.0.0.1', port, path: `/api/packs/${packId}/in-use`, timeout: 3000 }, (res) => {
+    // dev-board#2446: the backend admits main-process callers only with the per-launch credential.
+    const { TOKEN_HEADER, LAUNCH_TOKEN } = require('./backend-access-token')
+    const headers = { [TOKEN_HEADER]: LAUNCH_TOKEN }
+    const req = require('http').get({ host: '127.0.0.1', port, path: `/api/packs/${packId}/in-use`, headers, timeout: 3000 }, (res) => {
       let body = ''
       res.setEncoding('utf8')
       res.on('data', (c) => { body += c })

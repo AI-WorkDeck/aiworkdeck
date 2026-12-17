@@ -131,7 +131,8 @@ anything after `/` or `(` (a version, for example) is dropped. A client with no 
 - Requests need `Authorization: Bearer awdm_...` (constant-time check; only a SHA-256 of the token is stored).
 - Any request with an `Origin` header is refused, so web pages cannot reach the server through the browser.
 - Messages over 4 MB are refused (HTTP 413).
-- In desktop local mode the local API is not authenticated for other processes on the same computer; the token is an
-  explicit opt-in and a revocable credential for MCP clients, not a boundary against local malware.
+- In desktop local mode other processes on the same computer need a credential: the app's per-launch credential, a
+  device token, or this MCP token ([local backend access](local-backend-access.md)). The MCP token is an explicit,
+  revocable opt-in for MCP clients, not a boundary against malware running as the same user.
 
 Design notes: [docs/plans/stella-alignment/mcp-server.md](plans/stella-alignment/mcp-server.md).
