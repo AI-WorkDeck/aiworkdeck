@@ -86,16 +86,25 @@ public final class VaultClientNames {
         for (Party p : parties) {
             List<String> aliases = new ArrayList<>(p.aliases());
             String n = p.name();
-            if (n.length() >= 8 && n.substring(0, 4).codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) {
-                String shortForm = n.substring(0, 4);
-                // 含行政区划字的前缀（「北京市海」）是地名不是简称，换了会误伤「北京市海淀区人民法院」
-                boolean place = shortForm.chars().anyMatch(c -> "省市区县州旗".indexOf(c) >= 0);
-                if (!place && !GENERIC.contains(shortForm) && !aliases.contains(shortForm)) aliases.add(shortForm);
+            // 公司名 = 地名 + 字号 + 行业 + 组织形式：先去掉开头的行政区划（「北京市」「海淀区」），简称取字号起的 4 个字。
+            // 「北京市海淀区星辰科技有限公司」→「星辰科技」，不会取成「北京市海」误伤「北京市海淀区人民法院」
+            String rest = n;
+            for (int i = 0; i < 3; i++) {
+                java.util.regex.Matcher m = LEADING_PLACE.matcher(rest);
+                if (!m.find()) break;
+                rest = rest.substring(m.end());
+            }
+            if (n.length() >= 8 && rest.length() >= 6 && rest.substring(0, 4).codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) {
+                String shortForm = rest.substring(0, 4);
+                if (!GENERIC.contains(shortForm) && !aliases.contains(shortForm)) aliases.add(shortForm);
             }
             out.add(new Party(n, List.copyOf(aliases)));
         }
         return out;
     }
+
+    private static final java.util.regex.Pattern LEADING_PLACE =
+            java.util.regex.Pattern.compile("^\\p{IsHan}{1,5}?(?:省|自治区|市|区|县)(?=\\p{IsHan}{4})");
 
     /** 当事人表：文中识别出的 + 项目登记的公司名（不论正文里有没有出现；空白文本、模板也要挡住项目名）。 */
     public static List<Party> withProjectCompanies(List<Party> parties, List<String> projectCompanies) {

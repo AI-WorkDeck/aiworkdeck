@@ -208,6 +208,13 @@ class VaultReviewTest {
                 "北京市海淀区星辰科技有限公司-合同", "合同.docx", "项目 / 合同.docx", parties, List.of(), true, true, false);
         assertEquals("甲方：〔甲方名称〕。管辖：北京市海淀区人民法院。", s.markdown());
         assertEquals("〔甲方名称〕-合同", s.name());
+        // 字号在地名之后：简称取「星辰科技」；地名里带「州」的字号（常州天合）照样算简称
+        assertEquals(List.of("星辰科技"), VaultClientNames.withShortForms(parties).get(0).aliases());
+        assertEquals(List.of("常州天合"), VaultClientNames.withShortForms(List.of(new VaultClientNames.Party("常州天合光能股份有限公司", List.of()))).get(0).aliases());
+        assertEquals(List.of("苏州东岳"), VaultClientNames.withShortForms(List.of(new VaultClientNames.Party("苏州东岳电子科技有限公司", List.of()))).get(0).aliases());
+        assertEquals(List.of("滨江智联"), VaultClientNames.withShortForms(List.of(new VaultClientNames.Party("浙江省杭州市滨江智联科技有限公司", List.of()))).get(0).aliases());
+        assertEquals("〔甲方名称〕-年报", VaultClientNames.scrub("", "常州天合-年报", "f", "s",
+                List.of(new VaultClientNames.Party("常州天合光能股份有限公司", List.of())), List.of(), true, true, false).name());
         // 不是地名的 4 字简称在正文里也要换：标题常写「东岳电子保密协议」，全称只在落款
         VaultClientNames.Scrubbed t = VaultClientNames.scrub("东岳电子保密协议\n……\n甲方（盖章）：东岳电子科技股份有限公司",
                 "NDA", "NDA.docx", "p / NDA.docx", VaultClientNames.detect("甲方（盖章）：东岳电子科技股份有限公司", List.of()),
