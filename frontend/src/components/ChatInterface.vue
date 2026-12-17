@@ -306,7 +306,7 @@
           <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
           <view class="chat-more-anchor">
              <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
-                     :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="menu" @click="toggleMoreMenu">
+                     :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="dialog" ref="moreBtn" @click="toggleMoreMenu">
                 <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
                 </svg>
@@ -317,8 +317,8 @@
                 :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :models-state="modelsState"
                 :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                 :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
-                @close="showMoreMenu = false" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
-                @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(builtinQuickWorkflows[0], builtinQuickWorkflows[0]?.activeVersionId)"
+                @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
+                @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                 @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
           </view>
           <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
@@ -493,8 +493,8 @@
        <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
           <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
-          <view class="home-tasks" role="list">
-             <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button" role="listitem"
+          <view class="home-tasks">
+             <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
                      class="home-task" :data-home-task="task.id"
                      :title="task.workflow ? $t('chat.builtinWorkflowRightClickHint') : null"
                      @click="applyHomeTask(task)"
@@ -2046,7 +2046,16 @@ export default {
       if (target && typeof target.closest === 'function' && target.closest(DROPDOWN_ZONE)) return
       closeChatDropdowns()
     }
-    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeChatDropdowns() }
+    // Esc 关「⋯」菜单时焦点回到「⋯」按钮，不掉到页面上；点外面关时焦点跟着点击走，不抢回来
+    const moreBtn = ref(null)
+    const closeMoreMenuByKey = () => {
+      const active = typeof document !== 'undefined' ? document.activeElement : null
+      const inMenu = !!(showMoreMenu.value && active && typeof active.closest === 'function' && active.closest('.chat-more-menu'))
+      closeChatDropdowns()
+      const btn = moreBtn.value && (moreBtn.value.$el || moreBtn.value)
+      if (inMenu && btn && typeof btn.focus === 'function') btn.focus()
+    }
+    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeMoreMenuByKey() }
     const detachDropdownListeners = () => {
       if (typeof document === 'undefined') return
       document.removeEventListener('pointerdown', onDropdownOutsidePointer, true)
@@ -2271,10 +2280,10 @@ export default {
 
     // 第一屏的四个常用任务（dev-board#2460 方案 B）。「审合同并修订」就是内置合同审查工作流
     // （沿用项目版本与右键菜单）；其余三项把一句起头的话填进输入框，律师补完再发。
+    const contractReviewWorkflow = computed(() => builtinQuickWorkflows.value.find(w => w.id === 'contract-review') || null)
     const homeTasks = computed(() => {
-      const review = builtinQuickWorkflows.value.find(w => w.id === 'contract-review') || null
       return [
-        { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: review },
+        { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: contractReviewWorkflow.value },
         { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc'), prompt: t('chat.homeTaskBatchPrompt') },
         { id: 'draft', title: t('chat.homeTaskDraft'), desc: t('chat.homeTaskDraftDesc'), prompt: t('chat.homeTaskDraftPrompt') },
         { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
@@ -5108,6 +5117,9 @@ export default {
        currentModelVision,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,
+       moreBtn,
+       closeMoreMenuByKey,
+       contractReviewWorkflow,
        toggleMoreMenu,
        setModeById,
        modelsUnavailable,

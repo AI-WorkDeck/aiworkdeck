@@ -43,6 +43,15 @@ try {
           await page.keyboard.press('Escape')
           await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
         }
+        // Esc from inside the menu puts focus back on the ⋯ button
+        await page.click('.chat-more-btn')
+        await page.waitForSelector('.chat-more-menu')
+        assert.equal(await page.$eval('.chat-more-menu', el => el.getAttribute('role')), 'dialog')
+        await page.focus('.more-rules')
+        await page.keyboard.press('Escape')
+        await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
+        assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.classList.contains('chat-more-btn')), true, 'focus returns to ⋯')
+        if (empty) assert.equal(await page.$eval('[data-home-task="review"]', el => el.getAttribute('role')), null, 'home tasks stay buttons')
         await page.click('.chat-more-btn')
         await page.waitForSelector('.chat-more-menu')
         const before = await page.$eval('.decision-assist-switch', el => el.getAttribute('aria-checked'))

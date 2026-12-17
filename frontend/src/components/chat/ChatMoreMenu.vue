@@ -7,7 +7,7 @@
   不会悄悄处在「只回答」里。
 -->
 <template>
-  <view class="chat-more-menu" role="menu" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
+  <view class="chat-more-menu" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModePlan') }}</text>
       <AwdSwitch data-more-mode="PLAN" :checked="modeId === 'PLAN'" :disabled="localOnly"
@@ -110,4 +110,5 @@ export default {
 .more-model-btn[aria-expanded='true'] .more-model-name::after { content: ' ⌄'; }
 .more-model :deep(.model-dropdown) { position: static; width: auto; max-height: 320px; margin-top: 4px; box-shadow: none; }
 .composer-preferences { padding: 0 2px; }
+.composer-preferences > :deep(:not(:first-child)) { border-top: 1px solid var(--awd-border-subtle); }
 </style>

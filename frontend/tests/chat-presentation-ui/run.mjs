@@ -745,7 +745,7 @@ try {
   // 「⋯」菜单（dev-board#2460；原 K16 ⑤ 模式下拉）：开关进 Tab 序并报 role，Esc 收起
   await page.click('.chat-more-btn')
   await wait(() => document.querySelector('.chat-more-menu'))
-  assert.equal(await page.$eval('.chat-more-menu', el => el.getAttribute('role')), 'menu')
+  assert.equal(await page.$eval('.chat-more-menu', el => el.getAttribute('role')), 'dialog')
   assert.ok(await page.$$eval('.chat-more-menu [role="switch"]', els => els.length >= 2 && els.every(e => e.tabIndex === 0)),
     '「先给计划」「只回答」两个开关都能 Tab 到')
   assert.equal(await page.$eval('.chat-more-btn', el => el.getAttribute('aria-expanded')), 'true')
