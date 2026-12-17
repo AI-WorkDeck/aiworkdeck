@@ -108,7 +108,8 @@ final class FileCoverageGate {
 
     static String firstLine(String content) {
         for (String line : content.strip().split("\\R")) {
-            String s = line.replaceAll("^[\\s#>*\\-]+", "").trim();
+            // 先去掉 <final> 之类的协议标签（模型常把正文包在里面），再去掉 Markdown 记号
+            String s = line.replaceAll("</?[A-Za-z_][\\w-]*(?:\\s[^>]*)?>", "").replaceAll("^[\\s#>*\\-]+", "").trim();
             if (!s.isEmpty()) return s;
         }
         return "";

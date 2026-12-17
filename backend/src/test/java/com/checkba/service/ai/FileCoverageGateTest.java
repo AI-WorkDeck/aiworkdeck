@@ -49,6 +49,10 @@ class FileCoverageGateTest {
         assertNotNull(nudge);
         assertTrue(nudge.contains("已逐份读完全部 200 份文件（200 / 200）"), nudge);
         assertNull(new FileCoverageGate().nudgeIfNeeded("## 已读 199 / 200 份，1 份打不开"));
+        // 真实模型（DeepSeek V4 Pro，rig 2026-12-17）把正文包在 <final> 里：第一行是标签，不能因此误判
+        FileCoverageGate wrapped = new FileCoverageGate();
+        wrapped.noteToolResult("review_files", true, "已逐份读完全部 200 份文件（200 / 200）。\n…");
+        assertNull(wrapped.nudgeIfNeeded("<final>\n已逐份读完全部 200 份文件（200 / 200），共 17 份合同含控制权变更条款。"));
     }
 
     @Test
