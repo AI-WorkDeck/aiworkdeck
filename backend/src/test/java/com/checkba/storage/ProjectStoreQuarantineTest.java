@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -168,7 +169,7 @@ class ProjectStoreQuarantineTest {
         Files.createDirectories(root.resolve("orphaned"));
         var q = quarantine();
         // occupy the exact target names so the moves cannot happen on this platform: make the parking dir read-only
-        root.resolve("orphaned").toFile().setWritable(false);
+        assumeTrue(root.resolve("orphaned").toFile().setWritable(false), "platform cannot make the parking dir read-only");
         try {
             var outcome = q.quarantineLeftovers(project(9, null));
             assertTrue(Files.exists(root.resolve("repos/project-9-memory.git/objects/aa/bb")));
@@ -176,7 +177,7 @@ class ProjectStoreQuarantineTest {
             assertFalse(outcome.failed().isEmpty());
             assertTrue(outcome.failed().stream().anyMatch(f -> f.contains("kept with its repository")), outcome.failed().toString());
         } finally {
-            root.resolve("orphaned").toFile().setWritable(true);
+            assertTrue(root.resolve("orphaned").toFile().setWritable(true), "restore write access for @TempDir cleanup");
         }
     }
 
