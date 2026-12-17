@@ -3,7 +3,7 @@
 // 团队知识库（vault，dev-board#1895）：本机 Markdown 文件夹，兼容 Obsidian。
 
 export default {
-  tabName: '知识库',
+  tabName: '团队知识库',
   railLabel: '团队知识库',
   teamVault: '团队知识库',
   newNote: '新建笔记',
@@ -19,7 +19,6 @@ export default {
   noExactMatch: '没有完全匹配“{query}”的笔记。',
   askVaultByMeaning: '按意思问知识库',
   askVaultPrompt: '在团队知识库里找和“{query}”意思相关的内容，告诉我在哪些笔记里。',
-  emptyVault: '知识库还是空的，新建一篇笔记开始吧',
   namePlaceholder: '名称',
   untitled: '未命名',
   backlinks: '反向链接',
@@ -195,8 +194,8 @@ export default {
   askPlaceholder: '问知识库，例如：保密协议的赔偿上限我们一般怎么定？',
   askButton: '问',
   asking: '正在查知识库…',
-  askFailed: '这次没查成。问题还在框里，可以再问一次。',
-  askFailedWith: '这次没查成（{reason}）。问题还在框里，可以再问一次。',
+  askFailed: '这次没查成。',
+  askFailedWith: '这次没查成（{reason}）。',
   askAgain: '再问一次',
   coverageAll: '查了全部 {total} 篇，用到 {used} 篇，其中已核 {checked} 篇。',
   coverageAllNone: '查了全部 {total} 篇，没有能回答这个问题的内容。',

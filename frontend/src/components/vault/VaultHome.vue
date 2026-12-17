@@ -15,7 +15,7 @@
 
       <view v-if="loadError" class="vh-error" role="alert">
         <text>{{ loadError }}</text>
-        <button class="vh-btn" @tap="load">{{ $t('vault.retry') }}</button>
+        <component :is="'button'" type="button" class="vh-btn" @click="load">{{ $t('vault.retry') }}</component>
       </view>
 
       <template v-else-if="loaded && !notes.length">
@@ -24,8 +24,8 @@
           <text class="vh-empty-text">{{ $t('vault.emptyHomeText') }}</text>
           <text class="vh-empty-text vh-muted">{{ $t('vault.emptyHomeProjectHint') }}</text>
           <view class="vh-actions">
-            <button class="vh-btn vh-btn-primary" @tap="$emit('import-folder')">{{ $t('vault.importFolder') }}</button>
-            <button class="vh-btn" @tap="$emit('new-note')">{{ $t('vault.newNote') }}</button>
+            <component :is="'button'" type="button" class="vh-btn vh-btn-primary" @click="$emit('import-folder')">{{ $t('vault.importFolder') }}</component>
+            <component :is="'button'" type="button" class="vh-btn" @click="$emit('new-note')">{{ $t('vault.newNote') }}</component>
           </view>
         </view>
       </template>
@@ -42,7 +42,7 @@
             @confirm="ask"
             @keydown.enter.prevent="ask"
           />
-          <button class="vh-btn vh-btn-primary" :disabled="asking || !question.trim()" @tap="ask">{{ $t('vault.askButton') }}</button>
+          <component :is="'button'" type="button" class="vh-btn vh-btn-primary" :disabled="asking || !question.trim()" @click="ask">{{ $t('vault.askButton') }}</component>
         </view>
 
         <view v-if="asking" class="vh-answer vh-muted" aria-live="polite">
@@ -51,7 +51,7 @@
         </view>
         <view v-else-if="askError" class="vh-answer vh-answer-error" role="alert">
           <text>{{ askError }}</text>
-          <button class="vh-btn" @tap="ask">{{ $t('vault.askAgain') }}</button>
+          <component :is="'button'" type="button" class="vh-btn" @click="ask">{{ $t('vault.askAgain') }}</component>
         </view>
         <view v-else-if="answer" class="vh-answer" aria-live="polite">
           <text class="vh-coverage">{{ coverage }}</text>
@@ -69,7 +69,7 @@
             >
               <text class="vh-tag" :class="s.checked ? 'is-checked' : 'is-pending'" :title="s.checked ? $t('vault.checkedHint') : $t('vault.pendingHint')">{{ s.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
               <text class="vh-source-title" :title="s.title">{{ s.title }}</text>
-              <text v-if="s.quote" class="vh-muted vh-source-where">{{ s.quote }}</text>
+              <text v-if="s.quote" class="vh-muted vh-source-where" :title="s.quote">{{ s.quote }}</text>
               <text v-if="s.checked && s.checkedByName" class="vh-muted vh-source-who">{{ $t('vault.metaChecked', { name: s.checkedByName, time: date(s.checkedAt) }) }}</text>
               <text class="vh-link">{{ $t('vault.openNote') }}</text>
             </view>
@@ -97,7 +97,7 @@
         </view>
 
         <view class="vh-actions">
-          <button class="vh-btn" @tap="$emit('import-folder')">{{ $t('vault.importFolder') }}</button>
+          <component :is="'button'" type="button" class="vh-btn" @click="$emit('import-folder')">{{ $t('vault.importFolder') }}</component>
         </view>
       </template>
 
@@ -160,8 +160,9 @@ export default {
         this.answer = { sources: [], ...a }
       } catch (e) {
         // 问题留在框里，再问一次即可
-        const code = e && e.data && e.data.error
-        this.askError = code ? this.$t('vault.askFailedWith', { reason: vaultErrorText(e, this.$t) }) : this.$t('vault.askFailed')
+        const data = (e && e.data) || {}
+        const reason = data.error === 'ai_unavailable' && data.message ? data.message : (data.error ? vaultErrorText(e, this.$t) : '')
+        this.askError = reason ? this.$t('vault.askFailedWith', { reason }) : this.$t('vault.askFailed')
       } finally {
         this.asking = false
       }
@@ -181,12 +182,12 @@ export default {
 .vh-ask { display: flex; gap: 8px; margin: 0; }
 .vh-ask-input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; font-size: 14px; border: 1px solid var(--awd-border); border-radius: var(--awd-radius-md, 6px); background: var(--awd-surface); color: var(--awd-text); }
 .vh-ask-input:focus { outline: var(--awd-focus-width, 2px) solid var(--awd-accent); outline-offset: 0; border-color: transparent; }
-.vh-btn { height: 32px; line-height: 30px; padding: 0 14px; margin: 0; font-size: 13px; border-radius: var(--awd-radius-md, 6px); border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); cursor: pointer; white-space: nowrap; }
+.vh-btn { font-family: inherit; height: 32px; line-height: 30px; padding: 0 14px; margin: 0; font-size: 13px; border-radius: var(--awd-radius-md, 6px); border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); cursor: pointer; white-space: nowrap; }
 .vh-btn::after { border: none; }
 .vh-btn:hover { background: var(--awd-accent-wash); }
 .vh-btn-primary { background: var(--awd-accent); border-color: transparent; color: var(--awd-text-on-accent); }
 .vh-btn-primary:hover { background: var(--awd-accent); filter: brightness(1.06); }
-.vh-btn[disabled] { opacity: 0.45; cursor: default; filter: none; }
+.vh-btn[disabled] { opacity: 1; background: transparent; color: var(--awd-text-3); border: 1px dashed var(--awd-border); cursor: default; filter: none; }
 .vh-ask .vh-btn { height: 36px; line-height: 34px; }
 .vh-btn:focus-visible, .vh-note:focus-visible, .vh-source:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: var(--awd-focus-offset, 2px); }
 .vh-answer { display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--awd-text); animation: vh-in var(--awd-motion-base, 180ms) ease-out; }
@@ -198,8 +199,10 @@ export default {
 .vh-sources { display: flex; flex-direction: column; gap: 2px; }
 .vh-source { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; cursor: pointer; min-width: 0; }
 .vh-source:hover { background: var(--awd-accent-wash); }
-.vh-source-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
-.vh-source-where, .vh-source-who { font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+.vh-source-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 0 auto; max-width: 50%; }
+.vh-source-where, .vh-source-who { font-size: 12px; white-space: nowrap; }
+.vh-source-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vh-source-who, .vh-source .vh-tag, .vh-source .vh-link { flex-shrink: 0; }
 .vh-link { margin-inline-start: auto; font-size: 12px; color: var(--awd-accent-text); flex-shrink: 0; }
 .vh-missing { font-size: 12px; color: var(--awd-text-2); }
 .vh-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }

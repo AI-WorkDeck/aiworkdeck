@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Pangkalan Pengetahuan',
+  tabName: 'Pangkalan Pengetahuan Pasukan',
   railLabel: 'Pangkalan Pengetahuan Pasukan',
   teamVault: 'Pangkalan Pengetahuan Pasukan',
   newNote: 'Nota Baharu',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Tiada nota yang sepadan tepat dengan "{query}".',
   askVaultByMeaning: 'Tanya pangkalan pengetahuan mengikut makna',
   askVaultPrompt: 'Cari dalam pangkalan pengetahuan pasukan kandungan yang berkaitan maknanya dengan "{query}" dan beritahu saya dalam nota mana.',
-  emptyVault: 'Pangkalan pengetahuan kosong. Cipta nota untuk bermula.',
   namePlaceholder: 'Nama',
   untitled: 'Tanpa tajuk',
   backlinks: 'Pautan Balik',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Tanya pangkalan pengetahuan, cth.: bagaimana kita biasanya hadkan ganti rugi dalam NDA?',
   askButton: 'Tanya',
   asking: 'Mencari dalam pangkalan pengetahuan…',
-  askFailed: 'Tidak berjaya. Soalan anda masih dalam kotak; tanya semula.',
-  askFailedWith: 'Tidak berjaya ({reason}). Soalan anda masih dalam kotak; tanya semula.',
+  askFailed: 'Tidak berjaya.',
+  askFailedWith: 'Tidak berjaya ({reason}).',
   askAgain: 'Tanya semula',
   coverageAll: 'Membaca kesemua {total} nota, menggunakan {used}, {checked} daripadanya telah disemak.',
   coverageAllNone: 'Membaca kesemua {total} nota; tiada yang menjawab soalan ini.',

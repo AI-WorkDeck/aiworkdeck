@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Kennisbank',
+  tabName: 'Teamkennisbank',
   railLabel: 'Teamkennisbank',
   teamVault: 'Teamkennisbank',
   newNote: 'Nieuwe notitie',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Geen notitie komt exact overeen met "{query}".',
   askVaultByMeaning: 'Kennisbank op betekenis vragen',
   askVaultPrompt: 'Zoek in de teamkennisbank naar inhoud die qua betekenis verwant is aan "{query}" en vertel me in welke notities die staat.',
-  emptyVault: 'De kennisbank is leeg. Maak een notitie om te beginnen.',
   namePlaceholder: 'Naam',
   untitled: 'Naamloos',
   backlinks: 'Backlinks',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Vraag de kennisbank, bijv.: hoe beperken we schade in een NDA?',
   askButton: 'Vragen',
   asking: 'Kennisbank doorzoeken…',
-  askFailed: 'Dat lukte niet. Je vraag staat nog in het vak; vraag opnieuw.',
-  askFailedWith: 'Dat lukte niet ({reason}). Je vraag staat nog in het vak; vraag opnieuw.',
+  askFailed: 'Dat lukte niet.',
+  askFailedWith: 'Dat lukte niet ({reason}).',
   askAgain: 'Opnieuw vragen',
   coverageAll: 'Alle {total} notities gelezen, {used} gebruikt, waarvan {checked} gecontroleerd.',
   coverageAllNone: 'Alle {total} notities gelezen; geen ervan beantwoordt dit.',

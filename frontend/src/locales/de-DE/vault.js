@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Wissensdatenbank',
+  tabName: 'Team-Wissensdatenbank',
   railLabel: 'Team-Wissensdatenbank',
   teamVault: 'Team-Wissensdatenbank',
   newNote: 'Neue Notiz',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Keine Notiz entspricht genau „{query}“.',
   askVaultByMeaning: 'Wissensbasis nach Bedeutung fragen',
   askVaultPrompt: 'Suche in der Team-Wissensbasis nach Inhalten, die inhaltlich mit „{query}“ zusammenhängen, und nenne mir die Notizen.',
-  emptyVault: 'Die Wissensdatenbank ist leer. Erstellen Sie eine Notiz, um zu beginnen.',
   namePlaceholder: 'Name',
   untitled: 'Unbenannt',
   backlinks: 'Backlinks',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Wissensdatenbank fragen, z. B.: Wie begrenzen wir Schadensersatz in NDAs?',
   askButton: 'Fragen',
   asking: 'Wissensdatenbank wird durchsucht…',
-  askFailed: 'Das hat nicht geklappt. Ihre Frage steht noch im Feld; fragen Sie erneut.',
-  askFailedWith: 'Das hat nicht geklappt ({reason}). Ihre Frage steht noch im Feld; fragen Sie erneut.',
+  askFailed: 'Das hat nicht geklappt.',
+  askFailedWith: 'Das hat nicht geklappt ({reason}).',
   askAgain: 'Erneut fragen',
   coverageAll: 'Alle {total} Notizen gelesen, {used} verwendet, davon {checked} geprüft.',
   coverageAllNone: 'Alle {total} Notizen gelesen; keine beantwortet diese Frage.',

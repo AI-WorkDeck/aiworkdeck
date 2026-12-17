@@ -63,10 +63,10 @@
 
       <text v-if="error" class="vsd-error" role="alert">{{ error }}</text>
       <view class="vsd-actions">
-        <button class="vsd-btn" @tap="close">{{ $t('vault.cancel') }}</button>
-        <button class="vsd-btn primary" :disabled="!saveEnabled" :title="saveBlockedReason" @tap="confirm">
+        <component :is="'button'" type="button" class="vsd-btn" @click="close">{{ $t('vault.cancel') }}</component>
+        <component :is="'button'" type="button" class="vsd-btn primary" :disabled="!saveEnabled" :title="saveBlockedReason" @click="confirm">
           {{ saving ? $t('vault.saving') : $t('vault.save') }}
-        </button>
+        </component>
       </view>
     </view>
   </view>
@@ -161,6 +161,8 @@ export default {
           this.names = p.names || []
           this.sourceLabel = p.source || ''
           this.fromProject = !!p.fromProject
+          // 存到团队要替换客户名称时，名称也用替换过的（文件名里常带客户简称）
+          if (this.needsReplace && p.suggestedName && this.name === (this.defaultName || '')) this.name = p.suggestedName
         } else {
           const info = await getVaultInfo(false)
           this.team = { team: !!info && info.scope !== 'personal', members: 0 }
@@ -237,7 +239,7 @@ export default {
 @keyframes vsd-spin { to { transform: rotate(360deg); } }
 .vsd-error { color: var(--awd-danger-text); font-size: 12px; }
 .vsd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
-.vsd-btn { height: 30px; line-height: 28px; margin: 0; padding: 0 14px; border-radius: 4px; font-size: 13px; cursor: pointer; border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); }
+.vsd-btn { font-family: inherit; height: 30px; line-height: 28px; margin: 0; padding: 0 14px; border-radius: 4px; font-size: 13px; cursor: pointer; border: 1px solid var(--awd-border); background: var(--awd-surface); color: var(--awd-text); }
 .vsd-btn::after { border: none; }
 .vsd-btn.primary { background: var(--awd-accent); color: var(--awd-text-on-accent); border-color: transparent; }
 .vsd-btn[disabled] { opacity: 1; background: transparent; color: var(--awd-text-3); border: 1px dashed var(--awd-border); cursor: default; }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'قاعدة المعرفة',
+  tabName: 'قاعدة معرفة الفريق',
   railLabel: 'قاعدة معرفة الفريق',
   teamVault: 'قاعدة معرفة الفريق',
   newNote: 'ملاحظة جديدة',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'لا توجد ملاحظة تطابق «{query}» تمامًا.',
   askVaultByMeaning: 'اسأل قاعدة المعرفة حسب المعنى',
   askVaultPrompt: 'ابحث في قاعدة معرفة الفريق عن محتوى مرتبط بمعنى «{query}» وأخبرني في أي ملاحظات يوجد.',
-  emptyVault: 'قاعدة المعرفة فارغة. أنشئ ملاحظة للبدء.',
   namePlaceholder: 'الاسم',
   untitled: 'بدون عنوان',
   backlinks: 'الروابط الراجعة',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'اسأل قاعدة المعرفة، مثلًا: كيف نحدد عادةً سقف التعويض في اتفاقية عدم الإفصاح؟',
   askButton: 'اسأل',
   asking: 'جارٍ البحث في قاعدة المعرفة…',
-  askFailed: 'لم ينجح ذلك. سؤالك ما زال في الحقل؛ اسأل مرة أخرى.',
-  askFailedWith: 'لم ينجح ذلك ({reason}). سؤالك ما زال في الحقل؛ اسأل مرة أخرى.',
+  askFailed: 'لم ينجح ذلك.',
+  askFailedWith: 'لم ينجح ذلك ({reason}).',
   askAgain: 'اسأل مرة أخرى',
   coverageAll: 'قُرئت كل الملاحظات ({total})، واستُخدم {used} منها، {checked} منها مُراجَعة.',
   coverageAllNone: 'قُرئت كل الملاحظات ({total})؛ لا شيء منها يجيب عن هذا.',

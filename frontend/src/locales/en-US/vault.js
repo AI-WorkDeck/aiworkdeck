@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Vault',
+  tabName: 'Team Vault',
   railLabel: 'Team Vault',
   teamVault: 'Team Vault',
   newNote: 'New Note',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'No note matches "{query}" exactly.',
   askVaultByMeaning: 'Ask the vault by meaning',
   askVaultPrompt: 'Search the Team Vault for content related in meaning to "{query}" and tell me which notes it is in.',
-  emptyVault: 'The vault is empty. Create a note to get started.',
   namePlaceholder: 'Name',
   untitled: 'Untitled',
   backlinks: 'Backlinks',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Ask the vault, e.g. how do we usually cap damages in an NDA?',
   askButton: 'Ask',
   asking: 'Searching the vault…',
-  askFailed: 'That didn\'t work. Your question is still in the box; ask again.',
-  askFailedWith: 'That didn\'t work ({reason}). Your question is still in the box; ask again.',
+  askFailed: 'That didn\'t work.',
+  askFailedWith: 'That didn\'t work ({reason}).',
   askAgain: 'Ask again',
   coverageAll: 'Read all {total} notes, used {used}, {checked} of them reviewed.',
   coverageAllNone: 'Read all {total} notes; none of them answers this.',

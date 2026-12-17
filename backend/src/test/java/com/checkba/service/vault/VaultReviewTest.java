@@ -178,6 +178,17 @@ class VaultReviewTest {
     }
 
     @Test
+    void shortFormsFromFileNamesAreReplacedToo() {
+        List<VaultClientNames.Party> parties = VaultClientNames.withShortForms(
+                VaultClientNames.detect("甲方：东岳电子科技股份有限公司\n乙方：星河精密制造（苏州）有限公司", List.of()));
+        assertEquals("〔甲方名称〕-保密协议-对方稿", VaultClientNames.replace("东岳电子-保密协议-对方稿", parties, false));
+        assertEquals("〔乙方名称〕意见稿", VaultClientNames.replace("星河精密意见稿", parties, false));
+        // 来源标签（项目 / 文件名）写进团队库属性前也走同一次替换
+        assertEquals("NDA审阅 / 〔甲方名称〕-保密协议-对方稿.docx",
+                VaultClientNames.replace("NDA审阅 / 东岳电子-保密协议-对方稿.docx", parties, false));
+    }
+
+    @Test
     void genericWordsAreNotParties() {
         assertTrue(VaultClientNames.detect("本公司与对方公司约定，银行另行通知。", List.of()).isEmpty());
     }

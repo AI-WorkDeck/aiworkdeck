@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Basis Pengetahuan',
+  tabName: 'Basis Pengetahuan Tim',
   railLabel: 'Basis Pengetahuan Tim',
   teamVault: 'Basis Pengetahuan Tim',
   newNote: 'Catatan Baru',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Tidak ada catatan yang persis cocok dengan "{query}".',
   askVaultByMeaning: 'Tanya basis pengetahuan berdasarkan makna',
   askVaultPrompt: 'Cari di basis pengetahuan tim konten yang maknanya terkait dengan "{query}" dan beri tahu saya di catatan mana.',
-  emptyVault: 'Basis pengetahuan masih kosong. Buat catatan untuk memulai.',
   namePlaceholder: 'Nama',
   untitled: 'Tanpa judul',
   backlinks: 'Tautan Balik',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Tanya basis pengetahuan, mis.: bagaimana kita biasanya membatasi ganti rugi di NDA?',
   askButton: 'Tanya',
   asking: 'Mencari di basis pengetahuan…',
-  askFailed: 'Gagal. Pertanyaan Anda masih di kotak; tanyakan lagi.',
-  askFailedWith: 'Gagal ({reason}). Pertanyaan Anda masih di kotak; tanyakan lagi.',
+  askFailed: 'Gagal.',
+  askFailedWith: 'Gagal ({reason}).',
   askAgain: 'Tanya lagi',
   coverageAll: 'Membaca semua {total} catatan, memakai {used}, {checked} di antaranya sudah ditinjau.',
   coverageAllNone: 'Membaca semua {total} catatan; tidak ada yang menjawab ini.',

@@ -2892,12 +2892,11 @@ export default {
       registerVaultEditor: (inst) => this.registerVaultEditor(inst),
       // 设置里改知识库位置前先存打开的笔记（同 dev-board#576 切身份先落盘）
       flushVaultEditor: () => this.flushVaultEditor(),
-      // 知识库笔记的「打开原文件」（dev-board#2472）：当前项目里直接开；别的项目先落盘再跳过去（同日程的打开文件）
+      // 知识库笔记的「打开原文件」（dev-board#2472）：当前项目里直接开；别的项目走 leaveWorkbench 先落盘再跳过去
       openVaultSourceFile: async (fileId, projectId) => {
         if (fileId == null) return
         if (projectId == null || String(projectId) === String(this.projectId)) return this.openPendingLocalFile(Number(fileId))
-        if (!(await this.flushBeforeLeaving())) return
-        uni.reLaunch({ url: `/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}` })
+        return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
       },
       // 团队知识库首次引导（dev-board#2007）：设置里「还没有，用 AI 整理」打开知识库标签的引导；
       // 引导完成后的下一步：问 AI 一个用得上知识库的问题、去团队页邀请同事

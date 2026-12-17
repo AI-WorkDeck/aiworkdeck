@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Base de conhecimento',
+  tabName: 'Base de conhecimento da equipe',
   railLabel: 'Base de conhecimento da equipe',
   teamVault: 'Base de conhecimento da equipe',
   newNote: 'Nova nota',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Nenhuma nota corresponde exatamente a "{query}".',
   askVaultByMeaning: 'Perguntar à base pelo sentido',
   askVaultPrompt: 'Procure na base de conhecimento da equipe conteúdos relacionados em sentido a "{query}" e diga em quais notas estão.',
-  emptyVault: 'A base de conhecimento está vazia. Crie uma nota para começar.',
   namePlaceholder: 'Nome',
   untitled: 'Sem título',
   backlinks: 'Backlinks',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Pergunte à base, ex.: como limitamos indenizações em um NDA?',
   askButton: 'Perguntar',
   asking: 'Pesquisando a base…',
-  askFailed: 'Não deu certo. Sua pergunta continua na caixa; pergunte de novo.',
-  askFailedWith: 'Não deu certo ({reason}). Sua pergunta continua na caixa; pergunte de novo.',
+  askFailed: 'Não deu certo.',
+  askFailedWith: 'Não deu certo ({reason}).',
   askAgain: 'Perguntar de novo',
   coverageAll: 'Lidas todas as {total} notas, usadas {used}, {checked} delas revisadas.',
   coverageAllNone: 'Lidas todas as {total} notas; nenhuma responde a isto.',

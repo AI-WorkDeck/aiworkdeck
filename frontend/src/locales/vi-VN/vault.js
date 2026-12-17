@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Cơ sở tri thức',
+  tabName: 'Cơ sở tri thức nhóm',
   railLabel: 'Cơ sở tri thức nhóm',
   teamVault: 'Cơ sở tri thức nhóm',
   newNote: 'Ghi chú mới',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Không có ghi chú nào khớp chính xác với "{query}".',
   askVaultByMeaning: 'Hỏi kho tri thức theo ý nghĩa',
   askVaultPrompt: 'Tìm trong kho tri thức của nhóm nội dung liên quan về ý nghĩa với "{query}" và cho tôi biết nằm trong ghi chú nào.',
-  emptyVault: 'Cơ sở tri thức đang trống. Hãy tạo một ghi chú để bắt đầu.',
   namePlaceholder: 'Tên',
   untitled: 'Chưa đặt tên',
   backlinks: 'Liên kết ngược',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Hỏi kho kiến thức, ví dụ: chúng ta thường giới hạn bồi thường trong NDA thế nào?',
   askButton: 'Hỏi',
   asking: 'Đang tìm trong kho kiến thức…',
-  askFailed: 'Không thành công. Câu hỏi vẫn còn trong ô; hãy hỏi lại.',
-  askFailedWith: 'Không thành công ({reason}). Câu hỏi vẫn còn trong ô; hãy hỏi lại.',
+  askFailed: 'Không thành công.',
+  askFailedWith: 'Không thành công ({reason}).',
   askAgain: 'Hỏi lại',
   coverageAll: 'Đã đọc toàn bộ {total} ghi chú, dùng {used}, trong đó {checked} đã duyệt.',
   coverageAllNone: 'Đã đọc toàn bộ {total} ghi chú; không ghi chú nào trả lời được.',

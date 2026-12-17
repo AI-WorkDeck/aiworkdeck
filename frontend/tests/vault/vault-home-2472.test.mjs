@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { groupNotes, scopeLabel, orgLine, coverageLine, canSave } from '../../src/components/vault/vaultHome.js'
+import { groupNotes, scopeLabel, orgLine, coverageLine, canSave, stripFrontMatter } from '../../src/components/vault/vaultHome.js'
 import zh from '../../src/locales/zh-CN/vault.js'
 
 const t = (key, args = {}) => {
@@ -74,4 +74,10 @@ test('"save to vault" is the second item in the file menu, right after "add to A
   const vault = tree.indexOf("$t('vault.saveToVault')")
   const rename = tree.indexOf("$t('fileTree.rename')")
   assert.ok(ai > 0 && vault > ai && vault < rename, `${ai} ${vault} ${rename}`)
+})
+
+test('reading view hides the front-matter block', () => {
+  assert.equal(stripFrontMatter('---\nawd-review: "pending"\n---\n# 标题\n'), '# 标题\n')
+  assert.equal(stripFrontMatter('# 没有属性\n---\n'), '# 没有属性\n---\n')
+  assert.equal(stripFrontMatter('---\nunterminated: 1\n# x'), '---\nunterminated: 1\n# x')
 })

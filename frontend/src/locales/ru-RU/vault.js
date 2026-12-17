@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'База знаний',
+  tabName: 'Командная база знаний',
   railLabel: 'Командная база знаний',
   teamVault: 'Командная база знаний',
   newNote: 'Новая заметка',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'Нет заметок, точно совпадающих с «{query}».',
   askVaultByMeaning: 'Спросить базу знаний по смыслу',
   askVaultPrompt: 'Найди в командной базе знаний материалы, близкие по смыслу к «{query}», и укажи, в каких заметках они есть.',
-  emptyVault: 'База знаний пуста. Создайте заметку, чтобы начать.',
   namePlaceholder: 'Название',
   untitled: 'Без названия',
   backlinks: 'Обратные ссылки',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Спросите базу, например: как мы ограничиваем убытки в NDA?',
   askButton: 'Спросить',
   asking: 'Поиск по базе…',
-  askFailed: 'Не получилось. Вопрос остался в поле — спросите ещё раз.',
-  askFailedWith: 'Не получилось ({reason}). Вопрос остался в поле — спросите ещё раз.',
+  askFailed: 'Не получилось.',
+  askFailedWith: 'Не получилось ({reason}).',
   askAgain: 'Спросить ещё раз',
   coverageAll: 'Прочитаны все {total} заметок, использовано {used}, из них проверено {checked}.',
   coverageAllNone: 'Прочитаны все {total} заметок; ответа на этот вопрос нет.',

@@ -48,7 +48,6 @@
           </view>
         </template>
         <template v-else>
-          <view v-if="!visibleRows.length && loaded" class="vault-empty">{{ $t('vault.emptyVault') }}</view>
           <view
             v-for="row in visibleRows"
             :key="row.path"
@@ -101,8 +100,8 @@
       <view v-if="openPath && noteReview" class="vault-note-head">
         <text class="vault-tag" :class="noteReview.checked ? 'is-checked' : 'is-pending'">{{ noteReview.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
         <text class="vault-note-meta" :title="noteMeta">{{ noteMeta }}</text>
-        <view v-if="noteReview.sourceFileId != null && openVaultSourceFile" class="vault-link-btn" role="button" tabindex="0" @tap="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)">{{ $t('vault.openSource') }}</view>
-        <button v-if="noteReview.canCheck" class="vault-check-btn" :disabled="checking" @tap="markChecked">{{ $t('vault.markChecked') }}</button>
+        <view v-if="noteReview.sourceFileId != null && openVaultSourceFile" class="vault-link-btn" role="button" tabindex="0" @tap="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)" @keydown.enter="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)">{{ $t('vault.openSource') }}</view>
+        <component :is="'button'" type="button" v-if="noteReview.canCheck" class="vault-check-btn" :disabled="checking" @click="markChecked">{{ $t('vault.markChecked') }}</component>
         <text v-else-if="!noteReview.checked && noteReview.savedByMe && teamVault" class="vault-note-wait">{{ $t('vault.selfCheckBlocked') }}</text>
         <text v-else-if="!noteReview.checked && teamVault" class="vault-note-wait">{{ $t('vault.waitAdmin') }}</text>
       </view>
@@ -175,7 +174,7 @@ import {
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
-import { shortDate } from './vaultHome.js'
+import { shortDate, stripFrontMatter } from './vaultHome.js'
 
 export default {
   name: 'VaultWorkspace',
@@ -276,7 +275,8 @@ export default {
         suggest: (q) => suggestVaultLinks(q),
         open: (target) => this.openLink(target),
       }),
-      renderPreview: (text) => md.render(text),
+      // 阅读视图不显示 front-matter（已核 / 待核等属性在笔记头里显示；dev-board#2472）
+      renderPreview: (text) => md.render(stripFrontMatter(text)),
       onPreviewClick: (event) => {
         const a = event.target && event.target.closest ? event.target.closest('a.vault-link') : null
         if (!a) return false
@@ -794,7 +794,7 @@ export default {
 .vault-tag.is-pending { color: var(--awd-text-3); border: 1px dashed var(--awd-border); }
 .vault-note-meta { color: var(--awd-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
 .vault-note-wait { color: var(--awd-text-3); margin-inline-start: auto; }
-.vault-check-btn { margin: 0; margin-inline-start: auto; height: 26px; line-height: 24px; padding: 0 12px; font-size: 12px; border-radius: 4px; border: 1px solid transparent; background: var(--awd-accent); color: var(--awd-text-on-accent); cursor: pointer; }
+.vault-check-btn { font-family: inherit; margin: 0; margin-inline-start: auto; height: 26px; line-height: 24px; padding: 0 12px; font-size: 12px; border-radius: 4px; border: 1px solid transparent; background: var(--awd-accent); color: var(--awd-text-on-accent); cursor: pointer; }
 .vault-check-btn::after { border: none; }
 .vault-check-btn[disabled] { opacity: 0.5; }
 .vault-check-btn:focus-visible, .vault-link-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: var(--awd-focus-offset, 2px); }

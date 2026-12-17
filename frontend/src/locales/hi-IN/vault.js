@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'ज्ञान भंडार',
+  tabName: 'टीम ज्ञान भंडार',
   railLabel: 'टीम ज्ञान भंडार',
   teamVault: 'टीम ज्ञान भंडार',
   newNote: 'नया नोट',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: '"{query}" से पूरी तरह मेल खाता कोई नोट नहीं है।',
   askVaultByMeaning: 'अर्थ के आधार पर ज्ञानकोश से पूछें',
   askVaultPrompt: 'टीम ज्ञानकोश में "{query}" से अर्थ में जुड़ी सामग्री खोजें और बताएँ कि वह किन नोट्स में है।',
-  emptyVault: 'ज्ञान भंडार खाली है। शुरू करने के लिए एक नोट बनाएँ।',
   namePlaceholder: 'नाम',
   untitled: 'शीर्षकहीन',
   backlinks: 'बैकलिंक',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'नॉलेज बेस से पूछें, जैसे: NDA में हम हर्जाने की सीमा आमतौर पर कैसे तय करते हैं?',
   askButton: 'पूछें',
   asking: 'नॉलेज बेस में खोज रहे हैं…',
-  askFailed: 'यह नहीं हो सका। आपका सवाल बॉक्स में है; फिर से पूछें।',
-  askFailedWith: 'यह नहीं हो सका ({reason})। आपका सवाल बॉक्स में है; फिर से पूछें।',
+  askFailed: 'यह नहीं हो सका।',
+  askFailedWith: 'यह नहीं हो सका ({reason})।',
   askAgain: 'फिर से पूछें',
   coverageAll: 'सभी {total} नोट पढ़े, {used} इस्तेमाल हुए, जिनमें {checked} जाँचे हुए।',
   coverageAllNone: 'सभी {total} नोट पढ़े; कोई इसका जवाब नहीं देता।',

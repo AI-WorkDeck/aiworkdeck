@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'ナレッジベース',
+  tabName: 'チームナレッジベース',
   railLabel: 'チームナレッジベース',
   teamVault: 'チームナレッジベース',
   newNote: '新規ノート',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: '「{query}」に完全一致するノートはありません。',
   askVaultByMeaning: '意味でナレッジベースに聞く',
   askVaultPrompt: 'チームのナレッジベースから「{query}」と意味が近い内容を探し、どのノートにあるか教えてください。',
-  emptyVault: 'ナレッジベースは空です。ノートを作成して始めましょう。',
   namePlaceholder: '名前',
   untitled: '無題',
   backlinks: 'バックリンク',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'ナレッジベースに質問（例：NDA の賠償上限は普段どう定めている？）',
   askButton: '質問',
   asking: 'ナレッジベースを検索中…',
-  askFailed: 'うまくいきませんでした。質問は残っているので、もう一度どうぞ。',
-  askFailedWith: 'うまくいきませんでした（{reason}）。質問は残っているので、もう一度どうぞ。',
+  askFailed: 'うまくいきませんでした。',
+  askFailedWith: 'うまくいきませんでした（{reason}）。',
   askAgain: 'もう一度質問',
   coverageAll: '全 {total} 件を読み、{used} 件を使用（うち確認済み {checked} 件）。',
   coverageAllNone: '全 {total} 件を読みましたが、この質問に答える内容はありません。',

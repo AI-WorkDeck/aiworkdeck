@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'Bilgi Bankası',
+  tabName: 'Ekip Bilgi Bankası',
   railLabel: 'Ekip Bilgi Bankası',
   teamVault: 'Ekip Bilgi Bankası',
   newNote: 'Yeni Not',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: '"{query}" ile tam eşleşen not yok.',
   askVaultByMeaning: 'Bilgi tabanına anlamca sor',
   askVaultPrompt: 'Ekip bilgi tabanında "{query}" ile anlamca ilgili içerikleri bul ve hangi notlarda olduğunu söyle.',
-  emptyVault: 'Bilgi bankası boş. Başlamak için bir not oluşturun.',
   namePlaceholder: 'Ad',
   untitled: 'Adsız',
   backlinks: 'Geri Bağlantılar',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'Bilgi bankasına sorun, ör.: NDA\'larda tazminat sınırını genelde nasıl belirleriz?',
   askButton: 'Sor',
   asking: 'Bilgi bankasında aranıyor…',
-  askFailed: 'Olmadı. Sorunuz kutuda duruyor; yeniden sorun.',
-  askFailedWith: 'Olmadı ({reason}). Sorunuz kutuda duruyor; yeniden sorun.',
+  askFailed: 'Olmadı.',
+  askFailedWith: 'Olmadı ({reason}).',
   askAgain: 'Yeniden sor',
   coverageAll: '{total} notun tamamı okundu, {used} not kullanıldı, {checked} tanesi kontrol edilmiş.',
   coverageAllNone: '{total} notun tamamı okundu; hiçbiri bu soruyu yanıtlamıyor.',

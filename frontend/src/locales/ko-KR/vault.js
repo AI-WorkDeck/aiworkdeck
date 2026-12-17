@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: '지식 베이스',
+  tabName: '팀 지식 베이스',
   railLabel: '팀 지식 베이스',
   teamVault: '팀 지식 베이스',
   newNote: '새 노트',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: '"{query}"와(과) 정확히 일치하는 노트가 없습니다.',
   askVaultByMeaning: '의미로 지식 베이스에 묻기',
   askVaultPrompt: '팀 지식 베이스에서 "{query}"와(과) 의미가 관련된 내용을 찾아 어떤 노트에 있는지 알려 주세요.',
-  emptyVault: '지식 베이스가 비어 있습니다. 노트를 만들어 시작해 보세요.',
   namePlaceholder: '이름',
   untitled: '제목 없음',
   backlinks: '백링크',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: '지식 베이스에 질문 (예: NDA 손해배상 한도는 보통 어떻게 정하나요?)',
   askButton: '질문',
   asking: '지식 베이스 검색 중…',
-  askFailed: '답을 받지 못했습니다. 질문은 그대로 있으니 다시 질문하세요.',
-  askFailedWith: '답을 받지 못했습니다({reason}). 질문은 그대로 있으니 다시 질문하세요.',
+  askFailed: '답을 받지 못했습니다.',
+  askFailedWith: '답을 받지 못했습니다({reason}).',
   askAgain: '다시 질문',
   coverageAll: '전체 {total}개를 읽고 {used}개를 사용(검토됨 {checked}개).',
   coverageAllNone: '전체 {total}개를 읽었지만 이 질문에 답하는 내용이 없습니다.',

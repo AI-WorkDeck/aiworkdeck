@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: '知識庫',
+  tabName: '團隊知識庫',
   railLabel: '團隊知識庫',
   teamVault: '團隊知識庫',
   newNote: '新增筆記',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: '沒有完全符合「{query}」的筆記。',
   askVaultByMeaning: '按意思問知識庫',
   askVaultPrompt: '在團隊知識庫裡找和「{query}」意思相關的內容，告訴我在哪些筆記裡。',
-  emptyVault: '知識庫還是空的，新增一篇筆記開始吧',
   namePlaceholder: '名稱',
   untitled: '未命名',
   backlinks: '反向連結',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: '問知識庫，例如：保密協議的賠償上限我們一般怎麼定？',
   askButton: '問',
   asking: '正在查知識庫…',
-  askFailed: '這次沒查成。問題還在框裡，可以再問一次。',
-  askFailedWith: '這次沒查成（{reason}）。問題還在框裡，可以再問一次。',
+  askFailed: '這次沒查成。',
+  askFailedWith: '這次沒查成（{reason}）。',
   askAgain: '再問一次',
   coverageAll: '查了全部 {total} 篇，用到 {used} 篇，其中已核 {checked} 篇。',
   coverageAllNone: '查了全部 {total} 篇，沒有能回答這個問題的內容。',

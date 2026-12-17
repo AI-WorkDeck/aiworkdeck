@@ -77,6 +77,24 @@ public final class VaultClientNames {
         return out;
     }
 
+    /**
+     * 补上常见简称：中文全称前 4 个字（「东岳电子科技股份有限公司」→「东岳电子」），文件名、笔记名常用这种写法。
+     * 只在要替换时使用，全称至少 8 个汉字才补，避免把「北京公司」之类太短的前缀当简称。
+     */
+    public static List<Party> withShortForms(List<Party> parties) {
+        List<Party> out = new ArrayList<>();
+        for (Party p : parties) {
+            List<String> aliases = new ArrayList<>(p.aliases());
+            String n = p.name();
+            if (n.length() >= 8 && n.substring(0, 4).codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) {
+                String shortForm = n.substring(0, 4);
+                if (!GENERIC.contains(shortForm) && !aliases.contains(shortForm)) aliases.add(shortForm);
+            }
+            out.add(new Party(n, List.copyOf(aliases)));
+        }
+        return out;
+    }
+
     /** 按顺序把当事人换成占位（全称和简称同一个占位；长的先换，避免全称被简称切开）。 */
     public static String replace(String text, List<Party> parties, boolean english) {
         if (text == null || parties == null || parties.isEmpty()) return text;

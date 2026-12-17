@@ -262,7 +262,12 @@ public class VaultController {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("source", sourceLabel(file));
             out.put("fromProject", file.getProjectId() != null);
-            out.put("names", partyNames(VaultClientNames.detect(markdown, projectNames(file))));
+            List<VaultClientNames.Party> parties = VaultClientNames.detect(markdown, projectNames(file));
+            out.put("names", partyNames(parties));
+            // 替换后的建议名称：文件名里的客户简称也换掉，免得名称把客户带进团队知识库
+            String base = file.getName() == null ? "" : file.getName().replaceFirst("\\.[^.]+$", "");
+            out.put("suggestedName", parties.isEmpty() ? base
+                    : VaultClientNames.replace(base, VaultClientNames.withShortForms(parties), LangText.isEnglish()));
             out.put("team", review.team());
             return out;
         });
@@ -288,15 +293,23 @@ public class VaultController {
                         LangText.of("存到团队前要先替换客户名称", "Replace client names before saving to the team"));
             }
             boolean replaced = replace && !parties.isEmpty();
-            if (replaced) markdown = VaultClientNames.replace(markdown, parties, english);
+            String name = str(body, "name");
+            String source = sourceLabel(file);
+            List<VaultClientNames.Party> all = replaced ? VaultClientNames.withShortForms(parties) : List.of();
+            if (replaced) {
+                markdown = VaultClientNames.replace(markdown, all, english);
+                name = VaultClientNames.replace(name, all, english);
+                // 来源（项目名 / 文件名）也会写进团队库的属性里，同样替换，否则「东岳电子-保密协议.docx」会漏出去
+                source = VaultClientNames.replace(source, all, english);
+            }
             String summary = asker.summary(u, markdown);
-            if (replaced && summary != null) summary = VaultClientNames.replace(summary, parties, english);
+            if (replaced && summary != null) summary = VaultClientNames.replace(summary, all, english);
             String content = summary == null || summary.isBlank() ? markdown
                     : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ")
                       + "\n\n" + markdown;
             String category = category(body);
-            content = VaultReview.withProps(content, review.savedProps(category, sourceLabel(file), file.getId(), file.getProjectId(), replaced));
-            return vault.createUnique(folderFor(body, category), str(body, "name"), content);
+            content = VaultReview.withProps(content, review.savedProps(category, source, file.getId(), file.getProjectId(), replaced));
+            return vault.createUnique(folderFor(body, category), name, content);
         });
     }
 
@@ -322,7 +335,16 @@ public class VaultController {
     @PostMapping("/ask")
     public ResponseEntity<Map<String, Object>> ask(@RequestHeader(value = "X-Session-Id", required = false) String sid,
                                                    @RequestBody Map<String, Object> body) {
-        return handle(sid, u -> asker.ask(u, str(body, "question")));
+        return handle(sid, u -> {
+            try {
+                return asker.ask(u, str(body, "question"));
+            } catch (VaultService.VaultException e) {
+                throw e;
+            } catch (Exception e) {
+                // 模型不可用（未登录、额度、网络）：原因原样给界面，问题留在框里可以再问
+                throw new VaultService.VaultException("ai_unavailable", e.getMessage() == null ? e.toString() : e.getMessage());
+            }
+        });
     }
 
     private ProjectFile readableFile(Map<String, Object> body, Long u) {

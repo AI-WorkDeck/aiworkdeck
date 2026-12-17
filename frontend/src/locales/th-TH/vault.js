@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  tabName: 'ฐานความรู้',
+  tabName: 'ฐานความรู้ของทีม',
   railLabel: 'ฐานความรู้ของทีม',
   teamVault: 'ฐานความรู้ของทีม',
   newNote: 'บันทึกใหม่',
@@ -18,7 +18,6 @@ export default {
   noExactMatch: 'ไม่มีบันทึกที่ตรงกับ "{query}" ทุกตัวอักษร',
   askVaultByMeaning: 'ถามคลังความรู้ตามความหมาย',
   askVaultPrompt: 'ค้นหาในคลังความรู้ของทีมว่ามีเนื้อหาที่มีความหมายเกี่ยวกับ "{query}" อยู่ในบันทึกใดบ้าง',
-  emptyVault: 'ฐานความรู้ยังว่างอยู่ สร้างบันทึกเพื่อเริ่มต้น',
   namePlaceholder: 'ชื่อ',
   untitled: 'ไม่มีชื่อ',
   backlinks: 'แบ็กลิงก์',
@@ -194,8 +193,8 @@ export default {
   askPlaceholder: 'ถามคลังความรู้ เช่น ปกติเรากำหนดเพดานค่าเสียหายใน NDA อย่างไร',
   askButton: 'ถาม',
   asking: 'กำลังค้นคลังความรู้…',
-  askFailed: 'ไม่สำเร็จ คำถามยังอยู่ในช่อง ถามอีกครั้งได้',
-  askFailedWith: 'ไม่สำเร็จ ({reason}) คำถามยังอยู่ในช่อง ถามอีกครั้งได้',
+  askFailed: 'ไม่สำเร็จ',
+  askFailedWith: 'ไม่สำเร็จ ({reason})',
   askAgain: 'ถามอีกครั้ง',
   coverageAll: 'อ่านครบทั้ง {total} บันทึก ใช้ {used} บันทึก ตรวจแล้ว {checked} บันทึก',
   coverageAllNone: 'อ่านครบทั้ง {total} บันทึก ไม่มีบันทึกใดตอบคำถามนี้',
