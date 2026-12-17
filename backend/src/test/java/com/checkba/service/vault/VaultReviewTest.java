@@ -202,12 +202,17 @@ class VaultReviewTest {
     }
 
     @Test
-    void bodyReplacementDoesNotUseFourCharacterShortForms() {
+    void shortFormsSkipPlaceNamesButStillCoverTheBody() {
         List<VaultClientNames.Party> parties = VaultClientNames.detect("甲方：北京市海淀区星辰科技有限公司", List.of());
         VaultClientNames.Scrubbed s = VaultClientNames.scrub("甲方：北京市海淀区星辰科技有限公司。管辖：北京市海淀区人民法院。",
                 "北京市海淀区星辰科技有限公司-合同", "合同.docx", "项目 / 合同.docx", parties, List.of(), true, true, false);
         assertEquals("甲方：〔甲方名称〕。管辖：北京市海淀区人民法院。", s.markdown());
         assertEquals("〔甲方名称〕-合同", s.name());
+        // 不是地名的 4 字简称在正文里也要换：标题常写「东岳电子保密协议」，全称只在落款
+        VaultClientNames.Scrubbed t = VaultClientNames.scrub("东岳电子保密协议\n……\n甲方（盖章）：东岳电子科技股份有限公司",
+                "NDA", "NDA.docx", "p / NDA.docx", VaultClientNames.detect("甲方（盖章）：东岳电子科技股份有限公司", List.of()),
+                List.of(), true, true, false);
+        assertEquals("〔甲方名称〕保密协议\n……\n甲方（盖章）：〔甲方名称〕", t.markdown());
     }
 
     @Test

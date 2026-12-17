@@ -88,7 +88,9 @@ public final class VaultClientNames {
             String n = p.name();
             if (n.length() >= 8 && n.substring(0, 4).codePoints().allMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN)) {
                 String shortForm = n.substring(0, 4);
-                if (!GENERIC.contains(shortForm) && !aliases.contains(shortForm)) aliases.add(shortForm);
+                // 含行政区划字的前缀（「北京市海」）是地名不是简称，换了会误伤「北京市海淀区人民法院」
+                boolean place = shortForm.chars().anyMatch(c -> "省市区县州旗".indexOf(c) >= 0);
+                if (!place && !GENERIC.contains(shortForm) && !aliases.contains(shortForm)) aliases.add(shortForm);
             }
             out.add(new Party(n, List.copyOf(aliases)));
         }
@@ -110,8 +112,8 @@ public final class VaultClientNames {
     public record Scrubbed(String markdown, String name, String source, boolean replaced, List<Party> bodyParties) {}
 
     /**
-     * 存入知识库前把客户名称去掉。正文只换全称与文中简称（4 字简称会误伤「北京市海淀区」这类词）；
-     * 笔记名与来源再加 4 字简称（文件名里常写「东岳电子-…」）。
+     * 存入知识库前把客户名称去掉：全称、文中简称、4 字简称（「东岳电子保密协议」这类标题与文件名），
+     * 4 字简称不取含行政区划字的前缀（见 withShortForms）。
      * 团队库的来源只留文件名：项目名、文件夹名常带客户名称，且项目已由 awd-source-project 记下；
      * 团队库里笔记名与来源不论是否勾选替换都要换。
      */
@@ -123,7 +125,7 @@ public final class VaultClientNames {
         boolean replaced = replaceBody && !body.isEmpty();
         boolean scrubNames = team || replaced;
         return new Scrubbed(
-                replaced ? replace(markdown, body, english) : markdown,
+                replaced ? replace(markdown, names, english) : markdown,
                 scrubNames ? replace(name, names, english) : name,
                 team ? replace(fileName, names, english) : (replaced ? replace(fullSource, names, english) : fullSource),
                 replaced, body);
