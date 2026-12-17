@@ -47,6 +47,8 @@ const ERROR_KEYS = {
   folder_locked: 'vault.errLocked',
   offline: 'vault.errOffline',
   sync_unavailable: 'vault.errSyncUnavailable',
+  self_check: 'vault.errSelfCheck',
+  names_not_replaced: 'vault.errNamesNotReplaced',
 }
 
 /** 后端机器码 → 本地化文案；未知码回落到通用失败。 */

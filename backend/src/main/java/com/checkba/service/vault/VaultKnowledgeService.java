@@ -140,7 +140,8 @@ public class VaultKnowledgeService {
               .append("consult it before answering, without waiting to be asked: use vault_search, then vault_read for the full note. ")
               .append("Team practice in these notes takes precedence over generic practice. ")
               .append("Whenever your answer uses a note, cite it where used as [[note]] (the cite form given below or by the tools) ")
-              .append("and end with one line: \"Team Vault sources: [[note]], [[note]]\". Never cite a note you did not use.\n");
+              .append("and end with one line: \"Team Vault sources: [[note]], [[note]]\". Never cite a note you did not use. ")
+              .append("Notes marked [pending] have not been confirmed by a team reviewer: prefer [checked] notes, and when you rely on a pending note say it is unreviewed.\n");
         } else {
             sb.append("\n\n# 团队知识库\n");
             sb.append("团队把共享的知识（范本、内部规范、办案经验、团队记忆）写在本机的团队知识库里，共 ")
@@ -148,7 +149,8 @@ public class VaultKnowledgeService {
               .append("不必等用户要求，先查团队知识库再回答：用 vault_search 检索，需要全文时用 vault_read。")
               .append("笔记里的团队做法优先于通用做法。")
               .append("回答用到了哪篇笔记，就在用到处以 [[笔记名]] 标注（写法见下方或工具结果里的引用写法），")
-              .append("并在回答末尾单独一行写「参考团队知识库：[[笔记名]]、[[笔记名]]」。没用到的笔记不要标注。\n");
+              .append("并在回答末尾单独一行写「参考团队知识库：[[笔记名]]、[[笔记名]]」。没用到的笔记不要标注。")
+              .append("目录里标 [pending] 的笔记还没经团队核稿人确认：优先用标 [checked] 的；依据待核笔记时注明“待核”。\n");
         }
         sb.append(english
                 ? "Notes in the vault (path, cite form, one-line summary). If one bears on the question, vault_read it before answering:\n"
@@ -206,7 +208,8 @@ public class VaultKnowledgeService {
                 if (catalog.length() < CATALOG_CHARS) {
                     String title = VaultLinkIndex.baseName(e.path()).replaceFirst("(?i)\\.md$", "");
                     String hook = com.checkba.service.ai.memory.document.MemoryDocumentService.extractSummaryHook(title, content);
-                    catalog.append("- ").append(e.path()).append(" ").append(cite(e.path()));
+                    catalog.append("- ").append(e.path()).append(" ").append(cite(e.path()))
+                           .append(VaultReview.isChecked(VaultReview.props(content)) ? " [checked]" : " [pending]");
                     if (!hook.isBlank()) catalog.append(" — ").append(hook);
                     catalog.append('\n');
                     listed++;

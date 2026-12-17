@@ -4,7 +4,7 @@
   <view class="vault-ws" :class="{ 'vault-ws-onboarding': onboarding }">
     <view class="vault-side">
       <view class="vault-side-head">
-        <text class="vault-title" :title="info ? info.path : ''">{{ vaultTitle }}</text>
+        <text class="vault-title" role="button" tabindex="0" :title="$t('vault.home')" @tap="goHome" @keydown.enter="goHome">{{ $t('vault.teamVault') }}</text>
         <view class="vault-icon-btn" role="button" :title="$t('vault.newNote')" @tap="newNote('')">＋</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.newFolder')" @tap="newFolder('')">⊞</view>
         <view class="vault-icon-btn" role="button" :title="$t('vault.refresh')" @tap="reloadAll">↻</view>
@@ -48,7 +48,6 @@
           </view>
         </template>
         <template v-else>
-          <view v-if="!visibleRows.length && loaded" class="vault-empty">{{ $t('vault.emptyVault') }}</view>
           <view
             v-for="row in visibleRows"
             :key="row.path"
@@ -83,6 +82,7 @@
       <!-- 首次引导（dev-board#2007）：知识库还没有笔记、或有进行中/刚完成的整理、或从设置里点进来时显示 -->
       <VaultOnboarding
         v-if="onboarding"
+        :start-at="onboardingStart"
         @close="onboarding = false"
         @open-note="onOnboardingOpen"
         @adopted="onOnboardingAdopted"
@@ -96,6 +96,16 @@
       <view v-if="readOnlyReason" class="vault-banner">
         <text>{{ readOnlyReason === 'folder_locked' ? $t('vault.readOnlyLocked') : $t('vault.readOnlyNotUtf8') }}</text>
       </view>
+      <!-- 笔记头（dev-board#2472）：已核 / 待核、谁存入、谁核过；能核的人才看到「标为已核」。
+           「打开原文件」用的是存入人本机的项目与文件 id，团队库里只给存入人看 -->
+      <view v-if="openPath && noteReview" class="vault-note-head">
+        <text class="vault-tag" :class="noteReview.checked ? 'is-checked' : 'is-pending'">{{ noteReview.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
+        <text class="vault-note-meta" :title="noteMeta">{{ noteMeta }}</text>
+        <view v-if="noteReview.sourceFileId != null && openVaultSourceFile && (!teamVault || noteReview.savedByMe)" class="vault-link-btn" role="button" tabindex="0" @tap="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)" @keydown.enter="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)">{{ $t('vault.openSource') }}</view>
+        <component :is="'button'" type="button" v-if="noteReview.canCheck" class="vault-check-btn" :disabled="checking" @click="markChecked">{{ $t('vault.markChecked') }}</component>
+        <text v-else-if="!noteReview.checked && noteReview.savedByMe && teamVault" class="vault-note-wait">{{ $t('vault.selfCheckBlocked') }}</text>
+        <text v-else-if="!noteReview.checked && teamVault" class="vault-note-wait">{{ $t('vault.waitAdmin') }}</text>
+      </view>
       <PlainTextEditor
         v-if="openPath && noteAdapter"
         :key="editorKey"
@@ -103,16 +113,17 @@
         :file="editorFile"
         :vault="noteAdapter"
       />
-      <view v-else class="vault-placeholder">
-        <text class="vault-placeholder-title">{{ $t('vault.placeholderTitle') }}</text>
-        <text class="vault-placeholder-text">{{ $t('vault.placeholderText') }}</text>
-        <view class="vault-link-btn" role="button" @tap="newNote('')">{{ $t('vault.newNote') }}</view>
-        <view class="vault-link-btn" role="button" @tap="onboarding = true">{{ $t('vault.obOpenFromPlaceholder') }}</view>
-      </view>
+      <VaultHome
+        v-else
+        :refresh-key="homeKey"
+        @open-note="openNote"
+        @import-folder="openImportFolder"
+        @new-note="newNote('')"
+      />
       </template>
     </view>
 
-    <view class="vault-aside">
+    <view v-if="asideShown" class="vault-aside">
       <view v-if="syncOn" class="vault-aside-tabs">
         <view class="vault-aside-tab" :class="{ active: asideTab === 'links' }" role="button" @tap="asideTab = 'links'">{{ $t('vault.backlinks') }}</view>
         <view class="vault-aside-tab" :class="{ active: asideTab === 'history' }" role="button" @tap="showHistory">{{ $t('vault.history') }}</view>
@@ -142,7 +153,6 @@
         </view>
       </template>
       </template>
-      <text class="vault-aside-hint">{{ $t('vault.linkHint') }}</text>
     </view>
   </view>
 </template>
@@ -151,6 +161,7 @@
 import MarkdownIt from 'markdown-it'
 import PlainTextEditor from '@/components/PlainTextEditor.vue'
 import VaultOnboarding from './VaultOnboarding.vue'
+import VaultHome from './VaultHome.vue'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
 import { showDialog } from '@/utils/dialog.js'
@@ -159,17 +170,18 @@ import {
   getVaultInfo, getVaultTree, readVaultNote, writeVaultNote, createVaultEntry, renameVaultEntry,
   deleteVaultEntry, getVaultBacklinks, resolveVaultLink, suggestVaultLinks, searchVault, vaultRawUrl,
   subscribeVaultEvents, getVaultSyncStatus, syncVaultNow, setVaultSyncPaused, getVaultHistory, revertVaultFile,
-  setVaultFolderLock, getVaultOnboarding,
+  setVaultFolderLock, getVaultOnboarding, getVaultNoteReview, markVaultNoteChecked,
 } from '@/services/api.js'
 import { vaultErrorText, buildVaultRows, noteFileName } from './vaultTree.js'
 import { createVaultNoteAdapter } from './vaultNoteAdapter.js'
 import { syncStateKey, syncActive, lockedFolderOf, isFolderLocked, historyRows } from './vaultSync.js'
+import { shortDate, stripFrontMatter } from './vaultHome.js'
 
 export default {
   name: 'VaultWorkspace',
-  components: { PlainTextEditor, VaultOnboarding },
+  components: { PlainTextEditor, VaultOnboarding, VaultHome },
   // 宿主（工作台）把本编辑器登记进 flushDirtyEditors：切项目、退出登录、退出应用时一并落盘
-  inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null } },
+  inject: { registerVaultEditor: { default: null }, askVaultAi: { default: null }, openVaultSourceFile: { default: null } },
   props: {
     // 从外部（存入 vault 后「打开」）要求打开的笔记；变化即打开
     navigationTarget: { type: Object, default: null },
@@ -196,12 +208,30 @@ export default {
       backlinks: [],
       banner: '',
       onboarding: false,
+      onboardingStart: '',
+      homeKey: 0,
+      noteReview: null,
+      checking: false,
     }
   },
   computed: {
-    vaultTitle() {
-      if (!this.info) return this.$t('vault.title')
-      return this.info.scope === 'personal' ? this.$t('vault.personalVault') : (this.info.scopeName || this.$t('vault.teamVault'))
+    teamVault() {
+      return !!this.info && this.info.scope !== 'personal'
+    },
+    // 只有笔记打开、且有链接或同步历史可看时才出右栏；没有链接就不占一列（dev-board#2472）
+    asideShown() {
+      if (!this.openPath || this.onboarding) return false
+      return this.syncOn || this.backlinks.length > 0 || this.unresolvedHere.length > 0
+    },
+    noteMeta() {
+      const r = this.noteReview
+      if (!r) return ''
+      const locale = this.$i18n && this.$i18n.locale
+      const parts = []
+      if (r.savedByName) parts.push(this.$t('vault.metaSaved', { name: r.savedByName, time: shortDate(r.savedAt, locale) }))
+      if (r.checked && r.checkedByName) parts.push(this.$t('vault.metaChecked', { name: r.checkedByName, time: shortDate(r.checkedAt, locale) }))
+      if (r.namesReplaced) parts.push(this.$t('vault.namesReplacedTag'))
+      return parts.join(' · ')
     },
     visibleRows() {
       return buildVaultRows(this.entries, this.collapsed)
@@ -246,7 +276,8 @@ export default {
         suggest: (q) => suggestVaultLinks(q),
         open: (target) => this.openLink(target),
       }),
-      renderPreview: (text) => md.render(text),
+      // 阅读视图不显示 front-matter（已核 / 待核等属性在笔记头里显示；dev-board#2472）
+      renderPreview: (text) => md.render(stripFrontMatter(text)),
       onPreviewClick: (event) => {
         const a = event.target && event.target.closest ? event.target.closest('a.vault-link') : null
         if (!a) return false
@@ -295,8 +326,48 @@ export default {
       let job = null
       try { job = await getVaultOnboarding() } catch (_) { job = null }
       if (this.openPath) return
-      const hasNotes = this.entries.some((e) => !e.dir && this.isNote(e.path))
-      if (job || (this.loaded && !hasNotes)) this.onboarding = true
+      // 空库不再自动进引导：首页自己给空状态和「放入一个文件夹…」（dev-board#2472）
+      if (job) this.onboarding = true
+    },
+    openImportFolder() {
+      this.onboardingStart = 'prepare'
+      this.onboarding = true
+    },
+    async goHome() {
+      if (!this.openPath && !this.onboarding) return
+      if (!(await this.flushOpenNote())) return
+      this.onboarding = false
+      this.openPath = ''
+      this.noteAdapter = null
+      this.noteReview = null
+      this.homeKey++
+    },
+    async loadNoteReview(path) {
+      try {
+        const r = await getVaultNoteReview(path)
+        if (path === this.openPath) this.noteReview = r
+      } catch (_) {
+        if (path === this.openPath) this.noteReview = null
+      }
+    },
+    async markChecked() {
+      const path = this.openPath
+      if (!path || this.checking) return
+      // 先把编辑中的内容存好，再改属性：标已核是写同一篇笔记
+      if (!(await this.flushOpenNote())) return
+      this.checking = true
+      try {
+        this.noteReview = await markVaultNoteChecked(path)
+        // 属性写进了文件：重新载入，适配器拿到新版本号
+        if (this.noteAdapter) this.noteAdapter.discard()
+        this.showNote(path)
+        this.homeKey++
+      } catch (e) {
+        this.toast(e)
+        this.loadNoteReview(path)
+      } finally {
+        this.checking = false
+      }
     },
     onOnboardingOpen(path) {
       this.onboarding = false
@@ -305,6 +376,7 @@ export default {
     },
     onOnboardingAdopted() {
       this.onboarding = false
+      this.homeKey++
       this.reloadAll(true)
     },
 
@@ -335,6 +407,11 @@ export default {
     },
 
     setEditorRef(el) {
+      // 打开笔记默认是阅读视图，「编辑」在编辑器右上角（dev-board#2472）
+      if (el && el.setPreview && this._previewFor !== this.editorKey) {
+        this._previewFor = this.editorKey
+        this.$nextTick(() => el.setPreview(true))
+      }
       this._editor = el || null
       if (this.registerVaultEditor) this.registerVaultEditor(this._editor)
     },
@@ -377,6 +454,8 @@ export default {
       this.readOnlyReason = null
       this.noteAdapter = this.makeAdapter(path)
       this.editorKey++
+      if (!this.noteReview || this.noteReview.path !== path) this.noteReview = null
+      this.loadNoteReview(path)
       this.loadBacklinks()
       if (this.asideTab === 'history') this.loadHistory()
     },
@@ -540,7 +619,7 @@ export default {
       } else if (event !== 'vault_changed') return
       // 树防抖刷新；当前笔记被外部（Obsidian）改了：本地无未保存内容就就地换新，有则提示
       clearTimeout(this._treeTimer)
-      this._treeTimer = setTimeout(() => this.refreshTree(), 400)
+      this._treeTimer = setTimeout(() => { this.refreshTree(); if (!this.openPath) this.homeKey++ }, 400)
       this._embedCache = {}
       const paths = (data && data.paths) || []
       if (this.openPath && (paths.length === 0 || paths.includes(this.openPath))) {
@@ -708,6 +787,18 @@ export default {
 .vault-hit-snip { font-size: 11px; color: var(--awd-text-3); word-break: break-word; }
 .vault-empty { padding: 12px 8px; font-size: 12px; color: var(--awd-text-3); display: flex; flex-direction: column; gap: 6px; }
 .vault-link-btn { color: var(--awd-accent-text); cursor: pointer; font-size: 12px; }
+.vault-title[role="button"] { cursor: pointer; }
+.vault-title:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; border-radius: 3px; }
+.vault-note-head { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--awd-border-subtle); font-size: 12px; min-height: 32px; flex-wrap: wrap; }
+.vault-tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 3px; border: 1px solid transparent; flex-shrink: 0; }
+.vault-tag.is-checked { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.vault-tag.is-pending { color: var(--awd-text-3); border: 1px dashed var(--awd-border); }
+.vault-note-meta { color: var(--awd-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+.vault-note-wait { color: var(--awd-text-3); margin-inline-start: auto; }
+.vault-check-btn { font-family: inherit; margin: 0; margin-inline-start: auto; height: 26px; line-height: 24px; padding: 0 12px; font-size: 12px; border-radius: 4px; border: 1px solid transparent; background: var(--awd-accent); color: var(--awd-text-on-accent); cursor: pointer; }
+.vault-check-btn::after { border: none; }
+.vault-check-btn[disabled] { opacity: 0.5; }
+.vault-check-btn:focus-visible, .vault-link-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: var(--awd-focus-offset, 2px); }
 .vault-link-btn:hover { text-decoration: underline; }
 :deep(.markdown-body .vault-link) { color: var(--awd-info-text); }
 :deep(.markdown-body .vault-embed) { max-width: 100%; }
