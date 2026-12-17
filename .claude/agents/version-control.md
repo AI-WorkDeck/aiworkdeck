@@ -960,6 +960,8 @@ spec §5.5 已改，初版口径在那里划掉留痕）**。它原本是「溯�
 
 59. **版本库按项目 id 命名，不认人——必须先验归属再用**（dev-board#2204）。`repos/project-{id}.git` 只按自增 id 取，两份数据库共用一个存储根（KW 数据库恢复、复制数据目录）时两个「项目 1」会共用一个仓库，第二个项目「保存版本」会把别人的文件合并进来、删掉自己的。`RepoIdentityGuard` 在 init/接收首推/克隆/核心基线建库时写 `[awd] projectUid/localRoot/installId`，`ProjectRepoService.open` 和核心基线路径先 `verify()`：uid 不符拒绝（`VersionException` kind `FOREIGN_REPOSITORY` + `repoPath`，不删不写）；同一 localRoot 换了 uid（文档化的数据库恢复）改记；旧仓库无标记时只在树与文件夹有交集或文件夹为空时补记。删仓库、删项目、克隆前都先 `ownsRepository()`。调用链里 `catch (Exception) → new VersionException` 的再包装会吞掉这句恢复说明，两个 `@ExceptionHandler` 用 `surfaceForeignRepository` 沿 cause 链找回；前端按 kind 用 `version.foreignRepositoryDesc` 组句。护栏：`RepoIdentityGuardTest`、`versionPanelForeignRepository.test.mjs`。
 
+60. **护栏拒绝要在 `autoEnableNow` 的仓库锁内再查一次 `refusedTooLarge`，`request()` 派发时那一查不够**（CI run 49933135412）——「打开文件夹」导入时的变更信号先派出异步自动开启，随后同步建基线（`autoEnableAfterLocalImport`）才被护栏拒绝；排队的任务轮到时若重估，既重复遍历大目录，结论一旦不同（测试已把阈值恢复）还会在打开返回之后经 `enableVersionRecording` → `ProjectTreeManifestService.writeToWorkTree` 往律师文件夹写 `.awd/tree.json`，撞上 `@TempDir` 清理报根目录 `DirectoryNotEmptyException`，删掉之后还会把目录复活。回归：`VersionAutoEnableTest.anAutoEnableQueuedBeforeTheRefusalDoesNotReestimate`、`LocalFolderImportBaselineTest`。
+
 ## 客户门户与尽调清单上云（2026-09-29，dev-board#1050）
 
 律师把案卷放进案件库之后，客户凭访问码在**案件库托管的网页**（`{server}/client/`）里看尽调清单、传材料。

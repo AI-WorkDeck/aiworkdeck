@@ -153,6 +153,30 @@ class VersionAutoEnableTest {
         }
     }
 
+    /**
+     * 「打开文件夹」时导入的变更信号先派出异步任务，同步建基线随后才被护栏拒绝；
+     * 那个已经排队的任务轮到时同样不许重估（CI run 49933135412：阈值此时已变，它把大文件夹开了，
+     * 在测试放下文件夹之后往里写 .awd/tree.json，撞上 @TempDir 清理）。
+     */
+    @Test
+    void anAutoEnableQueuedBeforeTheRefusalDoesNotReestimate() throws IOException {
+        long projectId = seedProjectRowOnly("自动开启-排队中被拒");
+        Path root = storageResolver.projectRoot(projectId);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("卷宗.txt"), "x".repeat(200));
+
+        lifecycleService.setGuardrailForTest(100L, 20000);
+        try {
+            lifecycleService.autoEnableNow(projectId, 9100L, "陆知微");   // 同步建基线：被拒
+            lifecycleService.setGuardrailForTest(Long.MAX_VALUE, Integer.MAX_VALUE);
+            lifecycleService.autoEnableNow(projectId, 9100L, "陆知微");   // 拒绝前已排队的异步任务
+            assertFalse(repoService.isInitialized(projectId), "被护栏拒过的项目本进程内不再重估");
+            assertFalse(Files.exists(root.resolve(".awd")), "被拒的项目不许往文件夹里写版本清单");
+        } finally {
+            lifecycleService.setGuardrailForTest(2L * 1024 * 1024 * 1024, 20000);
+        }
+    }
+
     @Test
     void estimateStopsAsSoonAsTheThresholdIsCrossed() throws IOException {
         Path root = Files.createTempDirectory("awd-estimate");
