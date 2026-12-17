@@ -121,7 +121,7 @@ async function screenshot(name) {
 // Live feeds only: wrap the main process http(s).get to record what the real updater fetched
 // (URL without query, status, redirect target, timing). Calls through unchanged; query strings
 // (signed CDN tokens) are dropped.
-const NETWORK_OBSERVER = `(()=>{if(globalThis.__awdNet)return 'present';const log=globalThis.__awdNet=[];const r=process.mainModule.require;const bare=v=>String(v).replace(/[?#].*$/,'');for(const name of ['https','http']){const mod=r(name);const orig=mod.get;mod.get=function(...a){const e={url:bare(typeof a[0]==='string'?a[0]:(a[0]&&a[0].href)||a[0]),start:new Date().toISOString()};log.push(e);const req=orig.apply(this,a);req.on('response',res=>{e.status=res.statusCode;e.length=res.headers['content-length']||null;if(res.headers.location)e.location=bare(res.headers.location);res.on('end',()=>{e.end=new Date().toISOString()})});req.on('error',err=>{e.error=String(err&&err.message||err);e.end=new Date().toISOString()});return req}}return 'installed'})()`
+const NETWORK_OBSERVER = `(()=>{if(globalThis.__awdNet)return 'present';const r=process.mainModule.require;const log=[];const bare=v=>String(v).replace(/[?#].*$/,'');for(const name of ['https','http']){const mod=r(name);const orig=mod.get;mod.get=function(...a){const e={url:bare(typeof a[0]==='string'?a[0]:(a[0]&&a[0].href)||a[0]),start:new Date().toISOString()};log.push(e);const req=orig.apply(this,a);req.on('response',res=>{e.status=res.statusCode;e.length=res.headers['content-length']||null;if(res.headers.location)e.location=bare(res.headers.location);res.on('end',()=>{e.end=new Date().toISOString()})});req.on('error',err=>{e.error=String(err&&err.message||err);e.end=new Date().toISOString()});return req}}globalThis.__awdNet=log;return 'installed'})()`
 async function aboutWindow(name) {
   const result = await main(`(async()=>{const m=process.mainModule;const r=m.require('module').createRequire(m.filename);const {BrowserWindow}=m.require('electron');const parent=BrowserWindow.getAllWindows().find(w=>w.isVisible()&&/index\\.html/.test(w.webContents.getURL()));const win=r('./about-window').showAboutWindow(parent);if(win.webContents.isLoading())await new Promise(res=>win.webContents.once('did-finish-load',res));await new Promise(res=>setTimeout(res,1000));const text=await win.webContents.executeJavaScript('document.body.innerText');const png=(await win.webContents.capturePage()).toPNG().toString('base64');win.close();return {text,png}})()`)
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(result.png, 'base64'))
@@ -208,6 +208,7 @@ try {
   if (live) {
     // Must be in place before the updater's first automatic check (10 s after start).
     evidence.networkObserver = { result: await until(() => main(NETWORK_OBSERVER), 'main-process network observer', 30), at: new Date().toISOString() }
+    check(evidence.networkObserver.result === 'installed', 'Network observer installed once in the baseline main process')
   }
   await ready(versions.baseline); await screenshot('01-baseline')
   const marker = `MAC_UPGRADE_${randomUUID()}`
