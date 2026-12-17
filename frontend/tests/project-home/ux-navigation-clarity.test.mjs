@@ -52,11 +52,12 @@ test('插件市场返回：没有历史栈或 navigateBack 失败时回工作台
   assert.ok(!body.includes('/pages/admin/admin'))
 })
 
-test('AI 面板历史下拉与模式下拉支持 Esc 收起', () => {
+test('AI 面板历史下拉与「⋯」菜单支持 Esc 收起', () => {
   const host = read('pages/project-overview/project-overview.vue')
   assert.match(host, /showHistoryDrawer\(open\) \{[\s\S]{0,500}e\.key === 'Escape'[\s\S]{0,120}showHistoryDrawer = false/)
   const chat = read('components/ChatInterface.vue')
-  assert.match(chat, /dismissModeDropdown[\s\S]{0,200}showModeDropdown\.value = false/)
-  assert.ok(chat.includes("window.addEventListener('keydown', dismissModeDropdown, true)"))
-  assert.ok(chat.includes("window.removeEventListener('keydown', dismissModeDropdown, true)"))
+  // 模式下拉收进了右上角「⋯」菜单（dev-board#2460）：Esc 由下拉统一监听收起
+  assert.match(chat, /const closeChatDropdowns = \(\) => \{[^}]*showMoreMenu\.value = false/)
+  assert.match(chat, /const onDropdownKeydown = \(e\) => \{ if \(e && e\.key === 'Escape'\) closeChatDropdowns\(\) \}/)
+  assert.match(read('components/chat/ChatMoreMenu.vue'), /@keydown\.esc\.stop="\$emit\('close'\)"/)
 })

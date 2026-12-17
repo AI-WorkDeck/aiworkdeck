@@ -64,6 +64,19 @@ const errors = []
 page.on('pageerror', e => errors.push(e.message))
 page.on('console', m => { if (m.type() === 'warn' && /Vue warn/.test(m.text()) && /ModelSelector/.test(m.text())) errors.push(m.text()) })
 
+// dev-board#2460：模型选择收进右上角「⋯」菜单。旧测试里「点模型选择器」= 开/关下拉（打开时刷新目录），
+// 这里用同样语义：下拉开着就关菜单；否则重新打开菜单（触发刷新）再展开模型列表。
+const closeMenu = async () => {
+  await page.click('.chat-more-btn')
+  await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
+}
+const toggleModels = async () => {
+  if (await page.$('.model-dropdown')) return closeMenu()
+  if (await page.$('.chat-more-menu')) await closeMenu()
+  await page.click('.chat-more-btn')
+  await page.waitForSelector('.more-model-btn')
+  await page.click('.more-model-btn')
+}
 const open = async (body, { lang = 'zh-CN', width = 420, empty = false } = {}) => {
   await page.setViewport({ width, height: 860, deviceScaleFactor: 2 })
   await page.evaluateOnNewDocument(b => { window.__modelsFixture = b }, body)
@@ -72,7 +85,10 @@ const open = async (body, { lang = 'zh-CN', width = 420, empty = false } = {}) =
   await page.addStyleTag({ content: `${tokens}\nhtml,body,#app {margin:0;height:100%;font-family: -apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',sans-serif;} *{box-sizing:border-box;} view,scroll-view{display:block;} text{display:inline;} #app{height:100dvh;}` })
   await page.waitForFunction(() => window.chatState.modelGroups.length > 0)
   if (empty) await page.evaluate(() => window.chat.loadMessages('synthetic-empty', []))
-  await page.evaluate(() => { window.chatState.showModelDropdown = true })
+  // 与旧测试直接置 showModelDropdown 同口径：直接打开菜单，不额外触发一次目录刷新
+  await page.evaluate(() => { window.chatState.showMoreMenu = true })
+  await page.waitForSelector('.more-model-btn')
+  await page.click('.more-model-btn')
   await page.waitForSelector('.model-dropdown .model-option')
 }
 const rows = () => page.$$eval('.model-dropdown .model-option', els => els.map(el => ({
@@ -106,7 +122,7 @@ try {
       for (const width of [240, 280, 321, 340, 360, 420]) {
         await open(catalog(CHARGED_CNY), { width, lang, empty })
         await page.evaluate(() => {
-          window.chatState.showModelDropdown = false
+          window.chatState.showMoreMenu = false
           window.chatState.currentModelName = 'DeepSeek V4 Flash'
           window.chatState.tokenUsage.totalTokens = 75553
           window.chatState.fileChanges = [{ fileId: 11, fileName: '合成协议.docx', changeType: 'MODIFIED' }]
@@ -116,19 +132,16 @@ try {
         const issues = await page.evaluate(() => {
           const issues = []
           const panel = document.querySelector('.chat-interface').getBoundingClientRect()
-          const controls = [...document.querySelectorAll('.input-footer .mode-selector, .input-footer .model-selector, .input-footer .skill-selector, .input-footer .file-add-btn, .input-footer .send-btn, .status-btn')]
+          const controls = [...document.querySelectorAll('.input-footer .mode-chip, .input-footer .skill-selector, .input-footer .file-add-btn, .input-footer .send-btn, .status-btn, .chat-more-btn')]
           for (const el of controls) {
             const r = el.getBoundingClientRect()
             if (r.width < 20 || r.left < panel.left || r.right > panel.right || r.bottom > innerHeight) issues.push(`${el.className}: clipped or unusable`)
           }
-          for (const el of document.querySelectorAll('.status-btn-label, .mode-name')) {
+          for (const el of document.querySelectorAll('.status-btn-label, .mode-chip-label')) {
             const range = document.createRange()
             range.selectNodeContents(el)
             if (range.getClientRects().length !== 1) issues.push(`${el.textContent}: wraps across lines`)
           }
-          const model = document.querySelector('.model-name')
-          if (model.getBoundingClientRect().width < 64) issues.push('model name has less than 64px of readable space')
-          if (getComputedStyle(model).whiteSpace !== 'nowrap') issues.push('model name may wrap')
           for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
             const a = controls[i].getBoundingClientRect(), b = controls[j].getBoundingClientRect()
             if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) issues.push('controls overlap')
@@ -145,24 +158,27 @@ try {
           return rect.left >= panel.left && rect.right <= panel.right && el.scrollWidth <= el.clientWidth + 1
         }), `${width}px: skill menu remains inside the panel`)
         await page.$eval('.skill-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
-        // uni dispatches tap in H5; exercise the real handlers in this Vue fixture.
-        await page.$eval('.mode-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
-        await page.waitForSelector('.mode-dropdown')
-        await page.$eval('.mode-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
-        await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+        // 「⋯」菜单在窄栏里也完整留在面板内，模型列表可选
+        await toggleModels()
         await page.waitForSelector('.model-dropdown .model-option')
+        assert.ok(await page.$eval('.chat-more-menu', el => {
+          const rect = el.getBoundingClientRect()
+          const panel = document.querySelector('.chat-interface').getBoundingClientRect()
+          return rect.left >= panel.left - 1 && rect.right <= panel.right + 1 && el.scrollWidth <= el.clientWidth + 1
+        }), `${width}px: settings menu remains inside the panel`)
         await page.$eval('.model-dropdown .model-option', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
         await page.waitForFunction(() => !document.querySelector('.model-dropdown'))
+        await page.evaluate(() => { window.chatState.showMoreMenu = false })
         await page.$eval('.chat-input-rich', el => { el.textContent = '合成布局测试'; el.dispatchEvent(new Event('input', { bubbles: true })) })
         await page.click('.send-btn')
         await page.waitForFunction(() => window.chatPosts.some(p => p.message === '合成布局测试'))
       }
     }
   }
-  console.log('PASS: footer geometry and mode/model/send and skill-menu bounds at 240/280/321/340/360/420px, zh/en, empty/chat')
+  console.log('PASS: footer geometry and settings-menu/model/send and skill-menu bounds at 240/280/321/340/360/420px, zh/en, empty/chat')
   // ---- 1. 平台通道实付价，人民币，对话中（向上展开）----
   await open(catalog(CHARGED_CNY))
-  assert.ok(await page.$('.model-dropdown.up'), '对话中应向上展开')
+  assert.ok(await page.$('.chat-more-menu .model-dropdown.down'), '模型列表在「⋯」菜单里向下展开')
   let r = await rows()
   const k3 = r.find(x => x.name === 'Kimi K3')
   assert.deepEqual(k3.nums, ['¥24.3', '¥121'], 'Kimi K3：3×8.096=24.29、15×8.096=121.4')
@@ -206,7 +222,7 @@ try {
 
   // ---- 2. 厂商美元标价（平台通道但没取到汇率），新对话空态（向下展开）----
   await open(catalog(LIST_PLATFORM, 'GLOBAL'), { empty: true })
-  assert.ok(await page.$('.model-dropdown.down'), '空态应向下展开')
+  assert.ok(await page.$('.chat-more-menu .model-dropdown.down'), '空态同样在「⋯」菜单里向下展开')
   r = await rows()
   assert.equal(r.length, 10, '境内清单 10 条')
   assert.deepEqual(r.find(x => x.name === 'Kimi K3').nums, ['$3.0', '$15.0'])
@@ -243,7 +259,7 @@ try {
   assert.equal(await page.evaluate(() => window.fixtureStorage.ai_selected_model), 'moonshotai/kimi-k3')
 
   // 重新打开下拉并切回智能模式（Auto）
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+  await toggleModels()
   await page.waitForSelector('.model-dropdown .model-auto-option')
   await page.evaluate(() => {
     const el = document.querySelector('.model-dropdown .model-auto-option')
@@ -273,7 +289,7 @@ try {
       await page.evaluate(() => sessionStorage.clear())
       await open(catalog(CHARGED_USD), { lang, empty })
       assert.equal(await page.evaluate(() => window.chatState.currentModelId), 'auto', 'fresh profile starts in Auto')
-      assert.ok(await page.$(`.model-dropdown.${empty ? 'down' : 'up'}`))
+      assert.ok(await page.$('.chat-more-menu .model-dropdown.down'))
       const capabilityRows = await page.$$eval('.model-dropdown .model-option', els => els.map(el => ({
         name: el.querySelector('.model-option-name').textContent.trim(),
         noVision: Boolean(el.querySelector('.model-novision-tag')),
@@ -295,7 +311,7 @@ try {
         ['DeepSeek V4 Flash', 'deepseek/deepseek-v4-flash', false],
       ]) {
         if (!await page.$('.model-dropdown')) {
-          await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+          await toggleModels()
           await page.waitForSelector('.model-dropdown .model-option')
         }
         await page.evaluate(name => {
@@ -354,7 +370,7 @@ try {
   assert.equal(await page.evaluate(() => window.chatState.currentModelVision), false)
   assert.deepEqual(await page.evaluate(() => window.chatState.availableModes.map(mode => mode.id)), ['ASK'])
   await page.evaluate(body => { window.__modelsFixture = body; window.refreshProvider = 'AWD_CLOUD' }, catalog(CHARGED_USD))
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+  await toggleModels()
   await page.waitForFunction(() => window.chatState.currentModelVision === true && window.chatState.availableModes.length === 3, { timeout: 5000 })
   assert.equal(await page.evaluate(() => window.chat === window.retainedChat), true)
   assert.equal(await page.evaluate(() => window.chatState.currentModelId), 'moonshotai/kimi-k3')
@@ -362,12 +378,12 @@ try {
   assert.equal(await page.evaluate(() => window.chatState.modelPriceDisplay.currency), 'USD')
   assert.equal(await page.$$eval('.model-option', els => els.find(el => el.querySelector('.model-option-name').textContent.trim() === 'Kimi K3').querySelector('.model-novision-tag') !== null), false)
   // Hold an obsolete local response, change the account, then dismiss while a fresh request is queued.
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+  await toggleModels()
   await page.evaluate(body => { window.__modelsFixture = body; window.refreshProvider = 'OLLAMA'; window.holdRefreshResponses = true }, localCatalog)
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+  await toggleModels()
   await page.waitForFunction(() => window.heldRefreshResponses.length === 2)
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
-  await page.$eval('.model-selector', el => el.dispatchEvent(new CustomEvent('tap', { bubbles: true })))
+  await toggleModels()
+  await toggleModels()
   assert.equal(await page.evaluate(() => window.heldRefreshResponses.length), 2, 'repeated opens share the in-flight request pair')
   await page.evaluate(body => {
     window.__modelsFixture = body

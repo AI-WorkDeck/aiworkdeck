@@ -20,12 +20,16 @@ const errors = []
 page.on('pageerror', e => errors.push(e.message))
 const switchSelector = '.decision-assist-switch'
 const summarySelector = '.decision-assist-summary'
-const state = () => page.$eval(switchSelector, el => el.getAttribute('aria-checked'))
-const expanded = () => page.$eval('.decision-assist', el => el.open)
-const switchVisible = () => page.$eval(switchSelector, el => el.checkVisibility())
+// 开关在右上角「⋯」菜单里（dev-board#2460）：读状态前先打开菜单
+const openMenu = async () => {
+  if (!await page.$('.chat-more-menu')) { await page.click('.chat-more-btn'); await page.waitForSelector('.chat-more-menu') }
+}
+const state = async () => { await openMenu(); return page.$eval(switchSelector, el => el.getAttribute('aria-checked')) }
+const expanded = async () => { await openMenu(); return page.$eval('.decision-assist', el => el.open) }
+const switchVisible = async () => { await openMenu(); return page.$eval(switchSelector, el => el.checkVisibility()) }
 const expandControl = async () => {
+  await openMenu()
   const before = await state()
-  if (!await page.$eval('.composer-advanced-settings', el => el.open)) await page.click('.composer-advanced-summary')
   if (!await expanded()) await page.click(summarySelector)
   assert.equal(await expanded(), true)
   assert.equal(await switchVisible(), true)
@@ -118,12 +122,13 @@ try {
   assert.equal((await submit('另一用户的合成问题')).decisionAssistEnabled, false)
   await page.evaluate(() => { uni.setStorageSync('checkba_user', { id: 1001 }); window.dispatchEvent(new Event('focus')) })
   assert.equal(await state(), 'true')
-  // Empty conversations expose the summary below the composer; the switch needs expansion.
+  // Empty conversations keep Jev inside the closed 「⋯」 menu; the switch needs the menu and expansion.
+  await page.keyboard.press('Escape')
   await page.evaluate(() => window.chat.loadMessages('synthetic-empty', []))
+  await page.waitForFunction(() => !document.querySelector('.chat-more-menu'))
+  assert.equal(await page.$(summarySelector), null, 'Jev stays inside the closed settings menu')
   assert.equal(await expanded(), false)
   assert.equal(await switchVisible(), false)
-  assert.equal(await page.$eval(summarySelector, el => el.checkVisibility()), false, 'Jev stays inside closed advanced settings')
-  assert.ok(await page.$eval('.decision-assist', el => el.getBoundingClientRect().top >= document.querySelector('.chat-input-rich').getBoundingClientRect().bottom))
   await expandControl()
   // Freeze the user's setting before awaiting the active-document flush.
   await page.evaluate(() => {
@@ -190,6 +195,7 @@ try {
   await page.waitForFunction(() => Object.entries(window.fixtureStorage).some(([k, v]) => k.startsWith('awd_decision_assist:') && k.endsWith(':1003') && v === true))
   assert.equal((await submit('本机免登的合成问题')).decisionAssistEnabled, true)
   await open('?localUser=1003')
+  await openMenu()
   await page.waitForFunction(() => document.querySelector('.decision-assist-switch').getAttribute('aria-checked') === 'true')
   assert.equal(await page.evaluate(() => window.fixtureStorage.checkba_user), undefined, 'the real user is never written into checkba_user')
   await open('?localUser=1004')

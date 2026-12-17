@@ -22,8 +22,11 @@ test('control: unavailable shows off, disables the switch and hides the OpenRout
 test('chat: availability comes from /api/ai/config and defaults to available', () => {
   assert.match(CHAT, /decisionAssistAvailable\.value = res\?\.decisionAssistAvailable !== false/)
   assert.match(CHAT, /const decisionAssistAvailable = ref\(true\)/)
-  const uses = CHAT.match(/<DecisionAssistControl [^>]*\/>/g) || []
-  assert.ok(uses.length >= 1)
+  // 开关在右上角「⋯」菜单（dev-board#2460）：ChatInterface 把可用性传进菜单，菜单再传给开关
+  assert.match(CHAT, /<ChatMoreMenu [\s\S]*?:decision-assist-available="decisionAssistAvailable"/)
+  const MENU = readFileSync(new URL('../../src/components/chat/ChatMoreMenu.vue', import.meta.url), 'utf8')
+  const uses = MENU.match(/<DecisionAssistControl [^>]*\/>/g) || []
+  assert.equal(uses.length, 1)
   for (const u of uses) assert.match(u, /:unavailable="!decisionAssistAvailable"/)
 })
 
