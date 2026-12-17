@@ -83,7 +83,8 @@ async function measure(label) {
   const wv = await page.evaluate(`(() => { const w = [...document.querySelectorAll('webview')].find(e => e.getClientRects().length && e.getBoundingClientRect().width > 300); if (!w) return null; const q = w.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height * 0.35 } })()`)
   assert(wv, 'Editor webview not visible')
   await click(wv.x, wv.y); await sleep(1500)
-  const toolbar = await page.evaluate(`[...document.querySelectorAll('input')].filter(i => i.getClientRects().length).map(i => i.value).filter(Boolean)`)
+  const pick = sel => `([...document.querySelectorAll('${sel}')].find(e => e.getClientRects().length) || {}).textContent?.trim() || ''`
+  const toolbar = { font: await page.evaluate(pick('.etb-field.w110 .etb-field-t')), size: await page.evaluate(pick('.etb-step-v')) }
   const pdf = await page.evaluate(`(async () => { const r = await (${editorExpr}).executor.executeCommand('export_pdf', {}); return r && r.bytes ? Array.from(r.bytes) : null })()`, 120000)
   assert(Array.isArray(pdf), 'export_pdf returned no bytes')
   const pdfFile = path.join(out, `${label}.pdf`); fs.writeFileSync(pdfFile, Buffer.from(pdf))
@@ -96,7 +97,7 @@ async function measure(label) {
   const m = { toolbar, pages, pitches, glyph, fonts }
   evidence.measurements[label] = m; console.log(label, JSON.stringify(m))
   await screenshot(label)
-  check(toolbar.includes('等线') && toolbar.includes('11'), `${label}: toolbar shows 等线 and 11 (saw ${JSON.stringify(toolbar)})`)
+  check(toolbar.font === '等线' && toolbar.size === '11', `${label}: toolbar shows 等线 and 11 (saw ${JSON.stringify(toolbar)})`)
   check(pitches.every(p => Math.abs(p - EXPECT.pitch) <= EXPECT.tolerance), `${label}: paragraph pitch ${EXPECT.pitch} pt (11 pt, 8 pt after, 1.16 lines) (saw ${pitches})`)
   check(Math.abs(glyph - EXPECT.glyph) <= EXPECT.tolerance, `${label}: glyph box ${EXPECT.glyph} pt (saw ${glyph})`)
   check(pages === EXPECT.pages, `${label}: ${EXPECT.pages} pages (saw ${pages})`)
