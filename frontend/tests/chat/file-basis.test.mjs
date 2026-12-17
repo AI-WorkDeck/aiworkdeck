@@ -35,7 +35,7 @@ test('逐份核查的工具行写出份数；覆盖数可解析', () => {
   assert.equal(reviewCoverage('已逐份读完「2024/12 合同」'), null)
 })
 
-test('依据 = 核查命中 + 读过全文的文件，去重、只算成功的调用', () => {
+test('依据 = 读过全文、又不在核查表里的文件，去重、只算成功的调用', () => {
   const procs = [{ items: [
     { type: 'tool', status: 'success', code: 'review_files({"question":"控制权"})', output: REVIEW_OUT },
     { type: 'tool', status: 'success', code: 'extract_file_text({"fileId": 12})', output: '[文件 XH-HT-012-厂房租赁合同-北辰材料.docx]\n…' },
@@ -43,8 +43,7 @@ test('依据 = 核查命中 + 读过全文的文件，去重、只算成功的�
     { type: 'tool', status: 'error', code: 'extract_file_text({"fileId":32})', output: '[文件 坏.docx]' },
   ] }]
   const files = turnBasisFiles(procs)
-  assert.deepEqual(files.map(f => [f.fileId, f.fileName]), [
-    [12, 'XH-HT-012-厂房租赁合同-北辰材料.docx'], [20, 'XH-HT-020-借款合同.docx'], [31, '股东协议.docx']])
-  assert.equal(files[0].path, '01-重大合同/厂房租赁合同/XH-HT-012-厂房租赁合同-北辰材料.docx')
+  // 12、20 是核查命中，核查表一份一行列着；这里只剩单独读过的 31
+  assert.deepEqual(files.map(f => [f.fileId, f.fileName, f.path]), [[31, '股东协议.docx', '股东协议.docx']])
   assert.deepEqual(turnBasisFiles([{ items: [{ type: 'tool', status: 'success', code: 'search_web({})', output: 'x' }] }]), [])
 })
