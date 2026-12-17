@@ -229,11 +229,14 @@ try {
   save('prepared-update.json', state)
   if (live) {
     const requests = await main('globalThis.__awdNet')
-    const manifestRequests = requests.filter(r => /\/manifest\.json$/.test(r.url))
-    const tried = [...new Set(manifestRequests.map(r => r.url))]
+    // GitHub answers with 302 chains; a redirect hop is not a separate attempt.
+    const hops = new Set(requests.map(r => r.location).filter(Boolean))
+    const finalOf = url => { let e = requests.find(r => r.url === url); for (let i = 0; e?.location && i < 6; i++) e = requests.find(r => r.url === e.location); return e }
+    const okUrl = url => { const e = finalOf(url); return e?.status === 200 && !!e.end && !e.error }
+    const tried = [...new Set(requests.filter(r => !hops.has(r.url) && /\/manifest\.json$/.test(r.url)).map(r => r.url))]
     check(tried.length > 0 && tried.every((url, i) => url === liveManifests[feedMode][i]), `Client fetched the live ${feedMode} manifest URL(s) in site order: ${tried.join(', ')}`)
-    const used = manifestRequests.filter(r => r.status === 200 && r.end).map(r => r.url).pop()
-    check(!!used && requests.some(r => r.url === used + '.sig' && r.status === 200), `Client fetched manifest and signature from ${used}`)
+    const used = tried.filter(okUrl).pop()
+    check(!!used && okUrl(used + '.sig'), `Client fetched manifest and signature from ${used}`)
     // Independently verify the same live manifest with the key built into the baseline source.
     const pem = run('git', ['show', `${process.env.BASELINE_SHA}:desktop/main/services/update-service.js`]).match(/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/)[0]
     const bytes = Buffer.from(await (await fetch(used, { signal: AbortSignal.timeout(60000) })).arrayBuffer())
@@ -246,7 +249,7 @@ try {
     check(manifest.latestMajor === major && installer?.version === versions.candidate && installer.sha256 === evidence.candidate.sha256, `Live manifest latestMajor ${manifest.latestMajor} offers candidate ${installer?.version} with the release DMG SHA-256`)
     const download = requests.filter(r => installer.urls.includes(r.url))
     evidence.liveFeed = { manifestUrl: used, manifestsTried: tried, latestMajor: manifest.latestMajor, installerUrls: installer.urls, installerSha256: installer.sha256, installerSize: installer.size, downloadAttempts: download }
-    check(download.some(r => r.end && !r.error && (r.status === 200 || r.location)), `Client downloaded the installer from ${download.map(r => r.url).join(' -> ')}`)
+    check(download.some(r => okUrl(r.url)), `Client downloaded the installer via ${download.map(r => r.url).join(', ')}`)
     const prepared = path.join(dataDir, 'updates/installer/update.dmg')
     evidence.liveFeed.preparedDmgSha256 = exists(prepared) ? await hash(prepared) : null
   }
