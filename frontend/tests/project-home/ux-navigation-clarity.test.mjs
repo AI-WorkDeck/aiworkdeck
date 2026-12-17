@@ -58,6 +58,8 @@ test('AI 面板历史下拉与「⋯」菜单支持 Esc 收起', () => {
   const chat = read('components/ChatInterface.vue')
   // 模式下拉收进了右上角「⋯」菜单（dev-board#2460）：Esc 由下拉统一监听收起
   assert.match(chat, /const closeChatDropdowns = \(\) => \{[^}]*showMoreMenu\.value = false/)
-  assert.match(chat, /const onDropdownKeydown = \(e\) => \{ if \(e && e\.key === 'Escape'\) closeChatDropdowns\(\) \}/)
+  // Esc 收起后焦点回到「⋯」按钮（closeMoreMenuByKey 里先 closeChatDropdowns 再还焦点）
+  assert.match(chat, /const onDropdownKeydown = \(e\) => \{ if \(e && e\.key === 'Escape'\) closeMoreMenuByKey\(\) \}/)
+  assert.match(chat, /const closeMoreMenuByKey = \(\) => \{[\s\S]{0,400}closeChatDropdowns\(\)/)
   assert.match(read('components/chat/ChatMoreMenu.vue'), /@keydown\.esc\.stop="\$emit\('close'\)"/)
 })
