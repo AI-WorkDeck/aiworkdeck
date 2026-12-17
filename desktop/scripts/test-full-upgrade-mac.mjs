@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Disposable GitHub macOS runner only. Genuine signed bundles and native Squirrel;
-// the ephemeral manifest signer is a fixture, NOT production feed trust evidence.
+// FEED=test (default): the ephemeral manifest signer is a fixture, NOT production feed trust evidence.
+// FEED=intl|cn: no fixture and no key/manifest override; the installed baseline picks the live feed
+// for that site from site.json and verifies it with its built-in key.
 // This verifies installation/data persistence, NOT live AI or LOWA recovery.
 import assert from 'node:assert/strict'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +23,14 @@ const expectedTeam = '8WKHZVR2W8'
 const versions = { baseline: process.env.BASELINE_VERSION, candidate: process.env.CANDIDATE_VERSION }
 validateVersions(versions.baseline, versions.candidate)
 const ports = { api: 19566, renderer: 19567, inspector: 19569 }
-const evidence = { result: 'FAIL', productionManifestTrustTested: false, liveAiRecoveryTested: false, assertions: [] }
+const feedMode = process.env.FEED || 'test'
+assert(['test', 'intl', 'cn'].includes(feedMode), 'FEED must be test, intl or cn')
+const live = feedMode !== 'test'
+// Same order as the baseline client's manifestUrls(site); asserted against what it actually fetched.
+const MIRROR_MANIFEST = 'https://www.aiworkdeck.com/update/desktop/manifest.json'
+const GITHUB_MANIFEST = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json'
+const liveManifests = { intl: [GITHUB_MANIFEST], cn: [MIRROR_MANIFEST, GITHUB_MANIFEST] }
+const evidence = { result: 'FAIL', feed: feedMode, productionManifestTrustTested: false, liveAiRecoveryTested: false, assertions: [] }
 const out = path.resolve('evidence/mac-upgrade')
 const save = (name, data) => fs.writeFileSync(path.join(out, name), typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n')
 function check(value, label) { assert(value, label); evidence.assertions.push(label); console.log(`PASS: ${label}`) }
@@ -109,6 +118,17 @@ async function screenshot(name) {
   fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(encoded, 'base64'))
 }
 
+// Live feeds only: wrap the main process http(s).get to record what the real updater fetched
+// (URL without query, status, redirect target, timing). Calls through unchanged; query strings
+// (signed CDN tokens) are dropped.
+const NETWORK_OBSERVER = `(()=>{if(globalThis.__awdNet)return 'present';const log=globalThis.__awdNet=[];const r=process.mainModule.require;const bare=v=>String(v).replace(/[?#].*$/,'');for(const name of ['https','http']){const mod=r(name);const orig=mod.get;mod.get=function(...a){const e={url:bare(typeof a[0]==='string'?a[0]:(a[0]&&a[0].href)||a[0]),start:new Date().toISOString()};log.push(e);const req=orig.apply(this,a);req.on('response',res=>{e.status=res.statusCode;e.length=res.headers['content-length']||null;if(res.headers.location)e.location=bare(res.headers.location);res.on('end',()=>{e.end=new Date().toISOString()})});req.on('error',err=>{e.error=String(err&&err.message||err);e.end=new Date().toISOString()});return req}}return 'installed'})()`
+async function aboutWindow(name) {
+  const result = await main(`(async()=>{const m=process.mainModule;const r=m.require('module').createRequire(m.filename);const {BrowserWindow}=m.require('electron');const parent=BrowserWindow.getAllWindows().find(w=>w.isVisible()&&/index\\.html/.test(w.webContents.getURL()));const win=r('./about-window').showAboutWindow(parent);if(win.webContents.isLoading())await new Promise(res=>win.webContents.once('did-finish-load',res));await new Promise(res=>setTimeout(res,1000));const text=await win.webContents.executeJavaScript('document.body.innerText');const png=(await win.webContents.capturePage()).toPNG().toString('base64');win.close();return {text,png}})()`)
+  fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from(result.png, 'base64'))
+  save(`${name}.txt`, result.text)
+  return result.text
+}
+
 assert(process.platform === 'darwin' && process.arch === 'arm64' && process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.RUNNER_TEMP && process.env.GITHUB_REPOSITORY === 'AI-WorkDeck/aiworkdeck', 'Requires a disposable ARM64 GitHub-hosted Mac runner; never run in a user profile')
 fs.mkdirSync(out, { recursive: true })
 const root = fs.realpathSync(fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'awd-native-upgrade-')))
@@ -169,13 +189,27 @@ try {
   const candidateAsar = await hash(path.join(newer.app, 'Contents/Resources/app.asar'))
   const candidateJar = await hash(path.join(newer.app, 'Contents/Resources/backend/app.jar'))
   detach(newer.dir)
-  const fixtureDir = path.join(root, 'feed')
-  const feedLog = fs.openSync(path.join(out, 'feed.log'), 'w')
-  feed = spawn(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'test-full-upgrade-mac-feed.mjs'), '--dmg', candidate, '--sha256', evidence.candidate.sha256, '--out', fixtureDir, '--baseline-version', versions.baseline, '--candidate-version', versions.candidate], { stdio: ['ignore', feedLog, feedLog] })
-  fs.closeSync(feedLog)
-  const config = await until(() => exists(path.join(fixtureDir, 'config.json')) && JSON.parse(fs.readFileSync(path.join(fixtureDir, 'config.json'))), 'test feed ready', 90)
-  save('fixture-feed.json', config)
-  launch(config); await ready(versions.baseline); await screenshot('01-baseline')
+  let config
+  if (live) {
+    // No fixture feed, no CHECKBA_UPDATE_* override: the site choice alone selects the live feed.
+    config = { env: {} }
+    fs.mkdirSync(dataDir, { recursive: true })
+    fs.writeFileSync(path.join(dataDir, 'site.json'), JSON.stringify({ site: feedMode, chosenAt: new Date().toISOString(), chosenBy: 'user' }))
+    save('live-feed.json', { site: feedMode, expectedManifestUrls: liveManifests[feedMode], clientEnvOverrides: Object.keys(config.env) })
+  } else {
+    const fixtureDir = path.join(root, 'feed')
+    const feedLog = fs.openSync(path.join(out, 'feed.log'), 'w')
+    feed = spawn(process.execPath, [path.join(path.dirname(fileURLToPath(import.meta.url)), 'test-full-upgrade-mac-feed.mjs'), '--dmg', candidate, '--sha256', evidence.candidate.sha256, '--out', fixtureDir, '--baseline-version', versions.baseline, '--candidate-version', versions.candidate], { stdio: ['ignore', feedLog, feedLog] })
+    fs.closeSync(feedLog)
+    config = await until(() => exists(path.join(fixtureDir, 'config.json')) && JSON.parse(fs.readFileSync(path.join(fixtureDir, 'config.json'))), 'test feed ready', 90)
+    save('fixture-feed.json', config)
+  }
+  launch(config)
+  if (live) {
+    // Must be in place before the updater's first automatic check (10 s after start).
+    evidence.networkObserver = { result: await until(() => main(NETWORK_OBSERVER), 'main-process network observer', 30), at: new Date().toISOString() }
+  }
+  await ready(versions.baseline); await screenshot('01-baseline')
   const marker = `MAC_UPGRADE_${randomUUID()}`
   const projectDir = path.join(root, 'synthetic-project'); fs.mkdirSync(projectDir)
   const document = path.join(projectDir, 'retained-document.txt'); fs.writeFileSync(document, marker)
@@ -187,8 +221,35 @@ try {
   const documentHash = await hash(document)
   check(await renderer(`localStorage.setItem('awd-upgrade-fixture',${JSON.stringify(marker)});localStorage.getItem('awd-upgrade-fixture')`) === marker, 'Baseline persists renderer preference')
   evidence.project = { projectId: project.projectId, fileId: file.id, marker, documentHash }
-  const state = await renderer('window.checkbaDesktop.update.check()', 12 * 60 * 1000)
+  const checkStarted = new Date().toISOString()
+  let state
+  try { state = await renderer('window.checkbaDesktop.update.check()', (live ? 30 : 12) * 60 * 1000) } finally {
+    if (live) { try { save('client-network.json', { checkStarted, checkEnded: new Date().toISOString(), requests: await main('globalThis.__awdNet') }) } catch (error) { evidence.diagnosticErrors = [error.message] } }
+  }
   save('prepared-update.json', state)
+  if (live) {
+    const requests = await main('globalThis.__awdNet')
+    const manifestRequests = requests.filter(r => /\/manifest\.json$/.test(r.url))
+    const tried = [...new Set(manifestRequests.map(r => r.url))]
+    check(tried.length > 0 && tried.every((url, i) => url === liveManifests[feedMode][i]), `Client fetched the live ${feedMode} manifest URL(s) in site order: ${tried.join(', ')}`)
+    const used = manifestRequests.filter(r => r.status === 200 && r.end).map(r => r.url).pop()
+    check(!!used && requests.some(r => r.url === used + '.sig' && r.status === 200), `Client fetched manifest and signature from ${used}`)
+    // Independently verify the same live manifest with the key built into the baseline source.
+    const pem = run('git', ['show', `${process.env.BASELINE_SHA}:desktop/main/services/update-service.js`]).match(/-----BEGIN PUBLIC KEY-----[\s\S]+?-----END PUBLIC KEY-----/)[0]
+    const bytes = Buffer.from(await (await fetch(used, { signal: AbortSignal.timeout(60000) })).arrayBuffer())
+    const sig = Buffer.from((await (await fetch(used + '.sig', { signal: AbortSignal.timeout(60000) })).text()).trim(), 'base64')
+    fs.writeFileSync(path.join(out, 'live-manifest.json'), bytes); fs.writeFileSync(path.join(out, 'live-manifest.json.sig'), sig.toString('base64') + '\n')
+    check(verify(null, bytes, createPublicKey(pem), sig), 'Live manifest verifies with the baseline built-in production key')
+    const manifest = JSON.parse(bytes)
+    const major = versions.candidate.split('.').slice(0, 2).join('.')
+    const installer = manifest.channels?.[major]?.installers?.['darwin-arm64']
+    check(manifest.latestMajor === major && installer?.version === versions.candidate && installer.sha256 === evidence.candidate.sha256, `Live manifest latestMajor ${manifest.latestMajor} offers candidate ${installer?.version} with the release DMG SHA-256`)
+    const download = requests.filter(r => installer.urls.includes(r.url))
+    evidence.liveFeed = { manifestUrl: used, manifestsTried: tried, latestMajor: manifest.latestMajor, installerUrls: installer.urls, installerSha256: installer.sha256, installerSize: installer.size, downloadAttempts: download }
+    check(download.some(r => r.end && !r.error && (r.status === 200 || r.location)), `Client downloaded the installer from ${download.map(r => r.url).join(' -> ')}`)
+    const prepared = path.join(dataDir, 'updates/installer/update.dmg')
+    evidence.liveFeed.preparedDmgSha256 = exists(prepared) ? await hash(prepared) : null
+  }
   check(state.phase === 'ready' && state.available?.kind === 'installer' && state.available.version === versions.candidate, 'Real baseline updater downloaded, verified and natively prepared candidate')
   const shipStateFile = path.join(shipDir, 'ShipItState.plist')
   const shipState = JSON.parse(fs.readFileSync(shipStateFile, 'utf8'))
@@ -218,6 +279,11 @@ try {
   check(await hash(document) === documentHash, 'Document bytes survive native upgrade')
   check(await renderer("localStorage.getItem('awd-upgrade-fixture')") === marker, 'Renderer preference survives upgrade and manual reopen')
   await screenshot('03-candidate-reopened')
+  try {
+    const about = await aboutWindow('04-about-window')
+    evidence.aboutWindowShowsCandidate = about.includes(versions.candidate)
+  } catch (error) { evidence.aboutWindowError = error.message }
+  evidence.candidateAppVersion = await main("process.mainModule.require('electron').app.getVersion()")
   // POLISH D21: the installed candidate's backend must start with the bundled CDS archive, and
   // the JVM must accept it at the install location (a rejected archive only logs [cds] warnings).
   const javaCmds = run('/bin/ps', ['-axo', 'command=']).split('\n').filter(line => line.includes('com.checkba.CheckbaApplication'))
@@ -227,6 +293,7 @@ try {
   evidence.cdsWarnings = (cdsWarnings || []).slice(0, 20)
   check(cdsWarnings !== null && cdsWarnings.length === 0, 'Installed backend log has no [cds] warnings (archive valid at install location)')
   await quit()
+  evidence.productionManifestTrustTested = live
   evidence.result = 'PASS'
 } catch (error) {
   evidence.error = error.stack
