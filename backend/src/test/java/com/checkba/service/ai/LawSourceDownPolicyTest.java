@@ -122,6 +122,30 @@ class LawSourceDownPolicyTest {
     }
 
     @Test
+    void contractClauseNumbersInAReviewReportAreNotStatuteCitations() {
+        // dev-board#2460 实测：审 NDA 时法宝不可用，汇报里的「第三条 / 第六条」被当法条，整段汇报被补正说明顶掉
+        LawSourceDownPolicy p = new LawSourceDownPolicy();
+        p.noteResult(DOWN);
+        assertNull(p.finalAnswerReminder("已在《保密协议-我方修订v1》里改了措辞。需要你定：第三条保密期限、"
+                + "第六条违约金 50 万元、第七条管辖法院、第八条签署人。"));
+        assertNull(p.finalAnswerReminder("Edited the NDA copy. Needs your decision: Article 6 (liquidated damages) "
+                + "and Article 7 (forum) of the Agreement."));
+        // 合同语境里带法名的法条照样提醒
+        assertNotNull(p.finalAnswerReminder("合同第六条的违约金可能过高，依据《民法典》第五百八十五条可请求调整。"));
+        LawSourceDownPolicy en = new LawSourceDownPolicy();
+        en.noteResult(DOWN);
+        assertNotNull(en.finalAnswerReminder("Under Article 585 of the Civil Code, the court may reduce the "
+                + "penalty in Article 6 of the contract."));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"民法典第577条规定违约责任。", "《劳动合同法》第三十九条", "第1082条规定男方不得提出离婚。",
+            "Article 1082 provides that...", "Civil Code, Article 577 applies to this contract."})
+    void namedOrContextFreeArticlesStillCountAsStatutes(String answer) {
+        assertTrue(LawSourceDownPolicy.citesStatute(answer), answer);
+    }
+
+    @Test
     void vendorUnavailableToolTextStatesTheSameBudgetAsTheServerEnforces() {
         PkulawChannel channel = mock(PkulawChannel.class);
         when(channel.callTool(any(), any(), any())).thenReturn("Error from MCP server: Unknown tool: get_article");
