@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 const CI = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+const MORE = readFileSync(new URL('../../src/components/chat/ChatMoreMenu.vue', import.meta.url), 'utf8')
 const PO_SCSS = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
 
 const rule = (css, selector) => {
@@ -16,13 +17,12 @@ const rule = (css, selector) => {
   return css.slice(at, css.indexOf('}', at))
 }
 
-test('模型名单行省略，窄栏给模型独立一行并为发送钮保留位置', () => {
-  const name = rule(CI, '.model-name')
+test('模型名单行省略（模型选择收进「⋯」菜单，dev-board#2460），发送钮占独立列', () => {
+  const name = rule(MORE, '.more-model-name')
   assert.match(name, /white-space:\s*nowrap/)
   assert.match(name, /text-overflow:\s*ellipsis/)
   assert.match(name, /overflow:\s*hidden/)
   assert.match(rule(CI, '.input-footer'), /grid-template-columns:\s*minmax\(0, 1fr\) auto/, '发送钮占独立列，不能被工具栏挤下去')
-  assert.match(CI, /@container chat-panel \(max-width: 340px\)[\s\S]*?\.model-selector \{[^}]*grid-column: 1 \/ -1;[^}]*grid-row: 2;/, '窄栏把模型放到完整一行，实际可读宽度由 model-pricing.mjs 检查')
 })
 
 test('空状态发送钮不被 flex-basis 强制换行，宽度足够时可与控件同行', () => {

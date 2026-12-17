@@ -1,6 +1,5 @@
 [
  "zh-CN/meeting.js deviceInterrupted :: straight double quote in Chinese text",
- "desktop/main/legal-notices.json trademark :: 「」 in zh-CN (use “ ”)",
  "official-plugins/aifirm-partner/l10n/zh-CN.json panel.m.import.none :: 「」 in zh-CN (use “ ”)",
  "official-plugins/aifirm-partner/l10n/zh-CN.json panel.m.accept.client :: 「」 in zh-CN (use “ ”)",
  "official-plugins/aifirm-partner/l10n/zh-CN.json panel.m.awd.editing :: 「」 in zh-CN (use “ ”)",

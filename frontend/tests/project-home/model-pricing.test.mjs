@@ -90,7 +90,11 @@ test('汇率与日期的显示', () => {
 
 test('接线：两处下拉都用共享组件，ChatInterface 里不再有第二份价格格式化', () => {
   const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
-  assert.equal((chat.match(/<ModelSelectorDropdown\b/g) || []).length, 2, '空态与常态两处都要换成共享组件')
+  // 模型选择收进右上角「⋯」菜单（dev-board#2460）：空态与对话中共用菜单里这一处共享组件
+  assert.equal((chat.match(/<ModelSelectorDropdown\b/g) || []).length, 0, 'ChatInterface 不再自带模型下拉')
+  const menu = readFileSync(new URL('../../src/components/chat/ChatMoreMenu.vue', import.meta.url), 'utf8')
+  assert.equal((menu.match(/<ModelSelectorDropdown\b/g) || []).length, 1)
+  assert.doesNotMatch(menu, /priceLabel|formatPrice\s*=/, '价格格式化只许在 modelPricing.js 一处')
   assert.doesNotMatch(chat, /priceLabel|formatPrice\s*=/, '价格格式化只许在 modelPricing.js 一处')
   const dropdown = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
   for (const fn of ['modelPriceTexts', 'priceLevelOf', 'normalizePriceDisplay']) {

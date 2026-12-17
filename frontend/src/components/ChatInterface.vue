@@ -303,6 +303,24 @@
                <path d="M12 5v14M5 12h14" />
              </svg>
           </view>
+          <!-- 「⋯」：工作方式、模型、编辑规则、高级设置都收在这里（dev-board#2460 方案 B） -->
+          <view class="chat-more-anchor">
+             <component :is="'button'" type="button" class="icon-btn chat-more-btn" :title="$t('chat.moreMenuTitle')" :aria-label="$t('chat.moreMenuTitle')"
+                     :aria-expanded="showMoreMenu ? 'true' : 'false'" aria-haspopup="dialog" ref="moreBtn" @click="toggleMoreMenu">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
+                </svg>
+             </component>
+             <ChatMoreMenu v-if="showMoreMenu"
+                :mode-id="currentModeId" :local-only="isLocalOnlyProvider"
+                :model-name="currentModelName" :model-groups="modelGroups" :current-model-id="currentModelId"
+                :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :models-state="modelsState"
+                :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
+                :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
+                @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
+                @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
+          </view>
           <view class="icon-btn" @tap="$emit('close')" :title="$t('common.close')">
              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                <path d="M18 6L6 18M6 6l12 12" />
@@ -472,13 +490,42 @@
     <!-- 3. Integrated Empty & Input Layout -->
     <view v-if="bubbles.length === 0 && !isStreaming" class="empty-flow-container">
        <!-- Top: Welcome Text (between header and input) -->
+       <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
-          <text class="welcome-text">{{ $t('chat.welcome') }}</text>
-          <text class="welcome-subtitle">{{ $t('chat.welcomeSubtitle') }}</text>
+          <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
+          <view class="home-tasks">
+             <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
+                     class="home-task" :data-home-task="task.id"
+                     :title="task.workflow ? $t('chat.builtinWorkflowRightClickHint') : null"
+                     @click="applyHomeTask(task)"
+                     @contextmenu.prevent.stop="task.workflow && openBuiltinWorkflowContextMenu($event, task.workflow)">
+                <text class="home-task-name">{{ task.title }}</text>
+                <text class="home-task-desc">{{ task.desc }}</text>
+             </component>
+          </view>
+       </view>
+
+       <!-- 近期对话 -->
+       <view v-if="recentHistory && recentHistory.length > 0" class="empty-bottom-section">
+          <view class="recent-history-header">
+             <text>{{ $t('chat.recentChats') }}</text>
+             <text class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
+          </view>
+          <view class="recent-history">
+             <view v-for="h in recentHistory" :key="h.id" class="history-item" @tap="$emit('load-history', h)">
+                <view v-if="recentDotClass(h)" class="conv-dot" :class="recentDotClass(h)"></view>
+                <text class="history-title">{{ cleanTitle(h.title) }}</text>
+                <text class="history-time">{{ formatRelativeTime(h.updatedAt) }}</text>
+             </view>
+          </view>
        </view>
 
        <!-- Center: Input -->
        <view class="empty-middle-section">
+          <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
+          </view>
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -512,7 +559,7 @@
                 @paste="handlePaste"
                 @keydown="handleInputKeydown"
                 @click="handleInputClick"
-                :data-placeholder="$t('chat.inputPlaceholderEmpty') + '\n' + $t('chat.inputKeysHint')"
+                :data-placeholder="$t('chat.inputPlaceholderEmpty')"
               ></div>
               <!-- `@` 引用选择器（dev-board#794 K15）：浮在输入卡上沿 -->
               <MentionPicker v-if="mentionOpen" ref="mentionPicker" :files="mentionCandidates" :skills="mentionSkills"
@@ -533,36 +580,10 @@
                     <view class="icon-btn mini file-add-btn" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                  </view>
-                    <!-- Agent Mode Selector -->
-                    <view class="mode-selector" @tap="toggleModeDropdown">
-                       <text class="mode-icon" v-if="currentModeIcon">{{ currentModeIcon }}</text>
-                       <text class="mode-name">{{ currentModeName }}</text>
-                       <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-                       <view v-if="showModeDropdown" class="mode-dropdown down" role="listbox">
-                          <view v-for="mode in availableModes" :key="mode.id"
-                                class="mode-option"
-                                :class="{ active: currentModeId === mode.id }"
-                                role="option" tabindex="0" :aria-selected="currentModeId === mode.id ? 'true' : 'false'"
-                                @keydown.enter.stop="onOptionKey($event, () => selectMode(mode))"
-                                @keydown.space.stop="onOptionKey($event, () => selectMode(mode))"
-                                @tap.stop="selectMode(mode)">
-                            <text class="mode-option-icon" v-if="mode.icon">{{ mode.icon }}</text>
-                             <view class="mode-option-text">
-                                <text class="mode-option-name">{{ mode.name }}</text>
-                                <text class="mode-option-desc">{{ mode.desc }}</text>
-                             </view>
-                          </view>
-                          <view v-if="localModeNotice" class="mode-note">{{ localModeNotice }}</view>
-                       </view>
-                    </view>
-                    <!-- Model Selector：清单来自 GET /api/ai/models，按厂商分组、国际档在后 -->
-                    <view class="model-selector" @tap="toggleModelDropdown">
-                       <text class="model-name">{{ currentModelName }}</text>
-                       <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-                       <ModelSelectorDropdown v-if="showModelDropdown" placement="down"
-                          :groups="modelGroups" :current-model-id="currentModelId"
-                          :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                          :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
+                    <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
+                    <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
                     </view>
                     <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                     <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
@@ -636,55 +657,9 @@
           </view>
           <ChatSuggestionControl v-if="chatSuggestions.available && visibleSuggestion" :suggestion="visibleSuggestion" :show-settings="false"
             @edit="chatSuggestions.edit" @dismiss="chatSuggestions.dismiss" />
-          <!-- 四个内置工作流直接摆在输入框下（空会话态）：不必先展开「高级设置」才找得到。
-               点击把快捷指令填进输入框；右键或 ⋯ 切换项目版本 / 编辑规则（同原折叠区行为）。 -->
-          <view class="empty-workflows">
-             <view class="empty-workflows-head">
-                <text class="empty-workflows-title">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
-                <text class="empty-workflows-link" @tap="openBuiltinWorkflowEditor(builtinQuickWorkflows[0], builtinQuickWorkflows[0]?.activeVersionId)">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
-             </view>
-             <view class="empty-workflows-grid">
-                <view v-for="bw in builtinQuickWorkflows" :key="bw.id"
-                      class="empty-workflow-card" :data-bw-card="bw.id"
-                      :class="{ 'is-custom-version': !bw.activeIsSystemDefault }"
-                      :title="$t('chat.builtinWorkflowRightClickHint')"
-                      @tap="applyBuiltinWorkflow(bw)"
-                      @contextmenu.prevent.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                   <view class="empty-workflow-top">
-                      <text class="empty-workflow-name">{{ bw.title }}</text>
-                      <text :title="$t('chat.builtinWorkflowRightClickHint')" class="empty-workflow-more" :data-bw-actions="bw.id" @tap.stop="openBuiltinWorkflowContextMenu($event, bw)" @click.stop="openBuiltinWorkflowContextMenu($event, bw)">⋯</text>
-                   </view>
-                   <text class="empty-workflow-desc">{{ bw.desc }}</text>
-                </view>
-             </view>
-          </view>
-          <details class="composer-advanced-settings">
-          <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
-          <view class="composer-preferences">
-          <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
-          </view>
-          </details>
        </view>
 
-       <!-- Bottom: History (pushed to bottom with flexbox) -->
-       <view class="empty-bottom-section">
-          <view class="recent-history-header">
-             <text>{{ $t('chat.recentChats') }}</text>
-             <text v-if="recentHistory && recentHistory.length > 0" class="recent-history-all" role="button" @tap="$emit('toggle-history')">{{ $t('chat.recentChatsAll') }}</text>
-          </view>
-          <view class="recent-history" v-if="recentHistory && recentHistory.length > 0">
-             <view v-for="h in recentHistory" :key="h.id" class="history-item" @tap="$emit('load-history', h)">
-                <view v-if="recentDotClass(h)" class="conv-dot" :class="recentDotClass(h)"></view>
-                <text class="history-title">{{ cleanTitle(h.title) }}</text>
-                <text class="history-time">{{ formatRelativeTime(h.updatedAt) }}</text>
-             </view>
-          </view>
-          <view v-else class="history-empty-placeholder">
-             <text>{{ $t('chat.recentChatsEmpty') }}</text>
-          </view>
-          <view class="history-disclaimer">{{ $t('chat.aiDisclaimer') }}</view>
-       </view>
+       <view class="history-disclaimer">{{ $t('chat.aiDisclaimer') }}</view>
     </view>
 
     <!-- 4. Regular Bottom Input -->
@@ -816,7 +791,11 @@
              : $t('chat.audioNotTranscribed', { name: pendingAudioFiles[0].name }) }}</text>
           <view class="audio-transcribe-btn" @tap="handleTranscribeAudio(pendingAudioFiles[0])">{{ $t('chat.audioTranscribeAction') }}</view>
        </view>
-       <view class="input-card" :class="{ 'is-drop-target': dragActive }">
+       <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+            <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
+            <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
+          </view>
+          <view class="input-card" :class="{ 'is-drop-target': dragActive }">
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
               <view v-for="(img, index) in pastedImages" :key="index" class="preview-image-item">
@@ -870,38 +849,12 @@
                 <view class="icon-btn mini" @tap="triggerFileSelect" :title="$t('chat.uploadFileTitle')">
                    <svg class="plus-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                 </view>
-                <!-- Agent Mode Selector -->
-                <view class="mode-selector" @tap="toggleModeDropdown">
-                   <text class="mode-icon" v-if="currentModeIcon">{{ currentModeIcon }}</text>
-                   <text class="mode-name">{{ currentModeName }}</text>
-                   <text class="dropdown-arrow">▲</text>
-                   <view v-if="showModeDropdown" class="mode-dropdown up" role="listbox">
-                      <view v-for="mode in availableModes" :key="mode.id"
-                            class="mode-option"
-                            :class="{ active: currentModeId === mode.id }"
-                            role="option" tabindex="0" :aria-selected="currentModeId === mode.id ? 'true' : 'false'"
-                            @keydown.enter.stop="onOptionKey($event, () => selectMode(mode))"
-                            @keydown.space.stop="onOptionKey($event, () => selectMode(mode))"
-                            @tap.stop="selectMode(mode)">
-                         <text class="mode-option-icon" v-if="mode.icon">{{ mode.icon }}</text>
-                         <view class="mode-option-text">
-                            <text class="mode-option-name">{{ mode.name }}</text>
-                            <text class="mode-option-desc">{{ mode.desc }}</text>
-                         </view>
-                      </view>
-                      <view v-if="localModeNotice" class="mode-note">{{ localModeNotice }}</view>
-                   </view>
-                </view>
-                <!-- Model Selector：清单来自 GET /api/ai/models，按厂商分组、国际档在后 -->
-                <view class="model-selector" @tap="toggleModelDropdown">
-                   <text class="model-name">{{ currentModelName }}</text>
-                   <text class="dropdown-arrow">▲</text>
-                   <ModelSelectorDropdown v-if="showModelDropdown" placement="up"
-                      :groups="modelGroups" :current-model-id="currentModelId"
-                      :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis"
-                      :empty-state="modelsState" @select="selectModel" @retry="refreshChangedAiState" />
-                </view>
-                <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
+                <!-- 模式和模型收进了右上角「⋯」；非默认工作方式时留一枚可摘掉的标签，免得悄悄停在「只回答」里 -->
+                    <view v-if="currentModeId !== 'AGENT'" class="mode-chip" :data-mode="currentModeId">
+                       <text data-mode-chip-label>{{ currentModeId === 'PLAN' ? $t('chat.modeChipPlan') : $t('chat.modeChipAsk') }}</text>
+                       <component :is="'button'" v-if="!isLocalOnlyProvider" type="button" class="mode-chip-remove" :title="$t('chat.modeChipReset')" :aria-label="$t('chat.modeChipReset')" @click.stop="setModeById('AGENT')">×</component>
+                    </view>
+                    <!-- Skill Selector：触发词自动匹配始终生效，这里是「额外主动加载」的多选入口 -->
                 <view class="skill-selector" :class="{ pinned: selectedSkillIds.length > 0, muted: skillDisabledByMode }" :title="skillDisabledByMode ? $t('chat.skillAskDisabled') : $t('chat.skillDefaultTitle')" @tap="toggleSkillDropdown">
                    <svg class="skill-glyph-svg" viewBox="0 0 24 24" fill="none">
                       <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
@@ -973,51 +926,6 @@
        </view>
           <ChatSuggestionControl v-if="chatSuggestions.available && visibleSuggestion" :suggestion="visibleSuggestion" :show-settings="false"
             @edit="chatSuggestions.edit" @dismiss="chatSuggestions.dismiss" />
-          <details class="composer-advanced-settings">
-          <summary class="composer-advanced-summary">{{ $t('chat.composerAdvancedSettings') }}</summary>
-          <view class="composer-preferences">
-          <details class="builtin-workflows-fold builtin-workflows-fold-bottom" :class="{ customized: builtinCustomActiveCount > 0 }">
-             <summary class="builtin-workflows-summary">
-                <span class="builtin-workflows-entry">
-                   <span class="builtin-workflows-heading">
-                      <span class="builtin-workflows-title">{{ $t('chat.builtinWorkflowsFoldEntry') }}</span>
-                      <span class="builtin-workflows-summary-state" :class="{ custom: builtinCustomActiveCount > 0 }">
-                         {{ builtinCustomActiveCount > 0 ? $t('chat.builtinWorkflowsCustomCount', { count: builtinCustomActiveCount }) : $t('chat.builtinWorkflowBadge') }}
-                      </span>
-                   </span>
-                   <span class="builtin-workflows-scope">{{ $t('chat.builtinWorkflowsScope') }}</span>
-                </span>
-                <span class="builtin-workflows-summary-right">
-                   <button type="button" class="builtin-workflows-adv-btn"
-                           @click.stop.prevent="openBuiltinWorkflowEditor(builtinQuickWorkflows[0], builtinQuickWorkflows[0]?.activeVersionId)">
-                      {{ $t('chat.builtinWorkflowsAdvancedBtn') }}
-                   </button>
-                </span>
-             </summary>
-             <view class="builtin-workflows-body">
-                <view class="builtin-workflows-grid">
-                   <view v-for="bw in builtinQuickWorkflows" :key="bw.id"
-                         class="builtin-workflow-card" :data-bw-card="bw.id"
-                         :class="{ 'is-custom-version': !bw.activeIsSystemDefault }"
-                         :title="$t('chat.builtinWorkflowRightClickHint')"
-                         @tap="applyBuiltinWorkflow(bw)"
-                         @contextmenu.prevent.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                      <view class="builtin-workflow-card-top">
-                         <text class="builtin-workflow-name">{{ bw.title }}</text>
-                         <view class="builtin-workflow-card-actions" :data-bw-actions="bw.id" @tap.stop="openBuiltinWorkflowContextMenu($event, bw)" @click.stop="openBuiltinWorkflowContextMenu($event, bw)">
-                            <text class="builtin-workflow-ver-tag" :class="{ custom: !bw.activeIsSystemDefault }">{{ bw.activeVersionName }}</text>
-                            <text class="builtin-workflow-more-btn">⋯</text>
-                         </view>
-                      </view>
-                      <text class="builtin-workflow-desc">{{ bw.desc }}</text>
-                   </view>
-                </view>
-             </view>
-          </details>
-          <ChatSuggestionControl v-if="chatSuggestions.available" :enabled="suggestionEnabled" @toggle="chatSuggestions.toggle" />
-          <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="isLocalOnlyProvider" :unavailable="!decisionAssistAvailable" @toggle="toggleDecisionAssist" />
-          </view>
-          </details>
        </template>
     </view>
 
@@ -1128,10 +1036,9 @@ import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError } from '@/utils/fileTreeExternalDrop.js'
-import DecisionAssistControl from './DecisionAssistControl.vue'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
-import ModelSelectorDropdown from './ModelSelectorDropdown.vue'
+import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
@@ -1181,7 +1088,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, DecisionAssistControl, ModelSelectorDropdown, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1807,7 +1714,6 @@ export default {
     }
 
     // Model Selection
-    const showModelDropdown = ref(false)
     // 模型清单唯一来源是后端 GET /api/ai/models（后端 AllowedModels 白名单派生）。
     // 这里曾经硬编码过 8 条，是「三份互不同步的事实来源」之一：前端写的 id 一旦
     // 不在白名单里，工厂会静默回落成默认模型——用户以为在用贵模型，实际不是。
@@ -1932,7 +1838,6 @@ export default {
       console.log('Switching model to:', m.name)
       applyModelSelection(m.id)
       persistModelId(m.id)
-      showModelDropdown.value = false
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
       noticeIfNoVision(m)
     }
@@ -2011,7 +1916,6 @@ export default {
     }
 
     // Agent Mode Selection (Ask, Plan, Agent)
-    const showModeDropdown = ref(false)
     const ALL_MODES = [
       { id: 'AGENT', name: t('chat.modeAgentName'), nameKey: 'chat.modeAgentName', icon: '', desc: t('chat.modeAgentDesc'), descKey: 'chat.modeAgentDesc' },
       { id: 'ASK', name: t('chat.modeAskName'), nameKey: 'chat.modeAskName', icon: '', desc: t('chat.modeAskDesc'), descKey: 'chat.modeAskDesc' },
@@ -2046,22 +1950,24 @@ export default {
     }
     const initialMode = readPersistedMode() || ALL_MODES[0]
     const currentModeId = ref(initialMode.id)
-    const currentModeName = computed(() => {
-      const hit = ALL_MODES.find(m => m.id === currentModeId.value) || ALL_MODES[0]
-      return hit ? t(hit.nameKey) : t('chat.modeAgentName')
-    })
-    const currentModeIcon = ref(initialMode.icon)
 
     // persist=false：系统替用户收回的（本地供应商只能 Ask）不覆盖用户自己的选择
     const selectMode = (mode, { persist = true } = {}) => {
       console.log('Switching agent mode to:', mode.name)
       currentModeId.value = mode.id
-      currentModeIcon.value = mode.icon
-      showModeDropdown.value = false
       if (persist) {
         try { uni.setStorageSync(MODE_STORAGE_KEY, mode.id) } catch (e) { /* storage 不可用：本次会话仍生效 */ }
       }
     }
+
+    // 「⋯」里的两个开关只在「先给计划」「只回答」与默认的智能体之间切换
+    const setModeById = (id) => {
+      const mode = availableModes.value.find(m => m.id === id)
+      if (mode) selectMode(mode)
+    }
+    // 没有可用模型时才在输入框上方说一句（模型选择本身已收进「⋯」）
+    const modelsUnavailable = computed(() => !availableModels.value.length && modelsState.value !== 'loading')
+    const signInForModels = () => requireAccount({ reason: 'ai' })
 
     const loadAiProvider = async (generation) => {
       try {
@@ -2114,15 +2020,6 @@ export default {
       return requireAccount({ reason: 'ai' })
     }
 
-    const toggleModeDropdown = () => {
-      showModeDropdown.value = !showModeDropdown.value
-      // 关闭其他下拉菜单
-      if (showModeDropdown.value) {
-        showModelDropdown.value = false
-        showSkillDropdown.value = false
-      }
-    }
-
     // ---- Skill：本轮生效清单 + 主动选择 ----
     // 两个来源刻意分开：
     // - 手动选的（selectedSkillIds）是本地状态，勾上立刻可见、可以 × 掉，不必等发完消息；
@@ -2134,21 +2031,38 @@ export default {
     // D9/D10：下拉原来靠一层全屏透明遮罩收起——遮罩吃掉了点击（点设置导航「没反应」），
     // Esc 也关不掉。改成捕获阶段监听：点到下拉与触发器之外就收起，点击照常落到目标上；
     // Esc 与窗口失焦（点进编辑器 webview）也收起。
-    const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown'
-    const closeChatDropdowns = () => { showModelDropdown.value = false; showModeDropdown.value = false; showSkillDropdown.value = false }
+    const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown, .chat-more-anchor'
+    // 右上角「⋯」菜单（dev-board#2460 方案 B）：模式、模型、编辑规则、高级设置收在这里
+    const showMoreMenu = ref(false)
+    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false }
+    const toggleMoreMenu = () => {
+      const open = !showMoreMenu.value
+      closeChatDropdowns()
+      showMoreMenu.value = open
+      if (open) refreshAiState()
+    }
     const onDropdownOutsidePointer = (e) => {
       const target = e && e.target
       if (target && typeof target.closest === 'function' && target.closest(DROPDOWN_ZONE)) return
       closeChatDropdowns()
     }
-    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeChatDropdowns() }
+    // Esc 关「⋯」菜单时焦点回到「⋯」按钮，不掉到页面上；点外面关时焦点跟着点击走，不抢回来
+    const moreBtn = ref(null)
+    const closeMoreMenuByKey = () => {
+      const active = typeof document !== 'undefined' ? document.activeElement : null
+      const inMenu = !!(showMoreMenu.value && active && typeof active.closest === 'function' && active.closest('.chat-more-menu'))
+      closeChatDropdowns()
+      const btn = moreBtn.value && (moreBtn.value.$el || moreBtn.value)
+      if (inMenu && btn && typeof btn.focus === 'function') btn.focus()
+    }
+    const onDropdownKeydown = (e) => { if (e && e.key === 'Escape') closeMoreMenuByKey() }
     const detachDropdownListeners = () => {
       if (typeof document === 'undefined') return
       document.removeEventListener('pointerdown', onDropdownOutsidePointer, true)
       document.removeEventListener('keydown', onDropdownKeydown, true)
       window.removeEventListener('blur', closeChatDropdowns)
     }
-    watch(() => showModelDropdown.value || showModeDropdown.value || showSkillDropdown.value, (open) => {
+    watch(() => showSkillDropdown.value || showMoreMenu.value, (open) => {
       detachDropdownListeners()
       if (!open || typeof document === 'undefined') return
       document.addEventListener('pointerdown', onDropdownOutsidePointer, true)
@@ -2210,9 +2124,6 @@ export default {
     const builtinWorkflowMenu = ref({ visible: false, x: 0, y: 0, bottom: null, workflowId: '' })
     const openWorkflowEditorTab = inject('openWorkflowEditorTab', null)
 
-    const builtinCustomActiveCount = computed(() =>
-      builtinQuickWorkflows.value.filter(w => !w.activeIsSystemDefault).length
-    )
 
     const activeMenuWorkflow = computed(() =>
       builtinQuickWorkflows.value.find(w => w.id === builtinWorkflowMenu.value.workflowId) || null
@@ -2230,9 +2141,9 @@ export default {
         event?.currentTarget?.$el,
         event?.target?.$el,
       ].find(el => el && typeof el.getBoundingClientRect === 'function')
-      let anchorEl = domTarget?.closest?.('.builtin-workflow-card-actions, .skill-builtin-pill, .builtin-workflow-card') || domTarget
+      let anchorEl = domTarget?.closest?.('.skill-builtin-pill, .home-task') || domTarget
       if (!anchorEl && typeof document !== 'undefined') {
-        const candidates = document.querySelectorAll(`[data-bw-actions="${bw.id}"], [data-bw-card="${bw.id}"], [data-bw-pill="${bw.id}"]`)
+        const candidates = document.querySelectorAll(`[data-bw-actions="${bw.id}"], [data-bw-pill="${bw.id}"]`)
         anchorEl = Array.from(candidates).find(el => {
           const r = el.getBoundingClientRect()
           return r.width > 0 && r.height > 0
@@ -2299,19 +2210,11 @@ export default {
     }
     watch(() => builtinWorkflowMenu.value.visible, open => setGlobalOverlay(open, workflowMenuHolder), { flush: 'sync' })
     watch([() => props.visible, () => props.projectId], closeBuiltinWorkflowContextMenu)
-    // 模式下拉开着时 Esc 收起（与点遮罩同效）
-    const dismissModeDropdown = (event) => {
-      if (event.key !== 'Escape' || !showModeDropdown.value) return
-      event.stopPropagation()
-      showModeDropdown.value = false
-    }
     onMounted(() => {
       window.addEventListener('keydown', dismissWorkflowMenu, true)
-      window.addEventListener('keydown', dismissModeDropdown, true)
     })
     onBeforeUnmount(() => {
       window.removeEventListener('keydown', dismissWorkflowMenu, true)
-      window.removeEventListener('keydown', dismissModeDropdown, true)
       setGlobalOverlay(false, workflowMenuHolder)
     })
 
@@ -2375,6 +2278,43 @@ export default {
       }
     }
 
+    // 第一屏的四个常用任务（dev-board#2460 方案 B）。「审合同并修订」就是内置合同审查工作流
+    // （沿用项目版本与右键菜单）；其余三项把一句起头的话填进输入框，律师补完再发。
+    const contractReviewWorkflow = computed(() => builtinQuickWorkflows.value.find(w => w.id === 'contract-review') || null)
+    const homeTasks = computed(() => {
+      return [
+        { id: 'review', title: t('chat.homeTaskReview'), desc: t('chat.homeTaskReviewDesc'), workflow: contractReviewWorkflow.value },
+        { id: 'batch-check', title: t('chat.homeTaskBatch'), desc: t('chat.homeTaskBatchDesc'), prompt: t('chat.homeTaskBatchPrompt') },
+        { id: 'draft', title: t('chat.homeTaskDraft'), desc: t('chat.homeTaskDraftDesc'), prompt: t('chat.homeTaskDraftPrompt') },
+        { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
+      ]
+    })
+    const applyHomeTask = (task) => {
+      if (!task) return
+      if (task.workflow) return applyBuiltinWorkflow(task.workflow)
+      if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
+        const agentMode = availableModes.value.find(m => m.id === 'AGENT')
+        if (agentMode) selectMode(agentMode, { persist: false })
+      }
+      inputPrompt.value = task.prompt
+      if (richInput.value) {
+        const existingTags = Array.from(richInput.value.querySelectorAll('[data-file-id]'))
+          .map(el => el.outerHTML)
+          .join(' ')
+        richInput.value.innerHTML = (existingTags ? existingTags + ' ' : '') + escapeHtml(task.prompt)
+        richInput.value.focus()
+        // 光标落到末尾，律师接着写要查的内容
+        try {
+          const range = document.createRange()
+          range.selectNodeContents(richInput.value)
+          range.collapse(false)
+          const sel = window.getSelection()
+          sel.removeAllRanges()
+          sel.addRange(range)
+        } catch (e) { /* 非浏览器环境无选区 */ }
+      }
+    }
+
     // 每个 sendMessage 出口都要带上它。「继续」「按此推进」「点选项」都是同一件任务的后续轮次，
     // 漏带的话用户选的技能会在这些路径上静默掉线（旧的 pinnedSkillId 就只有主发送路径带）。
     // 点内置工作流卡片后待发的那个工作流 id：同一份草稿发出（或清空）前一直带着，发完随草稿清掉
@@ -2404,8 +2344,6 @@ export default {
     const toggleSkillDropdown = () => {
       showSkillDropdown.value = !showSkillDropdown.value
       if (showSkillDropdown.value) {
-        showModelDropdown.value = false
-        showModeDropdown.value = false
         loadAvailableSkills()
       }
     }
@@ -5170,28 +5108,27 @@ export default {
        // Model
        currentModelId,
        currentModelName,
-       toggleModelDropdown: () => {
-         showModelDropdown.value = !showModelDropdown.value
-         if (showModelDropdown.value) {
-           showModeDropdown.value = false
-           refreshAiState()
-         }
-       },
        selectModel,
-       showModelDropdown,
        modelGroups,
        modelsState,
        refreshChangedAiState,
        modelPriceDisplay,
        networkRegionBasis,
        currentModelVision,
+       // 「⋯」菜单与第一屏常用任务（dev-board#2460）
+       showMoreMenu,
+       moreBtn,
+       closeMoreMenuByKey,
+       contractReviewWorkflow,
+       toggleMoreMenu,
+       setModeById,
+       modelsUnavailable,
+       signInForModels,
+       homeTasks,
+       applyHomeTask,
        // Agent Mode
        currentModeId,
-       currentModeName,
-       currentModeIcon,
-       toggleModeDropdown,
        selectMode,
-       showModeDropdown,
        availableModes,
        localModeNotice,
        // Skill 选择与本轮生效清单
@@ -5207,7 +5144,6 @@ export default {
        removeSelectedSkill,
        goToSkillManagement,
        builtinQuickWorkflows,
-       builtinCustomActiveCount,
        applyBuiltinWorkflow,
        builtinWorkflowMenu,
        activeMenuWorkflow,
@@ -5648,53 +5584,120 @@ export default {
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: 0 16px 20px;
+  align-items: stretch;
+  padding: 0 16px 12px;
   overflow-y: auto;
   min-width: 0;
   box-sizing: border-box;
 }
 
+/* 第一屏（dev-board#2460 方案 B）：上面一句话 + 常用任务，输入框贴底，和对话中的位置一致 */
 .empty-top-section {
-  margin-top: clamp(28px, 16vh, 160px);
+  margin-top: 16px;
   flex-shrink: 0;
-  margin-bottom: 24px;
-  text-align: center;
+  text-align: start;
 }
 
 .empty-middle-section {
   width: 100%;
-  max-width: 600px;
   flex-shrink: 0;
+  margin-top: auto;
+  padding-top: 16px;
   box-sizing: border-box;
 }
 
 .empty-bottom-section {
   width: 100%;
-  max-width: 600px;
   flex-shrink: 0;
-  margin-top: 28px;
-  padding-top: 16px;
-  border-top: 1px solid var(--awd-border-subtle);
+  margin-top: 24px;
   box-sizing: border-box;
 }
 
 .welcome-text {
   font-family: var(--awd-font-sans); /* D16：对话问候是界面文字，不是品牌大标题 */
-  font-size: var(--awd-font-size-title);
+  font-size: var(--awd-font-size-body);
+  line-height: 1.6;
   font-weight: 500;
   color: var(--awd-text);
-  margin-bottom: 8px;
   display: block;
 }
 
-.welcome-subtitle {
-  font-size: var(--awd-font-size-body);
-  line-height: 1.6;
-  font-weight: 400;
-  color: var(--awd-text-2);
-  display: block;
+.home-tasks { display: flex; flex-direction: column; margin-top: 12px; }
+.home-task {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 6px;
+  font: inherit;
+  text-align: start;
+  color: var(--awd-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--awd-border-subtle);
+  border-radius: 0;
+  cursor: pointer;
+  transition: background var(--awd-motion-fast, 0.12s) ease;
 }
+.home-task::after { border: 0; }
+.home-task:hover { background: var(--awd-accent-wash); }
+.home-task:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: -2px; border-radius: var(--awd-radius-sm); }
+.home-task-name { flex: 0 1 auto; min-width: 0; font-size: var(--awd-font-size-body); overflow-wrap: anywhere; }
+.home-task-desc { flex: 0 1 auto; min-width: 0; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); text-align: end; overflow-wrap: anywhere; }
+/* 窄栏：说明换到任务名下面，不挤成一列竖字 */
+@container chat-panel (max-width: 380px) {
+  .home-task { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .home-task-desc { text-align: start; }
+}
+
+.chat-more-anchor { display: flex; align-items: center; } /* 菜单按 .header-actions 右缘对齐，窄栏里不会伸出面板左边 */
+.chat-more-btn { margin: 0; padding: 6px; border: 0; background: transparent; line-height: 1; font: inherit; }
+.chat-more-btn::after { border: 0; }
+.chat-more-btn[aria-expanded='true'] { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
+.chat-more-btn:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
+
+.mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--awd-accent);
+  border-radius: var(--awd-radius-lg);
+  font-size: var(--awd-panel-fs-meta);
+  color: var(--awd-accent-text);
+  background: var(--awd-accent-wash);
+  white-space: nowrap;
+}
+.mode-chip-remove {
+  margin: 0; padding: 0 4px; min-width: 18px; height: 20px; line-height: 20px;
+  font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--awd-radius-lg); cursor: pointer;
+}
+.mode-chip-remove::after { border: 0; }
+.mode-chip-remove:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); }
+
+.models-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  font-size: var(--awd-panel-fs);
+  color: var(--awd-danger-text, var(--awd-text));
+  background: var(--awd-danger-soft);
+  border: 1px solid var(--awd-danger, var(--awd-border));
+  border-radius: var(--awd-radius-md);
+}
+.models-unavailable-action {
+  flex-shrink: 0; margin: 0; padding: 2px 10px; font: inherit;
+  color: var(--awd-accent-text); background: transparent; border: 1px solid var(--awd-accent); border-radius: var(--awd-radius-sm); cursor: pointer;
+}
+.models-unavailable-action::after { border: 0; }
+.models-unavailable-action:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 
 .input-card {
   background: var(--awd-surface);
@@ -5816,12 +5819,6 @@ export default {
   min-width: 60px;
 }
 
-.history-empty-placeholder {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-3);
-  text-align: center;
-  padding: 12px 0;
-}
 
 .history-disclaimer {
   font-size: var(--awd-panel-fs-meta);
@@ -5880,169 +5877,10 @@ export default {
 
 @container chat-panel (max-width: 340px) {
   .action-bar-left { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; }
-  .model-selector { grid-column: 1 / -1; grid-row: 2; }
   .skill-selector { grid-column: 3; grid-row: 1; }
   .input-footer { align-items: end; }
 }
 
-.model-selector {
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
-  cursor: pointer;
-  /* 定位基准挪给 .input-card（见 .model-dropdown 注释）——AI 面板最窄 240px，
-     锚在这个只有内容宽的选择器上，下拉框固定 min-width 无论往哪边对齐都会被
-     .chat-interface 的 overflow:hidden 裁掉一截。 */
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: var(--awd-radius-md);
-  transition: background 0.15s ease, border-color 0.15s ease;
-  white-space: nowrap;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 100%;
-}
-/* uni 的 <text> 不继承父级的 nowrap 效果，窄栏下「Kimi K3」会折成两行（BUG-41） */
-.model-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.model-selector:hover {
-  background: var(--awd-accent-wash);
-  border-color: var(--awd-accent-soft);
-}
-
-.dropdown-arrow {
-  flex-shrink: 0;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  transition: color 0.15s ease;
-}
-.model-selector:hover .dropdown-arrow {
-  color: var(--awd-text-2);
-}
-
-/* .model-dropdown 及其内部样式随组件搬到 ModelSelectorDropdown.vue（dev-board#853） */
-
-/* ============= Mode Selector (Agent/Ask/Plan) ============= */
-.mode-selector {
-  font-size: var(--awd-panel-fs);
-  flex-shrink: 0;
-  color: var(--awd-text-2);
-  cursor: pointer;
-  /* 同 .model-selector：定位基准挪给 .input-card。实测在 240px 最窄面板下，
-     min-width:160px 的下拉锚在这个只有内容宽（约 60px）的选择器上，右边缘
-     恰好顶着 .chat-interface 的裁切边界、零余量——字体渲染或文案稍长一点
-     就会被裁掉一截。 */
-  position: static;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 8px;
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-accent-wash);
-  border: 1px solid var(--awd-accent-soft);
-  transition: all 0.15s ease;
-  /* 模式名不参与收缩；空间不足时工具栏按控件换行。 */
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.mode-selector:hover {
-  background: var(--awd-accent-soft);
-  border-color: var(--awd-accent);
-}
-
-.mode-icon {
-  font-size: var(--awd-font-size-reading);
-}
-
-.mode-name {
-  font-weight: 500;
-  color: var(--awd-accent-text);
-  /* uni 的 <text> 不继承父级的 nowrap（同 BUG-41 的 .model-name） */
-  white-space: nowrap;
-}
-
-.mode-dropdown {
-  position: absolute;
-  left: 0;
-  right: 0;
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-border);
-  border-radius: var(--awd-radius-dialog);
-  box-shadow: var(--awd-shadow-lg);
-  z-index: 1001;
-  min-width: 0;
-  padding: 6px 0;
-}
-
-.mode-dropdown.down {
-  top: calc(100% + 6px);
-}
-
-.mode-dropdown.up {
-  bottom: calc(100% + 6px);
-}
-
-.mode-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  cursor: pointer;
-  transition: background 0.1s ease;
-}
-.mode-option:hover {
-  background: var(--awd-surface-2);
-}
-.mode-option.active {
-  background: var(--awd-accent-soft);
-}
-.mode-option.active .mode-option-name {
-  color: var(--awd-accent-text);
-  font-weight: 600;
-}
-
-.mode-option-icon {
-  font-size: var(--awd-font-size-title);
-}
-
-.mode-option-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mode-option-name {
-  font-size: var(--awd-font-size-body);
-  font-weight: 500;
-  color: var(--awd-text);
-}
-
-.mode-option-desc {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-}
-
-/* 本地供应商（Ollama）只剩 Ask 时的说明行 */
-.mode-note {
-  border-top: 1px solid var(--awd-border-subtle);
-  margin-top: 4px;
-  padding: 6px 14px 2px;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  line-height: 1.5;
-  max-width: 200px;
-}
 
 .dropdown-menu {
   position: absolute;
@@ -6928,242 +6766,6 @@ export default {
   color: var(--awd-accent-text);
 }
 
-/* 辅助设置默认折叠；实际生成的下一句建议独立显示在外侧。 */
-.composer-advanced-settings { margin-top: 8px; min-width: 0; }
-.composer-advanced-summary {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: fit-content;
-  padding: 4px 6px;
-  border-radius: var(--awd-radius-sm);
-  color: var(--awd-text-2);
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.5;
-  list-style: none;
-  cursor: pointer;
-}
-.composer-advanced-summary::-webkit-details-marker { display: none; }
-.composer-advanced-summary::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-}
-.composer-advanced-settings[open] > .composer-advanced-summary::before { transform: rotate(45deg); }
-.composer-advanced-summary:hover { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
-.composer-advanced-summary:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.composer-preferences {
-  margin-top: 4px;
-  padding: 0 2px;
-  min-width: 0;
-}
-.composer-preferences > :deep(:not(:first-child)) {
-  border-top: 1px solid var(--awd-border-subtle);
-}
-/* 空会话态：输入框下的内置工作流卡片（2x2，安静的描边卡片） */
-.empty-workflows { margin-top: 10px; min-width: 0; }
-.empty-workflows-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 6px;
-}
-.empty-workflows-title { font-size: var(--awd-panel-fs-meta); color: var(--awd-text-3); }
-.empty-workflows-link {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  cursor: pointer;
-}
-.empty-workflows-link:hover { color: var(--awd-accent-text); }
-.empty-workflows-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.empty-workflow-card {
-  display: flex;
-  flex-direction: column;
-  row-gap: 2px;
-  min-width: 0;
-  padding: 7px 10px;
-  border-radius: var(--awd-radius-md);
-  background: transparent;
-  border: 1px solid var(--awd-border-subtle);
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.empty-workflow-card:hover {
-  border-color: var(--awd-accent);
-  background: var(--awd-accent-wash);
-}
-.empty-workflow-card.is-custom-version { border-color: var(--awd-accent); }
-.empty-workflow-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  column-gap: 6px;
-  min-width: 0;
-}
-.empty-workflow-name {
-  font-size: var(--awd-panel-fs);
-  font-weight: 500;
-  line-height: 1.35;
-  color: var(--awd-text);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.empty-workflow-more {
-  flex-shrink: 0;
-  font-size: var(--awd-panel-fs);
-  line-height: 1;
-  color: var(--awd-text-3);
-  padding: 0 2px;
-}
-.empty-workflow-more:hover { color: var(--awd-accent-text); }
-.empty-workflow-desc {
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.35;
-  color: var(--awd-text-3);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.builtin-workflows-fold { width: 100%; color: var(--awd-text-2); box-sizing: border-box; }
-.builtin-workflows-summary {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 6px;
-  border-radius: var(--awd-radius-md);
-  list-style: none;
-  font-size: var(--awd-panel-fs);
-  line-height: 1.5;
-  cursor: pointer;
-}
-.builtin-workflows-summary::-webkit-details-marker { display: none; }
-.builtin-workflows-summary::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(-45deg);
-}
-.builtin-workflows-fold[open] > .builtin-workflows-summary::before { transform: rotate(45deg); }
-.builtin-workflows-summary:hover { color: var(--awd-accent-text); background: var(--awd-accent-wash); }
-.builtin-workflows-summary:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.builtin-workflows-entry { min-width: 0; overflow-wrap: anywhere; }
-.builtin-workflows-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
-.builtin-workflows-title { color: var(--awd-text); font-weight: 500; }
-.builtin-workflows-scope { display: block; margin-top: 2px; font-size: var(--awd-panel-fs-meta); color: var(--awd-text-2); }
-.builtin-workflows-summary-right { display: flex; align-items: center; max-width: 100px; }
-.builtin-workflows-summary-state { font-size: var(--awd-panel-fs-meta); font-weight: 400; line-height: 1.4; color: var(--awd-accent-text); background: var(--awd-accent-wash); border-radius: var(--awd-radius-sm); padding: 1px 5px; }
-.builtin-workflows-summary-state.custom { color: var(--awd-accent-text); font-weight: 600; }
-.builtin-workflows-adv-btn {
-  font: inherit;
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-accent-text);
-  background: transparent;
-  border: 0;
-  border-radius: var(--awd-radius-sm);
-  padding: 4px 0 4px 6px;
-  margin: 0;
-  line-height: 1.4;
-  cursor: pointer;
-}
-.builtin-workflows-adv-btn::after { border: 0; }
-.builtin-workflows-adv-btn:hover { text-decoration: underline; }
-.builtin-workflows-adv-btn:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
-.builtin-workflows-body { padding: 4px 6px 12px 22px; display: flex; flex-direction: column; row-gap: 6px; }
-.builtin-workflows-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  gap: 6px;
-}
-.builtin-workflow-card {
-  display: flex;
-  flex-direction: column;
-  row-gap: 3px;
-  padding: 7px 10px;
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-border-subtle);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.builtin-workflow-card.is-custom-version {
-  border-color: var(--awd-accent);
-}
-.builtin-workflow-card:hover {
-  border-color: var(--awd-accent);
-  background: var(--awd-accent-wash);
-}
-.builtin-workflow-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 6px;
-}
-.builtin-workflow-name {
-  font-size: var(--awd-panel-fs);
-  font-weight: 600;
-  color: var(--awd-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.builtin-workflow-card-actions {
-  display: flex;
-  align-items: center;
-  column-gap: 4px;
-  flex-shrink: 0;
-}
-.builtin-workflow-ver-tag {
-  font-size: var(--awd-panel-fs-meta);
-  line-height: 1.3;
-  padding: 1px 6px;
-  border-radius: var(--awd-radius-sm);
-  color: var(--awd-text-3);
-  background: var(--awd-bg);
-  border: 1px solid var(--awd-border-subtle);
-  max-width: 110px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.builtin-workflow-ver-tag.custom {
-  color: var(--awd-accent-text);
-  background: var(--awd-accent-soft);
-  border-color: var(--awd-accent);
-  font-weight: 500;
-}
-.builtin-workflow-more-btn {
-  font-size: var(--awd-panel-fs);
-  line-height: 1;
-  color: var(--awd-text-2);
-  padding: 1px 4px;
-  border-radius: var(--awd-radius-sm);
-  background: var(--awd-bg);
-  border: 1px solid var(--awd-border-subtle);
-}
-.builtin-workflow-card-actions:hover .builtin-workflow-more-btn {
-  color: var(--awd-accent-text);
-  border-color: var(--awd-accent);
-}
-.builtin-workflow-desc {
-  font-size: var(--awd-panel-fs-meta);
-  color: var(--awd-text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* 内置常驻工作流右键菜单与版本规则配置弹窗（dev-board#1438） */
 .bw-context-mask {
   position: fixed;
