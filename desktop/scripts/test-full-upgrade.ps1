@@ -33,6 +33,12 @@ $exe = Join-Path $installDir 'AI WorkDeck.exe'
 $lock = Join-Path $dataDir 'updates/installer/installing.json'
 $api = 'http://127.0.0.1:19566'
 $cdpPort = 19567
+$inspectorPort = 19569
+# Since dev-board#2446 the backend admits only the shell's per-launch credential. Builds with the
+# module expose it to the main-process inspector of a harness launch; older baselines need none.
+# The production helper relaunches without debug flags, so that launch is checked without it.
+$launchToken = $null
+$ownedLaunch = $false
 $env:CHECKBA_BACKEND_PORT = '19566'
 # Block production update checks. AppUpdater replaces this with a signed local fixture feed.
 $env:CHECKBA_UPDATE_MANIFEST_URL = 'http://127.0.0.1:19568/manifest.json'
@@ -84,20 +90,37 @@ function Screenshot([string]$Name) {
     finally { $g.Dispose(); $bmp.Dispose() }
 }
 function Api([string]$Route, $Body = $null) {
-    if ($null -eq $Body) { return Invoke-RestMethod "$api/api$Route" -TimeoutSec 15 }
-    return Invoke-RestMethod "$api/api$Route" -Method Post -ContentType 'application/json' -Body (ConvertTo-Json -InputObject $Body -Depth 10) -TimeoutSec 30
+    $headers = @{}
+    if ($null -ne $script:launchToken) { $headers['X-AWD-Local-Token'] = $script:launchToken }
+    if ($null -eq $Body) { return Invoke-RestMethod "$api/api$Route" -Headers $headers -TimeoutSec 15 }
+    return Invoke-RestMethod "$api/api$Route" -Method Post -Headers $headers -ContentType 'application/json' -Body (ConvertTo-Json -InputObject $Body -Depth 10) -TimeoutSec 30
 }
 function Wait-Backend {
     $jar = Join-Path $installDir 'resources/backend/app.jar'
     $expected = & node -e 'const s=require("fs").statSync(process.argv[1]); process.stdout.write(s.size+"-"+Math.round(s.mtimeMs))' $jar
     if ($LASTEXITCODE -ne 0) { throw 'Cannot identify installed backend JAR' }
+    if (-not $script:ownedLaunch) {
+        # No inspector on the helper's relaunch: an uncredentialed request must be refused by the
+        # running backend, whose parent is the relaunched shell in the test install directory.
+        Wait-Until {
+            try { $status = (Invoke-WebRequest "$api/api/admin/wizard" -SkipHttpErrorCheck -TimeoutSec 15).StatusCode } catch { return $false }
+            $shells = @(Get-CimInstance Win32_Process -Filter "Name = 'AI WorkDeck.exe'" | Where-Object { $_.ExecutablePath -eq $exe } | ForEach-Object ProcessId)
+            $java = @(Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -like '*com.checkba.CheckbaApplication*' -and $_.ParentProcessId -in $shells })
+            return $status -eq 403 -and $java.Count -eq 1
+        } 'relaunched shell owns a backend that refuses uncredentialed requests' 240
+        return
+    }
+    Wait-Until {
+        try { $script:launchToken = (Main $tokenExpression).token; return $true } catch { return $false }
+    } 'main-process inspector of harness launch' 120
+    if ($null -ne $script:launchToken -and $script:launchToken -cnotmatch '^[0-9a-f]{64}$') { throw 'Unexpected launch credential shape' }
     Wait-Until { try { $r = Api '/admin/wizard'; return ($r.initialized -is [bool]) -and $r.build -eq $expected } catch { return $false } } 'real bundled backend ready with installed JAR identity' 240
 }
 # Node's WebSocket talks to the installed Electron renderer. No replacement preload or renderer.
 $cdpScript = @'
-const [port, method, params] = process.argv.slice(1);
+const [port, method, params, kind] = process.argv.slice(1);
 const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-const target = targets.find(t => t.type === 'page' && /index\.html/.test(t.url));
+const target = kind === 'main' ? targets.find(t => t.type === 'node') : targets.find(t => t.type === 'page' && /index\.html/.test(t.url));
 if (!target) throw Error('Installed workbench renderer not found');
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 let replied = false;
@@ -117,11 +140,28 @@ function Renderer([string]$Expression) {
     if ($LASTEXITCODE -ne 0) { throw "Installed renderer evaluation failed: $Expression" }
     return ($result | ConvertFrom-Json).result.value
 }
+# Returns {token} without printing it: null on a build without the credential module.
+$tokenExpression = "(()=>{const m=process.mainModule;const r=m.require('module').createRequire(m.filename);let p;try{p=r.resolve('./services/backend-access-token')}catch{return {token:null}}return {token:r(p).LAUNCH_TOKEN}})()"
+function Main([string]$Expression) {
+    $params = ConvertTo-Json -Compress -InputObject @{ expression = $Expression; awaitPromise = $true; returnByValue = $true }
+    $result = & node --input-type=module -e $cdpScript "$inspectorPort" 'Runtime.evaluate' $params 'main' 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Installed main-process evaluation failed' }
+    return ($result | ConvertFrom-Json).result.value
+}
+function Assert-RetainedData {
+    $projects = Api '/projects/my'
+    Assert-That (@($projects | Where-Object { $_.id -eq $projectId -and $_.name -eq $marker }).Count -eq 1) 'New backend reopens the same persisted project ID and name'
+    $files = Api "/projects/$projectId/files"
+    Assert-That (@($files | Where-Object { $_.id -eq $fileId -and $_.name -eq 'retained-document.txt' }).Count -eq 1) 'New backend preserves file ID and metadata'
+    Assert-That ((Get-FileHash -LiteralPath $fixture).Hash -eq $hash) 'Document bytes survive real NSIS upgrade'
+}
 function Wait-Renderer {
     Wait-Until { try { return (Renderer '!!window.checkbaDesktop?.update && !!document.querySelector(".page-project-overview")') -eq $true } catch { return $false } } 'installed workbench UI ready' 180
 }
 function Launch {
-    return Start-Process -FilePath $exe -ArgumentList "--remote-debugging-port=$cdpPort" -PassThru
+    $script:launchToken = $null
+    $script:ownedLaunch = $true
+    return Start-Process -FilePath $exe -ArgumentList @("--remote-debugging-port=$cdpPort", "--inspect=127.0.0.1:$inspectorPort") -PassThru
 }
 # The production installer relaunches without CDP. Use the same native UI action for
 # baseline and candidate; never bypass renderer save/quit preparation through IPC.
@@ -265,6 +305,9 @@ http.createServer((req,res)=>{
         $app = Launch
         Wait-Backend
         Wait-Renderer
+        # main.js answers status with a disabled placeholder until the backend start resolves and
+        # createUpdateService runs; check() before then returns 'update service not ready'.
+        Wait-Until { try { return (Renderer '(async()=>(await window.checkbaDesktop.update.status()).disabled !== true)()') -eq $true } catch { return $false } } 'baseline update service initialised after backend start' 180
         $state = Renderer 'window.checkbaDesktop.update.check()'
         $state | ConvertTo-Json -Depth 12 | Set-Content (Join-Path $OutDir 'prepared-update.json')
         Assert-That ($state.phase -eq 'ready' -and $state.available.kind -eq 'installer' -and $state.available.version -eq $CandidateVersion) 'Real baseline updater downloaded, hashed and prepared signed candidate'
@@ -309,11 +352,14 @@ http.createServer((req,res)=>{
         return $true
     } 'complete live installer lock observed' 120
     Assert-That ($app.WaitForExit(120000)) 'Old real application exits before installation'
+    $launchToken = $null
+    $ownedLaunch = $false
     if ($ExitMode -eq 'Reopen') {
         $fast = Launch
         Assert-That ($fast.WaitForExit(30000)) 'Manual reopen exits while installation owns lock'
         Assert-That (Test-Path -LiteralPath ($lock + '.launch')) 'Manual reopen requests launch after install'
         Assert-That (@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'java.exe' -and $_.CommandLine -like '*com.checkba.CheckbaApplication*' }).Count -eq 0) 'No second backend starts during installation'
+        $ownedLaunch = $false # the installer, not this harness, launches the candidate
     }
     Wait-Until { -not (Test-Path -LiteralPath $lock) } 'real NSIS/helper finishes' 600
     if (Test-Path -LiteralPath ($lock + '.error')) { throw (Get-Content -LiteralPath ($lock + '.error') -Raw) }
@@ -325,13 +371,10 @@ http.createServer((req,res)=>{
         $app = Launch
     }
     Wait-Backend
-    # The production helper intentionally relaunches without test CDP flags. A real HTTP read
-    # verifies persisted data; the visible native window is additionally captured below.
-    $projects = Api '/projects/my'
-    Assert-That (@($projects | Where-Object { $_.id -eq $projectId -and $_.name -eq $marker }).Count -eq 1) 'New backend reopens the same persisted project ID and name'
-    $files = Api "/projects/$projectId/files"
-    Assert-That (@($files | Where-Object { $_.id -eq $fileId -and $_.name -eq 'retained-document.txt' }).Count -eq 1) 'New backend preserves file ID and metadata'
-    Assert-That ((Get-FileHash -LiteralPath $fixture).Hash -eq $hash) 'Document bytes survive real NSIS upgrade'
+    # The production helper intentionally relaunches without test CDP/inspector flags, so its
+    # launch credential is unreadable; persisted data is then read after the explicit reopen below.
+    $evidence.dataCheckedOn = if ($ownedLaunch) { 'first candidate launch' } else { 'harness reopen after helper relaunch' }
+    if ($ownedLaunch) { Assert-RetainedData }
     Wait-Until { @(Get-Process -Name 'AI WorkDeck' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle }).Count -gt 0 } 'new native workbench visible' 120
     Start-Sleep -Seconds 3
     Screenshot '03-upgraded-workbench'
@@ -342,6 +385,8 @@ http.createServer((req,res)=>{
     Assert-That ($current.WaitForExit(120000)) 'Upgraded app closes normally'
     $app = Launch
     Wait-Backend
+    Assert-That ($null -ne $launchToken) 'Candidate backend calls carry the per-launch credential from the main process'
+    if ($evidence.dataCheckedOn -ne 'first candidate launch') { Assert-RetainedData }
     Wait-Renderer
     Assert-That ((Renderer 'window.checkbaDesktop.update.status()').appVersion -eq $CandidateVersion) 'Reopened renderer belongs to running candidate executable'
     Assert-That ((Renderer "localStorage.getItem('awd-upgrade-fixture')") -eq $marker) 'Renderer preference survives install and subsequent restart'

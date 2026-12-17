@@ -82,9 +82,23 @@ async function rpc(port, expression, main = false, timeout = 30000) {
 }
 const renderer = (expression, timeout) => rpc(ports.renderer, expression, false, timeout)
 const main = expression => rpc(ports.inspector, expression, true)
+// Since dev-board#2446 the backend admits only requests carrying the shell's per-launch
+// credential. Builds with that module expose it in main; older baselines have none and
+// need none. Read once per launched process; never log or save the value.
+const launchTokens = new Map()
+async function launchToken() {
+  if (!launchTokens.has(child)) {
+    const token = await main("(()=>{const m=process.mainModule;const r=m.require('module').createRequire(m.filename);let p;try{p=r.resolve('./services/backend-access-token')}catch{return null}return r(p).LAUNCH_TOKEN})()")
+    assert(token === null || /^[0-9a-f]{64}$/.test(token), 'Unexpected launch credential shape')
+    launchTokens.set(child, token)
+    evidence.launchCredential = { ...evidence.launchCredential, [`launch-${launchIndex}`]: token !== null }
+  }
+  return launchTokens.get(child)
+}
 async function api(route, body) {
+  const token = await launchToken()
   const response = await fetch(`http://127.0.0.1:${ports.api}/api${route}`, {
-    method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json' },
+    method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-AWD-Local-Token': token } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30000)
   })
   assert(response.ok, `HTTP ${response.status}: ${route}`)
@@ -196,6 +210,7 @@ try {
   await sleep(4000)
   check(!run('/bin/ps', ['-axo', 'command=']).split('\n').some(line => line.includes(`${app}/Contents/MacOS/`)), 'Ordinary quit installed candidate without relaunch')
   launch(config); await ready(versions.candidate)
+  check(await launchToken() !== null, 'Candidate backend calls carry the per-launch credential from the main process')
   const projects = await api('/projects/my')
   check(projects.some(p => p.id === project.projectId && p.name === marker), 'Reopened backend preserves project ID and name')
   const afterFiles = await api(`/projects/${project.projectId}/files`)
