@@ -43,7 +43,7 @@ test('X57: no fake zero in the hero or category counts while the catalogue is un
 
 test('X58: composer toolbar labels share Title Case', () => {
   const w = enWorkbench.welcome
-  for (const label of [w.enterChatMode, w.quickNewDocx, w.quickNewMd, w.newChatInProject]) {
+  for (const label of [w.enterChatMode, w.quickNewDocx, w.quickNewMd]) {
     assert.doesNotMatch(label, /\s[a-z]{3,}/, label)
   }
 })

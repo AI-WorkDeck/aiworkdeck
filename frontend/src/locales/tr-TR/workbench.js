@@ -449,9 +449,7 @@ export default {
   },
   "welcome": {
     "quickChatPlaceholder": "Hızlı sohbet başlatmak için bir soru yazıp Enter'a basın…",
-    "quickChatPlaceholderInProject": "Bir soru yazın ve bu projede yeni sohbet başlatmak için Enter'a basın…",
     "enterChatMode": "Hızlı sohbet başlat",
-    "newChatInProject": "Bu Projede Yeni Sohbet",
     "quickNewDocx": "Yeni boş belge",
     "quickNewMd": "Yeni Markdown",
     "quickChatSend": "Gönder"
