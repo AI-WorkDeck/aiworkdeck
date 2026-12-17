@@ -86,7 +86,9 @@ async function measure(label) {
   await until(() => page.evaluate(`!document.body.innerText.includes('正在渲染文档') && [...document.querySelectorAll('.etb-field.w110 .etb-field-t')].some(e => e.getClientRects().length && e.textContent.trim())`), 'editable editor toolbar', 240)
   await click(wv.x, wv.y); await sleep(1500)
   const pick = sel => `([...document.querySelectorAll('${sel}')].find(e => e.getClientRects().length) || {}).textContent?.trim() || ''`
-  const toolbar = { font: await page.evaluate(pick('.etb-field.w110 .etb-field-t')), size: await page.evaluate(pick('.etb-step-v')) }
+  // The toolbar has two dropdown fields: paragraph style (正文) then font name.
+  const fields = await page.evaluate(`[...document.querySelectorAll('.etb-field .etb-field-t')].filter(e => e.getClientRects().length).map(e => e.textContent.trim())`)
+  const toolbar = { style: fields[0], font: fields[1], size: await page.evaluate(pick('.etb-step-v')) }
   const pdf = await page.evaluate(`(async () => { const r = await (${editorExpr}).executor.executeCommand('export_pdf', {}); return r && r.bytes ? Array.from(r.bytes) : null })()`, 120000)
   assert(Array.isArray(pdf), 'export_pdf returned no bytes')
   const pdfFile = path.join(out, `${label}.pdf`); fs.writeFileSync(pdfFile, Buffer.from(pdf))
