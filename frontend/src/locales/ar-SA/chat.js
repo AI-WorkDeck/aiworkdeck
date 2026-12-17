@@ -182,6 +182,8 @@ export default {
   "batchQuickDisplay": "بحث سريع: {question}",
   "fileCheckTitle": "جدول المراجعة · {count} ملفات مطابقة",
   "fileCheckCopy": "نسخ الجدول",
+  "fileCheckOpenTab": "فتح في علامة تبويب",
+  "fileCheckTabName": "جدول المراجعة",
   "fileCheckColFile": "الملف",
   "fileCheckColResult": "النتيجة",
   "fileCheckColClause": "البند",

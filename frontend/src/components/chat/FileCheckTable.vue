@@ -6,7 +6,10 @@
   <view class="check-table" data-file-check>
     <view class="check-head">
       <text class="check-title">{{ $t('chat.fileCheckTitle', { count: table.hits.length }) }}</text>
-      <component :is="'button'" type="button" class="check-link" @click="$emit('copy')">{{ $t('chat.fileCheckCopy') }}</component>
+      <view class="check-actions">
+        <component :is="'button'" v-if="canOpenTab" type="button" class="check-link" data-file-check-open-tab @click="$emit('open-tab')">{{ $t('chat.fileCheckOpenTab') }}</component>
+        <component :is="'button'" type="button" class="check-link" @click="$emit('copy')">{{ $t('chat.fileCheckCopy') }}</component>
+      </view>
     </view>
 
     <view class="check-rows" role="list">
@@ -34,23 +37,28 @@
     <template v-if="table.noneCount">
       <component :is="'button'" type="button" class="check-link check-none-toggle" :aria-expanded="showNone ? 'true' : 'false'"
                  @click="showNone = !showNone">{{ $t('chat.fileCheckNoneToggle', { count: table.noneCount }) }}</component>
-      <text v-if="showNone" class="check-none">{{ table.none.join('、') }}</text>
+      <text v-if="showNone" class="check-none">{{ noneText }}</text>
     </template>
   </view>
 </template>
 
 <script>
-import { resultOf } from '@/utils/fileCheck.js'
+import { resultOf, joinNames } from '@/utils/fileCheck.js'
 
 export default {
   name: 'FileCheckTable',
   props: {
     // parseFileCheck() 的结果
     table: { type: Object, required: true },
+    // 宿主能在中间区开整宽标签时才给「在标签页中打开」
+    canOpenTab: { type: Boolean, default: false },
   },
-  emits: ['open-file', 'copy'],
+  emits: ['open-file', 'copy', 'open-tab'],
   data() {
     return { showNone: false }
+  },
+  computed: {
+    noneText() { return joinNames(this.table.none, this.$i18n && this.$i18n.locale) },
   },
   methods: {
     resultOf(row) { return resultOf(this.$t, row) },
@@ -61,6 +69,7 @@ export default {
 <style scoped>
 .check-table { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 4px; }
 .check-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.check-actions { display: flex; flex: none; gap: 12px; }
 .check-title { font-size: var(--awd-panel-fs); font-weight: 600; color: var(--awd-text); }
 .check-link { margin: 0; padding: 0; border: 0; background: transparent; font: inherit; font-size: var(--awd-panel-fs-meta); color: var(--awd-accent-text); text-align: start; }
 .check-link::after, .check-file::after { border: 0; }

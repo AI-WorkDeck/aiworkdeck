@@ -1402,6 +1402,13 @@
                       @open-url="openBrowserTab($event)"
                       @title-change="onMarketDetailTitleChange(activeFileLeft, $event)"
                     />
+                    <!-- 核查表整宽标签（dev-board#2460）：AI 面板核查表「在标签页中打开」的落点 -->
+                    <FileCheckGrid
+                      v-else-if="activeFileLeft.tabType === 'file-check'"
+                      :key="activeFileLeft.id"
+                      :table="activeFileLeft.fileCheck"
+                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
+                    />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
                     <LegalReferencePane
@@ -1702,6 +1709,13 @@
                       :spec="activeFileRight.marketSpec"
                       @open-url="openBrowserTab($event)"
                       @title-change="onMarketDetailTitleChange(activeFileRight, $event)"
+                    />
+                    <!-- 核查表整宽标签（dev-board#2460）：AI 面板核查表「在标签页中打开」的落点 -->
+                    <FileCheckGrid
+                      v-else-if="activeFileRight.tabType === 'file-check'"
+                      :key="activeFileRight.id"
+                      :table="activeFileRight.fileCheck"
+                      @open-file="handleOpenFileFromChat({ name: $event.name, fileId: $event.fileId })"
                     />
                     <!-- 实体详情标签（dev-board#541）：浮窗上「在新标签页打开」的落点。
                          照 market-detail 那套 tab 形制（单例 id、直接 push 进列表）。 -->
@@ -2644,6 +2658,7 @@ import AdminPane from '@/components/admin/AdminPane.vue'
 // 浮窗必须挂在页面根节点才叠得上编辑器 <webview>，所以宿主持有它而不是面板。
 import InsightHoverCard from '@/components/InsightHoverCard.vue'
 import LegalReferencePane from '@/components/legal/LegalReferencePane.vue'
+import FileCheckGrid from '@/components/chat/FileCheckGrid.vue'
 import InsightEntityDetailPane from '@/components/InsightEntityDetailPane.vue'
 import VersionPanel from '@/components/version/VersionPanel.vue'
 import MergeNeighborNotices from '@/components/version/MergeNeighborNotices.vue'
@@ -2835,6 +2850,7 @@ import { clipboardBridgeMethods } from './clipboardBridge.js'
 import { ocrActionMethods } from './ocrActions.js'
 import { ocrCaptureMethods } from './ocrCapture.js'
 import { legalReferenceTabMethods } from './legalReferenceTab.js'
+import { fileCheckTabMethods } from './fileCheckTab.js'
 import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
@@ -2886,6 +2902,8 @@ export default {
   provide() {
     return {
       openLegalReferenceTab: (reference) => this.openLegalReferenceTab(reference),
+      // AI 面板核查表的「在标签页中打开」（dev-board#2460）
+      openFileCheckTab: (table) => this.openFileCheckTab(table),
       // AI 回答里的团队知识库引用 [[笔记名]]（A3，dev-board#1998）：点开就在知识库标签里打开那篇笔记
       openVaultNote: (target) => this.openVaultLinkFromChat(target, resolveVaultLink),
       // 团队知识库编辑器登记进 _plainTextRefs.vault：切项目 / 退出登录 / 退出应用的 flushDirtyEditors 一并落盘
@@ -2945,6 +2963,7 @@ export default {
     DocumentLinkPreview,
     InsightEntityDetailPane,
     LegalReferencePane,
+    FileCheckGrid,
     DdFilesPanel,
     ShareholderMeetingPanel,
     DdRequestEditor,
@@ -5435,6 +5454,7 @@ export default {
     // 「依据」实体详情标签（dev-board#541）
     ...insightEntityTabMethods,
     ...legalReferenceTabMethods,
+    ...fileCheckTabMethods,
     ...welcomeTabMethods,
     ...ddClientTabMethods,
     ...clientAgentTabMethods,
