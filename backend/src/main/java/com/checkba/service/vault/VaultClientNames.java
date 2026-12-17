@@ -95,6 +95,40 @@ public final class VaultClientNames {
         return out;
     }
 
+    /** 当事人表：文中识别出的 + 项目登记的公司名（不论正文里有没有出现；空白文本、模板也要挡住项目名）。 */
+    public static List<Party> withProjectCompanies(List<Party> parties, List<String> projectCompanies) {
+        List<Party> all = new ArrayList<>(parties);
+        for (String c : projectCompanies == null ? List.<String>of() : projectCompanies) {
+            String n = c == null ? "" : c.trim();
+            if (n.isEmpty() || all.stream().anyMatch(p -> p.name().equals(n) || p.aliases().contains(n))) continue;
+            all.add(new Party(n, List.of()));
+        }
+        return all;
+    }
+
+    /** 写进知识库的正文、笔记名、来源（dev-board#2472）。 */
+    public record Scrubbed(String markdown, String name, String source, boolean replaced, List<Party> bodyParties) {}
+
+    /**
+     * 存入知识库前把客户名称去掉。正文只换全称与文中简称（4 字简称会误伤「北京市海淀区」这类词）；
+     * 笔记名与来源再加 4 字简称（文件名里常写「东岳电子-…」）。
+     * 团队库的来源只留文件名：项目名、文件夹名常带客户名称，且项目已由 awd-source-project 记下；
+     * 团队库里笔记名与来源不论是否勾选替换都要换。
+     */
+    public static Scrubbed scrub(String markdown, String name, String fileName, String fullSource,
+                                 List<Party> detected, List<String> projectCompanies,
+                                 boolean team, boolean replaceBody, boolean english) {
+        List<Party> body = withProjectCompanies(detected, projectCompanies);
+        List<Party> names = withShortForms(body);
+        boolean replaced = replaceBody && !body.isEmpty();
+        boolean scrubNames = team || replaced;
+        return new Scrubbed(
+                replaced ? replace(markdown, body, english) : markdown,
+                scrubNames ? replace(name, names, english) : name,
+                team ? replace(fileName, names, english) : (replaced ? replace(fullSource, names, english) : fullSource),
+                replaced, body);
+    }
+
     /** 按顺序把当事人换成占位（全称和简称同一个占位；长的先换，避免全称被简称切开）。 */
     public static String replace(String text, List<Party> parties, boolean english) {
         if (text == null || parties == null || parties.isEmpty()) return text;

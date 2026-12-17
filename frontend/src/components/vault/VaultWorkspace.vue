@@ -96,11 +96,12 @@
       <view v-if="readOnlyReason" class="vault-banner">
         <text>{{ readOnlyReason === 'folder_locked' ? $t('vault.readOnlyLocked') : $t('vault.readOnlyNotUtf8') }}</text>
       </view>
-      <!-- 笔记头（dev-board#2472）：已核 / 待核、谁存入、谁核过；能核的人才看到「标为已核」 -->
+      <!-- 笔记头（dev-board#2472）：已核 / 待核、谁存入、谁核过；能核的人才看到「标为已核」。
+           「打开原文件」用的是存入人本机的项目与文件 id，团队库里只给存入人看 -->
       <view v-if="openPath && noteReview" class="vault-note-head">
         <text class="vault-tag" :class="noteReview.checked ? 'is-checked' : 'is-pending'">{{ noteReview.checked ? $t('vault.checked') : $t('vault.pending') }}</text>
         <text class="vault-note-meta" :title="noteMeta">{{ noteMeta }}</text>
-        <view v-if="noteReview.sourceFileId != null && openVaultSourceFile" class="vault-link-btn" role="button" tabindex="0" @tap="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)" @keydown.enter="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)">{{ $t('vault.openSource') }}</view>
+        <view v-if="noteReview.sourceFileId != null && openVaultSourceFile && (!teamVault || noteReview.savedByMe)" class="vault-link-btn" role="button" tabindex="0" @tap="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)" @keydown.enter="openVaultSourceFile(noteReview.sourceFileId, noteReview.sourceProjectId)">{{ $t('vault.openSource') }}</view>
         <component :is="'button'" type="button" v-if="noteReview.canCheck" class="vault-check-btn" :disabled="checking" @click="markChecked">{{ $t('vault.markChecked') }}</component>
         <text v-else-if="!noteReview.checked && noteReview.savedByMe && teamVault" class="vault-note-wait">{{ $t('vault.selfCheckBlocked') }}</text>
         <text v-else-if="!noteReview.checked && teamVault" class="vault-note-wait">{{ $t('vault.waitAdmin') }}</text>

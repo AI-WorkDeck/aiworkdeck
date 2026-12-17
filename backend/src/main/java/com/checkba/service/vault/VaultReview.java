@@ -95,6 +95,14 @@ public final class VaultReview {
         return "---\n" + fm + "---\n" + rest;
     }
 
+    /** 在 front-matter 之后（没有就在最前面）插入一段，例如存入时的 AI 摘要。 */
+    public static String insertAfterProps(String text, String block) {
+        String body = text == null ? "" : text;
+        int len = VaultLinks.frontMatterLength(body);
+        String rest = body.substring(len).replaceFirst("^\\r?\\n", "");
+        return body.substring(0, len) + (len > 0 && !body.substring(0, len).endsWith("\n") ? "\n" : "") + block + "\n\n" + rest;
+    }
+
     public static boolean isChecked(Map<String, String> props) {
         return CHECKED.equals(props.get(REVIEW));
     }

@@ -139,6 +139,7 @@ export default {
         this.names = []
         this.sourceLabel = ''
         this.fromProject = false
+        this.team = null
         this.replaceNames = true
         this.nameTouched = false
         this.nameFocus = false
@@ -162,17 +163,20 @@ export default {
           this.sourceLabel = p.source || ''
           this.fromProject = !!p.fromProject
           // 存到团队要替换客户名称时，名称也用替换过的（文件名里常带客户简称）
-          if (this.needsReplace && p.suggestedName && this.name === (this.defaultName || '')) this.name = p.suggestedName
+          if ((this.needsReplace || (this.team && this.team.team)) && p.suggestedName && this.name === (this.defaultName || '')) this.name = p.suggestedName
         } else {
           const info = await getVaultInfo(false)
           this.team = { team: !!info && info.scope !== 'personal', members: 0 }
         }
       } catch (e) {
-        this.error = vaultErrorText(e, this.$t)
+        if (source === this.source) this.error = vaultErrorText(e, this.$t)
       } finally {
-        this.loading = false
-        // 打开后焦点在名称框（Esc 关闭由 v-awd-modal 负责）
-        this.$nextTick(() => { this.nameFocus = true })
+        // 连续打开两次时，旧的预览回来不能提前结束新预览的加载（否则名称还没查完「保存」就可点）
+        if (source === this.source) {
+          this.loading = false
+          // 打开后焦点在名称框（Esc 关闭由 v-awd-modal 负责）
+          this.$nextTick(() => { this.nameFocus = true })
+        }
       }
     },
     close() {

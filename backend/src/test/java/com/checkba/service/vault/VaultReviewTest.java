@@ -189,6 +189,50 @@ class VaultReviewTest {
     }
 
     @Test
+    void teamVaultKeepsOnlyTheScrubbedFileNameAsSourceEvenWhenNoPartyIsInTheText() {
+        // 空白模板：正文里没有当事人，但项目名、文件夹名、文件名都带客户简称（独立复核 #2376 的阻断项）
+        VaultClientNames.Scrubbed s = VaultClientNames.scrub("甲方：________\n乙方：________", "东岳电子-保密协议",
+                "东岳电子-保密协议.docx", "东岳电子 IPO / 东岳电子-尽调 / 东岳电子-保密协议.docx",
+                List.of(), List.of("东岳电子科技股份有限公司"), true, false, false);
+        assertEquals("〔甲方名称〕-保密协议.docx", s.source());
+        assertEquals("〔甲方名称〕-保密协议", s.name());
+        assertFalse(s.source().contains("IPO") || s.source().contains("尽调"), s.source());
+        assertEquals("甲方：________\n乙方：________", s.markdown());
+        assertFalse(s.replaced());
+    }
+
+    @Test
+    void bodyReplacementDoesNotUseFourCharacterShortForms() {
+        List<VaultClientNames.Party> parties = VaultClientNames.detect("甲方：北京市海淀区星辰科技有限公司", List.of());
+        VaultClientNames.Scrubbed s = VaultClientNames.scrub("甲方：北京市海淀区星辰科技有限公司。管辖：北京市海淀区人民法院。",
+                "北京市海淀区星辰科技有限公司-合同", "合同.docx", "项目 / 合同.docx", parties, List.of(), true, true, false);
+        assertEquals("甲方：〔甲方名称〕。管辖：北京市海淀区人民法院。", s.markdown());
+        assertEquals("〔甲方名称〕-合同", s.name());
+    }
+
+    @Test
+    void personalVaultWithoutReplacementKeepsEverything() {
+        VaultClientNames.Scrubbed s = VaultClientNames.scrub("甲方：东岳电子科技股份有限公司", "东岳电子-保密协议",
+                "东岳电子-保密协议.docx", "NDA审阅 / 东岳电子-保密协议.docx",
+                VaultClientNames.detect("甲方：东岳电子科技股份有限公司", List.of()), List.of(), false, false, false);
+        assertEquals("NDA审阅 / 东岳电子-保密协议.docx", s.source());
+        assertEquals("东岳电子-保密协议", s.name());
+        assertFalse(s.replaced());
+    }
+
+    @Test
+    void summaryGoesAfterAnExistingFrontMatterNotAboveIt() {
+        String withFm = VaultReview.withProps("---\ntags:\n  - nda\n---\n\n# 正文\n", Map.of(VaultReview.REVIEW, "pending"));
+        String out = VaultReview.insertAfterProps(withFm, "> **AI 摘要**：一句话");
+        assertTrue(out.startsWith("---\n"), out);
+        assertTrue(out.substring(0, out.indexOf("> **AI")).contains("tags:\n  - nda"), out);
+        assertEquals("pending", VaultReview.props(out).get(VaultReview.REVIEW));
+        int fmEnd = out.indexOf("\n---\n", 4) + 5;
+        assertEquals("> **AI 摘要**：一句话\n\n# 正文\n", out.substring(fmEnd));
+        assertEquals("> 摘要\n\n正文", VaultReview.insertAfterProps("正文", "> 摘要"));
+    }
+
+    @Test
     void genericWordsAreNotParties() {
         assertTrue(VaultClientNames.detect("本公司与对方公司约定，银行另行通知。", List.of()).isEmpty());
     }

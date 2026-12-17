@@ -266,8 +266,8 @@ public class VaultController {
             out.put("names", partyNames(parties));
             // 替换后的建议名称：文件名里的客户简称也换掉，免得名称把客户带进团队知识库
             String base = file.getName() == null ? "" : file.getName().replaceFirst("\\.[^.]+$", "");
-            out.put("suggestedName", parties.isEmpty() ? base
-                    : VaultClientNames.replace(base, VaultClientNames.withShortForms(parties), LangText.isEnglish()));
+            out.put("suggestedName", VaultClientNames.replace(base, VaultClientNames.withShortForms(
+                    VaultClientNames.withProjectCompanies(parties, projectNames(file))), LangText.isEnglish()));
             out.put("team", review.team());
             return out;
         });
@@ -292,24 +292,19 @@ public class VaultController {
                 throw new VaultService.VaultException("names_not_replaced",
                         LangText.of("存到团队前要先替换客户名称", "Replace client names before saving to the team"));
             }
-            boolean replaced = replace && !parties.isEmpty();
-            String name = str(body, "name");
-            String source = sourceLabel(file);
-            List<VaultClientNames.Party> all = replaced ? VaultClientNames.withShortForms(parties) : List.of();
-            if (replaced) {
-                markdown = VaultClientNames.replace(markdown, all, english);
-                name = VaultClientNames.replace(name, all, english);
-                // 来源（项目名 / 文件名）也会写进团队库的属性里，同样替换，否则「东岳电子-保密协议.docx」会漏出去
-                source = VaultClientNames.replace(source, all, english);
-            }
-            String summary = asker.summary(u, markdown);
-            if (replaced && summary != null) summary = VaultClientNames.replace(summary, all, english);
-            String content = summary == null || summary.isBlank() ? markdown
-                    : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ")
-                      + "\n\n" + markdown;
+            boolean team = review.team().team();
+            VaultClientNames.Scrubbed clean = VaultClientNames.scrub(markdown, str(body, "name"), file.getName(),
+                    sourceLabel(file), parties, projectNames(file), team, replace, english);
+            String summary = asker.summary(u, clean.markdown());
+            if (clean.replaced() && summary != null) summary = VaultClientNames.replace(summary, clean.bodyParties(), english);
+            String summaryLine = summary == null || summary.isBlank() ? null
+                    : "> " + LangText.of("**AI 摘要**：", "**AI summary**: ") + summary.replace("\n", " ").replace("\r", " ");
             String category = category(body);
-            content = VaultReview.withProps(content, review.savedProps(category, source, file.getId(), file.getProjectId(), replaced));
-            return vault.createUnique(folderFor(body, category), name, content);
+            // 先加属性再把摘要插到 front-matter 之后：源文件是带 front-matter 的 .md 时，摘要不会把它挤进正文
+            String content = VaultReview.withProps(clean.markdown(),
+                    review.savedProps(category, clean.source(), file.getId(), file.getProjectId(), clean.replaced()));
+            if (summaryLine != null) content = VaultReview.insertAfterProps(content, summaryLine);
+            return vault.createUnique(folderFor(body, category), clean.name(), content);
         });
     }
 

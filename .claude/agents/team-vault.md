@@ -99,13 +99,15 @@ description: 团队知识库（vault）领域。任务涉及本机 Markdown vaul
 契约：
 - 属性键 `awd-review`（`checked`/`pending`，**没有即待核**）、`awd-category`、`awd-saved-by(-name)`、`awd-saved-at`、`awd-checked-by(-name)`、`awd-checked-at`、`awd-source`、`awd-source-file`、`awd-source-project`、`awd-names-replaced`。写在 Obsidian 兼容的 front-matter 里，预览时剥掉不显示。
 - 团队库：只有 OWNER/ADMIN 能标已核，且按账户 id 不能核自己存入的（后端 `self_check` → 403）；个人库本人可以核。
-- 团队库里来自客户项目、且识别到当事人名称的文件必须替换才能存（后端 `names_not_replaced`，前端「保存」禁用）。正文、笔记名、**来源标签**、AI 摘要都要替换——来源标签带文件名，漏替换会把客户简称写进团队库。
+- 团队库里来自客户项目、且识别到当事人名称的文件必须替换才能存（后端 `names_not_replaced`，前端「保存」禁用）。写进库的内容一律经 `VaultClientNames.scrub`：当事人 = 文中识别 + 项目登记的公司名（正文里没有也算，挡住空白模板）；正文只换全称与文中简称（4 字简称会误伤「北京市海淀区」），笔记名与来源再加 4 字简称；**团队库的 `awd-source` 只留替换过的文件名**，不写项目名、文件夹名（常带客户名称，项目已由 `awd-source-project` 记下）；团队库里笔记名与来源不论是否勾选都替换。AI 摘要在属性之后插入（`insertAfterProps`），源文件自带 front-matter 时不会被挤进正文。
+- `awd-source-file` / `awd-source-project` 是存入人本机数据库的 id，同步到同事机器上指向别的东西：团队库里「打开原文件」只给存入人显示。
 - AI 检索的目录行带 ` [checked]` / ` [pending]`，注入段要求优先用已核、用到待核时注明。
 - 笔记默认以预览（只读渲染）打开。
 
 地雷：
 - `<button>` 在 uni-h5 会被编译成带样式的 `uni-button`，用 `<component :is="'button'">`（`tests/design-system/no-literal-button.test.mjs` 守着），并补 `font-family: inherit`。
 - 跨项目「打开原文件」必须走 `leaveWorkbench`，不能裸 `uni.reLaunch`（`flush-dirty-editors.test.mjs` 守着）。
+- 状态写在 front-matter 里，能改文件的人（应用内编辑、Obsidian）都能改 `awd-review`；编辑已核笔记不会退回待核。目前是信任边界，后续若要收紧在 `VaultService.write` 里处理。
 - 隐藏窗口截图偶尔留下关闭弹窗的残影；`elementFromPoint` 查不到就是残影，强制重绘后再截。
 
 ## 已知地雷

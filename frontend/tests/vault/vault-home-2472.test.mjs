@@ -81,3 +81,15 @@ test('reading view hides the front-matter block', () => {
   assert.equal(stripFrontMatter('# 没有属性\n---\n'), '# 没有属性\n---\n')
   assert.equal(stripFrontMatter('---\nunterminated: 1\n# x'), '---\nunterminated: 1\n# x')
 })
+
+test('"open original file" in a team vault is only for the saver (the ids are local to their machine)', () => {
+  const ws = read('../../src/components/vault/VaultWorkspace.vue')
+  const line = ws.split('\n').find((l) => l.includes("$t('vault.openSource')"))
+  assert.ok(line && line.includes('(!teamVault || noteReview.savedByMe)'), line)
+})
+
+test('a stale preview cannot end the loading state of a newer one', () => {
+  const dlg = read('../../src/components/vault/VaultSaveDialog.vue')
+  const fin = dlg.slice(dlg.indexOf('} finally {', dlg.indexOf('async load()')))
+  assert.match(fin.slice(0, 400), /if \(source === this\.source\) \{\s*this\.loading = false/)
+})
