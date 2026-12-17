@@ -36,7 +36,12 @@
           <view class="vault-link-btn" role="button" @tap="reloadAll">{{ $t('vault.retry') }}</view>
         </view>
         <template v-else-if="query.trim()">
-          <view v-if="!searchHits.length" class="vault-empty">{{ searching ? $t('vault.searching') : $t('vault.noResults') }}</view>
+          <view v-if="!searchHits.length && searching" class="vault-empty">{{ $t('vault.searching') }}</view>
+          <!-- 搜不到时给下一步（dev-board#2467，走查 VA6）：搜索只做精确匹配，「控制权」搜不到「控制权变动」 -->
+          <view v-else-if="!searchHits.length" class="vault-empty" data-vault-no-match>
+            <text>{{ $t('vault.noExactMatch', { query: query.trim() }) }}</text>
+            <view class="vault-link-btn" role="button" tabindex="0" @tap="$emit('ask-ai', query.trim())">{{ $t('vault.askVaultByMeaning') }}</view>
+          </view>
           <view v-for="hit in searchHits" :key="hit.path" class="vault-hit" @tap="openNote(hit.path)">
             <text class="vault-hit-name">{{ hit.path }}</text>
             <text v-if="hit.snippet" class="vault-hit-snip">{{ hit.snippet }}</text>

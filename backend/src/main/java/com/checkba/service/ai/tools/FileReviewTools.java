@@ -1,0 +1,478 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.tools;
+
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.LangText;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.PlatformAiUserScope;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.file.ProjectFileTextExtractor;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.langchain4j.agent.tool.P;
+import dev.langchain4j.agent.tool.Tool;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+
+/**
+ * 逐份核查一批文件（dev-board#2467，走查 AG1 / AG2）。
+ *
+ * <p>病灶：在 200 份的数据室里问「哪些合同有控制权变更条款」，模型只用 {@code search_project_content}
+ * 按关键词搜了一下，17 份只找到 6 份（写成「控制权变动」「股东结构变化视为转让」「实际控制人保持不变」的全漏），
+ * 回答却写「共 6 份」，像是查全了。
+ *
+ * <p>这里把范围内的每一份都读出正文，打包交给辅助模型按<b>实质</b>判断（不是关键词），每份必须有一条结论；
+ * 打包里漏答的那份单独重问一次，仍答不出就记为「未读」。回执第一行是覆盖情况（已读几份 / 共几份），
+ * 收尾闸 {@code FileCoverageGate} 据此判断回答能不能说「共 N 份」。
+ */
+@Component
+@Slf4j
+public class FileReviewTools implements AgentToolComponent {
+
+    public static final String TOOL_NAME = "review_files";
+    /** 一次辅助调用最多装多少字符的正文（多份小文件打成一包）。 */
+    static final int PACK_CHARS = 14_000;
+    /** 一包最多几份：再多模型容易漏答。 */
+    static final int PACK_FILES = 8;
+    /** 单份超长时按这个长度切段，任何一段命中即算这份命中。 */
+    static final int PART_CHARS = 12_000;
+    /** 单份最多读这么多字符；更长的只读前面，并在结论里如实写「只读了前 N 字」。 */
+    static final int MAX_FILE_CHARS = 120_000;
+    /** 一次最多核查多少份。 */
+    static final int MAX_FILES = 600;
+    private static final int PARALLEL = 4;
+    private static final Duration CALL_TIMEOUT = Duration.ofSeconds(90);
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 能读出正文的类型（与 search_project_content 同一口径，外加图片/扫描件走抽取器自己的 OCR 规则）。 */
+    private static final java.util.Set<String> READABLE = java.util.Set.of(
+            "doc", "docx", "rtf", "odt", "wps", "xls", "xlsx", "csv", "ods", "et", "ppt", "pptx", "odp", "dps",
+            "pdf", "txt", "md", "markdown", "html", "htm", "json", "xml",
+            "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp");
+
+    /**
+     * 同义说法（核查规则）：问题提到某个主题时，把律师认作同一类条款的其他写法一并交给核查员。
+     * 只收真实漏过的说法；新增一条要有走查或客户反馈作依据。
+     */
+    static final List<SynonymRule> SYNONYMS = List.of(new SynonymRule(
+            Pattern.compile("控制权|change\\s+of\\s+control|实际控制人|控股股东", Pattern.CASE_INSENSITIVE),
+            "「控制权变更」类条款不限于标题写「控制权变更」的条款，以下写法都算：控制权变动；"
+                    + "主要股东 / 控股股东 / 实际控制人变更；股东结构或股权结构发生（重大）变化视为转让、须经对方同意；"
+                    + "一方承诺实际控制人保持不变、变化即视为违约或可宣布款项提前到期；"
+                    + "英文 Change of Control、acquires control、more than 50% of voting rights 等。条款标题叫「其他约定」「转让与承继」也照样算。"));
+
+    record SynonymRule(Pattern trigger, String guidance) {}
+
+    private final ProjectFileRepository projectFileRepository;
+    private final ProjectFileTextExtractor textExtractor;
+    private final ChatModelFactory chatModelFactory;
+    private final TokenUsageService tokenUsageService;
+    private com.checkba.service.ProjectMemberService projectMemberService;
+
+    public FileReviewTools(ProjectFileRepository projectFileRepository, ProjectFileTextExtractor textExtractor,
+                           ChatModelFactory chatModelFactory, TokenUsageService tokenUsageService) {
+        this.projectFileRepository = projectFileRepository;
+        this.textExtractor = textExtractor;
+        this.chatModelFactory = chatModelFactory;
+        this.tokenUsageService = tokenUsageService;
+    }
+
+    @Autowired(required = false)
+    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
+        this.projectMemberService = projectMemberService;
+    }
+
+    @ToolMeta(displayName = "逐份核查文件", category = "file", access = ToolMeta.Access.READ)
+    @Tool("逐份读完一批项目文件（整个项目或一个文件夹），按实质判断每份有没有要找的内容，返回覆盖情况与每份结论。"
+            + "问题针对一批文件（哪些合同有 X、所有文件里有没有 X）时用它，不要只做关键词搜索：同类条款写法各异，关键词会漏。"
+            + "回答第一行照写回执的覆盖情况；没读全不能说「共 N 份」。")
+    public String review_files(
+            @P("每份要核查什么，用用户原话，如「控制权变更条款」") String question,
+            @P(value = "可选。只查这个文件夹（项目相对路径）；不传 = 整个项目", required = false) String folderPath
+    ) {
+        log.info("Tool: review_files called folder={}", folderPath);
+        if (!StringUtils.hasText(question)) {
+            return "Error: question is required (what to look for in every file).";
+        }
+        Long projectId = ProjectContextHolder.getProjectIdAsLong();
+        if (projectId == null) {
+            return "Error: no project context for this request.";
+        }
+        Map<String, ProjectFile> index = FileTools.dbPathIndex(projectFileRepository, projectId);
+        String scope = normalizeFolder(folderPath);
+        if (scope != null && index.entrySet().stream().noneMatch(e -> e.getKey().equals(scope)
+                && Boolean.TRUE.equals(e.getValue().getIsFolder()))) {
+            return "Error: no folder '" + scope + "' in this project. Call doc_list_project_files to see the folder paths, "
+                    + "or omit folderPath to review the whole project.";
+        }
+        List<Item> items = new ArrayList<>();
+        for (Map.Entry<String, ProjectFile> e : index.entrySet()) {
+            ProjectFile f = e.getValue();
+            if (Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())) continue;
+            if (scope != null && !e.getKey().startsWith(scope + "/")) continue;
+            Item it = new Item(f, e.getKey());
+            // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
+            if (ToolFileGuard.rejectIfCannotRead(f, projectMemberService) != null) {
+                it.unread = LangText.of("没有读取权限", "no permission to read");
+            }
+            items.add(it);
+        }
+        items.sort(Comparator.comparing(Item::path));
+        if (items.isEmpty()) {
+            return scope == null ? "这个项目里还没有文件，没有可核查的内容。" : "文件夹「" + scope + "」里没有文件，没有可核查的内容。";
+        }
+        int total = items.size();
+        List<Item> work = items.size() > MAX_FILES ? items.subList(0, MAX_FILES) : items;
+
+        ToolContext ctx = ToolContextHolder.get();
+        Long userId = ctx != null ? ctx.userId() : PlatformAiUserScope.current();
+        // 模型与记账 ID 在调用线程上取：工作线程没有工具上下文，取到的会是默认模型（dev-board#2280 的零留存判断）
+        ChatLanguageModel model = chatModelFactory.getAuxChatModel(CALL_TIMEOUT);
+        String modelId = chatModelFactory.auxModelIdInEffect();
+        String guidance = guidanceFor(question);
+
+        ExecutorService pool = Executors.newFixedThreadPool(PARALLEL, r -> {
+            Thread t = new Thread(r, "review-files");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            // 1) 逐份读正文
+            List<Future<?>> reads = new ArrayList<>();
+            for (Item it : work) {
+                reads.add(pool.submit(PlatformAiUserScope.wrap((Callable<Void>) () -> {
+                    read(it);
+                    return null;
+                })));
+            }
+            for (Future<?> f : reads) {
+                if (ctx != null && ctx.isCancelled()) break;
+                try { f.get(200, TimeUnit.SECONDS); } catch (Exception ignored) { /* 记在 item.unread 里 */ }
+            }
+            // 2) 打包判断
+            Judge judge = new Judge(model, question.trim(), guidance, projectId, userId, modelId, ctx);
+            List<List<Part>> packs = pack(work);
+            List<Future<?>> judged = new ArrayList<>();
+            for (List<Part> p : packs) {
+                judged.add(pool.submit(PlatformAiUserScope.wrap((Callable<Void>) () -> {
+                    judge.run(p, true);
+                    return null;
+                })));
+            }
+            for (Future<?> f : judged) {
+                try { f.get(300, TimeUnit.SECONDS); } catch (Exception e) { log.warn("review_files pack failed: {}", e.toString()); }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        for (Item it : work) it.settle();
+        List<Item> skipped = items.size() > MAX_FILES ? items.subList(MAX_FILES, items.size()) : List.of();
+        return render(question.trim(), scope, total, work, skipped);
+    }
+
+    static String guidanceFor(String question) {
+        StringBuilder sb = new StringBuilder();
+        for (SynonymRule r : SYNONYMS) {
+            if (r.trigger().matcher(question).find()) sb.append(r.guidance()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String normalizeFolder(String raw) {
+        if (!StringUtils.hasText(raw)) return null;
+        String s = raw.trim().replace('\\', '/');
+        while (s.startsWith("/") || s.startsWith("./")) s = s.startsWith("./") ? s.substring(2) : s.substring(1);
+        while (s.endsWith("/")) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? null : s;
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    /** 一份文件的状态。parts 是送去判断的正文段；verdict 汇总各段结论。 */
+    static final class Item {
+        final ProjectFile file;
+        final String path;
+        volatile String text;
+        volatile String unread;
+        volatile boolean truncated;
+        final List<Part> parts = new ArrayList<>();
+        // 各段的结论；settle() 后汇总
+        Boolean found;
+        String clause = "";
+        String quote = "";
+        String note = "";
+        boolean quoteUnverified;
+
+        Item(ProjectFile file, String path) {
+            this.file = file;
+            this.path = path;
+        }
+
+        String path() { return path; }
+
+        synchronized void record(Part part, boolean hit, String clause, String quote, String note) {
+            part.answered = true;
+            if (hit && (found == null || !found)) {
+                found = true;
+                this.clause = clause;
+                this.quote = quote;
+                this.note = note;
+            } else if (!hit && found == null) {
+                found = false;
+            }
+        }
+
+        void settle() {
+            if (unread != null) return;
+            boolean allAnswered = parts.stream().allMatch(p -> p.answered);
+            if (Boolean.TRUE.equals(found)) {
+                if (StringUtils.hasText(quote) && !normalize(text).contains(normalize(quote))) quoteUnverified = true;
+                return;
+            }
+            if (!allAnswered) unread = LangText.of("核查未完成（AI 没有给出这份的结论）", "review incomplete (no verdict returned)");
+        }
+    }
+
+    static final class Part {
+        final Item item;
+        final String text;
+        final int index;
+        final int count;
+        volatile boolean answered;
+
+        Part(Item item, String text, int index, int count) {
+            this.item = item;
+            this.text = text;
+            this.index = index;
+            this.count = count;
+        }
+    }
+
+    private void read(Item it) {
+        String ext = ext(it.file.getName());
+        if (!READABLE.contains(ext)) {
+            it.unread = LangText.of("这种格式读不出正文（." + ext + "）", "no readable text in this format (." + ext + ")");
+            return;
+        }
+        if (it.unread != null) return;
+        try {
+            String text = textExtractor.extractText(it.file);
+            if (!StringUtils.hasText(text)) {
+                it.unread = LangText.of("没有可读的文字（可能是空文件或未识别的扫描件）", "no readable text (empty, or an unrecognised scan)");
+                return;
+            }
+            if (text.length() > MAX_FILE_CHARS) {
+                text = text.substring(0, MAX_FILE_CHARS);
+                it.truncated = true;
+            }
+            it.text = text;
+            int n = (text.length() + PART_CHARS - 1) / PART_CHARS;
+            for (int i = 0; i < n; i++) {
+                it.parts.add(new Part(it, text.substring(i * PART_CHARS, Math.min(text.length(), (i + 1) * PART_CHARS)), i, n));
+            }
+        } catch (ProjectFileTextExtractor.OcrConsentRequiredException e) {
+            it.unread = LangText.of("扫描件，未开启云端识别", "scanned file; cloud OCR is not enabled");
+        } catch (ProjectFileTextExtractor.OcrFailedException e) {
+            it.unread = LangText.of("扫描件识别失败", "scanned file could not be recognised");
+        } catch (ProjectFileTextExtractor.AudioNotTranscribedException e) {
+            it.unread = LangText.of("音视频尚未转写", "audio/video not transcribed yet");
+        } catch (Exception e) {
+            boolean encrypted = false;
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t instanceof org.apache.tika.exception.EncryptedDocumentException
+                        || (t.getMessage() != null && t.getMessage().contains("EncryptedDocument"))) encrypted = true;
+            }
+            it.unread = encrypted
+                    ? LangText.of("文件已加密，打不开", "file is encrypted")
+                    : LangText.of("文件打不开（可能已损坏）", "file could not be opened (possibly damaged)");
+        }
+    }
+
+    private static String ext(String name) {
+        int dot = name == null ? -1 : name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    static List<List<Part>> pack(List<Item> items) {
+        List<List<Part>> packs = new ArrayList<>();
+        List<Part> cur = new ArrayList<>();
+        int chars = 0;
+        for (Item it : items) {
+            for (Part p : it.parts) {
+                if (!cur.isEmpty() && (cur.size() >= PACK_FILES || chars + p.text.length() > PACK_CHARS)) {
+                    packs.add(cur);
+                    cur = new ArrayList<>();
+                    chars = 0;
+                }
+                cur.add(p);
+                chars += p.text.length();
+            }
+        }
+        if (!cur.isEmpty()) packs.add(cur);
+        return packs;
+    }
+
+    // ---------------------------------------------------------------- judging
+
+    private final class Judge {
+        final ChatLanguageModel model;
+        final String question;
+        final String guidance;
+        final Long projectId;
+        final Long userId;
+        final String modelId;
+        final ToolContext ctx;
+
+        Judge(ChatLanguageModel model, String question, String guidance, Long projectId, Long userId, String modelId,
+              ToolContext ctx) {
+            this.model = model;
+            this.question = question;
+            this.guidance = guidance;
+            this.projectId = projectId;
+            this.userId = userId;
+            this.modelId = modelId;
+            this.ctx = ctx;
+        }
+
+        void run(List<Part> pack, boolean retryMissing) {
+            if (ctx != null && ctx.isCancelled()) return;
+            try {
+                Response<AiMessage> r = model.generate(List.of(UserMessage.from(prompt(question, guidance, pack))));
+                if (r != null && r.tokenUsage() != null && tokenUsageService != null) {
+                    tokenUsageService.recordUsage(projectId, userId, modelId, r.tokenUsage(),
+                            ctx != null ? ctx.conversationId() : null);
+                }
+                apply(pack, r == null || r.content() == null ? null : r.content().text());
+            } catch (Exception e) {
+                log.warn("review_files judge call failed: {}", e.toString());
+            }
+            if (!retryMissing) return;
+            // 打包里漏答的：单独再问一次
+            for (Part p : pack) {
+                if (!p.answered && pack.size() > 1) run(List.of(p), false);
+            }
+        }
+    }
+
+    static String prompt(String question, String guidance, List<Part> pack) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("你在替律师逐份核查一批文件。核查要求：").append(question).append("\n\n")
+                .append("按条款的实质判断，不要只看标题或关键词；换了说法但实质相同的也算。\n");
+        if (StringUtils.hasText(guidance)) sb.append(guidance);
+        sb.append("\n下面有 ").append(pack.size()).append(" 份文件（或长文件的一段），每份以 <<<#编号>>> 开头。")
+                .append("每份都必须给一条结论，不能漏。只输出 JSON 数组，不要别的文字：\n")
+                .append("[{\"k\":编号,\"found\":true或false,\"clause\":\"条款号与标题\",\"quote\":\"相关原文，逐字摘一句\",\"note\":\"一句话说明后果\"}]\n")
+                .append("found=false 时 clause、quote、note 写空字符串。quote 必须是原文里逐字存在的句子。\n\n");
+        for (int i = 0; i < pack.size(); i++) {
+            Part p = pack.get(i);
+            sb.append("<<<#").append(i + 1).append(">>> ").append(p.item.file.getName());
+            if (p.count > 1) sb.append("（第 ").append(p.index + 1).append(" / ").append(p.count).append(" 段）");
+            sb.append('\n').append(p.text).append("\n\n");
+        }
+        return sb.toString();
+    }
+
+    static void apply(List<Part> pack, String raw) {
+        JsonNode arr = parseArray(raw);
+        if (arr == null) return;
+        for (JsonNode n : arr) {
+            int k = n.path("k").asInt(-1);
+            if (k < 1 || k > pack.size()) continue;
+            Part p = pack.get(k - 1);
+            JsonNode found = n.get("found");
+            if (found == null || !(found.isBoolean() || found.isTextual())) continue;
+            boolean hit = found.isBoolean() ? found.asBoolean() : "true".equalsIgnoreCase(found.asText());
+            p.item.record(p, hit, n.path("clause").asText(""), n.path("quote").asText(""), n.path("note").asText(""));
+        }
+    }
+
+    static JsonNode parseArray(String raw) {
+        if (raw == null) return null;
+        int start = raw.indexOf('[');
+        int end = raw.lastIndexOf(']');
+        if (start < 0 || end <= start) return null;
+        try {
+            JsonNode n = JSON.readTree(raw.substring(start, end + 1));
+            return n != null && n.isArray() ? n : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.replaceAll("[\\s「」“”\"'‘’]+", "");
+    }
+
+    // ---------------------------------------------------------------- output
+
+    static String coverageLine(int read, int total, int unreadable, int skipped, String scope) {
+        String where = scope == null ? "" : "「" + scope + "」里";
+        if (read == total) return "已逐份读完" + where + "全部 " + total + " 份文件（" + read + " / " + total + "）。";
+        StringBuilder sb = new StringBuilder("已读 " + read + " / " + total + " 份");
+        if (unreadable > 0) sb.append("，").append(unreadable).append(" 份没能读（见下方「未读」）");
+        if (skipped > 0) sb.append("，另有 ").append(skipped).append(" 份超出单次上限未读");
+        return sb.append("；以下结论不含未读的文件。").toString();
+    }
+
+    static String render(String question, String scope, int total, List<Item> work, List<Item> skipped) {
+        List<Item> hits = new ArrayList<>();
+        List<Item> none = new ArrayList<>();
+        List<Item> unread = new ArrayList<>();
+        for (Item it : work) {
+            if (it.unread != null) unread.add(it);
+            else if (Boolean.TRUE.equals(it.found)) hits.add(it);
+            else none.add(it);
+        }
+        int read = hits.size() + none.size();
+        StringBuilder sb = new StringBuilder();
+        sb.append("覆盖：").append(coverageLine(read, total, unread.size(), skipped.size(), scope)).append('\n');
+        sb.append("核查要求：").append(question).append('\n');
+        sb.append("［给 AI 的要求］回答第一行照写上面这句覆盖情况。")
+                .append(read == total ? "已经读全，可以说「共 " + hits.size() + " 份」。"
+                        : "没有读全，不能写「共 N 份」，只能说「已读的 " + read + " 份里有 " + hits.size() + " 份」。")
+                .append("每份结论都写文件名；不要再用关键词搜索去补，也不要逐份重读。\n\n");
+        sb.append("有相关内容的 ").append(hits.size()).append(" 份：\n");
+        int i = 1;
+        for (Item it : hits) {
+            sb.append(i++).append(". ").append(it.path).append(" (fileId=").append(it.file.getId()).append(")");
+            if (StringUtils.hasText(it.clause)) sb.append("｜").append(it.clause.trim());
+            if (StringUtils.hasText(it.quote)) sb.append("｜「").append(it.quote.trim()).append("」");
+            if (it.quoteUnverified) sb.append("（摘录未能在原文中逐字找到，请打开核对）");
+            if (StringUtils.hasText(it.note)) sb.append("｜").append(it.note.trim());
+            if (it.truncated) sb.append("｜只读了前 ").append(MAX_FILE_CHARS).append(" 字");
+            sb.append('\n');
+        }
+        if (hits.isEmpty()) sb.append("（无）\n");
+        sb.append("\n未发现相关内容的 ").append(none.size()).append(" 份：");
+        sb.append(String.join("、", none.stream().map(Item::path).toList())).append('\n');
+        if (!unread.isEmpty() || !skipped.isEmpty()) {
+            sb.append("\n未读 ").append(unread.size() + skipped.size()).append(" 份：\n");
+            for (Item it : unread) sb.append("- ").append(it.path).append(" (fileId=").append(it.file.getId()).append(")：").append(it.unread).append('\n');
+            for (Item it : skipped) sb.append("- ").append(it.path).append(" (fileId=").append(it.file.getId()).append(")：超出单次上限，未读\n");
+        }
+        return sb.toString();
+    }
+}

@@ -61,7 +61,9 @@ public class AgentOrchestrator {
     static final Set<String> ALWAYS_VAULT_TOOLS = Set.of("vault_search", "vault_read");
     static final Set<String> ASK_READ_TOOLS = Set.of("memory_list", "memory_read", "memory_search",
             "vault_search", "vault_read",
-            "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files");
+            "version_status", "version_history", "version_changes", "extract_file_text", "list_attached_files",
+            // 问一批文件时逐份读完（dev-board#2467）：只读，问答模式也要能用
+            "review_files");
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
@@ -418,6 +420,8 @@ public class AgentOrchestrator {
         boolean relistNudged;
         /** 活跃文档被截断时的全文结论闸（dev-board#1902）。 */
         final ReviewCoverageGate coverage = new ReviewCoverageGate();
+        /** 文件覆盖闸（dev-board#2467）：没逐份读完不许说「共 N 份」，逐份核查后第一行写覆盖情况。 */
+        final FileCoverageGate fileCoverage = new FileCoverageGate();
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
         /** 「记住」硬保险每轮最多补救一次。 */
@@ -2008,6 +2012,7 @@ public class AgentOrchestrator {
         if (guard != null) {
             guard.noteToolResult(toolName, result.success());
             guard.coverage.noteToolResult(toolName, result.success(), result.output());
+            guard.fileCoverage.noteToolResult(toolName, result.success(), result.output());
             guard.writeCheck.afterTool(toolName, argsJson, result.success());
         }
         // 「新建并打开一份别的类型的文档」同样要把工具集放回全集（dev-board#729 ①）：
@@ -4325,6 +4330,21 @@ public class AgentOrchestrator {
                 }
             }
 
+            // 3.39 文件覆盖闸（dev-board#2467，走查 AG1）：问一批文件时没逐份读完却说「共 N 份」，
+            // 或逐份核查后第一行没写覆盖情况 → 纠正一次；纠正后仍说「共 N 份」，3.75 之后如实告诉用户。
+            if (!summaryOnly) {
+                String fileCoverageNudge = guard.fileCoverage.nudgeIfNeeded(content);
+                if (fileCoverageNudge != null) {
+                    log.warn("Batch-file answer without full file coverage in {}, injecting one corrective round", conversationId);
+                    appendBoundedExecutionLog(executionLog, content + "\n");
+                    guard.takeStreamSnapshot();
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(fileCoverageNudge));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+            }
+
             // 3.4 「记住」硬保险（原生与 XML 路径共用的无工具收尾点）：补救一轮，只一次
             if (!summaryOnly) {
                 String rememberNudge = rememberNudgeIfNeeded(guard, agentMode);
@@ -4421,6 +4441,11 @@ public class AgentOrchestrator {
                 if (coverageNotice != null) {
                     sendTextDelta(guard, coverageNotice);
                     content = content + coverageNotice;
+                }
+                String fileCoverageNotice = guard.fileCoverage.noticeIfStillClaimed(content);
+                if (fileCoverageNotice != null) {
+                    sendTextDelta(guard, fileCoverageNotice);
+                    content = content + fileCoverageNotice;
                 }
             }
 
@@ -6445,6 +6470,8 @@ public class AgentOrchestrator {
                     "doc_audit_structure",
                     // 逐段全文审查的汇总（问题清单 + 术语表 + 覆盖记录）同样是给用户核对的成果
                     "doc_review_full_text",
+                    // 逐份核查的每份结论（dev-board#2467）：律师要能点开看到每一份文件名与结论
+                    "review_files",
                     // 法源结构化结果供用户在资料卡核对；仍保留有界截断与前端截断提示。
                     "law_search", "law_search_keyword", "law_recognition", "get_law_article", "case_search");
 

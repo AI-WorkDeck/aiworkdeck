@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 文件覆盖闸（dev-board#2467，走查 AG1）：没逐份读完不许说「共 N 份」。 */
+class FileCoverageGateTest {
+
+    private static final String WALK_ANSWER = "数据室里共 6 份合同含有控制权变更条款，均为中文表述。\n1. XH-HT-012 …";
+
+    @Test
+    @DisplayName("走查原样：只关键词搜了一下就答「共 6 份」→ 纠正一次，要求逐份核查；仍这么答 → 末尾如实提示")
+    void keywordOnlyTotalIsCorrectedThenDisclosed() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("search_project_content", true, "「控制权变更」命中 6 个文件");
+        String nudge = gate.nudgeIfNeeded(WALK_ANSWER);
+        assertNotNull(nudge);
+        assertTrue(nudge.contains("review_files"), nudge);
+        assertNull(gate.nudgeIfNeeded(WALK_ANSWER), "只纠正一次");
+        String notice = gate.noticeIfStillClaimed(WALK_ANSWER);
+        assertNotNull(notice);
+        assertTrue(notice.contains("不是完整统计"), notice);
+    }
+
+    @Test
+    @DisplayName("逐份读完后说「共 17 份」且第一行写了覆盖情况 → 放行")
+    void completeReviewMayStateTotal() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("search_project_content", true, "x");
+        gate.noteToolResult("review_files", true, "覆盖：已逐份读完全部 200 份文件（200 / 200）。\n核查要求：…");
+        String answer = "已逐份读完全部 200 份文件（200 / 200）。\n共 17 份合同有控制权变更类条款：…";
+        assertNull(gate.nudgeIfNeeded(answer));
+        assertNull(gate.noticeIfStillClaimed(answer));
+    }
+
+    @Test
+    @DisplayName("逐份核查后第一行没写覆盖情况 → 纠正，并给出要照写的句子")
+    void firstLineMustCarryCoverage() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("review_files", true, "覆盖：已逐份读完全部 200 份文件（200 / 200）。\n…");
+        String nudge = gate.nudgeIfNeeded("## 结论\n有 17 份合同带控制权变更条款。");
+        assertNotNull(nudge);
+        assertTrue(nudge.contains("已逐份读完全部 200 份文件（200 / 200）"), nudge);
+        assertNull(new FileCoverageGate().nudgeIfNeeded("## 已读 199 / 200 份，1 份打不开"));
+    }
+
+    @Test
+    @DisplayName("逐份核查没读全却说共 N 份 → 纠正；限定成「已读的 X 份里」→ 放行")
+    void incompleteReviewCannotStateTotal() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("review_files", true, "覆盖：已读 199 / 200 份，1 份没能读（见下方「未读」）；以下结论不含未读的文件。\n…");
+        assertNotNull(gate.nudgeIfNeeded("已读 199 / 200 份。\n共 17 份有控制权变更条款。"));
+        FileCoverageGate ok = new FileCoverageGate();
+        ok.noteToolResult("review_files", true, "覆盖：已读 199 / 200 份，1 份没能读。\n…");
+        assertNull(ok.nudgeIfNeeded("已读 199 / 200 份。\n已读的 199 份里有 17 份有控制权变更条款。"));
+    }
+
+    @Test
+    @DisplayName("没做过任何文件检索的普通回答（如列附件「共 3 份」）不受影响")
+    void unrelatedAnswersPass() {
+        FileCoverageGate gate = new FileCoverageGate();
+        gate.noteToolResult("extract_file_text", true, "[文件 a.docx]\n…");
+        assertNull(gate.nudgeIfNeeded("你上传的附件共 3 份，分别是……"));
+    }
+}

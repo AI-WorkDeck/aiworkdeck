@@ -86,11 +86,11 @@
                 <div
                   class="tool-row"
                   :class="{ 'is-clickable': hasOutput(item) }"
-                  :title="hasOutput(item) ? $t('chat.toolClickToView', { name: formatToolName(item.code) }) : formatToolName(item.code)"
+                  :title="hasOutput(item) ? $t('chat.toolClickToView', { name: formatToolLabel(item) }) : formatToolLabel(item)"
                   @click="hasOutput(item) && toggleOutput(idx)"
                 >
                     <div class="tool-content">
-                         <span class="tool-name">{{ formatToolName(item.code) }}</span>
+                         <span class="tool-name">{{ formatToolLabel(item) }}</span>
                     </div>
                     <div class="tool-right">
                          <!-- 可核查的业务结果仍可复制；内部工具说明不放进用户操作区。 -->
@@ -154,6 +154,7 @@ import ThinkingCard from './ThinkingCard.vue'
 import SubtaskResultCard from './SubtaskResultCard.vue'
 import FileTypeIcon from '../FileTypeIcon.vue'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
+import { toolFileSubject } from './fileBasis.mjs'
 import { humanizeToolOutput, isInternalToolOutput } from '@/utils/toolOutputHumanize.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { isEnglish } from '@/utils/appLanguage.js'
@@ -179,6 +180,8 @@ const isHeadless = computed(() => {
 const processTitle = computed(() => {
     const title = props.process.title || 'Processing...'
     const firstTool = (props.process.items || []).find(it => it.type === 'tool' && it.code)
+    // 读了哪份文件就写哪份（dev-board#2467，走查 AG2）：「提取文档全文 · 成功」看不出读的是什么
+    if (firstTool && toolFileSubject(firstTool)) return formatToolLabel(firstTool)
     // 英文界面：后端 <process name> 里的 displayName 是中文（PR4 之前后端不分语言），
     // 只要能解析出首个工具代号就优先用前端表的 en 列；解析不出再回退后端标题。
     if (isEnglish() && firstTool) return toolDisplayName(firstTool.code)
@@ -216,6 +219,14 @@ watch(() => props.process.items?.length, (newLen, oldLen) => {
         isExpanded.value = true
     }
 }, { immediate: true })
+
+// 工具行的文字：能看出读的是哪份文件时写「读取 XH-HT-012-….docx」/「逐份核查 200 份文件」，否则写工具名
+const formatToolLabel = (item) => {
+    const subject = toolFileSubject(item)
+    if (subject && subject.kind === 'read') return t('chat.toolReadFile', { name: subject.name })
+    if (subject && subject.kind === 'review') return t('chat.toolReviewFiles', { total: subject.total })
+    return formatToolName(item && item.code)
+}
 
 const formatToolName = (code) => {
     if (!code) return t('chat.toolCallFallback')
