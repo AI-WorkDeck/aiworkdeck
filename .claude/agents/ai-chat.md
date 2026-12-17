@@ -8,7 +8,8 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 职责边界：AI 对话功能本身（编排循环、工具注册分发、记忆、SSE、前端聊天 UI、评测）。AI→编辑器指令链路属 ai-doc-bridge 领域；skill 机制属 plugin-system 领域（但 SkillRouter 在编排循环里有两处旁路接入点）。
 
 ## AI 面板第一屏与「⋯」菜单（方案 B 第一步，2026-12-17，dev-board#2460）
-- 空会话：`chat.homeAsk` 一句话 + 四个常用任务（`homeTasks`：review / batch-check / draft / compare）+ 贴底的唯一输入框。「审合同并修订」= 内置 `contract-review` 工作流（`applyBuiltinWorkflow`，右键切版本照旧）；其余三项只往输入框填起头句。其他内置工作流从技能下拉的药丸进。
+- 空会话：`chat.homeAsk` 一句话 + 四个常用任务（`homeTasks`：review / batch-check / draft / compare）+ 贴底的唯一输入框。其余三项只往输入框填起头句。其他内置工作流从技能下拉的药丸进。
+- 「审合同并修订」点开任务卡（`components/chat/ReviewTaskCard.vue`，纯逻辑在 `utils/reviewTask.js`，方案 B 流程一第 1 步）：从当前 Word（没打开就先列项目里的 Word 让选）首页读出当事人（`getFileText(id,'read')` + `extractParties`），按项目名/文件名只给「可能是乙方」提示、不代选；商业条款默认「只提建议」。开始 = `batchCopyFiles` 复制到同一文件夹 → `renameFile` 成「…-我方修订vN.docx」→ `open-file` 打开 → **等 activeTab 真切到副本才发**（否则 AI 会改对方稿；没切到就报错，再点沿用同一份副本）→ 带 `contract-review` 工作流和立场、分界的那段话发出。分界（负责人 2026-12-17 定）：金额、我方期限、管辖、当事人、签署人进「需要你定」，措辞、定义、操作安排（如返还期限）可直接修订。右键「审合同并修订」仍是工作流版本菜单。三处系统切模式都走 `switchToAgentForTask()`（不持久化）。任务卡发的消息走 `pendingTaskMessage {prompt, display}` 直接进 `handleSubmit`（不经输入框，律师写了一半的草稿不清；被拒时不回填长指令，`handleSubmit` 只有受理才返回 true，卡片带着原选择回来报 `reviewSendFailed`）。关卡片 = 取消：`reviewRunSeq` 在每个等待点核对，正在准备的那次不发。副本建好就记进 `reviewTask.copy`（改名失败、重开卡片都沿用，不留孤儿副本）；树里找不到原文件就不复制（防止落到根目录）；本地模型（Ollama）开始按钮禁用。合同审查 skill 的 F 条与「风险点也挂批注」已写明「用户消息另有交代时按用户的办」，否则任务指令压不过 skill。
 - 模式、模型、编辑规则、高级设置（下一句建议、决策辅助）收进标题栏「⋯」（`components/chat/ChatMoreMenu.vue`，挂在 `.header-actions` 下右对齐）。模式两个开关：「先给计划再动手」=PLAN、「只回答，不改文件」=ASK，都关=AGENT；用户开关会持久化（`setModeById`→`selectMode`），系统替用户切（任务卡、工作流卡）用 `persist:false`。非 AGENT 时输入框工具行有 `.mode-chip`（带 × 回默认），不许删——否则律师会悄悄停在「只回答」里。
 - 没有可用模型时（目录为空且不在加载中）输入框上方一行 `.models-unavailable`，带登录/重试。
 - 地雷：新 .vue 里不能写裸 `<button>`（uni-h5 会换成 uni-button），用 `<component :is="'button'">`；改 chat 语言包要重建 calendar 插件包（`node scripts/build-business-plugins.mjs calendar`，business-bundle-freshness 测试守着）。

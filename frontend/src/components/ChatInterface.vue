@@ -493,7 +493,11 @@
        <!-- 第一屏问事情，不问工具（dev-board#2460 方案 B）：一句话 + 四个常用任务 + 一个输入框 -->
        <view class="empty-top-section">
           <text class="welcome-text">{{ $t('chat.homeAsk') }}</text>
-          <view class="home-tasks">
+          <ReviewTaskCard v-if="reviewTask.open" :file="reviewTask.file" :files="reviewTask.files" :parties="reviewTask.parties"
+                          :parties-loading="reviewTask.partiesLoading" :hint-index="reviewTask.hintIndex" :output-name="reviewTask.outputName"
+                          :busy="reviewTask.busy" :error="reviewTask.error" :blocked="isLocalOnlyProvider ? $t('chat.reviewNeedsCloud') : ''" :choice="reviewTask.choice"
+                          @pick-file="pickReviewFile" @start="startReviewTask" @close="closeReviewTask" />
+          <view v-else class="home-tasks">
              <component :is="'button'" v-for="task in homeTasks" :key="task.id" type="button"
                      class="home-task" :data-home-task="task.id"
                      :title="task.workflow ? $t('chat.builtinWorkflowRightClickHint') : null"
@@ -1028,7 +1032,7 @@ import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
-import { ref, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
+import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath } from '@/services/api.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
@@ -1039,6 +1043,9 @@ import { captureDroppedFiles, importDroppedFile, isPreImportReadError } from '@/
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
+import ReviewTaskCard from './chat/ReviewTaskCard.vue'
+import { batchCopyFiles, renameFile, getFileText } from '@/services/api.js'
+import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
@@ -1088,7 +1095,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -2258,13 +2265,17 @@ export default {
       openWorkflowEditorTab({ workflowId: bw.id, versionId: targetVersionId || bw.activeVersionId || 'default' })
     }
 
+    // 工作流卡片、常用任务、审阅任务卡都要改文件：「只回答」下临时切回智能体，不写进偏好
+    const switchToAgentForTask = () => {
+      if (currentModeId.value !== 'ASK' || isLocalOnlyProvider.value) return
+      const agentMode = availableModes.value.find(m => m.id === 'AGENT')
+      if (agentMode) selectMode(agentMode, { persist: false })
+    }
+
     const applyBuiltinWorkflow = (bw) => {
       if (!bw || !bw.prompt) return
       showSkillDropdown.value = false
-      if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
-        const agentMode = availableModes.value.find(m => m.id === 'AGENT')
-        if (agentMode) selectMode(agentMode, { persist: false })
-      }
+      switchToAgentForTask()
       inputPrompt.value = bw.prompt
       // 卡片点名的工作流随这条消息显式带上（skillIds），不靠后端按触发词猜：
       // 卡片措辞一改、或命中门槛漏了某个动词，技能就静默不生效（tutorial #146）
@@ -2289,13 +2300,155 @@ export default {
         { id: 'compare', title: t('chat.homeTaskCompare'), desc: t('chat.homeTaskCompareDesc'), prompt: t('chat.homeTaskComparePrompt') }
       ]
     })
+    // 「审合同并修订」任务卡（流程一第 1 步）：先问代表哪一方、商业条款怎么处理；
+    // 开始后复制出「…-我方修订vN.docx」、打开它，再带着立场与分界发给合同审查工作流。
+    const reviewTask = reactive({ open: false, file: null, files: [], parties: [], partiesLoading: false, hintIndex: -1, outputName: '', busy: false, error: '', copy: null, choice: null })
+    // 任务卡发出的消息：模型读完整指令，气泡只显示一句人话；不经输入框，律师正在写的草稿原样留着
+    const pendingTaskMessage = ref(null)
+    let reviewTreeCache = []
+    let reviewLoadSeq = 0
+    let reviewRunSeq = 0
+    const reviewSiblingNames = (file) => reviewTreeCache
+      .filter(f => !f.isFolder && String(f.parentId ?? '') === String(file?.parentId ?? ''))
+      .map(f => f.name)
+    const pickReviewFile = async (file) => {
+      const seq = ++reviewLoadSeq
+      const fromTree = reviewTreeCache.find(f => String(f.id) === String(file.id))
+      reviewTask.file = { ...(fromTree || {}), ...file, parentId: fromTree ? fromTree.parentId : file.parentId }
+      reviewTask.parties = []
+      reviewTask.hintIndex = -1
+      reviewTask.error = ''
+      reviewTask.outputName = reviewOutputName(file.name, reviewSiblingNames(reviewTask.file), reviewSuffixFor(file.name))
+      reviewTask.partiesLoading = true
+      try {
+        const res = await getFileText(file.id, 'read')
+        if (seq !== reviewLoadSeq) return
+        const text = res && typeof res === 'object' && 'data' in res ? res.data : res
+        reviewTask.parties = extractParties(typeof text === 'string' ? text : '')
+        reviewTask.hintIndex = guessOurParty(reviewTask.parties, { fileName: file.name, projectName: props.projectName || '' })
+      } catch (e) {
+        // 读不出首页就让律师自己写我们代表谁，不挡路
+        if (seq === reviewLoadSeq) reviewTask.parties = []
+      } finally {
+        if (seq === reviewLoadSeq) reviewTask.partiesLoading = false
+      }
+    }
+    // 中文合同在英文界面里也叫「…-我方修订v1」，文件名不中英混排
+    const reviewSuffixFor = (name) => {
+      const suffix = t('chat.reviewOutputSuffix')
+      return /[\u4e00-\u9fff]/.test(name || '') && !/[\u4e00-\u9fff]/.test(suffix) ? '我方修订' : suffix
+    }
+    const focusInChat = (selector) => nextTick(() => {
+      const el = typeof document !== 'undefined' ? document.querySelector(`.chat-interface ${selector}`) : null
+      if (el && typeof el.focus === 'function') el.focus()
+    })
+    const openReviewTask = async () => {
+      // 上次建好但没打开的副本留着，再开始时接着用（找不到了再复制）
+      const previousCopy = reviewTask.copy
+      Object.assign(reviewTask, { open: true, file: null, files: [], parties: [], partiesLoading: false, hintIndex: -1, outputName: '', busy: false, error: '', copy: null, choice: null })
+      focusInChat('.review-card')
+      const tab = props.activeTab
+      const activeDoc = isContextEligibleTab(tab) && isReviewableDoc(tab.name) ? { id: String(tab.id), name: tab.name } : null
+      if (activeDoc) reviewTask.file = activeDoc
+      try {
+        const resp = props.projectId ? await getProjectFiles(props.projectId, null, true) : []
+        reviewTreeCache = Array.isArray(resp) ? resp : (resp?.data || [])
+      } catch (e) { reviewTreeCache = [] }
+      if (!reviewTask.open) return
+      if (previousCopy && reviewTreeCache.some(f => String(f.id) === previousCopy.id)) reviewTask.copy = previousCopy
+      reviewTask.files = reviewTreeCache.filter(f => !f.isFolder && isReviewableDoc(f.name)).map(f => ({ id: String(f.id), name: f.name, parentId: f.parentId }))
+      if (activeDoc) pickReviewFile(activeDoc)
+    }
+    // 关掉卡片就是取消：正在准备的这一次在下一个等待点停下，不发消息
+    const closeReviewTask = () => {
+      reviewLoadSeq++
+      reviewRunSeq++
+      reviewTask.open = false
+      reviewTask.busy = false
+      focusInChat('[data-home-task="review"]')
+    }
+    const waitForActiveTab = (fileId, timeoutMs = 15000) => new Promise((resolve) => {
+      if (String(props.activeTab?.id) === String(fileId)) return resolve(true)
+      const timer = setTimeout(() => { stop(); resolve(false) }, timeoutMs)
+      const stop = watch(() => props.activeTab && props.activeTab.id, (id) => {
+        if (String(id) === String(fileId)) { clearTimeout(timer); stop(); resolve(true) }
+      })
+    })
+    const startReviewTask = async ({ party, commercial, choice }) => {
+      const file = reviewTask.file
+      if (!file || reviewTask.busy || !props.projectId || isLocalOnlyProvider.value) return
+      reviewTask.choice = choice || null
+      const run = ++reviewRunSeq
+      const cancelled = () => run !== reviewRunSeq || !reviewTask.open
+      reviewTask.busy = true
+      reviewTask.error = ''
+      const outputName = reviewTask.outputName
+      try {
+        if (!(await ensureAiAccount()) || cancelled()) return
+        // 树没读到（拿不到所在文件夹）就不复制：不然副本会落到项目根目录
+        if (!reviewTreeCache.some(f => String(f.id) === String(file.id))) {
+          const resp = await getProjectFiles(props.projectId, null, true)
+          reviewTreeCache = Array.isArray(resp) ? resp : (resp?.data || [])
+          if (cancelled()) return
+          const found = reviewTreeCache.find(f => String(f.id) === String(file.id))
+          if (!found) throw new Error('source file not in tree')
+          file.parentId = found.parentId
+        }
+        // 上一次已经建出副本、只是没打开：沿用它，不再多复制一份
+        let copy = reviewTask.copy && reviewTask.copy.sourceId === String(file.id) ? reviewTask.copy : null
+        if (!copy) {
+          const res = await batchCopyFiles(props.projectId, [Number(file.id)], file.parentId ?? null)
+          const created = (res?.data?.files || res?.files || [])[0]
+          if (!created || created.id == null) throw new Error('copy returned no file')
+          copy = { id: String(created.id), name: created.name || '', sourceId: String(file.id), renamed: false }
+          reviewTask.copy = copy
+          emit('files-imported', { projectId: props.projectId })
+          if (cancelled()) return
+        }
+        if (!copy.renamed) {
+          const renamed = await renameFile(props.projectId, copy.id, outputName)
+          copy.name = renamed?.data?.name || renamed?.name || outputName
+          copy.renamed = true
+          emit('files-imported', { projectId: props.projectId })
+          if (cancelled()) return
+        }
+        const finalName = copy.name
+        emit('open-file', { name: finalName, fileId: copy.id })
+        // 没切到副本就不发：否则 AI 会在对方稿上改
+        const opened = await waitForActiveTab(copy.id)
+        if (cancelled()) return
+        if (!opened) {
+          reviewTask.error = t('chat.reviewOpenFailed', { output: finalName })
+          return
+        }
+        const workflow = builtinQuickWorkflows.value.find(w => w.id === 'contract-review')
+        switchToAgentForTask()
+        pendingTaskMessage.value = {
+          prompt: buildReviewPrompt(t, { outputName: finalName, sourceName: file.name, party, commercial }),
+          display: t(commercial === 'edit' ? 'chat.reviewDisplayEdit' : 'chat.reviewDisplaySuggest', { output: finalName, party: party.label ? partyOptionLabel(party) : party.name }),
+        }
+        pendingWorkflowSkillId.value = workflow ? workflow.id : 'contract-review'
+        reviewTask.open = false
+        const accepted = await handleSubmit()
+        if (!accepted) {
+          // 没发出去（余额不足、上传中等）：卡片回来，选择都在，副本也留着
+          reviewTask.open = true
+          reviewTask.error = t('chat.reviewSendFailed', { output: finalName })
+        }
+      } catch (e) {
+        console.warn('[review-task] start failed', e)
+        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
+      } finally {
+        pendingTaskMessage.value = null
+        if (run === reviewRunSeq) reviewTask.busy = false
+      }
+    }
+
     const applyHomeTask = (task) => {
       if (!task) return
+      if (task.id === 'review') return openReviewTask()
       if (task.workflow) return applyBuiltinWorkflow(task.workflow)
-      if (currentModeId.value === 'ASK' && !isLocalOnlyProvider.value) {
-        const agentMode = availableModes.value.find(m => m.id === 'AGENT')
-        if (agentMode) selectMode(agentMode, { persist: false })
-      }
+      switchToAgentForTask()
       inputPrompt.value = task.prompt
       if (richInput.value) {
         const existingTags = Array.from(richInput.value.querySelectorAll('[data-file-id]'))
@@ -2863,6 +3016,8 @@ export default {
     }
 
     const handleSubmit = async (requestedMode = 'steer') => {
+      const taskMessage = pendingTaskMessage.value
+      pendingTaskMessage.value = null
       dropComponentPending()
       // 插件镜像会话只读（dev-board#298）：输入区已换成说明条，这里再拦一道
       // 兜住空态输入框等旁路（后端对镜像会话追加也会拒，这是省一次报错）
@@ -2926,6 +3081,13 @@ export default {
         }
         text = plainTextOf(textClone)
         displayText = plainTextOf(displayClone)
+      }
+      // 任务卡发出的长指令：模型读全文，气泡只显示一句人话（审阅任务卡）
+      if (taskMessage) {
+        text = taskMessage.prompt
+        hasAuthoredText = true
+        displayText = taskMessage.display
+        contentHtml = escapeHtml(taskMessage.display)
       }
 
       const hasImages = pastedImages.value.length > 0
@@ -3131,6 +3293,8 @@ export default {
         // the kept draft across a reload too, so the lawyer doesn't lose the question they typed.
         // On the first message the welcome box is swapped for the bottom box, so the visible box can be empty here
         // although the draft was "kept": put the question back where the lawyer can see it.
+        // 任务卡的指令不回填输入框：卡片自己回来报错
+        if (taskMessage) return false
         const visibleText = richInput.value ? (richInput.value.innerText || '').trim() : ''
         const refusedText = visibleText || displayText || prompt
         if (!visibleText && refusedText) { await nextTick(); applyRecall(refusedText) }
@@ -3160,7 +3324,8 @@ export default {
         decisionAssistEnabled: syncDecisionAssistPreference(),
         decisionAssistOwner,
       }
-      const draftUnchanged = shouldClearChatDraft(attempt, currentDraft)
+      // 任务卡的消息不是输入框里的草稿：律师写了一半的话不跟着清掉
+      const draftUnchanged = !taskMessage && shouldClearChatDraft(attempt, currentDraft)
       if (draftUnchanged) {
         inputPrompt.value = ''
         // 草稿没了，挂在草稿上的三个瞬态也一并复位（K15/K16）
@@ -3187,6 +3352,7 @@ export default {
       await restoreCarriedTags(contextFilesToShow, { clearText: draftUnchanged })
 
       scrollToBottom()
+      return true
     }
 
     // ---- 长任务可控（停止本轮 / 停止单个后台任务）----
@@ -5126,6 +5292,11 @@ export default {
        signInForModels,
        homeTasks,
        applyHomeTask,
+       reviewTask,
+       pickReviewFile,
+       openReviewTask,
+       closeReviewTask,
+       startReviewTask,
        // Agent Mode
        currentModeId,
        selectMode,
