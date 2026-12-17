@@ -83,10 +83,13 @@ window.uni = {
     if (/\/files\/batch\/copy$/.test(String(url))) {
       window.copyCalls = [...(window.copyCalls || []), data]
       if (window.copyFails) return success?.({ statusCode: 500, data: { code: 500, message: 'disk full' } })
-      return success?.({ statusCode: 200, data: { code: 0, data: { files: [{ id: 901, name: 'copy.docx', parentId: data.targetParentId }] } } })
+      const done = () => success?.({ statusCode: 200, data: { code: 0, data: { files: [{ id: 901, name: 'copy.docx', parentId: data.targetParentId }] } } })
+      if (window.copyDelayMs) return setTimeout(done, window.copyDelayMs)
+      return done()
     }
     if (/\/files\/[^/]+\/rename$/.test(String(url))) {
       window.renameCalls = [...(window.renameCalls || []), { url, data }]
+      if (window.renameFailsOnce) { window.renameFailsOnce = false; return success?.({ statusCode: 500, data: { code: 500, message: 'locked' } }) }
       return success?.({ statusCode: 200, data: { code: 0, data: { id: 901, name: data.name } } })
     }
     if (/\/api\/projects\/[^/]+\/files/.test(String(url))) {
@@ -99,6 +102,7 @@ window.fetch = async (url, options = {}) => {
   if (String(url).endsWith('/api/agent/chat')) {
     const payload = JSON.parse(options.body)
     window.chatPosts.push(payload)
+    if (window.chatRefuse) return new Response('{}', { status: 402, headers: { 'Content-Type': 'application/json' } })
     const state = window.nextReceiptState
     const receipt = { status: 'accepted', messageId: payload.clientRequestId, state, submissionMode: payload.submissionMode, runId: 'fixture-run', sequence: 1 }
     if (state === 'pending') {

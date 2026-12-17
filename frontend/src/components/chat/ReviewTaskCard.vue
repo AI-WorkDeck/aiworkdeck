@@ -3,7 +3,7 @@
 <!-- 「审合同并修订」任务卡（dev-board#2460 方案 B 流程一第 1 步）：只问我们代表哪一方、
      商业条款怎么处理，修改写进「…-我方修订vN.docx」。数据由 ChatInterface 读好传进来。 -->
 <template>
-  <view class="review-card" role="group" :aria-label="title" @keydown.esc.stop="$emit('close')">
+  <view class="review-card" role="group" tabindex="-1" :aria-label="title" @keydown.esc.stop="$emit('close')">
     <view class="review-head">
       <text class="review-title">{{ title }}</text>
       <component :is="'button'" type="button" class="review-close" :aria-label="$t('chat.reviewClose')" @click="$emit('close')">×</component>
@@ -38,8 +38,9 @@
       <text class="review-note">{{ $t('chat.reviewOutputNote', { output: outputName }) }}</text>
       <text v-if="error" class="review-error" role="alert">{{ error }}</text>
       <view class="review-actions">
-        <component :is="'button'" type="button" class="review-start" :disabled="!ready || busy" @click="start">{{ busy ? $t('chat.reviewStarting') : $t('chat.reviewStart') }}</component>
-        <text v-if="!ready && !partiesLoading" class="review-muted">{{ $t('chat.reviewNeedParty') }}</text>
+        <component :is="'button'" type="button" class="review-start" :disabled="!ready || busy || !!blocked" @click="start">{{ busy ? $t('chat.reviewStarting') : $t('chat.reviewStart') }}</component>
+        <text v-if="blocked" class="review-muted">{{ blocked }}</text>
+        <text v-else-if="!ready && !partiesLoading" class="review-muted">{{ $t('chat.reviewNeedParty') }}</text>
       </view>
     </template>
   </view>
@@ -59,10 +60,15 @@ export default {
     outputName: { type: String, default: '' },
     busy: { type: Boolean, default: false },
     error: { type: String, default: '' },
+    // 非空时不能开始（例如本机模型只能回答、改不了文档），显示这句原因
+    blocked: { type: String, default: '' },
+    // 上次点开始时的选择：发送没成功、卡片重新出现时原样带回
+    choice: { type: Object, default: null },
   },
   emits: ['pick-file', 'start', 'close'],
   data() {
-    return { partyIndex: -1, customParty: '', commercial: 'suggest' }
+    const c = this.choice || {}
+    return { partyIndex: c.partyIndex ?? -1, customParty: c.customParty || '', commercial: c.commercial || 'suggest' }
   },
   computed: {
     title() {
@@ -83,13 +89,15 @@ export default {
     optionLabel: partyOptionLabel,
     start() {
       if (!this.ready || this.busy) return
-      this.$emit('start', { party: this.party, commercial: this.commercial })
+      this.$emit('start', { party: this.party, commercial: this.commercial,
+        choice: { partyIndex: this.partyIndex, customParty: this.customParty, commercial: this.commercial } })
     },
   },
 }
 </script>
 
 <style scoped>
+.review-card:focus { outline: none; }
 .review-card { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .review-title { font-size: var(--awd-font-size-body); font-weight: 600; color: var(--awd-text); min-width: 0; overflow-wrap: anywhere; }
@@ -115,7 +123,7 @@ export default {
 .review-chip[aria-pressed='true'] { border-color: var(--awd-accent-text); color: var(--awd-accent-text); }
 .review-chip[aria-pressed='true']::before { visibility: visible; }
 .review-hint-done { visibility: hidden; }
-.review-chip:focus-visible, .review-file:focus-visible, .review-close:focus-visible, .review-start:focus-visible, .review-input:focus-visible {
+.review-chip:focus-visible, .review-file:focus-visible, .review-close:focus-visible, .review-start:focus-visible, .review-input:focus-within {
   outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 2px; box-shadow: 0 0 0 1px var(--awd-surface);
 }
 .review-input { padding: 6px 10px; font-size: var(--awd-panel-fs); color: var(--awd-text); background: var(--awd-surface); border: 1px solid var(--awd-border-strong); border-radius: var(--awd-radius-md); }
