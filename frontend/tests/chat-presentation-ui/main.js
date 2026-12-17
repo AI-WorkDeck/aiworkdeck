@@ -74,6 +74,21 @@ window.uni = {
       }
       return success?.({ statusCode: 200, data: { code: 0, data: { items: window.inboxItems, runId: 'fixture-run', status: 'RUNNING' } } })
     }
+    // 「审合同并修订」任务卡（review-task.mjs）：读首页、复制、改名都记下来供断言
+    if (/\/api\/files\/[^/]+\/text/.test(String(url))) {
+      const id = String(url).split('/api/files/')[1].split('/')[0]
+      const text = (window.fileTexts || {})[id]
+      return text == null ? success?.({ statusCode: 500, data: { code: 500, message: 'unreadable' } }) : success?.({ statusCode: 200, data: { code: 0, data: text } })
+    }
+    if (/\/files\/batch\/copy$/.test(String(url))) {
+      window.copyCalls = [...(window.copyCalls || []), data]
+      if (window.copyFails) return success?.({ statusCode: 500, data: { code: 500, message: 'disk full' } })
+      return success?.({ statusCode: 200, data: { code: 0, data: { files: [{ id: 901, name: 'copy.docx', parentId: data.targetParentId }] } } })
+    }
+    if (/\/files\/[^/]+\/rename$/.test(String(url))) {
+      window.renameCalls = [...(window.renameCalls || []), { url, data }]
+      return success?.({ statusCode: 200, data: { code: 0, data: { id: 901, name: data.name } } })
+    }
     if (/\/api\/projects\/[^/]+\/files/.test(String(url))) {
       return success?.({ statusCode: 200, data: window.projectFiles })
     }
@@ -115,7 +130,10 @@ const chat = ref()
 window.chatFixtureProps = reactive({ projectId: '1', projectName: '合同审查 · 对话展示' })
 const workflowRequest = ref(null)
 const app = createApp({ setup: () => () => [
-  h(ChatInterface, { ref: chat, ...window.chatFixtureProps }),
+  h(ChatInterface, { ref: chat, ...window.chatFixtureProps, onOpenFile: (f) => {
+    window.openedFiles = [...(window.openedFiles || []), f]
+    if (window.autoOpenFiles !== false) window.chatFixtureProps.activeTab = { id: String(f.fileId), name: f.name, fileType: 'docx' }
+  } }),
   workflowRequest.value && h('div', { class: 'fixture-workflow-tab', style: 'position:fixed;inset:0;z-index:3000;background:var(--awd-surface);' }, [
     h(BuiltinWorkflowEditor, { projectId: window.chatFixtureProps.projectId, request: workflowRequest.value, onClose: () => { workflowRequest.value = null } })
   ])

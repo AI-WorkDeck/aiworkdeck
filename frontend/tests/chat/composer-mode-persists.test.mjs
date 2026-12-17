@@ -43,5 +43,6 @@ test('the user choosing a mode stores it; a switch made for the user does not', 
 
 test('the local-provider fallback and the workflow card switch do not persist', () => {
   assert.match(chat, /selectMode\(ALL_MODES\.find\(m => m\.id === 'ASK'\), \{ persist: false \}\)/)
-  assert.equal((chat.match(/if \(agentMode\) selectMode\(agentMode, \{ persist: false \}\)/g) || []).length, 2, 'workflow card and home task both switch without persisting')
+  assert.equal((chat.match(/if \(agentMode\) selectMode\(agentMode, \{ persist: false \}\)/g) || []).length, 1, 'one helper switches without persisting')
+  assert.ok((chat.match(/switchToAgentForTask\(\)/g) || []).length >= 3, 'workflow card, home task and review task card all use it')
 })

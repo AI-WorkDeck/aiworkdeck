@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 「审合同并修订」任务卡（dev-board#2460 方案 B 流程一第 1 步）：真 ChatInterface，合成的文件与 HTTP。
+import assert from 'node:assert/strict'
+import { readFileSync, mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import puppeteer from 'puppeteer-core'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const fixture = fileURLToPath(new URL('./', import.meta.url))
+const shots = process.env.SHOT_DIR || '/tmp/review-task-ui'
+mkdirSync(shots, { recursive: true })
+const source = readFileSync(`${root}src/App.vue`, 'utf8')
+const tokens = source.slice(source.indexOf("html,\nhtml[data-theme='light']"), source.indexOf('</style>', source.indexOf("html,\nhtml[data-theme='light']")))
+const server = await createServer({ configFile: false, root: fixture, plugins: [vue()], resolve: { alias: { '@': `${root}src` }, dedupe: ['vue'] }, server: { host: '127.0.0.1', port: 0, fs: { allow: [root] } } })
+await server.listen()
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })
+const page = await browser.newPage()
+const errors = []
+page.on('pageerror', e => errors.push(e.message))
+
+const NDA = '保密协议\n甲方（披露方）：东岳电子科技股份有限公司\n乙方（接收方）：星河精密制造（苏州）有限公司\n鉴于双方拟就合作进行洽谈……\n甲方（盖章）：　　　　乙方（盖章）：'
+const SOURCE = '东岳电子-保密协议-对方稿.docx'
+const FILES = [{ id: 7, name: SOURCE, parentId: 3, isFolder: false }, { id: 8, name: '备忘.pdf', parentId: 3, isFolder: false }, { id: 3, name: '合同', parentId: null, isFolder: true }]
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const text = sel => page.$eval(sel, el => el.innerText.trim())
+const panel = name => page.$eval('.chat-interface', el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }).then(r => page.screenshot({ path: `${shots}/${name}.png`, clip: { x: r.x, y: r.y, width: r.width, height: Math.min(r.height, 640) } }))
+
+async function load({ lang = 'zh-CN', theme = 'light', width = 380, activeTab = { id: '7', name: SOURCE, fileType: 'docx' }, files = FILES, texts = { 7: NDA } } = {}) {
+  await page.setViewport({ width, height: 820, deviceScaleFactor: 2 })
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?lang=${lang}`)
+  await page.waitForFunction(() => window.ready)
+  await page.addStyleTag({ content: `${tokens}\nhtml,body,#app{margin:0;height:100%;font-family:system-ui;}*{box-sizing:border-box;}view,scroll-view{display:block;}text{display:inline;}#app{height:100dvh;}` })
+  await page.evaluate(({ theme, activeTab, files, texts }) => {
+    document.documentElement.dataset.theme = theme
+    window.projectFiles = files
+    window.fileTexts = texts
+    window.copyCalls = []; window.renameCalls = []; window.openedFiles = []; window.chatPosts = []
+    window.copyFails = false; window.autoOpenFiles = true
+    window.chatFixtureProps.activeTab = activeTab
+    window.chat.loadMessages('synthetic-empty', [])
+  }, { theme, activeTab, files, texts })
+  await page.waitForSelector('[data-home-task="review"]')
+}
+const openCard = async () => {
+  await page.click('[data-home-task="review"]')
+  await page.waitForSelector('.review-card')
+}
+const startDisabled = () => page.$eval('.review-start', el => el.disabled)
+
+try {
+  // 1. 打开了对方稿：读出两方，只提示不代选，没选不能开始
+  await load()
+  await openCard()
+  await page.waitForSelector('[data-party="1"]')
+  assert.equal(await text('.review-title'), '审《东岳电子-保密协议-对方稿》')
+  assert.deepEqual(await page.$$eval('[data-party]', els => els.map(e => e.innerText.trim())), ['甲方 · 东岳电子（披露方）', '乙方 · 星河精密（接收方）'])
+  assert.deepEqual(await page.$$eval('[data-party]', els => els.map(e => e.getAttribute('aria-pressed'))), ['false', 'false'], '不替律师选')
+  assert.match(await text('.review-card'), /可能是乙方。请点一下确认。/)
+  assert.match(await text('.review-card'), /修改写进新文件“东岳电子-保密协议-我方修订v1.docx”，对方稿不动。/)
+  assert.equal(await page.$eval('[data-commercial="suggest"]', el => el.getAttribute('aria-pressed')), 'true', '默认只提建议')
+  assert.equal(await startDisabled(), true)
+  assert.match(await text('.review-actions'), /先选我们代表哪一方/)
+  assert.equal(await page.$eval('.review-start', el => getComputedStyle(el).borderStyle), 'dashed', '不可点是虚线')
+  await panel('review-light-initial')
+
+  // 2. 键盘：Tab 走到选项，空格选中；Esc 关卡片回到常用任务
+  const box = sel => page.$eval(sel, el => { const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width)] })
+  const before = { chip: await box('[data-party="1"]'), start: await box('.review-start') }
+  await page.focus('[data-party="0"]')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.party), '1')
+  await page.keyboard.press('Space')
+  assert.equal(await page.$eval('[data-party="1"]', el => el.getAttribute('aria-pressed')), 'true')
+  assert.deepEqual({ chip: await box('[data-party="1"]'), start: await box('.review-start') }, before, '选中不改布局')
+  assert.equal(await startDisabled(), false)
+  assert.equal(await page.$eval('.review-hint-done', el => getComputedStyle(el).visibility), 'hidden', '选了以后提示隐去（留位置不跳）')
+  await panel('review-light-picked-focus')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.review-card'))
+  assert.ok(await page.$('[data-home-task="review"]'))
+
+  // 3. 开始：复制到同一文件夹、改名 v1、打开副本，再带着立场与分界、合同审查工作流发出去
+  await openCard()
+  await page.waitForSelector('[data-party="1"]')
+  await page.click('[data-party="1"]')
+  await page.click('.review-start')
+  await page.waitForFunction(() => window.chatPosts.length > 0, { timeout: 10000 })
+  const state = await page.evaluate(() => ({ copy: window.copyCalls, rename: window.renameCalls, opened: window.openedFiles, post: window.chatPosts[0] }))
+  assert.deepEqual(state.copy, [{ fileIds: [7], targetParentId: 3 }])
+  assert.equal(state.rename[0].data.name, '东岳电子-保密协议-我方修订v1.docx')
+  assert.deepEqual(state.opened, [{ name: '东岳电子-保密协议-我方修订v1.docx', fileId: '901' }])
+  assert.ok(state.post.skillIds.includes('contract-review'), JSON.stringify(state.post.skillIds))
+  assert.match(state.post.message, /审阅“东岳电子-保密协议-我方修订v1.docx”/)
+  assert.match(state.post.message, /“东岳电子-保密协议-对方稿.docx”不动/)
+  assert.match(state.post.message, /我方是乙方星河精密制造（苏州）有限公司（接收方）/)
+  assert.match(state.post.message, /文档里一律不改/)
+  assert.match(state.post.message, /返还期限/)
+  assert.equal(await page.$('.review-card'), null, '发出后卡片收起')
+
+  // 4. 可以直接改
+  await load()
+  await openCard()
+  await page.waitForSelector('[data-party="0"]')
+  await page.click('[data-party="0"]')
+  await page.click('[data-commercial="edit"]')
+  await page.click('.review-start')
+  await page.waitForFunction(() => window.chatPosts.length > 0, { timeout: 10000 })
+  const editMsg = await page.evaluate(() => window.chatPosts[0].message)
+  assert.match(editMsg, /商业条款可以直接修订/)
+  assert.doesNotMatch(editMsg, /一律不改/)
+
+  // 5. 没打开文档：先选审哪一份，只列 Word
+  await load({ activeTab: null })
+  await openCard()
+  await page.waitForSelector('.review-file')
+  assert.equal(await text('.review-title'), '审合同并修订')
+  assert.deepEqual(await page.$$eval('.review-file', els => els.map(e => e.innerText.trim())), [SOURCE])
+  await panel('review-light-pick-file')
+  await page.click('.review-file')
+  await page.waitForSelector('[data-party="1"]')
+
+  // 6. 项目里没有 Word 文件
+  await load({ activeTab: null, files: [FILES[1]] })
+  await openCard()
+  await page.waitForFunction(() => /这个项目里还没有 Word 文件/.test(document.querySelector('.review-card')?.innerText || ''))
+
+  // 7. 首页读不出当事人：自己写
+  await load({ texts: { 7: '一份没有当事人行的文件' } })
+  await openCard()
+  await page.waitForSelector('.review-input')
+  assert.equal(await startDisabled(), true)
+  await page.type('.review-input input, input.review-input', '乙方，接收方')
+  await page.waitForFunction(() => !document.querySelector('.review-start').disabled)
+
+  // 8. 复制失败：说清对方稿没动，可以再点
+  await load()
+  await page.evaluate(() => { window.copyFails = true })
+  await openCard()
+  await page.waitForSelector('[data-party="1"]')
+  await page.click('[data-party="1"]')
+  await page.click('.review-start')
+  await page.waitForSelector('.review-error')
+  assert.match(await text('.review-error'), /没能建出“东岳电子-保密协议-我方修订v1.docx”。对方稿没动/)
+  assert.equal(await startDisabled(), false)
+  assert.equal(await page.evaluate(() => window.chatPosts.length), 0)
+  await panel('review-light-error')
+
+  // 9. 副本没能打开：不发（否则会在对方稿上改），再点沿用同一份副本
+  await load()
+  await page.evaluate(() => { window.autoOpenFiles = false })
+  await openCard()
+  await page.waitForSelector('[data-party="1"]')
+  await page.click('[data-party="1"]')
+  await page.click('.review-start')
+  await page.waitForSelector('.review-error', { timeout: 20000 })
+  assert.match(await text('.review-error'), /已建出“东岳电子-保密协议-我方修订v1.docx”，但没能打开/)
+  assert.equal(await page.evaluate(() => window.chatPosts.length), 0, '没切到副本不发')
+  await page.evaluate(() => { window.autoOpenFiles = true })
+  await page.click('.review-start')
+  await page.waitForFunction(() => window.chatPosts.length > 0, { timeout: 10000 })
+  assert.equal(await page.evaluate(() => window.copyCalls.length), 1, '沿用已建的副本')
+
+  // 10. 深色、英文、窄栏
+  await load({ theme: 'dark' })
+  await openCard(); await page.waitForSelector('[data-party="1"]'); await page.click('[data-party="1"]')
+  await panel('review-dark-picked')
+  await load({ lang: 'en-US', width: 320 })
+  await openCard(); await page.waitForSelector('[data-party="1"]')
+  assert.equal(await text('.review-title'), 'Review “东岳电子-保密协议-对方稿”')
+  assert.match(await text('.review-card'), /东岳电子-保密协议-our-redline-v1\.docx/)
+  const overflow = await page.$eval('.review-card', el => el.scrollWidth - el.clientWidth)
+  assert.ok(overflow <= 1, `no horizontal overflow at 320px (${overflow})`)
+  await panel('review-en-320')
+  await load({ lang: 'en-US', theme: 'dark', width: 320 })
+  await openCard(); await page.waitForSelector('[data-party="1"]')
+  await panel('review-en-dark-320')
+
+  assert.deepEqual(errors, [])
+  console.log(`PASS: review task card — parties read and never pre-picked, keyboard, Esc, copy/rename/open/send with party and boundary, edit mode, file picker, no Word files, manual party, copy error, open failure guard and copy reuse, dark, English 320px. Shots in ${shots}`)
+} finally {
+  await browser.close()
+  await server.close()
+}
