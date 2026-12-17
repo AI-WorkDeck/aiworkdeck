@@ -19,6 +19,8 @@ An iframe inserted with `src` already set initially has an empty Puppeteer frame
 
 The authenticated `./scripts/quickstart.sh` uses an isolated PostgreSQL volume and ordinary server account/session, with private credential files and an owned Chrome/Edge profile over a debugging pipe. It automatically opens the seeded demo; its dev profile does not grant admin access to every user. `.github/workflows/demo.yml` tests the actual command from a clean checkout. The anonymous Docker demo is retired without deleting existing volumes; see `docs/demo.md` and `docs/local-backend-access.md` for the client matrix and outstanding native platform gates.
 
+Landmine (0.95.0 RC, 2026-12-17): every main-process HTTP call to the local backend must send `X-AWD-Local-Token` (use `requestBackendJson` in `backend-service.js` or the `backend-access-token.js` exports). A call without it gets 403, and callers that read a missing field as a safe default fail silently: `pptx-service.js` `backendSaysInUse` read the 403 as busy forever, so a PPT pack upgrade never restarted the service. Tests that fake the backend must refuse requests without the header, as `service-manager.test.js` does.
+
 ## Electron 45 运行时（dev-board#1624）
 
 桌面壳固定 Electron **45.1.0**（Chromium 156 / Node 24），应用版本号与运行时版本独立。开发安装要求 Node >=22.12.0；桌面 CI/打包使用 Node 24。Electron 42 起不再通过包自身 postinstall 自动下载二进制，项目 postinstall 必须先执行 `install-electron`，再执行既有 DMG/NSIS 补丁；不得用跳过安装脚本掩盖缺少运行时。打包工具链已升级至 `electron-builder ^26.18.0`（dev-board#1661）：Windows 签名配置位于 `build.win.signtoolOptions.sign`，NSIS `/D=` 参数由 `GetDParameter` 按标准无引号尾参数规则解析。

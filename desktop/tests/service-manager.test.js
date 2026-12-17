@@ -304,6 +304,11 @@ test('dev-board#2266 review: the pptx descriptor asks the backend in-use endpoin
   let answer = { code: 0, inUse: true }
   const srv = http.createServer((req, res) => {
     assert.strictEqual(req.url, '/api/packs/pptx-runtime/in-use')
+    // Since dev-board#2446 the backend refuses callers without the per-launch credential, like the real filter.
+    const token = require('../main/services/backend-access-token')
+    if (req.headers[token.TOKEN_HEADER.toLowerCase()] !== token.LAUNCH_TOKEN) {
+      res.writeHead(403, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ code: 403, message: 'LOCAL_CREDENTIAL_REQUIRED' }))
+    }
     if (answer === 500) { res.writeHead(500); return res.end('x') }
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(answer))
   })
