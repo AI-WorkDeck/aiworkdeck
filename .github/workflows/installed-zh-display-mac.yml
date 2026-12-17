@@ -31,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         # PR runs: the target build and the 0.94.4 control (expected to FAIL the display checks).
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{{"label":"dispatch","run":"{0}","sha":"{1}","version":"{2}"}}]', inputs.candidate_run_id, inputs.candidate_sha, inputs.candidate_version) || '[{"label":"target","run":"49934696574","sha":"e1d508c067c63443411269eaad5dc3fb198926b1","version":"0.94.0"},{"label":"control-0.94.4","run":"49404455749","sha":"42d732e130b4b3b566e0c1894dafa6897b1ab622","version":"0.94.4"}]') }}
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('[{{"label":"dispatch","run":"{0}","sha":"{1}","version":"{2}"}}]', inputs.candidate_run_id, inputs.candidate_sha, inputs.candidate_version) || '[{"label":"rc-0.95.0","run":"50026562354","sha":"d3af0b4a9805ca2476d1e425a679b00a00283fe2","version":"0.95.0"},{"label":"control-0.94.4","run":"49404455749","sha":"42d732e130b4b3b566e0c1894dafa6897b1ab622","version":"0.94.4"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
