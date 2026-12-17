@@ -92,6 +92,16 @@ window.uni = {
       if (window.renameFailsOnce) { window.renameFailsOnce = false; return success?.({ statusCode: 500, data: { code: 500, message: 'locked' } }) }
       return success?.({ statusCode: 200, data: { code: 0, data: { id: 901, name: data.name } } })
     }
+    // 结果卡「导出对外稿」（review-task.mjs）
+    if (/\/files\/folder$/.test(String(url))) {
+      window.folderCalls = [...(window.folderCalls || []), data]
+      return success?.({ statusCode: 200, data: { code: 0, data: { id: 950, name: data.name, parentId: data.parentId, isFolder: true } } })
+    }
+    if (/\/files\/[^/]+\/clean-copy$/.test(String(url))) {
+      window.cleanCalls = [...(window.cleanCalls || []), { url, data }]
+      if (window.cleanFails) return success?.({ statusCode: 500, data: { code: 500, message: 'unreadable' } })
+      return success?.({ statusCode: 200, data: { code: 0, data: { id: 902, name: data.name, parentId: data.parentId } } })
+    }
     if (/\/api\/projects\/[^/]+\/files/.test(String(url))) {
       return success?.({ statusCode: 200, data: window.projectFiles })
     }
@@ -144,6 +154,7 @@ const app = createApp({ setup: () => () => [
 ] })
 app.provide('openWorkflowEditorTab', request => { workflowRequest.value = request })
 app.use(i18n)
+app.directive('awd-modal', (await import('../../src/utils/modalEscape.js')).vAwdModal)
 app.mount('#app')
 await nextTick()
 window.chat = chat.value

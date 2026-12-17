@@ -40,6 +40,7 @@ async function load({ query = '', lang = 'zh-CN', theme = 'light', width = 380, 
     window.copyCalls = []; window.renameCalls = []; window.openedFiles = []; window.chatPosts = []
     window.copyFails = false; window.autoOpenFiles = true
     window.copyDelayMs = 0; window.renameFailsOnce = false; window.chatRefuse = false
+    window.folderCalls = []; window.cleanCalls = []; window.cleanFails = false
     window.chatFixtureProps.activeTab = activeTab
     window.chat.loadMessages('synthetic-empty', [])
   }, { theme, activeTab, files, texts })
@@ -236,6 +237,93 @@ try {
   assert.equal(await page.evaluate(() => window.copyCalls.length), 0)
   await panel('review-light-local-model')
 
+  // 16. 结果卡：一句总结、需要你定（采纳 / 不改）、先问客户、导出对外稿（修订稿 + 清洁稿进「对外」）
+  const REPORT = '已按乙方立场审完。\n\n**已完成修订（含批注）**\n1. 第一条 保密信息 — 已收窄。\n\n**需要你定（未改，仅建议）**\n\n'
+    + '1. 第六条 违约金｜人民币伍佰万元｜赔偿直接损失，以伍拾万元为限｜与可能的损失相当\n'
+    + '2. 第三条 保密期限｜永久有效｜一般信息五年；商业秘密保密至公开之日｜永久义务难以履行\n'
+    + '3. 第八条 管辖｜甲方所在地人民法院｜被告住所地人民法院｜对双方对等\n\n说明：第五条改为授权代表。'
+  const loadResult = async (opts = {}) => {
+    await load(opts)
+    await page.evaluate(() => localStorage.setItem('awd.reviewRuns.v1', JSON.stringify({ 'req-1': {
+      projectId: '1', copyId: '901', copyName: '东岳电子-保密协议-我方修订v1.docx', sourceName: '东岳电子-保密协议-对方稿.docx',
+      parentId: 3, startedAt: Date.now() - 128000, finishedAt: Date.now(), decisions: {}, exported: [] } })))
+    await load(opts)
+    await page.evaluate(report => window.chat.loadMessages('review-result', [
+      { id: 'u1', role: 'USER', content: '审阅“东岳电子-保密协议-我方修订v1.docx”……（长指令）', displayContent: '审阅“东岳电子-保密协议-我方修订v1.docx”。我方：乙方 · 星河精密（接收方）。商业条款只提建议。', clientRequestId: 'req-1' },
+      { id: 'a1', role: 'ASSISTANT', content: report },
+    ]), REPORT)
+    await page.waitForSelector('.review-result')
+  }
+  await loadResult()
+  assert.match(await text('.result-summary'), /“东岳电子-保密协议-我方修订v1.docx”里没有改动。对方稿没动。用时 2 分 8 秒。/)
+  assert.match(await text('.review-result'), /需要你定（3 项，文档里还没改）/)
+  assert.equal(await page.$$eval('[data-decision]', els => els.length), 3)
+  const answer = await page.$eval('.assistant-root-wrapper', el => el.innerText.replace(el.querySelector('.review-result').innerText, ''))
+  assert.doesNotMatch(answer, /伍佰万元｜|需要你定（未改/, 'the answer no longer repeats the decision lines')
+  assert.match(answer, /说明：第五条改为授权代表。/)
+  await panel('result-light')
+  await page.click('[data-decision="1"] [data-keep]')
+  await page.waitForFunction(() => /✓ 不改/.test(document.querySelector('[data-decision="1"]').innerText))
+  assert.match(await text('.review-result'), /需要你定（2 项/)
+  await page.click('[data-copy-client]')
+  const copied = await page.evaluate(() => window.copiedText)
+  assert.match(copied, /^以下 2 项想先跟您确认：/)
+  assert.match(copied, /第六条 违约金\n {3}现在：人民币伍佰万元\n {3}建议：赔偿直接损失，以伍拾万元为限/)
+  assert.doesNotMatch(copied, /保密期限/, 'a kept item is not sent to the client')
+  // 采纳：先切到我方修订稿，再只改这一条
+  await page.click('[data-decision="0"] [data-adopt]')
+  await page.waitForFunction(() => window.chatPosts.length > 0, { timeout: 10000 })
+  const adopt = await page.evaluate(() => ({ post: window.chatPosts[0].message, opened: window.openedFiles }))
+  assert.deepEqual(adopt.opened.at(-1), { name: '东岳电子-保密协议-我方修订v1.docx', fileId: '901' })
+  assert.match(adopt.post, /只在“东岳电子-保密协议-我方修订v1.docx”里修订这一条/)
+  assert.match(adopt.post, /第六条 违约金：现在是人民币伍佰万元；建议赔偿直接损失，以伍拾万元为限/)
+  await page.waitForFunction(() => /采纳建议：第六条 违约金/.test(document.querySelector('.chat-interface').innerText))
+  await page.waitForFunction(() => /✓ 已采纳/.test(document.querySelector('[data-decision="0"]')?.innerText || ''))
+  // 刷新以后状态还在
+  await load()
+  await page.evaluate(report => window.chat.loadMessages('review-result', [
+    { id: 'u1', role: 'USER', content: 'x', clientRequestId: 'req-1' }, { id: 'a1', role: 'ASSISTANT', content: report }]), REPORT)
+  await page.waitForSelector('.review-result')
+  assert.match(await text('[data-decision="0"]'), /✓ 已采纳/)
+  assert.match(await text('[data-decision="1"]'), /✓ 不改/)
+  // 导出：焦点落在「导出」，Esc 关闭；导出后结果卡列出两份
+  await page.click('[data-export]')
+  await page.waitForSelector('.export-dialog')
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-export-go')), true)
+  assert.match(await text('.export-dialog'), /还有 1 项商业条款没定，导出稿里按原文保留。/)
+  assert.match(await text('.export-dialog'), /东岳电子-保密协议-清洁稿\.docx/)
+  assert.match(await text('.export-dialog'), /从“东岳电子-保密协议-我方修订v1.docx”导出，“东岳电子-保密协议-对方稿.docx”没有改过。/)
+  await panel('export-light')
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => !document.querySelector('.export-dialog'))
+  await page.click('[data-export]')
+  await page.waitForSelector('[data-export-go]')
+  await page.click('[data-export-go]')
+  await page.waitForFunction(() => !document.querySelector('.export-dialog'), { timeout: 10000 })
+  const exp = await page.evaluate(() => ({ folder: window.folderCalls, clean: window.cleanCalls, copy: window.copyCalls.at(-1) }))
+  assert.deepEqual(exp.folder, [{ parentId: 3, name: '对外' }])
+  assert.deepEqual(exp.copy, { fileIds: [901], targetParentId: 950 })
+  assert.match(exp.clean[0].url, /\/files\/901\/clean-copy$/)
+  assert.deepEqual(exp.clean[0].data, { parentId: 950, name: '东岳电子-保密协议-清洁稿.docx' })
+  assert.match(await text('.result-exported'), /已导出 2 份到“对外”文件夹：\n?东岳电子-保密协议-我方修订v1.docx\n?东岳电子-保密协议-清洁稿.docx/)
+  await panel('result-light-exported')
+  // 清洁稿失败：对话框留着并说清楚
+  await loadResult({ theme: 'dark' })
+  await page.evaluate(() => { window.cleanFails = true })
+  await page.click('[data-export]')
+  await page.waitForSelector('[data-export-go]')
+  await page.click('[data-export-go]')
+  await page.waitForSelector('.export-error')
+  assert.match(await text('.export-error'), /没能导出，请再试一次。/)
+  await panel('export-dark-error')
+  await page.evaluate(() => { window.cleanFails = false })
+  await page.keyboard.press('Escape')
+  await panel('result-dark')
+  await loadResult({ lang: 'en-US', width: 320 })
+  assert.match(await text('.result-summary'), /No edits in “东岳电子-保密协议-我方修订v1.docx”/)
+  assert.ok(await page.$eval('.review-result', el => el.scrollWidth <= el.clientWidth + 1), 'no overflow at 320px')
+  await panel('result-en-320')
+
   // 10. 深色、英文、窄栏
   await load({ theme: 'dark' })
   await openCard(); await page.waitForSelector('[data-party="1"]'); await page.click('[data-party="1"]')
@@ -252,7 +340,7 @@ try {
   await panel('review-en-dark-320')
 
   assert.deepEqual(errors, [])
-  console.log(`PASS: review task card — parties read and never pre-picked, keyboard, Esc, copy/rename/open/send with party and boundary, edit mode, file picker, no Word files, manual party, copy error, open failure guard and copy reuse, cancel on close, double click, rename retry, refused send, local model, focus in/out, dark, English 320px. Shots in ${shots}`)
+  console.log(`PASS: review task card — parties read and never pre-picked, keyboard, Esc, copy/rename/open/send with party and boundary, edit mode, file picker, no Word files, manual party, copy error, open failure guard and copy reuse, cancel on close, double click, rename retry, refused send, local model, focus in/out, result card (summary, decisions adopt/keep, client copy, reload, export redline + clean, export error), dark, English 320px. Shots in ${shots}`)
 } finally {
   await browser.close()
   await server.close()

@@ -2517,6 +2517,16 @@ export function batchMoveFiles(projectId, fileIds, targetParentId) {
 }
 
 // 批量复制文件/文件夹
+// 「导出对外稿 → 清洁稿」（dev-board#2460）：接受全部修订、去掉批注，另存进 parentId 文件夹
+export function cleanCopyFile(projectId, fileId, parentId, name) {
+  return request({
+    url: `/api/projects/${projectId}/files/${fileId}/clean-copy`,
+    method: 'POST',
+    data: { parentId, name },
+    header: { 'Content-Type': 'application/json' },
+  });
+}
+
 export function batchCopyFiles(projectId, fileIds, targetParentId) {
   return request({
     url: `/api/projects/${projectId}/files/batch/copy`,
