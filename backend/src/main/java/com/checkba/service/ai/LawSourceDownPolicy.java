@@ -42,9 +42,17 @@ final class LawSourceDownPolicy {
 
     static final Set<String> WEB_LOOKUP_TOOLS = Set.of("search_web", "browse_url");
 
-    /** 回答里引用了具体条文。 */
-    private static final Pattern STATUTE_CITATION = Pattern.compile(
+    /** 没写法名的条号（第N条 / Article N）。 */
+    private static final Pattern BARE_ARTICLE = Pattern.compile(
             "第\\s*[0-9０-９一二三四五六七八九十百千零〇两]+\\s*条|(?i)\\barticle\\s+\\d+");
+    /** 英文里带法名的条文（Article 577 of the Civil Code / Civil Code, Article 577）。 */
+    private static final Pattern NAMED_ARTICLE_EN = Pattern.compile(
+            "(?i)\\barticle\\s+\\d+\\s+of\\s+(?:the\\s+)?(?:[\\w'’-]+\\s+){0,8}?"
+                    + "(?:law|code|act|regulations?|rules|constitution|interpretation)\\b"
+                    + "|\\b(?:law|code|act)\\s*,?\\s+article\\s+\\d+");
+    /** 回答在说合同 / 协议本身：裸条号多半是合同条款（「第三条 保密期限」），不当法条。 */
+    private static final Pattern CONTRACT_CONTEXT = Pattern.compile(
+            "合同|协议|(?i)\\b(?:agreement|contract|nda)s?\\b");
     /** 已有「未核实」类标注。 */
     private static final Pattern UNVERIFIED_MARK = Pattern.compile(
             "未核实|待核实|未经核实|无法核实|未能核实|尚未核实|需核实|需要核实|有待核实|请核实|建议核实|非权威来源"
@@ -186,10 +194,20 @@ final class LawSourceDownPolicy {
     }
 
     /**
+     * 回答引用了具体法条：带法名的引用（《民法典》第577条、民法典577条、Article 577 of the Civil Code）一律算；
+     * 裸条号只在回答没谈合同 / 协议时才算——审合同的汇报满是「第三条」「第六条」，那是合同条款，不是法条。
+     */
+    static boolean citesStatute(String answer) {
+        if (answer == null) return false;
+        if (!LawCitation.findAll(answer).isEmpty() || NAMED_ARTICLE_EN.matcher(answer).find()) return true;
+        return BARE_ARTICLE.matcher(answer).find() && !CONTRACT_CONTEXT.matcher(answer).find();
+    }
+
+    /**
      * 收尾检查：不可用态下，回答提到具体条文却没有未核实标注、或自称已核实时，返回一次性提醒并置位；其余 null。
      */
     synchronized String finalAnswerReminder(String answer) {
-        if (!down || finalReminded || answer == null || !STATUTE_CITATION.matcher(answer).find()) return null;
+        if (!down || finalReminded || answer == null || !citesStatute(answer)) return null;
         boolean marked = UNVERIFIED_MARK.matcher(answer).find();
         boolean claimsVerified = VERIFIED_CLAIM.matcher(answer).find();
         if (marked && !claimsVerified) return null;
