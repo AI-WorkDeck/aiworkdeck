@@ -158,6 +158,9 @@ class FileReviewToolsTest {
         String row = out.lines().filter(l -> l.contains("(fileId=11)")).findFirst().orElseThrow();
         assertTrue(row.contains("｜结论：可解除｜第3条 控制权｜「控制权」｜乙方可 解除｜要做：交割前取得乙方书面同意"), row);
         assertTrue(out.indexOf("未读 1 份") < out.indexOf("未发现相关内容的"), "未读的原因不能排在长名单后面被截掉：" + out);
+        // 英文界面：结论、说明、下一步要回英文（实测模型把问题写成中英混合，按问题语言判断不可靠）
+        assertTrue(com.checkba.service.AppLanguageScope.call("en-US", FileReviewTools::answerLanguageLine).contains("in English"));
+        assertEquals("", com.checkba.service.AppLanguageScope.call("zh-CN", FileReviewTools::answerLanguageLine));
     }
 
     @Test
