@@ -161,6 +161,13 @@ class FileReviewToolsTest {
         // 英文界面：结论、说明、下一步要回英文（实测模型把问题写成中英混合，按问题语言判断不可靠）
         assertTrue(com.checkba.service.AppLanguageScope.call("en-US", FileReviewTools::answerLanguageLine).contains("in English"));
         assertEquals("", com.checkba.service.AppLanguageScope.call("zh-CN", FileReviewTools::answerLanguageLine));
+        // 英文结论放得下（12 字上限曾把「Consent required」截成「Consent requ…」）
+        ProjectFile f = new ProjectFile();
+        f.setId(1L);
+        f.setName("a.docx");
+        FileReviewTools.Item item = new FileReviewTools.Item(f, "a.docx");
+        item.record(new FileReviewTools.Part(item, "x", 0, 1), true, "c", "q", "n", "Consent required", "t");
+        assertEquals("Consent required", item.result);
     }
 
     @Test
