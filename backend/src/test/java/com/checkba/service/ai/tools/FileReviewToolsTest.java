@@ -70,17 +70,19 @@ class FileReviewToolsTest {
             public Response<AiMessage> generate(List<ChatMessage> messages) {
                 String prompt = ((UserMessage) messages.get(0)).singleText();
                 synchronized (prompts) { prompts.add(prompt); }
-                Matcher m = Pattern.compile("<<<[0-9a-f]+#(\\d+)>>> [^\\n]*\\n([^<]*)").matcher(prompt);
+                Matcher m = Pattern.compile("<<<([0-9a-f]+#(\\d+))>>> [^\\n]*\\n([^<]*)").matcher(prompt);
                 List<String> out = new ArrayList<>();
                 boolean drop = dropFirst.getAndSet(false);
                 while (m.find()) {
-                    int k = Integer.parseInt(m.group(1));
+                    int k = Integer.parseInt(m.group(2));
                     if (drop && k == 1) continue;
-                    String body = m.group(2);
+                    String body = m.group(3);
+                    // 实测 qwen3.7-flash 会把分隔行整段抄成编号（"k":"<tag>#3"）：单号照这样写，双号写数字
+                    String kv = k % 2 == 1 ? "\"" + m.group(1) + "\"" : String.valueOf(k);
                     Matcher q = Pattern.compile("[^。\\n]*(?:实际控制人保持不变|控制权)[^。\\n]*").matcher(body);
                     out.add(q.find()
-                            ? "{\"k\":" + k + ",\"found\":true,\"clause\":\"第3条\",\"quote\":\"" + q.group() + "\",\"note\":\"可解除\"}"
-                            : "{\"k\":" + k + ",\"found\":false,\"clause\":\"\",\"quote\":\"\",\"note\":\"\"}");
+                            ? "{\"k\":" + kv + ",\"found\":true,\"clause\":\"第3条\",\"quote\":\"" + q.group() + "\",\"note\":\"可解除\"}"
+                            : "{\"k\":" + kv + ",\"found\":false,\"clause\":\"\",\"quote\":\"\",\"note\":\"\"}");
                 }
                 return Response.from(AiMessage.from("[" + String.join(",", out) + "]"));
             }
@@ -256,5 +258,18 @@ class FileReviewToolsTest {
         assertTrue(out.startsWith("已读 0 / 5 份"), out);
         assertTrue(out.contains("核查未完成"), out);
         assertTrue(out.contains("有相关内容的 0 份"), "迟到的结论不得写入：" + out);
+    }
+
+    @Test
+    @DisplayName("超过 300 字的真实摘录截短后仍算逐字存在，不误标「未能逐字找到」")
+    void longQuoteIsNotFlaggedAfterCapping() {
+        String clause = "如甲方控股股东或实际控制人发生变更".repeat(30);
+        FileReviewTools.Item it = new FileReviewTools.Item(row(31L, "长条款.docx", null, false), "长条款.docx");
+        it.text = "第3条\n" + clause + "。";
+        it.split();
+        it.record(it.parts.get(0), true, "第3条", clause, "可解除");
+        it.settle();
+        assertTrue(it.quote.endsWith("…"), it.quote);
+        assertTrue(!it.quoteUnverified);
     }
 }
