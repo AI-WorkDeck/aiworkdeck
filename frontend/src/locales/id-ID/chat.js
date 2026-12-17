@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "revisi-kami-",
   "reviewStartFailed": "Tidak bisa membuat “{output}”. Draf pihak lawan tidak berubah. Coba lagi.",
   "reviewOpenFailed": "“{output}” sudah dibuat tetapi tidak bisa dibuka. Buka dari penjelajah, lalu klik Mulai tinjau.",
+  "reviewDisplaySuggest": "Tinjau “{output}”. Kami mewakili {party}. Ketentuan komersial: saran saja.",
+  "reviewDisplayEdit": "Tinjau “{output}”. Kami mewakili {party}. Ketentuan komersial: ubah langsung.",
   "reviewPromptTarget": "Tinjau “{output}”. Ini salinan revisi kami dari “{source}”. Lakukan semua perubahan hanya di salinan ini; jangan ubah “{source}”.",
   "reviewPromptParty": "Kami mewakili {party}. Posisi kami sudah pasti; jangan tanyakan lagi.",
   "reviewPromptCommercialSuggest": "Ketentuan komersial hanya disarankan; pengacara yang memutuskan. Jangan ubah apa pun di dokumen yang menyangkut nilai uang, jangka waktu yang menjadi beban kami (seperti masa kerahasiaan atau larangan merekrut), penyelesaian sengketa dan forum, para pihak, atau penanda tangan. Cantumkan setiap butir di akhir laporan di bawah “Perlu keputusan Anda”: isi sekarang, saran, dan satu baris alasan. Redaksi, definisi, dan mekanisme (seperti jangka waktu pengembalian) boleh langsung direvisi, dengan alasan di komentar.",

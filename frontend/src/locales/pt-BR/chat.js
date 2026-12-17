@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "nossa-revisão-",
   "reviewStartFailed": "Não foi possível criar “{output}”. A minuta da outra parte não mudou. Tente de novo.",
   "reviewOpenFailed": "“{output}” foi criado, mas não abriu. Abra-o pelo explorador e clique em Iniciar revisão.",
+  "reviewDisplaySuggest": "Revisar “{output}”. Representamos {party}. Condições comerciais: só sugerir.",
+  "reviewDisplayEdit": "Revisar “{output}”. Representamos {party}. Condições comerciais: alterar direto.",
   "reviewPromptTarget": "Revise “{output}”. É a nossa cópia de revisão de “{source}”. Faça todas as alterações só nesta cópia; não mexa em “{source}”.",
   "reviewPromptParty": "Representamos {party}. Nossa posição está definida; não pergunte de novo.",
   "reviewPromptCommercialSuggest": "As condições comerciais são apenas sugeridas; o advogado decide. Não altere no documento nada que envolva valores, prazos a nosso cargo (como o de confidencialidade ou de não aliciamento), solução de disputas e foro, as partes ou os signatários. Liste cada ponto no fim do relatório em “Para você decidir”: texto atual, sugestão e uma linha de motivo. Redação, definições e mecânica (como o prazo de devolução) podem ser revisadas direto, com o motivo em comentário.",

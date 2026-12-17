@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "pindaan-kami-",
   "reviewStartFailed": "Tidak dapat mencipta “{output}”. Draf pihak lawan tidak berubah. Cuba lagi.",
   "reviewOpenFailed": "“{output}” telah dicipta tetapi tidak dapat dibuka. Bukanya dari penjelajah, kemudian klik Mula semak.",
+  "reviewDisplaySuggest": "Semak “{output}”. Kami mewakili {party}. Terma komersial: cadangan sahaja.",
+  "reviewDisplayEdit": "Semak “{output}”. Kami mewakili {party}. Terma komersial: ubah terus.",
   "reviewPromptTarget": "Semak “{output}”. Ini salinan pindaan kami bagi “{source}”. Buat semua perubahan dalam salinan ini sahaja; jangan usik “{source}”.",
   "reviewPromptParty": "Kami mewakili {party}. Pendirian kami sudah muktamad; jangan tanya lagi.",
   "reviewPromptCommercialSuggest": "Terma komersial hanya dicadangkan; peguam yang memutuskan. Jangan ubah apa-apa dalam dokumen yang melibatkan amaun, tempoh yang ditanggung pihak kami (seperti tempoh kerahsiaan atau larangan memujuk pekerja), penyelesaian pertikaian dan bidang kuasa, pihak-pihak atau penandatangan. Senaraikan setiap perkara di hujung laporan di bawah “Perlu keputusan anda”: teks sekarang, cadangan dan satu baris sebab. Perkataan, takrif dan mekanisme (seperti tempoh pemulangan) boleh dipinda terus, dengan sebab dalam ulasan.",

@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "unsere-Überarbeitung-",
   "reviewStartFailed": "„{output}“ konnte nicht angelegt werden. Der Entwurf der Gegenseite ist unverändert. Bitte erneut versuchen.",
   "reviewOpenFailed": "„{output}“ wurde angelegt, ließ sich aber nicht öffnen. Öffne die Datei im Explorer und klicke dann auf Prüfung starten.",
+  "reviewDisplaySuggest": "„{output}“ prüfen. Wir vertreten {party}. Kaufmännisches: nur Vorschläge.",
+  "reviewDisplayEdit": "„{output}“ prüfen. Wir vertreten {party}. Kaufmännisches: direkt ändern.",
   "reviewPromptTarget": "Prüfe „{output}“. Das ist unsere Überarbeitungskopie von „{source}“. Nimm alle Änderungen nur in dieser Kopie vor; „{source}“ bleibt unverändert.",
   "reviewPromptParty": "Wir vertreten {party}. Unsere Seite steht fest; frag nicht erneut.",
   "reviewPromptCommercialSuggest": "Kaufmännische Bedingungen nur vorschlagen; der Anwalt entscheidet. Ändere im Dokument nichts, was Beträge, Fristen zu unseren Lasten (etwa Vertraulichkeits- oder Abwerbeverbotsdauer), Streitbeilegung und Gerichtsstand, die Parteien oder die Unterzeichner betrifft. Führe jeden Punkt am Ende deines Berichts unter „Deine Entscheidung“ auf: aktueller Text, Vorschlag und eine Zeile Begründung. Formulierungen, Definitionen und Abläufe (etwa die Rückgabefrist) darfst du direkt überarbeiten, mit Begründung im Kommentar.",

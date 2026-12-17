@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "notre-révision-",
   "reviewStartFailed": "Impossible de créer « {output} ». Le projet de l’autre partie n’a pas changé. Réessayez.",
   "reviewOpenFailed": "« {output} » a été créé mais n’a pas pu s’ouvrir. Ouvrez-le depuis l’explorateur, puis cliquez sur Lancer la relecture.",
+  "reviewDisplaySuggest": "Relire « {output} ». Nous agissons pour {party}. Conditions commerciales : suggestions seulement.",
+  "reviewDisplayEdit": "Relire « {output} ». Nous agissons pour {party}. Conditions commerciales : modifier directement.",
   "reviewPromptTarget": "Relis « {output} ». C’est notre copie de révision de « {source} ». Fais toutes les modifications uniquement dans cette copie ; ne touche pas à « {source} ».",
   "reviewPromptParty": "Nous agissons pour {party}. Notre position est arrêtée ; ne la redemande pas.",
   "reviewPromptCommercialSuggest": "Les conditions commerciales sont seulement suggérées ; l’avocat décide. Ne modifie rien dans le document qui touche aux montants, aux délais à notre charge (durée de confidentialité, de non-sollicitation…), au règlement des litiges et à la juridiction, aux parties ou aux signataires. Liste chaque point à la fin de ton rapport sous « À décider » : texte actuel, proposition et une ligne de motif. Formulations, définitions et modalités (comme le délai de restitution) peuvent être révisées directement, avec le motif en commentaire.",

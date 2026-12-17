@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "当方修正",
   "reviewStartFailed": "「{output}」を作成できませんでした。相手方の原稿は変更されていません。もう一度お試しください。",
   "reviewOpenFailed": "「{output}」を作成しましたが開けませんでした。エクスプローラーで開いてから「レビュー開始」を押してください。",
+  "reviewDisplaySuggest": "「{output}」をレビュー。当方：{party}。商業条件は提案のみ。",
+  "reviewDisplayEdit": "「{output}」をレビュー。当方：{party}。商業条件も直接修正。",
   "reviewPromptTarget": "「{output}」をレビューしてください。これは「{source}」をコピーした当方修正版です。修正はすべてこのファイルにのみ行い、「{source}」は変更しないでください。",
   "reviewPromptParty": "当方は{party}です。立場は確定しているので、改めて質問しないでください。",
   "reviewPromptCommercialSuggest": "商業条件は提案のみで、判断は弁護士が行います。金額、当方が負う期間（秘密保持期間、勧誘禁止期間など）、紛争解決と管轄、当事者、署名者に関わる変更は文書では一切行わず、最後の報告で「判断が必要」として列挙し、各項目について現状、提案、理由を一行で書いてください。文言、定義、手続（返還期限など）は直接修正してよく、理由はコメントに書いてください。",

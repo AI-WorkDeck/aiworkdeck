@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "ban-sua-cua-chung-toi-",
   "reviewStartFailed": "Không tạo được “{output}”. Bản dự thảo của bên kia không thay đổi. Hãy thử lại.",
   "reviewOpenFailed": "Đã tạo “{output}” nhưng không mở được. Hãy mở từ trình quản lý tệp rồi nhấn Bắt đầu rà soát.",
+  "reviewDisplaySuggest": "Rà soát “{output}”. Chúng tôi đại diện {party}. Điều khoản thương mại: chỉ gợi ý.",
+  "reviewDisplayEdit": "Rà soát “{output}”. Chúng tôi đại diện {party}. Điều khoản thương mại: sửa trực tiếp.",
   "reviewPromptTarget": "Rà soát “{output}”. Đây là bản sao sửa của chúng tôi từ “{source}”. Chỉ sửa trong bản sao này; không động vào “{source}”.",
   "reviewPromptParty": "Chúng tôi đại diện cho {party}. Lập trường đã rõ; không hỏi lại.",
   "reviewPromptCommercialSuggest": "Điều khoản thương mại chỉ gợi ý; luật sư quyết định. Không sửa trong văn bản bất cứ điều gì liên quan đến số tiền, thời hạn thuộc nghĩa vụ phía chúng tôi (như thời hạn bảo mật hoặc không lôi kéo nhân sự), giải quyết tranh chấp và cơ quan có thẩm quyền, các bên hoặc người ký. Liệt kê từng mục ở cuối báo cáo dưới mục “Cần bạn quyết định”: hiện đang ghi gì, đề xuất gì và một dòng lý do. Câu chữ, định nghĩa và cơ chế thực hiện (như thời hạn hoàn trả) có thể sửa trực tiếp, ghi lý do trong chú thích.",

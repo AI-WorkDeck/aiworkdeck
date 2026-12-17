@@ -99,6 +99,10 @@ try {
   assert.match(state.post.message, /文档里一律不改/)
   assert.match(state.post.message, /返还期限/)
   assert.equal(await page.$('.review-card'), null, '发出后卡片收起')
+  // 气泡只显示一句人话，长指令只给模型
+  await page.waitForFunction(() => /审阅“东岳电子-保密协议-我方修订v1.docx”。我方：乙方 · 星河精密（接收方）。商业条款只提建议。/.test(document.querySelector('.chat-interface').innerText))
+  assert.doesNotMatch(await text('.chat-interface'), /立场已经确定/)
+  assert.match(state.post.message, /立场已经确定/)
 
   // 4. 可以直接改
   await load()
@@ -134,6 +138,10 @@ try {
   assert.equal(await startDisabled(), true)
   await page.type('.review-input input, input.review-input', '乙方，接收方')
   await page.waitForFunction(() => !document.querySelector('.review-start').disabled)
+  await page.click('.review-start')
+  await page.waitForFunction(() => window.chatPosts.length > 0, { timeout: 10000 })
+  assert.match(await page.evaluate(() => window.chatPosts[0].message), /我方是乙方，接收方。/)
+  await page.waitForFunction(() => /我方：乙方，接收方。/.test(document.querySelector('.chat-interface').innerText))
 
   // 8. 复制失败：说清对方稿没动，可以再点
   await load()

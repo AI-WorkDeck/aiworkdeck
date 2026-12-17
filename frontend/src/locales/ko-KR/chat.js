@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "우리측수정",
   "reviewStartFailed": "「{output}」을(를) 만들지 못했습니다. 상대방 초안은 그대로입니다. 다시 시도하세요.",
   "reviewOpenFailed": "「{output}」을(를) 만들었지만 열지 못했습니다. 탐색기에서 연 뒤 검토 시작을 누르세요.",
+  "reviewDisplaySuggest": "「{output}」 검토. 우리 측: {party}. 상업 조건은 제안만.",
+  "reviewDisplayEdit": "「{output}」 검토. 우리 측: {party}. 상업 조건도 바로 수정.",
   "reviewPromptTarget": "「{output}」을(를) 검토하세요. 「{source}」을(를) 복사한 우리 측 수정본입니다. 모든 수정은 이 파일에만 하고 「{source}」은(는) 건드리지 마세요.",
   "reviewPromptParty": "우리는 {party}입니다. 입장은 정해졌으니 다시 묻지 마세요.",
   "reviewPromptCommercialSuggest": "상업 조건은 제안만 하고 결정은 변호사가 합니다. 금액, 우리 측이 지는 기한(비밀유지 기간, 권유 금지 기간 등), 분쟁 해결과 관할, 당사자, 서명자에 관한 변경은 문서에서 하지 말고, 마지막 보고에 「결정 필요」로 따로 나열해 각 항목마다 현재 내용, 제안, 한 줄 이유를 적으세요. 문구, 정의, 절차(반환 기한 등)는 바로 수정해도 되며 이유는 메모에 적으세요.",

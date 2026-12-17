@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "nuestra-revisión-",
   "reviewStartFailed": "No se pudo crear «{output}». El borrador de la otra parte no ha cambiado. Vuelve a intentarlo.",
   "reviewOpenFailed": "Se creó «{output}» pero no se pudo abrir. Ábrelo desde el explorador y pulsa Empezar revisión.",
+  "reviewDisplaySuggest": "Revisar «{output}». Representamos a {party}. Condiciones comerciales: solo sugerir.",
+  "reviewDisplayEdit": "Revisar «{output}». Representamos a {party}. Condiciones comerciales: cambiar directamente.",
   "reviewPromptTarget": "Revisa «{output}». Es nuestra copia de revisión de «{source}». Haz todos los cambios solo en esta copia; no toques «{source}».",
   "reviewPromptParty": "Representamos a {party}. Nuestra posición está decidida; no vuelvas a preguntar.",
   "reviewPromptCommercialSuggest": "Las condiciones comerciales solo se sugieren; decide el abogado. No cambies en el documento nada que afecte a importes, plazos a nuestro cargo (como el de confidencialidad o el de no captación), resolución de disputas y fuero, las partes o los firmantes. Enumera cada punto al final de tu informe bajo «Pendiente de tu decisión»: texto actual, sugerencia y una línea de motivo. La redacción, las definiciones y la mecánica (como el plazo de devolución) pueden revisarse directamente, con el motivo en un comentario.",

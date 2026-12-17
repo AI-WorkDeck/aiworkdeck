@@ -153,6 +153,8 @@ export default {
   reviewOutputSuffix: '我方修订',
   reviewStartFailed: '没能建出“{output}”。对方稿没动，可以再试一次。',
   reviewOpenFailed: '已建出“{output}”，但没能打开。请在资源管理器里打开它，再点开始审阅。',
+  reviewDisplaySuggest: '审阅“{output}”。我方：{party}。商业条款只提建议。',
+  reviewDisplayEdit: '审阅“{output}”。我方：{party}。商业条款可以直接改。',
   reviewPromptTarget: '审阅“{output}”。它是从“{source}”复制出来的我方修订稿，所有修改只写在这一份里，“{source}”不动。',
   reviewPromptParty: '我方是{party}。立场已经确定，不用再问。',
   reviewPromptCommercialSuggest: '商业条款只提建议，由律师来定：涉及金额、我方承担的期限（如保密期限、不招揽期限）、争议解决与管辖、当事人、签署人的改动，文档里一律不改，在最后的汇报里单列“需要你定”，每项写现在是什么、建议改成什么、一句理由。措辞、定义和操作安排（如返还期限）可以直接修订，理由写进批注。',

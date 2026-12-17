@@ -151,6 +151,8 @@ export default {
   reviewOutputSuffix: 'our-redline-',
   reviewStartFailed: 'Couldn’t create “{output}”. The other side’s draft is unchanged. Try again.',
   reviewOpenFailed: 'Created “{output}” but couldn’t open it. Open it from Explorer, then click Start review.',
+  reviewDisplaySuggest: 'Review “{output}”. We act for {party}. Commercial terms: suggest only.',
+  reviewDisplayEdit: 'Review “{output}”. We act for {party}. Commercial terms: edit directly.',
   reviewPromptTarget: 'Review “{output}”. It is our redline copy of “{source}”. Make every change in this copy only; leave “{source}” untouched.',
   reviewPromptParty: 'We act for {party}. Our side is settled; do not ask again.',
   reviewPromptCommercialSuggest: 'Commercial terms are suggestions only; the lawyer decides. Do not change anything in the document that affects money, time limits on our side (such as the confidentiality period or the non-solicitation period), dispute resolution and forum, the parties or the signatories. List each one at the end of your report under “Needs your decision”: what it says now, what you suggest, and one line of reasoning. Wording, definitions and mechanics (such as the return period) may be revised directly, with the reason in a comment.',

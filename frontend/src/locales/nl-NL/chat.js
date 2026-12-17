@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "onze-revisie-",
   "reviewStartFailed": "“{output}” kon niet worden aangemaakt. Het concept van de wederpartij is ongewijzigd. Probeer het opnieuw.",
   "reviewOpenFailed": "“{output}” is aangemaakt maar kon niet worden geopend. Open het via de verkenner en klik dan op Beoordeling starten.",
+  "reviewDisplaySuggest": "“{output}” beoordelen. Wij treden op voor {party}. Commercieel: alleen voorstellen.",
+  "reviewDisplayEdit": "“{output}” beoordelen. Wij treden op voor {party}. Commercieel: direct wijzigen.",
   "reviewPromptTarget": "Beoordeel “{output}”. Dit is onze revisiekopie van “{source}”. Breng alle wijzigingen alleen in deze kopie aan; laat “{source}” ongemoeid.",
   "reviewPromptParty": "Wij treden op voor {party}. Onze kant staat vast; vraag er niet opnieuw naar.",
   "reviewPromptCommercialSuggest": "Commerciële voorwaarden alleen voorstellen; de advocaat beslist. Wijzig in het document niets wat bedragen, termijnen voor onze rekening (zoals de geheimhoudings- of non-solicitatietermijn), geschilbeslechting en forum, de partijen of de ondertekenaars raakt. Zet elk punt aan het eind van je verslag onder “Aan jou om te beslissen”: huidige tekst, voorstel en één regel motivering. Formuleringen, definities en uitvoering (zoals de teruggavetermijn) mag je direct aanpassen, met de reden in een opmerking.",

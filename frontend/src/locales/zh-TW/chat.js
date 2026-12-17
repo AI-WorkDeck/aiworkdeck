@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "我方修訂",
   "reviewStartFailed": "沒能建出「{output}」。對方稿沒動，可以再試一次。",
   "reviewOpenFailed": "已建出「{output}」，但沒能開啟。請在檔案總管裡開啟它，再點開始審閱。",
+  "reviewDisplaySuggest": "審閱「{output}」。我方：{party}。商業條款只提建議。",
+  "reviewDisplayEdit": "審閱「{output}」。我方：{party}。商業條款可以直接改。",
   "reviewPromptTarget": "審閱「{output}」。它是從「{source}」複製出來的我方修訂稿，所有修改只寫在這一份裡，「{source}」不動。",
   "reviewPromptParty": "我方是{party}。立場已經確定，不用再問。",
   "reviewPromptCommercialSuggest": "商業條款只提建議，由律師來定：涉及金額、我方承擔的期限（如保密期限、不招攬期限）、爭議解決與管轄、當事人、簽署人的改動，文件裡一律不改，在最後的匯報裡單列「需要你定」，每項寫現在是什麼、建議改成什麼、一句理由。措辭、定義和操作安排（如返還期限）可以直接修訂，理由寫進註解。",

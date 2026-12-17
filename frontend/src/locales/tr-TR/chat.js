@@ -136,6 +136,8 @@ export default {
   "reviewOutputSuffix": "bizim-revizyon-",
   "reviewStartFailed": "“{output}” oluşturulamadı. Karşı tarafın taslağı değişmedi. Yeniden deneyin.",
   "reviewOpenFailed": "“{output}” oluşturuldu ama açılamadı. Gezginden açıp İncelemeyi başlat’a tıklayın.",
+  "reviewDisplaySuggest": "“{output}” incele. Temsil ettiğimiz taraf: {party}. Ticari koşullar: yalnızca öneri.",
+  "reviewDisplayEdit": "“{output}” incele. Temsil ettiğimiz taraf: {party}. Ticari koşullar: doğrudan değiştir.",
   "reviewPromptTarget": "“{output}” dosyasını incele. Bu, “{source}” dosyasının bizim revizyon kopyamızdır. Tüm değişiklikleri yalnızca bu kopyada yap; “{source}” dosyasına dokunma.",
   "reviewPromptParty": "Biz {party} tarafını temsil ediyoruz. Tarafımız belli; yeniden sorma.",
   "reviewPromptCommercialSuggest": "Ticari koşullar yalnızca önerilir; kararı avukat verir. Belgede tutarları, bize ait süreleri (gizlilik süresi, ayartmama süresi gibi), uyuşmazlık çözümü ve yetkili mahkemeyi, tarafları veya imzacıları etkileyen hiçbir şeyi değiştirme. Her birini raporunun sonunda “Karar vermeniz gerekenler” başlığı altında listele: şu anki metin, önerin ve bir satır gerekçe. İfadeler, tanımlar ve işleyiş (iade süresi gibi) doğrudan düzeltilebilir; gerekçeyi yoruma yaz.",

@@ -1045,7 +1045,7 @@ import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
 import { batchCopyFiles, renameFile, getFileText } from '@/services/api.js'
-import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt } from '@/utils/reviewTask.js'
+import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { t } from '@/i18n'
@@ -2303,6 +2303,7 @@ export default {
     // 「审合同并修订」任务卡（流程一第 1 步）：先问代表哪一方、商业条款怎么处理；
     // 开始后复制出「…-我方修订vN.docx」、打开它，再带着立场与分界发给合同审查工作流。
     const reviewTask = reactive({ open: false, file: null, files: [], parties: [], partiesLoading: false, hintIndex: -1, outputName: '', busy: false, error: '', copy: null })
+    const pendingDisplayOverride = ref('')
     let reviewTreeCache = []
     let reviewLoadSeq = 0
     const reviewSiblingNames = (file) => reviewTreeCache
@@ -2381,10 +2382,12 @@ export default {
         const prompt = buildReviewPrompt(t, { outputName: finalName, sourceName: file.name, party, commercial })
         switchToAgentForTask()
         inputPrompt.value = prompt
+        pendingDisplayOverride.value = t(commercial === 'edit' ? 'chat.reviewDisplayEdit' : 'chat.reviewDisplaySuggest', { output: finalName, party: party.label ? partyOptionLabel(party) : party.name })
         pendingWorkflowSkillId.value = workflow ? workflow.id : 'contract-review'
         if (richInput.value) richInput.value.innerHTML = escapeHtml(prompt).replace(/\n/g, '<br>')
         reviewTask.open = false
         await handleSubmit()
+        pendingDisplayOverride.value = ''
       } catch (e) {
         console.warn('[review-task] start failed', e)
         reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
@@ -3028,6 +3031,12 @@ export default {
         }
         text = plainTextOf(textClone)
         displayText = plainTextOf(displayClone)
+      }
+      // 任务卡发出的长指令：模型读全文，气泡只显示一句人话（审阅任务卡）
+      if (pendingDisplayOverride.value) {
+        displayText = pendingDisplayOverride.value
+        contentHtml = escapeHtml(pendingDisplayOverride.value)
+        pendingDisplayOverride.value = ''
       }
 
       const hasImages = pastedImages.value.length > 0
