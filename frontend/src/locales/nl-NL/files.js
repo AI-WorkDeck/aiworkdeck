@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Het citaat staat niet in dit bestand",
     "searching": "Citaat wordt gezocht in het bestand…",
     "searchFailed": "De plek van het citaat kon nu niet worden bepaald. Kopieer het en gebruik de zoekfunctie van de lezer.",
+    "noTextLayer": "Deze pdf bevat geen doorzoekbare tekst (mogelijk een scan), dus het citaat kan niet worden gevonden.",
     "collapse": "Inklappen",
     "expand": "Uitklappen",
     "copyQuote": "Citaat kopiëren",

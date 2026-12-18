@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "La citazione non è presente in questo file",
     "searching": "Ricerca della citazione nel file…",
     "searchFailed": "Impossibile individuare la citazione al momento. Copiala e usa la ricerca del lettore.",
+    "noTextLayer": "Questo PDF non contiene testo ricercabile (potrebbe essere una scansione), quindi la citazione non può essere individuata.",
     "collapse": "Comprimi",
     "expand": "Espandi",
     "copyQuote": "Copia citazione",

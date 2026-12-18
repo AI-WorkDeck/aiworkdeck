@@ -4030,7 +4030,8 @@ function resolveSheet(p) {
     if (!sheets.hasByName(want)) return { error: '工作表不存在: ' + want };
     sheet = sheets.getByName(want);
   }
-  try {
+  // __noActivate：只读扫描（打开定位逐表查引文）不切表，免得查不到时用户落在最后一张表上
+  if (!(p && p.__noActivate)) try {
     const active = ctrl.getActiveSheet();
     if (!active || active.getName() !== sheet.getName()) ctrl.setActiveSheet(sheet);
   } catch (e) {}
@@ -8637,7 +8638,7 @@ const EXEC = {
   // 打开证据定位（宿主 consumeLocator）用两个附加参数，同样只读（dev-board#2506）：
   //   fromStart  不看当前光标，从文档开头数（已打开的标签光标停在别处也落得准）；
   //   occurrence 第 n 处（1 起），隐含 fromStart。实际不足 n 处就落第一处并回 occurrenceMissing。
-  // Excel 在 fromStart 下按工作表顺序查全部表（引文可能不在当前表）。
+  // Excel 在 fromStart 下按工作表顺序查全部可见表（引文可能不在当前表）；扫描不切活动表，没找到时用户留在原表原格。
   find_navigate(p) {
     const kw = String((p && p.keyword) || '');
     if (!kw) return tableFail('find_navigate requires {keyword}');
@@ -8658,7 +8659,9 @@ const EXEC = {
         const sheets = xModel.getSheets();
         const count = sheets.getCount();
         for (let si = 0; si < count && matches.length < 500; si++) {
-          const r = EXEC.sheet_search({ sheet: String(si), query: kw, matchCase: matchCase });
+          // 隐藏表不查（定位不该把用户带进隐藏表）；扫描不切活动表，只有最后选中命中那一格才切
+          try { if (!sheets.getByIndex(si).getPropertyValue('IsVisible')) continue; } catch (e) {}
+          const r = EXEC.sheet_search({ sheet: String(si), query: kw, matchCase: matchCase, __noActivate: true });
           if (!r || !r.success) continue; // 单表超出扫描上限等：跳过这张表，不整体失败
           for (const h of (r.hits || [])) matches.push({ sheet: r.sheet, cell: h.cell });
           if (r.truncated) truncated = true;

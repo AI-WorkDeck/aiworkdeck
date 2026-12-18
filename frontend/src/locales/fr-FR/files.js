@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "La citation est introuvable dans ce fichier",
     "searching": "Recherche de la citation dans le fichier…",
     "searchFailed": "Impossible de localiser la citation pour le moment. Copiez-la et utilisez la recherche du lecteur.",
+    "noTextLayer": "Ce PDF ne contient pas de texte consultable (il s’agit peut-être d’un scan) : impossible de localiser la citation.",
     "collapse": "Réduire",
     "expand": "Développer",
     "copyQuote": "Copier la citation",

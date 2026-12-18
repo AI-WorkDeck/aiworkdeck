@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Kutipan tidak ditemukan di file ini",
     "searching": "Mencari kutipan di file…",
     "searchFailed": "Posisi kutipan belum dapat ditemukan. Salin kutipan dan gunakan pencarian di pembaca.",
+    "noTextLayer": "PDF ini tidak memiliki teks yang dapat dicari (mungkin hasil pindaian), sehingga kutipan tidak dapat ditemukan.",
     "collapse": "Ciutkan",
     "expand": "Luaskan",
     "copyQuote": "Salin kutipan",

@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Petikan tidak ditemui dalam fail ini",
     "searching": "Mencari petikan dalam fail…",
     "searchFailed": "Kedudukan petikan tidak dapat ditemui sekarang. Salin petikan dan gunakan carian pembaca.",
+    "noTextLayer": "PDF ini tiada teks yang boleh dicari (mungkin hasil imbasan), jadi petikan tidak dapat ditemui.",
     "collapse": "Kecilkan",
     "expand": "Kembangkan",
     "copyQuote": "Salin petikan",

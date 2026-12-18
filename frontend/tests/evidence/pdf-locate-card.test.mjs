@@ -10,7 +10,9 @@
 //   - 服务端回 found:false：才说「未找到」；
 //   - 请求失败：说「暂时查不到」，不冒充「未找到」；
 //   - 查询途中换了定位符：旧结果丢掉；
-//   - 定位符自带坐标：不查。
+//   - 定位符自带坐标：不查；
+//   - 结果回来时卡已关或用户已在阅读器里动过：只更新卡，不重挂阅读器（不把用户拽走）；
+//   - 没有文字层（hasText:false）：说「没有可搜索的文字」，不说「未找到」。
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -41,6 +43,7 @@ function makeVm(locate, { projectId = 11 } = {}) {
     pdfLocateVisible: false,
     pdfLocateStatus: '',
     pdfLocateCollapsed: false,
+    pdfViewerPage: null,
     evidenceRectVisible: false,
     evidenceRectUndimmed: false,
     _rectFadeTimer: null,
@@ -53,7 +56,7 @@ function makeVm(locate, { projectId = 11 } = {}) {
   Object.defineProperty(vm, 'pdfLocate', { get: () => parsePdfLocator(vm.appliedLocator) })
   Object.defineProperty(vm, 'imageLocatorRect', { get: () => parseImageRect(vm.appliedLocator) })
   Object.defineProperty(vm, 'mediaLocatorSec', { get: () => parseMediaStartSec(vm.appliedLocator) })
-  for (const name of ['applyLocator', 'relocateMedia', 'clearEvidenceRectTimers', 'togglePdfLocateCollapsed', 'pdfSrc', 'pdfViewerKey']) {
+  for (const name of ['applyLocator', 'relocateMedia', 'clearEvidenceRectTimers', 'togglePdfLocateCollapsed', 'closePdfLocate', 'markPdfViewerTouched', 'pdfSrc', 'pdfViewerKey']) {
     const m = methodSource(name, false)
     vm[name] = new Function(m[1], m[2]).bind(vm)
   }
@@ -130,6 +133,47 @@ test('定位符自带坐标：不查后端；带页码不带坐标：带着页�
   assert.equal(vm.calls[0][2].page, 3)
 })
 
+test('结果回来前用户关了卡：卡上记下页码，但不重挂阅读器', async () => {
+  let release
+  const vm = makeVm(() => new Promise((r) => { release = () => r({ found: true, page: 6, rects: [] }) }))
+  vm.applyLocator({ type: 'pdf', quote: '保证期间' })
+  const keyBefore = vm.pdfViewerKey()
+  vm.closePdfLocate()
+  release()
+  await settle()
+  assert.equal(vm.pdfLocateStatus, 'found')
+  assert.equal(vm.pdfLocate.page, 6)
+  assert.equal(vm.pdfSrc(), 'blob:fake', '卡关了就不再跳页')
+  assert.equal(vm.pdfViewerKey(), keyBefore, 'key 不变：iframe 不重挂、不丢滚动位置')
+})
+
+test('结果回来前指针已进阅读器（在滚动/翻页）：不重挂；没动过才跳页', async () => {
+  let release
+  const vm = makeVm(() => new Promise((r) => { release = () => r({ found: true, page: 6, rects: [] }) }))
+  vm.applyLocator({ type: 'pdf', quote: '保证期间' })
+  vm.markPdfViewerTouched()
+  release()
+  await settle()
+  assert.equal(vm.pdfLocate.page, 6)
+  assert.equal(vm.pdfSrc(), 'blob:fake')
+  // 再次打开定位（新的一次点击）：重新计数，没动过就照常跳页
+  vm.applyLocator({ type: 'pdf', quote: '保证期间' })
+  release()
+  await settle()
+  assert.equal(vm.pdfSrc(), 'blob:fake#page=6')
+})
+
+test('没有文字层（hasText:false）：说「没有可搜索的文字」，不说「未找到」', async () => {
+  const vm = makeVm(() => ({ found: false, page: null, rects: [], hasText: false }))
+  vm.applyLocator({ type: 'pdf', quote: '扫描件里的话' })
+  await settle()
+  assert.equal(vm.pdfLocateStatus, 'noText')
+  const withText = makeVm(() => ({ found: false, page: null, rects: [], hasText: true }))
+  withText.applyLocator({ type: 'pdf', quote: '文中没有的话' })
+  await settle()
+  assert.equal(withText.pdfLocateStatus, 'missing')
+})
+
 // ── 模板真渲染 ─────────────────────────────────────────────────────────────
 
 function buildSsrRender() {
@@ -182,6 +226,12 @@ test('真渲染：服务端查无此句 → 「未找到」；请求失败 → �
   const failed = await render({ pdfSrc: 'blob:fake', pdfLocateStatus: 'failed', pdfLocate: { page: null, quote: '利率', rects: [] } })
   assert.match(failed, /class="elc-miss">files\.locate\.searchFailed</)
   assert.ok(!failed.includes('quoteNotFound'))
+})
+
+test('真渲染：没有文字层 → 「没有可搜索的文字」，不说未找到', async () => {
+  const html = await render({ pdfSrc: 'blob:fake', pdfLocateStatus: 'noText', pdfLocate: { page: null, quote: '利率', rects: [] } })
+  assert.match(html, /class="elc-miss">files\.locate\.noTextLayer</)
+  assert.ok(!html.includes('quoteNotFound'))
 })
 
 test('真渲染：收起后只剩标题一行', async () => {

@@ -421,7 +421,7 @@ opaque origin 使然，不能靠 `event.origin` 判断。
 
 | 方法 | 参数 | 返回 | 权限 |
 |---|---|---|---|
-| `ui.openFile` | `{ path, locator? }`：`locator` 只认 `{ type: 'docx', quote }` 与 `{ type: 'pdf', quote?, page? }`，`quote` 压空白后截 500 字符，其余字段丢弃 | `{}` | `file_read` |
+| `ui.openFile` | `{ path, locator? }`：`locator` 只认 `{ type: 'docx', quote, occurrence? }` 与 `{ type: 'pdf', quote?, page?, occurrence? }`，`quote` 压空白后截 500 字符，`occurrence`（引文第几处，1 起的整数）只在有 `quote` 时保留，其余字段丢弃 | `{}` | `file_read` |
 | `files.download` | `{ name, data }`：`data` 为 `ArrayBuffer` 或字节数组，≤ 20 MiB；`name` 只允许 `.xlsx` / `.docx` / `.csv`，宿主清洗文件名并按扩展名定 MIME | `{ started: true, name }`，只表示已发起下载，不表示用户已保存 | `file_write` |
 
 `locator` 与 EvidenceLink 定位符同形（`docs/EVIDENCE_CONTRACT.md`、§8.4 `evidence.*`），打开后由编辑器/预览的

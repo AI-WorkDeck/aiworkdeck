@@ -94,6 +94,7 @@ export default {
     quoteNotFound: 'The quote was not found in this file',
     searching: 'Looking for the quote in this file…',
     searchFailed: 'Could not look up where the quote is. Copy it and use the reader\'s find box.',
+    noTextLayer: 'This PDF has no searchable text (it may be a scan), so the quote cannot be located.',
     collapse: 'Collapse',
     expand: 'Expand',
     copyQuote: 'Copy quote',

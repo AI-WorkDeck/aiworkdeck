@@ -3,7 +3,9 @@
 package com.checkba.service.file;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 
@@ -11,6 +13,7 @@ import java.io.IOException;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * 在 PDF 文字层里找一段引文，回答它在第几页、页面上哪几行（dev-board#2506）。
@@ -23,12 +26,19 @@ import java.util.List;
  * {@link TextPosition} 一一对应，命中后按行聚成矩形。
  *
  * <p>坐标：0..1，左上角为原点，相对页面宽高。旋转页只回页码不回矩形（版面方向换算不可靠，
- * 画错位置比不画更坏）。没有文字层的扫描件自然找不到，不抛错。只读，不写任何文件。
+ * 画错位置比不画更坏）。没有文字层的扫描件自然找不到，不抛错（{@link Result#hasText()} 为 false）。只读，不写任何文件。
+ *
+ * <p>开销有上限：只扫前 {@link #MAX_PAGES} 页、总耗时 {@link #TIME_BUDGET_MS} 毫秒，整份文档只抽一遍文字
+ * （一个 stripper 顺序走完，命中即停），解析出的流缓存在临时文件而不是堆里。超出上限时 {@code truncated}。
  */
 public final class PdfQuoteLocator {
 
     /** 引文上限，与接口一致：再长的引文定位没有意义，也挡住拿超长串折腾解析。 */
     public static final int MAX_QUOTE_CHARS = 500;
+    /** 最多扫这么多页；再往后的页不查（truncated）。 */
+    public static final int MAX_PAGES = 2000;
+    /** 单次定位的抽字时间预算；超时停在已扫到的页（truncated）。 */
+    public static final long TIME_BUDGET_MS = 10_000;
 
     private PdfQuoteLocator() {}
 
@@ -36,13 +46,16 @@ public final class PdfQuoteLocator {
     public record Rect(int page, double x, double y, double w, double h) {}
 
     /**
-     * @param page    命中页（1 起）；没找到为 null
-     * @param rects   该处引文的行矩形；旋转页为空
-     * @param rotated 命中页是旋转页
+     * @param page      命中页（1 起）；没找到为 null
+     * @param rects     该处引文的行矩形；旋转页为空
+     * @param rotated   命中页是旋转页
+     * @param hasText   扫到的页里有文字层（false = 扫描件之类，「没找到」不代表引文不在里面）
+     * @param truncated 页数或时间超出上限，后面的页没查
      */
-    public record Result(Integer page, List<Rect> rects, boolean rotated) {
-        static Result notFound() { return new Result(null, List.of(), false); }
+    public record Result(Integer page, List<Rect> rects, boolean rotated, boolean hasText, boolean truncated) {
+        static Result notFound(boolean hasText, boolean truncated) { return new Result(null, List.of(), false, hasText, truncated); }
         public boolean found() { return page != null; }
+        Result withScan(boolean truncated) { return new Result(page, rects, rotated, true, truncated); }
     }
 
     /**
@@ -50,51 +63,62 @@ public final class PdfQuoteLocator {
      * @param occurrence 全文第几处（1 起）；可空。不足这么多处时回落到 pageHint 页的第一处或全文第一处
      */
     public static Result locate(byte[] pdf, String quote, Integer pageHint, Integer occurrence) throws IOException {
-        try (PDDocument doc = Loader.loadPDF(pdf)) {
+        // 解析出的流走临时文件，不在堆里再复制一份
+        try (PDDocument doc = Loader.loadPDF(pdf, null, null, null, IOUtils.createTempFileOnlyStreamCache())) {
             return locate(doc, quote, pageHint, occurrence);
         }
     }
 
     public static Result locate(PDDocument doc, String quote, Integer pageHint, Integer occurrence) throws IOException {
-        String target = fold(quote);
-        if (target.isEmpty()) return Result.notFound();
-        int pageCount = doc.getNumberOfPages();
-        Integer hint = pageHint != null && pageHint >= 1 && pageHint <= pageCount ? pageHint - 1 : null;
-        int wanted = occurrence != null && occurrence >= 1 ? occurrence : 0;
-
-        // 没指定第几处：定位符的页码最可信，先在那一页找
-        if (wanted == 0 && hint != null) {
-            Result onHint = firstOnPage(doc, hint, target);
-            if (onHint != null) return onHint;
-        }
-        Result first = null, firstOnHint = null;
-        int seen = 0;
-        for (int pi = 0; pi < pageCount; pi++) {
-            PageText text = pageText(doc, pi);
-            int idx = text.chars.indexOf(target);
-            while (idx >= 0) {
-                seen++;
-                Result r = toResult(doc, pi, text.positions.subList(idx, idx + target.length()));
-                if (first == null) first = r;
-                if (firstOnHint == null && hint != null && hint == pi) firstOnHint = r;
-                if (wanted == 0 || seen == wanted) return r;
-                idx = text.chars.indexOf(target, idx + 1);
-            }
-        }
-        if (firstOnHint != null) return firstOnHint;
-        return first != null ? first : Result.notFound();
+        return locate(doc, quote, pageHint, occurrence, MAX_PAGES, TIME_BUDGET_MS);
     }
 
-    private static Result firstOnPage(PDDocument doc, int pi, String target) throws IOException {
-        PageText text = pageText(doc, pi);
-        int idx = text.chars.indexOf(target);
-        return idx < 0 ? null : toResult(doc, pi, text.positions.subList(idx, idx + target.length()));
+    static Result locate(PDDocument doc, String quote, Integer pageHint, Integer occurrence, int maxPages, long budgetMs) throws IOException {
+        String target = fold(quote);
+        if (target.isEmpty()) return Result.notFound(false, false);
+        int pageCount = doc.getNumberOfPages();
+        int lastPage = Math.min(pageCount, Math.max(1, maxPages)); // 1 起，含
+        Integer hint = pageHint != null && pageHint >= 1 && pageHint <= lastPage ? pageHint - 1 : null;
+        int wanted = occurrence != null && occurrence >= 1 ? occurrence : 0;
+        long deadline = System.currentTimeMillis() + Math.max(0, budgetMs);
+        boolean[] hasText = {false};
+
+        Result[] first = {null}, firstOnHint = {null}, chosen = {null};
+        int[] seen = {0};
+        final Integer hintPage = hint;
+        Predicate<PageText> onPage = text -> {
+            if (!text.chars.isEmpty()) hasText[0] = true;
+            int idx = text.chars.indexOf(target);
+            while (idx >= 0) {
+                seen[0]++;
+                Result r = toResult(doc, text.index, text.positions.subList(idx, idx + target.length()));
+                if (first[0] == null) first[0] = r;
+                if (firstOnHint[0] == null && hintPage != null && hintPage == text.index) firstOnHint[0] = r;
+                if (wanted == 0 || seen[0] == wanted) { chosen[0] = r; return true; }
+                idx = text.chars.indexOf(target, idx + 1);
+            }
+            return false;
+        };
+        boolean timedOut = false;
+        try {
+            // 没指定第几处：定位符的页码最可信，先单独抽那一页；全文扫描时跳过它，不抽第二遍
+            boolean hintFirst = wanted == 0 && hint != null;
+            if (hintFirst) extract(doc, hint + 1, hint + 1, -1, deadline, onPage);
+            if (chosen[0] == null) extract(doc, 1, lastPage, hintFirst ? hint : -1, deadline, onPage);
+        } catch (OutOfBudget e) {
+            timedOut = true;
+        }
+        boolean truncated = timedOut || lastPage < pageCount;
+        if (chosen[0] != null) return chosen[0];
+        if (firstOnHint[0] != null) return firstOnHint[0].withScan(truncated);
+        if (first[0] != null) return first[0].withScan(truncated);
+        return Result.notFound(hasText[0], truncated);
     }
 
     private static Result toResult(PDDocument doc, int pi, List<TextPosition> hit) {
         int rotation = ((doc.getPage(pi).getRotation() % 360) + 360) % 360;
-        if (rotation != 0) return new Result(pi + 1, List.of(), true);
-        return new Result(pi + 1, lineRects(pi + 1, hit), false);
+        if (rotation != 0) return new Result(pi + 1, List.of(), true, true, false);
+        return new Result(pi + 1, lineRects(pi + 1, hit), false, true, false);
     }
 
     /** 按行分组（基线跳变超过字高的七成算换行），每行一个外接框。 */
@@ -134,29 +158,78 @@ public final class PdfQuoteLocator {
 
     // ---------- 页文字：去空白、逐字归一，字符与 TextPosition 一一对应 ----------
 
-    private record PageText(String chars, List<TextPosition> positions) {}
+    /** index 0 起。 */
+    private record PageText(int index, String chars, List<TextPosition> positions) {}
 
-    private static PageText pageText(PDDocument doc, int pi) throws IOException {
-        Collector c = new Collector();
+    private static final class OutOfBudget extends RuntimeException {
+        OutOfBudget() { super(null, null, false, false); }
+    }
+
+    private static final class Stop extends RuntimeException {
+        Stop() { super(null, null, false, false); }
+    }
+
+    /**
+     * 一个 stripper 顺序抽 [from, to] 页（1 起），每抽完一页交给 onPage；onPage 回 true 就停。
+     * skipIndex（0 起）那一页不抽。超出 deadline 抛 {@link OutOfBudget}。
+     */
+    private static void extract(PDDocument doc, int from, int to, int skipIndex, long deadline,
+                                Predicate<PageText> onPage) throws IOException {
+        Collector c = new Collector(skipIndex, deadline, onPage);
         c.setSortByPosition(true);
-        c.setStartPage(pi + 1);
-        c.setEndPage(pi + 1);
-        c.getText(doc);
-        return new PageText(c.chars.toString(), c.positions);
+        c.setStartPage(from);
+        c.setEndPage(to);
+        try {
+            c.getText(doc);
+        } catch (Stop stop) {
+            // 命中即停
+        }
     }
 
     private static final class Collector extends PDFTextStripper {
-        final StringBuilder chars = new StringBuilder();
-        final List<TextPosition> positions = new ArrayList<>();
+        private final int skipIndex;
+        private final long deadline;
+        private final Predicate<PageText> onPage;
+        private StringBuilder chars = new StringBuilder();
+        private List<TextPosition> positions = new ArrayList<>();
 
-        Collector() { super(); }
+        Collector(int skipIndex, long deadline, Predicate<PageText> onPage) {
+            super();
+            this.skipIndex = skipIndex;
+            this.deadline = deadline;
+            this.onPage = onPage;
+        }
+
+        @Override
+        public void processPage(PDPage page) throws IOException {
+            if (getCurrentPageNo() - 1 == skipIndex) return;
+            if (System.currentTimeMillis() >= deadline) throw new OutOfBudget();
+            super.processPage(page);
+        }
+
+        @Override
+        protected void startPage(PDPage page) {
+            chars = new StringBuilder();
+            positions = new ArrayList<>();
+        }
+
+        @Override
+        protected void endPage(PDPage page) {
+            if (onPage.test(new PageText(getCurrentPageNo() - 1, chars.toString(), positions))) throw new Stop();
+        }
 
         @Override
         protected void writeString(String string, List<TextPosition> textPositions) {
             for (TextPosition tp : textPositions) {
                 String folded = fold(tp.getUnicode());
                 for (int i = 0; i < folded.length(); i++) {
-                    chars.append(folded.charAt(i));
+                    char ch = folded.charAt(i);
+                    // 分解形（e + 组合重音分成两个 TextPosition）与引文一侧的合成形对齐：能合成就并进前一个字
+                    if (isMark(ch) && !chars.isEmpty()) {
+                        String composed = Normalizer.normalize("" + chars.charAt(chars.length() - 1) + ch, Normalizer.Form.NFC);
+                        if (composed.length() == 1) { chars.setCharAt(chars.length() - 1, composed.charAt(0)); continue; }
+                    }
+                    chars.append(ch);
                     positions.add(tp);
                 }
             }
@@ -167,9 +240,15 @@ public final class PdfQuoteLocator {
         @Override protected void writeWordSeparator() {}
     }
 
-    /** 去空白 + 逐字兼容分解 + 引号横线归一 + 小写。 */
+    private static boolean isMark(char ch) {
+        int t = Character.getType(ch);
+        return t == Character.NON_SPACING_MARK || t == Character.COMBINING_SPACING_MARK || t == Character.ENCLOSING_MARK;
+    }
+
+    /** 整串先 NFKC 合成（分解形重音与合成形对齐）+ 去空白 + 逐字兼容分解 + 引号横线归一 + 小写。 */
     static String fold(String s) {
         if (s == null || s.isEmpty()) return "";
+        s = Normalizer.normalize(s, Normalizer.Form.NFKC);
         StringBuilder out = new StringBuilder(s.length());
         s.codePoints().forEach(cp -> {
             String n = Normalizer.normalize(new String(Character.toChars(cp)), Normalizer.Form.NFKC);

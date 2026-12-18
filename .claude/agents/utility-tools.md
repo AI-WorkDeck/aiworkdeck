@@ -461,10 +461,17 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 - **只有 `quote`、没有 `rects` 时到后端查（dev-board#2506）**：`applyLocator` → `lookupPdfQuote` →
   `services/pdfLocate.js` → `GET /api/projects/{pid}/files/{fid}/pdf-locate?quote=&page=&occurrence=`
   （`ProjectFilePdfLocateController` + `service/file/PdfQuoteLocator`，PDFBox 文字层、去空白逐字归一匹配）。
-  查到就把 `page`/`rects` 补进 `appliedLocator`，iframe 的 key 含页码（`pdfViewerKey`），页码晚到时重挂
-  阅读器让 `#page=` 一定生效。卡片状态 `pdfLocateStatus`：`searching`「正在查找」/ `missing`（服务端
-  `found:false`）「未在本文件中找到」/ `failed`（请求失败、无项目 id）「暂时查不到」——**只有 missing 才许说
-  未找到**。旋转页只回页码不画框；扫描件没有文字层自然 missing。插件引文、依据窗格、AI 引用都走这条。
+  查到就把 `page`/`rects` 补进 `appliedLocator`；阅读器的 `#page=` 与 iframe key 读的是单独的 `pdfViewerPage`，
+  页码晚到时只有**卡还开着、指针没进过阅读器**（`markPdfViewerTouched`，iframe `@mouseenter`）才重挂跳页——
+  用户已经在翻、或关了卡，就只在卡上写第几页，不把人拽走、不重下流式文件。卡片状态 `pdfLocateStatus`：
+  `searching`「正在查找」/ `missing`（服务端 `found:false`）「未在本文件中找到」/ `noText`（`found:false` 且
+  `hasText:false`，扫描件）「没有可搜索的文字」/ `failed`（请求失败、无项目 id）「暂时查不到」——**只有 missing 才许说
+  未找到**。旋转页只回页码不画框。插件引文、依据窗格、AI 引用都走这条。
+  接口开销有上限：文件超 64MB 不查、只扫前 2000 页、10 秒抽字预算（超限回 `truncated:true`），整份文档一个
+  stripper 顺序抽一遍、命中即停，流缓存走临时文件；结果按 文件 id+updatedAt+大小+参数 缓存在控制器里（LRU 256）。
+  不存在 / 别的项目 / 无权读回同一个 `FileAccessDeniedException`；PDFBox 的运行时异常一律映射成「无法读取」，不透原文。
+  匹配前整串 NFKC（分解形重音与合成形对齐）；**阿拉伯语/希伯来语未处理**：Collector 用的是视觉序的 TextPosition，
+  不是 PDFBox 方向校正后的串，RTL 多词引文大概率找不到。
   回归：`tests/evidence/pdf-locate-card.test.mjs`、后端 `PdfQuoteLocatorTest` / `ProjectFilePdfLocateControllerTest`。
   页内真高亮仍只有两条路：引 pdf.js 自己渲染页面，或后端出「页面 PNG + 引文 rects」。
 - **PDF 的页级操作在后端，不在预览层**（dev-board#805）。合卷 / 拆分 / 提页 / 删页 / 转正 /

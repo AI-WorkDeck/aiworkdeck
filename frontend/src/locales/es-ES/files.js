@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "No se encontró la cita en este archivo",
     "searching": "Buscando la cita en el archivo…",
     "searchFailed": "No se pudo localizar la cita ahora. Cópiela y use la búsqueda del lector.",
+    "noTextLayer": "Este PDF no tiene texto con búsqueda (puede ser un escaneo), así que no se puede localizar la cita.",
     "collapse": "Contraer",
     "expand": "Expandir",
     "copyQuote": "Copiar cita",

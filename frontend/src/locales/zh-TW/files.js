@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "未在本檔案中找到這段引文",
     "searching": "正在檔案中查找引文…",
     "searchFailed": "暫時查不到引文位置，可複製引文在閱讀器裡查找",
+    "noTextLayer": "這份 PDF 沒有可搜尋的文字（可能是掃描件），無法定位引文",
     "collapse": "收合",
     "expand": "展開",
     "copyQuote": "複製引文",

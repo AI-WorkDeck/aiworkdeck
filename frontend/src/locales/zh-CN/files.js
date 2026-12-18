@@ -94,6 +94,7 @@ export default {
     quoteNotFound: '未在本文件中找到这段引文',
     searching: '正在文件中查找引文…',
     searchFailed: '暂时查不到引文位置，可复制引文在阅读器里查找',
+    noTextLayer: '这份 PDF 没有可搜索的文字（可能是扫描件），无法定位引文',
     collapse: '收起',
     expand: '展开',
     copyQuote: '复制引文',

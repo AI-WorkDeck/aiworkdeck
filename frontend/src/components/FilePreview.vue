@@ -52,7 +52,7 @@
         <!-- PDF 预览：本地 blob 由浏览器/Electron 内置 PDF 引擎原生渲染，数据不出本机（#36） -->
         <view v-else-if="isPdf" class="preview-pdf">
           <!-- #ifdef H5 -->
-          <iframe v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" class="preview-iframe" frameborder="0" @load="onPdfViewerLoad" @error="onPdfViewerError"></iframe>
+          <iframe v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" class="preview-iframe" frameborder="0" @load="onPdfViewerLoad" @error="onPdfViewerError" @mouseenter="markPdfViewerTouched"></iframe>
           <!-- #endif -->
           <!-- #ifndef H5 -->
           <web-view v-if="pdfResourceUrl" :key="pdfViewerKey" ref="pdfViewer" :src="pdfSrc" referrerpolicy="no-referrer" @load="onPdfViewerLoad" @error="onPdfViewerError" />
@@ -76,6 +76,7 @@
                 </view>
               </template>
               <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'searching'" class="elc-sub">{{ $t('files.locate.searching') }}</text>
+              <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'noText'" class="elc-miss">{{ $t('files.locate.noTextLayer') }}</text>
               <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'missing'" class="elc-miss">{{ $t('files.locate.quoteNotFound') }}</text>
               <text v-else-if="pdfLocate.quote && pdfLocateStatus === 'failed'" class="elc-miss">{{ $t('files.locate.searchFailed') }}</text>
               <text v-if="pdfLocate.quote" class="elc-quote">{{ pdfLocate.quote }}</text>
@@ -301,8 +302,11 @@ export default {
       evidenceRectVisible: false,
       evidenceRectUndimmed: false,
       pdfLocateVisible: false,
-      // ''|searching|found|missing|failed：只有服务端回 found:false 才是 missing（才说「未找到」）
+      // ''|searching|found|missing|noText|failed：只有服务端回 found:false 才是 missing（才说「未找到」）；
+      // found:false 且 hasText:false 是 noText（扫描件没有文字层，不是引文不在里面）
       pdfLocateStatus: '',
+      // 阅读器挂载时的 #page=（与 appliedLocator.page 分开：后端查到页码时用户已经在阅读器里动过，就不再重挂跳页）
+      pdfViewerPage: null,
       pdfLocateCollapsed: false
     }
   },
@@ -407,14 +411,13 @@ export default {
     // 直接读 prop 的话 pdf 的 #page= 会跟着掉、iframe 重载回第 1 页。
     pdfResourceUrl() { return this.pdfStreamUrl || this.blobUrl },
     pdfSrc() {
-      const loc = this.pdfLocate
-      return this.pdfResourceUrl + (loc && loc.page ? '#page=' + loc.page : '')
+      const page = this.pdfViewerPage
+      return this.pdfResourceUrl + (page ? '#page=' + page : '')
     },
     // 页码在阅读器载入之后才查到时（lookupPdfQuote），换 key 重挂 iframe，让 #page= 一定生效，
     // 不赌内置阅读器会响应 hash 变化
     pdfViewerKey() {
-      const loc = this.pdfLocate
-      return this.pdfResourceUrl + '|' + (loc && loc.page ? loc.page : '')
+      return this.pdfResourceUrl + '|' + (this.pdfViewerPage || '')
     },
     // {page, quote, rects}；缺字段的 locator（OCR 常见）在这里就退化成 null
     pdfLocate() {
@@ -518,6 +521,7 @@ export default {
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = false
       this.pdfLocateStatus = ''
+      this.pdfViewerPage = null
       this.pdfStreamUrl = ''
       // 清理旧的 blobUrl
       if (this.blobUrl) {
@@ -837,6 +841,8 @@ export default {
       this.evidenceRectUndimmed = false
       this.pdfLocateVisible = !!this.pdfLocate
       this.pdfLocateCollapsed = false
+      this.pdfViewerPage = this.pdfLocate ? this.pdfLocate.page : null
+      this._pdfViewerTouched = false
       this.lookupPdfQuote(loc)
       if (this.imageLocatorRect) {
         // 框常驻（用户要缩放、旋转之后核对它还罩不罩得住那块内容），
@@ -866,6 +872,11 @@ export default {
     },
     closePdfLocate() {
       this.pdfLocateVisible = false
+      this._pdfViewerTouched = true
+    },
+    // 指针进了阅读器（要滚动、翻页、点选都得先进来）：之后才查到的页码不再重挂阅读器，免得把用户拽走
+    markPdfViewerTouched() {
+      this._pdfViewerTouched = true
     },
     togglePdfLocateCollapsed() {
       this.pdfLocateCollapsed = !this.pdfLocateCollapsed
@@ -891,9 +902,11 @@ export default {
         return
       }
       if (!current()) return
-      if (!r || !r.found || !(Number(r.page) >= 1)) { this.pdfLocateStatus = 'missing'; return }
+      if (!r || !r.found || !(Number(r.page) >= 1)) { this.pdfLocateStatus = r && r.hasText === false ? 'noText' : 'missing'; return }
       this.appliedLocator = { ...loc, page: Number(r.page), rects: Array.isArray(r.rects) ? r.rects : [] }
       this.pdfLocateStatus = 'found'
+      // 卡已关、或用户已经在阅读器里动过：卡上照样写第几页，但不重挂阅读器（重挂会丢滚动位置、流式文件还要重下）
+      if (this.pdfLocateVisible && !this._pdfViewerTouched) this.pdfViewerPage = Number(r.page)
     },
     // 引文在页位图上的位置：归一化坐标直接落成百分比，不掺任何猜测
     pdfMapRectStyle(r) {

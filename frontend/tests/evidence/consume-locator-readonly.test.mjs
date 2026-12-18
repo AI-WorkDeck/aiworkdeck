@@ -80,6 +80,24 @@ test('引文超长截到 200 字；跨段引文找不到时退用第一段', asy
   assert.deepEqual(multi.calls.map(([, p]) => p.keyword), ['第四条 付款\n  甲方应于十日内付款', '第四条 付款'])
 })
 
+test('插件引文换行已压成空格、整句跨段找不到：退用第一句（至多 40 字）', async () => {
+  // sanitizePluginLocator 把 \n 压成空格，「第一段」那一步不会触发，只能靠第一句
+  const quote = '第四条 付款。 甲方应于收到发票后十日内支付全部价款。'
+  const t = makeVm({ type: 'docx', quote }, (a, p) => ({ success: true, found: p.keyword === '第四条 付款。' }))
+  await t.run()
+  assertReadOnly(t.calls)
+  assert.deepEqual(t.calls.map(([, p]) => p.keyword), [quote, '第四条 付款。'])
+  // 没有句号的长引文：截前 40 字
+  const long = 'Clause twelve covers the limitation of liability for indirect losses arising'
+  const l = makeVm({ type: 'docx', quote: long }, (a, p) => ({ success: true, found: p.keyword.length <= 40 }))
+  await l.run()
+  assert.deepEqual(l.calls.map(([, p]) => p.keyword), [long, long.slice(0, 40).trim()])
+  // 英文句点：句末的点才算，小数点不算
+  const en = makeVm({ type: 'docx', quote: 'Rate is 4.5 per cent. The Buyer shall pay.' }, () => ({ success: true, found: false }))
+  await en.run()
+  assert.deepEqual(en.calls.map(([, p]) => p.keyword), ['Rate is 4.5 per cent. The Buyer shall pay.', 'Rate is 4.5 per cent.'])
+})
+
 test('书签定位符：goto_bookmark 成功就不再查找', async () => {
   const t = makeVm({ type: 'docx', bookmark: 'awd_ev_1', quote: '引文' })
   await t.run()

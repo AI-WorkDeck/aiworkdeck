@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "이 파일에서 인용문을 찾지 못했습니다",
     "searching": "파일에서 인용문을 찾는 중…",
     "searchFailed": "지금은 인용문 위치를 찾을 수 없습니다. 인용문을 복사해 뷰어의 찾기를 사용하세요.",
+    "noTextLayer": "이 PDF에는 검색 가능한 텍스트가 없어(스캔본일 수 있음) 인용문 위치를 찾을 수 없습니다.",
     "collapse": "접기",
     "expand": "펼치기",
     "copyQuote": "인용 복사",

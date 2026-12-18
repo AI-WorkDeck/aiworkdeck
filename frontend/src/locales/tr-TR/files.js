@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Alıntı bu dosyada bulunamadı",
     "searching": "Alıntı dosyada aranıyor…",
     "searchFailed": "Alıntının yeri şu anda bulunamadı. Kopyalayıp okuyucunun arama kutusunu kullanın.",
+    "noTextLayer": "Bu PDF’de aranabilir metin yok (taranmış olabilir), bu yüzden alıntının yeri bulunamıyor.",
     "collapse": "Daralt",
     "expand": "Genişlet",
     "copyQuote": "Alıntıyı kopyala",

@@ -3,6 +3,7 @@
 package com.checkba.service.file;
 
 import org.apache.fontbox.ttf.TrueTypeCollection;
+import org.apache.pdfbox.Loader;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -153,6 +154,53 @@ public class PdfQuoteLocatorTest {
         PdfQuoteLocator.Result r = PdfQuoteLocator.locate(bytes, "甲方应于收到发票后十日内支付全部价款", null, null);
         assertEquals(2, r.page());
         assertEquals(2, r.rects().size());
+    }
+
+    @Test
+    void pageCapStopsTheScanAndSaysTruncated() throws Exception {
+        byte[] bytes = pdf(List.of(List.of("Cover"), List.of("Recitals"), List.of("Late clause on page three.")));
+        try (PDDocument doc = Loader.loadPDF(bytes)) {
+            PdfQuoteLocator.Result capped = PdfQuoteLocator.locate(doc, "Late clause", null, null, 2, 10_000);
+            assertFalse(capped.found(), "第 3 页超出页数上限，不查");
+            assertTrue(capped.truncated());
+            assertTrue(capped.hasText());
+            // 超出上限的页码提示也不理会
+            assertFalse(PdfQuoteLocator.locate(doc, "Late clause", 3, null, 2, 10_000).found());
+            PdfQuoteLocator.Result full = PdfQuoteLocator.locate(doc, "Late clause", null, null, 3, 10_000);
+            assertEquals(3, full.page());
+            assertFalse(full.truncated());
+        }
+    }
+
+    @Test
+    void timeBudgetStopsTheScanWithoutThrowing() throws Exception {
+        byte[] bytes = pdf(List.of(List.of("Cover"), List.of("Clause")));
+        try (PDDocument doc = Loader.loadPDF(bytes)) {
+            PdfQuoteLocator.Result r = PdfQuoteLocator.locate(doc, "Clause", 2, null, 100, -1);
+            assertFalse(r.found());
+            assertTrue(r.truncated());
+        }
+    }
+
+    @Test
+    void hasTextTellsScansApartFromMisses() throws Exception {
+        PdfQuoteLocator.Result miss = PdfQuoteLocator.locate(pdf(List.of(List.of("Only this sentence."))), "arbitration", null, null);
+        assertFalse(miss.found());
+        assertTrue(miss.hasText());
+        PdfQuoteLocator.Result blank = PdfQuoteLocator.locate(pdf(List.of(List.of(), List.of())), "arbitration", null, null);
+        assertFalse(blank.found());
+        assertFalse(blank.hasText(), "没有文字层");
+        // 提示页单独抽过、全文扫描跳过它时，提示页上的文字仍算数
+        PdfQuoteLocator.Result hinted = PdfQuoteLocator.locate(pdf(List.of(List.of(), List.of("Some text"))), "arbitration", 2, null);
+        assertTrue(hinted.hasText());
+    }
+
+    @Test
+    void decomposedAccentsMatchPrecomposedText() throws Exception {
+        byte[] bytes = pdf(List.of(List.of("Le d\u00e9biteur paiera la cr\u00e9ance.")));
+        // 引文是分解形（e + U+0301），页面是合成形 é
+        assertEquals(1, PdfQuoteLocator.locate(bytes, "de\u0301biteur paiera la cre\u0301ance", null, null).page());
+        assertEquals(PdfQuoteLocator.fold("\u00e9"), PdfQuoteLocator.fold("e\u0301"));
     }
 
     @Test

@@ -1002,11 +1002,15 @@ export default {
           } catch (e) { done = false }
         }
         if (!done && loc.quote) {
-          // 引文跨段时编辑器的查找匹配不上，退一步用第一段非空文字
+          // 引文跨段时编辑器的查找匹配不上，退一步用第一段非空文字；再不行用第一句（至多 40 字）——
+          // 插件 ui.openFile 的引文换行已被压成空格（sanitizePluginLocator），跨段引文只能靠这一步
           const quote = String(loc.quote).trim()
           const keys = [quote.slice(0, 200)]
           const firstLine = quote.split(/\s*\n\s*/).find(Boolean)
           if (firstLine && firstLine !== quote) keys.push(firstLine.slice(0, 200))
+          const sentence = (firstLine || quote).match(/^[\s\S]*?(?:[。！？；!?;]|\.(?=\s|$))/)
+          const head = (sentence ? sentence[0] : (firstLine || quote)).slice(0, 40).trim()
+          if (head && !keys.includes(head)) keys.push(head)
           const occurrence = Number(loc.occurrence) >= 1 ? Math.floor(Number(loc.occurrence)) : undefined
           for (const keyword of keys) {
             const r = await exec('find_navigate', { keyword, direction: 'next', fromStart: true, occurrence })

@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Das Zitat wurde in dieser Datei nicht gefunden",
     "searching": "Zitat wird in der Datei gesucht …",
     "searchFailed": "Die Stelle des Zitats konnte gerade nicht ermittelt werden. Kopieren Sie es und suchen Sie im Reader.",
+    "noTextLayer": "Dieses PDF enthält keinen durchsuchbaren Text (möglicherweise ein Scan), daher kann das Zitat nicht gefunden werden.",
     "collapse": "Einklappen",
     "expand": "Ausklappen",
     "copyQuote": "Zitat kopieren",

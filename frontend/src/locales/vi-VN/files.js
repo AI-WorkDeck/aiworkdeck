@@ -86,6 +86,7 @@ export default {
     "quoteNotFound": "Không tìm thấy trích dẫn trong tệp này",
     "searching": "Đang tìm trích dẫn trong tệp…",
     "searchFailed": "Hiện chưa xác định được vị trí trích dẫn. Hãy sao chép và dùng ô tìm kiếm của trình đọc.",
+    "noTextLayer": "PDF này không có văn bản tìm kiếm được (có thể là bản quét) nên không thể xác định vị trí trích dẫn.",
     "collapse": "Thu gọn",
     "expand": "Mở rộng",
     "copyQuote": "Sao chép trích dẫn",

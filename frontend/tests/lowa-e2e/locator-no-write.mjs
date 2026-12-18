@@ -9,7 +9,10 @@
 //   2. 模型 isModified() 仍是 false；
 //   3. 选中的正是引文：Writer 视图光标里的文字、Calc 所在单元格、Impress 所在幻灯片与形状；
 //   4. occurrence:2 落在第 2 处（Excel 的第 2 处在另一张表上，顺带验证跨表）；
-//   5. fromStart：光标已经停在后面一处时，仍从文档开头数。
+//   5. fromStart：光标已经停在后面一处时，仍从文档开头数；
+//   6. Excel：找不到时活动表与选中格不变（逐表扫描不切表）；隐藏表里的引文不算、不会被切过去；
+//   7. 定位之后用户真的打字（键盘进编辑器），worker 照常报 modified、模型 isModified() 为 true——
+//      证明定位用的「不记修改」闸关得回去，没漏到后面的真实编辑上（漏了自动保存就丢编辑）。
 // 对照组（只在 Word 上跑）：旧路径 find_text_locations + set_selection 确实会让 worker 报 modified——
 // 那就是走查里原件被重新导出的根因；这一项不成立说明根因判断错了。
 //
@@ -18,11 +21,18 @@
 import fs from 'node:fs'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 
-const DEBUG = `debug_locate_state() {
+const DEBUG = `debug_hide_sheet(p) {
+  xModel.getSheets().getByName(p.name).setPropertyValue('IsVisible', false);
+  return { success: true };
+},
+debug_locate_state() {
   let m = null; try { m = !!xModel.isModified(); } catch (e) {}
   const out = { success: true, posts: MOD_POSTS, modified: m };
   try {
     if (isCalcDoc()) {
+      const all = xModel.getSheets();
+      out.hidden = [];
+      for (let i = 0; i < all.getCount(); i++) if (!all.getByIndex(i).getPropertyValue('IsVisible')) out.hidden.push(String(all.getByIndex(i).getName()));
       const s = activeCalcSelection();
       out.sheet = s.sheetName; out.cell = s.cellName;
       try { out.text = String(xModel.getSheets().getByName(s.sheetName).getCellRangeByName(s.cellName).getString()); } catch (e) {}
@@ -51,7 +61,7 @@ const server = await startServer({ patchServed(url, bytes) {
       .replace("if (!exportInFlight && xModel.isModified()) post('modified');", "if (!exportInFlight && xModel.isModified()) { MOD_POSTS++; post('modified'); }")
       .replace('const EXEC = {', 'const EXEC = {\n' + DEBUG))
   }
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_locate_state"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_locate_state","debug_hide_sheet"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -92,6 +102,22 @@ try {
     return after
   }
 
+  // 定位之后用户真的动手：键盘进编辑器的输入层（与用户按键同一条路），过了防抖窗口 worker 必须报过 modified
+  async function assertUserEditStillCounts(label, keys) {
+    const before = await state()
+    await page.focus('[data-lo-ime]')
+    for (const k of keys) {
+      if (k.press) await page.keyboard.press(k.press)
+      else await page.keyboard.type(k.type)
+      await sleep(400) // 输入层把按键转给引擎
+    }
+    await exec('get_doc_kind') // office 线程是串行的：上面的按键都已处理
+    await sleep(PAST_AUTOSAVE_MS)
+    const after = await state()
+    check(label + '：定位后的真实编辑照常向宿主报 modified（会自动保存）', after.posts > before.posts, JSON.stringify({ before: before.posts, after: after.posts }))
+    check(label + '：定位后的真实编辑让模型成为已修改', after.modified === true, String(after.modified))
+  }
+
   // ── Word ──────────────────────────────────────────────────────────────────
   console.log('\n[Word] docx')
   const QW = '甲方应于十日内付款'
@@ -113,6 +139,10 @@ try {
   check('Word：找不到时如实回 found:false', wMiss && wMiss.success === true && wMiss.found === false, JSON.stringify(wMiss))
   const wOcc = await locate(QW, 9)
   check('Word：occurrence 超出实际处数，落第 1 处并标 occurrenceMissing', wOcc && wOcc.index === 1 && wOcc.occurrenceMissing === true, JSON.stringify(wOcc))
+  await assertUserEditStillCounts('Word', [{ type: 'Z' }])
+  // 对照组要从未修改的文档起步
+  const rw2 = await reopen('locator-no-write-2.docx')
+  check('准备：Word 对照前重开成功', rw2 && rw2.success !== false && (await state()).modified === false, JSON.stringify(rw2 && rw2.message))
 
   console.log('\n[Word 对照] 旧路径 find_text_locations + set_selection')
   const c0 = await state()
@@ -132,13 +162,25 @@ try {
   await must('sheet_write_cells', { sheet: '0', startCell: 'H2', rows: [['第一处 ' + QX]] })
   await must('sheet_manage_sheets', { op: 'add', name: 'LocatorSecond' })
   await must('sheet_write_cells', { sheet: 'LocatorSecond', startCell: 'B3', rows: [['第二处 ' + QX]] })
+  // 隐藏表排在两处之间：要是隐藏表也被查，occurrence:2 就会落进它
+  await must('sheet_manage_sheets', { op: 'add', name: 'LocatorHidden', position: 1 })
+  await must('sheet_write_cells', { sheet: 'LocatorHidden', startCell: 'A1', rows: [['隐藏表里的 ' + QX]] })
   await must('sheet_select_range', { sheet: '0', range: 'A1' })
+  await must('debug_hide_sheet', { name: 'LocatorHidden' })
   const rx = await reopen('locator-no-write.xlsx')
   check('准备：Excel 重开成功', rx && rx.success !== false, JSON.stringify(rx && rx.message))
   const x0 = await state()
   check('准备：刚打开未修改', x0.modified === false, JSON.stringify(x0))
-  await assertLocateClean('Excel 第 1 处', QX, undefined, (s) => {
+  check('准备：隐藏表重开后仍隐藏', Array.isArray(x0.hidden) && x0.hidden.includes('LocatorHidden'), JSON.stringify(x0.hidden))
+  // 找不到：逐表扫完后用户仍在原表原格（旧实现每扫一张表切一次活动表，最后停在最后一张表）
+  const xMiss = await locate('这句话表格里没有', undefined)
+  const x1 = await state()
+  check('Excel：找不到时如实回 found:false', xMiss && xMiss.success === true && xMiss.found === false, JSON.stringify(xMiss))
+  check('Excel：找不到时活动表与选中格不变', x1.sheet === x0.sheet && x1.cell === x0.cell, JSON.stringify({ before: [x0.sheet, x0.cell], after: [x1.sheet, x1.cell] }))
+  check('Excel：找不到时也没报 modified', x1.posts === x0.posts && x1.modified === false, JSON.stringify(x1))
+  await assertLocateClean('Excel 第 1 处', QX, undefined, (s, r) => {
     check('Excel：选中 H2 且单元格含引文', s.cell === 'H2' && String(s.text).includes(QX), JSON.stringify(s))
+    check('Excel：隐藏表里的那处不计数', r.total === 2, JSON.stringify(r))
   })
   await assertLocateClean('Excel occurrence:2', QX, 2, (s, r) => {
     check('Excel occurrence:2：跨表落到 LocatorSecond!B3', s.sheet === 'LocatorSecond' && s.cell === 'B3' && String(s.text).includes(QX), JSON.stringify({ s, r }))
@@ -146,6 +188,10 @@ try {
   await assertLocateClean('Excel fromStart', QX, undefined, (s) => {
     check('Excel fromStart：当前停在第二张表，仍回到第一张表 H2', s.cell === 'H2' && s.sheet !== 'LocatorSecond', JSON.stringify(s))
   })
+  const xOcc3 = await locate(QX, 3)
+  const x2 = await state()
+  check('Excel：occurrence:3（只有隐藏表里还有一处）不进隐藏表', xOcc3 && xOcc3.occurrenceMissing === true && x2.sheet !== 'LocatorHidden', JSON.stringify({ xOcc3, sheet: x2.sheet }))
+  await assertUserEditStillCounts('Excel', [{ type: 'Z' }, { press: 'Enter' }])
 
   // ── PPT ───────────────────────────────────────────────────────────────────
   console.log('\n[PPT] pptx（第 2 处在第 2 页）')
@@ -169,6 +215,7 @@ try {
   await assertLocateClean('PPT fromStart', QP, undefined, (s, r) => {
     check('PPT fromStart：回到第 1 页', r.slideNumber === 1 && s.slide === 1, JSON.stringify({ s, r }))
   })
+  await assertUserEditStillCounts('PPT', [{ press: 'Delete' }])
 } catch (e) {
   failed++
   console.log('  FAIL 运行异常: ' + (e && e.stack || e))
